@@ -9916,9 +9916,13 @@ let fork_settled ?restored_entry state session ~restored_prompt =
   in
   let state =
     match (restored_entry, restored_prompt) with
-    | Some (entry : Tui_input.history_entry), _ when entry.text <> "" ->
+    | Some (entry : Tui_input.history_entry), _ ->
         (* restorePrompt: the fork composer holds the whole
-           prompt, attachment/mention chips included *)
+           prompt, attachment/mention chips included. An
+           empty-text prompt still sets the composer (the route
+           prompt's text is defined), so its mentionless files
+           land and any draft the switch restored is replaced;
+           only a full-session fork carries no prompt at all. *)
         {
           state with
           input =
@@ -9931,7 +9935,7 @@ let fork_settled ?restored_entry state session ~restored_prompt =
               Tui_input.files = restore_prompt_files input.files;
             };
         }
-    | _, Some text when text <> "" ->
+    | _, Some text ->
         {
           state with
           input =
@@ -9959,9 +9963,12 @@ let fork_failed state message =
    appended to the composer only once the revert is staged. *)
 let revert_settled ?restored_entry ?(redoable = true) state ~restored_prompt =
   match (restored_entry, restored_prompt) with
-  | Some (entry : Tui_input.history_entry), _ when entry.text <> "" ->
+  | Some (entry : Tui_input.history_entry), _ ->
       (* appendToSessionPrompt: appended after the draft with
-         its chips shifted, not text alone *)
+         its chips shifted, not text alone. An empty restored
+         text still appends: appendPrompt leaves the blank
+         separator behind a draft and merges the entry's
+         mentionless files/agents/skills. *)
       {
         state with
         input =
@@ -9976,7 +9983,7 @@ let revert_settled ?restored_entry ?(redoable = true) state ~restored_prompt =
             Tui_input.files = restore_prompt_files input.files;
           };
       }
-  | _, Some text when text <> "" ->
+  | _, Some text ->
       let draft = state.input.text in
       let merged = Tui_feature.append_prompt draft text in
       let input =
@@ -10612,12 +10619,11 @@ let apply_interrupt_revert state session =
                    | Some draft -> draft
                    | None -> Tui_input.fresh state.input
                  in
-                 let draft =
+                 let draft, appended =
                    match (entry, text) with
-                   | Some (entry : Tui_input.history_entry), _
-                     when entry.text <> "" ->
-                       Tui_input.append_entry ~redoable draft entry
-                   | _, Some text when text <> "" ->
+                   | Some (entry : Tui_input.history_entry), _ ->
+                       (Tui_input.append_entry ~redoable draft entry, true)
+                   | _, Some text ->
                        let merged =
                          Tui_feature.append_prompt draft.Tui_input.text text
                        in
@@ -10629,13 +10635,18 @@ let apply_interrupt_revert state session =
                            mode = Tui_input.Normal;
                          }
                        in
-                       if redoable then
-                         Tui_input.record_restored draft text
-                           (String.length merged - String.length text)
-                       else draft
-                   | _ -> draft
+                       ( (if redoable then
+                            Tui_input.record_restored draft text
+                              (String.length merged - String.length text)
+                          else draft),
+                         true )
+                   | _ -> (draft, false)
                  in
-                 if draft.Tui_input.text = "" then state
+                 (* saveDraft runs for an appended prompt even
+                    when the merged text is empty: its chips stay
+                    in the stash for a later append, though the
+                    remount restore keys on non-empty text. *)
+                 if not appended then state
                  else
                    {
                      state with
