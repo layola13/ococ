@@ -17,7 +17,7 @@
 // history/autocomplete, TUI62 fuzzywire
 // ranked tables, argvwire real argv, TUI65 settlewire
 // submit drive poll/settle, TUI66 paintwire frame
-// paint).
+// paint, TUI67 capswire caps query/reply backfill).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -49,14 +49,15 @@ fn main() -> i64 {
     let hw: ThHw = th_hw_new();
     let sw: ThSw = th_sw_new();
     // Paintwire (TUI66): frame rows from existing state,
-    // diff, th_write_all stdout iff non-empty; caps from
-    // env (th_pw_caps disclosed subset), theme dark
-    // default, line mode never paints.
-    let caps: i64 = th_pw_caps();
+    // diff, th_write_all stdout iff non-empty; theme dark
+    // default, line mode never paints. Capswire (TUI67):
+    // sync/truecolor from ThCw env subset, reported flags
+    // backfilled from decoder caps replies.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
+    let cw: ThCw = th_cw_env(line_flag);
     let pw: ThPw = th_pw_new(face.cols, face.rows,
-        caps & 1, (caps >> 1) & 1, 1, line_flag);
+        cw.sync, cw.tc, 1, line_flag);
     if th_line_mode(face) {
         th_pw_paint_stdout(&pw, &hw, &sw, &loop);
         th_loop_line(&loop, 0 - 1);
@@ -87,6 +88,14 @@ fn main() -> i64 {
     th_hw_opts_real(&hw, th_env_or(
         th_getenv(th_s("PWD")), th_s(".")));
     let resize: ThResize = th_resize_new(face.cols, face.rows);
+    // Capswire (TUI67): enter sends the caps query batch
+    // once (raw mode only; line mode returned above and
+    // th_cw_query also guards), replies backfill via
+    // th_cw_event in the drain below.
+    let query: Str = th_cw_query(&cw);
+    if query.len > 0 {
+        th_write_all(1, query);
+    };
     th_pw_paint_stdout(&pw, &hw, &sw, &loop);
     let exit_event: i64 = 4;
     let exit_arg: i64 = 0;
@@ -128,6 +137,7 @@ fn main() -> i64 {
                         resize.last_rows);
                 };
             };
+            th_cw_timeout(&cw);
             th_pw_paint_stdout(&pw, &hw, &sw, &loop);
         } else if wait_rc == 1 {
             hw.width = resize.last_cols;
@@ -146,14 +156,11 @@ fn main() -> i64 {
                 // routes drive-phase events to ThSw
                 // (esc abort, others poll-consumed) and
                 // begins the drive on submit.
-                let sw_label: Str = th_sw_event(&sw, &hw,
-                    &loop, &session, event);
+                let sw_label: Str = th_cw_event(&cw, &pw,
+                    &sw, &hw, &loop, &session, &dec, event);
                 if th_eq(sw_label, th_s("esc-abort")) {
                     th_sw_tp(&sw, &loop,
                         th_s("intstream"));
-                };
-                if th_eq(sw_label, th_s("focus-in")) {
-                    th_pw_focus_in(&pw);
                 };
                 th_pw_paint_stdout(&pw, &hw, &sw, &loop);
                 if hw.ke.mask1 != 0 {

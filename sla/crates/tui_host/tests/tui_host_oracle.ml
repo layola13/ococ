@@ -56237,3 +56237,546 @@ let () =
   line "paintwire.submit_eof" (pw66_script "submit|hi;tp|eof");
   line "paintwire.width_exact_input" (pw66_script "type|abcdefghijklmnopqrstuv");
   line "paintwire.width_over_input" (pw66_script "type|abcdefghijklmnopqrstuvw");
+
+(* capswire (TUI67): byte mirror of th_cw_script.
+   ThCw reported-flag backfill (DECRPM modes, DA1, kitty
+   flags/graphics, scheme, XTGETTCAP, XTVERSION, focus),
+   env-subset sync/truecolor recompute, caps-change
+   invalidate, timeout keeps env, line mode no query;
+   paint via Pw66 mirror. *)
+module Cw67 = struct
+  type cw = {
+    mutable term : string; mutable prog : string;
+    mutable colorterm : string;
+    mutable tmux : int; mutable sty : int;
+    mutable remote : int; mutable win : int;
+    mutable line : int; mutable sync : int;
+    mutable tc : int; mutable sync_rep : int;
+    mutable answered : int;
+    mutable m1016 : int; mutable m2027 : int;
+    mutable m2031 : int; mutable m1004 : int;
+    mutable m2004 : int; mutable tc_rep : int;
+    mutable kitty : int; mutable kgfx : int;
+    mutable scheme : int; mutable focused : int;
+    mutable version : string;
+    mutable query_sent : int; mutable replies : int;
+    mutable changes : int; mutable timeouts : int;
+    mutable qlen : int; mutable qhash : int;
+  }
+  let starts s p =
+    String.length s >= String.length p
+    && String.sub s 0 (String.length p) = p
+  let rest s n = String.sub s n (String.length s - n)
+  let parse_uint s =
+    if s = "" then -1
+    else begin
+      let v = ref 0 and ok = ref true in
+      String.iter (fun c ->
+        if c < '0' || c > '9' then ok := false
+        else v := !v * 10 + (Char.code c - 48)) s;
+      if !ok then !v else -1
+    end
+  let has_prefix = starts
+  let sync_output cw =
+    if cw.tmux <> 0 || cw.sty <> 0 then false
+    else if cw.sync_rep >= 0 then cw.sync_rep = 1
+    else if cw.answered <> 0 then false
+    else List.exists (has_prefix cw.term)
+        [ "xterm-kitty"; "wezterm"; "xterm-ghostty";
+          "foot"; "contour"; "rio"; "tabby" ]
+      || cw.win land 1 <> 0 || cw.win land 2 <> 0
+      || cw.win land 4 <> 0 || cw.win land 8 <> 0
+      || List.mem cw.prog
+          [ "iTerm.app"; "WezTerm"; "ghostty"; "vscode" ]
+  let truecolor cw =
+    if (cw.sty <> 0 || has_prefix cw.term "screen")
+        && cw.tmux = 0 then false
+    else if cw.tc_rep <> 0 then true
+    else if List.mem cw.colorterm
+        [ "truecolor"; "24bit"; "yes" ] then true
+    else if cw.remote <> 0 then false
+    else List.exists (has_prefix cw.term)
+        [ "xterm-kitty"; "xterm-ghostty"; "wezterm";
+          "foot"; "alacritty"; "contour"; "rio"; "tabby";
+          "mintty" ]
+      || cw.win land 1 <> 0 || cw.win land 2 <> 0
+      || cw.win land 4 <> 0 || cw.win land 8 <> 0
+      || cw.win land 16 <> 0 || cw.win land 32 <> 0
+      || List.mem cw.prog
+          [ "iTerm.app"; "WezTerm"; "ghostty"; "vscode";
+            "WarpTerminal"; "Tabby" ]
+  let recompute cw =
+    let ns = if sync_output cw then 1 else 0 in
+    let nt = if truecolor cw then 1 else 0 in
+    let changed = ns <> cw.sync || nt <> cw.tc in
+    cw.sync <- ns; cw.tc <- nt;
+    if changed then 2 else 0
+  let hex_decode text =
+    let value c =
+      if c >= '0' && c <= '9' then Char.code c - 48
+      else if c >= 'a' && c <= 'f' then Char.code c - 87
+      else if c >= 'A' && c <= 'F' then Char.code c - 55
+      else -1 in
+    let buf = Buffer.create (String.length text / 2) in
+    let i = ref 0 in
+    while !i + 1 < String.length text do
+      let hi = value text.[!i]
+      and lo = value text.[!i + 1] in
+      if hi >= 0 && lo >= 0 then
+        Buffer.add_char buf (Char.chr (hi * 16 + lo));
+      i := !i + 2
+    done;
+    Buffer.contents buf
+  let xtcap_tc body =
+    if String.length body <= 3
+        || String.sub body 0 3 <> "1+r" then false
+    else
+      String.split_on_char ';' (rest body 3)
+      |> List.exists (fun entry ->
+           let key =
+             match String.index_opt entry '=' with
+             | Some i -> String.sub entry 0 i
+             | None -> entry in
+           let d = hex_decode key in
+           d = "RGB" || d = "Tc")
+  let xtver_tc body =
+    if String.length body <= 2
+        || String.sub body 0 2 <> ">|" then false
+    else begin
+      let lower =
+        String.lowercase_ascii (rest body 2) in
+      let contains sub =
+        let n = String.length lower
+        and m = String.length sub in
+        let rec go i =
+          i + m <= n
+          && (String.sub lower i m = sub || go (i + 1)) in
+        go 0 in
+      List.exists contains
+        [ "kitty"; "ghostty"; "wezterm"; "foot"; "xterm";
+          "iterm"; "tmux"; "contour"; "rio"; "alacritty";
+          "tabby" ]
+    end
+  let note cw detail =
+    let snap =
+      (cw.sync_rep, cw.answered, cw.m1016, cw.m2027,
+       cw.m2031, cw.m1004, cw.m2004, cw.tc_rep, cw.kitty,
+       cw.kgfx, cw.scheme, cw.version) in
+    if detail = "focus:1" then cw.focused <- 1
+    else if detail = "focus:0" then cw.focused <- 0
+    else if detail = "da1" then begin
+      cw.replies <- cw.replies + 1; cw.answered <- 1
+    end else if starts detail "kitty:" then begin
+      cw.replies <- cw.replies + 1;
+      cw.kitty <- parse_uint (rest detail 6);
+      cw.answered <- 1
+    end else if starts detail "scheme:" then begin
+      cw.replies <- cw.replies + 1;
+      cw.scheme <-
+        (match String.split_on_char ';' (rest detail 7) with
+         | [a; b] when parse_uint a = 997 -> parse_uint b
+         | _ -> -1)
+    end else if starts detail "mode:" then begin
+      cw.replies <- cw.replies + 1;
+      (match String.split_on_char ';' (rest detail 5) with
+       | [a; b] ->
+           let mode = parse_uint a and ps = parse_uint b in
+           if mode >= 0 && ps >= 0 then begin
+             let supported = if ps <> 0 then 1 else 0 in
+             match mode with
+             | 2026 -> cw.sync_rep <- supported
+             | 1016 -> cw.m1016 <- supported
+             | 2027 -> cw.m2027 <- supported
+             | 2031 -> cw.m2031 <- supported
+             | 1004 -> cw.m1004 <- supported
+             | 2004 -> cw.m2004 <- supported
+             | _ -> ()
+           end
+       | _ -> ());
+      cw.answered <- 1
+    end else if starts detail "xtcap:" then begin
+      cw.replies <- cw.replies + 1;
+      if xtcap_tc (rest detail 6) then cw.tc_rep <- 1;
+      cw.answered <- 1
+    end else if starts detail "xtver:" then begin
+      cw.replies <- cw.replies + 1;
+      let body = rest detail 6 in
+      if xtver_tc body then cw.tc_rep <- 1;
+      if starts body ">|" then cw.version <- rest body 2;
+      cw.answered <- 1
+    end else if detail = "kgfx" then begin
+      cw.replies <- cw.replies + 1;
+      cw.kgfx <- 1; cw.answered <- 1
+    end;
+    let snap2 =
+      (cw.sync_rep, cw.answered, cw.m1016, cw.m2027,
+       cw.m2031, cw.m1004, cw.m2004, cw.tc_rep, cw.kitty,
+       cw.kgfx, cw.scheme, cw.version) in
+    let changed = if snap <> snap2 then begin
+      cw.changes <- cw.changes + 1; 1
+    end else 0 in
+    changed + recompute cw
+  let detail_label detail =
+    if detail = "focus:1" then "focus-in"
+    else if detail = "focus:0" then "focus-out"
+    else match String.index_opt detail ':' with
+      | Some i -> String.sub detail 0 i
+      | None -> detail
+  let caps_kind body final =
+    if body = "" && final = 'I' then 1
+    else if body = "" && final = 'O' then 2
+    else if body = "" then 0
+    else if body.[0] <> '?' then 0
+    else if final = 'c' then 3
+    else if final = 'u' then 4
+    else if final = 'n' then
+      let r = rest body 1 in
+      let f0 =
+        match String.split_on_char ';' r with
+        | a :: _ -> parse_uint a | [] -> 0 in
+      if f0 = 997 then 5 else 0
+    else if final = 'y' && String.length body > 1
+        && body.[String.length body - 1] = '$' then 6
+    else 0
+  let caps_detail kind body =
+    match kind with
+    | 1 -> "focus:1"
+    | 2 -> "focus:0"
+    | 3 -> "da1"
+    | 4 -> "kitty:" ^ rest body 1
+    | 5 -> "scheme:" ^ rest body 1
+    | _ -> "mode:"
+        ^ String.sub body 1 (String.length body - 2)
+  (* decoder feed mirror: (event, detail) list *)
+  let feed pending bytes =
+    let text = !pending ^ bytes in
+    pending := "";
+    let n = String.length text in
+    let plain = Buffer.create 16 in
+    let events = ref [] in
+    let flush () =
+      if Buffer.length plain > 0 then begin
+        events := ("plain:" ^ Buffer.contents plain, "")
+          :: !events;
+        Buffer.clear plain
+      end in
+    let i = ref 0 in
+    while !i < n do
+      if text.[!i] = '\027' && !i + 1 < n
+          && (text.[!i + 1] = 'P'
+              || text.[!i + 1] = '_') then begin
+        let kind = text.[!i + 1] in
+        let stop = ref (-1) in
+        let j = ref (!i + 2) in
+        while !j + 1 < n && !stop < 0 do
+          if text.[!j] = '\027' && text.[!j + 1] = '\\'
+          then stop := !j else incr j
+        done;
+        if !stop < 0 then begin
+          flush ();
+          pending := String.sub text !i (n - !i);
+          i := n
+        end else begin
+          flush ();
+          let body =
+            String.sub text (!i + 2) (!stop - !i - 2) in
+          let note = ref 0 in
+          if kind = 'P' then begin
+            note := 2;
+            if String.length body > 2
+                && (String.sub body 0 3 = "1+r"
+                    || String.sub body 0 3 = "0+r")
+            then note := 1
+          end else if String.length body > 0
+              && body.[0] = 'G' then note := 3;
+          let detail =
+            match !note with
+            | 1 -> "xtcap:" ^ body
+            | 2 -> "xtver:" ^ body
+            | 3 -> "kgfx"
+            | _ -> "dcs0" in
+          events := ("dcs:" ^ string_of_int !note, detail)
+            :: !events;
+          i := !stop + 2
+        end
+      end else if text.[!i] = '\027' && !i + 1 < n
+          && text.[!i + 1] = '[' then begin
+        let j = ref (!i + 2) in
+        while !j < n
+            && not (text.[!j] >= '@' && text.[!j] <= '~')
+        do incr j done;
+        if !j >= n then begin
+          flush ();
+          pending := String.sub text !i (n - !i);
+          i := n
+        end else begin
+          let body =
+            String.sub text (!i + 2) (!j - !i - 2) in
+          let kind = caps_kind body text.[!j] in
+          if kind <> 0 then begin
+            flush ();
+            events := ("caps:" ^ string_of_int kind,
+                       caps_detail kind body) :: !events
+          end else
+            Buffer.add_string plain
+              (String.sub text !i (!j - !i + 1));
+          i := !j + 1
+        end
+      end else begin
+        Buffer.add_char plain text.[!i];
+        incr i
+      end
+    done;
+    flush ();
+    List.rev !events
+  let plain_bytes st bytes =
+    if Pw66.running st then "drive-consume"
+    else begin
+      let label = ref "continue" in
+      String.iter (fun c ->
+        if c = '\r' then
+          label := Pw66.submit st st.Pw66.edit
+        else begin
+          st.Pw66.edit <- st.Pw66.edit ^ String.make 1 c;
+          st.Pw66.edit_cursor <- String.length st.Pw66.edit;
+          if String.length st.Pw66.edit > 0
+              && st.Pw66.edit.[0] = '/' then begin
+            st.Pw66.ac_visible <- true;
+            st.Pw66.ac_query <-
+              rest st.Pw66.edit 1;
+            st.Pw66.ac_selected <- 0
+          end
+        end) bytes;
+      !label
+    end
+  let mode_char v = if v < 0 then "-" else string_of_int v
+  let trace cw st idx label =
+    Pw66.trace st idx label
+    ^ Printf.sprintf
+        ":%d,%d,%d,%d,%d,%s%s%s%s%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"
+        cw.sync cw.tc cw.answered cw.sync_rep cw.tc_rep
+        (mode_char cw.m1016) (mode_char cw.m2027)
+        (mode_char cw.m2031) (mode_char cw.m1004)
+        (mode_char cw.m2004) cw.kitty cw.kgfx cw.scheme
+        cw.focused cw.query_sent cw.replies cw.changes
+        cw.timeouts cw.qlen cw.qhash
+        (String.length cw.version)
+        (Pw66.checksum cw.version)
+  let query =
+    "\027[?1016$p\027[?2027$p\027[?2031$p\027[?1004$p\
+     \027[?2004$p\027[?2026$p"
+    ^ "\027P+q524742;5463\027\\"
+    ^ "\027[>q" ^ "\027[?u"
+    ^ "\027_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\027\\"
+    ^ "\027[c"
+  let script spec =
+    let cw = {
+      term = "xterm-kitty"; prog = "";
+      colorterm = "truecolor"; tmux = 0; sty = 0;
+      remote = 0; win = 0; line = 0; sync = 0; tc = 0;
+      sync_rep = -1; answered = 0; m1016 = -1;
+      m2027 = -1; m2031 = -1; m1004 = -1; m2004 = -1;
+      tc_rep = 0; kitty = -1; kgfx = 0; scheme = -1;
+      focused = 1; version = ""; query_sent = 0;
+      replies = 0; changes = 0; timeouts = 0;
+      qlen = 0; qhash = 0 } in
+    ignore (recompute cw);
+    let st : Pw66.st = {
+      cols = 24; rows_n = 6; sync = cw.sync; tc = cw.tc;
+      theme = 1; line = 0; prev_rows = []; prev_w = 0;
+      prev_h = 0; prev_cx = -1; prev_cy = -1;
+      prev_style = -1; force_full = true;
+      focus_pending = false; paints = 0; noops = 0;
+      line_noops = 0; invalidations = 0; last_len = 0;
+      last_hash = 0; last_kind = "none"; cursor_x = -1;
+      cursor_y = -1; edit = ""; edit_cursor = 0; mode = 0;
+      hist = []; ac_visible = false; ac_query = "";
+      ac_selected = 0; phase = 0; footer = 0;
+      asking = false; loop_phase = 2 } in
+    let pending = ref "" in
+    Pw66.paint st;
+    let traces = ref [trace cw st 0 "start"] in
+    let ops = Ke60.split_esc spec ';' in
+    List.iteri (fun idx raw0 ->
+      let raw = Ke60.unesc raw0 in
+      let painted = ref false in
+      let label =
+        if raw = "enter" then begin
+          cw.qlen <- 0; cw.qhash <- 0;
+          if cw.line <> 0 then "enter-line"
+          else if cw.query_sent <> 0 then "enter-again"
+          else begin
+            cw.query_sent <- cw.query_sent + 1;
+            cw.qlen <- String.length query;
+            cw.qhash <- Pw66.checksum query;
+            "enter"
+          end
+        end
+        else if raw = "timeout" then begin
+          cw.timeouts <- cw.timeouts + 1; "timeout"
+        end
+        else if raw = "paint" then "paint"
+        else if starts raw "reply|" then begin
+          let events = feed pending (rest raw 6) in
+          let labels = List.map (fun (event, detail) ->
+            let l =
+              if starts event "caps:"
+                  || starts event "dcs:" then begin
+                let mask = note cw detail in
+                if mask land 1 <> 0 then begin
+                  st.Pw66.sync <- cw.sync;
+                  st.Pw66.tc <- cw.tc;
+                  Pw66.invalidate st
+                end;
+                if detail = "focus:1"
+                    && not (Pw66.running st) then
+                  st.Pw66.focus_pending <- true;
+                detail_label detail
+              end else if starts event "plain:" then
+                plain_bytes st (rest event 6)
+              else "unknown-continue" in
+            Pw66.paint st;
+            painted := true;
+            l) events in
+          match labels with
+          | [] -> "reply-none"
+          | _ -> String.concat "+" labels
+        end
+        else if starts raw "env|" then begin
+          (match String.split_on_char ',' (rest raw 4) with
+           | [term; prog; colorterm; tmux; sty; remote;
+              win] ->
+               cw.term <- term; cw.prog <- prog;
+               cw.colorterm <- colorterm;
+               cw.tmux <- int_of_string tmux;
+               cw.sty <- int_of_string sty;
+               cw.remote <- int_of_string remote;
+               cw.win <- int_of_string win;
+               if recompute cw <> 0 then begin
+                 st.Pw66.sync <- cw.sync;
+                 st.Pw66.tc <- cw.tc;
+                 Pw66.invalidate st
+               end
+           | _ -> ());
+          "env"
+        end
+        else if raw = "line|on" then begin
+          cw.line <- 1; st.Pw66.line <- 1; "line-on"
+        end
+        else if raw = "line|off" then begin
+          cw.line <- 0; st.Pw66.line <- 0; "line-off"
+        end
+        else if starts raw "type|" then
+          plain_bytes st (rest raw 5)
+        else if starts raw "submit|" then
+          Pw66.submit st (rest raw 7)
+        else if starts raw "tp|" then
+          Pw66.tp st (rest raw 3)
+        else if raw = "esc" then Pw66.esc_op st
+        else if starts raw "resize|" then begin
+          match String.split_on_char 'x' (rest raw 7) with
+          | [c; r] ->
+              let c = Pw66.clamp_cols (int_of_string c) in
+              let r = Pw66.clamp_rows (int_of_string r) in
+              if c = st.Pw66.cols && r = st.Pw66.rows_n
+              then "resize-same"
+              else begin
+                st.Pw66.cols <- c; st.Pw66.rows_n <- r;
+                Pw66.invalidate st; "resize"
+              end
+          | _ -> "bogus-op"
+        end
+        else "bogus-op" in
+      if not !painted then Pw66.paint st;
+      traces := trace cw st (idx + 1) label :: !traces) ops;
+    String.concat ";" (List.rev !traces)
+    ^ Printf.sprintf "#ops=%d" (List.length ops)
+end
+let cw67_script = Cw67.script
+
+let () =
+  line "capswire.enter_query" (cw67_script "enter");
+  line "capswire.enter_twice_once" (cw67_script "enter;enter");
+  line "capswire.enter_timeout_env_kept" (cw67_script "enter;timeout;timeout");
+  line "capswire.timeout_no_enter" (cw67_script "timeout;paint");
+  line "capswire.da1_answered_sync_drops" (cw67_script "enter;reply|\\x1b[?62\\;22c");
+  line "capswire.da1_repeat_noop" (cw67_script "enter;reply|\\x1b[?62\\;22c;reply|\\x1b[?62\\;22c");
+  line "capswire.sync_yes" (cw67_script "enter;reply|\\x1b[?2026\\;1$y");
+  line "capswire.sync_no" (cw67_script "enter;reply|\\x1b[?2026\\;0$y");
+  line "capswire.sync_permanent_set" (cw67_script "enter;reply|\\x1b[?2026\\;3$y");
+  line "capswire.sync_reset_supported" (cw67_script "enter;reply|\\x1b[?2026\\;2$y");
+  line "capswire.sync_yes_then_no" (cw67_script "enter;reply|\\x1b[?2026\\;1$y;reply|\\x1b[?2026\\;0$y");
+  line "capswire.sync_no_then_yes" (cw67_script "enter;reply|\\x1b[?2026\\;0$y;reply|\\x1b[?2026\\;1$y");
+  line "capswire.sync_repeat_noop" (cw67_script "enter;reply|\\x1b[?2026\\;1$y;reply|\\x1b[?2026\\;1$y");
+  line "capswire.mode_1016" (cw67_script "enter;reply|\\x1b[?1016\\;1$y");
+  line "capswire.mode_2027_no" (cw67_script "enter;reply|\\x1b[?2027\\;0$y");
+  line "capswire.mode_2031" (cw67_script "enter;reply|\\x1b[?2031\\;1$y");
+  line "capswire.mode_1004_reset" (cw67_script "enter;reply|\\x1b[?1004\\;2$y");
+  line "capswire.mode_2004" (cw67_script "enter;reply|\\x1b[?2004\\;1$y");
+  line "capswire.mode_unknown" (cw67_script "enter;reply|\\x1b[?9999\\;1$y");
+  line "capswire.mode_unknown_repeat" (cw67_script "enter;reply|\\x1b[?9999\\;1$y;reply|\\x1b[?9999\\;1$y");
+  line "capswire.mode_malformed_empty_ps" (cw67_script "enter;reply|\\x1b[?2026\\;$y");
+  line "capswire.mode_malformed_no_ps" (cw67_script "enter;reply|\\x1b[?2026$y");
+  line "capswire.mode_malformed_extra_field" (cw67_script "enter;reply|\\x1b[?2026\\;1\\;2$y");
+  line "capswire.modes_batch" (cw67_script "enter;reply|\\x1b[?1016\\;1$y\\x1b[?2027\\;1$y\\x1b[?2031\\;0$y\\x1b[?1004\\;1$y\\x1b[?2004\\;1$y\\x1b[?2026\\;1$y\\x1b[?62\\;22c");
+  line "capswire.kitty_flags_3" (cw67_script "enter;reply|\\x1b[?3u");
+  line "capswire.kitty_flags_0" (cw67_script "enter;reply|\\x1b[?0u");
+  line "capswire.kitty_flags_empty" (cw67_script "enter;reply|\\x1b[?u");
+  line "capswire.kitty_flags_malformed" (cw67_script "enter;reply|\\x1b[?3\\;5u");
+  line "capswire.kitty_flags_change" (cw67_script "enter;reply|\\x1b[?3u;reply|\\x1b[?5u");
+  line "capswire.scheme_dark" (cw67_script "enter;reply|\\x1b[?997\\;1n");
+  line "capswire.scheme_light" (cw67_script "enter;reply|\\x1b[?997\\;2n");
+  line "capswire.scheme_change" (cw67_script "enter;reply|\\x1b[?997\\;1n;reply|\\x1b[?997\\;2n");
+  line "capswire.scheme_repeat_noop" (cw67_script "enter;reply|\\x1b[?997\\;1n;reply|\\x1b[?997\\;1n");
+  line "capswire.scheme_malformed" (cw67_script "enter;reply|\\x1b[?997n");
+  line "capswire.scheme_extra_field" (cw67_script "enter;reply|\\x1b[?997\\;1\\;2n");
+  line "capswire.scheme_no_answered" (cw67_script "env|xterm,,,0,0,0,0;enter;reply|\\x1b[?997\\;1n;timeout");
+  line "capswire.xtcap_rgb" (cw67_script "env|xterm,,,0,0,0,0;enter;reply|\\x1bP1+r524742=1\\;5463=1\\x1b\\\\");
+  line "capswire.xtcap_tc_only" (cw67_script "env|xterm,,,0,0,0,0;enter;reply|\\x1bP1+r5463=1\\x1b\\\\");
+  line "capswire.xtcap_fail_0r" (cw67_script "env|xterm,,,0,0,0,0;enter;reply|\\x1bP0+r524742\\x1b\\\\");
+  line "capswire.xtcap_other_key" (cw67_script "env|xterm,,,0,0,0,0;enter;reply|\\x1bP1+r4b73=1\\x1b\\\\");
+  line "capswire.xtcap_repeat_noop" (cw67_script "env|xterm,,,0,0,0,0;enter;reply|\\x1bP1+r524742=1\\x1b\\\\;reply|\\x1bP1+r524742=1\\x1b\\\\");
+  line "capswire.xtver_kitty" (cw67_script "env|xterm,,,0,0,0,0;enter;reply|\\x1bP>|kitty 0.36\\x1b\\\\");
+  line "capswire.xtver_wezterm" (cw67_script "env|xterm,,,0,0,0,0;enter;reply|\\x1bP>|WezTerm 2024\\x1b\\\\");
+  line "capswire.xtver_unknown" (cw67_script "env|xterm,,,0,0,0,0;enter;reply|\\x1bP>|unknownterm 1.0\\x1b\\\\");
+  line "capswire.xtver_no_prefix" (cw67_script "env|xterm,,,0,0,0,0;enter;reply|\\x1bPhello\\x1b\\\\");
+  line "capswire.xtver_change" (cw67_script "env|xterm,,,0,0,0,0;enter;reply|\\x1bP>|unknownterm 1.0\\x1b\\\\;reply|\\x1bP>|ghostty 1.0\\x1b\\\\");
+  line "capswire.kgfx" (cw67_script "enter;reply|\\x1b_Gi=31\\;OK\\x1b\\\\");
+  line "capswire.kgfx_repeat_noop" (cw67_script "enter;reply|\\x1b_Gi=31\\;OK\\x1b\\\\;reply|\\x1b_Gi=31\\;OK\\x1b\\\\");
+  line "capswire.apc_other_ignored" (cw67_script "enter;reply|\\x1b_Xhello\\x1b\\\\");
+  line "capswire.focus_in_reply" (cw67_script "enter;reply|\\x1b[I");
+  line "capswire.focus_out_in_reply" (cw67_script "enter;reply|\\x1b[O;reply|\\x1b[I");
+  line "capswire.focus_out_noop" (cw67_script "enter;reply|\\x1b[O");
+  line "capswire.env_xterm_no_caps" (cw67_script "env|xterm,,,0,0,0,0;enter;timeout");
+  line "capswire.env_xterm_sync_reported" (cw67_script "env|xterm,,,0,0,0,0;enter;reply|\\x1b[?2026\\;1$y");
+  line "capswire.env_xterm_tc_reported" (cw67_script "env|xterm,,,0,0,0,0;enter;reply|\\x1bP1+r524742=1\\x1b\\\\;type|hi");
+  line "capswire.env_colorterm_only" (cw67_script "env|xterm,,truecolor,0,0,0,0;enter;timeout");
+  line "capswire.env_tmux_mux_sync_blocked" (cw67_script "env|xterm-kitty,,truecolor,1,0,0,0;enter;reply|\\x1b[?2026\\;1$y");
+  line "capswire.env_sty_tc_blocked" (cw67_script "env|xterm,,,0,1,0,0;enter;reply|\\x1bP1+r524742=1\\x1b\\\\");
+  line "capswire.env_remote_prog_ignored" (cw67_script "env|xterm,iTerm.app,,0,0,1,0;enter;timeout");
+  line "capswire.env_remote_xtver_tc" (cw67_script "env|xterm,iTerm.app,,0,0,1,0;enter;reply|\\x1bP>|kitty 0.36\\x1b\\\\");
+  line "capswire.env_win_kitty" (cw67_script "env|xterm,,,0,0,0,1;enter;timeout");
+  line "capswire.env_prog_wezterm" (cw67_script "env|xterm,WezTerm,,0,0,0,0;enter;timeout");
+  line "capswire.env_change_mid" (cw67_script "enter;env|xterm,,,0,0,0,0;type|hi");
+  line "capswire.line_on_no_query" (cw67_script "line|on;enter;timeout");
+  line "capswire.line_on_reply_notes" (cw67_script "line|on;enter;reply|\\x1b[?2026\\;0$y;line|off");
+  line "capswire.line_off_enter" (cw67_script "line|on;line|off;enter");
+  line "capswire.reply_before_enter" (cw67_script "reply|\\x1b[?2026\\;0$y;enter");
+  line "capswire.reply_split_csi" (cw67_script "enter;reply|\\x1b[?2026\\;;reply|1$y");
+  line "capswire.reply_split_dcs" (cw67_script "env|xterm,,,0,0,0,0;enter;reply|\\x1bP1+r5247;reply|42=1\\x1b\\\\");
+  line "capswire.reply_interleaved_type" (cw67_script "enter;reply|hi\\x1b[?2026\\;0$ybye");
+  line "capswire.reply_plain_submit" (cw67_script "enter;reply|hi\\r;tp|ok");
+  line "capswire.reply_during_drive" (cw67_script "enter;submit|hi;reply|\\x1b[?2026\\;0$y;tp|ok");
+  line "capswire.type_after_sync_off" (cw67_script "enter;type|hi;reply|\\x1b[?2026\\;0$y;type|yo");
+  line "capswire.type_after_tc_on" (cw67_script "env|xterm,,,0,0,0,0;enter;type|hi;reply|\\x1bP1+r524742=1\\x1b\\\\;type|yo");
+  line "capswire.full_batch_kitty_term" (cw67_script "enter;reply|\\x1b[?1016\\;1$y\\x1b[?2027\\;1$y\\x1b[?2031\\;1$y\\x1b[?1004\\;1$y\\x1b[?2004\\;1$y\\x1b[?2026\\;1$y\\x1bP1+r524742=1\\x1b\\\\\\x1bP>|kitty 0.36\\x1b\\\\\\x1b[?3u\\x1b_Gi=31\\;OK\\x1b\\\\\\x1b[?62\\;22c;type|hi");
+  line "capswire.full_batch_dumb_term" (cw67_script "env|xterm,,,0,0,0,0;enter;reply|\\x1b[?1016\\;0$y\\x1b[?2027\\;0$y\\x1b[?2031\\;0$y\\x1b[?1004\\;0$y\\x1b[?2004\\;0$y\\x1b[?2026\\;0$y\\x1bP0+r524742\\x1b\\\\\\x1bP>|unknownterm 1.0\\x1b\\\\\\x1b[?62\\;22c;type|hi");
+  line "capswire.batch_then_timeout" (cw67_script "enter;reply|\\x1b[?2026\\;1$y\\x1b[?62\\;22c;timeout;paint");
+  line "capswire.resize_after_caps" (cw67_script "enter;reply|\\x1b[?2026\\;0$y;resize|40x8");
+  line "capswire.bogus_op" (cw67_script "enter;bogus;timeout");
+  line "capswire.paint_noop_after_caps" (cw67_script "enter;reply|\\x1b[?2026\\;1$y;paint;paint");
+  line "capswire.scheme_and_sync" (cw67_script "enter;reply|\\x1b[?997\\;2n\\x1b[?2026\\;0$y");
+  line "capswire.da1_then_sync_yes" (cw67_script "enter;reply|\\x1b[?62\\;22c;reply|\\x1b[?2026\\;1$y");
+  line "capswire.sync_yes_then_da1" (cw67_script "enter;reply|\\x1b[?2026\\;1$y;reply|\\x1b[?62\\;22c");
+  line "capswire.xtcap_no_value_rgb" (cw67_script "env|xterm,,,0,0,0,0;enter;reply|\\x1bP1+r524742\\x1b\\\\");
+  line "capswire.kitty_and_kgfx" (cw67_script "enter;reply|\\x1b[?3u\\x1b_Gi=31\\;OK\\x1b\\\\");

@@ -2038,3 +2038,36 @@ heap arena, so the runner executes the prior segments
 plus paintwire (TH_SEGMENT) and concatenates in oracle
 order. Pty --script paintwire preset added. Mini Kit
 untouched; AJ2 not executed; nothing added to 25027.
+
+Capswire wiring landed (TUI67, parent 31e5454 TUI66
+paintwire, cumulative 480): segment capswire,
+tui_bin + tui_host orchestration only, no lib module
+re-ported, payload/root untouched. th_caps_query was
+never sent and th_pw_caps hard-coded the caps-reply
+reported flags false; the new ThCw layer mirrors the
+lib/tui_notty.ml capability refs (DECRPM modes
+1016/2027/2031/1004/2004, 2026 sync_reported,
+caps_answered, truecolor_reported, kitty keyboard
+flags/graphics, color scheme, terminal version,
+focus). The bin writes th_caps_query once on raw-mode
+enter; line mode sends no query. Decoder caps/dcs
+events carry a parallel detail queue (ThDecoder.caps_q,
+caps:<kind>/dcs:<n> encodings unchanged) and
+th_cw_event backfills reported flags per event,
+recomputes effective sync/truecolor via
+th_sync_output/th_truecolor over the disclosed env
+subset (TERM/COLORTERM/TERM_PROGRAM/TMUX/STY/SSH_TTY/
+SSH_CONNECTION + kitty/wezterm/ghostty/wt/alacritty
+presence), and invalidates the paint frame on any caps
+change (identical repeats do not). Timeout/no-reply
+keeps the env subset. Unknown DECRPM modes only mark
+answered; malformed replies follow the lib note_*
+fallbacks. Validation is native only: oracle
+double-run (byte mirror) + dump-sa + build-asm
+(SA_NO_INLINE=1) + as/ld segmented run 0 diff;
+run-file disabled. The whole-harness native run
+exhausts the static 256 MiB heap arena, so the runner
+executes the prior segments plus capswire (TH_SEGMENT)
+and concatenates in oracle order. Pty --script
+capsreply preset added. Mini Kit untouched; AJ2 not
+executed; nothing added to 25027.

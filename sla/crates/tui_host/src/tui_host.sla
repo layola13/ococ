@@ -1498,17 +1498,23 @@ fn th_osc52_sequences(tmux: bool, sty: bool, text: Str) -> Str {
 // Event encodings: plain:<bytes>, key:<kind>:<code>:<mods>,
 // hover:<x>,<y>, mouse:<kind>:<button>:<x>:<y>:<mods>,
 // paste:start|end, caps:<kind>, dcs:<1 xtgettcap|2 xtversion
-// |3 kitty-graphics|0 ignored>.
+// |3 kitty-graphics|0 ignored>. caps_q is the parallel
+// detail queue for caps/dcs events in arrival order
+// (capswire TUI67 backfill; encodings unchanged):
+// focus:1/0, da1, kitty:<flags>, scheme:<rest>,
+// mode:<mode;ps>, xtcap:<body>, xtver:<body>, kgfx, dcs0.
 struct ThDecoder {
     pending: Str,
     queue: Vec<Str>,
     caps_notes: i64,
     focused: bool,
+    caps_q: Vec<Str>,
 }
 
 fn th_decoder_new() -> ThDecoder {
     return ThDecoder {
         pending: th_s(""), queue: Vec::new(), caps_notes: 0, focused: true,
+        caps_q: Vec::new(),
     };
 }
 
@@ -1576,6 +1582,15 @@ fn th_decoder_feed(d: &ThDecoder, bytes: Str) {
                     note = 3;
                 };
                 if note != 0 { d.caps_notes = d.caps_notes + 1; };
+                let detail: Str = th_s("dcs0");
+                if note == 1 {
+                    detail = th_cat(th_s("xtcap:"), body);
+                };
+                if note == 2 {
+                    detail = th_cat(th_s("xtver:"), body);
+                };
+                if note == 3 { detail = th_s("kgfx"); };
+                th_push_str(&d.caps_q, detail);
                 th_decoder_enqueue(d, th_cat(th_s("dcs:"), th_s(format("{}", note))));
                 i = stop + 2;
             };
@@ -1600,6 +1615,22 @@ fn th_decoder_feed(d: &ThDecoder, bytes: Str) {
                     if caps == 1 { d.focused = true; };
                     if caps == 2 { d.focused = false; };
                     if caps >= 3 { d.caps_notes = d.caps_notes + 1; };
+                    let detail: Str = th_s("focus:0");
+                    if caps == 1 { detail = th_s("focus:1"); };
+                    if caps == 3 { detail = th_s("da1"); };
+                    if caps == 4 {
+                        detail = th_cat(th_s("kitty:"),
+                            str_sub(body, 1, body.len - 1));
+                    };
+                    if caps == 5 {
+                        detail = th_cat(th_s("scheme:"),
+                            str_sub(body, 1, body.len - 1));
+                    };
+                    if caps == 6 {
+                        detail = th_cat(th_s("mode:"),
+                            str_sub(body, 1, body.len - 2));
+                    };
+                    th_push_str(&d.caps_q, detail);
                     th_decoder_enqueue(d, th_cat(th_s("caps:"), th_s(format("{}", caps))));
                     handled = true;
                 };
@@ -57620,6 +57651,554 @@ fn th_pw_script(spec: Str) -> Str {
         th_pw_paint(&pw, &h, &sw, &loop);
         th_push_str(&trace, th_pw_trace(&pw, &h, &sw, &loop,
             oi as i64 + 1, label));
+        oi = oi + 1;
+    }
+    let out: Str = th_lc_join(&trace, th_s(";"));
+    out = th_cat(out, th_s("#ops="));
+    out = th_cat(out, th_dl_i(len(ops) as i64));
+    return out;
+}
+
+// ---------- capswire (TUI67) ----------
+// th_caps_query was never sent and th_pw_caps hard-coded
+// the caps-reply reported flags false. ThCw mirrors the
+// lib/tui_notty.ml capability refs: DECRPM mode support
+// (1016/2027/2031/1004/2004, 2026 = sync_reported),
+// caps_answered (DA1 terminator or any DECRPM/XTGETTCAP/
+// XTVERSION/kitty reply), truecolor_reported (XTGETTCAP
+// RGB/Tc, trusted XTVERSION name), kitty keyboard flags
+// and graphics, color scheme, terminal version, focus.
+// The bin writes th_caps_query once on raw-mode enter
+// (line mode sends nothing); decoder caps/dcs events
+// carry a parallel detail queue (ThDecoder.caps_q, the
+// caps:<kind>/dcs:<n> encodings are unchanged) and
+// th_cw_event backfills the flags per event, recomputes
+// effective sync/truecolor via th_sync_output/
+// th_truecolor over the disclosed env subset (TERM/
+// COLORTERM/TERM_PROGRAM/TMUX/STY/SSH_TTY/
+// SSH_CONNECTION + kitty/wezterm/ghostty/wt/alacritty
+// presence, win bits kitty1 wez2 ghost4 wt8 ala16
+// alasock32), and invalidates the paint frame on any
+// caps change. Timeout/no-reply changes nothing: the
+// env subset stands. Unknown DECRPM modes only mark
+// answered (known modes are stored); malformed replies
+// follow the lib note_* fallbacks (answered where the
+// lib sets it, scheme/flags reset to unknown).
+
+struct ThCw {
+    term: Str,
+    prog: Str,
+    colorterm: Str,
+    tmux: i64,
+    sty: i64,
+    remote: i64,
+    win: i64,
+    line: i64,
+    sync: i64,
+    tc: i64,
+    sync_rep: i64,
+    answered: i64,
+    m1016: i64,
+    m2027: i64,
+    m2031: i64,
+    m1004: i64,
+    m2004: i64,
+    tc_rep: i64,
+    kitty: i64,
+    kgfx: i64,
+    scheme: i64,
+    focused: i64,
+    version: Str,
+    query_sent: i64,
+    replies: i64,
+    changes: i64,
+    timeouts: i64,
+    qlen: i64,
+    qhash: i64,
+}
+
+// Recompute effective sync/tc from env + reported flags;
+// returns 2 when either effective value changed.
+fn th_cw_recompute(cw: &ThCw) -> i64 {
+    let sync: bool = th_sync_output(0 - 1,
+        cw.tmux != 0 || cw.sty != 0, cw.sync_rep,
+        cw.answered != 0, cw.term, cw.win & 1 != 0,
+        cw.win & 2 != 0, cw.win & 4 != 0, cw.win & 8 != 0,
+        cw.prog);
+    let tc: bool = th_truecolor(false, cw.sty != 0,
+        cw.term, cw.tmux != 0, cw.tc_rep != 0,
+        cw.colorterm, cw.remote != 0, cw.win & 1 != 0,
+        cw.win & 2 != 0, cw.win & 4 != 0, cw.win & 8 != 0,
+        cw.win & 16 != 0, cw.win & 32 != 0, cw.prog);
+    let ns: i64 = 0;
+    if sync { ns = 1; };
+    let nt: i64 = 0;
+    if tc { nt = 1; };
+    let changed: i64 = 0;
+    if ns != cw.sync || nt != cw.tc { changed = 2; };
+    cw.sync = ns;
+    cw.tc = nt;
+    return changed;
+}
+
+fn th_cw_new(term: Str, prog: Str, colorterm: Str,
+             tmux: i64, sty: i64, remote: i64, win: i64,
+             line: i64) -> ThCw {
+    let cw: ThCw = ThCw {
+        term: term, prog: prog, colorterm: colorterm,
+        tmux: tmux, sty: sty, remote: remote, win: win,
+        line: line, sync: 0, tc: 0, sync_rep: 0 - 1,
+        answered: 0, m1016: 0 - 1, m2027: 0 - 1,
+        m2031: 0 - 1, m1004: 0 - 1, m2004: 0 - 1,
+        tc_rep: 0, kitty: 0 - 1, kgfx: 0, scheme: 0 - 1,
+        focused: 1, version: th_s(""), query_sent: 0,
+        replies: 0, changes: 0, timeouts: 0,
+        qlen: 0, qhash: 0,
+    };
+    th_cw_recompute(&cw);
+    return cw;
+}
+
+// Real env for the bin, same disclosed subset th_pw_caps
+// read (reported flags now live in ThCw).
+fn th_cw_env(line: i64) -> ThCw {
+    let win: i64 = 0;
+    if th_pw_env_present(th_s("KITTY_WINDOW_ID")) {
+        win = win + 1;
+    };
+    if th_pw_env_present(th_s("WEZTERM_PANE")) {
+        win = win + 2;
+    };
+    if th_pw_env_present(th_s("GHOSTTY_RESOURCES_DIR")) {
+        win = win + 4;
+    };
+    if th_pw_env_present(th_s("WT_SESSION")) {
+        win = win + 8;
+    };
+    if th_pw_env_present(th_s("ALACRITTY_WINDOW_ID")) {
+        win = win + 16;
+    };
+    if th_pw_env_present(th_s("ALACRITTY_SOCKET")) {
+        win = win + 32;
+    };
+    let tmux: i64 = 0;
+    if th_pw_env_present(th_s("TMUX")) { tmux = 1; };
+    let sty: i64 = 0;
+    if th_pw_env_present(th_s("STY")) { sty = 1; };
+    let remote: i64 = 0;
+    if th_pw_env_present(th_s("SSH_TTY"))
+            || th_pw_env_present(th_s("SSH_CONNECTION")) {
+        remote = 1;
+    };
+    return th_cw_new(
+        th_env_or(th_getenv(th_s("TERM")), th_s("")),
+        th_env_or(th_getenv(th_s("TERM_PROGRAM")), th_s("")),
+        th_env_or(th_getenv(th_s("COLORTERM")), th_s("")),
+        tmux, sty, remote, win, line);
+}
+
+// Enter: the query batch exactly once, raw mode only.
+// Line mode and repeat enters return "" (no write).
+fn th_cw_query(cw: &ThCw) -> Str {
+    cw.qlen = 0;
+    cw.qhash = 0;
+    if cw.line != 0 || cw.query_sent != 0 {
+        return th_s("");
+    };
+    cw.query_sent = cw.query_sent + 1;
+    let q: Str = th_caps_query();
+    cw.qlen = q.len as i64;
+    cw.qhash = th_text_checksum(q);
+    return q;
+}
+
+// Idle timeout tick: no reply yet (or already answered)
+// keeps the env-subset decision; nothing changes.
+fn th_cw_timeout(cw: &ThCw) {
+    cw.timeouts = cw.timeouts + 1;
+}
+
+fn th_cw_rest(detail: Str, prefix: Str) -> Str {
+    return str_sub(detail, prefix.len,
+        detail.len - prefix.len);
+}
+
+// Backfill one decoder detail (see ThDecoder.caps_q).
+// Mask: 1 = caps state changed (invalidate repaint),
+// 2 = effective sync/tc changed. Focus only tracks
+// focused (focus-in repaint is the ThPw focus path).
+fn th_cw_note(cw: &ThCw, detail: Str) -> i64 {
+    let o_sync_rep: i64 = cw.sync_rep;
+    let o_answered: i64 = cw.answered;
+    let o_m1016: i64 = cw.m1016;
+    let o_m2027: i64 = cw.m2027;
+    let o_m2031: i64 = cw.m2031;
+    let o_m1004: i64 = cw.m1004;
+    let o_m2004: i64 = cw.m2004;
+    let o_tc_rep: i64 = cw.tc_rep;
+    let o_kitty: i64 = cw.kitty;
+    let o_kgfx: i64 = cw.kgfx;
+    let o_scheme: i64 = cw.scheme;
+    let o_version: Str = cw.version;
+    if th_eq(detail, th_s("focus:1")) {
+        cw.focused = 1;
+    } else if th_eq(detail, th_s("focus:0")) {
+        cw.focused = 0;
+    } else if th_eq(detail, th_s("da1")) {
+        cw.replies = cw.replies + 1;
+        cw.answered = 1;
+    } else if th_has_prefix(detail, th_s("kitty:")) {
+        cw.replies = cw.replies + 1;
+        cw.kitty = th_parse_uint(
+            th_cw_rest(detail, th_s("kitty:")));
+        cw.answered = 1;
+    } else if th_has_prefix(detail, th_s("scheme:")) {
+        cw.replies = cw.replies + 1;
+        let f: Vec<Str> = th_split_semi(
+            th_cw_rest(detail, th_s("scheme:")));
+        let ps: i64 = 0 - 1;
+        if len(f) == 2
+                && th_parse_uint(f[0]) == 997 {
+            ps = th_parse_uint(f[1]);
+        };
+        cw.scheme = ps;
+    } else if th_has_prefix(detail, th_s("mode:")) {
+        cw.replies = cw.replies + 1;
+        let f: Vec<Str> = th_split_semi(
+            th_cw_rest(detail, th_s("mode:")));
+        if len(f) == 2 {
+            let mode: i64 = th_parse_uint(f[0]);
+            let ps: i64 = th_parse_uint(f[1]);
+            if mode >= 0 && ps >= 0 {
+                let supported: i64 = 0;
+                if ps != 0 { supported = 1; };
+                if mode == 2026 {
+                    cw.sync_rep = supported;
+                } else if mode == 1016 {
+                    cw.m1016 = supported;
+                } else if mode == 2027 {
+                    cw.m2027 = supported;
+                } else if mode == 2031 {
+                    cw.m2031 = supported;
+                } else if mode == 1004 {
+                    cw.m1004 = supported;
+                } else if mode == 2004 {
+                    cw.m2004 = supported;
+                };
+            };
+        };
+        cw.answered = 1;
+    } else if th_has_prefix(detail, th_s("xtcap:")) {
+        cw.replies = cw.replies + 1;
+        if th_xtgettcap_truecolor(
+                th_cw_rest(detail, th_s("xtcap:"))) {
+            cw.tc_rep = 1;
+        };
+        cw.answered = 1;
+    } else if th_has_prefix(detail, th_s("xtver:")) {
+        cw.replies = cw.replies + 1;
+        let body: Str = th_cw_rest(detail, th_s("xtver:"));
+        if th_xtversion_truecolor(body) {
+            cw.tc_rep = 1;
+        };
+        if th_has_prefix(body, th_s(">|")) {
+            cw.version = str_sub(body, 2, body.len - 2);
+        };
+        cw.answered = 1;
+    } else if th_eq(detail, th_s("kgfx")) {
+        cw.replies = cw.replies + 1;
+        cw.kgfx = 1;
+        cw.answered = 1;
+    };
+    let changed: i64 = 0;
+    if cw.sync_rep != o_sync_rep
+            || cw.answered != o_answered
+            || cw.m1016 != o_m1016 || cw.m2027 != o_m2027
+            || cw.m2031 != o_m2031 || cw.m1004 != o_m1004
+            || cw.m2004 != o_m2004 || cw.tc_rep != o_tc_rep
+            || cw.kitty != o_kitty || cw.kgfx != o_kgfx
+            || cw.scheme != o_scheme
+            || th_eq(cw.version, o_version) == false {
+        changed = 1;
+        cw.changes = cw.changes + 1;
+    };
+    return changed + th_cw_recompute(cw);
+}
+
+fn th_cw_detail_label(detail: Str) -> Str {
+    if th_eq(detail, th_s("focus:1")) {
+        return th_s("focus-in");
+    };
+    if th_eq(detail, th_s("focus:0")) {
+        return th_s("focus-out");
+    };
+    let i: u64 = 0;
+    while i < detail.len {
+        if str_byte(detail, i) == 58 {
+            return str_sub(detail, 0, i);
+        };
+        i = i + 1;
+    }
+    return detail;
+}
+
+fn th_cw_pop_detail(dec: &ThDecoder) -> Str {
+    let q: Vec<Str> = dec.caps_q;
+    if len(q) == 0 { return th_s(""); };
+    let detail: Str = q[0];
+    let rest: Vec<Str> = Vec::new();
+    let i: u64 = 1;
+    while i < len(q) {
+        th_push_str(&rest, q[i]);
+        i = i + 1;
+    }
+    dec.caps_q = rest;
+    return detail;
+}
+
+// One decoder event through caps backfill + the existing
+// histwire/settlewire routing. Caps/dcs events note
+// first (invalidate + pw sync/tc on change), then route
+// exactly as before (focus-in repaint, drive consume).
+fn th_cw_event(cw: &ThCw, pw: &ThPw, sw: &ThSw,
+               h: &ThHw, loop: &ThLoop,
+               session: &ThSession, dec: &ThDecoder,
+               event: Str) -> Str {
+    let is_caps: bool = event.len >= 5
+        && th_eq(str_sub(event, 0, 5), th_s("caps:"));
+    let is_dcs: bool = event.len >= 4
+        && th_eq(str_sub(event, 0, 4), th_s("dcs:"));
+    if is_caps || is_dcs {
+        let detail: Str = th_cw_pop_detail(dec);
+        let mask: i64 = th_cw_note(cw, detail);
+        if mask & 1 != 0 {
+            pw.sync = cw.sync;
+            pw.tc = cw.tc;
+            th_pw_invalidate(pw);
+        };
+        let routed: Str = th_sw_event(sw, h, loop,
+            session, event);
+        if th_eq(routed, th_s("focus-in")) {
+            th_pw_focus_in(pw);
+        };
+        return th_cw_detail_label(detail);
+    };
+    let label: Str = th_sw_event(sw, h, loop, session,
+        event);
+    if th_eq(label, th_s("focus-in")) {
+        th_pw_focus_in(pw);
+    };
+    return label;
+}
+
+fn th_cw_mode_char(v: i64) -> Str {
+    if v < 0 { return th_s("-"); };
+    return th_dl_i(v);
+}
+
+fn th_cw_trace(cw: &ThCw, pw: &ThPw, h: &ThHw,
+               sw: &ThSw, loop: &ThLoop, idx: i64,
+               label: Str) -> Str {
+    let out: Str = th_pw_trace(pw, h, sw, loop, idx,
+        label);
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_dl_i(cw.sync));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(cw.tc));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(cw.answered));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(cw.sync_rep));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(cw.tc_rep));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_cw_mode_char(cw.m1016));
+    out = th_cat(out, th_cw_mode_char(cw.m2027));
+    out = th_cat(out, th_cw_mode_char(cw.m2031));
+    out = th_cat(out, th_cw_mode_char(cw.m1004));
+    out = th_cat(out, th_cw_mode_char(cw.m2004));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(cw.kitty));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(cw.kgfx));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(cw.scheme));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(cw.focused));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(cw.query_sent));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(cw.replies));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(cw.changes));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(cw.timeouts));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(cw.qlen));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(cw.qhash));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(cw.version.len as i64));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(th_text_checksum(
+        cw.version)));
+    return out;
+}
+
+// Script ops (; separated), paint after every op and
+// after every drained decoder event in reply|, exactly
+// like the bin: enter, timeout, reply|<raw bytes>,
+// env|term,prog,colorterm,tmux,sty,remote,win,
+// line|on/off, type|<text>, submit|<text>, tp|<kind>,
+// esc, resize|<cols>x<rows>, paint. Initial paint op 0
+// (env default xterm-kitty + COLORTERM=truecolor).
+fn th_cw_script(spec: Str) -> Str {
+    let h: ThHw = th_hw_new();
+    h.fuzzy = 1;
+    h.rows_override = 0;
+    h.width = 24;
+    h.ke.defer_settle = 1;
+    let loop: ThLoop = th_loop_new();
+    loop.phase = 2;
+    loop.draws = 1;
+    let session: ThSession = th_session_new();
+    h.ke.mask1 = th_session_event(&session, 0, 0);
+    let sw: ThSw = th_sw_new();
+    let cw: ThCw = th_cw_new(th_s("xterm-kitty"),
+        th_s(""), th_s("truecolor"), 0, 0, 0, 0, 0);
+    let pw: ThPw = th_pw_new(24, 6, cw.sync, cw.tc, 1, 0);
+    let dec: ThDecoder = th_decoder_new();
+    let trace: Vec<Str> = Vec::new();
+    th_pw_paint(&pw, &h, &sw, &loop);
+    th_push_str(&trace, th_cw_trace(&cw, &pw, &h, &sw,
+        &loop, 0, th_s("start")));
+    let ops: Vec<Str> = th_dl_split(spec, 59);
+    let oi: u64 = 0;
+    while oi < len(ops) {
+        let raw: Str = th_xt_unesc(ops[oi]);
+        let label: Str = th_s("");
+        let painted: i64 = 0;
+        if th_eq(raw, th_s("enter")) {
+            let q: Str = th_cw_query(&cw);
+            if q.len > 0 {
+                label = th_s("enter");
+            } else if cw.line != 0 {
+                label = th_s("enter-line");
+            } else {
+                label = th_s("enter-again");
+            };
+        } else if th_eq(raw, th_s("timeout")) {
+            th_cw_timeout(&cw);
+            label = th_s("timeout");
+        } else if th_eq(raw, th_s("paint")) {
+            label = th_s("paint");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("reply|")) {
+            th_decoder_feed(&dec,
+                str_sub(raw, 6, raw.len - 6));
+            let labels: Vec<Str> = Vec::new();
+            while len(dec.queue) as i64 > 0 {
+                let event: Str = th_decoder_next(&dec);
+                let ev_label: Str = th_cw_event(&cw, &pw,
+                    &sw, &h, &loop, &session, &dec, event);
+                th_push_str(&labels, ev_label);
+                th_pw_paint(&pw, &h, &sw, &loop);
+                painted = 1;
+            }
+            if len(labels) == 0 {
+                label = th_s("reply-none");
+            } else {
+                label = th_lc_join(&labels, th_s("+"));
+            };
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("env|")) {
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 4, raw.len - 4), 44);
+            cw.term = th_dl_f(&f, 0);
+            cw.prog = th_dl_f(&f, 1);
+            cw.colorterm = th_dl_f(&f, 2);
+            cw.tmux = th_dl_int(th_dl_f(&f, 3));
+            cw.sty = th_dl_int(th_dl_f(&f, 4));
+            cw.remote = th_dl_int(th_dl_f(&f, 5));
+            cw.win = th_dl_int(th_dl_f(&f, 6));
+            if th_cw_recompute(&cw) != 0 {
+                pw.sync = cw.sync;
+                pw.tc = cw.tc;
+                th_pw_invalidate(&pw);
+            };
+            label = th_s("env");
+        } else if th_eq(raw, th_s("line|on")) {
+            cw.line = 1;
+            pw.line = 1;
+            label = th_s("line-on");
+        } else if th_eq(raw, th_s("line|off")) {
+            cw.line = 0;
+            pw.line = 0;
+            label = th_s("line-off");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("type|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_cat(th_s("plain:"),
+                        str_sub(raw, 5, raw.len - 5)));
+            };
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("submit|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                let text: Str = str_sub(raw, 7,
+                    raw.len - 7);
+                if text.len > 0 {
+                    if str_byte(text, 0) == 33 {
+                        h.ke.edit.text = str_sub(text, 1,
+                            text.len - 1);
+                        h.ke.edit.mode = 1;
+                    } else {
+                        h.ke.edit.text = text;
+                        h.ke.edit.mode = 0;
+                    };
+                    h.ke.edit.cursor =
+                        h.ke.edit.text.len as i64;
+                    h.ke.edit.anchor = 0 - 1;
+                    h.ac.visible = false;
+                };
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_s("plain:\r"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3), th_s("tp|")) {
+            label = th_sw_tp(&sw, &loop,
+                str_sub(raw, 3, raw.len - 3));
+        } else if th_eq(raw, th_s("esc")) {
+            label = th_sw_esc(&sw, &loop);
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("resize|")) {
+            let dims: Vec<Str> = th_dl_split(
+                str_sub(raw, 7, raw.len - 7), 120);
+            let cols: i64 = th_dl_int(th_dl_f(&dims, 0));
+            let rows: i64 = th_dl_int(th_dl_f(&dims, 1));
+            if th_pw_resize(&pw, cols, rows) {
+                h.width = pw.cols;
+                label = th_s("resize");
+            } else {
+                label = th_s("resize-same");
+            };
+        } else {
+            label = th_s("bogus-op");
+        };
+        if painted == 0 {
+            th_pw_paint(&pw, &h, &sw, &loop);
+        };
+        th_push_str(&trace, th_cw_trace(&cw, &pw, &h, &sw,
+            &loop, oi as i64 + 1, label));
         oi = oi + 1;
     }
     let out: Str = th_lc_join(&trace, th_s(";"));

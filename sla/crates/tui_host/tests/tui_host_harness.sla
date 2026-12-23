@@ -2292,6 +2292,7 @@ fn h_visual_screens() {
             h_visualrow();
             h_settlewire();
             h_paintwire();
+            h_capswire();
         },
     }
 }
@@ -14403,6 +14404,10 @@ fn h_segment(seg: Str) -> bool {
                 h_paintwire();
                 return true;
             };
+            if th_eq(seg, th_s("capswire")) {
+                h_capswire();
+                return true;
+            };
     return false;
 }
 
@@ -14869,4 +14874,110 @@ fn h_paintwire_5() {
     h_line("paintwire.submit_eof", th_pw_script(th_s("submit|hi;tp|eof")));
     h_line("paintwire.width_exact_input", th_pw_script(th_s("type|abcdefghijklmnopqrstuv")));
     h_line("paintwire.width_over_input", th_pw_script(th_s("type|abcdefghijklmnopqrstuvw")));
+}
+
+fn h_capswire() {
+    h_capswire_0();
+    h_capswire_1();
+    h_capswire_2();
+    h_capswire_3();
+    h_capswire_4();
+    h_capswire_5();
+}
+fn h_capswire_0() {
+    h_line("capswire.enter_query", th_cw_script(th_s("enter")));
+    h_line("capswire.enter_twice_once", th_cw_script(th_s("enter;enter")));
+    h_line("capswire.enter_timeout_env_kept", th_cw_script(th_s("enter;timeout;timeout")));
+    h_line("capswire.timeout_no_enter", th_cw_script(th_s("timeout;paint")));
+    h_line("capswire.da1_answered_sync_drops", th_cw_script(th_s("enter;reply|\\x1b[?62\\;22c")));
+    h_line("capswire.da1_repeat_noop", th_cw_script(th_s("enter;reply|\\x1b[?62\\;22c;reply|\\x1b[?62\\;22c")));
+    h_line("capswire.sync_yes", th_cw_script(th_s("enter;reply|\\x1b[?2026\\;1$y")));
+    h_line("capswire.sync_no", th_cw_script(th_s("enter;reply|\\x1b[?2026\\;0$y")));
+    h_line("capswire.sync_permanent_set", th_cw_script(th_s("enter;reply|\\x1b[?2026\\;3$y")));
+    h_line("capswire.sync_reset_supported", th_cw_script(th_s("enter;reply|\\x1b[?2026\\;2$y")));
+    h_line("capswire.sync_yes_then_no", th_cw_script(th_s("enter;reply|\\x1b[?2026\\;1$y;reply|\\x1b[?2026\\;0$y")));
+    h_line("capswire.sync_no_then_yes", th_cw_script(th_s("enter;reply|\\x1b[?2026\\;0$y;reply|\\x1b[?2026\\;1$y")));
+    h_line("capswire.sync_repeat_noop", th_cw_script(th_s("enter;reply|\\x1b[?2026\\;1$y;reply|\\x1b[?2026\\;1$y")));
+    h_line("capswire.mode_1016", th_cw_script(th_s("enter;reply|\\x1b[?1016\\;1$y")));
+    h_line("capswire.mode_2027_no", th_cw_script(th_s("enter;reply|\\x1b[?2027\\;0$y")));
+    h_line("capswire.mode_2031", th_cw_script(th_s("enter;reply|\\x1b[?2031\\;1$y")));
+}
+fn h_capswire_1() {
+    h_line("capswire.mode_1004_reset", th_cw_script(th_s("enter;reply|\\x1b[?1004\\;2$y")));
+    h_line("capswire.mode_2004", th_cw_script(th_s("enter;reply|\\x1b[?2004\\;1$y")));
+    h_line("capswire.mode_unknown", th_cw_script(th_s("enter;reply|\\x1b[?9999\\;1$y")));
+    h_line("capswire.mode_unknown_repeat", th_cw_script(th_s("enter;reply|\\x1b[?9999\\;1$y;reply|\\x1b[?9999\\;1$y")));
+    h_line("capswire.mode_malformed_empty_ps", th_cw_script(th_s("enter;reply|\\x1b[?2026\\;$y")));
+    h_line("capswire.mode_malformed_no_ps", th_cw_script(th_s("enter;reply|\\x1b[?2026$y")));
+    h_line("capswire.mode_malformed_extra_field", th_cw_script(th_s("enter;reply|\\x1b[?2026\\;1\\;2$y")));
+    h_line("capswire.modes_batch", th_cw_script(th_s("enter;reply|\\x1b[?1016\\;1$y\\x1b[?2027\\;1$y\\x1b[?2031\\;0$y\\x1b[?1004\\;1$y\\x1b[?2004\\;1$y\\x1b[?2026\\;1$y\\x1b[?62\\;22c")));
+    h_line("capswire.kitty_flags_3", th_cw_script(th_s("enter;reply|\\x1b[?3u")));
+    h_line("capswire.kitty_flags_0", th_cw_script(th_s("enter;reply|\\x1b[?0u")));
+    h_line("capswire.kitty_flags_empty", th_cw_script(th_s("enter;reply|\\x1b[?u")));
+    h_line("capswire.kitty_flags_malformed", th_cw_script(th_s("enter;reply|\\x1b[?3\\;5u")));
+    h_line("capswire.kitty_flags_change", th_cw_script(th_s("enter;reply|\\x1b[?3u;reply|\\x1b[?5u")));
+    h_line("capswire.scheme_dark", th_cw_script(th_s("enter;reply|\\x1b[?997\\;1n")));
+    h_line("capswire.scheme_light", th_cw_script(th_s("enter;reply|\\x1b[?997\\;2n")));
+    h_line("capswire.scheme_change", th_cw_script(th_s("enter;reply|\\x1b[?997\\;1n;reply|\\x1b[?997\\;2n")));
+}
+fn h_capswire_2() {
+    h_line("capswire.scheme_repeat_noop", th_cw_script(th_s("enter;reply|\\x1b[?997\\;1n;reply|\\x1b[?997\\;1n")));
+    h_line("capswire.scheme_malformed", th_cw_script(th_s("enter;reply|\\x1b[?997n")));
+    h_line("capswire.scheme_extra_field", th_cw_script(th_s("enter;reply|\\x1b[?997\\;1\\;2n")));
+    h_line("capswire.scheme_no_answered", th_cw_script(th_s("env|xterm,,,0,0,0,0;enter;reply|\\x1b[?997\\;1n;timeout")));
+    h_line("capswire.xtcap_rgb", th_cw_script(th_s("env|xterm,,,0,0,0,0;enter;reply|\\x1bP1+r524742=1\\;5463=1\\x1b\\\\")));
+    h_line("capswire.xtcap_tc_only", th_cw_script(th_s("env|xterm,,,0,0,0,0;enter;reply|\\x1bP1+r5463=1\\x1b\\\\")));
+    h_line("capswire.xtcap_fail_0r", th_cw_script(th_s("env|xterm,,,0,0,0,0;enter;reply|\\x1bP0+r524742\\x1b\\\\")));
+    h_line("capswire.xtcap_other_key", th_cw_script(th_s("env|xterm,,,0,0,0,0;enter;reply|\\x1bP1+r4b73=1\\x1b\\\\")));
+    h_line("capswire.xtcap_repeat_noop", th_cw_script(th_s("env|xterm,,,0,0,0,0;enter;reply|\\x1bP1+r524742=1\\x1b\\\\;reply|\\x1bP1+r524742=1\\x1b\\\\")));
+    h_line("capswire.xtver_kitty", th_cw_script(th_s("env|xterm,,,0,0,0,0;enter;reply|\\x1bP>|kitty 0.36\\x1b\\\\")));
+    h_line("capswire.xtver_wezterm", th_cw_script(th_s("env|xterm,,,0,0,0,0;enter;reply|\\x1bP>|WezTerm 2024\\x1b\\\\")));
+    h_line("capswire.xtver_unknown", th_cw_script(th_s("env|xterm,,,0,0,0,0;enter;reply|\\x1bP>|unknownterm 1.0\\x1b\\\\")));
+    h_line("capswire.xtver_no_prefix", th_cw_script(th_s("env|xterm,,,0,0,0,0;enter;reply|\\x1bPhello\\x1b\\\\")));
+    h_line("capswire.xtver_change", th_cw_script(th_s("env|xterm,,,0,0,0,0;enter;reply|\\x1bP>|unknownterm 1.0\\x1b\\\\;reply|\\x1bP>|ghostty 1.0\\x1b\\\\")));
+    h_line("capswire.kgfx", th_cw_script(th_s("enter;reply|\\x1b_Gi=31\\;OK\\x1b\\\\")));
+    h_line("capswire.kgfx_repeat_noop", th_cw_script(th_s("enter;reply|\\x1b_Gi=31\\;OK\\x1b\\\\;reply|\\x1b_Gi=31\\;OK\\x1b\\\\")));
+}
+fn h_capswire_3() {
+    h_line("capswire.apc_other_ignored", th_cw_script(th_s("enter;reply|\\x1b_Xhello\\x1b\\\\")));
+    h_line("capswire.focus_in_reply", th_cw_script(th_s("enter;reply|\\x1b[I")));
+    h_line("capswire.focus_out_in_reply", th_cw_script(th_s("enter;reply|\\x1b[O;reply|\\x1b[I")));
+    h_line("capswire.focus_out_noop", th_cw_script(th_s("enter;reply|\\x1b[O")));
+    h_line("capswire.env_xterm_no_caps", th_cw_script(th_s("env|xterm,,,0,0,0,0;enter;timeout")));
+    h_line("capswire.env_xterm_sync_reported", th_cw_script(th_s("env|xterm,,,0,0,0,0;enter;reply|\\x1b[?2026\\;1$y")));
+    h_line("capswire.env_xterm_tc_reported", th_cw_script(th_s("env|xterm,,,0,0,0,0;enter;reply|\\x1bP1+r524742=1\\x1b\\\\;type|hi")));
+    h_line("capswire.env_colorterm_only", th_cw_script(th_s("env|xterm,,truecolor,0,0,0,0;enter;timeout")));
+    h_line("capswire.env_tmux_mux_sync_blocked", th_cw_script(th_s("env|xterm-kitty,,truecolor,1,0,0,0;enter;reply|\\x1b[?2026\\;1$y")));
+    h_line("capswire.env_sty_tc_blocked", th_cw_script(th_s("env|xterm,,,0,1,0,0;enter;reply|\\x1bP1+r524742=1\\x1b\\\\")));
+    h_line("capswire.env_remote_prog_ignored", th_cw_script(th_s("env|xterm,iTerm.app,,0,0,1,0;enter;timeout")));
+    h_line("capswire.env_remote_xtver_tc", th_cw_script(th_s("env|xterm,iTerm.app,,0,0,1,0;enter;reply|\\x1bP>|kitty 0.36\\x1b\\\\")));
+    h_line("capswire.env_win_kitty", th_cw_script(th_s("env|xterm,,,0,0,0,1;enter;timeout")));
+    h_line("capswire.env_prog_wezterm", th_cw_script(th_s("env|xterm,WezTerm,,0,0,0,0;enter;timeout")));
+    h_line("capswire.env_change_mid", th_cw_script(th_s("enter;env|xterm,,,0,0,0,0;type|hi")));
+    h_line("capswire.line_on_no_query", th_cw_script(th_s("line|on;enter;timeout")));
+}
+fn h_capswire_4() {
+    h_line("capswire.line_on_reply_notes", th_cw_script(th_s("line|on;enter;reply|\\x1b[?2026\\;0$y;line|off")));
+    h_line("capswire.line_off_enter", th_cw_script(th_s("line|on;line|off;enter")));
+    h_line("capswire.reply_before_enter", th_cw_script(th_s("reply|\\x1b[?2026\\;0$y;enter")));
+    h_line("capswire.reply_split_csi", th_cw_script(th_s("enter;reply|\\x1b[?2026\\;;reply|1$y")));
+    h_line("capswire.reply_split_dcs", th_cw_script(th_s("env|xterm,,,0,0,0,0;enter;reply|\\x1bP1+r5247;reply|42=1\\x1b\\\\")));
+    h_line("capswire.reply_interleaved_type", th_cw_script(th_s("enter;reply|hi\\x1b[?2026\\;0$ybye")));
+    h_line("capswire.reply_plain_submit", th_cw_script(th_s("enter;reply|hi\\r;tp|ok")));
+    h_line("capswire.reply_during_drive", th_cw_script(th_s("enter;submit|hi;reply|\\x1b[?2026\\;0$y;tp|ok")));
+    h_line("capswire.type_after_sync_off", th_cw_script(th_s("enter;type|hi;reply|\\x1b[?2026\\;0$y;type|yo")));
+    h_line("capswire.type_after_tc_on", th_cw_script(th_s("env|xterm,,,0,0,0,0;enter;type|hi;reply|\\x1bP1+r524742=1\\x1b\\\\;type|yo")));
+    h_line("capswire.full_batch_kitty_term", th_cw_script(th_s("enter;reply|\\x1b[?1016\\;1$y\\x1b[?2027\\;1$y\\x1b[?2031\\;1$y\\x1b[?1004\\;1$y\\x1b[?2004\\;1$y\\x1b[?2026\\;1$y\\x1bP1+r524742=1\\x1b\\\\\\x1bP>|kitty 0.36\\x1b\\\\\\x1b[?3u\\x1b_Gi=31\\;OK\\x1b\\\\\\x1b[?62\\;22c;type|hi")));
+    h_line("capswire.full_batch_dumb_term", th_cw_script(th_s("env|xterm,,,0,0,0,0;enter;reply|\\x1b[?1016\\;0$y\\x1b[?2027\\;0$y\\x1b[?2031\\;0$y\\x1b[?1004\\;0$y\\x1b[?2004\\;0$y\\x1b[?2026\\;0$y\\x1bP0+r524742\\x1b\\\\\\x1bP>|unknownterm 1.0\\x1b\\\\\\x1b[?62\\;22c;type|hi")));
+    h_line("capswire.batch_then_timeout", th_cw_script(th_s("enter;reply|\\x1b[?2026\\;1$y\\x1b[?62\\;22c;timeout;paint")));
+    h_line("capswire.resize_after_caps", th_cw_script(th_s("enter;reply|\\x1b[?2026\\;0$y;resize|40x8")));
+    h_line("capswire.bogus_op", th_cw_script(th_s("enter;bogus;timeout")));
+    h_line("capswire.paint_noop_after_caps", th_cw_script(th_s("enter;reply|\\x1b[?2026\\;1$y;paint;paint")));
+}
+fn h_capswire_5() {
+    h_line("capswire.scheme_and_sync", th_cw_script(th_s("enter;reply|\\x1b[?997\\;2n\\x1b[?2026\\;0$y")));
+    h_line("capswire.da1_then_sync_yes", th_cw_script(th_s("enter;reply|\\x1b[?62\\;22c;reply|\\x1b[?2026\\;1$y")));
+    h_line("capswire.sync_yes_then_da1", th_cw_script(th_s("enter;reply|\\x1b[?2026\\;1$y;reply|\\x1b[?62\\;22c")));
+    h_line("capswire.xtcap_no_value_rgb", th_cw_script(th_s("env|xterm,,,0,0,0,0;enter;reply|\\x1bP1+r524742\\x1b\\\\")));
+    h_line("capswire.kitty_and_kgfx", th_cw_script(th_s("enter;reply|\\x1b[?3u\\x1b_Gi=31\\;OK\\x1b\\\\")));
 }
