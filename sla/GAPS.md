@@ -7755,3 +7755,21 @@ probed 24401B), http real-socket health, unscripted
 real-network stats payloads beyond the scripted table,
 auth headers/password env on the wire unmodeled
 (POSTPARSE).
+
+AE12-S34 models --server deterministic scripted face
+(17 new cases, 1203 total): models remote branch over
+OPENCODE_CLI_REMOTE scripted https face (health GET
+/api/info, then GET /api/model via remote_data);
+data-wrapped/bare-array rows with invalid-row filtering,
+duplicates kept, locale sort (slash/case ids), empty
+array no output; bare stderr code 1 error faces: empty
+body/object/data-object/badjson Invalid response, HTTP
+500 message/no-message, unscripted Could not reach
+server; handler-pretty endpoint faces: health
+noversion/401, --standalone combo, badurl infer health
+failure, trailing-slash url normalized; positional
+beats --server. No load_context on remote branch.
+Disclosed: http real-socket health, unscripted
+real-network /api/model payloads beyond the scripted
+table, auth headers/password env on the wire
+unmodeled (POSTPARSE).

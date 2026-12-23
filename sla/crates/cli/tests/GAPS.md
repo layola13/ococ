@@ -607,3 +607,8 @@ AE12-S33 stats --server scripted + acp --login non-tty
 (18 cases): scripted https success/error faces only;
 tty picker, http real-socket, real-network payloads
 unmodeled (POSTPARSE).
+
+AE12-S34 models --server scripted face (17 cases):
+scripted https success/error faces only; http
+real-socket, real-network payloads unmodeled
+(POSTPARSE).

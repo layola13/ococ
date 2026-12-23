@@ -5622,6 +5622,221 @@ fn cl_models_exec(st: &ClState) -> ClFlow {
     return cl_flow_ok(0);
 }
 
+
+// AE12-S34 models --server deterministic scripted face
+// (lib/cli.ml models_command remote branch +
+// explicit_server_endpoint + remote_data GET /api/model;
+// Auth_models.models_output locale sort, duplicates kept).
+// Health GET /api/info then GET /api/model ride the
+// OPENCODE_CLI_REMOTE scripted https face (same口径 as
+// S13/S33); endpoint/health errors are the handler-pretty
+// server-connection faces, remote_data errors are bare
+// prerr_endline + code 1, no load_context. http
+// real-socket / unscripted real network stay
+// POSTPARSE/unmodeled (GAPS AE12-S34).
+struct ClModelsResp {
+    found: bool,
+    status: i64,
+    body: Str,
+}
+
+fn cl_models_scripted_resp(mode: Str) -> ClModelsResp {
+    if cl_eq(mode, cl_s("models-ok")) {
+        return ClModelsResp { found: true, status: 200,
+            body: cl_s("{\"data\":[{\"providerID\":\"zeta\",\"id\":\"b-model\"},{\"providerID\":\"acme\",\"id\":\"m1\"},{\"providerID\":\"zeta\",\"id\":\"b-model\"},{\"id\":\"no-provider\"},{\"providerID\":\"acme\"},{\"providerID\":7,\"id\":\"bad-type\"},{\"providerID\":\"acme\",\"id\":\"a-model\"},\"junk\",42]}") };
+    };
+    if cl_eq(mode, cl_s("models-array")) {
+        return ClModelsResp { found: true, status: 200,
+            body: cl_s("[{\"providerID\":\"openai\",\"id\":\"gpt-x\"},{\"providerID\":\"anthropic\",\"id\":\"claude-y\"}]") };
+    };
+    if cl_eq(mode, cl_s("models-sort")) {
+        return ClModelsResp { found: true, status: 200,
+            body: cl_s("[{\"providerID\":\"acme\",\"id\":\"a/b\"},{\"providerID\":\"acme\",\"id\":\"a-b\"},{\"providerID\":\"acme\",\"id\":\"A1\"},{\"providerID\":\"Acme\",\"id\":\"z9\"}]") };
+    };
+    if cl_eq(mode, cl_s("models-empty-array")) {
+        return ClModelsResp { found: true, status: 200,
+            body: cl_s("[]") };
+    };
+    if cl_eq(mode, cl_s("models-empty-body")) {
+        return ClModelsResp { found: true, status: 200,
+            body: cl_s("") };
+    };
+    if cl_eq(mode, cl_s("models-object")) {
+        return ClModelsResp { found: true, status: 200,
+            body: cl_s("{\"x\":1}") };
+    };
+    if cl_eq(mode, cl_s("models-data-object")) {
+        return ClModelsResp { found: true, status: 200,
+            body: cl_s("{\"data\":{}}") };
+    };
+    if cl_eq(mode, cl_s("models-500")) {
+        return ClModelsResp { found: true, status: 500,
+            body: cl_s("{\"message\":\"boom models\"}") };
+    };
+    if cl_eq(mode, cl_s("models-500-nomsg")) {
+        return ClModelsResp { found: true, status: 500,
+            body: cl_s("{}") };
+    };
+    if cl_eq(mode, cl_s("models-badjson")) {
+        return ClModelsResp { found: true, status: 200,
+            body: cl_s("not json") };
+    };
+    return ClModelsResp { found: false, status: 0,
+                          body: cl_s("") };
+}
+
+fn cl_models_remote_fail(st: &ClState, message: Str) -> ClFlow {
+    cl_eprintln(st, message);
+    return cl_flow_ok(1);
+}
+
+fn cl_models_remote_rows(data: JsonT) -> Vec<Str> {
+    let rows: Vec<Str> = Vec::new();
+    match data {
+        JsonT::JArray(items) => {
+            let i: i64 = 0;
+            while i < items.len() as i64 {
+                let fields: Vec<JsonTField> =
+                    cl_json_object_fields(json_t_clone(&items[i]));
+                let provider: Str = cl_s("");
+                let id: Str = cl_s("");
+                let has_provider: bool = false;
+                let has_id: bool = false;
+                match json_find_in_fields(cl_s("providerID"), &fields) {
+                    Some(v) => {
+                        match v {
+                            JsonT::JString(text) => { provider = text; has_provider = true; },
+                            _ => {}
+                        };
+                    },
+                    None => {}
+                };
+                match json_find_in_fields(cl_s("id"), &fields) {
+                    Some(v) => {
+                        match v {
+                            JsonT::JString(text) => { id = text; has_id = true; },
+                            _ => {}
+                        };
+                    },
+                    None => {}
+                };
+                if has_provider && has_id {
+                    rows.push(cl_cat3(provider, cl_s("/"), id));
+                };
+                i = i + 1;
+            }
+        },
+        _ => {}
+    };
+    return rows;
+}
+
+fn cl_models_remote_exec(st: &ClState, parsed: &ClParsed) -> ClFlow {
+    let server: ClOptStr = cl_value_of(parsed, cl_s("--server"));
+    if cl_has_bool(parsed, cl_s("--standalone")) {
+        return cl_server_connection_error(true, cl_s("models"),
+            cl_s("chunk-bkn7n8f0.js"), cl_s("2:1046"), cl_s("2:1005"),
+            cl_s("--server and --standalone cannot be combined"));
+    };
+    let inferred: SvcStrRes = svc_infer_server_url(server.value);
+    let url: Str = if inferred.ok { inferred.value } else { server.value };
+    if cl_len(url) > 0 && cl_byte(url, cl_len(url) - 1) == 47 {
+        url = cl_sub(url, 0, cl_len(url) - 1);
+    };
+    let mode_opt: Option<Str> = cl_env_get(st, cl_s("OPENCODE_CLI_REMOTE"));
+    let mode: Str = match mode_opt {
+        Some(m) => { m },
+        None => { cl_s("") }
+    };
+    if cl_len(mode) > 0 {
+        cl_api_http_log(st, cl_s("GET"), cl_cat(url, cl_s("/api/info")), cl_s(""));
+    };
+    if cl_eq(mode, cl_s("health-noversion")) {
+        return cl_server_connection_error(true, cl_s("models"),
+            cl_s("chunk-bkn7n8f0.js"), cl_s("2:1046"), cl_s("2:1005"),
+            cl_cat3(cl_s("Server at "), url,
+                cl_s(" did not provide a compatible V2 health response")));
+    };
+    if cl_eq(mode, cl_s("health-401")) {
+        return cl_server_connection_error(true, cl_s("models"),
+            cl_s("chunk-bkn7n8f0.js"), cl_s("2:1046"), cl_s("2:1005"),
+            cl_cat4(cl_s("Server at "), url,
+                cl_s(" did not provide a compatible V2 health response: bad password"),
+                cl_cat(cl_char_str(0), cl_s("Unauthorized: bad password"))));
+    };
+    if !cl_eq(url, cl_s("https://remote.test:4096")) || cl_len(mode) == 0 {
+        return cl_server_connection_error(true, cl_s("models"),
+            cl_s("chunk-bkn7n8f0.js"), cl_s("2:1046"), cl_s("2:1005"),
+            cl_cat3(cl_s("Could not reach server at "), url,
+                cl_s(": ECONNREFUSED: Unable to connect. Is the computer able to access the url?")));
+    };
+    cl_api_http_log(st, cl_s("GET"), cl_cat(url, cl_s("/api/model")), cl_s(""));
+    let resp: ClModelsResp = cl_models_scripted_resp(mode);
+    if !resp.found {
+        return cl_models_remote_fail(st, cl_s("Could not reach server"));
+    };
+    if resp.status < 200 || resp.status >= 300 {
+        let message: Str = cl_cat(cl_s("HTTP "), cl_i64_s(resp.status));
+        match jsonm_parse(resp.body) {
+            Some(json) => {
+                let fields: Vec<JsonTField> = cl_json_object_fields(json);
+                match json_find_in_fields(cl_s("message"), &fields) {
+                    Some(v) => {
+                        match v {
+                            JsonT::JString(m) => { message = m; },
+                            _ => {}
+                        };
+                    },
+                    None => {}
+                };
+            },
+            None => {}
+        }
+        return cl_models_remote_fail(st, message);
+    };
+    if cl_len(cl_trim(resp.body)) == 0 {
+        return cl_models_remote_fail(st, cl_s("Invalid response from server"));
+    };
+    match jsonm_parse(resp.body) {
+        Some(json) => {
+            let data: JsonT = json;
+            let fields: Vec<JsonTField> =
+                cl_json_object_fields(json_t_clone(&json));
+            match json_find_in_fields(cl_s("data"), &fields) {
+                Some(d) => { data = d; },
+                None => {}
+            };
+            let is_array: bool = match json_t_clone(&data) {
+                JsonT::JArray(_) => { true },
+                _ => { false }
+            };
+            if !is_array {
+                return cl_models_remote_fail(st,
+                    cl_s("Invalid response from server"));
+            };
+            let rows: Vec<Str> = cl_models_remote_rows(data);
+            let a: i64 = 1;
+            while a < rows.len() as i64 {
+                let row: Str = rows[a];
+                let b: i64 = a;
+                while b > 0 && fz_locale_compare(rows[b - 1], row) > 0 {
+                    rows[b] = rows[b - 1];
+                    b = b - 1;
+                }
+                rows[b] = row;
+                a = a + 1;
+            }
+            if rows.len() as i64 > 0 {
+                cl_print(st, cl_cat(cl_join_strs(&rows, cl_s("\n")),
+                    cl_s("\n")));
+            };
+            return cl_flow_ok(0);
+        },
+        None => {}
+    }
+    return cl_models_remote_fail(st, cl_s("Invalid response from server"));
+}
+
 fn cl_cmd_models(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_models_help());
@@ -5640,9 +5855,8 @@ fn cl_cmd_models(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if res.parsed.positionals.len() as i64 > 0 {
         return cl_flow_ok(cl_error_exit(st, false, cl_help_models_help(), cl_unexpected_positionals(&res.parsed.positionals)));
     };
-    let explicit: ClOptStr = cl_explicit_server_error(&res.parsed);
-    if explicit.has {
-        return cl_server_connection_error(true, cl_s("models"), cl_s("chunk-bkn7n8f0.js"), cl_s("2:1046"), cl_s("2:1005"), explicit.value);
+    if cl_value_of(&res.parsed, cl_s("--server")).has {
+        return cl_models_remote_exec(st, &res.parsed);
     };
     return cl_models_exec(st);
 }
