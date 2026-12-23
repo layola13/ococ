@@ -6792,7 +6792,7 @@ let reasoning_part_lines ?(color = true) ?(theme = Tui_theme.default)
    reasoningContent-gated thoughts are. *)
 let reasoning_group_lines ?(color = true) ?(theme = Tui_theme.default)
     ?(animations = not (Gc_policy.minimal_ui ())) ?(frame = 0) ?message_completed ?message_created
-    ?(expanded = false) ~width parts =
+    ?(expanded = false) ?(hovered = false) ~width parts =
   ignore width;
   let thoughts =
     filter_map_tail
@@ -6843,9 +6843,10 @@ let reasoning_group_lines ?(color = true) ?(theme = Tui_theme.default)
         ]
       else
         (* group-view.tsx: expanded drops the title and takes the
-           full warning color; collapsed completed is warning 0.6 *)
+           full warning color; collapsed completed is warning 0.6,
+           full warning while hovered (hover || expanded) *)
         let fg =
-          if expanded then warning
+          if expanded || hovered then warning
           else Tui_theme.tint theme.Tui_theme.background_base warning 0.6
         in
         let label =
@@ -10640,6 +10641,69 @@ let group_key_of ~level kind entry =
   | GExploration -> "exploration:" ^ base
   | GInstructions -> "instructions:" ^ Message.id entry.te_message
 
+(* group-view.tsx headers are the hoverable disclosure rows:
+   activity/exploration/instructions/reasoning keys, the last
+   bare at level 0 ("<message>:<part index>").  Tool, compaction,
+   turn-usage, shell-message and subagent spans share the summary
+   span list but take no group-header hover color. *)
+let is_group_hover_key key =
+  let prefixed prefix =
+    String.length key > String.length prefix
+    && String.sub key 0 (String.length prefix) = prefix
+  in
+  if
+    prefixed "activity:" || prefixed "exploration:"
+    || prefixed "instructions:" || prefixed "reasoning:"
+  then true
+  else if
+    prefixed "compaction:" || prefixed "turn-usage:"
+    || prefixed "subagent:" || prefixed "execute-dialog:"
+    || String.contains key ' '
+  then false
+  else
+    match String.rindex_opt key ':' with
+    | Some i when i > 0 && i + 1 < String.length key ->
+        let rec digits j =
+          j >= String.length key
+          || (key.[j] >= '0' && key.[j] <= '9' && digits (j + 1))
+        in
+        digits (i + 1)
+    | _ -> false
+
+(* The message a group key's first entry belongs to: the chunk
+   that paints its header (a nested group's owner reaches it
+   through the grouped-neighbour digest, like the other external
+   inputs). *)
+let hover_owner_message key =
+  let strip_prefix prefix =
+    if
+      String.length key > String.length prefix
+      && String.sub key 0 (String.length prefix) = prefix
+    then
+      Some
+        (String.sub key (String.length prefix)
+           (String.length key - String.length prefix))
+    else None
+  in
+  match strip_prefix "instructions:" with
+  | Some message_id -> Some message_id
+  | None ->
+      let rest =
+        match strip_prefix "activity:" with
+        | Some _ as rest -> rest
+        | None -> (
+            match strip_prefix "exploration:" with
+            | Some _ as rest -> rest
+            | None -> (
+                match strip_prefix "reasoning:" with
+                | Some _ as rest -> rest
+                | None -> Some key))
+      in
+      Option.bind rest (fun rest ->
+          match String.rindex_opt rest ':' with
+          | Some i when i > 0 -> Some (String.sub rest 0 i)
+          | _ -> None)
+
 (* Tail-recursive: recursion depth must not scale with history
    length. The previous non-tail form overflowed the stack on
    very long transcripts (200k entries -> Stack overflow; on a
@@ -10740,6 +10804,10 @@ type render_ctx = {
   rc_verbosity : verbosity;
   rc_grouping : grouping_mode;
   rc_compaction_fold : bool;
+  (* group-view.tsx header hover: the disclosure key under the
+     pointer, whose header takes text.base (reasoning: full
+     warning) instead of its resting color *)
+  rc_hovered_key : string option;
   rc_find : find_view option;
   rc_subagent_costs : (string * float) list;
   rc_model_names : (string * string * string) list;
@@ -11639,6 +11707,7 @@ let rec render_node ?(level = 0) ctx node =
                  pending_anchors) )
       in
       let expanded = group_expanded ctx kind key in
+      let hovered = ctx.rc_hovered_key = Some key in
       let own_span height shown =
         {
           span_key = key;
@@ -11713,7 +11782,7 @@ let rec render_node ?(level = 0) ctx node =
               let lines =
                 reasoning_group_lines ~color:ctx.rc_color
                   ~theme:ctx.rc_theme ~animations:ctx.rc_animations
-                  ~frame:ctx.rc_frame ?message_completed
+                  ~frame:ctx.rc_frame ?message_completed ~hovered
                   ~width:ctx.rc_width parts
               in
               ( lines,
@@ -11730,7 +11799,7 @@ let rec render_node ?(level = 0) ctx node =
                 reasoning_group_lines ~color:ctx.rc_color
                   ~theme:ctx.rc_theme ~animations:ctx.rc_animations
                   ~frame:ctx.rc_frame ?message_completed ~expanded:true
-                  ~width:ctx.rc_width parts
+                  ~hovered ~width:ctx.rc_width parts
               in
               let bodies, body_anchors =
                 List.fold_left
@@ -11820,6 +11889,9 @@ let rec render_node ?(level = 0) ctx node =
               inline_tool_row ~color:ctx.rc_color ~theme:ctx.rc_theme
                 ~width:ctx.rc_width
                 ~animations:ctx.rc_animations ~frame:ctx.rc_frame
+                ?row_fg:
+                  (if hovered then Some ctx.rc_theme.Tui_theme.text_base
+                   else None)
                 ~spinner:(not done_)
                 ~icon:(if done_ then "\u{2192}" else "\u{2731}")
                 ~pending:label ~complete:done_ label
@@ -11859,6 +11931,9 @@ let rec render_node ?(level = 0) ctx node =
             let row =
               inline_tool_row ~color:ctx.rc_color ~theme:ctx.rc_theme
                 ~width:ctx.rc_width ~icon:"\u{25c8}" ~pending:""
+                ?row_fg:
+                  (if hovered then Some ctx.rc_theme.Tui_theme.text_base
+                   else None)
                 ~complete:true label
             in
             if expanded then
@@ -11883,6 +11958,9 @@ let rec render_node ?(level = 0) ctx node =
               inline_tool_row ~color:ctx.rc_color ~theme:ctx.rc_theme
                 ~width:ctx.rc_width
                 ~animations:ctx.rc_animations ~frame:ctx.rc_frame
+                ?row_fg:
+                  (if hovered then Some ctx.rc_theme.Tui_theme.text_base
+                   else None)
                 ~spinner:((not expanded) && active)
                 ~icon:(if expanded then "\u{2212}" else "+")
                 ~pending:label ~complete:true label
@@ -12005,7 +12083,7 @@ let make_render_ctx ?(color = true) ?(theme = Tui_theme.default)
     ?(new_designs = true) ?model_name ?duration
     ?(copy_icons = false) ?copied_id ?diff_view ?diff_wrap ?(pending = false)
     ?(verbosity = Low) ?(grouping = Grouping_auto)
-    ?(compaction_fold = false) ?find ?(subagent_costs = [])
+    ?(compaction_fold = false) ?hovered_key ?find ?(subagent_costs = [])
     ?(model_names = []) ?(subagent_running = []) ?(pending_tools = [])
     ?directory ?terminal_width ~width messages =
   {
@@ -12034,6 +12112,7 @@ let make_render_ctx ?(color = true) ?(theme = Tui_theme.default)
     rc_verbosity = verbosity;
     rc_grouping = grouping;
     rc_compaction_fold = compaction_fold;
+    rc_hovered_key = hovered_key;
     rc_find = find;
     rc_subagent_costs = subagent_costs;
     rc_model_names = model_names;
@@ -12050,7 +12129,7 @@ let make_render_ctx ?(color = true) ?(theme = Tui_theme.default)
 let message_lines ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
     ?duration ?tokens_per_second ?copy_icon ?diff_view ?diff_wrap ?pending
-    ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width (message : Message.t) =
+    ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width (message : Message.t) =
   let ctx =
     make_render_ctx ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
       ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
@@ -12059,7 +12138,7 @@ let message_lines ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
         (match copy_icon with
          | Some `Check -> Some (Message.id message)
          | _ -> None)
-      ?diff_view ?diff_wrap ?pending ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width [ message ]
+      ?diff_view ?diff_wrap ?pending ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width [ message ]
   in
   let ctx =
     match tokens_per_second with
@@ -12426,7 +12505,7 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
     ?(expanded_groups = []) ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?(copy_icons = false) ?copied_id ?diff_view ?diff_wrap
     ?(verbosity = Low) ?(grouping = Grouping_auto)
-    ?(compaction_fold = false) ?find ?(subagent_costs = [])
+    ?(compaction_fold = false) ?hovered_key ?find ?(subagent_costs = [])
     ?(model_names = []) ?(subagent_running = []) ?(pending_tools = [])
     ?directory ?terminal_width ~width messages =
   let thinking_mode = Option.value thinking ~default:Hide in
@@ -12436,7 +12515,7 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
       ?expanded_reasoning
       ~expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
       ?duration ~copy_icons ?copied_id ?diff_view ?diff_wrap ~verbosity
-      ~grouping ~compaction_fold ?find ~subagent_costs ~model_names
+      ~grouping ~compaction_fold ?hovered_key ?find ~subagent_costs ~model_names
       ~subagent_running ~pending_tools ?directory ?terminal_width ~width messages
   in
   let params =
@@ -12775,8 +12854,19 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
             "|spin:" ^ string_of_int ctx.rc_frame
         | _ -> ""
     in
+    (* The hovered group header's color is an external input of
+       the chunk painting it: without it the cached chunk kept
+       the resting color under the pointer (and kept the hover
+       color after the pointer left).  Only that chunk carries
+       it, so a pointer move never re-renders the history. *)
+    let hover_part =
+      match ctx.rc_hovered_key with
+      | Some key when hover_owner_message key = Some (Message.id message) ->
+          "|hover:" ^ key
+      | _ -> ""
+    in
     agent_part ^ day_part ^ catalog_part ^ find_part ^ subagent_part
-    ^ pending_part ^ spin_part
+    ^ pending_part ^ spin_part ^ hover_part
   in
   (* Grouping flattens entries across messages
      (grouping/session.ts projectEntries), so a group renders in
@@ -13165,11 +13255,11 @@ let message_chunks_tagged ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_re
 let message_chunks ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
-    ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages =
+    ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages =
   message_chunks_lazy ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
-    ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
+    ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
   |> map_tail (fun (_, _, lines) -> Lazy.force lines)
 
 (* (message id, footer row) for every assistant chunk, rows
@@ -13230,11 +13320,11 @@ let message_row_starts ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reaso
 let render_messages ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
-    ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages =
+    ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages =
   message_chunks ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
-    ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
+    ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
   |> concat_map_tail (function
        | [] -> []
        | lines -> append_tail lines [ "" ])
@@ -13249,13 +13339,13 @@ let render_messages_window ?color ?theme ?thinking ?tps ?turn_tokens
     ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
-    ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width ~height ~offset messages =
+    ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width ~height ~offset messages =
   (* heights for all, lines only for the chunks the window shows *)
   let chunks =
     message_chunks_lazy ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
       ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
       ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
-      ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
+      ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
   in
   let total =
     List.fold_left (fun acc (_, height, _) -> acc + height) 0 chunks

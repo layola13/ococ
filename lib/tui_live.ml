@@ -1788,7 +1788,7 @@ let pending_permission_tools state =
       | None -> [])
   | _ -> []
 
-let transcript_lines ?color ?diff_view ?diff_wrap ?find ?subagent_costs
+let transcript_lines ?color ?diff_view ?diff_wrap ?hovered_key ?find ?subagent_costs
     ?model_names ?subagent_running ?directory ?terminal_width ~width ~height
     state =
   let width = max 1 width and height = max 1 height in
@@ -1811,7 +1811,7 @@ let transcript_lines ?color ?diff_view ?diff_wrap ?find ?subagent_costs
       ~tps:tui.tps_show
       ~turn_tokens:(Tui_message.turn_tokens_of_string tui.debug_turn_tokens)
       ~expanded_groups:state.expanded_reasoning_groups
-      ~compaction_fold:tui.compaction_fold ?find ?subagent_costs
+      ~compaction_fold:tui.compaction_fold ?hovered_key ?find ?subagent_costs
       ?model_names ?subagent_running
       ~pending_tools:(pending_permission_tools state)
       ?directory:(match directory with Some _ as v -> v | None -> Some tui.directory)
@@ -1833,7 +1833,7 @@ let transcript_lines ?color ?diff_view ?diff_wrap ?find ?subagent_costs
                ~verbosity:(verbosity_of_tui tui)
                ~grouping:(grouping_of_tui tui)
                ~markdown:(markdown_of_tui tui)
-               ~frame:(state.frame / 2) ?diff_view ?diff_wrap ?find
+               ~frame:(state.frame / 2) ?diff_view ?diff_wrap ?hovered_key ?find
                ?subagent_costs ?model_names ?subagent_running
                ~pending_tools:(pending_permission_tools state)
                ?directory:(match directory with Some _ as v -> v | None -> Some tui.directory) ?terminal_width ~width message
@@ -1848,7 +1848,7 @@ let transcript_lines ?color ?diff_view ?diff_wrap ?find ?subagent_costs
    line: metrics/scrollbar ask per frame, and building the full
    line list just to count it churned tens of MB on long
    sessions. Same total as [transcript_lines] length. *)
-let transcript_total ?color ?diff_view ?diff_wrap ?find ?subagent_costs
+let transcript_total ?color ?diff_view ?diff_wrap ?hovered_key ?find ?subagent_costs
     ?model_names ?subagent_running ?directory ?terminal_width ~width ~height
     state =
   let width = max 1 width and height = max 1 height in
@@ -1872,7 +1872,7 @@ let transcript_total ?color ?diff_view ?diff_wrap ?find ?subagent_costs
         ~tps:tui.tps_show
         ~turn_tokens:(Tui_message.turn_tokens_of_string tui.debug_turn_tokens)
         ~expanded_groups:state.expanded_reasoning_groups
-        ~compaction_fold:tui.compaction_fold ?find ?subagent_costs
+        ~compaction_fold:tui.compaction_fold ?hovered_key ?find ?subagent_costs
         ?model_names ?subagent_running
         ~pending_tools:(pending_permission_tools state)
         ?directory:(match directory with Some _ as v -> v | None -> Some tui.directory)
@@ -1896,7 +1896,7 @@ let transcript_total ?color ?diff_view ?diff_wrap ?find ?subagent_costs
               ~verbosity:(verbosity_of_tui tui)
               ~grouping:(grouping_of_tui tui)
               ~markdown:(markdown_of_tui tui)
-              ~frame:(state.frame / 2) ?diff_view ?diff_wrap ?find
+              ~frame:(state.frame / 2) ?diff_view ?diff_wrap ?hovered_key ?find
                ?subagent_costs ?model_names ?subagent_running
                ~pending_tools:(pending_permission_tools state)
                ?directory:(match directory with Some _ as v -> v | None -> Some tui.directory) ?terminal_width ~width message
@@ -1909,7 +1909,7 @@ let transcript_total ?color ?diff_view ?diff_wrap ?find ?subagent_costs
    sliced to [height] by [offset] (None = sticky bottom) and
    padded when short. Only visible history lines are
    concatenated, so frame cost stays flat as history grows. *)
-let transcript_body_window ?color ?copied_id ?diff_view ?diff_wrap ?(pending_lines = []) ?find ?subagent_costs ?model_names ?subagent_running ?directory ?terminal_width ~width ~height ~offset state =
+let transcript_body_window ?color ?copied_id ?diff_view ?diff_wrap ?(pending_lines = []) ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?directory ?terminal_width ~width ~height ~offset state =
   let width = max 1 width and height = max 0 height in
   let tui = state.app.tui in
   let color = Option.value color ~default:tui.color_enabled in
@@ -1925,7 +1925,7 @@ let transcript_body_window ?color ?copied_id ?diff_view ?diff_wrap ?(pending_lin
             ~thinking:(if tui.thinking_show then Tui_message.Show else Hide)
       ~verbosity:(verbosity_of_tui tui) ~grouping:(grouping_of_tui tui)
       ~markdown:(markdown_of_tui tui)
-            ~frame:state.frame ?diff_view ?diff_wrap ?find ?subagent_costs
+            ~frame:state.frame ?diff_view ?diff_wrap ?hovered_key ?find ?subagent_costs
             ?model_names ?subagent_running
             ~pending_tools:(pending_permission_tools state)
             ?directory:(match directory with Some _ as v -> v | None -> Some tui.directory) ?terminal_width ~width message
@@ -1947,7 +1947,7 @@ let transcript_body_window ?color ?copied_id ?diff_view ?diff_wrap ?(pending_lin
       ~tps:tui.tps_show
       ~turn_tokens:(Tui_message.turn_tokens_of_string tui.debug_turn_tokens)
       ~expanded_groups:state.expanded_reasoning_groups
-      ~compaction_fold:tui.compaction_fold ?find ?subagent_costs
+      ~compaction_fold:tui.compaction_fold ?hovered_key ?find ?subagent_costs
       ?model_names ?subagent_running
       ~pending_tools:(pending_permission_tools state) ~frame:state.frame
       ~copy_icons:true ?copied_id ?diff_view ?diff_wrap
