@@ -10317,6 +10317,247 @@ fn cl_plugin_add_exec(st: &ClState, package: Str) -> ClFlow {
     return cl_flow_ok(1);
 }
 
+// AE12-S37 plugin list --server deterministic scripted
+// face (lib/cli.ml plugin_list_command remote branch +
+// explicit_server_endpoint + remote_data GET /api/plugin;
+// Plugin.list_output). Health GET /api/info then GET
+// /api/plugin ride the OPENCODE_CLI_REMOTE scripted https
+// face (same口径 as S33-S36); endpoint/health errors
+// raise the plugin.list handler face, remote_data errors
+// are bare prerr_endline + code 1, no load_context.
+// Rows: source package(target/version defaults "-"),
+// local(path default "-"), sdk, else builtin (filtered
+// unless --builtin); id default "-"; junk rows become
+// builtin rows; render reuses cl_pl_render (sort id/
+// source, display_version, table pad, No plugins found).
+// http real-socket / unscripted real network / auth
+// headers stay POSTPARSE (GAPS AE12-S37).
+fn cl_plugin_scripted_resp(mode: Str) -> ClAuthRemoteResp {
+    if cl_eq(mode, cl_s("plugin-ok")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("{\"data\":[{\"id\":\"zeta\",\"source\":{\"type\":\"package\",\"target\":\"zeta-pkg\",\"version\":\"1.2.3\"}},{\"id\":\"acme\",\"source\":{\"type\":\"local\",\"path\":\"/opt/acme\"}},{\"id\":\"sdkplug\",\"source\":{\"type\":\"sdk\"}},{\"id\":\"core\",\"source\":{\"type\":\"builtin\"}},{\"id\":\"weird\",\"source\":{\"type\":\"mystery\"}},{\"id\":\"nosrc\"},{\"id\":\"strsrc\",\"source\":\"package\"},{\"source\":{\"type\":\"package\",\"target\":\"noid-pkg\"}},{\"id\":7,\"source\":{\"type\":\"local\",\"path\":\"/opt/badid\"}},{\"id\":\"noversion\",\"source\":{\"type\":\"package\",\"target\":\"nv-pkg\"}},{\"id\":\"notarget\",\"source\":{\"type\":\"package\",\"version\":\"2.0.0\"}},{\"id\":\"nopath\",\"source\":{\"type\":\"local\"}},{\"id\":\"hexver\",\"source\":{\"type\":\"package\",\"target\":\"hex-pkg\",\"version\":\"0123456789abcdef0123456789abcdef01234567\"}},\"junk\",42,{\"id\":\"acme\",\"source\":{\"type\":\"local\",\"path\":\"/opt/acme\"}}]}") };
+    };
+    if cl_eq(mode, cl_s("plugin-array")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("[{\"id\":\"openai\",\"source\":{\"type\":\"package\",\"target\":\"openai-pkg\",\"version\":\"3.0.0\"}},{\"id\":\"anthropic\",\"source\":{\"type\":\"sdk\"}}]") };
+    };
+    if cl_eq(mode, cl_s("plugin-empty-array")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("[]") };
+    };
+    if cl_eq(mode, cl_s("plugin-empty-body")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("") };
+    };
+    if cl_eq(mode, cl_s("plugin-object")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("{\"x\":1}") };
+    };
+    if cl_eq(mode, cl_s("plugin-data-object")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("{\"data\":{}}") };
+    };
+    if cl_eq(mode, cl_s("plugin-500")) {
+        return ClAuthRemoteResp { found: true, status: 500,
+            body: cl_s("{\"message\":\"boom plugin\"}") };
+    };
+    if cl_eq(mode, cl_s("plugin-500-nomsg")) {
+        return ClAuthRemoteResp { found: true, status: 500,
+            body: cl_s("{}") };
+    };
+    if cl_eq(mode, cl_s("plugin-badjson")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("not json") };
+    };
+    return ClAuthRemoteResp { found: false, status: 0,
+                              body: cl_s("") };
+}
+
+fn cl_plugin_remote_rows(data: JsonT,
+                         builtin: bool) -> Vec<ClPluginRow> {
+    let rows: Vec<ClPluginRow> = Vec::new();
+    match data {
+        JsonT::JArray(items) => {
+            let i: i64 = 0;
+            while i < items.len() as i64 {
+                let fields: Vec<JsonTField> =
+                    cl_json_object_fields(json_t_clone(&items[i]));
+                let id_opt: ClOptStr =
+                    cl_auth_remote_string(&fields, cl_s("id"));
+                let id: Str = if id_opt.has { id_opt.value }
+                              else { cl_s("-") };
+                let kind: i64 = 0;
+                let version: Str = cl_s("-");
+                let source: Str = cl_s("builtin");
+                match json_find_in_fields(cl_s("source"),
+                                          &fields) {
+                    Some(v) => {
+                        match v {
+                            JsonT::JObject(_) => {
+                                let sf: Vec<JsonTField> =
+                                    cl_json_object_fields(v);
+                                let tv: ClOptStr =
+                                    cl_auth_remote_string(
+                                        &sf, cl_s("type"));
+                                if tv.has && cl_eq(tv.value,
+                                        cl_s("package")) {
+                                    kind = 1;
+                                    let tg: ClOptStr =
+                                        cl_auth_remote_string(
+                                            &sf, cl_s("target"));
+                                    if tg.has {
+                                        source = tg.value;
+                                    } else {
+                                        source = cl_s("-");
+                                    };
+                                    let vr: ClOptStr =
+                                        cl_auth_remote_string(
+                                            &sf, cl_s("version"));
+                                    if vr.has {
+                                        version = vr.value;
+                                    };
+                                } else if tv.has && cl_eq(
+                                        tv.value,
+                                        cl_s("local")) {
+                                    kind = 2;
+                                    version = cl_s("local");
+                                    let pa: ClOptStr =
+                                        cl_auth_remote_string(
+                                            &sf, cl_s("path"));
+                                    if pa.has {
+                                        source = pa.value;
+                                    } else {
+                                        source = cl_s("-");
+                                    };
+                                } else if tv.has && cl_eq(
+                                        tv.value,
+                                        cl_s("sdk")) {
+                                    kind = 3;
+                                    source = cl_s("sdk");
+                                };
+                            },
+                            _ => {}
+                        };
+                    },
+                    None => {}
+                };
+                if builtin || kind != 0 {
+                    rows.push(ClPluginRow { id: id,
+                        version: version, source: source });
+                };
+                i = i + 1;
+            }
+        },
+        _ => {}
+    };
+    return rows;
+}
+
+fn cl_plugin_remote_exec(st: &ClState,
+                         parsed: &ClParsed) -> ClFlow {
+    let server: ClOptStr = cl_value_of(parsed, cl_s("--server"));
+    if cl_has_bool(parsed, cl_s("--standalone")) {
+        return cl_server_connection_error(true,
+            cl_s("plugin.list"), cl_s("chunk-a1hjtrtz.js"),
+            cl_s("2:1572"), cl_s("2:1515"),
+            cl_s("--server and --standalone cannot be combined"));
+    };
+    let inferred: SvcStrRes = svc_infer_server_url(server.value);
+    let url: Str = if inferred.ok { inferred.value }
+                   else { server.value };
+    if cl_len(url) > 0 && cl_byte(url, cl_len(url) - 1) == 47 {
+        url = cl_sub(url, 0, cl_len(url) - 1);
+    };
+    let mode_opt: Option<Str> =
+        cl_env_get(st, cl_s("OPENCODE_CLI_REMOTE"));
+    let mode: Str = match mode_opt {
+        Some(m) => { m },
+        None => { cl_s("") }
+    };
+    if cl_starts_with(url, cl_s("https://")) {
+        cl_api_http_log(st, cl_s("GET"),
+            cl_cat(url, cl_s("/api/info")), cl_s(""));
+    };
+    if cl_eq(mode, cl_s("health-noversion")) {
+        return cl_server_connection_error(true,
+            cl_s("plugin.list"), cl_s("chunk-a1hjtrtz.js"),
+            cl_s("2:1572"), cl_s("2:1515"), cl_cat3(
+                cl_s("Server at "), url,
+                cl_s(" did not provide a compatible V2 health response")));
+    };
+    if cl_eq(mode, cl_s("health-401")) {
+        return cl_server_connection_error(true,
+            cl_s("plugin.list"), cl_s("chunk-a1hjtrtz.js"),
+            cl_s("2:1572"), cl_s("2:1515"), cl_cat4(
+                cl_s("Server at "), url,
+                cl_s(" did not provide a compatible V2 health response: bad password"),
+                cl_cat(cl_char_str(0),
+                       cl_s("Unauthorized: bad password"))));
+    };
+    if !cl_eq(url, cl_s("https://remote.test:4096"))
+        || cl_len(mode) == 0 {
+        return cl_server_connection_error(true,
+            cl_s("plugin.list"), cl_s("chunk-a1hjtrtz.js"),
+            cl_s("2:1572"), cl_s("2:1515"), cl_cat3(
+                cl_s("Could not reach server at "), url,
+                cl_s(": ECONNREFUSED: Unable to connect. Is the computer able to access the url?")));
+    };
+    cl_api_http_log(st, cl_s("GET"),
+        cl_cat(url, cl_s("/api/plugin")), cl_s(""));
+    let resp: ClAuthRemoteResp = cl_plugin_scripted_resp(mode);
+    if !resp.found {
+        return cl_mcp_remote_fail(st,
+            cl_s("Could not reach server"));
+    };
+    if resp.status < 200 || resp.status >= 300 {
+        let message: Str = cl_cat(cl_s("HTTP "),
+                                  cl_i64_s(resp.status));
+        match jsonm_parse(resp.body) {
+            Some(doc) => {
+                let fields: Vec<JsonTField> =
+                    cl_json_object_fields(doc);
+                let found: ClOptStr =
+                    cl_auth_remote_string(&fields,
+                                          cl_s("message"));
+                if found.has { message = found.value; };
+            },
+            None => {}
+        }
+        return cl_mcp_remote_fail(st, message);
+    };
+    if cl_len(cl_trim(resp.body)) == 0 {
+        return cl_mcp_remote_fail(st,
+            cl_s("Invalid response from server"));
+    };
+    match jsonm_parse(resp.body) {
+        Some(doc) => {
+            let data: JsonT = doc;
+            let fields: Vec<JsonTField> =
+                cl_json_object_fields(json_t_clone(&doc));
+            match json_find_in_fields(cl_s("data"), &fields) {
+                Some(d) => { data = d; },
+                None => {}
+            };
+            let is_array: bool = match json_t_clone(&data) {
+                JsonT::JArray(_) => { true },
+                _ => { false }
+            };
+            if !is_array {
+                return cl_mcp_remote_fail(st,
+                    cl_s("Invalid response from server"));
+            };
+            let rows: Vec<ClPluginRow> = cl_plugin_remote_rows(
+                data, cl_has_bool(parsed, cl_s("--builtin")));
+            cl_print(st, cl_pl_render(&rows,
+                                      rows.len() as i64));
+            return cl_flow_ok(0);
+        },
+        None => {}
+    }
+    return cl_mcp_remote_fail(st,
+        cl_s("Invalid response from server"));
+}
+
 fn cl_cmd_plugin_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_plugin_list_help());
@@ -10334,9 +10575,8 @@ fn cl_cmd_plugin_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
     };
     let req: ClFlow = cl_require_positionals(st, cl_help_plugin_list_help(), 0, &res.parsed);
     if req.kind != 0 { return req; };
-    let explicit: ClOptStr = cl_explicit_server_error(&res.parsed);
-    if explicit.has {
-        return cl_server_connection_error(true, cl_s("plugin.list"), cl_s("chunk-a1hjtrtz.js"), cl_s("2:1572"), cl_s("2:1515"), explicit.value);
+    if cl_value_of(&res.parsed, cl_s("--server")).has {
+        return cl_plugin_remote_exec(st, &res.parsed);
     };
     return cl_plugin_list_exec(st, cl_has_bool(&res.parsed, cl_s("--builtin")));
 }

@@ -7819,3 +7819,28 @@ Disclosed: http real-socket health, unscripted
 real-network /api/mcp payloads beyond the scripted
 table, auth headers/password env on the wire
 unmodeled (POSTPARSE).
+
+AE12-S37 plugin list --server deterministic scripted
+face (19 new cases, 1258 total): plugin list remote
+branch over OPENCODE_CLI_REMOTE scripted https face
+(health GET /api/info, then GET /api/plugin via
+remote_data); data-wrapped/bare-array rows, source
+package (target/version defaults "-"), local (path
+default "-"), sdk, else builtin (unknown/missing/
+non-object source and junk rows become builtin rows,
+filtered unless --builtin); id default "-"; render
+reuses list_output sort id/source, display_version
+40/64-hex shortening, ID/VERSION/SOURCE table pad,
+empty No plugins found; remote_data errors bare
+stderr code 1 (empty body/object/data-object/badjson
+Invalid response, HTTP 500 message/no-message,
+unscripted Could not reach server); endpoint/health
+errors raise the plugin.list handler face (health
+noversion/401, --standalone combo, badurl/noenv infer
+health failure), trailing-slash url normalized,
+--server= eq form; positional beats --server. No
+load_context on remote branch.
+Disclosed: http real-socket health, unscripted
+real-network /api/plugin payloads beyond the scripted
+table, auth headers/password env on the wire
+unmodeled (POSTPARSE).

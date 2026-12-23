@@ -622,3 +622,8 @@ AE12-S36 mcp list --server scripted face (18 cases):
 scripted https success/error faces only; http
 real-socket, real-network payloads unmodeled
 (POSTPARSE).
+
+AE12-S37 plugin list --server scripted face (19 cases):
+scripted https success/error faces only; http
+real-socket, real-network payloads unmodeled
+(POSTPARSE).

@@ -744,6 +744,24 @@ let run_case id =
                  add "GET" (base ^ "/api/mcp") 500 "{}"
              | "mcp-badjson" ->
                  add "GET" (base ^ "/api/mcp") 200 "not json"
+             | "plugin-ok" ->
+                 add "GET" (base ^ "/api/plugin") 200 "{\"data\":[{\"id\":\"zeta\",\"source\":{\"type\":\"package\",\"target\":\"zeta-pkg\",\"version\":\"1.2.3\"}},{\"id\":\"acme\",\"source\":{\"type\":\"local\",\"path\":\"/opt/acme\"}},{\"id\":\"sdkplug\",\"source\":{\"type\":\"sdk\"}},{\"id\":\"core\",\"source\":{\"type\":\"builtin\"}},{\"id\":\"weird\",\"source\":{\"type\":\"mystery\"}},{\"id\":\"nosrc\"},{\"id\":\"strsrc\",\"source\":\"package\"},{\"source\":{\"type\":\"package\",\"target\":\"noid-pkg\"}},{\"id\":7,\"source\":{\"type\":\"local\",\"path\":\"/opt/badid\"}},{\"id\":\"noversion\",\"source\":{\"type\":\"package\",\"target\":\"nv-pkg\"}},{\"id\":\"notarget\",\"source\":{\"type\":\"package\",\"version\":\"2.0.0\"}},{\"id\":\"nopath\",\"source\":{\"type\":\"local\"}},{\"id\":\"hexver\",\"source\":{\"type\":\"package\",\"target\":\"hex-pkg\",\"version\":\"0123456789abcdef0123456789abcdef01234567\"}},\"junk\",42,{\"id\":\"acme\",\"source\":{\"type\":\"local\",\"path\":\"/opt/acme\"}}]}"
+             | "plugin-array" ->
+                 add "GET" (base ^ "/api/plugin") 200 "[{\"id\":\"openai\",\"source\":{\"type\":\"package\",\"target\":\"openai-pkg\",\"version\":\"3.0.0\"}},{\"id\":\"anthropic\",\"source\":{\"type\":\"sdk\"}}]"
+             | "plugin-empty-array" ->
+                 add "GET" (base ^ "/api/plugin") 200 "[]"
+             | "plugin-empty-body" ->
+                 add "GET" (base ^ "/api/plugin") 200 ""
+             | "plugin-object" ->
+                 add "GET" (base ^ "/api/plugin") 200 "{\"x\":1}"
+             | "plugin-data-object" ->
+                 add "GET" (base ^ "/api/plugin") 200 "{\"data\":{}}"
+             | "plugin-500" ->
+                 add "GET" (base ^ "/api/plugin") 500 "{\"message\":\"boom plugin\"}"
+             | "plugin-500-nomsg" ->
+                 add "GET" (base ^ "/api/plugin") 500 "{}"
+             | "plugin-badjson" ->
+                 add "GET" (base ^ "/api/plugin") 200 "not json"
              | "stats-ok" ->
                  add "GET" (base ^ "/api/experimental/session/stats?tools=summary&to=1700000002001&from=1672531200000") 200
                    "{\"data\":{\"range\":{\"from\":1672531200000,\"to\":1700000002001},\"sessions\":12,\"subagents\":3,\"prompts\":40,\"steps\":123,\"tokens\":{\"input\":100000,\"output\":20000,\"reasoning\":5000,\"cache\":{\"read\":30000,\"write\":4000}},\"cost\":1.25,\"tools\":{\"mode\":\"summary\",\"totals\":{\"calls\":50,\"succeeded\":45,\"failed\":3,\"unfinished\":2}},\"activeDays\":20,\"streak\":5,\"activity\":[{\"date\":\"2023-11-13\",\"steps\":10},{\"date\":\"2023-11-14\",\"steps\":25}],\"models\":[{\"model\":{\"id\":\"gpt-x\",\"providerID\":\"openai\",\"variant\":\"high\"},\"steps\":80,\"tokens\":{\"input\":60000,\"output\":12000,\"reasoning\":3000,\"cache\":{\"read\":20000,\"write\":2500}},\"cost\":0.75},{\"model\":{\"id\":\"claude-y\",\"providerID\":\"anthropic\"},\"steps\":43,\"tokens\":{\"input\":40000,\"output\":8000,\"reasoning\":2000,\"cache\":{\"read\":10000,\"write\":1500}},\"cost\":0.5}]}}"
