@@ -53249,7 +53249,8 @@ module Hw61 = struct
     mutable ranked_nonfile : int list;
     mutable ranked_files : int list;
     mutable ranked_cmds : int list;
-    mutable first_row : bool; mutable last_row : bool }
+    mutable first_row : bool; mutable last_row : bool;
+    mutable width : int; mutable rows_override : bool }
   let o display value kind is_dir queueable takes_args cmd_id =
     { display; value; kind; is_dir; queueable; takes_args;
       cmd_id; description = None; aliases = [] }
@@ -53341,6 +53342,132 @@ module Hw61 = struct
     Printf.sprintf "%d|%d|%s|%d|%d" (List.length h.texts)
       h.index h.cur_text h.cur_mode
       (if h.has_draft then 1 else 0)
+  (* visualrow (TUI64): wrap_rows/wrap_cursor mirror of
+     lib/tui_util.ml as assembled in th_wrap_rows /
+     th_wrap_cursor (grapheme subset: base + zero-width
+     extenders, RI pairs, ZWJ chain; cp_width table as
+     th_cp_width). *)
+  let cp_width cp =
+    if cp < 32 then 0
+    else if cp >= 768 && cp <= 879 then 0
+    else if cp >= 65024 && cp <= 65039 then 0
+    else if cp = 8205 then 0
+    else if cp >= 4352 && cp <= 4447 then 2
+    else if cp >= 11904 && cp <= 42191 then 2
+    else if cp >= 44032 && cp <= 55203 then 2
+    else if cp >= 63744 && cp <= 64255 then 2
+    else if cp >= 65040 && cp <= 65103 then 2
+    else if cp >= 65280 && cp <= 65376 then 2
+    else if cp >= 65504 && cp <= 65510 then 2
+    else if cp >= 127744 && cp <= 129791 then 2
+    else if cp >= 131072 && cp <= 196607 then 2
+    else if cp >= 196608 && cp <= 262143 then 2
+    else 1
+  let grapheme_next s i le =
+    let cp = Ke60.cp_at s i in
+    let j = ref (min le (Ke60.next_cp s i)) in
+    if cp >= 127462 && cp <= 127487 && !j < le then begin
+      let cp2 = Ke60.cp_at s !j in
+      if cp2 >= 127462 && cp2 <= 127487 then
+        j := min le (Ke60.next_cp s !j)
+    end;
+    let stop = ref false in
+    while !j < le && not !stop do
+      let c = Ke60.cp_at s !j in
+      if c = 8205 then begin
+        j := Ke60.next_cp s !j;
+        if !j < le then j := Ke60.next_cp s !j;
+        if !j > le then j := le
+      end else if cp_width c = 0 && c >= 768 then
+        j := min le (Ke60.next_cp s !j)
+      else stop := true
+    done;
+    !j
+  let grapheme_width s i stop =
+    let acc = ref 0 in
+    let j = ref i in
+    let early = ref (-1) in
+    while !j < stop && !early < 0 do
+      let cp = Ke60.cp_at s !j in
+      if cp = 8205 || cp = 8419 then early := 2
+      else if cp >= 127462 && cp <= 127487 then early := 2
+      else begin
+        acc := !acc + cp_width cp;
+        j := Ke60.next_cp s !j
+      end
+    done;
+    if !early >= 0 then !early else !acc
+  let width_range s a b =
+    let acc = ref 0 in
+    let i = ref a in
+    while !i < b do
+      let stop = grapheme_next s !i b in
+      acc := !acc + grapheme_width s !i stop;
+      i := stop
+    done;
+    !acc
+  let wrap_rows width text =
+    let w = max 1 width in
+    let n = String.length text in
+    let rows = ref [] in
+    let ls = ref 0 in
+    let done_ = ref false in
+    while not !done_ do
+      let le = ref !ls in
+      while !le < n && text.[!le] <> '\n' do incr le done;
+      let row_start = ref !ls in
+      let row_w = ref 0 in
+      let last_break = ref !ls in
+      let pos = ref !ls in
+      while !pos < !le do
+        let stop = grapheme_next text !pos !le in
+        let gw = grapheme_width text !pos stop in
+        if !row_w + gw > w && !pos > !row_start then begin
+          if !last_break > !row_start
+              && !last_break <= !pos then begin
+            rows := (!row_start, !last_break) :: !rows;
+            row_start := !last_break;
+            row_w := width_range text !row_start !pos;
+            last_break := !row_start
+          end else begin
+            rows := (!row_start, !pos) :: !rows;
+            row_start := !pos;
+            row_w := 0;
+            last_break := !pos
+          end
+        end else begin
+          row_w := !row_w + gw;
+          if stop - !pos = 1 && text.[!pos] = ' ' then
+            last_break := !pos + 1;
+          pos := stop
+        end
+      done;
+      rows := (!row_start, !le) :: !rows;
+      if !le < n then ls := !le + 1 else done_ := true
+    done;
+    List.rev !rows
+  let wrap_cursor_row width text cursor =
+    let n = String.length text in
+    let cur = max 0 (min cursor n) in
+    let rows = wrap_rows width text in
+    let rec find index = function
+      | [] -> 0
+      | (_start, _stop) :: rest ->
+          let next_start =
+            match rest with
+            | (s, _) :: _ -> s | [] -> n + 1 in
+          if cur < next_start || rest = [] then index
+          else find (index + 1) rest in
+    find 0 rows
+  let sync_rows w =
+    if not w.rows_override then begin
+      let e = w.ke.Ke60.e in
+      let rows = wrap_rows w.width e.Ke60.text in
+      let row = wrap_cursor_row w.width e.Ke60.text
+          e.Ke60.cursor in
+      w.first_row <- row <= 0;
+      w.last_row <- row >= List.length rows - 1
+    end
   let prev_gate cursor first_row =
     if cursor = 0 then "recall"
     else if first_row then "jump0" else "visual_up"
@@ -53739,6 +53866,7 @@ module Hw61 = struct
   let do_hist w direction =
     let e = w.ke.Ke60.e in
     let gate =
+      sync_rows w;
       if direction < 0 then prev_gate e.Ke60.cursor w.first_row
       else next_gate e.Ke60.cursor
              (String.length e.Ke60.text) w.last_row in
@@ -53849,6 +53977,7 @@ module Hw61 = struct
     if s = "" then []
     else List.map int_of_string (Ke60.split_esc s ',')
   let trace w l s idx label =
+    sync_rows w;
     Ke60.trace w.ke l s idx label
     ^ ":" ^ Ke60.esc (hist_probe w.h)
     ^ ":" ^ Ke60.esc (ac_probe w.a)
@@ -53875,7 +54004,8 @@ module Hw61 = struct
               agents = []; files = []; commands = [];
               ranked_nonfile = []; ranked_files = [];
               ranked_cmds = []; first_row = true;
-              last_row = true } in
+              last_row = true; width = 80;
+              rows_override = true } in
     fixture w;
     let l = { Ke60.phase = 2; Ke60.draws = 1; Ke60.events = 0;
               Ke60.submits = 0; Ke60.commands = 0;
@@ -53896,6 +54026,15 @@ module Hw61 = struct
           w.ke.Ke60.e.Ke60.cursor <- String.length text;
           w.ke.Ke60.e.Ke60.anchor <- -1;
           refresh w; "resume"
+        end else if raw = "rows|auto" then begin
+          reset_masks w; w.rows_override <- false;
+          "rows-auto"
+        end else if Ke60.starts raw "width|" then begin
+          reset_masks w;
+          let f = Ke60.split_esc (Ke60.unesc raw) '|' in
+          w.width <- (match List.nth_opt f 1 with
+            | Some v -> int_of_string v | None -> 80);
+          "width"
         end else if Ke60.starts raw "rows|" then begin
           reset_masks w;
           let f = Ke60.split_esc (Ke60.unesc raw) '|' in
@@ -53906,6 +54045,7 @@ module Hw61 = struct
             | Some v -> int_of_string v | None -> 0 in
           w.first_row <- get 0 <> 0;
           w.last_row <- get 1 <> 0;
+          w.rows_override <- true;
           "rows"
         end else if Ke60.starts raw "rank|" then begin
           reset_masks w;
@@ -54447,7 +54587,7 @@ module Fw62 = struct
           (List.map (fun x -> Ke60.esc x.Hw61.display)
              st.w.Hw61.a.Hw61.opts)
        else "")
-  let script_gen ow spec =
+  let script_gen_mode vr ow spec =
     let w = { Hw61.ke = { Ke60.e = { Ke60.text = "";
                       Ke60.cursor = 0; Ke60.anchor = -1;
                       Ke60.mode = 0; Ke60.undo = [];
@@ -54472,8 +54612,10 @@ module Fw62 = struct
               Hw61.ranked_nonfile = [];
               Hw61.ranked_files = [];
               Hw61.ranked_cmds = []; Hw61.first_row = true;
-              Hw61.last_row = true } in
+              Hw61.last_row = true; Hw61.width = 80;
+              Hw61.rows_override = true } in
     Hw61.fixture w;
+    if vr then w.Hw61.rows_override <- false;
     let st = { w; fuzzy = true } in
     let l = { Ke60.phase = 2; Ke60.draws = 1; Ke60.events = 0;
               Ke60.submits = 0; Ke60.commands = 0;
@@ -54494,6 +54636,15 @@ module Fw62 = struct
           w.Hw61.ke.Ke60.e.Ke60.cursor <- String.length text;
           w.Hw61.ke.Ke60.e.Ke60.anchor <- -1;
           refresh st; "resume"
+        end else if raw = "rows|auto" then begin
+          Hw61.reset_masks w;
+          w.Hw61.rows_override <- false; "rows-auto"
+        end else if Ke60.starts raw "width|" then begin
+          Hw61.reset_masks w;
+          let f = Ke60.split_esc (Ke60.unesc raw) '|' in
+          w.Hw61.width <- (match List.nth_opt f 1 with
+            | Some v -> int_of_string v | None -> 80);
+          "width"
         end else if Ke60.starts raw "rows|" then begin
           Hw61.reset_masks w;
           let f = Ke60.split_esc (Ke60.unesc raw) '|' in
@@ -54504,6 +54655,7 @@ module Fw62 = struct
             | Some v -> int_of_string v | None -> 0 in
           w.Hw61.first_row <- get 0 <> 0;
           w.Hw61.last_row <- get 1 <> 0;
+          w.Hw61.rows_override <- true;
           "rows"
         end else if Ke60.starts raw "rank|" then begin
           Hw61.reset_masks w;
@@ -54539,8 +54691,21 @@ module Fw62 = struct
         :: !traces) ops;
     String.concat ";" (List.rev !traces)
     ^ Printf.sprintf "#ops=%d" (List.length ops)
+  let script_gen ow spec = script_gen_mode false ow spec
+  let script_gen_vr spec = script_gen_mode true true spec
 end
 let fw62_script = Fw62.script_gen false
+
+(* visualrow (TUI64): script mirror with computed row
+   facts (rows_override cleared at start). *)
+module Vr64 = struct
+  let script spec =
+    (* reuse Fw62 parser via a width/rows prelude is not
+       possible (override default), so script_gen_vr below
+       is the entry; see Fw62.script_gen_vr. *)
+    Fw62.script_gen_vr spec
+end
+let vr64_script = Vr64.script
 
 (* optwire (TUI63): probe + script mirrors. *)
 module Ow63 = struct
@@ -55180,3 +55345,90 @@ let () =
   line "optwire.inj_flow_hist" (Ow63.script "opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:first\\r;plain:/q;key:3:0:0;plain:\\x03;key:9:0:0;key:9:1:0");
   line "optwire.inj_slash_esc_tab" (Ow63.script "opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:/qu;key:3:0:0;key:5:0:0");
   line "optwire.inj_backspace_rerank" (Ow63.script "opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:/quit;plain:\\x7f\\x7f");
+  line "visualrow.empty_default" (vr64_script "plain:");
+  line "visualrow.short_one_row" (vr64_script "resume|hello");
+  line "visualrow.short_up_jump0" (vr64_script "resume|hello;key:9:0:0");
+  line "visualrow.short_down_jump_end" (vr64_script "resume|hello;key:9:3:0;key:9:1:0");
+  line "visualrow.width5_exact_full" (vr64_script "width|5;resume|hello");
+  line "visualrow.width5_exact_up" (vr64_script "width|5;resume|hello;key:9:0:0");
+  line "visualrow.width5_overflow" (vr64_script "width|5;resume|helloo");
+  line "visualrow.width5_overflow_up_visual" (vr64_script "width|5;resume|helloo;key:9:0:0");
+  line "visualrow.width5_overflow_left_up" (vr64_script "width|5;resume|helloo;key:9:3:0;key:9:0:0");
+  line "visualrow.width5_boundary_cursor" (vr64_script "width|5;resume|helloo;key:9:3:0");
+  line "visualrow.width5_first_row_down_visual" (vr64_script "width|5;resume|helloo;key:11:0:0;key:9:2:0;key:9:1:0");
+  line "visualrow.width5_first_row_home_down" (vr64_script "width|5;resume|helloo;key:11:0:0;key:9:1:0");
+  line "visualrow.width10_two_rows" (vr64_script "width|10;resume|0123456789abc");
+  line "visualrow.width10_cursor_mid_last" (vr64_script "width|10;resume|0123456789abc;key:9:3:0;key:9:3:0");
+  line "visualrow.width10_cursor_first_row" (vr64_script "width|10;resume|0123456789abc;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0");
+  line "visualrow.width10_cursor_boundary" (vr64_script "width|10;resume|0123456789abc;key:9:3:0;key:9:3:0;key:9:3:0");
+  line "visualrow.width10_cursor_before_boundary" (vr64_script "width|10;resume|0123456789abc;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0");
+  line "visualrow.word_wrap_space_break" (vr64_script "width|10;resume|hello world foo");
+  line "visualrow.word_wrap_cursor_row2" (vr64_script "width|10;resume|hello world");
+  line "visualrow.word_wrap_cursor_at_space" (vr64_script "width|10;resume|hello world;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0");
+  line "visualrow.word_wrap_cursor_after_space" (vr64_script "width|10;resume|hello world;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0");
+  line "visualrow.word_wrap_long_word_hard" (vr64_script "width|6;resume|abcdefghijklm");
+  line "visualrow.word_wrap_mixed" (vr64_script "width|8;resume|ab cdefghijklmnop qr");
+  line "visualrow.explicit_newline_two" (vr64_script "resume|abc\\ndef");
+  line "visualrow.explicit_newline_cursor_first" (vr64_script "resume|abc\\ndef;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0");
+  line "visualrow.explicit_newline_cursor_on_nl" (vr64_script "resume|abc\\ndef;key:9:3:0;key:9:3:0;key:9:3:0");
+  line "visualrow.explicit_newline_up_visual" (vr64_script "resume|abc\\ndef;key:9:0:0");
+  line "visualrow.explicit_newline_down_visual" (vr64_script "resume|abc\\ndef;key:11:0:0;key:9:2:0;key:9:1:0");
+  line "visualrow.trailing_empty_row" (vr64_script "resume|abc\\n");
+  line "visualrow.trailing_empty_up" (vr64_script "resume|abc\\n;key:9:0:0");
+  line "visualrow.trailing_empty_left" (vr64_script "resume|abc\\n;key:9:3:0");
+  line "visualrow.only_newline" (vr64_script "resume|\\n");
+  line "visualrow.only_newline_home" (vr64_script "resume|\\n;key:11:0:0");
+  line "visualrow.double_newline_mid_empty" (vr64_script "resume|ab\\n\\ncd");
+  line "visualrow.double_newline_cursor_mid" (vr64_script "resume|ab\\n\\ncd;key:9:3:0;key:9:3:0;key:9:3:0");
+  line "visualrow.newline_plus_wrap" (vr64_script "width|5;resume|abcdefgh\\nij");
+  line "visualrow.newline_plus_wrap_first" (vr64_script "width|5;resume|abcdefgh\\nij;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0");
+  line "visualrow.wide_cjk_exact" (vr64_script "width|6;resume|你好世");
+  line "visualrow.wide_cjk_overflow" (vr64_script "width|6;resume|你好世界");
+  line "visualrow.wide_cjk_cursor_mid" (vr64_script "width|6;resume|你好世界;key:9:3:0");
+  line "visualrow.wide_cjk_width5" (vr64_script "width|5;resume|你好世");
+  line "visualrow.wide_cjk_width4" (vr64_script "width|4;resume|你好世");
+  line "visualrow.wide_cjk_width3" (vr64_script "width|3;resume|你好");
+  line "visualrow.wide_cjk_width2" (vr64_script "width|2;resume|你好");
+  line "visualrow.wide_cjk_width1" (vr64_script "width|1;resume|你好");
+  line "visualrow.wide_mixed_ascii" (vr64_script "width|6;resume|ab你好cd");
+  line "visualrow.wide_mixed_cursor" (vr64_script "width|6;resume|ab你好cd;key:9:3:0;key:9:3:0;key:9:3:0");
+  line "visualrow.emoji_wide" (vr64_script "width|4;resume|😀😀😀");
+  line "visualrow.emoji_cursor" (vr64_script "width|4;resume|😀😀😀;key:9:3:0");
+  line "visualrow.combining_zero_width" (vr64_script "width|3;resume|e\\xcc\\x81e\\xcc\\x81e\\xcc\\x81e\\xcc\\x81");
+  line "visualrow.width1_ascii" (vr64_script "width|1;resume|abc");
+  line "visualrow.width1_cursor_mid" (vr64_script "width|1;resume|abc;key:9:3:0");
+  line "visualrow.width2_ascii" (vr64_script "width|2;resume|abcde");
+  line "visualrow.width0_clamped" (vr64_script "width|0;resume|abc");
+  line "visualrow.width_negative_clamped" (vr64_script "width|-3;resume|abc");
+  line "visualrow.width_change_recompute" (vr64_script "width|10;resume|0123456789abc;width|20");
+  line "visualrow.width_shrink_recompute" (vr64_script "width|20;resume|0123456789abc;width|5");
+  line "visualrow.override_rows00" (vr64_script "width|10;resume|hi;rows|0,0");
+  line "visualrow.override_rows00_up" (vr64_script "width|10;resume|hi;rows|0,0;key:9:3:0;key:9:0:0");
+  line "visualrow.override_rows11_long" (vr64_script "width|5;resume|helloo;rows|1,1");
+  line "visualrow.override_then_auto" (vr64_script "width|5;resume|helloo;rows|1,1;rows|auto");
+  line "visualrow.override_auto_up" (vr64_script "width|5;resume|helloo;rows|1,1;rows|auto;key:9:0:0");
+  line "visualrow.auto_without_override" (vr64_script "width|5;resume|helloo;rows|auto");
+  line "visualrow.typing_grows_rows" (vr64_script "width|5;plain:helloo");
+  line "visualrow.typing_then_up" (vr64_script "width|5;plain:helloo;key:9:0:0");
+  line "visualrow.backspace_shrinks_rows" (vr64_script "width|5;plain:helloo;plain:\\x7f");
+  line "visualrow.paste_multiline" (vr64_script "width|10;paste:start;plain:abc\\ndef;paste:end");
+  line "visualrow.paste_long_wrap" (vr64_script "width|5;paste:start;plain:helloo world;paste:end");
+  line "visualrow.history_recall_long" (vr64_script "width|5;plain:helloo\\r;plain:ab;key:11:0:0;key:9:0:0");
+  line "visualrow.history_recall_then_down" (vr64_script "width|5;plain:helloo\\r;plain:ab;key:11:0:0;key:9:0:0;key:9:1:0");
+  line "visualrow.submit_clears_rows" (vr64_script "width|5;plain:helloo\\r");
+  line "visualrow.shell_mode_long" (vr64_script "width|5;plain:!helloo");
+  line "visualrow.tab_in_text_width" (vr64_script "width|5;resume|a\\tb");
+  line "visualrow.spaces_only_wrap" (vr64_script "width|3;resume|     ");
+  line "visualrow.leading_spaces_wrap" (vr64_script "width|5;resume|   abcdef");
+  line "visualrow.trailing_space_wrap" (vr64_script "width|5;resume|abcd ");
+  line "visualrow.trailing_spaces_wrap" (vr64_script "width|5;resume|abcd  ef");
+  line "visualrow.cursor_home_long" (vr64_script "width|5;resume|helloo;key:11:0:0");
+  line "visualrow.cursor_end_long" (vr64_script "width|5;resume|helloo;key:11:0:0;key:11:1:0");
+  line "visualrow.three_rows_mid" (vr64_script "width|4;resume|abcdefghij;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0");
+  line "visualrow.three_rows_mid_up_visual" (vr64_script "width|4;resume|abcdefghij;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0;key:9:0:0");
+  line "visualrow.three_rows_mid_down_visual" (vr64_script "width|4;resume|abcdefghij;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0;key:9:1:0");
+  line "visualrow.three_rows_last_up" (vr64_script "width|4;resume|abcdefghij;key:9:0:0");
+  line "visualrow.exact_two_rows_full" (vr64_script "width|5;resume|0123456789");
+  line "visualrow.exact_two_rows_cursor_end_up" (vr64_script "width|5;resume|0123456789;key:9:0:0");
+  line "visualrow.cjk_newline_mix" (vr64_script "width|6;resume|你好世界\\nabc");
+  line "visualrow.cjk_word_wrap" (vr64_script "width|8;resume|你好 世界 你好");

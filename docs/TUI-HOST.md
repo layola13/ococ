@@ -1940,3 +1940,30 @@ arena, so the runner executes the prior segments plus
 optwire (TH_SEGMENT) and concatenates in oracle order.
 Pty --script optwire preset added. Mini Kit untouched;
 AJ2 not executed; nothing added to 25027.
+
+Visualrow wiring landed (TUI64, candidate B, parent
+c18ea519 TUI63 optwire, cumulative 460): segment
+visualrow, tui_bin + tui_host orchestration only, no lib
+module re-ported. ThHw first/last visual-row facts are
+computed from the live edit buffer + terminal width via
+th_wrap_rows/th_wrap_cursor (lib/tui_util.ml wrap_rows +
+wrap_cursor: word wrap at the last space, hard-break
+long words, explicit newlines and the trailing empty row
+preserved, wide graphemes count 2 cells), replacing the
+bin default true/true. The rows|<first>,<last> script
+injection is retained as an explicit override (rows|auto
+clears it, width|<n> sets the terminal width); legacy
+histwire/fuzzywire/optwire scripts keep the override
+default so their oracle lines are unchanged, while the
+visualrow segment and the bin default to computed facts
+(bin width = face.cols, synced from resize.last_cols
+each data round). Oracle mirrors wrap_rows/wrap_cursor
+over the same grapheme subset. Validation is native
+only: oracle double-run + dump-sa + build-asm
+(SA_NO_INLINE=1) + as/ld segmented run 0 diff; run-file
+disabled. The whole-harness native run exhausts the
+static 256 MiB heap arena, so the runner executes the
+prior segments plus visualrow (TH_SEGMENT) and
+concatenates in oracle order. Pty --script visualrow
+preset added. Mini Kit untouched; AJ2 not executed;
+nothing added to 25027.

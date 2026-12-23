@@ -2289,6 +2289,7 @@ fn h_visual_screens() {
             h_fuzzywire();
             h_argvwire();
             h_optwire();
+            h_visualrow();
         },
     }
 }
@@ -14388,6 +14389,10 @@ fn h_segment(seg: Str) -> bool {
                 h_optwire();
                 return true;
             };
+            if th_eq(seg, th_s("visualrow")) {
+                h_visualrow();
+                return true;
+            };
     return false;
 }
 
@@ -14543,4 +14548,112 @@ fn h_optwire_7() {
     h_line("optwire.inj_flow_hist", th_ow_script(th_s("opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:first\\r;plain:/q;key:3:0:0;plain:\\x03;key:9:0:0;key:9:1:0")));
     h_line("optwire.inj_slash_esc_tab", th_ow_script(th_s("opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:/qu;key:3:0:0;key:5:0:0")));
     h_line("optwire.inj_backspace_rerank", th_ow_script(th_s("opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:/quit;plain:\\x7f\\x7f")));
+}
+
+fn h_visualrow() {
+    h_visualrow_0();
+    h_visualrow_1();
+    h_visualrow_2();
+    h_visualrow_3();
+    h_visualrow_4();
+    h_visualrow_5();
+}
+fn h_visualrow_0() {
+    h_line("visualrow.empty_default", th_vr_script(th_s("plain:")));
+    h_line("visualrow.short_one_row", th_vr_script(th_s("resume|hello")));
+    h_line("visualrow.short_up_jump0", th_vr_script(th_s("resume|hello;key:9:0:0")));
+    h_line("visualrow.short_down_jump_end", th_vr_script(th_s("resume|hello;key:9:3:0;key:9:1:0")));
+    h_line("visualrow.width5_exact_full", th_vr_script(th_s("width|5;resume|hello")));
+    h_line("visualrow.width5_exact_up", th_vr_script(th_s("width|5;resume|hello;key:9:0:0")));
+    h_line("visualrow.width5_overflow", th_vr_script(th_s("width|5;resume|helloo")));
+    h_line("visualrow.width5_overflow_up_visual", th_vr_script(th_s("width|5;resume|helloo;key:9:0:0")));
+    h_line("visualrow.width5_overflow_left_up", th_vr_script(th_s("width|5;resume|helloo;key:9:3:0;key:9:0:0")));
+    h_line("visualrow.width5_boundary_cursor", th_vr_script(th_s("width|5;resume|helloo;key:9:3:0")));
+    h_line("visualrow.width5_first_row_down_visual", th_vr_script(th_s("width|5;resume|helloo;key:11:0:0;key:9:2:0;key:9:1:0")));
+    h_line("visualrow.width5_first_row_home_down", th_vr_script(th_s("width|5;resume|helloo;key:11:0:0;key:9:1:0")));
+    h_line("visualrow.width10_two_rows", th_vr_script(th_s("width|10;resume|0123456789abc")));
+    h_line("visualrow.width10_cursor_mid_last", th_vr_script(th_s("width|10;resume|0123456789abc;key:9:3:0;key:9:3:0")));
+    h_line("visualrow.width10_cursor_first_row", th_vr_script(th_s("width|10;resume|0123456789abc;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0")));
+    h_line("visualrow.width10_cursor_boundary", th_vr_script(th_s("width|10;resume|0123456789abc;key:9:3:0;key:9:3:0;key:9:3:0")));
+}
+fn h_visualrow_1() {
+    h_line("visualrow.width10_cursor_before_boundary", th_vr_script(th_s("width|10;resume|0123456789abc;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0")));
+    h_line("visualrow.word_wrap_space_break", th_vr_script(th_s("width|10;resume|hello world foo")));
+    h_line("visualrow.word_wrap_cursor_row2", th_vr_script(th_s("width|10;resume|hello world")));
+    h_line("visualrow.word_wrap_cursor_at_space", th_vr_script(th_s("width|10;resume|hello world;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0")));
+    h_line("visualrow.word_wrap_cursor_after_space", th_vr_script(th_s("width|10;resume|hello world;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0")));
+    h_line("visualrow.word_wrap_long_word_hard", th_vr_script(th_s("width|6;resume|abcdefghijklm")));
+    h_line("visualrow.word_wrap_mixed", th_vr_script(th_s("width|8;resume|ab cdefghijklmnop qr")));
+    h_line("visualrow.explicit_newline_two", th_vr_script(th_s("resume|abc\\ndef")));
+    h_line("visualrow.explicit_newline_cursor_first", th_vr_script(th_s("resume|abc\\ndef;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0")));
+    h_line("visualrow.explicit_newline_cursor_on_nl", th_vr_script(th_s("resume|abc\\ndef;key:9:3:0;key:9:3:0;key:9:3:0")));
+    h_line("visualrow.explicit_newline_up_visual", th_vr_script(th_s("resume|abc\\ndef;key:9:0:0")));
+    h_line("visualrow.explicit_newline_down_visual", th_vr_script(th_s("resume|abc\\ndef;key:11:0:0;key:9:2:0;key:9:1:0")));
+    h_line("visualrow.trailing_empty_row", th_vr_script(th_s("resume|abc\\n")));
+    h_line("visualrow.trailing_empty_up", th_vr_script(th_s("resume|abc\\n;key:9:0:0")));
+    h_line("visualrow.trailing_empty_left", th_vr_script(th_s("resume|abc\\n;key:9:3:0")));
+    h_line("visualrow.only_newline", th_vr_script(th_s("resume|\\n")));
+}
+fn h_visualrow_2() {
+    h_line("visualrow.only_newline_home", th_vr_script(th_s("resume|\\n;key:11:0:0")));
+    h_line("visualrow.double_newline_mid_empty", th_vr_script(th_s("resume|ab\\n\\ncd")));
+    h_line("visualrow.double_newline_cursor_mid", th_vr_script(th_s("resume|ab\\n\\ncd;key:9:3:0;key:9:3:0;key:9:3:0")));
+    h_line("visualrow.newline_plus_wrap", th_vr_script(th_s("width|5;resume|abcdefgh\\nij")));
+    h_line("visualrow.newline_plus_wrap_first", th_vr_script(th_s("width|5;resume|abcdefgh\\nij;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0")));
+    h_line("visualrow.wide_cjk_exact", th_vr_script(th_s("width|6;resume|你好世")));
+    h_line("visualrow.wide_cjk_overflow", th_vr_script(th_s("width|6;resume|你好世界")));
+    h_line("visualrow.wide_cjk_cursor_mid", th_vr_script(th_s("width|6;resume|你好世界;key:9:3:0")));
+    h_line("visualrow.wide_cjk_width5", th_vr_script(th_s("width|5;resume|你好世")));
+    h_line("visualrow.wide_cjk_width4", th_vr_script(th_s("width|4;resume|你好世")));
+    h_line("visualrow.wide_cjk_width3", th_vr_script(th_s("width|3;resume|你好")));
+    h_line("visualrow.wide_cjk_width2", th_vr_script(th_s("width|2;resume|你好")));
+    h_line("visualrow.wide_cjk_width1", th_vr_script(th_s("width|1;resume|你好")));
+    h_line("visualrow.wide_mixed_ascii", th_vr_script(th_s("width|6;resume|ab你好cd")));
+    h_line("visualrow.wide_mixed_cursor", th_vr_script(th_s("width|6;resume|ab你好cd;key:9:3:0;key:9:3:0;key:9:3:0")));
+    h_line("visualrow.emoji_wide", th_vr_script(th_s("width|4;resume|😀😀😀")));
+}
+fn h_visualrow_3() {
+    h_line("visualrow.emoji_cursor", th_vr_script(th_s("width|4;resume|😀😀😀;key:9:3:0")));
+    h_line("visualrow.combining_zero_width", th_vr_script(th_s("width|3;resume|e\\xcc\\x81e\\xcc\\x81e\\xcc\\x81e\\xcc\\x81")));
+    h_line("visualrow.width1_ascii", th_vr_script(th_s("width|1;resume|abc")));
+    h_line("visualrow.width1_cursor_mid", th_vr_script(th_s("width|1;resume|abc;key:9:3:0")));
+    h_line("visualrow.width2_ascii", th_vr_script(th_s("width|2;resume|abcde")));
+    h_line("visualrow.width0_clamped", th_vr_script(th_s("width|0;resume|abc")));
+    h_line("visualrow.width_negative_clamped", th_vr_script(th_s("width|-3;resume|abc")));
+    h_line("visualrow.width_change_recompute", th_vr_script(th_s("width|10;resume|0123456789abc;width|20")));
+    h_line("visualrow.width_shrink_recompute", th_vr_script(th_s("width|20;resume|0123456789abc;width|5")));
+    h_line("visualrow.override_rows00", th_vr_script(th_s("width|10;resume|hi;rows|0,0")));
+    h_line("visualrow.override_rows00_up", th_vr_script(th_s("width|10;resume|hi;rows|0,0;key:9:3:0;key:9:0:0")));
+    h_line("visualrow.override_rows11_long", th_vr_script(th_s("width|5;resume|helloo;rows|1,1")));
+    h_line("visualrow.override_then_auto", th_vr_script(th_s("width|5;resume|helloo;rows|1,1;rows|auto")));
+    h_line("visualrow.override_auto_up", th_vr_script(th_s("width|5;resume|helloo;rows|1,1;rows|auto;key:9:0:0")));
+    h_line("visualrow.auto_without_override", th_vr_script(th_s("width|5;resume|helloo;rows|auto")));
+    h_line("visualrow.typing_grows_rows", th_vr_script(th_s("width|5;plain:helloo")));
+}
+fn h_visualrow_4() {
+    h_line("visualrow.typing_then_up", th_vr_script(th_s("width|5;plain:helloo;key:9:0:0")));
+    h_line("visualrow.backspace_shrinks_rows", th_vr_script(th_s("width|5;plain:helloo;plain:\\x7f")));
+    h_line("visualrow.paste_multiline", th_vr_script(th_s("width|10;paste:start;plain:abc\\ndef;paste:end")));
+    h_line("visualrow.paste_long_wrap", th_vr_script(th_s("width|5;paste:start;plain:helloo world;paste:end")));
+    h_line("visualrow.history_recall_long", th_vr_script(th_s("width|5;plain:helloo\\r;plain:ab;key:11:0:0;key:9:0:0")));
+    h_line("visualrow.history_recall_then_down", th_vr_script(th_s("width|5;plain:helloo\\r;plain:ab;key:11:0:0;key:9:0:0;key:9:1:0")));
+    h_line("visualrow.submit_clears_rows", th_vr_script(th_s("width|5;plain:helloo\\r")));
+    h_line("visualrow.shell_mode_long", th_vr_script(th_s("width|5;plain:!helloo")));
+    h_line("visualrow.tab_in_text_width", th_vr_script(th_s("width|5;resume|a\\tb")));
+    h_line("visualrow.spaces_only_wrap", th_vr_script(th_s("width|3;resume|     ")));
+    h_line("visualrow.leading_spaces_wrap", th_vr_script(th_s("width|5;resume|   abcdef")));
+    h_line("visualrow.trailing_space_wrap", th_vr_script(th_s("width|5;resume|abcd ")));
+    h_line("visualrow.trailing_spaces_wrap", th_vr_script(th_s("width|5;resume|abcd  ef")));
+    h_line("visualrow.cursor_home_long", th_vr_script(th_s("width|5;resume|helloo;key:11:0:0")));
+    h_line("visualrow.cursor_end_long", th_vr_script(th_s("width|5;resume|helloo;key:11:0:0;key:11:1:0")));
+    h_line("visualrow.three_rows_mid", th_vr_script(th_s("width|4;resume|abcdefghij;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0")));
+}
+fn h_visualrow_5() {
+    h_line("visualrow.three_rows_mid_up_visual", th_vr_script(th_s("width|4;resume|abcdefghij;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0;key:9:0:0")));
+    h_line("visualrow.three_rows_mid_down_visual", th_vr_script(th_s("width|4;resume|abcdefghij;key:9:3:0;key:9:3:0;key:9:3:0;key:9:3:0;key:9:1:0")));
+    h_line("visualrow.three_rows_last_up", th_vr_script(th_s("width|4;resume|abcdefghij;key:9:0:0")));
+    h_line("visualrow.exact_two_rows_full", th_vr_script(th_s("width|5;resume|0123456789")));
+    h_line("visualrow.exact_two_rows_cursor_end_up", th_vr_script(th_s("width|5;resume|0123456789;key:9:0:0")));
+    h_line("visualrow.cjk_newline_mix", th_vr_script(th_s("width|6;resume|你好世界\\nabc")));
+    h_line("visualrow.cjk_word_wrap", th_vr_script(th_s("width|8;resume|你好 世界 你好")));
 }

@@ -56,6 +56,11 @@ fn main() -> i64 {
     let dec: ThDecoder = th_decoder_new();
     let hw: ThHw = th_hw_new();
     hw.fuzzy = 1;
+    // Visualrow (TUI64): first/last row facts computed
+    // from the edit buffer + terminal width, not the
+    // injected true/true default.
+    hw.rows_override = 0;
+    hw.width = face.cols;
     // Optwire (TUI63): real option lists (slash registry
     // + builtin server commands, real $PWD file walk);
     // skills/refs/agents/server/plugin inputs empty until
@@ -83,6 +88,7 @@ fn main() -> i64 {
         } else if wait_rc == 11 {
             th_loop_signal(&loop, 28);
         } else if wait_rc == 1 {
+            hw.width = resize.last_cols;
             while len(dec.queue) as i64 > 0
                     && loop.phase == 2 {
                 let event: Str = th_decoder_next(&dec);

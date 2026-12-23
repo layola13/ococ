@@ -55017,6 +55017,8 @@ struct ThHw {
     first_row: bool,
     last_row: bool,
     fuzzy: i64,
+    width: i64,
+    rows_override: i64,
 }
 
 // Injected option fixture: same lists the ac assembly
@@ -55086,7 +55088,7 @@ fn th_hw_new() -> ThHw {
         ranked_nonfile: Vec::new(), ranked_files: Vec::new(),
         ranked_cmds: Vec::new(),
         first_row: true, last_row: true,
-        fuzzy: 0,
+        fuzzy: 0, width: 80, rows_override: 1,
     };
     th_hw_fixture(&h);
     return h;
@@ -55217,11 +55219,34 @@ fn th_hw_hide(h: &ThHw) -> Str {
     return th_s("ac-hide");
 }
 
+// Visual-row facts (TUI64): first/last row of the cursor
+// under th_wrap_rows(h.width, edit.text) + th_wrap_cursor
+// (lib/tui_util.ml wrap_rows/wrap_cursor: word wrap at the
+// last space, hard-break long words, explicit newlines and
+// the trailing empty row preserved, wide graphemes count
+// 2). rows_override != 0 keeps the script-injected
+// first_row/last_row (rows| op; legacy histwire/fuzzywire/
+// optwire scripts and their oracle lines unchanged);
+// rows|auto and the bin clear it so facts are computed
+// from the live edit buffer + terminal width.
+fn th_hw_sync_rows(h: &ThHw) {
+    if h.rows_override != 0 { return; };
+    let starts: Vec<i64> = Vec::new();
+    let stops: Vec<i64> = Vec::new();
+    th_wrap_rows(h.width, h.ke.edit.text, &starts, &stops);
+    let count: i64 = len(starts) as i64;
+    let row: i64 = th_wrap_cursor(h.width, h.ke.edit.text,
+        h.ke.edit.cursor).row;
+    h.first_row = row <= 0;
+    h.last_row = row >= count - 1;
+}
+
 // History recall through prev/next gates. Recall syncs
 // hist cur from the live buffer (draft save / edited
 // entry refusal inside th_hist_move), applies text+mode,
 // cursor 0 going back / end coming forward.
 fn th_hw_hist(h: &ThHw, direction: i64) -> Str {
+    th_hw_sync_rows(h);
     let gate: Str = th_s("");
     if direction < 0 {
         gate = th_hist_prev_gate(h.ke.edit.cursor,
@@ -55415,6 +55440,7 @@ fn th_hw_rank_parse(s: Str) -> Vec<i64> {
 
 fn th_hw_trace(h: &ThHw, loop: &ThLoop, session: &ThSession,
                idx: i64, label: Str) -> Str {
+    th_hw_sync_rows(h);
     let out: Str = th_ke_trace(&h.ke, loop, session, idx,
         label);
     out = th_cat(out, th_s(":"));
@@ -55465,6 +55491,18 @@ fn th_hw_script(spec: Str) -> Str {
             h.ke.edit.anchor = 0 - 1;
             th_hw_refresh(&h);
             label = th_s("resume");
+        } else if th_eq(raw, th_s("rows|auto")) {
+            th_hw_reset_masks(&h);
+            h.rows_override = 0;
+            label = th_s("rows-auto");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("width|")) {
+            th_hw_reset_masks(&h);
+            let wf: Vec<Str> = th_dl_split(
+                th_xt_unesc(raw), 124);
+            h.width = th_dl_int(th_dl_f(&wf, 1));
+            label = th_s("width");
         } else if raw.len >= 5
                 && th_eq(str_sub(raw, 0, 5), th_s("rows|")) {
             th_hw_reset_masks(&h);
@@ -55474,6 +55512,7 @@ fn th_hw_script(spec: Str) -> Str {
                 44);
             h.first_row = th_dl_int(th_dl_f(&g, 0)) != 0;
             h.last_row = th_dl_int(th_dl_f(&g, 1)) != 0;
+            h.rows_override = 1;
             label = th_s("rows");
         } else if raw.len >= 5
                 && th_eq(str_sub(raw, 0, 5), th_s("rank|")) {
@@ -55903,6 +55942,7 @@ fn th_fw_trace(h: &ThHw, loop: &ThLoop, session: &ThSession,
 fn th_fw_script_impl(spec: Str, ow: i64) -> Str {
     let h: ThHw = th_hw_new();
     h.fuzzy = 1;
+    if ow == 2 { h.rows_override = 0; };
     let loop: ThLoop = th_loop_new();
     loop.phase = 2;
     loop.draws = 1;
@@ -55928,6 +55968,18 @@ fn th_fw_script_impl(spec: Str, ow: i64) -> Str {
             h.ke.edit.anchor = 0 - 1;
             th_hw_refresh(&h);
             label = th_s("resume");
+        } else if th_eq(raw, th_s("rows|auto")) {
+            th_hw_reset_masks(&h);
+            h.rows_override = 0;
+            label = th_s("rows-auto");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("width|")) {
+            th_hw_reset_masks(&h);
+            let wf: Vec<Str> = th_dl_split(
+                th_xt_unesc(raw), 124);
+            h.width = th_dl_int(th_dl_f(&wf, 1));
+            label = th_s("width");
         } else if raw.len >= 5
                 && th_eq(str_sub(raw, 0, 5), th_s("rows|")) {
             th_hw_reset_masks(&h);
@@ -55937,6 +55989,7 @@ fn th_fw_script_impl(spec: Str, ow: i64) -> Str {
                 44);
             h.first_row = th_dl_int(th_dl_f(&g, 0)) != 0;
             h.last_row = th_dl_int(th_dl_f(&g, 1)) != 0;
+            h.rows_override = 1;
             label = th_s("rows");
         } else if raw.len >= 5
                 && th_eq(str_sub(raw, 0, 5), th_s("rank|")) {
@@ -56004,6 +56057,19 @@ fn th_fw_script(spec: Str) -> Str {
 
 fn th_ow_script(spec: Str) -> Str {
     return th_fw_script_impl(spec, 1);
+}
+
+// ---------- visualrow (TUI64, candidate B) ----------
+// First/last visual-row facts computed from the edit
+// buffer + terminal width (th_hw_sync_rows over
+// th_wrap_rows/th_wrap_cursor) instead of the injected
+// true/true default; rows|<first>,<last> remains as an
+// explicit script override, rows|auto clears it,
+// width|<n> sets the terminal width. Bin defaults to
+// computed facts with width = face.cols synced from
+// resize.last_cols. Trace as optwire (ow=2).
+fn th_vr_script(spec: Str) -> Str {
+    return th_fw_script_impl(spec, 2);
 }
 
 // ---------- argvwire (xiaomao 87354, proposal 87351) ----------
