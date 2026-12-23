@@ -11117,24 +11117,40 @@ let pip_expand state =
         ~volume:state.pip_volume ~loop:state.pip_loop ()
 
 (* local.tsx model.cycle / cycleFavorite: walk the recent /
-   favorite preference order (recent_rank / favorite_rank on the
-   model entries), wrapping; unknown current starts at an end.
-   The recent cycle alone needs a current selection first
-   (local.tsx cycle: `if (!current) return`; dialogs/local.rs
-   cycle likewise), while cycleFavorite picks an end with no
-   selection at all. *)
+   favorite preference order, wrapping; unknown current starts
+   at an end. The recent cycle alone needs a current selection
+   first (local.tsx cycle: `if (!current) return`;
+   dialogs/local.rs cycle likewise), while cycleFavorite picks
+   an end with no selection at all.
+   local.rs cycle/cycle_favorite walk the decoded preference
+   list itself, filtered to catalog-valid models: decode keeps
+   duplicate entries, so a model listed twice in model.json
+   occupies two cycle positions (forward from it lands on its
+   own second copy), and the current position is its first
+   occurrence. The entry ranks cannot carry that, so the
+   decoded lists stand in when present; a hand-built state
+   without them falls back to the ranks. *)
 let cycle_model state ~favorite direction =
   if (not favorite) && (tui state).Tui.model = "" then (state, Continue)
   else
   let ranked =
-    state.models
-    |> List.filter_map (fun (m : Tui_dialog.model_entry) ->
-           let rank =
-             if favorite then m.favorite_rank else m.recent_rank
-           in
-           Option.map (fun rank -> (rank, m)) rank)
-    |> List.sort (fun (a, _) (b, _) -> compare a b)
-    |> List.map snd
+    match state.model_pref_lists with
+    | Some (favorites, recents) ->
+        (if favorite then favorites else recents)
+        |> List.filter_map (fun (provider_id, model_id) ->
+               List.find_opt
+                 (fun (m : Tui_dialog.model_entry) ->
+                   m.provider_id = provider_id && m.model_id = model_id)
+                 state.models)
+    | None ->
+        state.models
+        |> List.filter_map (fun (m : Tui_dialog.model_entry) ->
+               let rank =
+                 if favorite then m.favorite_rank else m.recent_rank
+               in
+               Option.map (fun rank -> (rank, m)) rank)
+        |> List.sort (fun (a, _) (b, _) -> compare a b)
+        |> List.map snd
   in
   match ranked with
   | [] ->
