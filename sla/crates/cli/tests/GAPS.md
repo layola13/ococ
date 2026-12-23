@@ -226,6 +226,7 @@
   AB7-S116 covered mini fork/demo dispatch.
   AB7-S117 covered mini replay/no-replay dispatch.
   AB7-S118 covered mini session/model-empty dispatch.
+  AB7-S119 covered mini agent/prompt-empty dispatch.
   Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
