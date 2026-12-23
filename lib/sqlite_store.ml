@@ -2861,55 +2861,81 @@ let duck_session_location (store : t) session_id =
             | None -> (Sys.getcwd (), None))
         | None -> (Sys.getcwd (), None))
 
-let duck_asset_prepare (store : t) session_id message =
+(* Phase 45: batch form for save_session initial/changed
+   writes.  The per-message form took the duck file lock
+   twice per message (session location, then a full
+   session_asset scan for preserved rows); a batch resolves
+   the location once, extracts every message, then reads
+   preserved rows in one locked pass keyed by asset id.
+   Same prepared values: no writes happen between the
+   per-message reads on the save paths, and the preserved
+   row for an id is the first matching row in
+   session_asset_all order, as before. *)
+let duck_asset_prepare_batch (store : t) session_id messages =
   let directory, workspace_id = duck_session_location store session_id in
   let environment_id = Option.value workspace_id ~default:"local" in
   let local = workspace_id = None in
-  let drafts =
-    Session_asset.extract ?home:(Sys.getenv_opt "HOME") message directory
-  in
-  let preserved_ids =
+  let home = Sys.getenv_opt "HOME" in
+  let with_drafts =
     List.map
-      (fun (draft : Session_asset.draft) ->
-        Message.id message ^ ":" ^ draft.slot)
-      drafts
+      (fun message ->
+        (message, Session_asset.extract ?home message directory))
+      messages
   in
-  let preserved =
+  let wanted = Hashtbl.create 64 in
+  List.iter
+    (fun (message, drafts) ->
+      List.iter
+        (fun (draft : Session_asset.draft) ->
+          Hashtbl.replace wanted (Message.id message ^ ":" ^ draft.slot) ())
+        drafts)
+    with_drafts;
+  let preserved_by_id =
     duck_with store (fun state ->
-        if state.broken <> None then []
-        else
-          Duck_db.session_asset_all state.duck
-          |> List.filter
-               (fun (r : Duck_db.session_asset_row) ->
-                 List.mem r.sa_id preserved_ids && r.sa_path <> None))
+        let tbl = Hashtbl.create 64 in
+        if state.broken = None then
+          List.iter
+            (fun (r : Duck_db.session_asset_row) ->
+              if
+                r.sa_path <> None && Hashtbl.mem wanted r.sa_id
+                && not (Hashtbl.mem tbl r.sa_id)
+              then Hashtbl.add tbl r.sa_id r)
+            (Duck_db.session_asset_all state.duck);
+        tbl)
   in
-  let items =
-    List.map
-      (fun (draft : Session_asset.draft) ->
-        let file =
-          match draft.candidates with
-          | None -> Some None
-          | Some candidates ->
-              if not local then None
-              else
-                match find_asset_file candidates with
-                | Asset_found found -> Some (Some found)
-                | Asset_absent -> Some None
-                | Asset_unchecked -> None
-        in
-        let preserved_row =
-          match file with
-          | Some _ -> None
-          | None ->
-              List.find_opt
-                (fun (r : Duck_db.session_asset_row) ->
-                  r.sa_id = Message.id message ^ ":" ^ draft.slot)
-                preserved
-        in
-        (draft, file, preserved_row))
-      drafts
-  in
-  { dap_environment_id = environment_id; dap_items = items }
+  List.map
+    (fun (message, drafts) ->
+      let items =
+        List.map
+          (fun (draft : Session_asset.draft) ->
+            let file =
+              match draft.candidates with
+              | None -> Some None
+              | Some candidates ->
+                  if not local then None
+                  else
+                    match find_asset_file candidates with
+                    | Asset_found found -> Some (Some found)
+                    | Asset_absent -> Some None
+                    | Asset_unchecked -> None
+            in
+            let preserved_row =
+              match file with
+              | Some _ -> None
+              | None ->
+                  Hashtbl.find_opt preserved_by_id
+                    (Message.id message ^ ":" ^ draft.slot)
+            in
+            (draft, file, preserved_row))
+          drafts
+      in
+      { dap_environment_id = environment_id; dap_items = items })
+    with_drafts
+
+let duck_asset_prepare (store : t) session_id message =
+  match duck_asset_prepare_batch store session_id [ message ] with
+  | [ prepared ] -> prepared
+  | _ -> assert false
 
 let duck_asset_rows duck session_id seq message prepared =
   let keys = Hashtbl.create 8 in
@@ -4241,10 +4267,13 @@ let save_session_duck_full store (session : Session.t) =
         r.br2_session_id = session_id)
   in
   let prepared =
-    List.map
-      (fun (seq, stored, blobs) ->
-        (seq, stored, blobs, duck_asset_prepare store session_id stored))
-      indexed
+    let batch =
+      duck_asset_prepare_batch store session_id
+        (List.map (fun (_, stored, _) -> stored) indexed)
+    in
+    List.map2
+      (fun (seq, stored, blobs) prepared -> (seq, stored, blobs, prepared))
+      indexed batch
   in
   let* () =
     duck_with store (fun state ->
@@ -4551,18 +4580,21 @@ let save_session store ?location (session : Session.t) =
             classified
         in
         let writes =
-          List.filter_map
-            (function
-              | _, _, Dsc_write (p, added) ->
-                  Some
-                    ( { p with
-                        dsp_asset_prepared =
-                          Some
-                            (duck_asset_prepare store session_id
-                               p.dsp_stored) },
-                      added )
-              | _ -> None)
-            classified
+          let pending =
+            List.filter_map
+              (function
+                | _, _, Dsc_write (p, added) -> Some (p, added)
+                | _ -> None)
+              classified
+          in
+          let batch =
+            duck_asset_prepare_batch store session_id
+              (List.map (fun (p, _) -> p.dsp_stored) pending)
+          in
+          List.map2
+            (fun (p, added) prepared ->
+              ({ p with dsp_asset_prepared = Some prepared }, added))
+            pending batch
         in
         let seq_only =
           List.filter_map

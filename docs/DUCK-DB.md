@@ -3441,3 +3441,74 @@ sqlite 4.413s（fsync 噪声，轮序趋势明记）。
   装载 fsync 为写回带宽项（分段 fsync 实测
   更差）；initial save 逐消息 asset_prepare
   成本、append fsync 剩余为后续候选。
+
+## 第四十五阶段（2026-12-23，initial save 批量 asset_prepare）
+
+自选阶段（muse 88008）：压 phase44 明记的
+initial save 全量写入（约 1ms/消息）。先拆分
+定位（2000 条约 2KB 消息，/tmp）：initial
+约 2.0s 中 classify 0.029s、asset_prepare
+1.91s、mutation 0.025s；prepare 内
+Session_asset.extract 占 0.96ms/条，
+location 0.094s/6000 条、preserved 扫描
+0.066s/6000 条。extract 主项是
+mentioned_assets 的 has_asset_extension：
+每行对 54 个扩展名各 lowercasing 全行并
+子串搜索（String.sub 分配）。无格式变更
+（DUCKDB7），lib/duck_db.ml 未动。
+
+### 机制
+
+- lib/session_asset.ml：has_asset_extension
+  改为 lowercasing 一次 + 点扫描探扩展名
+  集合（扩展名全以 '.' 开头，子串命中必
+  起于点，谓词等价）；find_substring 改
+  逐字比较免分配。
+- lib/sqlite_store.ml：duck_asset_prepare
+  批量化（duck_asset_prepare_batch）——
+  location 解析一次、逐条 extract、preserved
+  行一次锁定读取按 asset id 建表（首个
+  匹配行，同旧序）；save_session sync 路径
+  与 legacy 全量路径的 writes 均走批量，
+  单条 prepare 为批量单元素包装，append
+  等单条调用语义不变。save 路径两次读
+  之间无写入，prepared 值与逐条版一致。
+
+### 读数（合成 session，phase44 二进制同场交错）
+
+消息约 2KB，3 轮交错中位，initial save：
+n=2000 workspace 2.094 -> 0.126s（约
+16.6 倍）、/tmp 2.023 -> 0.068s（约
+29.8 倍）；n=500 workspace 0.549 ->
+0.070s。文件大小与 phase44 逐字相同
+（4,739,439B，n=2000）。剩余主项为
+persist fsync 与编码/写入本身。
+
+defgraph 复测（bench44 同形，duck_db
+逐字未变）：large/DAG 文件与 phase44
+逐字相同（109,996,075B / 3,198,824B）；
+key1000 中位 meta 0.0070、全行批量
+0.0145、全行单查 0.0148s，校验和不变；
+DAG 闭包 full 冷 0.0006、meta 冷
+0.0005s。无回归。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase45 9/9 ok：200 条
+  批量 initial、mention 既存文件（大写
+  扩展名）索引、缺失 mention 不建行、
+  .zipx 不误报 zip、长纯文本零 asset、
+  unchanged 零写、append/change mention
+  索引。
+- phase19-44 基线 1260 ok 全过，加
+  phase45 共 1269 ok/0 fail（逐个亲跑
+  计数）。显式 sqlite 子集 10/10。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛、FTS 同序、sqlite3 CLI
+  子进程：同 phase30，未动。
+- bear 真实图 sync/hash 复测、断电耐久
+  未验；initial save 剩余为 persist fsync
+  与编码成本，append fsync 同 phase44。

@@ -322,12 +322,54 @@ let split_comma_space s =
 
 let find_substring s needle from =
   let n = String.length needle and len = String.length s in
+  let rec matches i j =
+    j >= n || (s.[i + j] = needle.[j] && matches i (j + 1))
+  in
   let rec loop i =
     if i + n > len then None
-    else if String.sub s i n = needle then Some i
+    else if matches i 0 then Some i
     else loop (i + 1)
   in
   loop from
+
+(* Phase 45: extension substring test for mentioned_assets.
+   Every asset extension starts with '.', so a substring hit
+   must start at a dot; scan dots once and probe the set with
+   each candidate length instead of lowercasing the line and
+   substring-searching once per extension (54x per line,
+   measured ~0.96ms per 2KB assistant message on initial
+   save).  Same predicate: some extension occurs in the
+   lowercased line. *)
+let asset_extension_set =
+  let tbl = Hashtbl.create 64 in
+  List.iter (fun (ext, _) -> Hashtbl.replace tbl ext ()) asset_extensions;
+  tbl
+
+let asset_extension_lengths =
+  List.fold_left
+    (fun (lo, hi) (ext, _) ->
+      (min lo (String.length ext), max hi (String.length ext)))
+    (max_int, 0) asset_extensions
+
+let has_asset_extension line =
+  let lower = String.lowercase_ascii line in
+  let len = String.length lower in
+  let lo, hi = asset_extension_lengths in
+  let rec loop i =
+    if i >= len then false
+    else if lower.[i] <> '.' then loop (i + 1)
+    else
+      let rec probe n =
+        if n > hi || i + n > len then false
+        else if
+          n >= lo
+          && Hashtbl.mem asset_extension_set (String.sub lower i n)
+        then true
+        else probe (n + 1)
+      in
+      probe lo || loop (i + 1)
+  in
+  loop 0
 
 (* generated(): saved-image/video notices *)
 let generated text metadata =
@@ -510,12 +552,6 @@ let attachments ~windows metadata directory =
 (* mentionedAssets subset: backtick/quoted/word mentions of media
    files in reply text, candidates resolved against directory. *)
 let mentioned_assets ~windows texts directory home =
-  let has_asset_extension line =
-    List.exists
-      (fun (ext, _) ->
-        find_substring (String.lowercase_ascii line) ext 0 <> None)
-      asset_extensions
-  in
   let mention_path mention =
     if String.contains mention '*' || String.contains mention '?' then None
     else if String.length mention > 0 && (mention.[0] = '@' || mention.[0] = '-')
