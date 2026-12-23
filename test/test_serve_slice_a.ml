@@ -1472,20 +1472,22 @@ let () =
     (pu_remove_gone.Http_server.status = 404
      && !removed = [ "ses_pu_gone"; "ses_pu" ]);
 
-  (* ===== empty-response root-cause differential (muse 86610) =====
-     A real model can finish with no visible content. Pin where
-     each empty shape lands so the serve surface symptom (blank
-     assistant, idle succeeded) is localized, not guessed:
-     (E1) finish-only stop settles an empty-content assistant and
-     SUCCEEDS -- no empty guard on the wake/runner settle path
-     (cli.ml F6-C note), unlike no-finish (D6 incomplete-stream);
-     (E2) an empty text slot settles as one Text "" part, not [];
-     (E3) whitespace text is preserved verbatim, never trimmed;
-     (E4) reasoning-only settles reasoning with empty visible
-     text and still succeeds; (E5) empty length finish does NOT
-     silently succeed: synthetic continue + rerun, then text;
-     (E6) empty content-filter fails provider.content-filter
-     with an error assistant, never a blank success. *)
+  (* ===== empty-response guard differential (muse 86610 root
+     cause, muse 86624 fix) =====
+     A real model can finish with no visible content. The guard
+     mirrors the length guard on both faces (drain runner here,
+     live serve loop in cli.ml): record the empty assistant,
+     inject the synthetic continuation, rerun the same step; the
+     third empty in a row fails empty-response without recording
+     the current assistant -- never a blank success:
+     (E1) finish-only stop x3 fails, 2 empty assistants kept;
+     (E2) empty text slot x3 fails the same way;
+     (E3) whitespace-only x3 fails, recorded verbatim;
+     (E4) reasoning-only x3 fails, reasoning kept;
+     (E5) empty length finish: synthetic continue + rerun;
+     (E6) empty content-filter fails provider.content-filter;
+     (E7) empty then text recovers in one rerun;
+     (E8) reasoning + text is not guarded (no false rejection). *)
   let content_of = function
     | Message.Assistant { content; _ } -> content
     | _ -> []
@@ -1497,39 +1499,48 @@ let () =
           usage = None; native = None };
     ]
   in
+  let expect_empty_failure name outcome =
+    match outcome with
+    | Session_runner.Failed error ->
+        check (name ^ " type") (error.Message.type_ = "empty-response")
+    | _ -> failwith ("test_serve_slice_a: " ^ name ^ " outcome")
+  in
   let store, runner, requests =
     make_runner (fun _ -> Ok (finish_only Turn.Stop))
   in
   let session = new_session store in
-  check "E1 outcome" (prompt runner session "e1" = Session_runner.Succeeded);
-  check "E1 one call" (List.length !requests = 1);
+  expect_empty_failure "E1" (prompt runner session "e1");
+  check "E1 three calls" (List.length !requests = 3);
   (match assistants session with
-   | [ assistant ] ->
-       check "E1 content empty" (content_of assistant = []);
-       check "E1 finish stop" (finish_of assistant = Some "stop")
+   | [ first; second ] ->
+       check "E1 content empty"
+         (content_of first = [] && content_of second = []);
+       check "E1 finish stop" (finish_of first = Some "stop")
    | _ -> failwith "test_serve_slice_a: E1 assistants");
-  check "E1 idle succeeded" (fst (idle_outcome session) = "succeeded");
-  let store, runner, _requests =
+  check "E1 idle failed" (fst (idle_outcome session) = "failed");
+  let store, runner, requests =
     make_runner (fun _ -> Ok (text_turn ""))
   in
   let session = new_session store in
-  check "E2 outcome" (prompt runner session "e2" = Session_runner.Succeeded);
+  expect_empty_failure "E2" (prompt runner session "e2");
+  check "E2 three calls" (List.length !requests = 3);
   (match assistants session with
-   | [ assistant ] ->
+   | first :: _ ->
        check "E2 one empty text part"
-         (match content_of assistant with
+         (match content_of first with
           | [ Message.Text { text = ""; _ } ] -> true
           | _ -> false)
-   | _ -> failwith "test_serve_slice_a: E2 assistants");
-  let store, runner, _requests =
+   | [] -> failwith "test_serve_slice_a: E2 assistants");
+  let store, runner, requests =
     make_runner (fun _ -> Ok (text_turn "  \n "))
   in
   let session = new_session store in
-  check "E3 outcome" (prompt runner session "e3" = Session_runner.Succeeded);
+  expect_empty_failure "E3" (prompt runner session "e3");
+  check "E3 three calls" (List.length !requests = 3);
   (match assistants session with
-   | [ assistant ] ->
-       check "E3 whitespace verbatim" (assistant_text assistant = "  \n ")
-   | _ -> failwith "test_serve_slice_a: E3 assistants");
+   | first :: _ ->
+       check "E3 whitespace verbatim" (assistant_text first = "  \n ")
+   | [] -> failwith "test_serve_slice_a: E3 assistants");
   let reasoning_only =
     [
       Turn.Reasoning_start { id = "r1"; native = None };
@@ -1539,17 +1550,18 @@ let () =
           usage = None; native = None };
     ]
   in
-  let store, runner, _requests = make_runner (fun _ -> Ok reasoning_only) in
+  let store, runner, requests = make_runner (fun _ -> Ok reasoning_only) in
   let session = new_session store in
-  check "E4 outcome" (prompt runner session "e4" = Session_runner.Succeeded);
+  expect_empty_failure "E4" (prompt runner session "e4");
+  check "E4 three calls" (List.length !requests = 3);
   (match assistants session with
-   | [ assistant ] ->
-       check "E4 visible text empty" (assistant_text assistant = "");
+   | first :: _ ->
+       check "E4 visible text empty" (assistant_text first = "");
        check "E4 reasoning kept"
-         (match content_of assistant with
+         (match content_of first with
           | [ Message.Reasoning { text = "thinking"; _ } ] -> true
           | _ -> false)
-   | _ -> failwith "test_serve_slice_a: E4 assistants");
+   | [] -> failwith "test_serve_slice_a: E4 assistants");
   let calls = ref 0 in
   let store, runner, requests =
     make_runner (fun _ ->
@@ -1574,6 +1586,43 @@ let () =
    | _ -> failwith "test_serve_slice_a: E6 outcome");
   check "E6 one call" (List.length !requests = 1);
   check "E6 idle failed" (fst (idle_outcome session) = "failed");
-
+  let calls = ref 0 in
+  let store, runner, requests =
+    make_runner (fun _ ->
+        incr calls;
+        if !calls = 1 then Ok (finish_only Turn.Stop)
+        else Ok (text_turn "recovered"))
+  in
+  let session = new_session store in
+  check "E7 outcome" (prompt runner session "e7" = Session_runner.Succeeded);
+  check "E7 reran once" (List.length !requests = 2);
+  (match assistants session with
+   | [ empty; last ] ->
+       check "E7 empty kept" (content_of empty = []);
+       check "E7 recovered text" (assistant_text last = "recovered")
+   | _ -> failwith "test_serve_slice_a: E7 assistants");
+  check "E7 idle succeeded" (fst (idle_outcome session) = "succeeded");
+  let reasoning_text =
+    [
+      Turn.Reasoning_start { id = "r1"; native = None };
+      Turn.Reasoning_delta { id = "r1"; text = "thinking"; native = None };
+      Turn.Text_start { id = "t1"; native = None };
+      Turn.Text_delta { id = "t1"; text = "answer"; native = None };
+      Turn.Text_end { id = "t1"; text = Some "answer"; native = None };
+      Turn.Finish
+        { finish = { reason = Turn.Stop; detail = None; raw = None };
+          usage = None; native = None };
+    ]
+  in
+  let store, runner, requests =
+    make_runner (fun _ -> Ok reasoning_text)
+  in
+  let session = new_session store in
+  check "E8 outcome" (prompt runner session "e8" = Session_runner.Succeeded);
+  check "E8 one call" (List.length !requests = 1);
+  check "E8 text kept"
+    (match assistants session with
+     | [ assistant ] -> assistant_text assistant = "answer"
+     | _ -> false);
 
   print_endline "test_serve_slice_a ok"

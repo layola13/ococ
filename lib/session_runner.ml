@@ -977,6 +977,37 @@ let drain runner ~session_id ?(reach_queue = true) () =
                           && (not (interrupted runner session_id))
                           && not result.declined
                         in
+                        (* Empty-response guard (muse 86624),
+                           drain face: a stop/tool-calls finish
+                           with no visible content never silently
+                           succeeds (was: blank assistant + idle
+                           succeeded, E1-E4 of muse 86610).
+                           Mirror the length guard: record the
+                           empty assistant, inject the synthetic
+                           continuation, rerun the same step;
+                           the third empty in a row fails
+                           empty-response without recording the
+                           current assistant. Interrupted/declined
+                           and tool continuation keep precedence. *)
+                        let is_empty_response =
+                          (turn.finish.reason = Turn.Stop
+                           || turn.finish.reason = Turn.Tool_calls)
+                          && Message.content_visibly_empty
+                               turn.content
+                          && not result.needs_continuation
+                        in
+                        let empty_streak_before =
+                          if not is_empty_response then 0
+                          else
+                            Message.trailing_empty_assistants
+                              (Session.history session)
+                        in
+                        let empty_limit =
+                          is_empty_response
+                          && empty_streak_before >= 2
+                          && (not (interrupted runner session_id))
+                          && not result.declined
+                        in
                         let message =
                           Message.assistant ~agent:agent.id ~model
                             ?error:
@@ -1001,7 +1032,7 @@ let drain runner ~session_id ?(reach_queue = true) () =
                                Message.fail_unsettled_tools turn.content
                              else settled_content turn result.settled)
                         in
-                        if not output_limit then begin
+                        if not (output_limit || empty_limit) then begin
                           ignore (Session.add_message session message);
                           runner.on_event
                             (Assistant_message { session_id; message })
@@ -1051,6 +1082,31 @@ let drain runner ~session_id ?(reach_queue = true) () =
                                      Do not apologize, recap, or repeat \
                                      yourself. Break the remaining work \
                                      into smaller pieces."));
+                            step_loop step
+                          end
+                        end
+                        else if is_empty_response then begin
+                          if empty_streak_before >= 2 then begin
+                            let error : Message.error =
+                              {
+                                type_ = "empty-response";
+                                message =
+                                  "Response still empty after two \
+                                   empty-response continuations";
+                                status = None;
+                                retryAfterMs = None;
+                              }
+                            in
+                            append_idle runner session "failed"
+                              (Some error);
+                            finish (Failed error)
+                          end
+                          else begin
+                            ignore
+                              (Session.add_message session
+                                 (Message.synthetic
+                                    Message
+                                    .empty_response_continuation));
                             step_loop step
                           end
                         end

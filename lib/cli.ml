@@ -10116,10 +10116,13 @@ let rec stream_turn ?ask ?on_retry ?(settle_final = false) ctx ~session
            are intentional until upstream serve parity is proven.
            settle_final (here) keeps partial final-step content
            with an aborted error and skips empty content; the
-           wake/serve path below settles only Ok (no content
-           guard, publisher id) and records failure only on
-           Error. Do not unify either way without that parity
-           evidence (F6-A pending, F6-B rejected). *)
+           wake/serve path below settles only Ok (publisher id)
+           and records failure only on Error -- since muse
+           86624 the empty-content guard lives in the step loop
+           itself (synthetic continuation, then empty-response
+           failure), so an Ok here is never a blank final step.
+           Do not unify the interrupt shapes either way without
+           that parity evidence (F6-A pending, F6-B rejected). *)
         (match result with
          | (Ok () | Error "Step interrupted") when settle_final -> (
              match Turn.complete (Turn.fold (List.rev !collected)) with
@@ -11642,6 +11645,54 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
                          (stop reason: length). Do not apologize, \
                          recap, or repeat yourself. Break the \
                          remaining work into smaller pieces."));
+                persist_session ctx session;
+                step_loop step
+              end
+            else if
+              (turn.finish.reason = Turn.Stop
+               || turn.finish.reason = Turn.Tool_calls)
+              && Message.content_visibly_empty turn.content
+            then
+              (* Empty-response guard (muse 86624), live face:
+                 mirror the drain runner and the length guard
+                 above -- a stop/tool-calls finish with no
+                 visible content records the empty assistant,
+                 injects the synthetic continuation and reruns
+                 the same step; the third empty in a row fails
+                 empty-response without recording the current
+                 assistant, never a blank success. Declined and
+                 tool continuation keep precedence (above). *)
+              let streak =
+                Message.trailing_empty_assistants
+                  (Session.history session)
+              in
+              if streak >= 2 then
+                Error
+                  (Session_runner.provider_error
+                     {
+                       Message.type_ = "empty-response";
+                       message =
+                         "Response still empty after two \
+                          empty-response continuations";
+                       status = None;
+                       retryAfterMs = None;
+                     })
+              else begin
+                ignore
+                  (Session.add_message session
+                     (Message.assistant ~agent:agent.id ~model
+                        ?time_first_token:turn.Turn.time_first_token
+                        ?time_streamed:turn.time_streamed
+                        ~time_completed:(Message.now_ms ())
+                        ~finish:
+                          (Turn.finish_reason_to_string
+                             turn.finish.reason)
+                        ~cost:recorded.cost ~tokens:recorded.tokens
+                        turn.content));
+                ignore
+                  (Session.add_message session
+                     (Message.synthetic
+                        Message.empty_response_continuation));
                 persist_session ctx session;
                 step_loop step
               end

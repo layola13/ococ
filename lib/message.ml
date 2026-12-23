@@ -243,6 +243,26 @@ let assistant_content_type = function
   | Compaction_part _ -> "compaction"
   | Tool _ -> "tool"
 
+(* Empty-response guard (muse 86624): a finish whose content has
+   no visible part -- no non-whitespace text, no tool, no
+   compaction checkpoint; reasoning alone is not an answer --
+   must never settle as a blank success. Shared by the drain
+   runner and the live serve loop so the two faces cannot drift. *)
+let content_visibly_empty content =
+  List.for_all
+    (function
+      | Text { text; _ } ->
+          String.for_all
+            (fun c -> c = ' ' || c = '\t' || c = '\n' || c = '\r')
+            text
+      | Reasoning _ -> true
+      | Compaction_part _ | Tool _ -> false)
+    content
+
+let empty_response_continuation =
+  "Your last response was empty. Do not apologize or recap. \
+   Provide the response now."
+
 type base = {
   id : string;
   metadata : (string * json) list option;
@@ -451,6 +471,23 @@ let system ?metadata ?description text =
 
 let synthetic ?metadata ?description text =
   Synthetic { base = base ?metadata (); text; description }
+
+(* Trailing empty-response assistants in history, newest first
+   scan: the synthetic continuation between two empty attempts is
+   skipped, anything else (user, non-empty assistant, error
+   assistant) breaks the streak. Mirrors the length streak. *)
+let trailing_empty_assistants history =
+  let rec go count = function
+    | [] -> count
+    | Synthetic _ :: rest -> go count rest
+    | Assistant { content; finish = Some ("stop" | "tool-calls");
+                  error = None; _ }
+      :: rest
+      when content_visibly_empty content ->
+        go (count + 1) rest
+    | _ :: _ -> count
+  in
+  go 0 (List.rev history)
 
 let assistant ?id ?metadata ?credentialID ?snapshot ?finish ?rawFinish
     ?native ?cost ?tokens ?error ?retry ?time_created ?time_first_token
