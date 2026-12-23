@@ -602,11 +602,14 @@ let poll_go t state =
           | Ok Auth_login.Expired ->
               (go_fail t state Connect.authorization_expired, false)
           | Error message ->
-              if
-                is_not_found message
-                && t.env.now_ms () < pending.expires_ms
-              then (state, true)
-              else (go_fail t state message, false)
+              (* dialogs/go_upsell.rs Connect::poll has no
+                 unloaded() arm: that not-found retry belongs to
+                 dialogs/integration's general attempt, whose
+                 integration may be missing while plugins reload.
+                 The Go connect settles on every status error --
+                 toast and close, and no cancel, settled being
+                 set before fail. *)
+              (go_fail t state message, false)
 
 let poll t state =
   let state, go_active = poll_go t state in
