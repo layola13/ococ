@@ -57302,21 +57302,43 @@ module Mw69 = struct
     mutable speed_milli : int; mutable events : int;
     mutable drive_consumed : int;
     mutable pasting : bool;
+    mutable accel : int; mutable burst_has : int;
+    mutable burst_count : int;
+    mutable burst_last_ms : int; mutable now_ms : int;
+    mutable last_step_milli : int;
+    mutable last_delta : int;
   }
   let starts s p =
     String.length s >= String.length p
     && String.sub s 0 (String.length p) = p
   let rest s n = String.sub s n (String.length s - n)
+  (* scrollwire (TUI71): lib scroll_step both arms;
+     accel default 0 keeps prior segments identical *)
   let scroll_step mw sign horiz =
-    let speed =
-      if mw.speed_milli <= 0 then 3000
-      else mw.speed_milli in
+    let step =
+      if mw.accel <> 0 then begin
+        let burst =
+          if mw.burst_has <> 0
+              && mw.now_ms - mw.burst_last_ms < 120
+          then mw.burst_count + 1 else 0 in
+        mw.burst_has <- 1;
+        mw.burst_count <- burst;
+        mw.burst_last_ms <- mw.now_ms;
+        1000 + min burst 12 * 750
+      end else begin
+        mw.burst_has <- 0;
+        mw.burst_count <- 0;
+        if mw.speed_milli <= 0 then 3000
+        else mw.speed_milli
+      end in
+    mw.last_step_milli <- step;
     let rem =
       if horiz <> 0 then mw.scroll_h_rem
       else mw.scroll_rem in
-    let total = rem + sign * speed in
+    let total = rem + sign * step in
     let delta = total / 1000 in
     let next_rem = total - delta * 1000 in
+    mw.last_delta <- delta;
     if horiz <> 0 then begin
       mw.scroll_h_rem <- next_rem;
       mw.scroll_h <- mw.scroll_h + delta
@@ -57585,7 +57607,10 @@ module Mw69 = struct
       converted = 0; stale_clears = 0; scroll_off = 0;
       scroll_rem = 0; scroll_h = 0; scroll_h_rem = 0;
       speed_milli = 3000; events = 0;
-      drive_consumed = 0; pasting = false } in
+      drive_consumed = 0; pasting = false;
+      accel = 0; burst_has = 0; burst_count = 0;
+      burst_last_ms = 0; now_ms = 0;
+      last_step_milli = 0; last_delta = 0 } in
     let cli_has = ref 0 and cli_text = ref "" in
     let pending = ref "" in
     let route event detail =
@@ -58028,7 +58053,10 @@ module Sel70 = struct
       converted = 0; stale_clears = 0; scroll_off = 0;
       scroll_rem = 0; scroll_h = 0; scroll_h_rem = 0;
       speed_milli = 3000; events = 0;
-      drive_consumed = 0; pasting = false } in
+      drive_consumed = 0; pasting = false;
+      accel = 0; burst_has = 0; burst_count = 0;
+      burst_last_ms = 0; now_ms = 0;
+      last_step_milli = 0; last_delta = 0 } in
     let sel = {
       line = 0; manual = 0; tmux = 0; sty = 0;
       active = 0; selecting = 0; ax = -1; ay = -1;
@@ -58270,6 +58298,449 @@ module Sel70 = struct
 end
 let sel70_script = Sel70.script
 
+
+(* scrollwire (TUI71): byte mirror of th_scroll_script.
+   Scroll extraction/resolve mirrors ThTwCfg scroll
+   section + th_tw_resolve (speed SNumber > 0 else 3,
+   accel only SBool true, milli truncation/clamp/
+   saturation as th_tw_num_milli); burst arm in
+   Mw69.scroll_step (120ms window, step milli =
+   1000 + min(burst,12)*750, shared remainder). *)
+module Scr71 = struct
+  let starts s p =
+    String.length s >= String.length p
+    && String.sub s 0 (String.length p) = p
+  let rest s n = String.sub s n (String.length s - n)
+  let num_milli raw =
+    let n = String.length raw in
+    let i = ref 0 and neg = ref false in
+    if !i < n && raw.[!i] = '-' then begin
+      neg := true; incr i
+    end;
+    let digits = Buffer.create 16 in
+    let frac_len = ref 0 and seen_dot = ref false in
+    let stop = ref false in
+    while not !stop && !i < n do
+      let c = raw.[!i] in
+      if c >= '0' && c <= '9' then begin
+        Buffer.add_char digits c;
+        if !seen_dot then incr frac_len;
+        incr i
+      end else if c = '.' then begin
+        seen_dot := true; incr i
+      end else stop := true
+    done;
+    let exp10 = ref 0 in
+    if !i < n && (raw.[!i] = 'e' || raw.[!i] = 'E')
+    then begin
+      incr i;
+      let eneg = ref false in
+      if !i < n then begin
+        if raw.[!i] = '+' then incr i
+        else if raw.[!i] = '-' then begin
+          eneg := true; incr i
+        end
+      end;
+      let ev = ref 0 in
+      while !i < n && raw.[!i] >= '0'
+          && raw.[!i] <= '9' do
+        if !ev < 100000 then
+          ev := !ev * 10 + (Char.code raw.[!i] - 48);
+        incr i
+      done;
+      exp10 := if !eneg then - !ev else !ev
+    end;
+    let digits = Buffer.contents digits in
+    let start = ref 0 in
+    while !start < String.length digits
+        && digits.[!start] = '0' do incr start done;
+    if !start >= String.length digits then 0
+    else begin
+      let sigd = String.sub digits !start
+          (String.length digits - !start) in
+      let shift = !exp10 - !frac_len + 3 in
+      let cap v = min v 1000000000 in
+      let mag =
+        if shift >= 0 then
+          if String.length sigd + shift > 10
+          then 1000000000
+          else cap (int_of_string
+                      (sigd ^ String.make shift '0'))
+        else
+          let drop = - shift in
+          if drop >= String.length sigd then 1
+          else
+            let keep = String.length sigd - drop in
+            if keep > 10 then 1000000000
+            else
+              let v = int_of_string
+                  (String.sub sigd 0 keep) in
+              if cap v = 0 then 1 else cap v in
+      if !neg then - mag else mag
+    end
+  (* (root_obj, scroll_state, speed_state, speed_raw,
+      accel_state, accel_val) *)
+  let extract_scroll text =
+    match JsonSu.parse text with
+    | Ok (JsonSu.Object _ as root) ->
+        (match JsonSu.find "scroll" root with
+         | None -> (1, 0, 0, "", 0, 0)
+         | Some (JsonSu.Object _ as sec) ->
+             let (ss, sr) =
+               match JsonSu.find "speed" sec with
+               | None -> (0, "")
+               | Some (JsonSu.Number raw) -> (1, raw)
+               | Some _ -> (2, "") in
+             let (as_, av) =
+               match JsonSu.find "acceleration" sec with
+               | None -> (0, 0)
+               | Some (JsonSu.Bool b) ->
+                   (1, if b then 1 else 0)
+               | Some _ -> (2, 0) in
+             (1, 1, ss, sr, as_, av)
+         | Some _ -> (1, 2, 0, "", 0, 0))
+    | _ -> (0, 0, 0, "", 0, 0)
+  let merge_scroll base overlay =
+    let (_, ost, oss, osr, oas, oav) = overlay in
+    if ost = 0 then base
+    else if ost = 2 then (1, 2, 0, "", 0, 0)
+    else
+      let (_, bst, bss, bsr, bas, bav) = base in
+      if bst <> 1 then overlay
+      else (1, 1,
+            (if oss <> 0 then oss else bss),
+            (if oss <> 0 then osr else bsr),
+            (if oas <> 0 then oas else bas),
+            (if oas <> 0 then oav else bav))
+  let resolve_scroll cli_has cli_text tui_has tui_text
+      envc =
+    let cfg = ref (0, 0, 0, "", 0, 0) in
+    if cli_has <> 0 then cfg := extract_scroll cli_text
+    else if tui_has <> 0 then
+      cfg := extract_scroll tui_text;
+    if envc <> "" then begin
+      let overlay = extract_scroll envc in
+      let (root_obj, _, _, _, _, _) = overlay in
+      if root_obj <> 0 then
+        cfg := merge_scroll !cfg overlay
+    end;
+    let (_, _, ss, sr, as_, av) = !cfg in
+    let speed =
+      if ss = 1 then
+        let milli = num_milli sr in
+        if milli > 0 then milli else 3000
+      else 3000 in
+    let accel = if as_ = 1 && av = 1 then 1 else 0 in
+    (speed, accel)
+  let script spec =
+    let cw : Cw67.cw = {
+      Cw67.term = "xterm-kitty"; prog = "";
+      colorterm = "truecolor"; tmux = 0; sty = 0;
+      remote = 0; win = 0; line = 0; sync = 0; tc = 0;
+      sync_rep = -1; answered = 0; m1016 = -1;
+      m2027 = -1; m2031 = -1; m1004 = -1; m2004 = -1;
+      tc_rep = 0; kitty = -1; kgfx = 0; scheme = -1;
+      focused = 1; version = ""; query_sent = 0;
+      replies = 0; changes = 0; timeouts = 0;
+      qlen = 0; qhash = 0 } in
+    ignore (Cw67.recompute cw);
+    let st : Pw66.st = {
+      cols = 48; rows_n = 6; sync = cw.Cw67.sync;
+      tc = cw.Cw67.tc;
+      theme = 1; line = 0; prev_rows = []; prev_w = 0;
+      prev_h = 0; prev_cx = -1; prev_cy = -1;
+      prev_style = -1; force_full = true;
+      focus_pending = false; paints = 0; noops = 0;
+      line_noops = 0; invalidations = 0; last_len = 0;
+      last_hash = 0; last_kind = "none"; cursor_x = -1;
+      cursor_y = -1; edit = ""; edit_cursor = 0; mode = 0;
+      hist = []; ac_visible = false; ac_query = "";
+      ac_selected = 0; phase = 0; footer = 0;
+      asking = false; loop_phase = 2;
+      mw_seen = 0; mw_x = -1; mw_y = -1; mw_press = 0;
+      mw_scroll = 0;
+      sel_active = 0; sel_x1 = -1; sel_y1 = -1;
+      sel_x2 = -1; sel_y2 = -1 } in
+    let tw : Tw68.tw = {
+      name = "opencode"; mode = 1; source = 0;
+      env_applied = 0; custom = 0; scheme = -1;
+      dir = ""; loads = 0; changes = 0;
+      pw_name = "opencode" } in
+    let mw : Mw69.mw = {
+      line = 0; seen = 0; x = -1; y = -1; button = 3;
+      mods = 0; press = 0; ax = -1; ay = -1;
+      dragging = 0; clicks = 0; plain = 0; hovers = 0;
+      converted = 0; stale_clears = 0; scroll_off = 0;
+      scroll_rem = 0; scroll_h = 0; scroll_h_rem = 0;
+      speed_milli = 3000; events = 0;
+      drive_consumed = 0; pasting = false;
+      accel = 0; burst_has = 0; burst_count = 0;
+      burst_last_ms = 0; now_ms = 0;
+      last_step_milli = 0; last_delta = 0 } in
+    let sel : Sel70.sel = {
+      line = 0; manual = 0; tmux = 0; sty = 0;
+      active = 0; selecting = 0; ax = -1; ay = -1;
+      bx = -1; by = -1; copies = 0; copy_bytes = 0;
+      manual_skips = 0; empty_skips = 0; clears = 0;
+      drops = 0; last_text_len = 0; last_text_hash = 0;
+      last_osc_len = 0; last_osc_hash = 0;
+      pasting = false } in
+    let cli_has = ref 0 and cli_text = ref "" in
+    let tui_has = ref 0 and tui_text = ref "" in
+    let envc_text = ref "" in
+    let tw_speed = ref 3000 and tw_accel = ref 0 in
+    let pending = ref "" in
+    let mouse_route event =
+      let pre_press = mw.Mw69.press in
+      let pre_ax = mw.Mw69.ax and pre_ay = mw.Mw69.ay in
+      if mw.Mw69.line <> 0 then "mouse-line"
+      else begin
+        let (kind, button, x, y) =
+          if starts event "hover:" then begin
+            let f = String.split_on_char ','
+                (rest event 6) in
+            (6, 3, Mw69.field f 0, Mw69.field f 1)
+          end else begin
+            let f = String.split_on_char ':' event in
+            (Mw69.field f 1, Mw69.field f 2,
+             Mw69.field f 3, Mw69.field f 4)
+          end in
+        let mods =
+          if starts event "hover:" then 0
+          else Mw69.field
+              (String.split_on_char ':' event) 5 in
+        let label0 =
+          Mw69.fact mw kind button x y mods in
+        Mw69.apply_pw mw st;
+        let label =
+          if Pw66.running st then begin
+            mw.Mw69.drive_consumed <-
+              mw.Mw69.drive_consumed + 1;
+            "mouse-drive-consume"
+          end else label0 in
+        let cx = Sel70.clamp x (st.Pw66.cols - 1) in
+        let cy = Sel70.clamp y (st.Pw66.rows_n - 1) in
+        let label = ref label in
+        if kind = 1 && button = 0 then begin
+          if sel.active <> 0 then
+            sel.clears <- sel.clears + 1;
+          sel.active <- 0; sel.selecting <- 0;
+          sel.ax <- cx; sel.ay <- cy;
+          sel.bx <- cx; sel.by <- cy
+        end else if kind = 3 && pre_press <> 0 then begin
+          if abs (x - pre_ax) > 2
+              || abs (y - pre_ay) > 1 then begin
+            sel.selecting <- 1; sel.active <- 1;
+            sel.ax <- Sel70.clamp pre_ax (st.Pw66.cols - 1);
+            sel.ay <- Sel70.clamp pre_ay (st.Pw66.rows_n - 1);
+            sel.bx <- cx; sel.by <- cy
+          end
+        end else if kind = 2 && pre_press <> 0
+            && sel.selecting <> 0 then begin
+          sel.selecting <- 0; sel.active <- 1;
+          sel.bx <- cx; sel.by <- cy;
+          let text = Sel70.strip_nul
+              (Sel70.selection_text st sel.ax sel.ay cx cy) in
+          sel.last_text_len <- String.length text;
+          sel.last_text_hash <- Pw66.checksum text;
+          if sel.manual <> 0 then begin
+            sel.manual_skips <- sel.manual_skips + 1;
+            if !label <> "mouse-drive-consume" then
+              label := "sel-manual"
+          end else if text = "" then begin
+            sel.empty_skips <- sel.empty_skips + 1;
+            if !label <> "mouse-drive-consume" then
+              label := "sel-empty"
+          end else begin
+            let seq =
+              Sel70.osc52_sequences sel.tmux sel.sty text in
+            sel.copies <- sel.copies + 1;
+            sel.copy_bytes <-
+              sel.copy_bytes + String.length seq;
+            sel.last_osc_len <- String.length seq;
+            sel.last_osc_hash <- Pw66.checksum seq;
+            if !label <> "mouse-drive-consume" then
+              label := "sel-copy"
+          end
+        end else if kind = 6
+            || ((kind = 3 || kind = 2)
+                && pre_press = 0) then begin
+          if sel.selecting <> 0 then begin
+            sel.selecting <- 0; sel.active <- 0;
+            sel.drops <- sel.drops + 1
+          end
+        end;
+        Sel70.apply_pw sel st;
+        !label
+      end in
+    let route event detail =
+      if starts event "mouse:" || starts event "hover:"
+      then mouse_route event
+      else if starts event "caps:"
+          || starts event "dcs:" then begin
+        let mask = Cw67.note cw detail in
+        if mask land 1 <> 0 then begin
+          st.Pw66.sync <- cw.Cw67.sync;
+          st.Pw66.tc <- cw.Cw67.tc;
+          Pw66.invalidate st
+        end;
+        if detail = "focus:1"
+            && not (Pw66.running st) then
+          st.Pw66.focus_pending <- true;
+        Cw67.detail_label detail
+      end else if event = "paste:start" then begin
+        sel.pasting <- true; "paste-start"
+      end else if event = "paste:end" then begin
+        sel.pasting <- false; "paste-end"
+      end else if starts event "plain:" then begin
+        let bytes = rest event 6 in
+        if sel.pasting then begin
+          st.Pw66.edit <- st.Pw66.edit ^ bytes;
+          st.Pw66.edit_cursor <-
+            String.length st.Pw66.edit;
+          "paste-insert"
+        end else Cw67.plain_bytes st bytes
+      end else "unknown-continue" in
+    let trace71 sel mw tw cw st idx label =
+      Sel70.trace sel mw tw cw st idx label
+      ^ Printf.sprintf ":%d,%d,%d,%d,%d,%d,%d,%d,%d"
+          !tw_speed !tw_accel mw.Mw69.accel
+          mw.Mw69.burst_has mw.Mw69.burst_count
+          mw.Mw69.burst_last_ms mw.Mw69.now_ms
+          mw.Mw69.last_step_milli mw.Mw69.last_delta in
+    Pw66.paint st;
+    let traces = ref [trace71 sel mw tw cw st 0 "start"] in
+    let ops = Ke60.split_esc spec ';' in
+    List.iteri (fun idx raw0 ->
+      let raw = Ke60.unesc raw0 in
+      let painted = ref false in
+      let label =
+        if starts raw "reply|" then begin
+          let events = Mw69.feed pending (rest raw 6) in
+          let labels = List.map (fun (event, detail) ->
+            let l = route event detail in
+            tw.Tw68.scheme <- cw.Cw67.scheme;
+            Pw66.paint st;
+            painted := true;
+            l) events in
+          match labels with
+          | [] -> "reply-none"
+          | _ -> String.concat "+" labels
+        end
+        else if starts raw "ev|" then begin
+          let l = route (rest raw 3) "" in
+          tw.Tw68.scheme <- cw.Cw67.scheme;
+          l
+        end
+        else if starts raw "cfg|" then begin
+          let text = rest raw 4 in
+          if text = "-" then begin
+            cli_has := 0; cli_text := ""
+          end else begin
+            cli_has := 1; cli_text := text
+          end;
+          "cfg"
+        end
+        else if starts raw "tui|" then begin
+          let text = rest raw 4 in
+          if text = "-" then begin
+            tui_has := 0; tui_text := ""
+          end else begin
+            tui_has := 1; tui_text := text
+          end;
+          "tui"
+        end
+        else if starts raw "envc|" then begin
+          let text = rest raw 5 in
+          envc_text := (if text = "-" then "" else text);
+          "envc"
+        end
+        else if raw = "load" then begin
+          Tw68.resolve tw !cli_has !cli_text !tui_has
+            !tui_text !envc_text;
+          sel.manual <- Sel70.resolve_copy !cli_has
+              !cli_text !tui_has !tui_text
+              !envc_text;
+          let (sp, ac) = resolve_scroll !cli_has
+              !cli_text !tui_has !tui_text
+              !envc_text in
+          tw_speed := sp; tw_accel := ac;
+          mw.Mw69.speed_milli <- sp;
+          mw.Mw69.accel <- ac;
+          if Tw68.apply_pw tw st <> 0 then "load-change"
+          else "load-same"
+        end
+        else if starts raw "mux|" then begin
+          let f = String.split_on_char ',' (rest raw 4) in
+          sel.tmux <- Mw69.field f 0;
+          sel.sty <- Mw69.field f 1;
+          "mux"
+        end
+        else if starts raw "speed|" then begin
+          mw.Mw69.speed_milli <- Mw69.int_of (rest raw 6);
+          "speed"
+        end
+        else if starts raw "accel|" then begin
+          mw.Mw69.accel <- Mw69.int_of (rest raw 6);
+          "accel"
+        end
+        else if starts raw "now|" then begin
+          mw.Mw69.now_ms <- Mw69.int_of (rest raw 4);
+          "now"
+        end
+        else if raw = "enter" then begin
+          cw.Cw67.qlen <- 0; cw.Cw67.qhash <- 0;
+          if cw.Cw67.line <> 0 then "enter-line"
+          else if cw.Cw67.query_sent <> 0 then "enter-again"
+          else begin
+            cw.Cw67.query_sent <- cw.Cw67.query_sent + 1;
+            cw.Cw67.qlen <- String.length Cw67.query;
+            cw.Cw67.qhash <- Pw66.checksum Cw67.query;
+            "enter"
+          end
+        end
+        else if raw = "timeout" then begin
+          cw.Cw67.timeouts <- cw.Cw67.timeouts + 1;
+          "timeout"
+        end
+        else if raw = "paint" then "paint"
+        else if raw = "line|on" then begin
+          cw.Cw67.line <- 1; st.Pw66.line <- 1;
+          mw.Mw69.line <- 1; sel.line <- 1; "line-on"
+        end
+        else if raw = "line|off" then begin
+          cw.Cw67.line <- 0; st.Pw66.line <- 0;
+          mw.Mw69.line <- 0; sel.line <- 0; "line-off"
+        end
+        else if starts raw "type|" then
+          Cw67.plain_bytes st (rest raw 5)
+        else if starts raw "submit|" then
+          Pw66.submit st (rest raw 7)
+        else if starts raw "tp|" then
+          Pw66.tp st (rest raw 3)
+        else if raw = "esc" then Pw66.esc_op st
+        else if starts raw "resize|" then begin
+          match String.split_on_char 'x' (rest raw 7) with
+          | [c; r] ->
+              let c = Pw66.clamp_cols (int_of_string c) in
+              let r = Pw66.clamp_rows (int_of_string r) in
+              if c = st.Pw66.cols && r = st.Pw66.rows_n
+              then "resize-same"
+              else begin
+                st.Pw66.cols <- c; st.Pw66.rows_n <- r;
+                Pw66.invalidate st; "resize"
+              end
+          | _ -> "bogus-op"
+        end
+        else "bogus-op" in
+      if not !painted then Pw66.paint st;
+      traces := trace71 sel mw tw cw st (idx + 1) label
+        :: !traces) ops;
+    String.concat ";" (List.rev !traces)
+    ^ Printf.sprintf "#ops=%d" (List.length ops)
+end
+let scr71_script = Scr71.script
+
 let () =
   line "selwire.drag_copy_header" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
   line "selwire.drag_copy_header_exact" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;8\\;1M;reply|\\x1b[<0\\;8\\;1m");
@@ -58364,3 +58835,103 @@ let () =
   line "selwire.load_after_drag_keeps_selection" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;cfg|{\"terminal\":{\"copy\":\"manual\"}};load");
   line "selwire.second_release_hover_no_copy" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;reply|\\x1b[<0\\;9\\;1m");
   line "selwire.press_press_drag" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;5M;reply|\\x1b[<32\\;6\\;5M;reply|\\x1b[<0\\;6\\;5m");
+  line "scrollwire.default_down" (scr71_script "reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.default_down3" (scr71_script "reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.default_up" (scr71_script "reply|\\x1b[<64\\;10\\;3M");
+  line "scrollwire.default_down_up_cancel" (scr71_script "reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<64\\;10\\;3M");
+  line "scrollwire.default_horiz" (scr71_script "reply|\\x1b[<67\\;10\\;3M;reply|\\x1b[<67\\;10\\;3M;reply|\\x1b[<66\\;10\\;3M");
+  line "scrollwire.speed_1" (scr71_script "cfg|{\"scroll\":{\"speed\":1}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_1p5_remainder" (scr71_script "cfg|{\"scroll\":{\"speed\":1.5}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_0p5_remainder" (scr71_script "cfg|{\"scroll\":{\"speed\":0.5}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_0p25" (scr71_script "cfg|{\"scroll\":{\"speed\":0.25}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_2p75" (scr71_script "cfg|{\"scroll\":{\"speed\":2.75}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_10" (scr71_script "cfg|{\"scroll\":{\"speed\":10}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_100_no_clamp" (scr71_script "cfg|{\"scroll\":{\"speed\":100}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_0_fallback" (scr71_script "cfg|{\"scroll\":{\"speed\":0}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_0p0_fallback" (scr71_script "cfg|{\"scroll\":{\"speed\":0.0}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_neg_fallback" (scr71_script "cfg|{\"scroll\":{\"speed\":-2}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_string_fallback" (scr71_script "cfg|{\"scroll\":{\"speed\":\"2\"}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_bool_fallback" (scr71_script "cfg|{\"scroll\":{\"speed\":true}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_null_fallback" (scr71_script "cfg|{\"scroll\":{\"speed\":null}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_object_fallback" (scr71_script "cfg|{\"scroll\":{\"speed\":{\"v\":2}}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_array_fallback" (scr71_script "cfg|{\"scroll\":{\"speed\":[2]}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_exp_1e1" (scr71_script "cfg|{\"scroll\":{\"speed\":1e1}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_exp_2p5e_1" (scr71_script "cfg|{\"scroll\":{\"speed\":2.5e-1}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_exp_1p5E2" (scr71_script "cfg|{\"scroll\":{\"speed\":1.5E2}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_submilli_clamp1" (scr71_script "cfg|{\"scroll\":{\"speed\":0.0001}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_0p001" (scr71_script "cfg|{\"scroll\":{\"speed\":0.001}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_trunc_1p2345" (scr71_script "cfg|{\"scroll\":{\"speed\":1.2345}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_trunc_1p9999" (scr71_script "cfg|{\"scroll\":{\"speed\":1.9999}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_huge_cap" (scr71_script "cfg|{\"scroll\":{\"speed\":123456789}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_exp_huge_cap" (scr71_script "cfg|{\"scroll\":{\"speed\":1e20}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_tiny_exp" (scr71_script "cfg|{\"scroll\":{\"speed\":1e-20}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.scroll_nonobject" (scr71_script "cfg|{\"scroll\":3};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.scroll_null" (scr71_script "cfg|{\"scroll\":null};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.scroll_empty" (scr71_script "cfg|{\"scroll\":{}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.accel_burst5" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|50;reply|\\x1b[<65\\;10\\;3M;now|100;reply|\\x1b[<65\\;10\\;3M;now|150;reply|\\x1b[<65\\;10\\;3M;now|200;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.accel_first_step1" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true}};load;now|1000;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.accel_window_119" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|119;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.accel_window_120_reset" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|50;reply|\\x1b[<65\\;10\\;3M;now|170;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.accel_window_121_reset" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|121;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.accel_pause_reset" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|50;reply|\\x1b[<65\\;10\\;3M;now|100;reply|\\x1b[<65\\;10\\;3M;now|150;reply|\\x1b[<65\\;10\\;3M;now|200;reply|\\x1b[<65\\;10\\;3M;now|1000;reply|\\x1b[<65\\;10\\;3M;now|1050;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.accel_burst_cap12" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.accel_up_burst" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<64\\;10\\;3M;now|10;reply|\\x1b[<64\\;10\\;3M;now|20;reply|\\x1b[<64\\;10\\;3M");
+  line "scrollwire.accel_direction_change" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|10;reply|\\x1b[<65\\;10\\;3M;now|20;reply|\\x1b[<64\\;10\\;3M;now|30;reply|\\x1b[<64\\;10\\;3M");
+  line "scrollwire.accel_speed_ignored" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true,\"speed\":9}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|10;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.accel_false_speed_used" (scr71_script "cfg|{\"scroll\":{\"acceleration\":false,\"speed\":2}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.accel_string_off" (scr71_script "cfg|{\"scroll\":{\"acceleration\":\"true\",\"speed\":2}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.accel_number_off" (scr71_script "cfg|{\"scroll\":{\"acceleration\":1,\"speed\":2}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.accel_null_off" (scr71_script "cfg|{\"scroll\":{\"acceleration\":null,\"speed\":2}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.accel_horiz_same_step" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<67\\;10\\;3M;now|10;reply|\\x1b[<67\\;10\\;3M;now|20;reply|\\x1b[<66\\;10\\;3M");
+  line "scrollwire.accel_vert_horiz_shared_burst" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|10;reply|\\x1b[<67\\;10\\;3M;now|20;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.accel_remainder_shared_switch_off" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|10;reply|\\x1b[<65\\;10\\;3M;cfg|{\"scroll\":{\"speed\":0.5}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.nonaccel_clears_burst" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|10;reply|\\x1b[<65\\;10\\;3M;cfg|{\"scroll\":{\"speed\":3}};load;reply|\\x1b[<65\\;10\\;3M;cfg|{\"scroll\":{\"acceleration\":true}};load;now|20;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.reload_speed_change" (scr71_script "cfg|{\"scroll\":{\"speed\":1}};load;reply|\\x1b[<65\\;10\\;3M;cfg|{\"scroll\":{\"speed\":4}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.reload_accel_on_mid" (scr71_script "cfg|{\"scroll\":{\"speed\":5}};load;reply|\\x1b[<65\\;10\\;3M;cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|10;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.reload_cfg_removed_default" (scr71_script "cfg|{\"scroll\":{\"speed\":1}};load;reply|\\x1b[<65\\;10\\;3M;cfg|-;load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.envc_speed_only_keeps_accel" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true}};load;envc|{\"scroll\":{\"speed\":9}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|10;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.envc_accel_only_keeps_speed" (scr71_script "cfg|{\"scroll\":{\"speed\":2}};load;envc|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.envc_scroll_nonobject_replaces" (scr71_script "cfg|{\"scroll\":{\"speed\":2}};load;envc|{\"scroll\":\"x\"};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.envc_scroll_object_over_nonobject" (scr71_script "cfg|{\"scroll\":\"x\"};load;envc|{\"scroll\":{\"speed\":2}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.envc_no_scroll_keeps" (scr71_script "cfg|{\"scroll\":{\"speed\":2}};load;envc|{\"other\":1};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.envc_invalid_ignored" (scr71_script "cfg|{\"scroll\":{\"speed\":2}};load;envc|{bad;load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.dup_speed_last_wins" (scr71_script "cfg|{\"scroll\":{\"speed\":1,\"speed\":4}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.dup_accel_last_wins" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true,\"acceleration\":false,\"speed\":2}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.dup_scroll_section_last" (scr71_script "cfg|{\"scroll\":{\"speed\":1},\"scroll\":{\"speed\":4}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.tui_fallback_speed" (scr71_script "tui|{\"scroll\":{\"speed\":2}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.tui_fallback_accel" (scr71_script "tui|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|10;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.cli_wins_over_tui_scroll" (scr71_script "cfg|{\"scroll\":{\"speed\":1}};load;tui|{\"scroll\":{\"speed\":9}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.cli_empty_ignores_tui_scroll" (scr71_script "cfg|{};load;tui|{\"scroll\":{\"speed\":9}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.cfg_invalid_default" (scr71_script "cfg|{bad;load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.cfg_theme_copy_scroll" (scr71_script "cfg|{\"theme\":{\"mode\":\"light\"},\"terminal\":{\"copy\":\"manual\"},\"scroll\":{\"speed\":2}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "scrollwire.manual_copy_and_scroll" (scr71_script "cfg|{\"terminal\":{\"copy\":\"manual\"},\"scroll\":{\"speed\":1}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "scrollwire.scroll_during_selection" (scr71_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "scrollwire.drive_wheel_consume" (scr71_script "submit|hi;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;tp|ok");
+  line "scrollwire.drive_accel_wheel_consume" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true}};load;submit|hi;now|0;reply|\\x1b[<65\\;10\\;3M;now|10;reply|\\x1b[<65\\;10\\;3M;tp|ok");
+  line "scrollwire.line_on_no_scroll" (scr71_script "line|on;reply|\\x1b[<65\\;10\\;3M;line|off;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.line_accel_no_scroll" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true}};load;line|on;now|0;reply|\\x1b[<65\\;10\\;3M;line|off;now|10;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.hover_press_keep_burst" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<35\\;20\\;3M;reply|\\x1b[<0\\;5\\;2M;reply|\\x1b[<0\\;5\\;2m;now|50;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.resize_keep_scroll" (scr71_script "cfg|{\"scroll\":{\"speed\":1.5}};load;reply|\\x1b[<65\\;10\\;3M;resize|40x8;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.focus_in_keep_burst" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[I;now|50;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.scheme_keep_scroll" (scr71_script "cfg|{\"scroll\":{\"speed\":2}};load;reply|\\x1b[?997\\;2n;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.batch_wheels_same_now" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M\\x1b[<65\\;10\\;3M\\x1b[<65\\;10\\;3M");
+  line "scrollwire.batch_wheels_speed" (scr71_script "cfg|{\"scroll\":{\"speed\":0.5}};load;reply|\\x1b[<65\\;10\\;3M\\x1b[<65\\;10\\;3M");
+  line "scrollwire.ev_wheel_direct" (scr71_script "cfg|{\"scroll\":{\"speed\":2}};load;ev|mouse:5:0:9:2:0;ev|mouse:4:0:9:2:0;ev|mouse:8:0:9:2:0;ev|mouse:7:0:9:2:0");
+  line "scrollwire.speed_inject" (scr71_script "speed|500;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_inject_zero_fallback" (scr71_script "speed|0;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.speed_inject_neg_fallback" (scr71_script "speed|-100;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.accel_inject" (scr71_script "accel|1;now|0;reply|\\x1b[<65\\;10\\;3M;now|10;reply|\\x1b[<65\\;10\\;3M;accel|0;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.now_backwards_burst" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true}};load;now|1000;reply|\\x1b[<65\\;10\\;3M;now|500;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.now_large" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true}};load;now|999999999;reply|\\x1b[<65\\;10\\;3M;now|1000000049;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.now_negative" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true}};load;now|-100;reply|\\x1b[<65\\;10\\;3M;now|-50;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.frac_up_down_cancel" (scr71_script "cfg|{\"scroll\":{\"speed\":0.5}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<64\\;10\\;3M;reply|\\x1b[<64\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.frac_horiz_remainder" (scr71_script "cfg|{\"scroll\":{\"speed\":0.5}};load;reply|\\x1b[<67\\;10\\;3M;reply|\\x1b[<67\\;10\\;3M;reply|\\x1b[<66\\;10\\;3M;reply|\\x1b[<66\\;10\\;3M");
+  line "scrollwire.vert_horiz_remainder_separate" (scr71_script "cfg|{\"scroll\":{\"speed\":0.5}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<67\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<67\\;10\\;3M");
+  line "scrollwire.enter_then_wheel" (scr71_script "enter;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.timeout_then_wheel" (scr71_script "timeout;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.type_then_wheel" (scr71_script "type|hi;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.bogus_op_wheel" (scr71_script "bogus;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.paint_noop_after_wheel" (scr71_script "reply|\\x1b[<65\\;10\\;3M;paint;paint");
+  line "scrollwire.mux_scroll_unaffected" (scr71_script "mux|1,0;cfg|{\"scroll\":{\"speed\":2}};load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.load_same_twice" (scr71_script "cfg|{\"scroll\":{\"speed\":2}};load;load;reply|\\x1b[<65\\;10\\;3M");
+  line "scrollwire.accel_reload_same_keeps_burst" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;load;now|50;reply|\\x1b[<65\\;10\\;3M");

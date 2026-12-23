@@ -20,7 +20,8 @@
 // paint, TUI67 capswire caps query/reply backfill,
 // TUI68 themewire config theme mode/name, TUI69
 // mousewire mouse/hover consumption + 1003 any-event,
-// TUI70 selwire drag selection + OSC52 copy).
+// TUI70 selwire drag selection + OSC52 copy,
+// TUI71 scrollwire scroll.speed/acceleration).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -62,9 +63,8 @@ fn main() -> i64 {
     // wired, name recorded not claimed loaded).
     // Mousewire (TUI69): ThMw consumes mouse:/hover:
     // (anchor/plain-click tolerance/no-press hover
-    // conversion/stale clear/scroll default speed 3 +
-    // remainder, config unwired disclosed), paint
-    // status carries the facts, drive mouse is
+    // conversion/stale clear/scroll step + remainder),
+    // paint status carries the facts, drive mouse is
     // poll-consumed, line mode consumes nothing;
     // dialog/toast/tab/scrollbar/transcript targets
     // and multi-click unwired.
@@ -78,11 +78,22 @@ fn main() -> i64 {
     // poll-consumed. Transcript stitch/sidebar clip,
     // multi-click, edge autoscroll, host clipboard
     // spawn and manual right/Ctrl+C unwired disclosed.
+    // Scrollwire (TUI71): scroll.speed/acceleration
+    // from cli.json via ThTw (tui.json read-only
+    // fallback only while cli.json missing, env-content
+    // merge) injected into ThMw below, replacing the
+    // hard-coded speed 3000; acceleration burst arm
+    // (120ms window, step 1+min(burst,12)*0.75) with
+    // now stamped from th_now_ns per event; horizontal
+    // wheel recorded offset + same step disclosed;
+    // save_setting write-back unwired (read-only).
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
     let tw: ThTw = th_tw_load_real();
     let mw: ThMw = th_mw_new(line_flag);
+    mw.speed_milli = tw.scroll_speed_milli;
+    mw.accel = tw.scroll_accel;
     let sel: ThSel = th_sel_new(line_flag,
         tw.copy_manual, cw.tmux, cw.sty);
     let pw: ThPw = th_pw_new(face.cols, face.rows,
@@ -175,6 +186,9 @@ fn main() -> i64 {
                     && (loop.phase == 2
                         || loop.phase == 3) {
                 let event: Str = th_decoder_next(&dec);
+                // Scrollwire (TUI71): burst clock from
+                // the existing monotonic extern.
+                mw.now_ms = (th_now_ns() / 1000000) as i64;
                 // Histwire wiring (TUI61) over keyedit
                 // (TUI60): submit enters history, up/down
                 // recall through gates, input/tab ac

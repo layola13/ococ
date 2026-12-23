@@ -2204,3 +2204,62 @@ executes the prior segments plus selwire (TH_SEGMENT)
 and concatenates in oracle order. Pty --script selwire
 preset added. Mini Kit untouched; AJ2 not executed;
 nothing added to 25027.
+
+Scrollwire wiring landed (TUI71, parent 3ac223f TUI70
+selwire, cumulative 480): segment scrollwire, tui_bin +
+tui_host orchestration only, no lib module re-ported,
+payload/root untouched. Mousewire wheel speed was
+hard-coded 3000 milli and scroll config was never read.
+ThTwCfg now extracts the scroll section and
+th_tw_resolve emits speed_milli + accel with lib
+semantics (tui_app.ml scroll_step, tui_dialogs.ml
+scroll settings: speed default 3.0 step 0.25, accelera-
+tion default false; only an SNumber value > 0 counts
+as speed, otherwise 3, with no read-time clamp to the
+dialog min/max, and only SBool true enables accelera-
+tion), read from cli.json through the themewire path
+(tui.json read-only fallback only while cli.json is
+missing, env-content deep merge per section, last
+duplicate key wins). The bin injects both into ThMw at
+startup, replacing the hard-coded 3000 path, and stamps
+mw.now_ms from th_now_ns (sa_time_instant_ns, no new
+extern) before each decoder event. th_mw_scroll_step
+runs both lib arms: acceleration burst (now-last <
+120ms grows the burst, step milli = 1000 +
+min(burst,12)*750, burst recorded) and the speed arm
+(non-acceleration clears the burst), sharing the
+remainder per axis with truncation toward zero.
+Horizontal wheel keeps its recorded offset and separate
+remainder with the same step/burst (lib scroll_step is
+vertical only). Milli representation limits disclosed:
+sub-milli digits truncate, a positive sub-milli speed
+clamps to 1 milli, milli saturates at 1e9. Drive-phase
+wheel stays poll-consumed; line mode never scrolls.
+Not wired, disclosed per item: dialog/toast/tab/
+scrollbar/transcript mouse targets (clicks counted,
+not dispatched), multi-click word/line spans, edge
+autoscroll, manual right-click/Ctrl+C copy, Esc/Ctrl+C
+selection clear, host clipboard spawn (OSC52 only),
+custom theme registry, editor real-exec, transcript
+off-screen stitch + sidebar/tab clip, save_setting
+write-back (scroll settings read-only here), mouse
+setting item (no lib consumer found), wide-grapheme
+cell slice. Script injections disclosed per item:
+reply| raw bytes through the real decoder, ev|
+decoder-event bypass, cfg|/tui|/envc| + load config
+texts, now|<ms> burst clock (bin uses th_now_ns),
+speed|<milli> / accel|<0/1> direct ThMw injection,
+mux| tmux/sty flags. Caps/theme/paint/settle/mouse/
+selection semantics unchanged: caps scheme recorded
+only, theme cli.json semantics, focus-in/resize
+invalidate, sync/truecolor disclosure, mouse status
+facts, enter 1003h, selwire OSC52 copy, line mode no
+mouse/no selection. Validation is native only: oracle
+double-run (byte mirror) + dump-sa + build-asm
+(SA_NO_INLINE=1) + as/ld segmented run 0 diff;
+run-file disabled. The whole-harness native run
+exhausts the static 256 MiB heap arena, so the runner
+executes the prior segments plus scrollwire
+(TH_SEGMENT) and concatenates in oracle order. Pty
+--script scrollwire preset added. Mini Kit untouched;
+AJ2 not executed; nothing added to 25027.

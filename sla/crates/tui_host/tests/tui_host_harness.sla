@@ -2296,6 +2296,7 @@ fn h_visual_screens() {
             h_themewire();
             h_mousewire();
             h_selwire();
+            h_scrollwire();
         },
     }
 }
@@ -14423,6 +14424,10 @@ fn h_segment(seg: Str) -> bool {
                 h_selwire();
                 return true;
             };
+            if th_eq(seg, th_s("scrollwire")) {
+                h_scrollwire();
+                return true;
+            };
     return false;
 }
 
@@ -15333,4 +15338,128 @@ fn h_selwire_5() {
     h_line("selwire.load_after_drag_keeps_selection", th_sel_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;cfg|{\"terminal\":{\"copy\":\"manual\"}};load")));
     h_line("selwire.second_release_hover_no_copy", th_sel_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;reply|\\x1b[<0\\;9\\;1m")));
     h_line("selwire.press_press_drag", th_sel_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;5M;reply|\\x1b[<32\\;6\\;5M;reply|\\x1b[<0\\;6\\;5m")));
+}
+
+fn h_scrollwire() {
+    h_scrollwire_0();
+    h_scrollwire_1();
+    h_scrollwire_2();
+    h_scrollwire_3();
+    h_scrollwire_4();
+    h_scrollwire_5();
+    h_scrollwire_6();
+}
+fn h_scrollwire_0() {
+    h_line("scrollwire.default_down", th_scroll_script(th_s("reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.default_down3", th_scroll_script(th_s("reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.default_up", th_scroll_script(th_s("reply|\\x1b[<64\\;10\\;3M")));
+    h_line("scrollwire.default_down_up_cancel", th_scroll_script(th_s("reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<64\\;10\\;3M")));
+    h_line("scrollwire.default_horiz", th_scroll_script(th_s("reply|\\x1b[<67\\;10\\;3M;reply|\\x1b[<67\\;10\\;3M;reply|\\x1b[<66\\;10\\;3M")));
+    h_line("scrollwire.speed_1", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":1}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.speed_1p5_remainder", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":1.5}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.speed_0p5_remainder", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":0.5}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.speed_0p25", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":0.25}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.speed_2p75", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":2.75}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.speed_10", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":10}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.speed_100_no_clamp", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":100}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.speed_0_fallback", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":0}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.speed_0p0_fallback", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":0.0}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.speed_neg_fallback", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":-2}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.speed_string_fallback", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":\"2\"}};load;reply|\\x1b[<65\\;10\\;3M")));
+}
+fn h_scrollwire_1() {
+    h_line("scrollwire.speed_bool_fallback", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":true}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.speed_null_fallback", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":null}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.speed_object_fallback", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":{\"v\":2}}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.speed_array_fallback", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":[2]}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.speed_exp_1e1", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":1e1}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.speed_exp_2p5e_1", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":2.5e-1}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.speed_exp_1p5E2", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":1.5E2}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.speed_submilli_clamp1", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":0.0001}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.speed_0p001", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":0.001}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.speed_trunc_1p2345", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":1.2345}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.speed_trunc_1p9999", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":1.9999}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.speed_huge_cap", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":123456789}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.speed_exp_huge_cap", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":1e20}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.speed_tiny_exp", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":1e-20}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.scroll_nonobject", th_scroll_script(th_s("cfg|{\"scroll\":3};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.scroll_null", th_scroll_script(th_s("cfg|{\"scroll\":null};load;reply|\\x1b[<65\\;10\\;3M")));
+}
+fn h_scrollwire_2() {
+    h_line("scrollwire.scroll_empty", th_scroll_script(th_s("cfg|{\"scroll\":{}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.accel_burst5", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|50;reply|\\x1b[<65\\;10\\;3M;now|100;reply|\\x1b[<65\\;10\\;3M;now|150;reply|\\x1b[<65\\;10\\;3M;now|200;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.accel_first_step1", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true}};load;now|1000;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.accel_window_119", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|119;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.accel_window_120_reset", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|50;reply|\\x1b[<65\\;10\\;3M;now|170;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.accel_window_121_reset", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|121;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.accel_pause_reset", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|50;reply|\\x1b[<65\\;10\\;3M;now|100;reply|\\x1b[<65\\;10\\;3M;now|150;reply|\\x1b[<65\\;10\\;3M;now|200;reply|\\x1b[<65\\;10\\;3M;now|1000;reply|\\x1b[<65\\;10\\;3M;now|1050;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.accel_burst_cap12", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.accel_up_burst", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<64\\;10\\;3M;now|10;reply|\\x1b[<64\\;10\\;3M;now|20;reply|\\x1b[<64\\;10\\;3M")));
+    h_line("scrollwire.accel_direction_change", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|10;reply|\\x1b[<65\\;10\\;3M;now|20;reply|\\x1b[<64\\;10\\;3M;now|30;reply|\\x1b[<64\\;10\\;3M")));
+    h_line("scrollwire.accel_speed_ignored", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true,\"speed\":9}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|10;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.accel_false_speed_used", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":false,\"speed\":2}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.accel_string_off", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":\"true\",\"speed\":2}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.accel_number_off", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":1,\"speed\":2}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.accel_null_off", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":null,\"speed\":2}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.accel_horiz_same_step", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<67\\;10\\;3M;now|10;reply|\\x1b[<67\\;10\\;3M;now|20;reply|\\x1b[<66\\;10\\;3M")));
+}
+fn h_scrollwire_3() {
+    h_line("scrollwire.accel_vert_horiz_shared_burst", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|10;reply|\\x1b[<67\\;10\\;3M;now|20;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.accel_remainder_shared_switch_off", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|10;reply|\\x1b[<65\\;10\\;3M;cfg|{\"scroll\":{\"speed\":0.5}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.nonaccel_clears_burst", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|10;reply|\\x1b[<65\\;10\\;3M;cfg|{\"scroll\":{\"speed\":3}};load;reply|\\x1b[<65\\;10\\;3M;cfg|{\"scroll\":{\"acceleration\":true}};load;now|20;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.reload_speed_change", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":1}};load;reply|\\x1b[<65\\;10\\;3M;cfg|{\"scroll\":{\"speed\":4}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.reload_accel_on_mid", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":5}};load;reply|\\x1b[<65\\;10\\;3M;cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|10;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.reload_cfg_removed_default", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":1}};load;reply|\\x1b[<65\\;10\\;3M;cfg|-;load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.envc_speed_only_keeps_accel", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true}};load;envc|{\"scroll\":{\"speed\":9}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|10;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.envc_accel_only_keeps_speed", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":2}};load;envc|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.envc_scroll_nonobject_replaces", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":2}};load;envc|{\"scroll\":\"x\"};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.envc_scroll_object_over_nonobject", th_scroll_script(th_s("cfg|{\"scroll\":\"x\"};load;envc|{\"scroll\":{\"speed\":2}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.envc_no_scroll_keeps", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":2}};load;envc|{\"other\":1};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.envc_invalid_ignored", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":2}};load;envc|{bad;load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.dup_speed_last_wins", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":1,\"speed\":4}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.dup_accel_last_wins", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true,\"acceleration\":false,\"speed\":2}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.dup_scroll_section_last", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":1},\"scroll\":{\"speed\":4}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.tui_fallback_speed", th_scroll_script(th_s("tui|{\"scroll\":{\"speed\":2}};load;reply|\\x1b[<65\\;10\\;3M")));
+}
+fn h_scrollwire_4() {
+    h_line("scrollwire.tui_fallback_accel", th_scroll_script(th_s("tui|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;now|10;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.cli_wins_over_tui_scroll", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":1}};load;tui|{\"scroll\":{\"speed\":9}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.cli_empty_ignores_tui_scroll", th_scroll_script(th_s("cfg|{};load;tui|{\"scroll\":{\"speed\":9}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.cfg_invalid_default", th_scroll_script(th_s("cfg|{bad;load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.cfg_theme_copy_scroll", th_scroll_script(th_s("cfg|{\"theme\":{\"mode\":\"light\"},\"terminal\":{\"copy\":\"manual\"},\"scroll\":{\"speed\":2}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m")));
+    h_line("scrollwire.manual_copy_and_scroll", th_scroll_script(th_s("cfg|{\"terminal\":{\"copy\":\"manual\"},\"scroll\":{\"speed\":1}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m")));
+    h_line("scrollwire.scroll_during_selection", th_scroll_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m")));
+    h_line("scrollwire.drive_wheel_consume", th_scroll_script(th_s("submit|hi;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;tp|ok")));
+    h_line("scrollwire.drive_accel_wheel_consume", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true}};load;submit|hi;now|0;reply|\\x1b[<65\\;10\\;3M;now|10;reply|\\x1b[<65\\;10\\;3M;tp|ok")));
+    h_line("scrollwire.line_on_no_scroll", th_scroll_script(th_s("line|on;reply|\\x1b[<65\\;10\\;3M;line|off;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.line_accel_no_scroll", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true}};load;line|on;now|0;reply|\\x1b[<65\\;10\\;3M;line|off;now|10;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.hover_press_keep_burst", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<35\\;20\\;3M;reply|\\x1b[<0\\;5\\;2M;reply|\\x1b[<0\\;5\\;2m;now|50;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.resize_keep_scroll", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":1.5}};load;reply|\\x1b[<65\\;10\\;3M;resize|40x8;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.focus_in_keep_burst", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[I;now|50;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.scheme_keep_scroll", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":2}};load;reply|\\x1b[?997\\;2n;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.batch_wheels_same_now", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M\\x1b[<65\\;10\\;3M\\x1b[<65\\;10\\;3M")));
+}
+fn h_scrollwire_5() {
+    h_line("scrollwire.batch_wheels_speed", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":0.5}};load;reply|\\x1b[<65\\;10\\;3M\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.ev_wheel_direct", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":2}};load;ev|mouse:5:0:9:2:0;ev|mouse:4:0:9:2:0;ev|mouse:8:0:9:2:0;ev|mouse:7:0:9:2:0")));
+    h_line("scrollwire.speed_inject", th_scroll_script(th_s("speed|500;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.speed_inject_zero_fallback", th_scroll_script(th_s("speed|0;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.speed_inject_neg_fallback", th_scroll_script(th_s("speed|-100;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.accel_inject", th_scroll_script(th_s("accel|1;now|0;reply|\\x1b[<65\\;10\\;3M;now|10;reply|\\x1b[<65\\;10\\;3M;accel|0;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.now_backwards_burst", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true}};load;now|1000;reply|\\x1b[<65\\;10\\;3M;now|500;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.now_large", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true}};load;now|999999999;reply|\\x1b[<65\\;10\\;3M;now|1000000049;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.now_negative", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true}};load;now|-100;reply|\\x1b[<65\\;10\\;3M;now|-50;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.frac_up_down_cancel", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":0.5}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<64\\;10\\;3M;reply|\\x1b[<64\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.frac_horiz_remainder", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":0.5}};load;reply|\\x1b[<67\\;10\\;3M;reply|\\x1b[<67\\;10\\;3M;reply|\\x1b[<66\\;10\\;3M;reply|\\x1b[<66\\;10\\;3M")));
+    h_line("scrollwire.vert_horiz_remainder_separate", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":0.5}};load;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<67\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<67\\;10\\;3M")));
+    h_line("scrollwire.enter_then_wheel", th_scroll_script(th_s("enter;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.timeout_then_wheel", th_scroll_script(th_s("timeout;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.type_then_wheel", th_scroll_script(th_s("type|hi;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.bogus_op_wheel", th_scroll_script(th_s("bogus;reply|\\x1b[<65\\;10\\;3M")));
+}
+fn h_scrollwire_6() {
+    h_line("scrollwire.paint_noop_after_wheel", th_scroll_script(th_s("reply|\\x1b[<65\\;10\\;3M;paint;paint")));
+    h_line("scrollwire.mux_scroll_unaffected", th_scroll_script(th_s("mux|1,0;cfg|{\"scroll\":{\"speed\":2}};load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.load_same_twice", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":2}};load;load;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("scrollwire.accel_reload_same_keeps_burst", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;load;now|50;reply|\\x1b[<65\\;10\\;3M")));
 }

@@ -58294,6 +58294,11 @@ struct ThTwCfg {
     term_state: i64,
     copy_state: i64,
     copy: Str,
+    scroll_state: i64,
+    speed_state: i64,
+    speed_raw: Str,
+    accel_state: i64,
+    accel_val: i64,
 }
 
 fn th_tw_cfg_empty() -> ThTwCfg {
@@ -58302,6 +58307,9 @@ fn th_tw_cfg_empty() -> ThTwCfg {
         name_state: 0, name: th_s(""),
         mode_state: 0, mode: th_s(""),
         term_state: 0, copy_state: 0, copy: th_s(""),
+        scroll_state: 0, speed_state: 0,
+        speed_raw: th_s(""), accel_state: 0,
+        accel_val: 0,
     };
 }
 
@@ -58386,11 +58394,47 @@ fn th_tw_extract(text: Str) -> ThTwCfg {
             };
         };
     };
+    // Scrollwire (TUI71): scroll.speed (number raw
+    // text, kind 2) + scroll.acceleration (bool kind 1,
+    // val "true"/"false"), same presence states.
+    let scroll: i64 = th_tw_find_last(&j, root,
+        th_s("scroll"));
+    if scroll >= 0 {
+        if j.kinds[scroll as usize] != 5 {
+            out.scroll_state = 2;
+        } else {
+            out.scroll_state = 1;
+            let speed: i64 = th_tw_find_last(&j, scroll,
+                th_s("speed"));
+            if speed >= 0 {
+                if j.kinds[speed as usize] == 2 {
+                    out.speed_state = 1;
+                    out.speed_raw = j.vals[speed as usize];
+                } else {
+                    out.speed_state = 2;
+                };
+            };
+            let accel: i64 = th_tw_find_last(&j, scroll,
+                th_s("acceleration"));
+            if accel >= 0 {
+                if j.kinds[accel as usize] == 1 {
+                    out.accel_state = 1;
+                    if th_eq(j.vals[accel as usize],
+                            th_s("true")) {
+                        out.accel_val = 1;
+                    };
+                } else {
+                    out.accel_state = 2;
+                };
+            };
+        };
+    };
     return out;
 }
 
 // merge_records restricted to theme + terminal.copy
-// (selwire TUI70): per section, overlay absent keeps
+// + scroll (selwire TUI70, scrollwire TUI71): per
+// section, overlay absent keeps
 // base; overlay non-object replaces that section;
 // both objects deep-merge per field (a present overlay
 // field wins even when non-string); overlay object
@@ -58436,6 +58480,32 @@ fn th_tw_merge(base: ThTwCfg, overlay: ThTwCfg) -> ThTwCfg {
             out.copy = overlay.copy;
         };
     };
+    // Scrollwire (TUI71): scroll section, same
+    // per-section deep merge as theme/terminal.
+    if overlay.scroll_state == 2 {
+        out.scroll_state = 2;
+        out.speed_state = 0;
+        out.speed_raw = th_s("");
+        out.accel_state = 0;
+        out.accel_val = 0;
+    } else if overlay.scroll_state == 1 {
+        if base.scroll_state != 1 {
+            out.scroll_state = 1;
+            out.speed_state = overlay.speed_state;
+            out.speed_raw = overlay.speed_raw;
+            out.accel_state = overlay.accel_state;
+            out.accel_val = overlay.accel_val;
+        } else {
+            if overlay.speed_state != 0 {
+                out.speed_state = overlay.speed_state;
+                out.speed_raw = overlay.speed_raw;
+            };
+            if overlay.accel_state != 0 {
+                out.accel_state = overlay.accel_state;
+                out.accel_val = overlay.accel_val;
+            };
+        };
+    };
     return out;
 }
 
@@ -58450,6 +58520,8 @@ struct ThTw {
     loads: i64,
     changes: i64,
     copy_manual: i64,
+    scroll_speed_milli: i64,
+    scroll_accel: i64,
 }
 
 fn th_tw_new() -> ThTw {
@@ -58457,7 +58529,8 @@ fn th_tw_new() -> ThTw {
         name: th_s("opencode"), mode: 1, source: 0,
         env_applied: 0, custom: 0, scheme: 0 - 1,
         dir: th_s(""), loads: 0, changes: 0,
-        copy_manual: 0,
+        copy_manual: 0, scroll_speed_milli: 3000,
+        scroll_accel: 0,
     };
 }
 
@@ -58480,6 +58553,126 @@ fn th_tw_config_dir() -> Str {
         th_env_or(th_getenv(th_s("XDG_CONFIG_HOME")),
             th_s("")),
         th_env_or(th_getenv(th_s("HOME")), th_s("")));
+}
+
+
+// Scrollwire (TUI71): JSON number raw text -> milli
+// (value * 1000, truncated toward zero past milli
+// digits; a nonzero magnitude below 1 milli clamps to
+// 1 milli so a positive sub-milli speed stays positive;
+// magnitude saturates at 1e9 milli). Lib keeps a float
+// (SNumber), so the truncation/clamp/saturation are
+// disclosed milli-representation limits. Raw grammar is
+// the th_json_number grammar.
+fn th_tw_num_milli(raw: Str) -> i64 {
+    let n: i64 = raw.len as i64;
+    let i: i64 = 0;
+    let neg: i64 = 0;
+    if i < n && str_byte(raw, i as u64) == 45 {
+        neg = 1;
+        i = i + 1;
+    };
+    let digits: Str = th_s("");
+    let frac_len: i64 = 0;
+    let seen_dot: i64 = 0;
+    while i < n {
+        let c: i64 = str_byte(raw, i as u64);
+        if c >= 48 && c <= 57 {
+            digits = th_cat(digits,
+                str_sub(raw, i as u64, 1));
+            if seen_dot != 0 {
+                frac_len = frac_len + 1;
+            };
+            i = i + 1;
+        } else if c == 46 {
+            seen_dot = 1;
+            i = i + 1;
+        } else {
+            break;
+        };
+    }
+    let exp10: i64 = 0;
+    if i < n {
+        let c: i64 = str_byte(raw, i as u64);
+        if c == 101 || c == 69 {
+            i = i + 1;
+            let eneg: i64 = 0;
+            if i < n {
+                let sgn: i64 = str_byte(raw, i as u64);
+                if sgn == 43 { i = i + 1; };
+                if sgn == 45 {
+                    eneg = 1;
+                    i = i + 1;
+                };
+            };
+            let ev: i64 = 0;
+            while i < n {
+                let d: i64 = str_byte(raw, i as u64);
+                if d < 48 || d > 57 { break; };
+                if ev < 100000 {
+                    ev = ev * 10 + (d - 48);
+                };
+                i = i + 1;
+            }
+            if eneg != 0 { exp10 = 0 - ev; }
+            else { exp10 = ev; };
+        };
+    };
+    // Strip leading zeros; all-zero is exactly 0.
+    let start: i64 = 0;
+    while start < digits.len as i64
+            && str_byte(digits, start as u64) == 48 {
+        start = start + 1;
+    }
+    if start >= digits.len as i64 { return 0; };
+    let sig: Str = str_sub(digits, start as u64,
+        digits.len - start as u64);
+    let shift: i64 = exp10 - frac_len + 3;
+    let mag: i64 = 0;
+    if shift >= 0 {
+        if sig.len as i64 + shift > 10 {
+            mag = 1000000000;
+        } else {
+            let v: i64 = 0;
+            let k: u64 = 0;
+            while k < sig.len {
+                v = v * 10 + (str_byte(sig, k) - 48);
+                k = k + 1;
+            }
+            let z: i64 = 0;
+            while z < shift {
+                v = v * 10;
+                z = z + 1;
+            }
+            mag = v;
+            if mag > 1000000000 { mag = 1000000000; };
+        };
+    } else {
+        let drop: i64 = 0 - shift;
+        if drop >= sig.len as i64 {
+            mag = 1;
+        } else {
+            let keep: i64 = sig.len as i64 - drop;
+            if keep > 10 {
+                mag = 1000000000;
+            } else {
+                let v: i64 = 0;
+                let k: i64 = 0;
+                while k < keep {
+                    v = v * 10
+                        + (str_byte(sig, k as u64) - 48);
+                    k = k + 1;
+                }
+                mag = v;
+                if mag > 1000000000 {
+                    mag = 1000000000;
+                };
+                if mag == 0 { mag = 1; };
+            };
+        };
+    };
+    if neg != 0 { return 0 - mag; };
+    return mag;
 }
 
 // Resolve effective name/mode from injected file texts.
@@ -58534,6 +58727,21 @@ fn th_tw_resolve(tw: &ThTw, cli_has: i64, cli_text: Str,
     if cfg.copy_state == 1
             && th_eq(cfg.copy, th_s("manual")) {
         tw.copy_manual = 1;
+    };
+    // Scrollwire (TUI71): lib scroll_step settings --
+    // speed only when SNumber value > 0 (else default
+    // 3, no read-time clamp), acceleration only when
+    // SBool true (default false).
+    tw.scroll_speed_milli = 3000;
+    if cfg.speed_state == 1 {
+        let milli: i64 = th_tw_num_milli(cfg.speed_raw);
+        if milli > 0 {
+            tw.scroll_speed_milli = milli;
+        };
+    };
+    tw.scroll_accel = 0;
+    if cfg.accel_state == 1 && cfg.accel_val != 0 {
+        tw.scroll_accel = 1;
     };
 }
 
@@ -58851,9 +59059,11 @@ fn th_tw_script(spec: Str) -> Str {
 // fractional remainder accumulation (milli units here;
 // lib float remainder, int_of_float truncates toward
 // zero). Scroll config (scroll.speed/acceleration) is
-// NOT read: speed is hard-coded 3000 milli in the bin,
-// disclosed; the script speed| op injects it to
-// exercise the remainder. Horizontal wheel kinds 7/8
+// read since scrollwire (TUI71): ThTw resolves
+// speed_milli/accel from cli.json and the bin injects
+// them into ThMw (th_mw_new default stays 3000/off for
+// script initial state); the acceleration burst arm
+// lives in th_mw_scroll_step. Horizontal wheel kinds 7/8
 // accumulate a separate recorded offset. Paint status
 // carries mouse/press/scroll facts once seen (ThPw
 // mw_* fields; unseen = status bytes unchanged, an
@@ -58863,9 +59073,10 @@ fn th_tw_script(spec: Str) -> Str {
 // mode never consumes mouse facts and never paints.
 // NOT wired, disclosed: dialog/toast/tab/scrollbar/
 // transcript mouse targets (no such surface in the
-// bin frame yet), selection + OSC52 copy, multi-click
-// word/line selection, scroll config. Clicks are
-// counted, not dispatched to any target.
+// bin frame yet), multi-click word/line selection.
+// (Selection + OSC52 wired selwire TUI70, scroll
+// config wired scrollwire TUI71.) Clicks are counted,
+// not dispatched to any target.
 
 struct ThMw {
     line: i64,
@@ -58890,6 +59101,13 @@ struct ThMw {
     speed_milli: i64,
     events: i64,
     drive_consumed: i64,
+    accel: i64,
+    burst_has: i64,
+    burst_count: i64,
+    burst_last_ms: i64,
+    now_ms: i64,
+    last_step_milli: i64,
+    last_delta: i64,
 }
 
 fn th_mw_new(line: i64) -> ThMw {
@@ -58900,7 +59118,9 @@ fn th_mw_new(line: i64) -> ThMw {
         hovers: 0, converted: 0, stale_clears: 0,
         scroll_off: 0, scroll_rem: 0, scroll_h: 0,
         scroll_h_rem: 0, speed_milli: 3000, events: 0,
-        drive_consumed: 0,
+        drive_consumed: 0, accel: 0, burst_has: 0,
+        burst_count: 0, burst_last_ms: 0, now_ms: 0,
+        last_step_milli: 0, last_delta: 0,
     };
 }
 
@@ -58909,19 +59129,47 @@ fn th_mw_abs(v: i64) -> i64 {
     return v;
 }
 
-// lib scroll_step, non-acceleration arm: total =
-// remainder + sign*speed, delta truncates toward zero,
-// remainder keeps the fraction. Speed <= 0 falls back
-// to the default 3 (lib SNumber value > 0 else 3).
+// lib scroll_step (tui_app.ml): acceleration arm --
+// burst = count+1 while now-last < 120ms else 0, step
+// milli = 1000 + min(burst,12)*750, burst recorded as
+// (now, burst); non-acceleration arm -- speed <= 0
+// falls back to the default 3 (lib SNumber value > 0
+// else 3) and the burst clears. Both arms share the
+// remainder per axis: total = remainder + sign*step,
+// delta truncates toward zero, remainder keeps the
+// fraction. now_ms is stamped by the bin from
+// th_now_ns (script now| injection disclosed).
+// Horizontal wheel uses the same step/burst with its
+// own recorded offset/remainder (lib is vertical
+// only, disclosed).
 fn th_mw_scroll_step(mw: &ThMw, sign: i64,
                      horiz: i64) -> i64 {
-    let speed: i64 = mw.speed_milli;
-    if speed <= 0 { speed = 3000; };
+    let step: i64 = 0;
+    if mw.accel != 0 {
+        let burst: i64 = 0;
+        if mw.burst_has != 0
+                && mw.now_ms - mw.burst_last_ms < 120 {
+            burst = mw.burst_count + 1;
+        };
+        let capped: i64 = burst;
+        if capped > 12 { capped = 12; };
+        step = 1000 + capped * 750;
+        mw.burst_has = 1;
+        mw.burst_count = burst;
+        mw.burst_last_ms = mw.now_ms;
+    } else {
+        step = mw.speed_milli;
+        if step <= 0 { step = 3000; };
+        mw.burst_has = 0;
+        mw.burst_count = 0;
+    };
+    mw.last_step_milli = step;
     let rem: i64 = mw.scroll_rem;
     if horiz != 0 { rem = mw.scroll_h_rem; };
-    let total: i64 = rem + sign * speed;
+    let total: i64 = rem + sign * step;
     let delta: i64 = total / 1000;
     let next_rem: i64 = total - delta * 1000;
+    mw.last_delta = delta;
     if horiz != 0 {
         mw.scroll_h_rem = next_rem;
         mw.scroll_h = mw.scroll_h + delta;
@@ -59902,6 +60150,297 @@ fn th_sel_script(spec: Str) -> Str {
             th_pw_paint(&pw, &h, &sw, &loop);
         };
         th_push_str(&trace, th_sel_trace(&sel, &mw, &tw,
+            &cw, &pw, &h, &sw, &loop, oi as i64 + 1,
+            label));
+        oi = oi + 1;
+    }
+    let out: Str = th_lc_join(&trace, th_s(";"));
+    out = th_cat(out, th_s("#ops="));
+    out = th_cat(out, th_dl_i(len(ops) as i64));
+    return out;
+}
+
+// ---------- scrollwire (TUI71) ----------
+// Scroll config was never read: mousewire wheel speed
+// was hard-coded 3000 milli in th_mw_new. ThTwCfg now
+// extracts the scroll section and th_tw_resolve emits
+// speed_milli + accel (lib tui_app.ml scroll_step,
+// tui_dialogs.ml scroll settings: speed default 3.0,
+// acceleration default false; only SNumber > 0 /
+// SBool true count, no read-time clamp). The bin
+// injects both into ThMw at startup (replacing the
+// hard-coded path) and stamps mw.now_ms from
+// th_now_ns (sa_time_instant_ns, no new extern) before
+// each event; th_mw_scroll_step runs the acceleration
+// burst arm (120ms window, step milli =
+// 1000 + min(burst,12)*750, remainder shared with the
+// non-acceleration arm per axis, non-acceleration
+// clears the burst). Horizontal wheel keeps its
+// recorded offset + separate remainder with the same
+// step/burst (lib scroll_step is vertical only,
+// disclosed). Line mode never scrolls; drive-phase
+// wheel stays poll-consumed. NOT wired, disclosed per
+// item: dialog/toast/tab/scrollbar/transcript mouse
+// targets, multi-click word/line, edge autoscroll,
+// manual right-click/Ctrl+C copy, Esc/Ctrl+C clear,
+// host clipboard spawn, custom theme registry, editor
+// real-exec, transcript off-screen stitch +
+// sidebar/tab clip, save_setting write-back (scroll
+// settings are read-only here), mouse setting item
+// (no lib consumer found), wide-grapheme cell slice.
+
+fn th_scroll_trace(sel: &ThSel, mw: &ThMw, tw: &ThTw,
+                   cw: &ThCw, pw: &ThPw, h: &ThHw,
+                   sw: &ThSw, loop: &ThLoop, idx: i64,
+                   label: Str) -> Str {
+    let out: Str = th_sel_trace(sel, mw, tw, cw, pw, h,
+        sw, loop, idx, label);
+    let vals: Vec<i64> = Vec::new();
+    th_push_i64(&vals, tw.scroll_speed_milli);
+    th_push_i64(&vals, tw.scroll_accel);
+    th_push_i64(&vals, mw.accel);
+    th_push_i64(&vals, mw.burst_has);
+    th_push_i64(&vals, mw.burst_count);
+    th_push_i64(&vals, mw.burst_last_ms);
+    th_push_i64(&vals, mw.now_ms);
+    th_push_i64(&vals, mw.last_step_milli);
+    th_push_i64(&vals, mw.last_delta);
+    out = th_cat(out, th_s(":"));
+    let i: u64 = 0;
+    while i < len(vals) {
+        if i > 0 { out = th_cat(out, th_s(",")); };
+        out = th_cat(out, th_dl_i(vals[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+// Script ops (; separated) as th_sel_script, plus
+// now|<ms> (burst clock injection; the bin stamps
+// th_now_ns), accel|<0/1> (direct ThMw injection;
+// the bin takes it from config load), speed|<milli>
+// kept. load also applies tw scroll speed/accel into
+// ThMw exactly like the bin startup injection.
+fn th_scroll_script(spec: Str) -> Str {
+    let h: ThHw = th_hw_new();
+    h.fuzzy = 1;
+    h.rows_override = 0;
+    h.width = 48;
+    h.ke.defer_settle = 1;
+    let loop: ThLoop = th_loop_new();
+    loop.phase = 2;
+    loop.draws = 1;
+    let session: ThSession = th_session_new();
+    h.ke.mask1 = th_session_event(&session, 0, 0);
+    let sw: ThSw = th_sw_new();
+    let cw: ThCw = th_cw_new(th_s("xterm-kitty"),
+        th_s(""), th_s("truecolor"), 0, 0, 0, 0, 0);
+    let pw: ThPw = th_pw_new(48, 6, cw.sync, cw.tc, 1, 0);
+    let dec: ThDecoder = th_decoder_new();
+    let tw: ThTw = th_tw_new();
+    let mw: ThMw = th_mw_new(0);
+    let sel: ThSel = th_sel_new(0, 0, 0, 0);
+    let cli_has: i64 = 0;
+    let cli_text: Str = th_s("");
+    let tui_has: i64 = 0;
+    let tui_text: Str = th_s("");
+    let envc_text: Str = th_s("");
+    let trace: Vec<Str> = Vec::new();
+    th_pw_paint(&pw, &h, &sw, &loop);
+    th_push_str(&trace, th_scroll_trace(&sel, &mw, &tw,
+        &cw, &pw, &h, &sw, &loop, 0, th_s("start")));
+    let ops: Vec<Str> = th_dl_split(spec, 59);
+    let oi: u64 = 0;
+    while oi < len(ops) {
+        let raw: Str = th_xt_unesc(ops[oi]);
+        let label: Str = th_s("");
+        let painted: i64 = 0;
+        if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("reply|")) {
+            th_decoder_feed(&dec,
+                str_sub(raw, 6, raw.len - 6));
+            let labels: Vec<Str> = Vec::new();
+            while len(dec.queue) as i64 > 0 {
+                let event: Str = th_decoder_next(&dec);
+                let ev_label: Str = th_sel_event(&sel,
+                    &mw, &cw, &pw, &sw, &h, &loop,
+                    &session, &dec, event, 0);
+                th_tw_note_scheme(&tw, cw.scheme);
+                th_push_str(&labels, ev_label);
+                th_pw_paint(&pw, &h, &sw, &loop);
+                painted = 1;
+            }
+            if len(labels) == 0 {
+                label = th_s("reply-none");
+            } else {
+                label = th_lc_join(&labels, th_s("+"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3),
+                    th_s("ev|")) {
+            label = th_sel_event(&sel, &mw, &cw, &pw,
+                &sw, &h, &loop, &session, &dec,
+                str_sub(raw, 3, raw.len - 3), 0);
+            th_tw_note_scheme(&tw, cw.scheme);
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("cfg|")) {
+            let text: Str = str_sub(raw, 4, raw.len - 4);
+            if th_eq(text, th_s("-")) {
+                cli_has = 0;
+                cli_text = th_s("");
+            } else {
+                cli_has = 1;
+                cli_text = text;
+            };
+            label = th_s("cfg");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("tui|")) {
+            let text: Str = str_sub(raw, 4, raw.len - 4);
+            if th_eq(text, th_s("-")) {
+                tui_has = 0;
+                tui_text = th_s("");
+            } else {
+                tui_has = 1;
+                tui_text = text;
+            };
+            label = th_s("tui");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("envc|")) {
+            let text: Str = str_sub(raw, 5, raw.len - 5);
+            if th_eq(text, th_s("-")) {
+                envc_text = th_s("");
+            } else {
+                envc_text = text;
+            };
+            label = th_s("envc");
+        } else if th_eq(raw, th_s("load")) {
+            th_tw_resolve(&tw, cli_has, cli_text,
+                tui_has, tui_text, envc_text);
+            sel.manual = tw.copy_manual;
+            mw.speed_milli = tw.scroll_speed_milli;
+            mw.accel = tw.scroll_accel;
+            if th_tw_apply_pw(&tw, &pw) != 0 {
+                label = th_s("load-change");
+            } else {
+                label = th_s("load-same");
+            };
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("mux|")) {
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 4, raw.len - 4), 44);
+            sel.tmux = th_dl_int(th_dl_f(&f, 0));
+            sel.sty = th_dl_int(th_dl_f(&f, 1));
+            label = th_s("mux");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("speed|")) {
+            mw.speed_milli = th_dl_int(
+                str_sub(raw, 6, raw.len - 6));
+            label = th_s("speed");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("accel|")) {
+            mw.accel = th_dl_int(
+                str_sub(raw, 6, raw.len - 6));
+            label = th_s("accel");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("now|")) {
+            mw.now_ms = th_dl_int(
+                str_sub(raw, 4, raw.len - 4));
+            label = th_s("now");
+        } else if th_eq(raw, th_s("enter")) {
+            let q: Str = th_cw_query(&cw);
+            if q.len > 0 {
+                label = th_s("enter");
+            } else if cw.line != 0 {
+                label = th_s("enter-line");
+            } else {
+                label = th_s("enter-again");
+            };
+        } else if th_eq(raw, th_s("timeout")) {
+            th_cw_timeout(&cw);
+            label = th_s("timeout");
+        } else if th_eq(raw, th_s("paint")) {
+            label = th_s("paint");
+        } else if th_eq(raw, th_s("line|on")) {
+            cw.line = 1;
+            pw.line = 1;
+            mw.line = 1;
+            sel.line = 1;
+            label = th_s("line-on");
+        } else if th_eq(raw, th_s("line|off")) {
+            cw.line = 0;
+            pw.line = 0;
+            mw.line = 0;
+            sel.line = 0;
+            label = th_s("line-off");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("type|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_cat(th_s("plain:"),
+                        str_sub(raw, 5, raw.len - 5)));
+            };
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("submit|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                let text: Str = str_sub(raw, 7,
+                    raw.len - 7);
+                if text.len > 0 {
+                    if str_byte(text, 0) == 33 {
+                        h.ke.edit.text = str_sub(text, 1,
+                            text.len - 1);
+                        h.ke.edit.mode = 1;
+                    } else {
+                        h.ke.edit.text = text;
+                        h.ke.edit.mode = 0;
+                    };
+                    h.ke.edit.cursor =
+                        h.ke.edit.text.len as i64;
+                    h.ke.edit.anchor = 0 - 1;
+                    h.ac.visible = false;
+                };
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_s("plain:\r"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3), th_s("tp|")) {
+            label = th_sw_tp(&sw, &loop,
+                str_sub(raw, 3, raw.len - 3));
+        } else if th_eq(raw, th_s("esc")) {
+            label = th_sw_esc(&sw, &loop);
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("resize|")) {
+            let dims: Vec<Str> = th_dl_split(
+                str_sub(raw, 7, raw.len - 7), 120);
+            let cols: i64 = th_dl_int(th_dl_f(&dims, 0));
+            let rows: i64 = th_dl_int(th_dl_f(&dims, 1));
+            if th_pw_resize(&pw, cols, rows) {
+                h.width = pw.cols;
+                label = th_s("resize");
+            } else {
+                label = th_s("resize-same");
+            };
+        } else {
+            label = th_s("bogus-op");
+        };
+        if painted == 0 {
+            th_pw_paint(&pw, &h, &sw, &loop);
+        };
+        th_push_str(&trace, th_scroll_trace(&sel, &mw, &tw,
             &cw, &pw, &h, &sw, &loop, oi as i64 + 1,
             label));
         oi = oi + 1;
