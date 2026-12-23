@@ -15000,3 +15000,546 @@ fn th_machine_remove_ok(name: Str) -> Str {
     return th_cat(th_s("Removed machine "),
                   th_cat(name, th_s(".\n")));
 }
+
+// ---------- credential payload (TUI32) ----------
+// lib/credential.ml semantics over flat injected rows: parallel
+// ids/integrations/labels/actives(0/1)/seqs. No secret values
+// cross this layer; value decode classifies field shapes only
+// (name/kind/value triples, kind 0 string 1 number 2 bool
+// 3 object 4 other, first occurrence wins like Json.find).
+
+fn th_cr_method_name(kind: i64) -> Str {
+    if kind == 0 { return th_s("key"); };
+    if kind == 1 { return th_s("oauth"); };
+    if kind == 2 { return th_s("external"); };
+    return th_s("unknown");
+}
+
+fn th_cr_expiring(kind: i64, expires: i64, now_ms: i64,
+                  margin_ms: i64) -> bool {
+    if kind != 1 { return false; };
+    if expires == 0 { return false; };
+    return expires <= now_ms + margin_ms;
+}
+
+fn th_cr_expiring_default(kind: i64, expires: i64,
+                          now_ms: i64) -> bool {
+    return th_cr_expiring(kind, expires, now_ms, 5 * 60 * 1000);
+}
+
+fn th_cr_create_id(suffix: Str) -> Str {
+    return th_cat(th_s("cred_"), suffix);
+}
+
+
+// rows() order: active asc, seq asc, id asc. Selection sort
+// over an index vec (row counts are small).
+fn th_cr_row_before(ids: Vec<Str>, actives: Vec<i64>,
+                    seqs: Vec<i64>, x: i64, y: i64) -> bool {
+    if actives[x as u64] != actives[y as u64] {
+        return actives[x as u64] < actives[y as u64];
+    };
+    if seqs[x as u64] != seqs[y as u64] {
+        return seqs[x as u64] < seqs[y as u64];
+    };
+    return th_str_cmp(ids[x as u64], ids[y as u64]) < 0;
+}
+
+fn th_cr_sorted_idx(ids: Vec<Str>, actives: Vec<i64>,
+                    seqs: Vec<i64>) -> Vec<i64> {
+    let out: Vec<i64> = Vec::new();
+    let i: u64 = 0;
+    while i < len(ids) {
+        th_push_i64(&out, i as i64);
+        i = i + 1;
+    }
+    let a: u64 = 0;
+    while a < len(out) {
+        let best: u64 = a;
+        let b: u64 = a + 1;
+        while b < len(out) {
+            if th_cr_row_before(ids, actives, seqs,
+                                out[b], out[best]) {
+                best = b;
+            };
+            b = b + 1;
+        }
+        let tmp: i64 = out[a];
+        out[a] = out[best];
+        out[best] = tmp;
+        a = a + 1;
+    }
+    return out;
+}
+
+fn th_cr_join_ids(ids: Vec<Str>, idx: Vec<i64>,
+                  integrations: Vec<Str>,
+                  only: Str, filter: bool) -> Str {
+    let out: Str = th_s("");
+    let first: bool = true;
+    let i: u64 = 0;
+    while i < len(idx) {
+        let r: u64 = idx[i] as u64;
+        if filter == false || th_eq(integrations[r], only) {
+            if first == false {
+                out = th_cat(out, th_s(","));
+            };
+            first = false;
+            out = th_cat(out, ids[r]);
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn th_cr_all_ids(ids: Vec<Str>, integrations: Vec<Str>,
+                 actives: Vec<i64>, seqs: Vec<i64>) -> Str {
+    return th_cr_join_ids(ids,
+        th_cr_sorted_idx(ids, actives, seqs),
+        integrations, th_s(""), false);
+}
+
+fn th_cr_list_ids(ids: Vec<Str>, integrations: Vec<Str>,
+                  actives: Vec<i64>, seqs: Vec<i64>,
+                  integration: Str) -> Str {
+    return th_cr_join_ids(ids,
+        th_cr_sorted_idx(ids, actives, seqs),
+        integrations, integration, true);
+}
+
+// active_entry: candidates active desc, seq desc, id desc;
+// first wins even when none is active; "" when no candidate.
+fn th_cr_active_id(ids: Vec<Str>, integrations: Vec<Str>,
+                   actives: Vec<i64>, seqs: Vec<i64>,
+                   integration: Str) -> Str {
+    let best: i64 = 0 - 1;
+    let i: u64 = 0;
+    while i < len(ids) {
+        if th_eq(integrations[i], integration) {
+            if best < 0 {
+                best = i as i64;
+            } else {
+                let b: u64 = best as u64;
+                let better: bool = false;
+                if actives[i] > actives[b] { better = true; };
+                if actives[i] == actives[b] {
+                    if seqs[i] > seqs[b] { better = true; };
+                    if seqs[i] == seqs[b] {
+                        if th_str_cmp(ids[i], ids[b]) > 0 {
+                            better = true;
+                        };
+                    };
+                };
+                if better { best = i as i64; };
+            };
+        };
+        i = i + 1;
+    }
+    if best < 0 { return th_s(""); };
+    return ids[best as u64];
+}
+
+fn th_cr_label_taken(integrations: Vec<Str>, labels: Vec<Str>,
+                     integration: Str, label: Str) -> bool {
+    let i: u64 = 0;
+    while i < len(labels) {
+        if th_eq(integrations[i], integration) {
+            if th_eq(labels[i], label) { return true; };
+        };
+        i = i + 1;
+    }
+    return false;
+}
+
+// unique_label: base, then "<base> 2", "<base> 3", ...
+fn th_cr_unique_label(integrations: Vec<Str>, labels: Vec<Str>,
+                      integration: Str, base: Str) -> Str {
+    if th_cr_label_taken(integrations, labels,
+                         integration, base) == false {
+        return base;
+    };
+    let n: i64 = 2;
+    while n < 1000000 {
+        let cand: Str = th_cat(base,
+            th_cat(th_s(" "), th_s(format("{}", n))));
+        if th_cr_label_taken(integrations, labels,
+                             integration, cand) == false {
+            return cand;
+        };
+        n = n + 1;
+    }
+    return base;
+}
+
+// create decide: activate_kind 0 absent 1 true 2 false.
+// New credential is the selection unless activate=false and
+// the integration already has a current credential.
+fn th_cr_create_decide(id: Str, exists: bool,
+                       has_current: bool,
+                       activate_kind: i64,
+                       has_label: bool, label: Str) -> Str {
+    if exists {
+        return th_cat(
+            th_s("error:credential already exists: "), id);
+    };
+    let activate: bool = true;
+    if activate_kind == 2 {
+        activate = has_current == false;
+    };
+    let use_label: Str = th_s("default");
+    if has_label { use_label = label; };
+    let act: Str = th_s("0");
+    if activate { act = th_s("1"); };
+    return th_cat(th_s("create:active="),
+        th_cat(act,
+        th_cat(th_s(":label="),
+        th_cat(use_label,
+        th_cat(th_s(":publish="), act)))));
+}
+
+// activate decide: missing / already selected noop / switch.
+fn th_cr_activate_decide(found: bool, current_id: Str,
+                         id: Str) -> Str {
+    if found == false { return th_s("missing"); };
+    if th_eq(current_id, id) { return th_s("ok:noop"); };
+    return th_cat(th_s("ok:switch:publish="), id);
+}
+
+// remove decide: deleting the selected credential selects the
+// newest remaining (seq desc, id desc) and publishes it (or
+// "-" when none); deleting another publishes nothing.
+fn th_cr_remove_decide(ids: Vec<Str>, integrations: Vec<Str>,
+                       actives: Vec<i64>, seqs: Vec<i64>,
+                       id: Str) -> Str {
+    let at: i64 = 0 - 1;
+    let i: u64 = 0;
+    while i < len(ids) {
+        if th_eq(ids[i], id) { at = i as i64; };
+        i = i + 1;
+    }
+    if at < 0 { return th_s("missing"); };
+    let integration: Str = integrations[at as u64];
+    let current: Str = th_cr_active_id(ids, integrations,
+                                       actives, seqs,
+                                       integration);
+    if th_eq(current, id) == false {
+        return th_s("ok:was_active=0:publish=-");
+    };
+    let best: i64 = 0 - 1;
+    let j: u64 = 0;
+    while j < len(ids) {
+        if j as i64 != at {
+            if th_eq(integrations[j], integration) {
+                if best < 0 {
+                    best = j as i64;
+                } else {
+                    let b: u64 = best as u64;
+                    let better: bool = false;
+                    if seqs[j] > seqs[b] { better = true; };
+                    if seqs[j] == seqs[b] {
+                        if th_str_cmp(ids[j], ids[b]) > 0 {
+                            better = true;
+                        };
+                    };
+                    if better { best = j as i64; };
+                };
+            };
+        };
+        j = j + 1;
+    }
+    if best < 0 {
+        return th_s("ok:was_active=1:publish=-");
+    };
+    return th_cat(th_s("ok:was_active=1:publish="),
+                  ids[best as u64]);
+}
+
+// connection pick: shared sign-in groups first (each list in
+// store order reversed), then own reversed; identity-named
+// providers never consult the connection. "" = no credential.
+fn th_cr_connection_id(ids: Vec<Str>, integrations: Vec<Str>,
+                       actives: Vec<i64>, seqs: Vec<i64>,
+                       integration: Str,
+                       shared: Vec<Str>,
+                       identity_named: bool) -> Str {
+    if identity_named { return th_s(""); };
+    let idx: Vec<i64> = th_cr_sorted_idx(ids, actives, seqs);
+    let g: u64 = 0;
+    while g < len(shared) {
+        let pick: Str = th_cr_reversed_first(ids, integrations,
+                                             idx, shared[g]);
+        if pick.len > 0 { return pick; };
+        g = g + 1;
+    }
+    return th_cr_reversed_first(ids, integrations, idx,
+                                integration);
+}
+
+fn th_cr_reversed_first(ids: Vec<Str>, integrations: Vec<Str>,
+                        idx: Vec<i64>, integration: Str) -> Str {
+    let i: u64 = len(idx);
+    while i > 0 {
+        i = i - 1;
+        let r: u64 = idx[i] as u64;
+        if th_eq(integrations[r], integration) {
+            return ids[r];
+        };
+    }
+    return th_s("");
+}
+
+// value encode field order (value_to_json / entry_to_json).
+fn th_cr_value_shape(kind: i64, has_metadata: bool) -> Str {
+    let out: Str = th_s("");
+    if kind == 0 { out = th_s("type,key"); };
+    if kind == 1 {
+        out = th_s("type,methodID,refresh,access,expires");
+    };
+    if kind == 2 { out = th_s("type,methodID"); };
+    if out.len == 0 { return th_s("unknown"); };
+    if has_metadata {
+        out = th_cat(out, th_s(",metadata"));
+    };
+    return out;
+}
+
+fn th_cr_entry_shape() -> Str {
+    return th_s("id,integrationID,label,active,value");
+}
+
+// info_of_entry drops active.
+fn th_cr_info_line(id: Str, integration: Str, label: Str,
+                   kind: i64) -> Str {
+    return th_cat(id,
+        th_cat(th_s(":"),
+        th_cat(integration,
+        th_cat(th_s(":"),
+        th_cat(label,
+        th_cat(th_s(":"),
+               th_cr_method_name(kind)))))));
+}
+
+// flat field lookup: first occurrence, -1 when absent.
+fn th_cr_field_at(names: Vec<Str>, name: Str) -> i64 {
+    let i: u64 = 0;
+    while i < len(names) {
+        if th_eq(names[i], name) { return i as i64; };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+// required_string error wording, "" when present string.
+fn th_cr_required_string(names: Vec<Str>, kinds: Vec<i64>,
+                         name: Str) -> Str {
+    let at: i64 = th_cr_field_at(names, name);
+    if at < 0 {
+        return th_cat(th_s("missing "), name);
+    };
+    if kinds[at as u64] != 0 {
+        return th_cat(name, th_s(" must be a string"));
+    };
+    return th_s("");
+}
+
+fn th_cr_field_value(names: Vec<Str>, values: Vec<Str>,
+                     name: Str) -> Str {
+    let at: i64 = th_cr_field_at(names, name);
+    if at < 0 { return th_s(""); };
+    return values[at as u64];
+}
+
+// expires integer text: optional '-', digits, optional
+// fractional zeros (Json.as_int integer-float rule).
+fn th_cr_int_text_ok(text: Str) -> bool {
+    let i: u64 = 0;
+    if text.len > 0 {
+        if str_byte(text, 0) == 45 { i = 1; };
+    };
+    let digits: u64 = 0;
+    while i < text.len {
+        let b: i64 = str_byte(text, i);
+        if b < 48 || b > 57 {
+            if b == 46 && digits > 0 {
+                i = i + 1;
+                let frac: u64 = 0;
+                while i < text.len {
+                    if str_byte(text, i) != 48 {
+                        return false;
+                    };
+                    frac = frac + 1;
+                    i = i + 1;
+                }
+                return frac > 0;
+            };
+            return false;
+        };
+        digits = digits + 1;
+        i = i + 1;
+    }
+    return digits > 0;
+}
+
+fn th_cr_int_text_neg(text: Str) -> bool {
+    if text.len == 0 { return false; };
+    if str_byte(text, 0) != 45 { return false; };
+    let i: u64 = 1;
+    while i < text.len {
+        let b: i64 = str_byte(text, i);
+        if b >= 49 && b <= 57 { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+// metadata merge: base names not in configuration, then
+// configuration names (legacy key decode).
+fn th_cr_merge_names(meta: Vec<Str>, conf: Vec<Str>) -> Str {
+    let out: Str = th_s("");
+    let first: bool = true;
+    let i: u64 = 0;
+    while i < len(meta) {
+        let shadowed: bool = false;
+        let j: u64 = 0;
+        while j < len(conf) {
+            if th_eq(conf[j], meta[i]) { shadowed = true; };
+            j = j + 1;
+        }
+        if shadowed == false {
+            if first == false {
+                out = th_cat(out, th_s(","));
+            };
+            first = false;
+            out = th_cat(out, meta[i]);
+        };
+        i = i + 1;
+    }
+    let k: u64 = 0;
+    while k < len(conf) {
+        if first == false {
+            out = th_cat(out, th_s(","));
+        };
+        first = false;
+        out = th_cat(out, conf[k]);
+        k = k + 1;
+    }
+    return out;
+}
+
+// value_of_json classify. meta/conf are the parsed object key
+// lists injected by the caller; public drops configuration
+// before decode (even a malformed one).
+fn th_cr_value_decode(names: Vec<Str>, kinds: Vec<i64>,
+                      values: Vec<Str>,
+                      meta: Vec<Str>, conf: Vec<Str>,
+                      public: bool) -> Str {
+    let err: Str = th_cr_required_string(names, kinds,
+                                         th_s("type"));
+    if err.len > 0 { return th_cat(th_s("error:"), err); };
+    let meta_at: i64 = th_cr_field_at(names, th_s("metadata"));
+    if meta_at >= 0 {
+        if kinds[meta_at as u64] != 3 {
+            return th_s("error:metadata must be an object");
+        };
+    };
+    let type_name: Str = th_cr_field_value(names, values,
+                                           th_s("type"));
+    let has_meta: Str = th_s("0");
+    if meta_at >= 0 { has_meta = th_s("1"); };
+    if th_eq(type_name, th_s("key")) {
+        let e2: Str = th_cr_required_string(names, kinds,
+                                            th_s("key"));
+        if e2.len > 0 {
+            return th_cat(th_s("error:"), e2);
+        };
+        if public == false {
+            let conf_at: i64 = th_cr_field_at(
+                names, th_s("configuration"));
+            if conf_at >= 0 {
+                if kinds[conf_at as u64] != 3 {
+                    return th_s(
+                        "error:configuration must be an object");
+                };
+                if meta_at >= 0 {
+                    return th_cat(th_s("ok:key:metadata="),
+                        th_cr_merge_names(meta, conf));
+                };
+                return th_cat(th_s("ok:key:metadata="),
+                    th_cr_merge_names(conf, conf));
+            };
+        };
+        if meta_at >= 0 {
+            return th_cat(th_s("ok:key:metadata="),
+                th_cr_merge_names(meta, meta));
+        };
+        return th_s("ok:key:metadata=-");
+    };
+    if th_eq(type_name, th_s("oauth")) {
+        let e3: Str = th_cr_required_string(
+            names, kinds, th_s("methodID"));
+        if e3.len > 0 { return th_cat(th_s("error:"), e3); };
+        let e4: Str = th_cr_required_string(
+            names, kinds, th_s("refresh"));
+        if e4.len > 0 { return th_cat(th_s("error:"), e4); };
+        let e5: Str = th_cr_required_string(
+            names, kinds, th_s("access"));
+        if e5.len > 0 { return th_cat(th_s("error:"), e5); };
+        let exp_at: i64 = th_cr_field_at(names,
+                                         th_s("expires"));
+        if exp_at < 0 {
+            return th_s("error:missing expires");
+        };
+        if kinds[exp_at as u64] != 1 {
+            return th_s(
+                "error:expires must be a non-negative integer");
+        };
+        let exp_text: Str = values[exp_at as u64];
+        if th_cr_int_text_ok(exp_text) == false {
+            return th_s(
+                "error:expires must be a non-negative integer");
+        };
+        if th_cr_int_text_neg(exp_text) {
+            return th_s(
+                "error:expires must be a non-negative integer");
+        };
+        return th_cat(th_s("ok:oauth:metadata="), has_meta);
+    };
+    if th_eq(type_name, th_s("external")) {
+        let e6: Str = th_cr_required_string(
+            names, kinds, th_s("methodID"));
+        if e6.len > 0 { return th_cat(th_s("error:"), e6); };
+        return th_cat(th_s("ok:external:metadata="),
+                      has_meta);
+    };
+    return th_cat(th_s("error:unknown credential type: "),
+                  type_name);
+}
+
+// entry_of_json classify (inner value decode separate).
+fn th_cr_entry_decode(names: Vec<Str>, kinds: Vec<i64>) -> Str {
+    let e1: Str = th_cr_required_string(names, kinds,
+                                        th_s("id"));
+    if e1.len > 0 { return th_cat(th_s("error:"), e1); };
+    let e2: Str = th_cr_required_string(
+        names, kinds, th_s("integrationID"));
+    if e2.len > 0 { return th_cat(th_s("error:"), e2); };
+    let e3: Str = th_cr_required_string(names, kinds,
+                                        th_s("label"));
+    if e3.len > 0 { return th_cat(th_s("error:"), e3); };
+    let act_at: i64 = th_cr_field_at(names, th_s("active"));
+    if act_at < 0 {
+        return th_s("error:missing active");
+    };
+    if kinds[act_at as u64] != 2 {
+        return th_s("error:active must be a boolean");
+    };
+    let val_at: i64 = th_cr_field_at(names, th_s("value"));
+    if val_at < 0 {
+        return th_s("error:missing value");
+    };
+    if kinds[val_at as u64] != 3 {
+        return th_s(
+            "error:credential value must be an object");
+    };
+    return th_s("ok");
+}

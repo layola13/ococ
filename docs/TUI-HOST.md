@@ -806,3 +806,29 @@ remove ok line. Parse, endpoint, store, HTTP and service
 payloads stay injected/assigned faces. Pty --script parents
 preset added. Mini Kit untouched; AJ2 not executed; nothing
 added to 25027.
+
+Credential payload assembly landed (TUI32): lib/credential.ml
+store/value semantics over flat injected rows (parallel
+ids/integrations/labels/actives/seqs, field name/kind/value
+triples for decode; no secret material and no json-family
+import) -- method_name, expiring (oauth only, expires 0
+means no lifetime, five-minute default margin), create_id
+prefix, rows order (active asc, seq asc, id asc) and list
+filter, active_entry pick (active desc, seq desc, id desc,
+first candidate even when none active), unique_label
+(base, "<base> 2", ...), create decide (duplicate error
+wording, activate=false only when no current credential,
+label default, switched publish), activate decide
+(missing/noop/switch), remove decide (selected removal
+selects newest remaining and publishes it or none), connection
+pick (shared sign-in groups reversed first, then own reversed,
+identity-named providers never consult), value/entry encode
+field order, info line without active, and value/entry decode
+classify with verbatim error wording (required_string,
+metadata/configuration object gates, legacy configuration
+merge over metadata on key decode, public decode drops
+configuration first, oauth expires non-negative integer rule,
+unknown credential type). SQLite persistence, credential
+payloads with secrets and HTTP stay assigned/effect faces.
+Pty --script credential preset added. Mini Kit untouched;
+AJ2 not executed; nothing added to 25027.

@@ -3958,4 +3958,360 @@ let () =
   line "pm.machine_update_both" (machine_update_classify false true true);
   line "pm.machine_update_neither" (machine_update_classify false false false);
   line "pm.machine_update_all" (machine_update_classify false false true);
-  line "pm.machine_remove_ok" (esc ("Removed machine box.\n"));
+  line "pm.machine_remove_ok" (esc ("Removed machine box.\n"));;
+(* credential payload mirror: lib/credential.ml store/value
+   semantics over flat rows; field kind 0 string 1 number
+   2 bool 3 object 4 other, first occurrence wins. *)
+  let cr_method_name = function
+  | 0 -> "key" | 1 -> "oauth" | 2 -> "external" | _ -> "unknown" in
+
+  let cr_expiring kind expires now_ms margin_ms =
+  kind = 1 && expires <> 0 && expires <= now_ms + margin_ms in
+
+  let cr_row_before ids actives seqs x y =
+  if actives.(x) <> actives.(y) then actives.(x) < actives.(y)
+  else if seqs.(x) <> seqs.(y) then seqs.(x) < seqs.(y)
+  else String.compare ids.(x) ids.(y) < 0 in
+
+  let cr_sorted_idx ids actives seqs =
+  let idx = List.init (Array.length ids) (fun i -> i) in
+  List.sort
+    (fun x y ->
+      if cr_row_before ids actives seqs x y then -1
+      else if cr_row_before ids actives seqs y x then 1
+      else 0)
+    idx in
+
+  let cr_join_ids ids idx integrations only filter =
+  idx
+  |> List.filter (fun r -> (not filter) || integrations.(r) = only)
+  |> List.map (fun r -> ids.(r))
+  |> String.concat "," in
+
+  let cr_all_ids ids integrations actives seqs =
+  cr_join_ids ids (cr_sorted_idx ids actives seqs) integrations "" false in
+
+  let cr_list_ids ids integrations actives seqs integration =
+  cr_join_ids ids (cr_sorted_idx ids actives seqs) integrations
+    integration true in
+
+  let cr_active_id ids integrations actives seqs integration =
+  let best = ref (-1) in
+  Array.iteri
+    (fun i _ ->
+      if integrations.(i) = integration then
+        if !best < 0 then best := i
+        else
+          let b = !best in
+          let better =
+            actives.(i) > actives.(b)
+            || (actives.(i) = actives.(b)
+                && (seqs.(i) > seqs.(b)
+                    || (seqs.(i) = seqs.(b)
+                        && String.compare ids.(i) ids.(b) > 0)))
+          in
+          if better then best := i)
+    ids;
+  if !best < 0 then "" else ids.(!best) in
+
+  let cr_unique_label integrations labels integration base =
+  let taken label =
+    let found = ref false in
+    Array.iteri
+      (fun i _ ->
+        if integrations.(i) = integration && labels.(i) = label
+        then found := true)
+      labels;
+    !found
+  in
+  if not (taken base) then base
+  else
+    let rec next n =
+      let cand = Printf.sprintf "%s %d" base n in
+      if taken cand then next (n + 1) else cand
+    in
+    next 2 in
+
+  let cr_create_decide id exists has_current activate_kind has_label label =
+  if exists then "error:credential already exists: " ^ id
+  else
+    let activate =
+      if activate_kind = 2 then not has_current else true
+    in
+    let use_label = if has_label then label else "default" in
+    let act = if activate then "1" else "0" in
+    "create:active=" ^ act ^ ":label=" ^ use_label
+    ^ ":publish=" ^ act in
+
+  let cr_activate_decide found current_id id =
+  if not found then "missing"
+  else if current_id = id then "ok:noop"
+  else "ok:switch:publish=" ^ id in
+
+  let cr_remove_decide ids integrations actives seqs id =
+  let at = ref (-1) in
+  Array.iteri (fun i _ -> if ids.(i) = id then at := i) ids;
+  if !at < 0 then "missing"
+  else
+    let integration = integrations.(!at) in
+    let current =
+      cr_active_id ids integrations actives seqs integration
+    in
+    if current <> id then "ok:was_active=0:publish=-"
+    else
+      let best = ref (-1) in
+      Array.iteri
+        (fun j _ ->
+          if j <> !at && integrations.(j) = integration then
+            if !best < 0 then best := j
+            else
+              let b = !best in
+              let better =
+                seqs.(j) > seqs.(b)
+                || (seqs.(j) = seqs.(b)
+                    && String.compare ids.(j) ids.(b) > 0)
+              in
+              if better then best := j)
+        ids;
+      if !best < 0 then "ok:was_active=1:publish=-"
+      else "ok:was_active=1:publish=" ^ ids.(!best) in
+
+  let cr_reversed_first ids integrations idx integration =
+  match
+    List.find_opt (fun r -> integrations.(r) = integration)
+      (List.rev idx)
+  with
+  | Some r -> ids.(r)
+  | None -> "" in
+
+  let cr_connection_id ids integrations actives seqs integration shared
+    identity_named =
+  if identity_named then ""
+  else
+    let idx = cr_sorted_idx ids actives seqs in
+    match
+      List.find_map
+        (fun g ->
+          match cr_reversed_first ids integrations idx g with
+          | "" -> None
+          | pick -> Some pick)
+        shared
+    with
+    | Some pick -> pick
+    | None -> cr_reversed_first ids integrations idx integration in
+
+  let cr_value_shape kind has_metadata =
+  let base =
+    match kind with
+    | 0 -> "type,key"
+    | 1 -> "type,methodID,refresh,access,expires"
+    | 2 -> "type,methodID"
+    | _ -> ""
+  in
+  if base = "" then "unknown"
+  else if has_metadata then base ^ ",metadata"
+  else base in
+
+  let cr_field_at names name =
+  let rec go i =
+    if i >= Array.length names then -1
+    else if names.(i) = name then i
+    else go (i + 1)
+  in
+  go 0 in
+
+  let cr_required_string names kinds name =
+  let at = cr_field_at names name in
+  if at < 0 then "missing " ^ name
+  else if kinds.(at) <> 0 then name ^ " must be a string"
+  else "" in
+
+  let cr_field_value names values name =
+  let at = cr_field_at names name in
+  if at < 0 then "" else values.(at) in
+
+  let cr_int_text_ok text =
+  let n = String.length text in
+  let i = ref (if n > 0 && text.[0] = '-' then 1 else 0) in
+  let digits = ref 0 in
+  let ok = ref true in
+  while !ok && !i < n do
+    let c = text.[!i] in
+    if c >= '0' && c <= '9' then (
+      incr digits;
+      incr i)
+    else if c = '.' && !digits > 0 then (
+      incr i;
+      let frac = ref 0 in
+      while !i < n && text.[!i] = '0' do
+        incr frac;
+        incr i
+      done;
+      if !frac = 0 || !i <> n then ok := false;
+      i := n)
+    else ok := false
+  done;
+  !ok && !digits > 0 in
+
+  let cr_int_text_neg text =
+  String.length text > 0 && text.[0] = '-'
+  && String.exists (fun c -> c >= '1' && c <= '9') text in
+
+  let cr_merge_names meta conf =
+  (List.filter (fun m -> not (List.mem m conf)) meta @ conf)
+  |> String.concat "," in
+
+  let cr_value_decode names kinds values meta conf public =
+  let err = cr_required_string names kinds "type" in
+  if err <> "" then "error:" ^ err
+  else
+    let meta_at = cr_field_at names "metadata" in
+    if meta_at >= 0 && kinds.(meta_at) <> 3 then
+      "error:metadata must be an object"
+    else
+      let type_name = cr_field_value names values "type" in
+      let has_meta = if meta_at >= 0 then "1" else "0" in
+      match type_name with
+      | "key" ->
+          let e2 = cr_required_string names kinds "key" in
+          if e2 <> "" then "error:" ^ e2
+          else if not public then
+            let conf_at = cr_field_at names "configuration" in
+            if conf_at >= 0 && kinds.(conf_at) <> 3 then
+              "error:configuration must be an object"
+            else if conf_at >= 0 then
+              "ok:key:metadata="
+              ^ cr_merge_names (if meta_at >= 0 then meta else []) conf
+            else if meta_at >= 0 then
+              "ok:key:metadata=" ^ cr_merge_names meta meta
+            else "ok:key:metadata=-"
+          else if meta_at >= 0 then
+            "ok:key:metadata=" ^ cr_merge_names meta meta
+          else "ok:key:metadata=-"
+      | "oauth" ->
+          let e3 = cr_required_string names kinds "methodID" in
+          let e4 = cr_required_string names kinds "refresh" in
+          let e5 = cr_required_string names kinds "access" in
+          if e3 <> "" then "error:" ^ e3
+          else if e4 <> "" then "error:" ^ e4
+          else if e5 <> "" then "error:" ^ e5
+          else
+            let exp_at = cr_field_at names "expires" in
+            if exp_at < 0 then "error:missing expires"
+            else if kinds.(exp_at) <> 1
+                    || not (cr_int_text_ok values.(exp_at))
+                    || cr_int_text_neg values.(exp_at)
+            then "error:expires must be a non-negative integer"
+            else "ok:oauth:metadata=" ^ has_meta
+      | "external" ->
+          let e6 = cr_required_string names kinds "methodID" in
+          if e6 <> "" then "error:" ^ e6
+          else "ok:external:metadata=" ^ has_meta
+      | other -> "error:unknown credential type: " ^ other in
+
+  let cr_entry_decode names kinds =
+  let e1 = cr_required_string names kinds "id" in
+  let e2 = cr_required_string names kinds "integrationID" in
+  let e3 = cr_required_string names kinds "label" in
+  if e1 <> "" then "error:" ^ e1
+  else if e2 <> "" then "error:" ^ e2
+  else if e3 <> "" then "error:" ^ e3
+  else
+    let act_at = cr_field_at names "active" in
+    if act_at < 0 then "error:missing active"
+    else if kinds.(act_at) <> 2 then
+      "error:active must be a boolean"
+    else
+      let val_at = cr_field_at names "value" in
+      if val_at < 0 then "error:missing value"
+      else if kinds.(val_at) <> 3 then
+        "error:credential value must be an object"
+      else "ok" in
+
+  let cr_ids = [| "cred_b"; "cred_a"; "cred_c"; "cred_d" |] in
+  let cr_ints = [| "openai"; "openai"; "anthropic"; "openai" |] in
+  let cr_labels = [| "work"; "default"; "default"; "work 2" |] in
+  let cr_actives = [| 0; 1; 1; 0 |] in
+  let cr_seqs = [| 2; 1; 0; 3 |] in
+  let cr_none_s = [||] in
+  let cr_none_i = [||] in
+  let cr_meta = [ "region"; "tier" ] in
+  let cr_conf = [ "tier"; "org" ] in
+
+  line "cr.method_key" (cr_method_name 0);
+  line "cr.method_oauth" (cr_method_name 1);
+  line "cr.method_external" (cr_method_name 2);
+  line "cr.method_unknown" (cr_method_name 9);
+  b "cr.exp_key" (cr_expiring 0 1 999999 0);
+  b "cr.exp_zero" (cr_expiring 1 0 999999 0);
+  b "cr.exp_edge" (cr_expiring 1 1000 700 300);
+  b "cr.exp_after" (cr_expiring 1 1001 700 300);
+  b "cr.exp_default" (cr_expiring 1 400000 100000 300000);
+  line "cr.create_id" ("cred_" ^ "x1");
+  line "cr.all" (cr_all_ids cr_ids cr_ints cr_actives cr_seqs);
+  line "cr.all_empty" (cr_all_ids cr_none_s cr_none_s cr_none_i cr_none_i);
+  line "cr.list_openai" (cr_list_ids cr_ids cr_ints cr_actives cr_seqs "openai");
+  line "cr.list_missing" (cr_list_ids cr_ids cr_ints cr_actives cr_seqs "nope");
+  line "cr.active_openai" (cr_active_id cr_ids cr_ints cr_actives cr_seqs "openai");
+  line "cr.active_anthropic" (cr_active_id cr_ids cr_ints cr_actives cr_seqs "anthropic");
+  line "cr.active_missing" (cr_active_id cr_ids cr_ints cr_actives cr_seqs "nope");
+  line "cr.label_fresh" (cr_unique_label cr_ints cr_labels "openai" "fresh");
+  line "cr.label_work" (cr_unique_label cr_ints cr_labels "openai" "work");
+  line "cr.label_default_other" (cr_unique_label cr_ints cr_labels "anthropic" "default");
+  line "cr.create_exists" (cr_create_decide "cred_a" true true 0 false "");
+  line "cr.create_default" (cr_create_decide "cred_x" false false 0 false "");
+  line "cr.create_noactivate_current" (cr_create_decide "cred_x" false true 2 true "alt");
+  line "cr.create_noactivate_first" (cr_create_decide "cred_x" false false 2 false "");
+  line "cr.create_activate_true" (cr_create_decide "cred_x" false true 1 true "alt");
+  line "cr.activate_missing" (cr_activate_decide false "" "cred_x");
+  line "cr.activate_noop" (cr_activate_decide true "cred_a" "cred_a");
+  line "cr.activate_switch" (cr_activate_decide true "cred_a" "cred_b");
+  line "cr.activate_none_current" (cr_activate_decide true "" "cred_b");
+  line "cr.remove_active" (cr_remove_decide cr_ids cr_ints cr_actives cr_seqs "cred_a");
+  line "cr.remove_inactive" (cr_remove_decide cr_ids cr_ints cr_actives cr_seqs "cred_b");
+  line "cr.remove_last" (cr_remove_decide cr_ids cr_ints cr_actives cr_seqs "cred_c");
+  line "cr.remove_missing" (cr_remove_decide cr_ids cr_ints cr_actives cr_seqs "cred_x");
+  line "cr.conn_shared" (cr_connection_id cr_ids cr_ints cr_actives cr_seqs "openai" [ "anthropic" ] false);
+  line "cr.conn_shared_missing" (cr_connection_id cr_ids cr_ints cr_actives cr_seqs "anthropic" [ "missing"; "openai" ] false);
+  line "cr.conn_own" (cr_connection_id cr_ids cr_ints cr_actives cr_seqs "openai" [] false);
+  line "cr.conn_identity" (cr_connection_id cr_ids cr_ints cr_actives cr_seqs "openai" [ "anthropic" ] true);
+  line "cr.conn_none" (cr_connection_id cr_ids cr_ints cr_actives cr_seqs "nope" [] false);
+  line "cr.shape_key" (cr_value_shape 0 false);
+  line "cr.shape_key_meta" (cr_value_shape 0 true);
+  line "cr.shape_oauth" (cr_value_shape 1 true);
+  line "cr.shape_external" (cr_value_shape 2 false);
+  line "cr.shape_unknown" (cr_value_shape 9 true);
+  line "cr.shape_entry" ("id,integrationID,label,active,value");
+  line "cr.info" ("cred_a:openai:default:oauth");
+  line "cr.decode_f_key" (cr_value_decode [| "type"; "key" |] [| 0; 0 |] [| "key"; "sk" |] cr_meta cr_conf false);
+  line "cr.decode_f_key_meta" (cr_value_decode [| "type"; "key"; "metadata" |] [| 0; 0; 3 |] [| "key"; "sk"; "" |] cr_meta cr_conf false);
+  line "cr.decode_f_key_conf" (cr_value_decode [| "type"; "key"; "metadata"; "configuration" |] [| 0; 0; 3; 3 |] [| "key"; "sk"; ""; "" |] cr_meta cr_conf false);
+  line "cr.decode_f_key_conf_only" (cr_value_decode [| "type"; "key"; "configuration" |] [| 0; 0; 3 |] [| "key"; "sk"; "" |] cr_meta cr_conf false);
+  line "cr.decode_f_key_conf_bad" (cr_value_decode [| "type"; "key"; "configuration" |] [| 0; 0; 0 |] [| "key"; "sk"; "x" |] cr_meta cr_conf false);
+  line "cr.decode_f_key_conf_public" (cr_value_decode [| "type"; "key"; "configuration" |] [| 0; 0; 0 |] [| "key"; "sk"; "x" |] cr_meta cr_conf true);
+  line "cr.decode_f_key_missing" (cr_value_decode [| "type" |] [| 0 |] [| "key" |] cr_meta cr_conf false);
+  line "cr.decode_f_key_wrong" (cr_value_decode [| "type"; "key" |] [| 0; 1 |] [| "key"; "3" |] cr_meta cr_conf false);
+  line "cr.decode_f_meta_bad" (cr_value_decode [| "type"; "key"; "metadata" |] [| 0; 0; 0 |] [| "key"; "sk"; "x" |] cr_meta cr_conf false);
+  line "cr.decode_f_type_missing" (cr_value_decode [| "key" |] [| 0 |] [| "sk" |] cr_meta cr_conf false);
+  line "cr.decode_f_type_wrong" (cr_value_decode [| "type" |] [| 1 |] [| "3" |] cr_meta cr_conf false);
+  line "cr.decode_f_type_unknown" (cr_value_decode [| "type" |] [| 0 |] [| "weird" |] cr_meta cr_conf false);
+  line "cr.decode_f_oauth" (cr_value_decode [| "type"; "methodID"; "refresh"; "access"; "expires" |] [| 0; 0; 0; 0; 1 |] [| "oauth"; "m"; "r"; "a"; "123" |] cr_meta cr_conf false);
+  line "cr.decode_f_oauth_meta" (cr_value_decode [| "type"; "methodID"; "refresh"; "access"; "expires"; "metadata" |] [| 0; 0; 0; 0; 1; 3 |] [| "oauth"; "m"; "r"; "a"; "123.0"; "" |] cr_meta cr_conf false);
+  line "cr.decode_f_oauth_no_method" (cr_value_decode [| "type" |] [| 0 |] [| "oauth" |] cr_meta cr_conf false);
+  line "cr.decode_f_oauth_no_refresh" (cr_value_decode [| "type"; "methodID" |] [| 0; 0 |] [| "oauth"; "m" |] cr_meta cr_conf false);
+  line "cr.decode_f_oauth_no_access" (cr_value_decode [| "type"; "methodID"; "refresh" |] [| 0; 0; 0 |] [| "oauth"; "m"; "r" |] cr_meta cr_conf false);
+  line "cr.decode_f_oauth_no_expires" (cr_value_decode [| "type"; "methodID"; "refresh"; "access" |] [| 0; 0; 0; 0 |] [| "oauth"; "m"; "r"; "a" |] cr_meta cr_conf false);
+  line "cr.decode_f_oauth_exp_neg" (cr_value_decode [| "type"; "methodID"; "refresh"; "access"; "expires" |] [| 0; 0; 0; 0; 1 |] [| "oauth"; "m"; "r"; "a"; "-1" |] cr_meta cr_conf false);
+  line "cr.decode_f_oauth_exp_frac" (cr_value_decode [| "type"; "methodID"; "refresh"; "access"; "expires" |] [| 0; 0; 0; 0; 1 |] [| "oauth"; "m"; "r"; "a"; "1.5" |] cr_meta cr_conf false);
+  line "cr.decode_f_oauth_exp_string" (cr_value_decode [| "type"; "methodID"; "refresh"; "access"; "expires" |] [| 0; 0; 0; 0; 0 |] [| "oauth"; "m"; "r"; "a"; "123" |] cr_meta cr_conf false);
+  line "cr.decode_f_external" (cr_value_decode [| "type"; "methodID" |] [| 0; 0 |] [| "external"; "m" |] cr_meta cr_conf false);
+  line "cr.decode_f_external_missing" (cr_value_decode [| "type" |] [| 0 |] [| "external" |] cr_meta cr_conf false);
+  line "cr.decode_f_dup_type" (cr_value_decode [| "type"; "type"; "key" |] [| 0; 0; 0 |] [| "key"; "oauth"; "sk" |] cr_meta cr_conf false);
+  line "cr.entry_e_ok" (cr_entry_decode [| "id"; "integrationID"; "label"; "active"; "value" |] [| 0; 0; 0; 2; 3 |]);
+  line "cr.entry_e_no_id" (cr_entry_decode [| "integrationID" |] [| 0 |]);
+  line "cr.entry_e_no_integration" (cr_entry_decode [| "id" |] [| 0 |]);
+  line "cr.entry_e_no_label" (cr_entry_decode [| "id"; "integrationID" |] [| 0; 0 |]);
+  line "cr.entry_e_no_active" (cr_entry_decode [| "id"; "integrationID"; "label" |] [| 0; 0; 0 |]);
+  line "cr.entry_e_active_wrong" (cr_entry_decode [| "id"; "integrationID"; "label"; "active" |] [| 0; 0; 0; 0 |]);
+  line "cr.entry_e_no_value" (cr_entry_decode [| "id"; "integrationID"; "label"; "active" |] [| 0; 0; 0; 2 |]);
+  line "cr.entry_e_value_wrong" (cr_entry_decode [| "id"; "integrationID"; "label"; "active"; "value" |] [| 0; 0; 0; 2; 0 |]);
