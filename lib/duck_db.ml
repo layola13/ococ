@@ -394,6 +394,13 @@
    durability acknowledgement are unchanged, no format
    change.  See docs/DUCK-DB.md phase 49.
 
+   Phase 51: adaptive span gap for sparse scattered
+   cold lists.  Span fetches start at the narrow
+   bounds and widen (gap <= 1 MiB, span <= 8 MiB) for
+   the rest of the fetch after two small-span reads
+   prove cold (>= 1ms); warm fetches keep today's
+   span plan exactly.  See docs/DUCK-DB.md phase 51.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -7622,6 +7629,77 @@ let read_exact_into_at_off fd offset buf buf_off len =
 let read_exact_into_at fd offset buf len =
   read_exact_into_at_off fd offset buf 0 len
 
+(* Phase 51: adaptive span gap for sparse scattered
+   cold lists.  Span coalescing (phases 31/39/48)
+   merges rows whose gap is <= 8 KiB into one span
+   read (span <= 1 MiB); a list whose rows are
+   scattered hundreds of KiB apart (one session's
+   rows interleaved with 200 others) therefore stays
+   one random read per row, which on a cold page
+   cache measured 0.125s for 50 scattered 2 KiB rows
+   over a 21 MiB file (0.879s for 200 rows over
+   42 MiB) against 0.022s/0.046s for a cold
+   sequential read of the whole file, while the same
+   lists warm cost 0.3ms/1.1ms.  Widening the gap
+   unconditionally would fix the cold case and
+   regress the warm one (reading every gap byte from
+   cache), which is why phases 48-50 left it.
+
+   The discriminator is the span reads themselves:
+   a cold random read of a small span is
+   latency-dominated (measured median 1.7-2.3ms,
+   p10 1.44ms, on the workspace disk), a warm one
+   costs ~2us -- three orders of magnitude apart.
+   Each span fetch starts narrow (today's bounds)
+   and times its small-span (<= 256 KiB) reads; two
+   reads at >= 1ms switch the rest of this fetch to
+   wide bounds (gap <= 1 MiB, span <= [read_buf_max],
+   so the reused buffer still caps allocation).
+   Warm fetches never switch -- their span plan is
+   byte-for-byte today's, at the cost of two
+   [gettimeofday] calls per small span -- and a
+   partly-resident file switches when the reads
+   actually turn slow.  The 1 MiB wide gap bounds
+   read amplification: merging a gap larger than
+   that to save one random read is not assumed to
+   pay on any disk, so ultra-sparse lists stay
+   random.  Gap bytes are read but never verified,
+   exactly as narrow-span gap bytes are today;
+   every needed row/chunk still verifies in full
+   before use.  State is per fetch call, never
+   retained on the db.  No format change. *)
+type span_adapt = {
+  mutable sa_slow : int;
+  mutable sa_wide : bool;
+}
+
+let span_adapt_create () = { sa_slow = 0; sa_wide = false }
+
+let span_gap_bound a =
+  if a.sa_wide then 1024 * 1024 else 8192
+
+let span_len_bound a =
+  if a.sa_wide then read_buf_max else 1024 * 1024
+
+let span_adapt_observe a span_len elapsed =
+  if
+    (not a.sa_wide) && span_len <= 256 * 1024
+    && elapsed >= 0.001
+  then begin
+    a.sa_slow <- a.sa_slow + 1;
+    if a.sa_slow >= 2 then a.sa_wide <- true
+  end
+
+let read_span_adapt a fd offset buf span_len =
+  if a.sa_wide || span_len > 256 * 1024 then
+    read_exact_into_at fd offset buf span_len
+  else begin
+    let t0 = Unix.gettimeofday () in
+    read_exact_into_at fd offset buf span_len;
+    span_adapt_observe a span_len
+      (Unix.gettimeofday () -. t0)
+  end
+
 (* ---- phase 28 sorted ('Y') index segment probe ----
 
    First probe reads only the header + block directory
@@ -10163,7 +10241,7 @@ let retain_verified_chunk db seg idx data off len =
    within the size bound.  Returns (next index, span
    end). *)
 let rec packed_span_extend seg cb chunk_lo offs lens order
-    miss_count j span_end =
+    miss_count gap_bound len_bound j span_end =
   if j >= miss_count then (j, span_end)
   else begin
     let fi = order.(j) in
@@ -10180,10 +10258,11 @@ let rec packed_span_extend seg cb chunk_lo offs lens order
         min (seg.seg_offset + 4 + seg.seg_len)
           (seg.seg_offset + 4 + ((last + 1) * cb))
       in
-      if lo - span_end <= 8192 && hi - chunk_lo <= 1024 * 1024
+      if lo - span_end <= gap_bound && hi - chunk_lo <= len_bound
       then
         packed_span_extend seg cb chunk_lo offs lens order
-          miss_count (j + 1) (max span_end hi)
+          miss_count gap_bound len_bound (j + 1)
+          (max span_end hi)
       else (j, span_end)
     end
   end
@@ -10271,7 +10350,10 @@ let fetch_packed_batch db fd t col keys_arr store offs lens
   let miss_count = pass 0 0 None in
   (* span phase over the compacted misses; segment and
      sub-chunk range are recomputed from offset/len (the
-     segment memo makes this one array walk per span) *)
+     segment memo makes this one array walk per span).
+     Phase 51: span bounds adapt to cold reads (see
+     [span_adapt]); warm plans are unchanged. *)
+  let adapt = span_adapt_create () in
   let rec spans i last_seg =
     if i < miss_count then begin
       let fi0 = order.(i) in
@@ -10297,7 +10379,9 @@ let fetch_packed_batch db fd t col keys_arr store offs lens
       in
       let j, span_end =
         packed_span_extend seg cb chunk_lo offs lens order
-          miss_count (i + 1) (chunk_hi_of offset0 len0)
+          miss_count (span_gap_bound adapt)
+          (span_len_bound adapt) (i + 1)
+          (chunk_hi_of offset0 len0)
       in
       let span_len = span_end - chunk_lo in
       let buf =
@@ -10305,7 +10389,7 @@ let fetch_packed_batch db fd t col keys_arr store offs lens
           ensure_read_buf db span_len
         else Bytes.create span_len
       in
-      read_exact_into_at fd chunk_lo buf span_len;
+      read_span_adapt adapt fd chunk_lo buf span_len;
       let data = Bytes.unsafe_to_string buf in
       let verified_upto = ref (-1) in
       for k = i to j - 1 do
@@ -10455,22 +10539,27 @@ let rows_of_entries db t col key entries =
             [fetch_snap_batch] (gap <= 8 KiB, span <=
             1 MiB, first row of a span always taken);
             each row checksum-verifies in full from the
-            span before use *)
+            span before use.  Phase 51: bounds adapt to
+            cold reads (see [span_adapt]); warm plans
+            are unchanged. *)
          let arr = Array.of_list rows in
          Array.sort
            (fun (a, _, _, _) (b, _, _, _) -> compare a b)
            arr;
          let compact = db.base_format >= 5 in
          let m = Array.length arr in
+         let adapt = span_adapt_create () in
          let rec spans i =
            if i < m then begin
              let offset, len, _, _ = arr.(i) in
+             let gap_bound = span_gap_bound adapt in
+             let len_bound = span_len_bound adapt in
              let rec extend j span_end =
                if j >= m then (j, span_end)
                else
                  let o, l, _, _ = arr.(j) in
-                 if o - span_end <= 8192
-                    && o + l - offset <= 1024 * 1024
+                 if o - span_end <= gap_bound
+                    && o + l - offset <= len_bound
                  then extend (j + 1) (max span_end (o + l))
                  else (j, span_end)
              in
@@ -10481,7 +10570,7 @@ let rows_of_entries db t col key entries =
                  ensure_read_buf db span_len
                else Bytes.create span_len
              in
-             read_exact_into_at fd offset buf span_len;
+             read_span_adapt adapt fd offset buf span_len;
              let span = Bytes.unsafe_to_string buf in
              for k = i to j - 1 do
                let o, l, checksum, ei = arr.(k) in
@@ -10878,27 +10967,30 @@ let lookup_many_meta_by db table column keys =
    [order] holds fetch indices in offset order; rows go
    to [store ki ei row].  Span bounds and verification
    are the phase-31/35 rules described at the call site. *)
-let rec snap_span_extend s_offs s_lens order n_snap offset j
-    span_end =
+let rec snap_span_extend s_offs s_lens order n_snap offset
+    gap_bound len_bound j span_end =
   if j >= n_snap then (j, span_end)
   else begin
     let fi = order.(j) in
     let o = s_offs.(fi) in
     let l = s_lens.(fi) in
-    if o - span_end <= 8192 && o + l - offset <= 1024 * 1024
+    if o - span_end <= gap_bound && o + l - offset <= len_bound
     then
       snap_span_extend s_offs s_lens order n_snap offset
-        (j + 1) (max span_end (o + l))
+        gap_bound len_bound (j + 1) (max span_end (o + l))
     else (j, span_end)
   end
 
+(* Phase 51: [adapt] carries the cold-read span bounds
+   for this batch (see [span_adapt]). *)
 let rec fetch_snap_batch db fd t col keys_arr store s_offs
-    s_lens s_kis s_eis s_checks order n_snap i =
+    s_lens s_kis s_eis s_checks order n_snap adapt i =
   if i < n_snap then begin
     let fi0 = order.(i) in
     let offset = s_offs.(fi0) in
     let j, span_end =
       snap_span_extend s_offs s_lens order n_snap offset
+        (span_gap_bound adapt) (span_len_bound adapt)
         (i + 1) (offset + s_lens.(fi0))
     in
     let span_len = span_end - offset in
@@ -10907,7 +10999,7 @@ let rec fetch_snap_batch db fd t col keys_arr store s_offs
         ensure_read_buf db span_len
       else Bytes.create span_len
     in
-    read_exact_into_at fd offset buf span_len;
+    read_span_adapt adapt fd offset buf span_len;
     let span = Bytes.unsafe_to_string buf in
     let compact = db.base_format >= 5 in
     for k = i to j - 1 do
@@ -10918,7 +11010,7 @@ let rec fetch_snap_batch db fd t col keys_arr store s_offs
            s_lens.(fi) s_checks.(fi))
     done;
     fetch_snap_batch db fd t col keys_arr store s_offs s_lens
-      s_kis s_eis s_checks order n_snap j
+      s_kis s_eis s_checks order n_snap adapt j
   end
 
 (* Phase 41 growable batch fetch arrays: the fused probe
@@ -11088,7 +11180,7 @@ let lookup_many_by db table column keys =
                   fetch_snap_batch db fd t col keys_arr store
                     s_buf.fb_offs s_buf.fb_lens s_buf.fb_kis
                     s_buf.fb_eis s_buf.fb_checks order
-                    s_buf.fb_len 0
+                    s_buf.fb_len (span_adapt_create ()) 0
                 end;
                 (* assemble multi-entry keys in entry order;
                    a missing slot is corruption, exactly as
