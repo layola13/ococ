@@ -371,6 +371,107 @@ let method_value = function
 let select_method_title integration_name =
   Printf.sprintf "Connect %s" integration_name
 
+(* dialogs/integration select_method: the picker rows carry the
+   choice itself (cli-rs value is the row index, TS onSelect is a
+   closure over the choice), so two methods sharing a value --
+   a key method and an OAuth method whose id is "key", two key
+   methods with different labels/forms, a command and an OAuth
+   method with one id -- still open the row picked. The replica
+   addresses rows by string, so a repeated value carries its
+   occurrence ("<value>\n<n>", n >= 1); the first occurrence
+   keeps the plain spelling. The same encoding rides the
+   executor action id, where the lookup otherwise re-finds the
+   first method with that value across the members. *)
+let occurrence_suffix occurrence =
+  if occurrence = 0 then "" else "\n" ^ string_of_int occurrence
+
+let nth_matching predicate occurrence choices =
+  let rec go occurrence = function
+    | [] -> None
+    | choice :: rest ->
+        if predicate choice then
+          if occurrence = 0 then Some choice else go (occurrence - 1) rest
+        else go occurrence rest
+  in
+  go occurrence choices
+
+(* Split an occurrence suffix off [value]; a value that is itself
+   a plain spelling in [plain] wins over the suffixed reading. *)
+let split_occurrence plain value =
+  if List.mem value plain then (value, 0)
+  else
+    match String.rindex_opt value '\n' with
+    | Some at ->
+        let suffix =
+          String.sub value (at + 1) (String.length value - at - 1)
+        in
+        if
+          suffix <> ""
+          && String.for_all (fun c -> c >= '0' && c <= '9') suffix
+        then
+          match int_of_string_opt suffix with
+          | Some occurrence when occurrence > 0 ->
+              (String.sub value 0 at, occurrence)
+          | _ -> (value, 0)
+        else (value, 0)
+    | None -> (value, 0)
+
+let method_dialog_value choices choice =
+  let plain = choice.integration.id ^ "\n" ^ method_value choice.method_ in
+  let rec go occurrence = function
+    | [] -> plain
+    | item :: _ when item = choice -> plain ^ occurrence_suffix occurrence
+    | item :: rest ->
+        go
+          (occurrence
+          + if
+              item.integration.id = choice.integration.id
+              && method_value item.method_ = method_value choice.method_
+            then 1
+            else 0)
+          rest
+  in
+  go 0 choices
+
+let choice_of_method_dialog_value choices value =
+  let plain_of choice =
+    choice.integration.id ^ "\n" ^ method_value choice.method_
+  in
+  let base, occurrence =
+    split_occurrence (List.map plain_of choices) value
+  in
+  nth_matching (fun choice -> plain_of choice = base) occurrence choices
+
+(* The executor action id for [choice] among [choices] (the
+   members of the choice's integration, as the executor
+   re-derives them): the method value, occurrence-suffixed when
+   an earlier choice shares it. *)
+let method_action_id choices choice =
+  let value = method_value choice.method_ in
+  let rec go occurrence = function
+    | [] -> value
+    | item :: _ when item = choice -> value ^ occurrence_suffix occurrence
+    | item :: rest ->
+        go
+          (occurrence
+          + if method_value item.method_ = value then 1 else 0)
+          rest
+  in
+  go 0 choices
+
+(* Resolve an action id back to the wire method id and the exact
+   choice it named, when that choice is still listed. *)
+let choice_of_method_action_id choices action_id =
+  let base, occurrence =
+    split_occurrence
+      (List.map (fun choice -> method_value choice.method_) choices)
+      action_id
+  in
+  ( base,
+    nth_matching
+      (fun choice -> method_value choice.method_ = base)
+      occurrence choices )
+
 (* manageConnections DialogSelect: optional "Add account" first
    (no category), accounts sorted under "Connected accounts",
    active marker, sign-in footer, delete-confirm row in the
@@ -505,7 +606,7 @@ let method_dialog ?theme ?color_enabled ~new_designs integration choices =
     List.map
       (fun choice ->
         Tui_dialog.make_item
-          ~value:(choice.integration.id ^ "\n" ^ method_value choice.method_)
+          ~value:(method_dialog_value choices choice)
           ~title:(method_title choice.method_) ())
       choices
   in

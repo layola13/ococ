@@ -12409,6 +12409,17 @@ let connect_form_init form =
         cf_scroll = None;
       }
 
+(* The executor action id for a picked choice: occurrence-
+   suffixed when an earlier choice among the members of the
+   choice's integration shares its method value, so the
+   executor re-finds this exact method (dialogs/integration
+   select_method carries the choice itself). *)
+let connect_method_action_id state (choice : Connect.choice) =
+  let choices =
+    Connect.choices (Connect.members choice.integration state.integrations)
+  in
+  Connect.method_action_id choices choice
+
 let rec open_connect_method state (choice : Connect.choice) =
   let integration = choice.integration in
   let method_ = choice.method_ in
@@ -12432,7 +12443,7 @@ let rec open_connect_method state (choice : Connect.choice) =
         connect_form_init
           {
             cf_integration = integration.id;
-            cf_method = Connect.method_value method_;
+            cf_method = connect_method_action_id state choice;
             cf_title = title;
             cf_fields = fields;
             cf_answers = [];
@@ -12464,9 +12475,7 @@ let rec open_connect_method state (choice : Connect.choice) =
         let state, _action = open_connect_method_direct state choice in
         ( state,
           Connect_form_answer
-            ( integration.id,
-              Connect.method_value method_,
-              connect_form_answers form ) )
+            (integration.id, form.cf_method, connect_form_answers form) )
   | _ -> open_connect_method_direct state choice
 
 and open_connect_method_direct state (choice : Connect.choice) =
@@ -12492,7 +12501,7 @@ and open_connect_method_direct state (choice : Connect.choice) =
               output = "";
               message = Connect.starting_command;
             },
-          Some (Connect.method_value choice.method_) )
+          Some (connect_method_action_id state choice) )
     | Auth_login.External_method _ ->
         ( Connect_oauth
             {
@@ -12501,7 +12510,7 @@ and open_connect_method_direct state (choice : Connect.choice) =
               attempt = None;
               message = Connect.connecting_external;
             },
-          Some (Connect.method_value choice.method_) )
+          Some (connect_method_action_id state choice) )
     | _ ->
         ( Connect_oauth
             {
@@ -12510,7 +12519,7 @@ and open_connect_method_direct state (choice : Connect.choice) =
               attempt = None;
               message = Connect.starting_authorization;
             },
-          Some (Connect.method_value choice.method_) )
+          Some (connect_method_action_id state choice) )
   in
   let state = set_connect_view state (Some view) in
   match message with
@@ -15867,10 +15876,7 @@ let connect_form_finish state form =
       let members = Connect.members integration state.integrations in
       let choices = Connect.choices members in
       match
-        List.find_opt
-          (fun choice ->
-            Connect.method_value choice.Connect.method_ = form.cf_method)
-          choices
+        snd (Connect.choice_of_method_action_id choices form.cf_method)
       with
       | None -> (close_connect state, Continue)
       | Some choice ->
@@ -17016,12 +17022,7 @@ let step_connect_view state view key =
                   in
                   let choices = Connect.choices members in
                   (match
-                     List.find_opt
-                       (fun choice ->
-                         choice.Connect.integration.id ^ "\n"
-                         ^ Connect.method_value choice.Connect.method_
-                         = value)
-                       choices
+                     Connect.choice_of_method_dialog_value choices value
                    with
                    | Some choice -> open_connect_method state choice
                    | None -> (state, Continue)))
