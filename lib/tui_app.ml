@@ -528,6 +528,10 @@ type state = {
   tab_dragging : string option;
   tab_preview : (string * int) option;
   tab_did_drag : bool;
+  (* session-tabs.tsx MouseCloseHold: the held strip layout after
+     a close-glyph click, its MOUSE_CLOSE_HOLD_MS (5s) expiry and
+     the terminal width it was taken at (a resize releases it) *)
+  tab_close_hold : (Tui_sidebar.mouse_close_hold * float * int) option;
   (* adaptiveSessionTabLayout previousStart: sticky visible
      window; vertical rail / right pane widths (ui/layout.ts
      clampSessionTabsWidth / clampSessionPaneWidth, drag
@@ -2788,6 +2792,14 @@ let sidebar_geometry ~width state layout =
     Some (layout.tabs_width + layout.content_width, layout.sidebar_width)
   else None
 
+(* The close hold geometry applies only at the width it was
+   taken at; tick releases it on expiry, resize or a membership
+   change the held layout no longer describes. *)
+let tab_close_hold_at ~width state =
+  match state.tab_close_hold with
+  | Some (hold, _, held_width) when held_width = width -> Some hold
+  | _ -> None
+
 (* Hover marquee (session-tabs.tsx createMarquee, one each on
    the strip and the rail): entering an overflowing tab waits
    MARQUEE_DELAY 600ms, then steps one cell every
@@ -2802,6 +2814,7 @@ let tab_marquee_overflows state =
   let layout = layout state in
   if layout.tabs_horizontal then
     Tui_sidebar.hover_marquee_active
+      ?hold:(tab_close_hold_at ~width:(width state) state)
       ~previous_start:state.tab_window_start ~width:(width state)
       state.tabs state.tab_hovered
   else if layout.tabs_width > 0 then
@@ -2900,7 +2913,8 @@ let tab_marquee_enter ~now state hovered =
    to, so the next selection only moves it across an edge. *)
 let sync_tab_window state =
   let layout =
-    Tui_sidebar.horizontal_layout
+    Tui_sidebar.horizontal_layout_held
+      ?hold:(tab_close_hold_at ~width:(width state) state)
       ~previous_start:state.tab_window_start ~width:(width state)
       state.tabs
   in
@@ -3728,6 +3742,7 @@ let create ?(width = 80) ?(height = 24) ?sidebar ?tabs ?composer
       tab_dragging = None;
       tab_preview = None;
       tab_did_drag = false;
+      tab_close_hold = None;
       tab_window_start = 0;
       tab_rail_width =
         Option.value layout.Tui_sidebar.vertical_tabs_width
@@ -14206,6 +14221,18 @@ let request_permission state (request : Permission.request) =
 
 let tick ?now state =
   let now = Option.value now ~default:(Unix.gettimeofday ()) in
+  let state =
+    (* MOUSE_CLOSE_HOLD_MS timer / terminal resize / the held
+       layout no longer describing the tabs (session-tabs.tsx
+       releaseCloseHold + the heldLayout effect) *)
+    match state.tab_close_hold with
+    | Some (hold, expiry, held_width)
+      when now >= expiry || held_width <> width state
+           || Tui_sidebar.held_tab_layout hold state.tabs.Tui_sidebar.tabs
+              = None ->
+        { state with tab_close_hold = None }
+    | _ -> state
+  in
   let state = close_find_if_prompt_replaced state in
   let state =
     (* routes/session fold effect, in place: a compaction that
@@ -17562,11 +17589,7 @@ let step_connect_view state view key =
                     let members =
                       Connect.members integration state.integrations
                     in
-                    Connect.accounts members
-                    |> List.find_opt (fun account ->
-                           account.Connect.credential_id = selected)
-                    |> Option.map (fun account -> account.Connect.identity)
-                    |> Option.join
+                    Connect.shared_identity members selected
                 | None -> None
               in
               if selected = "add" || identity <> None then
@@ -21594,6 +21617,7 @@ let render_lines_base ?color ~width ~height state =
       let lines =
         if strip = 1 then
           Tui_sidebar.render_tabs_horizontal ?color
+            ?hold:(tab_close_hold_at ~width state)
             ~frame:state.live.frame
             ~animations:(animations_enabled state)
             ~numbers:(tabs_numbers state)
@@ -23302,6 +23326,12 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
               app =
                 { app with width = max 1 width; height = max 1 height };
             };
+          (* a terminal resize releases the tab close hold *)
+          tab_close_hold =
+            (match state.tab_close_hold with
+             | Some (_, _, held_width) when held_width = max 1 width ->
+                 state.tab_close_hold
+             | _ -> None);
         }
       in
       let state =
@@ -23412,6 +23442,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
       let unchanged =
         action = Continue
         && next.tab_hovered = state.tab_hovered
+        && next.tab_close_hold = state.tab_close_hold
         && next.tab_hover_y = state.tab_hover_y
         && next.tab_add_hovered = state.tab_add_hovered
         && next.tab_search_hovered = state.tab_search_hovered
@@ -24250,6 +24281,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                       ~width:layout.tabs_width state.tabs y)
                 || (layout.tabs_horizontal && y = 0
                     && Tui_sidebar.add_at_horizontal
+                         ?hold:(tab_close_hold_at ~width:w state)
                          ~previous_start:state.tab_window_start ~width:w
                          state.tabs x))
           in
@@ -24469,7 +24501,10 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
             if layout.tabs_horizontal then y = 0
             else x < layout.tabs_width
           in
-          if over_tabs then state else { state with tab_hovered = None }
+          if over_tabs then state
+          else
+            (* strip onMouseOut: releaseCloseHold *)
+            { state with tab_hovered = None; tab_close_hold = None }
         else state
       in
       (* onMouseUp semantics with a small movement tolerance:
@@ -24949,6 +24984,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
             Option.map
               (fun (_, tab, _) -> tab)
               (Tui_sidebar.tab_at_horizontal
+                 ?hold:(tab_close_hold_at ~width:w state)
                  ~previous_start:state.tab_window_start ~width:w
                  state.tabs x)
           else if layout.tabs_width > 0 && x < layout.tabs_width then
@@ -24970,9 +25006,16 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                  tab_hovered = None;
                  tab_dragging = None;
                  tab_preview = None;
+                 (* middle-button close releases the close hold *)
+                 tab_close_hold = None;
                }
                tab.Tui_sidebar.session_id
-         | None -> (state, Continue))
+         | None ->
+             (* a middle press on the strip/add slot still
+                releases the hold (tab/add onMouseDown) *)
+             if layout.tabs_horizontal && y = 0 then
+               ({ state with tab_close_hold = None }, Continue)
+             else (state, Continue))
       else if
         state.pane_resizing <> None
         && (kind = `Drag || kind = `Release)
@@ -25328,6 +25371,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
           if layout.tabs_horizontal && y = 0 then
             match
               Tui_sidebar.tab_at_horizontal
+                ?hold:(tab_close_hold_at ~width:w state)
                 ~previous_start:state.tab_window_start ~width:w
                 state.tabs x
             with
@@ -25340,6 +25384,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
             | None ->
                 if
                   Tui_sidebar.add_at_horizontal
+                    ?hold:(tab_close_hold_at ~width:w state)
                     ~previous_start:state.tab_window_start ~width:w
                     state.tabs x
                 then Some (None, None)
@@ -25374,6 +25419,11 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                  tab_menu = Some (x, y, session_id, title, None);
                  tab_dragging = None;
                  text_selection = None;
+                 (* right press on a tab/add slot releases the
+                    close hold; a plugin menu elsewhere does not *)
+                 tab_close_hold =
+                   (if layout.tabs_horizontal && y = 0 then None
+                    else state.tab_close_hold);
                },
                Continue )
          | None -> (state, Continue))
@@ -26002,6 +26052,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
         let hit =
           if y = 0 then
             Tui_sidebar.tab_at_horizontal
+              ?hold:(tab_close_hold_at ~width:w state)
               ~previous_start:state.tab_window_start ~width:w
               state.tabs x
           else None
@@ -26012,17 +26063,34 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
         match kind with
         | `Press `Left when y = 0 -> (
             (* session-tabs.tsx onMouseDown: begin potential drag
-               (close x excluded, it closes on click) *)
+               and release the close hold; the hovered close glyph
+               stops propagation, so its press neither drags nor
+               releases (it closes on release, chaining the hold).
+               A close column that is not hovered is a plain tab
+               press: drag begins and the release selects. *)
             match hit with
-            | Some (_, tab, close_x) when x <> close_x ->
+            | Some (_, tab, close_x)
+              when x = close_x
+                   && state.tab_hovered
+                      = Some tab.Tui_sidebar.session_id ->
+                (state, Continue)
+            | Some (_, tab, _) ->
                 ( {
                     state with
                     tab_dragging = Some tab.Tui_sidebar.session_id;
                     tab_did_drag = false;
                     tab_preview = None;
+                    tab_close_hold = None;
                   },
                   Continue )
-            | _ -> (state, Continue))
+            | None ->
+                if
+                  Tui_sidebar.add_at_horizontal
+                    ?hold:(tab_close_hold_at ~width:w state)
+                    ~previous_start:state.tab_window_start ~width:w
+                    state.tabs x
+                then ({ state with tab_close_hold = None }, Continue)
+                else (state, Continue))
         | `Drag -> (
             match state.tab_dragging with
             | Some source
@@ -26037,6 +26105,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                 let target =
                   Option.value
                     (Tui_sidebar.drag_target_horizontal
+                       ?hold:(tab_close_hold_at ~width:w state)
                        ~previous_start:state.tab_window_start
                        ~width:w state.tabs x)
                     ~default:0
@@ -26101,9 +26170,12 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
             | None
               when
                 Tui_sidebar.add_at_horizontal
+                  ?hold:(tab_close_hold_at ~width:w state)
                   ~previous_start:state.tab_window_start ~width:w
                   state.tabs x ->
-                dispatch_command state "session.new"
+                dispatch_command
+                  { state with tab_close_hold = None }
+                  "session.new"
             | None -> (state, Continue)
             | Some (_, tab, close_x) ->
                 (* the close mark only renders while hovered;
@@ -26113,19 +26185,57 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                   x = close_x
                   && state.tab_hovered = Some tab.Tui_sidebar.session_id
                 then
+                  (* holdCloseCell before tabs.close: snapshot the
+                     visible window (the held layout on a chained
+                     close) so the neighbour's close glyph stays
+                     under the pointer for MOUSE_CLOSE_HOLD_MS *)
+                  let hold =
+                    Tui_sidebar.make_mouse_close_hold
+                      ?hold:(tab_close_hold_at ~width:w state)
+                      ~previous_start:state.tab_window_start ~width:w
+                      state.tabs tab.Tui_sidebar.session_id x
+                  in
                   let tabs_state, _ =
                     Tui_sidebar.close_tab_by_id state.tabs
                       tab.Tui_sidebar.session_id
                   in
-                  after_tab_close
-                    {
-                      state with
-                      tabs = tabs_state;
-                      tab_hovered = None;
-                      tab_dragging = None;
-                      tab_preview = None;
-                    }
-                    tab.Tui_sidebar.session_id
+                  let next, action =
+                    after_tab_close
+                      {
+                        state with
+                        tabs = tabs_state;
+                        tab_hovered = None;
+                        tab_dragging = None;
+                        tab_preview = None;
+                        tab_close_hold = None;
+                      }
+                      tab.Tui_sidebar.session_id
+                  in
+                  (match hold with
+                   | Some hold
+                     when List.exists
+                            (fun (t : Tui_sidebar.tab) ->
+                              t.session_id = hold.Tui_sidebar.hold_target)
+                            next.tabs.Tui_sidebar.tabs -> (
+                       match
+                         Tui_sidebar.held_tab_layout hold
+                           next.tabs.Tui_sidebar.tabs
+                       with
+                       | Some layout ->
+                           (* the neighbour slides under the pointer:
+                              it takes the hover (and its marquee)
+                              without waiting for a motion event *)
+                           ( tab_marquee_enter ~now
+                               {
+                                 next with
+                                 tab_close_hold =
+                                   Some (hold, now +. 5., w);
+                                 tab_window_start = layout.hl_start;
+                               }
+                               (Some hold.Tui_sidebar.hold_target),
+                             action )
+                       | None -> (next, action))
+                   | _ -> (next, action))
                 else
                   let tabs_state, _ =
                     Tui_sidebar.activate state.tabs
