@@ -6444,6 +6444,19 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
              true
          | Go_upsell_action "subscribe" ->
              ignore (Tui_effects.open_url Tui_screens.go_url);
+             (* dialogs/go_upsell.rs connect(): the device
+                sign-in starts beside the subscribe link *)
+             draw ~force:true ();
+             state :=
+               hooks.on_connect_action !state
+                 (Tui_app.Go_upsell_action "subscribe");
+             let next, active = hooks.on_connect_poll !state in
+             state := next;
+             connect_polling := active;
+             true
+         | Go_connect_cancel ->
+             state :=
+               hooks.on_connect_action !state Tui_app.Go_connect_cancel;
              true
          | Go_connect_copy text ->
              (* dialogs/go_upsell.rs copy() via integration
@@ -6653,7 +6666,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
              execute_goal_command text;
              draw ~force:true ();
              true)
-         | Go_upsell_action _ | Go_connect_cancel
+         | Go_upsell_action _
          | Alert_confirm | Export_result_close
          | Workspace_changes_choice _ | Workspace_changes_cancel ->
              true
@@ -6989,6 +7002,24 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                state := next;
                connect_polling := active
              end;
+             (* dialogs/go_upsell.rs finish() onSubscribe: the
+                restored prompt resends on the Go model *)
+             (match !state.Tui_app.go_resend with
+              | Some (value, prompt) ->
+                  state := { !state with Tui_app.go_resend = None };
+                  hooks.on_model_selected value;
+                  let next, action =
+                    Tui_app.submit_prompt !state prompt
+                  in
+                  state := next;
+                  (match action with
+                   | Tui_app.Submit prompt ->
+                       draw ~force:true ();
+                       drive prompt;
+                       refresh ()
+                   | _ -> ());
+                  needs_draw := true
+              | None -> ());
              (* title generation lands beside the turn; pick it up
                 when it arrives instead of waiting for a keypress *)
              apply_pending_refresh ();

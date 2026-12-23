@@ -12464,7 +12464,42 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
           find.fv_counts;
         Some (find, table)
   in
+  (* The footer / limit notice / model-switched row resolve the
+     message's own model in the catalog (AssistantFooter's
+     ctx.models() lookup, switchLabel), so the resolved name is
+     an external input of those chunks: without it in params a
+     history first rendered before the catalog landed kept the
+     "provider/id" label forever.  Memoized per distinct model
+     so a long history does not rescan the catalog per frame. *)
+  let catalog_names = Hashtbl.create 16 in
+  let catalog_name (model : Message.model_ref) =
+    let key = (model.providerID, model.id) in
+    match Hashtbl.find_opt catalog_names key with
+    | Some name -> name
+    | None ->
+        let name =
+          List.find_map
+            (fun (provider, id, name) ->
+              if provider = model.providerID && id = model.id then
+                Some name
+              else None)
+            model_names
+        in
+        Hashtbl.replace catalog_names key name;
+        name
+  in
   let external_digest message =
+    let catalog_part =
+      if model_names = [] then ""
+      else
+        match message with
+        | Message.Assistant { model; _ }
+        | Message.ModelSelected { model; _ } -> (
+            match catalog_name model with
+            | Some name -> "|model:" ^ name
+            | None -> "")
+        | _ -> ""
+    in
     let find_part =
       match find_counts with
       | None -> ""
@@ -12556,7 +12591,7 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
             else "|pend:" ^ pending_tools_digest hits
         | _ -> ""
     in
-    find_part ^ subagent_part ^ pending_part
+    catalog_part ^ find_part ^ subagent_part ^ pending_part
   in
   let params_of message =
     let base =

@@ -661,6 +661,42 @@ let copied_to_clipboard = "Copied to clipboard"
    "Failed to copy to clipboard" (dialog-go-upsell.tsx copy()
    toasts the clipboard error; cli-rs wording is the reference) *)
 let go_copy_failed = "Could not copy to the clipboard"
+
+(* dialogs/go_upsell.rs GLOBAL_REGION_MODELS / finish():
+   Go models Console serves only to workspaces that allow
+   Global regions, which a new workspace has off, are skipped
+   when the first allowed Go model is picked after sign-in
+   (util/go-models.ts firstAllowedGoModel). *)
+let go_global_region_models =
+  [ "deepseek-v4-pro"; "deepseek-v4-flash"; "deepseek-flash" ]
+
+let first_allowed_go_model models =
+  List.find_opt
+    (fun (provider_id, model_id, deprecated) ->
+      provider_id = "opencode-go" && not deprecated
+      && not (List.mem model_id go_global_region_models))
+    models
+  |> Option.map (fun (provider_id, model_id, _) -> (provider_id, model_id))
+
+(* dialogs/go_upsell.rs valid(): the first credential
+   connection of the opencode integration has no error status *)
+let go_connect_valid item =
+  match credential_connections item with
+  | Auth_models.Credential_connection { status; _ } :: _ -> status = None
+  | _ -> false
+
+(* dialogs/go_upsell.rs start_oauth answer: the device
+   method's form defaults, external fields excluded; no
+   answer at all when nothing defaults *)
+let go_form_answer fields =
+  let answer =
+    List.filter_map
+      (fun (field : Auth_login.form_field) ->
+        if field.field_type = "external" then None
+        else Option.map (fun value -> (field.key, value)) field.default)
+      fields
+  in
+  if answer = [] then None else Some answer
 let could_not_open_browser =
   "Could not open the browser. Copy the URL and continue manually."
 
