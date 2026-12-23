@@ -157,10 +157,10 @@ let () =
       ignore (Kv.set ddb "shared" (Json.String "v"));
       exercise "duck" ddb;
       check "duck shared kv coexists" (Kv.get ddb "shared" <> None);
-      (* over-bound blob value (cell bound 1 MiB) dropped, old
+      (* over-bound blob value (cell bound 16 MiB (phase 35)) dropped, old
          value kept *)
       Instruction_store.blob_put ddb "h1"
-        (Some (String.make (1048576 + 1) 'x'));
+        (Some (String.make (Duck_db.max_cell_bytes + 1) 'x'));
       check "duck blob over-bound dropped"
         (Instruction_store.blob_get ddb "h1" = Some "{\"a\":3}");
       check "duck job over-bound upsert errors"
@@ -168,7 +168,7 @@ let () =
            Job_store.upsert ddb
              { (job_row "n1" "s1" 1000L) with
                Duck_db.jb_output =
-                 Some (String.make (1048576 + 1) 'y') }
+                 Some (String.make (Duck_db.max_cell_bytes + 1) 'y') }
          with
          | Error _ -> true
          | Ok () -> false);

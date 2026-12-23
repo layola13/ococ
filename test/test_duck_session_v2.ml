@@ -138,7 +138,7 @@ let () =
            (Duck_db.session_v2_upsert db
               (List.mapi
                  (fun i c ->
-                   if i = 9 then Duck_db.Text (String.make 1048577 'x')
+                   if i = 9 then Duck_db.Text (String.make (Duck_db.max_cell_bytes + 1) 'x')
                    else c)
                  (row "ses_1" None "Big" 1L)))
          && (match Duck_db.session_v2_get db "ses_1" with

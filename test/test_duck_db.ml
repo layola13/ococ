@@ -53,12 +53,12 @@ let () =
   (* phase 6 widened cell bound: 1 MiB *)
   check "1MiB value accepted"
     (Duck_db.kv_set db ~now_ms:1L "mib" (String.make 1048576 'y') = Ok ());
-  check "over 1MiB rejected"
+  check "over 16MiB rejected (phase 35)"
     (is_error
-       (Duck_db.kv_set db ~now_ms:1L "over" (String.make 1048577 'y')));
+       (Duck_db.kv_set db ~now_ms:1L "over" (String.make (Duck_db.max_cell_bytes + 1) 'y')));
   check "rejected replace keeps old row"
     (is_error
-       (Duck_db.kv_set db ~now_ms:1L "big" (String.make 1048577 'z'))
+       (Duck_db.kv_set db ~now_ms:1L "big" (String.make (Duck_db.max_cell_bytes + 1) 'z'))
      && Duck_db.kv_get db "big" = Some big);
   check "41 columns rejected"
     (is_error

@@ -323,7 +323,7 @@ let () =
       (* oversize batch dropped whole *)
       Space_store.write_batch db
         [ sp "s9" "small" (Some "x") 1L;
-          sp "s9" "big" (Some (String.make (1024 * 1024 + 1) 'x')) 2L ];
+          sp "s9" "big" (Some (String.make (Duck_db.max_cell_bytes + 1) 'x')) 2L ];
       check "duck space oversize batch writes nothing"
         (not
            (List.exists

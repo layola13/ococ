@@ -146,10 +146,10 @@ let () =
       check "1MiB data roundtrip"
         (match Duck_db.session_message_get db "big" with
          | Some r -> r.sm_data = big | None -> false);
-      check "over 1MiB rejected"
+      check "over 16MiB rejected (phase 35)"
         (is_error
            (append db "over" "ses_big" "assistant"
-              (String.make 1048577 'x')));
+              (String.make (Duck_db.max_cell_bytes + 1) 'x')));
       let db2 = Duck_db.open_db () in
       ignore (Duck_db.session_message_init db2);
       seed_session db2 "ses_many";

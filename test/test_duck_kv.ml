@@ -143,7 +143,7 @@ let () =
 
   (* over-bound value dropped, old row kept *)
   Kv.set db "big" (Json.String "small");
-  Kv.set db "big" (Json.String (String.make 1100000 'x'));
+  Kv.set db "big" (Json.String (String.make (16 * 1024 * 1024 + 1) 'x'));
   check "over-bound dropped"
     (Kv.get db "big" = Some (Json.String "small"));
 

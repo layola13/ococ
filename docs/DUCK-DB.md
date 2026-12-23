@@ -2473,3 +2473,94 @@ save 绝对值随页缓存/fsync 方差大，装载对比以
   领域层调用点尚未改走键控/元数据/批量 API；
   save 剩余成本为段/索引构建 CPU 与 workspace
   fsync 写带宽（文件已比 sqlite 小约 15%）。
+
+## 第三十五阶段（2026-12-23，增量编译用途补齐）
+
+### 机制
+
+1. overlay 非空 lookup 不全量建哈希：单查/元数据/批量
+   在排序段探针后合并 overlay——被替换行保快照位置、
+   tombstone 与改键走行丢弃、改键入行按快照 offset
+   并入（重复键保序）、冷插入行排快照行后，与旧哈希
+   缓存构建的次序一致。成本为探针 + overlay 扫描
+   （批量先按 key 分组只扫一遍），与表大小无关；
+   `index_cache_built` 可查哈希缓存是否已建。已建缓存、
+   stale 段、'X' 段、live 表仍走旧路。损坏语义不降：
+   触及块/行整验、未触损坏行不挡 overlay 查询、触及
+   明确报错不造行（单测覆盖）。
+2. journal 自动压实阈值：`save` 在累积 journal（基线
+   已追加帧 + 待写帧）达阈值时改走快照重写，默认
+   1024 帧 / 8MiB（`default_compact_max_frames/bytes`），
+   `set_journal_compaction ~max_frames ~max_bytes` 可配
+   （per-db、不持久化，load 后设置），
+   `journal_stats` 报累积帧数/字节（待写字节为记账
+   估算、盘上字节精确）。旧规则（journal 超快照且
+   >64KiB）保留；load 到超阈值 journal 时无变更
+   `save` 也压实。压实即既有原子快照重写，数据语义
+   不变。
+3. 变更检测 API：`sync_rows`（全量期望集，缺席行
+   删除）与 `upsert_changed_rows`（候选子集，缺席行
+   不动）以 lane64 行哈希（`row_hash`，与 'W'/'V'
+   索引 entry 行校验和同值）比对，只写新增/修改/
+   删除行，返回 `keyed_change_set`（added/modified/
+   deleted key 列表 + unchanged 计数）。冷表全量集
+   扫索引块取 entry 校验和、子集只探候选 key，未变
+   行不取行字节、不物化、不建哈希缓存；旧段校验和
+   非 lane64（'Z'/'Y'/'X'）时回退取行算哈希（正确、
+   非零取行）。key 列须有声明索引且两侧唯一，重复
+   在写前报错。诚实界：哈希相等视为行相等（lane64
+   是损坏校验非 MAC，防意外分歧 2^-64、不防构造
+   碰撞）；删除/更新/插入三步各自 journal 原子、
+   合起来非单事务，中途失败（如 FK 拒绝）已应用
+   步骤保留并返回 Error；新增行逐行一帧。
+4. section 大格扩界：文本格界 1MiB -> 16MiB
+   （`max_cell_bytes` 单一常量，所有编解码/元数据/
+   key 界检查同读），大 section 一格装下；超界仍
+   明确报错不截断。批量 span 合并取行修为首行必取
+   （单行可超 1MiB span 上限，超读缓冲上限走新分配
+   不钉大缓冲）。既有领域过界测试同步改以新界
+   +1 触发（断言数不变）。诚实界：16MiB 仍是硬界；
+   超大 key 格会使索引目录首/末 key 拷贝同量级，
+   key 格不应放大文本。
+
+### defgraph large 增量往返（详见 REPORT.md phase35 节）
+
+冷打开（新进程）+ 改 100 定义（defs 全量 sync +
+sections 子集 upsert）+ 反向闭包（31431/32000）+
+写回，交错 7 轮中位：duck 总 0.849s vs sqlite
+1.224s（配对 7/7），分段 open 0.004/0.028、apply
+0.465/0.633、closure 0.333/0.451、save 0.045/0.105s。
+duck 写回为 2 个 journal 帧共 333,489B 记账字节，
+文件 117,317,405B vs sqlite 138,493,952B；闭包
+31431、和 502,770,920 两侧一致，重开校验 100 行
+全过。候选集准备（编译产物模拟）两侧均不计时；
+OS 页缓存经每轮拷贝为暖态，「冷」指新进程无内存
+缓存，两侧同口径。
+
+### 测试与读数
+
+- lib + bin/main.exe 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase35 51/51 ok：overlay 合并
+  单查/批量/元数据/改键/删除/冷插入/重复键保序/
+  journal replay/未触损坏行仍答且触及报错、无哈希
+  缓存、表仍懒；journal 帧/字节阈值压实、load
+  计数、无变更 save 压实、非法阈值拒绝；sync
+  变更集精确、只写 4 帧、重 sync 零写、upsert
+  子集不删、重复候选/既有重复/无索引报错；
+  3MiB 与 16MiB section 往返逐字、批量大行、
+  元数据长度、超界拒绝保旧行、大格 journal 更新
+  往返、损坏大格触及报错且邻行仍答。
+- duck 测试合计 1460 ok/0 fail（基线 1409 + 本
+  阶段 51）：独立 15 个 536 + phase19-35 924，
+  逐个亲跑计数。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite 逐个 rc=0）。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛、FTS 同序、sqlite3 CLI 子进程：
+  同 phase30，未动。
+- 增量剩余项：领域层调用点尚未改走 sync/键控/
+  元数据/批量 API；sync 新增行逐行一帧（大批新增
+  帧数随行数，压实阈值兜底）；overlay 单查扫描
+  成本随 overlay 条数（批量已分组）；多进程并发写、
+  杀进程崩溃实测、WAL sqlite 对照仍未验。

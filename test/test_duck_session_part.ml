@@ -249,8 +249,8 @@ let () =
                     ("msg9", "ses2"); ("msgKeep", "sesKeep");
                     ("msgBig", "sesKeep") ] ();
       exercise "duck" db2;
-      (* over-bound: 1MiB cell bound, old rows kept *)
-      let big = String.make (1048576 + 1) 'x' in
+      (* over-bound: 16MiB cell bound (phase 35), old rows kept *)
+      let big = String.make (Duck_db.max_cell_bytes + 1) 'x' in
       check "duck put over-bound errors"
         (match
            Session_part_store.put db2

@@ -260,8 +260,8 @@ let () =
       ignore (Kv.set db2 "shared" (Json.String "v"));
       seed_parents db2 ~sessions:[ "ses1"; "ses2"; "sesKeep"; "sesF" ] ();
       exercise "duck" db2;
-      (* over-bound: 1MiB cell bound, old row kept *)
-      let big = String.make (1048576 + 1) 'x' in
+      (* over-bound: 16MiB cell bound (phase 35), old row kept *)
+      let big = String.make (Duck_db.max_cell_bytes + 1) 'x' in
       check "duck root_blob over-bound errors"
         (match
            Codemode_repl_store.session_commit db2

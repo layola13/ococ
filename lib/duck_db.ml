@@ -191,6 +191,28 @@
    writers use [Buffer.add_int32_be]/[add_int64_be].
    See docs/DUCK-DB.md phase 34.
 
+   Phase 35: incremental-compile use.  (1) A non-empty
+   overlay no longer forces the full hash cache: single,
+   metadata and batch lookups probe the sorted segment and
+   merge the overlay (replaced / tombstoned / changed-key /
+   cold-inserted rows) into the probed entries, scanning
+   only the overlay itself.  (2) Journal auto-compaction:
+   [save] rewrites the snapshot once accumulated journal
+   frames or bytes reach configurable thresholds
+   (defaults 1024 frames / 8 MiB, plus the older
+   journal-outgrows-snapshot rule), instead of letting
+   replay frames accumulate without bound.  (3) Change
+   detection: [sync_rows] (full desired set) and
+   [upsert_changed_rows] (candidate subset) compare
+   lane64 row hashes -- from the covering index entry
+   checksum on a cold table, no row fetch for unchanged
+   rows -- write only added/modified/deleted rows, and
+   return the change set.  (4) The text cell bound widens
+   1 MiB -> 16 MiB so a large section fits one cell; every
+   bound check reads the same constant, and the batch
+   span-coalescing fetch now admits a single row larger
+   than its span cap.  See docs/DUCK-DB.md phase 35.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -428,6 +450,13 @@ type db = {
   mutable journal : journal_op list;
   mutable journal_bytes : int;
   mutable journal_overflow : bool;
+  (* phase 35: journal frames already appended past the
+     snapshot in the base file, and the auto-compaction
+     thresholds [save] checks against the accumulated
+     (base + pending) journal; per-db, not persisted *)
+  mutable journal_base_frames : int;
+  mutable compact_max_frames : int;
+  mutable compact_max_bytes : int;
   mutable base_path : string option;
   mutable base_len : int;
   mutable snapshot_len : int;
@@ -473,13 +502,29 @@ type error = string
 let max_tables = 40
 let max_columns = 40
 let max_rows = 262144
-let max_cell_bytes = 1048576
+(* Phase 35: 1 MiB -> 16 MiB, so a large defgraph section
+   fits one cell.  Every encode/decode/meta/key bound check
+   reads this constant; over-bound cells still error
+   honestly, never truncate.  A single row may exceed the
+   4 MiB segment byte cap (segment grouping already allows
+   that) and the 8 MiB reused read buffer (oversized rows
+   allocate fresh). *)
+let max_cell_bytes = 16 * 1024 * 1024
+
+(* Phase 35 journal auto-compaction defaults: [save]
+   rewrites the snapshot once the accumulated journal
+   reaches either bound (see [set_journal_compaction]). *)
+let default_compact_max_frames = 1024
+let default_compact_max_bytes = 8 * 1024 * 1024
 let max_name_bytes = 63
 
 let open_db () =
   { tables = []; schema_version = current_schema_version;
     journal = []; journal_bytes = 0;
-    journal_overflow = false; base_path = None; base_len = 0;
+    journal_overflow = false; journal_base_frames = 0;
+    compact_max_frames = default_compact_max_frames;
+    compact_max_bytes = default_compact_max_bytes;
+    base_path = None; base_len = 0;
     snapshot_len = 0; base_torn = false; sm_index = None;
     change_seq = 0; changes = []; change_count = 0;
     changes_bytes = 0; changes_dropped_up_to = 0;
@@ -5690,7 +5735,10 @@ let deserialize_v2 data path =
           snapshot_len := !pos + 4 + n + 16;
           first := false
         end
-        else apply_op db payload;
+        else begin
+          apply_op db payload;
+          db.journal_base_frames <- db.journal_base_frames + 1
+        end;
         pos := !pos + 4 + n + 16
       end
     end
@@ -5941,6 +5989,7 @@ let deserialize_v34 format fd path file_size =
       else begin
         let payload = read_frame_at format fd !pos len in
         apply_op db payload;
+        db.journal_base_frames <- db.journal_base_frames + 1;
         pos := !pos + 4 + len + trailer
       end
     end
@@ -6889,12 +6938,166 @@ let index_cache db ki t col =
       | Unix.Unix_error (e, _, _) ->
           Error ("load: " ^ Unix.error_message e))
 
+
+(* Phase 35: merge the overlay into probed snapshot
+   entries for [key], instead of building the full hash
+   cache whenever the overlay is non-empty.  [changed_in]
+   is every replacement row whose key cell (at [col])
+   equals [key], sorted by snapshot offset; [inserted] is
+   the cold-inserted rows matching [key], insertion order.
+   A probed entry whose offset the overlay replaced keeps
+   its snapshot position with the replacement row (or
+   drops, when tombstoned or re-keyed away); a replacement
+   re-keyed *into* [key] merges in by offset (snapshot
+   offsets increase with insertion order, as do probed
+   entries for one key); cold-inserted rows sort after
+   snapshot rows, exactly as the hash-cache build ordered
+   them.  Cost is the probe plus the overlay scan that
+   produced [changed_in]/[inserted] -- never table size.
+   Overlay rows carry no covering metadata ([None]), so
+   metadata callers derive it from the row itself.
+   Raises [Corrupt] on an overlay row of the wrong width,
+   matching the hash-cache build. *)
+let overlay_merge_with t col key changed_in inserted snap_entries =
+  if not (overlay_nonempty t) then snap_entries
+  else begin
+    let snap_offsets = Hashtbl.create 16 in
+    List.iter
+      (fun (entry, _) ->
+        match entry with
+        | Snap_row (offset, _, _) ->
+            Hashtbl.replace snap_offsets offset ()
+        | Live_row _ | Overlay_row _ -> ())
+      snap_entries;
+    let changed_in =
+      List.filter
+        (fun (offset, _) -> not (Hashtbl.mem snap_offsets offset))
+        changed_in
+    in
+    let rec merge changed = function
+      | [] ->
+          List.map
+            (fun (offset, row) -> (Overlay_row (offset, row), None))
+            changed
+      | (entry, meta) :: rest ->
+          let offset_opt =
+            match entry with
+            | Snap_row (offset, _, _) -> Some offset
+            | Overlay_row (offset, _) -> Some offset
+            | Live_row _ -> None
+          in
+          let rec emit_before changed acc =
+            match (changed, offset_opt) with
+            | (offset, row) :: cs, Some here when offset < here ->
+                emit_before cs ((Overlay_row (offset, row), None) :: acc)
+            | _ -> (changed, List.rev acc)
+          in
+          let changed, before = emit_before changed [] in
+          let here =
+            match entry with
+            | Snap_row (offset, _, _) -> (
+                match Hashtbl.find_opt t.ov_replaced offset with
+                | Some (Some row) ->
+                    if List.length row <> List.length t.columns then
+                      raise (Corrupt "overlay row width mismatch")
+                    else if List.nth_opt row col = Some key then
+                      [ (Overlay_row (offset, row), None) ]
+                    else []
+                | Some None -> []
+                | None -> [ (entry, meta) ])
+            | Live_row _ | Overlay_row _ -> [ (entry, meta) ]
+          in
+          before @ here @ merge changed rest
+    in
+    merge changed_in snap_entries
+    @ List.map (fun row -> (Live_row row, None)) inserted
+  end
+
+(* Overlay rows matching [key] by scanning the overlay
+   (single-key path; the batch path groups once, below). *)
+let overlay_matches_scan t col key =
+  let changed_in = ref [] in
+  Hashtbl.iter
+    (fun offset replacement ->
+      match replacement with
+      | Some row ->
+          if List.length row <> List.length t.columns then
+            raise (Corrupt "overlay row width mismatch")
+          else if List.nth_opt row col = Some key then
+            changed_in := (offset, row) :: !changed_in
+      | None -> ())
+    t.ov_replaced;
+  let inserted =
+    List.filter
+      (fun row ->
+        if List.length row <> List.length t.columns then
+          raise (Corrupt "overlay row width mismatch")
+        else List.nth_opt row col = Some key)
+      (List.rev t.ov_inserted)
+  in
+  ( List.sort (fun (a, _) (b, _) -> compare a b) !changed_in,
+    inserted )
+
+(* Overlay rows grouped by key cell, built once per batch
+   lookup so a large batch over a non-empty overlay scans
+   the overlay once, not once per key. *)
+let overlay_grouped t col =
+  let changed = Hashtbl.create 64 in
+  Hashtbl.iter
+    (fun offset replacement ->
+      match replacement with
+      | Some row -> (
+          if List.length row <> List.length t.columns then
+            raise (Corrupt "overlay row width mismatch");
+          match List.nth_opt row col with
+          | Some key ->
+              let prev =
+                Option.value ~default:[] (Hashtbl.find_opt changed key)
+              in
+              Hashtbl.replace changed key ((offset, row) :: prev)
+          | None -> raise (Corrupt "overlay row width mismatch"))
+      | None -> ())
+    t.ov_replaced;
+  Hashtbl.iter
+    (fun key rows ->
+      Hashtbl.replace changed key
+        (List.sort (fun (a, _) (b, _) -> compare a b) rows))
+    changed;
+  let inserted = Hashtbl.create 64 in
+  List.iter
+    (fun row ->
+      if List.length row <> List.length t.columns then
+        raise (Corrupt "overlay row width mismatch");
+      match List.nth_opt row col with
+      | Some key ->
+          let prev =
+            Option.value ~default:[] (Hashtbl.find_opt inserted key)
+          in
+          Hashtbl.replace inserted key (row :: prev)
+      | None -> raise (Corrupt "overlay row width mismatch"))
+    (List.rev t.ov_inserted);
+  Hashtbl.iter
+    (fun key rows -> Hashtbl.replace inserted key (List.rev rows))
+    inserted;
+  (changed, inserted)
+
+(* Phase 35 introspection: is the full in-memory hash
+   cache built for this declared index?  Cold probe and
+   overlay-merged lookups leave it unbuilt. *)
+let index_cache_built db table column =
+  match find_index db table column with
+  | Some ki -> ki.ki_cache <> None
+  | None -> false
+
 (* Entries for one [key], insertion order.  Phase 28: a
    clean snapshot (no overlay, segment not stale) with a
    sorted 'Y' segment answers by directory + block binary
    search, decoding only matching entries -- the cold
    single-row lookup/update path never parses the whole
-   index.  Anything else (overlay read-your-writes, stale
+   index.  Phase 35: a non-empty overlay merges into the
+   probed entries ([overlay_merge_with]) on the same
+   path, so a cold update followed by a lookup still
+   never builds the hash cache.  Anything else (stale
    segment, phase-25 'X' segment, live table) goes through
    the full hash cache exactly as before; once that cache
    exists it is maintained entry by entry and wins. *)
@@ -6919,11 +7122,21 @@ let index_entries_meta_for_key ~want_meta db ki t col key =
           (index_cache db ki t col)
       in
       match (ki.ki_snap, db.base_path) with
-      | Some (offset, len), Some path
-        when (not t.snap_stale) && not (overlay_nonempty t) -> (
+      | Some (offset, len), Some path when not t.snap_stale -> (
           try
             match sorted_descriptor db ki path offset len with
-            | Some si -> Ok (sorted_probe ~want_meta db path offset si key)
+            | Some si ->
+                let probed =
+                  sorted_probe ~want_meta db path offset si key
+                in
+                let changed_in, inserted =
+                  if overlay_nonempty t then
+                    overlay_matches_scan t col key
+                  else ([], [])
+                in
+                Ok
+                  (overlay_merge_with t col key changed_in inserted
+                     probed)
             | None -> from_cache ()
           with
           | Corrupt msg -> Error ("corrupt db file: " ^ msg)
@@ -6945,16 +7158,17 @@ let index_entries_for_key db ki t col key =
    block cache.  Keys whose candidate range spans several
    blocks (duplicate keys across a boundary) and keys with
    no candidate block take the per-key [sorted_probe] path.
-   Returns [None] when the batch path does not apply (no
-   persisted sorted segment, overlay present, stale
+   Phase 35: a non-empty overlay merges into each key's
+   probed entries (grouped once for the batch).  Returns
+   [None] when the batch path does not apply (no
+   persisted sorted segment, stale
    snapshot, or a hash cache already built); the caller
    then probes per key exactly as before.  A corrupt block
    anywhere a key reaches fails the whole batch, matching
    single-key semantics. *)
-let batch_index_entries ~want_meta db ki t keys =
+let batch_index_entries ~want_meta db ki t col keys =
   match (ki.ki_cache, ki.ki_snap, db.base_path) with
-  | None, Some (offset, len), Some path
-    when (not t.snap_stale) && not (overlay_nonempty t) -> (
+  | None, Some (offset, len), Some path when not t.snap_stale -> (
       try
         match sorted_descriptor db ki path offset len with
         | None -> None
@@ -6999,6 +7213,23 @@ let batch_index_entries ~want_meta db ki t keys =
                   sorted_probe ~want_meta db path offset si
                     keys_arr.(i))
               !fallback;
+            if overlay_nonempty t then begin
+              let changed_tbl, inserted_tbl = overlay_grouped t col in
+              for i = 0 to n - 1 do
+                let key = keys_arr.(i) in
+                let changed_in =
+                  Option.value ~default:[]
+                    (Hashtbl.find_opt changed_tbl key)
+                in
+                let inserted =
+                  Option.value ~default:[]
+                    (Hashtbl.find_opt inserted_tbl key)
+                in
+                results.(i) <-
+                  overlay_merge_with t col key changed_in inserted
+                    results.(i)
+              done
+            end;
             Some (Ok (Array.to_list results))
       with
       | Corrupt msg -> Some (Error ("corrupt db file: " ^ msg))
@@ -7306,7 +7537,7 @@ let lookup_many_meta_by db table column keys =
           match ki with
           | Some ki -> (
               match
-                batch_index_entries ~want_meta:true db ki t keys
+                batch_index_entries ~want_meta:true db ki t col keys
               with
               | Some (Error _ as e) -> e
               | Some (Ok per_key) -> (
@@ -7372,7 +7603,7 @@ let lookup_many_by db table column keys =
                  to per-key probes off the clean sorted path *)
               let per_key_result =
                 match
-                  batch_index_entries ~want_meta:false db ki t keys
+                  batch_index_entries ~want_meta:false db ki t col keys
                 with
                 | Some (Ok per_key) ->
                     Ok (List.map (List.map fst) per_key)
@@ -7441,9 +7672,17 @@ let lookup_many_by db table column keys =
                           let span_end = ref (offset + len) in
                           let rec take acc = function
                             | ((o, l, _, _, _) :: rest) as all ->
+                                (* phase 35: the first row is
+                                   always taken, even when it
+                                   alone exceeds the span cap
+                                   (a >1 MiB section cell);
+                                   coalescing only bounds the
+                                   *additional* rows *)
                                 if
-                                  o - !span_end <= 8192
-                                  && o + l - offset <= 1024 * 1024
+                                  acc = []
+                                  || (o - !span_end <= 8192
+                                      && o + l - offset
+                                         <= 1024 * 1024)
                                 then begin
                                   if o + l > !span_end then
                                     span_end := o + l;
@@ -7458,7 +7697,9 @@ let lookup_many_by db table column keys =
                             | Some fd ->
                                 let span_len = !span_end - offset in
                                 let buf =
-                                  ensure_read_buf db span_len
+                                  if span_len <= read_buf_max then
+                                    ensure_read_buf db span_len
+                                  else Bytes.create span_len
                                 in
                                 read_exact_into_at fd offset buf
                                   span_len;
@@ -7825,6 +8066,351 @@ let delete_many_by_key db table key_column keys =
 let delete_by_key db table key_column key =
   delete_many_by_key db table key_column [ key ]
 
+
+(* ---- change detection: hash-compare sync (phase 35) ----
+
+   Incremental-compile write-back: the caller supplies
+   candidate rows (a full desired set for [sync_rows], a
+   subset for [upsert_changed_rows]); each candidate's
+   lane64 row hash is compared with the existing row's
+   hash, and only added / modified / deleted rows are
+   written (one keyed batch frame for updates, one for
+   deletes, one insert frame per added row), so an
+   unchanged row costs no journal bytes and no row fetch.
+   On a cold table with a current 'W'/'V' covering index
+   the existing hashes come from the index entries'
+   row checksums (the same lane64 over the same row
+   bytes) by scanning index blocks -- row bytes are never
+   read for unchanged rows, and the table is not
+   materialized; the overlay merges in exactly as in
+   lookup.  Older segments whose entry checksum is not
+   lane64 ('Z' FNV, 'Y'/'X' MD5 prefix) fall back to
+   fetching each existing row to hash it (correct, just
+   not fetch-free), as does a live table (rows in memory)
+   or a built hash cache.  The key column must carry a
+   declared index and be unique on both sides; duplicate
+   keys error before anything is written.  Hash equality
+   is treated as row equality: lane64 is a corruption
+   check, not a MAC, so this is sound for accidental
+   divergence (2^-64) and not against an adversary who
+   can craft colliding rows.  The three apply steps are
+   individually journal-atomic but not one transaction:
+   a failure part-way (e.g. an FK rejection on an added
+   row after deletes applied) leaves earlier steps
+   applied and returns [Error]; candidate shape, bounds
+   and duplicates are all validated before any write. *)
+
+type keyed_change_set = {
+  added_keys : cell list; (* candidate order *)
+  modified_keys : cell list; (* candidate order *)
+  deleted_keys : cell list; (* sorted by key *)
+  unchanged_count : int;
+}
+
+(* Lane64 over the serialized row bytes -- the same value
+   a 'W'/'V' index entry stores as its row checksum. *)
+let row_hash row =
+  let buf = Buffer.create 256 in
+  put_row buf row;
+  let bytes = Buffer.contents buf in
+  lane64_sub bytes 0 (String.length bytes)
+
+(* Decode every entry of one verified index block
+   (change-detection scan twin of [probe_block]). *)
+let decode_block_all_entries si blk view =
+  let bytes = view.bv_data in
+  let base = view.bv_start in
+  let limit = base + view.bv_len in
+  if view.bv_len < 4 then raise (Corrupt "index block truncated");
+  let count = u32_of_string bytes base in
+  let table_entry = if si.si_slim then 2 else 4 in
+  if count < 1 || 4 + (table_entry * count) > view.bv_len then
+    raise (Corrupt "index block entry count out of range");
+  ignore blk;
+  List.init count (fun i ->
+      let rel =
+        if si.si_slim then
+          (Char.code bytes.[base + 4 + (2 * i)] lsl 8)
+          lor Char.code bytes.[base + 5 + (2 * i)]
+        else u32_of_string bytes (base + 4 + (4 * i))
+      in
+      let pos = base + rel in
+      if pos < base || pos >= limit then
+        raise (Corrupt "index entry out of range");
+      let cur = { data = bytes; pos } in
+      let key = get_cell cur in
+      let p = cur.pos in
+      let row_offset, row_len, checksum, seq, p =
+        if si.si_slim then begin
+          if p + 4 > limit then raise (Corrupt "truncated");
+          let row_offset = u32_of_string bytes p in
+          let row_len, p = uvarint_at bytes (p + 4) limit in
+          if p + 8 > limit then raise (Corrupt "truncated");
+          let checksum = Lane64 (String.get_int64_be bytes p) in
+          (row_offset, row_len, checksum, 0, p + 8)
+        end
+        else begin
+          if p + 16 > limit then raise (Corrupt "truncated");
+          let hi32 = u32_of_string bytes p in
+          if hi32 > 0x1fffff then raise (Corrupt "offset overflow");
+          let row_offset = (hi32 lsl 32) lor u32_of_string bytes (p + 4) in
+          let row_len = u32_of_string bytes (p + 8) in
+          let checksum, p =
+            if si.si_covering then begin
+              if p + 20 > limit then raise (Corrupt "truncated");
+              let c = String.get_int64_be bytes (p + 12) in
+              ((if si.si_lane then Lane64 c else Fnv64 c), p + 20)
+            end
+            else (Md5_prefix (String.sub bytes (p + 12) 4), p + 16)
+          in
+          if p + 4 > limit then raise (Corrupt "truncated");
+          let seq = u32_of_string bytes p in
+          (row_offset, row_len, checksum, seq, p + 4)
+        end
+      in
+      let p =
+        if si.si_covering then
+          skip_meta_cells bytes p limit si.si_meta_cols
+        else p
+      in
+      if row_len < 1 || row_len > max_record_bytes then
+        raise (Corrupt "index row length out of range");
+      if (not si.si_slim) && seq >= si.si_n then
+        raise (Corrupt "index entry seq out of range");
+      if p > limit then raise (Corrupt "index entry out of range");
+      (key, Snap_row (row_offset, row_len, checksum)))
+
+let entry_hash db t col key = function
+  | Snap_row (_, _, Lane64 v) -> v
+  | entry -> row_hash (entry_row db t col key entry)
+
+(* Logical (key, row hash) for every existing row.
+   Raises [Corrupt] / [Unix_error]. *)
+let existing_key_hashes db ki t col =
+  match ki.ki_cache with
+  | Some cache ->
+      Hashtbl.fold
+        (fun key entry acc ->
+          (key, entry_hash db t col key entry) :: acc)
+        cache []
+  | None -> (
+      match (ki.ki_snap, db.base_path) with
+      | Some (offset, len), Some path when not t.snap_stale -> (
+          match sorted_descriptor db ki path offset len with
+          | Some si ->
+              let acc = ref [] in
+              Array.iteri
+                (fun bi blk ->
+                  let view =
+                    block_view_for_probe db path offset si bi
+                  in
+                  List.iter
+                    (fun (key, entry) ->
+                      match entry with
+                      | Snap_row (row_offset, _, _) -> (
+                          match
+                            Hashtbl.find_opt t.ov_replaced row_offset
+                          with
+                          | Some (Some row) -> (
+                              match List.nth_opt row col with
+                              | Some new_key ->
+                                  acc :=
+                                    (new_key, row_hash row) :: !acc
+                              | None ->
+                                  raise
+                                    (Corrupt
+                                       "overlay row width mismatch"))
+                          | Some None -> ()
+                          | None ->
+                              acc :=
+                                (key, entry_hash db t col key entry)
+                                :: !acc)
+                      | Live_row _ | Overlay_row _ ->
+                          acc :=
+                            (key, entry_hash db t col key entry)
+                            :: !acc)
+                    (decode_block_all_entries si blk view))
+                si.si_blocks;
+              List.iter
+                (fun row ->
+                  match List.nth_opt row col with
+                  | Some key -> acc := (key, row_hash row) :: !acc
+                  | None ->
+                      raise (Corrupt "overlay row width mismatch"))
+                t.ov_inserted;
+              !acc
+          | None -> (
+              match index_cache db ki t col with
+              | Ok cache ->
+                  Hashtbl.fold
+                    (fun key entry acc ->
+                      (key, entry_hash db t col key entry) :: acc)
+                    cache []
+              | Error msg -> raise (Corrupt msg)))
+      | _ -> (
+          match index_cache db ki t col with
+          | Ok cache ->
+              Hashtbl.fold
+                (fun key entry acc ->
+                  (key, entry_hash db t col key entry) :: acc)
+                cache []
+          | Error msg -> raise (Corrupt msg)))
+
+let sync_rows_gen db table key_column candidates ~full =
+  match find_table db table with
+  | None -> Error ("no such table: " ^ table)
+  | Some t -> (
+      match column_index t.columns key_column with
+      | None -> Error ("no such column: " ^ table ^ "." ^ key_column)
+      | Some col -> (
+          match find_index db table key_column with
+          | None ->
+              Error
+                ("no declared index on " ^ table ^ "." ^ key_column
+                 ^ " (create_index first; change detection never \
+                    scans rows)")
+          | Some ki -> (
+              (* validate candidates before any write *)
+              let cand_tbl =
+                Hashtbl.create (max 16 (List.length candidates * 2))
+              in
+              let rec validate = function
+                | [] -> Ok ()
+                | row :: rest ->
+                    if List.length row <> List.length t.columns then
+                      Error "sync_rows: column count mismatch"
+                    else
+                      match check_cells row with
+                      | Error _ as e -> e
+                      | Ok () -> (
+                          match List.nth_opt row col with
+                          | None -> Error "sync_rows: row too short"
+                          | Some key ->
+                              if Hashtbl.mem cand_tbl key then
+                                Error
+                                  ("sync_rows: duplicate candidate \
+                                    key on " ^ table)
+                              else begin
+                                Hashtbl.replace cand_tbl key row;
+                                validate rest
+                              end)
+              in
+              match validate candidates with
+              | Error _ as e -> e
+              | Ok () -> (
+                  try
+                    (* full set scans the index once; a subset
+                       probes only its candidate keys *)
+                    let existing =
+                      if full then existing_key_hashes db ki t col
+                      else
+                        List.concat_map
+                          (fun row ->
+                            let key =
+                              Option.get (List.nth_opt row col)
+                            in
+                            match
+                              index_entries_for_key db ki t col key
+                            with
+                            | Ok entries ->
+                                List.map
+                                  (fun entry ->
+                                    ( key,
+                                      entry_hash db t col key entry ))
+                                  entries
+                            | Error msg -> raise (Corrupt msg))
+                          candidates
+                    in
+                    let exist_tbl =
+                      Hashtbl.create (max 16 (List.length existing * 2))
+                    in
+                    List.iter
+                      (fun (key, hash) ->
+                        if Hashtbl.mem exist_tbl key then
+                          raise
+                            (Failure
+                               ("sync_rows: existing key is not \
+                                 unique on " ^ table));
+                        Hashtbl.replace exist_tbl key hash)
+                      existing;
+                    let added = ref [] in
+                    let modified = ref [] in
+                    let unchanged = ref 0 in
+                    List.iter
+                      (fun row ->
+                        let key =
+                          Option.get (List.nth_opt row col)
+                        in
+                        match Hashtbl.find_opt exist_tbl key with
+                        | None -> added := (key, row) :: !added
+                        | Some hash ->
+                            if hash = row_hash row then incr unchanged
+                            else modified := (key, row) :: !modified)
+                      candidates;
+                    let added = List.rev !added in
+                    let modified = List.rev !modified in
+                    let deleted =
+                      if not full then []
+                      else
+                        existing
+                        |> List.filter_map (fun (key, _) ->
+                               if Hashtbl.mem cand_tbl key then None
+                               else Some key)
+                        |> List.sort compare_cell
+                    in
+                    (* apply: deletes, updates, inserts *)
+                    let apply () =
+                      let step_delete =
+                        if deleted = [] then Ok ()
+                        else
+                          Result.map ignore
+                            (delete_many_by_key db table key_column
+                               deleted)
+                      in
+                      Result.bind step_delete (fun () ->
+                          let step_update =
+                            if modified = [] then Ok ()
+                            else
+                              Result.map ignore
+                                (update_many_by_key db table
+                                   key_column
+                                   (List.map
+                                      (fun (key, row) ->
+                                        (key, fun _ -> row))
+                                      modified))
+                          in
+                          Result.bind step_update (fun () ->
+                              let rec inserts = function
+                                | [] -> Ok ()
+                                | (_, row) :: rest ->
+                                    Result.bind (insert db table row)
+                                      (fun () -> inserts rest)
+                              in
+                              inserts added))
+                    in
+                    Result.map
+                      (fun () ->
+                        { added_keys = List.map fst added;
+                          modified_keys = List.map fst modified;
+                          deleted_keys = deleted;
+                          unchanged_count = !unchanged })
+                      (apply ())
+                  with
+                  | Failure msg -> Error msg
+                  | Corrupt msg -> Error ("corrupt db file: " ^ msg)
+                  | Unix.Unix_error (e, _, _) ->
+                      Error ("load: " ^ Unix.error_message e)))))
+
+(* Full desired set: rows absent from [candidates] are
+   deleted.  See the section comment above. *)
+let sync_rows db table key_column candidates =
+  sync_rows_gen db table key_column candidates ~full:true
+
+(* Candidate subset: rows absent from [candidates] are
+   left alone (never deleted). *)
+let upsert_changed_rows db table key_column candidates =
+  sync_rows_gen db table key_column candidates ~full:false
+
 (* Phase 27 introspection: overlay entries (replaced /
    tombstoned snapshot rows + cold-inserted rows) currently
    held for [name] without materializing it. *)
@@ -7924,6 +8510,7 @@ let save_snapshot db path =
     Unix.rename tmp path;
     (try Unix.chmod path 0o600 with Unix.Unix_error _ -> ());
     clear_journal db;
+    db.journal_base_frames <- 0;
     (* the file was replaced: the cached read fd and the
        snapshot mapping describe the old inode *)
     (match db.snap_fd with
@@ -7979,6 +8566,8 @@ let save_append db path =
         ignore (Unix.lseek fd db.base_len Unix.SEEK_SET);
         write_all fd frames;
         Unix.fsync fd);
+    db.journal_base_frames <-
+      db.journal_base_frames + List.length db.journal;
     clear_journal db;
     db.base_len <- db.base_len + String.length frames;
     db.base_torn <- false;
@@ -7986,6 +8575,36 @@ let save_append db path =
   with
   | Unix.Unix_error (e, _, _) -> Error ("save: " ^ Unix.error_message e)
   | Corrupt msg -> Error ("save: " ^ msg)
+
+(* Phase 35 journal auto-compaction.  Accumulated journal
+   = frames/bytes already appended past the snapshot in
+   the base file plus the pending in-memory journal
+   (pending bytes are the journal accounting estimate;
+   on-disk bytes are exact).  [save] rewrites the snapshot
+   once either threshold is reached, bounding replay work
+   after a restart; the older rule (journal outgrows the
+   snapshot and 64 KiB) still applies below the
+   thresholds.  Thresholds are per-db and not persisted:
+   set them after [load] to override the defaults
+   ([default_compact_max_frames] /
+   [default_compact_max_bytes]).  Compaction is the same
+   atomic snapshot rewrite as before; no data semantics
+   change, only when the rewrite happens. *)
+let journal_stats db =
+  ( db.journal_base_frames + List.length db.journal,
+    max 0 (db.base_len - db.snapshot_len) + db.journal_bytes )
+
+let set_journal_compaction db ~max_frames ~max_bytes =
+  if max_frames < 1 || max_bytes < 1 then
+    Error "journal compaction thresholds must be positive"
+  else begin
+    db.compact_max_frames <- max_frames;
+    db.compact_max_bytes <- max_bytes;
+    Ok ()
+  end
+
+let journal_compaction_thresholds db =
+  (db.compact_max_frames, db.compact_max_bytes)
 
 let save db path =
   let appendable =
@@ -8035,13 +8654,21 @@ let save db path =
           ("save: format upgrade rollback copy failed: " ^ msg
            ^ "; original file left untouched")
   end
-  else if db.journal = [] && not db.base_torn then Ok ()
-  else if
-    db.base_len - db.snapshot_len + db.journal_bytes > db.snapshot_len
-    && db.base_len - db.snapshot_len + db.journal_bytes
-       > compact_min_bytes
-  then save_snapshot db path
-  else save_append db path
+  else begin
+    let total_frames, total_bytes = journal_stats db in
+    let over_threshold =
+      total_frames >= db.compact_max_frames
+      || total_bytes >= db.compact_max_bytes
+    in
+    if db.journal = [] && not db.base_torn && not over_threshold
+    then Ok ()
+    else if
+      over_threshold
+      || (total_bytes > db.snapshot_len
+          && total_bytes > compact_min_bytes)
+    then save_snapshot db path
+    else save_append db path
+  end
 
 (* ---- schema migration (phase 21) ----
 
