@@ -443,4 +443,170 @@ let () =
     (types session = [ "user"; "assistant"; "assistant"; "idle" ]);
   check "D12 final once" (List.length (assistants session) = 2);
 
+  (* ===== slice B probes (muse 83564 / xiaomao 83567) =====
+     Ruling: no upstream opt-out spelling, so no opt-out; N waits
+     on the upstream source. Writable now: P2/P3/P5/P7/P8 pin
+     current behavior, P1 shape is parameterized on the expected
+     count and NOT called until N is ruled (calling it today
+     would fail by construction: None is still uncapped, and the
+     provider guard below is what keeps that failure bounded).
+     P4 (opt-out) is closed by the ruling: no spelling to pin.
+     P6 (steer reset) still needs a live-loop seam. *)
+
+  (* P1 shape: default cap terminates an always-tool provider at
+     exactly expected_n calls, last-step flag only on the final
+     call, refusal on that call, no continuation. The provider
+     self-errors past expected_n + 5 so a broken/absent cap ends
+     the probe in failure instead of hanging. *)
+  let _p1_default_cap_shape ~expected_n () =
+    let store, runner, requests =
+      make_runner (fun request ->
+          if request.Session_runner.step > expected_n + 5 then
+            Error "P1 provider guard: cap did not terminate"
+          else Ok tool_turn)
+    in
+    let session = new_session store in
+    check "P1 outcome" (prompt runner session "p1" = Session_runner.Succeeded);
+    let requests = List.rev !requests in
+    check "P1 provider calls" (List.length requests = expected_n);
+    check "P1 last-step flags"
+      (List.map (fun r -> r.Session_runner.last_step) requests
+      = List.init expected_n (fun i -> i = expected_n - 1));
+    (match List.rev (assistants session) with
+    | last :: _ -> (
+        match tool_parts last with
+        | [ (_id, _name, Message.Error { error; _ }) ] ->
+            check "P1 refusal message"
+              (error.Message.message = "Tools are disabled on the last step.")
+        | _ -> failwith "test_serve_slice_a: P1 final tool part")
+    | [] -> failwith "test_serve_slice_a: P1 assistants");
+    check "P1 idle succeeded" (idle_outcome session = ("succeeded", None))
+  in
+  (* Config decode helper for P2/P5/P8. *)
+  let config_of text =
+    match Json.parse text with
+    | Error error -> failwith (Json.error_to_string error)
+    | Ok value -> (
+        let normalized, _diagnostics = Config_load.normalize_legacy value in
+        match Config.decode normalized with
+        | Ok (config, _) -> config
+        | Error _ -> failwith "test_serve_slice_a: config decode")
+  in
+  let steps_of config =
+    match Option.bind config.Config.agents (List.assoc_opt "build") with
+    | Some agent -> agent.Config.steps
+    | None -> failwith "test_serve_slice_a: build agent missing"
+  in
+  (* P2: explicit cap wins -- steps decodes as-is, legacy maxSteps
+     alias normalizes to steps, steps beats maxSteps when both
+     are present. Runtime half is case3b (steps=2, two calls). *)
+  check "P2 steps decode"
+    (steps_of (config_of {|{"agents":{"build":{"steps":2}}}|}) = Some 2);
+  check "P2 maxSteps alias"
+    (steps_of (config_of {|{"agent":{"build":{"maxSteps":2}}}|}) = Some 2);
+  check "P2 steps beats maxSteps"
+    (steps_of (config_of {|{"agent":{"build":{"steps":2,"maxSteps":9}}}|})
+    = Some 2);
+  (* P3 boundary: steps=1 makes the first step the last (case3);
+     a text/stop turn under no cap is one call, not last-step,
+     with no max-steps prompt side effect in the request. *)
+  let store, runner, requests =
+    make_runner (fun _ -> Ok (text_turn "p3 done"))
+  in
+  let session = new_session store in
+  check "P3 outcome" (prompt runner session "p3" = Session_runner.Succeeded);
+  check "P3 one call" (List.length !requests = 1);
+  let request = List.hd !requests in
+  check "P3 not last step" (not request.Session_runner.last_step);
+  check "P3 no prompt side effect"
+    (List.map Message.type_name request.Session_runner.history = [ "user" ]);
+  check "P3 idle succeeded" (idle_outcome session = ("succeeded", None));
+  (* P5 wire: placement C keeps the wire clean -- unset steps is
+     omitted from agent JSON, set steps is emitted. *)
+  let wire_of config = Json.to_string (Config.info_to_json config) in
+  check "P5 unset omits steps"
+    (not
+       (contains
+          (wire_of (config_of {|{"agents":{"build":{"mode":"primary"}}}|}))
+          {|"steps"|}));
+  check "P5 set emits steps"
+    (contains
+       (wire_of (config_of {|{"agents":{"build":{"steps":2}}}|}))
+       {|"steps":2|});
+  (* P7: ends-turn tool still runs on the last step (steps=1
+     shortcut form): structured_output settles Completed under
+     last_step, ends_turn true, no continuation; an ordinary
+     tool on the same last step is refused. Settle-level probe:
+     the drain harness has no structured-output session seam. *)
+  let settle_last name input =
+    let context =
+      Tool_loop.make_context ~cwd:(make_dir ()) ~session_id:"ses_p7"
+        ~last_step:true ~ends_turn_tool:"structured_output"
+        ~structured_output:(fun _ -> Ok "recorded") ()
+    in
+    let turn =
+      match
+        Turn.complete
+          (Turn.fold
+             [
+               Turn.Tool_call
+                 {
+                   id = "call_p7";
+                   name;
+                   namespace = None;
+                   input;
+                   providerExecuted = None;
+                   native = None;
+                 };
+               Turn.Finish
+                 {
+                   finish =
+                     { reason = Turn.Tool_calls; detail = None; raw = None };
+                   usage = None;
+                   native = None;
+                 };
+             ])
+      with
+      | Ok turn -> turn
+      | Error message -> failwith message
+    in
+    Tool_loop.settle_turn context turn
+  in
+  let p7 = settle_last "structured_output" (Message.Object []) in
+  check "P7 ends turn" p7.Tool_loop.ends_turn;
+  check "P7 no continuation" (not p7.Tool_loop.needs_continuation);
+  (match p7.Tool_loop.settled with
+  | [ settled ] ->
+      check "P7 completed on last step"
+        (match settled.Tool_loop.outcome with
+        | Tool_loop.Completed _ -> true
+        | _ -> false)
+  | _ -> failwith "test_serve_slice_a: P7 settled count");
+  let p7_refused =
+    settle_last "read"
+      (Message.Object [ ("path", Message.String "hello.txt") ])
+  in
+  check "P7 ordinary tool not ends-turn" (not p7_refused.Tool_loop.ends_turn);
+  (match p7_refused.Tool_loop.settled with
+  | [ settled ] ->
+      check "P7 ordinary tool refused on last step"
+        (match settled.Tool_loop.outcome with
+        | Tool_loop.Failed error ->
+            error.message = "Tools are disabled on the last step."
+        | _ -> false)
+  | _ -> failwith "test_serve_slice_a: P7 refused settled count");
+  (* P8 merge: older steps survives a newer unset; newer set
+     steps wins. *)
+  let merged_steps older newer =
+    steps_of (Config.merge [ config_of older; config_of newer ])
+  in
+  check "P8 older survives newer unset"
+    (merged_steps {|{"agents":{"build":{"steps":5}}}|}
+       {|{"agents":{"build":{"mode":"primary"}}}|}
+    = Some 5);
+  check "P8 newer wins"
+    (merged_steps {|{"agents":{"build":{"steps":5}}}|}
+       {|{"agents":{"build":{"steps":9}}}|}
+    = Some 9);
+
   print_endline "test_serve_slice_a ok"
