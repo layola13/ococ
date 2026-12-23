@@ -206,6 +206,65 @@ let () =
   check "serve message list carries prompt"
     (contains listed.Http_server.body "ping slice a");
 
+  (* ===== web shell leg (muse 86496): GET /nope falls back to
+     the shell (cli services/web-ui.ts serveUI). Unknown
+     non-static paths serve index.html before API auth;
+     missing static assets 404 no-store; /api/* never becomes
+     the shell. ===== *)
+  let call_h method_ path headers ?password () =
+    let request : Http_server.request =
+      { method_; path; query = []; headers; body = "" }
+    in
+    Http_server.handle ?password
+      ~handler:(Server_handlers.handler ctx) request
+  in
+  let root = call "GET" "/" () in
+  check "web root status" (root.Http_server.status = 200);
+  let nope = call "GET" "/nope" () in
+  check "web nope status" (nope.Http_server.status = 200);
+  check "web nope is shell" (nope.Http_server.body = root.Http_server.body);
+  check "web nope content-type"
+    (List.assoc_opt "content-type" nope.Http_server.headers
+     = Some "text/html");
+  check "web nope cache-control"
+    (List.assoc_opt "cache-control" nope.Http_server.headers
+     = Some "no-cache");
+  check "web nope nosniff"
+    (List.assoc_opt "x-content-type-options" nope.Http_server.headers
+     = Some "nosniff");
+  check "web nope csp"
+    (List.mem_assoc "content-security-policy" nope.Http_server.headers);
+  let etag =
+    match List.assoc_opt "etag" nope.Http_server.headers with
+    | Some etag -> etag
+    | None -> failwith "test_serve_slice_a: web nope etag missing"
+  in
+  let cached = call_h "GET" "/nope" [ ("if-none-match", etag) ] () in
+  check "web nope etag 304"
+    (cached.Http_server.status = 304 && cached.Http_server.body = "");
+  let head = call "HEAD" "/nope" () in
+  check "web nope head"
+    (head.Http_server.status = 200 && head.Http_server.body = "");
+  let post = call "POST" "/nope" () in
+  check "web nope post 405" (post.Http_server.status = 405);
+  let asset = call "GET" "/assets/nope.js" () in
+  check "web missing asset 404"
+    (asset.Http_server.status = 404 && asset.Http_server.body = "");
+  check "web missing asset no-store"
+    (List.assoc_opt "cache-control" asset.Http_server.headers
+     = Some "no-store");
+  let api_nope = call "GET" "/api/nope" () in
+  check "web api nope not shell"
+    (api_nope.Http_server.status = 404
+     && api_nope.Http_server.body <> root.Http_server.body);
+  (* shell is served before API authentication; the API is not *)
+  let locked_nope = call_h "GET" "/nope" [] ~password:"secret" () in
+  check "web nope before auth"
+    (locked_nope.Http_server.status = 200
+     && locked_nope.Http_server.body = root.Http_server.body);
+  let locked_api = call_h "GET" "/api/nope" [] ~password:"secret" () in
+  check "web api nope locked" (locked_api.Http_server.status = 401);
+
   (* ===== case 1: single turn, no tool ===== *)
   let store, runner, requests =
     make_runner (fun _ -> Ok (text_turn "hello back"))
