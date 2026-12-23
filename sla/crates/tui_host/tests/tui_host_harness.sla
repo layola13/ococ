@@ -38,194 +38,7 @@ fn h_esc(s: Str) -> Str {
 fn main() {
     match th_getenv(th_s("TH_SEGMENT")) {
         Option::Some(seg) => {
-            if th_eq(seg, th_s("pxcache")) {
-                h_pxcache();
-                return;
-            };
-            if th_eq(seg, th_s("fuzzydbg")) {
-                h_fuzzydbg();
-                return;
-            };
-            if th_eq(seg, th_s("evmp")) {
-                h_evmp();
-                return;
-            };
-            if th_eq(seg, th_s("loccmd")) {
-                h_loccmd();
-                return;
-            };
-            if th_eq(seg, th_s("fmtfs")) {
-                h_fmtfs();
-                return;
-            };
-            if th_eq(seg, th_s("oauthpkg")) {
-                h_oauthpkg();
-                return;
-            };
-            if th_eq(seg, th_s("livecfg")) {
-                h_livecfg();
-                return;
-            };
-            if th_eq(seg, th_s("provcfg")) {
-                h_provcfg();
-                return;
-            };
-            if th_eq(seg, th_s("cfgauth")) {
-                h_cfgauth();
-                return;
-            };
-            if th_eq(seg, th_s("discws")) {
-                h_discws();
-                return;
-            };
-            if th_eq(seg, th_s("ximgturn")) {
-                h_ximgturn();
-                return;
-            };
-            if th_eq(seg, th_s("refcache")) {
-                h_refcache();
-                return;
-            };
-            if th_eq(seg, th_s("ximgturnb")) {
-                h_ximgturnb();
-                return;
-            };
-            if th_eq(seg, th_s("refcache")) {
-                h_refcache();
-                return;
-            };
-            if th_eq(seg, th_s("ximgturnc")) {
-                h_ximgturnc();
-                return;
-            };
-            if th_eq(seg, th_s("refcache")) {
-                h_refcache();
-                return;
-            };
-            if th_eq(seg, th_s("ximgturnd")) {
-                h_ximgturnd();
-                return;
-            };
-            if th_eq(seg, th_s("refcache")) {
-                h_refcache();
-                return;
-            };
-            if th_eq(seg, th_s("ximgturne")) {
-                h_ximgturne();
-                return;
-            };
-            if th_eq(seg, th_s("refcache")) {
-                h_refcache();
-                return;
-            };
-            if th_eq(seg, th_s("ximgturnf")) {
-                h_ximgturnf();
-                return;
-            };
-            if th_eq(seg, th_s("refcache")) {
-                h_refcache();
-                return;
-            };
-            if th_eq(seg, th_s("ximgturng")) {
-                h_ximgturng();
-                return;
-            };
-            if th_eq(seg, th_s("refcache")) {
-                h_refcache();
-                return;
-            };
-            if th_eq(seg, th_s("ximgturnh")) {
-                h_ximgturnh();
-                return;
-            };
-            if th_eq(seg, th_s("refcache")) {
-                h_refcache();
-                return;
-            };
-            if th_eq(seg, th_s("ximgturni")) {
-                h_ximgturni();
-                return;
-            };
-            if th_eq(seg, th_s("refcache")) {
-                h_refcache();
-                return;
-            };
-            if th_eq(seg, th_s("ximgturnj")) {
-                h_ximgturnj();
-                return;
-            };
-            if th_eq(seg, th_s("refcache")) {
-                h_refcache();
-                return;
-            };
-            if th_eq(seg, th_s("ximgturnk")) {
-                h_ximgturnk();
-                return;
-            };
-            if th_eq(seg, th_s("refcache")) {
-                h_refcache();
-                return;
-            };
-            if th_eq(seg, th_s("ximgturnl")) {
-                h_ximgturnl();
-                return;
-            };
-            if th_eq(seg, th_s("refcache")) {
-                h_refcache();
-                return;
-            };
-            if th_eq(seg, th_s("ximgturnm")) {
-                h_ximgturnm();
-                return;
-            };
-            if th_eq(seg, th_s("refcache")) {
-                h_refcache();
-                return;
-            };
-            if th_eq(seg, th_s("ximgturnn")) {
-                h_ximgturnn();
-                return;
-            };
-            if th_eq(seg, th_s("refcache")) {
-                h_refcache();
-                return;
-            };
-            if th_eq(seg, th_s("ximgturno")) {
-                h_ximgturno();
-                return;
-            };
-            if th_eq(seg, th_s("refcache")) {
-                h_refcache();
-                return;
-            };
-            if th_eq(seg, th_s("ximgturnp")) {
-                h_ximgturnp();
-                return;
-            };
-            if th_eq(seg, th_s("toolreq")) {
-                h_toolreq();
-                return;
-            };
-            if th_eq(seg, th_s("driveloop")) {
-                h_driveloop();
-                return;
-            };
-            if th_eq(seg, th_s("keyedit")) {
-                h_keyedit();
-                return;
-            };
-            if th_eq(seg, th_s("histwire")) {
-                h_histwire();
-                return;
-            };
-            if th_eq(seg, th_s("fuzzywire")) {
-                h_fuzzywire();
-                return;
-            };
-            if th_eq(seg, th_s("argvwire")) {
-                h_argvwire();
-                return;
-            };
+            if h_segment(seg) { return; };
         },
         Option::None => {},
     }
@@ -2475,6 +2288,7 @@ fn h_visual_screens() {
             h_histwire();
             h_fuzzywire();
             h_argvwire();
+            h_optwire();
         },
     }
 }
@@ -14379,4 +14193,354 @@ fn h_argvwire_3() {
     h_line("argvwire.argc_8", th_av_probe(th_s("[\"a0\",\"a1\",\"a2\",\"a3\",\"a4\",\"a5\",\"a6\",\"a7\"]"), 1, 1, 0));
     h_line("argvwire.argc_9", th_av_probe(th_s("[\"a0\",\"a1\",\"a2\",\"a3\",\"a4\",\"a5\",\"a6\",\"a7\",\"a8\"]"), 0, 2, 1));
     h_line("argvwire.argc_10", th_av_probe(th_s("[\"a0\",\"a1\",\"a2\",\"a3\",\"a4\",\"a5\",\"a6\",\"a7\",\"a8\",\"a9\"]"), 1, 0, 0));
+}
+
+fn h_segment(seg: Str) -> bool {
+            if th_eq(seg, th_s("pxcache")) {
+                h_pxcache();
+                return true;
+            };
+            if th_eq(seg, th_s("fuzzydbg")) {
+                h_fuzzydbg();
+                return true;
+            };
+            if th_eq(seg, th_s("evmp")) {
+                h_evmp();
+                return true;
+            };
+            if th_eq(seg, th_s("loccmd")) {
+                h_loccmd();
+                return true;
+            };
+            if th_eq(seg, th_s("fmtfs")) {
+                h_fmtfs();
+                return true;
+            };
+            if th_eq(seg, th_s("oauthpkg")) {
+                h_oauthpkg();
+                return true;
+            };
+            if th_eq(seg, th_s("livecfg")) {
+                h_livecfg();
+                return true;
+            };
+            if th_eq(seg, th_s("provcfg")) {
+                h_provcfg();
+                return true;
+            };
+            if th_eq(seg, th_s("cfgauth")) {
+                h_cfgauth();
+                return true;
+            };
+            if th_eq(seg, th_s("discws")) {
+                h_discws();
+                return true;
+            };
+            if th_eq(seg, th_s("ximgturn")) {
+                h_ximgturn();
+                return true;
+            };
+            if th_eq(seg, th_s("refcache")) {
+                h_refcache();
+                return true;
+            };
+            if th_eq(seg, th_s("ximgturnb")) {
+                h_ximgturnb();
+                return true;
+            };
+            if th_eq(seg, th_s("refcache")) {
+                h_refcache();
+                return true;
+            };
+            if th_eq(seg, th_s("ximgturnc")) {
+                h_ximgturnc();
+                return true;
+            };
+            if th_eq(seg, th_s("refcache")) {
+                h_refcache();
+                return true;
+            };
+            if th_eq(seg, th_s("ximgturnd")) {
+                h_ximgturnd();
+                return true;
+            };
+            if th_eq(seg, th_s("refcache")) {
+                h_refcache();
+                return true;
+            };
+            if th_eq(seg, th_s("ximgturne")) {
+                h_ximgturne();
+                return true;
+            };
+            if th_eq(seg, th_s("refcache")) {
+                h_refcache();
+                return true;
+            };
+            if th_eq(seg, th_s("ximgturnf")) {
+                h_ximgturnf();
+                return true;
+            };
+            if th_eq(seg, th_s("refcache")) {
+                h_refcache();
+                return true;
+            };
+            if th_eq(seg, th_s("ximgturng")) {
+                h_ximgturng();
+                return true;
+            };
+            if th_eq(seg, th_s("refcache")) {
+                h_refcache();
+                return true;
+            };
+            if th_eq(seg, th_s("ximgturnh")) {
+                h_ximgturnh();
+                return true;
+            };
+            if th_eq(seg, th_s("refcache")) {
+                h_refcache();
+                return true;
+            };
+            if th_eq(seg, th_s("ximgturni")) {
+                h_ximgturni();
+                return true;
+            };
+            if th_eq(seg, th_s("refcache")) {
+                h_refcache();
+                return true;
+            };
+            if th_eq(seg, th_s("ximgturnj")) {
+                h_ximgturnj();
+                return true;
+            };
+            if th_eq(seg, th_s("refcache")) {
+                h_refcache();
+                return true;
+            };
+            if th_eq(seg, th_s("ximgturnk")) {
+                h_ximgturnk();
+                return true;
+            };
+            if th_eq(seg, th_s("refcache")) {
+                h_refcache();
+                return true;
+            };
+            if th_eq(seg, th_s("ximgturnl")) {
+                h_ximgturnl();
+                return true;
+            };
+            if th_eq(seg, th_s("refcache")) {
+                h_refcache();
+                return true;
+            };
+            if th_eq(seg, th_s("ximgturnm")) {
+                h_ximgturnm();
+                return true;
+            };
+            if th_eq(seg, th_s("refcache")) {
+                h_refcache();
+                return true;
+            };
+            if th_eq(seg, th_s("ximgturnn")) {
+                h_ximgturnn();
+                return true;
+            };
+            if th_eq(seg, th_s("refcache")) {
+                h_refcache();
+                return true;
+            };
+            if th_eq(seg, th_s("ximgturno")) {
+                h_ximgturno();
+                return true;
+            };
+            if th_eq(seg, th_s("refcache")) {
+                h_refcache();
+                return true;
+            };
+            if th_eq(seg, th_s("ximgturnp")) {
+                h_ximgturnp();
+                return true;
+            };
+            if th_eq(seg, th_s("toolreq")) {
+                h_toolreq();
+                return true;
+            };
+            if th_eq(seg, th_s("driveloop")) {
+                h_driveloop();
+                return true;
+            };
+            if th_eq(seg, th_s("keyedit")) {
+                h_keyedit();
+                return true;
+            };
+            if th_eq(seg, th_s("histwire")) {
+                h_histwire();
+                return true;
+            };
+            if th_eq(seg, th_s("fuzzywire")) {
+                h_fuzzywire();
+                return true;
+            };
+            if th_eq(seg, th_s("argvwire")) {
+                h_argvwire();
+                return true;
+            };
+            if th_eq(seg, th_s("optwire")) {
+                h_optwire();
+                return true;
+            };
+    return false;
+}
+
+fn h_optwire() {
+    h_optwire_0();
+    h_optwire_1();
+    h_optwire_2();
+    h_optwire_3();
+    h_optwire_4();
+    h_optwire_5();
+    h_optwire_6();
+    h_optwire_7();
+}
+fn h_optwire_0() {
+    h_line("optwire.cmds_default", th_opt_probe(th_s("cmds|||1|1|0|0|0")));
+    h_line("optwire.cmds_goal_off", th_opt_probe(th_s("cmds|||0|1|0|0|0")));
+    h_line("optwire.cmds_no_session", th_opt_probe(th_s("cmds|||1|0|0|0|0")));
+    h_line("optwire.cmds_conditional_on", th_opt_probe(th_s("cmds|||1|1|1|1|1")));
+    h_line("optwire.cmds_server", th_opt_probe(th_s("cmds|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~||1|1|0|0|0")));
+    h_line("optwire.cmds_plugin", th_opt_probe(th_s("cmds||plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1|0|0|0")));
+    h_line("optwire.cmds_server_plugin", th_opt_probe(th_s("cmds|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1|0|0|0")));
+    h_line("optwire.cmds_server_dup_builtin", th_opt_probe(th_s("cmds|review~1~mine,init~1~mine2,review~1~again||1|1|0|0|0")));
+    h_line("optwire.cmds_plugin_long_alias_pad", th_opt_probe(th_s("cmds||p.x~go~averyverylongalias~1~Go~0|1|1|0|0|0")));
+    h_line("optwire.skills_inj", th_opt_probe(th_s("skills|alpha~1~Alpha skill,beta~0~,gamma~1~")));
+    h_line("optwire.skills_empty", th_opt_probe(th_s("skills|")));
+    h_line("optwire.refs_inj", th_opt_probe(th_s("refs|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0")));
+    h_line("optwire.refs_empty", th_opt_probe(th_s("refs|")));
+    h_line("optwire.agents_inj", th_opt_probe(th_s("agents|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent")));
+    h_line("optwire.agents_empty", th_opt_probe(th_s("agents|")));
+    h_line("optwire.files_inj", th_opt_probe(th_s("files|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1")));
+}
+fn h_optwire_1() {
+    h_line("optwire.files_empty", th_opt_probe(th_s("files|")));
+    h_line("optwire.alias_exact", th_opt_probe(th_s("alias|quit|/exit       |quit q")));
+    h_line("optwire.alias_prefix", th_opt_probe(th_s("alias|qu|/exit       |quit q")));
+    h_line("optwire.alias_q_exact", th_opt_probe(th_s("alias|q|/exit       |quit q")));
+    h_line("optwire.alias_display_prefix_none", th_opt_probe(th_s("alias|ex|/exit       |quit q")));
+    h_line("optwire.alias_display_exact_none", th_opt_probe(th_s("alias|exit|/exit       |quit q")));
+    h_line("optwire.alias_no_match", th_opt_probe(th_s("alias|zzz|/exit       |quit q")));
+    h_line("optwire.alias_order_exact_first", th_opt_probe(th_s("alias|ab|/cmd        |abc ab")));
+    h_line("optwire.alias_order_prefix_first", th_opt_probe(th_s("alias|ab|/cmd        |abc abd")));
+    h_line("optwire.alias_empty_aliases", th_opt_probe(th_s("alias|he|/help       |")));
+    h_line("optwire.alias_login", th_opt_probe(th_s("alias|login|/connect    |login auth")));
+    h_line("optwire.alias_log_prefix", th_opt_probe(th_s("alias|log|/connect    |login auth")));
+    h_line("optwire.alias_session", th_opt_probe(th_s("alias|session|/sessions   |resume continue session")));
+    h_line("optwire.fcmd_q", th_opt_probe(th_s("fcmd|q|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_qu", th_opt_probe(th_s("fcmd|qu|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_quit", th_opt_probe(th_s("fcmd|quit|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+}
+fn h_optwire_2() {
+    h_line("optwire.fcmd_mo", th_opt_probe(th_s("fcmd|mo|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_model", th_opt_probe(th_s("fcmd|model|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_models", th_opt_probe(th_s("fcmd|models|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_login", th_opt_probe(th_s("fcmd|login|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_auth", th_opt_probe(th_s("fcmd|auth|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_session", th_opt_probe(th_s("fcmd|session|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_resume", th_opt_probe(th_s("fcmd|resume|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_switch", th_opt_probe(th_s("fcmd|switch|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_switch_session", th_opt_probe(th_s("fcmd|switch session|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_goal", th_opt_probe(th_s("fcmd|goal|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_automation", th_opt_probe(th_s("fcmd|automation|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_review", th_opt_probe(th_s("fcmd|review|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_init", th_opt_probe(th_s("fcmd|init|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_btw", th_opt_probe(th_s("fcmd|btw|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_one_shot", th_opt_probe(th_s("fcmd|one-shot|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_manage", th_opt_probe(th_s("fcmd|manage|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+}
+fn h_optwire_3() {
+    h_line("optwire.fcmd_workspaces", th_opt_probe(th_s("fcmd|workspaces|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_x", th_opt_probe(th_s("fcmd|x|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_e", th_opt_probe(th_s("fcmd|e|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_s", th_opt_probe(th_s("fcmd|s|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_he", th_opt_probe(th_s("fcmd|he|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_help", th_opt_probe(th_s("fcmd|help|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_exit", th_opt_probe(th_s("fcmd|exit|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_agent", th_opt_probe(th_s("fcmd|agent|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_thinking", th_opt_probe(th_s("fcmd|thinking|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_web", th_opt_probe(th_s("fcmd|web|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_project", th_opt_probe(th_s("fcmd|project|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_cd", th_opt_probe(th_s("fcmd|cd|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_editor", th_opt_probe(th_s("fcmd|editor|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_compact", th_opt_probe(th_s("fcmd|compact|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_deploy", th_opt_probe(th_s("fcmd|deploy|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_ship", th_opt_probe(th_s("fcmd|ship|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+}
+fn h_optwire_4() {
+    h_line("optwire.fcmd_release", th_opt_probe(th_s("fcmd|release|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_note", th_opt_probe(th_s("fcmd|note|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_zzz", th_opt_probe(th_s("fcmd|zzz|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_mcp", th_opt_probe(th_s("fcmd|mcp|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_usage", th_opt_probe(th_s("fcmd|usage|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_variant", th_opt_probe(th_s("fcmd|variant|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_theme", th_opt_probe(th_s("fcmd|theme|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_new", th_opt_probe(th_s("fcmd|new|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_clear", th_opt_probe(th_s("fcmd|clear|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_open", th_opt_probe(th_s("fcmd|open|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_fork", th_opt_probe(th_s("fcmd|fork|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fcmd_undo", th_opt_probe(th_s("fcmd|undo|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1")));
+    h_line("optwire.fref_al", th_opt_probe(th_s("fref|al|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent")));
+    h_line("optwire.fref_alpha", th_opt_probe(th_s("fref|alpha|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent")));
+    h_line("optwire.fref_skill", th_opt_probe(th_s("fref|skill|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent")));
+    h_line("optwire.fref_do", th_opt_probe(th_s("fref|do|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent")));
+}
+fn h_optwire_5() {
+    h_line("optwire.fref_docs", th_opt_probe(th_s("fref|docs|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent")));
+    h_line("optwire.fref_ex", th_opt_probe(th_s("fref|ex|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent")));
+    h_line("optwire.fref_explore", th_opt_probe(th_s("fref|explore|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent")));
+    h_line("optwire.fref_scout", th_opt_probe(th_s("fref|scout|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent")));
+    h_line("optwire.fref_build", th_opt_probe(th_s("fref|build|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent")));
+    h_line("optwire.fref_plan", th_opt_probe(th_s("fref|plan|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent")));
+    h_line("optwire.fref_ghost", th_opt_probe(th_s("fref|ghost|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent")));
+    h_line("optwire.fref_secret", th_opt_probe(th_s("fref|secret|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent")));
+    h_line("optwire.fref_api", th_opt_probe(th_s("fref|api|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent")));
+    h_line("optwire.fref_be", th_opt_probe(th_s("fref|be|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent")));
+    h_line("optwire.fref_beta", th_opt_probe(th_s("fref|beta|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent")));
+    h_line("optwire.fref_ga", th_opt_probe(th_s("fref|ga|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent")));
+    h_line("optwire.fref_project", th_opt_probe(th_s("fref|project|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent")));
+    h_line("optwire.fref_hidden", th_opt_probe(th_s("fref|hidden|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent")));
+    h_line("optwire.fref_x", th_opt_probe(th_s("fref|x|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent")));
+    h_line("optwire.fref_a", th_opt_probe(th_s("fref|a|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent")));
+}
+fn h_optwire_6() {
+    h_line("optwire.fref_e", th_opt_probe(th_s("fref|e|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent")));
+    h_line("optwire.real_slash_empty", th_ow_script(th_s("opts|real;plain:/")));
+    h_line("optwire.real_slash_q", th_ow_script(th_s("opts|real;plain:/q")));
+    h_line("optwire.real_slash_qu_tab", th_ow_script(th_s("opts|real;plain:/qu;key:5:0:0")));
+    h_line("optwire.real_slash_quit_enter", th_ow_script(th_s("opts|real;plain:/quit;key:4:0:0")));
+    h_line("optwire.real_slash_mo", th_ow_script(th_s("opts|real;plain:/mo")));
+    h_line("optwire.real_slash_model_tab", th_ow_script(th_s("opts|real;plain:/model;key:5:0:0")));
+    h_line("optwire.real_slash_login", th_ow_script(th_s("opts|real;plain:/login;key:4:0:0")));
+    h_line("optwire.real_slash_switch", th_ow_script(th_s("opts|real;plain:/switch")));
+    h_line("optwire.real_slash_goal_args", th_ow_script(th_s("opts|real;plain:/goal;key:4:0:0;plain:ship it\\r")));
+    h_line("optwire.real_slash_cd_args", th_ow_script(th_s("opts|real;plain:/cd;key:4:0:0;plain:/tmp\\r")));
+    h_line("optwire.real_slash_help_run", th_ow_script(th_s("opts|real;plain:/help;key:4:0:0")));
+    h_line("optwire.real_slash_move_select", th_ow_script(th_s("opts|real;plain:/m;key:9:1:0;key:9:1:0;key:4:0:0")));
+    h_line("optwire.real_mention_empty", th_ow_script(th_s("opts|real;plain:@")));
+    h_line("optwire.real_mention_typed_empty", th_ow_script(th_s("opts|real;plain:@bu")));
+    h_line("optwire.real_fixture_restore", th_ow_script(th_s("opts|real;plain:/q;key:3:0:0;opts|fixture;plain:\\x7f\\x7f;plain:/mo")));
+}
+fn h_optwire_7() {
+    h_line("optwire.real_opts_empty", th_ow_script(th_s("opts|real;opts|empty;plain:/q")));
+    h_line("optwire.inj_slash_deploy", th_ow_script(th_s("opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:/deploy")));
+    h_line("optwire.inj_slash_ship_tab", th_ow_script(th_s("opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:/ship;key:5:0:0")));
+    h_line("optwire.inj_slash_note_queueable", th_ow_script(th_s("opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:/note;key:4:0:0")));
+    h_line("optwire.inj_slash_lint", th_ow_script(th_s("opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:/lint;key:4:0:0")));
+    h_line("optwire.inj_mention_empty", th_ow_script(th_s("opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:@")));
+    h_line("optwire.inj_mention_alpha", th_ow_script(th_s("opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:@al;key:4:0:0")));
+    h_line("optwire.inj_mention_explore", th_ow_script(th_s("opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:@ex;key:4:0:0")));
+    h_line("optwire.inj_mention_docs_exact", th_ow_script(th_s("opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:@docs;key:4:0:0")));
+    h_line("optwire.inj_mention_nested", th_ow_script(th_s("opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:@docs/")));
+    h_line("optwire.inj_mention_file", th_ow_script(th_s("opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:@sr;key:4:0:0")));
+    h_line("optwire.inj_mention_move", th_ow_script(th_s("opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:@;key:9:1:0;key:9:1:0;key:4:0:0")));
+    h_line("optwire.inj_flow_hist", th_ow_script(th_s("opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:first\\r;plain:/q;key:3:0:0;plain:\\x03;key:9:0:0;key:9:1:0")));
+    h_line("optwire.inj_slash_esc_tab", th_ow_script(th_s("opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:/qu;key:3:0:0;key:5:0:0")));
+    h_line("optwire.inj_backspace_rerank", th_ow_script(th_s("opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:/quit;plain:\\x7f\\x7f")));
 }

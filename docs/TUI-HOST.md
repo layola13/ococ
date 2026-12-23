@@ -1900,3 +1900,43 @@ keyedit + histwire + fuzzywire + argvwire segments
 (TH_SEGMENT, heap arena) and concatenates in oracle
 order. Pty --script argvwire preset added. Mini Kit
 untouched; AJ2 not executed; nothing added to 25027.
+
+Optwire wiring landed (TUI63, xiaomao 87639 candidate A,
+parent mainline cat-sla-overwrite b52ac680d649, cumulative
+460): segment optwire, tui_bin + tui_host orchestration
+only, no lib module re-ported. The th_hw fixture stand-in
+is replaced in bin by real option lists: commands mirror
+lib/tui_slash.ml completion_options (registry table with
+description ?? title, aliases, argument commands,
+session/conditional gates; plugin options; server
+options with builtin goal/automation/review/init dedup
+fold, queueable; display-sorted stable, padded to max+2
+including aliases), skills/references/agents/files
+builders mirror lib/tui_wiring.ml candidates_of (hidden
+references and hidden/primary mention agents dropped,
+reference is_directory, real file walk cap 2000 depth 8
+plus per-reference walks cap 500 prefix kind reference).
+ThAcOpt carries descriptions/has_desc/aliases
+(space-joined alias tokens): filter_options keys are
+target, description (command mode only) and aliases
+joined, matched_alias exact-then-prefix with the
+display-prefix None gate, prefix-or-alias score doubling,
+alias display rewrite padded to the original display
+length; the fuzzy core is Fuzzy.go multi-key (bitflags
+OR, per-key results, spaces partial best, combined bonus
+fold). Injected per item: skills/refs/agents/server/
+plugin inputs (spec in probe/script; empty in bin until
+their registry faces wire, plugin description carries
+description??title resolved), decoder event bytes/
+classes, first/last row facts, editor spawn/resume,
+submit poll/done settle, walk elapsed_ms (bin 0, cap and
+depth bound the walk, 2s deadline unenforced until clock
+wiring). Bin installs registry + builtin server commands
+and the real $PWD file walk. Validation is native only:
+oracle double-run + dump-sa + build-asm (SA_NO_INLINE=1)
++ as/ld segmented run 0 diff; run-file disabled. The
+whole-harness native run exhausts the static 256 MiB heap
+arena, so the runner executes the prior segments plus
+optwire (TH_SEGMENT) and concatenates in oracle order.
+Pty --script optwire preset added. Mini Kit untouched;
+AJ2 not executed; nothing added to 25027.

@@ -53230,7 +53230,8 @@ let () =
 module Hw61 = struct
   type opt = { display : string; value : string; kind : int;
     is_dir : bool; queueable : bool; takes_args : bool;
-    cmd_id : string }
+    cmd_id : string; description : string option;
+    aliases : string list }
   type hist = { mutable texts : string list;
     mutable modes : int list; mutable index : int;
     mutable draft_text : string; mutable draft_mode : int;
@@ -53251,7 +53252,28 @@ module Hw61 = struct
     mutable first_row : bool; mutable last_row : bool }
   let o display value kind is_dir queueable takes_args cmd_id =
     { display; value; kind; is_dir; queueable; takes_args;
-      cmd_id }
+      cmd_id; description = None; aliases = [] }
+  let has_prefix s p =
+    String.length s >= String.length p
+    && String.sub s 0 (String.length p) = p
+  let matched_alias query (x : opt) =
+    if has_prefix x.display ("/" ^ query) then None
+    else
+      match List.find_opt (fun a -> a = query) x.aliases with
+      | Some _ as found -> found
+      | None ->
+          List.find_opt (fun a -> has_prefix a query)
+            x.aliases
+  let alias_rewrite query (x : opt) =
+    match matched_alias query x with
+    | None -> x
+    | Some alias ->
+        let shown = "/" ^ alias in
+        { x with display =
+            shown
+            ^ String.make
+                (max 0 (String.length x.display
+                        - String.length shown)) ' ' }
   let fixture w =
     w.skills <- [o "@skill-a" "skill-a" 2 false false false ""];
     w.refs <- [o "@docs" "docs" 3 false false false "";
@@ -53450,7 +53472,8 @@ module Hw61 = struct
     if query = "" then List.map (List.nth commands) order
     else take 10 (List.filter_map (fun idx ->
       if idx >= 0 && idx < List.length commands
-        then Some (List.nth commands (List.nth order idx))
+        then Some (alias_rewrite query
+                     (List.nth commands (List.nth order idx)))
         else None) ranked)
   let has_prefix s p =
     String.length s >= String.length p
@@ -53529,7 +53552,9 @@ module Hw61 = struct
           List.iter (fun idx ->
             if List.length !out < 10 && idx >= 0
                 && idx < List.length non_file
-              then out := !out @ [List.nth non_file idx])
+              then out := !out
+                    @ [alias_rewrite query
+                         (List.nth non_file idx)])
             ranked_nonfile;
           List.iter (fun x ->
             if List.length !out < 10 then out := !out @ [x])
@@ -54039,11 +54064,194 @@ let () =
   line "histwire.sweep_rows11" (hw61_script "rows|1,1;plain:hello;key:9:3:0;key:9:0:0;key:9:1:0");
 ;;
 
+(* optwire (TUI63): oracle mirror of th_opt_* builders;
+   registry table generated from the same source as the
+   SLA table in gen.py. Injected inputs per item. *)
+module Ob63 = struct
+  let registry = [
+    ("sessions", "Switch session", ["resume"; "continue"; "session"], false, "app", "");
+    ("new", "New session", [], false, "app", "");
+    ("clear", "Clear session", [], false, "app", "");
+    ("open", "Open session or project", ["projects"; "project"], false, "app", "");
+    ("models", "Switch model", ["model"], false, "app", "");
+    ("agents", "Switch agent", ["agent"], false, "app", "");
+    ("usage", "View usage", [], false, "app", "");
+    ("mcps", "MCP servers", [], false, "app", "");
+    ("variants", "Switch model variant", ["thinking"; "effort"], false, "app", "");
+    ("connect", "Connect an integration", ["login"; "auth"], false, "app", "");
+    ("highlights", "Show release highlights", [], false, "app", "hl");
+    ("settings", "Open settings", [], false, "app", "");
+    ("status", "View status", [], false, "app", "");
+    ("update", "Update OpenCode", [], false, "app", "upd");
+    ("pair", "Pair device", ["web"], false, "app", "");
+    ("restart", "Restart service", [], false, "app", "rst");
+    ("reload", "Reload configuration", [], false, "app", "");
+    ("debug", "View debug info", [], false, "app", "");
+    ("themes", "Switch theme", ["theme"], false, "app", "");
+    ("help", "Help", [], false, "app", "");
+    ("exit", "Exit the app", ["quit"; "q"], false, "app", "");
+    ("cd", "Change working directory", [], true, "prompt", "");
+    ("editor", "Open editor", [], false, "prompt", "");
+    ("skills", "Skills", [], false, "prompt", "");
+    ("worktrees", "Manage workspaces", [], false, "prompt", "");
+    ("rename", "Rename session", [], true, "session", "");
+    ("timeline", "Jump to message", [], false, "session", "");
+    ("find", "Find in session", [], false, "session", "");
+    ("fork", "Fork session", [], false, "session", "");
+    ("compact", "Compact session", [], false, "session", "");
+    ("undo", "Undo previous message", [], false, "session", "");
+    ("redo", "Redo", [], false, "session", "");
+    ("copy", "Copy last assistant message", [], false, "session", "");
+    ("export", "Export session transcript", [], false, "session", "");
+    ("terminal", "New terminal", [], false, "session", "");
+    ("btw", "One-shot answer from the session's context without adding to the conversation", [], true, "feature", "");
+    ("diff", "Open diff viewer", [], false, "feature", "");
+    ("plugins", "Plugins", [], false, "feature", "");
+    ("stats", "Usage statistics", [], false, "feature", "");
+  ]
+  let entries spec = Ke60.split_esc spec ','
+  let field entry i =
+    match List.nth_opt (Ke60.split_esc entry '~') i with
+    | Some v -> Ke60.unesc v | None -> ""
+  let int_field entry i =
+    let s = field entry i in
+    if s = "" then 0 else int_of_string s
+  let om display value kind is_dir queueable takes_args
+      cmd_id description aliases : Hw61.opt =
+    { Hw61.display; value; kind; is_dir; queueable;
+      takes_args; cmd_id; description; aliases }
+  let skills spec =
+    List.map (fun e ->
+      let id = field e 0 in
+      om ("@" ^ id) id 2 false false false ""
+        (if int_field e 1 <> 0 then Some (field e 2)
+         else None) [])
+      (entries spec)
+  let refs spec =
+    List.filter_map (fun e ->
+      if int_field e 4 <> 0 then None
+      else begin
+        let name = field e 0 in
+        Some (om ("@" ^ name) name 3 true false false ""
+          (if int_field e 2 <> 0 then Some (field e 3)
+           else None) [])
+      end) (entries spec)
+  let agents spec =
+    List.filter_map (fun e ->
+      if int_field e 1 <> 0 || field e 2 = "primary"
+      then None
+      else begin
+        let id = field e 0 in
+        Some (om ("@" ^ id) id 1 false false false ""
+          None [])
+      end) (entries spec)
+  let files_inj spec =
+    List.map (fun e ->
+      let value = field e 0 in
+      om value value (int_field e 1) (int_field e 2 <> 0)
+        false false "" None [])
+      (entries spec)
+  let builtin_server goal_enabled =
+    (if goal_enabled then
+       [("goal",
+         "keep working until an objective is met [pause|resume|clear]")]
+     else [])
+    @ [("automation",
+        "create an automation, or list, pause, resume and delete this project's automations");
+       ("review",
+        "review changes [commit|branch|pr], defaults to uncommitted");
+       ("init", "guided AGENTS.md setup")]
+  let commands server_spec plugin_spec goal_enabled
+      in_session hl upd rst =
+    let enabled (name, _desc, _aliases, _args, ctx, cond) =
+      (ctx <> "session" || in_session)
+      && (match cond with
+          | "hl" -> hl | "upd" -> upd | "rst" -> rst
+          | _ -> true) in
+    let builtin =
+      List.filter enabled registry
+      |> List.map (fun (name, desc, aliases, args, _ctx,
+                        _cond) ->
+           om ("/" ^ name) name 4 false false args ""
+             (Some desc) aliases) in
+    let plugin_options =
+      List.map (fun e ->
+        let name = field e 1 in
+        om ("/" ^ name) name 4 false false
+          (int_field e 5 <> 0) (field e 0)
+          (if int_field e 3 <> 0 then Some (field e 4)
+           else None)
+          (Ke60.split_esc (field e 2) ' '))
+        (entries plugin_spec) in
+    let server0 =
+      List.map (fun e ->
+        (field e 0,
+         if int_field e 1 <> 0 then Some (field e 2)
+         else None))
+        (entries server_spec) in
+    let server =
+      List.fold_left (fun acc (name, desc) ->
+        if List.exists (fun (n, _) -> n = name) acc
+        then acc else (name, Some desc) :: acc)
+        server0 (builtin_server goal_enabled) in
+    let server_options =
+      List.map (fun (name, desc) ->
+        om ("/" ^ name) name 4 false true false "" desc [])
+        server in
+    let all =
+      List.stable_sort (fun a b ->
+        String.compare a.Hw61.display b.Hw61.display)
+        (builtin @ plugin_options @ server_options) in
+    let max_len =
+      List.fold_left (fun acc o ->
+        List.fold_left (fun acc alias ->
+          max acc (String.length alias + 1))
+          (max acc (String.length o.Hw61.display))
+          o.Hw61.aliases) 0 all in
+    List.map (fun o ->
+      { o with Hw61.display =
+          o.Hw61.display
+          ^ String.make
+              (max_len + 2 - String.length o.Hw61.display)
+              ' ' }) all
+  let set_lists w skills refs agents files commands =
+    w.Hw61.skills <- skills; w.Hw61.refs <- refs;
+    w.Hw61.agents <- agents; w.Hw61.files <- files;
+    w.Hw61.commands <- commands
+  let set_inj w skills_spec refs_spec agents_spec
+      files_spec server_spec plugin_spec goal_enabled
+      in_session =
+    set_lists w (skills skills_spec) (refs refs_spec)
+      (agents agents_spec) (files_inj files_spec)
+      (commands server_spec plugin_spec goal_enabled
+         in_session false false false)
+  let set_real w =
+    set_lists w [] [] [] []
+      (commands "" "" true true false false false)
+  let probe_list opts =
+    string_of_int (List.length opts)
+    ^ String.concat "" (List.map (fun o ->
+        ";" ^ Ke60.esc o.Hw61.display
+        ^ "~" ^ Ke60.esc o.Hw61.value
+        ^ "~" ^ string_of_int o.Hw61.kind
+        ^ "~" ^ (if o.Hw61.is_dir then "1" else "0")
+        ^ "~" ^ (if o.Hw61.queueable then "1" else "0")
+        ^ "~" ^ (if o.Hw61.takes_args then "1" else "0")
+        ^ "~" ^ Ke60.esc o.Hw61.cmd_id
+        ^ "~" ^ (match o.Hw61.description with
+                 | Some _ -> "1" | None -> "0")
+        ^ "~" ^ Ke60.esc (match o.Hw61.description with
+                           | Some d -> d | None -> "")
+        ^ "~" ^ Ke60.esc
+                  (String.concat " " o.Hw61.aliases))
+        opts)
+end
+
 (* fuzzywire (TUI62): oracle mirror of th_fw_script; ranked
    tables computed with the embedded real Fuzzy module via
    filter_options / rank_files mirrors of lib/tui_input.ml
-   (description/aliases keys empty, matched_alias None,
-   disclosed); hist/ac/edit/loop/session via Hw61/Ke60. *)
+   (description/aliases keys real since optwire TUI63);
+   hist/ac/edit/loop/session via Hw61/Ke60. *)
 module Fw62 = struct
   type st = { w : Hw61.hw; mutable fuzzy : bool }
   let trim_end s =
@@ -54062,11 +54270,14 @@ module Fw62 = struct
       let prefix = if mode = 1 then "/" else "@" in
       let search = Hw61.strip_line_range query in
       Fuzzy.go ~threshold ~limit:10
-        ~keys:(fun x -> [Some (target prefix x); None;
-                         Some ""])
+        ~keys:(fun x ->
+          [Some (target prefix x);
+           (if mode = 1 then x.Hw61.description else None);
+           Some (String.concat " " x.Hw61.aliases)])
         ~score_fn:(fun _scores combined index ->
           let x = List.nth opts index in
           if Hw61.has_prefix (target prefix x) (prefix ^ query)
+             || Hw61.matched_alias query x <> None
             then combined *. 2.0 else combined)
         search opts
     end
@@ -54226,13 +54437,17 @@ module Fw62 = struct
       key st l s ev (get 1) (get 2) (get 3)
     end else Ke60.event st.w.Hw61.ke l s ev
   let csv xs = String.concat "," (List.map string_of_int xs)
-  let trace st l s idx label =
+  let trace ow st l s idx label =
     Hw61.trace st.w l s idx label
     ^ ":" ^ csv st.w.Hw61.ranked_nonfile
     ^ "/" ^ csv st.w.Hw61.ranked_files
     ^ "/" ^ csv st.w.Hw61.ranked_cmds
     ^ ":" ^ (if st.fuzzy then "1" else "0")
-  let script spec =
+    ^ (if ow then ":" ^ String.concat ","
+          (List.map (fun x -> Ke60.esc x.Hw61.display)
+             st.w.Hw61.a.Hw61.opts)
+       else "")
+  let script_gen ow spec =
     let w = { Hw61.ke = { Ke60.e = { Ke60.text = "";
                       Ke60.cursor = 0; Ke60.anchor = -1;
                       Ke60.mode = 0; Ke60.undo = [];
@@ -54267,7 +54482,7 @@ module Fw62 = struct
     let s = { Ke60.phase = 0; Ke60.enters = 0;
               Ke60.restores = 0; Ke60.exit_code = -1 } in
     w.Hw61.ke.Ke60.mask1 <- Ke60.session_event s 0 0;
-    let traces = ref [trace st l s 0 "start"] in
+    let traces = ref [trace ow st l s 0 "start"] in
     let ops = Ke60.split_esc spec ';' in
     List.iteri (fun idx raw ->
       let label =
@@ -54309,12 +54524,67 @@ module Fw62 = struct
           Hw61.reset_masks w; Hw61.clear_opts w; "opts-empty"
         end else if raw = "opts|fixture" then begin
           Hw61.reset_masks w; Hw61.fixture w; "opts-fixture"
+        end else if raw = "opts|real" then begin
+          Hw61.reset_masks w; Ob63.set_real w; "opts-real"
+        end else if Ke60.starts raw "opts|inj|" then begin
+          Hw61.reset_masks w;
+          let f = Ke60.split_esc raw '|' in
+          let get i = match List.nth_opt f i with
+            | Some v -> Ke60.unesc v | None -> "" in
+          Ob63.set_inj w (get 2) (get 3) (get 4) (get 5)
+            (get 6) (get 7) (get 8 = "1") (get 9 = "1");
+          "opts-inj"
         end else event st l s (Ke60.unesc raw) in
-      traces := trace st l s (idx + 1) label :: !traces) ops;
+      traces := trace ow st l s (idx + 1) label
+        :: !traces) ops;
     String.concat ";" (List.rev !traces)
     ^ Printf.sprintf "#ops=%d" (List.length ops)
 end
-let fw62_script = Fw62.script
+let fw62_script = Fw62.script_gen false
+
+(* optwire (TUI63): probe + script mirrors. *)
+module Ow63 = struct
+  let probe_filter opts query mode =
+    let ranked = Fw62.filter_options mode query opts in
+    String.concat "," (List.map string_of_int ranked)
+    ^ ":" ^ String.concat "," (List.map (fun idx ->
+        Ke60.esc (Hw61.alias_rewrite query
+                    (List.nth opts idx)).Hw61.display)
+        ranked)
+  let probe spec =
+    let f = Ke60.split_esc spec '|' in
+    let get i = match List.nth_opt f i with
+      | Some v -> Ke60.unesc v | None -> "" in
+    let iget i = let s = get i in
+      if s = "" then 0 else int_of_string s in
+    match get 0 with
+    | "cmds" ->
+        Ob63.probe_list (Ob63.commands (get 1) (get 2)
+          (iget 3 <> 0) (iget 4 <> 0) (iget 5 <> 0)
+          (iget 6 <> 0) (iget 7 <> 0))
+    | "skills" -> Ob63.probe_list (Ob63.skills (get 1))
+    | "refs" -> Ob63.probe_list (Ob63.refs (get 1))
+    | "agents" -> Ob63.probe_list (Ob63.agents (get 1))
+    | "files" -> Ob63.probe_list (Ob63.files_inj (get 1))
+    | "alias" -> begin
+        let x = { Hw61.display = get 2; value = "";
+                  kind = 4; is_dir = false;
+                  queueable = false; takes_args = false;
+                  cmd_id = ""; description = None;
+                  aliases = Ke60.split_esc (get 3) ' ' } in
+        match Hw61.matched_alias (get 1) x with
+        | Some a -> a | None -> "-"
+      end
+    | "fcmd" ->
+        probe_filter (Ob63.commands (get 2) (get 3)
+          (iget 4 <> 0) (iget 5 <> 0) false false false)
+          (get 1) 1
+    | "fref" ->
+        probe_filter (Ob63.skills (get 2) @ Ob63.refs (get 3)
+          @ Ob63.agents (get 4)) (get 1) 0
+    | _ -> "?"
+  let script = Fw62.script_gen true
+end
 
 let () =
   line "fuzzywire.slash_q_m" (fw62_script "plain:/m");
@@ -54783,3 +55053,130 @@ let () =
   line "argvwire.argc_8" (av_probe "[\"a0\",\"a1\",\"a2\",\"a3\",\"a4\",\"a5\",\"a6\",\"a7\"]" 1 1 0);
   line "argvwire.argc_9" (av_probe "[\"a0\",\"a1\",\"a2\",\"a3\",\"a4\",\"a5\",\"a6\",\"a7\",\"a8\"]" 0 2 1);
   line "argvwire.argc_10" (av_probe "[\"a0\",\"a1\",\"a2\",\"a3\",\"a4\",\"a5\",\"a6\",\"a7\",\"a8\",\"a9\"]" 1 0 0);
+  line "optwire.cmds_default" (Ow63.probe "cmds|||1|1|0|0|0");
+  line "optwire.cmds_goal_off" (Ow63.probe "cmds|||0|1|0|0|0");
+  line "optwire.cmds_no_session" (Ow63.probe "cmds|||1|0|0|0|0");
+  line "optwire.cmds_conditional_on" (Ow63.probe "cmds|||1|1|1|1|1");
+  line "optwire.cmds_server" (Ow63.probe "cmds|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~||1|1|0|0|0");
+  line "optwire.cmds_plugin" (Ow63.probe "cmds||plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1|0|0|0");
+  line "optwire.cmds_server_plugin" (Ow63.probe "cmds|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1|0|0|0");
+  line "optwire.cmds_server_dup_builtin" (Ow63.probe "cmds|review~1~mine,init~1~mine2,review~1~again||1|1|0|0|0");
+  line "optwire.cmds_plugin_long_alias_pad" (Ow63.probe "cmds||p.x~go~averyverylongalias~1~Go~0|1|1|0|0|0");
+  line "optwire.skills_inj" (Ow63.probe "skills|alpha~1~Alpha skill,beta~0~,gamma~1~");
+  line "optwire.skills_empty" (Ow63.probe "skills|");
+  line "optwire.refs_inj" (Ow63.probe "refs|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0");
+  line "optwire.refs_empty" (Ow63.probe "refs|");
+  line "optwire.agents_inj" (Ow63.probe "agents|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent");
+  line "optwire.agents_empty" (Ow63.probe "agents|");
+  line "optwire.files_inj" (Ow63.probe "files|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1");
+  line "optwire.files_empty" (Ow63.probe "files|");
+  line "optwire.alias_exact" (Ow63.probe "alias|quit|/exit       |quit q");
+  line "optwire.alias_prefix" (Ow63.probe "alias|qu|/exit       |quit q");
+  line "optwire.alias_q_exact" (Ow63.probe "alias|q|/exit       |quit q");
+  line "optwire.alias_display_prefix_none" (Ow63.probe "alias|ex|/exit       |quit q");
+  line "optwire.alias_display_exact_none" (Ow63.probe "alias|exit|/exit       |quit q");
+  line "optwire.alias_no_match" (Ow63.probe "alias|zzz|/exit       |quit q");
+  line "optwire.alias_order_exact_first" (Ow63.probe "alias|ab|/cmd        |abc ab");
+  line "optwire.alias_order_prefix_first" (Ow63.probe "alias|ab|/cmd        |abc abd");
+  line "optwire.alias_empty_aliases" (Ow63.probe "alias|he|/help       |");
+  line "optwire.alias_login" (Ow63.probe "alias|login|/connect    |login auth");
+  line "optwire.alias_log_prefix" (Ow63.probe "alias|log|/connect    |login auth");
+  line "optwire.alias_session" (Ow63.probe "alias|session|/sessions   |resume continue session");
+  line "optwire.fcmd_q" (Ow63.probe "fcmd|q|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_qu" (Ow63.probe "fcmd|qu|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_quit" (Ow63.probe "fcmd|quit|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_mo" (Ow63.probe "fcmd|mo|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_model" (Ow63.probe "fcmd|model|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_models" (Ow63.probe "fcmd|models|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_login" (Ow63.probe "fcmd|login|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_auth" (Ow63.probe "fcmd|auth|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_session" (Ow63.probe "fcmd|session|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_resume" (Ow63.probe "fcmd|resume|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_switch" (Ow63.probe "fcmd|switch|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_switch_session" (Ow63.probe "fcmd|switch session|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_goal" (Ow63.probe "fcmd|goal|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_automation" (Ow63.probe "fcmd|automation|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_review" (Ow63.probe "fcmd|review|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_init" (Ow63.probe "fcmd|init|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_btw" (Ow63.probe "fcmd|btw|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_one_shot" (Ow63.probe "fcmd|one-shot|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_manage" (Ow63.probe "fcmd|manage|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_workspaces" (Ow63.probe "fcmd|workspaces|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_x" (Ow63.probe "fcmd|x|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_e" (Ow63.probe "fcmd|e|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_s" (Ow63.probe "fcmd|s|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_he" (Ow63.probe "fcmd|he|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_help" (Ow63.probe "fcmd|help|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_exit" (Ow63.probe "fcmd|exit|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_agent" (Ow63.probe "fcmd|agent|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_thinking" (Ow63.probe "fcmd|thinking|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_web" (Ow63.probe "fcmd|web|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_project" (Ow63.probe "fcmd|project|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_cd" (Ow63.probe "fcmd|cd|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_editor" (Ow63.probe "fcmd|editor|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_compact" (Ow63.probe "fcmd|compact|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_deploy" (Ow63.probe "fcmd|deploy|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_ship" (Ow63.probe "fcmd|ship|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_release" (Ow63.probe "fcmd|release|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_note" (Ow63.probe "fcmd|note|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_zzz" (Ow63.probe "fcmd|zzz|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_mcp" (Ow63.probe "fcmd|mcp|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_usage" (Ow63.probe "fcmd|usage|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_variant" (Ow63.probe "fcmd|variant|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_theme" (Ow63.probe "fcmd|theme|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_new" (Ow63.probe "fcmd|new|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_clear" (Ow63.probe "fcmd|clear|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_open" (Ow63.probe "fcmd|open|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_fork" (Ow63.probe "fcmd|fork|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fcmd_undo" (Ow63.probe "fcmd|undo|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1");
+  line "optwire.fref_al" (Ow63.probe "fref|al|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent");
+  line "optwire.fref_alpha" (Ow63.probe "fref|alpha|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent");
+  line "optwire.fref_skill" (Ow63.probe "fref|skill|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent");
+  line "optwire.fref_do" (Ow63.probe "fref|do|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent");
+  line "optwire.fref_docs" (Ow63.probe "fref|docs|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent");
+  line "optwire.fref_ex" (Ow63.probe "fref|ex|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent");
+  line "optwire.fref_explore" (Ow63.probe "fref|explore|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent");
+  line "optwire.fref_scout" (Ow63.probe "fref|scout|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent");
+  line "optwire.fref_build" (Ow63.probe "fref|build|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent");
+  line "optwire.fref_plan" (Ow63.probe "fref|plan|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent");
+  line "optwire.fref_ghost" (Ow63.probe "fref|ghost|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent");
+  line "optwire.fref_secret" (Ow63.probe "fref|secret|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent");
+  line "optwire.fref_api" (Ow63.probe "fref|api|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent");
+  line "optwire.fref_be" (Ow63.probe "fref|be|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent");
+  line "optwire.fref_beta" (Ow63.probe "fref|beta|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent");
+  line "optwire.fref_ga" (Ow63.probe "fref|ga|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent");
+  line "optwire.fref_project" (Ow63.probe "fref|project|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent");
+  line "optwire.fref_hidden" (Ow63.probe "fref|hidden|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent");
+  line "optwire.fref_x" (Ow63.probe "fref|x|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent");
+  line "optwire.fref_a" (Ow63.probe "fref|a|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent");
+  line "optwire.fref_e" (Ow63.probe "fref|e|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent");
+  line "optwire.real_slash_empty" (Ow63.script "opts|real;plain:/");
+  line "optwire.real_slash_q" (Ow63.script "opts|real;plain:/q");
+  line "optwire.real_slash_qu_tab" (Ow63.script "opts|real;plain:/qu;key:5:0:0");
+  line "optwire.real_slash_quit_enter" (Ow63.script "opts|real;plain:/quit;key:4:0:0");
+  line "optwire.real_slash_mo" (Ow63.script "opts|real;plain:/mo");
+  line "optwire.real_slash_model_tab" (Ow63.script "opts|real;plain:/model;key:5:0:0");
+  line "optwire.real_slash_login" (Ow63.script "opts|real;plain:/login;key:4:0:0");
+  line "optwire.real_slash_switch" (Ow63.script "opts|real;plain:/switch");
+  line "optwire.real_slash_goal_args" (Ow63.script "opts|real;plain:/goal;key:4:0:0;plain:ship it\\r");
+  line "optwire.real_slash_cd_args" (Ow63.script "opts|real;plain:/cd;key:4:0:0;plain:/tmp\\r");
+  line "optwire.real_slash_help_run" (Ow63.script "opts|real;plain:/help;key:4:0:0");
+  line "optwire.real_slash_move_select" (Ow63.script "opts|real;plain:/m;key:9:1:0;key:9:1:0;key:4:0:0");
+  line "optwire.real_mention_empty" (Ow63.script "opts|real;plain:@");
+  line "optwire.real_mention_typed_empty" (Ow63.script "opts|real;plain:@bu");
+  line "optwire.real_fixture_restore" (Ow63.script "opts|real;plain:/q;key:3:0:0;opts|fixture;plain:\\x7f\\x7f;plain:/mo");
+  line "optwire.real_opts_empty" (Ow63.script "opts|real;opts|empty;plain:/q");
+  line "optwire.inj_slash_deploy" (Ow63.script "opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:/deploy");
+  line "optwire.inj_slash_ship_tab" (Ow63.script "opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:/ship;key:5:0:0");
+  line "optwire.inj_slash_note_queueable" (Ow63.script "opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:/note;key:4:0:0");
+  line "optwire.inj_slash_lint" (Ow63.script "opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:/lint;key:4:0:0");
+  line "optwire.inj_mention_empty" (Ow63.script "opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:@");
+  line "optwire.inj_mention_alpha" (Ow63.script "opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:@al;key:4:0:0");
+  line "optwire.inj_mention_explore" (Ow63.script "opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:@ex;key:4:0:0");
+  line "optwire.inj_mention_docs_exact" (Ow63.script "opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:@docs;key:4:0:0");
+  line "optwire.inj_mention_nested" (Ow63.script "opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:@docs/");
+  line "optwire.inj_mention_file" (Ow63.script "opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:@sr;key:4:0:0");
+  line "optwire.inj_mention_move" (Ow63.script "opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:@;key:9:1:0;key:9:1:0;key:4:0:0");
+  line "optwire.inj_flow_hist" (Ow63.script "opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:first\\r;plain:/q;key:3:0:0;plain:\\x03;key:9:0:0;key:9:1:0");
+  line "optwire.inj_slash_esc_tab" (Ow63.script "opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:/qu;key:3:0:0;key:5:0:0");
+  line "optwire.inj_backspace_rerank" (Ow63.script "opts|inj|alpha~1~Alpha skill,beta~0~,gamma~1~|docs~\\/tmp\\/docs~1~Project docs~0,secret~\\/tmp\\/s~1~Hidden~1,api~\\/tmp\\/api~0~~0|build~0~primary,plan~0~primary,explore~0~subagent,general~0~all,ghost~1~subagent,scout~0~subagent|src\\/main.ml~0~0,README.md~0~0,src\\/~0~1,docs\\/guide.md~3~0,docs\\/api\\/~3~1|deploy~1~Deploy the app,goal~1~custom goal text,lint~0~|plug.one~deploy~ship release~1~Ship it~1,plug.two~note~~0~~0,plug.three~help~h~1~Plugin help~0|1|1;plain:/quit;plain:\\x7f\\x7f");

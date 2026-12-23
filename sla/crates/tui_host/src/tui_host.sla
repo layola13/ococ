@@ -3576,6 +3576,9 @@ struct ThAcOpt {
     queueable: Vec<i64>,
     takes_args: Vec<i64>,
     cmd_ids: Vec<Str>,
+    descriptions: Vec<Str>,
+    has_desc: Vec<i64>,
+    aliases: Vec<Str>,
     count: i64,
 }
 
@@ -3583,7 +3586,8 @@ fn th_ac_opt_new() -> ThAcOpt {
     return ThAcOpt {
         displays: Vec::new(), values: Vec::new(), kinds: Vec::new(),
         dirs: Vec::new(), queueable: Vec::new(), takes_args: Vec::new(),
-        cmd_ids: Vec::new(), count: 0,
+        cmd_ids: Vec::new(), descriptions: Vec::new(),
+        has_desc: Vec::new(), aliases: Vec::new(), count: 0,
     };
 }
 
@@ -3603,14 +3607,73 @@ fn th_ac_opt_add(o: &ThAcOpt, display: Str, value: Str, kind: i64,
     if takes_args { t = 1; };
     th_stack_set_i64(&o.takes_args, o.count, t);
     th_stack_set_str(&o.cmd_ids, o.count, cmd_id);
+    th_stack_set_str(&o.descriptions, o.count, th_s(""));
+    th_stack_set_i64(&o.has_desc, o.count, 0);
+    th_stack_set_str(&o.aliases, o.count, th_s(""));
     o.count = o.count + 1;
 }
 
+fn th_ac_opt_add_meta(o: &ThAcOpt, display: Str, value: Str,
+                      kind: i64, is_dir: bool, queueable: bool,
+                      takes_args: bool, cmd_id: Str,
+                      description: Str, has_desc: i64,
+                      aliases: Str) {
+    th_ac_opt_add(o, display, value, kind, is_dir, queueable,
+        takes_args, cmd_id);
+    o.descriptions[(o.count - 1) as u64] = description;
+    o.has_desc[(o.count - 1) as u64] = has_desc;
+    o.aliases[(o.count - 1) as u64] = aliases;
+}
+
 fn th_ac_opt_copy(dst: &ThAcOpt, src: &ThAcOpt, idx: i64) {
-    th_ac_opt_add(dst, src.displays[idx as u64], src.values[idx as u64],
-        src.kinds[idx as u64], src.dirs[idx as u64] != 0,
-        src.queueable[idx as u64] != 0, src.takes_args[idx as u64] != 0,
-        src.cmd_ids[idx as u64]);
+    th_ac_opt_add_meta(dst, src.displays[idx as u64],
+        src.values[idx as u64], src.kinds[idx as u64],
+        src.dirs[idx as u64] != 0,
+        src.queueable[idx as u64] != 0,
+        src.takes_args[idx as u64] != 0,
+        src.cmd_ids[idx as u64],
+        src.descriptions[idx as u64],
+        src.has_desc[idx as u64], src.aliases[idx as u64]);
+}
+
+// matched_alias (lib/tui_input.ml): display already
+// starting with "/"+query wins None; else exact alias,
+// else first alias starting with query. Aliases are
+// space-joined tokens; "" return is None (non-empty
+// query only reaches here from filter_options).
+fn th_matched_alias(query: Str, display: Str,
+                    aliases: Str) -> Str {
+    if th_has_prefix(display, th_cat(th_s("/"), query)) {
+        return th_s("");
+    };
+    let toks: Vec<Str> = th_dl_split(aliases, 32);
+    let i: u64 = 0;
+    while i < len(toks) {
+        if th_eq(toks[i], query) { return toks[i]; };
+        i = i + 1;
+    }
+    i = 0;
+    while i < len(toks) {
+        if th_has_prefix(toks[i], query) { return toks[i]; };
+        i = i + 1;
+    }
+    return th_s("");
+}
+
+// filter_options alias display rewrite: "/"+alias padded
+// with spaces to the original display length.
+fn th_alias_rewrite(display: Str, query: Str,
+                    aliases: Str) -> Str {
+    let alias: Str = th_matched_alias(query, display, aliases);
+    if alias.len == 0 { return display; };
+    let shown: Str = th_cat(th_s("/"), alias);
+    let out: Str = shown;
+    let k: i64 = shown.len as i64;
+    while k < display.len as i64 {
+        out = th_cat(out, th_s(" "));
+        k = k + 1;
+    }
+    return out;
 }
 
 struct ThMentions {
@@ -3874,7 +3937,12 @@ fn th_ac_command_options(commands: &ThAcOpt, query: Str,
     while i < len(ranked) as i64 && out.count < 10 {
         let idx: i64 = ranked[i as u64];
         if idx >= 0 && idx < commands.count {
-            th_ac_opt_copy(&out, commands, order[idx as u64]);
+            let src: i64 = order[idx as u64];
+            th_ac_opt_copy(&out, commands, src);
+            out.displays[(out.count - 1) as u64] =
+                th_alias_rewrite(
+                    commands.displays[src as u64], query,
+                    commands.aliases[src as u64]);
         };
         i = i + 1;
     }
@@ -3993,6 +4061,10 @@ fn th_ac_reference_options(query: Str, skills: &ThAcOpt,
         let idx: i64 = ranked_nonfile[i as u64];
         if idx >= 0 && idx < non_file.count {
             th_ac_opt_copy(&out, &non_file, idx);
+            out.displays[(out.count - 1) as u64] =
+                th_alias_rewrite(
+                    non_file.displays[idx as u64], query,
+                    non_file.aliases[idx as u64]);
         };
         i = i + 1;
     }
@@ -55457,11 +55529,10 @@ fn th_hw_script(spec: Str) -> Str {
 // indexes the display-sorted command list. Empty query:
 // ranked_nonfile/ranked_cmds stay empty (ac layer lists
 // all), ranked_files is the rank_files empty-base list.
-// Disclosed: ThAcOpt carries no description/aliases, so
-// those filter_options keys are empty and matched_alias
-// is always None (alias display rewrite never fires)
-// until the option-list face carries them; option lists
-// are the th_hw fixture stand-in; event bytes/classes,
+// Disclosed then, superseded by optwire (TUI63):
+// ThAcOpt carried no description/aliases and option
+// lists were the th_hw fixture stand-in; event
+// bytes/classes,
 // row facts, editor resume, submit settle injected as in
 // TUI61. Spec: ops ; esc via th_xt_unesc; decoder events
 // as histwire, plus resume|<text>, rows|<first>,<last>,
@@ -55488,12 +55559,13 @@ fn th_fw_target(display: Str, value: Str, prefix: Str) -> Str {
     return th_strip_line_range(th_fw_trim_end(base));
 }
 
-// Fuzzy.go assembly over single-key targets (the other
-// filter_options keys are empty/None, disclosed above):
-// bitflags gate, spaces partial/best, combined bonus,
+// Fuzzy.go assembly over stride keys per item (flat
+// keys vec, empty string is a None key; TUI63 multi-key:
+// bitflags OR over keys, per-key results, spaces partial
+// best across keys, combined bonus fold over results,
 // per-item score doubling, denormalize threshold, heap
-// limit + poll order (ties included).
-fn th_fw_go(search_text: Str, targets: &Vec<Str>,
+// limit + poll order ties included).
+fn th_fw_go(search_text: Str, keys: &Vec<Str>, stride: i64,
             doubles: &Vec<i64>, threshold: f64,
             limit: i64) -> Vec<i64> {
     let out_idx: Vec<i64> = Vec::new();
@@ -55504,88 +55576,137 @@ fn th_fw_go(search_text: Str, targets: &Vec<Str>,
     let nspaces: i64 = len(search.words) as i64;
     let partial: ThFzFloats = th_fz_floats_new(nspaces);
     let best: ThFzFloats = th_fz_floats_new(nspaces);
+    let results: ThFzFloats = th_fz_floats_new(stride);
+    let count: i64 = len(keys) as i64 / stride;
     let index: i64 = 0;
-    while index < len(targets) as i64 {
-        let key: Str = targets[index as u64];
-        if key.len > 0 {
-            let target: ThFzPrep = th_fz_prepare(key);
-            if search.bitflags & target.bitflags
-                    == search.bitflags {
-                let bi: i64 = 0;
+    while index < count {
+        let bitflags: i64 = 0;
+        let k: i64 = 0;
+        while k < stride {
+            let key: Str = keys[(index * stride + k) as u64];
+            if key.len > 0 {
+                let prep: ThFzPrep = th_fz_prepare(key);
+                bitflags = bitflags | prep.bitflags;
+            };
+            th_fz_floats_set(&results, k, th_fz_neg());
+            k = k + 1;
+        }
+        if search.bitflags & bitflags == search.bitflags {
+            let bi: i64 = 0;
+            while bi < nspaces {
+                th_fz_floats_set(&best, bi, th_fz_neg());
+                bi = bi + 1;
+            }
+            k = 0;
+            while k < stride {
+                let key: Str =
+                    keys[(index * stride + k) as u64];
+                if key.len > 0 {
+                    let target: ThFzPrep = th_fz_prepare(key);
+                    let result: ThFzF = th_fz_algorithm(
+                        search, target, false, search.space,
+                        &partial);
+                    if result.has {
+                        th_fz_floats_set(&results, k,
+                            th_fz_fdec(result));
+                        if search.space {
+                            bi = 0;
+                            while bi < nspaces {
+                                let pv: f64 =
+                                    th_fz_floats_get(&partial,
+                                        bi);
+                                let bv: f64 =
+                                    th_fz_floats_get(&best, bi);
+                                if pv > 0.0 - 1000.0
+                                        && bv > th_fz_neg() {
+                                    let tmp: f64 =
+                                        (bv + pv) / 4.0;
+                                    if tmp > bv {
+                                        th_fz_floats_set(&best,
+                                            bi, tmp);
+                                        bv = tmp;
+                                    };
+                                };
+                                if pv > bv {
+                                    th_fz_floats_set(&best, bi,
+                                        pv);
+                                };
+                                bi = bi + 1;
+                            }
+                        };
+                    };
+                };
+                k = k + 1;
+            }
+            let matched: bool = false;
+            if search.space {
+                matched = true;
+                bi = 0;
                 while bi < nspaces {
-                    th_fz_floats_set(&best, bi, th_fz_neg());
+                    if th_fz_floats_get(&best, bi)
+                            == th_fz_neg() {
+                        matched = false;
+                    };
                     bi = bi + 1;
                 }
-                let result: ThFzF = th_fz_algorithm(
-                    search, target, false, search.space,
-                    &partial);
-                if result.has && search.space {
-                    bi = 0;
-                    while bi < nspaces {
-                        let pv: f64 =
-                            th_fz_floats_get(&partial, bi);
-                        let bv: f64 =
-                            th_fz_floats_get(&best, bi);
-                        if pv > 0.0 - 1000.0
-                                && bv > th_fz_neg() {
-                            let tmp: f64 = (bv + pv) / 4.0;
-                            if tmp > bv {
-                                th_fz_floats_set(&best, bi, tmp);
-                                bv = tmp;
-                            };
-                        };
-                        if pv > bv {
-                            th_fz_floats_set(&best, bi, pv);
-                        };
-                        bi = bi + 1;
-                    }
-                };
-                let matched: bool = false;
+            } else {
+                k = 0;
+                while k < stride {
+                    if th_fz_floats_get(&results, k)
+                            != th_fz_neg() {
+                        matched = true;
+                    };
+                    k = k + 1;
+                }
+            };
+            if matched {
+                let combined: f64 = th_fz_neg();
                 if search.space {
-                    matched = true;
+                    combined = 0.0;
                     bi = 0;
                     while bi < nspaces {
-                        if th_fz_floats_get(&best, bi)
-                                == th_fz_neg() {
-                            matched = false;
-                        };
+                        combined = combined
+                            + th_fz_floats_get(&best, bi);
                         bi = bi + 1;
                     }
-                } else if result.has {
-                    matched = true;
+                } else {
+                    k = 0;
+                    while k < stride {
+                        let result: f64 =
+                            th_fz_floats_get(&results, k);
+                        let bonus: f64 = combined;
+                        if result > 0.0 - 1000.0
+                                && combined > th_fz_neg() {
+                            let tmp: f64 =
+                                (combined + result) / 4.0;
+                            if tmp > bonus { bonus = tmp; };
+                        };
+                        if result > bonus {
+                            combined = result;
+                        } else {
+                            combined = bonus;
+                        };
+                        k = k + 1;
+                    }
                 };
-                if matched {
-                    let combined: f64 = th_fz_neg();
-                    if search.space {
-                        combined = 0.0;
-                        bi = 0;
-                        while bi < nspaces {
-                            combined = combined
-                                + th_fz_floats_get(&best, bi);
-                            bi = bi + 1;
-                        }
-                    } else {
-                        combined = th_fz_fdec(result);
-                    };
-                    let total: f64 = th_fz_normalize(combined);
-                    if doubles[index as u64] != 0 {
-                        total = total * 2.0;
-                    };
-                    if total != 0.0 && total == total {
-                        let denorm: f64 =
-                            th_fz_denormalize(total);
-                        if denorm >= threshold_denorm {
-                            if heap.len < limit {
-                                th_fz_heap_add(&heap, denorm,
-                                    index);
-                            } else if limit > 0
-                                    && denorm
-                                        > th_fz_heap_score(
-                                            &heap, 0) {
-                                th_fz_heap_set(&heap, 0, denorm,
-                                    index);
-                                th_fz_heap_sift(&heap);
-                            };
+                let total: f64 = th_fz_normalize(combined);
+                if doubles[index as u64] != 0 {
+                    total = total * 2.0;
+                };
+                if total != 0.0 && total == total {
+                    let denorm: f64 =
+                        th_fz_denormalize(total);
+                    if denorm >= threshold_denorm {
+                        if heap.len < limit {
+                            th_fz_heap_add(&heap, denorm,
+                                index);
+                        } else if limit > 0
+                                && denorm
+                                    > th_fz_heap_score(
+                                        &heap, 0) {
+                            th_fz_heap_set(&heap, 0, denorm,
+                                index);
+                            th_fz_heap_sift(&heap);
                         };
                     };
                 };
@@ -55609,6 +55730,9 @@ fn th_fw_go(search_text: Str, targets: &Vec<Str>,
 
 // filter_options (mode 0 reference / 1 command): empty
 // query ranks nothing (ac layer lists all options).
+// Keys: target, description (command mode only, None
+// when has_desc is 0), aliases joined with a space;
+// prefix or matched_alias doubles the score (TUI63).
 fn th_fw_filter(opts: &ThAcOpt, query: Str,
                 mode: i64) -> Vec<i64> {
     let empty: Vec<i64> = Vec::new();
@@ -55621,20 +55745,31 @@ fn th_fw_filter(opts: &ThAcOpt, query: Str,
     };
     let search: Str = th_strip_line_range(query);
     let want: Str = th_cat(prefix, query);
-    let targets: Vec<Str> = Vec::new();
+    let keys: Vec<Str> = Vec::new();
     let doubles: Vec<i64> = Vec::new();
     let i: i64 = 0;
     while i < opts.count {
         let target: Str = th_fw_target(
             opts.displays[i as u64], opts.values[i as u64],
             prefix);
-        th_push_str(&targets, target);
+        th_push_str(&keys, target);
+        let desc: Str = th_s("");
+        if mode == 1 && opts.has_desc[i as u64] != 0 {
+            desc = opts.descriptions[i as u64];
+        };
+        th_push_str(&keys, desc);
+        th_push_str(&keys, opts.aliases[i as u64]);
         let dbl: i64 = 0;
         if th_has_prefix(target, want) { dbl = 1; };
+        if th_matched_alias(query, opts.displays[i as u64],
+                opts.aliases[i as u64]).len > 0 {
+            dbl = 1;
+        };
         th_push_i64(&doubles, dbl);
         i = i + 1;
     }
-    return th_fw_go(search, &targets, &doubles, threshold, 10);
+    return th_fw_go(search, &keys, 3, &doubles, threshold,
+        10);
 }
 
 // rank_files: project files (kind != 3 reference) only.
@@ -55666,8 +55801,8 @@ fn th_fw_rank_files(files: &ThAcOpt, query: Str) -> Vec<i64> {
         th_push_i64(&doubles, 0);
         i = i + 1;
     }
-    let ranked: Vec<i64> = th_fw_go(base, &targets, &doubles,
-        0.0, 20);
+    let ranked: Vec<i64> = th_fw_go(base, &targets, 1,
+        &doubles, 0.0, 20);
     i = 0;
     while i < len(ranked) as i64 {
         th_push_i64(&out, project[ranked[i as u64] as u64]);
@@ -55765,7 +55900,7 @@ fn th_fw_trace(h: &ThHw, loop: &ThLoop, session: &ThSession,
     return out;
 }
 
-fn th_fw_script(spec: Str) -> Str {
+fn th_fw_script_impl(spec: Str, ow: i64) -> Str {
     let h: ThHw = th_hw_new();
     h.fuzzy = 1;
     let loop: ThLoop = th_loop_new();
@@ -55775,7 +55910,8 @@ fn th_fw_script(spec: Str) -> Str {
     h.ke.mask1 = th_session_event(&session, 0, 0);
     let trace: Vec<Str> = Vec::new();
     th_push_str(&trace,
-        th_fw_trace(&h, &loop, &session, 0, th_s("start")));
+        th_ow_trace(&h, &loop, &session, 0, th_s("start"),
+            ow));
     let ops: Vec<Str> = th_dl_split(spec, 59);
     let oi: u64 = 0;
     while oi < len(ops) {
@@ -55832,18 +55968,42 @@ fn th_fw_script(spec: Str) -> Str {
             th_hw_reset_masks(&h);
             th_hw_fixture(&h);
             label = th_s("opts-fixture");
+        } else if th_eq(raw, th_s("opts|real")) {
+            th_hw_reset_masks(&h);
+            th_hw_opts_real(&h, th_s(""));
+            label = th_s("opts-real");
+        } else if raw.len >= 9
+                && th_eq(str_sub(raw, 0, 9),
+                    th_s("opts|inj|")) {
+            th_hw_reset_masks(&h);
+            let f: Vec<Str> = th_dl_split(raw, 124);
+            th_hw_opts_inj(&h, th_dl_f(&f, 2),
+                th_dl_f(&f, 3), th_dl_f(&f, 4),
+                th_dl_f(&f, 5), th_dl_f(&f, 6),
+                th_dl_f(&f, 7),
+                th_dl_int(th_dl_f(&f, 8)),
+                th_dl_int(th_dl_f(&f, 9)));
+            label = th_s("opts-inj");
         } else {
             label = th_hw_event(&h, &loop, &session,
                 th_xt_unesc(raw));
         };
-        th_push_str(&trace, th_fw_trace(&h, &loop, &session,
-            oi as i64 + 1, label));
+        th_push_str(&trace, th_ow_trace(&h, &loop, &session,
+            oi as i64 + 1, label, ow));
         oi = oi + 1;
     }
     let out: Str = th_lc_join(&trace, th_s(";"));
     out = th_cat(out, th_s("#ops="));
     out = th_cat(out, th_dl_i(len(ops) as i64));
     return out;
+}
+
+fn th_fw_script(spec: Str) -> Str {
+    return th_fw_script_impl(spec, 0);
+}
+
+fn th_ow_script(spec: Str) -> Str {
+    return th_fw_script_impl(spec, 1);
 }
 
 // ---------- argvwire (xiaomao 87354, proposal 87351) ----------
@@ -56103,5 +56263,511 @@ fn th_av_probe(json: Str, env_child: i64,
     out = th_cat(out, th_av_i(line_mode));
     out = th_cat(out, th_s(","));
     out = th_cat(out, th_av_i(th_main_route(argc)));
+    return out;
+}
+
+// ---------- optwire (TUI63, xiaomao 87639 candidate A) ----------
+// Real option lists replacing the th_hw fixture stand-in
+// in bin, plus ThAcOpt description/aliases. Commands
+// mirror lib/tui_slash.ml completion_options over the
+// registry table below (description ?? title, aliases,
+// argument commands, session/conditional gates) plus
+// plugin options and server options (builtin goal/
+// automation/review/init folded in with dedup, queueable),
+// all display-sorted (stable) and padded to max+2 over
+// display and alias lengths. Skills/refs/agents/files
+// builders mirror lib/tui_wiring.ml candidates_of:
+// skills @id + description, references @name
+// is_directory hidden dropped, mention agents hidden /
+// primary dropped description None, files real walk
+// (th_file_candidates cap 2000) plus per-reference walks
+// (cap 500, prefix name/, kind reference). Injected per
+// item (spec fields |, entries ,, subfields ~, th_xt
+// esc): skill id~has~desc, ref name~path~has~desc~hidden,
+// agent id~hidden~mode, file value~kind~is_dir, server
+// name~has~desc, plugin id~name~aliases~has~desc~args
+// (plugin description carries description??title already
+// resolved). Bin installs commands + real $PWD file walk;
+// skills/refs/agents/server/plugin inputs are empty in
+// bin until their registry faces wire (not fixture).
+// Walk elapsed_ms injected (bin 0: cap/depth bound the
+// walk, 2s deadline unenforced until clock wiring).
+// Aliases are space-joined tokens in ThAcOpt.aliases
+// (slash alias names carry no space). filter_options
+// keys: target, description (command mode only),
+// aliases joined; matched_alias exact-then-prefix with
+// the display-prefix None gate; prefix or alias match
+// doubles; alias display rewrite pads to the original
+// display length. Spec ops: opts|real, opts|inj|skills|
+// refs|agents|files|server|plugin|goal|in_session.
+
+fn th_opt_reg(out: &ThAcOpt, name: string, desc: string,
+              aliases: string, takes_args: bool) {
+    th_ac_opt_add_meta(out, th_s(format("/{}", name)),
+        th_s(name), 4, false, false, takes_args, th_s(""),
+        th_s(desc), 1, th_s(aliases));
+}
+
+fn th_opt_registry_a(out: &ThAcOpt, in_session: i64,
+                     hl: i64, upd: i64, rst: i64) {
+    th_opt_reg(out, "sessions", "Switch session", "resume continue session", false);
+    th_opt_reg(out, "new", "New session", "", false);
+    th_opt_reg(out, "clear", "Clear session", "", false);
+    th_opt_reg(out, "open", "Open session or project", "projects project", false);
+    th_opt_reg(out, "models", "Switch model", "model", false);
+    th_opt_reg(out, "agents", "Switch agent", "agent", false);
+    th_opt_reg(out, "usage", "View usage", "", false);
+    th_opt_reg(out, "mcps", "MCP servers", "", false);
+    th_opt_reg(out, "variants", "Switch model variant", "thinking effort", false);
+    th_opt_reg(out, "connect", "Connect an integration", "login auth", false);
+    if hl != 0 { th_opt_reg(out, "highlights", "Show release highlights", "", false); };
+    th_opt_reg(out, "settings", "Open settings", "", false);
+    th_opt_reg(out, "status", "View status", "", false);
+    if upd != 0 { th_opt_reg(out, "update", "Update OpenCode", "", false); };
+    th_opt_reg(out, "pair", "Pair device", "web", false);
+    if rst != 0 { th_opt_reg(out, "restart", "Restart service", "", false); };
+    th_opt_reg(out, "reload", "Reload configuration", "", false);
+    th_opt_reg(out, "debug", "View debug info", "", false);
+    th_opt_reg(out, "themes", "Switch theme", "theme", false);
+    th_opt_reg(out, "help", "Help", "", false);
+}
+
+fn th_opt_registry_b(out: &ThAcOpt, in_session: i64,
+                     hl: i64, upd: i64, rst: i64) {
+    th_opt_reg(out, "exit", "Exit the app", "quit q", false);
+    th_opt_reg(out, "cd", "Change working directory", "", true);
+    th_opt_reg(out, "editor", "Open editor", "", false);
+    th_opt_reg(out, "skills", "Skills", "", false);
+    th_opt_reg(out, "worktrees", "Manage workspaces", "", false);
+    if in_session != 0 { th_opt_reg(out, "rename", "Rename session", "", true); };
+    if in_session != 0 { th_opt_reg(out, "timeline", "Jump to message", "", false); };
+    if in_session != 0 { th_opt_reg(out, "find", "Find in session", "", false); };
+    if in_session != 0 { th_opt_reg(out, "fork", "Fork session", "", false); };
+    if in_session != 0 { th_opt_reg(out, "compact", "Compact session", "", false); };
+    if in_session != 0 { th_opt_reg(out, "undo", "Undo previous message", "", false); };
+    if in_session != 0 { th_opt_reg(out, "redo", "Redo", "", false); };
+    if in_session != 0 { th_opt_reg(out, "copy", "Copy last assistant message", "", false); };
+    if in_session != 0 { th_opt_reg(out, "export", "Export session transcript", "", false); };
+    if in_session != 0 { th_opt_reg(out, "terminal", "New terminal", "", false); };
+    th_opt_reg(out, "btw", "One-shot answer from the session's context without adding to the conversation", "", true);
+    th_opt_reg(out, "diff", "Open diff viewer", "", false);
+    th_opt_reg(out, "plugins", "Plugins", "", false);
+    th_opt_reg(out, "stats", "Usage statistics", "", false);
+}
+
+fn th_opt_entries(spec: Str) -> Vec<Str> {
+    return th_dl_split(spec, 44);
+}
+
+fn th_opt_field(entry: Str, i: i64) -> Str {
+    let f: Vec<Str> = th_dl_split(entry, 126);
+    return th_dl_f(&f, i);
+}
+
+fn th_opt_skills(spec: Str) -> ThAcOpt {
+    let out: ThAcOpt = th_ac_opt_new();
+    let entries: Vec<Str> = th_opt_entries(spec);
+    let i: u64 = 0;
+    while i < len(entries) {
+        let id: Str = th_opt_field(entries[i], 0);
+        th_ac_opt_add_meta(&out, th_cat(th_s("@"), id), id, 2,
+            false, false, false, th_s(""),
+            th_opt_field(entries[i], 2),
+            th_dl_int(th_opt_field(entries[i], 1)), th_s(""));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn th_opt_refs(spec: Str) -> ThAcOpt {
+    let out: ThAcOpt = th_ac_opt_new();
+    let entries: Vec<Str> = th_opt_entries(spec);
+    let i: u64 = 0;
+    while i < len(entries) {
+        if th_dl_int(th_opt_field(entries[i], 4)) == 0 {
+            let name: Str = th_opt_field(entries[i], 0);
+            th_ac_opt_add_meta(&out, th_cat(th_s("@"), name),
+                name, 3, true, false, false, th_s(""),
+                th_opt_field(entries[i], 3),
+                th_dl_int(th_opt_field(entries[i], 2)),
+                th_s(""));
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn th_opt_agents(spec: Str) -> ThAcOpt {
+    let out: ThAcOpt = th_ac_opt_new();
+    let entries: Vec<Str> = th_opt_entries(spec);
+    let i: u64 = 0;
+    while i < len(entries) {
+        if th_dl_int(th_opt_field(entries[i], 1)) == 0
+                && th_eq(th_opt_field(entries[i], 2),
+                    th_s("primary")) == false {
+            let id: Str = th_opt_field(entries[i], 0);
+            th_ac_opt_add_meta(&out, th_cat(th_s("@"), id), id,
+                1, false, false, false, th_s(""), th_s(""), 0,
+                th_s(""));
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn th_opt_files_inj(spec: Str) -> ThAcOpt {
+    let out: ThAcOpt = th_ac_opt_new();
+    let entries: Vec<Str> = th_opt_entries(spec);
+    let i: u64 = 0;
+    while i < len(entries) {
+        let value: Str = th_opt_field(entries[i], 0);
+        th_ac_opt_add_meta(&out, value, value,
+            th_dl_int(th_opt_field(entries[i], 1)),
+            th_dl_int(th_opt_field(entries[i], 2)) != 0,
+            false, false, th_s(""), th_s(""), 0, th_s(""));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn th_opt_is_dir_value(value: Str) -> bool {
+    return value.len > 0
+        && str_byte(value, value.len - 1) == 47;
+}
+
+fn th_opt_files_real(directory: Str, refs_spec: Str,
+                     elapsed_ms: i64) -> ThAcOpt {
+    let out: ThAcOpt = th_ac_opt_new();
+    let vals: Vec<Str> = th_file_candidates(directory, 2000,
+        th_s(""), elapsed_ms);
+    let i: u64 = 0;
+    while i < len(vals) {
+        th_ac_opt_add_meta(&out, vals[i], vals[i], 0,
+            th_opt_is_dir_value(vals[i]), false, false,
+            th_s(""), th_s(""), 0, th_s(""));
+        i = i + 1;
+    }
+    let entries: Vec<Str> = th_opt_entries(refs_spec);
+    i = 0;
+    while i < len(entries) {
+        if th_dl_int(th_opt_field(entries[i], 4)) == 0 {
+            let prefix: Str = th_cat(
+                th_opt_field(entries[i], 0), th_s("/"));
+            let rvals: Vec<Str> = th_file_candidates(
+                th_opt_field(entries[i], 1), 500, prefix,
+                elapsed_ms);
+            let j: u64 = 0;
+            while j < len(rvals) {
+                th_ac_opt_add_meta(&out, rvals[j], rvals[j], 3,
+                    th_opt_is_dir_value(rvals[j]), false,
+                    false, th_s(""), th_s(""), 0, th_s(""));
+                j = j + 1;
+            }
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+// Server fold: acc starts as the injected server list;
+// builtin server commands fold in order, prepending when
+// the name is not already present (dedup), exactly the
+// List.fold_left in Tui_slash.completion_options.
+fn th_opt_commands(server_spec: Str, plugin_spec: Str,
+                   goal_enabled: i64, in_session: i64,
+                   hl: i64, upd: i64, rst: i64) -> ThAcOpt {
+    let out: ThAcOpt = th_ac_opt_new();
+    th_opt_registry_a(&out, in_session, hl, upd, rst);
+    th_opt_registry_b(&out, in_session, hl, upd, rst);
+    let plugins: Vec<Str> = th_opt_entries(plugin_spec);
+    let i: u64 = 0;
+    while i < len(plugins) {
+        let name: Str = th_opt_field(plugins[i], 1);
+        th_ac_opt_add_meta(&out, th_cat(th_s("/"), name), name,
+            4, false, false,
+            th_dl_int(th_opt_field(plugins[i], 5)) != 0,
+            th_opt_field(plugins[i], 0),
+            th_opt_field(plugins[i], 4),
+            th_dl_int(th_opt_field(plugins[i], 3)),
+            th_opt_field(plugins[i], 2));
+        i = i + 1;
+    }
+    let names: Vec<Str> = Vec::new();
+    let descs: Vec<Str> = Vec::new();
+    let has: Vec<i64> = Vec::new();
+    let servers: Vec<Str> = th_opt_entries(server_spec);
+    i = 0;
+    while i < len(servers) {
+        th_push_str(&names, th_opt_field(servers[i], 0));
+        th_push_str(&descs, th_opt_field(servers[i], 2));
+        th_push_i64(&has,
+            th_dl_int(th_opt_field(servers[i], 1)));
+        i = i + 1;
+    }
+    let bn: Vec<Str> = Vec::new();
+    let bd: Vec<Str> = Vec::new();
+    if goal_enabled != 0 {
+        th_push_str(&bn, th_s("goal"));
+        th_push_str(&bd, th_s(
+            "keep working until an objective is met [pause|resume|clear]"));
+    };
+    th_push_str(&bn, th_s("automation"));
+    th_push_str(&bd, th_s(
+        "create an automation, or list, pause, resume and delete this project's automations"));
+    th_push_str(&bn, th_s("review"));
+    th_push_str(&bd, th_s(
+        "review changes [commit|branch|pr], defaults to uncommitted"));
+    th_push_str(&bn, th_s("init"));
+    th_push_str(&bd, th_s("guided AGENTS.md setup"));
+    i = 0;
+    while i < len(bn) {
+        let exists: bool = false;
+        let j: u64 = 0;
+        while j < len(names) {
+            if th_eq(names[j], bn[i]) { exists = true; };
+            j = j + 1;
+        }
+        if exists == false {
+            let nn: Vec<Str> = Vec::new();
+            let nd: Vec<Str> = Vec::new();
+            let nh: Vec<i64> = Vec::new();
+            th_push_str(&nn, bn[i]);
+            th_push_str(&nd, bd[i]);
+            th_push_i64(&nh, 1);
+            j = 0;
+            while j < len(names) {
+                th_push_str(&nn, names[j]);
+                th_push_str(&nd, descs[j]);
+                th_push_i64(&nh, has[j]);
+                j = j + 1;
+            }
+            names = nn;
+            descs = nd;
+            has = nh;
+        };
+        i = i + 1;
+    }
+    i = 0;
+    while i < len(names) {
+        th_ac_opt_add_meta(&out,
+            th_cat(th_s("/"), names[i]), names[i], 4, false,
+            true, false, th_s(""), descs[i], has[i], th_s(""));
+        i = i + 1;
+    }
+    let order: Vec<i64> = th_ac_sorted_order(&out);
+    let sorted: ThAcOpt = th_ac_opt_new();
+    i = 0;
+    while i < len(order) {
+        th_ac_opt_copy(&sorted, &out, order[i]);
+        i = i + 1;
+    }
+    let max_len: i64 = 0;
+    i = 0;
+    while i < len(order) {
+        if sorted.displays[i].len as i64 > max_len {
+            max_len = sorted.displays[i].len as i64;
+        };
+        let toks: Vec<Str> = th_dl_split(sorted.aliases[i], 32);
+        let j: u64 = 0;
+        while j < len(toks) {
+            if toks[j].len as i64 + 1 > max_len {
+                max_len = toks[j].len as i64 + 1;
+            };
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    i = 0;
+    while i < len(order) {
+        let pad: i64 = max_len + 2
+            - sorted.displays[i].len as i64;
+        let k: i64 = 0;
+        while k < pad {
+            sorted.displays[i] = th_cat(sorted.displays[i],
+                th_s(" "));
+            k = k + 1;
+        }
+        i = i + 1;
+    }
+    return sorted;
+}
+
+fn th_hw_set_lists(h: &ThHw, skills: &ThAcOpt, refs: &ThAcOpt,
+                   agents: &ThAcOpt, files: &ThAcOpt,
+                   commands: &ThAcOpt) {
+    h.opts = th_ac_opt_new();
+    let i: i64 = 0;
+    while i < skills.count {
+        th_ac_opt_copy(&h.opts, skills, i); i = i + 1;
+    }
+    i = 0;
+    while i < refs.count {
+        th_ac_opt_copy(&h.opts, refs, i); i = i + 1;
+    }
+    i = 0;
+    while i < agents.count {
+        th_ac_opt_copy(&h.opts, agents, i); i = i + 1;
+    }
+    i = 0;
+    while i < files.count {
+        th_ac_opt_copy(&h.opts, files, i); i = i + 1;
+    }
+    i = 0;
+    while i < commands.count {
+        th_ac_opt_copy(&h.opts, commands, i); i = i + 1;
+    }
+    h.n_skills = skills.count;
+    h.n_refs = refs.count;
+    h.n_agents = agents.count;
+    h.n_files = files.count;
+    h.n_commands = commands.count;
+}
+
+fn th_hw_opts_inj(h: &ThHw, skills_spec: Str, refs_spec: Str,
+                  agents_spec: Str, files_spec: Str,
+                  server_spec: Str, plugin_spec: Str,
+                  goal_enabled: i64, in_session: i64) {
+    let skills: ThAcOpt = th_opt_skills(skills_spec);
+    let refs: ThAcOpt = th_opt_refs(refs_spec);
+    let agents: ThAcOpt = th_opt_agents(agents_spec);
+    let files: ThAcOpt = th_opt_files_inj(files_spec);
+    let commands: ThAcOpt = th_opt_commands(server_spec,
+        plugin_spec, goal_enabled, in_session, 0, 0, 0);
+    th_hw_set_lists(h, &skills, &refs, &agents, &files,
+        &commands);
+}
+
+// Bin real lists: registry + builtin server commands and
+// the real file walk; registry-face inputs empty (above).
+fn th_hw_opts_real(h: &ThHw, directory: Str) {
+    let skills: ThAcOpt = th_ac_opt_new();
+    let refs: ThAcOpt = th_ac_opt_new();
+    let agents: ThAcOpt = th_ac_opt_new();
+    let files: ThAcOpt = th_opt_files_real(directory,
+        th_s(""), 0);
+    let commands: ThAcOpt = th_opt_commands(th_s(""),
+        th_s(""), 1, 1, 0, 0, 0);
+    th_hw_set_lists(h, &skills, &refs, &agents, &files,
+        &commands);
+}
+
+fn th_opt_probe_list(opts: &ThAcOpt) -> Str {
+    let out: Str = th_dl_i(opts.count);
+    let i: i64 = 0;
+    while i < opts.count {
+        out = th_cat(out, th_s(";"));
+        out = th_cat(out, th_xt_esc(opts.displays[i as u64]));
+        out = th_cat(out, th_s("~"));
+        out = th_cat(out, th_xt_esc(opts.values[i as u64]));
+        out = th_cat(out, th_s("~"));
+        out = th_cat(out, th_dl_i(opts.kinds[i as u64]));
+        out = th_cat(out, th_s("~"));
+        out = th_cat(out, th_dl_i(opts.dirs[i as u64]));
+        out = th_cat(out, th_s("~"));
+        out = th_cat(out, th_dl_i(opts.queueable[i as u64]));
+        out = th_cat(out, th_s("~"));
+        out = th_cat(out, th_dl_i(opts.takes_args[i as u64]));
+        out = th_cat(out, th_s("~"));
+        out = th_cat(out, th_xt_esc(opts.cmd_ids[i as u64]));
+        out = th_cat(out, th_s("~"));
+        out = th_cat(out, th_dl_i(opts.has_desc[i as u64]));
+        out = th_cat(out, th_s("~"));
+        out = th_cat(out,
+            th_xt_esc(opts.descriptions[i as u64]));
+        out = th_cat(out, th_s("~"));
+        out = th_cat(out, th_xt_esc(opts.aliases[i as u64]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn th_opt_probe_filter(opts: &ThAcOpt, query: Str,
+                       mode: i64) -> Str {
+    let ranked: Vec<i64> = th_fw_filter(opts, query, mode);
+    let out: Str = th_fz_csv(&ranked);
+    out = th_cat(out, th_s(":"));
+    let i: u64 = 0;
+    while i < len(ranked) {
+        if i > 0 { out = th_cat(out, th_s(",")); };
+        let idx: i64 = ranked[i];
+        out = th_cat(out, th_xt_esc(th_alias_rewrite(
+            opts.displays[idx as u64], query,
+            opts.aliases[idx as u64])));
+        i = i + 1;
+    }
+    return out;
+}
+
+// Probe spec kinds: cmds|server|plugin|goal|insess|hl|
+// upd|rst, skills|spec, refs|spec, agents|spec,
+// files|spec, alias|query|display|aliases,
+// fcmd|query|server|plugin|goal|insess,
+// fref|query|skills|refs|agents.
+fn th_opt_probe(spec: Str) -> Str {
+    let f: Vec<Str> = th_dl_split(spec, 124);
+    let kind: Str = th_dl_f(&f, 0);
+    if th_eq(kind, th_s("cmds")) {
+        let cmds: ThAcOpt = th_opt_commands(th_dl_f(&f, 1),
+            th_dl_f(&f, 2), th_dl_int(th_dl_f(&f, 3)),
+            th_dl_int(th_dl_f(&f, 4)),
+            th_dl_int(th_dl_f(&f, 5)),
+            th_dl_int(th_dl_f(&f, 6)),
+            th_dl_int(th_dl_f(&f, 7)));
+        return th_opt_probe_list(&cmds);
+    };
+    if th_eq(kind, th_s("skills")) {
+        let opts: ThAcOpt = th_opt_skills(th_dl_f(&f, 1));
+        return th_opt_probe_list(&opts);
+    };
+    if th_eq(kind, th_s("refs")) {
+        let opts: ThAcOpt = th_opt_refs(th_dl_f(&f, 1));
+        return th_opt_probe_list(&opts);
+    };
+    if th_eq(kind, th_s("agents")) {
+        let opts: ThAcOpt = th_opt_agents(th_dl_f(&f, 1));
+        return th_opt_probe_list(&opts);
+    };
+    if th_eq(kind, th_s("files")) {
+        let opts: ThAcOpt = th_opt_files_inj(th_dl_f(&f, 1));
+        return th_opt_probe_list(&opts);
+    };
+    if th_eq(kind, th_s("alias")) {
+        let m: Str = th_matched_alias(th_dl_f(&f, 1),
+            th_dl_f(&f, 2), th_dl_f(&f, 3));
+        if m.len == 0 { return th_s("-"); };
+        return m;
+    };
+    if th_eq(kind, th_s("fcmd")) {
+        let cmds: ThAcOpt = th_opt_commands(th_dl_f(&f, 2),
+            th_dl_f(&f, 3), th_dl_int(th_dl_f(&f, 4)),
+            th_dl_int(th_dl_f(&f, 5)), 0, 0, 0);
+        return th_opt_probe_filter(&cmds, th_dl_f(&f, 1), 1);
+    };
+    if th_eq(kind, th_s("fref")) {
+        let skills: ThAcOpt = th_opt_skills(th_dl_f(&f, 2));
+        let refs: ThAcOpt = th_opt_refs(th_dl_f(&f, 3));
+        let agents: ThAcOpt = th_opt_agents(th_dl_f(&f, 4));
+        let non_file: ThAcOpt =
+            th_ac_concat3(&skills, &refs, &agents);
+        return th_opt_probe_filter(&non_file, th_dl_f(&f, 1),
+            0);
+    };
+    return th_s("?");
+}
+
+// Optwire trace: fuzzywire trace plus ac displays
+// (alias rewrite / padding visible).
+fn th_ow_trace(h: &ThHw, loop: &ThLoop, session: &ThSession,
+               idx: i64, label: Str, ow: i64) -> Str {
+    let out: Str = th_fw_trace(h, loop, session, idx, label);
+    if ow == 0 { return out; };
+    out = th_cat(out, th_s(":"));
+    let i: i64 = 0;
+    while i < h.ac.opts.count {
+        if i > 0 { out = th_cat(out, th_s(",")); };
+        out = th_cat(out,
+            th_xt_esc(h.ac.opts.displays[i as u64]));
+        i = i + 1;
+    }
     return out;
 }
