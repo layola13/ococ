@@ -1690,4 +1690,91 @@ let () =
      | "failed", Some error -> error.Message.type_ = "context-overflow"
      | _ -> false);
 
+  (* ===== D10b interrupt-in-wait differential (muse 86722) =====
+     Face boundary: the drain retry wait is one injected
+     sleep_ms call for the full scheduled delay
+     (Session_runner.call_provider); the interrupt flag is
+     only re-checked at the top of the next attempt, so an
+     interrupt raised during the wait does not cut the wait
+     short -- the full delay is recorded, then the loop
+     settles Interrupted without a second provider call.
+     (The live wait would cut at <=50ms; that timing face is
+     blocked-on-seam here, asserted only via the recorded
+     sleep, never wall clock.) Pin both sides, no product
+     change: (D10b) sleep_ms raises the interrupt ->
+     Interrupted, 1 call, one full-length recorded sleep
+     (first-retry base 2000ms jittered x[0.8,1.2]), interrupt
+     accepted exactly once, no assistant, idle interrupted
+     with no error, post-drain interrupt is a no-op.
+     (D10b-ctl) same script, sleep_ms only records -> the
+     retry proceeds: 2 calls, Succeeded, idle succeeded. *)
+  let make_wait_runner ~interrupt_in_wait provider =
+    let store = Session_store.create_store () in
+    let agents = Agent.registry_of [ Agent.default_info "build" ] in
+    let requests = ref [] in
+    let sleeps = ref [] in
+    let interrupt_results = ref [] in
+    let runner_ref = ref None in
+    let session_id_ref = ref "" in
+    let runner =
+      Session_runner.create ~store ~agents ~cwd:(make_dir ())
+        ~provider:(fun request ->
+          requests := request :: !requests;
+          provider request)
+        ~sleep_ms:(fun ms ->
+          sleeps := ms :: !sleeps;
+          if interrupt_in_wait then
+            match !runner_ref with
+            | Some runner ->
+                interrupt_results :=
+                  Session_runner.interrupt runner !session_id_ref
+                  :: !interrupt_results
+            | None -> ())
+        ()
+    in
+    runner_ref := Some runner;
+    (store, runner, requests, sleeps, interrupt_results, session_id_ref)
+  in
+  let calls = ref 0 in
+  let store, runner, requests, sleeps, interrupt_results, session_id_ref =
+    make_wait_runner ~interrupt_in_wait:true (fun _ ->
+        incr calls;
+        if !calls = 1 then Error (overflow_error ~retryable:true)
+        else Ok (text_turn "after wait"))
+  in
+  let session = new_session store in
+  session_id_ref := Session.id session;
+  check "D10b outcome"
+    (prompt runner session "d10b" = Session_runner.Interrupted);
+  check "D10b one call" (List.length !requests = 1);
+  check "D10b full delay recorded"
+    (match !sleeps with [ ms ] -> ms >= 1600 && ms <= 2400 | _ -> false);
+  check "D10b interrupt accepted once" (!interrupt_results = [ true ]);
+  check "D10b no assistant" (assistants session = []);
+  check "D10b history order" (types session = [ "user"; "idle" ]);
+  check "D10b idle interrupted"
+    (idle_outcome session = ("interrupted", None));
+  check "D10b post-drain interrupt no-op"
+    (not (Session_runner.interrupt runner (Session.id session)));
+  let calls = ref 0 in
+  let store, runner, requests, sleeps, _, session_id_ref =
+    make_wait_runner ~interrupt_in_wait:false (fun _ ->
+        incr calls;
+        if !calls = 1 then Error (overflow_error ~retryable:true)
+        else Ok (text_turn "after wait"))
+  in
+  let session = new_session store in
+  session_id_ref := Session.id session;
+  check "D10b-ctl outcome"
+    (prompt runner session "d10b-ctl" = Session_runner.Succeeded);
+  check "D10b-ctl two calls" (List.length !requests = 2);
+  check "D10b-ctl full delay recorded"
+    (match !sleeps with [ ms ] -> ms >= 1600 && ms <= 2400 | _ -> false);
+  check "D10b-ctl assistant text"
+    (match assistants session with
+     | [ assistant ] -> assistant_text assistant = "after wait"
+     | _ -> false);
+  check "D10b-ctl idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+
   print_endline "test_serve_slice_a ok"
