@@ -557,3 +557,21 @@
   600s oracle timeout exceeded (1090 cases),
   manual oracle legs double-run byte-identical,
   whole+object 0 diff (23494 lines, fn peak 4976).
+- AE12-S29 run/mini-shell: 24 cases (probed
+  first, ae12-evidence-s29/ incl. side
+  effects): run-hello/piped/file/session/
+  continue/json/empty-piped/file-missing/
+  server-standalone/fork-no-target/agent-bogus/
+  model-unavailable/no-route/no-route-json;
+  mini-tty-eof/ctrlc/exit/typed/demo/prompt/
+  session/continue/model/fork-missing.
+  Disclosed: mini interactive tty loop/frames/
+  keys/turns unmodeled (ENOTTY pre-loop face
+  only, honest partial); run remote/worktree/
+  seeded store/config-connected-paid model
+  success/opencode-explicit/agent overlays/
+  signals/successful turn unmodeled; sqrequest
+  searched dirs normalized $EXE both sides.
+  Oracle run1/run2 1 clog flake line; whole+
+  object 0 diff vs run2 (24117 lines, fn peak
+  4976), manual oracle legs, chunked assembly.

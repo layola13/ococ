@@ -7639,3 +7639,41 @@ headers. Credential-shaped values are all fake.
   (.L labels globalized, split_as.py in evidence)
   and ld-linked; script 600s oracle timeout
   exceeded, manual oracle legs.
+- AE12-S29 run/mini deterministic faces:
+  24 cases (probed first, ae12-evidence-s29/):
+  run hello/piped/file/session/continue/json/
+  empty-piped/file-missing/server-standalone/
+  fork-no-target/agent-bogus/model-unavailable/
+  no-route/no-route-json reach deps gate,
+  load_context discovery clog, validate,
+  prepare_message, file check, agent/model
+  routing, free-model sqrequest transport error
+  (searched exe dirs normalized to $EXE both
+  sides, venue-dependent); mini tty scripted
+  eof/ctrlc/exit/typed/demo/prompt/session/
+  continue/model/fork-missing reach deps gate,
+  load_context, session target, then ENOTTY
+  tcgetattr handler error (scripted tty flag,
+  real stdin fd not a tty).
+  Disclosed: mini interactive tty loop/frames/
+  keys/turns/permission/form/splash unmodeled
+  (honest partial); run remote --server,
+  worktree, seeded session store, config/
+  connected/paid model success, opencode/*
+  explicit model, agent config overlays,
+  signal handling, successful transport/turn
+  unmodeled; mini config/replay/model/agent/
+  prompt handling past session target and
+  real-tty behavior unmodeled.
+- Differential: cli harness 1114 cases (24 new),
+  24117 canonical lines, whole+object native
+  byte-identical 0 diff vs oracle run2; oracle
+  run1/run2 differ by 1 known discovery-probe
+  clog flake line (extra probe round, cf.
+  S15/S19), not claimed double-identical;
+  fn peak 4976 < 5000, heap
+  SA_HEAP_BYTES=1900000000. Oracle legs manual
+  (1500s timeout under parallel load, rerun
+  3600s; run2 interrupted by runtime restart
+  and rerun complete); chunked assembly
+  (split_as.py) as S28.

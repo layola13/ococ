@@ -1104,6 +1104,30 @@ let setups : (string * setup) list = [
   ("auth-login-answer-malformed", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("auth-login-answer-unknown", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("auth-login-env-present", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("ANTHROPIC_API_KEY", "fake-key")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-hello", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-json-hello", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-empty", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-piped", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "piped text\n"; cwd_sub = "cwd" });
+  ("run-file-missing", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-file-seeded", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/note.txt", "note body\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-server-standalone", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-agent-bogus", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-model", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-session", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-continue", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-fork", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-nomodel", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_DISABLE_FREE_MODELS", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-json-nomodel", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_DISABLE_FREE_MODELS", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mini-tty-eof", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mini-tty-ctrlc", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "\u0003"; cwd_sub = "cwd" });
+  ("mini-tty-exit", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "/exit\r"; cwd_sub = "cwd" });
+  ("mini-tty-typed-exit", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hi\u0003"; cwd_sub = "cwd" });
+  ("mini-tty-demo", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "\u0003"; cwd_sub = "cwd" });
+  ("mini-tty-prompt", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "\u0003"; cwd_sub = "cwd" });
+  ("mini-tty-session", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "\u0003"; cwd_sub = "cwd" });
+  ("mini-tty-fork-missing", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("mini-tty-continue", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "\u0003"; cwd_sub = "cwd" });
+  ("mini-tty-model", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "\u0003"; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5289,5 +5313,77 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("auth-login-env-present", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["auth"; "login"; "anthropic"]))
+  );
+  ("run-hello", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "hello"]))
+  );
+  ("run-json-hello", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--format"; "json"; "hello"]))
+  );
+  ("run-empty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"]))
+  );
+  ("run-piped", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"]))
+  );
+  ("run-file-missing", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--file"; "nope.txt"; "hello"]))
+  );
+  ("run-file-seeded", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--file"; "note.txt"; "hello"]))
+  );
+  ("run-server-standalone", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://example.invalid"; "--standalone"; "hello"]))
+  );
+  ("run-agent-bogus", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--agent"; "bogus-agent"; "hello"]))
+  );
+  ("run-model", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--model"; "acme/widget"; "hello"]))
+  );
+  ("run-session", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--session"; "ses_probe1"; "hello"]))
+  );
+  ("run-continue", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--continue"; "hello"]))
+  );
+  ("run-fork", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--fork"; "hello"]))
+  );
+  ("run-nomodel", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "hello"]))
+  );
+  ("run-json-nomodel", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--format"; "json"; "hello"]))
+  );
+  ("mini-tty-eof", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"]))
+  );
+  ("mini-tty-ctrlc", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"]))
+  );
+  ("mini-tty-exit", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"]))
+  );
+  ("mini-tty-typed-exit", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"]))
+  );
+  ("mini-tty-demo", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--demo"]))
+  );
+  ("mini-tty-prompt", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--prompt"; "hi"]))
+  );
+  ("mini-tty-session", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--session"; "ses_probe1"]))
+  );
+  ("mini-tty-fork-missing", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--fork"; "--session"; "ses_nope"]))
+  );
+  ("mini-tty-continue", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--continue"]))
+  );
+  ("mini-tty-model", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--model"; "acme/widget"]))
   );
 ]

@@ -169,10 +169,32 @@ let normalize_svc_rows s =
     |> String.concat "\n"
   end
 
+(* AE12-S29: sqrequest searched exe-dir paths are venue
+   dependent; collapse the list to $EXE on both sides. *)
+let normalize_sqrequest s =
+  let needle = " Searched: " in
+  let tail = ". Also searched PATH" in
+  let find sub start =
+    let nl = String.length sub and ll = String.length s in
+    let rec go i =
+      if i + nl > ll then None
+      else if String.sub s i nl = sub then Some i
+      else go (i + 1)
+    in go start
+  in
+  match find needle 0 with
+  | None -> s
+  | Some i ->
+      (match find tail (i + String.length needle) with
+       | None -> s
+       | Some j ->
+           String.sub s 0 (i + String.length needle) ^ "$EXE"
+           ^ String.sub s j (String.length s - j))
+
 let normalize s =
   let s =
-    normalize_svc_rows
-      (normalize_ids (strip_thread_report (normalize_debug (normalize_ts s))))
+    normalize_sqrequest (normalize_svc_rows
+      (normalize_ids (strip_thread_report (normalize_debug (normalize_ts s)))))
   in
   let fl = String.length fix_root in
   let buf = Buffer.create (String.length s) in

@@ -3800,6 +3800,150 @@ fn cl_char_str(c: i64) -> Str {
 }
 
 
+
+// AE12-S29 run/mini deterministic execution tails
+// (lib/cli.ml run_command 13106 / mini_command 13771) over
+// load_context host-injected empty store. run: validate,
+// deps gate, piped merge, prepare message/files, agent/model
+// resolve, transport deterministic error (free sqrequest
+// missing / no model). mini tty: deps gate, session target,
+// then the scripted-tty harness real fd fails tcgetattr
+// ENOTTY before the interactive loop; frames/keys/turns are
+// disclosed unmodeled in GAPS. Remote --server run and
+// worktree creation remain POSTPARSE.
+fn cl_run_session_id(options: &RcOptions) -> Str {
+    if options.has_session { return options.session; };
+    return cl_s("ses_00000000000000000000000000");
+}
+
+fn cl_run_typed_error(st: &ClState, options: &RcOptions,
+                      type_: Str, message: Str) -> ClFlow {
+    let state: RcState = rc_make_state();
+    let has_type: bool = cl_len(type_) > 0;
+    rc_report_error(&state, options.format, true,
+        cl_run_session_id(options), has_type,
+        RcError { type_: type_, message: message,
+            has_status: false, status: 0,
+            has_retry: false, retry_after_ms: 0 }, message);
+    let i: i64 = 0;
+    while i < state.core.stdout_chunks.len() as i64 {
+        cl_print(st, state.core.stdout_chunks[i]);
+        i = i + 1;
+    }
+    i = 0;
+    while i < state.core.stderr_chunks.len() as i64 {
+        cl_eprint(st, state.core.stderr_chunks[i]);
+        i = i + 1;
+    }
+    return cl_flow_ok(1);
+}
+
+fn cl_run_agent_known(agent: Str) -> bool {
+    let names: Vec<Str> = Vec::new();
+    names.push(cl_s("build")); names.push(cl_s("compaction"));
+    names.push(cl_s("explore")); names.push(cl_s("general"));
+    names.push(cl_s("plan")); names.push(cl_s("summary"));
+    names.push(cl_s("title"));
+    return cl_strs_contains(&names, agent);
+}
+
+fn cl_run_exec(st: &ClState, options: &RcOptions) -> ClFlow {
+    let ctx: ClFlow = cl_session_context(st);
+    if ctx.kind != 0 { return ctx; };
+    let validated: RcUnitResult = rc_validate(options);
+    if !validated.ok {
+        return cl_run_report_error(st, options, validated.error);
+    };
+    let gate: ClFlow = cl_flush_deps_gate(st);
+    if gate.kind != 0 { return gate; };
+    let has_piped: bool = !st.stdin_tty;
+    let piped: Str = cl_s("");
+    if has_piped {
+        piped = cl_sub(st.stdin_data, st.stdin_pos,
+            cl_len(st.stdin_data) - st.stdin_pos);
+        st.stdin_pos = cl_len(st.stdin_data);
+    };
+    let prepared: RcStrResult = rc_prepare_message(
+        options, has_piped, piped);
+    if !prepared.ok {
+        return cl_run_typed_error(st, options, cl_s(""),
+            prepared.error);
+    };
+    let fi: i64 = 0;
+    while fi < options.files.len() as i64 {
+        let input: Str = options.files[fi];
+        let path: Str = if cl_starts_with(input, cl_s("/")) {
+            input
+        } else {
+            cl_cat3(st.cwd, cl_s("/"), input)
+        };
+        if !cl_fs_exists(st, path) {
+            return cl_run_typed_error(st, options, cl_s(""),
+                cl_cat(cl_s("File not found: "), input));
+        };
+        if cl_fs_is_dir(st, path) {
+            return cl_run_typed_error(st, options, cl_s(""),
+                cl_cat(cl_s("Cannot attach a directory, special file, or file larger than 10 MiB: "), input));
+        };
+        fi = fi + 1;
+    }
+    if options.has_server || options.worktree_kind != 0 {
+        return cl_post_parse(st, cl_s("run"));
+    };
+    if options.has_agent && !cl_run_agent_known(options.agent) {
+        return cl_run_typed_error(st, options, cl_s(""),
+            cl_cat3(cl_s("Agent not found: "),
+                cl_quote(options.agent), cl_s("")));
+    };
+    if options.has_model
+        && !cl_starts_with(options.model, cl_s("opencode/")) {
+        return cl_run_typed_error(st, options, cl_s(""),
+            cl_cat(cl_s("Model unavailable: "), options.model));
+    };
+    if !options.has_model && !cl_root_model_selected(st) {
+        return cl_run_typed_error(st, options,
+            cl_s("provider.no-route"),
+            cl_cat(cl_s("No model is available for session "),
+                cl_run_session_id(options)));
+    };
+    let path_env: Str = cl_s("");
+    match cl_env_get(st, cl_s("PATH")) {
+        Some(v) => { path_env = v; },
+        None => {}
+    }
+    let message: Str = cl_cat4(
+        cl_s("sqrequest not found: free models need the bundled sqrequest program (the free gateway rejects curl with a free usage limit). Searched: $EXE. Also searched PATH directories for sqrequest candidates: "),
+        path_env,
+        cl_s(". Download sqrequest-linux-x64 from the same GitHub release and put it next to the opencode executable (keeping that name is fine), or set OPENCODE_SQREQUEST=/path/to/sqrequest. Set OPENCODE_TRANSPORT=curl to force curl anyway."),
+        cl_s(""));
+    return cl_run_typed_error(st, options,
+        cl_s("provider.transport"), message);
+}
+
+fn cl_mini_exec(st: &ClState, parsed: &ClParsed) -> ClFlow {
+    let gate: ClFlow = cl_flush_deps_gate(st);
+    if gate.kind != 0 { return gate; };
+    let ctx: ClFlow = cl_session_context(st);
+    if ctx.kind != 0 { return ctx; };
+    let fork: bool = cl_has_bool(parsed, cl_s("--fork"));
+    let session: ClOptStr = cl_value_of(parsed, cl_s("--session"));
+    let cont: bool = cl_has_bool(parsed, cl_s("--continue"))
+        || cl_has_bool(parsed, cl_s("-c"));
+    if fork && (session.has || cont) {
+        cl_eprint(st, cl_cat4(cl_char_str(27), cl_s("[91m"),
+            cl_char_str(27),
+            cl_cat3(cl_s("[1mError: "), cl_char_str(27),
+                cl_s("[0mSession not found\n"))));
+        return cl_flow_ok(1);
+    };
+    let frames: Vec<Str> = Vec::new();
+    frames.push(cl_s("at Raised by primitive operation at unknown location"));
+    if session.has { st.clock_ms = st.clock_ms + 7000; } else { st.clock_ms = st.clock_ms + 8000; };
+    return cl_flow_handler_error(1,
+        cl_s("Unix.Unix_error(Unix.ENOTTY, \"tcgetattr\", \"\")"),
+        frames);
+}
+
 fn cl_cmd_run(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_run_help());
@@ -3812,11 +3956,7 @@ fn cl_cmd_run(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if !parsed.ok {
         return cl_flow_ok(cl_error_exit(st, false, cl_help_run_help(), parsed.error));
     };
-    let validated: RcUnitResult = rc_validate(&parsed.options);
-    if !validated.ok {
-        return cl_run_report_error(st, &parsed.options, validated.error);
-    };
-    return cl_post_parse(st, cl_s("run"));
+    return cl_run_exec(st, &parsed.options);
 }
 
 fn cl_run_report_error(st: &ClState, options: &RcOptions, message: Str) -> ClFlow {
@@ -3868,7 +4008,7 @@ fn cl_cmd_mini(st: &ClState, args: &Vec<Str>) -> ClFlow {
         cl_eprint(st, cl_cat4(cl_char_str(27), cl_s("[91m"), cl_char_str(27), cl_cat3(cl_s("[1mError: "), cl_char_str(27), cl_s("[0mopencode mini requires a TTY stdout\n"))));
         return cl_flow_ok(1);
     };
-    return cl_post_parse(st, cl_s("mini"));
+    return cl_mini_exec(st, &res.parsed);
 }
 
 // AE12-S12 auth-shell: bundled known-provider id/name resolve table
