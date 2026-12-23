@@ -1820,8 +1820,14 @@ let autocomplete_move state direction =
       let count = List.length ac.options in
       if count = 0 then state
       else
+        (* ui/select-controller.ts moveSelection wrap (autocomplete
+           move): past either end jumps to the opposite end, not
+           modulo -- a stale selection past a shrunk list (async
+           results landing under the same search) goes to row 0
+           either way, as dialog-select's move already does *)
+        let raw = ac.selected + direction in
         let selected =
-          ((ac.selected + direction) mod count + count) mod count
+          if raw < 0 then count - 1 else if raw >= count then 0 else raw
         in
         (* moveTo: a different row disarms the destructive confirm *)
         let confirming =
