@@ -17404,17 +17404,13 @@ let step_connect_form state form key =
                | _ -> (
                    match connect_prompt_edit prompt key with
                    | Some prompt ->
-                       let value =
-                         Connect.form_text_value field prompt.cp_text
-                       in
-                       let cf_error =
-                         match form.cf_error with
-                         | Some _
-                           when Connect.form_validate_value field value
-                                = None ->
-                             None
-                         | error -> error
-                       in
+                       (* dialogs/integration/form.rs text():
+                          the error slot is set only on a failed
+                          confirm and typing never clears it --
+                          the clear-on-valid edit is the
+                          string-with-custom choice editor's
+                          alone (dialog-integration.tsx
+                          onContentChange) *)
                        ( set_connect_view state
                            (Some
                               (Connect_form
@@ -17422,7 +17418,6 @@ let step_connect_form state form key =
                                    form with
                                    cf_text = prompt.cp_text;
                                    cf_cursor = prompt.cp_cursor;
-                                   cf_error;
                                  })),
                          Continue )
                    | None -> (state, Continue)))))
