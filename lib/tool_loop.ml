@@ -2696,7 +2696,23 @@ let settle_turn context turn =
       (fun call -> not call.provider_executed)
       (calls_of_turn turn)
   in
-  let settled_local = execute_calls context local_calls in
+  (* Length guard (muse 85505): a length finish may have cut the
+     calls off, so local tools never execute on it; they settle
+     interrupted and the step does not continue on tool results
+     (the live loop's synthetic length continuation owns the
+     rerun). Last-step refusal keeps its exact settlement. *)
+  let length_cut = turn.Turn.finish.reason = Turn.Length in
+  let settled_local =
+    if length_cut then
+      List.map
+        (fun call ->
+          if context.last_step && Some call.name <> context.ends_turn_tool
+          then
+            failed call "tool.execution" "Tools are disabled on the last step."
+          else failed call "aborted" "Tool execution interrupted")
+        local_calls
+    else execute_calls context local_calls
+  in
   let settled_hosted =
     List.map (fun call -> settle call (Failed result_missing)) hosted_calls
   in
@@ -2724,7 +2740,8 @@ let settle_turn context turn =
   (* needsContinuation: a local tool was called or settled, unless
      the step ends the turn, is the last step, or was declined. *)
   let needs_continuation =
-    (not declined) && (not ends_turn) && (not context.last_step)
+    (not length_cut) && (not declined) && (not ends_turn)
+    && (not context.last_step)
     && (local_calls <> [] || settled_invalid <> [])
   in
   { turn; settled; needs_continuation; declined; ends_turn }

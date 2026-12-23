@@ -462,7 +462,14 @@ let () =
     let store, runner, requests =
       make_runner (fun request ->
           if request.Session_runner.step > expected_n + 5 then
-            Error "P1 provider guard: cap did not terminate"
+            Error
+              (Session_runner.provider_error
+                 {
+                   Message.type_ = "p1-guard";
+                   message = "P1 provider guard: cap did not terminate";
+                   status = None;
+                   retryAfterMs = None;
+                 })
           else Ok tool_turn)
     in
     let session = new_session store in

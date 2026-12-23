@@ -11634,7 +11634,7 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
                         ~time_completed:(Message.now_ms ())
                         ~finish:"length" ~cost:recorded.cost
                         ~tokens:recorded.tokens
-                        turn.content));
+                        (Message.fail_unsettled_tools turn.content)));
                 ignore
                   (Session.add_message session
                      (Message.synthetic
