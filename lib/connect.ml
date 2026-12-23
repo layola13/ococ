@@ -656,6 +656,11 @@ let command_output_text output =
   Fuzzy.trim_rust (Option.value output ~default:"")
 let connecting_external = "Connecting\xe2\x80\xa6"
 let copied_to_clipboard = "Copied to clipboard"
+(* dialogs/go_upsell.rs copy(): copy_oauth's failure toast for the
+   Go connect view, where dialogs/integration's own copy says
+   "Failed to copy to clipboard" (dialog-go-upsell.tsx copy()
+   toasts the clipboard error; cli-rs wording is the reference) *)
+let go_copy_failed = "Could not copy to the clipboard"
 let could_not_open_browser =
   "Could not open the browser. Copy the URL and continue manually."
 

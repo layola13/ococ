@@ -6428,13 +6428,38 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
          | Shell_copy (_, text) | Error_copy text ->
              ignore (Tui_effects.copy_to_clipboard text);
              true
-         | Open_url url | Go_connect_open url ->
+         | Open_url url ->
              ignore (Tui_effects.open_url url);
+             true
+         | Go_connect_open url ->
+             (* dialogs/go_upsell.rs open() / dialog-go-upsell.tsx
+                open(): a failed browser open toasts, unlike the
+                subscribe link above, whose failure is ignored *)
+             if not (Tui_effects.open_url url) then
+               state :=
+                 Tui_app.show_toast !state
+                   (Tui_screens.toast_make
+                      ~variant:Tui_screens.Toast_error
+                      Connect.could_not_open_browser);
              true
          | Go_upsell_action "subscribe" ->
              ignore (Tui_effects.open_url Tui_screens.go_url);
              true
-         | Go_connect_copy text | Btw_copy text | Execute_copy (_, text) ->
+         | Go_connect_copy text ->
+             (* dialogs/go_upsell.rs copy() via integration
+                copy_oauth: "Copied to clipboard" (info) on
+                success, its own failure wording on error *)
+             let ok = Tui_effects.copy_to_clipboard text in
+             state :=
+               Tui_app.show_toast !state
+                 (Tui_screens.toast_make
+                    ~variant:
+                      (if ok then Tui_screens.Toast_info
+                       else Tui_screens.Toast_error)
+                    (if ok then Connect.copied_to_clipboard
+                     else Connect.go_copy_failed));
+             true
+         | Btw_copy text | Execute_copy (_, text) ->
              ignore (Tui_effects.copy_to_clipboard text);
              true
          | Copy_selection text ->
