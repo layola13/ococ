@@ -889,3 +889,28 @@ appended-while-evicted, message-owner cache-then-backend.
 SQLite backend, settle/notify execution and history objects stay
 assigned/effect faces. Pty --script store preset added. Mini
 Kit untouched; AJ2 not executed; nothing added to 25027.
+
+Tool dispatch payload assembly landed (TUI35):
+lib/tool_namespace.ml deterministic semantics over flat injected
+rows (definitions table dumped mechanically from the original;
+input objects flattened to path/kind/value rows, first key wins;
+local perm-target resolution injected, machine targets computed)
+-- 29 definitions with effective/qualified names, permission
+actions, idempotent/pinned flags and descriptions, namespace
+descriptions, find by effective name/path, registration gates
+(machines/automations/artifacts/session-search/local/local-id),
+rename title trim (NBSP/ideographic strip), session/worktree/
+artifact/machine/automation/mcp content builders verbatim,
+artifact source files-xor-directory, artifact create description
+rendering, machine-of-path classification and transfer check,
+UTF-16 clip, JSON string escaping, trigger/action/automation
+summaries and list, models search (own provider first, provider
+id, released desc, family-newest browsing, paging) and grouped
+models output JSON, leaf permission requests (external_directory
+dedup, read/edit/machine_forward shapes), full input decode
+issue lists per tool (trigger/action/target/model-ref/endpoint
+schemas), dispatch validate and unavailable wording. Host
+services (session store, worktree, machines, automations,
+artifacts, MCP) and FileAccess symlink resolution stay
+assigned/effect faces. Pty --script toolns preset added. Mini
+Kit untouched; AJ2 not executed; nothing added to 25027.
