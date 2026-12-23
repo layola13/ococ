@@ -726,6 +726,24 @@ let run_case id =
                  add "GET" (base ^ "/api/integration") 500 "{}"
              | "auth-badjson" ->
                  add "GET" (base ^ "/api/integration") 200 "not json"
+             | "mcp-ok" ->
+                 add "GET" (base ^ "/api/mcp") 200 "{\"data\":[{\"name\":\"zeta\",\"title\":\"Zeta\",\"status\":{\"status\":\"connected\"}},{\"name\":\"acme\",\"status\":{\"status\":\"failed\",\"error\":\"boom conn\"}},{\"name\":\"authy\",\"status\":{\"status\":\"needs_auth\",\"error\":\"login first\"}},{\"name\":\"off\",\"status\":{\"status\":\"disabled\"}},{\"name\":\"pend\",\"status\":{\"status\":\"weird\"}},{\"name\":\"strconn\",\"status\":\"connected\"},{\"name\":\"strdis\",\"status\":\"disabled\"},{\"name\":\"strfail\",\"status\":\"failed\"},{\"name\":\"noerr\",\"status\":{\"status\":\"failed\"}},{\"name\":\"nostat\"},{\"name\":7,\"status\":\"connected\"},{\"status\":\"connected\"},\"junk\",42,{\"name\":\"acme\",\"status\":{\"status\":\"connected\"}}]}"
+             | "mcp-array" ->
+                 add "GET" (base ^ "/api/mcp") 200 "[{\"name\":\"openai\",\"status\":\"connected\"},{\"name\":\"anthropic\",\"status\":{\"status\":\"needs_auth\"}}]"
+             | "mcp-empty-array" ->
+                 add "GET" (base ^ "/api/mcp") 200 "[]"
+             | "mcp-empty-body" ->
+                 add "GET" (base ^ "/api/mcp") 200 ""
+             | "mcp-object" ->
+                 add "GET" (base ^ "/api/mcp") 200 "{\"x\":1}"
+             | "mcp-data-object" ->
+                 add "GET" (base ^ "/api/mcp") 200 "{\"data\":{}}"
+             | "mcp-500" ->
+                 add "GET" (base ^ "/api/mcp") 500 "{\"message\":\"boom mcp\"}"
+             | "mcp-500-nomsg" ->
+                 add "GET" (base ^ "/api/mcp") 500 "{}"
+             | "mcp-badjson" ->
+                 add "GET" (base ^ "/api/mcp") 200 "not json"
              | "stats-ok" ->
                  add "GET" (base ^ "/api/experimental/session/stats?tools=summary&to=1700000002001&from=1672531200000") 200
                    "{\"data\":{\"range\":{\"from\":1672531200000,\"to\":1700000002001},\"sessions\":12,\"subagents\":3,\"prompts\":40,\"steps\":123,\"tokens\":{\"input\":100000,\"output\":20000,\"reasoning\":5000,\"cache\":{\"read\":30000,\"write\":4000}},\"cost\":1.25,\"tools\":{\"mode\":\"summary\",\"totals\":{\"calls\":50,\"succeeded\":45,\"failed\":3,\"unfinished\":2}},\"activeDays\":20,\"streak\":5,\"activity\":[{\"date\":\"2023-11-13\",\"steps\":10},{\"date\":\"2023-11-14\",\"steps\":25}],\"models\":[{\"model\":{\"id\":\"gpt-x\",\"providerID\":\"openai\",\"variant\":\"high\"},\"steps\":80,\"tokens\":{\"input\":60000,\"output\":12000,\"reasoning\":3000,\"cache\":{\"read\":20000,\"write\":2500}},\"cost\":0.75},{\"model\":{\"id\":\"claude-y\",\"providerID\":\"anthropic\"},\"steps\":43,\"tokens\":{\"input\":40000,\"output\":8000,\"reasoning\":2000,\"cache\":{\"read\":10000,\"write\":1500}},\"cost\":0.5}]}}"

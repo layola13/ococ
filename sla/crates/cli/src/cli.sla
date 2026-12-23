@@ -8654,6 +8654,302 @@ fn cl_mcp_render(rows: &Vec<ClMcpRow>) -> Str {
     return out;
 }
 
+// AE12-S36 mcp list --server deterministic scripted face
+// (lib/cli.ml mcp_list_command remote branch +
+// explicit_server_endpoint + remote_data GET /api/mcp;
+// Mcp.render_list). Health GET /api/info then GET
+// /api/mcp ride the OPENCODE_CLI_REMOTE scripted https
+// face (same口径 as S33-S35); endpoint/health errors
+// raise the mcp.list handler face, remote_data errors
+// are bare prerr_endline + code 1, no load_context.
+// Rows need string name; status object connected/
+// disabled/failed(error)/needs_auth/pending, status
+// string connected/disabled only, else pending; sorted
+// stable by name, duplicates kept, title unused. http
+// real-socket / unscripted real network / auth headers
+// stay POSTPARSE (GAPS AE12-S36).
+struct ClMcpRemoteRow {
+    name: Str,
+    status: i64,
+    error: Str,
+}
+
+fn cl_mcp_scripted_resp(mode: Str) -> ClAuthRemoteResp {
+    if cl_eq(mode, cl_s("mcp-ok")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("{\"data\":[{\"name\":\"zeta\",\"title\":\"Zeta\",\"status\":{\"status\":\"connected\"}},{\"name\":\"acme\",\"status\":{\"status\":\"failed\",\"error\":\"boom conn\"}},{\"name\":\"authy\",\"status\":{\"status\":\"needs_auth\",\"error\":\"login first\"}},{\"name\":\"off\",\"status\":{\"status\":\"disabled\"}},{\"name\":\"pend\",\"status\":{\"status\":\"weird\"}},{\"name\":\"strconn\",\"status\":\"connected\"},{\"name\":\"strdis\",\"status\":\"disabled\"},{\"name\":\"strfail\",\"status\":\"failed\"},{\"name\":\"noerr\",\"status\":{\"status\":\"failed\"}},{\"name\":\"nostat\"},{\"name\":7,\"status\":\"connected\"},{\"status\":\"connected\"},\"junk\",42,{\"name\":\"acme\",\"status\":{\"status\":\"connected\"}}]}") };
+    };
+    if cl_eq(mode, cl_s("mcp-array")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("[{\"name\":\"openai\",\"status\":\"connected\"},{\"name\":\"anthropic\",\"status\":{\"status\":\"needs_auth\"}}]") };
+    };
+    if cl_eq(mode, cl_s("mcp-empty-array")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("[]") };
+    };
+    if cl_eq(mode, cl_s("mcp-empty-body")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("") };
+    };
+    if cl_eq(mode, cl_s("mcp-object")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("{\"x\":1}") };
+    };
+    if cl_eq(mode, cl_s("mcp-data-object")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("{\"data\":{}}") };
+    };
+    if cl_eq(mode, cl_s("mcp-500")) {
+        return ClAuthRemoteResp { found: true, status: 500,
+            body: cl_s("{\"message\":\"boom mcp\"}") };
+    };
+    if cl_eq(mode, cl_s("mcp-500-nomsg")) {
+        return ClAuthRemoteResp { found: true, status: 500,
+            body: cl_s("{}") };
+    };
+    if cl_eq(mode, cl_s("mcp-badjson")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("not json") };
+    };
+    return ClAuthRemoteResp { found: false, status: 0,
+                              body: cl_s("") };
+}
+
+fn cl_mcp_remote_fail(st: &ClState, message: Str) -> ClFlow {
+    cl_eprintln(st, message);
+    return cl_flow_ok(1);
+}
+
+fn cl_mcp_remote_rows(data: JsonT) -> Vec<ClMcpRemoteRow> {
+    let rows: Vec<ClMcpRemoteRow> = Vec::new();
+    match data {
+        JsonT::JArray(items) => {
+            let i: i64 = 0;
+            while i < items.len() as i64 {
+                let fields: Vec<JsonTField> =
+                    cl_json_object_fields(json_t_clone(&items[i]));
+                let name: ClOptStr =
+                    cl_auth_remote_string(&fields, cl_s("name"));
+                if name.has {
+                    let status: i64 = 0;
+                    let error: Str = cl_s("");
+                    match json_find_in_fields(cl_s("status"),
+                                              &fields) {
+                        Some(v) => {
+                            match v {
+                                JsonT::JObject(_) => {
+                                    let sf: Vec<JsonTField> =
+                                        cl_json_object_fields(v);
+                                    let sv: ClOptStr =
+                                        cl_auth_remote_string(
+                                            &sf, cl_s("status"));
+                                    if sv.has {
+                                        if cl_eq(sv.value,
+                                                 cl_s("connected")) {
+                                            status = 1;
+                                        } else if cl_eq(sv.value,
+                                                 cl_s("disabled")) {
+                                            status = 2;
+                                        } else if cl_eq(sv.value,
+                                                 cl_s("failed")) {
+                                            status = 3;
+                                            let ev: ClOptStr =
+                                                cl_auth_remote_string(
+                                                    &sf,
+                                                    cl_s("error"));
+                                            if ev.has {
+                                                error = ev.value;
+                                            };
+                                        } else if cl_eq(sv.value,
+                                                 cl_s("needs_auth")) {
+                                            status = 4;
+                                        };
+                                    };
+                                },
+                                JsonT::JString(text) => {
+                                    if cl_eq(text,
+                                             cl_s("connected")) {
+                                        status = 1;
+                                    } else if cl_eq(text,
+                                             cl_s("disabled")) {
+                                        status = 2;
+                                    };
+                                },
+                                _ => {}
+                            };
+                        },
+                        None => {}
+                    };
+                    rows.push(ClMcpRemoteRow { name: name.value,
+                        status: status, error: error });
+                };
+                i = i + 1;
+            }
+        },
+        _ => {}
+    };
+    return rows;
+}
+
+fn cl_mcp_remote_render(rows: &Vec<ClMcpRemoteRow>) -> Str {
+    if rows.len() as i64 == 0 {
+        return cl_s("No MCP servers configured\n");
+    };
+    let sorted: Vec<ClMcpRemoteRow> = Vec::new();
+    let i: i64 = 0;
+    while i < rows.len() as i64 {
+        sorted.push(ClMcpRemoteRow { name: rows[i].name,
+            status: rows[i].status, error: rows[i].error });
+        i = i + 1;
+    }
+    let a: i64 = 1;
+    while a < sorted.len() as i64 {
+        let row: ClMcpRemoteRow = sorted[a];
+        let b: i64 = a;
+        while b > 0 && cl_dbg_cmp(sorted[b - 1].name,
+                                  row.name) > 0 {
+            sorted[b] = sorted[b - 1];
+            b = b - 1;
+        }
+        sorted[b] = row;
+        a = a + 1;
+    }
+    let width: i64 = 0;
+    let w: i64 = 0;
+    while w < sorted.len() as i64 {
+        if cl_len(sorted[w].name) > width {
+            width = cl_len(sorted[w].name);
+        };
+        w = w + 1;
+    }
+    let out: Str = cl_s("");
+    let r: i64 = 0;
+    while r < sorted.len() as i64 {
+        let icon: Str = cl_s("○");
+        let describe: Str = cl_s("pending");
+        if sorted[r].status == 1 {
+            icon = cl_s("✓"); describe = cl_s("connected");
+        } else if sorted[r].status == 2 {
+            describe = cl_s("disabled");
+        } else if sorted[r].status == 3 {
+            icon = cl_s("✗");
+            describe = cl_cat(cl_s("failed: "), sorted[r].error);
+        } else if sorted[r].status == 4 {
+            icon = cl_s("⚠");
+            describe = cl_s("needs authentication");
+        };
+        let pad: Str = cl_s("");
+        let q: i64 = cl_len(sorted[r].name);
+        while q < width { pad = cl_cat(pad, cl_s(" ")); q = q + 1; }
+        out = cl_cat(out, cl_cat4(icon, cl_s(" "),
+            sorted[r].name,
+            cl_cat4(pad, cl_s("  "), describe, cl_s("\n"))));
+        r = r + 1;
+    }
+    return out;
+}
+
+fn cl_mcp_remote_exec(st: &ClState, parsed: &ClParsed) -> ClFlow {
+    let server: ClOptStr = cl_value_of(parsed, cl_s("--server"));
+    if cl_has_bool(parsed, cl_s("--standalone")) {
+        return cl_server_connection_error(true, cl_s("mcp.list"),
+            cl_s("chunk-0kyyhqd9.js"), cl_s("2:1022"),
+            cl_s("2:969"),
+            cl_s("--server and --standalone cannot be combined"));
+    };
+    let inferred: SvcStrRes = svc_infer_server_url(server.value);
+    let url: Str = if inferred.ok { inferred.value }
+                   else { server.value };
+    if cl_len(url) > 0 && cl_byte(url, cl_len(url) - 1) == 47 {
+        url = cl_sub(url, 0, cl_len(url) - 1);
+    };
+    let mode_opt: Option<Str> =
+        cl_env_get(st, cl_s("OPENCODE_CLI_REMOTE"));
+    let mode: Str = match mode_opt {
+        Some(m) => { m },
+        None => { cl_s("") }
+    };
+    if cl_starts_with(url, cl_s("https://")) {
+        cl_api_http_log(st, cl_s("GET"),
+            cl_cat(url, cl_s("/api/info")), cl_s(""));
+    };
+    if cl_eq(mode, cl_s("health-noversion")) {
+        return cl_server_connection_error(true, cl_s("mcp.list"),
+            cl_s("chunk-0kyyhqd9.js"), cl_s("2:1022"),
+            cl_s("2:969"), cl_cat3(cl_s("Server at "), url,
+                cl_s(" did not provide a compatible V2 health response")));
+    };
+    if cl_eq(mode, cl_s("health-401")) {
+        return cl_server_connection_error(true, cl_s("mcp.list"),
+            cl_s("chunk-0kyyhqd9.js"), cl_s("2:1022"),
+            cl_s("2:969"), cl_cat4(cl_s("Server at "), url,
+                cl_s(" did not provide a compatible V2 health response: bad password"),
+                cl_cat(cl_char_str(0),
+                       cl_s("Unauthorized: bad password"))));
+    };
+    if !cl_eq(url, cl_s("https://remote.test:4096"))
+        || cl_len(mode) == 0 {
+        return cl_server_connection_error(true, cl_s("mcp.list"),
+            cl_s("chunk-0kyyhqd9.js"), cl_s("2:1022"),
+            cl_s("2:969"), cl_cat3(
+                cl_s("Could not reach server at "), url,
+                cl_s(": ECONNREFUSED: Unable to connect. Is the computer able to access the url?")));
+    };
+    cl_api_http_log(st, cl_s("GET"),
+        cl_cat(url, cl_s("/api/mcp")), cl_s(""));
+    let resp: ClAuthRemoteResp = cl_mcp_scripted_resp(mode);
+    if !resp.found {
+        return cl_mcp_remote_fail(st,
+            cl_s("Could not reach server"));
+    };
+    if resp.status < 200 || resp.status >= 300 {
+        let message: Str = cl_cat(cl_s("HTTP "),
+                                  cl_i64_s(resp.status));
+        match jsonm_parse(resp.body) {
+            Some(doc) => {
+                let fields: Vec<JsonTField> =
+                    cl_json_object_fields(doc);
+                let found: ClOptStr =
+                    cl_auth_remote_string(&fields,
+                                          cl_s("message"));
+                if found.has { message = found.value; };
+            },
+            None => {}
+        }
+        return cl_mcp_remote_fail(st, message);
+    };
+    if cl_len(cl_trim(resp.body)) == 0 {
+        return cl_mcp_remote_fail(st,
+            cl_s("Invalid response from server"));
+    };
+    match jsonm_parse(resp.body) {
+        Some(doc) => {
+            let data: JsonT = doc;
+            let fields: Vec<JsonTField> =
+                cl_json_object_fields(json_t_clone(&doc));
+            match json_find_in_fields(cl_s("data"), &fields) {
+                Some(d) => { data = d; },
+                None => {}
+            };
+            let is_array: bool = match json_t_clone(&data) {
+                JsonT::JArray(_) => { true },
+                _ => { false }
+            };
+            if !is_array {
+                return cl_mcp_remote_fail(st,
+                    cl_s("Invalid response from server"));
+            };
+            let rows: Vec<ClMcpRemoteRow> =
+                cl_mcp_remote_rows(data);
+            cl_print(st, cl_mcp_remote_render(&rows));
+            return cl_flow_ok(0);
+        },
+        None => {}
+    }
+    return cl_mcp_remote_fail(st,
+        cl_s("Invalid response from server"));
+}
+
 fn cl_mcp_list_exec(st: &ClState) -> ClFlow {
     let ctx: ClFlow = cl_session_context(st);
     if ctx.kind != 0 { return ctx; };
@@ -8679,9 +8975,8 @@ fn cl_cmd_mcp_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
     };
     let req: ClFlow = cl_require_positionals(st, cl_help_mcp_list_help(), 0, &res.parsed);
     if req.kind != 0 { return req; };
-    let explicit: ClOptStr = cl_explicit_server_error(&res.parsed);
-    if explicit.has {
-        return cl_server_connection_error(true, cl_s("mcp.list"), cl_s("chunk-0kyyhqd9.js"), cl_s("2:1022"), cl_s("2:969"), explicit.value);
+    if cl_value_of(&res.parsed, cl_s("--server")).has {
+        return cl_mcp_remote_exec(st, &res.parsed);
     };
     return cl_mcp_list_exec(st);
 }

@@ -7795,3 +7795,27 @@ Disclosed: http real-socket health, unscripted
 real-network /api/integration payloads beyond the
 scripted table, auth headers/password env on the wire
 unmodeled (POSTPARSE).
+
+AE12-S36 mcp list --server deterministic scripted face
+(18 new cases, 1239 total): mcp list remote branch over
+OPENCODE_CLI_REMOTE scripted https face (health GET
+/api/info, then GET /api/mcp via remote_data);
+data-wrapped/bare-array rows with string name filtering,
+status object connected/disabled/failed(error)/
+needs_auth/pending and status string connected/
+disabled only (else pending), stable name sort,
+duplicates kept, title unused; icon+pad+describe
+rendering, empty array No MCP servers configured;
+remote_data errors bare stderr code 1 (empty body/
+object/data-object/badjson Invalid response, HTTP 500
+message/no-message, unscripted Could not reach
+server); endpoint/health errors raise the mcp.list
+handler face (health noversion/401, --standalone
+combo, badurl/noenv infer health failure),
+trailing-slash url normalized, --server= eq form;
+positional beats --server. No load_context on remote
+branch.
+Disclosed: http real-socket health, unscripted
+real-network /api/mcp payloads beyond the scripted
+table, auth headers/password env on the wire
+unmodeled (POSTPARSE).
