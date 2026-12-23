@@ -53,13 +53,14 @@ let scan_index path name =
 let idx name table columns unique =
   { S.wi_name = name; wi_table = table;
     wi_columns = columns; wi_unique = unique;
-    wi_where = None }
+    wi_where = None; wi_order = [] }
 
 let tc ?(pk = []) ?(nn = []) ?(defaults = []) ?(checks = [])
     ?(fks = []) () =
   { S.wtc_primary_key = pk; wtc_not_null = nn;
     wtc_defaults = defaults; wtc_checks = checks;
-    wtc_foreign_keys = fks; wtc_autoincrement = false }
+    wtc_foreign_keys = fks; wtc_autoincrement = false;
+    wtc_primary_key_order = [] }
 
 let fk columns ref_table ref_columns on_delete on_update =
   { S.wfk_columns = columns; wfk_ref_table = ref_table;
@@ -405,6 +406,7 @@ let () =
                ("emp", [ ("id", "INTEGER") ]) ];
            wo_indexes = [ idx "par_code" "par" [ "code" ] true ];
            wo_without_rowid = [ ("worp", [ "id" ]) ];
+           wo_without_rowid_order = [];
            wo_constraints =
              [ ("par", tc ~pk:[ "id" ] ());
                ( "ch",

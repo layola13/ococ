@@ -4889,3 +4889,119 @@ meta 冷约 0.0006、热约 0.00017s。无回归
   未验；逐次 fsync 耐久口径差为已定性
   不降级项；稀疏散布 gap >1MiB 超稀疏与
   前两探针随机读未消（phase51 边界）。
+
+## 第五十九阶段（2026-12-24，写者 DESC/COLLATE 索引序）
+
+自选 B：原生 sqlite 写者产 DESC 与 COLLATE
+（BINARY/NOCASE/RTRIM）键序。只合成数据，无 duck
+格式变更（DUCKDB7），未动 duck_db.ml（与
+defgraph bench 副本逐字相同 cmp 核实）。
+
+### 机制（lib/sqlite_file.ml）
+
+- 新增 write_key_order（wko_desc + wko_collate）与
+  三处平行声明：write_index.wi_order、
+  write_table_constraints.wtc_primary_key_order、
+  write_options.wo_without_rowid_order。空列表 =
+  全 ASC BINARY，旧输出逐字不变；非空须与键列
+  等长，否则导出前拒绝、不留残文件。报告新增
+  wr_key_order_parts（DESC 或非 BINARY 的键部
+  计数）。phase55-58 测试字面量补新字段，计数
+  不变。
+- 排序：索引/主键 btree 按声明序排。DESC 翻转
+  整部比较（NULL 在 DESC 下排最后）；NOCASE 只
+  折 ASCII A-Z；RTRIM 忽略尾随 U+0020 空格；
+  collation 只作用于 TEXT/TEXT 比较，其余存储类
+  保持 record 秩序（NULL < 数值 < TEXT < BLOB）。
+  唯一判定按 collation 等值（NOCASE 下 'A'='a'、
+  RTRIM 下 'a'='a  ' 均冲突），NULL 分量仍不
+  冲突（rowid 唯一索引/主键历史怪癖不变）。
+  WITHOUT ROWID 二级索引的 PK 后缀带 PK 自身
+  序（真 sqlite 同形，亲核 ties 序）。
+- 渲染："col" COLLATE NOCASE DESC（COLLATE 在
+  DESC 前，sqlite 语法序）。单列 INTEGER PRIMARY
+  KEY 带 DESC 不是 rowid 别名（sqlite 怪癖）：
+  渲染列级 INTEGER [COLLATE x] PRIMARY KEY DESC
+  + 真 autoindex，NULL 允许多行、插入不自动
+  赋值；原生读者本就把含 desc 的 integer pk
+  判为非别名，往返一致。别名上单独 COLLATE
+  无意义，拒绝而非静默丢弃；AUTOINCREMENT 带
+  任何非默认键序拒绝。
+- FK 父键带非 BINARY collation 一律拒绝：列
+  collation 为 BINARY 时真 sqlite 本人报 foreign
+  key mismatch（3.45.1 亲核，唯一索引/WOR PK/
+  rowid PK 三形皆然），导出即坏文件，故不产；
+  DESC 父键正常（活体 FK 强制亲核）。本写者
+  不产列级 COLLATE、表达式索引，仍为界。
+
+### 差分验证（合成，Python sqlite3 3.45.1 真值）
+
+- OCaml 侧：NOCASE/DESC/RTRIM/复合 desc+nocase
+  索引序、WOR nocase-desc PK 序与二级后缀序、
+  rowid 复合 PK autoindex 序、INTEGER PK DESC
+  非别名（rowid 独立、双 NULL、autoindex 序）、
+  20000 行 DESC 唯一索引全降序；13 类拒绝面
+  （三处序长不符、无 PK 序、AUTOINCREMENT+DESC、
+  别名 COLLATE、唯一 nocase/rtrim 重复、WOR PK
+  nocase 重复、INTEGER PK DESC 重复、FK 父键
+  nocase 唯一索引/WOR PK），均不留残文件；
+  DESC FK 父键接受。
+- Python 侧（同形合成文件 6 用户表 + big 20000
+  行）：integrity_check ok、foreign_key_check
+  空；nocase 索引扫描序与 WHERE x='APPLE'
+  COLLATE NOCASE 计划 SEARCH ... USING COVERING
+  INDEX、唯一 nocase 活体拒绝；DESC 索引序
+  3/2/1/NULL 与 ORDER BY n DESC 计划 SCAN USING
+  COVERING INDEX；WOR 表序 e/d/C/B/a（ORDER BY
+  a COLLATE NOCASE DESC 计划 SCAN w；裸扫描被
+  覆盖索引 w_b 接管是 sqlite 计划选择、非文件
+  序错，删 w_b 后裸扫描同序亲核）、二级后缀
+  ties e/d/B、WOR PK nocase 活体拒绝 'b'；
+  INTEGER PK DESC 插入不赋值 id（NULL）、重复
+  5 拒绝；DESC 父键 FK 活体强制（3 放行、
+  99 拒绝）；big DESC 索引首三 19999/19998/
+  19997；事后 integrity_check 仍 ok。
+- 不声称 lion 合并门槛满足：仍缺虚拟表本体、
+  真实 opencode.db 全表导入/导出差分、FTS
+  真实语料同序；本阶段只是写者补齐键序。
+
+defgraph 复测（REPORT phase59 节）：large/DAG
+文件逐字不变，meta 0.0072 / 全行批量
+0.0143 / 单查 0.0144s（6 轮首轮不计中位，
+phase58 0.0074/0.0161/0.0145，差异在噪声），
+校验和不变；DAG 闭包 full 冷约 0.0007、热约
+0.00020s，meta 冷约 0.0006、热约 0.00017s。
+无回归（本阶段未动读路径）。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase59 28/28 ok。
+- phase19-58 基线 1584 ok 全过，加 phase59
+  共 1612 ok/0 fail（逐个亲跑计数；首轮计数
+  解析漏 phase 前缀行、且 /tmp tmpfs 被历轮
+  测试残留塞满，清本线残留后重跑 phase54-59
+  全过，非代码问题）。显式 sqlite 子集
+  （OPENCODE_KV_BACKEND=sqlite）10/10。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足：原生读者
+  覆盖 rowid/WOR、UTF-8/UTF-16、WAL、
+  overflow、生成列 STORED、FLOAT（Text
+  格），存量导入已接线；原生写者现可导出
+  duck 快照为带声明类型、普通/唯一/部分/
+  DESC/COLLATE 序索引、WITHOUT ROWID 表
+  （含 PK 键序）与 PK/FK/CHECK/NOT NULL/
+  DEFAULT/AUTOINCREMENT 约束的 sqlite 文件。
+  仍缺虚拟表本体、真实 opencode.db 全表
+  导入/导出差分、FTS 真实语料同序、表达式
+  索引、列级 COLLATE/UNIQUE、DEFERRABLE/
+  MATCH FULL 等约束长尾。
+- sqlite3 CLI 子进程：存量导入已摘除；仍在
+  显式 --db sqlite、stray/legacy SQL 读者与
+  v1/next legacy 源，未动。
+- bear 真实图 sync/hash 复测、断电耐久
+  未验；逐次 fsync 耐久口径差为已定性
+  不降级项；稀疏散布 gap >1MiB 超稀疏与
+  前两探针随机读未消（phase51 边界）。

@@ -56,13 +56,14 @@ let scan_index path name =
 let idx ?(where = None) name table columns unique =
   { S.wi_name = name; wi_table = table;
     wi_columns = columns; wi_unique = unique;
-    wi_where = where }
+    wi_where = where; wi_order = [] }
 
 let tc ?(pk = []) ?(nn = []) ?(defaults = []) ?(checks = [])
     ?(fks = []) ?(auto = false) () =
   { S.wtc_primary_key = pk; wtc_not_null = nn;
     wtc_defaults = defaults; wtc_checks = checks;
-    wtc_foreign_keys = fks; wtc_autoincrement = auto }
+    wtc_foreign_keys = fks; wtc_autoincrement = auto;
+    wtc_primary_key_order = [] }
 
 let col c = S.Wc_column c
 let int i = S.Wc_int (Int64.of_int i)
@@ -450,6 +451,7 @@ let () =
                      (fun t -> (t, [ ("id", "INTEGER") ]))
                      [ "a"; "b"; "e"; "n"; "big" ];
                  wo_without_rowid = [ ("w", [ "a"; "b" ]) ];
+                 wo_without_rowid_order = [];
                  wo_indexes =
                    [ idx "t_ux" "t" [ "a" ] true
                        ~where:

@@ -56,11 +56,12 @@ let idx name table columns unique =
   { Sqlite_file.wi_name = name;
     wi_table = table;
     wi_columns = columns;
-    wi_unique = unique; wi_where = None }
+    wi_unique = unique; wi_where = None; wi_order = [] }
 
 let wor table pk =
   { Sqlite_file.no_write_options with
-    wo_without_rowid = [ (table, pk) ]; wo_constraints = [] }
+    wo_without_rowid = [ (table, pk) ]; wo_constraints = [];
+      wo_without_rowid_order = [] }
 
 let () =
   let dir = temp_dir "duck56" in
@@ -85,7 +86,8 @@ let () =
         [ idx "w_c" "w" [ "c" ] false;
           idx "w_bc" "w" [ "b"; "c" ] false;
           idx "w_ca" "w" [ "c"; "a" ] true ];
-      wo_without_rowid = [ ("w", [ "b"; "a" ]) ]; wo_constraints = [] }
+      wo_without_rowid = [ ("w", [ "b"; "a" ]) ]; wo_constraints = [];
+      wo_without_rowid_order = [] }
   in
   let path = Filename.concat dir "w.db" in
   let report =
@@ -281,7 +283,8 @@ let () =
                 ("ov", [ ("id", "INTEGER") ]) ];
             wo_indexes = [ idx "big_body" "big" [ "body" ] true ];
             wo_without_rowid =
-              [ ("big", [ "id" ]); ("ov", [ "id" ]) ]; wo_constraints = [] }
+              [ ("big", [ "id" ]); ("ov", [ "id" ]) ]; wo_constraints = [];
+      wo_without_rowid_order = [] }
           pb));
   let _, big_rows = scan pb "big" in
   check "20000-row without-rowid scan in key order"
@@ -366,7 +369,8 @@ let () =
     { Sqlite_file.wo_column_types =
         [ ("t", [ ("a", "INTEGER") ]) ];
       wo_indexes = [];
-      wo_without_rowid = [ ("t", [ "a" ]) ]; wo_constraints = [] }
+      wo_without_rowid = [ ("t", [ "a" ]) ]; wo_constraints = [];
+      wo_without_rowid_order = [] }
     "r9.db";
   refuse "duplicate key int/real equality refused"
     (simple_db
@@ -375,7 +379,8 @@ let () =
     { Sqlite_file.wo_column_types =
         [ ("t", [ ("a", "NUMERIC") ]) ];
       wo_indexes = [];
-      wo_without_rowid = [ ("t", [ "a" ]) ]; wo_constraints = [] }
+      wo_without_rowid = [ ("t", [ "a" ]) ]; wo_constraints = [];
+      wo_without_rowid_order = [] }
     "r10.db";
   (* ---- differential export for Python sqlite3 ---- *)
   (match Sys.getenv_opt "DUCK56_DIFF_OUT" with
@@ -437,7 +442,8 @@ let () =
                  wo_without_rowid =
                    [ ("w", [ "b"; "a" ]); ("w2", [ "id" ]);
                      ("empty_w", [ "id" ]);
-                     ("big", [ "id" ]); ("ov", [ "id" ]) ]; wo_constraints = [] }
+                     ("big", [ "id" ]); ("ov", [ "id" ]) ]; wo_constraints = [];
+      wo_without_rowid_order = [] }
                out)));
   Printf.printf "%d ok, %d fail\n" (!total - !failures)
     !failures;

@@ -1525,9 +1525,10 @@ let dump_sql db =
    INTEGER key holding text '007' and integer 7 is a
    duplicate, as sqlite stores both as 7): a NULL key
    component or a duplicate key refuses the export by
-   table name.  Key order is plain ASC with BINARY
-   collation only -- DESC / COLLATE key parts are not
-   produced.  A secondary index on a WITHOUT ROWID
+   duplicate key refuses the export by
+   table name.  Key order is ASC BINARY unless
+   [wo_without_rowid_order] declares DESC / COLLATE
+   parts (phase 59).  A secondary index on a WITHOUT ROWID
    table carries, after the indexed columns, the
    primary-key columns not already among them (in key
    order) instead of a rowid, exactly as sqlite stores
@@ -1583,6 +1584,32 @@ let dump_sql db =
    rows; an empty table has no sqlite_sequence row, as in
    sqlite, so its first insert takes rowid 1.  Deleted-row
    history is not in a snapshot and cannot raise seq.
+   Phase 59: DESC / COLLATE key order.  [wi_order] on a
+   write_index, [wtc_primary_key_order] on constraints and
+   [wo_without_rowid_order] for a WITHOUT ROWID key give,
+   per key column, a direction and a collation (BINARY /
+   NOCASE / RTRIM, sqlite's three built-ins); an empty
+   list means every part ASC BINARY, the pre-59 output
+   byte-for-byte.  Index and key btrees are sorted by the
+   declared order (DESC flips the whole part comparison,
+   so NULLs sort last; NOCASE folds ASCII A-Z only;
+   RTRIM ignores trailing U+0020 spaces; collation applies
+   to TEXT/TEXT comparisons only, other storage classes
+   keep the record rank order), unique checks judge
+   equality under the collation ('A' = 'a' under NOCASE,
+   'a' = 'a  ' under RTRIM), and a WITHOUT ROWID secondary
+   index's primary-key suffix carries the key's own order,
+   as sqlite stores it.  A single INTEGER primary key with
+   DESC is not the rowid alias (sqlite's quirk): it renders
+   column-level INTEGER [COLLATE x] PRIMARY KEY DESC with a
+   real autoindex and NULLs allowed; COLLATE alone on the
+   alias is refused rather than silently dropped, as is
+   AUTOINCREMENT with any key order.  A foreign key whose
+   parent key carries a non-BINARY collation is refused:
+   sqlite itself reports a foreign key mismatch for such a
+   parent (the column collation is BINARY; this writer
+   does not produce column COLLATE), verified on 3.45.1.
+
    A user table named sqlite_sequence (any case) collides
    and refuses, as does any sqlite_-prefixed name already.
    [wi_where] on a write_index is a partial-index
@@ -1639,8 +1666,8 @@ let dump_sql db =
    written to a temp file in the same directory, fsynced,
    and renamed into place (mode 0600); a failure leaves
    no partial target.  This is a one-shot export of a
-   duck snapshot, not same-file mutual write: DESC /
-   COLLATE key parts, column UNIQUE
+   duck snapshot, not same-file mutual write: column
+   UNIQUE and column COLLATE
    (use a unique index), MATCH FULL/PARTIAL and
    DEFERRABLE foreign keys, expression defaults and
    generated columns are not produced, virtual tables
@@ -1716,12 +1743,31 @@ type write_check_expr =
    partial-index predicate (phase 58), reusing the CHECK
    expression AST -- it has no subquery form, as sqlite
    prohibits subqueries in partial-index WHERE clauses *)
+(* key-part order (phase 59): direction + collation.
+   NOCASE folds ASCII A-Z only, RTRIM ignores trailing
+   spaces -- sqlite's built-in collations. *)
+type write_collation =
+  | Wcol_binary
+  | Wcol_nocase
+  | Wcol_rtrim
+
+type write_key_order = {
+  wko_desc : bool;
+  wko_collate : write_collation;
+}
+
+let asc_binary_key_order =
+  { wko_desc = false; wko_collate = Wcol_binary }
+
 type write_index = {
   wi_name : string;
   wi_table : string;
   wi_columns : string list;
   wi_unique : bool;
   wi_where : write_check_expr option;
+  (* per-column key order (phase 59), parallel to
+     [wi_columns]; [] means all ASC BINARY *)
+  wi_order : write_key_order list;
 }
 
 type write_check = {
@@ -1757,12 +1803,16 @@ type write_table_constraints = {
   (* AUTOINCREMENT on the INTEGER PRIMARY KEY rowid
      alias (phase 58); anything else refuses *)
   wtc_autoincrement : bool;
+  (* per-column primary-key order (phase 59), parallel
+     to [wtc_primary_key]; [] means all ASC BINARY *)
+  wtc_primary_key_order : write_key_order list;
 }
 
 let no_write_table_constraints =
   { wtc_primary_key = []; wtc_not_null = [];
     wtc_defaults = []; wtc_checks = [];
-    wtc_foreign_keys = []; wtc_autoincrement = false }
+    wtc_foreign_keys = []; wtc_autoincrement = false;
+    wtc_primary_key_order = [] }
 
 type write_options = {
   (* table -> (column, declared type) list *)
@@ -1773,11 +1823,17 @@ type write_options = {
   wo_without_rowid : (string * string list) list;
   (* table -> constraints (phase 57) *)
   wo_constraints : (string * write_table_constraints) list;
+  (* table -> WITHOUT ROWID primary-key order (phase 59),
+     parallel to the key columns in [wo_without_rowid];
+     a missing entry or [] means all ASC BINARY *)
+  wo_without_rowid_order :
+    (string * write_key_order list) list;
 }
 
 let no_write_options =
   { wo_column_types = []; wo_indexes = [];
-    wo_without_rowid = []; wo_constraints = [] }
+    wo_without_rowid = []; wo_constraints = [];
+    wo_without_rowid_order = [] }
 
 type write_report = {
   wr_tables : int;
@@ -1799,6 +1855,10 @@ type write_report = {
   (* partial indexes produced (phase 58), a subset of
      [wr_indexes] *)
   wr_partial_indexes : int;
+  (* key parts with DESC or a non-BINARY collation across
+     indexes, rowid primary keys and WITHOUT ROWID keys
+     (phase 59) *)
+  wr_key_order_parts : int;
 }
 
 let write_page_size = 4096
@@ -2181,6 +2241,62 @@ let rec compare_write_values a b =
       if c <> 0 then c else compare_write_values xs ys
   | [], _ -> -1
   | _, [] -> 1
+
+(* collation-aware comparison (phase 59): collation
+   applies to TEXT/TEXT only, as in sqlite; NOCASE folds
+   ASCII A-Z, RTRIM strips trailing U+0020 spaces *)
+let compare_write_value_coll coll a b =
+  match (coll, a, b) with
+  | Wcol_binary, _, _ -> compare_write_value a b
+  | Wcol_nocase, WText x, WText y ->
+      let fold s =
+        String.map
+          (fun c ->
+            if c >= 'A' && c <= 'Z' then
+              Char.chr (Char.code c + 32)
+            else c)
+          s
+      in
+      String.compare (fold x) (fold y)
+  | Wcol_rtrim, WText x, WText y ->
+      let strip s =
+        let n = ref (String.length s) in
+        while !n > 0 && s.[!n - 1] = ' ' do
+          decr n
+        done;
+        String.sub s 0 !n
+      in
+      String.compare (strip x) (strip y)
+  | _ -> compare_write_value a b
+
+(* key tuples under per-part order; DESC flips the whole
+   part comparison, so NULLs sort last under DESC *)
+let rec compare_key_parts orders a b =
+  match (orders, a, b) with
+  | [], [], [] -> 0
+  | o :: os, x :: xs, y :: ys ->
+      let c = compare_write_value_coll o.wko_collate x y in
+      let c = if o.wko_desc then -c else c in
+      if c <> 0 then c else compare_key_parts os xs ys
+  | _ -> compare_write_values a b
+
+(* expand an order list: [] means all ASC BINARY *)
+let expand_key_order orders n =
+  if orders = [] then
+    List.init n (fun _ -> asc_binary_key_order)
+  else orders
+
+let key_order_is_default o =
+  (not o.wko_desc) && o.wko_collate = Wcol_binary
+
+(* render one key part: "col" [COLLATE x] [DESC] *)
+let render_key_part cname o =
+  quote_ident cname
+  ^ (match o.wko_collate with
+     | Wcol_binary -> ""
+     | Wcol_nocase -> " COLLATE NOCASE"
+     | Wcol_rtrim -> " COLLATE RTRIM")
+  ^ if o.wko_desc then " DESC" else ""
 
 (* local payload bytes kept on a table leaf page; the
    inverse of the reader's [local_payload_len] at
@@ -3510,6 +3626,18 @@ let write_sqlite_file_with_options db options path =
                     %s.%s"
                    ix.wi_name ix.wi_table cname))
           ix.wi_columns;
+        (* key order (phase 59) must parallel the columns *)
+        if
+          ix.wi_order <> []
+          && List.length ix.wi_order
+             <> List.length ix.wi_columns
+        then
+          bad
+            (Printf.sprintf
+               "sqlite export index %s key order has %d \
+                parts for %d columns"
+               ix.wi_name (List.length ix.wi_order)
+               (List.length ix.wi_columns));
         (* partial-index predicate (phase 58): same AST,
            same validation and reader-reserved-phrase
            guard as CHECK; columns must be the index's
@@ -3566,6 +3694,35 @@ let write_sqlite_file_with_options db options path =
             seen := lowercase cname :: !seen)
           pk_columns)
       options.wo_without_rowid;
+    (* WITHOUT ROWID key order (phase 59): entries only
+       for declared WITHOUT ROWID tables, parallel to
+       the key columns *)
+    let seen_wor_order_tables = ref [] in
+    List.iter
+      (fun (tname, orders) ->
+        match List.assoc_opt tname options.wo_without_rowid with
+        | None ->
+            bad
+              ("sqlite export WITHOUT ROWID key order for \
+                table not declared WITHOUT ROWID: " ^ tname)
+        | Some pk_columns ->
+            if List.mem tname !seen_wor_order_tables then
+              bad
+                ("sqlite export duplicate WITHOUT ROWID key \
+                  order for table: " ^ tname);
+            seen_wor_order_tables :=
+              tname :: !seen_wor_order_tables;
+            if
+              orders <> []
+              && List.length orders <> List.length pk_columns
+            then
+              bad
+                (Printf.sprintf
+                   "sqlite export WITHOUT ROWID key order \
+                    for %s has %d parts for %d key columns"
+                   tname (List.length orders)
+                   (List.length pk_columns)))
+      options.wo_without_rowid_order;
     (* constraints (phase 57): validate declarations up
        front; row-level checks run in the table loop,
        foreign-key row checks after it *)
@@ -3663,6 +3820,56 @@ let write_sqlite_file_with_options db options path =
                  ^ ": only a single-column INTEGER PRIMARY \
                     KEY may be AUTOINCREMENT")
         end;
+        (* primary-key order (phase 59) parallels the key;
+           AUTOINCREMENT takes no key order (the alias has
+           none), and COLLATE alone on the INTEGER alias
+           is refused rather than silently dropped *)
+        if
+          tc.wtc_primary_key_order <> []
+          && List.length tc.wtc_primary_key_order
+             <> List.length tc.wtc_primary_key
+        then
+          bad
+            (Printf.sprintf
+               "sqlite export primary key order for %s has \
+                %d parts for %d key columns"
+               tname
+               (List.length tc.wtc_primary_key_order)
+               (List.length tc.wtc_primary_key));
+        if
+          tc.wtc_autoincrement
+          && List.exists
+               (fun o -> not (key_order_is_default o))
+               tc.wtc_primary_key_order
+        then
+          bad
+            ("sqlite export AUTOINCREMENT with DESC / \
+              COLLATE key order on table: " ^ tname);
+        (match
+           (tc.wtc_primary_key, tc.wtc_primary_key_order)
+         with
+         | [ c ], [ o ]
+           when (not o.wko_desc)
+                && o.wko_collate <> Wcol_binary -> (
+             let decl =
+               match
+                 List.assoc_opt tname options.wo_column_types
+               with
+               | None -> None
+               | Some decls -> List.assoc_opt c decls
+             in
+             match decl with
+             | Some d
+               when String.uppercase_ascii (trim d)
+                    = "INTEGER" ->
+                 bad
+                   (Printf.sprintf
+                      "sqlite export COLLATE on INTEGER \
+                       PRIMARY KEY alias %s.%s: collation \
+                       is meaningless on the rowid alias"
+                      tname c)
+             | _ -> ())
+         | _ -> ());
         check_constraint_columns tname "primary key"
           tc.wtc_primary_key cols;
         check_constraint_columns tname "NOT NULL"
@@ -3749,6 +3956,59 @@ let write_sqlite_file_with_options db options path =
                    "sqlite export foreign key on %s \
                     references %s (%s), not a primary key \
                     or declared unique index"
+                   tname fk.wfk_ref_table
+                   (String.concat ", " ref_cols));
+            (* a parent key with a non-BINARY collation
+               (phase 59) makes sqlite itself report a
+               foreign key mismatch (the column collation
+               is BINARY); refuse rather than export a
+               broken parent.  DESC parents are fine. *)
+            let parent_key_parts =
+              match primary_key_of fk.wfk_ref_table with
+              | Some pk when same_set pk ref_cols ->
+                  let orders =
+                    if
+                      (constraints_of fk.wfk_ref_table)
+                        .wtc_primary_key
+                      <> []
+                    then
+                      (constraints_of fk.wfk_ref_table)
+                        .wtc_primary_key_order
+                    else
+                      Option.value
+                        (List.assoc_opt fk.wfk_ref_table
+                           options.wo_without_rowid_order)
+                        ~default:[]
+                  in
+                  List.combine pk
+                    (expand_key_order orders
+                       (List.length pk))
+              | _ -> (
+                  match
+                    List.find_opt
+                      (fun ix ->
+                        ix.wi_unique && ix.wi_where = None
+                        && ix.wi_table = fk.wfk_ref_table
+                        && same_set ix.wi_columns ref_cols)
+                      options.wo_indexes
+                  with
+                  | Some ix ->
+                      List.combine ix.wi_columns
+                        (expand_key_order ix.wi_order
+                           (List.length ix.wi_columns))
+                  | None -> [])
+            in
+            if
+              List.exists
+                (fun (_, o) -> o.wko_collate <> Wcol_binary)
+                parent_key_parts
+            then
+              bad
+                (Printf.sprintf
+                   "sqlite export foreign key on %s \
+                    references %s (%s) under a non-BINARY \
+                    collation: sqlite would report a \
+                    foreign key mismatch"
                    tname fk.wfk_ref_table
                    (String.concat ", " ref_cols)))
           tc.wtc_foreign_keys)
@@ -3854,11 +4114,28 @@ let write_sqlite_file_with_options db options path =
           List.assoc_opt name options.wo_without_rowid
         in
         let tc = constraints_of name in
+        (* key orders (phase 59), expanded to parallel the
+           key columns *)
+        let wor_order =
+          match wor_pk with
+          | None -> []
+          | Some pk_columns ->
+              expand_key_order
+                (Option.value
+                   (List.assoc_opt name
+                      options.wo_without_rowid_order)
+                   ~default:[])
+                (List.length pk_columns)
+        in
+        let pk_order =
+          expand_key_order tc.wtc_primary_key_order
+            (List.length tc.wtc_primary_key)
+        in
         (* a single INTEGER primary key aliases the rowid
            (phase 57); every other rowid key is an
            autoindex, a WITHOUT ROWID key is the table
            btree itself *)
-        let alias_column =
+        let integer_pk_column =
           match (wor_pk, tc.wtc_primary_key) with
           | None, [ c ] -> (
               match
@@ -3870,6 +4147,19 @@ let write_sqlite_file_with_options db options path =
                   Some c
               | _ -> None)
           | _ -> None
+        in
+        (* DESC on the single INTEGER key makes it not the
+           rowid alias (phase 59, sqlite's quirk): it gets
+           a real autoindex and NULLs are allowed *)
+        let desc_pk_column =
+          match (integer_pk_column, pk_order) with
+          | Some c, [ o ] when o.wko_desc -> Some c
+          | _ -> None
+        in
+        let alias_column =
+          match desc_pk_column with
+          | Some _ -> None
+          | None -> integer_pk_column
         in
         (* rowids, effective rows (logical values, alias
            column resolved) and stored rows (record
@@ -3986,7 +4276,7 @@ let write_sqlite_file_with_options db options path =
          | None, None, (_ :: _ as pk_columns) ->
              let pk_indexes = List.map col_index_of pk_columns in
              let keys =
-               List.sort compare_write_values
+               List.sort (compare_key_parts pk_order)
                  (List.map
                     (fun values ->
                       List.map (List.nth values) pk_indexes)
@@ -3995,7 +4285,7 @@ let write_sqlite_file_with_options db options path =
              let rec check_unique = function
                | k1 :: (k2 :: _ as rest) ->
                    if
-                     compare_write_values k1 k2 = 0
+                     compare_key_parts pk_order k1 k2 = 0
                      && not
                           (List.exists
                              (function
@@ -4087,12 +4377,13 @@ let write_sqlite_file_with_options db options path =
               let sorted =
                 List.sort
                   (fun (k1, _) (k2, _) ->
-                    compare_write_values k1 k2)
+                    compare_key_parts wor_order k1 k2)
                   keyed
               in
               let rec check_unique = function
                 | (k1, _) :: ((k2, _) :: _ as rest) ->
-                    if compare_write_values k1 k2 = 0 then
+                    if compare_key_parts wor_order k1 k2 = 0
+                    then
                       bad
                         (Printf.sprintf
                            "sqlite export refuses duplicate \
@@ -4123,6 +4414,19 @@ let write_sqlite_file_with_options db options path =
                     ^ if tc.wtc_autoincrement then
                         " AUTOINCREMENT"
                       else ""
+                  else if desc_pk_column = Some c then
+                    (* column-level, as sqlite requires for
+                       the non-alias DESC key (phase 59):
+                       INTEGER [COLLATE x] PRIMARY KEY DESC *)
+                    def
+                    ^ (match pk_order with
+                       | [ o ] -> (
+                           match o.wko_collate with
+                           | Wcol_binary -> ""
+                           | Wcol_nocase -> " COLLATE NOCASE"
+                           | Wcol_rtrim -> " COLLATE RTRIM")
+                       | _ -> "")
+                    ^ " PRIMARY KEY DESC"
                   else def
                 in
                 let def =
@@ -4138,7 +4442,10 @@ let write_sqlite_file_with_options db options path =
                 in
                 (* a non-alias definition must not read as
                    an INTEGER PRIMARY KEY to the reader *)
-                if alias_column <> Some c then begin
+                if
+                  alias_column <> Some c
+                  && desc_pk_column <> Some c
+                then begin
                   let low = lowercase def in
                   if
                     contains_sub low "integer"
@@ -4158,10 +4465,12 @@ let write_sqlite_file_with_options db options path =
           let table_clauses =
             (match (wor_pk, alias_column, tc.wtc_primary_key)
              with
-             | None, None, (_ :: _ as pk_columns) ->
+             | None, None, (_ :: _ as pk_columns)
+               when desc_pk_column = None ->
                  [ Printf.sprintf "PRIMARY KEY (%s)"
                      (String.concat ", "
-                        (List.map quote_ident pk_columns)) ]
+                        (List.map2 render_key_part pk_columns
+                           pk_order)) ]
              | _ -> [])
             @ List.map
                 (fun ck ->
@@ -4211,7 +4520,8 @@ let write_sqlite_file_with_options db options path =
                  WITHOUT ROWID"
                 (quote_ident name) body
                 (String.concat ", "
-                   (List.map quote_ident pk_columns))
+                   (List.map2 render_key_part pk_columns
+                      wor_order))
         in
         add_schema_row "table" name name rootpage (Some sql);
         (* rowid primary key autoindex (phase 57): real
@@ -4223,7 +4533,7 @@ let write_sqlite_file_with_options db options path =
              let entries =
                List.sort
                  (fun (k1, r1) (k2, r2) ->
-                   let c = compare_write_values k1 k2 in
+                   let c = compare_key_parts pk_order k1 k2 in
                    if c <> 0 then c else Int64.compare r1 r2)
                  (List.map2
                     (fun rowid values ->
@@ -4276,6 +4586,24 @@ let write_sqlite_file_with_options db options path =
                            else Some (col_index cname))
                          pk_columns)
               in
+              (* the suffix carries the WITHOUT ROWID key's
+                 own order (phase 59), as sqlite stores it;
+                 a rowid suffix is plain ASC *)
+              let suffix_orders =
+                match wor_pk with
+                | None -> [ asc_binary_key_order ]
+                | Some pk_columns ->
+                    List.filter_map
+                      (fun (cname, o) ->
+                        if List.mem cname ix.wi_columns then
+                          None
+                        else Some o)
+                      (List.combine pk_columns wor_order)
+              in
+              let index_order =
+                expand_key_order ix.wi_order
+                  (List.length ix.wi_columns)
+              in
               (* partial index (phase 58): only rows whose
                  predicate is true enter the btree (false
                  and NULL are excluded, sqlite three-valued
@@ -4315,17 +4643,21 @@ let write_sqlite_file_with_options db options path =
               let sorted =
                 List.sort
                   (fun (k1, s1) (k2, s2) ->
-                    let c = compare_write_values k1 k2 in
+                    let c =
+                      compare_key_parts index_order k1 k2
+                    in
                     if c <> 0 then c
-                    else compare_write_values s1 s2)
+                    else compare_key_parts suffix_orders s1 s2)
                   entries
               in
               if ix.wi_unique then begin
                 let rec check_unique = function
                   | (k1, _) :: ((k2, _) :: _ as rest) ->
                       (* NULL components never conflict *)
-                      if compare_write_values k1 k2 = 0
-                         && not
+                      if
+                        compare_key_parts index_order k1 k2
+                        = 0
+                        && not
                               (List.exists
                                  (function
                                    | WNull -> true | _ -> false)
@@ -4355,7 +4687,8 @@ let write_sqlite_file_with_options db options path =
                   (if ix.wi_unique then "UNIQUE " else "")
                   (quote_ident ix.wi_name) (quote_ident name)
                   (String.concat ", "
-                     (List.map quote_ident ix.wi_columns))
+                     (List.map2 render_key_part ix.wi_columns
+                        index_order))
                   (match ix.wi_where with
                    | None -> ""
                    | Some pred ->
@@ -4581,7 +4914,24 @@ let write_sqlite_file_with_options db options path =
           List.length
             (List.filter
                (fun ix -> ix.wi_where <> None)
-               options.wo_indexes) }
+               options.wo_indexes);
+        wr_key_order_parts =
+          let count orders =
+            List.length
+              (List.filter
+                 (fun o -> not (key_order_is_default o))
+                 orders)
+          in
+          List.fold_left
+            (fun acc ix -> acc + count ix.wi_order)
+            0 options.wo_indexes
+          + List.fold_left
+              (fun acc (_, tc) ->
+                acc + count tc.wtc_primary_key_order)
+              0 options.wo_constraints
+          + List.fold_left
+              (fun acc (_, orders) -> acc + count orders)
+              0 options.wo_without_rowid_order }
   with
   | Bad msg -> Error msg
   | Sys_error msg -> Error msg
