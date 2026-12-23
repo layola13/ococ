@@ -470,3 +470,32 @@ root_tui body (state/drive/transport payloads), dispatch
 subcommand bodies (mini Kit untouched), pty orig-vs-
 assembled real run once an assembled binary exists.
 pty_smoke gained --script main.
+
+Root_tui body assembly landed meanwhile (lib/cli.ml
+root_tui): boot mask/order (load-context deferring
+plugins+catalog, config watcher, remote seed, session,
+prompt seed, model, goal hook, transport, env, mcp
+cache, build-data light, startup threads, wiring run
+into ThLoop), remote seed row gate (id present + store
+miss, projectID default global), session pick (store
+hit / create id / continue materialized / listed /
+create_new), prompt seed on String.trim non-empty with
+original text, model pick chain (default > config >
+recent > preferred-free big-pickle/opencode when
+disconnected and free enabled > none), /goal parse on
+trimmed prompt (bare, ws body verbatim from offset 6)
+and outcome action (error stop / Ok-false stop /
+synthetic proceed), goal hook missing-plugin error,
+ThRootTransport prelude (current session set, store put
+unless same object, agent recorded, model recorded iff
+id non-empty, one-shot command override consumed only
+on session match with agent/model applied), ask routing
+(--auto auto-accept vs permission footer), local/remote
+transport branch, remote ensure/create/prompt JSON
+payloads verbatim field order with JSON string escape,
+remote result/idle messages, poll emit growth
+(start+delta / delta / nothing) and 600s deadline.
+Remaining: env/hooks payloads (build_data, on_* hooks),
+dispatch subcommand bodies (mini Kit untouched), pty
+orig-vs-assembled real run once an assembled binary
+exists. pty_smoke gained --script root.

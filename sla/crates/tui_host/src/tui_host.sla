@@ -8310,3 +8310,415 @@ fn th_main_probe(m: ThMain) -> Str {
     };
     return out;
 }
+
+// ---------- root_tui body assembly (lib/cli.ml root_tui) ----------
+// Pre-loop order: load_context(defer plugins+catalog),
+// config watcher hook, remote session seed, session pick,
+// prompt seed, model pick, goal hook, transport, env,
+// mcp cache, build_data light, startup threads, wiring run
+// (ThLoop). Mask bits mark the optional steps; session,
+// model and wiring bits are always present (boot_full).
+fn th_root_boot_mask(has_watcher: bool, has_server: bool,
+                     prompt_seed: bool) -> i64 {
+    let mask: i64 = 1 + 16 + 64 + 128 + 256 + 512 + 1024 + 2048;
+    if has_watcher { mask = mask + 2; };
+    if has_server { mask = mask + 4; };
+    if prompt_seed { mask = mask + 8; };
+    return mask;
+}
+
+fn th_root_boot_full(has_watcher: bool, has_server: bool,
+                     prompt_seed: bool) -> i64 {
+    return th_root_boot_mask(has_watcher, has_server, prompt_seed)
+        + 32 + 4096;
+}
+
+fn th_root_boot_order(mask: i64) -> Str {
+    let parts: Vec<Str> = Vec::new();
+    if mask & 1 != 0 { th_push_str(&parts, th_s("load-context")); };
+    if mask & 2 != 0 { th_push_str(&parts, th_s("config-watcher")); };
+    if mask & 4 != 0 { th_push_str(&parts, th_s("remote-seed")); };
+    if mask & 16 != 0 { th_push_str(&parts, th_s("session")); };
+    if mask & 8 != 0 { th_push_str(&parts, th_s("prompt-seed")); };
+    if mask & 32 != 0 { th_push_str(&parts, th_s("model")); };
+    if mask & 64 != 0 { th_push_str(&parts, th_s("goal-hook")); };
+    if mask & 128 != 0 { th_push_str(&parts, th_s("transport")); };
+    if mask & 256 != 0 { th_push_str(&parts, th_s("env")); };
+    if mask & 512 != 0 { th_push_str(&parts, th_s("mcp-cache")); };
+    if mask & 1024 != 0 { th_push_str(&parts, th_s("build-data-light")); };
+    if mask & 2048 != 0 { th_push_str(&parts, th_s("startup-threads")); };
+    if mask & 4096 != 0 { th_push_str(&parts, th_s("wiring-run")); };
+    return th_join_list(parts, th_s(","));
+}
+
+// Remote seed row: put only when id present and store miss.
+// projectID defaults "global"; title/time optional.
+fn th_root_seed_row(has_id: bool, store_hit: bool) -> i64 {
+    if has_id == false { return 0; };
+    if store_hit { return 0; };
+    return 1;
+}
+
+fn th_root_seed_probe(id: Str, has_project: bool, project: Str,
+                      has_title: bool, title: Str,
+                      has_created: bool, created: i64,
+                      has_updated: bool, updated: i64) -> Str {
+    let out: Str = id;
+    out = th_cat(out, th_s("|"));
+    if has_project {
+        out = th_cat(out, project);
+    } else {
+        out = th_cat(out, th_s("global"));
+    };
+    out = th_cat(out, th_s("|"));
+    if has_title {
+        out = th_cat(out, title);
+    } else {
+        out = th_cat(out, th_s("-"));
+    };
+    out = th_cat(out, th_s("|"));
+    if has_created {
+        out = th_cat(out, str_from_string(format("{}", created)));
+    } else {
+        out = th_cat(out, th_s("-"));
+    };
+    out = th_cat(out, th_s("|"));
+    if has_updated {
+        out = th_cat(out, str_from_string(format("{}", updated)));
+    } else {
+        out = th_cat(out, th_s("-"));
+    };
+    return out;
+}
+
+// Session pick: 0 store hit by id, 1 create with id,
+// 2 continue materialized (get hit), 3 continue listed
+// metadata, 4 create_new.
+fn th_root_session_pick(has_id: bool, store_hit: bool,
+                        cont: bool, list_nonempty: bool,
+                        listed_get_hit: bool) -> i64 {
+    if has_id {
+        if store_hit { return 0; };
+        return 1;
+    };
+    if cont && list_nonempty {
+        if listed_get_hit { return 2; };
+        return 3;
+    };
+    return 4;
+}
+
+// Prompt seed: add_user with the ORIGINAL text iff
+// String.trim (th_trim_ws) is non-empty.
+fn th_root_prompt_seed(has_prompt: bool, text: Str) -> bool {
+    if has_prompt == false { return false; };
+    return th_trim_ws(text).len != 0;
+}
+
+// Model pick: 0 default_model_ref, 1 config model,
+// 2 recent, 3 preferred-free head (big-pickle/opencode,
+// only when disconnected and free not disabled), 4 none.
+fn th_root_model_pick(has_default: bool, has_config: bool,
+                      has_recent: bool, connected: bool,
+                      disable_free: bool) -> i64 {
+    if has_default { return 0; };
+    if has_config { return 1; };
+    if has_recent { return 2; };
+    if connected == false && disable_free == false { return 3; };
+    return 4;
+}
+
+fn th_root_model_probe(kind: i64, model: Str, provider: Str,
+                       has_variant: bool, variant: Str) -> Str {
+    if kind == 4 { return th_s("-/-/-"); };
+    if kind == 3 { return th_s("big-pickle/opencode/-"); };
+    let out: Str = th_cat(model, th_s("/"));
+    out = th_cat(out, provider);
+    out = th_cat(out, th_s("/"));
+    if has_variant {
+        out = th_cat(out, variant);
+    } else {
+        out = th_cat(out, th_s("-"));
+    };
+    return out;
+}
+
+// /goal parse on trimmed prompt: 0 none, 1 bare "/goal"
+// (body ""), 2 "/goal<ws>..." body = sub from 6 (one ws
+// char consumed, rest verbatim; ws = space/tab/nl/cr).
+fn th_root_goal_kind(prompt: Str) -> i64 {
+    let p: Str = th_trim_ws(prompt);
+    if th_eq(p, th_s("/goal")) { return 1; };
+    if p.len > 6 && th_eq(str_sub(p, 0, 5), th_s("/goal")) {
+        let c: i64 = str_byte(p, 5);
+        if c == 32 || c == 9 || c == 10 || c == 13 { return 2; };
+    };
+    return 0;
+}
+
+fn th_root_goal_body(prompt: Str) -> Str {
+    let p: Str = th_trim_ws(prompt);
+    if th_root_goal_kind(prompt) == 2 {
+        return str_sub(p, 6, p.len - 6);
+    };
+    return th_s("");
+}
+
+// Goal outcome: kind 0 error, 1 Ok false, 2 Ok true.
+// Returns 0 proceed to model turn, 1 Error stop,
+// 2 Ok stop (pause/clear/status drive no turn).
+fn th_root_goal_action(has_text: bool, has_goal: bool,
+                       outcome: i64) -> i64 {
+    if has_text == false || has_goal == false { return 0; };
+    if outcome == 0 { return 1; };
+    if outcome == 1 { return 2; };
+    return 0;
+}
+
+// Goal hook missing plugin: Error "Command not found: goal".
+fn th_root_goal_hook_error(has_goal: bool) -> Str {
+    if has_goal { return th_s(""); };
+    return th_s("Command not found: goal");
+}
+
+// Transport prelude state: current_session + one-shot
+// command_override (session, agent?, model?).
+struct ThRootTransport {
+    current: Str,
+    has_override: bool,
+    ov_session: Str,
+    ov_has_agent: bool,
+    ov_agent: Str,
+    ov_has_model: bool,
+    ov_model: Str,
+    ov_provider: Str,
+    ov_has_variant: bool,
+    ov_variant: Str,
+    eff_agent: Str,
+    eff_model: Str,
+    eff_provider: Str,
+    eff_has_variant: bool,
+    eff_variant: Str,
+}
+
+fn th_root_transport_new(session: Str) -> ThRootTransport {
+    return ThRootTransport {
+        current: session, has_override: false,
+        ov_session: th_s(""), ov_has_agent: false,
+        ov_agent: th_s(""), ov_has_model: false,
+        ov_model: th_s(""), ov_provider: th_s(""),
+        ov_has_variant: false, ov_variant: th_s(""),
+        eff_agent: th_s(""), eff_model: th_s(""),
+        eff_provider: th_s(""), eff_has_variant: false,
+        eff_variant: th_s("") };
+}
+
+fn th_root_set_override(t: &ThRootTransport, session: Str,
+                        has_agent: bool, agent: Str,
+                        has_model: bool, model: Str,
+                        provider: Str, has_variant: bool,
+                        variant: Str) {
+    t.has_override = true;
+    t.ov_session = session;
+    t.ov_has_agent = has_agent;
+    t.ov_agent = agent;
+    t.ov_has_model = has_model;
+    t.ov_model = model;
+    t.ov_provider = provider;
+    t.ov_has_variant = has_variant;
+    t.ov_variant = variant;
+}
+
+// Begin one transport call. store_same: store already holds
+// this exact object (no put). Mask: 1 current set,
+// 2 store put, 4 session.agent recorded, 8 session.model
+// recorded (request model id non-empty), 16 override
+// consumed, 32 override agent applied, 64 override model
+// applied. Effective agent/model land in eff_*.
+fn th_root_transport_begin(t: &ThRootTransport, session: Str,
+                           agent: Str, model: Str,
+                           provider: Str, has_variant: bool,
+                           variant: Str, store_same: bool) -> i64 {
+    let mask: i64 = 1 + 4;
+    t.current = session;
+    if store_same == false { mask = mask + 2; };
+    if model.len != 0 { mask = mask + 8; };
+    t.eff_agent = agent;
+    t.eff_model = model;
+    t.eff_provider = provider;
+    t.eff_has_variant = has_variant;
+    t.eff_variant = variant;
+    if t.has_override && th_eq(t.ov_session, session) {
+        t.has_override = false;
+        mask = mask + 16;
+        if t.ov_has_agent {
+            t.eff_agent = t.ov_agent;
+            mask = mask + 32;
+        };
+        if t.ov_has_model {
+            t.eff_model = t.ov_model;
+            t.eff_provider = t.ov_provider;
+            t.eff_has_variant = t.ov_has_variant;
+            t.eff_variant = t.ov_variant;
+            mask = mask + 64;
+        };
+    };
+    return mask;
+}
+
+fn th_root_transport_probe(t: ThRootTransport) -> Str {
+    let out: Str = th_cat(t.current, th_s("|"));
+    out = th_cat(out, t.eff_agent);
+    out = th_cat(out, th_s("|"));
+    out = th_cat(out, th_root_model_probe(0, t.eff_model,
+                     t.eff_provider, t.eff_has_variant,
+                     t.eff_variant));
+    out = th_cat(out, th_s("|"));
+    if t.has_override {
+        out = th_cat(out, th_s("ov"));
+    } else {
+        out = th_cat(out, th_s("-"));
+    };
+    return out;
+}
+
+// Ask routing: --auto auto-accepts non-required asks;
+// required asks (auto_reply None) go to permission footer.
+// 0 footer, 1 auto reply.
+fn th_root_ask_route(auto: bool, has_auto_reply: bool) -> i64 {
+    if auto && has_auto_reply { return 1; };
+    return 0;
+}
+
+// Transport branch after structured-error clear:
+// 0 local (ensure_catalog + stream_turn, error parks
+// structured via take_turn_error), 1 remote server.
+fn th_root_transport_branch(has_server: bool) -> i64 {
+    if has_server { return 1; };
+    return 0;
+}
+
+fn th_json_str(s: Str) -> Str {
+    let b: Vec<u8> = Vec::new();
+    th_push_u8(&b, 34);
+    let i: u64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c == 34 {
+            th_push_u8(&b, 92);
+            th_push_u8(&b, 34);
+        } else if c == 92 {
+            th_push_u8(&b, 92);
+            th_push_u8(&b, 92);
+        } else if c == 10 {
+            th_push_u8(&b, 92);
+            th_push_u8(&b, 110);
+        } else if c == 13 {
+            th_push_u8(&b, 92);
+            th_push_u8(&b, 114);
+        } else if c == 9 {
+            th_push_u8(&b, 92);
+            th_push_u8(&b, 116);
+        } else if c < 32 {
+            let hex: Str = th_s("0123456789abcdef");
+            th_push_u8(&b, 92);
+            th_push_u8(&b, 117);
+            th_push_u8(&b, 48);
+            th_push_u8(&b, 48);
+            th_push_u8(&b, str_byte(hex, (c / 16) as u64) as u8);
+            th_push_u8(&b, str_byte(hex, (c % 16) as u64) as u8);
+        } else {
+            th_push_u8(&b, c as u8);
+        };
+        i = i + 1;
+    }
+    th_push_u8(&b, 34);
+    return str_from_vec(b);
+}
+
+// Remote ensure: GET /api/session/<id> 200 -> ok; else
+// POST /api/session payload (field order verbatim; model
+// block only when model id non-empty, variant optional).
+fn th_root_remote_ensure(get_code: i64) -> i64 {
+    if get_code == 200 { return 0; };
+    return 1;
+}
+
+fn th_root_remote_create(session: Str, directory: Str,
+                         agent: Str, model: Str,
+                         provider: Str, has_variant: bool,
+                         variant: Str) -> Str {
+    let out: Str = th_s("{\"id\":");
+    out = th_cat(out, th_json_str(session));
+    out = th_cat(out, th_s(",\"location\":{\"directory\":"));
+    out = th_cat(out, th_json_str(directory));
+    out = th_cat(out, th_s("},\"agent\":"));
+    out = th_cat(out, th_json_str(agent));
+    if model.len != 0 {
+        out = th_cat(out, th_s(",\"model\":{\"providerID\":"));
+        out = th_cat(out, th_json_str(provider));
+        out = th_cat(out, th_s(",\"id\":"));
+        out = th_cat(out, th_json_str(model));
+        if has_variant {
+            out = th_cat(out, th_s(",\"variant\":"));
+            out = th_cat(out, th_json_str(variant));
+        };
+        out = th_cat(out, th_s("}"));
+    };
+    out = th_cat(out, th_s("}"));
+    return out;
+}
+
+// Remote POST result: 2xx ok, other code HTTP <code>,
+// no response Could not reach server.
+fn th_root_remote_result(has_code: bool, code: i64) -> Str {
+    if has_code == false {
+        return th_s("Could not reach server");
+    };
+    if code >= 200 && code < 300 { return th_s("ok"); };
+    return th_cat(th_s("HTTP "),
+                  str_from_string(format("{}", code)));
+}
+
+fn th_root_remote_prompt(message_id: Str, prompt: Str) -> Str {
+    let out: Str = th_s("{\"id\":");
+    out = th_cat(out, th_json_str(message_id));
+    out = th_cat(out, th_s(",\"text\":"));
+    out = th_cat(out, th_json_str(prompt));
+    out = th_cat(out, th_s(",\"delivery\":\"steer\"}"));
+    return out;
+}
+
+// Remote poll emit: assistant text growth only; first
+// growth emits Text_start then delta, later delta only.
+// already = emitted length for this message id.
+// 0 nothing, 1 start+delta, 2 delta.
+fn th_root_remote_emit(already: i64, text_len: i64) -> i64 {
+    if text_len <= already { return 0; };
+    if already == 0 { return 1; };
+    return 2;
+}
+
+fn th_root_remote_delta(text: Str, already: i64) -> Str {
+    if text.len <= already as u64 { return th_s(""); };
+    return str_sub(text, already as u64,
+                   text.len - already as u64);
+}
+
+// Remote idle outcome: succeeded ok; else error message
+// from idle.error.message or "Session <outcome>".
+fn th_root_remote_idle(has_outcome: bool, outcome: Str,
+                       has_error_message: bool,
+                       error_message: Str) -> Str {
+    let oc: Str = th_s("succeeded");
+    if has_outcome { oc = outcome; };
+    if th_eq(oc, th_s("succeeded")) { return th_s("ok"); };
+    if has_error_message { return error_message; };
+    return th_cat(th_s("Session "), oc);
+}
+
+// Remote poll bounds: deadline start+600s, delay 0.2s,
+// message limit 200 asc, seed limit 100 desc.
+fn th_root_remote_deadline(start_ms: i64) -> i64 {
+    return start_ms + 600000;
+}
