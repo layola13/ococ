@@ -21443,12 +21443,24 @@ let auth_integrations_of ~activated ~config ~entries ~catalog ~credentials :
         ~config_base_url:(configured_setting row.id "baseURL")
         ~getenv:Sys.getenv_opt
     in
+    let azure_preset =
+      row.id = "azure"
+      && Connect.azure_resource_preset
+           ~config_resource_name:
+             (configured_setting "azure" "resourceName")
+           ~config_base_url:(configured_setting "azure" "baseURL")
+           ~getenv:Sys.getenv_opt
+    in
     let methods =
       List.filter_map
         (fun method_ ->
           match (row.id, method_) with
           | "azure", Auth_login.External_method { id = "azure-cli"; _ } ->
-              None
+              (* azure.ts registers the Entra ID method only
+                 when which("az") finds the Azure CLI *)
+              Connect.azure_cli_method
+                ~available:(Platform.Which.which "az" <> None)
+                ~preset:azure_preset
           | ( ("litellm" | "bifrost" | "portkey" | "kong"),
               Auth_login.Key_method key )
             when gateway_preset ->
@@ -21465,14 +21477,7 @@ let auth_integrations_of ~activated ~config ~entries ~catalog ~credentials :
                    {
                      key with
                      form =
-                       (if
-                          Connect.azure_resource_preset
-                            ~config_resource_name:
-                              (configured_setting "azure" "resourceName")
-                            ~config_base_url:
-                              (configured_setting "azure" "baseURL")
-                            ~getenv:Sys.getenv_opt
-                        then None
+                       (if azure_preset then None
                         else
                           Some
                             [
