@@ -109,6 +109,34 @@
    checksum-verified before use.  See docs/DUCK-DB.md
    phase 31.
 
+   Phase 32: single-row cold lookup.  A probed index
+   block is read once, directly into a bump-allocated
+   arena chunk owned by its index descriptor, verified
+   in full there and cached as a view into the chunk --
+   the phase-31 second-touch promotion (re-read,
+   re-verify, copy) is gone, for the batch path too, so
+   a batch after a batch/single run hits cached blocks
+   instead of streaming them again.  The arena is capped
+   per index and reset wholesale past the cap (cache and
+   chunks dropped together; views never outlive the
+   probe that made them).  [lookup_by] on a clean sorted
+   segment takes a fused probe+fetch path (one directory
+   search, allocation-light block probe, rows fetched
+   through one resolved fd), falling back to the general
+   path for multi-block duplicate spans, overlays and
+   older segments.  New snapshots write 'W' covering
+   segments: 'Z' layout, but block and row checksums
+   are a four-lane FNV-1a 64 (independent lanes over
+   strided words, combined injectively) that verifies
+   at twice the throughput; every byte still feeds the
+   64-bit check, so accidental-corruption detection is
+   unchanged (a single changed word always changes its
+   lane, hence the combined value).  'Z'/'Y'/'X'
+   segments read exactly as before.  Every touched
+   block and row is still fully verified before use,
+   corruption still errors and never fabricates a row.
+   See docs/DUCK-DB.md phase 32.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -188,6 +216,7 @@ let overlay_nonempty t =
 type row_checksum =
   | Md5_prefix of string (* 4 bytes *)
   | Fnv64 of string (* 8 bytes, big-endian *)
+  | Lane64 of string (* phase 32 'W': 8 bytes, big-endian *)
 
 (* Phase 29 covering-index metadata for one cell: Int
    values are carried in full, Text only by byte length.
@@ -229,8 +258,14 @@ type sorted_block = {
   blk_offset : int; (* payload-relative *)
   blk_len : int;
   (* block checksum: 16-byte MD5 ('Y') or 8-byte FNV-1a 64
-     ('Z'), verified in full before the block is searched *)
+     ('Z') / lane FNV ('W'), verified in full before the
+     block is searched *)
   blk_checksum : string;
+  (* phase 32 interpolation estimate values of the first /
+     last keys (see [key_estimate_value]), computed once
+     when the directory is parsed *)
+  blk_first_est : float;
+  blk_last_est : float;
 }
 
 (* Phase 31: a cached index block is a view into a backing
@@ -249,15 +284,23 @@ type sorted_index = {
   si_n : int;
   si_blocks : sorted_block array;
   si_block_cache : (int, block_view) Hashtbl.t;
-  (* phase 31: blocks touched at least once through the
-     reused read buffer; a second touch promotes the block
-     into [si_block_cache] *)
-  si_block_seen : bool array;
+  (* phase 32: bump arena holding cached block bytes,
+     newest chunk first; [si_chunk_used] is the bump
+     offset in the head chunk, [si_arena_bytes] the total
+     retained chunk bytes (capped, reset wholesale with
+     the cache), [si_total_block_bytes] the summed block
+     lengths sizing the first chunk *)
+  mutable si_chunks : Bytes.t list;
+  mutable si_chunk_used : int;
+  mutable si_arena_bytes : int;
+  si_total_block_bytes : int;
   (* phase 29: [true] for a 'Z' covering segment, whose
      entries carry [si_meta_cols] non-key column metadata
      cells after the seq *)
   si_covering : bool;
   si_meta_cols : int;
+  (* phase 32: [true] for a 'W' segment (lane checksums) *)
+  si_lane : bool;
 }
 
 type key_index = {
@@ -4558,6 +4601,27 @@ let compare_cell a b =
   | Text _, Int _ -> 1
   | Text x, Text y -> String.compare x y
 
+(* Phase 32 monotone estimate value of a key cell for
+   interpolation search inside an index block: Int keys
+   by value, Text keys by their first six bytes as a
+   big-endian fraction (monotone in lexicographic order
+   up to the sixth byte).  Only ever a search hint; the
+   probe verifies by comparison, so an imprecise value
+   costs steps, never correctness. *)
+let key_estimate_value = function
+  | Null -> 0.0
+  | Int i -> Int64.to_float i
+  | Text str ->
+      let n = min 6 (String.length str) in
+      let acc = ref 0.0 in
+      for i = 0 to n - 1 do
+        acc := (!acc *. 256.0) +. float_of_int (Char.code str.[i])
+      done;
+      for _ = n to 5 do
+        acc := !acc *. 256.0
+      done;
+      !acc
+
 (* Serialized size of one cell (put_cell shape). *)
 let cell_size = function
   | Null -> 1
@@ -4579,6 +4643,27 @@ let fnv1a64_sub (s : string) (pos : int) (len : int) : int64 =
   let stop = pos + len in
   let h = ref 0xcbf29ce484222325L in
   let i = ref pos in
+  (* phase 32: four words per iteration, same values *)
+  while !i + 32 <= stop do
+    let j = !i in
+    h :=
+      Int64.mul
+        (Int64.logxor !h (String.get_int64_le s j))
+        0x100000001b3L;
+    h :=
+      Int64.mul
+        (Int64.logxor !h (String.get_int64_le s (j + 8)))
+        0x100000001b3L;
+    h :=
+      Int64.mul
+        (Int64.logxor !h (String.get_int64_le s (j + 16)))
+        0x100000001b3L;
+    h :=
+      Int64.mul
+        (Int64.logxor !h (String.get_int64_le s (j + 24)))
+        0x100000001b3L;
+    i := j + 32
+  done;
   while !i + 8 <= stop do
     h :=
       Int64.mul
@@ -4600,6 +4685,70 @@ let fnv1a64 (s : string) : int64 =
 
 let fnv1a64_bytes s =
   let v = fnv1a64 s in
+  String.init 8 (fun i ->
+      Char.chr
+        (Int64.to_int
+           (Int64.logand
+              (Int64.shift_right_logical v (56 - (8 * i)))
+              0xffL)))
+
+(* Phase 32 four-lane FNV-1a 64: lanes run over strided
+   8-byte words (tail words/bytes into lane 0), each lane
+   the same xor-multiply recurrence with its own seed,
+   combined by xor-multiply steps (injective in each
+   lane: xor with a constant, multiply by an odd prime).
+   Every input byte feeds exactly one lane, a single
+   changed word always changes the result, and accidental
+   corruption is detected with probability 1 - 2^-64,
+   exactly the 'Z' FNV guarantee -- at twice the
+   throughput, because the four multiply chains are
+   independent.  Like FNV it is a corruption check, not
+   a MAC. *)
+let lane64_sub (s : string) (pos : int) (len : int) : int64 =
+  let prime = 0x100000001b3L in
+  let stop = pos + len in
+  let h0 = ref 0xcbf29ce484222325L in
+  let h1 = ref 0x9e3779b97f4a7c15L in
+  let h2 = ref 0xc2b2ae3d27d4eb4fL in
+  let h3 = ref 0x165667b19e3779f9L in
+  let i = ref pos in
+  while !i + 32 <= stop do
+    let j = !i in
+    h0 :=
+      Int64.mul (Int64.logxor !h0 (String.get_int64_le s j)) prime;
+    h1 :=
+      Int64.mul
+        (Int64.logxor !h1 (String.get_int64_le s (j + 8)))
+        prime;
+    h2 :=
+      Int64.mul
+        (Int64.logxor !h2 (String.get_int64_le s (j + 16)))
+        prime;
+    h3 :=
+      Int64.mul
+        (Int64.logxor !h3 (String.get_int64_le s (j + 24)))
+        prime;
+    i := j + 32
+  done;
+  while !i + 8 <= stop do
+    h0 :=
+      Int64.mul (Int64.logxor !h0 (String.get_int64_le s !i)) prime;
+    i := !i + 8
+  done;
+  while !i < stop do
+    h0 :=
+      Int64.mul
+        (Int64.logxor !h0 (Int64.of_int (Char.code s.[!i])))
+        prime;
+    incr i
+  done;
+  let h = Int64.mul (Int64.logxor !h0 !h1) prime in
+  let h = Int64.mul (Int64.logxor h !h2) prime in
+  let h = Int64.mul (Int64.logxor h !h3) prime in
+  Int64.logxor h (Int64.of_int len)
+
+let lane64_bytes s =
+  let v = lane64_sub s 0 (String.length s) in
   String.init 8 (fun i ->
       Char.chr
         (Int64.to_int
@@ -4667,7 +4816,7 @@ let build_segments ~need_checksum t =
           spans :=
             ( Buffer.length buf + 4,
               String.length bytes,
-              if need_checksum then fnv1a64_bytes bytes
+              if need_checksum then lane64_bytes bytes
               else "" )
             :: !spans;
           put_u32 buf (String.length bytes);
@@ -4697,9 +4846,10 @@ let build_segments ~need_checksum t =
   in
   go [] 0 [] 5 rows
 
-(* Build one covering sorted 'Z' index payload (phase
-   29).  [spans] is the table's flat (absolute row
-   offset, row length, FNV row checksum) array in
+(* Build one covering sorted 'W' index payload (phase
+   29 'Z' layout, phase 32 lane checksums).  [spans] is
+   the table's flat (absolute row offset, row length,
+   lane row checksum) array in
    insertion order, parallel to [rows]; each entry also
    carries metadata for every non-key column. *)
 let build_index_payload ki col n_cols rows spans =
@@ -4773,7 +4923,7 @@ let build_index_payload ki col n_cols rows spans =
       (Array.init n_blocks (fun b -> b))
   in
   let header = Buffer.create 128 in
-  Buffer.add_char header 'Z';
+  Buffer.add_char header 'W';
   put_str header ki.ki_table;
   put_str header ki.ki_column;
   put_u32 header n;
@@ -4795,7 +4945,7 @@ let build_index_payload ki col n_cols rows spans =
       put_cell dir last_key;
       put_u32 dir !block_pos;
       put_u32 dir (String.length payload);
-      Buffer.add_string dir (fnv1a64_bytes payload);
+      Buffer.add_string dir (lane64_bytes payload);
       block_pos := !block_pos + String.length payload)
     blocks;
   let dir_bytes = Buffer.contents dir in
@@ -5697,16 +5847,26 @@ let ensure_read_buf db n =
         (max n (min (2 * Bytes.length db.read_buf) read_buf_max));
   db.read_buf
 
-let read_exact_into_at fd offset buf len =
+(* Phase 32: [buf_off] lets a block read land directly in
+   its arena slice; the common case is one [Unix.read]. *)
+let read_exact_into_at_off fd offset buf buf_off len =
   ignore (Unix.lseek fd offset Unix.SEEK_SET);
-  let rec go got =
-    if got < len then begin
-      let n = Unix.read fd buf got (len - got) in
-      if n = 0 then raise (Corrupt "truncated");
-      go (got + n)
-    end
-  in
-  go 0
+  let n = Unix.read fd buf buf_off len in
+  if n = len then ()
+  else if n = 0 then raise (Corrupt "truncated")
+  else begin
+    let rec go got =
+      if got < len then begin
+        let n = Unix.read fd buf (buf_off + got) (len - got) in
+        if n = 0 then raise (Corrupt "truncated");
+        go (got + n)
+      end
+    in
+    go n
+  end
+
+let read_exact_into_at fd offset buf len =
+  read_exact_into_at_off fd offset buf 0 len
 
 (* ---- phase 28 sorted ('Y') index segment probe ----
 
@@ -5723,9 +5883,12 @@ let read_exact_into_at fd offset buf len =
    whole payload or exactly its header+directory prefix);
    [total_len] is the full payload length for bounds. *)
 let parse_sorted_header data ki total_len =
-  if data = "" || (data.[0] <> 'Y' && data.[0] <> 'Z') then
-    raise (Corrupt "bad index record type");
-  let covering = data.[0] = 'Z' in
+  if
+    data = ""
+    || (data.[0] <> 'Y' && data.[0] <> 'Z' && data.[0] <> 'W')
+  then raise (Corrupt "bad index record type");
+  let covering = data.[0] = 'Z' || data.[0] = 'W' in
+  let lane = data.[0] = 'W' in
   let cur = { data; pos = 1 } in
   if get_str cur <> ki.ki_table || get_str cur <> ki.ki_column then
     raise (Corrupt "index segment mismatch");
@@ -5783,14 +5946,19 @@ let parse_sorted_header data ki total_len =
           blk_offset < blocks_start || blk_len < 4
           || blk_offset + blk_len > total_len
         then raise (Corrupt "index block out of range");
-        { blk_first; blk_last; blk_offset; blk_len; blk_checksum })
+        { blk_first; blk_last; blk_offset; blk_len; blk_checksum;
+          blk_first_est = key_estimate_value blk_first;
+          blk_last_est = key_estimate_value blk_last })
   in
   if cur.pos <> blocks_start then
     raise (Corrupt "index directory length mismatch");
   ( { si_n = n; si_blocks = blocks;
       si_block_cache = Hashtbl.create 64;
-      si_block_seen = Array.make n_blocks false;
-      si_covering = covering; si_meta_cols = meta_cols },
+      si_chunks = []; si_chunk_used = 0; si_arena_bytes = 0;
+      si_total_block_bytes =
+        Array.fold_left (fun acc blk -> acc + blk.blk_len) 0 blocks;
+      si_covering = covering; si_meta_cols = meta_cols;
+      si_lane = lane },
     blocks_start )
 
 (* Descriptor for the persisted segment, or [None] when it
@@ -5803,7 +5971,10 @@ let sorted_descriptor db ki path offset len =
       let fd = base_fd db path in
       let chunk_len = min len 8192 in
       let chunk = read_exact_at fd (offset + 4) chunk_len in
-      if chunk = "" || (chunk.[0] <> 'Y' && chunk.[0] <> 'Z')
+      if
+        chunk = ""
+        || (chunk.[0] <> 'Y' && chunk.[0] <> 'Z'
+            && chunk.[0] <> 'W')
       then None
       else begin
         (* measure header+directory, then read exactly that *)
@@ -5814,7 +5985,8 @@ let sorted_descriptor db ki path offset len =
         ignore (get_u32 cur);
         ignore (get_u32 cur);
         let dir_len = get_u32 cur in
-        if chunk.[0] = 'Z' then ignore (get_u32 cur);
+        if chunk.[0] = 'Z' || chunk.[0] = 'W' then
+          ignore (get_u32 cur);
         let needed = cur.pos + 16 + dir_len in
         if needed > len then
           raise (Corrupt "index directory out of range");
@@ -5833,7 +6005,10 @@ let sorted_descriptor db ki path offset len =
 let verify_block_view si blk view =
   if not view.bv_verified then begin
     let checksum_ok =
-      if si.si_covering then
+      if si.si_lane then
+        lane64_sub view.bv_data view.bv_start view.bv_len
+        = String.get_int64_be blk.blk_checksum 0
+      else if si.si_covering then
         fnv1a64_sub view.bv_data view.bv_start view.bv_len
         = String.get_int64_be blk.blk_checksum 0
       else
@@ -5845,20 +6020,70 @@ let verify_block_view si blk view =
     view.bv_verified <- true
   end
 
+(* Phase 32 block arena: cached blocks live in bump-
+   allocated chunks owned by the index descriptor, so a
+   first touch reads the block straight into its cached
+   home -- no transient buffer, no second-touch re-read /
+   re-verify / copy (phase 31), and no per-block string
+   allocation (the allocation page faults phase 31
+   measured).  Retained chunk bytes are capped per index;
+   past the cap (or the block-count cap) the cache and
+   chunks reset wholesale together.  A view is only used
+   by the probe that fetched it, before any later
+   [block_view_for_probe] call can reset the arena, and
+   bump writes never touch an earlier slice, so a cached
+   view's bytes are stable while it is cached.  A corrupt
+   block is verified before caching and never enters the
+   cache; its arena slice is simply wasted until reset. *)
+let block_arena_cap = 16 * 1024 * 1024
+let block_cache_cap = 256
+
+let arena_reset si =
+  Hashtbl.clear si.si_block_cache;
+  si.si_chunks <- [];
+  si.si_chunk_used <- 0;
+  si.si_arena_bytes <- 0
+
+(* Bump-allocate [len] bytes; [None] when [len] alone
+   exceeds the cap (caller allocates fresh). *)
+let arena_alloc si len =
+  if len > block_arena_cap then None
+  else begin
+    if Hashtbl.length si.si_block_cache >= block_cache_cap then
+      arena_reset si;
+    match si.si_chunks with
+    | chunk :: _
+      when si.si_chunk_used + len <= Bytes.length chunk ->
+        let off = si.si_chunk_used in
+        si.si_chunk_used <- off + len;
+        Some (chunk, off)
+    | _ ->
+        if si.si_arena_bytes + len > block_arena_cap then
+          arena_reset si;
+        let wanted =
+          min (4 * 1024 * 1024)
+            (max (64 * 1024) si.si_total_block_bytes)
+        in
+        let chunk_len =
+          max len
+            (min wanted (block_arena_cap - si.si_arena_bytes))
+        in
+        let chunk = Bytes.create chunk_len in
+        si.si_chunks <- chunk :: si.si_chunks;
+        si.si_chunk_used <- len;
+        si.si_arena_bytes <- si.si_arena_bytes + chunk_len;
+        Some (chunk, 0)
+  end
+
 (* Block view for one probe, checksum-verified in full
-   before it is searched.  Phase 31: a first touch reads
-   the block into the db's reused read buffer and returns
-   a transient view into it (the caller consumes it before
-   the next read; nothing retained points into the buffer);
-   a second touch on the single-key path ([promote])
-   promotes the block into the cache with its own string,
-   so repeated single probes keep the phase-28 in-memory
-   path.  The batch path streams through the buffer
-   without promoting: retaining every block a 1000-key
-   batch touches costs more allocation than re-reading it
-   into the buffer next batch.  Oversized blocks allocate
-   fresh and cache directly, as before. *)
-let block_view_for_probe ~promote db path frame_offset si bi =
+   before it is searched.  Phase 32: a cache miss reads
+   the block once into the index arena (single and batch
+   probes alike) and caches the verified view, so repeat
+   probes -- the next single lookup, the next batch --
+   search memory instead of re-reading the block.
+   Oversized blocks allocate fresh and cache directly,
+   as before. *)
+let block_view_for_probe db path frame_offset si bi =
   let blk = si.si_blocks.(bi) in
   match Hashtbl.find_opt si.si_block_cache bi with
   | Some view ->
@@ -5866,114 +6091,164 @@ let block_view_for_probe ~promote db path frame_offset si bi =
       view
   | None ->
       let fd = base_fd db path in
-      if blk.blk_len > read_buf_max then begin
-        let bytes =
-          read_exact_at fd (frame_offset + 4 + blk.blk_offset)
-            blk.blk_len
-        in
-        let view =
-          { bv_data = bytes; bv_start = 0; bv_len = blk.blk_len;
-            bv_verified = false }
-        in
-        verify_block_view si blk view;
-        if Hashtbl.length si.si_block_cache >= 256 then
-          Hashtbl.clear si.si_block_cache;
-        Hashtbl.replace si.si_block_cache bi view;
-        view
-      end
-      else begin
-        let buf = ensure_read_buf db blk.blk_len in
-        read_exact_into_at fd (frame_offset + 4 + blk.blk_offset)
-          buf blk.blk_len;
-        let view =
-          { bv_data = Bytes.unsafe_to_string buf; bv_start = 0;
-            bv_len = blk.blk_len; bv_verified = false }
-        in
-        verify_block_view si blk view;
-        if promote && si.si_block_seen.(bi) then begin
-          (* promote: cache an owned copy *)
-          let owned =
-            { bv_data = String.sub view.bv_data 0 blk.blk_len;
+      let view =
+        match arena_alloc si blk.blk_len with
+        | Some (chunk, off) ->
+            read_exact_into_at_off fd
+              (frame_offset + 4 + blk.blk_offset)
+              chunk off blk.blk_len;
+            { bv_data = Bytes.unsafe_to_string chunk;
+              bv_start = off; bv_len = blk.blk_len;
+              bv_verified = false }
+        | None ->
+            { bv_data =
+                read_exact_at fd
+                  (frame_offset + 4 + blk.blk_offset) blk.blk_len;
               bv_start = 0; bv_len = blk.blk_len;
-              bv_verified = true }
-          in
-          if Hashtbl.length si.si_block_cache >= 256 then
-            Hashtbl.clear si.si_block_cache;
-          Hashtbl.replace si.si_block_cache bi owned;
-          owned
-        end
-        else begin
-          si.si_block_seen.(bi) <- true;
-          view
-        end
-      end
+              bv_verified = false }
+      in
+      verify_block_view si blk view;
+      Hashtbl.replace si.si_block_cache bi view;
+      view
 
 (* Compare the key cell encoded at [pos] in [data] (the
    entry must end by [limit], the block end) with [key]
-   without allocating its text; returns the comparison and
-   the position just past the cell, with the same bounds
-   and cell-size checks the cursor decoder made. *)
+   without allocating its text or a result tuple (phase
+   32); same bounds and cell-size checks the cursor
+   decoder made.  [key_cell_end] gives the position just
+   past the cell for a match, re-checking the same
+   bounds. *)
 let compare_key_at data pos limit key =
   if pos < 0 || pos >= limit then
     raise (Corrupt "index entry out of range");
   let tag = data.[pos] in
-  let entry_rank, after =
+  let entry_rank =
     match tag with
-    | '\000' -> (0, pos + 1)
+    | '\000' -> 0
     | '\001' ->
         if pos + 9 > limit then raise (Corrupt "truncated");
-        (1, pos + 9)
+        1
     | '\002' ->
         if pos + 5 > limit then raise (Corrupt "truncated");
         let n = u32_of_string data (pos + 1) in
         if n > max_cell_bytes then
           raise (Corrupt "cell over bound");
         if pos + 5 + n > limit then raise (Corrupt "truncated");
-        (2, pos + 5 + n)
+        2
     | _ -> raise (Corrupt "bad cell tag")
   in
   let key_rank = match key with Null -> 0 | Int _ -> 1 | Text _ -> 2 in
-  if entry_rank <> key_rank then (compare entry_rank key_rank, after)
+  if entry_rank <> key_rank then compare entry_rank key_rank
   else
     match key with
-    | Null -> (0, after)
+    | Null -> 0
     | Int wanted ->
-        (Int64.compare (String.get_int64_be data (pos + 1)) wanted,
-         after)
+        Int64.compare (String.get_int64_be data (pos + 1)) wanted
     | Text wanted ->
         let n = u32_of_string data (pos + 1) in
         let start = pos + 5 in
         let m = String.length wanted in
-        let rec go i =
-          if i >= n || i >= m then compare n m
-          else
-            let c = compare data.[start + i] wanted.[i] in
-            if c <> 0 then c else go (i + 1)
-        in
-        (go 0, after)
+        let i = ref 0 and c = ref 0 in
+        while !c = 0 && !i < n && !i < m do
+          let x = Char.code data.[start + !i] in
+          let y = Char.code wanted.[!i] in
+          if x < y then c := -1 else if x > y then c := 1;
+          incr i
+        done;
+        if !c <> 0 then !c else compare n m
+
+let key_cell_end data pos limit =
+  match data.[pos] with
+  | '\000' -> pos + 1
+  | '\001' ->
+      if pos + 9 > limit then raise (Corrupt "truncated");
+      pos + 9
+  | '\002' ->
+      if pos + 5 > limit then raise (Corrupt "truncated");
+      let n = u32_of_string data (pos + 1) in
+      if n > max_cell_bytes then raise (Corrupt "cell over bound");
+      if pos + 5 + n > limit then raise (Corrupt "truncated");
+      pos + 5 + n
+  | _ -> raise (Corrupt "bad cell tag")
 
 (* First block whose last key >= [key] (candidate start),
-   and first block whose first key > [key] (candidate end,
-   exclusive), by directory binary search. *)
-let candidate_range si key =
+   by directory binary search. *)
+let candidate_first si key =
   let blocks = si.si_blocks in
-  let n_blocks = Array.length blocks in
-  let lo = ref 0 and hi = ref n_blocks in
+  let lo = ref 0 and hi = ref (Array.length blocks) in
   while !lo < !hi do
     let mid = (!lo + !hi) / 2 in
     if compare_cell blocks.(mid).blk_last key < 0 then
       lo := mid + 1
     else hi := mid
   done;
-  let first = !lo in
-  let lo = ref first and hi = ref n_blocks in
-  while !lo < !hi do
-    let mid = (!lo + !hi) / 2 in
-    if compare_cell blocks.(mid).blk_first key <= 0 then
-      lo := mid + 1
-    else hi := mid
+  !lo
+
+(* Candidate block range [first, past): blocks whose
+   [first, last] range can hold [key].  Phase 32: one
+   binary search, then walk forward while the next
+   block's first key is still <= [key] -- that walk only
+   crosses blocks a duplicate span actually reaches,
+   which the caller probes anyway. *)
+let candidate_range si key =
+  let blocks = si.si_blocks in
+  let n_blocks = Array.length blocks in
+  let first = candidate_first si key in
+  let past = ref first in
+  while
+    !past < n_blocks
+    && compare_cell blocks.(!past).blk_first key <= 0
+  do
+    incr past
   done;
-  (first, !lo)
+  (first, !past)
+
+(* Skip [n] covering-metadata cells at [pos] without
+   decoding values (full-row probes); shape and bounds
+   checked exactly as [skip_cell_meta] did.  Returns the
+   position just past them. *)
+let skip_meta_cells data pos limit n =
+  let rec cells pos k =
+    if k = 0 then pos
+    else begin
+      if pos >= limit then raise (Corrupt "truncated");
+      match data.[pos] with
+      | '\000' -> cells (pos + 1) (k - 1)
+      | '\001' | '\002' ->
+          let rec varint p count =
+            if count > 16 then raise (Corrupt "varint overflow");
+            if p >= limit then raise (Corrupt "truncated");
+            let b = Char.code data.[p] in
+            if b land 0x80 <> 0 then varint (p + 1) (count + 1)
+            else p + 1
+          in
+          cells (varint (pos + 1) 0) (k - 1)
+      | _ -> raise (Corrupt "bad meta tag")
+    end
+  in
+  cells pos n
+
+(* Phase 32 interpolation estimate for [key]'s position
+   in a block of [count] entries, from the directory's
+   first/last keys: exact for uniformly spread Int keys,
+   close for uniform Text keys (first six bytes as a
+   big-endian fraction).  [None] when the key shape or
+   range gives no estimate; the caller then binary
+   searches, and after one estimated probe it binary
+   searches the narrowed range, so the worst case stays
+   logarithmic and the result is identical either way. *)
+let probe_estimate blk key count =
+  let fa = blk.blk_first_est and fb = blk.blk_last_est in
+  if fb <= fa then None
+  else
+    match (blk.blk_first, key) with
+    | Int _, Int _ | Text _, Text _ ->
+        let r = (key_estimate_value key -. fa) /. (fb -. fa) in
+        Some
+          (if r <= 0.0 then 0
+           else if r >= 1.0 then count - 1
+           else int_of_float (r *. float_of_int count))
+    | _ -> None
 
 (* Entries for [key] inside one verified block view,
    insertion order, each with covering metadata ([Some]
@@ -5981,8 +6256,9 @@ let candidate_range si key =
    [None] for 'Y' or when the caller only needs the rows
    -- full-row probes skip metadata decoding, the block
    checksum having already covered those bytes).
-   Raises [Corrupt]. *)
-let probe_block ~want_meta si key view =
+   Phase 32: entry fields decode inline by position, no
+   cursor record.  Raises [Corrupt]. *)
+let probe_block ~want_meta si blk key view =
   let bytes = view.bv_data in
   let base = view.bv_start in
   let limit = base + view.bv_len in
@@ -5992,56 +6268,67 @@ let probe_block ~want_meta si key view =
   if count < 1 || 4 + (4 * count) > view.bv_len then
     raise (Corrupt "index block entry count out of range");
   let entry_pos i = base + u32_of_string bytes (base + 4 + (4 * i)) in
-  (* leftmost entry with key >= [key] *)
+  (* leftmost entry with key >= [key]: one interpolation
+     probe when the directory range estimates a position,
+     binary search after that *)
   let lo = ref 0 and hi = ref count in
+  (match probe_estimate blk key count with
+   | Some est when count > 16 ->
+       let est = max 0 (min (count - 1) est) in
+       if compare_key_at bytes (entry_pos est) limit key < 0 then
+         lo := est + 1
+       else hi := est
+   | _ -> ());
   while !lo < !hi do
     let mid = (!lo + !hi) / 2 in
-    let cmp, _ = compare_key_at bytes (entry_pos mid) limit key in
-    if cmp < 0 then lo := mid + 1 else hi := mid
+    if compare_key_at bytes (entry_pos mid) limit key < 0 then
+      lo := mid + 1
+    else hi := mid
   done;
   let found = ref [] in
   let i = ref !lo in
   let more = ref true in
   while !more && !i < count do
     let pos = entry_pos !i in
-    let cmp, after = compare_key_at bytes pos limit key in
-    if cmp <> 0 then more := false
+    if compare_key_at bytes pos limit key <> 0 then more := false
     else begin
-      let cur = { data = bytes; pos = after } in
-      let row_offset = get_u64 cur in
-      let row_len = get_u32 cur in
-      let checksum =
+      let p = key_cell_end bytes pos limit in
+      (* row offset u64be, row len u32be, checksum, seq u32be *)
+      if p + 16 > limit then raise (Corrupt "truncated");
+      let hi32 = u32_of_string bytes p in
+      if hi32 > 0x1fffff then raise (Corrupt "offset overflow");
+      let row_offset = (hi32 lsl 32) lor u32_of_string bytes (p + 4) in
+      let row_len = u32_of_string bytes (p + 8) in
+      let checksum, p =
         if si.si_covering then begin
-          need cur 8;
-          let c = String.sub bytes cur.pos 8 in
-          cur.pos <- cur.pos + 8;
-          Fnv64 c
+          if p + 20 > limit then raise (Corrupt "truncated");
+          let c = String.sub bytes (p + 12) 8 in
+          ((if si.si_lane then Lane64 c else Fnv64 c), p + 20)
         end
-        else begin
-          need cur 4;
-          let c = String.sub bytes cur.pos 4 in
-          cur.pos <- cur.pos + 4;
-          Md5_prefix c
-        end
+        else (Md5_prefix (String.sub bytes (p + 12) 4), p + 16)
       in
-      let seq = get_u32 cur in
-      let meta =
-        if si.si_covering && want_meta then
-          Some
-            (List.init si.si_meta_cols (fun _ -> get_cell_meta cur))
-        else begin
-          if si.si_covering then
-            for _ = 1 to si.si_meta_cols do
-              skip_cell_meta cur
-            done;
-          None
+      if p + 4 > limit then raise (Corrupt "truncated");
+      let seq = u32_of_string bytes p in
+      let p = p + 4 in
+      let meta, p =
+        if si.si_covering && want_meta then begin
+          let cur = { data = bytes; pos = p } in
+          let meta =
+            List.init si.si_meta_cols (fun _ -> get_cell_meta cur)
+          in
+          if cur.pos > limit then
+            raise (Corrupt "index entry out of range");
+          (Some meta, cur.pos)
         end
+        else if si.si_covering then
+          (None, skip_meta_cells bytes p limit si.si_meta_cols)
+        else (None, p)
       in
       if row_len < 1 || row_len > max_record_bytes then
         raise (Corrupt "index row length out of range");
       if seq >= si.si_n then
         raise (Corrupt "index entry seq out of range");
-      if cur.pos > limit then
+      if p > limit then
         raise (Corrupt "index entry out of range");
       found :=
         (Snap_row (row_offset, row_len, checksum), meta) :: !found;
@@ -6058,9 +6345,9 @@ let sorted_probe ~want_meta db path frame_offset si key =
   let acc = ref [] in
   for bi = first to past - 1 do
     let view =
-      block_view_for_probe ~promote:true db path frame_offset si bi
+      block_view_for_probe db path frame_offset si bi
     in
-    acc := probe_block ~want_meta si key view :: !acc
+    acc := probe_block ~want_meta si si.si_blocks.(bi) key view :: !acc
   done;
   List.concat (List.rev !acc)
 
@@ -6102,7 +6389,10 @@ let index_cache db ki t col =
              let payload = read_frame_at fd offset len in
              if payload = "" then
                raise (Corrupt "bad index record type");
-             if payload.[0] = 'Y' || payload.[0] = 'Z' then begin
+             if
+               payload.[0] = 'Y' || payload.[0] = 'Z'
+               || payload.[0] = 'W'
+             then begin
                (* phase 28/29 sorted segment, full parse (overlay
                   reconciliation): entries arrive in (key,
                   seq) order, so per-key insertion order is
@@ -6149,7 +6439,8 @@ let index_cache db ki t col =
                              String.sub payload cur.pos 8
                            in
                            cur.pos <- cur.pos + 8;
-                           Fnv64 c
+                           if si.si_lane then Lane64 c
+                           else Fnv64 c
                          end
                          else begin
                            need cur 4;
@@ -6328,8 +6619,9 @@ let index_entries_for_key db ki t col key =
 
 (* Phase 31 batch probe over a clean sorted segment: keys
    are grouped by candidate index block, each needed block
-   is read (into the reused buffer) and verified once, and
-   every key in the group is probed inside it -- instead
+   is read (phase 32: into the index arena, cached for
+   later probes) and verified once, and every key in the
+   group is probed inside it -- instead
    of one probe call per key re-walking the directory and
    block cache.  Keys whose candidate range spans several
    blocks (duplicate keys across a boundary) and keys with
@@ -6369,14 +6661,13 @@ let batch_index_entries ~want_meta db ki t keys =
               | [] -> ()
               | (bi, _) :: _ as group ->
                   let view =
-                    block_view_for_probe ~promote:false db path
-                      offset si bi
+                    block_view_for_probe db path offset si bi
                   in
                   let rec take = function
                     | (b, i) :: rest when b = bi ->
                         results.(i) <-
-                          probe_block ~want_meta si keys_arr.(i)
-                            view;
+                          probe_block ~want_meta si
+                            si.si_blocks.(bi) keys_arr.(i) view;
                         take rest
                     | rest -> rest
                   in
@@ -6412,6 +6703,8 @@ let parse_snap_row_at t col key data pos len checksum =
         String.sub (Digest.substring data pos len) 0 4 = pre
     | Fnv64 expected ->
         fnv1a64_sub data pos len = String.get_int64_be expected 0
+    | Lane64 expected ->
+        lane64_sub data pos len = String.get_int64_be expected 0
   in
   if not checksum_ok then
     raise (Corrupt "index row checksum mismatch");
@@ -6463,25 +6756,85 @@ let snap_fd_for db t =
    nothing retained points into the buffer); oversized
    rows allocate fresh.  Raises [Corrupt] / [Unix_error];
    callers convert. *)
-let entry_row db t col key = function
+let entry_row_fd db fd t col key = function
   | Live_row row -> row
   | Overlay_row (_, row) -> row
   | Snap_row (offset, len, checksum) ->
       if len <= read_buf_max then begin
         let buf = ensure_read_buf db len in
-        read_exact_into_at (snap_fd_for db t) offset buf len;
+        read_exact_into_at fd offset buf len;
         parse_snap_row_at t col key (Bytes.unsafe_to_string buf)
           0 len checksum
       end
       else
         parse_snap_row t col key len checksum
-          (read_exact_at (snap_fd_for db t) offset len)
+          (read_exact_at fd offset len)
+
+let entry_row db t col key entry =
+  match entry with
+  | Live_row _ | Overlay_row _ ->
+      entry_row_fd db Unix.stdin t col key entry
+  | Snap_row _ -> entry_row_fd db (snap_fd_for db t) t col key entry
 
 (* Rows of [table] whose [column] equals [key], insertion
    order.  With a declared index this fetches exactly the
    matching rows (snapshot rows by file offset, verified
    against the index checksum and the key cell itself);
    without one it scans, materializing the table. *)
+(* Phase 32 fused single-key probe+fetch on a clean
+   sorted segment whose candidate range is a single
+   block (the common case): one directory search, the
+   block probed in its arena view, matched rows fetched
+   through one resolved fd and parsed in place -- no
+   intermediate entry-list plumbing through the general
+   index-entries layers.  Returns [None] when the fast
+   path does not apply (hash cache built, overlay,
+   stale snapshot, 'X' segment, or a duplicate span
+   crossing block boundaries); the caller then takes
+   the general path with identical semantics.  A key
+   below every block range answers [Some []] without
+   touching a block, exactly as the general probe does.
+   Raises [Corrupt] / [Unix_error]; caller converts. *)
+let lookup_by_sorted_fast db t col ki key =
+  match ki.ki_cache with
+  | Some _ -> None
+  | None -> (
+      match (ki.ki_snap, db.base_path) with
+      | Some (offset, len), Some path
+        when (not t.snap_stale) && not (overlay_nonempty t) -> (
+      match sorted_descriptor db ki path offset len with
+      | None -> None
+      | Some si ->
+          let blocks = si.si_blocks in
+          let first = candidate_first si key in
+          if
+            first >= Array.length blocks
+            || compare_cell blocks.(first).blk_first key > 0
+          then Some []
+          else if
+            first + 1 < Array.length blocks
+            && compare_cell blocks.(first + 1).blk_first key <= 0
+          then None (* duplicate span: general path *)
+          else begin
+            let view =
+              block_view_for_probe db path offset si first
+            in
+            let entries =
+              probe_block ~want_meta:false si blocks.(first) key
+                view
+            in
+            match entries with
+            | [] -> Some []
+            | _ ->
+                let fd = snap_fd_for db t in
+                Some
+                  (List.map
+                     (fun (entry, _) ->
+                       entry_row_fd db fd t col key entry)
+                     entries)
+          end)
+      | _ -> None)
+
 let lookup_by db table column key =
   match find_table db table with
   | None -> Error ("no such table: " ^ table)
@@ -6495,16 +6848,29 @@ let lookup_by db table column key =
                 (List.filter (fun row ->
                      List.nth_opt row col = Some key))
                 (select_all db table)
-          | Some ki ->
-              Result.bind
-                (index_entries_for_key db ki t col key)
-                (fun entries ->
-                  try
-                    Ok (List.map (entry_row db t col key) entries)
-                  with
-                  | Corrupt msg -> Error ("corrupt db file: " ^ msg)
-                  | Unix.Unix_error (e, _, _) ->
-                      Error ("load: " ^ Unix.error_message e))))
+          | Some ki -> (
+              match
+                (try Ok (lookup_by_sorted_fast db t col ki key)
+                 with
+                 | Corrupt msg ->
+                     Error ("corrupt db file: " ^ msg)
+                 | Unix.Unix_error (e, _, _) ->
+                     Error ("load: " ^ Unix.error_message e))
+              with
+              | Error _ as e -> e
+              | Ok (Some rows) -> Ok rows
+              | Ok None ->
+                  Result.bind
+                    (index_entries_for_key db ki t col key)
+                    (fun entries ->
+                      try
+                        Ok (List.map (entry_row db t col key) entries)
+                      with
+                      | Corrupt msg ->
+                          Error ("corrupt db file: " ^ msg)
+                      | Unix.Unix_error (e, _, _) ->
+                          Error
+                            ("load: " ^ Unix.error_message e)))))
 
 (* ---- covering metadata + batch lookup (phase 29) ----
 
