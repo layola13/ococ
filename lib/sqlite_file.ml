@@ -1508,6 +1508,32 @@ let dump_sql db =
    sqlite).  With no options the output is byte-for-byte
    the phase-54 writer's.
 
+   Phase 56: [wo_without_rowid] names tables to write as
+   WITHOUT ROWID (the reader has read them since phase
+   52): the option gives the primary-key columns in key
+   order, the table becomes an index btree whose record
+   is the key columns first (key order), then the other
+   columns in table order, sorted by the sqlite record
+   comparison on the key tuple -- the same layout the
+   reader's [scan_table_image] aligns back.  The CREATE
+   TABLE text carries a table-level PRIMARY KEY (...)
+   clause and the WITHOUT ROWID tail; no autoindex
+   schema row exists for such a key, as in sqlite.
+   Primary-key columns are implicitly NOT NULL in a
+   WITHOUT ROWID table and the key is unique, both
+   checked on the post-affinity stored values (an
+   INTEGER key holding text '007' and integer 7 is a
+   duplicate, as sqlite stores both as 7): a NULL key
+   component or a duplicate key refuses the export by
+   table name.  Key order is plain ASC with BINARY
+   collation only -- DESC / COLLATE key parts are not
+   produced.  A secondary index on a WITHOUT ROWID
+   table carries, after the indexed columns, the
+   primary-key columns not already among them (in key
+   order) instead of a rowid, exactly as sqlite stores
+   it; uniqueness still judges the indexed columns
+   alone.
+
    Honest bounds, refused by name before any file is
    created: target path (or a -wal/-journal sidecar)
    already exists -- export never clobbers; table name
@@ -1519,16 +1545,21 @@ let dump_sql db =
    index name empty/NUL/sqlite_-prefixed or colliding
    (case-insensitive) with a table or another index, an
    index with no columns, duplicate values under a
-   unique index, or a declared type that is not a plain
+   unique index, a declared type that is not a plain
    type name (letters/digits/space/underscore words with
    an optional (n) or (n,m) tail; constraint keywords
    such as PRIMARY KEY / NOT NULL / DEFAULT are refused
-   -- constraints are still not produced).  The file is
+   in a declared type), or a WITHOUT ROWID declaration
+   with no key columns, a duplicate table or key column,
+   a NULL key component, or a duplicate primary key.
+   The file is
    written to a temp file in the same directory, fsynced,
    and renamed into place (mode 0600); a failure leaves
    no partial target.  This is a one-shot export of a
    duck snapshot, not same-file mutual write: constraints
-   beyond unique indexes, WITHOUT ROWID and virtual
+   beyond unique indexes and the WITHOUT ROWID primary
+   key (FK / CHECK / NOT NULL / DEFAULT on rowid tables,
+   DESC / COLLATE key parts) and virtual
    tables are not produced, and nothing here updates an
    existing sqlite file. *)
 
@@ -1543,10 +1574,14 @@ type write_options = {
   (* table -> (column, declared type) list *)
   wo_column_types : (string * (string * string) list) list;
   wo_indexes : write_index list;
+  (* table -> primary-key columns in key order; the
+     table is written WITHOUT ROWID (phase 56) *)
+  wo_without_rowid : (string * string list) list;
 }
 
 let no_write_options =
-  { wo_column_types = []; wo_indexes = [] }
+  { wo_column_types = []; wo_indexes = [];
+    wo_without_rowid = [] }
 
 type write_report = {
   wr_tables : int;
@@ -1558,6 +1593,8 @@ type write_report = {
   (* cells whose storage class changed under declared
      column affinity (phase 55) *)
   wr_affinity_conversions : int;
+  (* tables written WITHOUT ROWID (phase 56) *)
+  wr_without_rowid : int;
 }
 
 let write_page_size = 4096
@@ -2534,6 +2571,41 @@ let write_sqlite_file_with_options db options path =
                    ix.wi_name ix.wi_table cname))
           ix.wi_columns)
       options.wo_indexes;
+    let seen_wor_tables = ref [] in
+    List.iter
+      (fun (tname, pk_columns) ->
+        if not (List.mem tname table_names) then
+          bad
+            ("sqlite export WITHOUT ROWID for unknown table: "
+             ^ tname);
+        if List.mem tname !seen_wor_tables then
+          bad
+            ("sqlite export duplicate WITHOUT ROWID for table: "
+             ^ tname);
+        seen_wor_tables := tname :: !seen_wor_tables;
+        if pk_columns = [] then
+          bad
+            ("sqlite export WITHOUT ROWID with no primary \
+              key columns: " ^ tname);
+        let cols = columns_of tname in
+        let seen = ref [] in
+        List.iter
+          (fun cname ->
+            if not (List.mem cname cols) then
+              bad
+                (Printf.sprintf
+                   "sqlite export WITHOUT ROWID primary key \
+                    on unknown column %s.%s"
+                   tname cname);
+            if List.mem (lowercase cname) !seen then
+              bad
+                (Printf.sprintf
+                   "sqlite export WITHOUT ROWID duplicate \
+                    primary key column %s.%s"
+                   tname cname);
+            seen := lowercase cname :: !seen)
+          pk_columns)
+      options.wo_without_rowid;
     let schema_rowid = ref 0 in
     let add_schema_row ty name tbl rootpage sql =
       incr schema_rowid;
@@ -2599,25 +2671,115 @@ let write_sqlite_file_with_options db options path =
                 affinities cells)
             rows
         in
-        let payloads =
-          List.mapi
-            (fun i values ->
-              (Int64.of_int (i + 1), record_of_values values))
-            value_rows
+        let col_index_of cname =
+          let rec go i = function
+            | [] ->
+                bad
+                  ("sqlite export column vanished: " ^ cname)
+            | c :: _ when c = cname -> i
+            | _ :: rest -> go (i + 1) rest
+          in
+          go 0 columns
         in
-        let rootpage = build_btree ps ~root:None payloads in
+        let wor_pk =
+          List.assoc_opt name options.wo_without_rowid
+        in
+        let rootpage =
+          match wor_pk with
+          | None ->
+              let payloads =
+                List.mapi
+                  (fun i values ->
+                    ( Int64.of_int (i + 1),
+                      record_of_values values ))
+                  value_rows
+              in
+              build_btree ps ~root:None payloads
+          | Some pk_columns ->
+              (* WITHOUT ROWID (phase 56): index btree,
+                 record = key columns first (key order),
+                 then the other columns in table order;
+                 key NOT NULL and unique on the stored
+                 (post-affinity) values, as sqlite
+                 enforces on insert *)
+              let pk_indexes =
+                List.map col_index_of pk_columns
+              in
+              let rest_indexes =
+                List.filter_map
+                  (fun (i, _) ->
+                    if List.mem i pk_indexes then None
+                    else Some i)
+                  (List.mapi (fun i c -> (i, c)) columns)
+              in
+              let keyed =
+                List.map
+                  (fun values ->
+                    let key =
+                      List.map (List.nth values) pk_indexes
+                    in
+                    List.iter2
+                      (fun cname v ->
+                        if v = WNull then
+                          bad
+                            (Printf.sprintf
+                               "sqlite export refuses NULL \
+                                primary key component %s.%s \
+                                in WITHOUT ROWID table"
+                               name cname))
+                      pk_columns key;
+                    ( key,
+                      record_of_values
+                        (key
+                         @ List.map (List.nth values)
+                             rest_indexes) ))
+                  value_rows
+              in
+              let sorted =
+                List.sort
+                  (fun (k1, _) (k2, _) ->
+                    compare_write_values k1 k2)
+                  keyed
+              in
+              let rec check_unique = function
+                | (k1, _) :: ((k2, _) :: _ as rest) ->
+                    if compare_write_values k1 k2 = 0 then
+                      bad
+                        (Printf.sprintf
+                           "sqlite export refuses duplicate \
+                            primary key in WITHOUT ROWID \
+                            table %s (%s)"
+                           name
+                           (String.concat ", " pk_columns));
+                    check_unique rest
+                | _ -> ()
+              in
+              check_unique sorted;
+              build_index_btree ps (List.map snd sorted)
+        in
         let sql =
-          Printf.sprintf "CREATE TABLE %s (%s)"
-            (quote_ident name)
-            (String.concat ", "
-               (List.map2
-                  (fun c decl ->
-                    quote_ident c
-                    ^
-                    match decl with
-                    | None -> ""
-                    | Some decl -> " " ^ decl)
-                  columns col_decls))
+          let col_defs =
+            String.concat ", "
+              (List.map2
+                 (fun c decl ->
+                   quote_ident c
+                   ^
+                   match decl with
+                   | None -> ""
+                   | Some decl -> " " ^ decl)
+                 columns col_decls)
+          in
+          match wor_pk with
+          | None ->
+              Printf.sprintf "CREATE TABLE %s (%s)"
+                (quote_ident name) col_defs
+          | Some pk_columns ->
+              Printf.sprintf
+                "CREATE TABLE %s (%s, PRIMARY KEY (%s)) \
+                 WITHOUT ROWID"
+                (quote_ident name) col_defs
+                (String.concat ", "
+                   (List.map quote_ident pk_columns))
         in
         add_schema_row "table" name name rootpage sql;
         (* indexes on this table, in declaration order *)
@@ -2638,18 +2800,38 @@ let write_sqlite_file_with_options db options path =
               let key_indexes =
                 List.map col_index ix.wi_columns
               in
+              (* entry suffix: the rowid, or -- on a
+                 WITHOUT ROWID table (phase 56) -- the
+                 primary-key columns not already indexed,
+                 in key order, as sqlite stores them *)
+              let suffix_indexes =
+                match wor_pk with
+                | None -> None
+                | Some pk_columns ->
+                    Some
+                      (List.filter_map
+                         (fun cname ->
+                           if List.mem cname ix.wi_columns
+                           then None
+                           else Some (col_index cname))
+                         pk_columns)
+              in
               let entries =
                 List.mapi
                   (fun i values ->
                     ( List.map (List.nth values) key_indexes,
-                      Int64.of_int (i + 1) ))
+                      match suffix_indexes with
+                      | None -> [ WInt (Int64.of_int (i + 1)) ]
+                      | Some idxs ->
+                          List.map (List.nth values) idxs ))
                   value_rows
               in
               let sorted =
                 List.sort
-                  (fun (k1, r1) (k2, r2) ->
+                  (fun (k1, s1) (k2, s2) ->
                     let c = compare_write_values k1 k2 in
-                    if c <> 0 then c else Int64.compare r1 r2)
+                    if c <> 0 then c
+                    else compare_write_values s1 s2)
                   entries
               in
               if ix.wi_unique then begin
@@ -2675,8 +2857,8 @@ let write_sqlite_file_with_options db options path =
               end;
               let index_payloads =
                 List.map
-                  (fun (key, rowid) ->
-                    record_of_values (key @ [ WInt rowid ]))
+                  (fun (key, suffix) ->
+                    record_of_values (key @ suffix))
                   sorted
               in
               let index_root =
@@ -2762,7 +2944,9 @@ let write_sqlite_file_with_options db options path =
         wr_pages = n_pages;
         wr_blob_cells = !blob_cells;
         wr_indexes = List.length options.wo_indexes;
-        wr_affinity_conversions = !affinity_conversions }
+        wr_affinity_conversions = !affinity_conversions;
+        wr_without_rowid =
+          List.length options.wo_without_rowid }
   with
   | Bad msg -> Error msg
   | Sys_error msg -> Error msg

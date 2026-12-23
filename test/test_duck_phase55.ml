@@ -93,7 +93,8 @@ let () =
             [ ("i", "INTEGER"); ("n", "NUMERIC(10,2)");
               ("r", "REAL"); ("s", "TEXT");
               ("v", "VARCHAR(10)"); ("b", "BLOB") ] ) ];
-      wo_indexes = [] }
+      wo_indexes = [];
+      wo_without_rowid = [] }
   in
   let path = Filename.concat dir "typed.db" in
   let report =
@@ -246,7 +247,8 @@ let () =
        (Sqlite_file.write_sqlite_file_with_options dbf
           { Sqlite_file.wo_column_types =
               [ ("f", [ ("x", "INTEGER") ]) ];
-            wo_indexes = [ idx "f_x" "f" [ "x" ] false ] }
+            wo_indexes = [ idx "f_x" "f" [ "x" ] false ];
+            wo_without_rowid = [] }
           pf));
   check "int/real index order, equal keys by rowid"
     (scan_index pf "f_x"
@@ -419,7 +421,8 @@ let () =
   in
   let with_decl decl =
     { Sqlite_file.wo_column_types = [ ("t", [ ("a", decl) ]) ];
-      wo_indexes = [] }
+      wo_indexes = [];
+      wo_without_rowid = [] }
   in
   List.iteri
     (fun i decl ->
@@ -434,17 +437,20 @@ let () =
   refuse "declared type unknown table refused" (simple_db ())
     { Sqlite_file.wo_column_types =
         [ ("nope", [ ("a", "TEXT") ]) ];
-      wo_indexes = [] }
+      wo_indexes = [];
+      wo_without_rowid = [] }
     "r1.db";
   refuse "declared type unknown column refused" (simple_db ())
     { Sqlite_file.wo_column_types =
         [ ("t", [ ("nope", "TEXT") ]) ];
-      wo_indexes = [] }
+      wo_indexes = [];
+      wo_without_rowid = [] }
     "r2.db";
   refuse "duplicate declared type refused" (simple_db ())
     { Sqlite_file.wo_column_types =
         [ ("t", [ ("a", "TEXT"); ("a", "INTEGER") ]) ];
-      wo_indexes = [] }
+      wo_indexes = [];
+      wo_without_rowid = [] }
     "r3.db";
   let with_index ix =
     { Sqlite_file.no_write_options with wo_indexes = [ ix ] }
@@ -490,7 +496,8 @@ let () =
     (dup_aff_db ())
     { Sqlite_file.wo_column_types =
         [ ("t", [ ("a", "INTEGER") ]) ];
-      wo_indexes = [ idx "ix" "t" [ "a" ] true ] }
+      wo_indexes = [ idx "ix" "t" [ "a" ] true ];
+      wo_without_rowid = [] }
     "r12.db";
   check "unique refusal names the index"
     (match
@@ -553,7 +560,8 @@ let () =
                      idx "big_id" "big" [ "id" ] true;
                      idx "big_body" "big" [ "body" ] false;
                      idx "ov_k" "ov" [ "k" ] true;
-                     idx "u_ab" "u" [ "a"; "b" ] true ] }
+                     idx "u_ab" "u" [ "a"; "b" ] true ];
+                 wo_without_rowid = [] }
                out)));
   Printf.printf "%d ok, %d fail\n" (!total - !failures) !failures;
   if !failures > 0 then exit 1

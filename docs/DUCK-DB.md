@@ -4505,3 +4505,113 @@ meta 第 2–3 轮 0.0135/0.0127 慢轮明记），
   未验；逐次 fsync 耐久口径差为已定性
   不降级项；稀疏散布 gap >1MiB 超稀疏与
   前两探针随机读未消（phase51 边界）。
+
+## 第五十六阶段（2026-12-24，WITHOUT ROWID 写出）
+
+自选二选一：A) 写者约束 PK/FK/CHECK；
+B) WITHOUT ROWID 写出。选 B：读者 phase52
+已支持读 WITHOUT ROWID、写者缺，是同库互读
+方向上成对的缺口；FK/CHECK 校验只影响导出
+拒绝面、不产生新文件形。只合成数据，无 duck
+格式变更（DUCKDB7），未动 duck_db.ml（与
+defgraph bench 副本逐字相同 cmp 核实）。
+
+### 机制（lib/sqlite_file.ml）
+
+- write_options 新增 wo_without_rowid（表 ->
+  PK 列名按 key 序）；write_report 新增
+  wr_without_rowid 计数。无此选项时输出与
+  phase54/55 不变（phase55 逐字相同测试仍过；
+  该测试的记录字面量补了新字段，计数不变）。
+- 表形：index btree（叶 0x0a/内页 0x02，复用
+  phase55 索引 bulk load），记录 = PK 列先行
+  （key 序）+ 其余列按表序，与读者
+  scan_table_image 的对齐方式一致；行按 PK
+  元组 sqlite 记录比较排序（NULL < 数值 <
+  TEXT BINARY < BLOB）。CREATE TABLE 带表级
+  PRIMARY KEY (...) 子句与 WITHOUT ROWID 尾，
+  声明类型照旧；无 sqlite_autoindex schema
+  行（同 sqlite 本体）。
+- 约束（诚实界核心）：WOR 的 PK 列隐含
+  NOT NULL 且 key 唯一，两者都按亲和转换后
+  的存储值校验——INTEGER key 里文本 '007'
+  与整数 7 判重复（sqlite 同样都存 7），
+  NUMERIC key 里 1 与 '1.0' 判重复；无亲和
+  时整数 1 与文本 '1' 是两个不同 key（同
+  sqlite）。NULL key 分量、重复 key 按表名
+  拒绝、不留残文件。key 序只产普通 ASC +
+  BINARY：DESC/COLLATE key 部分不产。
+- 次级索引在 WOR 表上：记录 = 索引列 + 未被
+  索引的 PK 列（key 序），不再是 rowid（同
+  sqlite 存储，dbstat payload 长与覆盖索引
+  查询双核）；唯一性仍只判索引列、NULL 分量
+  永不冲突。rowid 表索引不变。选项校验同
+  前：未知表/列（精确匹配）、重复表声明、
+  空 key、重复 key 列均拒绝。
+
+### 差分验证（合成，Python sqlite3 3.45.1 真值）
+
+- OCaml 侧：复合 PK (b,a) 声明类型 + 三个
+  次级索引（普通/PK 重叠/唯一）记录形逐条
+  核（(c,b,a)/(b,c,a)/(c,a,b)）、读者 PK 序
+  扫描与 import_to_duck 往返、空表+空索引、
+  全列 PK、混合类型 key 序、rowid/WOR 同
+  文件共存、20000 行置换 id 全序 + 次级
+  唯一索引全序、20 行 100KB overflow 载荷、
+  10 类拒绝面（选项 5 + NULL/重复 key 5，
+  含亲和后重复两形）。
+- Python 侧（同形合成文件 6 表 20027 行，
+  含 5 索引、5 张 WOR 表）：integrity_check
+  ok；w 删索引副本表扫为 PK 序、原文件全扫
+  走覆盖索引 w_ca（c 序，计划明示，非逆序
+  缺陷）；PK 点查 SEARCH USING PRIMARY KEY
+  (b=? AND a=?)、big id 点查同形、次级索引
+  覆盖查询 SEARCH USING COVERING INDEX 且
+  结果对；w2 '007' typeof integer、key 序
+  3<7；big 全扫 id 0..19999 序、sum
+  19,999,000；ov length 和 2,000,040。副本
+  上真 sqlite 插入重复 PK/NULL PK 均被拒
+  （UNIQUE/NOT NULL constraint failed 点名
+  列）、新行插入与 PK 删除后 integrity 仍
+  ok（文件可被 sqlite 继续写）。
+- 不声称 lion 合并门槛满足：仍缺虚拟表
+  本体、真实 opencode.db 全表导入/导出
+  差分、FTS 真实语料同序；本阶段只是写者
+  补齐 WITHOUT ROWID 这一文件形。
+
+defgraph 复测（REPORT phase56 节）：large/DAG
+文件逐字不变，meta 0.0075 / 全行批量
+0.0153 / 单查 0.0148s（6 轮首轮不计中位，
+phase55 0.0072/0.0159/0.0139，差异在噪声），
+校验和不变；DAG 闭包 full 冷约 0.0007、
+热约 0.00020s，meta 冷约 0.0006、热约
+0.00017s。无回归（本阶段未动读路径）。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase56 28/28 ok。
+- phase19-55 基线 1479 ok 全过，加 phase56
+  共 1507 ok/0 fail（逐个亲跑计数）。显式
+  sqlite 子集 10/10。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足：原生读者
+  覆盖 rowid/WOR、UTF-8/UTF-16、WAL、
+  overflow、生成列 STORED、FLOAT（Text
+  格），存量导入已接线；原生写者现可导出
+  duck 快照为带声明类型、索引与 WITHOUT
+  ROWID 表的 sqlite 文件。仍缺虚拟表本体、
+  真实 opencode.db 全表导入/导出差分、FTS
+  真实语料同序、写者产约束（唯一索引与
+  WOR PK 之外：rowid 表 PK/FK/CHECK/
+  NOT NULL/DEFAULT）、部分/表达式索引、
+  DESC/COLLATE 索引与 key 序。
+- sqlite3 CLI 子进程：存量导入已摘除；仍在
+  显式 --db sqlite、stray/legacy SQL 读者与
+  v1/next legacy 源，未动。
+- bear 真实图 sync/hash 复测、断电耐久
+  未验；逐次 fsync 耐久口径差为已定性
+  不降级项；稀疏散布 gap >1MiB 超稀疏与
+  前两探针随机读未消（phase51 边界）。
