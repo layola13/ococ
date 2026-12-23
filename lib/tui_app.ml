@@ -23549,10 +23549,13 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
           | `Drag | `Release -> state.composer_press <> None) ->
       (* component/prompt textarea mouse: press places the
          cursor (a pasted chip expands instead, prompt/index.tsx
-         onMouseDown extmark), drag extends the editor
-         selection, release copies in select mode
+         onMouseDown extmark; a press inside another label lands
+         on its nearer edge, extmark-mouse), drag extends the
+         editor selection (ending inside a label, on the side it
+         came from), release copies in select mode
          (util/selection.ts copyOnSelectRelease, paste labels
-         expanded); double/triple press selects word/line *)
+         expanded); double/triple press selects word/line (a
+         label whole) *)
       let geom = Option.get (prompt_mouse_geometry state) in
       let offset = prompt_offset_at geom state x y in
       (* a press lands inside the shown window: record that
@@ -23606,8 +23609,23 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                  | 3 -> `Line
                  | _ -> `Cell
                in
+               (* extmark-mouse: a double-click on a label selects
+                  the whole mark, cursor at its end; a plain press
+                  inside one lands on its nearer edge already *)
                let span =
-                 editor_span_at state.input.text offset behavior
+                 match behavior with
+                 | `Word -> (
+                     match Tui_input.chip_span_at state.input offset with
+                     | Some _ as span -> span
+                     | None ->
+                         editor_span_at state.input.text offset behavior)
+                 | _ -> editor_span_at state.input.text offset behavior
+               in
+               let offset =
+                 match (behavior, span) with
+                 | `Cell, None ->
+                     Tui_input.mouse_snap_nearer state.input offset
+                 | _ -> offset
                in
                let input =
                  match span with
@@ -23671,9 +23689,13 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                      goal_col = None;
                    }
              | None ->
+                 (* extmark-mouse: a drag ending inside a label
+                    leaves the cursor on the side it came from *)
                  {
                    state.input with
-                   cursor = offset;
+                   cursor =
+                     Tui_input.mouse_snap_from state.input ~from:press
+                       offset;
                    anchor = Some press;
                    goal_col = None;
                  }
@@ -23702,7 +23724,9 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
              | None ->
                  {
                    state.input with
-                   cursor = offset;
+                   cursor =
+                     Tui_input.mouse_snap_from state.input ~from:press
+                       offset;
                    anchor = Some press;
                    goal_col = None;
                  }

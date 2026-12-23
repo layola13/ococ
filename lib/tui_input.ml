@@ -934,6 +934,62 @@ let snap_vertical state direction target =
         List.fold_left (fun acc (start, _) -> min acc start) target ranges
       else List.fold_left (fun acc (_, stop) -> max acc stop) target ranges
 
+(* The mouse ending inside a virtual extmark likewise leaves the
+   cursor outside it (cli-rs parity extmark-mouse, deviation
+   OT2064: TS moves the cursor already on the press): a click to
+   the label's nearer edge, a drag to the side it came from, a
+   double-click selecting the whole label with the cursor at its
+   end. Landing exactly on an edge stays. A pasted label's press
+   expands it instead (prompt/index.tsx onMouseDown), but a drag
+   ending inside one snaps like any other mark. *)
+let mouse_snap_nearer state offset =
+  match
+    List.filter
+      (fun (start, stop) -> start < offset && offset < stop)
+      (chip_ranges state)
+  with
+  | [] -> offset
+  | ranges ->
+      let start =
+        List.fold_left (fun acc (start, _) -> min acc start) offset ranges
+      in
+      let stop =
+        List.fold_left (fun acc (_, stop) -> max acc stop) offset ranges
+      in
+      if offset - start <= stop - offset then start else stop
+
+let mouse_snap_from state ~from offset =
+  match
+    List.filter
+      (fun (start, stop) -> start < offset && offset < stop)
+      (chip_ranges state)
+  with
+  | [] -> offset
+  | ranges ->
+      let start =
+        List.fold_left (fun acc (start, _) -> min acc start) offset ranges
+      in
+      let stop =
+        List.fold_left (fun acc (_, stop) -> max acc stop) offset ranges
+      in
+      if from <= start then start
+      else if from >= stop then stop
+      else mouse_snap_nearer state offset
+
+(* The mark a double-click at [offset] selects whole: the press
+   cell sits on the label, its first cell included. *)
+let chip_span_at state offset =
+  match
+    List.filter
+      (fun (start, stop) -> start <= offset && offset < stop)
+      (chip_ranges state)
+  with
+  | [] -> None
+  | ranges ->
+      Some
+        ( List.fold_left (fun acc (start, _) -> min acc start) offset ranges,
+          List.fold_left (fun acc (_, stop) -> max acc stop) offset ranges )
+
 (* prompt.history.previous: up first moves within the textarea; only at
    offset 0 does it recall history. On the first visual row but not offset
    0, up jumps to offset 0. *)
