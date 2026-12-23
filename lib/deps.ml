@@ -4,8 +4,13 @@
    instead of a TUI that silently cannot submit/persist; optional
    tools only warn. External commands used at runtime, from grep
    of execvp/create_process/run_capture across lib/:
-   required: sqlite3 (session/credential DB).
-   optional: curl (HTTP fallback when the bundled sqrequest is
+   required: none since duck-db phase 27 (duck is the
+   default backend and needs no external tool; the sqlite3
+   child spawns lazily, only for a stray/legacy SQL reader).
+   optional: sqlite3 (legacy sqlite stock import, v1/next
+   legacy sources, explicit --db sqlite backend; missing it
+   only breaks those paths, with a cannot-execute error at
+   use), curl (HTTP fallback when the bundled sqrequest is
    absent; provider/catalog/OAuth/MCP/webfetch all run through
    sqrequest first, so a system without curl still works),
    zstd/gzip (body compression; plain fallback), ffmpeg
@@ -17,13 +22,14 @@
 
 type dep = { name : string; purpose : string; required : bool }
 
-let required_deps =
-  [
-    { name = "sqlite3"; purpose = "session and credential database"; required = true };
-  ]
+let required_deps = []
 
 let optional_deps =
   [
+    { name = "sqlite3";
+      purpose =
+        "legacy sqlite import and explicit --db sqlite backend";
+      required = false };
     { name = "curl"; purpose = "HTTP fallback if sqrequest is missing"; required = false };
     { name = "zstd"; purpose = "request compression (falls back to plain)"; required = false };
     { name = "gzip"; purpose = "request compression (falls back to plain)"; required = false };

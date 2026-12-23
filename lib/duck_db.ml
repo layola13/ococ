@@ -35,6 +35,20 @@
    at open; directory, header and journal frames are still
    fully validated at open.  See docs/DUCK-DB.md phase 25.
 
+   Phase 27: keyed cold updates.  A still-lazy table carries
+   an overlay keyed by snapshot row offset (replaced /
+   tombstoned rows) plus cold-inserted rows, so
+   [update_by_key] / [update_many_by_key] / [insert] on a
+   cold table touch only the declared key index (built once
+   per batch), the matched rows, and one journal frame --
+   never the whole table.  A batch journals as a single
+   checksummed 'B' frame, so a torn append drops the whole
+   batch, never half of it; replay rebuilds the overlay
+   without materializing.  [lookup_by] and index builds
+   reconcile the overlay (read-your-writes); [select_all] /
+   predicate delete / row-map still materialize, folding
+   the overlay in.  See docs/DUCK-DB.md phase 27.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -61,7 +75,7 @@ type snap_segment = {
 type snap_table = {
   st_path : string;
   st_segments : snap_segment array;
-  st_cache : cell list list option array;
+  st_cache : (cell list list * (int * int) list) option array;
 }
 
 type table = {
@@ -72,7 +86,29 @@ type table = {
   mutable rows : cell list list;
   mutable row_count : int;
   mutable snap : snap_table option;
+  (* Phase 27 overlay, meaningful only while [snap] is
+     [Some _]: [ov_replaced] maps a snapshot row's absolute
+     file offset to its replacement row ([None] = deleted);
+     [ov_inserted] holds cold-inserted rows, newest first.
+     [row_count] is always the logical count (overlay
+     applied).  Materializing folds the overlay into [rows]
+     and clears it.  [snap_stale] records that the persisted
+     index segments no longer describe the logical table
+     even after overlay reconciliation (the overlay was
+     folded in, or a live table mutated), so index builds
+     must not trust them until the next snapshot rewrite. *)
+  ov_replaced : (int, cell list option) Hashtbl.t;
+  mutable ov_inserted : cell list list;
+  mutable snap_stale : bool;
 }
+
+let make_table name columns rows row_count snap =
+  { name; columns; rows; row_count; snap;
+    ov_replaced = Hashtbl.create 16; ov_inserted = [];
+    snap_stale = false }
+
+let overlay_nonempty t =
+  Hashtbl.length t.ov_replaced > 0 || t.ov_inserted <> []
 
 (* Phase 25 declared key index on (table, column).  [ki_snap]
    is the persisted index segment (frame offset, payload
@@ -86,6 +122,10 @@ type table = {
 type index_entry =
   | Snap_row of int * int * string (* row offset, row len, md5 prefix *)
   | Live_row of cell list
+  (* phase 27: snapshot row at this offset, replaced by the
+     overlay row (identity kept so later updates and other
+     index caches can find it) *)
+  | Overlay_row of int * cell list
 
 type key_index = {
   ki_table : string;
@@ -100,6 +140,14 @@ type journal_op =
   | JDelete of string * cell list
   | JReplace of string * cell list * cell list
   | JCreateIndex of string * string
+  (* phase 27: one keyed batch update as a single journal
+     frame ('B'): table, key column, (key, new row) list.
+     The old rows are not stored: replay identifies each row
+     through the declared key index (exactly-one match
+     required) and the frame checksum protects integrity. *)
+  | JKeyedBatch of string * string * (cell * cell list) list
+  (* phase 27: keyed batch delete, same single-frame rule *)
+  | JKeyedDeleteBatch of string * string * cell list
 
 (* Phase 21: schema version of the known-table shapes this db
    conforms to.  Files written before phase 21 carry no version
@@ -273,7 +321,8 @@ let journal db op bytes =
    | JDelete (table, row) -> record_change db table (Some row) None
    | JReplace (table, old_row, new_row) ->
        record_change db table (Some old_row) (Some new_row)
-   | JCreateIndex _ -> ());
+   | JCreateIndex _ -> ()
+   | JKeyedBatch _ | JKeyedDeleteBatch _ -> ());
   if not db.journal_overflow then begin
     db.journal <- op :: db.journal;
     db.journal_bytes <- db.journal_bytes + bytes;
@@ -301,6 +350,17 @@ let materialize_hook : (table -> (unit, string) result) ref =
 
 let materialize t = !materialize_hook t
 
+(* Keyed lookup lives in the persistence section (index
+   segments); the FK layer calls it through this hook to
+   answer parent/child existence from a declared index
+   without materializing a cold table.  [None] = no declared
+   index on that column (caller falls back to a scan);
+   installed at the bottom of the file. *)
+let keyed_lookup_hook :
+    (db -> string -> string -> cell -> (cell list list, string) result option)
+    ref =
+  ref (fun _ _ _ _ -> None)
+
 (* Drop persisted/in-memory index state for [table] after a
    delete/update: snapshot entries would point at stale rows.
    The declaration itself stays; the index rebuilds from live
@@ -316,22 +376,22 @@ let invalidate_indexes db table =
 
 (* Insert-side index maintenance: a present cache gains the
    new row as a live entry (insertion order preserved); an
-   absent cache stays absent and rebuilds on demand.  The
-   persisted segment is untouched -- journal replay on the
-   next load invalidates it for tables the journal touched. *)
-let index_note_insert db table columns cells =
+   absent cache stays absent and rebuilds on demand.  Phase
+   27: on a still-lazy table the persisted segment stays
+   valid -- the overlay's inserted rows reconcile it at
+   index-build time, and journal replay rebuilds the same
+   overlay.  On a live table with no cache to maintain, the
+   persisted segment no longer describes the table. *)
+let index_note_insert db t cells =
   List.iter
     (fun ki ->
-      if ki.ki_table = table then
-        match (ki.ki_cache, column_index columns ki.ki_column) with
+      if ki.ki_table = t.name then
+        match (ki.ki_cache, column_index t.columns ki.ki_column) with
         | Some cache, Some i -> (
             match List.nth_opt cells i with
             | Some key -> Hashtbl.add cache key (Live_row cells)
             | None -> ())
-        | _ ->
-            (* no cache to maintain: the persisted segment no
-               longer describes the table *)
-            ki.ki_snap <- None)
+        | _ -> if t.snap = None then ki.ki_snap <- None)
     db.indexes
 
 (* ---- foreign keys at the raw row layer (phase 24) ----
@@ -455,14 +515,23 @@ let fk_parent_exists db fk value =
   | Some parent -> (
       match column_index parent.columns fk.fk_parent_column with
       | None -> Ok true
-      | Some i ->
-          Result.map
-            (fun () ->
-              (* rows are newest-first, so the just-written parent
-                 the common write path references is found early *)
-              List.exists (fun row -> List.nth_opt row i = Some value)
-                parent.rows)
-            (materialize parent))
+      | Some i -> (
+          (* phase 27: a declared index on the parent key
+             answers without materializing a cold parent *)
+          match
+            !keyed_lookup_hook db fk.fk_parent fk.fk_parent_column value
+          with
+          | Some result -> Result.map (fun rows -> rows <> []) result
+          | None ->
+              Result.map
+                (fun () ->
+                  (* rows are newest-first, so the just-written
+                     parent the common write path references is
+                     found early *)
+                  List.exists
+                    (fun row -> List.nth_opt row i = Some value)
+                    parent.rows)
+                (materialize parent)))
 
 (* Parent-row check for one child row being inserted ([old]
    absent) or updated ([old] present: only changed FK cells
@@ -522,26 +591,39 @@ let fk_check_parent_key db table columns old row =
                               column_index child.columns fk.fk_column
                             with
                             | None -> Ok ()
-                            | Some ci ->
-                                Result.bind (materialize child)
-                                  (fun () ->
-                                    if
-                                      List.exists
-                                        (fun r ->
-                                          List.nth_opt r ci = Some v)
-                                        child.rows
-                                    then
-                                      fk_error fk.fk_child fk.fk_column
-                                        fk.fk_parent
-                                    else Ok ()))))))
+                            | Some ci -> (
+                                match
+                                  !keyed_lookup_hook db fk.fk_child
+                                    fk.fk_column v
+                                with
+                                | Some result ->
+                                    Result.bind result (fun rows ->
+                                        if rows <> [] then
+                                          fk_error fk.fk_child
+                                            fk.fk_column fk.fk_parent
+                                        else Ok ())
+                                | None ->
+                                    Result.bind (materialize child)
+                                      (fun () ->
+                                        if
+                                          List.exists
+                                            (fun r ->
+                                              List.nth_opt r ci = Some v)
+                                            child.rows
+                                        then
+                                          fk_error fk.fk_child
+                                            fk.fk_column fk.fk_parent
+                                        else Ok ())))))))
       (Ok ()) fk_registry
 
 (* Commit precomputed (old, new) row pairs for [t], journaling
    each changed row as a replace so replay preserves row
    position. *)
 let raw_map_rows db t pairs =
-  if List.exists (fun (old, row') -> old <> row') pairs then
+  if List.exists (fun (old, row') -> old <> row') pairs then begin
     invalidate_indexes db t.name;
+    t.snap_stale <- true
+  end;
   t.rows <- List.map snd pairs;
   List.iter
     (fun (old, row') ->
@@ -627,6 +709,7 @@ and fk_cascade_one db parent_name parent_columns removed fk =
                     if child.name = "session_message" then
                       db.sm_index <- None;
                     invalidate_indexes db child.name;
+                    child.snap_stale <- true;
                     List.iter
                       (fun row ->
                         journal db (JDelete (child.name, row))
@@ -662,7 +745,7 @@ let create_table db name columns =
   else if List.length db.tables >= max_tables then
     Error ("over " ^ string_of_int max_tables ^ " tables")
   else begin
-    db.tables <- db.tables @ [ { name; columns; rows = []; row_count = 0; snap = None } ];
+    db.tables <- db.tables @ [ make_table name columns [] 0 None ];
     journal db (JCreate (name, columns)) 64;
     Ok ()
   end
@@ -677,6 +760,10 @@ let check_cells cells =
       | Ok (), _ -> Ok ())
     (Ok ()) cells
 
+(* Insert one row.  Phase 27: on a still-lazy table the row
+   goes to the overlay's inserted list -- no materialization
+   (an FK parent check may still materialize the *parent*
+   table when it has no declared index on its key). *)
 let insert db name cells =
   match find_table db name with
   | None -> Error ("no such table: " ^ name)
@@ -687,15 +774,18 @@ let insert db name cells =
         Error ("over " ^ string_of_int max_rows ^ " rows")
       else
         match
-          Result.bind (materialize t) (fun () ->
-              Result.bind (check_cells cells) (fun () ->
-                  fk_check_row db name t.columns cells))
+          Result.bind (check_cells cells) (fun () ->
+              fk_check_row db name t.columns cells)
         with
         | Error _ as e -> e
         | Ok () ->
-            t.rows <- cells :: t.rows;
+            (match t.snap with
+             | Some _ -> t.ov_inserted <- cells :: t.ov_inserted
+             | None ->
+                 t.rows <- cells :: t.rows;
+                 t.snap_stale <- true);
             t.row_count <- t.row_count + 1;
-            index_note_insert db name t.columns cells;
+            index_note_insert db t cells;
             journal db (JInsert (name, cells)) (cells_bytes cells + 32);
             Ok ()
 
@@ -727,7 +817,10 @@ let delete_where db name pred =
           t.row_count <- List.length kept;
           if name = "session_message" && removed <> [] then
             db.sm_index <- None;
-          if removed <> [] then invalidate_indexes db name;
+          if removed <> [] then begin
+            invalidate_indexes db name;
+            t.snap_stale <- true
+          end;
           List.iter
             (fun row ->
               journal db (JDelete (name, row)) (cells_bytes row + 32))
@@ -4493,6 +4586,27 @@ let op_payload = function
       put_str buf name;
       put_str buf column;
       Buffer.contents buf
+  | JKeyedBatch (name, key_column, entries) ->
+      let buf = Buffer.create 4096 in
+      Buffer.add_char buf 'B';
+      put_str buf name;
+      put_str buf key_column;
+      put_u32 buf (List.length entries);
+      List.iter
+        (fun (key, row) ->
+          put_cell buf key;
+          put_u32 buf (List.length row);
+          put_row buf row)
+        entries;
+      Buffer.contents buf
+  | JKeyedDeleteBatch (name, key_column, keys) ->
+      let buf = Buffer.create 1024 in
+      Buffer.add_char buf 'E';
+      put_str buf name;
+      put_str buf key_column;
+      put_u32 buf (List.length keys);
+      List.iter (put_cell buf) keys;
+      Buffer.contents buf
   | JReplace (name, old_row, new_row) ->
       let buf = Buffer.create 256 in
       Buffer.add_char buf 'R';
@@ -4601,9 +4715,8 @@ let parse_tables cur ~v1 =
         let n_rows = get_u32 cur in
         if n_rows > max_rows then raise (Corrupt "too many rows");
         let rows = List.init n_rows (fun _ -> get_row cur n_cols) in
-        { name; columns;
-          rows = (if v1 then rows else List.rev rows);
-          row_count = n_rows; snap = None })
+        make_table name columns
+          (if v1 then rows else List.rev rows) n_rows None)
   in
   let names = List.map (fun t -> t.name) tables in
   if List.length (List.sort_uniq String.compare names) <> List.length names
@@ -4626,6 +4739,19 @@ let deserialize_v1 data =
   db.schema_version <- 0;
   db.base_format <- 1;
   db
+
+(* Phase 27 keyed-batch replay lives with the keyed update
+   implementation below (it needs the index machinery);
+   [apply_op] calls it through this hook.  [Some row] =
+   update, [None] = delete. *)
+let keyed_batch_replay_hook :
+    (db ->
+     string ->
+     string ->
+     (cell * cell list option) list ->
+     (unit, string) result)
+    ref =
+  ref (fun _ _ _ _ -> Error "keyed batch replay not installed")
 
 (* Replay one log op without journaling; impossible ops are
    corruption, not silently skipped. *)
@@ -4652,9 +4778,7 @@ let apply_op db payload =
          raise (Corrupt ("log creates existing table: " ^ name));
        if List.length db.tables >= max_tables then
          raise (Corrupt "too many tables");
-       db.tables <-
-         db.tables
-         @ [ { name; columns; rows = []; row_count = 0; snap = None } ]
+       db.tables <- db.tables @ [ make_table name columns [] 0 None ]
    | 'K' ->
        let name = get_str cur in
        let column = get_str cur in
@@ -4673,14 +4797,17 @@ let apply_op db payload =
                  ki_snap = None; ki_cache = None } ]
    | 'I' ->
        let t = table (get_str cur) in
-       (match materialize t with
-        | Ok () -> ()
-        | Error msg -> raise (Corrupt msg));
-       invalidate_indexes db t.name;
        let row = row_of t in
        if t.row_count >= max_rows then raise (Corrupt "too many rows");
-       t.rows <- row :: t.rows;
-       t.row_count <- t.row_count + 1
+       (* phase 27: replay into the overlay, no materialize *)
+       (match t.snap with
+        | Some _ -> t.ov_inserted <- row :: t.ov_inserted
+        | None ->
+            invalidate_indexes db t.name;
+            t.snap_stale <- true;
+            t.rows <- row :: t.rows);
+       t.row_count <- t.row_count + 1;
+       index_note_insert db t row
    | 'D' ->
        let t = table (get_str cur) in
        (match materialize t with
@@ -4707,6 +4834,33 @@ let apply_op db payload =
          | r :: rest -> if r = old_row then new_row :: rest else r :: swap rest
        in
        t.rows <- swap t.rows
+   | 'B' ->
+       let name = get_str cur in
+       let key_column = get_str cur in
+       let t = table name in
+       let n = get_u32 cur in
+       if n > max_rows then raise (Corrupt "keyed batch over row bound");
+       let entries =
+         List.init n (fun _ ->
+             let key = get_cell cur in
+             let row = row_of t in
+             (key, Some row))
+       in
+       (match !keyed_batch_replay_hook db name key_column entries with
+        | Ok () -> ()
+        | Error msg -> raise (Corrupt msg))
+   | 'E' ->
+       let name = get_str cur in
+       let key_column = get_str cur in
+       let _t = table name in
+       let n = get_u32 cur in
+       if n > max_rows then raise (Corrupt "keyed batch over row bound");
+       let entries =
+         List.init n (fun _ -> (get_cell cur, None))
+       in
+       (match !keyed_batch_replay_hook db name key_column entries with
+        | Ok () -> ()
+        | Error msg -> raise (Corrupt msg))
    | _ -> raise (Corrupt "bad log record type"));
   if cur.pos <> String.length payload then
     raise (Corrupt "trailing bytes in log record")
@@ -4847,25 +5001,40 @@ let materialize_impl t =
             let all = ref [] in
             Array.iteri
               (fun i seg ->
-                let rows =
+                let rows, spans =
                   match st.st_cache.(i) with
-                  | Some rows -> rows
+                  | Some cached -> cached
                   | None ->
                       let payload =
                         read_frame_at fd seg.seg_offset seg.seg_len
                       in
-                      let rows, _ =
+                      let parsed =
                         parse_segment payload
                           (List.length t.columns) seg.seg_rows
                       in
-                      st.st_cache.(i) <- Some rows;
-                      rows
+                      st.st_cache.(i) <- Some parsed;
+                      parsed
                 in
-                all := rows :: !all)
+                (* phase 27: fold the overlay by row offset *)
+                let folded =
+                  List.filter_map
+                    (fun (row, (start, _len)) ->
+                      let offset = seg.seg_offset + 4 + start in
+                      match Hashtbl.find_opt t.ov_replaced offset with
+                      | Some replacement -> replacement
+                      | None -> Some row)
+                    (List.combine rows spans)
+                in
+                all := folded :: !all)
               st.st_segments;
-            let rows = List.concat (List.rev !all) in
+            let rows =
+              List.concat (List.rev !all) @ List.rev t.ov_inserted
+            in
             if List.length rows <> t.row_count then
               raise (Corrupt "table row count mismatch");
+            if overlay_nonempty t then t.snap_stale <- true;
+            Hashtbl.clear t.ov_replaced;
+            t.ov_inserted <- [];
             t.rows <- List.rev rows;
             t.snap <- None;
             Ok ())
@@ -4941,11 +5110,10 @@ let deserialize_v3 fd path file_size =
         in
         if seg_total <> row_count then
           raise (Corrupt "directory row count mismatch");
-        { name; columns; rows = []; row_count;
-          snap =
-            Some
-              { st_path = path; st_segments = segments;
-                st_cache = Array.make n_segs None } })
+        make_table name columns [] row_count
+          (Some
+             { st_path = path; st_segments = segments;
+               st_cache = Array.make n_segs None }))
   in
   let names = List.map (fun t -> t.name) tables in
   if List.length (List.sort_uniq String.compare names) <> List.length names
@@ -4971,6 +5139,10 @@ let deserialize_v3 fd path file_size =
           ki_cache = None });
   if cur.pos <> String.length directory then
     raise (Corrupt "trailing bytes in directory");
+  (* set before journal replay: phase-27 keyed replay builds
+     index caches from the persisted index segments *)
+  db.base_path <- Some path;
+  db.base_format <- 3;
   (* journal tail: same framing and torn-tail rule as v2 *)
   let pos = ref snapshot_end in
   let torn = ref false in
@@ -5037,7 +5209,11 @@ let base_fd db path =
    Sources, cheapest first: the persisted index segment
    (entries point into the snapshot file); a segment scan of
    a still-lazy table (key cells only, rows stay on disk);
-   the materialized rows. *)
+   the materialized rows.  Phase 27: snapshot entries are
+   reconciled with the overlay (replaced rows re-keyed by
+   their new key cell, tombstones dropped, cold-inserted
+   rows appended), and a [snap_stale] table never trusts
+   the persisted segment. *)
 let index_cache db ki t col =
   match ki.ki_cache with
   | Some cache -> Ok cache
@@ -5047,8 +5223,21 @@ let index_cache db ki t col =
         (* multiple bindings per key, newest first;
            [lookup_by] reverses find_all to insertion order *)
         let add key entry = Hashtbl.add cache key entry in
+        let add_snap key offset entry =
+          match Hashtbl.find_opt t.ov_replaced offset with
+          | Some (Some row) -> (
+              match List.nth_opt row col with
+              | Some new_key -> add new_key (Overlay_row (offset, row))
+              | None -> raise (Corrupt "overlay row width mismatch"))
+          | Some None -> ()
+          | None -> add key entry
+        in
+        if t.snap_stale && t.snap <> None then
+          (match materialize t with
+           | Ok () -> ()
+           | Error msg -> raise (Corrupt msg));
         (match (ki.ki_snap, db.base_path) with
-         | Some (offset, len), Some path ->
+         | Some (offset, len), Some path when not t.snap_stale ->
              let fd = base_fd db path in
              let payload = read_frame_at fd offset len in
              if payload = "" || payload.[0] <> 'X' then
@@ -5069,7 +5258,8 @@ let index_cache db ki t col =
                cur.pos <- cur.pos + 4;
                if row_len < 1 || row_len > max_record_bytes then
                  raise (Corrupt "index row length out of range");
-               add key (Snap_row (row_offset, row_len, md5pre))
+               add_snap key row_offset
+                 (Snap_row (row_offset, row_len, md5pre))
              done;
              if cur.pos <> String.length payload then
                raise (Corrupt "trailing bytes in index segment")
@@ -5104,7 +5294,7 @@ let index_cache db ki t col =
                          String.sub
                            (Digest.substring payload start len) 0 4
                        in
-                       add key
+                       add_snap key (seg.seg_offset + 4 + start)
                          (Snap_row
                             (seg.seg_offset + 4 + start, len, md5pre))
                      done;
@@ -5121,12 +5311,48 @@ let index_cache db ki t col =
                      | Some key -> add key (Live_row row)
                      | None -> ())
                    (List.rev t.rows)));
+        (* cold-inserted overlay rows sort after snapshot rows *)
+        if t.snap <> None then
+          List.iter
+            (fun row ->
+              match List.nth_opt row col with
+              | Some key -> add key (Live_row row)
+              | None -> raise (Corrupt "overlay row width mismatch"))
+            (List.rev t.ov_inserted);
         ki.ki_cache <- Some cache;
         Ok cache
       with
       | Corrupt msg -> Error ("corrupt db file: " ^ msg)
       | Unix.Unix_error (e, _, _) ->
           Error ("load: " ^ Unix.error_message e))
+
+(* Fetch the row behind one index entry, verifying snapshot
+   rows against the index MD5 prefix and the key cell.
+   Raises [Corrupt] / [Unix_error]; callers convert. *)
+let entry_row db t col key = function
+  | Live_row row -> row
+  | Overlay_row (_, row) -> row
+  | Snap_row (offset, len, md5pre) ->
+      let path =
+        match t.snap with
+        | Some st -> Some st.st_path
+        | None -> db.base_path
+      in
+      let f =
+        match path with
+        | Some p -> base_fd db p
+        | None -> raise (Corrupt "index row without base file")
+      in
+      let bytes = read_exact_at f offset len in
+      if String.sub (Digest.string bytes) 0 4 <> md5pre then
+        raise (Corrupt "index row checksum mismatch");
+      let cur = { data = bytes; pos = 0 } in
+      let row = get_row cur (List.length t.columns) in
+      if cur.pos <> len then
+        raise (Corrupt "index row length mismatch");
+      if List.nth_opt row col <> Some key then
+        raise (Corrupt "index key mismatch");
+      row
 
 (* Rows of [table] whose [column] equals [key], insertion
    order.  With a declared index this fetches exactly the
@@ -5152,48 +5378,364 @@ let lookup_by db table column key =
                     List.rev (Hashtbl.find_all cache key)
                   in
                   try
-                    let path =
-                      match t.snap with
-                      | Some st -> Some st.st_path
-                      | None -> db.base_path
-                    in
-                    Ok
-                      (List.map
-                         (function
-                           | Live_row row -> row
-                           | Snap_row (offset, len, md5pre) ->
-                               let f =
-                                 match path with
-                                 | Some p -> base_fd db p
-                                 | None ->
-                                     raise
-                                       (Corrupt
-                                          "index row without base file")
-                               in
-                               let bytes = read_exact_at f offset len in
-                               if
-                                 String.sub (Digest.string bytes) 0 4
-                                 <> md5pre
-                               then
-                                 raise
-                                   (Corrupt
-                                      "index row checksum mismatch");
-                               let cur = { data = bytes; pos = 0 } in
-                               let row =
-                                 get_row cur (List.length t.columns)
-                               in
-                               if cur.pos <> len then
-                                 raise
-                                   (Corrupt
-                                      "index row length mismatch");
-                               if List.nth_opt row col <> Some key then
-                                 raise (Corrupt "index key mismatch");
-                               row)
-                         entries)
+                    Ok (List.map (entry_row db t col key) entries)
                   with
                   | Corrupt msg -> Error ("corrupt db file: " ^ msg)
                   | Unix.Unix_error (e, _, _) ->
                       Error ("load: " ^ Unix.error_message e))))
+
+(* ---- keyed cold update / delete (phase 27) ----
+
+   [update_many_by_key db table key_column updates] applies
+   [(key, f)] pairs: each key must match exactly one row
+   through a declared index on [key_column] (declare one
+   with [create_index]; without it this errors honestly
+   rather than scanning).  The index cache is built once
+   for the whole batch -- that, plus fetching the matched
+   rows, is the only table-size-dependent cost; a still-
+   lazy table is not materialized, the new rows land in
+   the overlay.  Every key, row width, cell bound and FK
+   rule is validated before anything is applied, so a
+   rejected batch writes nothing.  Duplicate keys in one
+   batch are rejected.  The batch journals as one 'B'
+   frame (see [JKeyedBatch]): [save] appends it in a
+   single write + fsync, and a torn append drops the whole
+   batch on the next load, never half.  Read-your-writes:
+   [lookup_by] sees overlay rows immediately (present
+   index caches are maintained entry by entry, absent
+   ones reconcile the overlay when built), [select_all]
+   folds the overlay in when it materializes, and journal
+   replay after a restart rebuilds the same overlay
+   without materializing.  On an already-materialized
+   table the batch is one pass over the rows.  FK parent-
+   key changes keep phase-24 semantics (rejected while
+   referenced; the child check uses a declared index when
+   present, else materializes the child).  Returns the
+   number of rows matched.  [delete_many_by_key] is the
+   tombstone twin ('E' frame, FK cascade as in
+   [delete_where]). *)
+
+type keyed_identity = Keyed_offset of int | Keyed_live of cell list
+
+type keyed_prepared = {
+  kp_key : cell;
+  kp_identity : keyed_identity;
+  kp_old : cell list;
+  kp_new : cell list option; (* None = delete *)
+}
+
+let keyed_prepare db table key_column ~validate_fk entries =
+  match find_table db table with
+  | None -> Error ("no such table: " ^ table)
+  | Some t -> (
+      match column_index t.columns key_column with
+      | None -> Error ("no such column: " ^ table ^ "." ^ key_column)
+      | Some col -> (
+          match find_index db table key_column with
+          | None ->
+              Error
+                ("no declared index on " ^ table ^ "." ^ key_column
+                 ^ " (create_index first; keyed update never scans)")
+          | Some ki ->
+              let seen = Hashtbl.create (max 16 (List.length entries * 2)) in
+              let duplicate =
+                List.exists
+                  (fun (key, _) ->
+                    if Hashtbl.mem seen key then true
+                    else begin
+                      Hashtbl.add seen key ();
+                      false
+                    end)
+                  entries
+              in
+              if duplicate then
+                Error ("duplicate key in keyed batch on " ^ table)
+              else
+                Result.bind (index_cache db ki t col) (fun cache ->
+                    try
+                      let prepared =
+                        List.map
+                          (fun (key, f) ->
+                            let found = Hashtbl.find_all cache key in
+                            let entry =
+                              match found with
+                              | [ entry ] -> entry
+                              | [] ->
+                                  raise
+                                    (Failure
+                                       ("keyed update: no row in "
+                                        ^ table ^ " for key"))
+                              | _ ->
+                                  raise
+                                    (Failure
+                                       ("keyed update: key matches "
+                                        ^ string_of_int
+                                            (List.length found)
+                                        ^ " rows in " ^ table
+                                        ^ " (key column is not unique)"))
+                            in
+                            let old = entry_row db t col key entry in
+                            let identity =
+                              match entry with
+                              | Snap_row (offset, _, _) ->
+                                  Keyed_offset offset
+                              | Overlay_row (offset, _) ->
+                                  Keyed_offset offset
+                              | Live_row row -> Keyed_live row
+                            in
+                            let new_row =
+                              match f with
+                              | None -> None
+                              | Some f -> Some (f old)
+                            in
+                            (match new_row with
+                             | Some row
+                               when List.length row
+                                    <> List.length t.columns ->
+                                 raise
+                                   (Failure
+                                      "keyed update: column count \
+                                       mismatch")
+                             | _ -> ());
+                            { kp_key = key; kp_identity = identity;
+                              kp_old = old; kp_new = new_row })
+                          entries
+                      in
+                      let rec validate = function
+                        | [] -> Ok prepared
+                        | kp :: rest -> (
+                            let checks =
+                              match kp.kp_new with
+                              | None -> Ok ()
+                              | Some row ->
+                                  Result.bind (check_cells row)
+                                    (fun () ->
+                                      if not validate_fk then Ok ()
+                                      else
+                                        Result.bind
+                                          (fk_check_row db table
+                                             t.columns ~old:kp.kp_old
+                                             row)
+                                          (fun () ->
+                                            fk_check_parent_key db
+                                              table t.columns kp.kp_old
+                                              row))
+                            in
+                            match checks with
+                            | Ok () -> validate rest
+                            | Error _ as e -> e)
+                      in
+                      validate prepared
+                    with
+                    | Failure msg -> Error msg
+                    | Corrupt msg -> Error ("corrupt db file: " ^ msg)
+                    | Unix.Unix_error (e, _, _) ->
+                        Error ("load: " ^ Unix.error_message e))))
+
+(* Maintain every present index cache of [t] for prepared
+   changes: drop the entry carrying each identity under its
+   old key, re-add under the new key (updates only). *)
+let keyed_maintain_caches db t prepared =
+  List.iter
+    (fun ki ->
+      if ki.ki_table = t.name then
+        match
+          (ki.ki_cache, column_index t.columns ki.ki_column)
+        with
+        | Some cache, Some icol ->
+            List.iter
+              (fun kp ->
+                match List.nth_opt kp.kp_old icol with
+                | None -> ()
+                | Some old_key ->
+                    let matches entry =
+                      match (kp.kp_identity, entry) with
+                      | Keyed_offset offset, Snap_row (o, _, _) ->
+                          o = offset
+                      | Keyed_offset offset, Overlay_row (o, _) ->
+                          o = offset
+                      | Keyed_live row, Live_row r -> r = row
+                      | _ -> false
+                    in
+                    let existing = Hashtbl.find_all cache old_key in
+                    if List.exists matches existing then begin
+                      List.iter
+                        (fun _ -> Hashtbl.remove cache old_key)
+                        existing;
+                      List.iter
+                        (fun entry ->
+                          if not (matches entry) then
+                            Hashtbl.add cache old_key entry)
+                        (List.rev existing)
+                    end;
+                    (match kp.kp_new with
+                     | None -> ()
+                     | Some row -> (
+                         match List.nth_opt row icol with
+                         | Some new_key ->
+                             let entry =
+                               match kp.kp_identity with
+                               | Keyed_offset offset ->
+                                   Overlay_row (offset, row)
+                               | Keyed_live _ -> Live_row row
+                             in
+                             Hashtbl.add cache new_key entry
+                         | None -> ())))
+              prepared
+        | _ -> ())
+    db.indexes
+
+let keyed_apply db t col prepared =
+  (match t.snap with
+   | Some _ ->
+       List.iter
+         (fun kp ->
+           match kp.kp_identity with
+           | Keyed_offset offset ->
+               Hashtbl.replace t.ov_replaced offset kp.kp_new
+           | Keyed_live old ->
+               let rec go = function
+                 | [] -> []
+                 | row :: rest when row = old -> (
+                     match kp.kp_new with
+                     | Some new_row -> new_row :: rest
+                     | None -> rest)
+                 | row :: rest -> row :: go rest
+               in
+               t.ov_inserted <- go t.ov_inserted)
+         prepared
+   | None ->
+       t.snap_stale <- true;
+       let by_key = Hashtbl.create (max 16 (List.length prepared * 2)) in
+       List.iter
+         (fun kp -> Hashtbl.replace by_key kp.kp_key kp.kp_new)
+         prepared;
+       t.rows <-
+         List.filter_map
+           (fun row ->
+             match List.nth_opt row col with
+             | Some key -> (
+                 match Hashtbl.find_opt by_key key with
+                 | Some replacement -> replacement
+                 | None -> Some row)
+             | None -> Some row)
+           t.rows);
+  let deleted =
+    List.length
+      (List.filter (fun kp -> kp.kp_new = None) prepared)
+  in
+  t.row_count <- t.row_count - deleted;
+  if t.name = "session_message" && prepared <> [] then
+    db.sm_index <- None;
+  keyed_maintain_caches db t prepared
+
+(* Shared core: [entries] is (key, Some f) for updates,
+   (key, None) for deletes.  [journal_it] is false on
+   replay (no journal, no change feed, no FK re-check: the
+   frame was validated when written). *)
+let keyed_batch db table key_column ~journal_it entries =
+  match find_table db table with
+  | None -> Error ("no such table: " ^ table)
+  | Some t -> (
+      match column_index t.columns key_column with
+      | None -> Error ("no such column: " ^ table ^ "." ^ key_column)
+      | Some col ->
+          Result.bind
+            (keyed_prepare db table key_column
+               ~validate_fk:journal_it entries)
+            (fun prepared ->
+              let changed =
+                List.filter
+                  (fun kp -> kp.kp_new <> Some kp.kp_old)
+                  prepared
+              in
+              keyed_apply db t col changed;
+              if journal_it && changed <> [] then begin
+                List.iter
+                  (fun kp ->
+                    record_change db table (Some kp.kp_old) kp.kp_new)
+                  changed;
+                let is_delete =
+                  List.for_all (fun kp -> kp.kp_new = None) changed
+                in
+                if is_delete then
+                  journal db
+                    (JKeyedDeleteBatch
+                       (table, key_column,
+                        List.map (fun kp -> kp.kp_key) changed))
+                    (List.fold_left
+                       (fun acc kp ->
+                         acc + cells_bytes [ kp.kp_key ] + 32)
+                       64 changed)
+                else
+                  journal db
+                    (JKeyedBatch
+                       ( table, key_column,
+                         List.map
+                           (fun kp ->
+                             ( kp.kp_key,
+                               Option.get kp.kp_new ))
+                           changed ))
+                    (List.fold_left
+                       (fun acc kp ->
+                         acc + cells_bytes [ kp.kp_key ]
+                         + cells_bytes (Option.get kp.kp_new)
+                         + 32)
+                       64 changed)
+              end;
+              (* FK cascade for keyed deletes, as delete_where *)
+              let removed =
+                List.filter_map
+                  (fun kp ->
+                    if kp.kp_new = None then Some kp.kp_old else None)
+                  changed
+              in
+              if journal_it && removed <> [] then
+                Result.map
+                  (fun () -> List.length prepared)
+                  (fk_cascade db table t.columns removed)
+              else Ok (List.length prepared)))
+
+let update_many_by_key db table key_column updates =
+  keyed_batch db table key_column ~journal_it:true
+    (List.map (fun (key, f) -> (key, Some f)) updates)
+
+let update_by_key db table key_column key f =
+  update_many_by_key db table key_column [ (key, f) ]
+
+let delete_many_by_key db table key_column keys =
+  keyed_batch db table key_column ~journal_it:true
+    (List.map (fun key -> (key, None)) keys)
+
+let delete_by_key db table key_column key =
+  delete_many_by_key db table key_column [ key ]
+
+(* Phase 27 introspection: overlay entries (replaced /
+   tombstoned snapshot rows + cold-inserted rows) currently
+   held for [name] without materializing it. *)
+let table_overlay_count db name =
+  match find_table db name with
+  | None -> 0
+  | Some t ->
+      Hashtbl.length t.ov_replaced + List.length t.ov_inserted
+
+let () =
+  keyed_batch_replay_hook :=
+    fun db table key_column entries ->
+      Result.map ignore
+        (keyed_batch db table key_column ~journal_it:false
+           (List.map
+              (fun (key, row) ->
+                ( key,
+                  Option.map (fun row _old -> row) row ))
+              entries))
+
+let () =
+  keyed_lookup_hook :=
+    fun db table column key ->
+      match find_index db table column with
+      | None -> None
+      | Some _ -> Some (lookup_by db table column key)
 
 let write_all fd data =
   let written = ref 0 in
@@ -5252,6 +5794,8 @@ let save_snapshot db path =
     Unix.rename tmp path;
     (try Unix.chmod path 0o600 with Unix.Unix_error _ -> ());
     clear_journal db;
+    (* the new snapshot segments describe every table again *)
+    List.iter (fun t -> t.snap_stale <- false) db.tables;
     db.base_path <- Some path;
     db.base_len <- String.length data;
     db.snapshot_len <- String.length data;
@@ -5446,9 +5990,7 @@ let reconcile_schema db =
                      ^ " tables adding " ^ name)
             else begin
               db.tables <-
-                db.tables
-                @ [ { name; columns; rows = []; row_count = 0;
-                      snap = None } ];
+                db.tables @ [ make_table name columns [] 0 None ];
               go rest
             end
         | Some t ->

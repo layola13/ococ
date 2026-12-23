@@ -283,14 +283,15 @@ let () =
      | Sqrequest.Sqrequest _ -> true
      | Sqrequest.Curl -> false);
 
-  (* deps: curl optional, sqlite3 required *)
+  (* deps: curl and sqlite3 optional, nothing required
+     (phase 27: duck default, sqlite3 child spawns lazily) *)
   check "curl optional in deps"
     (List.exists
        (fun (d : Deps.dep) -> d.name = "curl" && not d.required)
        Deps.optional_deps
-    && not
-         (List.exists
-            (fun (d : Deps.dep) -> d.name = "curl")
-            Deps.required_deps));
+    && List.exists
+         (fun (d : Deps.dep) -> d.name = "sqlite3" && not d.required)
+         Deps.optional_deps
+    && Deps.required_deps = []);
 
   print_endline "test_http_engine ok"

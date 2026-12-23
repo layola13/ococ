@@ -1721,3 +1721,119 @@ set_backend，缺席为 None、现解析为 duck），全部 dispatch
   按 AGENTS.md 在 GitHub Actions）；
 - 冷启动剩余项（第二十五阶段）：单行冷更新物化整表、
   索引段恢复全量解析、装载 save 索引构建成本。
+
+## 第二十七阶段（2026-12-23，键控冷更新 overlay + deps 门降级）
+
+bear 直问批量更新是否只物化一次、append/journal 增量写
+计划，本阶段落地：单行/批量冷更新不物化整表。
+
+### 键控 overlay 设计
+
+- API：`Duck_db.update_by_key` / `update_many_by_key`
+  （`(key, old -> new)` 列表）与孪生
+  `delete_by_key` / `delete_many_by_key`。键列必须有已
+  声明索引（`create_index`），无索引诚实报错、绝不扫表；
+  每键须恰好命中一行，批内重复键拒绝；全部键、行宽、
+  格界、FK 规则先校验后应用，拒绝的批什么都不写。
+- overlay：懒表以快照行文件偏移为身份记替换行/墓碑
+  （`ov_replaced`），冷插入行记 `ov_inserted`；
+  `insert` 进懒表也不再物化。批量只付一次索引缓存
+  构建（索引段解析）+ 命中行取回，N 行不重付目录/
+  索引成本；已物化表则单趟扫行应用。
+- journal：整批一个校验和帧（`B` 更新 / `E` 删除，
+  只存键+新行，旧行由索引定位），`save` 一次 append
+  写 + fsync。崩溃一致：撕裂的批帧在下次 load 整批
+  丢弃、绝不半批；完整帧校验和坏则整载拒绝（同既有
+  journal 口径）。重启 replay 以索引重建 overlay、
+  不物化；旧 `I` 帧 replay 同样进 overlay，旧 `D`/`R`
+  帧（谓词删除/行映射产生）replay 仍物化该表，明记。
+- read-your-writes：`lookup_by` 立即见 overlay 行
+  （在场索引缓存逐条维护、缺席的构建时 reconciling
+  overlay：替换行按新键格重键、墓碑丢弃、冷插入行
+  排在快照行后）；`select_all`/谓词删除/行映射物化时
+  把 overlay 折入行序。键格变更、FK 父键变更拒绝、
+  子 FK 指向缺失父拒绝、键控删父级联，均同第二十四
+  阶段语义（父/子存在性有声明索引时走索引、不物化）。
+  phase-23 change feed 记录键控更新的 old/new。
+- 界：批 journal 超 16MiB 内存 journal 上限时 save 走
+  快照压缩（物化折叠），同既有口径；旧代码读含 `B`/`E`
+  帧的文件会诚实报坏日志类型，不静默误读，压缩后
+  回到纯快照。
+
+### defgraph large 冷更新实测（详见 REPORT.md phase27 节）
+
+large 档（32000 定义/130000 边）sections 表冷更新，
+每档预拷贝 3 份 + sync 后新进程跑，取中位，总耗时
+（打开+更新+落盘）：单行 duck 0.058s vs sqlite
+0.116s；批量 100 duck 0.289s vs sqlite 0.412s；批量
+1000 duck 2.294s vs sqlite 3.139s。duck 全程
+materialized=false。单行更新段 0.027s 主项是 32k 条
+索引段首次解析；批量每行成本在本机紧内存下由随机
+取行 IO 主导（两侧同条件），同文件热跑批量 1000
+更新段 duck 0.008–0.010s（overlay 行已在缓存）vs
+sqlite 0.157–0.222s，但 duck 重启 replay 批帧使打开
+段随帧数增长（0.049–0.076s），压缩阈值内可控。
+phase25 单行冷更新总耗时约 0.73s（物化整表），本
+阶段 0.058s。
+
+### sqlite 子集钉显式 + deps 门评估
+
+- db 子集 10 个测试（test_sqlite_store/test_blob2/
+  test_migrations/test_store_wiring/test_session_store/
+  test_session_deep/test_stats_debug/test_space_sqlite/
+  test_sessions/test_session）从大 stanza 拆出，
+  `test/dune` 以 setenv 钉 `OPENCODE_KV_BACKEND=sqlite`；
+  无环境变量 `dune runtest` 子集 10/10。新默认下
+  5/10 的失败是 sqlite 专属假设，今后同类上游测试
+  同法钉。
+- deps 门：sqlite3 由 required 降为 optional，
+  `required_deps` 为空。配套 `Sqlite_store.open_store`
+  在 duck 后端下不再于打开时 spawn sqlite3 子进程，
+  首次 stray/遗留 SQL 使用时才懒 spawn（只读遗留文件
+  或 :memory:，口径不变）；纯 duck 启动不需要 sqlite3
+  二进制，缺失时首次遗留读诚实报 cannot-execute，
+  显式 `--db sqlite` 打开仍 fail-fast。首跑安装提示
+  仍列 sqlite3（optional）并可一并安装。
+- sqlite3 CLI 子进程不能删，门槛明记：显式
+  `--db sqlite` 是完整写后端（不只是读者），存量
+  导入与 v1/next 遗留源是 sqlite 文件只读读者。删它
+  须先二选一：(a) 宣布放弃显式 sqlite 后端 + 存量/
+  v1 导入；或 (b) 写原生 sqlite 文件只读读者并覆盖
+  WAL/overflow 页/freelist/文本编码/schema 解析且对
+  真实库差分验证，同时仍保留显式 sqlite 写路径的
+  替代。两者都不是本阶段可诚实宣称完成的。
+
+### 测试与读数
+
+- lib + bin/main.exe 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase27 38/38 ok：单行/批量冷更新
+  不物化、键格变更重键、批校验原子性（缺失/重复/
+  非唯一键、无索引、错宽）、journal append 量级、
+  重启 replay 冷重建、冷插入/更新/删除、墓碑、
+  select_all 折叠、撕裂批帧整批丢弃、校验和翻转
+  拒绝、活表批量、FK 三规则、change feed、deps 门
+  与懒 spawn（缺 sqlite3 时 duck 打开不建文件、
+  stray SQL 诚实报错、显式 sqlite fail-fast）。
+- duck 测试合计 1187 ok/0 fail（基线 1149 + 本阶段
+  38）：独立 15 个 536 + phase19 40 + phase20 41 +
+  phase21 31 + phase22 56 + phase23 239 + phase24
+  126 + phase25 48（冷插入/replay 预期改新口径，
+  断言数不变）+ phase26 32 + phase27 38。
+- db 子集钉显式 sqlite 后 `dune runtest` 10/10；
+  test_deps_install/test_tui_fix/test_http_engine
+  按新 deps 口径更新并过。
+- 真实二进制隔离 HOME：默认 --help/session list
+  rc=0 不建 sqlite 文件；--db sqlite session list
+  rc=0 建 opencode.db。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读（lion 合并门槛）与真实语料 FTS 同序，
+  未验；
+- sqlite3 CLI 子进程：见上门槛（放弃显式 sqlite +
+  遗留导入，或原生只读读者 + 写路径替代）；
+- 冷启动剩余项：索引段恢复全量解析（排序索引段
+  二分/mmap 未做，单行冷更新 0.027s 主项）、装载
+  save 索引构建成本、旧 D/R 帧 replay 物化、领域层
+  调用点尚未改走键控 API（现多经 select_all 物化，
+  键控冷路径已备、接线未做）。

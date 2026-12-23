@@ -137,6 +137,12 @@ type t = {
   mutable blob_dir : string option;
   mutable in_transaction : bool;
   mutable bootstrapped : bool;
+  (* phase 27: under the duck backend the sqlite3 child is
+     spawned lazily on first SQL use, not at open -- a pure
+     duck start needs no sqlite3 binary at all.  True while
+     that first connect is still pending (distinguishes
+     never-connected [:memory:] from closed/dead). *)
+  mutable lazy_pending : bool;
   (* One sqlite3 subprocess speaks a request/response protocol on
      its pipes; scheduler/heartbeat/watch threads share the store
      with handlers, so scripts serialize here. *)
@@ -1053,18 +1059,26 @@ let open_store ?(sqlite3 = "sqlite3") ?(schema = true) path =
       blob_dir = None;
       in_transaction = false;
       bootstrapped = false;
+      lazy_pending = false;
       mutex = Mutex.create ();
       saved_messages = Hashtbl.create 16;
       duck_token = ref ();
     }
   in
-  match connect store with Ok () -> Ok store | Error e -> Error e
+  if Duck_backend.enabled () then begin
+    (* phase 27: defer the sqlite3 child until first SQL use
+       (stray/legacy readers); duck dispatch never touches it *)
+    store.lazy_pending <- true;
+    Ok store
+  end
+  else match connect store with Ok () -> Ok store | Error e -> Error e
 
 (* Global_paths.db already applies OPENCODE_DB / XDG rules. *)
 let open_default ?sqlite3 () =
   open_store ?sqlite3 (Global_paths.current ()).Global_paths.db
 
 let close store =
+  store.lazy_pending <- false;
   (match store.stdin_fd with
    | Some _ -> ignore (run_script store ".quit")
    | None -> ());
@@ -1074,7 +1088,17 @@ let ensure_open store =
   match store.pid with
   | Some _ -> Ok ()
   | None ->
-      if store.path = ":memory:" then
+      if store.lazy_pending then
+        (* first SQL use under duck: spawn now (read-only
+           legacy file or :memory:, per [spawn]); keep the
+           pending flag on failure so a retry reports the
+           same cannot-execute error, not a closed store *)
+        match connect store with
+        | Ok () ->
+            store.lazy_pending <- false;
+            Ok ()
+        | Error e -> Error e
+      else if store.path = ":memory:" then
         Error
           (Sqlite_error
              "sqlite3 connection is closed and :memory: cannot be reopened")

@@ -52,10 +52,11 @@ let () =
   in
   assert (action = Tui_input.Continue);
   assert (input.Tui_input.text = "hi\n");
-  (* dependency gate: empty PATH -> required missing, exit;
+  (* dependency gate: empty PATH -> optional missing only,
+     no exit (phase 27, duck default needs no external tool);
      first-run list names every dependency *)
   let code, message = Deps.check ~path:(Some "/nonexistent") () in
-  assert (code = Some 1);
+  assert (code = None);
   assert (String.length message > 0);
   let first = Deps.first_run_message ~path:(Some "/nonexistent") () in
   List.iter

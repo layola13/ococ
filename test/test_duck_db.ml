@@ -1,5 +1,5 @@
 (* Standalone test for Duck_db bounded engine + kv + persistence.
-   Build: ocamlopt -I lib lib/duck_db.ml test/test_duck_db.ml -o test_duck_db *)
+   Build: ocamlopt -I lib -I +unix unix.cmxa lib/duck_db.ml test/test_duck_db.ml -o test_duck_db *)
 
 let failures = ref 0
 let total = ref 0

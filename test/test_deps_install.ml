@@ -52,10 +52,12 @@ let () =
   let result, output, ran =
     run_gate ~bin ~state ~interactive:true ~answer:(Some "n") ~euid:1000 ()
   in
-  assert (result.Deps.exit_code = Some 1);
+  (* phase 27: no required deps (duck default); first run
+     still offers the install prompt, but does not gate *)
+  assert (result.Deps.exit_code = None);
   assert (ran = []);
   assert (contains output "Some system dependencies are missing:");
-  assert (contains output "sqlite3 (required) - session and credential database");
+  assert (contains output "sqlite3 (optional) - legacy sqlite import");
   assert (contains output "curl (optional) - HTTP fallback if sqrequest is missing");
   assert (contains output "ffmpeg (optional) - image resizing");
   assert (not (contains output "bun"));
@@ -93,7 +95,7 @@ let () =
   let result, output, ran =
     run_gate ~bin ~state ~interactive:false ~answer:(Some "y") ~euid:1000 ()
   in
-  assert (result.Deps.exit_code = Some 1);
+  assert (result.Deps.exit_code = None);
   assert (ran = []);
   assert (not (contains output "Install them now?"));
 
@@ -112,7 +114,8 @@ let () =
   assert (ran = []);
   assert (not (contains output "Install them now?"));
 
-  (* 5. required missing on a later run prompts again; EOF = no *)
+  (* 5. optional missing on a later run: no prompt, no gate
+     (phase 27: nothing is required) *)
   let bin = fresh_dir () and state = fresh_dir () in
   make_tool bin "apt-get";
   make_tool bin "sudo";
@@ -120,9 +123,9 @@ let () =
   let result, output, ran =
     run_gate ~bin ~state ~interactive:true ~answer:None ~euid:1000 ()
   in
-  assert (result.Deps.exit_code = Some 1);
+  assert (result.Deps.exit_code = None);
   assert (ran = []);
-  assert (contains output "Install them now? (y/n) ");
+  assert (not (contains output "Install them now?"));
 
   (* 6. root: no sudo; brew: never sudo *)
   let bin = fresh_dir () and state = fresh_dir () in
@@ -145,7 +148,7 @@ let () =
        assert (not (List.mem "node" pkgs))
    | _ -> assert false);
 
-  (* 7. install failure: message shown, required still gates *)
+  (* 7. install failure: message shown, still no gate *)
   let bin = fresh_dir () and state = fresh_dir () in
   make_tool bin "apt-get";
   make_tool bin "sudo";
@@ -153,8 +156,8 @@ let () =
     run_gate ~bin ~state ~interactive:true ~answer:(Some "y") ~euid:1000
       ~install:(fun _ -> 100) ()
   in
-  assert (result.Deps.exit_code = Some 1);
+  assert (result.Deps.exit_code = None);
   assert (contains output "dependency install failed (exit 100)");
-  assert (contains result.Deps.message "sudo apt install");
+  assert (contains result.Deps.message "optional tools not found");
 
   print_endline "test_deps_install ok"

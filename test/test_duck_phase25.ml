@@ -139,8 +139,8 @@ let () =
   (* ---- insert maintains index; journal append + replay ---- *)
   die
     (Duck_db.insert db2 "defs" [ Int 5000L; Text "h05000" ]);
-  check "insert materialized its table"
-    (Duck_db.table_materialized db2 "defs");
+  check "insert into lazy table stays cold (phase 27 overlay)"
+    (not (Duck_db.table_materialized db2 "defs"));
   check "lookup sees inserted row (live entry)"
     (die (Duck_db.lookup_by db2 "defs" "hash" (Text "h05000"))
      = [ [ Duck_db.Int 5000L; Text "h05000" ] ]);
@@ -153,8 +153,8 @@ let () =
   check "save after one insert appends journal only"
     (size_after > size_before && size_after - size_before < 4096);
   let db3 = die (Duck_db.load path) in
-  check "journal replay materializes touched table only"
-    (Duck_db.table_materialized db3 "defs"
+  check "journal replay rebuilds overlay without materializing"
+    (not (Duck_db.table_materialized db3 "defs")
      && not (Duck_db.table_materialized db3 "sections"));
   check "lookup after journal replay sees inserted row"
     (die (Duck_db.lookup_by db3 "defs" "hash" (Text "h05000"))
