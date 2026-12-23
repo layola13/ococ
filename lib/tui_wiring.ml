@@ -324,14 +324,13 @@ let models_of_catalog ?workspace_name (catalog : Models_catalog.catalog) =
         | _ -> snapshot.provider.name)
     | None -> provider_id
   in
+  (* model.list is Model.available: deprecated models stay in
+     the list -- only the picker rows drop them (dialogs/model.rs
+     Catalog, dialog-model.tsx). isModelValid, the sign-in
+     preset, and the current model's label/variants read the
+     full list, so a deprecated model keeps its entry here
+     whether or not it is favorited or recent. *)
   Models_catalog.available_models catalog
-  |> List.filter (fun (model : Models_catalog.model_info) ->
-         (* dialogs/model.rs: a deprecated model leaves the catalog
-            rows but keeps its Favorites/Recent row, so keep it
-            here only while it is favorited or recent *)
-         model.status <> "deprecated"
-         || favorite_rank model.provider_id model.model_id <> None
-         || recent_rank model.provider_id model.model_id <> None)
   |> List.map (fun (model : Models_catalog.model_info) ->
              {
                Tui_dialog.provider_id = model.provider_id;
