@@ -1,6 +1,6 @@
 // Differential harness for provider3_wire: mirrors
 // oracle_provider3_wire.ml case for case. Message.json values are
-// built through pw_message_of_json(jsonm_parse(text)) on this side
+// built through pw_message_of_json(pwv_parse(text)) on this side
 // and Provider3_wire.message_of_json (Json.parse_exn text) on the
 // oracle side; scalar constructors are used directly in j01-j08.
 // failwith sites print as RAISED <message> on both sides.
@@ -63,7 +63,7 @@ fn h_show_msg(j: Json) -> Str {
             if b { result = pw_s("true"); } else { result = pw_s("false"); };
         },
         Json::Int(i) => { result = pw_int_to_str(i); },
-        Json::Float(bits) => { result = gn_format_g(f64_from_bits(bits)); },
+        Json::Float(bits) => { result = pwg_format_g(f64_from_bits(bits)); },
         Json::Text(s) => { result = h_esc(s); },
         Json::Arr(items) => {
             let out: Str = pw_s("[");
@@ -177,17 +177,17 @@ fn h_show_tools_out(r: PwToolsOut) -> void {
     };
 }
 
-fn h_show_jt(j: JsonT) -> Str {
-    return jsonm_to_string(&j);
+fn h_show_jt(j: PwValue) -> Str {
+    return pwv_to_string(&j);
 }
 
-fn h_parse(text: Str) -> JsonT {
-    let v: Option<JsonT> = jsonm_parse(text);
+fn h_parse(text: Str) -> PwValue {
+    let v: Option<PwValue> = pwv_parse(text);
     match v {
         Some(j) => { return j; },
-        None => { return JsonT::JNull; },
+        None => { return PwValue::JNull; },
     }
-    return JsonT::JNull;
+    return PwValue::JNull;
 }
 
 fn h_msg(text: Str) -> Json {
@@ -244,7 +244,7 @@ fn h_j08_value() -> Json {
 
 fn h_num(label: Str, s: Str) -> void {
     h_case(label);
-    str_println(h_show_msg(pw_message_of_json(JsonT::JNumber(s))));
+    str_println(h_show_msg(pw_message_of_json(PwValue::JNumber(s))));
 }
 
 fn h_cases_j2() {
@@ -288,7 +288,7 @@ fn h_cases_d() {
     h_print_tools(pw_dedupe_tools(h_tools1(t)));
 }
 
-fn h_san(label: Str, settings: Option<JsonT>) -> void {
+fn h_san(label: Str, settings: Option<PwValue>) -> void {
     h_case(label);
     str_println(h_show_opt_str(pw_sanitizer_of_settings(settings)));
 }
@@ -477,7 +477,7 @@ fn h_cases_e3() {
     h_plan(pw_s("e38"), 3, pw_s("gpt-6.5"), None, None, None, None, None, false, Some(pw_s("high")), h_hist2(), mref);
 }
 
-fn h_nat(label: Str, settings: Option<JsonT>, overlay: Option<JsonT>) -> void {
+fn h_nat(label: Str, settings: Option<PwValue>, overlay: Option<PwValue>) -> void {
     h_case(label);
     let r: PwResponsesNative = pw_responses_native(settings, overlay);
     let cm: Str = pw_s("cm=[");
@@ -514,14 +514,14 @@ fn h_cases_n() {
     str_println(h_show_opt_str(pw_body_reasoning_mode(Some(h_parse(pw_s("{\"reasoning\":\"x\"}"))))));
 }
 
-fn h_decl(label: Str, settings: Option<JsonT>, overlay: Option<JsonT>) -> void {
+fn h_decl(label: Str, settings: Option<PwValue>, overlay: Option<PwValue>) -> void {
     h_case(label);
     str_println(h_show_msg_list(pw_hosted_declarations(settings, overlay)));
 }
 
-fn h_strip(label: Str, overlay: Option<JsonT>) -> void {
+fn h_strip(label: Str, overlay: Option<PwValue>) -> void {
     h_case(label);
-    let r: Option<JsonT> = pw_strip_hosted_overlay(overlay);
+    let r: Option<PwValue> = pw_strip_hosted_overlay(overlay);
     match r {
         Some(j) => { str_println(h_show_jt(j)); },
         None => { str_println(pw_s("none")); },
@@ -627,7 +627,7 @@ fn h_cases_v2() {
     };
 }
 
-fn h_ov(label: Str, reasoning_updates: Option<bool>, settings: Option<JsonT>) -> void {
+fn h_ov(label: Str, reasoning_updates: Option<bool>, settings: Option<PwValue>) -> void {
     h_case(label);
     str_println(h_show_opt_bool(pw_effort_override(PwModelInfo { reasoning_updates: reasoning_updates }, settings)));
 }

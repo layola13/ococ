@@ -1,13 +1,1259 @@
 @import "../../str_util/src/str_util.sla";
 @import "../../str_util/src/str_util.sla";
-@import "../../json/src/json.sla";
 @import "../../message/src/message.sla";
-@import "../../generation/src/generation.sla";
+@import "../../float_bits_util/src/float_bits_util.sla";
+
+// P2 face242 scheme A: local slim PwValue/PwField +
+// JSONC parser/render/find/as_string/clone (face225/
+// face232 blocks renamed pwv_*) + local exact-float
+// bits/format_g chain (generation closure renamed
+// pwg_*/pwb_*) replacing the json crate PwValue/
+// PwField/jsonm_parse/jsonm_to_string/json_find/
+// json_as_string and generation gn_format_g/
+// gn_float_bits_of_string; json+generation @imports
+// deleted. Semantics mirror lib/json.ml (duplicate
+// keys first-position/last-value, raw number text,
+// float bits preserved). Message Json public surface
+// unchanged; no external SLA @import consumers of
+// provider3_wire.
+// P2 face242: local slim JSON value + JSONC parser (scheme A),
+// replacing the json crate PwValue/jsonm_parse surface
+// this crate used. Semantics mirror lib/json.ml Json.parse as
+// ported by jsonm_parse: BOM strip, // and /* */ comments,
+// trailing commas, duplicate keys first-position/last-value,
+// depth cap 512, string escapes with surrogate-pair handling
+// (lone surrogates become U+FFFD), raw number text preserved.
+// Parse error message/offset are unobservable here (callers
+// only branch on Some/None), so parser state carries no error
+// text. No external SLA consumers; public signatures unchanged
+// (PwValue local to provider3_wire).
+enum PwValue {
+    JNull,
+    JBool(bool),
+    JNumber(Str),
+    JString(Str),
+    JArray(Vec<PwValue>),
+    JObject(Vec<PwField>),
+}
+
+struct PwField {
+    key: Str,
+    value: PwValue,
+}
+
+struct PwValueParser {
+    input: Str,
+    pos: u64,
+    failed: bool,
+}
+
+fn pwv_push_sqvalue(v: &Vec<PwValue>, x: PwValue) { v.push(x); }
+fn pwv_push_sqfield(v: &Vec<PwField>, x: PwField) { v.push(x); }
+
+fn pwv_clone_value(v: &PwValue) -> PwValue {
+    return match v {
+        PwValue::JNull => { PwValue::JNull },
+        PwValue::JBool(b) => { PwValue::JBool(b) },
+        PwValue::JNumber(n) => { PwValue::JNumber(n) },
+        PwValue::JString(t) => { PwValue::JString(t) },
+        PwValue::JArray(items) => { PwValue::JArray(pwv_clone_items(&items)) },
+        PwValue::JObject(fields) => { PwValue::JObject(pwv_clone_fields(&fields)) }
+    };
+}
+
+fn pwv_clone_items(items: &Vec<PwValue>) -> Vec<PwValue> {
+    let out: Vec<PwValue> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        pwv_push_sqvalue(&out, pwv_clone_value(&items[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn pwv_clone_fields(fields: &Vec<PwField>) -> Vec<PwField> {
+    let out: Vec<PwField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fields) {
+        pwv_push_sqfield(&out, PwField {
+            key: fields[i].key,
+            value: pwv_clone_value(&fields[i].value),
+        });
+        i = i + 1;
+    }
+    return out;
+}
+
+// First field with a byte-equal key, or None.
+fn pwv_byte(p: &PwValueParser, at: u64) -> i64 {
+    if at >= p.input.len { return 0 - 1; };
+    return str_byte(p.input, at);
+}
+
+fn pwv_peek(p: &PwValueParser) -> i64 {
+    return pwv_byte(p, p.pos);
+}
+
+fn pwv_skip_block_comment(p: &PwValueParser) {
+    let start: u64 = p.pos;
+    p.pos = p.pos + 2;
+    let closed: bool = false;
+    while !closed {
+        if p.pos + 1 >= p.input.len {
+            p.failed = true;
+            p.pos = start;
+            closed = true;
+        } else if str_byte(p.input, p.pos) == 42
+            && str_byte(p.input, p.pos + 1) == 47 {
+            p.pos = p.pos + 2;
+            closed = true;
+        } else {
+            p.pos = p.pos + 1;
+        };
+    }
+}
+
+fn pwv_skip(p: &PwValueParser) {
+    let again: bool = true;
+    while again && !p.failed {
+        again = false;
+        if p.pos == 0 && p.input.len >= 3
+            && str_byte(p.input, 0) == 239
+            && str_byte(p.input, 1) == 187
+            && str_byte(p.input, 2) == 191 {
+            p.pos = 3;
+            again = true;
+        } else if pwv_peek(p) == 32 || pwv_peek(p) == 9
+            || pwv_peek(p) == 10 || pwv_peek(p) == 13 {
+            p.pos = p.pos + 1;
+            again = true;
+        } else if pwv_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 47 {
+            while p.pos < p.input.len && str_byte(p.input, p.pos) != 10 {
+                p.pos = p.pos + 1;
+            }
+            again = true;
+        } else if pwv_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 42 {
+            pwv_skip_block_comment(p);
+            again = true;
+        };
+    }
+}
+
+fn pwv_utf8_encode(out: &Vec<u8>, code: i64) {
+    if code < 128 {
+        pwv_push_u8(out, code as u8);
+    } else if code < 2048 {
+        pwv_push_u8(out, (192 | (code >> 6)) as u8);
+        pwv_push_u8(out, (128 | (code & 63)) as u8);
+    } else if code < 65536 {
+        pwv_push_u8(out, (224 | (code >> 12)) as u8);
+        pwv_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        pwv_push_u8(out, (128 | (code & 63)) as u8);
+    } else {
+        pwv_push_u8(out, (240 | (code >> 18)) as u8);
+        pwv_push_u8(out, (128 | ((code >> 12) & 63)) as u8);
+        pwv_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        pwv_push_u8(out, (128 | (code & 63)) as u8);
+    };
+}
+
+// Four hex digits at p.pos; -1 and failed on invalid.
+fn pwv_hex4(p: &PwValueParser) -> i64 {
+    if p.pos + 4 > p.input.len {
+        p.failed = true;
+        return 0 - 1;
+    };
+    let value: i64 = 0;
+    let i: u64 = 0;
+    while i < 4 {
+        let c: i64 = str_byte(p.input, p.pos + i);
+        let digit: i64 = 0 - 1;
+        if c >= 48 && c <= 57 { digit = c - 48; };
+        if c >= 97 && c <= 102 { digit = c - 97 + 10; };
+        if c >= 65 && c <= 70 { digit = c - 65 + 10; };
+        if digit < 0 {
+            p.failed = true;
+            return 0 - 1;
+        };
+        value = value * 16 + digit;
+        i = i + 1;
+    }
+    p.pos = p.pos + 4;
+    return value;
+}
+
+fn pwv_string_unicode(p: &PwValueParser, out: &Vec<u8>) {
+    let code: i64 = pwv_hex4(p);
+    if p.failed { return; };
+    if code >= 55296 && code <= 56319 {
+        if p.pos + 1 < p.input.len && str_byte(p.input, p.pos) == 92
+            && str_byte(p.input, p.pos + 1) == 117 {
+            p.pos = p.pos + 2;
+            let low: i64 = pwv_hex4(p);
+            if p.failed { return; };
+            if low >= 56320 && low <= 57343 {
+                pwv_utf8_encode(out, 65536 + ((code - 55296) << 10) + (low - 56320));
+            } else {
+                pwv_utf8_encode(out, 65533);
+            };
+        } else {
+            pwv_utf8_encode(out, 65533);
+        };
+    } else if code >= 56320 && code <= 57343 {
+        pwv_utf8_encode(out, 65533);
+    } else {
+        pwv_utf8_encode(out, code);
+    };
+}
+
+// p.pos is just past the backslash.
+fn pwv_string_escape(p: &PwValueParser, out: &Vec<u8>) {
+    if p.pos >= p.input.len {
+        p.failed = true;
+        return;
+    };
+    let esc: i64 = str_byte(p.input, p.pos);
+    p.pos = p.pos + 1;
+    if esc == 34 { pwv_push_u8(out, 34); }
+    else if esc == 92 { pwv_push_u8(out, 92); }
+    else if esc == 47 { pwv_push_u8(out, 47); }
+    else if esc == 98 { pwv_push_u8(out, 8); }
+    else if esc == 102 { pwv_push_u8(out, 12); }
+    else if esc == 110 { pwv_push_u8(out, 10); }
+    else if esc == 114 { pwv_push_u8(out, 13); }
+    else if esc == 116 { pwv_push_u8(out, 9); }
+    else if esc == 117 { pwv_string_unicode(p, out); }
+    else { p.failed = true; };
+}
+
+fn pwv_parse_string(p: &PwValueParser) -> Str {
+    if pwv_peek(p) != 34 {
+        p.failed = true;
+        return pwv_s("");
+    };
+    p.pos = p.pos + 1;
+    let out: Vec<u8> = Vec::new();
+    let done: bool = false;
+    while !done && !p.failed {
+        if p.pos >= p.input.len {
+            p.failed = true;
+        } else {
+            let c: i64 = str_byte(p.input, p.pos);
+            if c == 34 {
+                p.pos = p.pos + 1;
+                done = true;
+            } else if c == 92 {
+                p.pos = p.pos + 1;
+                pwv_string_escape(p, &out);
+            } else if c < 32 {
+                p.failed = true;
+            } else {
+                pwv_push_u8(&out, c as u8);
+                p.pos = p.pos + 1;
+            };
+        };
+    }
+    return str_from_vec(out);
+}
+
+fn pwv_digit_at(p: &PwValueParser, at: u64) -> bool {
+    let c: i64 = pwv_byte(p, at);
+    return c >= 48 && c <= 57;
+}
+
+fn pwv_scan_digits(p: &PwValueParser) {
+    while pwv_digit_at(p, p.pos) { p.pos = p.pos + 1; }
+}
+
+fn pwv_number_tail(p: &PwValueParser) {
+    if pwv_peek(p) == 46 {
+        p.pos = p.pos + 1;
+        if !pwv_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        pwv_scan_digits(p);
+    };
+    let e: i64 = pwv_peek(p);
+    if e == 101 || e == 69 {
+        p.pos = p.pos + 1;
+        if pwv_peek(p) == 43 || pwv_peek(p) == 45 {
+            p.pos = p.pos + 1;
+        };
+        if !pwv_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        pwv_scan_digits(p);
+    };
+}
+
+fn pwv_parse_number(p: &PwValueParser) -> PwValue {
+    let start: u64 = p.pos;
+    if pwv_peek(p) == 45 { p.pos = p.pos + 1; };
+    let b: i64 = pwv_peek(p);
+    if b == 48 {
+        p.pos = p.pos + 1;
+    } else if b >= 49 && b <= 57 {
+        pwv_scan_digits(p);
+    } else {
+        p.failed = true;
+        return PwValue::JNull;
+    };
+    pwv_number_tail(p);
+    if p.failed { return PwValue::JNull; };
+    return PwValue::JNumber(str_sub(p.input, start, p.pos - start));
+}
+
+fn pwv_parse_literal(p: &PwValueParser, word: Str, value: PwValue) -> PwValue {
+    let ok: bool = true;
+    let i: u64 = 0;
+    while i < word.len {
+        if pwv_byte(p, p.pos + i) != str_byte(word, i) {
+            ok = false;
+        };
+        i = i + 1;
+    }
+    if ok {
+        p.pos = p.pos + word.len;
+        return value;
+    };
+    p.failed = true;
+    return PwValue::JNull;
+}
+
+// Separator after an array item / object field. Returns true
+// when the closing bracket was consumed (including the
+// trailing-comma form).
+fn pwv_sep(p: &PwValueParser, close_b: i64) -> bool {
+    pwv_skip(p);
+    let b: i64 = pwv_peek(p);
+    if b == 44 {
+        p.pos = p.pos + 1;
+        pwv_skip(p);
+        if pwv_peek(p) == close_b {
+            p.pos = p.pos + 1;
+            return true;
+        };
+        return false;
+    };
+    if b == close_b {
+        p.pos = p.pos + 1;
+        return true;
+    };
+    p.failed = true;
+    return false;
+}
+
+fn pwv_parse_array(p: &PwValueParser, depth: i64) -> PwValue {
+    p.pos = p.pos + 1;
+    pwv_skip(p);
+    let items: Vec<PwValue> = Vec::new();
+    if pwv_peek(p) == 93 {
+        p.pos = p.pos + 1;
+        return PwValue::JArray(items);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        let v: PwValue = pwv_parse_value(p, depth + 1);
+        if !p.failed {
+            pwv_push_sqvalue(&items, v);
+            done = pwv_sep(p, 93);
+        };
+    }
+    if p.failed { return PwValue::JNull; };
+    return PwValue::JArray(items);
+}
+
+// Duplicate keys: first position, last value.
+fn pwv_field_insert(fields: &Vec<PwField>, field: PwField) {
+    let found: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, field.key) { found = i; };
+        i = i + 1;
+    }
+    if found >= 0 {
+        fields[found] = PwField { key: fields[found].key, value: field.value };
+    } else {
+        pwv_push_sqfield(fields, field);
+    };
+}
+
+fn pwv_parse_object(p: &PwValueParser, depth: i64) -> PwValue {
+    p.pos = p.pos + 1;
+    pwv_skip(p);
+    let fields: Vec<PwField> = Vec::new();
+    if pwv_peek(p) == 125 {
+        p.pos = p.pos + 1;
+        return PwValue::JObject(fields);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        pwv_skip(p);
+        if pwv_peek(p) != 34 {
+            p.failed = true;
+        } else {
+            let key: Str = pwv_parse_string(p);
+            if !p.failed {
+                pwv_skip(p);
+                if pwv_peek(p) != 58 {
+                    p.failed = true;
+                } else {
+                    p.pos = p.pos + 1;
+                    let v: PwValue = pwv_parse_value(p, depth + 1);
+                    if !p.failed {
+                        pwv_field_insert(&fields, PwField { key: key, value: v });
+                        done = pwv_sep(p, 125);
+                    };
+                };
+            };
+        };
+    }
+    if p.failed { return PwValue::JNull; };
+    return PwValue::JObject(fields);
+}
+
+fn pwv_parse_value(p: &PwValueParser, depth: i64) -> PwValue {
+    if depth > 512 {
+        p.failed = true;
+        return PwValue::JNull;
+    };
+    pwv_skip(p);
+    if p.failed { return PwValue::JNull; };
+    let b: i64 = pwv_peek(p);
+    if b < 0 {
+        p.failed = true;
+        return PwValue::JNull;
+    };
+    if b == 123 { return pwv_parse_object(p, depth); };
+    if b == 91 { return pwv_parse_array(p, depth); };
+    if b == 34 { return PwValue::JString(pwv_parse_string(p)); };
+    if b == 116 { return pwv_parse_literal(p, pwv_s("true"), PwValue::JBool(true)); };
+    if b == 102 { return pwv_parse_literal(p, pwv_s("false"), PwValue::JBool(false)); };
+    if b == 110 { return pwv_parse_literal(p, pwv_s("null"), PwValue::JNull); };
+    if b == 45 || (b >= 48 && b <= 57) { return pwv_parse_number(p); };
+    p.failed = true;
+    return PwValue::JNull;
+}
+
+fn pwv_parse(input: Str) -> Option<PwValue> {
+    let p: PwValueParser = PwValueParser { input: input, pos: 0, failed: false };
+    let v: PwValue = pwv_parse_value(&p, 0);
+    if !p.failed {
+        pwv_skip(&p);
+        if !p.failed && p.pos != input.len {
+            p.failed = true;
+        };
+    };
+    if p.failed { return None; };
+    return Some(v);
+}
+
+
+fn pwv_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+
+fn pwv_find_in_fields(key: Str, fields: &Vec<PwField>) -> Option<PwValue> {
+    let found: Option<PwValue> = None;
+    let done: bool = false;
+    let i: i64 = 0;
+    while i < len(fields) && !done {
+        if str_equal(fields[i].key, key) {
+            found = Some(pwv_clone_value(&fields[i].value));
+            done = true;
+        };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn pwv_as_string(value: &PwValue) -> Option<Str> {
+    return match value {
+        PwValue::JString(s) => { Some(s) },
+        _ => { None }
+    };
+}
+
+fn pwv_hex_lower(n: i64) -> u8 {
+    if n < 10 { return (48 + n) as u8; };
+    return (87 + n) as u8;
+}
+
+fn pwv_escape_ctrl(out: Vec<u8>, c: i64) -> Vec<u8> {
+    pwv_push_u8(&out, 92);
+    pwv_push_u8(&out, 117);
+    pwv_push_u8(&out, 48);
+    pwv_push_u8(&out, 48);
+    pwv_push_u8(&out, pwv_hex_lower(c >> 4));
+    pwv_push_u8(&out, pwv_hex_lower(c & 15));
+    return out;
+}
+
+fn pwv_escape_byte(out: Vec<u8>, c: i64) -> Vec<u8> {
+    if c == 34 { pwv_push_u8(&out, 92); pwv_push_u8(&out, 34); return out; };
+    if c == 92 { pwv_push_u8(&out, 92); pwv_push_u8(&out, 92); return out; };
+    if c == 10 { pwv_push_u8(&out, 92); pwv_push_u8(&out, 110); return out; };
+    if c == 13 { pwv_push_u8(&out, 92); pwv_push_u8(&out, 114); return out; };
+    if c == 9 { pwv_push_u8(&out, 92); pwv_push_u8(&out, 116); return out; };
+    if c == 8 { pwv_push_u8(&out, 92); pwv_push_u8(&out, 98); return out; };
+    if c == 12 { pwv_push_u8(&out, 92); pwv_push_u8(&out, 102); return out; };
+    if c < 32 { return pwv_escape_ctrl(out, c); };
+    pwv_push_u8(&out, c as u8);
+    return out;
+}
+
+fn pwv_escape_into(out: Vec<u8>, s: Str) -> Vec<u8> {
+    pwv_push_u8(&out, 34);
+    let i: u64 = 0;
+    while i < s.len {
+        out = pwv_escape_byte(out, str_byte(s, i));
+        i = i + 1;
+    }
+    pwv_push_u8(&out, 34);
+    return out;
+}
+
+fn pwv_write(j: &PwValue, out: Vec<u8>) -> Vec<u8> {
+    return match j {
+        PwValue::JNull => { pwv_write_lit(out, "null") },
+        PwValue::JBool(b) => {
+            if b { pwv_write_lit(out, "true") } else { pwv_write_lit(out, "false") }
+        },
+        PwValue::JNumber(raw) => { pwv_write_str(out, raw) },
+        PwValue::JString(s) => { pwv_escape_into(out, s) },
+        PwValue::JArray(items) => { pwv_write_array(&items, out) },
+        PwValue::JObject(fields) => { pwv_write_object(&fields, out) }
+    };
+}
+
+fn pwv_write_lit(out: Vec<u8>, lit: string) -> Vec<u8> {
+    return pwv_write_str(out, str_from_string(lit));
+}
+
+fn pwv_write_str(out: Vec<u8>, s: Str) -> Vec<u8> {
+    let i: u64 = 0;
+    while i < s.len {
+        pwv_push_u8(&out, str_byte(s, i) as u8);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn pwv_write_array(items: &Vec<PwValue>, out: Vec<u8>) -> Vec<u8> {
+    pwv_push_u8(&out, 91);
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { pwv_push_u8(&out, 44); };
+        out = pwv_write(&items[i], out);
+        i = i + 1;
+    }
+    pwv_push_u8(&out, 93);
+    return out;
+}
+
+fn pwv_write_object(fields: &Vec<PwField>, out: Vec<u8>) -> Vec<u8> {
+    pwv_push_u8(&out, 123);
+    let i: i64 = 0;
+    while i < len(fields) {
+        if i > 0 { pwv_push_u8(&out, 44); };
+        out = pwv_escape_into(out, fields[i].key);
+        pwv_push_u8(&out, 58);
+        out = pwv_write(&fields[i].value, out);
+        i = i + 1;
+    }
+    pwv_push_u8(&out, 125);
+    return out;
+}
+
+fn pwv_to_string(j: &PwValue) -> Str {
+    return str_from_vec(pwv_write(j, Vec::new()));
+}
+
+fn pwg_s(s: string) -> Str {
+    return str_from_string(s);
+}
+
+struct PwParts {
+    m: u64,
+    e: i64,
+}
+
+fn pwg_f64_parts(f: f64) -> PwParts {
+    let bits: u64 = f64_to_bits(f);
+    let exp_field: u64 = (bits >> 52) & 2047;
+    let frac: u64 = bits & 4503599627370495;
+    if exp_field == 0 {
+        return PwParts { m: frac, e: -1074 };
+    };
+    return PwParts { m: frac | 4503599627370496, e: (exp_field as i64) - 1075 };
+}
+
+fn pwg_push_u32(v: &Vec<u32>, x: u32) { v.push(x); }
+
+fn pwb_from_u64(v: u64) -> Vec<u32> {
+    let b: Vec<u32> = Vec::new();
+    pwg_push_u32(&b, (v & 4294967295) as u32);
+    pwg_push_u32(&b, (v >> 32) as u32);
+    return b;
+}
+
+fn pwb_mul_small(b: &Vec<u32>, m: u32) {
+    let carry: u64 = 0;
+    let i: i64 = 0;
+    while i < len(b) {
+        let cur: u64 = (b[i] as u64) * (m as u64) + carry;
+        b[i] = (cur & 4294967295) as u32;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+    while carry > 0 {
+        pwg_push_u32(&b, (carry & 4294967295) as u32);
+        carry = carry >> 32;
+    }
+}
+
+fn pwb_pow5(e: i64) -> Vec<u32> {
+    let b: Vec<u32> = Vec::new();
+    pwg_push_u32(&b, 1);
+    let i: i64 = 0;
+    while i < e {
+        pwb_mul_small(&b, 5);
+        i = i + 1;
+    }
+    return b;
+}
+
+fn pwb_mul_bn(a: &Vec<u32>, b: &Vec<u32>) {
+    let out: Vec<u32> = Vec::new();
+    let total: i64 = len(a) + len(b);
+    let z: i64 = 0;
+    while z < total {
+        pwg_push_u32(&out, 0);
+        z = z + 1;
+    }
+    let i: i64 = 0;
+    while i < len(a) {
+        let carry: u64 = 0;
+        let j: i64 = 0;
+        while j < len(b) {
+            let cur: u64 = (out[i + j] as u64) + (a[i] as u64) * (b[j] as u64) + carry;
+            out[i + j] = (cur & 4294967295) as u32;
+            carry = cur >> 32;
+            j = j + 1;
+        }
+        let k: i64 = i + len(b);
+        while carry > 0 {
+            let cur: u64 = (out[k] as u64) + carry;
+            out[k] = (cur & 4294967295) as u32;
+            carry = cur >> 32;
+            k = k + 1;
+        }
+        i = i + 1;
+    }
+    let n: i64 = 0;
+    while n < len(out) {
+        if n < len(a) { a[n] = out[n]; } else { pwg_push_u32(&a, out[n]); };
+        n = n + 1;
+    }
+}
+
+fn pwb_bitlen(b: &Vec<u32>) -> i64 {
+    let i: i64 = len(b) - 1;
+    while i > 0 && b[i] == 0 { i = i - 1; }
+    let top: u32 = b[i];
+    let bits: i64 = 0;
+    let t: u32 = top;
+    while t > 0 {
+        bits = bits + 1;
+        t = t >> 1;
+    }
+    return i * 32 + bits;
+}
+
+fn pwb_copy(b: &Vec<u32>) -> Vec<u32> {
+    let out: Vec<u32> = Vec::new();
+    let i: i64 = 0;
+    while i < len(b) {
+        pwg_push_u32(&out, b[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn pwb_shl(b: &Vec<u32>, k: i64) -> Vec<u32> {
+    if k == 0 { return pwb_copy(b); };
+    let limb_shift: i64 = k / 32;
+    let bit_shift: u64 = (k % 32) as u64;
+    let out: Vec<u32> = Vec::new();
+    let i: i64 = 0;
+    while i < limb_shift {
+        pwg_push_u32(&out, 0);
+        i = i + 1;
+    }
+    // carry is u64, not u32: a u32 variable initialized from a
+    // literal and reassigned in the loop merges i64/u32 tracked
+    // types at the (carry as u64) zext and build-asm rejects it
+    // (batch AD, catalog_fetch differential). Value stays < 2^32.
+    let carry: u64 = 0;
+    let j: i64 = 0;
+    while j < len(b) {
+        let cur: u64 = ((b[j] as u64) << bit_shift) | carry;
+        pwg_push_u32(&out, (cur & 4294967295) as u32);
+        carry = cur >> 32;
+        j = j + 1;
+    }
+    if carry > 0 { pwg_push_u32(&out, carry as u32); };
+    return out;
+}
+
+struct PwDiv {
+    q: u64,
+    sticky: bool,
+}
+
+fn pwb_cmp(a: &Vec<u32>, b: &Vec<u32>) -> i64 {
+    let la: i64 = pwb_bitlen(a);
+    let lb: i64 = pwb_bitlen(b);
+    if la < lb { return -1; };
+    if la > lb { return 1; };
+    let i: i64 = len(a) - 1;
+    if len(b) - 1 > i { i = len(b) - 1; };
+    while i >= 0 {
+        let av: u32 = 0;
+        if i < len(a) { av = a[i]; };
+        let bv: u32 = 0;
+        if i < len(b) { bv = b[i]; };
+        if av < bv { return -1; };
+        if av > bv { return 1; };
+        i = i - 1;
+    }
+    return 0;
+}
+
+fn pwb_sub(a: &Vec<u32>, b: &Vec<u32>) {
+    let borrow: i64 = 0;
+    let i: i64 = 0;
+    while i < len(a) {
+        let bv: i64 = 0;
+        if i < len(b) { bv = b[i] as i64; };
+        let cur: i64 = (a[i] as i64) - bv - borrow;
+        if cur < 0 {
+            a[i] = (cur & 4294967295) as u32;
+            borrow = 1;
+        } else {
+            a[i] = cur as u32;
+            borrow = 0;
+        };
+        i = i + 1;
+    }
+}
+
+fn pwb_is_zero(b: &Vec<u32>) -> bool {
+    let i: i64 = 0;
+    let zero: bool = true;
+    while i < len(b) {
+        if b[i] != 0 { zero = false; };
+        i = i + 1;
+    }
+    return zero;
+}
+
+fn pwb_div_q(num: &Vec<u32>, den: &Vec<u32>) -> PwDiv {
+    let rem: Vec<u32> = pwb_copy(num);
+    let q: u64 = 0;
+    let shift: i64 = pwb_bitlen(num) - pwb_bitlen(den);
+    let i: i64 = shift;
+    while i >= 0 {
+        let d: Vec<u32> = pwb_shl(den, i);
+        if pwb_cmp(&rem, &d) >= 0 {
+            pwb_sub(&rem, &d);
+            q = q | (1 << (i as u64));
+        };
+        i = i - 1;
+    }
+    return PwDiv { q: q, sticky: !pwb_is_zero(&rem) };
+}
+
+fn pwg_round_scaled_int(m: u64, e: i64, k: i64) -> i64 {
+    if m == 0 { return 0; };
+    let num: Vec<u32> = pwb_from_u64(m);
+    let den: Vec<u32> = Vec::new();
+    pwg_push_u32(&den, 1);
+    let exp2: i64 = e + k;
+    if k >= 0 {
+        let p5: Vec<u32> = pwb_pow5(k);
+        pwb_mul_bn(&num, &p5);
+    } else {
+        den = pwb_pow5(0 - k);
+    };
+    let bl: i64 = pwb_bitlen(&num) - pwb_bitlen(&den);
+    let kk: i64 = 60 - bl;
+    let n2: Vec<u32> = pwb_copy(&num);
+    let d2: Vec<u32> = pwb_copy(&den);
+    if kk >= 0 {
+        n2 = pwb_shl(&num, kk);
+    } else {
+        d2 = pwb_shl(&den, 0 - kk);
+    };
+    let div: PwDiv = pwb_div_q(&n2, &d2);
+    let e2: i64 = exp2 - kk;
+    let sh: i64 = 0 - e2;
+    if sh <= 0 {
+        return (div.q << ((0 - sh) as u64)) as i64;
+    };
+    let intpart: u64 = div.q >> (sh as u64);
+    let dropped: u64 = div.q & ((1 << (sh as u64)) - 1);
+    let halfway: u64 = 1 << ((sh - 1) as u64);
+    if dropped > halfway || (dropped == halfway && (div.sticky || intpart % 2 == 1)) {
+        intpart = intpart + 1;
+    };
+    return intpart as i64;
+}
+
+fn pwg_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+
+fn pwg_digits6(m: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let div: i64 = 100000;
+    let v: i64 = m;
+    while div >= 1 {
+        pwg_push_u8(&out, (48 + v / div) as u8);
+        v = v % div;
+        div = div / 10;
+    }
+    return str_from_vec(out);
+}
+
+fn pwg_trim_zeros(s: Str) -> Str {
+    let stop: u64 = s.len;
+    while stop > 0 && str_byte(s, stop - 1) == 48 { stop = stop - 1; }
+    return str_sub(s, 0, stop);
+}
+
+fn pwg_i64_str(v: i64) -> Str {
+    if v == 0 { return pwg_s("0"); };
+    let neg: bool = v < 0;
+    let n: i64 = v;
+    if neg { n = 0 - v; };
+    let digits: Vec<u8> = Vec::new();
+    while n > 0 {
+        pwg_push_u8(&digits, (48 + (n % 10)) as u8);
+        n = n / 10;
+    }
+    let out: Vec<u8> = Vec::new();
+    if neg { pwg_push_u8(&out, 45 as u8); };
+    let i: i64 = len(digits) - 1;
+    while i >= 0 {
+        pwg_push_u8(&out, digits[i]);
+        i = i - 1;
+    }
+    return str_from_vec(out);
+}
+
+fn pwg_format_g(f: f64) -> Str {
+    let bits: u64 = f64_to_bits(f);
+    let neg: bool = (bits >> 63) == 1;
+    let exp_field: u64 = (bits >> 52) & 2047;
+    let frac_field: u64 = bits & 4503599627370495;
+    if exp_field == 2047 {
+        if frac_field != 0 {
+            if neg { return pwg_s("-nan"); };
+            return pwg_s("nan");
+        };
+        if neg { return pwg_s("-inf"); };
+        return pwg_s("inf");
+    };
+    if f == 0.0 {
+        if neg { return pwg_s("-0"); };
+        return pwg_s("0");
+    };
+    let a: f64 = f;
+    if neg { a = 0.0 - f; };
+    let x: f64 = a;
+    let e10: i64 = 0;
+    while x >= 10.0 {
+        x = x / 10.0;
+        e10 = e10 + 1;
+    }
+    while x < 1.0 {
+        x = x * 10.0;
+        e10 = e10 - 1;
+    }
+    let parts: PwParts = pwg_f64_parts(a);
+    let m: i64 = pwg_round_scaled_int(parts.m, parts.e, 5 - e10);
+    if m >= 1000000 {
+        m = 100000;
+        e10 = e10 + 1;
+    } else if m < 100000 {
+        e10 = e10 - 1;
+        m = pwg_round_scaled_int(parts.m, parts.e, 5 - e10);
+        if m >= 1000000 {
+            m = 100000;
+            e10 = e10 + 1;
+        };
+    };
+    let digits: Str = pwg_digits6(m);
+    let out: Str = str_empty();
+    if neg { out = pwg_s("-"); };
+    if e10 >= -4 && e10 < 6 {
+        if e10 >= 0 {
+            out = str_cat(out, str_sub(digits, 0, (e10 + 1) as u64));
+            let frac: Str = pwg_trim_zeros(str_sub(digits, (e10 + 1) as u64, (5 - e10) as u64));
+            if frac.len > 0 {
+                out = str_cat(out, pwg_s("."));
+                out = str_cat(out, frac);
+            };
+        } else {
+            out = str_cat(out, pwg_s("0."));
+            let zeros: i64 = 0 - e10 - 1;
+            let zi: i64 = 0;
+            while zi < zeros {
+                out = str_cat(out, pwg_s("0"));
+                zi = zi + 1;
+            }
+            out = str_cat(out, pwg_trim_zeros(digits));
+        };
+        return out;
+    };
+    out = str_cat(out, str_sub(digits, 0, 1));
+    let frac: Str = pwg_trim_zeros(str_sub(digits, 1, 5));
+    if frac.len > 0 {
+        out = str_cat(out, pwg_s("."));
+        out = str_cat(out, frac);
+    };
+    out = str_cat(out, pwg_s("e"));
+    if e10 < 0 {
+        out = str_cat(out, pwg_s("-"));
+        e10 = 0 - e10;
+    } else {
+        out = str_cat(out, pwg_s("+"));
+    };
+    if e10 < 10 { out = str_cat(out, pwg_s("0")); };
+    out = str_cat(out, pwg_i64_str(e10));
+    return out;
+}
+
+struct PwParse {
+    ok: bool,
+    bits: u64,
+}
+
+fn pwg_is_space(c: i64) -> bool {
+    return c == 32 || c == 9 || c == 10 || c == 11 || c == 12 || c == 13;
+}
+
+fn pwg_parse_fail() -> PwParse {
+    return PwParse { ok: false, bits: 0 };
+}
+
+fn pwg_lower(c: i64) -> i64 {
+    if c >= 65 && c <= 90 { return c + 32; };
+    return c;
+}
+
+fn pwg_match_word(s: Str, start: u64, word: Str) -> bool {
+    if start + word.len != s.len { return false; };
+    let i: u64 = 0;
+    let ok: bool = true;
+    while i < word.len && ok {
+        if pwg_lower(str_byte(s, start + i)) != str_byte(word, i) { ok = false; };
+        i = i + 1;
+    }
+    return ok;
+}
+
+struct PwDigits {
+    bn: Vec<u32>,
+    count: i64,
+    next: u64,
+}
+
+fn pwb_zero() -> Vec<u32> {
+    let b: Vec<u32> = Vec::new();
+    pwg_push_u32(&b, 0);
+    return b;
+}
+
+fn pwg_hex_val(c: i64) -> i64 {
+    if c >= 48 && c <= 57 { return c - 48; };
+    if c >= 97 && c <= 102 { return c - 87; };
+    if c >= 65 && c <= 70 { return c - 55; };
+    return -1;
+}
+
+fn pwb_add_small(b: &Vec<u32>, a: u32) {
+    let carry: u64 = a as u64;
+    let i: i64 = 0;
+    while carry > 0 {
+        if i >= len(b) { pwg_push_u32(&b, 0); };
+        let cur: u64 = (b[i] as u64) + carry;
+        b[i] = (cur & 4294967295) as u32;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+}
+
+fn pwg_scan_hex_digits(s: Str, start: u64) -> PwDigits {
+    let bn: Vec<u32> = pwb_zero();
+    let count: i64 = 0;
+    let i: u64 = start;
+    let going: bool = true;
+    while going && i < s.len {
+        let c: i64 = str_byte(s, i);
+        let v: i64 = pwg_hex_val(c);
+        if v >= 0 {
+            pwb_mul_small(&bn, 16);
+            pwb_add_small(&bn, v as u32);
+            count = count + 1;
+            i = i + 1;
+        } else if c == 95 {
+            i = i + 1;
+        } else {
+            going = false;
+        };
+    }
+    return PwDigits { bn: bn, count: count, next: i };
+}
+
+fn pwb_add_bn(a: &Vec<u32>, b: &Vec<u32>) {
+    let carry: u64 = 0;
+    let i: i64 = 0;
+    while i < len(b) || carry > 0 {
+        if i >= len(a) { pwg_push_u32(&a, 0); };
+        let bv: u64 = 0;
+        if i < len(b) { bv = b[i] as u64; };
+        let cur: u64 = (a[i] as u64) + bv + carry;
+        a[i] = (cur & 4294967295) as u32;
+        carry = cur >> 32;
+        i = i + 1;
+    }
+}
+
+struct PwExp {
+    ok: bool,
+    value: i64,
+    next: u64,
+}
+
+fn pwg_scan_exponent(s: Str, start: u64) -> PwExp {
+    let i: u64 = start;
+    let neg: bool = false;
+    if i < s.len && (str_byte(s, i) == 43 || str_byte(s, i) == 45) {
+        neg = str_byte(s, i) == 45;
+        i = i + 1;
+    };
+    let value: i64 = 0;
+    let count: i64 = 0;
+    let going: bool = true;
+    while going && i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c >= 48 && c <= 57 {
+            if value < 1000000 {
+                value = value * 10 + (c - 48);
+            };
+            count = count + 1;
+            i = i + 1;
+        } else if c == 95 {
+            i = i + 1;
+        } else {
+            going = false;
+        };
+    }
+    if count == 0 { return PwExp { ok: false, value: 0, next: i }; };
+    if neg { value = 0 - value; };
+    return PwExp { ok: true, value: value, next: i };
+}
+
+fn u64_bitlen(v: u64) -> i64 {
+    let bits: i64 = 0;
+    let t: u64 = v;
+    while t > 0 {
+        bits = bits + 1;
+        t = t >> 1;
+    }
+    return bits;
+}
+
+fn pwg_round_ratio(num: &Vec<u32>, den: &Vec<u32>, exp2: i64) -> u64 {
+    if pwb_is_zero(num) { return 0; };
+    let bl: i64 = pwb_bitlen(num) - pwb_bitlen(den);
+    let k: i64 = 60 - bl;
+    let n2: Vec<u32> = pwb_copy(num);
+    let d2: Vec<u32> = pwb_copy(den);
+    if k >= 0 {
+        n2 = pwb_shl(num, k);
+    } else {
+        d2 = pwb_shl(den, 0 - k);
+    };
+    let div: PwDiv = pwb_div_q(&n2, &d2);
+    let q: u64 = div.q;
+    let e2: i64 = exp2 - k;
+    let qbits: i64 = u64_bitlen(q);
+    let shift: i64 = qbits - 53;
+    let e: i64 = e2 + shift + 52;
+    if e < -1022 {
+        let s: i64 = 0 - (e2 + 1074);
+        let units: u64 = q >> (s as u64);
+        let dropped: u64 = q & ((1 << (s as u64)) - 1);
+        let halfway: u64 = 1 << ((s - 1) as u64);
+        if dropped > halfway || (dropped == halfway && (div.sticky || units % 2 == 1)) {
+            units = units + 1;
+        };
+        return units;
+    };
+    let mant: u64 = q;
+    if shift > 0 {
+        mant = q >> (shift as u64);
+        let dropped: u64 = q & ((1 << (shift as u64)) - 1);
+        let halfway: u64 = 1 << ((shift - 1) as u64);
+        if dropped > halfway || (dropped == halfway && (div.sticky || mant % 2 == 1)) {
+            mant = mant + 1;
+        };
+    } else if shift < 0 {
+        mant = q << ((0 - shift) as u64);
+    };
+    let ee: i64 = e;
+    if mant == 9007199254740992 {
+        mant = mant >> 1;
+        ee = ee + 1;
+    };
+    if ee > 1023 { return 9218868437227405312; };
+    return (((ee + 1023) as u64) << 52) | (mant - 4503599627370496);
+}
+
+fn pwg_scan_decimal_digits(s: Str, start: u64) -> PwDigits {
+    let bn: Vec<u32> = pwb_zero();
+    let count: i64 = 0;
+    let i: u64 = start;
+    let going: bool = true;
+    while going && i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c >= 48 && c <= 57 {
+            pwb_mul_small(&bn, 10);
+            pwb_add_small(&bn, (c - 48) as u32);
+            count = count + 1;
+            i = i + 1;
+        } else if c == 95 {
+            i = i + 1;
+        } else {
+            going = false;
+        };
+    }
+    return PwDigits { bn: bn, count: count, next: i };
+}
+
+fn pwg_float_bits_of_string(s: Str) -> PwParse {
+    let i: u64 = 0;
+    while i < s.len && pwg_is_space(str_byte(s, i)) { i = i + 1; }
+    if i >= s.len { return pwg_parse_fail(); };
+    let neg: bool = false;
+    if str_byte(s, i) == 43 || str_byte(s, i) == 45 {
+        neg = str_byte(s, i) == 45;
+        i = i + 1;
+    };
+    let sipwg_bits: u64 = 0;
+    if neg { sipwg_bits = 9223372036854775808; };
+    if pwg_match_word(s, i, pwg_s("inf")) || pwg_match_word(s, i, pwg_s("infinity")) {
+        return PwParse { ok: true, bits: sipwg_bits | 9218868437227405312 };
+    };
+    if pwg_match_word(s, i, pwg_s("nan")) {
+        return PwParse { ok: true, bits: sipwg_bits | 9221120237041090560 };
+    };
+    if i + 1 < s.len && str_byte(s, i) == 48 && (str_byte(s, i + 1) == 120 || str_byte(s, i + 1) == 88) {
+        let int_part: PwDigits = pwg_scan_hex_digits(s, i + 2);
+        let frac_part: PwDigits = PwDigits { bn: pwb_zero(), count: 0, next: int_part.next };
+        let mant: Vec<u32> = int_part.bn;
+        let frac_digits: i64 = 0;
+        let next: u64 = int_part.next;
+        if next < s.len && str_byte(s, next) == 46 {
+            frac_part = pwg_scan_hex_digits(s, next + 1);
+            let j: i64 = 0;
+            while j < frac_part.count {
+                pwb_mul_small(&mant, 16);
+                j = j + 1;
+            }
+            pwb_add_bn(&mant, &frac_part.bn);
+            frac_digits = frac_part.count;
+            next = frac_part.next;
+        };
+        if int_part.count + frac_digits == 0 { return pwg_parse_fail(); };
+        let pexp: i64 = 0;
+        if next < s.len && (str_byte(s, next) == 112 || str_byte(s, next) == 80) {
+            let e: PwExp = pwg_scan_exponent(s, next + 1);
+            if !e.ok { return pwg_parse_fail(); };
+            pexp = e.value;
+            next = e.next;
+        };
+        if next != s.len { return pwg_parse_fail(); };
+        if pwb_is_zero(&mant) { return PwParse { ok: true, bits: sipwg_bits }; };
+        let exp2: i64 = pexp - 4 * frac_digits;
+        if exp2 > 10000 { return PwParse { ok: true, bits: sipwg_bits | 9218868437227405312 }; };
+        if exp2 < -10000 { return PwParse { ok: true, bits: sipwg_bits }; };
+        let one: Vec<u32> = Vec::new();
+        pwg_push_u32(&one, 1);
+        return PwParse { ok: true, bits: sipwg_bits | pwg_round_ratio(&mant, &one, exp2) };
+    };
+    let int_part: PwDigits = pwg_scan_decimal_digits(s, i);
+    let digits: Vec<u32> = int_part.bn;
+    let frac_digits: i64 = 0;
+    let next: u64 = int_part.next;
+    if next < s.len && str_byte(s, next) == 46 {
+        let frac_part: PwDigits = pwg_scan_decimal_digits(s, next + 1);
+        let j: i64 = 0;
+        while j < frac_part.count {
+            pwb_mul_small(&digits, 10);
+            j = j + 1;
+        }
+        pwb_add_bn(&digits, &frac_part.bn);
+        frac_digits = frac_part.count;
+        next = frac_part.next;
+    };
+    if int_part.count + frac_digits == 0 { return pwg_parse_fail(); };
+    let exp10: i64 = 0 - frac_digits;
+    if next < s.len && (str_byte(s, next) == 101 || str_byte(s, next) == 69) {
+        let e: PwExp = pwg_scan_exponent(s, next + 1);
+        if !e.ok { return pwg_parse_fail(); };
+        exp10 = exp10 + e.value;
+        next = e.next;
+    };
+    if next != s.len { return pwg_parse_fail(); };
+    if pwb_is_zero(&digits) { return PwParse { ok: true, bits: sipwg_bits }; };
+    let total_digits: i64 = int_part.count + frac_digits;
+    if exp10 >= 0 {
+        if exp10 > 400 { return PwParse { ok: true, bits: sipwg_bits | 9218868437227405312 }; };
+        let num: Vec<u32> = pwb_copy(&digits);
+        let p5: Vec<u32> = pwb_pow5(exp10);
+        pwb_mul_bn(&num, &p5);
+        let one: Vec<u32> = Vec::new();
+        pwg_push_u32(&one, 1);
+        return PwParse { ok: true, bits: sipwg_bits | pwg_round_ratio(&num, &one, exp10) };
+    };
+    if total_digits + exp10 < -330 {
+        return PwParse { ok: true, bits: sipwg_bits };
+    };
+    let den: Vec<u32> = pwb_pow5(0 - exp10);
+    return PwParse { ok: true, bits: sipwg_bits | pwg_round_ratio(&digits, &den, exp10) };
+}
+
+fn pwv_s(s: string) -> Str { return str_from_string(s); }
+
+fn pwv_find(key: Str, value: &PwValue) -> Option<PwValue> {
+    return match value {
+        PwValue::JObject(fields) => {
+            let fs: Vec<PwField> = fields;
+            pwv_find_in_fields(key, &fs)
+        },
+        _ => { None }
+    };
+}
+
 
 // P2 face29: shared push helpers (volume convergence).
 fn pw_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
-fn pw_push_jsont(v: &Vec<JsonT>, x: JsonT) { v.push(x); }
-fn pw_push_jsontfield(v: &Vec<JsonTField>, x: JsonTField) { v.push(x); }
+fn pw_push_jsont(v: &Vec<PwValue>, x: PwValue) { v.push(x); }
+fn pw_push_jsontfield(v: &Vec<PwField>, x: PwField) { v.push(x); }
 fn pw_push_json(v: &Vec<Json>, x: Json) { v.push(x); }
 fn pw_push_jsonfield(v: &Vec<JsonField>, x: JsonField) { v.push(x); }
 fn pw_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
@@ -400,34 +1646,34 @@ fn pw_msg_selected(model: PwModelRef, previous: Option<PwModelRef>) -> PwMessage
 
 // ---------- Message.json <-> Json.t ----------
 
-fn pw_json_of_message_arr(items: Vec<Json>) -> JsonT {
-    let out: Vec<JsonT> = Vec::new();
+fn pw_json_of_message_arr(items: Vec<Json>) -> PwValue {
+    let out: Vec<PwValue> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
         pw_push_jsont(&out, pw_json_of_message(items[i]));
         i = i + 1;
     }
-    return JsonT::JArray(out);
+    return PwValue::JArray(out);
 }
 
-fn pw_json_of_message_obj(fields: Vec<JsonField>) -> JsonT {
-    let out: Vec<JsonTField> = Vec::new();
+fn pw_json_of_message_obj(fields: Vec<JsonField>) -> PwValue {
+    let out: Vec<PwField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
-        pw_push_jsontfield(&out, JsonTField { key: fields[i].key, value: pw_json_of_message(fields[i].value) });
+        pw_push_jsontfield(&out, PwField { key: fields[i].key, value: pw_json_of_message(fields[i].value) });
         i = i + 1;
     }
-    return JsonT::JObject(out);
+    return PwValue::JObject(out);
 }
 
-fn pw_json_of_message(j: Json) -> JsonT {
-    let result: JsonT = JsonT::JNull;
+fn pw_json_of_message(j: Json) -> PwValue {
+    let result: PwValue = PwValue::JNull;
     match j {
-        Json::Null => { result = JsonT::JNull; },
-        Json::Bool(b) => { result = JsonT::JBool(b); },
-        Json::Int(i) => { result = JsonT::JNumber(pw_int_to_str(i)); },
-        Json::Float(bits) => { result = JsonT::JNumber(gn_format_g(f64_from_bits(bits))); },
-        Json::Text(s) => { result = JsonT::JString(s); },
+        Json::Null => { result = PwValue::JNull; },
+        Json::Bool(b) => { result = PwValue::JBool(b); },
+        Json::Int(i) => { result = PwValue::JNumber(pw_int_to_str(i)); },
+        Json::Float(bits) => { result = PwValue::JNumber(pwg_format_g(f64_from_bits(bits))); },
+        Json::Text(s) => { result = PwValue::JString(s); },
         Json::Arr(items) => { result = pw_json_of_message_arr(items); },
         Json::Obj(fields) => { result = pw_json_of_message_obj(fields); },
     }
@@ -439,7 +1685,7 @@ fn pw_message_of_json_num(n: Str) -> Json {
     match iv {
         Some(i) => { return Json::Int(i); },
         None => {
-            let parsed: GnParse = gn_float_bits_of_string(n);
+            let parsed: PwParse = pwg_float_bits_of_string(n);
             if parsed.ok { return Json::Float(parsed.bits); };
             return Json::Float(0);
         },
@@ -447,7 +1693,7 @@ fn pw_message_of_json_num(n: Str) -> Json {
     return Json::Null;
 }
 
-fn pw_message_of_json_arr(items: Vec<JsonT>) -> Json {
+fn pw_message_of_json_arr(items: Vec<PwValue>) -> Json {
     let out: Vec<Json> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
@@ -457,7 +1703,7 @@ fn pw_message_of_json_arr(items: Vec<JsonT>) -> Json {
     return Json::Arr(out);
 }
 
-fn pw_message_of_json_obj(fields: Vec<JsonTField>) -> Json {
+fn pw_message_of_json_obj(fields: Vec<PwField>) -> Json {
     let out: Vec<JsonField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
@@ -467,28 +1713,20 @@ fn pw_message_of_json_obj(fields: Vec<JsonTField>) -> Json {
     return Json::Obj(out);
 }
 
-fn pw_message_of_json(j: JsonT) -> Json {
+fn pw_message_of_json(j: PwValue) -> Json {
     let result: Json = Json::Null;
     match j {
-        JsonT::JNull => { result = Json::Null; },
-        JsonT::JBool(b) => { result = Json::Bool(b); },
-        JsonT::JNumber(n) => { result = pw_message_of_json_num(n); },
-        JsonT::JString(s) => { result = Json::Text(s); },
-        JsonT::JArray(items) => { result = pw_message_of_json_arr(items); },
-        JsonT::JObject(fields) => { result = pw_message_of_json_obj(fields); },
+        PwValue::JNull => { result = Json::Null; },
+        PwValue::JBool(b) => { result = Json::Bool(b); },
+        PwValue::JNumber(n) => { result = pw_message_of_json_num(n); },
+        PwValue::JString(s) => { result = Json::Text(s); },
+        PwValue::JArray(items) => { result = pw_message_of_json_arr(items); },
+        PwValue::JObject(fields) => { result = pw_message_of_json_obj(fields); },
     }
     return result;
 }
 
 // ---------- Message.json field helpers ----------
-
-fn pw_msg_fields(j: Json) -> Vec<JsonField> {
-    match j {
-        Json::Obj(fields) => { return fields; },
-        _ => { return Vec::new(); },
-    }
-    return Vec::new();
-}
 
 fn pw_msg_assoc(fields: Vec<JsonField>, key: Str) -> Option<Json> {
     let i: i64 = 0;
@@ -546,46 +1784,46 @@ fn pw_strs3(a: Str, b: Str, c: Str) -> Vec<Str> {
 
 // ---------- Json.t helpers ----------
 
-fn pw_jt_fields(j: JsonT) -> Vec<JsonTField> {
+fn pw_jt_fields(j: PwValue) -> Vec<PwField> {
     match j {
-        JsonT::JObject(fields) => { return fields; },
+        PwValue::JObject(fields) => { return fields; },
         _ => { return Vec::new(); },
     }
     return Vec::new();
 }
 
-fn pw_jt_is_object(j: JsonT) -> bool {
+fn pw_jt_is_object(j: &PwValue) -> bool {
     match j {
-        JsonT::JObject(fields) => { return true; },
+        PwValue::JObject(fields) => { return true; },
         _ => { return false; },
     }
     return false;
 }
 
-fn pw_jt_find(j: JsonT, key: Str) -> Option<JsonT> {
-    return json_find(key, &j);
+fn pw_jt_find(j: &PwValue, key: Str) -> Option<PwValue> {
+    return pwv_find(key, j);
 }
 
-fn pw_jt_opt_field(v: Option<JsonT>, key: Str) -> Option<JsonT> {
+fn pw_jt_opt_field(v: Option<PwValue>, key: Str) -> Option<PwValue> {
     match v {
-        Some(j) => { return pw_jt_find(j, key); },
+        Some(j) => { return pw_jt_find(&j, key); },
         None => { return None; },
     }
     return None;
 }
 
-fn pw_jt_opt_string(v: Option<JsonT>) -> Option<Str> {
+fn pw_jt_opt_string(v: Option<PwValue>) -> Option<Str> {
     match v {
-        Some(j) => { return json_as_string(&j); },
+        Some(j) => { return pwv_as_string(&j); },
         None => { return None; },
     }
     return None;
 }
 
-fn pw_jt_as_float_bits(j: JsonT) -> u64 {
+fn pw_jt_as_float_bits(j: &PwValue) -> u64 {
     match j {
-        JsonT::JNumber(n) => {
-            let parsed: GnParse = gn_float_bits_of_string(n);
+        PwValue::JNumber(n) => {
+            let parsed: PwParse = pwg_float_bits_of_string(n);
             if parsed.ok { return parsed.bits; };
             return 0;
         },
@@ -623,37 +1861,37 @@ fn pw_schema_values() -> Vec<Str> {
     return v;
 }
 
-fn pw_jt_map_values(record: JsonT, mode: i64, target: Str, safe: bool) -> JsonT {
-    let fields: Vec<JsonTField> = pw_jt_fields(record);
-    let out: Vec<JsonTField> = Vec::new();
+fn pw_jt_map_values(record: PwValue, mode: i64, target: Str, safe: bool) -> PwValue {
+    let fields: Vec<PwField> = pw_jt_fields(record);
+    let out: Vec<PwField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
-        let v: JsonT = fields[i].value;
+        let v: PwValue = fields[i].value;
         if mode == 0 { v = pw_gemini_node(v); };
         if mode == 1 { v = pw_moonshot_node(v); };
         if mode == 2 { v = pw_cut_loops(v, target, safe); };
-        pw_push_jsontfield(&out, JsonTField { key: fields[i].key, value: v });
+        pw_push_jsontfield(&out, PwField { key: fields[i].key, value: v });
         i = i + 1;
     }
-    return JsonT::JObject(out);
+    return PwValue::JObject(out);
 }
 
-fn pw_jt_push_field(out: &Vec<JsonTField>, key: Str, value: JsonT) -> void {
-    pw_push_jsontfield(&out, JsonTField { key: key, value: value });
+fn pw_jt_push_field(out: &Vec<PwField>, key: Str, value: PwValue) -> void {
+    pw_push_jsontfield(&out, PwField { key: key, value: value });
 }
 
-fn pw_gemini_required(schema: JsonT, value: JsonT) -> JsonT {
-    let props: Option<JsonT> = pw_jt_find(schema, pw_s("properties"));
+fn pw_gemini_required(schema: PwValue, value: PwValue) -> PwValue {
+    let props: Option<PwValue> = pw_jt_find(&schema, pw_s("properties"));
     match value {
-        JsonT::JArray(names) => {
-            let kept: Vec<JsonT> = Vec::new();
+        PwValue::JArray(names) => {
+            let kept: Vec<PwValue> = Vec::new();
             let i: i64 = 0;
             while i < len(names) {
                 match names[i] {
-                    JsonT::JString(name) => {
+                    PwValue::JString(name) => {
                         match props {
                             Some(p) => {
-                                match pw_jt_find(p, name) {
+                                match pw_jt_find(&p, name) {
                                     Some(x) => { pw_push_jsont(&kept, names[i]); },
                                     None => { },
                                 }
@@ -665,22 +1903,22 @@ fn pw_gemini_required(schema: JsonT, value: JsonT) -> JsonT {
                 }
                 i = i + 1;
             }
-            return JsonT::JArray(kept);
+            return PwValue::JArray(kept);
         },
         _ => { return pw_gemini_node(value); },
     }
-    return JsonT::JNull;
+    return PwValue::JNull;
 }
 
-fn pw_gemini_exclusive(schema: JsonT, key: Str, bound_key: Str, value: JsonT, out: &Vec<JsonTField>) -> void {
+fn pw_gemini_exclusive(schema: PwValue, key: Str, bound_key: Str, value: PwValue, out: &Vec<PwField>) -> void {
     match value {
-        JsonT::JBool(b) => {
+        PwValue::JBool(b) => {
             if b {
-                let m: Option<JsonT> = pw_jt_find(schema, bound_key);
+                let m: Option<PwValue> = pw_jt_find(&schema, bound_key);
                 match m {
                     Some(mv) => {
                         match mv {
-                            JsonT::JNumber(n) => { pw_jt_push_field(&out, key, mv); return; },
+                            PwValue::JNumber(n) => { pw_jt_push_field(&out, key, mv); return; },
                             _ => { return; },
                         }
                     },
@@ -694,28 +1932,28 @@ fn pw_gemini_exclusive(schema: JsonT, key: Str, bound_key: Str, value: JsonT, ou
     return;
 }
 
-fn pw_gemini_items(schema: JsonT, key: Str, value: JsonT, out: &Vec<JsonTField>) -> void {
+fn pw_gemini_items(schema: PwValue, key: Str, value: PwValue, out: &Vec<PwField>) -> void {
     match value {
-        JsonT::JArray(items) => {
-            let mapped: Vec<JsonT> = Vec::new();
+        PwValue::JArray(items) => {
+            let mapped: Vec<PwValue> = Vec::new();
             let i: i64 = 0;
             while i < len(items) {
                 pw_push_jsont(&mapped, pw_gemini_node(items[i]));
                 i = i + 1;
             }
-            pw_jt_push_field(&out, pw_s("prefixItems"), JsonT::JArray(mapped)); return;
+            pw_jt_push_field(&out, pw_s("prefixItems"), PwValue::JArray(mapped)); return;
         },
         _ => { pw_jt_push_field(&out, key, pw_gemini_node(value)); return; },
     }
     return;
 }
 
-fn pw_gemini_additional_items(schema: JsonT, key: Str, value: JsonT, out: &Vec<JsonTField>) -> void {
-    let items: Option<JsonT> = pw_jt_find(schema, pw_s("items"));
+fn pw_gemini_additional_items(schema: PwValue, key: Str, value: PwValue, out: &Vec<PwField>) -> void {
+    let items: Option<PwValue> = pw_jt_find(&schema, pw_s("items"));
     match items {
         Some(iv) => {
             match iv {
-                JsonT::JArray(arr) => { pw_jt_push_field(&out, pw_s("items"), pw_gemini_node(value)); return; },
+                PwValue::JArray(arr) => { pw_jt_push_field(&out, pw_s("items"), pw_gemini_node(value)); return; },
                 _ => { pw_jt_push_field(&out, key, pw_gemini_node(value)); return; },
             }
         },
@@ -724,19 +1962,19 @@ fn pw_gemini_additional_items(schema: JsonT, key: Str, value: JsonT, out: &Vec<J
     return;
 }
 
-fn pw_gemini_step(schema: JsonT, key: Str, value: JsonT, out: &Vec<JsonTField>) -> void {
+fn pw_gemini_step(schema: PwValue, key: Str, value: PwValue, out: &Vec<PwField>) -> void {
     if pw_mem_str(pw_schema_values(), key) {
         pw_jt_push_field(&out, key, value); return;
     };
-    if pw_mem_str(pw_schema_maps(), key) && pw_jt_is_object(value) {
+    if pw_mem_str(pw_schema_maps(), key) && pw_jt_is_object(&value) {
         pw_jt_push_field(&out, key, pw_jt_map_values(value, 0, pw_s(""), false)); return;
     };
     if str_equal(key, pw_s("required")) {
-        let props: Option<JsonT> = pw_jt_find(schema, pw_s("properties"));
+        let props: Option<PwValue> = pw_jt_find(&schema, pw_s("properties"));
         let has_props: bool = false;
         match props {
             Some(p) => {
-                if pw_jt_is_object(p) { has_props = true; };
+                if pw_jt_is_object(&p) { has_props = true; };
             },
             None => { },
         }
@@ -754,13 +1992,13 @@ fn pw_gemini_step(schema: JsonT, key: Str, value: JsonT, out: &Vec<JsonTField>) 
     pw_gemini_step_tail(schema, key, value, &out); return;
 }
 
-fn pw_gemini_step_tail(schema: JsonT, key: Str, value: JsonT, out: &Vec<JsonTField>) -> void {
+fn pw_gemini_step_tail(schema: PwValue, key: Str, value: PwValue, out: &Vec<PwField>) -> void {
     if str_equal(key, pw_s("minimum")) {
-        let ex: Option<JsonT> = pw_jt_find(schema, pw_s("exclusiveMinimum"));
+        let ex: Option<PwValue> = pw_jt_find(&schema, pw_s("exclusiveMinimum"));
         match ex {
             Some(ev) => {
                 match ev {
-                    JsonT::JBool(b) => { if b { return; }; },
+                    PwValue::JBool(b) => { if b { return; }; },
                     _ => { },
                 }
             },
@@ -769,11 +2007,11 @@ fn pw_gemini_step_tail(schema: JsonT, key: Str, value: JsonT, out: &Vec<JsonTFie
         pw_jt_push_field(&out, key, pw_gemini_node(value)); return;
     };
     if str_equal(key, pw_s("maximum")) {
-        let ex: Option<JsonT> = pw_jt_find(schema, pw_s("exclusiveMaximum"));
+        let ex: Option<PwValue> = pw_jt_find(&schema, pw_s("exclusiveMaximum"));
         match ex {
             Some(ev) => {
                 match ev {
-                    JsonT::JBool(b) => { if b { return; }; },
+                    PwValue::JBool(b) => { if b { return; }; },
                     _ => { },
                 }
             },
@@ -790,42 +2028,42 @@ fn pw_gemini_step_tail(schema: JsonT, key: Str, value: JsonT, out: &Vec<JsonTFie
     pw_jt_push_field(&out, key, pw_gemini_node(value)); return;
 }
 
-fn pw_gemini_node(schema: JsonT) -> JsonT {
+fn pw_gemini_node(schema: PwValue) -> PwValue {
     match schema {
-        JsonT::JArray(items) => {
-            let out: Vec<JsonT> = Vec::new();
+        PwValue::JArray(items) => {
+            let out: Vec<PwValue> = Vec::new();
             let i: i64 = 0;
             while i < len(items) {
                 pw_push_jsont(&out, pw_gemini_node(items[i]));
                 i = i + 1;
             }
-            return JsonT::JArray(out);
+            return PwValue::JArray(out);
         },
-        JsonT::JObject(fields) => {
-            let out: Vec<JsonTField> = Vec::new();
+        PwValue::JObject(fields) => {
+            let out: Vec<PwField> = Vec::new();
             let i: i64 = 0;
             while i < len(fields) {
                 pw_gemini_step(schema, fields[i].key, fields[i].value, &out);
                 i = i + 1;
             }
-            return JsonT::JObject(out);
+            return PwValue::JObject(out);
         },
         _ => { return schema; },
     }
-    return JsonT::JNull;
+    return PwValue::JNull;
 }
 
-fn pw_cut_required_names(schema: JsonT) -> Vec<Str> {
+fn pw_cut_required_names(schema: PwValue) -> Vec<Str> {
     let out: Vec<Str> = Vec::new();
-    let req: Option<JsonT> = pw_jt_find(schema, pw_s("required"));
+    let req: Option<PwValue> = pw_jt_find(&schema, pw_s("required"));
     match req {
         Some(rv) => {
             match rv {
-                JsonT::JArray(names) => {
+                PwValue::JArray(names) => {
                     let i: i64 = 0;
                     while i < len(names) {
                         match names[i] {
-                            JsonT::JString(s) => { pw_push_str(&out, s); },
+                            PwValue::JString(s) => { pw_push_str(&out, s); },
                             _ => { },
                         }
                         i = i + 1;
@@ -839,146 +2077,146 @@ fn pw_cut_required_names(schema: JsonT) -> Vec<Str> {
     return out;
 }
 
-fn pw_cut_loops_field(schema: JsonT, key: Str, value: JsonT, target: Str, safe: bool, required: Vec<Str>) -> JsonT {
+fn pw_cut_loops_field(schema: PwValue, key: Str, value: PwValue, target: Str, safe: bool, required: Vec<Str>) -> PwValue {
     if pw_mem_str(pw_schema_values(), key) { return value; };
     if str_equal(key, pw_s("items")) {
         let min_bits: u64 = 0;
-        let mv: Option<JsonT> = pw_jt_find(schema, pw_s("minItems"));
+        let mv: Option<PwValue> = pw_jt_find(&schema, pw_s("minItems"));
         match mv {
-            Some(v) => { min_bits = pw_jt_as_float_bits(v); },
+            Some(v) => { min_bits = pw_jt_as_float_bits(&v); },
             None => { },
         }
         return pw_cut_loops(value, target, safe || !pw_bits_positive(min_bits));
     };
-    if str_equal(key, pw_s("properties")) && pw_jt_is_object(value) {
-        let fields: Vec<JsonTField> = pw_jt_fields(value);
-        let out: Vec<JsonTField> = Vec::new();
+    if str_equal(key, pw_s("properties")) && pw_jt_is_object(&value) {
+        let fields: Vec<PwField> = pw_jt_fields(value);
+        let out: Vec<PwField> = Vec::new();
         let i: i64 = 0;
         while i < len(fields) {
-            pw_push_jsontfield(&out, JsonTField { key: fields[i].key, value: pw_cut_loops(fields[i].value, target, safe || !pw_mem_str(required, fields[i].key)) });
+            pw_push_jsontfield(&out, PwField { key: fields[i].key, value: pw_cut_loops(fields[i].value, target, safe || !pw_mem_str(required, fields[i].key)) });
             i = i + 1;
         }
-        return JsonT::JObject(out);
+        return PwValue::JObject(out);
     };
-    if pw_mem_str(pw_schema_maps(), key) && pw_jt_is_object(value) {
+    if pw_mem_str(pw_schema_maps(), key) && pw_jt_is_object(&value) {
         return pw_jt_map_values(value, 2, target, safe);
     };
     return pw_cut_loops(value, target, safe);
 }
 
-fn pw_cut_loops_obj(schema: JsonT, fields: Vec<JsonTField>, target: Str, safe: bool) -> JsonT {
-    let refv: Option<JsonT> = pw_jt_find(schema, pw_s("$ref"));
+fn pw_cut_loops_obj(schema: PwValue, fields: Vec<PwField>, target: Str, safe: bool) -> PwValue {
+    let refv: Option<PwValue> = pw_jt_find(&schema, pw_s("$ref"));
     let is_target: bool = false;
     match refv {
         Some(rv) => {
             match rv {
-                JsonT::JString(s) => { if str_equal(s, target) { is_target = true; }; },
+                PwValue::JString(s) => { if str_equal(s, target) { is_target = true; }; },
                 _ => { },
             }
         },
         None => { },
     }
-    if is_target && !safe { return JsonT::JObject(Vec::new()); };
+    if is_target && !safe { return PwValue::JObject(Vec::new()); };
     let required: Vec<Str> = pw_cut_required_names(schema);
-    let out: Vec<JsonTField> = Vec::new();
+    let out: Vec<PwField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
-        pw_push_jsontfield(&out, JsonTField { key: fields[i].key, value: pw_cut_loops_field(schema, fields[i].key, fields[i].value, target, safe, required) });
+        pw_push_jsontfield(&out, PwField { key: fields[i].key, value: pw_cut_loops_field(schema, fields[i].key, fields[i].value, target, safe, required) });
         i = i + 1;
     }
-    return JsonT::JObject(out);
+    return PwValue::JObject(out);
 }
 
-fn pw_cut_loops_arr(items: Vec<JsonT>, target: Str, safe: bool) -> JsonT {
-    let out: Vec<JsonT> = Vec::new();
+fn pw_cut_loops_arr(items: Vec<PwValue>, target: Str, safe: bool) -> PwValue {
+    let out: Vec<PwValue> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
         pw_push_jsont(&out, pw_cut_loops(items[i], target, safe));
         i = i + 1;
     }
-    return JsonT::JArray(out);
+    return PwValue::JArray(out);
 }
 
-fn pw_cut_loops(schema: JsonT, target: Str, safe: bool) -> JsonT {
+fn pw_cut_loops(schema: PwValue, target: Str, safe: bool) -> PwValue {
     match schema {
-        JsonT::JArray(items) => { return pw_cut_loops_arr(items, target, safe); },
-        JsonT::JObject(fields) => { return pw_cut_loops_obj(schema, fields, target, safe); },
+        PwValue::JArray(items) => { return pw_cut_loops_arr(items, target, safe); },
+        PwValue::JObject(fields) => { return pw_cut_loops_obj(schema, fields, target, safe); },
         _ => { return schema; },
     }
-    return JsonT::JNull;
+    return PwValue::JNull;
 }
 
-fn pw_gemini_defs(key: Str, value: JsonT) -> JsonT {
-    let defs: Vec<JsonTField> = pw_jt_fields(value);
-    let dout: Vec<JsonTField> = Vec::new();
+fn pw_gemini_defs(key: Str, value: PwValue) -> PwValue {
+    let defs: Vec<PwField> = pw_jt_fields(value);
+    let dout: Vec<PwField> = Vec::new();
     let j: i64 = 0;
     while j < len(defs) {
         let tgt: Str = str_cat(pw_s("#/"), str_cat(key, str_cat(pw_s("/"), defs[j].key)));
-        pw_push_jsontfield(&dout, JsonTField { key: defs[j].key, value: pw_cut_loops(defs[j].value, tgt, false) });
+        pw_push_jsontfield(&dout, PwField { key: defs[j].key, value: pw_cut_loops(defs[j].value, tgt, false) });
         j = j + 1;
     }
-    return JsonT::JObject(dout);
+    return PwValue::JObject(dout);
 }
 
-fn pw_gemini(schema: JsonT) -> JsonT {
-    let normalized: JsonT = pw_gemini_node(schema);
-    if !pw_jt_is_object(normalized) { return JsonT::JObject(Vec::new()); };
-    let fields: Vec<JsonTField> = pw_jt_fields(normalized);
-    let out: Vec<JsonTField> = Vec::new();
+fn pw_gemini(schema: PwValue) -> PwValue {
+    let normalized: PwValue = pw_gemini_node(schema);
+    if !pw_jt_is_object(&normalized) { return PwValue::JObject(Vec::new()); };
+    let fields: Vec<PwField> = pw_jt_fields(normalized);
+    let out: Vec<PwField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
         let key: Str = fields[i].key;
-        let value: JsonT = fields[i].value;
-        if (str_equal(key, pw_s("$defs")) || str_equal(key, pw_s("definitions"))) && pw_jt_is_object(value) {
-            pw_push_jsontfield(&out, JsonTField { key: key, value: pw_gemini_defs(key, value) });
+        let value: PwValue = fields[i].value;
+        if (str_equal(key, pw_s("$defs")) || str_equal(key, pw_s("definitions"))) && pw_jt_is_object(&value) {
+            pw_push_jsontfield(&out, PwField { key: key, value: pw_gemini_defs(key, value) });
         } else {
             pw_push_jsontfield(&out, fields[i]);
         };
         i = i + 1;
     }
-    let cut: JsonT = pw_cut_loops(JsonT::JObject(out), pw_s("#"), false);
-    if pw_jt_is_object(cut) { return cut; };
-    return JsonT::JObject(Vec::new());
+    let cut: PwValue = pw_cut_loops(PwValue::JObject(out), pw_s("#"), false);
+    if pw_jt_is_object(&cut) { return cut; };
+    return PwValue::JObject(Vec::new());
 }
 
-fn pw_tuple_items(items: Vec<JsonT>) -> JsonT {
-    let projected: Vec<JsonT> = Vec::new();
+fn pw_tuple_items(items: Vec<PwValue>) -> PwValue {
+    let projected: Vec<PwValue> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
         pw_push_jsont(&projected, pw_moonshot_node(items[i]));
         i = i + 1;
     }
-    if len(projected) == 0 { return JsonT::JObject(Vec::new()); };
+    if len(projected) == 0 { return PwValue::JObject(Vec::new()); };
     if len(projected) == 1 { return projected[0]; };
-    let fields: Vec<JsonTField> = Vec::new();
-    pw_push_jsontfield(&fields, JsonTField { key: pw_s("anyOf"), value: JsonT::JArray(projected) });
-    return JsonT::JObject(fields);
+    let fields: Vec<PwField> = Vec::new();
+    pw_push_jsontfield(&fields, PwField { key: pw_s("anyOf"), value: PwValue::JArray(projected) });
+    return PwValue::JObject(fields);
 }
 
-fn pw_enum_type_name(v: JsonT) -> Str {
+fn pw_enum_type_name(v: PwValue) -> Str {
     match v {
-        JsonT::JNull => { return pw_s("null"); },
-        JsonT::JArray(items) => { return pw_s("array"); },
-        JsonT::JObject(fields) => { return pw_s("object"); },
-        JsonT::JBool(b) => { return pw_s("boolean"); },
-        JsonT::JNumber(n) => { return pw_s("number"); },
-        JsonT::JString(s) => { return pw_s("string"); },
+        PwValue::JNull => { return pw_s("null"); },
+        PwValue::JArray(items) => { return pw_s("array"); },
+        PwValue::JObject(fields) => { return pw_s("object"); },
+        PwValue::JBool(b) => { return pw_s("boolean"); },
+        PwValue::JNumber(n) => { return pw_s("number"); },
+        PwValue::JString(s) => { return pw_s("string"); },
     }
     return pw_s("null");
 }
 
-fn pw_enum_type_pair(types: Vec<Str>) -> Option<JsonT> {
-    let out: Vec<JsonT> = Vec::new();
+fn pw_enum_type_pair(types: Vec<Str>) -> Option<PwValue> {
+    let out: Vec<PwValue> = Vec::new();
     let j: i64 = 0;
     while j < len(types) {
-        if !str_equal(types[j], pw_s("null")) { pw_push_jsont(&out, JsonT::JString(types[j])); };
+        if !str_equal(types[j], pw_s("null")) { pw_push_jsont(&out, PwValue::JString(types[j])); };
         j = j + 1;
     }
-    pw_push_jsont(&out, JsonT::JString(pw_s("null")));
-    return Some(JsonT::JArray(out));
+    pw_push_jsont(&out, PwValue::JString(pw_s("null")));
+    return Some(PwValue::JArray(out));
 }
 
-fn pw_enum_type(values: Vec<JsonT>) -> Option<JsonT> {
+fn pw_enum_type(values: Vec<PwValue>) -> Option<PwValue> {
     let types: Vec<Str> = Vec::new();
     let i: i64 = 0;
     while i < len(values) {
@@ -986,39 +2224,39 @@ fn pw_enum_type(values: Vec<JsonT>) -> Option<JsonT> {
         if !pw_mem_str(types, t) { pw_push_str(&types, t); };
         i = i + 1;
     }
-    if len(types) == 1 { return Some(JsonT::JString(types[0])); };
+    if len(types) == 1 { return Some(PwValue::JString(types[0])); };
     if len(types) == 2 && pw_mem_str(types, pw_s("null")) {
         return pw_enum_type_pair(types);
     };
     return None;
 }
 
-fn pw_moonshot_items(schema: JsonT, key: Str, value: JsonT, out: &Vec<JsonTField>) -> void {
-    let prefix: Option<JsonT> = pw_jt_find(schema, pw_s("prefixItems"));
+fn pw_moonshot_items(schema: PwValue, key: Str, value: PwValue, out: &Vec<PwField>) -> void {
+    let prefix: Option<PwValue> = pw_jt_find(&schema, pw_s("prefixItems"));
     match prefix {
         Some(pv) => {
             match pv {
-                JsonT::JArray(arr) => { return; },
+                PwValue::JArray(arr) => { return; },
                 _ => { },
             }
         },
         None => { },
     }
     match value {
-        JsonT::JArray(items) => { pw_jt_push_field(&out, key, pw_tuple_items(items)); return; },
+        PwValue::JArray(items) => { pw_jt_push_field(&out, key, pw_tuple_items(items)); return; },
         _ => { pw_jt_push_field(&out, key, pw_moonshot_node(value)); return; },
     }
     return;
 }
 
-fn pw_moonshot_prefix_rest(schema: JsonT) -> Vec<JsonT> {
-    let rest: Vec<JsonT> = Vec::new();
-    let items: Option<JsonT> = pw_jt_find(schema, pw_s("items"));
+fn pw_moonshot_prefix_rest(schema: PwValue) -> Vec<PwValue> {
+    let rest: Vec<PwValue> = Vec::new();
+    let items: Option<PwValue> = pw_jt_find(&schema, pw_s("items"));
     match items {
         Some(iv) => {
             match iv {
-                JsonT::JObject(fields) => { pw_push_jsont(&rest, iv); },
-                JsonT::JArray(arr) => {
+                PwValue::JObject(fields) => { pw_push_jsont(&rest, iv); },
+                PwValue::JArray(arr) => {
                     let i: i64 = 0;
                     while i < len(arr) { pw_push_jsont(&rest, arr[i]); i = i + 1; }
                 },
@@ -1030,9 +2268,9 @@ fn pw_moonshot_prefix_rest(schema: JsonT) -> Vec<JsonT> {
     return rest;
 }
 
-fn pw_moonshot_prefix_arr(schema: JsonT, prefix: Vec<JsonT>, out: &Vec<JsonTField>) -> void {
-    let rest: Vec<JsonT> = pw_moonshot_prefix_rest(schema);
-    let all: Vec<JsonT> = Vec::new();
+fn pw_moonshot_prefix_arr(schema: PwValue, prefix: Vec<PwValue>, out: &Vec<PwField>) -> void {
+    let rest: Vec<PwValue> = pw_moonshot_prefix_rest(schema);
+    let all: Vec<PwValue> = Vec::new();
     let i: i64 = 0;
     while i < len(prefix) { pw_push_jsont(&all, prefix[i]); i = i + 1; }
     i = 0;
@@ -1040,28 +2278,28 @@ fn pw_moonshot_prefix_arr(schema: JsonT, prefix: Vec<JsonT>, out: &Vec<JsonTFiel
     pw_jt_push_field(&out, pw_s("items"), pw_tuple_items(all)); return;
 }
 
-fn pw_moonshot_prefix_other(schema: JsonT, out: &Vec<JsonTField>) -> void {
-    let items: Option<JsonT> = pw_jt_find(schema, pw_s("items"));
+fn pw_moonshot_prefix_other(schema: PwValue, out: &Vec<PwField>) -> void {
+    let items: Option<PwValue> = pw_jt_find(&schema, pw_s("items"));
     match items {
         Some(iv) => { return; },
-        None => { pw_jt_push_field(&out, pw_s("items"), JsonT::JObject(Vec::new())); return; },
+        None => { pw_jt_push_field(&out, pw_s("items"), PwValue::JObject(Vec::new())); return; },
     }
     return;
 }
 
-fn pw_moonshot_prefix(schema: JsonT, key: Str, value: JsonT, out: &Vec<JsonTField>) -> void {
+fn pw_moonshot_prefix(schema: PwValue, key: Str, value: PwValue, out: &Vec<PwField>) -> void {
     match value {
-        JsonT::JArray(prefix) => { pw_moonshot_prefix_arr(schema, prefix, &out); return; },
+        PwValue::JArray(prefix) => { pw_moonshot_prefix_arr(schema, prefix, &out); return; },
         _ => { pw_moonshot_prefix_other(schema, &out); return; },
     }
     return;
 }
 
-fn pw_moonshot_step(schema: JsonT, key: Str, value: JsonT, out: &Vec<JsonTField>) -> void {
+fn pw_moonshot_step(schema: PwValue, key: Str, value: PwValue, out: &Vec<PwField>) -> void {
     if pw_mem_str(pw_schema_values(), key) {
         pw_jt_push_field(&out, key, value); return;
     };
-    if pw_mem_str(pw_schema_maps(), key) && pw_jt_is_object(value) {
+    if pw_mem_str(pw_schema_maps(), key) && pw_jt_is_object(&value) {
         pw_jt_push_field(&out, key, pw_jt_map_values(value, 1, pw_s(""), false)); return;
     };
     if str_equal(key, pw_s("items")) {
@@ -1076,15 +2314,15 @@ fn pw_moonshot_step(schema: JsonT, key: Str, value: JsonT, out: &Vec<JsonTField>
     pw_jt_push_field(&out, key, pw_moonshot_node(value)); return;
 }
 
-fn pw_moonshot_ref_collapse(schema: JsonT) -> Option<JsonT> {
-    let refv: Option<JsonT> = pw_jt_find(schema, pw_s("$ref"));
+fn pw_moonshot_ref_collapse(schema: PwValue) -> Option<PwValue> {
+    let refv: Option<PwValue> = pw_jt_find(&schema, pw_s("$ref"));
     match refv {
         Some(rv) => {
             match rv {
-                JsonT::JString(r) => {
-                    let out: Vec<JsonTField> = Vec::new();
-                    pw_push_jsontfield(&out, JsonTField { key: pw_s("$ref"), value: JsonT::JString(r) });
-                    return Some(JsonT::JObject(out));
+                PwValue::JString(r) => {
+                    let out: Vec<PwField> = Vec::new();
+                    pw_push_jsontfield(&out, PwField { key: pw_s("$ref"), value: PwValue::JString(r) });
+                    return Some(PwValue::JObject(out));
                 },
                 _ => { },
             }
@@ -1094,17 +2332,17 @@ fn pw_moonshot_ref_collapse(schema: JsonT) -> Option<JsonT> {
     return None;
 }
 
-fn pw_moonshot_derived_type(schema: JsonT) -> Option<JsonT> {
-    let derived: Option<JsonT> = None;
-    let typev: Option<JsonT> = pw_jt_find(schema, pw_s("type"));
-    let enumv: Option<JsonT> = pw_jt_find(schema, pw_s("enum"));
+fn pw_moonshot_derived_type(schema: PwValue) -> Option<PwValue> {
+    let derived: Option<PwValue> = None;
+    let typev: Option<PwValue> = pw_jt_find(&schema, pw_s("type"));
+    let enumv: Option<PwValue> = pw_jt_find(&schema, pw_s("enum"));
     match typev {
         Some(tv) => { },
         None => {
             match enumv {
                 Some(ev) => {
                     match ev {
-                        JsonT::JArray(values) => { derived = pw_enum_type(values); },
+                        PwValue::JArray(values) => { derived = pw_enum_type(values); },
                         _ => { },
                     }
                 },
@@ -1115,16 +2353,16 @@ fn pw_moonshot_derived_type(schema: JsonT) -> Option<JsonT> {
     return derived;
 }
 
-fn pw_moonshot_node_obj(schema: JsonT, fields: Vec<JsonTField>) -> JsonT {
-    let collapsed: Option<JsonT> = pw_moonshot_ref_collapse(schema);
+fn pw_moonshot_node_obj(schema: PwValue, fields: Vec<PwField>) -> PwValue {
+    let collapsed: Option<PwValue> = pw_moonshot_ref_collapse(schema);
     match collapsed {
         Some(c) => { return c; },
         None => { },
     }
-    let derived: Option<JsonT> = pw_moonshot_derived_type(schema);
-    let out: Vec<JsonTField> = Vec::new();
+    let derived: Option<PwValue> = pw_moonshot_derived_type(schema);
+    let out: Vec<PwField> = Vec::new();
     match derived {
-        Some(t) => { pw_push_jsontfield(&out, JsonTField { key: pw_s("type"), value: t }); },
+        Some(t) => { pw_push_jsontfield(&out, PwField { key: pw_s("type"), value: t }); },
         None => { },
     }
     let i: i64 = 0;
@@ -1132,39 +2370,39 @@ fn pw_moonshot_node_obj(schema: JsonT, fields: Vec<JsonTField>) -> JsonT {
         pw_moonshot_step(schema, fields[i].key, fields[i].value, &out);
         i = i + 1;
     }
-    return JsonT::JObject(out);
+    return PwValue::JObject(out);
 }
 
-fn pw_moonshot_node_arr(items: Vec<JsonT>) -> JsonT {
-    let out: Vec<JsonT> = Vec::new();
+fn pw_moonshot_node_arr(items: Vec<PwValue>) -> PwValue {
+    let out: Vec<PwValue> = Vec::new();
     let i: i64 = 0;
     while i < len(items) {
         pw_push_jsont(&out, pw_moonshot_node(items[i]));
         i = i + 1;
     }
-    return JsonT::JArray(out);
+    return PwValue::JArray(out);
 }
 
-fn pw_moonshot_node(schema: JsonT) -> JsonT {
+fn pw_moonshot_node(schema: PwValue) -> PwValue {
     match schema {
-        JsonT::JArray(items) => { return pw_moonshot_node_arr(items); },
-        JsonT::JObject(fields) => { return pw_moonshot_node_obj(schema, fields); },
+        PwValue::JArray(items) => { return pw_moonshot_node_arr(items); },
+        PwValue::JObject(fields) => { return pw_moonshot_node_obj(schema, fields); },
         _ => { return schema; },
     }
-    return JsonT::JNull;
+    return PwValue::JNull;
 }
 
-fn pw_moonshot(schema: JsonT) -> JsonT {
-    let projected: JsonT = pw_moonshot_node(schema);
-    if pw_jt_is_object(projected) { return projected; };
-    return JsonT::JObject(Vec::new());
+fn pw_moonshot(schema: PwValue) -> PwValue {
+    let projected: PwValue = pw_moonshot_node(schema);
+    if pw_jt_is_object(&projected) { return projected; };
+    return PwValue::JObject(Vec::new());
 }
 
-fn pw_jt_is_string_value(v: Option<JsonT>, expected: Str) -> bool {
+fn pw_jt_is_string_value(v: Option<PwValue>, expected: Str) -> bool {
     match v {
         Some(j) => {
             match j {
-                JsonT::JString(s) => { return str_equal(s, expected); },
+                PwValue::JString(s) => { return str_equal(s, expected); },
                 _ => { return false; },
             }
         },
@@ -1173,13 +2411,13 @@ fn pw_jt_is_string_value(v: Option<JsonT>, expected: Str) -> bool {
     return false;
 }
 
-fn pw_is_null_not(schema: JsonT) -> bool {
-    let notv: Option<JsonT> = pw_jt_find(schema, pw_s("not"));
+fn pw_is_null_not(schema: PwValue) -> bool {
+    let notv: Option<PwValue> = pw_jt_find(&schema, pw_s("not"));
     match notv {
         Some(nv) => {
             match nv {
-                JsonT::JObject(nf) => {
-                    if len(nf) == 1 && pw_jt_is_string_value(pw_jt_find(nv, pw_s("type")), pw_s("null")) {
+                PwValue::JObject(nf) => {
+                    if len(nf) == 1 && pw_jt_is_string_value(pw_jt_find(&nv, pw_s("type")), pw_s("null")) {
                         return true;
                     };
                 },
@@ -1191,16 +2429,16 @@ fn pw_is_null_not(schema: JsonT) -> bool {
     return false;
 }
 
-fn pw_object_root_not_null(schema: JsonT, fs: Vec<JsonTField>) -> Option<JsonT> {
-    let typev: Option<JsonT> = pw_jt_find(schema, pw_s("type"));
+fn pw_object_root_not_null(schema: PwValue, fs: Vec<PwField>) -> Option<PwValue> {
+    let typev: Option<PwValue> = pw_jt_find(&schema, pw_s("type"));
     let type_missing_or_object: bool = false;
     match typev {
         Some(tv) => { if pw_jt_is_string_value(typev, pw_s("object")) { type_missing_or_object = true; }; },
         None => { type_missing_or_object = true; },
     }
     if type_missing_or_object && pw_is_null_not(schema) {
-        let out: Vec<JsonTField> = Vec::new();
-        pw_push_jsontfield(&out, JsonTField { key: pw_s("type"), value: JsonT::JString(pw_s("object")) });
+        let out: Vec<PwField> = Vec::new();
+        pw_push_jsontfield(&out, PwField { key: pw_s("type"), value: PwValue::JString(pw_s("object")) });
         let i: i64 = 0;
         while i < len(fs) {
             if !str_equal(fs[i].key, pw_s("not")) && !str_equal(fs[i].key, pw_s("type")) {
@@ -1208,22 +2446,22 @@ fn pw_object_root_not_null(schema: JsonT, fs: Vec<JsonTField>) -> Option<JsonT> 
             };
             i = i + 1;
         }
-        return Some(JsonT::JObject(out));
+        return Some(PwValue::JObject(out));
     };
     return None;
 }
 
-fn pw_any_of_object(schema: JsonT) -> bool {
-    let anyv: Option<JsonT> = pw_jt_find(schema, pw_s("anyOf"));
+fn pw_any_of_object(schema: PwValue) -> bool {
+    let anyv: Option<PwValue> = pw_jt_find(&schema, pw_s("anyOf"));
     match anyv {
         Some(av) => {
             match av {
-                JsonT::JArray(branches) => {
+                PwValue::JArray(branches) => {
                     let i: i64 = 0;
                     while i < len(branches) {
                         match branches[i] {
-                            JsonT::JObject(bf) => {
-                                if len(bf) == 1 && pw_jt_is_string_value(pw_jt_find(branches[i], pw_s("type")), pw_s("object")) {
+                            PwValue::JObject(bf) => {
+                                if len(bf) == 1 && pw_jt_is_string_value(pw_jt_find(&branches[i], pw_s("type")), pw_s("object")) {
                                     return true;
                                 };
                             },
@@ -1240,21 +2478,21 @@ fn pw_any_of_object(schema: JsonT) -> bool {
     return false;
 }
 
-fn pw_object_root(schema: JsonT) -> JsonT {
-    let fs: Vec<JsonTField> = pw_jt_fields(schema);
-    let not_null: Option<JsonT> = pw_object_root_not_null(schema, fs);
+fn pw_object_root(schema: PwValue) -> PwValue {
+    let fs: Vec<PwField> = pw_jt_fields(schema);
+    let not_null: Option<PwValue> = pw_object_root_not_null(schema, fs);
     match not_null {
         Some(v) => { return v; },
         None => { },
     }
-    let typev: Option<JsonT> = pw_jt_find(schema, pw_s("type"));
+    let typev: Option<PwValue> = pw_jt_find(&schema, pw_s("type"));
     match typev {
         Some(tv) => { return schema; },
         None => { },
     }
     let any_of_object: bool = pw_any_of_object(schema);
-    let out: Vec<JsonTField> = Vec::new();
-    pw_push_jsontfield(&out, JsonTField { key: pw_s("type"), value: JsonT::JString(pw_s("object")) });
+    let out: Vec<PwField> = Vec::new();
+    pw_push_jsontfield(&out, PwField { key: pw_s("type"), value: PwValue::JString(pw_s("object")) });
     let i: i64 = 0;
     while i < len(fs) {
         if any_of_object && str_equal(fs[i].key, pw_s("anyOf")) {
@@ -1264,7 +2502,7 @@ fn pw_object_root(schema: JsonT) -> JsonT {
             i = i + 1;
         };
     }
-    return JsonT::JObject(out);
+    return PwValue::JObject(out);
 }
 
 fn pw_sanitizer_of_name(name: Str) -> i64 {
@@ -1274,8 +2512,8 @@ fn pw_sanitizer_of_name(name: Str) -> i64 {
     return 0;
 }
 
-fn pw_model_compatibility(sanitizer: Option<Str>, protocol_sanitizer: Option<Str>, model_id: Str, schema: JsonT) -> JsonT {
-    let root: JsonT = pw_object_root(schema);
+fn pw_model_compatibility(sanitizer: Option<Str>, protocol_sanitizer: Option<Str>, model_id: Str, schema: PwValue) -> PwValue {
+    let root: PwValue = pw_object_root(schema);
     let selected: Option<Str> = sanitizer;
     match selected {
         Some(s) => { },
@@ -1306,10 +2544,6 @@ fn pw_model_compatibility(sanitizer: Option<Str>, protocol_sanitizer: Option<Str
 }
 
 // ---------- dedupe / project_tools ----------
-
-fn pw_tool_clone(t: PwTool) -> PwTool {
-    return PwTool { name: t.name, description: t.description, input_schema: t.input_schema, async_: t.async_, native: t.native, freeform: t.freeform };
-}
 
 fn pw_dedupe_last_index(tools: &Vec<PwTool>, name: Str) -> i64 {
     let last: i64 = 0;
@@ -1346,8 +2580,8 @@ fn pw_dedupe_tools(tools: Vec<PwTool>) -> Vec<PwTool> {
     return out;
 }
 
-fn pw_sanitizer_of_settings(settings: Option<JsonT>) -> Option<Str> {
-    let compat: Option<JsonT> = pw_jt_opt_field(settings, pw_s("compatibility"));
+fn pw_sanitizer_of_settings(settings: Option<PwValue>) -> Option<Str> {
+    let compat: Option<PwValue> = pw_jt_opt_field(settings, pw_s("compatibility"));
     let from_compat: Option<Str> = pw_jt_opt_string(pw_jt_opt_field(compat, pw_s("sanitizer")));
     match from_compat {
         Some(s) => { return from_compat; },
@@ -1754,8 +2988,8 @@ fn pw_effort_plan(protocol: i64, model_id: Str, updates_override: Option<bool>, 
 
 // ---------- responses_native / hosted declarations ----------
 
-fn pw_pick_field(settings: Option<JsonT>, overlay: Option<JsonT>, name: Str) -> Option<JsonT> {
-    let from_overlay: Option<JsonT> = pw_jt_opt_field(overlay, name);
+fn pw_pick_field(settings: Option<PwValue>, overlay: Option<PwValue>, name: Str) -> Option<PwValue> {
+    let from_overlay: Option<PwValue> = pw_jt_opt_field(overlay, name);
     match from_overlay {
         Some(v) => { return from_overlay; },
         None => { return pw_jt_opt_field(settings, name); },
@@ -1763,21 +2997,21 @@ fn pw_pick_field(settings: Option<JsonT>, overlay: Option<JsonT>, name: Str) -> 
     return None;
 }
 
-fn pw_context_management(settings: Option<JsonT>, overlay: Option<JsonT>) -> Vec<Option<i64>> {
+fn pw_context_management(settings: Option<PwValue>, overlay: Option<PwValue>) -> Vec<Option<i64>> {
     let out: Vec<Option<i64>> = Vec::new();
-    let picked: Option<JsonT> = pw_pick_field(settings, overlay, pw_s("contextManagement"));
+    let picked: Option<PwValue> = pw_pick_field(settings, overlay, pw_s("contextManagement"));
     match picked {
         Some(pv) => {
             match pv {
-                JsonT::JArray(items) => {
+                PwValue::JArray(items) => {
                     let i: i64 = 0;
                     while i < len(items) {
-                        let threshold: Option<JsonT> = pw_jt_find(items[i], pw_s("compactThreshold"));
+                        let threshold: Option<PwValue> = pw_jt_find(&items[i], pw_s("compactThreshold"));
                         let entry: Option<i64> = None;
                         match threshold {
                             Some(tv) => {
                                 match tv {
-                                    JsonT::JNumber(n) => { entry = pw_int_of_string_opt(n); },
+                                    PwValue::JNumber(n) => { entry = pw_int_of_string_opt(n); },
                                     _ => { },
                                 }
                             },
@@ -1795,9 +3029,9 @@ fn pw_context_management(settings: Option<JsonT>, overlay: Option<JsonT>) -> Vec
     return out;
 }
 
-fn pw_responses_native(settings: Option<JsonT>, overlay: Option<JsonT>) -> PwResponsesNative {
-    let experimental: Option<JsonT> = pw_pick_field(settings, overlay, pw_s("experimental"));
-    let persistent: Option<JsonT> = pw_jt_opt_field(experimental, pw_s("persistentReasoning"));
+fn pw_responses_native(settings: Option<PwValue>, overlay: Option<PwValue>) -> PwResponsesNative {
+    let experimental: Option<PwValue> = pw_pick_field(settings, overlay, pw_s("experimental"));
+    let persistent: Option<PwValue> = pw_jt_opt_field(experimental, pw_s("persistentReasoning"));
     let requested: bool = false;
     match persistent {
         Some(pv) => { requested = true; },
@@ -1812,26 +3046,26 @@ fn pw_responses_native(settings: Option<JsonT>, overlay: Option<JsonT>) -> PwRes
     };
 }
 
-fn pw_body_reasoning_mode(overlay: Option<JsonT>) -> Option<Str> {
-    let reasoning: Option<JsonT> = pw_jt_opt_field(overlay, pw_s("reasoning"));
+fn pw_body_reasoning_mode(overlay: Option<PwValue>) -> Option<Str> {
+    let reasoning: Option<PwValue> = pw_jt_opt_field(overlay, pw_s("reasoning"));
     return pw_jt_opt_string(pw_jt_opt_field(reasoning, pw_s("mode")));
 }
 
-fn pw_jt_type_of(item: JsonT) -> Option<Str> {
+fn pw_jt_type_of(item: PwValue) -> Option<Str> {
     match item {
-        JsonT::JObject(fields) => { return pw_jt_opt_string(pw_jt_find(item, pw_s("type"))); },
+        PwValue::JObject(fields) => { return pw_jt_opt_string(pw_jt_find(&item, pw_s("type"))); },
         _ => { return None; },
     }
     return None;
 }
 
-fn pw_hosted_from(json: Option<JsonT>) -> Vec<Json> {
+fn pw_hosted_from(json: Option<PwValue>) -> Vec<Json> {
     let out: Vec<Json> = Vec::new();
-    let hosted_tools: Option<JsonT> = pw_jt_opt_field(json, pw_s("hostedTools"));
+    let hosted_tools: Option<PwValue> = pw_jt_opt_field(json, pw_s("hostedTools"));
     match hosted_tools {
         Some(hv) => {
             match hv {
-                JsonT::JArray(items) => {
+                PwValue::JArray(items) => {
                     let i: i64 = 0;
                     while i < len(items) {
                         pw_push_json(&out, pw_message_of_json(items[i]));
@@ -1844,11 +3078,11 @@ fn pw_hosted_from(json: Option<JsonT>) -> Vec<Json> {
         },
         None => { },
     }
-    let tools: Option<JsonT> = pw_jt_opt_field(json, pw_s("tools"));
+    let tools: Option<PwValue> = pw_jt_opt_field(json, pw_s("tools"));
     match tools {
         Some(tv) => {
             match tv {
-                JsonT::JArray(items) => {
+                PwValue::JArray(items) => {
                     let i: i64 = 0;
                     while i < len(items) {
                         let t: Option<Str> = pw_jt_type_of(items[i]);
@@ -1869,21 +3103,21 @@ fn pw_hosted_from(json: Option<JsonT>) -> Vec<Json> {
     return out;
 }
 
-fn pw_hosted_declarations(settings: Option<JsonT>, overlay: Option<JsonT>) -> Vec<Json> {
+fn pw_hosted_declarations(settings: Option<PwValue>, overlay: Option<PwValue>) -> Vec<Json> {
     let from_overlay: Vec<Json> = pw_hosted_from(overlay);
     if len(from_overlay) == 0 { return pw_hosted_from(settings); };
     return from_overlay;
 }
 
-fn pw_strip_tools_value(value: JsonT) -> JsonT {
+fn pw_strip_tools_value(value: PwValue) -> PwValue {
     match value {
-        JsonT::JArray(items) => {
-            let kept: Vec<JsonT> = Vec::new();
+        PwValue::JArray(items) => {
+            let kept: Vec<PwValue> = Vec::new();
             let i: i64 = 0;
             while i < len(items) {
                 match items[i] {
-                    JsonT::JObject(fields) => {
-                        if pw_jt_is_string_value(pw_jt_find(items[i], pw_s("type")), pw_s("function")) {
+                    PwValue::JObject(fields) => {
+                        if pw_jt_is_string_value(pw_jt_find(&items[i], pw_s("type")), pw_s("function")) {
                             pw_push_jsont(&kept, items[i]);
                         };
                     },
@@ -1891,36 +3125,36 @@ fn pw_strip_tools_value(value: JsonT) -> JsonT {
                 }
                 i = i + 1;
             }
-            return JsonT::JArray(kept);
+            return PwValue::JArray(kept);
         },
         _ => { return value; },
     }
-    return JsonT::JNull;
+    return PwValue::JNull;
 }
 
-fn pw_strip_overlay_obj(fields: Vec<JsonTField>) -> JsonT {
-    let out: Vec<JsonTField> = Vec::new();
+fn pw_strip_overlay_obj(fields: Vec<PwField>) -> PwValue {
+    let out: Vec<PwField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
         if str_equal(fields[i].key, pw_s("hostedTools")) {
             i = i + 1;
         } else {
             if str_equal(fields[i].key, pw_s("tools")) {
-                pw_push_jsontfield(&out, JsonTField { key: fields[i].key, value: pw_strip_tools_value(fields[i].value) });
+                pw_push_jsontfield(&out, PwField { key: fields[i].key, value: pw_strip_tools_value(fields[i].value) });
             } else {
                 pw_push_jsontfield(&out, fields[i]);
             };
             i = i + 1;
         };
     }
-    return JsonT::JObject(out);
+    return PwValue::JObject(out);
 }
 
-fn pw_strip_hosted_overlay(overlay: Option<JsonT>) -> Option<JsonT> {
+fn pw_strip_hosted_overlay(overlay: Option<PwValue>) -> Option<PwValue> {
     match overlay {
         Some(ov) => {
             match ov {
-                JsonT::JObject(fields) => { return Some(pw_strip_overlay_obj(fields)); },
+                PwValue::JObject(fields) => { return Some(pw_strip_overlay_obj(fields)); },
                 _ => { return overlay; },
             }
         },
@@ -2058,7 +3292,7 @@ fn pw_ns_entry_schema(entry_fields: Vec<JsonField>, sanitizer: Option<Str>, prot
             return pw_message_of_json(pw_model_compatibility(sanitizer, protocol_sanitizer, model_id, pw_json_of_message(schema)));
         },
         None => {
-            return pw_message_of_json(pw_model_compatibility(sanitizer, protocol_sanitizer, model_id, JsonT::JObject(Vec::new())));
+            return pw_message_of_json(pw_model_compatibility(sanitizer, protocol_sanitizer, model_id, PwValue::JObject(Vec::new())));
         },
     }
     return Json::Null;
@@ -2354,21 +3588,21 @@ fn pw_validate_hosted(kind: i64, model_id: Str, sanitizer: Option<Str>, protocol
     return PwToolsOut { ok: true, tools: out, raised: pw_s("") };
 }
 
-fn pw_effort_override(model: PwModelInfo, settings: Option<JsonT>) -> Option<bool> {
+fn pw_effort_override(model: PwModelInfo, settings: Option<PwValue>) -> Option<bool> {
     match model.reasoning_updates {
         Some(v) => { return model.reasoning_updates; },
         None => { },
     }
-    let compat: Option<JsonT> = pw_jt_opt_field(settings, pw_s("compatibility"));
+    let compat: Option<PwValue> = pw_jt_opt_field(settings, pw_s("compatibility"));
     match compat {
         Some(cv) => {
             match cv {
-                JsonT::JObject(fields) => {
-                    let flag: Option<JsonT> = pw_jt_find(cv, pw_s("supportsEffortUpdates"));
+                PwValue::JObject(fields) => {
+                    let flag: Option<PwValue> = pw_jt_find(&cv, pw_s("supportsEffortUpdates"));
                     match flag {
                         Some(fv) => {
                             match fv {
-                                JsonT::JBool(b) => { return Some(b); },
+                                PwValue::JBool(b) => { return Some(b); },
                                 _ => { return None; },
                             }
                         },

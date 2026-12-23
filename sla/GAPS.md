@@ -11554,3 +11554,30 @@ Oracle 365 sha cfea4c78 double-run identical;
 JS jitless 365/365 0 diff byte-identical to
 before. Native pending xiaomao bear SA rerun
 after face240, WIP not PASS.
+
+## P2-provider3_wire-3. provider3_wire volume convergence round3 (P2 face242)
+
+Scheme A (recon relay 83728, xiaomao DM
+83722/83734, baseline relay 83738, probe relay
+83744): local slim PwValue/PwField + JSONC
+parser/render/find/as_string/clone (face225/
+face232 blocks renamed pwv_*) + local exact-float
+bits/format_g chain (generation dependency closure
+renamed pwg_*/pwb_*) replacing the json crate
+JsonT/JsonTField/jsonm_parse/jsonm_to_string/
+json_find/json_as_string and generation
+gn_format_g/gn_float_bits_of_string; json+
+generation @imports deleted (f64 bits via
+float_bits_util import). Message Json public
+surface unchanged; no external SLA @import
+consumers. Widening: pw_jt_find/pw_jt_is_object/
+pw_jt_as_float_bits &PwValue threading + dead
+pw_msg_fields/pw_tool_clone dropped (-2003).
+dump-sa 344933 -> 228102 lines (12458780 ->
+8125061 B, -33.9%), probe 230105 (-33.3%),
+AGGCPY 37629 -> 24918, over5000 0 -> 0, peak
+ms_json_deepcopy 3866 unchanged, no raise.
+Oracle 382 sha 4ad9e049 double-run identical;
+JS jitless 382/382 0 diff byte-identical to
+before. Native pending xiaomao bear SA rerun
+after face241, WIP not PASS.
