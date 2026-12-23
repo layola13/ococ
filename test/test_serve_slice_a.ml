@@ -436,9 +436,13 @@ let () =
             (Message.tool_state_status state = "completed")
       | _ -> failwith "test_serve_slice_a: D4 tool part")
   | [] -> failwith "test_serve_slice_a: D4 assistants");
-  (* D7: duplicate call ids in one step both take the first settled
-     result (settled_content find_opt), even when the second call
-     would error on a missing file. Live loop consumes in order. *)
+  (* D7: duplicate call ids in one step collapse in the shared
+     Turn fold before settlement: upsert_tool (turn.ml:511-528)
+     replaces a non-terminal same-id entry in place, so only the
+     second call survives to turn.content and settles (here it
+     errors on the missing file). The live loop folds through the
+     same Turn.fold, so this is not drain drift (xiaomao 85838
+     ruling A; evidence serve_p3_g1_d7_1635). *)
   let dup_turn =
     [
       Turn.Tool_call
@@ -465,10 +469,11 @@ let () =
   (match assistants session with
   | first :: _ -> (
       match tool_parts first with
-      | [ (_i1, _n1, s1); (_i2, _n2, s2) ] ->
-          check "D7 first carries content" (contains (tool_text s1) "hello world");
-          check "D7 second takes first result"
-            (contains (tool_text s2) "hello world")
+      | [ (_i1, _n1, s1) ] ->
+          check "D7 survivor is second call"
+            (Message.tool_state_status s1 = "error");
+          check "D7 first call dropped"
+            (not (contains (tool_text s1) "hello world"))
       | _ -> failwith "test_serve_slice_a: D7 tool parts")
   | [] -> failwith "test_serve_slice_a: D7 assistants");
   (* D12: settlement pin -- final assistant present exactly once,
