@@ -9768,3 +9768,351 @@ fn th_parent_route(command: Str, known: Vec<Str>,
     };
     return th_s("bare-check");
 }
+
+// ---------- help/version/run dispatch bodies ----------
+// Full scan_help_version mirror (lib/cli.ml): valid token
+// occurrences (cluster chars each count), missing/invalid
+// =bool messages verbatim, tokens after -- never count.
+// th_has_help_version above stays the presence half.
+fn th_bool_expected() -> Str {
+    return th_s("\"true\" | \"yes\" | \"on\" | \"1\" | \"y\" | \"false\" | \"no\" | \"off\" | \"0\" | \"n\"");
+}
+
+fn th_bool_opt(v: Str) -> i64 {
+    if th_eq(v, th_s("true")) || th_eq(v, th_s("yes"))
+        || th_eq(v, th_s("on")) || th_eq(v, th_s("1"))
+        || th_eq(v, th_s("y")) { return 1; };
+    if th_eq(v, th_s("false")) || th_eq(v, th_s("no"))
+        || th_eq(v, th_s("off")) || th_eq(v, th_s("0"))
+        || th_eq(v, th_s("n")) { return 0; };
+    return -1;
+}
+
+fn th_split_eq_value(arg: Str) -> Str {
+    let i: u64 = 0;
+    while i < arg.len {
+        if str_byte(arg, i) == 61 && i > 0 {
+            return str_sub(arg, i + 1, arg.len - i - 1);
+        };
+        i = i + 1;
+    }
+    return th_s("");
+}
+
+// help_version_token: 0 no, 1 valid, 2 missing,
+// 3 invalid (value via th_split_eq_value).
+fn th_hv_token(arg: Str, help: bool) -> i64 {
+    let long: Str = th_s("--version");
+    let short2: Str = th_s("--v");
+    let short1: Str = th_s("-v");
+    let ch: i64 = 118;
+    if help {
+        long = th_s("--help");
+        short2 = th_s("--h");
+        short1 = th_s("-h");
+        ch = 104;
+    };
+    let name: Str = th_split_eq_name(arg);
+    let has_inline: bool = th_has_inline(arg);
+    let inline_v: Str = th_split_eq_value(arg);
+    if th_eq(name, long) || th_eq(name, short2)
+        || th_eq(name, short1) {
+        if has_inline == false { return 1; };
+        if inline_v.len == 0 { return 2; };
+        if th_bool_opt(inline_v) >= 0 { return 1; };
+        return 3;
+    };
+    if name.len > 1 && str_byte(name, 0) == 45
+        && str_byte(name, 1) != 45 {
+        let count: i64 = 0;
+        let k: u64 = 1;
+        while k < name.len {
+            if str_byte(name, k) == ch { count = count + 1; };
+            k = k + 1;
+        }
+        if count > 0 {
+            let last_is: bool =
+                str_byte(name, name.len - 1) == ch;
+            if has_inline && inline_v.len == 0 && last_is
+                && count == 1 { return 2; };
+            if has_inline && inline_v.len > 0 && last_is
+                && count == 1 && th_bool_opt(inline_v) < 0 {
+                return 3;
+            };
+            return 1;
+        };
+    };
+    return 0;
+}
+
+struct ThHvScan {
+    valid: i64,
+    errors: Vec<Str>,
+}
+
+fn th_hv_scan(args: Vec<Str>, help: bool) -> ThHvScan {
+    let flag: Str = th_s("--version");
+    let ch: i64 = 118;
+    if help { flag = th_s("--help"); ch = 104; };
+    let valid: i64 = 0;
+    let errors: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(args) {
+        let arg: Str = args[i];
+        if th_eq(arg, th_s("--")) {
+            return ThHvScan { valid: valid, errors: errors };
+        };
+        let tok: i64 = th_hv_token(arg, help);
+        if tok == 1 {
+            let name: Str = th_split_eq_name(arg);
+            if th_eq(name, th_s("--help"))
+                || th_eq(name, th_s("--version"))
+                || th_eq(name, th_s("--h"))
+                || th_eq(name, th_s("--v"))
+                || th_eq(name, th_s("-h"))
+                || th_eq(name, th_s("-v")) {
+                valid = valid + 1;
+            } else {
+                let k: u64 = 1;
+                while k < name.len {
+                    if str_byte(name, k) == ch {
+                        valid = valid + 1;
+                    };
+                    k = k + 1;
+                }
+            };
+        } else if tok == 2 {
+            th_push_str(&errors, th_cat(
+                th_s("Missing value for flag "),
+                th_cat(flag, th_cat(
+                    th_s(". Expected "), th_bool_expected()))));
+        } else if tok == 3 {
+            th_push_str(&errors, th_cat(
+                th_s("Invalid value for flag "),
+                th_cat(flag, th_cat(th_s(": \""),
+                    th_cat(th_split_eq_value(arg),
+                        th_cat(th_s("\". Expected "),
+                               th_bool_expected()))))));
+        };
+        i = i + 1;
+    }
+    return ThHvScan { valid: valid, errors: errors };
+}
+
+fn th_hv_probe(scan: ThHvScan) -> Str {
+    let out: Str = str_from_string(format("{}", scan.valid));
+    let i: u64 = 0;
+    while i < len(scan.errors) {
+        out = th_cat(out, th_cat(th_s("|"), scan.errors[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+// Build-embedded identity defaults (Cli_wire.release_identity
+// aligned release): channel latest, version 2.5.1; runtime
+// env does not change it. print_version: "opencode v<ver>".
+fn th_identity_channel() -> Str { return th_s("latest"); }
+fn th_identity_version() -> Str { return th_s("2.5.1"); }
+fn th_version_line(version: Str) -> Str {
+    return th_cat(th_s("opencode v"), version);
+}
+
+fn th_text_checksum(s: Str) -> i64 {
+    let h: i64 = 0;
+    let i: u64 = 0;
+    while i < s.len {
+        h = (h * 31 + str_byte(s, i)) % 1000000007;
+        i = i + 1;
+    }
+    return h;
+}
+
+// error_exit stderr framing (help itself goes to stdout):
+// format_errors-shaped messages keep their leading newline/S.
+fn th_error_stderr(message: Str) -> Str {
+    if message.len > 0 && str_byte(message, 0) == 10 {
+        return th_cat(th_s("\nERROR"),
+               th_cat(message, th_s("\n")));
+    };
+    if message.len > 1 && str_byte(message, 0) == 83
+        && str_byte(message, 1) == 10 {
+        return th_cat(th_s("\nERROR"),
+               th_cat(message, th_s("\n")));
+    };
+    return th_cat(th_s("\nERROR\n  "),
+           th_cat(message, th_s("\n")));
+}
+
+// run_command classification order: help > version > parse
+// error (error_exit run_help) > validate error (report_error)
+// > execute. Parse/validate results injected; Run_cmd.parse
+// body stays its assigned face.
+fn th_run_classify(args: Vec<Str>, parse_ok: bool,
+                   parse_msg: Str, validate_ok: bool,
+                   validate_msg: Str) -> Str {
+    if th_hv_scan(args, true).valid > 0 {
+        return th_s("help");
+    };
+    if th_hv_scan(args, false).valid > 0 {
+        return th_s("version");
+    };
+    if parse_ok == false {
+        return th_cat(th_s("parse-error:"), parse_msg);
+    };
+    if validate_ok == false {
+        return th_cat(th_s("validate-error:"), validate_msg);
+    };
+    return th_s("execute");
+}
+
+fn th_root_help_text() -> Str {
+    let out: Str = th_s("DESCRIPTION");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  OpenCode command line interface (opencode-fast 0.1.59)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode <subcommand> [flags] [<directory>]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  directory string    Directory to start OpenCode in (optional)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone            Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string         Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --auto                  Auto-approve permissions that are not explicitly denied"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --continue, -c          Continue the last session"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --session, -s string    Session ID to continue, or to create if it does not exist"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --prompt, -p string     Prompt to use"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("SUBCOMMANDS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  upgrade, update    Upgrade OpenCode to the latest or a specific version"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  uninstall          Uninstall OpenCode, keeping session data, configuration, and state"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  acp                Start an Agent Client Protocol server"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  api                Make a request to the running server"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  debug              Debugging and troubleshooting tools"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  auth               manage integrations and credentials"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  mcp                Manage MCP (Model Context Protocol) servers"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  plugin             Manage plugins"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  models             List all available models"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  stats              Show shareable usage statistics"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  mini               Start the minimal interactive interface"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  run                Run OpenCode with a message"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  session            Manage sessions"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  service            Manage the background server"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  reload             Reload configuration"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  machine            Manage remote machines"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  pair               Print one-time links to connect a browser or app"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  serve              Start the v2 API and web server"));
+    out = th_cat(out, th_s("\n"));
+    return out;
+}
+
+fn th_run_help_text() -> Str {
+    let out: Str = th_s("DESCRIPTION");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Run OpenCode with a message"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode run [flags] [<message...>]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  message... string    Message to send (optional)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --continue, -c            Continue the last session"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --session, -s string      Session ID to continue, or to create if it does not exist"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --fork                    Fork the session before continuing"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --worktree, -w [=name]    Start a new session in a new git worktree, optionally with this name"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --model, -m string        Model to use in the format provider/model#variant"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --agent string            Agent to use"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --format choice           Output format (choices: default, json)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --file, -f string         File to attach to the message"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --title string            Session title"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --archived                Create the session archived so it stays out of session lists (useful for scripted or CI runs)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --thinking                Show thinking blocks"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --auto                    Auto-approve permissions that are not explicitly denied"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    return out;
+}

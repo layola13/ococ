@@ -638,3 +638,22 @@ oracle 1299 double-run identical, harness dump-sa 76504,
 JS jitless 1299/1299 0 diff, bin main dump-sa 62776 +
 build-js + node jitless line-mode rc0 silent, pty parent
 self-test rc0. WIP not PASS.
+
+Help/version/run dispatch bodies landed: full
+scan_help_version mirror (th_hv_scan: valid occurrences with
+cluster chars counted each, missing/invalid =bool messages
+verbatim with bool_expected, tokens after -- never count),
+build identity defaults (latest/2.5.1, th_version_line
+"opencode v<ver>"), root/run help texts verbatim
+(th_root_help_text/th_run_help_text, mechanically extracted
+from lib/cli.ml global/server flag blocks spliced as in
+source; oracle checks length+rolling checksum), error_exit
+stderr framing (th_error_stderr), and run_command
+classification order help > version > parse error >
+validate error > execute (th_run_classify, parse/validate
+results injected; Run_cmd.parse body stays its assigned
+face). argv extern still missing in sa_std: gap synced to
+bear/sci this round (main injects argc=1 root shape until
+argv lands; dispatch bodies cannot read real argv before
+that). Pty --script helpver preset added. Mini Kit
+untouched; AJ2 not executed; nothing added to 25027.

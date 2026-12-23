@@ -1824,4 +1824,115 @@ let () =
   line "bin.daemon" (compose 1 0 2 7 false);
   line "bin.dispatch_serve" (compose 3 11 2 7 false);
   line "bin.dispatch_mini" (compose 3 2 2 7 false);
-  line "bin.root_help" (compose 2 0 1 0 false)
+  line "bin.root_help" (compose 2 0 1 0 false)  ;
+  (* help/version/run dispatch mirror: scan_help_version,
+     print_version, error_exit framing, run_command order;
+     help texts mechanically extracted from lib/cli.ml *)
+  let bool_expected = "\"true\" | \"yes\" | \"on\" | \"1\" | \"y\" | \"false\" | \"no\" | \"off\" | \"0\" | \"n\"" in
+  let bool_opt v =
+    if List.mem v [ "true"; "yes"; "on"; "1"; "y" ] then 1
+    else if List.mem v [ "false"; "no"; "off"; "0"; "n" ] then 0 else -1 in
+  let split_eq arg =
+    match String.index_opt arg '=' with
+    | Some i when i > 0 ->
+        (String.sub arg 0 i,
+         Some (String.sub arg (i + 1) (String.length arg - i - 1)))
+    | _ -> (arg, None) in
+  let hv_token help arg =
+    let long, short = if help then ("--help", 'h') else ("--version", 'v') in
+    let name, inline = split_eq arg in
+    if name = long || name = "--" ^ String.make 1 short
+       || name = "-" ^ String.make 1 short then
+      match inline with
+      | None -> 1
+      | Some "" -> 2
+      | Some v -> if bool_opt v >= 0 then 1 else 3
+    else if String.length name > 1 && name.[0] = '-' && name.[1] <> '-' then
+      let chars = List.init (String.length name - 1) (fun i -> name.[i + 1]) in
+      let count = List.length (List.filter (( = ) short) chars) in
+      if count = 0 then 0
+      else
+        let last_is = name.[String.length name - 1] = short in
+        match inline with
+        | Some "" when last_is && count = 1 -> 2
+        | Some v when last_is && count = 1 && v <> "" && bool_opt v < 0 -> 3
+        | _ -> 1
+    else 0 in
+  let hv_scan help args =
+    let flag = if help then "--help" else "--version" in
+    let short = if help then 'h' else 'v' in
+    let rec go valid errors = function
+      | [] | "--" :: _ -> (valid, List.rev errors)
+      | arg :: rest ->
+          (match hv_token help arg with
+           | 1 ->
+               let name, _ = split_eq arg in
+               let occ =
+                 if List.mem name [ "--help"; "--version"; "--h"; "--v"; "-h"; "-v" ]
+                 then 1
+                 else
+                   let chars =
+                     List.init (String.length name - 1) (fun i -> name.[i + 1]) in
+                   List.length (List.filter (( = ) short) chars) in
+               go (valid + occ) errors rest
+           | 2 ->
+               go valid
+                 (Printf.sprintf "Missing value for flag %s. Expected %s"
+                    flag bool_expected :: errors) rest
+           | 3 ->
+               let _, inline = split_eq arg in
+               go valid
+                 (Printf.sprintf "Invalid value for flag %s: \"%s\". Expected %s"
+                    flag (Option.value inline ~default:"") bool_expected
+                  :: errors) rest
+           | _ -> go valid errors rest) in
+    go 0 [] args in
+  let hv_probe help args =
+    let valid, errors = hv_scan help args in
+    String.concat "|" (string_of_int valid :: errors) in
+  let cks s =
+    let h = ref 0 in
+    String.iter (fun c -> h := (!h * 31 + Char.code c) mod 1000000007) s;
+    !h in
+  let error_stderr message =
+    if String.length message > 0 && message.[0] = '\n' then
+      "\nERROR" ^ message ^ "\n"
+    else if String.length message > 1 && message.[0] = 'S'
+            && message.[1] = '\n' then
+      "\nERROR" ^ message ^ "\n"
+    else "\nERROR\n  " ^ message ^ "\n" in
+  let run_classify args parse_ok parse_msg validate_ok validate_msg =
+    if fst (hv_scan true args) > 0 then "help"
+    else if fst (hv_scan false args) > 0 then "version"
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if not validate_ok then "validate-error:" ^ validate_msg
+    else "execute" in
+  let root_help_text = "DESCRIPTION\n  OpenCode command line interface (opencode-fast 0.1.59)\n\nUSAGE\n  opencode <subcommand> [flags] [<directory>]\n\nARGUMENTS\n  directory string    Directory to start OpenCode in (optional)\n\nFLAGS\n  --standalone            Run with a private server instead of the background service\n  --server string         Connect to a server URL instead of the background service\n  --auto                  Auto-approve permissions that are not explicitly denied\n  --continue, -c          Continue the last session\n  --session, -s string    Session ID to continue, or to create if it does not exist\n  --prompt, -p string     Prompt to use\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n\nSUBCOMMANDS\n  upgrade, update    Upgrade OpenCode to the latest or a specific version\n  uninstall          Uninstall OpenCode, keeping session data, configuration, and state\n  acp                Start an Agent Client Protocol server\n  api                Make a request to the running server\n  debug              Debugging and troubleshooting tools\n  auth               manage integrations and credentials\n  mcp                Manage MCP (Model Context Protocol) servers\n  plugin             Manage plugins\n  models             List all available models\n  stats              Show shareable usage statistics\n  mini               Start the minimal interactive interface\n  run                Run OpenCode with a message\n  session            Manage sessions\n  service            Manage the background server\n  reload             Reload configuration\n  machine            Manage remote machines\n  pair               Print one-time links to connect a browser or app\n  serve              Start the v2 API and web server\n" in
+  let run_help_text = "DESCRIPTION\n  Run OpenCode with a message\n\nUSAGE\n  opencode run [flags] [<message...>]\n\nARGUMENTS\n  message... string    Message to send (optional)\n\nFLAGS\n  --continue, -c            Continue the last session\n  --session, -s string      Session ID to continue, or to create if it does not exist\n  --fork                    Fork the session before continuing\n  --worktree, -w [=name]    Start a new session in a new git worktree, optionally with this name\n  --model, -m string        Model to use in the format provider/model#variant\n  --agent string            Agent to use\n  --format choice           Output format (choices: default, json)\n  --file, -f string         File to attach to the message\n  --title string            Session title\n  --archived                Create the session archived so it stays out of session lists (useful for scripted or CI runs)\n  --thinking                Show thinking blocks\n  --auto                    Auto-approve permissions that are not explicitly denied\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  line "hv.help_long" (hv_probe true [ "--help" ]);
+  line "hv.help_cluster" (hv_probe true [ "-hh" ]);
+  line "hv.help_hv" (hv_probe true [ "-hv=false"; "--help" ]);
+  line "hv.version_hv" (hv_probe false [ "-hv=false"; "--help" ]);
+  line "hv.help_missing" (esc (hv_probe true [ "--help=" ]));
+  line "hv.help_invalid" (esc (hv_probe true [ "--help=bogus" ]));
+  line "hv.help_bool" (hv_probe true [ "--h=yes" ]);
+  line "hv.version_invalid" (esc (hv_probe false [ "-v=maybe" ]));
+  line "hv.cluster_last_invalid" (esc (hv_probe true [ "-vh=bogus" ]));
+  line "hv.cluster_early" (hv_probe true [ "-hc=bogus" ]);
+  line "hv.after_dashdash" (hv_probe true [ "--"; "--help" ]);
+  line "hv.none" (hv_probe true [ "run"; "hello" ]);
+  line "hv.version_line" ("opencode v" ^ "2.5.1");
+  line "hv.identity" ("latest/2.5.1");
+  i "hv.root_help_len" (String.length root_help_text);
+  i "hv.root_help_cksum" (cks root_help_text);
+  i "hv.run_help_len" (String.length run_help_text);
+  i "hv.run_help_cksum" (cks run_help_text);
+  line "hv.err_plain" (esc (error_stderr "boom"));
+  line "hv.err_fmt" (esc (error_stderr "\n  boom"));
+  line "hv.err_fmts" (esc (error_stderr "S\n  boom\n  bang"));
+  line "run.help" (run_classify [ "--help" ] false "p" false "v");
+  line "run.version" (run_classify [ "-v" ] false "p" false "v");
+  line "run.parse_err" (run_classify [ "hi" ] false "bad flag" false "v");
+  line "run.validate_err" (run_classify [ "hi" ] true "" false "fork bad");
+  line "run.execute" (run_classify [ "hi" ] true "" true "");
+  line "run.help_after_dashdash" (run_classify [ "--"; "--help" ] true "" true "")
