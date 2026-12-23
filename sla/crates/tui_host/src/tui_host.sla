@@ -26493,3 +26493,1279 @@ fn th_se_clear(se: &ThSe, session_id: Str) {
     se.ids = ids;
     se.specs = specs;
 }
+
+// ---------- mime + shell select + verbosity (TUI43) ----------
+// lib/mime.ml + lib/shell_select.ml + lib/verbosity.ml
+// deterministic semantics. Mime tables extracted mechanically
+// from lib/mime.ml; shell platform/which/stat/realpath/env and
+// /etc/shells text injected via ThShellEnv spec; verbosity Json
+// presence injected as kind (-1 none, 0 present, 1 has key).
+
+fn th_mi_hexval(c: i64) -> i64 {
+    if c >= 48 && c <= 57 { return c - 48; };
+    if c >= 97 && c <= 102 { return c - 87; };
+    if c >= 65 && c <= 70 { return c - 55; };
+    return 0;
+}
+fn th_mi_unhex(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i + 1 < s.len {
+        let v: i64 = th_mi_hexval(str_byte(s, i)) * 16
+            + th_mi_hexval(str_byte(s, i + 1));
+        th_push_u8(&out, v as u8);
+        i = i + 2;
+    }
+    return str_from_vec(out);
+}
+fn th_mi_hexenc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        let hi: i64 = b >> 4;
+        let lo: i64 = b & 15;
+        if hi < 10 { th_push_u8(&out, (48 + hi) as u8); }
+        else { th_push_u8(&out, (87 + hi) as u8); };
+        if lo < 10 { th_push_u8(&out, (48 + lo) as u8); }
+        else { th_push_u8(&out, (87 + lo) as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+fn th_mi_opt(s: Str) -> Str {
+    if s.len == 0 { return th_s("none"); };
+    return s;
+}
+fn th_mi_starts(bytes: Str, prefix: Str) -> bool {
+    if prefix.len > bytes.len { return false; };
+    return th_eq(str_sub(bytes, 0, prefix.len), prefix);
+}
+fn th_mi_ascii(bytes: Str, start: i64, stop: i64) -> Str {
+    let len: i64 = bytes.len as i64;
+    let hi: i64 = stop;
+    if hi > len { hi = len; };
+    if start >= hi { return th_s(""); };
+    return str_sub(bytes, start as u64, (hi - start) as u64);
+}
+fn th_mi_detect_media_type(bytes: Str) -> Str {
+    let len: i64 = bytes.len as i64;
+    if th_mi_starts(bytes, th_mi_unhex(th_s("89504e470d0a1a0a"))) {
+        return th_s("image/png");
+    };
+    if th_mi_starts(bytes, th_mi_unhex(th_s("ffd8ff"))) {
+        return th_s("image/jpeg");
+    };
+    if th_mi_starts(bytes, th_s("GIF8")) {
+        return th_s("image/gif");
+    };
+    if len >= 12 && th_eq(th_mi_ascii(bytes, 0, 4), th_s("RIFF")) {
+        let form: Str = th_mi_ascii(bytes, 8, 12);
+        if th_eq(form, th_s("WEBP")) { return th_s("image/webp"); };
+        if th_eq(form, th_s("WAVE")) { return th_s("audio/wav"); };
+        if th_eq(form, th_s("AVI ")) { return th_s("video/x-msvideo"); };
+        return th_s("");
+    };
+    if len >= 12 && th_eq(th_mi_ascii(bytes, 0, 4), th_s("FORM"))
+        && (th_eq(th_mi_ascii(bytes, 8, 12), th_s("AIFF"))
+            || th_eq(th_mi_ascii(bytes, 8, 12), th_s("AIFC"))) {
+        return th_s("audio/aiff");
+    };
+    if th_mi_starts(bytes, th_s("%PDF")) {
+        return th_s("application/pdf");
+    };
+    if len >= 12 && th_eq(th_mi_ascii(bytes, 4, 8), th_s("ftyp")) {
+        let brand: Str = th_mi_ascii(bytes, 8, 12);
+        let box_size: i64 = (str_byte(bytes, 0) << 24)
+            | (str_byte(bytes, 1) << 16)
+            | (str_byte(bytes, 2) << 8) | str_byte(bytes, 3);
+        let box_end: i64 = box_size;
+        if box_end > len { box_end = len; };
+        let count: i64 = (box_end - 16) / 4;
+        let has_avif: bool = false;
+        let has_avis: bool = false;
+        let idx: i64 = 0;
+        while idx < count {
+            let compat: Str = th_mi_ascii(bytes, 16 + idx * 4,
+                                          20 + idx * 4);
+            if th_eq(compat, th_s("avif")) { has_avif = true; };
+            if th_eq(compat, th_s("avis")) { has_avis = true; };
+            idx = idx + 1;
+        }
+        let generic: bool = th_eq(brand, th_s("mif1"))
+            || th_eq(brand, th_s("msf1"));
+        if th_eq(brand, th_s("avif")) || th_eq(brand, th_s("avis"))
+            || (generic && (has_avif || has_avis)) {
+            return th_s("image/avif");
+        };
+        if generic || th_eq(brand, th_s("heic"))
+            || th_eq(brand, th_s("heix"))
+            || th_eq(brand, th_s("hevc"))
+            || th_eq(brand, th_s("hevx")) {
+            return th_s("image/heic");
+        };
+        if th_eq(brand, th_s("qt  ")) {
+            return th_s("video/quicktime");
+        };
+        if th_eq(brand, th_s("M4A ")) { return th_s("audio/mp4"); };
+        return th_s("video/mp4");
+    };
+    if th_mi_starts(bytes, th_mi_unhex(th_s("1a45dfa3"))) {
+        let needle: Str = th_cat(th_mi_unhex(th_s("428288")),
+                                 th_s("matroska"));
+        if th_contains(th_mi_ascii(bytes, 4, 64), needle) {
+            return th_s("video/x-matroska");
+        };
+        return th_s("video/webm");
+    };
+    if th_mi_starts(bytes, th_s("ID3")) && len >= 4
+        && str_byte(bytes, 3) >= 2 && str_byte(bytes, 3) <= 4 {
+        return th_s("audio/mpeg");
+    };
+    if len >= 3 && str_byte(bytes, 0) == 255 {
+        let b1: i64 = str_byte(bytes, 1);
+        let b2: i64 = str_byte(bytes, 2);
+        if b1 & 246 == 240 { return th_s("audio/aac"); };
+        let layer: i64 = (b1 >> 1) & 3;
+        if b1 & 224 == 224 && (b1 >> 3) & 3 != 1
+            && (layer == 1 || layer == 2)
+            && b2 >> 4 != 15 && (b2 >> 2) & 3 != 3 {
+            return th_s("audio/mpeg");
+        };
+        return th_s("");
+    };
+    if th_mi_starts(bytes, th_cat(th_s("OggS"),
+                                  th_mi_unhex(th_s("00")))) {
+        let theo: Str = th_cat(th_mi_unhex(th_s("80")),
+                               th_s("theora"));
+        if th_eq(th_mi_ascii(bytes, 28, 35), theo) {
+            return th_s("video/ogg");
+        };
+        return th_s("audio/ogg");
+    };
+    if th_mi_starts(bytes, th_s("fLaC")) {
+        return th_s("audio/flac");
+    };
+    return th_s("");
+}
+fn th_mi_ext_lookup(k: Str) -> Str {
+    if th_eq(k, th_s("png")) { return th_s("image/png"); };
+    if th_eq(k, th_s("jpg")) { return th_s("image/jpeg"); };
+    if th_eq(k, th_s("jpeg")) { return th_s("image/jpeg"); };
+    if th_eq(k, th_s("gif")) { return th_s("image/gif"); };
+    if th_eq(k, th_s("webp")) { return th_s("image/webp"); };
+    if th_eq(k, th_s("avif")) { return th_s("image/avif"); };
+    if th_eq(k, th_s("heic")) { return th_s("image/heic"); };
+    if th_eq(k, th_s("heif")) { return th_s("image/heif"); };
+    if th_eq(k, th_s("pdf")) { return th_s("application/pdf"); };
+    if th_eq(k, th_s("mp4")) { return th_s("video/mp4"); };
+    if th_eq(k, th_s("mov")) { return th_s("video/quicktime"); };
+    if th_eq(k, th_s("webm")) { return th_s("video/webm"); };
+    if th_eq(k, th_s("mkv")) { return th_s("video/x-matroska"); };
+    if th_eq(k, th_s("avi")) { return th_s("video/x-msvideo"); };
+    if th_eq(k, th_s("mp3")) { return th_s("audio/mpeg"); };
+    if th_eq(k, th_s("m4a")) { return th_s("audio/mp4"); };
+    if th_eq(k, th_s("wav")) { return th_s("audio/wav"); };
+    if th_eq(k, th_s("ogg")) { return th_s("audio/ogg"); };
+    if th_eq(k, th_s("flac")) { return th_s("audio/flac"); };
+    if th_eq(k, th_s("aac")) { return th_s("audio/aac"); };
+    if th_eq(k, th_s("aif")) { return th_s("audio/aiff"); };
+    if th_eq(k, th_s("aiff")) { return th_s("audio/aiff"); };
+    if th_eq(k, th_s("txt")) { return th_s("text/plain"); };
+    if th_eq(k, th_s("md")) { return th_s("text/markdown"); };
+    if th_eq(k, th_s("csv")) { return th_s("text/csv"); };
+    return th_s("");
+}
+fn th_mi_ext_reverse(k: Str) -> Str {
+    if th_eq(k, th_s("image/png")) { return th_s("png"); };
+    if th_eq(k, th_s("image/jpeg")) { return th_s("jpg"); };
+    if th_eq(k, th_s("image/jpeg")) { return th_s("jpeg"); };
+    if th_eq(k, th_s("image/gif")) { return th_s("gif"); };
+    if th_eq(k, th_s("image/webp")) { return th_s("webp"); };
+    if th_eq(k, th_s("image/avif")) { return th_s("avif"); };
+    if th_eq(k, th_s("image/heic")) { return th_s("heic"); };
+    if th_eq(k, th_s("image/heif")) { return th_s("heif"); };
+    if th_eq(k, th_s("application/pdf")) { return th_s("pdf"); };
+    if th_eq(k, th_s("video/mp4")) { return th_s("mp4"); };
+    if th_eq(k, th_s("video/quicktime")) { return th_s("mov"); };
+    if th_eq(k, th_s("video/webm")) { return th_s("webm"); };
+    if th_eq(k, th_s("video/x-matroska")) { return th_s("mkv"); };
+    if th_eq(k, th_s("video/x-msvideo")) { return th_s("avi"); };
+    if th_eq(k, th_s("audio/mpeg")) { return th_s("mp3"); };
+    if th_eq(k, th_s("audio/mp4")) { return th_s("m4a"); };
+    if th_eq(k, th_s("audio/wav")) { return th_s("wav"); };
+    if th_eq(k, th_s("audio/ogg")) { return th_s("ogg"); };
+    if th_eq(k, th_s("audio/flac")) { return th_s("flac"); };
+    if th_eq(k, th_s("audio/aac")) { return th_s("aac"); };
+    if th_eq(k, th_s("audio/aiff")) { return th_s("aif"); };
+    if th_eq(k, th_s("audio/aiff")) { return th_s("aiff"); };
+    if th_eq(k, th_s("text/plain")) { return th_s("txt"); };
+    if th_eq(k, th_s("text/markdown")) { return th_s("md"); };
+    if th_eq(k, th_s("text/csv")) { return th_s("csv"); };
+    return th_s("");
+}
+fn th_mi_alias_lookup(k: Str) -> Str {
+    if th_eq(k, th_s("audio/mp3")) { return th_s("mp3"); };
+    if th_eq(k, th_s("audio/m4a")) { return th_s("m4a"); };
+    if th_eq(k, th_s("audio/x-m4a")) { return th_s("m4a"); };
+    if th_eq(k, th_s("audio/webm")) { return th_s("webm"); };
+    if th_eq(k, th_s("audio/wave")) { return th_s("wav"); };
+    if th_eq(k, th_s("audio/x-wav")) { return th_s("wav"); };
+    if th_eq(k, th_s("audio/x-flac")) { return th_s("flac"); };
+    return th_s("");
+}
+fn th_mi_extension_media_type(path: Str) -> Str {
+    let dot: i64 = -1;
+    let i: i64 = path.len as i64 - 1;
+    while i >= 0 {
+        if str_byte(path, i as u64) == 46 { dot = i; i = -1; }
+        else { i = i - 1; };
+    }
+    let ext: Str = th_lower_ascii(str_sub(
+        path, (dot + 1) as u64,
+        (path.len as i64 - dot - 1) as u64));
+    return th_mi_ext_lookup(ext);
+}
+fn th_mi_file_media_type(bytes: Str, path: Str) -> Str {
+    let found: Str = th_mi_detect_media_type(bytes);
+    if found.len > 0 { return found; };
+    return th_mi_extension_media_type(path);
+}
+fn th_mi_essence(mime: Str) -> Str {
+    let bare: Str = mime;
+    let i: u64 = 0;
+    while i < mime.len {
+        if str_byte(mime, i) == 59 {
+            bare = str_sub(mime, 0, i);
+            i = mime.len;
+        } else { i = i + 1; };
+    }
+    let lo: u64 = 0;
+    let hi: u64 = bare.len;
+    while lo < hi && (str_byte(bare, lo) == 32
+        || str_byte(bare, lo) == 9 || str_byte(bare, lo) == 10
+        || str_byte(bare, lo) == 13) { lo = lo + 1; }
+    while hi > lo && (str_byte(bare, hi - 1) == 32
+        || str_byte(bare, hi - 1) == 9
+        || str_byte(bare, hi - 1) == 10
+        || str_byte(bare, hi - 1) == 13) { hi = hi - 1; }
+    return th_lower_ascii(str_sub(bare, lo, hi - lo));
+}
+fn th_mi_media_type_extension(media_type: Str) -> Str {
+    let t: Str = th_mi_essence(media_type);
+    let alias: Str = th_mi_alias_lookup(t);
+    if alias.len > 0 { return alias; };
+    return th_mi_ext_reverse(t);
+}
+fn th_mi_is_text(bytes: Str) -> bool {
+    let len: i64 = bytes.len as i64;
+    if len == 0 { return true; };
+    let i: i64 = 0;
+    while i < len {
+        if str_byte(bytes, i as u64) == 0 { return false; };
+        i = i + 1;
+    }
+    i = 0;
+    while i < len {
+        let c: i64 = str_byte(bytes, i as u64);
+        if c < 128 { i = i + 1; }
+        else {
+            let extra: i64 = -1;
+            let min_code: i64 = 0;
+            if c >= 194 && c <= 223 { extra = 1; min_code = 128; }
+            else if c >= 224 && c <= 239 {
+                extra = 2; min_code = 2048;
+            } else if c >= 240 && c <= 244 {
+                extra = 3; min_code = 65536;
+            };
+            if extra < 0 { return false; };
+            if i + extra >= len {
+                let j: i64 = i + 1;
+                while j < len {
+                    if str_byte(bytes, j as u64) & 192 != 128 {
+                        return false;
+                    };
+                    j = j + 1;
+                }
+                i = len;
+            } else {
+                let mask: i64 = 7;
+                if extra == 1 { mask = 31; }
+                else if extra == 2 { mask = 15; };
+                let code: i64 = c & mask;
+                let j: i64 = 1;
+                while j <= extra {
+                    let byte: i64 = str_byte(
+                        bytes, (i + j) as u64);
+                    if byte & 192 != 128 { return false; };
+                    code = (code << 6) | (byte & 63);
+                    j = j + 1;
+                }
+                if code < min_code || code > 1114111
+                    || (code >= 55296 && code <= 57343) {
+                    return false;
+                };
+                i = i + extra + 1;
+            };
+        };
+    }
+    let controls: i64 = 0;
+    i = 0;
+    while i < len {
+        let code: i64 = str_byte(bytes, i as u64);
+        if code < 9 || (code > 13 && code < 32) {
+            controls = controls + 1;
+        };
+        i = i + 1;
+    }
+    let ratio: f64 = (controls as f64) / (len as f64);
+    return ratio <= 0.3;
+}
+fn th_mi_detect_media(bytes: Str) -> Str {
+    let len: i64 = bytes.len as i64;
+    if th_mi_starts(bytes, th_mi_unhex(th_s("89504e470d0a1a0a"))) {
+        return th_s("image/png");
+    };
+    if th_mi_starts(bytes, th_mi_unhex(th_s("ffd8ff"))) {
+        return th_s("image/jpeg");
+    };
+    let sig: Str = th_mi_ascii(bytes, 0, 6);
+    if th_eq(sig, th_s("GIF87a")) || th_eq(sig, th_s("GIF89a")) {
+        return th_s("image/gif");
+    };
+    if len >= 18 && th_mi_starts(bytes, th_s("BM")) {
+        let pixels: i64 = str_byte(bytes, 10)
+            | (str_byte(bytes, 11) << 8)
+            | (str_byte(bytes, 12) << 16)
+            | (str_byte(bytes, 13) << 24);
+        let dib: i64 = str_byte(bytes, 14)
+            | (str_byte(bytes, 15) << 8)
+            | (str_byte(bytes, 16) << 16)
+            | (str_byte(bytes, 17) << 24);
+        let dib_ok: bool = dib == 12 || dib == 16 || dib == 40
+            || dib == 52 || dib == 56 || dib == 64
+            || dib == 108 || dib == 124;
+        if dib_ok && pixels >= 14 + dib {
+            return th_s("image/bmp");
+        };
+    };
+    if th_mi_starts(bytes, th_s("%PDF-")) {
+        return th_s("application/pdf");
+    };
+    if th_mi_starts(bytes, th_s("RIFF"))
+        && th_eq(th_mi_ascii(bytes, 8, 12), th_s("WEBP")) {
+        return th_s("image/webp");
+    };
+    let container: Str = th_mi_detect_media_type(bytes);
+    if container.len > 0 {
+        let head6: Str = th_mi_ascii(container, 0, 6);
+        if th_eq(head6, th_s("audio/"))
+            || th_eq(head6, th_s("video/"))
+            || th_eq(container, th_s("image/avif"))
+            || th_eq(container, th_s("image/heic")) {
+            return container;
+        };
+    };
+    let head: Str = th_mi_ascii(bytes, 0, 1024);
+    let hlen: i64 = head.len as i64;
+    let pdf_at: i64 = -1;
+    let i: i64 = 0;
+    while i + 9 <= hlen && pdf_at < 0 {
+        if th_eq(str_sub(head, i as u64, 5), th_s("%PDF-"))
+            && str_byte(head, (i + 5) as u64) >= 48
+            && str_byte(head, (i + 5) as u64) <= 57
+            && str_byte(head, (i + 6) as u64) == 46
+            && str_byte(head, (i + 7) as u64) >= 48
+            && str_byte(head, (i + 7) as u64) <= 57 {
+            let j: i64 = i + 8;
+            while j < hlen && (str_byte(head, j as u64) == 32
+                || str_byte(head, j as u64) == 9
+                || str_byte(head, j as u64) == 10
+                || str_byte(head, j as u64) == 13
+                || str_byte(head, j as u64) == 11
+                || str_byte(head, j as u64) == 12) {
+                j = j + 1;
+            }
+            if j + 4 < hlen && str_byte(head, j as u64) == 37
+                && str_byte(head, (j + 1) as u64) >= 128
+                && str_byte(head, (j + 2) as u64) >= 128
+                && str_byte(head, (j + 3) as u64) >= 128
+                && str_byte(head, (j + 4) as u64) >= 128 {
+                pdf_at = i;
+            } else { i = i + 1; };
+        } else { i = i + 1; };
+    }
+    if pdf_at > 0
+        && th_mi_is_text(str_sub(bytes, 0, pdf_at as u64))
+        && th_mi_is_text(bytes) == false {
+        return th_s("application/pdf");
+    };
+    return th_s("");
+}
+fn th_mi_detect(bytes: Str) -> Str {
+    let found: Str = th_mi_detect_media(bytes);
+    if found.len > 0 { return found; };
+    if th_mi_is_text(bytes) { return th_s("text/plain"); };
+    return th_s("application/octet-stream");
+}
+fn th_mi_valid_base64(value: Str) -> bool {
+    let len: i64 = value.len as i64;
+    if len == 0 { return false; };
+    if len % 4 == 1 { return false; };
+    let i: i64 = 0;
+    while i < len {
+        let c: i64 = str_byte(value, i as u64);
+        if (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+            || (c >= 48 && c <= 57) || c == 43 || c == 47 {
+            i = i + 1;
+        } else if c == 61 {
+            if len - i > 2 { return false; };
+            let j: i64 = i;
+            while j < len {
+                if str_byte(value, j as u64) != 61 {
+                    return false;
+                };
+                j = j + 1;
+            }
+            i = len;
+        } else { return false; };
+    }
+    if str_byte(value, (len - 1) as u64) == 61 && len % 4 != 0 {
+        return false;
+    };
+    return true;
+}
+fn th_mi_is_space_b(c: i64) -> bool {
+    return c == 32 || c == 9 || c == 10 || c == 13
+        || c == 11 || c == 12;
+}
+fn th_mi_is_valid_base64(value: Str) -> bool {
+    if value.len == 0 { return false; };
+    let has_space: bool = false;
+    let i: u64 = 0;
+    while i < value.len {
+        if th_mi_is_space_b(str_byte(value, i)) {
+            has_space = true;
+        };
+        i = i + 1;
+    }
+    if has_space == false {
+        return th_mi_valid_base64(value);
+    };
+    let out: Vec<u8> = Vec::new();
+    i = 0;
+    while i < value.len {
+        let c: i64 = str_byte(value, i);
+        if th_mi_is_space_b(c) == false {
+            th_push_u8(&out, c as u8);
+        };
+        i = i + 1;
+    }
+    return th_mi_valid_base64(str_from_vec(out));
+}
+fn th_mi_b64_val(c: i64) -> i64 {
+    if c >= 65 && c <= 90 { return c - 65; };
+    if c >= 97 && c <= 122 { return c - 97 + 26; };
+    if c >= 48 && c <= 57 { return c - 48 + 52; };
+    if c == 43 { return 62; };
+    if c == 47 { return 63; };
+    return 0;
+}
+fn th_mi_base64_decode(value: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let len: i64 = value.len as i64;
+    let i: i64 = 0;
+    while i + 4 <= len {
+        let a: i64 = th_mi_b64_val(str_byte(value, i as u64));
+        let b: i64 = th_mi_b64_val(str_byte(value, (i + 1) as u64));
+        let c: i64 = th_mi_b64_val(str_byte(value, (i + 2) as u64));
+        let d: i64 = th_mi_b64_val(str_byte(value, (i + 3) as u64));
+        th_push_u8(&out, ((a << 2) | (b >> 4)) as u8);
+        if str_byte(value, (i + 2) as u64) != 61 {
+            th_push_u8(&out, (((b & 15) << 4) | (c >> 2)) as u8);
+        };
+        if str_byte(value, (i + 3) as u64) != 61 {
+            th_push_u8(&out, (((c & 3) << 6) | d) as u8);
+        };
+        i = i + 4;
+    }
+    return str_from_vec(out);
+}
+fn th_mi_detect_media_from_base64(value: Str) -> Str {
+    let first96: Str = th_mi_ascii(value, 0, 96);
+    let has_space: bool = false;
+    let i: u64 = 0;
+    while i < first96.len {
+        if th_mi_is_space_b(str_byte(first96, i)) {
+            has_space = true;
+        };
+        i = i + 1;
+    }
+    let sample: Str = value;
+    if has_space {
+        let slice256: Str = th_mi_ascii(value, 0, 256);
+        let out: Vec<u8> = Vec::new();
+        i = 0;
+        while i < slice256.len {
+            let c: i64 = str_byte(slice256, i);
+            if th_mi_is_space_b(c) == false {
+                th_push_u8(&out, c as u8);
+            };
+            i = i + 1;
+        }
+        sample = str_from_vec(out);
+    };
+    let head: Str = th_mi_ascii(sample, 0, 64);
+    if head.len < 4 { return th_s(""); };
+    let take: u64 = head.len - head.len % 4;
+    return th_mi_detect_media(
+        th_mi_base64_decode(str_sub(head, 0, take)));
+}
+fn th_mi_audio_video_list() -> Str {
+    return th_s("audio/wav,audio/mpeg,audio/aiff,audio/aac,audio/ogg,audio/flac,audio/mp4,video/mp4,video/mpeg,video/quicktime,video/x-msvideo,video/x-flv,video/webm,video/x-ms-wmv,video/3gpp");
+}
+fn th_mi_is_audio_video(mime: Str) -> bool {
+    let parts: Vec<Str> = th_sb_split_char(
+        th_mi_audio_video_list(), 44);
+    let i: u64 = 0;
+    while i < len(parts) {
+        if th_eq(parts[i], mime) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_mi_is_textual(mime: Str) -> bool {
+    if mime.len == 0 { return true; };
+    if mime.len >= 5
+        && th_eq(str_sub(mime, 0, 5), th_s("text/")) {
+        return true;
+    };
+    if th_eq(mime, th_s("application/json")) { return true; };
+    if mime.len >= 5 && th_eq(
+        str_sub(mime, mime.len - 5, 5), th_s("+json")) {
+        return true;
+    };
+    if th_eq(mime, th_s("application/xml")) { return true; };
+    if mime.len >= 4 && th_eq(
+        str_sub(mime, mime.len - 4, 4), th_s("+xml")) {
+        return true;
+    };
+    if th_eq(mime, th_s("application/javascript")) {
+        return true;
+    };
+    return th_eq(mime, th_s("application/x-javascript"));
+}
+
+// ---- shell select ----
+struct ThShellEnv {
+    plat: Str,
+    w_bin_has: Vec<i64>, w_bin: Vec<Str>, w_name: Vec<Str>,
+    w_has: Vec<i64>, w_path: Vec<Str>,
+    f_path: Vec<Str>, f_size: Vec<i64>, f_real: Vec<Str>,
+    e_key: Vec<Str>, e_val: Vec<Str>, etc: Str
+}
+fn th_sh_parse_i64(s: Str) -> i64 {
+    let neg: bool = false;
+    let i: u64 = 0;
+    if s.len > 0 && str_byte(s, 0) == 45 { neg = true; i = 1; };
+    let v: i64 = 0;
+    while i < s.len {
+        v = v * 10 + (str_byte(s, i) - 48);
+        i = i + 1;
+    }
+    if neg { return 0 - v; };
+    return v;
+}
+fn th_sh_env(spec: Str) -> ThShellEnv {
+    let secs: Vec<Str> = th_sb_split_char(spec, 124);
+    let env: ThShellEnv = ThShellEnv {
+        plat: secs[0],
+        w_bin_has: Vec::new(), w_bin: Vec::new(),
+        w_name: Vec::new(), w_has: Vec::new(),
+        w_path: Vec::new(), f_path: Vec::new(),
+        f_size: Vec::new(), f_real: Vec::new(),
+        e_key: Vec::new(), e_val: Vec::new(),
+        etc: th_s("") };
+    if secs[1].len > 0 {
+        let entries: Vec<Str> = th_sb_split_char(secs[1], 44);
+        let i: u64 = 0;
+        while i < len(entries) {
+            let f: Vec<Str> = th_sb_split_char(entries[i], 94);
+            if th_eq(f[0], th_s("-")) {
+                th_push_i64(&env.w_bin_has, 0);
+                th_push_str(&env.w_bin, th_s(""));
+            } else {
+                th_push_i64(&env.w_bin_has, 1);
+                th_push_str(&env.w_bin, f[0]);
+            };
+            th_push_str(&env.w_name, f[1]);
+            if th_eq(f[2], th_s("-")) {
+                th_push_i64(&env.w_has, 0);
+                th_push_str(&env.w_path, th_s(""));
+            } else {
+                th_push_i64(&env.w_has, 1);
+                th_push_str(&env.w_path, f[2]);
+            };
+            i = i + 1;
+        }
+    };
+    if secs[2].len > 0 {
+        let entries: Vec<Str> = th_sb_split_char(secs[2], 44);
+        let i: u64 = 0;
+        while i < len(entries) {
+            let f: Vec<Str> = th_sb_split_char(entries[i], 94);
+            th_push_str(&env.f_path, f[0]);
+            th_push_i64(&env.f_size, th_sh_parse_i64(f[1]));
+            th_push_str(&env.f_real, f[2]);
+            i = i + 1;
+        }
+    };
+    if secs[3].len > 0 {
+        let entries: Vec<Str> = th_sb_split_char(secs[3], 44);
+        let i: u64 = 0;
+        while i < len(entries) {
+            let f: Vec<Str> = th_sb_split_char(entries[i], 94);
+            th_push_str(&env.e_key, f[0]);
+            th_push_str(&env.e_val, f[1]);
+            i = i + 1;
+        }
+    };
+    let etc_parts: Vec<Str> = th_sb_split_char(secs[4], 59);
+    env.etc = th_join_list(etc_parts, th_mi_unhex(th_s("0a")));
+    if secs[4].len == 0 { env.etc = th_s(""); };
+    return env;
+}
+fn th_sh_getenv(e: ThShellEnv, key: Str) -> Str {
+    let i: u64 = 0;
+    while i < len(e.e_key) {
+        if th_eq(e.e_key[i], key) { return e.e_val[i]; };
+        i = i + 1;
+    }
+    return th_s("");
+}
+fn th_sh_which(e: ThShellEnv, bin_has: bool, bin: Str,
+               name: Str) -> Str {
+    let i: u64 = 0;
+    while i < len(e.w_name) {
+        let bin_match: bool = false;
+        if bin_has == false && e.w_bin_has[i] == 0 {
+            bin_match = true;
+        };
+        if bin_has && e.w_bin_has[i] == 1
+            && th_eq(e.w_bin[i], bin) { bin_match = true; };
+        if bin_match && th_eq(e.w_name[i], name) {
+            if e.w_has[i] == 1 { return e.w_path[i]; };
+            return th_s("");
+        };
+        i = i + 1;
+    }
+    return th_s("");
+}
+fn th_sh_file_idx(e: ThShellEnv, path: Str) -> i64 {
+    let i: u64 = 0;
+    while i < len(e.f_path) {
+        if th_eq(e.f_path[i], path) { return i as i64; };
+        i = i + 1;
+    }
+    return -1;
+}
+fn th_sh_windows_path(file: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < file.len {
+        let c: i64 = str_byte(file, i);
+        if c == 92 { th_push_u8(&out, 47); }
+        else { th_push_u8(&out, c as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+fn th_sh_basename(path: Str) -> Str {
+    let hi: i64 = path.len as i64;
+    while hi > 0 && str_byte(path, (hi - 1) as u64) == 47 {
+        hi = hi - 1;
+    }
+    if hi == 0 {
+        if path.len == 0 { return th_s("."); };
+        return th_s("/");
+    };
+    let i: i64 = hi - 1;
+    while i >= 0 && str_byte(path, i as u64) != 47 {
+        i = i - 1;
+    }
+    return str_sub(path, (i + 1) as u64, (hi - i - 1) as u64);
+}
+fn th_sh_dirname(path: Str) -> Str {
+    let hi: i64 = path.len as i64;
+    while hi > 0 && str_byte(path, (hi - 1) as u64) == 47 {
+        hi = hi - 1;
+    }
+    if hi == 0 {
+        if path.len == 0 { return th_s("."); };
+        return th_s("/");
+    };
+    let i: i64 = hi - 1;
+    while i >= 0 && str_byte(path, i as u64) != 47 {
+        i = i - 1;
+    }
+    if i < 0 { return th_s("."); };
+    let end: i64 = i;
+    while end > 0 && str_byte(path, (end - 1) as u64) == 47 {
+        end = end - 1;
+    }
+    if end == 0 { return th_s("/"); };
+    return str_sub(path, 0, end as u64);
+}
+fn th_sh_concat(a: Str, b: Str) -> Str {
+    if a.len == 0 { return b; };
+    if str_byte(a, a.len - 1) == 47 { return th_cat(a, b); };
+    return th_cat(a, th_cat(th_s("/"), b));
+}
+fn th_sh_is_windows_named(plat: Str, file: Str) -> bool {
+    if th_eq(plat, th_s("win32")) { return true; };
+    let lower: Str = th_lower_ascii(file);
+    if th_contains(file, th_mi_unhex(th_s("5c"))) { return true; };
+    if lower.len >= 4 && th_eq(
+        str_sub(lower, lower.len - 4, 4), th_s(".exe")) {
+        return true;
+    };
+    if file.len >= 3 {
+        let c0: i64 = str_byte(file, 0);
+        let alpha: bool = (c0 >= 65 && c0 <= 90)
+            || (c0 >= 97 && c0 <= 122);
+        if alpha && str_byte(file, 1) == 58
+            && (str_byte(file, 2) == 92
+                || str_byte(file, 2) == 47) {
+            return true;
+        };
+    };
+    return false;
+}
+fn th_sh_name(plat: Str, file: Str) -> Str {
+    let named: bool = th_sh_is_windows_named(plat, file);
+    let base: Str = file;
+    if named { base = th_sh_basename(th_sh_windows_path(file)); }
+    else { base = th_sh_basename(file); };
+    let lower: Str = th_lower_ascii(base);
+    if named && lower.len > 4 && th_eq(
+        str_sub(lower, lower.len - 4, 4), th_s(".exe")) {
+        return str_sub(lower, 0, lower.len - 4);
+    };
+    return lower;
+}
+// field: 0 deny, 1 login, 2 ps; -1 no meta.
+fn th_sh_meta_field(plat: Str, file: Str, field: i64) -> i64 {
+    let n: Str = th_sh_name(plat, file);
+    let deny: i64 = -1;
+    let login: i64 = -1;
+    let ps: i64 = -1;
+    if th_eq(n, th_s("bash")) || th_eq(n, th_s("dash"))
+        || th_eq(n, th_s("ksh")) || th_eq(n, th_s("sh"))
+        || th_eq(n, th_s("zsh")) {
+        deny = 0; login = 1; ps = 0;
+    } else if th_eq(n, th_s("fish")) {
+        deny = 1; login = 1; ps = 0;
+    } else if th_eq(n, th_s("nu")) {
+        deny = 1; login = 0; ps = 0;
+    } else if th_eq(n, th_s("powershell"))
+        || th_eq(n, th_s("pwsh")) {
+        deny = 0; login = 0; ps = 1;
+    };
+    if field == 0 { return deny; };
+    if field == 1 { return login; };
+    return ps;
+}
+fn th_sh_compatible(plat: Str, file: Str) -> bool {
+    let deny: i64 = th_sh_meta_field(plat, file, 0);
+    if deny < 0 { return true; };
+    return deny == 0;
+}
+fn th_sh_login(plat: Str, file: Str) -> bool {
+    return th_sh_meta_field(plat, file, 1) == 1;
+}
+fn th_sh_ps(plat: Str, file: Str) -> bool {
+    return th_sh_meta_field(plat, file, 2) == 1;
+}
+fn th_sh_args(plat: Str, file: Str, command: Str) -> Str {
+    let n: Str = th_sh_name(plat, file);
+    if th_eq(n, th_s("cmd")) {
+        return th_cat(th_s("/c|"), command);
+    };
+    if th_sh_ps(plat, file) {
+        return th_cat(th_s(
+            "-NoLogo|-NoProfile|-NonInteractive|-Command|"),
+            command);
+    };
+    if th_eq(n, th_s("zsh")) {
+        return th_cat(th_s("+o|nomatch|-c|"), command);
+    };
+    return th_cat(th_s("-c|"), command);
+}
+fn th_sh_rooted(file: Str) -> bool {
+    let path: Str = th_sh_windows_path(file);
+    let relative: bool = true;
+    if path.len > 0 && str_byte(path, 0) == 47 {
+        relative = false;
+    };
+    if relative == false { return true; };
+    if path.len >= 3 && str_byte(path, 1) == 58
+        && str_byte(path, 2) == 47 { return true; };
+    return false;
+}
+fn th_sh_gitbash(e: ThShellEnv, opt_has: bool, opt: Str,
+                 bin_has: bool, bin: Str) -> Str {
+    if th_eq(e.plat, th_s("win32")) == false {
+        return th_s("");
+    };
+    if opt_has { return opt; };
+    let git: Str = th_sh_which(e, bin_has, bin, th_s("git"));
+    if git.len == 0 { return th_s(""); };
+    let file: Str = th_sh_concat(
+        th_sh_dirname(th_sh_dirname(git)),
+        th_sh_concat(th_s("bin"), th_s("bash.exe")));
+    let idx: i64 = th_sh_file_idx(e, file);
+    if idx < 0 { return th_s(""); };
+    if e.f_size[idx as u64] > 0 { return file; };
+    return th_s("");
+}
+fn th_sh_full(e: ThShellEnv, opt_has: bool, opt: Str,
+              bin_has: bool, bin: Str, file: Str) -> Str {
+    if th_eq(e.plat, th_s("win32")) == false { return file; };
+    let shell: Str = th_sh_windows_path(file);
+    if th_eq(th_sh_dirname(shell), th_s(".")) == false {
+        if shell.len > 0 && str_byte(shell, 0) == 47
+            && th_eq(th_sh_name(e.plat, shell), th_s("bash")) {
+            let gb: Str = th_sh_gitbash(e, opt_has, opt,
+                                        bin_has, bin);
+            if gb.len > 0 { return gb; };
+            return shell;
+        };
+        return shell;
+    };
+    if th_eq(th_sh_name(e.plat, shell), th_s("bash")) {
+        let gb: Str = th_sh_gitbash(e, opt_has, opt,
+                                    bin_has, bin);
+        if gb.len > 0 { return gb; };
+        let found: Str = th_sh_which(e, bin_has, bin, shell);
+        if found.len > 0 { return found; };
+        return shell;
+    };
+    let found: Str = th_sh_which(e, bin_has, bin, shell);
+    if found.len > 0 { return found; };
+    return shell;
+}
+fn th_sh_executable(e: ThShellEnv, opt_has: bool, opt: Str,
+                    bin_has: bool, bin: Str,
+                    file: Str) -> Str {
+    let shell: Str = th_sh_full(e, opt_has, opt, bin_has, bin,
+                                 file);
+    if th_sh_rooted(shell) {
+        let idx: i64 = th_sh_file_idx(e, shell);
+        if idx < 0 { return th_s(""); };
+        let real: Str = e.f_real[idx as u64];
+        if th_eq(real, th_s("-")) { return shell; };
+        if th_eq(real, th_s("!")) { return shell; };
+        return real;
+    };
+    return th_sh_which(e, bin_has, bin, shell);
+}
+fn th_sh_dedup(items: Vec<Str>) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(items) {
+        let seen: bool = false;
+        let j: u64 = 0;
+        while j < len(out) {
+            if th_eq(out[j], items[i]) { seen = true; };
+            j = j + 1;
+        }
+        if seen == false { th_push_str(&out, items[i]); };
+        i = i + 1;
+    }
+    return out;
+}
+fn th_sh_win(e: ThShellEnv, opt_has: bool, opt: Str,
+             bin_has: bool, bin: Str) -> Vec<Str> {
+    let cands: Vec<Str> = Vec::new();
+    let pwsh: Str = th_sh_which(e, bin_has, bin, th_s("pwsh"));
+    if pwsh.len > 0 { th_push_str(&cands, pwsh); };
+    let pshell: Str = th_sh_which(e, bin_has, bin,
+                                  th_s("powershell"));
+    if pshell.len > 0 { th_push_str(&cands, pshell); };
+    let gb: Str = th_sh_gitbash(e, opt_has, opt, bin_has, bin);
+    if gb.len > 0 { th_push_str(&cands, gb); };
+    let comspec: Str = th_sh_getenv(e, th_s("COMSPEC"));
+    if comspec.len == 0 { comspec = th_s("cmd.exe"); };
+    th_push_str(&cands, comspec);
+    let mapped: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(cands) {
+        th_push_str(&mapped, th_sh_full(e, opt_has, opt,
+                                        bin_has, bin, cands[i]));
+        i = i + 1;
+    }
+    return th_sh_dedup(mapped);
+}
+fn th_sh_unix_shells(e: ThShellEnv) -> Vec<Str> {
+    if e.etc.len == 0 {
+        let out: Vec<Str> = Vec::new();
+        th_push_str(&out, th_s("/bin/bash"));
+        th_push_str(&out, th_s("/bin/zsh"));
+        th_push_str(&out, th_s("/bin/sh"));
+        return out;
+    };
+    let lines: Vec<Str> = th_sb_split_char(
+        e.etc, 10);
+    let kept: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(lines) {
+        let line: Str = lines[i];
+        let trimmed: Str = th_trim_ws(line);
+        let comment: bool = line.len > 0
+            && str_byte(line, 0) == 35;
+        if trimmed.len > 0 && comment == false {
+            th_push_str(&kept, line);
+        };
+        i = i + 1;
+    }
+    return th_sh_dedup(kept);
+}
+fn th_sh_fallback(e: ThShellEnv, bin_has: bool,
+                  bin: Str) -> Str {
+    if th_eq(e.plat, th_s("darwin")) {
+        return th_s("/bin/zsh");
+    };
+    let bash: Str = th_sh_which(e, bin_has, bin, th_s("bash"));
+    if bash.len > 0 { return bash; };
+    return th_s("/bin/sh");
+}
+fn th_sh_select(e: ThShellEnv, opt_has: bool, opt: Str,
+                bin_has: bool, bin: Str, compat_only: bool,
+                file_has: bool, file: Str) -> Str {
+    if file_has {
+        let blocked: bool = compat_only
+            && th_sh_compatible(e.plat, file) == false;
+        if blocked == false {
+            let found: Str = th_sh_executable(
+                e, opt_has, opt, bin_has, bin, file);
+            if found.len > 0 { return found; };
+        };
+    };
+    if th_eq(e.plat, th_s("win32")) {
+        let win: Vec<Str> = th_sh_win(e, opt_has, opt,
+                                      bin_has, bin);
+        return win[0];
+    };
+    return th_sh_fallback(e, bin_has, bin);
+}
+fn th_sh_environment(e: ThShellEnv, bin_has: bool, bin: Str,
+                     compat_only: bool) -> Str {
+    let shell: Str = th_sh_getenv(e, th_s("SHELL"));
+    return th_sh_select(e, false, th_s(""), bin_has, bin,
+                        compat_only, shell.len > 0, shell);
+}
+struct ThShellCache {
+    cfg_bin_has: i64, cfg_bin: Str, cfg_has: i64, cfg_val: Str,
+    cmp_bin_has: i64, cmp_bin: Str, cmp_has: i64, cmp_val: Str
+}
+fn th_sh_cache_new() -> ThShellCache {
+    return ThShellCache {
+        cfg_bin_has: 0, cfg_bin: th_s(""), cfg_has: 0,
+        cfg_val: th_s(""), cmp_bin_has: 0, cmp_bin: th_s(""),
+        cmp_has: 0, cmp_val: th_s("") };
+}
+// priority: 0 Config, 1 Compat.
+fn th_sh_resolve(e: ThShellEnv, cache: &ThShellCache,
+                 opt_has: bool, opt: Str, bin_has: bool,
+                 bin: Str, priority: i64, shell_has: bool,
+                 shell: Str) -> Str {
+    let compat_only: bool = priority == 1;
+    if shell_has {
+        return th_sh_select(e, opt_has, opt, bin_has, bin,
+                            compat_only, true, shell);
+    };
+    if opt_has {
+        let env_shell: Str = th_sh_getenv(e, th_s("SHELL"));
+        return th_sh_select(e, opt_has, opt, bin_has, bin,
+                            compat_only, env_shell.len > 0,
+                            env_shell);
+    };
+    let hit: bool = false;
+    let cached: Str = th_s("");
+    if priority == 1 {
+        if cache.cmp_has == 1
+            && ((bin_has == false && cache.cmp_bin_has == 0)
+                || (bin_has && cache.cmp_bin_has == 1
+                    && th_eq(cache.cmp_bin, bin))) {
+            hit = true; cached = cache.cmp_val;
+        };
+    } else {
+        if cache.cfg_has == 1
+            && ((bin_has == false && cache.cfg_bin_has == 0)
+                || (bin_has && cache.cfg_bin_has == 1
+                    && th_eq(cache.cfg_bin, bin))) {
+            hit = true; cached = cache.cfg_val;
+        };
+    };
+    if hit { return cached; };
+    let value: Str = th_sh_environment(e, bin_has, bin,
+                                       compat_only);
+    if priority == 1 {
+        cache.cmp_has = 1;
+        cache.cmp_bin_has = 0;
+        if bin_has { cache.cmp_bin_has = 1; };
+        cache.cmp_bin = bin;
+        cache.cmp_val = value;
+    } else {
+        cache.cfg_has = 1;
+        cache.cfg_bin_has = 0;
+        if bin_has { cache.cfg_bin_has = 1; };
+        cache.cfg_bin = bin;
+        cache.cfg_val = value;
+    };
+    return value;
+}
+fn th_sh_info(e: ThShellEnv, opt_has: bool, opt: Str,
+              bin_has: bool, bin: Str, file: Str) -> Str {
+    let item: Str = th_sh_full(e, opt_has, opt, bin_has, bin,
+                               file);
+    let n: Str = th_sh_name(e.plat, item);
+    let shown: Str = item;
+    let exe: Str = th_sh_executable(e, opt_has, opt, bin_has,
+                                    bin, n);
+    if exe.len > 0 { shown = n; };
+    let acc: Str = th_s("false");
+    if th_sh_compatible(e.plat, item) { acc = th_s("true"); };
+    return th_cat(item, th_cat(th_s("|"),
+        th_cat(shown, th_cat(th_s("|"), acc))));
+}
+fn th_sh_list(e: ThShellEnv, opt_has: bool, opt: Str,
+              bin_has: bool, bin: Str) -> Str {
+    let shells: Vec<Str> = Vec::new();
+    if th_eq(e.plat, th_s("win32")) {
+        shells = th_sh_win(e, opt_has, opt, bin_has, bin);
+    } else {
+        shells = th_sh_unix_shells(e);
+    };
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < len(shells) {
+        let exe: Str = th_sh_executable(e, opt_has, opt,
+                                        bin_has, bin,
+                                        shells[i]);
+        if exe.len > 0 {
+            if out.len > 0 { out = th_cat(out, th_s(";")); };
+            out = th_cat(out, th_sh_info(e, opt_has, opt,
+                                         bin_has, bin,
+                                         shells[i]));
+        };
+        i = i + 1;
+    }
+    return out;
+}
+struct ThShellSvc {
+    shell_has: i64, shell: Str,
+    t_has: Vec<i64>, t_val: Vec<Str>,
+    bin_has: i64, bin: Str, opt_has: i64, opt: Str,
+    updated: i64
+}
+fn th_sh_svc_new(bin_has: bool, bin: Str, opt_has: bool,
+                 opt: Str) -> ThShellSvc {
+    let svc: ThShellSvc = ThShellSvc {
+        shell_has: 0, shell: th_s(""), t_has: Vec::new(),
+        t_val: Vec::new(), bin_has: 0, bin: bin,
+        opt_has: 0, opt: opt, updated: 0 };
+    if bin_has { svc.bin_has = 1; };
+    if opt_has { svc.opt_has = 1; };
+    return svc;
+}
+fn th_sh_svc_reload(svc: &ThShellSvc) {
+    let before_has: i64 = svc.shell_has;
+    let before: Str = svc.shell;
+    let editor_has: i64 = 0;
+    let editor: Str = th_s("");
+    let i: u64 = 0;
+    while i < len(svc.t_has) {
+        if svc.t_has[i] == 1 {
+            editor_has = 1;
+            editor = svc.t_val[i];
+        };
+        i = i + 1;
+    }
+    svc.shell_has = editor_has;
+    svc.shell = editor;
+    let changed: bool = before_has != editor_has
+        || (before_has == 1 && th_eq(before, editor) == false);
+    if changed { svc.updated = svc.updated + 1; };
+}
+fn th_sh_svc_transform(svc: &ThShellSvc, has: bool, val: Str) {
+    if has { th_push_i64(&svc.t_has, 1); }
+    else { th_push_i64(&svc.t_has, 0); };
+    th_push_str(&svc.t_val, val);
+    th_sh_svc_reload(svc);
+}
+fn th_sh_svc_render(svc: &ThShellSvc) -> Str {
+    let shell: Str = th_s("none");
+    if svc.shell_has == 1 { shell = svc.shell; };
+    return th_cat(shell, th_cat(th_s("|"),
+        str_from_string(format("{}", svc.updated))));
+}
+// ops: t:<val> transform set, t:- noop, r reload,
+// c resolve config, k resolve compat, l list, s render.
+fn th_sh_svc_scenario(spec: Str, opt: Str, bin: Str,
+                      ops: Str) -> Str {
+    let env: ThShellEnv = th_sh_env(spec);
+    let svc: ThShellSvc = th_sh_svc_new(
+        th_eq(bin, th_s("-")) == false, bin,
+        th_eq(opt, th_s("-")) == false, opt);
+    let cache: ThShellCache = th_sh_cache_new();
+    let out: Str = th_s("");
+    let parts: Vec<Str> = th_sb_split_char(ops, 59);
+    let i: u64 = 0;
+    while i < len(parts) {
+        let op: Str = parts[i];
+        let res: Str = th_s("");
+        if th_eq(op, th_s("r")) {
+            th_sh_svc_reload(&svc);
+            res = th_sh_svc_render(&svc);
+        } else if th_eq(op, th_s("s")) {
+            res = th_sh_svc_render(&svc);
+        } else if th_eq(op, th_s("c")) || th_eq(op, th_s("k")) {
+            let priority: i64 = 0;
+            if th_eq(op, th_s("k")) { priority = 1; };
+            res = th_sh_resolve(
+                env, &cache, svc.opt_has == 1, svc.opt,
+                svc.bin_has == 1, svc.bin, priority,
+                svc.shell_has == 1, svc.shell);
+        } else if th_eq(op, th_s("l")) {
+            res = th_sh_list(env, svc.opt_has == 1, svc.opt,
+                             svc.bin_has == 1, svc.bin);
+        } else {
+            let val: Str = str_sub(op, 2, op.len - 2);
+            if th_eq(val, th_s("-")) {
+                th_sh_svc_transform(&svc, false, th_s(""));
+            } else {
+                th_sh_svc_transform(&svc, true, val);
+            };
+            res = th_sh_svc_render(&svc);
+        };
+        if out.len > 0 { out = th_cat(out, th_s(";")); };
+        out = th_cat(out, res);
+        i = i + 1;
+    }
+    return out;
+}
+// ops: c:<shell|-> resolve config, k:<shell|-> compat, x reset.
+fn th_sh_cache_scenario(spec: Str, opt: Str, bin: Str,
+                        ops: Str) -> Str {
+    let env: ThShellEnv = th_sh_env(spec);
+    let cache: ThShellCache = th_sh_cache_new();
+    let out: Str = th_s("");
+    let parts: Vec<Str> = th_sb_split_char(ops, 59);
+    let i: u64 = 0;
+    while i < len(parts) {
+        let op: Str = parts[i];
+        let res: Str = th_s("");
+        if th_eq(op, th_s("x")) {
+            cache.cfg_has = 0;
+            cache.cmp_has = 0;
+            res = th_s("reset");
+        } else {
+            let priority: i64 = 0;
+            if str_byte(op, 0) == 107 { priority = 1; };
+            let val: Str = str_sub(op, 2, op.len - 2);
+            res = th_sh_resolve(
+                env, &cache,
+                th_eq(opt, th_s("-")) == false, opt,
+                th_eq(bin, th_s("-")) == false, bin, priority,
+                th_eq(val, th_s("-")) == false, val);
+        };
+        if out.len > 0 { out = th_cat(out, th_s(";")); };
+        out = th_cat(out, res);
+        i = i + 1;
+    }
+    return out;
+}
+
+// ---- verbosity ----
+fn th_vb_openai_model_id(package: Str, model_id: Str) -> Str {
+    let id: Str = th_lower_ascii(model_id);
+    if th_eq(package, th_s("@opencode/ai/providers/openai"))
+        || th_eq(package,
+                 th_s("@opencode/ai/providers/openai/responses"))
+        || th_eq(package, th_s("@opencode/ai/providers/azure"))
+        || th_eq(package,
+                 th_s("@opencode/ai/providers/azure/responses")) {
+        return id;
+    };
+    if th_eq(package, th_s(
+            "@opencode/ai/providers/amazon-bedrock/mantle/responses"))
+        && id.len >= 7
+        && th_eq(str_sub(id, 0, 7), th_s("openai.")) {
+        return str_sub(id, 7, id.len - 7);
+    };
+    if (th_eq(package, th_s(
+            "@opencode/ai/providers/cloudflare-ai-gateway"))
+        || th_eq(package, th_s(
+            "@opencode/ai/providers/vercel-ai-gateway"))
+        || th_eq(package, th_s("aisdk:@ai-sdk/gateway")))
+        && id.len >= 7
+        && th_eq(str_sub(id, 0, 7), th_s("openai/")) {
+        return str_sub(id, 7, id.len - 7);
+    };
+    return th_s("");
+}
+fn th_vb_supports(id: Str) -> bool {
+    if th_contains(id, th_s("gpt-6")) { return true; };
+    if th_contains(id, th_s("-chat"))
+        || th_contains(id, th_s("-image")) { return false; };
+    let len: i64 = id.len as i64;
+    let i: i64 = 0;
+    while i + 5 <= len {
+        let boundary_before: bool = i == 0
+            || str_byte(id, (i - 1) as u64) == 47
+            || str_byte(id, (i - 1) as u64) == 46;
+        if th_eq(str_sub(id, i as u64, 5), th_s("gpt-5"))
+            && boundary_before {
+            let rest: i64 = i + 5;
+            if rest + 2 <= len
+                && str_byte(id, rest as u64) == 46
+                && str_byte(id, (rest + 1) as u64) >= 49
+                && str_byte(id, (rest + 1) as u64) <= 54 {
+                let after: i64 = rest + 2;
+                if after >= len
+                    || str_byte(id, after as u64) == 46
+                    || str_byte(id, after as u64) == 58
+                    || str_byte(id, after as u64) == 45 {
+                    return true;
+                };
+            };
+            if rest >= len { return true; };
+            if rest + 5 <= len
+                && (th_eq(str_sub(id, rest as u64, 5),
+                          th_s("-mini"))
+                    || th_eq(str_sub(id, rest as u64, 5),
+                             th_s("-nano"))) {
+                let after: i64 = rest + 5;
+                if after >= len
+                    || str_byte(id, after as u64) == 46
+                    || str_byte(id, after as u64) == 58
+                    || str_byte(id, after as u64) == 45 {
+                    return true;
+                };
+            };
+        };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_vb_default(package: Str, model_id: Str, options: i64,
+                 settings: i64, variant: i64) -> Str {
+    if options == 1 { return th_s(""); };
+    let id: Str = th_vb_openai_model_id(package, model_id);
+    if id.len == 0 { return th_s(""); };
+    if th_vb_supports(id) == false { return th_s(""); };
+    if settings == 1 { return th_s(""); };
+    if variant == 1 { return th_s(""); };
+    return th_s("low");
+}
