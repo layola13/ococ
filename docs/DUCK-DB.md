@@ -2020,3 +2020,88 @@ phase25 单行冷更新总耗时约 0.73s（物化整表），本
   syscall/解析主导，mmap 未做）、overlay 非空时 lookup
   仍全量建哈希缓存、批帧 replay 随帧数累积、领域层
   调用点尚未改走键控/元数据 API。
+
+## 第三十阶段（2026-12-23，同库互读评估：原生 sqlite 只读读者 + SQL dump 导出）
+
+### 方案与落地子集
+
+- 新增 `lib/sqlite_file.ml` 原生解析 sqlite 文件格式
+  （不经 sqlite3 CLI 子进程、无新依赖）：`read_schema`/
+  `read_tables` 读 schema，`scan_table` 全表扫描，
+  `import_to_duck` 导入 duck 并返回 imported/skipped
+  报告，`dump_sql` 把 duck 导出为 sqlite 可载入的
+  SQL dump。`Duck_db.table_names` 供 dump 枚举表。
+  本阶段只落读者/导入/导出 API 与差分证据，未切换
+  duck_backend 现有存量导入路径（仍走 sqlite CLI
+  只读导入），接线另议。
+- 能读：普通 rowid 表（内/叶表 btree 多层）、record
+  全部 serial type（NULL/整数各宽/FLOAT/TEXT/BLOB）、
+  overflow 页链、freelist 页忽略（已删行不读）、WAL
+  sidecar 重放（salt+累积校验和+commit 帧规则，撕裂
+  尾停在最后 commit，头字段取 WAL 覆盖的 page1）、
+  UTF-8 编码、INTEGER PRIMARY KEY rowid 别名、
+  ALTER ADD COLUMN 字面量 DEFAULT 回填、STORED
+  生成列（值在 record 内）、FTS5 影子表（普通表）。
+- 不能读（明记、报错或进 skipped 报告，绝不静默
+  误读）：UTF-16le/be 编码（整文件拒绝）、WITHOUT
+  ROWID 表、虚拟表本体（含 FTS5 本体）、VIRTUAL
+  生成列值（扫为 NULL 并在 table_info 标记）、表达式
+  DEFAULT（回填 NULL）、索引 btree（schema 里列出
+  但不扫描，读路径是全表扫描）、加密/SQLCipher、
+  rollback journal 热恢复（-journal 存在即拒绝，
+  主文件可能在事务中途）、sqlite 内部表
+  （sqlite_sequence 等跳过并报告）。
+- 导入转换界：NULL/INTEGER/TEXT/BLOB 直映射（BLOB
+  字节成 duck Text 字节）；FLOAT 无 duck 格，含
+  float 的表整表跳过并在报告点名；duck 界
+  （40 表/40 列/262144 行/1MiB 格）超界诚实报错。
+- 导出界：dump 为无类型列 CREATE TABLE + INSERT，
+  合法 UTF-8 文本 CAST(x'hex' AS TEXT)、非法 UTF-8
+  字节用 blob 字面量保字节（typeof 变 blob）；duck
+  声明索引不导出。这是文件级互读（sqlite 文件 ->
+  duck、duck -> SQL dump -> sqlite），不是同文件
+  双向读写，不声称满足 lion 同库互读合并门槛；
+  差分证据齐的范围只到上述子集。
+
+### 差分验证
+
+- fixture 由 Python sqlite3（系统 3.45.1）合成生成
+  并内嵌 phase30 测试（basic/overflow/freelist/gen/
+  unsupported/utf16/WAL 对）：嵌入前逐格差分
+  （MD5+长度）与 Python 真值一致（basic 60+60+5 行、
+  overflow、freelist 50 行、WAL 30 行仅在 sidecar）；
+  生成列一处口径差明记（Python table_info 不列生成
+  列，读者列全列且 VIRTUAL 为 NULL）。
+- defgraph large sqlite 全量导入差分：defs 32000、
+  sections 32000、edges 130000 行导入，sections data
+  长度和 98,137,243 与 Python 一致，耗时 1.25s。
+- dump 回环差分：basic/overflow 导入 duck 再 dump，
+  Python sqlite3 executescript 载入后逐表逐行字节
+  一致（含 blob/非法 UTF-8 字节）。
+
+### 测试与读数
+
+- lib + bin/main.exe 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase30 24/24 ok：schema/别名/
+  默认回填/极值、overflow 重组、freelist、生成列、
+  WITHOUT ROWID/虚拟表报错、导入 skipped 报告、
+  UTF-16 拒绝、WAL 重放、导入 duck 存取回环、
+  dump 形状、坏 magic/截断/journal 拒绝。
+- duck 测试合计 1298 ok/0 fail（phase29 后基线
+  1274 + 本阶段 24）：独立 15 个 536 + phase19-30
+  762。显式 sqlite 子集 10/10；隔离 HOME 默认运行
+  session list rc=0 不建 sqlite 文件。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛未满足：原生读者只覆盖上述
+  子集且未接线存量导入；duck -> sqlite 只有 SQL
+  dump，无原生 sqlite 文件写者；WITHOUT ROWID/
+  虚拟表/UTF-16/FLOAT 导入仍缺。真实 opencode.db
+  全表导入差分未验（只验合成 fixture 与 defgraph
+  large），FTS 同序未验。
+- sqlite3 CLI 子进程：显式 sqlite 后端、v1 导入、
+  存量导入现路径仍依赖；读者接线后可去存量导入
+  一处。
+- 冷查剩余项同 phase29（全行冷查慢 sqlite 约一成、
+  overlay 全量哈希缓存、批帧 replay 累积）。

@@ -4310,6 +4310,10 @@ let table_columns db name =
   | None -> None
   | Some t -> Some t.columns
 
+(* Phase 30: table names in creation order (SQL dump
+   export in Sqlite_file). *)
+let table_names db = List.map (fun t -> t.name) db.tables
+
 let table_row_count db name =
   match find_table db name with None -> 0 | Some t -> t.row_count
 
