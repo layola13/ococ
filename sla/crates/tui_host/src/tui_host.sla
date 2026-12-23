@@ -910,3 +910,395 @@ fn th_drive_event(d: &ThDrive, event: i64, flag: bool) -> i64 {
     };
     return 0;
 }
+
+// ---------- real fs walk wiring (tui_wiring file_candidates) ----------
+// Recursive walk over th_readdir/th_stat_kind. Values only:
+// directories carry the trailing slash exactly like the
+// original display/value, so is_directory is recoverable.
+// elapsed_ms is injected (monotonic clock extern missing):
+// the entry assembly refreshes it from the clock once landed;
+// until then the deadline gate uses the supplied snapshot.
+// Original gates, exact: walk entry count<cap, depth<=8,
+// not expired; per entry count<cap, not skipped, and the
+// deadline is re-checked only when count land 63 == 0.
+fn th_str_cmp(a: Str, b: Str) -> i64 {
+    let n: u64 = a.len;
+    if b.len < n { n = b.len; };
+    let i: u64 = 0;
+    while i < n {
+        let x: i64 = str_byte(a, i);
+        let y: i64 = str_byte(b, i);
+        if x < y { return 0 - 1; };
+        if x > y { return 1; };
+        i = i + 1;
+    }
+    if a.len < b.len { return 0 - 1; };
+    if a.len > b.len { return 1; };
+    return 0;
+}
+
+// Array.sort String.compare equivalent (insertion sort;
+// per-directory entry counts are small, cap bounds output).
+fn th_sort_strs(v: &Vec<Str>) {
+    let i: u64 = 1;
+    while i < len(v) {
+        let key: Str = v[i];
+        let j: u64 = i;
+        while j > 0 && th_str_cmp(v[j - 1], key) > 0 {
+            v[j] = v[j - 1];
+            j = j - 1;
+        }
+        v[j] = key;
+        i = i + 1;
+    }
+}
+
+fn th_walk_join(rel: Str, entry: Str) -> Str {
+    if rel.len == 0 { return entry; };
+    return th_cat(th_cat(rel, th_s("/")), entry);
+}
+
+fn th_candidate_value(prefix: Str, rel: Str, is_dir: bool) -> Str {
+    let out: Str = th_cat(prefix, rel);
+    if is_dir { out = th_cat(out, th_s("/")); };
+    return out;
+}
+
+struct ThWalk {
+    count: i64,
+    cap: i64,
+    elapsed_ms: i64,
+}
+
+fn th_walk_entry_allowed(w: ThWalk, name: Str) -> bool {
+    if w.count >= w.cap { return false; };
+    if th_walk_skip(name) { return false; };
+    if w.count & 63 == 0 && w.elapsed_ms > 2000 { return false; };
+    return true;
+}
+
+fn th_walk_into(out: &Vec<Str>, w: &ThWalk, directory: Str, prefix: Str, depth: i64, rel: Str) {
+    if w.count >= w.cap { return; };
+    if depth > 8 { return; };
+    if w.elapsed_ms > 2000 { return; };
+    let absolute: Str = directory;
+    if rel.len > 0 { absolute = th_cat(th_cat(directory, th_s("/")), rel); };
+    let entries_opt: Option<Vec<Str>> = th_readdir(absolute);
+    let entries: Vec<Str> = Vec::new();
+    let have_entries: bool = false;
+    match entries_opt {
+        Option::Some(v) => { entries = v; have_entries = true; },
+        Option::None => {},
+    };
+    if have_entries == false { return; };
+    th_sort_strs(&entries);
+    let i: u64 = 0;
+    while i < len(entries) {
+        let entry: Str = entries[i];
+        if th_walk_entry_allowed(*w, entry) {
+            let child_rel: Str = th_walk_join(rel, entry);
+            let path: Str = th_cat(th_cat(directory, th_s("/")), child_rel);
+            let is_dir: bool = th_stat_kind(path) == 2;
+            w.count = w.count + 1;
+            th_push_str(out, th_candidate_value(prefix, child_rel, is_dir));
+            if is_dir {
+                th_walk_into(out, w, directory, prefix, depth + 1, child_rel);
+            };
+        };
+        i = i + 1;
+    }
+}
+
+fn th_file_candidates(directory: Str, cap: i64, prefix: Str, elapsed_ms: i64) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let w: ThWalk = ThWalk { count: 0, cap: cap, elapsed_ms: elapsed_ms };
+    th_walk_into(&out, &w, directory, prefix, 0, th_s(""));
+    return out;
+}
+
+// ---------- kitty key decode (tui_notty parse_kitty_csi) ----------
+// Pure core of the incremental decoder: kitty CSI forms are
+// extracted here, everything else feeds the legacy filter
+// (notty Unescape equivalent) unchanged at assembly time.
+// Mod mask: 1 shift, 2 meta (alt/super/hyper/meta all fold to
+// meta), 4 ctrl. Wire mods = 1 + bitmask (shift1 alt2 ctrl4
+// super8 hyper16 meta32).
+// Key kinds: 0 none (let legacy handle), 1 ascii (code=byte),
+// 2 uchar (code=codepoint), 3 escape, 4 enter, 5 tab,
+// 6 backspace, 7 insert, 8 delete, 9 arrow (code 0 up 1 down
+// 2 right 3 left), 10 page (0 up 1 down), 11 home, 12 end,
+// 13 function (code=n), 14 release sentinel (caller drops).
+struct ThKey {
+    kind: i64,
+    code: i64,
+    mods: i64,
+}
+
+fn th_key_none() -> ThKey { return ThKey { kind: 0, code: 0, mods: 0 }; }
+fn th_key(kind: i64, code: i64, mods: i64) -> ThKey {
+    return ThKey { kind: kind, code: code, mods: mods };
+}
+
+fn th_kitty_mods(wire: i64) -> i64 {
+    let bits: i64 = wire - 1;
+    if bits < 0 { bits = 0; };
+    let mods: i64 = 0;
+    if bits & 1 != 0 { mods = mods + 1; };
+    if bits & 2 != 0 { mods = mods + 2; };
+    if bits & 4 != 0 { mods = mods + 4; };
+    if bits & 56 != 0 && mods & 2 == 0 { mods = mods + 2; };
+    return mods;
+}
+
+fn th_kitty_key_event(codepoint: i64, wire_mods: i64) -> ThKey {
+    let mods: i64 = th_kitty_mods(wire_mods);
+    if codepoint == 27 { return th_key(3, 0, mods); };
+    if codepoint == 13 {
+        if mods == 0 { return th_key(1, 77, 4); };
+        return th_key(4, 0, mods);
+    };
+    if codepoint == 9 { return th_key(5, 0, mods); };
+    if codepoint == 127 { return th_key(6, 0, mods); };
+    if codepoint == 57399 { return th_key(1, 48, mods); };
+    if codepoint >= 57400 && codepoint <= 57408 {
+        return th_key(1, 49 + codepoint - 57400, mods);
+    };
+    if codepoint == 57409 { return th_key(1, 46, mods); };
+    if codepoint == 57410 { return th_key(1, 47, mods); };
+    if codepoint == 57411 { return th_key(1, 42, mods); };
+    if codepoint == 57412 { return th_key(1, 45, mods); };
+    if codepoint == 57413 { return th_key(1, 43, mods); };
+    if codepoint == 57414 {
+        if mods == 0 { return th_key(1, 77, 4); };
+        return th_key(4, 0, mods);
+    };
+    if codepoint == 57415 { return th_key(1, 61, mods); };
+    if codepoint == 57416 { return th_key(1, 44, mods); };
+    if codepoint == 57344 { return th_key(3, 0, mods); };
+    if codepoint == 57345 { return th_key(4, 0, mods); };
+    if codepoint == 57346 { return th_key(5, 0, mods); };
+    if codepoint == 57347 { return th_key(6, 0, mods); };
+    if codepoint == 57348 { return th_key(7, 0, mods); };
+    if codepoint == 57349 { return th_key(8, 0, mods); };
+    if codepoint == 57350 { return th_key(9, 3, mods); };
+    if codepoint == 57351 { return th_key(9, 2, mods); };
+    if codepoint == 57352 { return th_key(9, 0, mods); };
+    if codepoint == 57353 { return th_key(9, 1, mods); };
+    if codepoint == 57354 { return th_key(10, 0, mods); };
+    if codepoint == 57355 { return th_key(10, 1, mods); };
+    if codepoint == 57356 { return th_key(11, 0, mods); };
+    if codepoint == 57357 { return th_key(12, 0, mods); };
+    if codepoint >= 57364 && codepoint <= 57398 {
+        return th_key(13, codepoint - 57363, mods);
+    };
+    if codepoint >= 32 && codepoint < 127 {
+        if mods & 4 != 0 {
+            let c: i64 = codepoint;
+            if c >= 97 && c <= 122 { c = c - 32; };
+            return th_key(1, c, mods);
+        };
+        return th_key(1, codepoint, mods & 6);
+    };
+    if codepoint > 127 && codepoint <= 1114111
+        && (codepoint < 55296 || codepoint > 57343) {
+        return th_key(2, codepoint, mods);
+    };
+    return th_key_none();
+}
+
+// CSI body field access: fields split ';', subfields ':',
+// empty part = 0, unparseable = -1, missing = 0. Decimal
+// subset of int_of_string (terminals send decimal).
+fn th_csi_part(body: Str, index: i64, sub: i64) -> i64 {
+    let field: i64 = 0;
+    let part: i64 = 0;
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i <= body.len {
+        let at_end: bool = i == body.len;
+        let b: i64 = 0;
+        if at_end == false { b = str_byte(body, i); };
+        if at_end || b == 59 || b == 58 {
+            if field == index && part == sub {
+                if i == start { return 0; };
+                return th_env_int(str_sub(body, start, i - start), 0 - 1);
+            };
+            if b == 59 { field = field + 1; part = 0; };
+            if b == 58 { part = part + 1; };
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn th_csi_has_colon(body: Str) -> bool {
+    let i: u64 = 0;
+    while i < body.len {
+        if str_byte(body, i) == 58 { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn th_tilde_key(n: i64, mods: i64) -> ThKey {
+    if n == 2 { return th_key(7, 0, mods); };
+    if n == 3 { return th_key(8, 0, mods); };
+    if n == 5 { return th_key(10, 0, mods); };
+    if n == 6 { return th_key(10, 1, mods); };
+    if n == 7 { return th_key(11, 0, mods); };
+    if n == 8 { return th_key(12, 0, mods); };
+    if n == 11 { return th_key(13, 1, mods); };
+    if n == 12 { return th_key(13, 2, mods); };
+    if n == 13 { return th_key(13, 3, mods); };
+    if n == 14 { return th_key(13, 4, mods); };
+    if n == 15 { return th_key(13, 5, mods); };
+    if n == 17 { return th_key(13, 6, mods); };
+    if n == 18 { return th_key(13, 7, mods); };
+    if n == 19 { return th_key(13, 8, mods); };
+    if n == 20 { return th_key(13, 9, mods); };
+    if n == 21 { return th_key(13, 10, mods); };
+    if n == 23 { return th_key(13, 11, mods); };
+    if n == 24 { return th_key(13, 12, mods); };
+    return th_key_none();
+}
+
+fn th_letter_key(final: i64, mods: i64) -> ThKey {
+    if final == 65 { return th_key(9, 0, mods); };
+    if final == 66 { return th_key(9, 1, mods); };
+    if final == 67 { return th_key(9, 2, mods); };
+    if final == 68 { return th_key(9, 3, mods); };
+    if final == 70 { return th_key(12, 0, mods); };
+    if final == 72 { return th_key(11, 0, mods); };
+    if final == 80 { return th_key(13, 1, mods); };
+    if final == 81 { return th_key(13, 2, mods); };
+    if final == 82 { return th_key(13, 3, mods); };
+    if final == 83 { return th_key(13, 4, mods); };
+    if final == 90 {
+        let m: i64 = mods;
+        if m & 1 == 0 { m = m + 1; };
+        return th_key(5, 0, m);
+    };
+    return th_key_none();
+}
+
+fn th_is_letter_final(final: i64) -> bool {
+    if final == 65 || final == 66 || final == 67 || final == 68 { return true; };
+    if final == 69 || final == 70 || final == 72 { return true; };
+    if final == 80 || final == 81 || final == 82 || final == 83 { return true; };
+    return final == 90;
+}
+
+// final = final byte code (u=117, ~=126, A=65 ...).
+fn th_parse_kitty_csi(body: Str, final: i64) -> ThKey {
+    if th_csi_part(body, 1, 1) == 3 { return th_key(14, 0, 0); };
+    if final == 117 {
+        let codepoint: i64 = th_csi_part(body, 0, 0);
+        let wire: i64 = th_csi_part(body, 1, 0);
+        if wire == 0 { wire = 1; };
+        let shifted: i64 = th_csi_part(body, 0, 1);
+        if shifted > 0 && codepoint >= 32 && codepoint < 127 {
+            codepoint = shifted;
+        };
+        return th_kitty_key_event(codepoint, wire);
+    };
+    if th_is_letter_final(final)
+        && (th_csi_has_colon(body) || th_csi_part(body, 0, 0) == 1) {
+        let wire: i64 = th_csi_part(body, 1, 0);
+        if wire == 0 { wire = 1; };
+        return th_letter_key(final, th_kitty_mods(wire));
+    };
+    if final == 126 && th_csi_has_colon(body) {
+        let wire: i64 = th_csi_part(body, 1, 0);
+        if wire == 0 { wire = 1; };
+        return th_tilde_key(th_csi_part(body, 0, 0), th_kitty_mods(wire));
+    };
+    return th_key_none();
+}
+
+// Caps-reply consume classification (decoder_feed): these CSI
+// forms are terminal replies, never key input.
+// 0 not caps, 1 focus-in, 2 focus-out, 3 DA1 (?c),
+// 4 kitty flags (?..u), 5 color scheme (?997;ps n),
+// 6 DECRPM (?mode;ps $y), 7 other ? reply noted answered
+// only via $y/997 shapes -- other ? forms fall through.
+fn th_caps_reply_kind(body: Str, final: i64) -> i64 {
+    if body.len == 0 && final == 73 { return 1; };
+    if body.len == 0 && final == 79 { return 2; };
+    if body.len == 0 { return 0; };
+    if str_byte(body, 0) != 63 { return 0; };
+    if final == 99 { return 3; };
+    if final == 117 { return 4; };
+    if final == 110 {
+        if th_csi_part(str_sub(body, 1, body.len - 1), 0, 0) == 997 {
+            return 5;
+        };
+        return 0;
+    };
+    if final == 121 && body.len > 1 && str_byte(body, body.len - 1) == 36 {
+        return 6;
+    };
+    return 0;
+}
+
+// SGR mouse hover: CSI <button;x;y M/m with motion bit set,
+// no button held, not wheel. Coordinates are 0-based out.
+struct ThHover {
+    is_hover: bool,
+    x: i64,
+    y: i64,
+}
+
+fn th_sgr_hover(body: Str, final: i64) -> ThHover {
+    let no: ThHover = ThHover { is_hover: false, x: 0, y: 0 };
+    if body.len == 0 || str_byte(body, 0) != 60 { return no; };
+    if final != 77 && final != 109 { return no; };
+    let rest: Str = str_sub(body, 1, body.len - 1);
+    let button: i64 = th_csi_part(rest, 0, 0);
+    let x: i64 = th_csi_part(rest, 1, 0);
+    let y: i64 = th_csi_part(rest, 2, 0);
+    if button & 32 != 0 && button & 3 == 3 && button & 64 == 0 {
+        return ThHover { is_hover: true, x: x - 1, y: y - 1 };
+    };
+    return no;
+}
+
+// Unterminated tail held in decoder pending: ESC [ CSI with
+// no final byte, or ESC P / ESC _ string with no ST (ESC \).
+// Returns tail length; 0 = feed everything now. A lone
+// trailing ESC is not held (legacy filter emits Escape).
+fn th_pending_tail_len(text: Str) -> i64 {
+    let n: u64 = text.len;
+    let i: u64 = 0;
+    while i < n {
+        if str_byte(text, i) == 27 && i + 1 < n {
+            let next: i64 = str_byte(text, i + 1);
+            if next == 80 || next == 95 {
+                let j: u64 = i + 2;
+                let stop: u64 = n;
+                while j + 1 < n && stop == n {
+                    if str_byte(text, j) == 27 && str_byte(text, j + 1) == 92 {
+                        stop = j;
+                    } else {
+                        j = j + 1;
+                    };
+                }
+                if stop == n { return (n - i) as i64; };
+                i = stop + 2;
+            } else if next == 91 {
+                let j: u64 = i + 2;
+                while j < n {
+                    let b: i64 = str_byte(text, j);
+                    if b >= 64 && b <= 126 { j = n + 1; } else { j = j + 1; };
+                }
+                if j == n { return (n - i) as i64; };
+                i = i + 1;
+            } else {
+                i = i + 1;
+            };
+        } else {
+            i = i + 1;
+        };
+    }
+    return 0;
+}

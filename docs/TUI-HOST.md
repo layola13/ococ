@@ -119,3 +119,19 @@ once they exist, harness fills it deterministically.
    has been captured from the AJ2 tree (not executed).
    Report to xiaomao for independent rerun; WIP until native
    serial rerun 0-diff.
+
+Walk/key wiring landed meanwhile (pure + real-fs recursion):
+`th_file_candidates` walks over `th_readdir`/`th_stat_kind`
+with exact original gates (cap/depth<=8/skip set, sorted
+entries, dirs trailing `/`, deadline re-checked only when
+count land 63 == 0; elapsed injected until the monotonic
+clock extern lands). Kitty key decode pure core mirrors
+`lib/tui_notty.ml` parse_kitty_csi/kitty_key_event (CSI-u,
+shifted codepoint, release sentinel dropped, letter/tilde
+forms gated on `:`/`1;`, mods fold super/hyper/meta to meta,
+ctrl-letter uppercase, shift filtered for printable), plus
+caps-reply consume classification, SGR hover (motion, no
+button, not wheel), and unterminated CSI/DCS/APC pending-tail
+length for the incremental decoder. Legacy (non-kitty) bytes
+still feed the notty-Unescape equivalent at assembly time;
+stdin read/select remains a missing extern.

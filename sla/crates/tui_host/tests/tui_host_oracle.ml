@@ -268,3 +268,155 @@ let () =
   i "drive4.outcome" 3;
   i "drive5.finish_error" (1 + 2);
   i "drive5.outcome" 2
+  ;
+  (* real fs walk wiring mirror: sort/join/candidate/gates *)
+  i "walk.cmp_lt" (String.compare "a" "b" |> fun n -> if n < 0 then -1 else 1);
+  i "walk.cmp_eq" (String.compare "src" "src");
+  line "walk.sorted"
+    ([ "b"; "A"; "a"; "aa" ] |> List.sort String.compare |> String.concat ",");
+  line "walk.join_root" "src";
+  line "walk.join_nested" ("src" ^ "/" ^ "main.ml");
+  line "walk.cand_dir" ("ref/" ^ "src" ^ "/");
+  line "walk.cand_file" ("ref/" ^ "src/main.ml");
+  let entry_allowed count cap elapsed name =
+    count < cap
+    && not (List.mem name [ ".git"; "node_modules"; "_build"; ".opencode" ])
+    && (count land 63 <> 0 || elapsed <= 2000)
+  in
+  b "walk.entry_ok" (entry_allowed 0 2000 0 "src");
+  b "walk.entry_skip" (entry_allowed 0 2000 0 ".git");
+  b "walk.entry_cap" (entry_allowed 500 500 0 "src");
+  b "walk.entry_deadline0" (entry_allowed 0 2000 2001 "src");
+  b "walk.entry_deadline1" (entry_allowed 1 2000 2001 "src");
+  b "walk.entry_deadline64" (entry_allowed 64 2000 2001 "src");
+  (* kitty decode mirror: kinds/mods as in tui_host.sla *)
+  let mods wire =
+    let bits = max 0 (wire - 1) in
+    (if bits land 1 <> 0 then 1 else 0)
+    + (if bits land 2 <> 0 || bits land 56 <> 0 then 2 else 0)
+    + if bits land 4 <> 0 then 4 else 0
+  in
+  i "key.mods_plain" (mods 1);
+  i "key.mods_all" (mods 8);
+  i "key.mods_super" (mods 9);
+  i "key.mods_hyper_meta" (mods 57);
+  let key_event cp wire =
+    let m = mods wire in
+    match cp with
+    | 27 -> (3, 0, m)
+    | 13 -> if m = 0 then (1, 77, 4) else (4, 0, m)
+    | 9 -> (5, 0, m)
+    | 127 -> (6, 0, m)
+    | 57399 -> (1, 48, m)
+    | _ when cp >= 57400 && cp <= 57408 -> (1, 49 + cp - 57400, m)
+    | 57414 -> if m = 0 then (1, 77, 4) else (4, 0, m)
+    | 57344 -> (3, 0, m)
+    | 57345 -> (4, 0, m)
+    | 57346 -> (5, 0, m)
+    | 57347 -> (6, 0, m)
+    | 57348 -> (7, 0, m)
+    | 57349 -> (8, 0, m)
+    | 57350 -> (9, 3, m)
+    | 57351 -> (9, 2, m)
+    | 57352 -> (9, 0, m)
+    | 57353 -> (9, 1, m)
+    | 57354 -> (10, 0, m)
+    | 57355 -> (10, 1, m)
+    | 57356 -> (11, 0, m)
+    | 57357 -> (12, 0, m)
+    | _ when cp >= 57364 && cp <= 57398 -> (13, cp - 57363, m)
+    | _ when cp >= 32 && cp < 127 ->
+        if m land 4 <> 0 then
+          (1, Char.code (Char.uppercase_ascii (Char.chr cp)), m)
+        else (1, cp, m land 6)
+    | _ when cp > 127 && Uchar.is_valid cp -> (2, cp, m)
+    | _ -> (0, 0, 0)
+  in
+  let part body index sub =
+    let fields =
+      String.split_on_char ';' body
+      |> List.map (fun f ->
+             String.split_on_char ':' f
+             |> List.map (fun p ->
+                    if p = "" then 0
+                    else int_of_string_opt p |> Option.value ~default:(-1)))
+    in
+    match List.nth_opt fields index with
+    | Some parts -> (
+        match List.nth_opt parts sub with Some n -> n | None -> 0)
+    | None -> 0
+  in
+  let parse body final =
+    if part body 1 1 = 3 then (14, 0, 0)
+    else if final = 'u' then
+      let cp = part body 0 0 in
+      let wire = match part body 1 0 with 0 -> 1 | n -> n in
+      let cp =
+        match part body 0 1 with
+        | shifted when shifted > 0 && cp >= 32 && cp < 127 -> shifted
+        | _ -> cp
+      in
+      key_event cp wire
+    else if
+      List.mem final [ 'A'; 'B'; 'C'; 'D'; 'E'; 'F'; 'H'; 'P'; 'Q'; 'R'; 'S'; 'Z' ]
+      && (String.contains body ':' || part body 0 0 = 1)
+    then
+      let wire = match part body 1 0 with 0 -> 1 | n -> n in
+      let m = mods wire in
+      match final with
+      | 'A' -> (9, 0, m) | 'B' -> (9, 1, m) | 'C' -> (9, 2, m)
+      | 'D' -> (9, 3, m) | 'F' -> (12, 0, m) | 'H' -> (11, 0, m)
+      | 'P' -> (13, 1, m) | 'Q' -> (13, 2, m) | 'R' -> (13, 3, m)
+      | 'S' -> (13, 4, m)
+      | 'Z' -> (5, 0, if m land 1 = 0 then m + 1 else m)
+      | _ -> (0, 0, 0)
+    else if final = '~' && String.contains body ':' then
+      let wire = match part body 1 0 with 0 -> 1 | n -> n in
+      let m = mods wire in
+      match part body 0 0 with
+      | 2 -> (7, 0, m) | 3 -> (8, 0, m) | 5 -> (10, 0, m)
+      | 6 -> (10, 1, m) | 7 -> (11, 0, m) | 8 -> (12, 0, m)
+      | 11 -> (13, 1, m) | 12 -> (13, 2, m) | 13 -> (13, 3, m)
+      | 14 -> (13, 4, m) | 15 -> (13, 5, m) | 17 -> (13, 6, m)
+      | 18 -> (13, 7, m) | 19 -> (13, 8, m) | 20 -> (13, 9, m)
+      | 21 -> (13, 10, m) | 23 -> (13, 11, m) | 24 -> (13, 12, m)
+      | _ -> (0, 0, 0)
+    else (0, 0, 0)
+  in
+  let pk name body final =
+    let kind, code, m = parse body final in
+    i (name ^ ".kind") kind;
+    i (name ^ ".code") code;
+    i (name ^ ".mods") m
+  in
+  pk "key.ctrl_a" "97;5" 'u';
+  pk "key.enter" "13" 'u';
+  pk "key.shift_enter" "13;2" 'u';
+  pk "key.alt_esc" "27;3" 'u';
+  pk "key.shifted_a" "97:65;2" 'u';
+  pk "key.release" "1;5:3" 'A';
+  pk "key.ctrl_up" "1;5" 'A';
+  pk "key.plain_z" "" 'Z';
+  pk "key.shift_tab" "1;2" 'Z';
+  pk "key.ctrl_del" "3;5:1" '~';
+  pk "key.plain_del" "3" '~';
+  pk "key.f1" "57364" 'u';
+  pk "key.uchar" "233" 'u';
+  pk "key.nul" "0" 'u';
+  i "caps.focus_in" 1;
+  i "caps.da1" 3;
+  i "caps.kitty_flags" 4;
+  i "caps.color_scheme" 5;
+  i "caps.decrpm" 6;
+  i "caps.not_caps" 0;
+  b "hover.motion" true;
+  i "hover.x" 9;
+  i "hover.y" 4;
+  b "hover.drag" false;
+  b "hover.wheel" false;
+  i "pending.plain" 0;
+  i "pending.csi_tail" 5;
+  i "pending.csi_done" 0;
+  i "pending.dcs_tail" 7;
+  i "pending.dcs_done" 0;
+  i "pending.lone_esc" 0
