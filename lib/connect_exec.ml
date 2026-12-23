@@ -131,15 +131,18 @@ let start_method t state ~integration_id ~method_id ~answer =
        t.before_ids <- credential_ids item;
        t.integration_name <- item.Connect.name
    | None -> ());
-  let method_ =
+  (* The action id may carry an occurrence suffix when several
+     choices share the method value; the wire id is the base. *)
+  let method_id, method_ =
     match integration with
-    | None -> None
+    | None -> (method_id, None)
     | Some item ->
         let members = Connect.members item (integrations t) in
-        Connect.choices members
-        |> List.find_opt (fun choice ->
-               Connect.method_value choice.Connect.method_ = method_id)
-        |> Option.map (fun choice -> choice.Connect.method_)
+        let base, choice =
+          Connect.choice_of_method_action_id
+            (Connect.choices members) method_id
+        in
+        (base, Option.map (fun choice -> choice.Connect.method_) choice)
   in
   match method_ with
   | Some (Auth_login.Key_method _) ->
