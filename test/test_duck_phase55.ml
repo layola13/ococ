@@ -61,7 +61,7 @@ let idx name table columns unique =
   { Sqlite_file.wi_name = name;
     wi_table = table;
     wi_columns = columns;
-    wi_unique = unique }
+    wi_unique = unique; wi_where = None }
 
 let () =
   let dir = temp_dir "duck55" in

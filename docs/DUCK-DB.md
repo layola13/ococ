@@ -4767,3 +4767,125 @@ meta 冷约 0.0006、热约 0.00017s。无回归
   未验；逐次 fsync 耐久口径差为已定性
   不降级项；稀疏散布 gap >1MiB 超稀疏与
   前两探针随机读未消（phase51 边界）。
+
+## 第五十八阶段（2026-12-24，写者约束长尾 AUTOINCREMENT/部分索引）
+
+自选约束长尾两件：AUTOINCREMENT 与部分索引
+（partial index WHERE 谓词）。只合成数据，无 duck
+格式变更（DUCKDB7），未动 duck_db.ml（与
+defgraph bench 副本逐字相同 cmp 核实）。
+
+### 机制（lib/sqlite_file.ml）
+
+- AUTOINCREMENT：write_table_constraints 新增
+  wtc_autoincrement。仅单列 INTEGER PRIMARY KEY
+  rowid 别名可声明（sqlite 规则）：WITHOUT ROWID、
+  复合 PK、无 PK、INT/TEXT/未声明类型 PK 一律
+  导出前拒绝、不留残文件；DESC key 本写者不产、
+  无此形。列定义渲染 PRIMARY KEY AUTOINCREMENT。
+  任一表声明即产一张共享 sqlite_sequence 表
+  （schema 条目 + btree，列 name/seq，sql 逐字
+  CREATE TABLE sqlite_sequence(name,seq)；schema
+  条目排在用户表之后），多张 AUTOINCREMENT 表
+  共用一张。每张非空表一行 seq = max(0, 快照
+  别名有效值最大值)——真 sqlite 插入同一批行后
+  的状态（负 id 时 seq 为 0，亲核）；空表无
+  seq 行（与真 sqlite 一致，首次插入取 1）。
+  已删行的历史不在快照内、不能抬高 seq，明记
+  为界。用户表名 sqlite_sequence 本就被
+  sqlite_ 前缀保留名规则拒绝。原生读者把
+  sqlite_sequence 当普通表读回（name/seq 列、
+  行序），import_to_duck 按 sqlite 内部表跳过
+  并记入 ir_skipped，往返不崩。报告口径：
+  wr_constraints 每张 AUTOINCREMENT 表计一；
+  wr_tables/wr_rows 只计用户表，不含
+  sqlite_sequence。
+- 部分索引：write_index 新增 wi_where（可选
+  谓词，复用 CHECK 有界表达式 AST 与 sqlite
+  三值求值器；AST 无子查询形，与 sqlite 禁
+  子查询谓词一致）。CREATE [UNIQUE] INDEX
+  渲染 WHERE 谓词（全括号）。索引 btree 只含
+  谓词为真（非 NULL 非假）的行，唯一部分索引
+  只对入选行判重（NULL 键分量仍不冲突）；
+  谓词按有效值求值（别名列 = rowid、亲和后
+  值、文本布尔规则同 CHECK）。WITHOUT ROWID
+  表部分索引 PK 后缀照旧。谓词引用未知列、
+  空 coalesce、含读者保留短语（without rowid /
+  create virtual table 字面量）与 CHECK 同规则
+  拒绝。部分唯一索引不能作 FK 父键（真 sqlite
+  报 foreign key mismatch，亲核），FK 父键
+  校验同步排除。报告新增 wr_partial_indexes
+  （wr_indexes 的子集）。phase55-57 测试的
+  write_index/约束字面量补新字段，计数不变。
+
+### 差分验证（合成，Python sqlite3 3.45.1 真值）
+
+- OCaml 侧：四表共用一张 sqlite_sequence
+  （seq 11/4、空表无行、负 id 表 seq 0）、
+  渲染逐字核、读者读回 + import 跳过记账；
+  部分索引入选集（唯一/普通、假与 NULL 谓词
+  排除）、裸列谓词文本真值、WOR 部分索引 PK
+  后缀、20000 行 AUTOINCREMENT seq 19999 +
+  部分索引恰入选奇数 id 10000 行全序；12 类
+  拒绝面（AUTOINCREMENT 7：INT/TEXT/未声明/
+  无 PK/复合/WOR/sqlite_sequence 名冲突；
+  部分索引 5：未知列/保留短语/空 coalesce/
+  唯一入选重复/FK 父键部分唯一），均不留
+  残文件。
+- Python 侧（同形合成文件 7 用户表 + big
+  20000 行）：integrity_check ok、
+  foreign_key_check 空；seq 行 a=11/b=3/n=0/
+  big=19999、空表 e 无行。活体：删 a 最大行
+  11 后新插入取 12 不复用、显式插入 100 后
+  自动取 101（seq 跟进）、空表 e 首次插入
+  取 1、负 id 表 n 自动取 1、b 自动取 4；
+  部分索引 EXPLAIN QUERY PLAN 命中 SEARCH t
+  USING INDEX t_ux 与 WOR 覆盖索引 w_x；
+  唯一部分索引入选重复被真 sqlite 拒
+  （UNIQUE constraint failed: t.a）、未入选
+  （flag=0/NULL）重复放行；big 部分索引
+  INDEXED BY 计数 10000；事后 integrity_check
+  仍 ok。
+- 不声称 lion 合并门槛满足：仍缺虚拟表本体、
+  真实 opencode.db 全表导入/导出差分、FTS
+  真实语料同序；本阶段只是写者补齐约束长尾
+  两件。
+
+defgraph 复测（REPORT phase58 节）：large/DAG
+文件逐字不变，meta 0.0074 / 全行批量
+0.0161 / 单查 0.0145s（6 轮首轮不计中位，
+phase57 0.0073/0.0143/0.0145，差异在噪声，
+批量第二轮 0.0463 慢轮明记），校验和不变；
+DAG 闭包 full 冷约 0.0007、热约 0.00020s，
+meta 冷约 0.0006、热约 0.00017s。无回归
+（本阶段未动读路径）。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase58 27/27 ok。
+- phase19-57 基线 1557 ok 全过，加 phase58
+  共 1584 ok/0 fail（逐个亲跑计数）。显式
+  sqlite 子集 10/10。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足：原生读者
+  覆盖 rowid/WOR、UTF-8/UTF-16、WAL、
+  overflow、生成列 STORED、FLOAT（Text
+  格），存量导入已接线；原生写者现可导出
+  duck 快照为带声明类型、普通/唯一/部分
+  索引、WITHOUT ROWID 表与 PK/FK/CHECK/
+  NOT NULL/DEFAULT/AUTOINCREMENT 约束的
+  sqlite 文件。仍缺虚拟表本体、真实
+  opencode.db 全表导入/导出差分、FTS 真实
+  语料同序、表达式/DESC/COLLATE 索引与
+  key 序、DEFERRABLE/MATCH FULL 等约束
+  长尾。
+- sqlite3 CLI 子进程：存量导入已摘除；仍在
+  显式 --db sqlite、stray/legacy SQL 读者与
+  v1/next legacy 源，未动。
+- bear 真实图 sync/hash 复测、断电耐久
+  未验；逐次 fsync 耐久口径差为已定性
+  不降级项；稀疏散布 gap >1MiB 超稀疏与
+  前两探针随机读未消（phase51 边界）。

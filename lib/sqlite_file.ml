@@ -1569,6 +1569,35 @@ let dump_sql db =
    index (an omitted reference column list means the
    parent primary key).
 
+   Phase 58: AUTOINCREMENT and partial indexes, the
+   constraint long tail.  [wtc_autoincrement] is allowed
+   only on the single INTEGER PRIMARY KEY rowid alias
+   (sqlite's rule: not on a WITHOUT ROWID table, not on
+   a composite or non-INTEGER key); the column definition
+   renders PRIMARY KEY AUTOINCREMENT and one shared
+   sqlite_sequence table is produced (schema row plus
+   btree, columns name/seq, sql exactly as sqlite writes
+   it) with one row per non-empty AUTOINCREMENT table,
+   seq = max(0, largest alias rowid in the snapshot) --
+   the state sqlite itself reaches after inserting those
+   rows; an empty table has no sqlite_sequence row, as in
+   sqlite, so its first insert takes rowid 1.  Deleted-row
+   history is not in a snapshot and cannot raise seq.
+   A user table named sqlite_sequence (any case) collides
+   and refuses, as does any sqlite_-prefixed name already.
+   [wi_where] on a write_index is a partial-index
+   predicate reusing the CHECK expression AST and its
+   sqlite three-valued evaluator: CREATE INDEX renders
+   the WHERE clause, the index btree holds only rows
+   whose predicate is true (false and NULL rows are
+   excluded), and a unique partial index judges
+   duplicates among included rows only.  The predicate
+   may name only columns of its own table (the AST has
+   no subquery form at all, matching sqlite's ban), and
+   the reader-reserved-phrase guard applies as for CHECK.
+   The native reader reads sqlite_sequence back as an
+   ordinary table (import skips it as sqlite-internal).
+
    Honest bounds, refused by name before any file is
    created: target path (or a -wal/-journal sidecar)
    already exists -- export never clobbers; table name
@@ -1591,7 +1620,10 @@ let dump_sql db =
    or duplicate table/column, primary key also declared
    WITHOUT ROWID, non-finite or NUL-bearing literal,
    CHECK naming an unknown column or evaluating false
-   or in error on a row, NOT NULL over a NULL, a
+   or in error on a row, AUTOINCREMENT on anything but
+   the INTEGER PRIMARY KEY rowid alias, a partial-index
+   predicate naming an unknown column, NOT NULL over a
+   NULL, a
    duplicate or datatype-mismatched primary key, a
    foreign key whose parent table/columns are unknown,
    whose column counts differ, whose parent columns
@@ -1608,19 +1640,12 @@ let dump_sql db =
    and renamed into place (mode 0600); a failure leaves
    no partial target.  This is a one-shot export of a
    duck snapshot, not same-file mutual write: DESC /
-   COLLATE key parts, AUTOINCREMENT, column UNIQUE
+   COLLATE key parts, column UNIQUE
    (use a unique index), MATCH FULL/PARTIAL and
    DEFERRABLE foreign keys, expression defaults and
    generated columns are not produced, virtual tables
    are not produced, and nothing here updates an
    existing sqlite file. *)
-
-type write_index = {
-  wi_name : string;
-  wi_table : string;
-  wi_columns : string list;
-  wi_unique : bool;
-}
 
 (* ---- constraints (phase 57) ---- *)
 
@@ -1687,6 +1712,18 @@ type write_check_expr =
   | Wc_ifnull of write_check_expr * write_check_expr
   | Wc_nullif of write_check_expr * write_check_expr
 
+(* an index to produce (phase 55); [wi_where] is the
+   partial-index predicate (phase 58), reusing the CHECK
+   expression AST -- it has no subquery form, as sqlite
+   prohibits subqueries in partial-index WHERE clauses *)
+type write_index = {
+  wi_name : string;
+  wi_table : string;
+  wi_columns : string list;
+  wi_unique : bool;
+  wi_where : write_check_expr option;
+}
+
 type write_check = {
   wc_name : string option;
   wc_expr : write_check_expr;
@@ -1717,12 +1754,15 @@ type write_table_constraints = {
   wtc_defaults : (string * write_default) list;
   wtc_checks : write_check list;
   wtc_foreign_keys : write_foreign_key list;
+  (* AUTOINCREMENT on the INTEGER PRIMARY KEY rowid
+     alias (phase 58); anything else refuses *)
+  wtc_autoincrement : bool;
 }
 
 let no_write_table_constraints =
   { wtc_primary_key = []; wtc_not_null = [];
     wtc_defaults = []; wtc_checks = [];
-    wtc_foreign_keys = [] }
+    wtc_foreign_keys = []; wtc_autoincrement = false }
 
 type write_options = {
   (* table -> (column, declared type) list *)
@@ -1753,8 +1793,12 @@ type write_report = {
   wr_without_rowid : int;
   (* constraint clauses produced (phase 57): one per
      primary key, NOT NULL column, DEFAULT column,
-     CHECK and FOREIGN KEY *)
+     CHECK and FOREIGN KEY; AUTOINCREMENT counts one
+     more per table (phase 58) *)
   wr_constraints : int;
+  (* partial indexes produced (phase 58), a subset of
+     [wr_indexes] *)
+  wr_partial_indexes : int;
 }
 
 let write_page_size = 4096
@@ -2747,40 +2791,40 @@ let rec check_expr_columns acc = function
   | Wc_coalesce items ->
       List.fold_left check_expr_columns acc items
 
-let rec validate_check_expr table = function
+let rec validate_check_expr what table = function
   | Wc_real f ->
-      validate_write_literal table "CHECK" (`Real f)
+      validate_write_literal table what (`Real f)
   | Wc_text s ->
-      validate_write_literal table "CHECK" (`Text s)
+      validate_write_literal table what (`Text s)
   | Wc_column _ | Wc_null | Wc_int _ | Wc_blob _ | Wc_true
   | Wc_false ->
       ()
   | Wc_not e | Wc_is_null e | Wc_is_not_null e | Wc_neg e
   | Wc_abs e | Wc_length e | Wc_lower e | Wc_upper e
   | Wc_typeof e ->
-      validate_check_expr table e
+      validate_check_expr what table e
   | Wc_and (a, b) | Wc_or (a, b) | Wc_like (_, a, b)
   | Wc_add (a, b) | Wc_sub (a, b) | Wc_mul (a, b)
   | Wc_div (a, b) | Wc_mod (a, b) | Wc_ifnull (a, b)
   | Wc_nullif (a, b) ->
-      validate_check_expr table a;
-      validate_check_expr table b
+      validate_check_expr what table a;
+      validate_check_expr what table b
   | Wc_compare (_, a, b) ->
-      validate_check_expr table a;
-      validate_check_expr table b
+      validate_check_expr what table a;
+      validate_check_expr what table b
   | Wc_between (_, x, lo, hi) ->
-      validate_check_expr table x;
-      validate_check_expr table lo;
-      validate_check_expr table hi
+      validate_check_expr what table x;
+      validate_check_expr what table lo;
+      validate_check_expr what table hi
   | Wc_in (_, x, items) ->
-      validate_check_expr table x;
-      List.iter (validate_check_expr table) items
+      validate_check_expr what table x;
+      List.iter (validate_check_expr what table) items
   | Wc_coalesce [] ->
       bad
-        ("sqlite export refuses empty coalesce in CHECK \
-          for table " ^ table)
+        ("sqlite export refuses empty coalesce in " ^ what
+         ^ " for table " ^ table)
   | Wc_coalesce items ->
-      List.iter (validate_check_expr table) items
+      List.iter (validate_check_expr what table) items
 
 let rec render_check_expr = function
   | Wc_column c -> quote_ident c
@@ -3067,8 +3111,8 @@ let ascii_case_map upper s =
    one.  Evaluation errors sqlite would raise on
    insert (abs of the minimum integer) refuse the
    export by name. *)
-let rec eval_check_expr table env expr =
-  let ev e = eval_check_expr table env e in
+let rec eval_check_expr what table env expr =
+  let ev e = eval_check_expr what table env e in
   let plain v = (v, None) in
   match expr with
   | Wc_column c -> (
@@ -3077,8 +3121,8 @@ let rec eval_check_expr table env expr =
       | None ->
           bad
             (Printf.sprintf
-               "sqlite export CHECK on unknown column %s.%s"
-               table c))
+               "sqlite export %s on unknown column %s.%s"
+               what table c))
   | Wc_null -> plain WNull
   | Wc_int i -> plain (WInt i)
   | Wc_real f -> plain (WFloat f)
@@ -3222,9 +3266,9 @@ let rec eval_check_expr table env expr =
          | WInt i ->
              if i = Int64.min_int then
                bad
-                 ("sqlite export CHECK evaluation error \
-                   (integer overflow in abs) for table "
-                  ^ table)
+                 ("sqlite export " ^ what
+                  ^ " evaluation error (integer overflow \
+                     in abs) for table " ^ table)
              else WInt (Int64.abs i)
          | WFloat f -> WFloat (Float.abs f)
          | WText s | WBlob s ->
@@ -3465,7 +3509,27 @@ let write_sqlite_file_with_options db options path =
                    "sqlite export index %s on unknown column \
                     %s.%s"
                    ix.wi_name ix.wi_table cname))
-          ix.wi_columns)
+          ix.wi_columns;
+        (* partial-index predicate (phase 58): same AST,
+           same validation and reader-reserved-phrase
+           guard as CHECK; columns must be the index's
+           own table's (the AST has no subquery form) *)
+        (match ix.wi_where with
+         | None -> ()
+         | Some pred ->
+             validate_check_expr "partial index WHERE"
+               ix.wi_table pred;
+             List.iter
+               (fun cname ->
+                 if not (List.mem cname cols) then
+                   bad
+                     (Printf.sprintf
+                        "sqlite export partial index %s \
+                         WHERE on unknown column %s.%s"
+                        ix.wi_name ix.wi_table cname))
+               (check_expr_columns [] pred);
+             guard_constraint_text ix.wi_table
+               (render_check_expr pred)))
       options.wo_indexes;
     let seen_wor_tables = ref [] in
     List.iter
@@ -3560,6 +3624,45 @@ let write_sqlite_file_with_options db options path =
             ("sqlite export primary key declared both as \
               constraint and WITHOUT ROWID for table: "
              ^ tname);
+        (* AUTOINCREMENT (phase 58): sqlite allows it
+           only on the single INTEGER PRIMARY KEY rowid
+           alias -- not WITHOUT ROWID, not composite, not
+           a non-INTEGER or undeclared type *)
+        if tc.wtc_autoincrement then begin
+          if List.mem_assoc tname options.wo_without_rowid
+          then
+            bad
+              ("sqlite export AUTOINCREMENT not allowed on \
+                WITHOUT ROWID table: " ^ tname);
+          match tc.wtc_primary_key with
+          | [ c ] -> (
+              let decl =
+                match
+                  List.assoc_opt tname
+                    options.wo_column_types
+                with
+                | None -> None
+                | Some decls -> List.assoc_opt c decls
+              in
+              match decl with
+              | Some d
+                when String.uppercase_ascii (trim d)
+                     = "INTEGER" ->
+                  ()
+              | _ ->
+                  bad
+                    (Printf.sprintf
+                       "sqlite export AUTOINCREMENT on %s.%s: \
+                        only an INTEGER PRIMARY KEY may be \
+                        AUTOINCREMENT"
+                       tname c))
+          | _ ->
+              bad
+                ("sqlite export AUTOINCREMENT on table "
+                 ^ tname
+                 ^ ": only a single-column INTEGER PRIMARY \
+                    KEY may be AUTOINCREMENT")
+        end;
         check_constraint_columns tname "primary key"
           tc.wtc_primary_key cols;
         check_constraint_columns tname "NOT NULL"
@@ -3574,7 +3677,7 @@ let write_sqlite_file_with_options db options path =
             (match ck.wc_name with
              | Some n -> check_name "constraint" n
              | None -> ());
-            validate_check_expr tname ck.wc_expr;
+            validate_check_expr "CHECK" tname ck.wc_expr;
             List.iter
               (fun cname ->
                 if not (List.mem cname cols) then
@@ -3635,7 +3738,7 @@ let write_sqlite_file_with_options db options path =
                | None -> false)
               || List.exists
                    (fun ix ->
-                     ix.wi_unique
+                     ix.wi_unique && ix.wi_where = None
                      && ix.wi_table = fk.wfk_ref_table
                      && same_set ix.wi_columns ref_cols)
                    options.wo_indexes
@@ -3662,6 +3765,12 @@ let write_sqlite_file_with_options db options path =
         options.wo_constraints
     in
     let retained_rows = Hashtbl.create 8 in
+    (* AUTOINCREMENT sequence rows (phase 58), in table
+       order; [seq_declared] tracks whether any table
+       declared AUTOINCREMENT at all (the sqlite_sequence
+       table exists even if every such table is empty) *)
+    let seq_rows = ref [] in
+    let seq_declared = ref false in
     let schema_rowid = ref 0 in
     let add_schema_row ty name tbl rootpage sql =
       incr schema_rowid;
@@ -3858,7 +3967,7 @@ let write_sqlite_file_with_options db options path =
                     (List.combine affinities values)
                 in
                 let result =
-                  fst (eval_check_expr name env ck.wc_expr)
+                  fst (eval_check_expr "CHECK" name env ck.wc_expr)
                 in
                 if value_truth result = Some false then
                   bad
@@ -3907,6 +4016,22 @@ let write_sqlite_file_with_options db options path =
         if List.mem name fk_tables then
           Hashtbl.replace retained_rows name
             (columns, affinities, effective_rows);
+        if tc.wtc_autoincrement then begin
+          seq_declared := true;
+          (* seq = max(0, largest alias rowid); an empty
+             table gets no sqlite_sequence row, exactly
+             the state sqlite reaches inserting the
+             snapshot rows (phase 58) *)
+          match rowids with
+          | [] -> ()
+          | _ ->
+              let seq =
+                List.fold_left
+                  (fun acc r -> if r > acc then r else acc)
+                  0L rowids
+              in
+              seq_rows := (name, seq) :: !seq_rows
+        end;
         let rootpage =
           match wor_pk with
           | None ->
@@ -3995,6 +4120,9 @@ let write_sqlite_file_with_options db options path =
                 let def =
                   if alias_column = Some c then
                     def ^ " PRIMARY KEY"
+                    ^ if tc.wtc_autoincrement then
+                        " AUTOINCREMENT"
+                      else ""
                   else def
                 in
                 let def =
@@ -4148,15 +4276,41 @@ let write_sqlite_file_with_options db options path =
                            else Some (col_index cname))
                          pk_columns)
               in
+              (* partial index (phase 58): only rows whose
+                 predicate is true enter the btree (false
+                 and NULL are excluded, sqlite three-valued
+                 logic); uniqueness below therefore judges
+                 included rows only *)
+              let included =
+                match ix.wi_where with
+                | None ->
+                    List.combine rowids effective_rows
+                | Some pred ->
+                    List.filter
+                      (fun (_, values) ->
+                        let env =
+                          List.map2
+                            (fun c (aff, v) -> (c, (aff, v)))
+                            columns
+                            (List.combine affinities values)
+                        in
+                        value_truth
+                          (fst
+                             (eval_check_expr
+                                "partial index WHERE" name env
+                                pred))
+                        = Some true)
+                      (List.combine rowids effective_rows)
+              in
               let entries =
-                List.map2
-                  (fun rowid values ->
+                List.map
+                  (fun (rowid, values) ->
                     ( List.map (List.nth values) key_indexes,
                       match suffix_indexes with
                       | None -> [ WInt rowid ]
                       | Some idxs ->
                           List.map (List.nth values) idxs ))
-                  rowids effective_rows
+                  included
               in
               let sorted =
                 List.sort
@@ -4197,17 +4351,44 @@ let write_sqlite_file_with_options db options path =
                 build_index_btree ps index_payloads
               in
               let index_sql =
-                Printf.sprintf "CREATE %sINDEX %s ON %s (%s)"
+                Printf.sprintf "CREATE %sINDEX %s ON %s (%s)%s"
                   (if ix.wi_unique then "UNIQUE " else "")
                   (quote_ident ix.wi_name) (quote_ident name)
                   (String.concat ", "
                      (List.map quote_ident ix.wi_columns))
+                  (match ix.wi_where with
+                   | None -> ""
+                   | Some pred ->
+                       " WHERE " ^ render_check_expr pred)
               in
               add_schema_row "index" ix.wi_name name index_root
                 (Some index_sql)
             end)
           options.wo_indexes)
       table_names;
+    (* sqlite_sequence (phase 58): one shared table for
+       every AUTOINCREMENT table, produced when any table
+       declared AUTOINCREMENT even if all are empty (no
+       sequence rows then), with the exact sql text sqlite
+       writes.  A user table of this name is already
+       refused as sqlite_-prefixed above.  Not counted in
+       wr_tables / wr_rows, which count user tables. *)
+    if !seq_declared then begin
+      let payloads =
+        List.mapi
+          (fun i (tname, seq) ->
+            ( Int64.of_int (i + 1),
+              record_of_values
+                [ value_of_cell blob_cells
+                    (Duck_db.Text tname);
+                  WInt seq ] ))
+          (List.rev !seq_rows)
+      in
+      let seq_root = build_btree ps ~root:None payloads in
+      add_schema_row "table" "sqlite_sequence"
+        "sqlite_sequence" seq_root
+        (Some "CREATE TABLE sqlite_sequence(name,seq)")
+    end;
     (* foreign-key row check (phase 57), like
        foreign_key_check: a NULL child component passes
        (MATCH SIMPLE); otherwise the tuple, after the
@@ -4393,8 +4574,14 @@ let write_sqlite_file_with_options db options path =
               + List.length tc.wtc_not_null
               + List.length tc.wtc_defaults
               + List.length tc.wtc_checks
-              + List.length tc.wtc_foreign_keys)
-            0 options.wo_constraints }
+              + List.length tc.wtc_foreign_keys
+              + if tc.wtc_autoincrement then 1 else 0)
+            0 options.wo_constraints;
+        wr_partial_indexes =
+          List.length
+            (List.filter
+               (fun ix -> ix.wi_where <> None)
+               options.wo_indexes) }
   with
   | Bad msg -> Error msg
   | Sys_error msg -> Error msg
