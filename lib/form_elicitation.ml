@@ -10,13 +10,29 @@ let unshown_question_message =
 
 (* password|passphrase|secret|token|api[_ -]?key|credential|private[_ -]?key *)
 let credential_like_text text =
-  let lower = String.lowercase_ascii text in
+  (* elicitation.rs CREDENTIAL is a Rust regex with (?i), whose
+     unicode simple case folding also matches U+017F (long s,
+     folds to s) and U+212A (Kelvin, folds to k): "ſecret" and
+     "toKen" are credential-like there, so fold every code point
+     instead of ASCII-lowercasing the bytes *)
+  let folded =
+    List.map
+      (fun cp -> Unicode_norm.case_fold cp)
+      (Fuzzy.codepoints text)
+  in
   let contains needle =
-    let rec go i =
-      i + String.length needle <= String.length lower
-      && (String.sub lower i (String.length needle) = needle || go (i + 1))
+    let needle = Fuzzy.codepoints needle in
+    let rec starts_at haystack needle =
+      match (haystack, needle) with
+      | _, [] -> true
+      | [], _ -> false
+      | h :: hs, n :: ns -> h = n && starts_at hs ns
     in
-    go 0
+    let rec go = function
+      | [] -> needle = []
+      | (_ :: rest) as haystack -> starts_at haystack needle || go rest
+    in
+    go folded
   in
   List.exists contains
     [
