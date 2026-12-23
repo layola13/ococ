@@ -10769,3 +10769,844 @@ fn th_upgrade_help_text() -> Str {
     out = th_cat(out, th_s(""));
     return out;
 }
+
+// uninstall/api/reload/pair dispatch bodies (lib/cli.ml
+// uninstall_command/api_command/reload_command/pair_command;
+// lib/stats_debug.ml uninstall helpers; is_loopback /
+// percent_encode / api_methods in lib/cli.ml). Parse/endpoint/
+// http/service payloads injected; removal execution, HTTP
+// streaming, tunnel wait and QR rendering stay assigned faces.
+
+fn th_uninstall_confirm_message() -> Str {
+    return th_s("Are you sure you want to uninstall?");
+}
+
+fn th_uninstall_noninteractive_error() -> Str {
+    return th_s("Use --force to uninstall without an interactive terminal, or --dry-run to preview.");
+}
+
+fn th_ua_ends(s: Str, suffix: Str) -> bool {
+    if s.len < suffix.len { return false; };
+    return th_eq(str_sub(s, s.len - suffix.len, suffix.len), suffix);
+}
+
+// is_service_registration: service[.json] / service-*.json.
+fn th_uninstall_is_service(name: Str) -> bool {
+    if th_starts(name, th_s("service")) == false { return false; };
+    if th_ua_ends(name, th_s(".json")) == false { return false; };
+    if name.len < 12 { return false; };
+    let middle: Str = str_sub(name, 7, name.len - 12);
+    if middle.len == 0 { return true; };
+    return th_starts(middle, th_s("-"));
+}
+
+fn th_ua_shell_entry(line: Str) -> bool {
+    let t: Str = th_trim_ws(line);
+    let head: bool = th_starts(t, th_s("export PATH="))
+        || th_starts(t, th_s("fish_add_path "));
+    if head == false { return false; };
+    return th_contains(line, th_s(".opencode/bin"));
+}
+
+// clean_shell_config: drop PATH entry lines and a preceding
+// "# opencode" comment line; join with newline.
+fn th_uninstall_clean_shell(content: Str) -> Str {
+    let lines: Vec<Str> = th_upg_split(content, 10);
+    let kept: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(lines) {
+        let drop: bool = th_ua_shell_entry(lines[i]);
+        let comment: bool = th_eq(th_trim_ws(lines[i]),
+                                  th_s("# opencode"))
+            && i + 1 < len(lines)
+            && th_ua_shell_entry(lines[i + 1]);
+        if drop == false && comment == false {
+            th_push_str(&kept, lines[i]);
+        };
+        i = i + 1;
+    }
+    return th_join_list(kept, th_s("\n"));
+}
+
+fn th_ua_push_unique(out: &Vec<Str>, item: Str) {
+    let i: u64 = 0;
+    while i < len(out) {
+        if th_eq(out[i], item) { return; };
+        i = i + 1;
+    }
+    th_push_str(out, item);
+}
+
+// shell_config_candidates: per-shell candidate list, first-seen
+// dedup order.
+fn th_uninstall_shell_candidates(home: Str, xdg_config: Str,
+                                 zdotdir: Str,
+                                 shell: Str) -> Str {
+    let out: Vec<Str> = Vec::new();
+    if th_eq(shell, th_s("fish")) {
+        th_ua_push_unique(&out, th_join2(home, th_s(".config"),
+            th_join(th_s("fish"), th_s("config.fish"))));
+        th_ua_push_unique(&out, th_join2(xdg_config, th_s("fish"),
+                                         th_s("config.fish")));
+    } else if th_eq(shell, th_s("zsh")) {
+        th_ua_push_unique(&out, th_join(zdotdir, th_s(".zshrc")));
+        th_ua_push_unique(&out, th_join(zdotdir, th_s(".zshenv")));
+        th_ua_push_unique(&out, th_join2(xdg_config, th_s("zsh"),
+                                         th_s(".zshrc")));
+        th_ua_push_unique(&out, th_join2(xdg_config, th_s("zsh"),
+                                         th_s(".zshenv")));
+    } else if th_eq(shell, th_s("ash")) || th_eq(shell, th_s("sh")) {
+        th_ua_push_unique(&out, th_join(home, th_s(".ashrc")));
+        th_ua_push_unique(&out, th_join(home, th_s(".profile")));
+    } else {
+        th_ua_push_unique(&out, th_join(home, th_s(".bashrc")));
+        th_ua_push_unique(&out, th_join(home, th_s(".bash_profile")));
+        th_ua_push_unique(&out, th_join(home, th_s(".profile")));
+        th_ua_push_unique(&out, th_join2(xdg_config, th_s("bash"),
+                                         th_s(".bashrc")));
+        th_ua_push_unique(&out, th_join2(xdg_config, th_s("bash"),
+                                         th_s(".bash_profile")));
+    };
+    return th_join_list(out, th_s("\n"));
+}
+
+// removal_command joined with spaces; empty = None (curl/brew,
+// unknown method, or package unknown for package managers).
+fn th_uninstall_removal_command(method: Str, npm: Str,
+                                npm_prefix_args: Vec<Str>,
+                                package_present: bool,
+                                package: Str) -> Str {
+    if th_eq(method, th_s("winget")) {
+        return th_s("winget uninstall --id Anomaly.OpenCode --exact --source winget --accept-source-agreements --disable-interactivity");
+    };
+    if package_present == false { return th_s(""); };
+    if th_eq(method, th_s("npm")) {
+        let parts: Vec<Str> = Vec::new();
+        th_push_str(&parts, npm);
+        th_push_str(&parts, th_s("uninstall"));
+        th_push_str(&parts, th_s("--global"));
+        let i: u64 = 0;
+        while i < len(npm_prefix_args) {
+            th_push_str(&parts, npm_prefix_args[i]);
+            i = i + 1;
+        }
+        th_push_str(&parts, package);
+        return th_join_list(parts, th_s(" "));
+    };
+    if th_eq(method, th_s("pnpm")) {
+        return th_cat(th_s("pnpm remove --global "), package);
+    };
+    if th_eq(method, th_s("bun")) {
+        return th_cat(th_s("bun remove --global "), package);
+    };
+    if th_eq(method, th_s("yarn")) {
+        return th_cat(th_s("yarn global remove "), package);
+    };
+    if th_eq(method, th_s("vp")) {
+        return th_cat(th_s("vp uninstall -g "), package);
+    };
+    return th_s("");
+}
+
+// uninstall_plan_lines joined with newline (stats_debug.ml).
+fn th_uninstall_plan_lines(method_present: bool, method: Str,
+                           cache_exists: bool, cache: Str,
+                           state: Str, services: Vec<Str>,
+                           shell_files: Vec<Str>,
+                           removal_present: bool,
+                           removal: Vec<Str>,
+                           exec_path: Str) -> Str {
+    let out: Vec<Str> = Vec::new();
+    th_push_str(&out, th_s("Uninstall OpenCode"));
+    let mname: Str = th_s("unknown");
+    if method_present { mname = method; };
+    th_push_str(&out, th_cat(th_s("Installation method: "), mname));
+    th_push_str(&out, th_s("The following global files will be removed (shared by OpenCode versions and channels):"));
+    if cache_exists {
+        th_push_str(&out, th_cat(th_s("  Cache: "), cache));
+    };
+    let i: u64 = 0;
+    while i < len(services) {
+        th_push_str(&out, th_cat(
+            th_s("  Stop background service and persistent terminals: "),
+            th_join(state, services[i])));
+        i = i + 1;
+    }
+    let j: u64 = 0;
+    while j < len(shell_files) {
+        th_push_str(&out, th_cat(th_s("  Shell PATH: "),
+                                 shell_files[j]));
+        j = j + 1;
+    }
+    if removal_present {
+        th_push_str(&out, th_cat(th_s("  Package: "),
+                                 th_join_list(removal, th_s(" "))));
+    };
+    if method_present && th_eq(method, th_s("curl")) {
+        th_push_str(&out, th_cat(
+            th_s("  Binary (manual removal): "), exec_path));
+    };
+    if method_present == false {
+        th_push_str(&out, th_s("Could not detect the installation method. Remove the installation manually after cleanup."));
+    };
+    return th_join_list(out, th_s("\n"));
+}
+
+// uninstall_binary_removal_lines joined with newline; single
+// quotes in the path escaped as '\''.
+fn th_uninstall_binary_removal(exec_path: Str) -> Str {
+    let esc: Str = th_s("");
+    let i: u64 = 0;
+    while i < exec_path.len {
+        if str_byte(exec_path, i) == 39 {
+            esc = th_cat(esc, th_s("'\\''"));
+        } else {
+            esc = th_cat(esc, str_sub(exec_path, i, 1));
+        };
+        i = i + 1;
+    }
+    return th_cat(th_s("To finish removing the binary, run:\n  rm '"),
+                  th_cat(esc, th_s("'")));
+}
+
+// uninstall order: help > version > parse > positional max 0 >
+// dry-run > force confirm > noninteractive error > prompt
+// answer y/yes confirm, else cancelled (EOF cancels).
+fn th_uninstall_classify(args: Vec<Str>, parse_ok: bool,
+                         parse_msg: Str, positionals: Vec<Str>,
+                         dry_run: bool, force: bool,
+                         tty_both: bool, answer_present: bool,
+                         answer: Str) -> Str {
+    if th_hv_scan(args, true).valid > 0 { return th_s("help"); };
+    if th_hv_scan(args, false).valid > 0 {
+        return th_s("version");
+    };
+    if parse_ok == false {
+        return th_cat(th_s("parse-error:"), parse_msg);
+    };
+    if len(positionals) > 0 {
+        return th_cat(th_s("positional-error:"),
+                      th_unexpected_positionals(positionals));
+    };
+    if dry_run { return th_s("dry-run"); };
+    if force { return th_s("confirm:force"); };
+    if tty_both == false {
+        return th_cat(th_s("noninteractive-error:"),
+                      th_uninstall_noninteractive_error());
+    };
+    if answer_present {
+        let a: Str = th_lower_ascii(th_trim_ws(answer));
+        if th_eq(a, th_s("y")) || th_eq(a, th_s("yes")) {
+            return th_s("confirm:answer");
+        };
+    };
+    return th_s("cancelled");
+}
+
+fn th_api_method_valid(method: Str) -> bool {
+    let m: Str = th_lower_ascii(method);
+    if th_eq(m, th_s("delete")) { return true; };
+    if th_eq(m, th_s("get")) { return true; };
+    if th_eq(m, th_s("head")) { return true; };
+    if th_eq(m, th_s("options")) { return true; };
+    if th_eq(m, th_s("patch")) { return true; };
+    if th_eq(m, th_s("post")) { return true; };
+    if th_eq(m, th_s("put")) { return true; };
+    return false;
+}
+
+fn th_api_upper(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b >= 97 && b <= 122 { b = b - 32; };
+        th_push_u8(&out, b as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+// Header shape: a colon at index >= 1.
+fn th_api_header_valid(value: Str) -> bool {
+    let i: u64 = 0;
+    while i < value.len {
+        if str_byte(value, i) == 58 { return i >= 1; };
+        i = i + 1;
+    }
+    return false;
+}
+
+// percent_encode: unreserved A-Za-z0-9-_.~ kept, else %XX upper.
+fn th_api_percent_encode(value: Str) -> Str {
+    let hex: Str = th_s("0123456789ABCDEF");
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < value.len {
+        let b: i64 = str_byte(value, i);
+        let keep: bool = (b >= 65 && b <= 90)
+            || (b >= 97 && b <= 122) || (b >= 48 && b <= 57)
+            || b == 45 || b == 95 || b == 46 || b == 126;
+        if keep {
+            out = th_cat(out, str_sub(value, i, 1));
+        } else {
+            out = th_cat(out, th_s("%"));
+            out = th_cat(out, str_sub(hex, (b / 16) as u64, 1));
+            out = th_cat(out, str_sub(hex, (b - (b / 16) * 16) as u64, 1));
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+// --param key=value split at first '='; bare key maps to "".
+// Returned as name + "\n" + value.
+fn th_api_param_split(value: Str) -> Str {
+    let i: u64 = 0;
+    while i < value.len {
+        if str_byte(value, i) == 61 {
+            return th_cat(str_sub(value, 0, i),
+                th_cat(th_s("\n"),
+                       str_sub(value, i + 1, value.len - i - 1)));
+        };
+        i = i + 1;
+    }
+    return th_cat(value, th_s("\n"));
+}
+
+// OpenAPI path template fill: {name} from first matching param
+// (percent-encoded), unused params become the query string;
+// last missing name reported as "missing:<name>".
+fn th_api_path_fill(template: Str, names: Vec<Str>,
+                    values: Vec<Str>) -> Str {
+    let used: Vec<Str> = Vec::new();
+    let missing: Str = th_s("");
+    let has_missing: bool = false;
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < template.len {
+        if str_byte(template, i) == 123 {
+            let j: i64 = 0 - 1;
+            let k: u64 = i + 1;
+            while k < template.len {
+                if j < 0 && str_byte(template, k) == 125 {
+                    j = k as i64;
+                };
+                k = k + 1;
+            }
+            if j >= 0 {
+                let name: Str = str_sub(template, i + 1,
+                                        (j as u64) - i - 1);
+                let found: bool = false;
+                let fval: Str = th_s("");
+                let p: u64 = 0;
+                while p < len(names) {
+                    if found == false && th_eq(names[p], name) {
+                        found = true;
+                        fval = values[p];
+                    };
+                    p = p + 1;
+                }
+                if found {
+                    th_push_str(&used, name);
+                    out = th_cat(out, th_api_percent_encode(fval));
+                } else {
+                    has_missing = true;
+                    missing = name;
+                };
+                i = (j as u64) + 1;
+            } else {
+                out = th_cat(out, str_sub(template, i, 1));
+                i = i + 1;
+            };
+        } else {
+            out = th_cat(out, str_sub(template, i, 1));
+            i = i + 1;
+        };
+    }
+    if has_missing {
+        return th_cat(th_s("missing:"), missing);
+    };
+    let query: Vec<Str> = Vec::new();
+    let q: u64 = 0;
+    while q < len(names) {
+        let is_used: bool = false;
+        let u: u64 = 0;
+        while u < len(used) {
+            if th_eq(used[u], names[q]) { is_used = true; };
+            u = u + 1;
+        }
+        if is_used == false {
+            th_push_str(&query, th_cat(
+                th_api_percent_encode(names[q]),
+                th_cat(th_s("="),
+                       th_api_percent_encode(values[q]))));
+        };
+        q = q + 1;
+    }
+    if len(query) == 0 { return out; };
+    return th_cat(out, th_cat(th_s("?"),
+                              th_join_list(query, th_s("&"))));
+}
+
+// api order: help > version > parse > missing positional >
+// positional max 2 extras > header shape handler-raise >
+// operation/method shape handler-raise > endpoint raise >
+// execute method+path / operation.
+fn th_api_classify(args: Vec<Str>, parse_ok: bool,
+                   parse_msg: Str, positionals: Vec<Str>,
+                   headers: Vec<Str>, endpoint_ok: bool,
+                   endpoint_msg: Str) -> Str {
+    if th_hv_scan(args, true).valid > 0 { return th_s("help"); };
+    if th_hv_scan(args, false).valid > 0 {
+        return th_s("version");
+    };
+    if parse_ok == false {
+        return th_cat(th_s("parse-error:"), parse_msg);
+    };
+    if len(positionals) == 0 {
+        return th_s("missing-error:Missing required argument: operation | method path");
+    };
+    if len(positionals) > 2 {
+        let extras: Vec<Str> = Vec::new();
+        let i: u64 = 2;
+        while i < len(positionals) {
+            th_push_str(&extras, positionals[i]);
+            i = i + 1;
+        }
+        return th_cat(th_s("positional-error:"),
+                      th_unexpected_positionals(extras));
+    };
+    let h: u64 = 0;
+    while h < len(headers) {
+        if th_api_header_valid(headers[h]) == false {
+            return th_cat(th_s("header-raise:Invalid header, expected name:value: "),
+                          headers[h]);
+        };
+        h = h + 1;
+    }
+    if len(positionals) == 2 {
+        let shape: bool = th_api_method_valid(positionals[0])
+            && positionals[1].len > 0
+            && str_byte(positionals[1], 0) == 47;
+        if shape == false {
+            return th_s("shape-raise:Expected an operation name or an HTTP method and path");
+        };
+    };
+    if endpoint_ok == false {
+        return th_cat(th_s("endpoint-raise:"), endpoint_msg);
+    };
+    if len(positionals) == 2 {
+        return th_cat(th_s("execute:"),
+            th_cat(th_api_upper(positionals[0]),
+                   th_cat(th_s(" "), positionals[1])));
+    };
+    return th_cat(th_s("execute-operation:"), positionals[0]);
+}
+
+// api streamed response exit: 2xx ok, else HTTP line + exit 1.
+fn th_api_status_exit(status: i64, status_text: Str) -> Str {
+    if status >= 200 && status < 300 { return th_s("ok"); };
+    return th_cat(th_s("http-error:HTTP "),
+        th_cat(str_from_string(format("{}", status)),
+               th_cat(th_s(" "), status_text)));
+}
+
+// reload order: help > version > parse > positional max 0 >
+// endpoint raise > transport raise / unexpected status /
+// reloaded (204 only).
+fn th_reload_classify(args: Vec<Str>, parse_ok: bool,
+                      parse_msg: Str, positionals: Vec<Str>,
+                      endpoint_ok: bool, endpoint_msg: Str,
+                      http_present: bool, status: i64) -> Str {
+    if th_hv_scan(args, true).valid > 0 { return th_s("help"); };
+    if th_hv_scan(args, false).valid > 0 {
+        return th_s("version");
+    };
+    if parse_ok == false {
+        return th_cat(th_s("parse-error:"), parse_msg);
+    };
+    if len(positionals) > 0 {
+        return th_cat(th_s("positional-error:"),
+                      th_unexpected_positionals(positionals));
+    };
+    if endpoint_ok == false {
+        return th_cat(th_s("endpoint-raise:"), endpoint_msg);
+    };
+    if http_present == false { return th_s("transport-raise"); };
+    if status == 204 { return th_s("reloaded"); };
+    return th_cat(th_s("unexpected-status:"),
+                  str_from_string(format("{}", status)));
+}
+
+// pair --url validation wording (parse_server_url injected).
+fn th_pair_url_validate(present: bool, url: Str,
+                        parse_ok: bool) -> Str {
+    if present == false { return th_s("ok"); };
+    if url.len == 0 {
+        return th_s("Missing value for flag --url. Expected an HTTP(S) server URL without credentials, query parameters, or a fragment");
+    };
+    if parse_ok == false {
+        return th_cat(th_s("Invalid value for flag --url: "),
+            th_cat(th_quote_s(url),
+            th_s(". Expected an HTTP(S) server URL without credentials, query parameters, or a fragment")));
+    };
+    return th_s("ok");
+}
+
+// pair order: help > version > parse > url validate error_exit
+// > positional max 0 > disabled handler-raise > remote+url
+// handler-raise > execute remote/local.
+fn th_pair_classify(args: Vec<Str>, parse_ok: bool,
+                    parse_msg: Str, url_present: bool, url: Str,
+                    url_ok: bool, positionals: Vec<Str>,
+                    disabled: bool, remote: bool) -> Str {
+    if th_hv_scan(args, true).valid > 0 { return th_s("help"); };
+    if th_hv_scan(args, false).valid > 0 {
+        return th_s("version");
+    };
+    if parse_ok == false {
+        return th_cat(th_s("parse-error:"), parse_msg);
+    };
+    let vmsg: Str = th_pair_url_validate(url_present, url, url_ok);
+    if th_eq(vmsg, th_s("ok")) == false {
+        return th_cat(th_s("url-error:"), vmsg);
+    };
+    if len(positionals) > 0 {
+        return th_cat(th_s("positional-error:"),
+                      th_unexpected_positionals(positionals));
+    };
+    if disabled {
+        return th_s("disabled-raise:Pairing requires the background service; run `opencode service unset disabled` first");
+    };
+    if remote && url_present {
+        return th_s("remote-url-raise:--remote cannot be combined with --url");
+    };
+    if remote { return th_s("execute-remote"); };
+    return th_s("execute-local");
+}
+
+// pair remote consent: local / route set / already accepted
+// pass; first-time remote needs --yes or an interactive
+// prompt answered ""/y/yes (EOF declines).
+fn th_pair_consent(remote: bool, route_present: bool,
+                   accepted: bool, yes: bool, tty_both: bool,
+                   answer_present: bool, answer: Str) -> Str {
+    if remote == false { return th_s("consent-ok"); };
+    if route_present { return th_s("consent-ok"); };
+    if accepted { return th_s("consent-ok"); };
+    if yes == false && tty_both == false {
+        return th_s("consent-error:This will expose your OpenCode server to the internet.\nTraffic is end-to-end encrypted, and access requires your server password.\nTo pair locally instead, run `opencode pair` without the --remote flag.\nRun interactively or pass --yes to continue.");
+    };
+    if yes { return th_s("consent-ok"); };
+    if answer_present {
+        let a: Str = th_lower_ascii(th_trim_ws(answer));
+        if a.len == 0 || th_eq(a, th_s("y"))
+            || th_eq(a, th_s("yes")) {
+            return th_s("consent-ok");
+        };
+    };
+    return th_s("consent-declined");
+}
+
+// Pairing links: base (one trailing slash stripped) +
+// /auth/connect/<code>, joined with newline.
+fn th_pair_links(urls: Vec<Str>, code: Str) -> Str {
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(urls) {
+        let base: Str = urls[i];
+        if base.len > 0 && str_byte(base, base.len - 1) == 47 {
+            base = str_sub(base, 0, base.len - 1);
+        };
+        th_push_str(&out, th_cat(base,
+            th_cat(th_s("/auth/connect/"), code)));
+        i = i + 1;
+    }
+    return th_join_list(out, th_s("\n"));
+}
+
+// Float.round(expires_in / 60) for non-negative expires_in.
+fn th_pair_expire_minutes(expires_in: i64) -> i64 {
+    return (expires_in + 30) / 60;
+}
+
+// is_loopback (service-urls.ts): trailing dot stripped once.
+fn th_pair_is_loopback(hostname: Str) -> bool {
+    let h: Str = hostname;
+    if h.len > 0 && str_byte(h, h.len - 1) == 46 {
+        h = str_sub(h, 0, h.len - 1);
+    };
+    if th_eq(h, th_s("localhost")) { return true; };
+    if h.len > 10
+        && th_eq(str_sub(h, h.len - 10, 10), th_s(".localhost")) {
+        return true;
+    };
+    if th_eq(h, th_s("::1")) || th_eq(h, th_s("[::1]")) {
+        return true;
+    };
+    if h.len > 4 && th_starts(h, th_s("127.")) {
+        let i: u64 = 0;
+        while i < h.len {
+            let b: i64 = str_byte(h, i);
+            if (b < 48 || b > 57) && b != 46 { return false; };
+            i = i + 1;
+        }
+        return true;
+    };
+    return false;
+}
+
+// url_hostname subset: scheme://[user@]host[:port][/...];
+// empty when no scheme/authority. IPv6 brackets kept.
+fn th_pair_url_hostname(url: Str) -> Str {
+    let sep: i64 = 0 - 1;
+    let i: u64 = 0;
+    while i + 2 < url.len {
+        if sep < 0 && str_byte(url, i) == 58
+            && str_byte(url, i + 1) == 47
+            && str_byte(url, i + 2) == 47 {
+            sep = i as i64;
+        };
+        i = i + 1;
+    }
+    if sep < 0 { return th_s(""); };
+    let start: u64 = (sep as u64) + 3;
+    let end: u64 = url.len;
+    let j: u64 = start;
+    while j < url.len {
+        let b: i64 = str_byte(url, j);
+        if b == 47 || b == 63 || b == 35 {
+            if end == url.len { end = j; };
+        };
+        j = j + 1;
+    }
+    let auth: Str = str_sub(url, start, end - start);
+    let at: i64 = 0 - 1;
+    let k: u64 = 0;
+    while k < auth.len {
+        if str_byte(auth, k) == 64 { at = k as i64; };
+        k = k + 1;
+    }
+    if at >= 0 {
+        auth = str_sub(auth, (at as u64) + 1,
+                       auth.len - (at as u64) - 1);
+    };
+    if auth.len > 0 && str_byte(auth, 0) == 91 {
+        let m: u64 = 0;
+        while m < auth.len {
+            if str_byte(auth, m) == 93 {
+                return str_sub(auth, 0, m + 1);
+            };
+            m = m + 1;
+        }
+        return auth;
+    };
+    let colon: i64 = 0 - 1;
+    let n: u64 = 0;
+    while n < auth.len {
+        if colon < 0 && str_byte(auth, n) == 58 {
+            colon = n as i64;
+        };
+        n = n + 1;
+    }
+    if colon >= 0 { return str_sub(auth, 0, colon as u64); };
+    return auth;
+}
+
+// Reachable (non-loopback) pairing URLs for the QR payload,
+// joined with newline.
+fn th_pair_remote_urls(urls: Vec<Str>) -> Str {
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(urls) {
+        let host: Str = th_pair_url_hostname(urls[i]);
+        if host.len > 0 && th_pair_is_loopback(host) == false {
+            th_push_str(&out, urls[i]);
+        };
+        i = i + 1;
+    }
+    return th_join_list(out, th_s("\n"));
+}
+
+// SSH forward hint for loopback endpoint hosts; empty else.
+fn th_pair_ssh_hint(host: Str, port: i64) -> Str {
+    let local: bool = th_eq(host, th_s("localhost"))
+        || th_eq(host, th_s("127.0.0.1"))
+        || th_eq(host, th_s("::1"));
+    if local == false { return th_s(""); };
+    let p: Str = str_from_string(format("{}", port));
+    return th_cat(
+        th_s("  Over SSH? Forward the port, then open the link on your machine:\n  ssh -L "),
+        th_cat(p, th_cat(th_s(":"), th_cat(host,
+        th_cat(th_s(":"), th_cat(p,
+        th_cat(th_s(" <host>\n  If port "), th_cat(p,
+        th_s(" is busy locally, forward another port and use it in the link.\n\n  To connect from other devices, run `opencode service set hostname 0.0.0.0`.\n\n")))))))));
+}
+
+
+fn th_uninstall_help_text() -> Str {
+    let out: Str = th_s("DESCRIPTION");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Uninstall OpenCode, keeping session data, configuration, and state"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode uninstall [flags]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --dry-run      Show what would be removed without removing"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --force, -f    Skip confirmation prompts"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_api_help_text() -> Str {
+    let out: Str = th_s("DESCRIPTION");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Make a request to the running server"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode api [flags] <operation | method path...>"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  operation | method path... string OpenAPI operation ID, or an HTTP method followed by a path"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --data, -d string      Request body"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --header, -H string    Request header in name:value form"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --param key=value      OpenAPI path or query parameter"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_reload_help_text() -> Str {
+    let out: Str = th_s("DESCRIPTION");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Reload configuration"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode reload [flags]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_pair_help_text() -> Str {
+    let out: Str = th_s("DESCRIPTION");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Print one-time links to connect a browser or app"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode pair [flags]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --url string    Use an external HTTP(S) server URL in pairing links"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --remote        Pair through the OpenTunnel remote address, enabling remote access if needed (exposes the server to the internet)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --yes, -y       Accept exposing the server to the internet when --remote enables remote access for the first time (required without an interactive terminal)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}

@@ -2171,4 +2171,359 @@ let () =
   line "su.upgrade_method" (esc (upgrade_classify [] true "" (Some "apt") [ "a"; "b" ]));
   line "su.upgrade_pos" (esc (upgrade_classify [] true "" (Some "npm") [ "a"; "b"; "c" ]));
   line "su.upgrade_execute" (upgrade_classify [] true "" None [ "v2.6.0" ]);
-  line "su.upgrade_execute_none" (upgrade_classify [] true "" (Some "curl") [])
+  line "su.upgrade_execute_none" (upgrade_classify [] true "" (Some "curl") []);
+
+  let uninstall_help_text = "DESCRIPTION\n  Uninstall OpenCode, keeping session data, configuration, and state\n\nUSAGE\n  opencode uninstall [flags]\n\nFLAGS\n  --dry-run      Show what would be removed without removing\n  --force, -f    Skip confirmation prompts\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let api_help_text = "DESCRIPTION\n  Make a request to the running server\n\nUSAGE\n  opencode api [flags] <operation | method path...>\n\nARGUMENTS\n  operation | method path... string OpenAPI operation ID, or an HTTP method followed by a path\n\nFLAGS\n  --data, -d string      Request body\n  --header, -H string    Request header in name:value form\n  --param key=value      OpenAPI path or query parameter\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let reload_help_text = "DESCRIPTION\n  Reload configuration\n\nUSAGE\n  opencode reload [flags]\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let pair_help_text = "DESCRIPTION\n  Print one-time links to connect a browser or app\n\nUSAGE\n  opencode pair [flags]\n\nFLAGS\n  --url string    Use an external HTTP(S) server URL in pairing links\n  --remote        Pair through the OpenTunnel remote address, enabling remote access if needed (exposes the server to the internet)\n  --yes, -y       Accept exposing the server to the internet when --remote enables remote access for the first time (required without an interactive terminal)\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let ua_starts s p =
+    String.length s >= String.length p
+    && String.sub s 0 (String.length p) = p in
+  let ua_ends s p =
+    String.length s >= String.length p
+    && String.sub s (String.length s - String.length p)
+         (String.length p) = p in
+  let ua_contains hay needle =
+    let n = String.length hay and m = String.length needle in
+    let rec go i = i + m <= n && (String.sub hay i m = needle || go (i + 1)) in
+    m = 0 || go 0 in
+  let is_service name =
+    ua_starts name "service" && ua_ends name ".json"
+    && String.length name >= 12
+    && (let middle = String.sub name 7 (String.length name - 12) in
+        middle = "" || ua_starts middle "-") in
+  let shell_entry line =
+    let t = String.trim line in
+    (ua_starts t "export PATH=" || ua_starts t "fish_add_path ")
+    && ua_contains line ".opencode/bin" in
+  let clean_shell content =
+    let lines = String.split_on_char '\n' content in
+    lines
+    |> List.mapi (fun idx line -> (idx, line))
+    |> List.filter (fun (idx, line) ->
+         not (shell_entry line)
+         && not (String.trim line = "# opencode"
+                 && shell_entry (match List.nth_opt lines (idx + 1) with
+                                 | Some l -> l | None -> "")))
+    |> List.map snd |> String.concat "\n" in
+  let join2 a b = a ^ "/" ^ b in
+  let shell_candidates home xdg zdotdir shell =
+    let cands = match shell with
+      | "fish" -> [ join2 (join2 home ".config") "fish/config.fish";
+                    join2 xdg "fish/config.fish" ]
+      | "zsh" -> [ join2 zdotdir ".zshrc"; join2 zdotdir ".zshenv";
+                   join2 xdg "zsh/.zshrc"; join2 xdg "zsh/.zshenv" ]
+      | "ash" | "sh" -> [ join2 home ".ashrc"; join2 home ".profile" ]
+      | _ -> [ join2 home ".bashrc"; join2 home ".bash_profile";
+               join2 home ".profile"; join2 xdg "bash/.bashrc";
+               join2 xdg "bash/.bash_profile" ] in
+    cands
+    |> List.fold_left (fun acc c ->
+         if List.mem c acc then acc else acc @ [ c ]) []
+    |> String.concat "\n" in
+  let removal_command method_ npm prefix package =
+    match method_ with
+    | "winget" -> "winget uninstall --id Anomaly.OpenCode --exact --source winget --accept-source-agreements --disable-interactivity"
+    | _ -> (match package with
+      | None -> ""
+      | Some pkg -> (match method_ with
+        | "npm" -> String.concat " " ([ npm; "uninstall"; "--global" ] @ prefix @ [ pkg ])
+        | "pnpm" -> "pnpm remove --global " ^ pkg
+        | "bun" -> "bun remove --global " ^ pkg
+        | "yarn" -> "yarn global remove " ^ pkg
+        | "vp" -> "vp uninstall -g " ^ pkg
+        | _ -> "")) in
+  let plan_lines method_ cache_exists cache state services shell_files removal exec_path =
+    [ "Uninstall OpenCode";
+      "Installation method: " ^ (match method_ with Some m -> m | None -> "unknown");
+      "The following global files will be removed (shared by OpenCode versions and channels):" ]
+    @ (if cache_exists then [ "  Cache: " ^ cache ] else [])
+    @ List.map (fun name ->
+        "  Stop background service and persistent terminals: "
+        ^ join2 state name) services
+    @ List.map (fun f -> "  Shell PATH: " ^ f) shell_files
+    @ (match removal with
+       | Some cmd -> [ "  Package: " ^ String.concat " " cmd ]
+       | None -> [])
+    @ (if method_ = Some "curl"
+       then [ "  Binary (manual removal): " ^ exec_path ] else [])
+    @ (if method_ = None
+       then [ "Could not detect the installation method. Remove the installation manually after cleanup." ]
+       else [])
+    |> String.concat "\n" in
+  let binary_removal exec_path =
+    let esc = String.concat "'\\''" (String.split_on_char '\'' exec_path) in
+    "To finish removing the binary, run:\n  rm '" ^ esc ^ "'" in
+  let uninstall_classify args parse_ok parse_msg positionals dry_run force tty answer =
+    if fst (hv_scan true args) > 0 then "help"
+    else if fst (hv_scan false args) > 0 then "version"
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if positionals <> [] then
+      "positional-error:" ^ unexpected_positionals positionals
+    else if dry_run then "dry-run"
+    else if force then "confirm:force"
+    else if not tty then
+      "noninteractive-error:Use --force to uninstall without an interactive terminal, or --dry-run to preview."
+    else (match answer with
+      | Some a ->
+          let a = String.lowercase_ascii (String.trim a) in
+          if a = "y" || a = "yes" then "confirm:answer" else "cancelled"
+      | None -> "cancelled") in
+  let api_method_valid m =
+    List.mem (String.lowercase_ascii m)
+      [ "delete"; "get"; "head"; "options"; "patch"; "post"; "put" ] in
+  let header_valid v =
+    match String.index_opt v ':' with Some i -> i >= 1 | None -> false in
+  let percent_encode value =
+    let buf = Buffer.create (String.length value) in
+    String.iter (fun c -> match c with
+      | 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '-' | '_' | '.' | '~' ->
+          Buffer.add_char buf c
+      | c -> Printf.bprintf buf "%%%02X" (Char.code c)) value;
+    Buffer.contents buf in
+  let param_split v =
+    match String.index_opt v '=' with
+    | Some i -> String.sub v 0 i ^ "\n"
+                ^ String.sub v (i + 1) (String.length v - i - 1)
+    | None -> v ^ "\n" in
+  let path_fill template params =
+    let used = ref [] and missing = ref None in
+    let buf = Buffer.create (String.length template) in
+    let rec go i =
+      if i < String.length template then
+        if template.[i] = '{' then
+          match String.index_from_opt template i '}' with
+          | Some j ->
+              let name = String.sub template (i + 1) (j - i - 1) in
+              (match List.assoc_opt name params with
+               | Some value ->
+                   used := name :: !used;
+                   Buffer.add_string buf (percent_encode value)
+               | None -> missing := Some name);
+              go (j + 1)
+          | None -> Buffer.add_char buf template.[i]; go (i + 1)
+        else begin Buffer.add_char buf template.[i]; go (i + 1) end in
+    go 0;
+    match !missing with
+    | Some name -> "missing:" ^ name
+    | None ->
+        let query = params
+          |> List.filter (fun (name, _) -> not (List.mem name !used))
+          |> List.map (fun (name, value) ->
+               percent_encode name ^ "=" ^ percent_encode value)
+          |> String.concat "&" in
+        Buffer.contents buf ^ (if query = "" then "" else "?" ^ query) in
+  let api_classify args parse_ok parse_msg positionals headers endpoint =
+    if fst (hv_scan true args) > 0 then "help"
+    else if fst (hv_scan false args) > 0 then "version"
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if positionals = [] then
+      "missing-error:Missing required argument: operation | method path"
+    else if List.length positionals > 2 then
+      "positional-error:" ^ unexpected_positionals
+        (match positionals with _ :: _ :: extras -> extras | _ -> [])
+    else (match List.find_opt (fun h -> not (header_valid h)) headers with
+      | Some h -> "header-raise:Invalid header, expected name:value: " ^ h
+      | None -> (match positionals with
+        | [ method_; path ]
+          when not (api_method_valid method_
+                    && String.length path > 0 && path.[0] = '/') ->
+            "shape-raise:Expected an operation name or an HTTP method and path"
+        | _ -> (match endpoint with
+          | Error msg -> "endpoint-raise:" ^ msg
+          | Ok () -> (match positionals with
+            | [ method_; path ] ->
+                "execute:" ^ String.uppercase_ascii method_ ^ " " ^ path
+            | [ operation ] -> "execute-operation:" ^ operation
+            | _ -> "shape-raise:Expected an operation name or an HTTP method and path")))) in
+  let status_exit status text =
+    if status >= 200 && status < 300 then "ok"
+    else Printf.sprintf "http-error:HTTP %d %s" status text in
+  let reload_classify args parse_ok parse_msg positionals endpoint http =
+    if fst (hv_scan true args) > 0 then "help"
+    else if fst (hv_scan false args) > 0 then "version"
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if positionals <> [] then
+      "positional-error:" ^ unexpected_positionals positionals
+    else (match endpoint with
+      | Error msg -> "endpoint-raise:" ^ msg
+      | Ok () -> (match http with
+        | None -> "transport-raise"
+        | Some 204 -> "reloaded"
+        | Some status -> "unexpected-status:" ^ string_of_int status)) in
+  let pair_url_validate url parse_ok =
+    match url with
+    | None -> "ok"
+    | Some "" -> "Missing value for flag --url. Expected an HTTP(S) server URL without credentials, query parameters, or a fragment"
+    | Some u when not parse_ok ->
+        Printf.sprintf "Invalid value for flag --url: %S. Expected an HTTP(S) server URL without credentials, query parameters, or a fragment" u
+    | Some _ -> "ok" in
+  let pair_classify args parse_ok parse_msg url url_ok positionals disabled remote =
+    if fst (hv_scan true args) > 0 then "help"
+    else if fst (hv_scan false args) > 0 then "version"
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else
+      let vmsg = pair_url_validate url url_ok in
+      if vmsg <> "ok" then "url-error:" ^ vmsg
+      else if positionals <> [] then
+        "positional-error:" ^ unexpected_positionals positionals
+      else if disabled then
+        "disabled-raise:Pairing requires the background service; run `opencode service unset disabled` first"
+      else if remote && url <> None then
+        "remote-url-raise:--remote cannot be combined with --url"
+      else if remote then "execute-remote" else "execute-local" in
+  let pair_consent remote route accepted yes tty answer =
+    if not remote || route || accepted then "consent-ok"
+    else if not yes && not tty then
+      "consent-error:This will expose your OpenCode server to the internet.\nTraffic is end-to-end encrypted, and access requires your server password.\nTo pair locally instead, run `opencode pair` without the --remote flag.\nRun interactively or pass --yes to continue."
+    else if yes then "consent-ok"
+    else (match answer with
+      | Some a ->
+          let a = String.lowercase_ascii (String.trim a) in
+          if a = "" || a = "y" || a = "yes" then "consent-ok"
+          else "consent-declined"
+      | None -> "consent-declined") in
+  let pair_links urls code =
+    urls |> List.map (fun url ->
+      let base =
+        if String.length url > 0 && url.[String.length url - 1] = '/'
+        then String.sub url 0 (String.length url - 1) else url in
+      base ^ "/auth/connect/" ^ code)
+    |> String.concat "\n" in
+  let is_loopback hostname =
+    let normalized =
+      if String.length hostname > 0
+         && hostname.[String.length hostname - 1] = '.'
+      then String.sub hostname 0 (String.length hostname - 1)
+      else hostname in
+    normalized = "localhost"
+    || (String.length normalized > 10
+        && String.sub normalized (String.length normalized - 10) 10
+           = ".localhost")
+    || normalized = "::1" || normalized = "[::1]"
+    || (String.length normalized > 4
+        && String.sub normalized 0 4 = "127."
+        && String.for_all (fun c -> (c >= '0' && c <= '9') || c = '.')
+             normalized) in
+  let url_hostname url =
+    match String.index_opt url ':' with
+    | Some i when i + 2 < String.length url
+                  && String.sub url i 3 = "://" ->
+        let rest = String.sub url (i + 3) (String.length url - i - 3) in
+        let auth = match String.index_opt rest '/' with
+          | Some j -> String.sub rest 0 j | None -> rest in
+        let auth = match String.rindex_opt auth '@' with
+          | Some j -> String.sub auth (j + 1) (String.length auth - j - 1)
+          | None -> auth in
+        if String.length auth > 0 && auth.[0] = '[' then
+          (match String.index_opt auth ']' with
+           | Some j -> String.sub auth 0 (j + 1) | None -> auth)
+        else (match String.index_opt auth ':' with
+          | Some j -> String.sub auth 0 j | None -> auth)
+    | _ -> "" in
+  let remote_urls urls =
+    urls |> List.filter (fun u ->
+      let h = url_hostname u in h <> "" && not (is_loopback h))
+    |> String.concat "\n" in
+  let ssh_hint host port =
+    if List.mem host [ "localhost"; "127.0.0.1"; "::1" ] then
+      Printf.sprintf "  Over SSH? Forward the port, then open the link on your machine:\n  ssh -L %d:%s:%d <host>\n  If port %d is busy locally, forward another port and use it in the link.\n\n  To connect from other devices, run `opencode service set hostname 0.0.0.0`.\n\n"
+        port host port port
+    else "" in
+  i "ua.uninstall_help_len" (String.length uninstall_help_text);
+  i "ua.uninstall_help_cksum" (cks uninstall_help_text);
+  i "ua.api_help_len" (String.length api_help_text);
+  i "ua.api_help_cksum" (cks api_help_text);
+  i "ua.reload_help_len" (String.length reload_help_text);
+  i "ua.reload_help_cksum" (cks reload_help_text);
+  i "ua.pair_help_len" (String.length pair_help_text);
+  i "ua.pair_help_cksum" (cks pair_help_text);
+  line "ua.is_service_plain" (if is_service "service.json" then "yes" else "no");
+  line "ua.is_service_dash" (if is_service "service-a.json" then "yes" else "no");
+  line "ua.is_service_bad" (if is_service "servicex.json" then "yes" else "no");
+  line "ua.clean_shell" (esc (clean_shell "# opencode\nexport PATH=\"$HOME/.opencode/bin:$PATH\"\nexport EDITOR=vim\n# keep\nexport PATH=/usr/bin"));
+  line "ua.shell_candidates_zsh" (esc (shell_candidates "/home/u" "/home/u/.config" "/home/u" "zsh"));
+  line "ua.shell_candidates_bash" (esc (shell_candidates "/home/u" "/home/u/.config" "/home/u" "bash"));
+  line "ua.removal_npm" (removal_command "npm" "npm" [ "--prefix"; "/opt" ] (Some "opencode-ai"));
+  line "ua.removal_winget" (removal_command "winget" "npm" [] None);
+  line "ua.removal_curl" (esc (removal_command "curl" "npm" [] (Some "x")));
+  line "ua.removal_nopkg" (esc (removal_command "pnpm" "npm" [] None));
+  line "ua.plan_npm" (esc (plan_lines (Some "npm") true "/home/u/.cache/opencode" "/home/u/.local/state/opencode" [ "service-a.json" ] [ "/home/u/.bashrc" ] (Some [ "npm"; "uninstall"; "--global"; "opencode-ai" ]) "/usr/local/bin/opencode"));
+  line "ua.plan_unknown" (esc (plan_lines None false "/c" "/s" [] [] None "/bin/opencode"));
+  line "ua.plan_curl" (esc (plan_lines (Some "curl") false "/c" "/s" [] [] None "/home/u/.opencode/bin/opencode"));
+  line "ua.binary_removal" (esc (binary_removal "/home/o'brien/.opencode/bin/opencode"));
+  line "ua.uninstall_help" (uninstall_classify [ "--help" ] false "p" [ "x" ] true true false None);
+  line "ua.uninstall_version" (uninstall_classify [ "-v" ] false "p" [] false false false None);
+  line "ua.uninstall_parse" (uninstall_classify [] false "bad" [] false false false None);
+  line "ua.uninstall_pos" (esc (uninstall_classify [] true "" [ "x" ] true true true (Some "y")));
+  line "ua.uninstall_dry" (uninstall_classify [] true "" [] true false false None);
+  line "ua.uninstall_force" (uninstall_classify [] true "" [] false true false None);
+  line "ua.uninstall_noninteractive" (uninstall_classify [] true "" [] false false false None);
+  line "ua.uninstall_yes" (uninstall_classify [] true "" [] false false true (Some " Yes "));
+  line "ua.uninstall_no" (uninstall_classify [] true "" [] false false true (Some "n"));
+  line "ua.uninstall_eof" (uninstall_classify [] true "" [] false false true None);
+  line "ua.api_method_ok" (if api_method_valid "GeT" then "yes" else "no");
+  line "ua.api_method_bad" (if api_method_valid "fetch" then "yes" else "no");
+  line "ua.api_header_ok" (if header_valid "x-token: abc" then "yes" else "no");
+  line "ua.api_header_bad" (if header_valid ":abc" then "yes" else "no");
+  line "ua.api_header_nocolon" (if header_valid "abc" then "yes" else "no");
+  line "ua.api_percent" (percent_encode "a b/c~d+e");
+  line "ua.api_param_eq" (esc (param_split "id=a=b"));
+  line "ua.api_param_bare" (esc (param_split "flag"));
+  line "ua.api_path_fill" (path_fill "/session/{id}/msg" [ ("id", "a b"); ("q", "x&y") ]);
+  line "ua.api_path_missing" (path_fill "/session/{id}/{sub}" [ ("id", "1") ]);
+  line "ua.api_help" (api_classify [ "--help" ] false "p" [] [] (Error "e"));
+  line "ua.api_version" (api_classify [ "-v" ] false "p" [] [] (Ok ()));
+  line "ua.api_parse" (api_classify [] false "bad" [] [] (Ok ()));
+  line "ua.api_missing" (api_classify [] true "" [] [ "bad" ] (Ok ()));
+  line "ua.api_pos" (esc (api_classify [] true "" [ "get"; "/x"; "y" ] [] (Ok ())));
+  line "ua.api_header" (api_classify [] true "" [ "op" ] [ "ok: 1"; "bad" ] (Ok ()));
+  line "ua.api_shape" (api_classify [] true "" [ "fetch"; "/x" ] [] (Ok ()));
+  line "ua.api_shape_path" (api_classify [] true "" [ "get"; "x" ] [] (Ok ()));
+  line "ua.api_endpoint" (api_classify [] true "" [ "op" ] [] (Error "no server"));
+  line "ua.api_execute" (api_classify [] true "" [ "get"; "/session" ] [ "x: 1" ] (Ok ()));
+  line "ua.api_execute_op" (api_classify [] true "" [ "session.list" ] [] (Ok ()));
+  line "ua.api_status_ok" (status_exit 204 "No Content");
+  line "ua.api_status_err" (status_exit 500 "Internal Server Error");
+  line "ua.reload_help" (reload_classify [ "--help" ] false "p" [ "x" ] (Error "e") None);
+  line "ua.reload_version" (reload_classify [ "-v" ] false "p" [] (Ok ()) (Some 204));
+  line "ua.reload_parse" (reload_classify [] false "bad" [] (Ok ()) (Some 204));
+  line "ua.reload_pos" (esc (reload_classify [] true "" [ "x" ] (Ok ()) (Some 204)));
+  line "ua.reload_endpoint" (reload_classify [] true "" [] (Error "no server") None);
+  line "ua.reload_transport" (reload_classify [] true "" [] (Ok ()) None);
+  line "ua.reload_unexpected" (reload_classify [] true "" [] (Ok ()) (Some 500));
+  line "ua.reload_ok" (reload_classify [] true "" [] (Ok ()) (Some 204));
+  line "ua.pair_url_missing" (pair_url_validate (Some "") true);
+  line "ua.pair_url_invalid" (esc (pair_url_validate (Some "ftp://x") false));
+  line "ua.pair_url_ok" (pair_url_validate (Some "https://x") true);
+  line "ua.pair_help" (pair_classify [ "--help" ] false "p" (Some "") false [ "x" ] true true);
+  line "ua.pair_version" (pair_classify [ "-v" ] false "p" None true [] false false);
+  line "ua.pair_parse" (pair_classify [] false "bad" None true [] false false);
+  line "ua.pair_url_err" (pair_classify [] true "" (Some "") true [] true true);
+  line "ua.pair_pos" (esc (pair_classify [] true "" None true [ "x" ] true true));
+  line "ua.pair_disabled" (pair_classify [] true "" None true [] true true);
+  line "ua.pair_remote_url" (pair_classify [] true "" (Some "https://x") true [] false true);
+  line "ua.pair_execute_remote" (pair_classify [] true "" None true [] false true);
+  line "ua.pair_execute_local" (pair_classify [] true "" (Some "https://x") true [] false false);
+  line "ua.consent_local" (pair_consent false false false false false None);
+  line "ua.consent_route" (pair_consent true true false false false None);
+  line "ua.consent_accepted" (pair_consent true false true false false None);
+  line "ua.consent_noninteractive" (esc (pair_consent true false false false false None));
+  line "ua.consent_yes_flag" (pair_consent true false false true false None);
+  line "ua.consent_empty_answer" (pair_consent true false false false true (Some ""));
+  line "ua.consent_no_answer" (pair_consent true false false false true (Some "n"));
+  line "ua.consent_eof" (pair_consent true false false false true None);
+  line "ua.pair_links" (esc (pair_links [ "https://a.example/"; "https://b.example" ] "XYZ"));
+  i "ua.pair_expire_hour" ((3600 + 30) / 60);
+  i "ua.pair_expire_round" ((90 + 30) / 60);
+  line "ua.loopback_localhost" (if is_loopback "localhost." then "yes" else "no");
+  line "ua.loopback_sub" (if is_loopback "app.localhost" then "yes" else "no");
+  line "ua.loopback_127" (if is_loopback "127.0.0.1" then "yes" else "no");
+  line "ua.loopback_v6" (if is_loopback "[::1]" then "yes" else "no");
+  line "ua.loopback_no" (if is_loopback "example.com" then "yes" else "no");
+  line "ua.url_hostname" (url_hostname "https://user@host.example:8443/path");
+  line "ua.url_hostname_v6" (url_hostname "http://[::1]:4096/");
+  line "ua.remote_urls" (esc (remote_urls [ "http://localhost:4096"; "https://tunnel.example"; "http://127.0.0.1:4096" ]));
+  line "ua.ssh_hint" (esc (ssh_hint "localhost" 4096));
+  line "ua.ssh_hint_none" (esc (ssh_hint "example.com" 4096))

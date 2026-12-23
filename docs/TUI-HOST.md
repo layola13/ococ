@@ -702,3 +702,35 @@ payloads injected; server start and installer execution
 stay assigned faces. Pty --script serveupgrade preset
 added. Mini Kit untouched; AJ2 not executed; nothing
 added to 25027.
+
+Uninstall/api/reload/pair dispatch bodies landed:
+uninstall/api/reload/pair help texts verbatim
+(th_uninstall_help_text/th_api_help_text/th_reload_help_text/
+th_pair_help_text, global/server flag blocks spliced as in
+lib/cli.ml; oracle length+checksum). Uninstall:
+is_service_registration, clean_shell_config (PATH entry +
+preceding "# opencode" comment), shell_config_candidates
+first-seen dedup, removal_command per method (winget/curl/
+brew/package managers), uninstall_plan_lines and
+binary-removal lines verbatim, classify order help > version
+> parse > positional max 0 > dry-run > force > noninteractive
+error > prompt y/yes (th_uninstall_classify). Api: method set,
+header shape (colon index >= 1), percent_encode, --param
+split, OpenAPI path-template fill with unused-param query and
+last-missing report, classify help > version > parse >
+missing positional > positional max 2 extras > header
+handler-raise > shape handler-raise > endpoint raise >
+execute, streamed status exit (th_api_classify and helpers).
+Reload classify help > version > parse > positional >
+endpoint raise > transport/unexpected-status/reloaded-204
+(th_reload_classify). Pair: --url validation wording (%S),
+classify help > version > parse > url error_exit > positional
+> disabled handler-raise > remote+url handler-raise >
+execute, remote consent gate (route/accepted/--yes/prompt
+""/y/yes, EOF declines), pairing links, expire minutes
+round, is_loopback, url hostname subset, non-loopback QR URL
+filter, SSH forward hint (th_pair_*). Parse/endpoint/http/
+service payloads injected; removal execution, HTTP streaming,
+tunnel wait and QR rendering stay assigned faces. Pty
+--script uninstallapi preset added. Mini Kit untouched; AJ2
+not executed; nothing added to 25027.
