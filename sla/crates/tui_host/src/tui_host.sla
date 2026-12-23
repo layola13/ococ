@@ -34,6 +34,7 @@
 // th_probe_real fills it from real externs.
 @import "../../str_util/src/str_util.sla"
 @import "../../env_util/src/env_util.sla"
+@import "../../qr/src/qr.sla"
 @import "sa_std/term.sai"
 @import "sa_std/fs.sai"
 
@@ -11609,4 +11610,590 @@ fn th_pair_help_text() -> Str {
     out = th_cat(out, th_s("\n"));
     out = th_cat(out, th_s(""));
     return out;
+}
+
+// removal execution / HTTP stream / tunnel wait / QR render
+// assembly (lib/cli.ml uninstall_command execution half,
+// http_stream, tunnel_hostname, pair_command wait/response;
+// lib/stats_debug.ml concise_detail/result_detail/strip_vt;
+// clack rendering at lib/cli.ml 23525). Process spawn, file
+// removal, socket reads and sleeps stay effect-side; order,
+// wording, header consumption and payloads are pure here.
+// QR rendering wires the existing qr crate (border 2).
+
+fn th_clack_intro(title: Str) -> Str {
+    return th_cat(th_s("┌  "), th_cat(title, th_s("\n│\n")));
+}
+
+// clack_log: flush deferred rail first, every line prefixed,
+// caller sets pending rail true afterwards.
+fn th_clack_log(symbol: Str, message: Str, pending: bool) -> Str {
+    let out: Str = th_s("");
+    if pending { out = th_s("│\n"); };
+    let lines: Vec<Str> = th_upg_split(message, 10);
+    let i: u64 = 0;
+    while i < len(lines) {
+        out = th_cat(out, th_cat(symbol,
+            th_cat(th_s("  "), th_cat(lines[i], th_s("\n")))));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn th_clack_info(message: Str, pending: bool) -> Str {
+    return th_clack_log(th_s("●"), message, pending);
+}
+
+fn th_clack_warn(message: Str, pending: bool) -> Str {
+    return th_clack_log(th_s("▲"), message, pending);
+}
+
+fn th_clack_error(message: Str, pending: bool) -> Str {
+    return th_clack_log(th_s("■"), message, pending);
+}
+
+fn th_clack_message(message: Str, pending: bool) -> Str {
+    return th_clack_log(th_s("│"), message, pending);
+}
+
+fn th_clack_outro(message: Str, pending: bool) -> Str {
+    let out: Str = th_s("");
+    if pending { out = th_s("│\n"); };
+    return th_cat(out, th_cat(th_s("└  "),
+                              th_cat(message, th_s("\n\n"))));
+}
+
+// clack_fail: error log then outro "Failed", exit 1.
+fn th_clack_fail(message: Str, pending: bool) -> Str {
+    return th_cat(th_clack_error(message, pending),
+                  th_clack_outro(th_s("Failed"), true));
+}
+
+fn th_rm_byte_str(b: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    th_push_u8(&out, b as u8);
+    return str_from_vec(out);
+}
+
+fn th_clack_spinner_start() -> Str {
+    return th_cat(th_rm_byte_str(27), th_s("[?25l│\n"));
+}
+
+fn th_clack_spinner_stop(message: Str) -> Str {
+    return th_cat(th_s("◇  "), th_cat(message,
+        th_cat(th_s("\n"), th_cat(th_rm_byte_str(27),
+                                   th_s("[?25h│\n")))));
+}
+
+// strip_vt: drop CSI (ESC [ ... final @-~) and OSC
+// (ESC ] ... BEL) sequences.
+fn th_rm_strip_vt(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b == 27 && i + 1 < s.len && str_byte(s, i + 1) == 91 {
+            let j: u64 = i + 2;
+            while j < s.len {
+                let c: i64 = str_byte(s, j);
+                if c >= 64 && c <= 126 { break; };
+                j = j + 1;
+            }
+            if j < s.len { i = j + 1; } else { i = s.len; };
+        } else if b == 27 && i + 1 < s.len
+            && str_byte(s, i + 1) == 93 {
+            let j2: u64 = i + 2;
+            while j2 < s.len && str_byte(s, j2) != 7 { j2 = j2 + 1; }
+            if j2 < s.len { i = j2 + 1; } else { i = s.len; };
+        } else {
+            th_push_u8(&out, b as u8);
+            i = i + 1;
+        };
+    }
+    return str_from_vec(out);
+}
+
+// stats_debug trim_end: space/tab/CR only (not LF).
+fn th_rm_trim_end(s: Str) -> Str {
+    let hi: u64 = s.len;
+    while hi > 0 {
+        let b: i64 = str_byte(s, hi - 1);
+        if b == 32 || b == 9 || b == 13 { hi = hi - 1; }
+        else { break; };
+    }
+    return str_sub(s, 0, hi);
+}
+
+fn th_rm_replace_cr(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b == 13 { th_push_u8(&out, 10); }
+        else { th_push_u8(&out, b as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+// concise_detail; empty string = None.
+fn th_rm_concise_detail(input: Str) -> Str {
+    let cleaned: Str = th_rm_replace_cr(
+        th_trim_ws(th_rm_strip_vt(input)));
+    let raw: Vec<Str> = th_upg_split(cleaned, 10);
+    let lines: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(raw) {
+        let line: Str = th_rm_trim_end(raw[i]);
+        if th_trim_ws(line).len > 0 {
+            th_push_str(&lines, line);
+        };
+        i = i + 1;
+    }
+    let start: u64 = 0;
+    if len(lines) > 12 { start = len(lines) - 12; };
+    let tail: Vec<Str> = Vec::new();
+    let j: u64 = start;
+    while j < len(lines) {
+        th_push_str(&tail, lines[j]);
+        j = j + 1;
+    }
+    let tail_text: Str = th_join_list(tail, th_s("\n"));
+    let clipped: bool = tail_text.len > 2000;
+    let detail: Str = tail_text;
+    if clipped {
+        detail = th_cat(th_s("…"),
+            str_sub(tail_text, tail_text.len - 1999, 1999));
+    };
+    if detail.len == 0 { return th_s(""); };
+    if len(lines) <= 12 && clipped == false { return detail; };
+    return th_cat(detail,
+        th_s("\n\nOutput shortened to the last 12 lines."));
+}
+
+// result_detail: stderr detail, else stdout, else code line.
+fn th_rm_result_detail(code: i64, stdout: Str, stderr: Str) -> Str {
+    let d: Str = th_rm_concise_detail(stderr);
+    if d.len > 0 { return d; };
+    let d2: Str = th_rm_concise_detail(stdout);
+    if d2.len > 0 { return d2; };
+    return th_cat(th_s("The command exited with code "),
+        th_cat(str_from_string(format("{}", code)),
+               th_s(" without any error output.")));
+}
+
+// Service registrations under state dir, readdir order kept.
+fn th_rm_services(state_exists: bool, names: Vec<Str>) -> Str {
+    if state_exists == false { return th_s(""); };
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(names) {
+        if th_uninstall_is_service(names[i]) {
+            th_push_str(&out, names[i]);
+        };
+        i = i + 1;
+    }
+    return th_join_list(out, th_s("\n"));
+}
+
+// Shell files only for curl installs whose bin dir holds no
+// other entries.
+fn th_rm_shell_gate(method_curl: bool, others_exist: bool) -> bool {
+    return method_curl && others_exist == false;
+}
+
+// Execution step order after confirm.
+fn th_rm_exec_plan(services_count: i64, removal_present: bool,
+                   method_curl: bool) -> Str {
+    let steps: Vec<Str> = Vec::new();
+    if services_count > 0 {
+        th_push_str(&steps, th_s("stop-services"));
+    };
+    th_push_str(&steps, th_s("remove-cache"));
+    th_push_str(&steps, th_s("write-shell"));
+    if removal_present {
+        th_push_str(&steps, th_s("run-removal"));
+    };
+    if method_curl {
+        th_push_str(&steps, th_s("binary-lines"));
+    };
+    return th_join_list(steps, th_s(","));
+}
+
+// Outcome: errors accumulate cache, shell (in file order),
+// package; empty = outro Done exit 0, else clack_fail join.
+// removal_state: 0 none, 1 exit 0, 2 exit code, 3 spawn fail.
+fn th_rm_exec_outcome(cache_ok: bool, cache_error: Str,
+                      shell_errors: Vec<Str>,
+                      removal_state: i64, code: i64,
+                      stdout: Str, stderr: Str,
+                      command: Vec<Str>) -> Str {
+    let errors: Vec<Str> = Vec::new();
+    if cache_ok == false {
+        th_push_str(&errors, th_cat(th_s("Cache: "), cache_error));
+    };
+    let i: u64 = 0;
+    while i < len(shell_errors) {
+        th_push_str(&errors, shell_errors[i]);
+        i = i + 1;
+    }
+    if removal_state == 2 {
+        th_push_str(&errors,
+                    th_rm_result_detail(code, stdout, stderr));
+    };
+    if removal_state == 3 {
+        th_push_str(&errors, th_cat(th_s("Failed to run "),
+            th_join_list(command, th_s(" "))));
+    };
+    if len(errors) == 0 { return th_s("done"); };
+    return th_cat(th_s("fail:"),
+                  th_join_list(errors, th_s("\n")));
+}
+
+fn th_rm_run_manually(command: Vec<Str>) -> Str {
+    return th_cat(th_s("Run manually: "),
+                  th_join_list(command, th_s(" ")));
+}
+
+// bodyless_length_args for the curl fallback argv.
+fn th_hs_bodyless_args(method: Str) -> Str {
+    let m: Str = th_api_upper(method);
+    if th_eq(m, th_s("POST")) || th_eq(m, th_s("PUT"))
+        || th_eq(m, th_s("PATCH")) {
+        return th_s("-H\ncontent-length: 0");
+    };
+    return th_s("");
+}
+
+// http_stream curl argv, one arg per line.
+fn th_hs_curl_argv(method: Str, url: Str, names: Vec<Str>,
+                   values: Vec<Str>, body_present: bool,
+                   body_len: i64) -> Str {
+    let argv: Vec<Str> = Vec::new();
+    th_push_str(&argv, th_s("curl"));
+    th_push_str(&argv, th_s("-sS"));
+    th_push_str(&argv, th_s("-i"));
+    th_push_str(&argv, th_s("-N"));
+    th_push_str(&argv, th_s("-X"));
+    th_push_str(&argv, method);
+    let i: u64 = 0;
+    while i < len(names) {
+        th_push_str(&argv, th_s("-H"));
+        th_push_str(&argv, th_cat(names[i],
+            th_cat(th_s(": "), values[i])));
+        i = i + 1;
+    }
+    if body_present {
+        th_push_str(&argv, th_s("-H"));
+        th_push_str(&argv, th_cat(th_s("content-length: "),
+            str_from_string(format("{}", body_len))));
+        th_push_str(&argv, th_s("-H"));
+        th_push_str(&argv, th_s("expect:"));
+        th_push_str(&argv, th_s("--data-binary"));
+        th_push_str(&argv, th_s("@-"));
+    } else {
+        let extra: Str = th_hs_bodyless_args(method);
+        if extra.len > 0 {
+            let parts: Vec<Str> = th_upg_split(extra, 10);
+            let j: u64 = 0;
+            while j < len(parts) {
+                th_push_str(&argv, parts[j]);
+                j = j + 1;
+            }
+        };
+    };
+    th_push_str(&argv, url);
+    return th_join_list(argv, th_s("\n"));
+}
+
+// First header-block end: index just past \r\n\r\n or \n\n,
+// scanning left to right; -1 when incomplete.
+fn th_hs_header_end(raw: Str) -> i64 {
+    let i: u64 = 0;
+    while i < raw.len {
+        if i + 4 <= raw.len
+            && th_eq(str_sub(raw, i, 4), th_s("\r\n\r\n")) {
+            return (i + 4) as i64;
+        };
+        if i + 2 <= raw.len
+            && th_eq(str_sub(raw, i, 2), th_s("\n\n")) {
+            return (i + 2) as i64;
+        };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+fn th_hs_parse_code(text: Str) -> i64 {
+    if text.len == 0 { return 0 - 1; };
+    let n: i64 = 0;
+    let i: u64 = 0;
+    while i < text.len {
+        let b: i64 = str_byte(text, i);
+        if b < 48 || b > 57 { return 0 - 1; };
+        n = n * 10 + (b - 48);
+        i = i + 1;
+    }
+    return n;
+}
+
+// One consume_headers step over pending:
+// "wait" incomplete, "bad" unparseable status line (pending
+// kept), "skip:<rest>" 1xx/CONNECT block dropped,
+// "final:<code>:<text>\n<rest>".
+fn th_hs_consume(pending: Str) -> Str {
+    let end: i64 = th_hs_header_end(pending);
+    if end < 0 { return th_s("wait"); };
+    let line_end: i64 = 0 - 1;
+    let i: u64 = 0;
+    while i < pending.len {
+        if line_end < 0 && str_byte(pending, i) == 10 {
+            line_end = i as i64;
+        };
+        i = i + 1;
+    }
+    let line: Str = pending;
+    if line_end >= 0 {
+        line = th_trim_ws(str_sub(pending, 0, line_end as u64));
+    } else {
+        line = th_trim_ws(pending);
+    };
+    let parts: Vec<Str> = th_upg_split(line, 32);
+    if len(parts) < 2 { return th_s("bad"); };
+    let code: i64 = th_hs_parse_code(parts[1]);
+    if code < 0 { return th_s("bad"); };
+    let rest: Str = str_sub(pending, end as u64,
+                            pending.len - (end as u64));
+    if (code >= 100 && code < 200)
+        || th_contains(line, th_s("Connection established")) {
+        return th_cat(th_s("skip:"), rest);
+    };
+    let text_parts: Vec<Str> = Vec::new();
+    let j: u64 = 2;
+    while j < len(parts) {
+        th_push_str(&text_parts, parts[j]);
+        j = j + 1;
+    }
+    return th_cat(th_s("final:"),
+        th_cat(str_from_string(format("{}", code)),
+        th_cat(th_s(":"), th_cat(
+            th_join_list(text_parts, th_s(" ")),
+            th_cat(th_s("\n"), rest)))));
+}
+
+// Feed read chunks through header consumption; body is the
+// flushed rest plus later chunks verbatim. "none" when no
+// final header block ever completes.
+fn th_hs_feed(chunks: Vec<Str>) -> Str {
+    let pending: Str = th_s("");
+    let i: u64 = 0;
+    while i < len(chunks) {
+        pending = th_cat(pending, chunks[i]);
+        let step: Str = th_hs_consume(pending);
+        while th_starts(step, th_s("skip:")) {
+            pending = str_sub(step, 5, step.len - 5);
+            step = th_hs_consume(pending);
+        }
+        if th_starts(step, th_s("final:")) {
+            let body: Str = th_s("");
+            let k: u64 = 0;
+            while k < step.len {
+                if body.len == 0 && str_byte(step, k) == 10 {
+                    body = str_sub(step, k + 1, step.len - k - 1);
+                    k = step.len;
+                } else {
+                    k = k + 1;
+                };
+            }
+            let head: Str = str_sub(step, 6, step.len - 6);
+            let h: u64 = 0;
+            while h < head.len {
+                if str_byte(head, h) == 10 {
+                    head = str_sub(head, 0, h);
+                    h = head.len;
+                } else {
+                    h = h + 1;
+                };
+            }
+            let j: u64 = i + 1;
+            while j < len(chunks) {
+                body = th_cat(body, chunks[j]);
+                j = j + 1;
+            }
+            return th_cat(head, th_cat(th_s("\n"), body));
+        };
+        i = i + 1;
+    }
+    return th_s("none");
+}
+
+// Trailing newline appended when a final status was seen,
+// output is open and the last written byte is not LF.
+fn th_hs_trailing_newline(status_present: bool,
+                          last_present: bool, last_byte: i64,
+                          output_closed: bool) -> bool {
+    return status_present && last_present && last_byte != 10
+        && output_closed == false;
+}
+
+// Read/write loop classification: EINTR retries, EPIPE on
+// write closes output and kills the child, 0 is EOF.
+fn th_hs_read_classify(n: i64, eintr: bool,
+                       epipe_write: bool) -> Str {
+    if epipe_write { return th_s("close-kill"); };
+    if eintr { return th_s("retry"); };
+    if n == 0 { return th_s("eof"); };
+    return th_s("data");
+}
+
+fn th_tun_dirname(path: Str) -> Str {
+    let cut: i64 = 0 - 1;
+    let i: u64 = 0;
+    while i < path.len {
+        if str_byte(path, i) == 47 { cut = i as i64; };
+        i = i + 1;
+    }
+    if cut < 0 { return th_s("."); };
+    if cut == 0 { return th_s("/"); };
+    return str_sub(path, 0, cut as u64);
+}
+
+// tunnel.json beside the data dir's parent.
+fn th_tun_file(data_dir: Str) -> Str {
+    return th_cat(th_tun_dirname(data_dir),
+        th_s("/opentunnel/default/tunnel.json"));
+}
+
+fn th_tun_hostname(route: Str, hostname_present: bool,
+                   hostname: Str) -> Str {
+    if hostname_present == false { return th_s(""); };
+    return th_cat(route, th_cat(th_s("."), hostname));
+}
+
+// First candidate whose hostname equals the tunnel hostname.
+fn th_tun_match(hostname: Str, candidates: Vec<Str>) -> Str {
+    if hostname.len == 0 { return th_s(""); };
+    let i: u64 = 0;
+    while i < len(candidates) {
+        if th_eq(th_pair_url_hostname(candidates[i]), hostname) {
+            return candidates[i];
+        };
+        i = i + 1;
+    }
+    return th_s("");
+}
+
+// Remote wait: 180s deadline, 1s retry sleep.
+fn th_tun_wait(found: bool, past_deadline: bool) -> Str {
+    if found { return th_s("found"); };
+    if past_deadline { return th_s("timeout"); };
+    return th_s("sleep-retry");
+}
+
+fn th_tun_timeout_message() -> Str {
+    return th_s("Timed out waiting for the remote tunnel; run `opencode pair --remote` again to retry.\nBehind an HTTP proxy, give the background service its address with `opencode service set env HTTPS_PROXY <url>` (and `NO_PROXY` for hosts to reach directly).");
+}
+
+// Pair response classification (POST /api/pair).
+fn th_pair_response(http_present: bool, status: i64,
+                    status_text: Str, json_ok: bool,
+                    code_present: bool, code: Str,
+                    expires_in: i64, endpoint_url: Str) -> Str {
+    if http_present == false {
+        return th_cat(th_s("could-not-reach:"),
+                      endpoint_url);
+    };
+    if status < 200 || status >= 300 {
+        return th_cat(th_s("http:"),
+            th_cat(str_from_string(format("{}", status)),
+            th_cat(th_s(" "), status_text)));
+    };
+    if json_ok == false { return th_s("invalid-json"); };
+    if code_present == false { return th_s("no-code"); };
+    return th_cat(th_s("ok:"), th_cat(code,
+        th_cat(th_s(":"),
+               str_from_string(format("{}", expires_in)))));
+}
+
+fn th_pair_links_block(urls: Vec<Str>, code: Str,
+                       expires_in: i64) -> Str {
+    let out: Str = th_cat(
+        th_s("\n  Open a link to connect. Links work once and expire in "),
+        th_cat(str_from_string(
+            format("{}", th_pair_expire_minutes(expires_in))),
+            th_s(" minutes.\n\n")));
+    if len(urls) == 0 {
+        return th_cat(out, th_s("  (no server URLs)\n"));
+    };
+    let links: Vec<Str> = th_upg_split(
+        th_pair_links(urls, code), 10);
+    let i: u64 = 0;
+    while i < len(links) {
+        out = th_cat(out, th_cat(th_s("  "),
+                                 th_cat(links[i], th_s("\n"))));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn th_qr_json_escape(s: Str) -> Str {
+    let hex: Str = th_s("0123456789abcdef");
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b == 34 { out = th_cat(out, th_s("\\\"")); }
+        else if b == 92 { out = th_cat(out, th_s("\\\\")); }
+        else if b == 10 { out = th_cat(out, th_s("\\n")); }
+        else if b == 13 { out = th_cat(out, th_s("\\r")); }
+        else if b == 9 { out = th_cat(out, th_s("\\t")); }
+        else if b < 32 {
+            out = th_cat(out, th_s("\\u00"));
+            out = th_cat(out, str_sub(hex, (b / 16) as u64, 1));
+            out = th_cat(out,
+                str_sub(hex, (b - (b / 16) * 16) as u64, 1));
+        } else {
+            out = th_cat(out, str_sub(s, i, 1));
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+// QR payload JSON: {"code":...,"urls":[...]} compact.
+fn th_pair_qr_payload(code: Str, urls: Vec<Str>) -> Str {
+    let out: Str = th_cat(th_s("{\"code\":\""),
+        th_cat(th_qr_json_escape(code), th_s("\",\"urls\":[")));
+    let i: u64 = 0;
+    while i < len(urls) {
+        if i > 0 { out = th_cat(out, th_s(",")); };
+        out = th_cat(out, th_cat(th_s("\""),
+            th_cat(th_qr_json_escape(urls[i]), th_s("\""))));
+        i = i + 1;
+    }
+    return th_cat(out, th_s("]}"));
+}
+
+// QR block: blank line, two-space indented unicode compact
+// render (border 2) over reachable URLs only, blank line.
+// No reachable URLs: just the trailing blank line.
+fn th_pair_qr_block(code: Str, urls: Vec<Str>) -> Str {
+    let remote: Str = th_pair_remote_urls(urls);
+    if remote.len == 0 { return th_s("\n"); };
+    let remote_urls: Vec<Str> = th_upg_split(remote, 10);
+    let payload: Str = th_pair_qr_payload(code, remote_urls);
+    let rendered: QrTextResult =
+        qr_render_unicode_compact(payload, 2);
+    if rendered.ok == false {
+        return th_cat(th_s("qr-error:"), rendered.err);
+    };
+    let lines: Vec<Str> = th_upg_split(rendered.text, 10);
+    let out: Str = th_s("\n");
+    let i: u64 = 0;
+    while i < len(lines) {
+        out = th_cat(out, th_cat(th_s("  "),
+                                 th_cat(lines[i], th_s("\n"))));
+        i = i + 1;
+    }
+    return th_cat(out, th_s("\n"));
 }

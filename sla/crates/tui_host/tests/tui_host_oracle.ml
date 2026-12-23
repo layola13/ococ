@@ -214,6 +214,426 @@ let parent_route command known args =
       else if unknowns <> [] then "unknown-error:" ^ unknown_errors ()
       else "unknown-sub:" ^ unknown_subcommand command known arg
 
+module Qr = struct
+(* QR Code encoder (ISO/IEC 18004) for byte-mode text at error
+   correction level L, ported 1:1 from packages/util/src/qr.ts
+   (structure of Project Nayuki's QR Code generator, MIT). *)
+
+let ecc_per_block =
+  [| 7; 10; 15; 20; 26; 18; 20; 24; 30; 18; 20; 24; 26; 30; 22; 24; 28; 30;
+     28; 28; 28; 28; 30; 30; 26; 28; 30; 30; 30; 30; 30; 30; 30; 30; 30; 30;
+     30; 30; 30; 30 |]
+
+let blocks =
+  [| 1; 1; 1; 1; 1; 2; 2; 2; 2; 4; 4; 4; 4; 4; 6; 6; 6; 6; 7; 8; 8; 9; 9; 10;
+     12; 12; 12; 13; 14; 15; 16; 17; 18; 19; 19; 20; 21; 22; 24; 25 |]
+
+let masks =
+  [|
+    (fun x y -> (x + y) mod 2 = 0);
+    (fun _x y -> y mod 2 = 0);
+    (fun x _y -> x mod 3 = 0);
+    (fun x y -> (x + y) mod 3 = 0);
+    (fun x y -> (x / 3 + y / 2) mod 2 = 0);
+    (fun x y -> (x * y mod 2) + (x * y mod 3) = 0);
+    (fun x y -> ((x * y mod 2) + (x * y mod 3)) mod 2 = 0);
+    (fun x y -> (((x + y) mod 2) + (x * y mod 3)) mod 2 = 0);
+  |]
+
+let raw_modules version =
+  let base = ((16 * version) + 128) * version + 64 in
+  if version < 2 then base
+  else
+    let count = version / 7 + 2 in
+    base - ((25 * count - 10) * count - 55) - if version >= 7 then 36 else 0
+
+let data_capacity version =
+  raw_modules version / 8 - ecc_per_block.(version - 1) * blocks.(version - 1)
+
+(* Appends the BCH remainder of [data] for a generator polynomial of
+   the given degree. *)
+let bch data degree generator =
+  let remainder = ref data in
+  for _ = 1 to degree do
+    remainder := (!remainder lsl 1) lxor (!remainder lsr (degree - 1) * generator)
+  done;
+  (data lsl degree) lor !remainder
+
+let alignment_positions version size =
+  if version = 1 then []
+  else
+    let count = version / 7 + 2 in
+    let step =
+      if version = 32 then 26
+      else ((version * 4 + 4 + (count * 2 - 3)) / (count * 2 - 2)) * 2
+    in
+    6 :: List.init (count - 1) (fun i -> size - 7 - ((count - 2 - i) * step))
+
+let draw_format mask size set =
+  (* Level L is 0b01 in the format information. *)
+  let bits = bch ((1 lsl 3) lor mask) 10 0x537 lxor 0x5412 in
+  let bit i = bits lsr i land 1 = 1 in
+  for i = 0 to 5 do
+    set 8 i (bit i)
+  done;
+  set 8 7 (bit 6);
+  set 8 8 (bit 7);
+  set 7 8 (bit 8);
+  for i = 9 to 14 do
+    set (14 - i) 8 (bit i)
+  done;
+  for i = 0 to 7 do
+    set (size - 1 - i) 8 (bit i)
+  done;
+  for i = 8 to 14 do
+    set 8 (size - 15 + i) (bit i)
+  done;
+  set 8 (size - 8) true
+
+let draw_function_patterns version size set =
+  for i = 0 to size - 1 do
+    set 6 i (i mod 2 = 0);
+    set i 6 (i mod 2 = 0)
+  done;
+  List.iter
+    (fun (cx, cy) ->
+      for dy = -4 to 4 do
+        for dx = -4 to 4 do
+          let x = cx + dx and y = cy + dy in
+          let distance = max (abs dx) (abs dy) in
+          if x >= 0 && x < size && y >= 0 && y < size then
+            set x y (distance <> 2 && distance <> 4)
+        done
+      done)
+    [ (3, 3); (size - 4, 3); (3, size - 4) ];
+  let positions = alignment_positions version size in
+  let last = List.length positions - 1 in
+  List.iteri
+    (fun i cx ->
+      List.iteri
+        (fun j cy ->
+          if not ((i = 0 && j = 0) || (i = 0 && j = last) || (i = last && j = 0))
+          then
+            for dy = -2 to 2 do
+              for dx = -2 to 2 do
+                set (cx + dx) (cy + dy) (max (abs dx) (abs dy) <> 1)
+              done
+            done)
+        positions)
+    positions;
+  draw_format 0 size set;
+  if version >= 7 then begin
+    let bits = bch version 12 0x1f25 in
+    for i = 0 to 17 do
+      let a = size - 11 + (i mod 3) in
+      let b = i / 3 in
+      let dark = bits lsr i land 1 = 1 in
+      set a b dark;
+      set b a dark
+    done
+  end
+
+let data_codewords bytes version =
+  let capacity = data_capacity version in
+  let bits = ref [] in
+  let append value length =
+    for i = length - 1 downto 0 do
+      bits := (value lsr i land 1) :: !bits
+    done
+  in
+  append 0b0100 4;
+  append (String.length bytes) (if version < 10 then 8 else 16);
+  String.iter (fun byte -> append (Char.code byte) 8) bytes;
+  let bits = List.rev !bits in
+  let bits = bits @ List.init (min 4 (capacity * 8 - List.length bits)) (fun _ -> 0) in
+  let bits =
+    bits @ List.init ((8 - (List.length bits mod 8)) mod 8) (fun _ -> 0)
+  in
+  let rec pack acc = function
+    | [] -> List.rev acc
+    | a :: b :: c :: d :: e :: f :: g :: h :: rest ->
+        pack
+          (((a lsl 7) lor (b lsl 6) lor (c lsl 5) lor (d lsl 4) lor (e lsl 3)
+            lor (f lsl 2) lor (g lsl 1) lor h)
+           :: acc)
+          rest
+    | _ -> assert false
+  in
+  let data = pack [] bits in
+  data
+  @ List.init (capacity - List.length data) (fun i ->
+        if i mod 2 = 0 then 0xec else 0x11)
+
+(* Multiplies in GF(2^8) modulo x^8 + x^4 + x^3 + x^2 + 1. *)
+let multiply x y =
+  let z = ref 0 in
+  for i = 7 downto 0 do
+    z := (!z lsl 1) lxor (!z lsr 7 * 0x11d);
+    z := !z lxor (y lsr i land 1 * x)
+  done;
+  !z
+
+let reed_solomon_divisor degree =
+  let result = Array.make degree 0 in
+  result.(degree - 1) <- 1;
+  let root = ref 1 in
+  for _ = 1 to degree do
+    for j = 0 to degree - 1 do
+      result.(j) <- multiply result.(j) !root;
+      if j + 1 < degree then result.(j) <- result.(j) lxor result.(j + 1)
+    done;
+    root := multiply !root 2
+  done;
+  result
+
+let reed_solomon_remainder data divisor =
+  List.fold_left
+    (fun remainder byte ->
+      let factor = byte lxor remainder.(0) in
+      Array.init (Array.length divisor) (fun i ->
+          let value =
+            if i + 1 < Array.length remainder then remainder.(i + 1) else 0
+          in
+          value lxor multiply divisor.(i) factor))
+    (Array.make (Array.length divisor) 0)
+    data
+
+let add_error_correction data version =
+  let block_count = blocks.(version - 1) in
+  let ecc = ecc_per_block.(version - 1) in
+  let raw = raw_modules version / 8 in
+  let short = block_count - (raw mod block_count) in
+  let short_length = raw / block_count - ecc in
+  let divisor = reed_solomon_divisor ecc in
+  let data = Array.of_list data in
+  let split =
+    List.init block_count (fun i ->
+        let start = (i * short_length) + max 0 (i - short) in
+        let length = short_length + if i < short then 0 else 1 in
+        List.init length (fun j -> data.(start + j)))
+  in
+  let interleave rows length =
+    List.concat
+      (List.init length (fun i ->
+           List.filter_map
+             (fun row -> if i < List.length row then Some (List.nth row i) else None)
+             rows))
+  in
+  interleave split (short_length + 1)
+  @ interleave
+      (List.map
+         (fun block -> Array.to_list (reed_solomon_remainder block divisor))
+         split)
+      ecc
+
+let draw_codewords modules reserved codewords =
+  let size = Array.length modules in
+  let codewords = Array.of_list codewords in
+  let i = ref 0 in
+  let right = ref (size - 1) in
+  while !right >= 1 do
+    if !right = 6 then right := 5;
+    for vertical = 0 to size - 1 do
+      for j = 0 to 1 do
+        let x = !right - j in
+        let y =
+          if (!right + 1) land 2 = 0 then size - 1 - vertical else vertical
+        in
+        if (not reserved.(y).(x)) && !i < Array.length codewords * 8 then begin
+          modules.(y).(x) <- codewords.(!i / 8) lsr (7 - (!i mod 8)) land 1 = 1;
+          incr i
+        end
+      done
+    done;
+    right := !right - 2
+  done
+
+let line_penalty line =
+  let size = Array.length line in
+  let history = Array.make 7 0 in
+  let push length =
+    for i = 6 downto 1 do
+      history.(i) <- history.(i - 1)
+    done;
+    history.(0) <- if history.(1) = 0 then length + size else length
+  in
+  let finders () =
+    let n = history.(1) in
+    let core =
+      n > 0 && history.(2) = n && history.(3) = n * 3 && history.(4) = n
+      && history.(5) = n
+    in
+    (if core && history.(0) >= n * 4 && history.(6) >= n then 1 else 0)
+    + if core && history.(6) >= n * 4 && history.(0) >= n then 1 else 0
+  in
+  let result = ref 0 in
+  let color = ref false in
+  let run = ref 0 in
+  Array.iter
+    (fun dark ->
+      if dark = !color then begin
+        incr run;
+        if !run = 5 then result := !result + 3;
+        if !run > 5 then incr result
+      end
+      else begin
+        push !run;
+        if not !color then result := !result + (finders () * 40);
+        color := dark;
+        run := 1
+      end)
+    line;
+  if !color then begin
+    push !run;
+    run := 0
+  end;
+  push (!run + size);
+  !result + (finders () * 40)
+
+let penalty modules =
+  let size = Array.length modules in
+  let lines = ref 0 in
+  for y = 0 to size - 1 do
+    lines := !lines + line_penalty modules.(y)
+  done;
+  for x = 0 to size - 1 do
+    lines := !lines + line_penalty (Array.init size (fun y -> modules.(y).(x)))
+  done;
+  let boxes = ref 0 in
+  for y = 1 to size - 1 do
+    for x = 1 to size - 1 do
+      let dark = modules.(y).(x) in
+      if dark = modules.(y).(x - 1) && dark = modules.(y - 1).(x - 1)
+         && dark = modules.(y - 1).(x)
+      then incr boxes
+    done
+  done;
+  let dark = ref 0 in
+  Array.iter (Array.iter (fun cell -> if cell then incr dark)) modules;
+  let total = size * size in
+  !lines + (!boxes * 3)
+  + ((abs ((!dark * 20) - (total * 10)) + total - 1) / total - 1) * 10
+
+(** Encodes text as UTF-8 into the smallest QR Code that fits. Rows of
+    modules without a quiet zone; true is dark. Raises [Invalid_argument]
+    with the original RangeError message when text exceeds version 40. *)
+let encode text =
+  let version =
+    let rec find v =
+      if v > 40 then None
+      else if
+        4 + (if v < 10 then 8 else 16) + (String.length text * 8)
+        <= data_capacity v * 8
+      then Some v
+      else find (v + 1)
+    in
+    find 1
+  in
+  match version with
+  | None ->
+      invalid_arg
+        (Printf.sprintf "Text is too long for a QR Code: %d bytes"
+           (String.length text))
+  | Some version ->
+      let size = version * 4 + 17 in
+      let modules = Array.make_matrix size size false in
+      let reserved = Array.make_matrix size size false in
+      draw_function_patterns version size (fun x y dark ->
+          modules.(y).(x) <- dark;
+          reserved.(y).(x) <- true);
+      draw_codewords modules reserved
+        (add_error_correction (data_codewords text version) version);
+      let candidates =
+        Array.mapi
+          (fun index mask ->
+            let masked =
+              Array.mapi
+                (fun y row ->
+                  Array.mapi
+                    (fun x dark -> dark <> ((not reserved.(y).(x)) && mask x y))
+                    row)
+                modules
+            in
+            draw_format index size (fun x y dark -> masked.(y).(x) <- dark);
+            masked)
+          masks
+      in
+      let best = ref 0 in
+      let best_score = ref (penalty candidates.(0)) in
+      for i = 1 to 7 do
+        let score = penalty candidates.(i) in
+        if score < !best_score then begin
+          best := i;
+          best_score := score
+        end
+      done;
+      candidates.(!best)
+
+let add_border modules border =
+  let width = Array.length modules + (border * 2) in
+  Array.init width (fun y ->
+      Array.init width (fun x ->
+          let mx = x - border and my = y - border in
+          mx >= 0 && my >= 0 && mx < Array.length modules
+          && my < Array.length modules && modules.(my).(mx)))
+
+let escape_attribute value =
+  let buf = Buffer.create (String.length value) in
+  String.iter
+    (function
+      | '&' -> Buffer.add_string buf "&amp;"
+      | '"' -> Buffer.add_string buf "&quot;"
+      | '<' -> Buffer.add_string buf "&lt;"
+      | '>' -> Buffer.add_string buf "&gt;"
+      | c -> Buffer.add_char buf c)
+    value;
+  Buffer.contents buf
+
+(** Renders text as an SVG QR Code with 10-unit modules and a quiet
+    zone of [border] modules. *)
+let render_svg ?(border = 1) ?(black_color = "black") ?(white_color = "white")
+    text =
+  let modules = add_border (encode text) border in
+  let width = Array.length modules * 10 in
+  let path = Buffer.create 1024 in
+  Array.iteri
+    (fun y row ->
+      Array.iteri
+        (fun x dark ->
+          if dark then
+            Printf.bprintf path "M%d,%dh10v10h-10z" (x * 10) (y * 10))
+        row)
+    modules;
+  Printf.sprintf
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 %d %d\"><rect \
+     fill=\"%s\" width=\"%d\" height=\"%d\"/><path fill=\"%s\" d=\"%s\"/></svg>"
+    width width (escape_attribute white_color) width width
+    (escape_attribute black_color) (Buffer.contents path)
+
+(** Renders text as a QR Code for a terminal, two modules per character
+    with half blocks. Light modules draw as blocks and dark modules as
+    the terminal background, rows joined with "\n", quiet zone [border]. *)
+let render_unicode_compact ?(border = 1) text =
+  let modules = add_border (encode text) border in
+  let size = Array.length modules in
+  let lines = (size + 1) / 2 in
+  String.concat "\n"
+    (List.init lines (fun line ->
+         let buf = Buffer.create (size * 3) in
+         for x = 0 to size - 1 do
+           let top = modules.(line * 2).(x) in
+           let bottom =
+             if line * 2 + 1 < size then modules.(line * 2 + 1).(x) else true
+           in
+           Buffer.add_string buf
+             (if top then if bottom then " " else "\u{2584}"
+              else if bottom then "\u{2580}"
+              else "\u{2588}")
+         done;
+         Buffer.contents buf))
+
+end
+
 let () =
   line "enter_seq" (esc enter_seq);
   line "restore_seq" (esc restore_seq);
@@ -2526,4 +2946,288 @@ let () =
   line "ua.url_hostname_v6" (url_hostname "http://[::1]:4096/");
   line "ua.remote_urls" (esc (remote_urls [ "http://localhost:4096"; "https://tunnel.example"; "http://127.0.0.1:4096" ]));
   line "ua.ssh_hint" (esc (ssh_hint "localhost" 4096));
-  line "ua.ssh_hint_none" (esc (ssh_hint "example.com" 4096))
+  line "ua.ssh_hint_none" (esc (ssh_hint "example.com" 4096));
+  let clack_log symbol message pending =
+    (if pending then "│\n" else "")
+    ^ (String.split_on_char '\n' message
+       |> List.map (fun line -> symbol ^ "  " ^ line ^ "\n")
+       |> String.concat "") in
+  let clack_outro message pending =
+    (if pending then "│\n" else "") ^ "└  " ^ message ^ "\n\n" in
+  let strip_vt s =
+    let buf = Buffer.create (String.length s) in
+    let n = String.length s in
+    let rec go i =
+      if i >= n then ()
+      else if s.[i] = '\x1b' && i + 1 < n && s.[i + 1] = '[' then (
+        let j = ref (i + 2) in
+        while !j < n && not (s.[!j] >= '@' && s.[!j] <= '~') do
+          incr j
+        done;
+        go (min n (!j + 1)))
+      else if s.[i] = '\x1b' && i + 1 < n && s.[i + 1] = ']' then (
+        let j = ref (i + 2) in
+        while !j < n && s.[!j] <> '\x07' do incr j done;
+        go (min n (!j + 1)))
+      else (Buffer.add_char buf s.[i]; go (i + 1)) in
+    go 0; Buffer.contents buf in
+  let rm_trim s =
+    let n = String.length s in
+    let i = ref 0 and j = ref (n - 1) in
+    while !i < n && List.mem s.[!i] [ ' '; '\t'; '\n'; '\r' ] do incr i done;
+    while !j >= !i && List.mem s.[!j] [ ' '; '\t'; '\n'; '\r' ] do decr j done;
+    if !j < !i then "" else String.sub s !i (!j - !i + 1) in
+  let rm_trim_end s =
+    let j = ref (String.length s - 1) in
+    while !j >= 0 && List.mem s.[!j] [ ' '; '\t'; '\r' ] do decr j done;
+    String.sub s 0 (!j + 1) in
+  let concise_detail input =
+    let lines =
+      strip_vt input |> rm_trim
+      |> String.map (fun c -> if c = '\r' then '\n' else c)
+      |> String.split_on_char '\n'
+      |> List.map rm_trim_end
+      |> List.filter (fun line -> rm_trim line <> "") in
+    let tail =
+      let rec drop n = function
+        | [] -> [] | _ :: rest when n > 0 -> drop (n - 1) rest
+        | items -> items in
+      drop (max 0 (List.length lines - 12)) lines in
+    let tail_text = String.concat "\n" tail in
+    let clipped = String.length tail_text > 2000 in
+    let detail =
+      if clipped then
+        "…" ^ String.sub tail_text (String.length tail_text - 1999) 1999
+      else tail_text in
+    if detail = "" then ""
+    else if List.length lines <= 12 && not clipped then detail
+    else detail ^ "\n\nOutput shortened to the last 12 lines." in
+  let result_detail code stdout stderr =
+    let d = concise_detail stderr in
+    if d <> "" then d
+    else let d = concise_detail stdout in
+    if d <> "" then d
+    else Printf.sprintf
+           "The command exited with code %d without any error output." code in
+  let rm_services exists names =
+    if not exists then ""
+    else names |> List.filter is_service |> String.concat "\n" in
+  let exec_plan services removal curl =
+    [ (if services > 0 then [ "stop-services" ] else []);
+      [ "remove-cache"; "write-shell" ];
+      (if removal then [ "run-removal" ] else []);
+      (if curl then [ "binary-lines" ] else []) ]
+    |> List.concat |> String.concat "," in
+  let exec_outcome cache_ok cache_error shell_errors state code stdout stderr command =
+    let errors =
+      (if cache_ok then [] else [ "Cache: " ^ cache_error ])
+      @ shell_errors
+      @ (match state with
+         | 2 -> [ result_detail code stdout stderr ]
+         | 3 -> [ "Failed to run " ^ String.concat " " command ]
+         | _ -> []) in
+    if errors = [] then "done"
+    else "fail:" ^ String.concat "\n" errors in
+  let bodyless_args method_ =
+    match String.uppercase_ascii method_ with
+    | "POST" | "PUT" | "PATCH" -> "-H\ncontent-length: 0"
+    | _ -> "" in
+  let curl_argv method_ url headers body =
+    [ "curl"; "-sS"; "-i"; "-N"; "-X"; method_ ]
+    @ List.concat_map (fun (n, v) -> [ "-H"; n ^ ": " ^ v ]) headers
+    @ (match body with
+       | Some len ->
+           [ "-H"; "content-length: " ^ string_of_int len;
+             "-H"; "expect:"; "--data-binary"; "@-" ]
+       | None ->
+           (match bodyless_args method_ with
+            | "" -> [] | extra -> String.split_on_char '\n' extra))
+    @ [ url ]
+    |> String.concat "\n" in
+  let header_end raw =
+    let rec find i =
+      if i + 4 <= String.length raw && String.sub raw i 4 = "\r\n\r\n"
+      then i + 4
+      else if i + 2 <= String.length raw && String.sub raw i 2 = "\n\n"
+      then i + 2
+      else if i < String.length raw then find (i + 1)
+      else -1 in
+    find 0 in
+  let hs_consume pending =
+    let end_ = header_end pending in
+    if end_ < 0 then "wait"
+    else
+      let line =
+        match String.index_opt pending '\n' with
+        | Some e -> String.trim (String.sub pending 0 e)
+        | None -> String.trim pending in
+      match String.split_on_char ' ' line with
+      | _version :: code :: rest ->
+          (match int_of_string_opt code with
+           | Some code ->
+               let rest_text =
+                 String.sub pending end_ (String.length pending - end_) in
+               if (code >= 100 && code < 200)
+                  || ua_contains line "Connection established"
+               then "skip:" ^ rest_text
+               else Printf.sprintf "final:%d:%s\n%s" code
+                      (String.concat " " rest) rest_text
+           | None -> "bad")
+      | _ -> "bad" in
+  let hs_feed chunks =
+    let rec go pending = function
+      | [] -> "none"
+      | chunk :: rest ->
+          let pending = pending ^ chunk in
+          let rec consume pending =
+            let step = hs_consume pending in
+            if String.length step >= 5 && String.sub step 0 5 = "skip:"
+            then consume (String.sub step 5 (String.length step - 5))
+            else step in
+          let step = consume pending in
+          if String.length step >= 6 && String.sub step 0 6 = "final:"
+          then
+            let nl = String.index step '\n' in
+            let head = String.sub step 6 (nl - 6) in
+            let body =
+              String.sub step (nl + 1) (String.length step - nl - 1)
+              ^ String.concat "" rest in
+            head ^ "\n" ^ body
+          else go pending rest in
+    go "" chunks in
+  let tun_dirname path =
+    match String.rindex_opt path '/' with
+    | None -> "." | Some 0 -> "/"
+    | Some i -> String.sub path 0 i in
+  let tun_match hostname candidates =
+    if hostname = "" then ""
+    else match List.find_opt (fun c -> url_hostname c = hostname) candidates with
+      | Some c -> c | None -> "" in
+  let pair_response http status text json_ok code expires endpoint =
+    match http with
+    | false -> "could-not-reach:" ^ endpoint
+    | true ->
+        if status < 200 || status >= 300 then
+          Printf.sprintf "http:%d %s" status text
+        else if not json_ok then "invalid-json"
+        else (match code with
+          | None -> "no-code"
+          | Some code -> Printf.sprintf "ok:%s:%d" code expires) in
+  let links_block urls code expires =
+    let header =
+      Printf.sprintf
+        "\n  Open a link to connect. Links work once and expire in %d minutes.\n\n"
+        ((expires + 30) / 60) in
+    match urls with
+    | [] -> header ^ "  (no server URLs)\n"
+    | _ ->
+        header
+        ^ (pair_links urls code |> String.split_on_char '\n'
+           |> List.map (fun l -> "  " ^ l ^ "\n") |> String.concat "") in
+  let json_escape s =
+    let buf = Buffer.create (String.length s) in
+    String.iter (fun c -> match c with
+      | '"' -> Buffer.add_string buf "\\\""
+      | '\\' -> Buffer.add_string buf "\\\\"
+      | '\n' -> Buffer.add_string buf "\\n"
+      | '\r' -> Buffer.add_string buf "\\r"
+      | '\t' -> Buffer.add_string buf "\\t"
+      | c when Char.code c < 32 ->
+          Printf.bprintf buf "\\u%04x" (Char.code c)
+      | c -> Buffer.add_char buf c) s;
+    Buffer.contents buf in
+  let qr_payload code urls =
+    "{\"code\":\"" ^ json_escape code ^ "\",\"urls\":["
+    ^ (urls |> List.map (fun u -> "\"" ^ json_escape u ^ "\"")
+       |> String.concat ",")
+    ^ "]}" in
+  let qr_block code urls =
+    let remote =
+      urls |> List.filter (fun u ->
+        let h = url_hostname u in h <> "" && not (is_loopback h)) in
+    match remote with
+    | [] -> "\n"
+    | _ ->
+        "\n"
+        ^ (Qr.render_unicode_compact ~border:2 (qr_payload code remote)
+           |> String.split_on_char '\n'
+           |> List.map (fun l -> "  " ^ l ^ "\n") |> String.concat "")
+        ^ "\n" in
+  line "rh.clack_intro" (esc ("┌  Uninstall OpenCode\n│\n"));
+  line "rh.clack_info" (esc (clack_log "●" "Installation method: npm" true));
+  line "rh.clack_warn_multi" (esc (clack_log "▲" "one\ntwo" false));
+  line "rh.clack_message" (esc (clack_log "│" "files:" true));
+  line "rh.clack_outro" (esc (clack_outro "Done" true));
+  line "rh.clack_fail" (esc (clack_log "■" "boom" true ^ clack_outro "Failed" true));
+  line "rh.spinner_start" (esc "\x1b[?25l│\n");
+  line "rh.spinner_stop" (esc "◇  Removed Cache\n\x1b[?25h│\n");
+  line "rh.strip_vt" (esc (strip_vt "\x1b[31mred\x1b[0m \x1b]8;;http://x\x07link"));
+  line "rh.concise_basic" (esc (concise_detail "  err one  \n\nerr two\r\n"));
+  line "rh.concise_empty" (esc (concise_detail "\x1b[31m\x1b[0m \n"));
+  line "rh.concise_tail" (esc (concise_detail
+    (List.init 14 (fun i -> "line" ^ string_of_int (i + 1))
+     |> String.concat "\n")));
+  line "rh.result_stderr" (result_detail 1 "out" "bad thing");
+  line "rh.result_stdout" (result_detail 2 "out detail" "");
+  line "rh.result_none" (result_detail 3 "" "  ");
+  line "rh.services" (esc (rm_services true [ "service.json"; "other.txt"; "service-a.json" ]));
+  line "rh.services_missing" (esc (rm_services false [ "service.json" ]));
+  line "rh.shell_gate" (if true && not false then "yes" else "no");
+  line "rh.shell_gate_others" (if true && not true then "yes" else "no");
+  line "rh.shell_gate_npm" (if false && not false then "yes" else "no");
+  line "rh.exec_plan_full" (exec_plan 2 true true);
+  line "rh.exec_plan_min" (exec_plan 0 false false);
+  line "rh.exec_done" (exec_outcome true "" [] 1 0 "" "" [ "npm" ]);
+  line "rh.exec_fail_all" (esc (exec_outcome false "denied"
+    [ "Shell config /h/.bashrc: ro" ] 2 1 "" "pkg boom"
+    [ "npm"; "uninstall" ]));
+  line "rh.exec_fail_spawn" (exec_outcome true "" [] 3 0 "" ""
+    [ "pnpm"; "remove"; "--global"; "opencode-ai" ]);
+  line "rh.run_manually" ("Run manually: " ^ "npm uninstall --global opencode-ai");
+  line "rh.bodyless_post" (esc (bodyless_args "post"));
+  line "rh.bodyless_get" (esc (bodyless_args "GET"));
+  line "rh.curl_argv_body" (esc (curl_argv "POST" "http://h/api/x"
+    [ ("authorization", "Bearer t"); ("x-a", "1") ] (Some 5)));
+  line "rh.curl_argv_get" (esc (curl_argv "GET" "http://h/api/x" [] None));
+  line "rh.curl_argv_put" (esc (curl_argv "PUT" "http://h/api/x" [] None));
+  i "rh.header_end_crlf" (header_end "HTTP/1.1 200 OK\r\nA: b\r\n\r\nbody");
+  i "rh.header_end_lf" (header_end "HTTP/1.1 200 OK\n\nbody");
+  i "rh.header_end_none" (header_end "HTTP/1.1 200 OK\r\nA: b");
+  line "rh.consume_wait" (hs_consume "HTTP/1.1 200 OK\r\nA: b");
+  line "rh.consume_final" (esc (hs_consume "HTTP/1.1 200 OK\r\nA: b\r\n\r\nhello"));
+  line "rh.consume_1xx" (esc (hs_consume "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\n\r\nx"));
+  line "rh.consume_connect" (esc (hs_consume "HTTP/1.1 200 Connection established\r\n\r\nHTTP/1.1 404 Nope\r\n\r\nno"));
+  line "rh.consume_bad" (hs_consume "garbage\r\n\r\nx");
+  line "rh.feed_split" (esc (hs_feed [ "HTTP/1.1 200 OK\r\nA:"; " b\r\n\r\nhel"; "lo\n" ]));
+  line "rh.feed_skip" (esc (hs_feed [ "HTTP/1.1 103 Early\r\n\r\n"; "HTTP/1.1 201 Created\n\n{}" ]));
+  line "rh.feed_none" (hs_feed [ "HTTP/1.1 200 OK\r\n" ]);
+  line "rh.trailing_yes" (if true && true && 120 <> 10 && not false then "yes" else "no");
+  line "rh.trailing_lf" (if true && true && 10 <> 10 && not false then "yes" else "no");
+  line "rh.read_eof" "eof";
+  line "rh.read_retry" "retry";
+  line "rh.read_close" "close-kill";
+  line "rh.read_data" "data";
+  line "rh.tun_file" (tun_dirname "/home/u/.local/share/opencode"
+                       ^ "/opentunnel/default/tunnel.json");
+  line "rh.tun_hostname" "route1.tunnel.example";
+  line "rh.tun_hostname_none" (esc "");
+  line "rh.tun_match" (tun_match "route1.tunnel.example"
+    [ "http://localhost:4096"; "https://route1.tunnel.example" ]);
+  line "rh.tun_match_none" (esc (tun_match "x.example" [ "https://y.example" ]));
+  line "rh.tun_wait_found" "found";
+  line "rh.tun_wait_timeout" "timeout";
+  line "rh.tun_wait_sleep" "sleep-retry";
+  line "rh.tun_timeout_msg" (esc "Timed out waiting for the remote tunnel; run `opencode pair --remote` again to retry.\nBehind an HTTP proxy, give the background service its address with `opencode service set env HTTPS_PROXY <url>` (and `NO_PROXY` for hosts to reach directly).");
+  line "rh.pair_resp_ok" (pair_response true 200 "OK" true (Some "XYZ") 3600 "http://h");
+  line "rh.pair_resp_nocode" (pair_response true 200 "OK" true None 0 "http://h");
+  line "rh.pair_resp_badjson" (pair_response true 200 "OK" false None 0 "http://h");
+  line "rh.pair_resp_http" (pair_response true 500 "Internal Server Error" true None 0 "http://h");
+  line "rh.pair_resp_down" (pair_response false 0 "" false None 0 "http://h:4096");
+  line "rh.links_block" (esc (links_block [ "https://a.example/"; "https://b.example" ] "XYZ" 3600));
+  line "rh.links_block_empty" (esc (links_block [] "XYZ" 90));
+  line "rh.qr_payload" (qr_payload "X\"Y" [ "https://a.example"; "https://b.example/x y" ]);
+  line "rh.qr_block_len" (string_of_int (String.length
+    (qr_block "XYZ" [ "http://localhost:4096"; "https://tunnel.example" ])));
+  line "rh.qr_block_cksum" (string_of_int (cks
+    (qr_block "XYZ" [ "http://localhost:4096"; "https://tunnel.example" ])));
+  line "rh.qr_block_local" (esc (qr_block "XYZ" [ "http://localhost:4096" ]))

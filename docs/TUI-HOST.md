@@ -734,3 +734,29 @@ service payloads injected; removal execution, HTTP streaming,
 tunnel wait and QR rendering stay assigned faces. Pty
 --script uninstallapi preset added. Mini Kit untouched; AJ2
 not executed; nothing added to 25027.
+
+Removal execution / HTTP stream / tunnel / QR assembly
+landed (TUI29): clack rendering with deferred pending rail
+(intro/info/warn/error/message/outro/fail, spinner
+hide/show cursor escapes), strip_vt/concise_detail (last 12
+lines, 2000-char clip with ellipsis) and result_detail
+stderr>stdout>code wording, service-registration filter,
+curl-only shell-file gate, execution step order
+(stop-services, remove-cache, write-shell, run-removal,
+binary-lines) and error accumulation order
+(cache/shell/package, th_rm_exec_outcome). HTTP stream:
+curl fallback argv (header args, body content-length+expect
++data-binary, bodyless POST/PUT/PATCH content-length 0),
+header-block consumption state machine skipping 1xx and
+proxy CONNECT blocks, chunk feed to final status+body,
+trailing-newline and EINTR/EPIPE read classification.
+Tunnel: tunnel.json path beside data parent, route.hostname
+composition, candidate hostname match, 180s/1s wait
+classification and timeout wording. Pair response
+classification (ok/no-code/invalid-json/http/could-not-
+reach), links block, QR payload JSON and unicode-compact
+render block (border 2, reachable URLs only) wiring the
+existing qr crate; oracle embeds lib/qr.ml mechanically.
+Process spawn, file removal, socket reads and sleeps stay
+effect-side. Pty --script removalhttp preset added. Mini
+Kit untouched; AJ2 not executed; nothing added to 25027.
