@@ -7591,3 +7591,51 @@ headers. Credential-shaped values are all fake.
   oracle timeout exceeded, manual oracle legs;
   first leg2 interrupted by runtime restart and
   rerun complete.
+
+## AE12-S28 cli auth-login-shell
+- Confirmed xiaomao 83901 (recon 18 oracle probe
+  cases in ae12-evidence-s28/, double-run identical
+  incl. side-effect lists; fake/seeded inputs only).
+  Mirrors lib/cli.ml auth_login_command (16903)
+  non-tty tail + Auth_login.login (lib/auth_login.ml
+  1147) over load_context scripted fs: no target
+  without a tty fails before load_context (even a
+  bogus --method); with a target intro,
+  resolve_integration (strip trailing slashes,
+  exact id, unique case-insensitive name over
+  known+builtin+websearch+elevenlabs+configured
+  rows, configured rename wins, google renamed
+  Gemini API key), connect_methods (env dropped,
+  key last; bundled method table from
+  Connect.builtin_integrations + Provider_plugins
+  + catalog key merge), choose_method (--method
+  by id/label, single method, else Pass --method),
+  answer_form key=value validation, key_login
+  interactive gate. Seeded files zero modify/delete.
+- 18 cases: auth-login-nontty-no-target/
+  nontty-bogus-method/unknown/unknown-slash/
+  anthropic/name-case/anthropic-slash/method-bogus/
+  method-key/method-env/openai/openai-method-bogus/
+  configured-custom/configured-rename/badjson/
+  answer-malformed/answer-unknown/env-present;
+  help already covered.
+- Disclosed: tty picker/secret prompt/key save
+  success POSTPARSE; oauth/command/external login
+  attempts and form-field prompts unmodeled;
+  wellknown-URL discovery unmodeled (network);
+  stored-credential/catalog rows beyond
+  known+configured and discovery/merge beyond
+  global+cwd+explicit+content unmodeled; badjson
+  empties config per load_context defect face.
+- Differential: cli harness 1090 cases (18 new),
+  23494 canonical lines, oracle double-run
+  byte-identical, whole+object native
+  byte-identical 0 diff, fn peak 4976 < 5000
+  (cl_login_methods_a split a1-a4, max new fn
+  cl_login_rows 3896), heap
+  SA_HEAP_BYTES=1900000000. GNU as OOM-killed on
+  the whole 277MB unit.s in this cgroup, so whole
+  and object legs assembled in 32MB chunks
+  (.L labels globalized, split_as.py in evidence)
+  and ld-linked; script 600s oracle timeout
+  exceeded, manual oracle legs.

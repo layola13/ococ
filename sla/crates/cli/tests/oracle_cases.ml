@@ -1086,6 +1086,24 @@ let setups : (string * setup) list = [
   ("plugin-add-git-installed", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.cache/opencode/npm/github:owner/repo/1/node_modules/github:owner/repo/package.json", "{\"name\":\"real-name\",\"version\":\"0.3.0\",\"exports\":{\"./server\":\"./index.js\"}}"); ("home/.cache/opencode/npm/github:owner/repo/1/node_modules/github:owner/repo/index.js", "export default {}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("plugin-add-badjson-global", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/opencode.json", "{bad"); ("home/.cache/opencode/npm/alpha-plugin@latest/1/node_modules/alpha-plugin/package.json", "{\"name\":\"alpha-plugin\",\"version\":\"1.0.0\",\"exports\":{\"./server\":\"./index.js\"}}"); ("home/.cache/opencode/npm/alpha-plugin@latest/1/node_modules/alpha-plugin/index.js", "export default {}\n"); ("home/.cache/opencode/npm/alpha-plugin@latest/1/node_modules/alpha-plugin/tui.js", "export default {}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("plugin-add-jsonc-global", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/opencode.jsonc", "// c\n{\"plugins\":[],}\n"); ("home/.cache/opencode/npm/alpha-plugin@latest/1/node_modules/alpha-plugin/package.json", "{\"name\":\"alpha-plugin\",\"version\":\"1.0.0\",\"exports\":{\"./server\":\"./index.js\"}}"); ("home/.cache/opencode/npm/alpha-plugin@latest/1/node_modules/alpha-plugin/index.js", "export default {}\n"); ("home/.cache/opencode/npm/alpha-plugin@latest/1/node_modules/alpha-plugin/tui.js", "export default {}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-login-nontty-no-target", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-login-nontty-bogus-method", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-login-unknown", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-login-unknown-slash", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-login-anthropic", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-login-name-case", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-login-anthropic-slash", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-login-method-bogus", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-login-method-key", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-login-method-env", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-login-openai", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-login-openai-method-bogus", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-login-configured-custom", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"providers\":{\"myco\":{\"name\":\"My Co\",\"env\":[\"MYCO_KEY\"]}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-login-configured-rename", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"providers\":{\"anthropic\":{\"name\":\"My Anthropic\"}}}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-login-badjson", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{bad")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-login-answer-malformed", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-login-answer-unknown", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("auth-login-env-present", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("ANTHROPIC_API_KEY", "fake-key")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5217,5 +5235,59 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("plugin-add-jsonc-global", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["plugin"; "add"; "alpha-plugin"]))
+  );
+  ("auth-login-nontty-no-target", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "login"]))
+  );
+  ("auth-login-nontty-bogus-method", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "login"; "--method"; "bogus"]))
+  );
+  ("auth-login-unknown", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "login"; "nosuch-provider"]))
+  );
+  ("auth-login-unknown-slash", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "login"; "nosuch-provider/"]))
+  );
+  ("auth-login-anthropic", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "login"; "anthropic"]))
+  );
+  ("auth-login-name-case", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "login"; "AnThRoPiC"]))
+  );
+  ("auth-login-anthropic-slash", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "login"; "anthropic/"]))
+  );
+  ("auth-login-method-bogus", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "login"; "anthropic"; "--method"; "bogus"]))
+  );
+  ("auth-login-method-key", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "login"; "anthropic"; "--method"; "key"]))
+  );
+  ("auth-login-method-env", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "login"; "anthropic"; "--method"; "env"]))
+  );
+  ("auth-login-openai", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "login"; "openai"]))
+  );
+  ("auth-login-openai-method-bogus", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "login"; "openai"; "--method"; "bogus"]))
+  );
+  ("auth-login-configured-custom", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "login"; "myco"]))
+  );
+  ("auth-login-configured-rename", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "login"; "My Anthropic"]))
+  );
+  ("auth-login-badjson", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "login"; "anthropic"]))
+  );
+  ("auth-login-answer-malformed", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "login"; "anthropic"; "--method"; "key"; "--answer"; "foo"]))
+  );
+  ("auth-login-answer-unknown", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "login"; "anthropic"; "--method"; "key"; "--answer"; "x=1"]))
+  );
+  ("auth-login-env-present", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["auth"; "login"; "anthropic"]))
   );
 ]

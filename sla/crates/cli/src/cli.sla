@@ -4388,6 +4388,476 @@ fn cl_cmd_auth_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
         format.has && cl_eq(format.value, cl_s("json")));
 }
 
+fn cl_auth_fail(st: &ClState, message: Str) -> ClFlow {
+    cl_print(st, cl_s("│\n"));
+    let lines: Vec<Str> = cl_split_char(message, 10);
+    let i: i64 = 0;
+    while i < lines.len() as i64 {
+        if i == 0 {
+            cl_println(st, cl_cat3(cl_s("■"), cl_s("  "), lines[i]));
+        } else {
+            cl_println(st, cl_cat3(cl_s("│"), cl_s("  "), lines[i]));
+        };
+        i = i + 1;
+    }
+    cl_print(st, cl_s("│\n└  Failed\n\n"));
+    return cl_flow_ok(1);
+}
+
+// AE12-S28 auth-login-shell non-tty execution tail:
+// auth_login_command (lib/cli.ml 16903) + Auth_login.login
+// (lib/auth_login.ml 1147) over load_context scripted fs.
+// No target without a tty fails before load_context (even a
+// bogus --method); with a target: intro, resolve_integration
+// (strip trailing slashes, exact id, unique case-insensitive
+// name over known+builtin+websearch+elevenlabs+configured
+// rows, configured rename wins, google renamed Gemini API
+// key), connect_methods (env dropped, key last; bundled
+// method table from Connect.builtin_integrations +
+// Provider_plugins.all + catalog key merge), choose_method
+// (--method resolve by id/label, single method, else Pass
+// --method), answer_form key=value validation, key_login
+// interactive gate. Tty picker/secret/save, oauth/command/
+// external attempts, form-field prompts, wellknown-URL
+// discovery, stored-credential/catalog rows beyond
+// known+configured and merge beyond global+cwd+explicit+
+// content stay POSTPARSE/unmodeled. See sla/GAPS.md AE12-S28.
+struct ClLoginMethod {
+    id: Str,
+    label: Str,
+    kind: i64,
+    fields: Vec<Str>,
+}
+
+struct ClLoginRow {
+    id: Str,
+    name: Str,
+    methods: Vec<ClLoginMethod>,
+}
+
+struct ClLoginRes {
+    idx: i64,
+    error: Str,
+}
+
+struct ClLoginAns {
+    error: Str,
+    missing: bool,
+}
+
+fn cl_lm(id: Str, label: Str, kind: i64) -> ClLoginMethod {
+    return ClLoginMethod {
+        id: id, label: label, kind: kind, fields: Vec::new() };
+}
+
+fn cl_lm1f(id: Str, label: Str, kind: i64, f1: Str) -> ClLoginMethod {
+    let m: ClLoginMethod = cl_lm(id, label, kind);
+    m.fields.push(f1);
+    return m;
+}
+
+fn cl_lm2f(id: Str, label: Str, kind: i64, f1: Str, f2: Str) -> ClLoginMethod {
+    let m: ClLoginMethod = cl_lm1f(id, label, kind, f1);
+    m.fields.push(f2);
+    return m;
+}
+
+// Bundled connect methods (env already dropped, key last).
+// Empty result: caller falls back to the plain key row.
+fn cl_login_methods_a1(id: Str) -> Vec<ClLoginMethod> {
+    let v: Vec<ClLoginMethod> = Vec::new();
+    if cl_eq(id, cl_s("opencode")) {
+        v.push(cl_lm1f(cl_s("device"), cl_s("OpenCode account"), 1,
+            cl_s("server")));
+        v.push(cl_lm(cl_s("key"), cl_s("API key (service account)"), 0));
+    } else if cl_eq(id, cl_s("google-ai-plan")) {
+        v.push(cl_lm(cl_s("google"),
+            cl_s("Sign in with Google (AI Ultra)"), 1));
+    } else if cl_eq(id, cl_s("github-copilot")) {
+        v.push(cl_lm2f(cl_s("device"),
+            cl_s("Login with GitHub Copilot"), 1,
+            cl_s("deploymentType"), cl_s("enterpriseUrl")));
+    } else if cl_eq(id, cl_s("azure")) {
+        v.push(cl_lm1f(cl_s("key"), cl_s("API key"), 0,
+            cl_s("resourceName")));
+    } else if cl_eq(id, cl_s("cloudflare-ai-gateway")) {
+        v.push(cl_lm2f(cl_s("key"), cl_s("Gateway API token"), 0,
+            cl_s("accountId"), cl_s("gatewayId")));
+    };
+    return v;
+}
+
+fn cl_login_methods_a2(id: Str) -> Vec<ClLoginMethod> {
+    let v: Vec<ClLoginMethod> = Vec::new();
+    if cl_eq(id, cl_s("cloudflare-workers-ai")) {
+        v.push(cl_lm1f(cl_s("key"), cl_s("API key"), 0,
+            cl_s("accountId")));
+    } else if cl_eq(id, cl_s("xai")) {
+        v.push(cl_lm(cl_s("device"), cl_s("SuperGrok Subscription"), 1));
+        v.push(cl_lm(cl_s("key"), cl_s("Manually enter API Key"), 0));
+    } else if cl_eq(id, cl_s("openai")) {
+        v.push(cl_lm(cl_s("chatgpt-token-sharing"),
+            cl_s("Sign in with ChatGPT"), 1));
+        v.push(cl_lm(cl_s("chatgpt-browser"),
+            cl_s("Codex browser (legacy)"), 1));
+        v.push(cl_lm(cl_s("chatgpt-headless"),
+            cl_s("Codex device code (legacy)"), 1));
+        v.push(cl_lm(cl_s("key"), cl_s(""), 0));
+    } else if cl_eq(id, cl_s("digitalocean")) {
+        v.push(cl_lm(cl_s("browser"),
+            cl_s("Login with DigitalOcean"), 1));
+    } else if cl_eq(id, cl_s("claude-agent")) {
+        v.push(cl_lm(cl_s("claude-login"),
+            cl_s("Claude Code login (claude auth login)"), 2));
+    };
+    return v;
+}
+
+fn cl_login_methods_a3(id: Str) -> Vec<ClLoginMethod> {
+    let v: Vec<ClLoginMethod> = Vec::new();
+    if cl_eq(id, cl_s("gitlab")) {
+        v.push(cl_lm1f(cl_s("pkce"), cl_s("Login with GitLab (OAuth)"),
+            1, cl_s("instanceUrl")));
+    } else if cl_eq(id, cl_s("litellm")) {
+        v.push(cl_lm1f(cl_s("browser"), cl_s("Sign in with LiteLLM"),
+            1, cl_s("baseURL")));
+        v.push(cl_lm(cl_s("key"), cl_s("LiteLLM API key"), 0));
+    } else if cl_eq(id, cl_s("portkey")) {
+        v.push(cl_lm(cl_s("key"), cl_s("Portkey API key"), 0));
+    } else if cl_eq(id, cl_s("kong")) {
+        v.push(cl_lm(cl_s("key"), cl_s("Kong API key"), 0));
+    } else if cl_eq(id, cl_s("bifrost")) {
+        v.push(cl_lm(cl_s("key"), cl_s("Bifrost virtual key"), 0));
+    };
+    return v;
+}
+
+fn cl_login_methods_a4(id: Str) -> Vec<ClLoginMethod> {
+    let v: Vec<ClLoginMethod> = Vec::new();
+    if cl_eq(id, cl_s("poe")) {
+        v.push(cl_lm(cl_s("browser"), cl_s("Login with Poe (browser)"), 1));
+    } else if cl_eq(id, cl_s("snowflake-cortex")) {
+        v.push(cl_lm2f(cl_s("browser"),
+            cl_s("Login with Snowflake (External Browser)"), 1,
+            cl_s("account"), cl_s("role")));
+        v.push(cl_lm1f(cl_s("key"),
+            cl_s("Paste PAT or bearer token"), 0, cl_s("account")));
+    } else if cl_eq(id, cl_s("google")) {
+        v.push(cl_lm(cl_s("key"), cl_s("Gemini API key"), 0));
+    } else if cl_eq(id, cl_s("google-vertex")) {
+        v.push(cl_lm2f(cl_s("google-adc"),
+            cl_s("Google Cloud credentials (gcloud auth or environment)"),
+            2, cl_s("project"), cl_s("location")));
+        v.push(cl_lm(cl_s("key"), cl_s(""), 0));
+    } else if cl_eq(id, cl_s("amazon-bedrock")) {
+        v.push(cl_lm1f(cl_s("aws-profile"),
+            cl_s("AWS profile (SSO or named profile)"), 2,
+            cl_s("profile")));
+        v.push(cl_lm(cl_s("key"), cl_s("Bedrock API key"), 0));
+    } else if cl_eq(id, cl_s("ollama")) || cl_eq(id, cl_s("lmstudio"))
+        || cl_eq(id, cl_s("vllm")) {
+        v.push(cl_lm(cl_s("key"), cl_s("API key"), 0));
+    };
+    return v;
+}
+
+
+fn cl_login_methods(id: Str, configured: bool) -> Vec<ClLoginMethod> {
+    let v: Vec<ClLoginMethod> = cl_login_methods_a1(id);
+    if v.len() as i64 > 0 { return v; };
+    let v2: Vec<ClLoginMethod> = cl_login_methods_a2(id);
+    if v2.len() as i64 > 0 { return v2; };
+    let v3: Vec<ClLoginMethod> = cl_login_methods_a3(id);
+    if v3.len() as i64 > 0 { return v3; };
+    let v4: Vec<ClLoginMethod> = cl_login_methods_a4(id);
+    if v4.len() as i64 > 0 { return v4; };
+    if configured {
+        v.push(cl_lm(cl_s("key"), cl_s("Manually enter API Key"), 0));
+    } else {
+        v.push(cl_lm(cl_s("key"), cl_s(""), 0));
+    };
+    return v;
+}
+
+fn cl_login_extra_name(id: Str) -> Str {
+    if cl_eq(id, cl_s("cloudflare-ai-gateway")) {
+        return cl_s("Cloudflare AI Gateway");
+    };
+    if cl_eq(id, cl_s("digitalocean")) { return cl_s("DigitalOcean"); };
+    if cl_eq(id, cl_s("claude-agent")) { return cl_s("Claude Agent"); };
+    if cl_eq(id, cl_s("gitlab")) { return cl_s("GitLab"); };
+    if cl_eq(id, cl_s("ollama")) { return cl_s("Ollama"); };
+    if cl_eq(id, cl_s("lmstudio")) { return cl_s("LM Studio"); };
+    if cl_eq(id, cl_s("vllm")) { return cl_s("vLLM"); };
+    if cl_eq(id, cl_s("modal")) { return cl_s("Modal"); };
+    if cl_eq(id, cl_s("poe")) { return cl_s("Poe"); };
+    if cl_eq(id, cl_s("sap-ai-core")) { return cl_s("SAP AI Core"); };
+    if cl_eq(id, cl_s("exa")) { return cl_s("Exa"); };
+    if cl_eq(id, cl_s("firecrawl")) { return cl_s("Firecrawl"); };
+    if cl_eq(id, cl_s("parallel")) { return cl_s("Parallel"); };
+    if cl_eq(id, cl_s("tavily")) { return cl_s("Tavily"); };
+    if cl_eq(id, cl_s("tinyfish")) { return cl_s("TinyFish"); };
+    if cl_eq(id, cl_s("elevenlabs")) { return cl_s("ElevenLabs"); };
+    return cl_auth_catalog_name(id);
+}
+
+fn cl_login_is_configured(
+    configured: &Vec<ClAuthProv>, id: Str) -> bool {
+    let i: i64 = 0;
+    while i < configured.len() as i64 {
+        if cl_eq(configured[i].id, id) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn cl_login_rows(st: &ClState) -> Vec<ClLoginRow> {
+    let configured: Vec<ClAuthProv> = cl_auth_configured(st);
+    let ids: Vec<Str> = cl_auth_known_ids();
+    let extras: Vec<Str> = Vec::new();
+    extras.push(cl_s("google-ai-plan"));
+    extras.push(cl_s("cloudflare-ai-gateway"));
+    extras.push(cl_s("digitalocean"));
+    extras.push(cl_s("claude-agent"));
+    extras.push(cl_s("gitlab"));
+    extras.push(cl_s("ollama"));
+    extras.push(cl_s("lmstudio"));
+    extras.push(cl_s("vllm"));
+    extras.push(cl_s("modal"));
+    extras.push(cl_s("poe"));
+    extras.push(cl_s("sap-ai-core"));
+    extras.push(cl_s("exa"));
+    extras.push(cl_s("firecrawl"));
+    extras.push(cl_s("parallel"));
+    extras.push(cl_s("tavily"));
+    extras.push(cl_s("tinyfish"));
+    extras.push(cl_s("elevenlabs"));
+    let i: i64 = 0;
+    while i < extras.len() as i64 {
+        ids.push(extras[i]);
+        i = i + 1;
+    }
+    i = 0;
+    while i < configured.len() as i64 {
+        if !cl_strs_contains(&ids, configured[i].id) {
+            ids.push(configured[i].id);
+        };
+        i = i + 1;
+    }
+    let hidden: Vec<Str> = Vec::new();
+    hidden.push(cl_s("bifrost"));
+    hidden.push(cl_s("kong"));
+    hidden.push(cl_s("litellm"));
+    hidden.push(cl_s("ollama"));
+    hidden.push(cl_s("portkey"));
+    hidden.push(cl_s("vllm"));
+    let rows: Vec<ClLoginRow> = Vec::new();
+    let j: i64 = 0;
+    while j < ids.len() as i64 {
+        let is_conf: bool = cl_login_is_configured(&configured, ids[j]);
+        if !cl_strs_contains(&hidden, ids[j]) || is_conf {
+            let name: Str = if cl_eq(ids[j], cl_s("google")) {
+                cl_s("Gemini API key")
+            } else {
+                cl_login_extra_name(ids[j])
+            };
+            let k: i64 = 0;
+            while k < configured.len() as i64 {
+                if cl_eq(configured[k].id, ids[j])
+                    && cl_len(configured[k].name) > 0 {
+                    name = configured[k].name;
+                };
+                k = k + 1;
+            }
+            rows.push(ClLoginRow {
+                id: ids[j], name: name,
+                methods: cl_login_methods(ids[j], is_conf) });
+        };
+        j = j + 1;
+    }
+    let a: i64 = 1;
+    while a < rows.len() as i64 {
+        let row: ClLoginRow = rows[a];
+        let b: i64 = a;
+        while b > 0 && (cl_str_cmp(cl_lower(rows[b - 1].name),
+                cl_lower(row.name)) > 0
+            || (cl_eq(cl_lower(rows[b - 1].name), cl_lower(row.name))
+                && cl_str_cmp(rows[b - 1].id, row.id) > 0)) {
+            rows[b] = rows[b - 1];
+            b = b - 1;
+        }
+        rows[b] = row;
+        a = a + 1;
+    }
+    return rows;
+}
+
+fn cl_login_resolve(rows: &Vec<ClLoginRow>, target: Str) -> ClLoginRes {
+    let norm: Str = target;
+    while cl_len(norm) > 0 && cl_byte(norm, cl_len(norm) - 1) == 47 {
+        norm = cl_sub(norm, 0, cl_len(norm) - 1);
+    }
+    let i: i64 = 0;
+    while i < rows.len() as i64 {
+        if cl_eq(rows[i].id, norm) {
+            return ClLoginRes { idx: i, error: cl_s("") };
+        };
+        i = i + 1;
+    }
+    let found: i64 = 0 - 1;
+    let ids: Str = cl_s("");
+    let count: i64 = 0;
+    i = 0;
+    while i < rows.len() as i64 {
+        if cl_eq(cl_lower(rows[i].name), cl_lower(norm)) {
+            found = i;
+            if count > 0 { ids = cl_cat(ids, cl_s(", ")); };
+            ids = cl_cat(ids, rows[i].id);
+            count = count + 1;
+        };
+        i = i + 1;
+    }
+    if count == 1 {
+        return ClLoginRes { idx: found, error: cl_s("") };
+    };
+    if count > 1 {
+        return ClLoginRes { idx: 0 - 1, error: cl_cat4(
+            cl_s("Integration name \""), target,
+            cl_s("\" is ambiguous: "), ids) };
+    };
+    return ClLoginRes { idx: 0 - 1,
+        error: cl_cat(cl_s("Integration not found: "), target) };
+}
+
+fn cl_login_method_match(m: &ClLoginMethod, target: Str) -> bool {
+    if m.kind == 0 {
+        if cl_eq(cl_lower(target), cl_s("key")) { return true; };
+    } else if cl_eq(m.id, target) {
+        return true;
+    };
+    return cl_len(m.label) > 0
+        && cl_eq(cl_lower(m.label), cl_lower(target));
+}
+
+fn cl_login_choose(
+    methods: &Vec<ClLoginMethod>, target: ClOptStr) -> ClLoginRes {
+    if !target.has {
+        if methods.len() as i64 == 1 {
+            return ClLoginRes { idx: 0, error: cl_s("") };
+        };
+        return ClLoginRes { idx: 0 - 1, error: cl_s(
+            "Pass --method when running without an interactive terminal") };
+    };
+    let found: i64 = 0 - 1;
+    let count: i64 = 0;
+    let i: i64 = 0;
+    while i < methods.len() as i64 {
+        if cl_login_method_match(&methods[i], target.value) {
+            found = i;
+            count = count + 1;
+        };
+        i = i + 1;
+    }
+    if count == 1 {
+        return ClLoginRes { idx: found, error: cl_s("") };
+    };
+    if count > 1 {
+        return ClLoginRes { idx: 0 - 1, error: cl_cat3(
+            cl_s("Authentication method \""), target.value,
+            cl_s("\" is ambiguous")) };
+    };
+    let available: Str = cl_s("");
+    i = 0;
+    while i < methods.len() as i64 {
+        if i > 0 { available = cl_cat(available, cl_s(", ")); };
+        available = cl_cat(available, methods[i].id);
+        i = i + 1;
+    }
+    let suffix: Str = if cl_len(available) > 0 {
+        cl_cat(cl_s(". Available: "), available)
+    } else {
+        cl_s("")
+    };
+    return ClLoginRes { idx: 0 - 1, error: cl_cat3(
+        cl_s("Authentication method not found: "), target.value,
+        suffix) };
+}
+
+fn cl_login_answers(
+    method: &ClLoginMethod, parsed: &ClParsed) -> ClLoginAns {
+    let supplied: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < parsed.values.len() as i64 {
+        if cl_eq(parsed.values[i].name, cl_s("--answer")) {
+            let item: Str = parsed.values[i].value;
+            let sep: i64 = cl_index_opt(item, 0, 61);
+            if sep < 1 {
+                return ClLoginAns {
+                    error: cl_s("Expected --answer key=value"),
+                    missing: false };
+            };
+            let key: Str = cl_sub(item, 0, sep);
+            if !cl_strs_contains(&method.fields, key) {
+                return ClLoginAns {
+                    error: cl_cat(cl_s("Unknown form field: "), key),
+                    missing: false };
+            };
+            supplied.push(key);
+        };
+        i = i + 1;
+    }
+    let missing: bool = false;
+    let j: i64 = 0;
+    while j < method.fields.len() as i64 {
+        if !cl_strs_contains(&supplied, method.fields[j])
+            && !cl_eq(method.fields[j], cl_s("server")) {
+            missing = true;
+        };
+        j = j + 1;
+    }
+    return ClLoginAns { error: cl_s(""), missing: missing };
+}
+
+fn cl_login_exec(st: &ClState, parsed: &ClParsed) -> ClFlow {
+    let ctx: ClFlow = cl_session_context(st);
+    if ctx.kind != 0 { return ctx; };
+    cl_println(st, cl_s("┌  Connect an integration"));
+    let target: Str = parsed.positionals[0];
+    if (cl_starts_with(target, cl_s("http://")) && cl_len(target) > 7)
+        || (cl_starts_with(target, cl_s("https://"))
+            && cl_len(target) > 8) {
+        return cl_post_parse(st, cl_s("auth login"));
+    };
+    let rows: Vec<ClLoginRow> = cl_login_rows(st);
+    let resolved: ClLoginRes = cl_login_resolve(&rows, target);
+    if resolved.idx < 0 {
+        return cl_auth_fail(st, resolved.error);
+    };
+    let row: ClLoginRow = rows[resolved.idx];
+    if row.methods.len() as i64 == 0 {
+        return cl_auth_fail(st, cl_cat(row.name,
+            cl_s(" has no interactive login methods")));
+    };
+    let chosen: ClLoginRes = cl_login_choose(
+        &row.methods, cl_value_of(parsed, cl_s("--method")));
+    if chosen.idx < 0 {
+        return cl_auth_fail(st, chosen.error);
+    };
+    let method: ClLoginMethod = row.methods[chosen.idx];
+    let answers: ClLoginAns = cl_login_answers(&method, parsed);
+    if cl_len(answers.error) > 0 {
+        return cl_auth_fail(st, answers.error);
+    };
+    if answers.missing {
+        return cl_post_parse(st, cl_s("auth login"));
+    };
+    if method.kind == 0 {
+        return cl_auth_fail(st,
+            cl_s("API key input requires an interactive terminal"));
+    };
+    return cl_post_parse(st, cl_s("auth login"));
+}
+
 fn cl_cmd_auth_login(st: &ClState, help: Str, command: Str, args: &Vec<Str>) -> ClFlow {
     let vf: Vec<ClStrPair> = Vec::new();
     vf.push(ClStrPair { name: cl_s("--method"), value: cl_s("--method") });
@@ -4403,23 +4873,14 @@ fn cl_cmd_auth_login(st: &ClState, help: Str, command: Str, args: &Vec<Str>) -> 
         }
         return cl_flow_ok(cl_error_exit(st, false, help, cl_unexpected_positionals(&extras)));
     };
-    return cl_post_parse(st, cl_s("auth login"));
-}
-
-fn cl_auth_fail(st: &ClState, message: Str) -> ClFlow {
-    cl_print(st, cl_s("│\n"));
-    let lines: Vec<Str> = cl_split_char(message, 10);
-    let i: i64 = 0;
-    while i < lines.len() as i64 {
-        if i == 0 {
-            cl_println(st, cl_cat3(cl_s("■"), cl_s("  "), lines[i]));
-        } else {
-            cl_println(st, cl_cat3(cl_s("│"), cl_s("  "), lines[i]));
-        };
-        i = i + 1;
-    }
-    cl_print(st, cl_s("│\n└  Failed\n\n"));
-    return cl_flow_ok(1);
+    let interactive: bool = st.stdin_tty && st.stdout_tty;
+    if interactive {
+        return cl_post_parse(st, cl_s("auth login"));
+    };
+    if res.parsed.positionals.len() as i64 == 0 {
+        return cl_auth_fail(st, cl_s("Pass an integration ID or name when running without an interactive terminal"));
+    };
+    return cl_login_exec(st, &res.parsed);
 }
 
 fn cl_cmd_auth_account(st: &ClState, kind: i64, args: &Vec<Str>) -> ClFlow {

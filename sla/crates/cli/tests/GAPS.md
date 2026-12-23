@@ -538,3 +538,22 @@
   oracle legs double-run byte-identical (first
   leg2 interrupted by runtime restart, rerun),
   whole+object 0 diff (23043 lines, fn peak 4976).
+- AE12-S28 auth-login-shell: 18 cases (probed
+  first, 18 oracle probe cases in
+  ae12-evidence-s28/ incl. side effects):
+  auth-login-nontty-no-target/nontty-bogus-method/
+  unknown/unknown-slash/anthropic/name-case/
+  anthropic-slash/method-bogus/method-key/
+  method-env/openai/openai-method-bogus/
+  configured-custom/configured-rename/badjson/
+  answer-malformed/answer-unknown/env-present
+  over load_context scripted fs, fake inputs only.
+  Disclosed: tty picker/secret/save POSTPARSE,
+  oauth/command/external attempts and form-field
+  prompts unmodeled, wellknown-URL discovery
+  unmodeled, stored/catalog beyond
+  known+configured unmodeled. GNU as OOM on whole
+  unit.s, chunked assembly (split_as.py); script
+  600s oracle timeout exceeded (1090 cases),
+  manual oracle legs double-run byte-identical,
+  whole+object 0 diff (23494 lines, fn peak 4976).
