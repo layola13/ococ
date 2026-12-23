@@ -2553,3 +2553,90 @@ prior segments plus themediscwire (TH_SEGMENT) and
 concatenates in oracle order. Pty --script
 themediscwire preset added. Mini Kit untouched;
 AJ2 not executed; nothing added to 25027.
+
+Builtinwire wiring landed (TUI76, parent dc495ee
+TUI75 themediscwire, cumulative 480): segment
+builtinwire, tui_bin + tui_host orchestration
+only, no lib module re-ported, payload/root
+untouched. Themediscwire discovered custom themes
+but the 32 builtin v1 themes stayed unwired (name
+recorded, paint opencode). Gen now extracts the
+builtin v1 documents verbatim from lib
+tui_themes.ml builtin_v1_documents (32 themes in
+lib order: aura, ayu, catppuccin,
+catppuccin-frappe, catppuccin-macchiato, cobalt2,
+cursor, dracula, everforest, flexoki, github,
+gruvbox, kanagawa, material, matrix, mercury,
+monokai, nightowl, nord, one-dark, osaka-jade,
+orng, lucent-orng, palenight, rosepine,
+solarized, synthwave84, tokyonight, vesper,
+vercel, zenburn, carbonfox) and resolves the
+paint token subset for both modes with the
+themediscwire resolve_v1 subset rules (literal
+hex, {dark,light} variants, defs-then-theme
+references with cycle detection,
+transparent/none, ansi numbers), emitting a
+packed dual-mode table into SLA + oracle;
+extraction口径 is gen-time subset resolution only,
+disclosed. The subset is primary (8), border
+(6), warning (11), toast variant error (10) /
+success (12) / info (13), toast text (0), muted
+(1) and background (3, from backgroundPanel),
+consulted by th_pw_row and the toast rows via
+ThPw overrides. th_bw_apply wraps th_td_apply
+(prior entries frozen): discovery failure, a
+custom same-name hit (v1 or v2/base) and opencode
+delegate unchanged, so a custom theme wins over
+the builtin of the same name; a builtin name with
+no custom hit applies the table row with the lib
+single-mode collapse (identical opaque background
+in both modes with the same detected mode
+collapses to the detected mode); an unknown name
+falls back to opencode paint with applied_name
+opencode, disclosed. A changed override,
+effective mode or applied name invalidates for
+repaint and toast lines are recomputed; an
+unchanged reload does not invalidate; line mode
+never paints the override. Not wired, disclosed
+per item: opencode-classic v2 document (falls
+back to opencode paint; a custom
+opencode-classic.json applies), system theme
+generation (falls back to opencode; a custom
+system.json applies), oklch v1-to-v2 full
+migration and the full token set (subset is
+literal v1 values as themediscwire; primary/text/
+muted/background are not hue/neutral-scale
+migrated, border/warning/error/success/info match
+lib migrate exactly), dialog-theme-list, theme
+toggle/ac dispatch, edge autoscroll, host
+clipboard spawn (no spawn extern; OSC52 only),
+editor real-exec, transcript off-screen stitch +
+sidebar/tab clip, save_setting write-back,
+wide-grapheme width (char cells),
+dialog/tab/scrollbar/transcript mouse targets
+beyond the toast box. Script injections disclosed
+per item: tdirs|/tfile|/tclear/tdisc plus reply|/
+ev|/cfg|/tui|/envc|/mux|/speed|/accel|/now|/show|/
+dismiss/activate/tick as themediscwire (injected
+dirs/files; the bin reads the real fs).
+Caps/theme/paint/settle/mouse/selection/scroll/
+toast/manual/multiclick/themedisc semantics
+unchanged: caps scheme recorded only, theme
+cli.json semantics, focus-in/resize invalidate,
+sync/truecolor disclosure, mouse status facts,
+enter 1003h, selwire OSC52 copy, scrollwire
+speed/acceleration, toastwire queue/overlay,
+manualwire right/Ctrl+C copy + selection-key
+clear, multiclickwire word/line selection,
+themediscwire custom discovery, line mode no
+mouse/no selection/no scroll/no toast. Validation
+is native only: oracle double-run (byte mirror) +
+dump-sa + build-asm (SA_NO_INLINE=1,
+--fn-size-error 5000) + as/ld segmented run 0
+diff; run-file disabled. The whole-harness native
+run exhausts the static 256 MiB heap arena, so
+the runner executes the prior segments plus
+builtinwire (TH_SEGMENT) and concatenates in
+oracle order. Pty --script builtinwire preset
+added. Mini Kit untouched; AJ2 not executed;
+nothing added to 25027.

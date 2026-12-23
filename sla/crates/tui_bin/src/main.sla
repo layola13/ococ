@@ -27,7 +27,8 @@
 // selection-key clear, TUI74 multiclickwire
 // double/triple-click word/line selection,
 // TUI75 themediscwire custom theme discovery +
-// paint token subset).
+// paint token subset, TUI76 builtinwire 32
+// builtin v1 themes paint subset).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -142,11 +143,20 @@ fn main() -> i64 {
     // bg3; literal hex/{dark,light}/defs refs/
     // transparent/ansi, single-mode collapse) into
     // ThPw overrides for th_pw_row + toast rows,
-    // change invalidates. Builtin v1 themes, system
-    // generation, oklch migration/full tokens, v2
-    // documents, dialog-theme-list, theme toggle/ac
-    // dispatch unwired disclosed; line mode never
-    // paints the override.
+    // change invalidates. Builtinwire (TUI76):
+    // a builtin v1 theme.name with no custom
+    // same-name hit enters ThPw overrides from
+    // the gen-extracted 32-theme dual-mode subset
+    // table (lib builtin_v1_documents verbatim,
+    // subset literal resolution disclosed);
+    // custom same-name wins over builtin, unknown
+    // name and opencode-classic/system fall back
+    // to opencode paint disclosed, change
+    // invalidates + toast lines recomputed.
+    // System generation, oklch migration/full
+    // tokens, v2 documents, dialog-theme-list,
+    // theme toggle/ac dispatch unwired disclosed;
+    // line mode never paints the override.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);

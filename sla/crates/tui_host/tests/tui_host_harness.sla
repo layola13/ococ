@@ -2301,6 +2301,7 @@ fn h_visual_screens() {
             h_manualwire();
             h_multiclickwire();
             h_themediscwire();
+            h_builtinwire();
         },
     }
 }
@@ -14448,6 +14449,10 @@ fn h_segment(seg: Str) -> bool {
                 h_themediscwire();
                 return true;
             };
+            if th_eq(seg, th_s("builtinwire")) {
+                h_builtinwire();
+                return true;
+            };
     return false;
 }
 
@@ -15974,4 +15979,126 @@ fn h_themediscwire_7() {
     h_line("themediscwire.object_no_mode_keys", th_td_script(th_s("cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"theme\":{\"primary\":{\"foo\":\"#111111\"},\"border\":\"#040506\",\"warning\":\"#070809\",\"error\":\"#0a0b0c\",\"success\":\"#0d0e0f\",\"info\":\"#101112\",\"text\":\"#131415\",\"textMuted\":\"#161718\",\"backgroundPanel\":\"#191a1b\"}};load")));
     h_line("themediscwire.name_with_space_file", th_td_script(th_s("cfg|{\"theme\":{\"name\":\"my theme\"}};tfile|/cfg,my theme.json,f,{\"theme\":{\"primary\":\"#010203\",\"border\":\"#040506\",\"warning\":\"#070809\",\"error\":\"#0a0b0c\",\"success\":\"#0d0e0f\",\"info\":\"#101112\",\"text\":\"#131415\",\"textMuted\":\"#161718\",\"backgroundPanel\":\"#191a1b\"}};load")));
     h_line("themediscwire.many_files_other_names", th_td_script(th_s("cfg|{\"theme\":{\"name\":\"mine\"}};tfile|/cfg,mine.json,f,{\"theme\":{\"primary\":\"#010203\",\"border\":\"#040506\",\"warning\":\"#070809\",\"error\":\"#0a0b0c\",\"success\":\"#0d0e0f\",\"info\":\"#101112\",\"text\":\"#131415\",\"textMuted\":\"#161718\",\"backgroundPanel\":\"#191a1b\"}};tfile|/cfg,a.json,f,{\"theme\":{\"primary\":\"#0a0000\",\"border\":\"#040506\",\"warning\":\"#070809\",\"error\":\"#0a0b0c\",\"success\":\"#0d0e0f\",\"info\":\"#101112\",\"text\":\"#131415\",\"textMuted\":\"#161718\",\"backgroundPanel\":\"#191a1b\"}};tfile|/cfg,z.json,f,{\"base\":{}};tfile|/work/proj/.opencode,b.json,f,{\"other\":1};load")));
+}
+fn h_builtinwire() {
+    h_builtinwire_0();
+    h_builtinwire_1();
+    h_builtinwire_2();
+    h_builtinwire_3();
+    h_builtinwire_4();
+    h_builtinwire_5();
+    h_builtinwire_6();
+}
+fn h_builtinwire_0() {
+    h_line("builtinwire.builtin_aura_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"aura\"}};load")));
+    h_line("builtinwire.builtin_ayu_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"ayu\"}};load")));
+    h_line("builtinwire.builtin_catppuccin_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"catppuccin\"}};load")));
+    h_line("builtinwire.builtin_catppuccin-frappe_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"catppuccin-frappe\"}};load")));
+    h_line("builtinwire.builtin_catppuccin-macchiato_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"catppuccin-macchiato\"}};load")));
+    h_line("builtinwire.builtin_cobalt2_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"cobalt2\"}};load")));
+    h_line("builtinwire.builtin_cursor_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"cursor\"}};load")));
+    h_line("builtinwire.builtin_dracula_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"dracula\"}};load")));
+    h_line("builtinwire.builtin_everforest_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"everforest\"}};load")));
+    h_line("builtinwire.builtin_flexoki_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"flexoki\"}};load")));
+    h_line("builtinwire.builtin_github_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"github\"}};load")));
+    h_line("builtinwire.builtin_gruvbox_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"gruvbox\"}};load")));
+    h_line("builtinwire.builtin_kanagawa_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"kanagawa\"}};load")));
+    h_line("builtinwire.builtin_material_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"material\"}};load")));
+    h_line("builtinwire.builtin_matrix_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"matrix\"}};load")));
+    h_line("builtinwire.builtin_mercury_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"mercury\"}};load")));
+}
+fn h_builtinwire_1() {
+    h_line("builtinwire.builtin_monokai_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"monokai\"}};load")));
+    h_line("builtinwire.builtin_nightowl_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"nightowl\"}};load")));
+    h_line("builtinwire.builtin_nord_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"nord\"}};load")));
+    h_line("builtinwire.builtin_one-dark_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"one-dark\"}};load")));
+    h_line("builtinwire.builtin_osaka-jade_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"osaka-jade\"}};load")));
+    h_line("builtinwire.builtin_orng_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"orng\"}};load")));
+    h_line("builtinwire.builtin_lucent-orng_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"lucent-orng\"}};load")));
+    h_line("builtinwire.builtin_palenight_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"palenight\"}};load")));
+    h_line("builtinwire.builtin_rosepine_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"rosepine\"}};load")));
+    h_line("builtinwire.builtin_solarized_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"solarized\"}};load")));
+    h_line("builtinwire.builtin_synthwave84_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"synthwave84\"}};load")));
+    h_line("builtinwire.builtin_tokyonight_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"tokyonight\"}};load")));
+    h_line("builtinwire.builtin_vesper_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"vesper\"}};load")));
+    h_line("builtinwire.builtin_vercel_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"vercel\"}};load")));
+    h_line("builtinwire.builtin_zenburn_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"zenburn\"}};load")));
+    h_line("builtinwire.builtin_carbonfox_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"carbonfox\"}};load")));
+}
+fn h_builtinwire_2() {
+    h_line("builtinwire.builtin_aura_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"aura\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_ayu_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"ayu\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_catppuccin_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"catppuccin\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_catppuccin-frappe_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"catppuccin-frappe\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_catppuccin-macchiato_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"catppuccin-macchiato\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_cobalt2_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"cobalt2\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_cursor_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"cursor\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_dracula_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"dracula\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_everforest_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"everforest\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_flexoki_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"flexoki\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_github_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"github\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_gruvbox_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"gruvbox\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_kanagawa_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"kanagawa\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_material_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"material\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_matrix_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"matrix\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_mercury_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"mercury\",\"mode\":\"light\"}};load")));
+}
+fn h_builtinwire_3() {
+    h_line("builtinwire.builtin_monokai_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"monokai\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_nightowl_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"nightowl\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_nord_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"nord\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_one-dark_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"one-dark\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_osaka-jade_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"osaka-jade\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_orng_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"orng\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_lucent-orng_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"lucent-orng\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_palenight_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"palenight\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_rosepine_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"rosepine\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_solarized_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"solarized\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_synthwave84_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"synthwave84\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_tokyonight_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"tokyonight\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_vesper_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"vesper\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_vercel_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"vercel\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_zenburn_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"zenburn\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.builtin_carbonfox_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"carbonfox\",\"mode\":\"light\"}};load")));
+}
+fn h_builtinwire_4() {
+    h_line("builtinwire.ayu_dark_toast", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"ayu\"}};load;show|0,5000,0,,0,,hello toast")));
+    h_line("builtinwire.ayu_light_collapse", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"ayu\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.dracula_mode_switch", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"dracula\"}};load;cfg|{\"theme\":{\"name\":\"dracula\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.ayu_reload_same", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"ayu\"}};load;load")));
+    h_line("builtinwire.ayu_to_dracula", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"ayu\"}};load;cfg|{\"theme\":{\"name\":\"dracula\"}};load")));
+    h_line("builtinwire.ayu_to_unknown", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"ayu\"}};load;cfg|{\"theme\":{\"name\":\"nosuchtheme\"}};load")));
+    h_line("builtinwire.unknown_fallback", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"nosuchtheme\"}};load")));
+    h_line("builtinwire.unknown_light_fallback", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"nosuchtheme\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.unknown_case_sensitive", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"Ayu\"}};load")));
+    h_line("builtinwire.classic_unwired", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"opencode-classic\"}};load")));
+    h_line("builtinwire.classic_light_unwired", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"opencode-classic\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.system_unwired", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"system\"}};load")));
+    h_line("builtinwire.opencode_plain", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"opencode\"}};load")));
+    h_line("builtinwire.opencode_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"opencode\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.custom_ayu_wins", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"ayu\"}};tfile|/cfg,ayu.json,f,{\"theme\":{\"primary\":\"#010203\",\"border\":\"#040506\",\"warning\":\"#070809\",\"error\":\"#0a0b0c\",\"success\":\"#0d0e0f\",\"info\":\"#101112\",\"text\":\"#131415\",\"textMuted\":\"#161718\",\"backgroundPanel\":\"#191a1b\"}};load")));
+    h_line("builtinwire.custom_ayu_ancestor_wins", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"ayu\"}};tfile|/work/.opencode,ayu.json,f,{\"theme\":{\"primary\":\"#b00000\",\"border\":\"#040506\",\"warning\":\"#070809\",\"error\":\"#0a0b0c\",\"success\":\"#0d0e0f\",\"info\":\"#101112\",\"text\":\"#131415\",\"textMuted\":\"#161718\",\"backgroundPanel\":\"#191a1b\"}};load")));
+}
+fn h_builtinwire_5() {
+    h_line("builtinwire.custom_ayu_v2_wins", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"ayu\"}};tfile|/cfg,ayu.json,f,{\"base\":{}};load")));
+    h_line("builtinwire.custom_system_applies", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"system\"}};tfile|/cfg,system.json,f,{\"theme\":{\"primary\":\"#010203\",\"border\":\"#040506\",\"warning\":\"#070809\",\"error\":\"#0a0b0c\",\"success\":\"#0d0e0f\",\"info\":\"#101112\",\"text\":\"#131415\",\"textMuted\":\"#161718\",\"backgroundPanel\":\"#191a1b\"}};load")));
+    h_line("builtinwire.custom_classic_applies", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"opencode-classic\"}};tfile|/cfg,opencode-classic.json,f,{\"theme\":{\"primary\":\"#010203\",\"border\":\"#040506\",\"warning\":\"#070809\",\"error\":\"#0a0b0c\",\"success\":\"#0d0e0f\",\"info\":\"#101112\",\"text\":\"#131415\",\"textMuted\":\"#161718\",\"backgroundPanel\":\"#191a1b\"}};load")));
+    h_line("builtinwire.discovery_error_ayu_fallback", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"ayu\"}};tfile|/cfg,bad.json,f,{bad;load")));
+    h_line("builtinwire.filtered_ayu_builtin_applies", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"ayu\"}};tfile|/cfg,ayu.json,f,{\"other\":1};load")));
+    h_line("builtinwire.builtin_then_custom_added", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"ayu\"}};load;tfile|/cfg,ayu.json,f,{\"theme\":{\"primary\":\"#010203\",\"border\":\"#040506\",\"warning\":\"#070809\",\"error\":\"#0a0b0c\",\"success\":\"#0d0e0f\",\"info\":\"#101112\",\"text\":\"#131415\",\"textMuted\":\"#161718\",\"backgroundPanel\":\"#191a1b\"}};load")));
+    h_line("builtinwire.custom_then_removed_builtin", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"ayu\"}};tfile|/cfg,ayu.json,f,{\"theme\":{\"primary\":\"#010203\",\"border\":\"#040506\",\"warning\":\"#070809\",\"error\":\"#0a0b0c\",\"success\":\"#0d0e0f\",\"info\":\"#101112\",\"text\":\"#131415\",\"textMuted\":\"#161718\",\"backgroundPanel\":\"#191a1b\"}};load;tclear;load")));
+    h_line("builtinwire.toast_then_switch_recompute", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"ayu\"}};load;show|0,5000,0,,0,,hello toast;cfg|{\"theme\":{\"name\":\"dracula\"}};load")));
+    h_line("builtinwire.toast_unknown_fallback", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"nosuchtheme\"}};load;show|0,5000,0,,0,,hello toast")));
+    h_line("builtinwire.line_on_ayu_no_paint", th_bw_script(th_s("line|on;cfg|{\"theme\":{\"name\":\"ayu\"}};load;paint")));
+    h_line("builtinwire.line_on_unknown", th_bw_script(th_s("line|on;cfg|{\"theme\":{\"name\":\"nosuchtheme\"}};load")));
+    h_line("builtinwire.ayu_tdisc", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"ayu\"}};tdisc")));
+    h_line("builtinwire.unknown_tdisc", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"nosuchtheme\"}};tdisc")));
+    h_line("builtinwire.classic_tdisc", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"opencode-classic\"}};tdisc")));
+    h_line("builtinwire.empty_name_builtin_none", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"\"}};load")));
+    h_line("builtinwire.lucent_orng_dark", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"lucent-orng\"}};load")));
+}
+fn h_builtinwire_6() {
+    h_line("builtinwire.lucent_orng_light", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"lucent-orng\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.aura_light_collapse", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"aura\",\"mode\":\"light\"}};load")));
+    h_line("builtinwire.nightowl_light_collapse", th_bw_script(th_s("cfg|{\"theme\":{\"name\":\"nightowl\",\"mode\":\"light\"}};load")));
 }
