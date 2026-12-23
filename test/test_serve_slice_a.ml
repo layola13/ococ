@@ -2065,4 +2065,91 @@ let () =
   check "D13-quota idle succeeded"
     (idle_outcome session = ("succeeded", None));
 
+  (* ===== D14 unreachable drain differential (muse 86834) =====
+     Face: unreachable-host retry budget through the drain
+     (Session_runner.call_provider -> retry_policy_decision
+     unreachable arm). Unit legs (test_par20/test_par66) pin
+     the policy state; this pins it end to end in calls and
+     recorded sleeps, no product change:
+     (D14) retryable network ENOTFOUND fails 12 times then
+     succeeds -- past the 10 general retries, proving the
+     unreachable arm does not spend the general allowance:
+     13 calls attempts 1..13, 12 sleeps (gaps 2000/4000/
+     8000/16000 jittered x[0.8,1.2], then capped at 30000),
+     Succeeded, idle succeeded.
+     (D14-ctl) same code but retryable=false: unproposed, so
+     no unreachable retry -- 1 call, no sleep, Failed
+     network, idle failed.
+     (D14-code) retryable network ECONNREFUSED (not an
+     unreachable code) takes the general arm: fail once then
+     succeed, one sleep in the jittered 2000 base. *)
+  let unreachable_error ~retryable code =
+    Session_runner.provider_error ~retryable ~code
+      {
+        Message.type_ = "network";
+        message = "getaddrinfo failed";
+        status = None;
+        retryAfterMs = None;
+      }
+  in
+  let calls = ref 0 in
+  let store, runner, requests, sleeps, _, _ =
+    make_wait_runner ~interrupt_in_wait:false (fun _ ->
+        incr calls;
+        if !calls <= 12 then
+          Error (unreachable_error ~retryable:true "ENOTFOUND")
+        else Ok (text_turn "host back"))
+  in
+  let session = new_session store in
+  check "D14 outcome"
+    (prompt runner session "d14" = Session_runner.Succeeded);
+  check "D14 thirteen calls" (List.length !requests = 13);
+  check "D14 attempts"
+    (List.map
+       (fun r -> r.Session_runner.attempt)
+       (List.rev !requests)
+    = [ 1; 2; 3; 4; 5; 6; 7; 8; 9; 10; 11; 12; 13 ]);
+  check "D14 twelve sleeps gap schedule capped"
+    (match List.rev !sleeps with
+     | s1 :: s2 :: s3 :: s4 :: rest ->
+         in_jitter 2000 s1 && in_jitter 4000 s2
+         && in_jitter 8000 s3 && in_jitter 16_000 s4
+         && List.length rest = 8
+         && List.for_all (fun ms -> ms >= 24_000 && ms <= 30_000) rest
+     | _ -> false);
+  check "D14 idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+  let store, runner, requests, sleeps, _, _ =
+    make_wait_runner ~interrupt_in_wait:false (fun _ ->
+        Error (unreachable_error ~retryable:false "ENOTFOUND"))
+  in
+  let session = new_session store in
+  (match prompt runner session "d14-ctl" with
+   | Session_runner.Failed error ->
+       check "D14-ctl type" (error.Message.type_ = "network")
+   | _ -> failwith "test_serve_slice_a: D14-ctl outcome");
+  check "D14-ctl one call" (List.length !requests = 1);
+  check "D14-ctl no sleep" (!sleeps = []);
+  check "D14-ctl no assistant" (assistants session = []);
+  check "D14-ctl idle failed"
+    (match idle_outcome session with
+     | "failed", Some error -> error.Message.type_ = "network"
+     | _ -> false);
+  let calls = ref 0 in
+  let store, runner, requests, sleeps, _, _ =
+    make_wait_runner ~interrupt_in_wait:false (fun _ ->
+        incr calls;
+        if !calls = 1 then
+          Error (unreachable_error ~retryable:true "ECONNREFUSED")
+        else Ok (text_turn "after refused"))
+  in
+  let session = new_session store in
+  check "D14-code outcome"
+    (prompt runner session "d14-code" = Session_runner.Succeeded);
+  check "D14-code two calls" (List.length !requests = 2);
+  check "D14-code general-arm sleep"
+    (match !sleeps with [ ms ] -> in_jitter 2000 ms | _ -> false);
+  check "D14-code idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+
   print_endline "test_serve_slice_a ok"
