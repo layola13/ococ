@@ -210,7 +210,9 @@
   increment only). AB7-S106 covered service
   stop/wizard seeded5 (seeded5 increment only).
   AB7-S107 covered mini/machine list seeded5
-  (seeded5 increment only). Remaining
+  (seeded5 increment only). AB7-S108 covered
+  mini extra/session-bad deterministic dispatch
+  (TTY UI remains Sunny POSTPARSE). Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs

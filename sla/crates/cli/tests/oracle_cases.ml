@@ -832,6 +832,8 @@ let setups : (string * setup) list = [
   ("ab7-wizard-seeded5", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"model\":\"anthropic/claude-sonnet-4-5\"}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mini-seeded5", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"model\":\"anthropic/claude-sonnet-4-5\"}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-machine-list-seeded5", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"model\":\"anthropic/claude-sonnet-4-5\"}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mini-extra", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mini-session-bad", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4201,5 +4203,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-machine-list-seeded5", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["machine"; "list"]))
+  );
+  ("ab7-mini-extra", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "extra"]))
+  );
+  ("ab7-mini-session-bad", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--session"; "bad"]))
   );
 ]
