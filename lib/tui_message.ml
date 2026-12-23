@@ -10265,6 +10265,21 @@ let locale_int value =
 
 let turn_usage_key first_message_id = "turn-usage:" ^ first_message_id
 
+(* The disclosure key of a turn-usage entry: keyed by the turn's
+   first step, while the entry itself rides the chunk of the
+   message that flushed the turn (the idle marker, or the
+   terminal step in legacy history) -- the render cache must
+   therefore find the hovered row by entry, not by key owner. *)
+let turn_usage_entry_key entry =
+  match entry.te_turn_usage with
+  | Some (steps, _) ->
+      Some
+        (turn_usage_key
+           (match steps with
+            | first :: _ -> Message.id first
+            | [] -> Message.id entry.te_message))
+  | None -> None
+
 (* routes/session/index.tsx turnTokenToolSummary *)
 let turn_token_tool_summary (part : Message.assistant_content) =
   match part with
@@ -10324,9 +10339,14 @@ let turn_token_tool_summary (part : Message.assistant_content) =
    [steps] are the turn's assistant messages, [previous_cache]
    the previous turn's last (cache.read, model). *)
 let turn_usage_lines ?(color = true) ?(theme = Tui_theme.default)
-    ?(expanded = false) ?(verbose = false) ~width ~steps ~previous_cache ()
-    =
+    ?(expanded = false) ?(verbose = false) ?(hovered = false) ~width ~steps
+    ~previous_cache () =
   let muted = theme.Tui_theme.text_muted in
+  (* TurnTokenUsage summary row: fg is text.base while the
+     pointer is over it, text.muted at rest; the cache-bust
+     segment keeps its warning fg (a nested span), and the
+     expanded table below the row never hovers *)
+  let header_fg = if hovered then theme.Tui_theme.text_base else muted in
   let warning = theme.Tui_theme.text_feedback_warning.base in
   let previous = ref previous_cache in
   let rows =
@@ -10386,9 +10406,9 @@ let turn_usage_lines ?(color = true) ?(theme = Tui_theme.default)
       in
       let header =
         "   "
-        ^ styled ~color muted (if expanded then "- " else "+ ")
-        ^ Tui_theme.style ~enabled:color ~fg:muted ~bold:true "Tokens"
-        ^ styled ~color muted
+        ^ styled ~color header_fg (if expanded then "- " else "+ ")
+        ^ Tui_theme.style ~enabled:color ~fg:header_fg ~bold:true "Tokens"
+        ^ styled ~color header_fg
             (Printf.sprintf
                ": %d %s \u{00b7} latest: %s new \u{00b7} %s cached%s \
                 \u{00b7} %s total"
@@ -10668,11 +10688,11 @@ let group_key_of ~level kind entry =
 
 (* group-view.tsx headers are the hoverable disclosure rows:
    activity/exploration/instructions/reasoning keys, the last
-   bare at level 0 ("<message>:<part index>").  Tool, turn-usage,
+   bare at level 0 ("<message>:<part index>").  Tool,
    shell-message and subagent spans share the summary span list
    but take no group-header hover color; the compaction divider
-   is not a group header either, but its own label hovers (see
-   is_transcript_hover_key). *)
+   and the turn-usage summary row are not group headers either,
+   but their own labels hover (see is_transcript_hover_key). *)
 let is_group_hover_key key =
   let prefixed prefix =
     String.length key > String.length prefix
@@ -10700,15 +10720,22 @@ let is_group_hover_key key =
 (* Every summary-span row whose paint changes under the pointer:
    the group headers above plus a foldable compaction divider
    (index.tsx CompactionMessage labelColor; its span exists only
-   when foldable, so the key alone is the gate).  The app's
+   when foldable, so the key alone is the gate) and the
+   turn-usage summary row (index.tsx TurnTokenUsage: the summary
+   text takes text.base under the pointer).  The app's
    mouse-move hit test rides this predicate. *)
 let is_transcript_hover_key key =
   is_group_hover_key key
   || (String.length key > 11 && String.sub key 0 11 = "compaction:")
+  || (String.length key > 11 && String.sub key 0 11 = "turn-usage:")
 
 (* The message a hover key's row belongs to: the chunk that
    paints it (a nested group's owner reaches it through the
-   grouped-neighbour digest, like the other external inputs). *)
+   grouped-neighbour digest, like the other external inputs).
+   A turn-usage key names the turn's first step, not the chunk
+   that paints the row (the flushing idle/terminal message), so
+   it has no owner here: the chunk loop carries its hover by
+   entry instead (see turn_usage_entry_key). *)
 let hover_owner_message key =
   let strip_prefix prefix =
     if
@@ -10725,6 +10752,7 @@ let hover_owner_message key =
   | None -> (
       match strip_prefix "compaction:" with
       | Some message_id -> Some message_id
+      | None when strip_prefix "turn-usage:" <> None -> None
       | None ->
       let rest =
         match strip_prefix "activity:" with
@@ -10904,15 +10932,11 @@ let render_entry ctx entry =
   let color = ctx.rc_color and theme = ctx.rc_theme and width = ctx.rc_width in
   match entry.te_turn_usage with
   | Some (steps, previous_cache) ->
-      let key =
-        turn_usage_key
-          (match steps with
-           | first :: _ -> Message.id first
-           | [] -> Message.id entry.te_message)
-      in
+      let key = Option.get (turn_usage_entry_key entry) in
       turn_usage_lines ~color ~theme
         ~expanded:(List.mem key ctx.rc_expanded_groups)
         ~verbose:(ctx.rc_turn_tokens = Turn_tokens_verbose)
+        ~hovered:(ctx.rc_hovered_key = Some key)
         ~width ~steps ~previous_cache ()
   | None ->
   if entry.te_footer then
@@ -11607,13 +11631,8 @@ let rec render_node ?(level = 0) ctx node =
       ( lines,
         (tool_toggle_spans ctx level entry lines
         @ (match entry.te_turn_usage with
-           | Some (steps, _) when lines <> [] ->
-               let key =
-                 turn_usage_key
-                   (match steps with
-                    | first :: _ -> Message.id first
-                    | [] -> Message.id entry.te_message)
-               in
+           | Some _ when lines <> [] ->
+               let key = Option.get (turn_usage_entry_key entry) in
                [
                  {
                    span_key = key;
@@ -13159,7 +13178,26 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
     | [] -> List.rev acc
     | message :: rest ->
       let metric = metric_of message in
-      let params = params_of message chunk_neighbours.(index) in
+      (* The turn-usage summary row hovers like a group header,
+         but its key names the turn's first step while the row
+         paints in the flushing message's chunk, so the hover
+         rides that chunk's params by entry (hover_owner_message
+         cannot name it).  Only scanned while such a row is
+         hovered, and only the painting chunk carries it. *)
+      let params =
+        let base = params_of message chunk_neighbours.(index) in
+        match ctx.rc_hovered_key with
+        | Some key
+          when String.length key > 11
+               && String.sub key 0 11 = "turn-usage:"
+               && List.exists
+                    (function
+                      | TEntry entry -> turn_usage_entry_key entry = Some key
+                      | TGroup _ -> false)
+                    chunk_nodes.(index) ->
+            base ^ "|hover:" ^ key
+        | _ -> base
+      in
       let context = chunk_signatures.(index) in
       let entry =
         if not chunk_static.(index) then begin

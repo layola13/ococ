@@ -282,7 +282,8 @@ type state = {
   latest_hovered : bool; (* session-jump-to-latest hover *)
   stuck_hovered : bool; (* sticky group header hover *)
   transcript_hovered : string option;
-  (* transcript row hover: disclosure/compaction key under pointer *)
+  (* transcript row hover: disclosure/compaction/turn-usage key
+     under pointer *)
   queued_hovered : bool; (* QueuedPromptDock hover *)
   (* routes/session scrollbox: None = sticky bottom, Some n =
      n lines from the transcript top (independent scroll state) *)
@@ -24728,12 +24729,12 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
         && x < layout.tabs_width + layout.content_width
         && stuck_header_of state <> None
       in
-      (* group-view.tsx / CompactionMessage onMouseOver/
-         onMouseOut: the disclosure header (or foldable
-         compaction divider) row under the pointer takes the
-         hover color; leaving the row (or the transcript)
-         clears it.  The sticky copy on the first line is
-         stuck_hovered's. *)
+      (* group-view.tsx / CompactionMessage / TurnTokenUsage
+         onMouseOver/onMouseOut: the disclosure header (or
+         foldable compaction divider, or turn-usage summary)
+         row under the pointer takes the hover color; leaving
+         the row (or the transcript) clears it.  The sticky
+         copy on the first line is stuck_hovered's. *)
       let transcript_hovered =
         if kind <> `Drag || state.mouse_press <> None then
           state.transcript_hovered
@@ -30185,7 +30186,8 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                 in
                 (state, Command (model_favorite_command identity)))
         | Some (Workspaces, dialog)
-          when bound state "dialog.move_session.delete" event -> (
+          when (not dialog.Tui_dialog.locked)
+               && bound state "dialog.move_session.delete" event -> (
             match Tui_dialog.selected_option dialog with
             | None -> (state, Continue)
             | Some item -> (
@@ -30216,21 +30218,24 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                             Workspaces,
                           Workspace_delete directory )
                     | Worktree.Ignore -> (state, Continue))))
-        | Some (Workspaces, _)
-          when bound state "dialog.move_session.new" event ->
+        | Some (Workspaces, dialog)
+          when (not dialog.Tui_dialog.locked)
+               && bound state "dialog.move_session.new" event ->
             ( open_panel
                 { state with rename_text = ""; rename_cursor = 0 }
                 Worktree_name,
               Continue )
-        | Some (Workspaces, _)
-          when bound state "dialog.move_session.refresh" event ->
+        | Some (Workspaces, dialog)
+          when (not dialog.Tui_dialog.locked)
+               && bound state "dialog.move_session.refresh" event ->
             (state, Workspace_refresh)
         | Some (Workspaces, dialog)
-          when bound state "dialog.move_session.move" event
-               || (event = `Key (`ASCII 'm', [ `Ctrl ])
-                   && List.mem "ctrl+m"
-                        (Tui_keybind.keys_for state.screens.keybinds
-                           "dialog.move_session.move")) -> (
+          when (not dialog.Tui_dialog.locked)
+               && (bound state "dialog.move_session.move" event
+                  || (event = `Key (`ASCII 'm', [ `Ctrl ])
+                      && List.mem "ctrl+m"
+                           (Tui_keybind.keys_for state.screens.keybinds
+                              "dialog.move_session.move"))) -> (
             match Tui_dialog.selected_option dialog with
             | Some item -> (
                 match Tui_screens.workspace_decode item.Tui_dialog.value with
