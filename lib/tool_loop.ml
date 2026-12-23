@@ -2700,13 +2700,23 @@ let settle_turn context turn =
      calls off, so local tools never execute on it; they settle
      interrupted and the step does not continue on tool results
      (the live loop's synthetic length continuation owns the
-     rerun). Last-step refusal keeps its exact settlement. *)
+     rerun). Last-step refusal keeps its exact settlement.
+     Content-filter / unknown finishes (G3, muse 86388) likewise
+     never execute local tools: the live loop fails the step
+     before settlement, so any caller reaching settle_turn with
+     one settles interrupted with no continuation. *)
   let length_cut = turn.Turn.finish.reason = Turn.Length in
+  let filter_cut =
+    turn.Turn.finish.reason = Turn.Content_filter
+    || turn.Turn.finish.reason = Turn.Unknown
+  in
   let settled_local =
-    if length_cut then
+    if length_cut || filter_cut then
       List.map
         (fun call ->
-          if context.last_step && Some call.name <> context.ends_turn_tool
+          if
+            length_cut && context.last_step
+            && Some call.name <> context.ends_turn_tool
           then
             failed call "tool.execution" "Tools are disabled on the last step."
           else failed call "aborted" "Tool execution interrupted")
@@ -2740,7 +2750,8 @@ let settle_turn context turn =
   (* needsContinuation: a local tool was called or settled, unless
      the step ends the turn, is the last step, or was declined. *)
   let needs_continuation =
-    (not length_cut) && (not declined) && (not ends_turn)
+    (not length_cut) && (not filter_cut) && (not declined)
+    && (not ends_turn)
     && (not context.last_step)
     && (local_calls <> [] || settled_invalid <> [])
   in

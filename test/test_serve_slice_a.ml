@@ -20,9 +20,10 @@
       needs_continuation loop. This shares the settlement and
       continuation code with the serve loop (lib/tool_loop.ml
       settle_turn / needs_continuation) but is NOT the serve loop
-      itself: it lacks stream_turn_depth's
-      content-filter/unknown handling, max-steps prompt injection
-      and overflow recovery. That divergence is slice C (drain
+      itself: it lacks stream_turn_depth's max-steps prompt
+      injection and overflow recovery (length and
+      content-filter/unknown finishes are aligned, muse
+      85790/86388). That divergence is slice C (drain
       drift), noted here and in the evidence pack, not fixed here.
 
    Cases: (1) single turn, no tool; (2) one tool roundtrip, the
@@ -334,7 +335,8 @@ let () =
      the live loop (evidence serve_drain_drift_0718 D1/D2/D4/D7/D12).
      A pin failing means the drift reading was wrong or behavior
      changed: report it, do not silently adjust the expectation.
-     D3/D5/D6/D8-D11 remain spec-only in the evidence pack. *)
+     D2/D4/D5 now pin the aligned behavior (muse 85790/86388);
+     D3/D6/D8-D11 remain spec-only in the evidence pack. *)
 
   let finish_turn reason text =
     [
@@ -416,9 +418,10 @@ let () =
              (Message.tool_state_status state = "error")
        | _ -> failwith "test_serve_slice_a: D2 tool part")
    | [] -> failwith "test_serve_slice_a: D2 tool assistants");
-  (* D4: content-filter finish still executes tools and continues
-     (live loop fails provider.content-filter, tools never run).
-     Bug-class if drain is ever wired; pinned, not aligned. *)
+  (* D4: content-filter finish aligned with the live loop
+     (G3, muse 86388): tools never run, unsettled calls settle
+     interrupted, the step fails provider.content-filter with
+     no continuation. *)
   let store, runner, requests =
     make_runner (fun request ->
         if request.Session_runner.step = 1
@@ -426,16 +429,94 @@ let () =
         else Ok (text_turn "after filter"))
   in
   let session = new_session store in
-  check "D4 outcome" (prompt runner session "d4" = Session_runner.Succeeded);
-  check "D4 continued" (List.length !requests = 2);
+  (match prompt runner session "d4" with
+   | Session_runner.Failed error ->
+       check "D4 type" (error.Message.type_ = "provider.content-filter");
+       check "D4 message"
+         (error.Message.message = "The provider response was filtered.")
+   | _ -> failwith "test_serve_slice_a: D4 outcome");
+  check "D4 no continuation" (List.length !requests = 1);
+  check "D4 idle failed"
+    (match idle_outcome session with
+     | "failed", Some error ->
+         error.Message.type_ = "provider.content-filter"
+     | _ -> false);
   (match assistants session with
   | first :: _ -> (
+      check "D4 finish error" (finish_of first = Some "error");
       match tool_parts first with
       | [ (_id, _name, state) ] ->
-          check "D4 tool executed"
-            (Message.tool_state_status state = "completed")
+          check "D4 tool unexecuted"
+            (Message.tool_state_status state = "error")
       | _ -> failwith "test_serve_slice_a: D4 tool part")
   | [] -> failwith "test_serve_slice_a: D4 assistants");
+  (* D5: unknown finish, same alignment (G3): tools never run,
+     the step fails incomplete-stream, no continuation. A
+     text-only unknown finish fails the same way. *)
+  let store, runner, requests =
+    make_runner (fun request ->
+        if request.Session_runner.step = 1
+        then Ok (tool_turn_reason Turn.Unknown)
+        else Ok (text_turn "after unknown"))
+  in
+  let session = new_session store in
+  (match prompt runner session "d5" with
+   | Session_runner.Failed error ->
+       check "D5 type" (error.Message.type_ = "incomplete-stream");
+       check "D5 message"
+         (error.Message.message
+          = "The provider response ended with an unknown finish reason.")
+   | _ -> failwith "test_serve_slice_a: D5 outcome");
+  check "D5 no continuation" (List.length !requests = 1);
+  check "D5 idle failed"
+    (match idle_outcome session with
+     | "failed", Some error -> error.Message.type_ = "incomplete-stream"
+     | _ -> false);
+  (match assistants session with
+  | first :: _ -> (
+      check "D5 finish error" (finish_of first = Some "error");
+      match tool_parts first with
+      | [ (_id, _name, state) ] ->
+          check "D5 tool unexecuted"
+            (Message.tool_state_status state = "error")
+      | _ -> failwith "test_serve_slice_a: D5 tool part")
+  | [] -> failwith "test_serve_slice_a: D5 assistants");
+  let store, runner, requests =
+    make_runner (fun _ -> Ok (finish_turn Turn.Unknown "partial"))
+  in
+  let session = new_session store in
+  (match prompt runner session "d5text" with
+   | Session_runner.Failed error ->
+       check "D5 text type" (error.Message.type_ = "incomplete-stream")
+   | _ -> failwith "test_serve_slice_a: D5 text outcome");
+  check "D5 text one call" (List.length !requests = 1);
+  (* D4 detail: a content-filter detail becomes the error
+     message, mirroring the live loop. *)
+  let store, runner, _requests =
+    make_runner (fun _ ->
+        Ok
+          [
+            Turn.Finish
+              {
+                finish =
+                  {
+                    reason = Turn.Content_filter;
+                    detail = Some "blocked by policy";
+                    raw = None;
+                  };
+                usage = None;
+                native = None;
+              };
+          ])
+  in
+  let session = new_session store in
+  (match prompt runner session "d4detail" with
+   | Session_runner.Failed error ->
+       check "D4 detail type"
+         (error.Message.type_ = "provider.content-filter");
+       check "D4 detail message"
+         (error.Message.message = "blocked by policy")
+   | _ -> failwith "test_serve_slice_a: D4 detail outcome");
   (* D7: duplicate call ids in one step collapse in the shared
      Turn fold before settlement: upsert_tool (turn.ml:511-528)
      replaces a non-terminal same-id entry in place, so only the

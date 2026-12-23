@@ -1350,15 +1350,26 @@ enum SrStepAction {
     StepContinue,
     StepLengthContinue,
     StepOutputLimit,
+    StepContentFilter,
+    StepUnknownFinish,
     StepSucceeded,
 }
 
+// Content-filter / unknown finishes (G3, muse 86388) fail
+// the step before settlement in the host drain
+// (provider.content-filter / incomplete-stream, tools
+// never run), so they outrank continuation and length;
+// finish reasons are mutually exclusive, the order only
+// pins the decision surface.
 fn sr_step_decide(
     interrupted: bool, declined: bool, needs_continuation: bool,
-    is_length: bool, length_streak: i64
+    is_length: bool, length_streak: i64,
+    is_content_filter: bool, is_unknown: bool
 ) -> SrStepAction {
     if interrupted { return SrStepAction::StepInterrupted; };
     if declined { return SrStepAction::StepDeclined; };
+    if is_content_filter { return SrStepAction::StepContentFilter; };
+    if is_unknown { return SrStepAction::StepUnknownFinish; };
     if needs_continuation { return SrStepAction::StepContinue; };
     if is_length {
         if length_streak >= 3 { return SrStepAction::StepOutputLimit; };

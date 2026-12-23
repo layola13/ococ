@@ -730,19 +730,24 @@ fn step_canon(a: SrStepAction) -> Str {
         SrStepAction::StepContinue => { lit("continue") },
         SrStepAction::StepLengthContinue => { lit("length-continue") },
         SrStepAction::StepOutputLimit => { lit("output-limit") },
+        SrStepAction::StepContentFilter => { lit("content-filter") },
+        SrStepAction::StepUnknownFinish => { lit("unknown-finish") },
         SrStepAction::StepSucceeded => { lit("succeeded") }
     };
 }
 
 fn part_step_events() {
-    line("step interrupted=", step_canon(sr_step_decide(true, true, true, true, 3)));
-    line("step declined=", step_canon(sr_step_decide(false, true, true, true, 3)));
-    line("step continue=", step_canon(sr_step_decide(false, false, true, true, 3)));
-    line("step length1=", step_canon(sr_step_decide(false, false, false, true, 1)));
-    line("step length2=", step_canon(sr_step_decide(false, false, false, true, 2)));
-    line("step length3=", step_canon(sr_step_decide(false, false, false, true, 3)));
-    line("step length0=", step_canon(sr_step_decide(false, false, false, true, 0)));
-    line("step succeeded=", step_canon(sr_step_decide(false, false, false, false, 3)));
+    line("step interrupted=", step_canon(sr_step_decide(true, true, true, true, 3, false, false)));
+    line("step declined=", step_canon(sr_step_decide(false, true, true, true, 3, false, false)));
+    line("step continue=", step_canon(sr_step_decide(false, false, true, true, 3, false, false)));
+    line("step length1=", step_canon(sr_step_decide(false, false, false, true, 1, false, false)));
+    line("step length2=", step_canon(sr_step_decide(false, false, false, true, 2, false, false)));
+    line("step length3=", step_canon(sr_step_decide(false, false, false, true, 3, false, false)));
+    line("step length0=", step_canon(sr_step_decide(false, false, false, true, 0, false, false)));
+    line("step succeeded=", step_canon(sr_step_decide(false, false, false, false, 3, false, false)));
+    line("step content-filter=", step_canon(sr_step_decide(false, false, true, false, 0, true, false)));
+    line("step unknown=", step_canon(sr_step_decide(false, false, true, true, 3, false, true)));
+    line("step filter-interrupted=", step_canon(sr_step_decide(true, false, false, false, 0, true, false)));
     let streak1: Vec<Str> = Vec::new(); streak1.push(lit("length"));
     line("streak one=", num(sr_length_streak(streak1)));
     let streak2: Vec<Str> = Vec::new();

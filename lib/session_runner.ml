@@ -3,8 +3,7 @@
    any production surface (Runner_multistep/Cli_wire constructors
    have no lib/bin caller; production serve/TUI/run drive
    Cli.stream_turn_depth). Known drift vs the live loop (no
-   max-steps prompt, content-filter/unknown finishes still
-   execute tools, duplicate
+   max-steps prompt, duplicate
    call ids take the first settled result, agent-only tool policy,
    no steer reset / history window / compaction) is documented in
    evidence serve_drain_drift_0718 and pinned by the D-probes in
@@ -835,6 +834,49 @@ let drain runner ~session_id ?(reach_queue = true) () =
                             retryAfterMs = None;
                           }
                         in
+                        append_idle runner session "failed" (Some error);
+                        finish (Failed error)
+                    | Ok turn
+                      when turn.finish.reason = Turn.Content_filter
+                           || turn.finish.reason = Turn.Unknown ->
+                        (* G3 (muse 86388): mirror the live loop --
+                           a content-filter / unknown finish never
+                           runs tools; unsettled calls settle
+                           interrupted and the step fails
+                           (provider.content-filter, or
+                           incomplete-stream for unknown). *)
+                        let error : Message.error =
+                          if turn.finish.reason = Turn.Content_filter then
+                            {
+                              type_ = "provider.content-filter";
+                              message =
+                                Option.value turn.finish.detail
+                                  ~default:
+                                    "The provider response was filtered.";
+                              status = None;
+                              retryAfterMs = None;
+                            }
+                          else
+                            {
+                              type_ = "incomplete-stream";
+                              message =
+                                "The provider response ended with an \
+                                 unknown finish reason.";
+                              status = None;
+                              retryAfterMs = None;
+                            }
+                        in
+                        let message =
+                          Message.assistant ~agent:agent.id ~model
+                            ~error ?time_first_token:turn.time_first_token
+                            ?time_streamed:turn.time_streamed
+                            ~time_completed:(Message.now_ms ())
+                            ~finish:"error" ~tokens:turn.tokens
+                            (Message.fail_unsettled_tools turn.content)
+                        in
+                        ignore (Session.add_message session message);
+                        runner.on_event
+                          (Assistant_message { session_id; message });
                         append_idle runner session "failed" (Some error);
                         finish (Failed error)
                     | Ok turn ->
