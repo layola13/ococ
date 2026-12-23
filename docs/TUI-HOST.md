@@ -657,3 +657,25 @@ bear/sci this round (main injects argc=1 root shape until
 argv lands; dispatch bodies cannot read real argv before
 that). Pty --script helpver preset added. Mini Kit
 untouched; AJ2 not executed; nothing added to 25027.
+
+Models/stats dispatch bodies landed: models/stats help texts
+verbatim (th_models_help_text/th_stats_help_text, server
+global flags spliced as in lib/cli.ml; oracle length+checksum),
+models_command classification help > version > parse >
+positional > endpoint-raise (server_connection_error handler
+models) > remote (/api/model) / local (th_models_classify),
+models_output sort+join+trailing newline, empty no output
+(th_models_output; original localeCompare root, byte compare
+here, ASCII ids identical), local available@configured
+sort_uniq (th_models_local). Stats: validate_stats_options
+verbatim schema/combination wording, empty project absent
+(th_stats_validate), requested tool mode detail/none/summary
+vs remote path tools detail iff tools||full
+(th_stats_tool_mode/th_stats_remote_path), scope and range
+label (th_stats_scope/th_stats_range_label), stats_command
+order help > version > parse > int-flag > validate bare
+stderr > positional require max 0 > endpoint bare >
+remote/local (th_stats_classify). Parse/int/endpoint results
+injected; catalog/store/stats payload stays assigned faces.
+Pty --script modelsstats preset added. Mini Kit untouched;
+AJ2 not executed; nothing added to 25027.

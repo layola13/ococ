@@ -1935,4 +1935,112 @@ let () =
   line "run.parse_err" (run_classify [ "hi" ] false "bad flag" false "v");
   line "run.validate_err" (run_classify [ "hi" ] true "" false "fork bad");
   line "run.execute" (run_classify [ "hi" ] true "" true "");
-  line "run.help_after_dashdash" (run_classify [ "--"; "--help" ] true "" true "")
+  line "run.help_after_dashdash" (run_classify [ "--"; "--help" ] true "" true "");
+  let models_help_text = "DESCRIPTION\n  List all available models\n\nUSAGE\n  opencode models [flags]\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let stats_help_text = "DESCRIPTION\n  Show shareable usage statistics\n\nUSAGE\n  opencode stats [flags]\n\nFLAGS\n  --days integer      Show the last N days; 0 means today\n  --year integer      Show a calendar year\n  --all               Show lifetime statistics\n  --project string    Filter by project ID, or use \".\" for the current project\n  --models            Show model usage\n  --tools             Show tool reliability\n  --cost              Show cost and token details\n  --full              Show every detailed section\n  --limit integer     Number of rows in detailed sections\n  --json              Output statistics as JSON\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let unexpected_positionals extras =
+    match extras with
+    | [ extra ] -> Printf.sprintf "Unexpected positional argument: %S" extra
+    | _ -> "Unexpected positional arguments: " ^
+           String.concat ", " (List.map (Printf.sprintf "%S") extras) in
+  let models_classify args parse_ok parse_msg positionals endpoint_kind endpoint_msg =
+    if fst (hv_scan true args) > 0 then "help"
+    else if fst (hv_scan false args) > 0 then "version"
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if positionals <> [] then
+      "positional-error:" ^ unexpected_positionals positionals
+    else if endpoint_kind = 2 then "endpoint-raise:" ^ endpoint_msg
+    else if endpoint_kind = 1 then "remote" else "local" in
+  let models_output lines =
+    match List.sort String.compare lines with
+    | [] -> "" | sorted -> String.concat "\n" sorted ^ "\n" in
+  let models_local available configured =
+    models_output (List.sort_uniq String.compare (available @ configured)) in
+  let stats_validate days year limit all project =
+    match days with
+    | Some d when d < 0 ->
+        Printf.sprintf "Invalid value for flag --days: \"%d\". Expected: Schema validation failed: Expected a value greater than or equal to 0" d
+    | _ -> (match year with
+      | Some y when y < 1970 || y > 9999 ->
+          Printf.sprintf "Invalid value for flag --year: \"%d\". Expected: Schema validation failed: Expected a value between 1970 and 9999" y
+      | _ ->
+          if limit < 1 then
+            Printf.sprintf "Invalid value for flag --limit: \"%d\". Expected: Schema validation failed: Expected a value greater than or equal to 1" limit
+          else
+            let chosen = (if days <> None then 1 else 0) +
+                         (if year <> None then 1 else 0) +
+                         (if all then 1 else 0) in
+            if chosen > 1 then "--days, --year, and --all cannot be combined"
+            else "ok:" ^ project) in
+  let stats_tool_mode json tools full models cost =
+    if json || tools || full then "detail"
+    else if models || cost then "none" else "summary" in
+  let stats_remote_path tools full to_ms from_ms =
+    "/api/experimental/session/stats?tools=" ^
+    (if tools || full then "detail" else "summary") ^
+    "&to=" ^ string_of_int to_ms ^
+    (match from_ms with Some f -> "&from=" ^ string_of_int f | None -> "") in
+  let stats_scope = function
+    | None -> "all projects" | Some "." -> "current project"
+    | Some _ -> "selected project" in
+  let stats_range_label all days year current_year =
+    if all then "all time"
+    else match days with
+      | Some d -> if d = 0 || d = 1 then "today"
+                  else Printf.sprintf "last %d days" d
+      | None -> let y = match year with Some y -> y | None -> current_year in
+                if y = current_year then Printf.sprintf "%d so far" y
+                else string_of_int y in
+  let stats_classify args parse_ok parse_msg int_ok int_msg validate_msg positionals endpoint_kind endpoint_msg =
+    if fst (hv_scan true args) > 0 then "help"
+    else if fst (hv_scan false args) > 0 then "version"
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if not int_ok then "int-error:" ^ int_msg
+    else if validate_msg <> "" then "validate-bare:" ^ validate_msg
+    else if positionals <> [] then
+      "positional-error:" ^ unexpected_positionals positionals
+    else if endpoint_kind = 2 then "endpoint-bare:" ^ endpoint_msg
+    else if endpoint_kind = 1 then "remote" else "local" in
+  i "ms.models_help_len" (String.length models_help_text);
+  i "ms.models_help_cksum" (cks models_help_text);
+  i "ms.stats_help_len" (String.length stats_help_text);
+  i "ms.stats_help_cksum" (cks stats_help_text);
+  line "ms.models_help" (models_classify [ "--help" ] false "p" [ "x" ] 2 "e");
+  line "ms.models_version" (models_classify [ "-v" ] false "p" [] 0 "");
+  line "ms.models_parse" (models_classify [] false "bad" [] 0 "");
+  line "ms.models_pos" (esc (models_classify [] true "" [ "x"; "y" ] 0 ""));
+  line "ms.models_endpoint" (models_classify [] true "" [] 2 "no server");
+  line "ms.models_remote" (models_classify [] true "" [] 1 "");
+  line "ms.models_local" (models_classify [] true "" [] 0 "");
+  line "ms.models_out" (esc (models_output [ "b/m2"; "a/m1"; "b/m1" ]));
+  line "ms.models_out_empty" (esc (models_output []));
+  line "ms.models_local_out" (esc (models_local [ "b/m2"; "a/m1" ] [ "a/m1"; "c/m3" ]));
+  line "ms.stats_validate_ok" (stats_validate (Some 7) None 5 false "");
+  line "ms.stats_validate_proj" (stats_validate None None 5 true "p1");
+  line "ms.stats_validate_days" (esc (stats_validate (Some (-1)) None 5 false ""));
+  line "ms.stats_validate_year" (esc (stats_validate None (Some 1969) 5 false ""));
+  line "ms.stats_validate_limit" (esc (stats_validate None None 0 false ""));
+  line "ms.stats_validate_combo" (stats_validate (Some 7) (Some 2026) 5 false "");
+  line "ms.stats_validate_combo_all" (stats_validate None (Some 2026) 5 true "");
+  line "ms.stats_tool_detail" (stats_tool_mode true false false false false);
+  line "ms.stats_tool_none" (stats_tool_mode false false false true false);
+  line "ms.stats_tool_summary" (stats_tool_mode false false false false false);
+  line "ms.stats_remote_detail" (stats_remote_path true false 1000 (Some 500));
+  line "ms.stats_remote_summary" (stats_remote_path false false 1000 None);
+  line "ms.stats_scope_none" (stats_scope None);
+  line "ms.stats_scope_dot" (stats_scope (Some "."));
+  line "ms.stats_scope_sel" (stats_scope (Some "p1"));
+  line "ms.stats_label_all" (stats_range_label true (Some 7) None 2026);
+  line "ms.stats_label_today" (stats_range_label false (Some 0) None 2026);
+  line "ms.stats_label_days" (stats_range_label false (Some 30) None 2026);
+  line "ms.stats_label_year" (stats_range_label false None (Some 2024) 2026);
+  line "ms.stats_label_current" (stats_range_label false None None 2026);
+  line "ms.stats_help" (stats_classify [ "--help" ] false "p" false "i" "v" [ "x" ] 2 "e");
+  line "ms.stats_version" (stats_classify [ "-v" ] false "p" false "i" "v" [] 0 "");
+  line "ms.stats_parse" (stats_classify [] false "bad" false "i" "v" [] 0 "");
+  line "ms.stats_int" (stats_classify [] true "" false "bad int" "v" [] 0 "");
+  line "ms.stats_validate" (stats_classify [] true "" true "" "combo" [ "x" ] 0 "");
+  line "ms.stats_pos" (esc (stats_classify [] true "" true "" "" [ "x" ] 0 ""));
+  line "ms.stats_endpoint" (stats_classify [] true "" true "" "" [] 2 "no server");
+  line "ms.stats_remote" (stats_classify [] true "" true "" "" [] 1 "");
+  line "ms.stats_local" (stats_classify [] true "" true "" "" [] 0 "")

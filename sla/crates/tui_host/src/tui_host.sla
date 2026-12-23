@@ -10116,3 +10116,294 @@ fn th_run_help_text() -> Str {
     out = th_cat(out, th_s("\n"));
     return out;
 }
+
+// models/stats dispatch bodies (lib/cli.ml models_command /
+// stats_command + lib/stats_debug.ml validate/tool-mode/scope/
+// range-label + Auth_models.models_output). Parse/int-flag/
+// endpoint results injected like th_run_classify; catalog/store
+// payload stays its assigned face. models endpoint error
+// raises server_connection_error (handler models), stats
+// validate error is bare stderr exit 1 (no error_exit frame).
+fn th_models_classify(args: Vec<Str>, parse_ok: bool,
+                      parse_msg: Str, positionals: Vec<Str>,
+                      endpoint_kind: i64,
+                      endpoint_msg: Str) -> Str {
+    if th_hv_scan(args, true).valid > 0 { return th_s("help"); };
+    if th_hv_scan(args, false).valid > 0 {
+        return th_s("version");
+    };
+    if parse_ok == false {
+        return th_cat(th_s("parse-error:"), parse_msg);
+    };
+    if len(positionals) > 0 {
+        return th_cat(th_s("positional-error:"),
+                      th_unexpected_positionals(positionals));
+    };
+    if endpoint_kind == 2 {
+        return th_cat(th_s("endpoint-raise:"), endpoint_msg);
+    };
+    if endpoint_kind == 1 { return th_s("remote"); };
+    return th_s("local");
+}
+
+// models_output: sort lines, join newline + trailing newline,
+// empty means no output. Original sorts localeCompare (root);
+// byte compare here (ASCII provider/model ids identical).
+fn th_models_output(lines: Vec<Str>) -> Str {
+    if len(lines) == 0 { return th_s(""); };
+    let sorted: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(lines) {
+        th_push_str(&sorted, lines[i]);
+        i = i + 1;
+    }
+    th_sort_strs(&sorted);
+    let out: Str = sorted[0];
+    i = 1;
+    while i < len(sorted) {
+        out = th_cat(out, th_cat(th_s("\n"), sorted[i]));
+        i = i + 1;
+    }
+    return th_cat(out, th_s("\n"));
+}
+
+// Local models: available @ configured, sort_uniq pairs then
+// models_output (dedup identical provider/model lines).
+fn th_models_local(available: Vec<Str>,
+                   configured: Vec<Str>) -> Str {
+    let all: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(available) {
+        th_push_str(&all, available[i]);
+        i = i + 1;
+    }
+    i = 0;
+    while i < len(configured) {
+        th_push_str(&all, configured[i]);
+        i = i + 1;
+    }
+    if len(all) == 0 { return th_s(""); };
+    th_sort_strs(&all);
+    let uniq: Vec<Str> = Vec::new();
+    th_push_str(&uniq, all[0]);
+    i = 1;
+    while i < len(all) {
+        if th_eq(all[i], all[i - 1]) == false {
+            th_push_str(&uniq, all[i]);
+        };
+        i = i + 1;
+    }
+    return th_models_output(uniq);
+}
+
+// validate_stats_options: empty project treated absent;
+// days/year/limit schema wording verbatim; combination last.
+fn th_stats_validate(days_present: bool, days: i64,
+                     year_present: bool, year: i64,
+                     limit: i64, all: bool,
+                     project: Str) -> Str {
+    if days_present && days < 0 {
+        return th_cat(th_s("Invalid value for flag --days: \""),
+            th_cat(str_from_string(format("{}", days)),
+            th_s("\". Expected: Schema validation failed: Expected a value greater than or equal to 0")));
+    };
+    if year_present && (year < 1970 || year > 9999) {
+        return th_cat(th_s("Invalid value for flag --year: \""),
+            th_cat(str_from_string(format("{}", year)),
+            th_s("\". Expected: Schema validation failed: Expected a value between 1970 and 9999")));
+    };
+    if limit < 1 {
+        return th_cat(th_s("Invalid value for flag --limit: \""),
+            th_cat(str_from_string(format("{}", limit)),
+            th_s("\". Expected: Schema validation failed: Expected a value greater than or equal to 1")));
+    };
+    let chosen: i64 = 0;
+    if days_present { chosen = chosen + 1; };
+    if year_present { chosen = chosen + 1; };
+    if all { chosen = chosen + 1; };
+    if chosen > 1 {
+        return th_s("--days, --year, and --all cannot be combined");
+    };
+    return th_cat(th_s("ok:"), project);
+}
+
+fn th_stats_tool_mode(json: bool, tools: bool, full: bool,
+                      models: bool, cost: bool) -> Str {
+    if json || tools || full { return th_s("detail"); };
+    if models || cost { return th_s("none"); };
+    return th_s("summary");
+}
+
+// Remote stats path tools mode differs: detail iff
+// tools||full (json/models/cost do not count here).
+fn th_stats_remote_path(tools: bool, full: bool, to_ms: i64,
+                        from_present: bool,
+                        from_ms: i64) -> Str {
+    let mode: Str = th_s("summary");
+    if tools || full { mode = th_s("detail"); };
+    let out: Str = th_cat(
+        th_s("/api/experimental/session/stats?tools="),
+        th_cat(mode, th_cat(th_s("&to="),
+            str_from_string(format("{}", to_ms)))));
+    if from_present {
+        out = th_cat(out, th_cat(th_s("&from="),
+            str_from_string(format("{}", from_ms))));
+    };
+    return out;
+}
+
+fn th_stats_scope(project_present: bool,
+                  project: Str) -> Str {
+    if project_present == false { return th_s("all projects"); };
+    if th_eq(project, th_s(".")) {
+        return th_s("current project");
+    };
+    return th_s("selected project");
+}
+
+fn th_stats_range_label(all: bool, days_present: bool,
+                        days: i64, year_present: bool,
+                        year: i64,
+                        current_year: i64) -> Str {
+    if all { return th_s("all time"); };
+    if days_present {
+        if days == 0 || days == 1 { return th_s("today"); };
+        return th_cat(th_s("last "),
+            th_cat(str_from_string(format("{}", days)),
+                   th_s(" days")));
+    };
+    let y: i64 = current_year;
+    if year_present { y = year; };
+    if y == current_year {
+        return th_cat(str_from_string(format("{}", y)),
+                      th_s(" so far"));
+    };
+    return str_from_string(format("{}", y));
+}
+
+// stats order: help > version > parse > int-flag (days, year,
+// limit first error injected) > validate (bare) > positional
+// require max 0 > endpoint error (bare) > remote/local.
+fn th_stats_classify(args: Vec<Str>, parse_ok: bool,
+                     parse_msg: Str, int_ok: bool,
+                     int_msg: Str, validate_msg: Str,
+                     positionals: Vec<Str>,
+                     endpoint_kind: i64,
+                     endpoint_msg: Str) -> Str {
+    if th_hv_scan(args, true).valid > 0 { return th_s("help"); };
+    if th_hv_scan(args, false).valid > 0 {
+        return th_s("version");
+    };
+    if parse_ok == false {
+        return th_cat(th_s("parse-error:"), parse_msg);
+    };
+    if int_ok == false {
+        return th_cat(th_s("int-error:"), int_msg);
+    };
+    if validate_msg.len > 0 {
+        return th_cat(th_s("validate-bare:"), validate_msg);
+    };
+    if len(positionals) > 0 {
+        return th_cat(th_s("positional-error:"),
+                      th_unexpected_positionals(positionals));
+    };
+    if endpoint_kind == 2 {
+        return th_cat(th_s("endpoint-bare:"), endpoint_msg);
+    };
+    if endpoint_kind == 1 { return th_s("remote"); };
+    return th_s("local");
+}
+
+fn th_models_help_text() -> Str {
+    let out: Str = th_s("DESCRIPTION");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  List all available models"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode models [flags]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_stats_help_text() -> Str {
+    let out: Str = th_s("DESCRIPTION");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Show shareable usage statistics"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode stats [flags]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --days integer      Show the last N days; 0 means today"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --year integer      Show a calendar year"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --all               Show lifetime statistics"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --project string    Filter by project ID, or use \".\" for the current project"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --models            Show model usage"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --tools             Show tool reliability"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --cost              Show cost and token details"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --full              Show every detailed section"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --limit integer     Number of rows in detailed sections"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --json              Output statistics as JSON"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
