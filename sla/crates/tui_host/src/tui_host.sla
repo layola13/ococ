@@ -57240,6 +57240,11 @@ struct ThPw {
     mw_y: i64,
     mw_press: i64,
     mw_scroll: i64,
+    sel_active: i64,
+    sel_x1: i64,
+    sel_y1: i64,
+    sel_x2: i64,
+    sel_y2: i64,
     paints: i64,
     noops: i64,
     line_noops: i64,
@@ -57276,6 +57281,8 @@ fn th_pw_new(cols: i64, rows: i64, sync: i64, tc: i64,
         theme_name: th_s("opencode"), line: line,
         mw_seen: 0, mw_x: 0 - 1, mw_y: 0 - 1,
         mw_press: 0, mw_scroll: 0,
+        sel_active: 0, sel_x1: 0 - 1, sel_y1: 0 - 1,
+        sel_x2: 0 - 1, sel_y2: 0 - 1,
         paints: 0, noops: 0, line_noops: 0,
         invalidations: 0, writes: 0, write_bytes: 0,
         last_len: 0, last_hash: 0, last_kind: th_s("none"),
@@ -57420,6 +57427,26 @@ fn th_pw_rows(pw: &ThPw, h: &ThHw, sw: &ThSw,
     if h.ke.edit.mode == 1 { prompt = th_s("! "); };
     rows[(pw.rows_n - 1) as usize] = th_pw_row(pw,
         th_cat(prompt, h.ke.edit.text), 8, 0);
+    // Selwire (TUI70): reverse-video selected cells
+    // (lib apply_selection_highlight; full frame is the
+    // surface, no sidebar clip disclosed). Inactive
+    // keeps row bytes exactly as before.
+    if pw.sel_active != 0 {
+        let sy: i64 = pw.sel_y1;
+        while sy <= pw.sel_y2 {
+            if sy >= 0 && sy < pw.rows_n {
+                let lo: i64 = 0;
+                if sy == pw.sel_y1 { lo = pw.sel_x1; };
+                let hi: i64 = pw.cols;
+                if sy == pw.sel_y2 {
+                    hi = pw.sel_x2 + 1;
+                };
+                rows[sy as usize] = th_sel_highlight_row(
+                    rows[sy as usize], lo, hi);
+            };
+            sy = sy + 1;
+        }
+    };
     return rows;
 }
 
@@ -58264,6 +58291,9 @@ struct ThTwCfg {
     name: Str,
     mode_state: i64,
     mode: Str,
+    term_state: i64,
+    copy_state: i64,
+    copy: Str,
 }
 
 fn th_tw_cfg_empty() -> ThTwCfg {
@@ -58271,6 +58301,7 @@ fn th_tw_cfg_empty() -> ThTwCfg {
         root_obj: 0, theme_state: 0,
         name_state: 0, name: th_s(""),
         mode_state: 0, mode: th_s(""),
+        term_state: 0, copy_state: 0, copy: th_s(""),
     };
 }
 
@@ -58307,55 +58338,103 @@ fn th_tw_extract(text: Str) -> ThTwCfg {
     };
     out.root_obj = 1;
     let theme: i64 = th_tw_find_last(&j, root, th_s("theme"));
-    if theme < 0 { return out; };
-    if j.kinds[theme as usize] != 5 {
-        out.theme_state = 2;
-        return out;
-    };
-    out.theme_state = 1;
-    let name: i64 = th_tw_find_last(&j, theme, th_s("name"));
-    if name >= 0 {
-        if j.kinds[name as usize] == 3 {
-            out.name_state = 1;
-            out.name = j.vals[name as usize];
+    if theme >= 0 {
+        if j.kinds[theme as usize] != 5 {
+            out.theme_state = 2;
         } else {
-            out.name_state = 2;
+            out.theme_state = 1;
+            let name: i64 = th_tw_find_last(&j, theme,
+                th_s("name"));
+            if name >= 0 {
+                if j.kinds[name as usize] == 3 {
+                    out.name_state = 1;
+                    out.name = j.vals[name as usize];
+                } else {
+                    out.name_state = 2;
+                };
+            };
+            let mode: i64 = th_tw_find_last(&j, theme,
+                th_s("mode"));
+            if mode >= 0 {
+                if j.kinds[mode as usize] == 3 {
+                    out.mode_state = 1;
+                    out.mode = j.vals[mode as usize];
+                } else {
+                    out.mode_state = 2;
+                };
+            };
         };
     };
-    let mode: i64 = th_tw_find_last(&j, theme, th_s("mode"));
-    if mode >= 0 {
-        if j.kinds[mode as usize] == 3 {
-            out.mode_state = 1;
-            out.mode = j.vals[mode as usize];
+    // Selwire (TUI70): terminal.copy, same presence
+    // states (term_state/copy_state like theme/name).
+    let term: i64 = th_tw_find_last(&j, root,
+        th_s("terminal"));
+    if term >= 0 {
+        if j.kinds[term as usize] != 5 {
+            out.term_state = 2;
         } else {
-            out.mode_state = 2;
+            out.term_state = 1;
+            let copy: i64 = th_tw_find_last(&j, term,
+                th_s("copy"));
+            if copy >= 0 {
+                if j.kinds[copy as usize] == 3 {
+                    out.copy_state = 1;
+                    out.copy = j.vals[copy as usize];
+                } else {
+                    out.copy_state = 2;
+                };
+            };
         };
     };
     return out;
 }
 
-// merge_records restricted to theme: overlay theme
-// absent keeps base; overlay theme non-object replaces;
+// merge_records restricted to theme + terminal.copy
+// (selwire TUI70): per section, overlay absent keeps
+// base; overlay non-object replaces that section;
 // both objects deep-merge per field (a present overlay
-// field wins even when non-string); overlay object over
-// absent/non-object base replaces.
+// field wins even when non-string); overlay object
+// over absent/non-object base replaces that section.
 fn th_tw_merge(base: ThTwCfg, overlay: ThTwCfg) -> ThTwCfg {
-    if overlay.theme_state == 0 { return base; };
-    if overlay.theme_state == 2 {
-        let out: ThTwCfg = th_tw_cfg_empty();
-        out.root_obj = 1;
-        out.theme_state = 2;
-        return out;
-    };
-    if base.theme_state != 1 { return overlay; };
     let out: ThTwCfg = base;
-    if overlay.name_state != 0 {
-        out.name_state = overlay.name_state;
-        out.name = overlay.name;
+    out.root_obj = 1;
+    if overlay.theme_state == 2 {
+        out.theme_state = 2;
+        out.name_state = 0;
+        out.name = th_s("");
+        out.mode_state = 0;
+        out.mode = th_s("");
+    } else if overlay.theme_state == 1 {
+        if base.theme_state != 1 {
+            out.theme_state = 1;
+            out.name_state = overlay.name_state;
+            out.name = overlay.name;
+            out.mode_state = overlay.mode_state;
+            out.mode = overlay.mode;
+        } else {
+            if overlay.name_state != 0 {
+                out.name_state = overlay.name_state;
+                out.name = overlay.name;
+            };
+            if overlay.mode_state != 0 {
+                out.mode_state = overlay.mode_state;
+                out.mode = overlay.mode;
+            };
+        };
     };
-    if overlay.mode_state != 0 {
-        out.mode_state = overlay.mode_state;
-        out.mode = overlay.mode;
+    if overlay.term_state == 2 {
+        out.term_state = 2;
+        out.copy_state = 0;
+        out.copy = th_s("");
+    } else if overlay.term_state == 1 {
+        if base.term_state != 1 {
+            out.term_state = 1;
+            out.copy_state = overlay.copy_state;
+            out.copy = overlay.copy;
+        } else if overlay.copy_state != 0 {
+            out.copy_state = overlay.copy_state;
+            out.copy = overlay.copy;
+        };
     };
     return out;
 }
@@ -58370,6 +58449,7 @@ struct ThTw {
     dir: Str,
     loads: i64,
     changes: i64,
+    copy_manual: i64,
 }
 
 fn th_tw_new() -> ThTw {
@@ -58377,6 +58457,7 @@ fn th_tw_new() -> ThTw {
         name: th_s("opencode"), mode: 1, source: 0,
         env_applied: 0, custom: 0, scheme: 0 - 1,
         dir: th_s(""), loads: 0, changes: 0,
+        copy_manual: 0,
     };
 }
 
@@ -58445,6 +58526,14 @@ fn th_tw_resolve(tw: &ThTw, cli_has: i64, cli_text: Str,
     tw.custom = 0;
     if th_eq(name, th_s("opencode")) == false {
         tw.custom = 1;
+    };
+    // Selwire (TUI70): lib copy_on_select_enabled --
+    // only the exact stored string "manual" disables
+    // copy-on-select (default "select").
+    tw.copy_manual = 0;
+    if cfg.copy_state == 1
+            && th_eq(cfg.copy, th_s("manual")) {
+        tw.copy_manual = 1;
     };
 }
 
@@ -59198,6 +59287,623 @@ fn th_mw_script(spec: Str) -> Str {
         };
         th_push_str(&trace, th_mw_trace(&mw, &tw, &cw,
             &pw, &h, &sw, &loop, oi as i64 + 1, label));
+        oi = oi + 1;
+    }
+    let out: Str = th_lc_join(&trace, th_s(";"));
+    out = th_cat(out, th_s("#ops="));
+    out = th_cat(out, th_dl_i(len(ops) as i64));
+    return out;
+}
+
+// ---------- selwire (TUI70) ----------
+// th_osc52_sequences had zero bin callers (harness
+// only) and mousewire drag only recorded the anchor:
+// no selection, no copy. ThSel layers over ThMw with
+// lib semantics (tui_app.ml copy_on_select_enabled /
+// selection_bounds / selection_text / sel_dragging,
+// tui_effects.ml copy_to_clipboard): left press clears
+// the selection (cell behavior), drag beyond the
+// plain-click tolerance (|dx|>2 or |dy|>1 against the
+// anchor) starts/continues selecting, release ends it
+// and, unless terminal.copy is "manual", copies
+// selection_text over the current th_pw_rows frame
+// (on-screen arm: cell slice + rtrim + newline join)
+// via th_osc52_sequences + th_write_all(1) in the bin.
+// NUL is stripped before emit. Empty text copies
+// nothing. Hover (incl. no-press drag/release
+// conversion) drops a still-selecting selection but
+// keeps a released one. Paint reverse-videos the
+// selected cells (ThPw sel_* bounds, lib
+// highlight_selection_line 7m/27m). terminal.copy is
+// read from cli.json through ThTw (tui.json fallback
+// only while cli.json is missing, env-content merge,
+// last duplicate key wins; only the exact string
+// "manual" disables copy-on-select, win32 manual
+// default not wired). Line mode never selects or
+// copies. Drive-phase drag/release is poll-consumed
+// by ThMw (copy still emitted; no abort, no settle).
+// NOT wired, disclosed per item: transcript off-screen
+// stitch and sidebar/tab clip (the full bin frame is
+// the selection surface, endpoint clamped into it),
+// multi-click word/line spans, edge autoscroll, host
+// clipboard spawn (no spawn extern; OSC52 only, no
+// tmux load-buffer route), manual right-click/Ctrl+C
+// copy, Esc/Ctrl+C selection clear, wide-grapheme
+// cell slice (char cells here).
+
+struct ThSel {
+    line: i64,
+    manual: i64,
+    tmux: i64,
+    sty: i64,
+    active: i64,
+    selecting: i64,
+    ax: i64,
+    ay: i64,
+    bx: i64,
+    by: i64,
+    copies: i64,
+    copy_bytes: i64,
+    manual_skips: i64,
+    empty_skips: i64,
+    clears: i64,
+    drops: i64,
+    last_text_len: i64,
+    last_text_hash: i64,
+    last_osc_len: i64,
+    last_osc_hash: i64,
+}
+
+fn th_sel_new(line: i64, manual: i64, tmux: i64,
+              sty: i64) -> ThSel {
+    return ThSel {
+        line: line, manual: manual, tmux: tmux, sty: sty,
+        active: 0, selecting: 0, ax: 0 - 1, ay: 0 - 1,
+        bx: 0 - 1, by: 0 - 1, copies: 0, copy_bytes: 0,
+        manual_skips: 0, empty_skips: 0, clears: 0,
+        drops: 0, last_text_len: 0, last_text_hash: 0,
+        last_osc_len: 0, last_osc_hash: 0,
+    };
+}
+
+fn th_sel_clamp(v: i64, hi: i64) -> i64 {
+    if v < 0 { return 0; };
+    if v > hi { return hi; };
+    return v;
+}
+
+// Normalized bounds into ThPw for paint highlight.
+fn th_sel_apply_pw(sel: &ThSel, pw: &ThPw) {
+    pw.sel_active = sel.active;
+    let x1: i64 = sel.ax;
+    let y1: i64 = sel.ay;
+    let x2: i64 = sel.bx;
+    let y2: i64 = sel.by;
+    if sel.ay > sel.by
+            || (sel.ay == sel.by && sel.ax > sel.bx) {
+        x1 = sel.bx;
+        y1 = sel.by;
+        x2 = sel.ax;
+        y2 = sel.ay;
+    };
+    pw.sel_x1 = x1;
+    pw.sel_y1 = y1;
+    pw.sel_x2 = x2;
+    pw.sel_y2 = y2;
+}
+
+// Reverse-video the [lo, hi) cells of one styled row
+// (lib highlight_selection_line): CSI sequences pass
+// through (7m re-emitted after while on), plain chars
+// are cells (wide graphemes count 1 here, disclosed).
+fn th_sel_highlight_row(row: Str, lo: i64,
+                        hi: i64) -> Str {
+    let out: Str = th_s("");
+    let cell: i64 = 0;
+    let on: i64 = 0;
+    let i: u64 = 0;
+    while i < row.len {
+        if str_byte(row, i) == 27 && i + 1 < row.len
+                && str_byte(row, i + 1) == 91 {
+            let stop: u64 = i + 2;
+            while stop < row.len {
+                let c: i64 = str_byte(row, stop);
+                if c >= 64 && c <= 126 { break; };
+                stop = stop + 1;
+            }
+            if stop < row.len { stop = stop + 1; };
+            out = th_cat(out, str_sub(row, i, stop - i));
+            if on != 0 {
+                out = th_cat(out, th_esc("[7m"));
+            };
+            i = stop;
+        } else {
+            let lead: i64 = str_byte(row, i);
+            let size: u64 = 1;
+            if lead >= 240 { size = 4; }
+            else if lead >= 224 { size = 3; }
+            else if lead >= 192 { size = 2; };
+            if size > row.len - i { size = row.len - i; };
+            let sel_cell: i64 = 0;
+            if cell >= lo && cell < hi { sel_cell = 1; };
+            if sel_cell != 0 && on == 0 {
+                out = th_cat(out, th_esc("[7m"));
+                on = 1;
+            };
+            if sel_cell == 0 && on != 0 {
+                out = th_cat(out, th_esc("[27m"));
+                on = 0;
+            };
+            out = th_cat(out, str_sub(row, i, size));
+            cell = cell + 1;
+            i = i + size;
+        };
+    }
+    if on != 0 { out = th_cat(out, th_esc("[27m")); };
+    return out;
+}
+
+// Plain text of one styled row (CSI stripped).
+fn th_sel_plain_row(row: Str) -> Str {
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < row.len {
+        if str_byte(row, i) == 27 && i + 1 < row.len
+                && str_byte(row, i + 1) == 91 {
+            let stop: u64 = i + 2;
+            while stop < row.len {
+                let c: i64 = str_byte(row, stop);
+                if c >= 64 && c <= 126 { break; };
+                stop = stop + 1;
+            }
+            if stop < row.len { stop = stop + 1; };
+            i = stop;
+        } else {
+            out = th_cat(out, str_sub(row, i, 1));
+            i = i + 1;
+        };
+    }
+    return out;
+}
+
+fn th_sel_rtrim(s: Str) -> Str {
+    let n: u64 = s.len;
+    while n > 0 && str_byte(s, n - 1) == 32 {
+        n = n - 1;
+    }
+    return str_sub(s, 0, n);
+}
+
+// lib selection_text over the current frame rows
+// (on-screen arm; no transcript stitch, no sidebar
+// clip): bounds normalized, first row from x1, last
+// row to x2 inclusive, middle rows whole, each rtrim,
+// joined with newline. Rows outside the frame are
+// absent (lib filters the line list the same way).
+fn th_sel_text(pw: &ThPw, h: &ThHw, sw: &ThSw,
+               loop: &ThLoop, ax: i64, ay: i64,
+               bx: i64, by: i64) -> Str {
+    let x1: i64 = ax;
+    let y1: i64 = ay;
+    let x2: i64 = bx;
+    let y2: i64 = by;
+    if ay > by || (ay == by && ax > bx) {
+        x1 = bx;
+        y1 = by;
+        x2 = ax;
+        y2 = ay;
+    };
+    let rows: Vec<Str> = th_pw_rows(pw, h, sw, loop);
+    let parts: Vec<Str> = Vec::new();
+    let y: i64 = y1;
+    while y <= y2 {
+        if y >= 0 && y < len(rows) as i64 {
+            let line: Str = th_sel_plain_row(
+                rows[y as usize]);
+            let lo: i64 = 0;
+            if y == y1 { lo = x1; };
+            let hi: i64 = line.len as i64;
+            if y == y2 { hi = x2 + 1; };
+            if lo < 0 { lo = 0; };
+            if hi > line.len as i64 {
+                hi = line.len as i64;
+            };
+            if hi < lo { hi = lo; };
+            th_push_str(&parts, th_sel_rtrim(str_sub(
+                line, lo as u64, (hi - lo) as u64)));
+        };
+        y = y + 1;
+    }
+    return th_lc_join(&parts, th_s("\n"));
+}
+
+fn th_sel_strip_nul(s: Str) -> Str {
+    let bytes: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b != 0 { th_push_u8(&bytes, b as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(bytes);
+}
+
+// Bin entry: one decoder event. Mouse/hover route
+// through ThMw first (anchor/click/scroll/drive
+// consume/line exactly as mousewire), then selection
+// state transitions on the same fact. write != 0 is
+// the bin (th_write_all(1, osc52)); the script records
+// len/hash only. Non-mouse events route as before.
+fn th_sel_event(sel: &ThSel, mw: &ThMw, cw: &ThCw,
+                pw: &ThPw, sw: &ThSw, h: &ThHw,
+                loop: &ThLoop, session: &ThSession,
+                dec: &ThDecoder, event: Str,
+                write: i64) -> Str {
+    let is_mouse: bool = event.len >= 6
+        && th_eq(str_sub(event, 0, 6), th_s("mouse:"));
+    let is_hover: bool = event.len >= 6
+        && th_eq(str_sub(event, 0, 6), th_s("hover:"));
+    if is_mouse == false && is_hover == false {
+        return th_mw_event(mw, cw, pw, sw, h, loop,
+            session, dec, event);
+    };
+    let pre_press: i64 = mw.press;
+    let pre_ax: i64 = mw.ax;
+    let pre_ay: i64 = mw.ay;
+    let label: Str = th_mw_event(mw, cw, pw, sw, h,
+        loop, session, dec, event);
+    if sel.line != 0 || mw.line != 0 {
+        return label;
+    };
+    let kind: i64 = 6;
+    let button: i64 = 3;
+    let x: i64 = 0;
+    let y: i64 = 0;
+    if is_hover {
+        let f: Vec<Str> = th_dl_split(
+            str_sub(event, 6, event.len - 6), 44);
+        x = th_dl_int(th_dl_f(&f, 0));
+        y = th_dl_int(th_dl_f(&f, 1));
+    } else {
+        let f: Vec<Str> = th_dl_split(event, 58);
+        kind = th_dl_int(th_dl_f(&f, 1));
+        button = th_dl_int(th_dl_f(&f, 2));
+        x = th_dl_int(th_dl_f(&f, 3));
+        y = th_dl_int(th_dl_f(&f, 4));
+    };
+    let cx: i64 = th_sel_clamp(x, pw.cols - 1);
+    let cy: i64 = th_sel_clamp(y, pw.rows_n - 1);
+    if kind == 1 && button == 0 {
+        if sel.active != 0 {
+            sel.clears = sel.clears + 1;
+        };
+        sel.active = 0;
+        sel.selecting = 0;
+        sel.ax = cx;
+        sel.ay = cy;
+        sel.bx = cx;
+        sel.by = cy;
+    } else if kind == 3 && pre_press != 0 {
+        if th_mw_abs(x - pre_ax) > 2
+                || th_mw_abs(y - pre_ay) > 1 {
+            sel.selecting = 1;
+            sel.active = 1;
+            sel.ax = th_sel_clamp(pre_ax, pw.cols - 1);
+            sel.ay = th_sel_clamp(pre_ay,
+                pw.rows_n - 1);
+            sel.bx = cx;
+            sel.by = cy;
+        };
+    } else if kind == 2 && pre_press != 0
+            && sel.selecting != 0 {
+        sel.selecting = 0;
+        sel.active = 1;
+        sel.bx = cx;
+        sel.by = cy;
+        let text: Str = th_sel_strip_nul(th_sel_text(
+            pw, h, sw, loop, sel.ax, sel.ay, cx, cy));
+        sel.last_text_len = text.len as i64;
+        sel.last_text_hash = th_text_checksum(text);
+        if sel.manual != 0 {
+            sel.manual_skips = sel.manual_skips + 1;
+            if th_eq(label, th_s("mouse-drive-consume"))
+                    == false {
+                label = th_s("sel-manual");
+            };
+        } else if text.len == 0 {
+            sel.empty_skips = sel.empty_skips + 1;
+            if th_eq(label, th_s("mouse-drive-consume"))
+                    == false {
+                label = th_s("sel-empty");
+            };
+        } else {
+            let seq: Str = th_osc52_sequences(
+                sel.tmux != 0, sel.sty != 0, text);
+            sel.copies = sel.copies + 1;
+            sel.copy_bytes = sel.copy_bytes
+                + seq.len as i64;
+            sel.last_osc_len = seq.len as i64;
+            sel.last_osc_hash = th_text_checksum(seq);
+            if write != 0 {
+                th_write_all(1, seq);
+            };
+            if th_eq(label, th_s("mouse-drive-consume"))
+                    == false {
+                label = th_s("sel-copy");
+            };
+        };
+    } else if kind == 6
+            || ((kind == 3 || kind == 2)
+                && pre_press == 0) {
+        // Hover / converted motion: a selection still
+        // marked selecting lost its release; drop it.
+        if sel.selecting != 0 {
+            sel.selecting = 0;
+            sel.active = 0;
+            sel.drops = sel.drops + 1;
+        };
+    };
+    th_sel_apply_pw(sel, pw);
+    return label;
+}
+
+fn th_sel_trace(sel: &ThSel, mw: &ThMw, tw: &ThTw,
+                cw: &ThCw, pw: &ThPw, h: &ThHw,
+                sw: &ThSw, loop: &ThLoop, idx: i64,
+                label: Str) -> Str {
+    let out: Str = th_mw_trace(mw, tw, cw, pw, h, sw,
+        loop, idx, label);
+    let vals: Vec<i64> = Vec::new();
+    th_push_i64(&vals, sel.manual);
+    th_push_i64(&vals, sel.tmux);
+    th_push_i64(&vals, sel.sty);
+    th_push_i64(&vals, sel.active);
+    th_push_i64(&vals, sel.selecting);
+    th_push_i64(&vals, sel.ax);
+    th_push_i64(&vals, sel.ay);
+    th_push_i64(&vals, sel.bx);
+    th_push_i64(&vals, sel.by);
+    th_push_i64(&vals, sel.copies);
+    th_push_i64(&vals, sel.copy_bytes);
+    th_push_i64(&vals, sel.manual_skips);
+    th_push_i64(&vals, sel.empty_skips);
+    th_push_i64(&vals, sel.clears);
+    th_push_i64(&vals, sel.drops);
+    th_push_i64(&vals, sel.last_text_len);
+    th_push_i64(&vals, sel.last_text_hash);
+    th_push_i64(&vals, sel.last_osc_len);
+    th_push_i64(&vals, sel.last_osc_hash);
+    th_push_i64(&vals, sel.line);
+    out = th_cat(out, th_s(":"));
+    let i: u64 = 0;
+    while i < len(vals) {
+        if i > 0 { out = th_cat(out, th_s(",")); };
+        out = th_cat(out, th_dl_i(vals[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+// Script ops (; separated), paint after every op and
+// after every drained decoder event in reply|, exactly
+// like the bin: reply|<raw bytes>, ev|<decoder event>
+// (decoder-bypass injection), cfg|<text or ->,
+// tui|<text or ->, envc|<text or ->, load (themewire
+// resolve; sel.manual from terminal.copy), mux|<t>,<s>
+// (multiplexer injection; bin reads TMUX/STY), speed|,
+// enter, timeout, paint, type|<text>, submit|<text>,
+// tp|<kind>, esc, resize|<c>x<r>, line|on/off. Initial
+// paint op 0 (48x6, env xterm-kitty + truecolor, theme
+// dark opencode default, copy select default). Copy
+// writes are recorded len/hash only, never stdout.
+fn th_sel_script(spec: Str) -> Str {
+    let h: ThHw = th_hw_new();
+    h.fuzzy = 1;
+    h.rows_override = 0;
+    h.width = 48;
+    h.ke.defer_settle = 1;
+    let loop: ThLoop = th_loop_new();
+    loop.phase = 2;
+    loop.draws = 1;
+    let session: ThSession = th_session_new();
+    h.ke.mask1 = th_session_event(&session, 0, 0);
+    let sw: ThSw = th_sw_new();
+    let cw: ThCw = th_cw_new(th_s("xterm-kitty"),
+        th_s(""), th_s("truecolor"), 0, 0, 0, 0, 0);
+    let pw: ThPw = th_pw_new(48, 6, cw.sync, cw.tc, 1, 0);
+    let dec: ThDecoder = th_decoder_new();
+    let tw: ThTw = th_tw_new();
+    let mw: ThMw = th_mw_new(0);
+    let sel: ThSel = th_sel_new(0, 0, 0, 0);
+    let cli_has: i64 = 0;
+    let cli_text: Str = th_s("");
+    let tui_has: i64 = 0;
+    let tui_text: Str = th_s("");
+    let envc_text: Str = th_s("");
+    let trace: Vec<Str> = Vec::new();
+    th_pw_paint(&pw, &h, &sw, &loop);
+    th_push_str(&trace, th_sel_trace(&sel, &mw, &tw,
+        &cw, &pw, &h, &sw, &loop, 0, th_s("start")));
+    let ops: Vec<Str> = th_dl_split(spec, 59);
+    let oi: u64 = 0;
+    while oi < len(ops) {
+        let raw: Str = th_xt_unesc(ops[oi]);
+        let label: Str = th_s("");
+        let painted: i64 = 0;
+        if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("reply|")) {
+            th_decoder_feed(&dec,
+                str_sub(raw, 6, raw.len - 6));
+            let labels: Vec<Str> = Vec::new();
+            while len(dec.queue) as i64 > 0 {
+                let event: Str = th_decoder_next(&dec);
+                let ev_label: Str = th_sel_event(&sel,
+                    &mw, &cw, &pw, &sw, &h, &loop,
+                    &session, &dec, event, 0);
+                th_tw_note_scheme(&tw, cw.scheme);
+                th_push_str(&labels, ev_label);
+                th_pw_paint(&pw, &h, &sw, &loop);
+                painted = 1;
+            }
+            if len(labels) == 0 {
+                label = th_s("reply-none");
+            } else {
+                label = th_lc_join(&labels, th_s("+"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3),
+                    th_s("ev|")) {
+            label = th_sel_event(&sel, &mw, &cw, &pw,
+                &sw, &h, &loop, &session, &dec,
+                str_sub(raw, 3, raw.len - 3), 0);
+            th_tw_note_scheme(&tw, cw.scheme);
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("cfg|")) {
+            let text: Str = str_sub(raw, 4, raw.len - 4);
+            if th_eq(text, th_s("-")) {
+                cli_has = 0;
+                cli_text = th_s("");
+            } else {
+                cli_has = 1;
+                cli_text = text;
+            };
+            label = th_s("cfg");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("tui|")) {
+            let text: Str = str_sub(raw, 4, raw.len - 4);
+            if th_eq(text, th_s("-")) {
+                tui_has = 0;
+                tui_text = th_s("");
+            } else {
+                tui_has = 1;
+                tui_text = text;
+            };
+            label = th_s("tui");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("envc|")) {
+            let text: Str = str_sub(raw, 5, raw.len - 5);
+            if th_eq(text, th_s("-")) {
+                envc_text = th_s("");
+            } else {
+                envc_text = text;
+            };
+            label = th_s("envc");
+        } else if th_eq(raw, th_s("load")) {
+            th_tw_resolve(&tw, cli_has, cli_text,
+                tui_has, tui_text, envc_text);
+            sel.manual = tw.copy_manual;
+            if th_tw_apply_pw(&tw, &pw) != 0 {
+                label = th_s("load-change");
+            } else {
+                label = th_s("load-same");
+            };
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("mux|")) {
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 4, raw.len - 4), 44);
+            sel.tmux = th_dl_int(th_dl_f(&f, 0));
+            sel.sty = th_dl_int(th_dl_f(&f, 1));
+            label = th_s("mux");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("speed|")) {
+            mw.speed_milli = th_dl_int(
+                str_sub(raw, 6, raw.len - 6));
+            label = th_s("speed");
+        } else if th_eq(raw, th_s("enter")) {
+            let q: Str = th_cw_query(&cw);
+            if q.len > 0 {
+                label = th_s("enter");
+            } else if cw.line != 0 {
+                label = th_s("enter-line");
+            } else {
+                label = th_s("enter-again");
+            };
+        } else if th_eq(raw, th_s("timeout")) {
+            th_cw_timeout(&cw);
+            label = th_s("timeout");
+        } else if th_eq(raw, th_s("paint")) {
+            label = th_s("paint");
+        } else if th_eq(raw, th_s("line|on")) {
+            cw.line = 1;
+            pw.line = 1;
+            mw.line = 1;
+            sel.line = 1;
+            label = th_s("line-on");
+        } else if th_eq(raw, th_s("line|off")) {
+            cw.line = 0;
+            pw.line = 0;
+            mw.line = 0;
+            sel.line = 0;
+            label = th_s("line-off");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("type|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_cat(th_s("plain:"),
+                        str_sub(raw, 5, raw.len - 5)));
+            };
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("submit|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                let text: Str = str_sub(raw, 7,
+                    raw.len - 7);
+                if text.len > 0 {
+                    if str_byte(text, 0) == 33 {
+                        h.ke.edit.text = str_sub(text, 1,
+                            text.len - 1);
+                        h.ke.edit.mode = 1;
+                    } else {
+                        h.ke.edit.text = text;
+                        h.ke.edit.mode = 0;
+                    };
+                    h.ke.edit.cursor =
+                        h.ke.edit.text.len as i64;
+                    h.ke.edit.anchor = 0 - 1;
+                    h.ac.visible = false;
+                };
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_s("plain:\r"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3), th_s("tp|")) {
+            label = th_sw_tp(&sw, &loop,
+                str_sub(raw, 3, raw.len - 3));
+        } else if th_eq(raw, th_s("esc")) {
+            label = th_sw_esc(&sw, &loop);
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("resize|")) {
+            let dims: Vec<Str> = th_dl_split(
+                str_sub(raw, 7, raw.len - 7), 120);
+            let cols: i64 = th_dl_int(th_dl_f(&dims, 0));
+            let rows: i64 = th_dl_int(th_dl_f(&dims, 1));
+            if th_pw_resize(&pw, cols, rows) {
+                h.width = pw.cols;
+                label = th_s("resize");
+            } else {
+                label = th_s("resize-same");
+            };
+        } else {
+            label = th_s("bogus-op");
+        };
+        if painted == 0 {
+            th_pw_paint(&pw, &h, &sw, &loop);
+        };
+        th_push_str(&trace, th_sel_trace(&sel, &mw, &tw,
+            &cw, &pw, &h, &sw, &loop, oi as i64 + 1,
+            label));
         oi = oi + 1;
     }
     let out: Str = th_lc_join(&trace, th_s(";"));

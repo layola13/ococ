@@ -19,7 +19,8 @@
 // submit drive poll/settle, TUI66 paintwire frame
 // paint, TUI67 capswire caps query/reply backfill,
 // TUI68 themewire config theme mode/name, TUI69
-// mousewire mouse/hover consumption + 1003 any-event).
+// mousewire mouse/hover consumption + 1003 any-event,
+// TUI70 selwire drag selection + OSC52 copy).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -65,13 +66,25 @@ fn main() -> i64 {
     // remainder, config unwired disclosed), paint
     // status carries the facts, drive mouse is
     // poll-consumed, line mode consumes nothing;
-    // dialog/toast/tab/scrollbar/transcript targets,
-    // selection/OSC52 and multi-click unwired.
+    // dialog/toast/tab/scrollbar/transcript targets
+    // and multi-click unwired.
+    // Selwire (TUI70): ThSel over ThMw drag -- press
+    // clears, drag beyond click tolerance selects frame
+    // cells (reverse-video paint), release copies
+    // selection_text over the current frame via
+    // th_osc52_sequences + th_write_all(1) unless
+    // terminal.copy is "manual" (cli.json via ThTw);
+    // line mode never selects/copies, drive drag is
+    // poll-consumed. Transcript stitch/sidebar clip,
+    // multi-click, edge autoscroll, host clipboard
+    // spawn and manual right/Ctrl+C unwired disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
     let tw: ThTw = th_tw_load_real();
     let mw: ThMw = th_mw_new(line_flag);
+    let sel: ThSel = th_sel_new(line_flag,
+        tw.copy_manual, cw.tmux, cw.sty);
     let pw: ThPw = th_pw_new(face.cols, face.rows,
         cw.sync, cw.tc, tw.mode, line_flag);
     th_tw_apply_pw(&tw, &pw);
@@ -173,9 +186,9 @@ fn main() -> i64 {
                 // routes drive-phase events to ThSw
                 // (esc abort, others poll-consumed) and
                 // begins the drive on submit.
-                let sw_label: Str = th_mw_event(&mw, &cw,
-                    &pw, &sw, &hw, &loop, &session, &dec,
-                    event);
+                let sw_label: Str = th_sel_event(&sel,
+                    &mw, &cw, &pw, &sw, &hw, &loop,
+                    &session, &dec, event, 1);
                 // Themewire (TUI68): caps scheme recorded
                 // only, never drives theme mode.
                 th_tw_note_scheme(&tw, cw.scheme);

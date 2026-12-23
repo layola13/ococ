@@ -55730,6 +55730,9 @@ module Pw66 = struct
     mutable mw_seen : int; mutable mw_x : int;
     mutable mw_y : int; mutable mw_press : int;
     mutable mw_scroll : int;
+    mutable sel_active : int; mutable sel_x1 : int;
+    mutable sel_y1 : int; mutable sel_x2 : int;
+    mutable sel_y2 : int;
   }
   let esc = "\027"
   let clamp_cols c = max 4 (min 200 c)
@@ -55792,29 +55795,150 @@ module Pw66 = struct
     let prompt = if st.mode = 1 then "! " else "> " in
     rows.(st.rows_n - 1) <-
       row st (prompt ^ st.edit) 8 0;
+    (* selwire (TUI70): reverse-video selected cells,
+       lib highlight_selection_line byte mirror *)
+    if st.sel_active <> 0 then
+      for sy = st.sel_y1 to st.sel_y2 do
+        if sy >= 0 && sy < st.rows_n then begin
+          let lo = if sy = st.sel_y1 then st.sel_x1
+                   else 0 in
+          let hi = if sy = st.sel_y2 then st.sel_x2 + 1
+                   else st.cols in
+          let line = rows.(sy) in
+          let out = Buffer.create
+              (String.length line + 16) in
+          let cell = ref 0 and on = ref false in
+          let n = String.length line in
+          let i = ref 0 in
+          while !i < n do
+            if line.[!i] = '\027' && !i + 1 < n
+                && line.[!i + 1] = '[' then begin
+              let stop = ref (!i + 2) in
+              while !stop < n
+                  && not (line.[!stop] >= '@'
+                          && line.[!stop] <= '~') do
+                incr stop
+              done;
+              if !stop < n then incr stop;
+              Buffer.add_substring out line !i
+                (!stop - !i);
+              if !on then
+                Buffer.add_string out "\027[7m";
+              i := !stop
+            end else begin
+              let lead = Char.code line.[!i] in
+              let size =
+                if lead >= 240 then 4
+                else if lead >= 224 then 3
+                else if lead >= 192 then 2 else 1 in
+              let size = min size (n - !i) in
+              let sel = !cell >= lo && !cell < hi in
+              if sel && not !on then begin
+                Buffer.add_string out "\027[7m";
+                on := true
+              end;
+              if not sel && !on then begin
+                Buffer.add_string out "\027[27m";
+                on := false
+              end;
+              Buffer.add_substring out line !i size;
+              incr cell;
+              i := !i + size
+            end
+          done;
+          if !on then Buffer.add_string out "\027[27m";
+          rows.(sy) <- Buffer.contents out
+        end
+      done;
     Array.to_list rows
-  (* cells: (text, style) per column; our rows are an
-     optional whole-row SGR prefix + ASCII + reset *)
+  (* cells: (text, style) per column, ANSI-aware
+     (selwire TUI70: style = last CSI seen, mirroring
+     th_row_cells; prior whole-row rows decompose
+     identically) *)
+  let cp_width cp =
+    if cp < 32 then 0
+    else if cp >= 768 && cp <= 879 then 0
+    else if cp >= 65024 && cp <= 65039 then 0
+    else if cp = 8205 then 0
+    else if cp >= 4352 && cp <= 4447 then 2
+    else if cp >= 11904 && cp <= 42191 then 2
+    else if cp >= 44032 && cp <= 55203 then 2
+    else if cp >= 63744 && cp <= 64255 then 2
+    else if cp >= 65040 && cp <= 65103 then 2
+    else if cp >= 65280 && cp <= 65376 then 2
+    else if cp >= 65504 && cp <= 65510 then 2
+    else if cp >= 127744 && cp <= 129791 then 2
+    else if cp >= 131072 && cp <= 196607 then 2
+    else if cp >= 196608 && cp <= 262143 then 2
+    else 1
+  let utf8_decode s i =
+    let lead = Char.code s.[i] in
+    let n = String.length s in
+    if lead < 128 then lead
+    else if lead >= 240 && i + 3 < n then
+      ((lead land 7) lsl 18)
+      lor ((Char.code s.[i + 1] land 63) lsl 12)
+      lor ((Char.code s.[i + 2] land 63) lsl 6)
+      lor (Char.code s.[i + 3] land 63)
+    else if lead >= 224 && i + 2 < n then
+      ((lead land 15) lsl 12)
+      lor ((Char.code s.[i + 1] land 63) lsl 6)
+      lor (Char.code s.[i + 2] land 63)
+    else if lead >= 192 && i + 1 < n then
+      ((lead land 31) lsl 6)
+      lor (Char.code s.[i + 1] land 63)
+    else lead
   let cells_of width row =
-    let style = ref "" in
-    let body = ref row in
-    if String.length row >= 2 && row.[0] = '\027'
-        && row.[1] = '[' then begin
-      match String.index_opt row 'm' with
-      | Some i ->
-          style := String.sub row 0 (i + 1);
-          body := String.sub row (i + 1)
-            (String.length row - i - 1)
-      | None -> ()
-    end;
-    if String.length !body >= 4
-        && String.sub !body (String.length !body - 4) 4
-           = esc ^ "[0m" then
-      body := String.sub !body 0 (String.length !body - 4);
-    if String.length !body <> width then None
-    else
-      Some (Array.init width (fun x ->
-        (String.make 1 (!body).[x], !style)))
+    let texts = Array.make width " " in
+    let styles = Array.make width "" in
+    let style = ref "" and cx = ref 0 in
+    let ok = ref true in
+    let n = String.length row in
+    let i = ref 0 in
+    while !i < n do
+      if row.[!i] = '\027' && !i + 1 < n
+          && row.[!i + 1] = '[' then begin
+        let stop = ref (!i + 2) in
+        while !stop < n
+            && not (row.[!stop] >= '@'
+                    && row.[!stop] <= '~') do
+          incr stop
+        done;
+        if !stop < n then incr stop;
+        style := String.sub row !i (!stop - !i);
+        i := !stop
+      end else begin
+        let lead = Char.code row.[!i] in
+        let size =
+          if lead >= 240 then 4
+          else if lead >= 224 then 3
+          else if lead >= 192 then 2 else 1 in
+        let size = min size (n - !i) in
+        let text = String.sub row !i size in
+        let cells = cp_width (utf8_decode row !i) in
+        if cells = 0 then begin
+          if !cx > 0 then
+            texts.(!cx - 1) <- texts.(!cx - 1) ^ text
+          else ok := false
+        end else if !cx + cells > width then
+          ok := false
+        else begin
+          texts.(!cx) <- text;
+          styles.(!cx) <- !style;
+          if cells > 1 then begin
+            texts.(!cx + 1) <- "";
+            styles.(!cx + 1) <- !style
+          end;
+          cx := !cx + cells
+        end;
+        i := !i + size
+      end
+    done;
+    if !cx <> width then ok := false;
+    if !ok then
+      Some (Array.init width
+              (fun x -> (texts.(x), styles.(x))))
+    else None
   let cursor_to y x = Printf.sprintf "%s[%d;%dH" esc (y + 1) (x + 1)
   let span_output width y prev row =
     let full = cursor_to y 0 ^ row in
@@ -56079,7 +56203,10 @@ module Pw66 = struct
       ac_selected = 0; phase = 0; footer = 0;
       asking = false; loop_phase = 2;
       mw_seen = 0; mw_x = -1; mw_y = -1;
-      mw_press = 0; mw_scroll = 0 } in
+      mw_press = 0; mw_scroll = 0;
+      sel_active = 0; sel_x1 = -1;
+      sel_y1 = -1; sel_x2 = -1;
+      sel_y2 = -1 } in
     paint st;
     let traces = ref [trace st 0 "start"] in
     let ops = Ke60.split_esc spec ';' in
@@ -56605,7 +56732,10 @@ module Cw67 = struct
       ac_selected = 0; phase = 0; footer = 0;
       asking = false; loop_phase = 2;
       mw_seen = 0; mw_x = -1; mw_y = -1;
-      mw_press = 0; mw_scroll = 0 } in
+      mw_press = 0; mw_scroll = 0;
+      sel_active = 0; sel_x1 = -1;
+      sel_y1 = -1; sel_x2 = -1;
+      sel_y2 = -1 } in
     let pending = ref "" in
     Pw66.paint st;
     let traces = ref [trace cw st 0 "start"] in
@@ -56924,7 +57054,10 @@ module Tw68 = struct
       ac_selected = 0; phase = 0; footer = 0;
       asking = false; loop_phase = 2;
       mw_seen = 0; mw_x = -1; mw_y = -1;
-      mw_press = 0; mw_scroll = 0 } in
+      mw_press = 0; mw_scroll = 0;
+      sel_active = 0; sel_x1 = -1;
+      sel_y1 = -1; sel_x2 = -1;
+      sel_y2 = -1 } in
     let tw = {
       name = "opencode"; mode = 1; source = 0;
       env_applied = 0; custom = 0; scheme = -1;
@@ -57437,7 +57570,9 @@ module Mw69 = struct
       ac_selected = 0; phase = 0; footer = 0;
       asking = false; loop_phase = 2;
       mw_seen = 0; mw_x = -1; mw_y = -1; mw_press = 0;
-      mw_scroll = 0 } in
+      mw_scroll = 0; sel_active = 0;
+      sel_x1 = -1; sel_y1 = -1; sel_x2 = -1;
+      sel_y2 = -1 } in
     let tw : Tw68.tw = {
       name = "opencode"; mode = 1; source = 0;
       env_applied = 0; custom = 0; scheme = -1;
@@ -57687,3 +57822,545 @@ let () =
   line "mousewire.bogus_op_mouse" (mw69_script "bogus;reply|\\x1b[<0\\;10\\;5M");
   line "mousewire.hover_press_hover_stale" (mw69_script "reply|\\x1b[<35\\;12\\;6M;reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<35\\;13\\;7M");
   line "mousewire.scroll_down_many" (mw69_script "reply|\\x1b[<65\\;10\\;5M;reply|\\x1b[<65\\;10\\;5M;reply|\\x1b[<65\\;10\\;5M;reply|\\x1b[<65\\;10\\;5M;reply|\\x1b[<65\\;10\\;5M");
+
+(* selwire (TUI70): byte mirror of th_sel_script.
+   ThSel over Mw69 mouse facts: press clears, drag
+   beyond click tolerance selects (Pw66 sel_* reverse
+   highlight), release copies selection_text over the
+   current frame via OSC52 unless terminal.copy is
+   "manual" (cli.json via Tw68 path, copy extracted
+   here from the same injected texts). *)
+module Sel70 = struct
+  type sel = {
+    mutable line : int; mutable manual : int;
+    mutable tmux : int; mutable sty : int;
+    mutable active : int; mutable selecting : int;
+    mutable ax : int; mutable ay : int;
+    mutable bx : int; mutable by : int;
+    mutable copies : int; mutable copy_bytes : int;
+    mutable manual_skips : int;
+    mutable empty_skips : int;
+    mutable clears : int; mutable drops : int;
+    mutable last_text_len : int;
+    mutable last_text_hash : int;
+    mutable last_osc_len : int;
+    mutable last_osc_hash : int;
+    mutable pasting : bool;
+  }
+  let starts s p =
+    String.length s >= String.length p
+    && String.sub s 0 (String.length p) = p
+  let rest s n = String.sub s n (String.length s - n)
+  let clamp v hi = max 0 (min hi v)
+  (* (root_obj, term_state, copy_state, copy) *)
+  let extract_copy text =
+    match JsonSu.parse text with
+    | Ok (JsonSu.Object _ as root) ->
+        (match JsonSu.find "terminal" root with
+         | None -> (1, 0, 0, "")
+         | Some (JsonSu.Object _ as term) ->
+             (match JsonSu.find "copy" term with
+              | None -> (1, 1, 0, "")
+              | Some (JsonSu.String s) -> (1, 1, 1, s)
+              | Some _ -> (1, 1, 2, ""))
+         | Some _ -> (1, 2, 0, ""))
+    | _ -> (0, 0, 0, "")
+  let merge_copy base overlay =
+    let (_, ots, ocs, ocv) = overlay in
+    if ots = 0 then base
+    else if ots = 2 then (1, 2, 0, "")
+    else
+      let (_, bts, bcs, bcv) = base in
+      if bts <> 1 then overlay
+      else (1, 1,
+            (if ocs <> 0 then ocs else bcs),
+            (if ocs <> 0 then ocv else bcv))
+  let resolve_copy cli_has cli_text tui_has tui_text
+      envc =
+    let cfg = ref (0, 0, 0, "") in
+    if cli_has <> 0 then cfg := extract_copy cli_text
+    else if tui_has <> 0 then
+      cfg := extract_copy tui_text;
+    if envc <> "" then begin
+      let overlay = extract_copy envc in
+      let (root_obj, _, _, _) = overlay in
+      if root_obj <> 0 then
+        cfg := merge_copy !cfg overlay
+    end;
+    let (_, _, cs, cv) = !cfg in
+    if cs = 1 && cv = "manual" then 1 else 0
+  let base64 text =
+    let alphabet =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/" in
+    let out = Buffer.create 64 in
+    let n = String.length text in
+    let i = ref 0 in
+    while !i < n do
+      let a = Char.code text.[!i] in
+      let b = if !i + 1 < n then Char.code text.[!i + 1]
+              else 0 in
+      let c = if !i + 2 < n then Char.code text.[!i + 2]
+              else 0 in
+      Buffer.add_char out alphabet.[a lsr 2];
+      Buffer.add_char out
+        alphabet.[((a land 3) lsl 4) lor (b lsr 4)];
+      Buffer.add_char out
+        (if !i + 1 < n then
+           alphabet.[((b land 15) lsl 2) lor (c lsr 6)]
+         else '=');
+      Buffer.add_char out
+        (if !i + 2 < n then alphabet.[c land 63]
+         else '=');
+      i := !i + 3
+    done;
+    Buffer.contents out
+  let osc52 text = "\027]52;c;" ^ base64 text ^ "\007"
+  let osc52_sequences tmux sty text =
+    let seq = osc52 text in
+    if tmux <> 0 then
+      seq ^ "\027Ptmux;\027" ^ seq ^ "\027\\"
+    else if sty <> 0 then
+      seq ^ "\027P" ^ seq ^ "\027\\"
+    else seq
+  let plain_row row =
+    let out = Buffer.create (String.length row) in
+    let n = String.length row in
+    let i = ref 0 in
+    while !i < n do
+      if row.[!i] = '\027' && !i + 1 < n
+          && row.[!i + 1] = '[' then begin
+        let stop = ref (!i + 2) in
+        while !stop < n
+            && not (row.[!stop] >= '@'
+                    && row.[!stop] <= '~') do
+          incr stop
+        done;
+        if !stop < n then incr stop;
+        i := !stop
+      end else begin
+        Buffer.add_char out row.[!i]; incr i
+      end
+    done;
+    Buffer.contents out
+  let rtrim s =
+    let n = ref (String.length s) in
+    while !n > 0 && s.[!n - 1] = ' ' do decr n done;
+    String.sub s 0 !n
+  let selection_text st ax ay bx by =
+    let (x1, y1, x2, y2) =
+      if ay > by || (ay = by && ax > bx)
+      then (bx, by, ax, ay) else (ax, ay, bx, by) in
+    let rows = Array.of_list (Pw66.frame_rows st) in
+    let parts = ref [] in
+    for y = y1 to y2 do
+      if y >= 0 && y < Array.length rows then begin
+        let line = plain_row rows.(y) in
+        let lo = max 0 (if y = y1 then x1 else 0) in
+        let hi =
+          min (String.length line)
+            (if y = y2 then x2 + 1
+             else String.length line) in
+        let hi = max lo hi in
+        parts := rtrim (String.sub line lo (hi - lo))
+          :: !parts
+      end
+    done;
+    String.concat "\n" (List.rev !parts)
+  let strip_nul s =
+    String.concat "" (String.split_on_char '\000' s)
+  let apply_pw sel st =
+    st.Pw66.sel_active <- sel.active;
+    let (x1, y1, x2, y2) =
+      if sel.ay > sel.by
+          || (sel.ay = sel.by && sel.ax > sel.bx)
+      then (sel.bx, sel.by, sel.ax, sel.ay)
+      else (sel.ax, sel.ay, sel.bx, sel.by) in
+    st.Pw66.sel_x1 <- x1; st.Pw66.sel_y1 <- y1;
+    st.Pw66.sel_x2 <- x2; st.Pw66.sel_y2 <- y2
+  let trace sel mw tw cw st idx label =
+    Mw69.trace mw tw cw st idx label
+    ^ Printf.sprintf
+        ":%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"
+        sel.manual sel.tmux sel.sty sel.active
+        sel.selecting sel.ax sel.ay sel.bx sel.by
+        sel.copies sel.copy_bytes sel.manual_skips
+        sel.empty_skips sel.clears sel.drops
+        sel.last_text_len sel.last_text_hash
+        sel.last_osc_len sel.last_osc_hash sel.line
+  let script spec =
+    let cw : Cw67.cw = {
+      Cw67.term = "xterm-kitty"; prog = "";
+      colorterm = "truecolor"; tmux = 0; sty = 0;
+      remote = 0; win = 0; line = 0; sync = 0; tc = 0;
+      sync_rep = -1; answered = 0; m1016 = -1;
+      m2027 = -1; m2031 = -1; m1004 = -1; m2004 = -1;
+      tc_rep = 0; kitty = -1; kgfx = 0; scheme = -1;
+      focused = 1; version = ""; query_sent = 0;
+      replies = 0; changes = 0; timeouts = 0;
+      qlen = 0; qhash = 0 } in
+    ignore (Cw67.recompute cw);
+    let st : Pw66.st = {
+      cols = 48; rows_n = 6; sync = cw.Cw67.sync;
+      tc = cw.Cw67.tc;
+      theme = 1; line = 0; prev_rows = []; prev_w = 0;
+      prev_h = 0; prev_cx = -1; prev_cy = -1;
+      prev_style = -1; force_full = true;
+      focus_pending = false; paints = 0; noops = 0;
+      line_noops = 0; invalidations = 0; last_len = 0;
+      last_hash = 0; last_kind = "none"; cursor_x = -1;
+      cursor_y = -1; edit = ""; edit_cursor = 0; mode = 0;
+      hist = []; ac_visible = false; ac_query = "";
+      ac_selected = 0; phase = 0; footer = 0;
+      asking = false; loop_phase = 2;
+      mw_seen = 0; mw_x = -1; mw_y = -1; mw_press = 0;
+      mw_scroll = 0;
+      sel_active = 0; sel_x1 = -1; sel_y1 = -1;
+      sel_x2 = -1; sel_y2 = -1 } in
+    let tw : Tw68.tw = {
+      name = "opencode"; mode = 1; source = 0;
+      env_applied = 0; custom = 0; scheme = -1;
+      dir = ""; loads = 0; changes = 0;
+      pw_name = "opencode" } in
+    let mw : Mw69.mw = {
+      line = 0; seen = 0; x = -1; y = -1; button = 3;
+      mods = 0; press = 0; ax = -1; ay = -1;
+      dragging = 0; clicks = 0; plain = 0; hovers = 0;
+      converted = 0; stale_clears = 0; scroll_off = 0;
+      scroll_rem = 0; scroll_h = 0; scroll_h_rem = 0;
+      speed_milli = 3000; events = 0;
+      drive_consumed = 0; pasting = false } in
+    let sel = {
+      line = 0; manual = 0; tmux = 0; sty = 0;
+      active = 0; selecting = 0; ax = -1; ay = -1;
+      bx = -1; by = -1; copies = 0; copy_bytes = 0;
+      manual_skips = 0; empty_skips = 0; clears = 0;
+      drops = 0; last_text_len = 0; last_text_hash = 0;
+      last_osc_len = 0; last_osc_hash = 0;
+      pasting = false } in
+    let cli_has = ref 0 and cli_text = ref "" in
+    let tui_has = ref 0 and tui_text = ref "" in
+    let envc_text = ref "" in
+    let pending = ref "" in
+    let mouse_route event =
+      let pre_press = mw.Mw69.press in
+      let pre_ax = mw.Mw69.ax and pre_ay = mw.Mw69.ay in
+      if mw.Mw69.line <> 0 then "mouse-line"
+      else begin
+        let (kind, button, x, y) =
+          if starts event "hover:" then begin
+            let f = String.split_on_char ','
+                (rest event 6) in
+            (6, 3, Mw69.field f 0, Mw69.field f 1)
+          end else begin
+            let f = String.split_on_char ':' event in
+            (Mw69.field f 1, Mw69.field f 2,
+             Mw69.field f 3, Mw69.field f 4)
+          end in
+        let mods =
+          if starts event "hover:" then 0
+          else Mw69.field
+              (String.split_on_char ':' event) 5 in
+        let label0 =
+          Mw69.fact mw kind button x y mods in
+        Mw69.apply_pw mw st;
+        let label =
+          if Pw66.running st then begin
+            mw.Mw69.drive_consumed <-
+              mw.Mw69.drive_consumed + 1;
+            "mouse-drive-consume"
+          end else label0 in
+        let cx = clamp x (st.Pw66.cols - 1) in
+        let cy = clamp y (st.Pw66.rows_n - 1) in
+        let label = ref label in
+        if kind = 1 && button = 0 then begin
+          if sel.active <> 0 then
+            sel.clears <- sel.clears + 1;
+          sel.active <- 0; sel.selecting <- 0;
+          sel.ax <- cx; sel.ay <- cy;
+          sel.bx <- cx; sel.by <- cy
+        end else if kind = 3 && pre_press <> 0 then begin
+          if abs (x - pre_ax) > 2
+              || abs (y - pre_ay) > 1 then begin
+            sel.selecting <- 1; sel.active <- 1;
+            sel.ax <- clamp pre_ax (st.Pw66.cols - 1);
+            sel.ay <- clamp pre_ay (st.Pw66.rows_n - 1);
+            sel.bx <- cx; sel.by <- cy
+          end
+        end else if kind = 2 && pre_press <> 0
+            && sel.selecting <> 0 then begin
+          sel.selecting <- 0; sel.active <- 1;
+          sel.bx <- cx; sel.by <- cy;
+          let text = strip_nul
+              (selection_text st sel.ax sel.ay cx cy) in
+          sel.last_text_len <- String.length text;
+          sel.last_text_hash <- Pw66.checksum text;
+          if sel.manual <> 0 then begin
+            sel.manual_skips <- sel.manual_skips + 1;
+            if !label <> "mouse-drive-consume" then
+              label := "sel-manual"
+          end else if text = "" then begin
+            sel.empty_skips <- sel.empty_skips + 1;
+            if !label <> "mouse-drive-consume" then
+              label := "sel-empty"
+          end else begin
+            let seq =
+              osc52_sequences sel.tmux sel.sty text in
+            sel.copies <- sel.copies + 1;
+            sel.copy_bytes <-
+              sel.copy_bytes + String.length seq;
+            sel.last_osc_len <- String.length seq;
+            sel.last_osc_hash <- Pw66.checksum seq;
+            if !label <> "mouse-drive-consume" then
+              label := "sel-copy"
+          end
+        end else if kind = 6
+            || ((kind = 3 || kind = 2)
+                && pre_press = 0) then begin
+          if sel.selecting <> 0 then begin
+            sel.selecting <- 0; sel.active <- 0;
+            sel.drops <- sel.drops + 1
+          end
+        end;
+        apply_pw sel st;
+        !label
+      end in
+    let route event detail =
+      if starts event "mouse:" || starts event "hover:"
+      then mouse_route event
+      else if starts event "caps:"
+          || starts event "dcs:" then begin
+        let mask = Cw67.note cw detail in
+        if mask land 1 <> 0 then begin
+          st.Pw66.sync <- cw.Cw67.sync;
+          st.Pw66.tc <- cw.Cw67.tc;
+          Pw66.invalidate st
+        end;
+        if detail = "focus:1"
+            && not (Pw66.running st) then
+          st.Pw66.focus_pending <- true;
+        Cw67.detail_label detail
+      end else if event = "paste:start" then begin
+        sel.pasting <- true; "paste-start"
+      end else if event = "paste:end" then begin
+        sel.pasting <- false; "paste-end"
+      end else if starts event "plain:" then begin
+        let bytes = rest event 6 in
+        if sel.pasting then begin
+          st.Pw66.edit <- st.Pw66.edit ^ bytes;
+          st.Pw66.edit_cursor <-
+            String.length st.Pw66.edit;
+          "paste-insert"
+        end else Cw67.plain_bytes st bytes
+      end else "unknown-continue" in
+    Pw66.paint st;
+    let traces = ref [trace sel mw tw cw st 0 "start"] in
+    let ops = Ke60.split_esc spec ';' in
+    List.iteri (fun idx raw0 ->
+      let raw = Ke60.unesc raw0 in
+      let painted = ref false in
+      let label =
+        if starts raw "reply|" then begin
+          let events = Mw69.feed pending (rest raw 6) in
+          let labels = List.map (fun (event, detail) ->
+            let l = route event detail in
+            tw.Tw68.scheme <- cw.Cw67.scheme;
+            Pw66.paint st;
+            painted := true;
+            l) events in
+          match labels with
+          | [] -> "reply-none"
+          | _ -> String.concat "+" labels
+        end
+        else if starts raw "ev|" then begin
+          let l = route (rest raw 3) "" in
+          tw.Tw68.scheme <- cw.Cw67.scheme;
+          l
+        end
+        else if starts raw "cfg|" then begin
+          let text = rest raw 4 in
+          if text = "-" then begin
+            cli_has := 0; cli_text := ""
+          end else begin
+            cli_has := 1; cli_text := text
+          end;
+          "cfg"
+        end
+        else if starts raw "tui|" then begin
+          let text = rest raw 4 in
+          if text = "-" then begin
+            tui_has := 0; tui_text := ""
+          end else begin
+            tui_has := 1; tui_text := text
+          end;
+          "tui"
+        end
+        else if starts raw "envc|" then begin
+          let text = rest raw 5 in
+          envc_text := (if text = "-" then "" else text);
+          "envc"
+        end
+        else if raw = "load" then begin
+          Tw68.resolve tw !cli_has !cli_text !tui_has
+            !tui_text !envc_text;
+          sel.manual <- resolve_copy !cli_has !cli_text
+              !tui_has !tui_text !envc_text;
+          if Tw68.apply_pw tw st <> 0 then "load-change"
+          else "load-same"
+        end
+        else if starts raw "mux|" then begin
+          let f = String.split_on_char ',' (rest raw 4) in
+          sel.tmux <- Mw69.field f 0;
+          sel.sty <- Mw69.field f 1;
+          "mux"
+        end
+        else if starts raw "speed|" then begin
+          mw.Mw69.speed_milli <- Mw69.int_of (rest raw 6);
+          "speed"
+        end
+        else if raw = "enter" then begin
+          cw.Cw67.qlen <- 0; cw.Cw67.qhash <- 0;
+          if cw.Cw67.line <> 0 then "enter-line"
+          else if cw.Cw67.query_sent <> 0 then "enter-again"
+          else begin
+            cw.Cw67.query_sent <- cw.Cw67.query_sent + 1;
+            cw.Cw67.qlen <- String.length Cw67.query;
+            cw.Cw67.qhash <- Pw66.checksum Cw67.query;
+            "enter"
+          end
+        end
+        else if raw = "timeout" then begin
+          cw.Cw67.timeouts <- cw.Cw67.timeouts + 1;
+          "timeout"
+        end
+        else if raw = "paint" then "paint"
+        else if raw = "line|on" then begin
+          cw.Cw67.line <- 1; st.Pw66.line <- 1;
+          mw.Mw69.line <- 1; sel.line <- 1; "line-on"
+        end
+        else if raw = "line|off" then begin
+          cw.Cw67.line <- 0; st.Pw66.line <- 0;
+          mw.Mw69.line <- 0; sel.line <- 0; "line-off"
+        end
+        else if starts raw "type|" then
+          Cw67.plain_bytes st (rest raw 5)
+        else if starts raw "submit|" then
+          Pw66.submit st (rest raw 7)
+        else if starts raw "tp|" then
+          Pw66.tp st (rest raw 3)
+        else if raw = "esc" then Pw66.esc_op st
+        else if starts raw "resize|" then begin
+          match String.split_on_char 'x' (rest raw 7) with
+          | [c; r] ->
+              let c = Pw66.clamp_cols (int_of_string c) in
+              let r = Pw66.clamp_rows (int_of_string r) in
+              if c = st.Pw66.cols && r = st.Pw66.rows_n
+              then "resize-same"
+              else begin
+                st.Pw66.cols <- c; st.Pw66.rows_n <- r;
+                Pw66.invalidate st; "resize"
+              end
+          | _ -> "bogus-op"
+        end
+        else "bogus-op" in
+      if not !painted then Pw66.paint st;
+      traces := trace sel mw tw cw st (idx + 1) label
+        :: !traces) ops;
+    String.concat ";" (List.rev !traces)
+    ^ Printf.sprintf "#ops=%d" (List.length ops)
+end
+let sel70_script = Sel70.script
+
+let () =
+  line "selwire.drag_copy_header" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.drag_copy_header_exact" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;8\\;1M;reply|\\x1b[<0\\;8\\;1m");
+  line "selwire.drag_copy_status" (sel70_script "reply|\\x1b[<0\\;1\\;2M;reply|\\x1b[<32\\;30\\;2M;reply|\\x1b[<0\\;30\\;2m");
+  line "selwire.drag_copy_footer" (sel70_script "reply|\\x1b[<0\\;1\\;5M;reply|\\x1b[<32\\;6\\;5M;reply|\\x1b[<0\\;6\\;5m");
+  line "selwire.drag_copy_input" (sel70_script "reply|\\x1b[<0\\;1\\;6M;reply|\\x1b[<32\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m");
+  line "selwire.drag_copy_multirow" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;20\\;6M;reply|\\x1b[<0\\;20\\;6m");
+  line "selwire.drag_copy_reverse_up" (sel70_script "reply|\\x1b[<0\\;20\\;6M;reply|\\x1b[<32\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "selwire.drag_copy_reverse_left" (sel70_script "reply|\\x1b[<0\\;9\\;1M;reply|\\x1b[<32\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "selwire.drag_copy_blank_row_empty" (sel70_script "reply|\\x1b[<0\\;5\\;3M;reply|\\x1b[<32\\;25\\;3M;reply|\\x1b[<0\\;25\\;3m");
+  line "selwire.drag_copy_blank_multi" (sel70_script "reply|\\x1b[<0\\;5\\;3M;reply|\\x1b[<32\\;25\\;4M;reply|\\x1b[<0\\;25\\;4m");
+  line "selwire.click_no_copy" (sel70_script "reply|\\x1b[<0\\;5\\;1M;reply|\\x1b[<0\\;5\\;1m");
+  line "selwire.tol_edge_no_copy" (sel70_script "reply|\\x1b[<0\\;5\\;2M;reply|\\x1b[<32\\;7\\;3M;reply|\\x1b[<0\\;7\\;3m");
+  line "selwire.tol_x_out_copy" (sel70_script "reply|\\x1b[<0\\;5\\;2M;reply|\\x1b[<32\\;8\\;2M;reply|\\x1b[<0\\;8\\;2m");
+  line "selwire.tol_y_out_copy" (sel70_script "reply|\\x1b[<0\\;5\\;2M;reply|\\x1b[<32\\;5\\;4M;reply|\\x1b[<0\\;5\\;4m");
+  line "selwire.drag_within_then_beyond" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;3\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.drag_beyond_back_within_release" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;20\\;1M;reply|\\x1b[<32\\;3\\;1M;reply|\\x1b[<0\\;3\\;1m");
+  line "selwire.drag_beyond_back_far_release" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;20\\;1M;reply|\\x1b[<0\\;30\\;2m");
+  line "selwire.release_without_drag_no_copy" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;30\\;2m");
+  line "selwire.press_clears_prior_selection" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;reply|\\x1b[<0\\;20\\;5M");
+  line "selwire.second_drag_replaces" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;reply|\\x1b[<0\\;1\\;5M;reply|\\x1b[<32\\;6\\;5M;reply|\\x1b[<0\\;6\\;5m");
+  line "selwire.hover_keeps_released_selection" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;reply|\\x1b[<35\\;30\\;3M");
+  line "selwire.hover_drops_selecting" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<35\\;30\\;3M");
+  line "selwire.right_press_mid_drag" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<2\\;30\\;3M;reply|\\x1b[<32\\;31\\;3M");
+  line "selwire.release_no_press_no_copy" (sel70_script "reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.drag_no_press_no_copy" (sel70_script "reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.right_press_no_copy" (sel70_script "reply|\\x1b[<2\\;1\\;1M;reply|\\x1b[<2\\;1\\;1m");
+  line "selwire.manual_no_copy_highlight" (sel70_script "cfg|{\"terminal\":{\"copy\":\"manual\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.manual_right_press_no_copy" (sel70_script "cfg|{\"terminal\":{\"copy\":\"manual\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;reply|\\x1b[<2\\;5\\;1M;reply|\\x1b[<2\\;5\\;1m");
+  line "selwire.select_explicit_copy" (sel70_script "cfg|{\"terminal\":{\"copy\":\"select\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.copy_bogus_value_selects" (sel70_script "cfg|{\"terminal\":{\"copy\":\"always\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.copy_nonstring_selects" (sel70_script "cfg|{\"terminal\":{\"copy\":1}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.copy_null_selects" (sel70_script "cfg|{\"terminal\":{\"copy\":null}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.terminal_nonobject_selects" (sel70_script "cfg|{\"terminal\":\"manual\"};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.terminal_no_copy_selects" (sel70_script "cfg|{\"terminal\":{\"title\":false}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.dup_copy_last_manual" (sel70_script "cfg|{\"terminal\":{\"copy\":\"select\",\"copy\":\"manual\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.dup_copy_last_select" (sel70_script "cfg|{\"terminal\":{\"copy\":\"manual\",\"copy\":\"select\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.dup_terminal_last_manual" (sel70_script "cfg|{\"terminal\":{\"copy\":\"select\"},\"terminal\":{\"copy\":\"manual\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.manual_then_select_reload" (sel70_script "cfg|{\"terminal\":{\"copy\":\"manual\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;cfg|{\"terminal\":{\"copy\":\"select\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.select_then_manual_reload" (sel70_script "cfg|{\"terminal\":{\"copy\":\"select\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;cfg|{\"terminal\":{\"copy\":\"manual\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.envc_manual_over_cli" (sel70_script "cfg|{\"terminal\":{\"copy\":\"select\"}};load;envc|{\"terminal\":{\"copy\":\"manual\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.envc_select_over_manual" (sel70_script "cfg|{\"terminal\":{\"copy\":\"manual\"}};load;envc|{\"terminal\":{\"copy\":\"select\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.envc_no_terminal_keeps_manual" (sel70_script "cfg|{\"terminal\":{\"copy\":\"manual\"}};load;envc|{\"other\":1};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.envc_terminal_nonobject" (sel70_script "cfg|{\"terminal\":{\"copy\":\"manual\"}};load;envc|{\"terminal\":\"x\"};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.envc_theme_only_keeps_copy" (sel70_script "cfg|{\"terminal\":{\"copy\":\"manual\"}};load;envc|{\"theme\":{\"mode\":\"light\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.tui_fallback_manual" (sel70_script "tui|{\"terminal\":{\"copy\":\"manual\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.cli_wins_over_tui_copy" (sel70_script "cfg|{\"terminal\":{\"copy\":\"select\"}};load;tui|{\"terminal\":{\"copy\":\"manual\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.cfg_theme_and_manual" (sel70_script "cfg|{\"theme\":{\"mode\":\"light\"},\"terminal\":{\"copy\":\"manual\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.cfg_invalid_selects" (sel70_script "cfg|{bad;load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.cfg_removed_back_to_select" (sel70_script "cfg|{\"terminal\":{\"copy\":\"manual\"}};load;cfg|-;load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.mux_tmux_wrapped" (sel70_script "mux|1,0;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.mux_sty_wrapped" (sel70_script "mux|0,1;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.mux_both_tmux_wins" (sel70_script "mux|1,1;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.mux_off_after_on" (sel70_script "mux|1,0;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;mux|0,0;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.line_on_no_selection" (sel70_script "line|on;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;line|off;paint");
+  line "selwire.line_toggle_mid_drag" (sel70_script "reply|\\x1b[<0\\;1\\;1M;line|on;reply|\\x1b[<32\\;9\\;1M;line|off;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.drive_drag_copy_consume" (sel70_script "submit|hi;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;tp|ok");
+  line "selwire.drive_manual_no_copy" (sel70_script "cfg|{\"terminal\":{\"copy\":\"manual\"}};load;submit|hi;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;tp|ok");
+  line "selwire.drive_drag_then_esc" (sel70_script "submit|hi;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;esc;tp|intstream");
+  line "selwire.type_then_select_input" (sel70_script "type|hello;reply|\\x1b[<0\\;1\\;6M;reply|\\x1b[<32\\;8\\;6M;reply|\\x1b[<0\\;8\\;6m");
+  line "selwire.select_after_submit" (sel70_script "submit|hi;tp|ok;reply|\\x1b[<0\\;1\\;2M;reply|\\x1b[<32\\;30\\;2M;reply|\\x1b[<0\\;30\\;2m");
+  line "selwire.scroll_during_selection" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.resize_after_selection" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;resize|40x8");
+  line "selwire.resize_same_after_selection" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;resize|48x6");
+  line "selwire.focus_in_after_selection" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;reply|\\x1b[I");
+  line "selwire.scheme_light_copy" (sel70_script "reply|\\x1b[?997\\;2n;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.theme_light_copy" (sel70_script "cfg|{\"theme\":{\"mode\":\"light\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.paint_noop_after_copy" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;paint;paint");
+  line "selwire.batch_press_drag_release" (sel70_script "reply|\\x1b[<0\\;1\\;1M\\x1b[<32\\;9\\;1M\\x1b[<0\\;9\\;1m");
+  line "selwire.batch_two_drags" (sel70_script "reply|\\x1b[<0\\;1\\;1M\\x1b[<32\\;9\\;1M\\x1b[<0\\;9\\;1m\\x1b[<0\\;1\\;5M\\x1b[<32\\;6\\;5M\\x1b[<0\\;6\\;5m");
+  line "selwire.split_sgr_drag" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9;reply|\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.ev_drag_direct" (sel70_script "ev|mouse:1:0:0:0:0;ev|mouse:3:0:8:0:0;ev|mouse:2:0:8:0:0");
+  line "selwire.ev_negative_clamp" (sel70_script "ev|mouse:1:0:8:0:0;ev|mouse:3:0:-3:-2:0;ev|mouse:2:0:-3:-2:0");
+  line "selwire.press_far_drag_clamp" (sel70_script "reply|\\x1b[<0\\;200\\;60M;reply|\\x1b[<32\\;210\\;65M;reply|\\x1b[<0\\;210\\;65m");
+  line "selwire.drag_far_clamp" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;200\\;60M;reply|\\x1b[<0\\;200\\;60m");
+  line "selwire.drag_past_left_clamp" (sel70_script "reply|\\x1b[<0\\;9\\;1M;reply|\\x1b[<32\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;20\\;2M;reply|\\x1b[<32\\;1\\;2M;reply|\\x1b[<0\\;1\\;2m");
+  line "selwire.enter_then_drag" (sel70_script "enter;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.timeout_then_drag" (sel70_script "timeout;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.caps_sync_off_drag" (sel70_script "enter;reply|\\x1b[?2026\\;0$y;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.paste_then_drag" (sel70_script "reply|\\x1b[200~hi\\nbye\\x1b[201~;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.ctrl_press_drag" (sel70_script "reply|\\x1b[<16\\;1\\;1M;reply|\\x1b[<48\\;9\\;1M;reply|\\x1b[<16\\;9\\;1m");
+  line "selwire.shift_press_drag" (sel70_script "reply|\\x1b[<4\\;1\\;1M;reply|\\x1b[<36\\;9\\;1M;reply|\\x1b[<4\\;9\\;1m");
+  line "selwire.middle_drag_no_select" (sel70_script "reply|\\x1b[<1\\;1\\;1M;reply|\\x1b[<33\\;9\\;1M;reply|\\x1b[<1\\;9\\;1m");
+  line "selwire.right_drag_no_select" (sel70_script "reply|\\x1b[<2\\;1\\;1M;reply|\\x1b[<34\\;9\\;1M;reply|\\x1b[<2\\;9\\;1m");
+  line "selwire.drag_steps_extend" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;5\\;1M;reply|\\x1b[<32\\;9\\;2M;reply|\\x1b[<32\\;20\\;3M;reply|\\x1b[<0\\;20\\;3m");
+  line "selwire.drag_shrink" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;30\\;3M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.select_status_mouse_text" (sel70_script "reply|\\x1b[<0\\;40\\;2M;reply|\\x1b[<32\\;48\\;2M;reply|\\x1b[<0\\;48\\;2m");
+  line "selwire.select_single_cell_tol_y" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;1\\;3M;reply|\\x1b[<0\\;1\\;3m");
+  line "selwire.bogus_op_drag" (sel70_script "bogus;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.manual_multirow_no_copy" (sel70_script "cfg|{\"terminal\":{\"copy\":\"manual\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;20\\;6M;reply|\\x1b[<0\\;20\\;6m");
+  line "selwire.mux_manual_no_copy" (sel70_script "mux|1,0;cfg|{\"terminal\":{\"copy\":\"manual\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.load_after_drag_keeps_selection" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;cfg|{\"terminal\":{\"copy\":\"manual\"}};load");
+  line "selwire.second_release_hover_no_copy" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;reply|\\x1b[<0\\;9\\;1m");
+  line "selwire.press_press_drag" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;5M;reply|\\x1b[<32\\;6\\;5M;reply|\\x1b[<0\\;6\\;5m");

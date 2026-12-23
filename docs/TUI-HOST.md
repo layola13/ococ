@@ -2151,3 +2151,56 @@ the runner executes the prior segments plus mousewire
 (TH_SEGMENT) and concatenates in oracle order. Pty
 --script mousewire preset added. Mini Kit untouched;
 AJ2 not executed; nothing added to 25027.
+
+Selwire wiring landed (TUI70, parent 9914d032 TUI69
+mousewire, cumulative 480): segment selwire, tui_bin +
+tui_host orchestration only, no lib module re-ported,
+payload/root untouched. th_osc52_sequences had zero bin
+callers (harness only) and mousewire drag only recorded
+the anchor: nothing selected, nothing copied. The new
+ThSel layer sits over ThMw with lib semantics
+(tui_app.ml copy_on_select_enabled / selection_bounds /
+selection_text / sel_dragging, tui_effects.ml
+copy_to_clipboard): a left press clears the selection
+(cell behavior), drag beyond the plain-click tolerance
+(|dx|>2 or |dy|>1 against the anchor) starts and
+extends the selection, paint reverse-videos the
+selected cells (7m/27m, lib highlight_selection_line),
+and release copies selection_text over the current
+th_pw_rows frame (on-screen arm: cell slice + rtrim +
+newline join) through th_osc52_sequences +
+th_write_all(1), NUL stripped before emit, empty text
+copies nothing. terminal.copy is read from cli.json
+through the themewire ThTw path (tui.json read-only
+fallback only while cli.json is missing, env-content
+deep merge per section, last duplicate key wins); only
+the exact string "manual" disables copy-on-select
+(default "select"; the win32 manual default is not
+wired). Hover, including no-press drag/release
+conversion, drops a still-selecting selection but keeps
+a released one. Drive-phase drag/release stays
+poll-consumed (copy still emitted, no abort, no settle);
+line mode never selects and never copies. Not wired,
+disclosed per item: transcript off-screen stitch and
+sidebar/tab clip (the full bin frame is the selection
+surface and the endpoint clamps into it), multi-click
+word/line spans, edge autoscroll, host clipboard spawn
+(no spawn extern; OSC52 only, no tmux load-buffer
+route), manual right-click/Ctrl+C copy, Esc/Ctrl+C
+selection clear, wide-grapheme cell slice (char cells).
+Script injections disclosed per item: reply| raw bytes
+through the real decoder, ev| decoder-event bypass,
+cfg|/tui|/envc| + load config texts, mux| tmux/sty
+flags (the bin reads TMUX/STY via ThCw), speed| milli.
+Caps/theme/paint/settle/mouse semantics unchanged: caps
+scheme recorded only, theme cli.json semantics,
+focus-in/resize invalidate, sync/truecolor disclosure,
+mouse status facts, enter 1003h. Validation is native
+only: oracle double-run (byte mirror) + dump-sa +
+build-asm (SA_NO_INLINE=1) + as/ld segmented run 0 diff;
+run-file disabled. The whole-harness native run
+exhausts the static 256 MiB heap arena, so the runner
+executes the prior segments plus selwire (TH_SEGMENT)
+and concatenates in oracle order. Pty --script selwire
+preset added. Mini Kit untouched; AJ2 not executed;
+nothing added to 25027.
