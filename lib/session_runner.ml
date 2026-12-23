@@ -826,9 +826,19 @@ let drain runner ~session_id ?(reach_queue = true) () =
                 | `Events events -> (
                     match Turn.complete (Turn.fold events) with
                     | Error message ->
+                        (* G4 (muse 86445): mirror the live loop --
+                           no terminal finish is an
+                           incomplete-stream failure, never a
+                           silent success (was type stream). The
+                           live provider_error carries
+                           retryable:true but no in-step retry
+                           follows it; the drain outcome has no
+                           retryable surface (same as the G3
+                           unknown finish). No assistant is
+                           recorded for the partial turn. *)
                         let error : Message.error =
                           {
-                            type_ = "stream";
+                            type_ = "incomplete-stream";
                             message;
                             status = None;
                             retryAfterMs = None;

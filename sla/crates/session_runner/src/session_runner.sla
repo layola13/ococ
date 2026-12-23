@@ -1352,9 +1352,13 @@ enum SrStepAction {
     StepOutputLimit,
     StepContentFilter,
     StepUnknownFinish,
+    StepIncompleteStream,
     StepSucceeded,
 }
 
+// No terminal finish (G4, muse 86445) fails the step
+// incomplete-stream in the host drain before settlement,
+// outranking every finish-reason branch below.
 // Content-filter / unknown finishes (G3, muse 86388) fail
 // the step before settlement in the host drain
 // (provider.content-filter / incomplete-stream, tools
@@ -1364,10 +1368,12 @@ enum SrStepAction {
 fn sr_step_decide(
     interrupted: bool, declined: bool, needs_continuation: bool,
     is_length: bool, length_streak: i64,
-    is_content_filter: bool, is_unknown: bool
+    is_content_filter: bool, is_unknown: bool,
+    is_incomplete_stream: bool
 ) -> SrStepAction {
     if interrupted { return SrStepAction::StepInterrupted; };
     if declined { return SrStepAction::StepDeclined; };
+    if is_incomplete_stream { return SrStepAction::StepIncompleteStream; };
     if is_content_filter { return SrStepAction::StepContentFilter; };
     if is_unknown { return SrStepAction::StepUnknownFinish; };
     if needs_continuation { return SrStepAction::StepContinue; };

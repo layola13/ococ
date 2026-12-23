@@ -335,8 +335,9 @@ let () =
      the live loop (evidence serve_drain_drift_0718 D1/D2/D4/D7/D12).
      A pin failing means the drift reading was wrong or behavior
      changed: report it, do not silently adjust the expectation.
-     D2/D4/D5 now pin the aligned behavior (muse 85790/86388);
-     D3/D6/D8-D11 remain spec-only in the evidence pack. *)
+     D2/D4/D5/D6 now pin the aligned behavior
+     (muse 85790/86388/86445); D3/D8-D11 remain spec-only
+     in the evidence pack. *)
 
   let finish_turn reason text =
     [
@@ -517,6 +518,59 @@ let () =
        check "D4 detail message"
          (error.Message.message = "blocked by policy")
    | _ -> failwith "test_serve_slice_a: D4 detail outcome");
+  (* D6: no terminal finish aligned with the live loop
+     (G4, muse 86445): events without a Finish fail
+     incomplete-stream (was type stream), one call, no
+     assistant recorded for the partial turn, idle failed.
+     A tool call in the partial turn never executes. Empty
+     events fail the same way. *)
+  let no_finish_text =
+    [
+      Turn.Text_start { id = "t1"; native = None };
+      Turn.Text_delta { id = "t1"; text = "partial"; native = None };
+    ]
+  in
+  let store, runner, requests = make_runner (fun _ -> Ok no_finish_text) in
+  let session = new_session store in
+  (match prompt runner session "d6" with
+   | Session_runner.Failed error ->
+       check "D6 type" (error.Message.type_ = "incomplete-stream");
+       check "D6 message"
+         (error.Message.message
+          = "The stream ended without a finish event.")
+   | _ -> failwith "test_serve_slice_a: D6 outcome");
+  check "D6 one call" (List.length !requests = 1);
+  check "D6 no assistant" (assistants session = []);
+  check "D6 idle failed"
+    (match idle_outcome session with
+     | "failed", Some error -> error.Message.type_ = "incomplete-stream"
+     | _ -> false);
+  let store, runner, requests =
+    make_runner (fun _ ->
+        Ok
+          [
+            Turn.Tool_call
+              { id = "call1"; name = "read"; namespace = None;
+                input =
+                  Message.Object
+                    [ ("path", Message.String "hello.txt") ];
+                providerExecuted = None; native = None };
+          ])
+  in
+  let session = new_session store in
+  (match prompt runner session "d6tool" with
+   | Session_runner.Failed error ->
+       check "D6 tool type" (error.Message.type_ = "incomplete-stream")
+   | _ -> failwith "test_serve_slice_a: D6 tool outcome");
+  check "D6 tool one call" (List.length !requests = 1);
+  check "D6 tool no assistant" (assistants session = []);
+  let store, runner, requests = make_runner (fun _ -> Ok []) in
+  let session = new_session store in
+  (match prompt runner session "d6empty" with
+   | Session_runner.Failed error ->
+       check "D6 empty type" (error.Message.type_ = "incomplete-stream")
+   | _ -> failwith "test_serve_slice_a: D6 empty outcome");
+  check "D6 empty one call" (List.length !requests = 1);
   (* D7: duplicate call ids in one step collapse in the shared
      Turn fold before settlement: upsert_tool (turn.ml:511-528)
      replaces a non-terminal same-id entry in place, so only the

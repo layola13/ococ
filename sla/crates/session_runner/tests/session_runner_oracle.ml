@@ -567,6 +567,7 @@ type step_action =
   | Step_output_limit
   | Step_content_filter
   | Step_unknown_finish
+  | Step_incomplete_stream
   | Step_succeeded
 
 (* Drain order in lib/session_runner.ml: interrupted,
@@ -574,9 +575,11 @@ type step_action =
    streak >= 3 fails output-limit, else synthetic
    continue reruns the same step. *)
 let step_decide ~interrupted_flag ~declined ~needs_continuation
-    ~is_length ~length_streak ~is_content_filter ~is_unknown =
+    ~is_length ~length_streak ~is_content_filter ~is_unknown
+    ~is_incomplete_stream =
   if interrupted_flag then Step_interrupted
   else if declined then Step_declined
+  else if is_incomplete_stream then Step_incomplete_stream
   else if is_content_filter then Step_content_filter
   else if is_unknown then Step_unknown_finish
   else if needs_continuation then Step_continue
@@ -1363,55 +1366,68 @@ let () =
     | Step_output_limit -> "output-limit"
     | Step_content_filter -> "content-filter"
     | Step_unknown_finish -> "unknown-finish"
+    | Step_incomplete_stream -> "incomplete-stream"
     | Step_succeeded -> "succeeded"
   in
   line "step interrupted="
     (step_canon
        (step_decide ~interrupted_flag:true ~declined:true
-          ~needs_continuation:true ~is_length:true ~length_streak:3 ~is_content_filter:false ~is_unknown:false));
+          ~needs_continuation:true ~is_length:true ~length_streak:3 ~is_content_filter:false ~is_unknown:false ~is_incomplete_stream:false));
   line "step declined="
     (step_canon
        (step_decide ~interrupted_flag:false ~declined:true
-          ~needs_continuation:true ~is_length:true ~length_streak:3 ~is_content_filter:false ~is_unknown:false));
+          ~needs_continuation:true ~is_length:true ~length_streak:3 ~is_content_filter:false ~is_unknown:false ~is_incomplete_stream:false));
   line "step continue="
     (step_canon
        (step_decide ~interrupted_flag:false ~declined:false
-          ~needs_continuation:true ~is_length:true ~length_streak:3 ~is_content_filter:false ~is_unknown:false));
+          ~needs_continuation:true ~is_length:true ~length_streak:3 ~is_content_filter:false ~is_unknown:false ~is_incomplete_stream:false));
   line "step length1="
     (step_canon
        (step_decide ~interrupted_flag:false ~declined:false
-          ~needs_continuation:false ~is_length:true ~length_streak:1 ~is_content_filter:false ~is_unknown:false));
+          ~needs_continuation:false ~is_length:true ~length_streak:1 ~is_content_filter:false ~is_unknown:false ~is_incomplete_stream:false));
   line "step length2="
     (step_canon
        (step_decide ~interrupted_flag:false ~declined:false
-          ~needs_continuation:false ~is_length:true ~length_streak:2 ~is_content_filter:false ~is_unknown:false));
+          ~needs_continuation:false ~is_length:true ~length_streak:2 ~is_content_filter:false ~is_unknown:false ~is_incomplete_stream:false));
   line "step length3="
     (step_canon
        (step_decide ~interrupted_flag:false ~declined:false
-          ~needs_continuation:false ~is_length:true ~length_streak:3 ~is_content_filter:false ~is_unknown:false));
+          ~needs_continuation:false ~is_length:true ~length_streak:3 ~is_content_filter:false ~is_unknown:false ~is_incomplete_stream:false));
   line "step length0="
     (step_canon
        (step_decide ~interrupted_flag:false ~declined:false
-          ~needs_continuation:false ~is_length:true ~length_streak:0 ~is_content_filter:false ~is_unknown:false));
+          ~needs_continuation:false ~is_length:true ~length_streak:0 ~is_content_filter:false ~is_unknown:false ~is_incomplete_stream:false));
   line "step succeeded="
     (step_canon
        (step_decide ~interrupted_flag:false ~declined:false
-          ~needs_continuation:false ~is_length:false ~length_streak:3 ~is_content_filter:false ~is_unknown:false));
+          ~needs_continuation:false ~is_length:false ~length_streak:3 ~is_content_filter:false ~is_unknown:false ~is_incomplete_stream:false));
   line "step content-filter="
     (step_canon
        (step_decide ~interrupted_flag:false ~declined:false
           ~needs_continuation:true ~is_length:false ~length_streak:0
-          ~is_content_filter:true ~is_unknown:false));
+          ~is_content_filter:true ~is_unknown:false ~is_incomplete_stream:false));
   line "step unknown="
     (step_canon
        (step_decide ~interrupted_flag:false ~declined:false
           ~needs_continuation:true ~is_length:true ~length_streak:3
-          ~is_content_filter:false ~is_unknown:true));
+          ~is_content_filter:false ~is_unknown:true ~is_incomplete_stream:false));
   line "step filter-interrupted="
     (step_canon
        (step_decide ~interrupted_flag:true ~declined:false
           ~needs_continuation:false ~is_length:false ~length_streak:0
-          ~is_content_filter:true ~is_unknown:false));
+          ~is_content_filter:true ~is_unknown:false ~is_incomplete_stream:false));
+  line "step incomplete-stream="
+    (step_canon
+       (step_decide ~interrupted_flag:false ~declined:false
+          ~needs_continuation:true ~is_length:true ~length_streak:3
+          ~is_content_filter:true ~is_unknown:true
+          ~is_incomplete_stream:true));
+  line "step incomplete-interrupted="
+    (step_canon
+       (step_decide ~interrupted_flag:true ~declined:false
+          ~needs_continuation:false ~is_length:false ~length_streak:0
+          ~is_content_filter:false ~is_unknown:false
+          ~is_incomplete_stream:true));
   line "streak one=" (string_of_int (length_streak [ "length" ]));
   line "streak two="
     (string_of_int (length_streak [ "length"; "length" ]));
