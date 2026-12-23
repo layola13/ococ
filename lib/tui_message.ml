@@ -10566,24 +10566,34 @@ let group_key_of ~level kind entry =
    the C boundary). Group nesting depth is bounded by the path
    length (<= 2), so only the sibling walk needed the loop. *)
 (* group-view.tsx Children: a nested group is completed when
-   its parent is, when a later sibling follows it, or (reasoning)
-   when every thought carries a completion stamp.  At the top
+   its parent is, when a later sibling group follows it or a
+   later sibling entry is not permission-pending, or (reasoning)
+   when every thought carries a completion stamp.  A blocked
+   tool alone after the subgroup does not close it.  At the top
    level grouping/session.ts projectEntries completes a group
    only when the next row closes it: rows.ts reduceSessionRows
    marks pending rows closesPrevious: false and moves them after
    every closing row, so a running compaction alone does not
-   close the group before it, but a closing row after it does. *)
-let entry_closes_previous (entry, path) =
+   close the group before it, but a closing row after it does;
+   permission-pending does not exempt a top-level row. *)
+let entry_closes_previous ~pending_tools ~level (entry, path) =
   path <> []
   ||
-  match entry.te_message with
-  | Message.Compaction { status = Message.Compaction_running _; _ }
-    when entry.te_part = None && not entry.te_footer
-         && entry.te_turn_usage = None ->
-      false
-  | _ -> true
+  (level = 0
+  ||
+  match entry.te_part with
+  | Some (Message.Tool { id; _ }) -> not (List.mem id pending_tools)
+  | _ -> true)
+  &&
+  (match entry.te_message with
+   | Message.Compaction { status = Message.Compaction_running _; _ }
+     when entry.te_part = None && not entry.te_footer
+          && entry.te_turn_usage = None ->
+       false
+   | _ -> true)
 
-let rec build_nodes ?(level = 0) ?(parent_completed = false) entries =
+let rec build_nodes ?(pending_tools = []) ?(level = 0)
+    ?(parent_completed = false) entries =
   let rec loop acc = function
     | [] -> List.rev acc
     | (entry, []) :: rest -> loop (TEntry entry :: acc) rest
@@ -10595,7 +10605,8 @@ let rec build_nodes ?(level = 0) ?(parent_completed = false) entries =
         in
         let group, rest = take [] entries in
         let completed =
-          parent_completed || List.exists entry_closes_previous rest
+          parent_completed
+          || List.exists (entry_closes_previous ~pending_tools ~level) rest
           ||
           kind = GReasoning
           && List.for_all
@@ -10607,7 +10618,8 @@ let rec build_nodes ?(level = 0) ?(parent_completed = false) entries =
                group
         in
         let children =
-          build_nodes ~level:(level + 1) ~parent_completed:completed group
+          build_nodes ~pending_tools ~level:(level + 1)
+            ~parent_completed:completed group
         in
         loop
           (TGroup
@@ -11848,7 +11860,7 @@ let render_projection ctx messages =
     entries_of_messages ~verbosity:ctx.rc_verbosity
       ~turn_tokens:ctx.rc_turn_tokens messages
   in
-  let nodes = build_nodes entries in
+  let nodes = build_nodes ~pending_tools:ctx.rc_pending_tools entries in
   let chunk_of_message =
     let table = Hashtbl.create 64 in
     List.iteri
@@ -12312,7 +12324,7 @@ let message_cache_id = Message.id
    assignment/signatures are built once per (messages, verbosity).
    Disclosure state rides in the per-chunk cache params. *)
 let projection_cache :
-    (Message.t list * verbosity * turn_tokens_mode
+    (Message.t list * verbosity * turn_tokens_mode * string list
      * transcript_node list array * string array * bool array)
     option
     ref =
@@ -12599,18 +12611,22 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
         ( cached_messages,
           cached_verbosity,
           cached_turn_tokens,
+          cached_pending_tools,
           nodes,
           signatures,
           static )
       when cached_messages == messages && cached_verbosity = verbosity
            && cached_turn_tokens = turn_tokens
+           && cached_pending_tools = ctx.rc_pending_tools
            && Array.length nodes = List.length messages ->
         (nodes, signatures, static)
     | _ ->
         let entries =
           entries_of_messages ~verbosity ~turn_tokens messages
         in
-        let nodes = build_nodes entries in
+        let nodes =
+          build_nodes ~pending_tools:ctx.rc_pending_tools entries
+        in
         let chunk_nodes = Array.make (List.length messages) [] in
         let chunk_signatures = Array.make (List.length messages) [] in
         let chunk_static = Array.make (List.length messages) true in
@@ -12665,6 +12681,7 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
             ( messages,
               verbosity,
               turn_tokens,
+              ctx.rc_pending_tools,
               chunk_nodes,
               chunk_contexts,
               chunk_static );

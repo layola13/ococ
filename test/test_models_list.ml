@@ -58,7 +58,8 @@ let () =
         ("Free", "Free One");
       ]);
   (* Model.available order in models_of_catalog: newest release
-     first, deprecated/disabled/non-chat dropped, paid models of a
+     first, disabled/non-chat dropped but deprecated kept (only
+     the picker rows drop it, par583), paid models of a
      connected provider included (not only free) *)
   let model provider_id id ~released ?(status = "active")
       ?(enabled = true) ?(type_ = "chat") ?(input = 1.) () =
@@ -107,7 +108,7 @@ let () =
   let listed = Tui_wiring.models_of_catalog catalog in
   assert (
     List.map (fun (e : Tui_dialog.model_entry) -> e.model_id) listed
-    = [ "new-paid"; "claude"; "free"; "old-paid" ]);
+    = [ "deprecated"; "new-paid"; "claude"; "free"; "old-paid" ]);
   (* dialog selection highlight: v2.6.6 default opencode theme
      background.action.primary.focused is $hue.interactive.600 *)
   let theme = Tui_theme.opencode_dark in
