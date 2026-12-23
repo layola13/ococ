@@ -3008,3 +3008,101 @@ take 列表、probe/parse 闭包与元组）每 key 多分配
   分配；领域层调用点改走键控/元数据/批量/
   prefetch API 仍是主增量项；断电耐久、真实
   定义图形态未验。
+
+## 第四十一阶段（2026-12-23，批量管道分配削减）
+
+目标：批量全行查进 phase37 绝对值 0.0149s 以下，
+同场对比 phase40 二进制与 sqlite 锚点。无格式变更
+（DUCKDB7 同 phase39/40），large/DAG 文件与
+phase40 逐字相同（cmp 核实）。
+
+### 定位
+
+phase40 批量两跳 minor_words 约 361,584、minor GC
+11 次。拆解（defgraph large，hash_sample 先行）：
+探针每 key 建 entry 列表（tuple+Snap_row+cons+
+List.rev）、caller 再走两遍（count kinds、fill
+fetches）；分桶 cons 列表、fetch tuple+cons、结果
+内层数组+Some 槽、final Array.map/to_list 层；行
+解析 acc+List.rev 每 cell 两次 cons；compact Int
+探针比较 int64 装箱、estimate float ref 装箱；
+Array.sort 辅助数组+比较器闭包。结果全量驻留使
+分配在 minor GC 时 promotion 放大。
+
+### 机制
+
+- 融合探针：干净排序段+空 overlay 时探针把匹配
+  entry 直达可增长 fetch 平行数组（emit sink 与
+  entry-list sink 共用同一解码体，校验逐字一致），
+  无 per-key entry 列表、无 count/fill 两遍走查；
+  overlay/哈希缓存/无排序段走原通用路径，语义
+  不变。
+- 管道数组化到底：分桶计数排序（assign/order
+  int 数组）、fetch 平行 int 数组、offset 序打包
+  int 自写快排（免 Array.sort 辅助数组与比较
+  器）、单 entry key 结果直存结果数组、多 entry
+  才建槽数组、span 扫描顶层递归免每 span 闭包、
+  packed misses 在 order 数组内原地压实。
+- 解析/探针去装箱：行 cell 列表前向构建、列数
+  缓存（table.n_columns）、compact Int 比较与
+  packed delta 比较 native int 快路、estimate
+  float 递归累加、probe collect 顶层化免 ref/元组、
+  meta/row 组装顶层递归免 per-key 部分应用闭包。
+- 顺带修既有洞：packed Int key/metadata delta 超
+  35 位（块跨大键域）此前探针报 varint overflow
+  不可读（写端一直 int64 delta、全解析路径一直
+  可读），现全宽 int64 解码，短 delta 仍 native
+  快路。
+- 分配读数：bench diag minor_words 361,584 ->
+  230,384（约 -36%）、minor GC 11 -> 4 次、
+  promoted 182,934 -> 161,171；profile 热重复
+  hop1 批量 minor_words 173,476 -> 123,326、hop2
+  168,927 -> 86,617。
+
+### 实测（defgraph REPORT phase41 节）
+
+- large 文件 109,996,075B（与 phase40 逐字相同）
+  vs sqlite 138,194,944B（小约 20%）。批量交错
+  21 轮（41/40 顺序逐轮交替、首轮不计）中位：
+  全行批量 0.0144 vs phase40 二进制同场 0.0154
+  vs sqlite 0.0192s——进 phase37 绝对值 0.0149s
+  以下约 3%，同场较 phase40 快约 6%，反超 sqlite
+  约 25%；batch100 批量 0.0009 vs phase40 0.0011
+  vs sqlite 0.0019s。meta key1000 0.0076 vs
+  sqlite 0.0194s、全行单查 0.0154 vs 0.0196s
+  （交错 11 轮中位）。本机内存紧（available 约
+  0.67GB），慢轮两侧都有（批量两轮 0.0170/
+  0.0224s），单轮仍可高于 0.0149，明记不声称
+  单轮保证。装载单轮 insert 1.093 + save 1.813
+  = 2.906s。
+- 分层 DAG 文件 3,198,824B（与 phase40 逐字
+  相同）vs sqlite 3,354,624B，反超约 4.6%。冷
+  闭包 full 0.7ms vs sqlite 1.0ms、meta 0.5ms，
+  热 0.20/0.17ms vs 0.43ms，打开 0.3ms vs
+  1.0ms；闭包 n=136、和 3,977,320 两侧一致。
+
+### 测试与读数
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase41 19/19 ok：无格式变更、
+  multi-entry 批量序/计数/缺失/重复键、跨块重复
+  段（2000 行同键）fallback、meta multi、空批量、
+  5000 key 批量 hash/def_id 精确、顺序/逆序批量、
+  Int 极端键（min/max/±2^62 邻域）批量/单查/近
+  极端缺失、40 列宽行、large-row multi-entry 与
+  损坏整批报错/meta 不受影响、live multi-entry、
+  overlay 并入 multi-entry、长公共前缀 text 键。
+- phase19-40 基线 1117 ok 全过，加 phase41 共
+  1136 ok/0 fail（逐个亲跑计数）。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite 逐个
+  rc=0）。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛、FTS 同序、sqlite3 CLI 子进程：
+  同 phase30，未动。
+- 批量全行查已进 phase37 绝对值以下且文件不涨；
+  剩余批量成本主要是结果行本身（字符串拷贝与
+  驻留 promotion）与取行 syscall/校验。领域层
+  调用点改走键控/元数据/批量/prefetch API 仍是
+  主增量项；断电耐久、真实定义图形态未验。
