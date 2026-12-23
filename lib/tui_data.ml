@@ -417,6 +417,12 @@ let normalize_stash_prompt prompt =
       in
       let fields =
         match List.assoc_opt "files" fields with
+        | Some Json.Null ->
+            (* parsePromptInfo: files is prompt.files?.map(...), so
+               a null files reads back undefined and JSON.stringify
+               omits the key on the next rewrite; every other null
+               field rides through untouched *)
+            List.filter (fun (key, _) -> key <> "files") fields
         | Some (Json.Array files) ->
             let files =
               List.map
