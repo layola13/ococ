@@ -1136,3 +1136,33 @@ length/byte-sum measured. Validation is native per user order
 (SA_NO_INLINE=1) + as/ld run 0 diff; run-file/JS full compare
 disabled. Pty --script logwatch preset added. Mini Kit
 untouched; AJ2 not executed; nothing added to 25027.
+
+Private executable + shared cache + cd/classify assembly landed
+(TUI46): lib/private_executable.ml, lib/shared_cache.ml and
+lib/tool_cd_classify.ml deterministic semantics. Private
+executable runs over injected fs entries (kind/uid/mode/content,
+pid/time temp naming, rename-fail flag): mkdir_p, private
+directory ownership/kind gates, validate checksum (SHA-256
+implemented both sides), validate_if_present ENOENT tolerance,
+write temp cleanup/rename fallback, install version-sha16
+directory and win32 .exe naming; the oracle embeds the real
+module over an in-memory Unix stub with real error names. Shared
+cache runs over injected virtual now and a load outcome queue:
+transient failure table, fingerprint, fresh interval/force,
+retry backoff sleeps, keep-failure last-good, interrupt/die
+never stored, unread drop with interval extension; the oracle
+uses synchronous Thread/Mutex/Condition stubs with a
+fast-forward clock, so the join-loading path renders as the
+fresh-hit path. Cd/classify runs over the ThJson arena: cd
+target classify (local/machine/workspace/refused), decode
+trim/issues, classify input/question decode with normalize
+(choice numeric values stringify with %.0f/%.15g/%g branches),
+answer line probability rendering and structured output.
+Validation is native per user order (relay 85384): oracle
+double-run + dump-sa + build-asm (SA_NO_INLINE=1) + as/ld run
+0 diff; run-file/JS full compare disabled. The whole-harness
+native run exhausts the static 256 MiB heap arena, so the
+runner executes base + pxcache segments (TH_SEGMENT) and
+concatenates in oracle order. Pty --script pxcache preset
+added. Mini Kit untouched; AJ2 not executed;
+nothing added to 25027.

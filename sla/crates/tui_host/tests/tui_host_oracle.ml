@@ -18283,3 +18283,1745 @@ let () =
   line "ws.b64_at_2000" (String.sub Web_shell_snapshot.gzip_base64 2000 8);
   line "ws.b64_at_3000" (String.sub Web_shell_snapshot.gzip_base64 3000 8);
   line "ws.b64_suffix" (String.sub Web_shell_snapshot.gzip_base64 (String.length Web_shell_snapshot.gzip_base64 - 8) 8);
+;;
+
+let px_sha256_hex s =
+  let k = [| 0x428a2f98l; 0x71374491l; 0xb5c0fbcfl; 0xe9b5dba5l; 0x3956c25bl; 0x59f111f1l; 0x923f82a4l; 0xab1c5ed5l; 0xd807aa98l; 0x12835b01l; 0x243185bel; 0x550c7dc3l; 0x72be5d74l; 0x80deb1fel; 0x9bdc06a7l; 0xc19bf174l; 0xe49b69c1l; 0xefbe4786l; 0x0fc19dc6l; 0x240ca1ccl; 0x2de92c6fl; 0x4a7484aal; 0x5cb0a9dcl; 0x76f988dal; 0x983e5152l; 0xa831c66dl; 0xb00327c8l; 0xbf597fc7l; 0xc6e00bf3l; 0xd5a79147l; 0x06ca6351l; 0x14292967l; 0x27b70a85l; 0x2e1b2138l; 0x4d2c6dfcl; 0x53380d13l; 0x650a7354l; 0x766a0abbl; 0x81c2c92el; 0x92722c85l; 0xa2bfe8a1l; 0xa81a664bl; 0xc24b8b70l; 0xc76c51a3l; 0xd192e819l; 0xd6990624l; 0xf40e3585l; 0x106aa070l; 0x19a4c116l; 0x1e376c08l; 0x2748774cl; 0x34b0bcb5l; 0x391c0cb3l; 0x4ed8aa4al; 0x5b9cca4fl; 0x682e6ff3l; 0x748f82eel; 0x78a5636fl; 0x84c87814l; 0x8cc70208l; 0x90befffal; 0xa4506cebl; 0xbef9a3f7l; 0xc67178f2l |] in
+  let h = [| 0x6a09e667l; 0xbb67ae85l; 0x3c6ef372l; 0xa54ff53al; 0x510e527fl; 0x9b05688cl; 0x1f83d9abl; 0x5be0cd19l |] in
+  let len = String.length s in
+  let total = ((len + 9 + 63) / 64) * 64 in
+  let msg = Bytes.make total '\000' in
+  Bytes.blit_string s 0 msg 0 len;
+  Bytes.set msg len '\128';
+  let bitlen = len * 8 in
+  for i = 0 to 7 do
+    Bytes.set msg (total - 1 - i)
+      (Char.chr ((bitlen lsr (8 * i)) land 255))
+  done;
+  let w = Array.make 64 0l in
+  let rotr x n =
+    Int32.logor (Int32.shift_right_logical x n)
+      (Int32.shift_left x (32 - n)) in
+  let byte i = Char.code (Bytes.get msg i) in
+  for base = 0 to total / 64 - 1 do
+    for t = 0 to 15 do
+      let o = base * 64 + t * 4 in
+      w.(t) <- Int32.of_int
+        ((byte o lsl 24) lor (byte (o+1) lsl 16)
+         lor (byte (o+2) lsl 8) lor byte (o+3))
+    done;
+    for t = 16 to 63 do
+      let x = w.(t-15) and y = w.(t-2) in
+      let s0 = Int32.logxor (rotr x 7)
+        (Int32.logxor (rotr x 18)
+           (Int32.shift_right_logical x 3)) in
+      let s1 = Int32.logxor (rotr y 17)
+        (Int32.logxor (rotr y 19)
+           (Int32.shift_right_logical y 10)) in
+      w.(t) <- Int32.add w.(t-16)
+        (Int32.add s0 (Int32.add w.(t-7) s1))
+    done;
+    let a = ref h.(0) and b = ref h.(1) and c = ref h.(2)
+    and d = ref h.(3) and e = ref h.(4) and f = ref h.(5)
+    and g = ref h.(6) and hh = ref h.(7) in
+    for t = 0 to 63 do
+      let s1 = Int32.logxor (rotr !e 6)
+        (Int32.logxor (rotr !e 11) (rotr !e 25)) in
+      let ch = Int32.logxor (Int32.logand !e !f)
+        (Int32.logand (Int32.lognot !e) !g) in
+      let t1 = Int32.add !hh
+        (Int32.add s1 (Int32.add ch
+           (Int32.add k.(t) w.(t)))) in
+      let s0 = Int32.logxor (rotr !a 2)
+        (Int32.logxor (rotr !a 13) (rotr !a 22)) in
+      let maj = Int32.logxor (Int32.logand !a !b)
+        (Int32.logxor (Int32.logand !a !c)
+           (Int32.logand !b !c)) in
+      let t2 = Int32.add s0 maj in
+      hh := !g; g := !f; f := !e;
+      e := Int32.add !d t1;
+      d := !c; c := !b; b := !a;
+      a := Int32.add t1 t2
+    done;
+    h.(0) <- Int32.add h.(0) !a; h.(1) <- Int32.add h.(1) !b;
+    h.(2) <- Int32.add h.(2) !c; h.(3) <- Int32.add h.(3) !d;
+    h.(4) <- Int32.add h.(4) !e; h.(5) <- Int32.add h.(5) !f;
+    h.(6) <- Int32.add h.(6) !g; h.(7) <- Int32.add h.(7) !hh
+  done;
+  String.concat "" (List.map (Printf.sprintf "%08lx")
+                      (Array.to_list h))
+module Provider_bedrock = struct
+  let sha256_hex = px_sha256_hex
+end
+module Private_executable = struct
+  type px_entry = { mutable kind : int; mutable uid : int;
+                    mutable content : string; mutable mode : int }
+  let px_fs : (string, px_entry) Hashtbl.t = Hashtbl.create 32
+  let px_rename_fail = ref false
+  let px_ancestor_file path =
+    let rec go i =
+      if i >= String.length path then false
+      else if path.[i] = '/' then
+        (match Hashtbl.find_opt px_fs (String.sub path 0 i) with
+         | Some e when e.kind <> 0 -> true
+         | _ -> go (i + 1))
+      else go (i + 1) in
+    go 1
+  module Unix = struct
+    type error = ENOENT | EEXIST | ENOTDIR | EXDEV
+    exception Unix_error of error * string * string
+    type file_kind = S_DIR | S_REG | S_LNK | S_FIFO
+    type stats = { st_kind : file_kind; st_uid : int }
+    type open_flag = O_CLOEXEC | O_WRONLY | O_CREAT | O_EXCL
+    let getuid () = 1000
+    let getpid () = 4242
+    let gettimeofday () = 0.012345
+    let lstat path =
+      match Hashtbl.find_opt px_fs path with
+      | Some e ->
+          { st_kind = (match e.kind with
+                       | 0 -> S_DIR | 1 -> S_REG
+                       | 2 -> S_LNK | _ -> S_FIFO);
+            st_uid = e.uid }
+      | None ->
+          if px_ancestor_file path then
+            raise (Unix_error (ENOTDIR, "lstat", path))
+          else raise (Unix_error (ENOENT, "lstat", path))
+    let mkdir path mode =
+      if Hashtbl.mem px_fs path then
+        raise (Unix_error (EEXIST, "mkdir", path))
+      else if px_ancestor_file path then
+        raise (Unix_error (ENOTDIR, "mkdir", path))
+      else Hashtbl.replace px_fs path
+          { kind = 0; uid = 1000; content = ""; mode }
+    let chmod path mode =
+      match Hashtbl.find_opt px_fs path with
+      | Some e -> e.mode <- mode
+      | None -> raise (Unix_error (ENOENT, "chmod", path))
+    let openfile path _flags mode =
+      if Hashtbl.mem px_fs path then
+        raise (Unix_error (EEXIST, "open", path))
+      else if px_ancestor_file path then
+        raise (Unix_error (ENOTDIR, "open", path))
+      else begin
+        let dir = Filename.dirname path in
+        if dir <> "." && not (Hashtbl.mem px_fs dir) then
+          raise (Unix_error (ENOENT, "open", path));
+        Hashtbl.replace px_fs path
+          { kind = 1; uid = 1000; content = ""; mode };
+        path
+      end
+    let write_substring path s off len =
+      (match Hashtbl.find_opt px_fs path with
+       | Some e -> e.content <- e.content ^ String.sub s off len
+       | None -> ());
+      len
+    let fsync _ = ()
+    let close _ = ()
+    let rename src dst =
+      if !px_rename_fail then
+        raise (Unix_error (EXDEV, "rename", src))
+      else match Hashtbl.find_opt px_fs src with
+        | Some e ->
+            Hashtbl.remove px_fs src;
+            Hashtbl.replace px_fs dst e
+        | None -> raise (Unix_error (ENOENT, "rename", src))
+  end
+  let px_exists path = Hashtbl.mem px_fs path
+  let px_remove path =
+    if Hashtbl.mem px_fs path then Hashtbl.remove px_fs path
+    else raise (Sys_error (path ^ ": No such file or directory"))
+(* util/private-executable.ts: copies an executable embedded in the
+   release binary into <root>/<version>-<sha16>/<name>, in directories
+   only the current user can write, and returns its path. A copy
+   already there is checked against [sha256] before reuse. Synchronous
+   form of the original's async install/write/privateDirectory. *)
+
+let sha256 bytes = Provider_bedrock.sha256_hex bytes
+
+let mkdir_p mode path =
+  let rec go path =
+    if path = "" || path = "." || path = "/" then ()
+    else if px_exists path then ()
+    else (
+      go (Filename.dirname path);
+      try Unix.mkdir path mode with Unix.Unix_error (Unix.EEXIST, _, _) -> ())
+  in
+  go path
+
+let private_directory directory name =
+  mkdir_p 0o700 directory;
+  let info = Unix.lstat directory in
+  if info.Unix.st_kind <> Unix.S_DIR then
+    failwith (Printf.sprintf "Unsafe %s directory: %s" name directory);
+  (* lstat does not follow symlinks: a symlink reports S_LNK above. *)
+  let uid = Unix.getuid () in
+  if info.Unix.st_uid <> uid then
+    failwith
+      (Printf.sprintf "%s directory is owned by another user: %s" name directory);
+  Unix.chmod directory 0o700
+
+let read_file path =
+  match Hashtbl.find_opt px_fs path with
+  | Some e -> e.content
+  | None ->
+      raise (Sys_error (path ^ ": No such file or directory"))
+
+let validate file expected name =
+  let info = Unix.lstat file in
+  if info.Unix.st_kind <> Unix.S_REG then
+    failwith (Printf.sprintf "Unsafe %s executable: %s" name file);
+  let uid = Unix.getuid () in
+  if info.Unix.st_uid <> uid then
+    failwith (Printf.sprintf "%s executable is owned by another user: %s" name file);
+  if sha256 (read_file file) <> expected then
+    failwith (Printf.sprintf "Cached %s checksum mismatch: %s" name file);
+  Unix.chmod file 0o755;
+  file
+
+let validate_if_present file expected name =
+  try
+    ignore (validate file expected name);
+    true
+  with
+  | Unix.Unix_error (Unix.ENOENT, _, _) -> false
+  | Sys_error _ when not (px_exists file) -> false
+
+let counter = ref 0
+
+(* Writes [bytes] to [destination] through a temporary file and a
+   rename, so no one runs a partly written copy. *)
+let write ~directory ~destination ~name ~bytes ~sha256:expected =
+  incr counter;
+  let temporary =
+    Filename.concat directory
+      (Printf.sprintf "%s.%d.%d-%d.tmp" name (Unix.getpid ()) !counter
+         (int_of_float (Unix.gettimeofday () *. 1_000_000.) land 0xFFFFFF))
+  in
+  (try
+     let fd =
+       Unix.openfile temporary [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL ] 0o700
+     in
+     (try
+        let rec write_all offset =
+          if offset < String.length bytes then
+            let written =
+              Unix.write_substring fd bytes offset (String.length bytes - offset)
+            in
+            write_all (offset + written)
+        in
+        write_all 0;
+        Unix.fsync fd
+      with exn ->
+        Unix.close fd;
+        raise exn);
+     Unix.close fd;
+     Unix.chmod temporary 0o755;
+     (try Unix.rename temporary destination
+      with exn ->
+        if not (validate_if_present destination expected name) then raise exn)
+   with exn ->
+     (try px_remove temporary with Sys_error _ -> ());
+     raise exn);
+  (try px_remove temporary with Sys_error _ -> ());
+  validate destination expected name
+
+let install ?(platform = "linux") ?(replace_invalid = false) ~root ~name ~version
+    ~sha256:expected ~read () =
+  private_directory root name;
+  let directory =
+    Filename.concat root
+      (Printf.sprintf "%s-%s" version
+         (String.sub expected 0 (min 16 (String.length expected))))
+  in
+  private_directory directory name;
+  (* Windows only launches executables with their extension. *)
+  let destination =
+    Filename.concat directory (if platform = "win32" then name ^ ".exe" else name)
+  in
+  let present =
+    if replace_invalid then
+      try validate_if_present destination expected name with _ -> false
+    else validate_if_present destination expected name
+  in
+  if present then destination
+  else
+    let bytes = read () in
+    if sha256 bytes <> expected then
+      failwith (Printf.sprintf "Embedded %s checksum mismatch" name);
+    write ~directory ~destination ~name ~bytes ~sha256:expected
+
+end
+let px_err_name = function
+  | Private_executable.Unix.ENOENT -> "ENOENT"
+  | Private_executable.Unix.EEXIST -> "EEXIST"
+  | Private_executable.Unix.ENOTDIR -> "ENOTDIR"
+  | Private_executable.Unix.EXDEV -> "EXDEV"
+let px_expected spec =
+  if String.length spec > 4 && String.sub spec 0 4 = "sha-" then
+    px_sha256_hex (String.sub spec 4 (String.length spec - 4))
+  else spec
+let px_state () =
+  let entries =
+    Hashtbl.fold (fun path e acc -> (path, e) :: acc)
+      Private_executable.px_fs [] in
+  let entries =
+    List.sort (fun a b -> String.compare (fst a) (fst b))
+      entries in
+  match entries with
+  | [] -> "empty"
+  | _ ->
+      String.concat "|"
+        (List.map
+           (fun (path, e) ->
+             Printf.sprintf "%s:%s:%d:%s" path
+               (match e.Private_executable.kind with
+                | 0 -> "d" | 1 -> "f" | 2 -> "l" | _ -> "o")
+               e.Private_executable.mode
+               e.Private_executable.content)
+           entries)
+let px_scenario ops =
+  Hashtbl.clear Private_executable.px_fs;
+  Private_executable.counter := 0;
+  Private_executable.px_rename_fail := false;
+  let module P = Private_executable in
+  let put path kind uid content mode =
+    Hashtbl.replace P.px_fs path
+      { P.kind; P.uid; P.content; P.mode } in
+  let run f =
+    try "ok:" ^ f () with
+    | Failure msg -> "err:" ^ msg
+    | P.Unix.Unix_error (e, fn, arg) ->
+        Printf.sprintf "err:unix:%s:%s:%s" (px_err_name e) fn arg
+    | Sys_error msg -> "err:sys:" ^ msg in
+  let run_unit f = run (fun () -> f (); "") in
+  let results =
+    List.filter_map
+      (fun op ->
+        if op = "" then None
+        else
+          let f = String.split_on_char ':' op in
+          Some
+            (match f with
+             | [ "D"; path ] -> put path 0 1000 "" 493; "ok"
+             | [ "D"; path; uid ] ->
+                 put path 0 (int_of_string uid) "" 493; "ok"
+             | [ "F"; path; content ] ->
+                 put path 1 1000 content 420; "ok"
+             | [ "F"; path; content; uid ] ->
+                 put path 1 (int_of_string uid) content 420; "ok"
+             | [ "L"; path ] -> put path 2 1000 "" 511; "ok"
+             | [ "O"; path ] -> put path 3 1000 "" 420; "ok"
+             | [ "R"; flag ] ->
+                 P.px_rename_fail := flag = "1"; "ok"
+             | [ "E" ] -> px_state ()
+             | [ "G"; dir; name ] ->
+                 (match run_unit
+                    (fun () -> P.private_directory dir name) with
+                  | "ok:" -> "ok" | other -> other)
+             | [ "M"; path ] ->
+                 (match run_unit (fun () -> P.mkdir_p 0o700 path) with
+                  | "ok:" -> "ok" | other -> other)
+             | [ "V"; file; exp; name ] ->
+                 run (fun () -> P.validate file (px_expected exp) name)
+             | [ "P"; file; exp; name ] ->
+                 (try
+                    string_of_bool
+                      (P.validate_if_present file
+                         (px_expected exp) name)
+                  with
+                  | Failure msg -> "err:" ^ msg
+                  | P.Unix.Unix_error (e, fn, arg) ->
+                      Printf.sprintf "err:unix:%s:%s:%s"
+                        (px_err_name e) fn arg
+                  | Sys_error msg -> "err:sys:" ^ msg)
+             | [ "W"; dir; dest; name; bytes; exp ] ->
+                 run (fun () ->
+                   P.write ~directory:dir ~destination:dest
+                     ~name ~bytes ~sha256:(px_expected exp))
+             | [ "I"; platform; replace; root; name; version;
+                 exp; read ] ->
+                 run (fun () ->
+                   P.install ~platform
+                     ~replace_invalid:(replace = "1") ~root ~name
+                     ~version ~sha256:(px_expected exp)
+                     ~read:(fun () ->
+                       if String.length read > 0 && read.[0] = '!'
+                       then failwith
+                           (String.sub read 1
+                              (String.length read - 1))
+                       else read)
+                     ())
+             | _ -> "bad"))
+      (String.split_on_char ';' ops) in
+  String.concat ";" results
+
+module Shared_cache = struct
+  module Mutex = struct
+    type t = unit
+    let create () = ()
+    let lock () = ()
+    let unlock () = ()
+  end
+  module Condition = struct
+    type t = unit
+    let create () = ()
+    let wait () () = ()
+    let broadcast () = ()
+  end
+  module Thread = struct
+    let create f x = f x; ()
+    let delay _ = ()
+  end
+  module Unix = struct
+    let gettimeofday () = 0.
+  end
+(* SharedCache (core/src/shared-cache.ts): one load per key, joined
+   by concurrent callers; a result stays fresh for the caller's
+   interval (10 minutes by default), transient failures retry 3
+   times with exponential backoff, a failure the caller keeps
+   preserves the last good value, and entries unread for 24 hours
+   (or two of their intervals, if longer) are dropped. Interrupts
+   and defects are never kept. The clock is injected so tests run
+   on virtual time; loads run on their own thread so callers can
+   join, or abandon the join, without stopping the load. *)
+
+type clock = { now_ms : unit -> int; sleep_ms : int -> unit }
+
+let real_clock =
+  {
+    now_ms = (fun () -> int_of_float (Unix.gettimeofday () *. 1000.));
+    sleep_ms = (fun ms -> Thread.delay (float_of_int ms /. 1000.));
+  }
+
+module Virtual_clock = struct
+  type t = { mutable now : int; mutex : Mutex.t; cond : Condition.t }
+
+  let make () = { now = 0; mutex = Mutex.create (); cond = Condition.create () }
+
+  let now_ms t =
+    Mutex.lock t.mutex;
+    let now = t.now in
+    Mutex.unlock t.mutex;
+    now
+
+  let advance t ms =
+    Mutex.lock t.mutex;
+    t.now <- t.now + ms;
+    Condition.broadcast t.cond;
+    Mutex.unlock t.mutex
+
+  let sleep_ms t ms =
+    Mutex.lock t.mutex;
+    let deadline = t.now + ms in
+    while t.now < deadline do
+      Condition.wait t.cond t.mutex
+    done;
+    Mutex.unlock t.mutex
+
+  let clock t = { now_ms = (fun () -> now_ms t); sleep_ms = sleep_ms t }
+end
+
+(* How long a result stays fresh unless a caller passes its own. *)
+let interval_ms = 10 * 60 * 1000
+
+let unread_ms = 24 * 60 * 60 * 1000
+
+(* A short, one-way stand-in for a secret in a cache key. *)
+let fingerprint secret =
+  String.sub (Provider_bedrock.sha256_hex secret) 0 16
+
+(* The failure shapes SharedCache.transient counts: network errors,
+   timeouts and HTTP 408, 429, 500, 502, 503 or 504. Anything else
+   (a bare status number, a message, an invalid URL) is not
+   transient, matching the original's HttpClientError check. *)
+type failure =
+  | Transport
+  | Timeout
+  | Status of int
+  | Invalid_url
+  | Message of string
+  | Number of int
+
+let transient = function
+  | Transport | Timeout -> true
+  | Status code -> List.mem code [ 408; 429; 500; 502; 503; 504 ]
+  | Invalid_url | Message _ | Number _ -> false
+
+type ('a, 'e) exit =
+  | Success of 'a
+  | Failure of 'e
+  | Die of string
+  | Interrupt
+
+type ('a, 'e) handle = {
+  mutable result : ('a, 'e) exit option;
+  cond : Condition.t;
+}
+
+type entry = {
+  mutable last : (Obj.t * int) option; (* exit, delivery time *)
+  mutable loading : Obj.t option; (* handle *)
+  mutable read : int;
+  mutable unread : int;
+}
+
+type t = {
+  clock : clock;
+  entries : (string, entry) Hashtbl.t;
+  mutex : Mutex.t;
+}
+
+let make clock = { clock; entries = Hashtbl.create 16; mutex = Mutex.create () }
+
+let with_lock cache run =
+  Mutex.lock cache.mutex;
+  Fun.protect ~finally:(fun () -> Mutex.unlock cache.mutex) run
+
+let poll handle = handle.result
+
+let join cache handle =
+  with_lock cache (fun () ->
+      while handle.result = None do
+        Condition.wait handle.cond cache.mutex
+      done;
+      Option.get handle.result)
+
+let get_async cache ~key ?(interval_ms = interval_ms) ?(force = false)
+    ?(keep = fun _ -> true) ?(transient = fun _ -> false) ~load () =
+  with_lock cache (fun () ->
+      let now = cache.clock.now_ms () in
+      (* Drop entries nobody asked for within their unread window,
+         never one still loading. *)
+      let dropped =
+        Hashtbl.fold
+          (fun key item acc ->
+            if item.loading = None && now - item.read > item.unread then
+              key :: acc
+            else acc)
+          cache.entries []
+      in
+      List.iter (Hashtbl.remove cache.entries) dropped;
+      let entry =
+        match Hashtbl.find_opt cache.entries key with
+        | Some entry -> entry
+        | None ->
+            let entry =
+              { last = None; loading = None; read = now; unread = unread_ms }
+            in
+            Hashtbl.replace cache.entries key entry;
+            entry
+      in
+      entry.read <- now;
+      (* A caller refreshing less often than daily must never find
+         its entry dropped between two of its refreshes. *)
+      entry.unread <- max entry.unread (2 * interval_ms);
+      match entry.last with
+      | Some (exit, time) when (not force) && now - time < interval_ms ->
+          { result = Some (Obj.obj exit); cond = Condition.create () }
+      | _ -> (
+          match entry.loading with
+          | Some handle -> Obj.obj handle
+          | None ->
+              let handle = { result = None; cond = Condition.create () } in
+              entry.loading <- Some (Obj.repr handle);
+              let _thread =
+                Thread.create
+                  (fun () ->
+                    let rec attempt retries =
+                      match load () with
+                      | Failure error when transient error && retries < 3 ->
+                          cache.clock.sleep_ms (1000 lsl retries);
+                          attempt (retries + 1)
+                      | exit -> exit
+                    in
+                    let exit = attempt 0 in
+                    with_lock cache (fun () ->
+                        let time = cache.clock.now_ms () in
+                        entry.read <- time;
+                        let delivered =
+                          match exit with
+                          | Interrupt | Die _ -> exit
+                          | Success _ ->
+                              entry.last <- Some (Obj.repr exit, time);
+                              exit
+                          | Failure error ->
+                              let kept =
+                                match entry.last with
+                                | Some (previous, _)
+                                  when (match Obj.obj previous with
+                                        | Success _ -> true
+                                        | _ -> false)
+                                       && keep error ->
+                                    Some previous
+                                | _ -> None
+                              in
+                              let stored =
+                                match kept with
+                                | Some previous -> previous
+                                | None -> Obj.repr exit
+                              in
+                              entry.last <- Some (stored, time);
+                              Obj.obj stored
+                        in
+                        entry.loading <- None;
+                        handle.result <- Some delivered;
+                        Condition.broadcast handle.cond))
+                  ()
+              in
+              handle))
+
+let get cache ~key ?interval_ms ?force ?keep ?transient ~load () =
+  join cache
+    (get_async cache ~key ?interval_ms ?force ?keep ?transient ~load ())
+
+end
+let shc_failure_of = function
+  | "transport" -> Shared_cache.Transport
+  | "timeout" -> Shared_cache.Timeout
+  | "invalid" -> Shared_cache.Invalid_url
+  | s when String.length s > 6 && String.sub s 0 6 = "status" ->
+      Shared_cache.Status
+        (int_of_string (String.sub s 6 (String.length s - 6)))
+  | s when String.length s > 7 && String.sub s 0 7 = "number-" ->
+      Shared_cache.Number
+        (int_of_string (String.sub s 7 (String.length s - 7)))
+  | s when String.length s > 8 && String.sub s 0 8 = "message-" ->
+      Shared_cache.Message
+        (String.sub s 8 (String.length s - 8))
+  | s -> Shared_cache.Message s
+let shc_render_exit = function
+  | Shared_cache.Success v -> "S:" ^ v
+  | Shared_cache.Failure Shared_cache.Transport -> "F:transport"
+  | Shared_cache.Failure Shared_cache.Timeout -> "F:timeout"
+  | Shared_cache.Failure (Shared_cache.Status n) ->
+      "F:status" ^ string_of_int n
+  | Shared_cache.Failure Shared_cache.Invalid_url -> "F:invalid"
+  | Shared_cache.Failure (Shared_cache.Message m) ->
+      "F:message-" ^ m
+  | Shared_cache.Failure (Shared_cache.Number n) ->
+      "F:number-" ^ string_of_int n
+  | Shared_cache.Die m -> "D:" ^ m
+  | Shared_cache.Interrupt -> "I"
+let shc_scenario ops =
+  let now = ref 0 in
+  let loads = ref 0 in
+  let sleeps = ref [] in
+  let outcomes = ref [] in
+  let clock : Shared_cache.clock =
+    { Shared_cache.now_ms = (fun () -> !now);
+      sleep_ms =
+        (fun ms -> sleeps := ms :: !sleeps; now := !now + ms) } in
+  let cache = Shared_cache.make clock in
+  let suffix () =
+    let keys =
+      Hashtbl.fold (fun k _ acc -> k :: acc)
+        cache.Shared_cache.entries [] in
+    let keys = List.sort String.compare keys in
+    Printf.sprintf " loads=%d sleeps=%s now=%d entries=%s"
+      !loads
+      (match List.rev !sleeps with
+       | [] -> "-"
+       | xs -> String.concat "," (List.map string_of_int xs))
+      !now
+      (match keys with [] -> "-" | _ -> String.concat "," keys) in
+  let load () =
+    incr loads;
+    match !outcomes with
+    | [] -> Shared_cache.Die "no-outcome"
+    | (wait, exit) :: rest ->
+        outcomes := rest;
+        if wait > 0 then clock.Shared_cache.sleep_ms wait;
+        exit in
+  let get key interval force keep_mode trans_mode =
+    let keep =
+      match keep_mode with
+      | 0 -> (fun _ -> true)
+      | 2 -> (fun e -> e = Shared_cache.Status 500)
+      | _ -> (fun _ -> false) in
+    let transient =
+      if trans_mode = 1 then Shared_cache.transient
+      else fun _ -> false in
+    if interval = 0 then
+      Shared_cache.get cache ~key ~force ~keep ~transient ~load ()
+    else
+      Shared_cache.get cache ~key ~interval_ms:interval ~force
+        ~keep ~transient ~load () in
+  let results =
+    List.filter_map
+      (fun op ->
+        if op = "" then None
+        else
+          let f = String.split_on_char ':' op in
+          Some
+            (match f with
+             | [ "Q"; spec ] ->
+                 List.iter
+                   (fun tok ->
+                     let parts = String.split_on_char '-' tok in
+                     let wait, parts =
+                       match parts with
+                       | head :: rest
+                         when String.length head > 1
+                              && head.[0] = 'W' ->
+                           (int_of_string
+                              (String.sub head 1
+                                 (String.length head - 1)), rest)
+                       | _ -> (0, parts) in
+                     let exit =
+                       match parts with
+                       | "S" :: rest ->
+                           Shared_cache.Success
+                             (String.concat "-" rest)
+                       | "F" :: rest ->
+                           Shared_cache.Failure
+                             (shc_failure_of
+                                (String.concat "-" rest))
+                       | "D" :: rest ->
+                           Shared_cache.Die
+                             (String.concat "-" rest)
+                       | _ -> Shared_cache.Interrupt in
+                     outcomes := !outcomes @ [ (wait, exit) ])
+                   (String.split_on_char ',' spec);
+                 "ok"
+             | [ "T"; ms ] ->
+                 now := !now + int_of_string ms;
+                 "now=" ^ string_of_int !now
+             | [ "G"; key; interval; force; keep; trans ] ->
+                 let got =
+                   get key (int_of_string interval) (force = "1")
+                     (int_of_string keep) (int_of_string trans) in
+                 shc_render_exit got ^ suffix ()
+             | [ "J"; key; interval; force; keep; trans ] ->
+                 let first =
+                   get key (int_of_string interval) (force = "1")
+                     (int_of_string keep) (int_of_string trans) in
+                 let second =
+                   get key (int_of_string interval) false
+                     (int_of_string keep) (int_of_string trans) in
+                 shc_render_exit first ^ "|"
+                 ^ shc_render_exit second ^ suffix ()
+             | _ -> "bad"))
+      (String.split_on_char ';' ops) in
+  String.concat ";" results
+let shc_vclock () =
+  let vc = Shared_cache.Virtual_clock.make () in
+  let a = Shared_cache.Virtual_clock.now_ms vc in
+  Shared_cache.Virtual_clock.advance vc 1500;
+  let b = Shared_cache.Virtual_clock.now_ms vc in
+  Shared_cache.Virtual_clock.sleep_ms vc 0;
+  let clock = Shared_cache.Virtual_clock.clock vc in
+  Printf.sprintf "%d|%d|%d" a b (clock.Shared_cache.now_ms ())
+
+(* Message.json stub reused from earlier face *)
+let tc_parse text =
+  let n = String.length text in
+  let pos = ref 0 in
+  let skip () =
+    while !pos < n
+      && (text.[!pos] = ' ' || text.[!pos] = '\t'
+          || text.[!pos] = '\n' || text.[!pos] = '\r') do
+      incr pos
+    done in
+  let utf8 buf cp =
+    if cp < 128 then Buffer.add_char buf (Char.chr cp)
+    else if cp < 2048 then begin
+      Buffer.add_char buf (Char.chr (192 lor (cp lsr 6)));
+      Buffer.add_char buf (Char.chr (128 lor (cp land 63)))
+    end else if cp < 65536 then begin
+      Buffer.add_char buf (Char.chr (224 lor (cp lsr 12)));
+      Buffer.add_char buf
+        (Char.chr (128 lor ((cp lsr 6) land 63)));
+      Buffer.add_char buf (Char.chr (128 lor (cp land 63)))
+    end else begin
+      Buffer.add_char buf (Char.chr (240 lor (cp lsr 18)));
+      Buffer.add_char buf
+        (Char.chr (128 lor ((cp lsr 12) land 63)));
+      Buffer.add_char buf
+        (Char.chr (128 lor ((cp lsr 6) land 63)));
+      Buffer.add_char buf (Char.chr (128 lor (cp land 63)))
+    end in
+  let parse_string () =
+    incr pos;
+    let buf = Buffer.create 32 in
+    while text.[!pos] <> '"' do
+      if text.[!pos] = '\\' then begin
+        incr pos;
+        (match text.[!pos] with
+         | 'n' -> Buffer.add_char buf '\n'
+         | 't' -> Buffer.add_char buf '\t'
+         | 'r' -> Buffer.add_char buf '\r'
+         | 'b' -> Buffer.add_char buf '\008'
+         | 'f' -> Buffer.add_char buf '\012'
+         | 'u' ->
+             let hex k =
+               int_of_string ("0x" ^ String.sub text (!pos + k) 4) in
+             let cp = hex 1 in
+             pos := !pos + 4;
+             if cp >= 0xD800 && cp <= 0xDBFF
+                && !pos + 6 < n && text.[!pos + 1] = '\\'
+                && text.[!pos + 2] = 'u' then begin
+               let lo =
+                 int_of_string
+                   ("0x" ^ String.sub text (!pos + 3) 4) in
+               pos := !pos + 6;
+               utf8 buf
+                 (0x10000 + ((cp - 0xD800) lsl 10)
+                  + (lo - 0xDC00))
+             end else utf8 buf cp
+         | c -> Buffer.add_char buf c);
+        incr pos
+      end else begin
+        Buffer.add_char buf text.[!pos];
+        incr pos
+      end
+    done;
+    incr pos;
+    Buffer.contents buf in
+  let rec value () =
+    skip ();
+    match text.[!pos] with
+    | '{' ->
+        incr pos; skip ();
+        if text.[!pos] = '}' then (incr pos; Message.Object [])
+        else
+          let rec fields acc =
+            skip ();
+            let key = parse_string () in
+            skip (); incr pos;
+            let v = value () in
+            skip ();
+            if text.[!pos] = ',' then
+              (incr pos; fields ((key, v) :: acc))
+            else (incr pos; List.rev ((key, v) :: acc)) in
+          Message.Object (fields [])
+    | '[' ->
+        incr pos; skip ();
+        if text.[!pos] = ']' then (incr pos; Message.Array [])
+        else
+          let rec items acc =
+            let v = value () in
+            skip ();
+            if text.[!pos] = ',' then
+              (incr pos; items (v :: acc))
+            else (incr pos; List.rev (v :: acc)) in
+          Message.Array (items [])
+    | '"' -> Message.String (parse_string ())
+    | 't' -> pos := !pos + 4; Message.Bool true
+    | 'f' -> pos := !pos + 5; Message.Bool false
+    | 'n' -> pos := !pos + 4; Message.Null
+    | _ ->
+        let start = !pos in
+        while !pos < n
+          && (let c = text.[!pos] in
+              (c >= '0' && c <= '9') || c = '-' || c = '+'
+              || c = '.' || c = 'e' || c = 'E') do
+          incr pos
+        done;
+        let raw = String.sub text start (!pos - start) in
+        if String.contains raw '.' || String.contains raw 'e'
+           || String.contains raw 'E' then
+          Message.Float (float_of_string raw)
+        else Message.Int (int_of_string raw) in
+  value ()
+let tc_json_escape s =
+  let buf = Buffer.create 32 in
+  Buffer.add_char buf '"';
+  String.iter
+    (fun c ->
+      match c with
+      | '"' -> Buffer.add_string buf "\\\""
+      | '\\' -> Buffer.add_string buf "\\\\"
+      | '\n' -> Buffer.add_string buf "\\n"
+      | '\r' -> Buffer.add_string buf "\\r"
+      | '\t' -> Buffer.add_string buf "\\t"
+      | '\008' -> Buffer.add_string buf "\\b"
+      | '\012' -> Buffer.add_string buf "\\f"
+      | c when Char.code c < 32 ->
+          Buffer.add_string buf
+            (Printf.sprintf "\\u%04x" (Char.code c))
+      | c -> Buffer.add_char buf c)
+    s;
+  Buffer.add_char buf '"';
+  Buffer.contents buf
+let rec tc_render = function
+  | Message.Null -> "null"
+  | Message.Bool b -> string_of_bool b
+  | Message.Int n -> string_of_int n
+  | Message.Float f -> Printf.sprintf "%g" f
+  | Message.String s -> tc_json_escape s
+  | Message.Array items ->
+      "[" ^ String.concat "," (List.map tc_render items) ^ "]"
+  | Message.Object fields ->
+      "{" ^ String.concat ","
+        (List.map
+           (fun (k, v) -> tc_json_escape k ^ ":" ^ tc_render v)
+           fields) ^ "}"
+module Tool_cd_classify = struct
+(* cd / classify built-in tools (tool/plugin/{cd,classify}.ts).
+   cd registers only under the machines flag; classify only while
+   a decision model is available. Both are codemode:true, so they
+   join the execute catalog and surface directly only when execute
+   is denied. Execution needs host services (session cwd store /
+   decision generation), wired through Tool_loop context handlers;
+   this module owns names, descriptions, input validation and the
+   model-facing wording. *)
+
+module Cd = struct
+  let name = "cd"
+  let id = "opencode.tool.cd"
+
+  let description =
+    "Change this session's working directory. Plain paths resolve in the \
+     current working directory's environment; use `local:/path` (or `null` \
+     to reset to the session default) to return to the server host, \
+     `gpu:/work/app` for a paired computer, or `wrk_\xe2\x80\xa6:/workspace` \
+     for a sandbox. Takes effect from the next step (other tool calls in \
+     the same step keep the current working directory). Loads the new \
+     directory's AGENTS.md automatically; project .opencode/ plugins stay \
+     with the session's Location."
+
+  let path_description =
+    "Target directory: a path in the current working directory's \
+     environment (absolute, relative, or ~/…), an explicit computer path \
+     (`local:/path`, `gpu:/work/app`, `gpu:~/project`, or \
+     `wrk_…:/workspace`), or `null` to reset to the session's default \
+     directory."
+
+  let reset_content =
+    "Reset working directory to the session default from the next step."
+
+  let set_content formatted =
+    Printf.sprintf
+      "Working directory set to %s from the next step. Other tool calls in \
+       this step still use the previous working directory."
+      formatted
+
+  (* The host authorizer cd asks through: external_directory
+     with metadata {cd: true} (cd.ts authorizeExternal). *)
+  type authorize =
+    action:string ->
+    resources:string list ->
+    save:string list option ->
+    metadata:(string * Message.json) list ->
+    (unit, string) result
+
+  (* environment/path.ts typed: split prefix:rest only when the
+     prefix has 2+ chars and rest is not //...; a plain relative
+     directory whose name contains a colon (foo:bar, a:b, ./x:y)
+     stays local, a machine-like rooted prefix (gpu:/x, GPU:/x)
+     is a machine path, local:/x and local:~/x are this host. *)
+  type target =
+    | Local of string
+    | Machine of string * string
+    | Refused of string
+
+  let is_machine_name name =
+    let len = String.length name in
+    len >= 2 && len <= 63 && name <> "local"
+    && name.[0] >= 'a' && name.[0] <= 'z'
+    &&
+    let rec go i =
+      i >= len
+      || ((name.[i] >= 'a' && name.[i] <= 'z')
+          || (name.[i] >= '0' && name.[i] <= '9')
+          || name.[i] = '-')
+         && go (i + 1)
+    in
+    go 1
+
+  let is_workspace_id name =
+    String.length name > 4 && String.sub name 0 4 = "wrk_"
+
+  let classify text =
+    match String.index_opt text ':' with
+    | None -> Local text
+    | Some colon when colon <= 1 -> Local text
+    | Some colon ->
+        let prefix = String.sub text 0 colon in
+        let rest =
+          String.sub text (colon + 1) (String.length text - colon - 1)
+        in
+        if String.length rest >= 2 && String.sub rest 0 2 = "//" then
+          Local text
+        else if prefix = "local" || is_workspace_id prefix
+                || is_machine_name prefix
+        then
+          if rest <> "" && (rest.[0] = '/' || rest.[0] = '~') then
+            if prefix = "local" then Local rest
+            else Machine (prefix, rest)
+          else if prefix = "local" || is_workspace_id prefix then
+            (* Reserved prefixes are known environments: a
+               non-rooted rest is NotAbsolute, never local. *)
+            Refused
+              (Printf.sprintf
+                 "Machine paths are absolute or start with ~/: write %s:/\xe2\x80\xa6 or %s:~/\xe2\x80\xa6 (for a local folder with that name, start with ./)"
+                 prefix prefix)
+          else
+            (* An unknown machine name with a relative rest is a
+               plain local directory (typed: has() is false). *)
+            Local text
+        else
+          (* Machine-like typo prefix with a rooted rest is
+             refused so it never resolves locally. *)
+          let machine_like =
+            let len = String.length prefix in
+            len >= 2 && len <= 63
+            && ((prefix.[0] >= 'A' && prefix.[0] <= 'Z')
+                || (prefix.[0] >= 'a' && prefix.[0] <= 'z'))
+            &&
+            let rec go i =
+              i >= len
+              || ((prefix.[i] >= 'A' && prefix.[i] <= 'Z')
+                  || (prefix.[i] >= 'a' && prefix.[i] <= 'z')
+                  || (prefix.[i] >= '0' && prefix.[i] <= '9')
+                  || prefix.[i] = '.' || prefix.[i] = '_'
+                  || prefix.[i] = '-')
+                 && go (i + 1)
+            in
+            go 1
+          in
+          let rooted_rest =
+            rest <> ""
+            && (rest.[0] = '~'
+                || (rest.[0] = '/'
+                    && not
+                         (String.length rest >= 2
+                          && rest.[1] = '/')))
+          in
+          if machine_like && rooted_rest then
+            Refused (Printf.sprintf "No machine named \"%s\"." prefix)
+          else Local text
+
+  (* Input decode: { path: string | null } required. Issues are
+     (path, message) pairs for the shared invalid-arguments
+     wording; an empty path is the leaf's own failure. *)
+  let decode_issues (input : Message.json) :
+      (string option, (string * string) list) result =
+    match input with
+    | Message.Object fields -> (
+        match List.assoc_opt "path" fields with
+        | Some Message.Null -> Ok None
+        | Some (Message.String path) -> Ok (Some path)
+        | Some _ -> Error [ ("path", "Expected string | null") ]
+        | None -> Error [ ("path", "Missing key") ])
+    | _ -> Error [ ("root", "Expected an object") ]
+
+  let decode (input : Message.json) : (string option, string) result =
+    match decode_issues input with
+    | Error ((_, message) :: _) -> Error message
+    | Error [] -> Error "Expected an object"
+    | Ok (Some path) ->
+        let trimmed = String.trim path in
+        if trimmed = "" then
+          Error "Working directory path must not be empty."
+        else Ok (Some trimmed)
+    | Ok None -> Ok None
+
+  let not_exist trimmed =
+    Printf.sprintf "Working directory does not exist: %s" trimmed
+
+  let not_directory trimmed =
+    Printf.sprintf "Working directory is not a directory: %s" trimmed
+
+  let unable path =
+    Printf.sprintf "Unable to change working directory to %s"
+      (Option.value path ~default:"default")
+
+end
+
+module Classify = struct
+  let name = "classify"
+  let id = "opencode.tool.classify"
+
+  let description =
+    String.concat "\n"
+      [
+        "A fast classifier: labels content, answers yes/no and rates on a \
+         scale, with probabilities instead of text. It can't reason or \
+         write.";
+        "Use it instead of judging items yourself to label, filter or rate \
+         many of them, or for a calibrated yes/no.";
+        "\"predicate\": how likely a statement is true. \"choice\": one \
+         value from a fixed set. \"score\": ordered levels, lowest first.";
+        "Split vague judgments into small checkable ones and combine them \
+         in code: instead of \"Is this review negative?\", ask \"The \
+         reviewer asks for a refund.\", \"The reviewer mentions a defect.\" \
+         and score their tone.";
+        "Ask every question about one input in one call; run inputs in \
+         parallel.";
+      ]
+
+  let input_description = "The content to classify: text, parts, or one JSON object."
+  let questions_description = "Unique names; answers are keyed by name."
+
+  let model_description =
+    "Omit unless the user names a decision model (\"providerID/modelID\")."
+
+  let part_message =
+    "Expected { type: \"text\", text } or { type: \"json\", value }. To \
+     classify one object, pass it as input itself."
+
+  let question_message =
+    "Expected a question object, e.g. { type: \"predicate\", name: \"bug\", \
+     instructions: \"The text is a bug report.\" }"
+
+  (* Input decode (classify.ts Input): input string -> one text
+     part; array -> parts as-is (min 1); object -> itself if a part,
+     else one json part. questions min 1, each a predicate/choice/
+     score question; numeric choice values become strings. Returns
+     the normalized {input: parts, questions, model?} payload for
+     the decisions host. *)
+  let is_part = function
+    | Message.Object fields -> (
+        match List.assoc_opt "type" fields with
+        | Some (Message.String "text") ->
+            (match List.assoc_opt "text" fields with
+            | Some (Message.String _) -> true
+            | _ -> false)
+        | Some (Message.String "json") -> List.mem_assoc "value" fields
+        | _ -> false)
+    | _ -> false
+
+  let normalize_choice = function
+    | Message.Object fields as choice -> (
+        match List.assoc_opt "value" fields with
+        | Some (Message.Int n) ->
+            Message.Object
+              (List.map
+                 (fun (k, v) ->
+                   if k = "value" then (k, Message.String (string_of_int n))
+                   else (k, v))
+                 fields)
+        | Some (Message.Float f) ->
+            Message.Object
+              (List.map
+                 (fun (k, v) ->
+                   if k = "value" then
+                     (k,
+                      Message.String
+                        (if Float.is_integer f && Float.abs f < 1e21 then
+                           Printf.sprintf "%.0f" f
+                         else if Float.abs f >= 0.000001 && Float.abs f < 1e21
+                         then
+                           let text = Printf.sprintf "%.15g" f in
+                           text
+                         else Printf.sprintf "%g" f))
+                   else (k, v))
+                 fields)
+        | _ -> choice)
+    | other -> other
+
+  let valid_question = function
+    | Message.Object fields -> (
+        let str key =
+          match List.assoc_opt key fields with
+          | Some (Message.String _) -> true
+          | _ -> false
+        in
+        match List.assoc_opt "type" fields with
+        | Some (Message.String "predicate") ->
+            str "name" && str "instructions"
+            &&
+            (match List.assoc_opt "criteria" fields with
+             | None -> true
+             | Some (Message.Object criteria) ->
+                 List.for_all
+                   (fun key ->
+                     match List.assoc_opt key criteria with
+                     | None | Some (Message.String _) -> true
+                     | Some _ -> false)
+                   [ "true"; "false" ]
+             | Some _ -> false)
+        | Some (Message.String "choice") ->
+            str "name" && str "instructions"
+            &&
+            (match List.assoc_opt "choices" fields with
+            | Some (Message.Array (_ :: _ as choices)) ->
+                List.for_all
+                  (function
+                    | Message.Object choice -> (
+                        (match List.assoc_opt "description" choice with
+                         | None | Some (Message.String _) -> true
+                         | Some _ -> false)
+                        &&
+                        match List.assoc_opt "value" choice with
+                        | Some
+                            (Message.String _ | Message.Bool _ | Message.Int _)
+                          ->
+                            true
+                        | Some (Message.Float f) -> Float.is_finite f
+                        | _ -> false)
+                    | _ -> false)
+                  choices
+            | _ -> false)
+        | Some (Message.String "score") ->
+            str "name" && str "instructions"
+            &&
+            (match List.assoc_opt "levels" fields with
+            | Some (Message.Array (_ :: _ as levels)) ->
+                List.for_all
+                  (function
+                    | Message.Object level -> (
+                        (match List.assoc_opt "description" level with
+                         | None | Some (Message.String _) -> true
+                         | Some _ -> false)
+                        &&
+                        match List.assoc_opt "label" level with
+                        | Some (Message.String _) -> true
+                        | _ -> false)
+                    | _ -> false)
+                  levels
+            | _ -> false)
+        | _ -> false)
+    | _ -> false
+
+  (* Decoded questions keep only their schema fields (Effect
+     Struct strips the rest); numeric choice values stringify. *)
+  let normalize_question = function
+    | Message.Object fields as q -> (
+        let keep names =
+          List.filter_map
+            (fun name ->
+              Option.map (fun value -> (name, value))
+                (List.assoc_opt name fields))
+            names
+        in
+        match List.assoc_opt "type" fields with
+        | Some (Message.String "predicate") ->
+            Message.Object (keep [ "type"; "name"; "instructions"; "criteria" ])
+        | Some (Message.String "choice") ->
+            Message.Object
+              (List.map
+                 (fun (k, v) ->
+                   match (k, v) with
+                   | "choices", Message.Array choices ->
+                       ( k,
+                         Message.Array
+                           (List.map
+                              (fun choice ->
+                                match normalize_choice choice with
+                                | Message.Object choice_fields ->
+                                    Message.Object
+                                      (List.filter
+                                         (fun (name, _) ->
+                                           name = "value"
+                                           || name = "description")
+                                         choice_fields)
+                                | other -> other)
+                              choices) )
+                   | _ -> (k, v))
+                 (keep [ "type"; "name"; "instructions"; "choices" ]))
+        | Some (Message.String "score") ->
+            Message.Object
+              (List.map
+                 (fun (k, v) ->
+                   match (k, v) with
+                   | "levels", Message.Array levels ->
+                       ( k,
+                         Message.Array
+                           (List.map
+                              (function
+                                | Message.Object level_fields ->
+                                    Message.Object
+                                      (List.filter
+                                         (fun (name, _) ->
+                                           name = "label"
+                                           || name = "description")
+                                         level_fields)
+                                | other -> other)
+                              levels) )
+                   | _ -> (k, v))
+                 (keep [ "type"; "name"; "instructions"; "levels" ]))
+        | _ -> q)
+    | other -> other
+
+  let normalize_part = function
+    | Message.Object fields -> (
+        match List.assoc_opt "type" fields with
+        | Some (Message.String "text") ->
+            Message.Object
+              [
+                ("type", Message.String "text");
+                ( "text",
+                  Option.value (List.assoc_opt "text" fields)
+                    ~default:(Message.String "") );
+              ]
+        | Some (Message.String "json") ->
+            Message.Object
+              [
+                ("type", Message.String "json");
+                ( "value",
+                  Option.value (List.assoc_opt "value" fields)
+                    ~default:Message.Null );
+              ]
+        | _ -> Message.Object fields)
+    | other -> other
+
+  let decode_issues (input : Message.json) :
+      (Message.json, (string * string) list) result =
+    match input with
+    | Message.Object fields -> (
+        let parts =
+          match List.assoc_opt "input" fields with
+          | Some (Message.String text) ->
+              Ok
+                [
+                  Message.Object
+                    [
+                      ("type", Message.String "text");
+                      ("text", Message.String text);
+                    ];
+                ]
+          | Some (Message.Array []) -> Error [ ("input", part_message) ]
+          | Some (Message.Array items) ->
+              if List.for_all is_part items then
+                Ok (List.map normalize_part items)
+              else Error [ ("input", part_message) ]
+          | Some (Message.Object _ as obj) ->
+              Ok
+                [
+                  (if is_part obj then normalize_part obj
+                   else
+                     Message.Object
+                       [ ("type", Message.String "json"); ("value", obj) ]);
+                ]
+          | Some _ -> Error [ ("input", part_message) ]
+          | None -> Error [ ("input", "Missing key") ]
+        in
+        match parts with
+        | Error _ as e -> e
+        | Ok parts -> (
+            let model_issue =
+              match List.assoc_opt "model" fields with
+              | Some (Message.String _) | None -> []
+              | Some _ -> [ ("model", "Expected string") ]
+            in
+            match List.assoc_opt "questions" fields with
+            | Some (Message.Array (_ :: _ as questions)) ->
+                let question_issues =
+                  if List.for_all valid_question questions then []
+                  else [ ("questions", question_message) ]
+                in
+                (match question_issues @ model_issue with
+                 | _ :: _ as issues -> Error issues
+                 | [] ->
+                     Ok
+                       (Message.Object
+                          ([
+                             ("input", Message.Array parts);
+                             ( "questions",
+                               Message.Array
+                                 (List.map normalize_question questions) );
+                           ]
+                          @
+                          match List.assoc_opt "model" fields with
+                          | Some (Message.String _ as model) ->
+                              [ ("model", model) ]
+                          | _ -> [])))
+            | Some _ -> Error ([ ("questions", question_message) ] @ model_issue)
+            | None -> Error ([ ("questions", "Missing key") ] @ model_issue)))
+    | _ -> Error [ ("root", "Expected an object") ]
+
+  let decode input =
+    match decode_issues input with
+    | Ok _ as ok -> ok
+    | Error ((path, "Missing key") :: _) ->
+        Error ("Missing required field: " ^ path)
+    | Error ((_, message) :: _) -> Error message
+    | Error [] -> Error question_message
+
+  (* Model resolution wording (classify.ts resolveModel). *)
+  let no_model = "No decision model is available."
+
+  let invalid_model input =
+    Printf.sprintf "Invalid model \"%s\". Use \"providerID/modelID\"." input
+
+  let unavailable_model provider id =
+    Printf.sprintf
+      "Model \"%s/%s\" is not an available decision model. Use the models \
+       tool with type: \"decision\" to see what is available."
+      provider id
+
+  let unable = "Unable to classify"
+
+  (* One line per answer (classify.ts line): close options only. *)
+  let p value =
+    let rounded = Float.round (value *. 100.) /. 100. in
+    if rounded = Float.round rounded then
+      string_of_int (int_of_float rounded)
+    else
+      let s = Printf.sprintf "%.2f" rounded in
+      if String.ends_with ~suffix:"0" s then
+        String.sub s 0 (String.length s - 1)
+      else s
+
+  let num = function
+    | Message.Int n -> float_of_int n
+    | Message.Float f -> f
+    | _ -> 0.
+
+  let label_of = function
+    | Message.String s -> s
+    | Message.Bool b -> string_of_bool b
+    | Message.Int n -> string_of_int n
+    | Message.Float f -> Printf.sprintf "%g" f
+    | _ -> ""
+
+  let line (answer : Message.json) : string =
+    match answer with
+    | Message.Object fields ->
+        let str key =
+          match List.assoc_opt key fields with
+          | Some (Message.String s) -> s
+          | _ -> ""
+        in
+        let name = str "name" in
+        (match str "type" with
+        | "error" ->
+            Printf.sprintf "%s: error %s%s" name (str "reason")
+              (match List.assoc_opt "message" fields with
+              | Some (Message.String message) -> ": " ^ message
+              | _ -> "")
+        | "predicate" ->
+            let probability = num (Option.value (List.assoc_opt "probability" fields) ~default:(Message.Float 0.)) in
+            Printf.sprintf "%s: %s %s" name
+              (string_of_bool (probability >= 0.5))
+              (p (Float.max probability (1. -. probability)))
+        | kind ->
+            let options =
+              match List.assoc_opt "probabilities" fields with
+              | Some (Message.Array items) ->
+                  List.map
+                    (fun item ->
+                      match item with
+                      | Message.Object f ->
+                          let label =
+                            match List.assoc_opt "label" f with
+                            | Some label -> label_of label
+                            | None ->
+                                label_of
+                                  (Option.value (List.assoc_opt "value" f)
+                                     ~default:Message.Null)
+                          in
+                          ( label,
+                            num
+                              (Option.value
+                                 (List.assoc_opt "probability" f)
+                                 ~default:(Message.Float 0.)) )
+                      | _ -> ("", 0.))
+                    items
+              | _ -> []
+            in
+            let top_label, top_probability =
+              match options with
+              | [] ->
+                  ( label_of
+                      (Option.value
+                         (List.assoc_opt
+                            (if kind = "choice" then "choice" else "score")
+                            fields)
+                         ~default:Message.Null),
+                    num
+                      (Option.value (List.assoc_opt "confidence" fields)
+                         ~default:(Message.Float 0.)) )
+              | first :: rest ->
+                  List.fold_left
+                    (fun best option ->
+                      if snd option > snd best then option else best)
+                    first rest
+            in
+            let close =
+              options
+              |> List.filter (fun option ->
+                     option <> (top_label, top_probability)
+                     && snd option >= 0.1)
+              |> List.sort (fun a b -> Float.compare (snd b) (snd a))
+              |> List.map (fun (label, probability) ->
+                     Printf.sprintf "%s %s" label (p probability))
+            in
+            Printf.sprintf "%s: %s %s%s" name top_label (p top_probability)
+              (if close = [] then ""
+               else " (" ^ String.concat ", " close ^ ")"))
+    | _ -> ""
+
+  (* Structured output: answers keyed by name, name dropped. *)
+  let output_of_answers answers =
+    Message.Object
+      (List.filter_map
+         (function
+           | Message.Object fields -> (
+               match List.assoc_opt "name" fields with
+               | Some (Message.String name) ->
+                   Some
+                     ( name,
+                       Message.Object
+                         (List.filter (fun (k, _) -> k <> "name") fields) )
+               | _ -> None)
+           | _ -> None)
+         answers)
+end
+
+end
+let tc_classify text =
+  match Tool_cd_classify.Cd.classify text with
+  | Tool_cd_classify.Cd.Local p -> "local:" ^ esc p
+  | Tool_cd_classify.Cd.Machine (m, p) ->
+      "machine:" ^ m ^ ":" ^ esc p
+  | Tool_cd_classify.Cd.Refused msg -> "refused:" ^ esc msg
+let tc_cd_issues text =
+  match Tool_cd_classify.Cd.decode_issues (tc_parse text) with
+  | Ok None -> "ok:none"
+  | Ok (Some p) -> "ok:some:" ^ esc p
+  | Error issues ->
+      "err:" ^ String.concat "|"
+        (List.map (fun (p, m) -> p ^ "=" ^ m) issues)
+let tc_cd_decode text =
+  match Tool_cd_classify.Cd.decode (tc_parse text) with
+  | Ok None -> "ok:none"
+  | Ok (Some p) -> "ok:some:" ^ esc p
+  | Error msg -> "err:" ^ msg
+let tc_cl_issues text =
+  match Tool_cd_classify.Classify.decode_issues (tc_parse text) with
+  | Ok json -> "ok:" ^ tc_render json
+  | Error issues ->
+      "err:" ^ String.concat "|"
+        (List.map (fun (p, m) -> p ^ "=" ^ m) issues)
+let tc_cl_decode text =
+  match Tool_cd_classify.Classify.decode (tc_parse text) with
+  | Ok json -> "ok:" ^ tc_render json
+  | Error msg -> "err:" ^ msg
+let tc_line text =
+  Tool_cd_classify.Classify.line (tc_parse text)
+let tc_output text =
+  match tc_parse text with
+  | Message.Array answers ->
+      tc_render (Tool_cd_classify.Classify.output_of_answers answers)
+  | _ -> "bad"
+let tc_const = function
+  | 0 -> Tool_cd_classify.Cd.name
+  | 1 -> Tool_cd_classify.Cd.id
+  | 2 -> Printf.sprintf "%d|%s" (String.length Tool_cd_classify.Cd.description) (px_sha256_hex Tool_cd_classify.Cd.description)
+  | 3 -> Printf.sprintf "%d|%s" (String.length Tool_cd_classify.Cd.path_description) (px_sha256_hex Tool_cd_classify.Cd.path_description)
+  | 4 -> Tool_cd_classify.Cd.reset_content
+  | 5 -> Tool_cd_classify.Classify.name
+  | 6 -> Tool_cd_classify.Classify.id
+  | 7 -> Printf.sprintf "%d|%s" (String.length Tool_cd_classify.Classify.description) (px_sha256_hex Tool_cd_classify.Classify.description)
+  | 8 -> Tool_cd_classify.Classify.input_description
+  | 9 -> Tool_cd_classify.Classify.questions_description
+  | 10 -> Tool_cd_classify.Classify.model_description
+  | 11 -> Tool_cd_classify.Classify.no_model
+  | _ -> Tool_cd_classify.Classify.unable
+
+let () =
+  line "sha.empty" (px_sha256_hex "");
+  line "sha.abc" (px_sha256_hex "abc");
+  line "sha.long" (px_sha256_hex "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  line "sha.binary" (px_sha256_hex "hello world");
+  line "px.install_fresh" (px_scenario "I:linux:0:root:tool:1.2:sha-hello:hello;E");
+  line "px.install_reuse" (px_scenario "I:linux:0:root:tool:1.2:sha-hello:hello;I:linux:0:root:tool:1.2:sha-hello:!should-not-read;E");
+  line "px.install_win32" (px_scenario "I:win32:0:root:tool:2.0:sha-hello:hello;E");
+  line "px.install_embedded_mismatch" (px_scenario "I:linux:0:root:tool:1.2:sha-hello:other");
+  line "px.install_read_error" (px_scenario "I:linux:0:root:tool:1.2:sha-hello:!disk gone");
+  line "px.install_short_sha" (px_scenario "I:linux:0:root:tool:1.2:abc:hello");
+  line "px.install_cached_bad" (px_scenario "D:root;D:root/1.2-2cf24dba5fb0a30e;F:root/1.2-2cf24dba5fb0a30e/tool:stale;I:linux:0:root:tool:1.2:sha-hello:hello;E");
+  line "px.install_replace_invalid" (px_scenario "D:root;D:root/1.2-2cf24dba5fb0a30e;F:root/1.2-2cf24dba5fb0a30e/tool:stale;I:linux:1:root:tool:1.2:sha-hello:hello;E");
+  line "px.install_cached_link" (px_scenario "D:root;D:root/1.2-2cf24dba5fb0a30e;L:root/1.2-2cf24dba5fb0a30e/tool;I:linux:0:root:tool:1.2:sha-hello:hello");
+  line "px.install_root_file" (px_scenario "F:root:data;I:linux:0:root:tool:1.2:sha-hello:hello");
+  line "px.install_root_other_uid" (px_scenario "D:root:9999;I:linux:0:root:tool:1.2:sha-hello:hello;E");
+  line "px.install_nested_root" (px_scenario "I:linux:0:a/b/c:tool:1.2:sha-hello:hello;E");
+  line "px.install_counter" (px_scenario "I:linux:0:root:tool:1.2:sha-hello:hello;I:linux:0:root:tool:1.3:sha-world:world;E");
+  line "px.private_dir_basic" (px_scenario "G:priv:tool;E");
+  line "px.private_dir_existing" (px_scenario "D:priv;G:priv:tool");
+  line "px.private_dir_file" (px_scenario "F:priv:data;G:priv:tool;E");
+  line "px.private_dir_link" (px_scenario "L:priv;G:priv:tool");
+  line "px.private_dir_other_uid" (px_scenario "D:priv:9999;G:priv:tool;E");
+  line "px.private_dir_nested" (px_scenario "G:a/b/c:tool;E");
+  line "px.private_dir_under_file" (px_scenario "F:a:data;G:a/b:tool;E");
+  line "px.mkdir_p_basic" (px_scenario "M:x/y/z;E");
+  line "px.mkdir_p_existing_file" (px_scenario "F:x:data;M:x");
+  line "px.mkdir_p_under_file" (px_scenario "F:x:data;M:x/y;E");
+  line "px.validate_ok" (px_scenario "F:tool:hello;V:tool:sha-hello:tool;E");
+  line "px.validate_missing" (px_scenario "V:tool:sha-hello:tool");
+  line "px.validate_dir" (px_scenario "D:tool;V:tool:sha-hello:tool;E");
+  line "px.validate_link" (px_scenario "L:tool;V:tool:sha-hello:tool");
+  line "px.validate_other" (px_scenario "O:tool;V:tool:sha-hello:tool");
+  line "px.validate_other_uid" (px_scenario "F:tool:hello:9999;V:tool:sha-hello:tool;E");
+  line "px.validate_mismatch" (px_scenario "F:tool:stale;V:tool:sha-hello:tool;E");
+  line "px.validate_under_file" (px_scenario "F:a:data;V:a/tool:sha-hello:tool");
+  line "px.present_ok" (px_scenario "F:tool:hello;P:tool:sha-hello:tool");
+  line "px.present_missing" (px_scenario "P:tool:sha-hello:tool");
+  line "px.present_mismatch" (px_scenario "F:tool:stale;P:tool:sha-hello:tool;E");
+  line "px.present_dir" (px_scenario "D:tool;P:tool:sha-hello:tool;E");
+  line "px.write_basic" (px_scenario "D:dir;W:dir:dir/tool:tool:hello:sha-hello;E");
+  line "px.write_replace" (px_scenario "D:dir;F:dir/tool:stale;W:dir:dir/tool:tool:hello:sha-hello;E");
+  line "px.write_temp_exists" (px_scenario "D:dir;F:dir/tool.4242.1-12345.tmp:junk;W:dir:dir/tool:tool:hello:sha-hello;E");
+  line "px.write_missing_dir" (px_scenario "W:dir:dir/tool:tool:hello:sha-hello");
+  line "px.write_rename_fail" (px_scenario "D:dir;R:1;W:dir:dir/tool:tool:hello:sha-hello;E");
+  line "px.write_rename_fail_cached" (px_scenario "D:dir;F:dir/tool:hello;R:1;W:dir:dir/tool:tool:hello:sha-hello;E");
+  line "px.write_bad_expected" (px_scenario "D:dir;W:dir:dir/tool:tool:hello:sha-other;E");
+  line "px.state_empty" (px_scenario "E");
+  line "px.install_version_sha16" (px_scenario "I:linux:0:root:tool:v9:sha-hello:hello;E");
+  b "shc.transient_transport" (Shared_cache.transient (shc_failure_of "transport"));
+  b "shc.transient_timeout" (Shared_cache.transient (shc_failure_of "timeout"));
+  b "shc.transient_status408" (Shared_cache.transient (shc_failure_of "status408"));
+  b "shc.transient_status429" (Shared_cache.transient (shc_failure_of "status429"));
+  b "shc.transient_status500" (Shared_cache.transient (shc_failure_of "status500"));
+  b "shc.transient_status502" (Shared_cache.transient (shc_failure_of "status502"));
+  b "shc.transient_status503" (Shared_cache.transient (shc_failure_of "status503"));
+  b "shc.transient_status504" (Shared_cache.transient (shc_failure_of "status504"));
+  b "shc.transient_status404" (Shared_cache.transient (shc_failure_of "status404"));
+  b "shc.transient_status200" (Shared_cache.transient (shc_failure_of "status200"));
+  b "shc.transient_invalid" (Shared_cache.transient (shc_failure_of "invalid"));
+  b "shc.transient_message_boom" (Shared_cache.transient (shc_failure_of "message-boom"));
+  b "shc.transient_number_500" (Shared_cache.transient (shc_failure_of "number-500"));
+  line "shc.fingerprint_empty" (Shared_cache.fingerprint "");
+  line "shc.fingerprint_key" (Shared_cache.fingerprint "sk-secret");
+  line "shc.fingerprint_long" (Shared_cache.fingerprint "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx");
+  line "shc.consts" (Printf.sprintf "%d|%d" Shared_cache.interval_ms Shared_cache.unread_ms);
+  line "shc.vclock" (shc_vclock ());
+  line "shc.basic_fresh" (shc_scenario "Q:S-one,S-two;G:k:0:0:0:0;G:k:0:0:0:0");
+  line "shc.force_reload" (shc_scenario "Q:S-one,S-two;G:k:0:0:0:0;G:k:0:1:0:0");
+  line "shc.interval_expiry" (shc_scenario "Q:S-one,S-two;G:k:1000:0:0:0;T:999;G:k:1000:0:0:0;T:1;G:k:1000:0:0:0");
+  line "shc.failure_stored" (shc_scenario "Q:F-status404,S-two;G:k:0:0:0:0;G:k:0:0:0:0");
+  line "shc.keep_failure" (shc_scenario "Q:S-one,F-status500,S-three;G:k:0:0:0:0;G:k:0:1:0:0;G:k:0:0:0:0");
+  line "shc.keep_none" (shc_scenario "Q:S-one,F-status500;G:k:0:0:1:0;G:k:0:1:1:0;G:k:0:0:1:0");
+  line "shc.keep_status500_only_hit" (shc_scenario "Q:S-one,F-status500;G:k:0:0:2:0;G:k:0:1:2:0");
+  line "shc.keep_status500_only_miss" (shc_scenario "Q:S-one,F-status404;G:k:0:0:2:0;G:k:0:1:2:0");
+  line "shc.retry_then_success" (shc_scenario "Q:F-transport,F-timeout,S-ok;G:k:0:0:0:1");
+  line "shc.retry_exhausted" (shc_scenario "Q:F-status503,F-status503,F-status503,F-status503;G:k:0:0:0:1;G:k:0:0:0:1");
+  line "shc.retry_nontransient" (shc_scenario "Q:F-status404,S-two;G:k:0:0:0:1");
+  line "shc.retry_default_off" (shc_scenario "Q:F-transport,S-two;G:k:0:0:0:0");
+  line "shc.interrupt_unstored" (shc_scenario "Q:I,S-two;G:k:0:0:0:0;G:k:0:0:0:0");
+  line "shc.die_unstored" (shc_scenario "Q:D-boom,S-two;G:k:0:0:0:0;G:k:0:0:0:0");
+  line "shc.die_keeps_last" (shc_scenario "Q:S-one,D-boom;G:k:0:0:0:0;G:k:0:1:0:0;G:k:0:0:0:0");
+  line "shc.interrupt_keeps_last" (shc_scenario "Q:S-one,I;G:k:0:0:0:0;G:k:0:1:0:0;G:k:0:0:0:0");
+  line "shc.failure_after_failure_keep" (shc_scenario "Q:F-status404,F-status500;G:k:0:0:0:0;G:k:0:1:0:0");
+  line "shc.two_keys" (shc_scenario "Q:S-a,S-b;G:k1:0:0:0:0;G:k2:0:0:0:0;G:k1:0:0:0:0");
+  line "shc.unread_drop" (shc_scenario "Q:S-one,S-two,S-three;G:k:0:0:0:0;T:86400001;G:other:0:0:0:0;G:k:0:0:0:0");
+  line "shc.unread_not_yet" (shc_scenario "Q:S-one,S-two;G:k:0:0:0:0;T:86400000;G:other:0:0:0:0");
+  line "shc.unread_extended_by_interval" (shc_scenario "Q:S-one,S-two,S-three;G:k:100000000:0:0:0;T:150000000;G:other:0:0:0:0;G:k:100000000:0:0:0");
+  line "shc.read_refresh_prevents_drop" (shc_scenario "Q:S-one,S-two,S-three;G:k:0:0:0:0;T:80000000;G:k:0:1:0:0;T:80000000;G:other:0:0:0:0");
+  line "shc.join_wait" (shc_scenario "Q:S-seed,W5000-S-one;G:seed:0:0:0:0;J:k:0:0:0:0");
+  line "shc.join_immediate" (shc_scenario "Q:S-one;J:k:0:0:0:0");
+  line "shc.join_retry" (shc_scenario "Q:F-transport,S-ok;J:k:0:0:0:1");
+  line "shc.load_wait_fresh_clock" (shc_scenario "Q:W2000-S-one,S-two;G:k:1000:0:0:0;G:k:1000:0:0:0");
+  line "shc.force_after_expiry" (shc_scenario "Q:S-one,S-two;G:k:1000:0:0:0;T:5000;G:k:1000:1:0:0");
+  line "tc.const_0" (tc_const 0);
+  line "tc.const_1" (tc_const 1);
+  line "tc.const_2" (tc_const 2);
+  line "tc.const_3" (tc_const 3);
+  line "tc.const_4" (tc_const 4);
+  line "tc.const_5" (tc_const 5);
+  line "tc.const_6" (tc_const 6);
+  line "tc.const_7" (tc_const 7);
+  line "tc.const_8" (tc_const 8);
+  line "tc.const_9" (tc_const 9);
+  line "tc.const_10" (tc_const 10);
+  line "tc.const_11" (tc_const 11);
+  line "tc.cd_classify_plain" (tc_classify "/home/user/project");
+  line "tc.cd_classify_relative" (tc_classify "src/lib");
+  line "tc.cd_classify_dot_relative" (tc_classify "./foo:bar");
+  line "tc.cd_classify_colon_short" (tc_classify "a:b");
+  line "tc.cd_classify_colon_two" (tc_classify "ab:cd");
+  line "tc.cd_classify_url" (tc_classify "https://example.com/x");
+  line "tc.cd_classify_local_abs" (tc_classify "local:/srv/app");
+  line "tc.cd_classify_local_tilde" (tc_classify "local:~/app");
+  line "tc.cd_classify_local_relative" (tc_classify "local:rel/path");
+  line "tc.cd_classify_local_empty_rest" (tc_classify "local:");
+  line "tc.cd_classify_machine_abs" (tc_classify "gpu:/work/app");
+  line "tc.cd_classify_machine_tilde" (tc_classify "gpu:~/project");
+  line "tc.cd_classify_machine_relative" (tc_classify "gpu:rel");
+  line "tc.cd_classify_machine_upper" (tc_classify "GPU:/work");
+  line "tc.cd_classify_machine_dash" (tc_classify "my-box:/work");
+  line "tc.cd_classify_machine_digit_start" (tc_classify "2gpu:/work");
+  line "tc.cd_classify_workspace_abs" (tc_classify "wrk_abc123:/workspace");
+  line "tc.cd_classify_workspace_tilde" (tc_classify "wrk_abc:~/ws");
+  line "tc.cd_classify_workspace_relative" (tc_classify "wrk_abc:rel");
+  line "tc.cd_classify_workspace_short" (tc_classify "wrk_:/ws");
+  line "tc.cd_classify_typo_underscore" (tc_classify "my_box:/work");
+  line "tc.cd_classify_typo_dot" (tc_classify "my.box:/work");
+  line "tc.cd_classify_typo_relative" (tc_classify "MyBox:rel");
+  line "tc.cd_classify_double_slash" (tc_classify "gpu://host/path");
+  line "tc.cd_classify_tilde_only" (tc_classify "gpu:~");
+  line "tc.cd_classify_root_only" (tc_classify "gpu:/");
+  line "tc.cd_classify_empty" (tc_classify "");
+  line "tc.cd_classify_colon_only" (tc_classify ":");
+  line "tc.cd_classify_long_machine" (tc_classify "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:/work");
+  line "tc.cd_classify_max_machine" (tc_classify "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:/work");
+  b "tc.machine_name_gpu" (Tool_cd_classify.Cd.is_machine_name "gpu");
+  b "tc.machine_name_local" (Tool_cd_classify.Cd.is_machine_name "local");
+  b "tc.machine_name_one_char" (Tool_cd_classify.Cd.is_machine_name "g");
+  b "tc.machine_name_upper" (Tool_cd_classify.Cd.is_machine_name "GPU");
+  b "tc.machine_name_dash_start" (Tool_cd_classify.Cd.is_machine_name "-gpu");
+  b "tc.machine_name_digit" (Tool_cd_classify.Cd.is_machine_name "g2");
+  b "tc.machine_name_underscore" (Tool_cd_classify.Cd.is_machine_name "g_pu");
+  b "tc.workspace_id_wrk" (Tool_cd_classify.Cd.is_workspace_id "wrk_abc");
+  b "tc.workspace_id_short" (Tool_cd_classify.Cd.is_workspace_id "wrk_");
+  b "tc.workspace_id_other" (Tool_cd_classify.Cd.is_workspace_id "gpu");
+  line "tc.cd_issues_null_path" (tc_cd_issues "{\"path\":null}");
+  line "tc.cd_issues_string_path" (tc_cd_issues "{\"path\":\"/srv/app\"}");
+  line "tc.cd_issues_missing" (tc_cd_issues "{}");
+  line "tc.cd_issues_number" (tc_cd_issues "{\"path\":42}");
+  line "tc.cd_issues_bool" (tc_cd_issues "{\"path\":true}");
+  line "tc.cd_issues_array_root" (tc_cd_issues "[]");
+  line "tc.cd_issues_string_root" (tc_cd_issues "\"x\"");
+  line "tc.cd_issues_extra_fields" (tc_cd_issues "{\"path\":\"/a\",\"extra\":1}");
+  line "tc.cd_decode_null_path" (tc_cd_decode "{\"path\":null}");
+  line "tc.cd_decode_trimmed" (tc_cd_decode "{\"path\":\"  /srv/app  \"}");
+  line "tc.cd_decode_empty" (tc_cd_decode "{\"path\":\"\"}");
+  line "tc.cd_decode_spaces" (tc_cd_decode "{\"path\":\"   \"}");
+  line "tc.cd_decode_tab_newline" (tc_cd_decode "{\"path\":\"\\t/a\\n\"}");
+  line "tc.cd_decode_missing" (tc_cd_decode "{}");
+  line "tc.cd_decode_number" (tc_cd_decode "{\"path\":42}");
+  line "tc.cd_wording" (Tool_cd_classify.Cd.set_content "gpu:/work" ^ "|" ^ Tool_cd_classify.Cd.not_exist "/no" ^ "|" ^ Tool_cd_classify.Cd.not_directory "/f" ^ "|" ^ Tool_cd_classify.Cd.unable (Some "/x") ^ "|" ^ Tool_cd_classify.Cd.unable None);
+  line "tc.cl_wording" (Tool_cd_classify.Classify.invalid_model "foo" ^ "|" ^ Tool_cd_classify.Classify.unavailable_model "prov" "mod");
+  line "tc.cl_issues_text_input" (tc_cl_issues "{\"input\":\"hello\",\"questions\":[{\"type\":\"predicate\",\"name\":\"bug\",\"instructions\":\"Is bug.\"}]}");
+  line "tc.cl_issues_parts_input" (tc_cl_issues "{\"input\":[{\"type\":\"text\",\"text\":\"a\",\"extra\":1},{\"type\":\"json\",\"value\":{\"x\":1}}],\"questions\":[{\"type\":\"predicate\",\"name\":\"bug\",\"instructions\":\"Is bug.\"}]}");
+  line "tc.cl_issues_object_input" (tc_cl_issues "{\"input\":{\"doc\":true},\"questions\":[{\"type\":\"predicate\",\"name\":\"bug\",\"instructions\":\"Is bug.\"}]}");
+  line "tc.cl_issues_part_object_input" (tc_cl_issues "{\"input\":{\"type\":\"text\",\"text\":\"solo\"},\"questions\":[{\"type\":\"predicate\",\"name\":\"bug\",\"instructions\":\"Is bug.\"}]}");
+  line "tc.cl_issues_json_part_object_input" (tc_cl_issues "{\"input\":{\"type\":\"json\",\"value\":[1,2]},\"questions\":[{\"type\":\"predicate\",\"name\":\"bug\",\"instructions\":\"Is bug.\"}]}");
+  line "tc.cl_issues_choice_normalize" (tc_cl_issues "{\"input\":\"x\",\"questions\":[{\"type\":\"choice\",\"name\":\"tone\",\"instructions\":\"Tone?\",\"choices\":[{\"value\":\"pos\"},{\"value\":42},{\"value\":1.5,\"description\":\"half\"}]}]}");
+  line "tc.cl_issues_score_normalize" (tc_cl_issues "{\"input\":\"x\",\"questions\":[{\"type\":\"score\",\"name\":\"sev\",\"instructions\":\"Sev?\",\"levels\":[{\"label\":\"low\"},{\"label\":\"high\",\"description\":\"bad\"}]}]}");
+  line "tc.cl_issues_predicate_criteria" (tc_cl_issues "{\"input\":\"x\",\"questions\":[{\"type\":\"predicate\",\"name\":\"b\",\"instructions\":\"i\",\"criteria\":{\"true\":\"yes\",\"false\":\"no\",\"extra\":\"drop?\"},\"junk\":1}]}");
+  line "tc.cl_issues_model_present" (tc_cl_issues "{\"input\":\"x\",\"questions\":[{\"type\":\"predicate\",\"name\":\"bug\",\"instructions\":\"Is bug.\"}],\"model\":\"prov/mod\"}");
+  line "tc.cl_issues_model_bad" (tc_cl_issues "{\"input\":\"x\",\"questions\":[{\"type\":\"predicate\",\"name\":\"bug\",\"instructions\":\"Is bug.\"}],\"model\":42}");
+  line "tc.cl_issues_missing_input" (tc_cl_issues "{\"questions\":[{\"type\":\"predicate\",\"name\":\"bug\",\"instructions\":\"Is bug.\"}]}");
+  line "tc.cl_issues_missing_questions" (tc_cl_issues "{\"input\":\"x\"}");
+  line "tc.cl_issues_empty_parts" (tc_cl_issues "{\"input\":[],\"questions\":[{\"type\":\"predicate\",\"name\":\"bug\",\"instructions\":\"Is bug.\"}]}");
+  line "tc.cl_issues_bad_part" (tc_cl_issues "{\"input\":[{\"type\":\"image\"}],\"questions\":[{\"type\":\"predicate\",\"name\":\"bug\",\"instructions\":\"Is bug.\"}]}");
+  line "tc.cl_issues_number_input" (tc_cl_issues "{\"input\":42,\"questions\":[{\"type\":\"predicate\",\"name\":\"bug\",\"instructions\":\"Is bug.\"}]}");
+  line "tc.cl_issues_empty_questions" (tc_cl_issues "{\"input\":\"x\",\"questions\":[]}");
+  line "tc.cl_issues_bad_question" (tc_cl_issues "{\"input\":\"x\",\"questions\":[{\"type\":\"predicate\"}]}");
+  line "tc.cl_issues_bad_question_and_model" (tc_cl_issues "{\"input\":\"x\",\"questions\":[{\"type\":\"nope\"}],\"model\":42}");
+  line "tc.cl_issues_missing_questions_bad_model" (tc_cl_issues "{\"input\":\"x\",\"model\":42}");
+  line "tc.cl_issues_choice_float_int" (tc_cl_issues "{\"input\":\"x\",\"questions\":[{\"type\":\"choice\",\"name\":\"c\",\"instructions\":\"i\",\"choices\":[{\"value\":2.0},{\"value\":100000000000000000000.0},{\"value\":0.000001},{\"value\":0.0000001},{\"value\":-3.25},{\"value\":true}]}]}");
+  line "tc.cl_issues_choice_bad_value" (tc_cl_issues "{\"input\":\"x\",\"questions\":[{\"type\":\"choice\",\"name\":\"c\",\"instructions\":\"i\",\"choices\":[{\"value\":null}]}]}");
+  line "tc.cl_issues_choice_empty" (tc_cl_issues "{\"input\":\"x\",\"questions\":[{\"type\":\"choice\",\"name\":\"c\",\"instructions\":\"i\",\"choices\":[]}]}");
+  line "tc.cl_issues_score_bad_label" (tc_cl_issues "{\"input\":\"x\",\"questions\":[{\"type\":\"score\",\"name\":\"s\",\"instructions\":\"i\",\"levels\":[{\"label\":1}]}]}");
+  line "tc.cl_issues_predicate_bad_criteria" (tc_cl_issues "{\"input\":\"x\",\"questions\":[{\"type\":\"predicate\",\"name\":\"b\",\"instructions\":\"i\",\"criteria\":{\"true\":1}}]}");
+  line "tc.cl_issues_root_array" (tc_cl_issues "[]");
+  line "tc.cl_issues_unicode_input" (tc_cl_issues "{\"input\":\"caf\\u00e9 \\ud83d\\ude00\",\"questions\":[{\"type\":\"predicate\",\"name\":\"bug\",\"instructions\":\"Is bug.\"}]}");
+  line "tc.cl_decode_ok" (tc_cl_decode "{\"input\":\"x\",\"questions\":[{\"type\":\"predicate\",\"name\":\"bug\",\"instructions\":\"Is bug.\"}]}");
+  line "tc.cl_decode_missing_input" (tc_cl_decode "{\"questions\":[{\"type\":\"predicate\",\"name\":\"bug\",\"instructions\":\"Is bug.\"}]}");
+  line "tc.cl_decode_missing_questions" (tc_cl_decode "{\"input\":\"x\"}");
+  line "tc.cl_decode_bad_part" (tc_cl_decode "{\"input\":42,\"questions\":[{\"type\":\"predicate\",\"name\":\"bug\",\"instructions\":\"Is bug.\"}]}");
+  line "tc.cl_decode_root_array" (tc_cl_decode "[]");
+  line "tc.line_error_msg" (tc_line "{\"name\":\"bug\",\"type\":\"error\",\"reason\":\"timeout\",\"message\":\"slow\"}");
+  line "tc.line_error_plain" (tc_line "{\"name\":\"bug\",\"type\":\"error\",\"reason\":\"quota\"}");
+  line "tc.line_predicate_high" (tc_line "{\"name\":\"bug\",\"type\":\"predicate\",\"probability\":0.87}");
+  line "tc.line_predicate_low" (tc_line "{\"name\":\"bug\",\"type\":\"predicate\",\"probability\":0.13}");
+  line "tc.line_predicate_half" (tc_line "{\"name\":\"bug\",\"type\":\"predicate\",\"probability\":0.5}");
+  line "tc.line_predicate_round" (tc_line "{\"name\":\"bug\",\"type\":\"predicate\",\"probability\":0.995}");
+  line "tc.line_predicate_missing" (tc_line "{\"name\":\"bug\",\"type\":\"predicate\"}");
+  line "tc.line_choice_options" (tc_line "{\"name\":\"tone\",\"type\":\"choice\",\"probabilities\":[{\"label\":\"pos\",\"probability\":0.7},{\"label\":\"neg\",\"probability\":0.2},{\"label\":\"neu\",\"probability\":0.1}]}");
+  line "tc.line_choice_close_filter" (tc_line "{\"name\":\"tone\",\"type\":\"choice\",\"probabilities\":[{\"label\":\"pos\",\"probability\":0.55},{\"label\":\"neg\",\"probability\":0.09},{\"label\":\"neu\",\"probability\":0.36}]}");
+  line "tc.line_choice_value_labels" (tc_line "{\"name\":\"n\",\"type\":\"choice\",\"probabilities\":[{\"value\":42,\"probability\":0.6},{\"value\":true,\"probability\":0.4}]}");
+  line "tc.line_choice_no_options" (tc_line "{\"name\":\"tone\",\"type\":\"choice\",\"choice\":\"pos\",\"confidence\":0.42}");
+  line "tc.line_score_no_options" (tc_line "{\"name\":\"sev\",\"type\":\"score\",\"score\":\"high\",\"confidence\":1}");
+  line "tc.line_tie_options" (tc_line "{\"name\":\"t\",\"type\":\"choice\",\"probabilities\":[{\"label\":\"a\",\"probability\":0.5},{\"label\":\"b\",\"probability\":0.5}]}");
+  line "tc.line_non_object" (tc_line "\"x\"");
+  line "tc.line_empty_object" (tc_line "{}");
+  line "tc.output_basic" (tc_output "[{\"name\":\"bug\",\"type\":\"predicate\",\"probability\":0.9},{\"name\":\"tone\",\"type\":\"choice\",\"choice\":\"pos\"}]");
+  line "tc.output_skips_unnamed" (tc_output "[{\"type\":\"predicate\"},{\"name\":42,\"x\":1},{\"name\":\"a\",\"x\":2},\"junk\"]");
+  line "tc.output_empty" (tc_output "[]");
