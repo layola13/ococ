@@ -2421,4 +2421,73 @@ let () =
   d18_check "d18-netdown" "ENETDOWN" 2000;
   d18_check "d18-lower" "enotfound" 4000;
 
+  (* ===== D19 certificate refusal variants (muse 86959) =====
+     Face: certificate-refusal spellings through the drain
+     (Session_runner.call_provider -> is_certificate_failure).
+     D11/D16 pin one message spelling (self-signed certificate
+     in chain, lowercase, network / provider.transport);
+     the code list, case-insensitivity and the network-class
+     gate are unpinned end to end, no product change:
+     (D19-code) network code CERT_HAS_EXPIRED with a generic
+     message is never retried: 1 call, no sleep, Failed.
+     (D19-upper) provider.transport message SELF-SIGNED
+     CERTIFICATE IN CHAIN (uppercase) likewise refused.
+     (D19-gate) a provider (non-network) failure carrying a
+     self-signed certificate message is not refused: it
+     takes the general arm, one jittered 2000 sleep, then
+     success on the second call. *)
+  let store, runner, requests, sleeps, _, _ =
+    make_wait_runner ~interrupt_in_wait:false (fun _ ->
+        Error
+          (Session_runner.provider_error ~retryable:true
+             ~code:"CERT_HAS_EXPIRED"
+             {
+               Message.type_ = "network";
+               message = "tls handshake failed";
+               status = None;
+               retryAfterMs = None;
+             }))
+  in
+  let session = new_session store in
+  (match prompt runner session "d19-code" with
+   | Session_runner.Failed error ->
+       check "D19-code type" (error.Message.type_ = "network")
+   | _ -> failwith "test_serve_slice_a: D19-code outcome");
+  check "D19-code one call" (List.length !requests = 1);
+  check "D19-code no sleep" (!sleeps = []);
+  check "D19-code idle failed"
+    (match idle_outcome session with
+     | "failed", Some error -> error.Message.type_ = "network"
+     | _ -> false);
+  let store, runner, requests, sleeps, _, _ =
+    make_wait_runner ~interrupt_in_wait:false (fun _ ->
+        Error
+          (failing_error "provider.transport"
+             "SELF-SIGNED CERTIFICATE IN CHAIN"))
+  in
+  let session = new_session store in
+  (match prompt runner session "d19-upper" with
+   | Session_runner.Failed error ->
+       check "D19-upper type"
+         (error.Message.type_ = "provider.transport")
+   | _ -> failwith "test_serve_slice_a: D19-upper outcome");
+  check "D19-upper one call" (List.length !requests = 1);
+  check "D19-upper no sleep" (!sleeps = []);
+  check "D19-upper idle failed"
+    (match idle_outcome session with
+     | "failed", Some error ->
+         error.Message.type_ = "provider.transport"
+     | _ -> false);
+  let session, runner, requests, sleeps =
+    d15_leg
+      [ failing_error "provider" "self-signed certificate in chain" ]
+  in
+  check "D19-gate outcome"
+    (prompt runner session "d19-gate" = Session_runner.Succeeded);
+  check "D19-gate two calls" (List.length !requests = 2);
+  check "D19-gate general-arm sleep"
+    (match !sleeps with [ ms ] -> in_jitter 2000 ms | _ -> false);
+  check "D19-gate idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+
   print_endline "test_serve_slice_a ok"
