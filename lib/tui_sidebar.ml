@@ -107,7 +107,11 @@ let wrap width s =
   else
     String.split_on_char '\n' s
     |> List.concat_map (fun line ->
-           if line = "" then [ "" ]
+           (* an all-space line is still a row: parseTodos keeps
+              a space-only content, and TodoItem's marker row
+              stands beside it (the word loop below would drop
+              every empty word and return no row at all) *)
+           if line = "" || String.for_all (fun c -> c = ' ') line then [ "" ]
            else
              let words = String.split_on_char ' ' line in
              let rec go acc cur = function
