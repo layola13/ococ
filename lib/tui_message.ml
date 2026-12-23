@@ -10567,7 +10567,22 @@ let group_key_of ~level kind entry =
    length (<= 2), so only the sibling walk needed the loop. *)
 (* group-view.tsx Children: a nested group is completed when
    its parent is, when a later sibling follows it, or (reasoning)
-   when every thought carries a completion stamp *)
+   when every thought carries a completion stamp.  At the top
+   level grouping/session.ts projectEntries completes a group
+   only when the next row closes it: rows.ts reduceSessionRows
+   marks pending rows closesPrevious: false and moves them after
+   every closing row, so a running compaction alone does not
+   close the group before it, but a closing row after it does. *)
+let entry_closes_previous (entry, path) =
+  path <> []
+  ||
+  match entry.te_message with
+  | Message.Compaction { status = Message.Compaction_running _; _ }
+    when entry.te_part = None && not entry.te_footer
+         && entry.te_turn_usage = None ->
+      false
+  | _ -> true
+
 let rec build_nodes ?(level = 0) ?(parent_completed = false) entries =
   let rec loop acc = function
     | [] -> List.rev acc
@@ -10580,7 +10595,7 @@ let rec build_nodes ?(level = 0) ?(parent_completed = false) entries =
         in
         let group, rest = take [] entries in
         let completed =
-          parent_completed || rest <> []
+          parent_completed || List.exists entry_closes_previous rest
           ||
           kind = GReasoning
           && List.for_all

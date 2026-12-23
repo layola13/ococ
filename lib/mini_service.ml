@@ -1214,8 +1214,13 @@ let resolve_variant ~input ~session ~saved ~variants =
   | Some _ -> normalize_variant input
   | None ->
       let fit value =
+        (* variant.shared.ts fitVariant: the normalized value is
+           tested for truthiness, so an empty session/saved
+           variant never fits (unlike a CLI input, which passes
+           through normalizeModelVariant alone) *)
         match normalize_variant value with
-        | Some value when variants = [] || List.mem value variants ->
+        | Some value
+          when value <> "" && (variants = [] || List.mem value variants) ->
             Some value
         | _ -> None
       in
