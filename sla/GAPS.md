@@ -11528,3 +11528,29 @@ Oracle 333 sha 2fe0e892 double-run identical;
 JS jitless 333/333 0 diff byte-identical to
 before. Native pending xiaomao bear SA rerun
 after face239, WIP not PASS.
+
+## P2-prompt_attach-3. prompt_attach volume convergence round3 (P2 face241)
+
+Scheme A (recon relay 83708, xiaomao DM
+83706/83712, baseline relay 83714, probe relay
+83717): local slim PaValue/PaField + JSONC
+parser/as_string (face225 block renamed pav_*)
+replacing the json crate JsonT/JsonTField/
+jsonm_parse/json_as_string, the only json-crate
+uses in src+harness; render/find/float-bits had
+no real use and were not carried; json @import
+deleted. Message Json public surface unchanged;
+no external SLA @import consumers (tui/
+tui_message comment mentions only). Widening:
+dead pav_clone_* chain dropped (-3736 lines).
+First probe hit undefined pav_push_u8 (helper
+outside the parser block); definition added and
+transform.py synced.
+dump-sa 211572 -> 99589 lines (7540428 ->
+3525188 B, -52.9%), probe 103325 (-51.2%),
+AGGCPY 20403 -> 7371, over5000 0 -> 0, peak
+ms_json_deepcopy 3866 unchanged, no raise.
+Oracle 365 sha cfea4c78 double-run identical;
+JS jitless 365/365 0 diff byte-identical to
+before. Native pending xiaomao bear SA rerun
+after face240, WIP not PASS.

@@ -14,7 +14,7 @@
 //     tui_effects/mime crates would drag their full surfaces for
 //     one function each). Provider_bedrock.
 //     sha256_hex -> sha256_hex (shared_cache sha256_util face,
-//     same algorithm/output). Json.t -> JsonT (json crate:
+//     same algorithm/output). Json.t -> PaValue (json crate:
 //     json_find/jsonm_parse/jsonm_to_string; parse errors drop
 //     to None exactly where prompt_attach matches Error _).
 //     Message.json -> Json (message crate).
@@ -34,7 +34,430 @@
 //     result structs instead of a trap.
 
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
+
+// P2 face241 scheme A: local slim PaValue/PaField +
+// JSONC parser/clone/as_string replacing the json
+// crate PaValue/PaField/jsonm_parse/json_as_string
+// (the only json-crate uses in src+harness; render/
+// find/float-bits have no real use here, so not
+// carried); json @import deleted. Semantics mirror
+// lib/json.ml (duplicate keys first-position/last-
+// value, raw number text). Message Json public
+// surface unchanged; no external SLA @import
+// consumers of prompt_attach.
+// P2 face241: local slim JSON value + JSONC parser (scheme A),
+// replacing the json crate PaValue/jsonm_parse surface
+// this crate used. Semantics mirror lib/json.ml Json.parse as
+// ported by jsonm_parse: BOM strip, // and /* */ comments,
+// trailing commas, duplicate keys first-position/last-value,
+// depth cap 512, string escapes with surrogate-pair handling
+// (lone surrogates become U+FFFD), raw number text preserved.
+// Parse error message/offset are unobservable here (callers
+// only branch on Some/None), so parser state carries no error
+// text. No external SLA consumers; public signatures unchanged
+// (PaValue local to prompt_attach).
+enum PaValue {
+    JNull,
+    JBool(bool),
+    JNumber(Str),
+    JString(Str),
+    JArray(Vec<PaValue>),
+    JObject(Vec<PaField>),
+}
+
+struct PaField {
+    key: Str,
+    value: PaValue,
+}
+
+struct PaValueParser {
+    input: Str,
+    pos: u64,
+    failed: bool,
+}
+
+fn pav_push_sqvalue(v: &Vec<PaValue>, x: PaValue) { v.push(x); }
+fn pav_push_sqfield(v: &Vec<PaField>, x: PaField) { v.push(x); }
+
+// First field with a byte-equal key, or None.
+fn pav_byte(p: &PaValueParser, at: u64) -> i64 {
+    if at >= p.input.len { return 0 - 1; };
+    return str_byte(p.input, at);
+}
+
+fn pav_peek(p: &PaValueParser) -> i64 {
+    return pav_byte(p, p.pos);
+}
+
+fn pav_skip_block_comment(p: &PaValueParser) {
+    let start: u64 = p.pos;
+    p.pos = p.pos + 2;
+    let closed: bool = false;
+    while !closed {
+        if p.pos + 1 >= p.input.len {
+            p.failed = true;
+            p.pos = start;
+            closed = true;
+        } else if str_byte(p.input, p.pos) == 42
+            && str_byte(p.input, p.pos + 1) == 47 {
+            p.pos = p.pos + 2;
+            closed = true;
+        } else {
+            p.pos = p.pos + 1;
+        };
+    }
+}
+
+fn pav_skip(p: &PaValueParser) {
+    let again: bool = true;
+    while again && !p.failed {
+        again = false;
+        if p.pos == 0 && p.input.len >= 3
+            && str_byte(p.input, 0) == 239
+            && str_byte(p.input, 1) == 187
+            && str_byte(p.input, 2) == 191 {
+            p.pos = 3;
+            again = true;
+        } else if pav_peek(p) == 32 || pav_peek(p) == 9
+            || pav_peek(p) == 10 || pav_peek(p) == 13 {
+            p.pos = p.pos + 1;
+            again = true;
+        } else if pav_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 47 {
+            while p.pos < p.input.len && str_byte(p.input, p.pos) != 10 {
+                p.pos = p.pos + 1;
+            }
+            again = true;
+        } else if pav_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 42 {
+            pav_skip_block_comment(p);
+            again = true;
+        };
+    }
+}
+
+fn pav_utf8_encode(out: &Vec<u8>, code: i64) {
+    if code < 128 {
+        pav_push_u8(out, code as u8);
+    } else if code < 2048 {
+        pav_push_u8(out, (192 | (code >> 6)) as u8);
+        pav_push_u8(out, (128 | (code & 63)) as u8);
+    } else if code < 65536 {
+        pav_push_u8(out, (224 | (code >> 12)) as u8);
+        pav_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        pav_push_u8(out, (128 | (code & 63)) as u8);
+    } else {
+        pav_push_u8(out, (240 | (code >> 18)) as u8);
+        pav_push_u8(out, (128 | ((code >> 12) & 63)) as u8);
+        pav_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        pav_push_u8(out, (128 | (code & 63)) as u8);
+    };
+}
+
+// Four hex digits at p.pos; -1 and failed on invalid.
+fn pav_hex4(p: &PaValueParser) -> i64 {
+    if p.pos + 4 > p.input.len {
+        p.failed = true;
+        return 0 - 1;
+    };
+    let value: i64 = 0;
+    let i: u64 = 0;
+    while i < 4 {
+        let c: i64 = str_byte(p.input, p.pos + i);
+        let digit: i64 = 0 - 1;
+        if c >= 48 && c <= 57 { digit = c - 48; };
+        if c >= 97 && c <= 102 { digit = c - 97 + 10; };
+        if c >= 65 && c <= 70 { digit = c - 65 + 10; };
+        if digit < 0 {
+            p.failed = true;
+            return 0 - 1;
+        };
+        value = value * 16 + digit;
+        i = i + 1;
+    }
+    p.pos = p.pos + 4;
+    return value;
+}
+
+fn pav_string_unicode(p: &PaValueParser, out: &Vec<u8>) {
+    let code: i64 = pav_hex4(p);
+    if p.failed { return; };
+    if code >= 55296 && code <= 56319 {
+        if p.pos + 1 < p.input.len && str_byte(p.input, p.pos) == 92
+            && str_byte(p.input, p.pos + 1) == 117 {
+            p.pos = p.pos + 2;
+            let low: i64 = pav_hex4(p);
+            if p.failed { return; };
+            if low >= 56320 && low <= 57343 {
+                pav_utf8_encode(out, 65536 + ((code - 55296) << 10) + (low - 56320));
+            } else {
+                pav_utf8_encode(out, 65533);
+            };
+        } else {
+            pav_utf8_encode(out, 65533);
+        };
+    } else if code >= 56320 && code <= 57343 {
+        pav_utf8_encode(out, 65533);
+    } else {
+        pav_utf8_encode(out, code);
+    };
+}
+
+// p.pos is just past the backslash.
+fn pav_string_escape(p: &PaValueParser, out: &Vec<u8>) {
+    if p.pos >= p.input.len {
+        p.failed = true;
+        return;
+    };
+    let esc: i64 = str_byte(p.input, p.pos);
+    p.pos = p.pos + 1;
+    if esc == 34 { pav_push_u8(out, 34); }
+    else if esc == 92 { pav_push_u8(out, 92); }
+    else if esc == 47 { pav_push_u8(out, 47); }
+    else if esc == 98 { pav_push_u8(out, 8); }
+    else if esc == 102 { pav_push_u8(out, 12); }
+    else if esc == 110 { pav_push_u8(out, 10); }
+    else if esc == 114 { pav_push_u8(out, 13); }
+    else if esc == 116 { pav_push_u8(out, 9); }
+    else if esc == 117 { pav_string_unicode(p, out); }
+    else { p.failed = true; };
+}
+
+fn pav_parse_string(p: &PaValueParser) -> Str {
+    if pav_peek(p) != 34 {
+        p.failed = true;
+        return pav_s("");
+    };
+    p.pos = p.pos + 1;
+    let out: Vec<u8> = Vec::new();
+    let done: bool = false;
+    while !done && !p.failed {
+        if p.pos >= p.input.len {
+            p.failed = true;
+        } else {
+            let c: i64 = str_byte(p.input, p.pos);
+            if c == 34 {
+                p.pos = p.pos + 1;
+                done = true;
+            } else if c == 92 {
+                p.pos = p.pos + 1;
+                pav_string_escape(p, &out);
+            } else if c < 32 {
+                p.failed = true;
+            } else {
+                pav_push_u8(&out, c as u8);
+                p.pos = p.pos + 1;
+            };
+        };
+    }
+    return str_from_vec(out);
+}
+
+fn pav_digit_at(p: &PaValueParser, at: u64) -> bool {
+    let c: i64 = pav_byte(p, at);
+    return c >= 48 && c <= 57;
+}
+
+fn pav_scan_digits(p: &PaValueParser) {
+    while pav_digit_at(p, p.pos) { p.pos = p.pos + 1; }
+}
+
+fn pav_number_tail(p: &PaValueParser) {
+    if pav_peek(p) == 46 {
+        p.pos = p.pos + 1;
+        if !pav_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        pav_scan_digits(p);
+    };
+    let e: i64 = pav_peek(p);
+    if e == 101 || e == 69 {
+        p.pos = p.pos + 1;
+        if pav_peek(p) == 43 || pav_peek(p) == 45 {
+            p.pos = p.pos + 1;
+        };
+        if !pav_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        pav_scan_digits(p);
+    };
+}
+
+fn pav_parse_number(p: &PaValueParser) -> PaValue {
+    let start: u64 = p.pos;
+    if pav_peek(p) == 45 { p.pos = p.pos + 1; };
+    let b: i64 = pav_peek(p);
+    if b == 48 {
+        p.pos = p.pos + 1;
+    } else if b >= 49 && b <= 57 {
+        pav_scan_digits(p);
+    } else {
+        p.failed = true;
+        return PaValue::JNull;
+    };
+    pav_number_tail(p);
+    if p.failed { return PaValue::JNull; };
+    return PaValue::JNumber(str_sub(p.input, start, p.pos - start));
+}
+
+fn pav_parse_literal(p: &PaValueParser, word: Str, value: PaValue) -> PaValue {
+    let ok: bool = true;
+    let i: u64 = 0;
+    while i < word.len {
+        if pav_byte(p, p.pos + i) != str_byte(word, i) {
+            ok = false;
+        };
+        i = i + 1;
+    }
+    if ok {
+        p.pos = p.pos + word.len;
+        return value;
+    };
+    p.failed = true;
+    return PaValue::JNull;
+}
+
+// Separator after an array item / object field. Returns true
+// when the closing bracket was consumed (including the
+// trailing-comma form).
+fn pav_sep(p: &PaValueParser, close_b: i64) -> bool {
+    pav_skip(p);
+    let b: i64 = pav_peek(p);
+    if b == 44 {
+        p.pos = p.pos + 1;
+        pav_skip(p);
+        if pav_peek(p) == close_b {
+            p.pos = p.pos + 1;
+            return true;
+        };
+        return false;
+    };
+    if b == close_b {
+        p.pos = p.pos + 1;
+        return true;
+    };
+    p.failed = true;
+    return false;
+}
+
+fn pav_parse_array(p: &PaValueParser, depth: i64) -> PaValue {
+    p.pos = p.pos + 1;
+    pav_skip(p);
+    let items: Vec<PaValue> = Vec::new();
+    if pav_peek(p) == 93 {
+        p.pos = p.pos + 1;
+        return PaValue::JArray(items);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        let v: PaValue = pav_parse_value(p, depth + 1);
+        if !p.failed {
+            pav_push_sqvalue(&items, v);
+            done = pav_sep(p, 93);
+        };
+    }
+    if p.failed { return PaValue::JNull; };
+    return PaValue::JArray(items);
+}
+
+// Duplicate keys: first position, last value.
+fn pav_field_insert(fields: &Vec<PaField>, field: PaField) {
+    let found: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, field.key) { found = i; };
+        i = i + 1;
+    }
+    if found >= 0 {
+        fields[found] = PaField { key: fields[found].key, value: field.value };
+    } else {
+        pav_push_sqfield(fields, field);
+    };
+}
+
+fn pav_parse_object(p: &PaValueParser, depth: i64) -> PaValue {
+    p.pos = p.pos + 1;
+    pav_skip(p);
+    let fields: Vec<PaField> = Vec::new();
+    if pav_peek(p) == 125 {
+        p.pos = p.pos + 1;
+        return PaValue::JObject(fields);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        pav_skip(p);
+        if pav_peek(p) != 34 {
+            p.failed = true;
+        } else {
+            let key: Str = pav_parse_string(p);
+            if !p.failed {
+                pav_skip(p);
+                if pav_peek(p) != 58 {
+                    p.failed = true;
+                } else {
+                    p.pos = p.pos + 1;
+                    let v: PaValue = pav_parse_value(p, depth + 1);
+                    if !p.failed {
+                        pav_field_insert(&fields, PaField { key: key, value: v });
+                        done = pav_sep(p, 125);
+                    };
+                };
+            };
+        };
+    }
+    if p.failed { return PaValue::JNull; };
+    return PaValue::JObject(fields);
+}
+
+fn pav_parse_value(p: &PaValueParser, depth: i64) -> PaValue {
+    if depth > 512 {
+        p.failed = true;
+        return PaValue::JNull;
+    };
+    pav_skip(p);
+    if p.failed { return PaValue::JNull; };
+    let b: i64 = pav_peek(p);
+    if b < 0 {
+        p.failed = true;
+        return PaValue::JNull;
+    };
+    if b == 123 { return pav_parse_object(p, depth); };
+    if b == 91 { return pav_parse_array(p, depth); };
+    if b == 34 { return PaValue::JString(pav_parse_string(p)); };
+    if b == 116 { return pav_parse_literal(p, pav_s("true"), PaValue::JBool(true)); };
+    if b == 102 { return pav_parse_literal(p, pav_s("false"), PaValue::JBool(false)); };
+    if b == 110 { return pav_parse_literal(p, pav_s("null"), PaValue::JNull); };
+    if b == 45 || (b >= 48 && b <= 57) { return pav_parse_number(p); };
+    p.failed = true;
+    return PaValue::JNull;
+}
+
+fn pav_parse(input: Str) -> Option<PaValue> {
+    let p: PaValueParser = PaValueParser { input: input, pos: 0, failed: false };
+    let v: PaValue = pav_parse_value(&p, 0);
+    if !p.failed {
+        pav_skip(&p);
+        if !p.failed && p.pos != input.len {
+            p.failed = true;
+        };
+    };
+    if p.failed { return None; };
+    return Some(v);
+}
+
+
+fn pav_s(s: string) -> Str { return str_from_string(s); }
+fn pav_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+
+fn pav_as_string(value: &PaValue) -> Option<Str> {
+    match value {
+        PaValue::JString(v) => { return Some(v); },
+        _ => { return None; },
+    };
+}
+
 @import "../../message/src/message.sla"
 @import "../../shared_cache/src/sha256_util.sla"
 
@@ -1395,7 +1818,7 @@ fn pa_prune_prompt_media(host: &PaHost, state_dir: Str) -> bool {
 
 // ---------- history entry JSON ----------
 // P2 face172: entry encoding builds JSON text directly (entry
-// table) instead of typed JsonT values; escaping matches
+// table) instead of typed PaValue values; escaping matches
 // jsonm_to_string byte for byte, field order unchanged.
 
 fn pa_hex_lower(n: i64) -> u8 {
@@ -1606,20 +2029,20 @@ fn pa_dummy_entry() -> PaHistoryEntry {
 // Direct field readers (P2 face172): first-match scan of the
 // object fields in place, no json_find clone of the value.
 // kind: 0=string 1=number. Nested form reads outer.inner.
-fn pa_field_text_s(key: Str, kind: i64, j: &JsonT) -> Option<Str> {
+fn pa_field_text_s(key: Str, kind: i64, j: &PaValue) -> Option<Str> {
     let result: Option<Str> = None;
     match j {
-        JsonT::JObject(fields) => {
+        PaValue::JObject(fields) => {
             let i: i64 = 0;
             let done: bool = false;
             while i < len(fields) && !done {
                 if str_equal(fields[i].key, key) {
                     done = true;
                     if kind == 0 {
-                        result = json_as_string(&fields[i].value);
+                        result = pav_as_string(&fields[i].value);
                     } else {
                         match fields[i].value {
-                            JsonT::JNumber(v) => { result = Some(v); },
+                            PaValue::JNumber(v) => { result = Some(v); },
                             _ => { }
                         };
                     };
@@ -1632,17 +2055,17 @@ fn pa_field_text_s(key: Str, kind: i64, j: &JsonT) -> Option<Str> {
     return result;
 }
 
-fn pa_field_text(key: string, kind: i64, j: &JsonT) -> Option<Str> {
+fn pa_field_text(key: string, kind: i64, j: &PaValue) -> Option<Str> {
     return pa_field_text_s(pa_s(key), kind, j);
 }
 
 fn pa_nested_text(outer: Str, inner: string, kind: i64,
-                  j: &JsonT) -> Option<Str> {
+                  j: &PaValue) -> Option<Str> {
     let outer_s: Str = outer;
     let inner_s: Str = pa_s(inner);
     let result: Option<Str> = None;
     match j {
-        JsonT::JObject(fields) => {
+        PaValue::JObject(fields) => {
             let i: i64 = 0;
             let done: bool = false;
             while i < len(fields) && !done {
@@ -1661,17 +2084,17 @@ fn pa_nested_text(outer: Str, inner: string, kind: i64,
 
 // state: 0=absent/non-array 1=array present. When out is given
 // via pa_array_items below the items are visited by reference.
-fn pa_field_is_array(key: string, j: &JsonT) -> bool {
+fn pa_field_is_array(key: string, j: &PaValue) -> bool {
     let result: bool = false;
     match j {
-        JsonT::JObject(fields) => {
+        PaValue::JObject(fields) => {
             let i: i64 = 0;
             let done: bool = false;
             while i < len(fields) && !done {
                 if str_equal(fields[i].key, pa_s(key)) {
                     done = true;
                     match fields[i].value {
-                        JsonT::JArray(items) => { result = true; },
+                        PaValue::JArray(items) => { result = true; },
                         _ => { }
                     };
                 };
@@ -1683,10 +2106,10 @@ fn pa_field_is_array(key: string, j: &JsonT) -> bool {
     return result;
 }
 
-fn pa_has_field(key: string, j: &JsonT) -> bool {
+fn pa_has_field(key: string, j: &PaValue) -> bool {
     let result: bool = false;
     match j {
-        JsonT::JObject(fields) => {
+        PaValue::JObject(fields) => {
             let i: i64 = 0;
             while i < len(fields) && !result {
                 if str_equal(fields[i].key, pa_s(key)) { result = true; };
@@ -1705,7 +2128,7 @@ struct PaRangeResult {
     text: Str,
 }
 
-fn pa_range_of(outer: Str, item: &JsonT) -> PaRangeResult {
+fn pa_range_of(outer: Str, item: &PaValue) -> PaRangeResult {
     let result: PaRangeResult = PaRangeResult {
         state: 0, start: 0, stop: 0, text: pa_s(""),
     };
@@ -1748,7 +2171,7 @@ fn pa_range_of(outer: Str, item: &JsonT) -> PaRangeResult {
 }
 
 fn pa_named_mentions(
-    json: &JsonT, key: string, id_key: string, kind: PaMentionKind,
+    json: &PaValue, key: string, id_key: string, kind: PaMentionKind,
     out: &Vec<PaMention>) -> bool {
     let dummy_p: Vec<PaPasted> = Vec::new();
     let dummy_f: Vec<PaFileChip> = Vec::new();
@@ -1761,7 +2184,7 @@ struct PaPastedResult {
     pasted: Vec<PaPasted>,
 }
 
-fn pa_pasted_of_json(json: &JsonT) -> PaPastedResult {
+fn pa_pasted_of_json(json: &PaValue) -> PaPastedResult {
     let pasted: Vec<PaPasted> = Vec::new();
     let dummy_f: Vec<PaFileChip> = Vec::new();
     let dummy_m: Vec<PaMention> = Vec::new();
@@ -1770,7 +2193,7 @@ fn pa_pasted_of_json(json: &JsonT) -> PaPastedResult {
     return PaPastedResult { raised: raised, pasted: pasted };
 }
 
-fn pa_chip_of_item(item: &JsonT, uri: Str, out: &Vec<PaFileChip>) -> bool {
+fn pa_chip_of_item(item: &PaValue, uri: Str, out: &Vec<PaFileChip>) -> bool {
     let raised: bool = false;
     let start_v: i64 = 0;
     let stop_v: i64 = 0;
@@ -1812,7 +2235,7 @@ fn pa_chip_of_item(item: &JsonT, uri: Str, out: &Vec<PaFileChip>) -> bool {
 
 // Generic top-level array decode: mode 0=pasted 1=files
 // 2=named mentions (id_key/kind). Returns raised.
-fn pa_decode_array(json: &JsonT, key: string, mode: i64,
+fn pa_decode_array(json: &PaValue, key: string, mode: i64,
                    id_key: string, kind: PaMentionKind,
                    out_pasted: &Vec<PaPasted>,
                    out_files: &Vec<PaFileChip>,
@@ -1821,14 +2244,14 @@ fn pa_decode_array(json: &JsonT, key: string, mode: i64,
     let id_key_s: Str = pa_s(id_key);
     let raised: bool = false;
     match json {
-        JsonT::JObject(fields) => {
+        PaValue::JObject(fields) => {
             let f: i64 = 0;
             let done: bool = false;
             while f < len(fields) && !done {
                 if str_equal(fields[f].key, key_s) {
                     done = true;
                     match fields[f].value {
-                        JsonT::JArray(items) => {
+                        PaValue::JArray(items) => {
                             let i: i64 = 0;
                             while i < len(items) && !raised {
                                 if mode == 0 {
@@ -1913,7 +2336,7 @@ struct PaChipsResult {
     files: Vec<PaFileChip>,
 }
 
-fn pa_files_of_json(json: &JsonT) -> PaChipsResult {
+fn pa_files_of_json(json: &PaValue) -> PaChipsResult {
     let files_all: Vec<PaFileChip> = Vec::new();
     let dummy_p: Vec<PaPasted> = Vec::new();
     let dummy_m: Vec<PaMention> = Vec::new();
@@ -1947,7 +2370,7 @@ fn pa_partition_files(files_all: &Vec<PaFileChip>,
     }
 }
 
-fn pa_entry_of_json(json: &JsonT) -> PaEntryResult {
+fn pa_entry_of_json(json: &PaValue) -> PaEntryResult {
     let text_opt: Option<Str> = pa_field_text("text", 0, json);
     let text: Str = pa_s("");
     let have: bool = false;
@@ -2009,7 +2432,7 @@ fn pa_parse_history(text: Str) -> PaEntriesResult {
     let i: i64 = 0;
     while i < len(lines) && !raised {
         if lines[i].len > 0 {
-            match jsonm_parse(lines[i]) {
+            match pav_parse(lines[i]) {
                 Some(json) => {
                     let r: PaEntryResult = pa_entry_of_json(&json);
                     if r.state == 2 {

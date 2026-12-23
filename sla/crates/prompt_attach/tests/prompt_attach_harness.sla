@@ -1106,7 +1106,7 @@ fn h_history_json2(host: &PaHost) {
     h_push_str(&cases, h_s("\"just a string\""));
     let i: i64 = 0;
     while i < len(cases) {
-        match jsonm_parse(cases[i]) {
+        match pav_parse(cases[i]) {
             Some(json) => {
                 let name: Str = h_name("entry_of_", i);
                 let r: PaEntryResult = pa_entry_of_json(&json);
@@ -1124,53 +1124,53 @@ fn h_history_json2(host: &PaHost) {
     }
 }
 
-fn h_entry_num_src(src: Vec<JsonTField>, raw: Str) -> JsonT {
-    src[0].value = JsonT::JNumber(raw);
-    return JsonT::JObject(src);
+fn h_entry_num_src(src: Vec<PaField>, raw: Str) -> PaValue {
+    src[0].value = PaValue::JNumber(raw);
+    return PaValue::JObject(src);
 }
 
-fn h_entry_num_item(item: Vec<JsonTField>, raw: Str) -> JsonT {
+fn h_entry_num_item(item: Vec<PaField>, raw: Str) -> PaValue {
     match item[1].value {
-        JsonT::JObject(src) => {
+        PaValue::JObject(src) => {
             item[1].value = h_entry_num_src(src, raw);
         },
         _ => { }
     };
-    return JsonT::JObject(item);
+    return PaValue::JObject(item);
 }
 
-fn h_entry_num_items(items: Vec<JsonT>, raw: Str) -> JsonT {
+fn h_entry_num_items(items: Vec<PaValue>, raw: Str) -> PaValue {
     match items[0] {
-        JsonT::JObject(item) => {
+        PaValue::JObject(item) => {
             items[0] = h_entry_num_item(item, raw);
         },
         _ => { }
     };
-    return JsonT::JArray(items);
+    return PaValue::JArray(items);
 }
 
-fn h_entry_num_json(raw: Str) -> JsonT {
+fn h_entry_num_json(raw: Str) -> PaValue {
     // Parse a template, then swap the start placeholder for a
     // JNumber carrying the raw text (several raws are not valid
     // JSON numbers, so they cannot go through the parser).
     let text: Str = h_s("{\"text\":\"n\",\"pasted\":[{\"text\":\"p\",\"source\":{\"start\":\"__RAW__\",\"end\":9,\"text\":\"[P]\"}}]}");
-    match jsonm_parse(text) {
+    match pav_parse(text) {
         Some(json) => {
             match json {
-                JsonT::JObject(top) => {
+                PaValue::JObject(top) => {
                     match top[1].value {
-                        JsonT::JArray(items) => {
+                        PaValue::JArray(items) => {
                             top[1].value =
                                 h_entry_num_items(items, raw);
                         },
                         _ => { }
                     };
-                    return JsonT::JObject(top);
+                    return PaValue::JObject(top);
                 },
                 _ => { return json; }
             };
         },
-        None => { return JsonT::JNull; }
+        None => { return PaValue::JNull; }
     };
 }
 
@@ -1182,7 +1182,7 @@ fn h_history_json3(host: &PaHost) {
     h_push_str(&raws, h_s("1e3")); h_push_str(&raws, h_s(""));
     let i: i64 = 0;
     while i < len(raws) {
-        let json: JsonT = h_entry_num_json(raws[i]);
+        let json: PaValue = h_entry_num_json(raws[i]);
         let r: PaEntryResult = pa_entry_of_json(&json);
         let name: Str = h_name("entry_num_", i);
         if r.state == 2 {
