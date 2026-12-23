@@ -346,7 +346,19 @@ let account_select account =
 
 (* dialogs/integration rename action: hidden when the selected
    account has an identity at all (identity.is_some()), even an
-   empty one. *)
+   empty one. The hidden_when (shared) reads every credential
+   carrying the selected id -- all_credentials().any(id &&
+   identity.is_some()) -- so a duplicate row later in member
+   order carrying the identity hides rename (and disables its
+   command) even when the first row with that id has none. The
+   rename label and the delete toast still read the first row. *)
+let shared_identity members credential_id =
+  List.find_map
+    (fun account ->
+      if account.credential_id = credential_id then account.identity
+      else None)
+    (accounts members)
+
 let rename_hidden ~selected ~identity =
   selected = "add" || identity <> None
 
@@ -590,15 +602,7 @@ let accounts_dialog ?theme ?color_enabled ~new_designs ?deleting
      highlighted row, never the first credential in member
      order. *)
   let footer_selected = actual in
-  let identity =
-    match
-      List.find_opt
-        (fun account -> account.credential_id = footer_selected)
-        (accounts members)
-    with
-    | Some account -> account.identity
-    | None -> None
-  in
+  let identity = shared_identity members footer_selected in
   (* DialogSelect visibleActions drops actions with no shortcut
      label (keybind set to "none") *)
   let footer_actions =

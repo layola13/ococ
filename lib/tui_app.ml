@@ -17562,11 +17562,7 @@ let step_connect_view state view key =
                     let members =
                       Connect.members integration state.integrations
                     in
-                    Connect.accounts members
-                    |> List.find_opt (fun account ->
-                           account.Connect.credential_id = selected)
-                    |> Option.map (fun account -> account.Connect.identity)
-                    |> Option.join
+                    Connect.shared_identity members selected
                 | None -> None
               in
               if selected = "add" || identity <> None then
