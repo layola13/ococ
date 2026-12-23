@@ -9185,8 +9185,23 @@ let go_finish state =
         match entry with Some entry -> entry.variants | None -> []
       in
       let variant =
-        preferred_variant state ~provider_id:provider ~model_id:model
-          ~variants
+        (* dialogs/go_upsell.rs finish() selects through
+           local.set, whose select_model keeps the current
+           selection whole when the first allowed Go model is
+           already the session's model (its variant normalized
+           and filtered to the model's variants); only a
+           different model goes through preferred() -- the
+           reselect rule the model dialog and the cycle paths
+           already keep (par651) *)
+        let current = tui state in
+        if current.Tui.provider = provider && current.Tui.model = model
+        then
+          match Model_preference.normalize_variant state.variant_current with
+          | Some v when List.mem v variants -> Some v
+          | _ -> None
+        else
+          preferred_variant state ~provider_id:provider ~model_id:model
+            ~variants
       in
       let app = state.live.app in
       let tui =
