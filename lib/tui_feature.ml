@@ -637,7 +637,12 @@ let truncate_directory_chain name max_width =
    sit at the right edge with gap 1 between segments.
    countsWidth is 6 for an image, else the digit counts + 5,
    plus 2 when reviewed. [width] is the body column the card
-   row paints in (patch pane plus both insets when full). *)
+   row paints in (patch pane plus both insets when full).
+   The pre-truncation budget is pane - countsWidth - 2 in both
+   modes, but the compact row's extra left padding cell leaves
+   only pane - countsWidth - 3 for the path, and the layout
+   cuts the (only shrinkable) path node to fit; reserve that
+   cell here so the painted line is exactly [width] cells. *)
 let diff_heading_line ~width ~compact ~reviewed (file : diff_file) =
   let image = is_diff_image_file file.file in
   let counts =
@@ -657,7 +662,8 @@ let diff_heading_line ~width ~compact ~reviewed (file : diff_file) =
   let inset = if compact then 0 else 2 in
   let pane = width - (inset * 2) in
   let path =
-    truncate_file_path file.file (max 1 (pane - counts_width - 2))
+    truncate_file_path file.file
+      (max 1 (pane - counts_width - if compact then 3 else 2))
   in
   let left = inset + if compact then 2 else 1 in
   let right = inset + 1 in
