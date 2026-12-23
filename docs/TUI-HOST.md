@@ -1815,3 +1815,47 @@ keyedit + histwire segments (TH_SEGMENT, heap arena) and
 concatenates in oracle order. Pty --script histwire preset
 added. Mini Kit untouched; AJ2 not executed; nothing
 added to 25027.
+
+Fuzzywire wiring landed (TUI62): segment fuzzywire,
+tui_bin + tui_host orchestration only, no lib module
+re-ported (mainline cat-sla-overwrite f8d58441 recon: 275
+crates, lib 270, lib-without-crate empty; xiaomao 87315,
+proposal 87312). Delta: th_fz_* fuzzy primitives had zero
+callers in bin/host orchestration and TUI61 ranked tables
+were injected/empty in bin, so typed-query autocomplete
+options were always empty and empty-query @ missed files.
+th_hw_refresh now computes ranked_nonfile/ranked_files/
+ranked_cmds first when h.fuzzy != 0 (bin sets hw.fuzzy=1;
+histwire script keeps fuzzy=0 + rank| injection):
+filter_options Reference (threshold 0.5, limit 10) and
+Command (threshold 0, limit 10, display-sorted indices)
+with target display-or-value trimEnd + strip line-range,
+search strip line-range(query), prefix "@query" / "/query"
+score doubling; rank_files over project files (kind !=
+reference), empty mention base first 20, else Fuzzy.go
+limit 20 threshold 0 key=value mapped back to full files
+indices. Ranking core reuses th_fz prepare/algorithm/
+normalize/denormalize/heap assembled with Fuzzy.go heap
+semantics (bitflags gate, spaces partial, combined bonus,
+denormalize threshold, heap limit/poll tie order); oracle
+uses the embedded real Fuzzy module with the same
+filter_options/rank_files mirror. Disclosed: option lists
+fixture stand-in in th_hw_new; ThAcOpt carries no
+description/aliases, so those keys are empty and
+matched_alias is always None (not complete
+filter_options) until the option-list face carries them;
+decoder event bytes/classes, first/last row facts, editor
+spawn/resume, submit poll/done settle injected as TUI61.
+argv extern still missing in sa_std: main injects
+argc=1/argv0="opencode", not real argv and not a complete
+TUI. Validation is native only: oracle double-run +
+dump-sa + build-asm (SA_NO_INLINE=1) + as/ld run 0 diff;
+run-file disabled. The whole-harness native run exhausts
+the static 256 MiB heap arena, so the runner executes
+base + pxcache + fuzzydbg + evmp + loccmd + fmtfs +
+oauthpkg + livecfg + provcfg + cfgauth + discws +
+refcache + ximgturn..ximgturnp + toolreq + driveloop +
+keyedit + histwire + fuzzywire segments (TH_SEGMENT, heap
+arena) and concatenates in oracle order. Pty --script
+fuzzywire preset added. Mini Kit untouched; AJ2 not
+executed; nothing added to 25027.

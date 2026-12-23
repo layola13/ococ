@@ -130,7 +130,7 @@ def main():
     ap.add_argument("--keys", default=None,
                     help="hex keys; overrides --script")
     ap.add_argument("--script", default="basic",
-                    choices=("basic", "paste", "mouse", "kitty", "leader", "edit", "history", "autocomplete", "dialog", "theme", "sidebar", "visual", "loop", "entry", "main", "root", "envhooks", "workspace", "parent", "helpver", "modelsstats", "serveupgrade", "uninstallapi", "removalhttp", "authsession", "parents", "credential", "http", "store", "toolns", "fileaccess", "providererror", "goal", "decision", "managedpolicy", "usagekv", "fsutil", "mimeshell", "unigitfm", "logwatch", "pxcache", "fuzzydbg", "evmp", "loccmd", "fmtfs", "oauthpkg", "livecfg", "provcfg", "cfgauth", "discws", "refcache", "ximgturn", "toolreq", "driveloop", "keyedit", "histwire"),
+                    choices=("basic", "paste", "mouse", "kitty", "leader", "edit", "history", "autocomplete", "dialog", "theme", "sidebar", "visual", "loop", "entry", "main", "root", "envhooks", "workspace", "parent", "helpver", "modelsstats", "serveupgrade", "uninstallapi", "removalhttp", "authsession", "parents", "credential", "http", "store", "toolns", "fileaccess", "providererror", "goal", "decision", "managedpolicy", "usagekv", "fsutil", "mimeshell", "unigitfm", "logwatch", "pxcache", "fuzzydbg", "evmp", "loccmd", "fmtfs", "oauthpkg", "livecfg", "provcfg", "cfgauth", "discws", "refcache", "ximgturn", "toolreq", "driveloop", "keyedit", "histwire", "fuzzywire"),
                     help="named key script for orig capture/compare: "
                          "basic=hi CR !ls ESC Ctrl-C, paste=bracketed "
                          "paste with newline, mouse=SGR press/drag/"
@@ -219,6 +219,7 @@ def main():
         "driveloop": b"hi\r\x03",
         "keyedit": b"hello\x1b[D\x1b[DZ\r\x03",
         "histwire": b"first\rsecond\r\x1b[A\x1b[A\x1b[B/mo\t\x1b@bu\t\x03",
+        "fuzzywire": b"/mo\t\x1b@bu\t\x03@\x1b/he\r",
     }
     keys = bytes.fromhex(a.keys) if a.keys else scripts[a.script]
     wait_for = a.wait_for.encode()

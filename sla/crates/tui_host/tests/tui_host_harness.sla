@@ -218,6 +218,10 @@ fn main() {
                 h_histwire();
                 return;
             };
+            if th_eq(seg, th_s("fuzzywire")) {
+                h_fuzzywire();
+                return;
+            };
         },
         Option::None => {},
     }
@@ -2465,6 +2469,7 @@ fn h_visual_screens() {
             h_driveloop();
             h_keyedit();
             h_histwire();
+            h_fuzzywire();
         },
     }
 }
@@ -14042,4 +14047,225 @@ fn h_histwire_8() {
     h_line("histwire.sweep_rows01", th_hw_script(th_s("rows|0,1;plain:hello;key:9:3:0;key:9:0:0;key:9:1:0")));
     h_line("histwire.sweep_rows10", th_hw_script(th_s("rows|1,0;plain:hello;key:9:3:0;key:9:0:0;key:9:1:0")));
     h_line("histwire.sweep_rows11", th_hw_script(th_s("rows|1,1;plain:hello;key:9:3:0;key:9:0:0;key:9:1:0")));
+}
+fn h_fuzzywire() {
+    h_line("fuzzywire.slash_q_m", th_fw_script(th_s("plain:/m")));
+    h_line("fuzzywire.slash_q_mo", th_fw_script(th_s("plain:/mo")));
+    h_line("fuzzywire.slash_q_mod", th_fw_script(th_s("plain:/mod")));
+    h_line("fuzzywire.slash_q_mode", th_fw_script(th_s("plain:/mode")));
+    h_line("fuzzywire.slash_q_model", th_fw_script(th_s("plain:/model")));
+    h_line("fuzzywire.slash_q_h", th_fw_script(th_s("plain:/h")));
+    h_line("fuzzywire.slash_q_he", th_fw_script(th_s("plain:/he")));
+    h_line("fuzzywire.slash_q_hel", th_fw_script(th_s("plain:/hel")));
+    h_line("fuzzywire.slash_q_help", th_fw_script(th_s("plain:/help")));
+    h_line("fuzzywire.slash_q_c", th_fw_script(th_s("plain:/c")));
+    h_line("fuzzywire.slash_q_co", th_fw_script(th_s("plain:/co")));
+    h_line("fuzzywire.slash_q_com", th_fw_script(th_s("plain:/com")));
+    h_line("fuzzywire.slash_q_comp", th_fw_script(th_s("plain:/comp")));
+    h_line("fuzzywire.slash_q_compact", th_fw_script(th_s("plain:/compact")));
+    h_line("fuzzywire.slash_q_z", th_fw_script(th_s("plain:/z")));
+    h_fuzzywire_1();
+    h_fuzzywire_2();
+    h_fuzzywire_3();
+    h_fuzzywire_4();
+    h_fuzzywire_5();
+    h_fuzzywire_6();
+    h_fuzzywire_7();
+    h_fuzzywire_8();
+    h_fuzzywire_9();
+    h_fuzzywire_10();
+    h_fuzzywire_11();
+    h_fuzzywire_12();
+}
+fn h_fuzzywire_1() {
+    h_line("fuzzywire.slash_q_zz", th_fw_script(th_s("plain:/zz")));
+    h_line("fuzzywire.slash_q_zzz", th_fw_script(th_s("plain:/zzz")));
+    h_line("fuzzywire.slash_q_x", th_fw_script(th_s("plain:/x")));
+    h_line("fuzzywire.slash_q_o", th_fw_script(th_s("plain:/o")));
+    h_line("fuzzywire.slash_q_e", th_fw_script(th_s("plain:/e")));
+    h_line("fuzzywire.slash_q_l", th_fw_script(th_s("plain:/l")));
+    h_line("fuzzywire.slash_q_a", th_fw_script(th_s("plain:/a")));
+    h_line("fuzzywire.slash_q_md", th_fw_script(th_s("plain:/md")));
+    h_line("fuzzywire.slash_q_hlp", th_fw_script(th_s("plain:/hlp")));
+    h_line("fuzzywire.slash_q_cpt", th_fw_script(th_s("plain:/cpt")));
+    h_line("fuzzywire.slash_q_models", th_fw_script(th_s("plain:/models")));
+    h_line("fuzzywire.slash_q_helpme", th_fw_script(th_s("plain:/helpme")));
+    h_line("fuzzywire.slash_empty", th_fw_script(th_s("plain:/")));
+    h_line("fuzzywire.slash_select_model", th_fw_script(th_s("plain:/mo;key:4:0:0;plain:arg\\r")));
+    h_line("fuzzywire.slash_select_help_run", th_fw_script(th_s("plain:/he;key:4:0:0")));
+}
+fn h_fuzzywire_2() {
+    h_line("fuzzywire.slash_select_compact", th_fw_script(th_s("plain:/co;key:4:0:0")));
+    h_line("fuzzywire.slash_tab_model", th_fw_script(th_s("plain:/mo;key:5:0:0")));
+    h_line("fuzzywire.slash_tab_help_run", th_fw_script(th_s("plain:/he;key:5:0:0")));
+    h_line("fuzzywire.slash_move_select", th_fw_script(th_s("plain:/m;key:9:1:0;key:4:0:0")));
+    h_line("fuzzywire.slash_backspace_rerank", th_fw_script(th_s("plain:/mod;plain:\\x7f\\x7f")));
+    h_line("fuzzywire.slash_esc_then_tab", th_fw_script(th_s("plain:/mo;key:3:0:0;key:5:0:0")));
+    h_line("fuzzywire.slash_space_hides", th_fw_script(th_s("plain:/mo ")));
+    h_line("fuzzywire.slash_plain_tab_byte", th_fw_script(th_s("plain:/mo\\t")));
+    h_line("fuzzywire.slash_plain_enter_byte", th_fw_script(th_s("plain:/mo\\r")));
+    h_line("fuzzywire.slash_resume", th_fw_script(th_s("resume|/mo;key:5:0:0")));
+    h_line("fuzzywire.slash_paste", th_fw_script(th_s("paste:start;plain:/mo;paste:end;key:4:0:0")));
+    h_line("fuzzywire.slash_key_chars", th_fw_script(th_s("key:1:47:0;key:1:109:0;key:1:111:0")));
+    h_line("fuzzywire.mention_q_b", th_fw_script(th_s("plain:@b")));
+    h_line("fuzzywire.mention_q_bu", th_fw_script(th_s("plain:@bu")));
+    h_line("fuzzywire.mention_q_bui", th_fw_script(th_s("plain:@bui")));
+}
+fn h_fuzzywire_3() {
+    h_line("fuzzywire.mention_q_build", th_fw_script(th_s("plain:@build")));
+    h_line("fuzzywire.mention_q_p", th_fw_script(th_s("plain:@p")));
+    h_line("fuzzywire.mention_q_pl", th_fw_script(th_s("plain:@pl")));
+    h_line("fuzzywire.mention_q_plan", th_fw_script(th_s("plain:@plan")));
+    h_line("fuzzywire.mention_q_s", th_fw_script(th_s("plain:@s")));
+    h_line("fuzzywire.mention_q_sk", th_fw_script(th_s("plain:@sk")));
+    h_line("fuzzywire.mention_q_ski", th_fw_script(th_s("plain:@ski")));
+    h_line("fuzzywire.mention_q_skill", th_fw_script(th_s("plain:@skill")));
+    h_line("fuzzywire.mention_q_skill_a", th_fw_script(th_s("plain:@skill-a")));
+    h_line("fuzzywire.mention_q_d", th_fw_script(th_s("plain:@d")));
+    h_line("fuzzywire.mention_q_do", th_fw_script(th_s("plain:@do")));
+    h_line("fuzzywire.mention_q_doc", th_fw_script(th_s("plain:@doc")));
+    h_line("fuzzywire.mention_q_docs", th_fw_script(th_s("plain:@docs")));
+    h_line("fuzzywire.mention_q_r", th_fw_script(th_s("plain:@r")));
+    h_line("fuzzywire.mention_q_re", th_fw_script(th_s("plain:@re")));
+}
+fn h_fuzzywire_4() {
+    h_line("fuzzywire.mention_q_src", th_fw_script(th_s("plain:@src")));
+    h_line("fuzzywire.mention_q_main", th_fw_script(th_s("plain:@main")));
+    h_line("fuzzywire.mention_q_readme", th_fw_script(th_s("plain:@readme")));
+    h_line("fuzzywire.mention_q_guide", th_fw_script(th_s("plain:@guide")));
+    h_line("fuzzywire.mention_q_api", th_fw_script(th_s("plain:@api")));
+    h_line("fuzzywire.mention_q_deep", th_fw_script(th_s("plain:@deep")));
+    h_line("fuzzywire.mention_q_win", th_fw_script(th_s("plain:@win")));
+    h_line("fuzzywire.mention_q_x", th_fw_script(th_s("plain:@x")));
+    h_line("fuzzywire.mention_q_zz", th_fw_script(th_s("plain:@zz")));
+    h_line("fuzzywire.mention_q_bd", th_fw_script(th_s("plain:@bd")));
+    h_line("fuzzywire.mention_q_skl", th_fw_script(th_s("plain:@skl")));
+    h_line("fuzzywire.mention_q_mn", th_fw_script(th_s("plain:@mn")));
+    h_line("fuzzywire.mention_q_sml", th_fw_script(th_s("plain:@sml")));
+    h_line("fuzzywire.mention_q_rdm", th_fw_script(th_s("plain:@rdm")));
+    h_line("fuzzywire.mention_empty_files", th_fw_script(th_s("plain:@")));
+}
+fn h_fuzzywire_5() {
+    h_line("fuzzywire.mention_select_build", th_fw_script(th_s("plain:@bu;key:4:0:0;plain:hi\\r")));
+    h_line("fuzzywire.mention_select_skill", th_fw_script(th_s("plain:@sk;key:4:0:0")));
+    h_line("fuzzywire.mention_select_file", th_fw_script(th_s("plain:x @sr;key:4:0:0")));
+    h_line("fuzzywire.mention_tab_dir", th_fw_script(th_s("plain:@src;key:5:0:0")));
+    h_line("fuzzywire.mention_tab_dir_file", th_fw_script(th_s("plain:@src;key:5:0:0;key:4:0:0")));
+    h_line("fuzzywire.mention_tab_win", th_fw_script(th_s("plain:@win;key:5:0:0")));
+    h_line("fuzzywire.mention_move_select", th_fw_script(th_s("plain:@;key:9:1:0;key:9:1:0;key:9:0:0;key:4:0:0")));
+    h_line("fuzzywire.mention_exact_ref", th_fw_script(th_s("plain:@docs;key:4:0:0")));
+    h_line("fuzzywire.mention_nested", th_fw_script(th_s("plain:@docs/")));
+    h_line("fuzzywire.mention_nested_leaf", th_fw_script(th_s("plain:@docs/g;key:4:0:0")));
+    h_line("fuzzywire.mention_nested_deep", th_fw_script(th_s("plain:@docs/sub/;key:4:0:0")));
+    h_line("fuzzywire.mention_range_file", th_fw_script(th_s("plain:@src#3;key:5:0:0")));
+    h_line("fuzzywire.mention_range_main", th_fw_script(th_s("plain:@main#1-2;key:4:0:0")));
+    h_line("fuzzywire.mention_range_nested", th_fw_script(th_s("plain:@docs/guide#3-5;key:4:0:0")));
+    h_line("fuzzywire.mention_backspace_rerank", th_fw_script(th_s("plain:@build;plain:\\x7f\\x7f\\x7f")));
+}
+fn h_fuzzywire_6() {
+    h_line("fuzzywire.mention_esc_hide", th_fw_script(th_s("plain:@bu;key:3:0:0;plain:x")));
+    h_line("fuzzywire.mention_space_hides", th_fw_script(th_s("plain:@bu ")));
+    h_line("fuzzywire.mention_resume", th_fw_script(th_s("resume|@bu;key:4:0:0")));
+    h_line("fuzzywire.mention_paste", th_fw_script(th_s("paste:start;plain:@bu;paste:end;key:4:0:0")));
+    h_line("fuzzywire.mention_key_chars", th_fw_script(th_s("key:1:64:0;key:1:98:0;key:1:117:0")));
+    h_line("fuzzywire.mention_mid_text", th_fw_script(th_s("plain:see @bu please")));
+    h_line("fuzzywire.rank_inject_contrast", th_fw_script(th_s("rank|||0;plain:/mo;fuzzy|1")));
+    h_line("fuzzywire.rank_inject_mention", th_fw_script(th_s("rank|4||;plain:@bu;fuzzy|1;key:4:0:0")));
+    h_line("fuzzywire.fuzzy_off_typed_empty", th_fw_script(th_s("fuzzy|0;plain:/mo;fuzzy|1")));
+    h_line("fuzzywire.fuzzy_off_mention", th_fw_script(th_s("fuzzy|0;plain:@bu;fuzzy|1;key:5:0:0")));
+    h_line("fuzzywire.fuzzy_toggle_empty_at", th_fw_script(th_s("fuzzy|0;plain:@;fuzzy|1")));
+    h_line("fuzzywire.opts_empty_slash", th_fw_script(th_s("opts|empty;plain:/mo")));
+    h_line("fuzzywire.opts_empty_mention", th_fw_script(th_s("opts|empty;plain:@bu")));
+    h_line("fuzzywire.opts_fixture_restore", th_fw_script(th_s("opts|empty;plain:/mo;key:3:0:0;opts|fixture;plain:\\x7f\\x7f;plain:/mo")));
+    h_line("fuzzywire.flow_hist_slash", th_fw_script(th_s("plain:first\\r;plain:/mo;key:3:0:0;plain:\\x03;key:9:0:0;key:9:1:0")));
+}
+fn h_fuzzywire_7() {
+    h_line("fuzzywire.flow_mention_submit_hist", th_fw_script(th_s("plain:@bu;key:4:0:0;plain:go\\r;key:9:0:0;key:9:0:0")));
+    h_line("fuzzywire.flow_slash_then_mention", th_fw_script(th_s("plain:/he;key:4:0:0;plain:@sk;key:4:0:0;plain:hi\\r")));
+    h_line("fuzzywire.sweep_slash_a", th_fw_script(th_s("plain:/a")));
+    h_line("fuzzywire.sweep_mention_a", th_fw_script(th_s("plain:@a")));
+    h_line("fuzzywire.sweep_slash_b", th_fw_script(th_s("plain:/b")));
+    h_line("fuzzywire.sweep_mention_b", th_fw_script(th_s("plain:@b")));
+    h_line("fuzzywire.sweep_slash_c", th_fw_script(th_s("plain:/c")));
+    h_line("fuzzywire.sweep_mention_c", th_fw_script(th_s("plain:@c")));
+    h_line("fuzzywire.sweep_slash_d", th_fw_script(th_s("plain:/d")));
+    h_line("fuzzywire.sweep_mention_d", th_fw_script(th_s("plain:@d")));
+    h_line("fuzzywire.sweep_slash_e", th_fw_script(th_s("plain:/e")));
+    h_line("fuzzywire.sweep_mention_e", th_fw_script(th_s("plain:@e")));
+    h_line("fuzzywire.sweep_slash_f", th_fw_script(th_s("plain:/f")));
+    h_line("fuzzywire.sweep_mention_f", th_fw_script(th_s("plain:@f")));
+    h_line("fuzzywire.sweep_slash_g", th_fw_script(th_s("plain:/g")));
+}
+fn h_fuzzywire_8() {
+    h_line("fuzzywire.sweep_mention_g", th_fw_script(th_s("plain:@g")));
+    h_line("fuzzywire.sweep_slash_h", th_fw_script(th_s("plain:/h")));
+    h_line("fuzzywire.sweep_mention_h", th_fw_script(th_s("plain:@h")));
+    h_line("fuzzywire.sweep_slash_i", th_fw_script(th_s("plain:/i")));
+    h_line("fuzzywire.sweep_mention_i", th_fw_script(th_s("plain:@i")));
+    h_line("fuzzywire.sweep_slash_j", th_fw_script(th_s("plain:/j")));
+    h_line("fuzzywire.sweep_mention_j", th_fw_script(th_s("plain:@j")));
+    h_line("fuzzywire.sweep_slash_k", th_fw_script(th_s("plain:/k")));
+    h_line("fuzzywire.sweep_mention_k", th_fw_script(th_s("plain:@k")));
+    h_line("fuzzywire.sweep_slash_l", th_fw_script(th_s("plain:/l")));
+    h_line("fuzzywire.sweep_mention_l", th_fw_script(th_s("plain:@l")));
+    h_line("fuzzywire.sweep_slash_m", th_fw_script(th_s("plain:/m")));
+    h_line("fuzzywire.sweep_mention_m", th_fw_script(th_s("plain:@m")));
+    h_line("fuzzywire.sweep_slash_n", th_fw_script(th_s("plain:/n")));
+    h_line("fuzzywire.sweep_mention_n", th_fw_script(th_s("plain:@n")));
+}
+fn h_fuzzywire_9() {
+    h_line("fuzzywire.sweep_slash_o", th_fw_script(th_s("plain:/o")));
+    h_line("fuzzywire.sweep_mention_o", th_fw_script(th_s("plain:@o")));
+    h_line("fuzzywire.sweep_slash_p", th_fw_script(th_s("plain:/p")));
+    h_line("fuzzywire.sweep_mention_p", th_fw_script(th_s("plain:@p")));
+    h_line("fuzzywire.sweep_slash_q", th_fw_script(th_s("plain:/q")));
+    h_line("fuzzywire.sweep_mention_q", th_fw_script(th_s("plain:@q")));
+    h_line("fuzzywire.sweep_slash_r", th_fw_script(th_s("plain:/r")));
+    h_line("fuzzywire.sweep_mention_r", th_fw_script(th_s("plain:@r")));
+    h_line("fuzzywire.sweep_slash_s", th_fw_script(th_s("plain:/s")));
+    h_line("fuzzywire.sweep_mention_s", th_fw_script(th_s("plain:@s")));
+    h_line("fuzzywire.sweep_slash_t", th_fw_script(th_s("plain:/t")));
+    h_line("fuzzywire.sweep_mention_t", th_fw_script(th_s("plain:@t")));
+    h_line("fuzzywire.sweep_slash_u", th_fw_script(th_s("plain:/u")));
+    h_line("fuzzywire.sweep_mention_u", th_fw_script(th_s("plain:@u")));
+    h_line("fuzzywire.sweep_slash_v", th_fw_script(th_s("plain:/v")));
+}
+fn h_fuzzywire_10() {
+    h_line("fuzzywire.sweep_mention_v", th_fw_script(th_s("plain:@v")));
+    h_line("fuzzywire.sweep_slash_w", th_fw_script(th_s("plain:/w")));
+    h_line("fuzzywire.sweep_mention_w", th_fw_script(th_s("plain:@w")));
+    h_line("fuzzywire.sweep_slash_x", th_fw_script(th_s("plain:/x")));
+    h_line("fuzzywire.sweep_mention_x", th_fw_script(th_s("plain:@x")));
+    h_line("fuzzywire.sweep_slash_y", th_fw_script(th_s("plain:/y")));
+    h_line("fuzzywire.sweep_mention_y", th_fw_script(th_s("plain:@y")));
+    h_line("fuzzywire.sweep_slash_z", th_fw_script(th_s("plain:/z")));
+    h_line("fuzzywire.sweep_mention_z", th_fw_script(th_s("plain:@z")));
+    h_line("fuzzywire.sweep_prefix_mo", th_fw_script(th_s("plain:/mo;key:9:1:0")));
+    h_line("fuzzywire.sweep_mprefix_mo", th_fw_script(th_s("plain:@mo;key:9:1:0")));
+    h_line("fuzzywire.sweep_prefix_he", th_fw_script(th_s("plain:/he;key:9:1:0")));
+    h_line("fuzzywire.sweep_mprefix_he", th_fw_script(th_s("plain:@he;key:9:1:0")));
+    h_line("fuzzywire.sweep_prefix_co", th_fw_script(th_s("plain:/co;key:9:1:0")));
+    h_line("fuzzywire.sweep_mprefix_co", th_fw_script(th_s("plain:@co;key:9:1:0")));
+}
+fn h_fuzzywire_11() {
+    h_line("fuzzywire.sweep_prefix_zz", th_fw_script(th_s("plain:/zz;key:9:1:0")));
+    h_line("fuzzywire.sweep_mprefix_zz", th_fw_script(th_s("plain:@zz;key:9:1:0")));
+    h_line("fuzzywire.sweep_prefix_bu", th_fw_script(th_s("plain:/bu;key:9:1:0")));
+    h_line("fuzzywire.sweep_mprefix_bu", th_fw_script(th_s("plain:@bu;key:9:1:0")));
+    h_line("fuzzywire.sweep_prefix_pl", th_fw_script(th_s("plain:/pl;key:9:1:0")));
+    h_line("fuzzywire.sweep_mprefix_pl", th_fw_script(th_s("plain:@pl;key:9:1:0")));
+    h_line("fuzzywire.sweep_prefix_sk", th_fw_script(th_s("plain:/sk;key:9:1:0")));
+    h_line("fuzzywire.sweep_mprefix_sk", th_fw_script(th_s("plain:@sk;key:9:1:0")));
+    h_line("fuzzywire.sweep_prefix_do", th_fw_script(th_s("plain:/do;key:9:1:0")));
+    h_line("fuzzywire.sweep_mprefix_do", th_fw_script(th_s("plain:@do;key:9:1:0")));
+    h_line("fuzzywire.sweep_prefix_sr", th_fw_script(th_s("plain:/sr;key:9:1:0")));
+    h_line("fuzzywire.sweep_mprefix_sr", th_fw_script(th_s("plain:@sr;key:9:1:0")));
+    h_line("fuzzywire.sweep_prefix_ma", th_fw_script(th_s("plain:/ma;key:9:1:0")));
+    h_line("fuzzywire.sweep_mprefix_ma", th_fw_script(th_s("plain:@ma;key:9:1:0")));
+    h_line("fuzzywire.sweep_prefix_re", th_fw_script(th_s("plain:/re;key:9:1:0")));
+}
+fn h_fuzzywire_12() {
+    h_line("fuzzywire.sweep_mprefix_re", th_fw_script(th_s("plain:@re;key:9:1:0")));
+    h_line("fuzzywire.sweep_prefix_wi", th_fw_script(th_s("plain:/wi;key:9:1:0")));
+    h_line("fuzzywire.sweep_mprefix_wi", th_fw_script(th_s("plain:@wi;key:9:1:0")));
 }

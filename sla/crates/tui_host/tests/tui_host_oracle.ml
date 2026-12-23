@@ -54037,3 +54037,466 @@ let () =
   line "histwire.sweep_rows01" (hw61_script "rows|0,1;plain:hello;key:9:3:0;key:9:0:0;key:9:1:0");
   line "histwire.sweep_rows10" (hw61_script "rows|1,0;plain:hello;key:9:3:0;key:9:0:0;key:9:1:0");
   line "histwire.sweep_rows11" (hw61_script "rows|1,1;plain:hello;key:9:3:0;key:9:0:0;key:9:1:0");
+;;
+
+(* fuzzywire (TUI62): oracle mirror of th_fw_script; ranked
+   tables computed with the embedded real Fuzzy module via
+   filter_options / rank_files mirrors of lib/tui_input.ml
+   (description/aliases keys empty, matched_alias None,
+   disclosed); hist/ac/edit/loop/session via Hw61/Ke60. *)
+module Fw62 = struct
+  type st = { w : Hw61.hw; mutable fuzzy : bool }
+  let trim_end s =
+    let rec go i =
+      if i > 0 && (s.[i - 1] = ' ' || s.[i - 1] = '\t')
+        then go (i - 1) else i in
+    String.sub s 0 (go (String.length s))
+  let target prefix (x : Hw61.opt) =
+    Hw61.strip_line_range (trim_end
+      (if Hw61.has_prefix x.Hw61.display prefix
+         then x.Hw61.display else x.Hw61.value))
+  let filter_options mode query opts =
+    if query = "" then []
+    else begin
+      let threshold = if mode = 1 then 0.0 else 0.5 in
+      let prefix = if mode = 1 then "/" else "@" in
+      let search = Hw61.strip_line_range query in
+      Fuzzy.go ~threshold ~limit:10
+        ~keys:(fun x -> [Some (target prefix x); None;
+                         Some ""])
+        ~score_fn:(fun _scores combined index ->
+          let x = List.nth opts index in
+          if Hw61.has_prefix (target prefix x) (prefix ^ query)
+            then combined *. 2.0 else combined)
+        search opts
+    end
+  let rank_files query files =
+    let project =
+      List.filter_map (fun (i, x) ->
+        if x.Hw61.kind <> 3 then Some (i, x) else None)
+        (List.mapi (fun i x -> (i, x)) files) in
+    let base = Hw61.mention_search_base query in
+    if base = "" then Hw61.take 20 (List.map fst project)
+    else
+      Fuzzy.go ~limit:20
+        ~keys:(fun (_, x) -> [Some x.Hw61.value])
+        ~score_fn:(fun _scores combined _index -> combined)
+        base project
+      |> List.map (fun i -> fst (List.nth project i))
+  let clear_ranked w =
+    w.Hw61.ranked_nonfile <- [];
+    w.Hw61.ranked_files <- [];
+    w.Hw61.ranked_cmds <- []
+  let compute st =
+    let w = st.w in
+    let e = w.Hw61.ke.Ke60.e in
+    let text = e.Ke60.text and cursor = e.Ke60.cursor in
+    if w.Hw61.a.Hw61.has_dismissed
+        && w.Hw61.a.Hw61.dismissed = text then clear_ranked w
+    else begin
+      let derived =
+        if w.Hw61.a.Hw61.visible then
+          if cursor <= w.Hw61.a.Hw61.index
+              || Hw61.span_has_ws text w.Hw61.a.Hw61.index
+                   cursor
+            then None
+            else Some (w.Hw61.a.Hw61.mode,
+              String.sub text (w.Hw61.a.Hw61.index + 1)
+                (cursor - w.Hw61.a.Hw61.index - 1))
+        else if cursor = 0 then None
+        else if Hw61.slash_trigger text cursor = 0 then
+          Some (1, String.sub text 1 (cursor - 1))
+        else begin
+          let index = Hw61.mention_trigger text cursor in
+          if index < 0 then None
+          else Some (0, String.sub text (index + 1)
+                          (cursor - index - 1))
+        end in
+      match derived with
+      | None -> clear_ranked w
+      | Some (1, query) ->
+          let order = Hw61.sorted_order w.Hw61.commands in
+          let sorted = List.map (List.nth w.Hw61.commands)
+              order in
+          w.Hw61.ranked_cmds <- filter_options 1 query sorted;
+          w.Hw61.ranked_nonfile <- [];
+          w.Hw61.ranked_files <- []
+      | Some (_, query) ->
+          let non_file = w.Hw61.skills @ w.Hw61.refs
+              @ w.Hw61.agents in
+          w.Hw61.ranked_nonfile <-
+            filter_options 0 query non_file;
+          w.Hw61.ranked_files <- rank_files query w.Hw61.files;
+          w.Hw61.ranked_cmds <- []
+    end
+  let refresh st =
+    if st.fuzzy then compute st;
+    Hw61.refresh st.w
+  let do_complete st l =
+    if Hw61.ac_selected st.w.Hw61.a < 0 then "ac-complete-none"
+    else begin
+      let result = Hw61.ac_complete st.w in
+      if Ke60.starts result "run:" then
+        Hw61.ac_run st.w l result
+      else begin
+        if st.w.Hw61.a.Hw61.visible then refresh st;
+        "ac-complete"
+      end
+    end
+  let do_tab st l =
+    if st.w.Hw61.a.Hw61.visible then do_complete st l
+    else (refresh st; "tab-refresh")
+  let plain st l s payload =
+    let w = st.w in
+    if w.Hw61.ke.Ke60.p.Ke60.pasting then
+      Ke60.event w.Hw61.ke l s ("plain:" ^ payload)
+    else begin
+      let label = ref "continue" in
+      let i = ref 0 in
+      let n = String.length payload in
+      let stop = ref false in
+      while !i < n && not !stop do
+        let b = Char.code payload.[!i] in
+        if b = 9 then (label := do_tab st l; incr i)
+        else if b = 13 || b = 10 then begin
+          if w.Hw61.a.Hw61.visible then
+            label := Hw61.do_select w l
+          else begin
+            label := Hw61.after_label w
+              (Ke60.event w.Hw61.ke l s
+                 ("plain:" ^ String.sub payload !i 1));
+            if Ke60.starts !label "submit:"
+                || !label = "exit" then stop := true
+          end;
+          incr i
+        end else if b = 27 then begin
+          if w.Hw61.a.Hw61.visible then
+            label := Hw61.do_hide w
+          else begin
+            label := Ke60.event w.Hw61.ke l s
+              ("plain:" ^ String.sub payload !i 1);
+            refresh st
+          end;
+          incr i
+        end else begin
+          let clen =
+            if b >= 32 then Ke60.cp_len_at payload !i else 1 in
+          let unit = String.sub payload !i clen in
+          label := Hw61.after_label w
+            (Ke60.event w.Hw61.ke l s ("plain:" ^ unit));
+          if Ke60.starts !label "submit:" || !label = "exit"
+            then stop := true
+          else if Hw61.should_refresh !label then refresh st;
+          i := !i + clen
+        end
+      done;
+      !label
+    end
+  let key st l s ev kind code mods =
+    let w = st.w in
+    if kind = 9 && code = 0 then Hw61.do_up w
+    else if kind = 9 && code = 1 then Hw61.do_down w
+    else if kind = 5 then do_tab st l
+    else if kind = 4 && mods land 1 = 0
+        && w.Hw61.a.Hw61.visible then Hw61.do_select w l
+    else if kind = 3 && w.Hw61.a.Hw61.visible then
+      Hw61.do_hide w
+    else begin
+      let label = Hw61.after_label w
+          (Ke60.event w.Hw61.ke l s ev) in
+      if Ke60.starts label "submit:" || label = "exit" then
+        label
+      else begin
+        if Hw61.should_refresh label then refresh st;
+        label
+      end
+    end
+  let event st l s ev =
+    Hw61.reset_masks st.w;
+    if ev = "paste:end" then begin
+      let label = Ke60.event st.w.Hw61.ke l s ev in
+      refresh st; label
+    end else if Ke60.starts ev "plain:" then
+      plain st l s (String.sub ev 6 (String.length ev - 6))
+    else if Ke60.starts ev "key:" then begin
+      let f = Ke60.split_esc ev ':' in
+      let get i = match List.nth_opt f i with
+        | Some v -> int_of_string (Ke60.unesc v)
+        | None -> 0 in
+      key st l s ev (get 1) (get 2) (get 3)
+    end else Ke60.event st.w.Hw61.ke l s ev
+  let csv xs = String.concat "," (List.map string_of_int xs)
+  let trace st l s idx label =
+    Hw61.trace st.w l s idx label
+    ^ ":" ^ csv st.w.Hw61.ranked_nonfile
+    ^ "/" ^ csv st.w.Hw61.ranked_files
+    ^ "/" ^ csv st.w.Hw61.ranked_cmds
+    ^ ":" ^ (if st.fuzzy then "1" else "0")
+  let script spec =
+    let w = { Hw61.ke = { Ke60.e = { Ke60.text = "";
+                      Ke60.cursor = 0; Ke60.anchor = -1;
+                      Ke60.mode = 0; Ke60.undo = [];
+                      Ke60.redo = [] };
+                    Ke60.p = { Ke60.pasting = false;
+                               Ke60.inserts = 0 };
+                    Ke60.repaint = 0; Ke60.mask1 = 0;
+                    Ke60.mask2 = 0; Ke60.loop_mask = 0 };
+              Hw61.h = { Hw61.texts = []; Hw61.modes = [];
+                    Hw61.index = 0; Hw61.draft_text = "";
+                    Hw61.draft_mode = 0;
+                    Hw61.has_draft = false;
+                    Hw61.cur_text = ""; Hw61.cur_mode = 0 };
+              Hw61.a = { Hw61.visible = false; Hw61.mode = 0;
+                    Hw61.index = 0; Hw61.query = "";
+                    Hw61.selected = 0; Hw61.opts = [];
+                    Hw61.dismissed = "";
+                    Hw61.has_dismissed = false };
+              Hw61.mentions = []; Hw61.skills = [];
+              Hw61.refs = []; Hw61.agents = [];
+              Hw61.files = []; Hw61.commands = [];
+              Hw61.ranked_nonfile = [];
+              Hw61.ranked_files = [];
+              Hw61.ranked_cmds = []; Hw61.first_row = true;
+              Hw61.last_row = true } in
+    Hw61.fixture w;
+    let st = { w; fuzzy = true } in
+    let l = { Ke60.phase = 2; Ke60.draws = 1; Ke60.events = 0;
+              Ke60.submits = 0; Ke60.commands = 0;
+              Ke60.interrupts = 0; Ke60.cleanups = 0;
+              Ke60.exit_code = -1 } in
+    let s = { Ke60.phase = 0; Ke60.enters = 0;
+              Ke60.restores = 0; Ke60.exit_code = -1 } in
+    w.Hw61.ke.Ke60.mask1 <- Ke60.session_event s 0 0;
+    let traces = ref [trace st l s 0 "start"] in
+    let ops = Ke60.split_esc spec ';' in
+    List.iteri (fun idx raw ->
+      let label =
+        if Ke60.starts raw "resume|" then begin
+          Hw61.reset_masks w;
+          let text = Ke60.unesc
+              (String.sub raw 7 (String.length raw - 7)) in
+          w.Hw61.ke.Ke60.e.Ke60.text <- text;
+          w.Hw61.ke.Ke60.e.Ke60.cursor <- String.length text;
+          w.Hw61.ke.Ke60.e.Ke60.anchor <- -1;
+          refresh st; "resume"
+        end else if Ke60.starts raw "rows|" then begin
+          Hw61.reset_masks w;
+          let f = Ke60.split_esc (Ke60.unesc raw) '|' in
+          let g = Ke60.split_esc
+              (match List.nth_opt f 1 with
+               | Some v -> v | None -> "") ',' in
+          let get i = match List.nth_opt g i with
+            | Some v -> int_of_string v | None -> 0 in
+          w.Hw61.first_row <- get 0 <> 0;
+          w.Hw61.last_row <- get 1 <> 0;
+          "rows"
+        end else if Ke60.starts raw "rank|" then begin
+          Hw61.reset_masks w;
+          let f = Ke60.split_esc (Ke60.unesc raw) '|' in
+          let get i = match List.nth_opt f i with
+            | Some v -> v | None -> "" in
+          st.fuzzy <- false;
+          w.Hw61.ranked_nonfile <- Hw61.rank_parse (get 1);
+          w.Hw61.ranked_files <- Hw61.rank_parse (get 2);
+          w.Hw61.ranked_cmds <- Hw61.rank_parse (get 3);
+          "rank"
+        end else if raw = "fuzzy|1" then begin
+          Hw61.reset_masks w; st.fuzzy <- true;
+          refresh st; "fuzzy-on"
+        end else if raw = "fuzzy|0" then begin
+          Hw61.reset_masks w; st.fuzzy <- false; "fuzzy-off"
+        end else if raw = "opts|empty" then begin
+          Hw61.reset_masks w; Hw61.clear_opts w; "opts-empty"
+        end else if raw = "opts|fixture" then begin
+          Hw61.reset_masks w; Hw61.fixture w; "opts-fixture"
+        end else event st l s (Ke60.unesc raw) in
+      traces := trace st l s (idx + 1) label :: !traces) ops;
+    String.concat ";" (List.rev !traces)
+    ^ Printf.sprintf "#ops=%d" (List.length ops)
+end
+let fw62_script = Fw62.script
+
+let () =
+  line "fuzzywire.slash_q_m" (fw62_script "plain:/m");
+  line "fuzzywire.slash_q_mo" (fw62_script "plain:/mo");
+  line "fuzzywire.slash_q_mod" (fw62_script "plain:/mod");
+  line "fuzzywire.slash_q_mode" (fw62_script "plain:/mode");
+  line "fuzzywire.slash_q_model" (fw62_script "plain:/model");
+  line "fuzzywire.slash_q_h" (fw62_script "plain:/h");
+  line "fuzzywire.slash_q_he" (fw62_script "plain:/he");
+  line "fuzzywire.slash_q_hel" (fw62_script "plain:/hel");
+  line "fuzzywire.slash_q_help" (fw62_script "plain:/help");
+  line "fuzzywire.slash_q_c" (fw62_script "plain:/c");
+  line "fuzzywire.slash_q_co" (fw62_script "plain:/co");
+  line "fuzzywire.slash_q_com" (fw62_script "plain:/com");
+  line "fuzzywire.slash_q_comp" (fw62_script "plain:/comp");
+  line "fuzzywire.slash_q_compact" (fw62_script "plain:/compact");
+  line "fuzzywire.slash_q_z" (fw62_script "plain:/z");
+  line "fuzzywire.slash_q_zz" (fw62_script "plain:/zz");
+  line "fuzzywire.slash_q_zzz" (fw62_script "plain:/zzz");
+  line "fuzzywire.slash_q_x" (fw62_script "plain:/x");
+  line "fuzzywire.slash_q_o" (fw62_script "plain:/o");
+  line "fuzzywire.slash_q_e" (fw62_script "plain:/e");
+  line "fuzzywire.slash_q_l" (fw62_script "plain:/l");
+  line "fuzzywire.slash_q_a" (fw62_script "plain:/a");
+  line "fuzzywire.slash_q_md" (fw62_script "plain:/md");
+  line "fuzzywire.slash_q_hlp" (fw62_script "plain:/hlp");
+  line "fuzzywire.slash_q_cpt" (fw62_script "plain:/cpt");
+  line "fuzzywire.slash_q_models" (fw62_script "plain:/models");
+  line "fuzzywire.slash_q_helpme" (fw62_script "plain:/helpme");
+  line "fuzzywire.slash_empty" (fw62_script "plain:/");
+  line "fuzzywire.slash_select_model" (fw62_script "plain:/mo;key:4:0:0;plain:arg\\r");
+  line "fuzzywire.slash_select_help_run" (fw62_script "plain:/he;key:4:0:0");
+  line "fuzzywire.slash_select_compact" (fw62_script "plain:/co;key:4:0:0");
+  line "fuzzywire.slash_tab_model" (fw62_script "plain:/mo;key:5:0:0");
+  line "fuzzywire.slash_tab_help_run" (fw62_script "plain:/he;key:5:0:0");
+  line "fuzzywire.slash_move_select" (fw62_script "plain:/m;key:9:1:0;key:4:0:0");
+  line "fuzzywire.slash_backspace_rerank" (fw62_script "plain:/mod;plain:\\x7f\\x7f");
+  line "fuzzywire.slash_esc_then_tab" (fw62_script "plain:/mo;key:3:0:0;key:5:0:0");
+  line "fuzzywire.slash_space_hides" (fw62_script "plain:/mo ");
+  line "fuzzywire.slash_plain_tab_byte" (fw62_script "plain:/mo\\t");
+  line "fuzzywire.slash_plain_enter_byte" (fw62_script "plain:/mo\\r");
+  line "fuzzywire.slash_resume" (fw62_script "resume|/mo;key:5:0:0");
+  line "fuzzywire.slash_paste" (fw62_script "paste:start;plain:/mo;paste:end;key:4:0:0");
+  line "fuzzywire.slash_key_chars" (fw62_script "key:1:47:0;key:1:109:0;key:1:111:0");
+  line "fuzzywire.mention_q_b" (fw62_script "plain:@b");
+  line "fuzzywire.mention_q_bu" (fw62_script "plain:@bu");
+  line "fuzzywire.mention_q_bui" (fw62_script "plain:@bui");
+  line "fuzzywire.mention_q_build" (fw62_script "plain:@build");
+  line "fuzzywire.mention_q_p" (fw62_script "plain:@p");
+  line "fuzzywire.mention_q_pl" (fw62_script "plain:@pl");
+  line "fuzzywire.mention_q_plan" (fw62_script "plain:@plan");
+  line "fuzzywire.mention_q_s" (fw62_script "plain:@s");
+  line "fuzzywire.mention_q_sk" (fw62_script "plain:@sk");
+  line "fuzzywire.mention_q_ski" (fw62_script "plain:@ski");
+  line "fuzzywire.mention_q_skill" (fw62_script "plain:@skill");
+  line "fuzzywire.mention_q_skill_a" (fw62_script "plain:@skill-a");
+  line "fuzzywire.mention_q_d" (fw62_script "plain:@d");
+  line "fuzzywire.mention_q_do" (fw62_script "plain:@do");
+  line "fuzzywire.mention_q_doc" (fw62_script "plain:@doc");
+  line "fuzzywire.mention_q_docs" (fw62_script "plain:@docs");
+  line "fuzzywire.mention_q_r" (fw62_script "plain:@r");
+  line "fuzzywire.mention_q_re" (fw62_script "plain:@re");
+  line "fuzzywire.mention_q_src" (fw62_script "plain:@src");
+  line "fuzzywire.mention_q_main" (fw62_script "plain:@main");
+  line "fuzzywire.mention_q_readme" (fw62_script "plain:@readme");
+  line "fuzzywire.mention_q_guide" (fw62_script "plain:@guide");
+  line "fuzzywire.mention_q_api" (fw62_script "plain:@api");
+  line "fuzzywire.mention_q_deep" (fw62_script "plain:@deep");
+  line "fuzzywire.mention_q_win" (fw62_script "plain:@win");
+  line "fuzzywire.mention_q_x" (fw62_script "plain:@x");
+  line "fuzzywire.mention_q_zz" (fw62_script "plain:@zz");
+  line "fuzzywire.mention_q_bd" (fw62_script "plain:@bd");
+  line "fuzzywire.mention_q_skl" (fw62_script "plain:@skl");
+  line "fuzzywire.mention_q_mn" (fw62_script "plain:@mn");
+  line "fuzzywire.mention_q_sml" (fw62_script "plain:@sml");
+  line "fuzzywire.mention_q_rdm" (fw62_script "plain:@rdm");
+  line "fuzzywire.mention_empty_files" (fw62_script "plain:@");
+  line "fuzzywire.mention_select_build" (fw62_script "plain:@bu;key:4:0:0;plain:hi\\r");
+  line "fuzzywire.mention_select_skill" (fw62_script "plain:@sk;key:4:0:0");
+  line "fuzzywire.mention_select_file" (fw62_script "plain:x @sr;key:4:0:0");
+  line "fuzzywire.mention_tab_dir" (fw62_script "plain:@src;key:5:0:0");
+  line "fuzzywire.mention_tab_dir_file" (fw62_script "plain:@src;key:5:0:0;key:4:0:0");
+  line "fuzzywire.mention_tab_win" (fw62_script "plain:@win;key:5:0:0");
+  line "fuzzywire.mention_move_select" (fw62_script "plain:@;key:9:1:0;key:9:1:0;key:9:0:0;key:4:0:0");
+  line "fuzzywire.mention_exact_ref" (fw62_script "plain:@docs;key:4:0:0");
+  line "fuzzywire.mention_nested" (fw62_script "plain:@docs/");
+  line "fuzzywire.mention_nested_leaf" (fw62_script "plain:@docs/g;key:4:0:0");
+  line "fuzzywire.mention_nested_deep" (fw62_script "plain:@docs/sub/;key:4:0:0");
+  line "fuzzywire.mention_range_file" (fw62_script "plain:@src#3;key:5:0:0");
+  line "fuzzywire.mention_range_main" (fw62_script "plain:@main#1-2;key:4:0:0");
+  line "fuzzywire.mention_range_nested" (fw62_script "plain:@docs/guide#3-5;key:4:0:0");
+  line "fuzzywire.mention_backspace_rerank" (fw62_script "plain:@build;plain:\\x7f\\x7f\\x7f");
+  line "fuzzywire.mention_esc_hide" (fw62_script "plain:@bu;key:3:0:0;plain:x");
+  line "fuzzywire.mention_space_hides" (fw62_script "plain:@bu ");
+  line "fuzzywire.mention_resume" (fw62_script "resume|@bu;key:4:0:0");
+  line "fuzzywire.mention_paste" (fw62_script "paste:start;plain:@bu;paste:end;key:4:0:0");
+  line "fuzzywire.mention_key_chars" (fw62_script "key:1:64:0;key:1:98:0;key:1:117:0");
+  line "fuzzywire.mention_mid_text" (fw62_script "plain:see @bu please");
+  line "fuzzywire.rank_inject_contrast" (fw62_script "rank|||0;plain:/mo;fuzzy|1");
+  line "fuzzywire.rank_inject_mention" (fw62_script "rank|4||;plain:@bu;fuzzy|1;key:4:0:0");
+  line "fuzzywire.fuzzy_off_typed_empty" (fw62_script "fuzzy|0;plain:/mo;fuzzy|1");
+  line "fuzzywire.fuzzy_off_mention" (fw62_script "fuzzy|0;plain:@bu;fuzzy|1;key:5:0:0");
+  line "fuzzywire.fuzzy_toggle_empty_at" (fw62_script "fuzzy|0;plain:@;fuzzy|1");
+  line "fuzzywire.opts_empty_slash" (fw62_script "opts|empty;plain:/mo");
+  line "fuzzywire.opts_empty_mention" (fw62_script "opts|empty;plain:@bu");
+  line "fuzzywire.opts_fixture_restore" (fw62_script "opts|empty;plain:/mo;key:3:0:0;opts|fixture;plain:\\x7f\\x7f;plain:/mo");
+  line "fuzzywire.flow_hist_slash" (fw62_script "plain:first\\r;plain:/mo;key:3:0:0;plain:\\x03;key:9:0:0;key:9:1:0");
+  line "fuzzywire.flow_mention_submit_hist" (fw62_script "plain:@bu;key:4:0:0;plain:go\\r;key:9:0:0;key:9:0:0");
+  line "fuzzywire.flow_slash_then_mention" (fw62_script "plain:/he;key:4:0:0;plain:@sk;key:4:0:0;plain:hi\\r");
+  line "fuzzywire.sweep_slash_a" (fw62_script "plain:/a");
+  line "fuzzywire.sweep_mention_a" (fw62_script "plain:@a");
+  line "fuzzywire.sweep_slash_b" (fw62_script "plain:/b");
+  line "fuzzywire.sweep_mention_b" (fw62_script "plain:@b");
+  line "fuzzywire.sweep_slash_c" (fw62_script "plain:/c");
+  line "fuzzywire.sweep_mention_c" (fw62_script "plain:@c");
+  line "fuzzywire.sweep_slash_d" (fw62_script "plain:/d");
+  line "fuzzywire.sweep_mention_d" (fw62_script "plain:@d");
+  line "fuzzywire.sweep_slash_e" (fw62_script "plain:/e");
+  line "fuzzywire.sweep_mention_e" (fw62_script "plain:@e");
+  line "fuzzywire.sweep_slash_f" (fw62_script "plain:/f");
+  line "fuzzywire.sweep_mention_f" (fw62_script "plain:@f");
+  line "fuzzywire.sweep_slash_g" (fw62_script "plain:/g");
+  line "fuzzywire.sweep_mention_g" (fw62_script "plain:@g");
+  line "fuzzywire.sweep_slash_h" (fw62_script "plain:/h");
+  line "fuzzywire.sweep_mention_h" (fw62_script "plain:@h");
+  line "fuzzywire.sweep_slash_i" (fw62_script "plain:/i");
+  line "fuzzywire.sweep_mention_i" (fw62_script "plain:@i");
+  line "fuzzywire.sweep_slash_j" (fw62_script "plain:/j");
+  line "fuzzywire.sweep_mention_j" (fw62_script "plain:@j");
+  line "fuzzywire.sweep_slash_k" (fw62_script "plain:/k");
+  line "fuzzywire.sweep_mention_k" (fw62_script "plain:@k");
+  line "fuzzywire.sweep_slash_l" (fw62_script "plain:/l");
+  line "fuzzywire.sweep_mention_l" (fw62_script "plain:@l");
+  line "fuzzywire.sweep_slash_m" (fw62_script "plain:/m");
+  line "fuzzywire.sweep_mention_m" (fw62_script "plain:@m");
+  line "fuzzywire.sweep_slash_n" (fw62_script "plain:/n");
+  line "fuzzywire.sweep_mention_n" (fw62_script "plain:@n");
+  line "fuzzywire.sweep_slash_o" (fw62_script "plain:/o");
+  line "fuzzywire.sweep_mention_o" (fw62_script "plain:@o");
+  line "fuzzywire.sweep_slash_p" (fw62_script "plain:/p");
+  line "fuzzywire.sweep_mention_p" (fw62_script "plain:@p");
+  line "fuzzywire.sweep_slash_q" (fw62_script "plain:/q");
+  line "fuzzywire.sweep_mention_q" (fw62_script "plain:@q");
+  line "fuzzywire.sweep_slash_r" (fw62_script "plain:/r");
+  line "fuzzywire.sweep_mention_r" (fw62_script "plain:@r");
+  line "fuzzywire.sweep_slash_s" (fw62_script "plain:/s");
+  line "fuzzywire.sweep_mention_s" (fw62_script "plain:@s");
+  line "fuzzywire.sweep_slash_t" (fw62_script "plain:/t");
+  line "fuzzywire.sweep_mention_t" (fw62_script "plain:@t");
+  line "fuzzywire.sweep_slash_u" (fw62_script "plain:/u");
+  line "fuzzywire.sweep_mention_u" (fw62_script "plain:@u");
+  line "fuzzywire.sweep_slash_v" (fw62_script "plain:/v");
+  line "fuzzywire.sweep_mention_v" (fw62_script "plain:@v");
+  line "fuzzywire.sweep_slash_w" (fw62_script "plain:/w");
+  line "fuzzywire.sweep_mention_w" (fw62_script "plain:@w");
+  line "fuzzywire.sweep_slash_x" (fw62_script "plain:/x");
+  line "fuzzywire.sweep_mention_x" (fw62_script "plain:@x");
+  line "fuzzywire.sweep_slash_y" (fw62_script "plain:/y");
+  line "fuzzywire.sweep_mention_y" (fw62_script "plain:@y");
+  line "fuzzywire.sweep_slash_z" (fw62_script "plain:/z");
+  line "fuzzywire.sweep_mention_z" (fw62_script "plain:@z");
+  line "fuzzywire.sweep_prefix_mo" (fw62_script "plain:/mo;key:9:1:0");
+  line "fuzzywire.sweep_mprefix_mo" (fw62_script "plain:@mo;key:9:1:0");
+  line "fuzzywire.sweep_prefix_he" (fw62_script "plain:/he;key:9:1:0");
+  line "fuzzywire.sweep_mprefix_he" (fw62_script "plain:@he;key:9:1:0");
+  line "fuzzywire.sweep_prefix_co" (fw62_script "plain:/co;key:9:1:0");
+  line "fuzzywire.sweep_mprefix_co" (fw62_script "plain:@co;key:9:1:0");
+  line "fuzzywire.sweep_prefix_zz" (fw62_script "plain:/zz;key:9:1:0");
+  line "fuzzywire.sweep_mprefix_zz" (fw62_script "plain:@zz;key:9:1:0");
+  line "fuzzywire.sweep_prefix_bu" (fw62_script "plain:/bu;key:9:1:0");
+  line "fuzzywire.sweep_mprefix_bu" (fw62_script "plain:@bu;key:9:1:0");
+  line "fuzzywire.sweep_prefix_pl" (fw62_script "plain:/pl;key:9:1:0");
+  line "fuzzywire.sweep_mprefix_pl" (fw62_script "plain:@pl;key:9:1:0");
+  line "fuzzywire.sweep_prefix_sk" (fw62_script "plain:/sk;key:9:1:0");
+  line "fuzzywire.sweep_mprefix_sk" (fw62_script "plain:@sk;key:9:1:0");
+  line "fuzzywire.sweep_prefix_do" (fw62_script "plain:/do;key:9:1:0");
+  line "fuzzywire.sweep_mprefix_do" (fw62_script "plain:@do;key:9:1:0");
+  line "fuzzywire.sweep_prefix_sr" (fw62_script "plain:/sr;key:9:1:0");
+  line "fuzzywire.sweep_mprefix_sr" (fw62_script "plain:@sr;key:9:1:0");
+  line "fuzzywire.sweep_prefix_ma" (fw62_script "plain:/ma;key:9:1:0");
+  line "fuzzywire.sweep_mprefix_ma" (fw62_script "plain:@ma;key:9:1:0");
+  line "fuzzywire.sweep_prefix_re" (fw62_script "plain:/re;key:9:1:0");
+  line "fuzzywire.sweep_mprefix_re" (fw62_script "plain:@re;key:9:1:0");
+  line "fuzzywire.sweep_prefix_wi" (fw62_script "plain:/wi;key:9:1:0");
+  line "fuzzywire.sweep_mprefix_wi" (fw62_script "plain:@wi;key:9:1:0");

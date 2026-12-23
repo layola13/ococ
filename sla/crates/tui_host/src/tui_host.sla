@@ -54944,6 +54944,7 @@ struct ThHw {
     ranked_cmds: Vec<i64>,
     first_row: bool,
     last_row: bool,
+    fuzzy: i64,
 }
 
 // Injected option fixture: same lists the ac assembly
@@ -55013,6 +55014,7 @@ fn th_hw_new() -> ThHw {
         ranked_nonfile: Vec::new(), ranked_files: Vec::new(),
         ranked_cmds: Vec::new(),
         first_row: true, last_row: true,
+        fuzzy: 0,
     };
     th_hw_fixture(&h);
     return h;
@@ -55032,6 +55034,9 @@ fn th_hw_part(h: &ThHw, start: i64, count: i64) -> ThAcOpt {
 }
 
 fn th_hw_refresh(h: &ThHw) {
+    if h.fuzzy != 0 {
+        th_fw_compute(h);
+    };
     let skills: ThAcOpt = th_hw_part(h, 0, h.n_skills);
     let refs: ThAcOpt = th_hw_part(h, h.n_skills, h.n_refs);
     let agents: ThAcOpt = th_hw_part(h,
@@ -55423,6 +55428,415 @@ fn th_hw_script(spec: Str) -> Str {
                 th_xt_unesc(raw));
         };
         th_push_str(&trace, th_hw_trace(&h, &loop, &session,
+            oi as i64 + 1, label));
+        oi = oi + 1;
+    }
+    let out: Str = th_lc_join(&trace, th_s(";"));
+    out = th_cat(out, th_s("#ops="));
+    out = th_cat(out, th_dl_i(len(ops) as i64));
+    return out;
+}
+
+// ---------- fuzzywire (TUI62) ----------
+// Fuzzy ranking wiring over ThHw: th_hw_refresh computes
+// ranked_nonfile/ranked_files/ranked_cmds via th_fw_compute
+// when h.fuzzy != 0 (bin sets fuzzy=1; histwire script
+// keeps fuzzy=0 + rank| injection). Reuses th_fz_*
+// primitives (prepare_search/prepare/algorithm/normalize/
+// denormalize/heap) assembled with Fuzzy.go heap semantics;
+// no lib module re-ported. Semantics mirror
+// lib/tui_input.ml: filter_options Reference (threshold
+// 0.5, limit 10) / Command (threshold 0, limit 10) over
+// target = display if it starts with the mode prefix else
+// value, trimEnd (space/tab) + strip line-range, search =
+// strip line-range(query), prefix "@query" / "/query"
+// match doubles the score; rank_files over project files
+// (kind != reference), mention_search_base empty -> first
+// 20, else Fuzzy.go limit 20 threshold 0 key = value,
+// indices mapped back to the full files list; ranked_cmds
+// indexes the display-sorted command list. Empty query:
+// ranked_nonfile/ranked_cmds stay empty (ac layer lists
+// all), ranked_files is the rank_files empty-base list.
+// Disclosed: ThAcOpt carries no description/aliases, so
+// those filter_options keys are empty and matched_alias
+// is always None (alias display rewrite never fires)
+// until the option-list face carries them; option lists
+// are the th_hw fixture stand-in; event bytes/classes,
+// row facts, editor resume, submit settle injected as in
+// TUI61. Spec: ops ; esc via th_xt_unesc; decoder events
+// as histwire, plus resume|<text>, rows|<first>,<last>,
+// rank|<nonfile>|<files>|<cmds> (injection, fuzzy off),
+// fuzzy|0|1 toggle, opts|empty|fixture. Trace per op:
+// hw-trace:ranked_nonfile/ranked_files/ranked_cmds:fuzzy.
+
+fn th_fw_trim_end(s: Str) -> Str {
+    let n: i64 = s.len as i64;
+    while n > 0 {
+        let b: i64 = str_byte(s, (n - 1) as u64);
+        if b == 32 || b == 9 {
+            n = n - 1;
+        } else {
+            return str_sub(s, 0, n as u64);
+        };
+    }
+    return th_s("");
+}
+
+fn th_fw_target(display: Str, value: Str, prefix: Str) -> Str {
+    let base: Str = value;
+    if th_has_prefix(display, prefix) { base = display; };
+    return th_strip_line_range(th_fw_trim_end(base));
+}
+
+// Fuzzy.go assembly over single-key targets (the other
+// filter_options keys are empty/None, disclosed above):
+// bitflags gate, spaces partial/best, combined bonus,
+// per-item score doubling, denormalize threshold, heap
+// limit + poll order (ties included).
+fn th_fw_go(search_text: Str, targets: &Vec<Str>,
+            doubles: &Vec<i64>, threshold: f64,
+            limit: i64) -> Vec<i64> {
+    let out_idx: Vec<i64> = Vec::new();
+    if search_text.len == 0 { return out_idx; };
+    let search: ThFzSearch = th_fz_prepare_search(search_text);
+    let threshold_denorm: f64 = th_fz_denormalize(threshold);
+    let heap: ThFzHeap = th_fz_heap_new();
+    let nspaces: i64 = len(search.words) as i64;
+    let partial: ThFzFloats = th_fz_floats_new(nspaces);
+    let best: ThFzFloats = th_fz_floats_new(nspaces);
+    let index: i64 = 0;
+    while index < len(targets) as i64 {
+        let key: Str = targets[index as u64];
+        if key.len > 0 {
+            let target: ThFzPrep = th_fz_prepare(key);
+            if search.bitflags & target.bitflags
+                    == search.bitflags {
+                let bi: i64 = 0;
+                while bi < nspaces {
+                    th_fz_floats_set(&best, bi, th_fz_neg());
+                    bi = bi + 1;
+                }
+                let result: ThFzF = th_fz_algorithm(
+                    search, target, false, search.space,
+                    &partial);
+                if result.has && search.space {
+                    bi = 0;
+                    while bi < nspaces {
+                        let pv: f64 =
+                            th_fz_floats_get(&partial, bi);
+                        let bv: f64 =
+                            th_fz_floats_get(&best, bi);
+                        if pv > 0.0 - 1000.0
+                                && bv > th_fz_neg() {
+                            let tmp: f64 = (bv + pv) / 4.0;
+                            if tmp > bv {
+                                th_fz_floats_set(&best, bi, tmp);
+                                bv = tmp;
+                            };
+                        };
+                        if pv > bv {
+                            th_fz_floats_set(&best, bi, pv);
+                        };
+                        bi = bi + 1;
+                    }
+                };
+                let matched: bool = false;
+                if search.space {
+                    matched = true;
+                    bi = 0;
+                    while bi < nspaces {
+                        if th_fz_floats_get(&best, bi)
+                                == th_fz_neg() {
+                            matched = false;
+                        };
+                        bi = bi + 1;
+                    }
+                } else if result.has {
+                    matched = true;
+                };
+                if matched {
+                    let combined: f64 = th_fz_neg();
+                    if search.space {
+                        combined = 0.0;
+                        bi = 0;
+                        while bi < nspaces {
+                            combined = combined
+                                + th_fz_floats_get(&best, bi);
+                            bi = bi + 1;
+                        }
+                    } else {
+                        combined = th_fz_fdec(result);
+                    };
+                    let total: f64 = th_fz_normalize(combined);
+                    if doubles[index as u64] != 0 {
+                        total = total * 2.0;
+                    };
+                    if total != 0.0 && total == total {
+                        let denorm: f64 =
+                            th_fz_denormalize(total);
+                        if denorm >= threshold_denorm {
+                            if heap.len < limit {
+                                th_fz_heap_add(&heap, denorm,
+                                    index);
+                            } else if limit > 0
+                                    && denorm
+                                        > th_fz_heap_score(
+                                            &heap, 0) {
+                                th_fz_heap_set(&heap, 0, denorm,
+                                    index);
+                                th_fz_heap_sift(&heap);
+                            };
+                        };
+                    };
+                };
+            };
+        };
+        index = index + 1;
+    }
+    let slot: i64 = 0;
+    while slot < heap.len {
+        th_push_i64(&out_idx, 0);
+        slot = slot + 1;
+    }
+    slot = len(out_idx) as i64 - 1;
+    while slot >= 0 {
+        let polled: i64 = th_fz_heap_poll(&heap);
+        if polled >= 0 { out_idx[slot as u64] = polled; };
+        slot = slot - 1;
+    }
+    return out_idx;
+}
+
+// filter_options (mode 0 reference / 1 command): empty
+// query ranks nothing (ac layer lists all options).
+fn th_fw_filter(opts: &ThAcOpt, query: Str,
+                mode: i64) -> Vec<i64> {
+    let empty: Vec<i64> = Vec::new();
+    if query.len == 0 { return empty; };
+    let prefix: Str = th_s("@");
+    let threshold: f64 = 0.5;
+    if mode == 1 {
+        prefix = th_s("/");
+        threshold = 0.0;
+    };
+    let search: Str = th_strip_line_range(query);
+    let want: Str = th_cat(prefix, query);
+    let targets: Vec<Str> = Vec::new();
+    let doubles: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < opts.count {
+        let target: Str = th_fw_target(
+            opts.displays[i as u64], opts.values[i as u64],
+            prefix);
+        th_push_str(&targets, target);
+        let dbl: i64 = 0;
+        if th_has_prefix(target, want) { dbl = 1; };
+        th_push_i64(&doubles, dbl);
+        i = i + 1;
+    }
+    return th_fw_go(search, &targets, &doubles, threshold, 10);
+}
+
+// rank_files: project files (kind != 3 reference) only.
+fn th_fw_rank_files(files: &ThAcOpt, query: Str) -> Vec<i64> {
+    let project: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < files.count {
+        if files.kinds[i as u64] != 3 {
+            th_push_i64(&project, i);
+        };
+        i = i + 1;
+    }
+    let base: Str = th_mention_search_base(query);
+    let out: Vec<i64> = Vec::new();
+    if base.len == 0 {
+        i = 0;
+        while i < len(project) as i64 && i < 20 {
+            th_push_i64(&out, project[i as u64]);
+            i = i + 1;
+        }
+        return out;
+    };
+    let targets: Vec<Str> = Vec::new();
+    let doubles: Vec<i64> = Vec::new();
+    i = 0;
+    while i < len(project) as i64 {
+        th_push_str(&targets,
+            files.values[project[i as u64] as u64]);
+        th_push_i64(&doubles, 0);
+        i = i + 1;
+    }
+    let ranked: Vec<i64> = th_fw_go(base, &targets, &doubles,
+        0.0, 20);
+    i = 0;
+    while i < len(ranked) as i64 {
+        th_push_i64(&out, project[ranked[i as u64] as u64]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn th_fw_clear_ranked(h: &ThHw) {
+    h.ranked_nonfile = Vec::new();
+    h.ranked_files = Vec::new();
+    h.ranked_cmds = Vec::new();
+}
+
+// Derive mode/query exactly as th_ac_refresh will, then
+// compute the ranked tables for that mode. Dismissed /
+// hide / no-trigger states clear the tables.
+fn th_fw_compute(h: &ThHw) {
+    let text: Str = h.ke.edit.text;
+    let cursor: i64 = h.ke.edit.cursor;
+    if h.ac.has_dismissed && th_eq(h.ac.dismissed, text) {
+        th_fw_clear_ranked(h);
+        return;
+    };
+    let mode: i64 = 0;
+    let query: Str = th_s("");
+    if h.ac.visible {
+        if cursor <= h.ac.index
+                || th_span_has_ws(text, h.ac.index, cursor) {
+            th_fw_clear_ranked(h);
+            return;
+        };
+        mode = h.ac.mode;
+        query = str_sub(text, (h.ac.index + 1) as u64,
+            (cursor - h.ac.index - 1) as u64);
+    } else {
+        if cursor == 0 {
+            th_fw_clear_ranked(h);
+            return;
+        };
+        if th_slash_trigger(text, cursor) == 0 {
+            mode = 1;
+            query = str_sub(text, 1, (cursor - 1) as u64);
+        } else {
+            let index: i64 = th_mention_trigger(text, cursor);
+            if index < 0 {
+                th_fw_clear_ranked(h);
+                return;
+            };
+            mode = 0;
+            query = str_sub(text, (index + 1) as u64,
+                (cursor - index - 1) as u64);
+        };
+    };
+    let skills: ThAcOpt = th_hw_part(h, 0, h.n_skills);
+    let refs: ThAcOpt = th_hw_part(h, h.n_skills, h.n_refs);
+    let agents: ThAcOpt = th_hw_part(h,
+        h.n_skills + h.n_refs, h.n_agents);
+    let files: ThAcOpt = th_hw_part(h,
+        h.n_skills + h.n_refs + h.n_agents, h.n_files);
+    let commands: ThAcOpt = th_hw_part(h,
+        h.n_skills + h.n_refs + h.n_agents + h.n_files,
+        h.n_commands);
+    if mode == 1 {
+        let order: Vec<i64> = th_ac_sorted_order(&commands);
+        let sorted: ThAcOpt = th_ac_opt_new();
+        let i: i64 = 0;
+        while i < commands.count {
+            th_ac_opt_copy(&sorted, &commands, order[i as u64]);
+            i = i + 1;
+        }
+        h.ranked_cmds = th_fw_filter(&sorted, query, 1);
+        h.ranked_nonfile = Vec::new();
+        h.ranked_files = Vec::new();
+    } else {
+        let non_file: ThAcOpt =
+            th_ac_concat3(&skills, &refs, &agents);
+        h.ranked_nonfile = th_fw_filter(&non_file, query, 0);
+        h.ranked_files = th_fw_rank_files(&files, query);
+        h.ranked_cmds = Vec::new();
+    };
+}
+
+fn th_fw_trace(h: &ThHw, loop: &ThLoop, session: &ThSession,
+               idx: i64, label: Str) -> Str {
+    let out: Str = th_hw_trace(h, loop, session, idx, label);
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_fz_csv(&h.ranked_nonfile));
+    out = th_cat(out, th_s("/"));
+    out = th_cat(out, th_fz_csv(&h.ranked_files));
+    out = th_cat(out, th_s("/"));
+    out = th_cat(out, th_fz_csv(&h.ranked_cmds));
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_dl_i(h.fuzzy));
+    return out;
+}
+
+fn th_fw_script(spec: Str) -> Str {
+    let h: ThHw = th_hw_new();
+    h.fuzzy = 1;
+    let loop: ThLoop = th_loop_new();
+    loop.phase = 2;
+    loop.draws = 1;
+    let session: ThSession = th_session_new();
+    h.ke.mask1 = th_session_event(&session, 0, 0);
+    let trace: Vec<Str> = Vec::new();
+    th_push_str(&trace,
+        th_fw_trace(&h, &loop, &session, 0, th_s("start")));
+    let ops: Vec<Str> = th_dl_split(spec, 59);
+    let oi: u64 = 0;
+    while oi < len(ops) {
+        let raw: Str = ops[oi];
+        let label: Str = th_s("");
+        if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("resume|")) {
+            th_hw_reset_masks(&h);
+            let text: Str = th_xt_unesc(
+                str_sub(raw, 7, raw.len - 7));
+            h.ke.edit.text = text;
+            h.ke.edit.cursor = text.len as i64;
+            h.ke.edit.anchor = 0 - 1;
+            th_hw_refresh(&h);
+            label = th_s("resume");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5), th_s("rows|")) {
+            th_hw_reset_masks(&h);
+            let f: Vec<Str> = th_dl_split(
+                th_xt_unesc(raw), 124);
+            let g: Vec<Str> = th_dl_split(th_dl_f(&f, 1),
+                44);
+            h.first_row = th_dl_int(th_dl_f(&g, 0)) != 0;
+            h.last_row = th_dl_int(th_dl_f(&g, 1)) != 0;
+            label = th_s("rows");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5), th_s("rank|")) {
+            th_hw_reset_masks(&h);
+            let f: Vec<Str> = th_dl_split(
+                th_xt_unesc(raw), 124);
+            h.fuzzy = 0;
+            h.ranked_nonfile = th_hw_rank_parse(
+                th_dl_f(&f, 1));
+            h.ranked_files = th_hw_rank_parse(
+                th_dl_f(&f, 2));
+            h.ranked_cmds = th_hw_rank_parse(
+                th_dl_f(&f, 3));
+            label = th_s("rank");
+        } else if th_eq(raw, th_s("fuzzy|1")) {
+            th_hw_reset_masks(&h);
+            h.fuzzy = 1;
+            th_hw_refresh(&h);
+            label = th_s("fuzzy-on");
+        } else if th_eq(raw, th_s("fuzzy|0")) {
+            th_hw_reset_masks(&h);
+            h.fuzzy = 0;
+            label = th_s("fuzzy-off");
+        } else if th_eq(raw, th_s("opts|empty")) {
+            th_hw_reset_masks(&h);
+            th_hw_clear_opts(&h);
+            label = th_s("opts-empty");
+        } else if th_eq(raw, th_s("opts|fixture")) {
+            th_hw_reset_masks(&h);
+            th_hw_fixture(&h);
+            label = th_s("opts-fixture");
+        } else {
+            label = th_hw_event(&h, &loop, &session,
+                th_xt_unesc(raw));
+        };
+        th_push_str(&trace, th_fw_trace(&h, &loop, &session,
             oi as i64 + 1, label));
         oi = oi + 1;
     }

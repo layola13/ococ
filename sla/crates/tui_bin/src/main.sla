@@ -11,7 +11,8 @@
 // once and finish. Root state/drive payload dispatch
 // stays with its assigned faces (TUI59 driveloop,
 // TUI60 keyedit edit buffer, TUI61 histwire
-// history/autocomplete).
+// history/autocomplete, TUI62 fuzzywire
+// ranked tables).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -40,6 +41,7 @@ fn main() -> i64 {
     let inp: ThInput = th_input_open();
     let dec: ThDecoder = th_decoder_new();
     let hw: ThHw = th_hw_new();
+    hw.fuzzy = 1;
     let resize: ThResize = th_resize_new(face.cols, face.rows);
     let exit_event: i64 = 4;
     let exit_arg: i64 = 0;
@@ -68,8 +70,9 @@ fn main() -> i64 {
                 // (TUI60): submit enters history, up/down
                 // recall through gates, input/tab ac
                 // refresh, ac visible up/down/tab/enter/
-                // esc move/complete/select/hide; option
-                // lists fixture + ranked indices empty
+                // esc move/complete/select/hide; ranked
+                // tables computed by fuzzywire (TUI62,
+                // hw.fuzzy=1), option lists fixture
                 // injected until their faces wire.
                 th_hw_event(&hw, &loop, &session, event);
                 if hw.ke.mask1 != 0 {
