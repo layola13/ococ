@@ -1625,4 +1625,69 @@ let () =
      | [ assistant ] -> assistant_text assistant = "answer"
      | _ -> false);
 
+  (* ===== D10a retry-exclusion differential (xiaomao 86652) =====
+     Live path: Provider_transport.retryable_of classifies
+     context-overflow non-retryable (absent from the retryable
+     problem list, absent an x-should-retry hint), so the live
+     loop never in-step retries it -- overflow recovery
+     (compaction, cli.ml recoverOverflow) is the only rerun.
+     The drain face has no such exclusion of its own:
+     Session_runner.call_provider trusts the provider_error
+     retryable flag, so a scripted retryable context-overflow
+     (a flag the live transport would not produce) IS retried
+     in-step. Pin both sides of that seam, no product change:
+     (D10a) retryable context-overflow then text: 2 calls
+     (attempts 1,2), Succeeded, one assistant with the text,
+     idle succeeded -- the failed attempt records nothing.
+     (D10a-ctl) non-retryable context-overflow (the live
+     classification): 1 call, Failed context-overflow, no
+     assistant recorded, idle failed with the same type. *)
+  let overflow_error ~retryable =
+    Session_runner.provider_error ~retryable
+      {
+        Message.type_ = "context-overflow";
+        message = "context window exceeded";
+        status = None;
+        retryAfterMs = None;
+      }
+  in
+  let calls = ref 0 in
+  let store, runner, requests =
+    make_runner (fun _ ->
+        incr calls;
+        if !calls = 1 then Error (overflow_error ~retryable:true)
+        else Ok (text_turn "after overflow"))
+  in
+  let session = new_session store in
+  check "D10a outcome"
+    (prompt runner session "d10a" = Session_runner.Succeeded);
+  check "D10a two calls" (List.length !requests = 2);
+  check "D10a attempts"
+    (List.map
+       (fun r -> r.Session_runner.attempt)
+       (List.rev !requests)
+    = [ 1; 2 ]);
+  check "D10a history order"
+    (types session = [ "user"; "assistant"; "idle" ]);
+  check "D10a assistant text"
+    (match assistants session with
+     | [ assistant ] -> assistant_text assistant = "after overflow"
+     | _ -> false);
+  check "D10a idle succeeded" (idle_outcome session = ("succeeded", None));
+  let store, runner, requests =
+    make_runner (fun _ -> Error (overflow_error ~retryable:false))
+  in
+  let session = new_session store in
+  (match prompt runner session "d10a-ctl" with
+   | Session_runner.Failed error ->
+       check "D10a-ctl type" (error.Message.type_ = "context-overflow")
+   | _ -> failwith "test_serve_slice_a: D10a-ctl outcome");
+  check "D10a-ctl one call" (List.length !requests = 1);
+  check "D10a-ctl no assistant" (assistants session = []);
+  check "D10a-ctl history order" (types session = [ "user"; "idle" ]);
+  check "D10a-ctl idle failed"
+    (match idle_outcome session with
+     | "failed", Some error -> error.Message.type_ = "context-overflow"
+     | _ -> false);
+
   print_endline "test_serve_slice_a ok"
