@@ -1334,23 +1334,54 @@ fn sr_drain_finish(state: SrRunnerState, session_id: Str) -> SrRunnerState {
     return sr_end_active(state, session_id);
 }
 
-// Step-loop settle decision after a turn's tools settle:
-// interrupted wins over declined, declined over
-// continuation. The host appends the assistant message
-// first, then the idle marker with the outcome spelling
-// ("interrupted" for both Interrupted and Declined).
+// Step-loop settle decision after a turn's tools settle,
+// mirroring lib/session_runner.ml drain order: interrupted
+// wins over declined, declined over continuation, then the
+// Length guard (muse 85790/86016): a length finish never
+// silently succeeds -- below three in a row the host
+// injects the synthetic continue prompt and reruns the
+// same step, at three it fails output-limit. The host
+// appends the assistant message first, then the idle
+// marker with the outcome spelling ("interrupted" for
+// both Interrupted and Declined).
 enum SrStepAction {
     StepInterrupted,
     StepDeclined,
     StepContinue,
+    StepLengthContinue,
+    StepOutputLimit,
     StepSucceeded,
 }
 
-fn sr_step_decide(interrupted: bool, declined: bool, needs_continuation: bool) -> SrStepAction {
+fn sr_step_decide(
+    interrupted: bool, declined: bool, needs_continuation: bool,
+    is_length: bool, length_streak: i64
+) -> SrStepAction {
     if interrupted { return SrStepAction::StepInterrupted; };
     if declined { return SrStepAction::StepDeclined; };
     if needs_continuation { return SrStepAction::StepContinue; };
+    if is_length {
+        if length_streak >= 3 { return SrStepAction::StepOutputLimit; };
+        return SrStepAction::StepLengthContinue;
+    };
     return SrStepAction::StepSucceeded;
+}
+
+// Length streak over recent history, newest first, capped
+// at 3 like the OCaml match: entries are "length" for a
+// length-finish assistant, "user" for a user message, any
+// other finish spelling for other assistants. Synthetic
+// prompts are excluded host-side, so they never break the
+// streak; a user or non-length assistant does.
+fn sr_length_streak(recent: Vec<Str>) -> i64 {
+    let streak: i64 = 0;
+    let i: i64 = 0;
+    while i < len(recent) && streak < 3 {
+        if !str_equal(recent[i], sr_lit("length")) { return streak; };
+        streak = streak + 1;
+        i = i + 1;
+    }
+    return streak;
 }
 
 // last_step: step >= agent.steps when a cap is set.

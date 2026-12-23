@@ -728,15 +728,42 @@ fn step_canon(a: SrStepAction) -> Str {
         SrStepAction::StepInterrupted => { lit("interrupted") },
         SrStepAction::StepDeclined => { lit("declined") },
         SrStepAction::StepContinue => { lit("continue") },
+        SrStepAction::StepLengthContinue => { lit("length-continue") },
+        SrStepAction::StepOutputLimit => { lit("output-limit") },
         SrStepAction::StepSucceeded => { lit("succeeded") }
     };
 }
 
 fn part_step_events() {
-    line("step interrupted=", step_canon(sr_step_decide(true, true, true)));
-    line("step declined=", step_canon(sr_step_decide(false, true, true)));
-    line("step continue=", step_canon(sr_step_decide(false, false, true)));
-    line("step succeeded=", step_canon(sr_step_decide(false, false, false)));
+    line("step interrupted=", step_canon(sr_step_decide(true, true, true, true, 3)));
+    line("step declined=", step_canon(sr_step_decide(false, true, true, true, 3)));
+    line("step continue=", step_canon(sr_step_decide(false, false, true, true, 3)));
+    line("step length1=", step_canon(sr_step_decide(false, false, false, true, 1)));
+    line("step length2=", step_canon(sr_step_decide(false, false, false, true, 2)));
+    line("step length3=", step_canon(sr_step_decide(false, false, false, true, 3)));
+    line("step length0=", step_canon(sr_step_decide(false, false, false, true, 0)));
+    line("step succeeded=", step_canon(sr_step_decide(false, false, false, false, 3)));
+    let streak1: Vec<Str> = Vec::new(); streak1.push(lit("length"));
+    line("streak one=", num(sr_length_streak(streak1)));
+    let streak2: Vec<Str> = Vec::new();
+    streak2.push(lit("length")); streak2.push(lit("length"));
+    line("streak two=", num(sr_length_streak(streak2)));
+    let streak4: Vec<Str> = Vec::new();
+    streak4.push(lit("length")); streak4.push(lit("length"));
+    streak4.push(lit("length")); streak4.push(lit("length"));
+    line("streak capped=", num(sr_length_streak(streak4)));
+    let streak_user: Vec<Str> = Vec::new();
+    streak_user.push(lit("length")); streak_user.push(lit("user"));
+    streak_user.push(lit("length"));
+    line("streak user-break=", num(sr_length_streak(streak_user)));
+    let streak_stop: Vec<Str> = Vec::new(); streak_stop.push(lit("stop"));
+    line("streak stop=", num(sr_length_streak(streak_stop)));
+    let streak_empty: Vec<Str> = Vec::new();
+    line("streak empty=", num(sr_length_streak(streak_empty)));
+    let streak_mid: Vec<Str> = Vec::new();
+    streak_mid.push(lit("length")); streak_mid.push(lit("stop"));
+    streak_mid.push(lit("length"));
+    line("streak mid-break=", num(sr_length_streak(streak_mid)));
     let item: SrInboxItem = SrInboxItem {
         id: lit("msg_1"), session_id: lit("ses_1"), text: lit("hi"),
         delivery: SrDelivery::Steer, seq: 1, time_created: 100,

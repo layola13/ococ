@@ -563,13 +563,32 @@ type step_action =
   | Step_interrupted
   | Step_declined
   | Step_continue
+  | Step_length_continue
+  | Step_output_limit
   | Step_succeeded
 
-let step_decide ~interrupted_flag ~declined ~needs_continuation =
+(* Drain order in lib/session_runner.ml: interrupted,
+   declined, needs_continuation, then Length guard --
+   streak >= 3 fails output-limit, else synthetic
+   continue reruns the same step. *)
+let step_decide ~interrupted_flag ~declined ~needs_continuation
+    ~is_length ~length_streak =
   if interrupted_flag then Step_interrupted
   else if declined then Step_declined
   else if needs_continuation then Step_continue
+  else if is_length then
+    if length_streak >= 3 then Step_output_limit
+    else Step_length_continue
   else Step_succeeded
+
+(* Trailing length assistants, newest first, capped at 3;
+   synthetic prompts excluded host-side. *)
+let length_streak recent =
+  let rec go n = function
+    | "length" :: rest when n < 3 -> go (n + 1) rest
+    | _ -> n
+  in
+  go 0 recent
 
 (* ---- canonical printing ---- *)
 
@@ -1336,24 +1355,54 @@ let () =
     | Step_interrupted -> "interrupted"
     | Step_declined -> "declined"
     | Step_continue -> "continue"
+    | Step_length_continue -> "length-continue"
+    | Step_output_limit -> "output-limit"
     | Step_succeeded -> "succeeded"
   in
   line "step interrupted="
     (step_canon
        (step_decide ~interrupted_flag:true ~declined:true
-          ~needs_continuation:true));
+          ~needs_continuation:true ~is_length:true ~length_streak:3));
   line "step declined="
     (step_canon
        (step_decide ~interrupted_flag:false ~declined:true
-          ~needs_continuation:true));
+          ~needs_continuation:true ~is_length:true ~length_streak:3));
   line "step continue="
     (step_canon
        (step_decide ~interrupted_flag:false ~declined:false
-          ~needs_continuation:true));
+          ~needs_continuation:true ~is_length:true ~length_streak:3));
+  line "step length1="
+    (step_canon
+       (step_decide ~interrupted_flag:false ~declined:false
+          ~needs_continuation:false ~is_length:true ~length_streak:1));
+  line "step length2="
+    (step_canon
+       (step_decide ~interrupted_flag:false ~declined:false
+          ~needs_continuation:false ~is_length:true ~length_streak:2));
+  line "step length3="
+    (step_canon
+       (step_decide ~interrupted_flag:false ~declined:false
+          ~needs_continuation:false ~is_length:true ~length_streak:3));
+  line "step length0="
+    (step_canon
+       (step_decide ~interrupted_flag:false ~declined:false
+          ~needs_continuation:false ~is_length:true ~length_streak:0));
   line "step succeeded="
     (step_canon
        (step_decide ~interrupted_flag:false ~declined:false
-          ~needs_continuation:false));
+          ~needs_continuation:false ~is_length:false ~length_streak:3));
+  line "streak one=" (string_of_int (length_streak [ "length" ]));
+  line "streak two="
+    (string_of_int (length_streak [ "length"; "length" ]));
+  line "streak capped="
+    (string_of_int
+       (length_streak [ "length"; "length"; "length"; "length" ]));
+  line "streak user-break="
+    (string_of_int (length_streak [ "length"; "user"; "length" ]));
+  line "streak stop=" (string_of_int (length_streak [ "stop" ]));
+  line "streak empty=" (string_of_int (length_streak []));
+  line "streak mid-break="
+    (string_of_int (length_streak [ "length"; "stop"; "length" ]));
   (* event kinds: replicated spellings of the SrEvent tags *)
   line "event admitted=" "prompt-admitted";
   line "event promoted=" "prompt-promoted";
