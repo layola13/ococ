@@ -830,16 +830,13 @@ let permission_lines ?color ?(diff_view = "auto")
                 | _ -> width > 120
               in
               let dt = theme.Tui_theme.diff in
-              let lines = String.split_on_char '\n' diff in
-              let parse_hunk line =
-                try
-                  Scanf.sscanf line "@@ -%d,%d +%d,%d @@"
-                    (fun o _ n _ -> Some (o, n))
-                with _ -> (
-                  try
-                    Scanf.sscanf line "@@ -%d +%d @@"
-                      (fun o n -> Some (o, n))
-                  with _ -> None)
+              let lines =
+                String.split_on_char '\n' diff
+                |> List.map (fun line ->
+                       let len = String.length line in
+                       if len > 0 && line.[len - 1] = '\r' then
+                         String.sub line 0 (len - 1)
+                       else line)
               in
               let starts prefix line =
                 String.length line >= String.length prefix
@@ -847,56 +844,92 @@ let permission_lines ?color ?(diff_view = "auto")
               in
               (* entries: (old_no, new_no, sign, text) with sign
                  ' ' context, '-' removed, '+' added, '@' hunk
-                 header (text = header), '!' meta line *)
+                 header (text = header), '!' meta line.  Same
+                 reading as Tui_message.parse_diff (patch-diff.tsx
+                 over util/diff.ts splitPatchHunks): each hunk
+                 side's count is independently optional
+                 (@@ -5 +5,2 @@), only hunks after the first get
+                 a header row, a bare empty line inside a hunk is
+                 a blank context row, "\ No newline..." is not a
+                 row, and ---/+++ file headers are only headers
+                 outside a hunk (inside, they are content rows
+                 whose text starts with -- / ++).  The remaining
+                 counts tell inside from outside. *)
               let entries =
-                let rec go old_no new_no acc = function
+                let rec go old_no new_no old_left new_left seen_hunk acc
+                    = function
                   | [] -> List.rev acc
-                  | line :: rest when starts "@@" line -> (
-                      match parse_hunk line with
-                      | Some (o, n) ->
-                          go o n ((o, n, '@', line) :: acc) rest
-                      | None -> go old_no new_no acc rest)
-                  | line :: rest
-                    when starts "diff --git" line || starts "index " line
-                         || starts "---" line || starts "+++" line
-                         || starts "new file" line
-                         || starts "deleted file" line ->
-                      go old_no new_no acc rest
-                  | "" :: rest -> go old_no new_no acc rest
-                  | line :: rest when starts "-" line ->
-                      go (old_no + 1) new_no
-                        ((old_no, 0, '-', String.sub line 1 (String.length line - 1))
-                         :: acc)
-                        rest
-                  | line :: rest when starts "+" line ->
-                      go old_no (new_no + 1)
-                        ((0, new_no, '+', String.sub line 1 (String.length line - 1))
-                         :: acc)
-                        rest
-                  | line :: rest ->
-                      let text =
-                        if starts " " line then
-                          String.sub line 1 (String.length line - 1)
-                        else line
-                      in
-                      go (old_no + 1) (new_no + 1)
-                        ((old_no, new_no, ' ', text) :: acc)
-                        rest
+                  | line :: rest -> (
+                      match Tui_util.parse_hunk_header line with
+                      | Some (o, old_count, n, new_count) ->
+                          go o n old_count new_count true
+                            (if seen_hunk then (o, n, '@', line) :: acc
+                             else acc)
+                            rest
+                      | None ->
+                          let in_hunk = old_left > 0 || new_left > 0 in
+                          if
+                            (not in_hunk)
+                            && (starts "+++ " line || starts "--- " line
+                               || starts "diff --git " line
+                               || starts "index " line
+                               || starts "new file" line
+                               || starts "deleted file" line
+                               || starts "old mode" line
+                               || starts "new mode" line
+                               || starts "similarity " line
+                               || starts "rename " line
+                               || starts "copy " line
+                               || starts "Binary files" line
+                               || starts "\\ " line)
+                          then
+                            go old_no new_no old_left new_left seen_hunk
+                              acc rest
+                          else if starts "+" line then
+                            go old_no (new_no + 1) old_left
+                              (new_left - 1) seen_hunk
+                              (( 0,
+                                 new_no,
+                                 '+',
+                                 String.sub line 1
+                                   (String.length line - 1) )
+                              :: acc)
+                              rest
+                          else if starts "-" line then
+                            go (old_no + 1) new_no (old_left - 1) new_left
+                              seen_hunk
+                              (( old_no,
+                                 0,
+                                 '-',
+                                 String.sub line 1
+                                   (String.length line - 1) )
+                              :: acc)
+                              rest
+                          else if line = "" && not in_hunk then
+                            go old_no new_no old_left new_left seen_hunk
+                              acc rest
+                          else if starts "\\ " line then
+                            go old_no new_no old_left new_left seen_hunk
+                              acc rest
+                          else
+                            let text =
+                              if starts " " line then
+                                String.sub line 1 (String.length line - 1)
+                              else line
+                            in
+                            go (old_no + 1) (new_no + 1) (old_left - 1)
+                              (new_left - 1) seen_hunk
+                              ((old_no, new_no, ' ', text) :: acc)
+                              rest)
                 in
-                go 1 1 [] lines
+                go 1 1 0 0 false [] lines
               in
-              let digits =
-                List.fold_left
-                  (fun acc (o, n, _, _) ->
-                    max acc
-                      (String.length (string_of_int (max o n))))
-                  1 entries
-              in
+              (* patch-diff.tsx gutter minDigits: widest line
+                 number any hunk header reaches, headers only *)
+              let digits = Tui_util.diff_gutter_digits diff in
               let num n =
                 if n = 0 then String.make digits ' '
-                else
-                  let s = string_of_int n in
-                  String.make (digits - String.length s) ' ' ^ s
+                else Printf.sprintf "%*d" digits n
               in
               let row3 segments =
                 let visible =
