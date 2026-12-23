@@ -491,6 +491,93 @@ let () =
              (error.Message.message = "Tool execution interrupted")
        | _ -> failwith "test_serve_slice_a: G5 incomplete tool part")
    | [] -> failwith "test_serve_slice_a: G5 incomplete assistants");
+  (* G6 R3 edges pinned (muse 86445 sequence; both loops
+     agree, no behavior change): a length finish reruns the
+     same step even on the last step -- max-steps tool
+     refusal still applies on every rerun and the streak
+     caps the bypass at two continuations. An ends-turn
+     (structured_output) call cut by length never settles
+     Completed, so ends_turn stays false and the synthetic
+     length continuation owns the rerun (settle-level, as
+     P7: no structured session seam in the drain harness). *)
+  let g6_calls = ref 0 in
+  let store, runner, requests =
+    make_runner ~steps:1 (fun _ ->
+        incr g6_calls;
+        if !g6_calls = 1 then Ok (finish_turn Turn.Length "truncated")
+        else Ok (text_turn "last step continued"))
+  in
+  let session = new_session store in
+  check "G6 last-step outcome"
+    (prompt runner session "g6last" = Session_runner.Succeeded);
+  check "G6 last-step two calls" (List.length !requests = 2);
+  check "G6 same step rerun"
+    (List.for_all
+       (fun r ->
+         r.Session_runner.step = 1 && r.Session_runner.last_step)
+       !requests);
+  check "G6 synthetic injected" (List.mem "synthetic" (types session));
+  let store, runner, requests =
+    make_runner ~steps:1 (fun _ -> Ok (finish_turn Turn.Length "truncated"))
+  in
+  let session = new_session store in
+  (match prompt runner session "g6cap" with
+   | Session_runner.Failed error ->
+       check "G6 cap type" (error.Message.type_ = "output-limit")
+   | _ -> failwith "test_serve_slice_a: G6 cap outcome");
+  check "G6 cap three calls" (List.length !requests = 3);
+  check "G6 cap same step"
+    (List.for_all (fun r -> r.Session_runner.step = 1) !requests);
+  check "G6 cap two assistants" (List.length (assistants session) = 2);
+  let settle_length_ends_turn last_step =
+    let context =
+      Tool_loop.make_context ~cwd:(make_dir ()) ~session_id:"ses_g6"
+        ~last_step ~ends_turn_tool:"structured_output"
+        ~structured_output:(fun _ -> Ok "recorded") ()
+    in
+    let turn =
+      match
+        Turn.complete
+          (Turn.fold
+             [
+               Turn.Tool_call
+                 {
+                   id = "call_g6";
+                   name = "structured_output";
+                   namespace = None;
+                   input = Message.Object [];
+                   providerExecuted = None;
+                   native = None;
+                 };
+               Turn.Finish
+                 {
+                   finish =
+                     { reason = Turn.Length; detail = None; raw = None };
+                   usage = None;
+                   native = None;
+                 };
+             ])
+      with
+      | Ok turn -> turn
+      | Error message -> failwith message
+    in
+    Tool_loop.settle_turn context turn
+  in
+  List.iter
+    (fun last_step ->
+      let result = settle_length_ends_turn last_step in
+      check "G6 ends-turn length not ended"
+        (not result.Tool_loop.ends_turn);
+      check "G6 ends-turn length no continuation"
+        (not result.Tool_loop.needs_continuation);
+      match result.Tool_loop.settled with
+      | [ settled ] ->
+          check "G6 ends-turn length aborted"
+            (match settled.Tool_loop.outcome with
+             | Tool_loop.Failed error -> error.type_ = "aborted"
+             | _ -> false)
+      | _ -> failwith "test_serve_slice_a: G6 settled count")
+    [ false; true ];
   (* D4: content-filter finish aligned with the live loop
      (G3, muse 86388): tools never run, unsettled calls settle
      interrupted, the step fails provider.content-filter with
