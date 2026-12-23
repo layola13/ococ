@@ -1290,10 +1290,15 @@ let is_virama cp =
 
 type jamo = L | V | T | LV | LVT | Other
 
+(* UAX #29 Grapheme_Cluster_Break jamo classes, as Intl.Segmenter
+   (util/locale.ts graphemes) reads them: V is U+1160..U+11A7 and
+   T starts at U+11A8 -- a V range running to U+11FF swallowed
+   every T, so GB8 (LVT|T x T) never fired for the main block
+   and an LVT syllable split from its trailing T jamo. *)
 let jamo_class cp =
   if (cp >= 0x1100 && cp <= 0x115F) || (cp >= 0xA960 && cp <= 0xA97C)
   then L
-  else if (cp >= 0x1160 && cp <= 0x11FF) || (cp >= 0xD7B0 && cp <= 0xD7C6)
+  else if (cp >= 0x1160 && cp <= 0x11A7) || (cp >= 0xD7B0 && cp <= 0xD7C6)
   then V
   else if (cp >= 0x11A8 && cp <= 0x11FF) || (cp >= 0xD7FB && cp <= 0xD7FF)
   then T

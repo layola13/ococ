@@ -152,6 +152,9 @@ type state = {
   (* Form_present view installed by the async engine's presenter
      (question/form footer); permission still wins over it. *)
   form_view : Form_present.view option;
+  (* footer.form.tsx scrollbox offset over the form content
+     (pgup/pgdn page it, selection changes reveal the row) *)
+  form_scroll : int;
   leader : bool; (* ctrl+x pressed: next Enter queues *)
   (* statusline context/cost usage (replay.rs Usage tracker) *)
   usage : Mini.usage_tracker;
@@ -219,6 +222,7 @@ let create ?options session =
     permission = None;
     form = None;
     form_view = None;
+    form_scroll = 0;
     leader = false;
     frame = 0;
     started_at = None;
@@ -240,6 +244,7 @@ let of_mini mini =
     permission = None;
     form = None;
     form_view = None;
+    form_scroll = 0;
     leader = false;
     frame = 0;
     started_at = None;
@@ -1083,7 +1088,17 @@ let mini_form_single (view : Form_present.view) =
    textarea. The body is rows-1 of min(17, terminal) rows, so
    compact is width < 56 or terminal height < 13; non-compact
    pads left 2 with a blank row top/bottom and between blocks. *)
-let form_view_lines ~width ~height ~mono (view : Form_present.view) =
+(* footer.form.tsx: the content sits in a scrollbox inside the
+   min(17, terminal)-row footer (statusline takes one row), so
+   a long choice list windows to the rows between the title
+   and the hints instead of growing the footer past the
+   screen; pgup/pgdn page it (scrollBy viewport) and a
+   selection/field change reveals the selected row
+   (revealChoice). Returns the painted lines plus the
+   viewport height, content length and the selected row's
+   content range for the key step. *)
+let form_view_paint ?(scroll = 0) ~width ~height ~mono
+    (view : Form_present.view) =
   let unsupported = mini_form_unsupported view in
   let single = mini_form_single view in
   let field = Form_present.current_field view in
@@ -1102,6 +1117,9 @@ let form_view_lines ~width ~height ~mono (view : Form_present.view) =
     in
     go (List.filter (fun block -> block <> []) blocks)
   in
+  (* selected choice row's (start, height) within the content
+     block, for revealChoice; set by the choice branch below *)
+  let selected_range = ref None in
   let title_line =
     let counter =
       if unsupported <> None || single then None
@@ -1269,8 +1287,7 @@ let form_view_lines ~width ~height ~mono (view : Form_present.view) =
                   else if index = view.selected then "› "
                   else "  "
                 in
-                let row_lines =
-                  List.concat
+                let rows_lines =
                     (List.mapi
                        (fun index (value, row_label, description) ->
                          let multiple = field.type_ = "multiselect" in
@@ -1317,6 +1334,39 @@ let form_view_lines ~width ~height ~mono (view : Form_present.view) =
                          | _ -> [ pad_line head ])
                        choices)
                 in
+                let row_lines = List.concat rows_lines in
+                (* content offset: message block (+ gap), then
+                   the question block (+ gap), then the rows
+                   before the selected one *)
+                let content_offset =
+                  List.length message_block
+                  + (if message_block = [] then 0 else List.length gap)
+                  + 1 + List.length gap
+                in
+                let before_selected =
+                  List.fold_left
+                    (fun acc (index, lines) ->
+                      if index < view.selected then
+                        acc + List.length lines
+                      else acc)
+                    0
+                    (List.mapi (fun i lines -> (i, lines)) rows_lines)
+                in
+                (match List.nth_opt rows_lines view.selected with
+                 | Some lines ->
+                     selected_range :=
+                       Some
+                         ( content_offset + before_selected,
+                           List.length lines )
+                 | None ->
+                     if
+                       view.selected = List.length choices
+                       && Form_present.has_custom field
+                     then
+                       selected_range :=
+                         Some
+                           ( content_offset + List.length row_lines,
+                             1 ));
                 let custom =
                   if not (Form_present.has_custom field) then []
                   else
@@ -1440,8 +1490,31 @@ let form_view_lines ~width ~height ~mono (view : Form_present.view) =
   let compact_error =
     if compact && view.error <> "" then [ pad_line view.error ] else []
   in
-  gap @ [ title_line ] @ gap @ content @ textarea @ compact_error @ hints
-  @ gap
+  let fixed =
+    List.length gap + 1 + List.length gap + List.length textarea
+    + List.length compact_error + List.length hints + List.length gap
+  in
+  let viewport = max 0 (body_height - fixed) in
+  let content_len = List.length content in
+  let content =
+    if content_len <= viewport then content
+    else
+      let offset =
+        max 0 (min scroll (content_len - viewport))
+      in
+      List.filteri
+        (fun i _ -> i >= offset && i < offset + viewport)
+        content
+  in
+  ( gap @ [ title_line ] @ gap @ content @ textarea @ compact_error
+    @ hints @ gap,
+    viewport,
+    content_len,
+    !selected_range )
+
+let form_view_lines ?(scroll = 0) ~width ~height ~mono view =
+  let lines, _, _, _ = form_view_paint ~scroll ~width ~height ~mono view in
+  lines
 let blocker_status = function
   | Permission_blocker -> "awaiting permission"
   | Form_blocker -> "awaiting form"
@@ -1624,7 +1697,7 @@ let footer_lines ~width ~height state =
       let lines =
         match state.form_view with
         | Some view ->
-            form_view_lines ~width ~height
+            form_view_lines ~scroll:state.form_scroll ~width ~height
               ~mono:state.mini.Mini.options.mono view
         | None -> form_lines ~width state
       in
@@ -1682,7 +1755,7 @@ let footer_cursor ~width ~height state =
           | Some field
             when Form_present.textual field || view.editing ->
               let lines =
-                form_view_lines ~width ~height
+                form_view_lines ~scroll:state.form_scroll ~width ~height
                   ~mono:state.mini.Mini.options.mono view
               in
               (* the textarea line carries the left padding *)
@@ -1856,7 +1929,7 @@ let step_form state key =
              Continue )
        | _ -> (state, Continue))
 
-let rec step_form_view state key =
+let rec step_form_view_inner state key =
   match state.form_view with
   | None -> (state, Continue)
   | Some view -> (
@@ -1865,7 +1938,7 @@ let rec step_form_view state key =
          form only leaves the edit); an unsupported form takes
          no other key *)
       if key = Mini.Escape then
-        ({ state with form_view = None }, Form_outcome Form_present.Cancelled)
+        ({ state with form_view = None; form_scroll = 0 }, Form_outcome Form_present.Cancelled)
       else if mini_form_unsupported view <> None then (state, Continue)
       else
         let current = Form_present.current_field view in
@@ -2115,7 +2188,7 @@ let rec step_form_view state key =
                                 ^ problem;
                             }
                       | None ->
-                          ( { state with form_view = None },
+                          ( { state with form_view = None; form_scroll = 0 },
                             Form_outcome
                               (Form_present.Answered
                                  (Form_present.reply_answers candidate)) )
@@ -2259,8 +2332,103 @@ and step_form_view_step state view key =
            in
            match outcome with
            | Some outcome ->
-               ({ state with form_view = None }, Form_outcome outcome)
+               ({ state with form_view = None; form_scroll = 0 }, Form_outcome outcome)
            | None -> ({ state with form_view = Some view }, Continue)))
+
+(* footer.form.tsx keyboard: escape first, then pgup/pgdn page
+   the content scrollbox by its viewport (even while editing
+   or unsupported), then the rest; a digit whose row is
+   offscreen only selects and reveals it (choose), and any
+   field/selection change reveals the selected row
+   (revealChoice). *)
+let step_form_view ?(width = 80) ?(height = 24) state key =
+  match state.form_view with
+  | None -> step_form_view_inner state key
+  | Some view ->
+      let mono = state.mini.Mini.options.mono in
+      let paint view = form_view_paint ~width ~height ~mono view in
+      let clamp_scroll viewport content_len scroll =
+        max 0 (min scroll (max 0 (content_len - viewport)))
+      in
+      let reveal state view =
+        if view.Form_present.editing then state
+        else
+          let _, viewport, content_len, range = paint view in
+          match range with
+          | None -> state
+          | Some (start, row_height) ->
+              let scroll =
+                if start < state.form_scroll then start
+                else state.form_scroll
+              in
+              let shown = min row_height viewport in
+              let scroll =
+                if viewport > 0 && start + shown > scroll + viewport
+                then start + shown - viewport
+                else scroll
+              in
+              {
+                state with
+                form_scroll = clamp_scroll viewport content_len scroll;
+              }
+      in
+      if key = Mini.Page_up || key = Mini.Page_down then
+        let _, viewport, content_len, _ = paint view in
+        let delta = if key = Mini.Page_up then -viewport else viewport in
+        ( {
+            state with
+            form_scroll =
+              clamp_scroll viewport content_len
+                (state.form_scroll + delta);
+          },
+          Continue )
+      else
+        let digit_index =
+          match key with
+          | Mini.Char digit
+            when String.length digit = 1 && digit.[0] >= '1'
+                 && digit.[0] <= '9' ->
+              Some (Char.code digit.[0] - Char.code '1')
+          | _ -> None
+        in
+        let offscreen_digit =
+          match (digit_index, Form_present.current_field view) with
+          | Some index, Some field
+            when (not view.editing)
+                 && mini_form_unsupported view = None
+                 && field.type_ <> "external"
+                 && not (Form_present.textual field) ->
+              let total =
+                List.length (Form_present.rows field)
+                + if Form_present.has_custom field then 1 else 0
+              in
+              if index >= total then None
+              else
+                let _, viewport, _, range =
+                  paint { view with Form_present.selected = index }
+                in
+                (match range with
+                 | Some (start, _)
+                   when start < state.form_scroll
+                        || start >= state.form_scroll + viewport ->
+                     Some index
+                 | _ -> None)
+          | _ -> None
+        in
+        (match offscreen_digit with
+         | Some index ->
+             let view =
+               { view with Form_present.selected = index; error = "" }
+             in
+             (reveal { state with form_view = Some view } view, Continue)
+         | None ->
+             let state, action = step_form_view_inner state key in
+             (match state.form_view with
+              | Some next
+                when next.Form_present.tab <> view.tab
+                     || next.selected <> view.selected ->
+                  (reveal state next, action)
+              | _ -> (state, action)))
 
 (* [async]: the turn runs on another thread, so Interrupt only
    signals (the engine interrupts the session and the turn thread
@@ -2988,11 +3156,11 @@ let step_panel ?height state panel key =
       set_query (panel.panel_query ^ text)
   | _ -> (state, Continue)
 
-let step_key ?(async = false) ?height state key =
+let step_key ?(async = false) ?width ?height state key =
   match footer_view state with
   | Permission_blocker -> step_permission state key
   | Form_blocker ->
-      if state.form_view <> None then step_form_view state key
+      if state.form_view <> None then step_form_view ?width ?height state key
       else step_form state key
   | Prompt_blocker -> (
       match state.panel with
@@ -3445,7 +3613,7 @@ let engine_interrupt engine =
   let session_id = Session.id engine.engine_state.mini.Mini.session in
   cancel_waiters_locked engine;
   engine.engine_state <-
-    { engine.engine_state with permission = None; form_view = None };
+    { engine.engine_state with permission = None; form_view = None; form_scroll = 0 };
   engine.seq <- engine.seq + 1;
   let seq = engine.seq and state = engine.engine_state in
   Mutex.unlock engine.mutex;
@@ -3511,7 +3679,7 @@ let engine_present_form engine ~session_id:_ ~title ~message ~fields ~timeout_ms
     engine.form_waiters <- engine.form_waiters @ [ waiter ];
     if head then
       engine.engine_state <-
-        { engine.engine_state with form_view = Some waiter.f_view };
+        { engine.engine_state with form_view = Some waiter.f_view; form_scroll = 0 };
     engine.seq <- engine.seq + 1;
     let seq = engine.seq and state = engine.engine_state in
     Mutex.unlock engine.mutex;
@@ -3701,9 +3869,9 @@ let engine_submit engine ?delivery ?(shell = false) text =
 
 let engine_step_key engine key =
   Mutex.lock engine.mutex;
-  let _, height = Mini.terminal_size () in
+  let width, height = Mini.terminal_size () in
   let state, action =
-    step_key ~async:true ~height engine.engine_state key
+    step_key ~async:true ~width ~height engine.engine_state key
   in
   let state =
     match action with
@@ -3724,7 +3892,7 @@ let engine_step_key engine key =
             engine.form_waiters <- rest;
             Condition.broadcast engine.cond;
             (match rest with
-             | next :: _ -> { state with form_view = Some next.f_view }
+             | next :: _ -> { state with form_view = Some next.f_view; form_scroll = 0 }
              | [] -> state)
         | [] -> state)
     | _ -> state
