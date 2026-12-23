@@ -280,4 +280,112 @@ let () =
        Service.stop_standalone standalone;
        assert (not (Service.process_running standalone.Service.pid)));
 
+
+  (* serve --service/--stdio differential (muse 86599): mode
+     resolution, config precedence only in service mode, stdio
+     ignores service config, validation edges *)
+  assert (Service.serve_mode Service.default_serve_options = Service.Default);
+  assert (
+    Service.serve_mode
+      { Service.default_serve_options with service = true }
+    = Service.Service_mode);
+  assert (
+    Service.serve_mode { Service.default_serve_options with stdio = true }
+    = Service.Stdio_mode);
+  assert (
+    err
+      (Service.validate_serve_options
+         { Service.default_serve_options with port = Some (-1) })
+    |> fun message -> contains message "between 0 and 65535");
+  assert (
+    err
+      (Service.validate_serve_options
+         { Service.default_serve_options with cors = [ "" ] })
+    = "cors origin must not be empty");
+  assert (
+    Result.is_ok
+      (Service.validate_serve_options
+         {
+           Service.default_serve_options with
+           port = Some 65_535;
+           cors = [ "https://example.com" ];
+         }));
+  let root2 = temp_dir () in
+  let paths2 = paths_in root2 in
+  let stop2 () = () in
+  ok
+    (Service.service_set paths2 ~stop_service:stop2 ~key:"hostname"
+       ~value:"0.0.0.0" ());
+  ok
+    (Service.service_set paths2 ~stop_service:stop2 ~key:"port"
+       ~value:"4567" ());
+  ok
+    (Service.service_set paths2 ~stop_service:stop2 ~key:"cors"
+       ~value:"https://cfg.example" ());
+  ok
+    (Service.service_set paths2 ~stop_service:stop2 ~key:"password"
+       ~value:"cfgpw" ());
+  (* service mode: config supplies hostname/port/cors/password *)
+  let svc =
+    ok
+      (Service.resolve_serve ~env:(fun _ -> None) paths2
+         { Service.default_serve_options with service = true })
+  in
+  assert (svc.Service.mode = Service.Service_mode);
+  assert (svc.Service.hostname = "0.0.0.0");
+  assert (svc.Service.port = Some 4567);
+  assert (svc.Service.cors = [ "https://cfg.example" ]);
+  assert (svc.Service.password = "cfgpw");
+  (* explicit flags beat service config *)
+  let svc_flags =
+    ok
+      (Service.resolve_serve ~env:(fun _ -> None) paths2
+         {
+           Service.default_serve_options with
+           service = true;
+           hostname = Some "127.0.0.2";
+           port = Some 4568;
+           cors = [ "https://flag.example" ];
+         })
+  in
+  assert (svc_flags.Service.hostname = "127.0.0.2");
+  assert (svc_flags.Service.port = Some 4568);
+  assert (svc_flags.Service.cors = [ "https://flag.example" ]);
+  (* stdio mode: service config is not read; port stays unset
+     (ephemeral), password comes from env, not config *)
+  let stdio =
+    ok
+      (Service.resolve_serve
+         ~env:(fun name ->
+           if name = "OPENCODE_PASSWORD" then Some "envpw2" else None)
+         paths2 { Service.default_serve_options with stdio = true })
+  in
+  assert (stdio.Service.mode = Service.Stdio_mode);
+  assert (stdio.Service.hostname = "127.0.0.1");
+  assert (stdio.Service.port = None);
+  assert (stdio.Service.cors = []);
+  assert (stdio.Service.password = "envpw2");
+  assert stdio.Service.environment_password;
+  (* default mode likewise ignores service config *)
+  let dflt =
+    ok
+      (Service.resolve_serve ~env:(fun _ -> None) paths2
+         Service.default_serve_options)
+  in
+  assert (dflt.Service.mode = Service.Default);
+  assert (dflt.Service.hostname = "127.0.0.1");
+  assert (dflt.Service.port = None);
+  assert (dflt.Service.password <> "cfgpw");
+  assert (String.length dflt.Service.password = 43);
+  (* combined flags fail resolution too, not just validation *)
+  assert (
+    err
+      (Service.resolve_serve ~env:(fun _ -> None) paths2
+         {
+           Service.default_serve_options with
+           service = true;
+           stdio = true;
+         })
+    = "--service and --stdio cannot be combined");
+
   print_endline "test_service ok"
