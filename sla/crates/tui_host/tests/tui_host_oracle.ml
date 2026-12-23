@@ -52466,3 +52466,758 @@ let () =
   line "driveloop.sweep_keys7" (dl59_script "raw|80|24;wait|1|continue,continue,continue,continue,continue,continue,continue;wait|4");
   line "driveloop.sweep_rounds8" (dl59_script "raw|80|24;wait|0;wait|0;wait|0;wait|0;wait|0;wait|0;wait|0;wait|0;wait|1|exit");
   line "driveloop.sweep_keys8" (dl59_script "raw|80|24;wait|1|continue,continue,continue,continue,continue,continue,continue,continue;wait|4");
+;;
+
+(* keyedit (TUI60): oracle mirror of th_ke_script state
+   machines (edit/paste/loop/session) over injected decoder
+   events; editor spawn + resume text injected, submit
+   poll/done settle synchronous. *)
+module Ke60 = struct
+  type ke_edit = { mutable text : string; mutable cursor : int;
+    mutable anchor : int; mutable mode : int;
+    mutable undo : (string * int) list;
+    mutable redo : (string * int) list }
+  type ke_paste = { mutable pasting : bool; mutable inserts : int }
+  type ke_loop = { mutable phase : int; mutable draws : int;
+    mutable events : int; mutable submits : int;
+    mutable commands : int; mutable interrupts : int;
+    mutable cleanups : int; mutable exit_code : int }
+  type ke_session = { mutable phase : int; mutable enters : int;
+    mutable restores : int; mutable exit_code : int }
+  type ke = { e : ke_edit; p : ke_paste; mutable repaint : int;
+    mutable mask1 : int; mutable mask2 : int;
+    mutable loop_mask : int }
+  let cp_len_at s i =
+    let c = Char.code s.[i] in
+    if c < 128 then 1 else if c < 224 then 2
+    else if c < 240 then 3 else 4
+  let prev_cp s i =
+    let j = ref (i - 1) in
+    while !j > 0 && Char.code s.[!j] land 192 = 128 do
+      decr j done;
+    if !j < 0 then 0 else !j
+  let next_cp s i =
+    let n = String.length s in
+    let j = i + cp_len_at s i in
+    if j > n then n else j
+  let cp_at s i =
+    let c = Char.code s.[i] in
+    if c < 128 then c
+    else if c < 224 then
+      (c land 31) * 64 + (Char.code s.[i+1] land 63)
+    else if c < 240 then
+      (c land 15) * 4096 + (Char.code s.[i+1] land 63) * 64
+      + (Char.code s.[i+2] land 63)
+    else
+      (c land 7) * 262144 + (Char.code s.[i+1] land 63) * 4096
+      + (Char.code s.[i+2] land 63) * 64
+      + (Char.code s.[i+3] land 63)
+  let is_space cp = cp = 32 || cp = 9 || cp = 10 || cp = 13
+  let is_word cp =
+    (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90)
+    || (cp >= 97 && cp <= 122) || cp = 95 || cp >= 128
+  let line_start s i =
+    let j = ref i in
+    while !j > 0 && s.[!j - 1] <> '\n' do decr j done; !j
+  let line_end s i =
+    let n = String.length s in
+    let j = ref i in
+    while !j < n && s.[!j] <> '\n' do incr j done; !j
+  let word_forward s i =
+    let n = String.length s in
+    let j = ref i in
+    while !j < n && is_space (cp_at s !j) do
+      j := next_cp s !j done;
+    if !j >= n then n
+    else if is_word (cp_at s !j) then begin
+      while !j < n && is_word (cp_at s !j) do
+        j := next_cp s !j done; !j
+    end else begin
+      while !j < n && not (is_space (cp_at s !j))
+          && not (is_word (cp_at s !j)) do
+        j := next_cp s !j done; !j
+    end
+  let word_backward s i =
+    let j = ref i in
+    while !j > 0 && is_space (cp_at s (prev_cp s !j)) do
+      j := prev_cp s !j done;
+    if !j <= 0 then 0
+    else if is_word (cp_at s (prev_cp s !j)) then begin
+      while !j > 0 && is_word (cp_at s (prev_cp s !j)) do
+        j := prev_cp s !j done; !j
+    end else begin
+      let stop = ref false in
+      while !j > 0 && not !stop do
+        let cp = cp_at s (prev_cp s !j) in
+        if is_space cp || is_word cp then stop := true
+        else j := prev_cp s !j
+      done; !j
+    end
+  let sel_lo e =
+    if e.anchor < 0 || e.anchor = e.cursor then -1
+    else min e.anchor e.cursor
+  let sel_hi e =
+    if e.anchor < 0 || e.anchor = e.cursor then -1
+    else max e.anchor e.cursor
+  let replace e a b insert =
+    e.undo <- (e.text, e.cursor) :: e.undo;
+    e.redo <- [];
+    e.text <- String.sub e.text 0 a ^ insert
+      ^ String.sub e.text b (String.length e.text - b);
+    e.cursor <- a + String.length insert;
+    e.anchor <- -1
+  let insert e ins =
+    let lo = sel_lo e in
+    if lo >= 0 then replace e lo (sel_hi e) ins
+    else replace e e.cursor e.cursor ins
+  let delete_range e a b =
+    if a <> b then replace e a b ""
+  let move e cursor sel =
+    if sel then (if e.anchor < 0 then e.anchor <- e.cursor)
+    else e.anchor <- -1;
+    e.cursor <- cursor
+  let reset e =
+    e.text <- ""; e.cursor <- 0; e.anchor <- -1
+  let trim s =
+    let n = String.length s in
+    let lo = ref 0 and hi = ref n in
+    while !lo < !hi && (s.[!lo] = ' ' || s.[!lo] = '\t')
+      do incr lo done;
+    while !hi > !lo
+        && (s.[!hi-1] = ' ' || s.[!hi-1] = '\t')
+      do decr hi done;
+    String.sub s !lo (!hi - !lo)
+  let edit_step (e : ke_edit) key text =
+    match key with
+    | "Char" ->
+        if text = "!" && e.text = "" && e.cursor = 0
+            && e.mode = 0 then (e.mode <- 1; "continue")
+        else (insert e text; "continue")
+    | "Paste" -> insert e text; "continue"
+    | "Enter" ->
+        let t = trim e.text in
+        if t = "" then "continue"
+        else if t = "exit" || t = "quit" || t = ":q"
+          then "exit"
+        else begin
+          let action = "submit:"
+            ^ (if e.mode = 1 then "shell" else "normal")
+            ^ ":" ^ e.text in
+          reset e; e.mode <- 0; action
+        end
+    | "Newline" -> insert e "\n"; "continue"
+    | "Editor" -> "editor:" ^ e.text
+    | "Escape" ->
+        if e.mode = 1 then e.mode <- 0; "continue"
+    | "Ctrl_c" ->
+        if e.mode = 1 && e.text = "" then e.mode <- 0
+        else if e.text <> "" then reset e;
+        "continue"
+    | "Left" ->
+        let lo = sel_lo e in
+        if lo >= 0 then move e lo false
+        else if e.cursor > 0 then
+          move e (prev_cp e.text e.cursor) false
+        else move e 0 false;
+        "continue"
+    | "Right" ->
+        let hi = sel_hi e in
+        if hi >= 0 then move e hi false
+        else if e.cursor < String.length e.text then
+          move e (next_cp e.text e.cursor) false;
+        "continue"
+    | "Select_left" ->
+        if e.cursor > 0 then
+          move e (prev_cp e.text e.cursor) true
+        else move e 0 true;
+        "continue"
+    | "Select_right" ->
+        if e.cursor < String.length e.text then
+          move e (next_cp e.text e.cursor) true;
+        "continue"
+    | "Line_home" ->
+        move e (line_start e.text e.cursor) false; "continue"
+    | "Line_end" ->
+        move e (line_end e.text e.cursor) false; "continue"
+    | "Select_line_home" ->
+        move e (line_start e.text e.cursor) true; "continue"
+    | "Select_line_end" ->
+        move e (line_end e.text e.cursor) true; "continue"
+    | "Buffer_home" -> move e 0 false; "continue"
+    | "Buffer_end" ->
+        move e (String.length e.text) false; "continue"
+    | "Select_buffer_home" -> move e 0 true; "continue"
+    | "Select_buffer_end" ->
+        move e (String.length e.text) true; "continue"
+    | "Word_forward" ->
+        move e (word_forward e.text e.cursor) false; "continue"
+    | "Word_backward" ->
+        move e (word_backward e.text e.cursor) false;
+        "continue"
+    | "Select_word_forward" ->
+        move e (word_forward e.text e.cursor) true; "continue"
+    | "Select_word_backward" ->
+        move e (word_backward e.text e.cursor) true; "continue"
+    | "Backspace" ->
+        if e.mode = 1 && e.cursor = 0 && sel_lo e < 0 then
+          e.mode <- 0
+        else begin
+          let lo = sel_lo e in
+          if lo >= 0 then delete_range e lo (sel_hi e)
+          else if e.cursor > 0 then
+            delete_range e (prev_cp e.text e.cursor) e.cursor
+        end;
+        "continue"
+    | "Delete" ->
+        let lo = sel_lo e in
+        if lo >= 0 then delete_range e lo (sel_hi e)
+        else if e.cursor < String.length e.text then
+          delete_range e e.cursor (next_cp e.text e.cursor);
+        "continue"
+    | "Delete_to_line_end" ->
+        delete_range e e.cursor (line_end e.text e.cursor);
+        "continue"
+    | "Delete_to_line_start" ->
+        delete_range e (line_start e.text e.cursor) e.cursor;
+        "continue"
+    | "Delete_word_forward" ->
+        delete_range e e.cursor
+          (word_forward e.text e.cursor);
+        "continue"
+    | "Delete_word_backward" ->
+        delete_range e (word_backward e.text e.cursor)
+          e.cursor;
+        "continue"
+    | _ -> "continue"
+  let paste_event (p : ke_paste) event =
+    if event = 0 then (p.pasting <- true; 2)
+    else if event = 1 then (p.pasting <- false; 2)
+    else if not p.pasting then 0
+    else if event = 2 || event = 3 || event = 4 then
+      (p.inserts <- p.inserts + 1; 1)
+    else 0
+  let session_event (s : ke_session) event arg =
+    if event = 0 then
+      if s.phase <> 0 then 0
+      else (s.phase <- 1; s.enters <- s.enters + 1; 21)
+    else if event = 2 then
+      if s.phase <> 1 then 0
+      else (s.phase <- 2; s.restores <- s.restores + 1; 42)
+    else if event = 3 then
+      if s.phase <> 2 then 0
+      else (s.phase <- 1; s.enters <- s.enters + 1; 21)
+    else if s.phase = 3 then 0
+    else begin
+      if event = 6 then
+        s.exit_code <- (match arg with
+          | 2 -> 130 | 15 | 1 -> 143 | _ -> 1);
+      if event = 4 then s.exit_code <- 0;
+      if event = 5 then s.exit_code <- 1;
+      let was = s.phase = 1 in
+      s.phase <- 3;
+      if was then (s.restores <- s.restores + 1; 42) else 0
+    end
+  let loop_finish (l : ke_loop) code =
+    l.phase <- 4; l.exit_code <- code;
+    if l.cleanups = 0 then
+      (l.cleanups <- l.cleanups + 1; 96)
+    else 64
+  let loop_action (l : ke_loop) action arg =
+    if l.phase <> 2 then 0
+    else begin
+      l.events <- l.events + 1;
+      if action = 1 then loop_finish l 0
+      else begin
+        if action = 4 then begin
+          l.commands <- l.commands + 1;
+          if arg <> 1 then
+            ignore (loop_finish l 0)
+        end;
+        if l.phase = 4 then 96
+        else begin
+          if action = 2 then
+            l.interrupts <- l.interrupts + 1;
+          if action = 5 then begin
+            l.submits <- l.submits + 1;
+            l.phase <- 3; 272
+          end else begin
+            l.draws <- l.draws + 1; 12
+          end
+        end
+      end
+    end
+  let loop_poll (l : ke_loop) pending action =
+    if l.phase <> 3 || not pending then false
+    else begin
+      l.events <- l.events + 1;
+      if action = 2 then
+        (l.interrupts <- l.interrupts + 1; true)
+      else false
+    end
+  let loop_drive_done (l : ke_loop) =
+    if l.phase <> 3 then 0
+    else (l.phase <- 2; l.draws <- l.draws + 1; 12)
+  let utf8 cp =
+    let buf = Buffer.create 4 in
+    if cp < 128 then Buffer.add_char buf (Char.chr cp)
+    else if cp < 2048 then begin
+      Buffer.add_char buf (Char.chr (192 + cp / 64));
+      Buffer.add_char buf (Char.chr (128 + cp mod 64))
+    end else if cp < 65536 then begin
+      Buffer.add_char buf (Char.chr (224 + cp / 4096));
+      Buffer.add_char buf
+        (Char.chr (128 + (cp / 64) mod 64));
+      Buffer.add_char buf (Char.chr (128 + cp mod 64))
+    end else begin
+      Buffer.add_char buf (Char.chr (240 + cp / 262144));
+      Buffer.add_char buf
+        (Char.chr (128 + (cp / 4096) mod 64));
+      Buffer.add_char buf
+        (Char.chr (128 + (cp / 64) mod 64));
+      Buffer.add_char buf (Char.chr (128 + cp mod 64))
+    end;
+    Buffer.contents buf
+  let route k (l : ke_loop) (s : ke_session) action =
+    if String.length action > 7
+        && String.sub action 0 7 = "submit:" then begin
+      k.loop_mask <- k.loop_mask + loop_action l 5 0;
+      ignore (loop_poll l false 2);
+      k.loop_mask <- k.loop_mask + loop_drive_done l;
+      action
+    end else if action = "exit" then begin
+      k.loop_mask <- k.loop_mask + loop_action l 1 0;
+      k.mask1 <- session_event s 4 0;
+      action
+    end else if String.length action > 7
+        && String.sub action 0 7 = "editor:" then begin
+      k.mask1 <- session_event s 2 0;
+      k.mask2 <- session_event s 3 0;
+      action
+    end else action
+  let step k (l : ke_loop) (s : ke_session) key text =
+    route k l s (edit_step k.e key text)
+  let ctrl k (l : ke_loop) (s : ke_session) letter =
+    match letter with
+    | 1 -> step k l s "Line_home" ""
+    | 5 -> step k l s "Line_end" ""
+    | 2 -> step k l s "Left" ""
+    | 6 -> step k l s "Right" ""
+    | 11 -> step k l s "Delete_to_line_end" ""
+    | 21 -> step k l s "Delete_to_line_start" ""
+    | 23 -> step k l s "Delete_word_backward" ""
+    | 7 -> step k l s "Editor" ""
+    | 26 ->
+        k.mask1 <- session_event s 2 0;
+        k.mask2 <- session_event s 3 0;
+        "suspend"
+    | 12 -> k.repaint <- 1; "repaint"
+    | _ -> "ctrl-continue"
+  let plain k (l : ke_loop) (s : ke_session) payload =
+    let label = ref "continue" in
+    let i = ref 0 in
+    let n = String.length payload in
+    let stop = ref false in
+    while !i < n && not !stop do
+      let b = Char.code payload.[!i] in
+      if b = 13 || b = 10 then begin
+        label := step k l s "Enter" "";
+        if String.length !label > 7 || !label = "exit"
+          then stop := true;
+        incr i
+      end else if b = 3 then begin
+        if k.e.text = "" && k.e.mode = 0 then begin
+          k.loop_mask <- k.loop_mask + loop_action l 2 0;
+          label := "interrupt"
+        end else
+          label := step k l s "Ctrl_c" "";
+        incr i
+      end else if b = 4 then begin
+        label := route k l s "exit"; stop := true
+      end else if b = 27 then begin
+        label := step k l s "Escape" ""; incr i
+      end else if b = 127 || b = 8 then begin
+        label := step k l s "Backspace" ""; incr i
+      end else if b = 9 then begin
+        label := "tab-continue"; incr i
+      end else if b < 32 then begin
+        label := ctrl k l s b; incr i
+      end else begin
+        let clen = cp_len_at payload !i in
+        label := step k l s "Char"
+          (String.sub payload !i clen);
+        i := !i + clen
+      end
+    done;
+    !label
+  let pasted k payload =
+    let i = ref 0 in
+    let n = String.length payload in
+    while !i < n do
+      let b = Char.code payload.[!i] in
+      if b = 13 || b = 10 then begin
+        ignore (paste_event k.p 2);
+        ignore (edit_step k.e "Paste" "\n");
+        incr i;
+        if b = 13 && !i < n && payload.[!i] = '\n'
+          then incr i
+      end else begin
+        let j = ref !i in
+        while !j < n && payload.[!j] <> '\r'
+            && payload.[!j] <> '\n' do incr j done;
+        ignore (paste_event k.p 4);
+        ignore (edit_step k.e "Paste"
+          (String.sub payload !i (!j - !i)));
+        i := !j
+      end
+    done;
+    "paste-insert"
+  let key k (l : ke_loop) (s : ke_session) kind code mods =
+    let shift = mods land 1 <> 0 in
+    let meta = mods land 2 <> 0 in
+    let ctrlm = mods land 4 <> 0 in
+    match kind with
+    | 14 -> "release-drop"
+    | 3 -> step k l s "Escape" ""
+    | 4 -> step k l s (if shift then "Newline" else "Enter") ""
+    | 5 -> "tab-continue"
+    | 6 -> step k l s
+        (if meta || ctrlm then "Delete_word_backward"
+         else "Backspace") ""
+    | 8 -> step k l s
+        (if meta || ctrlm then "Delete_word_forward"
+         else "Delete") ""
+    | 9 ->
+        if code = 0 || code = 1 then "history-continue"
+        else if code = 3 then
+          step k l s
+            (if meta || ctrlm then
+               if shift then "Select_word_backward"
+               else "Word_backward"
+             else if shift then "Select_left" else "Left") ""
+        else
+          step k l s
+            (if meta || ctrlm then
+               if shift then "Select_word_forward"
+               else "Word_forward"
+             else if shift then "Select_right" else "Right") ""
+    | 11 -> step k l s
+        (if ctrlm && shift then "Select_buffer_home"
+         else if ctrlm then "Buffer_home"
+         else if shift then "Select_line_home"
+         else "Line_home") ""
+    | 12 -> step k l s
+        (if ctrlm && shift then "Select_buffer_end"
+         else if ctrlm then "Buffer_end"
+         else if shift then "Select_line_end"
+         else "Line_end") ""
+    | 1 ->
+        if ctrlm then
+          if code = 99 then
+            if k.e.text = "" && k.e.mode = 0 then begin
+              k.loop_mask <- k.loop_mask + loop_action l 2 0;
+              "interrupt"
+            end else step k l s "Ctrl_c" ""
+          else if code >= 97 && code <= 122 then
+            ctrl k l s (code - 96)
+          else "ctrl-continue"
+        else if meta then
+          (match code with
+           | 98 -> step k l s "Word_backward" ""
+           | 102 -> step k l s "Word_forward" ""
+           | 100 -> step k l s "Delete_word_forward" ""
+           | _ -> "meta-continue")
+        else step k l s "Char" (utf8 code)
+    | 2 ->
+        if ctrlm || meta then "ctrl-continue"
+        else step k l s "Char" (utf8 code)
+    | _ -> "key-continue"
+  let split_esc s sep =
+    if s = "" then [] else begin
+      let out = ref [] and cur = Buffer.create 16 in
+      let i = ref 0 in
+      while !i < String.length s do
+        let c = s.[!i] in
+        if c = '\\' && !i + 1 < String.length s then begin
+          Buffer.add_char cur c;
+          Buffer.add_char cur s.[!i + 1];
+          i := !i + 2
+        end else if c = sep then begin
+          out := Buffer.contents cur :: !out;
+          Buffer.clear cur; incr i
+        end else (Buffer.add_char cur c; incr i)
+      done;
+      List.rev (Buffer.contents cur :: !out)
+    end
+  let unesc s =
+    let buf = Buffer.create (String.length s) in
+    let i = ref 0 in
+    while !i < String.length s do
+      let c = s.[!i] in
+      if c = '\\' && !i + 1 < String.length s then begin
+        (match s.[!i + 1] with
+         | 'n' -> Buffer.add_char buf '\n'
+         | 't' -> Buffer.add_char buf '\t'
+         | 'r' -> Buffer.add_char buf '\r'
+         | '0' -> Buffer.add_char buf '\000'
+         | 'x' when !i + 3 < String.length s ->
+             let hex c =
+               if c >= '0' && c <= '9' then Char.code c - 48
+               else if c >= 'a' && c <= 'f'
+                 then Char.code c - 87
+               else if c >= 'A' && c <= 'F'
+                 then Char.code c - 55
+               else -1 in
+             Buffer.add_char buf
+               (Char.chr (hex s.[!i+2] * 16 + hex s.[!i+3]));
+             i := !i + 2
+         | e -> Buffer.add_char buf e);
+        i := !i + 2
+      end else (Buffer.add_char buf c; incr i)
+    done;
+    Buffer.contents buf
+  let esc s =
+    let buf = Buffer.create (String.length s) in
+    String.iter (fun c ->
+      match c with
+      | '\\' -> Buffer.add_string buf "\\\\"
+      | '|' -> Buffer.add_string buf "\\|"
+      | ';' -> Buffer.add_string buf "\\;"
+      | ',' -> Buffer.add_string buf "\\,"
+      | '\t' -> Buffer.add_string buf "\\t"
+      | '\n' -> Buffer.add_string buf "\\n"
+      | '\r' -> Buffer.add_string buf "\\r"
+      | '\000' -> Buffer.add_string buf "\\0"
+      | c when Char.code c < 32 || Char.code c = 127 ->
+          Buffer.add_string buf
+            (Printf.sprintf "\\x%02x" (Char.code c))
+      | c -> Buffer.add_char buf c) s;
+    Buffer.contents buf
+  let starts s p =
+    String.length s >= String.length p
+    && String.sub s 0 (String.length p) = p
+  let event k (l : ke_loop) (s : ke_session) ev =
+    k.mask1 <- 0; k.mask2 <- 0; k.loop_mask <- 0;
+    if ev = "paste:start" then
+      (ignore (paste_event k.p 0); "paste-start")
+    else if ev = "paste:end" then
+      (ignore (paste_event k.p 1); "paste-end")
+    else if starts ev "plain:" then begin
+      let payload =
+        String.sub ev 6 (String.length ev - 6) in
+      if k.p.pasting then pasted k payload
+      else plain k l s payload
+    end else if starts ev "key:" then begin
+      let f = split_esc ev ':' in
+      let get i = match List.nth_opt f i with
+        | Some v -> int_of_string (unesc v) | None -> 0 in
+      key k l s (get 1) (get 2) (get 3)
+    end else if starts ev "mouse:" then "mouse-continue"
+    else if starts ev "hover:" then "hover-continue"
+    else if ev = "caps:1" then
+      (k.repaint <- 1; "focus-in")
+    else if ev = "caps:2" then "focus-out"
+    else if starts ev "caps:" then "caps-continue"
+    else if starts ev "dcs:" then "dcs-continue"
+    else "unknown-continue"
+  let trace k (l : ke_loop) (s : ke_session) idx label =
+    Printf.sprintf
+      "%d:%s:%d,%d,%d:%s:%d,%d,%d,%d,%d,%d,%d,%d:%d,%d,%d:%d,%d,%d"
+      idx (esc label) k.mask1 k.mask2 k.loop_mask
+      (esc (Printf.sprintf "%s|%d|%d|%d" k.e.text
+              k.e.cursor k.e.anchor k.e.mode))
+      l.phase l.draws l.events l.submits l.commands
+      l.interrupts l.cleanups l.exit_code
+      s.phase s.enters s.restores
+      (if k.p.pasting then 1 else 0) k.p.inserts k.repaint
+  let script spec =
+    let k = { e = { text = ""; cursor = 0; anchor = -1;
+                mode = 0; undo = []; redo = [] };
+              p = { pasting = false; inserts = 0 };
+              repaint = 0; mask1 = 0; mask2 = 0;
+              loop_mask = 0 } in
+    let l = { phase = 2; draws = 1; events = 0; submits = 0;
+              commands = 0; interrupts = 0; cleanups = 0;
+              exit_code = -1 } in
+    let s = { phase = 0; enters = 0; restores = 0;
+              exit_code = -1 } in
+    k.mask1 <- session_event s 0 0;
+    let traces = ref [trace k l s 0 "start"] in
+    let ops = split_esc spec ';' in
+    List.iteri (fun idx raw ->
+      let label =
+        if starts raw "resume|" then begin
+          k.mask1 <- 0; k.mask2 <- 0; k.loop_mask <- 0;
+          let text = unesc
+            (String.sub raw 7 (String.length raw - 7)) in
+          k.e.text <- text;
+          k.e.cursor <- String.length text;
+          k.e.anchor <- -1;
+          "resume"
+        end else event k l s (unesc raw) in
+      traces := trace k l s (idx + 1) label :: !traces) ops;
+    String.concat ";" (List.rev !traces)
+    ^ Printf.sprintf "#ops=%d" (List.length ops)
+end
+let ke60_script = Ke60.script
+
+let () =
+  line "keyedit.plain_submit" (ke60_script "plain:hi\\r");
+  line "keyedit.plain_submit_lf" (ke60_script "plain:hello world\\n");
+  line "keyedit.plain_empty_submit" (ke60_script "plain:\\r;plain:x\\r");
+  line "keyedit.plain_spaces_submit" (ke60_script "plain:   \\r;plain:y\\r");
+  line "keyedit.plain_quit" (ke60_script "plain:quit\\r");
+  line "keyedit.plain_exit_word" (ke60_script "plain:exit\\r");
+  line "keyedit.plain_colon_q" (ke60_script "plain::q\\r");
+  line "keyedit.plain_shell" (ke60_script "plain:!ls\\r");
+  line "keyedit.plain_shell_escape" (ke60_script "plain:!ls;plain:\\x1b;plain:\\r");
+  line "keyedit.plain_shell_backspace" (ke60_script "plain:!;plain:\\x7f;plain:hi\\r");
+  line "keyedit.plain_ctrlc_clear" (ke60_script "plain:abc;plain:\\x03;plain:hi\\r");
+  line "keyedit.plain_ctrlc_empty" (ke60_script "plain:\\x03;plain:hi\\r");
+  line "keyedit.plain_ctrlc_shell" (ke60_script "plain:!;plain:\\x03;plain:hi\\r");
+  line "keyedit.plain_ctrld" (ke60_script "plain:ab;plain:\\x04");
+  line "keyedit.plain_ctrld_empty" (ke60_script "plain:\\x04");
+  line "keyedit.plain_backspace" (ke60_script "plain:abc;plain:\\x7f\\x7f;plain:\\r");
+  line "keyedit.plain_backspace_empty" (ke60_script "plain:\\x7f;plain:x\\r");
+  line "keyedit.plain_tab" (ke60_script "plain:a\\tb;plain:\\r");
+  line "keyedit.plain_utf8" (ke60_script "plain:caf\\xc3\\xa9;plain:\\x7f;plain:\\r");
+  line "keyedit.plain_after_submit" (ke60_script "plain:one\\r;plain:two\\r");
+  line "keyedit.plain_submit_stop" (ke60_script "plain:hi\\rbye");
+  line "keyedit.plain_ctrl_a_e" (ke60_script "plain:hello;plain:\\x01X;plain:\\x05Y;plain:\\r");
+  line "keyedit.plain_ctrl_b_f" (ke60_script "plain:hello;plain:\\x02\\x02X;plain:\\x06Y;plain:\\r");
+  line "keyedit.plain_ctrl_k" (ke60_script "plain:hello world;plain:\\x01;plain:\\x0b;plain:\\r");
+  line "keyedit.plain_ctrl_u" (ke60_script "plain:hello world;plain:\\x15;plain:\\r");
+  line "keyedit.plain_ctrl_w" (ke60_script "plain:hello world;plain:\\x17;plain:\\r");
+  line "keyedit.plain_ctrl_g_editor" (ke60_script "plain:abc;plain:\\x07;resume|edited;plain:\\r");
+  line "keyedit.plain_ctrl_z" (ke60_script "plain:abc;plain:\\x1a;plain:\\r");
+  line "keyedit.plain_ctrl_l" (ke60_script "plain:abc;plain:\\x0c;plain:\\r");
+  line "keyedit.plain_ctrl_other" (ke60_script "plain:abc;plain:\\x12\\x0e\\x10;plain:\\r");
+  line "keyedit.plain_escape_mode" (ke60_script "plain:!ls;plain:\\x1b;plain:\\r");
+  line "keyedit.key_ascii" (ke60_script "key:1:104:0;key:1:105:0;key:4:0:0");
+  line "keyedit.key_ascii_shift" (ke60_script "key:1:72:1;key:4:0:0");
+  line "keyedit.key_uchar" (ke60_script "key:2:233:0;key:2:20013:0;key:4:0:0");
+  line "keyedit.key_uchar_ctrl" (ke60_script "key:2:233:4;key:1:120:0;key:4:0:0");
+  line "keyedit.key_enter_shift_newline" (ke60_script "key:1:97:0;key:4:0:1;key:1:98:0;key:4:0:0");
+  line "keyedit.key_escape" (ke60_script "plain:!ls;key:3:0:0;key:4:0:0");
+  line "keyedit.key_backspace" (ke60_script "plain:abc;key:6:0:0;key:4:0:0");
+  line "keyedit.key_backspace_meta" (ke60_script "plain:hello world;key:6:0:2;key:4:0:0");
+  line "keyedit.key_delete" (ke60_script "plain:abc;key:11:0:0;key:8:0:0;key:4:0:0");
+  line "keyedit.key_delete_ctrl" (ke60_script "plain:hello world;key:11:0:0;key:8:0:4;key:4:0:0");
+  line "keyedit.key_arrows" (ke60_script "plain:hello;key:9:3:0;key:9:3:0;key:1:88:0;key:9:2:0;key:1:89:0;key:4:0:0");
+  line "keyedit.key_arrow_shift_select" (ke60_script "plain:hello;key:9:3:1;key:9:3:1;key:1:88:0;key:4:0:0");
+  line "keyedit.key_arrow_meta_word" (ke60_script "plain:hello world;key:9:3:2;key:1:88:0;key:9:2:2;key:1:89:0;key:4:0:0");
+  line "keyedit.key_arrow_meta_shift" (ke60_script "plain:hello world;key:9:3:3;key:1:88:0;key:4:0:0");
+  line "keyedit.key_up_down" (ke60_script "plain:abc;key:9:0:0;key:9:1:0;key:4:0:0");
+  line "keyedit.key_home_end" (ke60_script "plain:hello;key:11:0:0;key:1:88:0;key:12:0:0;key:1:89:0;key:4:0:0");
+  line "keyedit.key_home_shift" (ke60_script "plain:hello;key:11:0:1;key:1:88:0;key:4:0:0");
+  line "keyedit.key_home_ctrl" (ke60_script "plain:ab;key:4:0:1;plain:cd;key:11:0:4;key:1:88:0;key:12:0:4;key:1:89:0;key:4:0:0");
+  line "keyedit.key_home_ctrl_shift" (ke60_script "plain:hello;key:11:0:5;key:1:88:0;key:4:0:0");
+  line "keyedit.key_tab_insert_fn_page" (ke60_script "plain:ab;key:5:0:0;key:7:0:0;key:13:5:0;key:10:0:0;key:10:1:0;key:4:0:0");
+  line "keyedit.key_release" (ke60_script "plain:ab;key:14:97:0;key:4:0:0");
+  line "keyedit.key_ctrl_c" (ke60_script "plain:abc;key:1:99:4;plain:hi;key:4:0:0");
+  line "keyedit.key_ctrl_c_empty" (ke60_script "key:1:99:4;plain:hi;key:4:0:0");
+  line "keyedit.key_ctrl_a_e_k_u_w" (ke60_script "plain:hello world;key:1:97:4;key:1:107:4;plain:xy;key:1:117:4;plain:foo bar;key:1:119:4;key:4:0:0");
+  line "keyedit.key_ctrl_g_z_l" (ke60_script "plain:abc;key:1:103:4;resume|zz;key:1:122:4;key:1:108:4;key:4:0:0");
+  line "keyedit.key_meta_b_f_d" (ke60_script "plain:hello world;key:1:98:2;key:1:102:2;key:1:100:2;key:4:0:0");
+  line "keyedit.key_meta_other" (ke60_script "plain:ab;key:1:120:2;key:4:0:0");
+  line "keyedit.key_none_unknown" (ke60_script "plain:ab;key:0:0:0;key:99:1:0;key:4:0:0");
+  line "keyedit.paste_basic" (ke60_script "paste:start;plain:hello world;paste:end;plain:\\r");
+  line "keyedit.paste_newlines" (ke60_script "paste:start;plain:line1\\r\\nline2\\nline3;paste:end;plain:\\r");
+  line "keyedit.paste_no_submit" (ke60_script "paste:start;plain:a\\rb;paste:end;plain:c\\r");
+  line "keyedit.paste_unclosed" (ke60_script "paste:start;plain:abc\\rdef");
+  line "keyedit.paste_end_without_start" (ke60_script "paste:end;plain:hi\\r");
+  line "keyedit.paste_shell_bang" (ke60_script "paste:start;plain:!ls;paste:end;plain:\\r");
+  line "keyedit.paste_mid_edit" (ke60_script "plain:ac;key:9:3:0;paste:start;plain:b;paste:end;key:12:0:0;plain:\\r");
+  line "keyedit.mouse_hover" (ke60_script "plain:ab;mouse:0:10:5:0;hover:3,4;plain:c\\r");
+  line "keyedit.caps_focus" (ke60_script "plain:ab;caps:2;caps:1;caps:3;plain:c\\r");
+  line "keyedit.dcs_unknown" (ke60_script "plain:ab;dcs:1;dcs:2;bogus:9;plain:c\\r");
+  line "keyedit.editor_resume_empty" (ke60_script "plain:abc;plain:\\x07;resume|;plain:hi\\r");
+  line "keyedit.editor_resume_multiline" (ke60_script "plain:abc;plain:\\x07;resume|one\\ntwo;plain:\\r");
+  line "keyedit.sweep_ctrl1" (ke60_script "plain:hello world;plain:\\x01;plain:Z\\r");
+  line "keyedit.sweep_ctrl2" (ke60_script "plain:hello world;plain:\\x02;plain:Z\\r");
+  line "keyedit.sweep_ctrl5" (ke60_script "plain:hello world;plain:\\x05;plain:Z\\r");
+  line "keyedit.sweep_ctrl6" (ke60_script "plain:hello world;plain:\\x06;plain:Z\\r");
+  line "keyedit.sweep_ctrl8" (ke60_script "plain:hello world;plain:\\x08;plain:Z\\r");
+  line "keyedit.sweep_ctrl9" (ke60_script "plain:hello world;plain:\\x09;plain:Z\\r");
+  line "keyedit.sweep_ctrl11" (ke60_script "plain:hello world;plain:\\x0b;plain:Z\\r");
+  line "keyedit.sweep_ctrl12" (ke60_script "plain:hello world;plain:\\x0c;plain:Z\\r");
+  line "keyedit.sweep_ctrl14" (ke60_script "plain:hello world;plain:\\x0e;plain:Z\\r");
+  line "keyedit.sweep_ctrl15" (ke60_script "plain:hello world;plain:\\x0f;plain:Z\\r");
+  line "keyedit.sweep_ctrl16" (ke60_script "plain:hello world;plain:\\x10;plain:Z\\r");
+  line "keyedit.sweep_ctrl17" (ke60_script "plain:hello world;plain:\\x11;plain:Z\\r");
+  line "keyedit.sweep_ctrl18" (ke60_script "plain:hello world;plain:\\x12;plain:Z\\r");
+  line "keyedit.sweep_ctrl19" (ke60_script "plain:hello world;plain:\\x13;plain:Z\\r");
+  line "keyedit.sweep_ctrl20" (ke60_script "plain:hello world;plain:\\x14;plain:Z\\r");
+  line "keyedit.sweep_ctrl21" (ke60_script "plain:hello world;plain:\\x15;plain:Z\\r");
+  line "keyedit.sweep_ctrl22" (ke60_script "plain:hello world;plain:\\x16;plain:Z\\r");
+  line "keyedit.sweep_ctrl23" (ke60_script "plain:hello world;plain:\\x17;plain:Z\\r");
+  line "keyedit.sweep_ctrl24" (ke60_script "plain:hello world;plain:\\x18;plain:Z\\r");
+  line "keyedit.sweep_ctrl25" (ke60_script "plain:hello world;plain:\\x19;plain:Z\\r");
+  line "keyedit.sweep_ctrl26" (ke60_script "plain:hello world;plain:\\x1a;plain:Z\\r");
+  line "keyedit.sweep_kind3_0" (ke60_script "plain:hello;key:3:0:0;plain:Z\\r");
+  line "keyedit.sweep_kind5_0" (ke60_script "plain:hello;key:5:0:0;plain:Z\\r");
+  line "keyedit.sweep_kind6_0" (ke60_script "plain:hello;key:6:0:0;plain:Z\\r");
+  line "keyedit.sweep_kind7_0" (ke60_script "plain:hello;key:7:0:0;plain:Z\\r");
+  line "keyedit.sweep_kind8_0" (ke60_script "plain:hello;key:8:0:0;plain:Z\\r");
+  line "keyedit.sweep_kind10_0" (ke60_script "plain:hello;key:10:0:0;plain:Z\\r");
+  line "keyedit.sweep_kind10_1" (ke60_script "plain:hello;key:10:1:0;plain:Z\\r");
+  line "keyedit.sweep_kind11_0" (ke60_script "plain:hello;key:11:0:0;plain:Z\\r");
+  line "keyedit.sweep_kind12_0" (ke60_script "plain:hello;key:12:0:0;plain:Z\\r");
+  line "keyedit.sweep_kind13_1" (ke60_script "plain:hello;key:13:1:0;plain:Z\\r");
+  line "keyedit.sweep_kind13_12" (ke60_script "plain:hello;key:13:12:0;plain:Z\\r");
+  line "keyedit.sweep_kind14_0" (ke60_script "plain:hello;key:14:0:0;plain:Z\\r");
+  line "keyedit.sweep_arrow0_0" (ke60_script "plain:hello world;key:9:0:0;plain:Z\\r");
+  line "keyedit.sweep_arrow0_1" (ke60_script "plain:hello world;key:9:0:1;plain:Z\\r");
+  line "keyedit.sweep_arrow0_2" (ke60_script "plain:hello world;key:9:0:2;plain:Z\\r");
+  line "keyedit.sweep_arrow0_3" (ke60_script "plain:hello world;key:9:0:3;plain:Z\\r");
+  line "keyedit.sweep_arrow0_4" (ke60_script "plain:hello world;key:9:0:4;plain:Z\\r");
+  line "keyedit.sweep_arrow0_5" (ke60_script "plain:hello world;key:9:0:5;plain:Z\\r");
+  line "keyedit.sweep_arrow0_6" (ke60_script "plain:hello world;key:9:0:6;plain:Z\\r");
+  line "keyedit.sweep_arrow0_7" (ke60_script "plain:hello world;key:9:0:7;plain:Z\\r");
+  line "keyedit.sweep_arrow1_0" (ke60_script "plain:hello world;key:9:1:0;plain:Z\\r");
+  line "keyedit.sweep_arrow1_1" (ke60_script "plain:hello world;key:9:1:1;plain:Z\\r");
+  line "keyedit.sweep_arrow1_2" (ke60_script "plain:hello world;key:9:1:2;plain:Z\\r");
+  line "keyedit.sweep_arrow1_3" (ke60_script "plain:hello world;key:9:1:3;plain:Z\\r");
+  line "keyedit.sweep_arrow1_4" (ke60_script "plain:hello world;key:9:1:4;plain:Z\\r");
+  line "keyedit.sweep_arrow1_5" (ke60_script "plain:hello world;key:9:1:5;plain:Z\\r");
+  line "keyedit.sweep_arrow1_6" (ke60_script "plain:hello world;key:9:1:6;plain:Z\\r");
+  line "keyedit.sweep_arrow1_7" (ke60_script "plain:hello world;key:9:1:7;plain:Z\\r");
+  line "keyedit.sweep_arrow2_0" (ke60_script "plain:hello world;key:9:2:0;plain:Z\\r");
+  line "keyedit.sweep_arrow2_1" (ke60_script "plain:hello world;key:9:2:1;plain:Z\\r");
+  line "keyedit.sweep_arrow2_2" (ke60_script "plain:hello world;key:9:2:2;plain:Z\\r");
+  line "keyedit.sweep_arrow2_3" (ke60_script "plain:hello world;key:9:2:3;plain:Z\\r");
+  line "keyedit.sweep_arrow2_4" (ke60_script "plain:hello world;key:9:2:4;plain:Z\\r");
+  line "keyedit.sweep_arrow2_5" (ke60_script "plain:hello world;key:9:2:5;plain:Z\\r");
+  line "keyedit.sweep_arrow2_6" (ke60_script "plain:hello world;key:9:2:6;plain:Z\\r");
+  line "keyedit.sweep_arrow2_7" (ke60_script "plain:hello world;key:9:2:7;plain:Z\\r");
+  line "keyedit.sweep_arrow3_0" (ke60_script "plain:hello world;key:9:3:0;plain:Z\\r");
+  line "keyedit.sweep_arrow3_1" (ke60_script "plain:hello world;key:9:3:1;plain:Z\\r");
+  line "keyedit.sweep_arrow3_2" (ke60_script "plain:hello world;key:9:3:2;plain:Z\\r");
+  line "keyedit.sweep_arrow3_3" (ke60_script "plain:hello world;key:9:3:3;plain:Z\\r");
+  line "keyedit.sweep_arrow3_4" (ke60_script "plain:hello world;key:9:3:4;plain:Z\\r");
+  line "keyedit.sweep_arrow3_5" (ke60_script "plain:hello world;key:9:3:5;plain:Z\\r");
+  line "keyedit.sweep_arrow3_6" (ke60_script "plain:hello world;key:9:3:6;plain:Z\\r");
+  line "keyedit.sweep_arrow3_7" (ke60_script "plain:hello world;key:9:3:7;plain:Z\\r");
+  line "keyedit.sweep_home0" (ke60_script "plain:hello;key:11:0:0;plain:Z\\r");
+  line "keyedit.sweep_end0" (ke60_script "plain:hello;key:12:0:0;plain:Z\\r");
+  line "keyedit.sweep_home1" (ke60_script "plain:hello;key:11:0:1;plain:Z\\r");
+  line "keyedit.sweep_end1" (ke60_script "plain:hello;key:12:0:1;plain:Z\\r");
+  line "keyedit.sweep_home2" (ke60_script "plain:hello;key:11:0:2;plain:Z\\r");
+  line "keyedit.sweep_end2" (ke60_script "plain:hello;key:12:0:2;plain:Z\\r");
+  line "keyedit.sweep_home3" (ke60_script "plain:hello;key:11:0:3;plain:Z\\r");
+  line "keyedit.sweep_end3" (ke60_script "plain:hello;key:12:0:3;plain:Z\\r");
+  line "keyedit.sweep_home4" (ke60_script "plain:hello;key:11:0:4;plain:Z\\r");
+  line "keyedit.sweep_end4" (ke60_script "plain:hello;key:12:0:4;plain:Z\\r");
+  line "keyedit.sweep_home5" (ke60_script "plain:hello;key:11:0:5;plain:Z\\r");
+  line "keyedit.sweep_end5" (ke60_script "plain:hello;key:12:0:5;plain:Z\\r");
+  line "keyedit.sweep_home6" (ke60_script "plain:hello;key:11:0:6;plain:Z\\r");
+  line "keyedit.sweep_end6" (ke60_script "plain:hello;key:12:0:6;plain:Z\\r");
+  line "keyedit.sweep_home7" (ke60_script "plain:hello;key:11:0:7;plain:Z\\r");
+  line "keyedit.sweep_end7" (ke60_script "plain:hello;key:12:0:7;plain:Z\\r");
+  line "keyedit.sweep_type1" (ke60_script "plain:x;plain:\\x7f;plain:\\r");
+  line "keyedit.sweep_type2" (ke60_script "plain:xx;plain:\\x7f;plain:\\r");
+  line "keyedit.sweep_type3" (ke60_script "plain:xxx;plain:\\x7f;plain:\\r");
+  line "keyedit.sweep_type4" (ke60_script "plain:xxxx;plain:\\x7f;plain:\\r");
+  line "keyedit.sweep_type5" (ke60_script "plain:xxxxx;plain:\\x7f;plain:\\r");
+  line "keyedit.sweep_type6" (ke60_script "plain:xxxxxx;plain:\\x7f;plain:\\r");
+  line "keyedit.sweep_type7" (ke60_script "plain:xxxxxxx;plain:\\x7f;plain:\\r");
+  line "keyedit.sweep_type8" (ke60_script "plain:xxxxxxxx;plain:\\x7f;plain:\\r");

@@ -210,6 +210,10 @@ fn main() {
                 h_driveloop();
                 return;
             };
+            if th_eq(seg, th_s("keyedit")) {
+                h_keyedit();
+                return;
+            };
         },
         Option::None => {},
     }
@@ -2455,6 +2459,7 @@ fn h_visual_screens() {
             h_ximgturnp();
             h_toolreq();
             h_driveloop();
+            h_keyedit();
         },
     }
 }
@@ -13680,4 +13685,196 @@ fn h_driveloop_6() {
     h_line("driveloop.sweep_keys7", th_dl_script(th_s("raw|80|24;wait|1|continue,continue,continue,continue,continue,continue,continue;wait|4")));
     h_line("driveloop.sweep_rounds8", th_dl_script(th_s("raw|80|24;wait|0;wait|0;wait|0;wait|0;wait|0;wait|0;wait|0;wait|0;wait|1|exit")));
     h_line("driveloop.sweep_keys8", th_dl_script(th_s("raw|80|24;wait|1|continue,continue,continue,continue,continue,continue,continue,continue;wait|4")));
+}
+fn h_keyedit() {
+    h_line("keyedit.plain_submit", th_ke_script(th_s("plain:hi\\r")));
+    h_line("keyedit.plain_submit_lf", th_ke_script(th_s("plain:hello world\\n")));
+    h_line("keyedit.plain_empty_submit", th_ke_script(th_s("plain:\\r;plain:x\\r")));
+    h_line("keyedit.plain_spaces_submit", th_ke_script(th_s("plain:   \\r;plain:y\\r")));
+    h_line("keyedit.plain_quit", th_ke_script(th_s("plain:quit\\r")));
+    h_line("keyedit.plain_exit_word", th_ke_script(th_s("plain:exit\\r")));
+    h_line("keyedit.plain_colon_q", th_ke_script(th_s("plain::q\\r")));
+    h_line("keyedit.plain_shell", th_ke_script(th_s("plain:!ls\\r")));
+    h_line("keyedit.plain_shell_escape", th_ke_script(th_s("plain:!ls;plain:\\x1b;plain:\\r")));
+    h_line("keyedit.plain_shell_backspace", th_ke_script(th_s("plain:!;plain:\\x7f;plain:hi\\r")));
+    h_line("keyedit.plain_ctrlc_clear", th_ke_script(th_s("plain:abc;plain:\\x03;plain:hi\\r")));
+    h_line("keyedit.plain_ctrlc_empty", th_ke_script(th_s("plain:\\x03;plain:hi\\r")));
+    h_line("keyedit.plain_ctrlc_shell", th_ke_script(th_s("plain:!;plain:\\x03;plain:hi\\r")));
+    h_line("keyedit.plain_ctrld", th_ke_script(th_s("plain:ab;plain:\\x04")));
+    h_line("keyedit.plain_ctrld_empty", th_ke_script(th_s("plain:\\x04")));
+    h_keyedit_1();
+    h_keyedit_2();
+    h_keyedit_3();
+    h_keyedit_4();
+    h_keyedit_5();
+    h_keyedit_6();
+    h_keyedit_7();
+    h_keyedit_8();
+    h_keyedit_9();
+    h_keyedit_10();
+}
+fn h_keyedit_1() {
+    h_line("keyedit.plain_backspace", th_ke_script(th_s("plain:abc;plain:\\x7f\\x7f;plain:\\r")));
+    h_line("keyedit.plain_backspace_empty", th_ke_script(th_s("plain:\\x7f;plain:x\\r")));
+    h_line("keyedit.plain_tab", th_ke_script(th_s("plain:a\\tb;plain:\\r")));
+    h_line("keyedit.plain_utf8", th_ke_script(th_s("plain:caf\\xc3\\xa9;plain:\\x7f;plain:\\r")));
+    h_line("keyedit.plain_after_submit", th_ke_script(th_s("plain:one\\r;plain:two\\r")));
+    h_line("keyedit.plain_submit_stop", th_ke_script(th_s("plain:hi\\rbye")));
+    h_line("keyedit.plain_ctrl_a_e", th_ke_script(th_s("plain:hello;plain:\\x01X;plain:\\x05Y;plain:\\r")));
+    h_line("keyedit.plain_ctrl_b_f", th_ke_script(th_s("plain:hello;plain:\\x02\\x02X;plain:\\x06Y;plain:\\r")));
+    h_line("keyedit.plain_ctrl_k", th_ke_script(th_s("plain:hello world;plain:\\x01;plain:\\x0b;plain:\\r")));
+    h_line("keyedit.plain_ctrl_u", th_ke_script(th_s("plain:hello world;plain:\\x15;plain:\\r")));
+    h_line("keyedit.plain_ctrl_w", th_ke_script(th_s("plain:hello world;plain:\\x17;plain:\\r")));
+    h_line("keyedit.plain_ctrl_g_editor", th_ke_script(th_s("plain:abc;plain:\\x07;resume|edited;plain:\\r")));
+    h_line("keyedit.plain_ctrl_z", th_ke_script(th_s("plain:abc;plain:\\x1a;plain:\\r")));
+    h_line("keyedit.plain_ctrl_l", th_ke_script(th_s("plain:abc;plain:\\x0c;plain:\\r")));
+    h_line("keyedit.plain_ctrl_other", th_ke_script(th_s("plain:abc;plain:\\x12\\x0e\\x10;plain:\\r")));
+}
+fn h_keyedit_2() {
+    h_line("keyedit.plain_escape_mode", th_ke_script(th_s("plain:!ls;plain:\\x1b;plain:\\r")));
+    h_line("keyedit.key_ascii", th_ke_script(th_s("key:1:104:0;key:1:105:0;key:4:0:0")));
+    h_line("keyedit.key_ascii_shift", th_ke_script(th_s("key:1:72:1;key:4:0:0")));
+    h_line("keyedit.key_uchar", th_ke_script(th_s("key:2:233:0;key:2:20013:0;key:4:0:0")));
+    h_line("keyedit.key_uchar_ctrl", th_ke_script(th_s("key:2:233:4;key:1:120:0;key:4:0:0")));
+    h_line("keyedit.key_enter_shift_newline", th_ke_script(th_s("key:1:97:0;key:4:0:1;key:1:98:0;key:4:0:0")));
+    h_line("keyedit.key_escape", th_ke_script(th_s("plain:!ls;key:3:0:0;key:4:0:0")));
+    h_line("keyedit.key_backspace", th_ke_script(th_s("plain:abc;key:6:0:0;key:4:0:0")));
+    h_line("keyedit.key_backspace_meta", th_ke_script(th_s("plain:hello world;key:6:0:2;key:4:0:0")));
+    h_line("keyedit.key_delete", th_ke_script(th_s("plain:abc;key:11:0:0;key:8:0:0;key:4:0:0")));
+    h_line("keyedit.key_delete_ctrl", th_ke_script(th_s("plain:hello world;key:11:0:0;key:8:0:4;key:4:0:0")));
+    h_line("keyedit.key_arrows", th_ke_script(th_s("plain:hello;key:9:3:0;key:9:3:0;key:1:88:0;key:9:2:0;key:1:89:0;key:4:0:0")));
+    h_line("keyedit.key_arrow_shift_select", th_ke_script(th_s("plain:hello;key:9:3:1;key:9:3:1;key:1:88:0;key:4:0:0")));
+    h_line("keyedit.key_arrow_meta_word", th_ke_script(th_s("plain:hello world;key:9:3:2;key:1:88:0;key:9:2:2;key:1:89:0;key:4:0:0")));
+    h_line("keyedit.key_arrow_meta_shift", th_ke_script(th_s("plain:hello world;key:9:3:3;key:1:88:0;key:4:0:0")));
+}
+fn h_keyedit_3() {
+    h_line("keyedit.key_up_down", th_ke_script(th_s("plain:abc;key:9:0:0;key:9:1:0;key:4:0:0")));
+    h_line("keyedit.key_home_end", th_ke_script(th_s("plain:hello;key:11:0:0;key:1:88:0;key:12:0:0;key:1:89:0;key:4:0:0")));
+    h_line("keyedit.key_home_shift", th_ke_script(th_s("plain:hello;key:11:0:1;key:1:88:0;key:4:0:0")));
+    h_line("keyedit.key_home_ctrl", th_ke_script(th_s("plain:ab;key:4:0:1;plain:cd;key:11:0:4;key:1:88:0;key:12:0:4;key:1:89:0;key:4:0:0")));
+    h_line("keyedit.key_home_ctrl_shift", th_ke_script(th_s("plain:hello;key:11:0:5;key:1:88:0;key:4:0:0")));
+    h_line("keyedit.key_tab_insert_fn_page", th_ke_script(th_s("plain:ab;key:5:0:0;key:7:0:0;key:13:5:0;key:10:0:0;key:10:1:0;key:4:0:0")));
+    h_line("keyedit.key_release", th_ke_script(th_s("plain:ab;key:14:97:0;key:4:0:0")));
+    h_line("keyedit.key_ctrl_c", th_ke_script(th_s("plain:abc;key:1:99:4;plain:hi;key:4:0:0")));
+    h_line("keyedit.key_ctrl_c_empty", th_ke_script(th_s("key:1:99:4;plain:hi;key:4:0:0")));
+    h_line("keyedit.key_ctrl_a_e_k_u_w", th_ke_script(th_s("plain:hello world;key:1:97:4;key:1:107:4;plain:xy;key:1:117:4;plain:foo bar;key:1:119:4;key:4:0:0")));
+    h_line("keyedit.key_ctrl_g_z_l", th_ke_script(th_s("plain:abc;key:1:103:4;resume|zz;key:1:122:4;key:1:108:4;key:4:0:0")));
+    h_line("keyedit.key_meta_b_f_d", th_ke_script(th_s("plain:hello world;key:1:98:2;key:1:102:2;key:1:100:2;key:4:0:0")));
+    h_line("keyedit.key_meta_other", th_ke_script(th_s("plain:ab;key:1:120:2;key:4:0:0")));
+    h_line("keyedit.key_none_unknown", th_ke_script(th_s("plain:ab;key:0:0:0;key:99:1:0;key:4:0:0")));
+    h_line("keyedit.paste_basic", th_ke_script(th_s("paste:start;plain:hello world;paste:end;plain:\\r")));
+}
+fn h_keyedit_4() {
+    h_line("keyedit.paste_newlines", th_ke_script(th_s("paste:start;plain:line1\\r\\nline2\\nline3;paste:end;plain:\\r")));
+    h_line("keyedit.paste_no_submit", th_ke_script(th_s("paste:start;plain:a\\rb;paste:end;plain:c\\r")));
+    h_line("keyedit.paste_unclosed", th_ke_script(th_s("paste:start;plain:abc\\rdef")));
+    h_line("keyedit.paste_end_without_start", th_ke_script(th_s("paste:end;plain:hi\\r")));
+    h_line("keyedit.paste_shell_bang", th_ke_script(th_s("paste:start;plain:!ls;paste:end;plain:\\r")));
+    h_line("keyedit.paste_mid_edit", th_ke_script(th_s("plain:ac;key:9:3:0;paste:start;plain:b;paste:end;key:12:0:0;plain:\\r")));
+    h_line("keyedit.mouse_hover", th_ke_script(th_s("plain:ab;mouse:0:10:5:0;hover:3,4;plain:c\\r")));
+    h_line("keyedit.caps_focus", th_ke_script(th_s("plain:ab;caps:2;caps:1;caps:3;plain:c\\r")));
+    h_line("keyedit.dcs_unknown", th_ke_script(th_s("plain:ab;dcs:1;dcs:2;bogus:9;plain:c\\r")));
+    h_line("keyedit.editor_resume_empty", th_ke_script(th_s("plain:abc;plain:\\x07;resume|;plain:hi\\r")));
+    h_line("keyedit.editor_resume_multiline", th_ke_script(th_s("plain:abc;plain:\\x07;resume|one\\ntwo;plain:\\r")));
+    h_line("keyedit.sweep_ctrl1", th_ke_script(th_s("plain:hello world;plain:\\x01;plain:Z\\r")));
+    h_line("keyedit.sweep_ctrl2", th_ke_script(th_s("plain:hello world;plain:\\x02;plain:Z\\r")));
+    h_line("keyedit.sweep_ctrl5", th_ke_script(th_s("plain:hello world;plain:\\x05;plain:Z\\r")));
+    h_line("keyedit.sweep_ctrl6", th_ke_script(th_s("plain:hello world;plain:\\x06;plain:Z\\r")));
+}
+fn h_keyedit_5() {
+    h_line("keyedit.sweep_ctrl8", th_ke_script(th_s("plain:hello world;plain:\\x08;plain:Z\\r")));
+    h_line("keyedit.sweep_ctrl9", th_ke_script(th_s("plain:hello world;plain:\\x09;plain:Z\\r")));
+    h_line("keyedit.sweep_ctrl11", th_ke_script(th_s("plain:hello world;plain:\\x0b;plain:Z\\r")));
+    h_line("keyedit.sweep_ctrl12", th_ke_script(th_s("plain:hello world;plain:\\x0c;plain:Z\\r")));
+    h_line("keyedit.sweep_ctrl14", th_ke_script(th_s("plain:hello world;plain:\\x0e;plain:Z\\r")));
+    h_line("keyedit.sweep_ctrl15", th_ke_script(th_s("plain:hello world;plain:\\x0f;plain:Z\\r")));
+    h_line("keyedit.sweep_ctrl16", th_ke_script(th_s("plain:hello world;plain:\\x10;plain:Z\\r")));
+    h_line("keyedit.sweep_ctrl17", th_ke_script(th_s("plain:hello world;plain:\\x11;plain:Z\\r")));
+    h_line("keyedit.sweep_ctrl18", th_ke_script(th_s("plain:hello world;plain:\\x12;plain:Z\\r")));
+    h_line("keyedit.sweep_ctrl19", th_ke_script(th_s("plain:hello world;plain:\\x13;plain:Z\\r")));
+    h_line("keyedit.sweep_ctrl20", th_ke_script(th_s("plain:hello world;plain:\\x14;plain:Z\\r")));
+    h_line("keyedit.sweep_ctrl21", th_ke_script(th_s("plain:hello world;plain:\\x15;plain:Z\\r")));
+    h_line("keyedit.sweep_ctrl22", th_ke_script(th_s("plain:hello world;plain:\\x16;plain:Z\\r")));
+    h_line("keyedit.sweep_ctrl23", th_ke_script(th_s("plain:hello world;plain:\\x17;plain:Z\\r")));
+    h_line("keyedit.sweep_ctrl24", th_ke_script(th_s("plain:hello world;plain:\\x18;plain:Z\\r")));
+}
+fn h_keyedit_6() {
+    h_line("keyedit.sweep_ctrl25", th_ke_script(th_s("plain:hello world;plain:\\x19;plain:Z\\r")));
+    h_line("keyedit.sweep_ctrl26", th_ke_script(th_s("plain:hello world;plain:\\x1a;plain:Z\\r")));
+    h_line("keyedit.sweep_kind3_0", th_ke_script(th_s("plain:hello;key:3:0:0;plain:Z\\r")));
+    h_line("keyedit.sweep_kind5_0", th_ke_script(th_s("plain:hello;key:5:0:0;plain:Z\\r")));
+    h_line("keyedit.sweep_kind6_0", th_ke_script(th_s("plain:hello;key:6:0:0;plain:Z\\r")));
+    h_line("keyedit.sweep_kind7_0", th_ke_script(th_s("plain:hello;key:7:0:0;plain:Z\\r")));
+    h_line("keyedit.sweep_kind8_0", th_ke_script(th_s("plain:hello;key:8:0:0;plain:Z\\r")));
+    h_line("keyedit.sweep_kind10_0", th_ke_script(th_s("plain:hello;key:10:0:0;plain:Z\\r")));
+    h_line("keyedit.sweep_kind10_1", th_ke_script(th_s("plain:hello;key:10:1:0;plain:Z\\r")));
+    h_line("keyedit.sweep_kind11_0", th_ke_script(th_s("plain:hello;key:11:0:0;plain:Z\\r")));
+    h_line("keyedit.sweep_kind12_0", th_ke_script(th_s("plain:hello;key:12:0:0;plain:Z\\r")));
+    h_line("keyedit.sweep_kind13_1", th_ke_script(th_s("plain:hello;key:13:1:0;plain:Z\\r")));
+    h_line("keyedit.sweep_kind13_12", th_ke_script(th_s("plain:hello;key:13:12:0;plain:Z\\r")));
+    h_line("keyedit.sweep_kind14_0", th_ke_script(th_s("plain:hello;key:14:0:0;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow0_0", th_ke_script(th_s("plain:hello world;key:9:0:0;plain:Z\\r")));
+}
+fn h_keyedit_7() {
+    h_line("keyedit.sweep_arrow0_1", th_ke_script(th_s("plain:hello world;key:9:0:1;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow0_2", th_ke_script(th_s("plain:hello world;key:9:0:2;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow0_3", th_ke_script(th_s("plain:hello world;key:9:0:3;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow0_4", th_ke_script(th_s("plain:hello world;key:9:0:4;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow0_5", th_ke_script(th_s("plain:hello world;key:9:0:5;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow0_6", th_ke_script(th_s("plain:hello world;key:9:0:6;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow0_7", th_ke_script(th_s("plain:hello world;key:9:0:7;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow1_0", th_ke_script(th_s("plain:hello world;key:9:1:0;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow1_1", th_ke_script(th_s("plain:hello world;key:9:1:1;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow1_2", th_ke_script(th_s("plain:hello world;key:9:1:2;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow1_3", th_ke_script(th_s("plain:hello world;key:9:1:3;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow1_4", th_ke_script(th_s("plain:hello world;key:9:1:4;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow1_5", th_ke_script(th_s("plain:hello world;key:9:1:5;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow1_6", th_ke_script(th_s("plain:hello world;key:9:1:6;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow1_7", th_ke_script(th_s("plain:hello world;key:9:1:7;plain:Z\\r")));
+}
+fn h_keyedit_8() {
+    h_line("keyedit.sweep_arrow2_0", th_ke_script(th_s("plain:hello world;key:9:2:0;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow2_1", th_ke_script(th_s("plain:hello world;key:9:2:1;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow2_2", th_ke_script(th_s("plain:hello world;key:9:2:2;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow2_3", th_ke_script(th_s("plain:hello world;key:9:2:3;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow2_4", th_ke_script(th_s("plain:hello world;key:9:2:4;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow2_5", th_ke_script(th_s("plain:hello world;key:9:2:5;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow2_6", th_ke_script(th_s("plain:hello world;key:9:2:6;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow2_7", th_ke_script(th_s("plain:hello world;key:9:2:7;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow3_0", th_ke_script(th_s("plain:hello world;key:9:3:0;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow3_1", th_ke_script(th_s("plain:hello world;key:9:3:1;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow3_2", th_ke_script(th_s("plain:hello world;key:9:3:2;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow3_3", th_ke_script(th_s("plain:hello world;key:9:3:3;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow3_4", th_ke_script(th_s("plain:hello world;key:9:3:4;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow3_5", th_ke_script(th_s("plain:hello world;key:9:3:5;plain:Z\\r")));
+    h_line("keyedit.sweep_arrow3_6", th_ke_script(th_s("plain:hello world;key:9:3:6;plain:Z\\r")));
+}
+fn h_keyedit_9() {
+    h_line("keyedit.sweep_arrow3_7", th_ke_script(th_s("plain:hello world;key:9:3:7;plain:Z\\r")));
+    h_line("keyedit.sweep_home0", th_ke_script(th_s("plain:hello;key:11:0:0;plain:Z\\r")));
+    h_line("keyedit.sweep_end0", th_ke_script(th_s("plain:hello;key:12:0:0;plain:Z\\r")));
+    h_line("keyedit.sweep_home1", th_ke_script(th_s("plain:hello;key:11:0:1;plain:Z\\r")));
+    h_line("keyedit.sweep_end1", th_ke_script(th_s("plain:hello;key:12:0:1;plain:Z\\r")));
+    h_line("keyedit.sweep_home2", th_ke_script(th_s("plain:hello;key:11:0:2;plain:Z\\r")));
+    h_line("keyedit.sweep_end2", th_ke_script(th_s("plain:hello;key:12:0:2;plain:Z\\r")));
+    h_line("keyedit.sweep_home3", th_ke_script(th_s("plain:hello;key:11:0:3;plain:Z\\r")));
+    h_line("keyedit.sweep_end3", th_ke_script(th_s("plain:hello;key:12:0:3;plain:Z\\r")));
+    h_line("keyedit.sweep_home4", th_ke_script(th_s("plain:hello;key:11:0:4;plain:Z\\r")));
+    h_line("keyedit.sweep_end4", th_ke_script(th_s("plain:hello;key:12:0:4;plain:Z\\r")));
+    h_line("keyedit.sweep_home5", th_ke_script(th_s("plain:hello;key:11:0:5;plain:Z\\r")));
+    h_line("keyedit.sweep_end5", th_ke_script(th_s("plain:hello;key:12:0:5;plain:Z\\r")));
+    h_line("keyedit.sweep_home6", th_ke_script(th_s("plain:hello;key:11:0:6;plain:Z\\r")));
+    h_line("keyedit.sweep_end6", th_ke_script(th_s("plain:hello;key:12:0:6;plain:Z\\r")));
+}
+fn h_keyedit_10() {
+    h_line("keyedit.sweep_home7", th_ke_script(th_s("plain:hello;key:11:0:7;plain:Z\\r")));
+    h_line("keyedit.sweep_end7", th_ke_script(th_s("plain:hello;key:12:0:7;plain:Z\\r")));
+    h_line("keyedit.sweep_type1", th_ke_script(th_s("plain:x;plain:\\x7f;plain:\\r")));
+    h_line("keyedit.sweep_type2", th_ke_script(th_s("plain:xx;plain:\\x7f;plain:\\r")));
+    h_line("keyedit.sweep_type3", th_ke_script(th_s("plain:xxx;plain:\\x7f;plain:\\r")));
+    h_line("keyedit.sweep_type4", th_ke_script(th_s("plain:xxxx;plain:\\x7f;plain:\\r")));
+    h_line("keyedit.sweep_type5", th_ke_script(th_s("plain:xxxxx;plain:\\x7f;plain:\\r")));
+    h_line("keyedit.sweep_type6", th_ke_script(th_s("plain:xxxxxx;plain:\\x7f;plain:\\r")));
+    h_line("keyedit.sweep_type7", th_ke_script(th_s("plain:xxxxxxx;plain:\\x7f;plain:\\r")));
+    h_line("keyedit.sweep_type8", th_ke_script(th_s("plain:xxxxxxxx;plain:\\x7f;plain:\\r")));
 }

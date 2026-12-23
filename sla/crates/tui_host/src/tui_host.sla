@@ -54369,3 +54369,528 @@ fn th_dl_script(spec: Str) -> Str {
     out = th_cat(out, th_dl_i(d.rounds));
     return out;
 }
+
+// ---------- keyedit (TUI60) ----------
+// Decoder-event -> edit-buffer wiring: plain insert, CR/LF
+// submit with buffer, ETX Ctrl_c, EOT exit, key:/paste:
+// mapping, mouse/hover/caps/dcs continue, Editor-key
+// suspend mask. Reuses th_edit_step / th_paste_event /
+// ThLoop / ThSession; no lib module re-ported. Spec: ops ;
+// esc via th_xt_unesc; op is a decoder event (plain:<bytes>,
+// key:<kind>:<code>:<mods>, paste:start|end, mouse:..., 
+// hover:<x>,<y>, caps:<kind>, dcs:<n>) or resume|<text>
+// (editor result injected). Injected: event bytes/classes,
+// editor spawn (synchronous suspend+resume masks, resume
+// text), submit poll/done settle. mask1/mask2 are sequential
+// session masks for th_fx_exec (never combined: fx order).
+// Trace per op: idx:label:mask1,mask2,loopmask:edit-probe:
+// loop-probe:session:paste,repaint.
+
+struct ThKe {
+    edit: ThEdit,
+    paste: ThPaste,
+    repaint: i64,
+    mask1: i64,
+    mask2: i64,
+    loop_mask: i64,
+}
+
+fn th_ke_new() -> ThKe {
+    return ThKe {
+        edit: th_edit_new(th_s("")), paste: th_paste_new(),
+        repaint: 0, mask1: 0, mask2: 0, loop_mask: 0,
+    };
+}
+
+fn th_ke_utf8(cp: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    if cp < 128 {
+        th_push_u8(&out, cp as u8);
+    } else if cp < 2048 {
+        th_push_u8(&out, (192 + cp / 64) as u8);
+        th_push_u8(&out, (128 + cp % 64) as u8);
+    } else if cp < 65536 {
+        let b0: i64 = 224 + cp / 4096;
+        let b1: i64 = 128 + (cp / 64) % 64;
+        let b2: i64 = 128 + cp % 64;
+        th_push_u8(&out, b0 as u8);
+        th_push_u8(&out, b1 as u8);
+        th_push_u8(&out, b2 as u8);
+    } else {
+        let b0: i64 = 240 + cp / 262144;
+        let b1: i64 = 128 + (cp / 4096) % 64;
+        let b2: i64 = 128 + (cp / 64) % 64;
+        let b3: i64 = 128 + cp % 64;
+        th_push_u8(&out, b0 as u8);
+        th_push_u8(&out, b1 as u8);
+        th_push_u8(&out, b2 as u8);
+        th_push_u8(&out, b3 as u8);
+    };
+    return str_from_vec(out);
+}
+
+// Edit-step action -> loop/session routing. submit settles
+// synchronously (poll once, drive done) until payload
+// wiring lands; exit finishes loop + session mask once;
+// editor suspends then resumes (spawn injected).
+fn th_ke_route(k: &ThKe, loop: &ThLoop, session: &ThSession,
+               action: Str) -> Str {
+    if action.len > 7
+            && th_eq(str_sub(action, 0, 7), th_s("submit:")) {
+        k.loop_mask = k.loop_mask + th_loop_action(loop, 5, 0);
+        th_loop_poll(loop, false, 2);
+        k.loop_mask = k.loop_mask + th_loop_drive_done(loop);
+        return action;
+    };
+    if th_eq(action, th_s("exit")) {
+        k.loop_mask = k.loop_mask + th_loop_action(loop, 1, 0);
+        k.mask1 = th_session_event(session, 4, 0);
+        return action;
+    };
+    if action.len > 7
+            && th_eq(str_sub(action, 0, 7), th_s("editor:")) {
+        k.mask1 = th_session_event(session, 2, 0);
+        k.mask2 = th_session_event(session, 3, 0);
+        return action;
+    };
+    return action;
+}
+
+fn th_ke_step(k: &ThKe, loop: &ThLoop, session: &ThSession,
+              key: Str, text: Str) -> Str {
+    let action: Str = th_edit_step(&k.edit, key, text);
+    return th_ke_route(k, loop, session, action);
+}
+
+// Ctrl-letter class (plain byte 1..26 or key ascii+ctrl):
+// a/e line home/end, b/f left/right, k/u kill to end/start,
+// w delete word back, g editor, z suspend, l repaint,
+// c handled by caller, others continue (history/autocomplete
+// keys stay with their assigned faces).
+fn th_ke_ctrl(k: &ThKe, loop: &ThLoop, session: &ThSession,
+               letter: i64) -> Str {
+    if letter == 1 {
+        return th_ke_step(k, loop, session,
+            th_s("Line_home"), th_s(""));
+    };
+    if letter == 5 {
+        return th_ke_step(k, loop, session,
+            th_s("Line_end"), th_s(""));
+    };
+    if letter == 2 {
+        return th_ke_step(k, loop, session,
+            th_s("Left"), th_s(""));
+    };
+    if letter == 6 {
+        return th_ke_step(k, loop, session,
+            th_s("Right"), th_s(""));
+    };
+    if letter == 11 {
+        return th_ke_step(k, loop, session,
+            th_s("Delete_to_line_end"), th_s(""));
+    };
+    if letter == 21 {
+        return th_ke_step(k, loop, session,
+            th_s("Delete_to_line_start"), th_s(""));
+    };
+    if letter == 23 {
+        return th_ke_step(k, loop, session,
+            th_s("Delete_word_backward"), th_s(""));
+    };
+    if letter == 7 {
+        return th_ke_step(k, loop, session,
+            th_s("Editor"), th_s(""));
+    };
+    if letter == 26 {
+        k.mask1 = th_session_event(session, 2, 0);
+        k.mask2 = th_session_event(session, 3, 0);
+        return th_s("suspend");
+    };
+    if letter == 12 {
+        k.repaint = 1;
+        return th_s("repaint");
+    };
+    return th_s("ctrl-continue");
+}
+
+// One plain payload (not pasting): per codepoint insert;
+// CR/LF Enter, ETX Ctrl_c (empty buffer -> loop interrupt),
+// EOT exit, ESC Escape, DEL/BS Backspace, TAB continue,
+// other ctrl letters via th_ke_ctrl. Last action wins as
+// the event label; submit/exit stop the payload.
+fn th_ke_plain(k: &ThKe, loop: &ThLoop, session: &ThSession,
+               payload: Str) -> Str {
+    let label: Str = th_s("continue");
+    let i: i64 = 0;
+    let n: i64 = payload.len as i64;
+    while i < n {
+        let b: i64 = str_byte(payload, i as u64);
+        if b == 13 || b == 10 {
+            label = th_ke_step(k, loop, session,
+                th_s("Enter"), th_s(""));
+            if label.len > 7 { return label; };
+            if th_eq(label, th_s("exit")) { return label; };
+            i = i + 1;
+        } else if b == 3 {
+            if k.edit.text.len == 0 && k.edit.mode == 0 {
+                k.loop_mask = k.loop_mask
+                    + th_loop_action(loop, 2, 0);
+                label = th_s("interrupt");
+            } else {
+                label = th_ke_step(k, loop, session,
+                    th_s("Ctrl_c"), th_s(""));
+            };
+            i = i + 1;
+        } else if b == 4 {
+            label = th_ke_route(k, loop, session, th_s("exit"));
+            return label;
+        } else if b == 27 {
+            label = th_ke_step(k, loop, session,
+                th_s("Escape"), th_s(""));
+            i = i + 1;
+        } else if b == 127 || b == 8 {
+            label = th_ke_step(k, loop, session,
+                th_s("Backspace"), th_s(""));
+            i = i + 1;
+        } else if b == 9 {
+            label = th_s("tab-continue");
+            i = i + 1;
+        } else if b < 32 {
+            label = th_ke_ctrl(k, loop, session, b);
+            i = i + 1;
+        } else {
+            let clen: i64 = th_cp_len_at(payload, i);
+            let ch: Str = str_sub(payload, i as u64,
+                clen as u64);
+            label = th_ke_step(k, loop, session,
+                th_s("Char"), ch);
+            i = i + clen;
+        };
+    }
+    return label;
+}
+
+// Pasted plain payload: runs insert via Paste step, CR/LF
+// fold to newline inserts; never submits. th_paste_event
+// records the insert classes (4 text, 2 newline).
+fn th_ke_pasted(k: &ThKe, loop: &ThLoop, session: &ThSession,
+                payload: Str) -> Str {
+    let i: i64 = 0;
+    let n: i64 = payload.len as i64;
+    while i < n {
+        let b: i64 = str_byte(payload, i as u64);
+        if b == 13 || b == 10 {
+            th_paste_event(&k.paste, 2, th_s(""));
+            th_edit_step(&k.edit, th_s("Paste"), th_s("\n"));
+            i = i + 1;
+            if b == 13 && i < n
+                    && str_byte(payload, i as u64) == 10 {
+                i = i + 1;
+            };
+        } else {
+            let j: i64 = i;
+            while j < n {
+                let c: i64 = str_byte(payload, j as u64);
+                if c == 13 || c == 10 { break; };
+                j = j + 1;
+            }
+            let run: Str = str_sub(payload, i as u64,
+                (j - i) as u64);
+            th_paste_event(&k.paste, 4, run);
+            th_edit_step(&k.edit, th_s("Paste"), run);
+            i = j;
+        };
+    }
+    return th_s("paste-insert");
+}
+
+// key:<kind>:<code>:<mods> mapping (mods 1 shift 2 meta
+// 4 ctrl). Release sentinel drops; up/down/page/function/
+// insert/tab continue (history/autocomplete assigned).
+fn th_ke_key(k: &ThKe, loop: &ThLoop, session: &ThSession,
+             kind: i64, code: i64, mods: i64) -> Str {
+    let shift: bool = mods & 1 != 0;
+    let meta: bool = mods & 2 != 0;
+    let ctrl: bool = mods & 4 != 0;
+    if kind == 14 { return th_s("release-drop"); };
+    if kind == 3 {
+        return th_ke_step(k, loop, session,
+            th_s("Escape"), th_s(""));
+    };
+    if kind == 4 {
+        if shift {
+            return th_ke_step(k, loop, session,
+                th_s("Newline"), th_s(""));
+        };
+        return th_ke_step(k, loop, session,
+            th_s("Enter"), th_s(""));
+    };
+    if kind == 5 { return th_s("tab-continue"); };
+    if kind == 6 {
+        if meta || ctrl {
+            return th_ke_step(k, loop, session,
+                th_s("Delete_word_backward"), th_s(""));
+        };
+        return th_ke_step(k, loop, session,
+            th_s("Backspace"), th_s(""));
+    };
+    if kind == 8 {
+        if meta || ctrl {
+            return th_ke_step(k, loop, session,
+                th_s("Delete_word_forward"), th_s(""));
+        };
+        return th_ke_step(k, loop, session,
+            th_s("Delete"), th_s(""));
+    };
+    if kind == 9 {
+        if code == 0 || code == 1 {
+            return th_s("history-continue");
+        };
+        if code == 3 {
+            if meta || ctrl {
+                if shift {
+                    return th_ke_step(k, loop, session,
+                        th_s("Select_word_backward"), th_s(""));
+                };
+                return th_ke_step(k, loop, session,
+                    th_s("Word_backward"), th_s(""));
+            };
+            if shift {
+                return th_ke_step(k, loop, session,
+                    th_s("Select_left"), th_s(""));
+            };
+            return th_ke_step(k, loop, session,
+                th_s("Left"), th_s(""));
+        };
+        if meta || ctrl {
+            if shift {
+                return th_ke_step(k, loop, session,
+                    th_s("Select_word_forward"), th_s(""));
+            };
+            return th_ke_step(k, loop, session,
+                th_s("Word_forward"), th_s(""));
+        };
+        if shift {
+            return th_ke_step(k, loop, session,
+                th_s("Select_right"), th_s(""));
+        };
+        return th_ke_step(k, loop, session,
+            th_s("Right"), th_s(""));
+    };
+    if kind == 11 {
+        if ctrl && shift {
+            return th_ke_step(k, loop, session,
+                th_s("Select_buffer_home"), th_s(""));
+        };
+        if ctrl {
+            return th_ke_step(k, loop, session,
+                th_s("Buffer_home"), th_s(""));
+        };
+        if shift {
+            return th_ke_step(k, loop, session,
+                th_s("Select_line_home"), th_s(""));
+        };
+        return th_ke_step(k, loop, session,
+            th_s("Line_home"), th_s(""));
+    };
+    if kind == 12 {
+        if ctrl && shift {
+            return th_ke_step(k, loop, session,
+                th_s("Select_buffer_end"), th_s(""));
+        };
+        if ctrl {
+            return th_ke_step(k, loop, session,
+                th_s("Buffer_end"), th_s(""));
+        };
+        if shift {
+            return th_ke_step(k, loop, session,
+                th_s("Select_line_end"), th_s(""));
+        };
+        return th_ke_step(k, loop, session,
+            th_s("Line_end"), th_s(""));
+    };
+    if kind == 1 {
+        if ctrl {
+            if code == 99 {
+                if k.edit.text.len == 0 && k.edit.mode == 0 {
+                    k.loop_mask = k.loop_mask
+                        + th_loop_action(loop, 2, 0);
+                    return th_s("interrupt");
+                };
+                return th_ke_step(k, loop, session,
+                    th_s("Ctrl_c"), th_s(""));
+            };
+            if code >= 97 && code <= 122 {
+                return th_ke_ctrl(k, loop, session, code - 96);
+            };
+            return th_s("ctrl-continue");
+        };
+        if meta {
+            if code == 98 {
+                return th_ke_step(k, loop, session,
+                    th_s("Word_backward"), th_s(""));
+            };
+            if code == 102 {
+                return th_ke_step(k, loop, session,
+                    th_s("Word_forward"), th_s(""));
+            };
+            if code == 100 {
+                return th_ke_step(k, loop, session,
+                    th_s("Delete_word_forward"), th_s(""));
+            };
+            return th_s("meta-continue");
+        };
+        return th_ke_step(k, loop, session, th_s("Char"),
+            th_ke_utf8(code));
+    };
+    if kind == 2 {
+        if ctrl || meta { return th_s("ctrl-continue"); };
+        return th_ke_step(k, loop, session, th_s("Char"),
+            th_ke_utf8(code));
+    };
+    return th_s("key-continue");
+}
+
+// One decoder event -> label; resets mask1/mask2/loop_mask.
+fn th_ke_event(k: &ThKe, loop: &ThLoop, session: &ThSession,
+               event: Str) -> Str {
+    k.mask1 = 0;
+    k.mask2 = 0;
+    k.loop_mask = 0;
+    if th_eq(event, th_s("paste:start")) {
+        th_paste_event(&k.paste, 0, th_s(""));
+        return th_s("paste-start");
+    };
+    if th_eq(event, th_s("paste:end")) {
+        th_paste_event(&k.paste, 1, th_s(""));
+        return th_s("paste-end");
+    };
+    if event.len >= 6
+            && th_eq(str_sub(event, 0, 6), th_s("plain:")) {
+        let payload: Str = str_sub(event, 6, event.len - 6);
+        if k.paste.pasting {
+            return th_ke_pasted(k, loop, session, payload);
+        };
+        return th_ke_plain(k, loop, session, payload);
+    };
+    if event.len >= 4
+            && th_eq(str_sub(event, 0, 4), th_s("key:")) {
+        let f: Vec<Str> = th_dl_split(event, 58);
+        return th_ke_key(k, loop, session,
+            th_dl_int(th_dl_f(&f, 1)),
+            th_dl_int(th_dl_f(&f, 2)),
+            th_dl_int(th_dl_f(&f, 3)));
+    };
+    if event.len >= 6
+            && th_eq(str_sub(event, 0, 6), th_s("mouse:")) {
+        return th_s("mouse-continue");
+    };
+    if event.len >= 6
+            && th_eq(str_sub(event, 0, 6), th_s("hover:")) {
+        return th_s("hover-continue");
+    };
+    if th_eq(event, th_s("caps:1")) {
+        k.repaint = 1;
+        return th_s("focus-in");
+    };
+    if th_eq(event, th_s("caps:2")) {
+        return th_s("focus-out");
+    };
+    if event.len >= 5
+            && th_eq(str_sub(event, 0, 5), th_s("caps:")) {
+        return th_s("caps-continue");
+    };
+    if event.len >= 4
+            && th_eq(str_sub(event, 0, 4), th_s("dcs:")) {
+        return th_s("dcs-continue");
+    };
+    return th_s("unknown-continue");
+}
+
+fn th_ke_trace(k: &ThKe, loop: &ThLoop, session: &ThSession,
+               idx: i64, label: Str) -> Str {
+    let out: Str = th_dl_i(idx);
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_xt_esc(label));
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_dl_i(k.mask1));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(k.mask2));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(k.loop_mask));
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_xt_esc(th_edit_probe(&k.edit)));
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_dl_i(loop.phase));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(loop.draws));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(loop.events));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(loop.submits));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(loop.commands));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(loop.interrupts));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(loop.cleanups));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(loop.exit_code));
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_dl_i(session.phase));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(session.enters));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(session.restores));
+    out = th_cat(out, th_s(":"));
+    if k.paste.pasting {
+        out = th_cat(out, th_s("1"));
+    } else {
+        out = th_cat(out, th_s("0"));
+    };
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(k.paste.inserts));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(k.repaint));
+    return out;
+}
+
+fn th_ke_script(spec: Str) -> Str {
+    let k: ThKe = th_ke_new();
+    let loop: ThLoop = th_loop_new();
+    loop.phase = 2;
+    loop.draws = 1;
+    let session: ThSession = th_session_new();
+    k.mask1 = th_session_event(&session, 0, 0);
+    let trace: Vec<Str> = Vec::new();
+    th_push_str(&trace,
+        th_ke_trace(&k, &loop, &session, 0, th_s("start")));
+    let ops: Vec<Str> = th_dl_split(spec, 59);
+    let oi: u64 = 0;
+    while oi < len(ops) {
+        let raw: Str = ops[oi];
+        let label: Str = th_s("");
+        if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7), th_s("resume|")) {
+            k.mask1 = 0;
+            k.mask2 = 0;
+            k.loop_mask = 0;
+            let text: Str = th_xt_unesc(
+                str_sub(raw, 7, raw.len - 7));
+            k.edit.text = text;
+            k.edit.cursor = text.len as i64;
+            k.edit.anchor = 0 - 1;
+            label = th_s("resume");
+        } else {
+            label = th_ke_event(&k, &loop, &session,
+                th_xt_unesc(raw));
+        };
+        th_push_str(&trace, th_ke_trace(&k, &loop, &session,
+            oi as i64 + 1, label));
+        oi = oi + 1;
+    }
+    let out: Str = th_lc_join(&trace, th_s(";"));
+    out = th_cat(out, th_s("#ops="));
+    out = th_cat(out, th_dl_i(len(ops) as i64));
+    return out;
+}

@@ -1729,3 +1729,44 @@ provcfg + cfgauth + discws + refcache + ximgturn..ximgturnp
 and concatenates in oracle order. Pty --script driveloop
 preset added. Mini Kit untouched; AJ2 not executed;
 nothing added to 25027.
+
+Keyedit wiring landed (TUI60): segment keyedit, tui_bin +
+tui_host orchestration only, no lib module re-ported
+(mainline cat-sla-overwrite f8d58441 recon: 275 crates,
+lib 270, lib-without-crate empty; xiaomao 87080, proposal
+87077). Delta: tui_bin main had no edit buffer and dropped
+every decoder event except plain CR/LF/ETX/EOT;
+th_edit_step/th_paste_event had zero callers in bin/host
+orchestration. th_ke_event routes decoder events into
+ThEdit/ThPaste/ThLoop/ThSession: plain per-codepoint
+insert (shell ! mode, UTF-8), CR/LF Enter submit with
+buffer text+mode (empty continue, exit/quit/:q exit),
+ETX Ctrl_c clear/exit-shell (empty buffer loop interrupt),
+EOT exit, ESC Escape, DEL/BS Backspace, TAB continue,
+ctrl letters a/e/b/f/k/u/w/g/z/l classes; key:kind:code:mods
+mapping (ascii/uchar Char with UTF-8 encode, enter/shift
+newline, backspace/delete word variants, arrows
+select/word, home/end line/buffer select, release drop,
+up/down/page/function/tab history-continue); paste:start/
+end with pasted plain runs via Paste step (CR/LF fold to
+newline inserts, never submits); mouse/hover/caps/dcs
+continue with focus-in repaint flag; Editor key and
+ctrl-z suspend+resume session masks sequential mask1/mask2
+(spawn injected synchronous, resume text injected in
+script; bin execs masks via th_fx_exec in order, buffer
+unchanged until editor spawn face lands). Submit settles
+synchronously poll once + drive done until payload wiring
+lands. Oracle mirrors the same edit/paste/loop/session
+state machines over injected decoder event sequences,
+each injection disclosed. argv extern still missing in
+sa_std: main injects argc=1/argv0="opencode", not real
+argv and not a complete TUI. Validation is native only:
+oracle double-run + dump-sa + build-asm (SA_NO_INLINE=1)
++ as/ld run 0 diff; run-file disabled. The whole-harness
+native run exhausts the static 256 MiB heap arena, so the
+runner executes base + pxcache + fuzzydbg + evmp + loccmd
++ fmtfs + oauthpkg + livecfg + provcfg + cfgauth + discws
++ refcache + ximgturn..ximgturnp + toolreq + driveloop +
+keyedit segments (TH_SEGMENT, heap arena) and concatenates
+in oracle order. Pty --script keyedit preset added. Mini
+Kit untouched; AJ2 not executed; nothing added to 25027.
