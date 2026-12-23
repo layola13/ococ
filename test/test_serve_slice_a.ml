@@ -1777,4 +1777,128 @@ let () =
   check "D10b-ctl idle succeeded"
     (idle_outcome session = ("succeeded", None));
 
+  (* ===== D8 mid-drain steer differential (xiaomao 86759) =====
+     Face boundary: drain promotes inbox prompts once, before
+     step 1 (Session_runner.drain); step_loop never re-checks
+     the inbox, so a steer admitted from inside the step-1
+     provider callback is invisible to the tool continuation
+     at step 2 -- no step reset, steer text absent from the
+     step-2 request history -- and is promoted only by the
+     next drain, ahead of that drain's own prompt (admission
+     order). The live loop would surface the steer at the
+     step boundary and reset the step; that face is
+     blocked-on-seam here. Pin both sides, no product change:
+     (D8) steer admitted mid-step-1, tool turn then text:
+     2 calls steps [1;2], step-2 history user texts = [d8]
+     only, steer still pending after the drain, next prompt
+     promotes [d8 steer; d8 next] at step 1.
+     (D8-ctl) same script without the steer: 2 calls steps
+     [1;2], Succeeded, idle succeeded, nothing pending. *)
+  let user_texts history =
+    List.filter_map
+      (function Message.User m -> Some m.text | _ -> None)
+      history
+  in
+  let make_steer_runner ~steer_in_step1 provider =
+    let store = Session_store.create_store () in
+    let agents = Agent.registry_of [ Agent.default_info "build" ] in
+    let requests = ref [] in
+    let admit_results = ref [] in
+    let runner_ref = ref None in
+    let session_id_ref = ref "" in
+    let steered = ref false in
+    let runner =
+      Session_runner.create ~store ~agents ~cwd:(make_dir ())
+        ~provider:(fun request ->
+          requests := request :: !requests;
+          if steer_in_step1 && (not !steered)
+             && request.Session_runner.step = 1 then begin
+            steered := true;
+            (match !runner_ref with
+             | Some runner ->
+                 admit_results :=
+                   (match
+                      Session_runner.admit runner
+                        ~session_id:!session_id_ref "d8 steer"
+                    with
+                    | Ok _ -> true
+                    | Error _ -> false)
+                   :: !admit_results
+             | None -> ())
+          end;
+          provider request)
+        ~sleep_ms:(fun _ -> ()) ()
+    in
+    runner_ref := Some runner;
+    (store, runner, requests, admit_results, session_id_ref)
+  in
+  let calls = ref 0 in
+  let store, runner, requests, admit_results, session_id_ref =
+    make_steer_runner ~steer_in_step1:true (fun _ ->
+        incr calls;
+        if !calls = 1 then Ok tool_turn
+        else Ok (text_turn "d8 done"))
+  in
+  let session = new_session store in
+  session_id_ref := Session.id session;
+  check "D8 outcome"
+    (prompt runner session "d8" = Session_runner.Succeeded);
+  check "D8 steer admitted once" (!admit_results = [ true ]);
+  check "D8 two calls" (List.length !requests = 2);
+  check "D8 steps not reset"
+    (List.map
+       (fun r -> r.Session_runner.step)
+       (List.rev !requests)
+    = [ 1; 2 ]);
+  check "D8 steer absent step2 history"
+    (match List.rev !requests with
+     | [ _; step2 ] ->
+         user_texts step2.Session_runner.history = [ "d8" ]
+     | _ -> false);
+  check "D8 steer still pending"
+    (List.map
+       (fun (item : Session_runner.inbox_item) -> item.text)
+       (Session_runner.pending runner (Session.id session))
+    = [ "d8 steer" ]);
+  check "D8 idle succeeded" (idle_outcome session = ("succeeded", None));
+  check "D8 next drain outcome"
+    (prompt runner session "d8 next" = Session_runner.Succeeded);
+  check "D8 next drain three calls" (List.length !requests = 3);
+  check "D8 steer promoted next drain"
+    (match !requests with
+     | step1 :: _ ->
+         step1.Session_runner.step = 1
+         && user_texts step1.Session_runner.history
+            = [ "d8"; "d8 steer"; "d8 next" ]
+     | [] -> false);
+  check "D8 nothing pending after next drain"
+    (Session_runner.pending runner (Session.id session) = []);
+  let calls = ref 0 in
+  let store, runner, requests, admit_results, session_id_ref =
+    make_steer_runner ~steer_in_step1:false (fun _ ->
+        incr calls;
+        if !calls = 1 then Ok tool_turn
+        else Ok (text_turn "d8 done"))
+  in
+  let session = new_session store in
+  session_id_ref := Session.id session;
+  check "D8-ctl outcome"
+    (prompt runner session "d8-ctl" = Session_runner.Succeeded);
+  check "D8-ctl no steer admitted" (!admit_results = []);
+  check "D8-ctl two calls" (List.length !requests = 2);
+  check "D8-ctl steps"
+    (List.map
+       (fun r -> r.Session_runner.step)
+       (List.rev !requests)
+    = [ 1; 2 ]);
+  check "D8-ctl step2 history"
+    (match List.rev !requests with
+     | [ _; step2 ] ->
+         user_texts step2.Session_runner.history = [ "d8-ctl" ]
+     | _ -> false);
+  check "D8-ctl nothing pending"
+    (Session_runner.pending runner (Session.id session) = []);
+  check "D8-ctl idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+
   print_endline "test_serve_slice_a ok"
