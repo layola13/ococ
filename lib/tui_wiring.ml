@@ -1601,7 +1601,7 @@ let create_state ?width ?height ?agent ?model ?provider ?variant
       ?agent_color_override:
         (Option.value (List.assoc_opt agent_id data.agent_colors)
            ~default:None)
-      ~agent_index
+      ~agent_index ~agent_colors:data.agent_colors
       ?model_label ?provider_label
       ?variant ~directory ~theme ?color_enabled ~auto
       ?context_limit:

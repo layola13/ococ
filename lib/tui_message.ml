@@ -984,11 +984,38 @@ let char_wrap width text =
 let pad_to width visible rendered =
   rendered ^ String.make (max 0 (width - Tui.text_width visible)) ' '
 
-(* context/local.tsx agent color: categorical[step 400] by index. *)
-let agent_color theme index =
-  let scales = theme.Tui_theme.categorical in
-  let scale = List.nth scales (abs index mod List.length scales) in
-  Tui_theme.hue_get scale 400
+(* context/local.tsx agent.color(id): the visible agent's config
+   color override wins; else the categorical colors at step 400
+   (new designs) or 200, deduplicated by value, by visible-agent
+   index; an id outside the visible list (or the list not loaded
+   yet) takes colors[0].  AssistantFooter colors by the message's
+   own agent, UserMessage's border by the session's agent. *)
+let agent_color_of theme ~new_designs ~agent_colors id =
+  let step = if new_designs then 400 else 200 in
+  let colors =
+    List.fold_left
+      (fun acc scale ->
+        let color = Tui_theme.hue_get scale step in
+        if List.mem color acc then acc else acc @ [ color ])
+      [] theme.Tui_theme.categorical
+  in
+  let fallback index =
+    match colors with
+    | [] -> theme.Tui_theme.border_base
+    | _ -> List.nth colors (index mod List.length colors)
+  in
+  let rec find index = function
+    | [] -> fallback 0
+    | (agent_id, override) :: _ when agent_id = id -> (
+        match override with
+        | Some hex -> (
+            match Tui_theme.of_hex hex with
+            | color -> color
+            | exception Invalid_argument _ -> fallback index)
+        | None -> fallback index)
+    | _ :: rest -> find (index + 1) rest
+  in
+  find 0 agent_colors
 
 (* --- spinner / interrupt hint --- *)
 
@@ -1033,7 +1060,11 @@ let knight_rider_line ?(color = true) ?(theme = Tui_theme.default)
     ?(animations = not (Gc_policy.minimal_ui ())) ?(frame = 0) ?fg () =
   if not animations then styled ~color theme.Tui_theme.text_muted "[\u{22ef}]"
   else
-    let fg = Option.value fg ~default:(agent_color theme 0) in
+    let fg =
+      Option.value fg
+        ~default:
+          (agent_color_of theme ~new_designs:true ~agent_colors:[] "build")
+    in
     let pos, forward, holding, hold_progress, hold_total, move_progress,
         move_total =
       knight_rider_state frame
@@ -9088,7 +9119,8 @@ let user_text_rendered ~color ~theme ~bg segment =
   Buffer.contents buf
 
 let user_lines ?(color = true) ?(theme = Tui_theme.default)
-    ?(agent_index = 0) ?(pending = false) ?find ~width (message : Message.t) =
+    ?(agent_colors = []) ?(session_agent = "build") ?(new_designs = true)
+    ?(pending = false) ?find ~width (message : Message.t) =
   match message with
   | Message.User { base; text; files; skills; _ } ->
       (* UserMessage: files = deduplicateVisibleImages(files) --
@@ -9144,7 +9176,8 @@ let user_lines ?(color = true) ?(theme = Tui_theme.default)
         let bg = theme.Tui_theme.background_raised_base in
         let border_fg =
           if pending then theme.Tui_theme.border_base
-          else agent_color theme agent_index
+          else
+            agent_color_of theme ~new_designs ~agent_colors session_agent
         in
         let inner = max 1 (width - 1 - 4) in
         let line visible rendered =
@@ -9282,7 +9315,8 @@ let error_message_text (e : Message.error) =
                      []))))
 
 let assistant_footer_lines ?(color = true) ?(theme = Tui_theme.default)
-    ?(agent_index = 0) ?model_name:_ ?(model_names = []) ?duration
+    ?(agent_colors = []) ?session_agent:_ ?(new_designs = true)
+    ?model_name:_ ?(model_names = []) ?duration
     ?tokens_per_second ?copy_icon ?terminal_width ~width
     (message : Message.t) =
   (* AssistantFooter (routes/session/index.tsx): the model and
@@ -9432,7 +9466,7 @@ let assistant_footer_lines ?(color = true) ?(theme = Tui_theme.default)
       in
       let agent_fg =
         if error <> None then theme.Tui_theme.text_muted
-        else agent_color theme agent_index
+        else agent_color_of theme ~new_designs ~agent_colors agent
       in
       let model_label =
         Option.value catalog_name
@@ -9484,14 +9518,16 @@ let message_lines_flat ?(color = true) ?(theme = Tui_theme.default)
     ?(expanded_groups = []) ?(markdown = Rendered)
     ?(permission_tools = [])
     ?(compaction_fold = false) ?(compaction_expanded = true)
-    ?(animations = not (Gc_policy.minimal_ui ())) ?(frame = 0) ?(agent_index = 0) ?model_name
+    ?(animations = not (Gc_policy.minimal_ui ())) ?(frame = 0)
+    ?(agent_colors = []) ?(session_agent = "build") ?(new_designs = true)
+    ?model_name
     ?duration ?tokens_per_second ?copy_icon ?diff_view ?diff_wrap
     ?(pending = false) ?find ?(subagent_costs = []) ?(model_names = [])
     ?(subagent_running = []) ?directory ?terminal_width ~width
     (message : Message.t) =
   match message with
   | Message.User _ ->
-      user_lines ~color ~theme ~agent_index ~pending ?find ~width message
+      user_lines ~color ~theme ~agent_colors ~session_agent ~new_designs ~pending ?find ~width message
   | Message.Assistant
       { content; base; time_completed; finish; error; retry; _ } ->
       let text_ordinal = ref 0 in
@@ -9575,7 +9611,7 @@ let message_lines_flat ?(color = true) ?(theme = Tui_theme.default)
         append_tail parts
           (append_tail
              (if parts = [] then [] else [ "" ])
-             (assistant_footer_lines ~color ~theme ~agent_index
+             (assistant_footer_lines ~color ~theme ~agent_colors ~session_agent ~new_designs
                 ?model_name ~model_names
                 ?tokens_per_second:
                   (if tps then tokens_per_second else None)
@@ -10689,7 +10725,9 @@ type render_ctx = {
   rc_markdown : markdown_mode;
   rc_animations : bool;
   rc_frame : int;
-  rc_agent_index : int;
+  rc_agent_colors : (string * string option) list;
+  rc_session_agent : string;
+  rc_new_designs : bool;
   rc_model_name : string option;
   rc_duration : int option;
   rc_copy_icons : bool;
@@ -10803,7 +10841,7 @@ let render_entry ctx entry =
           (if ctx.rc_copied_id = Some (Message.id message) then `Check
            else `Copy)
     in
-    assistant_footer_lines ~color ~theme ~agent_index:ctx.rc_agent_index
+    assistant_footer_lines ~color ~theme ~agent_colors:ctx.rc_agent_colors ~session_agent:ctx.rc_session_agent ~new_designs:ctx.rc_new_designs
       ?model_name:ctx.rc_model_name ~model_names:ctx.rc_model_names
       ?duration
       ?tokens_per_second:(if ctx.rc_tps then tokens_per_second else None)
@@ -10854,7 +10892,7 @@ let render_entry ctx entry =
           ~compaction_expanded:
             (compaction_expanded ctx entry.te_message)
           ~animations:ctx.rc_animations ~frame:ctx.rc_frame
-          ~agent_index:ctx.rc_agent_index ?model_name:ctx.rc_model_name
+          ~agent_colors:ctx.rc_agent_colors ~session_agent:ctx.rc_session_agent ~new_designs:ctx.rc_new_designs ?model_name:ctx.rc_model_name
           ?duration:ctx.rc_duration ?diff_view:ctx.rc_diff_view
           ?diff_wrap:ctx.rc_diff_wrap ~pending:ctx.rc_pending
           ?find:ctx.rc_find ~subagent_costs:ctx.rc_subagent_costs
@@ -11963,7 +12001,8 @@ let make_render_ctx ?(color = true) ?(theme = Tui_theme.default)
     ?(thinking = Hide) ?(tps = true) ?(turn_tokens = Turn_tokens_off)
     ?(expanded_reasoning = false)
     ?(expanded_groups = []) ?(markdown = Rendered) ?(animations = not (Gc_policy.minimal_ui ()))
-    ?(frame = 0) ?(agent_index = 0) ?model_name ?duration
+    ?(frame = 0) ?(agent_colors = []) ?(session_agent = "build")
+    ?(new_designs = true) ?model_name ?duration
     ?(copy_icons = false) ?copied_id ?diff_view ?diff_wrap ?(pending = false)
     ?(verbosity = Low) ?(grouping = Grouping_auto)
     ?(compaction_fold = false) ?find ?(subagent_costs = [])
@@ -11980,7 +12019,9 @@ let make_render_ctx ?(color = true) ?(theme = Tui_theme.default)
     rc_markdown = markdown;
     rc_animations = animations;
     rc_frame = frame;
-    rc_agent_index = agent_index;
+    rc_agent_colors = agent_colors;
+    rc_session_agent = session_agent;
+    rc_new_designs = new_designs;
     rc_model_name = model_name;
     rc_duration = duration;
     rc_copy_icons = copy_icons;
@@ -12007,12 +12048,12 @@ let make_render_ctx ?(color = true) ?(theme = Tui_theme.default)
   }
 
 let message_lines ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
-    ?expanded_groups ?markdown ?animations ?frame ?agent_index ?model_name
+    ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
     ?duration ?tokens_per_second ?copy_icon ?diff_view ?diff_wrap ?pending
     ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width (message : Message.t) =
   let ctx =
     make_render_ctx ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
-      ?expanded_groups ?markdown ?animations ?frame ?agent_index ?model_name
+      ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
       ?duration ~copy_icons:(copy_icon <> None)
       ?copied_id:
         (match copy_icon with
@@ -12051,11 +12092,11 @@ let chunk_height lines =
    followed by one blank separator): (group key, row). The app
    maps a click on a summary row back to its disclosure key. *)
 let group_summary_rows ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
-    ?expanded_groups ?markdown ?animations ?frame ?agent_index ?model_name
+    ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
     ?duration ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages =
   let ctx =
     make_render_ctx ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
-      ?expanded_groups ?markdown ?animations ?frame ?agent_index ?model_name
+      ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
       ?duration ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
   in
   let chunks, summaries, _anchors = render_projection ctx messages in
@@ -12097,7 +12138,7 @@ let group_summary_spans_cache :
   ref None
 
 let group_summary_spans ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
-    ?expanded_groups ?markdown ?animations ?frame ?agent_index ?model_name
+    ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
     ?duration ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages =
   let cache_key =
     Printf.sprintf "%d|%s|%s|%s|%s|%s|%b|%b|%s|%s|%s|%s" width
@@ -12142,7 +12183,7 @@ let group_summary_spans ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reas
   | _ ->
       let ctx =
         make_render_ctx ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
-          ?expanded_groups ?markdown ?animations ?frame ?agent_index ?model_name
+          ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
           ?duration ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
       in
       let chunks, summaries, _anchors = render_projection ctx messages in
@@ -12180,7 +12221,7 @@ let timeline_anchors_cache :
   ref None
 
 let timeline_anchors ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
-    ?expanded_groups ?markdown ?animations ?frame ?agent_index ?model_name
+    ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
     ?duration ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages =
   let cache_key =
     Printf.sprintf "%d|%s|%s|%s|%s|%s|%b|%b|%s|%s|%s|%s" width
@@ -12227,7 +12268,7 @@ let timeline_anchors ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoni
   | _ ->
   let ctx =
     make_render_ctx ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
-      ?expanded_groups ?markdown ?animations ?frame ?agent_index ?model_name
+      ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
       ?duration ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
   in
   let chunks, _summaries, anchors = render_projection ctx messages in
@@ -12382,7 +12423,7 @@ let projection_cache :
 
 let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
     ?(turn_tokens = Turn_tokens_off) ?expanded_reasoning
-    ?(expanded_groups = []) ?markdown ?animations ?frame ?agent_index
+    ?(expanded_groups = []) ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?(copy_icons = false) ?copied_id ?diff_view ?diff_wrap
     ?(verbosity = Low) ?(grouping = Grouping_auto)
     ?(compaction_fold = false) ?find ?(subagent_costs = [])
@@ -12393,13 +12434,13 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
   let ctx =
     make_render_ctx ?color ?theme ?thinking ~tps ~turn_tokens
       ?expanded_reasoning
-      ~expanded_groups ?markdown ?animations ?frame ?agent_index ?model_name
+      ~expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
       ?duration ~copy_icons ?copied_id ?diff_view ?diff_wrap ~verbosity
       ~grouping ~compaction_fold ?find ~subagent_costs ~model_names
       ~subagent_running ~pending_tools ?directory ?terminal_width ~width messages
   in
   let params =
-    Printf.sprintf "%d|%b|%s|%b|%b|%s|%s|%b|%d|%s|%s|%s|%s" width
+    Printf.sprintf "%d|%b|%s|%b|%b|%s|%s|%b|%s|%s|%s|%s" width
       (Option.value color ~default:true)
       (match thinking_mode with Show -> "show" | Hide -> "hide")
       tps
@@ -12407,7 +12448,6 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
       (String.concat "," expanded_groups)
       (match markdown with Some Source -> "source" | _ -> "rendered")
       (Option.value animations ~default:true)
-      (Option.value agent_index ~default:0)
       (Option.value model_name ~default:"")
       (match duration with Some d -> string_of_int d | None -> "")
       (string_of_verbosity verbosity)
@@ -12515,6 +12555,24 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
       (tm.Unix.tm_mon + 1) tm.Unix.tm_mday
   in
   let external_digest message =
+    (* AssistantFooter colors by the message's own agent and
+       UserMessage's border by the session's agent
+       (context/local.tsx agent.color over the visible-agent
+       list): the resolved color is an external input of those
+       chunks, or a history first rendered before the agent list
+       landed (or before an agent switch) keeps colors[0]. *)
+    let agent_part =
+      let resolved id =
+        "|agent:"
+        ^ Tui_theme.to_hex
+            (agent_color_of theme_value ~new_designs:ctx.rc_new_designs
+               ~agent_colors:ctx.rc_agent_colors id)
+      in
+      match message with
+      | Message.Assistant { agent; error = None; _ } -> resolved agent
+      | Message.User _ -> resolved ctx.rc_session_agent
+      | _ -> ""
+    in
     let day_part =
       match message with
       | Message.Assistant { error = Some _; retry = None; _ } -> local_day
@@ -12717,8 +12775,8 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
             "|spin:" ^ string_of_int ctx.rc_frame
         | _ -> ""
     in
-    day_part ^ catalog_part ^ find_part ^ subagent_part ^ pending_part
-    ^ spin_part
+    agent_part ^ day_part ^ catalog_part ^ find_part ^ subagent_part
+    ^ pending_part ^ spin_part
   in
   (* Grouping flattens entries across messages
      (grouping/session.ts projectEntries), so a group renders in
@@ -13095,21 +13153,21 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
   chunks_loop 0 [] messages
 
 let message_chunks_tagged ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
-    ?expanded_groups ?markdown ?animations ?frame ?agent_index
+    ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
     ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages =
   message_chunks_lazy ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
-    ?expanded_groups ?markdown ?animations ?frame ?agent_index
+    ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
     ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
   |> map_tail (fun (message, _, lines) -> (message, Lazy.force lines))
 
 let message_chunks ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
-    ?expanded_groups ?markdown ?animations ?frame ?agent_index
+    ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
     ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages =
   message_chunks_lazy ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
-    ?expanded_groups ?markdown ?animations ?frame ?agent_index
+    ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
     ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
   |> map_tail (fun (_, _, lines) -> Lazy.force lines)
@@ -13119,12 +13177,12 @@ let message_chunks ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
    by one blank separator). The app layer maps a click on the
    copy glyph back to its message with this. *)
 let assistant_footer_rows ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
-    ?expanded_groups ?markdown ?animations ?frame ?agent_index
+    ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width
     messages =
   let chunks =
     message_chunks_lazy ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
-      ?expanded_groups ?markdown ?animations ?frame ?agent_index
+      ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
       ?model_name ?duration ~copy_icons:true ?diff_view ?diff_wrap ?verbosity
       ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
   in
@@ -13150,13 +13208,13 @@ let assistant_footer_rows ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_re
    these (routes/session setGroupExpanded + the fold effect keep
    the header, or the reader's place, on its viewport row). *)
 let message_row_starts ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
-    ?expanded_groups ?markdown ?animations ?frame ?agent_index
+    ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
     ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs
     ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages =
   let chunks =
     message_chunks_lazy ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
-      ?expanded_groups ?markdown ?animations ?frame ?agent_index
+      ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
       ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
       ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs
       ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
@@ -13170,11 +13228,11 @@ let message_row_starts ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reaso
   List.rev rows
 
 let render_messages ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
-    ?expanded_groups ?markdown ?animations ?frame ?agent_index
+    ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
     ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages =
   message_chunks ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
-    ?expanded_groups ?markdown ?animations ?frame ?agent_index
+    ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
     ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
   |> concat_map_tail (function
@@ -13189,13 +13247,13 @@ let render_messages ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasonin
    cache lookup + length each. *)
 let render_messages_window ?color ?theme ?thinking ?tps ?turn_tokens
     ?expanded_reasoning
-    ?expanded_groups ?markdown ?animations ?frame ?agent_index
+    ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
     ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width ~height ~offset messages =
   (* heights for all, lines only for the chunks the window shows *)
   let chunks =
     message_chunks_lazy ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
-      ?expanded_groups ?markdown ?animations ?frame ?agent_index
+      ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
       ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
       ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
   in

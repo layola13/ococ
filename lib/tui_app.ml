@@ -3875,6 +3875,7 @@ let sync_agent_color state =
         Option.value (List.assoc_opt agent state.agent_colors)
           ~default:None;
       agent_index = index 0 state.agent_colors;
+      agent_colors = state.agent_colors;
     }
   in
   { state with live = { state.live with app = { app with tui } } }
@@ -4841,6 +4842,9 @@ let message_row_starts_of state =
   let tui = tui state in
   Tui_message.message_row_starts ~color:tui.Tui.color_enabled
     ~theme:tui.Tui.theme
+    ~agent_colors:tui.Tui.agent_colors
+    ~session_agent:(Option.value tui.Tui.session.agent ~default:"build")
+    ~new_designs:tui.Tui.new_designs
     ?model_name:
       (if tui.Tui.model_label <> "" then Some tui.Tui.model_label
        else None)
@@ -4871,6 +4875,9 @@ let message_row_starts_of state =
 let group_summary_rows_of state =
   let tui = tui state in
   Tui_message.group_summary_rows ~color:false ~theme:tui.Tui.theme
+    ~agent_colors:tui.Tui.agent_colors
+    ~session_agent:(Option.value tui.Tui.session.agent ~default:"build")
+    ~new_designs:tui.Tui.new_designs
     ?model_name:
       (if tui.Tui.model_label <> "" then Some tui.Tui.model_label
        else None)
@@ -4901,6 +4908,9 @@ let group_summary_rows_of state =
 let group_summary_spans_of state =
   let tui = tui state in
   Tui_message.group_summary_spans ~color:false ~theme:tui.Tui.theme
+    ~agent_colors:tui.Tui.agent_colors
+    ~session_agent:(Option.value tui.Tui.session.agent ~default:"build")
+    ~new_designs:tui.Tui.new_designs
     ?model_name:
       (if tui.Tui.model_label <> "" then Some tui.Tui.model_label
        else None)
@@ -4952,6 +4962,9 @@ let timeline_anchors_of state =
   let tui = tui state in
   Tui_message.timeline_anchors ~color:tui.Tui.color_enabled
     ~theme:tui.Tui.theme
+    ~agent_colors:tui.Tui.agent_colors
+    ~session_agent:(Option.value tui.Tui.session.agent ~default:"build")
+    ~new_designs:tui.Tui.new_designs
     ?model_name:
       (if tui.Tui.model_label <> "" then Some tui.Tui.model_label
        else None)
@@ -19624,7 +19637,11 @@ let steer_pending_lines ?color ~width state =
          (fun (_, entry) ->
          Tui_message.message_lines
            ~color:(Option.value color ~default:(tui state).Tui.color_enabled)
-           ~theme:(tui state).Tui.theme ~pending:true ~width
+           ~theme:(tui state).Tui.theme
+           ~agent_colors:(tui state).Tui.agent_colors
+           ~session_agent:
+             (Option.value (tui state).Tui.session.agent ~default:"build")
+           ~new_designs:(tui state).Tui.new_designs ~pending:true ~width
            (Message.user ~id:entry.pending_id
               ~time_created:entry.pending_admitted_at
               ?files:
@@ -22289,6 +22306,9 @@ let copy_icon_hit state ~x ~y =
           let rows =
             Tui_message.assistant_footer_rows ~color:false
               ~theme:tui.Tui.theme
+              ~agent_colors:tui.Tui.agent_colors
+              ~session_agent:(Option.value tui.Tui.session.agent ~default:"build")
+              ~new_designs:tui.Tui.new_designs
               ?model_name:
                 (if tui.Tui.model_label <> "" then
                    Some tui.Tui.model_label

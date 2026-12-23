@@ -44,6 +44,10 @@ type state = {
      wins over categorical[400] by visible-agent index *)
   agent_color_override : string option;
   agent_index : int;
+  (* visible agents (id, config color) in context/local.tsx
+     visibleAgents order: transcript footer/border colors resolve
+     per agent id against this list *)
+  agent_colors : (string * string option) list;
   (* prompt metadata auto (permission mode autoaccept) *)
   auto : bool;
   (* model limit.context for footer context usage percent *)
@@ -380,7 +384,7 @@ let create ?(agent = "build") ?(model = "") ?(provider = "")
     ?(session_verbosity = "low") ?(session_markdown_source = false)
     ?(compaction_fold = false)
     ?(tps_show = true) ?(debug_turn_tokens = "off") ?(animations = true) ?agent_color_override
-    ?agent_index
+    ?agent_index ?(agent_colors = [])
     ?(auto = false) ?context_limit ?(context_limits = [])
     ?(cache_support_models = []) ?limit_label ?(new_designs = true) session =
   {
@@ -412,6 +416,7 @@ let create ?(agent = "build") ?(model = "") ?(provider = "")
     agent_index =
       Option.value agent_index
         ~default:(match agent with "plan" -> 1 | _ -> 0);
+    agent_colors;
     auto;
     context_limit;
     context_limits;
