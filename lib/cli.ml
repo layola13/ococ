@@ -21557,18 +21557,15 @@ let auth_integrations_of ~activated ~config ~entries ~catalog ~credentials :
               Some (Auth_login.Env_method { names = [ "META_MODEL_API_KEY" ] })
           | ( ("cloudflare-ai-gateway" | "cloudflare-workers-ai"),
               Auth_login.Key_method key ) ->
+              (* cloudflare-*.ts: ask only for the ids config/env
+                 do not already name, nothing under a configured
+                 baseURL (Connect.cloudflare_key_form) *)
               let form =
-                Option.map
-                  (List.map (fun (field : Auth_login.form_field) ->
-                       {
-                         field with
-                         placeholder =
-                           Some
-                             (if field.key = "gatewayId" then "e.g. my-gateway"
-                              else
-                                "e.g. 1234567890abcdef1234567890abcdef");
-                       }))
-                  key.form
+                Connect.cloudflare_key_form ~integration_id:row.id
+                  ~config_base_url:(configured_setting row.id "baseURL")
+                  ~config_account_id:(configured_setting row.id "accountId")
+                  ~config_gateway_id:(configured_setting row.id "gatewayId")
+                  ~getenv:Sys.getenv_opt
               in
               Some (Auth_login.Key_method { key with form })
           | _ -> Some method_)
