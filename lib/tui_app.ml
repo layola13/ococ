@@ -5822,6 +5822,18 @@ let set_usage state ?tokens ?percent ?cost () =
         cost = Option.value cost ~default:sidebar.cost;
       })
 
+(* component/prompt/index.tsx: the placeholder example is a fresh
+   random pick when the Prompt mounts and when its sessionID
+   changes (the session route is keyed by session, home mounts its
+   own), and on entering shell mode -- never on a submit inside
+   the same session, where the composer stays mounted. *)
+let reroll_placeholder state =
+  let app = state.live.app in
+  let tui =
+    { app.tui with Tui.placeholder_index = Tui.random_placeholder_index () }
+  in
+  { state with live = { state.live with app = { app with tui } } }
+
 (* Caller performed the session switch effect: point the shell at
    the new session, retitle the sidebar, activate its tab. *)
 let switch_session state (session : Session.t) =
@@ -5834,7 +5846,21 @@ let switch_session state (session : Session.t) =
   (* context/local.tsx current(): per-session agent/model win
      over the global choice when the session carries them *)
   let tui =
-    let tui = { app.tui with Tui.session; input = ""; directory } in
+    let tui =
+      {
+        app.tui with
+        Tui.session;
+        input = "";
+        directory;
+        (* a different session (or home's fresh draft) remounts
+           the Prompt: fresh placeholder pick; switching onto the
+           same session keeps the mounted composer's example *)
+        placeholder_index =
+          (if Session.id session = Session.id app.tui.Tui.session then
+             app.tui.Tui.placeholder_index
+           else Tui.random_placeholder_index ());
+      }
+    in
     let tui =
       match session.agent with
       | Some agent -> { tui with Tui.agent }
@@ -11384,11 +11410,15 @@ and dispatch_command state command =
             (Tui_input.append_history state.input entry)
         in
         let state = warn_unreadable state files in
+        (* queueing from home creates and navigates to the
+           session: fresh placeholder pick *)
+        let home = is_home state in
         let state =
           admit_pending ~mentions:state.input.Tui_input.mentions state
             ~delivery:Queue ~text ~files
         in
         let state = sync_input { state with input } in
+        let state = if home then reroll_placeholder state else state in
         if session_drain_active state then (state, Continue)
         else begin
           (* idle boundary: the queued prompt is picked up at
@@ -13352,11 +13382,17 @@ let submit_prompt_inner ?(files = []) ?(mentions = []) ?(admit = true) state tex
        parked until the turn ends (that is leader+return queue) *)
     (admit_pending ~mentions state ~delivery:Steer ~text ~files, Continue)
   else begin
+    (* home submit navigates to the new session route, remounting
+       the Prompt with a fresh placeholder pick; a submit inside
+       a session keeps the mounted composer's example *)
+    let home = is_home state in
     commit_model_selection state;
     if admit then admit_user ~files state text;
     let app = state.live.app in
     let tui =
-      { app.tui with placeholder_index = Tui.random_placeholder_index () }
+      if home then
+        { app.tui with placeholder_index = Tui.random_placeholder_index () }
+      else app.tui
     in
     let live =
       Tui_live.begin_turn
@@ -15710,7 +15746,12 @@ and step_input_inner state key =
            branch, so an unreadable one warns either way *)
         let state = warn_unreadable state files in
         match mode with
-        | Tui_input.Shell -> (state, Shell_command text)
+        | Tui_input.Shell ->
+            (* a shell submit on home creates the session and
+               navigates to it: fresh placeholder pick, as the
+               ordinary home submit; in a session it keeps *)
+            ( (if is_home state then reroll_placeholder state else state),
+              Shell_command text )
         | Tui_input.Normal ->
             submit_prompt ~files ~mentions:submitted_mentions state text
       end)
