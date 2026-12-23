@@ -832,6 +832,7 @@ fn main() {
     h_line("ac.select_empty_probe", th_cat(th_ac_probe(&ac), th_cat(th_s("|"), th_edit_probe(&ae))));
     h_dialog();
     h_theme();
+    h_sidebar();
 }
 
 fn h_dialog() {
@@ -1111,4 +1112,182 @@ fn h_theme() {
     h_line("theme.palette_light", th_terminal_palette(0));
     h_line("theme.osc_dark", h_esc(th_terminal_palette_osc(1)));
     h_line("theme.osc_light", h_esc(th_terminal_palette_osc(0)));
+}
+
+fn h_sb_trim(s: Str) -> Str {
+    let n: i64 = s.len as i64;
+    while n > 0 && str_byte(s, (n - 1) as u64) == 32 { n = n - 1; }
+    return str_sub(s, 0, n as u64);
+}
+
+fn h_sb_probe(rows: Vec<Str>) -> Str {
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < len(rows) {
+        if i > 0 { out = th_cat(out, th_s("|")); };
+        out = th_cat(out, h_sb_trim(rows[i as usize]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_sidebar() {
+    // sidebar assembly (lib/tui_sidebar.ml pure core)
+    let consts: Str = str_from_string(format("{}", th_sb_width()));
+    consts = th_cat(consts, th_cat(th_s(","), str_from_string(format("{}", th_sb_tabs_compact_width()))));
+    consts = th_cat(consts, th_cat(th_s(","), str_from_string(format("{}", th_sb_tabs_compact_breakpoint()))));
+    consts = th_cat(consts, th_cat(th_s(","), str_from_string(format("{}", th_sb_max_width()))));
+    consts = th_cat(consts, th_cat(th_s(","), str_from_string(format("{}", th_sb_content_min()))));
+    consts = th_cat(consts, th_cat(th_s(","), str_from_string(format("{}", th_sb_content_preferred()))));
+    consts = th_cat(consts, th_cat(th_s(","), str_from_string(format("{}", th_sb_panel_split_min()))));
+    h_line("sb.consts", consts);
+    h_b("sb.fit_yes", th_sb_tabs_fit(42, 106));
+    h_b("sb.fit_no", th_sb_tabs_fit(42, 105));
+    h_i("sb.clamp_tabs_keep", th_sb_clamp_tabs_width(42, 200));
+    h_i("sb.clamp_tabs_max", th_sb_clamp_tabs_width(100, 200));
+    h_i("sb.clamp_tabs_content", th_sb_clamp_tabs_width(42, 80));
+    h_i("sb.clamp_tabs_min", th_sb_clamp_tabs_width(3, 200));
+    h_i("sb.clamp_tabs_tiny", th_sb_clamp_tabs_width(42, 40));
+    h_i("sb.clamp_pane_keep", th_sb_clamp_pane_width(42, 200));
+    h_i("sb.clamp_pane_lo", th_sb_clamp_pane_width(10, 200));
+    h_i("sb.clamp_pane_hi", th_sb_clamp_pane_width(300, 200));
+    h_i("sb.clamp_pane_half", th_sb_clamp_pane_width(42, 60));
+    h_i("sb.clamp_pane_small", th_sb_clamp_pane_width(10, 30));
+    h_i("sb.width_ascii", th_text_width(th_s("hello")));
+    h_i("sb.width_glyphs", th_text_width(th_s("✓•▼")));
+    h_i("sb.width_cjk", th_text_width(th_s("你好")));
+    h_i("sb.width_ansi", th_text_width(th_cat(th_esc("[31m"),
+        th_cat(th_s("hi"), th_esc("[0m")))));
+    h_line("sb.truncate", th_truncate(5, th_s("hello world")));
+    h_line("sb.truncate_zero", th_truncate(0, th_s("hello")));
+    h_line("sb.truncate_keep", th_truncate(10, th_s("hi")));
+    h_line("sb.truncate_ansi", h_esc(th_truncate(1,
+        th_cat(th_esc("[31m"), th_cat(th_s("hi"), th_esc("[0m"))))));
+    h_line("sb.pad", th_cat(th_s("["), th_cat(th_pad(5, th_s("hi")), th_s("]"))));
+    h_line("sb.pad_truncate", th_pad(2, th_s("hello")));
+    h_line("sb.wrap", h_sb_probe(th_sb_wrap(10, th_s("the quick brown fox"))));
+    h_line("sb.wrap_hard", h_sb_probe(th_sb_wrap(5, th_s("abcdefghij kl"))));
+    h_line("sb.wrap_blank", h_sb_probe(th_sb_wrap(10, th_s("a\n\nb"))));
+    h_i("sb.wrap_zero", len(th_sb_wrap(0, th_s("hello"))) as i64);
+    h_line("sb.wrap_chars", h_sb_probe(th_sb_wrap_chars(5, th_s("abcdefgh"))));
+    h_i("sb.wrap_chars_empty", len(th_sb_wrap_chars(5, th_s(""))) as i64);
+    let grp: Str = th_group_thousands(0);
+    grp = th_cat(grp, th_cat(th_s(","), th_group_thousands(999)));
+    grp = th_cat(grp, th_cat(th_s(","), th_group_thousands(1000)));
+    grp = th_cat(grp, th_cat(th_s(","), th_group_thousands(1234567)));
+    grp = th_cat(grp, th_cat(th_s(","), th_group_thousands(0 - 1234)));
+    h_line("sb.group", grp);
+    h_line("sb.money_zero", th_money(0.0));
+    h_line("sb.money_big", th_money(1234.5));
+    h_line("sb.money_neg", th_money(0.0 - 2.5));
+    h_line("sb.money_round", th_money(0.999));
+    h_line("sb.markers", th_cat(th_sb_todo_marker(0),
+        th_cat(th_sb_todo_marker(1), th_cat(th_sb_todo_marker(2),
+            th_sb_todo_marker(3)))));
+    let labels: Str = th_sb_mcp_label(0);
+    labels = th_cat(labels, th_cat(th_s(","), th_sb_mcp_label(1)));
+    labels = th_cat(labels, th_cat(th_s(","), th_sb_mcp_label(2)));
+    labels = th_cat(labels, th_cat(th_s(","), th_sb_mcp_label(3)));
+    labels = th_cat(labels, th_cat(th_s(","), th_sb_mcp_label(4)));
+    h_line("sb.mcp_labels", labels);
+    let sb: ThSidebar = th_sidebar_new(1);
+    let rows: Vec<Str> = Vec::new();
+    th_sb_context(false, 42, &sb, &rows);
+    h_i("sb.context_empty", len(rows) as i64);
+    sb.has_tokens = true;
+    sb.tokens = 123456;
+    sb.has_percent = true;
+    sb.percent = 42;
+    sb.cost_e6 = 1500000;
+    let rows2: Vec<Str> = Vec::new();
+    th_sb_context(false, 42, &sb, &rows2);
+    h_line("sb.context", h_sb_probe(rows2));
+    h_i("sb.context_row_width", th_text_width(rows2[0 as usize]));
+    let sb2: ThSidebar = th_sidebar_new(1);
+    sb2.cost_e6 = 250000;
+    let rows3: Vec<Str> = Vec::new();
+    th_sb_context(false, 42, &sb2, &rows3);
+    h_line("sb.context_cost_only", h_sb_probe(rows3));
+    let rows4: Vec<Str> = Vec::new();
+    th_sb_limit(false, 42, &sb2, &rows4);
+    h_i("sb.limit_none", len(rows4) as i64);
+    sb2.has_limit = true;
+    sb2.limit_left_e6 = 12300000;
+    let rows5: Vec<Str> = Vec::new();
+    th_sb_limit(false, 42, &sb2, &rows5);
+    h_line("sb.limit", h_sb_probe(rows5));
+    sb2.limit_danger = true;
+    let rows6: Vec<Str> = Vec::new();
+    th_sb_limit(true, 42, &sb2, &rows6);
+    h_line("sb.limit_danger_color", h_esc(h_sb_trim(rows6[1 as usize])));
+    let sb3: ThSidebar = th_sidebar_new(1);
+    th_push_str(&sb3.mcp_names, th_s("alpha"));
+    sb3.mcp_status.push(0);
+    th_push_str(&sb3.mcp_names, th_s("beta"));
+    sb3.mcp_status.push(1);
+    let rows7: Vec<Str> = Vec::new();
+    th_sb_mcp(false, 42, &sb3, &rows7);
+    h_line("sb.mcp_two", h_sb_probe(rows7));
+    sb3.mcp_open = false;
+    let rows8: Vec<Str> = Vec::new();
+    th_sb_mcp(false, 42, &sb3, &rows8);
+    h_line("sb.mcp_two_closed", h_sb_probe(rows8));
+    th_push_str(&sb3.mcp_names, th_s("gamma"));
+    sb3.mcp_status.push(2);
+    let rows9: Vec<Str> = Vec::new();
+    th_sb_mcp(false, 42, &sb3, &rows9);
+    h_line("sb.mcp_three_closed", h_sb_probe(rows9));
+    sb3.mcp_open = true;
+    let rows10: Vec<Str> = Vec::new();
+    th_sb_mcp(false, 42, &sb3, &rows10);
+    h_line("sb.mcp_three_open", h_sb_probe(rows10));
+    th_sb_toggle_mcp(&sb3);
+    h_b("sb.toggle_mcp_many", sb3.mcp_open);
+    let sb4: ThSidebar = th_sidebar_new(1);
+    th_push_str(&sb4.mcp_names, th_s("only"));
+    sb4.mcp_status.push(0);
+    th_sb_toggle_mcp(&sb4);
+    h_b("sb.toggle_mcp_few", sb4.mcp_open);
+    let sb5: ThSidebar = th_sidebar_new(1);
+    th_push_str(&sb5.todo_contents, th_s("one two three four five six seven eight nine"));
+    sb5.todo_status.push(0);
+    th_push_str(&sb5.todo_contents, th_s("doing it"));
+    sb5.todo_status.push(1);
+    th_push_str(&sb5.todo_contents, th_s("done thing"));
+    sb5.todo_status.push(2);
+    sb5.todo_open = false;
+    let rows11: Vec<Str> = Vec::new();
+    th_sb_todo(false, 42, &sb5, &rows11);
+    h_line("sb.todo_closed", h_sb_probe(rows11));
+    sb5.todo_open = true;
+    let rows12: Vec<Str> = Vec::new();
+    th_sb_todo(false, 42, &sb5, &rows12);
+    h_line("sb.todo_open", h_sb_probe(rows12));
+    th_sb_toggle_todo(&sb5);
+    h_b("sb.toggle_todo_many", sb5.todo_open);
+    let sb6: ThSidebar = th_sidebar_new(1);
+    sb6.onboarding = true;
+    let rows13: Vec<Str> = Vec::new();
+    th_sb_onboarding(false, 42, 21, &sb6, &rows13);
+    h_i("sb.onboarding_short", len(rows13) as i64);
+    let rows14: Vec<Str> = Vec::new();
+    th_sb_onboarding(false, 42, 22, &sb6, &rows14);
+    h_i("sb.onboarding_count", len(rows14) as i64);
+    h_line("sb.onboarding", h_sb_probe(rows14));
+    let sb7: ThSidebar = th_sidebar_new(1);
+    sb7.has_tokens = true;
+    sb7.tokens = 10;
+    th_push_str(&sb7.todo_contents, th_s("task"));
+    sb7.todo_status.push(0);
+    h_line("sb.content_rows", h_sb_probe(th_sb_content_rows(false, 42, &sb7)));
+    sb.scroll = 10;
+    h_i("sb.clamp_scroll_cap", th_sb_clamp_scroll(2, &sb));
+    sb.scroll = 0 - 5;
+    h_i("sb.clamp_scroll_neg", th_sb_clamp_scroll(2, &sb));
+    sb.scroll = 0;
+    th_sb_scroll(2, 99, &sb);
+    h_i("sb.scroll_delta", sb.scroll);
+    let rows15: Vec<Str> = Vec::new();
+    th_sb_context(true, 42, &sb, &rows15);
+    h_line("sb.context_header_color", h_esc(h_sb_trim(rows15[0 as usize])));
 }

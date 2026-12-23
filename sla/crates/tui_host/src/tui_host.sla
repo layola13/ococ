@@ -5579,3 +5579,683 @@ fn th_terminal_palette_osc(mode: i64) -> Str {
     }
     return out;
 }
+
+// ---------- sidebar assembly (lib/tui_sidebar.ml) ----------
+// Pure layout + section rendering; caller owns data fetching,
+// tab persistence (file IO) and effects. Theme tokens come from
+// th_theme_token (opencode()-resolved); text_faint = text_muted
+// in the original record. Width is the th_cp_width subset sum
+// with ANSI CSI/OSC skipped (string_width semantics); full
+// grapheme clustering stays caller side, as in th_row_cells.
+
+fn th_sb_width() -> i64 { return 42; }
+fn th_sb_tabs_compact_width() -> i64 { return 5; }
+fn th_sb_tabs_compact_breakpoint() -> i64 { return 12; }
+fn th_sb_max_width() -> i64 { return 72; }
+fn th_sb_content_min() -> i64 { return 44; }
+fn th_sb_content_preferred() -> i64 { return 64; }
+fn th_sb_panel_split_min() -> i64 { return 108; }
+
+fn th_sb_tabs_fit(width: i64, total: i64) -> bool {
+    return total >= width + 64;
+}
+
+fn th_sb_clamp_tabs_width(width: i64, total: i64) -> i64 {
+    let cap: i64 = total - 44;
+    if cap > 72 { cap = 72; };
+    let w: i64 = width;
+    if w > cap { w = cap; };
+    if w < 5 { w = 5; };
+    return w;
+}
+
+fn th_sb_clamp_pane_width(width: i64, total: i64) -> i64 {
+    let half: i64 = total / 2;
+    if half < 1 { half = 1; };
+    let lo: i64 = 24;
+    if lo > half { lo = half; };
+    let hi: i64 = total - 44;
+    if hi < half { hi = half; };
+    let w: i64 = width;
+    if w > hi { w = hi; };
+    if w < lo { w = lo; };
+    return w;
+}
+
+// End index (exclusive) of the escape at byte i, or i when the
+// bytes at i do not start a CSI/OSC sequence.
+fn th_sb_escape_end(s: Str, i: i64) -> i64 {
+    let n: i64 = s.len as i64;
+    if i + 1 >= n || str_byte(s, i as u64) != 27 { return i; };
+    let kind: i64 = str_byte(s, (i + 1) as u64);
+    if kind == 91 {
+        let j: i64 = i + 2;
+        while j < n {
+            let c: i64 = str_byte(s, j as u64);
+            if c >= 64 && c <= 126 { return j + 1; };
+            j = j + 1;
+        }
+        return n;
+    };
+    if kind == 93 {
+        let j: i64 = i + 2;
+        while j < n {
+            let c: i64 = str_byte(s, j as u64);
+            if c == 7 { return j + 1; };
+            if c == 27 && j + 1 < n && str_byte(s, (j + 1) as u64) == 92 {
+                return j + 2;
+            };
+            j = j + 1;
+        }
+        return n;
+    };
+    return i;
+}
+
+fn th_text_width(s: Str) -> i64 {
+    let n: i64 = s.len as i64;
+    let i: i64 = 0;
+    let acc: i64 = 0;
+    while i < n {
+        let e: i64 = th_sb_escape_end(s, i);
+        if e > i {
+            i = e;
+        } else {
+            acc = acc + th_cp_width(th_utf8_decode(s, i as u64));
+            i = i + th_cp_len_at(s, i);
+        };
+    }
+    return acc;
+}
+
+// Tui.truncate / take_width: copy escapes through, stop before
+// the first codepoint that would exceed width, append reset
+// when any escape was copied.
+fn th_truncate(width: i64, s: Str) -> Str {
+    if width <= 0 { return th_s(""); };
+    if th_text_width(s) <= width { return s; };
+    let n: i64 = s.len as i64;
+    let out: Str = th_s("");
+    let used: i64 = 0;
+    let saw_escape: bool = false;
+    let i: i64 = 0;
+    let stopped: bool = false;
+    while stopped == false && i < n {
+        let e: i64 = th_sb_escape_end(s, i);
+        if e > i {
+            out = th_cat(out, str_sub(s, i as u64, (e - i) as u64));
+            saw_escape = true;
+            i = e;
+        } else {
+            let w: i64 = th_cp_width(th_utf8_decode(s, i as u64));
+            if used + w > width {
+                stopped = true;
+            } else {
+                let cl: i64 = th_cp_len_at(s, i);
+                out = th_cat(out, str_sub(s, i as u64, cl as u64));
+                used = used + w;
+                i = i + cl;
+            };
+        };
+    }
+    if saw_escape { out = th_cat(out, th_esc("[0m")); };
+    return out;
+}
+
+fn th_spaces(count: i64) -> Str {
+    let out: Str = th_s("");
+    let i: i64 = 0;
+    while i < count {
+        out = th_cat(out, th_s(" "));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn th_pad(width: i64, s: Str) -> Str {
+    let t: Str = th_truncate(width, s);
+    let rest: i64 = width - th_text_width(t);
+    if rest <= 0 { return t; };
+    return th_cat(t, th_spaces(rest));
+}
+
+fn th_sb_split_char(s: Str, sep: i64) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let n: i64 = s.len as i64;
+    let start: i64 = 0;
+    let i: i64 = 0;
+    while i <= n {
+        if i == n || str_byte(s, i as u64) == sep {
+            th_push_str(&out, str_sub(s, start as u64, (i - start) as u64));
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+// Word wrap mirroring tui_sidebar wrap: split lines, greedy
+// words, hard-split overlong words by truncate head + tail.
+fn th_sb_wrap_line(width: i64, line: Str, out: &Vec<Str>) {
+    if line.len == 0 {
+        th_push_str(out, th_s(""));
+        return;
+    };
+    let words: Vec<Str> = th_sb_split_char(line, 32);
+    let cur: Str = th_s("");
+    let carry: Str = th_s("");
+    let has_carry: bool = false;
+    let i: u64 = 0;
+    while has_carry || i < len(words) {
+        let word: Str = carry;
+        if has_carry == false { word = words[i as usize]; };
+        let candidate: Str = word;
+        if cur.len > 0 { candidate = th_cat(th_cat(cur, th_s(" ")), word); };
+        if th_text_width(candidate) <= width {
+            cur = candidate;
+            has_carry = false;
+            i = i + 1;
+        } else if th_text_width(word) > width {
+            let head: Str = th_truncate(width, word);
+            carry = str_sub(word, head.len, word.len - head.len);
+            has_carry = true;
+            if cur.len > 0 { th_push_str(out, cur); };
+            th_push_str(out, head);
+            cur = th_s("");
+        } else {
+            th_push_str(out, cur);
+            cur = word;
+            has_carry = false;
+            i = i + 1;
+        };
+    }
+    if cur.len > 0 { th_push_str(out, cur); };
+}
+
+fn th_sb_wrap(width: i64, s: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if width <= 0 { return out; };
+    let lines: Vec<Str> = th_sb_split_char(s, 10);
+    let i: u64 = 0;
+    while i < len(lines) {
+        th_sb_wrap_line(width, lines[i as usize], &out);
+        i = i + 1;
+    }
+    return out;
+}
+
+// Character wrap (title_shimmer): fill each row, break mid-word.
+fn th_sb_wrap_chars(width: i64, s: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if width <= 0 { return out; };
+    let rest: Str = s;
+    while rest.len > 0 && th_text_width(rest) > width {
+        let head: Str = th_truncate(width, rest);
+        th_push_str(&out, head);
+        rest = str_sub(rest, head.len, rest.len - head.len);
+    }
+    if rest.len > 0 { th_push_str(&out, rest); };
+    if len(out) == 0 { th_push_str(&out, th_s("")); };
+    return out;
+}
+
+fn th_group_thousands(n: i64) -> Str {
+    let neg: bool = n < 0;
+    let mag: i64 = n;
+    if neg { mag = 0 - n; };
+    let digits: Str = str_from_string(format("{}", mag));
+    let dlen: i64 = digits.len as i64;
+    let out: Str = th_s("");
+    if neg { out = th_s("-"); };
+    let i: i64 = 0;
+    while i < dlen {
+        if i > 0 && (dlen - i) % 3 == 0 { out = th_cat(out, th_s(",")); };
+        out = th_cat(out, str_sub(digits, i as u64, 1));
+        i = i + 1;
+    }
+    return out;
+}
+
+// Intl.NumberFormat en-US USD: $1,234.56 (Float.round cents).
+fn th_money(amount: f64) -> Str {
+    let mag: f64 = amount;
+    if mag < 0.0 { mag = 0.0 - amount; };
+    let cents: i64 = (mag * 100.0 + 0.5) as i64;
+    let sign: Str = th_s("");
+    if amount < 0.0 { sign = th_s("-"); };
+    let rem: i64 = cents % 100;
+    let rem_s: Str = str_from_string(format("{}", rem));
+    if rem < 10 { rem_s = th_cat(th_s("0"), rem_s); };
+    return th_cat(sign, th_cat(th_s("$"),
+        th_cat(th_group_thousands(cents / 100),
+            th_cat(th_s("."), rem_s))));
+}
+
+// Sidebar money fields are stored as i64 micro-units (f64
+// struct fields are outside the SLA subset); rounding to cents
+// matches Float.round(amount *. 100) for micro-unit inputs.
+fn th_sb_money_e6(e6: i64) -> Str {
+    let mag: i64 = e6;
+    if mag < 0 { mag = 0 - e6; };
+    let cents: i64 = (mag + 5000) / 10000;
+    let sign: Str = th_s("");
+    if e6 < 0 { sign = th_s("-"); };
+    let rem: i64 = cents % 100;
+    let rem_s: Str = str_from_string(format("{}", rem));
+    if rem < 10 { rem_s = th_cat(th_s("0"), rem_s); };
+    return th_cat(sign, th_cat(th_s("$"),
+        th_cat(th_group_thousands(cents / 100),
+            th_cat(th_s("."), rem_s))));
+}
+
+// todo status: 0 pending, 1 in_progress, 2 completed, 3 cancelled
+fn th_sb_todo_marker(status: i64) -> Str {
+    if status == 2 { return th_s("[✓]"); };
+    if status == 1 { return th_s("[•]"); };
+    if status == 3 { return th_s("[-]"); };
+    return th_s("[ ]");
+}
+
+// mcp status: 0 connected, 1 pending, 2 failed, 3 disabled,
+// 4 needs_auth
+fn th_sb_mcp_label(status: i64) -> Str {
+    if status == 0 { return th_s("Connected"); };
+    if status == 1 { return th_s("Connecting"); };
+    if status == 2 { return th_s("Error"); };
+    if status == 3 { return th_s("Disabled"); };
+    return th_s("Sign in");
+}
+
+struct ThSidebar {
+    visible: bool,
+    title: Str,
+    title_pending: bool,
+    has_tokens: bool,
+    tokens: i64,
+    has_percent: bool,
+    percent: i64,
+    cost_e6: i64,
+    has_limit: bool,
+    limit_left_e6: i64,
+    limit_danger: bool,
+    mcp_names: Vec<Str>,
+    mcp_status: Vec<i64>,
+    mcp_open: bool,
+    todo_contents: Vec<Str>,
+    todo_status: Vec<i64>,
+    todo_open: bool,
+    onboarding: bool,
+    scroll: i64,
+    has_directory: bool,
+    directory: Str,
+    mode: i64,
+    color_enabled: bool,
+}
+
+fn th_sidebar_new(mode: i64) -> ThSidebar {
+    return ThSidebar {
+        visible: true, title: th_s("Untitled session"),
+        title_pending: false, has_tokens: false, tokens: 0,
+        has_percent: false, percent: 0, cost_e6: 0,
+        has_limit: false, limit_left_e6: 0, limit_danger: false,
+        mcp_names: Vec::new(), mcp_status: Vec::new(),
+        mcp_open: true, todo_contents: Vec::new(),
+        todo_status: Vec::new(), todo_open: true,
+        onboarding: false, scroll: 0, has_directory: false,
+        directory: th_s(""), mode: mode, color_enabled: true,
+    };
+}
+
+fn th_sb_token(s: &ThSidebar, id: i64) -> ThColor {
+    return th_theme_token(s.mode, id);
+}
+
+// One sidebar line: paddingLeft 2, content, right padding to
+// width, all on background.raised.base. enabled overrides the
+// sidebar color flag (the original ?color argument).
+fn th_sb_line(enabled: bool, width: i64, s: &ThSidebar,
+              fg: ThColor, bold: bool, visible: Str) -> Str {
+    let bg: ThColor = th_sb_token(s, 3);
+    let inner: i64 = width - 4;
+    if inner < 0 { inner = 0; };
+    let text: Str = th_truncate(inner, visible);
+    let left: i64 = width;
+    if left > 2 { left = 2; };
+    let flags: i64 = 0;
+    if bold { flags = 1; };
+    let right: i64 = width - 2 - th_text_width(text);
+    if right < 0 { right = 0; };
+    let out: Str = th_style(enabled, false, th_color_transparent(),
+        true, bg, 0, th_spaces(left));
+    out = th_cat(out, th_style(enabled, true, fg, true, bg, flags, text));
+    out = th_cat(out, th_style(enabled, false, th_color_transparent(),
+        true, bg, 0, th_spaces(right)));
+    return out;
+}
+
+fn th_sb_blank(enabled: bool, width: i64, s: &ThSidebar) -> Str {
+    return th_sb_line(enabled, width, s, th_sb_token(s, 0), false,
+        th_s(""));
+}
+
+fn th_sb_context(enabled: bool, width: i64, s: &ThSidebar,
+                 out: &Vec<Str>) {
+    if s.has_tokens == false && s.cost_e6 <= 0 { return; };
+    let muted: ThColor = th_sb_token(s, 1);
+    th_push_str(out, th_sb_line(enabled, width, s,
+        th_sb_token(s, 0), true, th_s("Context")));
+    if s.has_tokens {
+        th_push_str(out, th_sb_line(enabled, width, s, muted, false,
+            th_cat(th_group_thousands(s.tokens), th_s(" tokens"))));
+        if s.has_percent {
+            th_push_str(out, th_sb_line(enabled, width, s, muted,
+                false, th_cat(str_from_string(format("{}", s.percent)),
+                    th_s("% used"))));
+        };
+    };
+    if s.cost_e6 > 0 {
+        th_push_str(out, th_sb_line(enabled, width, s, muted, false,
+            th_cat(th_sb_money_e6(s.cost_e6), th_s(" spent"))));
+    };
+}
+
+fn th_sb_limit(enabled: bool, width: i64, s: &ThSidebar,
+               out: &Vec<Str>) {
+    if s.has_limit == false { return; };
+    let fg: ThColor = th_sb_token(s, 1);
+    if s.limit_danger { fg = th_sb_token(s, 10); };
+    th_push_str(out, th_sb_line(enabled, width, s,
+        th_sb_token(s, 0), true, th_s("Limit")));
+    th_push_str(out, th_sb_line(enabled, width, s, fg, false,
+        th_cat(th_sb_money_e6(s.limit_left_e6), th_s(" remaining"))));
+}
+
+fn th_sb_mcp_header(s: &ThSidebar) -> Str {
+    let count: i64 = len(s.mcp_names) as i64;
+    let many: bool = count > 2;
+    let on: i64 = 0;
+    let bad: i64 = 0;
+    let i: u64 = 0;
+    while i < len(s.mcp_status) {
+        let st: i64 = s.mcp_status[i as usize];
+        if st == 0 { on = on + 1; };
+        if st == 2 || st == 4 { bad = bad + 1; };
+        i = i + 1;
+    }
+    let header: Str = th_s("");
+    if many {
+        if s.mcp_open { header = th_s("▼ "); } else { header = th_s("▶ "); };
+    };
+    header = th_cat(header, th_s("MCP"));
+    if s.mcp_open == false {
+        header = th_cat(header, th_cat(th_s(" ("),
+            th_cat(str_from_string(format("{}", on)), th_s(" active"))));
+        if bad > 0 {
+            header = th_cat(header, th_cat(th_s(", "),
+                th_cat(str_from_string(format("{}", bad)),
+                    th_s(" error"))));
+            if bad > 1 { header = th_cat(header, th_s("s")); };
+        };
+        header = th_cat(header, th_s(")"));
+    };
+    return header;
+}
+
+fn th_sb_mcp_row(enabled: bool, width: i64, s: &ThSidebar,
+                 name: Str, status: i64) -> Str {
+    let dot: ThColor = th_sb_token(s, 1);
+    if status == 0 { dot = th_sb_token(s, 12); };
+    if status == 2 { dot = th_sb_token(s, 10); };
+    if status == 4 { dot = th_sb_token(s, 11); };
+    let label: Str = th_sb_mcp_label(status);
+    let inner: i64 = width - 4;
+    if inner < 0 { inner = 0; };
+    let name_width: i64 = inner - 3 - th_text_width(label);
+    if name_width < 0 { name_width = 0; };
+    let shown: Str = th_truncate(name_width, name);
+    let gap: i64 = inner - 2 - th_text_width(shown) - th_text_width(label);
+    if gap < 1 { gap = 1; };
+    let bg: ThColor = th_sb_token(s, 3);
+    let label_fg: ThColor = th_sb_token(s, 1);
+    if status == 2 { label_fg = th_sb_token(s, 10); };
+    let out: Str = th_style(enabled, false, th_color_transparent(),
+        true, bg, 0, th_s("  "));
+    out = th_cat(out, th_style(enabled, true, dot, true, bg, 0,
+        th_s("•")));
+    out = th_cat(out, th_style(enabled, false, th_color_transparent(),
+        true, bg, 0, th_s(" ")));
+    out = th_cat(out, th_style(enabled, true, th_sb_token(s, 0),
+        true, bg, 1, shown));
+    out = th_cat(out, th_style(enabled, false, th_color_transparent(),
+        true, bg, 0, th_spaces(gap)));
+    out = th_cat(out, th_style(enabled, true, label_fg, true, bg, 0,
+        label));
+    out = th_cat(out, th_style(enabled, false, th_color_transparent(),
+        true, bg, 0, th_s("  ")));
+    return out;
+}
+
+fn th_sb_mcp(enabled: bool, width: i64, s: &ThSidebar,
+             out: &Vec<Str>) {
+    let count: i64 = len(s.mcp_names) as i64;
+    if count == 0 { return; };
+    th_push_str(out, th_sb_line(enabled, width, s,
+        th_sb_token(s, 0), true, th_sb_mcp_header(s)));
+    if count > 2 && s.mcp_open == false { return; };
+    let i: u64 = 0;
+    while i < len(s.mcp_names) {
+        th_push_str(out, th_sb_mcp_row(enabled, width, s,
+            s.mcp_names[i as usize], s.mcp_status[i as usize]));
+        i = i + 1;
+    }
+}
+
+fn th_sb_todo_header(s: &ThSidebar) -> Str {
+    let count: i64 = len(s.todo_contents) as i64;
+    let many: bool = count > 2;
+    let remaining: i64 = 0;
+    let i: u64 = 0;
+    while i < len(s.todo_status) {
+        let st: i64 = s.todo_status[i as usize];
+        if st == 0 || st == 1 { remaining = remaining + 1; };
+        i = i + 1;
+    }
+    let header: Str = th_s("");
+    if many {
+        if s.todo_open { header = th_s("▼ "); } else { header = th_s("▶ "); };
+    };
+    header = th_cat(header, th_s("Todo"));
+    if many && s.todo_open == false {
+        header = th_cat(header, th_cat(th_s(" ("),
+            th_cat(str_from_string(format("{}", remaining)),
+                th_s(" remaining)"))));
+    };
+    return header;
+}
+
+fn th_sb_todo(enabled: bool, width: i64, s: &ThSidebar,
+              out: &Vec<Str>) {
+    let count: i64 = len(s.todo_contents) as i64;
+    if count == 0 { return; };
+    th_push_str(out, th_sb_line(enabled, width, s,
+        th_sb_token(s, 0), true, th_sb_todo_header(s)));
+    if count > 2 && s.todo_open == false { return; };
+    let inner: i64 = width - 6;
+    if inner < 0 { inner = 0; };
+    let i: u64 = 0;
+    while i < len(s.todo_contents) {
+        let status: i64 = s.todo_status[i as usize];
+        let fg: ThColor = th_sb_token(s, 1);
+        if status == 1 { fg = th_sb_token(s, 11); };
+        let lines: Vec<Str> = th_sb_wrap(inner, s.todo_contents[i as usize]);
+        let j: u64 = 0;
+        while j < len(lines) {
+            let prefix: Str = th_s("    ");
+            if j == 0 {
+                prefix = th_cat(th_sb_todo_marker(status), th_s(" "));
+            };
+            th_push_str(out, th_sb_line(enabled, width, s, fg, false,
+                th_cat(prefix, lines[j as usize])));
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+}
+
+fn th_sb_onboarding(enabled: bool, width: i64, height: i64,
+                    s: &ThSidebar, out: &Vec<Str>) {
+    if s.onboarding == false || height < 22 { return; };
+    let inner: i64 = width - 10;
+    if inner < 0 { inner = 0; };
+    let bg: ThColor = th_sb_token(s, 4);
+    let base_bg: ThColor = th_sb_token(s, 3);
+    let blank: Str = th_style(enabled, false, th_color_transparent(),
+        true, base_bg, 0, th_s("  "));
+    let mid: i64 = width - 4;
+    if mid < 0 { mid = 0; };
+    blank = th_cat(blank, th_style(enabled, false,
+        th_color_transparent(), true, bg, 0, th_spaces(mid)));
+    blank = th_cat(blank, th_style(enabled, false,
+        th_color_transparent(), true, base_bg, 0, th_s("  ")));
+    th_push_str(out, blank);
+    let title: Str = th_s("Getting started");
+    let gap: i64 = inner - th_text_width(title) - 1;
+    if gap < 0 { gap = 0; };
+    let row: Str = th_style(enabled, false, th_color_transparent(),
+        true, base_bg, 0, th_s("  "));
+    row = th_cat(row, th_style(enabled, false, th_color_transparent(),
+        true, bg, 0, th_s("  ")));
+    row = th_cat(row, th_style(enabled, true, th_sb_token(s, 0),
+        true, bg, 0, th_s("⬖ ")));
+    row = th_cat(row, th_style(enabled, true, th_sb_token(s, 0),
+        true, bg, 1, title));
+    row = th_cat(row, th_style(enabled, false, th_color_transparent(),
+        true, bg, 0, th_spaces(gap)));
+    row = th_cat(row, th_style(enabled, true, th_sb_token(s, 1),
+        true, bg, 0, th_s("✕")));
+    row = th_cat(row, th_style(enabled, false, th_color_transparent(),
+        true, bg, 0, th_s("  ")));
+    row = th_cat(row, th_style(enabled, false, th_color_transparent(),
+        true, base_bg, 0, th_s("  ")));
+    th_push_str(out, row);
+    th_push_str(out, blank);
+    th_sb_onboard_body(enabled, width, inner, s, out,
+        th_s("OpenCode includes free models so you can start immediately."));
+    th_push_str(out, blank);
+    th_sb_onboard_body(enabled, width, inner, s, out,
+        th_s("Connect from 75+ providers to use other models, including Claude, GPT, Gemini etc"));
+    th_push_str(out, blank);
+    let connect_inner: i64 = inner - 8;
+    if connect_inner < 0 { connect_inner = 0; };
+    th_sb_onboard_line(enabled, width, inner, s, out,
+        th_sb_token(s, 0),
+        th_cat(th_pad(connect_inner, th_s("Connect provider")),
+            th_s("/connect")));
+    th_push_str(out, blank);
+}
+
+fn th_sb_onboard_line(enabled: bool, width: i64, inner: i64,
+                      s: &ThSidebar, out: &Vec<Str>, fg: ThColor,
+                      visible: Str) {
+    let bg: ThColor = th_sb_token(s, 4);
+    let base_bg: ThColor = th_sb_token(s, 3);
+    let text: Str = th_truncate(inner, visible);
+    let rest: i64 = inner - th_text_width(text);
+    if rest < 0 { rest = 0; };
+    let row: Str = th_style(enabled, false, th_color_transparent(),
+        true, base_bg, 0, th_s("  "));
+    row = th_cat(row, th_style(enabled, false, th_color_transparent(),
+        true, bg, 0, th_s("    ")));
+    row = th_cat(row, th_style(enabled, true, fg, true, bg, 0, text));
+    row = th_cat(row, th_style(enabled, false, th_color_transparent(),
+        true, bg, 0, th_spaces(rest)));
+    row = th_cat(row, th_style(enabled, false, th_color_transparent(),
+        true, bg, 0, th_s("  ")));
+    row = th_cat(row, th_style(enabled, false, th_color_transparent(),
+        true, base_bg, 0, th_s("  ")));
+    th_push_str(out, row);
+}
+
+fn th_sb_onboard_body(enabled: bool, width: i64, inner: i64,
+                      s: &ThSidebar, out: &Vec<Str>, text: Str) {
+    let lines: Vec<Str> = th_sb_wrap(inner, text);
+    let i: u64 = 0;
+    while i < len(lines) {
+        th_sb_onboard_line(enabled, width, inner, s, out,
+            th_sb_token(s, 1), lines[i as usize]);
+        i = i + 1;
+    }
+}
+
+// Content rows of the builtin sections, gap 1 between sections.
+fn th_sb_content_rows(enabled: bool, width: i64,
+                      s: &ThSidebar) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let started: bool = false;
+    let section: Vec<Str> = Vec::new();
+    th_sb_context(enabled, width, s, &section);
+    started = th_sb_join_section(enabled, width, s, &out, &section, started);
+    let section2: Vec<Str> = Vec::new();
+    th_sb_limit(enabled, width, s, &section2);
+    started = th_sb_join_section(enabled, width, s, &out, &section2, started);
+    let section3: Vec<Str> = Vec::new();
+    th_sb_mcp(enabled, width, s, &section3);
+    started = th_sb_join_section(enabled, width, s, &out, &section3, started);
+    let section4: Vec<Str> = Vec::new();
+    th_sb_todo(enabled, width, s, &section4);
+    started = th_sb_join_section(enabled, width, s, &out, &section4, started);
+    return out;
+}
+
+fn th_sb_join_section(enabled: bool, width: i64, s: &ThSidebar,
+                      out: &Vec<Str>, section: &Vec<Str>,
+                      started: bool) -> bool {
+    if len(section) == 0 { return started; };
+    if started { th_push_str(out, th_sb_blank(enabled, width, s)); };
+    let i: u64 = 0;
+    while i < len(section) {
+        th_push_str(out, section[i as usize]);
+        i = i + 1;
+    }
+    return true;
+}
+
+fn th_sb_clamp_scroll(body_height: i64, s: &ThSidebar) -> i64 {
+    let rows: Vec<Str> = th_sb_content_rows(s.color_enabled, 42, s);
+    let total: i64 = len(rows) as i64;
+    let body: i64 = body_height;
+    if body < 0 { body = 0; };
+    let cap: i64 = total - body;
+    if cap < 0 { cap = 0; };
+    let scroll: i64 = s.scroll;
+    if scroll > cap { scroll = cap; };
+    if scroll < 0 { scroll = 0; };
+    return scroll;
+}
+
+fn th_sb_scroll(body_height: i64, delta: i64, s: &ThSidebar) {
+    s.scroll = s.scroll + delta;
+    s.scroll = th_sb_clamp_scroll(body_height, s);
+}
+
+// Header fold toggles only when more than 2 rows; persistence
+// through storage stays with the entry assembly.
+fn th_sb_toggle_mcp(s: &ThSidebar) {
+    if len(s.mcp_names) > 2 { s.mcp_open = s.mcp_open == false; };
+}
+
+fn th_sb_toggle_todo(s: &ThSidebar) {
+    if len(s.todo_contents) > 2 { s.todo_open = s.todo_open == false; };
+}
+
+// Rows joined with newline for differential probes.
+fn th_sb_join_rows(rows: Vec<Str>) -> Str {
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < len(rows) {
+        if i > 0 { out = th_cat(out, th_s("\n")); };
+        out = th_cat(out, rows[i as usize]);
+        i = i + 1;
+    }
+    return out;
+}

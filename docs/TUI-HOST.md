@@ -327,3 +327,25 @@ decrease 1) and OSC 4/10/11 emission. The full token record
 entry/theme assembly. pty_smoke gained --script theme
 (ctrl+p, "theme", enter, down, enter) for orig
 capture/compare. Stdin read/select still a missing extern.
+
+Sidebar assembly landed meanwhile (pure, lib/tui_sidebar.ml):
+layout constants (width 42, compact 5/12, max 72, content
+44/64, panel split 108), tabs_fit_vertically and the tabs/pane
+width clamps, text_width/truncate/pad (ANSI CSI/OSC skipped or
+copied through with reset, th_cp_width subset; grapheme
+clustering stays caller side), word wrap with hard-split of
+overlong words, character wrap, group_thousands, money
+(Float.round cents; sidebar cost/limit stored as i64
+micro-units because f64 struct fields are outside the SLA
+subset), todo markers and MCP status labels, and the builtin
+sections exactly as rendered: Context (tokens/percent/cost
+gates), Limit (danger color), MCP (fold header with
+active/error counts, dot/name/label rows), Todo (fold header
+with remaining count, wrapped rows), the Getting-started
+onboarding card (height >= 22), content_rows with gap-1 blank
+between sections, scroll clamp, and mcp/todo fold toggles
+(only when more than 2 rows). Tab rail rendering, tab
+persistence (file IO) and fold persistence stay with the
+entry assembly. pty_smoke gained --script sidebar (ctrl+x b
+toggle, esc, ctrl+c) for orig capture/compare. Stdin
+read/select still a missing extern.
