@@ -3230,4 +3230,280 @@ let () =
     (qr_block "XYZ" [ "http://localhost:4096"; "https://tunnel.example" ])));
   line "rh.qr_block_cksum" (string_of_int (cks
     (qr_block "XYZ" [ "http://localhost:4096"; "https://tunnel.example" ])));
-  line "rh.qr_block_local" (esc (qr_block "XYZ" [ "http://localhost:4096" ]))
+  line "rh.qr_block_local" (esc (qr_block "XYZ" [ "http://localhost:4096" ]));
+  let auth_help_text = "\n\nDESCRIPTION\n  manage integrations and credentials\n\nUSAGE\n  opencode auth <subcommand> [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n\nSUBCOMMANDS\n  list      list integrations and credentials\n  login     connect an integration\n  logout    log out of a saved account\n  export    print stored credentials, including secrets, as JSON\n  import    import credentials exported by auth export\n  switch    switch the active account for an integration\n" in
+  let auth_list_help_text = "\n\nDESCRIPTION\n  list integrations and credentials\n\nUSAGE\n  opencode auth list [flags]\n\nFLAGS\n  --format choice    Output format (choices: default, json)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let auth_login_help_text = "\n\nDESCRIPTION\n  connect an integration\n\nUSAGE\n  opencode auth login [flags] [<target>]\n\nARGUMENTS\n  target string    Integration ID, name, or well-known provider URL (optional)\n\nFLAGS\n  --method string    Authentication method ID\n  --answer string    Provider form answer (key=value; repeat for multiple fields)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let auth_logout_help_text = "\n\nDESCRIPTION\n  log out of a saved account\n\nUSAGE\n  opencode auth logout [flags] [<target>] [<credential>]\n\nARGUMENTS\n  target string        Integration ID or name (optional)\n  credential string    Credential ID or label (opens an account picker when omitted) (optional)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let auth_export_help_text = "\n\nDESCRIPTION\n  print stored credentials, including secrets, as JSON\n\nUSAGE\n  opencode auth export [flags] [<target>]\n\nARGUMENTS\n  target string    Integration ID or name (exports every integration when omitted) (optional)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let auth_import_help_text = "\n\nDESCRIPTION\n  import credentials exported by auth export\n\nUSAGE\n  opencode auth import [flags] [<file>]\n\nARGUMENTS\n  file string    JSON file to import (reads stdin when omitted) (optional)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let auth_switch_help_text = "\n\nDESCRIPTION\n  switch the active account for an integration\n\nUSAGE\n  opencode auth switch [flags] [<target>] [<credential>]\n\nARGUMENTS\n  target string        Integration ID or name (optional)\n  credential string    Credential ID or label (opens an account picker when omitted) (optional)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let session_help_text = "\n\nDESCRIPTION\n  Manage sessions\n\nUSAGE\n  opencode session <subcommand> [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n\nSUBCOMMANDS\n  list      List top-level sessions in the current project, newest first\n  delete    Delete a session and its child sessions\n  export    Export session data as JSON\n  import    Import session data from a JSON file or URL\n" in
+  let session_list_help_text = "\n\nDESCRIPTION\n  List top-level sessions in the current project, newest first\n\nUSAGE\n  opencode session list [flags]\n\nFLAGS\n  --max-count, -n integer    Limit to N most recent sessions (default: 100)\n  --format choice            Output format (choices: table, json)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let session_delete_help_text = "\n\nDESCRIPTION\n  Delete a session and its child sessions\n\nUSAGE\n  opencode session delete [flags] <sessionID>\n\nARGUMENTS\n  sessionID string    Session ID to delete\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let session_export_help_text = "\n\nDESCRIPTION\n  Export session data as JSON\n\nUSAGE\n  opencode session export [flags] [<session>]\n\nARGUMENTS\n  session string    Session ID to export (optional)\n\nFLAGS\n  --sanitize    Redact sensitive transcript and file data\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let session_import_help_text = "\n\nDESCRIPTION\n  Import session data from a JSON file or URL\n\nUSAGE\n  opencode session import [flags] <file>\n\nARGUMENTS\n  file string    JSON file or URL to import\n\nFLAGS\n  --directory string    Directory in which to import the session\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+
+  let as_extras pos from =
+    List.filteri (fun i _ -> i >= from) pos in
+  let as_unexpected extras =
+    match extras with
+    | [ extra ] -> Printf.sprintf "Unexpected positional argument: %S" extra
+    | _ -> "Unexpected positional arguments: "
+           ^ String.concat ", " (List.map (Printf.sprintf "%S") extras) in
+  let as_hv args =
+    if fst (hv_scan true args) > 0 then "help"
+    else if fst (hv_scan false args) > 0 then "version" else "" in
+  let auth_list_classify args parse_ok parse_msg format_present
+      format_val positionals endpoint_kind endpoint_msg =
+    let hv = as_hv args in
+    if hv <> "" then hv
+    else if not parse_ok then
+      "parse-error:" ^ (if parse_msg = "Missing value for flag --format"
+        then "Missing value for flag --format. Expected: default | json"
+        else parse_msg)
+    else if format_present && format_val <> "default"
+            && format_val <> "json" then
+      Printf.sprintf
+        "format-error:Invalid value for flag --format: %S. Expected: \"default\" | \"json\""
+        format_val
+    else if positionals <> [] then
+      "positional-error:" ^ as_unexpected positionals
+    else if endpoint_kind = 2 then "endpoint-bare:" ^ endpoint_msg
+    else if endpoint_kind = 1 then "remote:/api/integration"
+    else "local" in
+  let auth_login_classify args parse_ok parse_msg positionals
+      interactive =
+    let hv = as_hv args in
+    if hv <> "" then hv
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if List.length positionals > 1 then
+      "positional-error:" ^ as_unexpected (as_extras positionals 1)
+    else if positionals = [] && not interactive then
+      "auth-fail:Pass an integration ID or name when running without an interactive terminal"
+    else "execute" in
+  let auth_account_classify args parse_ok parse_msg positionals
+      interactive =
+    let hv = as_hv args in
+    if hv <> "" then hv
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if List.length positionals > 2 then
+      "positional-error:" ^ as_unexpected (as_extras positionals 2)
+    else if not interactive && positionals = [] then
+      "auth-fail:Pass an integration ID or name when running without an interactive terminal"
+    else if not interactive && List.length positionals = 1 then
+      "auth-fail:Pass a credential ID or label when running without an interactive terminal"
+    else "execute" in
+  let auth_export_classify args parse_ok parse_msg positionals =
+    let hv = as_hv args in
+    if hv <> "" then hv
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if List.length positionals > 1 then
+      "positional-error:" ^ as_unexpected (as_extras positionals 1)
+    else "execute" in
+  let auth_import_classify args parse_ok parse_msg positionals
+      stdin_tty =
+    let hv = as_hv args in
+    if hv <> "" then hv
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if List.length positionals > 1 then
+      "positional-error:" ^ as_unexpected (as_extras positionals 1)
+    else if positionals = [] && stdin_tty then
+      "bare-error:Pipe auth export output into stdin or pass a file to import"
+    else if positionals = [] then "execute-stdin"
+    else "execute-file" in
+  let auth_fail_text message =
+    "│\n" ^ clack_log "■" message false ^ "│\n└  Failed\n\n" in
+  let ses_valid id =
+    String.length id >= 3 && String.sub id 0 3 = "ses" in
+  let session_list_classify args parse_ok parse_msg format_present
+      format_val max_ok max_msg positionals endpoint_kind
+      endpoint_msg =
+    let hv = as_hv args in
+    if hv <> "" then hv
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if format_present && format_val <> "table"
+            && format_val <> "json" then
+      Printf.sprintf
+        "format-error:Invalid value for flag --format: %S. Expected: \"table\" | \"json\""
+        format_val
+    else if not max_ok then "int-error:" ^ max_msg
+    else if positionals <> [] then
+      "positional-error:" ^ as_unexpected positionals
+    else if endpoint_kind = 2 then "endpoint-bare:" ^ endpoint_msg
+    else if endpoint_kind = 1 then "remote"
+    else "local" in
+  let session_delete_remote code session_id =
+    if code >= 200 && code < 300 then
+      "deleted:Session " ^ session_id ^ " deleted\n"
+    else if code = 404 then "bare-error:Session not found: " ^ session_id
+    else if code >= 0 then Printf.sprintf "bare-error:HTTP %d" code
+    else "bare-error:Could not reach server" in
+  let session_delete_classify args parse_ok parse_msg positionals
+      endpoint_kind endpoint_msg =
+    let hv = as_hv args in
+    if hv <> "" then hv
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if List.length positionals > 1 then
+      "positional-error:" ^ as_unexpected (as_extras positionals 1)
+    else if positionals = [] then
+      "positional-error:Missing required argument: sessionID"
+    else if List.hd positionals = "" then
+      "bare-error:UnsupportedContentType"
+    else if not (ses_valid (List.hd positionals)) then
+      "bare-error:Expected a string starting with \"ses\"\n  at [\"sessionID\"]"
+    else if endpoint_kind = 2 then "endpoint-bare:" ^ endpoint_msg
+    else if endpoint_kind = 1 then
+      "remote:DELETE /api/session/" ^ List.hd positionals
+    else "local" in
+  let session_export_path session_id sanitize =
+    "/api/experimental/session/" ^ session_id ^ "/export"
+    ^ (if sanitize then "?sanitize=true" else "") in
+  let session_export_classify args parse_ok parse_msg positionals
+      sanitize stdin_tty stderr_tty endpoint_kind endpoint_msg =
+    let hv = as_hv args in
+    if hv <> "" then hv
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if List.length positionals > 1 then
+      "positional-error:" ^ as_unexpected (as_extras positionals 1)
+    else if List.length positionals = 1 then
+      if not (ses_valid (List.hd positionals)) then
+        "bare-error:Expected a string starting with \"ses\"\n  at [\"sessionID\"]"
+      else if endpoint_kind = 2 then "endpoint-bare:" ^ endpoint_msg
+      else if endpoint_kind = 1 then
+        "remote:" ^ session_export_path (List.hd positionals) sanitize
+      else "local"
+    else if not stdin_tty || not stderr_tty then
+      if endpoint_kind = 2 then "endpoint-bare:" ^ endpoint_msg
+      else "bare-error:Pass a session ID when running without an interactive terminal"
+    else if endpoint_kind = 2 then "endpoint-bare:" ^ endpoint_msg
+    else "picker" in
+  let export_picker_match filter id title =
+    filter = ""
+    || (let hay = String.lowercase_ascii (title ^ " " ^ id) in
+        let needle = String.lowercase_ascii filter in
+        let rec go i =
+          i + String.length needle <= String.length hay
+          && (String.sub hay i (String.length needle) = needle
+              || go (i + 1)) in
+        go 0) in
+  let export_picker_row selected title updated_text id =
+    if not selected then "│  ○ " ^ title
+    else
+      let short =
+        if String.length id > 8 then
+          String.sub id (String.length id - 8) 8
+        else id in
+      Printf.sprintf "│  ● %s (%s - %s)" title updated_text short in
+  let session_import_is_url file =
+    String.length file > 7
+    && (String.sub file 0 7 = "http://"
+        || (String.length file >= 8
+            && String.sub file 0 8 = "https://")) in
+  let session_import_classify args parse_ok parse_msg positionals
+      is_dir fetch_kind fetch_msg =
+    let hv = as_hv args in
+    if hv <> "" then hv
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if List.length positionals > 1 then
+      "positional-error:" ^ as_unexpected (as_extras positionals 1)
+    else if positionals = [] then
+      "positional-error:Missing required argument: file"
+    else if session_import_is_url (List.hd positionals) then
+      if fetch_kind = 1 then "execute"
+      else if fetch_kind = 2 then
+        "handler-fail:Failed to read session data: Failed to fetch session data: "
+        ^ fetch_msg
+      else "handler-fail:Failed to read session data: " ^ fetch_msg
+    else if is_dir then
+      "handler-fail:Failed to read session data: Directories cannot be read like files"
+    else "execute" in
+  line "as.help_auth_len" (string_of_int (String.length auth_help_text));
+  line "as.help_auth_cksum" (string_of_int (cks auth_help_text));
+  line "as.help_auth_list_len" (string_of_int (String.length auth_list_help_text));
+  line "as.help_auth_list_cksum" (string_of_int (cks auth_list_help_text));
+  line "as.help_auth_login_len" (string_of_int (String.length auth_login_help_text));
+  line "as.help_auth_login_cksum" (string_of_int (cks auth_login_help_text));
+  line "as.help_auth_logout_len" (string_of_int (String.length auth_logout_help_text));
+  line "as.help_auth_logout_cksum" (string_of_int (cks auth_logout_help_text));
+  line "as.help_auth_export_len" (string_of_int (String.length auth_export_help_text));
+  line "as.help_auth_export_cksum" (string_of_int (cks auth_export_help_text));
+  line "as.help_auth_import_len" (string_of_int (String.length auth_import_help_text));
+  line "as.help_auth_import_cksum" (string_of_int (cks auth_import_help_text));
+  line "as.help_auth_switch_len" (string_of_int (String.length auth_switch_help_text));
+  line "as.help_auth_switch_cksum" (string_of_int (cks auth_switch_help_text));
+  line "as.help_session_len" (string_of_int (String.length session_help_text));
+  line "as.help_session_cksum" (string_of_int (cks session_help_text));
+  line "as.help_session_list_len" (string_of_int (String.length session_list_help_text));
+  line "as.help_session_list_cksum" (string_of_int (cks session_list_help_text));
+  line "as.help_session_delete_len" (string_of_int (String.length session_delete_help_text));
+  line "as.help_session_delete_cksum" (string_of_int (cks session_delete_help_text));
+  line "as.help_session_export_len" (string_of_int (String.length session_export_help_text));
+  line "as.help_session_export_cksum" (string_of_int (cks session_export_help_text));
+  line "as.help_session_import_len" (string_of_int (String.length session_import_help_text));
+  line "as.help_session_import_cksum" (string_of_int (cks session_import_help_text));
+  line "as.al_help" (auth_list_classify [ "--help" ] false "p" true "x" [ "y" ] 2 "e");
+  line "as.al_version" (auth_list_classify [ "-v" ] true "" false "" [] 0 "");
+  line "as.al_parse_missing_format" (auth_list_classify [] false "Missing value for flag --format" false "" [] 0 "");
+  line "as.al_parse_other" (auth_list_classify [] false "Unknown flag --bogus" false "" [] 0 "");
+  line "as.al_format_bad" (auth_list_classify [] true "" true "yaml" [ "y" ] 0 "");
+  line "as.al_positional" (auth_list_classify [] true "" true "json" [ "y" ] 1 "");
+  line "as.al_endpoint_bare" (auth_list_classify [] true "" false "" [] 2 "bad url");
+  line "as.al_remote" (auth_list_classify [] true "" true "default" [] 1 "");
+  line "as.al_local" (auth_list_classify [] true "" false "" [] 0 "");
+  line "as.login_no_target_pipe" (auth_login_classify [] true "" [] false);
+  line "as.login_no_target_tty" (auth_login_classify [] true "" [] true);
+  line "as.login_target_pipe" (auth_login_classify [] true "" [ "openai" ] false);
+  line "as.login_extra" (auth_login_classify [] true "" [ "a"; "b"; "c" ] true);
+  line "as.login_parse" (auth_login_classify [] false "Missing value for flag --method" [] false);
+  line "as.acct_none_pipe" (auth_account_classify [] true "" [] false);
+  line "as.acct_one_pipe" (auth_account_classify [] true "" [ "openai" ] false);
+  line "as.acct_two_pipe" (auth_account_classify [] true "" [ "openai"; "cred1" ] false);
+  line "as.acct_none_tty" (auth_account_classify [] true "" [] true);
+  line "as.acct_extra" (auth_account_classify [] true "" [ "a"; "b"; "c"; "d" ] true);
+  line "as.export_ok" (auth_export_classify [] true "" [ "openai" ]);
+  line "as.export_extra" (auth_export_classify [] true "" [ "openai"; "cred1" ]);
+  line "as.import_tty_no_file" (auth_import_classify [] true "" [] true);
+  line "as.import_stdin" (auth_import_classify [] true "" [] false);
+  line "as.import_file" (auth_import_classify [] true "" [ "creds.json" ] true);
+  line "as.import_read_error" (esc ("ENOENT: no such file or directory, open 'creds.json'"));
+  line "as.auth_fail" (esc (auth_fail_text "boom\nsecond"));
+  line "as.sl_format_bad" (session_list_classify [] true "" true "yaml" false "n" [ "y" ] 0 "");
+  line "as.sl_max_bad" (session_list_classify [] true "" true "json" false "Invalid value for flag --max-count" [] 0 "");
+  line "as.sl_positional" (session_list_classify [] true "" false "" true "" [ "y" ] 1 "");
+  line "as.sl_remote" (session_list_classify [] true "" true "table" true "" [] 1 "");
+  line "as.sl_local" (session_list_classify [] true "" false "" true "" [] 0 "");
+  line "as.sl_limit_default" (string_of_int 100);
+  line "as.sl_limit_given" (string_of_int 5);
+  line "as.sd_missing" (session_delete_classify [] true "" [] 0 "");
+  line "as.sd_empty" (esc (session_delete_classify [] true "" [ "" ] 0 ""));
+  line "as.sd_bad_prefix" (esc (session_delete_classify [] true "" [ "xyz123" ] 0 ""));
+  line "as.sd_short" (esc (session_delete_classify [] true "" [ "se" ] 0 ""));
+  line "as.sd_remote" (session_delete_classify [] true "" [ "ses_abc" ] 1 "");
+  line "as.sd_local" (session_delete_classify [] true "" [ "ses_abc" ] 0 "");
+  line "as.sd_extra" (session_delete_classify [] true "" [ "ses_a"; "ses_b" ] 0 "");
+  line "as.sd_remote_ok" (esc (session_delete_remote 204 "ses_abc"));
+  line "as.sd_remote_404" (session_delete_remote 404 "ses_abc");
+  line "as.sd_remote_500" (session_delete_remote 500 "ses_abc");
+  line "as.sd_remote_down" (session_delete_remote (-1) "ses_abc");
+  line "as.se_bad_prefix" (esc (session_export_classify [] true "" [ "xyz" ] false true true 0 ""));
+  line "as.se_remote_sanitize" (session_export_classify [] true "" [ "ses_abc" ] true false false 1 "");
+  line "as.se_local" (session_export_classify [] true "" [ "ses_abc" ] false false false 0 "");
+  line "as.se_no_id_pipe" (session_export_classify [] true "" [] false false true 0 "");
+  line "as.se_no_id_pipe_endpoint_err" (session_export_classify [] true "" [] false false false 2 "bad url");
+  line "as.se_picker" (session_export_classify [] true "" [] false true true 0 "");
+  line "as.se_picker_endpoint_err" (session_export_classify [] true "" [] true true true 2 "bad url");
+  line "as.picker_match_title" (if export_picker_match "fix" "ses_123" "Fix the Bug" then "yes" else "no");
+  line "as.picker_match_id" (if export_picker_match "SES_9" "ses_999" "Other" then "yes" else "no");
+  line "as.picker_match_none" (if export_picker_match "zzz" "ses_123" "Fix" then "yes" else "no");
+  line "as.picker_match_empty" (if export_picker_match "" "ses_123" "Fix" then "yes" else "no");
+  line "as.picker_row_sel" (esc (export_picker_row true "Fix the Bug" "2h ago" "ses_0123456789"));
+  line "as.picker_row_unsel" (esc (export_picker_row false "Fix the Bug" "2h ago" "ses_0123456789"));
+  line "as.si_missing" (session_import_classify [] true "" [] false 0 "");
+  line "as.si_url_ok" (session_import_classify [] true "" [ "https://x.example/s.json" ] false 1 "");
+  line "as.si_url_http" (session_import_classify [] true "" [ "http://x.example/s.json" ] false 2 "Not Found");
+  line "as.si_url_down" (session_import_classify [] true "" [ "https://x.example/s.json" ] false 3 "curl failed");
+  line "as.si_dir" (session_import_classify [] true "" [ "somedir" ] true 0 "");
+  line "as.si_file" (session_import_classify [] true "" [ "s.json" ] false 0 "");
+  line "as.si_short_http" (session_import_classify [] true "" [ "http://" ] true 0 "");
+  line "as.si_read_error" (esc "Failed to read session data: ENOENT: no such file or directory, open 's.json'");

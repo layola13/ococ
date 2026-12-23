@@ -12197,3 +12197,974 @@ fn th_pair_qr_block(code: Str, urls: Vec<Str>) -> Str {
     }
     return th_cat(out, th_s("\n"));
 }
+// auth/session dispatch bodies (lib/cli.ml auth_*_command /
+// session_*_command + export picker pure half). Parse,
+// endpoint, store and HTTP payloads injected; help texts
+// verbatim with server global flags spliced as in source.
+
+fn th_auth_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  manage integrations and credentials"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode auth <subcommand> [flags]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("SUBCOMMANDS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  list      list integrations and credentials"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  login     connect an integration"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  logout    log out of a saved account"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  export    print stored credentials, including secrets, as JSON"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  import    import credentials exported by auth export"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  switch    switch the active account for an integration"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_auth_list_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  list integrations and credentials"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode auth list [flags]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --format choice    Output format (choices: default, json)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_auth_login_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  connect an integration"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode auth login [flags] [<target>]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  target string    Integration ID, name, or well-known provider URL (optional)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --method string    Authentication method ID"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --answer string    Provider form answer (key=value; repeat for multiple fields)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_auth_logout_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  log out of a saved account"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode auth logout [flags] [<target>] [<credential>]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  target string        Integration ID or name (optional)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  credential string    Credential ID or label (opens an account picker when omitted) (optional)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_auth_export_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  print stored credentials, including secrets, as JSON"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode auth export [flags] [<target>]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  target string    Integration ID or name (exports every integration when omitted) (optional)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_auth_import_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  import credentials exported by auth export"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode auth import [flags] [<file>]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  file string    JSON file to import (reads stdin when omitted) (optional)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_auth_switch_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  switch the active account for an integration"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode auth switch [flags] [<target>] [<credential>]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  target string        Integration ID or name (optional)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  credential string    Credential ID or label (opens an account picker when omitted) (optional)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_session_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Manage sessions"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode session <subcommand> [flags]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("SUBCOMMANDS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  list      List top-level sessions in the current project, newest first"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  delete    Delete a session and its child sessions"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  export    Export session data as JSON"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  import    Import session data from a JSON file or URL"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_session_list_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  List top-level sessions in the current project, newest first"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode session list [flags]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --max-count, -n integer    Limit to N most recent sessions (default: 100)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --format choice            Output format (choices: table, json)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_session_delete_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Delete a session and its child sessions"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode session delete [flags] <sessionID>"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  sessionID string    Session ID to delete"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_session_export_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Export session data as JSON"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode session export [flags] [<session>]"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  session string    Session ID to export (optional)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --sanitize    Redact sensitive transcript and file data"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_session_import_help_text() -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("DESCRIPTION"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  Import session data from a JSON file or URL"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("USAGE"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  opencode session import [flags] <file>"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("ARGUMENTS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  file string    JSON file or URL to import"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --directory string    Directory in which to import the session"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("GLOBAL FLAGS"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --help, -h                                                          Show help information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --version, -v                                                       Show version information"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --wizard                                                            Start wizard mode for a command"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --print-logs                                                        Print logs to stderr (server logs require --standalone)"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --standalone                                                        Run with a private server instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s("  --server string                                                     Connect to a server URL instead of the background service"));
+    out = th_cat(out, th_s("\n"));
+    out = th_cat(out, th_s(""));
+    return out;
+}
+
+fn th_as_extras(pos: Vec<Str>, from: u64) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = from;
+    while i < len(pos) {
+        th_push_str(&out, pos[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn th_as_hv(args: Vec<Str>) -> Str {
+    if th_hv_scan(args, true).valid > 0 { return th_s("help"); };
+    if th_hv_scan(args, false).valid > 0 { return th_s("version"); };
+    return th_s("");
+}
+
+fn th_auth_list_classify(args: Vec<Str>, parse_ok: bool,
+                         parse_msg: Str, format_present: bool,
+                         format_val: Str, positionals: Vec<Str>,
+                         endpoint_kind: i64,
+                         endpoint_msg: Str) -> Str {
+    let hv: Str = th_as_hv(args);
+    if hv.len > 0 { return hv; };
+    if parse_ok == false {
+        let msg: Str = parse_msg;
+        if th_eq(msg, th_s("Missing value for flag --format")) {
+            msg = th_s("Missing value for flag --format. Expected: default | json");
+        };
+        return th_cat(th_s("parse-error:"), msg);
+    };
+    if format_present && th_eq(format_val, th_s("default")) == false
+        && th_eq(format_val, th_s("json")) == false {
+        return th_cat(th_s("format-error:Invalid value for flag --format: \""),
+            th_cat(format_val,
+            th_s("\". Expected: \"default\" | \"json\"")));
+    };
+    if len(positionals) > 0 {
+        return th_cat(th_s("positional-error:"),
+                      th_unexpected_positionals(positionals));
+    };
+    if endpoint_kind == 2 {
+        return th_cat(th_s("endpoint-bare:"), endpoint_msg);
+    };
+    if endpoint_kind == 1 { return th_s("remote:/api/integration"); };
+    return th_s("local");
+}
+
+fn th_auth_login_classify(args: Vec<Str>, parse_ok: bool,
+                          parse_msg: Str, positionals: Vec<Str>,
+                          interactive: bool) -> Str {
+    let hv: Str = th_as_hv(args);
+    if hv.len > 0 { return hv; };
+    if parse_ok == false {
+        return th_cat(th_s("parse-error:"), parse_msg);
+    };
+    if len(positionals) > 1 {
+        return th_cat(th_s("positional-error:"),
+            th_unexpected_positionals(th_as_extras(positionals, 1)));
+    };
+    if len(positionals) == 0 && interactive == false {
+        return th_s("auth-fail:Pass an integration ID or name when running without an interactive terminal");
+    };
+    return th_s("execute");
+}
+
+// logout/switch: picker runs inside execute on a TTY; the
+// non-interactive omissions fail before context load.
+fn th_auth_account_classify(args: Vec<Str>, parse_ok: bool,
+                            parse_msg: Str, positionals: Vec<Str>,
+                            interactive: bool) -> Str {
+    let hv: Str = th_as_hv(args);
+    if hv.len > 0 { return hv; };
+    if parse_ok == false {
+        return th_cat(th_s("parse-error:"), parse_msg);
+    };
+    if len(positionals) > 2 {
+        return th_cat(th_s("positional-error:"),
+            th_unexpected_positionals(th_as_extras(positionals, 2)));
+    };
+    if interactive == false && len(positionals) == 0 {
+        return th_s("auth-fail:Pass an integration ID or name when running without an interactive terminal");
+    };
+    if interactive == false && len(positionals) == 1 {
+        return th_s("auth-fail:Pass a credential ID or label when running without an interactive terminal");
+    };
+    return th_s("execute");
+}
+
+fn th_auth_export_classify(args: Vec<Str>, parse_ok: bool,
+                           parse_msg: Str,
+                           positionals: Vec<Str>) -> Str {
+    let hv: Str = th_as_hv(args);
+    if hv.len > 0 { return hv; };
+    if parse_ok == false {
+        return th_cat(th_s("parse-error:"), parse_msg);
+    };
+    if len(positionals) > 1 {
+        return th_cat(th_s("positional-error:"),
+            th_unexpected_positionals(th_as_extras(positionals, 1)));
+    };
+    return th_s("execute");
+}
+
+fn th_auth_import_classify(args: Vec<Str>, parse_ok: bool,
+                           parse_msg: Str, positionals: Vec<Str>,
+                           stdin_tty: bool) -> Str {
+    let hv: Str = th_as_hv(args);
+    if hv.len > 0 { return hv; };
+    if parse_ok == false {
+        return th_cat(th_s("parse-error:"), parse_msg);
+    };
+    if len(positionals) > 1 {
+        return th_cat(th_s("positional-error:"),
+            th_unexpected_positionals(th_as_extras(positionals, 1)));
+    };
+    if len(positionals) == 0 && stdin_tty {
+        return th_s("bare-error:Pipe auth export output into stdin or pass a file to import");
+    };
+    if len(positionals) == 0 { return th_s("execute-stdin"); };
+    return th_s("execute-file");
+}
+
+fn th_auth_import_read_error(path: Str) -> Str {
+    return th_cat(th_s("ENOENT: no such file or directory, open '"),
+                  th_cat(path, th_s("'")));
+}
+
+// auth_fail rendering: rail, clack error lines, Failed outro.
+fn th_auth_fail_text(message: Str) -> Str {
+    return th_cat(th_s("│\n"),
+        th_cat(th_clack_log(th_s("■"), message, false),
+               th_s("│\n└  Failed\n\n")));
+}
+
+fn th_ses_valid(id: Str) -> bool {
+    if id.len < 3 { return false; };
+    return th_eq(str_sub(id, 0, 3), th_s("ses"));
+}
+
+fn th_session_list_classify(args: Vec<Str>, parse_ok: bool,
+                            parse_msg: Str, format_present: bool,
+                            format_val: Str, max_ok: bool,
+                            max_msg: Str, positionals: Vec<Str>,
+                            endpoint_kind: i64,
+                            endpoint_msg: Str) -> Str {
+    let hv: Str = th_as_hv(args);
+    if hv.len > 0 { return hv; };
+    if parse_ok == false {
+        return th_cat(th_s("parse-error:"), parse_msg);
+    };
+    if format_present && th_eq(format_val, th_s("table")) == false
+        && th_eq(format_val, th_s("json")) == false {
+        return th_cat(th_s("format-error:Invalid value for flag --format: \""),
+            th_cat(format_val,
+            th_s("\". Expected: \"table\" | \"json\"")));
+    };
+    if max_ok == false {
+        return th_cat(th_s("int-error:"), max_msg);
+    };
+    if len(positionals) > 0 {
+        return th_cat(th_s("positional-error:"),
+                      th_unexpected_positionals(positionals));
+    };
+    if endpoint_kind == 2 {
+        return th_cat(th_s("endpoint-bare:"), endpoint_msg);
+    };
+    if endpoint_kind == 1 { return th_s("remote"); };
+    return th_s("local");
+}
+
+fn th_session_list_limit(max_present: bool, max_count: i64) -> i64 {
+    if max_present { return max_count; };
+    return 100;
+}
+
+// remote delete outcome: code -1 = unreachable.
+fn th_session_delete_remote(code: i64, session_id: Str) -> Str {
+    if code >= 200 && code < 300 {
+        return th_cat(th_s("deleted:Session "),
+                      th_cat(session_id, th_s(" deleted\n")));
+    };
+    if code == 404 {
+        return th_cat(th_s("bare-error:Session not found: "), session_id);
+    };
+    if code >= 0 {
+        return th_cat(th_s("bare-error:HTTP "),
+                      str_from_string(format("{}", code)));
+    };
+    return th_s("bare-error:Could not reach server");
+}
+
+fn th_session_delete_classify(args: Vec<Str>, parse_ok: bool,
+                              parse_msg: Str, positionals: Vec<Str>,
+                              endpoint_kind: i64,
+                              endpoint_msg: Str) -> Str {
+    let hv: Str = th_as_hv(args);
+    if hv.len > 0 { return hv; };
+    if parse_ok == false {
+        return th_cat(th_s("parse-error:"), parse_msg);
+    };
+    if len(positionals) > 1 {
+        return th_cat(th_s("positional-error:"),
+            th_unexpected_positionals(th_as_extras(positionals, 1)));
+    };
+    if len(positionals) == 0 {
+        return th_s("positional-error:Missing required argument: sessionID");
+    };
+    if positionals[0].len == 0 {
+        return th_s("bare-error:UnsupportedContentType");
+    };
+    if th_ses_valid(positionals[0]) == false {
+        return th_s("bare-error:Expected a string starting with \"ses\"\n  at [\"sessionID\"]");
+    };
+    if endpoint_kind == 2 {
+        return th_cat(th_s("endpoint-bare:"), endpoint_msg);
+    };
+    if endpoint_kind == 1 {
+        return th_cat(th_s("remote:DELETE /api/session/"),
+                      positionals[0]);
+    };
+    return th_s("local");
+}
+
+fn th_session_export_path(session_id: Str, sanitize: bool) -> Str {
+    let out: Str = th_cat(th_s("/api/experimental/session/"),
+                          th_cat(session_id, th_s("/export")));
+    if sanitize { out = th_cat(out, th_s("?sanitize=true")); };
+    return out;
+}
+
+fn th_session_export_classify(args: Vec<Str>, parse_ok: bool,
+                              parse_msg: Str, positionals: Vec<Str>,
+                              sanitize: bool, stdin_tty: bool,
+                              stderr_tty: bool, endpoint_kind: i64,
+                              endpoint_msg: Str) -> Str {
+    let hv: Str = th_as_hv(args);
+    if hv.len > 0 { return hv; };
+    if parse_ok == false {
+        return th_cat(th_s("parse-error:"), parse_msg);
+    };
+    if len(positionals) > 1 {
+        return th_cat(th_s("positional-error:"),
+            th_unexpected_positionals(th_as_extras(positionals, 1)));
+    };
+    if len(positionals) == 1 {
+        if th_ses_valid(positionals[0]) == false {
+            return th_s("bare-error:Expected a string starting with \"ses\"\n  at [\"sessionID\"]");
+        };
+        if endpoint_kind == 2 {
+            return th_cat(th_s("endpoint-bare:"), endpoint_msg);
+        };
+        if endpoint_kind == 1 {
+            return th_cat(th_s("remote:"),
+                th_session_export_path(positionals[0], sanitize));
+        };
+        return th_s("local");
+    };
+    if stdin_tty == false || stderr_tty == false {
+        if endpoint_kind == 2 {
+            return th_cat(th_s("endpoint-bare:"), endpoint_msg);
+        };
+        return th_s("bare-error:Pass a session ID when running without an interactive terminal");
+    };
+    if endpoint_kind == 2 {
+        return th_cat(th_s("endpoint-bare:"), endpoint_msg);
+    };
+    return th_s("picker");
+}
+
+// export picker filter: case-insensitive substring of title+id.
+fn th_export_picker_match(filter: Str, id: Str, title: Str) -> bool {
+    if filter.len == 0 { return true; };
+    let hay: Str = th_lower_ascii(th_cat(title, th_cat(th_s(" "), id)));
+    return th_contains(hay, th_lower_ascii(filter));
+}
+
+fn th_export_picker_row(selected: bool, title: Str,
+                        updated_text: Str, id: Str) -> Str {
+    if selected == false {
+        return th_cat(th_s("│  ○ "), title);
+    };
+    let short: Str = id;
+    if id.len > 8 { short = str_sub(id, id.len - 8, 8); };
+    return th_cat(th_s("│  ● "),
+        th_cat(title, th_cat(th_s(" ("),
+            th_cat(updated_text, th_cat(th_s(" - "),
+                th_cat(short, th_s(")")))))));
+}
+
+fn th_session_import_is_url(file: Str) -> bool {
+    if file.len <= 7 { return false; };
+    if th_eq(str_sub(file, 0, 7), th_s("http://")) { return true; };
+    if file.len >= 8
+        && th_eq(str_sub(file, 0, 8), th_s("https://")) {
+        return true;
+    };
+    return false;
+}
+
+// fetch_kind: 0 n/a, 1 ok 2xx, 2 http status, 3 transport error.
+fn th_session_import_classify(args: Vec<Str>, parse_ok: bool,
+                              parse_msg: Str, positionals: Vec<Str>,
+                              is_dir: bool, fetch_kind: i64,
+                              fetch_msg: Str) -> Str {
+    let hv: Str = th_as_hv(args);
+    if hv.len > 0 { return hv; };
+    if parse_ok == false {
+        return th_cat(th_s("parse-error:"), parse_msg);
+    };
+    if len(positionals) > 1 {
+        return th_cat(th_s("positional-error:"),
+            th_unexpected_positionals(th_as_extras(positionals, 1)));
+    };
+    if len(positionals) == 0 {
+        return th_s("positional-error:Missing required argument: file");
+    };
+    if th_session_import_is_url(positionals[0]) {
+        if fetch_kind == 1 { return th_s("execute"); };
+        if fetch_kind == 2 {
+            return th_cat(th_s("handler-fail:Failed to read session data: Failed to fetch session data: "),
+                          fetch_msg);
+        };
+        return th_cat(th_s("handler-fail:Failed to read session data: "),
+                      fetch_msg);
+    };
+    if is_dir {
+        return th_s("handler-fail:Failed to read session data: Directories cannot be read like files");
+    };
+    return th_s("execute");
+}
+
+fn th_session_import_read_error(path: Str) -> Str {
+    return th_cat(
+        th_s("Failed to read session data: ENOENT: no such file or directory, open '"),
+        th_cat(path, th_s("'")));
+}

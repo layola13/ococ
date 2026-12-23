@@ -760,3 +760,25 @@ existing qr crate; oracle embeds lib/qr.ml mechanically.
 Process spawn, file removal, socket reads and sleeps stay
 effect-side. Pty --script removalhttp preset added. Mini
 Kit untouched; AJ2 not executed; nothing added to 25027.
+
+Auth/session dispatch bodies landed (TUI30): auth and session
+parent plus list/login/logout/export/import/switch and
+list/delete/export/import help texts verbatim (server global
+flags spliced as in lib/cli.ml, oracle len+checksum), and the
+classify order/wording of each command body -- auth list
+format choice with the missing-format rewrite before
+positional require and endpoint bare/remote/local; login and
+logout/switch non-interactive omission auth-fail wording
+before context load (picker inside execute); export/import
+positional extras and the stdin-tty no-input error; session
+list format-before-max-count error order and limit default
+100; session delete missing/empty UnsupportedContentType/ses
+schema wording and remote outcome (deleted/404/HTTP/
+unreachable); session export ses schema, sanitize remote
+path, non-interactive no-id error with endpoint resolving
+first, picker gate plus picker filter/row rendering; session
+import missing file, URL detection, fetch/directory
+handler-fail wording and ENOENT read error. Parse, endpoint,
+store, HTTP and credential payloads stay injected/assigned
+faces. Pty --script authsession preset added. Mini Kit
+untouched; AJ2 not executed; nothing added to 25027.
