@@ -575,3 +575,22 @@
   Oracle run1/run2 1 clog flake line; whole+
   object 0 diff vs run2 (24117 lines, fn peak
   4976), manual oracle legs, chunked assembly.
+- AE12-S30 serve-shell: 24 cases (probed
+  first, ae12-evidence-s30/ incl. side
+  effects): serve-service-stdio/port-neg/
+  port-big/port-huge/cors-empty/cors-mixed-
+  empty/positional/validate-before-positional/
+  port-before-positional/stdio-eof/stdio-host/
+  stdio-cors/stdio-password-env/stdio-ipv6/
+  stdio-wildcard/bad-hostname/bad-hostname-
+  name/pty-handoff-bad/config-defect/badjson-
+  config/service-config-bad/service-config-
+  shape/service-empty-password/stdio-stdin-
+  data. Disclosed: long-running listen/HTTP/
+  SSE, random password, incumbent/registration,
+  port-in-use, signals, CORS requests, seeded
+  success merge unmodeled (POSTPARSE);
+  ephemeral bound port normalized $PORT both
+  sides. Oracle normalize fix post-legs (2
+  lines corrected equivalently, rebuild OK);
+  whole+object 0 diff (24727 lines, fn 4976).

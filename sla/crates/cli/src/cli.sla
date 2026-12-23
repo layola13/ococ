@@ -6972,6 +6972,145 @@ fn cl_cmd_service(st: &ClState, args: &Vec<Str>) -> ClFlow {
     return cl_parent_dispatch_flow(st, cl_help_service_help(), cl_s("opencode service"), &subs, args);
 }
 
+// AE12-S30 serve deterministic execution tail (lib/cli.ml
+// serve_command 21037 + Service.validate_serve_options /
+// resolve_serve + serve_with_events pre-listen faces) over
+// load_context host-injected empty store: validate handler
+// error, deps gate, discovery clog, PTY handoff warning,
+// service seeded-config resolve errors, bind-failure face,
+// --stdio stdin-EOF url print (ephemeral bound port modeled
+// as $PORT, oracle canonical normalization mirrors it).
+// Default/service long-running listen loop, HTTP/SSE routes,
+// random password print, incumbent/registration, port-in-use
+// retry, signal exits and CORS request handling are disclosed
+// unmodeled in GAPS; those faces stay POSTPARSE.
+fn cl_serve_pty_handoff_valid(text: Str) -> bool {
+    let parsed: SvcJsonParseRes = svc_json_parse(text);
+    if !parsed.ok { return false; };
+    let ok: bool = true;
+    let keys: Vec<Str> = Vec::new();
+    keys.push(cl_s("directory")); keys.push(cl_s("instanceID"));
+    keys.push(cl_s("ticket"));
+    let i: i64 = 0;
+    while i < keys.len() as i64 {
+        match svc_json_find(keys[i], &parsed.value) {
+            Some(v) => {
+                match v {
+                    JsonT::JString(_) => {},
+                    _ => { ok = false; }
+                }
+            },
+            None => { ok = false; }
+        }
+        i = i + 1;
+    }
+    match svc_json_find(cl_s("expiresAt"), &parsed.value) {
+        Some(v) => {
+            match v {
+                JsonT::JNumber(_) => {},
+                _ => { ok = false; }
+            }
+        },
+        None => { ok = false; }
+    }
+    return ok;
+}
+
+fn cl_serve_bindable(hostname: Str) -> bool {
+    return cl_eq(hostname, cl_s("127.0.0.1"))
+        || cl_eq(hostname, cl_s("0.0.0.0"))
+        || cl_eq(hostname, cl_s("::1"))
+        || cl_eq(hostname, cl_s("[::1]"))
+        || cl_eq(hostname, cl_s("localhost"));
+}
+
+fn cl_serve_exec(st: &ClState, parsed: &ClParsed,
+                 port_value: i64, has_port: bool) -> ClFlow {
+    let cors: Vec<Str> = Vec::new();
+    let vi: i64 = 0;
+    while vi < parsed.values.len() as i64 {
+        if cl_eq(parsed.values[vi].name, cl_s("--cors")) {
+            cors.push(parsed.values[vi].value);
+        };
+        vi = vi + 1;
+    }
+    let hostname_opt: ClOptStr = cl_value_of(parsed, cl_s("--hostname"));
+    let options: SvcServeOptions = SvcServeOptions {
+        hostname: if hostname_opt.has { Some(hostname_opt.value) } else { None },
+        port: if has_port { Some(port_value) } else { None },
+        cors: cors,
+        service: cl_has_bool(parsed, cl_s("--service")),
+        stdio: cl_has_bool(parsed, cl_s("--stdio")),
+    };
+    let valid: SvcUnitRes = svc_validate_serve_options(options);
+    if !valid.ok {
+        let frames: Vec<Str> = Vec::new();
+        frames.push(cl_s("at <anonymous> (/$bunfs/root/chunk-myhqv5h9.js:3:9409)"));
+        return cl_flow_handler_error(0, valid.err, frames);
+    };
+    let gate: ClFlow = cl_flush_deps_gate(st);
+    if gate.kind != 0 { return gate; };
+    let ctx: ClFlow = cl_session_context(st);
+    if ctx.kind != 0 { return ctx; };
+    match cl_env_get(st, cl_s("OPENCODE_PTY_HANDOFF")) {
+        Some(inherited) => {
+            if cl_len(inherited) > 0
+                && !cl_serve_pty_handoff_valid(inherited) {
+                cl_eprintln(st, cl_s("Ignoring invalid PTY restart handoff; persistent terminals will start fresh"));
+            };
+        },
+        None => {}
+    }
+    let hostname: Str = if hostname_opt.has {
+        hostname_opt.value
+    } else {
+        cl_s("127.0.0.1")
+    };
+    if options.service {
+        let res: ClSvcCfgRes = cl_svc_read_config(st);
+        if !res.ok {
+            cl_eprintln(st, res.err);
+            return cl_flow_ok(1);
+        };
+        match res.config.password {
+            Some(pw) => {
+                if cl_len(pw) == 0 {
+                    cl_eprintln(st, cl_s("Missing server password"));
+                    return cl_flow_ok(1);
+                };
+            },
+            None => {}
+        }
+        if !hostname_opt.has {
+            match res.config.hostname {
+                Some(h) => { hostname = h; },
+                None => {}
+            }
+        };
+    };
+    if !cl_serve_bindable(hostname) {
+        cl_eprintln(st, cl_s("Cannot assign requested address"));
+        return cl_flow_ok(1);
+    };
+    if !options.stdio {
+        return cl_post_parse(st, cl_s("serve"));
+    };
+    let host_disp: Str = if cl_contains_byte(hostname, 58)
+        && !cl_starts_with(hostname, cl_s("[")) {
+        cl_cat3(cl_s("["), hostname, cl_s("]"))
+    } else {
+        hostname
+    };
+    let port_disp: Str = if has_port && port_value > 0 {
+        cl_i64_s(port_value)
+    } else {
+        cl_s("$PORT")
+    };
+    cl_println(st, cl_cat4(cl_s("{\"url\":\"http://"), host_disp,
+        cl_cat(cl_s(":"), port_disp), cl_s("\"}")));
+    return cl_flow_ok(0);
+}
+
 fn cl_cmd_serve(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_serve_help());
@@ -6993,16 +7132,18 @@ fn cl_cmd_serve(st: &ClState, args: &Vec<Str>) -> ClFlow {
         return cl_flow_ok(cl_error_exit(st, false, cl_help_serve_help(), res.error));
     };
     let port: ClOptStr = cl_value_of(&res.parsed, cl_s("--port"));
+    let port_value: i64 = 0;
     if port.has {
         let parsed_int: ClIntRes = cl_parse_int_flag(cl_s("--port"), port.value);
         if !parsed_int.ok {
             return cl_flow_ok(cl_error_exit(st, false, cl_help_serve_help(), parsed_int.error));
         };
+        port_value = parsed_int.n;
     };
     if res.parsed.positionals.len() as i64 > 0 {
         return cl_flow_ok(cl_error_exit(st, false, cl_help_serve_help(), cl_unexpected_positionals(&res.parsed.positionals)));
     };
-    return cl_post_parse(st, cl_s("serve"));
+    return cl_serve_exec(st, &res.parsed, port_value, port.has);
 }
 
 

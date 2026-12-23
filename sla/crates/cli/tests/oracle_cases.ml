@@ -1128,6 +1128,30 @@ let setups : (string * setup) list = [
   ("mini-tty-fork-missing", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("mini-tty-continue", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "\u0003"; cwd_sub = "cwd" });
   ("mini-tty-model", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "\u0003"; cwd_sub = "cwd" });
+  ("serve-service-stdio", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("serve-port-neg", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("serve-port-big", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("serve-port-huge", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("serve-cors-empty", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("serve-cors-mixed-empty", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("serve-positional", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("serve-validate-before-positional", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("serve-port-before-positional", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("serve-stdio-eof", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("serve-stdio-host", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("serve-stdio-cors", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("serve-stdio-password-env", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_PASSWORD", "fake-pw")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("serve-stdio-ipv6", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("serve-stdio-wildcard", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("serve-bad-hostname", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("serve-bad-hostname-name", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("serve-pty-handoff-bad", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_PTY_HANDOFF", "not-a-handoff")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("serve-config-defect", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CONFIG", "/nonexistent/opencode.json")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("serve-badjson-config", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{bad")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("serve-service-config-bad", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/service-local.json", "{bad")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("serve-service-config-shape", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/service-local.json", "[]")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("serve-service-empty-password", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = [("home/.config/opencode/service-local.json", "{\"password\":\"\"}")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("serve-stdio-stdin-data", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = "hello\n"; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -5385,5 +5409,77 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("mini-tty-model", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["mini"; "--model"; "acme/widget"]))
+  );
+  ("serve-service-stdio", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--service"; "--stdio"]))
+  );
+  ("serve-port-neg", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--port"; "-1"]))
+  );
+  ("serve-port-big", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--port"; "65536"]))
+  );
+  ("serve-port-huge", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--port"; "99999"]))
+  );
+  ("serve-cors-empty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--cors"; ""]))
+  );
+  ("serve-cors-mixed-empty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--cors"; "https://example.com"; "--cors"; ""]))
+  );
+  ("serve-positional", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "extra"]))
+  );
+  ("serve-validate-before-positional", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--service"; "--stdio"; "extra"]))
+  );
+  ("serve-port-before-positional", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--port"; "65536"; "extra"]))
+  );
+  ("serve-stdio-eof", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--stdio"; "--port"; "0"]))
+  );
+  ("serve-stdio-host", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--stdio"; "--hostname"; "127.0.0.1"; "--port"; "0"]))
+  );
+  ("serve-stdio-cors", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--stdio"; "--port"; "0"; "--cors"; "https://example.com"; "--cors"; "https://other.example"]))
+  );
+  ("serve-stdio-password-env", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--stdio"; "--port"; "0"]))
+  );
+  ("serve-stdio-ipv6", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--stdio"; "--hostname"; "::1"; "--port"; "0"]))
+  );
+  ("serve-stdio-wildcard", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--stdio"; "--hostname"; "0.0.0.0"; "--port"; "0"]))
+  );
+  ("serve-bad-hostname", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--stdio"; "--hostname"; "999.999.999.999"; "--port"; "0"]))
+  );
+  ("serve-bad-hostname-name", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--stdio"; "--hostname"; "nonexistent.invalid"; "--port"; "0"]))
+  );
+  ("serve-pty-handoff-bad", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--stdio"; "--port"; "0"]))
+  );
+  ("serve-config-defect", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--stdio"; "--port"; "0"]))
+  );
+  ("serve-badjson-config", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--stdio"; "--port"; "0"]))
+  );
+  ("serve-service-config-bad", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--service"]))
+  );
+  ("serve-service-config-shape", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--service"]))
+  );
+  ("serve-service-empty-password", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--service"; "--port"; "0"]))
+  );
+  ("serve-stdio-stdin-data", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["serve"; "--stdio"; "--port"; "0"]))
   );
 ]

@@ -7677,3 +7677,34 @@ headers. Credential-shaped values are all fake.
   3600s; run2 interrupted by runtime restart
   and rerun complete); chunked assembly
   (split_as.py) as S28.
+- AE12-S30 serve deterministic faces:
+  24 cases (probed first, ae12-evidence-s30/):
+  validate handler_fail (--service+--stdio,
+  --cors empty), port range parse validation
+  (-1/65536/99999, beats positional; positional
+  beats post-parse validate), --stdio --port 0
+  stdin-EOF url print (hostname/cors/password-
+  env/::1/0.0.0.0/pty-handoff-invalid warning/
+  config-defect/badjson variants; ephemeral
+  bound port normalized to $PORT both sides,
+  disclosed), bad-hostname bind failure
+  (Cannot assign requested address), --service
+  seeded config badjson/non-object/empty-
+  password resolve errors. Deps gate +
+  load_context discovery clog on execution
+  faces. Disclosed: default/service long-
+  running listen loop + HTTP/SSE routes, random
+  password print, incumbent/registration write
+  and replace, port-in-use retry/managed
+  message, signal exit codes, CORS request
+  handling, seeded config hostname/port/cors
+  success merge, valid PTY handoff terminals,
+  non-loopback bindable hostnames unmodeled
+  (treated as bind-failure face); those faces
+  stay POSTPARSE. Oracle normalize fix after
+  first legs (ipv6 port colon + seeded url
+  over-normalization): two affected oracle
+  output lines corrected equivalently, fixed
+  oracle rebuild verified; whole+object 0 diff
+  (24727 lines, fn peak 4976 cw_cmd_store),
+  SA_HEAP_BYTES=1900000000, chunked assembly.

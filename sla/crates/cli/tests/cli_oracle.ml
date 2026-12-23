@@ -191,10 +191,55 @@ let normalize_sqrequest s =
            String.sub s 0 (i + String.length needle) ^ "$EXE"
            ^ String.sub s j (String.length s - j))
 
+(* AE12-S30: serve --stdio --port 0 prints the ephemeral bound
+   port in {"url":"http://HOST:PORT"}; canonical output reduces
+   it to $PORT on both sides (disclosed). *)
+let normalize_serve_url s =
+  let needle = "{\"url\":\"http://" in
+  let find sub start =
+    let nl = String.length sub and ll = String.length s in
+    let rec go i =
+      if i + nl > ll then None
+      else if String.sub s i nl = sub then Some i
+      else go (i + 1)
+    in go start
+  in
+  match find needle 0 with
+  | None -> s
+  | Some i when i > 0 && s.[i - 1] <> '\n' -> s
+  | Some i ->
+      let start = i + String.length needle in
+      (* port colon: after ']' for [::1], else first colon
+         followed by digits (host has no colon otherwise) *)
+      let rec colon j =
+        if j >= String.length s then None
+        else if s.[j] = ']' && j + 2 < String.length s
+                && s.[j + 1] = ':'
+                && s.[j + 2] >= '0' && s.[j + 2] <= '9'
+        then Some (j + 1)
+        else if s.[j] = ':' && j + 1 < String.length s
+                && s.[j + 1] >= '0' && s.[j + 1] <= '9'
+                && (j = start || s.[j - 1] <> ':')
+        then Some j
+        else colon (j + 1)
+      in
+      (match colon start with
+       | None -> s
+       | Some j ->
+           let rec digits k =
+             if k < String.length s && s.[k] >= '0' && s.[k] <= '9'
+             then digits (k + 1) else k
+           in
+           let k = digits (j + 1) in
+           if k + 1 < String.length s && s.[k] = '"' && s.[k + 1] = '}'
+           then String.sub s 0 (j + 1) ^ "$PORT"
+                ^ String.sub s k (String.length s - k)
+           else s)
+
 let normalize s =
   let s =
-    normalize_sqrequest (normalize_svc_rows
-      (normalize_ids (strip_thread_report (normalize_debug (normalize_ts s)))))
+    normalize_serve_url (normalize_sqrequest (normalize_svc_rows
+      (normalize_ids (strip_thread_report (normalize_debug (normalize_ts s))))))
   in
   let fl = String.length fix_root in
   let buf = Buffer.create (String.length s) in
