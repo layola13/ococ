@@ -3170,3 +3170,373 @@ fn th_edit_probe(e: &ThEdit) -> Str {
             th_cat(th_s(format("{}", e.anchor)), th_cat(th_s("|"),
                 th_s(format("{}", e.mode))))))));
 }
+
+// ---------- history recall + paste folding assembly ----------
+// Mirrors lib/tui_input.ml append_history/history_move (cap 50,
+// duplicate-last refused, index 0 = live draft, negative = into
+// history, edited shown entry refuses move) and paste
+// (strip_ansi, normalize_newlines, trim, fold at >=3 lines or
+// utf16 length >150 unless paste_full, adjacent same-content
+// chip expands, [Pasted ~N lines] label chip, expanded_text).
+// Chips/history entries are flattened parallel vecs with a count
+// (capacity may exceed count after cap shift / chip removal).
+// Mention/file chips and visual-row movement stay in tui_input;
+// prev/next gates take the first/last-row fact injected.
+struct ThHist {
+    texts: Vec<Str>,
+    modes: Vec<i64>,
+    count: i64,
+    index: i64,
+    draft_text: Str,
+    draft_mode: i64,
+    has_draft: bool,
+    cur_text: Str,
+    cur_mode: i64,
+}
+
+fn th_hist_new(cur: Str) -> ThHist {
+    return ThHist {
+        texts: Vec::new(), modes: Vec::new(), count: 0, index: 0,
+        draft_text: th_s(""), draft_mode: 0, has_draft: false,
+        cur_text: cur, cur_mode: 0,
+    };
+}
+
+// append_history: returns true when stored, false on duplicate.
+fn th_hist_append(h: &ThHist, text: Str, mode: i64) -> bool {
+    if h.count > 0 {
+        let last: i64 = h.count - 1;
+        if th_eq(h.texts[last as u64], text)
+            && h.modes[last as u64] == mode {
+            h.index = 0;
+            h.has_draft = false;
+            return false;
+        };
+    };
+    th_stack_set_str(&h.texts, h.count, text);
+    th_stack_set_i64(&h.modes, h.count, mode);
+    h.count = h.count + 1;
+    while h.count > 50 {
+        let i: i64 = 0;
+        while i + 1 < h.count {
+            h.texts[i as u64] = h.texts[(i + 1) as u64];
+            h.modes[i as u64] = h.modes[(i + 1) as u64];
+            i = i + 1;
+        }
+        h.count = h.count - 1;
+    }
+    h.index = 0;
+    h.has_draft = false;
+    return true;
+}
+
+// history_move + apply: "none" refused, else applied entry text;
+// cursor lands 0 going back, at end coming forward (probe side).
+fn th_hist_move(h: &ThHist, direction: i64) -> Str {
+    let next: i64 = h.index + direction;
+    if next < 0 - h.count || next > 0 || h.index < 0 - h.count {
+        return th_s("none");
+    };
+    if h.index < 0 && h.cur_text.len > 0 {
+        let shown: Str = h.texts[(h.count + h.index) as u64];
+        if th_eq(shown, h.cur_text) == false { return th_s("none"); };
+    };
+    if h.index == 0 {
+        h.draft_text = h.cur_text;
+        h.draft_mode = h.cur_mode;
+        h.has_draft = true;
+    };
+    if next != 0 {
+        let entry: Str = h.texts[(h.count + next) as u64];
+        h.cur_text = entry;
+        h.cur_mode = h.modes[(h.count + next) as u64];
+        h.index = next;
+        return entry;
+    };
+    if h.has_draft == false { return th_s("none"); };
+    h.cur_text = h.draft_text;
+    h.cur_mode = h.draft_mode;
+    h.index = 0;
+    h.has_draft = false;
+    return h.cur_text;
+}
+
+fn th_hist_probe(h: &ThHist) -> Str {
+    let draft: Str = th_s("0");
+    if h.has_draft { draft = th_s("1"); };
+    return th_cat(th_s(format("{}", h.count)), th_cat(th_s("|"),
+        th_cat(th_s(format("{}", h.index)), th_cat(th_s("|"),
+            th_cat(h.cur_text, th_cat(th_s("|"),
+                th_cat(th_s(format("{}", h.cur_mode)),
+                    th_cat(th_s("|"), draft))))))));
+}
+
+// history_previous/next gates: recall only at offset 0 / end.
+fn th_hist_prev_gate(cursor: i64, first_row: bool) -> Str {
+    if cursor == 0 { return th_s("recall"); };
+    if first_row { return th_s("jump0"); };
+    return th_s("visual_up");
+}
+
+fn th_hist_next_gate(cursor: i64, len: i64, last_row: bool) -> Str {
+    if cursor == len { return th_s("recall"); };
+    if last_row { return th_s("jump_end"); };
+    return th_s("visual_down");
+}
+
+fn th_strip_ansi(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let n: i64 = s.len as i64;
+    let i: i64 = 0;
+    while i < n {
+        let c: i64 = str_byte(s, i as u64);
+        if c == 27 && i + 1 < n {
+            let d: i64 = str_byte(s, (i + 1) as u64);
+            if d == 91 {
+                let j: i64 = i + 2;
+                while j < n {
+                    let e: i64 = str_byte(s, j as u64);
+                    if e >= 64 && e <= 126 { j = j + 1; break; };
+                    j = j + 1;
+                }
+                i = j;
+            } else if d == 80 || d == 88 || d == 94 || d == 95 {
+                let j: i64 = i + 2;
+                let done: bool = false;
+                while j < n && done == false {
+                    if str_byte(s, j as u64) == 27 && j + 1 < n
+                        && str_byte(s, (j + 1) as u64) == 92 {
+                        j = j + 2;
+                        done = true;
+                    } else { j = j + 1; };
+                }
+                i = j;
+            } else if d == 93 {
+                let j: i64 = i + 2;
+                let done: bool = false;
+                while j < n && done == false {
+                    let e: i64 = str_byte(s, j as u64);
+                    if e == 7 { j = j + 1; done = true; }
+                    else if e == 27 && j + 1 < n
+                        && str_byte(s, (j + 1) as u64) == 92 {
+                        j = j + 2;
+                        done = true;
+                    } else { j = j + 1; };
+                }
+                i = j;
+            } else {
+                let j: i64 = i + 1;
+                while j < n {
+                    let e: i64 = str_byte(s, j as u64);
+                    if e >= 32 && e <= 47 { j = j + 1; } else { break; };
+                }
+                if j < n {
+                    let e: i64 = str_byte(s, j as u64);
+                    if e >= 48 && e <= 126 { j = j + 1; };
+                };
+                i = j;
+            };
+        } else {
+            th_push_u8(&out, c as u8);
+            i = i + 1;
+        };
+    }
+    return str_from_vec(out);
+}
+
+fn th_normalize_newlines(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let n: i64 = s.len as i64;
+    let i: i64 = 0;
+    while i < n {
+        let c: i64 = str_byte(s, i as u64);
+        if c == 13 {
+            th_push_u8(&out, 10);
+            if i + 1 < n && str_byte(s, (i + 1) as u64) == 10 {
+                i = i + 2;
+            } else { i = i + 1; };
+        } else {
+            th_push_u8(&out, c as u8);
+            i = i + 1;
+        };
+    }
+    return str_from_vec(out);
+}
+
+fn th_is_trim_byte(c: i64) -> bool {
+    return c == 32 || c == 9 || c == 10 || c == 13 || c == 12;
+}
+
+fn th_paste_trim(s: Str) -> Str {
+    let n: i64 = s.len as i64;
+    let a: i64 = 0;
+    while a < n && th_is_trim_byte(str_byte(s, a as u64)) { a = a + 1; }
+    let b: i64 = n;
+    while b > a && th_is_trim_byte(str_byte(s, (b - 1) as u64)) {
+        b = b - 1;
+    }
+    return str_sub(s, a as u64, (b - a) as u64);
+}
+
+fn th_count_lines(s: Str) -> i64 {
+    let acc: i64 = 1;
+    let i: u64 = 0;
+    while i < s.len {
+        if str_byte(s, i) == 10 { acc = acc + 1; };
+        i = i + 1;
+    }
+    return acc;
+}
+
+// JS String.length: UTF-16 code units (astral cp counts 2).
+fn th_utf16_len(s: Str) -> i64 {
+    let acc: i64 = 0;
+    let i: i64 = 0;
+    let n: i64 = s.len as i64;
+    while i < n {
+        let cp: i64 = th_cp_at(s, i);
+        if cp > 65535 { acc = acc + 2; } else { acc = acc + 1; };
+        i = i + th_cp_len_at(s, i);
+    }
+    return acc;
+}
+
+fn th_paste_content(raw: Str) -> Str {
+    return th_paste_trim(th_normalize_newlines(th_strip_ansi(raw)));
+}
+
+fn th_paste_folds(raw: Str, paste_full: bool) -> bool {
+    if paste_full { return false; };
+    let content: Str = th_paste_content(raw);
+    return th_count_lines(content) >= 3 || th_utf16_len(content) > 150;
+}
+
+fn th_paste_label(raw: Str) -> Str {
+    let lines: i64 = th_count_lines(th_paste_content(raw));
+    return th_cat(th_s("[Pasted ~"),
+        th_cat(th_s(format("{}", lines)), th_s(" lines]")));
+}
+
+struct ThChips {
+    texts: Vec<Str>,
+    labels: Vec<Str>,
+    starts: Vec<i64>,
+    stops: Vec<i64>,
+    count: i64,
+}
+
+fn th_chips_new() -> ThChips {
+    return ThChips {
+        texts: Vec::new(), labels: Vec::new(),
+        starts: Vec::new(), stops: Vec::new(), count: 0,
+    };
+}
+
+fn th_chip_add(c: &ThChips, text: Str, label: Str,
+               start: i64, stop: i64) {
+    th_stack_set_str(&c.texts, c.count, text);
+    th_stack_set_str(&c.labels, c.count, label);
+    th_stack_set_i64(&c.starts, c.count, start);
+    th_stack_set_i64(&c.stops, c.count, stop);
+    c.count = c.count + 1;
+}
+
+// Adjacent same-content chip index, or -1 (paste expand rule).
+fn th_chip_adjacent(c: &ThChips, cursor: i64, content: Str) -> i64 {
+    let i: i64 = 0;
+    while i < c.count {
+        let stop: i64 = c.stops[i as u64];
+        if c.starts[i as u64] >= 0
+            && (stop == cursor || stop + 1 == cursor)
+            && th_eq(c.texts[i as u64], content) {
+            return i;
+        };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+// expanded_text: chips substituted back, descending start order;
+// removed (start<0) and out-of-range chips are skipped.
+fn th_expanded_text(text: Str, c: &ThChips) -> Str {
+    let out: Str = text;
+    let done: Vec<i64> = Vec::new();
+    let k: i64 = 0;
+    while k < c.count {
+        th_push_i64(&done, 0);
+        k = k + 1;
+    }
+    let round: i64 = 0;
+    while round < c.count {
+        let best: i64 = 0 - 1;
+        let i: i64 = 0;
+        while i < c.count {
+            if done[i as u64] == 0 && c.starts[i as u64] >= 0 {
+                if best < 0
+                    || c.starts[i as u64] > c.starts[best as u64] {
+                    best = i;
+                };
+            };
+            i = i + 1;
+        }
+        if best < 0 { break; };
+        done[best as u64] = 1;
+        let start: i64 = c.starts[best as u64];
+        let stop: i64 = c.stops[best as u64];
+        if stop <= out.len as i64 {
+            let head: Str = str_sub(out, 0, start as u64);
+            let tail: Str = str_sub(out, stop as u64,
+                out.len - stop as u64);
+            out = th_cat(th_cat(head, c.texts[best as u64]), tail);
+        };
+        round = round + 1;
+    }
+    return out;
+}
+
+// paste() assembly over ThEdit: "fold" | "expand" | "plain".
+fn th_paste_apply(e: &ThEdit, c: &ThChips, raw: Str,
+                  paste_full: bool) -> Str {
+    let normalized: Str = th_normalize_newlines(th_strip_ansi(raw));
+    let content: Str = th_paste_trim(normalized);
+    let lines: i64 = th_count_lines(content);
+    if (lines >= 3 || th_utf16_len(content) > 150)
+        && paste_full == false {
+        let adj: i64 = th_chip_adjacent(c, e.cursor, content);
+        if adj >= 0 {
+            let start: i64 = c.starts[adj as u64];
+            let stop: i64 = c.stops[adj as u64];
+            let text: Str = c.texts[adj as u64];
+            c.starts[adj as u64] = 0 - 1;
+            th_edit_delete_range(e, start, stop);
+            e.cursor = start;
+            th_edit_insert(e, text);
+            return th_s("expand");
+        };
+        let label: Str = th_cat(th_s("[Pasted ~"),
+            th_cat(th_s(format("{}", lines)), th_s(" lines]")));
+        let lo: i64 = th_edit_sel_lo(e);
+        let start: i64 = e.cursor;
+        if lo >= 0 { start = lo; };
+        th_edit_insert(e, th_cat(label, th_s(" ")));
+        th_chip_add(c, content, label, start,
+            start + label.len as i64);
+        return th_s("fold");
+    };
+    th_edit_insert(e, normalized);
+    return th_s("plain");
+}
+
+fn th_chips_probe(c: &ThChips) -> Str {
+    let out: Str = th_s(format("{}", c.count));
+    let i: i64 = 0;
+    while i < c.count {
+        out = th_cat(out, th_cat(th_s("|"),
+            th_cat(c.labels[i as u64], th_cat(th_s("@"),
+                th_cat(th_s(format("{}", c.starts[i as u64])),
+                    th_cat(th_s("-"),
+                        th_s(format("{}", c.stops[i as u64]))))))));
+        i = i + 1;
+    }
+    return out;
+}

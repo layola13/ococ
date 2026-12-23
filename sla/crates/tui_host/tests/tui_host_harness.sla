@@ -586,4 +586,82 @@ fn main() {
     h_step("edit.editor", &edit1, th_s("Editor"), th_s(""));
     h_step("edit.select_buffer_end", &edit1, th_s("Select_buffer_end"), th_s(""));
     h_line("edit.selected_all", th_edit_selected(&edit1));
+
+    let hist: ThHist = th_hist_new(th_s("draft"));
+    h_b("hist.append1", th_hist_append(&hist, th_s("first"), 0));
+    h_b("hist.append2", th_hist_append(&hist, th_s("second"), 1));
+    h_b("hist.append_dup", th_hist_append(&hist, th_s("second"), 1));
+    h_b("hist.append_mode_diff", th_hist_append(&hist, th_s("second"), 0));
+    h_line("hist.probe0", th_hist_probe(&hist));
+    h_line("hist.back1", th_hist_move(&hist, 0 - 1));
+    h_line("hist.probe_back1", th_hist_probe(&hist));
+    h_line("hist.back2", th_hist_move(&hist, 0 - 1));
+    h_line("hist.back3", th_hist_move(&hist, 0 - 1));
+    h_line("hist.back_past", th_hist_move(&hist, 0 - 1));
+    h_line("hist.fwd1", th_hist_move(&hist, 1));
+    hist.cur_text = th_s("edited");
+    h_line("hist.edited_refuse", th_hist_move(&hist, 1));
+    hist.cur_text = th_s("second");
+    h_line("hist.fwd2", th_hist_move(&hist, 1));
+    h_line("hist.fwd_draft", th_hist_move(&hist, 1));
+    h_line("hist.probe_draft", th_hist_probe(&hist));
+    h_line("hist.fwd_past", th_hist_move(&hist, 1));
+    let cap: ThHist = th_hist_new(th_s(""));
+    let ci: i64 = 0;
+    while ci < 60 {
+        th_hist_append(&cap, th_cat(th_s("e"),
+            th_s(format("{}", ci))), 0);
+        ci = ci + 1;
+    }
+    h_line("hist.cap_probe", th_hist_probe(&cap));
+    h_line("hist.cap_newest", th_hist_move(&cap, 0 - 1));
+    let cj: i64 = 0;
+    while cj < 49 { th_hist_move(&cap, 0 - 1); cj = cj + 1; }
+    h_line("hist.cap_oldest", th_hist_probe(&cap));
+    h_line("hist.prev_recall", th_hist_prev_gate(0, true));
+    h_line("hist.prev_jump0", th_hist_prev_gate(5, true));
+    h_line("hist.prev_visual", th_hist_prev_gate(5, false));
+    h_line("hist.next_recall", th_hist_next_gate(5, 5, true));
+    h_line("hist.next_jump_end", th_hist_next_gate(3, 5, true));
+    h_line("hist.next_visual", th_hist_next_gate(3, 5, false));
+    h_line("paste.strip", th_strip_ansi(th_cat(th_esc("[31m"),
+        th_cat(th_s("red"), th_cat(th_esc("[0m"), th_s(" plain"))))));
+    h_line("paste.strip_osc", th_strip_ansi(th_cat(th_esc("]8;;http://x"),
+        th_cat(th_esc("\\"), th_s("link")))));
+    h_line("paste.normalize", h_esc(th_normalize_newlines(
+        th_s("a\r\nb\rc"))));
+    h_line("paste.trim", th_paste_trim(th_s("  hi \n")));
+    h_i("paste.lines3", th_count_lines(th_s("a\nb\nc")));
+    h_i("paste.utf16", th_utf16_len(th_s("aé😀")));
+    h_b("paste.folds3", th_paste_folds(th_s("a\nb\nc"), false));
+    h_b("paste.folds2", th_paste_folds(th_s("a\nb"), false));
+    h_b("paste.folds_full", th_paste_folds(th_s("a\nb\nc"), true));
+    let long151: Str = th_s("");
+    let li: i64 = 0;
+    while li < 151 { long151 = th_cat(long151, th_s("a")); li = li + 1; }
+    h_b("paste.folds_long", th_paste_folds(long151, false));
+    h_line("paste.label4", th_paste_label(th_s("a\nb\nc\nd")));
+    let pe: ThEdit = th_edit_new(th_s(""));
+    let chips: ThChips = th_chips_new();
+    h_line("paste.apply_fold", th_paste_apply(&pe, &chips,
+        th_s("one\ntwo\nthree"), false));
+    h_line("paste.fold_probe", th_edit_probe(&pe));
+    h_line("paste.chips_probe", th_chips_probe(&chips));
+    h_line("paste.expanded", h_esc(th_expanded_text(pe.text, &chips)));
+    h_line("paste.apply_expand", th_paste_apply(&pe, &chips,
+        th_s("one\ntwo\nthree"), false));
+    h_line("paste.expand_probe", h_esc(th_edit_probe(&pe)));
+    let pe2: ThEdit = th_edit_new(th_s("x"));
+    let chips2: ThChips = th_chips_new();
+    h_line("paste.apply_plain", th_paste_apply(&pe2, &chips2,
+        th_s("\r\ny"), false));
+    h_line("paste.plain_probe", h_esc(th_edit_probe(&pe2)));
+    let pe3: ThEdit = th_edit_new(th_s("hello"));
+    pe3.anchor = 0;
+    let chips3: ThChips = th_chips_new();
+    h_line("paste.apply_sel_fold", th_paste_apply(&pe3, &chips3,
+        th_s("a\nb\nc"), false));
+    h_line("paste.sel_probe", th_edit_probe(&pe3));
+    h_i("paste.adjacent_miss", th_chip_adjacent(&chips3, 99,
+        th_s("a\nb\nc")));
 }

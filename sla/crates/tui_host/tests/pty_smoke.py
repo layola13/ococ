@@ -130,7 +130,7 @@ def main():
     ap.add_argument("--keys", default=None,
                     help="hex keys; overrides --script")
     ap.add_argument("--script", default="basic",
-                    choices=("basic", "paste", "mouse", "kitty", "leader", "edit"),
+                    choices=("basic", "paste", "mouse", "kitty", "leader", "edit", "history"),
                     help="named key script for orig capture/compare: "
                          "basic=hi CR !ls ESC Ctrl-C, paste=bracketed "
                          "paste with newline, mouse=SGR press/drag/"
@@ -169,6 +169,7 @@ def main():
         "kitty": b"\x1b[97;5u\x1b[13;2u\x1b[1;5:3A\x03",
         "leader": b"\x18\x1b\x10\x1b\x03",
         "edit": b"hello world\x01\x05\x1bb\x17\x03",
+        "history": b"first\rsecond\r\x1b[A\x1b[A\x1b[B\x03",
     }
     keys = bytes.fromhex(a.keys) if a.keys else scripts[a.script]
     wait_for = a.wait_for.encode()

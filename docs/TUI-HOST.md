@@ -235,3 +235,22 @@ clusters stay in tui_input (Up/Down/Tab/Ctrl_p/Ctrl_n continue
 here; cursor steps are codepoint steps). pty_smoke gained
 --script edit (type, ctrl+a/e, alt+b, ctrl+w, ctrl+c) for orig
 capture/compare. Stdin read/select still a missing extern.
+
+History recall + paste folding landed meanwhile (pure, over the
+ThEdit core): append_history (duplicate-last refused on
+text+mode, cap 50 oldest dropped, index/draft reset),
+history_move (index 0 = live draft saved on first step back,
+negative into history, edited shown entry refuses, draft
+restored coming forward), prev/next gates (recall only at
+offset 0 / end, first/last visual row jumps, else visual move;
+row facts injected), paste strip_ansi (CSI/DCS/SOS/PM/APC/OSC/
+nF forms), normalize_newlines (CRLF/CR -> LF), trim,
+count_lines, utf16 length (astral counts 2), fold decision
+(>=3 lines or utf16 >150, paste_full disables), [Pasted ~N
+lines] label chip with start/stop, adjacent same-content chip
+re-paste expands in place, expanded_text substitution in
+descending start order skipping removed/out-of-range chips.
+Mention/file chips, visual-row geometry and grapheme clusters
+stay in tui_input. pty_smoke gained --script history (submit
+two entries, up/up/down recall) for orig capture/compare.
+Stdin read/select still a missing extern.
