@@ -1146,19 +1146,52 @@ let splash_title text mono =
       String.concat "" (List.filteri (fun i _ -> i < 49) chars)
       ^ "\xe2\x80\xa6"
 
+(* shell.rs is_fallback_title / splashTitle: a stored
+   "New|Child session - <ISO stamp>" title is the timestamped
+   fallback, not a real title, so the exit splash reads the
+   first prompt in the history ring instead; with no history
+   text the fallback title itself shows. Any other stored
+   title (an empty one included, cli-rs filter) wins as-is. *)
+let is_fallback_title title =
+  let stamp =
+    let strip prefix =
+      let len = String.length prefix in
+      if String.length title >= len && String.sub title 0 len = prefix
+      then Some (String.sub title len (String.length title - len))
+      else None
+    in
+    match strip "New session - " with
+    | Some _ as found -> found
+    | None -> strip "Child session - "
+  in
+  match stamp with
+  | None -> false
+  | Some stamp ->
+      let shape = "0000-00-00T00:00:00.000Z" in
+      String.length stamp = String.length shape
+      &&
+      let rec go i =
+        i >= String.length shape
+        || (let have = stamp.[i] and want = shape.[i] in
+            (if want = '0' then have >= '0' && have <= '9'
+             else have = want)
+            && go (i + 1))
+      in
+      go 0
+
 (* splash.ts exitSplash: go.right logo rows (slice 1) at left,
    Session/Continue beside them; narrow drops to the wrapped
    command only. *)
 let exit_splash_lines ~width state =
   let raw_title =
     match state.session.Session.title with
-    | Some title -> title
-    | None -> (
+    | Some title when not (is_fallback_title title) -> title
+    | stored -> (
         match
           List.find_opt (fun text -> trim_rust text <> "") state.history
         with
         | Some text -> text
-        | None -> "")
+        | None -> Option.value stored ~default:"")
   in
   let title = splash_title raw_title state.options.mono in
   let command = "opencode mini -s " ^ Session.id state.session in
