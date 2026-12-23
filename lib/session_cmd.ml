@@ -149,8 +149,11 @@ let is_settled = function
       match m.status with Message.Compaction_running _ -> false | _ -> true)
   | _ -> true
 
+(* transfer.ts redact: [value.trim()] is JS trim, so a value of
+   only JS whitespace (NBSP, U+3000, U+FEFF, LS/PS, ...) is kept
+   verbatim, while U+0085-only is not whitespace and redacts. *)
 let redact kind id value =
-  if String.trim value = "" then value
+  if Fuzzy.trim_js value = "" then value
   else Printf.sprintf "[redacted:%s:%s]" kind id
 
 let sanitize_metadata kind id = function
