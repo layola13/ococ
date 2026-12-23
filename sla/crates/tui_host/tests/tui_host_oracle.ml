@@ -23,6 +23,197 @@ let restore_seq =
   ^ "\027[?2004l\027[?1004l\027[?2026l\027[?1049l"
   ^ "\027[0 q\027[?25h\027[0m"
 
+(* parent_dispatch mirror: semantics copied from lib/cli.ml
+   levenshtein/did_you_mean/unknown_*/unexpected_positionals/
+   format_errors/scan_leading_flags/parent_dispatch. *)
+let lev a b =
+  let la = String.length a and lb = String.length b in
+  let prev = Array.init (lb + 1) (fun j -> j) in
+  for i = 1 to la do
+    let cur = Array.make (lb + 1) i in
+    for j = 1 to lb do
+      let cost = if a.[i - 1] = b.[j - 1] then 0 else 1 in
+      cur.(j) <-
+        min (min (prev.(j) + 1) (cur.(j - 1) + 1)) (prev.(j - 1) + cost)
+    done;
+    Array.blit cur 0 prev 0 (lb + 1)
+  done;
+  prev.(lb)
+
+let strip_dashes name =
+  let rec go i =
+    if i < String.length name && name.[i] = '-' then go (i + 1) else i
+  in
+  let i = go 0 in
+  String.sub name i (String.length name - i)
+
+let did_you_mean candidates name =
+  let target = strip_dashes name in
+  let scored =
+    List.map
+      (fun c -> (c, lev target (strip_dashes c)))
+      candidates
+  in
+  match scored with
+  | [] -> ""
+  | _ ->
+      let best = List.fold_left (fun acc (_, d) -> min acc d) max_int scored in
+      if best > 2 then ""
+      else
+        "\n\n  Did you mean this?\n"
+        ^ String.concat "\n"
+            (List.filter_map
+               (fun (c, d) -> if d = best then Some ("    " ^ c) else None)
+               scored)
+
+let unknown_subcommand command candidates name =
+  Printf.sprintf "Unknown subcommand %S for %S%s" name command
+    (did_you_mean candidates name)
+
+let unrecognized_flag command candidates name =
+  Printf.sprintf "Unrecognized flag: %s in command %s%s" name command
+    (did_you_mean candidates name)
+
+let unexpected_positionals extras =
+  match extras with
+  | [ extra ] -> Printf.sprintf "Unexpected positional argument: %S" extra
+  | _ ->
+      "Unexpected positional arguments: "
+      ^ String.concat ", " (List.map (Printf.sprintf "%S") extras)
+
+let format_errors = function
+  | [ error ] -> "\n  " ^ error
+  | errors -> "S\n  " ^ String.concat "\n  " errors
+
+let split_eq arg =
+  match String.index_opt arg '=' with
+  | Some i when i > 0 ->
+      (String.sub arg 0 i, Some (String.sub arg (i + 1) (String.length arg - i - 1)))
+  | _ -> (arg, None)
+
+let flag_like token =
+  String.length token > 1 && token.[0] = '-'
+  && (token.[1] = '-' || (token.[1] >= 'a' && token.[1] <= 'z')
+     || (token.[1] >= 'A' && token.[1] <= 'Z'))
+
+let negative_numeric token =
+  let n = String.length token in
+  let digit i = i < n && token.[i] >= '0' && token.[i] <= '9' in
+  let rec digits i = if digit i then digits (i + 1) else i in
+  if n < 2 || token.[0] <> '-' then false
+  else
+    let int_end = digits 1 in
+    let mantissa_end, ok =
+      if int_end > 1 then
+        if int_end < n && token.[int_end] = '.' then
+          (digits (int_end + 1), true)
+        else (int_end, true)
+      else if token.[1] = '.' then
+        let frac_end = digits 2 in
+        (frac_end, frac_end > 2)
+      else (1, false)
+    in
+    if not ok then false
+    else if mantissa_end = n then true
+    else if token.[mantissa_end] = 'e' || token.[mantissa_end] = 'E' then
+      let j =
+        if mantissa_end + 1 < n
+           && (token.[mantissa_end + 1] = '+'
+              || token.[mantissa_end + 1] = '-')
+        then mantissa_end + 2
+        else mantissa_end + 1
+      in
+      let exp_end = digits j in
+      exp_end > j && exp_end = n
+    else false
+
+let is_global_flag_token arg =
+  let name, _ = split_eq arg in
+  List.mem name
+    [ "--server"; "--log-level"; "--completions"; "--standalone";
+      "--print-logs"; "--wizard"; "--no-standalone"; "--no-print-logs";
+      "--no-wizard"; "--help"; "--h"; "-h"; "--version"; "--v"; "-v" ]
+
+let scan_leading args =
+  let rec scan leading unknowns = function
+    | [] -> (List.rev leading, List.rev unknowns, [])
+    | "--" :: rest -> (List.rev leading, List.rev unknowns, "--" :: rest)
+    | arg :: rest
+      when String.length arg > 1 && arg.[0] = '-' && arg <> "-"
+           && not (negative_numeric arg) -> (
+        let name, inline = split_eq arg in
+        if List.mem name [ "--server"; "--log-level"; "--completions" ] then
+          match (inline, rest) with
+          | None, value :: rest' when not (flag_like value) ->
+              scan (value :: arg :: leading) unknowns rest'
+          | _ -> scan (arg :: leading) unknowns rest
+        else if is_global_flag_token arg then
+          scan (arg :: leading) unknowns rest
+        else if String.length name >= 2 && name.[1] = '-' then
+          scan leading (name :: unknowns) rest
+        else
+          let chars =
+            List.init (String.length name - 1) (fun i -> name.[i + 1])
+          in
+          let unknown_chars =
+            List.filter (fun c -> c <> 'h' && c <> 'v') chars
+          in
+          if unknown_chars = [] then scan (arg :: leading) unknowns rest
+          else
+            scan leading
+              (List.rev_map (fun c -> "-" ^ String.make 1 c) unknown_chars
+              @ unknowns)
+              rest)
+    | rest -> (List.rev leading, List.rev unknowns, rest)
+  in
+  scan [] [] args
+
+let has_hv help args =
+  let long, short2, short1, ch =
+    if help then ("--help", "--h", "-h", 'h')
+    else ("--version", "--v", "-v", 'v')
+  in
+  let rec go = function
+    | [] | "--" :: _ -> false
+    | arg :: rest ->
+        let name, _ = split_eq arg in
+        if name = long || name = short2 || name = short1 then true
+        else if String.length name > 1 && name.[0] = '-' && name.[1] <> '-'
+        then
+          let rec has i =
+            i < String.length name && (name.[i] = ch || has (i + 1))
+          in
+          has 1 || go rest
+        else go rest
+  in
+  go args
+
+let parent_route command known args =
+  let leading, unknowns, rest = scan_leading args in
+  let unknown_errors () =
+    format_errors
+      (List.map (fun u -> unrecognized_flag command [] u) unknowns)
+  in
+  match rest with
+  | sub :: sub_rest when List.mem sub known ->
+      if unknowns <> [] && not (has_hv true args) then
+        "sub-error:" ^ sub ^ "|" ^ unknown_errors ()
+      else
+        "sub:" ^ sub ^ "|args=" ^ String.concat "," (leading @ sub_rest)
+  | [] ->
+      if has_hv true args then "help"
+      else if has_hv false args then "version"
+      else if unknowns <> [] then "unknown-error:" ^ unknown_errors ()
+      else "bare-check"
+  | "--" :: extras ->
+      if unknowns <> [] then "dashdash-error:" ^ unknown_errors ()
+      else if extras = [] then "dashdash-help"
+      else "dashdash-error:" ^ unexpected_positionals extras
+  | arg :: _ ->
+      if has_hv true args then "help"
+      else if unknowns <> [] then "unknown-error:" ^ unknown_errors ()
+      else "unknown-sub:" ^ unknown_subcommand command known arg
+
 let () =
   line "enter_seq" (esc enter_seq);
   line "restore_seq" (esc restore_seq);
@@ -1563,4 +1754,38 @@ let () =
   line "ws.child_store" "recurse|store";
   line "ws.child_listed" "recurse|listed";
   line "ws.child_skip" "skip";
-  line "ws.navigate" "fresh|prj_2|/wt/b|workspace=ws_1|subpath=sub|put|persist|current"
+  line "ws.navigate" "fresh|prj_2|/wt/b|workspace=ws_1|subpath=sub|put|persist|current";
+  let auth_subs = [ "list"; "login"; "logout"; "export" ] in
+  i "parent.lev_same" (lev "list" "list");
+  i "parent.lev_typo" (lev "lst" "list");
+  i "parent.lev_far" (lev "xyz" "list");
+  i "parent.lev_empty" (lev "" "abc");
+  line "parent.dym_one" (esc (did_you_mean auth_subs "lst"));
+  line "parent.dym_none" (esc (did_you_mean auth_subs "xyz"));
+  line "parent.dym_dash" (esc (did_you_mean auth_subs "--lst"));
+  line "parent.unknown_sub" (esc (unknown_subcommand "opencode auth" auth_subs "lst"));
+  line "parent.unknown_sub_far" (esc (unknown_subcommand "opencode auth" auth_subs "xyz"));
+  line "parent.unrec_flag" (esc (unrecognized_flag "opencode auth" [] "--bogus"));
+  line "parent.unexpected_one" (unexpected_positionals [ "extra" ]);
+  line "parent.unexpected_two" (unexpected_positionals [ "a"; "b" ]);
+  line "parent.fmt_one" (esc (format_errors [ "boom" ]));
+  line "parent.fmt_two" (esc (format_errors [ "boom"; "bang" ]));
+  b "parent.negnum_int" (negative_numeric "-1");
+  b "parent.negnum_frac" (negative_numeric "-.5");
+  b "parent.negnum_exp" (negative_numeric "-1e3");
+  b "parent.negnum_flag" (negative_numeric "-x");
+  b "parent.negnum_dot" (negative_numeric "-.");
+  line "parent.route_sub" (parent_route "opencode auth" auth_subs [ "list" ]);
+  line "parent.route_leading" (parent_route "opencode auth" auth_subs [ "--log-level"; "info"; "list"; "--format"; "json" ]);
+  line "parent.route_sub_unknown" (esc (parent_route "opencode auth" auth_subs [ "--bogus"; "list" ]));
+  line "parent.route_sub_unknown_help" (parent_route "opencode auth" auth_subs [ "--bogus"; "--help"; "list" ]);
+  line "parent.route_bare" (parent_route "opencode auth" auth_subs []);
+  line "parent.route_help" (parent_route "opencode auth" auth_subs [ "--help" ]);
+  line "parent.route_version" (parent_route "opencode auth" auth_subs [ "-v" ]);
+  line "parent.route_dashdash" (parent_route "opencode auth" auth_subs [ "--" ]);
+  line "parent.route_dashdash_pos" (parent_route "opencode auth" auth_subs [ "--"; "list" ]);
+  line "parent.route_unknown_sub" (esc (parent_route "opencode auth" auth_subs [ "lst" ]));
+  line "parent.route_unknown_flag" (esc (parent_route "opencode auth" auth_subs [ "--bogus" ]));
+  line "parent.route_short_unknown" (esc (parent_route "opencode auth" auth_subs [ "-x"; "list" ]));
+  line "parent.route_negnum" (esc (parent_route "opencode auth" auth_subs [ "-1" ]));
+  line "parent.route_unknown_help" (parent_route "opencode auth" auth_subs [ "lst"; "--help" ])

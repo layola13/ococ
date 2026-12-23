@@ -557,3 +557,58 @@ Remaining: dispatch subcommand bodies (mini Kit
 untouched), pty orig-vs-assembled real run once an
 assembled binary exists. pty_smoke gained --script
 workspace.
+
+Parent dispatch pure core landed meanwhile (lib/cli.ml
+parent_dispatch + scan_leading_flags + did_you_mean):
+Levenshtein <= 2 on dash-stripped names with best-distance
+ties in candidate order, unknown flag/subcommand and
+unexpected-positional messages verbatim (%S quoting),
+format_errors single/many shapes, negative-numeric
+positional gate, leading global-flag scan (value flags
+--server/--log-level/--completions consume a non-flag-like
+value; unknown long names and unknown short chars report;
+h/v clusters stay leading), and the parent route kinds
+sub/sub-error/help/version/bare-check/dashdash-help/
+dashdash-error/unknown-error/unknown-sub. Handler bodies,
+help printing, error_exit framing and bare-global
+parse_spec validation stay entry-side. pty_smoke gained
+--script parent.
+
+## Closing gap audit (2026-12-23, head fc02b5e + parent)
+
+Dispatch boundary: Cli.dispatch classifies 19 kinds
+(run/mini/auth/login/models/session/debug/acp/stats/
+service/serve/mcp/plugin/upgrade|update/uninstall/api/
+reload/machine/pair, root fallback). Seven parents route
+through parent_dispatch (auth/session/service/mcp/plugin/
+debug/machine, cli.ml 17324/17946/19257/21982/23309/
+23509/25433) and now have the pure route core above.
+Subcommand bodies themselves remain unassembled in this
+branch: mini is Kit's deterministic face (classified
+only, untouched); the other bodies (run 13106, models
+17336, acp 17958, stats 19006, serve 21037, upgrade
+23979, uninstall 24179, api 24543, reload 24831, pair
+24869, root 25598, plus each parent's subs) still live
+only in lib/cli.ml (26977 lines) and need their own
+assigned faces or the AJ2 tree; Sunny does not self-open
+them. dispatch_with_precheck classification already
+landed with the cli entry delivery.
+
+Pty orig-vs-assembled: no assembled binary exists yet.
+tui_host is a library crate (crate.toml entry
+src/tui_host.sla, no fn main) and is not yet a member of
+sla/workspace.toml (162 crates listed); there is no SLA
+bin crate wiring ThMain -> ThLoop -> th_fx_exec, and no
+OCaml _build/default/bin original in this clone either.
+Real 1:1 therefore needs, in order: (1) a bin/main SLA
+crate (or workspace member + entry) composing the landed
+masks, built native via bear SA in the serial rerun;
+(2) the original binary built from bin/main.ml (dune)
+or supplied by xiaomao/bear; (3) pty_smoke
+--capture-orig then --compare-prefix per --script preset
+(basic..parent). Until (1)+(2) exist, pty evidence stays
+fixture self-test rc0 per script, disclosed as such.
+Native serial rerun of deliveries 1..22+parent and
+face128/243 diffs remain xiaomao/bear side; bear rerun
+was blocked at delivery 18 checkout (84626, user release
+requested by bear, not repeated here).
