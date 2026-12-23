@@ -276,10 +276,15 @@ let validate_options options =
             | Error _ ->
                 Error "--model must use the format provider/model[#variant]")
 
-(* packages/cli/src/mini.ts mergeInput: piped stdin, then --prompt. *)
+(* packages/cli/src/mini.ts mergeInput: piped stdin, then --prompt.
+   Both sides are truthiness-filtered (cli-rs mini stdin.rs
+   merge_input filters empty on both), so an empty --prompt ""
+   is no prompt at all: alone it merges to None, and beside
+   piped text it adds no trailing blank line. *)
 let merge_input piped prompt =
   match (prompt, piped) with
-  | None, piped -> (match piped with Some "" -> None | other -> other)
+  | None, piped | Some "", piped ->
+      (match piped with Some "" -> None | other -> other)
   | Some prompt, None -> Some prompt
   | Some prompt, Some "" -> Some prompt
   | Some prompt, Some piped -> Some (piped ^ "\n" ^ prompt)
