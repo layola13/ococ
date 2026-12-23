@@ -58,7 +58,21 @@
    serving stale reads until the next change).  If the lock
    itself cannot be taken (open/lockf error), the operation
    is refused -- reads miss, writes drop, reason on stderr
-   -- instead of running unlocked.  Direct Duck_db users
+   -- instead of running unlocked.  Phase 37: the wait is
+   configurable via OPENCODE_KV_DUCK_LOCK_TIMEOUT_MS
+   (positive integer milliseconds; unset, empty, invalid
+   or non-positive keeps the phase-36 default of waiting
+   indefinitely).  With a timeout set, a holder that stays
+   alive but stuck no longer blocks contenders forever:
+   after the deadline the operation is refused with the
+   same read-miss / write-drop / stderr semantics, and
+   the next operation after the holder releases proceeds
+   normally (the timeout bricks nothing).  The initial
+   load follows the same deadline; on timeout it falls
+   back to an unlocked load with known_stat unset, so
+   reads may serve the last committed state while every
+   locked operation still refuses until the lock frees.
+   Direct Duck_db users
    bypassing this module get none of this: concurrent
    Duck_db.save from two processes on one file is
    unsupported (same-base appends overwrite, snapshot saves
@@ -183,30 +197,87 @@ let file_of db_path =
       if db_path = ":memory:" || db_path = "" then None
       else Some (db_path ^ ".duck")
 
+(* Phase 37 lock wait bound: positive integer milliseconds
+   from OPENCODE_KV_DUCK_LOCK_TIMEOUT_MS, [None] (wait
+   indefinitely, the phase-36 default) when unset, empty,
+   invalid or non-positive.  Read per operation so a
+   process can be reconfigured without a restart. *)
+let lock_timeout_ms () =
+  match Sys.getenv_opt "OPENCODE_KV_DUCK_LOCK_TIMEOUT_MS" with
+  | None -> None
+  | Some raw -> (
+      match int_of_string_opt (String.trim raw) with
+      | Some ms when ms > 0 -> Some ms
+      | _ -> None)
+
+(* Take the advisory lock on [fd], honouring the timeout:
+   F_TLOCK retry with a short sleep until the deadline,
+   then [Error] with the reason.  Without a timeout this
+   is the phase-36 blocking F_LOCK. *)
+let take_lock lock_path fd =
+  match lock_timeout_ms () with
+  | None -> (
+      try
+        Unix.lockf fd Unix.F_LOCK 0;
+        Ok ()
+      with Unix.Unix_error (e, _, _) ->
+        Error
+          (Printf.sprintf "lock %s failed: %s" lock_path
+             (Unix.error_message e)))
+  | Some timeout_ms ->
+      let deadline =
+        Unix.gettimeofday () +. (float_of_int timeout_ms /. 1000.0)
+      in
+      let rec attempt () =
+        match
+          try
+            Unix.lockf fd Unix.F_TLOCK 0;
+            Ok ()
+          with Unix.Unix_error (e, _, _) -> Error e
+        with
+        | Ok () -> Ok ()
+        | Error (Unix.EAGAIN | Unix.EACCES) ->
+            let remaining = deadline -. Unix.gettimeofday () in
+            if remaining <= 0.0 then
+              Error
+                (Printf.sprintf
+                   "lock %s timed out after %d ms                     (OPENCODE_KV_DUCK_LOCK_TIMEOUT_MS)"
+                   lock_path timeout_ms)
+            else begin
+              ignore
+                (Unix.select [] [] [] (min 0.005 remaining));
+              attempt ()
+            end
+        | Error e ->
+            Error
+              (Printf.sprintf "lock %s failed: %s" lock_path
+                 (Unix.error_message e))
+      in
+      attempt ()
+
 (* Hold the advisory lock on [<path>.lock] for [f]; [Error]
-   if the lock file cannot be opened or lockf fails (a
-   contender is not an error: F_LOCK blocks until the
-   holder's operation finishes or the holder dies). *)
+   with the reason if the lock file cannot be opened, lockf
+   fails, or the configured timeout expires (a contender
+   within the deadline is not an error: it waits, then
+   reloads under the lock). *)
 let with_file_lock path f =
   let lock_path = path ^ ".lock" in
   match
     try Ok (Unix.openfile lock_path [ Unix.O_CREAT; Unix.O_RDWR ] 0o600)
-    with Unix.Unix_error (e, _, _) -> Error e
+    with Unix.Unix_error (e, _, _) ->
+      Error
+        (Printf.sprintf "lock %s failed: %s" lock_path
+           (Unix.error_message e))
   with
-  | Error e -> Error (lock_path, e)
+  | Error msg -> Error msg
   | Ok fd ->
       Fun.protect
         ~finally:(fun () ->
           (try Unix.lockf fd Unix.F_ULOCK 0 with Unix.Unix_error _ -> ());
           Unix.close fd)
         (fun () ->
-          match
-            try
-              Unix.lockf fd Unix.F_LOCK 0;
-              Ok ()
-            with Unix.Unix_error (e, _, _) -> Error e
-          with
-          | Error e -> Error (lock_path, e)
+          match take_lock lock_path fd with
+          | Error msg -> Error msg
           | Ok () -> Ok (f ()))
 
 let make_state label file =
@@ -321,7 +392,7 @@ let with_duck label db_path token f =
                 f state)
           with
           | Ok result -> result
-          | Error (lock_path, e) ->
+          | Error msg ->
               (* Phase 36: refuse rather than run unlocked --
                  a read-modify-write without the lock can
                  clobber another process's committed rows.
@@ -330,10 +401,6 @@ let with_duck label db_path token f =
                  read-miss / write-drop; persist also checks),
                  so a transient lock failure does not brick
                  the process. *)
-              let msg =
-                Printf.sprintf "lock %s failed: %s" lock_path
-                  (Unix.error_message e)
-              in
               Printf.eprintf
                 "%s duck backend: %s; operation refused\n%!" label msg;
               let saved_broken = state.broken in

@@ -291,8 +291,8 @@ let () =
      | _ -> false);
   die (Duck_db.save db path);
   let bytes = read_file path in
-  check "snapshot writes covering V index segment (phase 33)"
-    (find_sub bytes "V\000\000\000\008sections" <> None);
+  check "snapshot writes covering U index segment (phase 37)"
+    (find_sub bytes "U\000\000\000\008sections" <> None);
   (* ---- cold metadata lookup after restart ---- *)
   let db2 = die (Duck_db.load path) in
   check "cold meta by hash gives def_id and lengths"
@@ -516,10 +516,10 @@ let () =
               = [ Duck_db.Meta_int 1L; Meta_text_len 9;
                   Meta_text_len 6; Meta_text_len 64 ]
           | _ -> false));
-  (match find_sub clean "V\000\000\000\008sections" with
+  (match find_sub clean "U\000\000\000\008sections" with
    | None -> check "index directory corruption errors (meta)" false
    | Some pos ->
-       (* 'V' header 43B + directory MD5 16B, flip in directory *)
+       (* 'U' header 43B + directory MD5 16B, flip in directory *)
        let p =
          corrupt_path "corrupt_dir.duck"
            (flip clean (pos + 43 + 16 + 5))
@@ -598,8 +598,8 @@ let () =
   ignore (die (Duck_db.select_all dbo2 "sections"));
   let oldz_path = Filename.concat dir "oldz.duck" in
   die (Duck_db.save dbo2 oldz_path);
-  check "old Y snapshot rewrite becomes V (phase 33)"
-    (find_sub (read_file oldz_path) "V\000\000\000\008sections"
+  check "old Y snapshot rewrite becomes U (phase 37)"
+    (find_sub (read_file oldz_path) "U\000\000\000\008sections"
      <> None);
   let dbo3 = die (Duck_db.load oldz_path) in
   check "converted V meta lookup"

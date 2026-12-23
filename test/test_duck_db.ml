@@ -321,8 +321,8 @@ let () =
        ignore (Duck_db.kv_set d ~now_ms:2L "k3" "new3");
        check "legacy migrates on save" (Duck_db.save d v1_path = Ok ());
        let migrated = read_file v1_path in
-       check "migrated magic is DUCKDB4 (phase 34)"
-         (String.sub migrated 0 8 = "DUCKDB4\n");
+       check "migrated magic is DUCKDB5 (phase 37)"
+         (String.sub migrated 0 8 = "DUCKDB5\n");
        let msize = String.length migrated in
        ignore (Duck_db.kv_set d ~now_ms:3L "k4" "new4");
        ignore (Duck_db.save d v1_path);

@@ -2641,3 +2641,99 @@ OS 页缓存经每轮拷贝为暖态，「冷」指新进程无内存
   成本随 overlay 条数；百节点级冷闭包慢于 sqlite
   约 2 倍（绝对 2ms 级）；断电耐久、真实定义图
   形态未验。
+
+## 第三十七阶段（2026-12-23，冷小闭包 + 索引瘦身 + 锁超时）
+
+### 机制与语义定版
+
+1. 冷闭包快路径：定位实测先行——phase36 代码关掉
+   bulk 预取后分层 DAG 冷闭包 0.0022 -> 0.0008s，
+   冷成本主项不是逐层探针，而是百节点小走查触
+   15/124 块即触发整段 bulk 顺序读。机制两件：
+   (a) adaptive bulk fill 加四分之一门槛（已触块
+   须 >=12 且 >= 索引块数 1/4 且未触不少于已触），
+   散查大走查仍触发（large 63 块索引 16 块触发），
+   小闭包不再误读整段；(b) 显式
+   `Duck_db.prefetch_index db table column`：一次
+   顺序读把持久化排序索引填入 arena，返回缓存
+   块数，view 未验、首触整块验（损坏未触块不
+   报错、触及明确报错，同 bulk 语义）；无持久化
+   段/超 arena 界返回 Ok 0 走逐块路，未声明索引
+   报错。定位明记：prefetch 供已知大走查/散查，
+   百节点小闭包整段预取为负收益（实测冷总
+   1.60ms vs 不预取 0.85ms），不要无条件调用。
+   `index_blocks_cached` 为只读内省（不读文件）。
+   lookup 语义不变。
+2. 索引段瘦身：新快照 DUCKDB5。表段改 'S' 紧凑
+   serial-type 行（tag 0 Null、1-8 Int 最小宽 BE、
+   9 Text uvarint 长度、16-255 Text 长度入 tag，
+   行长 uvarint 前缀）；索引段改 'U' 紧凑覆盖段
+   （紧凑 key、行偏移每 16 条 restart uvarint +
+   其间 zigzag delta、uvarint 行长、8B lane 行
+   校验不变、紧凑元数据，u16 条目偏移表；块超
+   65536B 回退 'V'、偏移超 u32 回退 'W'，如
+   phase33 大 key 情形）。帧尾仍 lane64。
+   DUCKDB3/4 照读（'T'/'X'/'Y'/'Z'/'W'/'V' 全
+   兼容），首 save 升级 DUCKDB5 并留
+   `.bak-fmt<old>` 回滚副本；旧构建遇 DUCKDB5
+   按 magic 明确拒绝不误读。sync/upsert 哈希
+   比较按 base 格式选行编码（`row_hash` 公开
+   API 保持 legacy 序列化口径不变）；meta_row_len
+   为 base 编码下的序列化行长。损坏语义不降级：
+   触及块/行整验、未触仍答、元数据不碰行字节。
+3. 锁超时可配明拒：`OPENCODE_KV_DUCK_LOCK_TIMEOUT_MS`
+   正整数毫秒（逐操作读，可热改）；持锁超时后
+   操作明拒（读 miss/写丢弃/stderr 记因含超时
+   毫秒数），释放后下一操作正常恢复、不砖进程；
+   未设/空/非法/非正保持 phase36 无限等默认。
+   初始 load 同期限：超时回退无锁 load 且
+   known_stat 不置（读可服务已提交态，锁定操作
+   仍逐个明拒至锁释放）。
+
+### 实测（defgraph REPORT phase37 节）
+
+- 分层 DAG（32000 节点、136 闭包）：文件 duck
+  4,306,651B vs sqlite 3,354,624B，duck 较
+  phase36 7,528,586B 砍 42.8%（三成目标达成，
+  仍比 sqlite 大 28%：三条覆盖索引 + 8B/条行
+  校验为结构差）。冷闭包 duck full 0.85ms vs
+  sqlite 1.00ms 反超（phase36 2.1ms），冷总
+  0.95 vs 2.00ms；热 full 0.220ms（phase36
+  0.184ms，delta 解码慢约两成）vs sqlite
+  0.421ms，meta 热 0.146ms、冷 0.70ms。
+- large key 查 1000（交错 11 轮中位）：元数据
+  duck 0.0072s vs sqlite 0.0184s，全行单查
+  0.0166 vs 0.0190s，全行批量 0.0149 vs
+  0.0195s，批量 100 三组均反超；校验和一致。
+  large 文件 111,609,407B（phase34 再小 4.6%）
+  vs sqlite 138,194,944B，装载 2.77 vs 3.06s。
+
+### 测试与读数
+
+- lib + bin/main.exe 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase37 48/48 ok：紧凑往返
+  （Int 边界/Null/239-240-300B 文本/重复键保序/
+  批量/元数据/overlay/journal replay/sync 哈希）、
+  DUCKDB4 fixture 照读+sync+升级 .bak-fmt4+升级后
+  append、DUCKDB6 magic 明拒、行/块损坏触及报错
+  未触仍答+prefetch 未验语义、bulk 四分之一门槛
+  （小走查不填/散查过四分之一填满/prefetch 幂等）、
+  锁超时明拒与释放恢复/非法值保持无限等。
+  旧断言随格式更新：phase25/34 与 test_duck_db
+  magic DUCKDB4->DUCKDB5，phase28/29/32/33
+  'V' 段断言改 'U'。
+- duck 测试合计 1555 ok/0 fail（基线 1507 +
+  本阶段 48）：独立 15 个 536 + phase19-37
+  1019，逐个亲跑计数。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite 逐个 rc=0）。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛、FTS 同序、sqlite3 CLI 子进程：
+  同 phase30，未动。
+- 增量剩余项：领域层调用点尚未改走 sync/键控/
+  元数据/批量/prefetch API；sync 新增行逐行一 op；
+  overlay 单查扫描成本随 overlay 条数；热 full
+  闭包 delta 解码慢约两成（meta 路径已更快）；
+  DAG 文件仍比 sqlite 大 28%；断电耐久、真实
+  定义图形态未验。

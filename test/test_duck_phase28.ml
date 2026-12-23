@@ -222,8 +222,8 @@ let () =
   die (Duck_db.insert db "dups" [ Duck_db.Text "aaa"; Int 7777L ]);
   die (Duck_db.save db path);
   let bytes = read_file path in
-  check "snapshot writes covering V index segment (phase 33)"
-    (find_sub bytes "V\000\000\000\008sections" <> None);
+  check "snapshot writes covering U index segment (phase 37)"
+    (find_sub bytes "U\000\000\000\008sections" <> None);
   (* lookup in the saving process (live tables, probe into
      the just-written snapshot) *)
   check "lookup after save in same process"
@@ -404,10 +404,10 @@ let () =
           with
           | [ [ Duck_db.Int 1L; _ ] ] -> true
           | _ -> false));
-  (match find_sub clean "V\000\000\000\008sections" with
+  (match find_sub clean "U\000\000\000\008sections" with
    | None -> check "index directory corruption errors" false
    | Some pos ->
-       (* 'V' header 43B + directory MD5 16B, flip in directory *)
+       (* 'U' header 43B + directory MD5 16B, flip in directory *)
        let p =
          corrupt_path "corrupt_dir.duck" (flip clean (pos + 43 + 16 + 5))
        in
@@ -450,8 +450,8 @@ let () =
   ignore (die (Duck_db.select_all dbo2 "sections"));
   let oldy_path = Filename.concat dir "oldy.duck" in
   die (Duck_db.save dbo2 oldy_path);
-  check "old X snapshot rewrite becomes V (phase 33)"
-    (find_sub (read_file oldy_path) "V\000\000\000\008sections"
+  check "old X snapshot rewrite becomes U (phase 37)"
+    (find_sub (read_file oldy_path) "U\000\000\000\008sections"
      <> None);
   let dbo3 = die (Duck_db.load oldy_path) in
   check "converted V lookup"

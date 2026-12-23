@@ -213,6 +213,31 @@
    span-coalescing fetch now admits a single row larger
    than its span cap.  See docs/DUCK-DB.md phase 35.
 
+   Phase 37: cold small-closure + file size.  New
+   snapshots are DUCKDB5: table segments are 'S' payloads
+   of compact serial-type cells (tag 0 Null, 1-8 Int in
+   that many big-endian bytes, 9 Text with uvarint length,
+   16-255 Text with the length in the tag) behind a
+   uvarint row length, and declared indexes are 'U'
+   covering segments (compact key cell, row offset as
+   uvarint at every 16th entry and zigzag delta between,
+   uvarint row length, 8-byte lane row checksum, compact
+   metadata; 'V'/'W' fallback when a block would exceed
+   the u16 entry-offset table).  Frame trailers stay
+   lane64; DUCKDB3/4 files load exactly as before and
+   their first [save] rewrites as DUCKDB5 keeping
+   [<path>.bak-fmt<old>]; older builds reject DUCKDB5 by
+   magic explicitly.  The adaptive bulk arena fill now
+   also requires the touched blocks to be at least a
+   quarter of the index: a hundred-node reverse closure
+   touches ~15 blocks of a 124-block adjacency index and
+   bulk-reading the other 109 cost more than the closure
+   itself (measured 2.2ms -> 0.8ms cold).  Applications
+   that know a walk is coming call [prefetch_index] to
+   bulk-fill one index in a single sequential read
+   (views stay unverified until touched, as before).
+   See docs/DUCK-DB.md phase 37.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -238,7 +263,8 @@ type snap_segment = {
 
 type snap_table = {
   st_path : string;
-  st_format : int; (* 3 = MD5 frame trailers, 4 = lane64 *)
+  st_format : int; (* 3 = MD5 frame trailers, 4/5 = lane64;
+                        5 rows are compact 'S' segments *)
   st_segments : snap_segment array;
   st_cache : (cell list list * (int * int) list) option array;
 }
@@ -382,6 +408,10 @@ type sorted_index = {
   (* phase 33: [true] for a 'V' segment (u16 entry-offset
      table, u32 row offset, uvarint row length, no seq) *)
   si_slim : bool;
+  (* phase 37: [true] for a 'U' segment (compact key /
+     metadata cells, delta row offsets; [si_slim] is also
+     [true] for the u16 entry-offset table) *)
+  si_compact : bool;
   (* phase 33: adaptive bulk arena fill already done (or
      attempted and failed) for this descriptor; never
      retried, so a cyclic workload cannot bulk-read twice *)
@@ -4580,6 +4610,7 @@ let magic = "DUCKDB2\n"
 let magic_v1 = "DUCKDB1\n"
 let magic_v3 = "DUCKDB3\n"
 let magic_v4 = "DUCKDB4\n"
+let magic_v5 = "DUCKDB5\n"
 let max_record_bytes = 256 * 1024 * 1024
 let compact_min_bytes = 64 * 1024
 (* Phase 25 segment shape: at most 1024 rows and ~4 MiB of
@@ -4906,6 +4937,137 @@ let put_cell_meta buf = function
       Buffer.add_char buf '\002';
       put_uvarint buf (Int64.of_int (String.length s))
 
+(* Phase 37 compact serial-type cell encoding ('S' row
+   segments, 'U' index keys): tag 0 = Null; tags 1-8 =
+   Int in that many signed big-endian bytes (minimal
+   width); tag 9 = Text, uvarint byte length + bytes;
+   tags 16-255 = Text with byte length tag-16 (0-239) +
+   bytes.  Tags 10-15 are reserved and corrupt.  The
+   metadata twin carries Int in full and Text by length
+   only, same tag meanings (tag 9: uvarint length, no
+   bytes).  A defgraph edge row drops 27 -> 14 bytes and
+   its dst_id index entry 30 -> 23; checksum coverage is
+   unchanged (lane64 over the compact row bytes, block
+   lane64 over the block). *)
+let int_byte_count v =
+  let rec go n =
+    if n >= 8 then 8
+    else
+      let bound = Int64.shift_left 1L (8 * n - 1) in
+      if v >= Int64.neg bound && v < bound then n else go (n + 1)
+  in
+  go 1
+
+let uvarint_len v =
+  let rec go v n =
+    if v < 128 then n else go (v lsr 7) (n + 1)
+  in
+  go v 1
+
+let cell_compact_size = function
+  | Null -> 1
+  | Int i -> 1 + int_byte_count i
+  | Text s ->
+      let n = String.length s in
+      if n <= 239 then 1 + n else 1 + uvarint_len n + n
+
+let put_cell_compact buf = function
+  | Null -> Buffer.add_char buf '\000'
+  | Int i ->
+      let n = int_byte_count i in
+      Buffer.add_char buf (Char.chr n);
+      for k = n - 1 downto 0 do
+        Buffer.add_char buf
+          (Char.chr
+             (Int64.to_int
+                (Int64.logand
+                   (Int64.shift_right i (8 * k))
+                   0xffL)))
+      done
+  | Text s ->
+      let n = String.length s in
+      if n <= 239 then begin
+        Buffer.add_char buf (Char.chr (16 + n));
+        Buffer.add_string buf s
+      end
+      else begin
+        Buffer.add_char buf '\009';
+        put_uvarint buf (Int64.of_int n);
+        Buffer.add_string buf s
+      end
+
+let put_cell_meta_compact buf = function
+  | Null -> Buffer.add_char buf '\000'
+  | Int i ->
+      let n = int_byte_count i in
+      Buffer.add_char buf (Char.chr n);
+      for k = n - 1 downto 0 do
+        Buffer.add_char buf
+          (Char.chr
+             (Int64.to_int
+                (Int64.logand
+                   (Int64.shift_right i (8 * k))
+                   0xffL)))
+      done
+  | Text s ->
+      let n = String.length s in
+      if n <= 239 then Buffer.add_char buf (Char.chr (16 + n))
+      else begin
+        Buffer.add_char buf '\009';
+        put_uvarint buf (Int64.of_int n)
+      end
+
+(* Compact cell into exact-size segment bytes; returns the
+   position just past it.  Mirrors [put_cell_compact]. *)
+let write_cell_compact_bytes buf pos = function
+  | Null ->
+      Bytes.set buf pos '\000';
+      pos + 1
+  | Int i ->
+      let n = int_byte_count i in
+      Bytes.set buf pos (Char.chr n);
+      for k = 0 to n - 1 do
+        Bytes.set buf (pos + 1 + k)
+          (Char.chr
+             (Int64.to_int
+                (Int64.logand
+                   (Int64.shift_right i (8 * (n - 1 - k)))
+                   0xffL)))
+      done;
+      pos + 1 + n
+  | Text str ->
+      let n = String.length str in
+      if n <= 239 then begin
+        Bytes.set buf pos (Char.chr (16 + n));
+        Bytes.blit_string str 0 buf (pos + 1) n;
+        pos + 1 + n
+      end
+      else begin
+        Bytes.set buf pos '\009';
+        let p = ref (pos + 1) in
+        let v = ref n in
+        while !v >= 128 do
+          Bytes.set buf !p (Char.chr ((!v land 0x7f) lor 0x80));
+          v := !v lsr 7;
+          incr p
+        done;
+        Bytes.set buf !p (Char.chr !v);
+        incr p;
+        Bytes.blit_string str 0 buf !p n;
+        !p + n
+      end
+
+let write_uvarint_bytes buf pos v =
+  let p = ref pos in
+  let v = ref v in
+  while !v >= 128 do
+    Bytes.set buf !p (Char.chr ((!v land 0x7f) lor 0x80));
+    v := !v lsr 7;
+    incr p
+  done;
+  Bytes.set buf !p (Char.chr !v);
+  !p + 1
+
 type seg_build = {
   sb_payload : string;
   sb_rows : int;
@@ -4940,13 +5102,18 @@ let write_cell_bytes buf pos = function
       pos + 5 + String.length str
 
 let build_segments ~need_checksum t =
-  (* rev_map+rev: List.map is not tail-recursive and the
+  (* phase 37: 'S' compact segments (see
+     [put_cell_compact]); row length is a uvarint prefix.
+     rev_map+rev: List.map is not tail-recursive and the
      row bound is 262144 *)
   let sized =
     List.rev
       (List.rev_map
          (fun row ->
-           (row, List.fold_left (fun acc c -> acc + cell_size c) 0 row))
+           ( row,
+             List.fold_left
+               (fun acc c -> acc + cell_compact_size c)
+               0 row ))
          (List.rev t.rows))
   in
   (* group into segments: (rows with sizes, payload length) *)
@@ -4956,7 +5123,7 @@ let build_segments ~need_checksum t =
           (if cur_count = 0 then acc
            else (List.rev cur, cur_len) :: acc)
     | ((_, size) as item) :: rest ->
-        let add = 4 + size in
+        let add = uvarint_len size + size in
         if
           cur_count > 0
           && (cur_count >= segment_max_rows
@@ -4972,16 +5139,17 @@ let build_segments ~need_checksum t =
   List.map
     (fun (rows, payload_len) ->
       let buf = Bytes.create payload_len in
-      Bytes.set buf 0 'T';
+      Bytes.set buf 0 'S';
       Bytes.set_int32_be buf 1 (Int32.of_int (List.length rows));
       let pos = ref 5 in
       let spans = ref [] in
       List.iter
         (fun (row, size) ->
-          Bytes.set_int32_be buf !pos (Int32.of_int size);
-          let start = !pos + 4 in
+          let start = write_uvarint_bytes buf !pos size in
           let p = ref start in
-          List.iter (fun cell -> p := write_cell_bytes buf !p cell) row;
+          List.iter
+            (fun cell -> p := write_cell_compact_bytes buf !p cell)
+            row;
           assert (!p = start + size);
           spans :=
             ( start,
@@ -5005,10 +5173,11 @@ let build_segments ~need_checksum t =
         sb_spans = List.rev !spans })
     (group [] [] 0 5 sized)
 
-(* Build one covering sorted index payload: phase 33
-   'V' slim entries when every row offset fits u32 and
-   every block fits u16 entry offsets, else phase 32 'W'
-   ('Z' layout, lane checksums).  [spans] is the table's
+(* Build one covering sorted index payload: phase 37
+   'U' compact entries when every block fits u16 entry
+   offsets, else phase 33 'V' slim entries when every
+   row offset fits u32 and blocks fit u16, else phase 32
+   'W' ('Z' layout, lane checksums).  [spans] is the table's
    flat (absolute row offset, row length, lane row
    checksum) array in insertion order, parallel to
    [rows]; each entry also carries metadata for every
@@ -5079,6 +5248,47 @@ let build_index_payload ki col n_cols rows spans =
         Buffer.add_buffer buf entries_buf;
         Buffer.contents buf)
   in
+  (* phase 37 'U' blocks: compact key, row offset uvarint
+     at every 16th entry (restart) and zigzag delta from
+     the previous entry between restarts, uvarint row
+     length, lane checksum, compact metadata; u16
+     entry-offset table as 'V' *)
+  let build_blocks_u () =
+    Array.init n_blocks (fun b ->
+        let start = b * index_block_entries in
+        let count = min index_block_entries (n - start) in
+        let entries_buf = Buffer.create (count * 32) in
+        let offsets = Array.make count 0 in
+        let prev_offset = ref 0 in
+        for i = 0 to count - 1 do
+          let seq = order.(start + i) in
+          let offset, len, checksum = spans.(seq) in
+          offsets.(i) <- Buffer.length entries_buf;
+          put_cell_compact entries_buf keys.(seq);
+          if i mod 16 = 0 then
+            put_uvarint entries_buf (Int64.of_int offset)
+          else
+            put_zigzag entries_buf
+              (Int64.of_int (offset - !prev_offset));
+          prev_offset := offset;
+          put_uvarint entries_buf (Int64.of_int len);
+          Buffer.add_string entries_buf checksum;
+          Array.iteri
+            (fun j cell ->
+              if j <> col then put_cell_meta_compact entries_buf cell)
+            rows.(seq)
+        done;
+        let header_len = 4 + (2 * count) in
+        let buf =
+          Buffer.create (header_len + Buffer.length entries_buf)
+        in
+        put_u32 buf count;
+        Array.iter
+          (fun rel -> put_u16 buf (header_len + rel))
+          offsets;
+        Buffer.add_buffer buf entries_buf;
+        Buffer.contents buf)
+  in
   (* 'V' only when the slim widths provably hold: row
      offsets u32, block-relative entry offsets u16 (block
      length itself < 65536 is sufficient and checked on
@@ -5088,17 +5298,24 @@ let build_index_payload ki col n_cols rows spans =
       (fun (offset, _, _) -> offset < 0x1_0000_0000)
       spans
   in
-  let slim, blocks =
-    if offsets_fit then begin
+  let blocks_fit_u16 blocks =
+    Array.for_all
+      (fun payload -> String.length payload < 65536)
+      blocks
+  in
+  (* mode: 'U' compact, 'V' slim, 'W' wide *)
+  let mode, blocks =
+    let u_blocks = build_blocks_u () in
+    if blocks_fit_u16 u_blocks then ('U', u_blocks)
+    else if offsets_fit then begin
       let blocks = build_blocks true in
-      if
-        Array.for_all
-          (fun payload -> String.length payload < 65536)
-          blocks
-      then (true, blocks)
-      else (false, build_blocks false)
+      if blocks_fit_u16 blocks then ('V', blocks)
+      else ('W', build_blocks false)
     end
-    else (false, build_blocks false)
+    else ('W', build_blocks false)
+  in
+  let key_size =
+    if mode = 'U' then cell_compact_size else cell_size
   in
   let dir_len =
     Array.fold_left
@@ -5107,12 +5324,12 @@ let build_index_payload ki col n_cols rows spans =
         let count = min index_block_entries (n - start) in
         let first_key = keys.(order.(start)) in
         let last_key = keys.(order.(start + count - 1)) in
-        acc + cell_size first_key + cell_size last_key + 16)
+        acc + key_size first_key + key_size last_key + 16)
       0
       (Array.init n_blocks (fun b -> b))
   in
   let header = Buffer.create 128 in
-  Buffer.add_char header (if slim then 'V' else 'W');
+  Buffer.add_char header mode;
   put_str header ki.ki_table;
   put_str header ki.ki_column;
   put_u32 header n;
@@ -5130,8 +5347,14 @@ let build_index_payload ki col n_cols rows spans =
       let count = min index_block_entries (n - start) in
       let first_key = keys.(order.(start)) in
       let last_key = keys.(order.(start + count - 1)) in
-      put_cell dir first_key;
-      put_cell dir last_key;
+      if mode = 'U' then begin
+        put_cell_compact dir first_key;
+        put_cell_compact dir last_key
+      end
+      else begin
+        put_cell dir first_key;
+        put_cell dir last_key
+      end;
       put_u32 dir !block_pos;
       put_u32 dir (String.length payload);
       Buffer.add_string dir (lane64_bytes payload);
@@ -5232,7 +5455,7 @@ let snapshot_plan db =
   in
   let header_frame = frame (header_payload db) in
   let pos =
-    ref (String.length magic_v4 + String.length header_frame + 4
+    ref (String.length magic_v5 + String.length header_frame + 4
          + dir_len + 8)
   in
   let seg_offsets =
@@ -5540,6 +5763,105 @@ let skip_cell_meta cur =
       in
       go 0
   | _ -> raise (Corrupt "bad meta tag")
+
+(* Phase 37 compact cell decoding (see [put_cell_compact]
+   for the tag scheme).  Bounds and cell-size checks match
+   [get_cell]: over-bound text and reserved tags are
+   corruption, never values. *)
+let compact_int_at data pos n =
+  let acc = ref 0L in
+  for k = 0 to n - 1 do
+    acc :=
+      Int64.logor (Int64.shift_left !acc 8)
+        (Int64.of_int (Char.code data.[pos + k]))
+  done;
+  if n < 8 && Char.code data.[pos] >= 128 then
+    Int64.sub !acc (Int64.shift_left 1L (8 * n))
+  else !acc
+
+let get_cell_compact cur =
+  need cur 1;
+  let tag = Char.code cur.data.[cur.pos] in
+  cur.pos <- cur.pos + 1;
+  if tag = 0 then Null
+  else if tag >= 1 && tag <= 8 then begin
+    need cur tag;
+    let v = compact_int_at cur.data cur.pos tag in
+    cur.pos <- cur.pos + tag;
+    Int v
+  end
+  else if tag = 9 then begin
+    let n = get_uvarint cur in
+    if n < 0L || n > Int64.of_int max_cell_bytes then
+      raise (Corrupt "cell over bound");
+    let n = Int64.to_int n in
+    need cur n;
+    let s = String.sub cur.data cur.pos n in
+    cur.pos <- cur.pos + n;
+    Text s
+  end
+  else if tag >= 16 then begin
+    let n = tag - 16 in
+    need cur n;
+    let s = String.sub cur.data cur.pos n in
+    cur.pos <- cur.pos + n;
+    Text s
+  end
+  else raise (Corrupt "bad compact cell tag")
+
+let skip_cell_compact cur =
+  need cur 1;
+  let tag = Char.code cur.data.[cur.pos] in
+  cur.pos <- cur.pos + 1;
+  if tag = 0 then ()
+  else if tag >= 1 && tag <= 8 then begin
+    need cur tag;
+    cur.pos <- cur.pos + tag
+  end
+  else if tag = 9 then begin
+    let n = get_uvarint cur in
+    if n < 0L || n > Int64.of_int max_cell_bytes then
+      raise (Corrupt "cell over bound");
+    need cur (Int64.to_int n);
+    cur.pos <- cur.pos + Int64.to_int n
+  end
+  else if tag >= 16 then begin
+    need cur (tag - 16);
+    cur.pos <- cur.pos + (tag - 16)
+  end
+  else raise (Corrupt "bad compact cell tag")
+
+let get_cell_meta_compact cur =
+  need cur 1;
+  let tag = Char.code cur.data.[cur.pos] in
+  cur.pos <- cur.pos + 1;
+  if tag = 0 then Meta_null
+  else if tag >= 1 && tag <= 8 then begin
+    need cur tag;
+    let v = compact_int_at cur.data cur.pos tag in
+    cur.pos <- cur.pos + tag;
+    Meta_int v
+  end
+  else if tag = 9 then begin
+    let n = get_uvarint cur in
+    if n < 0L || n > Int64.of_int max_cell_bytes then
+      raise (Corrupt "meta text length out of range");
+    Meta_text_len (Int64.to_int n)
+  end
+  else if tag >= 16 then Meta_text_len (tag - 16)
+  else raise (Corrupt "bad compact meta tag")
+
+let skip_cell_meta_compact cur =
+  need cur 1;
+  let tag = Char.code cur.data.[cur.pos] in
+  cur.pos <- cur.pos + 1;
+  if tag = 0 || tag >= 16 then ()
+  else if tag >= 1 && tag <= 8 then begin
+    need cur tag;
+    cur.pos <- cur.pos + tag
+  end
+  else if tag = 9 then ignore (get_uvarint cur)
+  else raise (Corrupt "bad compact meta tag")
 
 let check_table_shape name columns =
   if String.length name > max_name_bytes then
@@ -5853,18 +6175,31 @@ let read_frame_at format fd offset payload_len =
 (* Parse a segment payload into rows (insertion order) with
    their payload-relative spans. *)
 let parse_segment payload n_cols expected_rows =
-  if payload = "" || payload.[0] <> 'T' then
-    raise (Corrupt "bad segment record type");
+  if payload = "" || (payload.[0] <> 'T' && payload.[0] <> 'S')
+  then raise (Corrupt "bad segment record type");
+  let compact = payload.[0] = 'S' in
   let cur = { data = payload; pos = 1 } in
   let n = get_u32 cur in
   if n <> expected_rows then raise (Corrupt "segment row count mismatch");
   let rows = ref [] in
   let spans = ref [] in
   for _ = 1 to n do
-    let len = get_u32 cur in
+    let len =
+      if compact then begin
+        let v = get_uvarint cur in
+        if v < 0L || v > Int64.of_int max_record_bytes then
+          raise (Corrupt "segment row length out of range");
+        Int64.to_int v
+      end
+      else get_u32 cur
+    in
     let start = cur.pos in
     need cur len;
-    let row = get_row cur n_cols in
+    let row =
+      if compact then
+        List.init n_cols (fun _ -> get_cell_compact cur)
+      else get_row cur n_cols
+    in
     if cur.pos <> start + len then
       raise (Corrupt "segment row length mismatch");
     rows := row :: !rows;
@@ -6146,13 +6481,17 @@ let parse_sorted_header data ki total_len =
   if
     data = ""
     || (data.[0] <> 'Y' && data.[0] <> 'Z' && data.[0] <> 'W'
-        && data.[0] <> 'V')
+        && data.[0] <> 'V' && data.[0] <> 'U')
   then raise (Corrupt "bad index record type");
   let covering =
     data.[0] = 'Z' || data.[0] = 'W' || data.[0] = 'V'
+    || data.[0] = 'U'
   in
-  let lane = data.[0] = 'W' || data.[0] = 'V' in
-  let slim = data.[0] = 'V' in
+  let lane =
+    data.[0] = 'W' || data.[0] = 'V' || data.[0] = 'U'
+  in
+  let slim = data.[0] = 'V' || data.[0] = 'U' in
+  let compact = data.[0] = 'U' in
   let cur = { data; pos = 1 } in
   if get_str cur <> ki.ki_table || get_str cur <> ki.ki_column then
     raise (Corrupt "index segment mismatch");
@@ -6189,8 +6528,12 @@ let parse_sorted_header data ki total_len =
   let prev_last = ref None in
   let blocks =
     Array.init n_blocks (fun _ ->
-        let blk_first = get_cell cur in
-        let blk_last = get_cell cur in
+        let blk_first =
+          if compact then get_cell_compact cur else get_cell cur
+        in
+        let blk_last =
+          if compact then get_cell_compact cur else get_cell cur
+        in
         let blk_offset = get_u32 cur in
         let blk_len = get_u32 cur in
         let checksum_len = if covering then 8 else 16 in
@@ -6222,7 +6565,8 @@ let parse_sorted_header data ki total_len =
       si_total_block_bytes =
         Array.fold_left (fun acc blk -> acc + blk.blk_len) 0 blocks;
       si_covering = covering; si_meta_cols = meta_cols;
-      si_lane = lane; si_slim = slim; si_bulk_done = false },
+      si_lane = lane; si_slim = slim; si_compact = compact;
+      si_bulk_done = false },
     blocks_start )
 
 (* Descriptor for the persisted segment, or [None] when it
@@ -6238,7 +6582,8 @@ let sorted_descriptor db ki path offset len =
       if
         chunk = ""
         || (chunk.[0] <> 'Y' && chunk.[0] <> 'Z'
-            && chunk.[0] <> 'W' && chunk.[0] <> 'V')
+            && chunk.[0] <> 'W' && chunk.[0] <> 'V'
+            && chunk.[0] <> 'U')
       then None
       else begin
         (* measure header+directory, then read exactly that *)
@@ -6251,6 +6596,7 @@ let sorted_descriptor db ki path offset len =
         let dir_len = get_u32 cur in
         if
           chunk.[0] = 'Z' || chunk.[0] = 'W' || chunk.[0] = 'V'
+          || chunk.[0] = 'U'
         then
           ignore (get_u32 cur);
         let needed = cur.pos + 16 + dir_len in
@@ -6345,6 +6691,16 @@ let arena_alloc si len =
    touched [bulk_trigger_blocks] distinct blocks of an
    index that still has at least as many untouched blocks
    (a scattered-scan workload, not a few lookups), read
+   Phase 37: the touched blocks must also be at least a
+   quarter of the index.  A hundred-node reverse closure
+   touches ~15 blocks of a 124-block adjacency index;
+   bulk-reading the remaining 109 blocks cost more than
+   the closure itself (cold closure 2.2ms with the fill,
+   0.8ms without, warm unchanged).  Scattered key lookup
+   still crosses the quarter quickly (16 of 63 blocks on
+   defgraph large) and keeps the sequential fill;
+   [prefetch_index] is the explicit form for a walk the
+   caller knows is coming.
    every block in one sequential read into a single arena
    chunk and cache the views unverified: verification
    still happens in full on first touch of each block, so
@@ -6429,6 +6785,8 @@ let block_view_for_probe db path frame_offset si bi =
     when (not si.si_bulk_done)
          && Hashtbl.length si.si_block_cache
             >= bulk_trigger_blocks
+         && 4 * Hashtbl.length si.si_block_cache
+            >= Array.length si.si_blocks
          && 2 * Hashtbl.length si.si_block_cache
             <= Array.length si.si_blocks
          && si.si_total_block_bytes <= block_arena_cap
@@ -6519,6 +6877,79 @@ let key_cell_end data pos limit =
       pos + 5 + n
   | _ -> raise (Corrupt "bad cell tag")
 
+(* Phase 37 compact-key twins of [compare_key_at] /
+   [key_cell_end] for 'U' entries; same bounds and
+   cell-size checks. *)
+let compact_key_shape data pos limit =
+  if pos < 0 || pos >= limit then
+    raise (Corrupt "index entry out of range");
+  let tag = Char.code data.[pos] in
+  if tag = 0 then (0, pos + 1)
+  else if tag >= 1 && tag <= 8 then begin
+    if pos + 1 + tag > limit then raise (Corrupt "truncated");
+    (1, pos + 1 + tag)
+  end
+  else if tag = 9 then begin
+    (* uvarint length, then bytes *)
+    let rec varint p shift acc =
+      if p >= limit then raise (Corrupt "truncated");
+      if shift > 28 then raise (Corrupt "varint overflow");
+      let b = Char.code data.[p] in
+      let acc = acc lor ((b land 0x7f) lsl shift) in
+      if b land 0x80 = 0 then (acc, p + 1)
+      else varint (p + 1) (shift + 7) acc
+    in
+    let n, start = varint (pos + 1) 0 0 in
+    if n > max_cell_bytes then raise (Corrupt "cell over bound");
+    if start + n > limit then raise (Corrupt "truncated");
+    (2, start + n)
+  end
+  else if tag >= 16 then begin
+    let n = tag - 16 in
+    if pos + 1 + n > limit then raise (Corrupt "truncated");
+    (2, pos + 1 + n)
+  end
+  else raise (Corrupt "bad compact cell tag")
+
+let compare_key_at_compact data pos limit key =
+  let entry_rank, entry_end = compact_key_shape data pos limit in
+  let key_rank = match key with Null -> 0 | Int _ -> 1 | Text _ -> 2 in
+  if entry_rank <> key_rank then compare entry_rank key_rank
+  else
+    match key with
+    | Null -> 0
+    | Int wanted ->
+        let tag = Char.code data.[pos] in
+        Int64.compare (compact_int_at data (pos + 1) tag) wanted
+    | Text wanted ->
+        let tag = Char.code data.[pos] in
+        let n = entry_end - pos - 1 in
+        let start, n =
+          if tag = 9 then
+            (* length prefix width is whatever remains *)
+            let rec varint p shift acc =
+              let b = Char.code data.[p] in
+              let acc = acc lor ((b land 0x7f) lsl shift) in
+              if b land 0x80 = 0 then (acc, p + 1)
+              else varint (p + 1) (shift + 7) acc
+            in
+            let len, start = varint (pos + 1) 0 0 in
+            (start, len)
+          else (pos + 1, n)
+        in
+        let m = String.length wanted in
+        let i = ref 0 and c = ref 0 in
+        while !c = 0 && !i < n && !i < m do
+          let x = Char.code data.[start + !i] in
+          let y = Char.code wanted.[!i] in
+          if x < y then c := -1 else if x > y then c := 1;
+          incr i
+        done;
+        if !c <> 0 then !c else compare n m
+
+let key_cell_end_compact data pos limit =
+  snd (compact_key_shape data pos limit)
+
 (* First block whose last key >= [key] (candidate start),
    by directory binary search. *)
 let candidate_first si key =
@@ -6576,6 +7007,34 @@ let skip_meta_cells data pos limit n =
   in
   cells pos n
 
+(* Phase 37 compact-metadata twin of [skip_meta_cells]. *)
+let skip_meta_cells_compact data pos limit n =
+  let rec cells pos k =
+    if k = 0 then pos
+    else begin
+      if pos >= limit then raise (Corrupt "truncated");
+      let tag = Char.code data.[pos] in
+      if tag = 0 || tag >= 16 then cells (pos + 1) (k - 1)
+      else if tag >= 1 && tag <= 8 then begin
+        if pos + 1 + tag > limit then
+          raise (Corrupt "truncated");
+        cells (pos + 1 + tag) (k - 1)
+      end
+      else if tag = 9 then begin
+        let rec varint p count =
+          if count > 16 then raise (Corrupt "varint overflow");
+          if p >= limit then raise (Corrupt "truncated");
+          let b = Char.code data.[p] in
+          if b land 0x80 <> 0 then varint (p + 1) (count + 1)
+          else p + 1
+        in
+        cells (varint (pos + 1) 0) (k - 1)
+      end
+      else raise (Corrupt "bad compact meta tag")
+    end
+  in
+  cells pos n
+
 (* Phase 33 bounded uvarint at [pos] (the 'V' row length):
    value and next position, every byte checked against
    [limit]; a value needing more than 35 bits is over any
@@ -6590,6 +7049,14 @@ let uvarint_at data pos limit =
     else go (p + 1) (shift + 7) acc
   in
   go pos 0 0
+
+(* Phase 37 bounded zigzag varint at [pos] (the 'U' row
+   offset delta): value and next position.  Deltas are
+   bounded by the file size, so the [uvarint_at] 35-bit
+   bound applies to the encoded value. *)
+let zigzag_at data pos limit =
+  let v, p = uvarint_at data pos limit in
+  ((v lsr 1) lxor (-(v land 1)), p)
 
 (* Phase 32 interpolation estimate for [key]'s position
    in a block of [count] entries, from the directory's
@@ -6638,6 +7105,44 @@ let probe_block ~want_meta si blk key view =
          lor Char.code bytes.[base + 5 + (2 * i)]
        else u32_of_string bytes (base + 4 + (4 * i)))
   in
+  let compare_at pos =
+    if si.si_compact then
+      compare_key_at_compact bytes pos limit key
+    else compare_key_at bytes pos limit key
+  in
+  (* phase 37 'U' row offset for entry [i]: absolute
+     uvarint at the restart entry [i - i mod 16], zigzag
+     deltas after it; at most 15 key skips + varint reads *)
+  let last_compact = ref (-1, 0) in
+  let compact_row_offset i =
+    let restart = i - (i mod 16) in
+    let offset = ref 0 in
+    let from =
+      match !last_compact with
+      | prev_i, prev_offset
+        when prev_i >= restart && prev_i < i ->
+          offset := prev_offset;
+          prev_i + 1
+      | _ -> restart
+    in
+    for j = from to i do
+      let p =
+        key_cell_end_compact bytes (entry_pos j) limit
+      in
+      if j = restart then begin
+        let v, _ = uvarint_at bytes p limit in
+        offset := v
+      end
+      else begin
+        let d, _ = zigzag_at bytes p limit in
+        offset := !offset + d
+      end
+    done;
+    if !offset < 0 then
+      raise (Corrupt "index row offset out of range");
+    last_compact := (i, !offset);
+    !offset
+  in
   (* leftmost entry with key >= [key]: one interpolation
      probe when the directory range estimates a position,
      binary search after that *)
@@ -6645,14 +7150,12 @@ let probe_block ~want_meta si blk key view =
   (match probe_estimate blk key count with
    | Some est when count > 16 ->
        let est = max 0 (min (count - 1) est) in
-       if compare_key_at bytes (entry_pos est) limit key < 0 then
-         lo := est + 1
+       if compare_at (entry_pos est) < 0 then lo := est + 1
        else hi := est
    | _ -> ());
   while !lo < !hi do
     let mid = (!lo + !hi) / 2 in
-    if compare_key_at bytes (entry_pos mid) limit key < 0 then
-      lo := mid + 1
+    if compare_at (entry_pos mid) < 0 then lo := mid + 1
     else hi := mid
   done;
   let found = ref [] in
@@ -6660,15 +7163,33 @@ let probe_block ~want_meta si blk key view =
   let more = ref true in
   while !more && !i < count do
     let pos = entry_pos !i in
-    if compare_key_at bytes pos limit key <> 0 then more := false
+    if compare_at pos <> 0 then more := false
     else begin
-      let p = key_cell_end bytes pos limit in
-      (* 'V': row offset u32be, row len uvarint, lane
-         checksum; older: row offset u64be, row len u32be,
-         checksum, seq u32be.  Phase 33: the 8-byte checksum
-         is read as an [int64] value, no substring copy. *)
+      let p =
+        if si.si_compact then
+          key_cell_end_compact bytes pos limit
+        else key_cell_end bytes pos limit
+      in
+      (* 'U': row offset restart/delta (see
+         [compact_row_offset]), row len uvarint, lane
+         checksum, compact metadata.  'V': row offset
+         u32be, row len uvarint, lane checksum; older: row
+         offset u64be, row len u32be, checksum, seq u32be.
+         Phase 33: the 8-byte checksum is read as an
+         [int64] value, no substring copy. *)
       let row_offset, row_len, checksum, seq, p =
-        if si.si_slim then begin
+        if si.si_compact then begin
+          let row_offset = compact_row_offset !i in
+          let _offset_field, p =
+            if !i mod 16 = 0 then uvarint_at bytes p limit
+            else zigzag_at bytes p limit
+          in
+          let row_len, p = uvarint_at bytes p limit in
+          if p + 8 > limit then raise (Corrupt "truncated");
+          let checksum = Lane64 (String.get_int64_be bytes p) in
+          (row_offset, row_len, checksum, 0, p + 8)
+        end
+        else if si.si_slim then begin
           if p + 4 > limit then raise (Corrupt "truncated");
           let row_offset = u32_of_string bytes p in
           let row_len, p = uvarint_at bytes (p + 4) limit in
@@ -6702,14 +7223,19 @@ let probe_block ~want_meta si blk key view =
         if si.si_covering && want_meta then begin
           let cur = { data = bytes; pos = p } in
           let meta =
-            List.init si.si_meta_cols (fun _ -> get_cell_meta cur)
+            List.init si.si_meta_cols (fun _ ->
+                if si.si_compact then get_cell_meta_compact cur
+                else get_cell_meta cur)
           in
           if cur.pos > limit then
             raise (Corrupt "index entry out of range");
           (Some meta, cur.pos)
         end
         else if si.si_covering then
-          (None, skip_meta_cells bytes p limit si.si_meta_cols)
+          ( None,
+            if si.si_compact then
+              skip_meta_cells_compact bytes p limit si.si_meta_cols
+            else skip_meta_cells bytes p limit si.si_meta_cols )
         else (None, p)
       in
       if row_len < 1 || row_len > max_record_bytes then
@@ -6780,6 +7306,7 @@ let index_cache db ki t col =
              if
                payload.[0] = 'Y' || payload.[0] = 'Z'
                || payload.[0] = 'W' || payload.[0] = 'V'
+               || payload.[0] = 'U'
              then begin
                (* phase 28/29 sorted segment, full parse (overlay
                   reconciliation): entries arrive in (key,
@@ -6821,8 +7348,9 @@ let index_cache db ki t col =
                          end
                          else get_u32 cur)
                    in
-                   Array.iter
-                     (fun rel ->
+                   let prev_offset = ref 0 in
+                   Array.iteri
+                     (fun entry_i rel ->
                        if
                          rel < 4 + (table_entry * count)
                          || rel >= blk.blk_len
@@ -6830,9 +7358,49 @@ let index_cache db ki t col =
                          raise
                            (Corrupt "index entry out of range");
                        cur.pos <- blk.blk_offset + rel;
-                       let key = get_cell cur in
+                       let key =
+                         if si.si_compact then
+                           get_cell_compact cur
+                         else get_cell cur
+                       in
                        let row_offset, row_len, checksum, seq =
-                         if si.si_slim then begin
+                         if si.si_compact then begin
+                           let row_offset =
+                             if entry_i mod 16 = 0 then begin
+                               let v = get_uvarint cur in
+                               if v < 0L
+                                  || v > 0x3fffffffffffffffL
+                               then
+                                 raise
+                                   (Corrupt
+                                      "index row offset out of \
+                                       range");
+                               Int64.to_int v
+                             end
+                             else
+                               !prev_offset
+                               + Int64.to_int (get_zigzag cur)
+                           in
+                           if row_offset < 0 then
+                             raise
+                               (Corrupt
+                                  "index row offset out of range");
+                           prev_offset := row_offset;
+                           let row_len64 = get_uvarint cur in
+                           if row_len64 > 0x7fffffffL then
+                             raise
+                               (Corrupt
+                                  "index row length out of range");
+                           need cur 8;
+                           let c =
+                             String.get_int64_be payload cur.pos
+                           in
+                           cur.pos <- cur.pos + 8;
+                           ( row_offset,
+                             Int64.to_int row_len64,
+                             Lane64 c, 0 )
+                         end
+                         else if si.si_slim then begin
                            let row_offset = get_u32 cur in
                            let row_len64 = get_uvarint cur in
                            if row_len64 > 0x7fffffffL then
@@ -6877,7 +7445,10 @@ let index_cache db ki t col =
                        in
                        if si.si_covering then
                          for _ = 1 to si.si_meta_cols do
-                           ignore (get_cell_meta cur)
+                           ignore
+                             (if si.si_compact then
+                                get_cell_meta_compact cur
+                              else get_cell_meta cur)
                          done;
                        if
                          row_len < 1
@@ -6938,20 +7509,44 @@ let index_cache db ki t col =
                      let payload =
                        read_frame_at st.st_format fd seg.seg_offset seg.seg_len
                      in
-                     if payload = "" || payload.[0] <> 'T' then
+                     if
+                       payload = ""
+                       || (payload.[0] <> 'T'
+                           && payload.[0] <> 'S')
+                     then
                        raise (Corrupt "bad segment record type");
+                     let compact = payload.[0] = 'S' in
                      let cur = { data = payload; pos = 1 } in
                      let n = get_u32 cur in
                      if n <> seg.seg_rows then
                        raise (Corrupt "segment row count mismatch");
                      for _ = 1 to n do
-                       let len = get_u32 cur in
+                       let len =
+                         if compact then begin
+                           let v = get_uvarint cur in
+                           if v < 0L
+                              || v
+                                 > Int64.of_int
+                                     max_record_bytes
+                           then
+                             raise
+                               (Corrupt
+                                  "segment row length out of \
+                                   range");
+                           Int64.to_int v
+                         end
+                         else get_u32 cur
+                       in
                        let start = cur.pos in
                        need cur len;
                        for _ = 1 to col do
-                         skip_cell cur
+                         if compact then skip_cell_compact cur
+                         else skip_cell cur
                        done;
-                       let key = get_cell cur in
+                       let key =
+                         if compact then get_cell_compact cur
+                         else get_cell cur
+                       in
                        if cur.pos > start + len then
                          raise
                            (Corrupt "segment row length mismatch");
@@ -7144,6 +7739,61 @@ let index_cache_built db table column =
   | Some ki -> ki.ki_cache <> None
   | None -> false
 
+(* Phase 37 introspection: index blocks currently cached
+   in the descriptor arena (0 when no descriptor has been
+   parsed yet; asking never reads the file). *)
+let index_blocks_cached db table column =
+  match find_index db table column with
+  | Some { ki_sorted = Some si; _ } ->
+      Hashtbl.length si.si_block_cache
+  | _ -> 0
+
+(* Phase 37 explicit index prefetch: bulk-fill the
+   persisted sorted segment for [(table, column)] into
+   its arena in one sequential read, ahead of a walk the
+   caller knows is coming (a reverse-closure BFS over an
+   adjacency index, a scattered batch).  Views stay
+   unverified until first touch, exactly like the
+   adaptive bulk fill: a corrupt untouched block neither
+   fails the prefetch nor answers a key, and the key that
+   reaches it still errors.  Returns the number of blocks
+   cached.  [Ok 0] when there is nothing persisted to
+   prefetch (live table, stale snapshot, 'X' segment, or
+   an index larger than the arena cap -- probes then take
+   the per-block path as before); [Error] only for an
+   undeclared index or a corrupt directory.  Lookup
+   semantics are unchanged with or without it. *)
+let prefetch_index db table column =
+  match find_index db table column with
+  | None ->
+      Error
+        ("no declared index on " ^ table ^ "." ^ column
+         ^ " (create_index first)")
+  | Some ki -> (
+      match (ki.ki_snap, db.base_path, find_table db table) with
+      | Some (offset, len), Some path, Some t
+        when not t.snap_stale -> (
+          try
+            match sorted_descriptor db ki path offset len with
+            | None -> Ok 0
+            | Some si ->
+                if
+                  Hashtbl.length si.si_block_cache
+                  >= Array.length si.si_blocks
+                then Ok (Array.length si.si_blocks)
+                else if
+                  si.si_total_block_bytes > block_arena_cap
+                  || Array.length si.si_blocks > block_cache_cap
+                then Ok (Hashtbl.length si.si_block_cache)
+                else if bulk_fill_arena db path offset si then
+                  Ok (Hashtbl.length si.si_block_cache)
+                else Ok (Hashtbl.length si.si_block_cache)
+          with
+          | Corrupt msg -> Error ("corrupt db file: " ^ msg)
+          | Unix.Unix_error (e, _, _) ->
+              Error ("load: " ^ Unix.error_message e))
+      | _ -> Ok 0)
+
 (* Entries for one [key], insertion order.  Phase 28: a
    clean snapshot (no overlay, segment not stale) with a
    sorted 'Y' segment answers by directory + block binary
@@ -7301,7 +7951,11 @@ let batch_index_entries ~want_meta db ki t col keys =
    compared as an integer over that subrange, and cells
    decode inline with the same bounds, cell-size and
    length checks [get_row] made.  Raises [Corrupt]. *)
-let parse_snap_row_at t col key data pos len checksum =
+(* Phase 37: [compact] selects the 'S' serial-type row
+   encoding (DUCKDB5 base files); older bases keep the
+   fixed-width cell encoding.  The checksum rule is the
+   same either way: verify the whole row bytes first. *)
+let parse_snap_row_at ~compact t col key data pos len checksum =
   let checksum_ok =
     match checksum with
     | Md5_prefix pre ->
@@ -7315,6 +7969,30 @@ let parse_snap_row_at t col key data pos len checksum =
   let rec cells i p acc =
     if i = 0 then (List.rev acc, p)
     else if p >= stop then raise (Corrupt "truncated")
+    else if compact then begin
+      let tag = Char.code data.[p] in
+      if tag = 0 then cells (i - 1) (p + 1) (Null :: acc)
+      else if tag >= 1 && tag <= 8 then begin
+        if p + 1 + tag > stop then raise (Corrupt "truncated");
+        cells (i - 1) (p + 1 + tag)
+          (Int (compact_int_at data (p + 1) tag) :: acc)
+      end
+      else if tag = 9 then begin
+        let n, start = uvarint_at data (p + 1) stop in
+        if n > max_cell_bytes then
+          raise (Corrupt "cell over bound");
+        if start + n > stop then raise (Corrupt "truncated");
+        cells (i - 1) (start + n)
+          (Text (String.sub data start n) :: acc)
+      end
+      else if tag >= 16 then begin
+        let n = tag - 16 in
+        if p + 1 + n > stop then raise (Corrupt "truncated");
+        cells (i - 1) (p + 1 + n)
+          (Text (String.sub data (p + 1) n) :: acc)
+      end
+      else raise (Corrupt "bad compact cell tag")
+    end
     else
       match data.[p] with
       | '\000' -> cells (i - 1) (p + 1) (Null :: acc)
@@ -7339,8 +8017,8 @@ let parse_snap_row_at t col key data pos len checksum =
     raise (Corrupt "index key mismatch");
   row
 
-let parse_snap_row t col key len checksum bytes =
-  parse_snap_row_at t col key bytes 0 len checksum
+let parse_snap_row ~compact t col key len checksum bytes =
+  parse_snap_row_at ~compact t col key bytes 0 len checksum
 
 let snap_fd_for db t =
   let path =
@@ -7363,14 +8041,15 @@ let entry_row_fd db fd t col key = function
   | Live_row row -> row
   | Overlay_row (_, row) -> row
   | Snap_row (offset, len, checksum) ->
+      let compact = db.base_format >= 5 in
       if len <= read_buf_max then begin
         let buf = ensure_read_buf db len in
         read_exact_into_at fd offset buf len;
-        parse_snap_row_at t col key (Bytes.unsafe_to_string buf)
-          0 len checksum
+        parse_snap_row_at ~compact t col key
+          (Bytes.unsafe_to_string buf) 0 len checksum
       end
       else
-        parse_snap_row t col key len checksum
+        parse_snap_row ~compact t col key len checksum
           (read_exact_at fd offset len)
 
 let entry_row db t col key entry =
@@ -7506,8 +8185,15 @@ let meta_of_cell = function
   | Int i -> Meta_int i
   | Text s -> Meta_text_len (String.length s)
 
-let row_serialized_len row =
-  List.fold_left (fun acc cell -> acc + cell_size cell) 0 row
+(* Serialized row length in the base file's row encoding
+   (phase 37: compact on a DUCKDB5 base, fixed-width
+   before; a fresh db has no snapshot rows, so the legacy
+   length is only a reporting convention there). *)
+let row_serialized_len db row =
+  let size =
+    if db.base_format >= 5 then cell_compact_size else cell_size
+  in
+  List.fold_left (fun acc cell -> acc + size cell) 0 row
 
 (* [row_meta] for one entry; covering metadata ([Some]
    non-key cells) is spliced around the key column
@@ -7538,11 +8224,11 @@ let row_meta_of_entry db t col key (entry, meta) =
         meta_cells = List.map meta_of_cell row }
   | Overlay_row (offset, row), _ ->
       { meta_offset = Some offset;
-        meta_row_len = row_serialized_len row;
+        meta_row_len = row_serialized_len db row;
         meta_cells = List.map meta_of_cell row }
   | Live_row row, _ ->
       { meta_offset = None;
-        meta_row_len = row_serialized_len row;
+        meta_row_len = row_serialized_len db row;
         meta_cells = List.map meta_of_cell row }
 
 let lookup_meta_entries db t table col ki key =
@@ -7555,7 +8241,7 @@ let lookup_meta_entries db t table col ki key =
               if List.nth_opt row col = Some key then
                 Some
                   { meta_offset = None;
-                    meta_row_len = row_serialized_len row;
+                    meta_row_len = row_serialized_len db row;
                     meta_cells = List.map meta_of_cell row }
               else None)
             rows)
@@ -7768,8 +8454,10 @@ let lookup_many_by db table column keys =
                             (fun (o, l, checksum, key, slot) ->
                               slot :=
                                 Some
-                                  (parse_snap_row_at t col key span
-                                     (o - offset) l checksum))
+                              (parse_snap_row_at
+                                 ~compact:(db.base_format >= 5)
+                                 t col key span (o - offset) l
+                                 checksum))
                             in_span;
                           fetch rest
                     in
@@ -8163,7 +8851,23 @@ type keyed_change_set = {
 }
 
 (* Lane64 over the serialized row bytes -- the same value
-   a 'W'/'V' index entry stores as its row checksum. *)
+   a 'U'/'V'/'W' index entry stores as its row checksum.
+   Phase 37: the serialization follows the base file's
+   row encoding (compact on DUCKDB5), so candidate hashes
+   compare equal to entry checksums on either format. *)
+let row_hash_for db row =
+  let buf = Buffer.create 256 in
+  if db.base_format >= 5 then
+    List.iter (put_cell_compact buf) row
+  else put_row buf row;
+  let bytes = Buffer.contents buf in
+  lane64_sub bytes 0 (String.length bytes)
+
+(* Public row hash over the legacy fixed-width
+   serialization (phase 35 API, unchanged): equal rows
+   hash equal on every build.  Change detection compares
+   against index-entry checksums and therefore uses
+   [row_hash_for], which follows the base file encoding. *)
 let row_hash row =
   let buf = Buffer.create 256 in
   put_row buf row;
@@ -8182,6 +8886,7 @@ let decode_block_all_entries si blk view =
   if count < 1 || 4 + (table_entry * count) > view.bv_len then
     raise (Corrupt "index block entry count out of range");
   ignore blk;
+  let prev_offset = ref 0 in
   List.init count (fun i ->
       let rel =
         if si.si_slim then
@@ -8193,10 +8898,29 @@ let decode_block_all_entries si blk view =
       if pos < base || pos >= limit then
         raise (Corrupt "index entry out of range");
       let cur = { data = bytes; pos } in
-      let key = get_cell cur in
+      let key =
+        if si.si_compact then get_cell_compact cur
+        else get_cell cur
+      in
       let p = cur.pos in
       let row_offset, row_len, checksum, seq, p =
-        if si.si_slim then begin
+        if si.si_compact then begin
+          let row_offset, p =
+            if i mod 16 = 0 then uvarint_at bytes p limit
+            else begin
+              let d, p = zigzag_at bytes p limit in
+              (!prev_offset + d, p)
+            end
+          in
+          if row_offset < 0 then
+            raise (Corrupt "index row offset out of range");
+          prev_offset := row_offset;
+          let row_len, p = uvarint_at bytes p limit in
+          if p + 8 > limit then raise (Corrupt "truncated");
+          let checksum = Lane64 (String.get_int64_be bytes p) in
+          (row_offset, row_len, checksum, 0, p + 8)
+        end
+        else if si.si_slim then begin
           if p + 4 > limit then raise (Corrupt "truncated");
           let row_offset = u32_of_string bytes p in
           let row_len, p = uvarint_at bytes (p + 4) limit in
@@ -8225,7 +8949,9 @@ let decode_block_all_entries si blk view =
       in
       let p =
         if si.si_covering then
-          skip_meta_cells bytes p limit si.si_meta_cols
+          if si.si_compact then
+            skip_meta_cells_compact bytes p limit si.si_meta_cols
+          else skip_meta_cells bytes p limit si.si_meta_cols
         else p
       in
       if row_len < 1 || row_len > max_record_bytes then
@@ -8237,7 +8963,7 @@ let decode_block_all_entries si blk view =
 
 let entry_hash db t col key = function
   | Snap_row (_, _, Lane64 v) -> v
-  | entry -> row_hash (entry_row db t col key entry)
+  | entry -> row_hash_for db (entry_row db t col key entry)
 
 (* Logical (key, row hash) for every existing row.
    Raises [Corrupt] / [Unix_error]. *)
@@ -8270,7 +8996,7 @@ let existing_key_hashes db ki t col =
                               match List.nth_opt row col with
                               | Some new_key ->
                                   acc :=
-                                    (new_key, row_hash row) :: !acc
+                                    (new_key, row_hash_for db row) :: !acc
                               | None ->
                                   raise
                                     (Corrupt
@@ -8289,7 +9015,7 @@ let existing_key_hashes db ki t col =
               List.iter
                 (fun row ->
                   match List.nth_opt row col with
-                  | Some key -> acc := (key, row_hash row) :: !acc
+                  | Some key -> acc := (key, row_hash_for db row) :: !acc
                   | None ->
                       raise (Corrupt "overlay row width mismatch"))
                 t.ov_inserted;
@@ -8399,7 +9125,7 @@ let sync_rows_gen db table key_column candidates ~full =
                         match Hashtbl.find_opt exist_tbl key with
                         | None -> added := (key, row) :: !added
                         | Some hash ->
-                            if hash = row_hash row then incr unchanged
+                            if hash = row_hash_for db row then incr unchanged
                             else modified := (key, row) :: !modified)
                       candidates;
                     let added = List.rev !added in
@@ -8556,7 +9282,7 @@ let save_snapshot db path =
           write_all fd payload;
           write_all fd (lane64_bytes payload)
         in
-        write_all fd magic_v4;
+        write_all fd magic_v5;
         write_all fd plan.pl_header_frame;
         write_all fd plan.pl_dir_frame;
         List.iter write_frame plan.pl_segment_payloads;
@@ -8579,7 +9305,7 @@ let save_snapshot db path =
     db.base_len <- plan.pl_len;
     db.snapshot_len <- plan.pl_len;
     db.base_torn <- false;
-    db.base_format <- 4;
+    db.base_format <- 5;
     (* index caches may hold row offsets into the replaced
        file; drop them, the persisted segments are current *)
     List.iter
@@ -8678,7 +9404,7 @@ let journal_compaction_thresholds db =
 let save db path =
   let appendable =
     (not db.journal_overflow) && db.base_path = Some path
-    && db.base_format = 4
+    && db.base_format = 5
     &&
     match try Some (Unix.stat path) with Unix.Unix_error _ -> None with
     | Some st ->
@@ -8696,7 +9422,7 @@ let save db path =
       if
         db.base_path = Some path
         && (db.base_format = 1 || db.base_format = 2
-            || db.base_format = 3)
+            || db.base_format = 3 || db.base_format = 4)
         && Sys.file_exists path
       then begin
         let backup =
@@ -8928,8 +9654,15 @@ let load path =
       if file_size = 0 then ""
       else read_exact_at fd 0 (min 8 file_size)
     in
-    if prefix = magic_v3 || prefix = magic_v4 then begin
-      let format = if prefix = magic_v4 then 4 else 3 in
+    if
+      prefix = magic_v3 || prefix = magic_v4
+      || prefix = magic_v5
+    then begin
+      let format =
+        if prefix = magic_v5 then 5
+        else if prefix = magic_v4 then 4
+        else 3
+      in
       let db =
         Fun.protect
           ~finally:(fun () -> Unix.close fd)

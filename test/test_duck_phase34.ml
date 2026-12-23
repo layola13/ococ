@@ -330,8 +330,8 @@ let () =
   die (Duck_db.insert db "plain" [ Duck_db.Int 1L; Text "p" ]);
   die (Duck_db.save db path);
   let bytes = read_file path in
-  check "saved file is DUCKDB4"
-    (String.sub bytes 0 8 = "DUCKDB4\n");
+  check "saved file is DUCKDB5 (phase 37)"
+    (String.sub bytes 0 8 = "DUCKDB5\n");
   (* ---- cold roundtrip ---- *)
   let db = die (Duck_db.load path) in
   check "row count" (Duck_db.table_row_count db "t" = 2501);
@@ -428,8 +428,8 @@ let () =
     (Duck_db.insert db "t"
        [ Duck_db.Int 2000L; Text "up"; Text "graded" ]);
   die (Duck_db.save db old_path);
-  check "first save upgrades to DUCKDB4"
-    (String.sub (read_file old_path) 0 8 = "DUCKDB4\n");
+  check "first save upgrades to DUCKDB5 (phase 37)"
+    (String.sub (read_file old_path) 0 8 = "DUCKDB5\n");
   check "rollback copy .bak-fmt3 holds original bytes"
     (read_file (old_path ^ ".bak-fmt3") = v3);
   let db = die (Duck_db.load old_path) in

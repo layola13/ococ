@@ -1,0 +1,624 @@
+(* Phase 37: cold small-closure + file size + lock timeout.
+   (1) DUCKDB5 snapshot: 'S' compact serial-type row
+   segments + 'U' compact covering index segments (delta
+   row offsets, compact keys/metadata); DUCKDB4 fixture
+   loads, syncs by legacy hash, upgrades on first save
+   keeping .bak-fmt4; a newer magic is refused explicitly
+   (the old-build path).  Corruption semantics unchanged:
+   touched block/row errors, untouched answers, metadata
+   answers without touching row bytes.
+   (2) Bulk arena fill requires touched >= quarter of the
+   index (small closure no longer bulk-reads the whole
+   adjacency index); prefetch_index is the explicit
+   one-sequential-read form, views unverified until touch.
+   (3) Duck_backend sidecar lock timeout via
+   OPENCODE_KV_DUCK_LOCK_TIMEOUT_MS: held lock refuses
+   read/write after the deadline, release recovers,
+   invalid value keeps the indefinite default.
+   Synthetic data only, isolated temp dirs. *)
+
+open Ocaml_opencode_lib
+
+let failures = ref 0
+let total = ref 0
+
+let check name cond =
+  incr total;
+  if cond then Printf.printf "ok %s\n%!" name
+  else begin
+    incr failures;
+    Printf.printf "FAIL %s\n%!" name
+  end
+
+let is_error = function Error _ -> true | Ok _ -> false
+let die = function Ok x -> x | Error e -> failwith e
+let int_cell i = Duck_db.Int (Int64.of_int i)
+
+let temp_dir label =
+  let dir =
+    Filename.concat (Filename.get_temp_dir_name ())
+      (label ^ "_" ^ string_of_int (Unix.getpid ()))
+  in
+  (try Unix.mkdir dir 0o700 with Unix.Unix_error _ -> ());
+  dir
+
+let read_file path =
+  let ic = open_in_bin path in
+  Fun.protect
+    ~finally:(fun () -> close_in_noerr ic)
+    (fun () -> In_channel.input_all ic)
+
+let write_file path data =
+  let oc = open_out_bin path in
+  Fun.protect
+    ~finally:(fun () -> close_out_noerr oc)
+    (fun () -> output_string oc data)
+
+let hex_decode s =
+  let n = String.length s / 2 in
+  String.init n (fun i ->
+      Char.chr (int_of_string ("0x" ^ String.sub s (2 * i) 2)))
+
+(* Phase-36 DUCKDB4 file: t(id,name,data), indexes id+name,
+   100 rows + one journal-appended row id=1000. *)
+let v4_hex =
+  "4455434b4442340a000000054800000001e9202d998a2eccb20000007847000000000000251400000001000000017400"
+  ^ "000003000000026964000000046e616d6500000004646174610000006400000001000000000000009d00000d3b000000"
+  ^ "640000000200000001740000000269640000000000000de400000b460000000174000000046e616d6500000000000019"
+  ^ "3600000bd2d6e6faf3453eaea200000d3b54000000640000001801000000000000000002000000056e616d6530020000"
+  ^ "00000000001901000000000000000102000000056e616d65310200000001780000001a01000000000000000202000000"
+  ^ "056e616d6532020000000278780000001b01000000000000000302000000056e616d653302000000037878780000001c"
+  ^ "01000000000000000402000000056e616d65340200000004787878780000001d01000000000000000502000000056e61"
+  ^ "6d6535020000000578787878780000001e01000000000000000602000000056e616d6536020000000678787878787800"
+  ^ "00001f01000000000000000702000000056e616d65300200000007787878787878780000002001000000000000000802"
+  ^ "000000056e616d6531020000000878787878787878780000002101000000000000000902000000056e616d6532020000"
+  ^ "00097878787878787878780000002201000000000000000a02000000056e616d6533020000000a787878787878787878"
+  ^ "780000002301000000000000000b02000000056e616d6534020000000b78787878787878787878780000002401000000"
+  ^ "000000000c02000000056e616d6535020000000c7878787878787878787878780000001801000000000000000d020000"
+  ^ "00056e616d653602000000000000001901000000000000000e02000000056e616d65300200000001780000001a010000"
+  ^ "00000000000f02000000056e616d6531020000000278780000001b01000000000000001002000000056e616d65320200"
+  ^ "0000037878780000001c01000000000000001102000000056e616d65330200000004787878780000001d010000000000"
+  ^ "00001202000000056e616d6534020000000578787878780000001e01000000000000001302000000056e616d65350200"
+  ^ "0000067878787878780000001f01000000000000001402000000056e616d653602000000077878787878787800000020"
+  ^ "01000000000000001502000000056e616d65300200000008787878787878787800000021010000000000000016020000"
+  ^ "00056e616d653102000000097878787878787878780000002201000000000000001702000000056e616d653202000000"
+  ^ "0a787878787878787878780000002301000000000000001802000000056e616d6533020000000b787878787878787878"
+  ^ "78780000002401000000000000001902000000056e616d6534020000000c787878787878787878787878000000180100"
+  ^ "0000000000001a02000000056e616d653502000000000000001901000000000000001b02000000056e616d6536020000"
+  ^ "0001780000001a01000000000000001c02000000056e616d6530020000000278780000001b01000000000000001d0200"
+  ^ "0000056e616d653102000000037878780000001c01000000000000001e02000000056e616d6532020000000478787878"
+  ^ "0000001d01000000000000001f02000000056e616d6533020000000578787878780000001e0100000000000000200200"
+  ^ "0000056e616d653402000000067878787878780000001f01000000000000002102000000056e616d6535020000000778"
+  ^ "7878787878780000002001000000000000002202000000056e616d653602000000087878787878787878000000210100"
+  ^ "0000000000002302000000056e616d653002000000097878787878787878780000002201000000000000002402000000"
+  ^ "056e616d6531020000000a787878787878787878780000002301000000000000002502000000056e616d653202000000"
+  ^ "0b78787878787878787878780000002401000000000000002602000000056e616d6533020000000c7878787878787878"
+  ^ "787878780000001801000000000000002702000000056e616d6534020000000000000019010000000000000028020000"
+  ^ "00056e616d65350200000001780000001a01000000000000002902000000056e616d6536020000000278780000001b01"
+  ^ "000000000000002a02000000056e616d653002000000037878780000001c01000000000000002b02000000056e616d65"
+  ^ "310200000004787878780000001d01000000000000002c02000000056e616d6532020000000578787878780000001e01"
+  ^ "000000000000002d02000000056e616d653302000000067878787878780000001f01000000000000002e02000000056e"
+  ^ "616d65340200000007787878787878780000002001000000000000002f02000000056e616d6535020000000878787878"
+  ^ "787878780000002101000000000000003002000000056e616d6536020000000978787878787878787800000022010000"
+  ^ "00000000003102000000056e616d6530020000000a787878787878787878780000002301000000000000003202000000"
+  ^ "056e616d6531020000000b78787878787878787878780000002401000000000000003302000000056e616d6532020000"
+  ^ "000c7878787878787878787878780000001801000000000000003402000000056e616d65330200000000000000190100"
+  ^ "0000000000003502000000056e616d65340200000001780000001a01000000000000003602000000056e616d65350200"
+  ^ "00000278780000001b01000000000000003702000000056e616d653602000000037878780000001c0100000000000000"
+  ^ "3802000000056e616d65300200000004787878780000001d01000000000000003902000000056e616d65310200000005"
+  ^ "78787878780000001e01000000000000003a02000000056e616d653202000000067878787878780000001f0100000000"
+  ^ "0000003b02000000056e616d65330200000007787878787878780000002001000000000000003c02000000056e616d65"
+  ^ "34020000000878787878787878780000002101000000000000003d02000000056e616d65350200000009787878787878"
+  ^ "7878780000002201000000000000003e02000000056e616d6536020000000a7878787878787878787800000023010000"
+  ^ "00000000003f02000000056e616d6530020000000b787878787878787878787800000024010000000000000040020000"
+  ^ "00056e616d6531020000000c7878787878787878787878780000001801000000000000004102000000056e616d653202"
+  ^ "000000000000001901000000000000004202000000056e616d65330200000001780000001a0100000000000000430200"
+  ^ "0000056e616d6534020000000278780000001b01000000000000004402000000056e616d653502000000037878780000"
+  ^ "001c01000000000000004502000000056e616d65360200000004787878780000001d0100000000000000460200000005"
+  ^ "6e616d6530020000000578787878780000001e01000000000000004702000000056e616d653102000000067878787878"
+  ^ "780000001f01000000000000004802000000056e616d6532020000000778787878787878000000200100000000000000"
+  ^ "4902000000056e616d6533020000000878787878787878780000002101000000000000004a02000000056e616d653402"
+  ^ "000000097878787878787878780000002201000000000000004b02000000056e616d6535020000000a78787878787878"
+  ^ "7878780000002301000000000000004c02000000056e616d6536020000000b7878787878787878787878000000240100"
+  ^ "0000000000004d02000000056e616d6530020000000c7878787878787878787878780000001801000000000000004e02"
+  ^ "000000056e616d653102000000000000001901000000000000004f02000000056e616d65320200000001780000001a01"
+  ^ "000000000000005002000000056e616d6533020000000278780000001b01000000000000005102000000056e616d6534"
+  ^ "02000000037878780000001c01000000000000005202000000056e616d65350200000004787878780000001d01000000"
+  ^ "000000005302000000056e616d6536020000000578787878780000001e01000000000000005402000000056e616d6530"
+  ^ "02000000067878787878780000001f01000000000000005502000000056e616d65310200000007787878787878780000"
+  ^ "002001000000000000005602000000056e616d6532020000000878787878787878780000002101000000000000005702"
+  ^ "000000056e616d653302000000097878787878787878780000002201000000000000005802000000056e616d65340200"
+  ^ "00000a787878787878787878780000002301000000000000005902000000056e616d6535020000000b78787878787878"
+  ^ "787878780000002401000000000000005a02000000056e616d6536020000000c78787878787878787878787800000018"
+  ^ "01000000000000005b02000000056e616d653002000000000000001901000000000000005c02000000056e616d653102"
+  ^ "00000001780000001a01000000000000005d02000000056e616d6532020000000278780000001b01000000000000005e"
+  ^ "02000000056e616d653302000000037878780000001c01000000000000005f02000000056e616d653402000000047878"
+  ^ "78780000001d01000000000000006002000000056e616d6535020000000578787878780000001e010000000000000061"
+  ^ "02000000056e616d653602000000067878787878780000001f01000000000000006202000000056e616d653002000000"
+  ^ "07787878787878780000002001000000000000006302000000056e616d653102000000087878787878787878ac52ffaa"
+  ^ "009afbe400000b46560000000174000000026964000000640000020000000001000000220000000283104529d8aa6ebe"
+  ^ "d6e416856fbed7cd0100000000000000000100000000000000630000005200000af4d6c2ec5ccf85f4e70000006400cc"
+  ^ "00e60100011a0134014e01680182019c01b601d001ea0204021e02380252026c028602a002ba02d402ee03080322033c"
+  ^ "03560370038a03a403be03d803f2040c04260440045a0474048e04a804c204dc04f60510052a0544055e0578059205ac"
+  ^ "05c605e005fa0614062e06480662067c069606b006ca06e406fe07180732074c07660780079a07b407ce07e80802081c"
+  ^ "08360850086a0884089e08b808d208ec09060920093a0954096e098809a209bc09d609f00a0a0a240a3e0a580a720a8c"
+  ^ "0aa60ac00ada010000000000000000000000aa18b606ee91ad223e3a02050200010000000000000001000000c619117a"
+  ^ "832146cb362c02050201010000000000000002000000e31a344c1f880f35c1ce02050202010000000000000003000001"
+  ^ "011b94f57723dee468e802050203010000000000000004000001201cece6eb81202bea72020502040100000000000000"
+  ^ "05000001401da49aa2840d76af8402050205010000000000000006000001611e9403bad9b857657e0205020601000000"
+  ^ "0000000007000001831fa9dc3ed70fd6b6b802050207010000000000000008000001a62004b04bf40e752eb202050208"
+  ^ "010000000000000009000001ca21acf28359e89aac4a0205020901000000000000000a000001ef22f4231f2e8e62fb76"
+  ^ "0205020a01000000000000000b00000215234f54653faf72699e0205020b01000000000000000c0000023c2481670cba"
+  ^ "031553aa0205020c01000000000000000d00000264187df3359c95d405650205020001000000000000000e0000028019"
+  ^ "7e7d95d79b51107b0205020101000000000000000f0000029d1a52820a2b7b666ad50205020201000000000000001000"
+  ^ "0002bb1b6ca812be9d0be93b02050203010000000000000011000002da1c8d9afea00457464502050204010000000000"
+  ^ "000012000002fa1d111aea75e5ece91b020502050100000000000000130000031b1e3d74757a60f8d195020502060100"
+  ^ "000000000000140000033d1f6d7c3820cb3f601b0205020701000000000000001500000360209fd0e5bcaee90c4f0205"
+  ^ "02080100000000000000160000038421e77a767d9543e4f902050209010000000000000017000003a922cadcc3ea2925"
+  ^ "62630205020a010000000000000018000003cf2339c56662dd518f110205020b010000000000000019000003f6240ad7"
+  ^ "cc0dc4aea36f0205020c01000000000000001a0000041e1850b7ba572210131c0205020001000000000000001b000004"
+  ^ "3a19f10aa3034bfc94720205020101000000000000001c000004571a95132693df835ea4020502020100000000000000"
+  ^ "1d000004751bc0b0046dea9a7cfa0205020301000000000000001e000004941ca700ba48c1cd82bc0205020401000000"
+  ^ "000000001f000004b41d46b0c4cb3549925202050205010000000000000020000004d51e76915b34b2029c6402050206"
+  ^ "010000000000000021000004f71fa8e0236b382e320a020502070100000000000000220000051a20fce1a9422726ea1c"
+  ^ "020502080100000000000000230000053e2158e35b3d531d63a4020502090100000000000000240000056322e773ef1d"
+  ^ "cc66e3540205020a010000000000000025000005892345c11ba7bd76766c0205020b010000000000000026000005b024"
+  ^ "fe15e62ce71011dc0205020c010000000000000027000005d818a189878d14336f8f0205020001000000000000002800"
+  ^ "0005f41935891f45fa6934f902050201010000000000000029000006111af6accb6ca0a0a0bb02050202010000000000"
+  ^ "00002a0000062f1b5993795bff2810ad0205020301000000000000002b0000064e1caa8b80dc125057ff020502040100"
+  ^ "0000000000002c0000066e1d261412375ffc15c90205020501000000000000002d0000068f1eb947ea9bc926b8830205"
+  ^ "020601000000000000002e000006b11f1c852898229d5f250205020701000000000000002f000006d42018bdd6013a6c"
+  ^ "430902050208010000000000000030000006f82126d7f89a27dfa23b020502090100000000000000310000071d22f7ed"
+  ^ "87dd4f9c0b310205020a0100000000000000320000074323b58248a8efac3d1f0205020b010000000000000033000007"
+  ^ "6a24dafd6eceecd721a10205020c0100000000000000340000079218f1948815795e2656020502000100000000000000"
+  ^ "35000007ae194aaa51fc2b8fc7b002050201010000000000000036000007cb1ab6a24c6c3077b3fa0205020201000000"
+  ^ "0000000037000007e91bd69ff8bffce174ec02050203010000000000000038000008081cb449a6a2dc0d302602050204"
+  ^ "010000000000000039000008281db0883e91294620000205020501000000000000003a000008491e5bc5b6f9d75ea1f2"
+  ^ "0205020601000000000000003b0000086b1fc1ba89836e6be6640205020701000000000000003c0000088e201a495b74"
+  ^ "a584201e0205020801000000000000003d000008b22159b296d0f39361b60205020901000000000000003e000008d722"
+  ^ "36c48f2f0992c7220205020a01000000000000003f000008fd2308c936a445a5ebea0205020b01000000000000004000"
+  ^ "000924240262f640ddd2bc9e0205020c0100000000000000410000094c18d20e1345fdbfc0f102050200010000000000"
+  ^ "00004200000968192049b2587246d2ff02050201010000000000000043000009851ae8825f86380afd21020502020100"
+  ^ "00000000000044000009a31b30facc4af57436ff02050203010000000000000045000009c21cde92679b707405790205"
+  ^ "0204010000000000000046000009e21d8c9d97200e09a2a70205020501000000000000004700000a031ee592aa96d364"
+  ^ "c7890205020601000000000000004800000a251f9155715a2cfca0e70205020701000000000000004900000a4820d6bf"
+  ^ "d7c473c2225b0205020801000000000000004a00000a6c219053ba019479e6e50205020901000000000000004b00000a"
+  ^ "912255a96ca6ebfb2fef0205020a01000000000000004c00000ab7231218b994bcd636fd0205020b0100000000000000"
+  ^ "4d00000ade24f18c99a04c9518130205020c01000000000000004e00000b06187839fcf0b93345f80205020001000000"
+  ^ "000000004f00000b22197e1f5221a7f932460205020101000000000000005000000b3f1aea25042b9be4146002050202"
+  ^ "01000000000000005100000b5d1b98502129eb79223e0205020301000000000000005200000b7c1c6ee587415abe0f80"
+  ^ "0205020401000000000000005300000b9c1dd196d7333bee0d6e0205020501000000000000005400000bbd1e7a89bcbc"
+  ^ "a93c44c80205020601000000000000005500000bdf1ff7cb19abbc30b0960205020701000000000000005600000c0220"
+  ^ "6982a530eef3f3480205020801000000000000005700000c262130890fba8aff36100205020901000000000000005800"
+  ^ "000c4b22ae975e8a9986a3600205020a01000000000000005900000c71238b7d8a356470dc180205020b010000000000"
+  ^ "00005a00000c9824cf305a47e84174e00205020c01000000000000005b00000cc018ffb33f0fbc28114b020502000100"
+  ^ "0000000000005c00000cdc19970de7bef3f8586d0205020101000000000000005d00000cf91a87dafcd136b96b370205"
+  ^ "020201000000000000005e00000d171b4f47208dfdd80be10205020301000000000000005f00000d361cab091d72303a"
+  ^ "f2c30205020401000000000000006000000d561dcaccd4c55268fe250205020501000000000000006100000d771e561d"
+  ^ "04d4ba192cd70205020601000000000000006200000d991ffa63a178824562310205020701000000000000006300000d"
+  ^ "bc20ce1b7bb26b4e71d5020502088d85a5bb2a077a0b00000bd2560000000174000000046e616d650000006400000200"
+  ^ "0000000100000024000000022025ad9ff314840a1e41674ec24ce48602000000056e616d653002000000056e616d6536"
+  ^ "0000005600000b7c76dda99faccc00140000006400cc00e70102011d01380153016e018901a401bf01da01f60212022e"
+  ^ "024a02660281029c02b702d202ed03080323033e03590375039103ad03c903e50401041c04370452046d048804a304be"
+  ^ "04d904f40510052c054805640580059b05b605d105ec06070622063d06580673068f06ab06c706e306ff071a07350750"
+  ^ "076b078607a107bc07d707f2080e082a08460862087e089908b408cf08ea09050920093b09560971098d09a909c509e1"
+  ^ "09fd0a180a330a4e0a690a840a9f0aba0ad50af00b0c0b280b440b6002000000056e616d6530000000aa18b606ee91ad"
+  ^ "223e3a0100020002000000056e616d6530000001831fa9dc3ed70fd6b6b8010e020702000000056e616d653000000280"
+  ^ "197e7d95d79b51107b011c020102000000056e616d653000000360209fd0e5bcaee90c4f012a020802000000056e616d"
+  ^ "6530000004571a95132693df835ea40138020202000000056e616d65300000053e2158e35b3d531d63a4014602090200"
+  ^ "0000056e616d65300000062f1b5993795bff2810ad0154020302000000056e616d65300000071d22f7ed87dd4f9c0b31"
+  ^ "0162020a02000000056e616d6530000008081cb449a6a2dc0d30260170020402000000056e616d6530000008fd2308c9"
+  ^ "36a445a5ebea017e020b02000000056e616d6530000009e21d8c9d97200e09a2a7018c01020502000000056e616d6530"
+  ^ "00000ade24f18c99a04c951813019a01020c02000000056e616d653000000bbd1e7a89bcbca93c44c801a80102060200"
+  ^ "0000056e616d653000000cc018ffb33f0fbc28114b01b601020002000000056e616d653000000d991ffa63a178824562"
+  ^ "3101c401020702000000056e616d6531000000c619117a832146cb362c0102020102000000056e616d6531000001a620"
+  ^ "04b04bf40e752eb20110020802000000056e616d65310000029d1a52820a2b7b666ad5011e020202000000056e616d65"
+  ^ "310000038421e77a767d9543e4f9012c020902000000056e616d6531000004751bc0b0046dea9a7cfa013a0203020000"
+  ^ "00056e616d65310000056322e773ef1dcc66e3540148020a02000000056e616d65310000064e1caa8b80dc125057ff01"
+  ^ "56020402000000056e616d65310000074323b58248a8efac3d1f0164020b02000000056e616d6531000008281db0883e"
+  ^ "91294620000172020502000000056e616d653100000924240262f640ddd2bc9e018001020c02000000056e616d653100"
+  ^ "000a031ee592aa96d364c789018e01020602000000056e616d653100000b06187839fcf0b93345f8019c010200020000"
+  ^ "00056e616d653100000bdf1ff7cb19abbc30b09601aa01020702000000056e616d653100000cdc19970de7bef3f8586d"
+  ^ "01b801020102000000056e616d653100000dbc20ce1b7bb26b4e71d501c601020802000000056e616d6532000000e31a"
+  ^ "344c1f880f35c1ce0104020202000000056e616d6532000001ca21acf28359e89aac4a0112020902000000056e616d65"
+  ^ "32000002bb1b6ca812be9d0be93b0120020302000000056e616d6532000003a922cadcc3ea29256263012e020a020000"
+  ^ "00056e616d6532000004941ca700ba48c1cd82bc013c020402000000056e616d6532000005892345c11ba7bd76766c01"
+  ^ "4a020b02000000056e616d65320000066e1d261412375ffc15c90158020502000000056e616d65320000076a24dafd6e"
+  ^ "ceecd721a10166020c02000000056e616d6532000008491e5bc5b6f9d75ea1f20174020602000000056e616d65320000"
+  ^ "094c18d20e1345fdbfc0f1018201020002000000056e616d653200000a251f9155715a2cfca0e7019001020702000000"
+  ^ "056e616d653200000b22197e1f5221a7f93246019e01020102000000056e616d653200000c02206982a530eef3f34801"
+  ^ "ac01020802000000056e616d653200000cf91a87dafcd136b96b3701ba01020202000000056e616d6533000001011b94"
+  ^ "f57723dee468e80106020302000000056e616d6533000001ef22f4231f2e8e62fb760114020a02000000056e616d6533"
+  ^ "000002da1c8d9afea0045746450122020402000000056e616d6533000003cf2339c56662dd518f110130020b02000000"
+  ^ "056e616d6533000004b41d46b0c4cb35499252013e020502000000056e616d6533000005b024fe15e62ce71011dc014c"
+  ^ "020c02000000056e616d65330000068f1eb947ea9bc926b883015a020602000000056e616d65330000079218f1948815"
+  ^ "795e26560168020002000000056e616d65330000086b1fc1ba89836e6be6640176020702000000056e616d6533000009"
+  ^ "68192049b2587246d2ff018401020102000000056e616d653300000a4820d6bfd7c473c2225b01920102080200000005"
+  ^ "6e616d653300000b3f1aea25042b9be4146001a001020202000000056e616d653300000c262130890fba8aff361001ae"
+  ^ "01020902000000056e616d653300000d171b4f47208dfdd80be101bc01020302000000056e616d6534000001201cece6"
+  ^ "eb81202bea720108020402000000056e616d653400000215234f54653faf72699e0116020b02000000056e616d653400"
+  ^ "0002fa1d111aea75e5ece91b0124020502000000056e616d6534000003f6240ad7cc0dc4aea36f0132020c0200000005"
+  ^ "6e616d6534000004d51e76915b34b2029c640140020602000000056e616d6534000005d818a189878d14336f8f014e02"
+  ^ "0002000000056e616d6534000006b11f1c852898229d5f25015c020702000000056e616d6534000007ae194aaa51fc2b"
+  ^ "8fc7b0016a020102000000056e616d65340000088e201a495b74a584201e0178020802000000056e616d653400000985"
+  ^ "1ae8825f86380afd21018601020202000000056e616d653400000a6c219053ba019479e6e5019401020902000000056e"
+  ^ "616d653400000b5d1b98502129eb79223e01a201020302000000056e616d653400000c4b22ae975e8a9986a36001b001"
+  ^ "020a02000000056e616d653400000d361cab091d72303af2c301be01020402000000056e616d6535000001401da49aa2"
+  ^ "840d76af84010a020502000000056e616d65350000023c2481670cba031553aa0118020c02000000056e616d65350000"
+  ^ "031b1e3d74757a60f8d1950126020602000000056e616d65350000041e1850b7ba572210131c0134020002000000056e"
+  ^ "616d6535000004f71fa8e0236b382e320a0142020702000000056e616d6535000005f41935891f45fa6934f901500201"
+  ^ "02000000056e616d6535000006d42018bdd6013a6c4309015e020802000000056e616d6535000007cb1ab6a24c6c3077"
+  ^ "b3fa016c020202000000056e616d6535000008b22159b296d0f39361b6017a020902000000056e616d6535000009a31b"
+  ^ "30facc4af57436ff018801020302000000056e616d653500000a912255a96ca6ebfb2fef019601020a02000000056e61"
+  ^ "6d653500000b7c1c6ee587415abe0f8001a401020402000000056e616d653500000c71238b7d8a356470dc1801b20102"
+  ^ "0b02000000056e616d653500000d561dcaccd4c55268fe2501c001020502000000056e616d6536000001611e9403bad9"
+  ^ "b857657e010c020602000000056e616d653600000264187df3359c95d40565011a020002000000056e616d6536000003"
+  ^ "3d1f6d7c3820cb3f601b0128020702000000056e616d65360000043a19f10aa3034bfc94720136020102000000056e61"
+  ^ "6d65360000051a20fce1a9422726ea1c0144020802000000056e616d6536000006111af6accb6ca0a0a0bb0152020202"
+  ^ "000000056e616d6536000006f82126d7f89a27dfa23b0160020902000000056e616d6536000007e91bd69ff8bffce174"
+  ^ "ec016e020302000000056e616d6536000008d72236c48f2f0992c722017c020a02000000056e616d6536000009c21cde"
+  ^ "92679b70740579018a01020402000000056e616d653600000ab7231218b994bcd636fd019801020b02000000056e616d"
+  ^ "653600000b9c1dd196d7333bee0d6e01a601020502000000056e616d653600000c9824cf305a47e84174e001b401020c"
+  ^ "02000000056e616d653600000d771e561d04d4ba192cd701c20102066ade6c3ce7cadb8b000000284900000001740000"
+  ^ "00030100000000000003e802000000076a6f75726e616c02000000047461696ceb1460b32b44a3d7"
+
+let () =
+  let dir = temp_dir "duck37" in
+  (* ---- (1a) compact roundtrip: int/text boundaries ---- *)
+  let path = Filename.concat dir "compact.duck" in
+  let db = Duck_db.open_db () in
+  die (Duck_db.create_table db "t" [ "id"; "name"; "data" ]);
+  die (Duck_db.create_index db "t" "id");
+  die (Duck_db.create_index db "t" "name");
+  let rows =
+    [ [ Duck_db.Int 0L; Text ""; Null ];
+      [ Duck_db.Int 127L; Text "a"; Text (String.make 239 'b') ];
+      [ Duck_db.Int 128L; Text "dup"; Text (String.make 240 'c') ];
+      [ Duck_db.Int 32767L; Text "dup"; Text (String.make 1000 'd') ];
+      [ Duck_db.Int 32768L; Text (String.make 300 'k'); Null ];
+      [ Duck_db.Int (-1L); Text "neg"; Text "x" ];
+      [ Duck_db.Int (-128L); Text "neg2"; Null ];
+      [ Duck_db.Int (-129L); Text "neg3"; Null ];
+      [ Duck_db.Int 1099511627776L; Text "big"; Text "y" ];
+      [ Duck_db.Int Int64.max_int; Text "max"; Null ];
+      [ Duck_db.Int Int64.min_int; Text "min"; Null ];
+      [ Duck_db.Null; Text "nullkey"; Text "z" ] ]
+  in
+  List.iter (fun r -> die (Duck_db.insert db "t" r)) rows;
+  die (Duck_db.save db path);
+  check "saved file is DUCKDB5"
+    (String.sub (read_file path) 0 8 = "DUCKDB5\n");
+  let db = die (Duck_db.load path) in
+  check "table still lazy after load"
+    (not (Duck_db.table_materialized db "t"));
+  check "compact rows roundtrip in insertion order"
+    (die (Duck_db.select_all db "t") = rows);
+  check "int key lookup (32768, 3-byte int)"
+    (die (Duck_db.lookup_by db "t" "id" (int_cell 32768))
+     = [ List.nth rows 4 ]);
+  check "negative int key lookup"
+    (die (Duck_db.lookup_by db "t" "id" (Duck_db.Int (-129L)))
+     = [ List.nth rows 7 ]);
+  check "int64 min/max key lookup"
+    (die (Duck_db.lookup_by db "t" "id" (Duck_db.Int Int64.min_int))
+     = [ List.nth rows 10 ]
+     && die (Duck_db.lookup_by db "t" "id" (Duck_db.Int Int64.max_int))
+        = [ List.nth rows 9 ]);
+  check "null key lookup"
+    (die (Duck_db.lookup_by db "t" "id" Duck_db.Null)
+     = [ List.nth rows 11 ]);
+  check "duplicate text keys keep insertion order"
+    (die (Duck_db.lookup_by db "t" "name" (Text "dup"))
+     = [ List.nth rows 2; List.nth rows 3 ]);
+  check "long text key lookup (tag-9 length)"
+    (die
+       (Duck_db.lookup_by db "t" "name"
+          (Text (String.make 300 'k')))
+     = [ List.nth rows 4 ]);
+  check "batch lookup mixed keys"
+    (die
+       (Duck_db.lookup_many_by db "t" "id"
+          [ int_cell 128; int_cell 999; Duck_db.Int (-1L) ])
+     = [ [ List.nth rows 2 ]; []; [ List.nth rows 5 ] ]);
+  let metas =
+    die (Duck_db.lookup_meta_by db "t" "id" (int_cell 32767))
+  in
+  check "metadata from compact covering index"
+    (match metas with
+     | [ m ] ->
+         m.Duck_db.meta_cells
+         = [ Duck_db.Meta_int 32767L; Meta_text_len 3;
+             Meta_text_len 1000 ]
+         && m.Duck_db.meta_offset <> None
+     | _ -> false);
+  check "no hash cache built by probes"
+    (not (Duck_db.index_cache_built db "t" "id"));
+  (* overlay on compact snapshot: update, delete, insert *)
+  ignore
+    (die
+       (Duck_db.update_by_key db "t" "id" (int_cell 128) (fun _ ->
+            [ int_cell 128; Text "dup2"; Text "new" ])));
+  ignore (die (Duck_db.delete_by_key db "t" "id" (int_cell 127)));
+  die (Duck_db.insert db "t" [ int_cell 555; Text "cold"; Null ]);
+  check "overlay update visible"
+    (die (Duck_db.lookup_by db "t" "id" (int_cell 128))
+     = [ [ int_cell 128; Text "dup2"; Text "new" ] ]);
+  check "overlay delete visible"
+    (die (Duck_db.lookup_by db "t" "id" (int_cell 127)) = []);
+  check "overlay insert visible"
+    (die (Duck_db.lookup_by db "t" "id" (int_cell 555))
+     = [ [ int_cell 555; Text "cold"; Null ] ]);
+  die (Duck_db.save db path);
+  let db = die (Duck_db.load path) in
+  check "journal replay over DUCKDB5 keeps overlay rows"
+    (die (Duck_db.lookup_by db "t" "id" (int_cell 555))
+     = [ [ int_cell 555; Text "cold"; Null ] ]
+     && die (Duck_db.lookup_by db "t" "id" (int_cell 127)) = []);
+  (* sync hash-compare on compact base: unchanged costs no write *)
+  let current = die (Duck_db.select_all db "t") in
+  let cs = die (Duck_db.sync_rows db "t" "id" current) in
+  check "sync on DUCKDB5 sees all rows unchanged"
+    (cs.Duck_db.unchanged_count = List.length current
+     && cs.Duck_db.added_keys = []
+     && cs.Duck_db.modified_keys = []
+     && cs.Duck_db.deleted_keys = []);
+  let changed =
+    List.map
+      (function
+        | [ Duck_db.Int 555L; _; _ ] ->
+            [ int_cell 555; Text "cold2"; Null ]
+        | row -> row)
+      current
+  in
+  let cs = die (Duck_db.sync_rows db "t" "id" changed) in
+  check "sync on DUCKDB5 detects exactly the modified row"
+    (cs.Duck_db.modified_keys = [ int_cell 555 ]
+     && cs.Duck_db.unchanged_count = List.length current - 1);
+  die (Duck_db.save db path);
+  let db = die (Duck_db.load path) in
+  check "synced row persists"
+    (die (Duck_db.lookup_by db "t" "id" (int_cell 555))
+     = [ [ int_cell 555; Text "cold2"; Null ] ]);
+
+  (* ---- (1b) DUCKDB4 fixture: load, sync, upgrade ---- *)
+  let v4 = hex_decode v4_hex in
+  let old_path = Filename.concat dir "v4.duck" in
+  write_file old_path v4;
+  check "fixture really is DUCKDB4"
+    (String.sub v4 0 8 = "DUCKDB4\n");
+  let db = die (Duck_db.load old_path) in
+  check "DUCKDB4 rows load (incl journal tail)"
+    (List.length (die (Duck_db.select_all db "t")) = 101);
+  check "DUCKDB4 index lookup"
+    (die (Duck_db.lookup_by db "t" "id" (int_cell 1000))
+     = [ [ int_cell 1000; Text "journal"; Text "tail" ] ]);
+  let fixture_rows =
+    List.init 100 (fun i ->
+        [ int_cell i;
+          Duck_db.Text ("name" ^ string_of_int (i mod 7));
+          Text (String.make (i mod 13) 'x') ])
+    @ [ [ int_cell 1000; Text "journal"; Text "tail" ] ]
+  in
+  let cs = die (Duck_db.sync_rows db "t" "id" fixture_rows) in
+  check "sync on DUCKDB4 base sees all rows unchanged"
+    (cs.Duck_db.unchanged_count = 101
+     && cs.Duck_db.modified_keys = []);
+  die (Duck_db.insert db "t" [ int_cell 2000; Text "up"; Null ]);
+  die (Duck_db.save db old_path);
+  check "first save upgrades DUCKDB4 to DUCKDB5"
+    (String.sub (read_file old_path) 0 8 = "DUCKDB5\n");
+  check "rollback copy .bak-fmt4 holds original bytes"
+    (read_file (old_path ^ ".bak-fmt4") = v4);
+  let db = die (Duck_db.load old_path) in
+  check "upgraded file keeps every row"
+    (List.length (die (Duck_db.select_all db "t")) = 102
+     && die (Duck_db.lookup_by db "t" "id" (int_cell 2000))
+        = [ [ int_cell 2000; Text "up"; Null ] ]);
+  die (Duck_db.insert db "t" [ int_cell 2001; Text "up2"; Null ]);
+  die (Duck_db.save db old_path);
+  let db = die (Duck_db.load old_path) in
+  check "journal append works after upgrade"
+    (die (Duck_db.lookup_by db "t" "id" (int_cell 2001))
+     = [ [ int_cell 2001; Text "up2"; Null ] ]);
+  (* newer magic refused explicitly, file untouched *)
+  let future = Bytes.of_string (read_file old_path) in
+  Bytes.set future 6 '6';
+  let future_path = Filename.concat dir "future.duck" in
+  write_file future_path (Bytes.unsafe_to_string future);
+  check "DUCKDB6 magic refused explicitly"
+    (match Duck_db.load future_path with
+     | Error msg ->
+         String.length msg > 0
+         && read_file future_path = Bytes.unsafe_to_string future
+     | Ok _ -> false);
+
+  (* ---- (1c) corruption: touched errors, untouched answers ---- *)
+  let cpath = Filename.concat dir "corrupt.duck" in
+  let db = Duck_db.open_db () in
+  die (Duck_db.create_table db "e" [ "src"; "dst"; "kind" ]);
+  die (Duck_db.create_index db "e" "dst");
+  for i = 0 to 19999 do
+    die
+      (Duck_db.insert db "e"
+         [ int_cell (i + 500); int_cell i;
+           Text ("kind" ^ string_of_int i) ])
+  done;
+  die (Duck_db.save db cpath);
+  let bytes = read_file cpath in
+  (* row-byte corruption via metadata offset *)
+  let db = die (Duck_db.load cpath) in
+  let meta =
+    match die (Duck_db.lookup_meta_by db "e" "dst" (int_cell 42)) with
+    | [ m ] -> m
+    | _ -> failwith "meta"
+  in
+  let row_off = Option.get meta.Duck_db.meta_offset in
+  let bad = Bytes.of_string bytes in
+  Bytes.set bad (row_off + 2)
+    (Char.chr (Char.code (Bytes.get bad (row_off + 2)) lxor 0xff));
+  let bad_path = Filename.concat dir "corrupt-row.duck" in
+  write_file bad_path (Bytes.unsafe_to_string bad);
+  let db = die (Duck_db.load bad_path) in
+  check "metadata answers despite corrupt row bytes"
+    (List.length (die (Duck_db.lookup_meta_by db "e" "dst" (int_cell 42)))
+     = 1);
+  check "full-row fetch of corrupt row errors"
+    (is_error (Duck_db.lookup_by db "e" "dst" (int_cell 42)));
+  check "neighbour row still answers"
+    (List.length (die (Duck_db.lookup_by db "e" "dst" (int_cell 43)))
+     = 1);
+  (* index-block corruption: flip a byte inside the last
+     occurrence of a distinctive key text (the index copy;
+     segment copy is earlier in the file) *)
+  let needle = "kind19999" in
+  let rec find_last from acc =
+    match
+      try Some (Str.search_forward (Str.regexp_string needle) bytes from)
+      with Not_found -> None
+    with
+    | Some i -> find_last (i + 1) (Some i)
+    | None -> acc
+  in
+  let key_pos = Option.get (find_last 0 None) in
+  let bad = Bytes.of_string bytes in
+  Bytes.set bad (key_pos + 4)
+    (Char.chr (Char.code (Bytes.get bad (key_pos + 4)) lxor 0xff));
+  let bad_path = Filename.concat dir "corrupt-block.duck" in
+  write_file bad_path (Bytes.unsafe_to_string bad);
+  let db = die (Duck_db.load bad_path) in
+  check "prefetch succeeds over corrupt untouched block"
+    (match Duck_db.prefetch_index db "e" "dst" with
+     | Ok n -> n > 0
+     | Error _ -> false);
+  check "untouched block still answers after prefetch"
+    (List.length (die (Duck_db.lookup_by db "e" "dst" (int_cell 7)))
+     = 1);
+  check "touched corrupt block errors, fabricates nothing"
+    (is_error (Duck_db.lookup_by db "e" "dst" (int_cell 19999)));
+
+  (* ---- (2) bulk policy + prefetch ---- *)
+  let epath = Filename.concat dir "edges.duck" in
+  let db = Duck_db.open_db () in
+  die (Duck_db.create_table db "e" [ "src"; "dst"; "kind" ]);
+  die (Duck_db.create_index db "e" "dst");
+  for i = 0 to 62999 do
+    die
+      (Duck_db.insert db "e"
+         [ int_cell (i + 500); int_cell i; Text "call" ])
+  done;
+  check "prefetch on live table is Ok 0"
+    (Duck_db.prefetch_index db "e" "dst" = Ok 0);
+  check "prefetch undeclared index errors"
+    (is_error (Duck_db.prefetch_index db "e" "src"));
+  die (Duck_db.save db epath);
+  let n_blocks = (63000 + 511) / 512 in
+  let db = die (Duck_db.load epath) in
+  (* 15 scattered probes, distinct blocks: no bulk fill *)
+  for k = 0 to 14 do
+    ignore
+      (die (Duck_db.lookup_by db "e" "dst" (int_cell (k * 4000))))
+  done;
+  check "small walk does not bulk-fill the adjacency index"
+    (Duck_db.index_blocks_cached db "e" "dst" <= 15);
+  check "prefetch fills every block in one read"
+    (Duck_db.prefetch_index db "e" "dst" = Ok n_blocks
+     && Duck_db.index_blocks_cached db "e" "dst" = n_blocks);
+  check "prefetch is idempotent"
+    (Duck_db.prefetch_index db "e" "dst" = Ok n_blocks);
+  check "lookup correct after prefetch"
+    (die (Duck_db.lookup_by db "e" "dst" (int_cell 24250))
+     = [ [ int_cell 24750; int_cell 24250; Text "call" ] ]);
+  (* scattered scan past a quarter of the blocks: bulk fills *)
+  let db = die (Duck_db.load epath) in
+  for k = 0 to 39 do
+    ignore
+      (die (Duck_db.lookup_by db "e" "dst" (int_cell (k * 1500))))
+  done;
+  check "scattered scan past quarter bulk-fills"
+    (Duck_db.index_blocks_cached db "e" "dst" = n_blocks);
+
+  (* ---- (3) lock timeout ---- *)
+  Unix.putenv "OPENCODE_KV_DUCK_PATH" "";
+  let token = ref () in
+  let kv_write db_path key value =
+    Duck_backend.with_duck "phase37" db_path token (fun state ->
+        if state.Duck_backend.broken <> None then false
+        else begin
+          die (Duck_db.kv_set state.Duck_backend.duck ~now_ms:1L key value);
+          Duck_backend.persist "phase37" state;
+          true
+        end)
+  in
+  let kv_read db_path key =
+    Duck_backend.with_duck "phase37" db_path token (fun state ->
+        if state.Duck_backend.broken <> None then None
+        else Duck_db.kv_get state.Duck_backend.duck key)
+  in
+  let lpath = Filename.concat dir "locktimeout.db" in
+  check "seed lock-timeout db" (kv_write lpath "k" "keep");
+  let lock_fd =
+    Unix.openfile (lpath ^ ".duck.lock") [ Unix.O_RDWR ] 0o600
+  in
+  Unix.lockf lock_fd Unix.F_LOCK 0;
+  Unix.putenv "OPENCODE_KV_DUCK_LOCK_TIMEOUT_MS" "200";
+  (* contender in a child: lockf locks do not conflict
+     within one process *)
+  let result_path = Filename.concat dir "timeout.result" in
+  let contender =
+    match Unix.fork () with
+    | 0 ->
+        let t0 = Unix.gettimeofday () in
+        let wrote = kv_write lpath "k" "clobber" in
+        let write_elapsed = Unix.gettimeofday () -. t0 in
+        let t0 = Unix.gettimeofday () in
+        let read = kv_read lpath "k" in
+        let read_elapsed = Unix.gettimeofday () -. t0 in
+        write_file result_path
+          (Printf.sprintf "%b %.3f %b %.3f" wrote write_elapsed
+             (read = None) read_elapsed);
+        Unix._exit 0
+    | pid -> pid
+  in
+  ignore (Unix.waitpid [] contender);
+  let wrote, write_elapsed, read_missed, read_elapsed =
+    Scanf.sscanf (read_file result_path) "%b %f %b %f"
+      (fun a b c d -> (a, b, c, d))
+  in
+  check "write refused after lock timeout, bounded wait"
+    (not wrote && write_elapsed >= 0.15 && write_elapsed < 2.0);
+  check "read misses after lock timeout, bounded wait"
+    (read_missed && read_elapsed >= 0.15 && read_elapsed < 2.0);
+  Unix.lockf lock_fd Unix.F_ULOCK 0;
+  Unix.close lock_fd;
+  check "old value intact after timeout refusal"
+    (kv_read lpath "k" = Some "keep");
+  check "writes recover after holder releases"
+    (kv_write lpath "k" "next" && kv_read lpath "k" = Some "next");
+  (* invalid timeout keeps the indefinite default: a holder
+     releasing after 0.3s lets the operation through *)
+  Unix.putenv "OPENCODE_KV_DUCK_LOCK_TIMEOUT_MS" "not-a-number";
+  let lock_fd =
+    Unix.openfile (lpath ^ ".duck.lock") [ Unix.O_RDWR ] 0o600
+  in
+  Unix.lockf lock_fd Unix.F_LOCK 0;
+  let waiter_done = Filename.concat dir "waiter.done" in
+  let waiter =
+    match Unix.fork () with
+    | 0 ->
+        let ok = kv_write lpath "k" "waited" in
+        write_file waiter_done (if ok then "ok" else "refused");
+        Unix._exit 0
+    | pid -> pid
+  in
+  Unix.sleepf 0.4;
+  check "invalid timeout waits like the default"
+    (not (Sys.file_exists waiter_done));
+  Unix.lockf lock_fd Unix.F_ULOCK 0;
+  Unix.close lock_fd;
+  ignore (Unix.waitpid [] waiter);
+  check "waiter completes after release under invalid timeout"
+    (read_file waiter_done = "ok"
+     && kv_read lpath "k" = Some "waited");
+  Unix.putenv "OPENCODE_KV_DUCK_LOCK_TIMEOUT_MS" "";
+  Printf.printf "%d ok, %d fail\n%!" (!total - !failures) !failures;
+  if !failures > 0 then exit 1

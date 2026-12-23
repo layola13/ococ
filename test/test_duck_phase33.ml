@@ -584,9 +584,9 @@ let () =
   done;
   die (Duck_db.save db path);
   let bytes = read_file path in
-  check "snapshot writes slim V index segment"
-    (find_sub bytes "V\000\000\000\008sections" <> None
-     && find_sub bytes "V\000\000\000\004defs" <> None);
+  check "snapshot writes compact U index segment (phase 37)"
+    (find_sub bytes "U\000\000\000\008sections" <> None
+     && find_sub bytes "U\000\000\000\004defs" <> None);
   check "oversized-key index falls back to W"
     (find_sub bytes "W\000\000\000\006bigkey" <> None);
 
@@ -757,15 +757,15 @@ let () =
               = [ Duck_db.Meta_int 44L;
                   Meta_text_len (String.length (data_of 44)) ]
           | _ -> false));
-  (match find_sub clean "V\000\000\000\008sections" with
-   | None -> check "V directory corruption errors" false
+  (match find_sub clean "U\000\000\000\008sections" with
+   | None -> check "U directory corruption errors (phase 37)" false
    | Some pos ->
-       (* 'V' header 43B + directory MD5 16B, flip in directory *)
+       (* 'U' header 43B + directory MD5 16B, flip in directory *)
        let p =
          corrupt_path "corrupt_dir.duck" (flip clean (pos + 43 + 16 + 5))
        in
        let dbc = die (Duck_db.load p) in
-       check "V directory corruption errors"
+       check "U directory corruption errors (phase 37)"
          (is_error (Duck_db.lookup_by dbc "sections" "def_id" (Int 42L))));
 
   (* ---- truncated untouched tail after open: bulk read
@@ -834,8 +834,8 @@ let () =
     (Duck_db.table_names dbo);
   let new_path = Filename.concat dir "neww.duck" in
   die (Duck_db.save dbo new_path);
-  check "old W snapshot rewrite becomes V"
-    (find_sub (read_file new_path) "V\000\000\000\004defs" <> None);
+  check "old W snapshot rewrite becomes U (phase 37)"
+    (find_sub (read_file new_path) "U\000\000\000\004defs" <> None);
   let dbo2 = die (Duck_db.load new_path) in
   check "converted V lookup"
     (match die (Duck_db.lookup_by dbo2 "defs" "hash" (Text "h00023")) with
