@@ -1908,7 +1908,47 @@ let rec step_form_view state key =
             | _ -> None
           else None
         in
-        if multi_commit_problem <> None then
+        (* mini footer.form.tsx submit + form.shared.ts
+           formValidate (cli-rs invalid()): submitting from the
+           review tab prefixes the field label to the error and
+           reads "Acknowledge <label>" for an external field,
+           where the session form's submit reports the bare
+           error / its external-acknowledgement wording, so
+           validate here before delegating the Enter *)
+        let review_problem =
+          if key = Mini.Enter && (not view.editing) && current = None
+          then
+            List.find_map
+              (fun (field : Form_present.field) ->
+                if field.type_ = "external" then
+                  if
+                    Form_present.answer_of view field.key
+                    = Some (Json.Bool true)
+                  then None
+                  else
+                    Some
+                      ("Acknowledge "
+                      ^ Form_present.field_label field)
+                else
+                  Option.map
+                    (fun problem ->
+                      Form_present.field_label field ^ ": " ^ problem)
+                    (Form_present.validate_field view field))
+              view.view_fields
+          else None
+        in
+        if review_problem <> None then
+          ( {
+              state with
+              form_view =
+                Some
+                  {
+                    view with
+                    error = Option.value review_problem ~default:"";
+                  };
+            },
+            Continue )
+        else if multi_commit_problem <> None then
           ( {
               state with
               form_view =
