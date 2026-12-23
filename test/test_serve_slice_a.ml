@@ -2001,4 +2001,68 @@ let () =
      | "failed", Some error -> error.Message.type_ = "network"
      | _ -> false);
 
+  (* ===== D13 retry-after drain differential (muse 86794) =====
+     Face: provider retryAfterMs through the drain retry wait
+     (Session_runner.call_provider -> retry_delay_ms). The unit
+     matrix (test_par66) pins the delay function; this pins it
+     end to end in the recorded sleep, no product change:
+     (D13) rate-limit retryAfterMs=60000 raises the first gap
+     to exactly 60000 (hard floor above the jittered 2000
+     base), retry then succeeds: 2 calls attempts [1;2],
+     Succeeded, idle succeeded.
+     (D13-cap) internal retryAfterMs=9999999 is capped at the
+     15-minute bound: recorded sleep exactly 900000.
+     (D13-quota) quota retryAfterMs=60000 does not raise the
+     gap: recorded sleep stays in the jittered 2000 base. *)
+  let retry_after_error type_ retry_after_ms =
+    Session_runner.provider_error ~retryable:true
+      {
+        Message.type_ = type_;
+        message = "slow down";
+        status = None;
+        retryAfterMs = Some retry_after_ms;
+      }
+  in
+  let d13_leg type_ retry_after_ms =
+    let calls = ref 0 in
+    let store, runner, requests, sleeps, _, _ =
+      make_wait_runner ~interrupt_in_wait:false (fun _ ->
+          incr calls;
+          if !calls = 1 then
+            Error (retry_after_error type_ retry_after_ms)
+          else Ok (text_turn "after retry-after"))
+    in
+    let session = new_session store in
+    (session, runner, requests, sleeps)
+  in
+  let session, runner, requests, sleeps = d13_leg "rate-limit" 60_000 in
+  check "D13 outcome"
+    (prompt runner session "d13" = Session_runner.Succeeded);
+  check "D13 two calls" (List.length !requests = 2);
+  check "D13 attempts"
+    (List.map
+       (fun r -> r.Session_runner.attempt)
+       (List.rev !requests)
+    = [ 1; 2 ]);
+  check "D13 sleep is retry-after floor" (!sleeps = [ 60_000 ]);
+  check "D13 idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+  let session, runner, requests, sleeps =
+    d13_leg "internal" 9_999_999
+  in
+  check "D13-cap outcome"
+    (prompt runner session "d13-cap" = Session_runner.Succeeded);
+  check "D13-cap two calls" (List.length !requests = 2);
+  check "D13-cap sleep capped at 15min" (!sleeps = [ 900_000 ]);
+  check "D13-cap idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+  let session, runner, requests, sleeps = d13_leg "quota" 60_000 in
+  check "D13-quota outcome"
+    (prompt runner session "d13-quota" = Session_runner.Succeeded);
+  check "D13-quota two calls" (List.length !requests = 2);
+  check "D13-quota sleep not raised"
+    (match !sleeps with [ ms ] -> in_jitter 2000 ms | _ -> false);
+  check "D13-quota idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+
   print_endline "test_serve_slice_a ok"
