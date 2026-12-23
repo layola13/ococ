@@ -265,6 +265,9 @@
   AB7-S155 segment covered mini replay-1/no-replay-1 dispatch.
   AB7-S156 segment covered mini fork-0/continue-0 dispatch.
   AB7-S157 segment covered mini replay-0/no-replay-0 dispatch.
+  AB7-S158 segment ported upgrade valid-method target execution
+  (current-version skip + invalid-version fail; release lookup /
+  installer execution remain POSTPARSE).
   Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.

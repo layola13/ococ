@@ -6889,9 +6889,39 @@ fn cl_cmd_upgrade(st: &ClState, args: &Vec<Str>) -> ClFlow {
     };
     let req: ClFlow = cl_require_positionals(st, cl_help_upgrade_help(), 1, &res.parsed);
     if req.kind != 0 { return req; };
+    cl_print(st, cl_s("┌  Upgrade\n"));
     if !method.has {
-        cl_print(st, cl_s("┌  Upgrade\n"));
         return cl_auth_fail(st, cl_s("Could not detect the installation method. Pass --method to choose how to upgrade OpenCode."));
+    };
+    if res.parsed.positionals.len() as i64 == 0 {
+        return cl_post_parse(st, cl_s("upgrade"));
+    };
+    cl_print(st, cl_cat3(cl_s("│\n●  Using method: "), method.value, cl_s("\n")));
+    let target: Str = res.parsed.positionals[0];
+    let trimmed: Str = cl_trim(target);
+    let norm: Str = if cl_starts_with(trimmed, cl_s("v")) { cl_sub(trimmed, 1, cl_len(trimmed) - 1) } else { trimmed };
+    if cl_eq(norm, cl_version()) {
+        cl_print(st, cl_cat3(cl_s("│\n▲  OpenCode upgrade skipped: "), norm, cl_s(" is already installed\n│\n└  Done\n\n")));
+        return cl_flow_ok(0);
+    };
+    let parts: Vec<Str> = cl_split_char(norm, 46);
+    let valid: bool = parts.len() as i64 == 3;
+    if valid {
+        let pi: i64 = 0;
+        while pi < 3 {
+            let part: Str = parts[pi];
+            if cl_len(part) == 0 { valid = false; };
+            let ci: i64 = 0;
+            while ci < cl_len(part) {
+                let b: i64 = cl_byte(part, ci);
+                if b < 48 || b > 57 { valid = false; };
+                ci = ci + 1;
+            }
+            pi = pi + 1;
+        }
+    };
+    if !valid {
+        return cl_auth_fail(st, cl_cat(cl_s("Invalid version: "), target));
     };
     return cl_post_parse(st, cl_s("upgrade"));
 }
