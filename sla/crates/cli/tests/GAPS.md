@@ -215,7 +215,9 @@
   (TTY UI remains Sunny POSTPARSE). AB7-S109
   covered pair extra/url-empty deterministic
   dispatch. AB7-S110 covered wizard dup/no-val
-  deterministic dispatch. Remaining
+  deterministic dispatch. AB7-S111 covered acp
+  extra/login-extra deterministic dispatch.
+  Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
 - Host model: ClState scripted env/fs/clock/rand with real-fs

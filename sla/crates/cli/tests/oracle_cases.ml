@@ -838,6 +838,8 @@ let setups : (string * setup) list = [
   ("ab7-pair-url-empty", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-wizard-dup", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-wizard-no-val", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-acp-extra", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-acp-login-extra", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4225,5 +4227,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-wizard-no-val", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["--no-wizard=true"]))
+  );
+  ("ab7-acp-extra", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["acp"; "extra"]))
+  );
+  ("ab7-acp-login-extra", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["acp"; "--login"; "extra"]))
   );
 ]
