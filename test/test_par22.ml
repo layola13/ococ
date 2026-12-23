@@ -82,6 +82,7 @@ let () =
           }
         ();
       Message.assistant ~agent:"build" ~model
+        ~time_completed:1700000060000L
         [
           Message.Reasoning
             {

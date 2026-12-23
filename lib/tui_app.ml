@@ -328,6 +328,10 @@ type state = {
   workspace_removing : string option;
   experiments_saving : bool;
   connect_view : connect_view option;
+  connect_snapshot : Connect.snapshot option;
+      (* dialogs/integration open_method's captured integration:
+         the connected toast's name/before-ids baseline, taken
+         when the method is picked, before its form *)
   model_integration : string option; (* DialogModel integrationID *)
   provider_integrations : (string * string) list;
       (* every available provider id -> its integration id (the
@@ -3475,6 +3479,7 @@ let create ?(width = 80) ?(height = 24) ?sidebar ?tabs ?composer
       workspace_removing = None;
       experiments_saving = false;
       connect_view = None;
+      connect_snapshot = None;
       model_integration = None;
       provider_integrations = [];
       model_discover_until = None;
@@ -8131,6 +8136,7 @@ let close_dialog state =
     diff_image_return = false;
     footer_hover = None;
     connect_view = None;
+    connect_snapshot = None;
     mcp_detail = None;
     mcp_return = None;
   }
@@ -12291,7 +12297,8 @@ let change_setting state dialog direction =
 let connect_integration state id =
   List.find_opt (fun item -> item.Connect.id = id) state.integrations
 
-let close_connect state = { state with connect_view = None }
+let close_connect state =
+  { state with connect_view = None; connect_snapshot = None }
 
 let set_connect_view state view = { state with connect_view = view }
 
@@ -12483,6 +12490,13 @@ let connect_method_action_id state (choice : Connect.choice) =
 
 let rec open_connect_method state (choice : Connect.choice) =
   let integration = choice.integration in
+  (* dialogs/integration open_method captures the choice's
+     integration: the connected toast's baseline stands from
+     here, through the form and the key prompt, however the
+     catalog moves meanwhile *)
+  let state =
+    { state with connect_snapshot = Some (Connect.snapshot_of integration) }
+  in
   let method_ = choice.method_ in
   let form =
     match method_ with

@@ -1199,6 +1199,32 @@ let external_finished_enabled ~opened = opened
 
 (* --- connected --- *)
 
+(* dialogs/integration connected(): the toast reads the
+   integration as it stood when its method was picked
+   (open_method's captured IntegrationInfo) -- its name, and the
+   credential ids it already had, against which the first new
+   credential is "who signed in". A credential another client
+   adds while the form/key prompt is open, or a catalog rename
+   in between, does not move that baseline; only the updated
+   list after the connect is read fresh. *)
+type snapshot = {
+  snapshot_id : string;
+  snapshot_name : string;
+  snapshot_before_ids : string list;
+}
+
+let snapshot_of item =
+  {
+    snapshot_id = item.id;
+    snapshot_name = item.name;
+    snapshot_before_ids =
+      List.filter_map
+        (function
+          | Auth_models.Credential_connection { id; _ } -> Some id
+          | Auth_models.Env_connection _ -> None)
+        (credential_connections item);
+  }
+
 (* connected(): invalidate + sync integration/model/provider, then
    toast who signed in; a connection nothing named is labeled after
    the integration, which the message already says. With onConnected

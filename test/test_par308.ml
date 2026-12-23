@@ -187,7 +187,7 @@ let () =
   in
   let session = Session.create_new () in
   let message =
-    Message.assistant ~agent:"build" ~model
+    Message.assistant ~agent:"build" ~model ~time_completed:1700000000000L
       [
         tool "custom"
           (completed
