@@ -377,6 +377,16 @@
    key/hash arrays, no row content touched, nothing
    written.  See docs/DUCK-DB.md phase 43.
 
+   Phase 48: cold first list.  A long single-key list
+   fetched packed rows one sub-chunk lseek+read at a
+   time (29.5s cold vs 0.05s warm at 10000x2KiB);
+   lists with >=8 snapshot rows now take the
+   batch span-coalesced fetch, same verification and
+   order, no format change.  kv fsync group commit
+   was measured and not taken: sequential confirmed
+   writes cannot batch without delaying or weakening
+   the acknowledgement.  See docs/DUCK-DB.md phase 48.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -10274,12 +10284,133 @@ let entry_row db t col key entry =
 
 (* Phase 41: forward-recursive entry->row map; the
    [List.map (entry_row db t col key)] form allocated a
-   partial-application closure per lookup. *)
-let rec rows_of_entries db t col key = function
+   partial-application closure per lookup.
+   Phase 48: a long single-key list (the cold first
+   [list] after reopen) fetched every packed row
+   through [fetch_packed_row] -- one lseek+read per
+   256-byte sub-chunk, ~80k tiny reads for a
+   10000x2KiB session, which on a cold page cache
+   measured 29.5s against 0.05s warm, while the
+   batch path ([lookup_many_by]) already coalesced
+   the same rows into offset-sorted span reads.
+   Lists with at least 8 snapshot rows now route
+   them through the batch span fetches (packed rows
+   via [fetch_packed_batch], plain snapshot rows
+   span-coalesced with the same bounds; verification
+   and cache retention identical to the batch path,
+   resident rows parsed from cache); live/overlay
+   rows keep the per-row fetch.  (Rows over the
+   packed average bound carry their own checksum, so
+   a 2KiB-row list is plain snapshot rows, one
+   lseek+read per row before this phase.)
+   Row order is the entry order (slots), every row
+   still verifies before use, and a corrupt row
+   fails the whole list exactly as before -- only
+   which corrupt row is reported first can differ
+   when several are corrupt, the same latitude
+   [lookup_many_by] already has.  No format change. *)
+let rec rows_of_entries_small db t col key = function
   | [] -> []
   | entry :: rest ->
       entry_row db t col key entry
-      :: rows_of_entries db t col key rest
+      :: rows_of_entries_small db t col key rest
+
+let rows_of_entries db t col key entries =
+  let snap_count =
+    List.fold_left
+      (fun acc -> function Snap_row _ -> acc + 1 | _ -> acc)
+      0 entries
+  in
+  if snap_count < 8 then rows_of_entries_small db t col key entries
+  else begin
+    let n = List.length entries in
+    let slots = Array.make n None in
+    (* packed rows and plain snapshot rows batch
+       separately, exactly as [lookup_many_by] splits
+       them; both fill slots by entry index *)
+    let packed = ref [] and plain = ref [] in
+    List.iteri
+      (fun i -> function
+        | Snap_row (offset, len, Chunk64) ->
+            packed := (offset, len, i) :: !packed
+        | Snap_row (offset, len, checksum) ->
+            plain := (offset, len, checksum, i) :: !plain
+        | entry -> slots.(i) <- Some (entry_row db t col key entry))
+      entries;
+    let fd = snap_fd_for db t in
+    (match !packed with
+     | [] -> ()
+     | rows ->
+         let m = List.length rows in
+         let offs = Array.make m 0 and lens = Array.make m 0 in
+         let kis = Array.make m 0 and eis = Array.make m 0 in
+         List.iteri
+           (fun j (offset, len, i) ->
+             offs.(j) <- offset;
+             lens.(j) <- len;
+             eis.(j) <- i)
+           rows;
+         let order = Array.init m (fun i -> i) in
+         Array.sort (fun a b -> compare offs.(a) offs.(b)) order;
+         fetch_packed_batch db fd t col [| key |]
+           (fun _ ei row -> slots.(ei) <- Some row)
+           offs lens kis eis order);
+    (match !plain with
+     | [] -> ()
+     | rows ->
+         (* phase 48: span-coalesced plain snapshot fetch,
+            same bounds as the batch path's
+            [fetch_snap_batch] (gap <= 8 KiB, span <=
+            1 MiB, first row of a span always taken);
+            each row checksum-verifies in full from the
+            span before use *)
+         let arr = Array.of_list rows in
+         Array.sort
+           (fun (a, _, _, _) (b, _, _, _) -> compare a b)
+           arr;
+         let compact = db.base_format >= 5 in
+         let m = Array.length arr in
+         let rec spans i =
+           if i < m then begin
+             let offset, len, _, _ = arr.(i) in
+             let rec extend j span_end =
+               if j >= m then (j, span_end)
+               else
+                 let o, l, _, _ = arr.(j) in
+                 if o - span_end <= 8192
+                    && o + l - offset <= 1024 * 1024
+                 then extend (j + 1) (max span_end (o + l))
+                 else (j, span_end)
+             in
+             let j, span_end = extend (i + 1) (offset + len) in
+             let span_len = span_end - offset in
+             let buf =
+               if span_len <= read_buf_max then
+                 ensure_read_buf db span_len
+               else Bytes.create span_len
+             in
+             read_exact_into_at fd offset buf span_len;
+             let span = Bytes.unsafe_to_string buf in
+             for k = i to j - 1 do
+               let o, l, checksum, ei = arr.(k) in
+               slots.(ei) <-
+                 Some
+                   (parse_snap_row_at ~compact t col key span
+                      (o - offset) l checksum)
+             done;
+             spans j
+           end
+         in
+         spans 0);
+    let rec build i acc =
+      if i < 0 then acc
+      else
+        match slots.(i) with
+        | Some row -> build (i - 1) (row :: acc)
+        | None -> raise (Corrupt "list lookup slot unfilled")
+    in
+    build (n - 1) []
+  end
 
 (* Rows of [table] whose [column] equals [key], insertion
    order.  With a declared index this fetches exactly the
@@ -10331,12 +10462,11 @@ let lookup_by_sorted_fast db t col ki key =
             match entries with
             | [] -> Some []
             | _ ->
-                let fd = snap_fd_for db t in
+                (* phase 48: same span-coalesced fetch as
+                   the general list path *)
                 Some
-                  (List.map
-                     (fun (entry, _) ->
-                       entry_row_fd db fd t col key entry)
-                     entries)
+                  (rows_of_entries db t col key
+                     (List.map fst entries))
           end)
       | _ -> None)
 

@@ -3720,3 +3720,92 @@ meta 冷 0.0006s。无回归。
   未验；逐 persist fsync 与 sqlite WAL
   NORMAL 的耐久口径差、冷页缓存首 list
   随机读为后续候选。
+
+## 第四十八阶段（2026-12-24，冷页缓存首 list）
+
+自选二选一：A) kv set 高频 fsync 组提交；
+B) 冷打开后首次 list 页缓存/预取快路。
+选 B，A 结论明记如下。只合成数据，无格式
+变更（DUCKDB7）。
+
+### A 定位结论（不做）
+
+kv set+save 200 次 4.755s（约 23.8ms/次，
+workspace btrfs）；同盘 append 200B 微测
+fsync 200 次 2.616s、fdatasync 2.676s、
+不 sync 0.001s——成本在 sync 本身，
+fdatasync 无收益。顺序调用方逐次确认写入
+时组提交无可合并的并发批次：窗口只能
+延迟确认（加延迟、无吞吐收益）或先确认
+后落盘（已确认写入耐久性变弱，opt-in
+亦改变语义）。故 A 只能靠降级语义才有
+收益，不做；逐 persist fsync 口径不变，
+与 sqlite WAL NORMAL 的差距明记未消。
+
+### B 定位与机制
+
+冷 list（posix_fadvise DONTNEED 驱逐页缓存
+后新进程首 list，workspace btrfs）：
+10000×2KB 单 session 修前中位 29.55s
+（5 轮 29.43–29.77），暖约 0.05s。
+根因：单 key 长 list 走 rows_of_entries
+逐行取行——2KB 行超 packed 均行界、带自有
+校验和，每行一次 lseek+read；512B packed
+行则每 256B 子块一次（冷 4.70s）。批量
+lookup_many_by 早有 offset 排序 span 合并
+读，单 key list 没吃到。
+
+机制（lib/duck_db.ml）：rows_of_entries 在
+snapshot 行 >=8 时分流——packed 行走既有
+fetch_packed_batch，普通 snapshot 行按同
+界（gap <=8KiB、span <=1MiB、span 首行
+必取）span 合并读，逐行校验和全验后才
+用；live/overlay 行仍逐行。行序=entry 序
+（slot 回填），损坏行整表报错不变（多行
+同坏时先报哪行可不同，同 lookup_many_by
+既有 latitude）。sorted 单块快路同走此路。
+<8 行原路不变。
+
+### 读数（合成，冷=驱逐页缓存后首 list）
+
+| 形态 | 修前冷 | 修后冷 | 修后暖 list2 |
+|---|---|---|---|
+| 10000×2KB 单 session | 29.55s 中位/5轮 | 0.0736s 中位/5轮 | 0.0277s 中位 |
+| 10000×512B packed | 4.70s 中位/3轮 | 0.0418s 中位/3轮 | — |
+| 200 session 交错取 50 行×2KB | 0.268s 中位/3轮 | 0.268s 中位/3轮 | 0.0003s |
+| 50×2KB 小 list | 0.0003s | 0.0002s | — |
+
+密集长 list 冷约 400 倍（2KB）/110 倍
+（512B）。诚实边界：稀疏散布行 gap 超
+8KiB 不合并、冷读不变（0.268s）；放宽
+gap 须整段顺序读（21MB 冷顺序读约
+0.05s），但暖散布 list 将由 0.3ms 涨到
+整段读量级，故不放宽。冷口径为 fadvise
+驱逐模拟，非真冷启动/断电后页缓存；
+文件在 btrfs workspace，tmpfs 上无此效应。
+
+defgraph 复测（REPORT phase48 节）：large/DAG
+文件逐字不变，meta 0.0074 / 全行批量
+0.0151 / 单查 0.0189s（6 轮首轮不计中位，
+单查为 1 行 list、不走新路，差异在噪声），
+校验和不变；DAG 闭包 full 冷约 0.0007、
+meta 冷约 0.0006s。无回归。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase48 10/10 ok：长 plain/
+  packed list 重开序、交错 session、单块
+  快路、<8 行、journal append 后 list、
+  损坏行整表报错、空 list、kv 耐久不变。
+- phase19-47 基线 1308 ok 全过，加 phase48
+  共 1318 ok/0 fail（逐个亲跑计数）。显式
+  sqlite 子集 10/10。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛、FTS 同序、sqlite3 CLI
+  子进程：同 phase30，未动。
+- bear 真实图 sync/hash 复测、断电耐久
+  未验；逐 persist fsync 耐久口径差为
+  已定性不降级项，稀疏散布冷 list 未消。
