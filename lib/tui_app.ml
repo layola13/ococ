@@ -11162,12 +11162,23 @@ and dispatch_command state command =
       (state, Continue)
   | "session.new" | "session.clear" ->
       let current = (tui state).Tui.session in
+      (* app.tsx session.new navigates to the home route; already
+         on home that is a Home-to-Home navigation (routes/home.tsx:
+         the route's location reconciles in place), so the mounted
+         Prompt does not remount -- no onCleanup stash, no onMount
+         takeDraft, and the typed draft, mode, cursor and chips
+         stay exactly as they are, with no extra draft tab. Its
+         [current] location is undefined on the home route, so
+         newSessionLocation always lands on the launch directory,
+         "inherit" included. *)
+      let home_new = command = "session.new" && is_home state in
       (* app.tsx + config/new-session-location.ts: default
          "launch" starts home in the launch directory, "inherit"
          keeps the active session location *)
       let location, project_id =
         if
-          state.screens.session_new_location = "inherit"
+          ((not home_new)
+           && state.screens.session_new_location = "inherit")
           || state.screens.launch_directory = ""
           || state.screens.launch_directory
              = current.Session.location.directory
@@ -11179,6 +11190,24 @@ and dispatch_command state command =
             },
             Project_id.resolve state.screens.launch_directory )
       in
+      if home_new then begin
+        current.Session.location <- location;
+        current.Session.projectID <- project_id;
+        let app = state.live.app in
+        let tui = { app.tui with Tui.directory = location.directory } in
+        ( {
+            state with
+            live = { state.live with app = { app with tui } };
+            screens =
+              {
+                state.screens with
+                workspace_project_id = project_id;
+                workspace_current_directory = Some location.directory;
+              };
+          },
+          Continue )
+      end
+      else
       let fresh =
         Session.create_new ~projectID:project_id ~location ()
       in
