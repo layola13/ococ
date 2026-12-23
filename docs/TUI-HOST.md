@@ -1586,3 +1586,58 @@ provcfg + cfgauth + discws + refcache segments
 (TH_SEGMENT) and concatenates in oracle order. Pty
 --script refcache preset added. Mini Kit untouched; AJ2
 not executed; nothing added to 25027.
+
+X25519 + usage limits + image resize + snapshot + turn
+assembly landed (TUI57): lib/x25519.ml,
+lib/usage_limits.ml, lib/image_resize.ml,
+lib/snapshot.ml and lib/turn.ml deterministic semantics.
+X25519 is the pure RFC 7748 ladder (base-2^16 field
+mod 2^255-19, clamp, top-bit mask, length errors).
+Usage limits is unavailable, origin_of, budget/meter
+JSON decode (finite fields, literal scope/per/coverage,
+ISO-8601 resetsAt) and the get service script
+(credential/http/refresh/clock injected; budgets and Go
+403 mean nothing to show, other failures Unavailable,
+announce refresh latch once a minute per workspace;
+Connect console_server/headers slice, Identity
+parse_iso8601_ms slice, Json real). Image resize is
+limits/configure/limits_of_config, error_message,
+base64 encode/decode, header dimensions
+(PNG/JPEG/GIF/WebP/BMP), transparency sampling, the
+0.75 size ladder and normalize/normalize_bytes decision
+logic with the ffmpeg engine boundary injected as a
+scripted queue recording argv and input (passthrough,
+fits-but-big JPEG shrink, transparent keep, encoder
+order by transparency/small size, no-dimensions
+decodable path; real ffmpeg pixel output not modeled).
+Snapshot is create/reload/transform/enabled,
+contains/too_broad, git_directory (MD5), setup_store
+(config include append, alternates, seeded index),
+ignored_paths, capture (tracked/untracked/ignored/
+oversized/embedded filtering, update-index, write-tree,
+index rename), files, empty_patch/chunks/file_of_chunk,
+diff (name-status/numstat/patch budget, ignored
+filter) and restore (escape check, tree grouping,
+ls-tree/checkout, absent removal) with git injected as
+a scripted queue recording argv/stdin/env/cwd, fs real
+/tmp in the oracle via Unix57/Sys57 shims (real Unix is
+shadowed and unix.cma unlinked; HOME/clock/pid and
+virtual mtimes injected), SLA over an fs spec state.
+Turn is finish_reason codecs, reported_billing,
+raw/with_raw, event decode for every StreamEvent kind,
+usage/finish decode, the ResponseFold state machine
+(text/reasoning slots, tool streaming/running/completed/
+error/progress, invalid tool input, step reset,
+tokens_of_usage, complete/partial_text; now_ms scripted
+counter) and of_sse over the Stream Json/SSE framing
+slices. Validation is native only: oracle double-run +
+dump-sa + build-asm (SA_NO_INLINE=1) + as/ld run 0 diff;
+run-file disabled. The whole-harness native run
+exhausts the static 256 MiB heap arena, so the runner
+executes base + pxcache + fuzzydbg + evmp + loccmd +
+fmtfs + oauthpkg + livecfg + provcfg + cfgauth +
+discws + refcache + ximgturn..ximgturnp
+subsegments (TH_SEGMENT, heap arena) and
+concatenates in oracle order. Pty --script ximgturn
+preset added. Mini Kit untouched; AJ2 not executed;
+nothing added to 25027.

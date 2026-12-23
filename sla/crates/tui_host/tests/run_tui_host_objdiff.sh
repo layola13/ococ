@@ -44,8 +44,8 @@ timeout 120 ld "$WORK/unit.o" -o "$WORK/unit" -lc -lm -lpthread \
   --dynamic-linker /lib64/ld-linux-x86-64.so.2 \
   > "$EVIDENCE/ld.log" 2>&1 \
   || { echo "LD FAILED"; tail -20 "$EVIDENCE/ld.log"; exit 1; }
-# Segmented native (TUI46-TUI56): whole-harness heap arena (256 MiB static) exhausts;
-# run base + pxcache + fuzzydbg + evmp + loccmd + fmtfs + oauthpkg + livecfg + provcfg + cfgauth + discws + refcache segments and concatenate in oracle order.
+# Segmented native (TUI46-TUI57): whole-harness heap arena (256 MiB static) exhausts;
+# run base + pxcache + fuzzydbg + evmp + loccmd + fmtfs + oauthpkg + livecfg + provcfg + cfgauth + discws + refcache + ximgturn..ximgturnp segments and concatenate in oracle order.
 TH_SEGMENT=base timeout 120 "$WORK/unit" > "$EVIDENCE/native_base.txt" 2> "$EVIDENCE/native.err" \
   || { echo "NATIVE RUN FAILED (base)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
 TH_SEGMENT=pxcache timeout 120 "$WORK/unit" > "$EVIDENCE/native_pxcache.txt" 2>> "$EVIDENCE/native.err" \
@@ -70,7 +70,39 @@ TH_SEGMENT=discws timeout 120 "$WORK/unit" > "$EVIDENCE/native_discws.txt" 2>> "
   || { echo "NATIVE RUN FAILED (discws)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
 TH_SEGMENT=refcache timeout 120 "$WORK/unit" > "$EVIDENCE/native_refcache.txt" 2>> "$EVIDENCE/native.err" \
   || { echo "NATIVE RUN FAILED (refcache)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
-cat "$EVIDENCE/native_base.txt" "$EVIDENCE/native_pxcache.txt" "$EVIDENCE/native_fuzzydbg.txt" "$EVIDENCE/native_evmp.txt" "$EVIDENCE/native_loccmd.txt" "$EVIDENCE/native_fmtfs.txt" "$EVIDENCE/native_oauthpkg.txt" "$EVIDENCE/native_livecfg.txt" "$EVIDENCE/native_provcfg.txt" "$EVIDENCE/native_cfgauth.txt" "$EVIDENCE/native_discws.txt" "$EVIDENCE/native_refcache.txt" > "$EVIDENCE/native.txt"
+TH_SEGMENT=ximgturn timeout 120 "$WORK/unit" > "$EVIDENCE/native_ximgturn.txt" 2>> "$EVIDENCE/native.err" \
+  || { echo "NATIVE RUN FAILED (ximgturn)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
+TH_SEGMENT=ximgturnb timeout 120 "$WORK/unit" > "$EVIDENCE/native_ximgturnb.txt" 2>> "$EVIDENCE/native.err" \
+  || { echo "NATIVE RUN FAILED (ximgturnb)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
+TH_SEGMENT=ximgturnc timeout 120 "$WORK/unit" > "$EVIDENCE/native_ximgturnc.txt" 2>> "$EVIDENCE/native.err" \
+  || { echo "NATIVE RUN FAILED (ximgturnc)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
+TH_SEGMENT=ximgturnd timeout 120 "$WORK/unit" > "$EVIDENCE/native_ximgturnd.txt" 2>> "$EVIDENCE/native.err" \
+  || { echo "NATIVE RUN FAILED (ximgturnd)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
+TH_SEGMENT=ximgturne timeout 120 "$WORK/unit" > "$EVIDENCE/native_ximgturne.txt" 2>> "$EVIDENCE/native.err" \
+  || { echo "NATIVE RUN FAILED (ximgturne)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
+TH_SEGMENT=ximgturnf timeout 120 "$WORK/unit" > "$EVIDENCE/native_ximgturnf.txt" 2>> "$EVIDENCE/native.err" \
+  || { echo "NATIVE RUN FAILED (ximgturnf)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
+TH_SEGMENT=ximgturng timeout 120 "$WORK/unit" > "$EVIDENCE/native_ximgturng.txt" 2>> "$EVIDENCE/native.err" \
+  || { echo "NATIVE RUN FAILED (ximgturng)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
+TH_SEGMENT=ximgturnh timeout 120 "$WORK/unit" > "$EVIDENCE/native_ximgturnh.txt" 2>> "$EVIDENCE/native.err" \
+  || { echo "NATIVE RUN FAILED (ximgturnh)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
+TH_SEGMENT=ximgturni timeout 120 "$WORK/unit" > "$EVIDENCE/native_ximgturni.txt" 2>> "$EVIDENCE/native.err" \
+  || { echo "NATIVE RUN FAILED (ximgturni)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
+TH_SEGMENT=ximgturnj timeout 120 "$WORK/unit" > "$EVIDENCE/native_ximgturnj.txt" 2>> "$EVIDENCE/native.err" \
+  || { echo "NATIVE RUN FAILED (ximgturnj)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
+TH_SEGMENT=ximgturnk timeout 120 "$WORK/unit" > "$EVIDENCE/native_ximgturnk.txt" 2>> "$EVIDENCE/native.err" \
+  || { echo "NATIVE RUN FAILED (ximgturnk)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
+TH_SEGMENT=ximgturnl timeout 120 "$WORK/unit" > "$EVIDENCE/native_ximgturnl.txt" 2>> "$EVIDENCE/native.err" \
+  || { echo "NATIVE RUN FAILED (ximgturnl)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
+TH_SEGMENT=ximgturnm timeout 120 "$WORK/unit" > "$EVIDENCE/native_ximgturnm.txt" 2>> "$EVIDENCE/native.err" \
+  || { echo "NATIVE RUN FAILED (ximgturnm)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
+TH_SEGMENT=ximgturnn timeout 120 "$WORK/unit" > "$EVIDENCE/native_ximgturnn.txt" 2>> "$EVIDENCE/native.err" \
+  || { echo "NATIVE RUN FAILED (ximgturnn)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
+TH_SEGMENT=ximgturno timeout 120 "$WORK/unit" > "$EVIDENCE/native_ximgturno.txt" 2>> "$EVIDENCE/native.err" \
+  || { echo "NATIVE RUN FAILED (ximgturno)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
+TH_SEGMENT=ximgturnp timeout 120 "$WORK/unit" > "$EVIDENCE/native_ximgturnp.txt" 2>> "$EVIDENCE/native.err" \
+  || { echo "NATIVE RUN FAILED (ximgturnp)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
+cat "$EVIDENCE/native_base.txt" "$EVIDENCE/native_pxcache.txt" "$EVIDENCE/native_fuzzydbg.txt" "$EVIDENCE/native_evmp.txt" "$EVIDENCE/native_loccmd.txt" "$EVIDENCE/native_fmtfs.txt" "$EVIDENCE/native_oauthpkg.txt" "$EVIDENCE/native_livecfg.txt" "$EVIDENCE/native_provcfg.txt" "$EVIDENCE/native_cfgauth.txt" "$EVIDENCE/native_discws.txt" "$EVIDENCE/native_refcache.txt" "$EVIDENCE/native_ximgturn.txt" "$EVIDENCE/native_ximgturnb.txt" "$EVIDENCE/native_ximgturnc.txt" "$EVIDENCE/native_ximgturnd.txt" "$EVIDENCE/native_ximgturne.txt" "$EVIDENCE/native_ximgturnf.txt" "$EVIDENCE/native_ximgturng.txt" "$EVIDENCE/native_ximgturnh.txt" "$EVIDENCE/native_ximgturni.txt" "$EVIDENCE/native_ximgturnj.txt" "$EVIDENCE/native_ximgturnk.txt" "$EVIDENCE/native_ximgturnl.txt" "$EVIDENCE/native_ximgturnm.txt" "$EVIDENCE/native_ximgturnn.txt" "$EVIDENCE/native_ximgturno.txt" "$EVIDENCE/native_ximgturnp.txt" > "$EVIDENCE/native.txt"
 if cmp -s "$EVIDENCE/oracle1.txt" "$EVIDENCE/native.txt"; then
   step "native 0 diff vs oracle ($(wc -l < "$EVIDENCE/native.txt") lines)"
 else
