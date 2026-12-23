@@ -4169,3 +4169,733 @@ fn th_ac_hide(ac: &ThAc, e: &ThEdit, remove_token: bool) {
     ac.dismissed = e.text;
     ac.has_dismissed = true;
 }
+
+// ---------- dialog assembly + mention/file chips ----------
+// Mirrors lib/tui_dialog.ml state machine (group_order,
+// visible_options non-fuzzy branches, selected_option clamp,
+// empty_message, move wrap-to-opposite-end, step/step_bound,
+// strip_suggested, dialog widths/insets, parse_session_id /
+// palette_session_id) and lib/tui_input.ml chip bookkeeping
+// (adjust_chips, insert_file_chip, insert_pasted_chip).
+// Fuzzy ranking stays in the ported tui_dialog/tui_input crates
+// (fuzzysort mirror); ranked indices into the enabled item list
+// are injected, as with autocomplete. Dialog kinds: 0 commands,
+// 1 model, 2 agent, 3 sessions. Item flags: 1 disabled,
+// 2 suggested, 4 current. Key codes: 0 char, 1 enter, 2 escape,
+// 3 up, 4 down, 5 left, 6 right, 7 ctrl_p, 8 ctrl_n, 9 page_up,
+// 10 page_down, 11 home, 12 end, 13 backspace, 14 ctrl_c,
+// 15 ctrl_r, 16 ctrl_d, 17 tab, 18 other. Bound mask bits (from
+// kb_matches on dialog.select.*): 1 prev, 2 next, 4 page_up,
+// 8 page_down, 16 home, 32 end, 64 submit.
+struct ThDlgItems {
+    values: Vec<Str>,
+    titles: Vec<Str>,
+    cats: Vec<Str>,
+    footers: Vec<Str>,
+    flags: Vec<i64>,
+    count: i64,
+}
+
+fn th_dlg_items_new() -> ThDlgItems {
+    return ThDlgItems {
+        values: Vec::new(), titles: Vec::new(), cats: Vec::new(),
+        footers: Vec::new(), flags: Vec::new(), count: 0,
+    };
+}
+
+fn th_dlg_item_add(it: &ThDlgItems, value: Str, title: Str,
+                   cat: Str, footer: Str, flags: i64) {
+    th_stack_set_str(&it.values, it.count, value);
+    th_stack_set_str(&it.titles, it.count, title);
+    th_stack_set_str(&it.cats, it.count, cat);
+    th_stack_set_str(&it.footers, it.count, footer);
+    th_stack_set_i64(&it.flags, it.count, flags);
+    it.count = it.count + 1;
+}
+
+struct ThDlg {
+    kind: i64,
+    filter: Str,
+    selected: i64,
+    navigated: bool,
+    scroll_offset: i64,
+    reveal: bool,
+    flat: bool,
+    skip_filter: bool,
+    render_filter: bool,
+    empty_view: Str,
+    no_match_view: Str,
+}
+
+fn th_dlg_new(kind: i64) -> ThDlg {
+    return ThDlg {
+        kind: kind, filter: th_s(""), selected: 0,
+        navigated: false, scroll_offset: 0, reveal: true,
+        flat: false, skip_filter: false, render_filter: true,
+        empty_view: th_s(""), no_match_view: th_s(""),
+    };
+}
+
+fn th_dlg_width(size: i64) -> i64 {
+    if size == 1 { return 88; };
+    if size == 2 { return 116; };
+    return 60;
+}
+
+fn th_dlg_inset() -> i64 { return 3; }
+fn th_dlg_list_inset() -> i64 { return 4; }
+
+fn th_dlg_is_setting(value: Str) -> bool {
+    return value.len > 8
+        && th_eq(str_sub(value, 0, 8), th_s("setting:"));
+}
+
+fn th_dlg_strip_suggested(value: Str) -> Str {
+    if value.len > 10
+        && th_eq(str_sub(value, 0, 10), th_s("suggested:")) {
+        return str_sub(value, 10, value.len - 10);
+    };
+    return value;
+}
+
+fn th_dlg_suggested_rank(value: Str) -> i64 {
+    if th_eq(value, th_s("session.list")) { return 0; };
+    if th_eq(value, th_s("session.new")) { return 1; };
+    if th_eq(value, th_s("model.list")) { return 2; };
+    if th_eq(value, th_s("provider.connect")) { return 3; };
+    if th_eq(value, th_s("opencode.settings")) { return 4; };
+    return 5;
+}
+
+// Visible rows as parallel values/cats (suggested duplicates
+// carry the rewritten value/category, as in the original).
+struct ThDlgVis {
+    values: Vec<Str>,
+    cats: Vec<Str>,
+    count: i64,
+}
+
+fn th_dlg_vis_new() -> ThDlgVis {
+    return ThDlgVis {
+        values: Vec::new(), cats: Vec::new(), count: 0,
+    };
+}
+
+fn th_dlg_vis_add(v: &ThDlgVis, value: Str, cat: Str) {
+    th_stack_set_str(&v.values, v.count, value);
+    th_stack_set_str(&v.cats, v.count, cat);
+    v.count = v.count + 1;
+}
+
+// group_order over a candidate index list: categories in
+// first-seen order, items keep order within a category.
+fn th_dlg_group_into(out: &ThDlgVis, it: &ThDlgItems,
+                     idx: Vec<i64>, suggested: Vec<i64>) {
+    let seen: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(idx) as i64 {
+        let cat: Str = it.cats[idx[i as u64] as u64];
+        if suggested[i as u64] != 0 { cat = th_s("Suggested"); };
+        let found: bool = false;
+        let j: i64 = 0;
+        while j < len(seen) as i64 {
+            if th_eq(seen[j as u64], cat) { found = true; };
+            j = j + 1;
+        }
+        if found == false { th_push_str(&seen, cat); };
+        i = i + 1;
+    }
+    let c: i64 = 0;
+    while c < len(seen) as i64 {
+        let k: i64 = 0;
+        while k < len(idx) as i64 {
+            let cat: Str = it.cats[idx[k as u64] as u64];
+            let value: Str = it.values[idx[k as u64] as u64];
+            if suggested[k as u64] != 0 {
+                cat = th_s("Suggested");
+                value = th_cat(th_s("suggested:"), value);
+            };
+            if th_eq(cat, seen[c as u64]) {
+                th_dlg_vis_add(out, value, cat);
+            };
+            k = k + 1;
+        }
+        c = c + 1;
+    }
+}
+
+fn th_dlg_visible(d: &ThDlg, it: &ThDlgItems,
+                  ranked: Vec<i64>) -> ThDlgVis {
+    let out: ThDlgVis = th_dlg_vis_new();
+    let enabled: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < it.count {
+        if it.flags[i as u64] & 1 == 0 { th_push_i64(&enabled, i); };
+        i = i + 1;
+    }
+    if d.skip_filter || d.render_filter == false
+        || d.filter.len == 0 {
+        let idx: Vec<i64> = Vec::new();
+        let sug: Vec<i64> = Vec::new();
+        if d.skip_filter == false && d.render_filter
+            && d.filter.len == 0 && d.kind == 0 {
+            // Suggested first (rank-sorted, duplicated), then the
+            // rest minus setting:/session: rows.
+            let r: i64 = 0;
+            while r <= 5 {
+                let k: i64 = 0;
+                while k < len(enabled) as i64 {
+                    let e: i64 = enabled[k as u64];
+                    if it.flags[e as u64] & 2 != 0
+                        && th_dlg_suggested_rank(it.values[e as u64])
+                            == r {
+                        th_push_i64(&idx, e);
+                        th_push_i64(&sug, 1);
+                    };
+                    k = k + 1;
+                }
+                r = r + 1;
+            }
+            let k: i64 = 0;
+            while k < len(enabled) as i64 {
+                let e: i64 = enabled[k as u64];
+                let value: Str = it.values[e as u64];
+                let drop: bool = th_dlg_is_setting(value)
+                    || (th_eq(it.cats[e as u64], th_s("Session"))
+                        && value.len > 8
+                        && th_eq(str_sub(value, 0, 8),
+                            th_s("session:")));
+                if drop == false {
+                    th_push_i64(&idx, e);
+                    th_push_i64(&sug, 0);
+                };
+                k = k + 1;
+            }
+        } else {
+            let k: i64 = 0;
+            while k < len(enabled) as i64 {
+                th_push_i64(&idx, enabled[k as u64]);
+                th_push_i64(&sug, 0);
+                k = k + 1;
+            }
+        };
+        if d.flat && d.filter.len > 0 {
+            let k: i64 = 0;
+            while k < len(idx) as i64 {
+                th_dlg_vis_add(&out, it.values[idx[k as u64] as u64],
+                    it.cats[idx[k as u64] as u64]);
+                k = k + 1;
+            }
+        } else {
+            th_dlg_group_into(&out, it, idx, sug);
+        };
+        return out;
+    };
+    // Filtering: ranked indices into enabled (fuzzy injected).
+    // Model dialogs then stable-partition favorites (footer "*")
+    // first; other kinds keep ranked order (visible_scored).
+    if d.kind == 1 {
+        let pass: i64 = 0;
+        while pass < 2 {
+            let k: i64 = 0;
+            while k < len(ranked) as i64 {
+                let e: i64 = enabled[ranked[k as u64] as u64];
+                let fav: bool = th_eq(it.footers[e as u64],
+                    th_s("*"));
+                if (pass == 0 && fav) || (pass == 1 && fav == false) {
+                    th_dlg_vis_add(&out, it.values[e as u64],
+                        it.cats[e as u64]);
+                };
+                k = k + 1;
+            }
+            pass = pass + 1;
+        }
+    } else {
+        let k: i64 = 0;
+        while k < len(ranked) as i64 {
+            let e: i64 = enabled[ranked[k as u64] as u64];
+            th_dlg_vis_add(&out, it.values[e as u64],
+                it.cats[e as u64]);
+            k = k + 1;
+        }
+    };
+    return out;
+}
+
+fn th_dlg_vis_probe(v: &ThDlgVis) -> Str {
+    let out: Str = th_s("");
+    let i: i64 = 0;
+    while i < v.count {
+        if i > 0 { out = th_cat(out, th_s(",")); };
+        out = th_cat(out, th_cat(v.cats[i as u64],
+            th_cat(th_s(":"), v.values[i as u64])));
+        i = i + 1;
+    }
+    return out;
+}
+
+// grouped(): flat+filter is one unnamed group, else categories
+// first-seen over the visible rows.
+fn th_dlg_grouped_probe(d: &ThDlg, it: &ThDlgItems,
+                        ranked: Vec<i64>) -> Str {
+    let v: ThDlgVis = th_dlg_visible(d, it, ranked);
+    if d.flat && d.filter.len > 0 {
+        return th_cat(th_s("=|"), th_dlg_vis_probe(&v));
+    };
+    let out: Str = th_s("");
+    let seen: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < v.count {
+        let found: bool = false;
+        let j: i64 = 0;
+        while j < len(seen) as i64 {
+            if th_eq(seen[j as u64], v.cats[i as u64]) {
+                found = true;
+            };
+            j = j + 1;
+        }
+        if found == false { th_push_str(&seen, v.cats[i as u64]); };
+        i = i + 1;
+    }
+    let c: i64 = 0;
+    while c < len(seen) as i64 {
+        if c > 0 { out = th_cat(out, th_s(";")); };
+        out = th_cat(out, th_cat(seen[c as u64], th_s("=")));
+        let first: bool = true;
+        let k: i64 = 0;
+        while k < v.count {
+            if th_eq(v.cats[k as u64], seen[c as u64]) {
+                if first == false { out = th_cat(out, th_s(",")); };
+                first = false;
+                out = th_cat(out, v.values[k as u64]);
+            };
+            k = k + 1;
+        }
+        c = c + 1;
+    }
+    return out;
+}
+
+// create(): initial selection is current's index in
+// group_order(enabled), else 0.
+fn th_dlg_create_selected(it: &ThDlgItems, current: Str) -> i64 {
+    if current.len == 0 { return 0; };
+    let d: ThDlg = th_dlg_new(2);
+    let none: Vec<i64> = Vec::new();
+    let v: ThDlgVis = th_dlg_visible(&d, it, none);
+    let i: i64 = 0;
+    while i < v.count {
+        if th_eq(v.values[i as u64], current) { return i; };
+        i = i + 1;
+    }
+    return 0;
+}
+
+fn th_dlg_selected_value(d: &ThDlg, it: &ThDlgItems,
+                         ranked: Vec<i64>) -> Str {
+    let v: ThDlgVis = th_dlg_visible(d, it, ranked);
+    if v.count == 0 { return th_s(""); };
+    let sel: i64 = d.selected;
+    if sel < 0 { sel = 0; };
+    if sel > v.count - 1 { sel = v.count - 1; };
+    return v.values[sel as u64];
+}
+
+fn th_dlg_empty_message(d: &ThDlg) -> Str {
+    if d.filter.len > 0 {
+        if d.no_match_view.len > 0 { return d.no_match_view; };
+        return th_s("No results found");
+    };
+    if d.empty_view.len > 0 { return d.empty_view; };
+    return th_s("No items available");
+}
+
+fn th_dlg_move(d: &ThDlg, it: &ThDlgItems, ranked: Vec<i64>,
+               delta: i64) {
+    let v: ThDlgVis = th_dlg_visible(d, it, ranked);
+    if v.count == 0 { return; };
+    let raw: i64 = d.selected + delta;
+    if raw < 0 { d.selected = v.count - 1; }
+    else if raw >= v.count { d.selected = 0; }
+    else { d.selected = raw; };
+    d.navigated = true;
+    d.reveal = true;
+}
+
+// drop_last_char: one grapheme cluster (combining marks, ZWJ
+// sequences and regional-indicator pairs stay together).
+fn th_dlg_drop_last(s: Str) -> Str {
+    if s.len == 0 { return s; };
+    let start: i64 = th_prev_cp(s, s.len as i64);
+    let cp: i64 = th_cp_at(s, start);
+    if cp >= 127462 && cp <= 127487 && start > 0 {
+        let prev: i64 = th_prev_cp(s, start);
+        let pcp: i64 = th_cp_at(s, prev);
+        if pcp >= 127462 && pcp <= 127487 { start = prev; };
+    };
+    let again: bool = true;
+    while again && start > 0 {
+        let prev: i64 = th_prev_cp(s, start);
+        let pcp: i64 = th_cp_at(s, prev);
+        let cur: i64 = th_cp_at(s, start);
+        if cur >= 768 && cur <= 879 {
+            start = prev;
+        } else if pcp == 8205 && prev > 0 {
+            start = th_prev_cp(s, prev);
+        } else {
+            again = false;
+        };
+    }
+    return str_sub(s, 0, start as u64);
+}
+
+fn th_dlg_filter_reset(d: &ThDlg) {
+    d.selected = 0;
+    d.navigated = true;
+    d.scroll_offset = 0;
+    d.reveal = true;
+}
+
+fn th_dlg_submit(d: &ThDlg, it: &ThDlgItems,
+                 ranked: Vec<i64>) -> Str {
+    let value: Str = th_dlg_selected_value(d, it, ranked);
+    if value.len == 0 { return th_s("continue"); };
+    return th_cat(th_s("select:"),
+        th_dlg_strip_suggested(value));
+}
+
+fn th_dlg_home(d: &ThDlg) {
+    d.selected = 0;
+    d.navigated = true;
+    d.reveal = true;
+}
+
+fn th_dlg_end(d: &ThDlg, it: &ThDlgItems, ranked: Vec<i64>) {
+    let v: ThDlgVis = th_dlg_visible(d, it, ranked);
+    d.selected = v.count - 1;
+    if d.selected < 0 { d.selected = 0; };
+    d.navigated = true;
+    d.reveal = true;
+}
+
+// step_bound: registry-bound navigation/submit first (mask from
+// kb_matches), then escape / ctrl+c-clear / filter editing.
+// Unbound arrows do nothing here (that is plain step()).
+fn th_dlg_step_bound(d: &ThDlg, it: &ThDlgItems,
+                     ranked: Vec<i64>, bound: i64, key: i64,
+                     text: Str) -> Str {
+    if bound & 1 != 0 {
+        th_dlg_move(d, it, ranked, 0 - 1);
+        return th_s("continue");
+    };
+    if bound & 2 != 0 {
+        th_dlg_move(d, it, ranked, 1);
+        return th_s("continue");
+    };
+    if bound & 4 != 0 {
+        th_dlg_move(d, it, ranked, 0 - 10);
+        return th_s("continue");
+    };
+    if bound & 8 != 0 {
+        th_dlg_move(d, it, ranked, 10);
+        return th_s("continue");
+    };
+    if bound & 16 != 0 {
+        th_dlg_home(d);
+        return th_s("continue");
+    };
+    if bound & 32 != 0 {
+        th_dlg_end(d, it, ranked);
+        return th_s("continue");
+    };
+    if bound & 64 != 0 { return th_dlg_submit(d, it, ranked); };
+    if key == 2 { return th_s("close"); };
+    if key == 14 {
+        if d.filter.len > 0 {
+            d.filter = th_s("");
+            th_dlg_filter_reset(d);
+            return th_s("continue");
+        };
+        return th_s("close");
+    };
+    if key == 13 && d.render_filter {
+        d.filter = th_dlg_drop_last(d.filter);
+        th_dlg_filter_reset(d);
+        return th_s("continue");
+    };
+    if key == 0 && d.render_filter {
+        d.filter = th_cat(d.filter, text);
+        th_dlg_filter_reset(d);
+        return th_s("continue");
+    };
+    return th_s("continue");
+}
+
+// step(): the unbound key table.
+fn th_dlg_step(d: &ThDlg, it: &ThDlgItems, ranked: Vec<i64>,
+               key: i64, text: Str) -> Str {
+    if key == 2 { return th_s("close"); };
+    if key == 14 {
+        if d.filter.len > 0 {
+            d.filter = th_s("");
+            th_dlg_filter_reset(d);
+            return th_s("continue");
+        };
+        return th_s("close");
+    };
+    if key == 3 || key == 7 {
+        th_dlg_move(d, it, ranked, 0 - 1);
+        return th_s("continue");
+    };
+    if key == 4 || key == 8 {
+        th_dlg_move(d, it, ranked, 1);
+        return th_s("continue");
+    };
+    if key == 9 {
+        th_dlg_move(d, it, ranked, 0 - 10);
+        return th_s("continue");
+    };
+    if key == 10 {
+        th_dlg_move(d, it, ranked, 10);
+        return th_s("continue");
+    };
+    if key == 11 {
+        th_dlg_home(d);
+        return th_s("continue");
+    };
+    if key == 12 {
+        th_dlg_end(d, it, ranked);
+        return th_s("continue");
+    };
+    if key == 1 { return th_dlg_submit(d, it, ranked); };
+    if key == 13 && d.render_filter {
+        d.filter = th_dlg_drop_last(d.filter);
+        th_dlg_filter_reset(d);
+        return th_s("continue");
+    };
+    if key == 0 && d.render_filter {
+        d.filter = th_cat(d.filter, text);
+        th_dlg_filter_reset(d);
+        return th_s("continue");
+    };
+    return th_s("continue");
+}
+
+fn th_dlg_probe(d: &ThDlg) -> Str {
+    let nav: i64 = 0;
+    if d.navigated { nav = 1; };
+    let rev: i64 = 0;
+    if d.reveal { rev = 1; };
+    return th_cat(d.filter, th_cat(th_s("|"),
+        th_cat(th_s(format("{}", d.selected)), th_cat(th_s("|"),
+        th_cat(th_s(format("{}", nav)), th_cat(th_s("|"),
+        th_cat(th_s(format("{}", d.scroll_offset)),
+            th_cat(th_s("|"),
+                th_s(format("{}", rev))))))))));
+}
+
+fn th_is_alnum_byte(c: i64) -> bool {
+    return (c >= 97 && c <= 122) || (c >= 65 && c <= 90)
+        || (c >= 48 && c <= 57);
+}
+
+// parse_session_id: complete @session:ses_<26 alnum> mention,
+// or a raw ses_ id longer than 20 chars without whitespace.
+// Returns "" for none.
+fn th_parse_session_id(text: Str) -> Str {
+    let t: Str = th_paste_trim(text);
+    if t.len == 39
+        && th_eq(str_sub(t, 0, 9), th_s("@session:"))
+        && th_eq(str_sub(t, 9, 4), th_s("ses_")) {
+        let ok: bool = true;
+        let i: u64 = 13;
+        while i < 39 {
+            if th_is_alnum_byte(str_byte(t, i)) == false {
+                ok = false;
+            };
+            i = i + 1;
+        }
+        if ok { return str_sub(t, 9, 30); };
+    };
+    if t.len > 20 && th_eq(str_sub(t, 0, 4), th_s("ses_")) {
+        let ok: bool = true;
+        let i: u64 = 0;
+        while i < t.len {
+            let c: i64 = str_byte(t, i);
+            if c == 32 || c == 9 || c == 10 { ok = false; };
+            i = i + 1;
+        }
+        if ok { return t; };
+    };
+    return th_s("");
+}
+
+fn th_palette_session_id(ids: Vec<Str>, filter: Str) -> Str {
+    let parsed: Str = th_parse_session_id(filter);
+    if parsed.len > 0 { return parsed; };
+    let t: Str = th_paste_trim(filter);
+    if t.len == 0 { return th_s(""); };
+    let i: i64 = 0;
+    while i < len(ids) as i64 {
+        if th_eq(ids[i as u64], t) { return t; };
+        i = i + 1;
+    }
+    return th_s("");
+}
+
+// adjust_chips: an edit replacing [a,b) with len bytes keeps
+// chips ending at/before a, shifts chips starting at/after b,
+// drops overlapping chips. Applied in place with compaction.
+fn th_chips_adjust(c: &ThChips, a: i64, b: i64, len: i64) {
+    let shift: i64 = len - (b - a);
+    let w: i64 = 0;
+    let i: i64 = 0;
+    while i < c.count {
+        let start: i64 = c.starts[i as u64];
+        let stop: i64 = c.stops[i as u64];
+        let keep: bool = false;
+        if stop <= a { keep = true; }
+        else if start >= b {
+            keep = true;
+            start = start + shift;
+            stop = stop + shift;
+        };
+        if keep {
+            th_stack_set_str(&c.texts, w, c.texts[i as u64]);
+            th_stack_set_str(&c.labels, w, c.labels[i as u64]);
+            th_stack_set_i64(&c.starts, w, start);
+            th_stack_set_i64(&c.stops, w, stop);
+            w = w + 1;
+        };
+        i = i + 1;
+    }
+    c.count = w;
+}
+
+fn th_mentions_adjust(m: &ThMentions, a: i64, b: i64,
+                      len: i64) {
+    let shift: i64 = len - (b - a);
+    let w: i64 = 0;
+    let i: i64 = 0;
+    while i < m.count {
+        let start: i64 = m.starts[i as u64];
+        let stop: i64 = m.stops[i as u64];
+        let keep: bool = false;
+        if stop <= a { keep = true; }
+        else if start >= b {
+            keep = true;
+            start = start + shift;
+            stop = stop + shift;
+        };
+        if keep {
+            th_stack_set_i64(&m.kinds, w, m.kinds[i as u64]);
+            th_stack_set_str(&m.names, w, m.names[i as u64]);
+            th_stack_set_i64(&m.starts, w, start);
+            th_stack_set_i64(&m.stops, w, stop);
+            w = w + 1;
+        };
+        i = i + 1;
+    }
+    m.count = w;
+}
+
+struct ThFileChips {
+    uris: Vec<Str>,
+    names: Vec<Str>,
+    paths: Vec<Str>,
+    labels: Vec<Str>,
+    starts: Vec<i64>,
+    stops: Vec<i64>,
+    count: i64,
+}
+
+fn th_file_chips_new() -> ThFileChips {
+    return ThFileChips {
+        uris: Vec::new(), names: Vec::new(), paths: Vec::new(),
+        labels: Vec::new(), starts: Vec::new(), stops: Vec::new(),
+        count: 0,
+    };
+}
+
+fn th_file_chips_adjust(f: &ThFileChips, a: i64, b: i64,
+                        len: i64) {
+    let shift: i64 = len - (b - a);
+    let w: i64 = 0;
+    let i: i64 = 0;
+    while i < f.count {
+        let start: i64 = f.starts[i as u64];
+        let stop: i64 = f.stops[i as u64];
+        let keep: bool = false;
+        if stop <= a { keep = true; }
+        else if start >= b {
+            keep = true;
+            start = start + shift;
+            stop = stop + shift;
+        };
+        if keep {
+            th_stack_set_str(&f.uris, w, f.uris[i as u64]);
+            th_stack_set_str(&f.names, w, f.names[i as u64]);
+            th_stack_set_str(&f.paths, w, f.paths[i as u64]);
+            th_stack_set_str(&f.labels, w, f.labels[i as u64]);
+            th_stack_set_i64(&f.starts, w, start);
+            th_stack_set_i64(&f.stops, w, stop);
+            w = w + 1;
+        };
+        i = i + 1;
+    }
+    f.count = w;
+}
+
+fn th_file_chips_probe(f: &ThFileChips) -> Str {
+    let out: Str = th_s(format("{}", f.count));
+    let i: i64 = 0;
+    while i < f.count {
+        out = th_cat(out, th_cat(th_s("|"),
+            th_cat(f.labels[i as u64], th_cat(th_s("@"),
+            th_cat(th_s(format("{}", f.starts[i as u64])),
+                th_cat(th_s("-"),
+                th_cat(th_s(format("{}", f.stops[i as u64])),
+                    th_cat(th_s(":"), f.uris[i as u64]))))))));
+        i = i + 1;
+    }
+    return out;
+}
+
+// insert_file_chip / insert_pasted_chip: label + space inserted
+// at selection start or cursor, chip range covers the label.
+fn th_insert_file_chip(e: &ThEdit, f: &ThFileChips, uri: Str,
+                       name: Str, path: Str, label: Str) {
+    let lo: i64 = th_edit_sel_lo(e);
+    let start: i64 = e.cursor;
+    if lo >= 0 { start = lo; };
+    th_edit_insert(e, th_cat(label, th_s(" ")));
+    th_stack_set_str(&f.uris, f.count, uri);
+    th_stack_set_str(&f.names, f.count, name);
+    th_stack_set_str(&f.paths, f.count, path);
+    th_stack_set_str(&f.labels, f.count, label);
+    th_stack_set_i64(&f.starts, f.count, start);
+    th_stack_set_i64(&f.stops, f.count, start + label.len as i64);
+    f.count = f.count + 1;
+}
+
+fn th_insert_pasted_chip(e: &ThEdit, c: &ThChips, text: Str,
+                         label: Str) {
+    let lo: i64 = th_edit_sel_lo(e);
+    let start: i64 = e.cursor;
+    if lo >= 0 { start = lo; };
+    th_edit_insert(e, th_cat(label, th_s(" ")));
+    th_chip_add(c, text, label, start, start + label.len as i64);
+}
+
+// replace() with chip bookkeeping: all three chip lists adjust
+// against the replaced range before the text edit lands. The
+// ThEdit undo snapshot carries text+cursor only; chip snapshots
+// stay with the entry assembly (disclosed).
+fn th_edit_replace_chips(e: &ThEdit, c: &ThChips,
+                         m: &ThMentions, f: &ThFileChips,
+                         a: i64, b: i64, insert: Str) {
+    th_chips_adjust(c, a, b, insert.len as i64);
+    th_mentions_adjust(m, a, b, insert.len as i64);
+    th_file_chips_adjust(f, a, b, insert.len as i64);
+    th_edit_replace(e, a, b, insert);
+}

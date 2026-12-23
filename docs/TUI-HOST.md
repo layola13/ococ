@@ -280,3 +280,30 @@ over skills@references@agents, ranked_files as rank_files
 output). pty_smoke gained --script autocomplete (/mo tab, esc,
 @bu tab, down, esc) for orig capture/compare. Stdin read/select
 still a missing extern.
+
+Dialog assembly + mention/file chips landed meanwhile (pure):
+ThDlg/ThDlgItems mirror lib/tui_dialog.ml state machine --
+group_order (categories first-seen), visible_options branches
+(skip-filter / render-filter off, commands empty-filter
+Suggested duplicates rank-sorted with setting:/session: rows
+dropped from the rest, model favorites footer "*" stable-first
+over injected ranked indices, other kinds keep ranked order),
+create() initial selection from current, selected_option clamp,
+empty/no-match messages, move wrap-to-opposite-end (page keys
+included), step() key table and step_bound() registry-bound
+navigation/submit priority (bound mask from kb_matches;
+unbound arrows inert), ctrl+c clears filter before closing,
+filter edits reset selection/scroll, drop_last_char grapheme
+cluster (combining/ZWJ/regional-indicator), dialog widths
+60/88/116 and insets 3/4, parse_session_id and
+palette_session_id. Fuzzy ranking stays in the ported
+tui_dialog crate; ranked enabled-indices are injected.
+Chip bookkeeping mirrors lib/tui_input.ml adjust_chips over
+pasted/mention/file chips (keep before, shift after, drop
+overlap, in-place compaction), insert_file_chip /
+insert_pasted_chip (label+space at selection start or cursor),
+and replace-with-chips over ThEdit; the ThEdit undo snapshot
+still carries text+cursor only, chip snapshots stay with the
+entry assembly. pty_smoke gained --script dialog (ctrl+p,
+filter, down/up, backspace, esc) for orig capture/compare.
+Stdin read/select still a missing extern.
