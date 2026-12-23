@@ -2943,4 +2943,95 @@ let () =
      | "failed", Some error -> error.Message.type_ = "timeout"
      | _ -> false);
 
+  (* ===== D26 unreachable persistence/precedence (xiaomao 88873) =====
+     Face: unreachable-arm count persistence across a general
+     failure, cert precedence over an unreachable code, and
+     the provider.transport gap table, no product change.
+     retry_policy_decision checks cert, then the retryable
+     unreachable arm, then general>=10. D14 pins the
+     unreachable budget alone, D15 counter independence with
+     consecutive unreachable failures, D16 one transport
+     ENOTFOUND at count zero, D19 cert spellings, D25 the
+     general-cap boundary; these crossings are unpinned end
+     to end:
+     (D26-count-persists) ENOTFOUND, provider, ENOTFOUND,
+     success: sleeps jittered [2000 unreachable count zero;
+     2000 general index zero; 4000 unreachable count one] --
+     the general failure neither resets the unreachable
+     count nor is advanced by it, 4 calls, Succeeded.
+     (D26-cert-beats-unreachable) network, code ENOTFOUND,
+     message self-signed certificate in chain,
+     retryable=true: the cert check runs first, so 1 call,
+     no sleep, Failed network, idle failed. The control is
+     D14, the same code without a cert message retrying.
+     (D26-transport-unreachable) provider.transport
+     ENOTFOUND twice, then success: unreachable gaps
+     jittered [2000;4000], not the general schedule,
+     3 calls, Succeeded. *)
+  let session, runner, requests, sleeps =
+    d15_leg
+      [ unreachable_d15; provider_error_d15; unreachable_d15 ]
+  in
+  check "D26-count-persists outcome"
+    (prompt runner session "d26-count-persists"
+     = Session_runner.Succeeded);
+  check "D26-count-persists four calls"
+    (List.length !requests = 4);
+  check "D26-count-persists attempts"
+    (List.map
+       (fun r -> r.Session_runner.attempt)
+       (List.rev !requests)
+    = [ 1; 2; 3; 4 ]);
+  check "D26-count-persists count not reset"
+    (match List.rev !sleeps with
+     | [ s1; s2; s3 ] ->
+         in_jitter 2000 s1 && in_jitter 2000 s2
+         && in_jitter 4000 s3
+     | _ -> false);
+  check "D26-count-persists idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+  let cert_unreachable_d26 =
+    Session_runner.provider_error ~retryable:true
+      ~code:"ENOTFOUND"
+      {
+        Message.type_ = "network";
+        message = "self-signed certificate in chain";
+        status = None;
+        retryAfterMs = None;
+      }
+  in
+  let session, runner, requests, sleeps =
+    d15_leg [ cert_unreachable_d26 ]
+  in
+  (match prompt runner session "d26-cert-beats-unreachable" with
+   | Session_runner.Failed error ->
+       check "D26-cert-beats-unreachable type"
+         (error.Message.type_ = "network")
+   | _ ->
+       failwith
+         "test_serve_slice_a: d26-cert-beats-unreachable outcome");
+  check "D26-cert-beats-unreachable one call"
+    (List.length !requests = 1);
+  check "D26-cert-beats-unreachable no sleep" (!sleeps = []);
+  check "D26-cert-beats-unreachable no assistant"
+    (assistants session = []);
+  check "D26-cert-beats-unreachable idle failed"
+    (match idle_outcome session with
+     | "failed", Some error -> error.Message.type_ = "network"
+     | _ -> false);
+  let session, runner, requests, sleeps =
+    d15_leg [ transport_unreachable; transport_unreachable ]
+  in
+  check "D26-transport-unreachable outcome"
+    (prompt runner session "d26-transport-unreachable"
+     = Session_runner.Succeeded);
+  check "D26-transport-unreachable three calls"
+    (List.length !requests = 3);
+  check "D26-transport-unreachable gaps"
+    (match List.rev !sleeps with
+     | [ s1; s2 ] -> in_jitter 2000 s1 && in_jitter 4000 s2
+     | _ -> false);
+  check "D26-transport-unreachable idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+
   print_endline "test_serve_slice_a ok"
