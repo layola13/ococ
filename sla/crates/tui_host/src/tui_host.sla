@@ -1678,3 +1678,508 @@ fn th_decoder_has_pending(d: ThDecoder, filter_pending: bool) -> bool {
     if len(d.queue) > 0 { return true; };
     return filter_pending;
 }
+
+// ---------- render flush / frame diff / color degrade ----------
+// Pure cores mirroring lib/tui_notty.ml: quantize_* (truecolor ->
+// xterm 256 cube/gray), dedup_sgr, strip_erase, row_cells /
+// row_span_output (cell runs, gap<=4 merge, wide-glyph edges,
+// suffix style restore, full-row fallback), diff_frame_output
+// (changed rows only, sync 2026 wrap, cursor hide/show/style,
+// unchanged frame emits nothing), write_frame partial-write loop
+// mask, caps_query batch, XTGETTCAP/XTVERSION truecolor notes,
+// synchronized_output / truecolor_terminal decisions with env
+// injected (no getenv in the pure core), focus repaint take.
+// Rows arrive pre-rendered (Notty Render host side); the single
+// stdout write of the returned frame stays with the entry point
+// until the write-all extern lands.
+fn th_quantize_component(v: i64) -> i64 {
+    if v < 48 { return 0; };
+    if v < 115 { return 1; };
+    return (v - 35) / 40;
+}
+fn th_quantize_rgb(r: i64, g: i64, b: i64) -> i64 {
+    if r == g && g == b && r > 8 && r < 248 { return 232 + ((r - 8) / 10); };
+    return 16 + (36 * th_quantize_component(r)) + (6 * th_quantize_component(g)) + th_quantize_component(b);
+}
+fn th_parse_uint(s: Str) -> i64 {
+    if s.len == 0 { return -1; };
+    let v: i64 = 0;
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b < 48 || b > 57 { return -1; };
+        v = (v * 10) + (b - 48);
+        i = i + 1;
+    }
+    return v;
+}
+fn th_split_semi(s: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i <= s.len {
+        if i == s.len || str_byte(s, i) == 59 {
+            th_push_str(&out, str_sub(s, start, i - start));
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    return out;
+}
+// seq is a full ESC[...m; truecolor passes through untouched.
+// Malformed rgb parts keep the original seq (original try/with).
+fn th_quantize_sgr(seq: Str, truecolor: bool) -> Str {
+    if truecolor { return seq; };
+    if seq.len < 3 { return seq; };
+    let body: Str = str_sub(seq, 2, seq.len - 3);
+    let parts: Vec<Str> = th_split_semi(body);
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(parts) {
+        let kind: Str = parts[i as usize];
+        if (th_eq(kind, th_s("38")) || th_eq(kind, th_s("48"))) && i + 4 < len(parts) && th_eq(parts[(i + 1) as usize], th_s("2")) {
+            let r: i64 = th_parse_uint(parts[(i + 2) as usize]);
+            let g: i64 = th_parse_uint(parts[(i + 3) as usize]);
+            let b: i64 = th_parse_uint(parts[(i + 4) as usize]);
+            if r < 0 || g < 0 || b < 0 { return seq; };
+            th_push_str(&out, kind);
+            th_push_str(&out, th_s("5"));
+            th_push_str(&out, str_from_string(format("{}", th_quantize_rgb(r, g, b))));
+            i = i + 5;
+        } else {
+            th_push_str(&out, kind);
+            i = i + 1;
+        };
+    }
+    let joined: Str = th_s("");
+    let j: u64 = 0;
+    while j < len(out) {
+        if j > 0 { joined = th_cat(joined, th_s(";")); };
+        joined = th_cat(joined, out[j as usize]);
+        j = j + 1;
+    }
+    let esc: Vec<u8> = Vec::new();
+    th_push_u8(&esc, 27);
+    th_push_u8(&esc, 91);
+    return th_cat(th_cat(str_from_vec(esc), joined), th_s("m"));
+}
+// Drop SGR sequences identical to the last emitted (quantized
+// first); non-SGR escapes pass through and do not reset last.
+fn th_dedup_sgr(text: Str, truecolor: bool) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let last: Str = th_s("");
+    let i: u64 = 0;
+    while i < text.len {
+        if str_byte(text, i) == 27 && i + 1 < text.len && str_byte(text, i + 1) == 91 {
+            let stop: u64 = i + 2;
+            while stop < text.len {
+                let c: i64 = str_byte(text, stop);
+                if c >= 64 && c <= 126 { break; };
+                stop = stop + 1;
+            }
+            if stop < text.len { stop = stop + 1; };
+            let seq: Str = str_sub(text, i, stop - i);
+            let is_sgr: bool = stop > i + 2 && str_byte(text, stop - 1) == 109;
+            if is_sgr {
+                let q: Str = th_quantize_sgr(seq, truecolor);
+                if th_eq(q, last) == false {
+                    let k: u64 = 0;
+                    while k < q.len { th_push_u8(&out, str_byte(q, k) as u8); k = k + 1; }
+                    last = q;
+                };
+            } else {
+                let k: u64 = i;
+                while k < stop { th_push_u8(&out, str_byte(text, k) as u8); k = k + 1; }
+            };
+            i = stop;
+        } else {
+            th_push_u8(&out, str_byte(text, i) as u8);
+            i = i + 1;
+        };
+    }
+    return str_from_vec(out);
+}
+fn th_strip_erase(row: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < row.len {
+        if i + 2 < row.len && str_byte(row, i) == 27 && str_byte(row, i + 1) == 91 && str_byte(row, i + 2) == 75 {
+            i = i + 3;
+        } else {
+            th_push_u8(&out, str_byte(row, i) as u8);
+            i = i + 1;
+        };
+    }
+    return str_from_vec(out);
+}
+// Codepoint width subset of Tui_util.cp_width: combining/zero
+// ranges 0, wide CJK/emoji ranges 2, else 1. Full grapheme
+// clustering stays caller side; width-sum mismatch falls back
+// to the full row exactly like the original.
+fn th_cp_width(cp: i64) -> i64 {
+    if cp < 32 { return 0; };
+    if cp >= 768 && cp <= 879 { return 0; };
+    if cp >= 65024 && cp <= 65039 { return 0; };
+    if cp == 8205 { return 0; };
+    if cp >= 4352 && cp <= 4447 { return 2; };
+    if cp >= 11904 && cp <= 42191 { return 2; };
+    if cp >= 44032 && cp <= 55203 { return 2; };
+    if cp >= 63744 && cp <= 64255 { return 2; };
+    if cp >= 65040 && cp <= 65103 { return 2; };
+    if cp >= 65280 && cp <= 65376 { return 2; };
+    if cp >= 65504 && cp <= 65510 { return 2; };
+    if cp >= 127744 && cp <= 129791 { return 2; };
+    if cp >= 131072 && cp <= 196607 { return 2; };
+    if cp >= 196608 && cp <= 262143 { return 2; };
+    return 1;
+}
+fn th_utf8_decode(s: Str, i: u64) -> i64 {
+    let lead: i64 = str_byte(s, i);
+    if lead < 128 { return lead; };
+    if lead >= 240 && i + 3 < s.len {
+        return ((lead & 7) << 18) | ((str_byte(s, i + 1) & 63) << 12) | ((str_byte(s, i + 2) & 63) << 6) | (str_byte(s, i + 3) & 63);
+    };
+    if lead >= 224 && i + 2 < s.len {
+        return ((lead & 15) << 12) | ((str_byte(s, i + 1) & 63) << 6) | (str_byte(s, i + 2) & 63);
+    };
+    if lead >= 192 && i + 1 < s.len {
+        return ((lead & 31) << 6) | (str_byte(s, i + 1) & 63);
+    };
+    return lead;
+}
+struct ThCells {
+    texts: Vec<Str>,
+    styles: Vec<Str>,
+    ok: bool,
+}
+fn th_row_cells(row: Str, width: i64) -> ThCells {
+    let texts: Vec<Str> = Vec::new();
+    let styles: Vec<Str> = Vec::new();
+    let x: i64 = 0;
+    while x < width { th_push_str(&texts, th_s(" ")); th_push_str(&styles, th_s("")); x = x + 1; }
+    let style: Str = th_s("");
+    let cx: i64 = 0;
+    let ok: bool = true;
+    let i: u64 = 0;
+    while i < row.len {
+        if str_byte(row, i) == 27 && i + 1 < row.len && str_byte(row, i + 1) == 91 {
+            let stop: u64 = i + 2;
+            while stop < row.len {
+                let c: i64 = str_byte(row, stop);
+                if c >= 64 && c <= 126 { break; };
+                stop = stop + 1;
+            }
+            if stop < row.len { stop = stop + 1; };
+            style = str_sub(row, i, stop - i);
+            i = stop;
+        } else {
+            let lead: i64 = str_byte(row, i);
+            let size: u64 = 1;
+            if lead >= 240 { size = 4; } else if lead >= 224 { size = 3; } else if lead >= 192 { size = 2; };
+            if size > row.len - i { size = row.len - i; };
+            let text: Str = str_sub(row, i, size);
+            let cells: i64 = th_cp_width(th_utf8_decode(row, i));
+            if cells == 0 {
+                if cx > 0 {
+                    texts[(cx - 1) as usize] = th_cat(texts[(cx - 1) as usize], text);
+                } else { ok = false; };
+            } else if cx + cells > width {
+                ok = false;
+            } else {
+                texts[cx as usize] = text;
+                styles[cx as usize] = style;
+                if cells > 1 {
+                    texts[(cx + 1) as usize] = th_s("");
+                    styles[(cx + 1) as usize] = style;
+                };
+                cx = cx + cells;
+            };
+            i = i + size;
+        };
+    }
+    if cx != width { ok = false; };
+    return ThCells { texts: texts, styles: styles, ok: ok };
+}
+fn th_cursor_to(y: i64, x: i64) -> Str {
+    let esc: Vec<u8> = Vec::new();
+    th_push_u8(&esc, 27);
+    th_push_u8(&esc, 91);
+    return th_cat(str_from_vec(esc), str_from_string(format("{};{}H", y + 1, x + 1)));
+}
+fn th_row_span_output(width: i64, y: i64, prev: Str, row: Str) -> Str {
+    let full: Str = th_cat(th_cursor_to(y, 0), row);
+    let pc: ThCells = th_row_cells(prev, width);
+    let cc: ThCells = th_row_cells(row, width);
+    if pc.ok == false || cc.ok == false { return full; };
+    let out: Str = th_s("");
+    let x: i64 = 0;
+    while x < width {
+        let changed: bool = th_eq(pc.texts[x as usize], cc.texts[x as usize]) == false || th_eq(pc.styles[x as usize], cc.styles[x as usize]) == false;
+        if changed {
+            let start: i64 = x;
+            let stop: i64 = x + 1;
+            let gap: i64 = 0;
+            while stop < width && gap <= 4 {
+                let ch: bool = th_eq(pc.texts[stop as usize], cc.texts[stop as usize]) == false || th_eq(pc.styles[stop as usize], cc.styles[stop as usize]) == false;
+                if ch { gap = 0; } else { gap = gap + 1; };
+                stop = stop + 1;
+            }
+            stop = stop - gap;
+            if start > 0 && cc.texts[start as usize].len == 0 { start = start - 1; };
+            if stop < width && cc.texts[stop as usize].len == 0 { stop = stop + 1; };
+            out = th_cat(out, th_cursor_to(y, start));
+            let style: Str = th_s("");
+            let k: i64 = start;
+            while k < stop {
+                if cc.texts[k as usize].len > 0 {
+                    if th_eq(cc.styles[k as usize], style) == false {
+                        out = th_cat(out, cc.styles[k as usize]);
+                        style = cc.styles[k as usize];
+                    };
+                    out = th_cat(out, cc.texts[k as usize]);
+                };
+                k = k + 1;
+            }
+            if stop < width && th_eq(cc.styles[stop as usize], style) == false {
+                out = th_cat(out, cc.styles[stop as usize]);
+            };
+            x = stop;
+        } else {
+            x = x + 1;
+        };
+    }
+    if out.len == 0 { return out; };
+    if out.len < row.len { return out; };
+    return full;
+}
+struct ThFrameDiff {
+    prev_rows: Vec<Str>,
+    prev_w: i64,
+    prev_h: i64,
+    prev_cursor_x: i64,
+    prev_cursor_y: i64,
+    prev_cursor_style: i64,
+    prev_n: i64,
+    force_full: bool,
+}
+fn th_frame_diff_new() -> ThFrameDiff {
+    return ThFrameDiff { prev_rows: Vec::new(), prev_w: 0, prev_h: 0, prev_cursor_x: -1, prev_cursor_y: -1, prev_cursor_style: -1, prev_n: 0, force_full: true };
+}
+fn th_invalidate_frame(d: &ThFrameDiff) { d.force_full = true; }
+// cursor_x < 0 means no cursor; cursor_style < 0 means none.
+// sync/truecolor are the injected capability decisions.
+fn th_diff_frame_output(d: &ThFrameDiff, width: i64, height: i64, rows: Vec<Str>, cursor_x: i64, cursor_y: i64, cursor_style: i64, sync: bool, truecolor: bool) -> Str {
+    let full: bool = d.force_full || d.prev_w != width || d.prev_h != height || d.prev_n != height;
+    let any_changed: bool = false;
+    let y: i64 = 0;
+    while y < height {
+        if full || th_eq(d.prev_rows[y as usize], rows[y as usize]) == false { any_changed = true; };
+        y = y + 1;
+    }
+    if any_changed == false && cursor_x == d.prev_cursor_x && cursor_y == d.prev_cursor_y && cursor_style == d.prev_cursor_style && full == false {
+        return th_s("");
+    };
+    let esc: Vec<u8> = Vec::new();
+    th_push_u8(&esc, 27);
+    let e: Str = str_from_vec(esc);
+    let out: Str = th_s("");
+    if sync { out = th_cat(out, th_cat(e, th_s("[?2026h"))); };
+    out = th_cat(out, th_cat(e, th_s("[?25l")));
+    let yy: i64 = 0;
+    while yy < height {
+        if full {
+            out = th_cat(out, th_cat(th_cursor_to(yy, 0), rows[yy as usize]));
+        } else if th_eq(d.prev_rows[yy as usize], rows[yy as usize]) == false {
+            out = th_cat(out, th_row_span_output(width, yy, d.prev_rows[yy as usize], rows[yy as usize]));
+        };
+        yy = yy + 1;
+    }
+    if cursor_x >= 0 {
+        if cursor_style >= 0 {
+            out = th_cat(out, th_cat(e, str_from_string(format("[{} q", cursor_style))));
+        };
+        out = th_cat(out, th_cat(th_cursor_to(cursor_y, cursor_x), th_cat(e, th_s("[?25h"))));
+    } else {
+        out = th_cat(out, th_cat(e, th_s("[?25l")));
+    };
+    if sync { out = th_cat(out, th_cat(e, th_s("[?2026l"))); };
+    d.prev_rows = rows;
+    d.prev_n = height;
+    d.prev_w = width;
+    d.prev_h = height;
+    d.prev_cursor_x = cursor_x;
+    d.prev_cursor_y = cursor_y;
+    d.prev_cursor_style = cursor_style;
+    d.force_full = false;
+    return th_dedup_sgr(out, truecolor);
+}
+// write_frame loop mask: given per-call written counts (<=0 or
+// error stops), returns total bytes accepted; empty frame = 0
+// calls. The real Unix.write loop stays host side.
+fn th_write_frame_total(len: i64, writes: Vec<i64>) -> i64 {
+    if len == 0 { return 0; };
+    let offset: i64 = 0;
+    let i: u64 = 0;
+    while offset < len && i < len(writes) {
+        let w: i64 = writes[i as usize];
+        if w <= 0 { break; };
+        offset = offset + w;
+        if offset > len { offset = len; };
+        i = i + 1;
+    }
+    return offset;
+}
+fn th_caps_query() -> Str {
+    let esc: Vec<u8> = Vec::new();
+    th_push_u8(&esc, 27);
+    let e: Str = str_from_vec(esc);
+    let out: Str = th_s("");
+    out = th_cat(out, th_cat(e, th_s("[?1016$p")));
+    out = th_cat(out, th_cat(e, th_s("[?2027$p")));
+    out = th_cat(out, th_cat(e, th_s("[?2031$p")));
+    out = th_cat(out, th_cat(e, th_s("[?1004$p")));
+    out = th_cat(out, th_cat(e, th_s("[?2004$p")));
+    out = th_cat(out, th_cat(e, th_s("[?2026$p")));
+    out = th_cat(out, th_cat(e, th_s("P+q524742;5463")));
+    out = th_cat(out, th_cat(e, th_s("\\")));
+    out = th_cat(out, th_cat(e, th_s("[>q")));
+    out = th_cat(out, th_cat(e, th_s("[?u")));
+    out = th_cat(out, th_cat(e, th_s("_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA")));
+    out = th_cat(out, th_cat(e, th_s("\\")));
+    out = th_cat(out, th_cat(e, th_s("[c")));
+    return out;
+}
+fn th_hex_decode(text: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i + 1 < text.len {
+        let hi: i64 = th_hex_val(str_byte(text, i));
+        let lo: i64 = th_hex_val(str_byte(text, i + 1));
+        if hi >= 0 && lo >= 0 { th_push_u8(&out, ((hi * 16) + lo) as u8); };
+        i = i + 2;
+    }
+    return str_from_vec(out);
+}
+fn th_hex_val(b: i64) -> i64 {
+    if b >= 48 && b <= 57 { return b - 48; };
+    if b >= 97 && b <= 102 { return b - 87; };
+    if b >= 65 && b <= 70 { return b - 55; };
+    return -1;
+}
+// DCS body note: returns true when XTGETTCAP reports RGB/Tc.
+fn th_xtgettcap_truecolor(body: Str) -> bool {
+    if body.len <= 3 { return false; };
+    if th_eq(str_sub(body, 0, 3), th_s("1+r")) == false { return false; };
+    let rest: Str = str_sub(body, 3, body.len - 3);
+    let entries: Vec<Str> = th_split_semi(rest);
+    let i: u64 = 0;
+    while i < len(entries) {
+        let entry: Str = entries[i as usize];
+        let eq: i64 = str_find_byte(entry, 0, 61);
+        let key: Str = entry;
+        if eq >= 0 { key = str_sub(entry, 0, eq as u64); };
+        let decoded: Str = th_hex_decode(key);
+        if th_eq(decoded, th_s("RGB")) || th_eq(decoded, th_s("Tc")) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_contains(hay: Str, needle: Str) -> bool {
+    if needle.len > hay.len { return false; };
+    let i: u64 = 0;
+    while i + needle.len <= hay.len {
+        if th_eq(str_sub(hay, i, needle.len), needle) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_lower_ascii(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b >= 65 && b <= 90 { b = b + 32; };
+        th_push_u8(&out, b as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+// XTVERSION body note: trusted truecolor terminal names.
+fn th_xtversion_truecolor(body: Str) -> bool {
+    if body.len <= 2 { return false; };
+    if th_eq(str_sub(body, 0, 2), th_s(">|")) == false { return false; };
+    let lower: Str = th_lower_ascii(str_sub(body, 2, body.len - 2));
+    if th_contains(lower, th_s("kitty")) { return true; };
+    if th_contains(lower, th_s("ghostty")) { return true; };
+    if th_contains(lower, th_s("wezterm")) { return true; };
+    if th_contains(lower, th_s("foot")) { return true; };
+    if th_contains(lower, th_s("xterm")) { return true; };
+    if th_contains(lower, th_s("iterm")) { return true; };
+    if th_contains(lower, th_s("tmux")) { return true; };
+    if th_contains(lower, th_s("contour")) { return true; };
+    if th_contains(lower, th_s("rio")) { return true; };
+    if th_contains(lower, th_s("alacritty")) { return true; };
+    if th_contains(lower, th_s("tabby")) { return true; };
+    return false;
+}
+fn th_has_prefix(s: Str, prefix: Str) -> bool {
+    if s.len < prefix.len { return false; };
+    return th_eq(str_sub(s, 0, prefix.len), prefix);
+}
+// synchronized_output decision, env injected: override -1/0/1,
+// sync_reported -1 unknown/0 no/1 yes.
+fn th_sync_output(override_v: i64, multiplexer: bool, sync_reported: i64, caps_answered: bool, term: Str, kitty_win: bool, wezterm_pane: bool, ghostty_res: bool, wt_session: bool, term_program: Str) -> bool {
+    if override_v == 1 { return true; };
+    if override_v == 0 { return false; };
+    if multiplexer { return false; };
+    if sync_reported >= 0 { return sync_reported == 1; };
+    if caps_answered { return false; };
+    if th_has_prefix(term, th_s("xterm-kitty")) { return true; };
+    if th_has_prefix(term, th_s("wezterm")) { return true; };
+    if th_has_prefix(term, th_s("xterm-ghostty")) { return true; };
+    if th_has_prefix(term, th_s("foot")) { return true; };
+    if th_has_prefix(term, th_s("contour")) { return true; };
+    if th_has_prefix(term, th_s("rio")) { return true; };
+    if th_has_prefix(term, th_s("tabby")) { return true; };
+    if kitty_win || wezterm_pane || ghostty_res || wt_session { return true; };
+    if th_eq(term_program, th_s("iTerm.app")) { return true; };
+    if th_eq(term_program, th_s("WezTerm")) { return true; };
+    if th_eq(term_program, th_s("ghostty")) { return true; };
+    if th_eq(term_program, th_s("vscode")) { return true; };
+    return false;
+}
+// truecolor_terminal decision, env injected.
+fn th_truecolor(force: bool, sty: bool, term: Str, tmux: bool, reported: bool, colorterm: Str, remote: bool, kitty_win: bool, wezterm_pane: bool, ghostty_res: bool, wt_session: bool, alacritty_win: bool, alacritty_sock: bool, term_program: Str) -> bool {
+    if force { return true; };
+    if (sty || th_has_prefix(term, th_s("screen"))) && tmux == false { return false; };
+    if reported { return true; };
+    if th_eq(colorterm, th_s("truecolor")) || th_eq(colorterm, th_s("24bit")) || th_eq(colorterm, th_s("yes")) { return true; };
+    if remote { return false; };
+    if th_has_prefix(term, th_s("xterm-kitty")) { return true; };
+    if th_has_prefix(term, th_s("xterm-ghostty")) { return true; };
+    if th_has_prefix(term, th_s("wezterm")) { return true; };
+    if th_has_prefix(term, th_s("foot")) { return true; };
+    if th_has_prefix(term, th_s("alacritty")) { return true; };
+    if th_has_prefix(term, th_s("contour")) { return true; };
+    if th_has_prefix(term, th_s("rio")) { return true; };
+    if th_has_prefix(term, th_s("tabby")) { return true; };
+    if th_has_prefix(term, th_s("mintty")) { return true; };
+    if kitty_win || wezterm_pane || ghostty_res || wt_session || alacritty_win || alacritty_sock { return true; };
+    if th_eq(term_program, th_s("iTerm.app")) { return true; };
+    if th_eq(term_program, th_s("WezTerm")) { return true; };
+    if th_eq(term_program, th_s("ghostty")) { return true; };
+    if th_eq(term_program, th_s("vscode")) { return true; };
+    if th_eq(term_program, th_s("WarpTerminal")) { return true; };
+    if th_eq(term_program, th_s("Tabby")) { return true; };
+    return false;
+}
+struct ThFocusRepaint {
+    pending: bool,
+}
+fn th_focus_repaint_new() -> ThFocusRepaint { return ThFocusRepaint { pending: false }; }
+fn th_note_focus_in(f: &ThFocusRepaint) { f.pending = true; }
+fn th_take_focus_repaint(f: &ThFocusRepaint) -> bool {
+    let p: bool = f.pending;
+    f.pending = false;
+    return p;
+}

@@ -157,3 +157,27 @@ scripts (--script basic|paste|mouse|kitty) for orig
 capture/compare; --keys still overrides. Stdin read/select
 remains a missing extern, so the decoder is fed by the entry
 assembly once it lands.
+
+Render flush / frame diff / color degrade landed meanwhile
+(pure, rows pre-rendered by the Notty host side): truecolor
+quantize to the xterm 256 cube/gray ramp (quantize_rgb exact
+thresholds, SGR 38;2/48;2 rewrite, malformed parts keep the
+original sequence), dedup_sgr (quantize first, drop repeats of
+the last SGR, non-SGR escapes pass through), strip_erase
+(ESC[K removal), row cell diff (text+absolute SGR style per
+cell, wide-glyph continuation, combining attach, changed-run
+merge across gaps <=4, wide-edge widening, suffix style
+restore, full-row fallback when widths do not sum or the span
+is not shorter), frame diff assembly (changed rows only,
+DEC 2026 sync wrap, cursor hide/DECSCUSR/show, unchanged
+frame emits nothing, invalidate forces full), write_frame
+partial-write loop mask (capped at frame length, stop on
+non-positive), caps_query startup batch bytes, XTGETTCAP
+RGB/Tc and XTVERSION trusted-name truecolor notes, and the
+synchronized_output / truecolor_terminal decisions with env
+injected (override, multiplexer, reported/answered caps,
+remote session, Screen 256-color rule). Focus-in repaint
+pending flag take semantics included. The single stdout
+write-all of the assembled frame and env reads stay with the
+entry point until the write-all extern lands; pty orig
+capture/compare presets are ready for the assembled binary.

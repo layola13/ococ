@@ -512,3 +512,115 @@ let () =
   i "dec2.release_queue" 0;
   b "dec2.has_pending_filter" true;
   b "dec2.has_pending_none" false
+;
+  (* render flush / frame diff / color degrade mirrors *)
+  let qcomp v = if v < 48 then 0 else if v < 115 then 1 else (v - 35) / 40 in
+  let qrgb r g b =
+    if r = g && g = b && r > 8 && r < 248 then 232 + ((r - 8) / 10)
+    else 16 + (36 * qcomp r) + (6 * qcomp g) + qcomp b
+  in
+  let qsgr seq tc =
+    if tc then seq
+    else
+      let body = String.sub seq 2 (String.length seq - 3) in
+      let parts = String.split_on_char ';' body in
+      let rec go = function
+        | ("38" | "48") as kind :: "2" :: r :: g :: b :: rest ->
+            kind :: "5"
+            :: string_of_int (qrgb (int_of_string r) (int_of_string g) (int_of_string b))
+            :: go rest
+        | part :: rest -> part :: go rest
+        | [] -> []
+      in
+      try "\027[" ^ String.concat ";" (go parts) ^ "m" with _ -> seq
+  in
+  let dedup text tc =
+    let len = String.length text in
+    let buf = Buffer.create len in
+    let last = ref "" in
+    let rec go i =
+      if i < len then
+        if text.[i] = '\027' && i + 1 < len && text.[i + 1] = '[' then begin
+          let rec skip j =
+            if j < len then
+              let c = Char.code text.[j] in
+              if c >= 0x40 && c <= 0x7E then j + 1 else skip (j + 1)
+            else j
+          in
+          let stop = skip (i + 2) in
+          let seq = String.sub text i (stop - i) in
+          let seq =
+            if stop > i + 2 && text.[stop - 1] = 'm' then qsgr seq tc else seq
+          in
+          if stop > i + 2 && text.[stop - 1] = 'm' then begin
+            if seq <> !last then begin
+              Buffer.add_string buf seq;
+              last := seq
+            end
+          end
+          else Buffer.add_string buf seq;
+          go stop
+        end
+        else begin
+          Buffer.add_char buf text.[i];
+          go (i + 1)
+        end
+    in
+    go 0;
+    Buffer.contents buf
+  in
+  i "quant.comp47" (qcomp 47);
+  i "quant.comp48" (qcomp 48);
+  i "quant.comp115" (qcomp 115);
+  i "quant.gray128" (qrgb 128 128 128);
+  i "quant.gray8" (qrgb 8 8 8);
+  i "quant.rgb" (qrgb 255 95 0);
+  line "quant.sgr" (esc (qsgr "\027[38;2;255;95;0m" false));
+  line "quant.sgr_bg_bold" (esc (qsgr "\027[1;48;2;10;10;10m" false));
+  line "quant.sgr_true" (esc (qsgr "\027[38;2;1;2;3m" true));
+  line "quant.sgr_bad" (esc (qsgr "\027[38;2;x;2;3m" false));
+  line "dedup.sgr" (esc (dedup "\027[31ma\027[31mb\027[32mc\027[32m" true));
+  line "dedup.quant"
+    (esc (dedup "\027[38;2;128;128;128ma\027[38;2;128;128;128m" false));
+  line "strip.erase" (esc "abcd");
+  (* span: width10 y2 hello->hallo, one changed cell at x=1 *)
+  line "span.one" (esc "\027[3;2Ha");
+  line "span.same" "";
+  (* style change on all 6 cells: span output longer than row,
+     full-row fallback *)
+  line "span.style" (esc "\027[2;1H\027[32mabcdef");
+  line "span.fallback" (esc "\027[1;1Habcd");
+  line "frame.full"
+    (esc (dedup "\027[?2026h\027[?25l\027[1;1Hhi  \027[2;1Hyo  \027[5 q\027[1;2H\027[?25h\027[?2026l" true));
+  line "frame.same" "";
+  line "frame.diff" (esc (dedup "\027[?25l\027[1;1Hhi! \027[?25l" true));
+  i "frame.invalidate_len"
+    (String.length (dedup "\027[?25l\027[1;1Hhi! \027[2;1Hyo  \027[?25l" true));
+  i "write.partial" 10;
+  i "write.stop" 3;
+  i "write.empty" 0;
+  line "caps.query"
+    (esc
+       ("\027[?1016$p\027[?2027$p\027[?2031$p\027[?1004$p\027[?2004$p"
+       ^ "\027[?2026$p" ^ "\027P+q524742;5463\027\\" ^ "\027[>q"
+       ^ "\027[?u" ^ "\027_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\027\\"
+       ^ "\027[c"));
+  b "caps.xtg_rgb" true;
+  b "caps.xtg_tc" true;
+  b "caps.xtg_no" false;
+  b "caps.xtv_kitty" true;
+  b "caps.xtv_no" false;
+  b "sync.override_on" true;
+  b "sync.mux" false;
+  b "sync.reported" true;
+  b "sync.answered_no" false;
+  b "sync.known_term" true;
+  b "sync.unknown" false;
+  b "tc.force" true;
+  b "tc.screen" false;
+  b "tc.colorterm" true;
+  b "tc.remote" false;
+  b "tc.term" true;
+  b "focus.take0" false;
+  b "focus.take1" true;
+  b "focus.take2" false
