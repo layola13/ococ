@@ -1,0 +1,303 @@
+// Tui_host -- host assembly layer for the TUI (Sunny, TTY line).
+// Not a volume face: this is the raw key/isatty + real fs +
+// transport event-pump assembly that does not depend on the AJ2
+// tree (xiaomao 84004 / muse 83992: cli entry assembly is Sunny's,
+// AJ2 gate not released, do not execute that tree).
+//
+// Original surfaces mirrored:
+//   - lib/tui_notty.ml input_reader: blocking stdin reader,
+//     SIGWINCH resize coalescing (take_resize), kitty CSI-u
+//     push/pop, bracketed paste on/off, alternate screen via
+//     Notty Term.create/release (host side).
+//   - lib/tui_live.ml: isatty(stdin) gate (line 1636), transport
+//     = request -> on_event -> ask -> (unit,string) result,
+//     drive() fold with poll_interrupt after every event and
+//     on_settle exactly once on finish/failure/interrupt.
+//   - lib/tui_wiring.ml file_candidates: walk cap 2000, depth 8,
+//     skip .git/node_modules/_build/.opencode, sorted entries,
+//     2s deadline (clock injected here as elapsed_ms ticks).
+//   - lib/tui.ml terminal_size: live winsize first, COLUMNS/LINES
+//     env fallback (80x24), clamp via Tui_util (caller side).
+//
+// Host externs used (sa_std term.sai/fs.sai contracts):
+//   sa_term_raw_enter/leave -- raw-mode session handle.
+//   sa_std_fs_read_dir_entries + sa_fs_dir_entry_* -- real readdir.
+//   sa_fs_metadata + sa_fs_metadata_is_directory/is_file -- stat.
+//   sa_fs_read_file + buffer data/len/free -- real read.
+// Missing externs (gap, see docs/TUI-HOST.md): isatty, signal
+// install (SIGWINCH/SIGINT/SIGTERM/SIGHUP), stdin read/select,
+// stdout write, winsize out-struct readback from SLA. Until those
+// land, isatty/signals/read are injected outcomes (ThHostFace),
+// exactly like other crates' host injection; the pure state
+// machines below are the assembly contract both sides share.
+@import "../../str_util/src/str_util.sla"
+@import "sa_std/term.sai"
+@import "sa_std/fs.sai"
+
+fn th_s(s: string) -> Str { return str_from_string(s); }
+fn th_cat(a: Str, b: Str) -> Str { return str_cat(a, b); }
+fn th_eq(a: Str, b: Str) -> bool { return str_equal(a, b); }
+fn th_push_str(v: &Vec<Str>, x: Str) { v.push(x); }
+fn th_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+
+// ---------- raw session guard ----------
+// Enter is idempotent while active; leave is idempotent always.
+// Restore order on every exit path (normal, error, interrupt,
+// editor handoff): bracketed paste off, kitty pop, raw leave.
+// The escape strings are emitted by the caller through the
+// injected stdout writer; th_restore_sequence is the exact bytes.
+struct ThRawSession {
+    session: u64,
+    active: bool,
+    rc: i32,
+}
+
+fn th_raw_new() -> ThRawSession {
+    return ThRawSession { session: 0, active: false, rc: 0 };
+}
+
+// handle: sa_io_stdin() handle value supplied by the entry point.
+fn th_raw_enter(s: &ThRawSession, handle: u64) -> i32 {
+    if s.active { return 0; };
+    let out: u64 = 0;
+    let rc: i32 = sa_term_raw_enter(handle, &out);
+    s.rc = rc;
+    if rc == 0 {
+        s.session = out;
+        s.active = true;
+    };
+    return rc;
+}
+
+fn th_raw_leave(s: &ThRawSession) -> i32 {
+    if s.active == false { return 0; };
+    let rc: i32 = sa_term_raw_leave(s.session);
+    s.rc = rc;
+    s.active = false;
+    s.session = 0;
+    return rc;
+}
+
+fn th_esc(suffix: string) -> Str {
+    let b: Vec<u8> = Vec::new();
+    th_push_u8(&b, 27);
+    let s: Str = th_s(suffix);
+    let i: u64 = 0;
+    while i < s.len {
+        th_push_u8(&b, str_byte(s, i) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(b);
+}
+
+fn th_enter_sequence() -> Str {
+    // alt screen + hide cursor + mouse + bracketed paste + kitty push
+    let out: Str = th_esc("[?1049h");
+    out = th_cat(out, th_esc("[?25l"));
+    out = th_cat(out, th_esc("[?1000h"));
+    out = th_cat(out, th_esc("[?1006h"));
+    out = th_cat(out, th_esc("[?2004h"));
+    out = th_cat(out, th_esc("[>3u"));
+    return out;
+}
+
+fn th_restore_sequence() -> Str {
+    // kitty pop + bracketed paste off + mouse off + show cursor + alt off
+    let out: Str = th_esc("[<u");
+    out = th_cat(out, th_esc("[?2004l"));
+    out = th_cat(out, th_esc("[?1006l"));
+    out = th_cat(out, th_esc("[?1000l"));
+    out = th_cat(out, th_esc("[?25h"));
+    out = th_cat(out, th_esc("[?1049l"));
+    return out;
+}
+
+// ---------- injected host face (missing externs) ----------
+// kind: 0 = tty, 1 = pipe/file (non-tty line mode), 2 = closed.
+struct ThHostFace {
+    stdin_kind: i64,
+    stdout_kind: i64,
+    stderr_kind: i64,
+    cols: i64,
+    rows: i64,
+}
+
+fn th_interactive(face: ThHostFace) -> bool {
+    // tui_live run gate: isatty(stdin); cli interactive checks
+    // isatty(stdin) && isatty(stdout).
+    return face.stdin_kind == 0 && face.stdout_kind == 0;
+}
+
+fn th_line_mode(face: ThHostFace) -> bool {
+    return face.stdin_kind != 0;
+}
+
+// ---------- resize coalescing (tui_notty take_resize) ----------
+struct ThResize {
+    last_cols: i64,
+    last_rows: i64,
+    pending_cols: i64,
+    pending_rows: i64,
+    has_pending: bool,
+}
+
+fn th_resize_new(cols: i64, rows: i64) -> ThResize {
+    return ThResize {
+        last_cols: cols, last_rows: rows,
+        pending_cols: cols, pending_rows: rows, has_pending: false,
+    };
+}
+
+fn th_resize_notify(r: &ThResize, cols: i64, rows: i64) {
+    r.pending_cols = cols;
+    r.pending_rows = rows;
+    r.has_pending = true;
+}
+
+// Returns 1 and updates last when a changed size is consumed,
+// 0 when nothing (or an unchanged size) is pending. A missed
+// SIGWINCH is recovered by the caller polling winsize on the
+// idle tick and calling th_resize_notify with the polled size.
+fn th_resize_take(r: &ThResize) -> i64 {
+    if r.has_pending == false { return 0; };
+    r.has_pending = false;
+    if r.pending_cols == r.last_cols && r.pending_rows == r.last_rows {
+        return 0;
+    };
+    r.last_cols = r.pending_cols;
+    r.last_rows = r.pending_rows;
+    return 1;
+}
+
+// ---------- real fs ----------
+fn th_readdir(path: Str) -> Option<Vec<Str>> {
+    let handle: u64 = 0;
+    let rc: i32 = sa_std_fs_read_dir_entries(path.ptr as ptr, path.len, 100000, &handle);
+    if rc != 0 { return None; };
+    let count: u64 = sa_fs_dir_entries_len(handle);
+    let names: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < count {
+        let entry: u64 = 0;
+        let rc2: i32 = sa_std_fs_dir_entries_get(handle, i, &entry);
+        if rc2 == 0 {
+            let np: u64 = sa_fs_dir_entry_name_ptr(entry) as u64;
+            let nl: u64 = sa_fs_dir_entry_name_len(entry);
+            th_push_str(&names, Str { ptr: np, len: nl });
+            sa_fs_dir_entry_free(entry);
+        };
+        i = i + 1;
+    }
+    sa_fs_dir_entries_free(handle);
+    return Some(names);
+}
+
+// 0 = missing/error, 1 = file, 2 = directory, 3 = other.
+fn th_stat_kind(path: Str) -> i64 {
+    let handle: u64 = 0;
+    let rc: i32 = sa_std_fs_metadata(path.ptr as ptr, path.len, &handle);
+    if rc != 0 { return 0; };
+    let is_dir: u8 = sa_fs_metadata_is_directory(handle);
+    let is_file: u8 = sa_fs_metadata_is_file(handle);
+    sa_std_fs_metadata_free(handle);
+    if is_dir != 0 { return 2; };
+    if is_file != 0 { return 1; };
+    return 3;
+}
+
+fn th_read_file(path: Str, max_bytes: u64) -> Option<Str> {
+    let handle: u64 = 0;
+    let rc: i32 = sa_std_fs_read_file(path.ptr as ptr, path.len, max_bytes, &handle);
+    if rc != 0 { return None; };
+    let dp: u64 = sa_fs_read_buffer_data(handle) as u64;
+    let dl: u64 = sa_fs_read_buffer_len(handle);
+    let out: Str = Str { ptr: dp, len: dl };
+    // Copy out before freeing the buffer handle.
+    let bytes: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < dl {
+        th_push_u8(&bytes, str_byte(out, i) as u8);
+        i = i + 1;
+    }
+    sa_fs_read_buffer_free(handle);
+    return Some(str_from_vec(bytes));
+}
+
+// file_candidates walk policy (pure): skip set, caps, ordering.
+// The recursive walk itself runs over th_readdir/th_stat_kind at
+// assembly time; these predicates are the shared contract.
+fn th_walk_skip(name: Str) -> bool {
+    if th_eq(name, th_s(".git")) { return true; };
+    if th_eq(name, th_s("node_modules")) { return true; };
+    if th_eq(name, th_s("_build")) { return true; };
+    if th_eq(name, th_s(".opencode")) { return true; };
+    return false;
+}
+
+fn th_walk_allowed(count: i64, depth: i64, elapsed_ms: i64) -> bool {
+    if count >= 2000 { return false; };
+    if depth > 8 { return false; };
+    if elapsed_ms > 2000 { return false; };
+    return true;
+}
+
+// ---------- transport event pump (tui_live drive) ----------
+// Event kinds mirror Turn.event folding points that matter to
+// the pump: 0 begin, 1 stream event, 2 permission ask,
+// 3 settle-ok, 4 settle-error, 5 interrupt (esc confirmed).
+// Invariants: on_render after begin/every event/settle (counted),
+// poll_interrupt consulted after every stream event, ask is
+// bracketed by footer put-up/clear, on_settle exactly once.
+struct ThPump {
+    phase: i64,
+    renders: i64,
+    polls: i64,
+    asks: i64,
+    settles: i64,
+    interrupted: bool,
+    settled: bool,
+    error: Str,
+}
+
+fn th_pump_new() -> ThPump {
+    return ThPump {
+        phase: 0, renders: 0, polls: 0, asks: 0, settles: 0,
+        interrupted: false, settled: false, error: th_s(""),
+    };
+}
+
+fn th_pump_begin(p: &ThPump) {
+    p.phase = 1;
+    p.renders = p.renders + 1;
+}
+
+// Returns 1 when the caller must abort the transport now
+// (poll_interrupt armed), else 0.
+fn th_pump_event(p: &ThPump, poll_interrupt: bool) -> i64 {
+    p.renders = p.renders + 1;
+    p.polls = p.polls + 1;
+    if poll_interrupt {
+        p.interrupted = true;
+        return 1;
+    };
+    return 0;
+}
+
+fn th_pump_ask(p: &ThPump) {
+    // footer put-up render, ask, footer clear render
+    p.asks = p.asks + 1;
+    p.renders = p.renders + 2;
+}
+
+fn th_pump_settle(p: &ThPump, error: Str) {
+    if p.settled { return; };
+    p.settled = true;
+    p.settles = p.settles + 1;
+    p.phase = 0;
+    if p.interrupted {
+        p.error = th_s("interrupted");
+    } else {
+        p.error = error;
+    };
+    p.renders = p.renders + 1;
+}

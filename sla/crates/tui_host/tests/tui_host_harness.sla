@@ -1,0 +1,80 @@
+// Differential harness for tui_host pure assembly contract.
+// Mirrors tui_host_oracle.ml line for line. Real extern calls
+// (raw enter/leave, readdir/stat/read) are compile-checked via
+// dump-sa only; exercised behavior is the pure state machines.
+@import "../src/tui_host.sla"
+
+fn h_line(name: string, value: Str) {
+    str_println(str_cat(str_cat(str_from_string(format("{}", name)), th_s("=")), value));
+}
+fn h_i(name: string, v: i64) { h_line(name, str_from_string(format("{}", v))); }
+fn h_b(name: string, v: bool) {
+    if v { h_line(name, th_s("true")); } else { h_line(name, th_s("false")); };
+}
+fn h_esc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b >= 32 && b <= 126 && b != 92 {
+            th_push_u8(&out, b as u8);
+        } else {
+            th_push_u8(&out, 92);
+            th_push_u8(&out, 120);
+            let hi: i64 = b >> 4;
+            let lo: i64 = b & 15;
+            if hi < 10 { th_push_u8(&out, (48 + hi) as u8); } else { th_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { th_push_u8(&out, (48 + lo) as u8); } else { th_push_u8(&out, (87 + lo) as u8); };
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn main() {
+    h_line("enter_seq", h_esc(th_enter_sequence()));
+    h_line("restore_seq", h_esc(th_restore_sequence()));
+    let raw: ThRawSession = th_raw_new();
+    h_b("raw.active0", raw.active);
+    h_i("raw.leave_idle", th_raw_leave(&raw));
+    let tty: ThHostFace = ThHostFace { stdin_kind: 0, stdout_kind: 0, stderr_kind: 0, cols: 80, rows: 24 };
+    let pipe: ThHostFace = ThHostFace { stdin_kind: 1, stdout_kind: 0, stderr_kind: 0, cols: 80, rows: 24 };
+    h_b("face.tty.interactive", th_interactive(tty));
+    h_b("face.tty.line", th_line_mode(tty));
+    h_b("face.pipe.interactive", th_interactive(pipe));
+    h_b("face.pipe.line", th_line_mode(pipe));
+    let rz: ThResize = th_resize_new(80, 24);
+    h_i("resize.take0", th_resize_take(&rz));
+    th_resize_notify(&rz, 80, 24);
+    h_i("resize.take_same", th_resize_take(&rz));
+    th_resize_notify(&rz, 100, 40);
+    th_resize_notify(&rz, 120, 40);
+    h_i("resize.take_changed", th_resize_take(&rz));
+    h_i("resize.last_cols", rz.last_cols);
+    h_i("resize.take_again", th_resize_take(&rz));
+    h_b("walk.skip_git", th_walk_skip(th_s(".git")));
+    h_b("walk.skip_nm", th_walk_skip(th_s("node_modules")));
+    h_b("walk.skip_src", th_walk_skip(th_s("src")));
+    h_b("walk.ok", th_walk_allowed(0, 0, 0));
+    h_b("walk.cap", th_walk_allowed(2000, 0, 0));
+    h_b("walk.depth", th_walk_allowed(0, 9, 0));
+    h_b("walk.deadline", th_walk_allowed(0, 0, 2001));
+    let p: ThPump = th_pump_new();
+    th_pump_begin(&p);
+    h_i("pump.ev1", th_pump_event(&p, false));
+    th_pump_ask(&p);
+    h_i("pump.ev2", th_pump_event(&p, false));
+    th_pump_settle(&p, th_s(""));
+    th_pump_settle(&p, th_s("late"));
+    h_i("pump.renders", p.renders);
+    h_i("pump.polls", p.polls);
+    h_i("pump.asks", p.asks);
+    h_i("pump.settles", p.settles);
+    h_line("pump.error", p.error);
+    let q: ThPump = th_pump_new();
+    th_pump_begin(&q);
+    h_i("pump.int_ev", th_pump_event(&q, true));
+    th_pump_settle(&q, th_s("boom"));
+    h_line("pump.int_error", q.error);
+    h_i("pump.int_settles", q.settles);
+}

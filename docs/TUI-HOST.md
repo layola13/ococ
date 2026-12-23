@@ -1,0 +1,81 @@
+# TUI host assembly spec (Sunny TTY line)
+
+Basis: xiaomao 83975/83994/84004, muse 83978/83992. Cli entry
+assembly belongs to Sunny with the TTY line (84004 supersedes
+waiting on S28). AJ2 tree is not released: do not execute it.
+Kit mini deterministic face and xiaohuoche cli S28 are not touched.
+Face128/243 serial rerun diffs take priority over this line.
+WIP, no score, cumulative 100.
+
+Implementation: `sla/crates/tui_host/` (pure assembly contract +
+real extern wrappers), pty smoke design in
+`sla/crates/tui_host/tests/pty_smoke.py`.
+
+## Original surfaces (ground truth)
+
+- `lib/tui_live.ml:1636` run gate: `Unix.isatty Unix.stdin`
+  false -> line mode (`input_line` loop); true -> raw TUI loop.
+- `lib/tui_notty.ml` input_reader: blocking stdin read (8192B),
+  `Unix.select` with idle timeout, SIGWINCH via
+  `Notty_unix.Term.Winch.add` (never replace the global handler;
+  that freezes Term.size), resize coalescing in `take_resize`,
+  winsize poll on idle tick as missed-signal safety net,
+  kitty CSI-u push `\027[>3u` / pop `\027[<u`, caps query.
+  Term.create enters alt screen, hides cursor, mouse +
+  bracketed paste on; release restores everything, also on
+  exception (`cleanup (); raise e`).
+- `lib/tui.ml` terminal_size: live winsize first
+  (`Notty_unix.winsize stdout`), COLUMNS/LINES env fallback
+  (80x24), `Tui_util.clamp_terminal_size`.
+- Raw termios shape (cli mini loop, same host contract):
+  tcgetattr save; raw = icanon/echo/isig/ixon/icrnl off,
+  vmin=1 vtime=0; TCSANOW; restore original on exit, editor
+  handoff (paste off -> restore -> editor -> raw -> paste on),
+  and on exception. ISIG off means Ctrl-C arrives as byte 0x03
+  and is handled by the key decoder, not the signal path.
+- Signals: SIGWINCH resize (above); SIGINT/SIGTERM/SIGHUP in
+  cli wiring map to exit codes 130/143/143 with handler restore.
+  In raw TUI the restore sequence must run before exit on every
+  path: kitty pop, paste off, mouse off, cursor show, alt off,
+  termios restore.
+- `lib/tui_wiring.ml` file_candidates: readdir walk, cap 2000,
+  depth <= 8, skip `.git`/`node_modules`/`_build`/`.opencode`,
+  entries sorted, 2s deadline checked every 64 entries,
+  `Sys.is_directory` per entry, dirs emitted with trailing `/`.
+- `lib/tui_themes.ml` readdir theme dir, Sys_error -> [].
+- `lib/tui_live.ml` transport: `request -> on_event -> ask ->
+  (unit,string) result`; drive() renders after begin/every
+  event/settle, poll_interrupt after every event (abort raises
+  Interrupted, settle error "interrupted"), ask bracketed by
+  permission footer put-up/clear renders, on_settle exactly
+  once (finish/failure/interrupt) for host persistence.
+  Structured error parked per drive thread (type/status/
+  retryAfterMs for quota/rate-limit/internal only).
+
+## Host externs: present vs missing (sa_std)
+
+Present (term.sai/fs.sai/io.sai): `sa_term_raw_enter/leave`
+(opaque session), `sa_term_winsize` (8B struct row/col u16),
+`sa_term_epoll_*`, `sa_pty_*`, `sa_std_fs_read_dir_entries` +
+entry name/kind, `sa_fs_metadata` + is_file/is_directory,
+`sa_fs_read_file` buffer, `sa_io_stdin/stdout` handles.
+
+Missing (gap for sci/bear, injected until landed):
+isatty(fd), signal install/restore, stdin read + select/poll
+with timeout, stdout write-all, winsize readback usable from
+SLA (out-struct byte access), gettimeofday/monotonic clock for
+walk deadline + spinner. `ThHostFace` in tui_host.sla is the
+injection shape; entry assembly fills it from real externs
+once they exist, harness fills it deterministically.
+
+## Assembly order (no AJ2 dependency)
+
+1. tui_host crate (this delivery): raw guard, resize coalescer,
+   walk policy, transport pump, real readdir/stat/read wrappers.
+2. Entry: cli main assembly (Sunny) wires ThHostFace + raw
+   session + tui step/render + transport_of_provider; line mode
+   when not isatty(stdin).
+3. pty smoke vs original 1:1 (pty_smoke.py): same winsize/env/
+   fixture/keys, mid-run resize, placeholder-only normalization,
+   byte compare + exit code compare. Report to xiaomao for
+   independent rerun; WIP until native serial rerun 0-diff.

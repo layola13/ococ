@@ -1,0 +1,4 @@
+name = "tui_host"
+deps = ["str_util"]
+entry = "src/tui_host.sla"
+oracle = "tests/tui_host_oracle.ml"
