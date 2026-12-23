@@ -8292,12 +8292,13 @@ let refresh_model_connect_dialog state =
               let state = open_dialog state kind in
               match state.dialog with
               | Some (_, fresh) ->
+                  (* dialogs/model.rs build: the connected flip
+                     reopens through open(), a fresh dialog --
+                     only the filter is re-applied; the expanded
+                     groups are build-local and start collapsed
+                     again, unlike an in-place refresh *)
                   ( state,
-                    {
-                      fresh with
-                      Tui_dialog.filter = old.Tui_dialog.filter;
-                      model_expanded = old.Tui_dialog.model_expanded;
-                    } )
+                    { fresh with Tui_dialog.filter = old.Tui_dialog.filter } )
               | None -> (state, rebuilt)
             else (state, rebuilt)
           in
@@ -14474,15 +14475,11 @@ let tick ?now state =
         (match state.dialog with
          | Some (Models, rebuilt) ->
              (* dialogs/model.rs: the integration-free reopen is
-                a fresh dialog with the filter re-applied
+                a fresh dialog (open()) with the filter re-applied
                 (set_filter), so a nonempty filter selects its
-                first match in the full list *)
-             let rebuilt =
-               {
-                 rebuilt with
-                 Tui_dialog.model_expanded = dialog.model_expanded;
-               }
-             in
+                first match in the full list; the expanded groups
+                are build-local and start collapsed again, unlike
+                the serving provider's in-place reload above *)
              {
                state with
                dialog =
