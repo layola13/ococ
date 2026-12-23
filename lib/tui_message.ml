@@ -12622,7 +12622,96 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
             else "|pend:" ^ pending_tools_digest hits
         | _ -> ""
     in
+    (* A settled tool can still spin: InlineToolRow shows the
+       pending spinner while neither complete nor failed holds
+       (a permission-denied generic tool, a completed row whose
+       headline input is empty), and an exploration group spins
+       while not completed (some tool part has no
+       time.completed).  message_static treats the chunk as
+       settled, so without the frame in params the cache froze
+       the glyph at its first frame.  Only chunks carrying such
+       a tool pay the per-frame re-render. *)
+    let spin_part =
+      if not ctx.rc_animations then ""
+      else
+        match message with
+        | Message.Assistant { content; _ }
+          when List.exists
+                 (function
+                   | Message.Tool { name; state; time_completed; _ } -> (
+                       match state with
+                       | Message.Streaming _ | Message.Running _ ->
+                           false
+                       | Message.Completed _ | Message.Error _ ->
+                           let input = tool_input state in
+                           let metadata = tool_metadata state in
+                           let failed =
+                             match state with
+                             | Message.Error { error; _ } ->
+                                 let message =
+                                   Tui_util.strip_ansi error.message
+                                 in
+                                 message <> ""
+                                 && not (denied_error message)
+                             | _ -> false
+                           in
+                           let nonempty key =
+                             match json_string input key with
+                             | Some value -> value <> ""
+                             | None -> false
+                           in
+                           (exploration_tool name
+                            && time_completed = None)
+                           || (not failed
+                               &&
+                               match tool_display name with
+                               | "read" -> not (nonempty "path")
+                               | "write" ->
+                                   Message.tool_state_status state
+                                   <> "completed"
+                                   && not (nonempty "path")
+                               | "glob" | "grep" ->
+                                   not (nonempty "pattern")
+                               | "webfetch" -> not (nonempty "url")
+                               | "websearch" -> not (nonempty "query")
+                               | "subagent" ->
+                                   not (nonempty "description")
+                               | "skill" -> (
+                                   match json_string metadata "name" with
+                                   | Some value -> value = ""
+                                   | None -> not (nonempty "id"))
+                               | "question" ->
+                                   List.assoc_opt "answers" metadata
+                                   = None
+                                   &&
+                                   (match
+                                      List.assoc_opt "questions" input
+                                    with
+                                   | Some (Message.Array items) ->
+                                       not
+                                         (List.exists
+                                            (function
+                                              | Message.Object fields -> (
+                                                  match
+                                                    json_string fields
+                                                      "question"
+                                                  with
+                                                  | Some q -> q <> ""
+                                                  | None -> false)
+                                              | _ -> false)
+                                            items)
+                                   | _ -> true)
+                               | "generic" ->
+                                   Message.tool_state_status state
+                                   <> "completed"
+                               | _ -> false))
+                   | _ -> false)
+                 content ->
+            "|spin:" ^ string_of_int ctx.rc_frame
+        | _ -> ""
+    in
     day_part ^ catalog_part ^ find_part ^ subagent_part ^ pending_part
+    ^ spin_part
   in
   let params_of message =
     let base =
