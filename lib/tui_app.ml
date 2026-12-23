@@ -7996,6 +7996,94 @@ let apply_palette_lookup state id entry =
    filter is re-applied, selecting its first match, or the
    current row when there is no filter. *)
 let refresh_model_connect_dialog state =
+  (* dialogs/integration build_manage subscribes to the catalog:
+     an external rename/add/remove refreshes the accounts in
+     place (preserveSelection, the delete confirm stands), and
+     an active-account change reopens it on the selected row
+     with the filter re-applied -- a nonempty filter selects
+     its first match -- and the delete confirm disarmed
+     (replace keeps nothing). A member the catalog no longer
+     lists falls back to its captured row, so a vanished
+     integration leaves the dialog standing. *)
+  let state =
+    match state.connect_view with
+    | Some (Connect_accounts { integration_id; dialog; deleting }) -> (
+        match
+          List.find_opt
+            (fun (item : Connect.integration) -> item.id = integration_id)
+            state.integrations
+        with
+        | None -> state
+        | Some integration ->
+            let members = Connect.members integration state.integrations in
+            let choices = Connect.choices members in
+            let shortcut name =
+              match Tui_keybind.keys_for state.screens.keybinds name with
+              | key :: _ -> key
+              | [] -> ""
+            in
+            let build ?deleting ~selected ~scroll_offset () =
+              let tui = tui state in
+              Connect.accounts_dialog ~theme:tui.Tui.theme
+                ~color_enabled:tui.Tui.color_enabled
+                ~new_designs:(new_designs state) ?deleting ~selected
+                ~selected_index:dialog.Tui_dialog.selected
+                ~filter:dialog.Tui_dialog.filter ~scroll_offset
+                ~rename_shortcut:(shortcut "dialog.integration.rename")
+                ~delete_shortcut:(shortcut "dialog.integration.delete")
+                members choices
+            in
+            let selected =
+              match Tui_dialog.selected_option dialog with
+              | Some item -> item.Tui_dialog.value
+              | None -> "add"
+            in
+            let active_old =
+              dialog.Tui_dialog.options
+              |> List.filter_map (fun (item : Tui_dialog.item) ->
+                     if item.current then Some item.value else None)
+              |> List.sort String.compare
+            in
+            let active_new =
+              Connect.accounts members
+              |> List.filter_map (fun (account : Connect.account) ->
+                     if account.active then Some account.credential_id
+                     else None)
+              |> List.sort String.compare
+            in
+            let dialog =
+              if active_old = active_new then
+                {
+                  (build ?deleting ~selected
+                     ~scroll_offset:dialog.Tui_dialog.scroll_offset ())
+                  with
+                  Tui_dialog.scroll_reveal = dialog.Tui_dialog.scroll_reveal;
+                  scroll_center = dialog.Tui_dialog.scroll_center;
+                }
+              else
+                let probe = build ~selected ~scroll_offset:0 () in
+                let selected =
+                  if dialog.Tui_dialog.filter = "" then selected
+                  else
+                    match Tui_dialog.visible_options probe with
+                    | item :: _ -> item.Tui_dialog.value
+                    | [] -> selected
+                in
+                {
+                  (build ~selected ~scroll_offset:0 ()) with
+                  Tui_dialog.scroll_center = true;
+                }
+            in
+            let deleting =
+              if active_old = active_new then deleting else None
+            in
+            {
+              state with
+              connect_view =
+                Some (Connect_accounts { integration_id; dialog; deleting });
+            })
+    | _ -> state
+  in
   match state.dialog with
   | Some ((Models | Connect) as kind, old) -> (
       (* dialogs/model.rs build: a refresh rebuild of the open

@@ -1997,7 +1997,13 @@ let refresh_data state data =
       | Some (Tui_app.Palette, _) -> Tui_app.rebuild_palette_dialog state
       | Some (Tui_app.Models, _) | Some (Tui_app.Connect, _) ->
           Tui_app.refresh_model_connect_dialog state
-        | _ -> state)
+      | _ -> (
+          (* build_manage subscribes even though the accounts view
+             replaced the connect list (dialog is None here) *)
+          match state.Tui_app.connect_view with
+          | Some (Tui_app.Connect_accounts _) ->
+              Tui_app.refresh_model_connect_dialog state
+          | _ -> state))
   in
   (* dialogs/update.rs draw(): a check landing under the open
      update dialog rebuilds the button row on its last button *)
