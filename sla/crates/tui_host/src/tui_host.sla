@@ -32603,3 +32603,1950 @@ fn th_cs_scenario(ops: Str) -> Str {
     }
     return th_fz_join(&out, th_s(";"));
 }
+
+// ---------- formatter + fs_search (TUI50) ----------
+// lib/formatter.ml: builtins table/order/extensions/env,
+// enabled probes (which/npm/find_up contents/command output
+// injected), configured overrides (disabled/extensions/env
+// merge/command), editor set/remove, first-match file+log,
+// extension/replace_first/dirname/find_up, npm pick/cache
+// key, environment merge.
+// lib/fs_search.ml: truthy/fff_enabled, directories_of, trim,
+// fff_score DP + LCS typo tolerance, find fff sort and
+// ripgrep layer over th_fz_go kind 0.
+
+fn th_ff_tf(b: bool) -> Str {
+    if b { return th_s("true"); };
+    return th_s("false");
+}
+fn th_ff_split(s: Str, sep: i64) -> Vec<Str> {
+    if s.len == 0 { return Vec::new(); };
+    return th_fz_split_char(s, sep);
+}
+fn th_ff_csv_has(packed: Str, name: Str) -> bool {
+    let parts: Vec<Str> = th_ff_split(packed, 44);
+    let i: i64 = 0;
+    while i < len(parts) as i64 {
+        if th_eq(parts[i as u64], name) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_ff_index(s: Str, needle: Str, from: i64) -> i64 {
+    if needle.len == 0 { return from; };
+    let i: i64 = from;
+    while i + needle.len as i64 <= s.len as i64 {
+        if th_eq(str_sub(s, i as u64, needle.len), needle) {
+            return i;
+        };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+fn th_ff_contains(s: Str, needle: Str) -> bool {
+    return th_ff_index(s, needle, 0) >= 0;
+}
+fn th_ff_last_char(s: Str, c: i64) -> i64 {
+    let i: i64 = s.len as i64 - 1;
+    while i >= 0 {
+        if str_byte(s, i as u64) == c { return i; };
+        i = i - 1;
+    }
+    return 0 - 1;
+}
+fn th_ff_lower(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b >= 65 && b <= 90 {
+            th_push_u8(&out, (b + 32) as u8);
+        } else {
+            th_push_u8(&out, b as u8);
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+fn th_ff_atoi(s: Str) -> i64 {
+    let neg: bool = s.len > 0 && str_byte(s, 0) == 45;
+    let i: u64 = 0;
+    if neg || (s.len > 0 && str_byte(s, 0) == 43) { i = 1; };
+    let v: i64 = 0;
+    while i < s.len {
+        v = v * 10 + (str_byte(s, i) - 48);
+        i = i + 1;
+    }
+    if neg { return 0 - v; };
+    return v;
+}
+fn th_ff_itoa(v: i64) -> Str {
+    return th_s(format("{}", v));
+}
+fn th_ff_kv_key(entry: Str) -> Str {
+    let at: i64 = th_ff_index(entry, th_s("="), 0);
+    if at < 0 { return entry; };
+    return str_sub(entry, 0, at as u64);
+}
+fn th_ff_kv_val(entry: Str) -> Str {
+    let at: i64 = th_ff_index(entry, th_s("="), 0);
+    if at < 0 { return th_s(""); };
+    return str_sub(entry, (at + 1) as u64,
+                   (entry.len as i64 - at - 1) as u64);
+}
+fn th_ff_env_remove(entries: &Vec<Str>, key: Str) -> Vec<Str> {
+    // List.remove_assoc removes only the first match
+    let out: Vec<Str> = Vec::new();
+    let removed: bool = false;
+    let i: i64 = 0;
+    while i < len(entries) as i64 {
+        if removed == false
+            && th_eq(th_ff_kv_key(entries[i as u64]), key) {
+            removed = true;
+        } else {
+            th_push_str(&out, entries[i as u64]);
+        };
+        i = i + 1;
+    }
+    return out;
+}
+fn th_ff_env_prepend(entries: &Vec<Str>, entry: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    th_push_str(&out, entry);
+    let i: i64 = 0;
+    while i < len(entries) as i64 {
+        th_push_str(&out, entries[i as u64]);
+        i = i + 1;
+    }
+    return out;
+}
+fn th_ff_rev_join(entries: &Vec<Str>, sep: Str) -> Str {
+    let out: Vec<Str> = Vec::new();
+    let i: i64 = len(entries) as i64 - 1;
+    while i >= 0 {
+        th_push_str(&out, entries[i as u64]);
+        i = i - 1;
+    }
+    return th_fz_join(&out, sep);
+}
+
+// minimal JSON validator + field extraction (Json.parse/find
+// semantics needed by formatter probes and npm pick)
+struct ThFfJson { s: Str, pos: Vec<i64> }
+fn th_ff_jnew(s: Str) -> ThFfJson {
+    let p: ThFfJson = ThFfJson { s: s, pos: Vec::new() };
+    th_push_i64(&p.pos, 0);
+    return p;
+}
+fn th_ff_jpeek(p: &ThFfJson) -> i64 {
+    if p.pos[0] >= p.s.len as i64 { return 0 - 1; };
+    return str_byte(p.s, p.pos[0] as u64);
+}
+fn th_ff_jws(p: &ThFfJson) {
+    let go_on: bool = true;
+    while go_on {
+        let c: i64 = th_ff_jpeek(p);
+        if c == 32 || c == 9 || c == 10 || c == 13 {
+            p.pos[0] = p.pos[0] + 1;
+        } else {
+            go_on = false;
+        };
+    }
+}
+fn th_ff_jhex(c: i64) -> i64 {
+    if c >= 48 && c <= 57 { return c - 48; };
+    if c >= 97 && c <= 102 { return c - 87; };
+    if c >= 65 && c <= 70 { return c - 55; };
+    return 0 - 1;
+}
+fn th_ff_jstring(p: &ThFfJson) -> Str {
+    // "1"+decoded on success, "0" on failure
+    if th_ff_jpeek(p) != 34 { return th_s("0"); };
+    p.pos[0] = p.pos[0] + 1;
+    let out: Vec<u8> = Vec::new();
+    let done: bool = false;
+    while done == false {
+        let c: i64 = th_ff_jpeek(p);
+        if c < 0 || c < 32 { return th_s("0"); };
+        if c == 34 {
+            p.pos[0] = p.pos[0] + 1;
+            done = true;
+        } else if c == 92 {
+            p.pos[0] = p.pos[0] + 1;
+            let e: i64 = th_ff_jpeek(p);
+            if e < 0 { return th_s("0"); };
+            p.pos[0] = p.pos[0] + 1;
+            if e == 34 { th_push_u8(&out, 34); }
+            else if e == 92 { th_push_u8(&out, 92); }
+            else if e == 47 { th_push_u8(&out, 47); }
+            else if e == 98 { th_push_u8(&out, 8); }
+            else if e == 102 { th_push_u8(&out, 12); }
+            else if e == 110 { th_push_u8(&out, 10); }
+            else if e == 114 { th_push_u8(&out, 13); }
+            else if e == 116 { th_push_u8(&out, 9); }
+            else if e == 117 {
+                let cp: i64 = 0;
+                let k: i64 = 0;
+                while k < 4 {
+                    let h: i64 = th_ff_jhex(th_ff_jpeek(p));
+                    if h < 0 { return th_s("0"); };
+                    cp = cp * 16 + h;
+                    p.pos[0] = p.pos[0] + 1;
+                    k = k + 1;
+                }
+                th_fz_encode_cp(&out, cp);
+            } else {
+                return th_s("0");
+            };
+        } else {
+            th_push_u8(&out, c as u8);
+            p.pos[0] = p.pos[0] + 1;
+        };
+    }
+    return th_cat(th_s("1"), str_from_vec(out));
+}
+fn th_ff_jvalue(p: &ThFfJson) -> bool {
+    th_ff_jws(p);
+    let c: i64 = th_ff_jpeek(p);
+    if c == 34 {
+        let r: Str = th_ff_jstring(p);
+        return str_byte(r, 0) == 49;
+    };
+    if c == 123 {
+        p.pos[0] = p.pos[0] + 1;
+        th_ff_jws(p);
+        if th_ff_jpeek(p) == 125 {
+            p.pos[0] = p.pos[0] + 1;
+            return true;
+        };
+        let go_on: bool = true;
+        while go_on {
+            th_ff_jws(p);
+            let k: Str = th_ff_jstring(p);
+            if str_byte(k, 0) != 49 { return false; };
+            th_ff_jws(p);
+            if th_ff_jpeek(p) != 58 { return false; };
+            p.pos[0] = p.pos[0] + 1;
+            if th_ff_jvalue(p) == false { return false; };
+            th_ff_jws(p);
+            if th_ff_jpeek(p) == 44 {
+                p.pos[0] = p.pos[0] + 1;
+            } else if th_ff_jpeek(p) == 125 {
+                p.pos[0] = p.pos[0] + 1;
+                go_on = false;
+            } else {
+                return false;
+            };
+        }
+        return true;
+    };
+    if c == 91 {
+        p.pos[0] = p.pos[0] + 1;
+        th_ff_jws(p);
+        if th_ff_jpeek(p) == 93 {
+            p.pos[0] = p.pos[0] + 1;
+            return true;
+        };
+        let go_on: bool = true;
+        while go_on {
+            if th_ff_jvalue(p) == false { return false; };
+            th_ff_jws(p);
+            if th_ff_jpeek(p) == 44 {
+                p.pos[0] = p.pos[0] + 1;
+            } else if th_ff_jpeek(p) == 93 {
+                p.pos[0] = p.pos[0] + 1;
+                go_on = false;
+            } else {
+                return false;
+            };
+        }
+        return true;
+    };
+    if c == 116 {
+        if th_ff_index(p.s, th_s("true"), p.pos[0]) == p.pos[0] {
+            p.pos[0] = p.pos[0] + 4;
+            return true;
+        };
+        return false;
+    };
+    if c == 102 {
+        if th_ff_index(p.s, th_s("false"), p.pos[0]) == p.pos[0] {
+            p.pos[0] = p.pos[0] + 5;
+            return true;
+        };
+        return false;
+    };
+    if c == 110 {
+        if th_ff_index(p.s, th_s("null"), p.pos[0]) == p.pos[0] {
+            p.pos[0] = p.pos[0] + 4;
+            return true;
+        };
+        return false;
+    };
+    // number grammar
+    let i: i64 = p.pos[0];
+    if i < p.s.len as i64 && str_byte(p.s, i as u64) == 45 {
+        i = i + 1;
+    };
+    if i >= p.s.len as i64 { return false; };
+    if str_byte(p.s, i as u64) == 48 {
+        i = i + 1;
+    } else if str_byte(p.s, i as u64) >= 49
+        && str_byte(p.s, i as u64) <= 57 {
+        while i < p.s.len as i64
+            && str_byte(p.s, i as u64) >= 48
+            && str_byte(p.s, i as u64) <= 57 {
+            i = i + 1;
+        }
+    } else {
+        return false;
+    };
+    if i < p.s.len as i64 && str_byte(p.s, i as u64) == 46 {
+        i = i + 1;
+        if i >= p.s.len as i64
+            || str_byte(p.s, i as u64) < 48
+            || str_byte(p.s, i as u64) > 57 {
+            return false;
+        };
+        while i < p.s.len as i64
+            && str_byte(p.s, i as u64) >= 48
+            && str_byte(p.s, i as u64) <= 57 {
+            i = i + 1;
+        }
+    };
+    if i < p.s.len as i64
+        && (str_byte(p.s, i as u64) == 101
+            || str_byte(p.s, i as u64) == 69) {
+        i = i + 1;
+        if i < p.s.len as i64
+            && (str_byte(p.s, i as u64) == 43
+                || str_byte(p.s, i as u64) == 45) {
+            i = i + 1;
+        };
+        if i >= p.s.len as i64
+            || str_byte(p.s, i as u64) < 48
+            || str_byte(p.s, i as u64) > 57 {
+            return false;
+        };
+        while i < p.s.len as i64
+            && str_byte(p.s, i as u64) >= 48
+            && str_byte(p.s, i as u64) <= 57 {
+            i = i + 1;
+        }
+    };
+    p.pos[0] = i;
+    return true;
+}
+fn th_ff_json_valid(s: Str) -> bool {
+    let p: ThFfJson = th_ff_jnew(s);
+    if th_ff_jvalue(&p) == false { return false; };
+    th_ff_jws(&p);
+    return p.pos[0] == s.len as i64;
+}
+fn th_ff_json_field(s: Str, field: Str) -> Str {
+    // "1"+raw value of first matching top-level key, else "0";
+    // caller checks validity first
+    let p: ThFfJson = th_ff_jnew(s);
+    th_ff_jws(&p);
+    if th_ff_jpeek(&p) != 123 { return th_s("0"); };
+    p.pos[0] = p.pos[0] + 1;
+    th_ff_jws(&p);
+    if th_ff_jpeek(&p) == 125 { return th_s("0"); };
+    let found: Str = th_s("0");
+    let go_on: bool = true;
+    while go_on {
+        th_ff_jws(&p);
+        let k: Str = th_ff_jstring(&p);
+        if str_byte(k, 0) != 49 { return th_s("0"); };
+        th_ff_jws(&p);
+        if th_ff_jpeek(&p) != 58 { return th_s("0"); };
+        p.pos[0] = p.pos[0] + 1;
+        th_ff_jws(&p);
+        let start: i64 = p.pos[0];
+        if th_ff_jvalue(&p) == false { return th_s("0"); };
+        if th_eq(str_sub(k, 1, k.len - 1), field) {
+            found = th_cat(th_s("1"),
+                str_sub(s, start as u64,
+                        (p.pos[0] - start) as u64));
+        };
+        th_ff_jws(&p);
+        if th_ff_jpeek(&p) == 44 {
+            p.pos[0] = p.pos[0] + 1;
+        } else {
+            go_on = false;
+        };
+    }
+    return found;
+}
+fn th_ff_json_record_has(s: Str, field: Str, key: Str) -> bool {
+    let raw: Str = th_ff_json_field(s, field);
+    if str_byte(raw, 0) != 49 { return false; };
+    let inner: Str = th_ff_json_field(
+        str_sub(raw, 1, raw.len - 1), key);
+    return str_byte(inner, 0) == 49;
+}
+fn th_ff_json_has_dep(s: Str, dep: Str) -> bool {
+    return th_ff_json_record_has(s, th_s("dependencies"), dep)
+        || th_ff_json_record_has(
+            s, th_s("devDependencies"), dep);
+}
+fn th_ff_json_keys(s: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let p: ThFfJson = th_ff_jnew(s);
+    th_ff_jws(&p);
+    if th_ff_jpeek(&p) != 123 { return out; };
+    p.pos[0] = p.pos[0] + 1;
+    th_ff_jws(&p);
+    if th_ff_jpeek(&p) == 125 { return out; };
+    let go_on: bool = true;
+    while go_on {
+        th_ff_jws(&p);
+        let k: Str = th_ff_jstring(&p);
+        if str_byte(k, 0) != 49 { return out; };
+        th_push_str(&out, str_sub(k, 1, k.len - 1));
+        th_ff_jws(&p);
+        if th_ff_jpeek(&p) != 58 { return out; };
+        p.pos[0] = p.pos[0] + 1;
+        if th_ff_jvalue(&p) == false { return out; };
+        th_ff_jws(&p);
+        if th_ff_jpeek(&p) == 44 {
+            p.pos[0] = p.pos[0] + 1;
+        } else {
+            go_on = false;
+        };
+    }
+    return out;
+}
+
+fn th_ff_join_path(dir: Str, name: Str) -> Str {
+    if dir.len == 0 { return name; };
+    if str_byte(dir, dir.len - 1) == 47 {
+        return th_cat(dir, name);
+    };
+    return th_cat(th_cat(dir, th_s("/")), name);
+}
+fn th_ff_dirname(path: Str) -> Str {
+    let trimmed: Str = path;
+    if path.len > 1 && str_byte(path, path.len - 1) == 47 {
+        trimmed = str_sub(path, 0, path.len - 1);
+    };
+    let at: i64 = th_ff_last_char(trimmed, 47);
+    if at < 0 { return th_s("."); };
+    if at == 0 { return th_s("/"); };
+    return str_sub(trimmed, 0, at as u64);
+}
+fn th_ff_extension(filepath: Str) -> Str {
+    let slash: i64 = th_ff_last_char(filepath, 47);
+    let base: Str = filepath;
+    if slash >= 0 {
+        base = str_sub(filepath, (slash + 1) as u64,
+            (filepath.len as i64 - slash - 1) as u64);
+    };
+    let dot: i64 = th_ff_last_char(base, 46);
+    if dot <= 0 { return th_s(""); };
+    return str_sub(base, dot as u64,
+                   (base.len as i64 - dot) as u64);
+}
+fn th_ff_replace_first(text: Str, from: Str, to_: Str) -> Str {
+    if from.len == 0 { return text; };
+    let at: i64 = th_ff_index(text, from, 0);
+    if at < 0 { return text; };
+    return th_cat(str_sub(text, 0, at as u64),
+        th_cat(to_, str_sub(text,
+            (at + from.len as i64) as u64,
+            (text.len as i64 - at - from.len as i64) as u64)));
+}
+
+struct ThFfHost {
+    which: Str, npm: Str,
+    fpaths: Vec<Str>, fcontents: Vec<Str>,
+    cprogs: Vec<Str>, ckinds: Vec<Str>,
+    ccodes: Vec<i64>, coutputs: Vec<Str>,
+    counts: Vec<i64>
+}
+fn th_ff_host_new(which: Str, npm: Str) -> ThFfHost {
+    let h: ThFfHost = ThFfHost {
+        which: which, npm: npm,
+        fpaths: Vec::new(), fcontents: Vec::new(),
+        cprogs: Vec::new(), ckinds: Vec::new(),
+        ccodes: Vec::new(), coutputs: Vec::new(),
+        counts: Vec::new() };
+    let i: i64 = 0;
+    while i < 4 {
+        th_push_i64(&h.counts, 0);
+        i = i + 1;
+    }
+    return h;
+}
+fn th_ff_file_has(h: &ThFfHost, path: Str) -> bool {
+    let i: i64 = 0;
+    while i < len(h.fpaths) as i64 {
+        if th_eq(h.fpaths[i as u64], path) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_ff_file_content(h: &ThFfHost, path: Str) -> Str {
+    let i: i64 = 0;
+    while i < len(h.fpaths) as i64 {
+        if th_eq(h.fpaths[i as u64], path) {
+            return h.fcontents[i as u64];
+        };
+        i = i + 1;
+    }
+    return th_s("");
+}
+fn th_ff_find_up(h: &ThFfHost, start: Str, stop: Str,
+                 target: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let current: Str = start;
+    let go_on: bool = true;
+    while go_on {
+        let cand: Str = th_ff_join_path(current, target);
+        if th_ff_file_has(h, cand) {
+            th_push_str(&out, cand);
+        };
+        if th_eq(current, stop) {
+            go_on = false;
+        } else {
+            let parent: Str = th_ff_dirname(current);
+            if th_eq(parent, current) {
+                go_on = false;
+            } else {
+                current = parent;
+            };
+        };
+    }
+    return out;
+}
+fn th_ff_which(h: &ThFfHost, name: Str) -> Str {
+    h.counts[0] = h.counts[0] + 1;
+    if th_ff_csv_has(h.which, name) {
+        return th_cat(th_s("/bin/"), name);
+    };
+    return th_s("");
+}
+fn th_ff_npm(h: &ThFfHost, pkg: Str) -> Str {
+    h.counts[1] = h.counts[1] + 1;
+    if th_ff_csv_has(h.npm, pkg) {
+        return th_cat(th_s("/npm/"), pkg);
+    };
+    return th_s("");
+}
+fn th_ff_cmd(h: &ThFfHost, prog: Str, capture: bool) -> Str {
+    // packed kind^code^output; default exited 0 empty
+    if capture {
+        h.counts[3] = h.counts[3] + 1;
+    } else {
+        h.counts[2] = h.counts[2] + 1;
+    };
+    let i: i64 = 0;
+    while i < len(h.cprogs) as i64 {
+        if th_eq(h.cprogs[i as u64], prog) {
+            return th_cat(h.ckinds[i as u64],
+                th_cat(th_s("^"),
+                    th_cat(th_ff_itoa(h.ccodes[i as u64]),
+                        th_cat(th_s("^"),
+                               h.coutputs[i as u64]))));
+        };
+        i = i + 1;
+    }
+    return th_s("e^0^");
+}
+fn th_ff_cmd_kind(packed: Str) -> Str {
+    let f: Vec<Str> = th_fz_split_char(packed, 94);
+    return f[0];
+}
+fn th_ff_cmd_code(packed: Str) -> i64 {
+    let f: Vec<Str> = th_fz_split_char(packed, 94);
+    return th_ff_atoi(f[1]);
+}
+fn th_ff_cmd_output(packed: Str) -> Str {
+    let a: i64 = th_ff_index(packed, th_s("^"), 0);
+    let b: i64 = th_ff_index(packed, th_s("^"), a + 1);
+    return str_sub(packed, (b + 1) as u64,
+                   (packed.len as i64 - b - 1) as u64);
+}
+
+fn th_ff_web_exts() -> Str {
+    return th_s(".js,.jsx,.mjs,.cjs,.ts,.tsx,.mts,.cts,.html,.htm,.css,.scss,.sass,.less,.vue,.svelte,.json,.jsonc,.yaml,.yml,.toml,.xml,.md,.mdx,.graphql,.gql");
+}
+fn th_ff_builtin_names() -> Str {
+    return th_s("gofmt,mix,oxfmt,prettier,biome,zig,clang-format,ktlint,ruff,air,uv,rubocop,standardrb,htmlbeautifier,dart,ocamlformat,terraform,latexindent,gleam,shfmt,nixfmt,rustfmt,pint,ormolu,cljfmt,dfmt");
+}
+fn th_ff_builtin_exts(name: Str) -> Str {
+    if th_eq(name, th_s("gofmt")) { return th_s(".go"); };
+    if th_eq(name, th_s("mix")) {
+        return th_s(".ex,.exs,.eex,.heex,.leex,.neex,.sface");
+    };
+    if th_eq(name, th_s("oxfmt")) {
+        return th_s(".js,.jsx,.mjs,.cjs,.ts,.tsx,.mts,.cts");
+    };
+    if th_eq(name, th_s("prettier")) { return th_ff_web_exts(); };
+    if th_eq(name, th_s("biome")) { return th_ff_web_exts(); };
+    if th_eq(name, th_s("zig")) { return th_s(".zig,.zon"); };
+    if th_eq(name, th_s("clang-format")) {
+        return th_s(".c,.cc,.cpp,.cxx,.c++,.h,.hh,.hpp,.hxx,.h++,.ino,.C,.H");
+    };
+    if th_eq(name, th_s("ktlint")) { return th_s(".kt,.kts"); };
+    if th_eq(name, th_s("ruff")) { return th_s(".py,.pyi"); };
+    if th_eq(name, th_s("air")) { return th_s(".R"); };
+    if th_eq(name, th_s("uv")) { return th_s(".py,.pyi"); };
+    if th_eq(name, th_s("rubocop")) {
+        return th_s(".rb,.rake,.gemspec,.ru");
+    };
+    if th_eq(name, th_s("standardrb")) {
+        return th_s(".rb,.rake,.gemspec,.ru");
+    };
+    if th_eq(name, th_s("htmlbeautifier")) {
+        return th_s(".erb,.html.erb");
+    };
+    if th_eq(name, th_s("dart")) { return th_s(".dart"); };
+    if th_eq(name, th_s("ocamlformat")) {
+        return th_s(".ml,.mli");
+    };
+    if th_eq(name, th_s("terraform")) {
+        return th_s(".tf,.tfvars");
+    };
+    if th_eq(name, th_s("latexindent")) { return th_s(".tex"); };
+    if th_eq(name, th_s("gleam")) { return th_s(".gleam"); };
+    if th_eq(name, th_s("shfmt")) { return th_s(".sh,.bash"); };
+    if th_eq(name, th_s("nixfmt")) { return th_s(".nix"); };
+    if th_eq(name, th_s("rustfmt")) { return th_s(".rs"); };
+    if th_eq(name, th_s("pint")) { return th_s(".php"); };
+    if th_eq(name, th_s("ormolu")) { return th_s(".hs"); };
+    if th_eq(name, th_s("cljfmt")) {
+        return th_s(".clj,.cljs,.cljc,.edn");
+    };
+    if th_eq(name, th_s("dfmt")) { return th_s(".d"); };
+    return th_s("");
+}
+fn th_ff_builtin_env(name: Str) -> Str {
+    if th_eq(name, th_s("prettier"))
+        || th_eq(name, th_s("oxfmt"))
+        || th_eq(name, th_s("biome")) {
+        return th_s("BUN_BE_BUN=1");
+    };
+    return th_s("");
+}
+fn th_ff_builtin_args(name: Str) -> Str {
+    if th_eq(name, th_s("gofmt")) { return th_s("-w,$FILE"); };
+    if th_eq(name, th_s("mix")) { return th_s("format,$FILE"); };
+    if th_eq(name, th_s("zig")) { return th_s("fmt,$FILE"); };
+    if th_eq(name, th_s("ktlint")) { return th_s("-F,$FILE"); };
+    if th_eq(name, th_s("rubocop")) {
+        return th_s("--autocorrect,$FILE");
+    };
+    if th_eq(name, th_s("standardrb")) {
+        return th_s("--fix,$FILE");
+    };
+    if th_eq(name, th_s("htmlbeautifier")) {
+        return th_s("$FILE");
+    };
+    if th_eq(name, th_s("dart")) {
+        return th_s("format,$FILE");
+    };
+    if th_eq(name, th_s("terraform")) {
+        return th_s("fmt,$FILE");
+    };
+    if th_eq(name, th_s("latexindent")) {
+        return th_s("-w,-s,$FILE");
+    };
+    if th_eq(name, th_s("gleam")) { return th_s("format,$FILE"); };
+    if th_eq(name, th_s("shfmt")) { return th_s("-w,$FILE"); };
+    if th_eq(name, th_s("nixfmt")) { return th_s("$FILE"); };
+    if th_eq(name, th_s("rustfmt")) { return th_s("$FILE"); };
+    if th_eq(name, th_s("ormolu")) { return th_s("-i,$FILE"); };
+    if th_eq(name, th_s("cljfmt")) {
+        return th_s("fix,--quiet,$FILE");
+    };
+    if th_eq(name, th_s("dfmt")) { return th_s("-i,$FILE"); };
+    return th_s("");
+}
+fn th_ff_is_executable_builtin(name: Str) -> bool {
+    return th_ff_csv_has(
+        th_s("gofmt,mix,zig,ktlint,rubocop,standardrb,htmlbeautifier,dart,terraform,latexindent,gleam,shfmt,nixfmt,rustfmt,ormolu,cljfmt,dfmt"),
+        name);
+}
+fn th_ff_up(h: &ThFfHost, target: Str) -> Vec<Str> {
+    return th_ff_find_up(h, th_s("/tmp/th50/work/sub"),
+                         th_s("/tmp/th50/work"), target);
+}
+fn th_ff_probe(h: &ThFfHost, name: Str) -> Str {
+    // command packed comma, or "-" for not enabled
+    if th_ff_is_executable_builtin(name) {
+        let found: Str = th_ff_which(h, name);
+        if found.len == 0 { return th_s("-"); };
+        return th_cat(found,
+            th_cat(th_s(","), th_ff_builtin_args(name)));
+    };
+    if th_eq(name, th_s("prettier"))
+        || th_eq(name, th_s("oxfmt")) {
+        let cands: Vec<Str> = th_ff_up(h, th_s("package.json"));
+        let i: i64 = 0;
+        while i < len(cands) as i64 {
+            let content: Str =
+                th_ff_file_content(h, cands[i as u64]);
+            if th_ff_json_valid(content) == false {
+                return th_s("-");
+            };
+            if th_ff_json_has_dep(content, name) {
+                let found: Str = th_ff_npm(h, name);
+                if found.len > 0 {
+                    if th_eq(name, th_s("prettier")) {
+                        return th_cat(found,
+                            th_s(",--write,$FILE"));
+                    };
+                    return th_cat(found, th_s(",$FILE"));
+                };
+            };
+            i = i + 1;
+        }
+        return th_s("-");
+    };
+    if th_eq(name, th_s("biome")) {
+        let a: Vec<Str> = th_ff_up(h, th_s("biome.json"));
+        let b: Vec<Str> = th_ff_up(h, th_s("biome.jsonc"));
+        if len(a) as i64 + len(b) as i64 == 0 {
+            return th_s("-");
+        };
+        let found: Str = th_ff_npm(h, th_s("@biomejs/biome"));
+        if found.len == 0 { return th_s("-"); };
+        return th_cat(found, th_s(",format,--write,$FILE"));
+    };
+    if th_eq(name, th_s("clang-format"))
+        || th_eq(name, th_s("ocamlformat")) {
+        let cfg: Str = th_s(".clang-format");
+        if th_eq(name, th_s("ocamlformat")) {
+            cfg = th_s(".ocamlformat");
+        };
+        if len(th_ff_up(h, cfg)) as i64 == 0 {
+            return th_s("-");
+        };
+        let found: Str = th_ff_which(h, name);
+        if found.len == 0 { return th_s("-"); };
+        return th_cat(found, th_s(",-i,$FILE"));
+    };
+    if th_eq(name, th_s("ruff")) {
+        let found: Str = th_ff_which(h, name);
+        if found.len == 0 { return th_s("-"); };
+        let config_match: bool = false;
+        let cfgs: Vec<Str> = th_ff_split(
+            th_s("pyproject.toml,ruff.toml,.ruff.toml"), 44);
+        let i: i64 = 0;
+        while i < len(cfgs) as i64 {
+            let cands: Vec<Str> = th_ff_up(h, cfgs[i as u64]);
+            if len(cands) as i64 > 0 {
+                if th_eq(cfgs[i as u64],
+                         th_s("pyproject.toml")) == false
+                    || th_ff_contains(
+                        th_ff_file_content(h, cands[0]),
+                        th_s("[tool.ruff]")) {
+                    config_match = true;
+                };
+            };
+            i = i + 1;
+        }
+        let dep_match: bool = false;
+        let deps: Vec<Str> = th_ff_split(
+            th_s("requirements.txt,pyproject.toml,Pipfile"), 44);
+        i = 0;
+        while i < len(deps) as i64 {
+            let cands: Vec<Str> = th_ff_up(h, deps[i as u64]);
+            if len(cands) as i64 > 0
+                && th_ff_contains(
+                    th_ff_file_content(h, cands[0]),
+                    th_s("ruff")) {
+                dep_match = true;
+            };
+            i = i + 1;
+        }
+        if config_match || dep_match {
+            return th_cat(found, th_s(",format,$FILE"));
+        };
+        return th_s("-");
+    };
+    if th_eq(name, th_s("air")) {
+        let found: Str = th_ff_which(h, name);
+        if found.len == 0 { return th_s("-"); };
+        let out: Str = th_ff_cmd(h, found, true);
+        if th_eq(th_ff_cmd_kind(out), th_s("e")) == false
+            || th_ff_cmd_code(out) != 0 {
+            return th_s("-");
+        };
+        let lines: Vec<Str> =
+            th_fz_split_char(th_ff_cmd_output(out), 10);
+        let first: Str = th_s("");
+        if len(lines) as i64 > 0 { first = lines[0]; };
+        if th_ff_contains(first, th_s("R language"))
+            && th_ff_contains(first, th_s("formatter")) {
+            return th_cat(found, th_s(",format,$FILE"));
+        };
+        return th_s("-");
+    };
+    if th_eq(name, th_s("uv")) {
+        let found: Str = th_ff_which(h, name);
+        if found.len == 0 { return th_s("-"); };
+        let out: Str = th_ff_cmd(h, found, true);
+        if th_eq(th_ff_cmd_kind(out), th_s("e"))
+            && th_ff_cmd_code(out) == 0 {
+            return th_cat(found, th_s(",format,--,$FILE"));
+        };
+        return th_s("-");
+    };
+    if th_eq(name, th_s("pint")) {
+        let cands: Vec<Str> = th_ff_up(h, th_s("composer.json"));
+        let i: i64 = 0;
+        while i < len(cands) as i64 {
+            let content: Str =
+                th_ff_file_content(h, cands[i as u64]);
+            if th_ff_json_valid(content) == false {
+                return th_s("-");
+            };
+            if th_ff_json_record_has(
+                    content, th_s("require"),
+                    th_s("laravel/pint"))
+                || th_ff_json_record_has(
+                    content, th_s("require-dev"),
+                    th_s("laravel/pint")) {
+                return th_s("./vendor/bin/pint,$FILE");
+            };
+            i = i + 1;
+        }
+        return th_s("-");
+    };
+    return th_s("-");
+}
+
+struct ThFfReg {
+    names: Vec<Str>, exts: Vec<Str>, envs: Vec<Str>,
+    ekinds: Vec<i64>, edata: Vec<Str>, ids: Vec<i64>,
+    alive: Vec<i64>,
+    cache_ids: Vec<i64>, cache_cmds: Vec<Str>,
+    cache_alive: Vec<i64>,
+    transforms: Vec<Str>, logs: Vec<Str>,
+    state: Vec<i64>, configured: Str
+}
+fn th_ff_reg_new(configured: Str) -> ThFfReg {
+    let r: ThFfReg = ThFfReg {
+        names: Vec::new(), exts: Vec::new(), envs: Vec::new(),
+        ekinds: Vec::new(), edata: Vec::new(), ids: Vec::new(),
+        alive: Vec::new(), cache_ids: Vec::new(),
+        cache_cmds: Vec::new(), cache_alive: Vec::new(),
+        transforms: Vec::new(), logs: Vec::new(),
+        state: Vec::new(), configured: configured };
+    th_push_i64(&r.state, 0);
+    th_push_i64(&r.state, 0);
+    return r;
+}
+fn th_ff_set(r: &ThFfReg, name: Str, exts: Str, env: Str,
+             ekind: i64, edata: Str) {
+    r.state[0] = r.state[0] + 1;
+    let id: i64 = r.state[0];
+    let i: i64 = 0;
+    while i < len(r.names) as i64 {
+        if r.alive[i as u64] == 1
+            && th_eq(r.names[i as u64], name) {
+            r.exts[i as u64] = exts;
+            r.envs[i as u64] = env;
+            r.ekinds[i as u64] = ekind;
+            r.edata[i as u64] = edata;
+            r.ids[i as u64] = id;
+            return;
+        };
+        i = i + 1;
+    }
+    th_push_str(&r.names, name);
+    th_push_str(&r.exts, exts);
+    th_push_str(&r.envs, env);
+    th_push_i64(&r.ekinds, ekind);
+    th_push_str(&r.edata, edata);
+    th_push_i64(&r.ids, id);
+    th_push_i64(&r.alive, 1);
+}
+fn th_ff_remove(r: &ThFfReg, name: Str) {
+    let i: i64 = 0;
+    while i < len(r.names) as i64 {
+        if th_eq(r.names[i as u64], name) {
+            r.alive[i as u64] = 0;
+        };
+        i = i + 1;
+    }
+}
+fn th_ff_apply_transform(r: &ThFfReg, op: Str) {
+    let f: Vec<Str> = th_fz_split_char(op, 94);
+    if th_eq(f[0], th_s("tset")) {
+        if th_eq(f[3], th_s("-")) {
+            th_ff_set(r, f[1], f[2], th_s(""), 0, th_s(""));
+        } else {
+            th_ff_set(r, f[1], f[2], th_s(""), 1, f[3]);
+        };
+    } else if th_eq(f[0], th_s("tremove")) {
+        th_ff_remove(r, f[1]);
+    };
+}
+fn th_ff_apply_configured(r: &ThFfReg) {
+    if th_eq(r.configured, th_s("none"))
+        || th_eq(r.configured, th_s("false")) {
+        return;
+    };
+    let names: Vec<Str> =
+        th_ff_split(th_ff_builtin_names(), 44);
+    let i: i64 = 0;
+    while i < len(names) as i64 {
+        th_ff_set(r, names[i as u64],
+            th_ff_builtin_exts(names[i as u64]),
+            th_ff_builtin_env(names[i as u64]),
+            2, names[i as u64]);
+        i = i + 1;
+    }
+    if th_eq(r.configured, th_s("true")) { return; };
+    let parts: Vec<Str> = th_ff_split(r.configured, 59);
+    i = 1;
+    while i < len(parts) as i64 {
+        let f: Vec<Str> = th_fz_split_char(parts[i as u64], 94);
+        // name^disabled^command^env^extensions
+        if th_eq(f[1], th_s("1")) {
+            th_ff_remove(r, f[0]);
+        } else {
+            let is_builtin: bool =
+                th_ff_csv_has(th_ff_builtin_names(), f[0]);
+            let exts: Str = f[4];
+            if th_eq(f[4], th_s("-")) {
+                if is_builtin {
+                    exts = th_ff_builtin_exts(f[0]);
+                } else {
+                    exts = th_s("");
+                };
+            };
+            let base_env: Str = th_s("");
+            if is_builtin {
+                base_env = th_ff_builtin_env(f[0]);
+            };
+            let acc: Vec<Str> = th_ff_split(base_env, 44);
+            if th_eq(f[3], th_s("-")) == false {
+                let extra: Vec<Str> = th_ff_split(f[3], 44);
+                let j: i64 = 0;
+                while j < len(extra) as i64 {
+                    let removed: Vec<Str> = th_ff_env_remove(
+                        &acc, th_ff_kv_key(extra[j as u64]));
+                    let next: Vec<Str> = th_ff_env_prepend(
+                        &removed, extra[j as u64]);
+                    acc = next;
+                    j = j + 1;
+                }
+            };
+            let env: Str = th_ff_rev_join(&acc, th_s(","));
+            if th_eq(f[2], th_s("-")) == false {
+                th_ff_set(r, f[0], exts, env, 1, f[2]);
+            } else if is_builtin {
+                th_ff_set(r, f[0], exts, env, 2, f[0]);
+            } else {
+                th_ff_set(r, f[0], exts, env, 0, th_s(""));
+            };
+        };
+        i = i + 1;
+    }
+}
+fn th_ff_reload(r: &ThFfReg) {
+    let i: i64 = 0;
+    while i < len(r.alive) as i64 {
+        r.alive[i as u64] = 0;
+        i = i + 1;
+    }
+    i = 0;
+    while i < len(r.cache_alive) as i64 {
+        r.cache_alive[i as u64] = 0;
+        i = i + 1;
+    }
+    th_ff_apply_configured(r);
+    i = 0;
+    while i < len(r.transforms) as i64 {
+        th_ff_apply_transform(r, r.transforms[i as u64]);
+        i = i + 1;
+    }
+}
+fn th_ff_command(h: &ThFfHost, r: &ThFfReg, slot: i64) -> Str {
+    let i: i64 = 0;
+    while i < len(r.cache_ids) as i64 {
+        if r.cache_alive[i as u64] == 1
+            && r.cache_ids[i as u64] == r.ids[slot as u64] {
+            return r.cache_cmds[i as u64];
+        };
+        i = i + 1;
+    }
+    let cmd: Str = th_s("-");
+    if r.ekinds[slot as u64] == 1 {
+        cmd = r.edata[slot as u64];
+    } else if r.ekinds[slot as u64] == 2 {
+        cmd = th_ff_probe(h, r.edata[slot as u64]);
+    };
+    if th_eq(cmd, th_s("-")) == false {
+        th_push_i64(&r.cache_ids, r.ids[slot as u64]);
+        th_push_str(&r.cache_cmds, cmd);
+        th_push_i64(&r.cache_alive, 1);
+    };
+    return cmd;
+}
+fn th_ff_cmd_render(cmd: Str) -> Str {
+    if th_eq(cmd, th_s("-")) { return th_s("-"); };
+    let args: Vec<Str> = th_ff_split(cmd, 44);
+    return th_fz_join(&args, th_s(" "));
+}
+fn th_ff_list(h: &ThFfHost, r: &ThFfReg) -> Str {
+    let out: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(r.names) as i64 {
+        if r.alive[i as u64] == 1 {
+            let cmd: Str = th_ff_command(h, r, i);
+            th_push_str(&out, th_cat(r.names[i as u64],
+                th_cat(th_s("["),
+                    th_cat(r.exts[i as u64],
+                        th_cat(th_s("]("),
+                            th_cat(r.envs[i as u64],
+                                th_cat(th_s(")="),
+                                    th_ff_cmd_render(
+                                        cmd))))))));
+        };
+        i = i + 1;
+    }
+    return th_fz_join(&out, th_s(";"));
+}
+fn th_ff_file(h: &ThFfHost, r: &ThFfReg, filepath: Str,
+              local: bool) -> Str {
+    let from: i64 = len(r.logs) as i64;
+    let result: bool = false;
+    if local {
+        let ext: Str = th_ff_extension(filepath);
+        let i: i64 = 0;
+        while i < len(r.names) as i64 && result == false {
+            if r.alive[i as u64] == 1
+                && th_ff_csv_has(r.exts[i as u64], ext) {
+                let cmd: Str = th_ff_command(h, r, i);
+                if th_eq(cmd, th_s("-")) == false {
+                    let args: Vec<Str> =
+                        th_ff_split(cmd, 44);
+                    let mapped: Vec<Str> = Vec::new();
+                    let j: i64 = 0;
+                    while j < len(args) as i64 {
+                        th_push_str(&mapped,
+                            th_ff_replace_first(
+                                args[j as u64],
+                                th_s("$FILE"), filepath));
+                        j = j + 1;
+                    }
+                    let rendered: Str =
+                        th_fz_join(&mapped, th_s(" "));
+                    th_push_str(&r.logs, th_cat(
+                        th_s("formatting file "),
+                        th_cat(filepath,
+                            th_cat(th_s(": "), rendered))));
+                    if len(mapped) as i64 == 0 {
+                        th_push_str(&r.logs, th_cat(
+                            th_s("failed to format file "),
+                            th_cat(filepath,
+                                th_cat(th_s(": "),
+                                       rendered))));
+                    } else {
+                        let out: Str =
+                            th_ff_cmd(h, mapped[0], false);
+                        if th_eq(th_ff_cmd_kind(out),
+                                 th_s("x")) {
+                            th_push_str(&r.logs, th_cat(
+                                th_s("failed to format file "),
+                                th_cat(filepath,
+                                    th_cat(th_s(": "),
+                                           rendered))));
+                        } else if th_eq(th_ff_cmd_kind(out),
+                                        th_s("e")) {
+                            if th_ff_cmd_code(out) == 0 {
+                                result = true;
+                            } else {
+                                th_push_str(&r.logs, th_cat(
+                                    th_s("formatter exited unsuccessfully "),
+                                    th_cat(filepath,
+                                        th_cat(th_s(": "),
+                                            th_cat(rendered,
+                                                th_cat(
+                                                    th_s(" ("),
+                                                    th_cat(
+                                                        th_ff_itoa(
+                                                            th_ff_cmd_code(out)),
+                                                        th_s(")"))))))));
+                            };
+                        };
+                    };
+                };
+            };
+            i = i + 1;
+        }
+    };
+    let logs: Vec<Str> = Vec::new();
+    let k: i64 = from;
+    while k < len(r.logs) as i64 {
+        th_push_str(&logs, r.logs[k as u64]);
+        k = k + 1;
+    }
+    return th_cat(th_ff_tf(result),
+        th_cat(th_s("["),
+            th_cat(th_fz_join(&logs, th_s(">")),
+                   th_s("]"))));
+}
+fn th_ff_scenario(spec: Str) -> Str {
+    let sec: Vec<Str> = th_fz_split_char(spec, 126);
+    let h: ThFfHost = th_ff_host_new(sec[0], sec[1]);
+    let files: Vec<Str> = th_ff_split(sec[2], 59);
+    let i: i64 = 0;
+    while i < len(files) as i64 {
+        th_push_str(&h.fpaths, th_ff_kv_key(files[i as u64]));
+        th_push_str(&h.fcontents,
+                    th_ff_kv_val(files[i as u64]));
+        i = i + 1;
+    }
+    let cmds: Vec<Str> = th_ff_split(sec[3], 59);
+    i = 0;
+    while i < len(cmds) as i64 {
+        let f: Vec<Str> = th_fz_split_char(cmds[i as u64], 94);
+        th_push_str(&h.cprogs, f[0]);
+        th_push_str(&h.ckinds, f[1]);
+        th_push_i64(&h.ccodes, th_ff_atoi(f[2]));
+        th_push_str(&h.coutputs, f[3]);
+        i = i + 1;
+    }
+    let r: ThFfReg = th_ff_reg_new(sec[4]);
+    th_ff_reload(&r);
+    let out: Vec<Str> = Vec::new();
+    let ops: Vec<Str> = th_ff_split(sec[5], 59);
+    i = 0;
+    while i < len(ops) as i64 {
+        let f: Vec<Str> = th_fz_split_char(ops[i as u64], 94);
+        if th_eq(f[0], th_s("list")) {
+            th_push_str(&out, th_ff_list(&h, &r));
+        } else if th_eq(f[0], th_s("counts")) {
+            th_push_str(&out, th_cat(
+                th_ff_itoa(h.counts[0]),
+                th_cat(th_s(","),
+                    th_cat(th_ff_itoa(h.counts[1]),
+                        th_cat(th_s(","),
+                            th_cat(th_ff_itoa(h.counts[2]),
+                                th_cat(th_s(","),
+                                    th_ff_itoa(
+                                        h.counts[3]))))))));
+        } else if th_eq(f[0], th_s("file")) {
+            th_push_str(&out, th_ff_file(&h, &r, f[1],
+                th_eq(f[2], th_s("1"))));
+        } else if th_eq(f[0], th_s("tset"))
+            || th_eq(f[0], th_s("tremove")) {
+            th_push_str(&r.transforms, ops[i as u64]);
+            th_ff_apply_transform(&r, ops[i as u64]);
+            th_push_str(&out, th_s("ok"));
+        } else if th_eq(f[0], th_s("reload")) {
+            th_ff_reload(&r);
+            th_push_str(&out, th_s("ok"));
+        } else if th_eq(f[0], th_s("config")) {
+            r.configured = f[1];
+            th_ff_reload(&r);
+            th_push_str(&out, th_s("ok"));
+        } else if th_eq(f[0], th_s("cmd")) {
+            let found: Str = th_s("missing");
+            let j: i64 = 0;
+            while j < len(r.names) as i64 {
+                if r.alive[j as u64] == 1
+                    && th_eq(r.names[j as u64], f[1]) {
+                    found = th_ff_cmd_render(
+                        th_ff_command(&h, &r, j));
+                };
+                j = j + 1;
+            }
+            th_push_str(&out, found);
+        };
+        i = i + 1;
+    }
+    return th_fz_join(&out, th_s(" # "));
+}
+
+fn th_ff_find_up_direct(start: Str, stop: Str, target: Str,
+                        files: Str) -> Str {
+    let h: ThFfHost = th_ff_host_new(th_s(""), th_s(""));
+    let parts: Vec<Str> = th_ff_split(files, 59);
+    let i: i64 = 0;
+    while i < len(parts) as i64 {
+        th_push_str(&h.fpaths, parts[i as u64]);
+        th_push_str(&h.fcontents, th_s(""));
+        i = i + 1;
+    }
+    let found: Vec<Str> = th_ff_find_up(&h, start, stop, target);
+    return th_fz_join(&found, th_s(","));
+}
+fn th_ff_npm_pick(h: &ThFfHost, package: Str, directory: Str,
+                  bin_csv: Str) -> Str {
+    let bin_dir: Str = th_cat(directory,
+                               th_s("/node_modules/.bin"));
+    let files: Vec<Str> = th_ff_split(bin_csv, 44);
+    if len(files) as i64 == 0 { return th_s("-"); };
+    if len(files) as i64 == 1 {
+        return th_ff_join_path(bin_dir, files[0]);
+    };
+    let manifest: Str = th_cat(directory,
+        th_cat(th_s("/node_modules/"),
+            th_cat(package, th_s("/package.json"))));
+    let unscoped: Str = package;
+    if package.len > 0 && str_byte(package, 0) == 64 {
+        let slash: i64 = th_ff_index(package, th_s("/"), 0);
+        if slash >= 0 {
+            unscoped = str_sub(package, (slash + 1) as u64,
+                (package.len as i64 - slash - 1) as u64);
+        };
+    };
+    if th_ff_file_has(h, manifest) {
+        let content: Str = th_ff_file_content(h, manifest);
+        if th_ff_json_valid(content) {
+            let bin: Str = th_ff_json_field(content, th_s("bin"));
+            if str_byte(bin, 0) == 49 {
+                let raw: Str = str_sub(bin, 1, bin.len - 1);
+                let p: ThFfJson = th_ff_jnew(raw);
+                th_ff_jws(&p);
+                let c: i64 = th_ff_jpeek(&p);
+                if c == 34 {
+                    return th_ff_join_path(bin_dir, unscoped);
+                };
+                if c == 123 {
+                    let keys: Vec<Str> = th_ff_json_keys(raw);
+                    if len(keys) as i64 == 0 {
+                        return th_s("-");
+                    };
+                    let j: i64 = 0;
+                    while j < len(keys) as i64 {
+                        if th_eq(keys[j as u64], unscoped) {
+                            return th_ff_join_path(
+                                bin_dir, unscoped);
+                        };
+                        j = j + 1;
+                    }
+                    return th_ff_join_path(bin_dir, keys[0]);
+                };
+            };
+        };
+    };
+    return th_ff_join_path(bin_dir, files[0]);
+}
+fn th_ff_npm_pick_direct(package: Str, bin_csv: Str,
+                         manifest: Str) -> Str {
+    let h: ThFfHost = th_ff_host_new(th_s(""), th_s(""));
+    if th_eq(manifest, th_s("-")) == false {
+        th_push_str(&h.fpaths, th_cat(
+            th_s("/tmp/th50/npmcase/node_modules/"),
+            th_cat(package, th_s("/package.json"))));
+        th_push_str(&h.fcontents, manifest);
+    };
+    return th_ff_npm_pick(&h, package,
+                          th_s("/tmp/th50/npmcase"), bin_csv);
+}
+fn th_ff_int_opt(s: Str) -> Str {
+    if s.len == 0 { return th_s("-"); };
+    let i: u64 = 0;
+    if str_byte(s, 0) == 43 || str_byte(s, 0) == 45 { i = 1; };
+    if i >= s.len { return th_s("-"); };
+    let digits: i64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c >= 48 && c <= 57 {
+            digits = digits + 1;
+        } else if c != 95 {
+            return th_s("-");
+        };
+        i = i + 1;
+    }
+    if digits == 0 { return th_s("-"); };
+    let cleaned: Vec<u8> = Vec::new();
+    i = 0;
+    while i < s.len {
+        if str_byte(s, i) != 95 {
+            th_push_u8(&cleaned, str_byte(s, i) as u8);
+        };
+        i = i + 1;
+    }
+    return th_ff_itoa(th_ff_atoi(str_from_vec(cleaned)));
+}
+fn th_ff_npm_which_direct(package: Str, generations: Str,
+                          bin_csv: Str, manifest: Str,
+                          which_csv: Str) -> Str {
+    let root: Str = th_cat(th_s("/tmp/th50/cache/npm/"),
+        th_cat(package, th_s("@latest")));
+    let gens: Vec<Str> = th_ff_split(generations, 44);
+    let best: i64 = 0;
+    let has: bool = false;
+    let i: i64 = 0;
+    while i < len(gens) as i64 {
+        let v: Str = th_ff_int_opt(gens[i as u64]);
+        if th_eq(v, th_s("-")) == false {
+            let n: i64 = th_ff_atoi(v);
+            if has == false || n > best {
+                best = n;
+                has = true;
+            };
+        };
+        i = i + 1;
+    }
+    if has {
+        let directory: Str = th_ff_join_path(
+            root, th_ff_itoa(best));
+        let h: ThFfHost = th_ff_host_new(which_csv, th_s(""));
+        if th_eq(manifest, th_s("-")) == false {
+            th_push_str(&h.fpaths, th_cat(directory,
+                th_cat(th_s("/node_modules/"),
+                    th_cat(package,
+                           th_s("/package.json")))));
+            th_push_str(&h.fcontents, manifest);
+        };
+        let picked: Str =
+            th_ff_npm_pick(&h, package, directory, bin_csv);
+        if th_eq(picked, th_s("-")) == false {
+            return picked;
+        };
+    };
+    if th_ff_csv_has(which_csv, th_s("npm")) {
+        return th_s("install");
+    };
+    return th_s("-");
+}
+fn th_ff_cache_key(package: Str) -> Str {
+    return th_cat(package, th_s("@latest"));
+}
+fn th_ff_env_array(base_packed: Str, getenv_packed: Str,
+                   overrides_packed: Str) -> Str {
+    let base: Vec<Str> = Vec::new();
+    let parts: Vec<Str> = th_ff_split(base_packed, 59);
+    let i: i64 = 0;
+    while i < len(parts) as i64 {
+        if th_ff_index(parts[i as u64], th_s("="), 0) >= 0 {
+            th_push_str(&base, parts[i as u64]);
+        };
+        i = i + 1;
+    }
+    let getenvs: Vec<Str> = th_ff_split(getenv_packed, 44);
+    let acc: Vec<Str> = Vec::new();
+    i = 0;
+    while i < len(base) as i64 {
+        th_push_str(&acc, base[i as u64]);
+        i = i + 1;
+    }
+    i = 0;
+    while i < len(base) as i64 {
+        let key: Str = th_ff_kv_key(base[i as u64]);
+        let j: i64 = 0;
+        let found: Str = th_s("");
+        let has: bool = false;
+        while j < len(getenvs) as i64 {
+            if th_eq(th_ff_kv_key(getenvs[j as u64]), key) {
+                found = th_ff_kv_val(getenvs[j as u64]);
+                has = true;
+            };
+            j = j + 1;
+        }
+        if has {
+            let removed: Vec<Str> =
+                th_ff_env_remove(&acc, key);
+            let next: Vec<Str> = th_ff_env_prepend(&removed,
+                th_cat(key, th_cat(th_s("="), found)));
+            acc = next;
+        };
+        i = i + 1;
+    }
+    let overrides: Vec<Str> = th_ff_split(overrides_packed, 44);
+    i = 0;
+    while i < len(overrides) as i64 {
+        let removed: Vec<Str> = th_ff_env_remove(
+            &acc, th_ff_kv_key(overrides[i as u64]));
+        let next: Vec<Str> =
+            th_ff_env_prepend(&removed, overrides[i as u64]);
+        acc = next;
+        i = i + 1;
+    }
+    return th_fz_join(&acc, th_s(";"));
+}
+fn th_ff_which_direct(which_csv: Str, getenv_packed: Str,
+                      bin: Str, cmd: Str) -> Str {
+    let getenvs: Vec<Str> = th_ff_split(getenv_packed, 44);
+    let path_val: Str = th_s("");
+    let path_cap: Str = th_s("");
+    let has_cap: bool = false;
+    let i: i64 = 0;
+    while i < len(getenvs) as i64 {
+        if th_eq(th_ff_kv_key(getenvs[i as u64]),
+                 th_s("PATH")) {
+            path_val = th_ff_kv_val(getenvs[i as u64]);
+        };
+        if th_eq(th_ff_kv_key(getenvs[i as u64]),
+                 th_s("Path")) {
+            path_cap = th_ff_kv_val(getenvs[i as u64]);
+            has_cap = true;
+        };
+        i = i + 1;
+    }
+    let record: Str = th_cat(th_s("PATH="), path_val);
+    if has_cap {
+        record = th_cat(record,
+            th_cat(th_s(",Path="), path_cap));
+    };
+    let result: Str = th_s("-");
+    if th_ff_csv_has(which_csv, cmd) {
+        result = th_cat(th_s("/bin/"), cmd);
+    };
+    return th_cat(record,
+        th_cat(th_s("|bin="),
+            th_cat(bin, th_cat(th_s("|"), result))));
+}
+
+fn th_fs_truthy(value: Str, present: bool) -> bool {
+    if present == false { return false; };
+    return th_eq(value, th_s("1"))
+        || th_eq(th_ff_lower(value), th_s("true"));
+}
+fn th_fs_enabled(env: Str, os: Str, git: bool, home: Str,
+                 directory: Str) -> bool {
+    // env/home: "-" absent, else value
+    let gate: bool = false;
+    if th_eq(env, th_s("-")) {
+        gate = th_eq(os, th_s("Win32")) == false;
+    } else {
+        gate = th_fs_truthy(env, true) == false;
+    };
+    let home_val: Str = th_s("");
+    if th_eq(home, th_s("-")) == false { home_val = home; };
+    return gate && git
+        && th_eq(directory, home_val) == false;
+}
+fn th_fs_directories(files_csv: Str) -> Str {
+    let files: Vec<Str> = th_ff_split(files_csv, 44);
+    let dirs: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(files) as i64 {
+        let parts: Vec<Str> =
+            th_fz_split_char(files[i as u64], 47);
+        let acc: Str = th_s("");
+        let j: i64 = 0;
+        while j + 1 < len(parts) as i64 {
+            acc = th_cat(acc,
+                th_cat(parts[j as u64], th_s("/")));
+            let seen: bool = false;
+            let k: i64 = 0;
+            while k < len(dirs) as i64 {
+                if th_eq(dirs[k as u64], acc) { seen = true; };
+                k = k + 1;
+            }
+            if seen == false { th_push_str(&dirs, acc); };
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return th_fz_join(&dirs, th_s(","));
+}
+fn th_fs_trim(text: Str) -> Str {
+    let a: i64 = 0;
+    while a < text.len as i64
+        && (str_byte(text, a as u64) == 32
+            || str_byte(text, a as u64) == 9) {
+        a = a + 1;
+    }
+    let b: i64 = text.len as i64;
+    while b > 0
+        && (str_byte(text, (b - 1) as u64) == 32
+            || str_byte(text, (b - 1) as u64) == 9) {
+        b = b - 1;
+    }
+    if b <= a { return th_s(""); };
+    return str_sub(text, a as u64, (b - a) as u64);
+}
+fn th_fs_is_upper(c: i64) -> bool {
+    return c >= 65 && c <= 90;
+}
+fn th_fs_is_lower(c: i64) -> bool {
+    return c >= 97 && c <= 122;
+}
+fn th_fs_score(query: Str, path: Str) -> Str {
+    let q: Str = th_ff_lower(query);
+    let p: Str = th_ff_lower(path);
+    let qn: i64 = q.len as i64;
+    let pn: i64 = p.len as i64;
+    let neg: i64 = 0 - 1000000;
+    let dp: Vec<i64> = Vec::new();
+    let total: i64 = (qn + 1) * (pn + 1);
+    let t: i64 = 0;
+    while t < total {
+        th_push_i64(&dp, neg);
+        t = t + 1;
+    }
+    let pi: i64 = 0;
+    while pi <= pn {
+        dp[pi as u64] = 0;
+        pi = pi + 1;
+    }
+    let qi: i64 = 1;
+    while qi <= qn {
+        pi = 1;
+        while pi <= pn {
+            if str_byte(q, (qi - 1) as u64)
+                == str_byte(p, (pi - 1) as u64) {
+                let boundary: bool = pi - 1 == 0;
+                if pi - 1 > 0 {
+                    let prev: i64 =
+                        str_byte(path, (pi - 2) as u64);
+                    if prev == 47 || prev == 46 || prev == 45
+                        || prev == 95 || prev == 32 {
+                        boundary = true;
+                    };
+                    if th_fs_is_lower(prev)
+                        && th_fs_is_upper(
+                            str_byte(path, (pi - 1) as u64)) {
+                        boundary = true;
+                    };
+                };
+                let bonus: i64 = 10;
+                if boundary { bonus = bonus + 18; };
+                if str_byte(query, (qi - 1) as u64)
+                    == str_byte(path, (pi - 1) as u64) {
+                    bonus = bonus + 2;
+                };
+                let from_gap: i64 = neg;
+                if qi == 1 {
+                    let pen: i64 = pi - 1;
+                    if pen > 20 { pen = 20; };
+                    from_gap = bonus - pen;
+                } else {
+                    let best: i64 = neg;
+                    let prev: i64 = qi - 1;
+                    while prev <= pi - 2 {
+                        let cell: i64 = dp[((qi - 1)
+                            * (pn + 1) + prev) as u64];
+                        if cell > neg / 2 {
+                            let pen: i64 = pi - 1 - prev;
+                            if pen > 12 { pen = 12; };
+                            if cell - pen > best {
+                                best = cell - pen;
+                            };
+                        };
+                        prev = prev + 1;
+                    }
+                    if best > neg / 2 {
+                        from_gap = best + bonus;
+                    };
+                };
+                let from_cons: i64 = neg;
+                if qi > 1 {
+                    let cell: i64 = dp[((qi - 1) * (pn + 1)
+                        + pi - 1) as u64];
+                    if cell > neg / 2 {
+                        from_cons = cell + bonus + 14;
+                    };
+                };
+                let cell_best: i64 = from_gap;
+                if from_cons > cell_best {
+                    cell_best = from_cons;
+                };
+                dp[(qi * (pn + 1) + pi) as u64] = cell_best;
+            };
+            pi = pi + 1;
+        }
+        qi = qi + 1;
+    }
+    let best: i64 = neg;
+    pi = qn;
+    while pi <= pn {
+        let cell: i64 = dp[(qn * (pn + 1) + pi) as u64];
+        if cell > best { best = cell; };
+        pi = pi + 1;
+    }
+    if qn > 0 && best <= neg / 2 {
+        // LCS typo tolerance
+        let prev_row: Vec<i64> = Vec::new();
+        let cur_row: Vec<i64> = Vec::new();
+        pi = 0;
+        while pi <= pn {
+            th_push_i64(&prev_row, 0);
+            th_push_i64(&cur_row, 0);
+            pi = pi + 1;
+        }
+        qi = 0;
+        while qi < qn {
+            cur_row[0] = 0;
+            pi = 0;
+            while pi < pn {
+                if str_byte(q, qi as u64)
+                    == str_byte(p, pi as u64) {
+                    cur_row[(pi + 1) as u64] =
+                        prev_row[pi as u64] + 1;
+                } else {
+                    let a: i64 = prev_row[(pi + 1) as u64];
+                    let b: i64 = cur_row[pi as u64];
+                    if a > b {
+                        cur_row[(pi + 1) as u64] = a;
+                    } else {
+                        cur_row[(pi + 1) as u64] = b;
+                    };
+                };
+                pi = pi + 1;
+            }
+            pi = 0;
+            while pi <= pn {
+                prev_row[pi as u64] = cur_row[pi as u64];
+                pi = pi + 1;
+            }
+            qi = qi + 1;
+        }
+        let matched: i64 = prev_row[pn as u64];
+        if qn >= 3 && matched * 2 >= qn {
+            return th_ff_itoa(matched * 2 - 50);
+        };
+        return th_s("-");
+    };
+    let score: i64 = 0;
+    if qn > 0 { score = best; };
+    let slash: i64 = th_ff_last_char(p, 47);
+    let basename: Str = p;
+    if slash >= 0 && slash + 1 < pn {
+        basename = str_sub(p, (slash + 1) as u64,
+                           (pn - slash - 1) as u64);
+    };
+    let dot: i64 = th_ff_last_char(basename, 46);
+    let stem: Str = basename;
+    if dot > 0 {
+        stem = str_sub(basename, 0, dot as u64);
+    };
+    if th_eq(basename, q) || th_eq(stem, q) {
+        score = score + 220;
+    };
+    if basename.len as i64 >= qn
+        && th_eq(str_sub(basename, 0, qn as u64), q) {
+        score = score + 90;
+    };
+    if qn > 0 && th_ff_contains(basename, q) {
+        score = score + 60;
+    };
+    if qn > 0 && th_ff_contains(p, q) {
+        score = score + 25;
+    };
+    let depth: i64 = 0;
+    pi = 0;
+    while pi < pn {
+        if str_byte(p, pi as u64) == 47 {
+            depth = depth + 1;
+        };
+        pi = pi + 1;
+    }
+    let len_pen: i64 = pn / 8;
+    if len_pen > 12 { len_pen = 12; };
+    return th_ff_itoa(score - depth * 4 - len_pen);
+}
+struct ThFsState {
+    paths: Vec<Str>, kinds: Vec<Str>,
+    cache_dirs: Vec<Str>, cache_times: Vec<i64>,
+    cache_files: Vec<Str>, state: Vec<i64>
+}
+fn th_fs_walk(st: &ThFsState, relative: Str, absolute: Str,
+              depth: i64, out: &Vec<Str>) {
+    if depth > 32 || len(out) as i64 >= 100000 { return; };
+    let i: i64 = 0;
+    while i < len(st.paths) as i64 {
+        let entry: Str = st.paths[i as u64];
+        if th_eq(th_ff_dirname(entry), absolute) {
+            let slash: i64 = th_ff_last_char(entry, 47);
+            let name: Str = str_sub(entry,
+                (slash + 1) as u64,
+                (entry.len as i64 - slash - 1) as u64);
+            if th_eq(name, th_s(".git")) == false {
+                let child_rel: Str = name;
+                if relative.len > 0 {
+                    child_rel = th_cat(relative,
+                        th_cat(th_s("/"), name));
+                };
+                if th_eq(st.kinds[i as u64], th_s("d")) {
+                    th_fs_walk(st, child_rel, entry,
+                               depth + 1, out);
+                } else if th_eq(st.kinds[i as u64],
+                                th_s("f")) {
+                    th_push_str(out, child_rel);
+                };
+            };
+        };
+        i = i + 1;
+    }
+}
+fn th_fs_index(st: &ThFsState, directory: Str, time: i64,
+               rg: Str) -> Vec<Str> {
+    let i: i64 = 0;
+    while i < len(st.cache_dirs) as i64 {
+        if th_eq(st.cache_dirs[i as u64], directory)
+            && time - st.cache_times[i as u64] < 10 {
+            return th_ff_split(st.cache_files[i as u64], 59);
+        };
+        i = i + 1;
+    }
+    let files: Vec<Str> = Vec::new();
+    let use_rg: bool = false;
+    if th_eq(rg, th_s("-")) == false {
+        st.state[0] = st.state[0] + 1;
+        if th_eq(rg, th_s("err")) == false {
+            let colon: i64 = th_ff_index(rg, th_s(":"), 0);
+            let code: i64 = th_ff_atoi(
+                str_sub(rg, 0, colon as u64));
+            let lines: Vec<Str> = th_ff_split(
+                str_sub(rg, (colon + 1) as u64,
+                    (rg.len as i64 - colon - 1) as u64), 43);
+            if code == 0 || len(lines) as i64 > 0 {
+                use_rg = true;
+                let j: i64 = 0;
+                while j < len(lines) as i64 {
+                    th_push_str(&files, lines[j as u64]);
+                    j = j + 1;
+                }
+            };
+        };
+    };
+    if use_rg == false {
+        th_fs_walk(st, th_s(""), directory, 0, &files);
+    };
+    let packed: Str = th_fz_join(&files, th_s(";"));
+    let replaced: bool = false;
+    i = 0;
+    while i < len(st.cache_dirs) as i64 {
+        if th_eq(st.cache_dirs[i as u64], directory) {
+            st.cache_times[i as u64] = time;
+            st.cache_files[i as u64] = packed;
+            replaced = true;
+        };
+        i = i + 1;
+    }
+    if replaced == false {
+        th_push_str(&st.cache_dirs, directory);
+        th_push_i64(&st.cache_times, time);
+        th_push_str(&st.cache_files, packed);
+    };
+    return files;
+}
+fn th_fs_depth(path: Str) -> i64 {
+    let n: i64 = 1;
+    let i: u64 = 0;
+    while i < path.len {
+        if str_byte(path, i) == 47 { n = n + 1; };
+        i = i + 1;
+    }
+    return n;
+}
+fn th_fs_find(st: &ThFsState, f: &Vec<Str>) -> Str {
+    // find^dir^query^kind^limit^time^env^os^home^rg
+    let directory: Str = f[1];
+    let query: Str = f[2];
+    let kind: Str = f[3];
+    let limit: i64 = th_ff_atoi(f[4]);
+    let files: Vec<Str> = th_fs_index(
+        st, directory, th_ff_atoi(f[5]), f[9]);
+    let dirs_packed: Str =
+        th_fs_directories(th_fz_join(&files, th_s(",")));
+    let dirs: Vec<Str> = th_ff_split(dirs_packed, 44);
+    let ipaths: Vec<Str> = Vec::new();
+    let ikinds: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    if th_eq(kind, th_s("directory")) == false {
+        while i < len(files) as i64 {
+            th_push_str(&ipaths, files[i as u64]);
+            th_push_str(&ikinds, th_s("file"));
+            i = i + 1;
+        }
+    };
+    if th_eq(kind, th_s("file")) == false {
+        i = 0;
+        while i < len(dirs) as i64 {
+            th_push_str(&ipaths, dirs[i as u64]);
+            th_push_str(&ikinds, th_s("directory"));
+            i = i + 1;
+        }
+    };
+    let git: bool = false;
+    i = 0;
+    while i < len(st.paths) as i64 {
+        if th_eq(st.paths[i as u64],
+                 th_cat(directory, th_s("/.git"))) {
+            git = true;
+        };
+        i = i + 1;
+    }
+    let out_paths: Vec<Str> = Vec::new();
+    let out_kinds: Vec<Str> = Vec::new();
+    if th_fs_enabled(f[6], f[7], git, f[8], directory) {
+        let q: Str = th_fs_trim(query);
+        if q.len == 0 {
+            if th_eq(kind, th_s("file")) == false {
+                th_push_str(&out_paths, th_s("/"));
+                th_push_str(&out_kinds, th_s("directory"));
+            };
+            let order: Vec<i64> = Vec::new();
+            i = 0;
+            while i < len(ipaths) as i64 {
+                th_push_i64(&order, i);
+                i = i + 1;
+            }
+            let a: i64 = 1;
+            while a < len(order) as i64 {
+                let key: i64 = order[a as u64];
+                let b: i64 = a;
+                let shifting: bool = true;
+                while b > 0 && shifting {
+                    let prev: i64 = order[(b - 1) as u64];
+                    let cmp: i64 = 0;
+                    let da: i64 = th_fs_depth(
+                        ipaths[prev as u64]);
+                    let db: i64 = th_fs_depth(
+                        ipaths[key as u64]);
+                    if da != db {
+                        cmp = da - db;
+                    } else if ipaths[prev as u64].len
+                        != ipaths[key as u64].len {
+                        if ipaths[prev as u64].len
+                            > ipaths[key as u64].len {
+                            cmp = 1;
+                        } else {
+                            cmp = 0 - 1;
+                        };
+                    } else {
+                        cmp = th_str_cmp(ipaths[prev as u64],
+                                         ipaths[key as u64]);
+                    };
+                    if cmp > 0 {
+                        order[b as u64] = prev;
+                        b = b - 1;
+                    } else {
+                        shifting = false;
+                    };
+                }
+                order[b as u64] = key;
+                a = a + 1;
+            }
+            i = 0;
+            while i < len(order) as i64 {
+                th_push_str(&out_paths,
+                    ipaths[order[i as u64] as u64]);
+                th_push_str(&out_kinds,
+                    ikinds[order[i as u64] as u64]);
+                i = i + 1;
+            }
+        } else {
+            let scores: Vec<i64> = Vec::new();
+            let order: Vec<i64> = Vec::new();
+            i = 0;
+            while i < len(ipaths) as i64 {
+                let s: Str = th_fs_score(
+                    q, ipaths[i as u64]);
+                if th_eq(s, th_s("-")) == false {
+                    th_push_i64(&order, i);
+                    th_push_i64(&scores, th_ff_atoi(s));
+                };
+                i = i + 1;
+            }
+            let a: i64 = 1;
+            while a < len(order) as i64 {
+                let key: i64 = order[a as u64];
+                let key_score: i64 = scores[a as u64];
+                let b: i64 = a;
+                let shifting: bool = true;
+                while b > 0 && shifting {
+                    let prev: i64 = order[(b - 1) as u64];
+                    let prev_score: i64 =
+                        scores[(b - 1) as u64];
+                    let cmp: i64 = 0;
+                    if prev_score != key_score {
+                        cmp = key_score - prev_score;
+                    } else if ipaths[prev as u64].len
+                        != ipaths[key as u64].len {
+                        if ipaths[prev as u64].len
+                            > ipaths[key as u64].len {
+                            cmp = 1;
+                        } else {
+                            cmp = 0 - 1;
+                        };
+                    } else {
+                        cmp = th_str_cmp(ipaths[prev as u64],
+                                         ipaths[key as u64]);
+                    };
+                    if cmp > 0 {
+                        order[b as u64] = prev;
+                        scores[b as u64] = prev_score;
+                        b = b - 1;
+                    } else {
+                        shifting = false;
+                    };
+                }
+                order[b as u64] = key;
+                scores[b as u64] = key_score;
+                a = a + 1;
+            }
+            i = 0;
+            while i < len(order) as i64 {
+                th_push_str(&out_paths,
+                    ipaths[order[i as u64] as u64]);
+                th_push_str(&out_kinds,
+                    ikinds[order[i as u64] as u64]);
+                i = i + 1;
+            }
+        };
+    } else if query.len > 0 && len(ipaths) as i64 > 0 {
+        let packed: Str = th_fz_join(&ipaths, th_s("\n"));
+        let res: Str = th_fz_go(query, packed, th_s("0"),
+                                limit, 0);
+        let bar: i64 = th_ff_index(res, th_s("|"), 0);
+        let idx_csv: Str = str_sub(res, 0, bar as u64);
+        let idxs: Vec<Str> = th_ff_split(idx_csv, 44);
+        i = 0;
+        while i < len(idxs) as i64 {
+            let at: i64 = th_ff_atoi(idxs[i as u64]);
+            th_push_str(&out_paths, ipaths[at as u64]);
+            th_push_str(&out_kinds, ikinds[at as u64]);
+            i = i + 1;
+        }
+        // ripgrep layer already applied limit in th_fz_go
+        let rendered: Vec<Str> = Vec::new();
+        i = 0;
+        while i < len(out_paths) as i64 {
+            th_push_str(&rendered, th_cat(
+                out_paths[i as u64],
+                th_cat(th_s(":"), out_kinds[i as u64])));
+            i = i + 1;
+        }
+        return th_cat(th_fz_join(&rendered, th_s(",")),
+            th_cat(th_s("|rg="), th_ff_itoa(st.state[0])));
+    };
+    let rendered: Vec<Str> = Vec::new();
+    i = 0;
+    while i < len(out_paths) as i64 && i < limit {
+        th_push_str(&rendered, th_cat(out_paths[i as u64],
+            th_cat(th_s(":"), out_kinds[i as u64])));
+        i = i + 1;
+    }
+    return th_cat(th_fz_join(&rendered, th_s(",")),
+        th_cat(th_s("|rg="), th_ff_itoa(st.state[0])));
+}
+fn th_fs_scenario(spec: Str) -> Str {
+    let sec: Vec<Str> = th_fz_split_char(spec, 126);
+    let st: ThFsState = ThFsState {
+        paths: Vec::new(), kinds: Vec::new(),
+        cache_dirs: Vec::new(), cache_times: Vec::new(),
+        cache_files: Vec::new(), state: Vec::new() };
+    th_push_i64(&st.state, 0);
+    let entries: Vec<Str> = th_ff_split(sec[0], 59);
+    let i: i64 = 0;
+    while i < len(entries) as i64 {
+        let f: Vec<Str> = th_fz_split_char(entries[i as u64], 94);
+        th_push_str(&st.paths, f[0]);
+        th_push_str(&st.kinds, f[1]);
+        i = i + 1;
+    }
+    let out: Vec<Str> = Vec::new();
+    let ops: Vec<Str> = th_ff_split(sec[1], 59);
+    i = 0;
+    while i < len(ops) as i64 {
+        let f: Vec<Str> = th_fz_split_char(ops[i as u64], 94);
+        th_push_str(&out, th_fs_find(&st, &f));
+        i = i + 1;
+    }
+    return th_fz_join(&out, th_s(" # "));
+}

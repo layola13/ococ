@@ -23335,3 +23335,2304 @@ let () =
   line "cs.s19" (cs_scenario "A:long-command-name:desc:1:e;L;G:long-command-name");
   line "cs.s20" (cs_scenario "A:a:-:1:-;E:a:s:p:-:now;L");
   line "cs.s21" (cs_scenario "A:a:da:0:-;D:b:db:0:-:c:dc:0:-;L;D:b:db2:1:bb:a:da2:1:aa;L;E:a:s:p:-:n;E:b:s:p:-:n;E:c:s:p:-:n");
+;;
+
+module Formatter50 = struct
+  let fmt50_which_set = ref []
+  let fmt50_npm_set = ref []
+  let fmt50_cmds = ref []
+  let fmt50_counts = ref (0, 0, 0, 0)
+  let fmt50_readdir = ref []
+  let fmt50_env = ref []
+  let fmt50_which_record = ref ""
+  let fmt50_bump idx =
+    let (a, b, c, d) = !fmt50_counts in
+    fmt50_counts :=
+      (match idx with
+       | 0 -> (a + 1, b, c, d)
+       | 1 -> (a, b + 1, c, d)
+       | 2 -> (a, b, c + 1, d)
+       | _ -> (a, b, c, d + 1))
+  module Json50 = struct
+(* JSON / JSONC values, mirroring how opencode parses configuration:
+   core/src/config.ts uses jsonc-parser with allowTrailingComma, so
+   comments and trailing commas are accepted in opencode.json and
+   opencode.jsonc alike. Numbers keep their source text so printing
+   round-trips exactly. *)
+
+type t =
+  | Null
+  | Bool of bool
+  | Number of string
+  | String of string
+  | Array of t list
+  | Object of (string * t) list
+
+type error = { message : string; offset : int; line : int; column : int }
+
+let error_to_string e =
+  Printf.sprintf "%s at line %d column %d" e.message e.line e.column
+
+(* Bun JSON.parse SyntaxError wording (the original runtime):
+   "SyntaxError: JSON Parse error: <detail>". Detail classes
+   verified against Bun 1.4.4 for the common malformations. *)
+let syntax_error_string text (e : error) =
+  let trimmed = String.trim text in
+  let detail =
+    if trimmed = "" then "Unexpected EOF"
+    else if
+      (* unterminated string: odd unescaped quotes *)
+      let quotes = ref 0 in
+      String.iteri
+        (fun i c ->
+          if c = '"' && (i = 0 || text.[i - 1] <> '\\') then incr quotes)
+        text;
+      !quotes mod 2 = 1
+    then "Unterminated string"
+    else if e.offset >= String.length text then "Unexpected EOF"
+    else
+      let c = text.[e.offset] in
+      match c with
+      | '}' | ']' | ':' | ',' ->
+          if
+            c = '}' && e.offset > 0
+            && (let j = ref (e.offset - 1) in
+                while !j >= 0 && (text.[!j] = ' ' || text.[!j] = '\n'
+                                  || text.[!j] = '\t' || text.[!j] = '\r')
+                do decr j done;
+                !j >= 0 && text.[!j] = ',')
+          then "Property name must be a string literal"
+          else Printf.sprintf "Unexpected token '%c'" c
+      | _ ->
+          if
+            trimmed.[0] = '{'
+            && not (String.contains trimmed ':')
+          then "Expected '}'"
+          else if
+            (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+          then
+            let j = ref e.offset in
+            while
+              !j < String.length text
+              && ((text.[!j] >= 'a' && text.[!j] <= 'z')
+                  || (text.[!j] >= 'A' && text.[!j] <= 'Z'))
+            do incr j done;
+            Printf.sprintf "Unexpected identifier %S"
+              (String.sub text e.offset (!j - e.offset))
+          else Printf.sprintf "Unexpected token '%c'" c
+  in
+  "SyntaxError: JSON Parse error: " ^ detail
+
+let find key = function
+  | Object fields ->
+      List.find_map
+        (fun (k, v) -> if String.equal k key then Some v else None)
+        fields
+  | _ -> None
+
+let as_string = function String s -> Some s | _ -> None
+let as_bool = function Bool b -> Some b | _ -> None
+let as_array = function Array items -> Some items | _ -> None
+let as_object = function Object fields -> Some fields | _ -> None
+
+let as_float = function
+  | Number raw -> float_of_string_opt raw
+  | _ -> None
+
+let as_int value =
+  match as_float value with
+  | Some f when Float.is_integer f && abs_float f < 9.007199254740992e15 ->
+      Some (int_of_float f)
+  | _ -> None
+
+let rec equal a b =
+  match (a, b) with
+  | Null, Null -> true
+  | Bool x, Bool y -> x = y
+  | Number x, Number y -> (
+      match (float_of_string_opt x, float_of_string_opt y) with
+      | Some fx, Some fy -> fx = fy
+      | _ -> x = y)
+  | String x, String y -> x = y
+  | Array xs, Array ys ->
+      List.length xs = List.length ys && List.for_all2 equal xs ys
+  | Object xs, Object ys ->
+      List.length xs = List.length ys
+      && List.for_all
+           (fun (key, value) ->
+             match find key (Object ys) with
+             | Some other -> equal value other
+             | None -> false)
+           xs
+  | _ -> false
+
+(* --- printing --- *)
+
+let escape_into buf s =
+  Buffer.add_char buf '"';
+  String.iter
+    (fun c ->
+      match c with
+      | '"' -> Buffer.add_string buf "\\\""
+      | '\\' -> Buffer.add_string buf "\\\\"
+      | '\n' -> Buffer.add_string buf "\\n"
+      | '\r' -> Buffer.add_string buf "\\r"
+      | '\t' -> Buffer.add_string buf "\\t"
+      | '\b' -> Buffer.add_string buf "\\b"
+      | '\012' -> Buffer.add_string buf "\\f"
+      | c when Char.code c < 0x20 ->
+          Buffer.add_string buf (Printf.sprintf "\\u%04x" (Char.code c))
+      | c -> Buffer.add_char buf c)
+    s;
+  Buffer.add_char buf '"'
+
+let to_string value =
+  let buf = Buffer.create 256 in
+  let rec go = function
+    | Null -> Buffer.add_string buf "null"
+    | Bool true -> Buffer.add_string buf "true"
+    | Bool false -> Buffer.add_string buf "false"
+    | Number raw -> Buffer.add_string buf raw
+    | String s -> escape_into buf s
+    | Array items ->
+        Buffer.add_char buf '[';
+        List.iteri
+          (fun i item ->
+            if i > 0 then Buffer.add_char buf ',';
+            go item)
+          items;
+        Buffer.add_char buf ']'
+    | Object fields ->
+        Buffer.add_char buf '{';
+        List.iteri
+          (fun i (key, item) ->
+            if i > 0 then Buffer.add_char buf ',';
+            escape_into buf key;
+            Buffer.add_char buf ':';
+            go item)
+          fields;
+        Buffer.add_char buf '}'
+  in
+  go value;
+  Buffer.contents buf
+
+let to_string_pretty value =
+  let buf = Buffer.create 256 in
+  let rec go indent = function
+    | Array [] -> Buffer.add_string buf "[]"
+    | Object [] -> Buffer.add_string buf "{}"
+    | Array items ->
+        Buffer.add_string buf "[\n";
+        List.iteri
+          (fun i item ->
+            Buffer.add_string buf (String.make (indent + 2) ' ');
+            go (indent + 2) item;
+            if i < List.length items - 1 then Buffer.add_char buf ',';
+            Buffer.add_char buf '\n')
+          items;
+        Buffer.add_string buf (String.make indent ' ');
+        Buffer.add_char buf ']'
+    | Object fields ->
+        Buffer.add_string buf "{\n";
+        List.iteri
+          (fun i (key, item) ->
+            Buffer.add_string buf (String.make (indent + 2) ' ');
+            escape_into buf key;
+            Buffer.add_string buf ": ";
+            go (indent + 2) item;
+            if i < List.length fields - 1 then Buffer.add_char buf ',';
+            Buffer.add_char buf '\n')
+          fields;
+        Buffer.add_string buf (String.make indent ' ');
+        Buffer.add_char buf '}'
+    | scalar -> Buffer.add_string buf (to_string scalar)
+  in
+  go 0 value;
+  Buffer.contents buf
+
+(* --- parsing (JSONC: comments and trailing commas allowed) --- *)
+
+exception Parse_error of error
+
+let parse input =
+  let len = String.length input in
+  let pos = ref 0 in
+  let fail_at offset message =
+    let line = ref 1 and line_start = ref 0 in
+    for i = 0 to min offset len - 1 do
+      if input.[i] = '\n' then begin
+        incr line;
+        line_start := i + 1
+      end
+    done;
+    raise
+      (Parse_error
+         { message; offset; line = !line; column = offset - !line_start + 1 })
+  in
+  let fail message = fail_at !pos message in
+  (* Allocation-free peek: [Some c] per character allocated a
+     block on every step of the catalog decode. *)
+  let at_end () = !pos >= len in
+  let peek_is c = !pos < len && input.[!pos] = c in
+  let rec skip_space_and_comments () =
+    (* A leading UTF-8 BOM is accepted by jsonc-parser/Bun. *)
+    if
+      !pos = 0 && len >= 3 && input.[0] = '\xef' && input.[1] = '\xbb'
+      && input.[2] = '\xbf'
+    then begin
+      pos := 3;
+      skip_space_and_comments ()
+    end
+    else if peek_is ' ' || peek_is '\t' || peek_is '\n' || peek_is '\r'
+    then begin
+      incr pos;
+      skip_space_and_comments ()
+    end
+    else if peek_is '/' && !pos + 1 < len && input.[!pos + 1] = '/' then begin
+      while !pos < len && input.[!pos] <> '\n' do
+        incr pos
+      done;
+      skip_space_and_comments ()
+    end
+    else if peek_is '/' && !pos + 1 < len && input.[!pos + 1] = '*' then begin
+      let start = !pos in
+      pos := !pos + 2;
+      let rec scan () =
+        if !pos + 1 >= len then fail_at start "Unterminated comment"
+        else if input.[!pos] = '*' && input.[!pos + 1] = '/' then
+          pos := !pos + 2
+        else begin
+          incr pos;
+          scan ()
+        end
+      in
+      scan ();
+      skip_space_and_comments ()
+    end
+  in
+  let expect_char c =
+    if peek_is c then incr pos
+    else fail (Printf.sprintf "Expected '%c'" c)
+  in
+  let utf8_encode buf code =
+    if code < 0x80 then Buffer.add_char buf (Char.chr code)
+    else if code < 0x800 then begin
+      Buffer.add_char buf (Char.chr (0xC0 lor (code lsr 6)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else if code < 0x10000 then begin
+      Buffer.add_char buf (Char.chr (0xE0 lor (code lsr 12)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else begin
+      Buffer.add_char buf (Char.chr (0xF0 lor (code lsr 18)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 12) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+  in
+  let parse_hex4 () =
+    if !pos + 4 > len then fail "Invalid unicode escape";
+    let value = ref 0 in
+    for i = 0 to 3 do
+      let c = input.[!pos + i] in
+      let digit =
+        match c with
+        | '0' .. '9' -> Char.code c - Char.code '0'
+        | 'a' .. 'f' -> Char.code c - Char.code 'a' + 10
+        | 'A' .. 'F' -> Char.code c - Char.code 'A' + 10
+        | _ -> fail "Invalid unicode escape"
+      in
+      value := (!value * 16) + digit
+    done;
+    pos := !pos + 4;
+    !value
+  in
+  let parse_string () =
+    expect_char '"';
+    let buf = Buffer.create 64 in
+    let rec loop () =
+      (* Copy the plain run in one substring instead of a
+         peek/alloc/add_char per character. *)
+      let start = !pos in
+      while
+        !pos < len
+        &&
+        let c = input.[!pos] in
+        c <> '"' && c <> '\\' && Char.code c >= 0x20
+      do
+        incr pos
+      done;
+      if !pos > start then
+        Buffer.add_substring buf input start (!pos - start);
+      if at_end () then fail "Unterminated string"
+      else
+        match input.[!pos] with
+        | '"' ->
+            incr pos;
+            Buffer.contents buf
+        | '\\' -> (
+            incr pos;
+            if at_end () then fail "Unterminated string"
+            else
+              let esc = input.[!pos] in
+              incr pos;
+              (match esc with
+               | '"' -> Buffer.add_char buf '"'
+               | '\\' -> Buffer.add_char buf '\\'
+               | '/' -> Buffer.add_char buf '/'
+               | 'b' -> Buffer.add_char buf '\b'
+               | 'f' -> Buffer.add_char buf '\012'
+               | 'n' -> Buffer.add_char buf '\n'
+               | 'r' -> Buffer.add_char buf '\r'
+               | 't' -> Buffer.add_char buf '\t'
+               | 'u' ->
+                   let code = parse_hex4 () in
+                   if code >= 0xD800 && code <= 0xDBFF then begin
+                     if
+                       !pos + 1 < len
+                       && input.[!pos] = '\\'
+                       && input.[!pos + 1] = 'u'
+                     then begin
+                       pos := !pos + 2;
+                       let low = parse_hex4 () in
+                       if low >= 0xDC00 && low <= 0xDFFF then
+                         utf8_encode buf
+                           (0x10000 + ((code - 0xD800) lsl 10) + (low - 0xDC00))
+                       else utf8_encode buf 0xFFFD
+                     end
+                     else utf8_encode buf 0xFFFD
+                   end
+                   else if code >= 0xDC00 && code <= 0xDFFF then
+                     utf8_encode buf 0xFFFD
+                   else utf8_encode buf code
+               | _ -> fail "Invalid escape sequence");
+              loop ())
+        | _ -> fail "Control character in string"
+    in
+    loop ()
+  in
+  let parse_number () =
+    let start = !pos in
+    let digit_at i = i < len && input.[i] >= '0' && input.[i] <= '9' in
+    if peek_is '-' then incr pos;
+    (if at_end () then fail_at start "Invalid number"
+     else
+       match input.[!pos] with
+       | '0' -> incr pos
+       | '1' .. '9' ->
+         while digit_at !pos do
+           incr pos
+         done
+     | _ -> fail_at start "Invalid number");
+    if peek_is '.' then begin
+      incr pos;
+      if not (digit_at !pos) then fail "Invalid number";
+      while digit_at !pos do
+        incr pos
+      done
+    end;
+    (match if at_end () then '\000' else input.[!pos] with
+     | 'e' | 'E' ->
+         incr pos;
+         (if peek_is '+' || peek_is '-' then incr pos);
+         if not (digit_at !pos) then fail "Invalid number";
+         while digit_at !pos do
+           incr pos
+         done
+     | _ -> ());
+    Number (String.sub input start (!pos - start))
+  in
+  let parse_literal word value =
+    let start = !pos in
+    if !pos + String.length word <= len
+       && String.sub input !pos (String.length word) = word
+    then begin
+      pos := !pos + String.length word;
+      value
+    end
+    else fail_at start ("Expected " ^ word)
+  in
+  (* JS object semantics: a duplicate key keeps its first
+     position and takes the last value. *)
+  let dedup_fields fields =
+    let count = List.length fields in
+    if count < 2 then fields
+    else if count <= 32 then begin
+      let rec has_dup = function
+        | [] -> false
+        | (key, _) :: rest ->
+            List.exists (fun (k, _) -> String.equal k key) rest || has_dup rest
+      in
+      if not (has_dup fields) then fields
+      else
+        List.fold_left
+          (fun acc (key, value) ->
+            if List.exists (fun (k, _) -> String.equal k key) acc then
+              List.map
+                (fun (k, v) -> if String.equal k key then (k, value) else (k, v))
+                acc
+            else acc @ [ (key, value) ])
+          [] fields
+    end
+    else begin
+      let seen = Hashtbl.create 64 in
+      let order = ref [] in
+      List.iter
+        (fun (key, value) ->
+          if not (Hashtbl.mem seen key) then order := key :: !order;
+          Hashtbl.replace seen key value)
+        fields;
+      List.rev_map (fun key -> (key, Hashtbl.find seen key)) !order
+    end
+  in
+  (* Cooperative yield on large inputs: the catalog decode runs
+     on a background thread, but OCaml systhreads share one
+     runtime lock, so an 800ms multi-MB parse starves the TUI
+     draw/input thread for its whole duration (draw measured at
+     100-200ms/frame during startup catalog decode). Yielding
+     every few thousand values lets frames interleave; small
+     inputs never yield. *)
+  let values = ref 0 in
+  (* Depth cap (audit V3): unbounded nesting overflowed the
+     stack (segfault) on hostile config/provider JSON. *)
+  let max_depth = 512 in
+  let rec parse_value depth =
+    if depth > max_depth then fail "Maximum JSON nesting depth exceeded";
+    if len > 262_144 then begin
+      incr values;
+      if !values land 0xFFF = 0 then Thread.yield ()
+    end;
+    skip_space_and_comments ();
+    if at_end () then fail "Unexpected end of input"
+    else
+      match input.[!pos] with
+      | '{' -> parse_object depth
+      | '[' -> parse_array depth
+      | '"' -> String (parse_string ())
+      | 't' -> parse_literal "true" (Bool true)
+      | 'f' -> parse_literal "false" (Bool false)
+      | 'n' -> parse_literal "null" Null
+      | '-' | '0' .. '9' -> parse_number ()
+      | c -> fail (Printf.sprintf "Unexpected character '%c'" c)
+  and parse_array depth =
+    expect_char '[';
+    skip_space_and_comments ();
+    if peek_is ']' then begin
+      incr pos;
+      Array []
+    end
+    else
+      let rec items acc =
+        let value = parse_value (depth + 1) in
+        skip_space_and_comments ();
+        if at_end () then fail "Expected ',' or ']'"
+        else
+          match input.[!pos] with
+          | ',' ->
+              incr pos;
+              skip_space_and_comments ();
+              if peek_is ']' then begin
+                incr pos;
+                Array (List.rev (value :: acc))
+              end
+              else items (value :: acc)
+          | ']' ->
+              incr pos;
+              Array (List.rev (value :: acc))
+          | _ -> fail "Expected ',' or ']'"
+      in
+      items []
+  and parse_object depth =
+    expect_char '{';
+    skip_space_and_comments ();
+    if peek_is '}' then begin
+      incr pos;
+      Object []
+    end
+    else
+      let rec fields acc =
+        skip_space_and_comments ();
+        let key =
+          if peek_is '"' then parse_string ()
+          else fail "Expected string key"
+        in
+        skip_space_and_comments ();
+        expect_char ':';
+        let value = parse_value (depth + 1) in
+        skip_space_and_comments ();
+        if at_end () then fail "Expected ',' or '}'"
+        else
+          match input.[!pos] with
+          | ',' ->
+              incr pos;
+              skip_space_and_comments ();
+              if peek_is '}' then begin
+                incr pos;
+                Object (dedup_fields (List.rev ((key, value) :: acc)))
+              end
+              else fields ((key, value) :: acc)
+          | '}' ->
+              incr pos;
+              Object (dedup_fields (List.rev ((key, value) :: acc)))
+          | _ -> fail "Expected ',' or '}'"
+      in
+      fields []
+  in
+  try
+    let value = parse_value 0 in
+    skip_space_and_comments ();
+    if !pos <> len then fail "Unexpected trailing content";
+    Ok value
+  with Parse_error error -> Error error
+
+let parse_exn input =
+  match parse input with
+  | Ok value -> value
+  | Error error -> failwith (error_to_string error)
+  end
+  module Config50 = struct
+    type formatter_entry = {
+      disabled : bool option;
+      command : string list option;
+      environment : (string * string) list option;
+      extensions : string list option;
+    }
+    type formatter_config =
+      | Formatter_bool of bool
+      | Formatter_entries of (string * formatter_entry) list
+    type t = { formatter : formatter_config option }
+  end
+  module Global_paths50 = struct
+    type t = { bin : string; cache : string }
+    let join dir name =
+      if dir = "" then name
+      else if dir.[String.length dir - 1] = '/' then dir ^ name
+      else dir ^ "/" ^ name
+    let current () = { bin = "/globalbin"; cache = "/cache" }
+  end
+  module Which_util50 = struct
+    let which ?env ?bin cmd =
+      fmt50_bump 0;
+      fmt50_which_record :=
+        String.concat ","
+          (List.map (fun (k, v) -> k ^ "=" ^ v)
+             (Option.value env ~default:[]))
+        ^ "|bin=" ^ Option.value bin ~default:"-";
+      if List.mem cmd !fmt50_which_set then
+        Some ("/bin/" ^ cmd)
+      else None
+  end
+  module Tool_edit50 = struct
+    let mkdir_p _ = ()
+  end
+  module Unix = struct
+    exception Unix_error of string
+    type file_kind = S_REG | S_DIR
+    type stats = { st_kind : file_kind }
+    type process_status =
+      | WEXITED of int
+      | WSIGNALED of int
+      | WSTOPPED of int
+    type access_permission = X_OK
+    let stat path =
+      if not (Sys.file_exists path) then
+        raise (Unix_error "ENOENT")
+      else if Sys.is_directory path then { st_kind = S_DIR }
+      else { st_kind = S_REG }
+    let access _ _ = ()
+    let environment () = Array.of_list !fmt50_env
+  end
+  module Sys = struct
+    let file_exists = Sys.file_exists
+    let is_directory = Sys.is_directory
+    let getenv_opt = Sys.getenv_opt
+    let os_type = Sys.os_type
+    let command = Sys.command
+    let readdir path =
+      match List.assoc_opt path !fmt50_readdir with
+      | Some names -> Array.of_list names
+      | None -> Sys.readdir path
+  end
+(* Formatter subsystem, mirroring opencode:
+   - packages/core/src/formatter.ts (service, editor, command cache,
+     first successful matching formatter wins)
+   - packages/core/src/formatter/builtins.ts (built-in table and
+     enabled probes, in order)
+   - packages/core/src/config/plugin/formatter.ts (configured
+     overrides over the built-ins)
+   - packages/schema/src/config/formatter.ts (config shape, decoded
+     in Config)
+
+   A formatter only exists once configuration mentions [formatter]:
+   [true] enables the built-ins, an object enables them plus the
+   named overrides, [false] (or no mention at all) leaves the
+   registry empty. *)
+
+type info = {
+  id : int;
+  name : string;
+  environment : (string * string) list;
+  extensions : string list;
+  (* [None] is the original's [false]: not enabled here. *)
+  enabled : unit -> string list option;
+}
+
+let next_id = ref 0
+
+let make_info ~name ?(environment = []) ~extensions ~enabled () =
+  incr next_id;
+  { id = !next_id; name; environment; extensions; enabled }
+
+type editor = {
+  set : info -> unit;
+  remove : string -> unit;
+}
+
+type t = {
+  directory : string;
+  worktree : string;
+  bin : string;
+  cache_dir : string;
+  getenv : string -> string option;
+  npm_which : string -> string option;
+  log : string -> unit;
+  mutable formatters : info list;
+  mutable transforms : (editor -> unit) list;
+  mutable configured : Config50.formatter_config option;
+  (* WeakMap<Info, string[]> in the original: only successful
+     resolutions are cached, keyed by the formatter object. *)
+  commands : (int, string list) Hashtbl.t;
+}
+
+(* ---------- small filesystem / process helpers ---------- *)
+
+let join = Global_paths50.join
+
+let contains text needle =
+  let length = String.length text and size = String.length needle in
+  let rec go index =
+    index + size <= length
+    && (String.sub text index size = needle || go (index + 1))
+  in
+  size = 0 || go 0
+
+let exists path = try Sys.file_exists path with Sys_error _ -> false
+
+let read_text path =
+  try
+    let channel = open_in_bin path in
+    let buffer = Buffer.create 4096 in
+    (try
+       while true do
+         Buffer.add_channel buffer channel 4096
+       done
+     with End_of_file -> ());
+    close_in channel;
+    Some (Buffer.contents buffer)
+  with Sys_error _ -> None
+
+let dirname path =
+  let trimmed =
+    let length = String.length path in
+    if length > 1 && path.[length - 1] = '/' then
+      String.sub path 0 (length - 1)
+    else path
+  in
+  match String.rindex_opt trimmed '/' with
+  | None -> "."
+  | Some 0 -> "/"
+  | Some index -> String.sub trimmed 0 index
+
+(* FSUtil.up: check [start], then each parent, stopping after the
+   [stop] directory itself has been checked. *)
+let find_up ~start ~stop target =
+  let rec go current acc =
+    let candidate = join current target in
+    let acc = if exists candidate then candidate :: acc else acc in
+    if current = stop then List.rev acc
+    else
+      let parent = dirname current in
+      if parent = current then List.rev acc else go parent acc
+  in
+  go start []
+
+let _is_executable path =
+  try
+    let stat = Unix.stat path in
+    stat.Unix.st_kind <> Unix.S_DIR
+    &&
+    (try
+       Unix.access path [ Unix.X_OK ];
+       true
+     with Unix.Unix_error _ -> false)
+  with Unix.Unix_error _ -> false
+
+(* core/src/util/which.ts: PATH with the global bin directory
+   appended (lib/which_util.ml). *)
+let which ~getenv ~bin command =
+  let env =
+    [ ("PATH", Option.value (getenv "PATH") ~default:"") ]
+    @ (match getenv "Path" with
+      | Some path -> [ ("Path", path) ]
+      | None -> [])
+  in
+  Which_util50.which ~env ~bin command
+
+let environment_array ~getenv overrides =
+  let base =
+    Unix.environment () |> Array.to_list
+    |> List.filter_map (fun entry ->
+           match String.index_opt entry '=' with
+           | Some index ->
+               Some
+                 ( String.sub entry 0 index,
+                   String.sub entry (index + 1)
+                     (String.length entry - index - 1) )
+           | None -> None)
+  in
+  (* [getenv] is the process environment in production; tests inject
+     PATH through it, so let it win for the keys it defines. *)
+  let base =
+    List.fold_left
+      (fun acc (key, _) ->
+        match getenv key with
+        | Some value -> (key, value) :: List.remove_assoc key acc
+        | None -> acc)
+      base base
+  in
+  let merged =
+    List.fold_left
+      (fun acc (key, value) -> (key, value) :: List.remove_assoc key acc)
+      base overrides
+  in
+  Array.of_list
+    (List.map (fun (key, value) -> key ^ "=" ^ value) merged)
+
+(* AppProcess.run with stdin/stdout/stderr ignored, in the location
+   directory (pint's ./vendor/bin/pint is relative to it). [None] is
+   a spawn failure, which the original logs and skips. *)
+let fmt50_lookup prog =
+  match List.assoc_opt prog !fmt50_cmds with
+  | Some outcome -> outcome
+  | None -> ("e", 0, "")
+let run_in ~getenv:_ ~cwd:_ ~environment:_ command =
+  match command with
+  | [] -> None
+  | program :: _ ->
+      fmt50_bump 2;
+      let kind, code, _ = fmt50_lookup program in
+      (match kind with
+       | "x" -> None
+       | "s" -> Some (Unix.WSIGNALED code)
+       | _ -> Some (Unix.WEXITED code))
+let run_capture ~getenv:_ ~cwd:_ command =
+  match command with
+  | [] -> None
+  | program :: _ ->
+      fmt50_bump 3;
+      let kind, code, output = fmt50_lookup program in
+      (match kind with
+       | "x" -> None
+       | "s" -> Some (Unix.WSIGNALED code, output)
+       | _ -> Some (Unix.WEXITED code, output))
+
+let exit_code = function
+  | Unix.WEXITED code -> Some code
+  | Unix.WSIGNALED _ | Unix.WSTOPPED _ -> None
+
+(* ---------- Npm.which (util/npm.ts) ---------- *)
+
+let npm_cache_key package =
+  (* Bare registry names install as name@latest. *)
+  package ^ "@latest"
+
+let npm_pick ~cache_dir package directory =
+  let bin_dir = join (join directory "node_modules") ".bin" in
+  let files =
+    try Sys.readdir bin_dir |> Array.to_list with Sys_error _ -> []
+  in
+  match files with
+  | [] -> None
+  | [ only ] -> Some (join bin_dir only)
+  | _ -> (
+      let manifest =
+        join
+          (join (join directory "node_modules") package)
+          "package.json"
+      in
+      let parsed =
+        Option.bind (read_text manifest) (fun text ->
+            match Json50.parse text with Ok value -> Some value | Error _ -> None)
+      in
+      let unscoped =
+        if String.length package > 0 && package.[0] = '@' then
+          match String.index_opt package '/' with
+          | Some index ->
+              String.sub package (index + 1)
+                (String.length package - index - 1)
+          | None -> package
+        else package
+      in
+      match Option.bind parsed (Json50.find "bin") with
+      | Some (Json50.String _) -> Some (join bin_dir unscoped)
+      | Some (Json50.Object fields) ->
+          let selected =
+            if List.mem_assoc unscoped fields then Some unscoped
+            else match fields with (key, _) :: _ -> Some key | [] -> None
+          in
+          Option.map (join bin_dir) selected
+      | _ ->
+          ignore cache_dir;
+          Some (join bin_dir (List.hd files)))
+
+let npm_which_default ~cache_dir ~getenv ~bin package =
+  let root = join (join cache_dir "npm") (npm_cache_key package) in
+  let generation () =
+    try
+      Sys.readdir root |> Array.to_list
+      |> List.filter_map int_of_string_opt
+      |> List.sort compare |> List.rev
+      |> (function latest :: _ -> Some (join root (string_of_int latest)) | [] -> None)
+    with Sys_error _ -> None
+  in
+  let pick () =
+    match generation () with
+    | Some directory -> npm_pick ~cache_dir package directory
+    | None -> None
+  in
+  match pick () with
+  | Some _ as found -> found
+  | None -> (
+      (* Npm.which installs on a miss (Arborist in the original; the
+         npm CLI into the same cache layout here). *)
+      match which ~getenv ~bin "npm" with
+      | None -> None
+      | Some npm ->
+          let directory =
+            match generation () with
+            | Some directory -> directory
+            | None -> join root "1"
+          in
+          Tool_edit50.mkdir_p directory;
+          let manifest = join directory "package.json" in
+          if not (exists manifest) then begin
+            let channel = open_out_bin manifest in
+            output_string channel "{\"private\":true}\n";
+            close_out channel
+          end;
+          (match
+             run_capture ~getenv ~cwd:directory
+               [
+                 npm;
+                 "install";
+                 "--prefix";
+                 directory;
+                 "--ignore-scripts";
+                 "--no-audit";
+                 "--no-fund";
+                 "--save-exact";
+                 package;
+               ]
+           with
+           | Some (Unix.WEXITED 0, _) -> pick ()
+           | _ -> None))
+
+(* ---------- built-ins (formatter/builtins.ts) ---------- *)
+
+let web_extensions =
+  [
+    ".js"; ".jsx"; ".mjs"; ".cjs"; ".ts"; ".tsx"; ".mts"; ".cts"; ".html";
+    ".htm"; ".css"; ".scss"; ".sass"; ".less"; ".vue"; ".svelte"; ".json";
+    ".jsonc"; ".yaml"; ".yml"; ".toml"; ".xml"; ".md"; ".mdx"; ".graphql";
+    ".gql";
+  ]
+
+let has_record_key value field key =
+  match Json50.find field value with
+  | Some (Json50.Object fields) -> List.mem_assoc key fields
+  | _ -> false
+
+let has_dependency value dependency =
+  has_record_key value "dependencies" dependency
+  || has_record_key value "devDependencies" dependency
+
+let builtins service =
+  let directory = service.directory in
+  let find_executable = which ~getenv:service.getenv ~bin:service.bin in
+  let find_up = find_up ~start:directory ~stop:service.worktree in
+  let read_json path =
+    match read_text path with
+    | Some text -> (
+        match Json50.parse text with
+        | Ok value -> value
+        | Error _ -> raise Not_found)
+    | None -> raise Not_found
+  in
+  let read_text_or_empty path = Option.value (read_text path) ~default:"" in
+  let command_output command =
+    run_capture ~getenv:service.getenv ~cwd:directory command
+  in
+  let executable name extensions args =
+    make_info ~name ~extensions
+      ~enabled:(fun () ->
+        Option.map (fun found -> found :: args) (find_executable name))
+      ()
+  in
+  let guarded enabled () = try enabled () with _ -> None in
+  let bun_environment = [ ("BUN_BE_BUN", "1") ] in
+  let gofmt = executable "gofmt" [ ".go" ] [ "-w"; "$FILE" ] in
+  let mix =
+    executable "mix"
+      [ ".ex"; ".exs"; ".eex"; ".heex"; ".leex"; ".neex"; ".sface" ]
+      [ "format"; "$FILE" ]
+  in
+  let npm_dependency name package extensions args =
+    make_info ~name ~environment:bun_environment ~extensions
+      ~enabled:
+        (guarded (fun () ->
+             find_up "package.json"
+             |> List.find_map (fun file ->
+                    if not (has_dependency (read_json file) package) then None
+                    else
+                      Option.map
+                        (fun found -> found :: args)
+                        (service.npm_which package))))
+      ()
+  in
+  let prettier =
+    npm_dependency "prettier" "prettier" web_extensions [ "--write"; "$FILE" ]
+  in
+  let oxfmt =
+    npm_dependency "oxfmt" "oxfmt"
+      [ ".js"; ".jsx"; ".mjs"; ".cjs"; ".ts"; ".tsx"; ".mts"; ".cts" ]
+      [ "$FILE" ]
+  in
+  let biome =
+    make_info ~name:"biome" ~environment:bun_environment
+      ~extensions:web_extensions
+      ~enabled:
+        (guarded (fun () ->
+             let found =
+               List.concat_map find_up [ "biome.json"; "biome.jsonc" ]
+             in
+             if found = [] then None
+             else
+               Option.map
+                 (fun found -> found :: [ "format"; "--write"; "$FILE" ])
+                 (service.npm_which "@biomejs/biome")))
+      ()
+  in
+  let zig = executable "zig" [ ".zig"; ".zon" ] [ "fmt"; "$FILE" ] in
+  let clang =
+    make_info ~name:"clang-format"
+      ~extensions:
+        [
+          ".c"; ".cc"; ".cpp"; ".cxx"; ".c++"; ".h"; ".hh"; ".hpp"; ".hxx";
+          ".h++"; ".ino"; ".C"; ".H";
+        ]
+      ~enabled:
+        (guarded (fun () ->
+             if find_up ".clang-format" = [] then None
+             else
+               Option.map
+                 (fun found -> [ found; "-i"; "$FILE" ])
+                 (find_executable "clang-format")))
+      ()
+  in
+  let ktlint = executable "ktlint" [ ".kt"; ".kts" ] [ "-F"; "$FILE" ] in
+  let ruff =
+    make_info ~name:"ruff" ~extensions:[ ".py"; ".pyi" ]
+      ~enabled:
+        (guarded (fun () ->
+             match find_executable "ruff" with
+             | None -> None
+             | Some found ->
+                 let config_match =
+                   List.exists
+                     (fun config ->
+                       match find_up config with
+                       | [] -> false
+                       | first :: _ ->
+                           config <> "pyproject.toml"
+                           || contains
+                                (read_text_or_empty first) "[tool.ruff]")
+                     [ "pyproject.toml"; "ruff.toml"; ".ruff.toml" ]
+                 in
+                 let dependency_match =
+                   List.exists
+                     (fun dependency ->
+                       match find_up dependency with
+                       | [] -> false
+                       | first :: _ ->
+                           contains (read_text_or_empty first) "ruff")
+                     [ "requirements.txt"; "pyproject.toml"; "Pipfile" ]
+                 in
+                 if config_match || dependency_match then
+                   Some [ found; "format"; "$FILE" ]
+                 else None))
+      ()
+  in
+  let air =
+    make_info ~name:"air" ~extensions:[ ".R" ]
+      ~enabled:(fun () ->
+        match find_executable "air" with
+        | None -> None
+        | Some found -> (
+            match command_output [ found; "--help" ] with
+            | Some (Unix.WEXITED 0, output) ->
+                let first =
+                  match String.split_on_char '\n' output with
+                  | first :: _ -> first
+                  | [] -> ""
+                in
+                if
+                  contains first "R language"
+                  && contains first "formatter"
+                then Some [ found; "format"; "$FILE" ]
+                else None
+            | _ -> None))
+      ()
+  in
+  let uv =
+    make_info ~name:"uv" ~extensions:[ ".py"; ".pyi" ]
+      ~enabled:(fun () ->
+        match find_executable "uv" with
+        | None -> None
+        | Some found -> (
+            match command_output [ found; "format"; "--help" ] with
+            | Some (Unix.WEXITED 0, _) ->
+                Some [ found; "format"; "--"; "$FILE" ]
+            | _ -> None))
+      ()
+  in
+  let rubocop =
+    executable "rubocop"
+      [ ".rb"; ".rake"; ".gemspec"; ".ru" ]
+      [ "--autocorrect"; "$FILE" ]
+  in
+  let standardrb =
+    executable "standardrb"
+      [ ".rb"; ".rake"; ".gemspec"; ".ru" ]
+      [ "--fix"; "$FILE" ]
+  in
+  let htmlbeautifier =
+    executable "htmlbeautifier" [ ".erb"; ".html.erb" ] [ "$FILE" ]
+  in
+  let dart = executable "dart" [ ".dart" ] [ "format"; "$FILE" ] in
+  let ocamlformat =
+    make_info ~name:"ocamlformat" ~extensions:[ ".ml"; ".mli" ]
+      ~enabled:
+        (guarded (fun () ->
+             if find_up ".ocamlformat" = [] then None
+             else
+               Option.map
+                 (fun found -> [ found; "-i"; "$FILE" ])
+                 (find_executable "ocamlformat")))
+      ()
+  in
+  let terraform =
+    executable "terraform" [ ".tf"; ".tfvars" ] [ "fmt"; "$FILE" ]
+  in
+  let latexindent =
+    executable "latexindent" [ ".tex" ] [ "-w"; "-s"; "$FILE" ]
+  in
+  let gleam = executable "gleam" [ ".gleam" ] [ "format"; "$FILE" ] in
+  let shfmt = executable "shfmt" [ ".sh"; ".bash" ] [ "-w"; "$FILE" ] in
+  let nixfmt = executable "nixfmt" [ ".nix" ] [ "$FILE" ] in
+  let rustfmt = executable "rustfmt" [ ".rs" ] [ "$FILE" ] in
+  let pint =
+    make_info ~name:"pint" ~extensions:[ ".php" ]
+      ~enabled:
+        (guarded (fun () ->
+             find_up "composer.json"
+             |> List.find_map (fun file ->
+                    let json = read_json file in
+                    if
+                      has_record_key json "require" "laravel/pint"
+                      || has_record_key json "require-dev" "laravel/pint"
+                    then Some [ "./vendor/bin/pint"; "$FILE" ]
+                    else None)))
+      ()
+  in
+  let ormolu = executable "ormolu" [ ".hs" ] [ "-i"; "$FILE" ] in
+  let cljfmt =
+    executable "cljfmt"
+      [ ".clj"; ".cljs"; ".cljc"; ".edn" ]
+      [ "fix"; "--quiet"; "$FILE" ]
+  in
+  let dfmt = executable "dfmt" [ ".d" ] [ "-i"; "$FILE" ] in
+  [
+    gofmt; mix; oxfmt; prettier; biome; zig; clang; ktlint; ruff; air; uv;
+    rubocop; standardrb; htmlbeautifier; dart; ocamlformat; terraform;
+    latexindent; gleam; shfmt; nixfmt; rustfmt; pint; ormolu; cljfmt; dfmt;
+  ]
+
+(* ---------- service (formatter.ts + config plugin) ---------- *)
+
+let editor_of service =
+  {
+    set =
+      (fun formatter ->
+        if
+          List.exists
+            (fun (item : info) -> item.name = formatter.name)
+            service.formatters
+        then
+          service.formatters <-
+            List.map
+              (fun (item : info) ->
+                if item.name = formatter.name then formatter else item)
+              service.formatters
+        else service.formatters <- service.formatters @ [ formatter ]);
+    remove =
+      (fun name ->
+        service.formatters <-
+          List.filter
+            (fun (item : info) -> item.name <> name)
+            service.formatters);
+  }
+
+let apply_configured service editor =
+  match service.configured with
+  | None | Some (Config50.Formatter_bool false) -> ()
+  | Some (Config50.Formatter_bool true) ->
+      List.iter editor.set (builtins service)
+  | Some (Config50.Formatter_entries configured) ->
+      let built_ins = builtins service in
+      List.iter editor.set built_ins;
+      List.iter
+        (fun (name, (entry : Config50.formatter_entry)) ->
+          if entry.disabled = Some true then editor.remove name
+          else
+            let built_in =
+              List.find_opt (fun (item : info) -> item.name = name) built_ins
+            in
+            let extensions =
+              match entry.extensions with
+              | Some extensions -> extensions
+              | None -> (
+                  match built_in with
+                  | Some built_in -> built_in.extensions
+                  | None -> [])
+            in
+            let environment =
+              let base =
+                match built_in with
+                | Some built_in -> built_in.environment
+                | None -> []
+              in
+              List.fold_left
+                (fun acc (key, value) ->
+                  (key, value) :: List.remove_assoc key acc)
+                base
+                (Option.value entry.environment ~default:[])
+              |> List.rev
+            in
+            let enabled =
+              match (built_in, entry.command) with
+              | Some built_in, None -> built_in.enabled
+              | _, Some command -> fun () -> Some command
+              | _, None -> fun () -> None
+            in
+            editor.set
+              (make_info ~name ~environment ~extensions ~enabled ()))
+        configured
+
+let reload service =
+  service.formatters <- [];
+  Hashtbl.clear service.commands;
+  let editor = editor_of service in
+  apply_configured service editor;
+  List.iter (fun transform -> transform editor) service.transforms
+
+let create ~directory ?worktree ?bin ?cache_dir
+    ?(getenv = Sys.getenv_opt) ?npm_which ?(log = fun _ -> ())
+    ?configured () =
+  let paths = Global_paths50.current () in
+  let bin = Option.value bin ~default:paths.bin in
+  let cache_dir = Option.value cache_dir ~default:paths.cache in
+  let service =
+    {
+      directory;
+      worktree = Option.value worktree ~default:directory;
+      bin;
+      cache_dir;
+      getenv;
+      npm_which =
+        Option.value npm_which
+          ~default:(npm_which_default ~cache_dir ~getenv ~bin);
+      log;
+      formatters = [];
+      transforms = [];
+      configured;
+      commands = Hashtbl.create 16;
+    }
+  in
+  reload service;
+  service
+
+let of_config ~directory ?worktree (config : Config50.t) =
+  create ~directory ?worktree ?configured:config.formatter ()
+
+(* ConfigEntryObserver reload: replace the configured selection and
+   rebuild, clearing resolved commands. *)
+let set_configured service configured =
+  service.configured <- configured;
+  reload service
+
+let transform service callback =
+  service.transforms <- service.transforms @ [ callback ];
+  callback (editor_of service)
+
+let formatters service = service.formatters
+
+let command service (formatter : info) =
+  match Hashtbl.find_opt service.commands formatter.id with
+  | Some cached -> Some cached
+  | None -> (
+      match formatter.enabled () with
+      | Some resolved ->
+          Hashtbl.replace service.commands formatter.id resolved;
+          Some resolved
+      | None -> None)
+
+(* Node path.extname *)
+let extension filepath =
+  let base =
+    match String.rindex_opt filepath '/' with
+    | Some index ->
+        String.sub filepath (index + 1) (String.length filepath - index - 1)
+    | None -> filepath
+  in
+  match String.rindex_opt base '.' with
+  | None | Some 0 -> ""
+  | Some index -> String.sub base index (String.length base - index)
+
+let replace_first text ~from ~to_ =
+  let length = String.length text and needle = String.length from in
+  let rec go index =
+    if index + needle > length then text
+    else if String.sub text index needle = from then
+      String.sub text 0 index ^ to_
+      ^ String.sub text (index + needle) (length - index - needle)
+    else go (index + 1)
+  in
+  if needle = 0 then text else go 0
+
+(* Formatter.file: local targets only; matching formatters in
+   registry order; the first exit-0 wins, failures fall through. *)
+let file service ?(local = true) filepath =
+  if not local then false
+  else
+    let extension = extension filepath in
+    let matching =
+      List.filter
+        (fun (formatter : info) -> List.mem extension formatter.extensions)
+        service.formatters
+    in
+    List.exists
+      (fun (formatter : info) ->
+        match command service formatter with
+        | None -> false
+        | Some enabled ->
+            let cmd =
+              List.map
+                (fun argument ->
+                  replace_first argument ~from:"$FILE" ~to_:filepath)
+                enabled
+            in
+            service.log
+              (Printf.sprintf "formatting file %s: %s" filepath
+                 (String.concat " " cmd));
+            (match
+               run_in ~getenv:service.getenv ~cwd:service.directory
+                 ~environment:formatter.environment cmd
+             with
+             | None ->
+                 service.log
+                   (Printf.sprintf "failed to format file %s: %s" filepath
+                      (String.concat " " cmd));
+                 false
+             | Some status -> (
+                 match exit_code status with
+                 | Some 0 -> true
+                 | Some code ->
+                     service.log
+                       (Printf.sprintf
+                          "formatter exited unsuccessfully %s: %s (%d)"
+                          filepath (String.concat " " cmd) code);
+                     false
+                 | None -> false)))
+      matching
+end
+module Fs_search50 = struct
+  exception Fs50_unix_error of string
+  type fs50_stat = { st_kind : fs50_kind }
+  and fs50_kind = S_REG | S_DIR | S_OTHER
+  let fs50_env = ref []
+  let fs50_os = ref "Unix"
+  let fs50_entries = ref []
+  let fs50_time = ref 0.0
+  let fs50_rg_calls = ref 0
+  type fs50_rg_outcome = { lines : string list; code : int }
+  let fs50_rg : (fs50_rg_outcome, string) result option ref =
+    ref None
+  let fs50_getenv name = List.assoc_opt name !fs50_env
+  let fs50_exists path = List.mem_assoc path !fs50_entries
+  let fs50_readdir path =
+    let children =
+      List.filter_map
+        (fun (entry, _) ->
+          let dir =
+            match String.rindex_opt entry '/' with
+            | Some 0 -> "/"
+            | Some i -> String.sub entry 0 i
+            | None -> "." in
+          if dir = path then
+            let slash = String.rindex entry '/' in
+            Some
+              (String.sub entry (slash + 1)
+                 (String.length entry - slash - 1))
+          else None)
+        !fs50_entries in
+    if children = []
+       && not
+            (List.exists
+               (fun (p, k) -> p = path && k = "d")
+               !fs50_entries)
+    then raise (Sys_error "No such file or directory")
+    else Array.of_list children
+  let fs50_lstat path =
+    match List.assoc_opt path !fs50_entries with
+    | Some "d" -> { st_kind = S_DIR }
+    | Some "f" -> { st_kind = S_REG }
+    | Some _ -> { st_kind = S_OTHER }
+    | None -> raise (Fs50_unix_error "ENOENT")
+  module Tool_glob50 = struct
+    type rg_outcome = fs50_rg_outcome
+    let find_rg () =
+      match !fs50_rg with
+      | None -> None
+      | Some _ -> Some "/bin/rg"
+    let run_rg ~cwd:_ ~args:_ ~max_items:_ ~is_item:_ :
+        (rg_outcome, string) result =
+      incr fs50_rg_calls;
+      match !fs50_rg with
+      | Some (Ok outcome) -> Ok outcome
+      | Some (Error msg) -> Error msg
+      | None -> Error "no rg"
+  end
+(* filesystem/search.ts: two layers over one ignore-aware index.
+   - FFF layer (default in a VCS location, OPENCODE_DISABLE_FFF
+     unset): the native fff picker indexes the tree respecting
+     .gitignore, trims the query, matches loosely (subsequence),
+     and an empty query lists everything including the root "/"
+     directory entry. Scores sort descending, shorter path first
+     on ties (search.ts sort).
+   - Ripgrep layer (fff disabled / non-VCS / home): fuzzysort over
+     the rg index, empty query lists nothing.
+   The index itself comes from rg --files --hidden (ignore files
+   honoured, .git internals excluded), falling back to a plain
+   walk when rg is absent. Cached per directory for the ripgrep
+   layer's 10s refresh interval. *)
+
+type entry = { path : string; kind : string }
+
+let truthy_env name =
+  match fs50_getenv name with
+  | Some value -> value = "1" || String.lowercase_ascii value = "true"
+  | None -> false
+
+let fff_enabled ~directory =
+  let gate =
+    match fs50_getenv "OPENCODE_DISABLE_FFF" with
+    | None -> (!fs50_os) <> "Win32"
+    | Some _ -> not (truthy_env "OPENCODE_DISABLE_FFF")
+  in
+  gate
+  && fs50_exists (Filename.concat directory ".git")
+  && directory <> Option.value (fs50_getenv "HOME") ~default:""
+
+let index_cache : (string, float * string list) Hashtbl.t =
+  Hashtbl.create 8
+
+let rg_files directory =
+  match Tool_glob50.find_rg () with
+  | None -> None
+  | Some _ -> (
+      match
+        Tool_glob50.run_rg ~cwd:directory
+          ~args:[ "--no-config"; "--files"; "--hidden"; "--glob"; "!.git" ]
+          ~max_items:100_000 ~is_item:(fun _ -> true)
+      with
+      | Ok outcome when outcome.code = 0 || outcome.lines <> [] ->
+          Some outcome.lines
+      | _ -> None)
+
+let walk_files directory =
+  let files = ref [] in
+  let rec walk relative absolute depth =
+    if depth <= 32 && List.length !files < 100_000 then
+      match (try Some (fs50_readdir absolute) with Sys_error _ -> None) with
+      | None -> ()
+      | Some names ->
+          Array.iter
+            (fun name ->
+              if name <> ".git" then
+                let child_rel =
+                  if relative = "" then name else relative ^ "/" ^ name
+                in
+                let child_abs = absolute ^ "/" ^ name in
+                match
+                  (try Some (fs50_lstat child_abs)
+                   with Fs50_unix_error _ -> None)
+                with
+                | Some stat when stat.st_kind = S_DIR ->
+                    walk child_rel child_abs (depth + 1)
+                | Some stat when stat.st_kind = S_REG ->
+                    files := child_rel :: !files
+                | _ -> ())
+            names
+  in
+  walk "" directory 0;
+  List.rev !files
+
+let index directory =
+  let now = (!fs50_time) in
+  match Hashtbl.find_opt index_cache directory with
+  | Some (at, files) when now -. at < 10. -> files
+  | _ ->
+      let files =
+        match rg_files directory with
+        | Some files -> files
+        | None -> walk_files directory
+      in
+      Hashtbl.replace index_cache directory (now, files);
+      files
+
+let directories_of files =
+  let seen = Hashtbl.create 64 in
+  let dirs = ref [] in
+  List.iter
+    (fun file ->
+      let parts = String.split_on_char '/' file in
+      let rec prefixes acc = function
+        | [] | [ _ ] -> ()
+        | part :: rest ->
+            let dir = acc ^ part ^ "/" in
+            if not (Hashtbl.mem seen dir) then begin
+              Hashtbl.add seen dir ();
+              dirs := dir :: !dirs
+            end;
+            prefixes dir rest
+      in
+      prefixes "" parts)
+    files;
+  List.rev !dirs
+
+let trim text =
+  let n = String.length text in
+  let rec first i =
+    if i < n && (text.[i] = ' ' || text.[i] = '\t') then first (i + 1)
+    else i
+  in
+  let rec last i =
+    if i > 0 && (text.[i - 1] = ' ' || text.[i - 1] = '\t') then last (i - 1)
+    else i
+  in
+  let a = first 0 and b = last n in
+  if b <= a then "" else String.sub text a (b - a)
+
+(* fff native score approximation (aiMode picker): optimal
+   alignment DP rather than greedy subsequence, so a later
+   boundary/consecutive run beats an early scattered match.
+   Per matched char: base, consecutive run bonus, segment
+   boundary (/, ., -, _, space) and camelCase transition bonus,
+   exact-case bonus; gaps and leading offset penalised. Whole
+   basename / prefix / substring matches score highest; deeper
+   and longer paths decay. *)
+let fff_score query path =
+  let q = String.lowercase_ascii query in
+  let p = String.lowercase_ascii path in
+  let qn = String.length q and pn = String.length p in
+  let boundary pi =
+    pi = 0
+    || (let prev = path.[pi - 1] in
+        prev = '/' || prev = '.' || prev = '-' || prev = '_' || prev = ' ')
+    || (path.[pi - 1] >= 'a' && path.[pi - 1] <= 'z'
+       && path.[pi] >= 'A' && path.[pi] <= 'Z')
+  in
+  (* dp.(qi).(pi): best score matching q[0..qi) within p[0..pi),
+     with q[qi-1] matched exactly at p[pi-1] *)
+  let neg = -1_000_000 in
+  let dp = Array.make_matrix (qn + 1) (pn + 1) neg in
+  for pi = 0 to pn do
+    dp.(0).(pi) <- 0
+  done;
+  for qi = 1 to qn do
+    for pi = 1 to pn do
+      if q.[qi - 1] = p.[pi - 1] then begin
+        let bonus =
+          10
+          + (if boundary (pi - 1) then 18 else 0)
+          + (if query.[qi - 1] = path.[pi - 1] then 2 else 0)
+        in
+        let from_gap =
+          if qi = 1 then bonus - min (pi - 1) 20
+          else
+            let best = ref neg in
+            for prev = qi - 1 to pi - 2 do
+              if dp.(qi - 1).(prev) > neg / 2 then
+                best :=
+                  max !best (dp.(qi - 1).(prev) - min (pi - 1 - prev) 12)
+            done;
+            if !best <= neg / 2 then neg else !best + bonus
+        in
+        let from_consecutive =
+          if qi > 1 && dp.(qi - 1).(pi - 1) > neg / 2 then
+            dp.(qi - 1).(pi - 1) + bonus + 14
+          else neg
+        in
+        dp.(qi).(pi) <- max from_gap from_consecutive
+      end
+    done
+  done;
+  let best = ref neg in
+  for pi = qn to pn do
+    if dp.(qn).(pi) > !best then best := dp.(qn).(pi)
+  done;
+  match if qn = 0 then Some 0 else if !best <= neg / 2 then None else Some !best with
+  | None ->
+      (* fff native picker matches loosely: a query whose characters
+         mostly appear in order still ranks (typo tolerance, e.g.
+         "main" surfaces ".gitignore" via i/n). Require at least
+         half the query characters matched in order, scored well
+         below any full subsequence match. *)
+      (* longest common subsequence length *)
+      let prev = Array.make (pn + 1) 0 in
+      for qi = 0 to qn - 1 do
+        let cur = Array.make (pn + 1) 0 in
+        for pi = 0 to pn - 1 do
+          cur.(pi + 1) <-
+            if q.[qi] = p.[pi] then prev.(pi) + 1
+            else max prev.(pi + 1) cur.(pi)
+        done;
+        Array.blit cur 0 prev 0 (pn + 1)
+      done;
+      let matched = prev.(pn) in
+      if qn >= 3 && matched * 2 >= qn then Some (matched * 2 - 50) else None
+  | Some score ->
+      let basename =
+        match String.rindex_opt p '/' with
+        | Some slash when slash + 1 < pn ->
+            String.sub p (slash + 1) (pn - slash - 1)
+        | _ -> p
+      in
+      let contains hay needle =
+        let hn = String.length hay and nn = String.length needle in
+        let rec go i =
+          i + nn <= hn && (String.sub hay i nn = needle || go (i + 1))
+        in
+        nn > 0 && go 0
+      in
+      let stem =
+        match String.rindex_opt basename '.' with
+        | Some dot when dot > 0 -> String.sub basename 0 dot
+        | _ -> basename
+      in
+      let starts hay =
+        String.length hay >= qn && String.sub hay 0 qn = q
+      in
+      let depth =
+        String.fold_left (fun acc c -> if c = '/' then acc + 1 else acc) 0 p
+      in
+      let score = if basename = q || stem = q then score + 220 else score in
+      let score = if starts basename then score + 90 else score in
+      let score = if contains basename q then score + 60 else score in
+      let score = if contains p q then score + 25 else score in
+      Some (score - (depth * 4) - min (pn / 8) 12)
+
+let find ~directory ~query ~kind ~limit =
+  let files = index directory in
+  let directories = directories_of files in
+  let items =
+    match kind with
+    | Some "file" -> List.map (fun path -> { path; kind = "file" }) files
+    | Some "directory" ->
+        List.map (fun path -> { path; kind = "directory" }) directories
+    | _ ->
+        List.map (fun path -> { path; kind = "file" }) files
+        @ List.map (fun path -> { path; kind = "directory" }) directories
+  in
+  let take entries =
+    let rec go n = function
+      | [] -> []
+      | _ when n <= 0 -> []
+      | entry :: rest -> entry :: go (n - 1) rest
+    in
+    go limit entries
+  in
+  if fff_enabled ~directory then
+    let query = trim query in
+    if query = "" then
+      let root =
+        match kind with
+        | Some "file" -> []
+        | _ -> [ { path = "/"; kind = "directory" } ]
+      in
+      let sorted =
+        List.sort
+          (fun a b ->
+            let depth entry =
+              String.split_on_char '/' entry.path |> List.length
+            in
+            match compare (depth a) (depth b) with
+            | 0 -> (
+                match
+                  compare (String.length a.path) (String.length b.path)
+                with
+                | 0 -> String.compare a.path b.path
+                | other -> other)
+            | other -> other)
+          items
+      in
+      take (root @ sorted)
+    else
+      items
+      |> List.filter_map (fun entry ->
+             Option.map (fun score -> (score, entry)) (fff_score query entry.path))
+      |> List.sort (fun (score_a, a) (score_b, b) ->
+             match compare score_b score_a with
+             | 0 -> (
+                 match
+                   compare (String.length a.path) (String.length b.path)
+                 with
+                 | 0 -> String.compare a.path b.path
+                 | other -> other)
+             | other -> other)
+      |> List.map snd |> take
+  else if query = "" then []
+  else
+    let paths = List.map (fun entry -> entry.path) items in
+    let arr = Array.of_list items in
+    Fuzzy.go ~limit
+      ~keys:(fun item -> [ Some item ])
+      ~score_fn:(fun _scores combined _index -> combined)
+      query paths
+    |> List.map (fun i -> arr.(i))
+end
+
+let ff_split c s =
+  if s = "" then [] else String.split_on_char c s
+let ff_kv entry =
+  match String.index_opt entry '=' with
+  | Some i ->
+      ( String.sub entry 0 i,
+        String.sub entry (i + 1)
+          (String.length entry - i - 1) )
+  | None -> (entry, "")
+let ff_write path content =
+  let dir =
+    match String.rindex_opt path '/' with
+    | Some i -> String.sub path 0 i
+    | None -> "." in
+  ignore (Sys.command ("mkdir -p " ^ dir));
+  let oc = open_out_bin path in
+  output_string oc content;
+  close_out oc
+let ff_parse_configured spec =
+  match spec with
+  | "none" -> None
+  | "false" ->
+      Some (Formatter50.Config50.Formatter_bool false)
+  | "true" -> Some (Formatter50.Config50.Formatter_bool true)
+  | _ ->
+      let parts = String.split_on_char ';' spec in
+      let entries =
+        List.map
+          (fun entry ->
+            match String.split_on_char '^' entry with
+            | [ name; disabled; command; env; exts ] ->
+                ( name,
+                  { Formatter50.Config50.disabled =
+                      (match disabled with
+                       | "-" -> None
+                       | "1" -> Some true
+                       | _ -> Some false);
+                    command =
+                      (if command = "-" then None
+                       else Some (ff_split ',' command));
+                    environment =
+                      (if env = "-" then None
+                       else
+                         Some
+                           (List.map ff_kv
+                              (ff_split ',' env)));
+                    extensions =
+                      (if exts = "-" then None
+                       else Some (ff_split ',' exts)) } )
+            | _ -> failwith ("bad configured entry " ^ entry))
+          (List.tl parts) in
+      Some (Formatter50.Config50.Formatter_entries entries)
+let ff_cmd_render = function
+  | None -> "-"
+  | Some cmd -> String.concat " " cmd
+let ff_list svc =
+  String.concat ";"
+    (List.map
+       (fun (info : Formatter50.info) ->
+         info.Formatter50.name ^ "["
+         ^ String.concat "," info.Formatter50.extensions
+         ^ "]("
+         ^ String.concat ","
+             (List.map
+                (fun (k, v) -> k ^ "=" ^ v)
+                info.Formatter50.environment)
+         ^ ")="
+         ^ ff_cmd_render (Formatter50.command svc info))
+       (Formatter50.formatters svc))
+let ff_scenario spec =
+  match String.split_on_char '~' spec with
+  | [ which; npm; files; cmds; configured; ops ] ->
+      ignore (Sys.command "rm -rf /tmp/th50/work");
+      ignore (Sys.command "mkdir -p /tmp/th50/work/sub");
+      Formatter50.fmt50_which_set := ff_split ',' which;
+      Formatter50.fmt50_npm_set := ff_split ',' npm;
+      Formatter50.fmt50_counts := (0, 0, 0, 0);
+      Formatter50.fmt50_readdir := [];
+      Formatter50.fmt50_cmds :=
+        List.map
+          (fun entry ->
+            match String.split_on_char '^' entry with
+            | [ prog; kind; code; output ] ->
+                (prog, (kind, int_of_string code, output))
+            | _ -> failwith ("bad cmd " ^ entry))
+          (ff_split ';' cmds);
+      List.iter
+        (fun entry ->
+          let path, content = ff_kv entry in
+          ff_write path content)
+        (ff_split ';' files);
+      let logs = ref [] in
+      let cur_configured = ref configured in
+      let svc =
+        Formatter50.create ~directory:"/tmp/th50/work/sub"
+          ~worktree:"/tmp/th50/work" ~bin:"/globalbin"
+          ~cache_dir:"/cache"
+          ~getenv:(fun _ -> None)
+          ~npm_which:(fun pkg ->
+            Formatter50.fmt50_bump 1;
+            if List.mem pkg !Formatter50.fmt50_npm_set then
+              Some ("/npm/" ^ pkg)
+            else None)
+          ~log:(fun msg -> logs := !logs @ [ msg ])
+          ?configured:(ff_parse_configured configured) ()
+      in
+      let out = ref [] in
+      let push s = out := !out @ [ s ] in
+      List.iter
+        (fun op ->
+          match String.split_on_char '^' op with
+          | [ "list" ] -> push (ff_list svc)
+          | [ "counts" ] ->
+              let a, b, c, d = !Formatter50.fmt50_counts in
+              push
+                (Printf.sprintf "%d,%d,%d,%d" a b c d)
+          | [ "file"; path; local ] ->
+              logs := [];
+              let result =
+                Formatter50.file svc
+                  ~local:(local = "1") path in
+              push
+                ((if result then "true" else "false")
+                 ^ "[" ^ String.concat ">" !logs ^ "]")
+          | [ "tset"; name; exts; cmd ] ->
+              Formatter50.transform svc (fun editor ->
+                editor.Formatter50.set
+                  (Formatter50.make_info ~name
+                     ~extensions:(ff_split ',' exts)
+                     ~enabled:(fun () ->
+                       if cmd = "-" then None
+                       else Some (ff_split ',' cmd))
+                     ()));
+              push "ok"
+          | [ "tremove"; name ] ->
+              Formatter50.transform svc (fun editor ->
+                editor.Formatter50.remove name);
+              push "ok"
+          | [ "reload" ] ->
+              Formatter50.set_configured svc
+                (ff_parse_configured !cur_configured);
+              push "ok"
+          | [ "config"; value ] ->
+              cur_configured := value;
+              Formatter50.set_configured svc
+                (ff_parse_configured value);
+              push "ok"
+          | [ "cmd"; name ] ->
+              push
+                (match
+                   List.find_opt
+                     (fun (info : Formatter50.info) ->
+                       info.Formatter50.name = name)
+                     (Formatter50.formatters svc)
+                 with
+                 | None -> "missing"
+                 | Some info ->
+                     ff_cmd_render
+                       (Formatter50.command svc info))
+          | _ -> failwith ("bad ff op " ^ op))
+        (ff_split ';' ops);
+      String.concat " # " !out
+  | _ -> failwith "bad ff spec"
+let ff_find_up_direct start stop target files =
+  ignore (Sys.command "rm -rf /tmp/th50/up");
+  ignore (Sys.command "mkdir -p /tmp/th50/up");
+  List.iter (fun path -> ff_write path "") (ff_split ';' files);
+  String.concat ","
+    (Formatter50.find_up ~start ~stop target)
+let ff_npm_pick_direct package bin_csv manifest =
+  ignore (Sys.command "rm -rf /tmp/th50/npmcase");
+  ignore
+    (Sys.command
+       "mkdir -p /tmp/th50/npmcase/node_modules/.bin");
+  let files = ff_split ',' bin_csv in
+  List.iter
+    (fun name ->
+      ff_write
+        ("/tmp/th50/npmcase/node_modules/.bin/" ^ name) "")
+    files;
+  Formatter50.fmt50_readdir :=
+    [ ("/tmp/th50/npmcase/node_modules/.bin", files) ];
+  if manifest <> "-" then
+    ff_write
+      ("/tmp/th50/npmcase/node_modules/" ^ package
+       ^ "/package.json")
+      manifest;
+  match
+    Formatter50.npm_pick ~cache_dir:"/cache" package
+      "/tmp/th50/npmcase"
+  with
+  | Some path -> path
+  | None -> "-"
+let ff_npm_which_direct package generations bin_csv manifest
+    which_csv =
+  ignore (Sys.command "rm -rf /tmp/th50/cache");
+  Formatter50.fmt50_which_set := ff_split ',' which_csv;
+  Formatter50.fmt50_readdir := [];
+  let root = "/tmp/th50/cache/npm/" ^ package ^ "@latest" in
+  let gens = ff_split ',' generations in
+  List.iter
+    (fun gen ->
+      ignore (Sys.command ("mkdir -p " ^ root ^ "/" ^ gen)))
+    gens;
+  Formatter50.fmt50_readdir :=
+    [ (root, gens) ];
+  let latest =
+    gens
+    |> List.filter_map int_of_string_opt
+    |> List.sort compare |> List.rev
+    |> (function x :: _ -> Some x | [] -> None) in
+  (match latest with
+   | Some n ->
+       let directory = root ^ "/" ^ string_of_int n in
+       let files = ff_split ',' bin_csv in
+       ignore
+         (Sys.command
+            ("mkdir -p " ^ directory ^ "/node_modules/.bin"));
+       List.iter
+         (fun name ->
+           ff_write
+             (directory ^ "/node_modules/.bin/" ^ name) "")
+         files;
+       Formatter50.fmt50_readdir :=
+         (directory ^ "/node_modules/.bin", files)
+         :: !Formatter50.fmt50_readdir;
+       if manifest <> "-" then
+         ff_write
+           (directory ^ "/node_modules/" ^ package
+            ^ "/package.json")
+           manifest
+   | None -> ());
+  match
+    Formatter50.npm_which_default ~cache_dir:"/tmp/th50/cache"
+      ~getenv:(fun _ -> None) ~bin:"/globalbin" package
+  with
+  | Some path -> path
+  | None ->
+      if List.mem "npm" !Formatter50.fmt50_which_set then
+        "install"
+      else "-"
+let ff_env_array base getenv overrides =
+  Formatter50.fmt50_env := ff_split ';' base;
+  let env_map = List.map ff_kv (ff_split ',' getenv) in
+  String.concat ";"
+    (Array.to_list
+       (Formatter50.environment_array
+          ~getenv:(fun name -> List.assoc_opt name env_map)
+          (List.map ff_kv (ff_split ',' overrides))))
+let ff_which_direct which_csv getenv bin cmd =
+  Formatter50.fmt50_which_set := ff_split ',' which_csv;
+  let env_map = List.map ff_kv (ff_split ',' getenv) in
+  let result =
+    Formatter50.which
+      ~getenv:(fun name -> List.assoc_opt name env_map)
+      ~bin cmd in
+  !Formatter50.fmt50_which_record ^ "|"
+  ^ (match result with Some p -> p | None -> "-")
+let fs_truthy value present =
+  Fs_search50.fs50_env :=
+    (if present then [ ("X50", value) ] else []);
+  if Fs_search50.truthy_env "X50" then "true" else "false"
+let fs_enabled env os git home directory =
+  Fs_search50.fs50_env :=
+    (if env = "-" then [] else [ ("OPENCODE_DISABLE_FFF", env) ])
+    @ (if home = "-" then [] else [ ("HOME", home) ]);
+  Fs_search50.fs50_os := os;
+  Fs_search50.fs50_entries :=
+    (if git then [ (directory ^ "/.git", "d") ] else []);
+  if Fs_search50.fff_enabled ~directory then "true"
+  else "false"
+let fs_scenario spec =
+  match String.split_on_char '~' spec with
+  | [ entries; ops ] ->
+      Fs_search50.fs50_entries :=
+        List.map
+          (fun entry ->
+            match String.split_on_char '^' entry with
+            | [ path; kind ] -> (path, kind)
+            | _ -> failwith ("bad fs entry " ^ entry))
+          (ff_split ';' entries);
+      Hashtbl.clear Fs_search50.index_cache;
+      Fs_search50.fs50_rg_calls := 0;
+      let out = ref [] in
+      List.iter
+        (fun op ->
+          match String.split_on_char '^' op with
+          | [ "find"; directory; query; kind; limit; time;
+              env; os; home; rg ] ->
+              Fs_search50.fs50_env :=
+                (if env = "-" then []
+                 else [ ("OPENCODE_DISABLE_FFF", env) ])
+                @ (if home = "-" then []
+                   else [ ("HOME", home) ]);
+              Fs_search50.fs50_os := os;
+              Fs_search50.fs50_time :=
+                float_of_string time;
+              Fs_search50.fs50_rg :=
+                (if rg = "-" then None
+                 else if rg = "err" then Some (Error "boom")
+                 else
+                   match String.index_opt rg ':' with
+                   | Some i ->
+                       Some
+                         (Ok
+                            { Fs_search50.code =
+                                int_of_string
+                                  (String.sub rg 0 i);
+                              lines =
+                                ff_split '+'
+                                  (String.sub rg (i + 1)
+                                     (String.length rg
+                                      - i - 1)) })
+                   | None -> failwith "bad rg");
+              let result =
+                Fs_search50.find ~directory ~query
+                  ~kind:
+                    (if kind = "-" then None else Some kind)
+                  ~limit:(int_of_string limit) in
+              out :=
+                !out
+                @ [ String.concat ","
+                      (List.map
+                         (fun (e : Fs_search50.entry) ->
+                           e.Fs_search50.path ^ ":"
+                           ^ e.Fs_search50.kind)
+                         result)
+                    ^ "|rg="
+                    ^ string_of_int
+                        !Fs_search50.fs50_rg_calls ]
+          | _ -> failwith ("bad fs op " ^ op))
+        (ff_split ';' ops);
+      String.concat " # " !out
+  | _ -> failwith "bad fs spec"
+
+let () =
+  line "fmt.builtins_all" (ff_scenario "gofmt,mix,zig,clang-format,ktlint,ruff,air,uv,rubocop,standardrb,htmlbeautifier,dart,ocamlformat,terraform,latexindent,gleam,shfmt,nixfmt,rustfmt,ormolu,cljfmt,dfmt~prettier,oxfmt,@biomejs/biome~/tmp/th50/work/sub/package.json={\"dependencies\":{\"prettier\":\"1\",\"oxfmt\":\"2\"}};/tmp/th50/work/sub/biome.json={};/tmp/th50/work/sub/.clang-format=x;/tmp/th50/work/sub/pyproject.toml=[tool.ruff]\n;/tmp/th50/work/sub/.ocamlformat=x;/tmp/th50/work/sub/composer.json={\"require\":{\"laravel/pint\":\"1\"}}~/bin/air^e^0^R language formatter~true~list");
+  line "fmt.builtins_none" (ff_scenario "~~~~true~list");
+  line "fmt.builtins_which_only" (ff_scenario "gofmt,mix,zig,clang-format,ktlint,ruff,air,uv,rubocop,standardrb,htmlbeautifier,dart,ocamlformat,terraform,latexindent,gleam,shfmt,nixfmt,rustfmt,ormolu,cljfmt,dfmt~~~~true~list");
+  line "fmt.config_none" (ff_scenario "gofmt,mix,zig,clang-format,ktlint,ruff,air,uv,rubocop,standardrb,htmlbeautifier,dart,ocamlformat,terraform,latexindent,gleam,shfmt,nixfmt,rustfmt,ormolu,cljfmt,dfmt~prettier,oxfmt,@biomejs/biome~/tmp/th50/work/sub/package.json={\"dependencies\":{\"prettier\":\"1\",\"oxfmt\":\"2\"}};/tmp/th50/work/sub/biome.json={};/tmp/th50/work/sub/.clang-format=x;/tmp/th50/work/sub/pyproject.toml=[tool.ruff]\n;/tmp/th50/work/sub/.ocamlformat=x;/tmp/th50/work/sub/composer.json={\"require\":{\"laravel/pint\":\"1\"}}~/bin/air^e^0^R language formatter~none~list");
+  line "fmt.config_false" (ff_scenario "gofmt,mix,zig,clang-format,ktlint,ruff,air,uv,rubocop,standardrb,htmlbeautifier,dart,ocamlformat,terraform,latexindent,gleam,shfmt,nixfmt,rustfmt,ormolu,cljfmt,dfmt~prettier,oxfmt,@biomejs/biome~/tmp/th50/work/sub/package.json={\"dependencies\":{\"prettier\":\"1\",\"oxfmt\":\"2\"}};/tmp/th50/work/sub/biome.json={};/tmp/th50/work/sub/.clang-format=x;/tmp/th50/work/sub/pyproject.toml=[tool.ruff]\n;/tmp/th50/work/sub/.ocamlformat=x;/tmp/th50/work/sub/composer.json={\"require\":{\"laravel/pint\":\"1\"}}~/bin/air^e^0^R language formatter~false~list");
+  line "fmt.no_gofmt" (ff_scenario "mix,zig,clang-format,ktlint,ruff,air,uv,rubocop,standardrb,htmlbeautifier,dart,ocamlformat,terraform,latexindent,gleam,shfmt,nixfmt,rustfmt,ormolu,cljfmt,dfmt~prettier,oxfmt,@biomejs/biome~/tmp/th50/work/sub/package.json={\"dependencies\":{\"prettier\":\"1\",\"oxfmt\":\"2\"}};/tmp/th50/work/sub/biome.json={};/tmp/th50/work/sub/.clang-format=x;/tmp/th50/work/sub/pyproject.toml=[tool.ruff]\n;/tmp/th50/work/sub/.ocamlformat=x;/tmp/th50/work/sub/composer.json={\"require\":{\"laravel/pint\":\"1\"}}~/bin/air^e^0^R language formatter~true~cmd^gofmt;cmd^mix;counts");
+  line "fmt.npm_missing" (ff_scenario "gofmt,mix,zig,clang-format,ktlint,ruff,air,uv,rubocop,standardrb,htmlbeautifier,dart,ocamlformat,terraform,latexindent,gleam,shfmt,nixfmt,rustfmt,ormolu,cljfmt,dfmt~~/tmp/th50/work/sub/package.json={\"dependencies\":{\"prettier\":\"1\",\"oxfmt\":\"2\"}};/tmp/th50/work/sub/biome.json={};/tmp/th50/work/sub/.clang-format=x;/tmp/th50/work/sub/pyproject.toml=[tool.ruff]\n;/tmp/th50/work/sub/.ocamlformat=x;/tmp/th50/work/sub/composer.json={\"require\":{\"laravel/pint\":\"1\"}}~/bin/air^e^0^R language formatter~true~cmd^prettier;cmd^oxfmt;cmd^biome;counts");
+  line "fmt.pkg_devdep" (ff_scenario "~prettier,oxfmt~/tmp/th50/work/sub/package.json={\"devDependencies\":{\"prettier\":\"1\"}}~~true~cmd^prettier;cmd^oxfmt");
+  line "fmt.pkg_parent" (ff_scenario "~prettier~/tmp/th50/work/package.json={\"dependencies\":{\"prettier\":\"1\"}}~~true~cmd^prettier");
+  line "fmt.pkg_sub_no_dep_parent_dep" (ff_scenario "~prettier~/tmp/th50/work/sub/package.json={\"dependencies\":{\"other\":\"1\"}};/tmp/th50/work/package.json={\"dependencies\":{\"prettier\":\"1\"}}~~true~cmd^prettier;counts");
+  line "fmt.pkg_sub_dep_npm_missing_parent" (ff_scenario "~~/tmp/th50/work/sub/package.json={\"dependencies\":{\"prettier\":\"1\"}};/tmp/th50/work/package.json={\"dependencies\":{\"prettier\":\"1\"}}~~true~cmd^prettier;counts");
+  line "fmt.pkg_invalid_sub" (ff_scenario "~prettier~/tmp/th50/work/sub/package.json={bad;/tmp/th50/work/package.json={\"dependencies\":{\"prettier\":\"1\"}}~~true~cmd^prettier");
+  line "fmt.pkg_invalid_after_hit" (ff_scenario "~prettier~/tmp/th50/work/sub/package.json={\"dependencies\":{\"prettier\":\"1\"}};/tmp/th50/work/package.json={bad~~true~cmd^prettier");
+  line "fmt.pkg_nonobject" (ff_scenario "~prettier~/tmp/th50/work/sub/package.json=\"prettier\"~~true~cmd^prettier");
+  line "fmt.pkg_dep_nonobject" (ff_scenario "~prettier~/tmp/th50/work/sub/package.json={\"dependencies\":\"prettier\"}~~true~cmd^prettier");
+  line "fmt.pkg_dup_key_first" (ff_scenario "~prettier~/tmp/th50/work/sub/package.json={\"dependencies\":{},\"dependencies\":{\"prettier\":\"1\"}}~~true~cmd^prettier");
+  line "fmt.biome_jsonc" (ff_scenario "~@biomejs/biome~/tmp/th50/work/package.json={};/tmp/th50/work/biome.jsonc={}~~true~cmd^biome");
+  line "fmt.biome_no_config" (ff_scenario "~@biomejs/biome~~~true~cmd^biome;counts");
+  line "fmt.clang_no_config" (ff_scenario "clang-format~~~~true~cmd^clang-format;counts");
+  line "fmt.clang_parent_config" (ff_scenario "clang-format~~/tmp/th50/work/.clang-format=x~~true~cmd^clang-format");
+  line "fmt.ocamlformat_no_config" (ff_scenario "ocamlformat~~~~true~cmd^ocamlformat");
+  line "fmt.ruff0" (ff_scenario "ruff~~/tmp/th50/work/sub/pyproject.toml=[tool.ruff]~~true~cmd^ruff;counts");
+  line "fmt.ruff1" (ff_scenario "ruff~~/tmp/th50/work/sub/pyproject.toml=[tool.black]~~true~cmd^ruff;counts");
+  line "fmt.ruff2" (ff_scenario "ruff~~/tmp/th50/work/sub/ruff.toml=~~true~cmd^ruff;counts");
+  line "fmt.ruff3" (ff_scenario "ruff~~/tmp/th50/work/sub/.ruff.toml=~~true~cmd^ruff;counts");
+  line "fmt.ruff4" (ff_scenario "ruff~~/tmp/th50/work/sub/requirements.txt=ruff==1~~true~cmd^ruff;counts");
+  line "fmt.ruff5" (ff_scenario "ruff~~/tmp/th50/work/sub/requirements.txt=black~~true~cmd^ruff;counts");
+  line "fmt.ruff6" (ff_scenario "ruff~~/tmp/th50/work/sub/Pipfile=ruff~~true~cmd^ruff;counts");
+  line "fmt.ruff7" (ff_scenario "ruff~~/tmp/th50/work/pyproject.toml=x ruff y~~true~cmd^ruff;counts");
+  line "fmt.ruff8" (ff_scenario "ruff~~~~true~cmd^ruff;counts");
+  line "fmt.ruff9" (ff_scenario "~~/tmp/th50/work/sub/ruff.toml=~~true~cmd^ruff;counts");
+  line "fmt.ruff10" (ff_scenario "ruff~~/tmp/th50/work/sub/pyproject.toml=[tool.black];/tmp/th50/work/pyproject.toml=[tool.ruff]~~true~cmd^ruff;counts");
+  line "fmt.air0" (ff_scenario "air~~~/bin/air^e^0^R language formatter~true~cmd^air;counts");
+  line "fmt.air1" (ff_scenario "air~~~/bin/air^e^0^R language~true~cmd^air;counts");
+  line "fmt.air2" (ff_scenario "air~~~/bin/air^e^0^formatter R language~true~cmd^air;counts");
+  line "fmt.air3" (ff_scenario "air~~~/bin/air^e^0^first\nR language formatter~true~cmd^air;counts");
+  line "fmt.air4" (ff_scenario "air~~~/bin/air^e^1^R language formatter~true~cmd^air;counts");
+  line "fmt.air5" (ff_scenario "air~~~/bin/air^x^0^~true~cmd^air;counts");
+  line "fmt.air6" (ff_scenario "air~~~/bin/air^s^9^~true~cmd^air;counts");
+  line "fmt.air7" (ff_scenario "air~~~/bin/air^e^0^~true~cmd^air;counts");
+  line "fmt.uv0" (ff_scenario "uv~~~/bin/uv^e^0^help~true~cmd^uv");
+  line "fmt.uv1" (ff_scenario "uv~~~/bin/uv^e^2^~true~cmd^uv");
+  line "fmt.uv2" (ff_scenario "uv~~~/bin/uv^x^0^~true~cmd^uv");
+  line "fmt.uv3" (ff_scenario "uv~~~/bin/uv^s^9^~true~cmd^uv");
+  line "fmt.pint0" (ff_scenario "~~/tmp/th50/work/sub/composer.json={\"require\":{\"laravel/pint\":\"1\"}}~~true~cmd^pint");
+  line "fmt.pint1" (ff_scenario "~~/tmp/th50/work/sub/composer.json={\"require-dev\":{\"laravel/pint\":\"1\"}}~~true~cmd^pint");
+  line "fmt.pint2" (ff_scenario "~~/tmp/th50/work/sub/composer.json={\"require\":{\"other\":\"1\"}}~~true~cmd^pint");
+  line "fmt.pint3" (ff_scenario "~~/tmp/th50/work/sub/composer.json={bad~~true~cmd^pint");
+  line "fmt.pint4" (ff_scenario "~~/tmp/th50/work/composer.json={\"require\":{\"laravel/pint\":\"1\"}}~~true~cmd^pint");
+  line "fmt.pint5" (ff_scenario "~~/tmp/th50/work/sub/composer.json={\"require\":{}};/tmp/th50/work/composer.json={\"require-dev\":{\"laravel/pint\":\"1\"}}~~true~cmd^pint");
+  line "fmt.cache_success" (ff_scenario "gofmt~~~~true~cmd^gofmt;cmd^gofmt;counts");
+  line "fmt.cache_none_reprobe" (ff_scenario "~~~~true~cmd^gofmt;cmd^gofmt;counts");
+  line "fmt.cache_air" (ff_scenario "air~~~/bin/air^e^0^R language formatter~true~cmd^air;cmd^air;counts");
+  line "fmt.cfg_disable" (ff_scenario "gofmt,mix,zig,clang-format,ktlint,ruff,air,uv,rubocop,standardrb,htmlbeautifier,dart,ocamlformat,terraform,latexindent,gleam,shfmt,nixfmt,rustfmt,ormolu,cljfmt,dfmt~prettier,oxfmt,@biomejs/biome~/tmp/th50/work/sub/package.json={\"dependencies\":{\"prettier\":\"1\",\"oxfmt\":\"2\"}};/tmp/th50/work/sub/biome.json={};/tmp/th50/work/sub/.clang-format=x;/tmp/th50/work/sub/pyproject.toml=[tool.ruff]\n;/tmp/th50/work/sub/.ocamlformat=x;/tmp/th50/work/sub/composer.json={\"require\":{\"laravel/pint\":\"1\"}}~/bin/air^e^0^R language formatter~entries;gofmt^1^-^-^-;prettier^1^-^-^-~list;cmd^gofmt");
+  line "fmt.cfg_disable_false" (ff_scenario "gofmt~~~~entries;gofmt^0^-^-^-~cmd^gofmt");
+  line "fmt.cfg_custom_command" (ff_scenario "~~~~entries;mine^-^myfmt,--fast,$FILE^-^.txt,.md~list");
+  line "fmt.cfg_custom_no_command" (ff_scenario "~~~~entries;mine^-^-^-^.txt~list;cmd^mine");
+  line "fmt.cfg_custom_empty_command" (ff_scenario "~~~~entries;mine^-^^-^.txt~list");
+  line "fmt.cfg_custom_empty_exts" (ff_scenario "~~~~entries;mine^-^myfmt^-^~list");
+  line "fmt.cfg_override_exts_only" (ff_scenario "gofmt~~~~entries;gofmt^-^-^-^.go,.mod~list");
+  line "fmt.cfg_override_env_bun" (ff_scenario "~prettier~/tmp/th50/work/sub/package.json={\"dependencies\":{\"prettier\":\"1\"}}~~entries;prettier^-^-^BUN_BE_BUN=0,EXTRA=1^-~list");
+  line "fmt.cfg_override_env_new" (ff_scenario "~~~~entries;mine^-^myfmt^A=1,B=2,A=3^.txt~list");
+  line "fmt.cfg_override_command_builtin" (ff_scenario "gofmt~~~~entries;gofmt^-^customfmt,$FILE^-^-~list;counts");
+  line "fmt.cfg_dup_entries" (ff_scenario "~~~~entries;mine^-^first^-^.txt;other^-^other^-^.md;mine^-^second^-^.rs~list");
+  line "fmt.cfg_disable_then_readd" (ff_scenario "gofmt~~~~entries;gofmt^1^-^-^-;gofmt^-^back,$FILE^-^-~list");
+  line "fmt.cfg_readd_then_disable" (ff_scenario "~~~~entries;mine^-^myfmt^-^.txt;mine^1^-^-^-~list");
+  line "fmt.cfg_order_new_at_end" (ff_scenario "gofmt~~~~entries;zeta^-^z^-^.z;alpha^-^a^-^.a~list");
+  line "fmt.editor_set_new" (ff_scenario "~~~~none~tset^mine^.txt^myfmt,$FILE;list");
+  line "fmt.editor_set_replace" (ff_scenario "gofmt,mix~~~~true~tset^gofmt^.go^newfmt,$FILE;cmd^gofmt;cmd^mix");
+  line "fmt.editor_remove" (ff_scenario "gofmt,mix~~~~true~tremove^gofmt;cmd^gofmt;cmd^mix");
+  line "fmt.editor_remove_missing" (ff_scenario "~~~~none~tremove^nope;list");
+  line "fmt.editor_reload" (ff_scenario "gofmt~~~~true~tset^mine^.txt^myfmt;list;reload;list");
+  line "fmt.editor_remove_reload" (ff_scenario "gofmt,mix~~~~true~tremove^gofmt;reload;cmd^gofmt;cmd^mix");
+  line "fmt.config_switch" (ff_scenario "gofmt~~~~none~list;config^true;cmd^gofmt;config^false;list");
+  line "fmt.config_switch_transform" (ff_scenario "~~~~true~tset^mine^.txt^myfmt;config^false;list");
+  line "fmt.editor_set_none" (ff_scenario "~~~~none~tset^mine^.txt^-;list;file^a.txt^1");
+  line "fmt.file_first_ok" (ff_scenario "~~~first^e^0^;second^e^0^~entries;a^-^first,$FILE^-^.txt;b^-^second,$FILE^-^.txt~file^dir/a.txt^1;counts");
+  line "fmt.file_fallthrough_exit" (ff_scenario "~~~first^e^3^;second^e^0^~entries;a^-^first,$FILE^-^.txt;b^-^second,$FILE^-^.txt~file^dir/a.txt^1");
+  line "fmt.file_fallthrough_spawn" (ff_scenario "~~~first^x^0^;second^e^0^~entries;a^-^first,$FILE^-^.txt;b^-^second,$FILE^-^.txt~file^dir/a.txt^1");
+  line "fmt.file_fallthrough_signal" (ff_scenario "~~~first^s^9^;second^e^0^~entries;a^-^first,$FILE^-^.txt;b^-^second,$FILE^-^.txt~file^dir/a.txt^1");
+  line "fmt.file_all_fail" (ff_scenario "~~~first^e^1^;second^e^2^~entries;a^-^first,$FILE^-^.txt;b^-^second,$FILE^-^.txt~file^dir/a.txt^1");
+  line "fmt.file_nonlocal" (ff_scenario "~~~~entries;a^-^first,$FILE^-^.txt~file^dir/a.txt^0;counts");
+  line "fmt.file_no_match" (ff_scenario "~~~~entries;a^-^first,$FILE^-^.txt~file^dir/a.rs^1");
+  line "fmt.file_enabled_none_skip" (ff_scenario "~~~~entries;a^-^-^-^.txt;b^-^second,$FILE^-^.txt~file^dir/a.txt^1");
+  line "fmt.file_replace_first_only" (ff_scenario "~~~~entries;a^-^fmt,$FILE:$FILE,--file=$FILE^-^.txt~file^dir/a.txt^1");
+  line "fmt.file_no_file_arg" (ff_scenario "~~~~entries;a^-^fmt,--check^-^.txt~file^dir/a.txt^1");
+  line "fmt.file_empty_command" (ff_scenario "~~~~entries;a^-^^-^.txt;b^-^second,$FILE^-^.txt~file^dir/a.txt^1");
+  line "fmt.file_builtin_gofmt" (ff_scenario "gofmt~~~/bin/gofmt^e^0^~true~file^main.go^1;file^main.go^1;counts");
+  line "fmt.file_dotfile_ext" (ff_scenario "~~~~entries;a^-^fmt,$FILE^-^~file^.gitignore^1");
+  line "fmt.file_case_ext" (ff_scenario "gofmt~~~~true~file^main.GO^1");
+  line "fmt.ext0" (Formatter50.extension "a.txt");
+  line "fmt.ext1" (Formatter50.extension "dir/a.tar.gz");
+  line "fmt.ext2" (Formatter50.extension ".gitignore");
+  line "fmt.ext3" (Formatter50.extension "dir/.hidden");
+  line "fmt.ext4" (Formatter50.extension "noext");
+  line "fmt.ext5" (Formatter50.extension "a.");
+  line "fmt.ext6" (Formatter50.extension "dir.with.dots/file");
+  line "fmt.ext7" (Formatter50.extension "/a/b.ml");
+  line "fmt.ext8" (Formatter50.extension "a/b.c/d");
+  line "fmt.ext9" (Formatter50.extension "");
+  line "fmt.ext10" (Formatter50.extension ".");
+  line "fmt.ext11" (Formatter50.extension "..");
+  line "fmt.ext12" (Formatter50.extension "x/.y.z");
+  line "fmt.replace0" (Formatter50.replace_first "$FILE:$FILE" ~from:"$FILE" ~to_:"a.txt");
+  line "fmt.replace1" (Formatter50.replace_first "hello" ~from:"l" ~to_:"L");
+  line "fmt.replace2" (Formatter50.replace_first "hello" ~from:"z" ~to_:"L");
+  line "fmt.replace3" (Formatter50.replace_first "hello" ~from:"" ~to_:"L");
+  line "fmt.replace4" (Formatter50.replace_first "" ~from:"a" ~to_:"b");
+  line "fmt.replace5" (Formatter50.replace_first "aaa" ~from:"aa" ~to_:"b");
+  line "fmt.replace6" (Formatter50.replace_first "--file=$FILE" ~from:"$FILE" ~to_:"x");
+  line "fmt.dirname0" (Formatter50.dirname "/a/b/c");
+  line "fmt.dirname1" (Formatter50.dirname "/a/b/");
+  line "fmt.dirname2" (Formatter50.dirname "/a");
+  line "fmt.dirname3" (Formatter50.dirname "/");
+  line "fmt.dirname4" (Formatter50.dirname "a/b");
+  line "fmt.dirname5" (Formatter50.dirname "a");
+  line "fmt.dirname6" (Formatter50.dirname "");
+  line "fmt.dirname7" (Formatter50.dirname ".");
+  line "fmt.dirname8" (Formatter50.dirname "/a//b");
+  line "fmt.dirname9" (Formatter50.dirname "a/b/c.txt");
+  line "fmt.findup0" (ff_find_up_direct "/tmp/th50/up/a/b" "/tmp/th50/up" "cfg" "/tmp/th50/up/a/b/cfg;/tmp/th50/up/a/cfg;/tmp/th50/up/cfg");
+  line "fmt.findup1" (ff_find_up_direct "/tmp/th50/up/a/b" "/tmp/th50/up/a" "cfg" "/tmp/th50/up/a/cfg;/tmp/th50/up/cfg");
+  line "fmt.findup2" (ff_find_up_direct "/tmp/th50/up/a" "/tmp/th50/up/a" "cfg" "/tmp/th50/up/a/cfg");
+  line "fmt.findup3" (ff_find_up_direct "/tmp/th50/up/a/b" "/tmp/th50/up" "cfg" "");
+  line "fmt.findup4" (ff_find_up_direct "/tmp/th50/up" "/" "cfg" "/tmp/th50/up/cfg");
+  line "fmt.findup5" (ff_find_up_direct "rel/path" "rel" "cfg" "");
+  line "fmt.npmpick0" (ff_npm_pick_direct "prettier" "" "-");
+  line "fmt.npmpick1" (ff_npm_pick_direct "prettier" "prettier" "-");
+  line "fmt.npmpick2" (ff_npm_pick_direct "prettier" "a,b" "{\"bin\":\"./cli.js\"}");
+  line "fmt.npmpick3" (ff_npm_pick_direct "prettier" "a,b" "{\"bin\":{\"prettier\":\"cli.js\",\"x\":\"y\"}}");
+  line "fmt.npmpick4" (ff_npm_pick_direct "prettier" "a,b" "{\"bin\":{\"x\":\"y\",\"z\":\"w\"}}");
+  line "fmt.npmpick5" (ff_npm_pick_direct "prettier" "a,b" "{\"bin\":{}}");
+  line "fmt.npmpick6" (ff_npm_pick_direct "prettier" "a,b" "{\"name\":\"prettier\"}");
+  line "fmt.npmpick7" (ff_npm_pick_direct "prettier" "a,b" "{bad");
+  line "fmt.npmpick8" (ff_npm_pick_direct "prettier" "a,b" "-");
+  line "fmt.npmpick9" (ff_npm_pick_direct "@biomejs/biome" "a,b" "{\"bin\":{\"biome\":\"cli.js\",\"other\":\"x\"}}");
+  line "fmt.npmpick10" (ff_npm_pick_direct "@biomejs/biome" "a,b" "{\"bin\":\"cli.js\"}");
+  line "fmt.npmpick11" (ff_npm_pick_direct "@scope" "a,b" "{\"bin\":{\"@scope\":\"x\",\"y\":\"z\"}}");
+  line "fmt.npmpick12" (ff_npm_pick_direct "prettier" "a,b" "{\"bin\":42}");
+  line "fmt.npmpick13" (ff_npm_pick_direct "prettier" "only" "{\"bin\":{}}");
+  line "fmt.cachekey0" (Formatter50.npm_cache_key "prettier");
+  line "fmt.cachekey1" (Formatter50.npm_cache_key "@biomejs/biome");
+  line "fmt.cachekey2" (Formatter50.npm_cache_key "x");
+  line "fmt.npmwhich0" (ff_npm_which_direct "prettier" "1,3,2" "prettier" "-" "");
+  line "fmt.npmwhich1" (ff_npm_which_direct "prettier" "abc,2" "prettier" "-" "");
+  line "fmt.npmwhich2" (ff_npm_which_direct "prettier" "abc" "prettier" "-" "");
+  line "fmt.npmwhich3" (ff_npm_which_direct "prettier" "" "prettier" "-" "");
+  line "fmt.npmwhich4" (ff_npm_which_direct "prettier" "01,1" "prettier" "-" "");
+  line "fmt.npmwhich5" (ff_npm_which_direct "prettier" "-1,0" "prettier" "-" "");
+  line "fmt.npmwhich6" (ff_npm_which_direct "prettier" "+3,2" "prettier" "-" "");
+  line "fmt.npmwhich7" (ff_npm_which_direct "prettier" "2" "a,b" "{\"bin\":{\"prettier\":\"x\"}}" "npm");
+  line "fmt.npmwhich8" (ff_npm_which_direct "prettier" "2" "" "-" "");
+  line "fmt.envarray0" (ff_env_array "A=1;B=2;C=3" "" "");
+  line "fmt.envarray1" (ff_env_array "A=1;B=2;C=3" "B=9" "");
+  line "fmt.envarray2" (ff_env_array "A=1;B=2" "" "B=9,D=4");
+  line "fmt.envarray3" (ff_env_array "A=1;B=2;A=3" "A=9" "");
+  line "fmt.envarray4" (ff_env_array "NOEQ;A=1" "A=2" "A=3");
+  line "fmt.envarray5" (ff_env_array "" "" "X=1");
+  line "fmt.envarray6" (ff_env_array "PATH=/bin;HOME=/h" "PATH=/usr/bin" "BUN_BE_BUN=1");
+  line "fmt.envarray7" (ff_env_array "A=1;B=2" "Z=9" "");
+  line "fmt.which0" (ff_which_direct "gofmt" "PATH=/usr/bin" "/globalbin" "gofmt");
+  line "fmt.which1" (ff_which_direct "gofmt" "PATH=/usr/bin,Path=/win" "/globalbin" "gofmt");
+  line "fmt.which2" (ff_which_direct "" "Path=/win" "/globalbin" "gofmt");
+  line "fmt.which3" (ff_which_direct "gofmt" "" "" "gofmt");
+  line "fmt.which4" (ff_which_direct "gofmt" "PATH=" "/b" "mix");
+  line "fs.truthy0" (fs_truthy "1" true);
+  line "fs.truthy1" (fs_truthy "true" true);
+  line "fs.truthy2" (fs_truthy "TRUE" true);
+  line "fs.truthy3" (fs_truthy "True" true);
+  line "fs.truthy4" (fs_truthy "0" true);
+  line "fs.truthy5" (fs_truthy "false" true);
+  line "fs.truthy6" (fs_truthy "yes" true);
+  line "fs.truthy7" (fs_truthy "" true);
+  line "fs.truthy8" (fs_truthy " true" true);
+  line "fs.truthy9" (fs_truthy "1" false);
+  line "fs.enabled0" (fs_enabled "-" "Unix" true "/home/u" "/work");
+  line "fs.enabled1" (fs_enabled "-" "Win32" true "/home/u" "/work");
+  line "fs.enabled2" (fs_enabled "1" "Unix" true "/home/u" "/work");
+  line "fs.enabled3" (fs_enabled "true" "Unix" true "/home/u" "/work");
+  line "fs.enabled4" (fs_enabled "0" "Win32" true "/home/u" "/work");
+  line "fs.enabled5" (fs_enabled "false" "Unix" true "/home/u" "/work");
+  line "fs.enabled6" (fs_enabled "-" "Unix" false "/home/u" "/work");
+  line "fs.enabled7" (fs_enabled "-" "Unix" true "/work" "/work");
+  line "fs.enabled8" (fs_enabled "-" "Unix" true "-" "/work");
+  line "fs.enabled9" (fs_enabled "-" "Unix" true "-" "");
+  line "fs.enabled10" (fs_enabled "-" "Unix" true "" "");
+  line "fs.dirs0" (String.concat "," (Fs_search50.directories_of (ff_split ',' "a/b/c.txt,a/b/d.txt,a/e.txt,top.txt")));
+  line "fs.dirs1" (String.concat "," (Fs_search50.directories_of (ff_split ',' "src/main.ml,src/lib/util.ml,docs/readme.md")));
+  line "fs.dirs2" (String.concat "," (Fs_search50.directories_of (ff_split ',' "a.txt")));
+  line "fs.dirs3" (String.concat "," (Fs_search50.directories_of (ff_split ',' "")));
+  line "fs.dirs4" (String.concat "," (Fs_search50.directories_of (ff_split ',' "a/b/,a/c.txt")));
+  line "fs.dirs5" (String.concat "," (Fs_search50.directories_of (ff_split ',' "/abs/path.txt,rel.txt")));
+  line "fs.dirs6" (String.concat "," (Fs_search50.directories_of (ff_split ',' "x/y/z/w.txt,x/y/q.txt,x/r.txt")));
+  line "fs.trim0" (Fs_search50.trim "  hello  ");
+  line "fs.trim1" (Fs_search50.trim "\thello\t");
+  line "fs.trim2" (Fs_search50.trim "hello");
+  line "fs.trim3" (Fs_search50.trim "   ");
+  line "fs.trim4" (Fs_search50.trim "");
+  line "fs.trim5" (Fs_search50.trim " a b ");
+  line "fs.trim6" (Fs_search50.trim "\nhello\n");
+  line "fs.trim7" (Fs_search50.trim "x");
+  line "fs.score0" ((match Fs_search50.fff_score "main" "src/main.ml" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score1" ((match Fs_search50.fff_score "main" "main.ml" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score2" ((match Fs_search50.fff_score "main" "src/domain.ml" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score3" ((match Fs_search50.fff_score "mn" "src/main.ml" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score4" ((match Fs_search50.fff_score "MAIN" "src/main.ml" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score5" ((match Fs_search50.fff_score "main" "src/Main.ml" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score6" ((match Fs_search50.fff_score "fml" "src/formatter.ml" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score7" ((match Fs_search50.fff_score "fmt" "src/formatter.ml" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score8" ((match Fs_search50.fff_score "util" "lib/util.ml" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score9" ((match Fs_search50.fff_score "utl" "lib/util.ml" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score10" ((match Fs_search50.fff_score "xyz" "src/main.ml" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score11" ((match Fs_search50.fff_score "main" ".gitignore" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score12" ((match Fs_search50.fff_score "mian" "src/main.ml" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score13" ((match Fs_search50.fff_score "formater" "src/formatter.ml" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score14" ((match Fs_search50.fff_score "" "src/main.ml" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score15" ((match Fs_search50.fff_score "a" "a" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score16" ((match Fs_search50.fff_score "a" "ba" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score17" ((match Fs_search50.fff_score "a" "b/a" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score18" ((match Fs_search50.fff_score "ab" "a/b" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score19" ((match Fs_search50.fff_score "ab" "xab" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score20" ((match Fs_search50.fff_score "ab" "aXb" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score21" ((match Fs_search50.fff_score "fb" "fooBar" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score22" ((match Fs_search50.fff_score "fb" "foobar" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score23" ((match Fs_search50.fff_score "fb" "foo/bar" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score24" ((match Fs_search50.fff_score "test" "src/test_main.ml" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score25" ((match Fs_search50.fff_score "test" "src/main_test.ml" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score26" ((match Fs_search50.fff_score "deep" "a/b/c/d/deep.txt" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score27" ((match Fs_search50.fff_score "deep" "deep.txt" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score28" ((match Fs_search50.fff_score "longquery" "src/longqueryfile.txt" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score29" ((match Fs_search50.fff_score "lq" "src/longqueryfile.txt" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score30" ((match Fs_search50.fff_score "git" ".gitignore" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score31" ((match Fs_search50.fff_score "ignore" ".gitignore" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score32" ((match Fs_search50.fff_score "ml" "src/main.ml" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score33" ((match Fs_search50.fff_score "srcmain" "src/main.ml" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score34" ((match Fs_search50.fff_score "sm" "src/main.ml" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score35" ((match Fs_search50.fff_score "zz" "src/main.ml" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score36" ((match Fs_search50.fff_score "aaa" "banana" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.score37" ((match Fs_search50.fff_score "ana" "banana" with | Some n -> string_of_int n | None -> "-"));
+  line "fs.find_fff_empty" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^^-^10^100^-^Unix^/home/u^-");
+  line "fs.find_fff_empty_file" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^^file^10^100^-^Unix^/home/u^-");
+  line "fs.find_fff_empty_dir" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^^directory^10^100^-^Unix^/home/u^-");
+  line "fs.find_fff_empty_other" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^^other^10^100^-^Unix^/home/u^-");
+  line "fs.find_fff_empty_limit" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^^-^3^100^-^Unix^/home/u^-");
+  line "fs.find_fff_empty_limit0" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^^-^0^100^-^Unix^/home/u^-");
+  line "fs.find_fff_empty_limitneg" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^^-^-1^100^-^Unix^/home/u^-");
+  line "fs.find_fff_query" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^main^-^10^100^-^Unix^/home/u^-");
+  line "fs.find_fff_query_trim" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^  main  ^-^10^100^-^Unix^/home/u^-");
+  line "fs.find_fff_query_spaces_only" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^   ^-^10^100^-^Unix^/home/u^-");
+  line "fs.find_fff_typo" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^mian^-^10^100^-^Unix^/home/u^-");
+  line "fs.find_fff_no_match" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^zzzzz^-^10^100^-^Unix^/home/u^-");
+  line "fs.find_fff_kind_file" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^src^file^10^100^-^Unix^/home/u^-");
+  line "fs.find_fff_kind_dir" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^src^directory^10^100^-^Unix^/home/u^-");
+  line "fs.find_fff_limit" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^m^-^2^100^-^Unix^/home/u^-");
+  line "fs.find_rg_query" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^main^-^10^100^1^Unix^/home/u^-");
+  line "fs.find_rg_empty" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^^-^10^100^1^Unix^/home/u^-");
+  line "fs.find_rg_spaces" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^src main^-^10^100^1^Unix^/home/u^-");
+  line "fs.find_rg_kind_dir" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^src^directory^10^100^1^Unix^/home/u^-");
+  line "fs.find_rg_limit" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^m^-^2^100^1^Unix^/home/u^-");
+  line "fs.find_rg_limit0" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^main^-^0^100^1^Unix^/home/u^-");
+  line "fs.find_win32_rg" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^main^-^10^100^-^Win32^/home/u^-");
+  line "fs.find_home_rg" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^main^-^10^100^-^Unix^/work^-");
+  line "fs.find_no_git_rg" (fs_scenario "/work/src^d;/work/src/main.ml^f~find^/work^main^-^10^100^-^Unix^/home/u^-");
+  line "fs.find_rg_index" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^alpha^-^10^100^-^Unix^/home/u^0:src/alpha.ml+src/beta.ml");
+  line "fs.find_rg_index_code1_lines" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^alpha^-^10^100^-^Unix^/home/u^1:src/alpha.ml");
+  line "fs.find_rg_index_code1_empty_walk" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^main^-^10^100^-^Unix^/home/u^1:");
+  line "fs.find_rg_index_err_walk" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^main^-^10^100^-^Unix^/home/u^err");
+  line "fs.find_cache_hit" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^alpha^-^10^100^-^Unix^/home/u^0:src/alpha.ml;find^/work^beta^-^10^109^-^Unix^/home/u^0:src/beta.ml");
+  line "fs.find_cache_expire" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f~find^/work^alpha^-^10^100^-^Unix^/home/u^0:src/alpha.ml;find^/work^beta^-^10^110^-^Unix^/home/u^0:src/beta.ml");
+  line "fs.find_cache_other_dir" (fs_scenario "/work/.git^d;/work/src^d;/work/src/main.ml^f;/work/src/formatter.ml^f;/work/src/util.ml^f;/work/docs^d;/work/docs/readme.md^f;/work/top.txt^f;/work/.gitignore^f;/other/.git^d;/other/x.ml^f~find^/work^main^-^10^100^-^Unix^/home/u^0:src/main.ml;find^/other^x^-^10^101^-^Unix^/home/u^0:x.ml;find^/work^main^-^10^102^-^Unix^/home/u^0:src/other.ml");
+  line "fs.walk_git_skipped" (fs_scenario "/work/.git^d;/work/.git/config^f;/work/a.txt^f~find^/work^^-^10^100^-^Unix^/home/u^-");
+  line "fs.walk_other_kind" (fs_scenario "/work/.git^d;/work/link^o;/work/a.txt^f;/work/sub^d;/work/sub/b.txt^f~find^/work^^-^10^100^-^Unix^/home/u^-");
+  line "fs.walk_nested_order" (fs_scenario "/work/.git^d;/work/z^d;/work/z/one.txt^f;/work/a.txt^f;/work/m^d;/work/m/two.txt^f~find^/work^txt^-^10^100^1^Unix^/home/u^-");
+  line "fs.walk_depth_cap" (fs_scenario "/work/.git^d;/work/d1^d;/work/d1/d2^d;/work/d1/d2/d3^d;/work/d1/d2/d3/d4^d;/work/d1/d2/d3/d4/d5^d;/work/d1/d2/d3/d4/d5/d6^d;/work/d1/d2/d3/d4/d5/d6/d7^d;/work/d1/d2/d3/d4/d5/d6/d7/d8^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33/d34^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33/d34/d35^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33/d34/d35/leaf.txt^f;/work/shallow.txt^f~find^/work^leaf^-^10^100^-^Unix^/home/u^-;find^/work^shallow^-^10^100^-^Unix^/home/u^-");
+  line "fs.find_empty_tree" (fs_scenario "/work/.git^d~find^/work^^-^10^100^-^Unix^/home/u^-");
+  line "fs.find_rg_empty_tree" (fs_scenario "/work/.git^d~find^/work^x^-^10^100^1^Unix^/home/u^-");

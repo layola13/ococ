@@ -1259,3 +1259,30 @@ exists-among-many behavior. Oracle 4874 double-run identical,
 dump-sa 335835, native segmented base + pxcache + fuzzydbg +
 evmp + loccmd 4874/4874 0 diff rc0 (whole-harness heap arena
 still exhausts, disclosed), pty fuzzydbg self-test rc0.
+
+Formatter + fs_search assembly landed (TUI50):
+lib/formatter.ml and lib/fs_search.ml deterministic
+semantics. Formatter is the builtins table/order/extensions/
+environment, enabled probes over injected which/npm/find_up
+file contents/command outputs (npm-dependency, biome,
+clang/ocamlformat config gates, ruff config/dependency
+match, air/uv command probes, pint composer gate),
+configured overrides (disabled, extensions, environment
+merge, command), editor set/remove with transform reload,
+first-match file with log lines and fallthrough on exit/
+spawn/signal, extension/replace_first/dirname/find_up,
+npm pick/cache key/generation choice and environment
+merge. Fs_search is truthy/fff_enabled gates,
+directories_of, trim, fff_score optimal-alignment DP with
+LCS typo tolerance, and find in both layers (fff empty
+root entry and depth/length/alpha sort, score sort, and
+the ripgrep layer over the existing Fuzzy go kind 0),
+with the 10s index cache and walk fallback. Validation
+is native per user order (relay 85384): oracle double-run
++ dump-sa + build-asm (SA_NO_INLINE=1) + as/ld run 0
+diff; run-file/JS full compare disabled. The whole-harness
+native run exhausts the static 256 MiB heap arena, so the
+runner executes base + pxcache + fuzzydbg + evmp + loccmd
++ fmtfs segments (TH_SEGMENT) and concatenates in oracle
+order. Pty --script fmtfs preset added. Mini Kit
+untouched; AJ2 not executed; nothing added to 25027.
