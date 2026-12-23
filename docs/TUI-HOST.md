@@ -1021,3 +1021,23 @@ code/errno raw text) rendering entry JSON in field order.
 Config/credential loading stays an effect face. Pty --script
 managedpolicy preset added. Mini Kit untouched; AJ2 not
 executed; nothing added to 25027.
+
+Session usage + kv assembly landed (TUI41):
+lib/session_usage.ml and lib/kv.ml deterministic semantics.
+Usage fields ride ThOptF struct fields, native payloads ride
+JSON texts on the ThJson arena, costs ride a Vec<ThCost>:
+visible output tokens, stored tokens (finite/safe), cache TTL
+(cache_creation 1h/5m, input/prompt details 30m/12h shorter
+wins), tiered calculate_cost (largest exceeded context tier,
+else untiered), context-sized tokens (grow input, shrink with
+round-half-up cache split), record (provider cost authoritative
+including zero), add. Kv: prefix_end code-point successor,
+sql_text hex CAST, get (invalid JSON is a miss or on_invalid),
+set/remove SQL text, scan limit clamp (NaN 100, 1..1000),
+scan SQL conditions/order/limit+1, page entries (invalid JSON
+dropped) and next cursor, scan_all paging over injected rows,
+leader lease claim/release SQL and claim decide. JSON values
+render canonical (field order, raw numbers, Json.to_string
+escapes). SQLite execution and clock stay effect faces; now is
+injected. Pty --script usagekv preset added. Mini Kit
+untouched; AJ2 not executed; nothing added to 25027.

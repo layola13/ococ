@@ -25264,3 +25264,715 @@ fn th_es_render(e: &ThEs, start: i64) -> Str {
     }
     return th_cat(out, th_s("]"));
 }
+
+// ---------- session usage + kv (TUI41) ----------
+// lib/session_usage.ml + lib/kv.ml deterministic semantics.
+// Usage fields: ThOptF struct fields in field order
+// (non_cached, cache_read, cache_write, output, reasoning,
+// context, cost_usd); native payloads are JSON texts parsed on
+// the ThJson arena. Kv rows are injected; SQL text generated
+// exactly; JSON values render canonical. SQLite execution and
+// clock stay effect faces; now is injected.
+
+fn th_su_finite(v: f64) -> f64 {
+    if v - v == 0.0 { return v; };
+    return 0.0;
+}
+fn th_su_safe(has: bool, v: f64) -> f64 {
+    if has == false { return 0.0; };
+    let f: f64 = th_su_finite(v);
+    if f > 0.0 { return f; };
+    return 0.0;
+}
+fn th_su_fmt(f: f64) -> Str {
+    if f != f { return th_s("nan"); };
+    if f - f != 0.0 {
+        if f > 0.0 { return th_s("inf"); };
+        return th_s("-inf");
+    };
+    let neg: bool = f < 0.0;
+    let a: f64 = f;
+    if neg { a = 0.0 - f; };
+    let scaled: i64 = (a * 10000000000.0 + 0.5) as i64;
+    let ip: i64 = scaled / 10000000000;
+    let fp: i64 = scaled % 10000000000;
+    let out: Str = th_s(format("{}", ip));
+    if neg && scaled != 0 { out = th_cat(th_s("-"), out); };
+    if fp == 0 { return out; };
+    let fs: Str = th_s(format("{}", fp));
+    while fs.len < 10 { fs = th_cat(th_s("0"), fs); };
+    while fs.len > 0
+        && str_byte(fs, fs.len - 1) == 48 {
+        fs = str_sub(fs, 0, fs.len - 1);
+    }
+    return th_cat(out, th_cat(th_s("."), fs));
+}
+struct ThOptF { has: bool, raw: Str }
+struct ThUsage {
+    non_cached: ThOptF, cache_read: ThOptF,
+    cache_write: ThOptF, output: ThOptF,
+    reasoning: ThOptF, context: ThOptF, cost_usd: ThOptF,
+    has_source: bool, source: Str,
+    native_keys: Vec<Str>, native_texts: Vec<Str>
+}
+struct ThTokens {
+    input: Str, output: Str, reasoning: Str,
+    cache_read: Str, cache_write: Str
+}
+struct ThCost {
+    has_tier: bool, tier: Str,
+    input: Str, output: Str,
+    cache_read: Str, cache_write: Str
+}
+struct ThCosts { items: Vec<ThCost> }
+fn th_push_cost(v: &Vec<ThCost>, x: ThCost) { v.push(x); }
+struct ThRecorded { tokens: ThTokens, cost: Str }
+fn th_su_val(tok: Str) -> f64 {
+    if th_eq(tok, th_s("nan")) {
+        let big: f64 = th_su_parse_f64(th_s("1e308")) * 10.0;
+        return big - big;
+    };
+    if th_eq(tok, th_s("inf")) {
+        return th_su_parse_f64(th_s("1e308")) * 10.0;
+    };
+    if th_eq(tok, th_s("-inf")) {
+        return 0.0 - th_su_parse_f64(th_s("1e308")) * 10.0;
+    };
+    return th_su_parse_f64(tok);
+}
+fn th_su_visible(u: ThUsage) -> f64 {
+    let out: f64 = 0.0;
+    if u.output.has { out = th_su_val(u.output.raw); };
+    let rea: f64 = 0.0;
+    if u.reasoning.has { rea = th_su_val(u.reasoning.raw); };
+    let d: f64 = out - rea;
+    if d != d { return d; };
+    if d > 0.0 { return d; };
+    return 0.0;
+}
+fn th_su_tokens(u: ThUsage) -> ThTokens {
+    return ThTokens {
+        input: th_su_fmt(th_su_safe(u.non_cached.has,
+                                    th_su_val(u.non_cached.raw))),
+        output: th_su_fmt(th_su_safe(true, th_su_visible(u))),
+        reasoning: th_su_fmt(th_su_safe(u.reasoning.has,
+                                        th_su_val(u.reasoning.raw))),
+        cache_read: th_su_fmt(th_su_safe(u.cache_read.has,
+                                         th_su_val(u.cache_read.raw))),
+        cache_write: th_su_fmt(th_su_safe(
+            u.cache_write.has, th_su_val(u.cache_write.raw))) };
+}
+fn th_su_render_tokens(t: ThTokens) -> Str {
+    return th_cat(t.input,
+        th_cat(th_s(","), th_cat(t.output,
+        th_cat(th_s(","), th_cat(t.reasoning,
+        th_cat(th_s(","), th_cat(t.cache_read,
+        th_cat(th_s(","), t.cache_write))))))));
+}
+fn th_su_parse_f64(raw: Str) -> f64 {
+    let n: i64 = raw.len as i64;
+    let i: i64 = 0;
+    let neg: bool = false;
+    if i < n && str_byte(raw, i as u64) == 45 {
+        neg = true; i = i + 1;
+    };
+    let v: f64 = 0.0;
+    while i < n {
+        let b: i64 = str_byte(raw, i as u64);
+        if b < 48 || b > 57 { break; };
+        v = v * 10.0 + (b - 48) as f64;
+        i = i + 1;
+    }
+    if i < n && str_byte(raw, i as u64) == 46 {
+        i = i + 1;
+        let div: f64 = 10.0;
+        while i < n {
+            let b: i64 = str_byte(raw, i as u64);
+            if b < 48 || b > 57 { break; };
+            v = v + (b - 48) as f64 / div;
+            div = div * 10.0;
+            i = i + 1;
+        }
+    };
+    if i < n {
+        let e: i64 = str_byte(raw, i as u64);
+        if e == 101 || e == 69 {
+            i = i + 1;
+            let eneg: bool = false;
+            if i < n {
+                let sgn: i64 = str_byte(raw, i as u64);
+                if sgn == 43 { i = i + 1; }
+                else if sgn == 45 { eneg = true; i = i + 1; };
+            };
+            let exp: i64 = 0;
+            while i < n {
+                let b: i64 = str_byte(raw, i as u64);
+                if b < 48 || b > 57 { break; };
+                exp = exp * 10 + (b - 48);
+                i = i + 1;
+            }
+            let k: i64 = 0;
+            while k < exp && k < 400 {
+                if eneg { v = v / 10.0; } else { v = v * 10.0; };
+                k = k + 1;
+            }
+        };
+    };
+    if neg { return 0.0 - v; };
+    return v;
+}
+fn th_su_positive(j: &ThJson, node: i64, key: Str) -> bool {
+    let v: i64 = th_json_find(j, node, key);
+    if v < 0 { return false; };
+    if j.kinds[v as usize] != 2 { return false; };
+    return th_su_parse_f64(j.vals[v as usize]) > 0.0;
+}
+fn th_su_cache_ttl(u: ThUsage, key: Str) -> Str {
+    let idx: i64 = 0 - 1;
+    let i: u64 = 0;
+    while i < len(u.native_keys) {
+        if th_eq(u.native_keys[i], key) { idx = i as i64; break; };
+        i = i + 1;
+    }
+    if idx < 0 { return th_s(""); };
+    let j: ThJson = th_json_new();
+    let raw: i64 = th_json_parse(&j, u.native_texts[idx as usize]);
+    if raw < 0 { return th_s(""); };
+    let creation: i64 = th_json_find(&j, raw,
+                                      th_s("cache_creation"));
+    if creation >= 0 {
+      if j.kinds[creation as usize] == 5 {
+        if th_su_positive(&j, creation,
+                          th_s("ephemeral_1h_input_tokens")) {
+            return th_s("1h");
+        };
+        if th_su_positive(&j, creation,
+                          th_s("ephemeral_5m_input_tokens")) {
+            return th_s("5m");
+        };
+      };
+    };
+    let details: i64 = th_json_find(&j, raw,
+                                    th_s("input_tokens_details"));
+    if details < 0 {
+        details = th_json_find(&j, raw,
+                               th_s("prompt_tokens_details"));
+    };
+    let writes: i64 = 0 - 1;
+    if details >= 0 {
+        writes = th_json_find(&j, details,
+                              th_s("cache_write_tokens_details"));
+    };
+    if writes >= 0 {
+      if j.kinds[writes as usize] == 5 {
+        if th_su_positive(&j, writes, th_s("ttl_30m_tokens")) {
+            return th_s("30m");
+        };
+        if th_su_positive(&j, writes, th_s("ttl_12h_tokens")) {
+            return th_s("12h");
+        };
+      };
+    };
+    return th_s("");
+}
+fn th_su_calculate_cost(costs: ThCosts, usage: ThTokens,
+                        has_ctx: bool, ctx: f64) -> f64 {
+    let u_in: f64 = th_su_val(usage.input);
+    let u_out: f64 = th_su_val(usage.output);
+    let u_rea: f64 = th_su_val(usage.reasoning);
+    let u_cr: f64 = th_su_val(usage.cache_read);
+    let u_cw: f64 = th_su_val(usage.cache_write);
+    let context: f64 = u_in + u_cr + u_cw;
+    if has_ctx { context = th_su_safe(true, ctx); };
+    let chosen_v: Vec<i64> = Vec::new();
+    th_push_i64(&chosen_v, 0 - 1);
+    let best_v: Vec<Str> = Vec::new();
+    th_push_str(&best_v, th_s("0"));
+    let i: u64 = 0;
+    while i < len(costs.items) {
+        let cand: bool = costs.items[i].has_tier
+            && context > th_su_val(costs.items[i].tier)
+            && (chosen_v[0] < 0
+                || th_su_val(costs.items[i].tier)
+                    > th_su_val(best_v[0]));
+        if cand {
+            chosen_v[0] = i as i64;
+            best_v[0] = costs.items[i].tier;
+        };
+        i = i + 1;
+    }
+    if chosen_v[0] < 0 {
+        let k: u64 = 0;
+        while k < len(costs.items) {
+            if costs.items[k].has_tier == false {
+                chosen_v[0] = k as i64;
+                k = len(costs.items);
+            } else {
+                k = k + 1;
+            };
+        }
+    };
+    let chosen: i64 = chosen_v[0];
+    if chosen < 0 { return 0.0; };
+    let c: ThCost = costs.items[chosen as usize];
+    return (u_in * th_su_finite(th_su_val(c.input))
+        + (u_out + u_rea) * th_su_finite(th_su_val(c.output))
+        + u_cr * th_su_finite(th_su_val(c.cache_read))
+        + u_cw * th_su_finite(th_su_val(c.cache_write)))
+        / 1000000.0;
+}
+fn th_su_round_half_up(v: f64) -> f64 {
+    let x: f64 = v + 0.5;
+    let fl: i64 = x as i64;
+    if x < 0.0 && x != fl as f64 { return (fl - 1) as f64; };
+    return fl as f64;
+}
+fn th_su_context_sized(billed: ThTokens, has_ctx: bool,
+                       ctx: f64) -> ThTokens {
+    if has_ctx == false { return billed; };
+    let b_in: f64 = th_su_val(billed.input);
+    let b_cr: f64 = th_su_val(billed.cache_read);
+    let b_cw: f64 = th_su_val(billed.cache_write);
+    let prompt: f64 = b_in + b_cr + b_cw;
+    if ctx == prompt { return billed; };
+    if ctx > prompt {
+        return ThTokens {
+            input: th_su_fmt(b_in + (ctx - prompt)),
+            output: billed.output, reasoning: billed.reasoning,
+            cache_read: billed.cache_read,
+            cache_write: billed.cache_write };
+    };
+    let ratio: f64 = ctx / prompt;
+    let read: f64 = th_su_round_half_up(b_cr * ratio);
+    let write: f64 = th_su_round_half_up(b_cw * ratio);
+    if ctx - read < write { write = ctx - read; };
+    let input: f64 = ctx - read - write;
+    if input < 0.0 { input = 0.0; };
+    return ThTokens {
+        input: th_su_fmt(input), output: billed.output,
+        reasoning: billed.reasoning,
+        cache_read: th_su_fmt(read),
+        cache_write: th_su_fmt(write) };
+}
+fn th_su_record(u: ThUsage, costs: ThCosts) -> ThRecorded {
+    let billed: ThTokens = th_su_tokens(u);
+    let has_ctx: bool = u.context.has;
+    let ctx: f64 = th_su_safe(has_ctx, th_su_val(u.context.raw));
+    let cost: f64 = 0.0;
+    if u.has_source && th_eq(u.source, th_s("provider"))
+        && u.cost_usd.has {
+        cost = th_su_val(u.cost_usd.raw);
+    } else {
+        cost = th_su_calculate_cost(costs, billed, has_ctx, ctx);
+    };
+    return ThRecorded {
+        tokens: th_su_context_sized(billed, has_ctx, ctx),
+        cost: th_su_fmt(cost) };
+}
+fn th_su_add(a: ThRecorded, b: ThRecorded) -> ThRecorded {
+    return ThRecorded {
+        tokens: ThTokens {
+            input: th_su_fmt(th_su_val(a.tokens.input)
+                             + th_su_val(b.tokens.input)),
+            output: th_su_fmt(th_su_val(a.tokens.output)
+                              + th_su_val(b.tokens.output)),
+            reasoning: th_su_fmt(th_su_val(a.tokens.reasoning)
+                                 + th_su_val(b.tokens.reasoning)),
+            cache_read: th_su_fmt(th_su_val(a.tokens.cache_read)
+                                  + th_su_val(b.tokens.cache_read)),
+            cache_write: th_su_fmt(th_su_val(a.tokens.cache_write)
+                                   + th_su_val(b.tokens.cache_write)) },
+        cost: th_su_fmt(th_su_val(a.cost) + th_su_val(b.cost)) };
+}
+fn th_su_render_recorded(r: ThRecorded) -> Str {
+    return th_cat(th_su_render_tokens(r.tokens),
+        th_cat(th_s("|"), r.cost));
+}
+
+// kv: prefix_end over code points of a valid UTF-8 prefix.
+fn th_kv_prefix_end(prefix: Str, out: &Vec<Str>) -> bool {
+    let poss: Vec<i64> = Vec::new();
+    let cps: Vec<i64> = Vec::new();
+    let n: i64 = prefix.len as i64;
+    let i: i64 = 0;
+    while i < n {
+        let b: i64 = str_byte(prefix, i as u64);
+        let lenb: i64 = 1;
+        let cp: i64 = b;
+        if b >= 240 {
+            lenb = 4;
+            cp = ((b & 7) << 18)
+                | ((str_byte(prefix, (i + 1) as u64) & 63) << 12)
+                | ((str_byte(prefix, (i + 2) as u64) & 63) << 6)
+                | (str_byte(prefix, (i + 3) as u64) & 63);
+        } else if b >= 224 {
+            lenb = 3;
+            cp = ((b & 15) << 12)
+                | ((str_byte(prefix, (i + 1) as u64) & 63) << 6)
+                | (str_byte(prefix, (i + 2) as u64) & 63);
+        } else if b >= 192 {
+            lenb = 2;
+            cp = ((b & 31) << 6)
+                | (str_byte(prefix, (i + 1) as u64) & 63);
+        };
+        th_push_i64(&poss, i);
+        th_push_i64(&cps, cp);
+        i = i + lenb;
+    }
+    let pick: i64 = 0 - 1;
+    let k: u64 = 0;
+    while k < len(cps) {
+        if cps[k] < 1114111 { pick = k as i64; };
+        k = k + 1;
+    }
+    if pick < 0 { return false; };
+    let pos: i64 = poss[pick as usize];
+    let cp: i64 = cps[pick as usize] + 1;
+    let buf: Vec<u8> = Vec::new();
+    let m: i64 = 0;
+    while m < pos {
+        th_push_u8(&buf, str_byte(prefix, m as u64) as u8);
+        m = m + 1;
+    }
+    if cp < 128 {
+        th_push_u8(&buf, cp as u8);
+    } else if cp < 2048 {
+        th_push_u8(&buf, (192 | (cp >> 6)) as u8);
+        th_push_u8(&buf, (128 | (cp & 63)) as u8);
+    } else if cp < 65536 {
+        th_push_u8(&buf, (224 | (cp >> 12)) as u8);
+        th_push_u8(&buf, (128 | ((cp >> 6) & 63)) as u8);
+        th_push_u8(&buf, (128 | (cp & 63)) as u8);
+    } else {
+        th_push_u8(&buf, (240 | (cp >> 18)) as u8);
+        th_push_u8(&buf, (128 | ((cp >> 12) & 63)) as u8);
+        th_push_u8(&buf, (128 | ((cp >> 6) & 63)) as u8);
+        th_push_u8(&buf, (128 | (cp & 63)) as u8);
+    };
+    th_push_str(out, str_from_vec(buf));
+    return true;
+}
+fn th_kv_sql_text(s: Str) -> Str {
+    let hex: Str = th_s("0123456789abcdef");
+    let buf: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        th_push_u8(&buf, str_byte(hex, (b >> 4) as u64) as u8);
+        th_push_u8(&buf, str_byte(hex, (b & 15) as u64) as u8);
+        i = i + 1;
+    }
+    return th_cat(th_s("CAST(x'"),
+        th_cat(str_from_vec(buf), th_s("' AS TEXT)")));
+}
+fn th_kv_json_str(s: Str) -> Str {
+    let b: Vec<u8> = Vec::new();
+    th_push_u8(&b, 34);
+    let i: u64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c == 34 {
+            th_push_u8(&b, 92); th_push_u8(&b, 34);
+        } else if c == 92 {
+            th_push_u8(&b, 92); th_push_u8(&b, 92);
+        } else if c == 10 {
+            th_push_u8(&b, 92); th_push_u8(&b, 110);
+        } else if c == 13 {
+            th_push_u8(&b, 92); th_push_u8(&b, 114);
+        } else if c == 9 {
+            th_push_u8(&b, 92); th_push_u8(&b, 116);
+        } else if c == 8 {
+            th_push_u8(&b, 92); th_push_u8(&b, 98);
+        } else if c == 12 {
+            th_push_u8(&b, 92); th_push_u8(&b, 102);
+        } else if c < 32 {
+            let hex: Str = th_s("0123456789abcdef");
+            th_push_u8(&b, 92); th_push_u8(&b, 117);
+            th_push_u8(&b, 48); th_push_u8(&b, 48);
+            th_push_u8(&b, str_byte(hex, (c / 16) as u64) as u8);
+            th_push_u8(&b, str_byte(hex, (c % 16) as u64) as u8);
+        } else {
+            th_push_u8(&b, c as u8);
+        };
+        i = i + 1;
+    }
+    th_push_u8(&b, 34);
+    return str_from_vec(b);
+}
+fn th_kv_render_node(j: &ThJson, node: i64) -> Str {
+    let kind: i64 = j.kinds[node as usize];
+    if kind == 0 { return th_s("null"); };
+    if kind == 1 { return j.vals[node as usize]; };
+    if kind == 2 { return j.vals[node as usize]; };
+    if kind == 3 { return th_kv_json_str(j.vals[node as usize]); };
+    let out: Str = th_s("[");
+    if kind == 5 { out = th_s("{"); };
+    let i: i64 = 0;
+    while i < j.kcount[node as usize] {
+        if i > 0 { out = th_cat(out, th_s(",")); };
+        let at: i64 = j.kstart[node as usize] + i;
+        if kind == 5 {
+            out = th_cat(out, th_cat(
+                th_kv_json_str(j.keys[at as usize]),
+                th_s(":")));
+        };
+        out = th_cat(out, th_kv_render_node(j,
+                                            j.kids[at as usize]));
+        i = i + 1;
+    }
+    if kind == 5 { return th_cat(out, th_s("}")); };
+    return th_cat(out, th_s("]"));
+}
+fn th_kv_canonical(text: Str, out: &Vec<Str>) -> bool {
+    let j: ThJson = th_json_new();
+    let root: i64 = th_json_parse(&j, text);
+    if root < 0 { return false; };
+    th_push_str(out, th_kv_render_node(&j, root));
+    return true;
+}
+// get decide: row_kind 0 none/other 1 some-raw 2 some-null.
+fn th_kv_get(row_kind: i64, raw: Str, has_invalid: bool,
+             invalid_text: Str) -> Str {
+    if row_kind != 1 { return th_s("none"); };
+    let out: Vec<Str> = Vec::new();
+    if th_kv_canonical(raw, &out) {
+        return th_cat(th_s("some:"), out[0]);
+    };
+    if has_invalid {
+        let o2: Vec<Str> = Vec::new();
+        if th_kv_canonical(invalid_text, &o2) {
+            return th_cat(th_s("some:"), o2[0]);
+        };
+        return th_s("none");
+    };
+    return th_s("none");
+}
+fn th_kv_set_sql(key: Str, value_text: Str, now: i64) -> Str {
+    let out: Vec<Str> = Vec::new();
+    let canon: Str = value_text;
+    if th_kv_canonical(value_text, &out) { canon = out[0]; };
+    let now_s: Str = th_s(format("{}", now));
+    return th_cat(
+        th_s("INSERT INTO kv (key, value, time_created, time_updated) VALUES ("),
+        th_cat(th_kv_sql_text(key),
+        th_cat(th_s(", "),
+        th_cat(th_kv_sql_text(canon),
+        th_cat(th_s(", "),
+        th_cat(now_s,
+        th_cat(th_s(", "),
+        th_cat(now_s,
+        th_s(") ON CONFLICT(key) DO UPDATE SET value = excluded.value, time_updated = excluded.time_updated;")))))))));
+}
+fn th_kv_remove_sql(key: Str) -> Str {
+    return th_cat(th_s("DELETE FROM kv WHERE key = "),
+        th_cat(th_kv_sql_text(key), th_s(";")));
+}
+fn th_kv_scan_limit(has_limit: bool, limit: f64) -> i64 {
+    if has_limit == false { return 100; };
+    if limit != limit { return 100; };
+    let fl: i64 = limit as i64;
+    if limit < 0.0 && limit != fl as f64 { fl = fl - 1; };
+    if fl < 1 { return 1; };
+    if fl > 1000 { return 1000; };
+    return fl;
+}
+fn th_kv_scan_sql(prefix: Str, has_after: bool, after: Str,
+                  has_limit: bool, limit: f64) -> Str {
+    let lim: i64 = th_kv_scan_limit(has_limit, limit);
+    let conds: Vec<Str> = Vec::new();
+    if prefix.len > 0 {
+        th_push_str(&conds, th_cat(th_s("key >= "),
+                                   th_kv_sql_text(prefix)));
+    };
+    let end_out: Vec<Str> = Vec::new();
+    if th_kv_prefix_end(prefix, &end_out) {
+        th_push_str(&conds, th_cat(th_s("key < "),
+                                   th_kv_sql_text(end_out[0])));
+    };
+    if has_after {
+        th_push_str(&conds, th_cat(th_s("key > "),
+                                   th_kv_sql_text(after)));
+    };
+    let where_s: Str = th_s("");
+    if len(conds) > 0 {
+        where_s = th_s("WHERE ");
+        let i: u64 = 0;
+        while i < len(conds) {
+            if i > 0 { where_s = th_cat(where_s, th_s(" AND ")); };
+            where_s = th_cat(where_s, conds[i]);
+            i = i + 1;
+        }
+        where_s = th_cat(where_s, th_s(" "));
+    };
+    return th_cat(th_s("FROM kv "),
+        th_cat(where_s,
+        th_cat(th_s("ORDER BY key ASC LIMIT "),
+               th_s(format("{}", lim + 1)))));
+}
+struct ThKvRows {
+    has_key: Vec<i64>, keys: Vec<Str>,
+    has_raw: Vec<i64>, raws: Vec<Str>
+}
+fn th_kv_scan_page(rows: ThKvRows, has_limit: bool,
+                   limit: f64) -> Str {
+    let lim: i64 = th_kv_scan_limit(has_limit, limit);
+    let total: i64 = len(rows.keys) as i64;
+    let page: i64 = total;
+    if page > lim { page = lim; };
+    let out: Str = th_s("");
+    let i: i64 = 0;
+    while i < page {
+        if rows.has_key[i as usize] != 0
+            && rows.has_raw[i as usize] != 0 {
+            let canon: Vec<Str> = Vec::new();
+            if th_kv_canonical(rows.raws[i as usize], &canon) {
+                if out.len > 0 { out = th_cat(out, th_s(";")); };
+                out = th_cat(out, th_cat(
+                    rows.keys[i as usize],
+                    th_cat(th_s("="), canon[0])));
+            };
+        };
+        i = i + 1;
+    }
+    let next: Str = th_s("none");
+    if total > lim && lim >= 1
+        && rows.has_key[(lim - 1) as usize] != 0 {
+        next = th_cat(th_s("some:"),
+                      rows.keys[(lim - 1) as usize]);
+    };
+    return th_cat(out, th_cat(th_s("|next="), next));
+}
+fn th_kv_scan_all(rows: ThKvRows, prefix: Str,
+                  has_limit: bool, limit: f64) -> Str {
+    // in-memory db: sort indices by key, apply prefix range and
+    // after-cursor paging exactly as scan/scan_all compose.
+    let order: Vec<i64> = Vec::new();
+    let i: u64 = 0;
+    while i < len(rows.keys) {
+        th_push_i64(&order, i as i64);
+        i = i + 1;
+    }
+    let a: u64 = 1;
+    while a < len(order) {
+        let key_idx: i64 = order[a];
+        let b: u64 = a;
+        while b > 0 && th_str_cmp(rows.keys[order[b - 1] as usize],
+                                  rows.keys[key_idx as usize]) > 0 {
+            order[b] = order[b - 1];
+            b = b - 1;
+        }
+        order[b] = key_idx;
+        a = a + 1;
+    }
+    let end_out: Vec<Str> = Vec::new();
+    let has_end: bool = th_kv_prefix_end(prefix, &end_out);
+    let out: Str = th_s("");
+    let has_after: bool = false;
+    let after: Str = th_s("");
+    let guard: i64 = 0;
+    while guard < 10000 {
+        guard = guard + 1;
+        let page_rows: ThKvRows = ThKvRows {
+            has_key: Vec::new(), keys: Vec::new(),
+            has_raw: Vec::new(), raws: Vec::new() };
+        let lim: i64 = th_kv_scan_limit(has_limit, limit);
+        let k: u64 = 0;
+        while k < len(order) && len(page_rows.keys) as i64 <= lim {
+            let idx: u64 = order[k] as u64;
+            let key: Str = rows.keys[idx];
+            let ok: bool = true;
+            if prefix.len > 0 && th_str_cmp(key, prefix) < 0 {
+                ok = false;
+            };
+            if has_end && th_str_cmp(key, end_out[0]) >= 0 {
+                ok = false;
+            };
+            if has_after && th_str_cmp(key, after) <= 0 {
+                ok = false;
+            };
+            if ok {
+                th_push_i64(&page_rows.has_key, rows.has_key[idx]);
+                th_push_str(&page_rows.keys, key);
+                th_push_i64(&page_rows.has_raw, rows.has_raw[idx]);
+                th_push_str(&page_rows.raws, rows.raws[idx]);
+            };
+            k = k + 1;
+        }
+        let rendered: Str = th_kv_scan_page(page_rows, has_limit,
+                                            limit);
+        // split rendered at |next=
+        let sep: i64 = 0 - 1;
+        let m: u64 = 0;
+        while m + 6 <= rendered.len {
+            if th_eq(str_sub(rendered, m, 6), th_s("|next=")) {
+                sep = m as i64;
+            };
+            m = m + 1;
+        }
+        let entries: Str = str_sub(rendered, 0, sep as u64);
+        if entries.len > 0 {
+            if out.len > 0 { out = th_cat(out, th_s(";")); };
+            out = th_cat(out, entries);
+        };
+        let next_part: Str = str_sub(rendered, (sep + 6) as u64,
+                                     rendered.len - (sep + 6) as u64);
+        if th_eq(next_part, th_s("none")) { break; };
+        after = str_sub(next_part, 5, next_part.len - 5);
+        has_after = true;
+    }
+    return out;
+}
+fn th_kv_lease_value(owner: Str, until: i64) -> Str {
+    return th_cat(th_s("{\"owner\":"),
+        th_cat(th_kv_json_str(owner),
+        th_cat(th_s(",\"until\":"),
+        th_cat(th_s(format("{}", until)), th_s("}")))));
+}
+fn th_kv_claim_sql(key: Str, owner: Str, ttl: i64,
+                   now: i64) -> Str {
+    let value: Str = th_kv_lease_value(owner, now + ttl);
+    let now_s: Str = th_s(format("{}", now));
+    return th_cat(
+        th_s("INSERT INTO kv (key, value, time_created, time_updated) VALUES ("),
+        th_cat(th_kv_sql_text(key),
+        th_cat(th_s(", "),
+        th_cat(th_kv_sql_text(value),
+        th_cat(th_s(", "),
+        th_cat(now_s,
+        th_cat(th_s(", "),
+        th_cat(now_s,
+        th_cat(th_s(") ON CONFLICT(key) DO UPDATE SET value = excluded.value, time_updated = excluded.time_updated WHERE json_extract(kv.value, '$.owner') = "),
+        th_cat(th_kv_sql_text(owner),
+        th_cat(th_s(" OR json_extract(kv.value, '$.until') <= "),
+        th_cat(now_s, th_s(" RETURNING key;")))))))))))));
+}
+fn th_kv_claim_decide(ok: bool, lines: Vec<Str>) -> bool {
+    if ok == false { return false; };
+    let i: u64 = 0;
+    while i < len(lines) {
+        let s: Str = lines[i];
+        let a: u64 = 0;
+        let b: u64 = s.len;
+        while a < b {
+            let c: i64 = str_byte(s, a);
+            if c == 32 || c == 9 || c == 10 || c == 13 || c == 12 {
+                a = a + 1;
+            } else { break; };
+        }
+        while b > a {
+            let c: i64 = str_byte(s, b - 1);
+            if c == 32 || c == 9 || c == 10 || c == 13 || c == 12 {
+                b = b - 1;
+            } else { break; };
+        }
+        if b > a { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_kv_release_sql(key: Str, owner: Str) -> Str {
+    return th_cat(th_s("DELETE FROM kv WHERE key = "),
+        th_cat(th_kv_sql_text(key),
+        th_cat(th_s(" AND json_extract(value, '$.owner') = "),
+        th_cat(th_kv_sql_text(owner), th_s(";")))));
+}

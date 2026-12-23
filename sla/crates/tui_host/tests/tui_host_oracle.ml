@@ -13658,3 +13658,1176 @@ let () =
   line "es.not_error" ((let e0 = Error_summary.make ~name:"Plain" ~message:"x" ~is_error:false ?cause:None () in es_line (Some e0)));
   line "es.escape" ((let e0 = Error_summary.make ~name:"E\"\\" ~message:"a
 b	c" ~is_error:true ?cause:None () in es_line (Some e0)));
+;;
+
+module JsonSu = struct
+(* JSON / JSONC values, mirroring how opencode parses configuration:
+   core/src/config.ts uses jsonc-parser with allowTrailingComma, so
+   comments and trailing commas are accepted in opencode.json and
+   opencode.jsonc alike. Numbers keep their source text so printing
+   round-trips exactly. *)
+
+type t =
+  | Null
+  | Bool of bool
+  | Number of string
+  | String of string
+  | Array of t list
+  | Object of (string * t) list
+
+type error = { message : string; offset : int; line : int; column : int }
+
+let error_to_string e =
+  Printf.sprintf "%s at line %d column %d" e.message e.line e.column
+
+(* Bun JSON.parse SyntaxError wording (the original runtime):
+   "SyntaxError: JSON Parse error: <detail>". Detail classes
+   verified against Bun 1.4.4 for the common malformations. *)
+let syntax_error_string text (e : error) =
+  let trimmed = String.trim text in
+  let detail =
+    if trimmed = "" then "Unexpected EOF"
+    else if
+      (* unterminated string: odd unescaped quotes *)
+      let quotes = ref 0 in
+      String.iteri
+        (fun i c ->
+          if c = '"' && (i = 0 || text.[i - 1] <> '\\') then incr quotes)
+        text;
+      !quotes mod 2 = 1
+    then "Unterminated string"
+    else if e.offset >= String.length text then "Unexpected EOF"
+    else
+      let c = text.[e.offset] in
+      match c with
+      | '}' | ']' | ':' | ',' ->
+          if
+            c = '}' && e.offset > 0
+            && (let j = ref (e.offset - 1) in
+                while !j >= 0 && (text.[!j] = ' ' || text.[!j] = '\n'
+                                  || text.[!j] = '\t' || text.[!j] = '\r')
+                do decr j done;
+                !j >= 0 && text.[!j] = ',')
+          then "Property name must be a string literal"
+          else Printf.sprintf "Unexpected token '%c'" c
+      | _ ->
+          if
+            trimmed.[0] = '{'
+            && not (String.contains trimmed ':')
+          then "Expected '}'"
+          else if
+            (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+          then
+            let j = ref e.offset in
+            while
+              !j < String.length text
+              && ((text.[!j] >= 'a' && text.[!j] <= 'z')
+                  || (text.[!j] >= 'A' && text.[!j] <= 'Z'))
+            do incr j done;
+            Printf.sprintf "Unexpected identifier %S"
+              (String.sub text e.offset (!j - e.offset))
+          else Printf.sprintf "Unexpected token '%c'" c
+  in
+  "SyntaxError: JSON Parse error: " ^ detail
+
+let find key = function
+  | Object fields ->
+      List.find_map
+        (fun (k, v) -> if String.equal k key then Some v else None)
+        fields
+  | _ -> None
+
+let as_string = function String s -> Some s | _ -> None
+let as_bool = function Bool b -> Some b | _ -> None
+let as_array = function Array items -> Some items | _ -> None
+let as_object = function Object fields -> Some fields | _ -> None
+
+let as_float = function
+  | Number raw -> float_of_string_opt raw
+  | _ -> None
+
+let as_int value =
+  match as_float value with
+  | Some f when Float.is_integer f && abs_float f < 9.007199254740992e15 ->
+      Some (int_of_float f)
+  | _ -> None
+
+let rec equal a b =
+  match (a, b) with
+  | Null, Null -> true
+  | Bool x, Bool y -> x = y
+  | Number x, Number y -> (
+      match (float_of_string_opt x, float_of_string_opt y) with
+      | Some fx, Some fy -> fx = fy
+      | _ -> x = y)
+  | String x, String y -> x = y
+  | Array xs, Array ys ->
+      List.length xs = List.length ys && List.for_all2 equal xs ys
+  | Object xs, Object ys ->
+      List.length xs = List.length ys
+      && List.for_all
+           (fun (key, value) ->
+             match find key (Object ys) with
+             | Some other -> equal value other
+             | None -> false)
+           xs
+  | _ -> false
+
+(* --- printing --- *)
+
+let escape_into buf s =
+  Buffer.add_char buf '"';
+  String.iter
+    (fun c ->
+      match c with
+      | '"' -> Buffer.add_string buf "\\\""
+      | '\\' -> Buffer.add_string buf "\\\\"
+      | '\n' -> Buffer.add_string buf "\\n"
+      | '\r' -> Buffer.add_string buf "\\r"
+      | '\t' -> Buffer.add_string buf "\\t"
+      | '\b' -> Buffer.add_string buf "\\b"
+      | '\012' -> Buffer.add_string buf "\\f"
+      | c when Char.code c < 0x20 ->
+          Buffer.add_string buf (Printf.sprintf "\\u%04x" (Char.code c))
+      | c -> Buffer.add_char buf c)
+    s;
+  Buffer.add_char buf '"'
+
+let to_string value =
+  let buf = Buffer.create 256 in
+  let rec go = function
+    | Null -> Buffer.add_string buf "null"
+    | Bool true -> Buffer.add_string buf "true"
+    | Bool false -> Buffer.add_string buf "false"
+    | Number raw -> Buffer.add_string buf raw
+    | String s -> escape_into buf s
+    | Array items ->
+        Buffer.add_char buf '[';
+        List.iteri
+          (fun i item ->
+            if i > 0 then Buffer.add_char buf ',';
+            go item)
+          items;
+        Buffer.add_char buf ']'
+    | Object fields ->
+        Buffer.add_char buf '{';
+        List.iteri
+          (fun i (key, item) ->
+            if i > 0 then Buffer.add_char buf ',';
+            escape_into buf key;
+            Buffer.add_char buf ':';
+            go item)
+          fields;
+        Buffer.add_char buf '}'
+  in
+  go value;
+  Buffer.contents buf
+
+let to_string_pretty value =
+  let buf = Buffer.create 256 in
+  let rec go indent = function
+    | Array [] -> Buffer.add_string buf "[]"
+    | Object [] -> Buffer.add_string buf "{}"
+    | Array items ->
+        Buffer.add_string buf "[\n";
+        List.iteri
+          (fun i item ->
+            Buffer.add_string buf (String.make (indent + 2) ' ');
+            go (indent + 2) item;
+            if i < List.length items - 1 then Buffer.add_char buf ',';
+            Buffer.add_char buf '\n')
+          items;
+        Buffer.add_string buf (String.make indent ' ');
+        Buffer.add_char buf ']'
+    | Object fields ->
+        Buffer.add_string buf "{\n";
+        List.iteri
+          (fun i (key, item) ->
+            Buffer.add_string buf (String.make (indent + 2) ' ');
+            escape_into buf key;
+            Buffer.add_string buf ": ";
+            go (indent + 2) item;
+            if i < List.length fields - 1 then Buffer.add_char buf ',';
+            Buffer.add_char buf '\n')
+          fields;
+        Buffer.add_string buf (String.make indent ' ');
+        Buffer.add_char buf '}'
+    | scalar -> Buffer.add_string buf (to_string scalar)
+  in
+  go 0 value;
+  Buffer.contents buf
+
+(* --- parsing (JSONC: comments and trailing commas allowed) --- *)
+
+exception Parse_error of error
+
+let parse input =
+  let len = String.length input in
+  let pos = ref 0 in
+  let fail_at offset message =
+    let line = ref 1 and line_start = ref 0 in
+    for i = 0 to min offset len - 1 do
+      if input.[i] = '\n' then begin
+        incr line;
+        line_start := i + 1
+      end
+    done;
+    raise
+      (Parse_error
+         { message; offset; line = !line; column = offset - !line_start + 1 })
+  in
+  let fail message = fail_at !pos message in
+  (* Allocation-free peek: [Some c] per character allocated a
+     block on every step of the catalog decode. *)
+  let at_end () = !pos >= len in
+  let peek_is c = !pos < len && input.[!pos] = c in
+  let rec skip_space_and_comments () =
+    (* A leading UTF-8 BOM is accepted by jsonc-parser/Bun. *)
+    if
+      !pos = 0 && len >= 3 && input.[0] = '\xef' && input.[1] = '\xbb'
+      && input.[2] = '\xbf'
+    then begin
+      pos := 3;
+      skip_space_and_comments ()
+    end
+    else if peek_is ' ' || peek_is '\t' || peek_is '\n' || peek_is '\r'
+    then begin
+      incr pos;
+      skip_space_and_comments ()
+    end
+    else if peek_is '/' && !pos + 1 < len && input.[!pos + 1] = '/' then begin
+      while !pos < len && input.[!pos] <> '\n' do
+        incr pos
+      done;
+      skip_space_and_comments ()
+    end
+    else if peek_is '/' && !pos + 1 < len && input.[!pos + 1] = '*' then begin
+      let start = !pos in
+      pos := !pos + 2;
+      let rec scan () =
+        if !pos + 1 >= len then fail_at start "Unterminated comment"
+        else if input.[!pos] = '*' && input.[!pos + 1] = '/' then
+          pos := !pos + 2
+        else begin
+          incr pos;
+          scan ()
+        end
+      in
+      scan ();
+      skip_space_and_comments ()
+    end
+  in
+  let expect_char c =
+    if peek_is c then incr pos
+    else fail (Printf.sprintf "Expected '%c'" c)
+  in
+  let utf8_encode buf code =
+    if code < 0x80 then Buffer.add_char buf (Char.chr code)
+    else if code < 0x800 then begin
+      Buffer.add_char buf (Char.chr (0xC0 lor (code lsr 6)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else if code < 0x10000 then begin
+      Buffer.add_char buf (Char.chr (0xE0 lor (code lsr 12)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else begin
+      Buffer.add_char buf (Char.chr (0xF0 lor (code lsr 18)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 12) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+  in
+  let parse_hex4 () =
+    if !pos + 4 > len then fail "Invalid unicode escape";
+    let value = ref 0 in
+    for i = 0 to 3 do
+      let c = input.[!pos + i] in
+      let digit =
+        match c with
+        | '0' .. '9' -> Char.code c - Char.code '0'
+        | 'a' .. 'f' -> Char.code c - Char.code 'a' + 10
+        | 'A' .. 'F' -> Char.code c - Char.code 'A' + 10
+        | _ -> fail "Invalid unicode escape"
+      in
+      value := (!value * 16) + digit
+    done;
+    pos := !pos + 4;
+    !value
+  in
+  let parse_string () =
+    expect_char '"';
+    let buf = Buffer.create 64 in
+    let rec loop () =
+      (* Copy the plain run in one substring instead of a
+         peek/alloc/add_char per character. *)
+      let start = !pos in
+      while
+        !pos < len
+        &&
+        let c = input.[!pos] in
+        c <> '"' && c <> '\\' && Char.code c >= 0x20
+      do
+        incr pos
+      done;
+      if !pos > start then
+        Buffer.add_substring buf input start (!pos - start);
+      if at_end () then fail "Unterminated string"
+      else
+        match input.[!pos] with
+        | '"' ->
+            incr pos;
+            Buffer.contents buf
+        | '\\' -> (
+            incr pos;
+            if at_end () then fail "Unterminated string"
+            else
+              let esc = input.[!pos] in
+              incr pos;
+              (match esc with
+               | '"' -> Buffer.add_char buf '"'
+               | '\\' -> Buffer.add_char buf '\\'
+               | '/' -> Buffer.add_char buf '/'
+               | 'b' -> Buffer.add_char buf '\b'
+               | 'f' -> Buffer.add_char buf '\012'
+               | 'n' -> Buffer.add_char buf '\n'
+               | 'r' -> Buffer.add_char buf '\r'
+               | 't' -> Buffer.add_char buf '\t'
+               | 'u' ->
+                   let code = parse_hex4 () in
+                   if code >= 0xD800 && code <= 0xDBFF then begin
+                     if
+                       !pos + 1 < len
+                       && input.[!pos] = '\\'
+                       && input.[!pos + 1] = 'u'
+                     then begin
+                       pos := !pos + 2;
+                       let low = parse_hex4 () in
+                       if low >= 0xDC00 && low <= 0xDFFF then
+                         utf8_encode buf
+                           (0x10000 + ((code - 0xD800) lsl 10) + (low - 0xDC00))
+                       else utf8_encode buf 0xFFFD
+                     end
+                     else utf8_encode buf 0xFFFD
+                   end
+                   else if code >= 0xDC00 && code <= 0xDFFF then
+                     utf8_encode buf 0xFFFD
+                   else utf8_encode buf code
+               | _ -> fail "Invalid escape sequence");
+              loop ())
+        | _ -> fail "Control character in string"
+    in
+    loop ()
+  in
+  let parse_number () =
+    let start = !pos in
+    let digit_at i = i < len && input.[i] >= '0' && input.[i] <= '9' in
+    if peek_is '-' then incr pos;
+    (if at_end () then fail_at start "Invalid number"
+     else
+       match input.[!pos] with
+       | '0' -> incr pos
+       | '1' .. '9' ->
+         while digit_at !pos do
+           incr pos
+         done
+     | _ -> fail_at start "Invalid number");
+    if peek_is '.' then begin
+      incr pos;
+      if not (digit_at !pos) then fail "Invalid number";
+      while digit_at !pos do
+        incr pos
+      done
+    end;
+    (match if at_end () then '\000' else input.[!pos] with
+     | 'e' | 'E' ->
+         incr pos;
+         (if peek_is '+' || peek_is '-' then incr pos);
+         if not (digit_at !pos) then fail "Invalid number";
+         while digit_at !pos do
+           incr pos
+         done
+     | _ -> ());
+    Number (String.sub input start (!pos - start))
+  in
+  let parse_literal word value =
+    let start = !pos in
+    if !pos + String.length word <= len
+       && String.sub input !pos (String.length word) = word
+    then begin
+      pos := !pos + String.length word;
+      value
+    end
+    else fail_at start ("Expected " ^ word)
+  in
+  (* JS object semantics: a duplicate key keeps its first
+     position and takes the last value. *)
+  let dedup_fields fields =
+    let count = List.length fields in
+    if count < 2 then fields
+    else if count <= 32 then begin
+      let rec has_dup = function
+        | [] -> false
+        | (key, _) :: rest ->
+            List.exists (fun (k, _) -> String.equal k key) rest || has_dup rest
+      in
+      if not (has_dup fields) then fields
+      else
+        List.fold_left
+          (fun acc (key, value) ->
+            if List.exists (fun (k, _) -> String.equal k key) acc then
+              List.map
+                (fun (k, v) -> if String.equal k key then (k, value) else (k, v))
+                acc
+            else acc @ [ (key, value) ])
+          [] fields
+    end
+    else begin
+      let seen = Hashtbl.create 64 in
+      let order = ref [] in
+      List.iter
+        (fun (key, value) ->
+          if not (Hashtbl.mem seen key) then order := key :: !order;
+          Hashtbl.replace seen key value)
+        fields;
+      List.rev_map (fun key -> (key, Hashtbl.find seen key)) !order
+    end
+  in
+  (* Cooperative yield on large inputs: the catalog decode runs
+     on a background thread, but OCaml systhreads share one
+     runtime lock, so an 800ms multi-MB parse starves the TUI
+     draw/input thread for its whole duration (draw measured at
+     100-200ms/frame during startup catalog decode). Yielding
+     every few thousand values lets frames interleave; small
+     inputs never yield. *)
+  let values = ref 0 in
+  (* Depth cap (audit V3): unbounded nesting overflowed the
+     stack (segfault) on hostile config/provider JSON. *)
+  let max_depth = 512 in
+  let rec parse_value depth =
+    if depth > max_depth then fail "Maximum JSON nesting depth exceeded";
+    if len > 262_144 then begin
+      incr values;
+      if !values land 0xFFF = 0 then Thread.yield ()
+    end;
+    skip_space_and_comments ();
+    if at_end () then fail "Unexpected end of input"
+    else
+      match input.[!pos] with
+      | '{' -> parse_object depth
+      | '[' -> parse_array depth
+      | '"' -> String (parse_string ())
+      | 't' -> parse_literal "true" (Bool true)
+      | 'f' -> parse_literal "false" (Bool false)
+      | 'n' -> parse_literal "null" Null
+      | '-' | '0' .. '9' -> parse_number ()
+      | c -> fail (Printf.sprintf "Unexpected character '%c'" c)
+  and parse_array depth =
+    expect_char '[';
+    skip_space_and_comments ();
+    if peek_is ']' then begin
+      incr pos;
+      Array []
+    end
+    else
+      let rec items acc =
+        let value = parse_value (depth + 1) in
+        skip_space_and_comments ();
+        if at_end () then fail "Expected ',' or ']'"
+        else
+          match input.[!pos] with
+          | ',' ->
+              incr pos;
+              skip_space_and_comments ();
+              if peek_is ']' then begin
+                incr pos;
+                Array (List.rev (value :: acc))
+              end
+              else items (value :: acc)
+          | ']' ->
+              incr pos;
+              Array (List.rev (value :: acc))
+          | _ -> fail "Expected ',' or ']'"
+      in
+      items []
+  and parse_object depth =
+    expect_char '{';
+    skip_space_and_comments ();
+    if peek_is '}' then begin
+      incr pos;
+      Object []
+    end
+    else
+      let rec fields acc =
+        skip_space_and_comments ();
+        let key =
+          if peek_is '"' then parse_string ()
+          else fail "Expected string key"
+        in
+        skip_space_and_comments ();
+        expect_char ':';
+        let value = parse_value (depth + 1) in
+        skip_space_and_comments ();
+        if at_end () then fail "Expected ',' or '}'"
+        else
+          match input.[!pos] with
+          | ',' ->
+              incr pos;
+              skip_space_and_comments ();
+              if peek_is '}' then begin
+                incr pos;
+                Object (dedup_fields (List.rev ((key, value) :: acc)))
+              end
+              else fields ((key, value) :: acc)
+          | '}' ->
+              incr pos;
+              Object (dedup_fields (List.rev ((key, value) :: acc)))
+          | _ -> fail "Expected ',' or '}'"
+      in
+      fields []
+  in
+  try
+    let value = parse_value 0 in
+    skip_space_and_comments ();
+    if !pos <> len then fail "Unexpected trailing content";
+    Ok value
+  with Parse_error error -> Error error
+
+let parse_exn input =
+  match parse input with
+  | Ok value -> value
+  | Error error -> failwith (error_to_string error)
+
+end
+module MessageSu = struct
+  type json =
+    | Null | Bool of bool | Int of int | Float of float
+    | String of string | Array of json list
+    | Object of (string * json) list
+  type tokens = {
+    input : float; output : float; reasoning : float;
+    cache_read : float; cache_write : float }
+end
+module Session_usage = struct
+  module Message = MessageSu
+(* Session usage recording aligned with opencode
+   packages/core/src/session/usage.ts (SessionUsage) and
+   packages/ai/src/schema/events.ts (Usage.visibleOutputTokens).
+
+   Providers report the lifetime of new cache writes, not an
+   absolute expiry or the TTL of reads. Catalog pricing is the
+   fallback for endpoints that don't report what they charged;
+   a reported zero cost is authoritative. Stored tokens are
+   context-sized while cost stays billed-accurate. *)
+
+type usage = {
+  non_cached_input_tokens : float option;
+  cache_read_input_tokens : float option;
+  cache_write_input_tokens : float option;
+  output_tokens : float option;
+  reasoning_tokens : float option;
+  context_tokens : float option;
+  cost_usd : float option;
+  cost_source : string option; (* "provider" | "estimate" *)
+  native : (string * Message.json) list;
+}
+
+let empty_usage =
+  {
+    non_cached_input_tokens = None;
+    cache_read_input_tokens = None;
+    cache_write_input_tokens = None;
+    output_tokens = None;
+    reasoning_tokens = None;
+    context_tokens = None;
+    cost_usd = None;
+    cost_source = None;
+    native = [];
+  }
+
+type cost = {
+  tier_context_size : float option; (* tier.type = "context" *)
+  input : float; (* USD per million tokens *)
+  output : float;
+  cache_read : float;
+  cache_write : float;
+}
+
+type recorded = { tokens : Message.tokens; cost : float }
+
+let finite value = if Float.is_finite value then value else 0.
+let safe = function None -> 0. | Some value -> max 0. (finite value)
+
+(* outputTokens minus reasoningTokens, clamped to zero. *)
+let visible_output_tokens usage =
+  max 0.
+    (Option.value usage.output_tokens ~default:0.
+    -. Option.value usage.reasoning_tokens ~default:0.)
+
+let tokens usage =
+  {
+    Message.input = safe usage.non_cached_input_tokens;
+    output = safe (Some (visible_output_tokens usage));
+    reasoning = safe usage.reasoning_tokens;
+    cache_read = safe usage.cache_read_input_tokens;
+    cache_write = safe usage.cache_write_input_tokens;
+  }
+
+let json_field name = function
+  | Message.Object fields -> List.assoc_opt name fields
+  | _ -> None
+
+let json_number = function
+  | Message.Int n -> Some (float_of_int n)
+  | Message.Float f -> Some f
+  | _ -> None
+
+let positive_field name json =
+  match Option.bind (json_field name json) json_number with
+  | Some value when value > 0. -> true
+  | _ -> false
+
+let cache_ttl usage key =
+  match List.assoc_opt key usage.native with
+  | None -> None
+  | Some raw -> (
+      let creation = json_field "cache_creation" raw in
+      let from_creation =
+        match creation with
+        | Some (Message.Object _ as creation) ->
+            if positive_field "ephemeral_1h_input_tokens" creation then
+              Some "1h"
+            else if positive_field "ephemeral_5m_input_tokens" creation
+            then Some "5m"
+            else None
+        | _ -> None
+      in
+      match from_creation with
+      | Some _ as ttl -> ttl
+      | None -> (
+          let details =
+            match json_field "input_tokens_details" raw with
+            | Some _ as details -> details
+            | None -> json_field "prompt_tokens_details" raw
+          in
+          match Option.bind details (json_field "cache_write_tokens_details") with
+          | Some (Message.Object _ as writes) ->
+              (* A long-lived prefix can be followed by shorter-lived
+                 conversation history: the shorter lifetime wins. *)
+              if positive_field "ttl_30m_tokens" writes then Some "30m"
+              else if positive_field "ttl_12h_tokens" writes then
+                Some "12h"
+              else None
+          | _ -> None))
+
+let calculate_cost costs (usage : Message.tokens) context_tokens =
+  let context =
+    match context_tokens with
+    | None -> usage.input +. usage.cache_read +. usage.cache_write
+    | Some context -> safe (Some context)
+  in
+  let tiers =
+    List.filter_map
+      (fun cost ->
+        match cost.tier_context_size with
+        | Some size when context > size -> Some (size, cost)
+        | _ -> None)
+      costs
+    |> List.sort (fun (a, _) (b, _) -> Float.compare b a)
+  in
+  let chosen =
+    match tiers with
+    | (_, cost) :: _ -> Some cost
+    | [] ->
+        List.find_opt (fun cost -> cost.tier_context_size = None) costs
+  in
+  match chosen with
+  | None -> 0.
+  | Some cost ->
+      (usage.input *. finite cost.input
+      +. ((usage.output +. usage.reasoning) *. finite cost.output)
+      +. (usage.cache_read *. finite cost.cache_read)
+      +. (usage.cache_write *. finite cost.cache_write))
+      /. 1_000_000.
+
+let round_half_up value = Float.floor (value +. 0.5)
+
+let context_sized_tokens (billed : Message.tokens) context_tokens =
+  let prompt = billed.input +. billed.cache_read +. billed.cache_write in
+  match context_tokens with
+  | None -> billed
+  | Some context when context = prompt -> billed
+  | Some context when context > prompt ->
+      { billed with input = billed.input +. (context -. prompt) }
+  | Some context ->
+      let ratio = context /. prompt in
+      let read = round_half_up (billed.cache_read *. ratio) in
+      let write =
+        min (context -. read) (round_half_up (billed.cache_write *. ratio))
+      in
+      {
+        billed with
+        input = max 0. (context -. read -. write);
+        cache_read = read;
+        cache_write = write;
+      }
+
+let record usage costs =
+  let billed = tokens usage in
+  let context_tokens = Option.map (fun v -> safe (Some v)) usage.context_tokens in
+  {
+    tokens = context_sized_tokens billed context_tokens;
+    cost =
+      (match (usage.cost_source, usage.cost_usd) with
+       | Some "provider", Some usd -> usd
+       | _ -> calculate_cost costs billed context_tokens);
+  }
+
+let add a b =
+  {
+    cost = a.cost +. b.cost;
+    tokens =
+      {
+        Message.input = a.tokens.input +. b.tokens.input;
+        output = a.tokens.output +. b.tokens.output;
+        reasoning = a.tokens.reasoning +. b.tokens.reasoning;
+        cache_read = a.tokens.cache_read +. b.tokens.cache_read;
+        cache_write = a.tokens.cache_write +. b.tokens.cache_write;
+      };
+  }
+
+end
+module Sqlite_store = struct
+  type t = {
+    mutable one : (string option list option, string) result;
+    mutable rows : (string option list list, string) result;
+    mutable exec_result : (string list, string) result;
+    mutable sqls : string list;
+    mutable now : int64 }
+  let make () =
+    { one = Ok None; rows = Ok []; exec_result = Ok [];
+      sqls = []; now = 0L }
+  let hex_encode s =
+    let b = Buffer.create (String.length s * 2) in
+    String.iter
+      (fun c -> Buffer.add_string b
+          (Printf.sprintf "%02x" (Char.code c))) s;
+    Buffer.contents b
+  let sql_text s = "CAST(x'" ^ hex_encode s ^ "' AS TEXT)"
+  let now_ms () = 0L
+  let query_one db _cols frag =
+    db.sqls <- db.sqls @ [ frag ]; db.one
+  let query db _cols frag =
+    db.sqls <- db.sqls @ [ frag ]; db.rows
+  let exec db sql =
+    db.sqls <- db.sqls @ [ sql ]; db.exec_result
+end
+module Kv = struct
+  module Json = JsonSu
+(* KV service (core/src/kv.ts + kv/lease.ts): JSON values in the kv
+   table, invalid JSON is a miss, prefix scans page in key order. *)
+
+type entry = { key : string; value : Json.t }
+type scan_result = { entries : entry list; next : string option }
+
+let prefix_end prefix =
+  (* code points of prefix *)
+  let points = ref [] in
+  let i = ref 0 in
+  let n = String.length prefix in
+  while !i < n do
+    let b = Char.code prefix.[!i] in
+    let len, cp =
+      if b < 0x80 then (1, b)
+      else if b < 0xe0 then
+        (2, ((b land 0x1f) lsl 6) lor (Char.code prefix.[!i + 1] land 0x3f))
+      else if b < 0xf0 then
+        ( 3,
+          ((b land 0x0f) lsl 12)
+          lor ((Char.code prefix.[!i + 1] land 0x3f) lsl 6)
+          lor (Char.code prefix.[!i + 2] land 0x3f) )
+      else
+        ( 4,
+          ((b land 0x07) lsl 18)
+          lor ((Char.code prefix.[!i + 1] land 0x3f) lsl 12)
+          lor ((Char.code prefix.[!i + 2] land 0x3f) lsl 6)
+          lor (Char.code prefix.[!i + 3] land 0x3f) )
+    in
+    points := (!i, len, cp) :: !points;
+    i := !i + len
+  done;
+  let points = List.rev !points in
+  let rec find_last = function
+    | [] -> None
+    | (pos, _len, cp) :: rest ->
+        if cp < 0x10ffff then
+          match find_last rest with Some _ as later -> later | None -> Some (pos, cp)
+        else find_last rest
+  in
+  match find_last points with
+  | None -> None
+  | Some (pos, cp) ->
+      let buf = Buffer.create 8 in
+      Buffer.add_substring buf prefix 0 pos;
+      let cp = cp + 1 in
+      if cp < 0x80 then Buffer.add_char buf (Char.chr cp)
+      else if cp < 0x800 then (
+        Buffer.add_char buf (Char.chr (0xc0 lor (cp lsr 6)));
+        Buffer.add_char buf (Char.chr (0x80 lor (cp land 0x3f))))
+      else if cp < 0x10000 then (
+        Buffer.add_char buf (Char.chr (0xe0 lor (cp lsr 12)));
+        Buffer.add_char buf (Char.chr (0x80 lor ((cp lsr 6) land 0x3f)));
+        Buffer.add_char buf (Char.chr (0x80 lor (cp land 0x3f))))
+      else (
+        Buffer.add_char buf (Char.chr (0xf0 lor (cp lsr 18)));
+        Buffer.add_char buf (Char.chr (0x80 lor ((cp lsr 12) land 0x3f)));
+        Buffer.add_char buf (Char.chr (0x80 lor ((cp lsr 6) land 0x3f)));
+        Buffer.add_char buf (Char.chr (0x80 lor (cp land 0x3f))));
+      Some (Buffer.contents buf)
+
+let get db ?on_invalid key =
+  match
+    Sqlite_store.query_one db [ "value" ]
+      ("FROM kv WHERE key = " ^ Sqlite_store.sql_text key)
+  with
+  | Ok (Some [ Some raw ]) -> (
+      match Json.parse raw with
+      | Ok value -> Some value
+      | Error _ -> on_invalid)
+  | _ -> None
+
+let set db key value =
+  let now = Sqlite_store.now_ms () in
+  ignore
+    (Sqlite_store.exec db
+       ("INSERT INTO kv (key, value, time_created, time_updated) VALUES ("
+       ^ String.concat ", "
+           [
+             Sqlite_store.sql_text key;
+             Sqlite_store.sql_text (Json.to_string value);
+             Int64.to_string now;
+             Int64.to_string now;
+           ]
+       ^ ") ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
+          time_updated = excluded.time_updated;"))
+
+let remove db key =
+  ignore
+    (Sqlite_store.exec db
+       ("DELETE FROM kv WHERE key = " ^ Sqlite_store.sql_text key ^ ";"))
+
+let scan db ~prefix ?after ?limit () =
+  let limit =
+    match limit with
+    | Some f when Float.is_nan f -> 100
+    | Some f -> min (max (int_of_float (Float.floor f)) 1) 1000
+    | None -> 100
+  in
+  let conditions = ref [] in
+  if prefix <> "" then
+    conditions := ("key >= " ^ Sqlite_store.sql_text prefix) :: !conditions;
+  (match prefix_end prefix with
+  | Some end_ -> conditions := ("key < " ^ Sqlite_store.sql_text end_) :: !conditions
+  | None -> ());
+  (match after with
+  | Some after -> conditions := ("key > " ^ Sqlite_store.sql_text after) :: !conditions
+  | None -> ());
+  let where =
+    match !conditions with
+    | [] -> ""
+    | cs -> "WHERE " ^ String.concat " AND " (List.rev cs) ^ " "
+  in
+  let rows =
+    match
+      Sqlite_store.query db [ "key"; "value" ]
+        ("FROM kv " ^ where ^ "ORDER BY key ASC LIMIT "
+        ^ string_of_int (limit + 1))
+    with
+    | Ok rows -> rows
+    | Error _ -> []
+  in
+  let page = List.filteri (fun i _ -> i < limit) rows in
+  let entries =
+    List.filter_map
+      (function
+        | [ Some key; Some raw ] -> (
+            match Json.parse raw with
+            | Ok value -> Some { key; value }
+            | Error _ -> None)
+        | _ -> None)
+      page
+  in
+  if List.length rows <= limit then { entries; next = None }
+  else
+    let next =
+      match (if limit < 1 then None else List.nth_opt page (limit - 1)) with
+      | Some [ Some key; _ ] -> Some key
+      | _ -> None
+    in
+    { entries; next }
+
+let scan_all db ?limit prefix =
+  let rec loop after acc =
+    let page = scan db ~prefix ?after ?limit () in
+    let acc = acc @ page.entries in
+    match page.next with None -> acc | Some next -> loop (Some next) acc
+  in
+  loop None []
+
+module Leader_lease = struct
+  type t = { db : Sqlite_store.t; key : string; owner : string; ttl : int }
+
+  let make db ~key ~owner ~ttl = { db; key; owner; ttl }
+
+  let claim lease now =
+    let value =
+      Json.to_string
+        (Json.Object
+           [
+             ("owner", Json.String lease.owner);
+             ("until", Json.Number (string_of_int (now + lease.ttl)));
+           ])
+    in
+    match
+      Sqlite_store.exec lease.db
+        ("INSERT INTO kv (key, value, time_created, time_updated) VALUES ("
+        ^ String.concat ", "
+            [
+              Sqlite_store.sql_text lease.key;
+              Sqlite_store.sql_text value;
+              string_of_int now;
+              string_of_int now;
+            ]
+        ^ ") ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
+           time_updated = excluded.time_updated WHERE \
+           json_extract(kv.value, '$.owner') = "
+        ^ Sqlite_store.sql_text lease.owner
+        ^ " OR json_extract(kv.value, '$.until') <= " ^ string_of_int now
+        ^ " RETURNING key;")
+    with
+    | Ok lines -> List.exists (fun line -> String.trim line <> "") lines
+    | Error _ -> false
+
+  let release lease =
+    ignore
+      (Sqlite_store.exec lease.db
+         ("DELETE FROM kv WHERE key = " ^ Sqlite_store.sql_text lease.key
+        ^ " AND json_extract(value, '$.owner') = "
+        ^ Sqlite_store.sql_text lease.owner ^ ";"))
+end
+
+end
+let su_fmt f =
+  if Float.is_nan f then "nan"
+  else if f = Float.infinity then "inf"
+  else if f = Float.neg_infinity then "-inf"
+  else
+    let neg = f < 0. in
+    let a = if neg then -. f else f in
+    let scaled = Int64.of_float (a *. 10000000000. +. 0.5) in
+    let ip = Int64.div scaled 10000000000L in
+    let fp = Int64.rem scaled 10000000000L in
+    let base = Int64.to_string ip in
+    let base = if neg && scaled <> 0L then "-" ^ base else base in
+    if fp = 0L then base
+    else
+      let fs = Printf.sprintf "%010Ld" fp in
+      let rec trim s =
+        let n = String.length s in
+        if n > 0 && s.[n - 1] = '0'
+        then trim (String.sub s 0 (n - 1)) else s in
+      base ^ "." ^ trim fs
+let su_tokens_line (t : MessageSu.tokens) =
+  String.concat ","
+    [ su_fmt t.input; su_fmt t.output; su_fmt t.reasoning;
+      su_fmt t.cache_read; su_fmt t.cache_write ]
+let su_recorded_line (r : Session_usage.recorded) =
+  su_tokens_line r.tokens ^ "|" ^ su_fmt r.cost
+let su_ttl_line = function None -> "" | Some s -> s
+let rec su_msg_json = function
+  | JsonSu.Null -> MessageSu.Null
+  | JsonSu.Bool b -> MessageSu.Bool b
+  | JsonSu.Number raw ->
+      (match int_of_string_opt raw with
+       | Some n -> MessageSu.Int n
+       | None -> MessageSu.Float (float_of_string raw))
+  | JsonSu.String s -> MessageSu.String s
+  | JsonSu.Array xs -> MessageSu.Array (List.map su_msg_json xs)
+  | JsonSu.Object fs ->
+      MessageSu.Object
+        (List.map (fun (k, v) -> (k, su_msg_json v)) fs)
+let su_native pairs =
+  List.map
+    (fun (k, text) ->
+      (k, match JsonSu.parse text with
+          | Ok v -> su_msg_json v
+          | Error _ -> MessageSu.Null))
+    pairs
+let kv_db () = Sqlite_store.make ()
+let kv_last_sql db =
+  match List.rev db.Sqlite_store.sqls with
+  | s :: _ -> s | [] -> ""
+let kv_opt_line = function
+  | None -> "none"
+  | Some v -> "some:" ^ JsonSu.to_string v
+let kv_scan_line (r : Kv.scan_result) =
+  String.concat ";"
+    (List.map
+       (fun (e : Kv.entry) ->
+         e.key ^ "=" ^ JsonSu.to_string e.value)
+       r.entries)
+  ^ "|next="
+  ^ (match r.next with None -> "none" | Some k -> "some:" ^ k)
+
+let kv_scan_all_line rows prefix limit =
+  (* in-memory db emulation: key order, prefix range, after
+     cursor, page composition via the real Kv.scan logic on
+     filtered rows *)
+  let sorted =
+    List.sort
+      (fun a b ->
+        match a, b with
+        | Some x :: _, Some y :: _ -> String.compare x y
+        | _ -> 0)
+      rows in
+  let rec loop after acc =
+    let filtered =
+      List.filter
+        (fun row ->
+          match row with
+          | Some key :: _ ->
+              (prefix = "" || key >= prefix)
+              && (match Kv.prefix_end prefix with
+                  | Some e -> key < e | None -> true)
+              && (match after with
+                  | Some a -> key > a | None -> true)
+          | _ -> false)
+        sorted in
+    let db = kv_db () in
+    db.Sqlite_store.rows <- Ok filtered;
+    let page =
+      Kv.scan db ~prefix ?after ?limit () in
+    let acc = acc @ page.entries in
+    match page.next with
+    | None -> acc
+    | Some next -> loop (Some next) acc in
+  String.concat ";"
+    (List.map
+       (fun (e : Kv.entry) ->
+         e.key ^ "=" ^ JsonSu.to_string e.value)
+       (loop None []))
+
+let () =
+  line "su.tokens_empty" (su_tokens_line (Session_usage.tokens ({ Session_usage.non_cached_input_tokens = None; cache_read_input_tokens = None; cache_write_input_tokens = None; output_tokens = None; reasoning_tokens = None; context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage)));
+  line "su.visible_empty" (su_fmt (Session_usage.visible_output_tokens ({ Session_usage.non_cached_input_tokens = None; cache_read_input_tokens = None; cache_write_input_tokens = None; output_tokens = None; reasoning_tokens = None; context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage)));
+  line "su.tokens_base" (su_tokens_line (Session_usage.tokens ({ Session_usage.non_cached_input_tokens = (Some (1000.)); cache_read_input_tokens = (Some (2000.)); cache_write_input_tokens = (Some (500.)); output_tokens = (Some (800.)); reasoning_tokens = (Some (300.)); context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage)));
+  line "su.visible_base" (su_fmt (Session_usage.visible_output_tokens ({ Session_usage.non_cached_input_tokens = (Some (1000.)); cache_read_input_tokens = (Some (2000.)); cache_write_input_tokens = (Some (500.)); output_tokens = (Some (800.)); reasoning_tokens = (Some (300.)); context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage)));
+  line "su.tokens_neg" (su_tokens_line (Session_usage.tokens ({ Session_usage.non_cached_input_tokens = (Some (-5.)); cache_read_input_tokens = (Some (-1.)); cache_write_input_tokens = (Some (10.)); output_tokens = (Some (5.)); reasoning_tokens = (Some (9.)); context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage)));
+  line "su.visible_neg" (su_fmt (Session_usage.visible_output_tokens ({ Session_usage.non_cached_input_tokens = (Some (-5.)); cache_read_input_tokens = (Some (-1.)); cache_write_input_tokens = (Some (10.)); output_tokens = (Some (5.)); reasoning_tokens = (Some (9.)); context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage)));
+  line "su.tokens_nan_inf" (su_tokens_line (Session_usage.tokens ({ Session_usage.non_cached_input_tokens = (Some Float.nan); cache_read_input_tokens = (Some Float.infinity); cache_write_input_tokens = (Some Float.neg_infinity); output_tokens = (Some (10.)); reasoning_tokens = (Some Float.nan); context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage)));
+  line "su.visible_nan_inf" (su_fmt (Session_usage.visible_output_tokens ({ Session_usage.non_cached_input_tokens = (Some Float.nan); cache_read_input_tokens = (Some Float.infinity); cache_write_input_tokens = (Some Float.neg_infinity); output_tokens = (Some (10.)); reasoning_tokens = (Some Float.nan); context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage)));
+  line "su.tokens_frac" (su_tokens_line (Session_usage.tokens ({ Session_usage.non_cached_input_tokens = (Some (1.5)); cache_read_input_tokens = (Some (2.25)); cache_write_input_tokens = (Some (0.125)); output_tokens = (Some (3.5)); reasoning_tokens = (Some (1.25)); context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage)));
+  line "su.visible_frac" (su_fmt (Session_usage.visible_output_tokens ({ Session_usage.non_cached_input_tokens = (Some (1.5)); cache_read_input_tokens = (Some (2.25)); cache_write_input_tokens = (Some (0.125)); output_tokens = (Some (3.5)); reasoning_tokens = (Some (1.25)); context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage)));
+  line "su.tokens_out_lt_rea" (su_tokens_line (Session_usage.tokens ({ Session_usage.non_cached_input_tokens = (Some (0.)); cache_read_input_tokens = (Some (0.)); cache_write_input_tokens = (Some (0.)); output_tokens = (Some (100.)); reasoning_tokens = (Some (250.)); context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage)));
+  line "su.visible_out_lt_rea" (su_fmt (Session_usage.visible_output_tokens ({ Session_usage.non_cached_input_tokens = (Some (0.)); cache_read_input_tokens = (Some (0.)); cache_write_input_tokens = (Some (0.)); output_tokens = (Some (100.)); reasoning_tokens = (Some (250.)); context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage)));
+  line "su.tokens_out_only" (su_tokens_line (Session_usage.tokens ({ Session_usage.non_cached_input_tokens = None; cache_read_input_tokens = None; cache_write_input_tokens = None; output_tokens = (Some (42.)); reasoning_tokens = None; context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage)));
+  line "su.visible_out_only" (su_fmt (Session_usage.visible_output_tokens ({ Session_usage.non_cached_input_tokens = None; cache_read_input_tokens = None; cache_write_input_tokens = None; output_tokens = (Some (42.)); reasoning_tokens = None; context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage)));
+  line "su.tokens_rea_only" (su_tokens_line (Session_usage.tokens ({ Session_usage.non_cached_input_tokens = None; cache_read_input_tokens = None; cache_write_input_tokens = None; output_tokens = None; reasoning_tokens = (Some (7.)); context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage)));
+  line "su.visible_rea_only" (su_fmt (Session_usage.visible_output_tokens ({ Session_usage.non_cached_input_tokens = None; cache_read_input_tokens = None; cache_write_input_tokens = None; output_tokens = None; reasoning_tokens = (Some (7.)); context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage)));
+  line "su.record_base" (su_recorded_line (Session_usage.record ({ Session_usage.non_cached_input_tokens = (Some (1000.)); cache_read_input_tokens = (Some (2000.)); cache_write_input_tokens = (Some (500.)); output_tokens = (Some (800.)); reasoning_tokens = (Some (300.)); context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage) [{ Session_usage.tier_context_size = None; input = (3.); output = (15.); cache_read = (0.3); cache_write = (3.75) }]));
+  line "su.record_provider" (su_recorded_line (Session_usage.record ({ Session_usage.non_cached_input_tokens = (Some (1000.)); cache_read_input_tokens = (Some (2000.)); cache_write_input_tokens = (Some (500.)); output_tokens = (Some (800.)); reasoning_tokens = (Some (300.)); context_tokens = None; cost_usd = (Some (1.5)); cost_source = (Some "provider"); native = su_native [] } : Session_usage.usage) [{ Session_usage.tier_context_size = None; input = (3.); output = (15.); cache_read = (0.3); cache_write = (3.75) }]));
+  line "su.record_provider_zero" (su_recorded_line (Session_usage.record ({ Session_usage.non_cached_input_tokens = (Some (1000.)); cache_read_input_tokens = (Some (0.)); cache_write_input_tokens = (Some (0.)); output_tokens = (Some (0.)); reasoning_tokens = (Some (0.)); context_tokens = None; cost_usd = (Some (0.)); cost_source = (Some "provider"); native = su_native [] } : Session_usage.usage) [{ Session_usage.tier_context_size = None; input = (3.); output = (15.); cache_read = (0.3); cache_write = (3.75) }]));
+  line "su.record_estimate_src" (su_recorded_line (Session_usage.record ({ Session_usage.non_cached_input_tokens = (Some (1000.)); cache_read_input_tokens = (Some (0.)); cache_write_input_tokens = (Some (0.)); output_tokens = (Some (0.)); reasoning_tokens = (Some (0.)); context_tokens = None; cost_usd = (Some (9.)); cost_source = (Some "estimate"); native = su_native [] } : Session_usage.usage) [{ Session_usage.tier_context_size = None; input = (3.); output = (15.); cache_read = (0.3); cache_write = (3.75) }]));
+  line "su.record_provider_no_usd" (su_recorded_line (Session_usage.record ({ Session_usage.non_cached_input_tokens = (Some (1000.)); cache_read_input_tokens = (Some (2000.)); cache_write_input_tokens = (Some (500.)); output_tokens = (Some (800.)); reasoning_tokens = (Some (300.)); context_tokens = None; cost_usd = None; cost_source = (Some "provider"); native = su_native [] } : Session_usage.usage) [{ Session_usage.tier_context_size = None; input = (3.); output = (15.); cache_read = (0.3); cache_write = (3.75) }]));
+  line "su.record_no_costs" (su_recorded_line (Session_usage.record ({ Session_usage.non_cached_input_tokens = (Some (1000.)); cache_read_input_tokens = (Some (2000.)); cache_write_input_tokens = (Some (500.)); output_tokens = (Some (800.)); reasoning_tokens = (Some (300.)); context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage) []));
+  line "su.record_tier_below" (su_recorded_line (Session_usage.record ({ Session_usage.non_cached_input_tokens = (Some (50000.)); cache_read_input_tokens = (Some (0.)); cache_write_input_tokens = (Some (0.)); output_tokens = (Some (100.)); reasoning_tokens = (Some (0.)); context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage) [{ Session_usage.tier_context_size = None; input = (3.); output = (15.); cache_read = (0.3); cache_write = (3.75) }; { Session_usage.tier_context_size = (Some (100000.)); input = (6.); output = (22.5); cache_read = (0.6); cache_write = (7.5) }; { Session_usage.tier_context_size = (Some (200000.)); input = (12.); output = (30.); cache_read = (1.2); cache_write = (15.) }]));
+  line "su.record_tier_at" (su_recorded_line (Session_usage.record ({ Session_usage.non_cached_input_tokens = (Some (100000.)); cache_read_input_tokens = (Some (0.)); cache_write_input_tokens = (Some (0.)); output_tokens = (Some (100.)); reasoning_tokens = (Some (0.)); context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage) [{ Session_usage.tier_context_size = None; input = (3.); output = (15.); cache_read = (0.3); cache_write = (3.75) }; { Session_usage.tier_context_size = (Some (100000.)); input = (6.); output = (22.5); cache_read = (0.6); cache_write = (7.5) }; { Session_usage.tier_context_size = (Some (200000.)); input = (12.); output = (30.); cache_read = (1.2); cache_write = (15.) }]));
+  line "su.record_tier_mid" (su_recorded_line (Session_usage.record ({ Session_usage.non_cached_input_tokens = (Some (150000.)); cache_read_input_tokens = (Some (0.)); cache_write_input_tokens = (Some (0.)); output_tokens = (Some (100.)); reasoning_tokens = (Some (0.)); context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage) [{ Session_usage.tier_context_size = None; input = (3.); output = (15.); cache_read = (0.3); cache_write = (3.75) }; { Session_usage.tier_context_size = (Some (100000.)); input = (6.); output = (22.5); cache_read = (0.6); cache_write = (7.5) }; { Session_usage.tier_context_size = (Some (200000.)); input = (12.); output = (30.); cache_read = (1.2); cache_write = (15.) }]));
+  line "su.record_tier_high" (su_recorded_line (Session_usage.record ({ Session_usage.non_cached_input_tokens = (Some (250000.)); cache_read_input_tokens = (Some (1000.)); cache_write_input_tokens = (Some (0.)); output_tokens = (Some (100.)); reasoning_tokens = (Some (50.)); context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage) [{ Session_usage.tier_context_size = None; input = (3.); output = (15.); cache_read = (0.3); cache_write = (3.75) }; { Session_usage.tier_context_size = (Some (100000.)); input = (6.); output = (22.5); cache_read = (0.6); cache_write = (7.5) }; { Session_usage.tier_context_size = (Some (200000.)); input = (12.); output = (30.); cache_read = (1.2); cache_write = (15.) }]));
+  line "su.record_tier_ctx_override" (su_recorded_line (Session_usage.record ({ Session_usage.non_cached_input_tokens = (Some (1000.)); cache_read_input_tokens = (Some (0.)); cache_write_input_tokens = (Some (0.)); output_tokens = (Some (100.)); reasoning_tokens = (Some (0.)); context_tokens = (Some (300000.)); cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage) [{ Session_usage.tier_context_size = None; input = (3.); output = (15.); cache_read = (0.3); cache_write = (3.75) }; { Session_usage.tier_context_size = (Some (100000.)); input = (6.); output = (22.5); cache_read = (0.6); cache_write = (7.5) }; { Session_usage.tier_context_size = (Some (200000.)); input = (12.); output = (30.); cache_read = (1.2); cache_write = (15.) }]));
+  line "su.record_tier_only_no_base" (su_recorded_line (Session_usage.record ({ Session_usage.non_cached_input_tokens = (Some (10.)); cache_read_input_tokens = (Some (0.)); cache_write_input_tokens = (Some (0.)); output_tokens = (Some (0.)); reasoning_tokens = (Some (0.)); context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage) [{ Session_usage.tier_context_size = (Some (5.)); input = (1.); output = (1.); cache_read = (1.); cache_write = (1.) }]));
+  line "su.record_nan_price" (su_recorded_line (Session_usage.record ({ Session_usage.non_cached_input_tokens = (Some (1000.)); cache_read_input_tokens = (Some (2000.)); cache_write_input_tokens = (Some (500.)); output_tokens = (Some (800.)); reasoning_tokens = (Some (300.)); context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage) [{ Session_usage.tier_context_size = None; input = Float.nan; output = Float.infinity; cache_read = Float.neg_infinity; cache_write = (1.) }]));
+  line "su.record_ctx_grow" (su_recorded_line (Session_usage.record ({ Session_usage.non_cached_input_tokens = (Some (1000.)); cache_read_input_tokens = (Some (2000.)); cache_write_input_tokens = (Some (500.)); output_tokens = (Some (800.)); reasoning_tokens = (Some (300.)); context_tokens = (Some (5000.)); cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage) [{ Session_usage.tier_context_size = None; input = (3.); output = (15.); cache_read = (0.3); cache_write = (3.75) }]));
+  line "su.record_ctx_same" (su_recorded_line (Session_usage.record ({ Session_usage.non_cached_input_tokens = (Some (1000.)); cache_read_input_tokens = (Some (2000.)); cache_write_input_tokens = (Some (500.)); output_tokens = (Some (800.)); reasoning_tokens = (Some (300.)); context_tokens = (Some (3500.)); cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage) [{ Session_usage.tier_context_size = None; input = (3.); output = (15.); cache_read = (0.3); cache_write = (3.75) }]));
+  line "su.record_ctx_shrink" (su_recorded_line (Session_usage.record ({ Session_usage.non_cached_input_tokens = (Some (1000.)); cache_read_input_tokens = (Some (2000.)); cache_write_input_tokens = (Some (500.)); output_tokens = (Some (800.)); reasoning_tokens = (Some (300.)); context_tokens = (Some (1750.)); cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage) [{ Session_usage.tier_context_size = None; input = (3.); output = (15.); cache_read = (0.3); cache_write = (3.75) }]));
+  line "su.record_ctx_shrink_round" (su_recorded_line (Session_usage.record ({ Session_usage.non_cached_input_tokens = (Some (333.)); cache_read_input_tokens = (Some (333.)); cache_write_input_tokens = (Some (333.)); output_tokens = (Some (10.)); reasoning_tokens = (Some (0.)); context_tokens = (Some (500.)); cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage) [{ Session_usage.tier_context_size = None; input = (3.); output = (15.); cache_read = (0.3); cache_write = (3.75) }]));
+  line "su.record_ctx_zero" (su_recorded_line (Session_usage.record ({ Session_usage.non_cached_input_tokens = (Some (1000.)); cache_read_input_tokens = (Some (2000.)); cache_write_input_tokens = (Some (500.)); output_tokens = (Some (800.)); reasoning_tokens = (Some (300.)); context_tokens = (Some (0.)); cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage) [{ Session_usage.tier_context_size = None; input = (3.); output = (15.); cache_read = (0.3); cache_write = (3.75) }]));
+  line "su.record_ctx_neg" (su_recorded_line (Session_usage.record ({ Session_usage.non_cached_input_tokens = (Some (1000.)); cache_read_input_tokens = (Some (2000.)); cache_write_input_tokens = (Some (500.)); output_tokens = (Some (800.)); reasoning_tokens = (Some (300.)); context_tokens = (Some (-10.)); cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage) [{ Session_usage.tier_context_size = None; input = (3.); output = (15.); cache_read = (0.3); cache_write = (3.75) }]));
+  line "su.record_ctx_nan" (su_recorded_line (Session_usage.record ({ Session_usage.non_cached_input_tokens = (Some (1000.)); cache_read_input_tokens = (Some (2000.)); cache_write_input_tokens = (Some (500.)); output_tokens = (Some (800.)); reasoning_tokens = (Some (300.)); context_tokens = (Some Float.nan); cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage) [{ Session_usage.tier_context_size = None; input = (3.); output = (15.); cache_read = (0.3); cache_write = (3.75) }]));
+  line "su.add" (su_recorded_line (Session_usage.add (Session_usage.record ({ Session_usage.non_cached_input_tokens = (Some (1000.)); cache_read_input_tokens = (Some (2000.)); cache_write_input_tokens = (Some (500.)); output_tokens = (Some (800.)); reasoning_tokens = (Some (300.)); context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage) [{ Session_usage.tier_context_size = None; input = (3.); output = (15.); cache_read = (0.3); cache_write = (3.75) }]) (Session_usage.record ({ Session_usage.non_cached_input_tokens = (Some (10.)); cache_read_input_tokens = (Some (20.)); cache_write_input_tokens = (Some (30.)); output_tokens = (Some (40.)); reasoning_tokens = (Some (10.)); context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage) [{ Session_usage.tier_context_size = None; input = (3.); output = (15.); cache_read = (0.3); cache_write = (3.75) }])));
+  line "su.ttl_none" (su_ttl_line (Session_usage.cache_ttl ({ Session_usage.non_cached_input_tokens = None; cache_read_input_tokens = None; cache_write_input_tokens = None; output_tokens = None; reasoning_tokens = None; context_tokens = None; cost_usd = None; cost_source = None; native = su_native [] } : Session_usage.usage) "k"));
+  line "su.ttl_other_key" (su_ttl_line (Session_usage.cache_ttl ({ Session_usage.non_cached_input_tokens = None; cache_read_input_tokens = None; cache_write_input_tokens = None; output_tokens = None; reasoning_tokens = None; context_tokens = None; cost_usd = None; cost_source = None; native = su_native [("x", "{}")] } : Session_usage.usage) "k"));
+  line "su.ttl_creation_1h" (su_ttl_line (Session_usage.cache_ttl ({ Session_usage.non_cached_input_tokens = None; cache_read_input_tokens = None; cache_write_input_tokens = None; output_tokens = None; reasoning_tokens = None; context_tokens = None; cost_usd = None; cost_source = None; native = su_native [("k", "{\"cache_creation\":{\"ephemeral_1h_input_tokens\":10,\"ephemeral_5m_input_tokens\":5}}")] } : Session_usage.usage) "k"));
+  line "su.ttl_creation_5m" (su_ttl_line (Session_usage.cache_ttl ({ Session_usage.non_cached_input_tokens = None; cache_read_input_tokens = None; cache_write_input_tokens = None; output_tokens = None; reasoning_tokens = None; context_tokens = None; cost_usd = None; cost_source = None; native = su_native [("k", "{\"cache_creation\":{\"ephemeral_1h_input_tokens\":0,\"ephemeral_5m_input_tokens\":5}}")] } : Session_usage.usage) "k"));
+  line "su.ttl_creation_zero" (su_ttl_line (Session_usage.cache_ttl ({ Session_usage.non_cached_input_tokens = None; cache_read_input_tokens = None; cache_write_input_tokens = None; output_tokens = None; reasoning_tokens = None; context_tokens = None; cost_usd = None; cost_source = None; native = su_native [("k", "{\"cache_creation\":{\"ephemeral_5m_input_tokens\":0}}")] } : Session_usage.usage) "k"));
+  line "su.ttl_creation_frac" (su_ttl_line (Session_usage.cache_ttl ({ Session_usage.non_cached_input_tokens = None; cache_read_input_tokens = None; cache_write_input_tokens = None; output_tokens = None; reasoning_tokens = None; context_tokens = None; cost_usd = None; cost_source = None; native = su_native [("k", "{\"cache_creation\":{\"ephemeral_5m_input_tokens\":0.5}}")] } : Session_usage.usage) "k"));
+  line "su.ttl_creation_neg" (su_ttl_line (Session_usage.cache_ttl ({ Session_usage.non_cached_input_tokens = None; cache_read_input_tokens = None; cache_write_input_tokens = None; output_tokens = None; reasoning_tokens = None; context_tokens = None; cost_usd = None; cost_source = None; native = su_native [("k", "{\"cache_creation\":{\"ephemeral_5m_input_tokens\":-3}}")] } : Session_usage.usage) "k"));
+  line "su.ttl_creation_str" (su_ttl_line (Session_usage.cache_ttl ({ Session_usage.non_cached_input_tokens = None; cache_read_input_tokens = None; cache_write_input_tokens = None; output_tokens = None; reasoning_tokens = None; context_tokens = None; cost_usd = None; cost_source = None; native = su_native [("k", "{\"cache_creation\":{\"ephemeral_5m_input_tokens\":\"5\"}}")] } : Session_usage.usage) "k"));
+  line "su.ttl_creation_not_obj" (su_ttl_line (Session_usage.cache_ttl ({ Session_usage.non_cached_input_tokens = None; cache_read_input_tokens = None; cache_write_input_tokens = None; output_tokens = None; reasoning_tokens = None; context_tokens = None; cost_usd = None; cost_source = None; native = su_native [("k", "{\"cache_creation\":7}")] } : Session_usage.usage) "k"));
+  line "su.ttl_details_30m" (su_ttl_line (Session_usage.cache_ttl ({ Session_usage.non_cached_input_tokens = None; cache_read_input_tokens = None; cache_write_input_tokens = None; output_tokens = None; reasoning_tokens = None; context_tokens = None; cost_usd = None; cost_source = None; native = su_native [("k", "{\"input_tokens_details\":{\"cache_write_tokens_details\":{\"ttl_30m_tokens\":1,\"ttl_12h_tokens\":2}}}")] } : Session_usage.usage) "k"));
+  line "su.ttl_details_12h" (su_ttl_line (Session_usage.cache_ttl ({ Session_usage.non_cached_input_tokens = None; cache_read_input_tokens = None; cache_write_input_tokens = None; output_tokens = None; reasoning_tokens = None; context_tokens = None; cost_usd = None; cost_source = None; native = su_native [("k", "{\"prompt_tokens_details\":{\"cache_write_tokens_details\":{\"ttl_12h_tokens\":2}}}")] } : Session_usage.usage) "k"));
+  line "su.ttl_details_input_wins" (su_ttl_line (Session_usage.cache_ttl ({ Session_usage.non_cached_input_tokens = None; cache_read_input_tokens = None; cache_write_input_tokens = None; output_tokens = None; reasoning_tokens = None; context_tokens = None; cost_usd = None; cost_source = None; native = su_native [("k", "{\"input_tokens_details\":{\"cache_write_tokens_details\":{\"ttl_12h_tokens\":2}},\"prompt_tokens_details\":{\"cache_write_tokens_details\":{\"ttl_30m_tokens\":1}}}")] } : Session_usage.usage) "k"));
+  line "su.ttl_creation_wins" (su_ttl_line (Session_usage.cache_ttl ({ Session_usage.non_cached_input_tokens = None; cache_read_input_tokens = None; cache_write_input_tokens = None; output_tokens = None; reasoning_tokens = None; context_tokens = None; cost_usd = None; cost_source = None; native = su_native [("k", "{\"cache_creation\":{\"ephemeral_5m_input_tokens\":1},\"input_tokens_details\":{\"cache_write_tokens_details\":{\"ttl_30m_tokens\":1}}")] } : Session_usage.usage) "k"));
+  line "su.ttl_dup_native_first" (su_ttl_line (Session_usage.cache_ttl ({ Session_usage.non_cached_input_tokens = None; cache_read_input_tokens = None; cache_write_input_tokens = None; output_tokens = None; reasoning_tokens = None; context_tokens = None; cost_usd = None; cost_source = None; native = su_native [("k", "{\"cache_creation\":{\"ephemeral_1h_input_tokens\":1}}"); ("k", "{\"cache_creation\":{\"ephemeral_5m_input_tokens\":1}}")] } : Session_usage.usage) "k"));
+  line "su.ttl_raw_not_obj" (su_ttl_line (Session_usage.cache_ttl ({ Session_usage.non_cached_input_tokens = None; cache_read_input_tokens = None; cache_write_input_tokens = None; output_tokens = None; reasoning_tokens = None; context_tokens = None; cost_usd = None; cost_source = None; native = su_native [("k", "[1,2]")] } : Session_usage.usage) "k"));
+  line "su.ttl_exp_number" (su_ttl_line (Session_usage.cache_ttl ({ Session_usage.non_cached_input_tokens = None; cache_read_input_tokens = None; cache_write_input_tokens = None; output_tokens = None; reasoning_tokens = None; context_tokens = None; cost_usd = None; cost_source = None; native = su_native [("k", "{\"cache_creation\":{\"ephemeral_5m_input_tokens\":1e2}}")] } : Session_usage.usage) "k"));
+  line "kv.prefix_end_empty" (esc (match Kv.prefix_end "" with None -> "none" | Some s -> "some:" ^ s));
+  line "kv.prefix_end_a" (esc (match Kv.prefix_end "a" with None -> "none" | Some s -> "some:" ^ s));
+  line "kv.prefix_end_ab" (esc (match Kv.prefix_end "ab" with None -> "none" | Some s -> "some:" ^ s));
+  line "kv.prefix_end_z" (esc (match Kv.prefix_end "z" with None -> "none" | Some s -> "some:" ^ s));
+  line "kv.prefix_end_tilde" (esc (match Kv.prefix_end "~" with None -> "none" | Some s -> "some:" ^ s));
+  line "kv.prefix_end_slash" (esc (match Kv.prefix_end "a/b" with None -> "none" | Some s -> "some:" ^ s));
+  line "kv.prefix_end_max1" (esc (match Kv.prefix_end "􏿿" with None -> "none" | Some s -> "some:" ^ s));
+  line "kv.prefix_end_max_tail" (esc (match Kv.prefix_end "a􏿿" with None -> "none" | Some s -> "some:" ^ s));
+  line "kv.prefix_end_max2" (esc (match Kv.prefix_end "􏿿􏿿" with None -> "none" | Some s -> "some:" ^ s));
+  line "kv.prefix_end_e_acute" (esc (match Kv.prefix_end "café" with None -> "none" | Some s -> "some:" ^ s));
+  line "kv.prefix_end_cjk" (esc (match Kv.prefix_end "中" with None -> "none" | Some s -> "some:" ^ s));
+  line "kv.prefix_end_emoji" (esc (match Kv.prefix_end "😀" with None -> "none" | Some s -> "some:" ^ s));
+  line "kv.prefix_end_boundary_7f" (esc (match Kv.prefix_end "" with None -> "none" | Some s -> "some:" ^ s));
+  line "kv.prefix_end_boundary_7ff" (esc (match Kv.prefix_end "߿" with None -> "none" | Some s -> "some:" ^ s));
+  line "kv.prefix_end_boundary_ffff" (esc (match Kv.prefix_end "￿" with None -> "none" | Some s -> "some:" ^ s));
+  line "kv.prefix_end_surrogate_edge" (esc (match Kv.prefix_end "퟿" with None -> "none" | Some s -> "some:" ^ s));
+  line "kv.prefix_end_key_prefix" (esc (match Kv.prefix_end "session:" with None -> "none" | Some s -> "some:" ^ s));
+  line "kv.get_miss" ((let db = kv_db () in db.Sqlite_store.one <- Ok None; kv_opt_line (Kv.get db "key")));
+  line "kv.get_null_row" ((let db = kv_db () in db.Sqlite_store.one <- Ok (Some [None]); kv_opt_line (Kv.get db "key")));
+  line "kv.get_obj" ((let db = kv_db () in db.Sqlite_store.one <- Ok (Some [Some "{\"a\":1,\"b\":[true,null,\"x\"]}"]); kv_opt_line (Kv.get db "key")));
+  line "kv.get_num_raw" ((let db = kv_db () in db.Sqlite_store.one <- Ok (Some [Some "1.50e2"]); kv_opt_line (Kv.get db "key")));
+  line "kv.get_dup_keys" ((let db = kv_db () in db.Sqlite_store.one <- Ok (Some [Some "{\"a\":1,\"a\":2}"]); kv_opt_line (Kv.get db "key")));
+  line "kv.get_escapes" ((let db = kv_db () in db.Sqlite_store.one <- Ok (Some [Some "\"a\\nb\\u0008\\u000c\\u0001\""]); kv_opt_line (Kv.get db "key")));
+  line "kv.get_invalid" ((let db = kv_db () in db.Sqlite_store.one <- Ok (Some [Some "{bad"]); kv_opt_line (Kv.get db "key")));
+  line "kv.get_invalid_fallback" ((let db = kv_db () in db.Sqlite_store.one <- Ok (Some [Some "{bad"]); kv_opt_line (Kv.get db ~on_invalid:(match JsonSu.parse "\"fallback\"" with Ok v -> v | Error _ -> JsonSu.Null) "key")));
+  line "kv.get_invalid_fallback_obj" ((let db = kv_db () in db.Sqlite_store.one <- Ok (Some [Some "{bad"]); kv_opt_line (Kv.get db ~on_invalid:(match JsonSu.parse "{\"x\":[1]}" with Ok v -> v | Error _ -> JsonSu.Null) "key")));
+  line "kv.get_empty_raw" ((let db = kv_db () in db.Sqlite_store.one <- Ok (Some [Some ""]); kv_opt_line (Kv.get db "key")));
+  line "kv.get_trailing" ((let db = kv_db () in db.Sqlite_store.one <- Ok (Some [Some "{\"a\":1} "]); kv_opt_line (Kv.get db "key")));
+  line "kv.set_sql_simple" ((let db = kv_db () in Kv.set db "k" (match JsonSu.parse "{\"a\":1}" with Ok v -> v | Error _ -> JsonSu.Null); kv_last_sql db));
+  line "kv.set_sql_quote_key" ((let db = kv_db () in Kv.set db "a'b\"c" (match JsonSu.parse "\"v\\n\"" with Ok v -> v | Error _ -> JsonSu.Null); kv_last_sql db));
+  line "kv.set_sql_unicode" ((let db = kv_db () in Kv.set db "café" (match JsonSu.parse "[1,2.50,\"x\"]" with Ok v -> v | Error _ -> JsonSu.Null); kv_last_sql db));
+  line "kv.set_sql_empty_key" ((let db = kv_db () in Kv.set db "" (match JsonSu.parse "null" with Ok v -> v | Error _ -> JsonSu.Null); kv_last_sql db));
+  line "kv.remove_sql_simple" ((let db = kv_db () in Kv.remove db "k"; kv_last_sql db));
+  line "kv.remove_sql_quote" ((let db = kv_db () in Kv.remove db "a'b"; kv_last_sql db));
+  line "kv.remove_sql_empty" ((let db = kv_db () in Kv.remove db ""; kv_last_sql db));
+  line "kv.scan_basic" ((let db = kv_db () in db.Sqlite_store.rows <- Ok [[Some "a:1"; Some "{\"v\":1}"]; [Some "a:2"; Some "bad"]; [Some "a:3"; Some "\"x\""]; [Some "a:4"; Some "4"]]; let r = Kv.scan db ~prefix:"a:" () in kv_last_sql db ^ "#" ^ kv_scan_line r));
+  line "kv.scan_limit2" ((let db = kv_db () in db.Sqlite_store.rows <- Ok [[Some "a:1"; Some "{\"v\":1}"]; [Some "a:2"; Some "bad"]; [Some "a:3"; Some "\"x\""]; [Some "a:4"; Some "4"]]; let r = Kv.scan db ~prefix:"a:" ~limit:((2.)) () in kv_last_sql db ^ "#" ^ kv_scan_line r));
+  line "kv.scan_limit1" ((let db = kv_db () in db.Sqlite_store.rows <- Ok [[Some "a:1"; Some "{\"v\":1}"]; [Some "a:2"; Some "bad"]; [Some "a:3"; Some "\"x\""]; [Some "a:4"; Some "4"]]; let r = Kv.scan db ~prefix:"a:" ~limit:((1.)) () in kv_last_sql db ^ "#" ^ kv_scan_line r));
+  line "kv.scan_limit0" ((let db = kv_db () in db.Sqlite_store.rows <- Ok [[Some "a:1"; Some "{\"v\":1}"]; [Some "a:2"; Some "bad"]; [Some "a:3"; Some "\"x\""]; [Some "a:4"; Some "4"]]; let r = Kv.scan db ~prefix:"a:" ~limit:((0.)) () in kv_last_sql db ^ "#" ^ kv_scan_line r));
+  line "kv.scan_limit_neg" ((let db = kv_db () in db.Sqlite_store.rows <- Ok [[Some "a:1"; Some "{\"v\":1}"]; [Some "a:2"; Some "bad"]; [Some "a:3"; Some "\"x\""]; [Some "a:4"; Some "4"]]; let r = Kv.scan db ~prefix:"a:" ~limit:((-3.)) () in kv_last_sql db ^ "#" ^ kv_scan_line r));
+  line "kv.scan_limit_frac" ((let db = kv_db () in db.Sqlite_store.rows <- Ok [[Some "a:1"; Some "{\"v\":1}"]; [Some "a:2"; Some "bad"]; [Some "a:3"; Some "\"x\""]; [Some "a:4"; Some "4"]]; let r = Kv.scan db ~prefix:"a:" ~limit:((2.9)) () in kv_last_sql db ^ "#" ^ kv_scan_line r));
+  line "kv.scan_limit_nan" ((let db = kv_db () in db.Sqlite_store.rows <- Ok [[Some "a:1"; Some "{\"v\":1}"]; [Some "a:2"; Some "bad"]; [Some "a:3"; Some "\"x\""]; [Some "a:4"; Some "4"]]; let r = Kv.scan db ~prefix:"a:" ~limit:(Float.nan) () in kv_last_sql db ^ "#" ^ kv_scan_line r));
+  line "kv.scan_limit_big" ((let db = kv_db () in db.Sqlite_store.rows <- Ok [[Some "a:1"; Some "{\"v\":1}"]; [Some "a:2"; Some "bad"]; [Some "a:3"; Some "\"x\""]; [Some "a:4"; Some "4"]]; let r = Kv.scan db ~prefix:"a:" ~limit:((5000.)) () in kv_last_sql db ^ "#" ^ kv_scan_line r));
+  line "kv.scan_empty_prefix" ((let db = kv_db () in db.Sqlite_store.rows <- Ok [[Some "a:1"; Some "{\"v\":1}"]; [Some "a:2"; Some "bad"]; [Some "a:3"; Some "\"x\""]; [Some "a:4"; Some "4"]]; let r = Kv.scan db ~prefix:"" ~limit:((2.)) () in kv_last_sql db ^ "#" ^ kv_scan_line r));
+  line "kv.scan_after" ((let db = kv_db () in db.Sqlite_store.rows <- Ok [[Some "a:1"; Some "{\"v\":1}"]; [Some "a:2"; Some "bad"]; [Some "a:3"; Some "\"x\""]; [Some "a:4"; Some "4"]]; let r = Kv.scan db ~prefix:"a:" ~after:"a:2" ~limit:((2.)) () in kv_last_sql db ^ "#" ^ kv_scan_line r));
+  line "kv.scan_no_rows" ((let db = kv_db () in db.Sqlite_store.rows <- Ok []; let r = Kv.scan db ~prefix:"a:" () in kv_last_sql db ^ "#" ^ kv_scan_line r));
+  line "kv.scan_null_cells" ((let db = kv_db () in db.Sqlite_store.rows <- Ok [[None; Some "1"]; [Some "a:1"; None]; [Some "a:2"; Some "2"]]; let r = Kv.scan db ~prefix:"a:" ~limit:((2.)) () in kv_last_sql db ^ "#" ^ kv_scan_line r));
+  line "kv.scan_exact_limit" ((let db = kv_db () in db.Sqlite_store.rows <- Ok [[Some "a:1"; Some "{\"v\":1}"]; [Some "a:2"; Some "bad"]; [Some "a:3"; Some "\"x\""]; [Some "a:4"; Some "4"]]; let r = Kv.scan db ~prefix:"a:" ~limit:((4.)) () in kv_last_sql db ^ "#" ^ kv_scan_line r));
+  line "kv.scan_all_page2" (kv_scan_all_line [[Some "a:1"; Some "1"]; [Some "a:2"; Some "bad"]; [Some "a:3"; Some "3"]; [Some "a:4"; Some "4"]; [Some "a:5"; Some "5"]; [Some "b:1"; Some "6"]] "a:" (Some ((2.))));
+  line "kv.scan_all_page1" (kv_scan_all_line [[Some "a:1"; Some "1"]; [Some "a:2"; Some "bad"]; [Some "a:3"; Some "3"]; [Some "a:4"; Some "4"]; [Some "a:5"; Some "5"]; [Some "b:1"; Some "6"]] "a:" (Some ((1.))));
+  line "kv.scan_all_all" (kv_scan_all_line [[Some "a:1"; Some "1"]; [Some "a:2"; Some "bad"]; [Some "a:3"; Some "3"]; [Some "a:4"; Some "4"]; [Some "a:5"; Some "5"]; [Some "b:1"; Some "6"]] "" (Some ((2.))));
+  line "kv.scan_all_none_match" (kv_scan_all_line [[Some "a:1"; Some "1"]; [Some "a:2"; Some "bad"]; [Some "a:3"; Some "3"]; [Some "a:4"; Some "4"]; [Some "a:5"; Some "5"]; [Some "b:1"; Some "6"]] "z:" (Some ((2.))));
+  line "kv.scan_all_big_limit" (kv_scan_all_line [[Some "a:1"; Some "1"]; [Some "a:2"; Some "bad"]; [Some "a:3"; Some "3"]; [Some "a:4"; Some "4"]; [Some "a:5"; Some "5"]; [Some "b:1"; Some "6"]] "a:" (Some ((100.))));
+  line "kv.claim_ok" ((let db = kv_db () in db.Sqlite_store.exec_result <- Ok ["lease"]; let lease = Kv.Leader_lease.make db ~key:"lease" ~owner:"me" ~ttl:5000 in let r = Kv.Leader_lease.claim lease 1000 in string_of_bool r ^ "#" ^ kv_last_sql db));
+  line "kv.claim_blank" ((let db = kv_db () in db.Sqlite_store.exec_result <- Ok ["  "; "\t"]; let lease = Kv.Leader_lease.make db ~key:"lease" ~owner:"me" ~ttl:5000 in let r = Kv.Leader_lease.claim lease 1000 in string_of_bool r ^ "#" ^ kv_last_sql db));
+  line "kv.claim_err" ((let db = kv_db () in db.Sqlite_store.exec_result <- Error "x"; let lease = Kv.Leader_lease.make db ~key:"lease" ~owner:"me" ~ttl:5000 in let r = Kv.Leader_lease.claim lease 1000 in string_of_bool r ^ "#" ^ kv_last_sql db));
+  line "kv.claim_quote" ((let db = kv_db () in db.Sqlite_store.exec_result <- Ok ["k"]; let lease = Kv.Leader_lease.make db ~key:"k'1" ~owner:"o\"w" ~ttl:10 in let r = Kv.Leader_lease.claim lease 5 in string_of_bool r ^ "#" ^ kv_last_sql db));
+  line "kv.release_sql_simple" ((let db = kv_db () in let lease = Kv.Leader_lease.make db ~key:"lease" ~owner:"me" ~ttl:1 in Kv.Leader_lease.release lease; kv_last_sql db));
+  line "kv.release_sql_quote" ((let db = kv_db () in let lease = Kv.Leader_lease.make db ~key:"k'1" ~owner:"o\"w" ~ttl:1 in Kv.Leader_lease.release lease; kv_last_sql db));
