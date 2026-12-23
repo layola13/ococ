@@ -982,6 +982,8 @@ let setups : (string * setup) list = [
   ("upgrade-curl-invalid", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("upgrade-npm-invalid-short", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("upgrade-curl-invalid-vx", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-session-list-seeded", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/opencode.json", "{\"model\":\"anthropic/claude-sonnet-4-5\"}\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-debug-paths-env", { env = [("OPENCODE_CONFIG", "/tmp/clifix/cwd/custom.json")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4603,5 +4605,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("upgrade-curl-invalid-vx", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["upgrade"; "--method"; "curl"; "vX.Y.Z"]))
+  );
+  ("ab7-session-list-seeded", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "list"]))
+  );
+  ("ab7-debug-paths-env", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["debug"; "paths"]))
   );
 ]
