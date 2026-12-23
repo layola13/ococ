@@ -2678,4 +2678,59 @@ let () =
   check "D22-internal idle succeeded"
     (idle_outcome session = ("succeeded", None));
 
+
+  (* ===== D23 retry-after non-raising arms (xiaomao 87126) =====
+     Face: retryAfterMs on arms retry_delay_ms does not raise.
+     Only rate-limit/internal (incl. provider. spellings)
+     raise the gap; D13-quota pins quota only. The other
+     retryable arms carrying retryAfterMs, and a
+     non-retryable rate-limit carrying it, are unpinned end
+     to end, no product change:
+     (D23-timeout/provider/network) retryAfterMs=60000 then
+     success: gap stays jittered 2000, never raised, 2 calls.
+     (D23-nonretryable) retryable=false rate-limit
+     retryAfterMs=60000 fails once: no sleep, no retry, the
+     floor does not resurrect it, idle failed rate-limit. *)
+  let d23_leg label type_ =
+    let session, runner, requests, sleeps =
+      d13_leg type_ 60_000
+    in
+    check (label ^ " outcome")
+      (prompt runner session label = Session_runner.Succeeded);
+    check (label ^ " two calls") (List.length !requests = 2);
+    check (label ^ " gap not raised")
+      (match !sleeps with
+       | [ ms ] -> in_jitter 2000 ms
+       | _ -> false);
+    check (label ^ " idle succeeded")
+      (idle_outcome session = ("succeeded", None))
+  in
+  d23_leg "d23-timeout" "timeout";
+  d23_leg "d23-provider" "provider";
+  d23_leg "d23-network" "network";
+  let session, runner, requests, sleeps =
+    d15_leg
+      [
+        Session_runner.provider_error ~retryable:false
+          {
+            Message.type_ = "rate-limit";
+            message = "slow down";
+            status = None;
+            retryAfterMs = Some 60_000;
+          };
+      ]
+  in
+  (match prompt runner session "d23-nonretryable" with
+   | Session_runner.Failed error ->
+       check "D23-nonretryable type"
+         (error.Message.type_ = "rate-limit")
+   | _ -> failwith "test_serve_slice_a: d23-nonretryable outcome");
+  check "D23-nonretryable one call" (List.length !requests = 1);
+  check "D23-nonretryable no sleep" (!sleeps = []);
+  check "D23-nonretryable no assistant" (assistants session = []);
+  check "D23-nonretryable idle failed"
+    (match idle_outcome session with
+     | "failed", Some error -> error.Message.type_ = "rate-limit"
+     | _ -> false);
+
   print_endline "test_serve_slice_a ok"
