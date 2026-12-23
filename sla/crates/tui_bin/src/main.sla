@@ -1,0 +1,51 @@
+// Tui_bin entry point: fn main wiring ThMain -> ThLoop ->
+// th_fx_exec (see tui_bin.sla header for disclosed gaps).
+@import "tui_bin.sla"
+
+// Real entry: probe the host face from externs + env, boot
+// ThMain on the root no-args shape (argv extern pending, see
+// header), enter the TUI loop, execute the session enter
+// mask, wait once for input/signal, then restore exactly
+// once and finish. State/drive payload wiring replaces the
+// single wait when its faces land.
+fn main() -> i64 {
+    let face: ThHostFace = th_probe_real(
+        th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
+        th_env_or(th_getenv(th_s("LINES")), th_s("")));
+    let env_child: bool = th_eq(
+        th_env_or(th_getenv(th_s("OPENCODE_PTY_DAEMON_CHILD")), th_s("")),
+        th_s("1"));
+    let entry: ThEntry = th_entry_plan(
+        1, th_s("opencode"), th_s(""), env_child, face);
+    let m: ThMain = th_main_new();
+    th_main_boot(&m, 1, entry.kind == 1);
+    let root_kind: i64 = th_root_start(false, false, true, 0, false, 0);
+    if th_main_enter_tui(&m, root_kind) != 1 {
+        return th_main_finish(&m, 0, 1);
+    };
+    let loop: ThLoop = th_loop_new();
+    th_loop_start(&loop, face);
+    if th_line_mode(face) {
+        th_loop_line(&loop, 0 - 1);
+        return th_main_finish(&m, 0, loop.exit_code);
+    };
+    let session: ThSession = th_session_new();
+    let fx: ThFx = th_fx_new();
+    let enter_mask: i64 = th_session_event(&session, 0, 0);
+    th_fx_exec(&fx, enter_mask, sa_io_stdin());
+    let inp: ThInput = th_input_open();
+    let dec: ThDecoder = th_decoder_new();
+    let resize: ThResize = th_resize_new(face.cols, face.rows);
+    let wait_rc: i64 = th_loop_wait(&fx, &inp, &dec, &resize, 100);
+    if wait_rc >= 20 {
+        th_loop_signal(&loop, wait_rc - 20);
+    } else if wait_rc == 4 {
+        th_loop_eof(&loop);
+    } else {
+        th_loop_action(&loop, 1, 0);
+    };
+    let exit_mask: i64 = th_session_event(&session, 4, 0);
+    th_fx_exec(&fx, exit_mask, sa_io_stdin());
+    th_input_close(&inp);
+    return th_main_finish(&m, 0, loop.exit_code);
+}

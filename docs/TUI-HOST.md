@@ -612,3 +612,29 @@ Native serial rerun of deliveries 1..22+parent and
 face128/243 diffs remain xiaomao/bear side; bear rerun
 was blocked at delivery 18 checkout (84626, user release
 requested by bear, not repeated here).
+
+Bin crate landed (step 1 of the audit above):
+sla/crates/tui_bin (crate.toml entry src/main.sla, deps
+tui_host) plus tui_host/tui_bin added to sla/workspace.toml
+members. src/tui_bin.sla tb_compose is the pure composition
+ThEntry -> ThMain boot/route -> root kind 7 -> ThLoop start
+-> ThSession enter/exit masks + th_fx_order -> ThMain finish,
+oracle-mirrored (bin.* lines: tty root, pipe line root,
+empty, daemon, dispatch serve/mini classified only, root
+help). src/main.sla fn main wires the real path:
+th_probe_real (env COLUMNS/LINES) -> ThMain boot -> root
+kind 7 -> ThLoop start -> th_session_event enter mask via
+th_fx_exec(sa_io_stdin) -> th_loop_wait once (signal/eof/
+exit) -> session exit mask via th_fx_exec -> ThMain finish;
+line mode exits via th_loop_line EOF. Disclosed: no argv
+extern in sa_std yet, main injects argc=1/argv0="opencode"
+(root no-args) until bear/sci land argv; dispatch bodies
+and root state/drive payload remain assigned faces (mini
+Kit untouched); single wait replaces the full drive loop
+until payload lands. Pty orig-vs-assembled now needs only
+(2) original binary + native build of this bin via bear SA
+serial rerun, then capture/compare per script. Evidence:
+oracle 1299 double-run identical, harness dump-sa 76504,
+JS jitless 1299/1299 0 diff, bin main dump-sa 62776 +
+build-js + node jitless line-mode rc0 silent, pty parent
+self-test rc0. WIP not PASS.

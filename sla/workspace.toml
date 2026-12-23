@@ -149,4 +149,6 @@ members = [
     "tui_dialogs",
     "provider_zai_venice",
     "pty",
+    "tui_host",
+    "tui_bin",
 ]

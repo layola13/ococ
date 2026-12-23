@@ -1788,4 +1788,40 @@ let () =
   line "parent.route_unknown_flag" (esc (parent_route "opencode auth" auth_subs [ "--bogus" ]));
   line "parent.route_short_unknown" (esc (parent_route "opencode auth" auth_subs [ "-x"; "list" ]));
   line "parent.route_negnum" (esc (parent_route "opencode auth" auth_subs [ "-1" ]));
-  line "parent.route_unknown_help" (parent_route "opencode auth" auth_subs [ "lst"; "--help" ])
+  line "parent.route_unknown_help" (parent_route "opencode auth" auth_subs [ "lst"; "--help" ]);
+  (* bin crate compose mirror: entry,boot,route,enter,start,
+     session masks + fx order, loop exit, finish *)
+  let fx_order mask =
+    let parts = [] in
+    let parts = if mask land 16 <> 0 then parts @ [ "arm" ] else parts in
+    let parts = if mask land 4 <> 0 then parts @ [ "raw-enter" ] else parts in
+    let parts = if mask land 1 <> 0 then parts @ [ "write-enter" ] else parts in
+    let parts = if mask land 2 <> 0 then parts @ [ "write-restore" ] else parts in
+    let parts = if mask land 8 <> 0 then parts @ [ "raw-leave" ] else parts in
+    let parts = if mask land 32 <> 0 then parts @ [ "disarm" ] else parts in
+    String.concat "," parts
+  in
+  let boot_mask argc daemon =
+    if daemon then 1 + 2 + 4
+    else if argc <= 0 then 1 + 2 + 4 + 8 + 16 + 32 + 64
+    else 1 + 2 + 4 + 8 + 16 + 32 + 64 + 128 + 256 + 512
+  in
+  let compose kind dispatch argc root_kind line_mode =
+    let boot = boot_mask argc (kind = 1) in
+    let route = if kind = 1 then 0 else if argc <= 0 then 0 else if argc = 1 then 11 else 21 in
+    if kind <> 2 || root_kind <> 7 then
+      Printf.sprintf "%d,%d,%d,%d,0,0,0,-,0,0,-,%d" kind dispatch boot route
+        (if kind = 0 then 1 else 0)
+    else if line_mode then
+      Printf.sprintf "%d,%d,%d,%d,1,1,0,-,64,0,-,0" kind dispatch boot route
+    else
+      Printf.sprintf "%d,%d,%d,%d,1,14,21,%s,96,42,%s,0" kind dispatch boot
+        route (fx_order 21) (fx_order 42)
+  in
+  line "bin.tty_root" (compose 2 0 1 7 false);
+  line "bin.pipe_root" (compose 2 0 1 7 true);
+  line "bin.empty" (compose 0 0 0 7 false);
+  line "bin.daemon" (compose 1 0 2 7 false);
+  line "bin.dispatch_serve" (compose 3 11 2 7 false);
+  line "bin.dispatch_mini" (compose 3 2 2 7 false);
+  line "bin.root_help" (compose 2 0 1 0 false)

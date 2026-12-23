@@ -2,7 +2,7 @@
 // Mirrors tui_host_oracle.ml line for line. Real extern calls
 // (raw enter/leave, readdir/stat/read) are compile-checked via
 // dump-sa only; exercised behavior is the pure state machines.
-@import "../src/tui_host.sla"
+@import "../../tui_bin/src/tui_bin.sla"
 
 fn h_line(name: string, value: Str) {
     str_println(str_cat(str_cat(str_from_string(format("{}", name)), th_s("=")), value));
@@ -2019,4 +2019,11 @@ fn h_visual_screens() {
     th_push_str(&pa14, th_s("lst"));
     th_push_str(&pa14, th_s("--help"));
     h_line("parent.route_unknown_help", th_parent_route(th_s("opencode auth"), auth_subs, pa14));
+    h_line("bin.tty_root", tb_compose(1, th_s("opencode"), th_s(""), false, 7, tty));
+    h_line("bin.pipe_root", tb_compose(1, th_s("opencode"), th_s(""), false, 7, pipe));
+    h_line("bin.empty", tb_compose(0, th_s(""), th_s(""), false, 7, tty));
+    h_line("bin.daemon", tb_compose(2, th_s("/x/opencode-pty"), th_s("daemon"), false, 7, tty));
+    h_line("bin.dispatch_serve", tb_compose(2, th_s("opencode"), th_s("serve"), false, 7, tty));
+    h_line("bin.dispatch_mini", tb_compose(2, th_s("opencode"), th_s("mini"), false, 7, tty));
+    h_line("bin.root_help", tb_compose(1, th_s("opencode"), th_s(""), false, 0, tty));
 }
