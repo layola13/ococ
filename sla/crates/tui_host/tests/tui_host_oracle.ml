@@ -60017,6 +60017,676 @@ module Manual73 = struct
 end
 let manual73_script = Manual73.script
 
+module Multi74 = struct
+  let script spec =
+    let cw : Cw67.cw = {
+      Cw67.term = "xterm-kitty"; prog = "";
+      colorterm = "truecolor"; tmux = 0; sty = 0;
+      remote = 0; win = 0; line = 0; sync = 0; tc = 0;
+      sync_rep = -1; answered = 0; m1016 = -1;
+      m2027 = -1; m2031 = -1; m1004 = -1; m2004 = -1;
+      tc_rep = 0; kitty = -1; kgfx = 0; scheme = -1;
+      focused = 1; version = ""; query_sent = 0;
+      replies = 0; changes = 0; timeouts = 0;
+      qlen = 0; qhash = 0 } in
+    ignore (Cw67.recompute cw);
+    let st : Pw66.st = {
+      cols = 48; rows_n = 6; sync = cw.Cw67.sync;
+      tc = cw.Cw67.tc;
+      theme = 1; line = 0; prev_rows = []; prev_w = 0;
+      prev_h = 0; prev_cx = -1; prev_cy = -1;
+      prev_style = -1; force_full = true;
+      focus_pending = false; paints = 0; noops = 0;
+      line_noops = 0; invalidations = 0; last_len = 0;
+      last_hash = 0; last_kind = "none"; cursor_x = -1;
+      cursor_y = -1; edit = ""; edit_cursor = 0; mode = 0;
+      hist = []; ac_visible = false; ac_query = "";
+      ac_selected = 0; phase = 0; footer = 0;
+      asking = false; loop_phase = 2;
+      mw_seen = 0; mw_x = -1; mw_y = -1; mw_press = 0;
+      mw_scroll = 0;
+      sel_active = 0; sel_x1 = -1; sel_y1 = -1;
+      sel_x2 = -1; sel_y2 = -1; toast_active = 0;
+      toast_col = 0; toast_lines = [] } in
+    let tw : Tw68.tw = {
+      name = "opencode"; mode = 1; source = 0;
+      env_applied = 0; custom = 0; scheme = -1;
+      dir = ""; loads = 0; changes = 0;
+      pw_name = "opencode" } in
+    let mw : Mw69.mw = {
+      line = 0; seen = 0; x = -1; y = -1; button = 3;
+      mods = 0; press = 0; ax = -1; ay = -1;
+      dragging = 0; clicks = 0; plain = 0; hovers = 0;
+      converted = 0; stale_clears = 0; scroll_off = 0;
+      scroll_rem = 0; scroll_h = 0; scroll_h_rem = 0;
+      speed_milli = 3000; events = 0;
+      drive_consumed = 0; pasting = false;
+      accel = 0; burst_has = 0; burst_count = 0;
+      burst_last_ms = 0; now_ms = 0;
+      last_step_milli = 0; last_delta = 0 } in
+    let sel : Sel70.sel = {
+      line = 0; manual = 0; tmux = 0; sty = 0;
+      active = 0; selecting = 0; ax = -1; ay = -1;
+      bx = -1; by = -1; copies = 0; copy_bytes = 0;
+      manual_skips = 0; empty_skips = 0; clears = 0;
+      drops = 0; last_text_len = 0; last_text_hash = 0;
+      last_osc_len = 0; last_osc_hash = 0;
+      pasting = false } in
+    let cli_has = ref 0 and cli_text = ref "" in
+    let tui_has = ref 0 and tui_text = ref "" in
+    let envc_text = ref "" in
+    let tw_speed = ref 3000 and tw_accel = ref 0 in
+    let pending = ref "" in
+    let toast = Toast72.new_toast () in
+    let right_copies = ref 0 and key_copies = ref 0 in
+    let key_clears = ref 0 and manual_empty = ref 0 in
+    let sel_keys = ref 0 in
+    let manual_right = ref false in
+    let hist_has = ref 0 and hist_ms = ref 0 in
+    let hist_x = ref (-1) and hist_y = ref (-1) in
+    let hist_count = ref 0 and behavior = ref 0 in
+    let anchor_has = ref 0 in
+    let anchor_x1 = ref (-1) and anchor_y1 = ref (-1) in
+    let anchor_x2 = ref (-1) and anchor_y2 = ref (-1) in
+    let word_presses = ref 0 and line_presses = ref 0 in
+    let span_nones = ref 0 and multi_extends = ref 0 in
+    let multi_releases = ref 0 and hist_resets = ref 0 in
+    let row_classes y =
+      if y < 0 || y >= st.Pw66.rows_n then [||]
+      else begin
+        let rows = Array.of_list (Pw66.frame_rows st) in
+        let plain = Sel70.plain_row rows.(y) in
+        let classes = ref [] in
+        let i = ref 0 in
+        let n = String.length plain in
+        while !i < n do
+          let lead = Char.code plain.[!i] in
+          let size =
+            if lead >= 240 then 4
+            else if lead >= 224 then 3
+            else if lead >= 192 then 2 else 1 in
+          let size = min size (n - !i) in
+          let cls =
+            if lead = 32 || lead = 9 then 0
+            else if lead >= 128 then 1
+            else if (lead >= 97 && lead <= 122)
+                || (lead >= 65 && lead <= 90)
+                || (lead >= 48 && lead <= 57)
+                || lead = 95 then 1
+            else 2 in
+          classes := cls :: !classes;
+          i := !i + size
+        done;
+        Array.of_list (List.rev !classes)
+      end in
+    let multi_span beh x y =
+      let classes = row_classes y in
+      let n = min (Array.length classes) st.Pw66.cols in
+      if beh = 2 then begin
+        let lo = ref (-1) and hi = ref (-1) in
+        for i = 0 to n - 1 do
+          if classes.(i) <> 0 then begin
+            if !lo < 0 then lo := i;
+            hi := i
+          end
+        done;
+        if !lo < 0 then None
+        else Some (!lo, y, !hi, y)
+      end else if x < 0 || x >= n then None
+      else begin
+        let cls = classes.(x) in
+        if cls = 0 then None
+        else begin
+          let lo = ref x in
+          while !lo > 0 && classes.(!lo - 1) = cls do
+            decr lo
+          done;
+          let hi = ref x in
+          while !hi + 1 < n && classes.(!hi + 1) = cls do
+            incr hi
+          done;
+          Some (!lo, y, !hi, y)
+        end
+      end in
+    let multi_extend x y =
+      let (tx1, ty1, tx2, ty2) =
+        match multi_span !behavior x y with
+        | Some span -> span
+        | None -> (x, y, x, y) in
+      let (x1, y1) =
+        if ty1 < !anchor_y1
+            || (ty1 = !anchor_y1 && tx1 < !anchor_x1)
+        then (tx1, ty1) else (!anchor_x1, !anchor_y1) in
+      let (x2, y2) =
+        if ty2 > !anchor_y2
+            || (ty2 = !anchor_y2 && tx2 > !anchor_x2)
+        then (tx2, ty2) else (!anchor_x2, !anchor_y2) in
+      (x1, y1, max 0 (min (st.Pw66.cols - 1) x2),
+       max 0 (min (st.Pw66.rows_n - 1) y2)) in
+    let copy_current () =
+      let text = Sel70.strip_nul
+          (Sel70.selection_text st sel.ax sel.ay
+             sel.bx sel.by) in
+      sel.last_text_len <- String.length text;
+      sel.last_text_hash <- Pw66.checksum text;
+      if text = "" then 0
+      else begin
+        let seq =
+          Sel70.osc52_sequences sel.tmux sel.sty text in
+        sel.copies <- sel.copies + 1;
+        sel.copy_bytes <-
+          sel.copy_bytes + String.length seq;
+        sel.last_osc_len <- String.length seq;
+        sel.last_osc_hash <- Pw66.checksum seq;
+        1
+      end in
+    let selkey_kind event =
+      if event = "plain:\003" then 1
+      else if event = "plain:\027" then 2
+      else if Toast72.starts event "key:" then begin
+        let f = String.split_on_char ':' event in
+        let kind = Mw69.field f 1 in
+        let code = Mw69.field f 2 in
+        let mods = Mw69.field f 3 in
+        if kind = 3 then 2
+        else if kind = 1 && (code = 99 || code = 67)
+            && mods land 4 <> 0 then 1
+        else 0
+      end else 0 in
+    let mouse_route event =
+      let pre_press = mw.Mw69.press in
+      let copies_before = sel.copies in
+      let pre_ax = mw.Mw69.ax and pre_ay = mw.Mw69.ay in
+      if mw.Mw69.line <> 0 then "mouse-line"
+      else begin
+        let (kind, button, x, y) =
+          if Toast72.starts event "hover:" then begin
+            let f = String.split_on_char ','
+                (Toast72.rest event 6) in
+            (6, 3, Mw69.field f 0, Mw69.field f 1)
+          end else begin
+            let f = String.split_on_char ':' event in
+            (Mw69.field f 1, Mw69.field f 2,
+             Mw69.field f 3, Mw69.field f 4)
+          end in
+        let mods =
+          if Toast72.starts event "hover:" then 0
+          else Mw69.field
+              (String.split_on_char ':' event) 5 in
+        let label0 =
+          Mw69.fact mw kind button x y mods in
+        Mw69.apply_pw mw st;
+        let label =
+          if Pw66.running st then begin
+            mw.Mw69.drive_consumed <-
+              mw.Mw69.drive_consumed + 1;
+            "mouse-drive-consume"
+          end else label0 in
+        let cx = Sel70.clamp x (st.Pw66.cols - 1) in
+        let cy = Sel70.clamp y (st.Pw66.rows_n - 1) in
+        let label = ref label in
+        if kind = 1 && button = 0 then begin
+          if sel.active <> 0 then
+            sel.clears <- sel.clears + 1;
+          sel.active <- 0; sel.selecting <- 0;
+          sel.ax <- cx; sel.ay <- cy;
+          sel.bx <- cx; sel.by <- cy;
+          let count =
+            if !hist_has <> 0
+                && mw.Mw69.now_ms - !hist_ms <= 500
+                && abs (x - !hist_x) <= 2
+                && abs (y - !hist_y) <= 1
+            then (if !hist_count >= 3 then 1
+                  else !hist_count + 1)
+            else 1 in
+          hist_has := 1; hist_ms := mw.Mw69.now_ms;
+          hist_x := x; hist_y := y; hist_count := count;
+          behavior := 0; anchor_has := 0;
+          if count = 2 then begin
+            behavior := 1; incr word_presses
+          end;
+          if count = 3 then begin
+            behavior := 2; incr line_presses
+          end;
+          if !behavior <> 0 then
+            match multi_span !behavior x y with
+            | Some (sx1, sy1, sx2, sy2) ->
+                anchor_has := 1;
+                anchor_x1 := sx1; anchor_y1 := sy1;
+                anchor_x2 := sx2; anchor_y2 := sy2;
+                sel.active <- 1; sel.selecting <- 1;
+                sel.ax <- sx1; sel.ay <- sy1;
+                sel.bx <- sx2; sel.by <- sy2
+            | None -> incr span_nones
+        end else if kind = 3 && pre_press <> 0 then begin
+          if abs (x - pre_ax) > 2
+              || abs (y - pre_ay) > 1 then begin
+            sel.selecting <- 1; sel.active <- 1;
+            sel.ax <- Sel70.clamp pre_ax (st.Pw66.cols - 1);
+            sel.ay <- Sel70.clamp pre_ay (st.Pw66.rows_n - 1);
+            sel.bx <- cx; sel.by <- cy
+          end;
+          if !anchor_has <> 0 && !behavior <> 0 then begin
+            let (ex1, ey1, ex2, ey2) = multi_extend x y in
+            incr multi_extends;
+            sel.active <- 1; sel.selecting <- 1;
+            sel.ax <- ex1; sel.ay <- ey1;
+            sel.bx <- ex2; sel.by <- ey2
+          end
+        end else if kind = 2 && pre_press <> 0
+            && sel.selecting <> 0 then begin
+          sel.selecting <- 0; sel.active <- 1;
+          if !anchor_has <> 0 && !behavior <> 0 then begin
+            let (ex1, ey1, ex2, ey2) = multi_extend x y in
+            incr multi_extends; incr multi_releases;
+            sel.ax <- ex1; sel.ay <- ey1;
+            sel.bx <- ex2; sel.by <- ey2
+          end else begin
+            sel.bx <- cx; sel.by <- cy
+          end;
+          let text = Sel70.strip_nul
+              (Sel70.selection_text st sel.ax sel.ay
+                 sel.bx sel.by) in
+          sel.last_text_len <- String.length text;
+          sel.last_text_hash <- Pw66.checksum text;
+          if sel.manual <> 0 then begin
+            sel.manual_skips <- sel.manual_skips + 1;
+            if !label <> "mouse-drive-consume" then
+              label := "sel-manual"
+          end else if text = "" then begin
+            sel.empty_skips <- sel.empty_skips + 1;
+            if !label <> "mouse-drive-consume" then
+              label := "sel-empty"
+          end else begin
+            let seq =
+              Sel70.osc52_sequences sel.tmux sel.sty text in
+            sel.copies <- sel.copies + 1;
+            sel.copy_bytes <-
+              sel.copy_bytes + String.length seq;
+            sel.last_osc_len <- String.length seq;
+            sel.last_osc_hash <- Pw66.checksum seq;
+            if !label <> "mouse-drive-consume" then
+              label := "sel-copy"
+          end
+        end else if kind = 6
+            || ((kind = 3 || kind = 2)
+                && pre_press = 0) then begin
+          if sel.selecting <> 0 then begin
+            sel.selecting <- 0; sel.active <- 0;
+            sel.drops <- sel.drops + 1
+          end
+        end;
+        manual_right := false;
+        if kind = 1 && button = 2 && sel.manual <> 0
+            && sel.active <> 0 then begin
+          manual_right := true;
+          let copied = copy_current () in
+          if copied <> 0 then incr right_copies
+          else incr manual_empty;
+          if !label <> "mouse-drive-consume" then
+            label := (if copied <> 0
+                      then "sel-manual-copy"
+                      else "sel-manual-empty")
+        end;
+        Sel70.apply_pw sel st;
+        let label =
+          if toast.line <> 0 then begin
+            Toast72.apply_pw toast st; !label
+          end else if sel.copies > copies_before
+          then begin
+            ignore (Toast72.show toast 0 ""
+              "Copied to clipboard" 0 5000 0 "");
+            Toast72.apply_pw toast st; !label
+          end else if !manual_right then begin
+            Toast72.apply_pw toast st; !label
+          end else if kind = 4 || kind = 5
+              || kind = 7 || kind = 8 then begin
+            Toast72.apply_pw toast st; !label
+          end else if Toast72.hit toast st x y then begin
+            toast.hovered <- 1;
+            if kind = 2 then begin
+              if pre_press = 0 || mw.Mw69.plain = 0
+              then Toast72.pause toast;
+              let had_action =
+                toast.has <> 0
+                && toast.has_action <> 0 in
+              Toast72.activate toast;
+              Toast72.apply_pw toast st;
+              if !label = "mouse-drive-consume"
+              then !label
+              else if had_action then "toast-action"
+              else "toast-activate"
+            end else begin
+              Toast72.pause toast; Toast72.apply_pw toast st; !label
+            end
+          end else begin
+            toast.hovered <- 0; Toast72.resume toast;
+            Toast72.apply_pw toast st; !label
+          end in
+        label
+      end in
+    let route event detail =
+      ignore (Toast72.tick toast);
+      if Toast72.starts event "mouse:" || Toast72.starts event "hover:"
+      then mouse_route event
+      else if selkey_kind event <> 0
+          && sel.active <> 0 && sel.line = 0
+          && not sel.pasting then begin
+        incr sel_keys;
+        let drive = Pw66.running st in
+        let copied = ref 0 and emptied = ref 0 in
+        if selkey_kind event = 1 && sel.manual <> 0
+        then begin
+          copied := copy_current ();
+          if !copied <> 0 then incr key_copies
+          else begin
+            incr manual_empty; emptied := 1;
+            sel.active <- 0; sel.selecting <- 0;
+            incr key_clears
+          end
+        end else begin
+          sel.active <- 0; sel.selecting <- 0;
+          incr key_clears
+        end;
+        if !copied = 0 then begin
+          hist_has := 0; hist_count := 0;
+          behavior := 0; anchor_has := 0;
+          incr hist_resets
+        end;
+        Sel70.apply_pw sel st;
+        if !copied <> 0 then begin
+          ignore (Toast72.show toast 0 ""
+            "Copied to clipboard" 0 5000 0 "");
+          Toast72.apply_pw toast st
+        end else Toast72.apply_pw toast st;
+        if drive then "sel-drive-consume"
+        else if !copied <> 0 then "sel-manual-copy"
+        else if !emptied <> 0 then "sel-manual-empty"
+        else "sel-clear"
+      end
+      else if selkey_kind event <> 0
+          && not sel.pasting then begin
+        if Pw66.running st then
+          if selkey_kind event = 2 then Pw66.esc_op st
+          else "drive-consume"
+        else if selkey_kind event = 1 then
+          if st.Pw66.edit = "" && st.Pw66.mode = 0
+          then "interrupt"
+          else begin
+            if st.Pw66.mode = 1 && st.Pw66.edit = ""
+            then st.Pw66.mode <- 0
+            else if st.Pw66.edit <> "" then begin
+              st.Pw66.edit <- "";
+              st.Pw66.edit_cursor <- 0
+            end;
+            "continue"
+          end
+        else if st.Pw66.ac_visible then begin
+          st.Pw66.ac_visible <- false; "ac-hide"
+        end else begin
+          if st.Pw66.mode = 1 then st.Pw66.mode <- 0;
+          "continue"
+        end
+      end
+      else if Toast72.starts event "key:" then begin
+        let f = String.split_on_char ':' event in
+        let kind = Mw69.field f 1 in
+        let code = Mw69.field f 2 in
+        let mods = Mw69.field f 3 in
+        if kind = 1 && mods = 0 && code >= 32
+            && code < 127 then begin
+          st.Pw66.edit <- st.Pw66.edit
+            ^ String.make 1 (Char.chr code);
+          st.Pw66.edit_cursor <-
+            String.length st.Pw66.edit;
+          "continue"
+        end else "unknown-continue"
+      end
+      else if Toast72.starts event "caps:"
+          || Toast72.starts event "dcs:" then begin
+        let mask = Cw67.note cw detail in
+        if mask land 1 <> 0 then begin
+          st.Pw66.sync <- cw.Cw67.sync;
+          st.Pw66.tc <- cw.Cw67.tc;
+          Pw66.invalidate st
+        end;
+        if detail = "focus:1"
+            && not (Pw66.running st) then
+          st.Pw66.focus_pending <- true;
+        Cw67.detail_label detail
+      end else if event = "paste:start" then begin
+        sel.pasting <- true; "paste-start"
+      end else if event = "paste:end" then begin
+        sel.pasting <- false; "paste-end"
+      end else if Toast72.starts event "plain:" then begin
+        let bytes = Toast72.rest event 6 in
+        if sel.pasting then begin
+          st.Pw66.edit <- st.Pw66.edit ^ bytes;
+          st.Pw66.edit_cursor <-
+            String.length st.Pw66.edit;
+          "paste-insert"
+        end else Cw67.plain_bytes st bytes
+      end else "unknown-continue" in
+    let trace71 sel mw tw cw st idx label =
+      Sel70.trace sel mw tw cw st idx label
+      ^ Printf.sprintf ":%d,%d,%d,%d,%d,%d,%d,%d,%d"
+          !tw_speed !tw_accel mw.Mw69.accel
+          mw.Mw69.burst_has mw.Mw69.burst_count
+          mw.Mw69.burst_last_ms mw.Mw69.now_ms
+          mw.Mw69.last_step_milli mw.Mw69.last_delta in
+    let trace72 sel mw tw cw st idx label =
+      trace71 sel mw tw cw st idx label
+      ^ Printf.sprintf
+          ":%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"
+          toast.has toast.variant toast.duration
+          toast.remaining toast.started toast.paused
+          toast.hovered (List.length toast.queue)
+          toast.shows toast.coalesced toast.queued
+          toast.dismisses toast.activates toast.pauses
+          toast.resumes toast.expires
+          toast.action_count toast.last_action_len
+          toast.last_action_hash
+          (String.length toast.msg)
+          (Pw66.checksum toast.msg)
+          (String.length toast.title) toast.box_col
+          toast.box_w toast.box_h st.Pw66.toast_active
+          toast.line toast.now_ms in
+    let trace73 sel mw tw cw st idx label =
+      trace72 sel mw tw cw st idx label
+      ^ Printf.sprintf ":%d,%d,%d,%d,%d"
+          !right_copies !key_copies !key_clears
+          !manual_empty !sel_keys in
+    let trace74 sel mw tw cw st idx label =
+      trace73 sel mw tw cw st idx label
+      ^ Printf.sprintf
+          ":%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"
+          !hist_has !hist_ms !hist_x !hist_y !hist_count
+          !behavior !anchor_has !anchor_x1 !anchor_y1
+          !anchor_x2 !anchor_y2 !word_presses
+          !line_presses !span_nones !multi_extends
+          !multi_releases !hist_resets in
+    Pw66.paint st;
+    let traces = ref [trace74 sel mw tw cw st 0 "start"] in
+    let ops = Ke60.split_esc spec ';' in
+    List.iteri (fun idx raw0 ->
+      let raw = Ke60.unesc raw0 in
+      let painted = ref false in
+      let label =
+        if Toast72.starts raw "reply|" then begin
+          let events = Mw69.feed pending (Toast72.rest raw 6) in
+          let labels = List.map (fun (event, detail) ->
+            let l = route event detail in
+            tw.Tw68.scheme <- cw.Cw67.scheme;
+            Pw66.paint st;
+            painted := true;
+            l) events in
+          match labels with
+          | [] -> "reply-none"
+          | _ -> String.concat "+" labels
+        end
+        else if Toast72.starts raw "ev|" then begin
+          let l = route (Toast72.rest raw 3) "" in
+          tw.Tw68.scheme <- cw.Cw67.scheme;
+          l
+        end
+        else if Toast72.starts raw "cfg|" then begin
+          let text = Toast72.rest raw 4 in
+          if text = "-" then begin
+            cli_has := 0; cli_text := ""
+          end else begin
+            cli_has := 1; cli_text := text
+          end;
+          "cfg"
+        end
+        else if Toast72.starts raw "tui|" then begin
+          let text = Toast72.rest raw 4 in
+          if text = "-" then begin
+            tui_has := 0; tui_text := ""
+          end else begin
+            tui_has := 1; tui_text := text
+          end;
+          "tui"
+        end
+        else if Toast72.starts raw "envc|" then begin
+          let text = Toast72.rest raw 5 in
+          envc_text := (if text = "-" then "" else text);
+          "envc"
+        end
+        else if raw = "load" then begin
+          Tw68.resolve tw !cli_has !cli_text !tui_has
+            !tui_text !envc_text;
+          sel.manual <- Sel70.resolve_copy !cli_has
+              !cli_text !tui_has !tui_text
+              !envc_text;
+          let (sp, ac) = Scr71.resolve_scroll !cli_has
+              !cli_text !tui_has !tui_text
+              !envc_text in
+          tw_speed := sp; tw_accel := ac;
+          mw.Mw69.speed_milli <- sp;
+          mw.Mw69.accel <- ac;
+          Toast72.apply_pw toast st;
+          if Tw68.apply_pw tw st <> 0 then "load-change"
+          else "load-same"
+        end
+        else if Toast72.starts raw "mux|" then begin
+          let f = String.split_on_char ',' (Toast72.rest raw 4) in
+          sel.tmux <- Mw69.field f 0;
+          sel.sty <- Mw69.field f 1;
+          "mux"
+        end
+        else if Toast72.starts raw "speed|" then begin
+          mw.Mw69.speed_milli <- Mw69.int_of (Toast72.rest raw 6);
+          "speed"
+        end
+        else if Toast72.starts raw "accel|" then begin
+          mw.Mw69.accel <- Mw69.int_of (Toast72.rest raw 6);
+          "accel"
+        end
+        else if Toast72.starts raw "now|" then begin
+          mw.Mw69.now_ms <- Mw69.int_of (Toast72.rest raw 4);
+          toast.now_ms <- mw.Mw69.now_ms;
+          "now"
+        end
+        else if Toast72.starts raw "show|" then begin
+          ignore (Toast72.tick toast);
+          let f = String.split_on_char ','
+              (Toast72.rest raw 5) in
+          let field i =
+            match List.nth_opt f i with
+            | Some v -> Ke60.unesc v | None -> "" in
+          let msg =
+            let rec drop n = function
+              | [] -> []
+              | _ :: tl when n > 0 -> drop (n - 1) tl
+              | l -> l in
+            String.concat ","
+              (List.map Ke60.unesc (drop 6 f)) in
+          let rc = Toast72.show toast
+              (Mw69.int_of (field 2)) (field 3) msg
+              (Mw69.int_of (field 0))
+              (Mw69.int_of (field 1))
+              (Mw69.int_of (field 4)) (field 5) in
+          Toast72.apply_pw toast st;
+          if rc = 1 then "toast-coalesce"
+          else if rc = 2 then "toast-queue"
+          else "toast-show"
+        end
+        else if raw = "dismiss" then begin
+          Toast72.dismiss toast; Toast72.apply_pw toast st;
+          "toast-dismiss"
+        end
+        else if raw = "activate" then begin
+          Toast72.activate toast; Toast72.apply_pw toast st;
+          "toast-activate-op"
+        end
+        else if raw = "tick" then begin
+          let rc = Toast72.tick toast in
+          Toast72.apply_pw toast st;
+          if rc <> 0 then "toast-expire"
+          else "toast-tick"
+        end
+        else if raw = "enter" then begin
+          cw.Cw67.qlen <- 0; cw.Cw67.qhash <- 0;
+          if cw.Cw67.line <> 0 then "enter-line"
+          else if cw.Cw67.query_sent <> 0 then "enter-again"
+          else begin
+            cw.Cw67.query_sent <- cw.Cw67.query_sent + 1;
+            cw.Cw67.qlen <- String.length Cw67.query;
+            cw.Cw67.qhash <- Pw66.checksum Cw67.query;
+            "enter"
+          end
+        end
+        else if raw = "timeout" then begin
+          cw.Cw67.timeouts <- cw.Cw67.timeouts + 1;
+          ignore (Toast72.tick toast);
+          Toast72.apply_pw toast st;
+          "timeout"
+        end
+        else if raw = "paint" then "paint"
+        else if raw = "line|on" then begin
+          cw.Cw67.line <- 1; st.Pw66.line <- 1;
+          mw.Mw69.line <- 1; sel.line <- 1;
+          toast.line <- 1; Toast72.apply_pw toast st;
+          "line-on"
+        end
+        else if raw = "line|off" then begin
+          cw.Cw67.line <- 0; st.Pw66.line <- 0;
+          mw.Mw69.line <- 0; sel.line <- 0;
+          toast.line <- 0; Toast72.apply_pw toast st;
+          "line-off"
+        end
+        else if Toast72.starts raw "type|" then
+          Cw67.plain_bytes st (Toast72.rest raw 5)
+        else if Toast72.starts raw "submit|" then
+          Pw66.submit st (Toast72.rest raw 7)
+        else if Toast72.starts raw "tp|" then
+          Pw66.tp st (Toast72.rest raw 3)
+        else if raw = "esc" then Pw66.esc_op st
+        else if Toast72.starts raw "resize|" then begin
+          match String.split_on_char 'x' (Toast72.rest raw 7) with
+          | [c; r] ->
+              let c = Pw66.clamp_cols (int_of_string c) in
+              let r = Pw66.clamp_rows (int_of_string r) in
+              if c = st.Pw66.cols && r = st.Pw66.rows_n
+              then begin
+                Toast72.apply_pw toast st; "resize-same"
+              end
+              else begin
+                st.Pw66.cols <- c; st.Pw66.rows_n <- r;
+                Pw66.invalidate st;
+                Toast72.apply_pw toast st; "resize"
+              end
+          | _ -> "bogus-op"
+        end
+        else "bogus-op" in
+      if not !painted then Pw66.paint st;
+      traces := trace74 sel mw tw cw st (idx + 1) label
+        :: !traces) ops;
+    String.concat ";" (List.rev !traces)
+    ^ Printf.sprintf "#ops=%d" (List.length ops)
+end
+let multi74_script = Multi74.script
+
 let () =
   line "selwire.drag_copy_header" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
   line "selwire.drag_copy_header_exact" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;8\\;1M;reply|\\x1b[<0\\;8\\;1m");
@@ -60390,3 +61060,106 @@ let () =
   line "manualwire.manual_paste_start_end_then_ctrlc" (manual73_script "cfg|{\"terminal\":{\"copy\":\"manual\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;reply|\\x1b[200~;reply|\\x1b[201~;reply|\\x03");
   line "manualwire.manual_ctrlc_multirow" (manual73_script "cfg|{\"terminal\":{\"copy\":\"manual\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;20\\;6M;reply|\\x1b[<0\\;20\\;6m;reply|\\x03");
   line "manualwire.select_esc_after_manual_copy_toast" (manual73_script "cfg|{\"terminal\":{\"copy\":\"manual\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;reply|\\x1b[<2\\;5\\;1M;cfg|{\"terminal\":{\"copy\":\"select\"}};load;reply|\\x1b");
+  line "multiclickwire.dbl_header_word" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.tpl_header_line" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.quad_cycle_cell" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.five_word_again" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.six_line_again" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.dbl_input_word" (multi74_script "type|hello world foo;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m");
+  line "multiclickwire.tpl_input_line" (multi74_script "type|hello world foo;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m");
+  line "multiclickwire.dbl_input_second_word" (multi74_script "type|hello world foo;reply|\\x1b[<0\\;9\\;6M;reply|\\x1b[<0\\;9\\;6m;reply|\\x1b[<0\\;9\\;6M;reply|\\x1b[<0\\;9\\;6m");
+  line "multiclickwire.dbl_input_third_word" (multi74_script "type|hello world foo;reply|\\x1b[<0\\;15\\;6M;reply|\\x1b[<0\\;15\\;6m;reply|\\x1b[<0\\;15\\;6M;reply|\\x1b[<0\\;15\\;6m");
+  line "multiclickwire.dbl_punct_dot" (multi74_script "type|foo.bar;reply|\\x1b[<0\\;6\\;6M;reply|\\x1b[<0\\;6\\;6m;reply|\\x1b[<0\\;6\\;6M;reply|\\x1b[<0\\;6\\;6m");
+  line "multiclickwire.dbl_punct_run" (multi74_script "type|a...b;reply|\\x1b[<0\\;5\\;6M;reply|\\x1b[<0\\;5\\;6m;reply|\\x1b[<0\\;5\\;6M;reply|\\x1b[<0\\;5\\;6m");
+  line "multiclickwire.dbl_underscore_word" (multi74_script "type|foo_bar baz;reply|\\x1b[<0\\;4\\;6M;reply|\\x1b[<0\\;4\\;6m;reply|\\x1b[<0\\;4\\;6M;reply|\\x1b[<0\\;4\\;6m");
+  line "multiclickwire.dbl_digits_word" (multi74_script "type|abc123 def;reply|\\x1b[<0\\;6\\;6M;reply|\\x1b[<0\\;6\\;6m;reply|\\x1b[<0\\;6\\;6M;reply|\\x1b[<0\\;6\\;6m");
+  line "multiclickwire.dbl_status_phase" (multi74_script "reply|\\x1b[<0\\;2\\;2M;reply|\\x1b[<0\\;2\\;2m;reply|\\x1b[<0\\;2\\;2M;reply|\\x1b[<0\\;2\\;2m");
+  line "multiclickwire.dbl_status_equals" (multi74_script "reply|\\x1b[<0\\;6\\;2M;reply|\\x1b[<0\\;6\\;2m;reply|\\x1b[<0\\;6\\;2M;reply|\\x1b[<0\\;6\\;2m");
+  line "multiclickwire.dbl_status_drive" (multi74_script "reply|\\x1b[<0\\;10\\;2M;reply|\\x1b[<0\\;10\\;2m;reply|\\x1b[<0\\;10\\;2M;reply|\\x1b[<0\\;10\\;2m");
+  line "multiclickwire.dbl_ready_footer" (multi74_script "reply|\\x1b[<0\\;2\\;5M;reply|\\x1b[<0\\;2\\;5m;reply|\\x1b[<0\\;2\\;5M;reply|\\x1b[<0\\;2\\;5m");
+  line "multiclickwire.dbl_prompt_punct" (multi74_script "reply|\\x1b[<0\\;1\\;6M;reply|\\x1b[<0\\;1\\;6m;reply|\\x1b[<0\\;1\\;6M;reply|\\x1b[<0\\;1\\;6m");
+  line "multiclickwire.dbl_space_input_none" (multi74_script "type|hello world foo;reply|\\x1b[<0\\;8\\;6M;reply|\\x1b[<0\\;8\\;6m;reply|\\x1b[<0\\;8\\;6M;reply|\\x1b[<0\\;8\\;6m");
+  line "multiclickwire.tpl_space_input_line" (multi74_script "type|hello world foo;reply|\\x1b[<0\\;8\\;6M;reply|\\x1b[<0\\;8\\;6m;reply|\\x1b[<0\\;8\\;6M;reply|\\x1b[<0\\;8\\;6m;reply|\\x1b[<0\\;8\\;6M;reply|\\x1b[<0\\;8\\;6m");
+  line "multiclickwire.dbl_blank_row_none" (multi74_script "reply|\\x1b[<0\\;10\\;4M;reply|\\x1b[<0\\;10\\;4m;reply|\\x1b[<0\\;10\\;4M;reply|\\x1b[<0\\;10\\;4m");
+  line "multiclickwire.tpl_blank_row_none" (multi74_script "reply|\\x1b[<0\\;10\\;4M;reply|\\x1b[<0\\;10\\;4m;reply|\\x1b[<0\\;10\\;4M;reply|\\x1b[<0\\;10\\;4m;reply|\\x1b[<0\\;10\\;4M;reply|\\x1b[<0\\;10\\;4m");
+  line "multiclickwire.dbl_past_text_none" (multi74_script "reply|\\x1b[<0\\;30\\;1M;reply|\\x1b[<0\\;30\\;1m;reply|\\x1b[<0\\;30\\;1M;reply|\\x1b[<0\\;30\\;1m");
+  line "multiclickwire.tpl_past_text_line" (multi74_script "reply|\\x1b[<0\\;30\\;1M;reply|\\x1b[<0\\;30\\;1m;reply|\\x1b[<0\\;30\\;1M;reply|\\x1b[<0\\;30\\;1m;reply|\\x1b[<0\\;30\\;1M;reply|\\x1b[<0\\;30\\;1m");
+  line "multiclickwire.dbl_beyond_cols_none" (multi74_script "reply|\\x1b[<0\\;60\\;1M;reply|\\x1b[<0\\;60\\;1m;reply|\\x1b[<0\\;60\\;1M;reply|\\x1b[<0\\;60\\;1m");
+  line "multiclickwire.tpl_beyond_cols_line" (multi74_script "reply|\\x1b[<0\\;60\\;1M;reply|\\x1b[<0\\;60\\;1m;reply|\\x1b[<0\\;60\\;1M;reply|\\x1b[<0\\;60\\;1m;reply|\\x1b[<0\\;60\\;1M;reply|\\x1b[<0\\;60\\;1m");
+  line "multiclickwire.dbl_beyond_rows_none" (multi74_script "reply|\\x1b[<0\\;5\\;10M;reply|\\x1b[<0\\;5\\;10m;reply|\\x1b[<0\\;5\\;10M;reply|\\x1b[<0\\;5\\;10m");
+  line "multiclickwire.tpl_beyond_rows_none" (multi74_script "reply|\\x1b[<0\\;5\\;10M;reply|\\x1b[<0\\;5\\;10m;reply|\\x1b[<0\\;5\\;10M;reply|\\x1b[<0\\;5\\;10m;reply|\\x1b[<0\\;5\\;10M;reply|\\x1b[<0\\;5\\;10m");
+  line "multiclickwire.timing_500_exact" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;now|500;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.timing_501_expire" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;now|501;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.timing_499_word" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;now|499;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.timing_backwards_word" (multi74_script "now|1000;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;now|0;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.proximity_dx2_word" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;3\\;1M;reply|\\x1b[<0\\;3\\;1m");
+  line "multiclickwire.proximity_dx3_reset" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;4\\;1M;reply|\\x1b[<0\\;4\\;1m");
+  line "multiclickwire.proximity_dy1_word" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;2M;reply|\\x1b[<0\\;1\\;2m");
+  line "multiclickwire.proximity_dy2_reset" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;3M;reply|\\x1b[<0\\;1\\;3m");
+  line "multiclickwire.proximity_dx2_dy1_word" (multi74_script "type|hello world foo;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;5\\;5M;reply|\\x1b[<0\\;5\\;5m");
+  line "multiclickwire.press_no_release_dbl" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.dbl_drag_word_extend" (multi74_script "type|hello world foo;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<32\\;10\\;6M;reply|\\x1b[<0\\;10\\;6m");
+  line "multiclickwire.dbl_drag_word_extend_third" (multi74_script "type|hello world foo;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<32\\;16\\;6M;reply|\\x1b[<0\\;16\\;6m");
+  line "multiclickwire.dbl_drag_left_extend" (multi74_script "type|hello world foo;reply|\\x1b[<0\\;9\\;6M;reply|\\x1b[<0\\;9\\;6m;reply|\\x1b[<0\\;9\\;6M;reply|\\x1b[<32\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m");
+  line "multiclickwire.dbl_drag_up_row" (multi74_script "type|hello world foo;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<32\\;2\\;5M;reply|\\x1b[<0\\;2\\;5m");
+  line "multiclickwire.dbl_drag_down_status" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;2\\;2M;reply|\\x1b[<0\\;2\\;2m");
+  line "multiclickwire.tpl_drag_line_extend" (multi74_script "type|hello world foo;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<32\\;2\\;5M;reply|\\x1b[<0\\;2\\;5m");
+  line "multiclickwire.tpl_drag_blank_target" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;10\\;4M;reply|\\x1b[<0\\;10\\;4m");
+  line "multiclickwire.dbl_drag_whitespace_target" (multi74_script "type|hello world foo;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<32\\;8\\;6M;reply|\\x1b[<0\\;8\\;6m");
+  line "multiclickwire.dbl_drag_beyond_edge" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;90\\;20M;reply|\\x1b[<0\\;90\\;20m");
+  line "multiclickwire.dbl_drag_negative_ev" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;ev|mouse:1:0:0:0:0;ev|mouse:3:0:-5:-2:0;ev|mouse:2:0:-5:-2:0");
+  line "multiclickwire.dbl_release_extend_no_drag" (multi74_script "type|hello world foo;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;10\\;6m");
+  line "multiclickwire.dbl_release_whitespace" (multi74_script "type|hello world foo;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;8\\;6m");
+  line "multiclickwire.tpl_release_other_row" (multi74_script "type|hello world foo;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;2\\;5m");
+  line "multiclickwire.manual_dbl_no_copy_right" (multi74_script "cfg|{\"terminal\":{\"copy\":\"manual\"}};load;type|hello world foo;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<2\\;5\\;1M");
+  line "multiclickwire.manual_tpl_ctrlc" (multi74_script "cfg|{\"terminal\":{\"copy\":\"manual\"}};load;type|hello world foo;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x03");
+  line "multiclickwire.manual_dbl_drag_extend_right" (multi74_script "cfg|{\"terminal\":{\"copy\":\"manual\"}};load;type|hello world foo;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<32\\;10\\;6M;reply|\\x1b[<0\\;10\\;6m;reply|\\x1b[<2\\;5\\;1M");
+  line "multiclickwire.manual_dbl_esc_reset" (multi74_script "cfg|{\"terminal\":{\"copy\":\"manual\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.select_dbl_esc_reset" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.select_dbl_ctrlc_reset" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x03;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.manual_ctrlc_copy_keeps_history" (multi74_script "cfg|{\"terminal\":{\"copy\":\"manual\"}};load;type|hello world foo;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x03;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m");
+  line "multiclickwire.manual_right_copy_keeps_history" (multi74_script "cfg|{\"terminal\":{\"copy\":\"manual\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<2\\;5\\;1M;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.select_copy_keeps_history" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.dbl_after_drag_selection" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.dbl_hover_drop_then_tpl" (multi74_script "type|hello world foo;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<35\\;2\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m");
+  line "multiclickwire.drive_dbl_copy_consume" (multi74_script "submit|hi;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;tp|ok");
+  line "multiclickwire.drive_tpl_drag_extend" (multi74_script "submit|hi;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;2\\;2M;reply|\\x1b[<0\\;2\\;2m;tp|ok");
+  line "multiclickwire.drive_dbl_esc_reset" (multi74_script "submit|hi;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;tp|ok");
+  line "multiclickwire.line_dbl_no_copy" (multi74_script "line|on;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;line|off;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.line_on_after_dbl_ctrlc" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;line|on;reply|\\x03;line|off;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.dbl_toast_box_copy_wins" (multi74_script "reply|\\x1b[<0\\;10\\;3M;reply|\\x1b[<0\\;10\\;3m;show|0,5000,0,,0,,hello toast;reply|\\x1b[<0\\;10\\;3M;reply|\\x1b[<0\\;10\\;3m");
+  line "multiclickwire.manual_dbl_toast_box_activate" (multi74_script "cfg|{\"terminal\":{\"copy\":\"manual\"}};load;reply|\\x1b[<0\\;10\\;3M;reply|\\x1b[<0\\;10\\;3m;show|0,5000,0,,0,,hello toast;reply|\\x1b[<0\\;10\\;3M;reply|\\x1b[<0\\;10\\;3m");
+  line "multiclickwire.dbl_after_toast_expire" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;now|5000;tick;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.dbl_scroll_between" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.dbl_resize_between" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;resize|60x10;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.dbl_load_manual_between" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;cfg|{\"terminal\":{\"copy\":\"manual\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<2\\;5\\;1M");
+  line "multiclickwire.dbl_mux_tmux" (multi74_script "mux|1,0;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.dbl_mux_sty" (multi74_script "mux|0,1;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.dbl_light_theme" (multi74_script "cfg|{\"theme\":{\"mode\":\"light\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.dbl_shell_header_word" (multi74_script "submit|!ls;tp|ok;reply|\\x1b[<0\\;10\\;1M;reply|\\x1b[<0\\;10\\;1m;reply|\\x1b[<0\\;10\\;1M;reply|\\x1b[<0\\;10\\;1m");
+  line "multiclickwire.dbl_ac_or_blank_row" (multi74_script "type|/mo;reply|\\x1b[<0\\;2\\;3M;reply|\\x1b[<0\\;2\\;3m;reply|\\x1b[<0\\;2\\;3M;reply|\\x1b[<0\\;2\\;3m");
+  line "multiclickwire.ev_dbl_direct" (multi74_script "ev|mouse:1:0:0:0:0;ev|mouse:2:0:0:0:0;ev|mouse:1:0:0:0:0;ev|mouse:2:0:0:0:0");
+  line "multiclickwire.ev_dbl_mods" (multi74_script "ev|mouse:1:0:0:0:4;ev|mouse:2:0:0:0:4;ev|mouse:1:0:0:0:4;ev|mouse:2:0:0:0:4");
+  line "multiclickwire.ev_malformed_between" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;ev|mouse:1:0;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.dbl_focus_between" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[I;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.dbl_scheme_between" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[?997\\;2n;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.dbl_paste_between" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[200~;reply|\\x1b[201~;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.dbl_type_between" (multi74_script "type|hello;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;type| world;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m");
+  line "multiclickwire.dbl_submit_between" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;submit|hi;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;tp|ok");
+  line "multiclickwire.dbl_drag_within_tol_space" (multi74_script "type|hello world foo;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<32\\;7\\;6M;reply|\\x1b[<0\\;7\\;6m");
+  line "multiclickwire.tpl_drag_same_line_word" (multi74_script "type|hello world foo;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<32\\;10\\;6M;reply|\\x1b[<0\\;10\\;6m");
+  line "multiclickwire.dbl_blank_drag_cell_empty" (multi74_script "reply|\\x1b[<0\\;10\\;4M;reply|\\x1b[<0\\;10\\;4m;reply|\\x1b[<0\\;10\\;4M;reply|\\x1b[<0\\;10\\;4m;reply|\\x1b[<0\\;10\\;4M;reply|\\x1b[<32\\;30\\;4M;reply|\\x1b[<0\\;30\\;4m");
+  line "multiclickwire.tpl_blank_drag_cell_empty" (multi74_script "reply|\\x1b[<0\\;10\\;4M;reply|\\x1b[<0\\;10\\;4m;reply|\\x1b[<0\\;10\\;4M;reply|\\x1b[<0\\;10\\;4m;reply|\\x1b[<0\\;10\\;4M;reply|\\x1b[<0\\;10\\;4m;reply|\\x1b[<0\\;10\\;4M;reply|\\x1b[<32\\;30\\;4M;reply|\\x1b[<0\\;30\\;4m");
+  line "multiclickwire.manual_blank_tpl_right" (multi74_script "cfg|{\"terminal\":{\"copy\":\"manual\"}};load;reply|\\x1b[<0\\;10\\;4M;reply|\\x1b[<0\\;10\\;4m;reply|\\x1b[<0\\;10\\;4M;reply|\\x1b[<0\\;10\\;4m;reply|\\x1b[<0\\;10\\;4M;reply|\\x1b[<0\\;10\\;4m;reply|\\x1b[<2\\;5\\;1M");
+  line "multiclickwire.dbl_narrow_resize" (multi74_script "resize|20x6;type|hello world foo bar;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m");
+  line "multiclickwire.dbl_tiny_resize" (multi74_script "resize|10x6;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.dbl_word_after_punct_prefix" (multi74_script "type|..hello world;reply|\\x1b[<0\\;5\\;6M;reply|\\x1b[<0\\;5\\;6m;reply|\\x1b[<0\\;5\\;6M;reply|\\x1b[<0\\;5\\;6m");
+  line "multiclickwire.dbl_space_between_letters_none" (multi74_script "type|a b;reply|\\x1b[<0\\;4\\;6M;reply|\\x1b[<0\\;4\\;6m;reply|\\x1b[<0\\;4\\;6M;reply|\\x1b[<0\\;4\\;6m");
+  line "multiclickwire.right_press_between_clicks" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<2\\;5\\;1M;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.wheel_before_dbl" (multi74_script "reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.dbl_after_manual_empty_blank" (multi74_script "cfg|{\"terminal\":{\"copy\":\"manual\"}};load;reply|\\x1b[<0\\;5\\;3M;reply|\\x1b[<32\\;25\\;3M;reply|\\x1b[<0\\;25\\;3m;reply|\\x1b[<2\\;5\\;1M;reply|\\x1b[<0\\;5\\;3M;reply|\\x1b[<0\\;5\\;3m");
+  line "multiclickwire.quad_drag_cell_after_cycle" (multi74_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "multiclickwire.dbl_toast_then_header_reset" (multi74_script "show|0,5000,0,,0,,hello toast;reply|\\x1b[<0\\;10\\;3M;reply|\\x1b[<0\\;10\\;3m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "multiclickwire.tpl_input_drag_blank" (multi74_script "type|hello world foo;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<32\\;10\\;4M;reply|\\x1b[<0\\;10\\;4m");
+  line "multiclickwire.dbl_word_drag_back_shrink" (multi74_script "type|hello world foo;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<32\\;16\\;6M;reply|\\x1b[<32\\;10\\;6M;reply|\\x1b[<32\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m");
+  line "multiclickwire.manual_tpl_drag_line_right" (multi74_script "cfg|{\"terminal\":{\"copy\":\"manual\"}};load;type|hello world foo;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<0\\;3\\;6m;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<32\\;2\\;5M;reply|\\x1b[<0\\;2\\;5m;reply|\\x1b[<2\\;5\\;1M");

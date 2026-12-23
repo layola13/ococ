@@ -24,7 +24,8 @@
 // TUI71 scrollwire scroll.speed/acceleration,
 // TUI72 toastwire toast queue + overlay,
 // TUI73 manualwire manual right/Ctrl+C copy +
-// selection-key clear).
+// selection-key clear, TUI74 multiclickwire
+// double/triple-click word/line selection).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -111,6 +112,22 @@ fn main() -> i64 {
     // Tab menu priority, dialog/diff sel_ok,
     // multi-click, edge autoscroll, host clipboard
     // spawn unwired disclosed.
+    // Multiclickwire (TUI74): th_multi_event wraps
+    // th_manual_event; left press within 500ms near
+    // the last press counts 2 = word span, 3 =
+    // trimmed line span, then cycles to 1 (lib
+    // click_history/sel_behavior/sel_anchor_span,
+    // word_span_at/line_span_at/extend_span over the
+    // current frame, clip full width); drag extends
+    // the anchor span by word/line, release extends
+    // and copies in select mode (OSC52 + toast),
+    // manual release keeps selection for right/
+    // Ctrl+C; copy keeps history, Esc/Ctrl+C clear
+    // resets it; drive poll-consumed, line mode no
+    // multi-click. Transcript clip column, dialog/
+    // diff sel_ok, tab/logo/media selectable=false,
+    // edge autoscroll, host clipboard spawn unwired
+    // disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -234,7 +251,7 @@ fn main() -> i64 {
                 // routes drive-phase events to ThSw
                 // (esc abort, others poll-consumed) and
                 // begins the drive on submit.
-                let sw_label: Str = th_manual_event(
+                let sw_label: Str = th_multi_event(
                     &toast, &sel, &mw, &cw, &pw, &sw,
                     &hw, &loop, &session, &dec, event,
                     1);

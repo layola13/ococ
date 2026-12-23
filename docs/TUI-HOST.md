@@ -2393,3 +2393,77 @@ executes the prior segments plus manualwire
 (TH_SEGMENT) and concatenates in oracle order. Pty
 --script manualwire preset added. Mini Kit untouched;
 AJ2 not executed; nothing added to 25027.
+
+Multiclickwire wiring landed (TUI74, parent 958111ed
+TUI73 manualwire, cumulative 480): segment
+multiclickwire, tui_bin + tui_host orchestration
+only, no lib module re-ported, payload/root
+untouched. Recon: host/bin had zero multi-click --
+left press cleared the selection every time and
+double/triple-click word/line selection did not
+exist. New th_multi_event layer wraps
+th_manual_event (prior sel/scroll/toast/manual
+entries stay frozen, so prior oracle lines are
+byte-identical) with lib semantics (tui_app.ml
+click_history / sel_behavior / sel_anchor_span,
+word_span_at / line_span_at / extend_span,
+cell_class Space/Word/Punct): left press within
+500ms and |dx|<=2 |dy|<=1 of the last press counts
+2 = word span, 3 = trimmed line span, then cycles
+back to 1; clicking whitespace or past the text
+gives no word span but triple click still selects
+the line; the span enters the selection with paint
+reverse-video highlight; drag extends the anchor
+span by word/line (whitespace target extends to the
+cell itself, later end clamped into the frame);
+release extends to the release cell and copies in
+select mode via selwire th_osc52_sequences +
+th_write_all(1) with the toastwire info toast
+"Copied to clipboard" (copy wins over toast-box
+activate), manual release keeps the selection for
+right/Ctrl+C copy (toast-box release still
+activates, as manualwire); copy-on-select release
+keeps click_history, Esc/Ctrl+C clear resets
+history/behavior/anchor, manual copy keeps it.
+Frame rows are the current th_pw_rows frame (status
+and toast overlay included, highlight stripped),
+clip is the full width -- the bin frame is the
+selection surface, as the lib diff/dialog arm. now
+is mw.now_ms (bin th_now_ns, no new extern). Drive
+phase: press/drag/release poll-consumed, copy still
+emitted, no abort/settle. Line mode: no
+multi-click, no selection, no copy, no toast. Not
+wired, disclosed per item: transcript clip column
+(bin full frame is the surface, clip = full width),
+dialog/diff sel_ok surface, tab/logo/media
+selectable=false exclusion (the bin frame has no
+such renderables; every frame cell is selectable),
+edge autoscroll, host clipboard spawn (no spawn
+extern; OSC52 only, no tmux load-buffer route),
+custom theme registry, editor real-exec, transcript
+off-screen stitch + sidebar/tab clip, save_setting
+write-back, wide-grapheme width (char cells here;
+non-ASCII class Word, selection_text byte slice as
+selwire), dialog/toast/tab/scrollbar/transcript
+mouse targets beyond the toast box. Script
+injections disclosed per item: reply|/ev|/cfg|/tui|/
+envc|/mux|/speed|/accel|/now|/show|/dismiss/
+activate/tick as manualwire (now| stamps the click
+clock). Caps/theme/paint/settle/mouse/selection/
+scroll/toast/manual semantics unchanged: caps
+scheme recorded only, theme cli.json semantics,
+focus-in/resize invalidate, sync/truecolor
+disclosure, mouse status facts, enter 1003h,
+selwire OSC52 copy, scrollwire speed/acceleration,
+toastwire queue/overlay, manualwire right/Ctrl+C
+copy + selection-key clear, line mode no mouse/no
+selection/no scroll/no toast. Validation is native
+only: oracle double-run (byte mirror) + dump-sa +
+build-asm (SA_NO_INLINE=1, --fn-size-error 5000) +
+as/ld segmented run 0 diff; run-file disabled. The
+whole-harness native run exhausts the static
+256 MiB heap arena, so the runner executes the
+prior segments plus multiclickwire (TH_SEGMENT) and
+concatenates in oracle order. Pty --script
+multiclickwire preset added. Mini Kit untouched;
+AJ2 not executed; nothing added to 25027.

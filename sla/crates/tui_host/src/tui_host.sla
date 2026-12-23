@@ -59628,6 +59628,23 @@ struct ThSel {
     key_clears: i64,
     manual_empty: i64,
     sel_keys: i64,
+    hist_has: i64,
+    hist_ms: i64,
+    hist_x: i64,
+    hist_y: i64,
+    hist_count: i64,
+    behavior: i64,
+    anchor_has: i64,
+    anchor_x1: i64,
+    anchor_y1: i64,
+    anchor_x2: i64,
+    anchor_y2: i64,
+    word_presses: i64,
+    line_presses: i64,
+    span_nones: i64,
+    multi_extends: i64,
+    multi_releases: i64,
+    hist_resets: i64,
 }
 
 fn th_sel_new(line: i64, manual: i64, tmux: i64,
@@ -59641,6 +59658,14 @@ fn th_sel_new(line: i64, manual: i64, tmux: i64,
         last_osc_len: 0, last_osc_hash: 0,
         right_copies: 0, key_copies: 0, key_clears: 0,
         manual_empty: 0, sel_keys: 0,
+        hist_has: 0, hist_ms: 0, hist_x: 0 - 1,
+        hist_y: 0 - 1, hist_count: 0, behavior: 0,
+        anchor_has: 0, anchor_x1: 0 - 1,
+        anchor_y1: 0 - 1, anchor_x2: 0 - 1,
+        anchor_y2: 0 - 1, word_presses: 0,
+        line_presses: 0, span_nones: 0,
+        multi_extends: 0, multi_releases: 0,
+        hist_resets: 0,
     };
 }
 
@@ -61963,6 +61988,703 @@ fn th_manual_script(spec: Str) -> Str {
             th_pw_paint(&pw, &h, &sw, &loop);
         };
         th_push_str(&trace, th_manual_trace(&toast, &sel, &mw, &tw,
+            &cw, &pw, &h, &sw, &loop, oi as i64 + 1,
+            label));
+        oi = oi + 1;
+    }
+    let out: Str = th_lc_join(&trace, th_s(";"));
+    out = th_cat(out, th_s("#ops="));
+    out = th_cat(out, th_dl_i(len(ops) as i64));
+    return out;
+}
+
+// ---------- multiclickwire (TUI74) ----------
+// Host/bin had zero multi-click: left press cleared
+// the selection every time, double/triple click
+// word/line selection did not exist. th_multi_event
+// wraps th_manual_event -- prior sel/scroll/toast/
+// manual entries stay frozen -- with lib semantics
+// (tui_app.ml click_history / sel_behavior /
+// sel_anchor_span, word_span_at / line_span_at /
+// extend_span, cell_class Space/Word/Punct): left
+// press within 500ms and |dx|<=2 |dy|<=1 of the last
+// press counts 2 = word span, 3 = trimmed line span,
+// then cycles to 1; whitespace / past-text gives no
+// word span but triple still selects the line; drag
+// extends the anchor span by word/line (whitespace
+// target extends to the cell itself); release extends
+// to the release cell and copies in select mode via
+// selwire OSC52 + toastwire info toast (copy wins
+// over toast-box activate), manual release keeps the
+// selection for right/Ctrl+C copy (toast-box release
+// still activates, as manualwire); copy-on-select
+// release keeps click_history; Esc/Ctrl+C clear
+// resets history/behavior/anchor, manual copy keeps
+// it. Frame rows are the current th_pw_rows frame
+// (status/toast overlay included, highlight stripped),
+// clip is the full width -- the bin frame is the
+// selection surface, as the diff/dialog arm. now is
+// mw.now_ms (bin th_now_ns, script now| disclosed, no
+// new extern). Drive phase poll-consumed (copy still
+// emitted), line mode no multi-click/no selection/no
+// copy/no toast. NOT wired, disclosed per item:
+// transcript clip column (full frame surface, clip =
+// full width), dialog/diff sel_ok surface, tab/logo/
+// media selectable=false exclusion (bin frame has no
+// such renderables; every frame cell is selectable),
+// edge autoscroll, host clipboard spawn (no spawn
+// extern; OSC52 only), custom theme registry, editor
+// real-exec, transcript stitch + sidebar/tab clip,
+// save_setting write-back, wide-grapheme width (char
+// cells; non-ASCII class Word, selection_text byte
+// slice as selwire), dialog/toast/tab/scrollbar/
+// transcript mouse targets beyond the toast box,
+// script injections (reply|/ev|/cfg|/tui|/envc|/mux|
+// speed|/accel|/now|/show|/dismiss/activate/tick as
+// manualwire).
+
+// Cell classes of one frame row (lib cell_class):
+// 0 Space (space/tab), 1 Word (ASCII alnum/_ and
+// non-ASCII chars), 2 Punct (other ASCII). Char
+// cells: one class per UTF-8 char.
+fn th_multi_row_classes(pw: &ThPw, h: &ThHw,
+                        sw: &ThSw, loop: &ThLoop,
+                        y: i64) -> Vec<i64> {
+    let out: Vec<i64> = Vec::new();
+    if y < 0 || y >= pw.rows_n { return out; };
+    let rows: Vec<Str> = th_pw_rows(pw, h, sw, loop);
+    let plain: Str = th_sel_plain_row(rows[y as usize]);
+    let i: u64 = 0;
+    while i < plain.len {
+        let lead: i64 = str_byte(plain, i);
+        let size: u64 = 1;
+        if lead >= 240 { size = 4; }
+        else if lead >= 224 { size = 3; }
+        else if lead >= 192 { size = 2; };
+        if size > plain.len - i { size = plain.len - i; };
+        let cls: i64 = 2;
+        if lead == 32 || lead == 9 {
+            cls = 0;
+        } else if lead >= 128 {
+            cls = 1;
+        } else if (lead >= 97 && lead <= 122)
+                || (lead >= 65 && lead <= 90)
+                || (lead >= 48 && lead <= 57)
+                || lead == 95 {
+            cls = 1;
+        };
+        th_push_i64(&out, cls);
+        i = i + size;
+    }
+    return out;
+}
+
+// lib word_span_at / line_span_at with clip
+// [0, pw.cols): returns [has, x1, y1, x2, y2].
+// behavior 1 word, 2 line.
+fn th_multi_span(pw: &ThPw, h: &ThHw, sw: &ThSw,
+                 loop: &ThLoop, behavior: i64,
+                 x: i64, y: i64) -> Vec<i64> {
+    let out: Vec<i64> = Vec::new();
+    th_push_i64(&out, 0);
+    th_push_i64(&out, 0);
+    th_push_i64(&out, y);
+    th_push_i64(&out, 0);
+    th_push_i64(&out, y);
+    let classes: Vec<i64> = th_multi_row_classes(
+        pw, h, sw, loop, y);
+    let n: i64 = len(classes) as i64;
+    if n > pw.cols { n = pw.cols; };
+    if behavior == 2 {
+        let lo: i64 = 0 - 1;
+        let hi: i64 = 0 - 1;
+        let i: i64 = 0;
+        while i < n {
+            if classes[i as usize] != 0 {
+                if lo < 0 { lo = i; };
+                hi = i;
+            };
+            i = i + 1;
+        }
+        if lo < 0 { return out; };
+        out[0] = 1;
+        out[1] = lo;
+        out[3] = hi;
+        return out;
+    };
+    if x < 0 || x >= n { return out; };
+    let cls: i64 = classes[x as usize];
+    if cls == 0 { return out; };
+    let lo: i64 = x;
+    while lo > 0 && classes[(lo - 1) as usize] == cls {
+        lo = lo - 1;
+    }
+    let hi: i64 = x;
+    while hi + 1 < n
+            && classes[(hi + 1) as usize] == cls {
+        hi = hi + 1;
+    }
+    out[0] = 1;
+    out[1] = lo;
+    out[3] = hi;
+    return out;
+}
+
+// lib extend_span: anchor span extended to the
+// word/line span under (x, y); whitespace/past-text
+// target extends to the cell itself. Later end
+// clamped into the frame (selwire endpoint clamp);
+// earlier start kept raw, as lib clamp_sel.
+fn th_multi_extend(sel: &ThSel, pw: &ThPw, h: &ThHw,
+                   sw: &ThSw, loop: &ThLoop,
+                   x: i64, y: i64) -> Vec<i64> {
+    let target: Vec<i64> = th_multi_span(pw, h, sw,
+        loop, sel.behavior, x, y);
+    let tx1: i64 = x;
+    let ty1: i64 = y;
+    let tx2: i64 = x;
+    let ty2: i64 = y;
+    if target[0] != 0 {
+        tx1 = target[1];
+        ty1 = target[2];
+        tx2 = target[3];
+        ty2 = target[4];
+    };
+    let x1: i64 = sel.anchor_x1;
+    let y1: i64 = sel.anchor_y1;
+    if ty1 < y1 || (ty1 == y1 && tx1 < x1) {
+        x1 = tx1;
+        y1 = ty1;
+    };
+    let x2: i64 = sel.anchor_x2;
+    let y2: i64 = sel.anchor_y2;
+    if ty2 > y2 || (ty2 == y2 && tx2 > x2) {
+        x2 = tx2;
+        y2 = ty2;
+    };
+    if x2 > pw.cols - 1 { x2 = pw.cols - 1; };
+    if x2 < 0 { x2 = 0; };
+    if y2 > pw.rows_n - 1 { y2 = pw.rows_n - 1; };
+    if y2 < 0 { y2 = 0; };
+    let out: Vec<i64> = Vec::new();
+    th_push_i64(&out, x1);
+    th_push_i64(&out, y1);
+    th_push_i64(&out, x2);
+    th_push_i64(&out, y2);
+    return out;
+}
+
+fn th_multi_reset(sel: &ThSel) {
+    sel.hist_has = 0;
+    sel.hist_count = 0;
+    sel.behavior = 0;
+    sel.anchor_has = 0;
+    sel.hist_resets = sel.hist_resets + 1;
+}
+
+// Bin entry: one decoder event. Word/line release is
+// intercepted here (the frozen sel layer would copy
+// the cell bounds); press/drag delegate to
+// th_manual_event first (mouse fact, toast pause,
+// drive consume, selection clear exactly as before)
+// and the span then overrides the selection.
+// Selection-key clear resets click history.
+fn th_multi_event(t: &ThToast, sel: &ThSel,
+                  mw: &ThMw, cw: &ThCw, pw: &ThPw,
+                  sw: &ThSw, h: &ThHw,
+                  loop: &ThLoop, session: &ThSession,
+                  dec: &ThDecoder, event: Str,
+                  write: i64) -> Str {
+    let is_mouse: bool = event.len >= 6
+        && th_eq(str_sub(event, 0, 6), th_s("mouse:"));
+    let kind: i64 = 0;
+    let button: i64 = 3;
+    let x: i64 = 0;
+    let y: i64 = 0;
+    if is_mouse {
+        let f: Vec<Str> = th_dl_split(event, 58);
+        kind = th_dl_int(th_dl_f(&f, 1));
+        button = th_dl_int(th_dl_f(&f, 2));
+        x = th_dl_int(th_dl_f(&f, 3));
+        y = th_dl_int(th_dl_f(&f, 4));
+    };
+    if is_mouse && kind == 2 && sel.line == 0
+            && mw.line == 0 && mw.press != 0
+            && sel.anchor_has != 0 && sel.behavior != 0
+            && sel.selecting != 0 {
+        th_toast_tick(t);
+        let pre_press: i64 = mw.press;
+        let label: Str = th_mw_event(mw, cw, pw, sw, h,
+            loop, session, dec, event);
+        let bounds: Vec<i64> = th_multi_extend(sel, pw,
+            h, sw, loop, x, y);
+        sel.multi_extends = sel.multi_extends + 1;
+        sel.multi_releases = sel.multi_releases + 1;
+        sel.ax = bounds[0];
+        sel.ay = bounds[1];
+        sel.bx = bounds[2];
+        sel.by = bounds[3];
+        sel.selecting = 0;
+        sel.active = 1;
+        let text: Str = th_sel_strip_nul(th_sel_text(
+            pw, h, sw, loop, sel.ax, sel.ay, sel.bx,
+            sel.by));
+        sel.last_text_len = text.len as i64;
+        sel.last_text_hash = th_text_checksum(text);
+        let copied: i64 = 0;
+        if sel.manual != 0 {
+            sel.manual_skips = sel.manual_skips + 1;
+            if th_eq(label,
+                    th_s("mouse-drive-consume"))
+                    == false {
+                label = th_s("sel-manual");
+            };
+        } else if text.len == 0 {
+            sel.empty_skips = sel.empty_skips + 1;
+            if th_eq(label,
+                    th_s("mouse-drive-consume"))
+                    == false {
+                label = th_s("sel-empty");
+            };
+        } else {
+            copied = th_sel_copy_current(sel, pw, h, sw,
+                loop, write);
+            if th_eq(label,
+                    th_s("mouse-drive-consume"))
+                    == false {
+                label = th_s("sel-copy");
+            };
+        };
+        th_sel_apply_pw(sel, pw);
+        if t.line != 0 {
+            th_toast_apply_pw(t, pw);
+            return label;
+        };
+        if copied != 0 {
+            th_manual_toast(t, pw);
+            return label;
+        };
+        if th_toast_hit(t, pw, x, y) != 0 {
+            t.hovered = 1;
+            if pre_press == 0 || mw.plain == 0 {
+                th_toast_pause(t);
+            };
+            let had_action: i64 = 0;
+            if t.has != 0 && t.has_action != 0 {
+                had_action = 1;
+            };
+            th_toast_activate(t);
+            if th_eq(label,
+                    th_s("mouse-drive-consume"))
+                    == false {
+                if had_action != 0 {
+                    label = th_s("toast-action");
+                } else {
+                    label = th_s("toast-activate");
+                };
+            };
+        } else {
+            t.hovered = 0;
+            th_toast_resume(t);
+        };
+        th_toast_apply_pw(t, pw);
+        return label;
+    };
+    let pre_press: i64 = mw.press;
+    let was_active: i64 = sel.active;
+    let key: i64 = th_sel_key_kind(event);
+    let label: Str = th_manual_event(t, sel, mw, cw,
+        pw, sw, h, loop, session, dec, event, write);
+    if sel.line != 0 || mw.line != 0 {
+        return label;
+    };
+    if key != 0 && was_active != 0 && sel.active == 0 {
+        th_multi_reset(sel);
+        return label;
+    };
+    if is_mouse && kind == 1 && button == 0 {
+        let count: i64 = 1;
+        if sel.hist_has != 0
+                && mw.now_ms - sel.hist_ms <= 500
+                && th_mw_abs(x - sel.hist_x) <= 2
+                && th_mw_abs(y - sel.hist_y) <= 1 {
+            if sel.hist_count >= 3 {
+                count = 1;
+            } else {
+                count = sel.hist_count + 1;
+            };
+        };
+        sel.hist_has = 1;
+        sel.hist_ms = mw.now_ms;
+        sel.hist_x = x;
+        sel.hist_y = y;
+        sel.hist_count = count;
+        sel.behavior = 0;
+        sel.anchor_has = 0;
+        if count == 2 {
+            sel.behavior = 1;
+            sel.word_presses = sel.word_presses + 1;
+        };
+        if count == 3 {
+            sel.behavior = 2;
+            sel.line_presses = sel.line_presses + 1;
+        };
+        if sel.behavior != 0 {
+            let span: Vec<i64> = th_multi_span(pw, h,
+                sw, loop, sel.behavior, x, y);
+            if span[0] != 0 {
+                sel.anchor_has = 1;
+                sel.anchor_x1 = span[1];
+                sel.anchor_y1 = span[2];
+                sel.anchor_x2 = span[3];
+                sel.anchor_y2 = span[4];
+                sel.active = 1;
+                sel.selecting = 1;
+                sel.ax = span[1];
+                sel.ay = span[2];
+                sel.bx = span[3];
+                sel.by = span[4];
+            } else {
+                sel.span_nones = sel.span_nones + 1;
+            };
+        };
+        th_sel_apply_pw(sel, pw);
+        return label;
+    };
+    if is_mouse && kind == 3 && pre_press != 0
+            && sel.anchor_has != 0
+            && sel.behavior != 0 {
+        let bounds: Vec<i64> = th_multi_extend(sel, pw,
+            h, sw, loop, x, y);
+        sel.multi_extends = sel.multi_extends + 1;
+        sel.active = 1;
+        sel.selecting = 1;
+        sel.ax = bounds[0];
+        sel.ay = bounds[1];
+        sel.bx = bounds[2];
+        sel.by = bounds[3];
+        th_sel_apply_pw(sel, pw);
+        return label;
+    };
+    return label;
+}
+
+fn th_multi_trace(t: &ThToast, sel: &ThSel,
+                  mw: &ThMw, tw: &ThTw, cw: &ThCw,
+                  pw: &ThPw, h: &ThHw, sw: &ThSw,
+                  loop: &ThLoop, idx: i64,
+                  label: Str) -> Str {
+    let out: Str = th_manual_trace(t, sel, mw, tw, cw,
+        pw, h, sw, loop, idx, label);
+    let vals: Vec<i64> = Vec::new();
+    th_push_i64(&vals, sel.hist_has);
+    th_push_i64(&vals, sel.hist_ms);
+    th_push_i64(&vals, sel.hist_x);
+    th_push_i64(&vals, sel.hist_y);
+    th_push_i64(&vals, sel.hist_count);
+    th_push_i64(&vals, sel.behavior);
+    th_push_i64(&vals, sel.anchor_has);
+    th_push_i64(&vals, sel.anchor_x1);
+    th_push_i64(&vals, sel.anchor_y1);
+    th_push_i64(&vals, sel.anchor_x2);
+    th_push_i64(&vals, sel.anchor_y2);
+    th_push_i64(&vals, sel.word_presses);
+    th_push_i64(&vals, sel.line_presses);
+    th_push_i64(&vals, sel.span_nones);
+    th_push_i64(&vals, sel.multi_extends);
+    th_push_i64(&vals, sel.multi_releases);
+    th_push_i64(&vals, sel.hist_resets);
+    out = th_cat(out, th_s(":"));
+    let i: u64 = 0;
+    while i < len(vals) {
+        if i > 0 { out = th_cat(out, th_s(",")); };
+        out = th_cat(out, th_dl_i(vals[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+// Script ops as th_manual_script
+// (multiclickwire TUI74); events route
+// through th_multi_event, trace74 appends
+// click-history/behavior/anchor counters.
+// Copy writes recorded len/hash only,
+// never stdout.
+fn th_multi_script(spec: Str) -> Str {
+    let h: ThHw = th_hw_new();
+    h.fuzzy = 1;
+    h.rows_override = 0;
+    h.width = 48;
+    h.ke.defer_settle = 1;
+    let loop: ThLoop = th_loop_new();
+    loop.phase = 2;
+    loop.draws = 1;
+    let session: ThSession = th_session_new();
+    h.ke.mask1 = th_session_event(&session, 0, 0);
+    let sw: ThSw = th_sw_new();
+    let cw: ThCw = th_cw_new(th_s("xterm-kitty"),
+        th_s(""), th_s("truecolor"), 0, 0, 0, 0, 0);
+    let pw: ThPw = th_pw_new(48, 6, cw.sync, cw.tc, 1, 0);
+    let dec: ThDecoder = th_decoder_new();
+    let tw: ThTw = th_tw_new();
+    let mw: ThMw = th_mw_new(0);
+    let sel: ThSel = th_sel_new(0, 0, 0, 0);
+    let toast: ThToast = th_toast_new(0);
+    let cli_has: i64 = 0;
+    let cli_text: Str = th_s("");
+    let tui_has: i64 = 0;
+    let tui_text: Str = th_s("");
+    let envc_text: Str = th_s("");
+    let trace: Vec<Str> = Vec::new();
+    th_pw_paint(&pw, &h, &sw, &loop);
+    th_push_str(&trace, th_multi_trace(&toast, &sel, &mw, &tw,
+        &cw, &pw, &h, &sw, &loop, 0, th_s("start")));
+    let ops: Vec<Str> = th_dl_split(spec, 59);
+    let oi: u64 = 0;
+    while oi < len(ops) {
+        let raw: Str = th_xt_unesc(ops[oi]);
+        let label: Str = th_s("");
+        let painted: i64 = 0;
+        if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("reply|")) {
+            th_decoder_feed(&dec,
+                str_sub(raw, 6, raw.len - 6));
+            let labels: Vec<Str> = Vec::new();
+            while len(dec.queue) as i64 > 0 {
+                let event: Str = th_decoder_next(&dec);
+                let ev_label: Str = th_multi_event(&toast, &sel,
+                    &mw, &cw, &pw, &sw, &h, &loop,
+                    &session, &dec, event, 0);
+                th_tw_note_scheme(&tw, cw.scheme);
+                th_push_str(&labels, ev_label);
+                th_pw_paint(&pw, &h, &sw, &loop);
+                painted = 1;
+            }
+            if len(labels) == 0 {
+                label = th_s("reply-none");
+            } else {
+                label = th_lc_join(&labels, th_s("+"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3),
+                    th_s("ev|")) {
+            label = th_multi_event(&toast, &sel, &mw,
+                &cw, &pw, &sw, &h, &loop, &session,
+                &dec, str_sub(raw, 3, raw.len - 3), 0);
+            th_tw_note_scheme(&tw, cw.scheme);
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("cfg|")) {
+            let text: Str = str_sub(raw, 4, raw.len - 4);
+            if th_eq(text, th_s("-")) {
+                cli_has = 0;
+                cli_text = th_s("");
+            } else {
+                cli_has = 1;
+                cli_text = text;
+            };
+            label = th_s("cfg");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("tui|")) {
+            let text: Str = str_sub(raw, 4, raw.len - 4);
+            if th_eq(text, th_s("-")) {
+                tui_has = 0;
+                tui_text = th_s("");
+            } else {
+                tui_has = 1;
+                tui_text = text;
+            };
+            label = th_s("tui");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("envc|")) {
+            let text: Str = str_sub(raw, 5, raw.len - 5);
+            if th_eq(text, th_s("-")) {
+                envc_text = th_s("");
+            } else {
+                envc_text = text;
+            };
+            label = th_s("envc");
+        } else if th_eq(raw, th_s("load")) {
+            th_tw_resolve(&tw, cli_has, cli_text,
+                tui_has, tui_text, envc_text);
+            sel.manual = tw.copy_manual;
+            mw.speed_milli = tw.scroll_speed_milli;
+            mw.accel = tw.scroll_accel;
+            th_toast_apply_pw(&toast, &pw);
+            if th_tw_apply_pw(&tw, &pw) != 0 {
+                label = th_s("load-change");
+            } else {
+                label = th_s("load-same");
+            };
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("mux|")) {
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 4, raw.len - 4), 44);
+            sel.tmux = th_dl_int(th_dl_f(&f, 0));
+            sel.sty = th_dl_int(th_dl_f(&f, 1));
+            label = th_s("mux");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("speed|")) {
+            mw.speed_milli = th_dl_int(
+                str_sub(raw, 6, raw.len - 6));
+            label = th_s("speed");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("accel|")) {
+            mw.accel = th_dl_int(
+                str_sub(raw, 6, raw.len - 6));
+            label = th_s("accel");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("now|")) {
+            mw.now_ms = th_dl_int(
+                str_sub(raw, 4, raw.len - 4));
+            toast.now_ms = mw.now_ms;
+            label = th_s("now");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("show|")) {
+            th_toast_tick(&toast);
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 5, raw.len - 5), 44);
+            let msg: Str = th_s("");
+            let fi: i64 = 6;
+            while fi < len(f) as i64 {
+                if fi > 6 {
+                    msg = th_cat(msg, th_s(","));
+                };
+                msg = th_cat(msg, th_dl_f(&f, fi));
+                fi = fi + 1;
+            }
+            let rc: i64 = th_toast_show(&toast,
+                th_dl_int(th_dl_f(&f, 2)),
+                th_dl_f(&f, 3), msg,
+                th_dl_int(th_dl_f(&f, 0)),
+                th_dl_int(th_dl_f(&f, 1)),
+                th_dl_int(th_dl_f(&f, 4)),
+                th_dl_f(&f, 5));
+            th_toast_apply_pw(&toast, &pw);
+            if rc == 1 {
+                label = th_s("toast-coalesce");
+            } else if rc == 2 {
+                label = th_s("toast-queue");
+            } else {
+                label = th_s("toast-show");
+            };
+        } else if th_eq(raw, th_s("dismiss")) {
+            th_toast_dismiss(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("toast-dismiss");
+        } else if th_eq(raw, th_s("activate")) {
+            th_toast_activate(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("toast-activate-op");
+        } else if th_eq(raw, th_s("tick")) {
+            if th_toast_tick(&toast) != 0 {
+                label = th_s("toast-expire");
+            } else {
+                label = th_s("toast-tick");
+            };
+            th_toast_apply_pw(&toast, &pw);
+        } else if th_eq(raw, th_s("enter")) {
+            let q: Str = th_cw_query(&cw);
+            if q.len > 0 {
+                label = th_s("enter");
+            } else if cw.line != 0 {
+                label = th_s("enter-line");
+            } else {
+                label = th_s("enter-again");
+            };
+        } else if th_eq(raw, th_s("timeout")) {
+            th_cw_timeout(&cw);
+            th_toast_tick(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("timeout");
+        } else if th_eq(raw, th_s("paint")) {
+            label = th_s("paint");
+        } else if th_eq(raw, th_s("line|on")) {
+            cw.line = 1;
+            pw.line = 1;
+            mw.line = 1;
+            sel.line = 1;
+            toast.line = 1;
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("line-on");
+        } else if th_eq(raw, th_s("line|off")) {
+            cw.line = 0;
+            pw.line = 0;
+            mw.line = 0;
+            sel.line = 0;
+            toast.line = 0;
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("line-off");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("type|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_cat(th_s("plain:"),
+                        str_sub(raw, 5, raw.len - 5)));
+            };
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("submit|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                let text: Str = str_sub(raw, 7,
+                    raw.len - 7);
+                if text.len > 0 {
+                    if str_byte(text, 0) == 33 {
+                        h.ke.edit.text = str_sub(text, 1,
+                            text.len - 1);
+                        h.ke.edit.mode = 1;
+                    } else {
+                        h.ke.edit.text = text;
+                        h.ke.edit.mode = 0;
+                    };
+                    h.ke.edit.cursor =
+                        h.ke.edit.text.len as i64;
+                    h.ke.edit.anchor = 0 - 1;
+                    h.ac.visible = false;
+                };
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_s("plain:\r"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3), th_s("tp|")) {
+            label = th_sw_tp(&sw, &loop,
+                str_sub(raw, 3, raw.len - 3));
+        } else if th_eq(raw, th_s("esc")) {
+            label = th_sw_esc(&sw, &loop);
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("resize|")) {
+            let dims: Vec<Str> = th_dl_split(
+                str_sub(raw, 7, raw.len - 7), 120);
+            let cols: i64 = th_dl_int(th_dl_f(&dims, 0));
+            let rows: i64 = th_dl_int(th_dl_f(&dims, 1));
+            if th_pw_resize(&pw, cols, rows) {
+                h.width = pw.cols;
+                label = th_s("resize");
+            } else {
+                label = th_s("resize-same");
+            };
+            th_toast_apply_pw(&toast, &pw);
+        } else {
+            label = th_s("bogus-op");
+        };
+        if painted == 0 {
+            th_pw_paint(&pw, &h, &sw, &loop);
+        };
+        th_push_str(&trace, th_multi_trace(&toast, &sel, &mw, &tw,
             &cw, &pw, &h, &sw, &loop, oi as i64 + 1,
             label));
         oi = oi + 1;
