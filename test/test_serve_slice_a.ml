@@ -1222,4 +1222,134 @@ let () =
        {|{"agents":{"build":{"steps":9}}}|}
     = Some 9);
 
+
+  (* ===== catalog leg (muse 86553): full serve catalog
+     differential -- model.list / model.default / provider.list /
+     provider.get over the real handler stack. Pins: default
+     model.list is chat+untyped only; types filter is
+     ArrayEnsure (each value one type, commas not split),
+     grouped in request order and deduped; provider.list is
+     available-only while provider.get searches the full
+     catalog; catalog lists reload live via refresh and a
+     failing refresh keeps the previous lists. ===== *)
+  let jparse text =
+    match Json.parse text with
+    | Ok value -> value
+    | Error error -> failwith (Json.error_to_string error)
+  in
+  let model_json id provider type_ =
+    jparse
+      (Printf.sprintf {|{"id":"%s","providerID":"%s"%s}|} id provider
+         (match type_ with
+          | None -> ""
+          | Some t -> Printf.sprintf {|,"type":"%s"|} t))
+  in
+  let provider_json id =
+    jparse (Printf.sprintf {|{"id":"%s","name":"%s"}|} id id)
+  in
+  let cat_models =
+    [
+      model_json "m1" "p1" (Some "chat");
+      model_json "m2" "p1" None;
+      model_json "m3" "p1" (Some "embedding");
+      model_json "m4" "p2" (Some "chat");
+      model_json "m5" "p2" (Some "image");
+    ]
+  in
+  let cat_ctx =
+    Server_handlers.make_context ~directory:"/cat" ~project_id:"proj_cat"
+      ~version:"2.5.1" ~models:cat_models
+      ~default_model:(jparse {|{"providerID":"p1","id":"m1"}|})
+      ~providers:[ provider_json "p1" ]
+      ~all_providers:[ provider_json "p1"; provider_json "p2" ]
+      (Session_store.create_store ())
+  in
+  let cat_call path =
+    let request =
+      match
+        Http_server.parse_request
+          (Printf.sprintf
+             "GET %s HTTP/1.1\r\nhost: localhost\r\ncontent-length: 0\r\n\r\n"
+             path)
+      with
+      | Ok request -> request
+      | Error message -> failwith message
+    in
+    Http_server.handle ~handler:(Server_handlers.handler cat_ctx) request
+  in
+  let data_ids response =
+    match jparse response.Http_server.body with
+    | Json.Object fields -> (
+        check "catalog location envelope"
+          (List.assoc_opt "location" fields
+           = Some
+               (Json.Object [ ("directory", Json.String "/cat") ]));
+        match List.assoc_opt "data" fields with
+        | Some (Json.Array items) ->
+            List.map
+              (fun item ->
+                match Json.find "id" item with
+                | Some (Json.String id) -> id
+                | _ -> failwith "test_serve_slice_a: catalog id missing")
+              items
+        | _ -> failwith "test_serve_slice_a: catalog data not array")
+    | _ -> failwith "test_serve_slice_a: catalog body not object"
+  in
+  let models_default = cat_call "/api/model" in
+  check "catalog model.list status" (models_default.Http_server.status = 200);
+  check "catalog model.list chat+untyped"
+    (data_ids models_default = [ "m1"; "m2"; "m4" ]);
+  check "catalog model.list types=embedding"
+    (data_ids (cat_call "/api/model?types=embedding") = [ "m3" ]);
+  check "catalog model.list types grouped request order"
+    (data_ids (cat_call "/api/model?types=image&types=chat")
+     = [ "m5"; "m1"; "m4" ]);
+  check "catalog model.list types deduped"
+    (data_ids (cat_call "/api/model?types=chat&types=chat")
+     = [ "m1"; "m4" ]);
+  check "catalog model.list types comma not split"
+    (data_ids (cat_call "/api/model?types=chat,embedding") = []);
+  check "catalog model.list types unknown empty"
+    (data_ids (cat_call "/api/model?types=nope") = []);
+  let default_model = cat_call "/api/model/default" in
+  check "catalog model.default status"
+    (default_model.Http_server.status = 200);
+  check "catalog model.default body"
+    (contains default_model.Http_server.body {|"providerID":"p1"|}
+     && contains default_model.Http_server.body {|"id":"m1"|});
+  check "catalog provider.list available only"
+    (data_ids (cat_call "/api/provider") = [ "p1" ]);
+  let provider_p2 = cat_call "/api/provider/p2" in
+  check "catalog provider.get full catalog"
+    (provider_p2.Http_server.status = 200
+     && contains provider_p2.Http_server.body {|"id":"p2"|});
+  let provider_missing = cat_call "/api/provider/nope" in
+  check "catalog provider.get missing 404"
+    (provider_missing.Http_server.status = 404
+     && contains provider_missing.Http_server.body "ProviderNotFoundError"
+     && contains provider_missing.Http_server.body
+          "Provider not found: nope");
+  (* live reload: refresh swaps every list; a raising refresh
+     keeps the previous lists instead of failing the request *)
+  cat_ctx.Server_handlers.refresh_catalog_lists <-
+    Some
+      (fun () ->
+        ( [ model_json "m9" "p9" (Some "chat") ],
+          [ provider_json "p9" ],
+          [ provider_json "p9" ],
+          None ));
+  check "catalog refresh model.list"
+    (data_ids (cat_call "/api/model") = [ "m9" ]);
+  check "catalog refresh provider.list"
+    (data_ids (cat_call "/api/provider") = [ "p9" ]);
+  check "catalog refresh model.default null"
+    (contains (cat_call "/api/model/default").Http_server.body
+       {|"data":null|});
+  check "catalog refresh provider.get old gone"
+    ((cat_call "/api/provider/p2").Http_server.status = 404);
+  cat_ctx.Server_handlers.refresh_catalog_lists <-
+    Some (fun () -> failwith "refresh boom");
+  check "catalog refresh failure keeps lists"
+    (data_ids (cat_call "/api/model") = [ "m9" ]);
+
   print_endline "test_serve_slice_a ok"
