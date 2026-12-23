@@ -450,9 +450,17 @@ let import_legacy_credentials ctx filepath =
                            origins := integration_id :: !origins
                        | _ -> ());
                       let* existing =
-                        exists_row ctx [ "id" ]
-                          ("FROM credential WHERE integration_id = "
-                          ^ Sqlite_store.sql_text integration_id)
+                        if Duck_backend.enabled () then
+                          match
+                            Sqlite_store.credential_list ctx.db
+                              integration_id
+                          with
+                          | Ok entries -> Ok (entries <> [])
+                          | Error _ as e -> e
+                        else
+                          exists_row ctx [ "id" ]
+                            ("FROM credential WHERE integration_id = "
+                            ^ Sqlite_store.sql_text integration_id)
                       in
                       if existing then Ok ()
                       else
@@ -508,44 +516,66 @@ let import_legacy_credentials ctx filepath =
                           | Credential.OAuth _ -> "OAuth"
                           | _ -> "API key"
                         in
-                        let now = Message.now_ms () in
-                        exec ctx
-                          ("INSERT INTO credential (id, integration_id, \
-                            label, value, time_created, time_updated) \
-                            VALUES ("
-                          ^ String.concat ", "
-                              [
-                                Sqlite_store.sql_text
-                                  (Credential.create_id ());
-                                Sqlite_store.sql_text integration_id;
-                                Sqlite_store.sql_text label;
-                                Sqlite_store.sql_text
-                                  (Credential.value_to_string credential);
-                                Int64.to_string now;
-                                Int64.to_string now;
-                              ]
-                          ^ ");")
+                        if Duck_backend.enabled () then
+                          (* phase 19: legacy credentials land in
+                             the duck credential table *)
+                          match
+                            Sqlite_store.credential_create ctx.db
+                              ~label ~activate:false ~integration_id
+                              credential
+                          with
+                          | Ok _ -> Ok ()
+                          | Error _ as e -> e
+                        else
+                          let now = Message.now_ms () in
+                          exec ctx
+                            ("INSERT INTO credential (id, integration_id, \
+                              label, value, time_created, time_updated) \
+                              VALUES ("
+                            ^ String.concat ", "
+                                [
+                                  Sqlite_store.sql_text
+                                    (Credential.create_id ());
+                                  Sqlite_store.sql_text integration_id;
+                                  Sqlite_store.sql_text label;
+                                  Sqlite_store.sql_text
+                                    (Credential.value_to_string credential);
+                                  Int64.to_string now;
+                                  Int64.to_string now;
+                                ]
+                            ^ ");")
                     end)
               (Ok ()) entries
           in
           let origins = List.rev !origins in
           if origins = [] then Ok ()
           else
-            let* stored =
-              query_one ctx [ "value" ]
-                ("FROM kv WHERE key = "
-                ^ Sqlite_store.sql_text wellknown_sources_key)
-            in
-            let current =
-              match stored with
-              | Some [ Some value ] -> (
-                  match Json.parse value with
-                  | Ok (Json.Array items) ->
-                      List.filter_map
-                        (function Json.String s -> Some s | _ -> None)
-                        items
-                  | _ -> [])
-              | _ -> []
+            let* current =
+              if Duck_backend.enabled () then
+                Ok
+                  (match Kv.get ctx.db wellknown_sources_key with
+                   | Some (Json.Array items) ->
+                       List.filter_map
+                         (function Json.String s -> Some s | _ -> None)
+                         items
+                   | _ -> [])
+              else
+                let* stored =
+                  query_one ctx [ "value" ]
+                    ("FROM kv WHERE key = "
+                    ^ Sqlite_store.sql_text wellknown_sources_key)
+                in
+                Ok
+                  (match stored with
+                   | Some [ Some value ] -> (
+                       match Json.parse value with
+                       | Ok (Json.Array items) ->
+                           List.filter_map
+                             (function
+                               | Json.String s -> Some s | _ -> None)
+                             items
+                       | _ -> [])
+                   | _ -> [])
             in
             let merged =
               List.fold_left
@@ -553,22 +583,29 @@ let import_legacy_credentials ctx filepath =
                   if List.mem item acc then acc else acc @ [ item ])
                 [] (current @ origins)
             in
-            let now = Message.now_ms () in
-            exec ctx
-              ("INSERT INTO kv (key, value, time_created, time_updated) \
-                VALUES ("
-              ^ String.concat ", "
-                  [
-                    Sqlite_store.sql_text wellknown_sources_key;
-                    Sqlite_store.sql_text
-                      (Json.to_string
-                         (Json.Array
-                            (List.map (fun s -> Json.String s) merged)));
-                    Int64.to_string now;
-                    Int64.to_string now;
-                  ]
-              ^ ") ON CONFLICT (key) DO UPDATE SET value = \
-                 excluded.value, time_updated = excluded.time_updated;")
+            if Duck_backend.enabled () then begin
+              Kv.set ctx.db wellknown_sources_key
+                (Json.Array
+                   (List.map (fun s -> Json.String s) merged));
+              Ok ()
+            end
+            else
+              let now = Message.now_ms () in
+              exec ctx
+                ("INSERT INTO kv (key, value, time_created, time_updated) \
+                  VALUES ("
+                ^ String.concat ", "
+                    [
+                      Sqlite_store.sql_text wellknown_sources_key;
+                      Sqlite_store.sql_text
+                        (Json.to_string
+                           (Json.Array
+                              (List.map (fun s -> Json.String s) merged)));
+                      Int64.to_string now;
+                      Int64.to_string now;
+                    ]
+                ^ ") ON CONFLICT (key) DO UPDATE SET value = \
+                   excluded.value, time_updated = excluded.time_updated;")
       | _ ->
           (* Not a JSON object: the original logs a warning and skips. *)
           Ok ())

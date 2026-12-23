@@ -67,6 +67,8 @@ type t = {
   codemode_repl_session : (string, string option list) Hashtbl.t;
   (* phase 17: keyed by (message_id, ordinal) *)
   session_part : (string * int, string option list) Hashtbl.t;
+  (* phase 19: keyed by (scope_key, name) *)
+  env_secret : (string * string, string option list) Hashtbl.t;
   event_seq : (string, int * string option) Hashtbl.t;
   mutable calls : int;
   duck_token : unit ref;
@@ -103,6 +105,7 @@ let make path =
     codemode_repl_blob_ref = Hashtbl.create 16;
     codemode_repl_session = Hashtbl.create 16;
     session_part = Hashtbl.create 16;
+    env_secret = Hashtbl.create 16;
     event_seq = Hashtbl.create 16;
     calls = 0;
     duck_token = ref ();
@@ -322,6 +325,10 @@ let codemode_repl_blob_ref_columns = [ "session_id"; "hash" ]
 let codemode_repl_session_columns =
   [ "session_id"; "visible_seq"; "root_blob"; "bytes"; "metadata";
     "time_updated" ]
+
+let env_secret_columns =
+  [ "id"; "name"; "scope"; "scope_key"; "project_id"; "value";
+    "time_created"; "time_updated" ]
 
 let session_part_columns =
   [ "message_id"; "session_id"; "ordinal"; "type"; "call_id";
@@ -1192,6 +1199,43 @@ let exec store script =
           List.iter (Hashtbl.remove store.session_part) doomed
       | [] -> ());
       Ok []
+  | _ when starts_with "INSERT INTO env_secret" script -> (
+      match values_of script with
+      | [ _id; Some name; _scope; Some scope_key; _pid; _value;
+          _created; _updated ] as row ->
+          let key = (scope_key, name) in
+          (match Hashtbl.find_opt store.env_secret key with
+           | Some old when contains_sub script "DO UPDATE SET value" ->
+               (* cli set_preserving: keep id/created/scope/project *)
+               Hashtbl.replace store.env_secret key
+                 (List.mapi
+                    (fun i cell ->
+                      if i = 5 || i = 7 then List.nth row i else cell)
+                    old)
+           | _ -> Hashtbl.replace store.env_secret key row);
+          Ok []
+      | _ -> Ok [])
+  | _ when starts_with "DELETE FROM env_secret WHERE scope_key" script
+    -> (
+      match literals script with
+      | scope_key :: name :: _ ->
+          Hashtbl.remove store.env_secret (scope_key, name)
+      | _ -> ());
+      Ok []
+  | _ when starts_with "DELETE FROM env_secret WHERE project_id" script
+    -> (
+      match literals script with
+      | project_id :: _ ->
+          let doomed =
+            Hashtbl.fold
+              (fun k row acc ->
+                if List.nth row 4 = Some project_id then k :: acc
+                else acc)
+              store.env_secret []
+          in
+          List.iter (Hashtbl.remove store.env_secret) doomed
+      | [] -> ());
+      Ok []
   | _ when starts_with "INSERT OR REPLACE INTO artifact" script -> (
       match values_of script with
       | Some id :: _ as row when List.length row = 14 ->
@@ -1505,6 +1549,14 @@ let query_one store _columns rest =
             Ok (Some (cols_of session_asset_columns row _columns))
         | None -> Ok None)
     | [] -> Ok None
+  else if starts_with "FROM env_secret" rest then
+    match literals rest with
+    | scope_key :: name :: _ -> (
+        match Hashtbl.find_opt store.env_secret (scope_key, name) with
+        | Some row ->
+            Ok (Some (cols_of env_secret_columns row _columns))
+        | None -> Ok None)
+    | _ -> Ok None
   else if starts_with "FROM artifact" rest then
     match literals rest with
     | id :: _ -> (
@@ -1881,6 +1933,32 @@ let query store _columns rest =
                (Option.value (List.nth b 0) ~default:""))
       |> List.map (fun row ->
              cols_of codemode_repl_blob_columns row _columns))
+  else if starts_with "FROM env_secret" rest then
+    let project_id =
+      if contains_sub rest "project_id" then
+        match literals rest with pid :: _ -> Some pid | [] -> None
+      else None
+    in
+    Ok
+      (Hashtbl.fold (fun _ row acc -> row :: acc) store.env_secret []
+      |> List.filter (fun row ->
+             match project_id with
+             | None -> true
+             | Some pid ->
+                 List.nth row 2 = Some "global"
+                 || List.nth row 4 = Some pid)
+      |> List.sort (fun a b ->
+             match
+               String.compare
+                 (Option.value (List.nth a 1) ~default:"")
+                 (Option.value (List.nth b 1) ~default:"")
+             with
+             | 0 ->
+                 String.compare
+                   (Option.value (List.nth a 2) ~default:"")
+                   (Option.value (List.nth b 2) ~default:"")
+             | n -> n)
+      |> List.map (fun row -> cols_of env_secret_columns row _columns))
   else if starts_with "FROM artifact" rest then
     Ok
       (Hashtbl.fold (fun _ row acc -> row :: acc) store.artifact []
@@ -2103,3 +2181,7 @@ let worktree_remove store ~project_id ~directory =
 
 (* phase 15: blob_v2_remove sqlite path runs in a transaction *)
 let transaction _store f = Ok (f ())
+
+(* phase 19: project_store.remove cascade calls this; the stub
+   has no session rows, so it is a no-op success. *)
+let remove_session _store _session_id = Ok ()

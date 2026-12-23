@@ -1649,75 +1649,61 @@ let persist_secret state item =
            | Error _ as error -> error
            | Ok () ->
           let now = now_ms () in
-          exec_db_result state
-            ("INSERT INTO env_secret (id, name, scope, scope_key, \
-              project_id, value, time_created, time_updated) VALUES ("
-            ^ String.concat ", "
-                [
-                  Sqlite_store.sql_text id;
-                  Sqlite_store.sql_text name;
-                  Sqlite_store.sql_text scope;
-                  Sqlite_store.sql_text (secret_scope_key scope project_id);
-                  sql_text_opt project_id;
-                  Sqlite_store.sql_text value;
-                  string_of_int
-                    (Option.value (int_field item "timeCreated")
-                       ~default:now);
-                  string_of_int
-                    (Option.value (int_field item "timeUpdated")
-                       ~default:now);
-                ]
-            ^ ") ON CONFLICT(scope_key, name) DO UPDATE SET id = \
-               excluded.id, scope = excluded.scope, project_id = \
-               excluded.project_id, value = excluded.value, \
-               time_created = excluded.time_created, time_updated = \
-               excluded.time_updated;"))
+          let row =
+            { Duck_db.es_id = id; es_name = name; es_scope = scope;
+              es_scope_key = secret_scope_key scope project_id;
+              es_project_id = project_id; es_value = value;
+              es_created =
+                Int64.of_int
+                  (Option.value (int_field item "timeCreated")
+                     ~default:now);
+              es_updated =
+                Int64.of_int
+                  (Option.value (int_field item "timeUpdated")
+                     ~default:now) }
+          in
+          (match state.db with
+           | None -> Ok ()
+           | Some db -> (
+               match Env_secret_store.set_full db row with
+               | Ok () -> Ok ()
+               | Error error ->
+                   Error (Sqlite_store.error_to_string error))))
       | _ -> Error "secret record is incomplete")
 
 let delete_secret state ~name ~scope ~project_id =
-  match (name, scope) with
-  | Some name, Some scope ->
-      exec_db_result state
-        ("DELETE FROM env_secret WHERE scope_key = "
-        ^ Sqlite_store.sql_text (secret_scope_key scope project_id)
-        ^ " AND name = " ^ Sqlite_store.sql_text name ^ ";")
+  match (name, scope, state.db) with
+  | Some name, Some scope, Some db -> (
+      match
+        Env_secret_store.remove db
+          ~scope_key:(secret_scope_key scope project_id) ~name
+      with
+      | Ok _ -> Ok ()
+      | Error error -> Error (Sqlite_store.error_to_string error))
   | _ -> Ok ()
 
 let load_secrets state db =
-  match
-    Sqlite_store.query db
-      [
-        "id"; "name"; "scope"; "project_id"; "value"; "time_created";
-        "time_updated";
-      ]
-      "FROM env_secret ORDER BY name ASC, scope ASC"
-  with
+  match Env_secret_store.list_all db with
   | Error error -> Error (Sqlite_store.error_to_string error)
   | Ok rows ->
       let items =
-        List.filter_map
-          (function
-            | [
-                Some id; Some name; Some scope; project_id; Some value;
-                Some created; Some updated;
-              ] ->
-                Some
-                  (Json.Object
-                     ([
-                        ("id", Json.String id);
-                        ("name", Json.String name);
-                        ("scope", Json.String scope);
-                      ]
-                     @ (match project_id with
-                       | Some project_id ->
-                           [ ("projectID", Json.String project_id) ]
-                       | None -> [])
-                     @ [
-                         ("value", Json.String value);
-                         ("timeCreated", Json.Number created);
-                         ("timeUpdated", Json.Number updated);
-                       ]))
-            | _ -> None)
+        List.map
+          (fun (row : Duck_db.env_secret_row) ->
+            Json.Object
+              ([
+                 ("id", Json.String row.es_id);
+                 ("name", Json.String row.es_name);
+                 ("scope", Json.String row.es_scope);
+               ]
+              @ (match row.es_project_id with
+                | Some project_id ->
+                    [ ("projectID", Json.String project_id) ]
+                | None -> [])
+              @ [
+                  ("value", Json.String row.es_value);
+                  ("timeCreated", Json.Number (Int64.to_string row.es_created));
+                  ("timeUpdated", Json.Number (Int64.to_string row.es_updated));
+                ]))
           rows
       in
       seed state "secret" items;
@@ -9359,24 +9345,59 @@ let automation_next_wake_ms state ~from =
 let automation_rewake state =
   match state.db with
   | None -> []
-  | Some db -> (
-      match
-        Sqlite_store.query db [ "i.session_id" ]
-          "FROM automation a JOIN session_inbox i ON i.id = \
-           a.last_message_id JOIN session_v2 s ON s.id = i.session_id \
-           WHERE s.revert IS NULL GROUP BY i.session_id"
-      with
-      | Error _ -> []
-      | Ok rows ->
-          let session_ids =
-            List.filter_map
-              (function [ Some id ] -> Some id | _ -> None)
-              rows
-          in
-          (match state.automation_wake with
-           | Some wake -> List.iter wake session_ids
-           | None -> ());
-          session_ids)
+  | Some db ->
+      let session_ids =
+        if Duck_backend.enabled () then
+          (* phase 19: the JOIN over automation/session_inbox/
+             session_v2 on duck rows *)
+          Duck_backend.with_duck "automation_rewake" db.Sqlite_store.path
+            db.Sqlite_store.duck_token (fun duck_state ->
+              if duck_state.broken <> None then []
+              else
+                let duck = duck_state.duck in
+                let inbox = Duck_db.session_inbox_all duck in
+                let revert_of session_id =
+                  match Duck_db.session_v2_get duck session_id with
+                  | Some cells -> (
+                      match List.nth_opt cells 23 with
+                      | Some (Duck_db.Text _) -> true
+                      | _ -> false)
+                  | None -> true
+                in
+                Duck_db.automation_all duck
+                |> List.filter_map
+                     (fun (a : Duck_db.automation_row) ->
+                       match a.aut_last_message_id with
+                       | None -> None
+                       | Some message_id -> (
+                           match
+                             List.find_opt
+                               (fun (i : Duck_db.session_inbox_row) ->
+                                 i.si_id = message_id)
+                               inbox
+                           with
+                           | Some item
+                             when not (revert_of item.si_session_id) ->
+                               Some item.si_session_id
+                           | _ -> None))
+                |> List.sort_uniq String.compare)
+        else
+          match
+            Sqlite_store.query db [ "i.session_id" ]
+              "FROM automation a JOIN session_inbox i ON i.id = \
+               a.last_message_id JOIN session_v2 s ON s.id = i.session_id \
+               WHERE s.revert IS NULL GROUP BY i.session_id"
+          with
+          | Error _ -> []
+          | Ok rows ->
+              List.filter_map
+                (function [ Some id ] -> Some id | _ -> None)
+                rows
+      in
+      (match state.automation_wake with
+       | Some wake -> List.iter wake session_ids
+       | None -> ());
+      session_ids
 
 let automation_disable_watch state item now =
   automation_replace state
@@ -10087,12 +10108,8 @@ let blob_handler state request operation params =
             match session_id with
             | None -> false
             | Some session_id -> (
-                match
-                  Sqlite_store.query_one db [ "id" ]
-                    ("FROM session_v2 WHERE id = "
-                    ^ Sqlite_store.sql_text session_id)
-                with
-                | Ok (Some _) -> false
+                match Sqlite_store.exists db "session_v2" session_id with
+                | Ok true -> false
                 | _ -> true)
           in
           match session_id with

@@ -7481,22 +7481,13 @@ let env_secret_rows ?session ctx =
   | Some wired -> (
       let db = Store_wiring.db wired in
       let project_id = env_secret_project_id ?session ctx in
-      match
-        Sqlite_store.query db [ "name"; "scope"; "value" ]
-          (Printf.sprintf
-             "FROM env_secret WHERE scope = 'global' OR project_id = %s \
-              ORDER BY name ASC, scope ASC"
-             (Sqlite_store.sql_text project_id))
-      with
+      match Env_secret_store.list_for_project db project_id with
       | Ok rows ->
           List.filter_map
-            (function
-              | [ Some name; Some scope; Some value ] ->
-                  Option.map
-                    (fun scope ->
-                      { name; scope; value })
-                    (Tool_hooks.Env_secret.scope_of_string scope)
-              | _ -> None)
+            (fun (row : Duck_db.env_secret_row) ->
+              Option.map
+                (fun scope -> { name = row.es_name; scope; value = row.es_value })
+                (Tool_hooks.Env_secret.scope_of_string row.es_scope))
             rows
       | Error error ->
           failwith
@@ -7616,28 +7607,15 @@ let env_secret_set ?session ctx ~name ~scope ~value =
            (match project_result with
             | Error error -> Error error
             | Ok () ->
-           let now = Int64.to_string (Message.now_ms ()) in
-           let sql =
-             "INSERT INTO env_secret (id, name, scope, scope_key, \
-              project_id, value, time_created, time_updated) VALUES ("
-             ^ String.concat ", "
-                 [
-                   Sqlite_store.sql_text ("sec_" ^ Message.Identifier.ascending ());
-                   Sqlite_store.sql_text name;
-                   Sqlite_store.sql_text
-                     (Tool_hooks.Env_secret.scope_to_string scope);
-                   Sqlite_store.sql_text scope_key;
-                   (match project_id with
-                    | Some id -> Sqlite_store.sql_text id
-                    | None -> "NULL");
-                   Sqlite_store.sql_text value;
-                   now;
-                   now;
-                 ]
-             ^ ") ON CONFLICT(scope_key, name) DO UPDATE SET \
-                value = excluded.value, time_updated = excluded.time_updated;"
+           let now = Message.now_ms () in
+           let row =
+             { Duck_db.es_id = "sec_" ^ Message.Identifier.ascending ();
+               es_name = name;
+               es_scope = Tool_hooks.Env_secret.scope_to_string scope;
+               es_scope_key = scope_key; es_project_id = project_id;
+               es_value = value; es_created = now; es_updated = now }
            in
-            (match Sqlite_store.exec db sql with
+            (match Env_secret_store.set_preserving db row with
              | Ok _ ->
                  env_secret_publish_updated ?session ctx ~name ~scope;
                  Ok { Tool_hooks.Env_secret.name; scope }
@@ -7674,10 +7652,7 @@ let env_secret_remove ?session ctx ~name ~scope =
         | Global -> "global"
       in
       (match
-         Sqlite_store.exec (Store_wiring.db wired)
-           ("DELETE FROM env_secret WHERE scope_key = "
-           ^ Sqlite_store.sql_text scope_key ^ " AND name = "
-           ^ Sqlite_store.sql_text name ^ ";")
+         Env_secret_store.remove (Store_wiring.db wired) ~scope_key ~name
        with
        | Ok _ ->
            publish_if_deleted ();

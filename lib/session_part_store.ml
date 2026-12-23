@@ -25,9 +25,9 @@
    honestly and keep the old rows, never truncate.  FK
    CASCADE is not enforced on duck; delete_message /
    delete_session are the explicit compensations.
-   stats_tools and the FTS view/triggers still read sqlite
-   and miss duck rows (known gap; the duck degraded search
-   scan reads part rows directly). *)
+   stats_tools dispatches to a duck scan since phase 19; the
+   FTS view/triggers still read sqlite (known gap; the duck
+   degraded search scan reads part rows directly). *)
 
 type row = Duck_db.session_part_row
 

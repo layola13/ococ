@@ -385,6 +385,40 @@ let open_store ?(sqlite3 = "sqlite3") ?location ?data_dir path =
     Option.value data_dir
       ~default:(Global_paths.current ()).Global_paths.data
   in
+  if Duck_backend.enabled () && path <> ":memory:" then
+    (* phase 19: duck owns all 33 tables.  No probe, no schema
+       bootstrap, no migration upgrade against the sqlite file
+       (Sqlite_store.open_store imports its rows read-only on
+       first duck start and opens it read-only afterwards);
+       legacy auth.json credentials import through the
+       credential dispatch.  Very old schemas should run once
+       with --db sqlite first so migrations upgrade them. *)
+    let* db = lift (Sqlite_store.open_store ~sqlite3 path) in
+    let status = status_of known_migrations false in
+    let location =
+      Option.value location ~default:(default_location (Sys.getcwd ()))
+    in
+    let store =
+      { db; path; location; sessions = Session_store.create_store ();
+        credentials = Credential.create_store (); status; closed = false }
+    in
+    install_backend store;
+    match
+      lift
+        (Migrations.import_legacy_credentials
+           { Migrations.db; data_dir }
+           (Filename.concat data_dir "auth.json"))
+    with
+    | Error error ->
+        Sqlite_store.close db;
+        Error error
+    | Ok () -> (
+        match sync store with
+        | Ok () -> Ok store
+        | Error error ->
+            Sqlite_store.close db;
+            Error error)
+  else
   let* pre_tables, pre_completed = probe ~sqlite3 path in
   if
     pre_tables <> []

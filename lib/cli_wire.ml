@@ -148,71 +148,20 @@ let goal_storage ~db () : Goal_wire.storage =
             |> List.sort (fun (a, _) (b, _) -> String.compare a b));
       }
   | Some db ->
-      let ensure () =
-        ignore
-          (Sqlite_store.exec db
-             "CREATE TABLE IF NOT EXISTS `kv` (`key` text PRIMARY KEY, \
-              `value` text NOT NULL, `time_created` integer NOT NULL, \
-              `time_updated` integer NOT NULL);")
-      in
-      ensure ();
-      let now () = int_of_float (Unix.gettimeofday () *. 1000.) in
+      (* phase 19: through Kv dispatch, so --db duck rows land
+         in the duck file like every other kv caller *)
       {
-        Goal_wire.get =
-          (fun key ->
-            match
-              Sqlite_store.query_one db [ "value" ]
-                ("FROM kv WHERE key = "
-                ^ Sqlite_store.sql_text (namespace ^ key))
-            with
-            | Ok (Some [ Some text ]) -> (
-                match Json.parse text with Ok value -> Some value | _ -> None)
-            | _ -> None);
-        set =
-          (fun key value ->
-            let at = now () in
-            ignore
-              (Sqlite_store.exec db
-                 (Printf.sprintf
-                    "INSERT INTO kv (key, value, time_created, \
-                     time_updated) VALUES (%s, %s, %d, %d) ON CONFLICT(key) \
-                     DO UPDATE SET value = excluded.value, time_updated = \
-                     excluded.time_updated;"
-                    (Sqlite_store.sql_text (namespace ^ key))
-                    (Sqlite_store.sql_text (Json.to_string value))
-                    at at)));
-        remove =
-          (fun key ->
-            ignore
-              (Sqlite_store.exec db
-                 ("DELETE FROM kv WHERE key = "
-                 ^ Sqlite_store.sql_text (namespace ^ key)
-                 ^ ";")));
+        Goal_wire.get = (fun key -> Kv.get db (namespace ^ key));
+        set = (fun key value -> Kv.set db (namespace ^ key) value);
+        remove = (fun key -> Kv.remove db (namespace ^ key));
         scan =
           (fun prefix ->
-            match
-              Sqlite_store.query db [ "key"; "value" ]
-                ("FROM kv WHERE key >= "
-                ^ Sqlite_store.sql_text (namespace ^ prefix)
-                ^ " AND key < "
-                ^ Sqlite_store.sql_text (namespace ^ prefix ^ "\xff")
-                ^ " ORDER BY key")
-            with
-            | Ok rows ->
-                List.filter_map
-                  (function
-                    | [ Some key; Some text ] -> (
-                        match Json.parse text with
-                        | Ok value ->
-                            Some
-                              ( String.sub key (String.length namespace)
-                                  (String.length key
-                                  - String.length namespace),
-                                value )
-                        | Error _ -> None)
-                    | _ -> None)
-                  rows
-            | Error _ -> []);
+            Kv.scan_all db (namespace ^ prefix)
+            |> List.map (fun (entry : Kv.entry) ->
+                   ( String.sub entry.key (String.length namespace)
+                       (String.length entry.key
+                       - String.length namespace),
+                     entry.value )));
       }
 
 (* Watchdog timers (FiberMap in the original): deadlines checked on

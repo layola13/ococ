@@ -238,14 +238,54 @@ let commands (db : Sqlite_store.t) id =
   match get db id with Some r -> r.Duck_db.pr_commands | None -> None
 
 let remove (db : Sqlite_store.t) id =
-  if Duck_backend.enabled () then
+  if Duck_backend.enabled () then begin
+    (* FK ON DELETE CASCADE compensation (phase 19): sessions
+       of this project go first (each with its own cascade),
+       then permission/project_directory/worktree/env_secret
+       rows, then the project row -- the sqlite DELETE below
+       cascades all of these in one statement. *)
+    let session_ids =
+      with_project db (fun state ->
+          if state.broken <> None then []
+          else
+            Duck_db.session_v2_all state.duck
+            |> List.filter_map (fun cells ->
+                   match (List.nth_opt cells 0, List.nth_opt cells 1) with
+                   | Some (Duck_db.Text sid), Some (Duck_db.Text pid)
+                     when pid = id ->
+                       Some sid
+                   | _ -> None))
+    in
+    List.iter
+      (fun sid -> ignore (Sqlite_store.remove_session db sid))
+      session_ids;
     with_project db (fun state ->
         if state.broken = None then
           match Duck_db.project_delete state.duck id with
-          | Ok _ -> Duck_backend.persist "project" state
+          | Ok _ ->
+              List.iter
+                (fun (r : Duck_db.permission_row) ->
+                  ignore (Duck_db.permission_delete state.duck r.p_id))
+                (Duck_db.permission_list state.duck id);
+              List.iter
+                (fun (r : Duck_db.project_directory_row) ->
+                  ignore
+                    (Duck_db.project_directory_delete state.duck id
+                       r.pd_directory))
+                (Duck_db.project_directory_list state.duck id);
+              List.iter
+                (fun (r : Duck_db.worktree_row) ->
+                  ignore
+                    (Duck_db.worktree_delete state.duck id
+                       r.wt_directory))
+                (Duck_db.worktree_list state.duck id);
+              ignore
+                (Duck_db.env_secret_delete_project state.duck id);
+              Duck_backend.persist "project" state
           | Error msg ->
               Printf.eprintf "project duck backend: delete dropped: %s\n%!"
                 msg)
+  end
   else
     ignore
       (Sqlite_store.exec db

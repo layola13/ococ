@@ -208,17 +208,43 @@ let decode_saved ~server = function
 (* Prunes expired saved tool listings: rows under the prefix last
    updated before the TTL, or with no updated stamp, that landed no
    later than the scan. *)
-let prune db =
+let prune (db : Sqlite_store.t) =
   let scanned_at = Sqlite_store.now_ms () in
   let before = Int64.sub scanned_at (Int64.of_int saved_ttl_ms) in
-  let end_condition =
-    match Kv.prefix_end saved_prefix with
-    | Some end_ -> " AND key < " ^ Sqlite_store.sql_text end_
-    | None -> ""
-  in
-  ignore
-    (Sqlite_store.exec db
-       ("DELETE FROM kv WHERE key >= " ^ Sqlite_store.sql_text saved_prefix
-       ^ end_condition ^ " AND time_updated <= " ^ Int64.to_string scanned_at
-       ^ " AND (time_updated < " ^ Int64.to_string before
-       ^ " OR json_extract(value, '$.updated') IS NULL);"))
+  if Duck_backend.enabled () then
+    (* phase 19: same predicate over duck kv rows *)
+    Duck_backend.with_duck "kv" db.Sqlite_store.path
+      db.Sqlite_store.duck_token (fun state ->
+        if state.broken = None then begin
+          let end_ = Kv.prefix_end saved_prefix in
+          let expired =
+            Duck_db.kv_rows state.duck
+            |> List.filter (fun (key, value, _created, updated) ->
+                   key >= saved_prefix
+                   && (match end_ with
+                       | Some end_ -> key < end_
+                       | None -> true)
+                   && updated <= scanned_at
+                   && (updated < before
+                      || (match Json.parse value with
+                          | Ok json -> Json.find "updated" json = None
+                          | Error _ -> true)))
+            |> List.map (fun (key, _, _, _) -> key)
+          in
+          List.iter
+            (fun key -> ignore (Duck_db.kv_delete state.duck key))
+            expired;
+          if expired <> [] then Duck_backend.persist "kv" state
+        end)
+  else
+    let end_condition =
+      match Kv.prefix_end saved_prefix with
+      | Some end_ -> " AND key < " ^ Sqlite_store.sql_text end_
+      | None -> ""
+    in
+    ignore
+      (Sqlite_store.exec db
+         ("DELETE FROM kv WHERE key >= " ^ Sqlite_store.sql_text saved_prefix
+         ^ end_condition ^ " AND time_updated <= " ^ Int64.to_string scanned_at
+         ^ " AND (time_updated < " ^ Int64.to_string before
+         ^ " OR json_extract(value, '$.updated') IS NULL);"))

@@ -6,8 +6,8 @@
    id ASC); those now dispatch here.  Default sqlite
    behaviour is the plain SQL below; [--db duck] stores rows
    in the shared duck file.  automation_rewake's JOIN over
-   automation/session_inbox/session_v2 still reads sqlite and
-   misses duck rows (known gap).  Artifact snapshot files and
+   automation/session_inbox/session_v2 dispatches to a duck
+   in-memory join since phase 19.  Artifact snapshot files and
    automation runtime state are untouched.  Over-bound cells
    (manifest/receipt/trigger/action/state JSON over the 1MiB
    duck cell bound) error on the duck path and keep the old

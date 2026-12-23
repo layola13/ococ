@@ -466,16 +466,41 @@ let finish service id (job : record) outcome now =
           }
   in
   let updated =
-    match
-      Sqlite_store.exec service.db
-        ("UPDATE kv SET value = "
-        ^ Sqlite_store.sql_text (Json.to_string (encode record))
-        ^ ", time_updated = " ^ string_of_int now ^ " WHERE key = "
-        ^ Sqlite_store.sql_text (prefix ^ id)
-        ^ " AND json_extract(value, '$.status') = 'running' RETURNING key;")
-    with
-    | Ok lines -> List.exists (fun line -> String.trim line <> "") lines
-    | Error _ -> false
+    if Duck_backend.enabled () then
+      (* phase 19: conditional update as one locked
+         read-modify-write over duck kv rows *)
+      Duck_backend.with_duck "kv" service.db.Sqlite_store.path
+        service.db.Sqlite_store.duck_token (fun state ->
+          if state.broken <> None then false
+          else
+            match Duck_db.kv_get state.duck (prefix ^ id) with
+            | Some raw -> (
+                match Json.parse raw with
+                | Ok json
+                  when Json.find "status" json
+                       = Some (Json.String "running") -> (
+                    match
+                      Duck_db.kv_set state.duck
+                        ~now_ms:(Int64.of_int now) (prefix ^ id)
+                        (Json.to_string (encode record))
+                    with
+                    | Ok () ->
+                        Duck_backend.persist "kv" state;
+                        true
+                    | Error _ -> false)
+                | _ -> false)
+            | None -> false)
+    else
+      match
+        Sqlite_store.exec service.db
+          ("UPDATE kv SET value = "
+          ^ Sqlite_store.sql_text (Json.to_string (encode record))
+          ^ ", time_updated = " ^ string_of_int now ^ " WHERE key = "
+          ^ Sqlite_store.sql_text (prefix ^ id)
+          ^ " AND json_extract(value, '$.status') = 'running' RETURNING key;")
+      with
+      | Ok lines -> List.exists (fun line -> String.trim line <> "") lines
+      | Error _ -> false
   in
   if (not updated) && match outcome with Completed_outcome _ -> true | _ -> false
   then

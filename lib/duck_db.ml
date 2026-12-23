@@ -227,6 +227,18 @@ let kv_scan_prefix db prefix =
            | _ -> None)
       |> List.sort (fun (a, _) (b, _) -> String.compare a b)
 
+(* All kv rows with timestamps (phase 19, mcp prune). *)
+let kv_rows db =
+  match select_all db kv_table with
+  | Error _ -> []
+  | Ok rows ->
+      List.filter_map
+        (function
+          | [ Text k; Text v; Int created; Int updated ] ->
+              Some (k, v, created, updated)
+          | _ -> None)
+        rows
+
 (* ---- machine / account_state semantics (phase 4) ----
 
    Shapes mirror sqlite_store schema: machine(id text PK, key text
@@ -2414,7 +2426,7 @@ let session_asset_delete_message db message_id =
    REPLACE + list order artifact time_updated DESC, id ASC;
    automation time_created ASC, id ASC).  automation_rewake's
    JOIN over automation/session_inbox/session_v2 still reads
-   sqlite and misses duck rows (known gap since phase 13).
+   duck since phase 19.
    blob (7 cols, hash PK, data blob) and blob_ref (4 cols,
    (session_id,message_id,hash) PK): no OCaml SQL caller left
    (grep-verified; only schema/migrations), so the store
@@ -3297,6 +3309,181 @@ let session_part_replace_message db ~message_id rows =
               (fun acc row ->
                 Result.bind acc (fun () ->
                     session_part_insert_unchecked db row))
+              (Ok ()) rows)
+
+(* ---- credential / env_secret semantics (phase 19) ----
+
+   The last two of the 33 schema tables.  credential (9 cols):
+   value is the JSON token text; active is 0/1/NULL (legacy
+   rows may carry NULL integration_id / active and are skipped
+   on read by the caller, exactly like sqlite).  env_secret
+   (8 cols): unique (scope_key, name), FK project_id -> project
+   ON DELETE CASCADE is NOT enforced duck-side (deleting a
+   project leaves orphan secret rows; callers delete secrets
+   explicitly).  Both value cells are unbounded text in sqlite
+   and bounded by the 1MiB duck cell bound here: over-bound
+   puts error honestly and keep the old row, never truncate
+   (a dropped secret would be silent credential loss). *)
+
+let credential_table = "credential"
+
+let credential_columns =
+  [ "id"; "integration_id"; "label"; "value"; "connector_id";
+    "method_id"; "active"; "time_created"; "time_updated" ]
+
+let credential_init db = p15_init db credential_table credential_columns
+
+type credential_row = {
+  cr_id : string;
+  cr_integration_id : string option;
+  cr_label : string;
+  cr_value : string;
+  cr_connector_id : string option;
+  cr_method_id : string option;
+  cr_active : int64 option;
+  cr_created : int64;
+  cr_updated : int64;
+}
+
+let credential_cells r =
+  [ Text r.cr_id; p15_opt r.cr_integration_id; Text r.cr_label;
+    Text r.cr_value; p15_opt r.cr_connector_id;
+    p15_opt r.cr_method_id; p15_opti r.cr_active; Int r.cr_created;
+    Int r.cr_updated ]
+
+let credential_row_of_cells = function
+  | [ Text id; integration_id; Text label; Text value; connector_id;
+      method_id; active; Int created; Int updated ] ->
+      Some
+        { cr_id = id; cr_integration_id = p15_unopt integration_id;
+          cr_label = label; cr_value = value;
+          cr_connector_id = p15_unopt connector_id;
+          cr_method_id = p15_unopt method_id;
+          cr_active = p15_unopti active; cr_created = created;
+          cr_updated = updated }
+  | _ -> None
+
+let credential_all db =
+  p15_all db credential_table credential_row_of_cells
+
+let credential_get db id =
+  List.find_opt (fun r -> r.cr_id = id) (credential_all db)
+
+(* INSERT OR REPLACE by id, preserving row position. *)
+let credential_put db row =
+  p15_put db credential_table (credential_cells row)
+    (fun cells ->
+      match credential_row_of_cells cells with
+      | Some r -> r.cr_id = row.cr_id
+      | None -> false)
+
+let credential_delete db id =
+  p15_delete db credential_table (fun cells ->
+      match credential_row_of_cells cells with
+      | Some r -> r.cr_id = id
+      | None -> false)
+
+let env_secret_table = "env_secret"
+
+let env_secret_columns =
+  [ "id"; "name"; "scope"; "scope_key"; "project_id"; "value";
+    "time_created"; "time_updated" ]
+
+let env_secret_init db = p15_init db env_secret_table env_secret_columns
+
+type env_secret_row = {
+  es_id : string;
+  es_name : string;
+  es_scope : string;
+  es_scope_key : string;
+  es_project_id : string option;
+  es_value : string;
+  es_created : int64;
+  es_updated : int64;
+}
+
+let env_secret_cells r =
+  [ Text r.es_id; Text r.es_name; Text r.es_scope;
+    Text r.es_scope_key; p15_opt r.es_project_id; Text r.es_value;
+    Int r.es_created; Int r.es_updated ]
+
+let env_secret_row_of_cells = function
+  | [ Text id; Text name; Text scope; Text scope_key; project_id;
+      Text value; Int created; Int updated ] ->
+      Some
+        { es_id = id; es_name = name; es_scope = scope;
+          es_scope_key = scope_key;
+          es_project_id = p15_unopt project_id; es_value = value;
+          es_created = created; es_updated = updated }
+  | _ -> None
+
+let env_secret_all db =
+  p15_all db env_secret_table env_secret_row_of_cells
+
+let env_secret_get_key db scope_key name =
+  List.find_opt
+    (fun r -> r.es_scope_key = scope_key && r.es_name = name)
+    (env_secret_all db)
+
+(* Replace by the unique (scope_key, name) key, preserving row
+   position; a row with the same id under another key is also
+   replaced (sqlite PK conflict would error; the dispatch
+   layer pre-checks and reports instead). *)
+let env_secret_put db row =
+  p15_put db env_secret_table (env_secret_cells row)
+    (fun cells ->
+      match env_secret_row_of_cells cells with
+      | Some r ->
+          (r.es_scope_key = row.es_scope_key && r.es_name = row.es_name)
+          || r.es_id = row.es_id
+      | None -> false)
+
+let env_secret_delete db scope_key name =
+  p15_delete db env_secret_table (fun cells ->
+      match env_secret_row_of_cells cells with
+      | Some r -> r.es_scope_key = scope_key && r.es_name = name
+      | None -> false)
+
+(* FK CASCADE compensation: deleting a project drops its
+   project-scoped secret rows when the caller asks. *)
+let env_secret_delete_project db project_id =
+  p15_delete db env_secret_table (fun cells ->
+      match env_secret_row_of_cells cells with
+      | Some r -> r.es_project_id = Some project_id
+      | None -> false)
+
+(* Generic table shape for the phase-19 legacy import: column
+   list of an existing table, and a checked bulk insert that
+   validates every row (width, cell bound, row bound) before
+   inserting any, so a failed import leaves no partial rows. *)
+let table_columns db name =
+  match find_table db name with
+  | None -> None
+  | Some t -> Some t.columns
+
+let table_row_count db name =
+  match find_table db name with None -> 0 | Some t -> t.row_count
+
+let import_rows db name rows =
+  match find_table db name with
+  | None -> Error ("no such table: " ^ name)
+  | Some t ->
+      if t.row_count + List.length rows > max_rows then
+        Error
+          ("import over " ^ string_of_int max_rows ^ " rows: " ^ name)
+      else
+        let rec validate = function
+          | [] -> Ok ()
+          | cells :: rest ->
+              if List.length cells <> List.length t.columns then
+                Error ("import column count mismatch: " ^ name)
+              else
+                Result.bind (check_cells cells) (fun () -> validate rest)
+        in
+        Result.bind (validate rows) (fun () ->
+            List.fold_left
+              (fun acc cells ->
+                Result.bind acc (fun () -> insert db name cells))
               (Ok ()) rows)
 
 (* ---- persistence: DUCKDB2 append-only log (phase 7) ----

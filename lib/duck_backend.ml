@@ -9,8 +9,10 @@
    instruction_blob, job, account, control_account, event,
    session_asset, artifact, automation, blob, blob_ref,
    blob_v2, blob_ref_v2, codemode_repl_blob,
-   codemode_repl_blob_ref, codemode_repl_session and
-   session_part tables run on Duck_db instead of sqlite;
+   codemode_repl_blob_ref, codemode_repl_session,
+   session_part, credential and env_secret tables (all 33
+   schema tables since phase 19) run on Duck_db instead of
+   sqlite;
    [--db sqlite] forces the sqlite path and without either the sqlite path is taken
    exactly as before.  Every other table stays in opencode.db and
    the duck file is our own format, not readable by sqlite
@@ -133,6 +135,8 @@ let init_tables duck =
   let* () = Duck_db.codemode_repl_blob_ref_init duck in
   let* () = Duck_db.codemode_repl_session_init duck in
   let* () = Duck_db.session_part_init duck in
+  let* () = Duck_db.credential_init duck in
+  let* () = Duck_db.env_secret_init duck in
   Ok duck
 
 (* Path-based (phase 6): this module must not reference

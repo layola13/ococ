@@ -164,14 +164,11 @@ let persist_location state session_id (location : location) =
   | None -> ()
   | Some db ->
       ignore
-        (Sqlite_store.exec db
-           ("UPDATE session_v2 SET project_id = "
-           ^ Sqlite_store.sql_text location.project_id
-           ^ ", directory = " ^ Sqlite_store.sql_text location.directory
-           ^ ", workspace_id = "
-           ^ Sqlite_store.sql_text_opt location.workspace_id
-           ^ ", path = " ^ Sqlite_store.sql_text_opt location.subpath
-           ^ " WHERE id = " ^ Sqlite_store.sql_text session_id ^ ";"))
+        (Sqlite_store.session_v2_update_columns db session_id
+           [ ("project_id", Some location.project_id);
+             ("directory", Some location.directory);
+             ("workspace_id", location.workspace_id);
+             ("path", location.subpath) ])
 
 let persist_revert state session_id revert =
   match !(state.db) with
@@ -179,9 +176,9 @@ let persist_revert state session_id revert =
   | Some db ->
       let value =
         match revert with
-        | None -> "NULL"
+        | None -> None
         | Some revert ->
-            Sqlite_store.sql_text
+            Some
               (Json.to_string
                  (Json.Object
                     [
@@ -194,27 +191,24 @@ let persist_revert state session_id revert =
                     ]))
       in
       ignore
-        (Sqlite_store.exec db
-           ("UPDATE session_v2 SET revert = " ^ value ^ " WHERE id = "
-           ^ Sqlite_store.sql_text session_id ^ ";"))
+        (Sqlite_store.session_v2_update_columns db session_id
+           [ ("revert", value) ])
 
 let persist_fork state session_id (parent_id, boundary_type, boundary_id) =
   match !(state.db) with
   | None -> ()
   | Some db ->
       ignore
-        (Sqlite_store.exec db
-           ("UPDATE session_v2 SET fork_session_id = "
-           ^ Sqlite_store.sql_text parent_id
-           ^ ", fork_boundary = "
-           ^ Sqlite_store.sql_text
-               (Json.to_string
-                  (Json.Object
-                     [
-                       ("type", Json.String boundary_type);
-                       ("messageID", Json.String boundary_id);
-                     ]))
-           ^ " WHERE id = " ^ Sqlite_store.sql_text session_id ^ ";"))
+        (Sqlite_store.session_v2_update_columns db session_id
+           [ ("fork_session_id", Some parent_id);
+             ( "fork_boundary",
+               Some
+                 (Json.to_string
+                    (Json.Object
+                       [
+                         ("type", Json.String boundary_type);
+                         ("messageID", Json.String boundary_id);
+                       ])) ) ])
 
 (* Load durable inbox/location/fork/revert state; write-through
    starts for every later mutation. *)
@@ -260,12 +254,7 @@ let attach_db state db =
                      ]
        end)
      rows);
-  match
-    Sqlite_store.query db
-      [ "id"; "project_id"; "directory"; "workspace_id"; "path";
-        "fork_session_id"; "fork_boundary"; "revert" ]
-      "FROM session_v2"
-  with
+  match Ok (Sqlite_store.session_v2_location_rows db) with
   | Ok rows ->
       List.iter
         (function

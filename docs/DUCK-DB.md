@@ -984,3 +984,111 @@ credential 只评估不切。
 - 仍缺口：同库互读、FTS 同序、FK 级联、credential/
   env_secret 待放行（同第十七阶段），上游 9 测试文件
   待上游补齐。
+
+## 第十九阶段（2026-12-23，抛弃 sqlite 尾巴收口）
+
+三件：直连 SQL 读者改走 duck 分发、credential/env_secret
+接 duck（33/33）、存量单向导入。默认 sqlite 路径行为
+不变（原 SQL 逐字保留、仅改名 _sqlite 并加分发层）。
+
+### 1) 直连读者收口
+
+- stats 五函数（main/activity/models/tools/compaction）
+  duck 扫描实现：会话须全在 duck session_v2 否则回退
+  None（调用方内存回退不变）；fork 边界、父会话 prompt、
+  token 逐行 clamp、模型分组、工具 union（part 行 +
+  content 内联）与 SQL 同语义。activity 只支持 UTC
+  unixepoch 日表达式，其他时区回退。
+- blob_refs_sql/asset_rows_sql/release_refs 全脚本 duck
+  化：append/update/delete/save_session 的 blob 引用、
+  session_asset 行、引用释放与 blob 文件 unlink 均走
+  duck 行；list_session_assets 补 revert-seq 隐藏；
+  catch_up/unchecked/environment_ready duck 化；
+  remove_session duck 路径显式清后代全部关联表 +
+  codemode blob GC，不再调 sqlite 版。偏离：sqlite
+  三语句脚本在预存重复 blob 行时会链第二行，duck 只链
+  一行（最早引用行）。
+- automation_rewake JOIN duck 内存连接（automation
+  last_message_id + session_inbox + session 存在 +
+  revert 为 NULL）。
+- event 耐久日志（append/log_read/scan_type/latest_seq）
+  duck 化，append 在同一锁内推进 event_sequence；
+  latest_seq 的 -1 claim 哨兵 duck 返回 None。
+- session_deep location/revert/fork/attach_db 改走
+  Sqlite_store.session_v2_update_columns /
+  session_v2_location_rows 分发。
+- kv 直连三处：cli_wire goal 改 Kv.get/set/remove/
+  scan_all；mcp_resilience prune duck 扫描同谓词删除；
+  video_generation 条件更新 duck 锁内读改写。
+  server_gap blob session 存在性改 exists 分发。
+- project remove duck 路径补 FK 级联补偿：逐 session
+  remove_session + permission/project_directory/
+  worktree/env_secret 行删除。
+
+### 2) credential/env_secret（33/33）
+
+- credential 分发进 sqlite_store：list 序
+  active/time_created/id 升序、active 选择降序、
+  legacy NULL integration 行读跳过删可达、create
+  激活语义（含 activate=false 时钉住现行选择）、
+  remove 活动行晋升替补，多行变更单锁单 persist。
+- env_secret 新分发模块 lib/env_secret_store.ml：
+  cli preserving upsert（冲突只改 value/updated）与
+  server_gap full upsert 两形、list_all/list_for_project
+  序、remove、delete_project 级联；cli/server_gap/
+  project_store 调用方改走分发。
+- 密钥偏离明记：duck 格界 1MiB，超界 value 明确报错、
+  旧行保留、绝不截断；FK 不强制（env_secret.project_id
+  级联靠 project remove 显式补偿，其他 FK 同理）；
+  duck 文件 0600 + 原子写；legacy auth.json 导入 duck
+  路径经 credential_create，active 标可能为 1 而非
+  原 NULL（选择结果等价）。
+
+### 3) 存量导入与迁移回滚方案
+
+- 触发：--db duck 且 duck 文件不存在、sqlite 库存在
+  非空时，open 前单向导入 33 表存量行。sqlite 以
+  mode=ro&immutable=1 只读打开，导入前后 digest
+  校验原文件未改；列交集导入（旧 schema 缺列填
+  NULL，整数列 Int、其余 Text 含 blob 字节）；任一
+  表超 65536 行或格超 1MiB 整单失败、不留半成品
+  duck 文件、sqlite 不动，可改 --db sqlite 启动。
+- 限制：immutable 读不看未 checkpoint 的 -wal；
+  有未合并 WAL 或极旧 schema/v1 遗留库，先 --db
+  sqlite 跑一次（迁移/v1 导入在 sqlite 路径完成）
+  再 --db duck 导入。v1_migration 与 migrations
+  升级体仍是 sqlite 路径，未移植。
+- duck 打开后 sqlite 连接只读（文件不存在则 :memory:，
+  不创建 sqlite 文件）；store_wiring duck 路径跳过
+  probe/bootstrap/upgrade。回滚：删 duck 文件、
+  --db sqlite 启动；duck 期写入不回写 sqlite。
+  后端在 open 时定型，运行中切换不重开连接。
+
+### 读数
+
+- lib + bin/main.exe 构建 rc=0（4.14.1，-j 2）。
+- 15 个既有 test_duck_* 合计 536 ok/0 fail（基线
+  不变）；新增 test_duck_phase19（真实 lib、隔离
+  临时目录合成数据）40 ok/0 fail，覆盖三件：密钥
+  两表双后端、stats/blob/asset/event/rewake duck、
+  存量导入 digest 不变 + 重启读回 + duck 写不碰
+  sqlite。合计 576 ok。
+- 真实二进制隔离 HOME：--db duck --help/session
+  list/stats rc=0 且不创建 sqlite 文件；合成 sqlite
+  库 --db duck 首次启动导入 1 行、md5 前后不变、
+  duck 文件 0600、重启 stats rc=0。
+- 默认 sqlite db 相关子集 10/10（test_sqlite_store/
+  test_blob2/test_migrations/test_store_wiring/
+  test_session_store/test_session_deep/test_stats_debug/
+  test_space_sqlite/test_sessions/test_session）；
+  test_server_gap/test_server_events 亦过。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- v1_migration 移植（遗留 v1 会话导入仍写 sqlite）；
+- migrations/schema 升级的 duck 原生版本故事；
+- FTS5/MATCH/bm25 同序（现降级扫描明记）；
+- FK 普遍强制（现显式补偿 + 明记不强制）；
+- 同库互读（原版 sqlite 格式互读未满足）；
+- sqlite3 CLI 子进程仍为默认后端与遗留读者保留；
+  server9.stats_main_sql 为无调用方遗留 SQL 串。

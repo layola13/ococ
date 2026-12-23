@@ -40,6 +40,21 @@ let cli_path path =
   if path = ":memory:" || path = "" || path.[0] <> '-' then path
   else "./" ^ path
 
+(* sqlite URI for a read-only immutable open; percent-encode the
+   characters that would break URI parsing. *)
+let sqlite_ro_uri path =
+  let buf = Buffer.create (String.length path + 24) in
+  Buffer.add_string buf "file:";
+  String.iter
+    (fun c ->
+      match c with
+      | '%' | '?' | '#' ->
+          Buffer.add_string buf (Printf.sprintf "%%%02X" (Char.code c))
+      | c -> Buffer.add_char buf c)
+    path;
+  Buffer.add_string buf "?mode=ro&immutable=1";
+  Buffer.contents buf
+
 (* --- SQL literal encoding -------------------------------------------------
    Every caller string reaches SQLite as CAST(x'<hex>' AS TEXT), never
    interpolated raw, so quoting/injection is impossible by construction
@@ -187,7 +202,21 @@ let spawn store =
              "-batch";
              "-noheader";
              "-list";
-             cli_path store.path;
+             (* phase 19: under --db duck the sqlite file is
+                legacy stock only -- open it read-only immutable
+                when it exists, and do not create it when it
+                does not (an in-memory connection keeps stray
+                sqlite readers on empty tables).  The backend
+                is chosen at open; toggling it afterwards does
+                not reopen the connection. *)
+             (if
+                Duck_backend.enabled ()
+                && store.path <> ":memory:" && store.path <> ""
+              then
+                if Sys.file_exists store.path then
+                  sqlite_ro_uri store.path
+                else ":memory:"
+              else cli_path store.path);
            |]
        with exn ->
          (* Report on the pipe (stderr is dup'd onto it) so the
@@ -770,13 +799,217 @@ let restrict_to_owner path =
       [ path; path ^ "-wal"; path ^ "-shm" ]
   end
 
+(* ---- legacy stock import (phase 19) ----
+
+   First [--db duck] start with no duck file but an existing
+   sqlite database: copy every row of the 33 schema tables
+   into the duck file, one-way.  The sqlite file is opened
+   read-only immutable (mode=ro&immutable=1) through a separate
+   sqlite3 process, so the import cannot modify it -- and the
+   file digest is verified identical before and after the
+   read, aborting (and removing the new duck file) if it
+   changed under us.  Immutable means an uncheckpointed -wal
+   is not read: run once with --db sqlite (or checkpoint)
+   first if the WAL holds unmerged rows.  Columns are
+   intersected with the duck table shape (older schemas may
+   lack newer columns; those import as NULL), integer columns
+   keep Int cells, everything else Text (blob bytes ride the
+   hex encoding, NULs included).  A table over the duck row
+   bound or a cell over the 1MiB bound fails the whole import
+   honestly -- no partial duck file, sqlite untouched, start
+   with --db sqlite to keep using the stock database.
+   Rollback after a successful import is deleting the duck
+   file and starting with --db sqlite; rows written to duck
+   since the import are not written back. *)
+
+let file_digest path =
+  try Some (Digest.to_hex (Digest.file path)) with _ -> None
+
+let import_read_rows ~sqlite3 path sql =
+  let argv =
+    [| sqlite3; "-readonly"; "-batch"; "-noheader"; "-list";
+       sqlite_ro_uri path; sql |]
+  in
+  try
+    let ic = Unix.open_process_args_in sqlite3 argv in
+    let lines = ref [] in
+    (try
+       while true do
+         lines := input_line ic :: !lines
+       done
+     with End_of_file -> ());
+    match Unix.close_process_in ic with
+    | Unix.WEXITED 0 ->
+        Ok
+          (List.rev !lines
+          |> List.filter (fun line -> line <> "")
+          |> List.map decode_row)
+    | Unix.WEXITED code ->
+        Error
+          (Printf.sprintf "sqlite3 exited with code %d reading %s"
+             code path)
+    | Unix.WSIGNALED signal ->
+        Error
+          (Printf.sprintf "sqlite3 killed by signal %d reading %s"
+             signal path)
+    | Unix.WSTOPPED signal ->
+        Error
+          (Printf.sprintf "sqlite3 stopped by signal %d reading %s"
+             signal path)
+  with
+  | Unix.Unix_error (error, _, _) ->
+      Error
+        (Printf.sprintf "cannot execute %s: %s" sqlite3
+           (Unix.error_message error))
+  | Invalid_argument message -> Error ("bad import row: " ^ message)
+
+let import_legacy_to_duck ~sqlite3 path duck_path =
+  let before = file_digest path in
+  let duck = Duck_db.open_db () in
+  let ( let* ) = Result.bind in
+  let* () =
+    Result.map_error
+      (fun msg -> "duck import init: " ^ msg)
+      (Result.map ignore (Duck_backend.init_tables duck))
+  in
+  let* tables =
+    import_read_rows ~sqlite3 path
+      (select_encoded [ "name" ]
+         "FROM sqlite_master WHERE type = 'table'")
+  in
+  let present =
+    List.filter_map
+      (function [ Some name ] -> Some name | _ -> None)
+      tables
+  in
+  let total = ref 0 in
+  let* () =
+    List.fold_left
+      (fun acc table ->
+        let* () = acc in
+        if not (List.mem table present) then Ok ()
+        else
+          match Duck_db.table_columns duck table with
+          | None -> Ok ()
+          | Some columns ->
+              let* pragma =
+                import_read_rows ~sqlite3 path
+                  (select_encoded [ "name"; "type" ]
+                     ("FROM pragma_table_info(" ^ sql_text table ^ ")"))
+              in
+              let sqlite_columns =
+                List.filter_map
+                  (function
+                    | [ Some name; Some type_ ] -> Some (name, type_)
+                    | [ Some name; None ] -> Some (name, "")
+                    | _ -> None)
+                  pragma
+              in
+              let shared =
+                List.filter
+                  (fun column -> List.mem_assoc column sqlite_columns)
+                  columns
+              in
+              if shared = [] then Ok ()
+              else
+                let* rows =
+                  import_read_rows ~sqlite3 path
+                    (select_encoded shared ("FROM \"" ^ table ^ "\""))
+                in
+                let is_int column =
+                  match List.assoc_opt column sqlite_columns with
+                  | Some type_ ->
+                      let upper = String.uppercase_ascii type_ in
+                      let rec contains i =
+                        i + 3 <= String.length upper
+                        && (String.sub upper i 3 = "INT"
+                           || contains (i + 1))
+                      in
+                      contains 0
+                  | None -> false
+                in
+                let cells_of row =
+                  List.map
+                    (fun column ->
+                      match
+                        List.mapi (fun i c -> (c, i)) shared
+                        |> List.assoc_opt column
+                      with
+                      | None -> Duck_db.Null
+                      | Some index -> (
+                          match List.nth_opt row index with
+                          | Some (Some value) ->
+                              if is_int column then
+                                match Int64.of_string_opt value with
+                                | Some n -> Duck_db.Int n
+                                | None -> Duck_db.Text value
+                              else Duck_db.Text value
+                          | _ -> Duck_db.Null))
+                    columns
+                in
+                let cell_rows = List.map cells_of rows in
+                total := !total + List.length cell_rows;
+                Result.map_error
+                  (fun msg -> "duck import " ^ table ^ ": " ^ msg)
+                  (Duck_db.import_rows duck table cell_rows))
+      (Ok ()) full_tables
+  in
+  let after = file_digest path in
+  if before <> after then
+    Error
+      ("duck import aborted: sqlite file changed during read: "
+      ^ path)
+  else
+    match Duck_db.save duck duck_path with
+    | Ok () -> Ok !total
+    | Error msg -> Error ("duck import save: " ^ msg)
+
+(* Run the stock import when this open is the first duck start
+   for [path]: duck enabled, file-backed, duck file absent,
+   sqlite file present and non-empty. *)
+let maybe_import_legacy ~sqlite3 path =
+  if
+    (not (Duck_backend.enabled ()))
+    || path = ":memory:" || path = ""
+  then Ok ()
+  else
+    match Duck_backend.file_of path with
+    | None -> Ok ()
+    | Some duck_path ->
+        if Sys.file_exists duck_path then Ok ()
+        else if not (Sys.file_exists path) then Ok ()
+        else if (Unix.stat path).Unix.st_size = 0 then Ok ()
+        else
+          match import_legacy_to_duck ~sqlite3 path duck_path with
+          | Ok rows ->
+              Printf.eprintf
+                "duck-db: imported %d legacy rows from %s into %s \
+                 (sqlite file unchanged; delete the duck file and \
+                 start with --db sqlite to roll back)\n%!"
+                rows path duck_path;
+              Ok ()
+          | Error msg ->
+              (* never leave a partial duck file behind *)
+              (try Sys.remove duck_path with _ -> ());
+              Error (Sqlite_error msg)
+
 let connect store =
   spawn store;
   (* Schema bootstrap only on the first connect: a respawn after
      an SQL error must not resurrect dropped/corrupt tables and
      turn the failure into an empty result (par90d). *)
+  let duck_file =
+    Duck_backend.enabled () && store.path <> ":memory:"
+    && store.path <> ""
+  in
   let script =
-    if store.schema && not store.bootstrapped then bootstrap_sql
+    if duck_file && Sys.file_exists store.path then
+      (* read-only legacy connection: no WAL/schema writes *)
+      ".bail on\n.mode list\n.headers off\n"
+      ^ "PRAGMA busy_timeout = 5000;\n"
+      ^ "PRAGMA cache_size = -64000;\n"
+      ^ "PRAGMA foreign_keys = ON;\n"
+    else if store.schema && not store.bootstrapped then bootstrap_sql
     else
       (* Pragmas only: migrations own the schema on an existing
          database, and pre-creating subset tables would collide
@@ -791,7 +1024,7 @@ let connect store =
   match run_script store script with
   | Ok _ ->
       store.bootstrapped <- true;
-      restrict_to_owner store.path;
+      if not duck_file then restrict_to_owner store.path;
       Ok ()
   | Error error ->
       mark_dead store;
@@ -799,7 +1032,13 @@ let connect store =
 
 let open_store ?(sqlite3 = "sqlite3") ?(schema = true) path =
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
-  restrict_to_owner path;
+  (* phase 19 stock import runs before anything touches the
+     sqlite file; under --db duck the file is never created or
+     chmodded here either *)
+  let* () = maybe_import_legacy ~sqlite3 path in
+  if not (Duck_backend.enabled ()) then restrict_to_owner path
+  else if path <> ":memory:" && path <> "" then
+    mkdir_p (Filename.dirname path);
   let store =
     {
       path;
@@ -1236,6 +1475,25 @@ let release_refs_sql where =
    a row with those bytes can't race the unlink. Only released
    hashes are touched, never the whole folder. *)
 let release_blob_files store hashes =
+  if Duck_backend.enabled () then
+    (* phase 19: the reference check reads duck blob_v2 rows;
+       check + unlink under the duck lock so a concurrent duck
+       write cannot resurrect the row between them *)
+    Duck_backend.with_duck "blob_v2" store.path store.duck_token
+      (fun state ->
+        if state.broken = None then
+          List.iter
+            (fun hash ->
+              if
+                Session_blob.is_hash hash
+                && not (Duck_db.blob_v2_hash_exists state.duck hash)
+              then begin
+                let path = Filename.concat (blob_dir_of store) hash in
+                (try Unix.chmod path 0o600 with _ -> ());
+                (try Sys.remove path with _ -> ())
+              end)
+            hashes)
+  else
   List.iter
     (fun hash ->
       if Session_blob.is_hash hash then begin
@@ -2246,9 +2504,38 @@ let duck_session_assets (store : t) session_id =
         Duck_db.session_asset_list_session state.duck session_id
         |> List.map asset_row_of_duck)
 
-let list_session_assets store session_id =
+let list_session_assets (store : t) session_id =
   if Duck_backend.enabled () then
-    Ok (duck_session_assets store session_id)
+    (* phase 19: revert-seq hiding on duck rows too (the sqlite
+       join below): a staged revert hides its message and
+       everything after it *)
+    Ok
+      (Duck_backend.with_duck "session_asset" store.path
+         store.duck_token (fun state ->
+           if state.broken <> None then []
+           else
+             let revert_seq =
+               match Duck_db.session_v2_get state.duck session_id with
+               | Some cells -> (
+                   match List.nth_opt cells 23 with
+                   | Some (Duck_db.Text revert) -> (
+                       match Json.parse revert with
+                       | Ok (Json.Object fields) -> (
+                           match List.assoc_opt "messageID" fields with
+                           | Some (Json.String message_id) ->
+                               Duck_db.session_message_seq_of state.duck
+                                 session_id message_id
+                           | _ -> None)
+                       | _ -> None)
+                   | _ -> None)
+               | None -> None
+             in
+             Duck_db.session_asset_list_session state.duck session_id
+             |> List.filter (fun (r : Duck_db.session_asset_row) ->
+                    match revert_seq with
+                    | None -> true
+                    | Some seq -> r.sa_seq < Int64.of_int seq)
+             |> List.map asset_row_of_duck))
   else
   let columns =
     [
@@ -2358,6 +2645,334 @@ let duck_row_cells (r : Duck_db.session_message_row) =
   [ Some r.sm_id; Some r.sm_session_id; Some r.sm_type;
     Some (string_of_int r.sm_seq); Some r.sm_data ]
 
+(* ---- blob_ref / session_asset duck maintenance (phase 19) ----
+
+   Until phase 18 the duck message paths still ran the sqlite
+   blob_refs_sql / asset_rows_sql / release_refs_sql scripts, so
+   blob_v2/blob_ref_v2/session_asset rows landed in sqlite and
+   duck readers (blob_store, list_session_assets) missed them.
+   The helpers below mirror those scripts on duck rows inside
+   the caller's locked section.  One deliberate simplification:
+   sqlite's three-statement link can attach a second duplicate
+   blob_v2 row for the same (session, hash) when duplicates
+   pre-exist; duck links exactly one row (earliest referenced,
+   else earliest existing, else a fresh row). *)
+
+let duck_referenced_hashes (store : t) pred =
+  duck_with store (fun state ->
+      if state.broken <> None then []
+      else
+        let blobs = Duck_db.blob_v2_all state.duck in
+        Duck_db.blob_ref_v2_all state.duck
+        |> List.filter pred
+        |> List.filter_map (fun (r : Duck_db.blob_ref_v2_row) ->
+               match
+                 List.find_opt
+                   (fun (b : Duck_db.blob_v2_row) ->
+                     b.bv2_id = r.br2_blob_id)
+                   blobs
+               with
+               | Some b -> Some b.bv2_hash
+               | None -> None))
+
+(* release_refs_sql mirror: drop refs matching [pred], then
+   blob rows they named that no ref and no session_asset row
+   still names.  Caller holds the duck lock; asset rows for
+   the scope must already be deleted (script order). *)
+let duck_release_refs duck pred =
+  let released =
+    Duck_db.blob_ref_v2_all duck |> List.filter pred
+    |> List.map (fun (r : Duck_db.blob_ref_v2_row) -> r.br2_blob_id)
+  in
+  List.iter
+    (fun (r : Duck_db.blob_ref_v2_row) ->
+      if pred r then
+        ignore
+          (Duck_db.blob_ref_v2_delete duck r.br2_session_id
+             r.br2_message_id r.br2_blob_id))
+    (Duck_db.blob_ref_v2_all duck);
+  let refs_left = Duck_db.blob_ref_v2_all duck in
+  let assets = Duck_db.session_asset_all duck in
+  List.iter
+    (fun blob_id ->
+      if
+        (not
+           (List.exists
+              (fun (r : Duck_db.blob_ref_v2_row) ->
+                r.br2_blob_id = blob_id)
+              refs_left))
+        && not
+             (List.exists
+                (fun (a : Duck_db.session_asset_row) ->
+                  a.sa_blob_id = Some blob_id)
+                assets)
+      then ignore (Duck_db.blob_v2_delete duck blob_id))
+    released
+
+(* blob_refs_sql mirror for one stored message. *)
+let duck_blob_refs (store : t) duck session_id seq stored blobs =
+  let now = now_ms () in
+  Session_blob.refs_of stored
+  |> List.fold_left
+       (fun acc (hash, mime, name) ->
+         Result.bind acc (fun () ->
+             let size =
+               match
+                 List.find_opt
+                   (fun (b : Session_blob.blob) -> b.hash = hash)
+                   blobs
+               with
+               | Some blob -> String.length blob.bytes
+               | None ->
+                   let path =
+                     Filename.concat (blob_dir_of store) hash
+                   in
+                   (try (Unix.stat path).Unix.st_size with _ -> 0)
+             in
+             let existing =
+               Duck_db.blob_v2_all duck
+               |> List.filter
+                    (fun (b : Duck_db.blob_v2_row) ->
+                      b.bv2_session_id = Some session_id
+                      && b.bv2_hash = hash)
+               |> List.sort
+                    (fun (a : Duck_db.blob_v2_row) b ->
+                      match Int64.compare a.bv2_created b.bv2_created with
+                      | 0 -> String.compare a.bv2_id b.bv2_id
+                      | n -> n)
+             in
+             let referenced =
+               List.filter
+                 (fun (b : Duck_db.blob_v2_row) ->
+                   Duck_db.blob_ref_v2_exists_blob duck b.bv2_id)
+                 existing
+             in
+             let blob_id_result =
+               match referenced with
+               | b :: _ -> Ok b.Duck_db.bv2_id
+               | [] -> (
+                   match existing with
+                   | b :: _ -> Ok b.Duck_db.bv2_id
+                   | [] ->
+                       let id =
+                         "blob_" ^ Message.Identifier.descending ()
+                       in
+                       Result.map
+                         (fun () -> id)
+                         (Duck_db.blob_v2_insert duck
+                            { Duck_db.bv2_id = id;
+                              bv2_session_id = Some session_id;
+                              bv2_hash = hash; bv2_mime = mime;
+                              bv2_bytes = Int64.of_int size;
+                              bv2_name = name; bv2_width = None;
+                              bv2_height = None;
+                              bv2_duration_ms = None;
+                              bv2_metadata = None; bv2_created = now;
+                              bv2_updated = now }))
+             in
+             Result.bind blob_id_result (fun blob_id ->
+                 Duck_db.blob_ref_v2_put duck
+                   { Duck_db.br2_session_id = session_id;
+                     br2_message_id = Message.id stored;
+                     br2_blob_id = blob_id;
+                     br2_seq = Int64.of_int seq })))
+       (Ok ())
+
+(* asset_rows_sql mirror, split so the (potentially slow) file
+   checks run outside the duck lock: [duck_asset_prepare]
+   resolves directory/workspace, drafts, file presence and the
+   preserved unchecked row; [duck_asset_rows] then builds rows
+   against the locked duck state (blob lookup after
+   duck_blob_refs, same order as the sqlite script). *)
+type duck_asset_prepared = {
+  dap_environment_id : string;
+  dap_items :
+    (Session_asset.draft
+     * (string * int) option option
+     * Duck_db.session_asset_row option)
+    list;
+}
+
+let duck_session_location (store : t) session_id =
+  duck_with store (fun state ->
+      if state.broken <> None then (Sys.getcwd (), None)
+      else
+        match Duck_db.session_v2_get state.duck session_id with
+        | Some cells -> (
+            let text i =
+              match List.nth_opt cells i with
+              | Some (Duck_db.Text v) -> Some v
+              | _ -> None
+            in
+            match text 7 with
+            | Some directory -> (directory, text 2)
+            | None -> (Sys.getcwd (), None))
+        | None -> (Sys.getcwd (), None))
+
+let duck_asset_prepare (store : t) session_id message =
+  let directory, workspace_id = duck_session_location store session_id in
+  let environment_id = Option.value workspace_id ~default:"local" in
+  let local = workspace_id = None in
+  let drafts =
+    Session_asset.extract ?home:(Sys.getenv_opt "HOME") message directory
+  in
+  let preserved_ids =
+    List.map
+      (fun (draft : Session_asset.draft) ->
+        Message.id message ^ ":" ^ draft.slot)
+      drafts
+  in
+  let preserved =
+    duck_with store (fun state ->
+        if state.broken <> None then []
+        else
+          Duck_db.session_asset_all state.duck
+          |> List.filter
+               (fun (r : Duck_db.session_asset_row) ->
+                 List.mem r.sa_id preserved_ids && r.sa_path <> None))
+  in
+  let items =
+    List.map
+      (fun (draft : Session_asset.draft) ->
+        let file =
+          match draft.candidates with
+          | None -> Some None
+          | Some candidates ->
+              if not local then None
+              else
+                match find_asset_file candidates with
+                | Asset_found found -> Some (Some found)
+                | Asset_absent -> Some None
+                | Asset_unchecked -> None
+        in
+        let preserved_row =
+          match file with
+          | Some _ -> None
+          | None ->
+              List.find_opt
+                (fun (r : Duck_db.session_asset_row) ->
+                  r.sa_id = Message.id message ^ ":" ^ draft.slot)
+                preserved
+        in
+        (draft, file, preserved_row))
+      drafts
+  in
+  { dap_environment_id = environment_id; dap_items = items }
+
+let duck_asset_rows duck session_id seq message prepared =
+  let keys = Hashtbl.create 8 in
+  let blob_for hash =
+    Duck_db.blob_v2_all duck
+    |> List.filter
+         (fun (b : Duck_db.blob_v2_row) ->
+           b.bv2_session_id = Some session_id && b.bv2_hash = hash)
+    |> List.sort
+         (fun (a : Duck_db.blob_v2_row) b ->
+           match Int64.compare a.bv2_created b.bv2_created with
+           | 0 -> String.compare a.bv2_id b.bv2_id
+           | n -> n)
+    |> function
+    | b :: _ -> Some b
+    | [] -> None
+  in
+  prepared.dap_items
+  |> List.filter_map (fun (draft, file, preserved) ->
+         match (file, preserved) with
+         | None, Some preserved -> Some preserved
+         | None, None when draft.Session_asset.hash = None -> None
+         | _ ->
+             let file = Option.value file ~default:None in
+             let key =
+               match (file, draft.hash) with
+               | Some (path, _), _ ->
+                   Some
+                     ("file:" ^ prepared.dap_environment_id ^ ":" ^ path)
+               | None, Some hash -> Some ("sha256:" ^ hash)
+               | None, None -> None
+             in
+             (match key with
+              | None -> None
+              | Some key when Hashtbl.mem keys key -> None
+              | Some key ->
+                  Hashtbl.add keys key ();
+                  let name =
+                    match draft.name with
+                    | Some name when draft.source = "tool" ->
+                        Some (asset_basename name)
+                    | Some _ as name -> name
+                    | None ->
+                        Option.map
+                          (fun (path, _) -> asset_basename path)
+                          file
+                  in
+                  let blob =
+                    Option.bind draft.hash blob_for
+                  in
+                  let bytes =
+                    match blob with
+                    | Some b -> Some b.Duck_db.bv2_bytes
+                    | None -> (
+                        match draft.bytes with
+                        | Some bytes -> Some (Int64.of_int bytes)
+                        | None ->
+                            Option.map
+                              (fun (_, size) -> Int64.of_int size)
+                              file)
+                  in
+                  Some
+                    { Duck_db.sa_id =
+                        Message.id message ^ ":" ^ draft.slot;
+                      sa_session_id = session_id;
+                      sa_message_id = Message.id message;
+                      sa_seq = Int64.of_int seq;
+                      sa_position = Int64.of_int draft.position;
+                      sa_call_id = draft.call_id;
+                      sa_source = draft.source; sa_type = draft.type_;
+                      sa_mime = draft.mime; sa_name = name;
+                      sa_key = key;
+                      sa_blob_id =
+                        Option.map (fun b -> b.Duck_db.bv2_id) blob;
+                      sa_path = Option.map fst file;
+                      sa_environment_id =
+                        (match file with
+                         | Some _ -> Some prepared.dap_environment_id
+                         | None -> None);
+                      sa_bytes = bytes;
+                      sa_width =
+                        Option.bind blob (fun b -> b.bv2_width);
+                      sa_height =
+                        Option.bind blob (fun b -> b.bv2_height);
+                      sa_duration_ms =
+                        Option.bind blob (fun b -> b.bv2_duration_ms);
+                      sa_text = draft.text;
+                      sa_created = Message.time_created message;
+                      sa_updated = Message.time_created message }))
+
+(* One locked maintenance pass for a stored message: blob refs
+   then asset rows (sqlite script order), persisted once. *)
+let duck_message_indexes (store : t) session_id seq stored blobs
+    prepared =
+  duck_with store (fun state ->
+      if state.broken <> None then Error (Invalid "duck backend broken")
+      else
+        match duck_blob_refs store state.duck session_id seq stored blobs with
+        | Error msg -> Error (Invalid msg)
+        | Ok () -> (
+            let rows =
+              duck_asset_rows state.duck session_id seq stored prepared
+            in
+            match
+              List.fold_left
+                (fun acc row ->
+                  Result.bind acc (fun () ->
+                      Duck_db.session_asset_put state.duck row))
+                (Ok ()) rows
+            with
+            | Ok () ->
+                Duck_backend.persist "session_asset" state;
+                Ok ()
+            | Error msg -> Error (Invalid msg)))
+
 let append_message store session_id message =
   if not (Duck_backend.enabled ()) then
     append_message_sqlite store session_id message
@@ -2416,15 +3031,13 @@ let append_message store session_id message =
               | Error msg -> Error (Invalid msg))
       in
       let* seq = allocated in
-      let script =
-        "BEGIN IMMEDIATE;\n"
-        ^ blob_refs_sql store session_id seq stored blobs
-        ^ "\n" ^ asset_rows_sql store session_id seq stored
-        ^ "\nUPDATE session_v2 SET time_updated = "
-        ^ sql_int64 (now_ms ())
-        ^ " WHERE id = " ^ sql_text session_id ^ ";\nCOMMIT;"
+      (* phase 19: blob_ref/asset indexes on duck rows, not the
+         sqlite scripts; session_v2 touch already ran in the
+         allocation lock above *)
+      let prepared = duck_asset_prepare store session_id stored in
+      let* () =
+        duck_message_indexes store session_id seq stored blobs prepared
       in
-      let* _ = exec store script in
       (match Hashtbl.find_opt store.saved_messages session_id with
        | Some cache ->
            Hashtbl.replace cache (Message.id message) (message, seq)
@@ -2553,7 +3166,7 @@ let asset_follow_watermarks : (string * string, int * int) Hashtbl.t =
 let asset_follow_watermark store session_id =
   Hashtbl.find_opt asset_follow_watermarks ((store : t).path, session_id)
 
-let session_unchecked_message_ids store session_id =
+let session_unchecked_message_ids_sqlite store session_id =
   let directory, workspace_id =
     match
       query_one store [ "directory"; "workspace_id" ]
@@ -2601,7 +3214,7 @@ let session_unchecked_message_ids store session_id =
           | _ -> None)
         rows
 
-let catch_up_session_assets store session_id =
+let catch_up_session_assets_sqlite store session_id =
   let before = all_session_assets store session_id in
   let total_count =
     match
@@ -2657,7 +3270,7 @@ let catch_up_session_assets store session_id =
   let follow_from, message_rows =
     if
       message_rows = [] && follow_from <> None
-      && session_unchecked_message_ids store session_id <> []
+      && session_unchecked_message_ids_sqlite store session_id <> []
     then
       ( None,
         match
@@ -2756,6 +3369,218 @@ let catch_up_session_assets store session_id =
               (fun row -> not (List.mem row.asset_id after_ids))
               before;
         }
+
+(* catch_up / unchecked on duck rows (phase 19): same watermark
+   logic, message rows and asset rows from the duck file. *)
+let duck_decoded_messages (store : t) session_id =
+  let rows =
+    duck_with store (fun state ->
+        if state.broken <> None then []
+        else
+          let parts_by_message = Hashtbl.create 64 in
+          Duck_db.session_part_list_session state.duck session_id
+          |> List.iter (fun part ->
+                 let cur =
+                   Option.value
+                     (Hashtbl.find_opt parts_by_message
+                        part.Duck_db.sp_message_id)
+                     ~default:[]
+                 in
+                 Hashtbl.replace parts_by_message part.sp_message_id
+                   (part.sp_data :: cur));
+          Duck_db.session_message_list state.duck session_id
+            ~desc:false ()
+          |> List.map (fun row ->
+                 ( row,
+                   List.rev
+                     (Option.value
+                        (Hashtbl.find_opt parts_by_message
+                           row.Duck_db.sm_id)
+                        ~default:[]) )))
+  in
+  List.map
+    (fun (row, parts_data) ->
+      (row, decode_message_cells parts_data (duck_row_cells row)))
+    rows
+
+let session_unchecked_message_ids store session_id =
+  if not (Duck_backend.enabled ()) then
+    session_unchecked_message_ids_sqlite store session_id
+  else
+    let directory, workspace_id = duck_session_location store session_id in
+    let local = workspace_id = None in
+    let home = Sys.getenv_opt "HOME" in
+    duck_decoded_messages store session_id
+    |> List.filter_map (fun (row, decoded) ->
+           match decoded with
+           | Error _ -> None
+           | Ok message ->
+               let drafts =
+                 Session_asset.extract ?home message directory
+               in
+               let pending_home =
+                 Message.type_name message = "assistant" && home = None
+               in
+               let unchecked =
+                 pending_home
+                 || List.exists
+                      (fun (draft : Session_asset.draft) ->
+                        match draft.candidates with
+                        | None -> false
+                        | Some candidates ->
+                            if not local then true
+                            else
+                              find_asset_file candidates
+                              = Asset_unchecked)
+                      drafts
+               in
+               if unchecked then Some row.Duck_db.sm_id else None)
+
+let catch_up_session_assets store session_id =
+  if not (Duck_backend.enabled ()) then
+    catch_up_session_assets_sqlite store session_id
+  else
+    let before = all_session_assets store session_id in
+    let decoded = duck_decoded_messages store session_id in
+    let total_count = List.length decoded in
+    let asset_max_seq =
+      List.fold_left
+        (fun acc row -> max acc row.asset_seq)
+        (-1) before
+      |> fun n -> if n < 0 then None else Some n
+    in
+    let message_max_seq =
+      List.fold_left
+        (fun acc (row, _) -> max acc row.Duck_db.sm_seq)
+        (-1) decoded
+      |> fun n -> if n < 0 then None else Some n
+    in
+    let follow_from =
+      match asset_follow_watermark store session_id with
+      | Some (max_seq, count)
+        when count <= total_count
+             && (match (asset_max_seq, message_max_seq) with
+                 | Some asset_max, Some message_max ->
+                     asset_max <= message_max
+                 | _ -> true) ->
+          Some max_seq
+      | _ -> None
+    in
+    let select follow_from =
+      List.filter
+        (fun (row, _) ->
+          match follow_from with
+          | Some max_seq -> row.Duck_db.sm_seq > max_seq
+          | None -> true)
+        decoded
+    in
+    let follow_from, selected =
+      let selected = select follow_from in
+      if
+        selected = [] && follow_from <> None
+        && session_unchecked_message_ids store session_id <> []
+      then (None, select None)
+      else (follow_from, selected)
+    in
+    let undecodable =
+      List.exists (fun (_, decoded) -> Result.is_error decoded) selected
+    in
+    if selected = [] && follow_from <> None then begin
+      (match asset_follow_watermark store session_id with
+       | Some (max_seq, _) ->
+           Hashtbl.replace asset_follow_watermarks
+             ((store : t).path, session_id) (max_seq, total_count)
+       | None -> ());
+      Ok { added = []; updated = []; removed = [] }
+    end
+    else if selected = [] || undecodable then
+      Ok { added = []; updated = []; removed = [] }
+    else
+      let prepared =
+        List.filter_map
+          (fun (row, decoded) ->
+            match decoded with
+            | Ok message ->
+                Some
+                  ( row.Duck_db.sm_seq, message,
+                    duck_asset_prepare store session_id message )
+            | Error _ -> None)
+          selected
+      in
+      let written =
+        duck_with store (fun state ->
+            if state.broken <> None then
+              Error (Invalid "duck backend broken")
+            else begin
+              (match follow_from with
+               | Some max_seq ->
+                   List.iter
+                     (fun (r : Duck_db.session_asset_row) ->
+                       if
+                         r.sa_session_id = session_id
+                         && r.sa_seq > Int64.of_int max_seq
+                       then
+                         ignore
+                           (Duck_db.session_asset_delete state.duck
+                              r.sa_id))
+                     (Duck_db.session_asset_all state.duck)
+               | None ->
+                   ignore
+                     (Duck_db.session_asset_delete_session state.duck
+                        session_id));
+              match
+                List.fold_left
+                  (fun acc (seq, message, prepared) ->
+                    Result.bind acc (fun () ->
+                        List.fold_left
+                          (fun acc row ->
+                            Result.bind acc (fun () ->
+                                Duck_db.session_asset_put state.duck
+                                  row))
+                          (Ok ())
+                          (duck_asset_rows state.duck session_id seq
+                             message prepared)))
+                  (Ok ()) prepared
+              with
+              | Ok () ->
+                  Duck_backend.persist "session_asset" state;
+                  Ok ()
+              | Error msg -> Error (Invalid msg)
+            end)
+      in
+      match written with
+      | Error _ as error -> error
+      | Ok () ->
+          let max_seq =
+            List.fold_left
+              (fun acc (row, _) -> max acc row.Duck_db.sm_seq)
+              (Option.value follow_from ~default:0)
+              selected
+          in
+          Hashtbl.replace asset_follow_watermarks
+            ((store : t).path, session_id) (max_seq, total_count);
+          let after = all_session_assets store session_id in
+          let before_by_id =
+            List.map (fun row -> (row.asset_id, row)) before
+          in
+          let after_ids = List.map (fun row -> row.asset_id) after in
+          Ok
+            { added =
+                List.filter
+                  (fun row ->
+                    not (List.mem_assoc row.asset_id before_by_id))
+                  after;
+              updated =
+                List.filter
+                  (fun row ->
+                    match List.assoc_opt row.asset_id before_by_id with
+                    | Some old -> not (asset_row_equal old row)
+                    | None -> false)
+                  after;
+              removed =
+                List.filter
+                  (fun row -> not (List.mem row.asset_id after_ids))
+                  before }
 
 let messages_sqlite store session_id ?(order = Session_store.Desc) ?limit ?type_ () =
   let* present = exists store "session_v2" session_id in
@@ -2940,8 +3765,9 @@ let update_message store session_id message =
     | Some row ->
         let* stored, blobs = externalize_for_store store message in
         let old_hashes =
-          referenced_hashes store
-            ("r.message_id = " ^ sql_text (Message.id message))
+          duck_referenced_hashes store
+            (fun (r : Duck_db.blob_ref_v2_row) ->
+              r.br2_message_id = Message.id message)
         in
         let now = now_ms () in
         let data, parts = message_data_sql stored in
@@ -2988,18 +3814,41 @@ let update_message store session_id message =
                 | Error msg -> Error (Invalid msg))
         in
         let* _changed = updated in
-        let script =
-          "BEGIN IMMEDIATE;\nDELETE FROM session_asset WHERE message_id = "
-          ^ sql_text (Message.id message) ^ ";\n"
-          ^ release_refs_sql
-              ("message_id = " ^ sql_text (Message.id message))
-          ^ "\n"
-          ^ blob_refs_sql store session_id row.sm_seq stored blobs
-          ^ "\n"
-          ^ asset_rows_sql store session_id row.sm_seq stored
-          ^ "\nCOMMIT;"
+        let prepared = duck_asset_prepare store session_id stored in
+        let* () =
+          duck_with store (fun state ->
+              if state.broken <> None then
+                Error (Invalid "duck backend broken")
+              else begin
+                ignore
+                  (Duck_db.session_asset_delete_message state.duck
+                     (Message.id message));
+                duck_release_refs state.duck
+                  (fun (r : Duck_db.blob_ref_v2_row) ->
+                    r.br2_message_id = Message.id message);
+                match
+                  duck_blob_refs store state.duck session_id row.sm_seq
+                    stored blobs
+                with
+                | Error msg -> Error (Invalid msg)
+                | Ok () -> (
+                    let rows =
+                      duck_asset_rows state.duck session_id row.sm_seq
+                        stored prepared
+                    in
+                    match
+                      List.fold_left
+                        (fun acc r ->
+                          Result.bind acc (fun () ->
+                              Duck_db.session_asset_put state.duck r))
+                        (Ok ()) rows
+                    with
+                    | Ok () ->
+                        Duck_backend.persist "session_asset" state;
+                        Ok ()
+                    | Error msg -> Error (Invalid msg))
+              end)
         in
-        let* _ = exec store script in
         release_blob_files store old_hashes;
         Ok true
 
@@ -3015,7 +3864,9 @@ let delete_message store message_id =
     | None -> Ok false
     | Some _ ->
         let hashes =
-          referenced_hashes store ("r.message_id = " ^ sql_text message_id)
+          duck_referenced_hashes store
+            (fun (r : Duck_db.blob_ref_v2_row) ->
+              r.br2_message_id = message_id)
         in
         let deleted =
           duck_with store (fun state ->
@@ -3033,13 +3884,16 @@ let delete_message store message_id =
                 | Error msg -> Error (Invalid msg))
         in
         let* _changed = deleted in
-        let* _ =
-          exec store
-            ("BEGIN IMMEDIATE;\nDELETE FROM session_asset WHERE message_id = "
-            ^ sql_text message_id ^ ";\n"
-            ^ release_refs_sql ("message_id = " ^ sql_text message_id)
-            ^ "\nCOMMIT;")
-        in
+        duck_with store (fun state ->
+            if state.broken = None then begin
+              ignore
+                (Duck_db.session_asset_delete_message state.duck
+                   message_id);
+              duck_release_refs state.duck
+                (fun (r : Duck_db.blob_ref_v2_row) ->
+                  r.br2_message_id = message_id);
+              Duck_backend.persist "session_asset" state
+            end);
         release_blob_files store hashes;
         Ok true
 
@@ -3304,22 +4158,51 @@ let save_session store ?location (session : Session.t) =
     in
     let* () = written in
     let old_hashes =
-      referenced_hashes store ("r.session_id = " ^ sql_text session_id)
+      duck_referenced_hashes store
+        (fun (r : Duck_db.blob_ref_v2_row) ->
+          r.br2_session_id = session_id)
     in
-    let script =
-      "BEGIN IMMEDIATE;\nDELETE FROM session_asset WHERE session_id = "
-      ^ sql_text session_id ^ ";\n"
-      ^ release_refs_sql ("session_id = " ^ sql_text session_id)
-      ^ "\n"
-      ^ String.concat "\n"
-          (List.map
-             (fun (seq, stored, blobs) ->
-               blob_refs_sql store session_id seq stored blobs
-               ^ "\n" ^ asset_rows_sql store session_id seq stored)
-             indexed)
-      ^ "\nCOMMIT;"
+    let prepared =
+      List.map
+        (fun (seq, stored, blobs) ->
+          (seq, stored, blobs, duck_asset_prepare store session_id stored))
+        indexed
     in
-    let* _ = exec store script in
+    let* () =
+      duck_with store (fun state ->
+          if state.broken <> None then
+            Error (Invalid "duck backend broken")
+          else begin
+            ignore
+              (Duck_db.session_asset_delete_session state.duck
+                 session_id);
+            duck_release_refs state.duck
+              (fun (r : Duck_db.blob_ref_v2_row) ->
+                r.br2_session_id = session_id);
+            match
+              List.fold_left
+                (fun acc (seq, stored, blobs, prepared) ->
+                  Result.bind acc (fun () ->
+                      Result.bind
+                        (duck_blob_refs store state.duck session_id seq
+                           stored blobs)
+                        (fun () ->
+                          List.fold_left
+                            (fun acc row ->
+                              Result.bind acc (fun () ->
+                                  Duck_db.session_asset_put
+                                    state.duck row))
+                            (Ok ())
+                            (duck_asset_rows state.duck session_id seq
+                               stored prepared))))
+                (Ok ()) prepared
+            with
+            | Ok () ->
+                Duck_backend.persist "session_asset" state;
+                Ok ()
+            | Error msg -> Error (Invalid msg)
+          end)
+    in
     let cache = Hashtbl.create 64 in
     List.iteri
       (fun seq message ->
@@ -3587,6 +4470,78 @@ let list_sessions store ?(order = Session_store.Desc)
         Ok (session :: rest))
       (take limit sorted) (Ok [])
 
+(* session_v2 column updates / location rows for session_deep
+   (phase 19): persist_location/revert/fork and attach_db read
+   session_v2 directly through sqlite, missing duck rows.
+   Column names are whitelisted against session_columns. *)
+let session_v2_update_columns (store : t) session_id updates =
+  let valid =
+    List.for_all
+      (fun (name, _) -> List.mem name session_columns)
+      updates
+  in
+  if not valid then Error (Invalid "unknown session_v2 column")
+  else if Duck_backend.enabled () then
+    duck_with_v2 store (fun state ->
+        if state.broken <> None then
+          Error (Invalid "session_v2 duck backend broken")
+        else
+          match Duck_db.session_v2_get state.duck session_id with
+          | None -> Ok false
+          | Some cells ->
+              let cells' =
+                List.mapi
+                  (fun i cell ->
+                    let name = List.nth session_columns i in
+                    match List.assoc_opt name updates with
+                    | None -> cell
+                    | Some None -> Duck_db.Null
+                    | Some (Some value) -> Duck_db.Text value)
+                  cells
+              in
+              match Duck_db.session_v2_upsert state.duck cells' with
+              | Ok () ->
+                  Duck_backend.persist "session_v2" state;
+                  Ok true
+              | Error msg -> Error (Invalid msg))
+  else
+    let sets =
+      updates
+      |> List.map (fun (name, value) ->
+             name ^ " = " ^ sql_text_opt value)
+      |> String.concat ", "
+    in
+    match
+      exec store
+        ("UPDATE session_v2 SET " ^ sets ^ " WHERE id = "
+        ^ sql_text session_id ^ ";")
+    with
+    | Ok _ -> Ok true
+    | Error _ as e -> e
+
+(* (id, project_id, directory, workspace_id, path,
+   fork_session_id, fork_boundary, revert) for every session. *)
+let session_v2_location_rows (store : t) =
+  if Duck_backend.enabled () then
+    duck_with_v2 store (fun state ->
+        if state.broken <> None then []
+        else
+          Duck_db.session_v2_all state.duck
+          |> List.map (fun cells ->
+                 let row = cells_to_row cells in
+                 List.map
+                   (fun i -> List.nth_opt row i |> Option.join)
+                   [ 0; 1; 7; 2; 8; 4; 5; 23 ]))
+  else
+    match
+      query store
+        [ "id"; "project_id"; "directory"; "workspace_id"; "path";
+          "fork_session_id"; "fork_boundary"; "revert" ]
+        "FROM session_v2"
+    with
+    | Ok rows -> rows
+    | Error _ -> []
+
 let children store session_id =
   list_sessions store ~parent:(Session_store.Parent session_id)
     ~limit:max_int ()
@@ -3738,42 +4693,72 @@ let remove_session store session_id =
         if kids = [] then acc else descendants kids (acc @ kids)
       in
       let descendant_ids = descendants [ session_id ] [] in
-      (* sqlite side: asset/blob/codemode cleanup + duck messages;
-         its session_v2 DELETE is a no-op for duck-only rows. *)
-      let* () = remove_session_sqlite store session_id in
+      let ids = session_id :: descendant_ids in
+      (* phase 19: full duck cleanup, no sqlite script.  FK
+         CASCADEs are not enforced on duck, so every referencing
+         table's rows go explicitly (same set remove_session_
+         sqlite + its duck block covered, plus blob refs and
+         instruction/inbox for descendants). *)
+      let hashes =
+        duck_referenced_hashes store
+          (fun (r : Duck_db.blob_ref_v2_row) ->
+            List.mem r.br2_session_id ids)
+      in
       duck_with_v2 store (fun state ->
           if state.broken = None then begin
             List.iter
               (fun id ->
+                ignore
+                  (Duck_db.session_asset_delete_session state.duck
+                     id);
+                duck_release_refs state.duck
+                  (fun (r : Duck_db.blob_ref_v2_row) ->
+                    r.br2_session_id = id);
                 ignore (Duck_db.session_v2_delete state.duck id);
                 ignore
                   (Duck_db.session_message_delete_session state.duck id);
                 ignore
                   (Duck_db.session_part_delete_session state.duck
                      id);
-                ignore (Duck_db.job_delete_session state.duck id);
                 ignore
-                  (Duck_db.session_asset_delete_session state.duck
-                     id);
-                (* codemode_repl FK CASCADE not enforced on
-                   duck (phase 16); delete rows explicitly,
-                   GC unreferenced blobs after the loop. *)
+                  (Duck_db.instruction_entry_delete_session
+                     state.duck id);
+                ignore
+                  (Duck_db.instruction_state_delete_session
+                     state.duck id);
+                ignore
+                  (Duck_db.session_inbox_delete_session state.duck id);
+                ignore (Duck_db.job_delete_session state.duck id);
                 ignore
                   (Duck_db.codemode_repl_session_delete state.duck
                      id);
                 ignore
                   (Duck_db.codemode_repl_blob_ref_delete_session
-                     state.duck id))
-              (session_id :: descendant_ids);
+                     state.duck id);
+                ignore (Duck_db.blob_ref_delete_session state.duck id))
+              ids;
+            ignore
+              (Duck_db.codemode_repl_blob_delete_unreferenced
+                 state.duck);
             Duck_backend.persist "session_v2" state
           end);
+      List.iter (fun id -> Hashtbl.remove store.saved_messages id) ids;
+      List.iter !repl_release_hook ids;
+      release_blob_files store hashes;
       Ok ()
 
 let delete_session = remove_session
 
 (* --- credential ----------------------------------------------------------- *)
 (* credential.ts service semantics over the credential table. Rows with
-   a NULL integration_id are legacy rows the original skips on read. *)
+   a NULL integration_id are legacy rows the original skips on read.
+   Duck-db phase 19: with [--db duck] rows live in the shared duck
+   file (33/33 tables); the multi-row active switch runs inside one
+   Duck_backend lock + atomic persist, mirroring the sqlite
+   BEGIN IMMEDIATE scripts.  The value cell is bounded by the 1MiB
+   duck cell bound: an over-bound create/update errors honestly
+   before any row changes, never truncates a token.  Default
+   sqlite SQL below is unchanged. *)
 
 let credential_columns =
   [ "id"; "integration_id"; "label"; "value"; "active"; "time_created" ]
@@ -3795,7 +4780,7 @@ let credential_of_row = function
   | [ _; None; _; _; _; _ ] -> Ok None
   | _ -> Error (Decode_error "bad credential row")
 
-let credential_rows store where =
+let credential_rows_sqlite store where =
   let* rows =
     query store credential_columns
       ("FROM credential" ^ where
@@ -3808,12 +4793,12 @@ let credential_rows store where =
       Ok (match entry with Some entry -> entry :: rest | None -> rest))
     rows (Ok [])
 
-let credential_all store = credential_rows store ""
+let credential_all_sqlite store = credential_rows_sqlite store ""
 
-let credential_list store integration_id =
-  credential_rows store (" WHERE integration_id = " ^ sql_text integration_id)
+let credential_list_sqlite store integration_id =
+  credential_rows_sqlite store (" WHERE integration_id = " ^ sql_text integration_id)
 
-let credential_get store id =
+let credential_get_sqlite store id =
   let* row =
     query_one store credential_columns
       ("FROM credential WHERE id = " ^ sql_text id)
@@ -3822,7 +4807,7 @@ let credential_get store id =
 
 (* currentActive: active desc, time_created desc, id desc. A legacy
    row with NULL active can still be the selection. *)
-let credential_active store integration_id =
+let credential_active_sqlite store integration_id =
   let* row =
     query_one store credential_columns
       ("FROM credential WHERE integration_id = " ^ sql_text integration_id
@@ -3830,12 +4815,12 @@ let credential_active store integration_id =
   in
   match row with None -> Ok None | Some row -> credential_of_row row
 
-let credential_create store ?id ?label ?activate ~integration_id value =
+let credential_create_sqlite store ?id ?label ?activate ~integration_id value =
   let id = Option.value id ~default:(Credential.create_id ()) in
   let* present = exists store "credential" id in
   if present then Error (Invalid ("credential already exists: " ^ id))
   else
-    let* current = credential_active store integration_id in
+    let* current = credential_active_sqlite store integration_id in
     let activate =
       match activate with
       | Some false -> Option.is_none current
@@ -3882,12 +4867,12 @@ let credential_create store ?id ?label ?activate ~integration_id value =
     let* _ = exec store script in
     Ok entry
 
-let credential_activate store id =
-  let* entry = credential_get store id in
+let credential_activate_sqlite store id =
+  let* entry = credential_get_sqlite store id in
   match entry with
   | None -> Ok false
   | Some entry ->
-      let* current = credential_active store entry.Credential.integration_id in
+      let* current = credential_active_sqlite store entry.Credential.integration_id in
       (match current with
        | Some current when current.Credential.id = id -> Ok true
        | _ ->
@@ -3901,8 +4886,8 @@ let credential_activate store id =
            let* _ = exec store script in
            Ok true)
 
-let credential_update store id ?label ?value () =
-  let* entry = credential_get store id in
+let credential_update_sqlite store id ?label ?value () =
+  let* entry = credential_get_sqlite store id in
   match entry with
   | None -> Ok false
   | Some entry ->
@@ -3927,8 +4912,8 @@ let credential_update store id ?label ?value () =
         in
         Ok true
 
-let credential_remove store id =
-  let* entry = credential_get store id in
+let credential_remove_sqlite store id =
+  let* entry = credential_get_sqlite store id in
   match entry with
   | None ->
       (* Original remove still deletes a legacy NULL-integration row. *)
@@ -3941,7 +4926,7 @@ let credential_remove store id =
         in
         Ok true
   | Some entry ->
-      let* current = credential_active store entry.Credential.integration_id in
+      let* current = credential_active_sqlite store entry.Credential.integration_id in
       let was_active =
         match current with
         | Some current -> current.Credential.id = id
@@ -3971,6 +4956,331 @@ let credential_remove store id =
              let* _ = exec store script in
              Ok true
          | _ -> Ok true)
+
+(* credential duck dispatch (phase 19).  Sort orders mirror the
+   sqlite ORDER BYs, including NULL active sorting smallest. *)
+
+let credential_with_duck (store : t) f =
+  Duck_backend.with_duck "credential" store.path store.duck_token f
+
+let credential_entry_of_duck (r : Duck_db.credential_row) =
+  match r.cr_integration_id with
+  | None -> Ok None
+  | Some integration_id -> (
+      match Credential.value_of_string r.cr_value with
+      | Ok value ->
+          Ok
+            (Some
+               { Credential.id = r.cr_id; integration_id;
+                 label = r.cr_label;
+                 active = (r.cr_active = Some 1L); value })
+      | Error message -> Error (Decode_error message))
+
+let credential_active_key (r : Duck_db.credential_row) =
+  match r.cr_active with None -> -1L | Some n -> n
+
+let credential_rows_duck rows =
+  let sorted =
+    List.sort
+      (fun (a : Duck_db.credential_row) b ->
+        match
+          Int64.compare (credential_active_key a)
+            (credential_active_key b)
+        with
+        | 0 -> (
+            match Int64.compare a.cr_created b.cr_created with
+            | 0 -> String.compare a.cr_id b.cr_id
+            | n -> n)
+        | n -> n)
+      rows
+  in
+  List.fold_right
+    (fun row acc ->
+      let* rest = acc in
+      let* entry = credential_entry_of_duck row in
+      Ok (match entry with Some e -> e :: rest | None -> rest))
+    sorted (Ok [])
+
+let credential_active_duck_row rows integration_id =
+  rows
+  |> List.filter
+       (fun (r : Duck_db.credential_row) ->
+         r.cr_integration_id = Some integration_id)
+  |> List.sort (fun (a : Duck_db.credential_row) b ->
+         match Int64.compare (credential_active_key b)
+                 (credential_active_key a) with
+         | 0 -> (
+             match Int64.compare b.cr_created a.cr_created with
+             | 0 -> String.compare b.cr_id a.cr_id
+             | n -> n)
+         | n -> n)
+  |> function
+  | row :: _ -> Some row
+  | [] -> None
+
+let credential_duck_read store f =
+  credential_with_duck store (fun state ->
+      if state.broken <> None then
+        Error (Sqlite_error "credential duck backend broken")
+      else f (Duck_db.credential_all state.duck))
+
+let credential_duck_write store f =
+  credential_with_duck store (fun state ->
+      if state.broken <> None then
+        Error (Sqlite_error "credential duck backend broken")
+      else
+        match f state.duck with
+        | Ok v ->
+            Duck_backend.persist "credential" state;
+            Ok v
+        | Error _ as e -> e)
+
+(* Validate a row's cells before any mutation in the same
+   locked section, so a rejected write leaves the in-memory
+   state (and the file) exactly as it was. *)
+let credential_check_row row =
+  match Duck_db.check_cells (Duck_db.credential_cells row) with
+  | Ok () -> Ok ()
+  | Error msg -> Error (Invalid msg)
+
+let credential_all store =
+  if Duck_backend.enabled () then
+    credential_duck_read store credential_rows_duck
+  else credential_all_sqlite store
+
+let credential_list store integration_id =
+  if Duck_backend.enabled () then
+    credential_duck_read store (fun rows ->
+        credential_rows_duck
+          (List.filter
+             (fun (r : Duck_db.credential_row) ->
+               r.cr_integration_id = Some integration_id)
+             rows))
+  else credential_list_sqlite store integration_id
+
+let credential_get store id =
+  if Duck_backend.enabled () then
+    credential_duck_read store (fun rows ->
+        match
+          List.find_opt
+            (fun (r : Duck_db.credential_row) -> r.cr_id = id)
+            rows
+        with
+        | None -> Ok None
+        | Some row -> credential_entry_of_duck row)
+  else credential_get_sqlite store id
+
+let credential_active store integration_id =
+  if Duck_backend.enabled () then
+    credential_duck_read store (fun rows ->
+        match credential_active_duck_row rows integration_id with
+        | None -> Ok None
+        | Some row -> credential_entry_of_duck row)
+  else credential_active_sqlite store integration_id
+
+let credential_create store ?id ?label ?activate ~integration_id value =
+  if not (Duck_backend.enabled ()) then
+    credential_create_sqlite store ?id ?label ?activate ~integration_id
+      value
+  else
+    let id = Option.value id ~default:(Credential.create_id ()) in
+    let now = now_ms () in
+    credential_duck_write store (fun duck ->
+        let rows = Duck_db.credential_all duck in
+        if
+          List.exists
+            (fun (r : Duck_db.credential_row) -> r.cr_id = id)
+            rows
+        then Error (Invalid ("credential already exists: " ^ id))
+        else
+          let current = credential_active_duck_row rows integration_id in
+          let activate =
+            match activate with
+            | Some false -> Option.is_none current
+            | _ -> true
+          in
+          let entry =
+            { Credential.id; integration_id;
+              label = Option.value label ~default:"default";
+              active = activate; value }
+          in
+          let row =
+            { Duck_db.cr_id = id;
+              cr_integration_id = Some integration_id;
+              cr_label = entry.Credential.label;
+              cr_value = Credential.value_to_string value;
+              cr_connector_id = None; cr_method_id = None;
+              cr_active = Some (if activate then 1L else 0L);
+              cr_created = now; cr_updated = now }
+          in
+          let* () = credential_check_row row in
+          let updates =
+            if activate then
+              List.filter_map
+                (fun (r : Duck_db.credential_row) ->
+                  if r.cr_integration_id = Some integration_id then
+                    Some { r with Duck_db.cr_active = Some 0L }
+                  else None)
+                rows
+            else
+              match current with
+              | Some cur when cur.cr_active <> Some 1L ->
+                  [ { cur with Duck_db.cr_active = Some 1L } ]
+              | _ -> []
+          in
+          let* () =
+            List.fold_left
+              (fun acc r ->
+                Result.bind acc (fun () ->
+                    match Duck_db.credential_put duck r with
+                    | Ok () -> Ok ()
+                    | Error msg -> Error (Invalid msg)))
+              (Ok ()) updates
+          in
+          match Duck_db.credential_put duck row with
+          | Ok () -> Ok entry
+          | Error msg -> Error (Invalid msg))
+
+let credential_activate store id =
+  if not (Duck_backend.enabled ()) then credential_activate_sqlite store id
+  else
+    credential_duck_write store (fun duck ->
+        let rows = Duck_db.credential_all duck in
+        match
+          List.find_opt
+            (fun (r : Duck_db.credential_row) -> r.cr_id = id)
+            rows
+        with
+        | None -> Ok false
+        | Some row -> (
+            match row.cr_integration_id with
+            | None -> Ok false
+            | Some integration_id -> (
+                match credential_active_duck_row rows integration_id with
+                | Some cur when cur.cr_id = id -> Ok true
+                | _ ->
+                    let updates =
+                      List.filter_map
+                        (fun (r : Duck_db.credential_row) ->
+                          if r.cr_integration_id = Some integration_id
+                          then
+                            Some
+                              { r with
+                                Duck_db.cr_active =
+                                  Some (if r.cr_id = id then 1L else 0L)
+                              }
+                          else None)
+                        rows
+                    in
+                    Result.map
+                      (fun () -> true)
+                      (List.fold_left
+                         (fun acc r ->
+                           Result.bind acc (fun () ->
+                               match Duck_db.credential_put duck r with
+                               | Ok () -> Ok ()
+                               | Error msg -> Error (Invalid msg)))
+                         (Ok ()) updates))))
+
+let credential_update store id ?label ?value () =
+  if not (Duck_backend.enabled ()) then
+    credential_update_sqlite store id ?label ?value ()
+  else
+    credential_duck_write store (fun duck ->
+        match Duck_db.credential_get duck id with
+        | None -> Ok false
+        | Some row ->
+            if row.cr_integration_id = None then Ok false
+            else if label = None && value = None then Ok true
+            else if label = Some row.cr_label && value = None then
+              Ok true
+            else
+              let row' =
+                { row with
+                  Duck_db.cr_label =
+                    Option.value label ~default:row.cr_label;
+                  cr_value =
+                    (match value with
+                     | Some v -> Credential.value_to_string v
+                     | None -> row.cr_value);
+                  cr_updated = now_ms () }
+              in
+              let* () = credential_check_row row' in
+              match Duck_db.credential_put duck row' with
+              | Ok () -> Ok true
+              | Error msg -> Error (Invalid msg))
+
+let credential_remove store id =
+  if not (Duck_backend.enabled ()) then credential_remove_sqlite store id
+  else
+    credential_duck_write store (fun duck ->
+        let rows = Duck_db.credential_all duck in
+        match
+          List.find_opt
+            (fun (r : Duck_db.credential_row) -> r.cr_id = id)
+            rows
+        with
+        | None -> Ok false
+        | Some row -> (
+            (* legacy NULL-integration rows delete too, as sqlite *)
+            let was_active =
+              match row.cr_integration_id with
+              | None -> false
+              | Some integration_id -> (
+                  match credential_active_duck_row rows integration_id with
+                  | Some cur -> cur.cr_id = id
+                  | None -> false)
+            in
+            match Duck_db.credential_delete duck id with
+            | Error msg -> Error (Invalid msg)
+            | Ok _ ->
+                if not was_active then Ok true
+                else
+                  let integration_id =
+                    Option.get row.cr_integration_id
+                  in
+                  let replacement =
+                    Duck_db.credential_all duck
+                    |> List.filter
+                         (fun (r : Duck_db.credential_row) ->
+                           r.cr_integration_id = Some integration_id)
+                    |> List.sort
+                         (fun (a : Duck_db.credential_row) b ->
+                           match Int64.compare b.cr_created a.cr_created with
+                           | 0 -> String.compare b.cr_id a.cr_id
+                           | n -> n)
+                    |> function
+                    | r :: _ -> Some r
+                    | [] -> None
+                  in
+                  match replacement with
+                  | None -> Ok true
+                  | Some repl ->
+                      let updates =
+                        List.filter_map
+                          (fun (r : Duck_db.credential_row) ->
+                            if r.cr_integration_id
+                               = Some integration_id
+                            then
+                              Some
+                                { r with
+                                  Duck_db.cr_active =
+                                    Some
+                                      (if r.cr_id = repl.cr_id then 1L
+                                       else 0L)
+                                }
+                            else None)
+                          (Duck_db.credential_all duck)
+                      in
+                      Result.map
+                        (fun () -> true)
+                        (List.fold_left
+                           (fun acc r ->
+                             Result.bind acc (fun () ->
+                                 match Duck_db.credential_put duck r with
+                                 | Ok () -> Ok ()
+                                 | Error msg -> Error (Invalid msg)))
+                           (Ok ()) updates)))
 
 (* --- transaction ---------------------------------------------------------- *)
 
@@ -4186,7 +5496,7 @@ type durable_event = {
   data : Json.t;
 }
 
-let event_latest_seq store aggregate_id =
+let event_latest_seq_sqlite store aggregate_id =
   match
     query_one store [ "seq" ]
       ("FROM event_sequence WHERE aggregate_id = " ^ sql_text aggregate_id)
@@ -4194,9 +5504,9 @@ let event_latest_seq store aggregate_id =
   | Ok (Some [ Some seq ]) -> int_of_string_opt seq
   | _ -> None
 
-let event_append store ~aggregate_id ~type_ ~data =
+let event_append_sqlite store ~aggregate_id ~type_ ~data =
   let seq =
-    match event_latest_seq store aggregate_id with
+    match event_latest_seq_sqlite store aggregate_id with
     | Some latest -> latest + 1
     | None -> 0
   in
@@ -4232,7 +5542,7 @@ let event_append store ~aggregate_id ~type_ ~data =
         }
   | Error error -> Error error
 
-let event_log_read store ~aggregate_id ~after ?(limit = 512) () =
+let event_log_read_sqlite store ~aggregate_id ~after ?(limit = 512) () =
   match
     query store [ "id"; "seq"; "created"; "type"; "data" ]
       ("FROM event WHERE aggregate_id = " ^ sql_text aggregate_id
@@ -4261,7 +5571,7 @@ let event_log_read store ~aggregate_id ~after ?(limit = 512) () =
           | _ -> None)
         rows
 
-let event_scan_type store ~type_ =
+let event_scan_type_sqlite store ~type_ =
   match
     query store [ "id"; "aggregate_id"; "seq"; "created"; "data" ]
       ("FROM event WHERE type = " ^ sql_text type_
@@ -4289,6 +5599,102 @@ let event_scan_type store ~type_ =
               | _ -> None)
           | _ -> None)
         rows
+
+(* event / event_sequence duck dispatch (phase 19): the durable
+   event log lived in sqlite even though both tables were wired
+   elsewhere.  Append advances the sequence and inserts the row
+   in one locked section; owner is preserved (sqlite upsert
+   does not touch owner_id). *)
+let event_duck (store : t) f =
+  Duck_backend.with_duck "event" store.path store.duck_token f
+
+let event_latest_seq (store : t) aggregate_id =
+  if not (Duck_backend.enabled ()) then
+    event_latest_seq_sqlite store aggregate_id
+  else
+    event_duck store (fun state ->
+        if state.broken <> None then None
+        else
+          match Duck_db.event_sequence_get state.duck aggregate_id with
+          | Some (seq, _) when seq >= 0 -> Some seq
+          | _ -> None)
+
+let event_append (store : t) ~aggregate_id ~type_ ~data =
+  if not (Duck_backend.enabled ()) then
+    event_append_sqlite store ~aggregate_id ~type_ ~data
+  else
+    let id = "evt_" ^ Message.Identifier.ascending () in
+    let created = now_ms () in
+    let data_text = Json.to_string data in
+    event_duck store (fun state ->
+        if state.broken <> None then
+          Error (Invalid "event duck backend broken")
+        else
+          let row seq =
+            { Duck_db.ev_id = id; ev_aggregate_id = aggregate_id;
+              ev_seq = Int64.of_int seq; ev_created = created;
+              ev_type = type_; ev_data = data_text }
+          in
+          (* validate before advancing the sequence *)
+          match
+            Duck_db.check_cells
+              (Duck_db.event_cells (row 0)
+              @ [ Duck_db.Text aggregate_id ])
+          with
+          | Error msg -> Error (Invalid msg)
+          | Ok () -> (
+              match
+                Duck_db.event_sequence_append state.duck aggregate_id
+                  None
+              with
+              | Error msg -> Error (Invalid msg)
+              | Ok seq -> (
+                  match Duck_db.event_insert state.duck (row seq) with
+                  | Ok () ->
+                      Duck_backend.persist "event" state;
+                      Ok
+                        { event_id = id; aggregate_id; seq; created;
+                          type_; data }
+                  | Error msg -> Error (Invalid msg))))
+
+let durable_of_duck (r : Duck_db.event_row) =
+  match Json.parse r.ev_data with
+  | Ok data ->
+      Some
+        { event_id = r.ev_id; aggregate_id = r.ev_aggregate_id;
+          seq = Int64.to_int r.ev_seq; created = r.ev_created;
+          type_ = r.ev_type; data }
+  | Error _ -> None
+
+let event_log_read (store : t) ~aggregate_id ~after ?(limit = 512) () =
+  if not (Duck_backend.enabled ()) then
+    event_log_read_sqlite store ~aggregate_id ~after ~limit ()
+  else
+    event_duck store (fun state ->
+        if state.broken <> None then []
+        else
+          Duck_db.event_list_aggregate state.duck aggregate_id
+          |> List.filter
+               (fun (r : Duck_db.event_row) ->
+                 r.ev_seq > Int64.of_int after)
+          |> List.filter_map durable_of_duck
+          |> List.filteri (fun i _ -> i < limit))
+
+let event_scan_type (store : t) ~type_ =
+  if not (Duck_backend.enabled ()) then
+    event_scan_type_sqlite store ~type_
+  else
+    event_duck store (fun state ->
+        if state.broken <> None then []
+        else
+          Duck_db.event_all state.duck
+          |> List.filter (fun (r : Duck_db.event_row) -> r.ev_type = type_)
+          |> List.sort
+               (fun (a : Duck_db.event_row) b ->
+                 match String.compare a.ev_aggregate_id b.ev_aggregate_id with
+                 | 0 -> Int64.compare a.ev_seq b.ev_seq
+                 | n -> n)
+          |> List.filter_map durable_of_duck)
 
 (* InstructionState (core/session/instruction-state.ts): per-session
    instruction values persisted as key -> hash in instruction_state
@@ -4558,14 +5964,25 @@ let instruction_epoch_start store session_id =
 
 (* Advance at the session's latest durable event seq (the
    compaction.ended projector seq in the original). *)
-let instruction_advance_epoch_current store session_id =
+let instruction_advance_epoch_current (store : t) session_id =
   let seq =
-    match
-      query_one store [ "COALESCE(MAX(seq), 0)" ]
-        ("FROM event WHERE aggregate_id = " ^ sql_text session_id)
-    with
-    | Ok (Some [ Some raw ]) -> Option.value (int_of_string_opt raw) ~default:0
-    | _ -> 0
+    if Duck_backend.enabled () then
+      event_duck store (fun state ->
+          if state.broken <> None then 0
+          else
+            Duck_db.event_list_aggregate state.duck session_id
+            |> List.fold_left
+                 (fun acc (r : Duck_db.event_row) ->
+                   max acc (Int64.to_int r.ev_seq))
+                 0)
+    else
+      match
+        query_one store [ "COALESCE(MAX(seq), 0)" ]
+          ("FROM event WHERE aggregate_id = " ^ sql_text session_id)
+      with
+      | Ok (Some [ Some raw ]) ->
+          Option.value (int_of_string_opt raw) ~default:0
+      | _ -> 0
   in
   instruction_advance_epoch store session_id seq;
   seq
@@ -4585,7 +6002,7 @@ type compaction_usage = {
   usage_cost : float;
 }
 
-let stats_compaction_usage store ~session_ids ~from_ms ~to_ms =
+let stats_compaction_usage_sqlite store ~session_ids ~from_ms ~to_ms =
   if session_ids = [] then None
   else
     let ids =
@@ -4651,14 +6068,26 @@ let stats_compaction_usage store ~session_ids ~from_ms ~to_ms =
      (pendingHome: ~/... names produce no candidates yet). *)
 (* Placement environment: a workspace session's sandbox is cold
    here (no environment answering), a local session's is ready. *)
-let session_environment_ready store session_id =
-  match
-    query_one store [ "workspace_id" ]
-      ("FROM session_v2 WHERE id = " ^ sql_text session_id)
-  with
-  | Ok (Some [ None ]) -> true
-  | Ok (Some [ Some _ ]) -> false
-  | _ -> true
+let session_environment_ready (store : t) session_id =
+  if Duck_backend.enabled () then
+    Duck_backend.with_duck "session_v2" store.path store.duck_token
+      (fun state ->
+        if state.broken <> None then true
+        else
+          match Duck_db.session_v2_get state.duck session_id with
+          | Some cells -> (
+              match List.nth_opt cells 2 with
+              | Some (Duck_db.Text _) -> false
+              | _ -> true)
+          | None -> true)
+  else
+    match
+      query_one store [ "workspace_id" ]
+        ("FROM session_v2 WHERE id = " ^ sql_text session_id)
+    with
+    | Ok (Some [ None ]) -> true
+    | Ok (Some [ Some _ ]) -> false
+    | _ -> true
 
 (* Stats main aggregation in SQL (session/stats.ts): sessions /
    subagents / prompts / steps / tokens / cost over
@@ -4682,7 +6111,7 @@ type stats_main = {
   main_cost : float;
 }
 
-let stats_main_usage store ~session_ids ~from_ms ~to_ms =
+let stats_main_usage_sqlite store ~session_ids ~from_ms ~to_ms =
   if session_ids = [] then None
   else
     let ids = String.concat ", " (List.map sql_text session_ids) in
@@ -4785,7 +6214,7 @@ let stats_number row index =
   | Some (Some raw) -> Option.value (float_of_string_opt raw) ~default:0.
   | _ -> 0.
 
-let stats_activity store ~session_ids ~from_ms ~to_ms ~day_expr =
+let stats_activity_sqlite store ~session_ids ~from_ms ~to_ms ~day_expr =
   if not (stats_sessions_present store session_ids) then None
   else
     match
@@ -4819,7 +6248,7 @@ type stats_model = {
   model_cost : float;
 }
 
-let stats_models store ~session_ids ~from_ms ~to_ms =
+let stats_models_sqlite store ~session_ids ~from_ms ~to_ms =
   if not (stats_sessions_present store session_ids) then None
   else
     let clamped path =
@@ -4883,7 +6312,7 @@ type stats_tool = {
    comma list per name for the median (original collects every
    duration in memory too). Summary mode only needs the totals,
    which the caller sums from these groups. *)
-let stats_tools store ~session_ids ~from_ms ~to_ms =
+let stats_tools_sqlite store ~session_ids ~from_ms ~to_ms =
   if not (stats_sessions_present store session_ids) then None
   else
     let scope = stats_scope session_ids from_ms to_ms in
@@ -4949,3 +6378,437 @@ let stats_tools store ~session_ids ~from_ms ~to_ms =
                })
              rows)
     | Error _ -> None
+
+
+(* ---- stats duck scan (phase 19) ----
+
+   The stats aggregations above read session_v2/session_message/
+   session_part/event through sqlite joins, so --db duck stats
+   returned None and callers fell back to the memory loop (which
+   misses sessions not loaded).  The duck scan below mirrors
+   the SQL: same scope (session ids, [from_ms, to_ms), fork
+   rule), same per-row token clamp, model grouping, tool union
+   (part rows + inline content tools) and compaction filter.
+   Activity day grouping only supports the UTC unixepoch day
+   expression the caller passes; anything else returns None
+   and the caller's memory loop keeps its localtime day key. *)
+
+type stats_duck_session = {
+  sds_id : string;
+  sds_parent : string option;
+  sds_fork : string option;
+  sds_created : int64;
+}
+
+let stats_duck_sessions duck session_ids =
+  let rows = Duck_db.session_v2_all duck in
+  let text cells i =
+    match List.nth_opt cells i with
+    | Some (Duck_db.Text v) -> Some v
+    | _ -> None
+  in
+  let found =
+    List.filter_map
+      (fun cells ->
+        match text cells 0 with
+        | Some id when List.mem id session_ids ->
+            Some
+              { sds_id = id; sds_parent = text cells 3;
+                sds_fork = text cells 4;
+                sds_created =
+                  (match List.nth_opt cells 27 with
+                   | Some (Duck_db.Int n) -> n
+                   | _ -> 0L) }
+        | _ -> None)
+      rows
+  in
+  if List.length found = List.length session_ids then Some found
+  else None
+
+let stats_json_number json path =
+  let rec go value = function
+    | [] -> (
+        match value with
+        | Json.Number raw -> float_of_string_opt raw
+        | _ -> None)
+    | key :: rest -> (
+        match Json.find key value with
+        | Some next -> go next rest
+        | None -> None)
+  in
+  go json path
+
+let stats_json_string json path =
+  let rec go value = function
+    | [] -> (
+        match value with Json.String v -> Some v | _ -> None)
+    | key :: rest -> (
+        match Json.find key value with
+        | Some next -> go next rest
+        | None -> None)
+  in
+  go json path
+
+let stats_clamped json path =
+  max 0. (Option.value (stats_json_number json path) ~default:0.)
+
+(* (session, message row, parsed data) in scope, assistant or
+   user as requested by [types]. *)
+let stats_duck_messages duck sessions ~from_ms ~to_ms ~types =
+  let by_id =
+    List.map (fun s -> (s.sds_id, s)) sessions
+  in
+  Duck_db.session_message_all duck
+  |> List.filter_map (fun (r : Duck_db.session_message_row) ->
+         match List.assoc_opt r.sm_session_id by_id with
+         | None -> None
+         | Some session ->
+             if
+               List.mem r.sm_type types
+               && r.sm_created >= Int64.of_int from_ms
+               && r.sm_created < Int64.of_int to_ms
+               && (session.sds_fork = None
+                  || r.sm_created >= session.sds_created)
+             then
+               match Json.parse r.sm_data with
+               | Ok json -> Some (session, r, json)
+               | Error _ -> Some (session, r, Json.Null)
+             else None)
+
+let stats_duck_read (store : t) f =
+  Duck_backend.with_duck "stats" store.path store.duck_token
+    (fun state ->
+      if state.broken <> None then None else f state.duck)
+
+let stats_main_usage (store : t) ~session_ids ~from_ms ~to_ms =
+  if not (Duck_backend.enabled ()) then
+    stats_main_usage_sqlite store ~session_ids ~from_ms ~to_ms
+  else if session_ids = [] then None
+  else
+    stats_duck_read store (fun duck ->
+        match stats_duck_sessions duck session_ids with
+        | None -> None
+        | Some sessions ->
+            let messages =
+              stats_duck_messages duck sessions ~from_ms ~to_ms
+                ~types:[ "user"; "assistant" ]
+            in
+            (* SQL counts DISTINCT sessions joined to an
+               in-scope message, not every requested session *)
+            let count_sessions pred =
+              messages
+              |> List.filter (fun (session, _, _) -> pred session)
+              |> List.map (fun (session, _, _) -> session.sds_id)
+              |> List.sort_uniq String.compare
+              |> List.length
+            in
+            let sum f =
+              List.fold_left (fun acc m -> acc +. f m) 0. messages
+            in
+            let assistant_tokens path (session, r, json) =
+              ignore session;
+              if r.Duck_db.sm_type = "assistant" then
+                stats_clamped json path
+              else 0.
+            in
+            Some
+              { main_sessions =
+                  count_sessions (fun s -> s.sds_parent = None);
+                main_subagents =
+                  count_sessions (fun s -> s.sds_parent <> None);
+                main_prompts =
+                  List.length
+                    (List.filter
+                       (fun (session, r, _) ->
+                         r.Duck_db.sm_type = "user"
+                         && session.sds_parent = None)
+                       messages);
+                main_steps =
+                  List.length
+                    (List.filter
+                       (fun (_, r, _) ->
+                         r.Duck_db.sm_type = "assistant")
+                       messages);
+                main_input =
+                  sum (assistant_tokens [ "tokens"; "input" ]);
+                main_output =
+                  sum (assistant_tokens [ "tokens"; "output" ]);
+                main_reasoning =
+                  sum (assistant_tokens [ "tokens"; "reasoning" ]);
+                main_cache_read =
+                  sum (assistant_tokens [ "tokens"; "cache"; "read" ]);
+                main_cache_write =
+                  sum (assistant_tokens [ "tokens"; "cache"; "write" ]);
+                main_cost =
+                  sum (fun (_, r, json) ->
+                      if r.Duck_db.sm_type = "assistant" then
+                        Option.value
+                          (stats_json_number json [ "cost" ])
+                          ~default:0.
+                      else 0.) })
+
+let stats_activity (store : t) ~session_ids ~from_ms ~to_ms ~day_expr =
+  if not (Duck_backend.enabled ()) then
+    stats_activity_sqlite store ~session_ids ~from_ms ~to_ms ~day_expr
+  else if
+    not
+      (let needle = "'unixepoch'" in
+       let rec contains i =
+         i + String.length needle <= String.length day_expr
+         && (String.sub day_expr i (String.length needle) = needle
+            || contains (i + 1))
+       in
+       contains 0)
+  then None
+  else
+    stats_duck_read store (fun duck ->
+        match stats_duck_sessions duck session_ids with
+        | None -> None
+        | Some sessions ->
+            let counts = Hashtbl.create 16 in
+            stats_duck_messages duck sessions ~from_ms ~to_ms
+              ~types:[ "assistant" ]
+            |> List.iter (fun (_, r, _) ->
+                   let tm =
+                     Unix.gmtime
+                       (Int64.to_float r.Duck_db.sm_created /. 1000.)
+                   in
+                   let day =
+                     Printf.sprintf "%04d-%02d-%02d"
+                       (tm.Unix.tm_year + 1900) (tm.tm_mon + 1)
+                       tm.tm_mday
+                   in
+                   Hashtbl.replace counts day
+                     (1
+                     + Option.value (Hashtbl.find_opt counts day)
+                         ~default:0));
+            Some
+              (Hashtbl.fold (fun day n acc -> (day, n) :: acc) counts []
+              |> List.sort (fun (a, _) (b, _) -> String.compare a b)))
+
+let stats_models (store : t) ~session_ids ~from_ms ~to_ms =
+  if not (Duck_backend.enabled ()) then
+    stats_models_sqlite store ~session_ids ~from_ms ~to_ms
+  else
+    stats_duck_read store (fun duck ->
+        match stats_duck_sessions duck session_ids with
+        | None -> None
+        | Some sessions ->
+            let groups = Hashtbl.create 16 in
+            stats_duck_messages duck sessions ~from_ms ~to_ms
+              ~types:[ "assistant" ]
+            |> List.iter (fun (_, _, json) ->
+                   let provider =
+                     Option.value
+                       (stats_json_string json
+                          [ "model"; "providerID" ])
+                       ~default:""
+                   in
+                   let id =
+                     Option.value
+                       (stats_json_string json [ "model"; "id" ])
+                       ~default:""
+                   in
+                   if provider <> "" && id <> "" then begin
+                     let variant =
+                       match
+                         stats_json_string json [ "model"; "variant" ]
+                       with
+                       | Some "" | None -> None
+                       | some -> some
+                     in
+                     let key = (provider, id, variant) in
+                     let cur =
+                       Option.value (Hashtbl.find_opt groups key)
+                         ~default:
+                           { model_provider = provider;
+                             model_id = id; model_variant = variant;
+                             model_steps = 0; model_input = 0.;
+                             model_output = 0.; model_reasoning = 0.;
+                             model_cache_read = 0.;
+                             model_cache_write = 0.; model_cost = 0. }
+                     in
+                     Hashtbl.replace groups key
+                       { cur with
+                         model_steps = cur.model_steps + 1;
+                         model_input =
+                           cur.model_input
+                           +. stats_clamped json [ "tokens"; "input" ];
+                         model_output =
+                           cur.model_output
+                           +. stats_clamped json [ "tokens"; "output" ];
+                         model_reasoning =
+                           cur.model_reasoning
+                           +. stats_clamped json
+                                [ "tokens"; "reasoning" ];
+                         model_cache_read =
+                           cur.model_cache_read
+                           +. stats_clamped json
+                                [ "tokens"; "cache"; "read" ];
+                         model_cache_write =
+                           cur.model_cache_write
+                           +. stats_clamped json
+                                [ "tokens"; "cache"; "write" ];
+                         model_cost =
+                           cur.model_cost
+                           +. Option.value
+                                (stats_json_number json [ "cost" ])
+                                ~default:0. }
+                   end);
+            Some (Hashtbl.fold (fun _ v acc -> v :: acc) groups []))
+
+let stats_tools (store : t) ~session_ids ~from_ms ~to_ms =
+  if not (Duck_backend.enabled ()) then
+    stats_tools_sqlite store ~session_ids ~from_ms ~to_ms
+  else
+    stats_duck_read store (fun duck ->
+        match stats_duck_sessions duck session_ids with
+        | None -> None
+        | Some sessions ->
+            let messages =
+              stats_duck_messages duck sessions ~from_ms ~to_ms
+                ~types:[ "assistant" ]
+            in
+            let message_ids =
+              List.map (fun (_, r, _) -> r.Duck_db.sm_id) messages
+            in
+            let tool_of_json json =
+              let name =
+                match stats_json_string json [ "name" ] with
+                | Some "" | None -> None
+                | some -> some
+              in
+              let status = stats_json_string json [ "state"; "status" ] in
+              let duration =
+                match stats_json_number json [ "time"; "completed" ] with
+                | None -> None
+                | Some completed ->
+                    let started =
+                      match stats_json_number json [ "time"; "ran" ] with
+                      | Some ran -> ran
+                      | None ->
+                          Option.value
+                            (stats_json_number json [ "time"; "created" ])
+                            ~default:0.
+                    in
+                    Some (completed -. started)
+              in
+              (name, status, duration)
+            in
+            let from_parts =
+              Duck_db.session_part_all duck
+              |> List.filter
+                   (fun (part : Duck_db.session_part_row) ->
+                     part.sp_type = "tool"
+                     && List.mem part.sp_message_id message_ids)
+              |> List.filter_map
+                   (fun (part : Duck_db.session_part_row) ->
+                     match Json.parse part.sp_data with
+                     | Ok json -> Some (tool_of_json json)
+                     | Error _ -> None)
+            in
+            let from_inline =
+              messages
+              |> List.concat_map (fun (_, _, json) ->
+                     match Json.find "content" json with
+                     | Some (Json.Array items) ->
+                         items
+                         |> List.filter
+                              (fun item ->
+                                stats_json_string item [ "type" ]
+                                = Some "tool")
+                         |> List.map tool_of_json
+                     | _ -> [])
+            in
+            let groups = Hashtbl.create 16 in
+            List.iter
+              (fun (name, status, duration) ->
+                let cur =
+                  Option.value (Hashtbl.find_opt groups name)
+                    ~default:
+                      { tool_name = name; tool_calls = 0;
+                        tool_succeeded = 0; tool_failed = 0;
+                        tool_unfinished = 0; tool_durations = [] }
+                in
+                Hashtbl.replace groups name
+                  { cur with
+                    tool_calls = cur.tool_calls + 1;
+                    tool_succeeded =
+                      cur.tool_succeeded
+                      + (if status = Some "completed" then 1 else 0);
+                    tool_failed =
+                      cur.tool_failed
+                      + (if status = Some "error" then 1 else 0);
+                    tool_unfinished =
+                      cur.tool_unfinished
+                      + (if
+                           status <> Some "completed"
+                           && status <> Some "error"
+                         then 1
+                         else 0);
+                    tool_durations =
+                      (match duration with
+                       | Some d -> d :: cur.tool_durations
+                       | None -> cur.tool_durations) })
+              (from_parts @ from_inline);
+            Some
+              (Hashtbl.fold
+                 (fun _ v acc ->
+                   { v with
+                     tool_durations = List.rev v.tool_durations }
+                   :: acc)
+                 groups []))
+
+let stats_compaction_usage (store : t) ~session_ids ~from_ms ~to_ms =
+  if not (Duck_backend.enabled ()) then
+    stats_compaction_usage_sqlite store ~session_ids ~from_ms ~to_ms
+  else if session_ids = [] then None
+  else
+    stats_duck_read store (fun duck ->
+        let rows =
+          Duck_db.event_all duck
+          |> List.filter (fun (r : Duck_db.event_row) ->
+                 r.ev_type = "session.usage.recorded"
+                 && List.mem r.ev_aggregate_id session_ids
+                 && r.ev_created >= Int64.of_int from_ms
+                 && r.ev_created < Int64.of_int to_ms)
+          |> List.filter_map (fun (r : Duck_db.event_row) ->
+                 match Json.parse r.ev_data with
+                 | Ok json
+                   when stats_json_string json [ "source" ]
+                        = Some "compaction"
+                        && stats_json_number json [ "cost" ] <> None
+                        && stats_json_number json [ "tokens"; "input" ]
+                           <> None
+                        && stats_json_number json [ "tokens"; "output" ]
+                           <> None
+                        && stats_json_number json
+                             [ "tokens"; "reasoning" ]
+                           <> None
+                        && stats_json_number json
+                             [ "tokens"; "cache"; "read" ]
+                           <> None
+                        && stats_json_number json
+                             [ "tokens"; "cache"; "write" ]
+                           <> None ->
+                     Some json
+                 | _ -> None)
+        in
+        let sum path =
+          List.fold_left
+            (fun acc json -> acc +. stats_clamped json path)
+            0. rows
+        in
+        Some
+          { usage_input = sum [ "tokens"; "input" ];
+            usage_output = sum [ "tokens"; "output" ];
+            usage_reasoning = sum [ "tokens"; "reasoning" ];
+            usage_cache_read = sum [ "tokens"; "cache"; "read" ];
+            usage_cache_write = sum [ "tokens"; "cache"; "write" ];
+            usage_cost =
+              List.fold_left
+                (fun acc json ->
+                  acc
+                  +. Option.value (stats_json_number json [ "cost" ])
+                       ~default:0.)
+                0. rows })
