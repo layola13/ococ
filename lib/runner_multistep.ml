@@ -1,3 +1,10 @@
+(* STATUS (muse 83535 / xiaomao 83539, 2026-12-23): declared
+   test/model seam over Session_runner.drain; not wired to run/TUI/
+   ACP in production (Cli_wire.multistep_runner has no lib/bin
+   caller) and not at parity with Cli.stream_turn_depth. See the
+   status note in session_runner.ml and the D-probe pins in
+   test_serve_slice_a.ml before wiring or citing this layer. *)
+
 (* Shared multi-step runner wiring for the run, TUI and ACP
    surfaces, aligned with opencode: all three drive the same
    session execution loop (core session/runner), differing only

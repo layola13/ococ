@@ -1,3 +1,17 @@
+(* STATUS (muse 83535 / xiaomao 83539, 2026-12-23): this drain loop
+   is a declared test/model seam, NOT a parity loop and NOT wired to
+   any production surface (Runner_multistep/Cli_wire constructors
+   have no lib/bin caller; production serve/TUI/run drive
+   Cli.stream_turn_depth). Known drift vs the live loop (no
+   max-steps prompt, length finish silently succeeds,
+   content-filter/unknown finishes still execute tools, duplicate
+   call ids take the first settled result, agent-only tool policy,
+   no steer reset / history window / compaction) is documented in
+   evidence serve_drain_drift_0718 and pinned by the D-probes in
+   test_serve_slice_a.ml. Do not wire a surface through drain, and
+   do not read drain-seam tests as serve evidence, without a new
+   ruling; alignment and deletion were both ruled out for now. *)
+
 (* Session runner aligned with opencode core session execution:
    packages/core/src/session/runner/{index,llm,retry}.ts,
    session/inbox.ts (prompt admission and promotion),

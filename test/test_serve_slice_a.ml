@@ -327,4 +327,120 @@ let () =
       | _ -> failwith "test_serve_slice_a: case3b second tool part")
   | _ -> failwith "test_serve_slice_a: case3b assistant count");
   check "case3b idle succeeded" (idle_outcome session = ("succeeded", None));
+
+  (* ===== drain seam pins (muse 83535 / xiaomao 83539: option A) =====
+     Drain is a declared test/model seam, not parity, not wired.
+     These probes pin current drain behavior where it drifts from
+     the live loop (evidence serve_drain_drift_0718 D1/D2/D4/D7/D12).
+     A pin failing means the drift reading was wrong or behavior
+     changed: report it, do not silently adjust the expectation.
+     D3/D5/D6/D8-D11 remain spec-only in the evidence pack. *)
+
+  let finish_turn reason text =
+    [
+      Turn.Text_start { id = "t1"; native = None };
+      Turn.Text_delta { id = "t1"; text; native = None };
+      Turn.Text_end { id = "t1"; text = Some text; native = None };
+      Turn.Finish
+        { finish = { reason; detail = None; raw = None };
+          usage = None; native = None };
+    ]
+  in
+  let tool_turn_reason reason =
+    [
+      Turn.Tool_call
+        { id = "call1"; name = "read"; namespace = None;
+          input = Message.Object [ ("path", Message.String "hello.txt") ];
+          providerExecuted = None; native = None };
+      Turn.Finish
+        { finish = { reason; detail = None; raw = None };
+          usage = None; native = None };
+    ]
+  in
+  (* D1: no max-steps prompt injected on the last step (live loop
+     appends Tool_loop.max_steps_prompt); refusal still applies. *)
+  let store, runner, requests = make_runner ~steps:1 (fun _ -> Ok tool_turn) in
+  let session = new_session store in
+  check "D1 outcome" (prompt runner session "d1" = Session_runner.Succeeded);
+  let request = List.hd !requests in
+  check "D1 last step" request.Session_runner.last_step;
+  check "D1 no prompt injection"
+    (List.map Message.type_name request.Session_runner.history = [ "user" ]);
+  (* D2: length finish silently succeeds in one call (live loop
+     continues with a synthetic prompt, fails output-limit on 3rd). *)
+  let store, runner, requests =
+    make_runner (fun _ -> Ok (finish_turn Turn.Length "truncated"))
+  in
+  let session = new_session store in
+  check "D2 outcome" (prompt runner session "d2" = Session_runner.Succeeded);
+  check "D2 one call" (List.length !requests = 1);
+  check "D2 idle succeeded" (idle_outcome session = ("succeeded", None));
+  (* D4: content-filter finish still executes tools and continues
+     (live loop fails provider.content-filter, tools never run).
+     Bug-class if drain is ever wired; pinned, not aligned. *)
+  let store, runner, requests =
+    make_runner (fun request ->
+        if request.Session_runner.step = 1
+        then Ok (tool_turn_reason Turn.Content_filter)
+        else Ok (text_turn "after filter"))
+  in
+  let session = new_session store in
+  check "D4 outcome" (prompt runner session "d4" = Session_runner.Succeeded);
+  check "D4 continued" (List.length !requests = 2);
+  (match assistants session with
+  | first :: _ -> (
+      match tool_parts first with
+      | [ (_id, _name, state) ] ->
+          check "D4 tool executed"
+            (Message.tool_state_status state = "completed")
+      | _ -> failwith "test_serve_slice_a: D4 tool part")
+  | [] -> failwith "test_serve_slice_a: D4 assistants");
+  (* D7: duplicate call ids in one step both take the first settled
+     result (settled_content find_opt), even when the second call
+     would error on a missing file. Live loop consumes in order. *)
+  let dup_turn =
+    [
+      Turn.Tool_call
+        { id = "dup"; name = "read"; namespace = None;
+          input = Message.Object [ ("path", Message.String "hello.txt") ];
+          providerExecuted = None; native = None };
+      Turn.Tool_call
+        { id = "dup"; name = "read"; namespace = None;
+          input = Message.Object [ ("path", Message.String "missing.txt") ];
+          providerExecuted = None; native = None };
+      Turn.Finish
+        { finish = { reason = Turn.Tool_calls; detail = None; raw = None };
+          usage = None; native = None };
+    ]
+  in
+  let store, runner, requests =
+    make_runner (fun request ->
+        if request.Session_runner.step = 1 then Ok dup_turn
+        else Ok (text_turn "dup done"))
+  in
+  let session = new_session store in
+  check "D7 outcome" (prompt runner session "d7" = Session_runner.Succeeded);
+  check "D7 continued" (List.length !requests = 2);
+  (match assistants session with
+  | first :: _ -> (
+      match tool_parts first with
+      | [ (_i1, _n1, s1); (_i2, _n2, s2) ] ->
+          check "D7 first carries content" (contains (tool_text s1) "hello world");
+          check "D7 second takes first result"
+            (contains (tool_text s2) "hello world")
+      | _ -> failwith "test_serve_slice_a: D7 tool parts")
+  | [] -> failwith "test_serve_slice_a: D7 assistants");
+  (* D12: settlement pin -- final assistant present exactly once,
+     history order user/assistant/assistant/idle on tool->stop. *)
+  let store, runner, _requests =
+    make_runner (fun request ->
+        if request.Session_runner.step = 1 then Ok tool_turn
+        else Ok (text_turn "final"))
+  in
+  let session = new_session store in
+  check "D12 outcome" (prompt runner session "d12" = Session_runner.Succeeded);
+  check "D12 history order"
+    (types session = [ "user"; "assistant"; "assistant"; "idle" ]);
+  check "D12 final once" (List.length (assistants session) = 2);
+
   print_endline "test_serve_slice_a ok"
