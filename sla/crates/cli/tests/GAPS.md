@@ -258,6 +258,7 @@
   AB7-S148 segment covered mini fork-no/continue-no dispatch.
   AB7-S149 segment covered mini replay-no/no-replay-no dispatch.
   AB7-S150 segment covered mini fork-on/continue-on dispatch.
+  AB7-S151 segment covered mini replay-on/no-replay-on dispatch.
   Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
