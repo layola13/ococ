@@ -6628,11 +6628,20 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
              in
              (match result with
               | Ok content ->
+                  let input =
+                    Tui_input.apply_editor_result !state.input content
+                  in
                   state :=
                     {
                       !state with
                       input =
-                        Tui_input.apply_editor_result !state.input content;
+                        (* restoreExtmarksFromPrompt after the
+                           editor result realigns the chips *)
+                        {
+                          input with
+                          Tui_input.files =
+                            Tui_app.restore_prompt_files input.files;
+                        };
                     }
               | Error message ->
                   state :=

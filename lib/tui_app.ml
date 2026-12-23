@@ -5834,6 +5834,14 @@ let reroll_placeholder state =
   in
   { state with live = { state.live with app = { app with tui } } }
 
+(* prompt/index.tsx restoreExtmarksFromPrompt: a prompt put back
+   in the composer localizes an unmentioned file:// video,
+   restarts its kept-media grace window, and reads a kept image
+   back to its bytes (Prompt_attach.restore_files). *)
+let restore_prompt_files files =
+  Prompt_attach.restore_files
+    (Platform.Paths.current ()).Platform.Paths.state files
+
 (* Caller performed the session switch effect: point the shell at
    the new session, retitle the sidebar, activate its tab. *)
 let switch_session state (session : Session.t) =
@@ -5974,6 +5982,8 @@ let switch_session state (session : Session.t) =
             Tui_input.width = state.input.width;
             paste_full = state.input.paste_full;
             history = state.input.history;
+            (* onMount takeDraft + restoreExtmarksFromPrompt *)
+            files = restore_prompt_files draft.Tui_input.files;
           },
           List.filter
             (fun (id, _) -> id <> Session.id session)
@@ -7683,7 +7693,7 @@ let restore_stash_prompt state (entry : Tui_input.history_entry) =
         mode = entry.mode;
         pasted = entry.pasted;
         mentions = entry.mentions;
-        files = entry.files;
+        files = restore_prompt_files entry.files;
       };
   }
 
@@ -9424,8 +9434,14 @@ let fork_settled ?restored_entry state session ~restored_prompt =
         {
           state with
           input =
-            Tui_input.append_entry ~redoable:false
-              (Tui_input.fresh state.input) entry;
+            let input =
+              Tui_input.append_entry ~redoable:false
+                (Tui_input.fresh state.input) entry
+            in
+            {
+              input with
+              Tui_input.files = restore_prompt_files input.files;
+            };
         }
     | _, Some text when text <> "" ->
         {
@@ -9460,7 +9476,17 @@ let revert_settled ?restored_entry ?(redoable = true) state ~restored_prompt =
          its chips shifted, not text alone *)
       {
         state with
-        input = Tui_input.append_entry ~redoable state.input entry;
+        input =
+          (* appendToSessionPrompt sets the merged prompt, so
+             the whole composer's files restore, not only the
+             appended entry's *)
+          let input =
+            Tui_input.append_entry ~redoable state.input entry
+          in
+          {
+            input with
+            Tui_input.files = restore_prompt_files input.files;
+          };
       }
   | _, Some text when text <> "" ->
       let draft = state.input.text in
@@ -11078,8 +11104,20 @@ and dispatch_command state command =
               recorded restored segment leaves, newest first;
               text typed after them (and its chips) stays, an
               edited segment is left alone *)
-           ( { state with input = Tui_input.clear_restored state.input },
-             Continue ))
+           (let input = Tui_input.clear_restored state.input in
+            (* a removed segment is composer.set(next), so the
+               remaining files restore like any set prompt *)
+            let input =
+              if input.Tui_input.text = state.input.Tui_input.text
+              then input
+              else
+                {
+                  input with
+                  Tui_input.files =
+                    restore_prompt_files input.Tui_input.files;
+                }
+            in
+            ({ state with input }, Continue)))
   | "session.compact" ->
       (* routes/session session.compact: no confirm panel;
          optimistic pending compaction row, duplicate gesture
@@ -15548,6 +15586,15 @@ and step_input_inner state key =
   let input, action =
     Tui_input.step_with_candidates state.input (candidates_for state) key
   in
+  (* history previous/next is input.setText + setStore(prompt) +
+     restoreExtmarksFromPrompt: a changed history index is the
+     recall (the live draft coming back included) *)
+  let input =
+    if input.Tui_input.history_index <> state.input.Tui_input.history_index
+    then
+      { input with Tui_input.files = restore_prompt_files input.files }
+    else input
+  in
   let state =
     match frecency_visit with
     | Some path ->
@@ -15787,7 +15834,7 @@ let staged_submit_restore state staged =
       mode = entry.mode;
       pasted = entry.pasted;
       mentions = entry.mentions;
-      files = entry.files;
+      files = restore_prompt_files entry.files;
       history = staged.staged_history_before;
       history_index = 0;
       draft = None;

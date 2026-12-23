@@ -3013,6 +3013,28 @@ let append_history ?server state_dir entries entry =
       entries
     end
 
+(* Bun.file(path).type for the media extensions a kept
+   attachment can carry: not only the attachable subset -- a
+   kept .heic/.bmp/.tiff image or .mkv/.avi video reads back
+   under its own type, not the video/<ext> fallback. *)
+let bun_mime_of_path path =
+  match extension_of_path path with
+  | ".bmp" -> Some "image/bmp"
+  | ".tif" | ".tiff" -> Some "image/tiff"
+  | ".heic" -> Some "image/heic"
+  | ".heif" -> Some "image/heif"
+  | ".ico" -> Some "image/x-icon"
+  | ".apng" -> Some "image/apng"
+  | ".webm" -> Some "video/webm"
+  | ".mkv" -> Some "video/x-matroska"
+  | ".avi" -> Some "video/x-msvideo"
+  | ".ogv" -> Some "video/ogg"
+  | ".mpeg" | ".mpg" -> Some "video/mpeg"
+  | ".3gp" -> Some "video/3gpp"
+  | ".wmv" -> Some "video/x-ms-wmv"
+  | ".flv" -> Some "video/x-flv"
+  | _ -> mime_of_path path
+
 (* readKeptAttachments: a kept file: attachment is read back to
    data: at send (video paste, prompt-media history). Unreadable
    files are left out. Mime from the extension, video/<ext>
@@ -3029,29 +3051,7 @@ let kept_uri (f : Tui_input.file_chip) =
         | None -> None
         | Some content ->
             let mime =
-              (* Bun.file(path).type: the full extension table, not
-                 the attachable subset -- a kept .heic/.bmp/.tiff
-                 image or .mkv/.avi video reads back under its own
-                 type, not the video/<ext> fallback *)
-              let bun_mime =
-                match extension_of_path path with
-                | ".bmp" -> Some "image/bmp"
-                | ".tif" | ".tiff" -> Some "image/tiff"
-                | ".heic" -> Some "image/heic"
-                | ".heif" -> Some "image/heif"
-                | ".ico" -> Some "image/x-icon"
-                | ".apng" -> Some "image/apng"
-                | ".webm" -> Some "video/webm"
-                | ".mkv" -> Some "video/x-matroska"
-                | ".avi" -> Some "video/x-msvideo"
-                | ".ogv" -> Some "video/ogg"
-                | ".mpeg" | ".mpg" -> Some "video/mpeg"
-                | ".3gp" -> Some "video/3gpp"
-                | ".wmv" -> Some "video/x-ms-wmv"
-                | ".flv" -> Some "video/x-flv"
-                | _ -> mime_of_path path
-              in
-              match bun_mime with
+              match bun_mime_of_path path with
               | Some mime
                 when String.length mime >= 6
                      && (String.sub mime 0 6 = "video/"
@@ -3067,6 +3067,78 @@ let kept_uri (f : Tui_input.file_chip) =
                   "video/" ^ ext
             in
             Some ("data:" ^ mime ^ ";base64," ^ base64 content))
+
+(* local-attachment.ts videoFilePath: the local path of a
+   file:// uri whose extension names a video of any type. *)
+let video_file_path uri =
+  match decode_file_url uri with
+  | Some path -> (
+      match bun_mime_of_path path with
+      | Some mime when String.starts_with ~prefix:"video/" mime ->
+          Some path
+      | _ -> None)
+  | None -> None
+
+(* prompt/index.tsx restoreExtmarksFromPrompt's file side
+   effects, in its order, for a prompt put back in the composer
+   (history recall, stash restore, tab draft, undo/fork append,
+   editor result, submit restore):
+   - localizeVideos: a local server's unmentioned file:// video
+     without a path (an undo-restored one) gets its path at
+     once, so history and the stash keep the file and sending
+     reads it again and notices when it is gone; an @ mention
+     keeps the server's read. An empty path is no path.
+   - keepPromptMedia: restart the grace window of each kept
+     file under state/prompt-media, as the stash entry it came
+     from may have been the last to name it.
+   - readKeptImages: a kept image goes back to its bytes, as
+     pasted, so its preview and deduplication see it again; one
+     that cannot be read stays a file: uri in the composer
+     (the original maps the read bytes over the current files
+     by path and leaves the rest as they were). *)
+let restore_files ?(local_server = true) state_dir
+    (files : Tui_input.file_chip list) =
+  let files =
+    if not local_server then files
+    else
+      List.map
+        (fun (f : Tui_input.file_chip) ->
+          match f.path with
+          | Some path when path <> "" -> f
+          | _ ->
+              if String.length f.label > 0 && f.label.[0] = '@' then f
+              else
+                match video_file_path f.uri with
+                | Some path -> { f with path = Some path }
+                | None -> f)
+        files
+  in
+  let directory = prompt_media_directory state_dir in
+  List.iter
+    (fun (f : Tui_input.file_chip) ->
+      match f.path with
+      | Some path when Filename.dirname path = directory -> touch path
+      | _ -> ())
+    files;
+  List.map
+    (fun (f : Tui_input.file_chip) ->
+      match f.path with
+      | Some path
+        when path <> ""
+             && String.starts_with ~prefix:"file:" f.uri
+             && (match bun_mime_of_path path with
+                 | Some mime ->
+                     String.starts_with ~prefix:"image/" mime
+                 | None -> false) -> (
+          match kept_uri f with
+          | Some uri -> { f with uri }
+          | None -> f)
+      | _ -> f)
+    files
+
+let restore_entry ?local_server state_dir
+    (entry : Tui_input.history_entry) =
+  { entry with files = restore_files ?local_server state_dir entry.files }
 
 (* sendable: kept file:// attachments that cannot be read again
    are left out of the submit and named in a warning, by their
