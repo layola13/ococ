@@ -54,6 +54,12 @@ let seed_parents db ?(projects = []) ?(sessions = [])
           ignore
             (Duck_db.project_ensure duck ~id ~worktree ~now_ms:1L))
         projects;
+      (* phase 24: seeded sessions reference proj1; ensure the
+         project parent row exists *)
+      if sessions <> [] then
+        ignore
+          (Duck_db.project_ensure duck ~id:"proj1" ~worktree:"/work"
+             ~now_ms:1L);
       List.iter
         (fun id ->
           ignore

@@ -174,6 +174,12 @@ let seed_parents db ?(projects = []) ?(sessions = [])
           ignore
             (Duck_db.project_ensure duck ~id ~worktree ~now_ms:1L))
         projects;
+      (* phase 24: seeded sessions reference proj1; ensure the
+         project parent row exists *)
+      if sessions <> [] then
+        ignore
+          (Duck_db.project_ensure duck ~id:"proj1" ~worktree:"/work"
+             ~now_ms:1L);
       List.iter
         (fun id ->
           ignore
@@ -252,7 +258,7 @@ let () =
       Duck_backend.set_backend (Some Duck_backend.Duck);
       let db2 = Sqlite_store.make duck_path in
       ignore (Kv.set db2 "shared" (Json.String "v"));
-      seed_parents db2 ~sessions:[ "ses1"; "ses2"; "sesKeep" ] ();
+      seed_parents db2 ~sessions:[ "ses1"; "ses2"; "sesKeep"; "sesF" ] ();
       exercise "duck" db2;
       (* over-bound: 1MiB cell bound, old row kept *)
       let big = String.make (1048576 + 1) 'x' in

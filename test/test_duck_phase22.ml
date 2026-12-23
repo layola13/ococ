@@ -355,6 +355,10 @@ let () =
   Duck_backend.with_duck "test22" db_duck.Sqlite_store.path
     db_duck.Sqlite_store.duck_token (fun state ->
       let duck = state.Duck_backend.duck in
+      (* phase 24: project parent for the corpus sessions *)
+      ignore
+        (Duck_db.project_ensure duck ~id:"proj1" ~worktree:"/work"
+           ~now_ms:1L);
       List.iter
         (fun doc ->
           let row =

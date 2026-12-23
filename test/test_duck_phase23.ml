@@ -216,6 +216,10 @@ let small_battery =
 
 let seed_small db =
   mutate db (fun duck ->
+      (* phase 24: project parent for the corpus sessions *)
+      ignore
+        (Duck_db.project_ensure duck ~id:"proj1" ~worktree:"/work"
+           ~now_ms:1L);
       let add_session ?parent ~id ~title ~directory ~updated () =
         ignore
           (Duck_db.session_v2_upsert duck
@@ -436,7 +440,9 @@ let () =
   check "incremental finished indexed"
     (session_ids_of db "streamterm" = [ "ses_h" ]);
   compare_battery db "finished" small_battery;
-  (* incremental: session delete hides message docs, re-add restores *)
+  (* incremental: session delete cascades message docs (phase
+     24 raw-layer FK), re-adding the session does not restore
+     them -- only its title doc returns *)
   mutate db (fun duck ->
       ignore (Duck_db.session_v2_delete duck "ses_b"));
   check "incremental session delete hides"
@@ -447,16 +453,21 @@ let () =
         (Duck_db.session_v2_upsert duck
            (session_row ~id:"ses_b" ~title:"Cooking notes"
               ~directory:"/work/other" ~updated:1700000200000L ())));
-  check "incremental session re-add restores"
-    (session_ids_of db "uniquetermb" = [ "ses_b" ]);
+  check "incremental session re-add keeps cascade"
+    (session_ids_of db "uniquetermb" = []
+     && List.mem "ses_b" (session_ids_of db "cooking"));
   compare_battery db "session-readd" small_battery;
-  (* incremental: message before its session exists *)
+  (* incremental: message before its session exists (legacy
+     orphan shape; phase 24 FK enforcement rejects this on the
+     ordinary path, so construct it under suspension, as an
+     FK-suspended import would) *)
   mutate db (fun duck ->
       ignore
-        (Duck_db.session_message_append duck ~id:"msg_ghost"
-           ~session_id:"ses_ghost" ~type_:"user"
-           ~created:1700000001000L
-           ~data:(user_data "ghostterm early message")));
+        (Duck_db.with_fk_suspended duck (fun () ->
+             Duck_db.session_message_append duck ~id:"msg_ghost"
+               ~session_id:"ses_ghost" ~type_:"user"
+               ~created:1700000001000L
+               ~data:(user_data "ghostterm early message"))));
   check "incremental ghost message hidden"
     (session_ids_of db "ghostterm" = []);
   compare_battery db "ghost-msg" small_battery;
@@ -531,6 +542,10 @@ let () =
   let feed = Duck_db.open_db () in
   ignore (Duck_db.kv_init feed);
   ignore (Duck_db.session_v2_init feed);
+  ignore (Duck_db.project_init feed);
+  ignore
+    (Duck_db.project_ensure feed ~id:"proj1" ~worktree:"/work"
+       ~now_ms:1L);
   let seq0 = Duck_db.change_seq feed in
   ignore (Duck_db.kv_set feed ~now_ms:1L "k" "v");
   check "feed ignores kv" (Duck_db.change_seq feed = seq0);
@@ -585,6 +600,9 @@ let () =
   in
   let sessions = 2000 in
   mutate perf_db (fun duck ->
+      ignore
+        (Duck_db.project_ensure duck ~id:"proj1" ~worktree:"/work"
+           ~now_ms:1L);
       for i = 1 to sessions do
         let sid = Printf.sprintf "ses_perf_%d" i in
         ignore

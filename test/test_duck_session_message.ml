@@ -40,6 +40,15 @@ let tmpdir =
   (try Unix.mkdir dir 0o700 with Unix.Unix_error _ -> ());
   dir
 
+
+(* phase 24: raw-layer FK enforcement needs parent rows seeded,
+   as real callers ensure them first *)
+let seed_session db id =
+  ignore (Duck_db.session_v2_init db);
+  ignore
+    (Duck_db.session_v2_upsert db
+       (Duck_db.Text id :: List.init 36 (fun _ -> Duck_db.Null)))
+
 let append db id session type_ data =
   Duck_db.session_message_append db ~id ~session_id:session ~type_
     ~created:1000L ~data
@@ -69,6 +78,9 @@ let () =
       let db = Duck_db.open_db () in
       check "init" (Duck_db.session_message_init db = Ok ());
       check "init idempotent" (Duck_db.session_message_init db = Ok ());
+      seed_session db "ses_1";
+      seed_session db "ses_2";
+      seed_session db "ses_big";
       check "append seq 0" (append db "m1" "ses_1" "user" "{}" = Ok 0);
       check "append seq 1"
         (append db "m2" "ses_1" "assistant" "{\"x\":1}" = Ok 1);
@@ -140,6 +152,7 @@ let () =
               (String.make 1048577 'x')));
       let db2 = Duck_db.open_db () in
       ignore (Duck_db.session_message_init db2);
+      seed_session db2 "ses_many";
       let t0 = Unix.gettimeofday () in
       let rec fill i =
         if i < 65536 then begin
@@ -184,6 +197,7 @@ let () =
       let seqs =
         Duck_backend.with_duck "session_message" store.Sqlite_store.path
           store.Sqlite_store.duck_token (fun state ->
+            seed_session state.duck "ses_1";
             let a =
               Duck_db.session_message_append state.duck ~id:"m1"
                 ~session_id:"ses_1" ~type_:"user" ~created:1L ~data:"{}"

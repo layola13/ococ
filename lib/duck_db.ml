@@ -23,9 +23,9 @@
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
    directory, fsync, rename, mode 0600).  Corrupt or truncated files
-   are rejected whole; nothing is partially loaded.  Foreign keys,
-   FTS and the full 33-table opencode.db schema remain known gaps;
-   see docs/DUCK-DB.md. *)
+   are rejected whole; nothing is partially loaded.  Later phases
+   closed the foreign-key, FTS and full 33-table schema gaps; see
+   docs/DUCK-DB.md. *)
 
 type cell = Null | Int of int64 | Text of string
 
@@ -98,6 +98,9 @@ type db = {
   mutable change_count : int;
   mutable changes_bytes : int;
   mutable changes_dropped_up_to : int;
+  (* phase 24: FK enforcement suspension depth; > 0 only inside
+     [with_fk_suspended] (bulk import paths), never persisted *)
+  mutable fk_suspend_depth : int;
 }
 
 type error = string
@@ -114,7 +117,8 @@ let open_db () =
     journal_overflow = false; base_path = None; base_len = 0;
     snapshot_len = 0; base_torn = false; sm_index = None;
     change_seq = 0; changes = []; change_count = 0;
-    changes_bytes = 0; changes_dropped_up_to = 0 }
+    changes_bytes = 0; changes_dropped_up_to = 0;
+    fk_suspend_depth = 0 }
 
 let cells_bytes cells =
   List.fold_left
@@ -209,20 +213,310 @@ let journal db op bytes =
     end
   end
 
-(* Map rows of [t] through [f], journaling each changed row as a
-   replace so replay preserves row position. *)
-let map_rows_journal db t f =
-  t.rows <-
-    List.map
-      (fun row ->
-        let row' = f row in
-        if row' <> row then
-          journal db (JReplace (t.name, row, row'))
-            (cells_bytes row + cells_bytes row' + 32);
-        row')
-      t.rows
-
 let find_table db name = List.find_opt (fun t -> t.name = name) db.tables
+
+(* ---- foreign keys at the raw row layer (phase 24) ----
+
+   The final sqlite schema has 21 REFERENCES (19 ON DELETE
+   CASCADE, 2 SET NULL).  Phase 20 enforced them at the
+   dispatch points (parent checks before child writes, explicit
+   cascade compensation after parent deletes) and left the raw
+   row functions unchecked.  This phase moves enforcement into
+   the raw layer itself -- [insert] / [map_rows_journal] /
+   [delete_where], the three funnels every domain row function
+   goes through -- so no caller can write an orphan or leave
+   one behind by forgetting a compensation step:
+
+   - insert: a non-NULL FK cell must name an existing parent
+     row, else the insert errors and writes nothing (sqlite
+     foreign_keys=ON shape, including under INSERT OR IGNORE /
+     OR REPLACE, which do not suppress FK violations).
+   - update ([map_rows_journal]): a changed FK cell must name
+     an existing parent row; changing a parent key that child
+     rows still reference is rejected (ON UPDATE NO ACTION,
+     the schema default).  Unchanged FK cells are not
+     rechecked, so touching a legacy orphan row (imported
+     before enforcement, or under suspension below) still
+     works, as in sqlite.  A rejected map writes nothing.
+   - delete ([delete_where]): removed parent rows cascade to
+     referencing child rows (recursively: project ->
+     session_v2 -> session_message -> session_part) or null
+     the FK cell (SET NULL), journaling every child change so
+     persistence replay and the phase-23 change feed see the
+     same mutations the dispatch compensation used to make.
+
+   Coordination with the phase-20 dispatch layer: its parent
+   checks stay as early errors with the same message, and its
+   cascade compensation becomes an idempotent no-op (the rows
+   are already gone / nulled when it runs; every compensation
+   site ignores the count or derives it from its own delete).
+   Compensation that carries side effects beyond rows --
+   remove_session's blob-file release, project remove's
+   per-session cleanup -- still runs first and is unchanged.
+
+   Exemption: [with_fk_suspended] is foreign_keys=OFF for a
+   bounded dynamic extent -- no parent checks, no cascade, no
+   SET NULL.  It exists for bulk paths whose row order cannot
+   be parent-first: [import_rows] (the phase-19 stock import
+   walks tables in schema order, children before parents)
+   suspends internally.  Load / journal replay / compaction /
+   schema reconcile build or rewrite the [db] value directly
+   and never pass through the raw layer, so they need no
+   switch.  v1_migration writes parent-first (global project,
+   imported projects, session, then messages) and stays
+   enforced.  Ordinary paths never suspend.
+
+   Shape tolerance: an FK whose child column is absent from
+   the table's current columns (pre-migration shape) or whose
+   parent key column is absent is skipped -- reconcile owns
+   shape drift.  A missing parent *table* is a violation: the
+   parent row cannot exist.  NULL FK cells always pass, as in
+   sqlite. *)
+
+type fk_action = Fk_cascade | Fk_set_null
+
+type fk = {
+  fk_child : string;
+  fk_column : string;
+  fk_parent : string;
+  fk_parent_column : string;
+  fk_on_delete : fk_action;
+}
+
+let fk_registry =
+  let cascade child column parent parent_column =
+    { fk_child = child; fk_column = column; fk_parent = parent;
+      fk_parent_column = parent_column; fk_on_delete = Fk_cascade }
+  in
+  let set_null child column parent parent_column =
+    { fk_child = child; fk_column = column; fk_parent = parent;
+      fk_parent_column = parent_column; fk_on_delete = Fk_set_null }
+  in
+  [ set_null "account_state" "active_account_id" "account" "id";
+    cascade "codemode_repl_blob_ref" "session_id" "session_v2" "id";
+    cascade "codemode_repl_session" "session_id" "session_v2" "id";
+    cascade "env_secret" "project_id" "project" "id";
+    cascade "event" "aggregate_id" "event_sequence" "aggregate_id";
+    cascade "permission" "project_id" "project" "id";
+    cascade "project_directory" "project_id" "project" "id";
+    cascade "blob_ref_v2" "session_id" "session_v2" "id";
+    cascade "blob_ref_v2" "blob_id" "blob_v2" "id";
+    cascade "instruction_entry" "session_id" "session_v2" "id";
+    cascade "instruction_state" "session_id" "session_v2" "id";
+    cascade "blob_ref" "session_id" "session_v2" "id";
+    cascade "blob_ref" "hash" "blob" "hash";
+    cascade "session_asset" "session_id" "session_v2" "id";
+    set_null "session_asset" "blob_id" "blob_v2" "id";
+    cascade "session_inbox" "session_id" "session_v2" "id";
+    cascade "session_message" "session_id" "session_v2" "id";
+    cascade "session_part" "message_id" "session_message" "id";
+    cascade "session_part" "session_id" "session_v2" "id";
+    cascade "session_v2" "project_id" "project" "id";
+    cascade "worktree" "project_id" "project" "id" ]
+
+let fk_suspended db = db.fk_suspend_depth > 0
+
+(* Run [f] with FK enforcement suspended (see above).  Nesting
+   is allowed; the depth is restored on exception. *)
+let with_fk_suspended db f =
+  db.fk_suspend_depth <- db.fk_suspend_depth + 1;
+  Fun.protect
+    ~finally:(fun () ->
+      db.fk_suspend_depth <- db.fk_suspend_depth - 1)
+    f
+
+let fk_error table column parent =
+  Error
+    (Printf.sprintf "FOREIGN KEY constraint failed: %s.%s -> %s" table
+       column parent)
+
+let column_index columns name =
+  let rec go i = function
+    | [] -> None
+    | c :: rest -> if c = name then Some i else go (i + 1) rest
+  in
+  go 0 columns
+
+let fk_parent_exists db fk value =
+  match find_table db fk.fk_parent with
+  | None -> false
+  | Some parent -> (
+      match column_index parent.columns fk.fk_parent_column with
+      | None -> true
+      | Some i ->
+          (* rows are newest-first, so the just-written parent
+             the common write path references is found early *)
+          List.exists (fun row -> List.nth_opt row i = Some value)
+            parent.rows)
+
+(* Parent-row check for one child row being inserted ([old]
+   absent) or updated ([old] present: only changed FK cells
+   are checked). *)
+let fk_check_row db table columns ?old row =
+  if fk_suspended db then Ok ()
+  else
+    List.fold_left
+      (fun acc fk ->
+        Result.bind acc (fun () ->
+            if fk.fk_child <> table then Ok ()
+            else
+              match column_index columns fk.fk_column with
+              | None -> Ok ()
+              | Some i ->
+                  let value = List.nth_opt row i in
+                  let changed =
+                    match old with
+                    | None -> true
+                    | Some old_row -> List.nth_opt old_row i <> value
+                  in
+                  if not changed then Ok ()
+                  else
+                    match value with
+                    | None | Some Null -> Ok ()
+                    | Some v ->
+                        if fk_parent_exists db fk v then Ok ()
+                        else fk_error table fk.fk_column fk.fk_parent))
+      (Ok ()) fk_registry
+
+(* ON UPDATE NO ACTION: a parent key change is rejected while
+   child rows reference the old key. *)
+let fk_check_parent_key db table columns old row =
+  if fk_suspended db then Ok ()
+  else
+    List.fold_left
+      (fun acc fk ->
+        Result.bind acc (fun () ->
+            if fk.fk_parent <> table then Ok ()
+            else
+              match column_index columns fk.fk_parent_column with
+              | None -> Ok ()
+              | Some i -> (
+                  let old_value = List.nth_opt old i in
+                  if old_value = List.nth_opt row i then Ok ()
+                  else
+                    match old_value with
+                    | None | Some Null -> Ok ()
+                    | Some v -> (
+                        match find_table db fk.fk_child with
+                        | None -> Ok ()
+                        | Some child -> (
+                            match
+                              column_index child.columns fk.fk_column
+                            with
+                            | None -> Ok ()
+                            | Some ci ->
+                                if
+                                  List.exists
+                                    (fun r ->
+                                      List.nth_opt r ci = Some v)
+                                    child.rows
+                                then
+                                  fk_error fk.fk_child fk.fk_column
+                                    fk.fk_parent
+                                else Ok ())))))
+      (Ok ()) fk_registry
+
+(* Commit precomputed (old, new) row pairs for [t], journaling
+   each changed row as a replace so replay preserves row
+   position. *)
+let raw_map_rows db t pairs =
+  t.rows <- List.map snd pairs;
+  List.iter
+    (fun (old, row') ->
+      if row' <> old then
+        journal db (JReplace (t.name, old, row'))
+          (cells_bytes old + cells_bytes row' + 32))
+    pairs;
+  if
+    t.name = "session_message"
+    && List.exists (fun (old, row') -> old <> row') pairs
+  then db.sm_index <- None
+
+(* Map rows of [t] through [f] as one update: FK checks run on
+   every changed row before anything is written, so a rejected
+   update leaves the table untouched. *)
+let map_rows_journal db t f =
+  let pairs = List.map (fun row -> (row, f row)) t.rows in
+  let rec validate = function
+    | [] -> Ok ()
+    | (old, row') :: rest when old = row' -> validate rest
+    | (old, row') :: rest ->
+        Result.bind (fk_check_row db t.name t.columns ~old row')
+          (fun () ->
+            Result.bind
+              (fk_check_parent_key db t.name t.columns old row')
+              (fun () -> validate rest))
+  in
+  match validate pairs with
+  | Error _ as e -> e
+  | Ok () ->
+      raw_map_rows db t pairs;
+      Ok ()
+
+(* ON DELETE CASCADE / SET NULL for [removed] parent rows,
+   recursively.  Idempotent: rows a dispatch compensation
+   already removed or nulled are simply not found again. *)
+let rec fk_cascade db parent_name parent_columns removed =
+  if removed <> [] && not (fk_suspended db) then
+    List.iter
+      (fun fk ->
+        if fk.fk_parent = parent_name then
+          match
+            ( column_index parent_columns fk.fk_parent_column,
+              find_table db fk.fk_child )
+          with
+          | Some pi, Some child -> (
+              match column_index child.columns fk.fk_column with
+              | None -> ()
+              | Some ci ->
+                  let keys =
+                    List.filter_map
+                      (fun row ->
+                        match List.nth_opt row pi with
+                        | None | Some Null -> None
+                        | Some v -> Some v)
+                      removed
+                  in
+                  if keys <> [] then
+                    match fk.fk_on_delete with
+                    | Fk_cascade ->
+                        let gone, kept =
+                          List.partition
+                            (fun row ->
+                              match List.nth_opt row ci with
+                              | Some v -> List.mem v keys
+                              | None -> false)
+                            child.rows
+                        in
+                        if gone <> [] then begin
+                          child.rows <- kept;
+                          child.row_count <- List.length kept;
+                          if child.name = "session_message" then
+                            db.sm_index <- None;
+                          List.iter
+                            (fun row ->
+                              journal db (JDelete (child.name, row))
+                                (cells_bytes row + 32))
+                            gone;
+                          fk_cascade db child.name child.columns gone
+                        end
+                    | Fk_set_null ->
+                        let pairs =
+                          List.map
+                            (fun row ->
+                              ( row,
+                                match List.nth_opt row ci with
+                                | Some v when List.mem v keys ->
+                                    List.mapi
+                                      (fun i c ->
+                                        if i = ci then Null else c)
+                                      row
+                                | _ -> row ))
+                            child.rows
+                        in
+                        raw_map_rows db child pairs)
+          | _ -> ())
+      fk_registry
 
 let create_table db name columns =
   if String.length name > max_name_bytes then
@@ -257,7 +551,10 @@ let insert db name cells =
       else if t.row_count >= max_rows then
         Error ("over " ^ string_of_int max_rows ^ " rows")
       else
-        match check_cells cells with
+        match
+          Result.bind (check_cells cells) (fun () ->
+              fk_check_row db name t.columns cells)
+        with
         | Error _ as e -> e
         | Ok () ->
             t.rows <- cells :: t.rows;
@@ -270,21 +567,24 @@ let select_all db name =
   | None -> Error ("no such table: " ^ name)
   | Some t -> Ok (List.rev t.rows)
 
+(* Delete matching rows; FK ON DELETE actions run on the
+   removed rows (see [fk_cascade]).  The count is rows removed
+   from [name] itself, not cascaded child rows. *)
 let delete_where db name pred =
   match find_table db name with
   | None -> Error ("no such table: " ^ name)
   | Some t ->
-      let before = t.row_count in
-      let removed, kept =
-        List.partition pred t.rows
-      in
+      let removed, kept = List.partition pred t.rows in
       t.rows <- kept;
-      t.row_count <- List.length t.rows;
+      t.row_count <- List.length kept;
+      if name = "session_message" && removed <> [] then
+        db.sm_index <- None;
       List.iter
         (fun row ->
           journal db (JDelete (name, row)) (cells_bytes row + 32))
         removed;
-      Ok (before - t.row_count)
+      fk_cascade db name t.columns removed;
+      Ok (List.length removed)
 
 (* ---- kv semantics on top (lib/kv.ml shape) ---- *)
 
@@ -357,8 +657,8 @@ let kv_rows db =
    NULL until joined, time_created integer); account_state(id
    integer PK, active_account_id text, active_org_id text) as a
    singleton row id=1.  The account_state FK to account(id) ON
-   DELETE SET NULL is not enforced here (account stays in sqlite;
-   known gap, see docs/DUCK-DB.md). *)
+   DELETE SET NULL is enforced at the raw row layer since
+   phase 24 (see [fk_registry]). *)
 
 let machine_table = "machine"
 let machine_columns = [ "id"; "key"; "time_created" ]
@@ -396,8 +696,8 @@ let machine_set_key db id key =
             (function
               | [ Text k; _; created ] when k = id ->
                   [ Text k; Text key; created ]
-              | row -> row);
-          Ok ())
+              | row -> row)
+          |> Result.map (fun () -> ()))
 
 let machine_delete db id =
   delete_where db machine_table (function
@@ -453,8 +753,8 @@ let account_state_set db account org =
               t.rows
           then begin
             map_rows_journal db t
-              (function Int 1L :: _ -> row | r -> r);
-            Ok ()
+              (function Int 1L :: _ -> row | r -> r)
+            |> Result.map (fun () -> ())
           end
           else insert db account_state_table row)
 
@@ -473,8 +773,8 @@ let account_state_clear_active db account_id =
 (* ---- permission / event_sequence semantics (phase 5) ----
 
    permission(id PK, project_id, action, resource, time_created,
-   time_updated); FK to project ON DELETE CASCADE not enforced
-   (project stays in sqlite; known gap).
+   time_updated); FK to project ON DELETE CASCADE enforced at
+   the raw row layer since phase 24.
    event_sequence(aggregate_id PK, seq, owner_id): seq -1 is the
    claimed-but-no-event sentinel (latest_seq reports None);
    owner claim/append are single read-modify-writes meant to run
@@ -549,8 +849,8 @@ let permission_update db ~id ~action ~resource ~now_ms =
               | [ Text k; project; _; _; created; _ ] when k = id ->
                   [ Text k; project; Text action; Text resource; created;
                     Int now_ms ]
-              | row -> row);
-          Ok ())
+              | row -> row)
+          |> Result.map (fun () -> ()))
 
 let permission_delete db id =
   delete_where db permission_table (function
@@ -592,8 +892,8 @@ let event_sequence_put db aggregate_id seq owner =
           t.rows
       then begin
         map_rows_journal db t
-          (function Text k :: _ when k = aggregate_id -> row | r -> r);
-        Ok ()
+          (function Text k :: _ when k = aggregate_id -> row | r -> r)
+        |> Result.map (fun () -> ())
       end
       else insert db event_sequence_table row
 
@@ -656,10 +956,10 @@ let event_sequence_upsert db aggregate_id seq ~only_raise =
 
    Shape mirrors sqlite_store schema: session_message(id PK,
    session_id, type, seq, time_created, time_updated, data).
-   The FK to session_v2(id) ON DELETE CASCADE is NOT enforced
-   here (session_v2 stays in sqlite; known gap, docs/DUCK-DB.md):
-   orphan rows are possible if a session row vanishes without
-   going through remove_session.  Unique (session_id, seq) and
+   The FK to session_v2(id) ON DELETE CASCADE is enforced at
+   the raw row layer since phase 24: deleting a session row
+   cascades its messages (orphans remain possible only via
+   FK-suspended import of pre-enforcement data).  Unique (session_id, seq) and
    id uniqueness are enforced.  [data] is the message JSON
    envelope: since phase 17 assistant parts split into
    session_part rows exactly like sqlite (envelope keeps
@@ -849,17 +1149,22 @@ let session_message_update db ~session_id ~id ~type_ ~updated ~data =
       | None -> Error ("no such table: " ^ session_message_table)
       | Some t ->
           let found = ref false in
-          map_rows_journal db t
-            (fun cells ->
-              match session_message_row_of_cells cells with
-              | Some r when r.sm_id = id && r.sm_session_id = session_id ->
-                  found := true;
-                  session_message_cells
-                    { r with sm_type = type_; sm_updated = updated;
-                             sm_data = data }
-              | _ -> cells);
-          if !found then db.sm_index <- None;
-          Ok !found)
+          match
+            map_rows_journal db t
+              (fun cells ->
+                match session_message_row_of_cells cells with
+                | Some r
+                  when r.sm_id = id && r.sm_session_id = session_id ->
+                    found := true;
+                    session_message_cells
+                      { r with sm_type = type_; sm_updated = updated;
+                               sm_data = data }
+                | _ -> cells)
+          with
+          | Error _ as e -> e
+          | Ok () ->
+              if !found then db.sm_index <- None;
+              Ok !found)
 
 let session_message_delete db id =
   db.sm_index <- None;
@@ -877,8 +1182,9 @@ let session_message_delete_session db session_id =
    Full 37-column row as cells, column order = sqlite_store
    [session_columns].  cost (real) is stored as Text "%g", the
    same rendering the sqlite path writes; readers parse it back.
-   FK to project and the session_search FTS triggers are not
-   enforced/seen on the duck side (known gaps, docs/DUCK-DB.md). *)
+   FK to project is enforced at the raw row layer since
+   phase 24; the session_search FTS triggers are not seen on
+   the duck side (the duck search index reads rows directly). *)
 
 let session_v2_table = "session_v2"
 
@@ -927,8 +1233,8 @@ let session_v2_upsert db cells =
                 if session_v2_exists db id then begin
                   map_rows_journal db t
                     (fun row ->
-                      if session_v2_id_of row = Some id then cells else row);
-                  Ok ()
+                      if session_v2_id_of row = Some id then cells else row)
+                  |> Result.map (fun () -> ())
                 end
                 else insert db session_v2_table cells))
 
@@ -951,10 +1257,9 @@ let session_v2_touch db id now_ms =
 
    project: 14 columns, column order = sqlite_store schema.
    FK referrers (permission/project_directory/session_v2/
-   worktree/env_secret ON DELETE CASCADE) are not enforced on
-   the duck side: deleting a project row here does not cascade,
-   and rows in still-sqlite tables keep pointing at it (known
-   gap, docs/DUCK-DB.md).  workspace: 5 columns, no FK in the
+   worktree/env_secret ON DELETE CASCADE) are enforced at the
+   raw row layer since phase 24: deleting a project row here
+   cascades them (recursively through session_v2).  workspace: 5 columns, no FK in the
    current schema; no OCaml caller reads or writes it yet (only
    schema/migrations), so lib/workspace_store.ml is the wiring
    point, like account_state in phase 4. *)
@@ -1051,8 +1356,8 @@ let project_upsert db ~id ~worktree ~vcs ~name ~now_ms =
                 | Some r when r.pr_id = id ->
                     project_cells
                       { r with pr_vcs = vcs; pr_updated = now_ms }
-                | _ -> row);
-            Ok ()
+                | _ -> row)
+            |> Result.map (fun () -> ())
           end
           else
             insert db project_table
@@ -1139,8 +1444,8 @@ let workspace_upsert db row =
                   | Some r when r.ws_id = row.ws_id ->
                       workspace_cells
                         { row with ws_created_at = old.ws_created_at }
-                  | _ -> cells);
-              Ok ()
+                  | _ -> cells)
+              |> Result.map (fun () -> ())
           | None -> insert db workspace_table (workspace_cells row)))
 
 let workspace_touch db id now_ms =
@@ -1159,9 +1464,8 @@ let workspace_delete db id =
 
    project_directory(5) and worktree(4): PK (project_id,
    directory), FK to project ON DELETE CASCADE in sqlite.  The
-   cascade is not enforced duck-side (deleting a duck project
-   row leaves these rows; known gap, docs/DUCK-DB.md), and
-   sqlite FK parent checks cannot see a duck project row.
+   cascade is enforced at the raw row layer since phase 24,
+   and sqlite FK parent checks cannot see a duck project row.
    space(4): PK (space, key), no FK; meta rows live in the
    empty space at revision 0 (epoch / floor:<space>). *)
 
@@ -1240,8 +1544,8 @@ let project_directory_upsert db row =
                          && r.pd_directory = row.pd_directory ->
                       project_directory_cells
                         { row with pd_created = old.pd_created }
-                  | _ -> cells);
-              Ok ()
+                  | _ -> cells)
+              |> Result.map (fun () -> ())
           | None ->
               insert db project_directory_table
                 (project_directory_cells row)))
@@ -1354,8 +1658,8 @@ let worktree_create db ~project_id ~directory ~strategy ~replace
                       when r.wt_project_id = project_id
                            && r.wt_directory = directory ->
                         worktree_cells { r with wt_strategy = strategy }
-                    | _ -> cells);
-                Ok true
+                    | _ -> cells)
+                |> Result.map (fun () -> true)
               end))
 
 let worktree_delete db project_id directory =
@@ -1438,8 +1742,8 @@ let space_upsert db row =
                     when r.sp_space = row.sp_space
                          && r.sp_key = row.sp_key ->
                       space_cells row
-                  | _ -> cells);
-              Ok ()
+                  | _ -> cells)
+              |> Result.map (fun () -> ())
           | None -> insert db space_table (space_cells row)))
 
 (* Batch upsert (SpaceRows.write transaction): every row is
@@ -1507,8 +1811,8 @@ let space_set_value db ~space ~key ~value =
                   match space_row_of_cells cells with
                   | Some r when r.sp_space = space && r.sp_key = key ->
                       space_cells { r with sp_value = value }
-                  | _ -> cells);
-              Ok ()
+                  | _ -> cells)
+              |> Result.map (fun () -> ())
           | None -> insert db space_table (space_cells row)))
 
 (* SpaceRows.purge: delete tombstones (value IS NULL) at or
@@ -1609,8 +1913,8 @@ let instruction_entry_upsert db row =
                          && r.ie_key = row.ie_key ->
                       instruction_entry_cells
                         { row with ie_created = old.ie_created }
-                  | _ -> cells);
-              Ok ()
+                  | _ -> cells)
+              |> Result.map (fun () -> ())
           | None ->
               insert db instruction_entry_table
                 (instruction_entry_cells row)))
@@ -1728,8 +2032,8 @@ let instruction_state_save_current db session_id current =
                   | Some r when r.is_session_id = session_id ->
                       instruction_state_cells
                         { r with is_current = current }
-                  | _ -> cells);
-              Ok ()
+                  | _ -> cells)
+              |> Result.map (fun () -> ())
           | None ->
               insert db instruction_state_table
                 (instruction_state_cells row)))
@@ -1747,8 +2051,8 @@ let instruction_state_advance db session_id epoch_start =
                 { r with is_epoch_start = epoch_start;
                   is_through_seq = epoch_start;
                   is_initial = r.is_current }
-          | _ -> cells);
-      Ok ()
+          | _ -> cells)
+      |> Result.map (fun () -> ())
 
 let instruction_state_insert_ignore db row =
   match check_cells (instruction_state_cells row) with
@@ -1852,8 +2156,8 @@ let session_inbox_set_delivery db id delivery =
           match session_inbox_row_of_cells cells with
           | Some r when r.si_id = id ->
               session_inbox_cells { r with si_delivery = delivery }
-          | _ -> cells);
-      Ok ()
+          | _ -> cells)
+      |> Result.map (fun () -> ())
 
 (* synthetic wake mark: only the session's own synthetic row. *)
 let session_inbox_set_wake db ~session_id ~id =
@@ -1866,8 +2170,8 @@ let session_inbox_set_wake db ~session_id ~id =
             when r.si_id = id && r.si_session_id = session_id
                  && r.si_type = "synthetic" ->
               session_inbox_cells { r with si_wake = true }
-          | _ -> cells);
-      Ok ()
+          | _ -> cells)
+      |> Result.map (fun () -> ())
 
 let session_inbox_delete_session db session_id =
   delete_where db session_inbox_table (fun row ->
@@ -1933,8 +2237,8 @@ let instruction_blob_put db row =
                   match instruction_blob_row_of_cells cells with
                   | Some r when r.ib_hash = row.ib_hash ->
                       instruction_blob_cells row
-                  | _ -> cells);
-              Ok ()
+                  | _ -> cells)
+              |> Result.map (fun () -> ())
           | None ->
               insert db instruction_blob_table
                 (instruction_blob_cells row)))
@@ -2050,8 +2354,8 @@ let job_upsert db row =
                     when r.jb_notification_id
                          = row.jb_notification_id ->
                       job_cells { row with jb_created = old.jb_created }
-                  | _ -> cells);
-              Ok ()
+                  | _ -> cells)
+              |> Result.map (fun () -> ())
           | None -> insert db job_table (job_cells row)))
 
 (* UPDATE job SET status/output/error/time_updated WHERE
@@ -2070,7 +2374,8 @@ let job_update db notification_id ~status ~output ~error ~now_ms =
       | None -> Error ("no such table: " ^ job_table)
       | Some t ->
           let matched = job_get db notification_id <> None in
-          if matched then
+          if not matched then Ok false
+          else
             map_rows_journal db t (fun cells ->
                 match job_row_of_cells cells with
                 | Some r
@@ -2079,8 +2384,8 @@ let job_update db notification_id ~status ~output ~error ~now_ms =
                       { r with jb_status = status;
                         jb_output = output; jb_error = error;
                         jb_updated = now_ms }
-                | _ -> cells);
-          Ok matched)
+                | _ -> cells)
+            |> Result.map (fun () -> matched))
 
 let job_delete db notification_id =
   Result.map (fun n -> n > 0)
@@ -2108,13 +2413,13 @@ let job_delete_session db session_id =
    (grep-verified; account_state.active_account_id FKs to
    account but nothing writes account rows), so the store
    modules are the wiring points, like job in phase 13.
-   account_state's ON DELETE SET NULL is not enforced on the
-   duck side (known FK gap).
+   account_state's ON DELETE SET NULL is enforced at the raw
+   row layer since phase 24.
    event (6 cols, id PK, FK aggregate_id ->
    event_sequence ON DELETE CASCADE): no SQL caller either
    (durable events go through event_sequence append); the
-   cascade is not enforced on duck, delete_aggregate is the
-   explicit compensation.  Unique (aggregate_id, seq) is
+   cascade is enforced at the raw row layer since phase 24;
+   delete_aggregate remains as an explicit entry point.  Unique (aggregate_id, seq) is
    not in the schema, so insert only checks the PK.
    session_asset (21 cols, id PK, FK session_id ->
    session_v2 CASCADE, blob_id -> blob_v2 SET NULL): real
@@ -2205,8 +2510,8 @@ let account_upsert db row =
                   | Some r when r.ac_id = row.ac_id ->
                       account_cells
                         { row with ac_created = old.ac_created }
-                  | _ -> cells);
-              Ok ()
+                  | _ -> cells)
+              |> Result.map (fun () -> ())
           | None -> insert db account_table (account_cells row)))
 
 let account_delete db id =
@@ -2307,8 +2612,8 @@ let control_account_upsert db row =
                          && r.ca_url = row.ca_url ->
                       control_account_cells
                         { row with ca_created = old.ca_created }
-                  | _ -> cells);
-              Ok ()
+                  | _ -> cells)
+              |> Result.map (fun () -> ())
           | None ->
               insert db control_account_table
                 (control_account_cells row)))
@@ -2322,7 +2627,8 @@ let control_account_set_active db email url =
       let matched =
         control_account_get db email url <> None
       in
-      if matched then
+      if not matched then Ok false
+      else
         map_rows_journal db t (fun cells ->
             match control_account_row_of_cells cells with
             | Some r ->
@@ -2332,8 +2638,8 @@ let control_account_set_active db email url =
                       (if r.ca_email = email && r.ca_url = url
                        then 1L
                        else 0L) }
-            | None -> cells);
-      Ok matched
+            | None -> cells)
+        |> Result.map (fun () -> matched)
 
 let control_account_delete db email url =
   Result.map (fun n -> n > 0)
@@ -2519,8 +2825,8 @@ let session_asset_put db row =
                   match session_asset_row_of_cells cells with
                   | Some r when r.sa_id = row.sa_id ->
                       session_asset_cells row
-                  | _ -> cells);
-              Ok ()
+                  | _ -> cells)
+              |> Result.map (fun () -> ())
           | None ->
               insert db session_asset_table
                 (session_asset_cells row)))
@@ -2557,8 +2863,8 @@ let session_asset_clear_blob db blob_id =
           | Some r when r.sa_blob_id = Some blob_id ->
               incr changed;
               session_asset_cells { r with sa_blob_id = None }
-          | _ -> cells);
-      Ok !changed
+          | _ -> cells)
+      |> Result.map (fun () -> !changed)
 
 (* ---- artifact / automation / blob family (phase 15) ----
 
@@ -2585,8 +2891,9 @@ let session_asset_clear_blob db blob_id =
    remove_session cleanup scripts likewise (known
    cross-backend gap, same shape as session_asset phase 14).
    FKs (blob_ref/blob_ref_v2 -> session_v2/blob/blob_v2
-   CASCADE) are not enforced on duck; delete_session /
-   delete_hash are the explicit compensations. *)
+   CASCADE) are enforced at the raw row layer since phase 24;
+   delete_session / delete_hash remain as explicit entry
+   points. *)
 
 let p15_init db table columns =
   match create_table db table columns with
@@ -2610,8 +2917,8 @@ let p15_put db table cells same_key =
       | Some t ->
           if List.exists same_key t.rows then begin
             map_rows_journal db t (fun row ->
-                if same_key row then cells else row);
-            Ok ()
+                if same_key row then cells else row)
+            |> Result.map (fun () -> ())
           end
           else insert db table cells)
 
@@ -3428,7 +3735,15 @@ let session_part_replace_message db ~message_id rows =
             "UNIQUE constraint failed: session_part.message_id, \
              session_part.ordinal"
         else (
-          match check_cells (session_part_cells row) with
+          (* FK parents are checked here, before the old rows
+             are deleted, so a rejected replace keeps them *)
+          match
+            Result.bind
+              (check_cells (session_part_cells row))
+              (fun () ->
+                fk_check_row db session_part_table
+                  session_part_columns (session_part_cells row))
+          with
           | Error _ as e -> e
           | Ok () -> validate (row.sp_ordinal :: seen) rest)
   in
@@ -3459,9 +3774,8 @@ let session_part_replace_message db ~message_id rows =
    rows may carry NULL integration_id / active and are skipped
    on read by the caller, exactly like sqlite).  env_secret
    (8 cols): unique (scope_key, name), FK project_id -> project
-   ON DELETE CASCADE is NOT enforced duck-side (deleting a
-   project leaves orphan secret rows; callers delete secrets
-   explicitly).  Both value cells are unbounded text in sqlite
+   ON DELETE CASCADE enforced at the raw row layer since
+   phase 24.  Both value cells are unbounded text in sqlite
    and bounded by the 1MiB duck cell bound here: over-bound
    puts error honestly and keep the old row, never truncate
    (a dropped secret would be silent credential loss). *)
@@ -3593,22 +3907,11 @@ let env_secret_delete_project db project_id =
       | Some r -> r.es_project_id = Some project_id
       | None -> false)
 
-(* FK parent-row checks (phase 20).  The final sqlite schema
-   has 21 REFERENCES (19 ON DELETE CASCADE, 2 SET NULL);
-   parent deletes are compensated at the dispatch points
-   (project/session/message/account/blob/blob_v2) and these
-   checks reject child writes whose parent row is missing,
-   mirroring PRAGMA foreign_keys=ON (including under
-   INSERT OR IGNORE / OR REPLACE, which do not suppress FK
-   violations in sqlite).  Dispatch modules call these inside
-   the shared duck lock before writing; raw Duck_db row
-   functions stay unchecked so stock import order and
-   standalone wiring tests are unaffected. *)
-let fk_error table column parent =
-  Error
-    (Printf.sprintf "FOREIGN KEY constraint failed: %s.%s -> %s" table
-       column parent)
-
+(* FK parent-row checks (phase 20), kept as dispatch-layer
+   early errors inside the shared duck lock.  Since phase 24
+   the raw row layer enforces the same checks (see
+   [fk_registry] above), so these are belt-and-braces: same
+   message, raised before the write is attempted. *)
 let fk_project db table id =
   if project_get db id <> None then Ok ()
   else fk_error table "project_id" "project"
@@ -3666,10 +3969,15 @@ let import_rows db name rows =
                 Result.bind (check_cells cells) (fun () -> validate rest)
         in
         Result.bind (validate rows) (fun () ->
-            List.fold_left
-              (fun acc cells ->
-                Result.bind acc (fun () -> insert db name cells))
-              (Ok ()) rows)
+            (* phase 24: bulk import is the FK-suspension path;
+               the stock import walks tables child-before-parent,
+               so parent rows may not exist yet (see
+               [with_fk_suspended]) *)
+            with_fk_suspended db (fun () ->
+                List.fold_left
+                  (fun acc cells ->
+                    Result.bind acc (fun () -> insert db name cells))
+                  (Ok ()) rows))
 
 (* ---- persistence: DUCKDB2 append-only log (phase 7) ----
 

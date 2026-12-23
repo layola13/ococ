@@ -14,6 +14,18 @@ let check name cond =
 
 let is_error = function Error _ -> true | Ok _ -> false
 
+(* phase 24: raw-layer FK enforcement needs parent rows seeded,
+   as real callers ensure them first *)
+let seed_session db id =
+  ignore (Duck_db.session_v2_init db);
+  ignore
+    (Duck_db.session_v2_upsert db
+       (Duck_db.Text id :: List.init 36 (fun _ -> Duck_db.Null)))
+
+let seed_project db id =
+  ignore (Duck_db.project_init db);
+  ignore (Duck_db.project_ensure db ~id ~worktree:"/work" ~now_ms:1L)
+
 let () =
   let db = Duck_db.open_db () in
   check "kv_init" (Duck_db.kv_init db = Ok ());
@@ -149,6 +161,8 @@ let () =
   ignore (Duck_db.permission_init db3);
   ignore (Duck_db.event_sequence_init db3);
   ignore (Duck_db.session_message_init db3);
+  seed_project db3 "proj";
+  seed_session db3 "sess";
   ignore (Duck_db.kv_set db3 ~now_ms:1L "k1" "v1");
   ignore (Duck_db.kv_set db3 ~now_ms:1L "k2" "v2");
   check "log snapshot save" (Duck_db.save db3 path3 = Ok ());

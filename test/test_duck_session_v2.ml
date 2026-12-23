@@ -58,6 +58,13 @@ let row id parent title updated =
       | _ -> Duck_db.Null)
     Duck_db.session_v2_columns
 
+(* phase 24: raw-layer FK enforcement needs the project parent *)
+let seed_project db =
+  ignore (Duck_db.project_init db);
+  ignore
+    (Duck_db.project_ensure db ~id:"proj_1" ~worktree:"/tmp/work"
+       ~now_ms:1L)
+
 let verify_mode db_path =
   Kv.set_backend (Some Kv.Duck);
   let db = Sqlite_store.make db_path in
@@ -83,6 +90,7 @@ let () =
       let db = Duck_db.open_db () in
       check "init" (Duck_db.session_v2_init db = Ok ());
       check "init idempotent" (Duck_db.session_v2_init db = Ok ());
+      seed_project db;
       check "upsert root"
         (Duck_db.session_v2_upsert db (row "ses_1" None "Root" 2000L)
          = Ok ());
@@ -159,6 +167,7 @@ let () =
       let put =
         Duck_backend.with_duck "session_v2" store.Sqlite_store.path
           store.Sqlite_store.duck_token (fun state ->
+            seed_project state.duck;
             let r =
               Duck_db.session_v2_upsert state.duck
                 (row "ses_1" None "Root" 2000L)

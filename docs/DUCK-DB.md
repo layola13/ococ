@@ -1438,3 +1438,103 @@ searchBackend 标注更新为 duck-index。默认 sqlite 路径
 - FK 原始行层强制（现分发层强制 + 明记）；
 - sqlite3 CLI 子进程仍为默认后端与遗留源读者（v1/next
   源文件、存量导入）保留。
+
+## 第二十四阶段（2026-12-23，FK 原始行层强制）
+
+第二十阶段把 FK 强制放在分发层（父行检查 + 级联补偿），
+Duck_db 原始行函数不查并明记为偏离。本阶段把强制下沉到
+原始行层，分发层保留为同语义的提前检查与幂等补偿。
+默认 sqlite 路径不变。
+
+### 注册表与三漏斗
+
+- Duck_db.fk_registry：终版 schema 21 处 REFERENCES 全表
+  （子表/列 -> 父表/键列 + ON DELETE 动作，19 CASCADE +
+  2 SET NULL，与 sqlite_store schema 逐条对齐）。
+- 强制点是全部领域行函数必经的三个漏斗：insert、
+  map_rows_journal（更新）、delete_where（删除）。
+  - insert：非 NULL FK 格必须指向存在的父行，否则报错
+    且不写（形同 foreign_keys=ON，OR IGNORE/OR REPLACE
+    亦不抑制）；NULL 格放行，同 sqlite。
+  - update：变更的 FK 格必须指向存在的父行；父键被子行
+    引用时改键拒绝（ON UPDATE NO ACTION，schema 默认）；
+    未变更的 FK 格不复查，存量孤儿行 touch/改其他列
+    照常（同 sqlite）；拒绝的更新整表不写（先校验后落）。
+    map_rows_journal 因此改返回 result，26 个调用点传播。
+  - delete：删父行递归级联子行（project -> session_v2
+    -> session_message -> session_part 等全图），SET NULL
+    两处（account_state.active_account_id、
+    session_asset.blob_id）置空保留子行；每个子行变更都
+    进 journal 与第二十三阶段变更队列，持久化重放与 FTS
+    索引增量看到与分发补偿相同的变更序列；级联删
+    session_message 行同步失效消息索引缓存。
+- 形状容忍：子列/父键列在当前列形中缺席（迁移前形状）
+  跳过该条，reconcile 管形状漂移；父表缺席算违规（父行
+  不可能存在）。父行查找扫父表（行新到旧存储，刚写的
+  父行靠前命中）；无父键索引，大表子行插入成本随父表
+  行数线性，明记。
+
+### 豁免开关与导入路径
+
+- Duck_db.with_fk_suspended：有界动态作用域的
+  foreign_keys=OFF（不查父行、不级联、不置空），可嵌套、
+  异常恢复深度，不落盘。普通路径永不挂起。
+- import_rows（第十九阶段存量导入入口）内部挂起：存量
+  导入按 schema 表序走、子表在父表之前，顺序无法父先；
+  导入的孤儿行原样保留（源库事实），导入后普通写恢复
+  强制。phase24 测试含真实存量导入子先父后全链
+  （sqlite 源 digest 不变）。
+- load / journal 重放 / 压实 / schema reconcile 直接构造
+  或重写 db 值、不经原始行层，无需开关；带孤儿行的旧
+  文件照常加载，加载后强制恢复、孤儿 touch 照常。
+- v1_migration 写序本就父先（global project、导入
+  project、session、message），不挂起、保持强制
+  （phase20 全链不回归）。
+
+### 与分发层协调
+
+- 第二十阶段 fk_* 父行检查保留：同锁内写前提前报错，
+  错误串与行层一致（FOREIGN KEY constraint failed:
+  子表.列 -> 父表）。
+- 级联补偿变幂等 no-op：补偿点都在父删之后运行，子行
+  已被行层级联删/置空，补偿再删/再置空找不到行；各点
+  或忽略计数、或计数取自自身删除，不双重执行、不误报。
+  带行外副作用的补偿不变且仍先行：remove_session 的
+  blob 文件释放、project remove 的逐 session 清理。
+- session_part_replace_message 预校验 FK 父行再删旧行，
+  拒绝的替换不丢旧 part。
+
+### 测试种子与语义更新
+
+- 独立 test_duck_* 与 phase20/22/23 语料补父行种子
+  （project/session/message 父行，断言语义不变）；
+  phase23 两处按新语义更新：session 删除级联消息、
+  重加 session 不恢复消息 doc（仅标题 doc 回来，索引与
+  扫描仍逐组一致）；ghost 消息（消息先于 session）改在
+  with_fk_suspended 下构造，模拟存量孤儿，断言不变。
+- 新增 test_duck_phase24 126/126：注册表计数、21 条
+  REFERENCES 逐条缺父拒绝/有父放行、更新改 FK/改父键/
+  孤儿 touch、project 全图递归级联、message/blob/
+  blob_v2/account/event_sequence/session 各父删动作、
+  豁免开关嵌套/异常/挂起删不级联、import_rows 子先父
+  后与孤儿保真、级联 journal 重放 + 变更队列 + 索引
+  失效、孤儿文件加载后强制恢复、分发协调
+  （Project_store.remove / remove_session /
+  blob_v2_delete）、存量导入真实路径。
+
+### 读数
+
+- lib + bin/main.exe 构建 rc=0（4.14.1，-j 2）。
+- duck 测试合计 1069 ok/0 fail：独立 15 个 536 +
+  phase19 40 + phase20 41 + phase21 31 + phase22 56 +
+  phase23 239（基线 943 全过）+ phase24 126。
+- 默认 sqlite db 相关子集 10/10（同第十九阶段清单）。
+- 真实二进制隔离 HOME --db duck --help/session list
+  rc=0 且不创建 sqlite 文件（仅 duck lock 文件）。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读（原版 sqlite 格式互读未满足，lion 合并
+  门槛；真实语料 FTS 同序亦仍是合并门槛，未验）；
+- sqlite3 CLI 子进程仍为默认后端与遗留源读者（v1/next
+  源文件、存量导入）保留。

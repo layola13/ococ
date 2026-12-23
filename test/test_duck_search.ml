@@ -54,6 +54,10 @@ let seed db =
   Duck_backend.with_duck "session_search" db.Sqlite_store.path
     db.Sqlite_store.duck_token (fun state ->
       let duck = state.Duck_backend.duck in
+      (* phase 24: project parent for the session rows *)
+      ignore
+        (Duck_db.project_ensure duck ~id:"proj_1"
+           ~worktree:"/tmp/work" ~now_ms:1L);
       ignore
         (Duck_db.session_v2_upsert duck
            (session_row "ses_1" None "Database" "/tmp/work"

@@ -58,6 +58,12 @@ let seed_parents db ?(projects = []) ?(sessions = [])
           ignore
             (Duck_db.project_ensure duck ~id ~worktree ~now_ms:1L))
         projects;
+      (* phase 24: seeded sessions reference proj1; ensure the
+         project parent row exists *)
+      if sessions <> [] then
+        ignore
+          (Duck_db.project_ensure duck ~id:"proj1" ~worktree:"/work"
+             ~now_ms:1L);
       List.iter
         (fun id ->
           ignore
@@ -265,6 +271,12 @@ let () =
                      | Error _ -> ())
                  | Error _ -> ())
              | None -> ()));
+      (* phase 24: the delete+reinsert above cascades the
+         permission row (FK ON DELETE CASCADE); seed it again *)
+      Permission_saved.insert_ignore db
+        { Duck_db.p_id = "p1"; p_project_id = "proj1";
+          p_action = "bash"; p_resource = "ls *"; p_created = 10L;
+          p_updated = 10L };
       check "duck project all order"
         (Project_store.all_id_worktree db
          = [ ("proj2", "/work/two"); ("proj1", "/work/one") ]);
