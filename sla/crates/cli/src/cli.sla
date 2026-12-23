@@ -6911,6 +6911,7 @@ fn cl_cmd_upgrade(st: &ClState, args: &Vec<Str>) -> ClFlow {
         while pi < 3 {
             let part: Str = parts[pi];
             if cl_len(part) == 0 { valid = false; };
+            if cl_len(part) > 1 && cl_byte(part, 0) == 48 { valid = false; };
             let ci: i64 = 0;
             while ci < cl_len(part) {
                 let b: i64 = cl_byte(part, ci);

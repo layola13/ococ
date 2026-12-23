@@ -269,6 +269,7 @@
   (current-version skip + invalid-version fail; release lookup /
   installer execution remain POSTPARSE).
   AB7-S159 segment covered upgrade v-prefix/short-method target.
+  AB7-S160 segment ported upgrade leading-zero version rejection.
   Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
