@@ -7918,3 +7918,27 @@ real-network export payloads beyond the scripted
 table, auth headers/password env on the wire
 unmodeled (POSTPARSE); no-id tty picker and run
 remote remain uncleared faces.
+
+AE12-S41 session export no-id tty picker
+deterministic face (12 new cases, 1327 total):
+scripted tty (OPENCODE_CLI_TTY=1) no-positional
+session export; endpoint/health resolve first
+(remote rows via GET
+/api/session?limit=100&order=desc&directory=
+<cwd> remote_data over OPENCODE_CLI_REMOTE
+scripted https face, rows/empty/500/badjson list
+outcomes all reach the picker; local via
+load_context empty store), then export_picker
+tcgetattr on the real stdin fd fails ENOTTY
+handler error before any frame draws (same
+deterministic face as S29 mini); endpoint/health
+errors bare stderr code 1 before the picker
+(standalone combo, badurl/noenv infer health
+failure, health noversion/401); --sanitize and
+--server= eq form ride the same face.
+Disclosed: picker frames/keys/search/selected
+export unreachable in the harness, http
+real-socket health, unscripted real-network
+payloads, auth headers/password env on the wire
+unmodeled (POSTPARSE); run remote remains an
+uncleared face.

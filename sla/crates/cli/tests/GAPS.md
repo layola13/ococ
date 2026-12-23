@@ -639,3 +639,10 @@ AE12-S40 session export --server scripted face (19
 cases): scripted https success/error faces only; http
 real-socket, real-network payloads unmodeled
 (POSTPARSE).
+AE12-S41 session export no-id tty picker
+deterministic face (12 cases): scripted tty
+endpoint/health + remote rows/local empty store
+then tcgetattr ENOTTY handler error; picker
+frames/keys/search/selected export, http
+real-socket, real-network payloads unmodeled
+(POSTPARSE).

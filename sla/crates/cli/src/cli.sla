@@ -6931,10 +6931,25 @@ fn cl_cmd_session_delete(st: &ClState, args: &Vec<Str>) -> ClFlow {
 // load_context. Non-ses schema fires before
 // endpoint resolution; no-id non-tty resolves
 // the endpoint/health first, then Pass a session
-// ID. No-id tty picker and run remote stay
-// POSTPARSE; http real-socket / unscripted real
-// network / auth headers stay POSTPARSE (GAPS
-// AE12-S40).
+// ID. Run remote stays POSTPARSE; http
+// real-socket / unscripted real network / auth
+// headers stay POSTPARSE (GAPS AE12-S40).
+//
+// AE12-S41 session export no-id tty picker
+// deterministic face (lib/cli.ml
+// session_export_command no-positional tty branch
+// + export_picker). Scripted tty: endpoint/health
+// resolve first (remote rows via GET
+// /api/session?limit=100&order=desc&directory=
+// <cwd> remote_data, any list outcome incl.
+// 500/badjson collapses to the picker; local via
+// load_context empty store), then export_picker
+// tcgetattr on the real stdin fd fails ENOTTY
+// handler error before any frame draws (same
+//口径 as S29 mini). Picker frames/keys/search/
+// selected export unreachable in the harness and
+// stay POSTPARSE; run remote remains uncleared
+// (GAPS AE12-S41).
 fn cl_sesexp_scripted_resp(mode: Str) -> ClAuthRemoteResp {
     if cl_eq(mode, cl_s("sesexp-ok")) {
         return ClAuthRemoteResp { found: true, status: 200,
@@ -6976,10 +6991,22 @@ fn cl_sesexp_scripted_resp(mode: Str) -> ClAuthRemoteResp {
                               body: cl_s("") };
 }
 
+fn cl_sesexp_picker_enotty(st: &ClState,
+                           advance_ms: i64) -> ClFlow {
+    let frames: Vec<Str> = Vec::new();
+    frames.push(cl_s(
+        "at Raised by primitive operation at unknown location"));
+    st.clock_ms = st.clock_ms + advance_ms;
+    return cl_flow_handler_error(1,
+        cl_s("Unix.Unix_error(Unix.ENOTTY, \"tcgetattr\", \"\")"),
+        frames);
+}
+
 fn cl_sesexp_remote_exec(st: &ClState,
                          parsed: &ClParsed,
                          session_id: Str,
-                         has_id: bool) -> ClFlow {
+                         has_id: bool,
+                         picker: bool) -> ClFlow {
     let server: ClOptStr = cl_value_of(parsed,
                                        cl_s("--server"));
     if cl_has_bool(parsed, cl_s("--standalone")) {
@@ -7023,6 +7050,12 @@ fn cl_sesexp_remote_exec(st: &ClState,
             cl_s(": ECONNREFUSED: Unable to connect. Is the computer able to access the url?")));
     };
     if !has_id {
+        if picker {
+            cl_api_http_log(st, cl_s("GET"), cl_cat3(url,
+                cl_s("/api/session?limit=100&order=desc&directory="),
+                cl_api_encode(st.cwd)), cl_s(""));
+            return cl_sesexp_picker_enotty(st, 0);
+        };
         return cl_mcp_remote_fail(st, cl_s(
             "Pass a session ID when running without an interactive terminal"));
     };
@@ -7104,7 +7137,8 @@ fn cl_cmd_session_export(st: &ClState, args: &Vec<Str>) -> ClFlow {
         };
         if cl_value_of(&res.parsed, cl_s("--server")).has {
             return cl_sesexp_remote_exec(st, &res.parsed,
-                                         session_id, true);
+                                         session_id, true,
+                                         false);
         };
         let ctx: ClFlow = cl_session_context(st);
         if ctx.kind != 0 { return ctx; };
@@ -7115,12 +7149,19 @@ fn cl_cmd_session_export(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if !(st.stdin_tty && st.stderr_tty) {
         if cl_value_of(&res.parsed, cl_s("--server")).has {
             return cl_sesexp_remote_exec(st, &res.parsed,
-                                         cl_s(""), false);
+                                         cl_s(""), false,
+                                         false);
         };
         cl_eprintln(st, cl_s("Pass a session ID when running without an interactive terminal"));
         return cl_flow_ok(1);
     };
-    return cl_post_parse(st, cl_s("session export"));
+    if cl_value_of(&res.parsed, cl_s("--server")).has {
+        return cl_sesexp_remote_exec(st, &res.parsed,
+                                     cl_s(""), false, true);
+    };
+    let ctx: ClFlow = cl_session_context(st);
+    if ctx.kind != 0 { return ctx; };
+    return cl_sesexp_picker_enotty(st, 6000);
 }
 
 fn cl_normalize_path(path: Str) -> Str {

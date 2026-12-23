@@ -1329,6 +1329,18 @@ let setups : (string * setup) list = [
   ("session-export-server-trailing-slash", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "sesexp-ok")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("session-export-server-schema", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "exit")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("session-export-server-noid", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "exit")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-export-picker-local-tty", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-export-picker-remote-rows", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1"); ("OPENCODE_CLI_REMOTE", "sesexp-picker-rows")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-export-picker-remote-empty", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1"); ("OPENCODE_CLI_REMOTE", "sesexp-picker-empty")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-export-picker-remote-list-500", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1"); ("OPENCODE_CLI_REMOTE", "sesexp-picker-500")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-export-picker-remote-list-badjson", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1"); ("OPENCODE_CLI_REMOTE", "sesexp-picker-badjson")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-export-picker-sanitize", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1"); ("OPENCODE_CLI_REMOTE", "sesexp-picker-rows")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-export-picker-standalone", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1"); ("OPENCODE_CLI_REMOTE", "exit")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-export-picker-badurl", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1"); ("OPENCODE_CLI_REMOTE", "exit")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-export-picker-noenv", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-export-picker-health-noversion", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1"); ("OPENCODE_CLI_REMOTE", "health-noversion")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-export-picker-health-401", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1"); ("OPENCODE_CLI_REMOTE", "health-401")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-export-picker-eqform", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1"); ("OPENCODE_CLI_REMOTE", "sesexp-picker-rows")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -6189,5 +6201,41 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("session-export-server-noid", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["session"; "export"; "--server"; "https://remote.test:4096"]))
+  );
+  ("session-export-picker-local-tty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "export"]))
+  );
+  ("session-export-picker-remote-rows", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "export"; "--server"; "https://remote.test:4096"]))
+  );
+  ("session-export-picker-remote-empty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "export"; "--server"; "https://remote.test:4096"]))
+  );
+  ("session-export-picker-remote-list-500", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "export"; "--server"; "https://remote.test:4096"]))
+  );
+  ("session-export-picker-remote-list-badjson", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "export"; "--server"; "https://remote.test:4096"]))
+  );
+  ("session-export-picker-sanitize", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "export"; "--sanitize"; "--server"; "https://remote.test:4096"]))
+  );
+  ("session-export-picker-standalone", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "export"; "--server"; "https://remote.test:4096"; "--standalone"]))
+  );
+  ("session-export-picker-badurl", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "export"; "--server"; "notaurl"]))
+  );
+  ("session-export-picker-noenv", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "export"; "--server"; "https://remote.test:4096"]))
+  );
+  ("session-export-picker-health-noversion", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "export"; "--server"; "https://remote.test:4096"]))
+  );
+  ("session-export-picker-health-401", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "export"; "--server"; "https://remote.test:4096"]))
+  );
+  ("session-export-picker-eqform", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "export"; "--server=https://remote.test:4096"]))
   );
 ]
