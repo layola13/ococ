@@ -20,11 +20,11 @@ type blob_row = Duck_db.codemode_repl_blob_row
 type blob_ref_row = Duck_db.codemode_repl_blob_ref_row
 type session_row = Duck_db.codemode_repl_session_row
 
-let with_duck db f =
+let with_duck (db : Sqlite_store.t) f =
   Duck_backend.with_duck "codemode_repl" db.Sqlite_store.path
     db.Sqlite_store.duck_token f
 
-let duck_write db label f =
+let duck_write (db : Sqlite_store.t) label f =
   with_duck db (fun state ->
       if state.broken <> None then
         Error (Sqlite_store.Invalid "duck backend broken")
@@ -35,11 +35,11 @@ let duck_write db label f =
             Ok v
         | Error msg -> Error (Sqlite_store.Invalid msg))
 
-let duck_read db f =
+let duck_read (db : Sqlite_store.t) f =
   with_duck db (fun state ->
       if state.broken <> None then None else f state.duck)
 
-let exec_ok db sql =
+let exec_ok (db : Sqlite_store.t) sql =
   match Sqlite_store.exec db sql with
   | Ok _ -> Ok ()
   | Error _ as e -> e
@@ -60,7 +60,7 @@ let session_of_cells = function
           crs_metadata = metadata; crs_updated = num updated }
   | _ -> None
 
-let session_get db session_id =
+let session_get (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
     duck_read db (fun duck ->
         Duck_db.codemode_repl_session_get duck session_id)
@@ -73,7 +73,7 @@ let session_get db session_id =
     | Ok (Some cells) -> session_of_cells cells
     | _ -> None
 
-let session_list db =
+let session_list (db : Sqlite_store.t) =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then []
@@ -87,7 +87,7 @@ let session_list db =
     | Error _ -> []
 
 (* repl commit: visible_seq never moves backwards *)
-let session_commit db row =
+let session_commit (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "codemode_repl_session" (fun duck ->
         Duck_db.codemode_repl_session_commit duck row)
@@ -104,7 +104,7 @@ let session_commit db row =
           | None -> "NULL")
          row.crs_updated)
 
-let session_put db row =
+let session_put (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "codemode_repl_session" (fun duck ->
         Duck_db.codemode_repl_session_put duck row)
@@ -121,7 +121,7 @@ let session_put db row =
           | None -> "NULL")
          row.crs_updated)
 
-let session_delete db session_id =
+let session_delete (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
     duck_write db "codemode_repl_session" (fun duck ->
         Duck_db.codemode_repl_session_delete duck session_id)
@@ -147,7 +147,7 @@ let blob_of_cells = function
           crb_data = data }
   | _ -> None
 
-let blob_put db row =
+let blob_put (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "codemode_repl_blob" (fun duck ->
         Duck_db.codemode_repl_blob_put duck row)
@@ -159,7 +159,7 @@ let blob_put db row =
          row.crb_bytes
          (Sqlite_store.sql_text row.crb_data))
 
-let blob_get db hash =
+let blob_get (db : Sqlite_store.t) hash =
   if Duck_backend.enabled () then
     duck_read db (fun duck ->
         Duck_db.codemode_repl_blob_get duck hash)
@@ -172,7 +172,7 @@ let blob_get db hash =
     | Ok (Some cells) -> blob_of_cells cells
     | _ -> None
 
-let blob_list db =
+let blob_list (db : Sqlite_store.t) =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then []
@@ -185,7 +185,7 @@ let blob_list db =
     | Ok rows -> List.filter_map blob_of_cells rows
     | Error _ -> []
 
-let blob_delete db hash =
+let blob_delete (db : Sqlite_store.t) hash =
   if Duck_backend.enabled () then
     duck_write db "codemode_repl_blob" (fun duck ->
         Duck_db.codemode_repl_blob_delete duck hash)
@@ -206,7 +206,7 @@ let blob_ref_of_cells = function
   | _ -> None
 
 (* INSERT OR IGNORE by (session_id, hash) *)
-let blob_ref_put db row =
+let blob_ref_put (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "codemode_repl_blob_ref" (fun duck ->
         Duck_db.codemode_repl_blob_ref_put duck row)
@@ -217,7 +217,7 @@ let blob_ref_put db row =
          (Sqlite_store.sql_text row.Duck_db.crr_session_id)
          (Sqlite_store.sql_text row.crr_hash))
 
-let blob_ref_list_session db session_id =
+let blob_ref_list_session (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then []
@@ -234,7 +234,7 @@ let blob_ref_list_session db session_id =
     | Ok rows -> List.filter_map blob_ref_of_cells rows
     | Error _ -> []
 
-let blob_ref_delete_session db session_id =
+let blob_ref_delete_session (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
     duck_write db "codemode_repl_blob_ref" (fun duck ->
         Duck_db.codemode_repl_blob_ref_delete_session duck
@@ -253,7 +253,7 @@ let blob_ref_delete_session db session_id =
 
 (* delete persisted state for one session + GC unreferenced
    blobs, one backend operation on duck *)
-let delete_persisted db ~session_id =
+let delete_persisted (db : Sqlite_store.t) ~session_id =
   if Duck_backend.enabled () then
     ignore
       (duck_write db "codemode_repl" (fun duck ->
@@ -285,7 +285,7 @@ let delete_persisted db ~session_id =
 
 (* fork: share source snapshot + blob refs with target when
    forked at or after its latest cell *)
-let fork db ~source_id ~target_id ~through_seq =
+let fork (db : Sqlite_store.t) ~source_id ~target_id ~through_seq =
   if source_id <> target_id then
     match session_get db source_id with
     | Some row
@@ -332,7 +332,7 @@ let fork db ~source_id ~target_id ~through_seq =
 
 (* releaseFrom: drop persisted state whose latest cell is at
    or after [seq]; returns whether it dropped *)
-let release_from db ~session_id ~seq =
+let release_from (db : Sqlite_store.t) ~session_id ~seq =
   match session_get db session_id with
   | Some row when row.Duck_db.crs_visible_seq >= Int64.of_int seq
     ->

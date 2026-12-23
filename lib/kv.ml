@@ -73,12 +73,12 @@ let set_backend = Duck_backend.set_backend
 let extract_db_arg = Duck_backend.extract_db_arg
 let duck_enabled = Duck_backend.enabled
 
-let with_duck db f =
+let with_duck (db : Sqlite_store.t) f =
   Duck_backend.with_duck "kv" db.Sqlite_store.path
     db.Sqlite_store.duck_token f
 let duck_persist state = Duck_backend.persist "kv" state
 
-let get db ?on_invalid key =
+let get (db : Sqlite_store.t) ?on_invalid key =
   if duck_enabled () then
     with_duck db (fun state ->
         if state.broken <> None then None
@@ -100,7 +100,7 @@ let get db ?on_invalid key =
       | Error _ -> on_invalid)
   | _ -> None
 
-let set db key value =
+let set (db : Sqlite_store.t) key value =
   if duck_enabled () then
     with_duck db (fun state ->
         if state.broken = None then
@@ -127,7 +127,7 @@ let set db key value =
        ^ ") ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
           time_updated = excluded.time_updated;"))
 
-let remove db key =
+let remove (db : Sqlite_store.t) key =
   if duck_enabled () then
     with_duck db (fun state ->
         if state.broken = None then
@@ -141,7 +141,7 @@ let remove db key =
       (Sqlite_store.exec db
          ("DELETE FROM kv WHERE key = " ^ Sqlite_store.sql_text key ^ ";"))
 
-let scan db ~prefix ?after ?limit () =
+let scan (db : Sqlite_store.t) ~prefix ?after ?limit () =
   let limit =
     match limit with
     | Some f when Float.is_nan f -> 100
@@ -218,7 +218,7 @@ let scan db ~prefix ?after ?limit () =
     in
     { entries; next }
 
-let scan_all db ?limit prefix =
+let scan_all (db : Sqlite_store.t) ?limit prefix =
   let rec loop after acc =
     let page = scan db ~prefix ?after ?limit () in
     let acc = acc @ page.entries in

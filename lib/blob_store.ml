@@ -460,7 +460,7 @@ let list db ?session_id ?mime ?limit ?cursor () =
       let rows =
         Blob_family_store.blob_v2_list db
         |> List.map row_of_duck
-        |> List.filter (fun row ->
+        |> List.filter (fun (row : row) ->
                (match session_id with
                 | Some sid -> row.session_id = Some sid
                 | None -> true)
@@ -481,7 +481,7 @@ let list db ?session_id ?mime ?limit ?cursor () =
                    else
                      created < anchor_time
                      || (created = anchor_time && row.id > anchor.id))
-        |> List.sort (fun a b ->
+        |> List.sort (fun (a : row) (b : row) ->
                let ca =
                  Option.value (int_of_string_opt a.created) ~default:0
                and cb =
@@ -501,7 +501,7 @@ let list db ?session_id ?mime ?limit ?cursor () =
       | Error error -> Error (Unavailable error)
       | Ok rows ->
           let rows = if previous then List.rev rows else rows in
-          let cursor_for direction row =
+          let cursor_for direction (row : row) =
             cursor_of_anchor
               {
                 session_id;

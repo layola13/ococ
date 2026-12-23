@@ -16,11 +16,11 @@
 type entry_row = Duck_db.instruction_entry_row
 type state_row = Duck_db.instruction_state_row
 
-let with_duck db f =
+let with_duck (db : Sqlite_store.t) f =
   Duck_backend.with_duck "instruction" db.Sqlite_store.path
     db.Sqlite_store.duck_token f
 
-let entries db session_id =
+let entries (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
     Ok
       (with_duck db (fun state ->
@@ -53,7 +53,7 @@ let entries db session_id =
              rows)
     | Error _ as e -> e
 
-let entry_put db session_id key value =
+let entry_put (db : Sqlite_store.t) session_id key value =
   let now = Sqlite_store.now_ms () in
   if Duck_backend.enabled () then
     with_duck db (fun state ->
@@ -86,7 +86,7 @@ let entry_put db session_id key value =
     | Ok _ -> Ok ()
     | Error _ as e -> e
 
-let entries_copy db ~parent_id ~child_id =
+let entries_copy (db : Sqlite_store.t) ~parent_id ~child_id =
   let now = Sqlite_store.now_ms () in
   if Duck_backend.enabled () then
     with_duck db (fun state ->
@@ -108,7 +108,7 @@ let entries_copy db ~parent_id ~child_id =
             (Sqlite_store.sql_text child_id) now now
             (Sqlite_store.sql_text parent_id)))
 
-let state_get db session_id =
+let state_get (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then None
@@ -132,7 +132,7 @@ let state_get db session_id =
             is_initial = initial; is_current = current }
     | _ -> None
 
-let state_save_current db session_id current =
+let state_save_current (db : Sqlite_store.t) session_id current =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken = None then
@@ -156,7 +156,7 @@ let state_save_current db session_id current =
          ^ ") ON CONFLICT(session_id) DO UPDATE SET current_values = \
             excluded.current_values;"))
 
-let state_advance db session_id epoch_start =
+let state_advance (db : Sqlite_store.t) session_id epoch_start =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken = None then
@@ -178,7 +178,7 @@ let state_advance db session_id epoch_start =
          ^ ", initial_values = current_values WHERE session_id = "
          ^ Sqlite_store.sql_text session_id ^ ";"))
 
-let state_insert_ignore db row =
+let state_insert_ignore (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken = None then
@@ -206,7 +206,7 @@ let state_insert_ignore db row =
    them.  [blob_put] is INSERT OR REPLACE; an over-bound duck
    write is dropped with a stderr note (honest bound, same as
    state_save_current), never truncated. *)
-let blob_get db hash =
+let blob_get (db : Sqlite_store.t) hash =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then None
@@ -223,7 +223,7 @@ let blob_get db hash =
     | Ok (Some [ value ]) -> value
     | _ -> None
 
-let blob_put db hash value =
+let blob_put (db : Sqlite_store.t) hash value =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken = None then

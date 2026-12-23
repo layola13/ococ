@@ -20,7 +20,7 @@ let columns =
     "kind"; "title"; "status"; "output"; "error"; "recovery";
     "time_created"; "time_updated" ]
 
-let with_duck db f =
+let with_duck (db : Sqlite_store.t) f =
   Duck_backend.with_duck "job" db.Sqlite_store.path
     db.Sqlite_store.duck_token f
 
@@ -59,7 +59,7 @@ let insert_sql r =
   ^ values_sql r ^ ")"
 
 (* Plain INSERT: duplicate notification_id errors, both paths. *)
-let insert db row =
+let insert (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then
@@ -77,7 +77,7 @@ let insert db row =
 
 (* ON CONFLICT(notification_id) DO UPDATE of every column
    except the PK and time_created (first write wins). *)
-let upsert db row =
+let upsert (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then
@@ -103,7 +103,7 @@ let upsert db row =
     | Ok _ -> Ok ()
     | Error _ as e -> e
 
-let get db notification_id =
+let get (db : Sqlite_store.t) notification_id =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then None
@@ -117,7 +117,7 @@ let get db notification_id =
     | Ok (Some cells) -> row_of_sql cells
     | _ -> None
 
-let list_by_session db session_id =
+let list_by_session (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then []
@@ -135,7 +135,7 @@ let list_by_session db session_id =
 (* UPDATE status/output/error (+ time_updated = now); output
    and error are full new values, None clears.  Ok true iff a
    row matched. *)
-let update db notification_id ~status ~output ~error =
+let update (db : Sqlite_store.t) notification_id ~status ~output ~error =
   let now = Sqlite_store.now_ms () in
   if Duck_backend.enabled () then
     with_duck db (fun state ->
@@ -164,7 +164,7 @@ let update db notification_id ~status ~output ~error =
     | Ok _ -> Ok matched
     | Error _ as e -> e
 
-let delete db notification_id =
+let delete (db : Sqlite_store.t) notification_id =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then

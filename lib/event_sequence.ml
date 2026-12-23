@@ -10,7 +10,7 @@
    sqlite this phase; a sqlite insert failure after a duck seq
    advance leaves a seq gap (known gap, docs/DUCK-DB.md). *)
 
-let latest_seq db aggregate_id =
+let latest_seq (db : Sqlite_store.t) aggregate_id =
   if Duck_backend.enabled () then
     Duck_backend.with_duck "event_sequence" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
         if state.broken <> None then None
@@ -20,7 +20,7 @@ let latest_seq db aggregate_id =
           | _ -> None)
   else Sqlite_store.event_latest_seq db aggregate_id
 
-let owner db aggregate_id =
+let owner (db : Sqlite_store.t) aggregate_id =
   if Duck_backend.enabled () then
     Duck_backend.with_duck "event_sequence" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
         if state.broken <> None then None
@@ -40,7 +40,7 @@ let owner db aggregate_id =
 (* Atomic owner claim: true iff unclaimed/ownerless/already ours.
    Sqlite path is a single conditional upsert ... RETURNING, so
    the check-and-set cannot interleave. *)
-let claim_owner db aggregate_id owner_id =
+let claim_owner (db : Sqlite_store.t) aggregate_id owner_id =
   if Duck_backend.enabled () then
     Duck_backend.with_duck "event_sequence" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
         if state.broken <> None then false
@@ -71,7 +71,7 @@ let claim_owner db aggregate_id owner_id =
     | Ok (_ :: _) -> true
     | _ -> false
 
-let release_owner db aggregate_id owner_id =
+let release_owner (db : Sqlite_store.t) aggregate_id owner_id =
   if Duck_backend.enabled () then
     Duck_backend.with_duck "event_sequence" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
         if state.broken <> None then false
@@ -100,7 +100,7 @@ let release_owner db aggregate_id owner_id =
    foreign owner blocks the append on the duck path; the sqlite
    path keeps its historical owner-agnostic upsert unless the
    caller claimed first. *)
-let append db ?owner ~aggregate_id ~type_ ~data () =
+let append (db : Sqlite_store.t) ?owner ~aggregate_id ~type_ ~data () =
   if not (Duck_backend.enabled ()) then
     Sqlite_store.event_append db ~aggregate_id ~type_ ~data
   else
@@ -141,7 +141,7 @@ let append db ?owner ~aggregate_id ~type_ ~data () =
          | Error _ as e -> e)
 
 (* v1 migration upsert (set/raise seq, clear owner). *)
-let upsert db aggregate_id seq ~only_raise =
+let upsert (db : Sqlite_store.t) aggregate_id seq ~only_raise =
   if Duck_backend.enabled () then
     Duck_backend.with_duck "event_sequence" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
         if state.broken <> None then Error (Sqlite_store.Invalid "duck backend broken")
@@ -152,7 +152,7 @@ let upsert db aggregate_id seq ~only_raise =
           with
           | Ok () ->
               Duck_backend.persist "event_sequence" state;
-              Ok []
+              Ok ()
           | Error msg -> Error (Sqlite_store.Invalid msg))
   else
     let set =
@@ -166,3 +166,4 @@ let upsert db aggregate_id seq ~only_raise =
          "INSERT INTO event_sequence (aggregate_id, seq) VALUES (%s, %d) \
           ON CONFLICT(aggregate_id) DO UPDATE SET %s;"
          (Sqlite_store.sql_text aggregate_id) seq set)
+    |> Result.map ignore

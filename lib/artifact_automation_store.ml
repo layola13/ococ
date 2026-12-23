@@ -19,11 +19,11 @@ type automation_row = Duck_db.automation_row
 let artifact_columns = Duck_db.artifact_columns
 let automation_columns = Duck_db.automation_columns
 
-let with_duck db f =
+let with_duck (db : Sqlite_store.t) f =
   Duck_backend.with_duck "artifact_automation" db.Sqlite_store.path
     db.Sqlite_store.duck_token f
 
-let duck_write db label f =
+let duck_write (db : Sqlite_store.t) label f =
   with_duck db (fun state ->
       if state.broken <> None then
         Error (Sqlite_store.Invalid "duck backend broken")
@@ -34,7 +34,7 @@ let duck_write db label f =
             Ok v
         | Error msg -> Error (Sqlite_store.Invalid msg))
 
-let exec_ok db sql =
+let exec_ok (db : Sqlite_store.t) sql =
   match Sqlite_store.exec db sql with
   | Ok _ -> Ok ()
   | Error _ as e -> e
@@ -81,7 +81,7 @@ let artifact_of_cells = function
           art_created = num created; art_updated = num updated }
   | _ -> None
 
-let artifact_put db row =
+let artifact_put (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "artifact" (fun duck ->
         Duck_db.artifact_put duck row)
@@ -90,7 +90,7 @@ let artifact_put db row =
       (insert_replace_sql "artifact" artifact_columns [ 12; 13 ]
          (artifact_cells row))
 
-let artifact_delete db id =
+let artifact_delete (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     duck_write db "artifact" (fun duck ->
         Duck_db.artifact_delete duck id)
@@ -111,7 +111,7 @@ let artifact_delete db id =
     | Ok () -> Ok matched
     | Error _ as e -> e
 
-let artifact_list db =
+let artifact_list (db : Sqlite_store.t) =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then []
@@ -164,7 +164,7 @@ let automation_of_cells = function
           aut_created = num created; aut_updated = num updated }
   | _ -> None
 
-let automation_put db row =
+let automation_put (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "automation" (fun duck ->
         Duck_db.automation_put duck row)
@@ -174,7 +174,7 @@ let automation_put db row =
          [ 9; 10; 11; 12; 13; 18; 21; 22 ]
          (automation_cells row))
 
-let automation_delete db id =
+let automation_delete (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     duck_write db "automation" (fun duck ->
         Duck_db.automation_delete duck id)
@@ -195,7 +195,7 @@ let automation_delete db id =
     | Ok () -> Ok matched
     | Error _ as e -> e
 
-let automation_list db =
+let automation_list (db : Sqlite_store.t) =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then []

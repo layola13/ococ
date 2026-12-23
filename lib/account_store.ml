@@ -24,7 +24,7 @@ type control_row = Duck_db.control_account_row
 let account_columns = Duck_db.account_columns
 let control_columns = Duck_db.control_account_columns
 
-let with_duck db f =
+let with_duck (db : Sqlite_store.t) f =
   Duck_backend.with_duck "account" db.Sqlite_store.path
     db.Sqlite_store.duck_token f
 
@@ -85,7 +85,7 @@ let control_insert_sql r =
    refresh_token, token_expiry, active, time_created, \
    time_updated) VALUES (" ^ control_values r ^ ")"
 
-let duck_write db label f =
+let duck_write (db : Sqlite_store.t) label f =
   with_duck db (fun state ->
       if state.broken <> None then
         Error (Sqlite_store.Invalid "duck backend broken")
@@ -96,20 +96,20 @@ let duck_write db label f =
             Ok v
         | Error msg -> Error (Sqlite_store.Invalid msg))
 
-let exec_ok db sql =
+let exec_ok (db : Sqlite_store.t) sql =
   match Sqlite_store.exec db sql with
   | Ok _ -> Ok ()
   | Error _ as e -> e
 
 (* ---- account ---- *)
 
-let account_insert db row =
+let account_insert (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "account" (fun duck ->
         Duck_db.account_insert duck row)
   else exec_ok db (account_insert_sql row ^ ";")
 
-let account_upsert db row =
+let account_upsert (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "account" (fun duck ->
         Duck_db.account_upsert duck row)
@@ -123,7 +123,7 @@ let account_upsert db row =
          excluded.token_expiry, time_updated = \
          excluded.time_updated;")
 
-let account_get db id =
+let account_get (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then None
@@ -136,7 +136,7 @@ let account_get db id =
     | Ok (Some cells) -> account_of_sql cells
     | _ -> None
 
-let account_list db =
+let account_list (db : Sqlite_store.t) =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then []
@@ -149,7 +149,7 @@ let account_list db =
     | Ok rows -> List.filter_map account_of_sql rows
     | Error _ -> []
 
-let account_delete db id =
+let account_delete (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     duck_write db "account" (fun duck ->
         Duck_db.account_delete duck id)
@@ -165,13 +165,13 @@ let account_delete db id =
 
 (* ---- control_account ---- *)
 
-let control_insert db row =
+let control_insert (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "control_account" (fun duck ->
         Duck_db.control_account_insert duck row)
   else exec_ok db (control_insert_sql row ^ ";")
 
-let control_upsert db row =
+let control_upsert (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "control_account" (fun duck ->
         Duck_db.control_account_upsert duck row)
@@ -184,7 +184,7 @@ let control_upsert db row =
          excluded.token_expiry, active = excluded.active, \
          time_updated = excluded.time_updated;")
 
-let control_get db email url =
+let control_get (db : Sqlite_store.t) email url =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then None
@@ -199,7 +199,7 @@ let control_get db email url =
     | Ok (Some cells) -> control_of_sql cells
     | _ -> None
 
-let control_list db =
+let control_list (db : Sqlite_store.t) =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then []
@@ -213,7 +213,7 @@ let control_list db =
     | Error _ -> []
 
 (* Exactly one active row on both paths. *)
-let control_set_active db email url =
+let control_set_active (db : Sqlite_store.t) email url =
   if Duck_backend.enabled () then
     duck_write db "control_account" (fun duck ->
         Duck_db.control_account_set_active duck email url)
@@ -235,7 +235,7 @@ let control_set_active db email url =
           | Ok () -> Ok true
           | Error _ as e -> e)
 
-let control_delete db email url =
+let control_delete (db : Sqlite_store.t) email url =
   if Duck_backend.enabled () then
     duck_write db "control_account" (fun duck ->
         Duck_db.control_account_delete duck email url)

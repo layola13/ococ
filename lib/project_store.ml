@@ -16,7 +16,7 @@
 
 type row = Duck_db.project_row
 
-let with_project db f =
+let with_project (db : Sqlite_store.t) f =
   Duck_backend.with_duck "project" db.Sqlite_store.path
     db.Sqlite_store.duck_token f
 
@@ -24,7 +24,7 @@ let now_ms () = Int64.of_float (Unix.gettimeofday () *. 1000.)
 
 (* INSERT OR IGNORE (id, worktree, sandboxes, time_created,
    time_updated): ensure the parent row exists. *)
-let ensure_result db ~id ~worktree =
+let ensure_result (db : Sqlite_store.t) ~id ~worktree =
   if Duck_backend.enabled () then
     with_project db (fun state ->
         if state.broken <> None then
@@ -49,11 +49,11 @@ let ensure_result db ~id ~worktree =
     |> Result.map ignore
     |> Result.map_error Sqlite_store.error_to_string
 
-let ensure db ~id ~worktree = ignore (ensure_result db ~id ~worktree)
+let ensure (db : Sqlite_store.t) ~id ~worktree = ignore (ensure_result db ~id ~worktree)
 
 (* v1_migration global project: INSERT OR IGNORE with
    time_active = now as well. *)
-let ensure_global db ~id ~worktree ~now =
+let ensure_global (db : Sqlite_store.t) ~id ~worktree ~now =
   if Duck_backend.enabled () then
     with_project db (fun state ->
         if state.broken <> None then
@@ -88,7 +88,7 @@ let ensure_global db ~id ~worktree ~now =
    time_created/time_updated columns; the duck row fills them
    with the same timestamp instead of failing (noted divergence,
    docs/DUCK-DB.md). *)
-let ensure_owner db ~id ~worktree ~vcs ~time_active =
+let ensure_owner (db : Sqlite_store.t) ~id ~worktree ~vcs ~time_active =
   if Duck_backend.enabled () then
     with_project db (fun state ->
         if state.broken <> None then
@@ -126,7 +126,7 @@ let ensure_owner db ~id ~worktree ~vcs ~time_active =
    (13 of 14 columns; time_archived not carried).  Values arrive
    as text options from the source query; unparseable integers
    become 0/None rather than failing the import. *)
-let insert_ignore_full db ~id ~worktree ~vcs ~name ~icon_url
+let insert_ignore_full (db : Sqlite_store.t) ~id ~worktree ~vcs ~name ~icon_url
     ~icon_url_override ~icon_color ~time_created ~time_updated
     ~time_initialized ~time_active ~sandboxes ~commands =
   if Duck_backend.enabled () then
@@ -179,7 +179,7 @@ let insert_ignore_full db ~id ~worktree ~vcs ~name ~icon_url
     |> Result.map ignore
 
 (* All (id, worktree) pairs, insertion order (v1_migration). *)
-let all_id_worktree db =
+let all_id_worktree (db : Sqlite_store.t) =
   if Duck_backend.enabled () then
     with_project db (fun state ->
         if state.broken <> None then []
@@ -197,7 +197,7 @@ let all_id_worktree db =
           rows
     | Error _ -> []
 
-let get db id =
+let get (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     with_project db (fun state ->
         if state.broken <> None then None
@@ -234,10 +234,10 @@ let get db id =
     | _ -> None
 
 (* commands JSON text (cli_wire worktree start command). *)
-let commands db id =
+let commands (db : Sqlite_store.t) id =
   match get db id with Some r -> r.Duck_db.pr_commands | None -> None
 
-let remove db id =
+let remove (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     with_project db (fun state ->
         if state.broken = None then

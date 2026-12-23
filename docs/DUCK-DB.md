@@ -949,3 +949,38 @@ credential 只评估不切。
   构建 + 相关子集带 --db duck 跑（消息拆行/decode/
   search/stats 回退为重点），再议同库互读与
   credential/env_secret 放行门。
+
+## 第十八阶段（2026-12-23，OCaml 4.14.1 全量构建验证）
+
+- 环境：本机 opam 新建 4.14.1 switch 并设为默认（5.3.0
+  保留），依赖按 ocaml_opencode.opam 装 dune 3.25.0 +
+  notty 0.2.3。`dune build -j 2` 首次全量暴露 duck-db
+  此前只做独立编译/解析检查掩盖的错误，逐个小修：
+  Sqlite_store<->Instruction_store 依赖环（instruction 行级
+  分发内联进 sqlite_store，同 session_part/session_asset
+  形，Instruction_store 仍为其他调用方/测试的分发点，两处
+  须同步）；`db.Sqlite_store.path` 标签与
+  session_location.path 歧义（duck 分发模块 db 参数标注
+  Sqlite_store.t）；Event_sequence.upsert 返回型统一为
+  unit result；blob_store row 标签标注；
+  test_duck_db 的 Filename.temp_dir（OCaml 5.x）改 4.14
+  兼容形。
+- 读数：lib + bin/main.exe + pty_daemon_main.exe 构建
+  rc=0；`dune build -j 2` 全量 rc=1，仅剩 9 个上游既有
+  测试文件编译错误（test_cli_wire/test_hooks2/test_par27/
+  test_par94/test_tui10/test_tui11/test_ut_config/
+  test_ut_core22/test_ut_session，记录字段未补齐类），
+  该 9 文件与基线 9bf8f23 逐字相同、所涉字段不在
+  duck-db diff 内，非 duck 引入、未顺手修。
+- --db duck 子集：15 个 test_duck_* 独立测试以 4.14.1
+  ocamlopt 编译运行全过（合计 536 ok）；真实
+  main.exe --db duck --help/session list/stats 在隔离
+  HOME 下 rc=0；db 相关 dune 测试子集默认后端 10/10
+  过，OPENCODE_KV_BACKEND=duck 下 6/8 过，2 例为测试
+  直写 sqlite 的既有假设（test_sqlite_store 孤儿 session
+  靠 FK 报错、duck 不强制 FK 为已知缺口；
+  test_provider9 原始 SQL 插 notice/改 through_seq，
+  duck 路径读 duck 行），非 duck 路径回归。
+- 仍缺口：同库互读、FTS 同序、FK 级联、credential/
+  env_secret 待放行（同第十七阶段），上游 9 测试文件
+  待上游补齐。

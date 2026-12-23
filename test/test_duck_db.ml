@@ -69,7 +69,12 @@ let () =
   check "500 rows fit" (Duck_db.kv_get db2 "k0499" = Some "v");
   check "scan 500" (List.length (Duck_db.kv_scan_prefix db2 "k") = 500);
   (* persistence: save / reopen / overwrite / delete persists *)
-  let dir = Filename.temp_dir "duckdb" "" in
+  (* Filename.temp_dir is OCaml 5.x; 4.14.1 build needs this form *)
+  let dir =
+    Filename.concat (Filename.get_temp_dir_name ())
+      (Printf.sprintf "duckdb-%d" (Unix.getpid ()))
+  in
+  (try Unix.mkdir dir 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
   let path = Filename.concat dir "test.duckdb" in
   check "open_file fresh"
     (match Duck_db.open_file path with

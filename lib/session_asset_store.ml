@@ -18,7 +18,7 @@ type row = Duck_db.session_asset_row
 
 let columns = Duck_db.session_asset_columns
 
-let with_duck db f =
+let with_duck (db : Sqlite_store.t) f =
   Duck_backend.with_duck "session_asset" db.Sqlite_store.path
     db.Sqlite_store.duck_token f
 
@@ -75,7 +75,7 @@ let put_sql r =
         Int64.to_string r.sa_updated ]
   ^ ")"
 
-let duck_write db f =
+let duck_write (db : Sqlite_store.t) f =
   with_duck db (fun state ->
       if state.broken <> None then
         Error (Sqlite_store.Invalid "duck backend broken")
@@ -86,7 +86,7 @@ let duck_write db f =
             Ok v
         | Error msg -> Error (Sqlite_store.Invalid msg))
 
-let put db row =
+let put (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db (fun duck -> Duck_db.session_asset_put duck row)
   else
@@ -94,7 +94,7 @@ let put db row =
     | Ok _ -> Ok ()
     | Error _ as e -> e
 
-let get db id =
+let get (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then None
@@ -108,7 +108,7 @@ let get db id =
     | Ok (Some cells) -> row_of_sql cells
     | _ -> None
 
-let list_by_session db session_id =
+let list_by_session (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then []
@@ -124,7 +124,7 @@ let list_by_session db session_id =
     | Ok rows -> List.filter_map row_of_sql rows
     | Error _ -> []
 
-let delete db id =
+let delete (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     duck_write db (fun duck -> Duck_db.session_asset_delete duck id)
   else
@@ -137,7 +137,7 @@ let delete db id =
     | Ok _ -> Ok matched
     | Error _ as e -> e
 
-let delete_session db session_id =
+let delete_session (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
     duck_write db (fun duck ->
         Duck_db.session_asset_delete_session duck session_id)
@@ -151,7 +151,7 @@ let delete_session db session_id =
     | Ok _ -> Ok matched
     | Error _ as e -> e
 
-let delete_message db message_id =
+let delete_message (db : Sqlite_store.t) message_id =
   if Duck_backend.enabled () then
     duck_write db (fun duck ->
         Duck_db.session_asset_delete_message duck message_id)

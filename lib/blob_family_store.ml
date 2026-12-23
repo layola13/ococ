@@ -25,11 +25,11 @@ let blob_ref_columns = Duck_db.blob_ref_columns
 let blob_v2_columns = Duck_db.blob_v2_columns
 let blob_ref_v2_columns = Duck_db.blob_ref_v2_columns
 
-let with_duck db f =
+let with_duck (db : Sqlite_store.t) f =
   Duck_backend.with_duck "blob_family" db.Sqlite_store.path
     db.Sqlite_store.duck_token f
 
-let duck_write db label f =
+let duck_write (db : Sqlite_store.t) label f =
   with_duck db (fun state ->
       if state.broken <> None then
         Error (Sqlite_store.Invalid "duck backend broken")
@@ -40,11 +40,11 @@ let duck_write db label f =
             Ok v
         | Error msg -> Error (Sqlite_store.Invalid msg))
 
-let duck_read db f =
+let duck_read (db : Sqlite_store.t) f =
   with_duck db (fun state ->
       if state.broken <> None then None else f state.duck)
 
-let exec_ok db sql =
+let exec_ok (db : Sqlite_store.t) sql =
   match Sqlite_store.exec db sql with
   | Ok _ -> Ok ()
   | Error _ as e -> e
@@ -65,15 +65,15 @@ let insert_sql verb table columns int_cols cells =
   verb ^ " INTO " ^ table ^ " (" ^ String.concat ", " columns
   ^ ") VALUES (" ^ values_sql int_cols cells ^ ");"
 
-let delete_sql db table where =
+let delete_sql (db : Sqlite_store.t) table where =
   exec_ok db ("DELETE FROM " ^ table ^ " WHERE " ^ where ^ ";")
 
-let query_rows db columns rest of_cells =
+let query_rows (db : Sqlite_store.t) columns rest of_cells =
   match Sqlite_store.query db columns rest with
   | Ok rows -> List.filter_map of_cells rows
   | Error _ -> []
 
-let query_one_row db columns rest of_cells =
+let query_one_row (db : Sqlite_store.t) columns rest of_cells =
   match Sqlite_store.query_one db columns rest with
   | Ok (Some cells) -> of_cells cells
   | _ -> None
@@ -97,7 +97,7 @@ let blob_of_cells = function
           blo_created = num created }
   | _ -> None
 
-let blob_put db row =
+let blob_put (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "blob" (fun duck -> Duck_db.blob_put duck row)
   else
@@ -105,7 +105,7 @@ let blob_put db row =
       (insert_sql "INSERT OR REPLACE" "blob" blob_columns
          [ 2; 3; 4; 6 ] (blob_cells row))
 
-let blob_get db hash =
+let blob_get (db : Sqlite_store.t) hash =
   if Duck_backend.enabled () then
     duck_read db (fun duck -> Duck_db.blob_get duck hash)
   else
@@ -113,7 +113,7 @@ let blob_get db hash =
       ("FROM blob WHERE hash = " ^ Sqlite_store.sql_text hash)
       blob_of_cells
 
-let blob_list db =
+let blob_list (db : Sqlite_store.t) =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then []
@@ -122,7 +122,7 @@ let blob_list db =
     query_rows db blob_columns
       "FROM blob ORDER BY time_created ASC, hash ASC" blob_of_cells
 
-let blob_delete db hash =
+let blob_delete (db : Sqlite_store.t) hash =
   if Duck_backend.enabled () then
     duck_write db "blob" (fun duck -> Duck_db.blob_delete duck hash)
   else
@@ -148,7 +148,7 @@ let blob_ref_of_cells = function
           bref_seq = num seq }
   | _ -> None
 
-let blob_ref_put db row =
+let blob_ref_put (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "blob_ref" (fun duck ->
         Duck_db.blob_ref_put duck row)
@@ -157,7 +157,7 @@ let blob_ref_put db row =
       (insert_sql "INSERT OR REPLACE" "blob_ref" blob_ref_columns
          [ 3 ] (blob_ref_cells row))
 
-let blob_ref_list_session db session_id =
+let blob_ref_list_session (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then []
@@ -169,7 +169,7 @@ let blob_ref_list_session db session_id =
       ^ " ORDER BY seq ASC, message_id ASC, hash ASC")
       blob_ref_of_cells
 
-let blob_ref_delete db session_id message_id hash =
+let blob_ref_delete (db : Sqlite_store.t) session_id message_id hash =
   if Duck_backend.enabled () then
     duck_write db "blob_ref" (fun duck ->
         Duck_db.blob_ref_delete duck session_id message_id hash)
@@ -190,7 +190,7 @@ let blob_ref_delete db session_id message_id hash =
     | Ok () -> Ok matched
     | Error _ as e -> e
 
-let blob_ref_delete_session db session_id =
+let blob_ref_delete_session (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
     duck_write db "blob_ref" (fun duck ->
         Duck_db.blob_ref_delete_session duck session_id)
@@ -203,7 +203,7 @@ let blob_ref_delete_session db session_id =
     | Ok () -> Ok n
     | Error _ as e -> e
 
-let blob_ref_delete_hash db hash =
+let blob_ref_delete_hash (db : Sqlite_store.t) hash =
   if Duck_backend.enabled () then
     duck_write db "blob_ref" (fun duck ->
         Duck_db.blob_ref_delete_hash duck hash)
@@ -247,7 +247,7 @@ let blob_v2_of_cells = function
           bv2_updated = num updated }
   | _ -> None
 
-let blob_v2_insert db row =
+let blob_v2_insert (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "blob_v2" (fun duck ->
         Duck_db.blob_v2_insert duck row)
@@ -256,7 +256,7 @@ let blob_v2_insert db row =
       (insert_sql "INSERT" "blob_v2" blob_v2_columns
          [ 4; 6; 7; 8; 10; 11 ] (blob_v2_cells row))
 
-let blob_v2_put db row =
+let blob_v2_put (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "blob_v2" (fun duck ->
         Duck_db.blob_v2_put duck row)
@@ -265,7 +265,7 @@ let blob_v2_put db row =
       (insert_sql "INSERT OR REPLACE" "blob_v2" blob_v2_columns
          [ 4; 6; 7; 8; 10; 11 ] (blob_v2_cells row))
 
-let blob_v2_get db id =
+let blob_v2_get (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     duck_read db (fun duck -> Duck_db.blob_v2_get duck id)
   else
@@ -273,7 +273,7 @@ let blob_v2_get db id =
       ("FROM blob_v2 WHERE id = " ^ Sqlite_store.sql_text id)
       blob_v2_of_cells
 
-let blob_v2_list db =
+let blob_v2_list (db : Sqlite_store.t) =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then []
@@ -283,7 +283,7 @@ let blob_v2_list db =
       "FROM blob_v2 ORDER BY time_created DESC, id ASC"
       blob_v2_of_cells
 
-let blob_v2_update db id ~name ~metadata ~updated =
+let blob_v2_update (db : Sqlite_store.t) id ~name ~metadata ~updated =
   if Duck_backend.enabled () then
     duck_write db "blob_v2" (fun duck ->
         Duck_db.blob_v2_update duck id ~name ~metadata ~updated)
@@ -307,7 +307,7 @@ let blob_v2_update db id ~name ~metadata ~updated =
     | Ok () -> Ok true
     | Error _ as e -> e
 
-let blob_v2_delete db id =
+let blob_v2_delete (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     duck_write db "blob_v2" (fun duck ->
         Duck_db.blob_v2_delete duck id)
@@ -321,7 +321,7 @@ let blob_v2_delete db id =
 
 (* Error stays visible so reclaim can retry instead of
    unlinking a file whose row may still exist. *)
-let blob_v2_hash_exists_result db hash =
+let blob_v2_hash_exists_result (db : Sqlite_store.t) hash =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then
@@ -337,7 +337,7 @@ let blob_v2_hash_exists_result db hash =
     | Ok None -> Ok false
     | Error _ as e -> e
 
-let blob_v2_hash_exists db hash =
+let blob_v2_hash_exists (db : Sqlite_store.t) hash =
   match blob_v2_hash_exists_result db hash with
   | Ok exists -> exists
   | Error _ -> false
@@ -356,7 +356,7 @@ let blob_ref_v2_of_cells = function
           br2_seq = num seq }
   | _ -> None
 
-let blob_ref_v2_put db row =
+let blob_ref_v2_put (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "blob_ref_v2" (fun duck ->
         Duck_db.blob_ref_v2_put duck row)
@@ -365,7 +365,7 @@ let blob_ref_v2_put db row =
       (insert_sql "INSERT OR REPLACE" "blob_ref_v2"
          blob_ref_v2_columns [ 3 ] (blob_ref_v2_cells row))
 
-let blob_ref_v2_list_session db session_id =
+let blob_ref_v2_list_session (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then []
@@ -377,7 +377,7 @@ let blob_ref_v2_list_session db session_id =
       ^ " ORDER BY seq ASC, message_id ASC, blob_id ASC")
       blob_ref_v2_of_cells
 
-let blob_ref_v2_exists_blob db blob_id =
+let blob_ref_v2_exists_blob (db : Sqlite_store.t) blob_id =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         state.broken = None
@@ -391,7 +391,7 @@ let blob_ref_v2_exists_blob db blob_id =
     | Ok (Some _) -> true
     | _ -> false
 
-let blob_ref_v2_delete db session_id message_id blob_id =
+let blob_ref_v2_delete (db : Sqlite_store.t) session_id message_id blob_id =
   if Duck_backend.enabled () then
     duck_write db "blob_ref_v2" (fun duck ->
         Duck_db.blob_ref_v2_delete duck session_id message_id blob_id)
@@ -412,7 +412,7 @@ let blob_ref_v2_delete db session_id message_id blob_id =
     | Ok () -> Ok matched
     | Error _ as e -> e
 
-let blob_ref_v2_delete_session db session_id =
+let blob_ref_v2_delete_session (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
     duck_write db "blob_ref_v2" (fun duck ->
         Duck_db.blob_ref_v2_delete_session duck session_id)
@@ -425,7 +425,7 @@ let blob_ref_v2_delete_session db session_id =
     | Ok () -> Ok n
     | Error _ as e -> e
 
-let blob_ref_v2_delete_blob db blob_id =
+let blob_ref_v2_delete_blob (db : Sqlite_store.t) blob_id =
   if Duck_backend.enabled () then
     duck_write db "blob_ref_v2" (fun duck ->
         Duck_db.blob_ref_v2_delete_blob duck blob_id)
@@ -454,7 +454,7 @@ type remove_outcome =
   | Remove_not_found
   | Remove_in_use
 
-let blob_v2_remove db id =
+let blob_v2_remove (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     duck_write db "blob_v2" (fun duck ->
         if Duck_db.blob_ref_v2_exists_blob duck id then

@@ -1330,7 +1330,7 @@ let duck_summary session =
       | Some parent -> [ ("parentID", Json.String parent) ]
       | None -> [])
 
-let duck_with db f =
+let duck_with (db : Sqlite_store.t) f =
   Duck_backend.with_duck "session_search" db.Sqlite_store.path
     db.Sqlite_store.duck_token (fun state ->
       if state.Duck_backend.broken <> None then Error index_unavailable

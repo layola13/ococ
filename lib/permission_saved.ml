@@ -8,7 +8,7 @@
 
 type row = Duck_db.permission_row
 
-let list db project_id =
+let list (db : Sqlite_store.t) project_id =
   if Duck_backend.enabled () then
     Duck_backend.with_duck "permission" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
         if state.broken <> None then []
@@ -40,7 +40,7 @@ let list db project_id =
           rows
     | Error _ -> []
 
-let insert_ignore db row =
+let insert_ignore (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     Duck_backend.with_duck "permission" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
         if state.broken = None then
@@ -62,7 +62,7 @@ let insert_ignore db row =
             (Sqlite_store.sql_text row.p_resource) row.p_created
             row.p_updated))
 
-let update db ~id ~action ~resource =
+let update (db : Sqlite_store.t) ~id ~action ~resource =
   let now_ms = Int64.of_float (Unix.gettimeofday () *. 1000.) in
   if Duck_backend.enabled () then
     Duck_backend.with_duck "permission" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
@@ -85,7 +85,7 @@ let update db ~id ~action ~resource =
             (Sqlite_store.sql_text resource) now_ms
             (Sqlite_store.sql_text id)))
 
-let remove db id =
+let remove (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     Duck_backend.with_duck "permission" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
         if state.broken = None then

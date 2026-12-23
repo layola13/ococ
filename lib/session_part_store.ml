@@ -31,11 +31,11 @@
 
 type row = Duck_db.session_part_row
 
-let with_duck db f =
+let with_duck (db : Sqlite_store.t) f =
   Duck_backend.with_duck "session_part" db.Sqlite_store.path
     db.Sqlite_store.duck_token f
 
-let duck_write db f =
+let duck_write (db : Sqlite_store.t) f =
   with_duck db (fun state ->
       if state.broken <> None then
         Error (Sqlite_store.Invalid "duck backend broken")
@@ -46,11 +46,11 @@ let duck_write db f =
             Ok v
         | Error msg -> Error (Sqlite_store.Invalid msg))
 
-let duck_read db f =
+let duck_read (db : Sqlite_store.t) f =
   with_duck db (fun state ->
       if state.broken <> None then None else f state.duck)
 
-let exec_ok db sql =
+let exec_ok (db : Sqlite_store.t) sql =
   match Sqlite_store.exec db sql with
   | Ok _ -> Ok ()
   | Error _ as e -> e
@@ -91,18 +91,18 @@ let insert_sql verb row =
   ^ values_sql row ^ ");"
 
 (* plain INSERT, as part_insert_sql: duplicate PK errors *)
-let insert db row =
+let insert (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db (fun duck -> Duck_db.session_part_insert duck row)
   else exec_ok db (insert_sql "INSERT" row)
 
 (* INSERT OR REPLACE by (message_id, ordinal) *)
-let put db row =
+let put (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db (fun duck -> Duck_db.session_part_put duck row)
   else exec_ok db (insert_sql "INSERT OR REPLACE" row)
 
-let get db message_id ordinal =
+let get (db : Sqlite_store.t) message_id ordinal =
   if Duck_backend.enabled () then
     duck_read db (fun duck ->
         Duck_db.session_part_get duck message_id ordinal)
@@ -116,7 +116,7 @@ let get db message_id ordinal =
     | Ok (Some cells) -> row_of_cells cells
     | _ -> None
 
-let list_message db message_id =
+let list_message (db : Sqlite_store.t) message_id =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then []
@@ -132,7 +132,7 @@ let list_message db message_id =
     | Ok rows -> List.filter_map row_of_cells rows
     | Error _ -> []
 
-let list_session db session_id =
+let list_session (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then []
@@ -148,7 +148,7 @@ let list_session db session_id =
     | Ok rows -> List.filter_map row_of_cells rows
     | Error _ -> []
 
-let list db =
+let list (db : Sqlite_store.t) =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then []
@@ -162,7 +162,7 @@ let list db =
     | Ok rows -> List.filter_map row_of_cells rows
     | Error _ -> []
 
-let delete db message_id ordinal =
+let delete (db : Sqlite_store.t) message_id ordinal =
   if Duck_backend.enabled () then
     duck_write db (fun duck ->
         Duck_db.session_part_delete duck message_id ordinal)
@@ -178,7 +178,7 @@ let delete db message_id ordinal =
     | Error _ as e -> e
 
 (* FK CASCADE compensation: message delete, returns row count *)
-let delete_message db message_id =
+let delete_message (db : Sqlite_store.t) message_id =
   if Duck_backend.enabled () then
     duck_write db (fun duck ->
         Duck_db.session_part_delete_message duck message_id)
@@ -193,7 +193,7 @@ let delete_message db message_id =
     | Error _ as e -> e
 
 (* FK CASCADE compensation: session delete, returns row count *)
-let delete_session db session_id =
+let delete_session (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
     duck_write db (fun duck ->
         Duck_db.session_part_delete_session duck session_id)
@@ -210,7 +210,7 @@ let delete_session db session_id =
 (* update_message shape: replace every part row of one message
    in one backend operation; a rejected (over-bound) replace
    keeps the old rows whole on duck. *)
-let replace_message db ~message_id rows =
+let replace_message (db : Sqlite_store.t) ~message_id rows =
   if Duck_backend.enabled () then
     duck_write db (fun duck ->
         Duck_db.session_part_replace_message duck ~message_id rows)

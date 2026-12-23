@@ -11,11 +11,11 @@
 
 type row = Duck_db.session_inbox_row
 
-let with_duck db f =
+let with_duck (db : Sqlite_store.t) f =
   Duck_backend.with_duck "session_inbox" db.Sqlite_store.path
     db.Sqlite_store.duck_token f
 
-let write db label op =
+let write (db : Sqlite_store.t) label op =
   with_duck db (fun state ->
       if state.broken = None then
         match op state.duck with
@@ -24,7 +24,7 @@ let write db label op =
             Printf.eprintf "session_inbox duck backend: %s dropped: %s\n%!"
               label msg)
 
-let list_all db =
+let list_all (db : Sqlite_store.t) =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then []
@@ -54,7 +54,7 @@ let list_all db =
           rows
     | Error _ -> []
 
-let insert_ignore db row =
+let insert_ignore (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     write db "insert" (fun duck ->
         Duck_db.session_inbox_insert_ignore duck row)
@@ -77,7 +77,7 @@ let insert_ignore db row =
              ]
          ^ ");"))
 
-let delete db id =
+let delete (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     write db "delete" (fun duck -> Duck_db.session_inbox_delete duck id)
   else
@@ -86,7 +86,7 @@ let delete db id =
          ("DELETE FROM session_inbox WHERE id = "
          ^ Sqlite_store.sql_text id ^ ";"))
 
-let set_delivery db id delivery =
+let set_delivery (db : Sqlite_store.t) id delivery =
   if Duck_backend.enabled () then
     write db "delivery" (fun duck ->
         Duck_db.session_inbox_set_delivery duck id delivery)
@@ -97,7 +97,7 @@ let set_delivery db id delivery =
          ^ Sqlite_store.sql_text delivery ^ " WHERE id = "
          ^ Sqlite_store.sql_text id ^ ";"))
 
-let set_wake db ~session_id ~id =
+let set_wake (db : Sqlite_store.t) ~session_id ~id =
   if Duck_backend.enabled () then
     write db "wake" (fun duck ->
         Duck_db.session_inbox_set_wake duck ~session_id ~id)

@@ -14,7 +14,7 @@ type row = Duck_db.event_row
 
 let columns = Duck_db.event_columns
 
-let with_duck db f =
+let with_duck (db : Sqlite_store.t) f =
   Duck_backend.with_duck "event" db.Sqlite_store.path
     db.Sqlite_store.duck_token f
 
@@ -39,7 +39,7 @@ let insert_sql r =
         Sqlite_store.sql_text r.ev_data ]
   ^ ")"
 
-let duck_write db f =
+let duck_write (db : Sqlite_store.t) f =
   with_duck db (fun state ->
       if state.broken <> None then
         Error (Sqlite_store.Invalid "duck backend broken")
@@ -50,7 +50,7 @@ let duck_write db f =
             Ok v
         | Error msg -> Error (Sqlite_store.Invalid msg))
 
-let insert db row =
+let insert (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db (fun duck -> Duck_db.event_insert duck row)
   else
@@ -58,7 +58,7 @@ let insert db row =
     | Ok _ -> Ok ()
     | Error _ as e -> e
 
-let get db id =
+let get (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then None
@@ -71,7 +71,7 @@ let get db id =
     | Ok (Some cells) -> row_of_sql cells
     | _ -> None
 
-let list_by_aggregate db aggregate_id =
+let list_by_aggregate (db : Sqlite_store.t) aggregate_id =
   if Duck_backend.enabled () then
     with_duck db (fun state ->
         if state.broken <> None then []
@@ -86,7 +86,7 @@ let list_by_aggregate db aggregate_id =
     | Ok rows -> List.filter_map row_of_sql rows
     | Error _ -> []
 
-let delete db id =
+let delete (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     duck_write db (fun duck -> Duck_db.event_delete duck id)
   else
@@ -99,7 +99,7 @@ let delete db id =
     | Ok _ -> Ok matched
     | Error _ as e -> e
 
-let delete_aggregate db aggregate_id =
+let delete_aggregate (db : Sqlite_store.t) aggregate_id =
   if Duck_backend.enabled () then
     duck_write db (fun duck ->
         Duck_db.event_delete_aggregate duck aggregate_id)

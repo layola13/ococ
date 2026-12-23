@@ -12,7 +12,7 @@
 
 type row = Duck_db.workspace_row
 
-let with_workspace db f =
+let with_workspace (db : Sqlite_store.t) f =
   Duck_backend.with_duck "workspace" db.Sqlite_store.path
     db.Sqlite_store.duck_token f
 
@@ -31,7 +31,7 @@ let row_of_sql = function
 let columns =
   [ "id"; "provider"; "binding"; "created_at"; "last_used_at" ]
 
-let get db id =
+let get (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     with_workspace db (fun state ->
         if state.broken <> None then None
@@ -44,7 +44,7 @@ let get db id =
     | Ok (Some row) -> row_of_sql row
     | _ -> None
 
-let all db =
+let all (db : Sqlite_store.t) =
   if Duck_backend.enabled () then
     with_workspace db (fun state ->
         if state.broken <> None then []
@@ -56,7 +56,7 @@ let all db =
 
 (* Insert or update by id; created_at of an existing row is
    kept on both paths. *)
-let upsert db row =
+let upsert (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     with_workspace db (fun state ->
         if state.broken = None then
@@ -79,7 +79,7 @@ let upsert db row =
             (Sqlite_store.sql_text_opt row.ws_binding)
             row.ws_created_at row.ws_last_used_at))
 
-let touch db id =
+let touch (db : Sqlite_store.t) id =
   let now_ms = Int64.of_float (Unix.gettimeofday () *. 1000.) in
   if Duck_backend.enabled () then
     with_workspace db (fun state ->
@@ -96,7 +96,7 @@ let touch db id =
             "UPDATE workspace SET last_used_at = %Ld WHERE id = %s;"
             now_ms (Sqlite_store.sql_text id)))
 
-let remove db id =
+let remove (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     with_workspace db (fun state ->
         if state.broken = None then

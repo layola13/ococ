@@ -888,12 +888,247 @@ let exists store table id =
 
 let now_ms () = Message.now_ms ()
 
+(* Row-level instruction_entry/state/blob dispatch, inlined here:
+   Instruction_store depends on this module, so calling it from
+   here is a dependency cycle (exposed by the first OCaml 4.14.1
+   full build; same shape as session_part/session_asset).
+   Instruction_store remains the row-level dispatch point for
+   other callers/tests; keep the two in sync. *)
+
+let instruction_with_duck db f =
+  Duck_backend.with_duck "instruction" db.path
+    db.duck_token f
+
+let instruction_entry_rows db session_id =
+  if Duck_backend.enabled () then
+    Ok
+      (instruction_with_duck db (fun state ->
+           if state.broken <> None then []
+           else Duck_db.instruction_entry_list state.duck session_id))
+  else
+    match
+      query db
+        [ "session_id"; "key"; "value"; "removed"; "time_created";
+          "time_updated" ]
+        ("FROM instruction_entry WHERE session_id = "
+        ^ sql_text session_id)
+    with
+    | Ok rows ->
+        Ok
+          (List.filter_map
+             (function
+               | [ Some sid; Some key; value; Some removed;
+                   Some created; Some updated ] ->
+                   let num s =
+                     Option.value (Int64.of_string_opt s) ~default:0L
+                   in
+                   Some
+                     { Duck_db.ie_session_id = sid; ie_key = key;
+                       ie_value = value;
+                       ie_removed = removed = "1";
+                       ie_created = num created;
+                       ie_updated = num updated }
+               | _ -> None)
+             rows)
+    | Error _ as e -> e
+
+let instruction_entry_put_row db session_id key value =
+  let now = now_ms () in
+  if Duck_backend.enabled () then
+    instruction_with_duck db (fun state ->
+        if state.broken <> None then
+          Error (Invalid "duck backend broken")
+        else
+          let row =
+            { Duck_db.ie_session_id = session_id; ie_key = key;
+              ie_value = value; ie_removed = value = None;
+              ie_created = now; ie_updated = now }
+          in
+          match Duck_db.instruction_entry_upsert state.duck row with
+          | Ok () ->
+              Duck_backend.persist "instruction" state;
+              Ok ()
+          | Error msg -> Error (Invalid msg))
+  else
+    let value_sql, removed =
+      match value with
+      | Some text -> (sql_text text, "0")
+      | None -> ("NULL", "1")
+    in
+    match
+      exec db
+        (Printf.sprintf
+           "INSERT INTO instruction_entry (session_id, key, value, removed, time_created, time_updated) VALUES (%s, %s, %s, %s, %Ld, %Ld) ON CONFLICT(session_id, key) DO UPDATE SET value = excluded.value, removed = excluded.removed, time_updated = excluded.time_updated;"
+           (sql_text session_id)
+           (sql_text key) value_sql removed now now)
+    with
+    | Ok _ -> Ok ()
+    | Error _ as e -> e
+
+let instruction_entries_copy_rows db ~parent_id ~child_id =
+  let now = now_ms () in
+  if Duck_backend.enabled () then
+    instruction_with_duck db (fun state ->
+        if state.broken = None then
+          match
+            Duck_db.instruction_entry_copy_session state.duck
+              ~parent_id ~child_id ~now_ms:now
+          with
+          | Ok () -> Duck_backend.persist "instruction" state
+          | Error msg ->
+              Printf.eprintf
+                "instruction duck backend: fork copy dropped: %s\n%!"
+                msg)
+  else
+    ignore
+      (exec db
+         (Printf.sprintf
+            "INSERT OR IGNORE INTO instruction_entry (session_id, key, value, removed, time_created, time_updated) SELECT %s, key, value, removed, %Ld, %Ld FROM instruction_entry WHERE session_id = %s;"
+            (sql_text child_id) now now
+            (sql_text parent_id)))
+
+let instruction_state_get_row db session_id =
+  if Duck_backend.enabled () then
+    instruction_with_duck db (fun state ->
+        if state.broken <> None then None
+        else Duck_db.instruction_state_get state.duck session_id)
+  else
+    match
+      query_one db
+        [ "epoch_start"; "through_seq"; "initial_values";
+          "current_values" ]
+        ("FROM instruction_state WHERE session_id = "
+        ^ sql_text session_id)
+    with
+    | Ok (Some [ Some epoch; Some through; Some initial; Some current ])
+      ->
+        Some
+          { Duck_db.is_session_id = session_id;
+            is_epoch_start =
+              Option.value (int_of_string_opt epoch) ~default:0;
+            is_through_seq =
+              Option.value (int_of_string_opt through) ~default:0;
+            is_initial = initial; is_current = current }
+    | _ -> None
+
+let instruction_state_save_current_row db session_id current =
+  if Duck_backend.enabled () then
+    instruction_with_duck db (fun state ->
+        if state.broken = None then
+          match
+            Duck_db.instruction_state_save_current state.duck
+              session_id current
+          with
+          | Ok () -> Duck_backend.persist "instruction" state
+          | Error msg ->
+              Printf.eprintf
+                "instruction duck backend: state save dropped: %s\n%!"
+                msg)
+  else
+    ignore
+      (exec db
+         ("INSERT INTO instruction_state (session_id, epoch_start, \
+           through_seq, initial_values, current_values) VALUES ("
+         ^ sql_text session_id ^ ", 0, 0, "
+         ^ sql_text current ^ ", "
+         ^ sql_text current
+         ^ ") ON CONFLICT(session_id) DO UPDATE SET current_values = \
+            excluded.current_values;"))
+
+let instruction_state_advance_row db session_id epoch_start =
+  if Duck_backend.enabled () then
+    instruction_with_duck db (fun state ->
+        if state.broken = None then
+          match
+            Duck_db.instruction_state_advance state.duck session_id
+              epoch_start
+          with
+          | Ok () -> Duck_backend.persist "instruction" state
+          | Error msg ->
+              Printf.eprintf
+                "instruction duck backend: advance dropped: %s\n%!"
+                msg)
+  else
+    ignore
+      (exec db
+         ("UPDATE instruction_state SET epoch_start = "
+         ^ string_of_int epoch_start ^ ", through_seq = "
+         ^ string_of_int epoch_start
+         ^ ", initial_values = current_values WHERE session_id = "
+         ^ sql_text session_id ^ ";"))
+
+let instruction_state_insert_ignore_row db row =
+  if Duck_backend.enabled () then
+    instruction_with_duck db (fun state ->
+        if state.broken = None then
+          match
+            Duck_db.instruction_state_insert_ignore state.duck row
+          with
+          | Ok () -> Duck_backend.persist "instruction" state
+          | Error msg ->
+              Printf.eprintf
+                "instruction duck backend: fork seed dropped: %s\n%!"
+                msg)
+  else
+    ignore
+      (exec db
+         (Printf.sprintf
+            "INSERT OR IGNORE INTO instruction_state (session_id, epoch_start, through_seq, initial_values, current_values) VALUES (%s, %d, %d, %s, %s);"
+            (sql_text row.Duck_db.is_session_id)
+            row.is_epoch_start row.is_through_seq
+            (sql_text row.is_initial)
+            (sql_text row.is_current)))
+
+(* instruction_blob (phase 13): hash -> JSON value, value
+   nullable.  [blob_get] returns the value; a missing row and a
+   NULL value both read as None, as the sqlite caller treated
+   them.  [blob_put] is INSERT OR REPLACE; an over-bound duck
+   write is dropped with a stderr note (honest bound, same as
+   state_save_current), never truncated. *)
+let instruction_blob_get_row db hash =
+  if Duck_backend.enabled () then
+    instruction_with_duck db (fun state ->
+        if state.broken <> None then None
+        else
+          match Duck_db.instruction_blob_get state.duck hash with
+          | Some row -> row.Duck_db.ib_value
+          | None -> None)
+  else
+    match
+      query_one db [ "value" ]
+        ("FROM instruction_blob WHERE hash = "
+        ^ sql_text hash)
+    with
+    | Ok (Some [ value ]) -> value
+    | _ -> None
+
+let instruction_blob_put_row db hash value =
+  if Duck_backend.enabled () then
+    instruction_with_duck db (fun state ->
+        if state.broken = None then
+          match
+            Duck_db.instruction_blob_put state.duck
+              { Duck_db.ib_hash = hash; ib_value = value }
+          with
+          | Ok () -> Duck_backend.persist "instruction" state
+          | Error msg ->
+              Printf.eprintf
+                "instruction duck backend: blob put dropped: %s\n%!"
+                msg)
+  else
+    ignore
+      (exec db
+         ("INSERT OR REPLACE INTO instruction_blob (hash, value) \
+           VALUES ("
+         ^ sql_text hash ^ ", "
+         ^ sql_text_opt value ^ ");"))
+
 (* instruction-entry.ts: per-session instructions state rows
    (key -> stored value JSON text, removed flag). The codemode
    catalog delta reads/writes its core/codemode row here so a
    resumed session diffs against what the model was shown. *)
 let instruction_entries store session_id =
-  let* rows = Instruction_store.entries store session_id in
+  let* rows = instruction_entry_rows store session_id in
   Ok
     (List.filter_map
        (fun (r : Duck_db.instruction_entry_row) ->
@@ -906,7 +1141,7 @@ let instruction_entries store session_id =
        rows)
 
 let instruction_entry_put store session_id key value =
-  Instruction_store.entry_put store session_id key
+  instruction_entry_put_row store session_id key
     (Option.map Json.to_string value)
 
 
@@ -1463,7 +1698,7 @@ let put_session_sqlite store ?location (session : Session.t) =
    joins) still read sqlite and miss duck sessions.  Default
    sqlite path is unchanged. *)
 
-let duck_with_v2 store f =
+let duck_with_v2 (store : t) f =
   Duck_backend.with_duck "session_v2" store.path store.duck_token f
 
 let cell_text_opt = function
@@ -2003,7 +2238,7 @@ let asset_row_of_duck (r : Duck_db.session_asset_row) =
     asset_text = r.sa_text; asset_time_created = r.sa_created;
     asset_time_updated = r.sa_updated }
 
-let duck_session_assets store session_id =
+let duck_session_assets (store : t) session_id =
   Duck_backend.with_duck "session_asset" store.path
     store.duck_token (fun state ->
       if state.broken <> None then []
@@ -2087,7 +2322,7 @@ let append_message_sqlite store session_id message =
    subquery, v1 migration) still read sqlite and miss duck
    rows.  Default sqlite path is unchanged. *)
 
-let duck_with store f =
+let duck_with (store : t) f =
   Duck_backend.with_duck "session_message" store.path store.duck_token f
 
 (* part rows for one stored message, mirroring part_insert_sql:
@@ -3200,7 +3435,7 @@ let list_sessions_sqlite store ?(order = Session_store.Desc)
 
 (* Duck session readers: cells back to the string-option row
    [session_of_row] already decodes. *)
-let duck_session_row store session_id =
+let duck_session_row (store : t) session_id =
   duck_with_v2 store (fun state ->
       if state.broken <> None then None
       else Duck_db.session_v2_get state.duck session_id)
@@ -3796,7 +4031,7 @@ let worktree_entry_of_row = function
   | _ -> Error (Decode_error "bad worktree row")
 
 (* ops.list: orderBy desc(time_created), asc(directory) *)
-let worktree_list store ~project_id =
+let worktree_list (store : t) ~project_id =
   if Duck_backend.enabled () then
     let rows =
       Duck_backend.with_duck "worktree" store.path store.duck_token
@@ -3828,7 +4063,7 @@ let worktree_list store ~project_id =
     rows (Ok [])
 
 (* ops.find *)
-let worktree_find store ~project_id ~directory =
+let worktree_find (store : t) ~project_id ~directory =
   let* directory = worktree_absolute directory in
   if Duck_backend.enabled () then
     let row =
@@ -3877,7 +4112,7 @@ let worktree_returned store script =
    when a strategy is supplied and the stored strategy IS NULL; a
    strategy-less rediscovery never updates (setWhere false).
    Returns whether a row was returned (inserted or updated). *)
-let worktree_create store ~project_id ~directory ?strategy
+let worktree_create (store : t) ~project_id ~directory ?strategy
     ?(replace = false) () =
   let* directory = worktree_absolute directory in
   if Duck_backend.enabled () then
@@ -3918,7 +4153,7 @@ let worktree_create store ~project_id ~directory ?strategy
     ^ " RETURNING " ^ encoded_column "directory" ^ ";")
 
 (* ops.remove: returns whether a row was deleted. *)
-let worktree_remove store ~project_id ~directory =
+let worktree_remove (store : t) ~project_id ~directory =
   let* directory = worktree_absolute directory in
   if Duck_backend.enabled () then
     Duck_backend.with_duck "worktree" store.path store.duck_token
@@ -4061,7 +4296,7 @@ let event_scan_type store ~type_ =
    the dereferenced key -> value map; save replaces current_values
    (initial_values/epoch kept from first insert) and upserts blobs. *)
 let instruction_values_load store session_id =
-  match Instruction_store.state_get store session_id with
+  match instruction_state_get_row store session_id with
   | None -> []
   | Some state_row -> (
       let raw = state_row.Duck_db.is_current in
@@ -4071,7 +4306,7 @@ let instruction_values_load store session_id =
             (fun (key, hash) ->
               match hash with
               | Json.String hash -> (
-                  match Instruction_store.blob_get store hash with
+                  match instruction_blob_get_row store hash with
                   | Some value -> (
                       match Json.parse value with
                       | Ok json -> Some (key, json)
@@ -4098,17 +4333,17 @@ let instruction_values_save store session_id values =
      switch are not migrated. *)
   List.iter2
     (fun (_, value) (_, hash) ->
-      Instruction_store.blob_put store hash
+      instruction_blob_put_row store hash
         (Some (Json.to_string value)))
     values hashes;
-  Instruction_store.state_save_current store session_id current
+  instruction_state_save_current_row store session_id current
 
 (* InstructionState.advanceEpoch (instruction-state.ts): on
    compaction end the current values become the new epoch baseline
    at the compaction event seq, so pre-epoch update notices drop
    out of history/context-usage. No row: nothing to advance. *)
 let instruction_advance_epoch store session_id epoch_start =
-  Instruction_store.state_advance store session_id epoch_start
+  instruction_state_advance_row store session_id epoch_start
 
 (* InstructionState.at (instruction-state.ts): the state the model
    was given through message [seq] -- epoch baseline plus the
@@ -4153,7 +4388,7 @@ let instruction_delta_of_json = function
   | _ -> None
 
 let instruction_at store session_id seq =
-  match Instruction_store.state_get store session_id with
+  match instruction_state_get_row store session_id with
   | Some state_row -> (
       let epoch = state_row.Duck_db.is_epoch_start in
       let through = state_row.is_through_seq in
@@ -4183,7 +4418,7 @@ let instruction_at store session_id seq =
                             r.Duck_db.sm_seq >= epoch
                             && r.sm_seq <= seq)
                      |> List.filter_map (fun r ->
-                            match Json.parse r.sm_data with
+                            match Json.parse r.Duck_db.sm_data with
                             | Ok (Json.Object fields) -> (
                                 match
                                   List.assoc_opt "metadata" fields
@@ -4193,7 +4428,7 @@ let instruction_at store session_id seq =
                                        = Some
                                            (Json.String "instructions")
                                   ->
-                                    Some (r.sm_seq, r.sm_data)
+                                    Some (r.Duck_db.sm_seq, r.Duck_db.sm_data)
                                 | _ -> None)
                             | _ -> None)))
           else
@@ -4274,8 +4509,8 @@ let instruction_at store session_id seq =
    baseline after the copied seq, superseding copied notices.
    No parent state: nothing seeded. *)
 let instruction_fork_seed store ~parent_id ~child_id ~copied_seq =
-  Instruction_store.entries_copy store ~parent_id ~child_id;
-  match Instruction_store.state_get store parent_id with
+  instruction_entries_copy_rows store ~parent_id ~child_id;
+  match instruction_state_get_row store parent_id with
   | Some parent_row ->
       let current = parent_row.Duck_db.is_current in
       let epoch_start, through_seq, initial_values, current_values =
@@ -4290,7 +4525,7 @@ let instruction_fork_seed store ~parent_id ~child_id ~copied_seq =
               at.at_current )
         | None -> (copied_seq + 1, copied_seq + 1, current, current)
       in
-      Instruction_store.state_insert_ignore store
+      instruction_state_insert_ignore_row store
         { Duck_db.is_session_id = child_id;
           is_epoch_start = epoch_start;
           is_through_seq = through_seq;
@@ -4319,7 +4554,7 @@ let message_seq store session_id message_id =
 let instruction_epoch_start store session_id =
   Option.map
     (fun r -> r.Duck_db.is_epoch_start)
-    (Instruction_store.state_get store session_id)
+    (instruction_state_get_row store session_id)
 
 (* Advance at the session's latest durable event seq (the
    compaction.ended projector seq in the original). *)

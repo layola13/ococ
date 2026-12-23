@@ -18,7 +18,7 @@ let meta = ""
 
 let floor_key space = "floor:" ^ space
 
-let with_space db f =
+let with_space (db : Sqlite_store.t) f =
   Duck_backend.with_duck "space" db.Sqlite_store.path
     db.Sqlite_store.duck_token f
 
@@ -29,7 +29,7 @@ let epoch_row epoch =
 (* SpaceRows.epoch claim: INSERT ... ON CONFLICT DO NOTHING,
    then read the stored epoch back (the stored one wins).
    None when the store cannot be read/written. *)
-let epoch_claim db epoch =
+let epoch_claim (db : Sqlite_store.t) epoch =
   if Duck_backend.enabled () then
     with_space db (fun state ->
         if state.broken <> None then None
@@ -70,7 +70,7 @@ let epoch_claim db epoch =
     | Error _ -> None
 
 (* Epoch re-persist: ON CONFLICT DO UPDATE SET value only. *)
-let persist_epoch db epoch =
+let persist_epoch (db : Sqlite_store.t) epoch =
   if Duck_backend.enabled () then
     with_space db (fun state ->
         if state.broken = None then
@@ -98,7 +98,7 @@ let persist_epoch db epoch =
             excluded.value;"))
 
 (* Meta rows (space = "") as (key, value) pairs. *)
-let meta_rows db =
+let meta_rows (db : Sqlite_store.t) =
   if Duck_backend.enabled () then
     with_space db (fun state ->
         if state.broken <> None then []
@@ -119,7 +119,7 @@ let meta_rows db =
 
 (* Data rows (space <> ""), ORDER BY space, revision: the
    attach-time full reload. *)
-let data_rows db =
+let data_rows (db : Sqlite_store.t) =
   if Duck_backend.enabled () then
     with_space db (fun state ->
         if state.broken <> None then []
@@ -149,7 +149,7 @@ let data_rows db =
    a rejected batch (e.g. a value over the 1 MiB cell bound)
    writes nothing and is dropped with a stderr note, matching
    the other duck tables. *)
-let write_batch db rows =
+let write_batch (db : Sqlite_store.t) rows =
   if Duck_backend.enabled () then
     with_space db (fun state ->
         if state.broken = None then
@@ -183,7 +183,7 @@ let write_batch db rows =
 
 (* SpaceRows.purge persistence: delete tombstones at or below
    [highest] and upsert the floor meta row (value only). *)
-let purge db ~space ~highest =
+let purge (db : Sqlite_store.t) ~space ~highest =
   if Duck_backend.enabled () then
     with_space db (fun state ->
         if state.broken = None then

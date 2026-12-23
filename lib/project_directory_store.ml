@@ -23,7 +23,7 @@
 
 type row = Duck_db.project_directory_row
 
-let with_pd db f =
+let with_pd (db : Sqlite_store.t) f =
   Duck_backend.with_duck "project_directory" db.Sqlite_store.path
     db.Sqlite_store.duck_token f
 
@@ -42,7 +42,7 @@ let row_of_sql = function
               ~default:0L }
   | _ -> None
 
-let list db project_id =
+let list (db : Sqlite_store.t) project_id =
   if Duck_backend.enabled () then
     with_pd db (fun state ->
         if state.broken <> None then []
@@ -57,7 +57,7 @@ let list db project_id =
     | Ok rows -> List.filter_map row_of_sql rows
     | Error _ -> []
 
-let get db project_id directory =
+let get (db : Sqlite_store.t) project_id directory =
   if Duck_backend.enabled () then
     with_pd db (fun state ->
         if state.broken <> None then None
@@ -74,7 +74,7 @@ let get db project_id directory =
     | Ok (Some row) -> row_of_sql row
     | _ -> None
 
-let upsert db row =
+let upsert (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     with_pd db (fun state ->
         if state.broken = None then
@@ -101,7 +101,7 @@ let upsert db row =
             (Sqlite_store.sql_text_opt row.pd_strategy)
             row.pd_created))
 
-let insert_ignore db row =
+let insert_ignore (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     with_pd db (fun state ->
         if state.broken = None then
@@ -129,7 +129,7 @@ let insert_ignore db row =
             (Sqlite_store.sql_text_opt row.pd_strategy)
             row.pd_created))
 
-let remove db project_id directory =
+let remove (db : Sqlite_store.t) project_id directory =
   if Duck_backend.enabled () then
     with_pd db (fun state ->
         if state.broken <> None then false
