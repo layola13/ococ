@@ -367,8 +367,7 @@ let field_label (field : field) =
 (* util/form.ts formSelected: array answers select row 0; an
    unmatched string answer on a custom field selects the custom
    row; anything else unmatched selects row 0. *)
-let selected_for view (field : field) =
-  match answer_of view field.key with
+let selected_for_value (field : field) field_rows = function
   | None | Some (Json.Array _) -> 0
   | Some value ->
       let rec find i = function
@@ -378,12 +377,15 @@ let selected_for view (field : field) =
                selects the first row *)
             if has_custom field
                && (match value with Json.String _ -> true | _ -> false)
-            then List.length (rows_of view field)
+            then List.length field_rows
             else 0
         | (row_value, _, _) :: rest ->
             if row_value = value then i else find (i + 1) rest
       in
-      find 0 (rows_of view field)
+      find 0 field_rows
+
+let selected_for view (field : field) =
+  selected_for_value field (rows_of view field) (answer_of view field.key)
 
 (* util/form.ts formDisplayValue label fallback String(item):
    a number answer renders as JS prints it (1e2 -> "100",
@@ -506,12 +508,18 @@ let create_view ~title ~fields =
      formSelected(configuredFields[0], its default): the first
      answer field in configured order, even when an external or
      when-hidden field precedes it and tab 0 shows another field.
-     Tabbing to a field recomputes its selection; the initial
-     row is whatever that first configured field dictates. *)
+     The value is that field's own default, not the answers map:
+     a later twin sharing the key overwrites answers[key] in
+     formInitialValues, but does not move the initial row (mini
+     differs -- createFormBodyState reads initial.answers[key]).
+     Tabbing to a field recomputes its selection from the
+     answers map; the initial row is whatever that first
+     configured field dictates. *)
   match
     List.find_opt (fun (field : field) -> field.type_ <> "external") fields
   with
-  | Some first -> { view with selected = selected_for view first }
+  | Some first ->
+      { view with selected = selected_for_value first (rows first) first.default }
   | None -> view
 
 (* JS string length counts UTF-16 code units; minLength/

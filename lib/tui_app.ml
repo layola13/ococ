@@ -224,6 +224,12 @@ type state = {
   candidates : Tui_input.candidates;
   commands : Tui_dialog.command list;
   models : Tui_dialog.model_entry list;
+  (* model.json favorite/recent lists as decoded, duplicates
+     included (dialogs/model.rs section() maps the lists
+     themselves); None when the state was built by hand, in
+     which case the entry ranks stand in *)
+  model_pref_lists :
+    ((string * string) list * (string * string) list) option;
   agents : (string * string option) list;
   primary_agents : string list;
       (* local.rs primary(): mode is not Subagent, hidden
@@ -3409,6 +3415,7 @@ let create ?(width = 80) ?(height = 24) ?sidebar ?tabs ?composer
       candidates;
       commands;
       models;
+      model_pref_lists = None;
       agents;
       primary_agents =
         Option.value primary_agents ~default:(List.map fst agents);
@@ -3720,6 +3727,9 @@ let candidates_for state =
 let set_commands state commands = { state with commands }
 let set_models state models = { state with models }
 
+let set_model_pref_lists state favorites recents =
+  { state with model_pref_lists = Some (favorites, recents) }
+
 (* dialogs/model.rs Local::variants reads the catalog entry
    (model_info), one source: the entry's variant ids, with the
    assoc table only as a fallback for models the catalog list
@@ -3903,7 +3913,27 @@ let with_recent_model_identity state (provider_id, model_id) =
           })
       state.models
   in
-  { state with models }
+  (* recentModels on the decoded list: the model first, repeats
+     dropped by joined key, at most 10 *)
+  let model_pref_lists =
+    Option.map
+      (fun (favorites, recents) ->
+        let key (provider, model) = provider ^ "/" ^ model in
+        let seen = ref [] in
+        let recents =
+          ((provider_id, model_id) :: recents)
+          |> List.filter (fun item ->
+                 if List.mem (key item) !seen then false
+                 else begin
+                   seen := key item :: !seen;
+                   true
+                 end)
+          |> List.filteri (fun index _ -> index < 10)
+        in
+        (favorites, recents))
+      state.model_pref_lists
+  in
+  { state with models; model_pref_lists }
 
 let with_recent_model state value =
   with_recent_model_identity state (split_model_value value)
@@ -3944,7 +3974,26 @@ let model_favorite_toggled_identity state (provider_id, model_id)
         else model)
       state.models
   in
-  let state = { state with models } in
+  (* favoriteModels on the decoded list: removal by joined key
+     (duplicates of the toggled model go too), newly favorited
+     first *)
+  let model_pref_lists =
+    Option.map
+      (fun (favorites, recents) ->
+        let favorites =
+          List.filter
+            (fun (provider, model) ->
+              provider ^ "/" ^ model <> provider_id ^ "/" ^ model_id)
+            favorites
+        in
+        let favorites =
+          if enabled then (provider_id, model_id) :: favorites
+          else favorites
+        in
+        (favorites, recents))
+      state.model_pref_lists
+  in
+  let state = { state with models; model_pref_lists } in
   match state.dialog with
   | Some (Models, dialog) ->
       let options =
@@ -4579,7 +4628,10 @@ let subagent_running_of state =
    history list + query (Session.history is physically stable
    until a message lands, so a frame never rescans). *)
 let find_matches_cache :
-    (Message.t list * string * bool * Tui_find.match_ list) option ref =
+    (Message.t list * string option * string list * string * bool
+     * Tui_find.match_ list)
+    option
+    ref =
   ref None
 
 let find_matches_of state =
@@ -4587,12 +4639,35 @@ let find_matches_of state =
   else
     let tui = tui state in
     let history = Session.history tui.Tui.session in
+    (* index.tsx findList searches findParts(rows): the rows
+       hide a staged revert's tail and queued prompts, so
+       neither is searchable even though both sit in the
+       loaded history. *)
+    let revert_id =
+      Option.map
+        (fun revert -> revert.Session.messageID)
+        tui.Tui.session.Session.revert
+    in
+    let queued_ids =
+      state.queued
+      |> List.filter (fun entry ->
+             entry.pending_session_id = Session.id tui.Tui.session
+             && entry.pending_delivery = Queue)
+      |> List.map (fun entry -> entry.pending_id)
+    in
     match !find_matches_cache with
-    | Some (cached_history, query, source, matches)
-      when cached_history == history && query = state.find_query
+    | Some
+        (cached_history, cached_revert, cached_queued, query, source, matches)
+      when cached_history == history && cached_revert = revert_id
+           && cached_queued = queued_ids && query = state.find_query
            && source = tui.Tui.session_markdown_source ->
         matches
     | _ ->
+        let visible =
+          fst (Tui_live.visible_history tui)
+          |> List.filter (fun message ->
+                 not (List.mem (Message.id message) queued_ids))
+        in
         (* shown counting: markdown parts count what the render
            shows, not their source (find-view.tsx) *)
         let needle = Tui_find.pattern state.find_query in
@@ -4606,10 +4681,12 @@ let find_matches_of state =
                  else Tui_message.Rendered)
               part.text needle
         in
-        let matches = Tui_find.matches ~shown history state.find_query in
+        let matches = Tui_find.matches ~shown visible state.find_query in
         find_matches_cache :=
           Some
             ( history,
+              revert_id,
+              queued_ids,
               state.find_query,
               tui.Tui.session_markdown_source,
               matches );
@@ -7306,11 +7383,27 @@ let open_dialog ?model_favorites_at_open ?model_recent_at_open state kind =
                    (fun (item : Connect.integration) -> item.id = id)
                    state.integrations)
         in
+        (* a fresh open captures the decoded preference lists
+           (duplicates included); a refresh rebuild keeps the
+           open dialog's favorites snapshot, while the Recent
+           section reads the current list *)
+        let pref_favorites, pref_recents =
+          match state.model_pref_lists with
+          | Some (favorites, recents) -> (Some favorites, Some recents)
+          | None -> (None, None)
+        in
         Tui_dialog.model_dialog ~theme ~color_enabled ?current
           ?current_identity ~connected
           ?integration_id:integration ?integration_name
-          ?favorites_at_open:model_favorites_at_open
-          ?recent_at_open:model_recent_at_open ~discovering
+          ?favorites_at_open:
+            (match model_favorites_at_open with
+             | Some _ as snapshot -> snapshot
+             | None -> pref_favorites)
+          ?recent_at_open:
+            (match model_recent_at_open with
+             | Some _ as snapshot -> snapshot
+             | None -> pref_recents)
+          ?recents_current:pref_recents ~discovering
           ~provider_key:
             (Tui_dialog.shortcut_labels_all state.screens.keybinds
                "model.dialog.provider")

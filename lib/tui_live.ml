@@ -1680,12 +1680,14 @@ let visible_history (tui : Tui.state) =
             ( List.filteri (fun i _ -> i < index) history,
               List.filteri (fun i _ -> i >= index) history )
         | None ->
+            (* rows.ts hides by ID when the boundary is not
+               loaded, but index.tsx messagesFromRevert is []
+               then, so the RevertMessage count is 0 even when
+               loaded messages sort at/after the boundary. *)
             ( List.filter
                 (fun message -> Message.id message < revert.messageID)
                 history,
-              List.filter
-                (fun message -> Message.id message >= revert.messageID)
-                history )
+              [] )
       in
       let count =
         List.fold_left
