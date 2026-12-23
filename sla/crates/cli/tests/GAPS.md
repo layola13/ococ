@@ -268,6 +268,7 @@
   AB7-S158 segment ported upgrade valid-method target execution
   (current-version skip + invalid-version fail; release lookup /
   installer execution remain POSTPARSE).
+  AB7-S159 segment covered upgrade v-prefix/short-method target.
   Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.

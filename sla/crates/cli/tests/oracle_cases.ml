@@ -932,6 +932,8 @@ let setups : (string * setup) list = [
   ("ab7-mini-no-replay-0", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-upgrade-method-current", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-upgrade-method-badver", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-upgrade-vprefix", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-upgrade-shortver", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4601,5 +4603,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-upgrade-method-badver", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["upgrade"; "--method"; "npm"; "badver"]))
+  );
+  ("ab7-upgrade-vprefix", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["upgrade"; "-m"; "curl"; "v2.5.1"]))
+  );
+  ("ab7-upgrade-shortver", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["upgrade"; "--method"; "brew"; "2.5"]))
   );
 ]
