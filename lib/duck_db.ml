@@ -5381,6 +5381,34 @@ let op_payload = function
       put_row buf new_row;
       Buffer.contents buf
 
+(* Phase 36: one save appends as one frame.  A save carrying
+   several journal ops (e.g. a kv replace journals delete +
+   insert) used to append one frame per op, so a crash
+   landing between frames half-applied the save.  Multi-op
+   saves now wrap their op payloads in a single 'A' frame
+   (u32be op count, then u32be length + payload per op):
+   a torn append drops the whole save, never part of it.
+   Single-op saves keep their bare op frame, so files stay
+   readable by older builds until a multi-op save lands;
+   an older build meeting an 'A' frame fails the load
+   honestly (bad log record type), never misreads it. *)
+let batch_payload ops =
+  let payloads = List.map op_payload ops in
+  let buf =
+    Buffer.create
+      (List.fold_left
+         (fun acc p -> acc + 4 + String.length p)
+         64 payloads)
+  in
+  Buffer.add_char buf 'A';
+  put_u32 buf (List.length payloads);
+  List.iter
+    (fun p ->
+      put_u32 buf (String.length p);
+      Buffer.add_string buf p)
+    payloads;
+  Buffer.contents buf
+
 exception Corrupt of string
 exception Unsupported of string
 
@@ -5572,8 +5600,34 @@ let keyed_batch_replay_hook :
   ref (fun _ _ _ _ -> Error "keyed batch replay not installed")
 
 (* Replay one log op without journaling; impossible ops are
-   corruption, not silently skipped. *)
-let apply_op db payload =
+   corruption, not silently skipped.  Returns the number of
+   journal ops applied (an 'A' batch frame counts its
+   sub-ops, keeping journal_stats / compaction accounting
+   in op units as before phase 36). *)
+let rec apply_op db payload =
+  if payload = "" then raise (Corrupt "empty log record");
+  if payload.[0] = 'A' then begin
+    let cur = { data = payload; pos = 1 } in
+    let n = get_u32 cur in
+    if n < 2 || n > String.length payload then
+      raise (Corrupt "batch frame op count out of range");
+    let applied = ref 0 in
+    for _ = 1 to n do
+      let len = get_u32 cur in
+      need cur len;
+      let sub = String.sub payload cur.pos len in
+      cur.pos <- cur.pos + len;
+      if sub = "" || sub.[0] = 'A' then
+        raise (Corrupt "nested or empty batch sub-record");
+      applied := !applied + apply_op db sub
+    done;
+    if cur.pos <> String.length payload then
+      raise (Corrupt "trailing bytes in batch frame");
+    !applied
+  end
+  else apply_single_op db payload
+
+and apply_single_op db payload =
   let cur = { data = payload; pos = 1 } in
   let table name =
     match find_table db name with
@@ -5681,7 +5735,8 @@ let apply_op db payload =
         | Error msg -> raise (Corrupt msg))
    | _ -> raise (Corrupt "bad log record type"));
   if cur.pos <> String.length payload then
-    raise (Corrupt "trailing bytes in log record")
+    raise (Corrupt "trailing bytes in log record");
+  1
 
 let deserialize_v2 data path =
   let len = String.length data in
@@ -5736,8 +5791,8 @@ let deserialize_v2 data path =
           first := false
         end
         else begin
-          apply_op db payload;
-          db.journal_base_frames <- db.journal_base_frames + 1
+          db.journal_base_frames <-
+            db.journal_base_frames + apply_op db payload
         end;
         pos := !pos + 4 + n + 16
       end
@@ -5988,8 +6043,8 @@ let deserialize_v34 format fd path file_size =
       if file_size - !pos < 4 + len + trailer then torn := true
       else begin
         let payload = read_frame_at format fd !pos len in
-        apply_op db payload;
-        db.journal_base_frames <- db.journal_base_frames + 1;
+        db.journal_base_frames <-
+          db.journal_base_frames + apply_op db payload;
         pos := !pos + 4 + len + trailer
       end
     end
@@ -8553,9 +8608,23 @@ let save_snapshot db path =
 (* Append journaled ops to the base file.  Caller has verified
    the file still matches the base (or is torn past it). *)
 let save_append db path =
+  (* Phase 36: the whole save is one frame (see
+     [batch_payload]), so a torn append drops all of it.
+     Only a batch payload over the record bound falls back
+     to one frame per op -- reachable only with compaction
+     thresholds raised past the bound, since the default
+     byte threshold compacts long before; that fallback
+     keeps the pre-phase-36 frame-granular semantics. *)
   let frames =
-    db.journal |> List.rev |> List.map (fun op -> frame (op_payload op))
-    |> String.concat ""
+    match List.rev db.journal with
+    | [] -> ""
+    | [ op ] -> frame (op_payload op)
+    | ops ->
+        let payload = batch_payload ops in
+        if String.length payload <= max_record_bytes then frame payload
+        else
+          ops |> List.map (fun op -> frame (op_payload op))
+          |> String.concat ""
   in
   try
     let fd = Unix.openfile path [ Unix.O_WRONLY ] 0o600 in

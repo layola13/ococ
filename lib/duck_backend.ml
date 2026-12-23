@@ -41,7 +41,28 @@
    hold an advisory lock on [<file>.lock] and reload the file
    under it, so read-modify-write (Leader_lease claim above all)
    stays atomic across duck processes (not across a sqlite
-   process and a duck process: they hold different stores). *)
+   process and a duck process: they hold different stores).
+   Phase 36 (multi-process semantics, measured): the lock is
+   held per operation, not for the process lifetime, so a
+   resident daemon and cold CLI processes on one file
+   serialise operation by operation -- a contender blocks in
+   lockf (no timeout, like sqlite busy_timeout without a
+   cap) and then reloads, so it reads the other process's
+   committed rows, never a stale snapshot and never a torn
+   one; a holder killed mid-operation releases the lock via
+   the OS and the next operation proceeds on the last
+   committed state.  The initial load also runs under the
+   lock (before phase 36 it raced a concurrent append: a
+   torn-tail load followed by a post-commit stat could pin
+   known_stat to the new file while holding old rows,
+   serving stale reads until the next change).  If the lock
+   itself cannot be taken (open/lockf error), the operation
+   is refused -- reads miss, writes drop, reason on stderr
+   -- instead of running unlocked.  Direct Duck_db users
+   bypassing this module get none of this: concurrent
+   Duck_db.save from two processes on one file is
+   unsupported (same-base appends overwrite, snapshot saves
+   share one temp path). *)
 
 type backend = Sqlite | Duck
 
@@ -162,17 +183,54 @@ let file_of db_path =
       if db_path = ":memory:" || db_path = "" then None
       else Some (db_path ^ ".duck")
 
+(* Hold the advisory lock on [<path>.lock] for [f]; [Error]
+   if the lock file cannot be opened or lockf fails (a
+   contender is not an error: F_LOCK blocks until the
+   holder's operation finishes or the holder dies). *)
+let with_file_lock path f =
+  let lock_path = path ^ ".lock" in
+  match
+    try Ok (Unix.openfile lock_path [ Unix.O_CREAT; Unix.O_RDWR ] 0o600)
+    with Unix.Unix_error (e, _, _) -> Error e
+  with
+  | Error e -> Error (lock_path, e)
+  | Ok fd ->
+      Fun.protect
+        ~finally:(fun () ->
+          (try Unix.lockf fd Unix.F_ULOCK 0 with Unix.Unix_error _ -> ());
+          Unix.close fd)
+        (fun () ->
+          match
+            try
+              Unix.lockf fd Unix.F_LOCK 0;
+              Ok ()
+            with Unix.Unix_error (e, _, _) -> Error e
+          with
+          | Error e -> Error (lock_path, e)
+          | Ok () -> Ok (f ()))
+
 let make_state label file =
-  let loaded =
+  (* Phase 36: the initial load runs under the advisory
+     lock, so known_stat always describes the bytes actually
+     loaded.  If the lock cannot be taken the load still
+     runs (reads may serve), but known_stat stays [None] so
+     the first locked operation reloads. *)
+  let loaded, known_stat =
     match file with
-    | None -> init_tables (Duck_db.open_db ())
-    | Some path -> Result.bind (Duck_db.open_file path) init_tables
+    | None -> (init_tables (Duck_db.open_db ()), None)
+    | Some path -> (
+        let load () =
+          ( Result.bind (Duck_db.open_file path) init_tables,
+            stat_key path )
+        in
+        match with_file_lock path load with
+        | Ok result -> result
+        | Error _ ->
+            (Result.bind (Duck_db.open_file path) init_tables, None))
   in
   match loaded with
   | Ok duck ->
-      { duck; file; mutex = Mutex.create (); broken = None;
-        known_stat =
-          (match file with Some path -> stat_key path | None -> None) }
+      { duck; file; mutex = Mutex.create (); broken = None; known_stat }
   | Error msg ->
       Printf.eprintf
         "%s duck backend: %s; reads will miss and writes are \
@@ -257,27 +315,29 @@ let with_duck label db_path token f =
       match state.file with
       | None -> f state
       | Some path -> (
-          let lock_path = path ^ ".lock" in
           match
-            try
-              Ok (Unix.openfile lock_path [ Unix.O_CREAT; Unix.O_RDWR ] 0o600)
-            with Unix.Unix_error (e, _, _) -> Error e
+            with_file_lock path (fun () ->
+                reload label state;
+                f state)
           with
-          | Error e ->
-              Printf.eprintf "%s duck backend: lock %s failed: %s\n%!"
-                label lock_path (Unix.error_message e);
-              f state
-          | Ok fd ->
+          | Ok result -> result
+          | Error (lock_path, e) ->
+              (* Phase 36: refuse rather than run unlocked --
+                 a read-modify-write without the lock can
+                 clobber another process's committed rows.
+                 The state is marked broken for this call
+                 only (callers' broken checks turn it into
+                 read-miss / write-drop; persist also checks),
+                 so a transient lock failure does not brick
+                 the process. *)
+              let msg =
+                Printf.sprintf "lock %s failed: %s" lock_path
+                  (Unix.error_message e)
+              in
+              Printf.eprintf
+                "%s duck backend: %s; operation refused\n%!" label msg;
+              let saved_broken = state.broken in
+              if saved_broken = None then state.broken <- Some msg;
               Fun.protect
-                ~finally:(fun () ->
-                  (try Unix.lockf fd Unix.F_ULOCK 0
-                   with Unix.Unix_error _ -> ());
-                  Unix.close fd)
-                (fun () ->
-                  (try Unix.lockf fd Unix.F_LOCK 0
-                   with Unix.Unix_error (e, _, _) ->
-                     Printf.eprintf
-                       "%s duck backend: lockf %s failed: %s\n%!" label
-                       lock_path (Unix.error_message e));
-                  reload label state;
-                  f state)))
+                ~finally:(fun () -> state.broken <- saved_broken)
+                (fun () -> f state)))

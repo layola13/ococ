@@ -2564,3 +2564,80 @@ OS 页缓存经每轮拷贝为暖态，「冷」指新进程无内存
   帧数随行数，压实阈值兜底）；overlay 单查扫描
   成本随 overlay 条数（批量已分组）；多进程并发写、
   杀进程崩溃实测、WAL sqlite 对照仍未验。
+
+## 第三十六阶段（2026-12-23，增量编译剩余验证补齐）
+
+### 机制与语义定版
+
+1. 多进程并发（Duck_backend 旁车锁实测）：锁按操作
+   持（非进程常驻），lockf 阻塞等待、锁内按
+   (inode,size,mtime) 变化 reload。常驻 daemon 与冷
+   CLI 同库按操作串行，读到已提交新数据（非旧快照、
+   非撕裂）；持锁进程被 kill -9 由 OS 释锁、下一
+   操作在最后已提交态继续。两处修：初始 load 入锁
+   （此前撕裂尾 load + 提交后 stat 可钉 known_stat
+   却持旧行、serve stale 直至下次变更）；锁取不到
+   （open/lockf 错误）时操作明拒（本调用内 broken：
+   读 miss、写丢弃、stderr 记因），不再无锁运行，
+   暂态失败不砖进程。界：lockf 无超时（持锁活进程
+   卡死则无限等）；绕过 Duck_backend 直接并发
+   Duck_db.save 不支持（同基线 append 互覆、快照
+   共用 `<file>.tmp`），领域层一律走 backend。
+2. 崩溃原子性：一次 save 多 journal op 合成单个
+   'A' 批帧追加（u32 op 数 + 逐 op 长度/载荷），
+   撕裂追加整批丢弃。此前逐 op 成帧，kill 落帧间
+   半应用（如 kv replace 的 delete 已落、insert 丢）。
+   单 op save 仍裸帧（旧文件/旧构建兼容至首个多 op
+   save；旧构建遇 'A' 帧明确报错不误读）。
+   journal_stats/压实阈值仍按 op 计数（批帧 replay
+   计子 op 数）。界：批 payload 超 256MiB record 界
+   回退逐 op 成帧（默认 8MiB 压实阈值下不可达，
+   仅阈值被抬过界时）；断电耐久靠 fsync 推定、未实测。
+
+### 实测（test_duck_phase36 47 项 + defgraph REPORT phase36 节）
+
+- 多进程：双写进程同计数器各 RMW 50 次终值恰 100；
+  常驻写 seq 1..60 冷读单调至 60；外部持锁 contender
+  阻塞、释放后 reload 新提交值不 stale 覆盖；冷进程
+  初始 load 等锁并读到锁后提交值；持锁 kill -9 后
+  写通行（<2s）；lock 路径为目录时写拒/读 miss、
+  恢复后旧值完好可续写。
+- 崩溃：批帧截断 1 字节/中点/末字节整批丢弃旧态
+  完好，完整帧校验坏报错，撕裂后 save 截断恢复；
+  kill -9 二十轮（逐批 10 行 x 10KB 一 save、ack 记
+  已确认批、kill 时点 9–123ms、acked 3–45）20/20
+  重开成功、已确认批全在、在场批完整前缀、无半批、
+  恢复续写成功。
+- WAL 对照（large 增量往返，交错 7 轮中位）：
+  duck 总 0.8849s vs sqlite WAL+NORMAL 1.1672s
+  （配对 7/7，快约 24%）；WAL 较 phase35 默认
+  journal 总约快 5%，未扭转。耐久不对等明记
+  （NORMAL 断电可丢尾笔，duck 每 save fsync）。
+- 分层 DAG 局部失效（64x500=32000，改 (48,250)
+  闭包 136=0.43%，id 和两侧一致）：冷打开+闭包
+  duck 0.0022s vs sqlite 0.0020s 约打平（duck 打开
+  快 10 倍、冷闭包慢约 2 倍），热闭包 duck
+  0.000184s vs sqlite 0.000423s 快约 2.3 倍。
+  文件 duck 7,528,586B vs sqlite 3,354,624B
+  （无 sections、索引段占大头）。
+
+### 测试与读数
+
+- lib + bin/main.exe 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase36 47/47 ok（批帧截断/校验/
+  恢复、多进程六场景、kill -9 二十轮）。
+- duck 测试合计 1507 ok/0 fail（基线 1460 + 本
+  阶段 47）：独立 15 个 536 + phase19-36 971，
+  逐个亲跑计数。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite 逐个 rc=0）。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛、FTS 同序、sqlite3 CLI 子进程：
+  同 phase30，未动。
+- 增量剩余项：领域层调用点尚未改走 sync/键控/
+  元数据/批量 API；sync 新增行逐行一 op（批帧后
+  一 save 一帧，op 数仍随行数）；overlay 单查扫描
+  成本随 overlay 条数；百节点级冷闭包慢于 sqlite
+  约 2 倍（绝对 2ms 级）；断电耐久、真实定义图
+  形态未验。
