@@ -849,8 +849,8 @@ fn h_s5_si_clip(g: &TaGlobals, st: &TaState) {
 
 fn h_s5_si_video(g: &TaGlobals, st: &TaState) {
     (*st.screens).experiments_flag_enabled.push(TscBoolPair { key: ta_s("rich_media"), value: true });
-    (*g.host).pa_host.files.push(PaFsEntry { path: ta_s("/home/hatch/workspace/goals/goal/hidden_files/ococ-port-f/big.mp4"), kind: 0, content: ta_s(""), size: 40000000, mtime: 0, readable: true, writable: true });
-    h_s5_si(g, st, TiKey::TiPaste(ta_s("/home/hatch/workspace/goals/goal/hidden_files/ococ-port-f/big.mp4")));
+    (*g.host).pa_host.files.push(PaFsEntry { path: ta_s("/home/hatch/big.mp4"), kind: 0, content: ta_s(""), size: 40000000, mtime: 0, readable: true, writable: true });
+    h_s5_si(g, st, TiKey::TiPaste(ta_s("/home/hatch/big.mp4")));
     h_dump_toast(st);
 }
 
@@ -6023,7 +6023,7 @@ fn h_dump_action(act: TaAction) {
         TaAction::TaExit => { h_p(ta_s("action exit")); },
         TaAction::TaSecretRemove(n) => { h_kv(ta_s("action secret_remove"), n); },
         TaAction::TaConnectPromptWarning => { h_p(ta_s("action connect_prompt_warning")); },
-        TaAction::TaRenameSubmit(id, title) => { let shown: Str = id; if ta_eq(id, ta_s("ses_aaa")) { shown = ta_s("CUR"); }; h_p(ta_cat3(ta_cat(ta_s("action rename_submit "), shown), ta_s(" "), h_esc(title))); },
+        TaAction::TaRenameSubmit(id, title) => { let shown: Str = id; if ta_eq(id, ta_s("ses_aaa")) || ta_eq(id, ta_s("ses_gen2")) { shown = ta_s("CUR"); }; h_p(ta_cat3(ta_cat(ta_s("action rename_submit "), shown), ta_s(" "), h_esc(title))); },
         TaAction::TaMcpSignIn(id) => { h_kv(ta_s("action mcp_sign_in"), id); },
         TaAction::TaSkillSelected(s) => { h_kv(ta_s("action skill"), s); },
         TaAction::TaStashSelected(s) => { h_kv(ta_s("action stash"), s); },
