@@ -578,6 +578,46 @@ let () =
              | _ -> false)
       | _ -> failwith "test_serve_slice_a: G6 settled count")
     [ false; true ];
+  (* G7 R1 streak semantics pinned (muse 86445 sequence;
+     both loops share the trailing-length count, no product
+     change): synthetic prompts do not break the streak
+     (D2 cap), a user message does, and a length finish
+     carrying a tool call counts the same as a text-only
+     length. *)
+  let g7_calls = ref 0 in
+  let store, runner, requests =
+    make_runner (fun _ ->
+        incr g7_calls;
+        if !g7_calls <= 4 then Ok (finish_turn Turn.Length "truncated")
+        else Ok (text_turn "after user break"))
+  in
+  let session = new_session store in
+  (match prompt runner session "g7first" with
+   | Session_runner.Failed error ->
+       check "G7 first cap" (error.Message.type_ = "output-limit")
+   | _ -> failwith "test_serve_slice_a: G7 first outcome");
+  check "G7 first three calls" (List.length !requests = 3);
+  (* Same session, second prompt: the user message must
+     reset the streak, so one more length (call 4) continues
+     instead of failing output-limit immediately. *)
+  check "G7 user breaks streak"
+    (prompt runner session "g7second" = Session_runner.Succeeded);
+  check "G7 total five calls" (List.length !requests = 5);
+  let g7t_calls = ref 0 in
+  let store, runner, requests =
+    make_runner (fun _ ->
+        incr g7t_calls;
+        if !g7t_calls = 1 then Ok (tool_turn_reason Turn.Length)
+        else Ok (finish_turn Turn.Length "truncated"))
+  in
+  let session = new_session store in
+  (match prompt runner session "g7tool" with
+   | Session_runner.Failed error ->
+       check "G7 tool length counts"
+         (error.Message.type_ = "output-limit")
+   | _ -> failwith "test_serve_slice_a: G7 tool outcome");
+  check "G7 tool three calls" (List.length !requests = 3);
+  check "G7 tool two assistants" (List.length (assistants session) = 2);
   (* D4: content-filter finish aligned with the live loop
      (G3, muse 86388): tools never run, unsettled calls settle
      interrupted, the step fails provider.content-filter with
