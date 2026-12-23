@@ -88,7 +88,16 @@ let duck_write (db : Sqlite_store.t) f =
 
 let put (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
-    duck_write db (fun duck -> Duck_db.session_asset_put duck row)
+    duck_write db (fun duck ->
+        Result.bind
+          (Duck_db.fk_session duck "session_asset" row.Duck_db.sa_session_id)
+          (fun () ->
+            match row.sa_blob_id with
+            | None -> Duck_db.session_asset_put duck row
+            | Some blob_id ->
+                Result.bind
+                  (Duck_db.fk_blob_v2 duck "session_asset" blob_id)
+                  (fun () -> Duck_db.session_asset_put duck row)))
   else
     match Sqlite_store.exec db (put_sql row ^ ";") with
     | Ok _ -> Ok ()

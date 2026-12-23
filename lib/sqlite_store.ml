@@ -1183,7 +1183,11 @@ let instruction_entry_put_row db session_id key value =
               ie_value = value; ie_removed = value = None;
               ie_created = now; ie_updated = now }
           in
-          match Duck_db.instruction_entry_upsert state.duck row with
+          match
+            Result.bind
+              (Duck_db.fk_session state.duck "instruction_entry" session_id)
+              (fun () -> Duck_db.instruction_entry_upsert state.duck row)
+          with
           | Ok () ->
               Duck_backend.persist "instruction" state;
               Ok ()
@@ -1210,8 +1214,11 @@ let instruction_entries_copy_rows db ~parent_id ~child_id =
     instruction_with_duck db (fun state ->
         if state.broken = None then
           match
-            Duck_db.instruction_entry_copy_session state.duck
-              ~parent_id ~child_id ~now_ms:now
+            Result.bind
+              (Duck_db.fk_session state.duck "instruction_entry" child_id)
+              (fun () ->
+                Duck_db.instruction_entry_copy_session state.duck
+                  ~parent_id ~child_id ~now_ms:now)
           with
           | Ok () -> Duck_backend.persist "instruction" state
           | Error msg ->
@@ -1255,8 +1262,11 @@ let instruction_state_save_current_row db session_id current =
     instruction_with_duck db (fun state ->
         if state.broken = None then
           match
-            Duck_db.instruction_state_save_current state.duck
-              session_id current
+            Result.bind
+              (Duck_db.fk_session state.duck "instruction_state" session_id)
+              (fun () ->
+                Duck_db.instruction_state_save_current state.duck
+                  session_id current)
           with
           | Ok () -> Duck_backend.persist "instruction" state
           | Error msg ->
@@ -1301,7 +1311,11 @@ let instruction_state_insert_ignore_row db row =
     instruction_with_duck db (fun state ->
         if state.broken = None then
           match
-            Duck_db.instruction_state_insert_ignore state.duck row
+            Result.bind
+              (Duck_db.fk_session state.duck "instruction_state"
+                 row.Duck_db.is_session_id)
+              (fun () ->
+                Duck_db.instruction_state_insert_ignore state.duck row)
           with
           | Ok () -> Duck_backend.persist "instruction" state
           | Error msg ->
@@ -2093,7 +2107,20 @@ let put_session_duck store ?location (session : Session.t) =
               session_row_apply base
                 (session_cells ?location session @ extra @ insert_sets)
             in
-            match Duck_db.session_v2_upsert state.duck row with
+            (* FK parent check (phase 20): a new session, or a
+               location move, needs its project row, as sqlite
+               foreign_keys=ON requires *)
+            let fk =
+              match location with
+              | Some loc ->
+                  Duck_db.fk_project state.duck "session_v2"
+                    loc.project_id
+              | None -> Ok ()
+            in
+            match
+              Result.bind fk (fun () ->
+                  Duck_db.session_v2_upsert state.duck row)
+            with
             | Ok () ->
                 Duck_backend.persist "session_v2" state;
                 Ok session
@@ -5432,8 +5459,11 @@ let worktree_create (store : t) ~project_id ~directory ?strategy
           Error (Sqlite_error "worktree duck backend broken")
         else
           match
-            Duck_db.worktree_create state.duck ~project_id ~directory
-              ~strategy ~replace ~now_ms:(now_ms ())
+            Result.bind
+              (Duck_db.fk_project state.duck "worktree" project_id)
+              (fun () ->
+                Duck_db.worktree_create state.duck ~project_id ~directory
+                  ~strategy ~replace ~now_ms:(now_ms ()))
           with
           | Ok landed ->
               Duck_backend.persist "worktree" state;

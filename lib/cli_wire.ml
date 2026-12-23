@@ -866,9 +866,15 @@ let v1_options ~data_dir =
       (fun message -> prerr_endline ("V1 migration warning: " ^ message));
   }
 
-(* Synchronous run (tests, and the forked child below). *)
+(* Synchronous run (tests, and the forked child below).
+   Duck-db phase 20: with [--db duck] a missing sqlite file
+   means no legacy v1 data, so report Completed without
+   creating the file; an existing legacy file is opened as the
+   migration source and V1_migration writes targets to duck. *)
 let run_v1_migration ~db_path ~data_dir =
   if db_path = ":memory:" then Ok V1_migration.Completed
+  else if Duck_backend.enabled () && not (Sys.file_exists db_path) then
+    Ok V1_migration.Completed
   else
     match Sqlite_store.open_store ~schema:false db_path with
     | Error _ as error -> error

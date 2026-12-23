@@ -44,6 +44,8 @@ let backend_override : backend option ref = ref None
 
 let set_backend backend = backend_override := backend
 
+let override () = !backend_override
+
 (* Extract the global startup parameter [--db duck|sqlite] (also
    [--db=duck]) from [args], stopping at [--].  Returns the
    remaining args and the requested backend, if any; the last

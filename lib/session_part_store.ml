@@ -93,13 +93,25 @@ let insert_sql verb row =
 (* plain INSERT, as part_insert_sql: duplicate PK errors *)
 let insert (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
-    duck_write db (fun duck -> Duck_db.session_part_insert duck row)
+    duck_write db (fun duck ->
+        Result.bind
+          (Duck_db.fk_message duck "session_part" row.Duck_db.sp_message_id)
+          (fun () ->
+            Result.bind
+              (Duck_db.fk_session duck "session_part" row.sp_session_id)
+              (fun () -> Duck_db.session_part_insert duck row)))
   else exec_ok db (insert_sql "INSERT" row)
 
 (* INSERT OR REPLACE by (message_id, ordinal) *)
 let put (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
-    duck_write db (fun duck -> Duck_db.session_part_put duck row)
+    duck_write db (fun duck ->
+        Result.bind
+          (Duck_db.fk_message duck "session_part" row.Duck_db.sp_message_id)
+          (fun () ->
+            Result.bind
+              (Duck_db.fk_session duck "session_part" row.sp_session_id)
+              (fun () -> Duck_db.session_part_put duck row)))
   else exec_ok db (insert_sql "INSERT OR REPLACE" row)
 
 let get (db : Sqlite_store.t) message_id ordinal =

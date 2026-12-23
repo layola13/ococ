@@ -65,7 +65,11 @@ let entry_put (db : Sqlite_store.t) session_id key value =
               ie_value = value; ie_removed = value = None;
               ie_created = now; ie_updated = now }
           in
-          match Duck_db.instruction_entry_upsert state.duck row with
+          match
+            Result.bind
+              (Duck_db.fk_session state.duck "instruction_entry" session_id)
+              (fun () -> Duck_db.instruction_entry_upsert state.duck row)
+          with
           | Ok () ->
               Duck_backend.persist "instruction" state;
               Ok ()
@@ -92,8 +96,11 @@ let entries_copy (db : Sqlite_store.t) ~parent_id ~child_id =
     with_duck db (fun state ->
         if state.broken = None then
           match
-            Duck_db.instruction_entry_copy_session state.duck
-              ~parent_id ~child_id ~now_ms:now
+            Result.bind
+              (Duck_db.fk_session state.duck "instruction_entry" child_id)
+              (fun () ->
+                Duck_db.instruction_entry_copy_session state.duck
+                  ~parent_id ~child_id ~now_ms:now)
           with
           | Ok () -> Duck_backend.persist "instruction" state
           | Error msg ->
@@ -137,8 +144,11 @@ let state_save_current (db : Sqlite_store.t) session_id current =
     with_duck db (fun state ->
         if state.broken = None then
           match
-            Duck_db.instruction_state_save_current state.duck
-              session_id current
+            Result.bind
+              (Duck_db.fk_session state.duck "instruction_state" session_id)
+              (fun () ->
+                Duck_db.instruction_state_save_current state.duck
+                  session_id current)
           with
           | Ok () -> Duck_backend.persist "instruction" state
           | Error msg ->
@@ -183,7 +193,11 @@ let state_insert_ignore (db : Sqlite_store.t) row =
     with_duck db (fun state ->
         if state.broken = None then
           match
-            Duck_db.instruction_state_insert_ignore state.duck row
+            Result.bind
+              (Duck_db.fk_session state.duck "instruction_state"
+                 row.Duck_db.is_session_id)
+              (fun () ->
+                Duck_db.instruction_state_insert_ignore state.duck row)
           with
           | Ok () -> Duck_backend.persist "instruction" state
           | Error msg ->

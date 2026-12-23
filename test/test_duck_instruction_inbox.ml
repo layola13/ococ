@@ -130,6 +130,61 @@ let exercise label db =
        (Session_inbox_store.list_all db)
     = [ "i1" ])
 
+(* phase 20 FK parent checks: seed parent rows the child
+   writes reference, as real callers ensure them first *)
+let seed_parents db ?(projects = []) ?(sessions = [])
+    ?(messages = []) ?(aggregates = []) ?(accounts = []) () =
+  Duck_backend.with_duck "seed" db.Sqlite_store.path
+    db.Sqlite_store.duck_token (fun state ->
+      let duck = state.Duck_backend.duck in
+      List.iter
+        (fun (id, worktree) ->
+          ignore
+            (Duck_db.project_ensure duck ~id ~worktree ~now_ms:1L))
+        projects;
+      List.iter
+        (fun id ->
+          ignore
+            (Duck_db.session_v2_upsert duck
+               (List.mapi
+                  (fun i _ ->
+                    match i with
+                    | 0 -> Duck_db.Text id
+                    | 1 -> Duck_db.Text "proj1"
+                    | 6 -> Duck_db.Text "s"
+                    | 7 -> Duck_db.Text "/work"
+                    | 10 -> Duck_db.Text "2.5.1"
+                    | 17 -> Duck_db.Text "0"
+                    | 27 -> Duck_db.Int 1L
+                    | 28 -> Duck_db.Int 1L
+                    | 36 -> Duck_db.Int 0L
+                    | _ -> Duck_db.Null)
+                  Duck_db.session_v2_columns)))
+        sessions;
+      List.iter
+        (fun (id, session_id) ->
+          ignore
+            (Duck_db.session_message_append duck ~id ~session_id
+               ~type_:"user" ~created:1L ~data:"{\"text\":\"seed\"}"))
+        messages;
+      List.iter
+        (fun id ->
+          ignore (Duck_db.event_sequence_put duck id 0 None))
+        aggregates;
+      List.iter
+        (fun id ->
+          ignore
+            (Duck_db.account_insert duck
+               { Duck_db.ac_id = id;
+                 ac_email = "a@example.invalid";
+                 ac_url = "https://example.invalid";
+                 ac_access_token = "synthetic";
+                 ac_refresh_token = "synthetic";
+                 ac_token_expiry = None; ac_created = 1L;
+                 ac_updated = 1L }))
+        accounts;
+      Duck_backend.persist "seed" state)
+
 let verify_mode db_path =
   Kv.set_backend (Some Kv.Duck);
   let db = Sqlite_store.make db_path in
@@ -163,6 +218,7 @@ let () =
       let ddb = Sqlite_store.make duck_path in
       Kv.set_backend (Some Kv.Duck);
       ignore (Kv.set ddb "shared" (Json.String "v"));
+      seed_parents ddb ~sessions:[ "s1"; "s2" ] ();
       exercise "duck" ddb;
       check "duck shared kv coexists" (Kv.get ddb "shared" <> None);
       (* cross-process persistence *)

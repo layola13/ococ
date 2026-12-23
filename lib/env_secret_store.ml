@@ -140,7 +140,13 @@ let set_preserving (db : Sqlite_store.t) (r : row) =
         with
         | Some _ ->
             Error ("UNIQUE constraint failed: env_secret.id: " ^ row.es_id)
-        | None -> Duck_db.env_secret_put duck row)
+        | None -> (
+            match row.es_project_id with
+            | None -> Duck_db.env_secret_put duck row
+            | Some project_id ->
+                Result.bind
+                  (Duck_db.fk_project duck "env_secret" project_id)
+                  (fun () -> Duck_db.env_secret_put duck row)))
   else
     exec_ok db
       ("INSERT INTO env_secret (id, name, scope, scope_key, \
@@ -166,7 +172,13 @@ let set_full (db : Sqlite_store.t) (r : row) =
         with
         | Some _ ->
             Error ("UNIQUE constraint failed: env_secret.id: " ^ r.es_id)
-        | None -> Duck_db.env_secret_put duck r)
+        | None -> (
+            match r.es_project_id with
+            | None -> Duck_db.env_secret_put duck r
+            | Some project_id ->
+                Result.bind
+                  (Duck_db.fk_project duck "env_secret" project_id)
+                  (fun () -> Duck_db.env_secret_put duck r)))
   else
     exec_ok db
       ("INSERT INTO env_secret (id, name, scope, scope_key, \

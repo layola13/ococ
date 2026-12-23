@@ -44,7 +44,12 @@ let insert_ignore (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     Duck_backend.with_duck "permission" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
         if state.broken = None then
-          match Duck_db.permission_insert_ignore state.duck row with
+          match
+            Result.bind
+              (Duck_db.fk_project state.duck "permission"
+                 row.Duck_db.p_project_id)
+              (fun () -> Duck_db.permission_insert_ignore state.duck row)
+          with
           | Ok () -> Duck_backend.persist "permission" state
           | Error msg ->
               Printf.eprintf "permission duck backend: insert dropped: %s\n%!"

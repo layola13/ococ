@@ -42,6 +42,61 @@ let row id project action resource created =
   { Duck_db.p_id = id; p_project_id = project; p_action = action;
     p_resource = resource; p_created = created; p_updated = created }
 
+(* phase 20 FK parent checks: seed parent rows the child
+   writes reference, as real callers ensure them first *)
+let seed_parents db ?(projects = []) ?(sessions = [])
+    ?(messages = []) ?(aggregates = []) ?(accounts = []) () =
+  Duck_backend.with_duck "seed" db.Sqlite_store.path
+    db.Sqlite_store.duck_token (fun state ->
+      let duck = state.Duck_backend.duck in
+      List.iter
+        (fun (id, worktree) ->
+          ignore
+            (Duck_db.project_ensure duck ~id ~worktree ~now_ms:1L))
+        projects;
+      List.iter
+        (fun id ->
+          ignore
+            (Duck_db.session_v2_upsert duck
+               (List.mapi
+                  (fun i _ ->
+                    match i with
+                    | 0 -> Duck_db.Text id
+                    | 1 -> Duck_db.Text "proj1"
+                    | 6 -> Duck_db.Text "s"
+                    | 7 -> Duck_db.Text "/work"
+                    | 10 -> Duck_db.Text "2.5.1"
+                    | 17 -> Duck_db.Text "0"
+                    | 27 -> Duck_db.Int 1L
+                    | 28 -> Duck_db.Int 1L
+                    | 36 -> Duck_db.Int 0L
+                    | _ -> Duck_db.Null)
+                  Duck_db.session_v2_columns)))
+        sessions;
+      List.iter
+        (fun (id, session_id) ->
+          ignore
+            (Duck_db.session_message_append duck ~id ~session_id
+               ~type_:"user" ~created:1L ~data:"{\"text\":\"seed\"}"))
+        messages;
+      List.iter
+        (fun id ->
+          ignore (Duck_db.event_sequence_put duck id 0 None))
+        aggregates;
+      List.iter
+        (fun id ->
+          ignore
+            (Duck_db.account_insert duck
+               { Duck_db.ac_id = id;
+                 ac_email = "a@example.invalid";
+                 ac_url = "https://example.invalid";
+                 ac_access_token = "synthetic";
+                 ac_refresh_token = "synthetic";
+                 ac_token_expiry = None; ac_created = 1L;
+                 ac_updated = 1L }))
+        accounts;
+      Duck_backend.persist "seed" state)
+
 let verify_mode db_path =
   Kv.set_backend (Some Kv.Duck);
   let db = Sqlite_store.make db_path in
@@ -100,6 +155,8 @@ let () =
       (* duck paths, shared file with kv *)
       Kv.set_backend (Some Kv.Duck);
       Kv.set db "shared" (Json.String "v1");
+      seed_parents db
+        ~projects:[ ("proj1", "/work"); ("proj2", "/work") ] ();
       Permission_saved.insert_ignore db (row "p2" "proj1" "bash" "git *" 20L);
       Permission_saved.insert_ignore db (row "p3" "proj1" "edit" "src/*" 15L);
       Permission_saved.insert_ignore db (row "p2" "proj1" "bash" "dup" 21L);

@@ -124,7 +124,14 @@ let blob_list (db : Sqlite_store.t) =
 
 let blob_delete (db : Sqlite_store.t) hash =
   if Duck_backend.enabled () then
-    duck_write db "blob" (fun duck -> Duck_db.blob_delete duck hash)
+    duck_write db "blob" (fun duck ->
+        (* FK ON DELETE CASCADE compensation (phase 20):
+           blob_ref rows naming this hash go with it *)
+        match Duck_db.blob_delete duck hash with
+        | Ok matched ->
+            ignore (Duck_db.blob_ref_delete_hash duck hash);
+            Ok matched
+        | Error _ as e -> e)
   else
     let matched = blob_get db hash <> None in
     match
@@ -151,7 +158,11 @@ let blob_ref_of_cells = function
 let blob_ref_put (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "blob_ref" (fun duck ->
-        Duck_db.blob_ref_put duck row)
+        Result.bind
+          (Duck_db.fk_session duck "blob_ref" row.Duck_db.bref_session_id)
+          (fun () ->
+            Result.bind (Duck_db.fk_blob duck "blob_ref" row.bref_hash)
+              (fun () -> Duck_db.blob_ref_put duck row)))
   else
     exec_ok db
       (insert_sql "INSERT OR REPLACE" "blob_ref" blob_ref_columns
@@ -310,7 +321,14 @@ let blob_v2_update (db : Sqlite_store.t) id ~name ~metadata ~updated =
 let blob_v2_delete (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     duck_write db "blob_v2" (fun duck ->
-        Duck_db.blob_v2_delete duck id)
+        (* FK compensation (phase 20): blob_ref_v2 CASCADE,
+           session_asset.blob_id SET NULL *)
+        match Duck_db.blob_v2_delete duck id with
+        | Ok matched ->
+            ignore (Duck_db.blob_ref_v2_delete_blob duck id);
+            ignore (Duck_db.session_asset_clear_blob duck id);
+            Ok matched
+        | Error _ as e -> e)
   else
     let matched = blob_v2_get db id <> None in
     match
@@ -359,7 +377,12 @@ let blob_ref_v2_of_cells = function
 let blob_ref_v2_put (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "blob_ref_v2" (fun duck ->
-        Duck_db.blob_ref_v2_put duck row)
+        Result.bind
+          (Duck_db.fk_session duck "blob_ref_v2" row.Duck_db.br2_session_id)
+          (fun () ->
+            Result.bind
+              (Duck_db.fk_blob_v2 duck "blob_ref_v2" row.br2_blob_id)
+              (fun () -> Duck_db.blob_ref_v2_put duck row)))
   else
     exec_ok db
       (insert_sql "INSERT OR REPLACE" "blob_ref_v2"
@@ -465,6 +488,8 @@ let blob_v2_remove (db : Sqlite_store.t) id =
           | Some row -> (
               match Duck_db.blob_v2_delete duck id with
               | Ok _ ->
+                  (* FK SET NULL compensation (phase 20) *)
+                  ignore (Duck_db.session_asset_clear_blob duck id);
                   Ok
                     (Removed
                        ( row,

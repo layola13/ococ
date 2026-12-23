@@ -36,8 +36,15 @@ let set (db : Sqlite_store.t) state_value =
     Duck_backend.with_duck "account_state" db.Sqlite_store.path db.Sqlite_store.duck_token (fun state ->
         if state.broken = None then
           match
-            Duck_db.account_state_set state.duck
-              state_value.active_account_id state_value.active_org_id
+            Result.bind
+              (match state_value.active_account_id with
+               | None -> Ok ()
+               | Some account_id ->
+                   Duck_db.fk_account state.duck account_id)
+              (fun () ->
+                Duck_db.account_state_set state.duck
+                  state_value.active_account_id
+                  state_value.active_org_id)
           with
           | Ok () -> Duck_backend.persist "account_state" state
           | Error msg ->

@@ -90,7 +90,10 @@ let session_list (db : Sqlite_store.t) =
 let session_commit (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "codemode_repl_session" (fun duck ->
-        Duck_db.codemode_repl_session_commit duck row)
+        Result.bind
+          (Duck_db.fk_session duck "codemode_repl_session"
+             row.Duck_db.crs_session_id)
+          (fun () -> Duck_db.codemode_repl_session_commit duck row))
   else
     exec_ok db
       (Printf.sprintf
@@ -107,7 +110,10 @@ let session_commit (db : Sqlite_store.t) row =
 let session_put (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "codemode_repl_session" (fun duck ->
-        Duck_db.codemode_repl_session_put duck row)
+        Result.bind
+          (Duck_db.fk_session duck "codemode_repl_session"
+             row.Duck_db.crs_session_id)
+          (fun () -> Duck_db.codemode_repl_session_put duck row))
   else
     exec_ok db
       (Printf.sprintf
@@ -209,7 +215,10 @@ let blob_ref_of_cells = function
 let blob_ref_put (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     duck_write db "codemode_repl_blob_ref" (fun duck ->
-        Duck_db.codemode_repl_blob_ref_put duck row)
+        Result.bind
+          (Duck_db.fk_session duck "codemode_repl_blob_ref"
+             row.Duck_db.crr_session_id)
+          (fun () -> Duck_db.codemode_repl_blob_ref_put duck row))
   else
     exec_ok db
       (Printf.sprintf

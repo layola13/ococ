@@ -78,7 +78,12 @@ let upsert (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     with_pd db (fun state ->
         if state.broken = None then
-          match Duck_db.project_directory_upsert state.duck row with
+          match
+            Result.bind
+              (Duck_db.fk_project state.duck "project_directory"
+                 row.Duck_db.pd_project_id)
+              (fun () -> Duck_db.project_directory_upsert state.duck row)
+          with
           | Ok () ->
               Duck_backend.persist "project_directory" state
           | Error msg ->
@@ -106,7 +111,11 @@ let insert_ignore (db : Sqlite_store.t) row =
     with_pd db (fun state ->
         if state.broken = None then
           match
-            Duck_db.project_directory_insert_ignore state.duck row
+            Result.bind
+              (Duck_db.fk_project state.duck "project_directory"
+                 row.Duck_db.pd_project_id)
+              (fun () ->
+                Duck_db.project_directory_insert_ignore state.duck row)
           with
           | Ok () ->
               Duck_backend.persist "project_directory" state

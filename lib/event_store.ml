@@ -52,7 +52,10 @@ let duck_write (db : Sqlite_store.t) f =
 
 let insert (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
-    duck_write db (fun duck -> Duck_db.event_insert duck row)
+    duck_write db (fun duck ->
+        Result.bind
+          (Duck_db.fk_event_sequence duck row.Duck_db.ev_aggregate_id)
+          (fun () -> Duck_db.event_insert duck row))
   else
     match Sqlite_store.exec db (insert_sql row ^ ";") with
     | Ok _ -> Ok ()

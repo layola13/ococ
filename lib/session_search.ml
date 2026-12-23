@@ -1098,6 +1098,193 @@ let stem_prefix term =
   in
   String.sub base 0 (max 3 (String.length base) |> min (String.length base))
 
+(* Porter stemmer (the algorithm behind FTS5's porter
+   tokenizer), for the duck scan (phase 20): ASCII-letter
+   tokens stem exactly as the sqlite index stems them, so
+   term matching stops being the light suffix approximation
+   above.  Non-ASCII / alphanumeric tokens keep the light
+   path in [token_matches]. *)
+let porter_stem word =
+  let n = String.length word in
+  if n <= 2 then word
+  else
+    let b = Bytes.of_string word in
+    let rec cons i =
+      match Bytes.get b i with
+      | 'a' | 'e' | 'i' | 'o' | 'u' -> false
+      | 'y' -> i = 0 || not (cons (i - 1))
+      | _ -> true
+    in
+    (* measure m of b[0..j]: [C](VC)^m[V] *)
+    let measure j =
+      let rec skip_cons i =
+        if i <= j && cons i then skip_cons (i + 1) else i
+      in
+      let rec loop i m =
+        let i = skip_cons i in
+        if i > j then m
+        else
+          let rec skip_vowel i =
+            if i <= j && not (cons i) then skip_vowel (i + 1) else i
+          in
+          let i = skip_vowel i in
+          if i > j then m else loop i (m + 1)
+      in
+      loop 0 0
+    in
+    let has_vowel j =
+      let rec go i = i <= j && (not (cons i) || go (i + 1)) in
+      go 0
+    in
+    let double_cons j =
+      j >= 1 && Bytes.get b j = Bytes.get b (j - 1) && cons j
+    in
+    let cvc j =
+      j >= 2 && cons (j - 2) && not (cons (j - 1)) && cons j
+      && (match Bytes.get b j with 'w' | 'x' | 'y' -> false | _ -> true)
+    in
+    let ends j suffix =
+      let len = String.length suffix in
+      j + 1 >= len
+      && Bytes.sub_string b (j + 1 - len) len = suffix
+    in
+    let step1 () =
+      let j = ref (n - 1) in
+      (* 1a *)
+      if ends !j "sses" then j := !j - 2
+      else if ends !j "ies" then j := !j - 2
+      else if ends !j "ss" then ()
+      else if ends !j "s" then j := !j - 1;
+      (* 1b *)
+      let trimmed = ref false in
+      if ends !j "eed" then begin
+        if measure (!j - 3) > 0 then j := !j - 1
+      end
+      else if ends !j "ed" && has_vowel (!j - 2) then begin
+        j := !j - 2;
+        trimmed := true
+      end
+      else if ends !j "ing" && has_vowel (!j - 3) then begin
+        j := !j - 3;
+        trimmed := true
+      end;
+      if !trimmed then begin
+        if ends !j "at" || ends !j "bl" || ends !j "iz" then
+          Bytes.sub_string b 0 (!j + 1) ^ "e"
+        else if
+          double_cons !j
+          && (match Bytes.get b !j with 'l' | 's' | 'z' -> false | _ -> true)
+        then Bytes.sub_string b 0 !j
+        else if measure !j = 1 && cvc !j then
+          Bytes.sub_string b 0 (!j + 1) ^ "e"
+        else Bytes.sub_string b 0 (!j + 1)
+      end
+      else Bytes.sub_string b 0 (!j + 1)
+    in
+    let word = step1 () in
+    (* steps 2-5 work on the step-1 result *)
+    let apply word rules min_m =
+      let len = String.length word in
+      let rec find = function
+        | [] -> word
+        | (suffix, replacement) :: rest ->
+            let slen = String.length suffix in
+            if
+              len > slen
+              && String.sub word (len - slen) slen = suffix
+            then
+              let stem = String.sub word 0 (len - slen) in
+              (* measure of the stem, via a fresh buffer *)
+              let saved = Bytes.to_string b in
+              Bytes.blit_string stem 0 b 0 (String.length stem);
+              let m = measure (String.length stem - 1) in
+              Bytes.blit_string saved 0 b 0 (String.length saved);
+              if m > min_m then stem ^ replacement else word
+            else find rest
+      in
+      find rules
+    in
+    (* 1c: (*v*) y -> i *)
+    let word =
+      let len = String.length word in
+      if len > 1 && word.[len - 1] = 'y' then
+        let stem = String.sub word 0 (len - 1) in
+        if
+          String.exists
+            (fun c -> List.mem c [ 'a'; 'e'; 'i'; 'o'; 'u' ])
+            stem
+        then stem ^ "i"
+        else word
+      else word
+    in
+    let word =
+      apply word
+        [
+          ("ational", "ate"); ("tional", "tion"); ("enci", "ence");
+          ("anci", "ance"); ("izer", "ize"); ("abli", "able");
+          ("alli", "al"); ("entli", "ent"); ("eli", "e");
+          ("ousli", "ous"); ("ization", "ize"); ("ation", "ate");
+          ("ator", "ate"); ("alism", "al"); ("iveness", "ive");
+          ("fulness", "ful"); ("ousness", "ous"); ("aliti", "al");
+          ("iviti", "ive"); ("biliti", "ble");
+        ]
+        0
+    in
+    let word =
+      apply word
+        [
+          ("icate", "ic"); ("ative", ""); ("alize", "al");
+          ("iciti", "ic"); ("ical", "ic"); ("ful", ""); ("ness", "");
+        ]
+        0
+    in
+    let word =
+      let len = String.length word in
+      if
+        len > 3
+        && String.sub word (len - 3) 3 = "ion"
+        && (word.[len - 4] = 's' || word.[len - 4] = 't')
+      then
+        apply word [ ("ion", "") ] 1
+      else
+        apply word
+          [
+            ("al", ""); ("ance", ""); ("ence", ""); ("er", "");
+            ("ic", ""); ("able", ""); ("ible", ""); ("ant", "");
+            ("ement", ""); ("ment", ""); ("ent", ""); ("ou", "");
+            ("ism", ""); ("ate", ""); ("iti", ""); ("ous", "");
+            ("ive", ""); ("ize", "");
+          ]
+          1
+    in
+    (* 5a *)
+    let word =
+      let len = String.length word in
+      if len > 1 && word.[len - 1] = 'e' then
+        let stem = String.sub word 0 (len - 1) in
+        let saved = Bytes.to_string b in
+        Bytes.blit_string stem 0 b 0 (String.length stem);
+        let m = measure (String.length stem - 1) in
+        let o = cvc (String.length stem - 1) in
+        Bytes.blit_string saved 0 b 0 (String.length saved);
+        if m > 1 || (m = 1 && not o) then stem else word
+      else word
+    in
+    (* 5b *)
+    let len = String.length word in
+    if len > 2 && word.[len - 1] = 'l' && word.[len - 2] = 'l' then
+      let stem = String.sub word 0 (len - 1) in
+      let saved = Bytes.to_string b in
+      Bytes.blit_string stem 0 b 0 (String.length stem);
+      let m = measure (String.length stem - 1) in
+      Bytes.blit_string saved 0 b 0 (String.length saved);
+      if m > 1 then stem else word
+    else word
+
+let ascii_alpha text =
+  text <> ""
+  && String.for_all (fun c -> c >= 'a' && c <= 'z') text
+
 let make_snippet text terms =
   let normalized, offsets = normalize_with_offsets text in
   let find term =
@@ -1237,21 +1424,28 @@ let extract_indexed_text type_ data =
       | _ -> "")
 
 
-(* --- duck degraded scan (duck-db phase 9) ---
+(* --- duck degraded scan (duck-db phase 9, aligned phase 20) ---
 
    With [--db duck], session_v2/session_message/session_part
    rows live in the duck file and the FTS5 triggers never see
-   them, so search scans duck rows directly and ranks with a bm25-shaped score (field
-   weights 3.0/2.0/1.5/1.0 as the FTS query, tf saturation, idf,
-   length normalization).  This is an explicitly degraded path,
-   marked [searchBackend: duck-scan-degraded] in the output:
-   no porter stemming (a light suffix stem only), no phrase /
-   prefix / boolean FTS syntax (query terms are OR-matched as in
-   the plain fallback), no diacritic handling beyond the snippet
-   normalization, and ranking will differ from FTS5 bm25 in
-   order and truncation.  It does not enter the mainline as an
-   FTS replacement; same-query same-order remains the merge
-   gate.  Default sqlite path is unchanged. *)
+   them, so search scans duck rows directly.  Phase 20 aligns
+   the ranking with FTS5 bm25(session_search, 3.0, 2.0, 1.5,
+   1.0): exact idf (floored at 1e-6), column weight inside tf
+   saturation (k1 1.2, b 0.75), corpus statistics global over
+   all docs regardless of filters, Porter stemming for ASCII
+   terms, and the same hit truncation before grouping; a
+   synthetic differential corpus orders identically to the
+   sqlite path (test_duck_phase20).  Still explicitly
+   degraded, marked [searchBackend: duck-scan-degraded]:
+   no phrase / prefix / boolean FTS syntax (query terms are
+   OR-matched as in the plain fallback), non-ASCII stemming
+   and diacritic handling only as far as the snippet
+   normalization goes, exact-score ties break by updated/id
+   where sqlite leaves them unspecified, and the scan is
+   O(corpus) with no index.  It does not enter the mainline
+   as an FTS replacement; same-query same-order on real
+   corpora remains the merge gate.  Default sqlite path is
+   unchanged. *)
 
 let duck_cell_text cells index =
   match List.nth_opt cells index with
@@ -1388,7 +1582,11 @@ let scan_tokens text =
 
 let token_matches token term =
   token = term
-  || stem_prefix (stem_prefix token) = stem_prefix (stem_prefix term)
+  || (ascii_alpha token && ascii_alpha term
+      && porter_stem token = porter_stem term)
+  || ((not (ascii_alpha token && ascii_alpha term))
+      && stem_prefix (stem_prefix token)
+         = stem_prefix (stem_prefix term))
 
 type duck_doc = {
   dd_session : duck_session;
@@ -1520,19 +1718,26 @@ let search_sessions_duck db input query =
           if input.session_id <> None then true
           else Option.value input.subagents ~default:true
         in
-        let sessions =
-          List.filter (duck_session_passes input ~subagents) (duck_sessions duck)
+        (* phase 20: bm25 statistics are global over the whole
+           index in sqlite, whatever the WHERE filters, so the
+           corpus is every session's docs and only scoring is
+           restricted to sessions passing the filters *)
+        let all_docs = duck_docs duck (duck_sessions duck) in
+        let total = max 1 (List.length all_docs) in
+        let corpus =
+          List.map (fun doc -> (doc, scan_tokens doc.dd_text)) all_docs
         in
-        let docs = duck_docs duck sessions in
-        let total = max 1 (List.length docs) in
         let tokenized =
-          List.map (fun doc -> (doc, scan_tokens doc.dd_text)) docs
+          List.filter
+            (fun (doc, _) ->
+              duck_session_passes input ~subagents doc.dd_session)
+            corpus
         in
         let avg_len =
           let sum =
             List.fold_left
               (fun acc (_, tokens) -> acc + List.length tokens)
-              0 tokenized
+              0 corpus
           in
           max 1.0 (float_of_int sum /. float_of_int total)
         in
@@ -1542,16 +1747,19 @@ let search_sessions_duck db input query =
               if List.exists (fun token -> token_matches token term) tokens
               then acc + 1
               else acc)
-            0 tokenized
+            0 corpus
         in
+        (* FTS5 bm25 idf, floored at 1e-6 (verified against
+           sqlite3 3.45: a term in over half the docs scores
+           with idf exactly 1e-6, not a negative value) *)
         let idf =
           List.map
             (fun term ->
               let n = float_of_int (df term) in
               ( term,
-                log
-                  (1.0
-                  +. (float_of_int total -. n +. 0.5) /. (n +. 0.5)) ))
+                max 1e-6
+                  (log
+                     ((float_of_int total -. n +. 0.5) /. (n +. 0.5))) ))
             terms
         in
         let scored =
@@ -1569,10 +1777,14 @@ let search_sessions_duck db input query =
                        in
                        if tf = 0 then acc
                        else
-                         let tf = float_of_int tf in
+                         (* FTS5 bm25: column weight multiplies
+                            tf before saturation, k1 = 1.2,
+                            b = 0.75 (score sign flipped: sqlite
+                            orders ascending, we descending) *)
+                         let tfw = doc.dd_weight *. float_of_int tf in
                          acc
-                         +. doc.dd_weight *. idf *. tf
-                            /. (tf
+                         +. idf *. tfw *. 2.2
+                            /. (tfw
                                +. 1.2
                                   *. (0.25
                                      +. 0.75 *. float_of_int len /. avg_len)))
@@ -1586,6 +1798,9 @@ let search_sessions_duck db input query =
                      | 0 -> compare da.dd_source db_.dd_source
                      | order -> order)
                  | order -> order)
+          (* same hit truncation as the sqlite MATCH query *)
+          |> List.filteri (fun i _ ->
+                 i < min 400 (max 100 (limit * 20)))
         in
         (* Group by session in score order, at most [limit]
            sessions and [max_matches_per_session] docs each. *)

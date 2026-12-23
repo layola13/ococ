@@ -348,6 +348,15 @@ let account_state_set db account org =
 let account_state_clear db =
   delete_where db account_state_table (fun _ -> true)
 
+(* FK ON DELETE SET NULL compensation (phase 20): deleting the
+   active account nulls account_state.active_account_id (the
+   org selection stays, as in sqlite).  True when changed. *)
+let account_state_clear_active db account_id =
+  match account_state_get db with
+  | Some (Some active, org) when active = account_id ->
+      Result.map (fun () -> true) (account_state_set db None org)
+  | _ -> Ok false
+
 (* ---- permission / event_sequence semantics (phase 5) ----
 
    permission(id PK, project_id, action, resource, time_created,
@@ -2290,6 +2299,10 @@ let event_delete_aggregate db aggregate_id =
       | Some r -> r.ev_aggregate_id = aggregate_id
       | None -> false)
 
+(* v1_migration duck path (phase 20): clear every event row,
+   mirroring the sqlite batched DELETE FROM event. *)
+let event_delete_all db = delete_where db event_table (fun _ -> true)
+
 let session_asset_table = "session_asset"
 
 let session_asset_columns =
@@ -2418,6 +2431,22 @@ let session_asset_delete_message db message_id =
       match session_asset_row_of_cells row with
       | Some r -> r.sa_message_id = message_id
       | None -> false)
+
+(* FK ON DELETE SET NULL compensation (phase 20): deleting a
+   blob_v2 row nulls session_asset.blob_id instead of leaving
+   it dangling.  Returns rows changed. *)
+let session_asset_clear_blob db blob_id =
+  match find_table db session_asset_table with
+  | None -> Error ("no such table: " ^ session_asset_table)
+  | Some t ->
+      let changed = ref 0 in
+      map_rows_journal db t (fun cells ->
+          match session_asset_row_of_cells cells with
+          | Some r when r.sa_blob_id = Some blob_id ->
+              incr changed;
+              session_asset_cells { r with sa_blob_id = None }
+          | _ -> cells);
+      Ok !changed
 
 (* ---- artifact / automation / blob family (phase 15) ----
 
@@ -3451,6 +3480,50 @@ let env_secret_delete_project db project_id =
       match env_secret_row_of_cells cells with
       | Some r -> r.es_project_id = Some project_id
       | None -> false)
+
+(* FK parent-row checks (phase 20).  The final sqlite schema
+   has 21 REFERENCES (19 ON DELETE CASCADE, 2 SET NULL);
+   parent deletes are compensated at the dispatch points
+   (project/session/message/account/blob/blob_v2) and these
+   checks reject child writes whose parent row is missing,
+   mirroring PRAGMA foreign_keys=ON (including under
+   INSERT OR IGNORE / OR REPLACE, which do not suppress FK
+   violations in sqlite).  Dispatch modules call these inside
+   the shared duck lock before writing; raw Duck_db row
+   functions stay unchecked so stock import order and
+   standalone wiring tests are unaffected. *)
+let fk_error table column parent =
+  Error
+    (Printf.sprintf "FOREIGN KEY constraint failed: %s.%s -> %s" table
+       column parent)
+
+let fk_project db table id =
+  if project_get db id <> None then Ok ()
+  else fk_error table "project_id" "project"
+
+let fk_session db table id =
+  if session_v2_exists db id then Ok ()
+  else fk_error table "session_id" "session_v2"
+
+let fk_message db table id =
+  if session_message_get db id <> None then Ok ()
+  else fk_error table "message_id" "session_message"
+
+let fk_blob db table hash =
+  if blob_get db hash <> None then Ok ()
+  else fk_error table "hash" "blob"
+
+let fk_blob_v2 db table id =
+  if blob_v2_get db id <> None then Ok ()
+  else fk_error table "blob_id" "blob_v2"
+
+let fk_event_sequence db aggregate_id =
+  if event_sequence_get db aggregate_id <> None then Ok ()
+  else fk_error "event" "aggregate_id" "event_sequence"
+
+let fk_account db id =
+  if account_get db id <> None then Ok ()
+  else fk_error "account_state" "active_account_id" "account"
 
 (* Generic table shape for the phase-19 legacy import: column
    list of an existing table, and a checked bulk insert that

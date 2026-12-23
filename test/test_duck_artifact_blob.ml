@@ -238,11 +238,79 @@ let exercise label db =
   check (label ^ " blob_v2 remove not found")
     (Blob_family_store.blob_v2_remove db "blob_b"
      = Ok Blob_family_store.Remove_not_found);
+  (* phase 20 FK: blob_q parent row first on duck *)
+  if label = "duck" then
+    Duck_backend.with_duck "seed" db.Sqlite_store.path
+      db.Sqlite_store.duck_token (fun state ->
+        ignore
+          (Duck_db.blob_v2_put state.Duck_backend.duck
+             { Duck_db.bv2_id = "blob_q"; bv2_session_id = None;
+               bv2_hash = "hashQ"; bv2_mime = "text/plain";
+               bv2_bytes = 1L; bv2_name = None; bv2_width = None;
+               bv2_height = None; bv2_duration_ms = None;
+               bv2_metadata = None; bv2_created = 1L;
+               bv2_updated = 1L });
+        Duck_backend.persist "seed" state);
   ignore
     (Blob_family_store.blob_ref_v2_put db
        (blob_ref_v2_row "ses9" "m9" "blob_q" 1L));
   check (label ^ " blob_ref_v2 delete_session")
     (Blob_family_store.blob_ref_v2_delete_session db "ses9" = Ok 1)
+
+(* phase 20 FK parent checks: seed parent rows the child
+   writes reference, as real callers ensure them first *)
+let seed_parents db ?(projects = []) ?(sessions = [])
+    ?(messages = []) ?(aggregates = []) ?(accounts = []) () =
+  Duck_backend.with_duck "seed" db.Sqlite_store.path
+    db.Sqlite_store.duck_token (fun state ->
+      let duck = state.Duck_backend.duck in
+      List.iter
+        (fun (id, worktree) ->
+          ignore
+            (Duck_db.project_ensure duck ~id ~worktree ~now_ms:1L))
+        projects;
+      List.iter
+        (fun id ->
+          ignore
+            (Duck_db.session_v2_upsert duck
+               (List.mapi
+                  (fun i _ ->
+                    match i with
+                    | 0 -> Duck_db.Text id
+                    | 1 -> Duck_db.Text "proj1"
+                    | 6 -> Duck_db.Text "s"
+                    | 7 -> Duck_db.Text "/work"
+                    | 10 -> Duck_db.Text "2.5.1"
+                    | 17 -> Duck_db.Text "0"
+                    | 27 -> Duck_db.Int 1L
+                    | 28 -> Duck_db.Int 1L
+                    | 36 -> Duck_db.Int 0L
+                    | _ -> Duck_db.Null)
+                  Duck_db.session_v2_columns)))
+        sessions;
+      List.iter
+        (fun (id, session_id) ->
+          ignore
+            (Duck_db.session_message_append duck ~id ~session_id
+               ~type_:"user" ~created:1L ~data:"{\"text\":\"seed\"}"))
+        messages;
+      List.iter
+        (fun id ->
+          ignore (Duck_db.event_sequence_put duck id 0 None))
+        aggregates;
+      List.iter
+        (fun id ->
+          ignore
+            (Duck_db.account_insert duck
+               { Duck_db.ac_id = id;
+                 ac_email = "a@example.invalid";
+                 ac_url = "https://example.invalid";
+                 ac_access_token = "synthetic";
+                 ac_refresh_token = "synthetic";
+                 ac_token_expiry = None; ac_created = 1L;
+                 ac_updated = 1L }))
+        accounts;
+      Duck_backend.persist "seed" state)
 
 let verify_mode db_path =
   Duck_backend.set_backend (Some Duck_backend.Duck);
@@ -276,6 +344,7 @@ let () =
       Duck_backend.set_backend (Some Duck_backend.Duck);
       let db2 = Sqlite_store.make duck_path in
       ignore (Kv.set db2 "shared" (Json.String "v"));
+      seed_parents db2 ~sessions:[ "ses1"; "ses2"; "ses9" ] ();
       exercise "duck" db2;
       (* over-bound: 1MiB cell bound, old row kept *)
       let big = String.make (1048576 + 1) 'x' in

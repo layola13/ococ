@@ -1092,3 +1092,111 @@ credential 只评估不切。
 - 同库互读（原版 sqlite 格式互读未满足）；
 - sqlite3 CLI 子进程仍为默认后端与遗留读者保留；
   server9.stats_main_sql 为无调用方遗留 SQL 串。
+
+## 第二十阶段（2026-12-23，删 sqlite 尾巴：v1/FK/FTS）
+
+三件按价值序全部落地。默认 sqlite 路径行为不变（原 SQL
+保留、仅加 duck 分发分支；一处既有 bug 顺手修见下）。
+
+### 1) v1_migration 移植到 duck
+
+- --db duck 下旧 v1 数据（session/message/part、
+  migration_v1_api_message、opencode-next.db）仍从其 sqlite
+  源文件读——v1 数据本就住在那里——但全部目标写改走共享
+  duck 文件：迁移状态 kv、project、session_v2、
+  session_message、event_sequence、event 清理。源文件不写
+  （无 BEGIN/COMMIT、不 DROP migration_v1_api_message，
+  duck kv 的 completed 状态防重跑）；源 project 行先
+  insert-or-ignore 导入 duck，否则旧会话会被误派 global。
+- 原子性偏离明记：duck 写不是一个 sqlite 事务。恢复游标
+  改为每会话落地后才写，每步幂等（session insert-or-
+  ignore、投影消息 delete+reinsert、API 消息 insert-
+  ignore），崩溃中途的会话下次重处理而非跳过。
+- cli_wire：duck 下 sqlite 文件不存在即 Completed 且不
+  创建文件；存在则作迁移源打开。opencode-next.db 打开时
+  临时切 sqlite 后端，避免触发第十九阶段存量导入、在其
+  旁生成 .duck 文件。
+- 顺手修既有 bug：select_next_rows 缺列投影带 AS 别名，
+  被 encoded_column 的 CAST 包裹后语法错误，旧版 next
+  schema 缺 nullable 列时 sqlite 路径同样会炸；投影改裸
+  表达式。
+
+### 2) FK 普遍强制补强
+
+终版 schema 21 处 REFERENCES（19 ON DELETE CASCADE +
+2 SET NULL）盘点：project/session/message 父删级联此前
+已有显式补偿，本阶段补齐其余并加父行检查。
+
+- 级联/SET NULL 补偿补齐：account 删 ->
+  account_state.active_account_id 置 NULL（org 保留）；
+  blob 删 -> blob_ref 级联；blob_v2 删（含 blob_v2_remove）
+  -> blob_ref_v2 级联 + session_asset.blob_id 置 NULL。
+  至此 19 CASCADE + 2 SET NULL 在分发层全有补偿路径
+  （event 的父 event_sequence 无删除入口，
+  delete_aggregate 为显式补偿）。
+- 父行检查（Duck_db.fk_*，分发层同一把 duck 锁内写前
+  查）：session_v2->project（put_session 新建/迁移
+  location）、permission/project_directory/worktree/
+  env_secret->project、instruction_entry/instruction_state/
+  session_inbox/session_part/session_asset/blob_ref/
+  blob_ref_v2/codemode_repl_session/codemode_repl_blob_ref
+  ->session_v2、session_part->session_message、
+  blob_ref->blob、blob_ref_v2/session_asset->blob_v2、
+  event->event_sequence、account_state->account。缺父行
+  报错形同 sqlite foreign_keys=ON（OR IGNORE/OR REPLACE
+  也不抑制 FK，实测一致）；unit 返回的分发点丢弃并
+  stderr 明记，同其 sqlite 路径 ignore exec 错误的形状。
+- 偏离明记：Duck_db 原始行函数不查 FK（存量导入顺序与
+  独立接线测试不受影响），强制点在分发层；sqlite_store
+  内部消息路径的 blob_ref/asset/part 写靠同流程先建父行
+  （append 已查 session、blob 行先于引用），未逐点加查。
+  独立 test_duck_* 种子此前缺父行（stub 无 FK 从未校验），
+  已补种子父行，合计仍 536 ok。
+
+### 3) FTS 同序改进
+
+- duck 扫描评分对齐 FTS5 bm25(session_search, 3.0, 2.0,
+  1.5, 1.0)：idf 精确式 log((N-n+0.5)/(n+0.5)) 且下限
+  1e-6（sqlite3 3.45 实测：词出现在过半文档时 idf 恰为
+  1e-6 而非负值）、列权重进 tf 饱和（k1=1.2、b=0.75）、
+  语料统计全局（不随 directory/project 等过滤收缩，
+  同 sqlite WHERE 不影响 bm25 统计）、hit 截断同 sqlite
+  LIMIT、ASCII 词走完整 Porter 词干（与 FTS5 porter
+  tokenizer 同算法，geology->geologi 等与 fts5vocab
+  实测一致）。
+- 差分语料验证：8 会话合成语料（title/user/assistant/
+  compaction 四列、过半文档的常用词、词干变体）同数据
+  双后端 12 组查询（单词/多词/常用词/词干/directory
+  过滤/limit）session 序逐组一致。
+- 仍降级明记：searchBackend 标注保留
+  duck-scan-degraded——无 phrase/prefix/boolean FTS
+  语法（词 OR 匹配同 plain fallback）、非 ASCII 词干与
+  变音处理只到 snippet 归一化程度、同分 tie 序 duck 按
+  updated/id、sqlite 未定、扫描 O(语料) 无索引。真实
+  语料同序仍是合并门槛，未声称满足。
+
+### 读数
+
+- lib + bin/main.exe 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase20（真实 lib、隔离临时目录合成
+  数据）41/41 ok：v1 duck 全链（状态 required->completed、
+  源文件 digest 不变、proj 保留/global 改派/API 恢复/
+  next 导入/水位/重跑无重复/缺文件不创建）、FK 父行
+  检查与级联/SET NULL、FTS 差分 12 组同序。
+- 既有 15 个独立 test_duck_* 合计 536 ok/0 fail（基线
+  不变，种子补父行）；test_duck_phase19 40/40（env_secret
+  种子补 project 父行）；合计 duck 测试 617 ok。
+- 默认 sqlite db 相关子集 10/10（同第十九阶段清单）；
+  test_v1mig/test_tools2/test_server_gap/test_server_events/
+  test_worktree 亦过。真实二进制隔离 HOME --db duck
+  --help/session list rc=0 且不创建 sqlite 文件。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- migrations/schema 升级的 duck 原生版本故事；
+- 同库互读（原版 sqlite 格式互读未满足，lion 合并门槛）；
+- FTS5 phrase/prefix/boolean 语法与索引化（现扫描降级
+  明记，bm25 序已对齐合成差分语料）；
+- FK 原始行层强制（现分发层强制 + 明记）；
+- sqlite3 CLI 子进程仍为默认后端与遗留源读者（v1/next
+  源文件、存量导入）保留。

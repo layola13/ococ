@@ -152,7 +152,12 @@ let account_list (db : Sqlite_store.t) =
 let account_delete (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
     duck_write db "account" (fun duck ->
-        Duck_db.account_delete duck id)
+        (* FK ON DELETE SET NULL compensation (phase 20) *)
+        match Duck_db.account_delete duck id with
+        | Ok matched ->
+            ignore (Duck_db.account_state_clear_active duck id);
+            Ok matched
+        | Error _ as e -> e)
   else
     let matched = account_get db id <> None in
     match

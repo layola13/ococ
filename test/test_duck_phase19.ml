@@ -118,6 +118,10 @@ let () =
       es_scope_key = scope_key; es_project_id = project_id;
       es_value = value; es_created = created; es_updated = updated }
   in
+  (* phase 20 FK parent check: project row first, as the real
+     cli/server_gap callers ensure it *)
+  ignore
+    (Sqlite_store.upsert_project db ~id:"prj19" ~worktree:dir ());
   check "env_secret set duck"
     (Env_secret_store.set_preserving db
        (secret "sec_1" "TOKEN_A" "global" "global" None "synthetic-1"

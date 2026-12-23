@@ -57,7 +57,9 @@ let list_all (db : Sqlite_store.t) =
 let insert_ignore (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
     write db "insert" (fun duck ->
-        Duck_db.session_inbox_insert_ignore duck row)
+        Result.bind
+          (Duck_db.fk_session duck "session_inbox" row.Duck_db.si_session_id)
+          (fun () -> Duck_db.session_inbox_insert_ignore duck row))
   else
     ignore
       (Sqlite_store.exec db
