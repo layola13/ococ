@@ -591,8 +591,8 @@ let () =
   done;
   die (Duck_db.save db path);
   let bytes = read_file path in
-  check "snapshot writes covering W index segment"
-    (find_sub bytes "W\000\000\000\008sections" <> None);
+  check "snapshot writes covering V index segment"
+    (find_sub bytes "V\000\000\000\008sections" <> None);
 
   (* ---- cold single lookup exactness ---- *)
   let db2 = die (Duck_db.load path) in
@@ -734,7 +734,7 @@ let () =
      | [ [ _; Duck_db.Text "newdata42" ] ] -> true
      | _ -> false);
 
-  (* ---- corruption surfacing on 'W' ---- *)
+  (* ---- corruption surfacing on 'V' ---- *)
   let snap_path = Filename.concat dir "snap.duck" in
   List.iter
     (fun t -> ignore (die (Duck_db.select_all db3 t)))
@@ -747,39 +747,39 @@ let () =
     p
   in
   (match find_last clean (hash_of 2500) with
-   | None -> check "W block corruption errors (single)" false
+   | None -> check "V block corruption errors (single)" false
    | Some pos ->
        let p = corrupt_path "corrupt_block.duck" (flip clean (pos + 6)) in
        let dbc = die (Duck_db.load p) in
-       check "W block corruption errors (single)"
+       check "V block corruption errors (single)"
          (is_error
             (Duck_db.lookup_by dbc "defs" "hash" (Text (hash_of 2500))));
-       check "W block corruption errors (batch)"
+       check "V block corruption errors (batch)"
          (is_error
             (Duck_db.lookup_many_by dbc "defs" "hash"
                [ Duck_db.Text (hash_of 1); Text (hash_of 2500) ]));
-       check "W block corruption errors (meta)"
+       check "V block corruption errors (meta)"
          (is_error
             (Duck_db.lookup_meta_by dbc "defs" "hash"
                (Text (hash_of 2500))));
-       check "untouched W block still answers"
+       check "untouched V block still answers"
          (match
             die (Duck_db.lookup_by dbc "defs" "hash" (Text (hash_of 1)))
           with
           | [ [ Duck_db.Int 1L; _; _ ] ] -> true
           | _ -> false));
   (match find_sub clean "data00044" with
-   | None -> check "W row corruption errors (single)" false
+   | None -> check "V row corruption errors (single)" false
    | Some pos ->
        let p = corrupt_path "corrupt_row.duck" (flip clean (pos + 9)) in
        let dbc = die (Duck_db.load p) in
-       check "W row corruption errors (single)"
+       check "V row corruption errors (single)"
          (is_error (Duck_db.lookup_by dbc "sections" "def_id" (Int 44L)));
-       check "W row corruption errors (batch)"
+       check "V row corruption errors (batch)"
          (is_error
             (Duck_db.lookup_many_by dbc "sections" "def_id"
                [ Duck_db.Int 1L; Int 44L ]));
-       check "meta still answers over corrupted W row"
+       check "meta still answers over corrupted V row"
          (match
             die (Duck_db.lookup_meta_by dbc "sections" "def_id" (Int 44L))
           with
@@ -788,15 +788,15 @@ let () =
               = [ Duck_db.Meta_int 44L;
                   Meta_text_len (String.length (data_of 44)) ]
           | _ -> false));
-  (match find_sub clean "W\000\000\000\008sections" with
-   | None -> check "W directory corruption errors" false
+  (match find_sub clean "V\000\000\000\008sections" with
+   | None -> check "V directory corruption errors" false
    | Some pos ->
-       (* 'W' header 43B + directory MD5 16B, flip in directory *)
+       (* 'V' header 43B + directory MD5 16B, flip in directory *)
        let p =
          corrupt_path "corrupt_dir.duck" (flip clean (pos + 43 + 16 + 5))
        in
        let dbc = die (Duck_db.load p) in
-       check "W directory corruption errors"
+       check "V directory corruption errors"
          (is_error (Duck_db.lookup_by dbc "sections" "def_id" (Int 42L))));
 
   (* ---- phase-31 'Z' fixture compatibility ---- *)
@@ -833,10 +833,10 @@ let () =
     (Duck_db.table_names dbo);
   let new_path = Filename.concat dir "newz.duck" in
   die (Duck_db.save dbo new_path);
-  check "old Z snapshot rewrite becomes W"
-    (find_sub (read_file new_path) "W\000\000\000\004defs" <> None);
+  check "old Z snapshot rewrite becomes V"
+    (find_sub (read_file new_path) "V\000\000\000\004defs" <> None);
   let dbo2 = die (Duck_db.load new_path) in
-  check "converted W lookup"
+  check "converted V lookup"
     (match die (Duck_db.lookup_by dbo2 "defs" "hash" (Text "h00023")) with
      | [ [ Duck_db.Int 23L; _ ] ] -> true
      | _ -> false);

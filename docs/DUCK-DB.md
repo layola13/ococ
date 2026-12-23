@@ -2284,3 +2284,110 @@ phase25 单行冷更新总耗时约 0.73s（物化整表），本
   缓存、批帧 replay 随帧数累积、领域层调用点
   尚未改走键控/元数据/批量 API；单查余量约 6%，
   慢轮单轮仍可不反超（页缓存条件）。
+
+## 第三十三阶段（2026-12-23，单查慢轮也反超：bulk arena 预取 + 'V' 瘦 entry）
+
+### 方差定位
+
+- phase32 全行单查中位 0.0178s vs sqlite 0.0190s 反超
+  约 6%，九轮两轮慢轮单轮不反超。本轮先定位方差
+  主项：bench33 在计时窗外采 GC 计数与
+  /proc/self/stat 页故障，phase32 代码交错复现中
+  每轮读数逐字相同（minor GC 2 次、major 0 次、
+  minor_words 336256、major_words 955933、minflt
+  1981、majflt 0），与快慢轮无关——方差不是 GC
+  也不是故障次数。慢轮的 hash_sample 与 batch100
+  同步变慢，进程 user+sys 远小于 real、iowait 陡增：
+  主项是本机内存压力下文件页缓存驻留/IO 等待与
+  调度停顿，两侧都会中招（同会话 sqlite 亦有
+  0.0306s 慢轮）。暖态整链约 0.0118s/1000
+  （hop1 hash->defs 约 5.1ms、hop2 sections 全行
+  约 6.7ms），冷差约 5.5ms 在两索引块首触
+  （散读+整块校验+arena 页故障）。八路 FNV 微测
+  仅比四路快约 4%（53KB 块 6.9->6.65us），不换
+  校验定义。
+
+### 落地机制
+
+- bulk arena 预取：某索引已被探及 12 个不同块、
+  且未触块数不少于已触（散扫形态而非几次查）、
+  全索引块字节不超 arena 上限 16MiB 时，一次
+  顺序读把全部块读进单个 arena chunk（优先复用
+  已有 head chunk，其页已部分驻留且不新增大
+  分配），以未校验 view 入缓存；每块仍在首触时
+  整块校验后才搜索，损坏未触块不报错、不被搜，
+  与逐块读语义逐字一致（单测：bulk 后损坏块
+  触及报错 single/meta/batch、早期 key 仍答）。
+  bulk 读失败（开库后文件被截断等）回退逐块路，
+  只暴露被触块自身的错误（单测覆盖）；每描述符
+  只尝试一次。少查工作负载不触发、读法不变。
+  触发阈值 6/8/12/16 实测差异在噪声内，取 12
+  减少中等工作负载的浪费读。
+- 'V' 瘦覆盖段：新快照在行 offset 容于 u32 且
+  每块容于 u16 entry offset 时写 'V'，否则写
+  'W' 原样。'V' 块 entry-offset 表 u16/entry，
+  entry = key、u32 行 offset、uvarint 行长、
+  8B lane 校验、元数据——删 insertion seq
+  （等 key 的 entry 位置序即插入序，跨块重复
+  单测逐行核序），每 entry 少约 12B 要读入、
+  故障与校验。校验函数与全部校验规则不变，
+  损坏语义不降级；'W'/'Z'/'Y'/'X' 读法不变，
+  phase32 'W' fixture 单测覆盖读+重写转 'V'；
+  旧代码读 'V' 报 bad index record type。
+  large 文件 119,834,346 -> 116,992,346 B。
+- entry 校验和以 int64 值携带（不再 String.sub
+  8B 拷贝），每命中 entry 少一次分配。计时窗
+  major_words 955933 -> 860047、minflt
+  1981 -> 1717（minor_words 336256 -> 356271，
+  bulk view 入缓存的代价，明记）。
+
+### defgraph large 复测（详见 REPORT.md phase33 节）
+
+- 口径同 phase32：duck 文件由 phase32 large.duck
+  物化重写转 'V'，sqlite 文件不变；每轮新进程
+  交错、首轮预热不计；单查 15 轮、批量/元数据
+  各 5 轮。本轮机器整体偏慢（sqlite 单查中位
+  0.0197s，phase32 会话 0.0190s），以同轮配对与
+  中位比为准。
+- 全行单查 1000：duck 中位 0.0168s、最差轮
+  0.0203s；sqlite 中位 0.0197s、最差轮 0.0288s。
+  中位反超约 15%（phase32 约 6%），15 轮配对
+  duck 逐轮全胜，最差轮亦反超对方最差轮。
+  诚实边界：中间一组 11 轮里 duck 最差轮
+  0.0209s 曾高于该组 sqlite 最差轮 0.0198s
+  （中位 0.0164 vs 0.0191）——外部停顿只砸中
+  duck 一轮时单轮仍可翻，方差下限不在代码内；
+  余量由约 6% 扩到约 15% 后翻轮概率显著降低，
+  但不声称最差轮保证。
+- 全行批量 1000 duck 中位 0.0154s vs sqlite
+  0.0185s；元数据 1000 duck 0.0073s vs sqlite
+  0.0182s；批量 100 duck 单查形约 0.0014s、
+  批量形约 0.0013s，sqlite 0.0018s。校验和
+  3,060,878 / 297,151 两侧一致，
+  lazy_after_key=true。
+
+### 测试与读数
+
+- lib + bin/main.exe 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase33 30/30 ok：'V' 写入、
+  超宽 key 块回退 'W'、40 块冷单查链（bulk
+  触发）/批量/元数据逐字、跨块重复无 seq 保序、
+  overlay 冷更新/冷插入经 'V' 全解析路、journal
+  replay、bulk 后损坏块（早期 key 仍答、触及
+  single/meta/batch 报错）、行/目录损坏、开库后
+  截断未触尾 bulk 回退、phase32 'W' fixture 读
+  （单查/元数据/批量）+ 重写转 'V'。phase28/29/32
+  的新写段断言同步 'W'->'V'（断言数不变）。
+- duck 测试合计 1384 ok/0 fail（基线 1354 + 本
+  阶段 30）：独立 15 个 536 + phase19-33 848，
+  逐个亲跑计数。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite 逐个 rc=0）。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛、FTS 同序、sqlite3 CLI 子进程：
+  同 phase30，未动。
+- 冷查剩余项：overlay 非空时 lookup 仍全量建哈希
+  缓存、批帧 replay 随帧数累积、领域层调用点
+  尚未改走键控/元数据/批量 API；单查中位余量
+  约 15%，外部停顿单轮翻轮为方差下限（见上）。

@@ -137,6 +137,38 @@
    corruption still errors and never fabricates a row.
    See docs/DUCK-DB.md phase 32.
 
+   Phase 33: single-lookup slow rounds.  Variance
+   localization on defgraph large showed the slow rounds
+   are page-cache residency / IO wait, not GC or fault
+   count (both identical every round): the cold extra over
+   the warm chain is first-touch index-block reads.  Two
+   mechanisms shrink and smooth that touch.  (1) Adaptive
+   bulk arena fill: once a probe has touched
+   [bulk_trigger_blocks] distinct blocks of an index whose
+   blocks fit the arena cap, the remaining blocks are read
+   in one sequential read into a single arena chunk
+   (kernel readahead instead of scattered random reads when
+   pages were evicted) and cached as unverified views --
+   verification still happens in full on first touch, a
+   corrupt untouched block still answers other keys, and a
+   bulk read that fails (e.g. a truncated untouched tail)
+   falls back to the per-block path so only the touched
+   block's own error surfaces.  Few-lookup workloads never
+   trigger it and read exactly as before.  (2) New
+   snapshots write 'V' covering segments when row offsets
+   fit u32 and blocks fit u16 entry offsets ('W' layout
+   otherwise): entry = key, u32 row offset, uvarint row
+   length, 8-byte lane checksum, metadata -- the insertion
+   seq is dropped (entry order inside and across blocks
+   already is insertion order for equal keys) and the
+   entry-offset table is u16, so a block carries ~12 fewer
+   bytes per entry to read, fault in and verify.  The lane
+   checksum function and every verification rule are
+   unchanged; 'W'/'Z'/'Y'/'X' segments read exactly as
+   before.  Entry checksums are carried as [int64] values
+   instead of 8-byte substrings, one allocation less per
+   matched entry.  See docs/DUCK-DB.md phase 33.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -215,8 +247,8 @@ let overlay_nonempty t =
    stores twice the check bits. *)
 type row_checksum =
   | Md5_prefix of string (* 4 bytes *)
-  | Fnv64 of string (* 8 bytes, big-endian *)
-  | Lane64 of string (* phase 32 'W': 8 bytes, big-endian *)
+  | Fnv64 of int64 (* phase 33: value, no substring copy *)
+  | Lane64 of int64 (* phase 32 'W' / 33 'V': lane value *)
 
 (* Phase 29 covering-index metadata for one cell: Int
    values are carried in full, Text only by byte length.
@@ -299,8 +331,16 @@ type sorted_index = {
      cells after the seq *)
   si_covering : bool;
   si_meta_cols : int;
-  (* phase 32: [true] for a 'W' segment (lane checksums) *)
+  (* phase 32: [true] for a 'W' segment (lane checksums);
+     phase 33 'V' is lane too, with slim entries *)
   si_lane : bool;
+  (* phase 33: [true] for a 'V' segment (u16 entry-offset
+     table, u32 row offset, uvarint row length, no seq) *)
+  si_slim : bool;
+  (* phase 33: adaptive bulk arena fill already done (or
+     attempted and failed) for this descriptor; never
+     retried, so a cyclic workload cannot bulk-read twice *)
+  mutable si_bulk_done : bool;
 }
 
 type key_index = {
@@ -4485,6 +4525,11 @@ let put_u32 buf n =
   Buffer.add_char buf (Char.chr ((n lsr 8) land 0xff));
   Buffer.add_char buf (Char.chr (n land 0xff))
 
+(* phase 33: 'V' block entry-offset table *)
+let put_u16 buf n =
+  Buffer.add_char buf (Char.chr ((n lsr 8) land 0xff));
+  Buffer.add_char buf (Char.chr (n land 0xff))
+
 let put_str buf s =
   put_u32 buf (String.length s);
   Buffer.add_string buf s
@@ -4582,6 +4627,19 @@ let header_payload db =
    Phase-28 'Y' payloads still load through the probe and
    full-parse paths; new snapshots write 'Z' only, and
    older code reading 'Z' reports bad index record type.
+   Index payload, phase 32 ('W'): 'Z' layout with the
+   four-lane FNV-1a 64 for block and row checksums.
+   Phase 33 ('V', slim covering): 'W' header and directory,
+   but the block entry-offset table is u16be per entry and
+   each entry is key cell, u32be absolute row offset,
+   uvarint row length, 8-byte lane row checksum, metadata
+   cells (no insertion seq: equal keys are already in
+   insertion order by entry position).  Written only when
+   every row offset fits u32 and every block fits u16
+   offsets; otherwise 'W' is written exactly as phase 32.
+   'W'/'Z'/'Y'/'X' payloads still load through the probe
+   and full-parse paths; older code reading 'V' reports
+   bad index record type.
    All offsets are fixed-width, so the directory size is
    known before the offsets are: the plan builds segment
    and index payloads, measures the directory with dummy
@@ -4846,12 +4904,14 @@ let build_segments ~need_checksum t =
   in
   go [] 0 [] 5 rows
 
-(* Build one covering sorted 'W' index payload (phase
-   29 'Z' layout, phase 32 lane checksums).  [spans] is
-   the table's flat (absolute row offset, row length,
-   lane row checksum) array in
-   insertion order, parallel to [rows]; each entry also
-   carries metadata for every non-key column. *)
+(* Build one covering sorted index payload: phase 33
+   'V' slim entries when every row offset fits u32 and
+   every block fits u16 entry offsets, else phase 32 'W'
+   ('Z' layout, lane checksums).  [spans] is the table's
+   flat (absolute row offset, row length, lane row
+   checksum) array in insertion order, parallel to
+   [rows]; each entry also carries metadata for every
+   non-key column. *)
 let build_index_payload ki col n_cols rows spans =
   let n = Array.length rows in
   let entries =
@@ -4879,7 +4939,7 @@ let build_index_payload ki col n_cols rows spans =
     if n = 0 then 0
     else (n + index_block_entries - 1) / index_block_entries
   in
-  let blocks =
+  let build_blocks slim =
     Array.init n_blocks (fun b ->
         let start = b * index_block_entries in
         let count = min index_block_entries (n - start) in
@@ -4891,23 +4951,57 @@ let build_index_payload ki col n_cols rows spans =
           in
           offsets.(i) <- Buffer.length entries_buf;
           put_cell entries_buf key;
-          put_u64 entries_buf offset;
-          put_u32 entries_buf len;
-          Buffer.add_string entries_buf checksum;
-          put_u32 entries_buf seq;
+          if slim then begin
+            put_u32 entries_buf offset;
+            put_uvarint entries_buf (Int64.of_int len);
+            Buffer.add_string entries_buf checksum
+          end
+          else begin
+            put_u64 entries_buf offset;
+            put_u32 entries_buf len;
+            Buffer.add_string entries_buf checksum;
+            put_u32 entries_buf seq
+          end;
           List.iteri
             (fun j cell ->
               if j <> col then put_cell_meta entries_buf cell)
             row
         done;
-        let header_len = 4 + (4 * count) in
+        let header_len =
+          4 + ((if slim then 2 else 4) * count)
+        in
         let buf =
           Buffer.create (header_len + Buffer.length entries_buf)
         in
         put_u32 buf count;
-        Array.iter (fun rel -> put_u32 buf (header_len + rel)) offsets;
+        Array.iter
+          (fun rel ->
+            if slim then put_u16 buf (header_len + rel)
+            else put_u32 buf (header_len + rel))
+          offsets;
         Buffer.add_buffer buf entries_buf;
         Buffer.contents buf)
+  in
+  (* 'V' only when the slim widths provably hold: row
+     offsets u32, block-relative entry offsets u16 (block
+     length itself < 65536 is sufficient and checked on
+     the built blocks) *)
+  let offsets_fit =
+    Array.for_all
+      (fun (_, _, offset, _, _, _) -> offset < 0x1_0000_0000)
+      entries
+  in
+  let slim, blocks =
+    if offsets_fit then begin
+      let blocks = build_blocks true in
+      if
+        Array.for_all
+          (fun payload -> String.length payload < 65536)
+          blocks
+      then (true, blocks)
+      else (false, build_blocks false)
+    end
+    else (false, build_blocks false)
   in
   let dir_len =
     Array.fold_left
@@ -4923,7 +5017,7 @@ let build_index_payload ki col n_cols rows spans =
       (Array.init n_blocks (fun b -> b))
   in
   let header = Buffer.create 128 in
-  Buffer.add_char header 'W';
+  Buffer.add_char header (if slim then 'V' else 'W');
   put_str header ki.ki_table;
   put_str header ki.ki_column;
   put_u32 header n;
@@ -5885,10 +5979,14 @@ let read_exact_into_at fd offset buf len =
 let parse_sorted_header data ki total_len =
   if
     data = ""
-    || (data.[0] <> 'Y' && data.[0] <> 'Z' && data.[0] <> 'W')
+    || (data.[0] <> 'Y' && data.[0] <> 'Z' && data.[0] <> 'W'
+        && data.[0] <> 'V')
   then raise (Corrupt "bad index record type");
-  let covering = data.[0] = 'Z' || data.[0] = 'W' in
-  let lane = data.[0] = 'W' in
+  let covering =
+    data.[0] = 'Z' || data.[0] = 'W' || data.[0] = 'V'
+  in
+  let lane = data.[0] = 'W' || data.[0] = 'V' in
+  let slim = data.[0] = 'V' in
   let cur = { data; pos = 1 } in
   if get_str cur <> ki.ki_table || get_str cur <> ki.ki_column then
     raise (Corrupt "index segment mismatch");
@@ -5958,7 +6056,7 @@ let parse_sorted_header data ki total_len =
       si_total_block_bytes =
         Array.fold_left (fun acc blk -> acc + blk.blk_len) 0 blocks;
       si_covering = covering; si_meta_cols = meta_cols;
-      si_lane = lane },
+      si_lane = lane; si_slim = slim; si_bulk_done = false },
     blocks_start )
 
 (* Descriptor for the persisted segment, or [None] when it
@@ -5974,7 +6072,7 @@ let sorted_descriptor db ki path offset len =
       if
         chunk = ""
         || (chunk.[0] <> 'Y' && chunk.[0] <> 'Z'
-            && chunk.[0] <> 'W')
+            && chunk.[0] <> 'W' && chunk.[0] <> 'V')
       then None
       else begin
         (* measure header+directory, then read exactly that *)
@@ -5985,7 +6083,9 @@ let sorted_descriptor db ki path offset len =
         ignore (get_u32 cur);
         ignore (get_u32 cur);
         let dir_len = get_u32 cur in
-        if chunk.[0] = 'Z' || chunk.[0] = 'W' then
+        if
+          chunk.[0] = 'Z' || chunk.[0] = 'W' || chunk.[0] = 'V'
+        then
           ignore (get_u32 cur);
         let needed = cur.pos + 16 + dir_len in
         if needed > len then
@@ -6075,6 +6175,75 @@ let arena_alloc si len =
         Some (chunk, 0)
   end
 
+(* Phase 33 adaptive bulk arena fill.  Once probes have
+   touched [bulk_trigger_blocks] distinct blocks of an
+   index that still has at least as many untouched blocks
+   (a scattered-scan workload, not a few lookups), read
+   every block in one sequential read into a single arena
+   chunk and cache the views unverified: verification
+   still happens in full on first touch of each block, so
+   a corrupt untouched block neither errors nor is
+   searched, exactly as with per-block reads; the win is
+   kernel readahead and one syscall instead of scattered
+   random reads when the file pages were evicted (the
+   slow-round shape phase 33 localized).  Only when the
+   whole index fits the arena cap; attempted once per
+   descriptor.  A failed bulk read (truncated or unreadable
+   untouched tail) returns [false] and the caller takes
+   the per-block path, so only the touched block's own
+   error surfaces. *)
+let bulk_trigger_blocks = 12
+
+let bulk_fill_arena db path frame_offset si =
+  si.si_bulk_done <- true;
+  let blocks = si.si_blocks in
+  let n_blocks = Array.length blocks in
+  let contiguous = ref true in
+  for i = 1 to n_blocks - 1 do
+    if
+      blocks.(i).blk_offset
+      <> blocks.(i - 1).blk_offset + blocks.(i - 1).blk_len
+    then contiguous := false
+  done;
+  if not !contiguous then false
+  else
+    try
+      let fd = base_fd db path in
+      let total = si.si_total_block_bytes in
+      (* reuse the head arena chunk when it already holds
+         the whole index (the common case: the first chunk
+         is sized to the index total): its pages are partly
+         faulted in and no second multi-MB allocation feeds
+         the major GC.  Cached views into it are dropped
+         with the reset below; no caller holds a view
+         across a [block_view_for_probe] call. *)
+      let chunk =
+        match si.si_chunks with
+        | chunk :: _ when Bytes.length chunk >= total -> chunk
+        | _ -> Bytes.create total
+      in
+      (* drop the old arena before the read so retained
+         bytes never exceed the cap; on failure the cache
+         is simply cold again and [si_bulk_done] prevents
+         a retry *)
+      arena_reset si;
+      read_exact_into_at_off fd
+        (frame_offset + 4 + blocks.(0).blk_offset)
+        chunk 0 total;
+      si.si_chunks <- [ chunk ];
+      si.si_chunk_used <- total;
+      si.si_arena_bytes <- Bytes.length chunk;
+      let first_offset = blocks.(0).blk_offset in
+      Array.iteri
+        (fun bi blk ->
+          Hashtbl.replace si.si_block_cache bi
+            { bv_data = Bytes.unsafe_to_string chunk;
+              bv_start = blk.blk_offset - first_offset;
+              bv_len = blk.blk_len; bv_verified = false })
+        blocks;
+      true
+    with Corrupt _ | Unix.Unix_error _ -> false
+
 (* Block view for one probe, checksum-verified in full
    before it is searched.  Phase 32: a cache miss reads
    the block once into the index arena (single and batch
@@ -6082,11 +6251,24 @@ let arena_alloc si len =
    probes -- the next single lookup, the next batch --
    search memory instead of re-reading the block.
    Oversized blocks allocate fresh and cache directly,
-   as before. *)
+   as before.  Phase 33: a miss past the bulk trigger
+   first tries the one-read bulk fill above. *)
 let block_view_for_probe db path frame_offset si bi =
   let blk = si.si_blocks.(bi) in
   match Hashtbl.find_opt si.si_block_cache bi with
   | Some view ->
+      verify_block_view si blk view;
+      view
+  | None
+    when (not si.si_bulk_done)
+         && Hashtbl.length si.si_block_cache
+            >= bulk_trigger_blocks
+         && 2 * Hashtbl.length si.si_block_cache
+            <= Array.length si.si_blocks
+         && si.si_total_block_bytes <= block_arena_cap
+         && Array.length si.si_blocks <= block_cache_cap
+         && bulk_fill_arena db path frame_offset si ->
+      let view = Hashtbl.find si.si_block_cache bi in
       verify_block_view si blk view;
       view
   | None ->
@@ -6228,6 +6410,21 @@ let skip_meta_cells data pos limit n =
   in
   cells pos n
 
+(* Phase 33 bounded uvarint at [pos] (the 'V' row length):
+   value and next position, every byte checked against
+   [limit]; a value needing more than 35 bits is over any
+   row bound and reported as overflow. *)
+let uvarint_at data pos limit =
+  let rec go p shift acc =
+    if p >= limit then raise (Corrupt "truncated");
+    if shift > 28 then raise (Corrupt "varint overflow");
+    let b = Char.code data.[p] in
+    let acc = acc lor ((b land 0x7f) lsl shift) in
+    if b land 0x80 = 0 then (acc, p + 1)
+    else go (p + 1) (shift + 7) acc
+  in
+  go pos 0 0
+
 (* Phase 32 interpolation estimate for [key]'s position
    in a block of [count] entries, from the directory's
    first/last keys: exact for uniformly spread Int keys,
@@ -6265,9 +6462,16 @@ let probe_block ~want_meta si blk key view =
   if view.bv_len < 4 then
     raise (Corrupt "index block truncated");
   let count = u32_of_string bytes base in
-  if count < 1 || 4 + (4 * count) > view.bv_len then
+  let table_entry = if si.si_slim then 2 else 4 in
+  if count < 1 || 4 + (table_entry * count) > view.bv_len then
     raise (Corrupt "index block entry count out of range");
-  let entry_pos i = base + u32_of_string bytes (base + 4 + (4 * i)) in
+  let entry_pos i =
+    base
+    + (if si.si_slim then
+         (Char.code bytes.[base + 4 + (2 * i)] lsl 8)
+         lor Char.code bytes.[base + 5 + (2 * i)]
+       else u32_of_string bytes (base + 4 + (4 * i)))
+  in
   (* leftmost entry with key >= [key]: one interpolation
      probe when the directory range estimates a position,
      binary search after that *)
@@ -6293,23 +6497,41 @@ let probe_block ~want_meta si blk key view =
     if compare_key_at bytes pos limit key <> 0 then more := false
     else begin
       let p = key_cell_end bytes pos limit in
-      (* row offset u64be, row len u32be, checksum, seq u32be *)
-      if p + 16 > limit then raise (Corrupt "truncated");
-      let hi32 = u32_of_string bytes p in
-      if hi32 > 0x1fffff then raise (Corrupt "offset overflow");
-      let row_offset = (hi32 lsl 32) lor u32_of_string bytes (p + 4) in
-      let row_len = u32_of_string bytes (p + 8) in
-      let checksum, p =
-        if si.si_covering then begin
-          if p + 20 > limit then raise (Corrupt "truncated");
-          let c = String.sub bytes (p + 12) 8 in
-          ((if si.si_lane then Lane64 c else Fnv64 c), p + 20)
+      (* 'V': row offset u32be, row len uvarint, lane
+         checksum; older: row offset u64be, row len u32be,
+         checksum, seq u32be.  Phase 33: the 8-byte checksum
+         is read as an [int64] value, no substring copy. *)
+      let row_offset, row_len, checksum, seq, p =
+        if si.si_slim then begin
+          if p + 4 > limit then raise (Corrupt "truncated");
+          let row_offset = u32_of_string bytes p in
+          let row_len, p = uvarint_at bytes (p + 4) limit in
+          if p + 8 > limit then raise (Corrupt "truncated");
+          let checksum = Lane64 (String.get_int64_be bytes p) in
+          (row_offset, row_len, checksum, 0, p + 8)
         end
-        else (Md5_prefix (String.sub bytes (p + 12) 4), p + 16)
+        else begin
+          if p + 16 > limit then raise (Corrupt "truncated");
+          let hi32 = u32_of_string bytes p in
+          if hi32 > 0x1fffff then
+            raise (Corrupt "offset overflow");
+          let row_offset =
+            (hi32 lsl 32) lor u32_of_string bytes (p + 4)
+          in
+          let row_len = u32_of_string bytes (p + 8) in
+          let checksum, p =
+            if si.si_covering then begin
+              if p + 20 > limit then raise (Corrupt "truncated");
+              let c = String.get_int64_be bytes (p + 12) in
+              ((if si.si_lane then Lane64 c else Fnv64 c), p + 20)
+            end
+            else (Md5_prefix (String.sub bytes (p + 12) 4), p + 16)
+          in
+          if p + 4 > limit then raise (Corrupt "truncated");
+          let seq = u32_of_string bytes p in
+          (row_offset, row_len, checksum, seq, p + 4)
+        end
       in
-      if p + 4 > limit then raise (Corrupt "truncated");
-      let seq = u32_of_string bytes p in
-      let p = p + 4 in
       let meta, p =
         if si.si_covering && want_meta then begin
           let cur = { data = bytes; pos = p } in
@@ -6326,7 +6548,7 @@ let probe_block ~want_meta si blk key view =
       in
       if row_len < 1 || row_len > max_record_bytes then
         raise (Corrupt "index row length out of range");
-      if seq >= si.si_n then
+      if (not si.si_slim) && seq >= si.si_n then
         raise (Corrupt "index entry seq out of range");
       if p > limit then
         raise (Corrupt "index entry out of range");
@@ -6391,7 +6613,7 @@ let index_cache db ki t col =
                raise (Corrupt "bad index record type");
              if
                payload.[0] = 'Y' || payload.[0] = 'Z'
-               || payload.[0] = 'W'
+               || payload.[0] = 'W' || payload.[0] = 'V'
              then begin
                (* phase 28/29 sorted segment, full parse (overlay
                   reconciliation): entries arrive in (key,
@@ -6409,49 +6631,84 @@ let index_cache db ki t col =
                      { data = payload; pos = blk.blk_offset }
                    in
                    let count = get_u32 cur in
+                   let table_entry =
+                     if si.si_slim then 2 else 4
+                   in
                    if
                      count < 1
-                     || blk.blk_offset + 4 + (4 * count)
+                     || blk.blk_offset + 4 + (table_entry * count)
                         > blk.blk_offset + blk.blk_len
                    then
                      raise
                        (Corrupt
                           "index block entry count out of range");
                    let offsets =
-                     Array.init count (fun _ -> get_u32 cur)
+                     Array.init count (fun _ ->
+                         if si.si_slim then begin
+                           need cur 2;
+                           let v =
+                             (Char.code payload.[cur.pos] lsl 8)
+                             lor Char.code payload.[cur.pos + 1]
+                           in
+                           cur.pos <- cur.pos + 2;
+                           v
+                         end
+                         else get_u32 cur)
                    in
                    Array.iter
                      (fun rel ->
                        if
-                         rel < 4 + (4 * count)
+                         rel < 4 + (table_entry * count)
                          || rel >= blk.blk_len
                        then
                          raise
                            (Corrupt "index entry out of range");
                        cur.pos <- blk.blk_offset + rel;
                        let key = get_cell cur in
-                       let row_offset = get_u64 cur in
-                       let row_len = get_u32 cur in
-                       let checksum =
-                         if si.si_covering then begin
+                       let row_offset, row_len, checksum, seq =
+                         if si.si_slim then begin
+                           let row_offset = get_u32 cur in
+                           let row_len64 = get_uvarint cur in
+                           if row_len64 > 0x7fffffffL then
+                             raise
+                               (Corrupt
+                                  "index row length out of range");
                            need cur 8;
                            let c =
-                             String.sub payload cur.pos 8
+                             String.get_int64_be payload cur.pos
                            in
                            cur.pos <- cur.pos + 8;
-                           if si.si_lane then Lane64 c
-                           else Fnv64 c
+                           ( row_offset,
+                             Int64.to_int row_len64,
+                             Lane64 c, 0 )
                          end
                          else begin
-                           need cur 4;
-                           let c =
-                             String.sub payload cur.pos 4
+                           let row_offset = get_u64 cur in
+                           let row_len = get_u32 cur in
+                           let checksum =
+                             if si.si_covering then begin
+                               need cur 8;
+                               let c =
+                                 String.get_int64_be payload
+                                   cur.pos
+                               in
+                               cur.pos <- cur.pos + 8;
+                               if si.si_lane then Lane64 c
+                               else Fnv64 c
+                             end
+                             else begin
+                               need cur 4;
+                               let c =
+                                 String.sub payload cur.pos 4
+                               in
+                               cur.pos <- cur.pos + 4;
+                               Md5_prefix c
+                             end
                            in
-                           cur.pos <- cur.pos + 4;
-                           Md5_prefix c
+                           let seq = get_u32 cur in
+                           (row_offset, row_len, checksum, seq)
                          end
                        in
-                       let seq = get_u32 cur in
                        if si.si_covering then
                          for _ = 1 to si.si_meta_cols do
                            ignore (get_cell_meta cur)
@@ -6463,7 +6720,7 @@ let index_cache db ki t col =
                          raise
                            (Corrupt
                               "index row length out of range");
-                       if seq >= si.si_n then
+                       if (not si.si_slim) && seq >= si.si_n then
                          raise
                            (Corrupt
                               "index entry seq out of range");
@@ -6701,10 +6958,8 @@ let parse_snap_row_at t col key data pos len checksum =
     match checksum with
     | Md5_prefix pre ->
         String.sub (Digest.substring data pos len) 0 4 = pre
-    | Fnv64 expected ->
-        fnv1a64_sub data pos len = String.get_int64_be expected 0
-    | Lane64 expected ->
-        lane64_sub data pos len = String.get_int64_be expected 0
+    | Fnv64 expected -> fnv1a64_sub data pos len = expected
+    | Lane64 expected -> lane64_sub data pos len = expected
   in
   if not checksum_ok then
     raise (Corrupt "index row checksum mismatch");
