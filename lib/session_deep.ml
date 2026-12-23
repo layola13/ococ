@@ -1506,11 +1506,15 @@ let matches_when when_ answer =
   | None -> false
   | Some value ->
       let wanted = Json.find "value" when_ in
+      (* form.ts matches: === on the parsed values, so a numeric
+         condition spelled 1.0 or 1e2 hits an answer spelled 1;
+         structural equality on the raw number text misses it *)
       let hit =
-        match value with
-        | Json.Array items ->
-            List.exists (fun item -> Some item = wanted) items
-        | _ -> Some value = wanted
+        match (value, wanted) with
+        | Json.Array items, Some wanted ->
+            List.exists (fun item -> Json.equal item wanted) items
+        | _, Some wanted -> Json.equal value wanted
+        | _, None -> false
       in
       if op = "eq" then hit else not hit
 
@@ -1585,11 +1589,103 @@ let is_date value =
   | _ -> false
 
 let is_date_time value =
-  (* Date.parse acceptance is broad; require a date prefix and a
-     time separator, matching the common ISO shapes. *)
-  String.length value >= 19
-  && is_date (String.sub value 0 10)
-  && (value.[10] = 'T' || value.[10] = ' ')
+  (* core/src/form.ts isDateTime: !isNaN(new Date(value)). The
+     spec-defined Date Time String Format is YYYY[-MM[-DD]]
+     with an optional time (HH:mm, optional :ss and fraction,
+     optional Z or +-HH:mm zone): a bare date or an HH:mm time
+     counts, out-of-range fields and trailing garbage do not,
+     and 24:00 is the only hour-24 shape. A space separator is
+     the fallback-parser shape the engines also accept. The
+     previous check read only a 19-char date prefix, so it
+     refused "2026-01-01" and "2026-01-01T12:00" yet took
+     "2026-01-01T99:99:99" and any garbage suffix. *)
+  let len = String.length value in
+  let digit i = i < len && value.[i] >= '0' && value.[i] <= '9' in
+  let number i count =
+    let rec go j acc =
+      if j < i + count then
+        if digit j then go (j + 1) ((acc * 10) + Char.code value.[j] - 48)
+        else None
+      else Some acc
+    in
+    go i 0
+  in
+  let days_in year month =
+    let leap = year mod 4 = 0 && (year mod 100 <> 0 || year mod 400 = 0) in
+    [| 31; (if leap then 29 else 28); 31; 30; 31; 30; 31; 31; 30; 31; 30; 31 |]
+      .(month - 1)
+  in
+  (* the time after a full date, starting at the separator *)
+  let time i =
+    if i >= len then true
+    else if value.[i] <> 'T' && value.[i] <> 't' && value.[i] <> ' ' then
+      false
+    else
+      match (number (i + 1) 2, number (i + 4) 2) with
+      | Some hour, Some minute
+        when i + 6 <= len && value.[i + 3] = ':' && hour <= 24 && minute <= 59
+        ->
+          let j = i + 6 in
+          let second, has_second, j =
+            if j < len && value.[j] = ':' then
+              match number (j + 1) 2 with
+              | Some second when second <= 59 -> (second, true, j + 3)
+              | _ -> (-1, false, j)
+            else (0, false, j)
+          in
+          if second < 0 then false
+          else
+            let fraction_zero, j =
+              if j < len && value.[j] = '.' then
+                if has_second then
+                  let rec scan k zero =
+                    if digit k then scan (k + 1) (zero && value.[k] = '0')
+                    else (zero, k)
+                  in
+                  let zero, k = scan (j + 1) true in
+                  if k = j + 1 then (false, -1) else (zero, k)
+                else (false, -1)
+              else (true, j)
+            in
+            if j < 0 then false
+            else if
+              hour = 24 && (minute <> 0 || second <> 0 || not fraction_zero)
+            then false
+            else if j >= len then true
+            else if value.[j] = 'Z' || value.[j] = 'z' then j + 1 = len
+            else if value.[j] = '+' || value.[j] = '-' then
+              match (number (j + 1) 2, number (j + 4) 2) with
+              | Some offset_hour, Some offset_minute ->
+                  j + 6 = len && value.[j + 3] = ':' && offset_hour <= 23
+                  && offset_minute <= 59
+              | _ -> false
+            else false
+      | _ -> false
+  in
+  (* a signed year is the expanded six-digit form *)
+  let year, i =
+    if len > 0 && (value.[0] = '+' || value.[0] = '-') then
+      match number 1 6 with
+      | Some year -> ((if value.[0] = '-' then -year else year), 7)
+      | None -> (0, -1)
+    else
+      match number 0 4 with Some year -> (year, 4) | None -> (0, -1)
+  in
+  if i < 0 || (i = 7 && year = 0) || abs year > 275760 then false
+  else if i >= len then true
+  else if value.[i] <> '-' then false
+  else
+    match number (i + 1) 2 with
+    | Some month when month >= 1 && month <= 12 ->
+        let j = i + 3 in
+        if j >= len then true
+        else if value.[j] <> '-' then false
+        else
+          (match number (j + 1) 2 with
+           | Some day when day >= 1 && day <= days_in year month ->
+               time (j + 3)
+           | _ -> false)
+    | _ -> false
 
 (* JS string length counts UTF-16 code units; form minLength/
    maxLength compare against that, not UTF-8 bytes (par191:
@@ -1668,7 +1764,12 @@ let validate_field field value =
       match Json.as_float value with
       | None -> Some ("Expected number for form field: " ^ key)
       | Some number ->
-          if type_ = "integer" && not (Float.is_integer number) then
+          (* form.ts: !Number.isFinite rejects before the integer
+             check, so a 1e999 answer (Infinity after JSON.parse)
+             is "Expected number" even for an integer field *)
+          if not (Float.is_finite number) then
+            Some ("Expected number for form field: " ^ key)
+          else if type_ = "integer" && not (Float.is_integer number) then
             Some ("Expected integer for form field: " ^ key)
           else if
             match number_field field "minimum" with
@@ -1726,7 +1827,14 @@ let validate_field field value =
 (* validateAnswer *)
 let validate_answer fields answer =
   let keys = List.filter_map field_key fields in
-  match List.find_opt (fun (key, _) -> not (List.mem key keys)) answer with
+  (* form.ts walks Object.keys(answer): canonical array-index
+     keys first ascending, then insertion order, so an unknown
+     "2" is reported before an unknown "a" written ahead of it *)
+  match
+    List.find_opt
+      (fun (key, _) -> not (List.mem key keys))
+      (Model_preference.js_order answer)
+  with
   | Some (key, _) -> Some ("Unknown form field: " ^ key)
   | None ->
       let rec go = function
