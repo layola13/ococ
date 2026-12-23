@@ -172,12 +172,14 @@ let sanitize_tool_content id = function
 let sanitize_tool_state id = function
   | Message.Streaming s ->
       Message.Streaming { input = redact "tool-input" id s.input }
-  | Message.Running _ ->
+  | Message.Running s ->
+      (* transfer.ts sanitizeToolState running: spread keeps
+         [data] verbatim; only input/metadata are redacted. *)
       Message.Running
         {
           input = [ ("redacted", Message.String ("tool-input:" ^ id)) ];
           metadata = [ ("redacted", Message.String ("tool-metadata:" ^ id)) ];
-          data = None;
+          data = s.data;
         }
   | Message.Completed s ->
       Message.Completed
@@ -545,7 +547,11 @@ let format_session_transcript ?(thinking = true) ?(tools = true)
       name input output
   in
   let body =
-    messages
+    (* routes/session copy/export format the messages returned by
+       experimental.session.export, i.e. transfer.ts export has
+       already dropped unsettled messages (assistant without
+       time.completed, running shell/compaction). *)
+    messages |> List.filter is_settled
     |> List.filter_map (function
          | Message.User m -> Some ("## User\n\n" ^ m.text)
          | Message.Shell m ->
