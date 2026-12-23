@@ -2490,4 +2490,83 @@ let () =
   check "D19-gate idle succeeded"
     (idle_outcome session = ("succeeded", None));
 
+  (* ===== D20 retry state reset across drains (xiaomao 87012) =====
+     Face: fresh_retry_state per drain, end to end. D11/D14/
+     D15 pin each budget inside one drain; that a second
+     prompt on the same session starts a fresh schedule is
+     unpinned, no product change:
+     (D20-general) 11 provider failures exhaust the general
+     schedule (Failed, 10 sleeps), then a second prompt
+     fails once and succeeds: the new gap is jittered 2000
+     (index reset), attempts restart at [1;2].
+     (D20-timeout) 4 timeout failures hit the timeout cap
+     (Failed, 3 sleeps), then a second prompt times out once
+     and succeeds with a jittered 2000 gap.
+     (D20-unreachable) ENOTFOUND twice then success (gaps
+     jittered [2000;4000]), then a second prompt ENOTFOUND
+     once and success: gap jittered 2000, not 8000, proving
+     unreachable_count/started reset. *)
+  let repeat_d20 n error = List.init n (fun _ -> error) in
+  let session, runner, requests, sleeps =
+    d15_leg (repeat_d20 12 provider_error_d15)
+  in
+  (match prompt runner session "d20-general-first" with
+   | Session_runner.Failed error ->
+       check "D20-general first type" (error.Message.type_ = "provider")
+   | _ -> failwith "test_serve_slice_a: D20-general first outcome");
+  check "D20-general first eleven calls" (List.length !requests = 11);
+  check "D20-general first ten sleeps" (List.length !sleeps = 10);
+  check "D20-general second outcome"
+    (prompt runner session "d20-general-second"
+     = Session_runner.Succeeded);
+  check "D20-general thirteen calls" (List.length !requests = 13);
+  check "D20-general attempts restart"
+    (match List.rev !requests with
+     | _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: _
+       :: r12 :: r13 :: [] ->
+         r12.Session_runner.attempt = 1
+         && r13.Session_runner.attempt = 2
+     | _ -> false);
+  check "D20-general gap index reset"
+    (match !sleeps with ms :: _ -> in_jitter 2000 ms | [] -> false);
+  check "D20-general idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+  let session, runner, requests, sleeps =
+    d15_leg (repeat_d20 5 timeout_d15)
+  in
+  (match prompt runner session "d20-timeout-first" with
+   | Session_runner.Failed error ->
+       check "D20-timeout first type" (error.Message.type_ = "timeout")
+   | _ -> failwith "test_serve_slice_a: D20-timeout first outcome");
+  check "D20-timeout first four calls" (List.length !requests = 4);
+  check "D20-timeout first three sleeps" (List.length !sleeps = 3);
+  check "D20-timeout second outcome"
+    (prompt runner session "d20-timeout-second"
+     = Session_runner.Succeeded);
+  check "D20-timeout six calls" (List.length !requests = 6);
+  check "D20-timeout gap reset"
+    (match !sleeps with ms :: _ -> in_jitter 2000 ms | [] -> false);
+  check "D20-timeout idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+  let session, runner, requests, sleeps =
+    d15_leg (repeat_d20 3 unreachable_d15)
+  in
+  check "D20-unreachable first outcome"
+    (prompt runner session "d20-unreachable-first"
+     = Session_runner.Succeeded);
+  check "D20-unreachable first three calls"
+    (List.length !requests = 3);
+  check "D20-unreachable second outcome"
+    (prompt runner session "d20-unreachable-second"
+     = Session_runner.Succeeded);
+  check "D20-unreachable five calls" (List.length !requests = 5);
+  check "D20-unreachable gaps reset"
+    (match List.rev !sleeps with
+     | [ s1; s2; s3 ] ->
+         in_jitter 2000 s1 && in_jitter 4000 s2
+         && in_jitter 2000 s3
+     | _ -> false);
+  check "D20-unreachable idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+
   print_endline "test_serve_slice_a ok"
