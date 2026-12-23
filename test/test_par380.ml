@@ -272,8 +272,12 @@ let () =
         ]
       ~description:"done" "done"
   in
+  (* par664: the notice span keys by its own message (hover),
+     not the child; the click resolves childID from metadata *)
   check "completion notice navigates to child"
-    (List.mem "subagent:child-2" (span_keys_of [ notice ]))
+    (List.mem
+       (Tui_message.notice_key (Message.id notice))
+       (span_keys_of [ notice ]))
 
 (* --- shell message expandable --- *)
 let () =

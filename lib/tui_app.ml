@@ -282,8 +282,8 @@ type state = {
   latest_hovered : bool; (* session-jump-to-latest hover *)
   stuck_hovered : bool; (* sticky group header hover *)
   transcript_hovered : string option;
-  (* transcript row hover: disclosure/compaction/turn-usage key
-     under pointer *)
+  (* transcript row hover: disclosure/compaction/turn-usage/
+     notice key under pointer *)
   queued_hovered : bool; (* QueuedPromptDock hover *)
   (* routes/session scrollbox: None = sticky bottom, Some n =
      n lines from the transcript top (independent scroll state) *)
@@ -9185,8 +9185,23 @@ let go_finish state =
         match entry with Some entry -> entry.variants | None -> []
       in
       let variant =
-        preferred_variant state ~provider_id:provider ~model_id:model
-          ~variants
+        (* dialogs/go_upsell.rs finish() selects through
+           local.set, whose select_model keeps the current
+           selection whole when the first allowed Go model is
+           already the session's model (its variant normalized
+           and filtered to the model's variants); only a
+           different model goes through preferred() -- the
+           reselect rule the model dialog and the cycle paths
+           already keep (par651) *)
+        let current = tui state in
+        if current.Tui.provider = provider && current.Tui.model = model
+        then
+          match Model_preference.normalize_variant state.variant_current with
+          | Some v when List.mem v variants -> Some v
+          | _ -> None
+        else
+          preferred_variant state ~provider_id:provider ~model_id:model
+            ~variants
       in
       let app = state.live.app in
       let tui =
@@ -24729,9 +24744,10 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
         && x < layout.tabs_width + layout.content_width
         && stuck_header_of state <> None
       in
-      (* group-view.tsx / CompactionMessage / TurnTokenUsage
-         onMouseOver/onMouseOut: the disclosure header (or
-         foldable compaction divider, or turn-usage summary)
+      (* group-view.tsx / CompactionMessage / TurnTokenUsage /
+         SessionNoticeMessageV2 onMouseOver/onMouseOut: the
+         disclosure header (or foldable compaction divider,
+         turn-usage summary, or subagent completion notice)
          row under the pointer takes the hover color; leaving
          the row (or the transcript) clears it.  The sticky
          copy on the first line is stuck_hovered's. *)
@@ -27395,11 +27411,36 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                      String.length key > 9
                      && String.sub key 0 9 = "subagent:"
                    then
-                     (* Subagent row / completion notice click
-                        navigates to the child session *)
+                     (* Subagent row click navigates to the
+                        child session *)
                      ( state,
                        Activate_session
                          (String.sub key 9 (String.length key - 9)) )
+                   else if
+                     String.length key > 7
+                     && String.sub key 0 7 = "notice:"
+                   then
+                     (* SessionNoticeMessageV2 completion row
+                        click navigates to the child session;
+                        its key names the notice message, so the
+                        childID resolves from its metadata (a
+                        resync may have dropped the message:
+                        then the click does nothing) *)
+                     let message_id =
+                       String.sub key 7 (String.length key - 7)
+                     in
+                     (match message_by_id state message_id with
+                      | Some (Message.Synthetic { base; _ }) -> (
+                          let metadata =
+                            Option.value base.Message.metadata
+                              ~default:[]
+                          in
+                          match List.assoc_opt "childID" metadata with
+                          | Some (Message.String child)
+                            when child <> "" ->
+                              (state, Activate_session child)
+                          | _ -> (state, Continue))
+                      | _ -> (state, Continue))
                    else
                      let state =
                        if stuck then collapse_stuck state
