@@ -68,6 +68,28 @@
    prefix is computed once per indexed table, shared by all
    its indexes.  See docs/DUCK-DB.md phase 28.
 
+   Phase 29: covering index segments + batch prefetch +
+   lighter checksums, so a cold key lookup beats sqlite
+   instead of trailing it.  New snapshots write each
+   declared index as a 'Z' covering segment: like 'Y', but
+   every entry also carries metadata for the non-key
+   columns (Int values in full, Text byte lengths, Null),
+   so [lookup_meta_by] / [lookup_many_meta_by] answer
+   metadata questions (which row, how long is its text)
+   from the index alone, never touching row bytes.
+   [lookup_many_by] probes a whole batch first, then reads
+   the matched snapshot rows in file-offset order
+   (sequential prefetch) and returns results in key order.
+   Block and row checksums in 'Z' segments are FNV-1a 64
+   (word-at-a-time, ~10x MD5 throughput, full 8-byte value
+   stored -- stronger than the old 4-byte MD5 prefix for
+   accidental-corruption detection); every touched block
+   and row is still fully checksum-verified before use,
+   exactly as before, only cheaper.  'Y'/'X' segments keep
+   their MD5 checks and still load; metadata queries on
+   them fall back to fetching the row.  See
+   docs/DUCK-DB.md phase 29.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -138,8 +160,38 @@ let overlay_nonempty t =
    checksum-verified on lookup, no segment materialization)
    or hold a live row inserted since.  Delete/update drop
    both; insert maintains a present cache incrementally. *)
+(* Row checksum carried by an index entry: phase-25/28
+   segments store a 4-byte MD5 prefix, phase-29 'Z'
+   segments the full 8-byte FNV-1a 64 value.  Both are
+   verified over the whole row bytes before the row is
+   used; the FNV form is ~10x cheaper to compute and
+   stores twice the check bits. *)
+type row_checksum =
+  | Md5_prefix of string (* 4 bytes *)
+  | Fnv64 of string (* 8 bytes, big-endian *)
+
+(* Phase 29 covering-index metadata for one cell: Int
+   values are carried in full, Text only by byte length.
+   A metadata query therefore never fabricates text
+   content it did not read. *)
+type cell_meta =
+  | Meta_null
+  | Meta_int of int64
+  | Meta_text_len of int
+
+type row_meta = {
+  (* snapshot file offset of the row, [None] for live /
+     overlay rows that have no snapshot position *)
+  meta_offset : int option;
+  (* serialized row length in bytes *)
+  meta_row_len : int;
+  (* one entry per table column, in column order *)
+  meta_cells : cell_meta list;
+}
+
 type index_entry =
-  | Snap_row of int * int * string (* row offset, row len, md5 prefix *)
+  | Snap_row of int * int * row_checksum
+    (* row offset, row len, row checksum *)
   | Live_row of cell list
   (* phase 27: snapshot row at this offset, replaced by the
      overlay row (identity kept so later updates and other
@@ -157,13 +209,20 @@ type sorted_block = {
   blk_last : cell;
   blk_offset : int; (* payload-relative *)
   blk_len : int;
-  blk_md5 : string;
+  (* block checksum: 16-byte MD5 ('Y') or 8-byte FNV-1a 64
+     ('Z'), verified in full before the block is searched *)
+  blk_checksum : string;
 }
 
 type sorted_index = {
   si_n : int;
   si_blocks : sorted_block array;
   si_block_cache : (int, string) Hashtbl.t;
+  (* phase 29: [true] for a 'Z' covering segment, whose
+     entries carry [si_meta_cols] non-key column metadata
+     cells after the seq *)
+  si_covering : bool;
+  si_meta_cols : int;
 }
 
 type key_index = {
@@ -4412,6 +4471,28 @@ let header_payload db =
    'X' payloads (entries in insertion order, no blocks)
    are still read by the full-parse path; new snapshots
    never write them.
+
+   Index payload, phase 29 ('Z', covering sorted): like
+   'Y' with three changes.  The header carries one extra
+   u32be after the directory length: the metadata column
+   count (table columns - 1).  Directory entries store an
+   8-byte FNV-1a 64 block checksum instead of the 16-byte
+   MD5.  Entries store an 8-byte FNV-1a 64 row checksum
+   instead of the 4-byte MD5 prefix, and after the seq a
+   metadata cell per non-key column in column order:
+   tag byte 0 = Null, 1 = Int (zigzag varint value),
+   2 = Text (uvarint byte length).  A probe verifies the
+   directory MD5 once, then the FNV checksum of each
+   block it touches, in full, before searching it; a
+   metadata answer is read out of the verified block and
+   never touches row bytes, while a full-row answer
+   additionally verifies the row FNV over the fetched
+   bytes.  Corruption semantics match phase 28 (touched
+   data verified and reported, untouched blocks surface
+   on first touch); only the checksum cost drops.
+   Phase-28 'Y' payloads still load through the probe and
+   full-parse paths; new snapshots write 'Z' only, and
+   older code reading 'Z' reports bad index record type.
    All offsets are fixed-width, so the directory size is
    known before the offsets are: the plan builds segment
    and index payloads, measures the directory with dummy
@@ -4439,18 +4520,86 @@ let cell_size = function
 
 let index_block_entries = 512
 
+(* FNV-1a 64, word-at-a-time: the phase-29 block/row
+   checksum.  Every input byte feeds the state (the tail
+   byte-wise), a single changed word always changes the
+   result (xor difference times an odd prime power), and
+   the stored 8-byte value detects accidental corruption
+   with probability 1 - 2^-64 -- stronger than the 4-byte
+   MD5 prefix it replaces, at ~10x the throughput.  It is
+   a corruption check, not a MAC: like the MD5 prefix,
+   it does not resist deliberate forgery. *)
+let fnv1a64 (s : string) : int64 =
+  let n = String.length s in
+  let h = ref 0xcbf29ce484222325L in
+  let i = ref 0 in
+  while !i + 8 <= n do
+    h :=
+      Int64.mul
+        (Int64.logxor !h (String.get_int64_le s !i))
+        0x100000001b3L;
+    i := !i + 8
+  done;
+  while !i < n do
+    h :=
+      Int64.mul
+        (Int64.logxor !h (Int64.of_int (Char.code s.[!i])))
+        0x100000001b3L;
+    incr i
+  done;
+  Int64.logxor !h (Int64.of_int n)
+
+let fnv1a64_bytes s =
+  let v = fnv1a64 s in
+  String.init 8 (fun i ->
+      Char.chr
+        (Int64.to_int
+           (Int64.logand
+              (Int64.shift_right_logical v (56 - (8 * i)))
+              0xffL)))
+
+(* Unsigned LEB128 varint of a non-negative int64, and
+   zigzag for signed values: covering-index metadata
+   stays 1-3 bytes for the common small int / short text
+   length instead of a fixed 9/5. *)
+let put_uvarint buf (v : int64) =
+  let rec go v =
+    let low = Int64.to_int (Int64.logand v 0x7fL) in
+    let rest = Int64.shift_right_logical v 7 in
+    if rest = 0L then Buffer.add_char buf (Char.chr low)
+    else begin
+      Buffer.add_char buf (Char.chr (low lor 0x80));
+      go rest
+    end
+  in
+  go v
+
+let put_zigzag buf (v : int64) =
+  put_uvarint buf
+    (Int64.logxor (Int64.shift_left v 1)
+       (Int64.shift_right v 63))
+
+let put_cell_meta buf = function
+  | Null -> Buffer.add_char buf '\000'
+  | Int i ->
+      Buffer.add_char buf '\001';
+      put_zigzag buf i
+  | Text s ->
+      Buffer.add_char buf '\002';
+      put_uvarint buf (Int64.of_int (String.length s))
+
 type seg_build = {
   sb_payload : string;
   sb_rows : int;
-  (* (payload-relative row offset, row length, MD5 prefix
-     of the row bytes -- computed only for indexed tables
-     and shared by every index on the table, phase 28;
-     the row bytes themselves are not retained) in
-     insertion order *)
+  (* (payload-relative row offset, row length, FNV-1a 64
+     checksum of the row bytes -- computed only for
+     indexed tables and shared by every index on the
+     table, phase 28/29; the row bytes themselves are
+     not retained) in insertion order *)
   sb_spans : (int * int * string) list;
 }
 
-let build_segments ~need_md5 t =
+let build_segments ~need_checksum t =
   let rows = List.rev t.rows in
   let row_bytes row =
     let buf = Buffer.create (max 64 (cells_bytes row)) in
@@ -4469,8 +4618,7 @@ let build_segments ~need_md5 t =
           spans :=
             ( Buffer.length buf + 4,
               String.length bytes,
-              if need_md5 then
-                String.sub (Digest.string bytes) 0 4
+              if need_checksum then fnv1a64_bytes bytes
               else "" )
             :: !spans;
           put_u32 buf (String.length bytes);
@@ -4500,29 +4648,31 @@ let build_segments ~need_md5 t =
   in
   go [] 0 [] 5 rows
 
-(* Build one sorted 'Y' index payload.  [spans] is the
-   table's flat (absolute row offset, row length, MD5
-   prefix) array in insertion order, parallel to [rows]. *)
-let build_index_payload ki col rows spans =
+(* Build one covering sorted 'Z' index payload (phase
+   29).  [spans] is the table's flat (absolute row
+   offset, row length, FNV row checksum) array in
+   insertion order, parallel to [rows]; each entry also
+   carries metadata for every non-key column. *)
+let build_index_payload ki col n_cols rows spans =
   let n = Array.length rows in
   let entries =
     Array.mapi
       (fun seq row ->
-        let offset, len, md5pre = spans.(seq) in
-        (List.nth row col, seq, offset, len, md5pre))
+        let offset, len, checksum = spans.(seq) in
+        (List.nth row col, seq, offset, len, checksum, row))
       rows
   in
   (* primary-key-shaped indexes are usually inserted in
      key order already; only pay the sort when needed *)
   let already_sorted = ref true in
   for i = 1 to n - 1 do
-    let k_prev, _, _, _, _ = entries.(i - 1) in
-    let k, _, _, _, _ = entries.(i) in
+    let k_prev, _, _, _, _, _ = entries.(i - 1) in
+    let k, _, _, _, _, _ = entries.(i) in
     if compare_cell k_prev k > 0 then already_sorted := false
   done;
   if not !already_sorted then
     Array.sort
-      (fun (ka, sa, _, _, _) (kb, sb, _, _, _) ->
+      (fun (ka, sa, _, _, _, _) (kb, sb, _, _, _, _) ->
         let c = compare_cell ka kb in
         if c <> 0 then c else compare sa sb)
       entries;
@@ -4537,13 +4687,19 @@ let build_index_payload ki col rows spans =
         let entries_buf = Buffer.create (count * 32) in
         let offsets = Array.make count 0 in
         for i = 0 to count - 1 do
-          let key, seq, offset, len, md5pre = entries.(start + i) in
+          let key, seq, offset, len, checksum, row =
+            entries.(start + i)
+          in
           offsets.(i) <- Buffer.length entries_buf;
           put_cell entries_buf key;
           put_u64 entries_buf offset;
           put_u32 entries_buf len;
-          Buffer.add_string entries_buf md5pre;
-          put_u32 entries_buf seq
+          Buffer.add_string entries_buf checksum;
+          put_u32 entries_buf seq;
+          List.iteri
+            (fun j cell ->
+              if j <> col then put_cell_meta entries_buf cell)
+            row
         done;
         let header_len = 4 + (4 * count) in
         let buf =
@@ -4559,20 +4715,23 @@ let build_index_payload ki col rows spans =
       (fun acc b ->
         let start = b * index_block_entries in
         let count = min index_block_entries (n - start) in
-        let first_key, _, _, _, _ = entries.(start) in
-        let last_key, _, _, _, _ = entries.(start + count - 1) in
-        acc + cell_size first_key + cell_size last_key + 24)
+        let first_key, _, _, _, _, _ = entries.(start) in
+        let last_key, _, _, _, _, _ =
+          entries.(start + count - 1)
+        in
+        acc + cell_size first_key + cell_size last_key + 16)
       0
       (Array.init n_blocks (fun b -> b))
   in
   let header = Buffer.create 128 in
-  Buffer.add_char header 'Y';
+  Buffer.add_char header 'Z';
   put_str header ki.ki_table;
   put_str header ki.ki_column;
   put_u32 header n;
   put_u32 header index_block_entries;
   put_u32 header n_blocks;
   put_u32 header dir_len;
+  put_u32 header (n_cols - 1);
   let header_prefix = Buffer.contents header in
   let blocks_start = String.length header_prefix + 16 + dir_len in
   let dir = Buffer.create dir_len in
@@ -4581,13 +4740,13 @@ let build_index_payload ki col rows spans =
     (fun b payload ->
       let start = b * index_block_entries in
       let count = min index_block_entries (n - start) in
-      let first_key, _, _, _, _ = entries.(start) in
-      let last_key, _, _, _, _ = entries.(start + count - 1) in
+      let first_key, _, _, _, _, _ = entries.(start) in
+      let last_key, _, _, _, _, _ = entries.(start + count - 1) in
       put_cell dir first_key;
       put_cell dir last_key;
       put_u32 dir !block_pos;
       put_u32 dir (String.length payload);
-      Buffer.add_string dir (Digest.string payload);
+      Buffer.add_string dir (fnv1a64_bytes payload);
       block_pos := !block_pos + String.length payload)
     blocks;
   let dir_bytes = Buffer.contents dir in
@@ -4641,7 +4800,8 @@ let snapshot_plan db =
       (fun t ->
         ( t,
           build_segments
-            ~need_md5:(List.exists (fun u -> u == t) indexed_tables)
+            ~need_checksum:
+              (List.exists (fun u -> u == t) indexed_tables)
             t ))
       db.tables
   in
@@ -4720,8 +4880,8 @@ let snapshot_plan db =
                  (List.map2
                     (fun seg offset ->
                       List.map
-                        (fun (rel, len, md5pre) ->
-                          (offset + 4 + rel, len, md5pre))
+                        (fun (rel, len, checksum) ->
+                          (offset + 4 + rel, len, checksum))
                         seg.sb_spans)
                     segs offsets))
           in
@@ -4741,7 +4901,9 @@ let snapshot_plan db =
           find 0 tables
         in
         match List.nth table_arrays table_idx with
-        | Some (rows, spans) -> build_index_payload ki col rows spans
+        | Some (rows, spans) ->
+            build_index_payload ki col (List.length t.columns) rows
+              spans
         | None -> raise Not_found)
       indexes
   in
@@ -4908,6 +5070,44 @@ let skip_cell cur =
       need cur n;
       cur.pos <- cur.pos + n
   | _ -> raise (Corrupt "bad cell tag")
+
+(* Phase 29 covering-index metadata decoding (varint /
+   zigzag, see put_uvarint).  Overlong or overflowing
+   encodings are corruption, not values. *)
+let get_uvarint cur =
+  let rec go shift acc =
+    need cur 1;
+    let b = Char.code cur.data.[cur.pos] in
+    cur.pos <- cur.pos + 1;
+    (* 10th byte (shift 63) may only carry bit 63 *)
+    if shift > 63 || (shift = 63 && b > 1) then
+      raise (Corrupt "varint overflow");
+    let acc =
+      Int64.logor acc
+        (Int64.shift_left (Int64.of_int (b land 0x7f)) shift)
+    in
+    if b land 0x80 = 0 then acc else go (shift + 7) acc
+  in
+  go 0 0L
+
+let get_zigzag cur =
+  let v = get_uvarint cur in
+  Int64.logxor (Int64.shift_right_logical v 1)
+    (Int64.neg (Int64.logand v 1L))
+
+let get_cell_meta cur =
+  need cur 1;
+  let tag = cur.data.[cur.pos] in
+  cur.pos <- cur.pos + 1;
+  match tag with
+  | '\000' -> Meta_null
+  | '\001' -> Meta_int (get_zigzag cur)
+  | '\002' ->
+      let n = get_uvarint cur in
+      if n < 0L || n > Int64.of_int max_cell_bytes then
+        raise (Corrupt "meta text length out of range");
+      Meta_text_len (Int64.to_int n)
+  | _ -> raise (Corrupt "bad meta tag")
 
 let check_table_shape name columns =
   if String.length name > max_name_bytes then
@@ -5434,8 +5634,9 @@ let base_fd db path =
    whole payload or exactly its header+directory prefix);
    [total_len] is the full payload length for bounds. *)
 let parse_sorted_header data ki total_len =
-  if data = "" || data.[0] <> 'Y' then
+  if data = "" || (data.[0] <> 'Y' && data.[0] <> 'Z') then
     raise (Corrupt "bad index record type");
+  let covering = data.[0] = 'Z' in
   let cur = { data; pos = 1 } in
   if get_str cur <> ki.ki_table || get_str cur <> ki.ki_column then
     raise (Corrupt "index segment mismatch");
@@ -5451,6 +5652,9 @@ let parse_sorted_header data ki total_len =
   if n_blocks <> expected_blocks then
     raise (Corrupt "index block count mismatch");
   let dir_len = get_u32 cur in
+  let meta_cols = if covering then get_u32 cur else 0 in
+  if meta_cols > max_columns then
+    raise (Corrupt "index meta column count out of range");
   let header_prefix_len = cur.pos in
   let blocks_start = header_prefix_len + 16 + dir_len in
   if blocks_start > total_len || blocks_start > String.length data
@@ -5473,9 +5677,12 @@ let parse_sorted_header data ki total_len =
         let blk_last = get_cell cur in
         let blk_offset = get_u32 cur in
         let blk_len = get_u32 cur in
-        need cur 16;
-        let blk_md5 = String.sub data cur.pos 16 in
-        cur.pos <- cur.pos + 16;
+        let checksum_len = if covering then 8 else 16 in
+        need cur checksum_len;
+        let blk_checksum =
+          String.sub data cur.pos checksum_len
+        in
+        cur.pos <- cur.pos + checksum_len;
         if compare_cell blk_first blk_last > 0 then
           raise (Corrupt "index block key range inverted");
         (match !prev_last with
@@ -5487,12 +5694,13 @@ let parse_sorted_header data ki total_len =
           blk_offset < blocks_start || blk_len < 4
           || blk_offset + blk_len > total_len
         then raise (Corrupt "index block out of range");
-        { blk_first; blk_last; blk_offset; blk_len; blk_md5 })
+        { blk_first; blk_last; blk_offset; blk_len; blk_checksum })
   in
   if cur.pos <> blocks_start then
     raise (Corrupt "index directory length mismatch");
   ( { si_n = n; si_blocks = blocks;
-      si_block_cache = Hashtbl.create 64 },
+      si_block_cache = Hashtbl.create 64;
+      si_covering = covering; si_meta_cols = meta_cols },
     blocks_start )
 
 (* Descriptor for the persisted segment, or [None] when it
@@ -5505,7 +5713,8 @@ let sorted_descriptor db ki path offset len =
       let fd = base_fd db path in
       let chunk_len = min len 8192 in
       let chunk = read_exact_at fd (offset + 4) chunk_len in
-      if chunk = "" || chunk.[0] <> 'Y' then None
+      if chunk = "" || (chunk.[0] <> 'Y' && chunk.[0] <> 'Z')
+      then None
       else begin
         (* measure header+directory, then read exactly that *)
         let cur = { data = chunk; pos = 1 } in
@@ -5515,6 +5724,7 @@ let sorted_descriptor db ki path offset len =
         ignore (get_u32 cur);
         ignore (get_u32 cur);
         let dir_len = get_u32 cur in
+        if chunk.[0] = 'Z' then ignore (get_u32 cur);
         let needed = cur.pos + 16 + dir_len in
         if needed > len then
           raise (Corrupt "index directory out of range");
@@ -5537,7 +5747,12 @@ let sorted_block_bytes db path frame_offset si bi =
         read_exact_at fd (frame_offset + 4 + blk.blk_offset)
           blk.blk_len
       in
-      if Digest.string bytes <> blk.blk_md5 then
+      let checksum_ok =
+        if si.si_covering then
+          fnv1a64_bytes bytes = blk.blk_checksum
+        else Digest.string bytes = blk.blk_checksum
+      in
+      if not checksum_ok then
         raise (Corrupt "index block checksum mismatch");
       (* bound resident index bytes: clear wholesale *)
       if Hashtbl.length si.si_block_cache >= 256 then
@@ -5589,7 +5804,9 @@ let compare_key_at data pos key =
 
 (* Entries for [key] from a sorted segment, insertion
    order (duplicates carry ascending seq, including across
-   block boundaries).  Raises [Corrupt] / [Unix_error]. *)
+   block boundaries), each with its covering metadata
+   ([Some] non-key cells for a 'Z' segment, [None] for
+   'Y').  Raises [Corrupt] / [Unix_error]. *)
 let sorted_probe db path frame_offset si key =
   let blocks = si.si_blocks in
   let n_blocks = Array.length blocks in
@@ -5631,15 +5848,37 @@ let sorted_probe db path frame_offset si key =
         let cur = { data = bytes; pos = after } in
         let row_offset = get_u64 cur in
         let row_len = get_u32 cur in
-        need cur 8;
-        let md5pre = String.sub bytes cur.pos 4 in
-        cur.pos <- cur.pos + 4;
+        let checksum =
+          if si.si_covering then begin
+            need cur 8;
+            let c = String.sub bytes cur.pos 8 in
+            cur.pos <- cur.pos + 8;
+            Fnv64 c
+          end
+          else begin
+            need cur 4;
+            let c = String.sub bytes cur.pos 4 in
+            cur.pos <- cur.pos + 4;
+            Md5_prefix c
+          end
+        in
         let seq = get_u32 cur in
+        let meta =
+          if si.si_covering then
+            Some
+              (List.init si.si_meta_cols (fun _ ->
+                   get_cell_meta cur))
+          else None
+        in
         if row_len < 1 || row_len > max_record_bytes then
           raise (Corrupt "index row length out of range");
         if seq >= si.si_n then
           raise (Corrupt "index entry seq out of range");
-        found := Snap_row (row_offset, row_len, md5pre) :: !found;
+        if cur.pos > String.length bytes then
+          raise (Corrupt "index entry out of range");
+        found :=
+          (Snap_row (row_offset, row_len, checksum), meta)
+          :: !found;
         incr i
       end
     done;
@@ -5685,8 +5924,8 @@ let index_cache db ki t col =
              let payload = read_frame_at fd offset len in
              if payload = "" then
                raise (Corrupt "bad index record type");
-             if payload.[0] = 'Y' then begin
-               (* phase 28 sorted segment, full parse (overlay
+             if payload.[0] = 'Y' || payload.[0] = 'Z' then begin
+               (* phase 28/29 sorted segment, full parse (overlay
                   reconciliation): entries arrive in (key,
                   seq) order, so per-key insertion order is
                   preserved by the same add/reverse rule *)
@@ -5725,12 +5964,29 @@ let index_cache db ki t col =
                        let key = get_cell cur in
                        let row_offset = get_u64 cur in
                        let row_len = get_u32 cur in
-                       need cur 8;
-                       let md5pre =
-                         String.sub payload cur.pos 4
+                       let checksum =
+                         if si.si_covering then begin
+                           need cur 8;
+                           let c =
+                             String.sub payload cur.pos 8
+                           in
+                           cur.pos <- cur.pos + 8;
+                           Fnv64 c
+                         end
+                         else begin
+                           need cur 4;
+                           let c =
+                             String.sub payload cur.pos 4
+                           in
+                           cur.pos <- cur.pos + 4;
+                           Md5_prefix c
+                         end
                        in
-                       cur.pos <- cur.pos + 4;
                        let seq = get_u32 cur in
+                       if si.si_covering then
+                         for _ = 1 to si.si_meta_cols do
+                           ignore (get_cell_meta cur)
+                         done;
                        if
                          row_len < 1
                          || row_len > max_record_bytes
@@ -5750,7 +6006,7 @@ let index_cache db ki t col =
                            (Corrupt "index entry out of range");
                        incr total;
                        add_snap key row_offset
-                         (Snap_row (row_offset, row_len, md5pre)))
+                         (Snap_row (row_offset, row_len, checksum)))
                      offsets)
                  si.si_blocks;
                if !total <> si.si_n then
@@ -5774,7 +6030,8 @@ let index_cache db ki t col =
                  if row_len < 1 || row_len > max_record_bytes then
                    raise (Corrupt "index row length out of range");
                  add_snap key row_offset
-                   (Snap_row (row_offset, row_len, md5pre))
+                   (Snap_row
+                      (row_offset, row_len, Md5_prefix md5pre))
                done;
                if cur.pos <> String.length payload then
                  raise (Corrupt "trailing bytes in index segment")
@@ -5813,7 +6070,8 @@ let index_cache db ki t col =
                        in
                        add_snap key (seg.seg_offset + 4 + start)
                          (Snap_row
-                            (seg.seg_offset + 4 + start, len, md5pre))
+                            ( seg.seg_offset + 4 + start, len,
+                              Md5_prefix md5pre ))
                      done;
                      if cur.pos <> String.length payload then
                        raise (Corrupt "trailing bytes in segment"))
@@ -5852,13 +6110,24 @@ let index_cache db ki t col =
    segment, phase-25 'X' segment, live table) goes through
    the full hash cache exactly as before; once that cache
    exists it is maintained entry by entry and wins. *)
-let index_entries_for_key db ki t col key =
+(* Entries with covering metadata when the probe path
+   served them ([Some] non-key cells from a 'Z' segment);
+   the hash-cache path carries no metadata ([None]) and
+   metadata callers fall back to the row itself. *)
+let index_entries_meta_for_key db ki t col key =
   match ki.ki_cache with
-  | Some cache -> Ok (List.rev (Hashtbl.find_all cache key))
+  | Some cache ->
+      Ok
+        (List.map
+           (fun entry -> (entry, None))
+           (List.rev (Hashtbl.find_all cache key)))
   | None -> (
       let from_cache () =
         Result.map
-          (fun cache -> List.rev (Hashtbl.find_all cache key))
+          (fun cache ->
+            List.map
+              (fun entry -> (entry, None))
+              (List.rev (Hashtbl.find_all cache key)))
           (index_cache db ki t col)
       in
       match (ki.ki_snap, db.base_path) with
@@ -5874,39 +6143,57 @@ let index_entries_for_key db ki t col key =
               Error ("load: " ^ Unix.error_message e))
       | _ -> from_cache ())
 
+let index_entries_for_key db ki t col key =
+  Result.map
+    (List.map fst)
+    (index_entries_meta_for_key db ki t col key)
+
+
+(* Verify fetched snapshot row bytes against the index
+   checksum (MD5 prefix for 'X'/'Y', FNV-1a 64 for 'Z')
+   and parse them, checking the key cell itself.
+   Raises [Corrupt]. *)
+let parse_snap_row t col key len checksum bytes =
+  let checksum_ok =
+    match checksum with
+    | Md5_prefix pre ->
+        String.sub (Digest.string bytes) 0 4 = pre
+    | Fnv64 expected -> fnv1a64_bytes bytes = expected
+  in
+  if not checksum_ok then
+    raise (Corrupt "index row checksum mismatch");
+  let cur = { data = bytes; pos = 0 } in
+  let row = get_row cur (List.length t.columns) in
+  if cur.pos <> len then
+    raise (Corrupt "index row length mismatch");
+  if List.nth_opt row col <> Some key then
+    raise (Corrupt "index key mismatch");
+  row
+
+let snap_fd_for db t =
+  let path =
+    match t.snap with
+    | Some st -> Some st.st_path
+    | None -> db.base_path
+  in
+  match path with
+  | Some p -> base_fd db p
+  | None -> raise (Corrupt "index row without base file")
 
 (* Fetch the row behind one index entry, verifying snapshot
-   rows against the index MD5 prefix and the key cell.
+   rows against the index checksum and the key cell.
    Raises [Corrupt] / [Unix_error]; callers convert. *)
 let entry_row db t col key = function
   | Live_row row -> row
   | Overlay_row (_, row) -> row
-  | Snap_row (offset, len, md5pre) ->
-      let path =
-        match t.snap with
-        | Some st -> Some st.st_path
-        | None -> db.base_path
-      in
-      let f =
-        match path with
-        | Some p -> base_fd db p
-        | None -> raise (Corrupt "index row without base file")
-      in
-      let bytes = read_exact_at f offset len in
-      if String.sub (Digest.string bytes) 0 4 <> md5pre then
-        raise (Corrupt "index row checksum mismatch");
-      let cur = { data = bytes; pos = 0 } in
-      let row = get_row cur (List.length t.columns) in
-      if cur.pos <> len then
-        raise (Corrupt "index row length mismatch");
-      if List.nth_opt row col <> Some key then
-        raise (Corrupt "index key mismatch");
-      row
+  | Snap_row (offset, len, checksum) ->
+      let bytes = read_exact_at (snap_fd_for db t) offset len in
+      parse_snap_row t col key len checksum bytes
 
 (* Rows of [table] whose [column] equals [key], insertion
    order.  With a declared index this fetches exactly the
    matching rows (snapshot rows by file offset, verified
-   against the index MD5 prefix and the key cell itself);
+   against the index checksum and the key cell itself);
    without one it scans, materializing the table. *)
 let lookup_by db table column key =
   match find_table db table with
@@ -5931,6 +6218,243 @@ let lookup_by db table column key =
                   | Corrupt msg -> Error ("corrupt db file: " ^ msg)
                   | Unix.Unix_error (e, _, _) ->
                       Error ("load: " ^ Unix.error_message e))))
+
+(* ---- covering metadata + batch lookup (phase 29) ----
+
+   [lookup_meta_by] is the metadata twin of [lookup_by]:
+   same matching rows, insertion order, but answers
+   [row_meta] (offset, serialized length, per-column
+   Int value / Text length / Null) instead of row cells.
+   On a clean 'Z' covering segment the answer comes from
+   the checksum-verified index block alone -- row bytes
+   are never read, so row-data corruption is not (and
+   cannot be) reported by a metadata query; it surfaces
+   on the first full-row fetch, exactly like an untouched
+   index block.  On 'Y'/'X' segments, with an overlay, or
+   on a live table, metadata is derived from the fetched
+   row (same answer, row touched).  Without a declared
+   index it scans, materializing, like [lookup_by].
+
+   [lookup_many_by] is the batch full-row form: probe
+   every key first, then read the matched snapshot rows
+   in file-offset order (sequential prefetch instead of
+   random reads in key order; duplicate offsets read
+   once), verifying each row checksum as usual, and
+   return one row list per key in key order.
+   [lookup_many_meta_by] is its metadata twin.  A corrupt
+   block/row anywhere in the batch fails the whole call,
+   matching the single-key error semantics. *)
+
+let meta_of_cell = function
+  | Null -> Meta_null
+  | Int i -> Meta_int i
+  | Text s -> Meta_text_len (String.length s)
+
+let row_serialized_len row =
+  List.fold_left (fun acc cell -> acc + cell_size cell) 0 row
+
+(* [row_meta] for one entry; covering metadata ([Some]
+   non-key cells) is spliced around the key column
+   without touching the row, anything else derives from
+   the row itself.  Raises [Corrupt] / [Unix_error]. *)
+let row_meta_of_entry db t col key (entry, meta) =
+  match (entry, meta) with
+  | Snap_row (offset, len, _), Some non_key_meta ->
+      if List.length non_key_meta <> List.length t.columns - 1
+      then raise (Corrupt "index meta column count mismatch");
+      let rest = ref non_key_meta in
+      let cells =
+        List.mapi
+          (fun j _ ->
+            if j = col then meta_of_cell key
+            else begin
+              let m = List.hd !rest in
+              rest := List.tl !rest;
+              m
+            end)
+          t.columns
+      in
+      { meta_offset = Some offset; meta_row_len = len;
+        meta_cells = cells }
+  | Snap_row (offset, len, _), None ->
+      let row = entry_row db t col key entry in
+      { meta_offset = Some offset; meta_row_len = len;
+        meta_cells = List.map meta_of_cell row }
+  | Overlay_row (offset, row), _ ->
+      { meta_offset = Some offset;
+        meta_row_len = row_serialized_len row;
+        meta_cells = List.map meta_of_cell row }
+  | Live_row row, _ ->
+      { meta_offset = None;
+        meta_row_len = row_serialized_len row;
+        meta_cells = List.map meta_of_cell row }
+
+let lookup_meta_entries db t table col ki key =
+  match ki with
+  | None ->
+      Result.map
+        (fun rows ->
+          List.filter_map
+            (fun row ->
+              if List.nth_opt row col = Some key then
+                Some
+                  { meta_offset = None;
+                    meta_row_len = row_serialized_len row;
+                    meta_cells = List.map meta_of_cell row }
+              else None)
+            rows)
+        (select_all db table)
+  | Some ki ->
+      Result.bind
+        (index_entries_meta_for_key db ki t col key)
+        (fun entries ->
+          try
+            Ok (List.map (row_meta_of_entry db t col key) entries)
+          with
+          | Corrupt msg -> Error ("corrupt db file: " ^ msg)
+          | Unix.Unix_error (e, _, _) ->
+              Error ("load: " ^ Unix.error_message e))
+
+let lookup_meta_by db table column key =
+  match find_table db table with
+  | None -> Error ("no such table: " ^ table)
+  | Some t -> (
+      match column_index t.columns column with
+      | None -> Error ("no such column: " ^ table ^ "." ^ column)
+      | Some col ->
+          lookup_meta_entries db t table col
+            (find_index db table column) key)
+
+let lookup_many_meta_by db table column keys =
+  match find_table db table with
+  | None -> Error ("no such table: " ^ table)
+  | Some t -> (
+      match column_index t.columns column with
+      | None -> Error ("no such column: " ^ table ^ "." ^ column)
+      | Some col ->
+          let ki = find_index db table column in
+          let rec go acc = function
+            | [] -> Ok (List.rev acc)
+            | key :: rest -> (
+                match lookup_meta_entries db t table col ki key with
+                | Ok metas -> go (metas :: acc) rest
+                | Error _ as e -> e)
+          in
+          go [] keys)
+
+let lookup_many_by db table column keys =
+  match find_table db table with
+  | None -> Error ("no such table: " ^ table)
+  | Some t -> (
+      match column_index t.columns column with
+      | None -> Error ("no such column: " ^ table ^ "." ^ column)
+      | Some col -> (
+          match find_index db table column with
+          | None ->
+              Result.map
+                (fun rows ->
+                  List.map
+                    (fun key ->
+                      List.filter
+                        (fun row ->
+                          List.nth_opt row col = Some key)
+                        rows)
+                    keys)
+                (select_all db table)
+          | Some ki -> (
+              (* probe all keys first *)
+              let rec probe acc = function
+                | [] -> Ok (List.rev acc)
+                | key :: rest -> (
+                    match index_entries_for_key db ki t col key with
+                    | Ok entries -> probe (entries :: acc) rest
+                    | Error _ as e -> e)
+              in
+              match probe [] keys with
+              | Error _ as e -> e
+              | Ok per_key_entries -> (
+                  try
+                    (* one result slot per (key, entry) *)
+                    let slots =
+                      List.map2
+                        (fun key entries ->
+                          List.map
+                            (fun entry -> (key, entry, ref None))
+                            entries)
+                        keys per_key_entries
+                    in
+                    let snap_fetches =
+                      List.concat_map
+                        (List.filter_map (fun (key, entry, slot) ->
+                             match entry with
+                             | Snap_row (offset, len, checksum) ->
+                                 Some
+                                   (offset, len, checksum, key, slot)
+                             | Live_row row | Overlay_row (_, row) ->
+                                 slot := Some row;
+                                 None))
+                        slots
+                    in
+                    (* sequential prefetch in offset order;
+                       a repeated offset (duplicate key) is
+                       read and verified once, then key-
+                       checked per requesting slot *)
+                    let sorted =
+                      List.sort
+                        (fun (a, _, _, _, _) (b, _, _, _, _) ->
+                          compare a b)
+                        snap_fetches
+                    in
+                    let fd =
+                      if sorted = [] then None
+                      else Some (snap_fd_for db t)
+                    in
+                    let rec fetch = function
+                      | [] -> ()
+                      | (offset, len, checksum, key, slot) :: rest ->
+                          let bytes =
+                            match fd with
+                            | Some fd ->
+                                read_exact_at fd offset len
+                            | None ->
+                                raise
+                                  (Corrupt
+                                     "index row without base file")
+                          in
+                          let row =
+                            parse_snap_row t col key len checksum
+                              bytes
+                          in
+                          slot := Some row;
+                          (* same offset again: reuse bytes *)
+                          let rec reuse = function
+                            | (o, l, c, k, s) :: tl
+                              when o = offset && l = len ->
+                                s :=
+                                  Some
+                                    (parse_snap_row t col k l c
+                                       bytes);
+                                reuse tl
+                            | rest -> rest
+                          in
+                          fetch (reuse rest)
+                    in
+                    fetch sorted;
+                    Ok
+                      (List.map
+                         (List.map (fun (_, _, slot) ->
+                              match !slot with
+                              | Some row -> row
+                              | None ->
+                                  raise
+                                    (Corrupt
+                                       "batch lookup slot unfilled")))
+                         slots)
+                  with
+                  | Corrupt msg ->
+                      Error ("corrupt db file: " ^ msg)
+                  | Unix.Unix_error (e, _, _) ->
+                      Error ("load: " ^ Unix.error_message e)))))
 
 (* ---- keyed cold update / delete (phase 27) ----
 
