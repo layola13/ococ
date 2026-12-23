@@ -5066,9 +5066,13 @@ let session_export ctx (request : Http_server.request) params =
           (* transfer.ts sanitize info: title/metadata/location
              directory/revert files redacted (dual-serve v2.5.1,
              par118); Session_cmd.export does the same for CLI. *)
+          (* transfer.ts redact: value.trim() is JS trim, so a
+             value of only JS whitespace (NBSP, VT, U+3000, ...)
+             is kept verbatim; String.trim would redact it, and
+             a U+0085-only value redacts (not JS whitespace).
+             Session_cmd.redact is the shared implementation. *)
           let redact kind value =
-            if String.trim value = "" then value
-            else Printf.sprintf "[redacted:%s:%s]" kind _session_id
+            Session_cmd.redact kind _session_id value
           in
           match raw with
           | Json.Object fields ->
@@ -5122,33 +5126,23 @@ let session_export ctx (request : Http_server.request) params =
                                                             ->
                                                               ( fk,
                                                                 Json.String
-                                                                  (if
-                                                                     String.trim
-                                                                       t
-                                                                     = ""
-                                                                   then t
-                                                                   else
-                                                                     Printf
-                                                                     .sprintf
-                                                                       "[redacted:revert-file:%d]"
-                                                                       index)
-                                                              )
+                                                                  (Session_cmd
+                                                                   .redact
+                                                                     "revert-file"
+                                                                     (string_of_int
+                                                                        index)
+                                                                     t) )
                                                           | ( "patch",
                                                               Json.String t )
                                                             ->
                                                               ( fk,
                                                                 Json.String
-                                                                  (if
-                                                                     String.trim
-                                                                       t
-                                                                     = ""
-                                                                   then t
-                                                                   else
-                                                                     Printf
-                                                                     .sprintf
-                                                                       "[redacted:revert-patch:%d]"
-                                                                       index)
-                                                              )
+                                                                  (Session_cmd
+                                                                   .redact
+                                                                     "revert-patch"
+                                                                     (string_of_int
+                                                                        index)
+                                                                     t) )
                                                           | _ -> (fk, fv))
                                                         ff)
                                                | other -> other)
