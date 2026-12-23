@@ -670,6 +670,21 @@ type db = {
      thresholds [save] checks against the accumulated
      (base + pending) journal; per-db, not persisted *)
   mutable journal_base_frames : int;
+  (* phase 47: actual journal frames past the snapshot
+     (one batch frame per save since phase 36), tracked
+     separately from the op count above, which
+     [journal_stats] has reported since phase 35; the
+     auto-compaction frame threshold compares against
+     real frames, so a batch save of many ops no longer
+     compacts as if it were many frames *)
+  mutable journal_base_real_frames : int;
+  (* phase 47: per-table live-mutation counters, bumped
+     in [journal] for every journaled op; a caller that
+     captured [mutation_stamp] for the tables it read
+     can tell whether any of them changed since, without
+     re-listing rows.  Process-local, not persisted; a
+     reload is a fresh [db] value *)
+  table_mutations : (string, int) Hashtbl.t;
   mutable compact_max_frames : int;
   mutable compact_max_bytes : int;
   mutable base_path : string option;
@@ -776,6 +791,8 @@ let open_db () =
   { tables = []; schema_version = current_schema_version;
     journal = []; journal_bytes = 0;
     journal_overflow = false; journal_base_frames = 0;
+    journal_base_real_frames = 0;
+    table_mutations = Hashtbl.create 16;
     compact_max_frames = default_compact_max_frames;
     compact_max_bytes = default_compact_max_bytes;
     base_path = None; base_len = 0;
@@ -868,7 +885,21 @@ let changes_since db seq =
     in
     Ok (take [] db.changes)
 
+let journal_op_table = function
+  | JCreate (table, _) -> table
+  | JInsert (table, _) -> table
+  | JDelete (table, _) -> table
+  | JReplace (table, _, _) -> table
+  | JCreateIndex (table, _) -> table
+  | JKeyedBatch (table, _, _) -> table
+  | JKeyedDeleteBatch (table, _, _) -> table
+
 let journal db op bytes =
+  let table = journal_op_table op in
+  Hashtbl.replace db.table_mutations table
+    (Option.value (Hashtbl.find_opt db.table_mutations table)
+       ~default:0
+     + 1);
   (match op with
    | JCreate _ -> ()
    | JInsert (table, row) -> record_change db table None (Some row)
@@ -885,6 +916,18 @@ let journal db op bytes =
       db.journal_overflow <- true
     end
   end
+
+(* Phase 47: mutation counters for [tables], in order.
+   Equal stamps on the same [db] value mean none of those
+   tables journaled a live mutation in between (every
+   live row mutation funnels through [journal] above;
+   load/replay/migration build a fresh [db]). *)
+let mutation_stamp db tables =
+  List.map
+    (fun table ->
+      Option.value (Hashtbl.find_opt db.table_mutations table)
+        ~default:0)
+    tables
 
 let column_index columns name =
   let rec go i = function
@@ -964,6 +1007,37 @@ let keyed_list db table column key of_cells scan =
   | Some (Ok rows) -> List.filter_map of_cells rows
   | Some (Error _) -> []
   | None -> scan ()
+
+(* Phase 47: scan fallback for list-by-key on a live
+   table: walk the live rows and parse only rows whose
+   key cell already matches, instead of parsing every
+   row of the table into a record and filtering after
+   (multi-session save/list paid that per session).
+   Same rows, same insertion order, same malformed-row
+   skipping as the parse-all scan it replaces. *)
+let scan_list_by db table column value of_cells =
+  match find_table db table with
+  | None -> []
+  | Some t -> (
+      match (column_index t.columns column, materialize t) with
+      | Some col, Ok () ->
+          let rec go acc = function
+            | [] -> acc
+            | cells :: rest ->
+                let acc =
+                  match List.nth_opt cells col with
+                  | Some (Text v) when v = value -> (
+                      match of_cells cells with
+                      | Some row -> row :: acc
+                      | None -> acc)
+                  | _ -> acc
+                in
+                go acc rest
+          in
+          (* t.rows is newest-first; acc ends in
+             insertion order *)
+          go [] t.rows
+      | _ -> [])
 
 (* Drop persisted/in-memory index state for [table] after a
    delete/update: snapshot entries would point at stale rows.
@@ -1394,6 +1468,25 @@ let insert db name cells =
                  t.snap_stale <- true);
             t.row_count <- t.row_count + 1;
             index_note_insert db t cells;
+            (* phase 47: keep a built session_message index
+               current on insert (upsert-added rows arrive
+               here); before, a pure-added batch left it
+               stale and [session_message_get] missed the
+               new row until an unrelated invalidation *)
+            (if name = "session_message" then
+               match (db.sm_index, cells) with
+               | Some (by_id, max_seq),
+                 [ Text id; Text session_id; Text _; Int seq;
+                   Int _; Int _; Text _ ] ->
+                   Hashtbl.replace by_id id cells;
+                   let seq = Int64.to_int seq in
+                   if
+                     seq
+                     > Option.value
+                         (Hashtbl.find_opt max_seq session_id)
+                         ~default:(-1)
+                   then Hashtbl.replace max_seq session_id seq
+               | _ -> ());
             journal db (JInsert (name, cells)) (cells_bytes cells + 32);
             Ok ()
 
@@ -1953,7 +2046,9 @@ let session_message_list db session_id ?(desc = false) ?limit ?type_ () =
   let rows =
     keyed_list db session_message_table "session_id" (Text session_id)
       session_message_row_of_cells
-      (fun () -> session_message_all db)
+      (fun () ->
+        scan_list_by db session_message_table "session_id"
+          session_id session_message_row_of_cells)
     |> List.filter (fun r ->
            r.sm_session_id = session_id
            && (match type_ with None -> true | Some t -> r.sm_type = t))
@@ -3831,7 +3926,9 @@ let session_asset_get db id =
 
 let session_asset_list_session db session_id =
   keyed_list db session_asset_table "session_id" (Text session_id) session_asset_row_of_cells
-    (fun () -> session_asset_all db)
+    (fun () ->
+      scan_list_by db session_asset_table "session_id" session_id
+        session_asset_row_of_cells)
   |> List.filter (fun r -> r.sa_session_id = session_id)
   |> List.sort (fun a b ->
          match Int64.compare a.sa_seq b.sa_seq with
@@ -4445,7 +4542,9 @@ let blob_ref_v2_all db =
 
 let blob_ref_v2_list_session db session_id =
   keyed_list db blob_ref_v2_table "session_id" (Text session_id) blob_ref_v2_row_of_cells
-    (fun () -> blob_ref_v2_all db)
+    (fun () ->
+      scan_list_by db blob_ref_v2_table "session_id" session_id
+        blob_ref_v2_row_of_cells)
   |> List.filter (fun r -> r.br2_session_id = session_id)
   |> List.sort (fun a b ->
          match Int64.compare a.br2_seq b.br2_seq with
@@ -4767,14 +4866,18 @@ let session_part_get db message_id ordinal =
 (* decode order: ordinal ASC for one message *)
 let session_part_list_message db message_id =
   keyed_list db session_part_table "message_id" (Text message_id) session_part_row_of_cells
-    (fun () -> session_part_all db)
+    (fun () ->
+      scan_list_by db session_part_table "message_id" message_id
+        session_part_row_of_cells)
   |> List.filter (fun r -> r.sp_message_id = message_id)
   |> List.sort (fun a b -> compare a.sp_ordinal b.sp_ordinal)
 
 (* index order (session_id, message_id, ordinal) *)
 let session_part_list_session db session_id =
   keyed_list db session_part_table "session_id" (Text session_id) session_part_row_of_cells
-    (fun () -> session_part_all db)
+    (fun () ->
+      scan_list_by db session_part_table "session_id" session_id
+        session_part_row_of_cells)
   |> List.filter (fun r -> r.sp_session_id = session_id)
   |> List.sort (fun a b ->
          match String.compare a.sp_message_id b.sp_message_id with
@@ -6951,7 +7054,9 @@ let deserialize_v2 data path =
         end
         else begin
           db.journal_base_frames <-
-            db.journal_base_frames + apply_op db payload
+            db.journal_base_frames + apply_op db payload;
+          db.journal_base_real_frames <-
+            db.journal_base_real_frames + 1
         end;
         pos := !pos + 4 + n + 16
       end
@@ -7287,6 +7392,8 @@ let deserialize_v34 format fd path file_size =
         in
         db.journal_base_frames <-
           db.journal_base_frames + apply_op db payload;
+        db.journal_base_real_frames <-
+          db.journal_base_real_frames + 1;
         pos := !pos + 4 + len + trailer
       end
     end
@@ -11122,8 +11229,67 @@ let keyed_apply db t col prepared =
       (List.filter (fun kp -> kp.kp_new = None) prepared)
   in
   t.row_count <- t.row_count - deleted;
-  if t.name = "session_message" && prepared <> [] then
-    db.sm_index <- None;
+  (* phase 47: maintain a built session_message index
+     through keyed updates/deletes instead of dropping
+     it (every save_session write used to force the next
+     foreign-id probe to rebuild it by scanning every
+     message row).  Shapes the maintenance cannot prove
+     (malformed rows, id/session moves, deleting or
+     lowering the session max seq, duplicate-id rows)
+     still drop it, exactly as before. *)
+  (if t.name = "session_message" && prepared <> [] then
+     match db.sm_index with
+     | None -> ()
+     | Some (by_id, max_seq) ->
+         let stale = ref false in
+         List.iter
+           (fun kp ->
+             match session_message_row_of_cells kp.kp_old with
+             | None -> stale := true
+             | Some old -> (
+                 match kp.kp_new with
+                 | None ->
+                     if
+                       Hashtbl.find_opt by_id old.sm_id
+                       = Some kp.kp_old
+                     then Hashtbl.remove by_id old.sm_id
+                     else stale := true;
+                     if
+                       Hashtbl.find_opt max_seq old.sm_session_id
+                       = Some old.sm_seq
+                     then stale := true
+                 | Some new_cells -> (
+                     match
+                       session_message_row_of_cells new_cells
+                     with
+                     | None -> stale := true
+                     | Some nw ->
+                         if
+                           nw.sm_id <> old.sm_id
+                           || nw.sm_session_id
+                              <> old.sm_session_id
+                         then stale := true
+                         else begin
+                           Hashtbl.replace by_id nw.sm_id
+                             new_cells;
+                           if
+                             nw.sm_seq < old.sm_seq
+                             && Hashtbl.find_opt max_seq
+                                  old.sm_session_id
+                                = Some old.sm_seq
+                           then stale := true
+                           else if
+                             nw.sm_seq
+                             > Option.value
+                                 (Hashtbl.find_opt max_seq
+                                    nw.sm_session_id)
+                                 ~default:(-1)
+                           then
+                             Hashtbl.replace max_seq
+                               nw.sm_session_id nw.sm_seq
+                         end)))
+           prepared;
+         if !stale then db.sm_index <- None);
   keyed_maintain_caches db t prepared
 
 (* Shared core: [entries] is (key, Some f) for updates,
@@ -12952,6 +13118,7 @@ let save_snapshot db path =
     (try Unix.chmod path 0o600 with Unix.Unix_error _ -> ());
     clear_journal db;
     db.journal_base_frames <- 0;
+    db.journal_base_real_frames <- 0;
     (* the file was replaced: the cached read fd and the
        snapshot mapping describe the old inode *)
     (match db.snap_fd with
@@ -13027,16 +13194,18 @@ let save_append db path =
      thresholds raised past the bound, since the default
      byte threshold compacts long before; that fallback
      keeps the pre-phase-36 frame-granular semantics. *)
-  let frames =
+  let frames, frame_count =
     match List.rev db.journal with
-    | [] -> ""
-    | [ op ] -> frame (op_payload op)
+    | [] -> ("", 0)
+    | [ op ] -> (frame (op_payload op), 1)
     | ops ->
         let payload = batch_payload ops in
-        if String.length payload <= max_record_bytes then frame payload
+        if String.length payload <= max_record_bytes then
+          (frame payload, 1)
         else
-          ops |> List.map (fun op -> frame (op_payload op))
-          |> String.concat ""
+          ( ops |> List.map (fun op -> frame (op_payload op))
+            |> String.concat "",
+            List.length ops )
   in
   try
     let fd = Unix.openfile path [ Unix.O_WRONLY ] 0o600 in
@@ -13049,6 +13218,8 @@ let save_append db path =
         Unix.fsync fd);
     db.journal_base_frames <-
       db.journal_base_frames + List.length db.journal;
+    db.journal_base_real_frames <-
+      db.journal_base_real_frames + frame_count;
     clear_journal db;
     db.base_len <- db.base_len + String.length frames;
     db.base_torn <- false;
@@ -13137,7 +13308,21 @@ let save db path =
            ^ "; original file left untouched")
   end
   else begin
-    let total_frames, total_bytes = journal_stats db in
+    let _total_ops, total_bytes = journal_stats db in
+    (* phase 47: the frame threshold counts real journal
+       frames (one batch frame per save), not ops; the
+       pending journal is one frame unless it is so large
+       that [save_append] would fall back to per-op frames *)
+    let pending_frames =
+      match db.journal with
+      | [] -> 0
+      | _ when db.journal_bytes > max_record_bytes ->
+          List.length db.journal
+      | _ -> 1
+    in
+    let total_frames =
+      db.journal_base_real_frames + pending_frames
+    in
     let over_threshold =
       total_frames >= db.compact_max_frames
       || total_bytes >= db.compact_max_bytes

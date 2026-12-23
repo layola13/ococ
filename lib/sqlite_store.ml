@@ -156,6 +156,22 @@ type t = {
      sessions (0.1.57). *)
   saved_messages :
     (string, (string, Message.t * int) Hashtbl.t) Hashtbl.t;
+  (* Phase 47: per-session duck save stamp -- the duck
+     value and per-table mutation stamp at the last
+     successful save/load of this session, plus the
+     physical [messages_rev] list and its length then.
+     A later save whose history only prepends to that
+     exact list, with the stamp unchanged, classifies
+     just the prepended segment instead of re-listing
+     and re-comparing the whole session (31ms of pure
+     CPU per unchanged save at 10000 messages before).
+     Any relevant duck write, reload, truncation or
+     middle edit misses the stamp/shape check and takes
+     the full classification path. *)
+  saved_duck_stamp :
+    ( string,
+      Duck_db.db * int list * Message.t list * int )
+    Hashtbl.t;
   (* Per-store identity for the duck backend's [:memory:] state
      (duck-db phase 6; Duck_backend is path-based to avoid a
      module cycle with this file). *)
@@ -1062,6 +1078,7 @@ let open_store ?(sqlite3 = "sqlite3") ?(schema = true) path =
       lazy_pending = false;
       mutex = Mutex.create ();
       saved_messages = Hashtbl.create 16;
+      saved_duck_stamp = Hashtbl.create 16;
       duck_token = ref ();
     }
   in
@@ -2900,6 +2917,11 @@ let duck_asset_prepare_batch (store : t) session_id messages =
         drafts)
     with_drafts;
   let preserved_by_id =
+    (* phase 47: no mention drafts -> no preserved rows
+       can match; skip the whole-table asset scan that
+       every append with a write used to pay *)
+    if Hashtbl.length wanted = 0 then Hashtbl.create 1
+    else
     duck_with store (fun state ->
         let tbl = Hashtbl.create 64 in
         if state.broken = None then
@@ -4344,6 +4366,763 @@ type duck_save_class =
   | Dsc_seq_only of Duck_db.session_message_row
   | Dsc_write of duck_save_prepared * bool (* added? *)
 
+(* Phase 47: tables whose mutation invalidates a
+   save_session classification snapshot / stamp. *)
+let duck_save_stamp_tables =
+  [ "session_message"; "session_part"; "session_asset";
+    "blob_ref_v2"; "blob_v2" ]
+
+let duck_stamp_of_state state =
+  (state.Duck_backend.duck,
+   Duck_db.mutation_stamp state.Duck_backend.duck
+     duck_save_stamp_tables)
+
+(* Shared sync mutation for save_session (phase 44,
+   extracted phase 47 so the prepend fast path and the
+   full classification path apply identical writes):
+   epoch recheck, part bound/foreign pre-check, one
+   keyed batch for message rows, touched part/asset/ref
+   rebuilds, seq-only stamps, one persist.  [`Done]
+   carries the post-mutation stamp for the next save. *)
+let duck_save_apply store session_id stamp part_total
+    deleted writes seq_only =
+  let seq_by_id = Hashtbl.create 16 in
+  List.iter
+    (fun (r : Duck_db.session_message_row) ->
+      Hashtbl.replace seq_by_id r.sm_id r.sm_seq)
+    seq_only;
+  let outcome =
+    duck_with store (fun state ->
+        if state.broken <> None then
+          Error (Invalid "duck backend broken")
+        else
+          let duck = state.duck in
+          (* phase 47: concurrent-change recheck by
+             mutation stamp instead of re-listing and
+             structurally comparing every message/asset/ref
+             row of the session; any journaled write to a
+             relevant table (or a reload, a fresh duck
+             value) since classification falls back *)
+          if
+            state.duck != fst stamp
+            || Duck_db.mutation_stamp duck duck_save_stamp_tables
+               <> snd stamp
+          then Ok `Fallback
+          else
+            (* part bound + foreign part rows, before
+               any mutation *)
+            let part_delta = ref 0 in
+            let foreign_parts = ref false in
+            List.iter
+              (fun id ->
+                let rows =
+                  Duck_db.session_part_list_message duck id
+                in
+                part_delta := !part_delta - List.length rows)
+              deleted;
+            List.iter
+              (fun (p, added) ->
+                let rows =
+                  Duck_db.session_part_list_message duck
+                    p.dsp_row.sm_id
+                in
+                if
+                  List.exists
+                    (fun (r : Duck_db.session_part_row) ->
+                      r.sp_session_id <> session_id)
+                    rows
+                then foreign_parts := true;
+                part_delta :=
+                  !part_delta
+                  - (if added then 0 else List.length rows)
+                  + List.length p.dsp_part_rows)
+              writes;
+            if !foreign_parts then
+              Error
+                (Invalid
+                   "session_part rows exist for another session")
+            else if part_total + !part_delta > Duck_db.max_rows
+            then
+              Error (Invalid "session_part over duck row bound")
+            else
+              (* 1. message rows: one keyed batch for
+                 changed/added/seq-only *)
+              let candidates =
+                List.map
+                  (fun (p, _) ->
+                    Duck_db.session_message_cells p.dsp_row)
+                  writes
+                @ List.map Duck_db.session_message_cells seq_only
+              in
+              let step1 =
+                match candidates with
+                | [] -> Ok `Applied
+                | _ -> (
+                    match
+                      Duck_db.upsert_changed_rows duck
+                        "session_message" "id" candidates
+                    with
+                    | Ok _ -> Ok `Applied
+                    | Error _ -> Ok `Fallback_marker)
+              in
+              match step1 with
+              | Error _ as e -> e
+              | Ok `Fallback_marker -> Ok `Fallback
+              | Ok `Applied -> (
+                  (* 2. deleted + changed indexes, parts,
+                     refs, assets for touched messages *)
+                  let apply_touched () =
+                    let rec go = function
+                      | [] -> Ok ()
+                      | id :: rest ->
+                          ignore
+                            (Duck_db.session_asset_delete_message
+                               duck id);
+                          duck_release_refs duck
+                            (fun (r : Duck_db.blob_ref_v2_row) ->
+                              r.br2_message_id = id);
+                          ignore
+                            (Duck_db.session_message_delete duck
+                               id);
+                          go rest
+                    in
+                    match (go deleted : (unit, string) result) with
+                    | Error _ as e -> e
+                    | Ok () ->
+                        List.fold_left
+                          (fun acc (p, added) ->
+                            Result.bind acc (fun () ->
+                                if not added then begin
+                                  ignore
+                                    (Duck_db
+                                     .session_asset_delete_message
+                                       duck p.dsp_row.sm_id);
+                                  duck_release_refs duck
+                                    (fun
+                                      (r :
+                                        Duck_db.blob_ref_v2_row) ->
+                                      r.br2_message_id
+                                      = p.dsp_row.sm_id)
+                                end;
+                                Result.bind
+                                  (if added then
+                                     duck_insert_parts duck
+                                       p.dsp_part_rows
+                                   else
+                                     Duck_db
+                                     .session_part_replace_message
+                                       duck
+                                       ~message_id:p.dsp_row.sm_id
+                                       p.dsp_part_rows)
+                                  (fun () ->
+                                    Result.bind
+                                      (duck_blob_refs store duck
+                                         session_id p.dsp_seq
+                                         p.dsp_stored p.dsp_blobs)
+                                      (fun () ->
+                                        List.fold_left
+                                          (fun acc row ->
+                                            Result.bind acc
+                                              (fun () ->
+                                                Duck_db
+                                                .session_asset_put
+                                                  duck row))
+                                          (Ok ())
+                                          (duck_asset_rows duck
+                                             session_id p.dsp_seq
+                                             p.dsp_stored
+                                             (Option.get
+                                                p.dsp_asset_prepared))))))
+                          (Ok ()) writes
+                  in
+                  match apply_touched () with
+                  | Error msg -> Error (Invalid msg)
+                  | Ok () -> (
+                      (* 3. seq-only asset/ref seq stamps *)
+                      let asset_candidates =
+                        List.filter_map
+                          (fun (a : Duck_db.session_asset_row) ->
+                            match
+                              Hashtbl.find_opt seq_by_id
+                                a.sa_message_id
+                            with
+                            | Some seq
+                              when a.sa_seq
+                                   <> Int64.of_int seq ->
+                                Some
+                                  (Duck_db.session_asset_cells
+                                     { a with
+                                       sa_seq = Int64.of_int seq })
+                            | _ -> None)
+                          (if seq_only = [] then []
+                                     else
+                                       Duck_db.session_asset_list_session
+                                         duck session_id)
+                      in
+                      let step3 =
+                        match asset_candidates with
+                        | [] -> Ok ()
+                        | _ ->
+                            Result.map ignore
+                              (Duck_db.upsert_changed_rows duck
+                                 "session_asset" "id"
+                                 asset_candidates)
+                      in
+                      match step3 with
+                      | Error msg -> Error (Invalid msg)
+                      | Ok () ->
+                          List.iter
+                            (fun (r : Duck_db.blob_ref_v2_row) ->
+                              match
+                                Hashtbl.find_opt seq_by_id
+                                  r.br2_message_id
+                              with
+                              | Some seq
+                                when r.br2_seq
+                                     <> Int64.of_int seq ->
+                                  ignore
+                                    (Duck_db.blob_ref_v2_put duck
+                                       { r with
+                                         br2_seq =
+                                           Int64.of_int seq })
+                              | _ -> ())
+                            (if seq_only = [] then []
+                                     else
+                                       Duck_db.blob_ref_v2_list_session
+                                         duck session_id);
+                          (* Phase 46: unconditional --
+                             [Duck_db.save] no-ops on an
+                             empty journal, and a
+                             session-row-only change
+                             (title/tokens) must flush
+                             here, in the same fsync as
+                             any message batch. *)
+                          Duck_backend.persist
+                            "session_message" state;
+                          Ok
+                                      (`Done
+                                         ( state.duck,
+                                           Duck_db.mutation_stamp duck
+                                             duck_save_stamp_tables )))))
+    in
+    outcome
+
+(* Phase 47 prepend fast path candidate: the recorded
+   stamp still matches and the current [messages_rev]
+   only prepends new messages to the exact list last
+   saved/loaded.  Returns the cache, the prepended
+   segment in chronological (seq, message) order, and
+   the saved length.  Anything else (reload, relevant
+   write since, truncation, middle edit, cache drift)
+   is [None] and the full classification runs. *)
+let duck_fast_candidate store (session : Session.t) =
+  let session_id = session.Session.id in
+  match
+    ( Hashtbl.find_opt store.saved_duck_stamp session_id,
+      Hashtbl.find_opt store.saved_messages session_id )
+  with
+  | Some (db0, stamp0, saved_rev, saved_len), Some cache
+    when Hashtbl.length cache = saved_len ->
+      let rec walk acc = function
+        | rev when rev == saved_rev -> Some acc
+        | [] -> None
+        | message :: rest -> walk (message :: acc) rest
+      in
+      (match walk [] session.Session.messages_rev with
+       | None -> None
+       | Some segment_rev ->
+           (* segment_rev is chronological: walk consed
+              newest-first prepends onto acc *)
+           let segment =
+             List.mapi
+               (fun i message -> (saved_len + i, message))
+               segment_rev
+           in
+           let stamp_ok =
+             duck_with store (fun state ->
+                 state.broken = None && state.duck == db0
+                 && Duck_db.mutation_stamp state.duck
+                      duck_save_stamp_tables
+                    = stamp0)
+           in
+           if stamp_ok then Some (cache, segment, saved_len)
+           else None)
+  | _ -> None
+
+(* Phase 47 fast attempt, after put_session has journaled
+   the session row (phase 46 merge preserved): classify
+   only the prepended segment.  [None] means fall through
+   to the full classification (an existing row for a
+   segment id, or a concurrent change the apply recheck
+   caught); [Some] is the save result. *)
+let save_session_duck_fast store (session : Session.t) rev0
+    (cache, segment, saved_len) =
+  let session_id = session.Session.id in
+  let seen = Hashtbl.create 16 in
+  let duplicate =
+    List.exists
+      (fun (_, message) ->
+        let id = Message.id message in
+        if Hashtbl.mem cache id || Hashtbl.mem seen id then true
+        else begin
+          Hashtbl.replace seen id ();
+          false
+        end)
+      segment
+  in
+  if duplicate then
+    Some (Error (Invalid "session_message id exists in history"))
+  else
+    let probe =
+      duck_with store (fun state ->
+          if state.broken <> None then
+            Error (Invalid "duck backend broken")
+          else
+            let duck = state.duck in
+            if
+              List.exists
+                (fun (_, message) ->
+                  Duck_db.session_message_get duck
+                    (Message.id message)
+                  <> None)
+                segment
+            then Ok None
+            else
+              Ok
+                (Some
+                   ( Duck_db.table_row_count duck
+                       "session_message",
+                     Duck_db.session_part_count duck,
+                     duck_stamp_of_state state )))
+    in
+    match probe with
+    | Error _ as e -> Some e
+    | Ok None -> None
+    | Ok (Some (msg_total, part_total, stamp)) -> (
+        let encode seq message =
+          match externalize_for_store store message with
+          | Error _ as e -> e
+          | Ok (stored, blobs) ->
+              let data, parts = message_data_sql stored in
+              let created = Message.time_created stored in
+              Ok
+                { dsp_seq = seq;
+                  dsp_stored = stored;
+                  dsp_blobs = blobs;
+                  dsp_row =
+                    { Duck_db.sm_id = Message.id stored;
+                      sm_session_id = session_id;
+                      sm_type = Message.type_name stored;
+                      sm_seq = seq;
+                      sm_created = created;
+                      sm_updated = created;
+                      sm_data = data };
+                  dsp_part_rows =
+                    duck_part_rows session_id stored parts
+                      ~created ~updated:created;
+                  dsp_asset_prepared = None }
+        in
+        let rec encode_all acc = function
+          | [] -> Ok (List.rev acc)
+          | (seq, message) :: rest -> (
+              match encode seq message with
+              | Error _ as e -> e
+              | Ok prepared ->
+                  encode_all ((prepared, true) :: acc) rest)
+        in
+        match encode_all [] segment with
+        | Error _ as e -> Some e
+        | Ok pending ->
+            let batch =
+              duck_asset_prepare_batch store session_id
+                (List.map (fun (p, _) -> p.dsp_stored) pending)
+            in
+            let writes =
+              List.map2
+                (fun (p, added) prepared ->
+                  ( { p with
+                      dsp_asset_prepared = Some prepared },
+                    added ))
+                pending batch
+            in
+            if
+              List.exists
+                (fun (p, _) ->
+                  String.length p.dsp_row.sm_data
+                  > Duck_db.max_cell_bytes
+                  || String.length p.dsp_row.sm_id
+                     > Duck_db.max_cell_bytes
+                  || String.length p.dsp_row.sm_type
+                     > Duck_db.max_cell_bytes)
+                writes
+            then
+              Some
+                (Error
+                   (Invalid
+                      "session_message data over duck cell bound"))
+            else if
+              List.exists
+                (fun (p, _) ->
+                  not (duck_parts_valid p.dsp_part_rows))
+                writes
+            then
+              Some
+                (Error
+                   (Invalid
+                      "session_part data over duck cell bound"))
+            else if
+              msg_total + List.length writes > Duck_db.max_rows
+            then
+              Some
+                (Error
+                   (Invalid "session_message over duck row bound"))
+            else
+              match
+                duck_save_apply store session_id stamp part_total
+                  [] writes []
+              with
+              | Error _ as e -> Some e
+              | Ok `Fallback -> None
+              | Ok (`Done stamp_after) ->
+                  List.iter
+                    (fun (seq, message) ->
+                      Hashtbl.replace cache (Message.id message)
+                        (message, seq))
+                    segment;
+                  Hashtbl.replace store.saved_duck_stamp
+                    session_id
+                    ( fst stamp_after, snd stamp_after, rev0,
+                      saved_len + List.length segment );
+                  Some (Ok session))
+
+
+(* Full classification save (phase 44 sync), used when the
+   phase 47 prepend stamp does not apply.  Caller already
+   journaled the session row (phase 46). *)
+let save_session_duck_slow store (session : Session.t) rev0 =
+  let session_id = session.Session.id in
+  let history = Session.history session in
+  let indexed = List.mapi (fun seq message -> (seq, message)) history in
+  let ids = List.map (fun (_, m) -> Message.id m) indexed in
+  if
+    List.length (List.sort_uniq String.compare ids) <> List.length ids
+  then Error (Invalid "session_message id exists in history")
+  else
+    let cache =
+      match Hashtbl.find_opt store.saved_messages session_id with
+      | Some cache -> cache
+      | None -> Hashtbl.create 64
+    in
+    (* snapshot of this session's rows under the lock *)
+    let snapshot =
+      duck_with store (fun state ->
+          if state.broken <> None then
+            Error (Invalid "duck backend broken")
+          else
+            let duck = state.duck in
+            Ok
+              ( Duck_db.session_message_list duck session_id (),
+                Duck_db.table_row_count duck "session_message",
+                Duck_db.session_part_count duck,
+                duck_stamp_of_state state,
+                (* candidate ids owned by another session:
+                   the keyed batch would overwrite that row,
+                   the legacy rewrite would duplicate it;
+                   keep legacy semantics for that shape *)
+                List.exists
+                  (fun id ->
+                    match Duck_db.session_message_get duck id with
+                    | Some r -> r.Duck_db.sm_session_id <> session_id
+                    | None -> false)
+                  ids ))
+    in
+    let* (existing_msgs, msg_total, part_total, stamp, foreign_id) =
+      snapshot
+    in
+    if foreign_id then begin
+      Hashtbl.remove store.saved_duck_stamp session_id;
+      save_session_duck_full store session
+    end
+    else
+      let existing_by_id = Hashtbl.create 64 in
+      List.iter
+        (fun (r : Duck_db.session_message_row) ->
+          Hashtbl.replace existing_by_id r.sm_id r)
+        existing_msgs;
+      let present = Hashtbl.create 64 in
+      List.iter (fun id -> Hashtbl.replace present id ()) ids;
+      let deleted =
+        List.filter_map
+          (fun (r : Duck_db.session_message_row) ->
+            if Hashtbl.mem present r.sm_id then None else Some r.sm_id)
+          existing_msgs
+      in
+      (* encode one message as candidate row + part rows;
+         asset preparation is deferred until the message is
+         known to be written *)
+      let encode seq message =
+        match externalize_for_store store message with
+        | Error _ as e -> e
+        | Ok (stored, blobs) ->
+            let data, parts = message_data_sql stored in
+            let created = Message.time_created stored in
+            Ok
+              ( stored,
+                blobs,
+                { Duck_db.sm_id = Message.id stored;
+                  sm_session_id = session_id;
+                  sm_type = Message.type_name stored;
+                  sm_seq = seq;
+                  sm_created = created;
+                  sm_updated = created;
+                  sm_data = data },
+                duck_part_rows session_id stored parts ~created
+                  ~updated:created )
+      in
+      (* part rows of cache-miss candidates, fetched in one
+         locked pass for the equality check *)
+      let classify () =
+        let rec go acc = function
+          | [] -> Ok (List.rev acc)
+          | (seq, message) :: rest -> (
+              let id = Message.id message in
+              let existing = Hashtbl.find_opt existing_by_id id in
+              let cache_hit =
+                match Hashtbl.find_opt cache id with
+                | Some (saved, _) -> saved == message
+                | None -> false
+              in
+              match (cache_hit, existing) with
+              | true, Some row when row.Duck_db.sm_seq = seq ->
+                  go ((seq, message, Dsc_unchanged) :: acc) rest
+              | true, Some row ->
+                  go
+                    (( seq,
+                       message,
+                       Dsc_seq_only { row with sm_seq = seq } )
+                    :: acc)
+                    rest
+              | _ -> (
+                  match encode seq message with
+                  | Error _ as e -> e
+                  | Ok (stored, blobs, row, part_rows) -> (
+                      match existing with
+                      | None ->
+                          go
+                            (( seq,
+                               message,
+                               Dsc_write
+                                 ( { dsp_seq = seq;
+                                     dsp_stored = stored;
+                                     dsp_blobs = blobs;
+                                     dsp_row = row;
+                                     dsp_part_rows = part_rows;
+                                     dsp_asset_prepared = None },
+                                   true ) )
+                            :: acc)
+                            rest
+                      | Some old
+                        when old.sm_type = row.sm_type
+                             && old.sm_created = row.sm_created
+                             && old.sm_data = row.sm_data ->
+                          (* row already matches (sm_updated is
+                             not compared: an unchanged row
+                             keeps its stamp, like the sqlite
+                             incremental save); part rows must
+                             match too, checked below *)
+                          go
+                            (( seq,
+                               message,
+                               Dsc_write
+                                 ( { dsp_seq = seq;
+                                     dsp_stored = stored;
+                                     dsp_blobs = blobs;
+                                     dsp_row = row;
+                                     dsp_part_rows = part_rows;
+                                     dsp_asset_prepared = None },
+                                   false ) )
+                            :: acc)
+                            rest
+                      | Some _ ->
+                          go
+                            (( seq,
+                               message,
+                               Dsc_write
+                                 ( { dsp_seq = seq;
+                                     dsp_stored = stored;
+                                     dsp_blobs = blobs;
+                                     dsp_row = row;
+                                     dsp_part_rows = part_rows;
+                                     dsp_asset_prepared = None },
+                                   false ) )
+                            :: acc)
+                            rest)))
+        in
+        go [] indexed
+      in
+      let* classified = classify () in
+      (* Downgrade cache-miss writes whose row and part rows
+         already match to unchanged / seq-only.  The row
+         comparison above already ran for the seq/data
+         shape; here the part rows decide.  A write whose
+         row differs stays a write without fetching parts. *)
+      let downgrade_candidates =
+        List.filter_map
+          (function
+            | seq, message, Dsc_write (p, false) -> (
+                match Hashtbl.find_opt existing_by_id (Message.id message) with
+                | Some old
+                  when old.sm_type = p.dsp_row.sm_type
+                       && old.sm_created = p.dsp_row.sm_created
+                       && old.sm_data = p.dsp_row.sm_data ->
+                    Some (seq, message, p, old)
+                | _ -> None)
+            | _ -> None)
+          classified
+      in
+      let parts_by_id =
+        match downgrade_candidates with
+        | [] -> Hashtbl.create 1
+        | _ ->
+            duck_with store (fun state ->
+                let tbl = Hashtbl.create 64 in
+                if state.broken = None then
+                  List.iter
+                    (fun (_, message, _, _) ->
+                      Hashtbl.replace tbl (Message.id message)
+                        (Duck_db.session_part_list_message state.duck
+                           (Message.id message)))
+                    downgrade_candidates;
+                tbl)
+      in
+      let downgrade_by_id = Hashtbl.create 64 in
+      List.iter
+        (fun (_, message, _, old) ->
+          Hashtbl.replace downgrade_by_id (Message.id message) old)
+        downgrade_candidates;
+      let classified =
+        List.map
+          (function
+            | seq, message, Dsc_write (p, false) as item -> (
+                match
+                  Hashtbl.find_opt downgrade_by_id (Message.id message)
+                with
+                | None -> item
+                | Some old ->
+                    let existing_parts =
+                      Option.value
+                        (Hashtbl.find_opt parts_by_id (Message.id message))
+                        ~default:[]
+                    in
+                    let parts_match =
+                      List.length existing_parts
+                      = List.length p.dsp_part_rows
+                      && List.for_all2
+                           (fun (a : Duck_db.session_part_row)
+                                (b : Duck_db.session_part_row) ->
+                             a.sp_session_id = b.sp_session_id
+                             && a.sp_ordinal = b.sp_ordinal
+                             && a.sp_type = b.sp_type
+                             && a.sp_call_id = b.sp_call_id
+                             && a.sp_created = b.sp_created
+                             && a.sp_data = b.sp_data)
+                           existing_parts p.dsp_part_rows
+                    in
+                    if not parts_match then item
+                    else if old.sm_seq = seq then
+                      (seq, message, Dsc_unchanged)
+                    else
+                      (seq, message, Dsc_seq_only { old with sm_seq = seq }))
+            | item -> item)
+          classified
+      in
+      let writes =
+        let pending =
+          List.filter_map
+            (function
+              | _, _, Dsc_write (p, added) -> Some (p, added)
+              | _ -> None)
+            classified
+        in
+        let batch =
+          duck_asset_prepare_batch store session_id
+            (List.map (fun (p, _) -> p.dsp_stored) pending)
+        in
+        List.map2
+          (fun (p, added) prepared ->
+            ({ p with dsp_asset_prepared = Some prepared }, added))
+          pending batch
+      in
+      let seq_only =
+        List.filter_map
+          (function
+            | _, _, Dsc_seq_only row -> Some row | _ -> None)
+          classified
+      in
+      (* bounds pre-validation for prepared writes, same
+         errors as the legacy path *)
+      let cell_error =
+        List.exists
+          (fun (p, _) ->
+            String.length p.dsp_row.sm_data > Duck_db.max_cell_bytes
+            || String.length p.dsp_row.sm_id > Duck_db.max_cell_bytes
+            || String.length p.dsp_row.sm_type > Duck_db.max_cell_bytes)
+          writes
+      in
+      let parts_error =
+        List.exists
+          (fun (p, _) -> not (duck_parts_valid p.dsp_part_rows))
+          writes
+      in
+      if cell_error then
+        Error (Invalid "session_message data over duck cell bound")
+      else if parts_error then
+        Error (Invalid "session_part data over duck cell bound")
+      else if
+        msg_total - List.length deleted
+        + List.length (List.filter snd writes)
+        > Duck_db.max_rows
+      then Error (Invalid "session_message over duck row bound")
+      else
+        let touched =
+          deleted
+          @ List.filter_map
+              (fun (p, added) ->
+                if added then None else Some p.dsp_row.sm_id)
+              writes
+        in
+        let old_hashes =
+          match touched with
+          | [] -> []
+          | _ ->
+              duck_referenced_hashes store
+                (fun (r : Duck_db.blob_ref_v2_row) ->
+                  List.mem r.br2_message_id touched)
+        in
+        let outcome =
+          duck_save_apply store session_id stamp part_total
+            deleted writes seq_only
+        in
+        match outcome with
+        | Error _ as e -> e
+        | Ok `Fallback ->
+            Hashtbl.remove store.saved_duck_stamp session_id;
+            save_session_duck_full store session
+        | Ok (`Done stamp_after) ->
+            let new_cache = Hashtbl.create 64 in
+            List.iter
+              (fun (seq, message) ->
+                Hashtbl.replace new_cache (Message.id message)
+                  (message, seq))
+              indexed;
+            Hashtbl.replace store.saved_messages session_id new_cache;
+            Hashtbl.replace store.saved_duck_stamp session_id
+              ( fst stamp_after, snd stamp_after, rev0,
+                List.length indexed );
+            release_blob_files store old_hashes;
+            Ok session
+
+
 let save_session store ?location (session : Session.t) =
   if not (Duck_backend.enabled ()) then
     save_session_sqlite store ?location session
@@ -4357,542 +5136,20 @@ let save_session store ?location (session : Session.t) =
        end state where the session row was already durable
        when the history save failed; the legacy fallback's
        first persist flushes the session row with it. *)
+    let rev0 = session.Session.messages_rev in
+    let fast_candidate = duck_fast_candidate store session in
     let* _ =
       put_session_duck_gen ~persist:false store ?location session
     in
     let result =
-    let session_id = session.Session.id in
-    let history = Session.history session in
-    let indexed = List.mapi (fun seq message -> (seq, message)) history in
-    let ids = List.map (fun (_, m) -> Message.id m) indexed in
-    if
-      List.length (List.sort_uniq String.compare ids) <> List.length ids
-    then Error (Invalid "session_message id exists in history")
-    else
-      let cache =
-        match Hashtbl.find_opt store.saved_messages session_id with
-        | Some cache -> cache
-        | None -> Hashtbl.create 64
-      in
-      (* snapshot of this session's rows under the lock *)
-      let snapshot =
-        duck_with store (fun state ->
-            if state.broken <> None then
-              Error (Invalid "duck backend broken")
-            else
-              let duck = state.duck in
-              Ok
-                ( Duck_db.session_message_list duck session_id (),
-                  Duck_db.session_asset_list_session duck session_id,
-                  Duck_db.blob_ref_v2_list_session duck session_id,
-                  Duck_db.table_row_count duck "session_message",
-                  Duck_db.session_part_count duck,
-                  (* candidate ids owned by another session:
-                     the keyed batch would overwrite that row,
-                     the legacy rewrite would duplicate it;
-                     keep legacy semantics for that shape *)
-                  List.exists
-                    (fun id ->
-                      match Duck_db.session_message_get duck id with
-                      | Some r -> r.Duck_db.sm_session_id <> session_id
-                      | None -> false)
-                    ids ))
-      in
-      let* ( existing_msgs,
-             existing_assets,
-             existing_refs,
-             msg_total,
-             part_total,
-             foreign_id ) =
-        snapshot
-      in
-      if foreign_id then save_session_duck_full store session
-      else
-        let existing_by_id = Hashtbl.create 64 in
-        List.iter
-          (fun (r : Duck_db.session_message_row) ->
-            Hashtbl.replace existing_by_id r.sm_id r)
-          existing_msgs;
-        let present = Hashtbl.create 64 in
-        List.iter (fun id -> Hashtbl.replace present id ()) ids;
-        let deleted =
-          List.filter_map
-            (fun (r : Duck_db.session_message_row) ->
-              if Hashtbl.mem present r.sm_id then None else Some r.sm_id)
-            existing_msgs
-        in
-        (* encode one message as candidate row + part rows;
-           asset preparation is deferred until the message is
-           known to be written *)
-        let encode seq message =
-          match externalize_for_store store message with
-          | Error _ as e -> e
-          | Ok (stored, blobs) ->
-              let data, parts = message_data_sql stored in
-              let created = Message.time_created stored in
-              Ok
-                ( stored,
-                  blobs,
-                  { Duck_db.sm_id = Message.id stored;
-                    sm_session_id = session_id;
-                    sm_type = Message.type_name stored;
-                    sm_seq = seq;
-                    sm_created = created;
-                    sm_updated = created;
-                    sm_data = data },
-                  duck_part_rows session_id stored parts ~created
-                    ~updated:created )
-        in
-        (* part rows of cache-miss candidates, fetched in one
-           locked pass for the equality check *)
-        let classify () =
-          let rec go acc = function
-            | [] -> Ok (List.rev acc)
-            | (seq, message) :: rest -> (
-                let id = Message.id message in
-                let existing = Hashtbl.find_opt existing_by_id id in
-                let cache_hit =
-                  match Hashtbl.find_opt cache id with
-                  | Some (saved, _) -> saved == message
-                  | None -> false
-                in
-                match (cache_hit, existing) with
-                | true, Some row when row.Duck_db.sm_seq = seq ->
-                    go ((seq, message, Dsc_unchanged) :: acc) rest
-                | true, Some row ->
-                    go
-                      (( seq,
-                         message,
-                         Dsc_seq_only { row with sm_seq = seq } )
-                      :: acc)
-                      rest
-                | _ -> (
-                    match encode seq message with
-                    | Error _ as e -> e
-                    | Ok (stored, blobs, row, part_rows) -> (
-                        match existing with
-                        | None ->
-                            go
-                              (( seq,
-                                 message,
-                                 Dsc_write
-                                   ( { dsp_seq = seq;
-                                       dsp_stored = stored;
-                                       dsp_blobs = blobs;
-                                       dsp_row = row;
-                                       dsp_part_rows = part_rows;
-                                       dsp_asset_prepared = None },
-                                     true ) )
-                              :: acc)
-                              rest
-                        | Some old
-                          when old.sm_type = row.sm_type
-                               && old.sm_created = row.sm_created
-                               && old.sm_data = row.sm_data ->
-                            (* row already matches (sm_updated is
-                               not compared: an unchanged row
-                               keeps its stamp, like the sqlite
-                               incremental save); part rows must
-                               match too, checked below *)
-                            go
-                              (( seq,
-                                 message,
-                                 Dsc_write
-                                   ( { dsp_seq = seq;
-                                       dsp_stored = stored;
-                                       dsp_blobs = blobs;
-                                       dsp_row = row;
-                                       dsp_part_rows = part_rows;
-                                       dsp_asset_prepared = None },
-                                     false ) )
-                              :: acc)
-                              rest
-                        | Some _ ->
-                            go
-                              (( seq,
-                                 message,
-                                 Dsc_write
-                                   ( { dsp_seq = seq;
-                                       dsp_stored = stored;
-                                       dsp_blobs = blobs;
-                                       dsp_row = row;
-                                       dsp_part_rows = part_rows;
-                                       dsp_asset_prepared = None },
-                                     false ) )
-                              :: acc)
-                              rest)))
-          in
-          go [] indexed
-        in
-        let* classified = classify () in
-        (* Downgrade cache-miss writes whose row and part rows
-           already match to unchanged / seq-only.  The row
-           comparison above already ran for the seq/data
-           shape; here the part rows decide.  A write whose
-           row differs stays a write without fetching parts. *)
-        let downgrade_candidates =
-          List.filter_map
-            (function
-              | seq, message, Dsc_write (p, false) -> (
-                  match Hashtbl.find_opt existing_by_id (Message.id message) with
-                  | Some old
-                    when old.sm_type = p.dsp_row.sm_type
-                         && old.sm_created = p.dsp_row.sm_created
-                         && old.sm_data = p.dsp_row.sm_data ->
-                      Some (seq, message, p, old)
-                  | _ -> None)
-              | _ -> None)
-            classified
-        in
-        let parts_by_id =
-          match downgrade_candidates with
-          | [] -> Hashtbl.create 1
-          | _ ->
-              duck_with store (fun state ->
-                  let tbl = Hashtbl.create 64 in
-                  if state.broken = None then
-                    List.iter
-                      (fun (_, message, _, _) ->
-                        Hashtbl.replace tbl (Message.id message)
-                          (Duck_db.session_part_list_message state.duck
-                             (Message.id message)))
-                      downgrade_candidates;
-                  tbl)
-        in
-        let downgrade_by_id = Hashtbl.create 64 in
-        List.iter
-          (fun (_, message, _, old) ->
-            Hashtbl.replace downgrade_by_id (Message.id message) old)
-          downgrade_candidates;
-        let classified =
-          List.map
-            (function
-              | seq, message, Dsc_write (p, false) as item -> (
-                  match
-                    Hashtbl.find_opt downgrade_by_id (Message.id message)
-                  with
-                  | None -> item
-                  | Some old ->
-                      let existing_parts =
-                        Option.value
-                          (Hashtbl.find_opt parts_by_id (Message.id message))
-                          ~default:[]
-                      in
-                      let parts_match =
-                        List.length existing_parts
-                        = List.length p.dsp_part_rows
-                        && List.for_all2
-                             (fun (a : Duck_db.session_part_row)
-                                  (b : Duck_db.session_part_row) ->
-                               a.sp_session_id = b.sp_session_id
-                               && a.sp_ordinal = b.sp_ordinal
-                               && a.sp_type = b.sp_type
-                               && a.sp_call_id = b.sp_call_id
-                               && a.sp_created = b.sp_created
-                               && a.sp_data = b.sp_data)
-                             existing_parts p.dsp_part_rows
-                      in
-                      if not parts_match then item
-                      else if old.sm_seq = seq then
-                        (seq, message, Dsc_unchanged)
-                      else
-                        (seq, message, Dsc_seq_only { old with sm_seq = seq }))
-              | item -> item)
-            classified
-        in
-        let writes =
-          let pending =
-            List.filter_map
-              (function
-                | _, _, Dsc_write (p, added) -> Some (p, added)
-                | _ -> None)
-              classified
-          in
-          let batch =
-            duck_asset_prepare_batch store session_id
-              (List.map (fun (p, _) -> p.dsp_stored) pending)
-          in
-          List.map2
-            (fun (p, added) prepared ->
-              ({ p with dsp_asset_prepared = Some prepared }, added))
-            pending batch
-        in
-        let seq_only =
-          List.filter_map
-            (function
-              | _, _, Dsc_seq_only row -> Some row | _ -> None)
-            classified
-        in
-        (* bounds pre-validation for prepared writes, same
-           errors as the legacy path *)
-        let cell_error =
-          List.exists
-            (fun (p, _) ->
-              String.length p.dsp_row.sm_data > Duck_db.max_cell_bytes
-              || String.length p.dsp_row.sm_id > Duck_db.max_cell_bytes
-              || String.length p.dsp_row.sm_type > Duck_db.max_cell_bytes)
-            writes
-        in
-        let parts_error =
-          List.exists
-            (fun (p, _) -> not (duck_parts_valid p.dsp_part_rows))
-            writes
-        in
-        if cell_error then
-          Error (Invalid "session_message data over duck cell bound")
-        else if parts_error then
-          Error (Invalid "session_part data over duck cell bound")
-        else if
-          msg_total - List.length deleted
-          + List.length (List.filter snd writes)
-          > Duck_db.max_rows
-        then Error (Invalid "session_message over duck row bound")
-        else
-          let touched =
-            deleted
-            @ List.filter_map
-                (fun (p, added) ->
-                  if added then None else Some p.dsp_row.sm_id)
-                writes
-          in
-          let old_hashes =
-            match touched with
-            | [] -> []
-            | _ ->
-                duck_referenced_hashes store
-                  (fun (r : Duck_db.blob_ref_v2_row) ->
-                    List.mem r.br2_message_id touched)
-          in
-          let seq_by_id = Hashtbl.create 16 in
-          List.iter
-            (fun (r : Duck_db.session_message_row) ->
-              Hashtbl.replace seq_by_id r.sm_id r.sm_seq)
-            seq_only;
-          let outcome =
-            duck_with store (fun state ->
-                if state.broken <> None then
-                  Error (Invalid "duck backend broken")
-                else
-                  let duck = state.duck in
-                  (* concurrent-change recheck against the
-                     classification snapshot *)
-                  let msgs_now =
-                    Duck_db.session_message_list duck session_id ()
-                  in
-                  let assets_now =
-                    Duck_db.session_asset_list_session duck session_id
-                  in
-                  let refs_now =
-                    Duck_db.blob_ref_v2_list_session duck session_id
-                  in
-                  if
-                    msgs_now <> existing_msgs
-                    || assets_now <> existing_assets
-                    || refs_now <> existing_refs
-                    || Duck_db.table_row_count duck "session_message"
-                       <> msg_total
-                    || Duck_db.session_part_count duck <> part_total
-                  then Ok `Fallback
-                  else
-                    (* part bound + foreign part rows, before
-                       any mutation *)
-                    let part_delta = ref 0 in
-                    let foreign_parts = ref false in
-                    List.iter
-                      (fun id ->
-                        let rows =
-                          Duck_db.session_part_list_message duck id
-                        in
-                        part_delta := !part_delta - List.length rows)
-                      deleted;
-                    List.iter
-                      (fun (p, added) ->
-                        let rows =
-                          Duck_db.session_part_list_message duck
-                            p.dsp_row.sm_id
-                        in
-                        if
-                          List.exists
-                            (fun (r : Duck_db.session_part_row) ->
-                              r.sp_session_id <> session_id)
-                            rows
-                        then foreign_parts := true;
-                        part_delta :=
-                          !part_delta
-                          - (if added then 0 else List.length rows)
-                          + List.length p.dsp_part_rows)
-                      writes;
-                    if !foreign_parts then
-                      Error
-                        (Invalid
-                           "session_part rows exist for another session")
-                    else if part_total + !part_delta > Duck_db.max_rows
-                    then
-                      Error (Invalid "session_part over duck row bound")
-                    else
-                      (* 1. message rows: one keyed batch for
-                         changed/added/seq-only *)
-                      let candidates =
-                        List.map
-                          (fun (p, _) ->
-                            Duck_db.session_message_cells p.dsp_row)
-                          writes
-                        @ List.map Duck_db.session_message_cells seq_only
-                      in
-                      let step1 =
-                        match candidates with
-                        | [] -> Ok `Applied
-                        | _ -> (
-                            match
-                              Duck_db.upsert_changed_rows duck
-                                "session_message" "id" candidates
-                            with
-                            | Ok _ -> Ok `Applied
-                            | Error _ -> Ok `Fallback_marker)
-                      in
-                      match step1 with
-                      | Error _ as e -> e
-                      | Ok `Fallback_marker -> Ok `Fallback
-                      | Ok `Applied -> (
-                          (* 2. deleted + changed indexes, parts,
-                             refs, assets for touched messages *)
-                          let apply_touched () =
-                            let rec go = function
-                              | [] -> Ok ()
-                              | id :: rest ->
-                                  ignore
-                                    (Duck_db.session_asset_delete_message
-                                       duck id);
-                                  duck_release_refs duck
-                                    (fun (r : Duck_db.blob_ref_v2_row) ->
-                                      r.br2_message_id = id);
-                                  ignore
-                                    (Duck_db.session_message_delete duck
-                                       id);
-                                  go rest
-                            in
-                            match (go deleted : (unit, string) result) with
-                            | Error _ as e -> e
-                            | Ok () ->
-                                List.fold_left
-                                  (fun acc (p, added) ->
-                                    Result.bind acc (fun () ->
-                                        if not added then begin
-                                          ignore
-                                            (Duck_db
-                                             .session_asset_delete_message
-                                               duck p.dsp_row.sm_id);
-                                          duck_release_refs duck
-                                            (fun
-                                              (r :
-                                                Duck_db.blob_ref_v2_row) ->
-                                              r.br2_message_id
-                                              = p.dsp_row.sm_id)
-                                        end;
-                                        Result.bind
-                                          (if added then
-                                             duck_insert_parts duck
-                                               p.dsp_part_rows
-                                           else
-                                             Duck_db
-                                             .session_part_replace_message
-                                               duck
-                                               ~message_id:p.dsp_row.sm_id
-                                               p.dsp_part_rows)
-                                          (fun () ->
-                                            Result.bind
-                                              (duck_blob_refs store duck
-                                                 session_id p.dsp_seq
-                                                 p.dsp_stored p.dsp_blobs)
-                                              (fun () ->
-                                                List.fold_left
-                                                  (fun acc row ->
-                                                    Result.bind acc
-                                                      (fun () ->
-                                                        Duck_db
-                                                        .session_asset_put
-                                                          duck row))
-                                                  (Ok ())
-                                                  (duck_asset_rows duck
-                                                     session_id p.dsp_seq
-                                                     p.dsp_stored
-                                                     (Option.get
-                                                        p.dsp_asset_prepared))))))
-                                  (Ok ()) writes
-                          in
-                          match apply_touched () with
-                          | Error msg -> Error (Invalid msg)
-                          | Ok () -> (
-                              (* 3. seq-only asset/ref seq stamps *)
-                              let asset_candidates =
-                                List.filter_map
-                                  (fun (a : Duck_db.session_asset_row) ->
-                                    match
-                                      Hashtbl.find_opt seq_by_id
-                                        a.sa_message_id
-                                    with
-                                    | Some seq
-                                      when a.sa_seq
-                                           <> Int64.of_int seq ->
-                                        Some
-                                          (Duck_db.session_asset_cells
-                                             { a with
-                                               sa_seq = Int64.of_int seq })
-                                    | _ -> None)
-                                  existing_assets
-                              in
-                              let step3 =
-                                match asset_candidates with
-                                | [] -> Ok ()
-                                | _ ->
-                                    Result.map ignore
-                                      (Duck_db.upsert_changed_rows duck
-                                         "session_asset" "id"
-                                         asset_candidates)
-                              in
-                              match step3 with
-                              | Error msg -> Error (Invalid msg)
-                              | Ok () ->
-                                  List.iter
-                                    (fun (r : Duck_db.blob_ref_v2_row) ->
-                                      match
-                                        Hashtbl.find_opt seq_by_id
-                                          r.br2_message_id
-                                      with
-                                      | Some seq
-                                        when r.br2_seq
-                                             <> Int64.of_int seq ->
-                                          ignore
-                                            (Duck_db.blob_ref_v2_put duck
-                                               { r with
-                                                 br2_seq =
-                                                   Int64.of_int seq })
-                                      | _ -> ())
-                                    existing_refs;
-                                  (* Phase 46: unconditional --
-                                     [Duck_db.save] no-ops on an
-                                     empty journal, and a
-                                     session-row-only change
-                                     (title/tokens) must flush
-                                     here, in the same fsync as
-                                     any message batch. *)
-                                  Duck_backend.persist
-                                    "session_message" state;
-                                  Ok `Done)))
-          in
-          match outcome with
-          | Error _ as e -> e
-          | Ok `Fallback -> save_session_duck_full store session
-          | Ok `Done ->
-              let new_cache = Hashtbl.create 64 in
-              List.iter
-                (fun (seq, message) ->
-                  Hashtbl.replace new_cache (Message.id message)
-                    (message, seq))
-                indexed;
-              Hashtbl.replace store.saved_messages session_id new_cache;
-              release_blob_files store old_hashes;
-              Ok session
+      match fast_candidate with
+      | Some candidate -> (
+          match
+            save_session_duck_fast store session rev0 candidate
+          with
+          | Some result -> result
+          | None -> save_session_duck_slow store session rev0)
+      | None -> save_session_duck_slow store session rev0
     in
     (match result with
      | Ok _ -> result
@@ -5029,6 +5286,14 @@ let cells_to_row cells =
 let get_session store session_id =
   if not (Duck_backend.enabled ()) then get_session_sqlite store session_id
   else
+    (* phase 47: stamp captured before the reads, so a
+       relevant write racing the load invalidates the
+       prepend fast path instead of being trusted *)
+    let stamp_before =
+      duck_with store (fun state ->
+          if state.broken <> None then None
+          else Some (duck_stamp_of_state state))
+    in
     match duck_session_row store session_id with
     | None -> Ok None
     | Some cells ->
@@ -5043,6 +5308,12 @@ let get_session store session_id =
             Hashtbl.replace cache (Message.id message) (message, seq))
           history;
         Hashtbl.replace store.saved_messages session_id cache;
+        (match stamp_before with
+         | Some (db0, stamp0) ->
+             Hashtbl.replace store.saved_duck_stamp session_id
+               ( db0, stamp0, session.Session.messages_rev,
+                 List.length history )
+         | None -> ());
         Ok (Some session)
 
 let get_session_metadata store session_id =
@@ -5378,7 +5649,9 @@ let remove_session_sqlite store session_id =
             Duck_backend.persist "session_message" state
           end);
     List.iter
-      (fun id -> Hashtbl.remove store.saved_messages id)
+      (fun id ->
+        Hashtbl.remove store.saved_messages id;
+        Hashtbl.remove store.saved_duck_stamp id)
       (session_id :: descendant_ids);
     List.iter !repl_release_hook (session_id :: descendant_ids);
     release_blob_files store hashes;
@@ -5462,7 +5735,11 @@ let remove_session store session_id =
                  state.duck);
             Duck_backend.persist "session_v2" state
           end);
-      List.iter (fun id -> Hashtbl.remove store.saved_messages id) ids;
+      List.iter
+        (fun id ->
+          Hashtbl.remove store.saved_messages id;
+          Hashtbl.remove store.saved_duck_stamp id)
+        ids;
       List.iter !repl_release_hook ids;
       release_blob_files store hashes;
       Ok ()

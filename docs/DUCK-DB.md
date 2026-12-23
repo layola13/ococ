@@ -3596,3 +3596,127 @@ CPU 主导，明记）。append 剩余约 19.5ms
   以撕尾/损坏单测覆盖帧原子性）未验；
   append 剩余单 fsync 与 legacy 回退双
   persist 为后续候选。
+
+## 第四十七阶段（2026-12-24，真实长 session 合成压测）
+
+自选阶段：合成长 session 形态压测定位瓶颈并修
+收益最大者。形态（只合成数据）：单 session
+10000 条约 2KB 消息 + 20 次增量 append +
+unchanged + list-by-session（全量/limit50）+
+get_session；200 session × 50 条混合；100 条
+100KB 长文本 part；1000 次逐条增量 save；
+kv 2000 写/读。duck 修前/修后/sqlite 同形态
+同程序对照（workspace，顺序跑，fsync 噪声
+明记）。无格式变更（DUCKDB7）。
+
+### 定位
+
+- unchanged save（10000 条）0.0309s 纯 CPU：
+  save_session 分类每轮全量 list 本 session
+  行、逐 id foreign 探针、变异前再 list 一遍
+  结构比较、重建 cache。append 中位 0.0493s
+  （首轮 0.258s：快照后首 list 走索引探针
+  逐行取行），sqlite append 0.0183s /
+  unchanged 0.0081s。
+- journal 压实按 op 计数：phase36 起一次 save
+  是一个 batch 帧，但压实帧阈值仍数 op，
+  批量 save 约每 1024 op 触发整快照重写
+  （多 session/增量形态主项之一）。
+- session_message 索引每次 keyed 写后整表
+  失效，下一个 foreign 探针全表重建；纯新增
+  upsert 后索引甚至留旧（get 漏新行）。
+  list-by-key 扫描回退先把全表行解析成记录
+  再过滤。asset_prepare 无 mention 时仍全表
+  扫 session_asset。
+- kv 写与逐条增量 save 剩余主项是每 persist
+  一次 fsync（duck 约 25-30ms/次 workspace）；
+  sqlite 对照是 WAL + synchronous=NORMAL，
+  commit 不逐次 fsync。耐久口径不降级，
+  本阶段不消（见读数）。
+
+### 机制
+
+- prepend stamp 快路（lib/sqlite_store.ml）：
+  记录上次 save/load 的 duck 值、相关表
+  （session_message/part/asset/blob_ref_v2/
+  blob_v2）per-table mutation stamp（新增
+  Duck_db.mutation_stamp，journal() 统一计数）、
+  物理 messages_rev 与长度。历史只在该列表
+  前 prepend、stamp 未变时只分类新增段
+  （重复 id 仍报错、段内 id 已有行则落回
+  全分类、foreign 仍 wholesale 回退）；
+  截断/中段编辑/相关表写过/重载一律落回
+  phase44 全分类。get_session 加载前先取
+  stamp，竞态写使快路失效而非被信任。
+  变异重检由全行结构比较改为 stamp 比较
+  （任一相关写即 fallback，更保守）；
+  asset/ref 列表只在 seq-only 时取。
+  session 行仍与消息同帧一次 fsync
+  （phase46 不变），错误出口语义不变。
+- 真实帧压实（lib/duck_db.ml）：压实帧阈值
+  改数真实 journal 帧（batch 一帧、回放逐帧
+  计），journal_stats 的 op 计数口径不变
+  （phase35/36 单测原样过）；字节阈值不变。
+- sm_index 维护：insert 与 keyed 更新/删除
+  原地维护已建索引，证明不了的形状（畸形行、
+  id/session 移动、删/降 session max seq、
+  重复 id）仍整表失效。list-by-key 扫描回退
+  只解析 key 格命中的行（message/part/asset/
+  blob_ref 五处），行序与畸形跳过不变。
+  asset_prepare 无 mention 跳过 preserved
+  全表扫。
+
+### 读数（合成，workspace）
+
+| 形态 | duck 修前 | duck 修后 | sqlite |
+|---|---|---|---|
+| A initial 10000×2KB | 0.443s | 0.436s | 7.415s |
+| A append 1 中位 | 0.0493s | 0.0249s | 0.0183s |
+| A unchanged 中位 | 0.0309s | 0.0001s | 0.0081s |
+| A list 全量中位 | 0.221s | 0.251s | 2.051s |
+| A list limit50 中位 | 0.0073s | 0.0124s | 0.0115s |
+| B 200×50 initial | 6.42s | 5.96s | 4.20s |
+| C append 100KB 中位 | 0.0253s | 0.0282s | 0.0199s |
+| C list 全量 | 0.089s | 0.078s | 1.223s |
+| E 1000 次增量 save | 38.50s | 28.14s | 2.49s |
+| D kv set 2000 | 59.77s | 50.85s | 0.80s |
+| D kv get 2000 | 0.175s | 0.114s | 0.102s |
+| 文件 | 43,148,934B | 43,148,893B | 64,274,432B |
+
+unchanged 约 300 倍、append 约 2 倍（剩余
+单 fsync）、E 约 27%（压实与分类消除后
+fsync 主导）；B/C/limit50 在 fsync 噪声内，
+不声称改善。E/D 与 sqlite 的差距是耐久
+口径差（逐 persist fsync vs WAL NORMAL），
+明记未消。冷重开首 list 页缓存冷时
+7-10s、暖 0.19s（随机读，未修）。
+
+defgraph 复测（REPORT phase47 节）：large/DAG
+文件逐字不变，meta 0.0076 / 全行批量
+0.0140 / 单查 0.0140s（6 轮首轮不计中位），
+校验和不变；DAG 闭包 full 冷约 0.0007、
+meta 冷 0.0006s。无回归。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase47 27/27 ok：长 session
+  initial/unchanged 零写/快 append/五段
+  prepend/kv 后 append/重复 prepend 拒绝且
+  历史 intact/截断与中段编辑落回/相关写后
+  对账/resume append/foreign 回退/长文本，
+  真实帧压实（batch 十 op 一帧、四帧压实），
+  mutation stamp 分表，sm_index 新增/改/删
+  可见，list-by-session 过滤。
+- phase19-46 基线 1281 ok 全过，加 phase47
+  共 1308 ok/0 fail（逐个亲跑计数）。显式
+  sqlite 子集 10/10。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛、FTS 同序、sqlite3 CLI
+  子进程：同 phase30，未动。
+- bear 真实图 sync/hash 复测、断电耐久
+  未验；逐 persist fsync 与 sqlite WAL
+  NORMAL 的耐久口径差、冷页缓存首 list
+  随机读为后续候选。
