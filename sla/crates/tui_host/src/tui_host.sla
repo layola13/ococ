@@ -2183,3 +2183,370 @@ fn th_take_focus_repaint(f: &ThFocusRepaint) -> bool {
     f.pending = false;
     return p;
 }
+
+// ---------- keybind dispatch assembly (tui_app step_term_event) ----------
+// Pure routing half between the decoder (ThKey) and the already
+// ported tui_keybind registry / tui_input editing core: canonical
+// key strings, input/composer/tab key mapping, leader-sequence
+// resolution, and global dispatch precedence. Bound-ness and
+// context guards are injected (flags) exactly like ThHostFace;
+// the registry lookup itself stays in tui_keybind.
+
+fn th_lower_byte(c: i64) -> i64 {
+    if c >= 65 && c <= 90 { return c + 32; };
+    return c;
+}
+
+fn th_byte_str(c: i64) -> Str {
+    let v: Vec<u8> = Vec::new();
+    th_push_u8(&v, c as u8);
+    return str_from_vec(v);
+}
+
+fn th_utf8_cp(cp: i64) -> Str {
+    let v: Vec<u8> = Vec::new();
+    if cp < 128 {
+        th_push_u8(&v, cp as u8);
+    } else if cp < 2048 {
+        th_push_u8(&v, (192 + (cp >> 6)) as u8);
+        th_push_u8(&v, (128 + (cp & 63)) as u8);
+    } else if cp < 65536 {
+        th_push_u8(&v, (224 + (cp >> 12)) as u8);
+        th_push_u8(&v, (128 + ((cp >> 6) & 63)) as u8);
+        th_push_u8(&v, (128 + (cp & 63)) as u8);
+    } else {
+        th_push_u8(&v, (240 + (cp >> 18)) as u8);
+        th_push_u8(&v, (128 + ((cp >> 12) & 63)) as u8);
+        th_push_u8(&v, (128 + ((cp >> 6) & 63)) as u8);
+        th_push_u8(&v, (128 + (cp & 63)) as u8);
+    };
+    return str_from_vec(v);
+}
+
+// config/keybind.ts notation prefix order: ctrl+ alt+ shift+.
+fn th_mods_prefix(mods: i64) -> Str {
+    let out: Str = th_s("");
+    if mods & 4 != 0 { out = th_cat(out, th_s("ctrl+")); };
+    if mods & 2 != 0 { out = th_cat(out, th_s("alt+")); };
+    if mods & 1 != 0 { out = th_cat(out, th_s("shift+")); };
+    return out;
+}
+
+// event_key_string: "" = None (mouse/paste/insert/release...).
+fn th_event_key_string(k: ThKey) -> Str {
+    if k.kind == 1 {
+        if (k.code == 77 || k.code == 109) && k.mods & 4 != 0 && k.mods & 2 == 0 {
+            return th_s("return");
+        };
+        let base: Str = th_s("");
+        if k.code == 32 {
+            base = th_s("space");
+        } else if k.mods & 4 != 0 || k.mods & 2 != 0 {
+            base = th_byte_str(th_lower_byte(k.code));
+        } else {
+            base = th_byte_str(k.code);
+        };
+        // shift is carried by the character itself for plain text
+        let mods: i64 = k.mods;
+        if mods & 4 == 0 && mods & 2 == 0 { mods = mods & 6; };
+        return th_cat(th_mods_prefix(mods), base);
+    };
+    if k.kind == 2 { return th_cat(th_mods_prefix(k.mods), th_utf8_cp(k.code)); };
+    if k.kind == 4 { return th_cat(th_mods_prefix(k.mods), th_s("return")); };
+    if k.kind == 3 { return th_cat(th_mods_prefix(k.mods), th_s("escape")); };
+    if k.kind == 5 { return th_cat(th_mods_prefix(k.mods), th_s("tab")); };
+    if k.kind == 6 { return th_cat(th_mods_prefix(k.mods), th_s("backspace")); };
+    if k.kind == 8 { return th_cat(th_mods_prefix(k.mods), th_s("delete")); };
+    if k.kind == 11 { return th_cat(th_mods_prefix(k.mods), th_s("home")); };
+    if k.kind == 12 { return th_cat(th_mods_prefix(k.mods), th_s("end")); };
+    if k.kind == 10 {
+        if k.code == 0 { return th_cat(th_mods_prefix(k.mods), th_s("pageup")); };
+        return th_cat(th_mods_prefix(k.mods), th_s("pagedown"));
+    };
+    if k.kind == 9 {
+        if k.code == 0 { return th_cat(th_mods_prefix(k.mods), th_s("up")); };
+        if k.code == 1 { return th_cat(th_mods_prefix(k.mods), th_s("down")); };
+        if k.code == 2 { return th_cat(th_mods_prefix(k.mods), th_s("right")); };
+        return th_cat(th_mods_prefix(k.mods), th_s("left"));
+    };
+    if k.kind == 13 {
+        return th_cat(th_cat(th_mods_prefix(k.mods), th_s("f")),
+            str_from_string(format("{}", k.code)));
+    };
+    return th_s("");
+}
+
+fn th_is_ctrl(k: ThKey, letter: i64) -> bool {
+    return k.kind == 1 && k.mods & 4 != 0 && th_lower_byte(k.code) == letter;
+}
+
+fn th_is_return(k: ThKey) -> bool {
+    return k.kind == 1 && (k.code == 77 || k.code == 109) && k.mods == 4;
+}
+
+// text_of_event: "" = None.
+fn th_text_of_key(k: ThKey) -> Str {
+    if k.mods & 4 != 0 || k.mods & 2 != 0 { return th_s(""); };
+    if k.kind == 1 { return th_byte_str(k.code); };
+    if k.kind == 2 { return th_utf8_cp(k.code); };
+    return th_s("");
+}
+
+// input_key_of_event: shift/alt variants before plain ctrl/alt
+// (is_ctrl lowercases, ctrl+shift+a must not read as ctrl+a).
+// Char payload rides as "Char:<text>".
+fn th_input_key(k: ThKey) -> Str {
+    if k.kind == 1 {
+        let c: i64 = th_lower_byte(k.code);
+        let ctrl: bool = k.mods & 4 != 0;
+        let meta: bool = k.mods & 2 != 0;
+        let shift: bool = k.mods & 1 != 0;
+        if c == 97 && ctrl && shift { return th_s("Select_line_home"); };
+        if c == 101 && ctrl && shift { return th_s("Select_line_end"); };
+        if c == 100 && ctrl && shift { return th_s("Delete_line"); };
+        if c == 97 && meta && shift { return th_s("Select_visual_line_home"); };
+        if c == 101 && meta && shift { return th_s("Select_visual_line_end"); };
+        if c == 102 && meta && shift { return th_s("Select_word_forward"); };
+        if c == 98 && meta && shift { return th_s("Select_word_backward"); };
+        if c == 102 && meta { return th_s("Word_forward"); };
+        if c == 98 && meta { return th_s("Word_backward"); };
+        if c == 100 && meta { return th_s("Delete_word_forward"); };
+        if c == 97 && meta { return th_s("Visual_line_home"); };
+        if c == 101 && meta { return th_s("Visual_line_end"); };
+        if c == 45 && ctrl { return th_s("Undo"); };
+        if c == 46 && ctrl { return th_s("Redo"); };
+    };
+    if th_is_return(k) { return th_s("Enter"); };
+    if k.kind == 4 { return th_s("Newline"); };
+    if th_is_ctrl(k, 99) { return th_s("Ctrl_c"); };
+    if th_is_ctrl(k, 112) { return th_s("Ctrl_p"); };
+    if th_is_ctrl(k, 110) { return th_s("Ctrl_n"); };
+    if th_is_ctrl(k, 97) { return th_s("Line_home"); };
+    if th_is_ctrl(k, 101) { return th_s("Line_end"); };
+    if th_is_ctrl(k, 107) { return th_s("Delete_to_line_end"); };
+    if th_is_ctrl(k, 117) { return th_s("Delete_to_line_start"); };
+    if th_is_ctrl(k, 119) { return th_s("Delete_word_backward"); };
+    if th_is_ctrl(k, 98) { return th_s("Left"); };
+    if th_is_ctrl(k, 102) { return th_s("Right"); };
+    if th_is_ctrl(k, 100) { return th_s("Delete"); };
+    if k.kind == 3 && k.mods == 0 { return th_s("Escape"); };
+    if k.kind == 6 {
+        if k.mods & 2 != 0 || k.mods & 4 != 0 { return th_s("Delete_word_backward"); };
+        return th_s("Backspace");
+    };
+    if k.kind == 8 {
+        if k.mods & 2 != 0 || k.mods & 4 != 0 { return th_s("Delete_word_forward"); };
+        return th_s("Delete");
+    };
+    if k.kind == 5 { return th_s("Tab"); };
+    if k.kind == 11 {
+        if k.mods & 1 != 0 { return th_s("Select_buffer_home"); };
+        return th_s("Line_home");
+    };
+    if k.kind == 12 {
+        if k.mods & 1 != 0 { return th_s("Select_buffer_end"); };
+        return th_s("Line_end");
+    };
+    if k.kind == 9 && (k.code == 3 || k.code == 2) {
+        let left: bool = k.code == 3;
+        if k.mods & 2 != 0 && k.mods & 1 != 0 {
+            if left { return th_s("Select_word_backward"); };
+            return th_s("Select_word_forward");
+        };
+        if k.mods & 2 != 0 || k.mods & 4 != 0 {
+            if left { return th_s("Word_backward"); };
+            return th_s("Word_forward");
+        };
+        if k.mods & 1 != 0 {
+            if left { return th_s("Select_left"); };
+            return th_s("Select_right");
+        };
+        if left { return th_s("Left"); };
+        return th_s("Right");
+    };
+    if k.kind == 9 && k.code == 0 {
+        if k.mods & 1 != 0 { return th_s("Select_up"); };
+        return th_s("Up");
+    };
+    if k.kind == 9 && k.code == 1 {
+        if k.mods & 1 != 0 { return th_s("Select_down"); };
+        return th_s("Down");
+    };
+    let text: Str = th_text_of_key(k);
+    if text.len > 0 { return th_cat(th_s("Char:"), text); };
+    return th_s("Other");
+}
+
+fn th_composer_key(k: ThKey) -> Str {
+    if th_is_return(k) { return th_s("Return"); };
+    if th_is_ctrl(k, 100) { return th_s("Ctrl_d"); };
+    if th_is_ctrl(k, 99) { return th_s("Composer_ctrl_c"); };
+    if k.kind == 3 && k.mods == 0 { return th_s("Composer_escape"); };
+    if k.kind == 9 && k.code == 3 { return th_s("Left"); };
+    if k.kind == 9 && k.code == 2 { return th_s("Right"); };
+    if k.kind == 9 && k.code == 0 { return th_s("Up"); };
+    if k.kind == 9 && k.code == 1 { return th_s("Down"); };
+    return th_s("Other_composer_key");
+}
+
+// tab_key_of_event: "" = None.
+fn th_tab_key(k: ThKey) -> Str {
+    if k.kind == 5 && k.mods & 4 != 0 {
+        if k.mods & 1 != 0 { return th_s("Ctrl_shift_tab"); };
+        return th_s("Ctrl_tab");
+    };
+    if k.kind == 9 && k.code == 1 && k.mods & 2 != 0 {
+        if k.mods & 1 != 0 { return th_s("Alt_shift_down"); };
+        return th_s("Alt_down");
+    };
+    if k.kind == 9 && k.code == 0 && k.mods & 2 != 0 {
+        if k.mods & 1 != 0 { return th_s("Alt_shift_up"); };
+        return th_s("Alt_up");
+    };
+    if k.kind == 1 && k.mods & 4 != 0 && k.code >= 48 && k.code <= 57 {
+        let n: i64 = k.code - 48;
+        if n == 0 { n = 10; };
+        return th_cat(th_s("Leader_digit:"), str_from_string(format("{}", n)));
+    };
+    if k.kind == 1 && (k.code == 105 || k.code == 73)
+        && k.mods & 4 != 0 && k.mods & 2 == 0 {
+        return th_s("Ctrl_i");
+    };
+    if th_is_ctrl(k, 116) && k.mods & 1 != 0 { return th_s("Ctrl_shift_t"); };
+    return th_s("");
+}
+
+// Leader layer text: plain text first, else canonical key string.
+fn th_leader_text(k: ThKey) -> Str {
+    let text: Str = th_text_of_key(k);
+    if text.len > 0 { return text; };
+    return th_event_key_string(k);
+}
+
+// Leader resolution once pending (expiry handled by caller: an
+// expired leader falls through to normal handling, not here).
+// shortcut_cmd: command whose shortcut is "<leader>"+text or
+// "ctrl+x "+text ("" = none). cmds: leader_commands registry
+// result in order. Returns clear / tab_digit:N / tab_w /
+// cmd:<id> / consume (miss swallowed, pending cleared).
+fn th_leader_resolve(text: Str, shortcut_cmd: Str, cmds: Vec<Str>,
+    queued: bool, prompt_empty: bool, has_media: bool) -> Str {
+    if th_eq(text, th_s("escape")) || th_eq(text, th_s("backspace")) {
+        return th_s("clear");
+    };
+    if text.len == 1 {
+        let c: i64 = str_byte(text, 0);
+        if c >= 48 && c <= 57 {
+            let n: i64 = c - 48;
+            if n == 0 { n = 10; };
+            return th_cat(th_s("tab_digit:"), str_from_string(format("{}", n)));
+        };
+    };
+    if th_eq(text, th_s("w")) { return th_s("tab_w"); };
+    if shortcut_cmd.len > 0 { return th_cat(th_s("cmd:"), shortcut_cmd); };
+    if text.len == 0 { return th_s("consume"); };
+    // <leader>q: queued_prompts wins while prompts are queued;
+    // app.exit only while the prompt is empty; a non-empty
+    // prompt swallows the key (find_opt skips both guards).
+    let i: u64 = 0;
+    while i < len(cmds) as u64 {
+        if th_eq(cmds[i], th_s("session.queued_prompts")) && queued {
+            return th_s("cmd:session.queued_prompts");
+        };
+        i = i + 1;
+    }
+    let chosen: Str = th_s("");
+    let j: u64 = 0;
+    while j < len(cmds) as u64 {
+        let cmd: Str = cmds[j];
+        if th_eq(cmd, th_s("session.queued_prompts")) == false
+            && (th_eq(cmd, th_s("app.exit")) == false || prompt_empty) {
+            chosen = cmd;
+            j = len(cmds) as u64;
+        } else {
+            j = j + 1;
+        };
+    }
+    if chosen.len == 0 { return th_s("consume"); };
+    // prompt.images.view shares <leader>i at priority 1; draft
+    // attachments come first over session.media.view.
+    if th_eq(chosen, th_s("session.media.view")) && has_media {
+        chosen = th_s("prompt.images.view");
+    };
+    return th_cat(th_s("cmd:"), chosen);
+}
+
+fn th_flag(flags: i64, bit: i64) -> bool { return flags & bit != 0; }
+
+// Global dispatch precedence (step_term_event tail): plugin
+// layer_priority>0, session scroll bindings, plugin any,
+// palette (autocomplete guard), leader arm, child/parent
+// (expanded-empty guards), agent/variant/model cycles,
+// messages_last_user, terminal.suspend, open.menu, background
+// and interrupt (autocomplete/normal/running guards), sidebar
+// escape, app.exit (empty+normal), prompt.paste, else input.
+// Flag bits: 1 page.up 2 page.down 4 line.up 8 line.down
+// 16 half.up 32 half.down 64 first 128 last 256 palette
+// 512 autocomplete_open 1024 leader_key 2048 child.first
+// 4096 parent 8192 expanded_empty 16384 parent_exists
+// 32768 agent.cycle 65536 agent.cycle.reverse 131072 variant
+// 262144 model.recent 524288 model.recent_reverse
+// 1048576 model.favorite 2097152 model.favorite_reverse
+// 4194304 messages_last_user 8388608 terminal.suspend
+// 16777216 open.menu 33554432 session.background
+// 67108864 running 134217728 session.interrupt
+// 268435456 normal_mode 536870912 escape_key
+// 1073741824 sidebar_visible 2147483648 app.exit
+// 4294967296 text_empty 8589934592 prompt.paste
+fn th_global_dispatch(flags: i64, plugin_id: Str, plugin_pri: i64) -> Str {
+    if plugin_id.len > 0 && plugin_pri > 0 {
+        return th_cat(th_s("cmd:"), plugin_id);
+    };
+    if th_flag(flags, 1) { return th_s("cmd:session.page.up"); };
+    if th_flag(flags, 2) { return th_s("cmd:session.page.down"); };
+    if th_flag(flags, 4) { return th_s("cmd:session.line.up"); };
+    if th_flag(flags, 8) { return th_s("cmd:session.line.down"); };
+    if th_flag(flags, 16) { return th_s("cmd:session.half.page.up"); };
+    if th_flag(flags, 32) { return th_s("cmd:session.half.page.down"); };
+    if th_flag(flags, 64) { return th_s("cmd:session.first"); };
+    if th_flag(flags, 128) { return th_s("cmd:session.last"); };
+    if plugin_id.len > 0 { return th_cat(th_s("cmd:"), plugin_id); };
+    if th_flag(flags, 256) && th_flag(flags, 512) == false {
+        return th_s("palette");
+    };
+    if th_flag(flags, 1024) { return th_s("leader_arm"); };
+    if th_flag(flags, 2048) && th_flag(flags, 8192) {
+        return th_s("child_composer");
+    };
+    if th_flag(flags, 4096) && th_flag(flags, 8192) && th_flag(flags, 16384) {
+        return th_s("cmd:session.parent");
+    };
+    if th_flag(flags, 32768) { return th_s("agent_cycle"); };
+    if th_flag(flags, 65536) { return th_s("agent_cycle_reverse"); };
+    if th_flag(flags, 131072) { return th_s("variant_cycle"); };
+    if th_flag(flags, 262144) { return th_s("cmd:model.cycle_recent"); };
+    if th_flag(flags, 524288) { return th_s("cmd:model.cycle_recent_reverse"); };
+    if th_flag(flags, 1048576) { return th_s("cmd:model.cycle_favorite"); };
+    if th_flag(flags, 2097152) { return th_s("cmd:model.cycle_favorite_reverse"); };
+    if th_flag(flags, 4194304) { return th_s("cmd:session.messages_last_user"); };
+    if th_flag(flags, 8388608) { return th_s("cmd:terminal.suspend"); };
+    if th_flag(flags, 16777216) { return th_s("cmd:open.menu"); };
+    if th_flag(flags, 33554432) && th_flag(flags, 512) == false
+        && th_flag(flags, 67108864) {
+        return th_s("background");
+    };
+    if th_flag(flags, 134217728) && th_flag(flags, 512) == false
+        && th_flag(flags, 268435456) && th_flag(flags, 67108864) {
+        return th_s("interrupt");
+    };
+    if th_flag(flags, 536870912) && th_flag(flags, 512) == false
+        && th_flag(flags, 268435456) && th_flag(flags, 1073741824) {
+        return th_s("sidebar_escape");
+    };
+    if th_flag(flags, 2147483648) && th_flag(flags, 4294967296)
+        && th_flag(flags, 268435456) {
+        return th_s("exit");
+    };
+    if th_flag(flags, 8589934592) { return th_s("paste_clipboard"); };
+    return th_s("input");
+}

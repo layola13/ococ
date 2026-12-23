@@ -181,3 +181,32 @@ pending flag take semantics included. The single stdout
 write-all of the assembled frame and env reads stay with the
 entry point until the write-all extern lands; pty orig
 capture/compare presets are ready for the assembled binary.
+
+Keybind dispatch assembly landed meanwhile (pure, between the
+decoder ThKey and the ported tui_keybind registry / tui_input
+editing core): canonical event_key_string (ctrl+/alt+/shift+
+prefix order, ctrl+m return, space, plain-text shift carried by
+the character, uchar utf8, insert/mouse/paste -> none),
+input_key_of_event precedence (ctrl+shift / alt+shift variants
+before plain ctrl/alt, alt word/visual, ctrl+-/. undo/redo,
+return vs newline, ctrl letter table, backspace/delete meta
+word variants, home/end select-buffer, arrow word/select
+variants, Char text fallback), composer_key_of_event and
+tab_key_of_event (ctrl+tab, alt+shift arrows, ctrl+digit tab
+select, ctrl+i without meta, ctrl+shift+t). Leader layer:
+text-first leader text, escape/backspace clear, digit/w tab
+bindings, "<leader>"/"ctrl+x " shortcut lookup before the
+registry, queued_prompts vs app.exit empty-prompt guard
+(non-empty prompt swallows), session.media.view ->
+prompt.images.view when draft media present, miss consumed.
+Global dispatch precedence with bound-ness/guards injected as
+flags: plugin priority>0, session scroll, plugin any, palette
+(autocomplete guard), leader arm, child/parent expanded-empty
+guards, agent/variant/model cycles, messages_last_user,
+terminal.suspend, open.menu, background/interrupt guards,
+sidebar escape, app.exit empty+normal, prompt.paste, else
+input editing. pty_smoke gained --script leader (ctrl+x, esc,
+ctrl+p, esc, ctrl+c) for orig capture/compare. Registry
+lookup, leader deadline expiry fallthrough, and dispatch
+effects stay with the entry assembly; stdin read/select still
+a missing extern.
