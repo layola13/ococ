@@ -4983,19 +4983,79 @@ let compaction_expanded_of state message_id =
           (Tui_message.compaction_key message_id)
           state.live.expanded_reasoning_groups
 
-(* Store a disclosure choice: expanded = (verbosity high) XOR
-   (key in expanded_groups), so the stored membership is
-   [expanded <> high]. *)
-let set_group_expanded_value state key expanded =
-  let high =
-    Tui_message.verbosity_of_string (tui state).Tui.session_verbosity
-    = Tui_message.High
+(* Disclosure choices (routes/session/index.tsx groupExpanded +
+   context/session-tabs.tsx setGroupExpanded): the reader's
+   choice is an absolute boolean per group; with no choice, high
+   verbosity opens exploration/instructions/compaction groups
+   and everything else starts collapsed.  The renderer reads
+   expanded_groups as a flip of that default (key present =
+   flipped), so a choice is recorded under a marker entry and
+   the flip entry is re-derived whenever verbosity changes --
+   otherwise a group expanded at medium would collapse at high
+   and one collapsed at high would reopen at medium. *)
+let group_choice_marker expanded key =
+  (if expanded then "choice-expanded\000" else "choice-collapsed\000") ^ key
+
+let high_default_group_key key =
+  let starts prefix =
+    String.length key >= String.length prefix
+    && String.sub key 0 (String.length prefix) = prefix
   in
-  let groups = state.live.expanded_reasoning_groups in
+  starts "exploration:" || starts "instructions:" || starts "compaction:"
+
+let group_choice groups key =
+  if List.mem (group_choice_marker true key) groups then Some true
+  else if List.mem (group_choice_marker false key) groups then Some false
+  else None
+
+let store_group_choice ~high groups key expanded =
   let groups =
-    if expanded <> high then
-      if List.mem key groups then groups else key :: groups
-    else List.filter (fun k -> k <> key) groups
+    List.filter
+      (fun k ->
+        k <> key
+        && k <> group_choice_marker true key
+        && k <> group_choice_marker false key)
+      groups
+  in
+  let groups = group_choice_marker expanded key :: groups in
+  if expanded <> (high && high_default_group_key key) then key :: groups
+  else groups
+
+(* Verbosity changed: re-derive every recorded choice's flip
+   entry against the new high-verbosity default. *)
+let retranslate_group_choices ~high groups =
+  let marker expanded =
+    if expanded then "choice-expanded\000" else "choice-collapsed\000"
+  in
+  let choices =
+    List.filter_map
+      (fun entry ->
+        List.find_map
+          (fun expanded ->
+            let prefix = marker expanded in
+            if
+              String.length entry > String.length prefix
+              && String.sub entry 0 (String.length prefix) = prefix
+            then
+              Some
+                ( String.sub entry (String.length prefix)
+                    (String.length entry - String.length prefix),
+                  expanded )
+            else None)
+          [ true; false ])
+      groups
+  in
+  List.fold_left
+    (fun groups (key, expanded) -> store_group_choice ~high groups key expanded)
+    groups choices
+
+let verbosity_high verbosity =
+  Tui_message.verbosity_of_string verbosity = Tui_message.High
+
+let set_group_expanded_value state key expanded =
+  let high = verbosity_high (tui state).Tui.session_verbosity in
+  let groups =
+    store_group_choice ~high state.live.expanded_reasoning_groups key expanded
   in
   { state with live = { state.live with expanded_reasoning_groups = groups } }
 
@@ -5057,11 +5117,14 @@ let toggle_compaction state message_id =
    summary click) with the same header anchoring. *)
 let toggle_group state key =
   let groups = state.live.expanded_reasoning_groups in
-  let expanded = not (List.mem key groups) in
-  let groups =
-    if List.mem key groups then List.filter (fun k -> k <> key) groups
-    else key :: groups
+  let high = verbosity_high (tui state).Tui.session_verbosity in
+  let current =
+    match group_choice groups key with
+    | Some expanded -> expanded
+    | None -> (high && high_default_group_key key) <> List.mem key groups
   in
+  let expanded = not current in
+  let groups = store_group_choice ~high groups key expanded in
   let after =
     { state with live = { state.live with expanded_reasoning_groups = groups } }
   in
@@ -5705,7 +5768,15 @@ let set_screens state (screens : Tui_screens.data) =
   {
     state with
     screens;
-    live = { state.live with app = { app with tui } };
+    live =
+      {
+        state.live with
+        app = { app with tui };
+        expanded_reasoning_groups =
+          retranslate_group_choices
+            ~high:(verbosity_high screens.session_verbosity)
+            state.live.expanded_reasoning_groups;
+      };
   }
 let show_toast ?now state toast =
   let now = Option.value now ~default:(Unix.gettimeofday () *. 1000.0) in
@@ -12170,7 +12241,14 @@ and dispatch_command state command =
           {
             state with
             screens = { state.screens with session_verbosity = next };
-            live = { state.live with app = { app with tui } };
+            live =
+              {
+                state.live with
+                app = { app with tui };
+                expanded_reasoning_groups =
+                  retranslate_group_choices ~high:(verbosity_high next)
+                    state.live.expanded_reasoning_groups;
+              };
           }
       in
       (* a verbosity drop folds summaries on its own: anchor
@@ -12396,7 +12474,14 @@ let change_setting state dialog direction =
                              session_verbosity = value;
                            };
                          live =
-                           { state.live with app = { app with tui } };
+                           {
+                             state.live with
+                             app = { app with tui };
+                             expanded_reasoning_groups =
+                               retranslate_group_choices
+                                 ~high:(verbosity_high value)
+                                 state.live.expanded_reasoning_groups;
+                           };
                        }
                    | "session.markdown", Tui_dialogs.SString value ->
                        let source = value = "source" in
