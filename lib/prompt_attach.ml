@@ -2291,7 +2291,15 @@ let entry_of_json json =
       in
       (* Mentions ride back: agents/skills arrays, and file parts
          whose mention text is "@path" (attachment chips are
-         "[Image N]" etc. and stay files). *)
+         "[Image N]" etc. and stay files). A file part becomes a
+         mention only when the mention rebuilds it exactly
+         (codec.ts projectedPromptInput and history.tsx
+         parsePromptInfo keep uri/name/description/mention as
+         written): an inline data:/https:/media: uri, a
+         description, a kept path/server, an absent name, or a
+         file uri the name/path cannot reproduce stays a file
+         chip, or resubmitting and rewriting history would lose
+         the attachment itself. *)
       let mention_of item =
         match Json.find "mention" item with
         | Some mention -> (
@@ -2333,7 +2341,7 @@ let entry_of_json json =
         List.partition_map
           (fun (f : Tui_input.file_chip) ->
             if String.length f.label > 1 && f.label.[0] = '@' then
-              Left
+              let mention =
                 {
                   Tui_input.kind = Tui_input.File;
                   name =
@@ -2385,6 +2393,12 @@ let entry_of_json json =
                        Some (Buffer.contents buf)
                      else None);
                 }
+              in
+              if
+                f.name <> None && f.description = None && f.path = None
+                && f.server = None && mention_uri mention = f.uri
+              then Left mention
+              else Right f
             else Right f)
           files
       in
