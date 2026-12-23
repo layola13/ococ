@@ -2094,7 +2094,13 @@ let session_row_apply row sets =
       | None -> List.nth row i)
     Duck_db.session_v2_columns
 
-let put_session_duck store ?location (session : Session.t) =
+(* Phase 46: [persist:false] defers the fsync to the caller's
+   own persist, so [save_session] journals the session row and
+   the message batch into one frame / one fsync instead of two
+   (and a torn tail then drops both, never a session row whose
+   messages never landed).  Standalone [put_session] persists
+   immediately, as before. *)
+let put_session_duck_gen ~persist store ?location (session : Session.t) =
   duck_with_v2 store (fun state ->
       if state.broken <> None then Error (Invalid "duck backend broken")
       else
@@ -2147,9 +2153,12 @@ let put_session_duck store ?location (session : Session.t) =
                   Duck_db.session_v2_upsert state.duck row)
             with
             | Ok () ->
-                Duck_backend.persist "session_v2" state;
+                if persist then Duck_backend.persist "session_v2" state;
                 Ok session
             | Error msg -> Error (Invalid msg))
+
+let put_session_duck store ?location session =
+  put_session_duck_gen ~persist:true store ?location session
 
 let put_session store ?location (session : Session.t) =
   if Duck_backend.enabled () then put_session_duck store ?location session
@@ -4339,7 +4348,19 @@ let save_session store ?location (session : Session.t) =
   if not (Duck_backend.enabled ()) then
     save_session_sqlite store ?location session
   else
-    let* _ = put_session store ?location session in
+    (* Phase 46: the session row journals without its own
+       persist; the sync mutation's persist below flushes
+       session + messages as one batch frame / one fsync
+       (previously two fsyncs per append, since a real turn
+       moves time_updated/tokens/cost with the message).
+       Error exits persist explicitly, preserving the old
+       end state where the session row was already durable
+       when the history save failed; the legacy fallback's
+       first persist flushes the session row with it. *)
+    let* _ =
+      put_session_duck_gen ~persist:false store ?location session
+    in
+    let result =
     let session_id = session.Session.id in
     let history = Session.history session in
     let indexed = List.mapi (fun seq message -> (seq, message)) history in
@@ -4848,12 +4869,15 @@ let save_session store ?location (session : Session.t) =
                                                    Int64.of_int seq })
                                       | _ -> ())
                                     existing_refs;
-                                  if
-                                    deleted <> [] || writes <> []
-                                    || seq_only <> []
-                                  then
-                                    Duck_backend.persist
-                                      "session_message" state;
+                                  (* Phase 46: unconditional --
+                                     [Duck_db.save] no-ops on an
+                                     empty journal, and a
+                                     session-row-only change
+                                     (title/tokens) must flush
+                                     here, in the same fsync as
+                                     any message batch. *)
+                                  Duck_backend.persist
+                                    "session_message" state;
                                   Ok `Done)))
           in
           match outcome with
@@ -4869,6 +4893,19 @@ let save_session store ?location (session : Session.t) =
               Hashtbl.replace store.saved_messages session_id new_cache;
               release_blob_files store old_hashes;
               Ok session
+    in
+    (match result with
+     | Ok _ -> result
+     | Error _ ->
+         (* Phase 46 error exit: flush the deferred session
+            row (plus any partial mutation already journaled,
+            which the next persist would have flushed anyway)
+            so the durable end state matches the pre-merge
+            two-persist behaviour.  No-op when nothing is
+            journaled or the backend is broken. *)
+         duck_with store (fun state ->
+             Duck_backend.persist "session_v2" state);
+         result)
 
 let get_session_sqlite store session_id =
   let* row =

@@ -3512,3 +3512,87 @@ DAG 闭包 full 冷 0.0006、meta 冷
 - bear 真实图 sync/hash 复测、断电耐久
   未验；initial save 剩余为 persist fsync
   与编码成本，append fsync 同 phase44。
+
+## 第四十六阶段（2026-12-23，append 双 persist 合并）
+
+自选阶段（muse 88038 二选一，选 A）：append
+fsync 与 put_session persist 合并。定位：真实
+一轮 append 中 session 行随 time_updated/
+tokens/cost 一起变，save_session 先 put_session
+persist（fsync 1），再 sync 批 persist（fsync
+2）；strace 核实 phase45 合成形态（upsert
+project + initial + 3 append + title-only）共
+10 次 fsync = 1+2+3×2+1。且两帧之间 kill
+会留 session 行已更新、消息未落的半批。
+无格式变更（DUCKDB7），lib/duck_db.ml 未动。
+
+### 机制（lib/sqlite_store.ml）
+
+- put_session_duck_gen ~persist：save_session
+  以 persist:false 只 journal session 行，sync
+  变异末尾一次 persist 把 session+message/
+  part/asset/ref 作为一个 batch 帧（phase36
+  帧原子性）一次 fsync 落盘；撕尾整批丢弃，
+  不再有半批。独立 put_session 仍立即
+  persist，语义不变。
+- sync Done persist 改无条件：Duck_db.save
+  空 journal 时 no-op（unchanged 仍零写），
+  title/tokens-only 变更在此同帧落盘（仍
+  1 次 fsync，与合并前相同）。
+- 错误出口显式 persist：重复 id/界/foreign
+  part 等预校验失败时 session 行终态与合并
+  前一致（已耐久、历史 intact）；变异中途
+  错误时连同已 journal 的部分批一并落盘
+  （合并前该部分批本会在下一次 persist
+  落盘，内存态早已可见）。foreign-id 回退
+  legacy 全量路径时 session 行随其首个
+  persist 落盘（回退路径仍两次 persist，
+  未合并：全量 journal 合并可能触发
+  journal cap 快照压实，且该路径罕见）。
+- 诚实界：save 返回前 crash 则 session+
+  消息整批未确认、整批丢弃（此前 session
+  行可能已落）；跨进程并发同 session 仍是
+  既有竞态口径，延迟窗口内他进程 persist
+  的 reload 可能丢弃本进程未落 journal，
+  与既有 duck_with reload 语义同。
+
+### 读数（合成 session，phase45 二进制同场交错）
+
+2000 条约 2KB 消息，3 轮交错，每轮 5 次
+append（每 append 带 tokens/cost 变更），
+workspace：append 中位（不计首个）
+0.0347 -> 0.0195s（约 1.8 倍），initial
+0.108 -> 0.090s，文件增量 2800 -> 2792B/
+append（少一帧头+校验和）；unchanged 约
+0.004s、title-only 约 0.019s 两侧持平。
+strace 同形态 fsync 10 -> 6 次。/tmp 上
+append 约 0.0045s 两侧持平（fsync 廉价、
+CPU 主导，明记）。append 剩余约 19.5ms
+主项仍为单次 journal fsync，耐久语义不
+降级不消。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase46 12/12 ok：500 条
+  initial 耐久、append+session 变更恰一帧
+  且整批耐久、撕尾整批丢弃、损坏帧明拒、
+  title-only 一帧、unchanged 零写、独立
+  put_session 立即耐久、重复 id 错误出口
+  session 行耐久且历史 intact、foreign
+  回退耐久。
+- phase19-45 基线 1269 ok 全过，加
+  phase46 共 1281 ok/0 fail（逐个亲跑
+  计数；首轮 /tmp 塞满致 phase36 起假红，
+  清本线测试产物后重跑全绿）。显式
+  sqlite 子集 10/10。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛、FTS 同序、sqlite3 CLI
+  子进程：同 phase30，未动。
+- bear 真实图 sync/hash 复测、断电耐久
+  （kill -9 实测仍 phase36 口径，本阶段
+  以撕尾/损坏单测覆盖帧原子性）未验；
+  append 剩余单 fsync 与 legacy 回退双
+  persist 为后续候选。
