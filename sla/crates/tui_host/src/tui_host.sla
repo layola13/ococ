@@ -1302,3 +1302,379 @@ fn th_pending_tail_len(text: Str) -> i64 {
     }
     return 0;
 }
+
+// ---------- mouse decode (SGR + X10, notty Unescape shape) ----------
+// Button byte bits: low2 button (0 left 1 middle 2 right
+// 3 none), 4 shift, 8 meta, 16 ctrl, 32 motion, 64 wheel
+// (low2: 0 up 1 down 2 left 3 right), 128 extra buttons.
+// Kinds: 0 none, 1 press, 2 release, 3 drag (motion with a
+// button held), 4 scroll-up, 5 scroll-down, 6 hover
+// (no-button motion), 7 scroll-left, 8 scroll-right.
+// Coordinates out are 0-based. Mod mask as ThKey (1/2/4).
+struct ThMouse {
+    kind: i64,
+    button: i64,
+    x: i64,
+    y: i64,
+    mods: i64,
+}
+
+fn th_mouse_none() -> ThMouse {
+    return ThMouse { kind: 0, button: 3, x: 0, y: 0, mods: 0 };
+}
+
+fn th_mouse_from_button(button: i64, x: i64, y: i64, release: bool) -> ThMouse {
+    let mods: i64 = 0;
+    if button & 4 != 0 { mods = mods + 1; };
+    if button & 8 != 0 { mods = mods + 2; };
+    if button & 16 != 0 { mods = mods + 4; };
+    let low: i64 = button & 3;
+    if button & 64 != 0 {
+        let kind: i64 = 4 + low;
+        if low == 2 { kind = 7; };
+        if low == 3 { kind = 8; };
+        return ThMouse { kind: kind, button: low, x: x, y: y, mods: mods };
+    };
+    if button & 32 != 0 && low == 3 {
+        return ThMouse { kind: 6, button: low, x: x, y: y, mods: mods };
+    };
+    if release {
+        return ThMouse { kind: 2, button: low, x: x, y: y, mods: mods };
+    };
+    if button & 32 != 0 {
+        return ThMouse { kind: 3, button: low, x: x, y: y, mods: mods };
+    };
+    return ThMouse { kind: 1, button: low, x: x, y: y, mods: mods };
+}
+
+// SGR: body = "<button;x;y", final M=press/m=release.
+fn th_sgr_mouse(body: Str, final: i64) -> ThMouse {
+    if body.len == 0 || str_byte(body, 0) != 60 { return th_mouse_none(); };
+    if final != 77 && final != 109 { return th_mouse_none(); };
+    let rest: Str = str_sub(body, 1, body.len - 1);
+    let button: i64 = th_csi_part(rest, 0, 0);
+    let x: i64 = th_csi_part(rest, 1, 0);
+    let y: i64 = th_csi_part(rest, 2, 0);
+    if button < 0 || x <= 0 || y <= 0 { return th_mouse_none(); };
+    return th_mouse_from_button(button, x - 1, y - 1, final == 109);
+}
+
+// Legacy X10: CSI M then three bytes each value+32; button 3
+// (low2) with no motion/wheel is the release report.
+fn th_x10_mouse(cb: i64, cx: i64, cy: i64) -> ThMouse {
+    let button: i64 = cb - 32;
+    if button < 0 || cx < 32 || cy < 32 { return th_mouse_none(); };
+    let release: bool = button & 3 == 3 && button & 96 == 0;
+    return th_mouse_from_button(button, cx - 33, cy - 33, release);
+}
+
+// ---------- bracketed paste state (tui_notty step_app) ----------
+// Paste start/end toggle pasting; while pasting every key is
+// literal text (return/newline insert "\n", text inserts
+// itself, other keys insert nothing) -- never keybinding or
+// submit interpretation. Events: 0 start, 1 end, 2 return,
+// 3 newline, 4 text (arg), 5 other key. Mask: 1 insert
+// (inserted text in last), 2 toggled. Outside paste the
+// caller routes keys normally (mask 0 here).
+struct ThPaste {
+    pasting: bool,
+    last: Str,
+    inserts: i64,
+}
+
+fn th_paste_new() -> ThPaste {
+    return ThPaste { pasting: false, last: th_s(""), inserts: 0 };
+}
+
+fn th_paste_event(p: &ThPaste, event: i64, text: Str) -> i64 {
+    if event == 0 { p.pasting = true; return 2; };
+    if event == 1 { p.pasting = false; return 2; };
+    if p.pasting == false { return 0; };
+    if event == 2 || event == 3 {
+        p.last = th_s("\n");
+        p.inserts = p.inserts + 1;
+        return 1;
+    };
+    if event == 4 {
+        p.last = text;
+        p.inserts = p.inserts + 1;
+        return 1;
+    };
+    return 0;
+}
+
+// ---------- OSC 52 clipboard write (tui_effects) ----------
+fn th_base64(text: Str) -> Str {
+    let alphabet: Str = th_s("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/");
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < text.len {
+        let a: i64 = str_byte(text, i);
+        let b: i64 = 0;
+        let c: i64 = 0;
+        if i + 1 < text.len { b = str_byte(text, i + 1); };
+        if i + 2 < text.len { c = str_byte(text, i + 2); };
+        th_push_u8(&out, str_byte(alphabet, (a >> 2) as u64) as u8);
+        th_push_u8(&out, str_byte(alphabet, (((a & 3) << 4) | (b >> 4)) as u64) as u8);
+        if i + 1 < text.len {
+            th_push_u8(&out, str_byte(alphabet, (((b & 15) << 2) | (c >> 6)) as u64) as u8);
+        } else {
+            th_push_u8(&out, 61);
+        };
+        if i + 2 < text.len {
+            th_push_u8(&out, str_byte(alphabet, (c & 63) as u64) as u8);
+        } else {
+            th_push_u8(&out, 61);
+        };
+        i = i + 3;
+    }
+    return str_from_vec(out);
+}
+
+fn th_osc52(text: Str) -> Str {
+    let out: Str = th_esc("]52;c;");
+    out = th_cat(out, th_base64(text));
+    let bytes: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < out.len {
+        th_push_u8(&bytes, str_byte(out, i) as u8);
+        i = i + 1;
+    }
+    th_push_u8(&bytes, 7);
+    return str_from_vec(bytes);
+}
+
+// tmux: DCS tmux; ESC <seq> ST; screen (STY): DCS <seq> ST.
+fn th_osc52_wrapped(tmux: bool, sty: bool, text: Str) -> Str {
+    let seq: Str = th_osc52(text);
+    if tmux {
+        let out: Str = th_cat(th_esc("Ptmux;"), th_esc(""));
+        out = th_cat(out, seq);
+        out = th_cat(out, th_esc("\\"));
+        return out;
+    };
+    if sty {
+        let out: Str = th_cat(th_esc("P"), seq);
+        out = th_cat(out, th_esc("\\"));
+        return out;
+    };
+    return seq;
+}
+
+// Inside a multiplexer emit raw AND wrapped (same payload,
+// idempotent; tmux allow-passthrough defaults off).
+fn th_osc52_sequences(tmux: bool, sty: bool, text: Str) -> Str {
+    let seq: Str = th_osc52(text);
+    if tmux || sty {
+        return th_cat(seq, th_osc52_wrapped(tmux, sty, text));
+    };
+    return seq;
+}
+
+// ---------- incremental decoder assembly (decoder_feed) ----------
+// Queue of encoded events, arrival order preserved: plain
+// chunks (fed to the legacy Unescape filter at assembly) are
+// flushed before every extracted event, exactly like
+// flush_plain; legacy CSI forms the kitty parser rejects stay
+// inside the plain chunk verbatim. Hover replaces a trailing
+// queued hover. Unterminated CSI/DCS/APC tails wait in
+// pending for the next read; a lone trailing ESC is plain
+// (original holds nothing). Release sentinels are dropped.
+// Event encodings: plain:<bytes>, key:<kind>:<code>:<mods>,
+// hover:<x>,<y>, mouse:<kind>:<button>:<x>:<y>:<mods>,
+// paste:start|end, caps:<kind>, dcs:<1 xtgettcap|2 xtversion
+// |3 kitty-graphics|0 ignored>.
+struct ThDecoder {
+    pending: Str,
+    queue: Vec<Str>,
+    caps_notes: i64,
+    focused: bool,
+}
+
+fn th_decoder_new() -> ThDecoder {
+    return ThDecoder {
+        pending: th_s(""), queue: Vec::new(), caps_notes: 0, focused: true,
+    };
+}
+
+fn th_decoder_enqueue(d: &ThDecoder, event: Str) {
+    th_push_str(&d.queue, event);
+}
+
+fn th_is_hover_event(event: Str) -> bool {
+    if event.len < 6 { return false; };
+    return th_eq(str_sub(event, 0, 6), th_s("hover:"));
+}
+
+fn th_decoder_enqueue_hover(d: &ThDecoder, x: i64, y: i64) {
+    let event: Str = th_cat(th_s("hover:"), th_cat(
+        th_s(format("{}", x)), th_cat(th_s(","), th_s(format("{}", y)))));
+    let n: u64 = len(d.queue);
+    if n > 0 && th_is_hover_event(d.queue[n - 1]) {
+        d.queue[n - 1] = event;
+        return;
+    };
+    th_push_str(&d.queue, event);
+}
+
+fn th_plain_event(plain: Vec<u8>) -> Str {
+    if len(plain) == 0 { return th_s(""); };
+    return th_cat(th_s("plain:"), str_from_vec(plain));
+}
+
+fn th_decoder_feed(d: &ThDecoder, bytes: Str) {
+    let text: Str = th_cat(d.pending, bytes);
+    d.pending = th_s("");
+    let n: u64 = text.len;
+    let plain: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < n {
+        let b: i64 = str_byte(text, i);
+        let next: i64 = 0 - 1;
+        if i + 1 < n { next = str_byte(text, i + 1); };
+        if b == 27 && (next == 80 || next == 95) {
+            // DCS/APC, ST-terminated; consume, never key input.
+            let stop: u64 = n;
+            let j: u64 = i + 2;
+            while j + 1 < n && stop == n {
+                if str_byte(text, j) == 27 && str_byte(text, j + 1) == 92 {
+                    stop = j;
+                } else {
+                    j = j + 1;
+                };
+            }
+            if stop == n {
+                if true { let pev: Str = th_plain_event(plain); if pev.len > 0 { th_decoder_enqueue(d, pev); }; plain = Vec::new(); };
+                d.pending = str_sub(text, i, n - i);
+                i = n;
+            } else {
+                if true { let pev: Str = th_plain_event(plain); if pev.len > 0 { th_decoder_enqueue(d, pev); }; plain = Vec::new(); };
+                let body: Str = str_sub(text, i + 2, stop - i - 2);
+                let note: i64 = 0;
+                if next == 80 {
+                    note = 2;
+                    if body.len > 2 && (th_eq(str_sub(body, 0, 3), th_s("1+r"))
+                        || th_eq(str_sub(body, 0, 3), th_s("0+r"))) {
+                        note = 1;
+                    };
+                } else if body.len > 0 && str_byte(body, 0) == 71 {
+                    note = 3;
+                };
+                if note != 0 { d.caps_notes = d.caps_notes + 1; };
+                th_decoder_enqueue(d, th_cat(th_s("dcs:"), th_s(format("{}", note))));
+                i = stop + 2;
+            };
+        } else if b == 27 && next == 91 {
+            let j: u64 = i + 2;
+            let found: bool = false;
+            while j < n && found == false {
+                let fb: i64 = str_byte(text, j);
+                if fb >= 64 && fb <= 126 { found = true; } else { j = j + 1; };
+            }
+            if found == false {
+                if true { let pev: Str = th_plain_event(plain); if pev.len > 0 { th_decoder_enqueue(d, pev); }; plain = Vec::new(); };
+                d.pending = str_sub(text, i, n - i);
+                i = n;
+            } else {
+                let final: i64 = str_byte(text, j);
+                let body: Str = str_sub(text, i + 2, j - i - 2);
+                let caps: i64 = th_caps_reply_kind(body, final);
+                let handled: bool = false;
+                if caps != 0 {
+                    if true { let pev: Str = th_plain_event(plain); if pev.len > 0 { th_decoder_enqueue(d, pev); }; plain = Vec::new(); };
+                    if caps == 1 { d.focused = true; };
+                    if caps == 2 { d.focused = false; };
+                    if caps >= 3 { d.caps_notes = d.caps_notes + 1; };
+                    th_decoder_enqueue(d, th_cat(th_s("caps:"), th_s(format("{}", caps))));
+                    handled = true;
+                };
+                if handled == false && body.len > 0 && str_byte(body, 0) == 60
+                    && (final == 77 || final == 109) {
+                    let mouse: ThMouse = th_sgr_mouse(body, final);
+                    if mouse.kind == 6 {
+                        if true { let pev: Str = th_plain_event(plain); if pev.len > 0 { th_decoder_enqueue(d, pev); }; plain = Vec::new(); };
+                        th_decoder_enqueue_hover(d, mouse.x, mouse.y);
+                        handled = true;
+                    } else if mouse.kind != 0 {
+                        if true { let pev: Str = th_plain_event(plain); if pev.len > 0 { th_decoder_enqueue(d, pev); }; plain = Vec::new(); };
+                        let mev: Str = th_cat(th_s("mouse:"), th_s(format("{}", mouse.kind)));
+                        mev = th_cat(mev, th_s(":"));
+                        mev = th_cat(mev, th_s(format("{}", mouse.button)));
+                        mev = th_cat(mev, th_s(":"));
+                        mev = th_cat(mev, th_s(format("{}", mouse.x)));
+                        mev = th_cat(mev, th_s(":"));
+                        mev = th_cat(mev, th_s(format("{}", mouse.y)));
+                        mev = th_cat(mev, th_s(":"));
+                        mev = th_cat(mev, th_s(format("{}", mouse.mods)));
+                        th_decoder_enqueue(d, mev);
+                        handled = true;
+                    };
+                };
+                if handled == false && final == 126 && th_eq(body, th_s("200")) {
+                    if true { let pev: Str = th_plain_event(plain); if pev.len > 0 { th_decoder_enqueue(d, pev); }; plain = Vec::new(); };
+                    th_decoder_enqueue(d, th_s("paste:start"));
+                    handled = true;
+                };
+                if handled == false && final == 126 && th_eq(body, th_s("201")) {
+                    if true { let pev: Str = th_plain_event(plain); if pev.len > 0 { th_decoder_enqueue(d, pev); }; plain = Vec::new(); };
+                    th_decoder_enqueue(d, th_s("paste:end"));
+                    handled = true;
+                };
+                if handled == false {
+                    let key: ThKey = th_parse_kitty_csi(body, final);
+                    if key.kind == 14 {
+                        if true { let pev: Str = th_plain_event(plain); if pev.len > 0 { th_decoder_enqueue(d, pev); }; plain = Vec::new(); };
+                        handled = true;
+                    } else if key.kind != 0 {
+                        if true { let pev: Str = th_plain_event(plain); if pev.len > 0 { th_decoder_enqueue(d, pev); }; plain = Vec::new(); };
+                        let kev: Str = th_cat(th_s("key:"), th_s(format("{}", key.kind)));
+                        kev = th_cat(kev, th_s(":"));
+                        kev = th_cat(kev, th_s(format("{}", key.code)));
+                        kev = th_cat(kev, th_s(":"));
+                        kev = th_cat(kev, th_s(format("{}", key.mods)));
+                        th_decoder_enqueue(d, kev);
+                        handled = true;
+                    };
+                };
+                if handled == false {
+                    // Legacy form: stays in the plain chunk
+                    // verbatim for the Unescape filter.
+                    let k: u64 = i;
+                    while k <= j {
+                        th_push_u8(&plain, str_byte(text, k) as u8);
+                        k = k + 1;
+                    }
+                };
+                i = j + 1;
+            };
+        } else {
+            th_push_u8(&plain, b as u8);
+            i = i + 1;
+        };
+    }
+    if true { let pev: Str = th_plain_event(plain); if pev.len > 0 { th_decoder_enqueue(d, pev); }; plain = Vec::new(); };
+}
+
+fn th_decoder_next(d: &ThDecoder) -> Str {
+    if len(d.queue) == 0 { return th_s(""); };
+    let event: Str = d.queue[0];
+    let rest: Vec<Str> = Vec::new();
+    let i: u64 = 1;
+    while i < len(d.queue) {
+        th_push_str(&rest, d.queue[i]);
+        i = i + 1;
+    }
+    d.queue = rest;
+    return event;
+}
+
+fn th_decoder_queue_len(d: ThDecoder) -> i64 {
+    return len(d.queue) as i64;
+}
+
+// decoder_pending: queued events or legacy filter pending
+// (filter state injected until Unescape equivalent lands).
+fn th_decoder_has_pending(d: ThDecoder, filter_pending: bool) -> bool {
+    if len(d.queue) > 0 { return true; };
+    return filter_pending;
+}

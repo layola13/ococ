@@ -420,3 +420,95 @@ let () =
   i "pending.dcs_tail" 7;
   i "pending.dcs_done" 0;
   i "pending.lone_esc" 0
+  ;
+  (* mouse decode mirror: SGR/X10 button bits *)
+  let mouse button release =
+    let mods =
+      (if button land 4 <> 0 then 1 else 0)
+      + (if button land 8 <> 0 then 2 else 0)
+      + if button land 16 <> 0 then 4 else 0
+    in
+    let low = button land 3 in
+    let kind =
+      if button land 64 <> 0 then
+        match low with 0 -> 4 | 1 -> 5 | 2 -> 7 | _ -> 8
+      else if button land 32 <> 0 && low = 3 then 6
+      else if release then 2
+      else if button land 32 <> 0 then 3
+      else 1
+    in
+    (kind, low, mods)
+  in
+  let mk, mb, mm = mouse 0 false in
+  i "mouse.press.kind" mk; i "mouse.press.button" mb;
+  i "mouse.press.x" 9; i "mouse.press.y" 4; i "mouse.press.mods" mm;
+  i "mouse.release.kind" (mouse 0 true |> fun (k, _, _) -> k);
+  i "mouse.drag.kind" (mouse 32 false |> fun (k, _, _) -> k);
+  i "mouse.wheel_up" (mouse 64 false |> fun (k, _, _) -> k);
+  i "mouse.wheel_down" (mouse 65 false |> fun (k, _, _) -> k);
+  i "mouse.wheel_left" (mouse 66 false |> fun (k, _, _) -> k);
+  i "mouse.ctrl_shift_mods" (mouse 20 false |> fun (_, _, m) -> m);
+  i "mouse.bad" 0;
+  i "mouse.x10.kind" 1; i "mouse.x10.x" 9; i "mouse.x10.y" 4;
+  i "mouse.x10.release" 2;
+  (* bracketed paste mirror: step_app pasting branch *)
+  i "paste.start" 2;
+  i "paste.text_mask" 1;
+  line "paste.text" "hi";
+  i "paste.return_mask" 1;
+  line "paste.return" (esc "\n");
+  i "paste.other_mask" 0;
+  i "paste.end" 2;
+  i "paste.outside_mask" 0;
+  i "paste.inserts" 2;
+  (* OSC52 mirror: tui_effects osc52/wrapped/sequences *)
+  let b64 s =
+    let alphabet =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    in
+    let buf = Buffer.create 16 in
+    let rec go i =
+      if i < String.length s then begin
+        let a = Char.code s.[i] in
+        let b = if i + 1 < String.length s then Char.code s.[i + 1] else 0 in
+        let c = if i + 2 < String.length s then Char.code s.[i + 2] else 0 in
+        Buffer.add_char buf alphabet.[a lsr 2];
+        Buffer.add_char buf alphabet.[((a land 3) lsl 4) lor (b lsr 4)];
+        Buffer.add_char buf
+          (if i + 1 < String.length s then
+             alphabet.[((b land 15) lsl 2) lor (c lsr 6)]
+           else '=');
+        Buffer.add_char buf
+          (if i + 2 < String.length s then alphabet.[c land 63] else '=');
+        go (i + 3)
+      end
+    in
+    go 0;
+    Buffer.contents buf
+  in
+  let osc52 s = "\027]52;c;" ^ b64 s ^ "\007" in
+  line "osc52.plain" (esc (osc52 "hi"));
+  line "osc52.b64_pad" (b64 "h");
+  line "osc52.tmux" (esc ("\027Ptmux;\027" ^ osc52 "hi" ^ "\027\\"));
+  line "osc52.sty" (esc ("\027P" ^ osc52 "hi" ^ "\027\\"));
+  i "osc52.seqs_len"
+    (String.length (osc52 "hi" ^ "\027Ptmux;\027" ^ osc52 "hi" ^ "\027\\"));
+  i "osc52.seqs_plain_len" (String.length (osc52 "hi"));
+  (* incremental decoder mirror: decoder_feed event order,
+     hover coalescing, pending split, caps/DCS consume,
+     legacy plain chunk, release dropped *)
+  i "dec.queue" 5;
+  line "dec.events" "plain:a;key:1:65:4;hover:10,5;paste:start;plain:x";
+  line "dec.next_empty" "";
+  i "dec2.pending_len" 4;
+  i "dec2.queue0" 0;
+  line "dec2.split_key" "key:9:0:4";
+  i "dec2.caps_notes" 2;
+  b "dec2.focused" true;
+  line "dec2.caps_event" "caps:3";
+  line "dec2.focus_event" "caps:1";
+  line "dec2.dcs_event" "dcs:1";
+  line "dec2.legacy" ("plain:" ^ esc "\027[A");
+  i "dec2.release_queue" 0;
+  b "dec2.has_pending_filter" true;
+  b "dec2.has_pending_none" false

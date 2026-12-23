@@ -127,7 +127,15 @@ def main():
     ap.add_argument("--new", help="shell-quoted argv")
     ap.add_argument("--self-test", action="store_true",
                     help="run the built-in fixture on both sides")
-    ap.add_argument("--keys", default="68690d216c731b03")  # hi\r!ls ESC Ctrl-C
+    ap.add_argument("--keys", default=None,
+                    help="hex keys; overrides --script")
+    ap.add_argument("--script", default="basic",
+                    choices=("basic", "paste", "mouse", "kitty"),
+                    help="named key script for orig capture/compare: "
+                         "basic=hi CR !ls ESC Ctrl-C, paste=bracketed "
+                         "paste with newline, mouse=SGR press/drag/"
+                         "release/wheel/hover, kitty=CSI-u ctrl-a/"
+                         "shift-enter/release")
     ap.add_argument("--cols", type=int, default=80)
     ap.add_argument("--rows", type=int, default=24)
     ap.add_argument("--home", default="/tmp/tui_home")
@@ -153,7 +161,14 @@ def main():
                    "sys.stdout.flush()\"")
         a.orig = a.new = fixture
     env = {"HOME": a.home, "COLUMNS": str(a.cols), "LINES": str(a.rows)}
-    keys = bytes.fromhex(a.keys)
+    scripts = {
+        "basic": b"hi\r!ls\x1b\x03",
+        "paste": b"\x1b[200~hello\nworld\x1b[201~\x03",
+        "mouse": (b"\x1b[<0;10;5M\x1b[<32;11;5M\x1b[<0;11;5m"
+                  b"\x1b[<64;11;5M\x1b[<35;12;6M\x03"),
+        "kitty": b"\x1b[97;5u\x1b[13;2u\x1b[1;5:3A\x03",
+    }
+    keys = bytes.fromhex(a.keys) if a.keys else scripts[a.script]
     wait_for = a.wait_for.encode()
     if a.capture_orig:
         if not a.orig:

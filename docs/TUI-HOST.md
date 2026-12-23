@@ -135,3 +135,25 @@ button, not wheel), and unterminated CSI/DCS/APC pending-tail
 length for the incremental decoder. Legacy (non-kitty) bytes
 still feed the notty-Unescape equivalent at assembly time;
 stdin read/select remains a missing extern.
+
+Decoder/mouse/paste wiring landed meanwhile (pure): full SGR
+mouse decode (press/release/drag/wheel/hover, shift/meta/ctrl
+mods, 0-based coords) plus legacy X10 reports; bracketed
+paste state (start/end toggle, literal text while pasting,
+return/newline insert newline, never submit); OSC 52
+clipboard write with tmux/screen DCS wrapping and
+raw+wrapped sequences inside a multiplexer (tui_effects).
+Incremental decoder assembly mirrors decoder_feed: pending
+tail for unterminated CSI/DCS/APC split across reads, event
+queue in arrival order with plain chunks flushed before
+extracted events (legacy CSI forms stay verbatim in the
+plain chunk for the Unescape filter), hover coalescing
+(replace trailing hover), caps/DCS/APC consume with focus
+tracking, paste start/end events, kitty keys with release
+sentinels dropped, lone trailing ESC stays plain. SGR mouse
+non-hover reports decode here instead of falling through to
+notty; event shape is the same. pty_smoke gained named key
+scripts (--script basic|paste|mouse|kitty) for orig
+capture/compare; --keys still overrides. Stdin read/select
+remains a missing extern, so the decoder is fed by the entry
+assembly once it lands.
