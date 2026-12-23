@@ -57245,6 +57245,9 @@ struct ThPw {
     sel_y1: i64,
     sel_x2: i64,
     sel_y2: i64,
+    toast_active: i64,
+    toast_col: i64,
+    toast_lines: Vec<Str>,
     paints: i64,
     noops: i64,
     line_noops: i64,
@@ -57283,6 +57286,8 @@ fn th_pw_new(cols: i64, rows: i64, sync: i64, tc: i64,
         mw_press: 0, mw_scroll: 0,
         sel_active: 0, sel_x1: 0 - 1, sel_y1: 0 - 1,
         sel_x2: 0 - 1, sel_y2: 0 - 1,
+        toast_active: 0, toast_col: 0,
+        toast_lines: Vec::new(),
         paints: 0, noops: 0, line_noops: 0,
         invalidations: 0, writes: 0, write_bytes: 0,
         last_len: 0, last_hash: 0, last_kind: th_s("none"),
@@ -57445,6 +57450,24 @@ fn th_pw_rows(pw: &ThPw, h: &ThHw, sw: &ThSw,
                     rows[sy as usize], lo, hi);
             };
             sy = sy + 1;
+        }
+    };
+    // Toastwire (TUI72): overlay splice at top=1
+    // right=2 over the current frame (lib
+    // overlay_toast; right margin blanked).
+    if pw.toast_active != 0 {
+        let ti: u64 = 0;
+        while ti < len(pw.toast_lines) {
+            let ty: i64 = 1 + ti as i64;
+            if ty >= 0 && ty < pw.rows_n {
+                let spliced: Str = th_toast_prefix(
+                    rows[ty as usize], pw.toast_col);
+                spliced = th_cat(spliced,
+                    pw.toast_lines[ti]);
+                spliced = th_cat(spliced, th_s("  "));
+                rows[ty as usize] = spliced;
+            };
+            ti = ti + 1;
         }
     };
     return rows;
@@ -60441,6 +60464,994 @@ fn th_scroll_script(spec: Str) -> Str {
             th_pw_paint(&pw, &h, &sw, &loop);
         };
         th_push_str(&trace, th_scroll_trace(&sel, &mw, &tw,
+            &cw, &pw, &h, &sw, &loop, oi as i64 + 1,
+            label));
+        oi = oi + 1;
+    }
+    let out: Str = th_lc_join(&trace, th_s(";"));
+    out = th_cat(out, th_s("#ops="));
+    out = th_cat(out, th_dl_i(len(ops) as i64));
+    return out;
+}
+
+// ---------- toastwire (TUI72) ----------
+// Host/bin had zero toast primitives; selwire copy
+// success showed nothing. ThToast mirrors lib
+// tui_screens.ml toast queue + toast_overlay and
+// tui_app.ml show_toast / toast_box mouse paths.
+// Variant: 0 info, 1 success, 2 warning, 3 error.
+// Queue is parallel Vecs (title/msg/action + flags).
+// now_ms is injected (bin stamps th_now_ns, script
+// now| disclosed). Paint: th_toast_apply_pw computes
+// overlay lines into ThPw; th_pw_rows splices them
+// at top=1 right=2 over the current frame (lib
+// overlay_toast plain splice; right margin cells are
+// blanked to keep frame width, disclosed). Colors
+// via theme token subset: variant info13/success12/
+// warning11/error10, bg token3 (raised base standing
+// in for background.raised.high), text base token0,
+// muted token1; custom theme registry not wired.
+// Char cells for width/wrap (wide graphemes count 1).
+// NOT wired, disclosed per item: dialog-open skip
+// overlay (no dialog surface in bin frame yet),
+// update-toast/link-click priority over toast click,
+// Toast_action dispatch (action label recorded only),
+// manual right-click/Ctrl+C copy toast, dialog/tab/
+// scrollbar/transcript mouse targets, multi-click,
+// edge autoscroll, host clipboard spawn, editor
+// real-exec, transcript stitch + sidebar/tab clip,
+// save_setting write-back.
+
+struct ThToast {
+    line: i64,
+    has: i64,
+    has_title: i64,
+    title: Str,
+    msg: Str,
+    variant: i64,
+    duration: i64,
+    has_action: i64,
+    action: Str,
+    q_has_title: Vec<i64>,
+    q_title: Vec<Str>,
+    q_msg: Vec<Str>,
+    q_variant: Vec<i64>,
+    q_duration: Vec<i64>,
+    q_has_action: Vec<i64>,
+    q_action: Vec<Str>,
+    paused: i64,
+    remaining: i64,
+    started: i64,
+    hovered: i64,
+    now_ms: i64,
+    shows: i64,
+    coalesced: i64,
+    queued: i64,
+    dismisses: i64,
+    activates: i64,
+    pauses: i64,
+    resumes: i64,
+    expires: i64,
+    action_count: i64,
+    last_action_len: i64,
+    last_action_hash: i64,
+    box_col: i64,
+    box_w: i64,
+    box_h: i64,
+}
+
+fn th_toast_new(line: i64) -> ThToast {
+    return ThToast {
+        line: line, has: 0, has_title: 0,
+        title: th_s(""), msg: th_s(""), variant: 0,
+        duration: 5000, has_action: 0, action: th_s(""),
+        q_has_title: Vec::new(), q_title: Vec::new(),
+        q_msg: Vec::new(), q_variant: Vec::new(),
+        q_duration: Vec::new(), q_has_action: Vec::new(),
+        q_action: Vec::new(),
+        paused: 0, remaining: 0, started: 0, hovered: 0,
+        now_ms: 0, shows: 0, coalesced: 0, queued: 0,
+        dismisses: 0, activates: 0, pauses: 0,
+        resumes: 0, expires: 0, action_count: 0,
+        last_action_len: 0, last_action_hash: 0,
+        box_col: 0, box_w: 0, box_h: 0,
+    };
+}
+
+fn th_toast_same(t: &ThToast, has_title: i64,
+                 title: Str, msg: Str, variant: i64,
+                 has_action: i64, action: Str) -> i64 {
+    if t.has == 0 { return 0; };
+    if t.has_title != has_title { return 0; };
+    if has_title != 0 && th_eq(t.title, title) == false {
+        return 0;
+    };
+    if th_eq(t.msg, msg) == false { return 0; };
+    if t.variant != variant { return 0; };
+    if t.has_action != has_action { return 0; };
+    if has_action != 0
+            && th_eq(t.action, action) == false {
+        return 0;
+    };
+    return 1;
+}
+
+fn th_toast_q_same(t: &ThToast, i: i64, has_title: i64,
+                   title: Str, msg: Str, variant: i64,
+                   has_action: i64,
+                   action: Str) -> i64 {
+    if t.q_has_title[i as usize] != has_title {
+        return 0;
+    };
+    if has_title != 0 && th_eq(t.q_title[i as usize],
+            title) == false {
+        return 0;
+    };
+    if th_eq(t.q_msg[i as usize], msg) == false {
+        return 0;
+    };
+    if t.q_variant[i as usize] != variant { return 0; };
+    if t.q_has_action[i as usize] != has_action {
+        return 0;
+    };
+    if has_action != 0 && th_eq(t.q_action[i as usize],
+            action) == false {
+        return 0;
+    };
+    return 1;
+}
+
+// Rebuild queue keeping entries where keep(i) holds:
+// mode 0 drop first, mode 1 drop same-as-given.
+fn th_toast_q_rebuild(t: &ThToast, mode: i64,
+                      has_title: i64, title: Str,
+                      msg: Str, variant: i64,
+                      has_action: i64, action: Str) {
+    let nht: Vec<i64> = Vec::new();
+    let nt: Vec<Str> = Vec::new();
+    let nm: Vec<Str> = Vec::new();
+    let nv: Vec<i64> = Vec::new();
+    let nd: Vec<i64> = Vec::new();
+    let nha: Vec<i64> = Vec::new();
+    let na: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(t.q_msg) as i64 {
+        let keep: i64 = 1;
+        if mode == 0 && i == 0 { keep = 0; };
+        if mode == 1 && th_toast_q_same(t, i, has_title,
+                title, msg, variant, has_action,
+                action) != 0 {
+            keep = 0;
+        };
+        if keep != 0 {
+            th_push_i64(&nht, t.q_has_title[i as usize]);
+            th_push_str(&nt, t.q_title[i as usize]);
+            th_push_str(&nm, t.q_msg[i as usize]);
+            th_push_i64(&nv, t.q_variant[i as usize]);
+            th_push_i64(&nd, t.q_duration[i as usize]);
+            th_push_i64(&nha, t.q_has_action[i as usize]);
+            th_push_str(&na, t.q_action[i as usize]);
+        };
+        i = i + 1;
+    }
+    t.q_has_title = nht;
+    t.q_title = nt;
+    t.q_msg = nm;
+    t.q_variant = nv;
+    t.q_duration = nd;
+    t.q_has_action = nha;
+    t.q_action = na;
+}
+
+fn th_toast_set_current(t: &ThToast, has_title: i64,
+                        title: Str, msg: Str,
+                        variant: i64, duration: i64,
+                        has_action: i64, action: Str) {
+    t.has = 1;
+    t.has_title = has_title;
+    t.title = title;
+    t.msg = msg;
+    t.variant = variant;
+    t.duration = duration;
+    t.has_action = has_action;
+    t.action = action;
+    t.remaining = duration;
+    t.started = t.now_ms;
+}
+
+// lib toast_show. Returns 0 shown/replaced,
+// 1 coalesced, 2 queued.
+fn th_toast_show(t: &ThToast, has_title: i64,
+                 title: Str, msg: Str, variant: i64,
+                 duration: i64, has_action: i64,
+                 action: Str) -> i64 {
+    t.shows = t.shows + 1;
+    if t.line != 0 { return 0; };
+    if th_toast_same(t, has_title, title, msg, variant,
+            has_action, action) != 0 {
+        th_toast_set_current(t, has_title, title, msg,
+            variant, duration, has_action, action);
+        th_toast_q_rebuild(t, 1, has_title, title, msg,
+            variant, has_action, action);
+        t.coalesced = t.coalesced + 1;
+        return 1;
+    };
+    if t.has != 0 {
+        let i: i64 = 0;
+        while i < len(t.q_msg) as i64 {
+            if th_toast_q_same(t, i, has_title, title,
+                    msg, variant, has_action,
+                    action) != 0 {
+                t.coalesced = t.coalesced + 1;
+                return 1;
+            };
+            i = i + 1;
+        }
+        if t.paused != 0 || len(t.q_msg) > 0 {
+            th_push_i64(&t.q_has_title, has_title);
+            th_push_str(&t.q_title, title);
+            th_push_str(&t.q_msg, msg);
+            th_push_i64(&t.q_variant, variant);
+            th_push_i64(&t.q_duration, duration);
+            th_push_i64(&t.q_has_action, has_action);
+            th_push_str(&t.q_action, action);
+            t.queued = t.queued + 1;
+            return 2;
+        };
+    };
+    th_toast_set_current(t, has_title, title, msg,
+        variant, duration, has_action, action);
+    return 0;
+}
+
+// lib toast_dismiss.
+fn th_toast_dismiss(t: &ThToast) {
+    t.dismisses = t.dismisses + 1;
+    if len(t.q_msg) == 0 {
+        t.has = 0;
+        t.has_title = 0;
+        t.title = th_s("");
+        t.msg = th_s("");
+        t.has_action = 0;
+        t.action = th_s("");
+        t.paused = 0;
+        t.remaining = 0;
+        t.started = 0;
+        t.hovered = 0;
+        return;
+    };
+    let has_title: i64 = t.q_has_title[0];
+    let title: Str = t.q_title[0];
+    let msg: Str = t.q_msg[0];
+    let variant: i64 = t.q_variant[0];
+    let duration: i64 = t.q_duration[0];
+    let has_action: i64 = t.q_has_action[0];
+    let action: Str = t.q_action[0];
+    th_toast_q_rebuild(t, 0, 0, th_s(""), th_s(""), 0,
+        0, th_s(""));
+    th_toast_set_current(t, has_title, title, msg,
+        variant, duration, has_action, action);
+}
+
+// lib toast_activate: dismiss first, action recorded
+// only (Toast_action dispatch not wired disclosed).
+fn th_toast_activate(t: &ThToast) {
+    t.activates = t.activates + 1;
+    if t.has != 0 && t.has_action != 0 {
+        t.action_count = t.action_count + 1;
+        t.last_action_len = t.action.len as i64;
+        t.last_action_hash = th_text_checksum(t.action);
+    };
+    th_toast_dismiss(t);
+    t.hovered = 0;
+}
+
+fn th_toast_pause(t: &ThToast) {
+    if t.has == 0 || t.paused != 0 { return; };
+    let left: i64 = t.remaining
+        - (t.now_ms - t.started);
+    if left < 0 { left = 0; };
+    t.remaining = left;
+    t.paused = 1;
+    t.pauses = t.pauses + 1;
+}
+
+fn th_toast_resume(t: &ThToast) {
+    if t.has == 0 || t.paused == 0 { return; };
+    t.paused = 0;
+    t.started = t.now_ms;
+    t.resumes = t.resumes + 1;
+}
+
+// lib toast_expired + tick dismiss. Returns 1 when
+// a toast expired on this tick.
+fn th_toast_tick(t: &ThToast) -> i64 {
+    if t.line != 0 { return 0; };
+    if t.has == 0 || t.paused != 0 { return 0; };
+    if t.now_ms - t.started < t.remaining {
+        return 0;
+    };
+    t.expires = t.expires + 1;
+    th_toast_dismiss(t);
+    t.hovered = 0;
+    return 1;
+}
+
+// Char-cell helpers (wide graphemes count 1).
+fn th_toast_char_w(s: Str) -> i64 {
+    let n: i64 = 0;
+    let i: u64 = 0;
+    while i < s.len {
+        let lead: i64 = str_byte(s, i);
+        let size: u64 = 1;
+        if lead >= 240 { size = 4; }
+        else if lead >= 224 { size = 3; }
+        else if lead >= 192 { size = 2; };
+        if size > s.len - i { size = s.len - i; };
+        n = n + 1;
+        i = i + size;
+    }
+    return n;
+}
+
+fn th_toast_trunc(s: Str, width: i64) -> Str {
+    if width <= 0 { return th_s(""); };
+    let n: i64 = 0;
+    let i: u64 = 0;
+    while i < s.len && n < width {
+        let lead: i64 = str_byte(s, i);
+        let size: u64 = 1;
+        if lead >= 240 { size = 4; }
+        else if lead >= 224 { size = 3; }
+        else if lead >= 192 { size = 2; };
+        if size > s.len - i { size = s.len - i; };
+        n = n + 1;
+        i = i + size;
+    }
+    return str_sub(s, 0, i);
+}
+
+fn th_toast_spaces(n: i64) -> Str {
+    let out: Str = th_s("");
+    let i: i64 = 0;
+    while i < n {
+        out = th_cat(out, th_s(" "));
+        i = i + 1;
+    }
+    return out;
+}
+
+// lib wrap_words (char widths): split paragraphs on
+// newline, words on space (empties dropped), long
+// word truncated to width, greedy fill.
+fn th_toast_wrap(text: Str, width: i64) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if width <= 0 {
+        th_push_str(&out, text);
+        return out;
+    };
+    let paras: Vec<Str> = th_dl_split(text, 10);
+    if len(paras) == 0 {
+        th_push_str(&out, th_s(""));
+        return out;
+    };
+    let pi: u64 = 0;
+    while pi < len(paras) {
+        let words: Vec<Str> = th_dl_split(
+            paras[pi], 32);
+        let cur: Str = th_s("");
+        let any: i64 = 0;
+        let wi: u64 = 0;
+        while wi < len(words) {
+            let word: Str = words[wi];
+            if word.len > 0 {
+                any = 1;
+                if th_toast_char_w(word) > width {
+                    word = th_toast_trunc(word, width);
+                };
+                if cur.len == 0 {
+                    cur = word;
+                } else if th_toast_char_w(cur) + 1
+                        + th_toast_char_w(word)
+                        <= width {
+                    cur = th_cat(th_cat(cur, th_s(" ")),
+                        word);
+                } else {
+                    th_push_str(&out, cur);
+                    cur = word;
+                };
+            };
+            wi = wi + 1;
+        }
+        if any == 0 {
+            th_push_str(&out, th_s(""));
+        } else {
+            th_push_str(&out, cur);
+        };
+        pi = pi + 1;
+    }
+    return out;
+}
+
+fn th_toast_variant_token(variant: i64) -> i64 {
+    if variant == 1 { return 12; };
+    if variant == 2 { return 11; };
+    if variant == 3 { return 10; };
+    return 13;
+}
+
+// One overlay row: border + 2 pad + text + fill +
+// 2 pad + border, all on bg token3.
+fn th_toast_row(t: &ThToast, theme: i64, inner: i64,
+                text: Str, fg_token: i64,
+                bold: i64) -> Str {
+    let bg: ThColor = th_theme_token(theme, 3);
+    let border: Str = th_style(true, true,
+        th_theme_token(theme,
+            th_toast_variant_token(t.variant)),
+        true, bg, 0, th_s("┃"));
+    let visible: Str = th_toast_trunc(text, inner);
+    let fill: i64 = inner - th_toast_char_w(visible);
+    if fill < 0 { fill = 0; };
+    let out: Str = border;
+    out = th_cat(out, th_style(true, false,
+        th_color_transparent(), true, bg, 0,
+        th_s("  ")));
+    out = th_cat(out, th_style(true, true,
+        th_theme_token(theme, fg_token), true, bg,
+        bold, visible));
+    out = th_cat(out, th_style(true, false,
+        th_color_transparent(), true, bg, 0,
+        th_toast_spaces(fill)));
+    out = th_cat(out, th_style(true, false,
+        th_color_transparent(), true, bg, 0,
+        th_s("  ")));
+    out = th_cat(out, border);
+    return out;
+}
+
+// lib toast_overlay lines; empty when no current
+// toast, line mode, or maxWidth < 8.
+fn th_toast_lines(t: &ThToast, cols: i64,
+                  theme: i64) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if t.has == 0 || t.line != 0 { return out; };
+    let maxw: i64 = cols - 6;
+    if maxw > 60 { maxw = 60; };
+    if maxw < 8 { return out; };
+    let inner: i64 = maxw - 6;
+    let aff: Str = th_s("x");
+    if t.has_action != 0 {
+        aff = th_cat(th_s("› "), t.action);
+    };
+    let aff_w: i64 = th_toast_char_w(aff);
+    th_push_str(&out, th_toast_row(t, theme, inner,
+        th_s(""), 0, 0));
+    if t.has_title != 0 {
+        let gap: i64 = inner
+            - th_toast_char_w(t.title) - aff_w - 2;
+        if gap < 1 { gap = 1; };
+        let title_line: Str = th_toast_trunc(t.title,
+            inner - aff_w - 2);
+        title_line = th_cat(title_line,
+            th_toast_spaces(gap));
+        title_line = th_cat(title_line, th_s("  "));
+        title_line = th_cat(title_line, aff);
+        th_push_str(&out, th_toast_row(t, theme, inner,
+            title_line, 0, 1));
+        let body: Vec<Str> = th_toast_wrap(t.msg, inner);
+        let i: u64 = 0;
+        while i < len(body) {
+            th_push_str(&out, th_toast_row(t, theme,
+                inner, body[i], 0, 0));
+            i = i + 1;
+        }
+    } else {
+        let text_w: i64 = inner - aff_w - 2;
+        if text_w < 1 { text_w = 1; };
+        let body: Vec<Str> = th_toast_wrap(t.msg,
+            text_w);
+        let i: u64 = 0;
+        while i < len(body) {
+            if i == 0 {
+                let gap: i64 = inner
+                    - th_toast_char_w(body[i]) - aff_w;
+                if gap < 2 { gap = 2; };
+                let first: Str = th_cat(body[i],
+                    th_toast_spaces(gap));
+                first = th_cat(first, aff);
+                th_push_str(&out, th_toast_row(t, theme,
+                    inner, first, 0, 0));
+            } else {
+                th_push_str(&out, th_toast_row(t, theme,
+                    inner, body[i], 0, 0));
+            };
+            i = i + 1;
+        }
+    };
+    if len(t.q_msg) > 0 {
+        let more: Str = th_cat(th_s("+"),
+            th_dl_i(len(t.q_msg) as i64));
+        more = th_cat(more, th_s(" more"));
+        th_push_str(&out, th_toast_row(t, theme, inner,
+            more, 1, 0));
+    };
+    th_push_str(&out, th_toast_row(t, theme, inner,
+        th_s(""), 0, 0));
+    return out;
+}
+
+fn th_toast_apply_pw(t: &ThToast, pw: &ThPw) {
+    let lines: Vec<Str> = th_toast_lines(t, pw.cols,
+        pw.theme);
+    if len(lines) == 0 {
+        pw.toast_active = 0;
+        pw.toast_col = 0;
+        pw.toast_lines = Vec::new();
+        t.box_col = 0;
+        t.box_w = 0;
+        t.box_h = 0;
+        return;
+    };
+    let maxw: i64 = pw.cols - 6;
+    if maxw > 60 { maxw = 60; };
+    let col: i64 = pw.cols - 2 - maxw;
+    if col < 0 { col = 0; };
+    pw.toast_active = 1;
+    pw.toast_col = col;
+    pw.toast_lines = lines;
+    t.box_col = col;
+    t.box_w = maxw;
+    t.box_h = len(lines) as i64;
+}
+
+// Plain prefix of a frame row up to col chars
+// (lib overlay_toast splice), padded to col.
+fn th_toast_prefix(row: Str, col: i64) -> Str {
+    let plain: Str = th_sel_plain_row(row);
+    let out: Str = th_toast_trunc(plain, col);
+    let fill: i64 = col - th_toast_char_w(out);
+    if fill > 0 {
+        out = th_cat(out, th_toast_spaces(fill));
+    };
+    return out;
+}
+
+fn th_toast_hit(t: &ThToast, pw: &ThPw, x: i64,
+                y: i64) -> i64 {
+    if t.has == 0 || t.line != 0 { return 0; };
+    let lines: Vec<Str> = th_toast_lines(t, pw.cols,
+        pw.theme);
+    if len(lines) == 0 { return 0; };
+    let maxw: i64 = pw.cols - 6;
+    if maxw > 60 { maxw = 60; };
+    let col: i64 = pw.cols - 2 - maxw;
+    if col < 0 { col = 0; };
+    if x >= col && x < col + maxw && y >= 1
+            && y < 1 + len(lines) as i64 {
+        return 1;
+    };
+    return 0;
+}
+
+// Bin entry: one decoder event. Tick expiry first
+// (lib tick), then selwire/mousewire routing exactly
+// as before; copy success shows the info toast; toast
+// mouse (hover/press/drag pause in box, out resume,
+// release activate; plain-click activate without
+// pause) unless the release copied (lib copy branch
+// wins). Drive-phase stays poll-consumed via ThMw.
+// Line mode: no toast at all.
+fn th_toast_event(t: &ThToast, sel: &ThSel,
+                  mw: &ThMw, cw: &ThCw, pw: &ThPw,
+                  sw: &ThSw, h: &ThHw,
+                  loop: &ThLoop, session: &ThSession,
+                  dec: &ThDecoder, event: Str,
+                  write: i64) -> Str {
+    th_toast_tick(t);
+    let copies_before: i64 = sel.copies;
+    let pre_press: i64 = mw.press;
+    let label: Str = th_sel_event(sel, mw, cw, pw, sw,
+        h, loop, session, dec, event, write);
+    if t.line != 0 {
+        th_toast_apply_pw(t, pw);
+        return label;
+    };
+    if sel.copies > copies_before {
+        th_toast_show(t, 0, th_s(""),
+            th_s("Copied to clipboard"), 0, 5000, 0,
+            th_s(""));
+        th_toast_apply_pw(t, pw);
+        return label;
+    };
+    let is_mouse: bool = event.len >= 6
+        && th_eq(str_sub(event, 0, 6), th_s("mouse:"));
+    let is_hover: bool = event.len >= 6
+        && th_eq(str_sub(event, 0, 6), th_s("hover:"));
+    if is_mouse == false && is_hover == false {
+        th_toast_apply_pw(t, pw);
+        return label;
+    };
+    let kind: i64 = 6;
+    let x: i64 = 0;
+    let y: i64 = 0;
+    if is_hover {
+        let f: Vec<Str> = th_dl_split(
+            str_sub(event, 6, event.len - 6), 44);
+        x = th_dl_int(th_dl_f(&f, 0));
+        y = th_dl_int(th_dl_f(&f, 1));
+    } else {
+        let f: Vec<Str> = th_dl_split(event, 58);
+        kind = th_dl_int(th_dl_f(&f, 1));
+        x = th_dl_int(th_dl_f(&f, 3));
+        y = th_dl_int(th_dl_f(&f, 4));
+    };
+    if kind == 4 || kind == 5 || kind == 7
+            || kind == 8 {
+        th_toast_apply_pw(t, pw);
+        return label;
+    };
+    let hit: i64 = th_toast_hit(t, pw, x, y);
+    if hit != 0 {
+        t.hovered = 1;
+        if kind == 2 {
+            if pre_press == 0 || mw.plain == 0 {
+                th_toast_pause(t);
+            };
+            let had_action: i64 = 0;
+            if t.has != 0 && t.has_action != 0 {
+                had_action = 1;
+            };
+            th_toast_activate(t);
+            if th_eq(label,
+                    th_s("mouse-drive-consume"))
+                    == false {
+                if had_action != 0 {
+                    label = th_s("toast-action");
+                } else {
+                    label = th_s("toast-activate");
+                };
+            };
+        } else {
+            th_toast_pause(t);
+        };
+    } else {
+        t.hovered = 0;
+        th_toast_resume(t);
+    };
+    th_toast_apply_pw(t, pw);
+    return label;
+}
+
+fn th_toast_trace(t: &ThToast, sel: &ThSel,
+                  mw: &ThMw, tw: &ThTw, cw: &ThCw,
+                  pw: &ThPw, h: &ThHw, sw: &ThSw,
+                  loop: &ThLoop, idx: i64,
+                  label: Str) -> Str {
+    let out: Str = th_scroll_trace(sel, mw, tw, cw, pw,
+        h, sw, loop, idx, label);
+    let vals: Vec<i64> = Vec::new();
+    th_push_i64(&vals, t.has);
+    th_push_i64(&vals, t.variant);
+    th_push_i64(&vals, t.duration);
+    th_push_i64(&vals, t.remaining);
+    th_push_i64(&vals, t.started);
+    th_push_i64(&vals, t.paused);
+    th_push_i64(&vals, t.hovered);
+    th_push_i64(&vals, len(t.q_msg) as i64);
+    th_push_i64(&vals, t.shows);
+    th_push_i64(&vals, t.coalesced);
+    th_push_i64(&vals, t.queued);
+    th_push_i64(&vals, t.dismisses);
+    th_push_i64(&vals, t.activates);
+    th_push_i64(&vals, t.pauses);
+    th_push_i64(&vals, t.resumes);
+    th_push_i64(&vals, t.expires);
+    th_push_i64(&vals, t.action_count);
+    th_push_i64(&vals, t.last_action_len);
+    th_push_i64(&vals, t.last_action_hash);
+    th_push_i64(&vals, t.msg.len as i64);
+    th_push_i64(&vals, th_text_checksum(t.msg));
+    th_push_i64(&vals, t.title.len as i64);
+    th_push_i64(&vals, t.box_col);
+    th_push_i64(&vals, t.box_w);
+    th_push_i64(&vals, t.box_h);
+    th_push_i64(&vals, pw.toast_active);
+    th_push_i64(&vals, t.line);
+    th_push_i64(&vals, t.now_ms);
+    out = th_cat(out, th_s(":"));
+    let i: u64 = 0;
+    while i < len(vals) {
+        if i > 0 { out = th_cat(out, th_s(",")); };
+        out = th_cat(out, th_dl_i(vals[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+// Script ops as th_scroll_script, plus
+// show|<variant>,<duration>,<has_title>,
+// <title>,<has_action>,<action>,<msg>
+// (script injection of other toasts
+// disclosed; bin only shows copy info),
+// dismiss, activate, tick. now| stamps
+// both burst and toast clocks; timeout
+// ticks toast expiry like the bin.
+fn th_toast_script(spec: Str) -> Str {
+    let h: ThHw = th_hw_new();
+    h.fuzzy = 1;
+    h.rows_override = 0;
+    h.width = 48;
+    h.ke.defer_settle = 1;
+    let loop: ThLoop = th_loop_new();
+    loop.phase = 2;
+    loop.draws = 1;
+    let session: ThSession = th_session_new();
+    h.ke.mask1 = th_session_event(&session, 0, 0);
+    let sw: ThSw = th_sw_new();
+    let cw: ThCw = th_cw_new(th_s("xterm-kitty"),
+        th_s(""), th_s("truecolor"), 0, 0, 0, 0, 0);
+    let pw: ThPw = th_pw_new(48, 6, cw.sync, cw.tc, 1, 0);
+    let dec: ThDecoder = th_decoder_new();
+    let tw: ThTw = th_tw_new();
+    let mw: ThMw = th_mw_new(0);
+    let sel: ThSel = th_sel_new(0, 0, 0, 0);
+    let toast: ThToast = th_toast_new(0);
+    let cli_has: i64 = 0;
+    let cli_text: Str = th_s("");
+    let tui_has: i64 = 0;
+    let tui_text: Str = th_s("");
+    let envc_text: Str = th_s("");
+    let trace: Vec<Str> = Vec::new();
+    th_pw_paint(&pw, &h, &sw, &loop);
+    th_push_str(&trace, th_toast_trace(&toast, &sel, &mw, &tw,
+        &cw, &pw, &h, &sw, &loop, 0, th_s("start")));
+    let ops: Vec<Str> = th_dl_split(spec, 59);
+    let oi: u64 = 0;
+    while oi < len(ops) {
+        let raw: Str = th_xt_unesc(ops[oi]);
+        let label: Str = th_s("");
+        let painted: i64 = 0;
+        if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("reply|")) {
+            th_decoder_feed(&dec,
+                str_sub(raw, 6, raw.len - 6));
+            let labels: Vec<Str> = Vec::new();
+            while len(dec.queue) as i64 > 0 {
+                let event: Str = th_decoder_next(&dec);
+                let ev_label: Str = th_toast_event(&toast, &sel,
+                    &mw, &cw, &pw, &sw, &h, &loop,
+                    &session, &dec, event, 0);
+                th_tw_note_scheme(&tw, cw.scheme);
+                th_push_str(&labels, ev_label);
+                th_pw_paint(&pw, &h, &sw, &loop);
+                painted = 1;
+            }
+            if len(labels) == 0 {
+                label = th_s("reply-none");
+            } else {
+                label = th_lc_join(&labels, th_s("+"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3),
+                    th_s("ev|")) {
+            label = th_toast_event(&toast, &sel, &mw,
+                &cw, &pw, &sw, &h, &loop, &session,
+                &dec, str_sub(raw, 3, raw.len - 3), 0);
+            th_tw_note_scheme(&tw, cw.scheme);
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("cfg|")) {
+            let text: Str = str_sub(raw, 4, raw.len - 4);
+            if th_eq(text, th_s("-")) {
+                cli_has = 0;
+                cli_text = th_s("");
+            } else {
+                cli_has = 1;
+                cli_text = text;
+            };
+            label = th_s("cfg");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("tui|")) {
+            let text: Str = str_sub(raw, 4, raw.len - 4);
+            if th_eq(text, th_s("-")) {
+                tui_has = 0;
+                tui_text = th_s("");
+            } else {
+                tui_has = 1;
+                tui_text = text;
+            };
+            label = th_s("tui");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("envc|")) {
+            let text: Str = str_sub(raw, 5, raw.len - 5);
+            if th_eq(text, th_s("-")) {
+                envc_text = th_s("");
+            } else {
+                envc_text = text;
+            };
+            label = th_s("envc");
+        } else if th_eq(raw, th_s("load")) {
+            th_tw_resolve(&tw, cli_has, cli_text,
+                tui_has, tui_text, envc_text);
+            sel.manual = tw.copy_manual;
+            mw.speed_milli = tw.scroll_speed_milli;
+            mw.accel = tw.scroll_accel;
+            th_toast_apply_pw(&toast, &pw);
+            if th_tw_apply_pw(&tw, &pw) != 0 {
+                label = th_s("load-change");
+            } else {
+                label = th_s("load-same");
+            };
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("mux|")) {
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 4, raw.len - 4), 44);
+            sel.tmux = th_dl_int(th_dl_f(&f, 0));
+            sel.sty = th_dl_int(th_dl_f(&f, 1));
+            label = th_s("mux");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("speed|")) {
+            mw.speed_milli = th_dl_int(
+                str_sub(raw, 6, raw.len - 6));
+            label = th_s("speed");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("accel|")) {
+            mw.accel = th_dl_int(
+                str_sub(raw, 6, raw.len - 6));
+            label = th_s("accel");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("now|")) {
+            mw.now_ms = th_dl_int(
+                str_sub(raw, 4, raw.len - 4));
+            toast.now_ms = mw.now_ms;
+            label = th_s("now");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("show|")) {
+            th_toast_tick(&toast);
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 5, raw.len - 5), 44);
+            let msg: Str = th_s("");
+            let fi: i64 = 6;
+            while fi < len(f) as i64 {
+                if fi > 6 {
+                    msg = th_cat(msg, th_s(","));
+                };
+                msg = th_cat(msg, th_dl_f(&f, fi));
+                fi = fi + 1;
+            }
+            let rc: i64 = th_toast_show(&toast,
+                th_dl_int(th_dl_f(&f, 2)),
+                th_dl_f(&f, 3), msg,
+                th_dl_int(th_dl_f(&f, 0)),
+                th_dl_int(th_dl_f(&f, 1)),
+                th_dl_int(th_dl_f(&f, 4)),
+                th_dl_f(&f, 5));
+            th_toast_apply_pw(&toast, &pw);
+            if rc == 1 {
+                label = th_s("toast-coalesce");
+            } else if rc == 2 {
+                label = th_s("toast-queue");
+            } else {
+                label = th_s("toast-show");
+            };
+        } else if th_eq(raw, th_s("dismiss")) {
+            th_toast_dismiss(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("toast-dismiss");
+        } else if th_eq(raw, th_s("activate")) {
+            th_toast_activate(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("toast-activate-op");
+        } else if th_eq(raw, th_s("tick")) {
+            if th_toast_tick(&toast) != 0 {
+                label = th_s("toast-expire");
+            } else {
+                label = th_s("toast-tick");
+            };
+            th_toast_apply_pw(&toast, &pw);
+        } else if th_eq(raw, th_s("enter")) {
+            let q: Str = th_cw_query(&cw);
+            if q.len > 0 {
+                label = th_s("enter");
+            } else if cw.line != 0 {
+                label = th_s("enter-line");
+            } else {
+                label = th_s("enter-again");
+            };
+        } else if th_eq(raw, th_s("timeout")) {
+            th_cw_timeout(&cw);
+            th_toast_tick(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("timeout");
+        } else if th_eq(raw, th_s("paint")) {
+            label = th_s("paint");
+        } else if th_eq(raw, th_s("line|on")) {
+            cw.line = 1;
+            pw.line = 1;
+            mw.line = 1;
+            sel.line = 1;
+            toast.line = 1;
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("line-on");
+        } else if th_eq(raw, th_s("line|off")) {
+            cw.line = 0;
+            pw.line = 0;
+            mw.line = 0;
+            sel.line = 0;
+            toast.line = 0;
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("line-off");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("type|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_cat(th_s("plain:"),
+                        str_sub(raw, 5, raw.len - 5)));
+            };
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("submit|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                let text: Str = str_sub(raw, 7,
+                    raw.len - 7);
+                if text.len > 0 {
+                    if str_byte(text, 0) == 33 {
+                        h.ke.edit.text = str_sub(text, 1,
+                            text.len - 1);
+                        h.ke.edit.mode = 1;
+                    } else {
+                        h.ke.edit.text = text;
+                        h.ke.edit.mode = 0;
+                    };
+                    h.ke.edit.cursor =
+                        h.ke.edit.text.len as i64;
+                    h.ke.edit.anchor = 0 - 1;
+                    h.ac.visible = false;
+                };
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_s("plain:\r"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3), th_s("tp|")) {
+            label = th_sw_tp(&sw, &loop,
+                str_sub(raw, 3, raw.len - 3));
+        } else if th_eq(raw, th_s("esc")) {
+            label = th_sw_esc(&sw, &loop);
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("resize|")) {
+            let dims: Vec<Str> = th_dl_split(
+                str_sub(raw, 7, raw.len - 7), 120);
+            let cols: i64 = th_dl_int(th_dl_f(&dims, 0));
+            let rows: i64 = th_dl_int(th_dl_f(&dims, 1));
+            if th_pw_resize(&pw, cols, rows) {
+                h.width = pw.cols;
+                label = th_s("resize");
+            } else {
+                label = th_s("resize-same");
+            };
+            th_toast_apply_pw(&toast, &pw);
+        } else {
+            label = th_s("bogus-op");
+        };
+        if painted == 0 {
+            th_pw_paint(&pw, &h, &sw, &loop);
+        };
+        th_push_str(&trace, th_toast_trace(&toast, &sel, &mw, &tw,
             &cw, &pw, &h, &sw, &loop, oi as i64 + 1,
             label));
         oi = oi + 1;

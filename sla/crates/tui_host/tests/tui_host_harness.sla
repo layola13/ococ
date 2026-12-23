@@ -2297,6 +2297,7 @@ fn h_visual_screens() {
             h_mousewire();
             h_selwire();
             h_scrollwire();
+            h_toastwire();
         },
     }
 }
@@ -14428,6 +14429,10 @@ fn h_segment(seg: Str) -> bool {
                 h_scrollwire();
                 return true;
             };
+            if th_eq(seg, th_s("toastwire")) {
+                h_toastwire();
+                return true;
+            };
     return false;
 }
 
@@ -15462,4 +15467,108 @@ fn h_scrollwire_6() {
     h_line("scrollwire.mux_scroll_unaffected", th_scroll_script(th_s("mux|1,0;cfg|{\"scroll\":{\"speed\":2}};load;reply|\\x1b[<65\\;10\\;3M")));
     h_line("scrollwire.load_same_twice", th_scroll_script(th_s("cfg|{\"scroll\":{\"speed\":2}};load;load;reply|\\x1b[<65\\;10\\;3M")));
     h_line("scrollwire.accel_reload_same_keeps_burst", th_scroll_script(th_s("cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;load;now|50;reply|\\x1b[<65\\;10\\;3M")));
+}
+fn h_toastwire() {
+    h_toastwire_0();
+    h_toastwire_1();
+    h_toastwire_2();
+    h_toastwire_3();
+    h_toastwire_4();
+    h_toastwire_5();
+}
+fn h_toastwire_0() {
+    h_line("toastwire.copy_shows_toast", th_toast_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m")));
+    h_line("toastwire.copy_toast_paint_noop", th_toast_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;paint;paint")));
+    h_line("toastwire.copy_twice_coalesce", th_toast_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;now|1000;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m")));
+    h_line("toastwire.copy_coalesce_refresh_expiry", th_toast_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;now|4000;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;now|8000;tick;now|9000;tick")));
+    h_line("toastwire.copy_expire_boundary", th_toast_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;now|4999;tick;now|5000;tick")));
+    h_line("toastwire.copy_expire_via_timeout", th_toast_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;now|6000;timeout")));
+    h_line("toastwire.copy_expire_via_event", th_toast_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;now|6000;reply|\\x1b[<35\\;2\\;6M")));
+    h_line("toastwire.copy_expire_via_key", th_toast_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;now|6000;type|x")));
+    h_line("toastwire.hover_pause_resume", th_toast_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;now|1000;reply|\\x1b[<35\\;20\\;2M;now|9000;tick;reply|\\x1b[<35\\;2\\;6M;now|12999;tick;now|13000;tick")));
+    h_line("toastwire.hover_pause_twice", th_toast_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;now|1000;reply|\\x1b[<35\\;20\\;2M;now|2000;reply|\\x1b[<35\\;21\\;2M;now|3000;reply|\\x1b[<35\\;2\\;6M;now|6999;tick;now|7000;tick")));
+    h_line("toastwire.release_dismiss_plain", th_toast_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;reply|\\x1b[<0\\;20\\;2M;reply|\\x1b[<0\\;20\\;2m")));
+    h_line("toastwire.release_dismiss_converted", th_toast_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;reply|\\x1b[<0\\;20\\;2m")));
+    h_line("toastwire.press_pause_drag_out_resume", th_toast_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;now|1000;reply|\\x1b[<0\\;20\\;2M;now|2000;reply|\\x1b[<32\\;2\\;6M;reply|\\x1b[<0\\;2\\;6m;now|5999;tick;now|6000;tick")));
+    h_line("toastwire.drag_in_box_pause", th_toast_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;reply|\\x1b[<0\\;1\\;6M;now|1000;reply|\\x1b[<32\\;20\\;2M;now|9000;tick;reply|\\x1b[<0\\;2\\;6m")));
+    h_line("toastwire.wheel_in_box_no_pause", th_toast_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;now|1000;reply|\\x1b[<65\\;20\\;2M;now|5000;tick")));
+    h_line("toastwire.show_info", th_toast_script(th_s("show|0,5000,0,,0,,hello toast")));
+}
+fn h_toastwire_1() {
+    h_line("toastwire.show_success", th_toast_script(th_s("show|1,5000,0,,0,,saved ok")));
+    h_line("toastwire.show_warning", th_toast_script(th_s("show|2,5000,0,,0,,careful now")));
+    h_line("toastwire.show_error", th_toast_script(th_s("show|3,5000,0,,0,,it broke")));
+    h_line("toastwire.show_title", th_toast_script(th_s("show|0,5000,1,Heads up,0,,body text here")));
+    h_line("toastwire.show_title_action", th_toast_script(th_s("show|1,5000,1,Update,1,Restart,body")));
+    h_line("toastwire.show_action", th_toast_script(th_s("show|0,5000,0,,1,Update now,new version")));
+    h_line("toastwire.activate_action_records", th_toast_script(th_s("show|0,5000,0,,1,Update now,new version;reply|\\x1b[<0\\;20\\;2M;reply|\\x1b[<0\\;20\\;2m")));
+    h_line("toastwire.activate_op_action", th_toast_script(th_s("show|0,5000,0,,1,Update now,new version;activate")));
+    h_line("toastwire.dismiss_op", th_toast_script(th_s("show|0,5000,0,,0,,bye;dismiss")));
+    h_line("toastwire.dismiss_empty", th_toast_script(th_s("dismiss")));
+    h_line("toastwire.activate_empty", th_toast_script(th_s("activate")));
+    h_line("toastwire.tick_empty", th_toast_script(th_s("now|99999;tick")));
+    h_line("toastwire.show_replace_unpaused", th_toast_script(th_s("show|0,5000,0,,0,,first;now|1000;show|0,5000,0,,0,,second;now|5999;tick;now|6000;tick")));
+    h_line("toastwire.show_same_coalesce", th_toast_script(th_s("show|0,5000,0,,0,,same;now|4000;show|0,5000,0,,0,,same;now|8000;tick")));
+    h_line("toastwire.show_same_diff_variant_replace", th_toast_script(th_s("show|0,5000,0,,0,,same;show|3,5000,0,,0,,same")));
+    h_line("toastwire.show_same_diff_action_replace", th_toast_script(th_s("show|0,5000,0,,1,Go,same;show|0,5000,0,,0,,same")));
+}
+fn h_toastwire_2() {
+    h_line("toastwire.queue_while_paused", th_toast_script(th_s("show|0,5000,0,,0,,first;now|1000;reply|\\x1b[<35\\;20\\;2M;show|0,5000,0,,0,,second;show|0,5000,0,,0,,third")));
+    h_line("toastwire.queue_pending_more_count", th_toast_script(th_s("show|0,5000,0,,0,,first;reply|\\x1b[<35\\;20\\;2M;show|0,5000,0,,0,,second;show|0,5000,0,,0,,third;show|0,5000,0,,0,,fourth")));
+    h_line("toastwire.queue_dismiss_next", th_toast_script(th_s("show|0,5000,0,,0,,first;reply|\\x1b[<35\\;20\\;2M;show|0,5000,0,,0,,second;dismiss;now|4999;tick")));
+    h_line("toastwire.queue_dismiss_next_paused_kept", th_toast_script(th_s("show|0,5000,0,,0,,first;now|1000;reply|\\x1b[<35\\;20\\;2M;show|0,5000,0,,0,,second;reply|\\x1b[<0\\;20\\;2M;reply|\\x1b[<0\\;20\\;2m;now|99999;tick;reply|\\x1b[<35\\;2\\;6M;now|104998;tick;now|104999;tick")));
+    h_line("toastwire.queue_same_queued_noop", th_toast_script(th_s("show|0,5000,0,,0,,first;reply|\\x1b[<35\\;20\\;2M;show|0,5000,0,,0,,second;show|0,5000,0,,0,,second")));
+    h_line("toastwire.queue_coalesce_current_drops_queued_same", th_toast_script(th_s("show|0,5000,0,,0,,first;reply|\\x1b[<35\\;20\\;2M;show|0,5000,0,,0,,second;show|0,5000,0,,0,,first")));
+    h_line("toastwire.queue_expire_advances", th_toast_script(th_s("show|0,1000,0,,0,,first;reply|\\x1b[<35\\;20\\;2M;show|0,2000,0,,0,,second;reply|\\x1b[<35\\;2\\;6M;now|1000;tick;now|2999;tick;now|3000;tick")));
+    h_line("toastwire.show_while_queue_replace_blocked", th_toast_script(th_s("show|0,5000,0,,0,,first;reply|\\x1b[<35\\;20\\;2M;show|0,5000,0,,0,,second;reply|\\x1b[<35\\;2\\;6M;show|0,5000,0,,0,,third")));
+    h_line("toastwire.duration_short", th_toast_script(th_s("show|0,250,0,,0,,quick;now|249;tick;now|250;tick")));
+    h_line("toastwire.duration_zero_expires_tick", th_toast_script(th_s("show|0,0,0,,0,,zero;tick")));
+    h_line("toastwire.duration_long", th_toast_script(th_s("show|0,60000,0,,0,,slow;now|59999;tick")));
+    h_line("toastwire.pause_remaining_partial", th_toast_script(th_s("show|0,5000,0,,0,,timed;now|3000;reply|\\x1b[<35\\;20\\;2M;now|20000;reply|\\x1b[<35\\;2\\;6M;now|21999;tick;now|22000;tick")));
+    h_line("toastwire.pause_after_expiry_time_clamps", th_toast_script(th_s("show|0,5000,0,,0,,timed;now|9000;reply|\\x1b[<35\\;20\\;2M;reply|\\x1b[<35\\;2\\;6M;tick")));
+    h_line("toastwire.resume_noop_unpaused", th_toast_script(th_s("show|0,5000,0,,0,,timed;reply|\\x1b[<35\\;2\\;6M;now|4999;tick;now|5000;tick")));
+    h_line("toastwire.hover_no_toast", th_toast_script(th_s("reply|\\x1b[<35\\;20\\;2M;reply|\\x1b[<35\\;2\\;6M")));
+    h_line("toastwire.release_no_toast", th_toast_script(th_s("reply|\\x1b[<0\\;20\\;2M;reply|\\x1b[<0\\;20\\;2m")));
+}
+fn h_toastwire_3() {
+    h_line("toastwire.empty_message", th_toast_script(th_s("show|0,5000,0,,0,,")));
+    h_line("toastwire.empty_message_action", th_toast_script(th_s("show|0,5000,0,,1,Open,")));
+    h_line("toastwire.long_message_wrap", th_toast_script(th_s("show|0,5000,0,,0,,the quick brown fox jumps over the lazy dog and keeps running far away today")));
+    h_line("toastwire.long_word_truncate", th_toast_script(th_s("show|0,5000,0,,0,,abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ tail")));
+    h_line("toastwire.multi_space_collapse", th_toast_script(th_s("show|0,5000,0,,0,,too    many     spaces   here")));
+    h_line("toastwire.title_long_truncate", th_toast_script(th_s("show|0,5000,1,a very long title that exceeds the inner width of the toast box,0,,body")));
+    h_line("toastwire.action_long", th_toast_script(th_s("show|0,5000,0,,1,a very long action label here,body")));
+    h_line("toastwire.resize_narrow_hide", th_toast_script(th_s("show|0,5000,0,,0,,narrow test;resize|13x6;paint;resize|14x6;paint;resize|48x6")));
+    h_line("toastwire.resize_wide_box60", th_toast_script(th_s("show|0,5000,0,,0,,wide test;resize|80x10;paint;resize|100x10;paint")));
+    h_line("toastwire.resize_small_rows_clip", th_toast_script(th_s("show|0,5000,0,,0,,clip test;resize|48x3;paint;resize|48x2;paint")));
+    h_line("toastwire.line_mode_no_toast", th_toast_script(th_s("line|on;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;show|0,5000,0,,0,,hidden;line|off;paint")));
+    h_line("toastwire.line_mode_copy_no_show", th_toast_script(th_s("line|on;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;line|off;paint")));
+    h_line("toastwire.manual_copy_no_toast", th_toast_script(th_s("cfg|{\"terminal\":{\"copy\":\"manual\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m")));
+    h_line("toastwire.drive_copy_toast_consume", th_toast_script(th_s("submit|hi;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;tp|ok")));
+    h_line("toastwire.drive_hover_pause_consume", th_toast_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;submit|hi;now|1000;reply|\\x1b[<35\\;20\\;2M;now|9000;tp|ok;tick")));
+    h_line("toastwire.drive_release_activate_consume", th_toast_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;submit|hi;reply|\\x1b[<0\\;20\\;2M;reply|\\x1b[<0\\;20\\;2m;tp|ok")));
+}
+fn h_toastwire_4() {
+    h_line("toastwire.copy_over_toast_text", th_toast_script(th_s("show|0,5000,0,,0,,overlay text;reply|\\x1b[<0\\;5\\;2M;reply|\\x1b[<32\\;20\\;2M;reply|\\x1b[<0\\;20\\;2m")));
+    h_line("toastwire.copy_after_dismiss", th_toast_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;reply|\\x1b[<0\\;20\\;2M;reply|\\x1b[<0\\;20\\;2m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m")));
+    h_line("toastwire.scroll_keeps_toast", th_toast_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M")));
+    h_line("toastwire.type_keeps_toast", th_toast_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;type|hi")));
+    h_line("toastwire.theme_light_toast", th_toast_script(th_s("cfg|{\"theme\":{\"mode\":\"light\"}};load;show|3,5000,0,,0,,light toast")));
+    h_line("toastwire.focus_in_keeps_toast", th_toast_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;reply|\\x1b[I")));
+    h_line("toastwire.scheme_keeps_toast", th_toast_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;reply|\\x1b[?997\\;2n")));
+    h_line("toastwire.enter_then_copy", th_toast_script(th_s("enter;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m")));
+    h_line("toastwire.bogus_op_toast", th_toast_script(th_s("show|0,5000,0,,0,,still here;bogus")));
+    h_line("toastwire.ev_hover_pause", th_toast_script(th_s("show|0,5000,0,,0,,ev toast;now|1000;ev|hover:20,1;now|9000;tick")));
+    h_line("toastwire.ev_release_activate", th_toast_script(th_s("show|0,5000,0,,0,,ev toast;ev|mouse:2:0:20:1:0")));
+    h_line("toastwire.now_backwards_pause", th_toast_script(th_s("show|0,5000,0,,0,,timed;now|5000;reply|\\x1b[<35\\;20\\;2M;reply|\\x1b[<35\\;2\\;6M;now|9999;tick;now|10000;tick")));
+    h_line("toastwire.show_after_expire", th_toast_script(th_s("show|0,100,0,,0,,first;now|100;tick;show|0,5000,0,,0,,second")));
+    h_line("toastwire.activate_queue_next_action", th_toast_script(th_s("show|0,5000,0,,1,One,first;reply|\\x1b[<35\\;20\\;2M;show|0,5000,0,,1,Two,second;activate;activate")));
+    h_line("toastwire.pending_one_more", th_toast_script(th_s("show|0,5000,0,,0,,first;reply|\\x1b[<35\\;20\\;2M;show|0,5000,0,,0,,second")));
+    h_line("toastwire.title_and_pending", th_toast_script(th_s("show|2,5000,1,Warn,0,,body;reply|\\x1b[<35\\;20\\;2M;show|0,5000,0,,0,,queued one")));
+}
+fn h_toastwire_5() {
+    h_line("toastwire.wrap_title_body", th_toast_script(th_s("show|0,5000,1,Title,0,,a longer body that will wrap across multiple lines inside the box")));
+    h_line("toastwire.copy_toast_variant_info_hash", th_toast_script(th_s("reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m")));
+    h_line("toastwire.show_comma_message", th_toast_script(th_s("show|0,5000,0,,0,,hello, world, again")));
+    h_line("toastwire.show_unicode_border_msg", th_toast_script(th_s("show|0,5000,0,,0,,copied ✓ done")));
 }

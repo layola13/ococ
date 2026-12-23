@@ -2263,3 +2263,72 @@ executes the prior segments plus scrollwire
 (TH_SEGMENT) and concatenates in oracle order. Pty
 --script scrollwire preset added. Mini Kit untouched;
 AJ2 not executed; nothing added to 25027.
+
+Toastwire wiring landed (TUI72, parent fa897b4d TUI71
+scrollwire, cumulative 480): segment toastwire,
+tui_bin + tui_host orchestration only, no lib module
+re-ported, payload/root untouched. Host/bin had zero
+toast primitives, the bin frame had no toast row, and
+selwire copy success showed nothing. New ThToast
+layer mirrors lib tui_screens.ml toast queue semantics
+(show coalesce identical current/queued, queue while
+paused or queue formed, replace otherwise; dismiss
+advances; activate dismisses first; pause freezes
+remaining, resume restarts the clock; expired when
+unpaused elapsed >= remaining; default duration
+5000ms) and toast_overlay geometry (absolute top=1
+right=2, maxWidth min(60, width-6), hidden below 8,
+split border both sides in the variant color, padding
+2/1, affordance "› label" or "x", title row bold with
+affordance, wrapped body, "+N more" pending row),
+spliced onto the current th_pw_rows frame like lib
+overlay_toast (plain-text splice inside the box span;
+the right-margin cells are blanked to keep frame
+width). Mouse mirrors tui_app.ml toast_box paths:
+hover/press/drag inside the box pause, moving out
+resumes, release activates (plain-click activates
+without pause, other releases pause first; a
+selection-copy release wins over toast activate, as
+in lib). Tick expiry runs on every decoder event and
+on the bin timeout tick, now injected for oracle
+determinism (bin stamps th_now_ns, no new extern).
+Selwire copy success shows the info toast "Copied to
+clipboard" (lib tui_app.ml copy branch). Line mode
+has no toast; drive-phase mouse stays poll-consumed
+(copy toast still shown, no abort, no settle).
+Not wired, disclosed per item: dialog-open skip of
+the overlay (no dialog surface in the bin frame yet),
+update-toast and link-click priority over toast
+click, variant colors via theme token subset (info
+13, success 12, warning 11, error 10; background
+token 3 raised-base standing in for
+background.raised.high; text base token 0, muted
+token 1; custom theme registry not wired),
+Toast_action dispatch (action label recorded only),
+manual right-click/Ctrl+C copy toast, dialog/tab/
+scrollbar/transcript mouse targets, multi-click
+word/line spans, edge autoscroll, host clipboard
+spawn (OSC52 only), editor real-exec, transcript
+off-screen stitch + sidebar/tab clip, save_setting
+write-back, wide-grapheme width (char cells here).
+Script injections disclosed per item: show| injects
+other toasts (variant/duration/title/action/message;
+the bin only ever shows the copy info toast),
+dismiss/activate/tick drive the queue directly, now|
+sets the toast+burst clock (bin uses th_now_ns),
+reply|/ev|/cfg|/tui|/envc|/mux|/speed|/accel| as
+scrollwire. Caps/theme/paint/settle/mouse/selection/
+scroll semantics unchanged: caps scheme recorded
+only, theme cli.json semantics, focus-in/resize
+invalidate, sync/truecolor disclosure, mouse status
+facts, enter 1003h, selwire OSC52 copy, scrollwire
+speed/acceleration, line mode no mouse/no selection/
+no scroll/no toast. Validation is native only:
+oracle double-run (byte mirror) + dump-sa + build-asm
+(SA_NO_INLINE=1) + as/ld segmented run 0 diff;
+run-file disabled. The whole-harness native run
+exhausts the static 256 MiB heap arena, so the runner
+executes the prior segments plus toastwire
+(TH_SEGMENT) and concatenates in oracle order. Pty
+--script toastwire preset added. Mini Kit untouched;
+AJ2 not executed; nothing added to 25027.

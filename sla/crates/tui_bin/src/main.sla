@@ -21,7 +21,8 @@
 // TUI68 themewire config theme mode/name, TUI69
 // mousewire mouse/hover consumption + 1003 any-event,
 // TUI70 selwire drag selection + OSC52 copy,
-// TUI71 scrollwire scroll.speed/acceleration).
+// TUI71 scrollwire scroll.speed/acceleration,
+// TUI72 toastwire toast queue + overlay).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -87,6 +88,15 @@ fn main() -> i64 {
     // now stamped from th_now_ns per event; horizontal
     // wheel recorded offset + same step disclosed;
     // save_setting write-back unwired (read-only).
+    // Toastwire (TUI72): ThToast queue/overlay over
+    // the frame; selwire copy success shows info
+    // "Copied to clipboard", hover pause / move-out
+    // resume / release activate (action recorded
+    // only, Toast_action dispatch unwired), tick
+    // expiry on events + timeout with now from
+    // th_now_ns; dialog-open skip, update/link
+    // priority and custom theme colors unwired
+    // disclosed; line mode no toast.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -96,6 +106,7 @@ fn main() -> i64 {
     mw.accel = tw.scroll_accel;
     let sel: ThSel = th_sel_new(line_flag,
         tw.copy_manual, cw.tmux, cw.sty);
+    let toast: ThToast = th_toast_new(line_flag);
     let pw: ThPw = th_pw_new(face.cols, face.rows,
         cw.sync, cw.tc, tw.mode, line_flag);
     th_tw_apply_pw(&tw, &pw);
@@ -163,6 +174,10 @@ fn main() -> i64 {
             hw.width = resize.last_cols;
             th_pw_resize(&pw, resize.last_cols,
                 resize.last_rows);
+            toast.now_ms = (th_now_ns() / 1000000)
+                as i64;
+            th_toast_tick(&toast);
+            th_toast_apply_pw(&toast, &pw);
             th_pw_paint_stdout(&pw, &hw, &sw, &loop);
         } else if wait_rc == 0 {
             // Timeout tick: missed-SIGWINCH winsize poll,
@@ -179,6 +194,10 @@ fn main() -> i64 {
                 };
             };
             th_cw_timeout(&cw);
+            toast.now_ms = (th_now_ns() / 1000000)
+                as i64;
+            th_toast_tick(&toast);
+            th_toast_apply_pw(&toast, &pw);
             th_pw_paint_stdout(&pw, &hw, &sw, &loop);
         } else if wait_rc == 1 {
             hw.width = resize.last_cols;
@@ -189,6 +208,7 @@ fn main() -> i64 {
                 // Scrollwire (TUI71): burst clock from
                 // the existing monotonic extern.
                 mw.now_ms = (th_now_ns() / 1000000) as i64;
+                toast.now_ms = mw.now_ms;
                 // Histwire wiring (TUI61) over keyedit
                 // (TUI60): submit enters history, up/down
                 // recall through gates, input/tab ac
@@ -200,9 +220,10 @@ fn main() -> i64 {
                 // routes drive-phase events to ThSw
                 // (esc abort, others poll-consumed) and
                 // begins the drive on submit.
-                let sw_label: Str = th_sel_event(&sel,
-                    &mw, &cw, &pw, &sw, &hw, &loop,
-                    &session, &dec, event, 1);
+                let sw_label: Str = th_toast_event(
+                    &toast, &sel, &mw, &cw, &pw, &sw,
+                    &hw, &loop, &session, &dec, event,
+                    1);
                 // Themewire (TUI68): caps scheme recorded
                 // only, never drives theme mode.
                 th_tw_note_scheme(&tw, cw.scheme);

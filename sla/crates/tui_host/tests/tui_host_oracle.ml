@@ -55733,6 +55733,9 @@ module Pw66 = struct
     mutable sel_active : int; mutable sel_x1 : int;
     mutable sel_y1 : int; mutable sel_x2 : int;
     mutable sel_y2 : int;
+    mutable toast_active : int;
+    mutable toast_col : int;
+    mutable toast_lines : string list;
   }
   let esc = "\027"
   let clamp_cols c = max 4 (min 200 c)
@@ -55744,7 +55747,18 @@ module Pw66 = struct
     | (1, 6) -> (72, 72, 72)
     | (_, 6) -> (184, 184, 184)
     | (1, 11) -> (245, 167, 66)
-    | _ -> (214, 140, 39)
+    | (_, 11) -> (214, 140, 39)
+    | (1, 0) -> (255, 255, 255)
+    | (_, 0) -> (16, 16, 16)
+    | (_, 1) -> (128, 128, 128)
+    | (1, 3) -> (20, 20, 20)
+    | (_, 3) -> (242, 242, 242)
+    | (1, 10) -> (239, 108, 108)
+    | (_, 10) -> (236, 98, 98)
+    | (1, 12) -> (158, 231, 122)
+    | (_, 12) -> (98, 236, 98)
+    | (1, 13) -> (118, 153, 254)
+    | _ -> (108, 143, 254)
   let pad text cols =
     let t =
       if String.length text > cols then
@@ -55850,6 +55864,50 @@ module Pw66 = struct
           rows.(sy) <- Buffer.contents out
         end
       done;
+    (* toastwire (TUI72): overlay splice top=1
+       right=2, plain prefix, margin blanked *)
+    if st.toast_active <> 0 then
+      List.iteri (fun ti tline ->
+        let ty = 1 + ti in
+        if ty >= 0 && ty < st.rows_n then begin
+          let plain =
+            let out = Buffer.create 64 in
+            let line = rows.(ty) in
+            let n = String.length line in
+            let i = ref 0 in
+            while !i < n do
+              if line.[!i] = '\027' && !i + 1 < n
+                  && line.[!i + 1] = '[' then begin
+                let stop = ref (!i + 2) in
+                while !stop < n
+                    && not (line.[!stop] >= '@'
+                            && line.[!stop] <= '~') do
+                  incr stop
+                done;
+                if !stop < n then incr stop;
+                i := !stop
+              end else begin
+                Buffer.add_char out line.[!i];
+                incr i
+              end
+            done;
+            Buffer.contents out in
+          let prefix =
+            let n = ref 0 and i = ref 0 in
+            let len = String.length plain in
+            while !i < len && !n < st.toast_col do
+              let lead = Char.code plain.[!i] in
+              let size =
+                if lead >= 240 then 4
+                else if lead >= 224 then 3
+                else if lead >= 192 then 2 else 1 in
+              let size = min size (len - !i) in
+              incr n; i := !i + size
+            done;
+            String.sub plain 0 !i
+            ^ String.make (st.toast_col - !n) ' ' in
+          rows.(ty) <- prefix ^ tline ^ "  "
+        end) st.toast_lines;
     Array.to_list rows
   (* cells: (text, style) per column, ANSI-aware
      (selwire TUI70: style = last CSI seen, mirroring
@@ -56206,7 +56264,8 @@ module Pw66 = struct
       mw_press = 0; mw_scroll = 0;
       sel_active = 0; sel_x1 = -1;
       sel_y1 = -1; sel_x2 = -1;
-      sel_y2 = -1 } in
+      sel_y2 = -1; toast_active = 0;
+      toast_col = 0; toast_lines = [] } in
     paint st;
     let traces = ref [trace st 0 "start"] in
     let ops = Ke60.split_esc spec ';' in
@@ -56735,7 +56794,8 @@ module Cw67 = struct
       mw_press = 0; mw_scroll = 0;
       sel_active = 0; sel_x1 = -1;
       sel_y1 = -1; sel_x2 = -1;
-      sel_y2 = -1 } in
+      sel_y2 = -1; toast_active = 0;
+      toast_col = 0; toast_lines = [] } in
     let pending = ref "" in
     Pw66.paint st;
     let traces = ref [trace cw st 0 "start"] in
@@ -57057,7 +57117,8 @@ module Tw68 = struct
       mw_press = 0; mw_scroll = 0;
       sel_active = 0; sel_x1 = -1;
       sel_y1 = -1; sel_x2 = -1;
-      sel_y2 = -1 } in
+      sel_y2 = -1; toast_active = 0;
+      toast_col = 0; toast_lines = [] } in
     let tw = {
       name = "opencode"; mode = 1; source = 0;
       env_applied = 0; custom = 0; scheme = -1;
@@ -57594,7 +57655,8 @@ module Mw69 = struct
       mw_seen = 0; mw_x = -1; mw_y = -1; mw_press = 0;
       mw_scroll = 0; sel_active = 0;
       sel_x1 = -1; sel_y1 = -1; sel_x2 = -1;
-      sel_y2 = -1 } in
+      sel_y2 = -1; toast_active = 0;
+      toast_col = 0; toast_lines = [] } in
     let tw : Tw68.tw = {
       name = "opencode"; mode = 1; source = 0;
       env_applied = 0; custom = 0; scheme = -1;
@@ -58040,7 +58102,8 @@ module Sel70 = struct
       mw_seen = 0; mw_x = -1; mw_y = -1; mw_press = 0;
       mw_scroll = 0;
       sel_active = 0; sel_x1 = -1; sel_y1 = -1;
-      sel_x2 = -1; sel_y2 = -1 } in
+      sel_x2 = -1; sel_y2 = -1; toast_active = 0;
+      toast_col = 0; toast_lines = [] } in
     let tw : Tw68.tw = {
       name = "opencode"; mode = 1; source = 0;
       env_applied = 0; custom = 0; scheme = -1;
@@ -58460,7 +58523,8 @@ module Scr71 = struct
       mw_seen = 0; mw_x = -1; mw_y = -1; mw_press = 0;
       mw_scroll = 0;
       sel_active = 0; sel_x1 = -1; sel_y1 = -1;
-      sel_x2 = -1; sel_y2 = -1 } in
+      sel_x2 = -1; sel_y2 = -1; toast_active = 0;
+      toast_col = 0; toast_lines = [] } in
     let tw : Tw68.tw = {
       name = "opencode"; mode = 1; source = 0;
       env_applied = 0; custom = 0; scheme = -1;
@@ -58741,6 +58805,685 @@ module Scr71 = struct
 end
 let scr71_script = Scr71.script
 
+
+(* toastwire (TUI72): byte mirror of th_toast_script.
+   Queue/overlay/mouse mirror ThToast (lib
+   tui_screens.ml toast_show/dismiss/activate/pause/
+   resume/expired + toast_overlay, tui_app.ml
+   toast_box paths); colors via theme token subset. *)
+module Toast72 = struct
+  let starts s p =
+    String.length s >= String.length p
+    && String.sub s 0 (String.length p) = p
+  let rest s n = String.sub s n (String.length s - n)
+  type toast = {
+    mutable line : int; mutable has : int;
+    mutable has_title : int; mutable title : string;
+    mutable msg : string; mutable variant : int;
+    mutable duration : int; mutable has_action : int;
+    mutable action : string;
+    mutable queue : (int * string * string * int * int
+                     * int * string) list;
+    mutable paused : int; mutable remaining : int;
+    mutable started : int; mutable hovered : int;
+    mutable now_ms : int; mutable shows : int;
+    mutable coalesced : int; mutable queued : int;
+    mutable dismisses : int; mutable activates : int;
+    mutable pauses : int; mutable resumes : int;
+    mutable expires : int; mutable action_count : int;
+    mutable last_action_len : int;
+    mutable last_action_hash : int;
+    mutable box_col : int; mutable box_w : int;
+    mutable box_h : int;
+  }
+  let new_toast () = {
+    line = 0; has = 0; has_title = 0; title = "";
+    msg = ""; variant = 0; duration = 5000;
+    has_action = 0; action = ""; queue = [];
+    paused = 0; remaining = 0; started = 0;
+    hovered = 0; now_ms = 0; shows = 0; coalesced = 0;
+    queued = 0; dismisses = 0; activates = 0;
+    pauses = 0; resumes = 0; expires = 0;
+    action_count = 0; last_action_len = 0;
+    last_action_hash = 0; box_col = 0; box_w = 0;
+    box_h = 0 }
+  let same_cur t ht ti m v ha a =
+    t.has <> 0 && t.has_title = ht
+    && (ht = 0 || t.title = ti) && t.msg = m
+    && t.variant = v && t.has_action = ha
+    && (ha = 0 || t.action = a)
+  let same_q (ht, ti, m, v, _, ha, a) ht2 ti2 m2 v2
+      ha2 a2 =
+    ht = ht2 && (ht = 0 || ti = ti2) && m = m2
+    && v = v2 && ha = ha2 && (ha = 0 || a = a2)
+  let set_current t ht ti m v d ha a =
+    t.has <- 1; t.has_title <- ht; t.title <- ti;
+    t.msg <- m; t.variant <- v; t.duration <- d;
+    t.has_action <- ha; t.action <- a;
+    t.remaining <- d; t.started <- t.now_ms
+  let show t ht ti m v d ha a =
+    t.shows <- t.shows + 1;
+    if t.line <> 0 then 0
+    else if same_cur t ht ti m v ha a then begin
+      set_current t ht ti m v d ha a;
+      t.queue <- List.filter
+        (fun q -> not (same_q q ht ti m v ha a))
+        t.queue;
+      t.coalesced <- t.coalesced + 1; 1
+    end else if t.has <> 0
+        && List.exists
+             (fun q -> same_q q ht ti m v ha a)
+             t.queue then begin
+      t.coalesced <- t.coalesced + 1; 1
+    end else if t.has <> 0
+        && (t.paused <> 0 || t.queue <> []) then begin
+      t.queue <- t.queue @ [(ht, ti, m, v, d, ha, a)];
+      t.queued <- t.queued + 1; 2
+    end else begin
+      set_current t ht ti m v d ha a; 0
+    end
+  let dismiss t =
+    t.dismisses <- t.dismisses + 1;
+    match t.queue with
+    | [] ->
+        t.has <- 0; t.has_title <- 0; t.title <- "";
+        t.msg <- ""; t.has_action <- 0; t.action <- "";
+        t.paused <- 0; t.remaining <- 0;
+        t.started <- 0; t.hovered <- 0
+    | (ht, ti, m, v, d, ha, a) :: rest_q ->
+        t.queue <- rest_q;
+        set_current t ht ti m v d ha a
+  let activate t =
+    t.activates <- t.activates + 1;
+    if t.has <> 0 && t.has_action <> 0 then begin
+      t.action_count <- t.action_count + 1;
+      t.last_action_len <- String.length t.action;
+      t.last_action_hash <- Pw66.checksum t.action
+    end;
+    dismiss t; t.hovered <- 0
+  let pause t =
+    if t.has <> 0 && t.paused = 0 then begin
+      t.remaining <- max 0
+        (t.remaining - (t.now_ms - t.started));
+      t.paused <- 1; t.pauses <- t.pauses + 1
+    end
+  let resume t =
+    if t.has <> 0 && t.paused <> 0 then begin
+      t.paused <- 0; t.started <- t.now_ms;
+      t.resumes <- t.resumes + 1
+    end
+  let tick t =
+    if t.line <> 0 || t.has = 0 || t.paused <> 0
+        || t.now_ms - t.started < t.remaining
+    then 0
+    else begin
+      t.expires <- t.expires + 1;
+      dismiss t; t.hovered <- 0; 1
+    end
+  let char_w s =
+    let n = ref 0 and i = ref 0 in
+    let len = String.length s in
+    while !i < len do
+      let lead = Char.code s.[!i] in
+      let size =
+        if lead >= 240 then 4
+        else if lead >= 224 then 3
+        else if lead >= 192 then 2 else 1 in
+      let size = min size (len - !i) in
+      incr n; i := !i + size
+    done; !n
+  let trunc s width =
+    if width <= 0 then ""
+    else begin
+      let n = ref 0 and i = ref 0 in
+      let len = String.length s in
+      while !i < len && !n < width do
+        let lead = Char.code s.[!i] in
+        let size =
+          if lead >= 240 then 4
+          else if lead >= 224 then 3
+          else if lead >= 192 then 2 else 1 in
+        let size = min size (len - !i) in
+        incr n; i := !i + size
+      done; String.sub s 0 !i
+    end
+  let wrap text width =
+    if width <= 0 then [text]
+    else
+      let paras = String.split_on_char '\n' text in
+      List.concat_map (fun para ->
+        let words = List.filter (fun w -> w <> "")
+            (String.split_on_char ' ' para) in
+        match words with
+        | [] -> [""]
+        | _ ->
+            let (lines, cur) = List.fold_left
+              (fun (lines, cur) word ->
+                let word =
+                  if char_w word > width
+                  then trunc word width else word in
+                if cur = "" then (lines, word)
+                else if char_w cur + 1 + char_w word
+                        <= width
+                then (lines, cur ^ " " ^ word)
+                else (lines @ [cur], word))
+              ([], "") words in
+            lines @ [cur]) paras
+  let variant_token = function
+    | 1 -> 12 | 2 -> 11 | 3 -> 10 | _ -> 13
+  let style theme fg_token bg bold text =
+    if text = "" then ""
+    else begin
+      let (br, bgc, bb) = Pw66.token_rgb theme 3 in
+      let params = ref [] in
+      if bold <> 0 then params := ["1"];
+      (match fg_token with
+       | Some tok ->
+           let (r, g, b) = Pw66.token_rgb theme tok in
+           params := !params
+             @ [Printf.sprintf "38;2;%d;%d;%d" r g b]
+       | None -> ());
+      params := !params
+        @ [Printf.sprintf "48;2;%d;%d;%d" br bgc bb];
+      ignore bg;
+      "\027[" ^ String.concat ";" !params ^ "m"
+      ^ text ^ "\027[0m"
+    end
+  let row t theme inner text fg_token bold =
+    let border = style theme
+        (Some (variant_token t.variant)) 3 0
+        "\xe2\x94\x83" in
+    let visible = trunc text inner in
+    let fill = max 0 (inner - char_w visible) in
+    border
+    ^ style theme None 3 0 "  "
+    ^ style theme (Some fg_token) 3 bold visible
+    ^ style theme None 3 0 (String.make fill ' ')
+    ^ style theme None 3 0 "  "
+    ^ border
+  let lines t cols theme =
+    if t.has = 0 || t.line <> 0 then []
+    else
+      let maxw = min 60 (cols - 6) in
+      if maxw < 8 then []
+      else begin
+        let inner = maxw - 6 in
+        let aff =
+          if t.has_action <> 0
+          then "\xe2\x80\xba " ^ t.action else "x" in
+        let aff_w = char_w aff in
+        let blank = row t theme inner "" 0 0 in
+        let body =
+          if t.has_title <> 0 then begin
+            let gap = max 1
+                (inner - char_w t.title - aff_w - 2) in
+            let title_line =
+              trunc t.title (inner - aff_w - 2)
+              ^ String.make gap ' ' ^ "  " ^ aff in
+            row t theme inner title_line 0 1
+            :: List.map
+                 (fun l -> row t theme inner l 0 0)
+                 (wrap t.msg inner)
+          end else begin
+            let text_w = max 1 (inner - aff_w - 2) in
+            match wrap t.msg text_w with
+            | [] -> []
+            | first :: rest ->
+                let gap = max 2
+                    (inner - char_w first - aff_w) in
+                row t theme inner
+                  (first ^ String.make gap ' ' ^ aff)
+                  0 0
+                :: List.map
+                     (fun l -> row t theme inner l 0 0)
+                     rest
+          end in
+        let pending =
+          if t.queue <> [] then
+            [row t theme inner
+               (Printf.sprintf "+%d more"
+                  (List.length t.queue)) 1 0]
+          else [] in
+        blank :: body @ pending @ [blank]
+      end
+  let apply_pw t st =
+    let ls = lines t st.Pw66.cols st.Pw66.theme in
+    match ls with
+    | [] ->
+        st.Pw66.toast_active <- 0;
+        st.Pw66.toast_col <- 0;
+        st.Pw66.toast_lines <- [];
+        t.box_col <- 0; t.box_w <- 0; t.box_h <- 0
+    | _ ->
+        let maxw = min 60 (st.Pw66.cols - 6) in
+        let col = max 0 (st.Pw66.cols - 2 - maxw) in
+        st.Pw66.toast_active <- 1;
+        st.Pw66.toast_col <- col;
+        st.Pw66.toast_lines <- ls;
+        t.box_col <- col; t.box_w <- maxw;
+        t.box_h <- List.length ls
+  let hit t st x y =
+    if t.has = 0 || t.line <> 0 then false
+    else
+      let ls = lines t st.Pw66.cols st.Pw66.theme in
+      match ls with
+      | [] -> false
+      | _ ->
+          let maxw = min 60 (st.Pw66.cols - 6) in
+          let col = max 0 (st.Pw66.cols - 2 - maxw) in
+          x >= col && x < col + maxw && y >= 1
+          && y < 1 + List.length ls
+  let script spec =
+    let cw : Cw67.cw = {
+      Cw67.term = "xterm-kitty"; prog = "";
+      colorterm = "truecolor"; tmux = 0; sty = 0;
+      remote = 0; win = 0; line = 0; sync = 0; tc = 0;
+      sync_rep = -1; answered = 0; m1016 = -1;
+      m2027 = -1; m2031 = -1; m1004 = -1; m2004 = -1;
+      tc_rep = 0; kitty = -1; kgfx = 0; scheme = -1;
+      focused = 1; version = ""; query_sent = 0;
+      replies = 0; changes = 0; timeouts = 0;
+      qlen = 0; qhash = 0 } in
+    ignore (Cw67.recompute cw);
+    let st : Pw66.st = {
+      cols = 48; rows_n = 6; sync = cw.Cw67.sync;
+      tc = cw.Cw67.tc;
+      theme = 1; line = 0; prev_rows = []; prev_w = 0;
+      prev_h = 0; prev_cx = -1; prev_cy = -1;
+      prev_style = -1; force_full = true;
+      focus_pending = false; paints = 0; noops = 0;
+      line_noops = 0; invalidations = 0; last_len = 0;
+      last_hash = 0; last_kind = "none"; cursor_x = -1;
+      cursor_y = -1; edit = ""; edit_cursor = 0; mode = 0;
+      hist = []; ac_visible = false; ac_query = "";
+      ac_selected = 0; phase = 0; footer = 0;
+      asking = false; loop_phase = 2;
+      mw_seen = 0; mw_x = -1; mw_y = -1; mw_press = 0;
+      mw_scroll = 0;
+      sel_active = 0; sel_x1 = -1; sel_y1 = -1;
+      sel_x2 = -1; sel_y2 = -1; toast_active = 0;
+      toast_col = 0; toast_lines = [] } in
+    let tw : Tw68.tw = {
+      name = "opencode"; mode = 1; source = 0;
+      env_applied = 0; custom = 0; scheme = -1;
+      dir = ""; loads = 0; changes = 0;
+      pw_name = "opencode" } in
+    let mw : Mw69.mw = {
+      line = 0; seen = 0; x = -1; y = -1; button = 3;
+      mods = 0; press = 0; ax = -1; ay = -1;
+      dragging = 0; clicks = 0; plain = 0; hovers = 0;
+      converted = 0; stale_clears = 0; scroll_off = 0;
+      scroll_rem = 0; scroll_h = 0; scroll_h_rem = 0;
+      speed_milli = 3000; events = 0;
+      drive_consumed = 0; pasting = false;
+      accel = 0; burst_has = 0; burst_count = 0;
+      burst_last_ms = 0; now_ms = 0;
+      last_step_milli = 0; last_delta = 0 } in
+    let sel : Sel70.sel = {
+      line = 0; manual = 0; tmux = 0; sty = 0;
+      active = 0; selecting = 0; ax = -1; ay = -1;
+      bx = -1; by = -1; copies = 0; copy_bytes = 0;
+      manual_skips = 0; empty_skips = 0; clears = 0;
+      drops = 0; last_text_len = 0; last_text_hash = 0;
+      last_osc_len = 0; last_osc_hash = 0;
+      pasting = false } in
+    let cli_has = ref 0 and cli_text = ref "" in
+    let tui_has = ref 0 and tui_text = ref "" in
+    let envc_text = ref "" in
+    let tw_speed = ref 3000 and tw_accel = ref 0 in
+    let pending = ref "" in
+    let toast = new_toast () in
+    let mouse_route event =
+      let pre_press = mw.Mw69.press in
+      let copies_before = sel.copies in
+      let pre_ax = mw.Mw69.ax and pre_ay = mw.Mw69.ay in
+      if mw.Mw69.line <> 0 then "mouse-line"
+      else begin
+        let (kind, button, x, y) =
+          if starts event "hover:" then begin
+            let f = String.split_on_char ','
+                (rest event 6) in
+            (6, 3, Mw69.field f 0, Mw69.field f 1)
+          end else begin
+            let f = String.split_on_char ':' event in
+            (Mw69.field f 1, Mw69.field f 2,
+             Mw69.field f 3, Mw69.field f 4)
+          end in
+        let mods =
+          if starts event "hover:" then 0
+          else Mw69.field
+              (String.split_on_char ':' event) 5 in
+        let label0 =
+          Mw69.fact mw kind button x y mods in
+        Mw69.apply_pw mw st;
+        let label =
+          if Pw66.running st then begin
+            mw.Mw69.drive_consumed <-
+              mw.Mw69.drive_consumed + 1;
+            "mouse-drive-consume"
+          end else label0 in
+        let cx = Sel70.clamp x (st.Pw66.cols - 1) in
+        let cy = Sel70.clamp y (st.Pw66.rows_n - 1) in
+        let label = ref label in
+        if kind = 1 && button = 0 then begin
+          if sel.active <> 0 then
+            sel.clears <- sel.clears + 1;
+          sel.active <- 0; sel.selecting <- 0;
+          sel.ax <- cx; sel.ay <- cy;
+          sel.bx <- cx; sel.by <- cy
+        end else if kind = 3 && pre_press <> 0 then begin
+          if abs (x - pre_ax) > 2
+              || abs (y - pre_ay) > 1 then begin
+            sel.selecting <- 1; sel.active <- 1;
+            sel.ax <- Sel70.clamp pre_ax (st.Pw66.cols - 1);
+            sel.ay <- Sel70.clamp pre_ay (st.Pw66.rows_n - 1);
+            sel.bx <- cx; sel.by <- cy
+          end
+        end else if kind = 2 && pre_press <> 0
+            && sel.selecting <> 0 then begin
+          sel.selecting <- 0; sel.active <- 1;
+          sel.bx <- cx; sel.by <- cy;
+          let text = Sel70.strip_nul
+              (Sel70.selection_text st sel.ax sel.ay cx cy) in
+          sel.last_text_len <- String.length text;
+          sel.last_text_hash <- Pw66.checksum text;
+          if sel.manual <> 0 then begin
+            sel.manual_skips <- sel.manual_skips + 1;
+            if !label <> "mouse-drive-consume" then
+              label := "sel-manual"
+          end else if text = "" then begin
+            sel.empty_skips <- sel.empty_skips + 1;
+            if !label <> "mouse-drive-consume" then
+              label := "sel-empty"
+          end else begin
+            let seq =
+              Sel70.osc52_sequences sel.tmux sel.sty text in
+            sel.copies <- sel.copies + 1;
+            sel.copy_bytes <-
+              sel.copy_bytes + String.length seq;
+            sel.last_osc_len <- String.length seq;
+            sel.last_osc_hash <- Pw66.checksum seq;
+            if !label <> "mouse-drive-consume" then
+              label := "sel-copy"
+          end
+        end else if kind = 6
+            || ((kind = 3 || kind = 2)
+                && pre_press = 0) then begin
+          if sel.selecting <> 0 then begin
+            sel.selecting <- 0; sel.active <- 0;
+            sel.drops <- sel.drops + 1
+          end
+        end;
+        Sel70.apply_pw sel st;
+        let label =
+          if toast.line <> 0 then begin
+            apply_pw toast st; !label
+          end else if sel.copies > copies_before
+          then begin
+            ignore (show toast 0 ""
+              "Copied to clipboard" 0 5000 0 "");
+            apply_pw toast st; !label
+          end else if kind = 4 || kind = 5
+              || kind = 7 || kind = 8 then begin
+            apply_pw toast st; !label
+          end else if hit toast st x y then begin
+            toast.hovered <- 1;
+            if kind = 2 then begin
+              if pre_press = 0 || mw.Mw69.plain = 0
+              then pause toast;
+              let had_action =
+                toast.has <> 0
+                && toast.has_action <> 0 in
+              activate toast;
+              apply_pw toast st;
+              if !label = "mouse-drive-consume"
+              then !label
+              else if had_action then "toast-action"
+              else "toast-activate"
+            end else begin
+              pause toast; apply_pw toast st; !label
+            end
+          end else begin
+            toast.hovered <- 0; resume toast;
+            apply_pw toast st; !label
+          end in
+        label
+      end in
+    let route event detail =
+      ignore (tick toast);
+      if starts event "mouse:" || starts event "hover:"
+      then mouse_route event
+      else if starts event "caps:"
+          || starts event "dcs:" then begin
+        let mask = Cw67.note cw detail in
+        if mask land 1 <> 0 then begin
+          st.Pw66.sync <- cw.Cw67.sync;
+          st.Pw66.tc <- cw.Cw67.tc;
+          Pw66.invalidate st
+        end;
+        if detail = "focus:1"
+            && not (Pw66.running st) then
+          st.Pw66.focus_pending <- true;
+        Cw67.detail_label detail
+      end else if event = "paste:start" then begin
+        sel.pasting <- true; "paste-start"
+      end else if event = "paste:end" then begin
+        sel.pasting <- false; "paste-end"
+      end else if starts event "plain:" then begin
+        let bytes = rest event 6 in
+        if sel.pasting then begin
+          st.Pw66.edit <- st.Pw66.edit ^ bytes;
+          st.Pw66.edit_cursor <-
+            String.length st.Pw66.edit;
+          "paste-insert"
+        end else Cw67.plain_bytes st bytes
+      end else "unknown-continue" in
+    let trace71 sel mw tw cw st idx label =
+      Sel70.trace sel mw tw cw st idx label
+      ^ Printf.sprintf ":%d,%d,%d,%d,%d,%d,%d,%d,%d"
+          !tw_speed !tw_accel mw.Mw69.accel
+          mw.Mw69.burst_has mw.Mw69.burst_count
+          mw.Mw69.burst_last_ms mw.Mw69.now_ms
+          mw.Mw69.last_step_milli mw.Mw69.last_delta in
+    let trace72 sel mw tw cw st idx label =
+      trace71 sel mw tw cw st idx label
+      ^ Printf.sprintf
+          ":%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"
+          toast.has toast.variant toast.duration
+          toast.remaining toast.started toast.paused
+          toast.hovered (List.length toast.queue)
+          toast.shows toast.coalesced toast.queued
+          toast.dismisses toast.activates toast.pauses
+          toast.resumes toast.expires
+          toast.action_count toast.last_action_len
+          toast.last_action_hash
+          (String.length toast.msg)
+          (Pw66.checksum toast.msg)
+          (String.length toast.title) toast.box_col
+          toast.box_w toast.box_h st.Pw66.toast_active
+          toast.line toast.now_ms in
+    Pw66.paint st;
+    let traces = ref [trace72 sel mw tw cw st 0 "start"] in
+    let ops = Ke60.split_esc spec ';' in
+    List.iteri (fun idx raw0 ->
+      let raw = Ke60.unesc raw0 in
+      let painted = ref false in
+      let label =
+        if starts raw "reply|" then begin
+          let events = Mw69.feed pending (rest raw 6) in
+          let labels = List.map (fun (event, detail) ->
+            let l = route event detail in
+            tw.Tw68.scheme <- cw.Cw67.scheme;
+            Pw66.paint st;
+            painted := true;
+            l) events in
+          match labels with
+          | [] -> "reply-none"
+          | _ -> String.concat "+" labels
+        end
+        else if starts raw "ev|" then begin
+          let l = route (rest raw 3) "" in
+          tw.Tw68.scheme <- cw.Cw67.scheme;
+          l
+        end
+        else if starts raw "cfg|" then begin
+          let text = rest raw 4 in
+          if text = "-" then begin
+            cli_has := 0; cli_text := ""
+          end else begin
+            cli_has := 1; cli_text := text
+          end;
+          "cfg"
+        end
+        else if starts raw "tui|" then begin
+          let text = rest raw 4 in
+          if text = "-" then begin
+            tui_has := 0; tui_text := ""
+          end else begin
+            tui_has := 1; tui_text := text
+          end;
+          "tui"
+        end
+        else if starts raw "envc|" then begin
+          let text = rest raw 5 in
+          envc_text := (if text = "-" then "" else text);
+          "envc"
+        end
+        else if raw = "load" then begin
+          Tw68.resolve tw !cli_has !cli_text !tui_has
+            !tui_text !envc_text;
+          sel.manual <- Sel70.resolve_copy !cli_has
+              !cli_text !tui_has !tui_text
+              !envc_text;
+          let (sp, ac) = Scr71.resolve_scroll !cli_has
+              !cli_text !tui_has !tui_text
+              !envc_text in
+          tw_speed := sp; tw_accel := ac;
+          mw.Mw69.speed_milli <- sp;
+          mw.Mw69.accel <- ac;
+          apply_pw toast st;
+          if Tw68.apply_pw tw st <> 0 then "load-change"
+          else "load-same"
+        end
+        else if starts raw "mux|" then begin
+          let f = String.split_on_char ',' (rest raw 4) in
+          sel.tmux <- Mw69.field f 0;
+          sel.sty <- Mw69.field f 1;
+          "mux"
+        end
+        else if starts raw "speed|" then begin
+          mw.Mw69.speed_milli <- Mw69.int_of (rest raw 6);
+          "speed"
+        end
+        else if starts raw "accel|" then begin
+          mw.Mw69.accel <- Mw69.int_of (rest raw 6);
+          "accel"
+        end
+        else if starts raw "now|" then begin
+          mw.Mw69.now_ms <- Mw69.int_of (rest raw 4);
+          toast.now_ms <- mw.Mw69.now_ms;
+          "now"
+        end
+        else if starts raw "show|" then begin
+          ignore (tick toast);
+          let f = String.split_on_char ','
+              (rest raw 5) in
+          let field i =
+            match List.nth_opt f i with
+            | Some v -> Ke60.unesc v | None -> "" in
+          let msg =
+            let rec drop n = function
+              | [] -> []
+              | _ :: tl when n > 0 -> drop (n - 1) tl
+              | l -> l in
+            String.concat ","
+              (List.map Ke60.unesc (drop 6 f)) in
+          let rc = show toast
+              (Mw69.int_of (field 2)) (field 3) msg
+              (Mw69.int_of (field 0))
+              (Mw69.int_of (field 1))
+              (Mw69.int_of (field 4)) (field 5) in
+          apply_pw toast st;
+          if rc = 1 then "toast-coalesce"
+          else if rc = 2 then "toast-queue"
+          else "toast-show"
+        end
+        else if raw = "dismiss" then begin
+          dismiss toast; apply_pw toast st;
+          "toast-dismiss"
+        end
+        else if raw = "activate" then begin
+          activate toast; apply_pw toast st;
+          "toast-activate-op"
+        end
+        else if raw = "tick" then begin
+          let rc = tick toast in
+          apply_pw toast st;
+          if rc <> 0 then "toast-expire"
+          else "toast-tick"
+        end
+        else if raw = "enter" then begin
+          cw.Cw67.qlen <- 0; cw.Cw67.qhash <- 0;
+          if cw.Cw67.line <> 0 then "enter-line"
+          else if cw.Cw67.query_sent <> 0 then "enter-again"
+          else begin
+            cw.Cw67.query_sent <- cw.Cw67.query_sent + 1;
+            cw.Cw67.qlen <- String.length Cw67.query;
+            cw.Cw67.qhash <- Pw66.checksum Cw67.query;
+            "enter"
+          end
+        end
+        else if raw = "timeout" then begin
+          cw.Cw67.timeouts <- cw.Cw67.timeouts + 1;
+          ignore (tick toast);
+          apply_pw toast st;
+          "timeout"
+        end
+        else if raw = "paint" then "paint"
+        else if raw = "line|on" then begin
+          cw.Cw67.line <- 1; st.Pw66.line <- 1;
+          mw.Mw69.line <- 1; sel.line <- 1;
+          toast.line <- 1; apply_pw toast st;
+          "line-on"
+        end
+        else if raw = "line|off" then begin
+          cw.Cw67.line <- 0; st.Pw66.line <- 0;
+          mw.Mw69.line <- 0; sel.line <- 0;
+          toast.line <- 0; apply_pw toast st;
+          "line-off"
+        end
+        else if starts raw "type|" then
+          Cw67.plain_bytes st (rest raw 5)
+        else if starts raw "submit|" then
+          Pw66.submit st (rest raw 7)
+        else if starts raw "tp|" then
+          Pw66.tp st (rest raw 3)
+        else if raw = "esc" then Pw66.esc_op st
+        else if starts raw "resize|" then begin
+          match String.split_on_char 'x' (rest raw 7) with
+          | [c; r] ->
+              let c = Pw66.clamp_cols (int_of_string c) in
+              let r = Pw66.clamp_rows (int_of_string r) in
+              if c = st.Pw66.cols && r = st.Pw66.rows_n
+              then begin
+                apply_pw toast st; "resize-same"
+              end
+              else begin
+                st.Pw66.cols <- c; st.Pw66.rows_n <- r;
+                Pw66.invalidate st;
+                apply_pw toast st; "resize"
+              end
+          | _ -> "bogus-op"
+        end
+        else "bogus-op" in
+      if not !painted then Pw66.paint st;
+      traces := trace72 sel mw tw cw st (idx + 1) label
+        :: !traces) ops;
+    String.concat ";" (List.rev !traces)
+    ^ Printf.sprintf "#ops=%d" (List.length ops)
+end
+let toast72_script = Toast72.script
+
 let () =
   line "selwire.drag_copy_header" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
   line "selwire.drag_copy_header_exact" (sel70_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;8\\;1M;reply|\\x1b[<0\\;8\\;1m");
@@ -58935,3 +59678,87 @@ let () =
   line "scrollwire.mux_scroll_unaffected" (scr71_script "mux|1,0;cfg|{\"scroll\":{\"speed\":2}};load;reply|\\x1b[<65\\;10\\;3M");
   line "scrollwire.load_same_twice" (scr71_script "cfg|{\"scroll\":{\"speed\":2}};load;load;reply|\\x1b[<65\\;10\\;3M");
   line "scrollwire.accel_reload_same_keeps_burst" (scr71_script "cfg|{\"scroll\":{\"acceleration\":true}};load;now|0;reply|\\x1b[<65\\;10\\;3M;load;now|50;reply|\\x1b[<65\\;10\\;3M");
+  line "toastwire.copy_shows_toast" (toast72_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "toastwire.copy_toast_paint_noop" (toast72_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;paint;paint");
+  line "toastwire.copy_twice_coalesce" (toast72_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;now|1000;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "toastwire.copy_coalesce_refresh_expiry" (toast72_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;now|4000;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;now|8000;tick;now|9000;tick");
+  line "toastwire.copy_expire_boundary" (toast72_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;now|4999;tick;now|5000;tick");
+  line "toastwire.copy_expire_via_timeout" (toast72_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;now|6000;timeout");
+  line "toastwire.copy_expire_via_event" (toast72_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;now|6000;reply|\\x1b[<35\\;2\\;6M");
+  line "toastwire.copy_expire_via_key" (toast72_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;now|6000;type|x");
+  line "toastwire.hover_pause_resume" (toast72_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;now|1000;reply|\\x1b[<35\\;20\\;2M;now|9000;tick;reply|\\x1b[<35\\;2\\;6M;now|12999;tick;now|13000;tick");
+  line "toastwire.hover_pause_twice" (toast72_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;now|1000;reply|\\x1b[<35\\;20\\;2M;now|2000;reply|\\x1b[<35\\;21\\;2M;now|3000;reply|\\x1b[<35\\;2\\;6M;now|6999;tick;now|7000;tick");
+  line "toastwire.release_dismiss_plain" (toast72_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;reply|\\x1b[<0\\;20\\;2M;reply|\\x1b[<0\\;20\\;2m");
+  line "toastwire.release_dismiss_converted" (toast72_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;reply|\\x1b[<0\\;20\\;2m");
+  line "toastwire.press_pause_drag_out_resume" (toast72_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;now|1000;reply|\\x1b[<0\\;20\\;2M;now|2000;reply|\\x1b[<32\\;2\\;6M;reply|\\x1b[<0\\;2\\;6m;now|5999;tick;now|6000;tick");
+  line "toastwire.drag_in_box_pause" (toast72_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;reply|\\x1b[<0\\;1\\;6M;now|1000;reply|\\x1b[<32\\;20\\;2M;now|9000;tick;reply|\\x1b[<0\\;2\\;6m");
+  line "toastwire.wheel_in_box_no_pause" (toast72_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;now|1000;reply|\\x1b[<65\\;20\\;2M;now|5000;tick");
+  line "toastwire.show_info" (toast72_script "show|0,5000,0,,0,,hello toast");
+  line "toastwire.show_success" (toast72_script "show|1,5000,0,,0,,saved ok");
+  line "toastwire.show_warning" (toast72_script "show|2,5000,0,,0,,careful now");
+  line "toastwire.show_error" (toast72_script "show|3,5000,0,,0,,it broke");
+  line "toastwire.show_title" (toast72_script "show|0,5000,1,Heads up,0,,body text here");
+  line "toastwire.show_title_action" (toast72_script "show|1,5000,1,Update,1,Restart,body");
+  line "toastwire.show_action" (toast72_script "show|0,5000,0,,1,Update now,new version");
+  line "toastwire.activate_action_records" (toast72_script "show|0,5000,0,,1,Update now,new version;reply|\\x1b[<0\\;20\\;2M;reply|\\x1b[<0\\;20\\;2m");
+  line "toastwire.activate_op_action" (toast72_script "show|0,5000,0,,1,Update now,new version;activate");
+  line "toastwire.dismiss_op" (toast72_script "show|0,5000,0,,0,,bye;dismiss");
+  line "toastwire.dismiss_empty" (toast72_script "dismiss");
+  line "toastwire.activate_empty" (toast72_script "activate");
+  line "toastwire.tick_empty" (toast72_script "now|99999;tick");
+  line "toastwire.show_replace_unpaused" (toast72_script "show|0,5000,0,,0,,first;now|1000;show|0,5000,0,,0,,second;now|5999;tick;now|6000;tick");
+  line "toastwire.show_same_coalesce" (toast72_script "show|0,5000,0,,0,,same;now|4000;show|0,5000,0,,0,,same;now|8000;tick");
+  line "toastwire.show_same_diff_variant_replace" (toast72_script "show|0,5000,0,,0,,same;show|3,5000,0,,0,,same");
+  line "toastwire.show_same_diff_action_replace" (toast72_script "show|0,5000,0,,1,Go,same;show|0,5000,0,,0,,same");
+  line "toastwire.queue_while_paused" (toast72_script "show|0,5000,0,,0,,first;now|1000;reply|\\x1b[<35\\;20\\;2M;show|0,5000,0,,0,,second;show|0,5000,0,,0,,third");
+  line "toastwire.queue_pending_more_count" (toast72_script "show|0,5000,0,,0,,first;reply|\\x1b[<35\\;20\\;2M;show|0,5000,0,,0,,second;show|0,5000,0,,0,,third;show|0,5000,0,,0,,fourth");
+  line "toastwire.queue_dismiss_next" (toast72_script "show|0,5000,0,,0,,first;reply|\\x1b[<35\\;20\\;2M;show|0,5000,0,,0,,second;dismiss;now|4999;tick");
+  line "toastwire.queue_dismiss_next_paused_kept" (toast72_script "show|0,5000,0,,0,,first;now|1000;reply|\\x1b[<35\\;20\\;2M;show|0,5000,0,,0,,second;reply|\\x1b[<0\\;20\\;2M;reply|\\x1b[<0\\;20\\;2m;now|99999;tick;reply|\\x1b[<35\\;2\\;6M;now|104998;tick;now|104999;tick");
+  line "toastwire.queue_same_queued_noop" (toast72_script "show|0,5000,0,,0,,first;reply|\\x1b[<35\\;20\\;2M;show|0,5000,0,,0,,second;show|0,5000,0,,0,,second");
+  line "toastwire.queue_coalesce_current_drops_queued_same" (toast72_script "show|0,5000,0,,0,,first;reply|\\x1b[<35\\;20\\;2M;show|0,5000,0,,0,,second;show|0,5000,0,,0,,first");
+  line "toastwire.queue_expire_advances" (toast72_script "show|0,1000,0,,0,,first;reply|\\x1b[<35\\;20\\;2M;show|0,2000,0,,0,,second;reply|\\x1b[<35\\;2\\;6M;now|1000;tick;now|2999;tick;now|3000;tick");
+  line "toastwire.show_while_queue_replace_blocked" (toast72_script "show|0,5000,0,,0,,first;reply|\\x1b[<35\\;20\\;2M;show|0,5000,0,,0,,second;reply|\\x1b[<35\\;2\\;6M;show|0,5000,0,,0,,third");
+  line "toastwire.duration_short" (toast72_script "show|0,250,0,,0,,quick;now|249;tick;now|250;tick");
+  line "toastwire.duration_zero_expires_tick" (toast72_script "show|0,0,0,,0,,zero;tick");
+  line "toastwire.duration_long" (toast72_script "show|0,60000,0,,0,,slow;now|59999;tick");
+  line "toastwire.pause_remaining_partial" (toast72_script "show|0,5000,0,,0,,timed;now|3000;reply|\\x1b[<35\\;20\\;2M;now|20000;reply|\\x1b[<35\\;2\\;6M;now|21999;tick;now|22000;tick");
+  line "toastwire.pause_after_expiry_time_clamps" (toast72_script "show|0,5000,0,,0,,timed;now|9000;reply|\\x1b[<35\\;20\\;2M;reply|\\x1b[<35\\;2\\;6M;tick");
+  line "toastwire.resume_noop_unpaused" (toast72_script "show|0,5000,0,,0,,timed;reply|\\x1b[<35\\;2\\;6M;now|4999;tick;now|5000;tick");
+  line "toastwire.hover_no_toast" (toast72_script "reply|\\x1b[<35\\;20\\;2M;reply|\\x1b[<35\\;2\\;6M");
+  line "toastwire.release_no_toast" (toast72_script "reply|\\x1b[<0\\;20\\;2M;reply|\\x1b[<0\\;20\\;2m");
+  line "toastwire.empty_message" (toast72_script "show|0,5000,0,,0,,");
+  line "toastwire.empty_message_action" (toast72_script "show|0,5000,0,,1,Open,");
+  line "toastwire.long_message_wrap" (toast72_script "show|0,5000,0,,0,,the quick brown fox jumps over the lazy dog and keeps running far away today");
+  line "toastwire.long_word_truncate" (toast72_script "show|0,5000,0,,0,,abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ tail");
+  line "toastwire.multi_space_collapse" (toast72_script "show|0,5000,0,,0,,too    many     spaces   here");
+  line "toastwire.title_long_truncate" (toast72_script "show|0,5000,1,a very long title that exceeds the inner width of the toast box,0,,body");
+  line "toastwire.action_long" (toast72_script "show|0,5000,0,,1,a very long action label here,body");
+  line "toastwire.resize_narrow_hide" (toast72_script "show|0,5000,0,,0,,narrow test;resize|13x6;paint;resize|14x6;paint;resize|48x6");
+  line "toastwire.resize_wide_box60" (toast72_script "show|0,5000,0,,0,,wide test;resize|80x10;paint;resize|100x10;paint");
+  line "toastwire.resize_small_rows_clip" (toast72_script "show|0,5000,0,,0,,clip test;resize|48x3;paint;resize|48x2;paint");
+  line "toastwire.line_mode_no_toast" (toast72_script "line|on;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;show|0,5000,0,,0,,hidden;line|off;paint");
+  line "toastwire.line_mode_copy_no_show" (toast72_script "line|on;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;line|off;paint");
+  line "toastwire.manual_copy_no_toast" (toast72_script "cfg|{\"terminal\":{\"copy\":\"manual\"}};load;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "toastwire.drive_copy_toast_consume" (toast72_script "submit|hi;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;tp|ok");
+  line "toastwire.drive_hover_pause_consume" (toast72_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;submit|hi;now|1000;reply|\\x1b[<35\\;20\\;2M;now|9000;tp|ok;tick");
+  line "toastwire.drive_release_activate_consume" (toast72_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;submit|hi;reply|\\x1b[<0\\;20\\;2M;reply|\\x1b[<0\\;20\\;2m;tp|ok");
+  line "toastwire.copy_over_toast_text" (toast72_script "show|0,5000,0,,0,,overlay text;reply|\\x1b[<0\\;5\\;2M;reply|\\x1b[<32\\;20\\;2M;reply|\\x1b[<0\\;20\\;2m");
+  line "toastwire.copy_after_dismiss" (toast72_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;reply|\\x1b[<0\\;20\\;2M;reply|\\x1b[<0\\;20\\;2m;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "toastwire.scroll_keeps_toast" (toast72_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;reply|\\x1b[<65\\;10\\;3M;reply|\\x1b[<65\\;10\\;3M");
+  line "toastwire.type_keeps_toast" (toast72_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;type|hi");
+  line "toastwire.theme_light_toast" (toast72_script "cfg|{\"theme\":{\"mode\":\"light\"}};load;show|3,5000,0,,0,,light toast");
+  line "toastwire.focus_in_keeps_toast" (toast72_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;reply|\\x1b[I");
+  line "toastwire.scheme_keeps_toast" (toast72_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m;reply|\\x1b[?997\\;2n");
+  line "toastwire.enter_then_copy" (toast72_script "enter;reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "toastwire.bogus_op_toast" (toast72_script "show|0,5000,0,,0,,still here;bogus");
+  line "toastwire.ev_hover_pause" (toast72_script "show|0,5000,0,,0,,ev toast;now|1000;ev|hover:20,1;now|9000;tick");
+  line "toastwire.ev_release_activate" (toast72_script "show|0,5000,0,,0,,ev toast;ev|mouse:2:0:20:1:0");
+  line "toastwire.now_backwards_pause" (toast72_script "show|0,5000,0,,0,,timed;now|5000;reply|\\x1b[<35\\;20\\;2M;reply|\\x1b[<35\\;2\\;6M;now|9999;tick;now|10000;tick");
+  line "toastwire.show_after_expire" (toast72_script "show|0,100,0,,0,,first;now|100;tick;show|0,5000,0,,0,,second");
+  line "toastwire.activate_queue_next_action" (toast72_script "show|0,5000,0,,1,One,first;reply|\\x1b[<35\\;20\\;2M;show|0,5000,0,,1,Two,second;activate;activate");
+  line "toastwire.pending_one_more" (toast72_script "show|0,5000,0,,0,,first;reply|\\x1b[<35\\;20\\;2M;show|0,5000,0,,0,,second");
+  line "toastwire.title_and_pending" (toast72_script "show|2,5000,1,Warn,0,,body;reply|\\x1b[<35\\;20\\;2M;show|0,5000,0,,0,,queued one");
+  line "toastwire.wrap_title_body" (toast72_script "show|0,5000,1,Title,0,,a longer body that will wrap across multiple lines inside the box");
+  line "toastwire.copy_toast_variant_info_hash" (toast72_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<32\\;9\\;1M;reply|\\x1b[<0\\;9\\;1m");
+  line "toastwire.show_comma_message" (toast72_script "show|0,5000,0,,0,,hello, world, again");
+  line "toastwire.show_unicode_border_msg" (toast72_script "show|0,5000,0,,0,,copied ✓ done");
