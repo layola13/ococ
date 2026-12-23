@@ -94,18 +94,22 @@ let list_output format entries =
       let items =
         List.map
           (fun entry ->
+            (* handlers/session/list.ts: the mapped title is
+               [session.title] itself, so JSON.stringify drops
+               the key for an untitled session (the table form
+               alone falls back to "Untitled session"); cli-rs
+               summary() keeps a missing title missing. *)
             Json.Object
-              [
-                ("id", Json.String entry.session.Session.id);
-                ( "title",
-                  match entry.session.Session.title with
-                  | Some title -> Json.String title
-                  | None -> Json.Null );
-                ("updated", int64_json entry.session.Session.time_updated);
-                ("created", int64_json entry.session.Session.time_created);
-                ("projectId", Json.String entry.project_id);
-                ("directory", Json.String entry.directory);
-              ])
+              (("id", Json.String entry.session.Session.id)
+               :: (match entry.session.Session.title with
+                   | Some title -> [ ("title", Json.String title) ]
+                   | None -> [])
+              @ [
+                  ("updated", int64_json entry.session.Session.time_updated);
+                  ("created", int64_json entry.session.Session.time_created);
+                  ("projectId", Json.String entry.project_id);
+                  ("directory", Json.String entry.directory);
+                ]))
           entries
       in
       Json.to_string_pretty (Json.Array items) ^ eol
@@ -597,6 +601,16 @@ let export_by_id store ~project_id ~directory ?(sanitize = false) session_id =
 (* export without an id in a non-interactive terminal *)
 let export_no_id_error =
   "Pass a session ID when running without an interactive terminal"
+
+(* handlers/session/export.ts picker: the 50 newest top-level
+   sessions in this directory (limit 50, parentID null, order
+   desc), not the list command's 100. An untitled session's
+   picker label is its id (cli-rs pick(): title.as_str() or the
+   id), never "Untitled session" -- that fallback is the list
+   table's alone. *)
+let export_picker_limit = 50
+
+let export_picker_label ~id title = Option.value title ~default:id
 
 (* --- import --- *)
 

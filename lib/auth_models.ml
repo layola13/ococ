@@ -124,8 +124,24 @@ let connection_to_json = function
         | None -> []
         | Some status -> [ ("status", status_to_json status) ])
 
+(* list.ts pads with String.padEnd and measures the name column
+   with String.length: both count UTF-16 code units, so a
+   non-ASCII integration name or account label pads by units,
+   not UTF-8 bytes. *)
+let utf16_length text =
+  let rec go i acc =
+    if i >= String.length text then acc
+    else
+      let byte = Char.code text.[i] in
+      if byte < 0x80 then go (i + 1) (acc + 1)
+      else if byte < 0xe0 then go (i + 2) (acc + 1)
+      else if byte < 0xf0 then go (i + 3) (acc + 1)
+      else go (i + 4) (acc + 2)
+  in
+  go 0 0
+
 let pad_end width text =
-  let len = String.length text in
+  let len = utf16_length text in
   if len >= width then text else text ^ String.make (width - len) ' '
 
 (* auth list: only integrations with connections are listed. Default
@@ -173,7 +189,7 @@ let auth_list_output ~format integrations =
       | _ ->
           let width =
             List.fold_left
-              (fun acc (name, _, _) -> max acc (String.length name))
+              (fun acc (name, _, _) -> max acc (utf16_length name))
               0 rows
             + 2
           in
