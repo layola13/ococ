@@ -1,4 +1,29 @@
 #!/usr/bin/env bash
+# P2 face243 third convergence (scheme A widened
+# three crates ai_loop/tool_updates/api_with,
+# recon relay 83757, xiaomao DM 83767, probe
+# relay 83790): local slim AlValue/AlField +
+# JSONC parser/render/clone/canon (face225/
+# face232 blocks renamed alv_*) in the
+# tool_updates layer replacing json crate
+# JsonG/JsonGField + JsonT/JsonTField/
+# jsonm_parse/jsonm_to_string/json_t_clone/
+# jsong_canon/jsong_esc; json @imports deleted
+# at all three sites, packed-Str public surface
+# unchanged, no external SLA @import consumers.
+# Widening: api_with aw_jsong_to_t/aw_t_to_jsong
+# identity conversions delegate to
+# alv_clone_value, four arr/obj helpers dropped
+# (api_with unit 175997 -> 166969).
+# ai_loop dump-sa 288087 -> 183780 lines
+# (10329067 -> 6528601 B, -36.2%), probe =
+# final, AGGCPY 30633 -> 18305, over5000 0
+# peak h_content_value 4923 unchanged no raise,
+# oracle 136 sha ffeabc46 double-run identical,
+# JS jitless 136/136 0 diff byte-identical to
+# before. GAPS P2-ai_loop-3; native pending
+# xiaomao bear SA rerun after face242, WIP not
+# PASS.
 # ai_loop object-mode differential. The oracle drives the
 # real lib/ai_loop.ml over real lib/json.ml + real
 # lib/tool_updates.ml, with ai_http_runtime_stub.ml
@@ -31,7 +56,7 @@
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/ai_loop"
-EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-ad4/ai_loop}"
+EVIDENCE="${EVIDENCE:-$HOME/workspace/v_extends/ococ-p2/face243-ai_loop}"
 # Tool locations are machine-specific: env override wins, the
 # defaults probe the known layouts (tui_input lesson: do not
 # hard-code one machine's toolchain/ocaml-sci paths).
@@ -97,11 +122,17 @@ timeout 180 "$OCAMLC" -thread -custom -I "$WORK" -o "$WORK/oracle" \
   > "$EVIDENCE/ai_loop_oracle_build.log" 2>&1 \
   || { echo "ORACLE BUILD FAILED"; tail -20 "$EVIDENCE/ai_loop_oracle_build.log"; exit 1; }
 # No scrub needed: deterministic scripted host modes only.
-timeout 180 "$WORK/oracle" \
-  > "$EVIDENCE/ai_loop_ocaml.txt" \
-  2> "$EVIDENCE/ai_loop_oracle_err.log" \
-  || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/ai_loop_oracle_err.log"; exit 1; }
-step "oracle lines: $(wc -l < "$EVIDENCE/ai_loop_ocaml.txt")"
+for i in 1 2; do
+  timeout 180 "$WORK/oracle" \
+    > "$EVIDENCE/oracle$i.txt" \
+    2> "$EVIDENCE/oracle_err$i.log" \
+    || { echo "ORACLE RUN FAILED $i"; tail -5 "$EVIDENCE/oracle_err$i.log"; exit 1; }
+done
+diff -q "$EVIDENCE/oracle1.txt" "$EVIDENCE/oracle2.txt" > /dev/null \
+  || { echo "FAIL oracle not byte-identical x2"; exit 1; }
+cp "$EVIDENCE/oracle1.txt" "$EVIDENCE/ai_loop_ocaml.txt"
+cp "$EVIDENCE/oracle1.txt" "$EVIDENCE/ocaml.txt"
+step "oracle lines: $(wc -l < "$EVIDENCE/ai_loop_ocaml.txt") (byte-identical x2)"
 if [ "${ORACLE_ONLY:-0}" = "1" ]; then
   echo "ORACLE_ONLY: stopping after oracle leg (WIP, not PASS)"
   exit 0
@@ -128,7 +159,7 @@ export SA_MAX_SOURCE_BYTES="${SA_MAX_SOURCE_BYTES:-536870912}"
 # cleanup on this VM (cgroup); the diff below is the JS
 # verdict, a nonzero node rc with 0 diff is warned, not
 # hidden (see sla/GAPS.md AD4-ai_loop-4).
-timeout 180 node --max-old-space-size=2048 \
+timeout 600 node --jitless --stack-size=8000 --max-old-space-size=2048 \
   "$EVIDENCE/ai_loop_harness.mjs" \
   > "$EVIDENCE/ai_loop_js.txt" \
   2> "$EVIDENCE/ai_loop_js.err"

@@ -38,18 +38,18 @@ fn h_kv(k: string, v: Str) {
     h_line(str_cat(str_cat(str_from_string(k), str_from_string("=")), v));
 }
 
-fn h_canon_t(j: JsonT) -> Str {
+fn h_canon_t(j: AlValue) -> Str {
     return match j {
-        JsonT::JNull => { str_from_string("null") },
-        JsonT::JBool(b) => { if b { str_from_string("true") } else { str_from_string("false") } },
-        JsonT::JNumber(n) => { str_cat(str_from_string("num:"), n) },
-        JsonT::JString(s) => { str_cat(str_cat(str_from_string("str:\""), h_esc(s)), str_from_string("\"")) },
-        JsonT::JArray(items) => { h_canon_t_arr(items) },
-        JsonT::JObject(fields) => { h_canon_t_obj(fields) }
+        AlValue::JNull => { str_from_string("null") },
+        AlValue::JBool(b) => { if b { str_from_string("true") } else { str_from_string("false") } },
+        AlValue::JNumber(n) => { str_cat(str_from_string("num:"), n) },
+        AlValue::JString(s) => { str_cat(str_cat(str_from_string("str:\""), h_esc(s)), str_from_string("\"")) },
+        AlValue::JArray(items) => { h_canon_t_arr(items) },
+        AlValue::JObject(fields) => { h_canon_t_obj(fields) }
     };
 }
 
-fn h_canon_t_arr(items: Vec<JsonT>) -> Str {
+fn h_canon_t_arr(items: Vec<AlValue>) -> Str {
     let s: Str = str_from_string("[");
     let i: i64 = 0;
     while i < len(items) {
@@ -60,7 +60,7 @@ fn h_canon_t_arr(items: Vec<JsonT>) -> Str {
     return str_cat(s, str_from_string("]"));
 }
 
-fn h_canon_t_obj(fields: Vec<JsonTField>) -> Str {
+fn h_canon_t_obj(fields: Vec<AlField>) -> Str {
     let s: Str = str_from_string("{");
     let i: i64 = 0;
     while i < len(fields) {
@@ -75,7 +75,7 @@ fn h_canon_t_obj(fields: Vec<JsonTField>) -> Str {
 
 
 fn canon_text(txt: Str) -> Str {
-    return match jsonm_parse(txt) {
+    return match alv_parse(txt) {
         Some(j) => { h_canon_t(j) },
         None => { str_from_string("parsefail") }
     };
@@ -185,45 +185,45 @@ fn canon_api(api: &AwApi) -> Str {
 
 fn hS(s: string) -> Str { return str_from_string(s); }
 
-fn h_jstr(s: string) -> JsonT { return JsonT::JString(hS(s)); }
-fn h_jnum(s: string) -> JsonT { return JsonT::JNumber(hS(s)); }
-fn h_jbool(b: bool) -> JsonT { return JsonT::JBool(b); }
+fn h_jstr(s: string) -> AlValue { return AlValue::JString(hS(s)); }
+fn h_jnum(s: string) -> AlValue { return AlValue::JNumber(hS(s)); }
+fn h_jbool(b: bool) -> AlValue { return AlValue::JBool(b); }
 
-fn h_jf(k: string, v: JsonT) -> JsonTField {
-    return JsonTField { key: hS(k), value: v };
+fn h_jf(k: string, v: AlValue) -> AlField {
+    return AlField { key: hS(k), value: v };
 }
 
-fn h_jobj1(a: JsonTField) -> JsonT {
-    let f: Vec<JsonTField> = Vec::new();
+fn h_jobj1(a: AlField) -> AlValue {
+    let f: Vec<AlField> = Vec::new();
     aw_push_field(&f, a);
-    return JsonT::JObject(f);
+    return AlValue::JObject(f);
 }
 
-fn h_jobj2(a: JsonTField, b: JsonTField) -> JsonT {
-    let f: Vec<JsonTField> = Vec::new();
+fn h_jobj2(a: AlField, b: AlField) -> AlValue {
+    let f: Vec<AlField> = Vec::new();
     aw_push_field(&f, a);
     aw_push_field(&f, b);
-    return JsonT::JObject(f);
+    return AlValue::JObject(f);
 }
 
-fn h_jobj3(a: JsonTField, b: JsonTField, c: JsonTField) -> JsonT {
-    let f: Vec<JsonTField> = Vec::new();
+fn h_jobj3(a: AlField, b: AlField, c: AlField) -> AlValue {
+    let f: Vec<AlField> = Vec::new();
     aw_push_field(&f, a);
     aw_push_field(&f, b);
     aw_push_field(&f, c);
-    return JsonT::JObject(f);
+    return AlValue::JObject(f);
 }
 
-fn h_jobj0() -> JsonT {
-    let f: Vec<JsonTField> = Vec::new();
-    return JsonT::JObject(f);
+fn h_jobj0() -> AlValue {
+    let f: Vec<AlField> = Vec::new();
+    return AlValue::JObject(f);
 }
 
-fn h_jarr2(a: JsonT, b: JsonT) -> JsonT {
-    let v: Vec<JsonT> = Vec::new();
+fn h_jarr2(a: AlValue, b: AlValue) -> AlValue {
+    let v: Vec<AlValue> = Vec::new();
     aw_push_json(&v, a);
     aw_push_json(&v, b);
-    return JsonT::JArray(v);
+    return AlValue::JArray(v);
 }
 
 fn h_pair(k: string, v: string) -> AwPair {
@@ -264,20 +264,20 @@ fn h_opairs3(a: AwOptPair, b: AwOptPair, c: AwOptPair) -> Vec<AwOptPair> {
 
 fn aw_push_opair(v: &Vec<AwOptPair>, item: AwOptPair) { v.push(item); }
 
-fn opts1(a: Option<JsonT>) -> Vec<Str> {
+fn opts1(a: Option<AlValue>) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
     aw_push_str(&v, aw_pack_opt( a) );
     return v;
 }
 
-fn opts2(a: Option<JsonT>, b: Option<JsonT>) -> Vec<Str> {
+fn opts2(a: Option<AlValue>, b: Option<AlValue>) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
     aw_push_str(&v, aw_pack_opt( a) );
     aw_push_str(&v, aw_pack_opt( b) );
     return v;
 }
 
-fn opts3(a: Option<JsonT>, b: Option<JsonT>, c: Option<JsonT>) -> Vec<Str> {
+fn opts3(a: Option<AlValue>, b: Option<AlValue>, c: Option<AlValue>) -> Vec<Str> {
     let v: Vec<Str> = Vec::new();
     aw_push_str(&v, aw_pack_opt( a) );
     aw_push_str(&v, aw_pack_opt( b) );
@@ -306,11 +306,11 @@ fn base_api() -> AwApi {
 
 // --- request builders / canon ---
 
-fn schema_g(n: string) -> JsonG {
-    let f: Vec<JsonGField> = Vec::new();
-    f.push(JsonGField { key: hS("type"), value: JsonG::Text(hS("object")) });
-    f.push(JsonGField { key: hS("n"), value: JsonG::Number(hS(n)) });
-    return JsonG::Obj(f);
+fn schema_g(n: string) -> AlValue {
+    let f: Vec<AlField> = Vec::new();
+    f.push(AlField { key: hS("type"), value: AlValue::JString(hS("object")) });
+    f.push(AlField { key: hS("n"), value: AlValue::JNumber(hS(n)) });
+    return AlValue::JObject(f);
 }
 
 fn tdef(name: string, desc: string) -> ToolEntry {
@@ -363,9 +363,9 @@ fn canon_entry(e: ToolEntry) -> Str {
     s = str_cat(s, str_from_string("|"));
     s = str_cat(s, h_esc(d.description));
     s = str_cat(s, str_from_string("|"));
-    s = str_cat(s, jsong_canon(tool_def_input_schema(d)));
+    s = str_cat(s, alv_canon(tool_def_input_schema(d)));
     s = str_cat(s, str_from_string("|"));
-    s = str_cat(s, match tool_def_output_schema(d) { Some(j) => { jsong_canon(j) }, None => { str_from_string("-") } });
+    s = str_cat(s, match tool_def_output_schema(d) { Some(j) => { alv_canon(j) }, None => { str_from_string("-") } });
     return str_cat(s, str_from_string(")"));
 }
 
@@ -895,8 +895,8 @@ fn sc_normalize() {
         )
     );
     h_kv("norm3", h_norm_canon(r3));
-    let call_input: JsonT = h_jobj1(h_jf("x", h_jnum("1")));
-    let call: AwToolCall = AwToolCall { id: hS("c1"), name: hS("a"), namespace: None, input_text: jsonm_to_string(&call_input), provider_executed: Some(true), native_text: hS(""), has_native: false };
+    let call_input: AlValue = h_jobj1(h_jf("x", h_jnum("1")));
+    let call: AwToolCall = AwToolCall { id: hS("c1"), name: hS("a"), namespace: None, input_text: alv_to_string(&call_input), provider_executed: Some(true), native_text: hS(""), has_native: false };
     let r4: AwRequest = req(
         entries0(),
         msgs2(

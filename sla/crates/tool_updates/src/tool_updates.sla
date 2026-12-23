@@ -14,11 +14,11 @@
 // - OCaml `entry` variant maps to the ToolEntry struct with an
 //   is_ns tag (Definition fields are inert for namespaces).
 // - A definition's (input_schema, output_schema option) pair is
-//   stored in the single `schema` slot as lossless packed JsonG
+//   stored in the single `schema` slot as lossless packed AlValue
 //   text (P2 face196 round2; Arr([input]) or Arr([input,
-//   output]), "N" for namespaces): a JsonG field in the
+//   output]), "N" for namespaces): a AlValue field in the
 //   recursive entry type made every entry copy expand the
-//   whole JsonG deep-copy inline. Accessors
+//   whole AlValue deep-copy inline. Accessors
 //   tool_def_input_schema / tool_def_output_schema recover the
 //   exact OCaml values; tool_pack_jsong / tool_unpack_jsong
 //   are exact inverses (duplicate keys and raw number text
@@ -26,7 +26,618 @@
 // - OCaml assoc-list semantics (List.remove_assoc /
 //   List.assoc_opt, first match) are reproduced exactly.
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
+// P2 face243 scheme A (widened three crates): local
+// slim AlValue/AlField + JSONC parser/render/clone/
+// canon (face225/face232 blocks renamed alv_*) in
+// the tool_updates layer, replacing the json crate
+// JsonG/JsonGField (tool_updates/ai_loop) and
+// JsonT/JsonTField/jsonm_parse/jsonm_to_string/
+// json_t_clone (api_with) and jsong_canon/jsong_esc
+// (harnesses); json @imports deleted at all three
+// sites. Packed-Str public surface unchanged
+// (tool_pack_jsong/tool_unpack_jsong exact inverses,
+// duplicate keys and raw number text preserved);
+// no external SLA @import consumers of the three
+// crates.
+// P2 face243: local slim JSON value + JSONC parser (scheme A),
+// replacing the json crate JsonT/jsonm_parse surface
+// this crate used. Semantics mirror lib/json.ml Json.parse as
+// ported by jsonm_parse: BOM strip, // and /* */ comments,
+// trailing commas, duplicate keys first-position/last-value,
+// depth cap 512, string escapes with surrogate-pair handling
+// (lone surrogates become U+FFFD), raw number text preserved.
+// Parse error message/offset are unobservable here (callers
+// only branch on Some/None), so parser state carries no error
+// text. No external SLA consumers; public signatures unchanged
+// (AlValue local to tool_updates layer, shared by
+// ai_loop/api_with).
+enum AlValue {
+    JNull,
+    JBool(bool),
+    JNumber(Str),
+    JString(Str),
+    JArray(Vec<AlValue>),
+    JObject(Vec<AlField>),
+}
+
+struct AlField {
+    key: Str,
+    value: AlValue,
+}
+
+struct AlValueParser {
+    input: Str,
+    pos: u64,
+    failed: bool,
+}
+
+fn alv_push_sqvalue(v: &Vec<AlValue>, x: AlValue) { v.push(x); }
+fn alv_push_sqfield(v: &Vec<AlField>, x: AlField) { v.push(x); }
+
+fn alv_clone_value(v: &AlValue) -> AlValue {
+    return match v {
+        AlValue::JNull => { AlValue::JNull },
+        AlValue::JBool(b) => { AlValue::JBool(b) },
+        AlValue::JNumber(n) => { AlValue::JNumber(n) },
+        AlValue::JString(t) => { AlValue::JString(t) },
+        AlValue::JArray(items) => { AlValue::JArray(alv_clone_items(&items)) },
+        AlValue::JObject(fields) => { AlValue::JObject(alv_clone_fields(&fields)) }
+    };
+}
+
+fn alv_clone_items(items: &Vec<AlValue>) -> Vec<AlValue> {
+    let out: Vec<AlValue> = Vec::new();
+    let i: i64 = 0;
+    while i < len(items) {
+        alv_push_sqvalue(&out, alv_clone_value(&items[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn alv_clone_fields(fields: &Vec<AlField>) -> Vec<AlField> {
+    let out: Vec<AlField> = Vec::new();
+    let i: i64 = 0;
+    while i < len(fields) {
+        alv_push_sqfield(&out, AlField {
+            key: fields[i].key,
+            value: alv_clone_value(&fields[i].value),
+        });
+        i = i + 1;
+    }
+    return out;
+}
+
+// First field with a byte-equal key, or None.
+fn alv_byte(p: &AlValueParser, at: u64) -> i64 {
+    if at >= p.input.len { return 0 - 1; };
+    return str_byte(p.input, at);
+}
+
+fn alv_peek(p: &AlValueParser) -> i64 {
+    return alv_byte(p, p.pos);
+}
+
+fn alv_skip_block_comment(p: &AlValueParser) {
+    let start: u64 = p.pos;
+    p.pos = p.pos + 2;
+    let closed: bool = false;
+    while !closed {
+        if p.pos + 1 >= p.input.len {
+            p.failed = true;
+            p.pos = start;
+            closed = true;
+        } else if str_byte(p.input, p.pos) == 42
+            && str_byte(p.input, p.pos + 1) == 47 {
+            p.pos = p.pos + 2;
+            closed = true;
+        } else {
+            p.pos = p.pos + 1;
+        };
+    }
+}
+
+fn alv_skip(p: &AlValueParser) {
+    let again: bool = true;
+    while again && !p.failed {
+        again = false;
+        if p.pos == 0 && p.input.len >= 3
+            && str_byte(p.input, 0) == 239
+            && str_byte(p.input, 1) == 187
+            && str_byte(p.input, 2) == 191 {
+            p.pos = 3;
+            again = true;
+        } else if alv_peek(p) == 32 || alv_peek(p) == 9
+            || alv_peek(p) == 10 || alv_peek(p) == 13 {
+            p.pos = p.pos + 1;
+            again = true;
+        } else if alv_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 47 {
+            while p.pos < p.input.len && str_byte(p.input, p.pos) != 10 {
+                p.pos = p.pos + 1;
+            }
+            again = true;
+        } else if alv_peek(p) == 47 && p.pos + 1 < p.input.len
+            && str_byte(p.input, p.pos + 1) == 42 {
+            alv_skip_block_comment(p);
+            again = true;
+        };
+    }
+}
+
+fn alv_utf8_encode(out: &Vec<u8>, code: i64) {
+    if code < 128 {
+        alv_push_u8(out, code as u8);
+    } else if code < 2048 {
+        alv_push_u8(out, (192 | (code >> 6)) as u8);
+        alv_push_u8(out, (128 | (code & 63)) as u8);
+    } else if code < 65536 {
+        alv_push_u8(out, (224 | (code >> 12)) as u8);
+        alv_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        alv_push_u8(out, (128 | (code & 63)) as u8);
+    } else {
+        alv_push_u8(out, (240 | (code >> 18)) as u8);
+        alv_push_u8(out, (128 | ((code >> 12) & 63)) as u8);
+        alv_push_u8(out, (128 | ((code >> 6) & 63)) as u8);
+        alv_push_u8(out, (128 | (code & 63)) as u8);
+    };
+}
+
+// Four hex digits at p.pos; -1 and failed on invalid.
+fn alv_hex4(p: &AlValueParser) -> i64 {
+    if p.pos + 4 > p.input.len {
+        p.failed = true;
+        return 0 - 1;
+    };
+    let value: i64 = 0;
+    let i: u64 = 0;
+    while i < 4 {
+        let c: i64 = str_byte(p.input, p.pos + i);
+        let digit: i64 = 0 - 1;
+        if c >= 48 && c <= 57 { digit = c - 48; };
+        if c >= 97 && c <= 102 { digit = c - 97 + 10; };
+        if c >= 65 && c <= 70 { digit = c - 65 + 10; };
+        if digit < 0 {
+            p.failed = true;
+            return 0 - 1;
+        };
+        value = value * 16 + digit;
+        i = i + 1;
+    }
+    p.pos = p.pos + 4;
+    return value;
+}
+
+fn alv_string_unicode(p: &AlValueParser, out: &Vec<u8>) {
+    let code: i64 = alv_hex4(p);
+    if p.failed { return; };
+    if code >= 55296 && code <= 56319 {
+        if p.pos + 1 < p.input.len && str_byte(p.input, p.pos) == 92
+            && str_byte(p.input, p.pos + 1) == 117 {
+            p.pos = p.pos + 2;
+            let low: i64 = alv_hex4(p);
+            if p.failed { return; };
+            if low >= 56320 && low <= 57343 {
+                alv_utf8_encode(out, 65536 + ((code - 55296) << 10) + (low - 56320));
+            } else {
+                alv_utf8_encode(out, 65533);
+            };
+        } else {
+            alv_utf8_encode(out, 65533);
+        };
+    } else if code >= 56320 && code <= 57343 {
+        alv_utf8_encode(out, 65533);
+    } else {
+        alv_utf8_encode(out, code);
+    };
+}
+
+// p.pos is just past the backslash.
+fn alv_string_escape(p: &AlValueParser, out: &Vec<u8>) {
+    if p.pos >= p.input.len {
+        p.failed = true;
+        return;
+    };
+    let esc: i64 = str_byte(p.input, p.pos);
+    p.pos = p.pos + 1;
+    if esc == 34 { alv_push_u8(out, 34); }
+    else if esc == 92 { alv_push_u8(out, 92); }
+    else if esc == 47 { alv_push_u8(out, 47); }
+    else if esc == 98 { alv_push_u8(out, 8); }
+    else if esc == 102 { alv_push_u8(out, 12); }
+    else if esc == 110 { alv_push_u8(out, 10); }
+    else if esc == 114 { alv_push_u8(out, 13); }
+    else if esc == 116 { alv_push_u8(out, 9); }
+    else if esc == 117 { alv_string_unicode(p, out); }
+    else { p.failed = true; };
+}
+
+fn alv_parse_string(p: &AlValueParser) -> Str {
+    if alv_peek(p) != 34 {
+        p.failed = true;
+        return alv_s("");
+    };
+    p.pos = p.pos + 1;
+    let out: Vec<u8> = Vec::new();
+    let done: bool = false;
+    while !done && !p.failed {
+        if p.pos >= p.input.len {
+            p.failed = true;
+        } else {
+            let c: i64 = str_byte(p.input, p.pos);
+            if c == 34 {
+                p.pos = p.pos + 1;
+                done = true;
+            } else if c == 92 {
+                p.pos = p.pos + 1;
+                alv_string_escape(p, &out);
+            } else if c < 32 {
+                p.failed = true;
+            } else {
+                alv_push_u8(&out, c as u8);
+                p.pos = p.pos + 1;
+            };
+        };
+    }
+    return str_from_vec(out);
+}
+
+fn alv_digit_at(p: &AlValueParser, at: u64) -> bool {
+    let c: i64 = alv_byte(p, at);
+    return c >= 48 && c <= 57;
+}
+
+fn alv_scan_digits(p: &AlValueParser) {
+    while alv_digit_at(p, p.pos) { p.pos = p.pos + 1; }
+}
+
+fn alv_number_tail(p: &AlValueParser) {
+    if alv_peek(p) == 46 {
+        p.pos = p.pos + 1;
+        if !alv_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        alv_scan_digits(p);
+    };
+    let e: i64 = alv_peek(p);
+    if e == 101 || e == 69 {
+        p.pos = p.pos + 1;
+        if alv_peek(p) == 43 || alv_peek(p) == 45 {
+            p.pos = p.pos + 1;
+        };
+        if !alv_digit_at(p, p.pos) {
+            p.failed = true;
+            return;
+        };
+        alv_scan_digits(p);
+    };
+}
+
+fn alv_parse_number(p: &AlValueParser) -> AlValue {
+    let start: u64 = p.pos;
+    if alv_peek(p) == 45 { p.pos = p.pos + 1; };
+    let b: i64 = alv_peek(p);
+    if b == 48 {
+        p.pos = p.pos + 1;
+    } else if b >= 49 && b <= 57 {
+        alv_scan_digits(p);
+    } else {
+        p.failed = true;
+        return AlValue::JNull;
+    };
+    alv_number_tail(p);
+    if p.failed { return AlValue::JNull; };
+    return AlValue::JNumber(str_sub(p.input, start, p.pos - start));
+}
+
+fn alv_parse_literal(p: &AlValueParser, word: Str, value: AlValue) -> AlValue {
+    let ok: bool = true;
+    let i: u64 = 0;
+    while i < word.len {
+        if alv_byte(p, p.pos + i) != str_byte(word, i) {
+            ok = false;
+        };
+        i = i + 1;
+    }
+    if ok {
+        p.pos = p.pos + word.len;
+        return value;
+    };
+    p.failed = true;
+    return AlValue::JNull;
+}
+
+// Separator after an array item / object field. Returns true
+// when the closing bracket was consumed (including the
+// trailing-comma form).
+fn alv_sep(p: &AlValueParser, close_b: i64) -> bool {
+    alv_skip(p);
+    let b: i64 = alv_peek(p);
+    if b == 44 {
+        p.pos = p.pos + 1;
+        alv_skip(p);
+        if alv_peek(p) == close_b {
+            p.pos = p.pos + 1;
+            return true;
+        };
+        return false;
+    };
+    if b == close_b {
+        p.pos = p.pos + 1;
+        return true;
+    };
+    p.failed = true;
+    return false;
+}
+
+fn alv_parse_array(p: &AlValueParser, depth: i64) -> AlValue {
+    p.pos = p.pos + 1;
+    alv_skip(p);
+    let items: Vec<AlValue> = Vec::new();
+    if alv_peek(p) == 93 {
+        p.pos = p.pos + 1;
+        return AlValue::JArray(items);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        let v: AlValue = alv_parse_value(p, depth + 1);
+        if !p.failed {
+            alv_push_sqvalue(&items, v);
+            done = alv_sep(p, 93);
+        };
+    }
+    if p.failed { return AlValue::JNull; };
+    return AlValue::JArray(items);
+}
+
+// Duplicate keys: first position, last value.
+fn alv_field_insert(fields: &Vec<AlField>, field: AlField) {
+    let found: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < len(fields) {
+        if str_equal(fields[i].key, field.key) { found = i; };
+        i = i + 1;
+    }
+    if found >= 0 {
+        fields[found] = AlField { key: fields[found].key, value: field.value };
+    } else {
+        alv_push_sqfield(fields, field);
+    };
+}
+
+fn alv_parse_object(p: &AlValueParser, depth: i64) -> AlValue {
+    p.pos = p.pos + 1;
+    alv_skip(p);
+    let fields: Vec<AlField> = Vec::new();
+    if alv_peek(p) == 125 {
+        p.pos = p.pos + 1;
+        return AlValue::JObject(fields);
+    };
+    let done: bool = false;
+    while !done && !p.failed {
+        alv_skip(p);
+        if alv_peek(p) != 34 {
+            p.failed = true;
+        } else {
+            let key: Str = alv_parse_string(p);
+            if !p.failed {
+                alv_skip(p);
+                if alv_peek(p) != 58 {
+                    p.failed = true;
+                } else {
+                    p.pos = p.pos + 1;
+                    let v: AlValue = alv_parse_value(p, depth + 1);
+                    if !p.failed {
+                        alv_field_insert(&fields, AlField { key: key, value: v });
+                        done = alv_sep(p, 125);
+                    };
+                };
+            };
+        };
+    }
+    if p.failed { return AlValue::JNull; };
+    return AlValue::JObject(fields);
+}
+
+fn alv_parse_value(p: &AlValueParser, depth: i64) -> AlValue {
+    if depth > 512 {
+        p.failed = true;
+        return AlValue::JNull;
+    };
+    alv_skip(p);
+    if p.failed { return AlValue::JNull; };
+    let b: i64 = alv_peek(p);
+    if b < 0 {
+        p.failed = true;
+        return AlValue::JNull;
+    };
+    if b == 123 { return alv_parse_object(p, depth); };
+    if b == 91 { return alv_parse_array(p, depth); };
+    if b == 34 { return AlValue::JString(alv_parse_string(p)); };
+    if b == 116 { return alv_parse_literal(p, alv_s("true"), AlValue::JBool(true)); };
+    if b == 102 { return alv_parse_literal(p, alv_s("false"), AlValue::JBool(false)); };
+    if b == 110 { return alv_parse_literal(p, alv_s("null"), AlValue::JNull); };
+    if b == 45 || (b >= 48 && b <= 57) { return alv_parse_number(p); };
+    p.failed = true;
+    return AlValue::JNull;
+}
+
+fn alv_parse(input: Str) -> Option<AlValue> {
+    let p: AlValueParser = AlValueParser { input: input, pos: 0, failed: false };
+    let v: AlValue = alv_parse_value(&p, 0);
+    if !p.failed {
+        alv_skip(&p);
+        if !p.failed && p.pos != input.len {
+            p.failed = true;
+        };
+    };
+    if p.failed { return None; };
+    return Some(v);
+}
+
+
+fn alv_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
+
+fn alv_hex_lower(n: i64) -> u8 {
+    if n < 10 { return (48 + n) as u8; };
+    return (87 + n) as u8;
+}
+
+fn alv_escape_ctrl(out: Vec<u8>, c: i64) -> Vec<u8> {
+    alv_push_u8(&out, 92);
+    alv_push_u8(&out, 117);
+    alv_push_u8(&out, 48);
+    alv_push_u8(&out, 48);
+    alv_push_u8(&out, alv_hex_lower(c >> 4));
+    alv_push_u8(&out, alv_hex_lower(c & 15));
+    return out;
+}
+
+fn alv_escape_byte(out: Vec<u8>, c: i64) -> Vec<u8> {
+    if c == 34 { alv_push_u8(&out, 92); alv_push_u8(&out, 34); return out; };
+    if c == 92 { alv_push_u8(&out, 92); alv_push_u8(&out, 92); return out; };
+    if c == 10 { alv_push_u8(&out, 92); alv_push_u8(&out, 110); return out; };
+    if c == 13 { alv_push_u8(&out, 92); alv_push_u8(&out, 114); return out; };
+    if c == 9 { alv_push_u8(&out, 92); alv_push_u8(&out, 116); return out; };
+    if c == 8 { alv_push_u8(&out, 92); alv_push_u8(&out, 98); return out; };
+    if c == 12 { alv_push_u8(&out, 92); alv_push_u8(&out, 102); return out; };
+    if c < 32 { return alv_escape_ctrl(out, c); };
+    alv_push_u8(&out, c as u8);
+    return out;
+}
+
+fn alv_escape_into(out: Vec<u8>, s: Str) -> Vec<u8> {
+    alv_push_u8(&out, 34);
+    let i: u64 = 0;
+    while i < s.len {
+        out = alv_escape_byte(out, str_byte(s, i));
+        i = i + 1;
+    }
+    alv_push_u8(&out, 34);
+    return out;
+}
+
+fn alv_write(j: &AlValue, out: Vec<u8>) -> Vec<u8> {
+    return match j {
+        AlValue::JNull => { alv_write_lit(out, "null") },
+        AlValue::JBool(b) => {
+            if b { alv_write_lit(out, "true") } else { alv_write_lit(out, "false") }
+        },
+        AlValue::JNumber(raw) => { alv_write_str(out, raw) },
+        AlValue::JString(s) => { alv_escape_into(out, s) },
+        AlValue::JArray(items) => { alv_write_array(&items, out) },
+        AlValue::JObject(fields) => { alv_write_object(&fields, out) }
+    };
+}
+
+fn alv_write_lit(out: Vec<u8>, lit: string) -> Vec<u8> {
+    return alv_write_str(out, str_from_string(lit));
+}
+
+fn alv_write_str(out: Vec<u8>, s: Str) -> Vec<u8> {
+    let i: u64 = 0;
+    while i < s.len {
+        alv_push_u8(&out, str_byte(s, i) as u8);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn alv_write_array(items: &Vec<AlValue>, out: Vec<u8>) -> Vec<u8> {
+    alv_push_u8(&out, 91);
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { alv_push_u8(&out, 44); };
+        out = alv_write(&items[i], out);
+        i = i + 1;
+    }
+    alv_push_u8(&out, 93);
+    return out;
+}
+
+fn alv_write_object(fields: &Vec<AlField>, out: Vec<u8>) -> Vec<u8> {
+    alv_push_u8(&out, 123);
+    let i: i64 = 0;
+    while i < len(fields) {
+        if i > 0 { alv_push_u8(&out, 44); };
+        out = alv_escape_into(out, fields[i].key);
+        alv_push_u8(&out, 58);
+        out = alv_write(&fields[i].value, out);
+        i = i + 1;
+    }
+    alv_push_u8(&out, 125);
+    return out;
+}
+
+fn alv_to_string(j: &AlValue) -> Str {
+    return str_from_vec(alv_write(j, Vec::new()));
+}
+
+fn alv_s(s: string) -> Str { return str_from_string(s); }
+
+fn alv_esc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b >= 32 && b <= 126 && b != 92 {
+            alv_push_u8(&out, b as u8);
+        } else if b == 92 {
+            alv_push_u8(&out, 92);
+            alv_push_u8(&out, 92);
+        } else {
+            alv_push_u8(&out, 92);
+            alv_push_u8(&out, 120);
+            let hi: i64 = b >> 4;
+            let lo: i64 = b & 15;
+            if hi < 10 { alv_push_u8(&out, (48 + hi) as u8); } else { alv_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { alv_push_u8(&out, (48 + lo) as u8); } else { alv_push_u8(&out, (87 + lo) as u8); };
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn alv_canon(j: AlValue) -> Str {
+    return match j {
+        AlValue::JNull => { str_from_string("null") },
+        AlValue::JBool(b) => {
+            if b { str_from_string("true") } else { str_from_string("false") }
+        },
+        AlValue::JNumber(n) => { str_cat(str_from_string("num:"), n) },
+        AlValue::JString(s) => {
+            str_cat(str_cat(str_from_string("str:\""), alv_esc(s)), str_from_string("\""))
+        },
+        AlValue::JArray(items) => { alv_canon_arr(items) },
+        AlValue::JObject(fields) => { alv_canon_obj(fields) }
+    };
+}
+
+fn alv_canon_arr(items: Vec<AlValue>) -> Str {
+    let s: Str = str_from_string("[");
+    let i: i64 = 0;
+    while i < len(items) {
+        if i > 0 { s = str_cat(s, str_from_string(",")); };
+        s = str_cat(s, alv_canon(items[i]));
+        i = i + 1;
+    }
+    return str_cat(s, str_from_string("]"));
+}
+
+fn alv_canon_obj(fields: Vec<AlField>) -> Str {
+    let s: Str = str_from_string("{");
+    let i: i64 = 0;
+    while i < len(fields) {
+        if i > 0 { s = str_cat(s, str_from_string(",")); };
+        s = str_cat(s, alv_esc(fields[i].key));
+        s = str_cat(s, str_from_string(":"));
+        s = str_cat(s, alv_canon(fields[i].value));
+        i = i + 1;
+    }
+    return str_cat(s, str_from_string("}"));
+}
+
 
 struct ToolDefinition {
     name: Str,
@@ -45,7 +656,7 @@ struct ToolEntry {
 fn tool_lit(s: string) -> Str { return str_from_string(s); }
 fn tool_push_u8(v: &Vec<u8>, x: u8) { v.push(x); }
 
-// Packed JsonG codec: N | T | F | R<len>:raw | S<len>:text |
+// Packed AlValue codec: N | T | F | R<len>:raw | S<len>:text |
 // A<count>;<elems> | O<count>;<klen>:key<packed value>...
 // Built byte-wise (str_cat goes through a shared fmt buffer).
 fn tool_pk_cat(a: Str, b: Str) -> Str {
@@ -76,19 +687,19 @@ fn tool_pk_join(tag: Str, parts: &Vec<Str>) -> Str {
     while i < len(parts) { out = tool_pk_cat(out, parts[i]); i = i + 1; }
     return out;
 }
-fn tool_pack_jsong(v: &JsonG) -> Str {
+fn tool_pack_jsong(v: &AlValue) -> Str {
     return match v {
-        JsonG::Null => { tool_lit("N") },
-        JsonG::Bool(b) => { if b { tool_lit("T") } else { tool_lit("F") } },
-        JsonG::Number(raw) => { tool_pk_cat(tool_pk_cat(tool_lit("R"), tool_pk_len(raw.len as i64)), raw) },
-        JsonG::Text(t) => { tool_pk_cat(tool_pk_cat(tool_lit("S"), tool_pk_len(t.len as i64)), t) },
-        JsonG::Arr(items) => {
+        AlValue::JNull => { tool_lit("N") },
+        AlValue::JBool(b) => { if b { tool_lit("T") } else { tool_lit("F") } },
+        AlValue::JNumber(raw) => { tool_pk_cat(tool_pk_cat(tool_lit("R"), tool_pk_len(raw.len as i64)), raw) },
+        AlValue::JString(t) => { tool_pk_cat(tool_pk_cat(tool_lit("S"), tool_pk_len(t.len as i64)), t) },
+        AlValue::JArray(items) => {
             let parts: Vec<Str> = Vec::new();
             let i: i64 = 0;
             while i < len(items) { tool_push_str(&parts, tool_pack_jsong(&items[i])); i = i + 1; }
             tool_pk_join(tool_lit("A"), &parts)
         },
-        JsonG::Obj(fields) => {
+        AlValue::JObject(fields) => {
             let parts: Vec<Str> = Vec::new();
             let i: i64 = 0;
             while i < len(fields) {
@@ -111,83 +722,83 @@ fn tool_up_len(h: &ToolUnpack) -> i64 {
     h.pos = h.pos + 1;
     return n;
 }
-fn tool_up_value(h: &ToolUnpack) -> JsonG {
+fn tool_up_value(h: &ToolUnpack) -> AlValue {
     let tag: i64 = str_byte(h.text, h.pos);
     h.pos = h.pos + 1;
-    if tag == 78 { return JsonG::Null; };
-    if tag == 84 { return JsonG::Bool(true); };
-    if tag == 70 { return JsonG::Bool(false); };
+    if tag == 78 { return AlValue::JNull; };
+    if tag == 84 { return AlValue::JBool(true); };
+    if tag == 70 { return AlValue::JBool(false); };
     if tag == 82 {
         let n: i64 = tool_up_len(h);
         let raw: Str = str_sub(h.text, h.pos, n as u64);
         h.pos = h.pos + (n as u64);
-        return JsonG::Number(raw);
+        return AlValue::JNumber(raw);
     };
     if tag == 83 {
         let n: i64 = tool_up_len(h);
         let text: Str = str_sub(h.text, h.pos, n as u64);
         h.pos = h.pos + (n as u64);
-        return JsonG::Text(text);
+        return AlValue::JString(text);
     };
     if tag == 65 {
         let count: i64 = tool_up_len(h);
-        let items: Vec<JsonG> = Vec::new();
+        let items: Vec<AlValue> = Vec::new();
         let i: i64 = 0;
         while i < count { tool_json_push(&items, tool_up_value(h)); i = i + 1; }
-        return JsonG::Arr(items);
+        return AlValue::JArray(items);
     };
     let count: i64 = tool_up_len(h);
-    let fields: Vec<JsonGField> = Vec::new();
+    let fields: Vec<AlField> = Vec::new();
     let i: i64 = 0;
     while i < count {
         let klen: i64 = tool_up_len(h);
         let key: Str = str_sub(h.text, h.pos, klen as u64);
         h.pos = h.pos + (klen as u64);
-        let value: JsonG = tool_up_value(h);
-        fields.push(JsonGField { key: key, value: value });
+        let value: AlValue = tool_up_value(h);
+        fields.push(AlField { key: key, value: value });
         i = i + 1;
     }
-    return JsonG::Obj(fields);
+    return AlValue::JObject(fields);
 }
-fn tool_unpack_jsong(text: Str) -> JsonG {
-    if text.len == 0 { return JsonG::Null; };
+fn tool_unpack_jsong(text: Str) -> AlValue {
+    if text.len == 0 { return AlValue::JNull; };
     let h: ToolUnpack = ToolUnpack { text: text, pos: 0 };
     return tool_up_value(&h);
 }
 
-fn tool_json_push(v: &Vec<JsonG>, item: JsonG) { v.push(item); }
+fn tool_json_push(v: &Vec<AlValue>, item: AlValue) { v.push(item); }
 
-fn tool_encode_schema(input_schema: JsonG, output_schema: Option<JsonG>) -> Str {
-    let items: Vec<JsonG> = Vec::new(); tool_json_push(&items, input_schema);
+fn tool_encode_schema(input_schema: AlValue, output_schema: Option<AlValue>) -> Str {
+    let items: Vec<AlValue> = Vec::new(); tool_json_push(&items, input_schema);
     match output_schema {
         Some(out) => { tool_json_push(&items, out); },
         None => {}
     }
-    let arr: JsonG = JsonG::Arr(items);
+    let arr: AlValue = AlValue::JArray(items);
     return tool_pack_jsong(&arr);
 }
 
-fn tool_def_input_schema(d: ToolDefinition) -> JsonG {
+fn tool_def_input_schema(d: ToolDefinition) -> AlValue {
     return match tool_unpack_jsong(d.schema) {
-        JsonG::Arr(items) => { items[0] },
-        _ => { JsonG::Null }
+        AlValue::JArray(items) => { items[0] },
+        _ => { AlValue::JNull }
     };
 }
 
-fn tool_schema_items(d: ToolDefinition) -> Vec<JsonG> {
+fn tool_schema_items(d: ToolDefinition) -> Vec<AlValue> {
     return match tool_unpack_jsong(d.schema) {
-        JsonG::Arr(items) => { items },
+        AlValue::JArray(items) => { items },
         _ => { Vec::new() }
     };
 }
 
-fn tool_def_output_schema(d: ToolDefinition) -> Option<JsonG> {
-    let items: Vec<JsonG> = tool_schema_items(d);
+fn tool_def_output_schema(d: ToolDefinition) -> Option<AlValue> {
+    let items: Vec<AlValue> = tool_schema_items(d);
     if len(items) > 1 { return Some(items[1]); };
     return None;
 }
 
-fn tool_entry_input_schema(e: ToolEntry) -> JsonG {
+fn tool_entry_input_schema(e: ToolEntry) -> AlValue {
     return tool_def_input_schema(ToolDefinition {
         name: e.name,
         description: e.description,
@@ -195,7 +806,7 @@ fn tool_entry_input_schema(e: ToolEntry) -> JsonG {
     });
 }
 
-fn tool_entry_output_schema(e: ToolEntry) -> Option<JsonG> {
+fn tool_entry_output_schema(e: ToolEntry) -> Option<AlValue> {
     return tool_def_output_schema(ToolDefinition {
         name: e.name,
         description: e.description,
@@ -203,7 +814,7 @@ fn tool_entry_output_schema(e: ToolEntry) -> Option<JsonG> {
     });
 }
 
-fn tool_define(name: Str, description: Str, input_schema: JsonG, output_schema: Option<JsonG>) -> ToolEntry {
+fn tool_define(name: Str, description: Str, input_schema: AlValue, output_schema: Option<AlValue>) -> ToolEntry {
     return ToolEntry {
         is_ns: false,
         name: name,

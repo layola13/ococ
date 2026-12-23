@@ -11581,3 +11581,38 @@ Oracle 382 sha 4ad9e049 double-run identical;
 JS jitless 382/382 0 diff byte-identical to
 before. Native pending xiaomao bear SA rerun
 after face241, WIP not PASS.
+
+## P2-ai_loop-3. ai_loop volume convergence round3 (P2 face243)
+
+Scheme A widened three crates
+ai_loop/tool_updates/api_with (recon relay
+83757, xiaomao DM 83767, probe relay 83790):
+local slim AlValue/AlField + JSONC
+parser/render/clone/canon (face225/face232
+blocks renamed alv_*) in the tool_updates
+layer replacing the json crate
+JsonG/JsonGField (tool_updates/ai_loop) and
+JsonT/JsonTField/jsonm_parse/jsonm_to_string/
+json_t_clone (api_with) and jsong_canon/
+jsong_esc (harnesses); json @imports deleted
+at all three sites, crate.toml json deps
+dropped. Packed-Str public surface unchanged
+(tool_pack_jsong/tool_unpack_jsong exact
+inverses, duplicate keys and raw number text
+preserved); no external SLA @import consumers
+of the three crates. Widening: api_with
+aw_jsong_to_t/aw_t_to_jsong identity
+conversions delegate to alv_clone_value, four
+arr/obj recursion helpers dropped (api_with
+unit 175997 -> 166969, AGGCPY 16236 ->
+15080, JS 87/87 0 diff; tool_updates unit
+46767, JS 36/36 0 diff).
+ai_loop dump-sa 288087 -> 183780 lines
+(10329067 -> 6528601 B, -36.2%), probe =
+final, AGGCPY 30633 -> 18305, over5000 0
+-> 0, peak h_content_value 4923 unchanged,
+no raise. Oracle 136 sha ffeabc46 double-run
+identical; JS jitless 136/136 0 diff
+byte-identical to before. Native pending
+xiaomao bear SA rerun after face242, WIP not
+PASS.

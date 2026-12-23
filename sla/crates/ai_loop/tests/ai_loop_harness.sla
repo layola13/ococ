@@ -7,7 +7,7 @@
 fn h_s(s: string) -> Str { return str_from_string(s); }
 
 fn h_q(s: Str) -> Str {
-    return str_cat(h_s("\""), str_cat(jsong_esc(s), h_s("\"")));
+    return str_cat(h_s("\""), str_cat(alv_esc(s), h_s("\"")));
 }
 
 fn h_out(label: string, value: Str) {
@@ -40,9 +40,9 @@ fn h_bool(b: bool) -> Str {
     return h_s("false");
 }
 
-fn h_ojson(v: Option<JsonG>) -> Str {
+fn h_ojson(v: Option<AlValue>) -> Str {
     return match v {
-        Some(j) => { jsong_canon(j) },
+        Some(j) => { alv_canon(j) },
         None => { h_s("~") }
     };
 }
@@ -60,10 +60,10 @@ fn h_entry(e: ToolEntry) -> Str {
     };
     let s: Str = str_cat(h_s("def("), h_q(e.name));
     s = str_cat(s, str_cat(h_s(","), h_q(e.description)));
-    let schema_g: JsonG = tool_unpack_jsong(e.schema);
-    s = str_cat(s, str_cat(h_s(","), jsong_canon(al_slot(&schema_g, 0))));
-    let schema_items: Vec<JsonG> = al_items(schema_g);
-    let output: Option<JsonG> = None;
+    let schema_g: AlValue = tool_unpack_jsong(e.schema);
+    s = str_cat(s, str_cat(h_s(","), alv_canon(al_slot(&schema_g, 0))));
+    let schema_items: Vec<AlValue> = al_items(schema_g);
+    let output: Option<AlValue> = None;
     if len(schema_items) > 1 { output = Some(schema_items[1]); };
     s = str_cat(s, str_cat(h_s(","), h_ojson(output)));
     return str_cat(s, h_s(")"));
@@ -103,7 +103,7 @@ fn h_call(c: AlToolCall) -> Str {
     s = str_cat(s, str_cat(h_s(",name="), h_q(c.name)));
     s = str_cat(s, str_cat(h_s(",ns="), h_ostr(c.namespace)));
     s = str_cat(s, str_cat(h_s(",pe="), h_obool(c.provider_executed)));
-    s = str_cat(s, str_cat(h_s(",input="), jsong_canon(al_call_input(&c))));
+    s = str_cat(s, str_cat(h_s(",input="), alv_canon(al_call_input(&c))));
     s = str_cat(s, str_cat(h_s(",native="), h_ojson(al_call_native(&c))));
     return str_cat(s, h_s(")"));
 }
@@ -119,12 +119,12 @@ fn h_calls(cs: Vec<AlToolCall>) -> Str {
     return str_cat(s, h_s("]"));
 }
 
-fn h_part(p: JsonG) -> Str {
+fn h_part(p: AlValue) -> Str {
     let tag: i64 = al_part_tag(&p);
     if tag == 1 { return h_call(al_json_call(al_part_value(&p))); };
-    if tag == 2 { return str_cat(str_cat(h_s("other("), jsong_canon(al_part_value(&p))), h_s(")")); };
+    if tag == 2 { return str_cat(str_cat(h_s("other("), alv_canon(al_part_value(&p))), h_s(")")); };
     return match al_part_value(&p) {
-        JsonG::Text(t) => { str_cat(str_cat(h_s("text("), h_q(t)), h_s(")")) },
+        AlValue::JString(t) => { str_cat(str_cat(h_s("text("), h_q(t)), h_s(")")) },
         _ => { h_s("text(~)") }
     };
 }
@@ -143,7 +143,7 @@ fn h_ochanges(v: Option<AlToolChanges>) -> Str {
 }
 
 fn h_msg(m: AlMessage) -> Str {
-    let content: Vec<JsonG> = al_msg_content(&m);
+    let content: Vec<AlValue> = al_msg_content(&m);
     let cs: Str = h_s("[");
     let i: i64 = 0;
     while i < len(content) {
@@ -289,12 +289,12 @@ fn h_pendings(ps: Vec<AlPendingCall>) -> Str {
 
 fn h_event(e: AlEvent) -> Str {
     let tag: i64 = al_event_tag(&e);
-    let value: JsonG = al_event_value(&e);
+    let value: AlValue = al_event_value(&e);
     if tag == 0 { return h_s("step_start"); };
     if tag == 7 { return h_s("other_event"); };
     if tag == 1 {
         return match value {
-            JsonG::Text(t) => { str_cat(str_cat(h_s("text_delta("), h_q(t)), h_s(")")) },
+            AlValue::JString(t) => { str_cat(str_cat(h_s("text_delta("), h_q(t)), h_s(")")) },
             _ => { h_s("text_delta(~)") }
         };
     };
@@ -313,7 +313,7 @@ fn h_event(e: AlEvent) -> Str {
         let s: Str = str_cat(h_s("tool_result(id="), h_q(al_slot_text(&value, 0)));
         s = str_cat(s, str_cat(h_s(",name="), h_q(al_slot_text(&value, 1))));
         s = str_cat(s, str_cat(h_s(",ns="), h_ostr(al_json_opt_text(al_slot(&value, 2)))));
-        s = str_cat(s, str_cat(h_s(",result="), jsong_canon(al_slot(&value, 3))));
+        s = str_cat(s, str_cat(h_s(",result="), alv_canon(al_slot(&value, 3))));
         s = str_cat(s, str_cat(h_s(",native="), h_ojson(al_json_opt_json(al_slot(&value, 4)))));
         return str_cat(s, h_s(")"));
     };
@@ -345,25 +345,25 @@ fn h_none_entry() -> Option<ToolEntry> { return None; }
 
 // ---- builders ----
 
-fn h_jstr(s: string) -> JsonG { return JsonG::Text(h_s(s)); }
-fn h_jnum(s: string) -> JsonG { return JsonG::Number(h_s(s)); }
+fn h_jstr(s: string) -> AlValue { return AlValue::JString(h_s(s)); }
+fn h_jnum(s: string) -> AlValue { return AlValue::JNumber(h_s(s)); }
 
-fn h_jobj0() -> JsonG {
-    let fields: Vec<JsonGField> = Vec::new();
-    return JsonG::Obj(fields);
+fn h_jobj0() -> AlValue {
+    let fields: Vec<AlField> = Vec::new();
+    return AlValue::JObject(fields);
 }
 
-fn h_jobj1(k: string, v: JsonG) -> JsonG {
-    let fields: Vec<JsonGField> = Vec::new();
-    fields.push(JsonGField { key: h_s(k), value: v });
-    return JsonG::Obj(fields);
+fn h_jobj1(k: string, v: AlValue) -> AlValue {
+    let fields: Vec<AlField> = Vec::new();
+    fields.push(AlField { key: h_s(k), value: v });
+    return AlValue::JObject(fields);
 }
 
-fn h_jobj2(k1: string, v1: JsonG, k2: string, v2: JsonG) -> JsonG {
-    let fields: Vec<JsonGField> = Vec::new();
-    fields.push(JsonGField { key: h_s(k1), value: v1 });
-    fields.push(JsonGField { key: h_s(k2), value: v2 });
-    return JsonG::Obj(fields);
+fn h_jobj2(k1: string, v1: AlValue, k2: string, v2: AlValue) -> AlValue {
+    let fields: Vec<AlField> = Vec::new();
+    fields.push(AlField { key: h_s(k1), value: v1 });
+    fields.push(AlField { key: h_s(k2), value: v2 });
+    return AlValue::JObject(fields);
 }
 
 fn h_def(name: string) -> ToolEntry {
@@ -412,7 +412,7 @@ fn h_indices1(a: i64) -> Vec<i64> {
     return v;
 }
 
-fn h_call_simple(id: string, name: string, input: JsonG) -> AlToolCall {
+fn h_call_simple(id: string, name: string, input: AlValue) -> AlToolCall {
     return al_call_make(h_s(id), h_s(name), None, input, None, None);
 }
 
@@ -463,7 +463,7 @@ fn h_initial() -> AlRequest {
     return h_req_simple(h_entries1(h_def("alpha")), h_msgs1(al_user(h_s("hi"))));
 }
 
-fn h_push_part(v: Vec<JsonG>, p: JsonG) -> Vec<JsonG> {
+fn h_push_part(v: Vec<AlValue>, p: AlValue) -> Vec<AlValue> {
     al_push_json(&v, p); return v;
 }
 
@@ -488,7 +488,7 @@ fn h_sc_ctor_user() { h_out("ctor.user", h_msg(al_user(h_s("hello \\ world\n")))
 fn h_sc_ctor_system() { h_out("ctor.system", h_msg(al_system(h_s("sys")))); }
 
 fn h_sc_ctor_assistant() {
-    let parts: Vec<JsonG> = h_push_part(h_push_part(Vec::new(), al_part_text(h_s("a"))), al_part_other(h_jnum("7")));
+    let parts: Vec<AlValue> = h_push_part(h_push_part(Vec::new(), al_part_text(h_s("a"))), al_part_other(h_jnum("7")));
     h_out("ctor.assistant", h_msg(al_assistant(parts)));
 }
 
@@ -503,20 +503,20 @@ fn h_sc_ctor_tool_msg() {
 }
 
 fn h_sc_ctor_tool_msg_ns() {
-    h_out("ctor.tool_msg_ns", h_msg(al_tool_message(h_s("t2"), h_s("beta"), Some(h_s("ns1")), Some(h_jobj1("n", JsonG::Bool(true))), JsonG::Null)));
+    h_out("ctor.tool_msg_ns", h_msg(al_tool_message(h_s("t2"), h_s("beta"), Some(h_s("ns1")), Some(h_jobj1("n", AlValue::JBool(true))), AlValue::JNull)));
 }
 
 fn h_sc_ctor_message_full() {
-    let parts: Vec<JsonG> = h_push_part(Vec::new(), al_part_text(h_s("body")));
+    let parts: Vec<AlValue> = h_push_part(Vec::new(), al_part_text(h_s("body")));
     h_out("ctor.message_full", h_msg(al_message_full(h_s("tool"), parts, Some(AlToolChanges { add: h_entries1(h_def("x")), remove: Vec::new() }), Some(h_s("id9")), Some(h_s("x")), Some(h_s("ns")), Some(h_jnum("1.5")), Some(h_jstr("nat")))));
 }
 
 fn h_mixed_message() -> AlMessage {
-    let parts: Vec<JsonG> = Vec::new();
-    let parts2: Vec<JsonG> = h_push_part(parts, al_part_text(h_s("pre")));
-    let parts3: Vec<JsonG> = h_push_part(parts2, al_part_call(h_call_simple("c1", "alpha", h_jobj1("a", h_jnum("1")))));
-    let parts4: Vec<JsonG> = h_push_part(parts3, al_part_other(JsonG::Null));
-    let parts5: Vec<JsonG> = h_push_part(parts4, al_part_call(al_call_make(h_s("c2"), h_s("beta"), Some(h_s("ns")), JsonG::Null, Some(true), Some(h_jstr("nv")))));
+    let parts: Vec<AlValue> = Vec::new();
+    let parts2: Vec<AlValue> = h_push_part(parts, al_part_text(h_s("pre")));
+    let parts3: Vec<AlValue> = h_push_part(parts2, al_part_call(h_call_simple("c1", "alpha", h_jobj1("a", h_jnum("1")))));
+    let parts4: Vec<AlValue> = h_push_part(parts3, al_part_other(AlValue::JNull));
+    let parts5: Vec<AlValue> = h_push_part(parts4, al_part_call(al_call_make(h_s("c2"), h_s("beta"), Some(h_s("ns")), AlValue::JNull, Some(true), Some(h_jstr("nv")))));
     return al_assistant(parts5);
 }
 
@@ -545,10 +545,10 @@ fn h_sc_ctor_invalid_call() {
 // ---- scenarios: pending ----
 
 fn h_resp_of(finish: string) -> AlResponse {
-    let p1: Vec<JsonG> = h_push_part(Vec::new(), al_part_text(h_s("thinking")));
-    let p2: Vec<JsonG> = h_push_part(p1, al_part_call(h_call_simple("c1", "alpha", h_jobj0())));
-    let p3: Vec<JsonG> = h_push_part(p2, al_part_call(al_call_make(h_s("c2"), h_s("beta"), None, h_jobj0(), Some(true), None)));
-    let p4: Vec<JsonG> = h_push_part(p3, al_part_call(al_call_make(h_s("c3"), h_s("gamma"), None, h_jobj0(), Some(false), None)));
+    let p1: Vec<AlValue> = h_push_part(Vec::new(), al_part_text(h_s("thinking")));
+    let p2: Vec<AlValue> = h_push_part(p1, al_part_call(h_call_simple("c1", "alpha", h_jobj0())));
+    let p3: Vec<AlValue> = h_push_part(p2, al_part_call(al_call_make(h_s("c2"), h_s("beta"), None, h_jobj0(), Some(true), None)));
+    let p4: Vec<AlValue> = h_push_part(p3, al_part_call(al_call_make(h_s("c3"), h_s("gamma"), None, h_jobj0(), Some(false), None)));
     return al_response(al_assistant(p4), h_s(finish), h_none_usage());
 }
 
@@ -567,7 +567,7 @@ fn h_sc_pending_with_invalid_empty() {
 
 fn h_sc_pending_with_invalid() {
     let one: Vec<AlToolCall> = Vec::new(); al_push_call(&one, h_call_simple("z1", "zeta", h_jobj0()));
-    let parts: Vec<JsonG> = h_push_part(Vec::new(), al_part_text(h_s("a")));
+    let parts: Vec<AlValue> = h_push_part(Vec::new(), al_part_text(h_s("a")));
     h_out("pending.with_invalid", h_msg(al_with_invalid_calls(al_assistant(parts), one)));
 }
 
@@ -580,12 +580,12 @@ fn h_dispatch_results() -> Vec<AlDispatchResult> {
     let out: Vec<AlDispatchResult> = Vec::new();
     let i: i64 = 0;
     while i < 4 {
-        let ev: Vec<JsonG> = Vec::new(); al_push_json(&ev, h_jstr("ev"));
+        let ev: Vec<AlValue> = Vec::new(); al_push_json(&ev, h_jstr("ev"));
         let num: Str = h_s("0");
         if i == 1 { num = h_s("1"); };
         if i == 2 { num = h_s("2"); };
         if i == 3 { num = h_s("3"); };
-        al_push_dispatch(&out, al_dispatch_make(h_jobj1("r", JsonG::Number(num)), ev));
+        al_push_dispatch(&out, al_dispatch_make(h_jobj1("r", AlValue::JNumber(num)), ev));
         i = i + 1;
     }
     return out;
@@ -742,7 +742,7 @@ fn h_sc_collect_finish_between() {
 }
 
 fn h_sc_collect_other_and_order() {
-    let e1: Vec<AlEvent> = h_ev3(al_event_other(), al_event_text(h_s("1")), al_event_call(h_call_simple("c1", "alpha", JsonG::Null)));
+    let e1: Vec<AlEvent> = h_ev3(al_event_other(), al_event_text(h_s("1")), al_event_call(h_call_simple("c1", "alpha", AlValue::JNull)));
     al_push_event(&e1, al_event_text(h_s("2")));
     al_push_event(&e1, al_event_input_error(AlToolInputError { id: h_s("b"), name: h_s("beta"), namespace: Some(h_s("ns")), raw: h_s("?") }));
     al_push_event(&e1, al_event_finish(h_s("stop"), h_none_usage()));
@@ -777,7 +777,7 @@ fn h_sc_plan_remove_readd() { h_out("plan.remove_and_readd", h_req(al_plan(h_bas
 
 fn h_sc_plan_cut_middle() {
     let m1: Vec<AlMessage> = h_msgs2(al_user(h_s("hi")), al_tools_message(h_entries1(h_def("gamma")), Vec::new()));
-    let ok_parts: Vec<JsonG> = h_push_part(Vec::new(), al_part_text(h_s("ok")));
+    let ok_parts: Vec<AlValue> = h_push_part(Vec::new(), al_part_text(h_s("ok")));
     al_push_msg(&m1, al_assistant(ok_parts));
     al_push_msg(&m1, al_tools_message(Vec::new(), h_strs1("beta")));
     al_push_msg(&m1, al_user(h_s("next")));
@@ -802,7 +802,7 @@ fn h_sc_plan_placeable_deny() {
 }
 
 fn h_sc_plan_folded_content() {
-    let parts: Vec<JsonG> = h_push_part(Vec::new(), al_part_text(h_s("note")));
+    let parts: Vec<AlValue> = h_push_part(Vec::new(), al_part_text(h_s("note")));
     let marker: AlMessage = al_message_full(h_s("system"), parts, Some(AlToolChanges { add: h_entries1(h_def("gamma")), remove: Vec::new() }), Some(h_s("tid1")), None, None, None, None);
     h_out("plan.folded_content_marker", h_req(al_plan(h_base(h_msgs2(al_user(h_s("hi")), marker)), Vec::new())));
 }
@@ -905,10 +905,10 @@ fn h_steps2(a: AlStepInput, b: AlStepInput) -> Vec<AlStepInput> { return h_push_
 fn h_tools1(a: AlLoopTool) -> Vec<AlLoopTool> { return h_push_tool(Vec::new(), a); }
 
 fn h_echo_tool() -> AlLoopTool {
-    return al_loop_tool(h_s("alpha"), None, 3, JsonG::Null, h_s(""), 0, JsonG::Null, 0);
+    return al_loop_tool(h_s("alpha"), None, 3, AlValue::JNull, h_s(""), 0, AlValue::JNull, 0);
 }
 
-fn h_call_event(id: string, name: string, input: JsonG) -> AlEvent {
+fn h_call_event(id: string, name: string, input: AlValue) -> AlEvent {
     return al_event_call(h_call_simple(id, name, input));
 }
 
@@ -931,22 +931,22 @@ fn h_sc_loop_invalid_call() {
 }
 
 fn h_sc_loop_unknown_tool() {
-    let ev: Vec<AlEvent> = h_ev1(al_event_call(al_call_make(h_s("c1"), h_s("ghost"), Some(h_s("ns")), JsonG::Null, None, None)));
+    let ev: Vec<AlEvent> = h_ev1(al_event_call(al_call_make(h_s("c1"), h_s("ghost"), Some(h_s("ns")), AlValue::JNull, None, None)));
     let steps: Vec<AlStepInput> = h_steps2(h_step("tool-calls", ev), h_step("stop", h_ev1(al_event_text(h_s("ok")))));
     h_out("loop.unknown_tool", h_outcome_dump(al_run_loop(h_initial(), h_tools1(h_echo_tool()), steps, 0, 0, h_s(""))));
 }
 
 fn h_two_steps_call() -> Vec<AlStepInput> {
-    return h_steps2(h_step("tool-calls", h_ev1(h_call_event("c1", "alpha", JsonG::Null))), h_step("stop", Vec::new()));
+    return h_steps2(h_step("tool-calls", h_ev1(h_call_event("c1", "alpha", AlValue::JNull))), h_step("stop", Vec::new()));
 }
 
 fn h_sc_loop_tool_error() {
-    let tool: AlLoopTool = al_loop_tool(h_s("alpha"), None, 1, JsonG::Null, h_s("boom"), 0, JsonG::Null, 0);
+    let tool: AlLoopTool = al_loop_tool(h_s("alpha"), None, 1, AlValue::JNull, h_s("boom"), 0, AlValue::JNull, 0);
     h_out("loop.tool_error", h_outcome_dump(al_run_loop(h_initial(), h_tools1(tool), h_two_steps_call(), 0, 0, h_s(""))));
 }
 
 fn h_sc_loop_output_invalid() {
-    let tool: AlLoopTool = al_loop_tool(h_s("alpha"), None, 0, h_jnum("1"), h_s(""), 0, JsonG::Null, 2);
+    let tool: AlLoopTool = al_loop_tool(h_s("alpha"), None, 0, h_jnum("1"), h_s(""), 0, AlValue::JNull, 2);
     h_out("loop.output_invalid", h_outcome_dump(al_run_loop(h_initial(), h_tools1(tool), h_two_steps_call(), 0, 0, h_s(""))));
 }
 
@@ -956,56 +956,56 @@ fn h_sc_loop_proj_string() {
 }
 
 fn h_sc_loop_proj_trv() {
-    let tool: AlLoopTool = al_loop_tool(h_s("alpha"), None, 0, JsonG::Null, h_s(""), 1, h_jobj2("type", h_jstr("error"), "value", h_jstr("e1")), 0);
+    let tool: AlLoopTool = al_loop_tool(h_s("alpha"), None, 0, AlValue::JNull, h_s(""), 1, h_jobj2("type", h_jstr("error"), "value", h_jstr("e1")), 0);
     h_out("loop.proj_tool_result_value", h_outcome_dump(al_run_loop(h_initial(), h_tools1(tool), h_two_steps_call(), 0, 0, h_s(""))));
 }
 
-fn h_content_value() -> JsonG {
-    let file_fields: Vec<JsonGField> = Vec::new();
-    file_fields.push(JsonGField { key: h_s("type"), value: h_jstr("file") });
-    file_fields.push(JsonGField { key: h_s("uri"), value: h_jstr("file:///x") });
-    file_fields.push(JsonGField { key: h_s("mime"), value: h_jstr("text/plain") });
-    let items: Vec<JsonG> = Vec::new(); al_push_json(&items, h_jobj2("type", h_jstr("text"), "text", h_jstr("hi")));
-    let items2: Vec<JsonG> = items; al_push_json(&items2, JsonG::Obj(file_fields));
-    return h_jobj2("type", h_jstr("content"), "value", JsonG::Arr(items2));
+fn h_content_value() -> AlValue {
+    let file_fields: Vec<AlField> = Vec::new();
+    file_fields.push(AlField { key: h_s("type"), value: h_jstr("file") });
+    file_fields.push(AlField { key: h_s("uri"), value: h_jstr("file:///x") });
+    file_fields.push(AlField { key: h_s("mime"), value: h_jstr("text/plain") });
+    let items: Vec<AlValue> = Vec::new(); al_push_json(&items, h_jobj2("type", h_jstr("text"), "text", h_jstr("hi")));
+    let items2: Vec<AlValue> = items; al_push_json(&items2, AlValue::JObject(file_fields));
+    return h_jobj2("type", h_jstr("content"), "value", AlValue::JArray(items2));
 }
 
 fn h_sc_loop_proj_content() {
-    let tool: AlLoopTool = al_loop_tool(h_s("alpha"), None, 0, JsonG::Null, h_s(""), 1, h_content_value(), 0);
+    let tool: AlLoopTool = al_loop_tool(h_s("alpha"), None, 0, AlValue::JNull, h_s(""), 1, h_content_value(), 0);
     h_out("loop.proj_content", h_outcome_dump(al_run_loop(h_initial(), h_tools1(tool), h_two_steps_call(), 0, 0, h_s(""))));
 }
 
 fn h_sc_loop_proj_content_invalid() {
-    let items: Vec<JsonG> = Vec::new(); al_push_json(&items, h_jobj1("type", h_jstr("text")));
-    let tool: AlLoopTool = al_loop_tool(h_s("alpha"), None, 0, JsonG::Null, h_s(""), 1, h_jobj2("type", h_jstr("content"), "value", JsonG::Arr(items)), 0);
+    let items: Vec<AlValue> = Vec::new(); al_push_json(&items, h_jobj1("type", h_jstr("text")));
+    let tool: AlLoopTool = al_loop_tool(h_s("alpha"), None, 0, AlValue::JNull, h_s(""), 1, h_jobj2("type", h_jstr("content"), "value", AlValue::JArray(items)), 0);
     h_out("loop.proj_content_invalid", h_outcome_dump(al_run_loop(h_initial(), h_tools1(tool), h_two_steps_call(), 0, 0, h_s(""))));
 }
 
 fn h_sc_loop_string_result() {
-    let tool: AlLoopTool = al_loop_tool(h_s("alpha"), None, 0, h_jstr("plain"), h_s(""), 0, JsonG::Null, 0);
+    let tool: AlLoopTool = al_loop_tool(h_s("alpha"), None, 0, h_jstr("plain"), h_s(""), 0, AlValue::JNull, 0);
     h_out("loop.string_result", h_outcome_dump(al_run_loop(h_initial(), h_tools1(tool), h_two_steps_call(), 0, 0, h_s(""))));
 }
 
 fn h_sc_loop_ns_qualified() {
-    let tool: AlLoopTool = al_loop_tool(h_s("alpha"), Some(h_s("grp")), 0, h_jnum("5"), h_s(""), 0, JsonG::Null, 0);
-    let ev: Vec<AlEvent> = h_ev1(al_event_call(al_call_make(h_s("c1"), h_s("alpha"), Some(h_s("grp")), JsonG::Null, None, None)));
+    let tool: AlLoopTool = al_loop_tool(h_s("alpha"), Some(h_s("grp")), 0, h_jnum("5"), h_s(""), 0, AlValue::JNull, 0);
+    let ev: Vec<AlEvent> = h_ev1(al_event_call(al_call_make(h_s("c1"), h_s("alpha"), Some(h_s("grp")), AlValue::JNull, None, None)));
     let steps: Vec<AlStepInput> = h_steps2(h_step("tool-calls", ev), h_step("stop", Vec::new()));
     h_out("loop.ns_tool_qualified", h_outcome_dump(al_run_loop(h_initial(), h_tools1(tool), steps, 0, 0, h_s(""))));
 }
 
 fn h_sc_loop_ns_bare() {
-    let tool: AlLoopTool = al_loop_tool(h_s("alpha"), Some(h_s("grp")), 0, h_jnum("6"), h_s(""), 0, JsonG::Null, 0);
-    let steps: Vec<AlStepInput> = h_steps2(h_step("tool-calls", h_ev1(h_call_event("c1", "grp.alpha", JsonG::Null))), h_step("stop", Vec::new()));
+    let tool: AlLoopTool = al_loop_tool(h_s("alpha"), Some(h_s("grp")), 0, h_jnum("6"), h_s(""), 0, AlValue::JNull, 0);
+    let steps: Vec<AlStepInput> = h_steps2(h_step("tool-calls", h_ev1(h_call_event("c1", "grp.alpha", AlValue::JNull))), h_step("stop", Vec::new()));
     h_out("loop.ns_tool_bare_name", h_outcome_dump(al_run_loop(h_initial(), h_tools1(tool), steps, 0, 0, h_s(""))));
 }
 
 fn h_sc_loop_length() {
-    let steps: Vec<AlStepInput> = h_steps2(h_step("length", h_ev1(h_call_event("c1", "alpha", JsonG::Null))), h_step("stop", h_ev1(al_event_text(h_s("never")))));
+    let steps: Vec<AlStepInput> = h_steps2(h_step("length", h_ev1(h_call_event("c1", "alpha", AlValue::JNull))), h_step("stop", h_ev1(al_event_text(h_s("never")))));
     h_out("loop.length_stops", h_outcome_dump(al_run_loop(h_initial(), h_tools1(h_echo_tool()), steps, 0, 0, h_s(""))));
 }
 
 fn h_sc_loop_until() {
-    let steps: Vec<AlStepInput> = h_steps2(h_step("tool-calls", h_ev1(h_call_event("c1", "alpha", JsonG::Null))), h_step("stop", h_ev1(al_event_text(h_s("never")))));
+    let steps: Vec<AlStepInput> = h_steps2(h_step("tool-calls", h_ev1(h_call_event("c1", "alpha", AlValue::JNull))), h_step("stop", h_ev1(al_event_text(h_s("never")))));
     h_out("loop.until_steps", h_outcome_dump(al_run_loop(h_initial(), h_tools1(h_echo_tool()), steps, 1, 1, h_s(""))));
 }
 
@@ -1015,50 +1015,50 @@ fn h_sc_loop_stream_error() {
 }
 
 fn h_sc_loop_exhausted() {
-    let steps: Vec<AlStepInput> = h_steps1(h_step("tool-calls", h_ev1(h_call_event("c1", "alpha", JsonG::Null))));
+    let steps: Vec<AlStepInput> = h_steps1(h_step("tool-calls", h_ev1(h_call_event("c1", "alpha", AlValue::JNull))));
     h_out("loop.exhausted", h_outcome_dump(al_run_loop(h_initial(), h_tools1(h_echo_tool()), steps, 0, 0, h_s(""))));
 }
 
 fn h_sc_loop_provider_executed() {
-    let ev: Vec<AlEvent> = h_ev1(al_event_call(al_call_make(h_s("c1"), h_s("alpha"), None, JsonG::Null, Some(true), None)));
+    let ev: Vec<AlEvent> = h_ev1(al_event_call(al_call_make(h_s("c1"), h_s("alpha"), None, AlValue::JNull, Some(true), None)));
     h_out("loop.provider_executed_only", h_outcome_dump(al_run_loop(h_initial(), h_tools1(h_echo_tool()), h_steps1(h_step("tool-calls", ev)), 0, 0, h_s(""))));
 }
 
 fn h_sc_loop_multi_mixed() {
-    let tools: Vec<AlLoopTool> = h_push_tool(h_tools1(h_echo_tool()), al_loop_tool(h_s("beta"), None, 1, JsonG::Null, h_s("beta failed"), 0, JsonG::Null, 0));
-    let ev: Vec<AlEvent> = h_ev3(h_call_event("c1", "alpha", h_jnum("1")), h_call_event("c2", "beta", JsonG::Null), h_call_event("c3", "ghost", JsonG::Null));
+    let tools: Vec<AlLoopTool> = h_push_tool(h_tools1(h_echo_tool()), al_loop_tool(h_s("beta"), None, 1, AlValue::JNull, h_s("beta failed"), 0, AlValue::JNull, 0));
+    let ev: Vec<AlEvent> = h_ev3(h_call_event("c1", "alpha", h_jnum("1")), h_call_event("c2", "beta", AlValue::JNull), h_call_event("c3", "ghost", AlValue::JNull));
     let bad: Vec<AlToolInputError> = h_push_invalid(Vec::new(), AlToolInputError { id: h_s("bad1"), name: h_s("alpha"), namespace: None, raw: h_s("?") });
     let first: AlStepInput = al_step_input(ev, h_s("tool-calls"), h_none_usage(), bad, None);
     let steps: Vec<AlStepInput> = h_steps2(first, h_step("stop", h_ev1(al_event_text(h_s("end")))));
     h_out("loop.multi_call_mixed", h_outcome_dump(al_run_loop(h_initial(), tools, steps, 0, 0, h_s(""))));
 }
 
-fn h_trv(label: string, v: JsonG) {
-    h_out(label, str_cat(str_cat(h_bool(al_is_tool_result_value(&v)), h_s(" ")), jsong_canon(al_default_tool_result_value(v))));
+fn h_trv(label: string, v: AlValue) {
+    h_out(label, str_cat(str_cat(h_bool(al_is_tool_result_value(&v)), h_s(" ")), alv_canon(al_default_tool_result_value(v))));
 }
 
 fn h_sc_trv_json() { h_trv("trv.json", h_jobj2("type", h_jstr("json"), "value", h_jnum("1"))); }
 fn h_sc_trv_text_no_value() { h_trv("trv.text_no_value", h_jobj1("type", h_jstr("text"))); }
 
 fn h_sc_trv_content_ok() {
-    let items: Vec<JsonG> = Vec::new(); al_push_json(&items, h_jobj2("type", h_jstr("text"), "text", h_jstr("x")));
-    h_trv("trv.content_ok", h_jobj2("type", h_jstr("content"), "value", JsonG::Arr(items)));
+    let items: Vec<AlValue> = Vec::new(); al_push_json(&items, h_jobj2("type", h_jstr("text"), "text", h_jstr("x")));
+    h_trv("trv.content_ok", h_jobj2("type", h_jstr("content"), "value", AlValue::JArray(items)));
 }
 
 fn h_sc_trv_content_bad() {
-    let items: Vec<JsonG> = Vec::new(); al_push_json(&items, h_jstr("x"));
-    h_trv("trv.content_bad", h_jobj2("type", h_jstr("content"), "value", JsonG::Arr(items)));
+    let items: Vec<AlValue> = Vec::new(); al_push_json(&items, h_jstr("x"));
+    h_trv("trv.content_bad", h_jobj2("type", h_jstr("content"), "value", AlValue::JArray(items)));
 }
 
 fn h_sc_trv_string() { h_trv("trv.string", h_jstr("hello")); }
 fn h_sc_trv_number() { h_trv("trv.number", h_jnum("3")); }
 
 fn h_sc_trv_extra() {
-    let fields: Vec<JsonGField> = Vec::new();
-    fields.push(JsonGField { key: h_s("type"), value: h_jstr("json") });
-    fields.push(JsonGField { key: h_s("value"), value: JsonG::Null });
-    fields.push(JsonGField { key: h_s("extra"), value: h_jnum("1") });
-    h_trv("trv.extra_fields", JsonG::Obj(fields));
+    let fields: Vec<AlField> = Vec::new();
+    fields.push(AlField { key: h_s("type"), value: h_jstr("json") });
+    fields.push(AlField { key: h_s("value"), value: AlValue::JNull });
+    fields.push(AlField { key: h_s("extra"), value: h_jnum("1") });
+    h_trv("trv.extra_fields", AlValue::JObject(fields));
 }
 
 // ---- scenarios: text ----

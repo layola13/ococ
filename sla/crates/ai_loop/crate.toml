@@ -1,4 +1,4 @@
 name = "ai_loop"
-deps = ["str_util", "json", "float_bits_util", "tool_updates"]
+deps = ["str_util", "float_bits_util", "tool_updates"]
 entry = "src/ai_loop.sla"
 oracle = "tests/ai_loop_oracle.ml (real lib/ai_loop.ml + real lib/json.ml + real lib/tool_updates.ml + ai_http_runtime_stub.ml verbatim is_tool_result_value/default_tool_result_value face)"

@@ -4,7 +4,7 @@
 // custom API receives.
 //
 // Port notes:
-// - Json.t is JsonT (json crate). OCaml assoc-list semantics
+// - Json.t is AlValue (json crate). OCaml assoc-list semantics
 //   (List.remove_assoc / List.assoc_opt, first match) are
 //   reproduced exactly; folds prepend then reverse, as the
 //   original.
@@ -34,7 +34,6 @@
 //   (G112).
 
 @import "../../str_util/src/str_util.sla"
-@import "../../json/src/json.sla"
 @import "../../tool_updates/src/tool_updates.sla"
 
 struct AwPair {
@@ -59,7 +58,7 @@ enum AwAuthKind {
     AwNoAuth,
 }
 
-// By-model values are stored as lossless packed JsonT text
+// By-model values are stored as lossless packed AlValue text
 // (G62/P2 face177: aggregate JSON in returned structs inlines
 // deep-copy glue past the fn-size limit).
 struct AwModelEntry {
@@ -76,7 +75,7 @@ struct AwByModel {
     has_default: bool,
 }
 
-fn aw_fixed(j: JsonT) -> AwByModel {
+fn aw_fixed(j: AlValue) -> AwByModel {
     return AwByModel {
         is_table: false,
         fixed_text: aw_pack_json(&j),
@@ -86,14 +85,14 @@ fn aw_fixed(j: JsonT) -> AwByModel {
     };
 }
 
-fn aw_entry(model_id: Str, value: Option<JsonT>) -> AwModelEntry {
+fn aw_entry(model_id: Str, value: Option<AlValue>) -> AwModelEntry {
     return match value {
         Some(j) => { AwModelEntry { model_id: model_id, value_text: aw_pack_json(&j), has_value: true } },
         None => { AwModelEntry { model_id: model_id, value_text: aw_lit(""), has_value: false } }
     };
 }
 
-fn aw_table(entries: Vec<AwModelEntry>, default_value: Option<JsonT>) -> AwByModel {
+fn aw_table(entries: Vec<AwModelEntry>, default_value: Option<AlValue>) -> AwByModel {
     return match default_value {
         Some(j) => {
             AwByModel {
@@ -256,9 +255,9 @@ fn aw_str_eq(a: Str, b: Str) -> bool {
 
 fn aw_push_pair(v: &Vec<AwPair>, item: AwPair) { v.push(item); }
 
-fn aw_push_field(v: &Vec<JsonTField>, item: JsonTField) { v.push(item); }
+fn aw_push_field(v: &Vec<AlField>, item: AlField) { v.push(item); }
 
-fn aw_push_json(v: &Vec<JsonT>, item: JsonT) { v.push(item); }
+fn aw_push_json(v: &Vec<AlValue>, item: AlValue) { v.push(item); }
 
 fn aw_push_str(v: &Vec<Str>, item: Str) { v.push(item); }
 
@@ -291,11 +290,11 @@ fn aw_remove_assoc_pairs(pairs: Vec<AwPair>, key: Str) -> Vec<AwPair> {
 
 
 
-fn aw_assoc_opt(fields: &Vec<JsonTField>, key: Str) -> Option<JsonT> {
+fn aw_assoc_opt(fields: &Vec<AlField>, key: Str) -> Option<AlValue> {
     let i: i64 = 0;
     while i < len(fields) {
         if aw_str_eq(fields[i].key, key) {
-            return Some(json_t_clone(&fields[i].value));
+            return Some(alv_clone_value(&fields[i].value));
         };
         i = i + 1;
     }
@@ -362,16 +361,16 @@ fn aw_merge_record(base: Option<Vec<AwPair>>, next: Option<Vec<AwOptPair>>) -> O
     return None;
 }
 
-fn aw_obj_fields(v: &JsonT) -> Vec<JsonTField> {
+fn aw_obj_fields(v: &AlValue) -> Vec<AlField> {
     return match v {
-        JsonT::JObject(fields) => { aw_clone_fields(&fields) },
-        _ => { let e: Vec<JsonTField> = Vec::new(); e }
+        AlValue::JObject(fields) => { aw_clone_fields(&fields) },
+        _ => { let e: Vec<AlField> = Vec::new(); e }
     };
 }
 
 
-fn aw_clone_fields(fields: &Vec<JsonTField>) -> Vec<JsonTField> {
-    let out: Vec<JsonTField> = Vec::new();
+fn aw_clone_fields(fields: &Vec<AlField>) -> Vec<AlField> {
+    let out: Vec<AlField> = Vec::new();
     let i: i64 = 0;
     while i < len(fields) {
         aw_push_field(&out, fields[i]);
@@ -402,13 +401,13 @@ fn aw_clone_pairs(v: &Vec<AwPair>) -> Vec<AwPair> {
 
 
 
-// --- packed JsonT codec (P2 face177) ---
-// Lossless packed text for JsonT: N|T|F, R<len>:<raw number
+// --- packed AlValue codec (P2 face177) ---
+// Lossless packed text for AlValue: N|T|F, R<len>:<raw number
 // text>, S<len>:<bytes>, A<count>;<items>, O<count>;<S-key
 // value pairs>. Duplicate keys and raw number text preserved;
 // blank = absent at Option boundaries. Merge-family entry
 // tables ride as Vec<Str> of S-key+packed-value entries so
-// assoc/prepend/reverse copy Str slots, not JsonT trees.
+// assoc/prepend/reverse copy Str slots, not AlValue trees.
 
 fn aw_pk_push_u8(out: &Vec<u8>, b: u8) { out.push(b); }
 
@@ -445,20 +444,20 @@ fn aw_pk_str(out: &Vec<u8>, s: Str) {
     aw_pk_bytes(&out, s);
 }
 
-fn aw_pk_json(out: &Vec<u8>, j: &JsonT) {
+fn aw_pk_json(out: &Vec<u8>, j: &AlValue) {
     match j {
-        JsonT::JNull => { aw_pk_push_u8(&out, 78 as u8); },
-        JsonT::JBool(b) => {
+        AlValue::JNull => { aw_pk_push_u8(&out, 78 as u8); },
+        AlValue::JBool(b) => {
             if b { aw_pk_push_u8(&out, 84 as u8); } else { aw_pk_push_u8(&out, 70 as u8); };
         },
-        JsonT::JNumber(n) => {
+        AlValue::JNumber(n) => {
             aw_pk_push_u8(&out, 82 as u8);
             aw_pk_u64(&out, n.len);
             aw_pk_push_u8(&out, 58 as u8);
             aw_pk_bytes(&out, n);
         },
-        JsonT::JString(s) => { aw_pk_str(&out, s); },
-        JsonT::JArray(items) => {
+        AlValue::JString(s) => { aw_pk_str(&out, s); },
+        AlValue::JArray(items) => {
             aw_pk_push_u8(&out, 65 as u8);
             aw_pk_u64(&out, len(items) as u64);
             aw_pk_push_u8(&out, 59 as u8);
@@ -468,7 +467,7 @@ fn aw_pk_json(out: &Vec<u8>, j: &JsonT) {
                 i = i + 1;
             }
         },
-        JsonT::JObject(fields) => {
+        AlValue::JObject(fields) => {
             aw_pk_push_u8(&out, 79 as u8);
             aw_pk_u64(&out, len(fields) as u64);
             aw_pk_push_u8(&out, 59 as u8);
@@ -482,13 +481,13 @@ fn aw_pk_json(out: &Vec<u8>, j: &JsonT) {
     };
 }
 
-fn aw_pack_json(j: &JsonT) -> Str {
+fn aw_pack_json(j: &AlValue) -> Str {
     let out: Vec<u8> = Vec::new();
     aw_pk_json(&out, j);
     return str_from_vec(out);
 }
 
-fn aw_pack_opt(v: Option<JsonT>) -> Str {
+fn aw_pack_opt(v: Option<AlValue>) -> Str {
     return match v {
         Some(j) => { aw_pack_json(&j) },
         None => { aw_lit("") }
@@ -527,38 +526,38 @@ fn aw_up_str(pk: &AwPk) -> Str {
     return str_from_vec(out);
 }
 
-fn aw_up_json(pk: &AwPk) -> JsonT {
+fn aw_up_json(pk: &AwPk) -> AlValue {
     let tag: i64 = aw_pk_byte(pk.s, pk.pos);
-    if tag == 78 { pk.pos = pk.pos + 1; return JsonT::JNull; };
-    if tag == 84 { pk.pos = pk.pos + 1; return JsonT::JBool(true); };
-    if tag == 70 { pk.pos = pk.pos + 1; return JsonT::JBool(false); };
-    if tag == 82 { return JsonT::JNumber(aw_up_str(&pk)); };
-    if tag == 83 { return JsonT::JString(aw_up_str(&pk)); };
+    if tag == 78 { pk.pos = pk.pos + 1; return AlValue::JNull; };
+    if tag == 84 { pk.pos = pk.pos + 1; return AlValue::JBool(true); };
+    if tag == 70 { pk.pos = pk.pos + 1; return AlValue::JBool(false); };
+    if tag == 82 { return AlValue::JNumber(aw_up_str(&pk)); };
+    if tag == 83 { return AlValue::JString(aw_up_str(&pk)); };
     if tag == 65 {
         pk.pos = pk.pos + 1;
         let count: u64 = aw_up_u64(&pk);
-        let items: Vec<JsonT> = Vec::new();
+        let items: Vec<AlValue> = Vec::new();
         let i: u64 = 0 as u64;
         while i < count {
             aw_push_json(&items, aw_up_json(&pk));
             i = i + 1 as u64;
         }
-        return JsonT::JArray(items);
+        return AlValue::JArray(items);
     };
     pk.pos = pk.pos + 1;
     let count2: u64 = aw_up_u64(&pk);
-    let fields: Vec<JsonTField> = Vec::new();
+    let fields: Vec<AlField> = Vec::new();
     let j: u64 = 0 as u64;
     while j < count2 {
         let key: Str = aw_up_str(&pk);
-        let value: JsonT = aw_up_json(&pk);
-        aw_push_field(&fields, JsonTField { key: key, value: value });
+        let value: AlValue = aw_up_json(&pk);
+        aw_push_field(&fields, AlField { key: key, value: value });
         j = j + 1 as u64;
     }
-    return JsonT::JObject(fields);
+    return AlValue::JObject(fields);
 }
 
-fn aw_unpack_json(s: Str) -> JsonT {
+fn aw_unpack_json(s: Str) -> AlValue {
     let pk: AwPk = AwPk { s: s, pos: 0 };
     return aw_up_json(&pk);
 }
@@ -985,81 +984,31 @@ fn aw_merge_by_model(mode: i64, base: Option<AwByModel>, next: Option<AwByModel>
 
 // --- ToolEntry text encoding (G62) ---
 
-fn aw_jsong_to_t(g: &JsonG) -> JsonT {
-    return match g {
-        JsonG::Null => { JsonT::JNull },
-        JsonG::Bool(b) => { JsonT::JBool(b) },
-        JsonG::Number(n) => { JsonT::JNumber(n) },
-        JsonG::Text(s) => { JsonT::JString(s) },
-        JsonG::Arr(items) => { JsonT::JArray(aw_jsong_arr_to_t(&items)) },
-        JsonG::Obj(fields) => { JsonT::JObject(aw_jsong_obj_to_t(&fields)) }
-    };
+fn aw_jsong_to_t(g: &AlValue) -> AlValue {
+    return alv_clone_value(g);
 }
 
-fn aw_jsong_arr_to_t(items: &Vec<JsonG>) -> Vec<JsonT> {
-    let out: Vec<JsonT> = Vec::new();
-    let i: i64 = 0;
-    while i < len(items) {
-        aw_push_json(&out, aw_jsong_to_t(&items[i]));
-        i = i + 1;
-    }
-    return out;
+
+
+fn aw_t_to_jsong(j: &AlValue) -> AlValue {
+    return alv_clone_value(j);
 }
 
-fn aw_jsong_obj_to_t(fields: &Vec<JsonGField>) -> Vec<JsonTField> {
-    let out: Vec<JsonTField> = Vec::new();
-    let i: i64 = 0;
-    while i < len(fields) {
-        aw_push_field(&out, JsonTField { key: fields[i].key, value: aw_jsong_to_t(&fields[i].value) });
-        i = i + 1;
-    }
-    return out;
+
+
+fn aw_entry_to_t(e: &ToolEntry) -> AlValue {
+    let fields: Vec<AlField> = Vec::new();
+    aw_push_field(&fields, AlField { key: aw_lit("ns"), value: AlValue::JBool(e.is_ns) });
+    aw_push_field(&fields, AlField { key: aw_lit("name"), value: AlValue::JString(e.name) });
+    aw_push_field(&fields, AlField { key: aw_lit("desc"), value: AlValue::JString(e.description) });
+    let schema_g: AlValue = tool_unpack_jsong(e.schema);
+    aw_push_field(&fields, AlField { key: aw_lit("schema"), value: aw_jsong_to_t(&schema_g) });
+    aw_push_field(&fields, AlField { key: aw_lit("tools"), value: AlValue::JArray(aw_entries_to_t(&e.tools)) });
+    return AlValue::JObject(fields);
 }
 
-fn aw_t_to_jsong(j: &JsonT) -> JsonG {
-    return match j {
-        JsonT::JNull => { JsonG::Null },
-        JsonT::JBool(b) => { JsonG::Bool(b) },
-        JsonT::JNumber(n) => { JsonG::Number(n) },
-        JsonT::JString(s) => { JsonG::Text(s) },
-        JsonT::JArray(items) => { JsonG::Arr(aw_t_arr_to_jsong(&items)) },
-        JsonT::JObject(fields) => { JsonG::Obj(aw_t_obj_to_jsong(&fields)) }
-    };
-}
-
-fn aw_t_arr_to_jsong(items: &Vec<JsonT>) -> Vec<JsonG> {
-    let out: Vec<JsonG> = Vec::new();
-    let i: i64 = 0;
-    while i < len(items) {
-        out.push(aw_t_to_jsong(&items[i]));
-        i = i + 1;
-    }
-    return out;
-}
-
-fn aw_t_obj_to_jsong(fields: &Vec<JsonTField>) -> Vec<JsonGField> {
-    let out: Vec<JsonGField> = Vec::new();
-    let i: i64 = 0;
-    while i < len(fields) {
-        out.push(JsonGField { key: fields[i].key, value: aw_t_to_jsong(&fields[i].value) });
-        i = i + 1;
-    }
-    return out;
-}
-
-fn aw_entry_to_t(e: &ToolEntry) -> JsonT {
-    let fields: Vec<JsonTField> = Vec::new();
-    aw_push_field(&fields, JsonTField { key: aw_lit("ns"), value: JsonT::JBool(e.is_ns) });
-    aw_push_field(&fields, JsonTField { key: aw_lit("name"), value: JsonT::JString(e.name) });
-    aw_push_field(&fields, JsonTField { key: aw_lit("desc"), value: JsonT::JString(e.description) });
-    let schema_g: JsonG = tool_unpack_jsong(e.schema);
-    aw_push_field(&fields, JsonTField { key: aw_lit("schema"), value: aw_jsong_to_t(&schema_g) });
-    aw_push_field(&fields, JsonTField { key: aw_lit("tools"), value: JsonT::JArray(aw_entries_to_t(&e.tools)) });
-    return JsonT::JObject(fields);
-}
-
-fn aw_entries_to_t(entries: &Vec<ToolEntry>) -> Vec<JsonT> {
-    let out: Vec<JsonT> = Vec::new();
+fn aw_entries_to_t(entries: &Vec<ToolEntry>) -> Vec<AlValue> {
+    let out: Vec<AlValue> = Vec::new();
     let i: i64 = 0;
     while i < len(entries) {
         aw_push_json(&out, aw_entry_to_t(&entries[i]));
@@ -1069,8 +1018,8 @@ fn aw_entries_to_t(entries: &Vec<ToolEntry>) -> Vec<JsonT> {
 }
 
 fn aw_entry_encode(e: &ToolEntry) -> Str {
-    let j: JsonT = aw_entry_to_t(e);
-    return jsonm_to_string(&j);
+    let j: AlValue = aw_entry_to_t(e);
+    return alv_to_string(&j);
 }
 
 fn aw_entries_encode(entries: &Vec<ToolEntry>) -> Vec<Str> {
@@ -1083,12 +1032,12 @@ fn aw_entries_encode(entries: &Vec<ToolEntry>) -> Vec<Str> {
     return out;
 }
 
-fn aw_t_field_str(j: &JsonT, key: string) -> Str {
-    let fields: Vec<JsonTField> = aw_obj_fields(j);
+fn aw_t_field_str(j: &AlValue, key: string) -> Str {
+    let fields: Vec<AlField> = aw_obj_fields(j);
     return match aw_assoc_opt(&fields, aw_lit(key)) {
         Some(v) => {
             match v {
-                JsonT::JString(s) => { s },
+                AlValue::JString(s) => { s },
                 _ => { aw_lit("") }
             }
         },
@@ -1096,12 +1045,12 @@ fn aw_t_field_str(j: &JsonT, key: string) -> Str {
     };
 }
 
-fn aw_t_field_bool(j: &JsonT, key: string) -> bool {
-    let fields: Vec<JsonTField> = aw_obj_fields(j);
+fn aw_t_field_bool(j: &AlValue, key: string) -> bool {
+    let fields: Vec<AlField> = aw_obj_fields(j);
     return match aw_assoc_opt(&fields, aw_lit(key)) {
         Some(v) => {
             match v {
-                JsonT::JBool(b) => { b },
+                AlValue::JBool(b) => { b },
                 _ => { false }
             }
         },
@@ -1109,18 +1058,18 @@ fn aw_t_field_bool(j: &JsonT, key: string) -> bool {
     };
 }
 
-fn aw_t_field_json(j: &JsonT, key: string) -> JsonT {
-    let fields: Vec<JsonTField> = aw_obj_fields(j);
+fn aw_t_field_json(j: &AlValue, key: string) -> AlValue {
+    let fields: Vec<AlField> = aw_obj_fields(j);
     return match aw_assoc_opt(&fields, aw_lit(key)) {
         Some(v) => { v },
-        None => { JsonT::JNull }
+        None => { AlValue::JNull }
     };
 }
 
-fn aw_entry_from_t(j: &JsonT) -> ToolEntry {
-    let tools_j: JsonT = aw_t_field_json(j, "tools");
-    let schema_j: JsonT = aw_t_field_json(j, "schema");
-    let schema_g: JsonG = aw_t_to_jsong(&schema_j);
+fn aw_entry_from_t(j: &AlValue) -> ToolEntry {
+    let tools_j: AlValue = aw_t_field_json(j, "tools");
+    let schema_j: AlValue = aw_t_field_json(j, "schema");
+    let schema_g: AlValue = aw_t_to_jsong(&schema_j);
     return ToolEntry {
         is_ns: aw_t_field_bool(j, "ns"),
         name: aw_t_field_str(j, "name"),
@@ -1130,10 +1079,10 @@ fn aw_entry_from_t(j: &JsonT) -> ToolEntry {
     };
 }
 
-fn aw_entries_from_t(j: &JsonT) -> Vec<ToolEntry> {
+fn aw_entries_from_t(j: &AlValue) -> Vec<ToolEntry> {
     let out: Vec<ToolEntry> = Vec::new();
     match j {
-        JsonT::JArray(items) => {
+        AlValue::JArray(items) => {
             let i: i64 = 0;
             while i < len(items) {
                 aw_push_entry(&out, aw_entry_from_t(&items[i]));
@@ -1146,7 +1095,7 @@ fn aw_entries_from_t(j: &JsonT) -> Vec<ToolEntry> {
 }
 
 fn aw_entry_decode(text: Str) -> ToolEntry {
-    return match jsonm_parse(text) {
+    return match alv_parse(text) {
         Some(j) => { aw_entry_from_t(&j) },
         None => { ToolEntry { is_ns: false, name: aw_lit(""), description: aw_lit(""), schema: aw_lit("N"), tools: Vec::new() } }
     };
@@ -1338,12 +1287,12 @@ fn aw_plan_native(req: &AwRequest, first_turn: i64, index: i64, supported: &Vec<
 }
 
 fn aw_tools_snapshot(tools: &Vec<ToolEntry>) -> Str {
-    let j: JsonT = JsonT::JArray(aw_entries_to_t(tools));
-    return jsonm_to_string(&j);
+    let j: AlValue = AlValue::JArray(aw_entries_to_t(tools));
+    return alv_to_string(&j);
 }
 
 fn aw_tools_restore(text: Str) -> Vec<ToolEntry> {
-    return match jsonm_parse(text) {
+    return match alv_parse(text) {
         Some(j) => { aw_entries_from_t(&j) },
         None => { Vec::new() }
     };
