@@ -19978,6 +19978,42 @@ fn h_seg_44() {
     h_run_case(cl_s("ab7-upgrade-methodempty"), code, &st, &detail);
 }
 
+fn h_seg_45() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("upgrade"));
+    argv.push(cl_s("-x"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-upgrade-shortunknown"), code, &st, &detail);
+}
+
+fn h_seg_46() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("upgrade"));
+    argv.push(cl_s("--method="));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-upgrade-eqempty"), code, &st, &detail);
+}
+
 fn main() -> i64 {
     h_seg_1();
     h_seg_2();
@@ -20023,5 +20059,7 @@ fn main() -> i64 {
     h_seg_42();
     h_seg_43();
     h_seg_44();
+    h_seg_45();
+    h_seg_46();
     return 0;
 }

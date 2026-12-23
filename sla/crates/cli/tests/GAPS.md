@@ -275,6 +275,7 @@
   AB7-S163 segment covered upgrade fourpart/underscore target.
   AB7-S164 segment covered upgrade dupmethod/extra dispatch.
   AB7-S165 segment covered upgrade unknownflag/methodempty dispatch.
+  AB7-S166 segment covered upgrade shortunknown/eqempty dispatch.
   Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.
