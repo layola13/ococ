@@ -1439,11 +1439,13 @@ let extract_indexed_text type_ data =
    degraded, marked [searchBackend: duck-scan-degraded]:
    phrase / prefix / boolean / column-filter FTS syntax is
    parsed and scored per leaf since phase 22 (see below), but
-   the scan is still unindexed, non-ASCII stemming
-   and diacritic handling only as far as the snippet
-   normalization goes, exact-score ties break by updated/id
-   where sqlite leaves them unspecified, and the scan is
-   O(corpus) with no index.  It does not enter the mainline
+   non-ASCII stemming and diacritic handling only as far as
+   the snippet normalization goes, and exact-score ties break
+   by updated/id where sqlite leaves them unspecified.  Since
+   phase 23 the query path runs on an in-memory inverted
+   index (see below) and marks [searchBackend: duck-index];
+   the scan remains as the duplicate-id fallback and behind
+   OPENCODE_DUCK_FTS=scan.  It does not enter the mainline
    as an FTS replacement; same-query same-order on real
    corpora remains the merge gate.  Default sqlite path is
    unchanged. *)
@@ -1468,25 +1470,28 @@ type duck_session = {
   ds_updated : int64;
 }
 
+let duck_session_of_cells cells =
+  if List.length cells <> 37 then None
+  else
+    match duck_cell_text cells 0 with
+    | None -> None
+    | Some id ->
+        Some
+          {
+            ds_id = id;
+            ds_project = duck_cell_text cells 1;
+            ds_parent = duck_cell_text cells 3;
+            ds_directory =
+              Option.value (duck_cell_text cells 7) ~default:"";
+            ds_title = duck_cell_text cells 9;
+            ds_created =
+              Option.value (duck_cell_int cells 27) ~default:0L;
+            ds_updated =
+              Option.value (duck_cell_int cells 28) ~default:0L;
+          }
+
 let duck_sessions duck =
-  Duck_db.session_v2_all duck
-  |> List.filter_map (fun cells ->
-         match duck_cell_text cells 0 with
-         | None -> None
-         | Some id ->
-             Some
-               {
-                 ds_id = id;
-                 ds_project = duck_cell_text cells 1;
-                 ds_parent = duck_cell_text cells 3;
-                 ds_directory =
-                   Option.value (duck_cell_text cells 7) ~default:"";
-                 ds_title = duck_cell_text cells 9;
-                 ds_created =
-                   Option.value (duck_cell_int cells 27) ~default:0L;
-                 ds_updated =
-                   Option.value (duck_cell_int cells 28) ~default:0L;
-               })
+  Duck_db.session_v2_all duck |> List.filter_map duck_session_of_cells
 
 let duck_session_passes input ~subagents session =
   (match input.session_id with
@@ -2130,33 +2135,731 @@ let duck_docs duck sessions =
   in
   title_docs @ message_docs
 
-let search_sessions_duck db input query =
-  let parsed =
-    if duck_fts_syntax query then
-      match parse_fts_query query with
-      | Ok expr -> Ok (Some expr)
-      | Error _ as error -> error
-    else Ok None
+(* Sort, truncate, group and render scored duck docs; shared by
+   the scan and the index so ordering and grouping cannot drift.
+   The final tiebreak (title before message) only fires when
+   score, updated and source all tie -- a message whose id
+   equals a session id -- where the scan's corpus order (titles
+   first) already puts the title first. *)
+let render_duck_results raw limit snippet_terms backend =
+  let scored =
+    raw
+    |> List.stable_sort (fun (a, da) (b, db_) ->
+           match compare b a with
+           | 0 -> (
+               match
+                 compare db_.dd_session.ds_updated
+                   da.dd_session.ds_updated
+               with
+               | 0 -> (
+                   match compare da.dd_source db_.dd_source with
+                   | 0 ->
+                       compare (da.dd_type <> "title")
+                         (db_.dd_type <> "title")
+                   | order -> order)
+               | order -> order)
+           | order -> order)
+    (* same hit truncation as the sqlite MATCH query *)
+    |> List.filteri (fun i _ -> i < min 400 (max 100 (limit * 20)))
   in
-  match parsed with
-  | Error _ as error -> error
-  | Ok expr ->
-      let terms = parse_snippet_terms query in
-      if expr = None && terms = [] then
-        Ok
-          (Json.Object
-             [
-               ("results", Json.Array []);
-               ("searchBackend", Json.String "duck-scan-degraded");
-             ])
-      else
-        let snippet_terms =
-          match expr with
-          | Some expr -> fts_positive_terms expr
-          | None -> terms
+  (* Group by session in score order, at most [limit]
+     sessions and [max_matches_per_session] docs each. *)
+  let grouped = ref [] in
+  List.iter
+    (fun (_, doc) ->
+      match List.assoc_opt doc.dd_session.ds_id !grouped with
+      | Some docs ->
+          if
+            List.length !docs < max_matches_per_session
+            && not
+                 (List.exists
+                    (fun d -> d.dd_source = doc.dd_source)
+                    !docs)
+          then docs := !docs @ [ doc ]
+      | None ->
+          if List.length !grouped < limit then
+            grouped :=
+              !grouped @ [ (doc.dd_session.ds_id, ref [ doc ]) ])
+    scored;
+  let results =
+    List.map
+      (fun (_, docs) ->
+        let session = (List.hd !docs).dd_session in
+        let matches =
+          List.map
+            (fun doc ->
+              Json.Object
+                ((if doc.dd_type = "title" then []
+                  else [ ("messageID", Json.String doc.dd_source) ])
+                @ [
+                    ("type", Json.String doc.dd_type);
+                    ("time", Json.String (format_time doc.dd_time));
+                    ( "snippet",
+                      Json.String
+                        (make_snippet doc.dd_text snippet_terms) );
+                  ]))
+            !docs
         in
-        let limit = clamp (Option.value input.limit ~default:5) 1 20 in
-        duck_with db (fun duck ->
+        match duck_summary session with
+        | Json.Object fields ->
+            Json.Object (fields @ [ ("matches", Json.Array matches) ])
+        | other -> other)
+      !grouped
+  in
+  Ok
+    (Json.Object
+       [
+         ("results", Json.Array results);
+         ("searchBackend", Json.String backend);
+       ])
+
+(* --- duck inverted index (phase 23) ---
+
+   Choice: in-memory index, built lazily on the first duck FTS
+   query in this process and maintained incrementally from
+   Duck_db's bounded change feed for session_v2 /
+   session_message / session_part; not persisted in the duck
+   file.  Rationale: the duck file format and its schema
+   version story stay untouched (no migration, no rollback
+   surface, an index can always be rebuilt from the rows),
+   and the first query pays one corpus tokenization instead
+   of every query paying it.  Invalidation: the cache is
+   keyed on the physical Duck_db.db value, so a reload from
+   disk (another process wrote the file) is a new value and
+   rebuilds; if the change feed's retained window is outrun
+   (over 16384 changes / 16 MiB since the last query),
+   [changes_since] refuses and the index rebuilds whole.
+   Removed/replaced docs are tombstoned in the postings
+   (filtered at query time) and the postings are rebuilt
+   from the retained raw rows once tombstones outnumber live
+   docs past 1024, so update cost stays O(changed doc).
+
+   Postings: stem key -> (doc, position) list in an ordered
+   map, where the stem key is the Porter stem for ASCII-alpha
+   tokens and the token itself otherwise (exactly the form
+   phase-22 prefix matching compares against, so a prefix
+   leaf is a map range); plus light-stem key -> positions,
+   where the light key is the double [stem_prefix] the
+   non-ASCII branch of [token_matches] compares.  A term leaf
+   unions the stem bucket (ASCII terms: the Porter branch)
+   and the light bucket (exact and light branches: an exact
+   token always shares the term's light key) and verifies
+   each candidate position with [token_matches] itself, so
+   term semantics are phase 22's by construction, not by a
+   re-derivation.  A phrase leaf anchors on its rarest token
+   bucket and verifies adjacency in the doc's token array.
+   df/idf, tf, column filters, boolean evaluation, grouping
+   and truncation are the phase-20/22 formulas over the same
+   doc set the scan derives ([duck_docs]); the raw session /
+   message / part rows are retained so a changed doc is
+   re-derived exactly as the scan would derive it, including
+   part-row text, finished-assistant gating, and message
+   docs appearing/disappearing with their session row.
+
+   Duplicate session or message ids (only reachable through
+   unchecked inserts or a hand-built file; the checked
+   writers enforce uniqueness) make doc identity ambiguous,
+   so the index marks itself duplicate and queries fall back
+   to the scan, labelled duck-scan-degraded, until a
+   delete/replace change triggers a rebuild that may clear
+   it.  OPENCODE_DUCK_FTS=scan forces the scan path (the
+   differential/performance comparison and an escape hatch).
+   Memory: token arrays (interned), postings, doc texts and
+   the raw rows are held per cached duck db (at most 4);
+   that is the trade for not persisting the index. *)
+
+module StringMap = Map.Make (String)
+
+type idx_doc = {
+  xd_session_id : string;
+  xd_source : string;
+  xd_type : string;
+  xd_time : int64;
+  xd_text : string;
+  xd_weight : float;
+  xd_tokens : string array;
+}
+
+type duck_index = {
+  ix_sessions : (string, duck_session) Hashtbl.t;
+  ix_messages : (string, Duck_db.session_message_row) Hashtbl.t;
+  ix_messages_by_session : (string, string list ref) Hashtbl.t;
+  ix_parts :
+    (string, (int * Duck_db.session_part_row) list ref) Hashtbl.t;
+  mutable ix_part_seq : int;
+  ix_docs : (int, idx_doc) Hashtbl.t;
+  ix_title_uid : (string, int) Hashtbl.t;
+  ix_message_uid : (string, int) Hashtbl.t;
+  mutable ix_stem : (int * int) list StringMap.t;
+  ix_light : (string, (int * int) list) Hashtbl.t;
+  ix_intern : (string, string) Hashtbl.t;
+  ix_token_keys : (string, string * string) Hashtbl.t;
+  mutable ix_next_uid : int;
+  mutable ix_live : int;
+  mutable ix_token_sum : int;
+  mutable ix_dead : int;
+  mutable ix_duplicate : bool;
+  mutable ix_last_seq : int;
+}
+
+let idx_light_key token = stem_prefix (stem_prefix token)
+
+let idx_token_keys index token =
+  match Hashtbl.find_opt index.ix_token_keys token with
+  | Some keys -> keys
+  | None ->
+      let stem =
+        if ascii_alpha token then porter_stem token else token
+      in
+      let keys = (stem, idx_light_key token) in
+      Hashtbl.replace index.ix_token_keys token keys;
+      keys
+
+let idx_intern index token =
+  match Hashtbl.find_opt index.ix_intern token with
+  | Some interned -> interned
+  | None ->
+      Hashtbl.replace index.ix_intern token token;
+      token
+
+let idx_add_doc index ~session_id ~source ~type_ ~time ~text ~weight =
+  let uid = index.ix_next_uid in
+  index.ix_next_uid <- uid + 1;
+  let tokens =
+    Array.of_list (List.map (idx_intern index) (scan_tokens text))
+  in
+  let doc =
+    {
+      xd_session_id = session_id;
+      xd_source = source;
+      xd_type = type_;
+      xd_time = time;
+      xd_text = text;
+      xd_weight = weight;
+      xd_tokens = tokens;
+    }
+  in
+  Hashtbl.replace index.ix_docs uid doc;
+  index.ix_live <- index.ix_live + 1;
+  index.ix_token_sum <- index.ix_token_sum + Array.length tokens;
+  Array.iteri
+    (fun pos token ->
+      let stem, light = idx_token_keys index token in
+      let stem_positions =
+        Option.value (StringMap.find_opt stem index.ix_stem)
+          ~default:[]
+      in
+      index.ix_stem <-
+        StringMap.add stem ((uid, pos) :: stem_positions) index.ix_stem;
+      let light_positions =
+        Option.value (Hashtbl.find_opt index.ix_light light)
+          ~default:[]
+      in
+      Hashtbl.replace index.ix_light light ((uid, pos) :: light_positions))
+    tokens;
+  uid
+
+let idx_remove_doc index uid =
+  match Hashtbl.find_opt index.ix_docs uid with
+  | None -> ()
+  | Some doc ->
+      Hashtbl.remove index.ix_docs uid;
+      index.ix_live <- index.ix_live - 1;
+      index.ix_token_sum <-
+        index.ix_token_sum - Array.length doc.xd_tokens;
+      index.ix_dead <- index.ix_dead + 1
+
+(* Doc derivation, mirroring [duck_docs] for one title / one
+   message so incremental refresh and the scan agree. *)
+let idx_refresh_title index session_id =
+  (match Hashtbl.find_opt index.ix_title_uid session_id with
+   | Some uid ->
+       idx_remove_doc index uid;
+       Hashtbl.remove index.ix_title_uid session_id
+   | None -> ());
+  match Hashtbl.find_opt index.ix_sessions session_id with
+  | Some session -> (
+      match session.ds_title with
+      | Some title when trim_query title <> "" ->
+          let text =
+            if String.length title > max_text then
+              String.sub title 0 max_text
+            else title
+          in
+          let uid =
+            idx_add_doc index ~session_id ~source:session_id
+              ~type_:"title" ~time:session.ds_created ~text
+              ~weight:3.0
+          in
+          Hashtbl.replace index.ix_title_uid session_id uid
+      | _ -> ())
+  | None -> ()
+
+let idx_message_text index (row : Duck_db.session_message_row) =
+  let finished =
+    row.sm_type <> "assistant"
+    ||
+    match Json.parse row.sm_data with
+    | Ok json -> (
+        match Json.find "time" json with
+        | Some time -> Json.find "completed" time <> None
+        | None -> false)
+    | Error _ -> false
+  in
+  if not finished then None
+  else
+    let inline = extract_indexed_text row.sm_type row.sm_data in
+    let text =
+      if row.sm_type <> "assistant" then inline
+      else
+        let parts =
+          match Hashtbl.find_opt index.ix_parts row.sm_id with
+          | None -> []
+          | Some entries ->
+              List.filter_map
+                (fun (_, (p : Duck_db.session_part_row)) ->
+                  if p.sp_type <> "text" then None
+                  else
+                    match Json.parse p.sp_data with
+                    | Ok json -> (
+                        match Json.find "text" json with
+                        | Some (Json.String text)
+                          when trim_query text <> "" ->
+                            Some text
+                        | _ -> None)
+                    | Error _ -> None)
+                !entries
+        in
+        let joined =
+          String.concat "\n\n"
+            (parts @ if inline = "" then [] else [ inline ])
+        in
+        if String.length joined > max_text then
+          String.sub joined 0 max_text
+        else joined
+    in
+    if trim_query text = "" then None else Some text
+
+let idx_refresh_message index message_id =
+  (match Hashtbl.find_opt index.ix_message_uid message_id with
+   | Some uid ->
+       idx_remove_doc index uid;
+       Hashtbl.remove index.ix_message_uid message_id
+   | None -> ());
+  match Hashtbl.find_opt index.ix_messages message_id with
+  | Some row
+    when List.mem row.sm_type [ "user"; "assistant"; "compaction" ]
+         && Hashtbl.mem index.ix_sessions row.sm_session_id -> (
+      match idx_message_text index row with
+      | Some text ->
+          let uid =
+            idx_add_doc index ~session_id:row.sm_session_id
+              ~source:row.sm_id ~type_:row.sm_type
+              ~time:row.sm_created ~text
+              ~weight:
+                (match row.sm_type with
+                 | "compaction" -> 2.0
+                 | "user" -> 1.5
+                 | _ -> 1.0)
+          in
+          Hashtbl.replace index.ix_message_uid message_id uid
+      | None -> ())
+  | _ -> ()
+
+let idx_rebuild_postings index =
+  Hashtbl.clear index.ix_docs;
+  Hashtbl.clear index.ix_title_uid;
+  Hashtbl.clear index.ix_message_uid;
+  Hashtbl.clear index.ix_light;
+  index.ix_stem <- StringMap.empty;
+  index.ix_live <- 0;
+  index.ix_token_sum <- 0;
+  index.ix_dead <- 0;
+  Hashtbl.iter
+    (fun session_id _ -> idx_refresh_title index session_id)
+    index.ix_sessions;
+  Hashtbl.iter
+    (fun message_id _ -> idx_refresh_message index message_id)
+    index.ix_messages
+
+let idx_messages_of_session index session_id =
+  match Hashtbl.find_opt index.ix_messages_by_session session_id with
+  | Some ids -> !ids
+  | None -> []
+
+let idx_link_message index session_id message_id =
+  let ids =
+    match Hashtbl.find_opt index.ix_messages_by_session session_id with
+    | Some ids -> ids
+    | None ->
+        let ids = ref [] in
+        Hashtbl.replace index.ix_messages_by_session session_id ids;
+        ids
+  in
+  if not (List.mem message_id !ids) then ids := message_id :: !ids
+
+let idx_unlink_message index session_id message_id =
+  match Hashtbl.find_opt index.ix_messages_by_session session_id with
+  | Some ids ->
+      ids := List.filter (fun id -> id <> message_id) !ids
+  | None -> ()
+
+(* Parts per message stay in the scan's order: session_part_list
+   sorts by (session_id, message_id, ordinal), stable, so one
+   message's parts are (session_id, ordinal, arrival) order. *)
+let idx_add_part index ~append (row : Duck_db.session_part_row) =
+  let seq = index.ix_part_seq in
+  index.ix_part_seq <- seq + 1;
+  let entries =
+    match Hashtbl.find_opt index.ix_parts row.sp_message_id with
+    | Some entries -> entries
+    | None ->
+        let entries = ref [] in
+        Hashtbl.replace index.ix_parts row.sp_message_id entries;
+        entries
+  in
+  if append then entries := !entries @ [ (seq, row) ]
+  else
+    let key (s, (p : Duck_db.session_part_row)) =
+      (p.sp_session_id, p.sp_ordinal, s)
+    in
+    let rec insert = function
+      | [] -> [ (seq, row) ]
+      | ((_, _) as head) :: rest ->
+          if key (seq, row) < key head then (seq, row) :: head :: rest
+          else head :: insert rest
+    in
+    entries := insert !entries
+
+let idx_remove_part index (row : Duck_db.session_part_row) =
+  match Hashtbl.find_opt index.ix_parts row.sp_message_id with
+  | None -> ()
+  | Some entries ->
+      let rec drop = function
+        | [] -> []
+        | ((_, p) as head) :: rest ->
+            if p = row then rest else head :: drop rest
+      in
+      entries := drop !entries
+
+let idx_empty () =
+  {
+    ix_sessions = Hashtbl.create 64;
+    ix_messages = Hashtbl.create 64;
+    ix_messages_by_session = Hashtbl.create 64;
+    ix_parts = Hashtbl.create 64;
+    ix_part_seq = 0;
+    ix_docs = Hashtbl.create 64;
+    ix_title_uid = Hashtbl.create 64;
+    ix_message_uid = Hashtbl.create 64;
+    ix_stem = StringMap.empty;
+    ix_light = Hashtbl.create 64;
+    ix_intern = Hashtbl.create 64;
+    ix_token_keys = Hashtbl.create 64;
+    ix_next_uid = 0;
+    ix_live = 0;
+    ix_token_sum = 0;
+    ix_dead = 0;
+    ix_duplicate = false;
+    ix_last_seq = 0;
+  }
+
+let idx_build duck =
+  let index = idx_empty () in
+  List.iter
+    (fun session ->
+      if Hashtbl.mem index.ix_sessions session.ds_id then
+        index.ix_duplicate <- true
+      else Hashtbl.replace index.ix_sessions session.ds_id session)
+    (duck_sessions duck);
+  List.iter
+    (fun (row : Duck_db.session_message_row) ->
+      if Hashtbl.mem index.ix_messages row.sm_id then
+        index.ix_duplicate <- true
+      else begin
+        Hashtbl.replace index.ix_messages row.sm_id row;
+        idx_link_message index row.sm_session_id row.sm_id
+      end)
+    (Duck_db.session_message_all duck);
+  List.iter
+    (fun row -> idx_add_part index ~append:true row)
+    (Duck_db.session_part_list duck);
+  idx_rebuild_postings index;
+  index.ix_last_seq <- Duck_db.change_seq duck;
+  index
+
+let idx_apply_change index pending_parts (change : Duck_db.change) =
+  match change.ch_table with
+  | "session_v2" -> (
+      let old_session =
+        Option.bind change.ch_old duck_session_of_cells
+      in
+      let new_session =
+        Option.bind change.ch_new duck_session_of_cells
+      in
+      match (old_session, new_session) with
+      | Some old_s, Some new_s when old_s.ds_id = new_s.ds_id ->
+          Hashtbl.replace index.ix_sessions new_s.ds_id new_s;
+          (* a touch (time_updated only) leaves the title doc
+             as is; session metadata is resolved through the
+             map at query time *)
+          if old_s.ds_title <> new_s.ds_title
+             || old_s.ds_created <> new_s.ds_created
+          then idx_refresh_title index new_s.ds_id
+      | _ ->
+          (match old_session with
+           | Some old_s ->
+               Hashtbl.remove index.ix_sessions old_s.ds_id;
+               idx_refresh_title index old_s.ds_id;
+               List.iter
+                 (idx_refresh_message index)
+                 (idx_messages_of_session index old_s.ds_id)
+           | None -> ());
+          match new_session with
+          | Some new_s ->
+              if Hashtbl.mem index.ix_sessions new_s.ds_id then
+                index.ix_duplicate <- true
+              else
+                Hashtbl.replace index.ix_sessions new_s.ds_id new_s;
+              idx_refresh_title index new_s.ds_id;
+              List.iter
+                (idx_refresh_message index)
+                (idx_messages_of_session index new_s.ds_id)
+          | None -> ())
+  | "session_message" -> (
+      let old_row =
+        Option.bind change.ch_old Duck_db.session_message_row_of_cells
+      in
+      let new_row =
+        Option.bind change.ch_new Duck_db.session_message_row_of_cells
+      in
+      (match old_row with
+       | Some old_r ->
+           idx_unlink_message index old_r.sm_session_id old_r.sm_id;
+           (match new_row with
+            | Some new_r when new_r.sm_id = old_r.sm_id -> ()
+            | _ ->
+                Hashtbl.remove index.ix_messages old_r.sm_id;
+                idx_refresh_message index old_r.sm_id)
+       | None -> ());
+      match new_row with
+      | Some new_r ->
+          let same_id =
+            match old_row with
+            | Some old_r -> old_r.sm_id = new_r.sm_id
+            | None -> false
+          in
+          if (not same_id) && Hashtbl.mem index.ix_messages new_r.sm_id
+          then index.ix_duplicate <- true;
+          Hashtbl.replace index.ix_messages new_r.sm_id new_r;
+          idx_link_message index new_r.sm_session_id new_r.sm_id;
+          let unchanged =
+            match old_row with
+            | Some old_r ->
+                old_r.sm_id = new_r.sm_id
+                && old_r.sm_session_id = new_r.sm_session_id
+                && old_r.sm_type = new_r.sm_type
+                && old_r.sm_created = new_r.sm_created
+                && old_r.sm_data = new_r.sm_data
+            | None -> false
+          in
+          if not unchanged then idx_refresh_message index new_r.sm_id
+      | None -> ())
+  | "session_part" ->
+      let old_row =
+        Option.bind change.ch_old Duck_db.session_part_row_of_cells
+      in
+      let new_row =
+        Option.bind change.ch_new Duck_db.session_part_row_of_cells
+      in
+      (match old_row with
+       | Some old_r -> idx_remove_part index old_r
+       | None -> ());
+      (match new_row with
+       | Some new_r -> idx_add_part index ~append:false new_r
+       | None -> ());
+      (* defer the doc refresh to the end of the batch: a
+         part replace-all journals one change per part, and
+         re-deriving the assistant doc per part is quadratic *)
+      List.iter
+        (fun row ->
+          Option.iter
+            (fun (r : Duck_db.session_part_row) ->
+              Hashtbl.replace pending_parts r.sp_message_id ())
+            row)
+        [ old_row; new_row ]
+  | _ -> ()
+
+(* At most a few duck dbs are searched in one process; the
+   cache is keyed on the physical db value (a reload is a new
+   value and rebuilds) and capped so memory stores in tests
+   do not accumulate indexes.  Callers hold the per-file
+   Duck_backend mutex, so one db's index is only touched by
+   one thread at a time; the cache mutex covers the list. *)
+let duck_index_cache : (Duck_db.db * duck_index) list ref = ref []
+let duck_index_cache_mutex = Mutex.create ()
+
+let get_duck_index duck =
+  Mutex.lock duck_index_cache_mutex;
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock duck_index_cache_mutex)
+    (fun () ->
+      let replace index =
+        duck_index_cache :=
+          (duck, index)
+          :: List.filter (fun (db, _) -> db != duck) !duck_index_cache;
+        let rec take n = function
+          | [] -> []
+          | _ when n <= 0 -> []
+          | head :: rest -> head :: take (n - 1) rest
+        in
+        duck_index_cache := take 4 !duck_index_cache;
+        index
+      in
+      match
+        List.find_opt (fun (db, _) -> db == duck) !duck_index_cache
+      with
+      | None -> replace (idx_build duck)
+      | Some (_, index) -> (
+          match Duck_db.changes_since duck index.ix_last_seq with
+          | Error () -> replace (idx_build duck)
+          | Ok [] -> replace index
+          | Ok changes ->
+              if
+                index.ix_duplicate
+                && List.exists
+                     (fun (c : Duck_db.change) -> c.ch_old <> None)
+                     changes
+              then replace (idx_build duck)
+              else begin
+                let pending_parts = Hashtbl.create 16 in
+                List.iter (idx_apply_change index pending_parts) changes;
+                Hashtbl.iter
+                  (fun message_id () ->
+                    idx_refresh_message index message_id)
+                  pending_parts;
+                index.ix_last_seq <- Duck_db.change_seq duck;
+                if index.ix_dead > 1024
+                   && index.ix_dead > index.ix_live
+                then idx_rebuild_postings index;
+                replace index
+              end))
+
+let idx_term_positions index term =
+  let seen = Hashtbl.create 64 in
+  let acc = ref [] in
+  let add positions =
+    List.iter
+      (fun entry ->
+        if not (Hashtbl.mem seen entry) then begin
+          Hashtbl.replace seen entry ();
+          acc := entry :: !acc
+        end)
+      positions
+  in
+  (if ascii_alpha term then
+     add
+       (Option.value
+          (StringMap.find_opt (porter_stem term) index.ix_stem)
+          ~default:[]));
+  add
+    (Option.value
+       (Hashtbl.find_opt index.ix_light (idx_light_key term))
+       ~default:[]);
+  !acc
+
+let idx_counts_of_positions index column positions verify =
+  let counts = Hashtbl.create 64 in
+  List.iter
+    (fun (uid, pos) ->
+      match Hashtbl.find_opt index.ix_docs uid with
+      | Some doc
+        when fts_column_matches column doc.xd_type && verify doc pos ->
+          let current =
+            Option.value (Hashtbl.find_opt counts uid) ~default:0
+          in
+          Hashtbl.replace counts uid (current + 1)
+      | _ -> ())
+    positions;
+  counts
+
+let idx_prefix_positions index base =
+  let _, present, greater = StringMap.split base index.ix_stem in
+  let from_base =
+    match present with
+    | Some positions -> StringMap.add base positions greater
+    | None -> greater
+  in
+  let upper =
+    let rec go i =
+      if i < 0 then None
+      else if Char.code base.[i] < 255 then
+        Some
+          (String.sub base 0 i
+          ^ String.make 1 (Char.chr (Char.code base.[i] + 1)))
+      else go (i - 1)
+    in
+    go (String.length base - 1)
+  in
+  let range =
+    match upper with
+    | None -> from_base
+    | Some upper ->
+        let lesser, _, _ = StringMap.split upper from_base in
+        lesser
+  in
+  let acc = ref [] in
+  StringMap.iter (fun _ positions -> acc := positions @ !acc) range;
+  !acc
+
+(* tf per live doc for one leaf, column-filtered; df is the
+   size of the result, as in the scan's corpus-wide count. *)
+let idx_leaf_counts index (leaf : fts_leaf) =
+  match leaf.fl_kind with
+  | Fts_term term ->
+      idx_counts_of_positions index leaf.fl_column
+        (idx_term_positions index term)
+        (fun doc pos -> token_matches doc.xd_tokens.(pos) term)
+  | Fts_prefix term ->
+      let base = if ascii_alpha term then porter_stem term else term in
+      idx_counts_of_positions index leaf.fl_column
+        (idx_prefix_positions index base)
+        (fun _ _ -> true)
+  | Fts_phrase phrase ->
+      let phrase = Array.of_list phrase in
+      let buckets =
+        Array.map (idx_term_positions index) phrase
+      in
+      let anchor = ref 0 in
+      Array.iteri
+        (fun i positions ->
+          if List.length positions < List.length buckets.(!anchor)
+          then anchor := i)
+        buckets;
+      let anchor = !anchor in
+      idx_counts_of_positions index leaf.fl_column buckets.(anchor)
+        (fun doc pos ->
+          let start = pos - anchor in
+          start >= 0
+          && start + Array.length phrase <= Array.length doc.xd_tokens
+          &&
+          let rec matches j =
+            j >= Array.length phrase
+            || (token_matches doc.xd_tokens.(start + j) phrase.(j)
+                && matches (j + 1))
+          in
+          matches 0)
+
+let fts_positive_leaf_ids expr =
+  let rec go acc = function
+    | Fts_leaf leaf -> leaf.fl_id :: acc
+    | Fts_and (a, b) | Fts_or (a, b) -> go (go acc a) b
+    | Fts_not (a, _) -> go acc a
+  in
+  go [] expr
+
+
+let search_sessions_duck_scan duck input expr terms snippet_terms limit =
             let subagents =
               if input.session_id <> None then true
               else Option.value input.subagents ~default:true
@@ -2202,8 +2905,7 @@ let search_sessions_duck db input query =
                  +. 1.2
                     *. (0.25 +. 0.75 *. float_of_int len /. avg_len))
             in
-            let scored =
-              let raw =
+            let raw =
                 match expr with
                 | None ->
                     (* plain query: OR of terms, as the sqlite
@@ -2311,75 +3013,189 @@ let search_sessions_duck db input query =
                            let matched, score = eval expr in
                            if matched then Some (score, doc) else None)
               in
-              raw
-              |> List.stable_sort (fun (a, da) (b, db_) ->
-                     match compare b a with
-                     | 0 -> (
-                         match
-                           compare db_.dd_session.ds_updated
-                             da.dd_session.ds_updated
-                         with
-                         | 0 -> compare da.dd_source db_.dd_source
-                         | order -> order)
-                     | order -> order)
-              (* same hit truncation as the sqlite MATCH query *)
-              |> List.filteri (fun i _ ->
-                     i < min 400 (max 100 (limit * 20)))
-            in
-            (* Group by session in score order, at most [limit]
-               sessions and [max_matches_per_session] docs each. *)
-            let grouped = ref [] in
-            List.iter
-              (fun (_, doc) ->
-                match List.assoc_opt doc.dd_session.ds_id !grouped with
-                | Some docs ->
-                    if
-                      List.length !docs < max_matches_per_session
-                      && not
-                           (List.exists
-                              (fun d -> d.dd_source = doc.dd_source)
-                              !docs)
-                    then docs := !docs @ [ doc ]
-                | None ->
-                    if List.length !grouped < limit then
-                      grouped :=
-                        !grouped @ [ (doc.dd_session.ds_id, ref [ doc ]) ])
-              scored;
-            let results =
-              List.map
-                (fun (_, docs) ->
-                  let session = (List.hd !docs).dd_session in
-                  let matches =
-                    List.map
-                      (fun doc ->
-                        Json.Object
-                          ((if doc.dd_type = "title" then []
-                            else
-                              [ ("messageID", Json.String doc.dd_source) ])
-                          @ [
-                              ("type", Json.String doc.dd_type);
-                              ( "time",
-                                Json.String (format_time doc.dd_time) );
-                              ( "snippet",
-                                Json.String
-                                  (make_snippet doc.dd_text
-                                     snippet_terms) );
-                            ]))
-                      !docs
+              render_duck_results raw limit snippet_terms
+                "duck-scan-degraded"
+
+let search_sessions_duck_index duck input expr terms snippet_terms limit =
+  let index = get_duck_index duck in
+  if index.ix_duplicate then
+    search_sessions_duck_scan duck input expr terms snippet_terms limit
+  else
+    let subagents =
+      if input.session_id <> None then true
+      else Option.value input.subagents ~default:true
+    in
+    let total = max 1 index.ix_live in
+    let avg_len =
+      max 1.0 (float_of_int index.ix_token_sum /. float_of_int total)
+    in
+    let idf_of_df df =
+      let n = float_of_int df in
+      max 1e-6 (log ((float_of_int total -. n +. 0.5) /. (n +. 0.5)))
+    in
+    let contribution doc idf tf =
+      let tfw = doc.xd_weight *. float_of_int tf in
+      let len = max 1 (Array.length doc.xd_tokens) in
+      idf *. tfw *. 2.2
+      /. (tfw
+         +. 1.2 *. (0.25 +. 0.75 *. float_of_int len /. avg_len))
+    in
+    let leaves =
+      match expr with
+      | None ->
+          List.mapi
+            (fun i term ->
+              {
+                fl_id = i + 1;
+                fl_column = None;
+                fl_kind = Fts_term term;
+              })
+            terms
+      | Some expr -> fts_leaves expr
+    in
+    let leaf_counts =
+      List.map
+        (fun leaf -> (leaf.fl_id, idx_leaf_counts index leaf))
+        leaves
+    in
+    let leaf_idf =
+      List.map
+        (fun (id, counts) -> (id, idf_of_df (Hashtbl.length counts)))
+        leaf_counts
+    in
+    let positive_ids =
+      match expr with
+      | None -> List.map (fun leaf -> leaf.fl_id) leaves
+      | Some expr -> fts_positive_leaf_ids expr
+    in
+    let candidates = Hashtbl.create 64 in
+    List.iter
+      (fun id ->
+        match List.assoc_opt id leaf_counts with
+        | Some counts ->
+            Hashtbl.iter
+              (fun uid _ -> Hashtbl.replace candidates uid ())
+              counts
+        | None -> ())
+      positive_ids;
+    let tf_of id uid =
+      match List.assoc_opt id leaf_counts with
+      | Some counts ->
+          Option.value (Hashtbl.find_opt counts uid) ~default:0
+      | None -> 0
+    in
+    let raw = ref [] in
+    Hashtbl.iter
+      (fun uid () ->
+        match Hashtbl.find_opt index.ix_docs uid with
+        | None -> ()
+        | Some doc -> (
+            match Hashtbl.find_opt index.ix_sessions doc.xd_session_id with
+            | None -> ()
+            | Some session ->
+                if duck_session_passes input ~subagents session then
+                  let matched, score =
+                    match expr with
+                    | None ->
+                        let score =
+                          List.fold_left
+                            (fun acc leaf ->
+                              let tf = tf_of leaf.fl_id uid in
+                              if tf = 0 then acc
+                              else
+                                acc
+                                +. contribution doc
+                                     (List.assoc leaf.fl_id leaf_idf)
+                                     tf)
+                            0.0 leaves
+                        in
+                        (score > 0.0, score)
+                    | Some expr ->
+                        let rec eval = function
+                          | Fts_leaf leaf ->
+                              let tf = tf_of leaf.fl_id uid in
+                              ( tf > 0,
+                                if tf = 0 then 0.0
+                                else
+                                  contribution doc
+                                    (List.assoc leaf.fl_id leaf_idf)
+                                    tf )
+                          | Fts_and (a, b) ->
+                              let matched_a, score_a = eval a in
+                              let matched_b, score_b = eval b in
+                              ( matched_a && matched_b,
+                                if matched_a && matched_b then
+                                  score_a +. score_b
+                                else 0.0 )
+                          | Fts_or (a, b) ->
+                              let matched_a, score_a = eval a in
+                              let matched_b, score_b = eval b in
+                              (matched_a || matched_b, score_a +. score_b)
+                          | Fts_not (a, b) ->
+                              let matched_a, score_a = eval a in
+                              let matched_b, _ = eval b in
+                              ( matched_a && not matched_b,
+                                if matched_a && not matched_b then
+                                  score_a
+                                else 0.0 )
+                        in
+                        eval expr
                   in
-                  match duck_summary session with
-                  | Json.Object fields ->
-                      Json.Object
-                        (fields @ [ ("matches", Json.Array matches) ])
-                  | other -> other)
-                !grouped
-            in
-            Ok
-              (Json.Object
-                 [
-                   ("results", Json.Array results);
-                   ("searchBackend", Json.String "duck-scan-degraded");
-                 ]))
+                  if matched then
+                    raw :=
+                      ( score,
+                        {
+                          dd_session = session;
+                          dd_source = doc.xd_source;
+                          dd_type = doc.xd_type;
+                          dd_time = doc.xd_time;
+                          dd_text = doc.xd_text;
+                          dd_weight = doc.xd_weight;
+                        } )
+                      :: !raw))
+      candidates;
+    render_duck_results !raw limit snippet_terms "duck-index"
+
+let duck_fts_forced_scan () =
+  Sys.getenv_opt "OPENCODE_DUCK_FTS" = Some "scan"
+
+let search_sessions_duck db input query =
+  let parsed =
+    if duck_fts_syntax query then
+      match parse_fts_query query with
+      | Ok expr -> Ok (Some expr)
+      | Error _ as error -> error
+    else Ok None
+  in
+  match parsed with
+  | Error _ as error -> error
+  | Ok expr ->
+      let terms = parse_snippet_terms query in
+      if expr = None && terms = [] then
+        Ok
+          (Json.Object
+             [
+               ("results", Json.Array []);
+               ( "searchBackend",
+                 Json.String
+                   (if duck_fts_forced_scan () then
+                      "duck-scan-degraded"
+                    else "duck-index") );
+             ])
+      else
+        let snippet_terms =
+          match expr with
+          | Some expr -> fts_positive_terms expr
+          | None -> terms
+        in
+        let limit = clamp (Option.value input.limit ~default:5) 1 20 in
+        duck_with db (fun duck ->
+            if duck_fts_forced_scan () then
+              search_sessions_duck_scan duck input expr terms
+                snippet_terms limit
+            else
+              search_sessions_duck_index duck input expr terms
+                snippet_terms limit)
 
 let search_sessions db input query =
   let folded = fold_text query in

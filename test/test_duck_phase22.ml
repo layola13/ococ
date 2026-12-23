@@ -449,7 +449,7 @@ let () =
       check
         (Printf.sprintf "fts same order %S" query)
         (match (sql, duck) with
-         | Ok (sql_sig, _), Ok (duck_sig, Some "duck-scan-degraded") ->
+         | Ok (sql_sig, _), Ok (duck_sig, Some "duck-index") ->
              sql_sig = duck_sig && sql_sig <> []
          | _ -> false))
     differential;
@@ -458,7 +458,7 @@ let () =
      parenthesized implicit AND *)
   Duck_backend.set_backend (Some Duck_backend.Duck);
   (match search_result db_duck "title:database" with
-   | Ok (signature, Some "duck-scan-degraded") ->
+   | Ok (signature, Some "duck-index") ->
        check "duck bare title:database order"
          (session_ids signature = [ "ses_d"; "ses_a"; "ses_j" ])
    | _ -> check "duck bare title:database order" false);

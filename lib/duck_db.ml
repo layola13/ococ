@@ -52,6 +52,26 @@ type journal_op =
    table's columns change. *)
 let current_schema_version = 1
 
+(* Phase 23: bounded in-memory change feed for the FTS source
+   tables, so the duck search index (lib/session_search.ml) can
+   maintain itself incrementally instead of rescanning the
+   corpus.  Every live row mutation funnels through [journal]
+   below (insert / delete_where / map_rows_journal); load,
+   replay and migration build a fresh [db] value, so a consumer
+   keyed on the physical [db] identity plus [ch_seq] never
+   misses a change.  Only the three source tables are recorded.
+   The feed is capped (count and bytes); [changes_since]
+   reports [Error] when the caller's watermark fell behind the
+   retained window, and the consumer rebuilds from scratch.
+   The feed is process-local: it is not persisted, and a
+   reload from disk is a new [db] that consumers rebuild on. *)
+type change = {
+  ch_seq : int;
+  ch_table : string;
+  ch_old : cell list option;
+  ch_new : cell list option;
+}
+
 type db = {
   mutable tables : table list;
   mutable schema_version : int;
@@ -71,6 +91,13 @@ type db = {
      to the 65536-row bound is quadratic. *)
   mutable sm_index :
     ((string, cell list) Hashtbl.t * (string, int) Hashtbl.t) option;
+  (* phase 23 change feed, newest first; [changes_dropped_up_to]
+     is the highest [ch_seq] ever trimmed away (0 = none) *)
+  mutable change_seq : int;
+  mutable changes : change list;
+  mutable change_count : int;
+  mutable changes_bytes : int;
+  mutable changes_dropped_up_to : int;
 }
 
 type error = string
@@ -85,7 +112,9 @@ let open_db () =
   { tables = []; schema_version = current_schema_version;
     journal = []; journal_bytes = 0;
     journal_overflow = false; base_path = None; base_len = 0;
-    snapshot_len = 0; base_torn = false; sm_index = None }
+    snapshot_len = 0; base_torn = false; sm_index = None;
+    change_seq = 0; changes = []; change_count = 0;
+    changes_bytes = 0; changes_dropped_up_to = 0 }
 
 let cells_bytes cells =
   List.fold_left
@@ -96,7 +125,81 @@ let cells_bytes cells =
    snapshot rewrite instead of growing without bound. *)
 let journal_cap_bytes = 16 * 1024 * 1024
 
+(* Phase 23 change feed recording, called from [journal] so it
+   sees exactly the live mutations (including ones past the
+   persistence journal's overflow cap).  Table creation records
+   nothing: a just-created source table is empty, and its rows
+   arrive as inserts. *)
+let change_feed_tables = [ "session_v2"; "session_message"; "session_part" ]
+
+let record_change db table old_row new_row =
+  if List.mem table change_feed_tables then begin
+    db.change_seq <- db.change_seq + 1;
+    let bytes =
+      (match old_row with Some row -> cells_bytes row | None -> 0)
+      + (match new_row with Some row -> cells_bytes row | None -> 0)
+      + 32
+    in
+    db.changes <-
+      { ch_seq = db.change_seq; ch_table = table;
+        ch_old = old_row; ch_new = new_row }
+      :: db.changes;
+    db.change_count <- db.change_count + 1;
+    db.changes_bytes <- db.changes_bytes + bytes;
+    if db.change_count > 16384 || db.changes_bytes > 16 * 1024 * 1024
+    then begin
+      (* keep the newest half-window; anything older is dropped
+         and [changes_since] will refuse watermarks behind it *)
+      let rec keep count bytes acc = function
+        | [] -> (List.rev acc, count, bytes, 0)
+        | change :: rest ->
+            let size =
+              (match change.ch_old with
+               | Some row -> cells_bytes row
+               | None -> 0)
+              + (match change.ch_new with
+                 | Some row -> cells_bytes row
+                 | None -> 0)
+              + 32
+            in
+            if count >= 8192 || bytes + size > 8 * 1024 * 1024 then
+              (List.rev acc, count, bytes, change.ch_seq)
+            else keep (count + 1) (bytes + size) (change :: acc) rest
+      in
+      let kept, count, bytes, dropped = keep 0 0 [] db.changes in
+      db.changes <- kept;
+      db.change_count <- count;
+      db.changes_bytes <- bytes;
+      if dropped > db.changes_dropped_up_to then
+        db.changes_dropped_up_to <- dropped
+    end
+  end
+
+let change_seq db = db.change_seq
+
+(* Changes with [ch_seq > seq], oldest first.  [Error ()] when
+   [seq] is behind the retained window (or ahead of this db,
+   which cannot happen for a watermark taken from it): the
+   caller must rebuild rather than apply a partial feed. *)
+let changes_since db seq =
+  if seq = db.change_seq then Ok []
+  else if seq > db.change_seq || seq < db.changes_dropped_up_to then
+    Error ()
+  else
+    let rec take acc = function
+      | change :: rest when change.ch_seq > seq ->
+          take (change :: acc) rest
+      | _ -> acc
+    in
+    Ok (take [] db.changes)
+
 let journal db op bytes =
+  (match op with
+   | JCreate _ -> ()
+   | JInsert (table, row) -> record_change db table None (Some row)
+   | JDelete (table, row) -> record_change db table (Some row) None
+   | JReplace (table, old_row, new_row) ->
+       record_change db table (Some old_row) (Some new_row));
   if not db.journal_overflow then begin
     db.journal <- op :: db.journal;
     db.journal_bytes <- db.journal_bytes + bytes;

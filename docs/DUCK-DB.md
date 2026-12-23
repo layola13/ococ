@@ -1339,3 +1339,102 @@ bm25 同序口径，输出仍标注 searchBackend=duck-scan-degraded
 - FK 原始行层强制（现分发层强制 + 明记）；
 - sqlite3 CLI 子进程仍为默认后端与遗留源读者（v1/next
   源文件、存量导入）保留。
+
+## 第二十三阶段（2026-12-23，FTS 索引化）
+
+duck FTS 查询从 O(语料) 扫描改倒排索引，phrase/prefix/
+boolean/列过滤与 bm25 语义与第二十二阶段完全一致，
+searchBackend 标注更新为 duck-index。默认 sqlite 路径
+不变。真实语料同序合并门槛仍未验，不声称满足。
+
+### 索引方案与理由
+
+- 选择：进程内内存索引，不随 duck 文件持久化。首次
+  duck FTS 查询时构建（build_all duck 仍为 no-op，构建
+  发生在 search 内），之后增量维护。理由：duck 文件
+  格式与第二十一阶段 schema 版本故事零改动（无迁移、
+  无回滚面），索引永远可由行数据重建；代价是每进程
+  首查付一次语料分词、索引占内存（token 数组 intern、
+  两套 postings、doc 文本与原始行，每 duck db 一份、
+  缓存至多 4 个 db）。
+- 结构：词干词项 -> (文档, 位置) 倒排（列由 doc 类型判定）。stem 键
+  （ASCII 词 Porter 词干、其余原词，与第二十二阶段
+  prefix 比较形一致）进有序 Map，prefix leaf 是 Map
+  区间；light 键（双重 stem_prefix）进哈希桶。term
+  leaf 并 stem 桶（Porter 分支）与 light 桶（精确与
+  light 分支：精确词必同 light 键），逐候选位置用
+  token_matches 本身验证，语义与扫描由构造一致；
+  phrase leaf 以最稀有词桶为锚、token 数组验相邻；
+  列过滤、df/idf、tf、boolean 求值、分组截断与
+  phase20/22 公式和 doc 集（标题/compaction/user/
+  assistant、part 行文本、finished 门控、消息 doc
+  随 session 行出现/消失）逐项相同，排序/分组/渲染
+  与扫描共用同一函数。
+- 增量维护：Duck_db 新增有界变更队列（只记
+  session_v2/session_message/session_part 三张源表，
+  所有活写路径都过 journal 记录点；上限 16384 条 /
+  16MiB，保留半窗）。查询时按水位应用变更：增/删/
+  改 session、message、part 只重导受影响 doc（part
+  批量变更延迟到批末合并刷新；touch 类无文本变更
+  不重导）。删除/替换的 doc 在 postings 中墓碑化、
+  查询时过滤，墓碑超 1024 且多于活 doc 时由保留的
+  原始行重建 postings。
+- 失效/重建口径：缓存以 Duck_db.db 物理值键控，
+  磁盘重载（他进程写文件）是新值、整索引重建；
+  变更队列窗口被 outrun（水位落后保留窗）时
+  changes_since 明确拒绝、整索引重建，不应用部分
+  队列。索引不落盘，进程重启首查重建，duck 文件
+  字节不变。
+- 偏离明记：重复 session/message id（仅 unchecked
+  插入或手工文件可达，正常写路径强制唯一）使 doc
+  身份歧义，索引自标 duplicate 并回退扫描
+  （searchBackend=duck-scan-degraded），直到
+  delete/replace 变更触发重建可能清除；
+  OPENCODE_DUCK_FTS=scan 强制扫描（差分/性能对照与
+  逃生口）；空查询 list 仍扫描排序、标注保留
+  duck-scan-degraded，只有 FTS 查询路径标
+  duck-index；非 ASCII 词干/变音、tie 序等既有偏离
+  与第二十二阶段相同。常见词查询候选集仍与命中数
+  成正比（同 sqlite），索引省的是全语料分词与
+  Porter 词干。
+
+### 读数
+
+- lib + bin/main.exe 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase23 239/239 ok：合成语料索引
+  vs 扫描（OPENCODE_DUCK_FTS=scan）全 results JSON
+  逐组一致——plain/phrase/prefix/boolean/列过滤/
+  NOT/非 ASCII/变音/字母数字词/缺席词电池 29 组 +
+  过滤器 6 组；增量十步（加 session+message、改
+  message、删 message、改标题、part 增/替/删、
+  streaming 转 finished、删/重加 session、消息先于
+  session、compaction 改摘要）每步后电池 10 组
+  再比对且关键命中逐项断言；重复 id 回退扫描与
+  清除后重建、变更队列溢出（20000 次 touch）整
+  重建、duck 文件拷贝重开重建、变更队列单元检查
+  （kv 不记、源表记、未来水位拒、溢出拒旧水位、
+  近窗保留）。
+- 性能（合成 2000 会话 / 6000 doc、每会话标题 +
+  user/assistant 各约 40 token）：首查含索引构建
+  约 0.73–0.79 s；选择性查询（quokka /
+  "quokka migration" / quokk* / quokka OR zebraplant）
+  索引均值约 1.1 ms/查（100 查），扫描均值约
+  1.43–1.50 s/查（4 查），约 1300 倍；四组查询
+  索引与扫描结果逐字一致。
+- 既有 duck 测试基线全过：独立 15 个 536 ok +
+  test_duck_phase19 40 + phase20 41（sqlite FTS5
+  差分，现走索引）+ phase21 31 + phase22 56
+  （sqlite 差分，现走索引、标注断言更新为
+  duck-index），合本阶段 239，duck 测试合计
+  943 ok/0 fail。
+- 默认 sqlite db 相关子集 10/10（同第十九阶段清单）。
+  真实二进制隔离 HOME --db duck --help/session list
+  rc=0 且不创建 sqlite 文件（仅 duck lock 文件）。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读（原版 sqlite 格式互读未满足，lion 合并
+  门槛；真实语料 FTS 同序亦仍是合并门槛，未验）；
+- FK 原始行层强制（现分发层强制 + 明记）；
+- sqlite3 CLI 子进程仍为默认后端与遗留源读者（v1/next
+  源文件、存量导入）保留。

@@ -136,8 +136,8 @@ let () =
   seed db;
   check "build_all duck is no-op Ok" (Session_search.build_all db = Ok ());
   let found = Session_search.search db (input ~query:"database" ()) in
-  check "degraded marker"
-    (backend_of found = Some (Json.String "duck-scan-degraded"));
+  check "index marker"
+    (backend_of found = Some (Json.String "duck-index"));
   let ids = session_ids (results_of found) in
   check "title-weighted ses_1 first" (List.hd ids = "ses_1");
   check "ses_2 found via user text" (List.mem "ses_2" ids);
