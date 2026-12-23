@@ -842,6 +842,8 @@ let setups : (string * setup) list = [
   ("ab7-acp-login-extra", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-reload-extra", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-upgrade-extra", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mini-model", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mini-continue", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4241,5 +4243,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-upgrade-extra", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["upgrade"; "extra"]))
+  );
+  ("ab7-mini-model", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--model"; "x"]))
+  );
+  ("ab7-mini-continue", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--continue"]))
   );
 ]
