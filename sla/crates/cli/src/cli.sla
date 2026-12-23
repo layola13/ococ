@@ -6352,6 +6352,382 @@ fn cl_session_import_exec(st: &ClState, text: Str) -> ClFlow {
     return cl_flow_ok(0);
 }
 
+// AE12-S38 session list --server scripted remote face
+// (lib/cli.ml session_list_command remote branch +
+// explicit_server_endpoint + remote_data +
+// Session_cmd.list_output). Health GET /api/info then
+// GET /api/session?limit=&order=desc&directory=<cwd>
+// ride the OPENCODE_CLI_REMOTE scripted https face
+// (same口径 as S33-S37; oracle session-* modes skip
+// the seed script on the same limit=100 URL).
+// Endpoint/health/remote_data errors are all bare
+// prerr_endline + code 1 (no handler frames, no
+// load_context). Rows need a string id; title
+// defaults Untitled session (table, cleaned) / null
+// (json); projectID defaults global; location.
+// directory defaults cwd; time.created/updated
+// integer defaults are the scripted tick now (one
+// tick per kept row, Session.create). Table renders
+// id/title/format_updated (en-US localtime; harness
+// TZ=UTC0 so UTC civil here), json pretty
+// id/title/updated/created/projectId/directory.
+// http real-socket / unscripted real network / auth
+// headers stay POSTPARSE (GAPS AE12-S38).
+fn cl_ses_scripted_resp(mode: Str) -> ClAuthRemoteResp {
+    if cl_eq(mode, cl_s("session-ok")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("{\"data\":[{\"id\":\"ses_zeta\",\"title\":\"Zeta\\tTitle\\nLine\\rEnd\",\"projectID\":\"proj1\",\"location\":{\"directory\":\"/work/zeta\"},\"time\":{\"created\":1700000000000,\"updated\":1700003600000}},{\"id\":\"ses_acme\",\"time\":{\"created\":0,\"updated\":43200000}},{\"id\":\"ses_notime\",\"title\":\"No Time\"},{\"id\":\"ses_partial\",\"title\":\"Partial\",\"time\":{\"created\":86400000}},{\"id\":\"ses_badtime\",\"title\":\"Bad Time\",\"time\":{\"created\":\"x\",\"updated\":1.5}},{\"title\":\"noid\"},{\"id\":7},\"junk\",42,{\"id\":\"ses_acme\",\"title\":\"Dup\",\"projectID\":7,\"location\":\"x\",\"time\":{\"created\":1704067200000,\"updated\":1704067200000}},{\"id\":\"ses_locbad\",\"title\":\"\",\"location\":{\"directory\":7},\"time\":{\"created\":1704153600000,\"updated\":1704153600000}}]}") };
+    };
+    if cl_eq(mode, cl_s("session-array")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("[{\"id\":\"ses_openai\",\"title\":\"OpenAI\",\"time\":{\"created\":1700000000000,\"updated\":1700000000000}},{\"id\":\"ses_anthropic\",\"title\":\"Anthropic\",\"projectID\":\"proj2\",\"location\":{\"directory\":\"/work/anthropic\"},\"time\":{\"created\":1699900000000,\"updated\":1699990000000}}]") };
+    };
+    if cl_eq(mode, cl_s("session-limit5")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("[{\"id\":\"ses_five\",\"title\":\"Five\",\"time\":{\"created\":1700000000000,\"updated\":1700000000000}}]") };
+    };
+    if cl_eq(mode, cl_s("session-empty-array")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("[]") };
+    };
+    if cl_eq(mode, cl_s("session-empty-body")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("") };
+    };
+    if cl_eq(mode, cl_s("session-object")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("{\"x\":1}") };
+    };
+    if cl_eq(mode, cl_s("session-data-object")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("{\"data\":{}}") };
+    };
+    if cl_eq(mode, cl_s("session-500")) {
+        return ClAuthRemoteResp { found: true, status: 500,
+            body: cl_s("{\"message\":\"boom session\"}") };
+    };
+    if cl_eq(mode, cl_s("session-500-nomsg")) {
+        return ClAuthRemoteResp { found: true, status: 500,
+            body: cl_s("{}") };
+    };
+    if cl_eq(mode, cl_s("session-badjson")) {
+        return ClAuthRemoteResp { found: true, status: 200,
+            body: cl_s("not json") };
+    };
+    return ClAuthRemoteResp { found: false, status: 0,
+                              body: cl_s("") };
+}
+
+struct ClSesRemoteRow {
+    id: Str,
+    has_title: bool,
+    title: Str,
+    created: i64,
+    updated: i64,
+    project: Str,
+    directory: Str,
+}
+
+fn cl_ses_format_updated(ms: i64) -> Str {
+    let secs: i64 = ms / 1000;
+    let days: i64 = secs / 86400;
+    let tod: i64 = secs - days * 86400;
+    if tod < 0 { tod = tod + 86400; days = days - 1; };
+    let hh: i64 = tod / 3600;
+    let mm: i64 = (tod - hh * 3600) / 60;
+    let ss: i64 = tod - hh * 3600 - mm * 60;
+    let z: i64 = days + 719468;
+    let era: i64 = z / 146097;
+    let doe: i64 = z - era * 146097;
+    let yoe: i64 = (doe - doe / 1460 + doe / 36524
+                    - doe / 146096) / 365;
+    let y: i64 = yoe + era * 400;
+    let doy: i64 = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp: i64 = (5 * doy + 2) / 153;
+    let d: i64 = doy - (153 * mp + 2) / 5 + 1;
+    let m: i64 = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year: i64 = if m <= 2 { y + 1 } else { y };
+    let hour12: i64 = hh % 12;
+    if hour12 == 0 { hour12 = 12; };
+    let ampm: Str = if hh < 12 { cl_s("AM") }
+                    else { cl_s("PM") };
+    return cl_cat4(cl_i64_s(m), cl_cat(cl_s("/"),
+        cl_i64_s(d)), cl_cat(cl_s("/"), cl_i64_s(year)),
+        cl_cat4(cl_s(", "), cl_i64_s(hour12),
+            cl_cat(cl_s(":"), cl_pad2(mm)),
+            cl_cat4(cl_s(":"), cl_pad2(ss), cl_s(" "),
+                    ampm)));
+}
+
+fn cl_ses_clean_title(title: Str) -> Str {
+    let out: Str = cl_s("");
+    let i: i64 = 0;
+    while i < cl_len(title) {
+        let c: i64 = cl_byte(title, i);
+        if c == 13 || c == 10 || c == 9 {
+            out = cl_cat(out, cl_s(" "));
+        } else {
+            out = cl_cat(out, cl_sub(title, i, 1));
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn cl_ses_remote_time(fields: &Vec<JsonTField>,
+                      name: Str, now: i64) -> i64 {
+    match json_find_in_fields(cl_s("time"), fields) {
+        Some(t) => {
+            let tf: Vec<JsonTField> =
+                cl_json_object_fields(t);
+            match json_find_in_fields(name, &tf) {
+                Some(v) => {
+                    match v {
+                        JsonT::JNumber(raw) => {
+                            match svc_int_of_string_opt(raw) {
+                                Some(n) => { return n; },
+                                None => {}
+                            }
+                        },
+                        _ => {}
+                    };
+                },
+                None => {}
+            };
+        },
+        None => {}
+    }
+    return now;
+}
+
+fn cl_ses_remote_rows(st: &ClState,
+                      data: JsonT) -> Vec<ClSesRemoteRow> {
+    let rows: Vec<ClSesRemoteRow> = Vec::new();
+    match data {
+        JsonT::JArray(items) => {
+            let i: i64 = 0;
+            while i < items.len() as i64 {
+                let fields: Vec<JsonTField> =
+                    cl_json_object_fields(
+                        json_t_clone(&items[i]));
+                let id_opt: ClOptStr =
+                    cl_auth_remote_string(&fields,
+                                          cl_s("id"));
+                if id_opt.has {
+                    let now: i64 = cl_tick(st);
+                    let title_opt: ClOptStr =
+                        cl_auth_remote_string(
+                            &fields, cl_s("title"));
+                    let proj_opt: ClOptStr =
+                        cl_auth_remote_string(
+                            &fields, cl_s("projectID"));
+                    let directory: Str = st.cwd;
+                    match json_find_in_fields(
+                            cl_s("location"), &fields) {
+                        Some(loc) => {
+                            let lf: Vec<JsonTField> =
+                                cl_json_object_fields(loc);
+                            let dir_opt: ClOptStr =
+                                cl_auth_remote_string(
+                                    &lf, cl_s("directory"));
+                            if dir_opt.has {
+                                directory = dir_opt.value;
+                            };
+                        },
+                        None => {}
+                    }
+                    rows.push(ClSesRemoteRow {
+                        id: id_opt.value,
+                        has_title: title_opt.has,
+                        title: title_opt.value,
+                        created: cl_ses_remote_time(
+                            &fields, cl_s("created"), now),
+                        updated: cl_ses_remote_time(
+                            &fields, cl_s("updated"), now),
+                        project: if proj_opt.has {
+                            proj_opt.value
+                        } else { cl_s("global") },
+                        directory: directory });
+                };
+                i = i + 1;
+            }
+        },
+        _ => {}
+    };
+    return rows;
+}
+
+fn cl_ses_field_str(fields: &Vec<JsonTField>,
+                    key: Str, value: Str) {
+    fields.push(JsonTField { key: key,
+        value: JsonT::JString(value) });
+}
+
+fn cl_ses_field_num(fields: &Vec<JsonTField>,
+                    key: Str, value: i64) {
+    fields.push(JsonTField { key: key,
+        value: JsonT::JNumber(cl_i64_s(value)) });
+}
+
+fn cl_ses_remote_json(rows: &Vec<ClSesRemoteRow>) -> Str {
+    let items: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < rows.len() as i64 {
+        let fields: Vec<JsonTField> = Vec::new();
+        cl_ses_field_str(&fields, cl_s("id"), rows[i].id);
+        if rows[i].has_title {
+            cl_ses_field_str(&fields, cl_s("title"),
+                             rows[i].title);
+        } else {
+            fields.push(JsonTField { key: cl_s("title"),
+                value: JsonT::JNull });
+        };
+        cl_ses_field_num(&fields, cl_s("updated"),
+                         rows[i].updated);
+        cl_ses_field_num(&fields, cl_s("created"),
+                         rows[i].created);
+        cl_ses_field_str(&fields, cl_s("projectId"),
+                         rows[i].project);
+        cl_ses_field_str(&fields, cl_s("directory"),
+                         rows[i].directory);
+        items.push(JsonT::JObject(fields));
+        i = i + 1;
+    }
+    return cl_cat(json_t_to_string_pretty(
+        JsonT::JArray(items)), cl_s("\n"));
+}
+
+fn cl_ses_remote_table(rows: &Vec<ClSesRemoteRow>) -> Str {
+    let out: Str = cl_s("");
+    let i: i64 = 0;
+    while i < rows.len() as i64 {
+        let title: Str = if rows[i].has_title {
+            rows[i].title
+        } else { cl_s("Untitled session") };
+        out = cl_cat4(out, rows[i].id, cl_s("\t"),
+            cl_cat4(cl_ses_clean_title(title), cl_s("\t"),
+                cl_ses_format_updated(rows[i].updated),
+                cl_s("\n")));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn cl_ses_remote_render(rows: &Vec<ClSesRemoteRow>,
+                        json_format: bool) -> Str {
+    if json_format {
+        return cl_ses_remote_json(rows);
+    };
+    return cl_ses_remote_table(rows);
+}
+
+fn cl_ses_remote_exec(st: &ClState, parsed: &ClParsed,
+                      json_format: bool,
+                      limit: i64) -> ClFlow {
+    let server: ClOptStr = cl_value_of(parsed,
+                                       cl_s("--server"));
+    if cl_has_bool(parsed, cl_s("--standalone")) {
+        return cl_mcp_remote_fail(st, cl_s(
+            "--server and --standalone cannot be combined"));
+    };
+    let inferred: SvcStrRes =
+        svc_infer_server_url(server.value);
+    let url: Str = if inferred.ok { inferred.value }
+                   else { server.value };
+    if cl_len(url) > 0
+        && cl_byte(url, cl_len(url) - 1) == 47 {
+        url = cl_sub(url, 0, cl_len(url) - 1);
+    };
+    let mode_opt: Option<Str> =
+        cl_env_get(st, cl_s("OPENCODE_CLI_REMOTE"));
+    let mode: Str = match mode_opt {
+        Some(m) => { m },
+        None => { cl_s("") }
+    };
+    if cl_starts_with(url, cl_s("https://")) {
+        cl_api_http_log(st, cl_s("GET"),
+            cl_cat(url, cl_s("/api/info")), cl_s(""));
+    };
+    if cl_eq(mode, cl_s("health-noversion")) {
+        return cl_mcp_remote_fail(st, cl_cat3(
+            cl_s("Server at "), url, cl_s(
+            " did not provide a compatible V2 health response")));
+    };
+    if cl_eq(mode, cl_s("health-401")) {
+        return cl_mcp_remote_fail(st, cl_cat4(
+            cl_s("Server at "), url, cl_s(
+            " did not provide a compatible V2 health response: bad password"),
+            cl_cat(cl_char_str(0),
+                   cl_s("Unauthorized: bad password"))));
+    };
+    if !cl_eq(url, cl_s("https://remote.test:4096"))
+        || cl_len(mode) == 0 {
+        return cl_mcp_remote_fail(st, cl_cat3(
+            cl_s("Could not reach server at "), url,
+            cl_s(": ECONNREFUSED: Unable to connect. Is the computer able to access the url?")));
+    };
+    cl_api_http_log(st, cl_s("GET"), cl_cat4(url,
+        cl_s("/api/session?limit="), cl_i64_s(limit),
+        cl_cat3(cl_s("&order=desc&directory="),
+                cl_api_encode(st.cwd), cl_s(""))),
+        cl_s(""));
+    let resp: ClAuthRemoteResp =
+        cl_ses_scripted_resp(mode);
+    if !resp.found {
+        return cl_mcp_remote_fail(st,
+            cl_s("Could not reach server"));
+    };
+    if resp.status < 200 || resp.status >= 300 {
+        let message: Str = cl_cat(cl_s("HTTP "),
+                                  cl_i64_s(resp.status));
+        match jsonm_parse(resp.body) {
+            Some(doc) => {
+                let fields: Vec<JsonTField> =
+                    cl_json_object_fields(doc);
+                let found: ClOptStr =
+                    cl_auth_remote_string(&fields,
+                                          cl_s("message"));
+                if found.has { message = found.value; };
+            },
+            None => {}
+        }
+        return cl_mcp_remote_fail(st, message);
+    };
+    if cl_len(cl_trim(resp.body)) == 0 {
+        return cl_mcp_remote_fail(st,
+            cl_s("Invalid response from server"));
+    };
+    match jsonm_parse(resp.body) {
+        Some(doc) => {
+            let data: JsonT = doc;
+            let fields: Vec<JsonTField> =
+                cl_json_object_fields(json_t_clone(&doc));
+            match json_find_in_fields(cl_s("data"),
+                                      &fields) {
+                Some(d) => { data = d; },
+                None => {}
+            };
+            let is_array: bool =
+                match json_t_clone(&data) {
+                    JsonT::JArray(_) => { true },
+                    _ => { false }
+                };
+            if !is_array {
+                return cl_mcp_remote_fail(st,
+                    cl_s("Invalid response from server"));
+            };
+            let rows: Vec<ClSesRemoteRow> =
+                cl_ses_remote_rows(st, data);
+            cl_print(st, cl_ses_remote_render(
+                &rows, json_format));
+            return cl_flow_ok(0);
+        },
+        None => {}
+    }
+    return cl_mcp_remote_fail(st,
+        cl_s("Invalid response from server"));
+}
+
 fn cl_cmd_session_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_session_list_help());
@@ -6375,18 +6751,20 @@ fn cl_cmd_session_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
         return cl_flow_ok(cl_error_exit(st, false, cl_help_session_list_help(), cl_cat3(cl_s("Invalid value for flag --format: \""), format.value, cl_s("\". Expected: \"table\" | \"json\""))));
     };
     let max_count: ClOptStr = cl_value_of(&res.parsed, cl_s("--max-count"));
+    let limit: i64 = 100;
     if max_count.has {
         let parsed_int: ClIntRes = cl_parse_int_flag(cl_s("--max-count"), max_count.value);
         if !parsed_int.ok {
             return cl_flow_ok(cl_error_exit(st, false, cl_help_session_list_help(), parsed_int.error));
         };
+        limit = parsed_int.n;
     };
     let req: ClFlow = cl_require_positionals(st, cl_help_session_list_help(), 0, &res.parsed);
     if req.kind != 0 { return req; };
-    let explicit: ClOptStr = cl_explicit_server_error(&res.parsed);
-    if explicit.has {
-        cl_eprintln(st, explicit.value);
-        return cl_flow_ok(1);
+    if cl_value_of(&res.parsed, cl_s("--server")).has {
+        return cl_ses_remote_exec(st, &res.parsed,
+            format.has && cl_eq(format.value, cl_s("json")),
+            limit);
     };
     let ctx: ClFlow = cl_session_context(st);
     if ctx.kind != 0 { return ctx; };

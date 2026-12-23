@@ -7844,3 +7844,33 @@ Disclosed: http real-socket health, unscripted
 real-network /api/plugin payloads beyond the scripted
 table, auth headers/password env on the wire
 unmodeled (POSTPARSE).
+
+AE12-S38 session list --server deterministic scripted
+face (21 new cases, 1279 total): session list remote
+branch over OPENCODE_CLI_REMOTE scripted https face
+(health GET /api/info, then GET
+/api/session?limit=<max-count default 100>&order=desc
+&directory=<cwd urlencoded> via remote_data; oracle
+session-* modes skip the seed script on the same
+limit=100 URL); data-wrapped/bare-array rows, string
+id required (junk/no-id/numeric-id rows filtered),
+title default Untitled session (table, tab/CR/LF
+cleaned) / null (json), projectID default global,
+location.directory default cwd, time.created/updated
+integer defaults scripted tick now (one tick per kept
+row); table id/title/format_updated en-US localtime
+(harness TZ=UTC0), json pretty
+id/title/updated/created/projectId/directory, empty
+table no output / empty json []; endpoint/health and
+remote_data errors all bare stderr code 1 (standalone
+combo, badurl/noenv infer health failure, health
+noversion/401, empty body/object/data-object/badjson
+Invalid response, HTTP 500 message/no-message,
+unscripted Could not reach server); trailing-slash
+url normalized, --server= eq form, -n limit in query;
+positional beats --server. No load_context on remote
+branch.
+Disclosed: http real-socket health, unscripted
+real-network /api/session payloads beyond the
+scripted table, auth headers/password env on the
+wire unmodeled (POSTPARSE).

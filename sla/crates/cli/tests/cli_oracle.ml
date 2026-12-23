@@ -589,6 +589,14 @@ let run_case id =
             if mode = "seed-rows-continue" then
               add "GET" seed_url 200
                 "[{\"id\":\"ses_seed0000000000000000000001\",\"title\":\"Seed\",\"time\":{\"created\":1700000000000,\"updated\":1700000000000}}]"
+            else if
+              String.length mode >= 8 && String.sub mode 0 8 = "session-"
+            then
+              (* AE12-S38: session list --server scripts its own
+                 /api/session response; the seed script on the
+                 same limit=100 URL would shadow it (first
+                 match wins), so skip the seed for session-*. *)
+              ()
             else add "GET" seed_url 200 "[]";
             (match mode with
              | "exit" -> ()
@@ -762,6 +770,29 @@ let run_case id =
                  add "GET" (base ^ "/api/plugin") 500 "{}"
              | "plugin-badjson" ->
                  add "GET" (base ^ "/api/plugin") 200 "not json"
+             | "session-ok" ->
+                 add "GET" seed_url 200
+                   "{\"data\":[{\"id\":\"ses_zeta\",\"title\":\"Zeta\\tTitle\\nLine\\rEnd\",\"projectID\":\"proj1\",\"location\":{\"directory\":\"/work/zeta\"},\"time\":{\"created\":1700000000000,\"updated\":1700003600000}},{\"id\":\"ses_acme\",\"time\":{\"created\":0,\"updated\":43200000}},{\"id\":\"ses_notime\",\"title\":\"No Time\"},{\"id\":\"ses_partial\",\"title\":\"Partial\",\"time\":{\"created\":86400000}},{\"id\":\"ses_badtime\",\"title\":\"Bad Time\",\"time\":{\"created\":\"x\",\"updated\":1.5}},{\"title\":\"noid\"},{\"id\":7},\"junk\",42,{\"id\":\"ses_acme\",\"title\":\"Dup\",\"projectID\":7,\"location\":\"x\",\"time\":{\"created\":1704067200000,\"updated\":1704067200000}},{\"id\":\"ses_locbad\",\"title\":\"\",\"location\":{\"directory\":7},\"time\":{\"created\":1704153600000,\"updated\":1704153600000}}]}"
+             | "session-array" ->
+                 add "GET" seed_url 200
+                   "[{\"id\":\"ses_openai\",\"title\":\"OpenAI\",\"time\":{\"created\":1700000000000,\"updated\":1700000000000}},{\"id\":\"ses_anthropic\",\"title\":\"Anthropic\",\"projectID\":\"proj2\",\"location\":{\"directory\":\"/work/anthropic\"},\"time\":{\"created\":1699900000000,\"updated\":1699990000000}}]"
+             | "session-empty-array" -> add "GET" seed_url 200 "[]"
+             | "session-empty-body" -> add "GET" seed_url 200 ""
+             | "session-object" -> add "GET" seed_url 200 "{\"x\":1}"
+             | "session-data-object" ->
+                 add "GET" seed_url 200 "{\"data\":{}}"
+             | "session-500" ->
+                 add "GET" seed_url 500 "{\"message\":\"boom session\"}"
+             | "session-500-nomsg" -> add "GET" seed_url 500 "{}"
+             | "session-badjson" -> add "GET" seed_url 200 "not json"
+             | "session-unscripted" -> ()
+             | "session-limit5" ->
+                 add "GET"
+                   (base
+                    ^ "/api/session?limit=5&order=desc&directory="
+                    ^ "%2Ftmp%2Fclifix%2Fcwd")
+                   200
+                   "[{\"id\":\"ses_five\",\"title\":\"Five\",\"time\":{\"created\":1700000000000,\"updated\":1700000000000}}]"
              | "stats-ok" ->
                  add "GET" (base ^ "/api/experimental/session/stats?tools=summary&to=1700000002001&from=1672531200000") 200
                    "{\"data\":{\"range\":{\"from\":1672531200000,\"to\":1700000002001},\"sessions\":12,\"subagents\":3,\"prompts\":40,\"steps\":123,\"tokens\":{\"input\":100000,\"output\":20000,\"reasoning\":5000,\"cache\":{\"read\":30000,\"write\":4000}},\"cost\":1.25,\"tools\":{\"mode\":\"summary\",\"totals\":{\"calls\":50,\"succeeded\":45,\"failed\":3,\"unfinished\":2}},\"activeDays\":20,\"streak\":5,\"activity\":[{\"date\":\"2023-11-13\",\"steps\":10},{\"date\":\"2023-11-14\",\"steps\":25}],\"models\":[{\"model\":{\"id\":\"gpt-x\",\"providerID\":\"openai\",\"variant\":\"high\"},\"steps\":80,\"tokens\":{\"input\":60000,\"output\":12000,\"reasoning\":3000,\"cache\":{\"read\":20000,\"write\":2500}},\"cost\":0.75},{\"model\":{\"id\":\"claude-y\",\"providerID\":\"anthropic\"},\"steps\":43,\"tokens\":{\"input\":40000,\"output\":8000,\"reasoning\":2000,\"cache\":{\"read\":10000,\"write\":1500}},\"cost\":0.5}]}}"
