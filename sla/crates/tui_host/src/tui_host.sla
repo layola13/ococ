@@ -24,12 +24,14 @@
 //   sa_std_fs_read_dir_entries + sa_fs_dir_entry_* -- real readdir.
 //   sa_fs_metadata + sa_fs_metadata_is_directory/is_file -- stat.
 //   sa_fs_read_file + buffer data/len/free -- real read.
-// Missing externs (gap, see docs/TUI-HOST.md): isatty, signal
-// install (SIGWINCH/SIGINT/SIGTERM/SIGHUP), stdin read/select,
-// stdout write, winsize out-struct readback from SLA. Until those
-// land, isatty/signals/read are injected outcomes (ThHostFace),
-// exactly like other crates' host injection; the pure state
-// machines below are the assembly contract both sides share.
+// Effect execution landed 2026-12-23 per bear extern list
+// 84170 (combination scheme) + bear-signal-winsize-84189 head
+// 0245827: isatty via sa_ioctl TCGETS, signals via
+// sa_signal_* pending bits, stdin via epoll + sa_fd_read,
+// write-all loop, winsize out-struct bytes, monotonic clock.
+// See the effect section at the end of this file and
+// docs/TUI-HOST.md. ThHostFace remains the filled shape;
+// th_probe_real fills it from real externs.
 @import "../../str_util/src/str_util.sla"
 @import "sa_std/term.sai"
 @import "sa_std/fs.sai"
@@ -6953,4 +6955,292 @@ fn th_scr_image_footer(failed: bool, index: i64, mention: Str) -> Str {
     if failed { return th_s("No preview"); };
     if mention.len > 0 { return mention; };
     return th_cat(th_s("Image "), th_s(format("{}", index + 1)));
+}
+
+// ---------- effect execution (bear extern list 84170) ----------
+// Bear signal/winsize fixes landed on ocaml-sci branch
+// bear-signal-winsize-84189 remote head 0245827 (signal default
+// truly restores the old handler; interp winsize queries the
+// real tty), test_sci 818/0 (bear 84461, API readback verified
+// 2026-12-23). Combination scheme per 84170, no new extern:
+// isatty via sa_ioctl TCGETS, signals via sa_signal_* pending
+// bits (no SA_RESTART), stdin timeout read via epoll + single
+// sa_fd_read, write-all loop over sa_fd_write with EINTR retry,
+// winsize via sa_term_winsize out-struct bytes, monotonic via
+// sa_time_instant_ns. Pure classifiers below are oracle-mirrored;
+// the effect wrappers are compile-checked by dump-sa and run
+// natively in the xiaomao/bear serial rerun (JS leg does not
+// call them: no tty in the harness).
+extern "C" fn sa_ioctl(fd: i32, request: i64, buf: ptr) -> i64;
+extern "C" fn sa_signal_watch(sig: i32) -> i64;
+extern "C" fn sa_signal_ignore(sig: i32) -> i64;
+extern "C" fn sa_signal_default(sig: i32) -> i64;
+extern "C" fn sa_signal_pending() -> u64;
+extern "C" fn sa_signal_pending_peek() -> u64;
+extern "C" fn sa_fd_read(fd: i32, buf: u64, cap: i64) -> i64;
+extern "C" fn sa_fd_write(fd: i32, buf: u64, len: i64) -> i64;
+extern "C" fn sa_last_errno() -> i64;
+extern "C" fn sa_time_instant_ns() -> u64;
+
+// sa_ioctl TCGETS (0x5401): rc >= 0 tty, rc = -25 (ENOTTY) not
+// a tty, any other negative errno unknown. Maps onto the
+// ThHostProbe isatty tri-state (1/0/-1).
+fn th_isatty_of_rc(rc: i64) -> i64 {
+    if rc >= 0 { return 1; };
+    if rc == 0 - 25 { return 0; };
+    return 0 - 1;
+}
+
+fn th_u16le(lo: i64, hi: i64) -> i64 { return lo + hi * 256; }
+
+// sa_fd_read outcome: 1 data, 0 eof, 2 EINTR (check signals),
+// 3 error. rc < 0 carries errno in sa_last_errno.
+fn th_read_class(rc: i64, errno: i64) -> i64 {
+    if rc > 0 { return 1; };
+    if rc == 0 { return 0; };
+    if errno == 4 { return 2; };
+    return 3;
+}
+
+// sa_term_epoll_wait outcome: 1 ready, 0 timeout, 2 EINTR
+// (rc 4), 3 error.
+fn th_epoll_class(rc: i64, count: i64) -> i64 {
+    if rc == 4 { return 2; };
+    if rc != 0 { return 3; };
+    if count > 0 { return 1; };
+    return 0;
+}
+
+// write-all step: returns the new done offset; EINTR retries at
+// the same offset; a hard error (or zero progress) returns
+// -1000000-errno so it cannot alias a valid offset.
+fn th_write_advance(done: i64, rc: i64, errno: i64) -> i64 {
+    if rc > 0 { return done + rc; };
+    if rc < 0 && errno == 4 { return done; };
+    if rc == 0 { return 0 - 1000000 - 5; };
+    return 0 - 1000000 - errno;
+}
+
+// Lowest pending signal in a sa_signal_pending bitmask
+// (bit sig-1), 0 when empty. Caller drains one per call so
+// SIGWINCH coalesces behind SIGINT/SIGHUP ordering by number.
+fn th_signal_lowest(mask: u64) -> i64 {
+    let sig: i64 = 1;
+    while sig <= 64 {
+        let bit: u64 = 1 << ((sig - 1) as u64);
+        if mask & bit != 0 { return sig; };
+        sig = sig + 1;
+    }
+    return 0;
+}
+
+fn th_elapsed_ms(start_ns: u64, end_ns: u64) -> i64 {
+    if end_ns < start_ns { return 0; };
+    return ((end_ns - start_ns) / 1000000) as i64;
+}
+
+// ThSession action-mask execution order (pure contract the
+// executor follows): arm signals, raw enter, write enter seq,
+// write restore seq, raw leave, disarm signals. Enter/resume
+// mask 21 -> arm,raw-enter,write-enter; suspend/exit mask 42
+// -> write-restore,raw-leave,disarm.
+fn th_fx_order(mask: i64) -> Str {
+    let out: Str = th_s("");
+    if mask & 16 != 0 { out = th_cat(out, th_s("arm,")); };
+    if mask & 4 != 0 { out = th_cat(out, th_s("raw-enter,")); };
+    if mask & 1 != 0 { out = th_cat(out, th_s("write-enter,")); };
+    if mask & 2 != 0 { out = th_cat(out, th_s("write-restore,")); };
+    if mask & 8 != 0 { out = th_cat(out, th_s("raw-leave,")); };
+    if mask & 32 != 0 { out = th_cat(out, th_s("disarm,")); };
+    if out.len > 0 { return str_sub(out, 0, out.len - 1); };
+    return out;
+}
+
+fn th_isatty_fd(fd: i32) -> i64 {
+    // TCGETS writes a 36B termios into buf; contents unused.
+    let buf = RAW_ALLOC(64);
+    let rc: i64 = sa_ioctl(fd, 21505, buf);
+    return th_isatty_of_rc(rc);
+}
+
+// Live winsize from stdout handle (2): out struct is u16
+// rows@0 cols@2 xpix@4 ypix@6. False when not a tty / error;
+// caller falls back to COLUMNS/LINES via th_face_fill.
+fn th_winsize_live(cols: &i64, rows: &i64) -> bool {
+    // &out_size is an &u64 slot; the 8B winsize struct lands
+    // in the slot itself (rows low u16, cols next u16).
+    let slot: u64 = 0;
+    let rc: i32 = sa_term_winsize(2, &slot);
+    if rc != 0 { return false; };
+    rows = (slot & 65535) as i64;
+    cols = ((slot >> 16) & 65535) as i64;
+    return cols > 0 && rows > 0;
+}
+
+// Real ThHostFace: isatty(0/1/2) + live winsize, env strings
+// injected by the entry point (getenv stays entry side).
+fn th_probe_real(env_cols: Str, env_rows: Str) -> ThHostFace {
+    let cols: i64 = 0;
+    let rows: i64 = 0;
+    let live: bool = th_winsize_live(&cols, &rows);
+    if live == false { cols = 0; rows = 0; };
+    return th_face_fill(ThHostProbe {
+        stdin_isatty: th_isatty_fd(0),
+        stdout_isatty: th_isatty_fd(1),
+        stderr_isatty: th_isatty_fd(2),
+        live_cols: cols,
+        live_rows: rows,
+        env_cols: env_cols,
+        env_rows: env_rows,
+    });
+}
+
+fn th_write_all(fd: i32, s: Str) -> i64 {
+    let done: i64 = 0;
+    let total: i64 = s.len as i64;
+    while done < total {
+        let rc: i64 = sa_fd_write(fd, PTR_BYTE_ADD(s.ptr as ptr, done) as u64, total - done);
+        let next: i64 = th_write_advance(done, rc, sa_last_errno());
+        if next < 0 { return next; };
+        done = next;
+    }
+    return done;
+}
+
+fn th_now_ns() -> u64 { return sa_time_instant_ns(); }
+
+// Session effect executor: owns the raw session and the
+// pending-signal drain mask.
+struct ThFx {
+    raw: ThRawSession,
+    armed: bool,
+    pending: u64,
+    writes: i64,
+    last_rc: i64,
+}
+
+fn th_fx_new() -> ThFx {
+    return ThFx { raw: th_raw_new(), armed: false, pending: 0, writes: 0, last_rc: 0 };
+}
+
+// SIGWINCH(28) resize, SIGINT(2)/SIGTERM(15)/SIGHUP(1) exit
+// mapping via th_signal_exit; watch sets pending bits only.
+fn th_fx_arm(fx: &ThFx) {
+    sa_signal_watch(28);
+    sa_signal_watch(2);
+    sa_signal_watch(15);
+    sa_signal_watch(1);
+    fx.armed = true;
+}
+
+// sa_signal_default restores the handler saved at watch time
+// (bear 0245827), not just SIG_DFL.
+fn th_fx_disarm(fx: &ThFx) {
+    sa_signal_default(28);
+    sa_signal_default(2);
+    sa_signal_default(15);
+    sa_signal_default(1);
+    fx.armed = false;
+}
+
+// Execute a ThSession action mask in th_fx_order. stdin_handle
+// is the sa_io_stdin() handle for raw enter. Returns 0, or the
+// first negative write/raw rc encountered (later steps still
+// run: restore must not be skipped on a write error).
+fn th_fx_exec(fx: &ThFx, mask: i64, stdin_handle: u64) -> i64 {
+    let err: i64 = 0;
+    if mask & 16 != 0 { th_fx_arm(fx); };
+    if mask & 4 != 0 {
+        let rc: i32 = th_raw_enter(&fx.raw, stdin_handle);
+        fx.last_rc = rc as i64;
+        if rc != 0 && err == 0 { err = rc as i64; };
+    };
+    if mask & 1 != 0 {
+        let w: i64 = th_write_all(1, th_enter_sequence());
+        fx.writes = fx.writes + 1;
+        if w < 0 && err == 0 { err = w; };
+    };
+    if mask & 2 != 0 {
+        let w2: i64 = th_write_all(1, th_restore_sequence());
+        fx.writes = fx.writes + 1;
+        if w2 < 0 && err == 0 { err = w2; };
+    };
+    if mask & 8 != 0 {
+        let rc2: i32 = th_raw_leave(&fx.raw);
+        fx.last_rc = rc2 as i64;
+        if rc2 != 0 && err == 0 { err = rc2 as i64; };
+    };
+    if mask & 32 != 0 { th_fx_disarm(fx); };
+    return err;
+}
+
+// Drain one pending signal (lowest first), 0 when none. The
+// mask is latched via sa_signal_pending (clearing read) so no
+// signal is lost between drains.
+fn th_fx_next_signal(fx: &ThFx) -> i64 {
+    if fx.pending == 0 { fx.pending = sa_signal_pending(); };
+    let sig: i64 = th_signal_lowest(fx.pending);
+    if sig > 0 {
+        let bit: u64 = 1 << ((sig - 1) as u64);
+        fx.pending = fx.pending ^ bit;
+    };
+    return sig;
+}
+
+// Stdin timeout reader: epoll on stdin handle (1), EPOLLIN.
+struct ThInput {
+    epoll: u64,
+    open: bool,
+    data: Str,
+    eof: bool,
+}
+
+fn th_input_open() -> ThInput {
+    let handle: u64 = 0;
+    let rc: i32 = sa_term_epoll_create(0, &handle);
+    if rc != 0 {
+        return ThInput { epoll: handle, open: false, data: th_s(""), eof: false };
+    };
+    let rc2: i32 = sa_term_epoll_ctl(handle, 1, 1, 1, 0);
+    if rc2 != 0 {
+        sa_term_epoll_close(handle);
+        return ThInput { epoll: handle, open: false, data: th_s(""), eof: false };
+    };
+    return ThInput { epoll: handle, open: true, data: th_s(""), eof: false };
+}
+
+fn th_input_close(inp: &ThInput) {
+    if inp.open { sa_term_epoll_close(inp.epoll); };
+    inp.open = false;
+}
+
+// Wait up to timeout_ms, then one blocking fd_read of cap
+// bytes (8192 in tui_notty). Returns th_epoll_class /
+// th_read_class outcome: 1 data in inp.data, 0 timeout or eof
+// (inp.eof distinguishes), 2 EINTR (drain signals, retry),
+// 3 error.
+fn th_input_read(inp: &ThInput, timeout_ms: i32, cap: i64) -> i64 {
+    if inp.open == false { return 3; };
+    // &events is an &u64 place; one 16B event entry spans two
+    // contiguous Vec<u64> slots. Only the count is consumed.
+    let events: Vec<u64> = Vec::new();
+    events.push(0);
+    events.push(0);
+    let count: u64 = 0;
+    let rc: i32 = sa_term_epoll_wait(inp.epoll, &events[0], 1, timeout_ms, &count);
+    let cls: i64 = th_epoll_class(rc as i64, count as i64);
+    if cls != 1 { return cls; };
+    let buf = RAW_ALLOC(cap + 8);
+    let n: i64 = sa_fd_read(0, buf as u64, cap);
+    let rcls: i64 = th_read_class(n, sa_last_errno());
+    if rcls == 0 { inp.eof = true; };
+    if rcls != 1 { return rcls; };
+    let bytes: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < n {
+        th_push_u8(&bytes, PTR_BYTE_AT(buf, i) as u8);
+        i = i + 1;
+    }
+    inp.data = str_from_vec(bytes);
+    return 1;
 }

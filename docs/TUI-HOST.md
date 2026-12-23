@@ -60,13 +60,32 @@ Present (term.sai/fs.sai/io.sai): `sa_term_raw_enter/leave`
 entry name/kind, `sa_fs_metadata` + is_file/is_directory,
 `sa_fs_read_file` buffer, `sa_io_stdin/stdout` handles.
 
-Missing (gap for sci/bear, injected until landed):
-isatty(fd), signal install/restore, stdin read + select/poll
-with timeout, stdout write-all, winsize readback usable from
-SLA (out-struct byte access), gettimeofday/monotonic clock for
-walk deadline + spinner. `ThHostFace` in tui_host.sla is the
-injection shape; entry assembly fills it from real externs
-once they exist, harness fills it deterministically.
+Effect execution landed 2026-12-23 (bear extern list 84170,
+combination scheme; bear signal/winsize fixes on ocaml-sci
+branch bear-signal-winsize-84189 remote head 0245827,
+test_sci 818/0, API readback verified): isatty via
+sa_ioctl(fd, TCGETS 0x5401, buf) (rc>=0 tty, -25 ENOTTY not
+tty, else unknown), signals via sa_signal_watch/default/
+pending bitmask (SIGWINCH 28, SIGINT 2, SIGTERM 15, SIGHUP 1;
+no SA_RESTART; default restores the saved old handler),
+stdin timeout read via sa_term_epoll_* + one sa_fd_read
+(EINTR class 2 = drain signals and retry), write-all loop
+over sa_fd_write (EINTR retry, hard error -1000000-errno),
+winsize via sa_term_winsize out-struct u16 rows@0 cols@2,
+monotonic via sa_time_instant_ns. th_probe_real fills
+ThHostFace from real externs (env strings still entry-side);
+th_fx_exec executes ThSession action masks in th_fx_order
+(arm, raw-enter, write-enter / write-restore, raw-leave,
+disarm; restore steps never skipped on write error);
+th_input_read is the epoll stdin reader feeding the decoder.
+Pure classifiers (th_isatty_of_rc, th_read_class,
+th_epoll_class, th_write_advance, th_signal_lowest,
+th_elapsed_ms, th_fx_order) are oracle-mirrored; effect
+wrappers are dump-sa compile-checked and exercised natively
+in the xiaomao/bear serial rerun (JS harness has no tty).
+Remaining gaps: getenv for COLUMNS/LINES (entry side),
+transport_of_provider, ensure_dirs/debug log, AJ2 tui_app
+gate (not released, not executed).
 
 ## Assembly order (no AJ2 dependency)
 
@@ -76,7 +95,7 @@ once they exist, harness fills it deterministically.
    landed in tui_host: bin/main.ml daemon gate, Cli.dispatch
    table, Cli.run guard exit mapping, NO_PROXY merge, entry
    plan (empty/root/dispatch + interactive/line gate). The
-   effectful wiring still waits on the missing host externs
+   effectful wiring landed via the bear combination scheme
    above; line mode when not isatty(stdin). Assembly skeleton
    landed meanwhile (pure, oracle-mirrored): ThHostProbe ->
    th_face_fill (live winsize first, COLUMNS/LINES env fallback
@@ -89,9 +108,9 @@ once they exist, harness fills it deterministically.
    restore+exit). th_restore_sequence corrected to the exact
    lib/tui_notty.ml restore_sequence bytes (mouse 1003/1002/
    1005/1015, focus 1004, sync 2026, cursor shape/reset).
-   Remaining effectful: filling ThHostProbe from real externs,
-   executing action masks (write/read/select), transport_of_
-   provider, ensure_dirs/debug log.
+   Remaining effectful: transport_of_provider, ensure_dirs/
+   debug log, getenv COLUMNS/LINES (entry side). ThHostProbe
+   real fill and action-mask execution landed (effect layer).
    Editor/transport wiring landed meanwhile (pure): external
    editor flow (VISUAL>EDITOR, normalize single trailing
    newline, space-split argv, `<millis>.md` temp written before
@@ -134,7 +153,7 @@ caps-reply consume classification, SGR hover (motion, no
 button, not wheel), and unterminated CSI/DCS/APC pending-tail
 length for the incremental decoder. Legacy (non-kitty) bytes
 still feed the notty-Unescape equivalent at assembly time;
-stdin read/select remains a missing extern.
+stdin read/select landed via epoll effect layer.
 
 Decoder/mouse/paste wiring landed meanwhile (pure): full SGR
 mouse decode (press/release/drag/wheel/hover, shift/meta/ctrl
@@ -154,9 +173,7 @@ sentinels dropped, lone trailing ESC stays plain. SGR mouse
 non-hover reports decode here instead of falling through to
 notty; event shape is the same. pty_smoke gained named key
 scripts (--script basic|paste|mouse|kitty) for orig
-capture/compare; --keys still overrides. Stdin read/select
-remains a missing extern, so the decoder is fed by the entry
-assembly once it lands.
+capture/compare; --keys still overrides. The decoder is fed by th_input_read (epoll effect layer).
 
 Render flush / frame diff / color degrade landed meanwhile
 (pure, rows pre-rendered by the Notty host side): truecolor
@@ -234,7 +251,7 @@ recall, autocomplete claims, visual-row movement and grapheme
 clusters stay in tui_input (Up/Down/Tab/Ctrl_p/Ctrl_n continue
 here; cursor steps are codepoint steps). pty_smoke gained
 --script edit (type, ctrl+a/e, alt+b, ctrl+w, ctrl+c) for orig
-capture/compare. Stdin read/select still a missing extern.
+capture/compare. Stdin read/select landed via epoll effect layer (see above).
 
 History recall + paste folding landed meanwhile (pure, over the
 ThEdit core): append_history (duplicate-last refused on
@@ -253,7 +270,7 @@ descending start order skipping removed/out-of-range chips.
 Mention/file chips, visual-row geometry and grapheme clusters
 stay in tui_input. pty_smoke gained --script history (submit
 two entries, up/up/down recall) for orig capture/compare.
-Stdin read/select still a missing extern.
+Stdin read/select landed via epoll effect layer (see above).
 
 Autocomplete assembly landed meanwhile (pure, over ThEdit):
 mention/slash triggers (ws-or-start before the trigger, ws or
@@ -306,7 +323,7 @@ and replace-with-chips over ThEdit; the ThEdit undo snapshot
 still carries text+cursor only, chip snapshots stay with the
 entry assembly. pty_smoke gained --script dialog (ctrl+p,
 filter, down/up, backspace, esc) for orig capture/compare.
-Stdin read/select still a missing extern.
+Stdin read/select landed via epoll effect layer (see above).
 
 Theme assembly landed meanwhile (pure, lib/tui_theme.ml):
 mode light/dark, RGBA color, hex parse (#rgb/#rgba/#rrggbb/
@@ -326,7 +343,7 @@ decrease 1) and OSC 4/10/11 emission. The full token record
 (diff/syntax/markdown/stateful fields) stays with the
 entry/theme assembly. pty_smoke gained --script theme
 (ctrl+p, "theme", enter, down, enter) for orig
-capture/compare. Stdin read/select still a missing extern.
+capture/compare. Stdin read/select landed via epoll effect layer (see above).
 
 Sidebar assembly landed meanwhile (pure, lib/tui_sidebar.ml):
 layout constants (width 42, compact 5/12, max 72, content
@@ -377,4 +394,4 @@ count, delete arm/now, image title/height/clamp/move/footer.
 Panel/dialog rendering, experiments/media/toast screens and
 QR stay with entry assembly. pty_smoke gained --script
 visual (long line, shift-up/down, ctrl+a/e) for orig
-capture/compare. Stdin read/select still a missing extern.
+capture/compare. Stdin read/select landed via epoll effect layer (see above).

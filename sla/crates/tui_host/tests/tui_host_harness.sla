@@ -1524,4 +1524,28 @@ fn h_visual_screens() {
     h_line("scr.image_footer_failed", th_scr_image_footer(true, 0, th_s("@x")));
     h_line("scr.image_footer_mention", th_scr_image_footer(false, 0, th_s("@x")));
     h_line("scr.image_footer_plain", th_scr_image_footer(false, 1, th_s("")));
+    h_i("fx.isatty_tty", th_isatty_of_rc(0));
+    h_i("fx.isatty_pipe", th_isatty_of_rc(0 - 25));
+    h_i("fx.isatty_unknown", th_isatty_of_rc(0 - 9));
+    h_i("fx.u16le", th_u16le(120, 1));
+    h_i("fx.read_data", th_read_class(5, 0));
+    h_i("fx.read_eof", th_read_class(0, 0));
+    h_i("fx.read_eintr", th_read_class(0 - 1, 4));
+    h_i("fx.read_err", th_read_class(0 - 1, 5));
+    h_i("fx.epoll_ready", th_epoll_class(0, 1));
+    h_i("fx.epoll_timeout", th_epoll_class(0, 0));
+    h_i("fx.epoll_eintr", th_epoll_class(4, 0));
+    h_i("fx.epoll_err", th_epoll_class(9, 0));
+    h_i("fx.write_adv", th_write_advance(10, 5, 0));
+    h_i("fx.write_eintr", th_write_advance(10, 0 - 1, 4));
+    h_i("fx.write_zero", th_write_advance(10, 0, 0));
+    h_i("fx.write_err", th_write_advance(10, 0 - 1, 32));
+    h_i("fx.sig_none", th_signal_lowest(0));
+    h_i("fx.sig_winch", th_signal_lowest(1 << 27));
+    h_i("fx.sig_lowest", th_signal_lowest((1 << 27) | (1 << 1)));
+    h_i("fx.elapsed", th_elapsed_ms(1000000, 3500000));
+    h_i("fx.elapsed_back", th_elapsed_ms(3500000, 1000000));
+    h_line("fx.order_enter", th_fx_order(21));
+    h_line("fx.order_exit", th_fx_order(42));
+    h_line("fx.order_none", th_fx_order(0));
 }

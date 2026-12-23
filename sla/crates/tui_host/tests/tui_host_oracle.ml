@@ -1179,4 +1179,28 @@ let () =
   i "scr.image_move_single" 0;
   line "scr.image_footer_failed" "No preview";
   line "scr.image_footer_mention" "@x";
-  line "scr.image_footer_plain" "Image 2"
+  line "scr.image_footer_plain" "Image 2";
+  i "fx.isatty_tty" 1;
+  i "fx.isatty_pipe" 0;
+  i "fx.isatty_unknown" (-1);
+  i "fx.u16le" 376;
+  i "fx.read_data" 1;
+  i "fx.read_eof" 0;
+  i "fx.read_eintr" 2;
+  i "fx.read_err" 3;
+  i "fx.epoll_ready" 1;
+  i "fx.epoll_timeout" 0;
+  i "fx.epoll_eintr" 2;
+  i "fx.epoll_err" 3;
+  i "fx.write_adv" 15;
+  i "fx.write_eintr" 10;
+  i "fx.write_zero" (-1000005);
+  i "fx.write_err" (-1000032);
+  i "fx.sig_none" 0;
+  i "fx.sig_winch" 28;
+  i "fx.sig_lowest" 2;
+  i "fx.elapsed" 2;
+  i "fx.elapsed_back" 0;
+  line "fx.order_enter" "arm,raw-enter,write-enter";
+  line "fx.order_exit" "write-restore,raw-leave,disarm";
+  line "fx.order_none" ""
