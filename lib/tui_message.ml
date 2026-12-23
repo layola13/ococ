@@ -9519,7 +9519,7 @@ let message_lines_flat ?(color = true) ?(theme = Tui_theme.default)
     ?(expanded_groups = []) ?(markdown = Rendered)
     ?(permission_tools = [])
     ?(compaction_fold = false) ?(compaction_expanded = true)
-    ?(compaction_hovered = false)
+    ?(compaction_hovered = false) ?(notice_hovered = false)
     ?(animations = not (Gc_policy.minimal_ui ())) ?(frame = 0)
     ?(agent_colors = []) ?(session_agent = "build") ?(new_designs = true)
     ?model_name
@@ -9704,10 +9704,22 @@ let message_lines_flat ?(color = true) ?(theme = Tui_theme.default)
                (max 0 (width - 3 - Tui.text_width heading))
                (" · " ^ description)
            in
+           (* SessionNoticeMessageV2 color(): error and cancelled
+              outrank the hover; the heading takes text.base
+              under the pointer only with a childID to navigate
+              to (onMouseOver sets hover only then, so a shell /
+              codemode notice never hovers), else info.  The
+              muted suffix never hovers. *)
            let fg =
              match state with
              | Some "error" -> theme.Tui_theme.text_feedback_error.base
              | Some "cancelled" -> theme.Tui_theme.text_feedback_warning.base
+             | _
+               when notice_hovered && source = "subagent"
+                    && (match meta "childID" with
+                        | Some child -> child <> ""
+                        | None -> false) ->
+                 theme.Tui_theme.text_base
              | _ -> theme.Tui_theme.text_feedback_info.base
            in
            [
@@ -10690,9 +10702,10 @@ let group_key_of ~level kind entry =
    activity/exploration/instructions/reasoning keys, the last
    bare at level 0 ("<message>:<part index>").  Tool,
    shell-message and subagent spans share the summary span list
-   but take no group-header hover color; the compaction divider
-   and the turn-usage summary row are not group headers either,
-   but their own labels hover (see is_transcript_hover_key). *)
+   but take no group-header hover color; the compaction divider,
+   the turn-usage summary row and the subagent completion
+   notice are not group headers either, but their own labels
+   hover (see is_transcript_hover_key). *)
 let is_group_hover_key key =
   let prefixed prefix =
     String.length key > String.length prefix
@@ -10704,7 +10717,8 @@ let is_group_hover_key key =
   then true
   else if
     prefixed "compaction:" || prefixed "turn-usage:"
-    || prefixed "subagent:" || prefixed "execute-dialog:"
+    || prefixed "notice:" || prefixed "subagent:"
+    || prefixed "execute-dialog:"
     || String.contains key ' '
   then false
   else
@@ -10720,14 +10734,22 @@ let is_group_hover_key key =
 (* Every summary-span row whose paint changes under the pointer:
    the group headers above plus a foldable compaction divider
    (index.tsx CompactionMessage labelColor; its span exists only
-   when foldable, so the key alone is the gate) and the
-   turn-usage summary row (index.tsx TurnTokenUsage: the summary
-   text takes text.base under the pointer).  The app's
-   mouse-move hit test rides this predicate. *)
+   when foldable, so the key alone is the gate), the turn-usage
+   summary row (index.tsx TurnTokenUsage: the summary text takes
+   text.base under the pointer) and the subagent completion
+   notice (index.tsx SessionNoticeMessageV2: the heading takes
+   text.base under the pointer, but only with a childID to
+   navigate to -- its span exists only then, so the key alone
+   is the gate; the key names the notice message, not the
+   child, so the subagent tool row for the same child, which
+   shares the "subagent:<child>" navigation span, does not
+   light the notice, nor the notice it).  The app's mouse-move
+   hit test rides this predicate. *)
 let is_transcript_hover_key key =
   is_group_hover_key key
   || (String.length key > 11 && String.sub key 0 11 = "compaction:")
   || (String.length key > 11 && String.sub key 0 11 = "turn-usage:")
+  || (String.length key > 7 && String.sub key 0 7 = "notice:")
 
 (* The message a hover key's row belongs to: the chunk that
    paints it (a nested group's owner reaches it through the
@@ -10752,8 +10774,11 @@ let hover_owner_message key =
   | None -> (
       match strip_prefix "compaction:" with
       | Some message_id -> Some message_id
-      | None when strip_prefix "turn-usage:" <> None -> None
-      | None ->
+      | None -> (
+          match strip_prefix "notice:" with
+          | Some message_id -> Some message_id
+          | None when strip_prefix "turn-usage:" <> None -> None
+          | None ->
       let rest =
         match strip_prefix "activity:" with
         | Some _ as rest -> rest
@@ -10768,7 +10793,7 @@ let hover_owner_message key =
       Option.bind rest (fun rest ->
           match String.rindex_opt rest ':' with
           | Some i when i > 0 -> Some (String.sub rest 0 i)
-          | _ -> None))
+          | _ -> None)))
 
 (* Tail-recursive: recursion depth must not scale with history
    length. The previous non-tail form overflowed the stack on
@@ -10894,6 +10919,12 @@ type render_ctx = {
    "compaction")); high verbosity opens by default, a toggle in
    expanded_groups flips it. *)
 let compaction_key message_id = "compaction:" ^ message_id
+
+(* SessionNoticeMessageV2 completion row: its span/hover key
+   names the notice message (the click resolves the childID
+   from its metadata), distinct from the subagent tool row's
+   "subagent:<child>" navigation span for the same child *)
+let notice_key message_id = "notice:" ^ message_id
 
 let compaction_can_fold = function
   | Message.Compaction
@@ -11024,6 +11055,9 @@ let render_entry ctx entry =
           ~compaction_hovered:
             (ctx.rc_hovered_key
              = Some (compaction_key (Message.id entry.te_message)))
+          ~notice_hovered:
+            (ctx.rc_hovered_key
+             = Some (notice_key (Message.id entry.te_message)))
           ~animations:ctx.rc_animations ~frame:ctx.rc_frame
           ~agent_colors:ctx.rc_agent_colors ~session_agent:ctx.rc_session_agent ~new_designs:ctx.rc_new_designs ?model_name:ctx.rc_model_name
           ?duration:ctx.rc_duration ?diff_view:ctx.rc_diff_view
@@ -11659,7 +11693,10 @@ let rec render_node ?(level = 0) ctx node =
              ]
          | Message.Synthetic { base; _ } when lines <> [] -> (
              (* SessionNoticeMessageV2 completion row: click
-                navigates to the subagent child session *)
+                navigates to the subagent child session, and
+                the heading hovers (notice_key names this
+                message, not the child: the subagent tool row
+                for the same child keeps its own span) *)
              let metadata = Option.value base.Message.metadata ~default:[] in
              let meta key =
                match List.assoc_opt key metadata with
@@ -11670,7 +11707,7 @@ let rec render_node ?(level = 0) ctx node =
              | Some "subagent", Some child when child <> "" ->
                  [
                    {
-                     span_key = "subagent:" ^ child;
+                     span_key = notice_key base.id;
                      span_offset = 0;
                      span_height = List.length lines;
                      span_expanded = false;
@@ -12261,6 +12298,7 @@ let group_summary_rows ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reaso
                "execute ";
                "shellmsg ";
                "subagent:";
+               "notice:";
              ]
          in
          if tool_key && span.span_height > 1 then
