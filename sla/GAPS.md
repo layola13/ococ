@@ -7543,3 +7543,51 @@ headers. Credential-shaped values are all fake.
   byte-identical 0 diff, fn peak 4976 < 5000,
   heap SA_HEAP_BYTES=1900000000. Script 600s
   oracle timeout exceeded, manual oracle legs.
+
+## AE12-S27 cli plugin-add-shell
+- Confirmed xiaomao 83521 (recon 21 oracle probe
+  cases in ae12-evidence-s27/, double-run identical
+  incl. side-effect lists). Mirrors lib/cli.ml
+  plugin_add_command (22505) local tail +
+  plugin_install (22309: cache/npm/<key>/
+  <latest-gen> reuse when node_modules/<name>
+  exists, else mkdir + package.json
+  {"private":true} + npm spawn, absent in harness
+  PATH so NpmInstallFailedError empty detail) +
+  Plugin.resolve_entrypoints/configuration_target
+  (exports ./server/. server, ./tui TUI-only,
+  conventional main/index/server/tui fallback) +
+  write_plugin_config (22441: server writes global
+  config candidates opencode.json(.jsonc), TUI-only
+  writes cli.json; already-configured no write,
+  previous name@old replaced in place preserving
+  object options, else append) over scripted fs.
+  No load_context (Global_paths only), no clog.
+  Seeded cache zero modify/delete; only seeded
+  config writes modified, zero deletions.
+- 18 cases: plugin-add-server-installed/
+  server-versioned/scoped/already-configured/
+  replace-previous/replace-object-options/
+  append-other/tui-only/tui-already/
+  server-and-tui/no-entrypoint/main-entry/
+  uninstalled-no-npm/uninstalled-versioned/
+  git-uninstalled/git-installed/badjson-global/
+  jsonc-global; help/missing/invalid-target/arity
+  already covered.
+- Disclosed: real npm install/registry/git fetch
+  network success unmodeled (only cache-reuse +
+  npm-absent failure face); npm-present failure
+  detail text (404/ENOTFOUND parsing) unmodeled;
+  GUI/gui-experimental entrypoint classification
+  and exports beyond probed ./server/./tui/. shapes
+  unmodeled; config candidates beyond global
+  opencode.json(.jsonc) (.opencode subdir
+  candidates, write-error faces) unmodeled.
+- Differential: cli harness 1072 cases (18 new),
+  23043 canonical lines, oracle double-run
+  byte-identical, whole+object native
+  byte-identical 0 diff, fn peak 4976 < 5000,
+  heap SA_HEAP_BYTES=1900000000. Script 600s
+  oracle timeout exceeded, manual oracle legs;
+  first leg2 interrupted by runtime restart and
+  rerun complete.

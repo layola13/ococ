@@ -8251,6 +8251,262 @@ fn cl_plugin_update_exec(st: &ClState, selected: ClOptStr) -> ClFlow {
     return cl_flow_ok(0);
 }
 
+// AE12-S27 plugin-add-shell: mirror lib/cli.ml
+// plugin_add_command (22505) local tail +
+// plugin_install (22309: cache/npm/<key>/<latest-gen>
+// reuse when node_modules/<name> exists, else mkdir +
+// package.json {"private":true} + npm spawn) +
+// Plugin.resolve_entrypoints/configuration_target +
+// write_plugin_config (22441: server writes global
+// config candidates, TUI-only writes cli.json) over
+// the scripted fs. No load_context (Global_paths
+// only), so no discovery clog. Real npm/registry/git
+// network success, npm-present failure detail, GUI
+// entrypoint and exports beyond the probed shapes,
+// and config candidates beyond global
+// opencode.json(.jsonc) stay unmodeled; see GAPS
+// AE12-S27.
+
+fn cl_pa_target_file(st: &ClState, dir: Str, rel: Str) -> bool {
+    let path: Str = rel;
+    if cl_starts_with(path, cl_s("./")) {
+        path = cl_sub(path, 2, cl_len(path) - 2);
+    };
+    if cl_len(path) == 0 { return false; };
+    return cl_fs_is_file(st, cl_join2(dir, path));
+}
+
+fn cl_pa_exports_entry(st: &ClState, dir: Str,
+                       exports: &Vec<JsonTField>, key: Str) -> bool {
+    let target: ClOptStr = cl_mcp_str_field(exports, key);
+    if !target.has { return false; };
+    return cl_pa_target_file(st, dir, target.value);
+}
+
+struct ClPaEntries {
+    server: bool,
+    tui: bool,
+}
+
+fn cl_pa_conventional(st: &ClState, dir: Str,
+                      fields: &Vec<JsonTField>) -> ClPaEntries {
+    let main: ClOptStr = cl_mcp_str_field(fields, cl_s("main"));
+    let server: bool = cl_fs_is_file(st, cl_join2(dir, cl_s("server.js")))
+        || cl_fs_is_file(st, cl_join2(dir, cl_s("server.ts")))
+        || cl_fs_is_file(st, cl_join2(dir, cl_s("index.js")))
+        || cl_fs_is_file(st, cl_join2(dir, cl_s("index.ts")));
+    if main.has && cl_pa_target_file(st, dir, main.value) {
+        server = true;
+    };
+    let tui: bool = cl_fs_is_file(st, cl_join2(dir, cl_s("tui.js")))
+        || cl_fs_is_file(st, cl_join2(dir, cl_s("tui.ts")));
+    return ClPaEntries { server: server, tui: tui };
+}
+
+fn cl_pa_entrypoints(st: &ClState, dir: Str) -> ClPaEntries {
+    let empty: Vec<JsonTField> = Vec::new();
+    match cl_fs_read(st, cl_join2(dir, cl_s("package.json"))) {
+        None => { return cl_pa_conventional(st, dir, &empty); },
+        Some(text) => {
+            match jsonm_parse(text) {
+                None => { return cl_pa_conventional(st, dir, &empty); },
+                Some(doc) => {
+                    match doc {
+                        JsonT::JObject(fields) => {
+                            match json_find_in_fields(cl_s("exports"),
+                                                      &fields) {
+                                Some(v) => {
+                                    match v {
+                                        JsonT::JObject(exports) => {
+                                            let server: bool =
+                                                cl_pa_exports_entry(st, dir,
+                                                    &exports, cl_s("./server"))
+                                                || cl_pa_exports_entry(st, dir,
+                                                    &exports, cl_s("."));
+                                            let tui: bool =
+                                                cl_pa_exports_entry(st, dir,
+                                                    &exports, cl_s("./tui"));
+                                            return ClPaEntries {
+                                                server: server, tui: tui };
+                                        },
+                                        _ => {
+                                            return cl_pa_conventional(
+                                                st, dir, &fields);
+                                        }
+                                    };
+                                },
+                                None => {
+                                    return cl_pa_conventional(
+                                        st, dir, &fields);
+                                }
+                            };
+                        },
+                        _ => { return cl_pa_conventional(st, dir, &empty); }
+                    };
+                }
+            };
+        }
+    };
+}
+
+fn cl_pa_previous_index(entries: &Vec<JsonT>, name: Str) -> i64 {
+    let i: i64 = 0;
+    while i < entries.len() as i64 {
+        let target: ClOptStr = cl_pl_entry_target(&entries[i]);
+        if target.has {
+            if cl_eq(target.value, name) { return i; };
+            if cl_starts_with(target.value, cl_cat(name, cl_s("@"))) {
+                let reg: ClOptStr = cl_pl_registry_name(target.value);
+                if reg.has && cl_eq(reg.value, name) { return i; };
+            };
+        };
+        i = i + 1;
+    }
+    return -1;
+}
+
+struct ClPaWrite {
+    ok: bool,
+    changed: bool,
+    error: Str,
+}
+
+fn cl_pa_already(entries: &Vec<JsonT>, spec: Str) -> bool {
+    let i: i64 = 0;
+    while i < entries.len() as i64 {
+        if cl_plugin_entry_matches(&entries[i], spec) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn cl_pa_entries_append(entries: &Vec<JsonT>, spec: Str) -> Vec<JsonT> {
+    let out: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < entries.len() as i64 {
+        out.push(json_t_clone(&entries[i]));
+        i = i + 1;
+    }
+    out.push(JsonT::JString(spec));
+    return out;
+}
+
+fn cl_pa_replaced_entry(entry: &JsonT, spec: Str) -> JsonT {
+    match entry {
+        JsonT::JObject(fields) => {
+            return JsonT::JObject(cl_json_set_field(
+                &fields, cl_s("package"), JsonT::JString(spec)));
+        },
+        _ => { return JsonT::JString(spec); }
+    };
+}
+
+fn cl_pa_entries_replace(entries: &Vec<JsonT>, prev: i64,
+                         spec: Str) -> Vec<JsonT> {
+    let old_text: Str = json_t_to_string(json_t_clone(&entries[prev]));
+    let out: Vec<JsonT> = Vec::new();
+    let i: i64 = 0;
+    while i < entries.len() as i64 {
+        if cl_eq(json_t_to_string(json_t_clone(&entries[i])), old_text) {
+            out.push(cl_pa_replaced_entry(&entries[i], spec));
+        } else {
+            out.push(json_t_clone(&entries[i]));
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn cl_pa_write_config(st: &ClState, path: Str, spec: Str,
+                      reg: ClOptStr) -> ClPaWrite {
+    let cfg: ClPluginsCfg = cl_plugins_of_config(st, path);
+    if cfg.kind == 2 {
+        return ClPaWrite { ok: false, changed: false, error: cfg.error };
+    };
+    if cfg.kind == 0 {
+        let entries: Vec<JsonT> = Vec::new();
+        entries.push(JsonT::JString(spec));
+        cl_write_plugins(st, path, cl_s("{}"), entries);
+        return ClPaWrite { ok: true, changed: true, error: cl_s("") };
+    };
+    if cl_pa_already(&cfg.entries, spec) {
+        return ClPaWrite { ok: true, changed: false, error: cl_s("") };
+    };
+    let prev: i64 = -1;
+    if reg.has { prev = cl_pa_previous_index(&cfg.entries, reg.value); };
+    let entries: Vec<JsonT> = if prev < 0 {
+        cl_pa_entries_append(&cfg.entries, spec)
+    } else {
+        cl_pa_entries_replace(&cfg.entries, prev, spec)
+    };
+    cl_write_plugins(st, path, cfg.text, entries);
+    return ClPaWrite { ok: true, changed: true, error: cl_s("") };
+}
+
+fn cl_pa_npm_failed(package: Str) -> ClFlow {
+    let text: Str = cl_cat4(
+        cl_s("NpmInstallFailedError: Failed to install "), package,
+        cl_s(": \n    at catch (/$bunfs/root/chunk-v9c2w6hg.js:3:3481)\n    at Npm.reify (/$bunfs/root/chunk-v9c2w6hg.js:3:3520)\n    at Npm.add (/$bunfs/root/chunk-6ab9x9ba.js:2:1408)\n    at Npm.add (definition) (/$bunfs/root/chunk-v9c2w6hg.js:3:5246)\n    at cli.plugin.add (/$bunfs/root/chunk-q3t3fa98.js:7:24446)\n    at cli.plugin.add (definition) (/$bunfs/root/chunk-6ab9x9ba.js:2:1220) {\n  [cause]: G_: \n      at <anonymous> (/$bunfs/root/chunk-4ysedf75.js:32:1158)\n      at processTicksAndRejections (native:7:39)\n}"),
+        cl_s(""));
+    return cl_flow_handler_pretty(0, text);
+}
+
+fn cl_plugin_add_exec(st: &ClState, package: Str) -> ClFlow {
+    let paths: GlobalPaths = cl_global_paths(st);
+    let reg: ClOptStr = cl_pl_registry_name(package);
+    let name: Str = if reg.has { reg.value } else { package };
+    let key: Str = if reg.has {
+        cl_pl_cache_key(package, name)
+    } else { package };
+    let dir: Str = cl_pl_install_dir(st, &paths, key);
+    let installed: Str = cl_join2(cl_join2(dir, cl_s("node_modules")),
+        name);
+    if !cl_fs_exists(st, installed) {
+        // npm absent in the harness PATH: mkdir + manifest,
+        // spawn fails 127 with empty detail (disclosed).
+        cl_fs_mkdir_p(st, dir);
+        let manifest: Str = cl_join2(dir, cl_s("package.json"));
+        if !cl_fs_exists(st, manifest) {
+            cl_fs_add_file(st, manifest, cl_s("{\"private\":true}\n"));
+        };
+        return cl_pa_npm_failed(package);
+    };
+    let entries: ClPaEntries = cl_pa_entrypoints(st, installed);
+    if entries.server {
+        let config_path: Str = cl_resolve_config_path(st, paths.config);
+        let written: ClPaWrite = cl_pa_write_config(
+            st, config_path, package, reg);
+        if !written.ok {
+            cl_eprintln(st, cl_cat(cl_s("Error: "), written.error));
+            return cl_flow_ok(1);
+        };
+        if written.changed {
+            cl_println(st, cl_cat4(cl_s("Plugin "), cl_quote(package),
+                cl_s(" installed and added to "), config_path));
+        } else {
+            cl_println(st, cl_cat4(cl_s("Plugin "), cl_quote(package),
+                cl_s(" is already configured in "), config_path));
+        };
+        return cl_flow_ok(0);
+    };
+    if entries.tui {
+        let config_path: Str = cl_join2(paths.config, cl_s("cli.json"));
+        let written: ClPaWrite = cl_pa_write_config(
+            st, config_path, package, reg);
+        if !written.ok {
+            cl_eprintln(st, cl_cat(cl_s("Error: "), written.error));
+            return cl_flow_ok(1);
+        };
+        cl_println(st, cl_cat4(cl_s("TUI plugin "), cl_quote(package),
+            cl_s(" installed and added to "), config_path));
+        return cl_flow_ok(0);
+    };
+    cl_eprintln(st, cl_cat(
+        cl_s("Error: Plugin package has no server, GUI, or TUI entrypoint: "),
+        package));
+    return cl_flow_ok(1);
+}
+
 fn cl_cmd_plugin_list(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_plugin_list_help());
@@ -8346,7 +8602,7 @@ fn cl_cmd_plugin_add(st: &ClState, args: &Vec<Str>) -> ClFlow {
         frames.push(cl_s("at cli.plugin.add (definition) (/$bunfs/root/chunk-6ab9x9ba.js:2:1220)"));
         return cl_flow_handler_error(0, cl_s("Plugin target must be an npm registry package or Git package specifier"), frames);
     };
-    return cl_post_parse(st, cl_s("plugin add"));
+    return cl_plugin_add_exec(st, package);
 }
 
 fn cl_cmd_plugin_remove(st: &ClState, args: &Vec<Str>) -> ClFlow {

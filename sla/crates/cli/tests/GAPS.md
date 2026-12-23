@@ -518,3 +518,23 @@
   cases), manual oracle legs double-run
   byte-identical, whole+object 0 diff (22463
   lines, fn peak 4976).
+- AE12-S27 plugin-add-shell: 18 cases (probed
+  first, 21 oracle probe cases in
+  ae12-evidence-s27/ incl. side effects):
+  plugin-add-server-installed/server-versioned/
+  scoped/already-configured/replace-previous/
+  replace-object-options/append-other/tui-only/
+  tui-already/server-and-tui/no-entrypoint/
+  main-entry/uninstalled-no-npm/
+  uninstalled-versioned/git-uninstalled/
+  git-installed/badjson-global/jsonc-global over
+  scripted fs, no load_context clog. Disclosed:
+  real npm/registry/git network success and
+  npm-present failure detail unmodeled, GUI
+  entrypoint/exports beyond probed shapes and
+  config candidates beyond global
+  opencode.json(.jsonc) unmodeled. Script 600s
+  oracle timeout exceeded (1072 cases), manual
+  oracle legs double-run byte-identical (first
+  leg2 interrupted by runtime restart, rerun),
+  whole+object 0 diff (23043 lines, fn peak 4976).
