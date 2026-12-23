@@ -2010,7 +2010,20 @@ let rec step_form_view_inner state key =
               view.view_fields
           else None
         in
-        if review_problem <> None then
+        if
+          (* mini footer.form.tsx keyboard: while editing (a
+             textual field, whose state.editing form.shared.ts
+             sets from formTextual, or the custom-answer edit)
+             the handler returns after escape/pgup/pgdn and the
+             textarea submits on Enter only, so Tab/Shift-Tab
+             neither commit nor move fields (cli-rs footers/
+             mod.rs form_key: editing handles "return" alone).
+             Delegating them reached the session form's
+             submitInput, which commits and moves. *)
+          (key = Mini.Tab || key = Mini.Shift_tab)
+          && (view.editing || is_textual)
+        then (state, Continue)
+        else if review_problem <> None then
           ( {
               state with
               form_view =
