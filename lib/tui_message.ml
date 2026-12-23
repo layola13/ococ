@@ -12209,6 +12209,12 @@ let timeline_anchors ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoni
     ^ "|"
     ^ string_of_turn_tokens
         (Option.value turn_tokens ~default:Turn_tokens_off)
+    (* a running child suppresses the subagent row's expanded
+       error (InlineTool: error only while not running), so the
+       running set is part of what the anchor heights depend on,
+       as in group_summary_spans above *)
+    ^ "|"
+    ^ String.concat "," (Option.value subagent_running ~default:[])
     ^ "|pend:"
     ^ pending_tools_digest (Option.value pending_tools ~default:[])
     ^ "|term:"
