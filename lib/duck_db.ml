@@ -49,6 +49,25 @@
    predicate delete / row-map still materialize, folding
    the overlay in.  See docs/DUCK-DB.md phase 27.
 
+   Phase 28: sorted index segments + cheaper snapshot save.
+   New snapshots write each declared index as a 'Y' segment:
+   entries sorted by (key, insertion seq) in blocks behind a
+   checksummed block directory (first/last key, offset,
+   length, MD5 per block), so a cold key lookup or keyed
+   update reads the directory once and binary-searches only
+   the block(s) that can hold the key -- entries are decoded
+   on demand, never all parsed into a hash table.  The probe
+   path serves a clean snapshot (empty overlay); with an
+   overlay present the full hash cache is built from the
+   segment instead, reconciling read-your-writes exactly as
+   before.  Phase-25 'X' index segments still load through
+   that full-parse path.  Snapshot save streams frames to
+   the temp file instead of assembling one whole-file string
+   (and framed copies of every segment), segment spans no
+   longer retain every row's bytes, and the per-row MD5
+   prefix is computed once per indexed table, shared by all
+   its indexes.  See docs/DUCK-DB.md phase 28.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -127,11 +146,34 @@ type index_entry =
      index caches can find it) *)
   | Overlay_row of int * cell list
 
+(* Phase 28 sorted ('Y') index segment descriptor: the
+   block directory parsed once on first probe; block
+   payloads are fetched (and MD5-verified) on demand and
+   cached, so repeated probes binary-search in memory.
+   The cache is cleared wholesale past a block cap, which
+   bounds resident index bytes on huge indexes. *)
+type sorted_block = {
+  blk_first : cell;
+  blk_last : cell;
+  blk_offset : int; (* payload-relative *)
+  blk_len : int;
+  blk_md5 : string;
+}
+
+type sorted_index = {
+  si_n : int;
+  si_blocks : sorted_block array;
+  si_block_cache : (int, string) Hashtbl.t;
+}
+
 type key_index = {
   ki_table : string;
   ki_column : string;
   mutable ki_snap : (int * int) option;
   mutable ki_cache : (cell, index_entry) Hashtbl.t option;
+  (* phase 28: parsed 'Y' directory for [ki_snap], if the
+     persisted segment is sorted; dropped with [ki_snap] *)
+  mutable ki_sorted : sorted_index option;
 }
 
 type journal_op =
@@ -370,7 +412,8 @@ let invalidate_indexes db table =
     (fun ki ->
       if ki.ki_table = table then begin
         ki.ki_snap <- None;
-        ki.ki_cache <- None
+        ki.ki_cache <- None;
+        ki.ki_sorted <- None
       end)
     db.indexes
 
@@ -391,7 +434,11 @@ let index_note_insert db t cells =
             match List.nth_opt cells i with
             | Some key -> Hashtbl.add cache key (Live_row cells)
             | None -> ())
-        | _ -> if t.snap = None then ki.ki_snap <- None)
+        | _ ->
+            if t.snap = None then begin
+              ki.ki_snap <- None;
+              ki.ki_sorted <- None
+            end)
     db.indexes
 
 (* ---- foreign keys at the raw row layer (phase 24) ----
@@ -4329,11 +4376,12 @@ let header_payload db =
   put_u32 buf db.schema_version;
   Buffer.contents buf
 
-(* ---- DUCKDB3 segmented snapshot (phase 25) ----
+(* ---- DUCKDB3 segmented snapshot (phase 25, index
+   segments phase 28) ----
 
    Layout: magic "DUCKDB3\n", 'H' header frame (schema
    version, as phase 21), 'G' directory frame, then per-table
-   'T' segment frames, then per-index 'X' index frames; the
+   'T' segment frames, then per-index index frames; the
    journal frames (C/I/D/R/K) append after the snapshot
    region exactly as in DUCKDB2.  Directory payload:
    'G', u64be snapshot_end (offset where journal begins),
@@ -4343,84 +4391,233 @@ let header_payload db =
    index count; per index table, column, u64be frame offset,
    u32be payload length.  Segment payload: 'T', u32be row
    count, per row u32be row length + row bytes (cells as
-   before), rows in insertion order.  Index payload: 'X',
-   table, column, u32be entry count; per entry key cell,
-   u64be absolute row offset, u32be row length, 4-byte MD5
-   prefix of the row bytes; entries in insertion order.
+   before), rows in insertion order.
+
+   Index payload, phase 28 ('Y', sorted): 'Y', table,
+   column, u32be entry count, u32be entries per block,
+   u32be block count, u32be block-directory length, 16-byte
+   MD5 of (header prefix ^ block directory), then the block
+   directory, then the blocks.  Directory entry per block:
+   first key cell, last key cell, u32be payload-relative
+   block offset, u32be block length, 16-byte MD5 of the
+   block bytes.  Block: u32be entry count, that many u32be
+   entry offsets (block-relative), then entries sorted by
+   (key, insertion seq): key cell, u64be absolute row
+   offset, u32be row length, 4-byte MD5 prefix of the row
+   bytes, u32be insertion seq.  A probe verifies the
+   directory MD5 once, then only the MD5 of block(s) it
+   touches; corruption in an untouched block surfaces when
+   that block is first probed (or on full cache build,
+   which verifies the whole frame as before).  Phase-25
+   'X' payloads (entries in insertion order, no blocks)
+   are still read by the full-parse path; new snapshots
+   never write them.
    All offsets are fixed-width, so the directory size is
-   known before the offsets are: serialize builds segment
-   payloads, measures the directory with dummy offsets,
-   then lays out frames and rebuilds it for real. *)
+   known before the offsets are: the plan builds segment
+   and index payloads, measures the directory with dummy
+   offsets, then lays out frames and rebuilds it for real.
+   Phase 28 streams the plan to the temp file frame by
+   frame; no whole-file string is assembled. *)
+
+(* Total order on key cells for sorted index segments:
+   Null < Int < Text; [compare_cell a b = 0] iff [a = b]. *)
+let compare_cell a b =
+  match (a, b) with
+  | Null, Null -> 0
+  | Null, _ -> -1
+  | _, Null -> 1
+  | Int x, Int y -> Int64.compare x y
+  | Int _, Text _ -> -1
+  | Text _, Int _ -> 1
+  | Text x, Text y -> String.compare x y
+
+(* Serialized size of one cell (put_cell shape). *)
+let cell_size = function
+  | Null -> 1
+  | Int _ -> 9
+  | Text s -> 5 + String.length s
+
+let index_block_entries = 512
 
 type seg_build = {
   sb_payload : string;
   sb_rows : int;
-  (* (payload-relative row offset, row bytes, key cells are
-     read back from the row list) in insertion order *)
-  sb_spans : (int * string) list;
+  (* (payload-relative row offset, row length, MD5 prefix
+     of the row bytes -- computed only for indexed tables
+     and shared by every index on the table, phase 28;
+     the row bytes themselves are not retained) in
+     insertion order *)
+  sb_spans : (int * int * string) list;
 }
 
-let build_segments t =
+let build_segments ~need_md5 t =
   let rows = List.rev t.rows in
   let row_bytes row =
-    let buf = Buffer.create 256 in
+    let buf = Buffer.create (max 64 (cells_bytes row)) in
     put_row buf row;
     Buffer.contents buf
   in
-  let flush acc cur_rows cur_bytes cur_len =
-    if cur_rows = [] then acc
+  let flush acc cur_count cur_bytes cur_len =
+    if cur_count = 0 then acc
     else begin
       let buf = Buffer.create (cur_len + 5) in
       Buffer.add_char buf 'T';
-      put_u32 buf (List.length cur_rows);
+      put_u32 buf cur_count;
       let spans = ref [] in
       List.iter
         (fun bytes ->
-          spans := (Buffer.length buf + 4, bytes) :: !spans;
+          spans :=
+            ( Buffer.length buf + 4,
+              String.length bytes,
+              if need_md5 then
+                String.sub (Digest.string bytes) 0 4
+              else "" )
+            :: !spans;
           put_u32 buf (String.length bytes);
           Buffer.add_string buf bytes)
         (List.rev cur_bytes);
       { sb_payload = Buffer.contents buf;
-        sb_rows = List.length cur_rows;
+        sb_rows = cur_count;
         sb_spans = List.rev !spans }
       :: acc
     end
   in
-  let rec go acc cur_rows cur_bytes cur_len = function
-    | [] -> List.rev (flush acc cur_rows cur_bytes cur_len)
+  let rec go acc cur_count cur_bytes cur_len = function
+    | [] -> List.rev (flush acc cur_count cur_bytes cur_len)
     | row :: rest ->
         let bytes = row_bytes row in
         let add = 4 + String.length bytes in
         if
-          cur_rows <> []
-          && (List.length cur_rows >= segment_max_rows
+          cur_count > 0
+          && (cur_count >= segment_max_rows
               || cur_len + add > segment_max_bytes)
         then
-          go (flush acc cur_rows cur_bytes cur_len) [ row ] [ bytes ]
+          go (flush acc cur_count cur_bytes cur_len) 1 [ bytes ]
             (5 + add) rest
         else
-          go acc (row :: cur_rows) (bytes :: cur_bytes) (cur_len + add)
-            rest
+          go acc (cur_count + 1) (bytes :: cur_bytes)
+            (cur_len + add) rest
   in
-  go [] [] [] 5 rows
+  go [] 0 [] 5 rows
 
-(* Serialize the whole db as a DUCKDB3 snapshot.  Forces
-   every table (compaction/migration path); raises [Corrupt]
-   -- defined below, hence the hook-free raise through
-   [failwith] is avoided by returning the error string in
-   the [Error] channel of the caller instead: this function
-   returns [(data, index_segments)] or raises [Failure] with
-   the materialize message, caught in [save_snapshot]. *)
-let serialize_v3 db =
+(* Build one sorted 'Y' index payload.  [spans] is the
+   table's flat (absolute row offset, row length, MD5
+   prefix) array in insertion order, parallel to [rows]. *)
+let build_index_payload ki col rows spans =
+  let n = Array.length rows in
+  let entries =
+    Array.mapi
+      (fun seq row ->
+        let offset, len, md5pre = spans.(seq) in
+        (List.nth row col, seq, offset, len, md5pre))
+      rows
+  in
+  (* primary-key-shaped indexes are usually inserted in
+     key order already; only pay the sort when needed *)
+  let already_sorted = ref true in
+  for i = 1 to n - 1 do
+    let k_prev, _, _, _, _ = entries.(i - 1) in
+    let k, _, _, _, _ = entries.(i) in
+    if compare_cell k_prev k > 0 then already_sorted := false
+  done;
+  if not !already_sorted then
+    Array.sort
+      (fun (ka, sa, _, _, _) (kb, sb, _, _, _) ->
+        let c = compare_cell ka kb in
+        if c <> 0 then c else compare sa sb)
+      entries;
+  let n_blocks =
+    if n = 0 then 0
+    else (n + index_block_entries - 1) / index_block_entries
+  in
+  let blocks =
+    Array.init n_blocks (fun b ->
+        let start = b * index_block_entries in
+        let count = min index_block_entries (n - start) in
+        let entries_buf = Buffer.create (count * 32) in
+        let offsets = Array.make count 0 in
+        for i = 0 to count - 1 do
+          let key, seq, offset, len, md5pre = entries.(start + i) in
+          offsets.(i) <- Buffer.length entries_buf;
+          put_cell entries_buf key;
+          put_u64 entries_buf offset;
+          put_u32 entries_buf len;
+          Buffer.add_string entries_buf md5pre;
+          put_u32 entries_buf seq
+        done;
+        let header_len = 4 + (4 * count) in
+        let buf =
+          Buffer.create (header_len + Buffer.length entries_buf)
+        in
+        put_u32 buf count;
+        Array.iter (fun rel -> put_u32 buf (header_len + rel)) offsets;
+        Buffer.add_buffer buf entries_buf;
+        Buffer.contents buf)
+  in
+  let dir_len =
+    Array.fold_left
+      (fun acc b ->
+        let start = b * index_block_entries in
+        let count = min index_block_entries (n - start) in
+        let first_key, _, _, _, _ = entries.(start) in
+        let last_key, _, _, _, _ = entries.(start + count - 1) in
+        acc + cell_size first_key + cell_size last_key + 24)
+      0
+      (Array.init n_blocks (fun b -> b))
+  in
+  let header = Buffer.create 128 in
+  Buffer.add_char header 'Y';
+  put_str header ki.ki_table;
+  put_str header ki.ki_column;
+  put_u32 header n;
+  put_u32 header index_block_entries;
+  put_u32 header n_blocks;
+  put_u32 header dir_len;
+  let header_prefix = Buffer.contents header in
+  let blocks_start = String.length header_prefix + 16 + dir_len in
+  let dir = Buffer.create dir_len in
+  let block_pos = ref blocks_start in
+  Array.iteri
+    (fun b payload ->
+      let start = b * index_block_entries in
+      let count = min index_block_entries (n - start) in
+      let first_key, _, _, _, _ = entries.(start) in
+      let last_key, _, _, _, _ = entries.(start + count - 1) in
+      put_cell dir first_key;
+      put_cell dir last_key;
+      put_u32 dir !block_pos;
+      put_u32 dir (String.length payload);
+      Buffer.add_string dir (Digest.string payload);
+      block_pos := !block_pos + String.length payload)
+    blocks;
+  let dir_bytes = Buffer.contents dir in
+  assert (String.length dir_bytes = dir_len);
+  let buf = Buffer.create !block_pos in
+  Buffer.add_string buf header_prefix;
+  Buffer.add_string buf (Digest.string (header_prefix ^ dir_bytes));
+  Buffer.add_string buf dir_bytes;
+  Array.iter (Buffer.add_string buf) blocks;
+  Buffer.contents buf
+
+type snapshot_plan = {
+  pl_header_frame : string;
+  pl_dir_frame : string;
+  pl_segment_payloads : string list;
+  pl_index_payloads : string list;
+  pl_len : int;
+  pl_index_segments : (key_index * (int * int)) list;
+}
+
+(* Plan a whole-db DUCKDB3 snapshot.  Forces every table
+   (compaction/migration path); raises [Failure] with the
+   materialize message, caught in [save_snapshot]. *)
+let snapshot_plan db =
   List.iter
     (fun t ->
       match materialize t with
       | Ok () -> ()
       | Error msg -> failwith msg)
     db.tables;
-  let tables =
-    List.map (fun t -> (t, build_segments t)) db.tables
-  in
   (* declared indexes whose table/column still exist *)
   let indexes =
     List.filter_map
@@ -4432,6 +4629,21 @@ let serialize_v3 db =
             | None -> None)
         | None -> None)
       db.indexes
+  in
+  let indexed_tables =
+    List.fold_left
+      (fun acc (_, t, _) ->
+        if List.exists (fun u -> u == t) acc then acc else t :: acc)
+      [] indexes
+  in
+  let tables =
+    List.map
+      (fun t ->
+        ( t,
+          build_segments
+            ~need_md5:(List.exists (fun u -> u == t) indexed_tables)
+            t ))
+      db.tables
   in
   let directory_payload snapshot_end seg_offsets index_offsets =
     let buf = Buffer.create 1024 in
@@ -4486,7 +4698,37 @@ let serialize_v3 db =
           segs)
       tables
   in
-  (* index payloads need absolute row offsets *)
+  (* index payloads need absolute row offsets; rows/spans
+     arrays are built once per indexed table and shared by
+     its indexes *)
+  let table_arrays =
+    List.map
+      (fun (t, segs) ->
+        if List.exists (fun u -> u == t) indexed_tables then
+          let table_idx =
+            let rec find i = function
+              | [] -> raise Not_found
+              | (tt, _) :: _ when tt == t -> i
+              | _ :: rest -> find (i + 1) rest
+            in
+            find 0 tables
+          in
+          let offsets = List.nth seg_offsets table_idx in
+          let spans =
+            Array.of_list
+              (List.concat
+                 (List.map2
+                    (fun seg offset ->
+                      List.map
+                        (fun (rel, len, md5pre) ->
+                          (offset + 4 + rel, len, md5pre))
+                        seg.sb_spans)
+                    segs offsets))
+          in
+          Some (Array.of_list (List.rev t.rows), spans)
+        else None)
+      tables
+  in
   let index_payloads =
     List.map
       (fun (ki, t, col) ->
@@ -4498,32 +4740,9 @@ let serialize_v3 db =
           in
           find 0 tables
         in
-        let segs = snd (List.nth tables table_idx) in
-        let offsets = List.nth seg_offsets table_idx in
-        let rows = List.rev t.rows in
-        let spans =
-          List.concat
-            (List.map2
-               (fun seg offset ->
-                 List.map
-                   (fun (rel, bytes) -> (offset + 4 + rel, bytes))
-                   seg.sb_spans)
-               segs offsets)
-        in
-        let buf = Buffer.create 4096 in
-        Buffer.add_char buf 'X';
-        put_str buf ki.ki_table;
-        put_str buf ki.ki_column;
-        put_u32 buf (List.length rows);
-        List.iter2
-          (fun row (offset, bytes) ->
-            put_cell buf (List.nth row col);
-            put_u64 buf offset;
-            put_u32 buf (String.length bytes);
-            Buffer.add_string buf
-              (String.sub (Digest.string bytes) 0 4))
-          rows spans;
-        Buffer.contents buf)
+        match List.nth table_arrays table_idx with
+        | Some (rows, spans) -> build_index_payload ki col rows spans
+        | None -> raise Not_found)
       indexes
   in
   let index_offsets =
@@ -4539,24 +4758,19 @@ let serialize_v3 db =
     directory_payload snapshot_end seg_offsets index_offsets
   in
   assert (String.length dir_payload = dir_len);
-  let buf = Buffer.create snapshot_end in
-  Buffer.add_string buf magic_v3;
-  Buffer.add_string buf header_frame;
-  Buffer.add_string buf (frame dir_payload);
-  List.iter
-    (fun (_, segs) ->
-      List.iter
-        (fun seg -> Buffer.add_string buf (frame seg.sb_payload))
-        segs)
-    tables;
-  List.iter
-    (fun payload -> Buffer.add_string buf (frame payload))
-    index_payloads;
-  let data = Buffer.contents buf in
-  assert (String.length data = snapshot_end);
-  ( data,
-    List.map2 (fun (ki, _, _) offset -> (ki, offset)) indexes
-      index_offsets )
+  { pl_header_frame = header_frame;
+    pl_dir_frame = frame dir_payload;
+    pl_segment_payloads =
+      List.concat
+        (List.map
+           (fun (_, segs) -> List.map (fun seg -> seg.sb_payload) segs)
+           tables);
+    pl_index_payloads = index_payloads;
+    pl_len = snapshot_end;
+    pl_index_segments =
+      List.map2 (fun (ki, _, _) offset -> (ki, offset)) indexes
+        index_offsets }
+
 
 let op_payload = function
   | JCreate (name, columns) ->
@@ -4794,7 +5008,7 @@ let apply_op db payload =
          db.indexes <-
            db.indexes
            @ [ { ki_table = name; ki_column = column;
-                 ki_snap = None; ki_cache = None } ]
+                 ki_snap = None; ki_cache = None; ki_sorted = None } ]
    | 'I' ->
        let t = table (get_str cur) in
        let row = row_of t in
@@ -5136,7 +5350,7 @@ let deserialize_v3 fd path file_size =
          | Some t when column_index t.columns ki_column <> None -> ()
          | _ -> raise (Corrupt "index on unknown table/column"));
         { ki_table; ki_column; ki_snap = Some (offset, len);
-          ki_cache = None });
+          ki_cache = None; ki_sorted = None });
   if cur.pos <> String.length directory then
     raise (Corrupt "trailing bytes in directory");
   (* set before journal replay: phase-27 keyed replay builds
@@ -5184,7 +5398,7 @@ let create_index db table column =
         db.indexes <-
           db.indexes
           @ [ { ki_table = table; ki_column = column;
-                ki_snap = None; ki_cache = None } ];
+                ki_snap = None; ki_cache = None; ki_sorted = None } ];
         journal db (JCreateIndex (table, column)) 64;
         Ok ()
       end
@@ -5204,6 +5418,235 @@ let base_fd db path =
       let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
       db.snap_fd <- Some (path, fd);
       fd
+
+(* ---- phase 28 sorted ('Y') index segment probe ----
+
+   First probe reads only the header + block directory
+   (MD5-verified) and caches the descriptor; each probe
+   then binary-searches the directory for block(s) whose
+   [first, last] key range can hold the key, fetches and
+   MD5-verifies those blocks (cached), and binary-searches
+   the block's entry offset table, decoding only matching
+   entries.  Nothing is parsed for keys that are not
+   asked about. *)
+
+(* Parse header + block directory from [data] (either the
+   whole payload or exactly its header+directory prefix);
+   [total_len] is the full payload length for bounds. *)
+let parse_sorted_header data ki total_len =
+  if data = "" || data.[0] <> 'Y' then
+    raise (Corrupt "bad index record type");
+  let cur = { data; pos = 1 } in
+  if get_str cur <> ki.ki_table || get_str cur <> ki.ki_column then
+    raise (Corrupt "index segment mismatch");
+  let n = get_u32 cur in
+  if n > max_rows then raise (Corrupt "index over row bound");
+  let block_entries = get_u32 cur in
+  if block_entries < 1 || block_entries > max_rows then
+    raise (Corrupt "index block size out of range");
+  let n_blocks = get_u32 cur in
+  let expected_blocks =
+    if n = 0 then 0 else (n + block_entries - 1) / block_entries
+  in
+  if n_blocks <> expected_blocks then
+    raise (Corrupt "index block count mismatch");
+  let dir_len = get_u32 cur in
+  let header_prefix_len = cur.pos in
+  let blocks_start = header_prefix_len + 16 + dir_len in
+  if blocks_start > total_len || blocks_start > String.length data
+  then raise (Corrupt "index directory out of range");
+  need cur (16 + dir_len);
+  let dir_md5 = String.sub data header_prefix_len 16 in
+  let dir_bytes =
+    String.sub data (header_prefix_len + 16) dir_len
+  in
+  if
+    Digest.string
+      (String.sub data 0 header_prefix_len ^ dir_bytes)
+    <> dir_md5
+  then raise (Corrupt "index directory checksum mismatch");
+  cur.pos <- header_prefix_len + 16;
+  let prev_last = ref None in
+  let blocks =
+    Array.init n_blocks (fun _ ->
+        let blk_first = get_cell cur in
+        let blk_last = get_cell cur in
+        let blk_offset = get_u32 cur in
+        let blk_len = get_u32 cur in
+        need cur 16;
+        let blk_md5 = String.sub data cur.pos 16 in
+        cur.pos <- cur.pos + 16;
+        if compare_cell blk_first blk_last > 0 then
+          raise (Corrupt "index block key range inverted");
+        (match !prev_last with
+         | Some prev when compare_cell prev blk_first > 0 ->
+             raise (Corrupt "index blocks out of order")
+         | _ -> ());
+        prev_last := Some blk_last;
+        if
+          blk_offset < blocks_start || blk_len < 4
+          || blk_offset + blk_len > total_len
+        then raise (Corrupt "index block out of range");
+        { blk_first; blk_last; blk_offset; blk_len; blk_md5 })
+  in
+  if cur.pos <> blocks_start then
+    raise (Corrupt "index directory length mismatch");
+  ( { si_n = n; si_blocks = blocks;
+      si_block_cache = Hashtbl.create 64 },
+    blocks_start )
+
+(* Descriptor for the persisted segment, or [None] when it
+   is a phase-25 'X' segment (full-parse path) or unknown
+   (the full-parse path raises the honest error). *)
+let sorted_descriptor db ki path offset len =
+  match ki.ki_sorted with
+  | Some si -> Some si
+  | None ->
+      let fd = base_fd db path in
+      let chunk_len = min len 8192 in
+      let chunk = read_exact_at fd (offset + 4) chunk_len in
+      if chunk = "" || chunk.[0] <> 'Y' then None
+      else begin
+        (* measure header+directory, then read exactly that *)
+        let cur = { data = chunk; pos = 1 } in
+        ignore (get_str cur);
+        ignore (get_str cur);
+        ignore (get_u32 cur);
+        ignore (get_u32 cur);
+        ignore (get_u32 cur);
+        let dir_len = get_u32 cur in
+        let needed = cur.pos + 16 + dir_len in
+        if needed > len then
+          raise (Corrupt "index directory out of range");
+        let data =
+          if needed <= chunk_len then String.sub chunk 0 needed
+          else read_exact_at fd (offset + 4) needed
+        in
+        let si, _ = parse_sorted_header data ki len in
+        ki.ki_sorted <- Some si;
+        Some si
+      end
+
+let sorted_block_bytes db path frame_offset si bi =
+  match Hashtbl.find_opt si.si_block_cache bi with
+  | Some bytes -> bytes
+  | None ->
+      let blk = si.si_blocks.(bi) in
+      let fd = base_fd db path in
+      let bytes =
+        read_exact_at fd (frame_offset + 4 + blk.blk_offset)
+          blk.blk_len
+      in
+      if Digest.string bytes <> blk.blk_md5 then
+        raise (Corrupt "index block checksum mismatch");
+      (* bound resident index bytes: clear wholesale *)
+      if Hashtbl.length si.si_block_cache >= 256 then
+        Hashtbl.clear si.si_block_cache;
+      Hashtbl.replace si.si_block_cache bi bytes;
+      bytes
+
+(* Compare the key cell encoded at [pos] in [data] with
+   [key] without allocating its text; returns the
+   comparison and the position just past the cell. *)
+let compare_key_at data pos key =
+  if pos < 0 || pos >= String.length data then
+    raise (Corrupt "index entry out of range");
+  let tag = data.[pos] in
+  let entry_rank =
+    match tag with
+    | '\000' -> 0
+    | '\001' -> 1
+    | '\002' -> 2
+    | _ -> raise (Corrupt "bad cell tag")
+  in
+  let key_rank = match key with Null -> 0 | Int _ -> 1 | Text _ -> 2 in
+  let cur = { data; pos } in
+  skip_cell cur;
+  let after = cur.pos in
+  if entry_rank <> key_rank then (compare entry_rank key_rank, after)
+  else
+    match key with
+    | Null -> (0, after)
+    | Int wanted ->
+        let v = ref 0L in
+        for i = 0 to 7 do
+          v :=
+            Int64.logor (Int64.shift_left !v 8)
+              (Int64.of_int (Char.code data.[pos + 1 + i]))
+        done;
+        (Int64.compare !v wanted, after)
+    | Text wanted ->
+        let n = u32_of_string data (pos + 1) in
+        let start = pos + 5 in
+        let m = String.length wanted in
+        let rec go i =
+          if i >= n || i >= m then compare n m
+          else
+            let c = compare data.[start + i] wanted.[i] in
+            if c <> 0 then c else go (i + 1)
+        in
+        (go 0, after)
+
+(* Entries for [key] from a sorted segment, insertion
+   order (duplicates carry ascending seq, including across
+   block boundaries).  Raises [Corrupt] / [Unix_error]. *)
+let sorted_probe db path frame_offset si key =
+  let blocks = si.si_blocks in
+  let n_blocks = Array.length blocks in
+  (* first block whose last key >= [key] *)
+  let lo = ref 0 and hi = ref n_blocks in
+  while !lo < !hi do
+    let mid = (!lo + !hi) / 2 in
+    if compare_cell blocks.(mid).blk_last key < 0 then
+      lo := mid + 1
+    else hi := mid
+  done;
+  let found = ref [] in
+  let bi = ref !lo in
+  while
+    !bi < n_blocks
+    && compare_cell blocks.(!bi).blk_first key <= 0
+  do
+    let bytes = sorted_block_bytes db path frame_offset si !bi in
+    if String.length bytes < 4 then
+      raise (Corrupt "index block truncated");
+    let count = u32_of_string bytes 0 in
+    if count < 1 || 4 + (4 * count) > String.length bytes then
+      raise (Corrupt "index block entry count out of range");
+    let entry_pos i = u32_of_string bytes (4 + (4 * i)) in
+    (* leftmost entry with key >= [key] *)
+    let lo = ref 0 and hi = ref count in
+    while !lo < !hi do
+      let mid = (!lo + !hi) / 2 in
+      let cmp, _ = compare_key_at bytes (entry_pos mid) key in
+      if cmp < 0 then lo := mid + 1 else hi := mid
+    done;
+    let i = ref !lo in
+    let more = ref true in
+    while !more && !i < count do
+      let pos = entry_pos !i in
+      let cmp, after = compare_key_at bytes pos key in
+      if cmp <> 0 then more := false
+      else begin
+        let cur = { data = bytes; pos = after } in
+        let row_offset = get_u64 cur in
+        let row_len = get_u32 cur in
+        need cur 8;
+        let md5pre = String.sub bytes cur.pos 4 in
+        cur.pos <- cur.pos + 4;
+        let seq = get_u32 cur in
+        if row_len < 1 || row_len > max_record_bytes then
+          raise (Corrupt "index row length out of range");
+        if seq >= si.si_n then
+          raise (Corrupt "index entry seq out of range");
+        found := Snap_row (row_offset, row_len, md5pre) :: !found;
+        incr i
+      end
+    done;
+    incr bi
+  done;
+  List.rev !found
+
 
 (* Build (or return) the in-memory key -> entries map.
    Sources, cheapest first: the persisted index segment
@@ -5240,29 +5683,103 @@ let index_cache db ki t col =
          | Some (offset, len), Some path when not t.snap_stale ->
              let fd = base_fd db path in
              let payload = read_frame_at fd offset len in
-             if payload = "" || payload.[0] <> 'X' then
+             if payload = "" then
                raise (Corrupt "bad index record type");
-             let cur = { data = payload; pos = 1 } in
-             if get_str cur <> ki.ki_table
-                || get_str cur <> ki.ki_column
-             then raise (Corrupt "index segment mismatch");
-             let n = get_u32 cur in
-             if n > max_rows then
-               raise (Corrupt "index over row bound");
-             for _ = 1 to n do
-               let key = get_cell cur in
-               let row_offset = get_u64 cur in
-               let row_len = get_u32 cur in
-               need cur 4;
-               let md5pre = String.sub cur.data cur.pos 4 in
-               cur.pos <- cur.pos + 4;
-               if row_len < 1 || row_len > max_record_bytes then
-                 raise (Corrupt "index row length out of range");
-               add_snap key row_offset
-                 (Snap_row (row_offset, row_len, md5pre))
-             done;
-             if cur.pos <> String.length payload then
-               raise (Corrupt "trailing bytes in index segment")
+             if payload.[0] = 'Y' then begin
+               (* phase 28 sorted segment, full parse (overlay
+                  reconciliation): entries arrive in (key,
+                  seq) order, so per-key insertion order is
+                  preserved by the same add/reverse rule *)
+               let si, _ =
+                 parse_sorted_header payload ki
+                   (String.length payload)
+               in
+               ki.ki_sorted <- Some si;
+               let total = ref 0 in
+               Array.iter
+                 (fun blk ->
+                   let cur =
+                     { data = payload; pos = blk.blk_offset }
+                   in
+                   let count = get_u32 cur in
+                   if
+                     count < 1
+                     || blk.blk_offset + 4 + (4 * count)
+                        > blk.blk_offset + blk.blk_len
+                   then
+                     raise
+                       (Corrupt
+                          "index block entry count out of range");
+                   let offsets =
+                     Array.init count (fun _ -> get_u32 cur)
+                   in
+                   Array.iter
+                     (fun rel ->
+                       if
+                         rel < 4 + (4 * count)
+                         || rel >= blk.blk_len
+                       then
+                         raise
+                           (Corrupt "index entry out of range");
+                       cur.pos <- blk.blk_offset + rel;
+                       let key = get_cell cur in
+                       let row_offset = get_u64 cur in
+                       let row_len = get_u32 cur in
+                       need cur 8;
+                       let md5pre =
+                         String.sub payload cur.pos 4
+                       in
+                       cur.pos <- cur.pos + 4;
+                       let seq = get_u32 cur in
+                       if
+                         row_len < 1
+                         || row_len > max_record_bytes
+                       then
+                         raise
+                           (Corrupt
+                              "index row length out of range");
+                       if seq >= si.si_n then
+                         raise
+                           (Corrupt
+                              "index entry seq out of range");
+                       if
+                         cur.pos
+                         > blk.blk_offset + blk.blk_len
+                       then
+                         raise
+                           (Corrupt "index entry out of range");
+                       incr total;
+                       add_snap key row_offset
+                         (Snap_row (row_offset, row_len, md5pre)))
+                     offsets)
+                 si.si_blocks;
+               if !total <> si.si_n then
+                 raise (Corrupt "index entry count mismatch")
+             end
+             else if payload.[0] = 'X' then begin
+               let cur = { data = payload; pos = 1 } in
+               if get_str cur <> ki.ki_table
+                  || get_str cur <> ki.ki_column
+               then raise (Corrupt "index segment mismatch");
+               let n = get_u32 cur in
+               if n > max_rows then
+                 raise (Corrupt "index over row bound");
+               for _ = 1 to n do
+                 let key = get_cell cur in
+                 let row_offset = get_u64 cur in
+                 let row_len = get_u32 cur in
+                 need cur 4;
+                 let md5pre = String.sub cur.data cur.pos 4 in
+                 cur.pos <- cur.pos + 4;
+                 if row_len < 1 || row_len > max_record_bytes then
+                   raise (Corrupt "index row length out of range");
+                 add_snap key row_offset
+                   (Snap_row (row_offset, row_len, md5pre))
+               done;
+               if cur.pos <> String.length payload then
+                 raise (Corrupt "trailing bytes in index segment")
+             end
+             else raise (Corrupt "bad index record type")
          | _ -> (
              match t.snap with
              | Some st ->
@@ -5326,6 +5843,38 @@ let index_cache db ki t col =
       | Unix.Unix_error (e, _, _) ->
           Error ("load: " ^ Unix.error_message e))
 
+(* Entries for one [key], insertion order.  Phase 28: a
+   clean snapshot (no overlay, segment not stale) with a
+   sorted 'Y' segment answers by directory + block binary
+   search, decoding only matching entries -- the cold
+   single-row lookup/update path never parses the whole
+   index.  Anything else (overlay read-your-writes, stale
+   segment, phase-25 'X' segment, live table) goes through
+   the full hash cache exactly as before; once that cache
+   exists it is maintained entry by entry and wins. *)
+let index_entries_for_key db ki t col key =
+  match ki.ki_cache with
+  | Some cache -> Ok (List.rev (Hashtbl.find_all cache key))
+  | None -> (
+      let from_cache () =
+        Result.map
+          (fun cache -> List.rev (Hashtbl.find_all cache key))
+          (index_cache db ki t col)
+      in
+      match (ki.ki_snap, db.base_path) with
+      | Some (offset, len), Some path
+        when (not t.snap_stale) && not (overlay_nonempty t) -> (
+          try
+            match sorted_descriptor db ki path offset len with
+            | Some si -> Ok (sorted_probe db path offset si key)
+            | None -> from_cache ()
+          with
+          | Corrupt msg -> Error ("corrupt db file: " ^ msg)
+          | Unix.Unix_error (e, _, _) ->
+              Error ("load: " ^ Unix.error_message e))
+      | _ -> from_cache ())
+
+
 (* Fetch the row behind one index entry, verifying snapshot
    rows against the index MD5 prefix and the key cell.
    Raises [Corrupt] / [Unix_error]; callers convert. *)
@@ -5373,10 +5922,9 @@ let lookup_by db table column key =
                      List.nth_opt row col = Some key))
                 (select_all db table)
           | Some ki ->
-              Result.bind (index_cache db ki t col) (fun cache ->
-                  let entries =
-                    List.rev (Hashtbl.find_all cache key)
-                  in
+              Result.bind
+                (index_entries_for_key db ki t col key)
+                (fun entries ->
                   try
                     Ok (List.map (entry_row db t col key) entries)
                   with
@@ -5451,12 +5999,17 @@ let keyed_prepare db table key_column ~validate_fk entries =
               if duplicate then
                 Error ("duplicate key in keyed batch on " ^ table)
               else
-                Result.bind (index_cache db ki t col) (fun cache ->
-                    try
-                      let prepared =
-                        List.map
-                          (fun (key, f) ->
-                            let found = Hashtbl.find_all cache key in
+                try
+                  let prepared =
+                    List.map
+                      (fun (key, f) ->
+                        let found =
+                          match
+                            index_entries_for_key db ki t col key
+                          with
+                          | Ok entries -> entries
+                          | Error msg -> raise (Failure msg)
+                        in
                             let entry =
                               match found with
                               | [ entry ] -> entry
@@ -5530,7 +6083,7 @@ let keyed_prepare db table key_column ~validate_fk entries =
                     | Failure msg -> Error msg
                     | Corrupt msg -> Error ("corrupt db file: " ^ msg)
                     | Unix.Unix_error (e, _, _) ->
-                        Error ("load: " ^ Unix.error_message e))))
+                        Error ("load: " ^ Unix.error_message e)))
 
 (* Maintain every present index cache of [t] for prepared
    changes: drop the entry carrying each identity under its
@@ -5782,14 +6335,29 @@ let write_atomic path data =
 let save_snapshot db path =
   let tmp = path ^ ".tmp" in
   try
-    let data, index_segments = serialize_v3 db in
+    let plan = snapshot_plan db in
+    let index_segments = plan.pl_index_segments in
     let fd =
       Unix.openfile tmp [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ] 0o600
     in
     Fun.protect
       ~finally:(fun () -> Unix.close fd)
       (fun () ->
-        write_all fd data;
+        (* phase 28: stream frames; segment/index payloads
+           are written in place, never copied into framed or
+           whole-file strings *)
+        let write_frame payload =
+          let len_buf = Buffer.create 4 in
+          put_u32 len_buf (String.length payload);
+          write_all fd (Buffer.contents len_buf);
+          write_all fd payload;
+          write_all fd (Digest.string payload)
+        in
+        write_all fd magic_v3;
+        write_all fd plan.pl_header_frame;
+        write_all fd plan.pl_dir_frame;
+        List.iter write_frame plan.pl_segment_payloads;
+        List.iter write_frame plan.pl_index_payloads;
         Unix.fsync fd);
     Unix.rename tmp path;
     (try Unix.chmod path 0o600 with Unix.Unix_error _ -> ());
@@ -5797,8 +6365,8 @@ let save_snapshot db path =
     (* the new snapshot segments describe every table again *)
     List.iter (fun t -> t.snap_stale <- false) db.tables;
     db.base_path <- Some path;
-    db.base_len <- String.length data;
-    db.snapshot_len <- String.length data;
+    db.base_len <- plan.pl_len;
+    db.snapshot_len <- plan.pl_len;
     db.base_torn <- false;
     db.base_format <- 3;
     (* index caches may hold row offsets into the replaced
@@ -5806,6 +6374,7 @@ let save_snapshot db path =
     List.iter
       (fun ki ->
         ki.ki_cache <- None;
+        ki.ki_sorted <- None;
         ki.ki_snap <-
           (match
              List.find_opt (fun (k, _) -> k == ki) index_segments

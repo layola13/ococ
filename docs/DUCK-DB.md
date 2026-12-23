@@ -1837,3 +1837,91 @@ phase25 单行冷更新总耗时约 0.73s（物化整表），本
   save 索引构建成本、旧 D/R 帧 replay 物化、领域层
   调用点尚未改走键控 API（现多经 select_all 物化，
   键控冷路径已备、接线未做）。
+
+## 第二十八阶段（2026-12-23，排序索引段二分恢复 + 装载 save 优化）
+
+### 排序索引段 'Y' 与按需 probe
+
+- 新快照的声明索引段由 phase25 'X'（插入序条目）改写为
+  'Y' 排序段：条目按 (key, 插入 seq) 排序，512 条一块；
+  段头后是块目录（每块首/末 key、块偏移/长度、块 MD5），
+  目录本身带 MD5（段头前缀+目录）；块内先放条目偏移表，
+  条目为 key 格 + 行偏移/长度/行 MD5 前缀 + seq。key 全序
+  Null < Int < Text，与格相等一致；重复 key 跨块时按 seq
+  保持插入序。
+- 冷 lookup/keyed 更新走 probe 路径：首次只读段头+块目录
+  并验目录 MD5，之后按目录二分定位可能含 key 的块、只读
+  并验该块 MD5、块内偏移表二分、只解码命中条目；触过的
+  块缓存（上限 256 块，满则整清，界定常驻索引字节）。
+  不再把整条索引解析进哈希表。未触块的损坏在首次触该块
+  时暴露（与 phase25 段损坏首次触暴露同口径、粒度更细）；
+  命中行仍验行 MD5 前缀与 key 格本身。
+- probe 只服务干净快照（overlay 为空、索引段未过期）。
+  overlay 非空（冷更新/冷插入后读己写、journal replay 后）、
+  段过期、活表、phase25 'X' 段一律走原全量哈希缓存路径，
+  overlay 对账语义不变；缓存一旦建成仍逐条维护并优先。
+  'X' 段文件照常可读、可键控更新、可 append journal，
+  下一次快照重写自动转 'Y'（phase28 测试内嵌 phase27
+  代码生成的 'X' fixture 验证）。旧代码读 'Y' 段会诚实
+  报 bad index record type，不静默误读。
+- 代价：条目多 seq 4B + 块偏移表 4B/条，defgraph large
+  文件 115,815,591 -> 117,651,641 B（+1.6%，仍比 sqlite
+  138,194,944 B 小 15%）。
+
+### 装载 save 索引构建与流式写
+
+- 快照 save 改流式：先建 plan（段 payload + 索引 payload
+  + 目录），再逐帧写临时文件（长度+payload+MD5 分开写），
+  不再拼整文件字符串、不再为每段造 framed 拷贝。
+- 段 span 不再保留每行字节（原 spans 与段 payload、整文件
+  串三份并存，是 large save 峰值内存与 GC 主项），只留
+  (偏移, 长度, MD5 前缀)；行 MD5 前缀每张被索引表只算
+  一次、多索引共享（defs 双索引原算两遍），无索引表不算。
+- build_segments 以计数器代 List.length（原每行 O(段行数)），
+  行 buffer 按格字节数预估容量；索引构建以数组+已排序
+  检查（主键形插入序免排序）代链表 concat/iter2。
+- defgraph large 装载 save 6.922s -> 2.761s（同机两遍
+  2.817/2.761），insert+save 0.511+2.761=3.272s vs sqlite
+  1.475+1.179=2.654s；剩余主项是 98MB section 行 MD5 前缀
+  + 段帧 MD5 + 117MB 写盘 fsync，完整性口径未降。
+
+### defgraph large 复测（详见 REPORT.md phase28 节）
+
+- 单行冷更新更新段 0.0266s -> 0.0046s（索引全解析主项
+  消除，剩余为目录+单块读与命中行取回），总 0.0584 ->
+  0.0400s vs sqlite 同轮 0.1641s；save fsync 0.031s 已是
+  duck 总耗时主项。
+- key 查 1000：hash 抽样段 0.0179 -> 0.0099s，key 查段
+  0.0740 -> 0.0391s vs sqlite 0.019s（sqlite 只算
+  length(data)、duck 取回全行，口径差异同 phase25）；
+  剩余为 2000 次随机取行 IO。校验和两侧一致，
+  lazy_after_key=true。
+- 批量 100 冷更新本轮两侧同条件变慢（随机取行 IO/内存
+  条件），duck 总 0.471s vs sqlite 0.807s（中位），不与
+  phase27 跨轮比绝对值。
+
+### 测试与读数
+
+- lib + bin/main.exe 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase28 45/45 ok：多块排序 probe
+  （text/int/NULL/负数/首末/缺失/跨块重复插入序/空索引）
+  不物化、逆序插入 save 排序、probe 键控单行/批量/删除、
+  overlay 读己写与重键、冷插入、journal replay、快照
+  重写、保存进程内 lookup、'X' fixture 兼容与转 'Y'、
+  索引块/目录/段行三处损坏注入（未触块仍可答）。
+- duck 测试合计 1232 ok/0 fail（基线 1187 + 本阶段 45）：
+  独立 15 个 536 + phase19 40 + phase20 41 + phase21 31 +
+  phase22 56 + phase23 239 + phase24 126 + phase25 48 +
+  phase26 32 + phase27 38 + phase28 45。
+- 显式 sqlite 子集 10/10（OPENCODE_KV_BACKEND=sqlite
+  逐个跑 rc=0）。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读（lion 合并门槛）与真实语料 FTS 同序，未验；
+- sqlite3 CLI 子进程：同 phase27 门槛（放弃显式 sqlite
+  后端+存量/v1 导入，或原生只读读者+写路径替代）；
+- 冷启动剩余项：批帧 replay 随帧数累积、旧 D/R 帧 replay
+  物化、领域层调用点尚未改走键控 API、overlay 非空时
+  lookup 仍全量建哈希缓存（probe 只服务干净快照）、
+  装载 save 剩余 MD5+fsync 成本。
