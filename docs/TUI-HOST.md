@@ -531,3 +531,29 @@ open_new_worktree/move payloads), dispatch subcommand
 bodies (mini Kit untouched), pty orig-vs-assembled real
 run once an assembled binary exists. pty_smoke gained
 --script envhooks.
+
+Workspace hooks bodies landed meanwhile (lib/cli.ml
+workspace_wiring_for_session, move_session_to,
+on_workspace_delete/refresh, on_open_new_worktree,
+on_workspace_move): checkout pick (wired project-row
+worktree, else git top / session dir / cwd; unwired
+skips git discover), wiring mask (upsert+make_sqlite
+vs make, seed_root only when checkout is a directory,
+resolve_project session-id only), delete payload
+(force=false, result ignored), refresh ignore,
+open_new_worktree (checkout from wired row only,
+"Unable to determine project" verbatim, create payload
+from/branch-none/directory-none/name, fresh session
+workspaceID none + put/persist/current), move selection
+(Directory passthrough; New create from project
+worktree, name trimmed blank->none, error verbatim),
+move vs navigate branch (Move mode or workspace_recovery),
+move_session_to (HOME fallback, destination errors
+verbatim, inactive/source-unavailable apply+persist vs
+active inbox admit kind=move delivery=steer, same-dir
+children follow store-refetch else listed), navigate
+fresh session at destination project/workspace/subpath.
+Remaining: dispatch subcommand bodies (mini Kit
+untouched), pty orig-vs-assembled real run once an
+assembled binary exists. pty_smoke gained --script
+workspace.

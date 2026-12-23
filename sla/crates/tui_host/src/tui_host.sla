@@ -9119,3 +9119,149 @@ fn th_final_mask(same_session: bool) -> i64 {
     if same_session == false { mask = mask + 2; };
     return mask;
 }
+
+// workspace hooks bodies (lib/cli.ml
+// workspace_wiring_for_session + on_workspace_*):
+// checkout pick: wired+project row worktree wins;
+// wired miss + session dir exists: git top else dir;
+// wired miss + no dir: cwd. unwired: dir if exists
+// else cwd (no git discover).
+fn th_ws_checkout(wired: bool, project_found: bool,
+                  project_worktree: Str, dir_is_dir: bool,
+                  git_found: bool, git_top: Str,
+                  session_dir: Str, cwd: Str) -> Str {
+    if wired && project_found { return project_worktree; };
+    if dir_is_dir == false { return cwd; };
+    if wired && git_found { return git_top; };
+    return session_dir;
+}
+
+// wiring build: wired -> upsert_project 1 +
+// make_sqlite 2; unwired -> make 4. seed_root 8 only
+// when checkout exists as directory. resolve_project
+// answers Some only for the session project id.
+fn th_ws_wiring_mask(wired: bool, checkout_is_dir: bool) -> i64 {
+    let mask: i64 = 4;
+    if wired { mask = mask + 1 + 2 - 4; };
+    if checkout_is_dir { mask = mask + 8; };
+    return mask;
+}
+
+fn th_ws_resolve_project(id_eq: bool) -> bool { return id_eq; }
+
+// on_workspace_delete: remove payload project_id =
+// current session project, force=false; result ignored.
+fn th_ws_delete_payload(project_id: Str, directory: Str) -> Str {
+    return th_cat(th_s("remove|"),
+           th_cat(project_id,
+           th_cat(th_s("|"),
+           th_cat(directory, th_s("|force=false|ignore")))));
+}
+
+// on_workspace_refresh: refresh service, result ignored.
+fn th_ws_refresh() -> Str { return th_s("refresh|ignore"); }
+
+// on_open_new_worktree: checkout from wired project row
+// only (unwired/miss -> verbatim error); create payload
+// from=checkout branch/directory none name as given;
+// Ok: fresh session at created dir workspaceID none,
+// store put, persist, current := fresh.
+fn th_ws_open_new(checkout_found: bool, project_id: Str,
+                  checkout: Str, name: Str,
+                  create_ok: bool, created_dir: Str,
+                  create_error: Str) -> Str {
+    if checkout_found == false {
+        return th_s("error|Unable to determine project");
+    };
+    if create_ok == false {
+        return th_cat(th_s("error|"), create_error);
+    };
+    return th_cat(th_s("create|"), th_cat(project_id,
+           th_cat(th_s("|from="), th_cat(checkout,
+           th_cat(th_s("|branch=none|directory=none|name="),
+           th_cat(name,
+           th_cat(th_s("|fresh="), th_cat(created_dir,
+                  th_s("|workspace=none|put|persist|current")))))))));
+}
+
+// on_workspace_move selection: Directory passes through;
+// New creates from project worktree, name trimmed,
+// blank -> none; create error verbatim.
+fn th_ws_move_select(is_new: bool, directory: Str,
+                      project_id: Str, worktree: Str,
+                      name: Str, create_ok: bool,
+                      created_dir: Str,
+                      create_error: Str) -> Str {
+    if is_new == false {
+        return th_cat(th_s("ok|"), directory);
+    };
+    if create_ok == false {
+        return th_cat(th_s("error|"), create_error);
+    };
+    let trimmed: Str = th_trim_ws(name);
+    let shown: Str = trimmed;
+    if trimmed.len == 0 { shown = th_s("none"); };
+    return th_cat(th_s("create|"), th_cat(project_id,
+           th_cat(th_s("|from="), th_cat(worktree,
+           th_cat(th_s("|branch=none|directory=none|name="),
+           th_cat(shown,
+           th_cat(th_s("|ok="), created_dir)))))));
+}
+
+// move branch: mode Move or workspace_recovery ->
+// move_session_to; ordinary Enter navigates home.
+fn th_ws_move_branch(mode_move: bool, recovery: bool) -> Str {
+    if mode_move || recovery { return th_s("move"); };
+    return th_s("navigate");
+}
+
+// move_session_to resolve errors verbatim; home falls
+// back to session directory when HOME unset.
+fn th_ws_home(has_home: bool, home: Str,
+              session_dir: Str) -> Str {
+    if has_home { return home; };
+    return session_dir;
+}
+
+fn th_ws_dest_error(kind: i64, directory: Str) -> Str {
+    if kind == 1 {
+        return th_cat(th_s("Directory does not exist: "),
+                      directory);
+    };
+    if kind == 2 {
+        return th_cat(th_s("Not a directory: "), directory);
+    };
+    return th_s("ok");
+}
+
+// move_one: source unavailable or inactive applies now
+// (apply_move + project/location/subpath + persist);
+// active admits inbox handoff kind=move delivery=steer
+// admitted_after=count. Same-directory children follow
+// recursively, child re-fetched from store else listed.
+fn th_ws_move_one(source_unavailable: bool,
+                  active: bool) -> Str {
+    if source_unavailable || active == false {
+        return th_s("apply|project|location|subpath|persist");
+    };
+    return th_s("admit|kind=move|delivery=steer|after=count");
+}
+
+fn th_ws_child_follow(child_dir_eq: bool,
+                      store_hit: bool) -> Str {
+    if child_dir_eq == false { return th_s("skip"); };
+    if store_hit { return th_s("recurse|store"); };
+    return th_s("recurse|listed");
+}
+
+// navigate home: fresh session at destination
+// project/directory/workspace/subpath, put, persist,
+// current := fresh; resolve errors as above.
+fn th_ws_navigate(project_id: Str, directory: Str,
+                  workspace_id: Str, subpath: Str) -> Str {
+    return th_cat(th_s("fresh|"), th_cat(project_id,
+           th_cat(th_s("|"), th_cat(directory,
+           th_cat(th_s("|workspace="), th_cat(workspace_id,
+           th_cat(th_s("|subpath="), th_cat(subpath,
+                  th_s("|put|persist|current")))))))));
+}
