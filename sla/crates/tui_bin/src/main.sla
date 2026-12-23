@@ -15,7 +15,8 @@
 // stays with its assigned faces (TUI59 driveloop,
 // TUI60 keyedit edit buffer, TUI61 histwire
 // history/autocomplete, TUI62 fuzzywire
-// ranked tables, argvwire real argv).
+// ranked tables, argvwire real argv, TUI65 settlewire
+// submit drive poll/settle).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -61,6 +62,13 @@ fn main() -> i64 {
     // injected true/true default.
     hw.rows_override = 0;
     hw.width = face.cols;
+    // Settlewire (TUI65): submit enters the transport
+    // drive for multiple poll rounds; transport events
+    // injected until the payload face wires (esc abort
+    // settles via injected interrupted-stream, EOF
+    // settles interrupted before loop finish).
+    hw.ke.defer_settle = 1;
+    let sw: ThSw = th_sw_new();
     // Optwire (TUI63): real option lists (slash registry
     // + builtin server commands, real $PWD file walk);
     // skills/refs/agents/server/plugin inputs empty until
@@ -81,6 +89,9 @@ fn main() -> i64 {
                 exit_arg = sig;
             };
         } else if wait_rc == 4 {
+            if th_sw_running(&sw) {
+                th_sw_tp(&sw, &loop, th_s("eof"));
+            };
             th_loop_eof(&loop);
         } else if wait_rc == 3 {
             th_loop_error(&loop);
@@ -90,7 +101,8 @@ fn main() -> i64 {
         } else if wait_rc == 1 {
             hw.width = resize.last_cols;
             while len(dec.queue) as i64 > 0
-                    && loop.phase == 2 {
+                    && (loop.phase == 2
+                        || loop.phase == 3) {
                 let event: Str = th_decoder_next(&dec);
                 // Histwire wiring (TUI61) over keyedit
                 // (TUI60): submit enters history, up/down
@@ -99,8 +111,16 @@ fn main() -> i64 {
                 // esc move/complete/select/hide; ranked
                 // tables computed by fuzzywire (TUI62,
                 // hw.fuzzy=1), option lists real since
-                // optwire (TUI63).
-                th_hw_event(&hw, &loop, &session, event);
+                // optwire (TUI63); settlewire (TUI65)
+                // routes drive-phase events to ThSw
+                // (esc abort, others poll-consumed) and
+                // begins the drive on submit.
+                let sw_label: Str = th_sw_event(&sw, &hw,
+                    &loop, &session, event);
+                if th_eq(sw_label, th_s("esc-abort")) {
+                    th_sw_tp(&sw, &loop,
+                        th_s("intstream"));
+                };
                 if hw.ke.mask1 != 0 {
                     th_fx_exec(&fx, hw.ke.mask1,
                         sa_io_stdin());

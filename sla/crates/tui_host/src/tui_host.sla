@@ -54465,12 +54465,14 @@ struct ThKe {
     mask1: i64,
     mask2: i64,
     loop_mask: i64,
+    defer_settle: i64,
 }
 
 fn th_ke_new() -> ThKe {
     return ThKe {
         edit: th_edit_new(th_s("")), paste: th_paste_new(),
         repaint: 0, mask1: 0, mask2: 0, loop_mask: 0,
+        defer_settle: 0,
     };
 }
 
@@ -54501,17 +54503,22 @@ fn th_ke_utf8(cp: i64) -> Str {
     return str_from_vec(out);
 }
 
-// Edit-step action -> loop/session routing. submit settles
-// synchronously (poll once, drive done) until payload
-// wiring lands; exit finishes loop + session mask once;
-// editor suspends then resumes (spawn injected).
+// Edit-step action -> loop/session routing. submit
+// settles synchronously (poll once, drive done) unless
+// defer_settle=1 (settlewire TUI65: loop stays in drive phase
+// and ThSw polls transport rounds to settle); exit
+// finishes loop + session mask once; editor suspends
+// then resumes (spawn injected).
 fn th_ke_route(k: &ThKe, loop: &ThLoop, session: &ThSession,
                action: Str) -> Str {
     if action.len > 7
             && th_eq(str_sub(action, 0, 7), th_s("submit:")) {
         k.loop_mask = k.loop_mask + th_loop_action(loop, 5, 0);
-        th_loop_poll(loop, false, 2);
-        k.loop_mask = k.loop_mask + th_loop_drive_done(loop);
+        if k.defer_settle == 0 {
+            th_loop_poll(loop, false, 2);
+            k.loop_mask = k.loop_mask
+                + th_loop_drive_done(loop);
+        };
         return action;
     };
     if th_eq(action, th_s("exit")) {
@@ -56835,5 +56842,330 @@ fn th_ow_trace(h: &ThHw, loop: &ThLoop, session: &ThSession,
             th_xt_esc(h.ac.opts.displays[i as u64]));
         i = i + 1;
     }
+    return out;
+}
+
+// ---------- settlewire (TUI65, candidate C) ----------
+// Submit enters the transport drive for multiple poll
+// rounds instead of settling synchronously in
+// th_ke_route: ThKe.defer_settle=1 (bin + settlewire script;
+// legacy scripts defer_settle=0, prior oracle lines unchanged)
+// leaves the loop in drive phase (th_loop_action 5), and
+// ThSw wraps th_drive_event (lib/tui_live.ml drive:
+// render after begin/every event/around ask/before
+// on_settle, footer put-up/clear bracketing the ask,
+// poll_interrupt abort, on_settle exactly once).
+// Transport events are injected: script tp|stream/ask/
+// reply/ok/okerr/err/errkeep/intstream/eof ops; the bin
+// has no real transport until the payload face wires
+// (payload body untouched), so esc abort settles via an
+// injected interrupted-stream result and EOF settles
+// interrupted before the loop finish. Decoder events
+// during drive are poll-stepped and consumed (esc arms
+// interrupt, others drive-consume), mirroring
+// th_loop_poll. Settle-while-asking clears the footer
+// before on_settle (order recorded). Late transport
+// events after settle are no-ops; th_loop_drive_done
+// runs exactly once, returning the loop to raw phase.
+
+struct ThSw {
+    drive: ThDrive,
+    polls: i64,
+    footer: i64,
+    armed: i64,
+    settled: i64,
+    last_mask: i64,
+    order: Str,
+    begins: i64,
+}
+
+fn th_sw_new() -> ThSw {
+    return ThSw {
+        drive: th_drive_new(), polls: 0, footer: 0,
+        armed: 0, settled: 1, last_mask: 0,
+        order: th_s("idle"), begins: 0,
+    };
+}
+
+fn th_sw_running(sw: &ThSw) -> bool {
+    return sw.drive.phase == 1 || sw.drive.phase == 2;
+}
+
+fn th_sw_begin(sw: &ThSw) -> i64 {
+    sw.drive = th_drive_new();
+    sw.polls = 0;
+    sw.footer = 0;
+    sw.armed = 0;
+    sw.settled = 0;
+    sw.begins = sw.begins + 1;
+    sw.order = th_s("begin");
+    sw.last_mask = th_drive_event(&sw.drive, 0, false);
+    return sw.last_mask;
+}
+
+fn th_sw_finish(sw: &ThSw, loop: &ThLoop, mask: i64) -> i64 {
+    if sw.drive.phase == 3 && sw.settled == 0 {
+        sw.settled = 1;
+        sw.footer = 0;
+        th_loop_drive_done(loop);
+    };
+    sw.last_mask = mask;
+    return mask;
+}
+
+// Transport event injection. Kinds: stream (poll round),
+// ask (footer up), reply (footer clear), ok (transport
+// ok), okerr (ok + finish_turn error), err (transport
+// error), errkeep (error + structured keep), intstream
+// (interrupted stream), eof (ctrl-d during drive).
+fn th_sw_tp(sw: &ThSw, loop: &ThLoop, kind: Str) -> Str {
+    if th_sw_running(sw) == false {
+        sw.last_mask = 0;
+        sw.order = th_s("late");
+        return th_s("tp-late");
+    };
+    if th_eq(kind, th_s("stream")) {
+        sw.polls = sw.polls + 1;
+        th_loop_poll(loop, true, 0);
+        sw.order = th_s("poll");
+        sw.last_mask = th_drive_event(&sw.drive, 1, false);
+        return th_s("tp-stream");
+    };
+    if th_eq(kind, th_s("ask")) {
+        let mask: i64 = th_drive_event(&sw.drive, 2, false);
+        sw.last_mask = mask;
+        if mask & 16 != 0 {
+            sw.footer = 1;
+            sw.order = th_s("footer-up");
+        } else {
+            sw.order = th_s("ask-dup");
+        };
+        return th_s("tp-ask");
+    };
+    if th_eq(kind, th_s("reply")) {
+        let mask: i64 = th_drive_event(&sw.drive, 3, false);
+        sw.last_mask = mask;
+        if mask & 32 != 0 {
+            sw.footer = 0;
+            sw.order = th_s("footer-clear");
+        } else {
+            sw.order = th_s("reply-none");
+        };
+        return th_s("tp-reply");
+    };
+    let ev: i64 = 0 - 1;
+    let flag: bool = false;
+    if th_eq(kind, th_s("ok")) { ev = 4; };
+    if th_eq(kind, th_s("okerr")) { ev = 4; flag = true; };
+    if th_eq(kind, th_s("err")) { ev = 5; };
+    if th_eq(kind, th_s("errkeep")) { ev = 5; flag = true; };
+    if th_eq(kind, th_s("intstream")) { ev = 6; };
+    if th_eq(kind, th_s("eof")) { ev = 6; };
+    if ev < 0 {
+        sw.last_mask = 0;
+        sw.order = th_s("bogus");
+        return th_s("tp-bogus");
+    };
+    let pre: Str = th_s("");
+    if sw.drive.asking {
+        th_drive_event(&sw.drive, 3, false);
+        sw.footer = 0;
+        pre = th_s("clear>");
+    };
+    let mask: i64 = th_drive_event(&sw.drive, ev, flag);
+    sw.order = th_cat(pre, th_s("settle"));
+    th_sw_finish(sw, loop, mask);
+    return th_cat(th_s("tp-"), kind);
+}
+
+// Esc during drive arms poll_interrupt: the poll step
+// consumes it, the transport is aborted (mask 4), and
+// the next transport result settles interrupted.
+fn th_sw_esc(sw: &ThSw, loop: &ThLoop) -> Str {
+    if sw.drive.phase == 1 {
+        sw.armed = 1;
+        sw.polls = sw.polls + 1;
+        th_loop_poll(loop, true, 2);
+        sw.order = th_s("abort");
+        sw.last_mask = th_drive_event(&sw.drive, 1, true);
+        return th_s("esc-abort");
+    };
+    if sw.drive.phase == 2 {
+        sw.last_mask = 0;
+        sw.order = th_s("esc-again");
+        return th_s("esc-again");
+    };
+    sw.last_mask = 0;
+    sw.order = th_s("esc-idle");
+    return th_s("esc-idle");
+}
+
+fn th_sw_consume(sw: &ThSw, loop: &ThLoop) -> Str {
+    if th_sw_running(sw) {
+        sw.polls = sw.polls + 1;
+        th_loop_poll(loop, true, 0);
+        sw.last_mask = 0;
+        sw.order = th_s("consume");
+        return th_s("drive-consume");
+    };
+    return th_s("continue");
+}
+
+// Bin entry: one decoder event. During drive, esc arms
+// interrupt and every other event is poll-consumed;
+// idle events delegate to th_hw_event and a submit
+// label begins the drive (loop already in drive phase
+// via ThKe.defer_settle).
+fn th_sw_event(sw: &ThSw, h: &ThHw, loop: &ThLoop,
+               session: &ThSession, event: Str) -> Str {
+    if th_sw_running(sw) {
+        if th_eq(event, th_s("key:3:0:0")) {
+            return th_sw_esc(sw, loop);
+        };
+        if event.len == 7
+                && th_eq(str_sub(event, 0, 6),
+                    th_s("plain:"))
+                && str_byte(event, 6) == 27 {
+            return th_sw_esc(sw, loop);
+        };
+        return th_sw_consume(sw, loop);
+    };
+    let label: Str = th_hw_event(h, loop, session, event);
+    if label.len > 7
+            && th_eq(str_sub(label, 0, 7),
+                th_s("submit:")) {
+        th_sw_begin(sw);
+    };
+    return label;
+}
+
+fn th_sw_trace(sw: &ThSw, h: &ThHw, loop: &ThLoop,
+               idx: i64, label: Str) -> Str {
+    let out: Str = th_dl_i(idx);
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, label);
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_dl_i(sw.drive.phase));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(sw.drive.outcome));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(sw.drive.renders));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(sw.drive.settles));
+    out = th_cat(out, th_s(","));
+    if sw.drive.asking {
+        out = th_cat(out, th_s("1"));
+    } else {
+        out = th_cat(out, th_s("0"));
+    };
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(sw.footer));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(sw.polls));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(sw.armed));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(sw.last_mask));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, sw.order);
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_dl_i(loop.phase));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(loop.submits));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(loop.interrupts));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(loop.draws));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(loop.events));
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_dl_i(h.hist.count));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(h.ke.edit.text.len as i64));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(h.ke.edit.mode));
+    return out;
+}
+
+// Script ops (; separated): submit|<text> (set buffer
+// then enter; empty text enters the current buffer),
+// type|<text>, tp|<kind> (transport injection), esc
+// (drive esc entry). Trace per op as th_sw_trace.
+fn th_sw_script(spec: Str) -> Str {
+    let h: ThHw = th_hw_new();
+    h.fuzzy = 1;
+    h.rows_override = 0;
+    h.ke.defer_settle = 1;
+    let loop: ThLoop = th_loop_new();
+    loop.phase = 2;
+    loop.draws = 1;
+    let session: ThSession = th_session_new();
+    h.ke.mask1 = th_session_event(&session, 0, 0);
+    let sw: ThSw = th_sw_new();
+    let trace: Vec<Str> = Vec::new();
+    th_push_str(&trace, th_sw_trace(&sw, &h, &loop, 0,
+        th_s("start")));
+    let ops: Vec<Str> = th_dl_split(spec, 59);
+    let oi: u64 = 0;
+    while oi < len(ops) {
+        let raw: Str = th_xt_unesc(ops[oi]);
+        let label: Str = th_s("");
+        if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("submit|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                let text: Str = str_sub(raw, 7,
+                    raw.len - 7);
+                if text.len > 0 {
+                    // Buffer set as typing would leave it:
+                    // leading ! is shell mode, text is rest.
+                    if str_byte(text, 0) == 33 {
+                        h.ke.edit.text = str_sub(text, 1,
+                            text.len - 1);
+                        h.ke.edit.mode = 1;
+                    } else {
+                        h.ke.edit.text = text;
+                        h.ke.edit.mode = 0;
+                    };
+                    h.ke.edit.cursor =
+                        h.ke.edit.text.len as i64;
+                    h.ke.edit.anchor = 0 - 1;
+                    h.ac.visible = false;
+                };
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_s("plain:\r"));
+            };
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("type|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_cat(th_s("plain:"),
+                        str_sub(raw, 5, raw.len - 5)));
+                sw.last_mask = 0;
+                sw.order = th_s("type");
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3), th_s("tp|")) {
+            label = th_sw_tp(&sw, &loop,
+                str_sub(raw, 3, raw.len - 3));
+        } else if th_eq(raw, th_s("esc")) {
+            label = th_sw_esc(&sw, &loop);
+        } else {
+            label = th_s("bogus-op");
+            sw.last_mask = 0;
+            sw.order = th_s("bogus");
+        };
+        th_push_str(&trace, th_sw_trace(&sw, &h, &loop,
+            oi as i64 + 1, label));
+        oi = oi + 1;
+    }
+    let out: Str = th_lc_join(&trace, th_s(";"));
+    out = th_cat(out, th_s("#ops="));
+    out = th_cat(out, th_dl_i(len(ops) as i64));
     return out;
 }

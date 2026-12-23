@@ -2290,6 +2290,7 @@ fn h_visual_screens() {
             h_argvwire();
             h_optwire();
             h_visualrow();
+            h_settlewire();
         },
     }
 }
@@ -14393,6 +14394,10 @@ fn h_segment(seg: Str) -> bool {
                 h_visualrow();
                 return true;
             };
+            if th_eq(seg, th_s("settlewire")) {
+                h_settlewire();
+                return true;
+            };
     return false;
 }
 
@@ -14656,4 +14661,101 @@ fn h_visualrow_5() {
     h_line("visualrow.exact_two_rows_cursor_end_up", th_vr_script(th_s("width|5;resume|0123456789;key:9:0:0")));
     h_line("visualrow.cjk_newline_mix", th_vr_script(th_s("width|6;resume|你好世界\\nabc")));
     h_line("visualrow.cjk_word_wrap", th_vr_script(th_s("width|8;resume|你好 世界 你好")));
+}
+
+fn h_settlewire() {
+    h_settlewire_0();
+    h_settlewire_1();
+    h_settlewire_2();
+    h_settlewire_3();
+    h_settlewire_4();
+}
+fn h_settlewire_0() {
+    h_line("settlewire.idle_start", th_sw_script(th_s("tp|stream")));
+    h_line("settlewire.idle_esc", th_sw_script(th_s("esc")));
+    h_line("settlewire.idle_ask", th_sw_script(th_s("tp|ask")));
+    h_line("settlewire.idle_reply", th_sw_script(th_s("tp|reply")));
+    h_line("settlewire.idle_ok", th_sw_script(th_s("tp|ok")));
+    h_line("settlewire.idle_err", th_sw_script(th_s("tp|err")));
+    h_line("settlewire.idle_eof", th_sw_script(th_s("tp|eof")));
+    h_line("settlewire.submit_begin", th_sw_script(th_s("submit|hi")));
+    h_line("settlewire.submit_stream", th_sw_script(th_s("submit|hi;tp|stream")));
+    h_line("settlewire.submit_stream3", th_sw_script(th_s("submit|hi;tp|stream;tp|stream;tp|stream")));
+    h_line("settlewire.submit_ok", th_sw_script(th_s("submit|hi;tp|ok")));
+    h_line("settlewire.submit_stream_ok", th_sw_script(th_s("submit|hi;tp|stream;tp|stream;tp|ok")));
+    h_line("settlewire.submit_okerr", th_sw_script(th_s("submit|hi;tp|okerr")));
+    h_line("settlewire.submit_err", th_sw_script(th_s("submit|hi;tp|err")));
+    h_line("settlewire.submit_errkeep", th_sw_script(th_s("submit|hi;tp|errkeep")));
+    h_line("settlewire.submit_intstream", th_sw_script(th_s("submit|hi;tp|intstream")));
+}
+fn h_settlewire_1() {
+    h_line("settlewire.submit_eof", th_sw_script(th_s("submit|hi;tp|eof")));
+    h_line("settlewire.ask_reply_ok", th_sw_script(th_s("submit|hi;tp|ask;tp|reply;tp|ok")));
+    h_line("settlewire.ask_dup", th_sw_script(th_s("submit|hi;tp|ask;tp|ask;tp|reply;tp|ok")));
+    h_line("settlewire.reply_none", th_sw_script(th_s("submit|hi;tp|reply;tp|ok")));
+    h_line("settlewire.ask_settle_ok_clear_first", th_sw_script(th_s("submit|hi;tp|ask;tp|ok")));
+    h_line("settlewire.ask_settle_err_clear_first", th_sw_script(th_s("submit|hi;tp|ask;tp|err")));
+    h_line("settlewire.ask_settle_eof_clear_first", th_sw_script(th_s("submit|hi;tp|ask;tp|eof")));
+    h_line("settlewire.ask_stream_reply_stream_ok", th_sw_script(th_s("submit|hi;tp|stream;tp|ask;tp|reply;tp|stream;tp|ok")));
+    h_line("settlewire.ask_twice", th_sw_script(th_s("submit|hi;tp|ask;tp|reply;tp|ask;tp|reply;tp|ok")));
+    h_line("settlewire.esc_abort_ok_settles_int", th_sw_script(th_s("submit|hi;esc;tp|ok")));
+    h_line("settlewire.esc_abort_err_settles_int", th_sw_script(th_s("submit|hi;esc;tp|err")));
+    h_line("settlewire.esc_abort_errkeep_no_park", th_sw_script(th_s("submit|hi;esc;tp|errkeep")));
+    h_line("settlewire.esc_abort_stream_then_ok", th_sw_script(th_s("submit|hi;esc;tp|stream;tp|ok")));
+    h_line("settlewire.esc_twice", th_sw_script(th_s("submit|hi;esc;esc;tp|ok")));
+    h_line("settlewire.esc_after_stream", th_sw_script(th_s("submit|hi;tp|stream;tp|stream;esc;tp|ok")));
+    h_line("settlewire.esc_while_asking", th_sw_script(th_s("submit|hi;tp|ask;esc;tp|ok")));
+}
+fn h_settlewire_2() {
+    h_line("settlewire.esc_while_asking_reply", th_sw_script(th_s("submit|hi;tp|ask;esc;tp|reply;tp|ok")));
+    h_line("settlewire.late_stream", th_sw_script(th_s("submit|hi;tp|ok;tp|stream")));
+    h_line("settlewire.late_ok_twice", th_sw_script(th_s("submit|hi;tp|ok;tp|ok")));
+    h_line("settlewire.late_err_after_ok", th_sw_script(th_s("submit|hi;tp|ok;tp|err")));
+    h_line("settlewire.late_ask_after_settle", th_sw_script(th_s("submit|hi;tp|ok;tp|ask;tp|reply")));
+    h_line("settlewire.late_esc_after_settle", th_sw_script(th_s("submit|hi;tp|ok;esc")));
+    h_line("settlewire.settle_exactly_once_all", th_sw_script(th_s("submit|hi;tp|ok;tp|err;tp|eof;tp|intstream;esc;tp|stream")));
+    h_line("settlewire.second_submit_after_ok", th_sw_script(th_s("submit|hi;tp|ok;submit|yo;tp|stream;tp|ok")));
+    h_line("settlewire.second_submit_after_err", th_sw_script(th_s("submit|hi;tp|err;submit|yo;tp|ok")));
+    h_line("settlewire.second_submit_after_int", th_sw_script(th_s("submit|hi;esc;tp|ok;submit|yo;tp|ok")));
+    h_line("settlewire.dup_submit_hist_reject", th_sw_script(th_s("submit|hi;tp|ok;submit|hi;tp|ok")));
+    h_line("settlewire.shell_submit", th_sw_script(th_s("submit|!ls;tp|stream;tp|ok")));
+    h_line("settlewire.shell_then_normal", th_sw_script(th_s("submit|!ls;tp|ok;submit|ls;tp|ok")));
+    h_line("settlewire.type_then_submit", th_sw_script(th_s("type|hel;type|lo;submit|;tp|ok")));
+    h_line("settlewire.type_during_drive_consumed", th_sw_script(th_s("submit|hi;type|xyz;tp|ok")));
+    h_line("settlewire.submit_during_drive_consumed", th_sw_script(th_s("submit|hi;submit|yo;tp|ok")));
+}
+fn h_settlewire_3() {
+    h_line("settlewire.type_after_settle", th_sw_script(th_s("submit|hi;tp|ok;type|next")));
+    h_line("settlewire.type_after_settle_submit", th_sw_script(th_s("submit|hi;tp|ok;type|next;submit|;tp|ok")));
+    h_line("settlewire.empty_submit", th_sw_script(th_s("submit|")));
+    h_line("settlewire.empty_submit_then_real", th_sw_script(th_s("submit|;submit|hi;tp|ok")));
+    h_line("settlewire.bogus_tp", th_sw_script(th_s("submit|hi;tp|bogus;tp|ok")));
+    h_line("settlewire.bogus_tp_idle", th_sw_script(th_s("tp|bogus")));
+    h_line("settlewire.long_poll", th_sw_script(th_s("submit|hi;tp|stream;tp|stream;tp|stream;tp|stream;tp|stream;tp|stream;tp|stream;tp|stream;tp|stream;tp|stream;tp|stream;tp|stream;tp|ok")));
+    h_line("settlewire.ask_long_poll", th_sw_script(th_s("submit|hi;tp|ask;tp|stream;tp|stream;tp|stream;tp|stream;tp|stream;tp|reply;tp|ok")));
+    h_line("settlewire.esc_long_poll", th_sw_script(th_s("submit|hi;tp|stream;tp|stream;tp|stream;tp|stream;tp|stream;tp|stream;esc;tp|stream;tp|ok")));
+    h_line("settlewire.three_turns", th_sw_script(th_s("submit|a;tp|ok;submit|b;tp|err;submit|c;esc;tp|ok")));
+    h_line("settlewire.spaces_text", th_sw_script(th_s("submit|hello world;tp|stream;tp|ok")));
+    h_line("settlewire.slash_text", th_sw_script(th_s("submit|/model;tp|ok")));
+    h_line("settlewire.at_text", th_sw_script(th_s("submit|see docs;tp|ask;tp|reply;tp|ok")));
+    h_line("settlewire.okerr_after_ask", th_sw_script(th_s("submit|hi;tp|ask;tp|okerr")));
+    h_line("settlewire.intstream_after_ask", th_sw_script(th_s("submit|hi;tp|ask;tp|intstream")));
+    h_line("settlewire.errkeep_after_stream", th_sw_script(th_s("submit|hi;tp|stream;tp|errkeep")));
+}
+fn h_settlewire_4() {
+    h_line("settlewire.eof_after_stream", th_sw_script(th_s("submit|hi;tp|stream;tp|eof")));
+    h_line("settlewire.esc_then_eof", th_sw_script(th_s("submit|hi;esc;tp|eof")));
+    h_line("settlewire.esc_then_intstream", th_sw_script(th_s("submit|hi;esc;tp|intstream")));
+    h_line("settlewire.reply_after_settle_asking", th_sw_script(th_s("submit|hi;tp|ask;tp|ok;tp|reply")));
+    h_line("settlewire.ask_reply_errkeep", th_sw_script(th_s("submit|hi;tp|ask;tp|reply;tp|errkeep")));
+    h_line("settlewire.consume_then_esc", th_sw_script(th_s("submit|hi;type|a;type|b;esc;tp|ok")));
+    h_line("settlewire.consume_ask_reply", th_sw_script(th_s("submit|hi;type|a;tp|ask;type|b;tp|reply;tp|ok")));
+    h_line("settlewire.hist_three", th_sw_script(th_s("submit|a;tp|ok;submit|b;tp|ok;submit|c;tp|ok")));
+    h_line("settlewire.hist_dup_middle", th_sw_script(th_s("submit|a;tp|ok;submit|b;tp|ok;submit|a;tp|ok")));
+    h_line("settlewire.type_partial_no_submit", th_sw_script(th_s("type|draft")));
+    h_line("settlewire.type_then_esc_idle", th_sw_script(th_s("type|draft;esc")));
+    h_line("settlewire.submit_clears_buffer", th_sw_script(th_s("type|hello;submit|")));
+    h_line("settlewire.second_ask_cycle_err", th_sw_script(th_s("submit|hi;tp|ask;tp|reply;tp|ask;tp|err")));
+    h_line("settlewire.stream_ask_esc_stream_ok", th_sw_script(th_s("submit|hi;tp|stream;tp|ask;esc;tp|stream;tp|ok")));
+    h_line("settlewire.ok_immediate_renders", th_sw_script(th_s("submit|hi;tp|ok;type|x;submit|;tp|ok")));
 }

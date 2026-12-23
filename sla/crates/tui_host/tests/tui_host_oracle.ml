@@ -55432,3 +55432,268 @@ let () =
   line "visualrow.exact_two_rows_cursor_end_up" (vr64_script "width|5;resume|0123456789;key:9:0:0");
   line "visualrow.cjk_newline_mix" (vr64_script "width|6;resume|你好世界\\nabc");
   line "visualrow.cjk_word_wrap" (vr64_script "width|8;resume|你好 世界 你好");
+
+(* settlewire (TUI65): mirror of th_sw_script. Submit
+   enters the drive for multiple poll rounds; transport
+   events injected via tp| ops; esc arms interrupt;
+   footer put-up/clear brackets ask and clears before
+   settle; settle exactly once, late events no-op. *)
+module Sw65 = struct
+  type st = {
+    mutable phase : int; mutable outcome : int;
+    mutable renders : int; mutable settles : int;
+    mutable asking : bool; mutable footer : int;
+    mutable polls : int; mutable armed : int;
+    mutable settled : bool; mutable last_mask : int;
+    mutable order : string;
+    mutable loop_phase : int; mutable submits : int;
+    mutable interrupts : int; mutable draws : int;
+    mutable events : int;
+    mutable hist : (string * int) list;
+    mutable edit : string; mutable mode : int;
+  }
+  let running st = st.phase = 1 || st.phase = 2
+  let trace st idx label =
+    Printf.sprintf "%d:%s:%d,%d,%d,%d,%d,%d,%d,%d,%d,%s:%d,%d,%d,%d,%d:%d,%d,%d"
+      idx label st.phase st.outcome st.renders st.settles
+      (if st.asking then 1 else 0) st.footer st.polls
+      st.armed st.last_mask st.order st.loop_phase
+      st.submits st.interrupts st.draws st.events
+      (List.length st.hist) (String.length st.edit) st.mode
+  let begin_drive st =
+    st.phase <- 1; st.outcome <- 0; st.renders <- 1;
+    st.settles <- 0; st.asking <- false; st.footer <- 0;
+    st.polls <- 0; st.armed <- 0; st.settled <- false;
+    st.order <- "begin"; st.last_mask <- 1
+  let settle st outcome extra =
+    st.phase <- 3; st.outcome <- outcome;
+    st.asking <- false; st.renders <- st.renders + 1;
+    st.settles <- st.settles + 1;
+    if not st.settled then begin
+      st.settled <- true; st.footer <- 0;
+      st.loop_phase <- 2; st.draws <- st.draws + 1
+    end;
+    st.last_mask <- 1 + 2 + extra
+  let tp st kind =
+    if not (running st) then begin
+      st.last_mask <- 0; st.order <- "late"; "tp-late"
+    end else match kind with
+    | "stream" ->
+        st.polls <- st.polls + 1;
+        st.events <- st.events + 1;
+        st.renders <- st.renders + 1;
+        st.order <- "poll"; st.last_mask <- 1; "tp-stream"
+    | "ask" ->
+        if st.phase <> 1 || st.asking then begin
+          st.last_mask <- 0; st.order <- "ask-dup"
+        end else begin
+          st.asking <- true;
+          st.renders <- st.renders + 1;
+          st.footer <- 1; st.order <- "footer-up";
+          st.last_mask <- 1 + 16
+        end; "tp-ask"
+    | "reply" ->
+        if not st.asking then begin
+          st.last_mask <- 0; st.order <- "reply-none"
+        end else begin
+          st.asking <- false;
+          st.renders <- st.renders + 1;
+          st.footer <- 0; st.order <- "footer-clear";
+          st.last_mask <- 1 + 32
+        end; "tp-reply"
+    | "ok" | "okerr" | "err" | "errkeep" | "intstream"
+    | "eof" ->
+        let pre =
+          if st.asking then begin
+            st.asking <- false;
+            st.renders <- st.renders + 1;
+            st.footer <- 0; "clear>"
+          end else "" in
+        st.order <- pre ^ "settle";
+        if st.phase = 2 then settle st 3 0
+        else begin
+          match kind with
+          | "ok" -> settle st 1 0
+          | "okerr" -> settle st 2 0
+          | "err" -> settle st 2 0
+          | "errkeep" -> settle st 2 8
+          | _ -> settle st 3 0
+        end;
+        "tp-" ^ kind
+    | _ ->
+        st.last_mask <- 0; st.order <- "bogus"; "tp-bogus"
+  let esc st =
+    if st.phase = 1 then begin
+      st.armed <- 1; st.polls <- st.polls + 1;
+      st.events <- st.events + 1;
+      st.interrupts <- st.interrupts + 1;
+      st.phase <- 2; st.renders <- st.renders + 1;
+      st.order <- "abort"; st.last_mask <- 1 + 4;
+      "esc-abort"
+    end else if st.phase = 2 then begin
+      st.last_mask <- 0; st.order <- "esc-again";
+      "esc-again"
+    end else begin
+      st.last_mask <- 0; st.order <- "esc-idle";
+      "esc-idle"
+    end
+  let consume st =
+    st.polls <- st.polls + 1;
+    st.events <- st.events + 1;
+    st.last_mask <- 0; st.order <- "consume";
+    "drive-consume"
+  let submit st text =
+    if running st then consume st
+    else begin
+      if text <> "" then begin
+        st.edit <- text; st.mode <- 0
+      end;
+      if st.edit = "" then begin
+        st.last_mask <- 0;
+        "continue"
+      end else begin
+        let shell = String.length st.edit > 0
+          && st.edit.[0] = '!' in
+        let mode = if shell then 1 else 0 in
+        let body =
+          if shell then
+            String.sub st.edit 1 (String.length st.edit - 1)
+          else st.edit in
+        let dup = match List.rev st.hist with
+          | (t, m) :: _ -> t = body && m = mode
+          | [] -> false in
+        if not dup then begin
+          st.hist <- st.hist @ [(body, mode)];
+          if List.length st.hist > 50 then
+            st.hist <- (match st.hist with
+              | _ :: rest -> rest | [] -> [])
+        end;
+        st.edit <- ""; st.mode <- 0;
+        st.submits <- st.submits + 1;
+        st.events <- st.events + 1;
+        st.loop_phase <- 3;
+        begin_drive st;
+        "submit:" ^ (if shell then "shell:" else "normal:")
+        ^ body
+      end
+    end
+  let starts s p =
+    String.length s >= String.length p
+    && String.sub s 0 (String.length p) = p
+  let script spec =
+    let st = {
+      phase = 0; outcome = 0; renders = 0; settles = 0;
+      asking = false; footer = 0; polls = 0; armed = 0;
+      settled = true; last_mask = 0; order = "idle";
+      loop_phase = 2; submits = 0; interrupts = 0;
+      draws = 1; events = 0; hist = []; edit = "";
+      mode = 0 } in
+    let traces = ref [trace st 0 "start"] in
+    let ops = Ke60.split_esc spec ';' in
+    List.iteri (fun idx raw0 ->
+      let raw = Ke60.unesc raw0 in
+      let label =
+        if starts raw "submit|" then
+          submit st (String.sub raw 7
+            (String.length raw - 7))
+        else if starts raw "type|" then
+          if running st then consume st
+          else begin
+            st.edit <- st.edit
+              ^ String.sub raw 5 (String.length raw - 5);
+            st.last_mask <- 0; st.order <- "type";
+            "continue"
+          end
+        else if starts raw "tp|" then
+          tp st (String.sub raw 3 (String.length raw - 3))
+        else if raw = "esc" then esc st
+        else begin
+          st.last_mask <- 0; st.order <- "bogus";
+          "bogus-op"
+        end in
+      traces := trace st (idx + 1) label :: !traces) ops;
+    String.concat ";" (List.rev !traces)
+    ^ Printf.sprintf "#ops=%d" (List.length ops)
+end
+let sw65_script = Sw65.script
+
+let () =
+  line "settlewire.idle_start" (sw65_script "tp|stream");
+  line "settlewire.idle_esc" (sw65_script "esc");
+  line "settlewire.idle_ask" (sw65_script "tp|ask");
+  line "settlewire.idle_reply" (sw65_script "tp|reply");
+  line "settlewire.idle_ok" (sw65_script "tp|ok");
+  line "settlewire.idle_err" (sw65_script "tp|err");
+  line "settlewire.idle_eof" (sw65_script "tp|eof");
+  line "settlewire.submit_begin" (sw65_script "submit|hi");
+  line "settlewire.submit_stream" (sw65_script "submit|hi;tp|stream");
+  line "settlewire.submit_stream3" (sw65_script "submit|hi;tp|stream;tp|stream;tp|stream");
+  line "settlewire.submit_ok" (sw65_script "submit|hi;tp|ok");
+  line "settlewire.submit_stream_ok" (sw65_script "submit|hi;tp|stream;tp|stream;tp|ok");
+  line "settlewire.submit_okerr" (sw65_script "submit|hi;tp|okerr");
+  line "settlewire.submit_err" (sw65_script "submit|hi;tp|err");
+  line "settlewire.submit_errkeep" (sw65_script "submit|hi;tp|errkeep");
+  line "settlewire.submit_intstream" (sw65_script "submit|hi;tp|intstream");
+  line "settlewire.submit_eof" (sw65_script "submit|hi;tp|eof");
+  line "settlewire.ask_reply_ok" (sw65_script "submit|hi;tp|ask;tp|reply;tp|ok");
+  line "settlewire.ask_dup" (sw65_script "submit|hi;tp|ask;tp|ask;tp|reply;tp|ok");
+  line "settlewire.reply_none" (sw65_script "submit|hi;tp|reply;tp|ok");
+  line "settlewire.ask_settle_ok_clear_first" (sw65_script "submit|hi;tp|ask;tp|ok");
+  line "settlewire.ask_settle_err_clear_first" (sw65_script "submit|hi;tp|ask;tp|err");
+  line "settlewire.ask_settle_eof_clear_first" (sw65_script "submit|hi;tp|ask;tp|eof");
+  line "settlewire.ask_stream_reply_stream_ok" (sw65_script "submit|hi;tp|stream;tp|ask;tp|reply;tp|stream;tp|ok");
+  line "settlewire.ask_twice" (sw65_script "submit|hi;tp|ask;tp|reply;tp|ask;tp|reply;tp|ok");
+  line "settlewire.esc_abort_ok_settles_int" (sw65_script "submit|hi;esc;tp|ok");
+  line "settlewire.esc_abort_err_settles_int" (sw65_script "submit|hi;esc;tp|err");
+  line "settlewire.esc_abort_errkeep_no_park" (sw65_script "submit|hi;esc;tp|errkeep");
+  line "settlewire.esc_abort_stream_then_ok" (sw65_script "submit|hi;esc;tp|stream;tp|ok");
+  line "settlewire.esc_twice" (sw65_script "submit|hi;esc;esc;tp|ok");
+  line "settlewire.esc_after_stream" (sw65_script "submit|hi;tp|stream;tp|stream;esc;tp|ok");
+  line "settlewire.esc_while_asking" (sw65_script "submit|hi;tp|ask;esc;tp|ok");
+  line "settlewire.esc_while_asking_reply" (sw65_script "submit|hi;tp|ask;esc;tp|reply;tp|ok");
+  line "settlewire.late_stream" (sw65_script "submit|hi;tp|ok;tp|stream");
+  line "settlewire.late_ok_twice" (sw65_script "submit|hi;tp|ok;tp|ok");
+  line "settlewire.late_err_after_ok" (sw65_script "submit|hi;tp|ok;tp|err");
+  line "settlewire.late_ask_after_settle" (sw65_script "submit|hi;tp|ok;tp|ask;tp|reply");
+  line "settlewire.late_esc_after_settle" (sw65_script "submit|hi;tp|ok;esc");
+  line "settlewire.settle_exactly_once_all" (sw65_script "submit|hi;tp|ok;tp|err;tp|eof;tp|intstream;esc;tp|stream");
+  line "settlewire.second_submit_after_ok" (sw65_script "submit|hi;tp|ok;submit|yo;tp|stream;tp|ok");
+  line "settlewire.second_submit_after_err" (sw65_script "submit|hi;tp|err;submit|yo;tp|ok");
+  line "settlewire.second_submit_after_int" (sw65_script "submit|hi;esc;tp|ok;submit|yo;tp|ok");
+  line "settlewire.dup_submit_hist_reject" (sw65_script "submit|hi;tp|ok;submit|hi;tp|ok");
+  line "settlewire.shell_submit" (sw65_script "submit|!ls;tp|stream;tp|ok");
+  line "settlewire.shell_then_normal" (sw65_script "submit|!ls;tp|ok;submit|ls;tp|ok");
+  line "settlewire.type_then_submit" (sw65_script "type|hel;type|lo;submit|;tp|ok");
+  line "settlewire.type_during_drive_consumed" (sw65_script "submit|hi;type|xyz;tp|ok");
+  line "settlewire.submit_during_drive_consumed" (sw65_script "submit|hi;submit|yo;tp|ok");
+  line "settlewire.type_after_settle" (sw65_script "submit|hi;tp|ok;type|next");
+  line "settlewire.type_after_settle_submit" (sw65_script "submit|hi;tp|ok;type|next;submit|;tp|ok");
+  line "settlewire.empty_submit" (sw65_script "submit|");
+  line "settlewire.empty_submit_then_real" (sw65_script "submit|;submit|hi;tp|ok");
+  line "settlewire.bogus_tp" (sw65_script "submit|hi;tp|bogus;tp|ok");
+  line "settlewire.bogus_tp_idle" (sw65_script "tp|bogus");
+  line "settlewire.long_poll" (sw65_script "submit|hi;tp|stream;tp|stream;tp|stream;tp|stream;tp|stream;tp|stream;tp|stream;tp|stream;tp|stream;tp|stream;tp|stream;tp|stream;tp|ok");
+  line "settlewire.ask_long_poll" (sw65_script "submit|hi;tp|ask;tp|stream;tp|stream;tp|stream;tp|stream;tp|stream;tp|reply;tp|ok");
+  line "settlewire.esc_long_poll" (sw65_script "submit|hi;tp|stream;tp|stream;tp|stream;tp|stream;tp|stream;tp|stream;esc;tp|stream;tp|ok");
+  line "settlewire.three_turns" (sw65_script "submit|a;tp|ok;submit|b;tp|err;submit|c;esc;tp|ok");
+  line "settlewire.spaces_text" (sw65_script "submit|hello world;tp|stream;tp|ok");
+  line "settlewire.slash_text" (sw65_script "submit|/model;tp|ok");
+  line "settlewire.at_text" (sw65_script "submit|see docs;tp|ask;tp|reply;tp|ok");
+  line "settlewire.okerr_after_ask" (sw65_script "submit|hi;tp|ask;tp|okerr");
+  line "settlewire.intstream_after_ask" (sw65_script "submit|hi;tp|ask;tp|intstream");
+  line "settlewire.errkeep_after_stream" (sw65_script "submit|hi;tp|stream;tp|errkeep");
+  line "settlewire.eof_after_stream" (sw65_script "submit|hi;tp|stream;tp|eof");
+  line "settlewire.esc_then_eof" (sw65_script "submit|hi;esc;tp|eof");
+  line "settlewire.esc_then_intstream" (sw65_script "submit|hi;esc;tp|intstream");
+  line "settlewire.reply_after_settle_asking" (sw65_script "submit|hi;tp|ask;tp|ok;tp|reply");
+  line "settlewire.ask_reply_errkeep" (sw65_script "submit|hi;tp|ask;tp|reply;tp|errkeep");
+  line "settlewire.consume_then_esc" (sw65_script "submit|hi;type|a;type|b;esc;tp|ok");
+  line "settlewire.consume_ask_reply" (sw65_script "submit|hi;type|a;tp|ask;type|b;tp|reply;tp|ok");
+  line "settlewire.hist_three" (sw65_script "submit|a;tp|ok;submit|b;tp|ok;submit|c;tp|ok");
+  line "settlewire.hist_dup_middle" (sw65_script "submit|a;tp|ok;submit|b;tp|ok;submit|a;tp|ok");
+  line "settlewire.type_partial_no_submit" (sw65_script "type|draft");
+  line "settlewire.type_then_esc_idle" (sw65_script "type|draft;esc");
+  line "settlewire.submit_clears_buffer" (sw65_script "type|hello;submit|");
+  line "settlewire.second_ask_cycle_err" (sw65_script "submit|hi;tp|ask;tp|reply;tp|ask;tp|err");
+  line "settlewire.stream_ask_esc_stream_ok" (sw65_script "submit|hi;tp|stream;tp|ask;esc;tp|stream;tp|ok");
+  line "settlewire.ok_immediate_renders" (sw65_script "submit|hi;tp|ok;type|x;submit|;tp|ok");

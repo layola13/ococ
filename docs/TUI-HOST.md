@@ -1967,3 +1967,36 @@ prior segments plus visualrow (TH_SEGMENT) and
 concatenates in oracle order. Pty --script visualrow
 preset added. Mini Kit untouched; AJ2 not executed;
 nothing added to 25027.
+
+Settlewire wiring landed (TUI65, candidate C, parent
+ec18d2e TUI64 visualrow, cumulative 460): segment
+settlewire, tui_bin + tui_host orchestration only, no
+lib module re-ported, payload body untouched. Submit
+no longer settles synchronously in th_ke_route (poll
+once + drive done): ThKe.defer_settle=1 in the bin and the
+settlewire script (legacy scripts keep defer_settle=0, prior
+oracle lines unchanged) leaves the loop in drive
+phase, and the new ThSw layer wraps th_drive_event
+(lib/tui_live.ml drive) over multiple poll rounds:
+transport stream events poll, permission ask brackets
+footer put-up/clear (settle-while-asking clears the
+footer before on_settle), esc arms poll_interrupt
+(abort mask) and the next transport result settles
+interrupted, on_settle runs exactly once (late
+transport events are no-ops) and only then
+th_loop_drive_done returns the loop to raw phase.
+Decoder events during drive are poll-stepped and
+consumed. Transport events are injected (script
+tp|stream/ask/reply/ok/okerr/err/errkeep/intstream/
+eof ops disclosed); the bin has no real transport
+until the payload face wires, so esc abort settles
+via an injected interrupted-stream result and EOF
+settles interrupted before the loop finish. Validation
+is native only: oracle double-run + dump-sa +
+build-asm (SA_NO_INLINE=1) + as/ld segmented run
+0 diff; run-file disabled. The whole-harness native
+run exhausts the static 256 MiB heap arena, so the
+runner executes the prior segments plus settlewire
+(TH_SEGMENT) and concatenates in oracle order. Pty
+--script settlewire preset added. Mini Kit untouched;
+AJ2 not executed; nothing added to 25027.
