@@ -944,6 +944,8 @@ let setups : (string * setup) list = [
   ("ab7-upgrade-underscore", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-upgrade-dupmethod", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-upgrade-method-extra", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-upgrade-unknownflag", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-upgrade-methodempty", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4649,5 +4651,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-upgrade-method-extra", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["upgrade"; "--method"; "npm"; "2.5.1"; "extra"]))
+  );
+  ("ab7-upgrade-unknownflag", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["upgrade"; "--bogus"]))
+  );
+  ("ab7-upgrade-methodempty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["upgrade"; "--method"; ""]))
   );
 ]
