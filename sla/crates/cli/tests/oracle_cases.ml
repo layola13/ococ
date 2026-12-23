@@ -870,6 +870,8 @@ let setups : (string * setup) list = [
   ("ab7-mini-eq-agent", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mini-eq-prompt", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mini-eq-session", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mini-eq-replay-limit", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mini-eq-unknown", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4353,5 +4355,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-mini-eq-session", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["mini"; "--session=ses_x"]))
+  );
+  ("ab7-mini-eq-replay-limit", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--replay-limit=5"]))
+  );
+  ("ab7-mini-eq-unknown", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--bogus=1"]))
   );
 ]
