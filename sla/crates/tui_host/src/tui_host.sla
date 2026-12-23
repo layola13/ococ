@@ -31996,11 +31996,34 @@ fn th_dbg_dirname(path: Str) -> Str {
     }
     return str_sub(path, 0, j as u64);
 }
+fn th_dbg_existing_has(packed: Str, cur: Str) -> bool {
+    // Byte-wise scan of newline-packed existing dirs. Avoids Vec
+    // reassignment + split-derived Str equality: bear TUI47 native
+    // rerun (relay 85899) showed existing stop not taking effect
+    // there (2-line diff) while local segmented run passed.
+    let start: i64 = 0;
+    let i: i64 = 0;
+    while i <= packed.len as i64 {
+        if i == packed.len as i64 || str_byte(packed, i as u64) == 10 {
+            if i - start == cur.len as i64 && cur.len > 0 {
+                let same: bool = true;
+                let j: i64 = 0;
+                while j < cur.len as i64 {
+                    if str_byte(packed, (start + j) as u64)
+                        != str_byte(cur, j as u64) {
+                        same = false;
+                    };
+                    j = j + 1;
+                }
+                if same { return true; };
+            };
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    return false;
+}
 fn th_dbg_mkdir_plan(dir: Str, existing_packed: Str) -> Str {
-    let existing: Vec<Str> = Vec::new();
-    if existing_packed.len > 0 {
-        existing = th_fz_split_char(existing_packed, 10);
-    };
     let chain: Vec<Str> = Vec::new();
     let cur: Str = dir;
     let stop: bool = false;
@@ -32008,15 +32031,7 @@ fn th_dbg_mkdir_plan(dir: Str, existing_packed: Str) -> Str {
         if cur.len == 0 || th_eq(cur, th_s("/")) {
             stop = true;
         } else {
-            let found: bool = false;
-            let i: i64 = 0;
-            while i < len(existing) as i64 {
-                if th_eq(existing[i as u64], cur) {
-                    found = true;
-                };
-                i = i + 1;
-            }
-            if found {
+            if th_dbg_existing_has(existing_packed, cur) {
                 stop = true;
             } else {
                 th_push_str(&chain, cur);

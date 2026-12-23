@@ -9353,6 +9353,9 @@ fn h_fuzzydbg_6() {
     h_line("dbg.mkdir_exists", th_dbg_mkdir_plan(th_s("/tmp/th-dbg47-mk/a"), th_s("/tmp/th-dbg47-mk/a")));
     h_line("dbg.mkdir_root", th_dbg_mkdir_plan(th_s("/"), th_s("")));
     h_line("dbg.mkdir_empty", th_dbg_mkdir_plan(th_s(""), th_s("")));
+    h_line("dbg.mkdir_partial2", th_dbg_mkdir_plan(th_s("/tmp/th-dbg47-mk/a/b/c"), th_s("/elsewhere\n/tmp/th-dbg47-mk/a/b")));
+    h_line("dbg.mkdir_prefix_no", th_dbg_mkdir_plan(th_s("/tmp/th-dbg47-mk/a/b/c"), th_s("/tmp/th-dbg47-mk/a/b/cd\n/tmp/th-dbg47-m")));
+    h_line("dbg.mkdir_exists2", th_dbg_mkdir_plan(th_s("/tmp/th-dbg47-mk/a"), th_s("/x\n/tmp/th-dbg47-mk/a\n/y")));
     h_line("dbg.init_unset_off", th_dbg_init_render(0, th_s(""), false, th_s(""), th_s(""), th_s("/tmp/th-dbg47-a"), th_s("20261223-010203"), 4242, true, th_s(""), th_s("1.2.3"), th_s("opencode-test"), th_s("01:02:03.004"), th_s("<os>"), false, th_s(""), false, th_s("")));
     h_line("dbg.init_args_on", th_dbg_init_render(0, th_s(""), false, th_s(""), th_s("--log-level\ndebug"), th_s("/tmp/th-dbg47-a"), th_s("20261223-010203"), 4242, true, th_s(""), th_s("1.2.3"), th_s("opencode-test"), th_s("01:02:03.004"), th_s("<os>"), true, th_s("http"), true, th_s("/bin/sq")));
     h_line("dbg.init_env_on", th_dbg_init_render(0, th_s(""), true, th_s("1"), th_s(""), th_s("/tmp/th-dbg47-a"), th_s("20261223-010203"), 4242, true, th_s(""), th_s("9.9"), th_s("opencode-test"), th_s("01:02:03.004"), th_s("<os>"), false, th_s(""), false, th_s("")));

@@ -22088,6 +22088,9 @@ let () =
   line "dbg.mkdir_exists" (dbg_mkdir_render "/tmp/th-dbg47-mk/a" ["/tmp/th-dbg47-mk/a"]);
   line "dbg.mkdir_root" (dbg_mkdir_render "/" []);
   line "dbg.mkdir_empty" (dbg_mkdir_render "" []);
+  line "dbg.mkdir_partial2" (dbg_mkdir_render "/tmp/th-dbg47-mk/a/b/c" ["/elsewhere"; "/tmp/th-dbg47-mk/a/b"]);
+  line "dbg.mkdir_prefix_no" (dbg_mkdir_render "/tmp/th-dbg47-mk/a/b/c" ["/tmp/th-dbg47-mk/a/b/cd"; "/tmp/th-dbg47-m"]);
+  line "dbg.mkdir_exists2" (dbg_mkdir_render "/tmp/th-dbg47-mk/a" ["/x"; "/tmp/th-dbg47-mk/a"; "/y"]);
   line "dbg.init_unset_off" (dbg_scenario "unset_off");
   line "dbg.init_args_on" (dbg_scenario "args_on");
   line "dbg.init_env_on" (dbg_scenario "env_on");

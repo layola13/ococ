@@ -1246,3 +1246,16 @@ pxcache + fuzzydbg + evmp + loccmd segments (TH_SEGMENT) and
 concatenates in oracle order. Pty --script loccmd preset
 added. Mini Kit untouched; AJ2 not executed; nothing added
 to 25027.
+
+TUI47 mkdir-plan fix: bear serial native rerun of e3ede6a
+(relay 85899) found a 2-line diff not reproduced locally --
+dbg.mkdir_partial / dbg.mkdir_exists included ancestor prefixes,
+i.e. the existing-dir stop in th_dbg_mkdir_plan did not take
+effect in bear's environment. The plan now scans the
+newline-packed existing list byte-wise (th_dbg_existing_has),
+avoiding Vec reassignment + split-derived Str equality, and
+three harness cases lock multi-entry / prefix-no-match /
+exists-among-many behavior. Oracle 4874 double-run identical,
+dump-sa 335835, native segmented base + pxcache + fuzzydbg +
+evmp + loccmd 4874/4874 0 diff rc0 (whole-harness heap arena
+still exhausts, disclosed), pty fuzzydbg self-test rc0.
