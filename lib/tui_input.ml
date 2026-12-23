@@ -1656,6 +1656,14 @@ let refresh_autocomplete state candidates =
     let options_for mode query =
       match mode with
       | Directory ->
+          (* autocomplete.tsx fileSearchKey computes
+             mentionSearchBase(search()) before the mode branch,
+             so the directory search (and the recents callback,
+             which reads the resolved query) also sheds a
+             #line-range suffix or a bare trailing #: "/cd
+             foo#12" completes directories matching "foo", and
+             selecting one replaces the whole argument *)
+          let query = mention_search_base query in
           let options, failed = directory_options candidates query in
           (* autocomplete.tsx supplementalDirectoryOptions: only
              a resolved search with an empty query prepends the
@@ -1857,7 +1865,8 @@ let refresh_autocomplete state candidates =
     (* only the directory search can fail (file.list error) *)
     let failed_for mode query =
       match mode with
-      | Directory -> snd (directory_options candidates query)
+      | Directory ->
+          snd (directory_options candidates (mention_search_base query))
       | Command | Reference -> false
     in
     let span_has_ws index =
