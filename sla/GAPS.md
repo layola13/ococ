@@ -7719,3 +7719,17 @@ bad-hostname ensure hangs, excluded), service_set
 remote random route, tunnel wait, /api/info + /api/pair
 success links/QR/SSH hint, pairing response errors and
 consent-ok faces unmodeled (POSTPARSE).
+
+AE12-S32 wizard deterministic faces (17 new cases, 1168
+total): header/description/current-command log, root/auth
+subcommand select frame (paging 10, selected description),
+quit EOF/Ctrl-C/Esc/Ctrl-D cancelled code 0, junk key beep,
+arrow up/down erase redraw, Enter select child then EOF at
+child prompt, --wizard=false/--no-wizard still start
+(base_args drops --wizard[=..], keeps --no-wizard),
+run/auth-list/update FLAGS first confirm prompt, unknown
+positional root spec, models Command ready + Run toggle EOF.
+Prompt engine (select/confirm/toggle/text/int) and
+wizard_parse_help mirrored for non-tty. tty raw-mode/colors
+(probed code 1), Run=yes execv built command, winsize>80
+erase wrapping unmodeled (POSTPARSE).

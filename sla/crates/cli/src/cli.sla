@@ -13452,6 +13452,1075 @@ fn cl_duplicate_message(flag: Str, count: i64) -> Str {
     return cl_cat3(cl_cat(cl_s("Invalid value for flag "), flag), cl_s(": \""), cl_cat3(cl_i64_s(count), cl_s(" occurrences\". Expected: at most 1 value"), cl_s("")));
 }
 
+// AE12-S32 wizard deterministic faces (lib/cli.ml 25704-26746):
+// header/current-command log, subcommand select, flag/arg prompts
+// (confirm/select/bool/text/int), quit keys, Run toggle. Non-tty
+// only: annotate is identity (colors need tty stdout), columns is
+// the scripted winsize. tty raw-mode/colors and Run=yes execv stay
+// POSTPARSE, disclosed in tests/GAPS.md.
+
+struct ClWizParam {
+    name: Str,
+    desc: Str,
+    flag: bool,
+    typ: Str,
+    has_typ: bool,
+    choices: Vec<Str>,
+    optional: bool,
+    variadic: bool,
+}
+
+struct ClWizHelp {
+    desc: Str,
+    flags: Vec<ClWizParam>,
+    args: Vec<ClWizParam>,
+    sub_names: Vec<Str>,
+    sub_descs: Vec<Str>,
+}
+
+struct ClWizKey {
+    // 0 up 1 down 2 left 3 right 4 home 5 end 6 delete 7 enter
+    // 8 tab 9 backspace 10 ctrl_a 11 ctrl_e 12 ctrl_u 13 char
+    // 14 other 15 quit
+    kind: i64,
+    text: Str,
+}
+
+struct ClWizRes {
+    quit: bool,
+    num: i64,
+    flag: bool,
+    text: Str,
+    line: Vec<Str>,
+}
+
+struct ClWizField {
+    cursor: i64,
+    chars: Vec<Str>,
+    error: Str,
+    has_error: bool,
+}
+
+fn cl_wiz_res(quit: bool) -> ClWizRes {
+    return ClWizRes { quit: quit, num: 0, flag: false, text: cl_s(""), line: Vec::new() };
+}
+
+fn cl_wiz_bytes3(a: i64, b: i64, c: i64) -> Str {
+    let v: Vec<u8> = Vec::new();
+    v.push(a as u8);
+    v.push(b as u8);
+    v.push(c as u8);
+    return str_from_vec(v);
+}
+
+fn cl_wiz_esc() -> Str { return cl_char_str(27); }
+fn cl_wiz_hide() -> Str { return cl_cat(cl_wiz_esc(), cl_s("[?25l")); }
+fn cl_wiz_show() -> Str { return cl_cat(cl_wiz_esc(), cl_s("[?25h")); }
+fn cl_wiz_ptr() -> Str { return cl_wiz_bytes3(226, 157, 175); }
+fn cl_wiz_trail() -> Str { return cl_wiz_bytes3(226, 128, 186); }
+fn cl_wiz_check() -> Str { return cl_wiz_bytes3(226, 156, 148); }
+fn cl_wiz_ellipsis() -> Str { return cl_wiz_bytes3(226, 128, 166); }
+fn cl_wiz_up_arrow() -> Str { return cl_wiz_bytes3(226, 134, 145); }
+fn cl_wiz_down_arrow() -> Str { return cl_wiz_bytes3(226, 134, 147); }
+fn cl_wiz_dot() -> Str {
+    let v: Vec<u8> = Vec::new();
+    v.push(194 as u8);
+    v.push(183 as u8);
+    return str_from_vec(v);
+}
+
+fn cl_wiz_utf16(s: Str) -> i64 {
+    let i: i64 = 0;
+    let acc: i64 = 0;
+    while i < cl_len(s) {
+        let lead: i64 = cl_byte(s, i);
+        let size: i64 = 1;
+        let units: i64 = 1;
+        if lead < 128 { size = 1; units = 1; }
+        else if lead >= 240 { size = 4; units = 2; }
+        else if lead >= 224 { size = 3; units = 1; }
+        else if lead >= 192 { size = 2; units = 1; }
+        else { size = 1; units = 1; };
+        i = i + size;
+        acc = acc + units;
+    }
+    return acc;
+}
+
+fn cl_wiz_render(value: Str, message: Str, leading: Str, trailing: Str) -> Str {
+    let raw: Vec<Str> = cl_split_char(message, 10);
+    let lines: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < raw.len() as i64 {
+        let line: Str = raw[i];
+        if cl_len(line) > 0 && cl_byte(line, cl_len(line) - 1) == 13 {
+            line = cl_sub(line, 0, cl_len(line) - 1);
+        };
+        lines.push(line);
+        i = i + 1;
+    }
+    let out: Str = cl_s("");
+    if !cl_eq(leading, cl_s("")) { out = cl_cat(leading, cl_s(" ")); };
+    out = cl_cat(out, cl_join_strs(&lines, cl_s("\n")));
+    if !cl_eq(trailing, cl_s("")) { out = cl_cat3(out, cl_s(" "), trailing); };
+    if !cl_eq(value, cl_s("")) { return cl_cat3(out, cl_s(" "), value); };
+    if !cl_eq(trailing, cl_s("")) { return cl_cat(out, cl_s(" ")); };
+    return out;
+}
+
+fn cl_wiz_erase_lines(rows: i64) -> Str {
+    let out: Str = cl_s("");
+    let i: i64 = 0;
+    while i < rows {
+        out = cl_cat(out, cl_cat(cl_wiz_esc(), cl_s("[2K")));
+        if i + 1 < rows { out = cl_cat(out, cl_cat(cl_wiz_esc(), cl_s("[1A"))); };
+        i = i + 1;
+    }
+    if rows > 0 { out = cl_cat(out, cl_cat(cl_wiz_esc(), cl_s("[G"))); };
+    return out;
+}
+
+fn cl_wiz_erase_text(st: &ClState, text: Str) -> Str {
+    let columns: i64 = st.winsize_cols;
+    if columns == 0 {
+        return cl_cat(cl_wiz_esc(), cl_s("[2K"));
+    };
+    let lines: Vec<Str> = cl_split_char(text, 10);
+    let rows: i64 = 0;
+    let i: i64 = 0;
+    while i < lines.len() as i64 {
+        let extra: i64 = cl_wiz_utf16(lines[i]) - 1;
+        if extra < 0 { extra = 0; };
+        rows = rows + 1 + extra / columns;
+        i = i + 1;
+    }
+    return cl_wiz_erase_lines(rows);
+}
+
+fn cl_wiz_clear_of(st: &ClState, plain: Str) -> Str {
+    return cl_cat3(cl_wiz_erase_text(st, plain),
+        cl_cat(cl_wiz_esc(), cl_s("[2K")), cl_cat(cl_wiz_esc(), cl_s("[G")));
+}
+
+fn cl_wiz_read_byte(st: &ClState) -> i64 {
+    if st.stdin_pos >= cl_len(st.stdin_data) { return -1; };
+    let b: i64 = cl_byte(st.stdin_data, st.stdin_pos);
+    st.stdin_pos = st.stdin_pos + 1;
+    return b;
+}
+
+fn cl_wiz_key(kind: i64) -> ClWizKey {
+    return ClWizKey { kind: kind, text: cl_s("") };
+}
+
+fn cl_wiz_read_key(st: &ClState) -> ClWizKey {
+    let c: i64 = cl_wiz_read_byte(st);
+    if c < 0 { return cl_wiz_key(15); };
+    if c == 3 || c == 4 { return cl_wiz_key(15); };
+    if c == 13 || c == 10 { return cl_wiz_key(7); };
+    if c == 9 { return cl_wiz_key(8); };
+    if c == 127 || c == 8 { return cl_wiz_key(9); };
+    if c == 1 { return cl_wiz_key(10); };
+    if c == 5 { return cl_wiz_key(11); };
+    if c == 21 { return cl_wiz_key(12); };
+    if c == 27 {
+        if st.stdin_pos >= cl_len(st.stdin_data) { return cl_wiz_key(15); };
+        let c2: i64 = cl_wiz_read_byte(st);
+        if c2 == 91 {
+            let params: Str = cl_s("");
+            let final: i64 = -1;
+            while final < 0 {
+                let pc: i64 = cl_wiz_read_byte(st);
+                if pc < 0 { return cl_wiz_key(15); };
+                if pc == 65 || pc == 66 || pc == 67 || pc == 68 || pc == 72 || pc == 70 || pc == 126 {
+                    final = pc;
+                } else {
+                    params = cl_cat(params, cl_char_str(pc));
+                };
+            }
+            if final == 65 { return cl_wiz_key(0); };
+            if final == 66 { return cl_wiz_key(1); };
+            if final == 67 { return cl_wiz_key(3); };
+            if final == 68 { return cl_wiz_key(2); };
+            if final == 72 { return cl_wiz_key(4); };
+            if final == 70 { return cl_wiz_key(5); };
+            if cl_eq(params, cl_s("1")) || cl_eq(params, cl_s("7")) { return cl_wiz_key(4); };
+            if cl_eq(params, cl_s("4")) || cl_eq(params, cl_s("8")) { return cl_wiz_key(5); };
+            if cl_eq(params, cl_s("3")) { return cl_wiz_key(6); };
+            return cl_wiz_key(14);
+        };
+        if c2 == 79 {
+            let pc: i64 = cl_wiz_read_byte(st);
+            if pc < 0 { return cl_wiz_key(15); };
+            if pc == 65 { return cl_wiz_key(0); };
+            if pc == 66 { return cl_wiz_key(1); };
+            if pc == 67 { return cl_wiz_key(3); };
+            if pc == 68 { return cl_wiz_key(2); };
+            if pc == 72 { return cl_wiz_key(4); };
+            if pc == 70 { return cl_wiz_key(5); };
+            return cl_wiz_key(14);
+        };
+        return cl_wiz_key(14);
+    };
+    if c < 32 { return cl_wiz_key(14); };
+    let size: i64 = 0;
+    if c >= 240 { size = 3; } else if c >= 224 { size = 2; } else if c >= 192 { size = 1; };
+    let text: Str = cl_char_str(c);
+    let i: i64 = 0;
+    while i < size {
+        let b: i64 = cl_wiz_read_byte(st);
+        if b < 0 { return cl_wiz_key(15); };
+        text = cl_cat(text, cl_char_str(b));
+        i = i + 1;
+    }
+    return ClWizKey { kind: 13, text: text };
+}
+
+fn cl_wiz_select_choices(names: &Vec<Str>, descs: &Vec<Str>, cursor: i64, plain: bool) -> Str {
+    let total: i64 = names.len() as i64;
+    let start: i64 = cursor - 5;
+    if start > total - 10 { start = total - 10; };
+    if start < 0 { start = 0; };
+    let stop: i64 = start + 10;
+    if stop > total { stop = total; };
+    let lines: Vec<Str> = Vec::new();
+    let index: i64 = start;
+    while index < stop {
+        let paging: Str = cl_s(" ");
+        if index == start && start > 0 { paging = cl_wiz_up_arrow(); }
+        else if index + 1 == stop && stop < total { paging = cl_wiz_down_arrow(); };
+        let prefix: Str = cl_cat(paging, cl_s(" "));
+        if index == cursor { prefix = cl_cat(cl_wiz_ptr(), paging); };
+        let description: Str = cl_s("");
+        if index == cursor && !cl_eq(descs[index], cl_s("")) {
+            description = cl_cat(cl_s("- "), descs[index]);
+        };
+        lines.push(cl_cat4(prefix, names[index], cl_s(" "), description));
+        index = index + 1;
+    }
+    return cl_join_strs(&lines, cl_s("\n"));
+}
+
+fn cl_wiz_select_frame(message: Str, names: &Vec<Str>, descs: &Vec<Str>, cursor: i64) -> Str {
+    return cl_cat3(cl_wiz_hide(),
+        cl_wiz_render(cl_s(""), message, cl_s("?"), cl_wiz_trail()),
+        cl_cat(cl_s("\n"), cl_wiz_select_choices(names, descs, cursor, false)));
+}
+
+fn cl_wiz_select(st: &ClState, message: Str, names: &Vec<Str>, descs: &Vec<Str>) -> ClWizRes {
+    let total: i64 = names.len() as i64;
+    let cursor: i64 = 0;
+    cl_print(st, cl_wiz_select_frame(message, names, descs, cursor));
+    while true {
+        let key: ClWizKey = cl_wiz_read_key(st);
+        if key.kind == 15 {
+            cl_print(st, cl_wiz_show());
+            return cl_wiz_res(true);
+        };
+        let action: i64 = 0;
+        let next: i64 = cursor;
+        if key.kind == 0 || (key.kind == 13 && cl_eq(key.text, cl_s("k"))) {
+            action = 1;
+            if cursor == 0 { next = total - 1; } else { next = cursor - 1; };
+        } else if key.kind == 1 || (key.kind == 13 && cl_eq(key.text, cl_s("j"))) {
+            action = 1;
+            if cursor + 1 == total { next = 0; } else { next = cursor + 1; };
+        } else if key.kind == 8 {
+            action = 1;
+            next = (cursor + 1) % total;
+        } else if key.kind == 7 {
+            action = 2;
+        };
+        if action == 0 {
+            cl_print(st, cl_char_str(7));
+        } else if action == 1 {
+            let plain: Str = cl_cat3(
+                cl_wiz_render(cl_s(""), message, cl_s("?"), cl_wiz_trail()),
+                cl_s("\n"), cl_wiz_select_choices(names, descs, cursor, true));
+            cursor = next;
+            cl_print(st, cl_cat(cl_wiz_clear_of(st, plain),
+                cl_wiz_select_frame(message, names, descs, cursor)));
+        } else {
+            let plain: Str = cl_cat3(
+                cl_wiz_render(cl_s(""), message, cl_s("?"), cl_wiz_trail()),
+                cl_s("\n"), cl_wiz_select_choices(names, descs, cursor, true));
+            let submitted: Str = cl_cat4(
+                cl_wiz_render(cl_s(""), message, cl_wiz_check(), cl_wiz_ellipsis()),
+                cl_s(" "), names[cursor], cl_s("\n"));
+            cl_print(st, cl_cat(cl_wiz_clear_of(st, plain), submitted));
+            cl_print(st, cl_wiz_show());
+            let res: ClWizRes = cl_wiz_res(false);
+            res.num = cursor;
+            return res;
+        };
+    }
+    return cl_wiz_res(true);
+}
+
+fn cl_wiz_confirm(st: &ClState, message: Str, yes_label: Str, no_label: Str, yes_ph: Str, no_ph: Str) -> ClWizRes {
+    let state: bool = false;
+    let ph: Str = no_ph;
+    cl_print(st, cl_cat(cl_wiz_hide(),
+        cl_wiz_render(ph, message, cl_s("?"), cl_wiz_trail())));
+    while true {
+        let key: ClWizKey = cl_wiz_read_key(st);
+        if key.kind == 15 {
+            cl_print(st, cl_wiz_show());
+            return cl_wiz_res(true);
+        };
+        let submit: bool = false;
+        let value: bool = state;
+        if key.kind == 7 {
+            submit = true;
+        } else if key.kind == 13 {
+            let v: Str = cl_lower(key.text);
+            let first: i64 = cl_byte(v, 0);
+            let last: i64 = cl_byte(v, cl_len(v) - 1);
+            if first == 121 || last == 116 { submit = true; value = true; }
+            else if first == 110 || last == 102 { submit = true; value = false; };
+        };
+        if !submit {
+            cl_print(st, cl_char_str(7));
+        } else {
+            let plain: Str = cl_wiz_render(ph, message, cl_s("?"), cl_wiz_trail());
+            let label: Str = no_label;
+            if value { label = yes_label; };
+            let submitted: Str = cl_cat(
+                cl_wiz_render(label, message, cl_wiz_check(), cl_wiz_ellipsis()),
+                cl_s("\n"));
+            cl_print(st, cl_cat(cl_wiz_clear_of(st, plain), submitted));
+            cl_print(st, cl_wiz_show());
+            let res: ClWizRes = cl_wiz_res(false);
+            res.flag = value;
+            return res;
+        };
+    }
+    return cl_wiz_res(true);
+}
+
+fn cl_wiz_toggle_text(active: Str, inactive: Str, value: bool) -> Str {
+    return cl_cat4(active, cl_s(" / "), inactive, cl_s(""));
+}
+
+fn cl_wiz_toggle(st: &ClState, message: Str, active: Str, inactive: Str) -> ClWizRes {
+    let state: bool = true;
+    cl_print(st, cl_cat(cl_wiz_hide(),
+        cl_wiz_render(cl_wiz_toggle_text(active, inactive, state), message, cl_s("?"), cl_wiz_trail())));
+    while true {
+        let key: ClWizKey = cl_wiz_read_key(st);
+        if key.kind == 15 {
+            cl_print(st, cl_wiz_show());
+            return cl_wiz_res(true);
+        };
+        let action: i64 = 0;
+        let next: bool = state;
+        if (key.kind == 13 && (cl_eq(key.text, cl_s("0")) || cl_eq(key.text, cl_s("j"))))
+            || key.kind == 6 || key.kind == 3 || key.kind == 1 {
+            action = 1; next = false;
+        } else if (key.kind == 13 && (cl_eq(key.text, cl_s("1")) || cl_eq(key.text, cl_s("k"))))
+            || key.kind == 2 || key.kind == 0 {
+            action = 1; next = true;
+        } else if key.kind == 8 {
+            action = 1; next = !state;
+        } else if key.kind == 7 {
+            action = 2;
+        };
+        if action == 0 {
+            cl_print(st, cl_char_str(7));
+        } else if action == 1 {
+            let plain: Str = cl_wiz_render(
+                cl_cat3(active, cl_s(" / "), inactive), message, cl_s("?"), cl_wiz_trail());
+            state = next;
+            cl_print(st, cl_cat(cl_wiz_clear_of(st, plain),
+                cl_cat(cl_wiz_hide(),
+                    cl_wiz_render(cl_wiz_toggle_text(active, inactive, state), message, cl_s("?"), cl_wiz_trail()))));
+        } else {
+            let plain: Str = cl_wiz_render(
+                cl_cat3(active, cl_s(" / "), inactive), message, cl_s("?"), cl_wiz_trail());
+            let submitted: Str = cl_cat(
+                cl_wiz_render(cl_wiz_toggle_text(active, inactive, state), message, cl_wiz_check(), cl_wiz_ellipsis()),
+                cl_s("\n"));
+            cl_print(st, cl_cat(cl_wiz_clear_of(st, plain), submitted));
+            cl_print(st, cl_wiz_show());
+            let res: ClWizRes = cl_wiz_res(false);
+            res.flag = state;
+            return res;
+        };
+    }
+    return cl_wiz_res(true);
+}
+
+fn cl_wiz_field_of(value: Str) -> ClWizField {
+    let chars: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < cl_len(value) {
+        let lead: i64 = cl_byte(value, i);
+        let size: i64 = 1;
+        if lead >= 240 { size = 4; } else if lead >= 224 { size = 3; } else if lead >= 192 { size = 2; };
+        if size > cl_len(value) - i { size = cl_len(value) - i; };
+        chars.push(cl_sub(value, i, size));
+        i = i + size;
+    }
+    return ClWizField { cursor: chars.len() as i64, chars: chars, error: cl_s(""), has_error: false };
+}
+
+fn cl_wiz_field_text(field: &ClWizField) -> Str {
+    return cl_join_strs(&field.chars, cl_s(""));
+}
+
+fn cl_wiz_field_frame(message: Str, field: &ClWizField, submitted: bool) -> Str {
+    let leading: Str = cl_s("?");
+    let trailing: Str = cl_wiz_trail();
+    if submitted { leading = cl_wiz_check(); trailing = cl_wiz_ellipsis(); };
+    let out: Str = cl_wiz_render(cl_wiz_field_text(field), message, leading, trailing);
+    if submitted { return cl_cat(out, cl_s("\n")); };
+    let err: Str = cl_s("");
+    if field.has_error {
+        err = cl_cat4(cl_cat(cl_wiz_esc(), cl_s("[s\n")),
+            cl_wiz_trail(), cl_cat(cl_s(" "), field.error),
+            cl_cat(cl_wiz_esc(), cl_s("[u")));
+    };
+    let offset: i64 = field.cursor - field.chars.len() as i64;
+    let moved: Str = cl_s("");
+    if offset > 0 {
+        moved = cl_cat3(cl_wiz_esc(), cl_cat(cl_s("["), cl_i64_s(offset)), cl_s("C"));
+    } else if offset < 0 {
+        moved = cl_cat3(cl_wiz_esc(), cl_cat(cl_s("["), cl_i64_s(0 - offset)), cl_s("D"));
+    };
+    return cl_cat3(out, err, moved);
+}
+
+fn cl_wiz_field_clear(st: &ClState, message: Str, field: &ClWizField) -> Str {
+    let output: Str = cl_wiz_render(cl_wiz_field_text(field), message, cl_s("?"), cl_wiz_trail());
+    if !field.has_error { return cl_wiz_clear_of(st, output); };
+    let error_text: Str = cl_cat3(cl_wiz_trail(), cl_s(" "), field.error);
+    let columns: i64 = st.winsize_cols;
+    let lines: i64 = 0;
+    if columns == 0 {
+        lines = cl_split_char(error_text, 10).len() as i64;
+    } else {
+        let parts: Vec<Str> = cl_split_char(error_text, 10);
+        let i: i64 = 0;
+        while i < parts.len() as i64 {
+            let n: i64 = (cl_wiz_utf16(parts[i]) + columns - 1) / columns;
+            if n < 1 { n = 1; };
+            lines = lines + n;
+            i = i + 1;
+        }
+    }
+    return cl_cat4(
+        cl_cat3(cl_wiz_esc(), cl_cat(cl_s("["), cl_i64_s(lines)), cl_s("B")),
+        cl_wiz_erase_text(st, cl_cat(cl_s("\n"), error_text)),
+        cl_wiz_erase_text(st, output),
+        cl_cat3(cl_wiz_esc(), cl_s("[2K"), cl_cat(cl_wiz_esc(), cl_s("[G"))));
+}
+
+fn cl_wiz_clone_strs(v: &Vec<Str>) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < v.len() as i64 { out.push(v[i]); i = i + 1; }
+    return out;
+}
+
+fn cl_wiz_field_at(field: &ClWizField, cursor: i64) -> ClWizField {
+    return ClWizField { cursor: cursor, chars: cl_wiz_clone_strs(&field.chars), error: cl_s(""), has_error: false };
+}
+
+fn cl_wiz_text(st: &ClState, message: Str) -> ClWizRes {
+    let field: ClWizField = cl_wiz_field_of(cl_s(""));
+    cl_print(st, cl_wiz_field_frame(message, &field, false));
+    while true {
+        let key: ClWizKey = cl_wiz_read_key(st);
+        if key.kind == 15 {
+            cl_print(st, cl_wiz_show());
+            return cl_wiz_res(true);
+        };
+        let length: i64 = field.chars.len() as i64;
+        let action: i64 = 0;
+        let next: ClWizField = field;
+        if key.kind == 12 {
+            action = 1; next = cl_wiz_field_of(cl_s(""));
+        } else if key.kind == 10 {
+            action = 1; next = cl_wiz_field_at(&field, 0);
+        } else if key.kind == 11 {
+            action = 1; next = cl_wiz_field_at(&field, length);
+        } else if key.kind == 9 {
+            if field.cursor > 0 {
+                action = 1;
+                let kept: Vec<Str> = Vec::new();
+                let i: i64 = 0;
+                while i < length {
+                    if i != field.cursor - 1 { kept.push(field.chars[i]); };
+                    i = i + 1;
+                }
+                next = ClWizField { cursor: field.cursor - 1, chars: kept, error: cl_s(""), has_error: false };
+            };
+        } else if key.kind == 2 {
+            if field.cursor > 0 { action = 1; next = cl_wiz_field_at(&field, field.cursor - 1); };
+        } else if key.kind == 3 {
+            if field.cursor < length { action = 1; next = cl_wiz_field_at(&field, field.cursor + 1); };
+        } else if key.kind == 4 {
+            action = 1; next = cl_wiz_field_at(&field, 0);
+        } else if key.kind == 5 {
+            action = 1; next = cl_wiz_field_at(&field, length);
+        } else if key.kind == 7 {
+            action = 2;
+        } else if key.kind == 8 {
+            if length > 0 { action = 1; next = cl_wiz_field_at(&field, length); };
+        } else if key.kind == 13 {
+            action = 1;
+            let kept: Vec<Str> = Vec::new();
+            let i: i64 = 0;
+            while i < field.cursor { kept.push(field.chars[i]); i = i + 1; }
+            kept.push(key.text);
+            while i < length { kept.push(field.chars[i]); i = i + 1; }
+            next = ClWizField { cursor: field.cursor + 1, chars: kept, error: cl_s(""), has_error: false };
+        };
+        if action == 0 {
+            cl_print(st, cl_char_str(7));
+        } else if action == 1 {
+            let erase: Str = cl_wiz_field_clear(st, message, &field);
+            field = next;
+            cl_print(st, cl_cat(erase, cl_wiz_field_frame(message, &field, false)));
+        } else {
+            let erase: Str = cl_wiz_field_clear(st, message, &field);
+            cl_print(st, cl_cat(erase, cl_wiz_field_frame(message, &field, true)));
+            cl_print(st, cl_wiz_show());
+            let res: ClWizRes = cl_wiz_res(false);
+            res.text = cl_wiz_field_text(&field);
+            return res;
+        };
+    }
+    return cl_wiz_res(true);
+}
+
+fn cl_wiz_parse_int(text: Str) -> ClWizRes {
+    let res: ClWizRes = cl_wiz_res(false);
+    let i: i64 = 0;
+    while i < cl_len(text) && cl_byte(text, i) == 32 { i = i + 1; }
+    let rest: Str = cl_sub(text, i, cl_len(text) - i);
+    let sign: i64 = 1;
+    if cl_len(rest) > 0 && cl_byte(rest, 0) == 45 {
+        sign = -1;
+        rest = cl_sub(rest, 1, cl_len(rest) - 1);
+    } else if cl_len(rest) > 0 && cl_byte(rest, 0) == 43 {
+        rest = cl_sub(rest, 1, cl_len(rest) - 1);
+    };
+    let n: i64 = 0;
+    let value: i64 = 0;
+    while n < cl_len(rest) && cl_is_digit(cl_byte(rest, n)) {
+        value = value * 10 + cl_byte(rest, n) - 48;
+        n = n + 1;
+    }
+    if n == 0 { res.quit = true; return res; };
+    res.num = sign * value;
+    return res;
+}
+
+fn cl_wiz_int(st: &ClState, message: Str, def: i64, min_value: i64) -> ClWizRes {
+    let field: ClWizField = cl_wiz_field_of(cl_i64_s(def));
+    cl_print(st, cl_wiz_field_frame(message, &field, false));
+    while true {
+        let key: ClWizKey = cl_wiz_read_key(st);
+        if key.kind == 15 {
+            cl_print(st, cl_wiz_show());
+            return cl_wiz_res(true);
+        };
+        let text: Str = cl_wiz_field_text(&field);
+        let action: i64 = 0;
+        let next: ClWizField = field;
+        let submit_value: i64 = 0;
+        if key.kind == 12 {
+            action = 1; next = cl_wiz_field_of(cl_s(""));
+        } else if key.kind == 9 {
+            if !cl_eq(text, cl_s("")) {
+                action = 1;
+                next = cl_wiz_field_of(cl_sub(text, 0, cl_len(text) - 1));
+            };
+        } else if key.kind == 0 || (key.kind == 13 && cl_eq(key.text, cl_s("k"))) {
+            action = 1;
+            let v: i64 = 1;
+            if !cl_eq(text, cl_s("")) && !cl_eq(text, cl_s("-")) {
+                let p: ClWizRes = cl_wiz_parse_int(text);
+                v = p.num + 1;
+                if p.quit { v = 1; };
+            };
+            next = cl_wiz_field_of(cl_i64_s(v));
+        } else if key.kind == 1 || (key.kind == 13 && cl_eq(key.text, cl_s("j"))) {
+            action = 1;
+            let v: i64 = -1;
+            if !cl_eq(text, cl_s("")) && !cl_eq(text, cl_s("-")) {
+                let p: ClWizRes = cl_wiz_parse_int(text);
+                v = p.num - 1;
+                if p.quit { v = -1; };
+            };
+            next = cl_wiz_field_of(cl_i64_s(v));
+        } else if key.kind == 7 {
+            let p: ClWizRes = cl_wiz_parse_int(text);
+            if p.quit {
+                action = 1;
+                next = ClWizField { cursor: field.cursor, chars: cl_wiz_clone_strs(&field.chars),
+                    error: cl_s("Must provide an integer value"), has_error: true };
+            } else if p.num < min_value {
+                action = 1;
+                next = ClWizField { cursor: field.cursor, chars: cl_wiz_clone_strs(&field.chars),
+                    error: cl_cat4(cl_i64_s(p.num), cl_s(" must be greater than or equal to "), cl_i64_s(min_value), cl_s("")),
+                    has_error: true };
+            } else {
+                action = 2;
+                submit_value = p.num;
+            };
+        } else if key.kind == 13 {
+            if cl_eq(text, cl_s("")) && cl_eq(key.text, cl_s("-")) {
+                action = 1; next = cl_wiz_field_of(cl_s("-"));
+            } else {
+                let p: ClWizRes = cl_wiz_parse_int(cl_cat(text, key.text));
+                if !p.quit {
+                    action = 1; next = cl_wiz_field_of(cl_i64_s(p.num));
+                };
+            };
+        };
+        if action == 0 {
+            cl_print(st, cl_char_str(7));
+        } else if action == 1 {
+            let erase: Str = cl_wiz_field_clear(st, message, &field);
+            field = next;
+            cl_print(st, cl_cat(erase, cl_wiz_field_frame(message, &field, false)));
+        } else {
+            let erase: Str = cl_wiz_field_clear(st, message, &field);
+            cl_print(st, cl_cat(erase, cl_wiz_field_frame(message, &field, true)));
+            cl_print(st, cl_wiz_show());
+            let res: ClWizRes = cl_wiz_res(false);
+            res.num = submit_value;
+            return res;
+        };
+    }
+    return cl_wiz_res(true);
+}
+
+fn cl_wiz_contains(s: Str, sub: Str) -> bool {
+    let n: i64 = cl_len(s);
+    let m: i64 = cl_len(sub);
+    if m == 0 { return true; };
+    let i: i64 = 0;
+    while i + m <= n {
+        if cl_eq(cl_sub(s, i, m), sub) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn cl_wiz_choices(desc: Str, typ: Str, has_typ: bool) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let idx: i64 = cl_index_opt(desc, 0, 40);
+    if idx >= 0 && cl_wiz_contains(desc, cl_s("(choices:")) {
+        let j: i64 = idx + 9;
+        let k: i64 = cl_index_opt(desc, j, 41);
+        if k < 0 { k = cl_len(desc); };
+        let parts: Vec<Str> = cl_split_char(cl_sub(desc, j, k - j), 44);
+        let i: i64 = 0;
+        while i < parts.len() as i64 {
+            out.push(cl_trim(parts[i]));
+            i = i + 1;
+        }
+        return out;
+    };
+    if has_typ && cl_starts_with(typ, cl_s("<")) {
+        let inner: Str = cl_sub(typ, 1, cl_len(typ) - 2);
+        let parts: Vec<Str> = cl_split_char(inner, 124);
+        let i: i64 = 0;
+        while i < parts.len() as i64 {
+            out.push(cl_trim(parts[i]));
+            i = i + 1;
+        }
+    };
+    return out;
+}
+
+fn cl_wiz_parse_help(help: Str) -> ClWizHelp {
+    let out: ClWizHelp = ClWizHelp {
+        desc: cl_s(""), flags: Vec::new(), args: Vec::new(),
+        sub_names: Vec::new(), sub_descs: Vec::new(),
+    };
+    let section: Str = cl_s("");
+    let lines: Vec<Str> = cl_split_char(help, 10);
+    let li: i64 = 0;
+    while li < lines.len() as i64 {
+        let line: Str = lines[li];
+        let trimmed: Str = cl_trim(line);
+        if cl_eq(trimmed, cl_s("DESCRIPTION")) || cl_eq(trimmed, cl_s("USAGE"))
+            || cl_eq(trimmed, cl_s("ARGUMENTS")) || cl_eq(trimmed, cl_s("FLAGS"))
+            || cl_eq(trimmed, cl_s("GLOBAL FLAGS")) || cl_eq(trimmed, cl_s("SUBCOMMANDS")) {
+            section = trimmed;
+        } else if cl_starts_with(line, cl_s("  ")) && !cl_eq(trimmed, cl_s("")) {
+            let gap: i64 = -1;
+            let gi: i64 = 2;
+            while gi + 1 < cl_len(line) && gap < 0 {
+                if cl_byte(line, gi) == 32 && cl_byte(line, gi + 1) == 32 && gi > 2 {
+                    gap = gi;
+                };
+                gi = gi + 1;
+            }
+            let name_part: Str = trimmed;
+            let desc: Str = cl_s("");
+            if gap >= 0 {
+                name_part = cl_trim(cl_sub(line, 0, gap));
+                desc = cl_trim(cl_sub(line, gap, cl_len(line) - gap));
+            };
+            if cl_eq(section, cl_s("DESCRIPTION")) {
+                if cl_eq(out.desc, cl_s("")) { out.desc = trimmed; };
+            } else if cl_eq(section, cl_s("FLAGS")) && cl_starts_with(name_part, cl_s("--")) {
+                let tokens: Vec<Str> = cl_split_char(name_part, 32);
+                let first: Str = tokens[0];
+                let comma: i64 = cl_index_opt(first, 0, 44);
+                if comma >= 0 { first = cl_sub(first, 0, comma); };
+                let flag: Str = cl_sub(first, 2, cl_len(first) - 2);
+                let typ: Str = cl_s("");
+                let has_typ: bool = false;
+                let ti: i64 = 0;
+                while ti < tokens.len() as i64 && !has_typ {
+                    let t: Str = tokens[ti];
+                    if !cl_starts_with(t, cl_s("--")) && !cl_starts_with(t, cl_s("-"))
+                        && !cl_eq(t, cl_s(",")) {
+                        typ = t;
+                        has_typ = true;
+                    };
+                    ti = ti + 1;
+                }
+                out.flags.push(ClWizParam {
+                    name: flag, desc: desc, flag: true, typ: typ, has_typ: has_typ,
+                    choices: cl_wiz_choices(desc, typ, has_typ),
+                    optional: true, variadic: cl_wiz_contains(name_part, cl_s("...")),
+                });
+            } else if cl_eq(section, cl_s("ARGUMENTS")) {
+                let tokens: Vec<Str> = cl_split_char(name_part, 32);
+                let typ: Str = cl_s("");
+                let has_typ: bool = false;
+                if tokens.len() as i64 > 1 { typ = tokens[1]; has_typ = true; };
+                out.args.push(ClWizParam {
+                    name: tokens[0], desc: desc, flag: false, typ: typ, has_typ: has_typ,
+                    choices: cl_wiz_choices(desc, typ, has_typ),
+                    optional: cl_wiz_contains(desc, cl_s("(optional)"))
+                        || cl_wiz_contains(tokens[0], cl_s("...")),
+                    variadic: cl_wiz_contains(tokens[0], cl_s("...")),
+                });
+            } else if cl_eq(section, cl_s("SUBCOMMANDS")) {
+                let tokens: Vec<Str> = cl_split_char(name_part, 32);
+                let first: Str = tokens[0];
+                let comma: i64 = cl_index_opt(first, 0, 44);
+                if comma >= 0 { first = cl_sub(first, 0, comma); };
+                if !cl_eq(first, cl_s("")) {
+                    out.sub_names.push(first);
+                    out.sub_descs.push(desc);
+                };
+            };
+        };
+        li = li + 1;
+    }
+    return out;
+}
+
+fn cl_wiz_strip_marker(desc: Str, marker: Str) -> Str {
+    let i: i64 = 0;
+    while i + cl_len(marker) <= cl_len(desc) {
+        if cl_eq(cl_sub(desc, i, cl_len(marker)), marker) {
+            return cl_trim(cl_sub(desc, 0, i));
+        };
+        i = i + 1;
+    }
+    return desc;
+}
+
+fn cl_wiz_label(param: &ClWizParam) -> Str {
+    let desc: Str = cl_trim(param.desc);
+    desc = cl_wiz_strip_marker(desc, cl_s(" (choices:"));
+    desc = cl_wiz_strip_marker(desc, cl_s(" (optional)"));
+    let base: Str = cl_s("");
+    if param.flag && !cl_eq(desc, cl_s("")) && cl_len(desc) <= 32 {
+        base = desc;
+    } else {
+        let words: Vec<Str> = Vec::new();
+        let dash: Vec<Str> = cl_split_char(param.name, 45);
+        let di: i64 = 0;
+        while di < dash.len() as i64 {
+            let under: Vec<Str> = cl_split_char(dash[di], 95);
+            let ui: i64 = 0;
+            while ui < under.len() as i64 {
+                if !cl_eq(under[ui], cl_s("")) { words.push(under[ui]); };
+                ui = ui + 1;
+            }
+            di = di + 1;
+        }
+        if words.len() as i64 == 0 {
+            base = param.name;
+        } else {
+            let first: Str = words[0];
+            let cap: Str = first;
+            let c0: i64 = cl_byte(first, 0);
+            if c0 >= 97 && c0 <= 122 {
+                cap = cl_cat(cl_sub(cl_s("ABCDEFGHIJKLMNOPQRSTUVWXYZ"), c0 - 97, 1),
+                    cl_sub(first, 1, cl_len(first) - 1));
+            };
+            base = cap;
+            if words.len() as i64 > 1 {
+                let rest: Vec<Str> = Vec::new();
+                let wi: i64 = 1;
+                while wi < words.len() as i64 { rest.push(words[wi]); wi = wi + 1; }
+                base = cl_cat3(cap, cl_s(" "), cl_join_strs(&rest, cl_s(" ")));
+            };
+        };
+    }
+    if param.flag {
+        return cl_cat4(base, cl_s(" (--"), param.name, cl_s(")"));
+    };
+    return base;
+}
+
+fn cl_wiz_shell_word(arg: Str) -> Str {
+    let plain: bool = !cl_eq(arg, cl_s(""));
+    let i: i64 = 0;
+    while i < cl_len(arg) && plain {
+        let c: i64 = cl_byte(arg, i);
+        let ok: bool = (c >= 97 && c <= 122) || (c >= 65 && c <= 90)
+            || (c >= 48 && c <= 57)
+            || cl_contains_byte(cl_s("_./:@%+=,-"), c);
+        if !ok { plain = false; };
+        i = i + 1;
+    }
+    if plain { return arg; };
+    let parts: Vec<Str> = cl_split_char(arg, 39);
+    return cl_cat3(cl_s("'"), cl_join_strs(&parts, cl_s("'\"'\"'")), cl_s("'"));
+}
+
+fn cl_wiz_log_command(st: &ClState, label: Str, line: &Vec<Str>) {
+    let wrapped: Vec<Str> = Vec::new();
+    let current: Str = cl_s("  $ ");
+    let i: i64 = 0;
+    while i < line.len() as i64 {
+        let arg: Str = cl_wiz_shell_word(line[i]);
+        let separator: Str = cl_s(" ");
+        if cl_eq(current, cl_s("  $ ")) || cl_eq(current, cl_s("    ")) {
+            separator = cl_s("");
+        };
+        if cl_wiz_utf16(current) + cl_len(separator) + cl_wiz_utf16(arg) > 88
+            && !cl_eq(current, cl_s("  $ ")) {
+            wrapped.push(cl_cat(current, cl_s(" \\")));
+            current = cl_cat(cl_s("    "), arg);
+        } else {
+            current = cl_cat3(current, separator, arg);
+        };
+        i = i + 1;
+    }
+    if !cl_eq(current, cl_s("  $ ")) { wrapped.push(current); };
+    let parts: Vec<Str> = Vec::new();
+    parts.push(label);
+    let wi: i64 = 0;
+    while wi < wrapped.len() as i64 { parts.push(wrapped[wi]); wi = wi + 1; }
+    parts.push(cl_s(""));
+    cl_println(st, cl_join_strs(&parts, cl_s("\n")));
+}
+
+fn cl_wiz_prompt_param(st: &ClState, param: &ClWizParam) -> ClWizRes {
+    let label: Str = cl_wiz_label(param);
+    if param.optional {
+        let ask: ClWizRes = cl_wiz_confirm(st,
+            cl_cat3(cl_s("Set "), label, cl_s("?")),
+            cl_s("yes"), cl_s("no"), cl_s("(Y/n)"), cl_s("(y/N)"));
+        if ask.quit { return ask; };
+        if !ask.flag {
+            cl_print(st, cl_s("\n"));
+            return cl_wiz_res(false);
+        };
+    };
+    let count: i64 = 1;
+    if param.variadic {
+        let n: ClWizRes = cl_wiz_int(st, cl_cat(label, cl_s(" count")), 0, 0);
+        if n.quit { return n; };
+        count = n.num;
+    };
+    let values: Vec<Str> = Vec::new();
+    let vi: i64 = 0;
+    while vi < count {
+        if param.choices.len() as i64 > 0 {
+            let descs: Vec<Str> = Vec::new();
+            let ci: i64 = 0;
+            while ci < param.choices.len() as i64 { descs.push(cl_s("")); ci = ci + 1; }
+            let sel: ClWizRes = cl_wiz_select(st, label, &param.choices, &descs);
+            if sel.quit { return sel; };
+            values.push(param.choices[sel.num]);
+        } else if param.flag && !param.has_typ {
+            let b: ClWizRes = cl_wiz_confirm(st, label,
+                cl_s("true"), cl_s("false"), cl_s("(T/f)"), cl_s("(t/F)"));
+            if b.quit { return b; };
+            if b.flag { values.push(cl_s("true")); } else { values.push(cl_s("false")); };
+        } else {
+            let t: ClWizRes = cl_wiz_text(st, label);
+            if t.quit { return t; };
+            values.push(t.text);
+        };
+        vi = vi + 1;
+    }
+    cl_print(st, cl_s("\n"));
+    let res: ClWizRes = cl_wiz_res(false);
+    if !param.flag {
+        res.line = values;
+        return res;
+    };
+    if !param.has_typ {
+        if values.len() as i64 == 1 && cl_eq(values[0], cl_s("true")) {
+            res.line.push(cl_cat(cl_s("--"), param.name));
+        };
+        return res;
+    };
+    let i: i64 = 0;
+    while i < values.len() as i64 {
+        let value: Str = values[i];
+        if cl_len(value) > 1 && cl_byte(value, 0) == 45 {
+            res.line.push(cl_cat4(cl_s("--"), param.name, cl_s("="), value));
+        } else {
+            res.line.push(cl_cat(cl_s("--"), param.name));
+            res.line.push(value);
+        };
+        i = i + 1;
+    }
+    return res;
+}
+
+fn cl_wiz_append(line: &Vec<Str>, extra: &Vec<Str>) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < line.len() as i64 { out.push(line[i]); i = i + 1; }
+    i = 0;
+    while i < extra.len() as i64 { out.push(extra[i]); i = i + 1; }
+    return out;
+}
+
+fn cl_wiz_prompt_command(st: &ClState, path: &Vec<Str>, line: &Vec<Str>) -> ClWizRes {
+    let help: Str = cl_completions_help_for(path);
+    let parsed: ClWizHelp = cl_wiz_parse_help(help);
+    let section: Str = cl_s("ROOT");
+    if path.len() as i64 > 0 {
+        section = cl_upper(path[path.len() as i64 - 1]);
+    };
+    let cur: Vec<Str> = line;
+    if parsed.sub_names.len() as i64 == 0 && parsed.flags.len() as i64 > 0 {
+        cl_println(st, cl_cat4(section, cl_s(" "), cl_wiz_dot(), cl_s(" FLAGS")));
+        let i: i64 = 0;
+        while i < parsed.flags.len() as i64 {
+            let r: ClWizRes = cl_wiz_prompt_param(st, &parsed.flags[i]);
+            if r.quit { return r; };
+            cur = cl_wiz_append(&cur, &r.line);
+            i = i + 1;
+        }
+        if parsed.args.len() as i64 > 0 {
+            cl_wiz_log_command(st, cl_s("Current command"), &cur);
+        };
+    };
+    if parsed.sub_names.len() as i64 == 0 && parsed.args.len() as i64 > 0 {
+        cl_println(st, cl_cat4(section, cl_s(" "), cl_wiz_dot(), cl_s(" ARGUMENTS")));
+        let i: i64 = 0;
+        while i < parsed.args.len() as i64 {
+            let r: ClWizRes = cl_wiz_prompt_param(st, &parsed.args[i]);
+            if r.quit { return r; };
+            cur = cl_wiz_append(&cur, &r.line);
+            i = i + 1;
+        }
+    };
+    if parsed.sub_names.len() as i64 > 0 {
+        let sel: ClWizRes = cl_wiz_select(st, cl_s("Command"),
+            &parsed.sub_names, &parsed.sub_descs);
+        if sel.quit { return sel; };
+        cl_print(st, cl_s("\n"));
+        let child: Str = parsed.sub_names[sel.num];
+        let child_vec: Vec<Str> = cl_strs1(child);
+        let child_line: Vec<Str> = cl_wiz_append(&cur, &child_vec);
+        cl_wiz_log_command(st, cl_s("Current command"), &child_line);
+        let child_path: Vec<Str> = cl_wiz_append(path, &child_vec);
+        return cl_wiz_prompt_command(st, &child_path, &child_line);
+    };
+    let res: ClWizRes = cl_wiz_res(false);
+    res.line = cur;
+    return res;
+}
+
+fn cl_wiz_run(st: &ClState, args: &Vec<Str>) -> ClFlow {
+    if st.stdin_tty || st.stdout_tty {
+        return cl_post_parse(st, cl_s("wizard"));
+    };
+    let positional: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < args.len() as i64 {
+        let arg: Str = args[i];
+        if !(cl_len(arg) > 0 && cl_byte(arg, 0) == 45) {
+            positional.push(arg);
+        };
+        i = i + 1;
+    }
+    let path: Vec<Str> = Vec::new();
+    if positional.len() as i64 > 0 {
+        let first: Str = positional[0];
+        if cl_eq(first, cl_s("update")) { first = cl_s("upgrade"); };
+        let known: Vec<Str> = cl_known_commands();
+        if cl_strs_contains(&known, first) {
+            let parents: Vec<Str> = Vec::new();
+            parents.push(cl_s("auth"));
+            parents.push(cl_s("session"));
+            parents.push(cl_s("service"));
+            parents.push(cl_s("mcp"));
+            parents.push(cl_s("plugin"));
+            parents.push(cl_s("debug"));
+            parents.push(cl_s("machine"));
+            let seconds: Vec<Str> = Vec::new();
+            let names: Vec<Str> = cl_split_char(
+                cl_s("list login logout export import switch delete add auth check update remove paths agents config heap-dump start restart status stop get set unset"), 32);
+            let ni: i64 = 0;
+            while ni < names.len() as i64 { seconds.push(names[ni]); ni = ni + 1; }
+            if cl_strs_contains(&parents, first) && positional.len() as i64 > 1
+                && cl_strs_contains(&seconds, positional[1]) {
+                path.push(first);
+                path.push(positional[1]);
+            } else {
+                path.push(first);
+            };
+        };
+    };
+    let base_args: Vec<Str> = Vec::new();
+    i = 0;
+    while i < args.len() as i64 {
+        let arg: Str = args[i];
+        if !cl_eq(arg, cl_s("--wizard"))
+            && !(cl_len(arg) >= 9 && cl_eq(cl_sub(arg, 0, 9), cl_s("--wizard="))) {
+            base_args.push(arg);
+        };
+        i = i + 1;
+    }
+    let root: ClWizHelp = cl_wiz_parse_help(cl_help_root_help());
+    cl_println(st, cl_cat4(cl_s("opencode v"), cl_version(),
+        cl_cat(cl_s(" "), cl_wiz_dot()), cl_s(" Command wizard")));
+    if !cl_eq(root.desc, cl_s("")) { cl_println(st, root.desc); };
+    cl_print(st, cl_s("Build a command interactively. Press Ctrl+C to cancel.\n\n"));
+    let line: Vec<Str> = Vec::new();
+    line.push(cl_s("opencode"));
+    i = 0;
+    while i < base_args.len() as i64 { line.push(base_args[i]); i = i + 1; }
+    cl_wiz_log_command(st, cl_s("Current command"), &line);
+    let prompted: ClWizRes = cl_wiz_prompt_command(st, &path, &line);
+    if prompted.quit {
+        cl_print(st, cl_s("\nWizard cancelled.\n"));
+        return cl_flow_ok(0);
+    };
+    cl_wiz_log_command(st, cl_s("Command ready"), &prompted.line);
+    let run: ClWizRes = cl_wiz_toggle(st, cl_s("Run this command?"),
+        cl_s("yes"), cl_s("no"));
+    if run.quit {
+        cl_print(st, cl_s("\nWizard cancelled.\n"));
+        return cl_flow_ok(0);
+    };
+    cl_print(st, cl_s("\n"));
+    if !run.flag { return cl_flow_ok(0); };
+    return cl_post_parse(st, cl_s("wizard exec"));
+}
+
 fn cl_dispatch_with_precheck(st: &ClState, args: &Vec<Str>) -> ClFlow {
     let vf: Vec<Str> = Vec::new();
     vf.push(cl_s("--server"));
@@ -13567,7 +14636,7 @@ fn cl_dispatch_with_precheck(st: &ClState, args: &Vec<Str>) -> ClFlow {
                     return cl_flow_ok(cl_error_exit(st, false, help, message));
                 };
             };
-            return cl_post_parse(st, cl_s("wizard"));
+            return cl_wiz_run(st, &effective);
         };
     };
     if help_scan.valid == 0 && version_scan.valid == 1 {

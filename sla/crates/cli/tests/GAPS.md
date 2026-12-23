@@ -598,3 +598,7 @@
 AE12-S31 pair deterministic faces (13 cases): disabled,
 remote+url, remote consent refusal/decline only; ensure/
 tunnel/pairing success+errors unmodeled (POSTPARSE).
+
+AE12-S32 wizard deterministic faces (17 cases): non-tty
+select/confirm/toggle quit+navigation faces only; tty
+raw/colors, Run=yes execv unmodeled (POSTPARSE).
