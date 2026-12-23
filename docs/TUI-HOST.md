@@ -914,3 +914,110 @@ services (session store, worktree, machines, automations,
 artifacts, MCP) and FileAccess symlink resolution stay
 assigned/effect faces. Pty --script toolns preset added. Mini
 Kit untouched; AJ2 not executed; nothing added to 25027.
+
+File access payload assembly landed (TUI36):
+lib/file_access.ml deterministic semantics over flat injected
+rows (type_following as paths/kinds vecs, exists as a paths vec,
+real_prefix symlink resolution injected as the real paths the
+effect side computed) -- lexical POSIX split/normalize/resolve/
+dirname/join/relative, FSUtil.contains, windows_path drive
+forms (cygdrive/mnt/bare, colon and backslash variants),
+resolve_path tilde expansion (win32 backslash form gated),
+external_directory_request dedup by resource with all-or-none
+save list, environment key length prefix, always machine
+wildcard, parent, project_root nearest .git/.hg ancestor,
+external_boundary (kind/probe/cold-narrow directory choice,
+contents and save root widening), resolve internal/external
+classification (lexical and real containment both required,
+worktree root excluded, relative resource with dot for self,
+boundary judged on the real path when it escapes). Symlink
+realpath/readlink execution stays an effect face. Pty --script
+fileaccess preset added. Mini Kit untouched; AJ2 not executed;
+nothing added to 25027.
+
+Provider error payload assembly landed (TUI37):
+lib/provider_error.ml deterministic semantics -- mini backtracking
+regex engine (literals, ., classes, \d\s\w\b\W, groups,
+(?: )(?= )(?! )(?<= )(?<! ), alternation, * + ? {n} {n,} {n,m},
+^ $; greedy, case-insensitive over bytes, capture exec), JSONC
+value extraction (comments, trailing commas, BOM, duplicate key
+first-position last-value, depth 512, surrogate-pair escapes),
+provider codes over root/error/innererror/metadata/response/
+exception/details plus AWS __type shapes, provider error message
+candidate order, verbatim overflow/payload/media pattern tables
+(mechanically extracted from the original) with exclusions,
+classify_provider_failure precedence (media, payload, overflow,
+413, thinking signature, content policy, quota, auth, rate
+limit, server, invalid request) with gateway label captures and
+header codes, reason retryability (x-should-retry hint, quota
+free-limit, timeout poll scope, network delivery/operation),
+with_context code fill for provider-reported tags,
+configuration_error and problem_of_reason. Fetch/transport
+execution stays an effect face. Pty --script providererror preset
+added. Mini Kit untouched; AJ2 not executed; nothing added to
+25027.
+
+Goal payload assembly landed (TUI38):
+lib/goal.ml deterministic semantics -- state JSON encode/decode
+(updatedAt %.0f over an i64 value, as_int integer gate), verbatim
+kickoff/continuation/judge/reminder templates mechanically
+extracted, one-pass render (unknown keys literal, no re-expand),
+objective escape/block, judge prompt background/paused/wait
+shaping, verdict parse (first-brace to last-brace) and usable
+gate, UTF-16 objective measure/take/drop/truncate, unquote
+quote pairs, describe, same-reason normalize, excerpt budget,
+/goal command decision (pause/resume/clear/create, 4000-unit
+limit), background waits/own shells, idle gate (boot restart,
+own work, round limit; kind 5 = judge) and idle decide
+(overflow compact once, stall counting), continuation feedback,
+replace-applies, settle, round page scan with excerpts, reminder
+index, watchdog event action, pause reasons and startup sweep.
+Storage/rpc/timer execution stays an effect face. Pty --script
+goal preset added. Mini Kit untouched; AJ2 not executed;
+nothing added to 25027.
+
+Decision payload assembly landed (TUI39):
+lib/decision.ml deterministic semantics over the ThJson arena
+(numbers keep raw text; num rendering is plain decimal, the
+original string_of_float exponent form for extreme magnitudes
+is not reproduced) -- validate_questions, answers_match
+(predicate/choice/score member checks), merge_records deep
+merge, encode_questions (noul/score/choice criteria, boolean
+string-key clash), System One place_media (assets/state/
+state.messages/root, audio format mapping, inline gate) and
+encode/decode (to_answer refusal/noul/choice rank sort/score
+label sort, usage with cost, native metadata merge), OpenAI
+encode (input_text/input_json/input_image, native key mapping,
+choice description fill, predicate criteria meanings) and
+decode (refusal mapping, question-order restore), Google
+encode (media kinds, resolution gate, inline/HTTPS/Google
+ref URIs, consecutive text newline join, predicate criteria
+override) and decode, Cloudflare wrap/unwrap, path_of_api and
+generate classify with injected send outcome (media_input
+provider defaults, query application, answers-match gate).
+Transport execution stays an effect face. Pty --script
+decision preset added. Mini Kit untouched; AJ2 not executed;
+nothing added to 25027.
+
+Managed policy + error summary assembly landed (TUI40):
+lib/managed_policy.ml with the Permission wildcard/managed
+subset and lib/error_summary.ml deterministic semantics.
+Statements ride parallel vecs, policies input rides the ThJson
+arena; statements_of_json filter/message default,
+statements_of_entries per-entry reversal (directory skip,
+integration organization blocked message, wellknown/document
+default), policy_blocked_message, wildcard_match (UTF-16 code
+units, invalid UTF-8 sentinel, fold ranges, trailing " *"
+optional group, slash normalization), is_universal_pattern,
+is_windows_rest, is_workspace_id, is_machine_name,
+is_machine_rest, ignores_case with platform injected
+(os_kind/platform_ignores, Linux oracle), managed
+match/decision/denied earliest-match, opaque_shell_denied,
+integration_resource, account_of_value orgID/accountID field
+pick, integration_denied and plugin_denied scheme-target
+allow gate. Error summary chain over flat nodes (cause index
+identity, cap 8, tag>name>unknown, empty message drop,
+code/errno raw text) rendering entry JSON in field order.
+Config/credential loading stays an effect face. Pty --script
+managedpolicy preset added. Mini Kit untouched; AJ2 not
+executed; nothing added to 25027.
