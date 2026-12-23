@@ -50,11 +50,13 @@
    report counts float cells ([ir_float_cells]);
    unsupported tables are skipped and named.  Duck
    bounds (tables/columns/rows/cell bytes) apply and
-   fail the import honestly.  Nothing here writes a
-   sqlite file: duck -> sqlite goes through [dump_sql]
-   text, which sqlite loads; that is file interop, not
-   same-file mutual write, and does not by itself
-   satisfy a same-database merge gate. *)
+   fail the import honestly.  Phase 54 adds the reverse
+   direction as a native file writer
+   ([write_sqlite_file], at the end of this file): a
+   one-shot export of a duck snapshot as a real sqlite
+   file.  That is file interop, not same-file mutual
+   write, and does not by itself satisfy a same-database
+   merge gate. *)
 
 type value =
   | Null
@@ -1453,3 +1455,565 @@ let dump_sql db =
     (Duck_db.table_names db);
   Buffer.add_string buf "COMMIT;\n";
   Buffer.contents buf
+
+(* ---- native sqlite file writer (duck -> sqlite file,
+   phase 54) ----
+
+   [write_sqlite_file] writes a real SQLite database file
+   directly (no sqlite3 CLI subprocess, no bindings), the
+   reverse direction of the reader above: every duck
+   table becomes an ordinary rowid table with untyped
+   columns (same CREATE TABLE shape as [dump_sql]),
+   rowids assigned 1..n in [select_all] order, page size
+   4096, UTF-8, legacy journal mode, no indexes, no
+   freelist, no WAL.  Table btrees are built bottom-up:
+   leaf pages (0x0d) packed greedily, interior pages
+   (0x05) above them with divider key = largest rowid of
+   the left child, overflow pages for payloads past the
+   table-leaf local limit (the same formula the reader
+   applies).  The schema btree is rooted at page 1,
+   under the 100-byte database header.
+
+   Cells: Null/Int map to their serial types (smallest
+   integer width, 0/1 as serial 8/9); Text that is valid
+   UTF-8 is TEXT, Text that is not is BLOB bytes (duck
+   Text is bytes; same bound as [dump_sql], counted in
+   [wr_blob_cells]).  There is no float cell to write:
+   a phase-53 "%.17g" float rendering stays TEXT.
+
+   Honest bounds, refused by name before any file is
+   created: target path (or a -wal/-journal sidecar)
+   already exists -- export never clobbers; table name
+   empty, NUL-bearing, or sqlite_-prefixed (reserved);
+   zero columns; empty/NUL/duplicate (case-insensitive)
+   column names; more than [max_write_pages] pages.
+   The file is written to a temp file in the same
+   directory, fsynced, and renamed into place (mode
+   0600); a failure leaves no partial target.  This is
+   a one-shot export of a duck snapshot, not same-file
+   mutual write: indexes, constraints, declared types,
+   WITHOUT ROWID and virtual tables are not produced,
+   and nothing here updates an existing sqlite file. *)
+
+type write_report = {
+  wr_tables : int;
+  wr_rows : int;
+  wr_pages : int;
+  (* invalid-UTF-8 Text cells written as BLOB *)
+  wr_blob_cells : int;
+}
+
+let write_page_size = 4096
+let max_write_pages = 1_048_576 (* 4 GiB at 4096 *)
+
+let varint_encode v =
+  if v < 0L then bad "negative varint in sqlite writer";
+  if v = 0L then "\000"
+  else begin
+    let bytes = ref [] in
+    let x = ref v in
+    while !x > 0L do
+      bytes := Int64.to_int (Int64.logand !x 0x7fL) :: !bytes;
+      x := Int64.shift_right_logical !x 7
+    done;
+    let n = List.length !bytes in
+    if n > 8 then bad "varint too large in sqlite writer";
+    let buf = Buffer.create n in
+    List.iteri
+      (fun i b ->
+        Buffer.add_char buf
+          (Char.chr (if i < n - 1 then b lor 0x80 else b)))
+      !bytes;
+    Buffer.contents buf
+  end
+
+let varint_len v = String.length (varint_encode v)
+
+(* serial type + body for one duck cell *)
+let serial_of_cell blob_cells = function
+  | Duck_db.Null -> (0L, "")
+  | Duck_db.Int 0L -> (8L, "")
+  | Duck_db.Int 1L -> (9L, "")
+  | Duck_db.Int i ->
+      let width =
+        if i >= -128L && i <= 127L then 1
+        else if i >= -32768L && i <= 32767L then 2
+        else if i >= -8388608L && i <= 8388607L then 3
+        else if i >= -2147483648L && i <= 2147483647L then 4
+        else if i >= -140737488355328L
+                && i <= 140737488355327L then 6
+        else 8
+      in
+      let serial =
+        match width with
+        | 1 -> 1L | 2 -> 2L | 3 -> 3L | 4 -> 4L
+        | 6 -> 5L | _ -> 6L
+      in
+      let buf = Buffer.create width in
+      for k = width - 1 downto 0 do
+        Buffer.add_char buf
+          (Char.chr
+             (Int64.to_int
+                (Int64.logand
+                   (Int64.shift_right_logical i (8 * k))
+                   0xffL)))
+      done;
+      (serial, Buffer.contents buf)
+  | Duck_db.Text s ->
+      let len = String.length s in
+      if valid_utf8 s then
+        (Int64.of_int (13 + (2 * len)), s)
+      else begin
+        incr blob_cells;
+        (Int64.of_int (12 + (2 * len)), s)
+      end
+
+let record_of_cells blob_cells cells =
+  let parts = List.map (serial_of_cell blob_cells) cells in
+  let serials =
+    String.concat "" (List.map (fun (s, _) -> varint_encode s) parts)
+  in
+  (* header length includes its own varint *)
+  let rec fix hlen =
+    let total = varint_len (Int64.of_int hlen) + String.length serials in
+    if total = hlen then hlen else fix total
+  in
+  let hlen = fix (1 + String.length serials) in
+  varint_encode (Int64.of_int hlen) ^ serials
+  ^ String.concat "" (List.map snd parts)
+
+(* local payload bytes kept on a table leaf page; the
+   inverse of the reader's [local_payload_len] at
+   reserved = 0 *)
+let write_local_len payload_len =
+  let usable = write_page_size in
+  let max_local = usable - 35 in
+  if payload_len <= max_local then payload_len
+  else
+    let min_local = ((usable - 12) * 32 / 255) - 23 in
+    let local =
+      min_local + ((payload_len - min_local) mod (usable - 4))
+    in
+    if local <= max_local then local else min_local
+
+type page_store = {
+  ps_pages : (int, Bytes.t) Hashtbl.t;
+  mutable ps_next : int;
+}
+
+let ps_alloc ps =
+  if ps.ps_next > max_write_pages then
+    bad
+      (Printf.sprintf
+         "sqlite export over %d pages (bounded writer)"
+         max_write_pages);
+  let pgno = ps.ps_next in
+  ps.ps_next <- pgno + 1;
+  Hashtbl.replace ps.ps_pages pgno
+    (Bytes.make write_page_size '\000');
+  pgno
+
+let ps_page ps pgno =
+  match Hashtbl.find_opt ps.ps_pages pgno with
+  | Some p -> p
+  | None ->
+      let p = Bytes.make write_page_size '\000' in
+      Hashtbl.replace ps.ps_pages pgno p;
+      p
+
+let put_u16 page pos v =
+  Bytes.set page pos (Char.chr ((v lsr 8) land 0xff));
+  Bytes.set page (pos + 1) (Char.chr (v land 0xff))
+
+let put_u32 page pos v =
+  for k = 0 to 3 do
+    Bytes.set page (pos + k)
+      (Char.chr ((v lsr (8 * (3 - k))) land 0xff))
+  done
+
+(* write overflow chain for [payload] past [local] bytes;
+   returns first overflow page *)
+let write_overflow ps payload local =
+  let total = String.length payload in
+  let chunk = write_page_size - 4 in
+  let rec go off =
+    let pgno = ps_alloc ps in
+    let page = ps_page ps pgno in
+    let take = min chunk (total - off) in
+    Bytes.blit_string payload off page 4 take;
+    if off + take < total then begin
+      let next = go (off + take) in
+      put_u32 page 0 next
+    end;
+    pgno
+  in
+  go local
+
+(* one leaf cell as it will sit on the page, overflow
+   pointer excluded (allocated at write time) *)
+let leaf_cell_size rowid payload_len =
+  let local = write_local_len payload_len in
+  varint_len (Int64.of_int payload_len)
+  + varint_len rowid + local
+  + if local < payload_len then 4 else 0
+
+(* pack (rowid, payload) rows into leaf groups that fit
+   a page whose btree header starts at [hdr_off] *)
+let pack_leaves ~hdr_off rows =
+  let capacity n_cells =
+    write_page_size - hdr_off - 8 - (2 * n_cells)
+  in
+  let rec go acc cur cur_size = function
+    | [] -> List.rev (if cur = [] then acc else List.rev cur :: acc)
+    | ((rowid, payload) as row) :: rest ->
+        let size = leaf_cell_size rowid (String.length payload) in
+        if cur <> []
+           && cur_size + size > capacity (List.length cur + 1)
+        then go (List.rev cur :: acc) [ row ] size rest
+        else go acc (row :: cur) (cur_size + size) rest
+  in
+  go [] [] 0 rows
+
+let write_leaf_page ps ~hdr_off pgno rows =
+  let page = ps_page ps pgno in
+  let n = List.length rows in
+  Bytes.set page hdr_off '\x0d';
+  put_u16 page (hdr_off + 1) 0;
+  put_u16 page (hdr_off + 3) n;
+  let content_start = ref write_page_size in
+  let ptrs = ref [] in
+  List.iter
+    (fun (rowid, payload) ->
+      let plen = String.length payload in
+      let local = write_local_len plen in
+      let overflow =
+        if local < plen then
+          Some (write_overflow ps payload local)
+        else None
+      in
+      let cell =
+        varint_encode (Int64.of_int plen)
+        ^ varint_encode rowid
+        ^ String.sub payload 0 local
+        ^ (match overflow with
+           | None -> ""
+           | Some first ->
+               let b = Bytes.make 4 '\000' in
+               put_u32 b 0 first;
+               Bytes.to_string b)
+      in
+      content_start := !content_start - String.length cell;
+      if !content_start < hdr_off + 8 + (2 * n) then
+        bad "sqlite writer leaf overflowed its page";
+      Bytes.blit_string cell 0 page !content_start
+        (String.length cell);
+      ptrs := !content_start :: !ptrs)
+    rows;
+  put_u16 page (hdr_off + 5)
+    (if !content_start = 65536 then 0 else !content_start);
+  Bytes.set page (hdr_off + 7) '\000';
+  List.iteri
+    (fun i ptr -> put_u16 page (hdr_off + 8 + (2 * i)) ptr)
+    (List.rev !ptrs)
+
+(* interior page over [children] = (pgno, max rowid) in
+   key order; at least two children *)
+let write_interior_page ps ~hdr_off pgno children =
+  let page = ps_page ps pgno in
+  let cells, rightmost =
+    match List.rev children with
+    | last :: rest -> (List.rev rest, fst last)
+    | [] -> bad "sqlite writer interior with no children"
+  in
+  let n = List.length cells in
+  Bytes.set page hdr_off '\x05';
+  put_u16 page (hdr_off + 1) 0;
+  put_u16 page (hdr_off + 3) n;
+  put_u32 page (hdr_off + 8) rightmost;
+  let content_start = ref write_page_size in
+  let ptrs = ref [] in
+  List.iter
+    (fun (child, key) ->
+      let cell =
+        let b = Bytes.make 4 '\000' in
+        put_u32 b 0 child;
+        Bytes.to_string b ^ varint_encode key
+      in
+      content_start := !content_start - String.length cell;
+      if !content_start < hdr_off + 12 + (2 * n) then
+        bad "sqlite writer interior overflowed its page";
+      Bytes.blit_string cell 0 page !content_start
+        (String.length cell);
+      ptrs := !content_start :: !ptrs)
+    cells;
+  put_u16 page (hdr_off + 5) !content_start;
+  Bytes.set page (hdr_off + 7) '\000';
+  List.iteri
+    (fun i ptr -> put_u16 page (hdr_off + 12 + (2 * i)) ptr)
+    (List.rev !ptrs)
+
+(* group children into interior pages; a page whose
+   btree header starts at [hdr_off] holds dividers for
+   all but its rightmost child *)
+let pack_interior ~hdr_off children =
+  let capacity n_cells =
+    write_page_size - hdr_off - 12 - (2 * n_cells)
+  in
+  (* greedy groups of children; group cost counts a
+     divider cell per child but the last *)
+  let rec go acc cur cur_size = function
+    | [] -> List.rev (if cur = [] then acc else List.rev cur :: acc)
+    | ((_, key) as child) :: rest ->
+        let size = 4 + varint_len key in
+        if List.length cur >= 2
+           && cur_size + size > capacity (List.length cur)
+        then go (List.rev cur :: acc) [ child ] 0 rest
+        else
+          go acc (child :: cur)
+            (if cur = [] then 0 else cur_size + size)
+            rest
+  in
+  let groups = go [] [] 0 children in
+  (* a trailing singleton group cannot form an interior
+     page; move one child over from the previous group *)
+  match List.rev groups with
+  | [ single ] :: prev :: rest when List.length prev >= 3 ->
+      let prev_rev = List.rev prev in
+      let moved = List.hd prev_rev in
+      let prev' = List.rev (List.tl prev_rev) in
+      List.rev ([ moved; single ] :: prev' :: rest)
+  | _ -> groups
+
+(* build a table btree over rows; [root] forces the root
+   page (schema btree: page 1, header offset 100).
+   Returns root page number. *)
+let build_btree ps ~root rows =
+  let hdr_off_of pgno = if pgno = 1 then 100 else 0 in
+  let rec level children =
+    (* children: (pgno, max rowid) list, key order *)
+    match children with
+    | [ (pgno, _) ] -> pgno
+    | _ ->
+        let groups = pack_interior ~hdr_off:0 children in
+        if List.length groups = 1 then begin
+          match root with
+          | Some r ->
+              write_interior_page ps ~hdr_off:(hdr_off_of r) r
+                children;
+              r
+          | None ->
+              let pgno = ps_alloc ps in
+              write_interior_page ps ~hdr_off:0 pgno children;
+              pgno
+        end
+        else begin
+          let parents =
+            List.map
+              (fun group ->
+                let pgno = ps_alloc ps in
+                write_interior_page ps ~hdr_off:0 pgno group;
+                (pgno, snd (List.hd (List.rev group))))
+              groups
+          in
+          level parents
+        end
+  in
+  match rows with
+  | [] ->
+      let pgno =
+        match root with Some r -> r | None -> ps_alloc ps
+      in
+      write_leaf_page ps ~hdr_off:(hdr_off_of pgno) pgno [];
+      pgno
+  | _ ->
+      let groups = pack_leaves ~hdr_off:0 rows in
+      (match (groups, root) with
+       | [ group ], Some r ->
+           (* single leaf on the forced root must also fit
+              under the database header *)
+           let fits =
+             pack_leaves ~hdr_off:(hdr_off_of r) rows
+             |> List.length = 1
+           in
+           if fits then begin
+             write_leaf_page ps ~hdr_off:(hdr_off_of r) r group;
+             r
+           end
+           else if List.length group < 2 then
+             bad
+               "sqlite writer: single schema record too \
+                large for page 1"
+           else begin
+             (* split the leaf in two under an interior
+                root on the forced page *)
+             let half = List.length group / 2 in
+             let rec split i acc = function
+               | [] -> (List.rev acc, [])
+               | l when i = 0 -> (List.rev acc, l)
+               | x :: rest -> split (i - 1) (x :: acc) rest
+             in
+             let left, right = split half [] group in
+             let children =
+               List.map
+                 (fun g ->
+                   let pgno = ps_alloc ps in
+                   write_leaf_page ps ~hdr_off:0 pgno g;
+                   (pgno, fst (List.hd (List.rev g))))
+                 [ left; right ]
+             in
+             level children
+           end
+       | [ group ], None ->
+           let pgno = ps_alloc ps in
+           write_leaf_page ps ~hdr_off:0 pgno group;
+           pgno
+       | _ ->
+           let children =
+             List.map
+               (fun group ->
+                 let pgno = ps_alloc ps in
+                 write_leaf_page ps ~hdr_off:0 pgno group;
+                 (pgno, fst (List.hd (List.rev group))))
+               groups
+           in
+           level children)
+
+let write_sqlite_file db path =
+  let check_name kind name =
+    if name = "" then bad ("empty " ^ kind ^ " name in sqlite export");
+    if String.contains name '\000' then
+      bad (kind ^ " name with NUL in sqlite export: " ^ name)
+  in
+  try
+    if Sys.file_exists path then
+      bad ("sqlite export target exists, refusing to clobber: " ^ path);
+    List.iter
+      (fun suffix ->
+        if Sys.file_exists (path ^ suffix) then
+          bad
+            ("sqlite export sidecar exists, refusing: "
+             ^ path ^ suffix))
+      [ "-wal"; "-journal"; "-shm" ];
+    let blob_cells = ref 0 in
+    let ps = { ps_pages = Hashtbl.create 64; ps_next = 2 } in
+    let total_rows = ref 0 in
+    let schema_rows = ref [] in
+    List.iteri
+      (fun ti name ->
+        check_name "table" name;
+        if String.length name >= 7
+           && lowercase (String.sub name 0 7) = "sqlite_"
+        then
+          bad
+            ("sqlite export refuses reserved table name: " ^ name);
+        let columns =
+          Option.value (Duck_db.table_columns db name) ~default:[]
+        in
+        if columns = [] then
+          bad ("sqlite export refuses zero-column table: " ^ name);
+        List.iter (check_name "column") columns;
+        let lowered = List.map lowercase columns in
+        if List.length (List.sort_uniq compare lowered)
+           <> List.length lowered
+        then
+          bad
+            ("sqlite export refuses duplicate column names in "
+             ^ name);
+        let rows =
+          match Duck_db.select_all db name with
+          | Ok rows -> rows
+          | Error msg -> bad msg
+        in
+        total_rows := !total_rows + List.length rows;
+        let payloads =
+          List.mapi
+            (fun i cells ->
+              ( Int64.of_int (i + 1),
+                record_of_cells blob_cells cells ))
+            rows
+        in
+        let rootpage = build_btree ps ~root:None payloads in
+        let sql =
+          Printf.sprintf "CREATE TABLE %s (%s)"
+            (quote_ident name)
+            (String.concat ", " (List.map quote_ident columns))
+        in
+        schema_rows :=
+          ( Int64.of_int (ti + 1),
+            record_of_cells blob_cells
+              [ Duck_db.Text "table"; Duck_db.Text name;
+                Duck_db.Text name; Duck_db.Int (Int64.of_int rootpage);
+                Duck_db.Text sql ] )
+          :: !schema_rows)
+      (Duck_db.table_names db);
+    let _schema_root =
+      build_btree ps ~root:(Some 1) (List.rev !schema_rows)
+    in
+    let n_pages = ps.ps_next - 1 in
+    (* database header on page 1 *)
+    let page1 = ps_page ps 1 in
+    Bytes.blit_string "SQLite format 3\000" 0 page1 0 16;
+    put_u16 page1 16 write_page_size;
+    Bytes.set page1 18 '\001'; (* write version: legacy *)
+    Bytes.set page1 19 '\001'; (* read version: legacy *)
+    Bytes.set page1 20 '\000'; (* reserved space *)
+    Bytes.set page1 21 '\064'; (* max embedded payload fraction *)
+    Bytes.set page1 22 '\032'; (* min embedded payload fraction *)
+    Bytes.set page1 23 '\032'; (* leaf payload fraction *)
+    put_u32 page1 24 1; (* file change counter *)
+    put_u32 page1 28 n_pages; (* database size in pages *)
+    put_u32 page1 32 0; (* first freelist trunk page *)
+    put_u32 page1 36 0; (* freelist pages *)
+    put_u32 page1 40 1; (* schema cookie *)
+    put_u32 page1 44 4; (* schema format *)
+    put_u32 page1 48 0; (* default page cache size *)
+    put_u32 page1 52 0; (* largest root (autovacuum) *)
+    put_u32 page1 56 1; (* text encoding: UTF-8 *)
+    put_u32 page1 60 0; (* user version *)
+    put_u32 page1 64 0; (* incremental vacuum *)
+    put_u32 page1 68 0; (* application id *)
+    (* 72..92 reserved, already zero *)
+    put_u32 page1 92 1; (* version-valid-for number *)
+    put_u32 page1 96 0; (* SQLITE_VERSION_NUMBER: not sqlite *)
+    (* assemble + atomic write *)
+    let buf = Buffer.create (n_pages * write_page_size) in
+    for pgno = 1 to n_pages do
+      Buffer.add_bytes buf (ps_page ps pgno)
+    done;
+    let tmp =
+      Printf.sprintf "%s.tmp-%d" path (Unix.getpid ())
+    in
+    (try
+       let fd =
+         Unix.openfile tmp
+           [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL ]
+           0o600
+       in
+       Fun.protect
+         ~finally:(fun () -> Unix.close fd)
+         (fun () ->
+           let data = Buffer.contents buf in
+           let rec write_all off =
+             if off < String.length data then begin
+               let w =
+                 Unix.write_substring fd data off
+                   (String.length data - off)
+               in
+               write_all (off + w)
+             end
+           in
+           write_all 0;
+           Unix.fsync fd);
+       Unix.rename tmp path
+     with e ->
+       (try Unix.unlink tmp with Unix.Unix_error _ -> ());
+       raise e);
+    Ok
+      { wr_tables = List.length (Duck_db.table_names db);
+        wr_rows = !total_rows;
+        wr_pages = n_pages;
+        wr_blob_cells = !blob_cells }
+  with
+  | Bad msg -> Error msg
+  | Sys_error msg -> Error msg
+  | Unix.Unix_error (e, _, _) -> Error (Unix.error_message e)

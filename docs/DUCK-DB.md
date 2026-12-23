@@ -4276,3 +4276,102 @@ meta 冷约 0.0006、热约 0.00017s。无回归
   未验；逐次 fsync 耐久口径差为已定性
   不降级项；稀疏散布 gap >1MiB 超稀疏与
   前两探针随机读未消（phase51 边界）。
+
+## 第五十四阶段（2026-12-24，duck -> sqlite 原生文件写者最小切片）
+
+自选二选一：A) duck 到 sqlite 原生文件写者；
+B) FTS 合成语料同序扩。选 A：原生写者是
+phase52/53 明列的剩余缺口（此前 duck -> sqlite
+只有 SQL dump 文本），B 的合成同序已在
+phase20/22 覆盖、边际收益低。只合成数据，无
+duck 格式变更（DUCKDB7），未动 duck_db.ml
+（与 defgraph bench 副本逐字相同 cmp 核实）。
+
+### 机制（lib/sqlite_file.ml）
+
+- write_sqlite_file：duck 快照一次性导出为真
+  SQLite 文件，不经 sqlite3 子进程、无绑定。
+  每表一棵普通 rowid 表 btree（无类型列，CREATE
+  TABLE 形同 dump_sql），rowid 按 select_all 序
+  1..n；页 4096、UTF-8、legacy journal、无索引/
+  freelist/WAL。btree 自底向上建：叶页 0x0d 贪心
+  打包、内页 0x05 分隔键 = 左孩子最大 rowid、
+  overflow 页走表叶 local 公式（读者同式逆运算）；
+  schema btree 根在 page1（100B 库头之下，单叶
+  装不下时拆叶 + 内页根）。库头：change counter/
+  schema cookie/version-valid-for = 1，schema
+  format 4，SQLITE_VERSION_NUMBER = 0（非 sqlite
+  本体，不冒充）。
+- 格映射：Null/Int 直达 serial（最小整数宽、
+  0/1 用 serial 8/9）；合法 UTF-8 Text 为 TEXT，
+  非法 UTF-8 为 BLOB 字节（同 dump_sql 界，
+  wr_blob_cells 计数）；无 float 格可写，phase53
+  的 %.17g 渲染仍是 TEXT。write_report 报
+  表/行/页/blob 格数。
+- 诚实界（建文件前按名拒绝、不留残文件）：目标
+  已存在或 -wal/-journal/-shm 残留（绝不覆盖）；
+  表名空/含 NUL/sqlite_ 前缀；零列；列名空/含
+  NUL/大小写不敏感重复；超 1,048,576 页（4GiB）
+  上限。临时文件同目录写 + fsync + rename，
+  模式 0600，失败不留部分目标。一次性快照导出，
+  不是同文件互写：不产索引/约束/声明类型/
+  WITHOUT ROWID/虚拟表，不更新已有 sqlite 文件。
+
+### 差分验证（合成，Python sqlite3 3.45.1 真值）
+
+- OCaml 侧：写后以 phase30 原生读者读回 +
+  import_to_duck 往返逐格相等；int 全宽边角
+  （0/1/-1/127/128/-129/32767/8388607/2^31/
+  2^47/Int64 极值）、Null/UTF-8/空串/NUL 文本/
+  非法 UTF-8 blob/引号表名、20000 行内页序、
+  payload 4040–4060 边界扫 + 100KB + 1MB
+  overflow + 3000 行单行叶深 btree、空库单页、
+  七类拒绝面。
+- Python 侧（同形合成文件 3 表 23034 行 3398
+  页）：integrity_check ok；page_size 4096、
+  encoding UTF-8；typeof 逐格对（blob 格为 blob）；
+  big/ov 以 rowid 点查抽样（含首尾行）全对——
+  分隔键下降语义经真 sqlite 验证；ov 全扫
+  length 和 10,185,050 与公式一致；副本上真
+  sqlite INSERT/UPDATE/DELETE 后 integrity 仍
+  ok（文件可被 sqlite 继续写）。
+- 不声称 lion 合并门槛满足：同库互读仍缺真实
+  opencode.db 全表差分与虚拟表本体，FTS 真实
+  语料同序未验；本阶段只是 duck -> sqlite
+  文件方向从 dump 文本升级为原生文件。
+
+defgraph 复测（REPORT phase54 节）：large/DAG
+文件逐字不变，meta 0.0070 / 全行批量
+0.0142 / 单查 0.0138s（6 轮首轮不计中位，
+phase53 0.0075/0.0154/0.0147，差异在噪声，
+批量首轮 0.1724 慢轮明记），校验和不变；
+DAG 闭包 full 冷约 0.0007、热约 0.00020s，
+meta 冷约 0.0006、热约 0.00017s。无回归
+（本阶段未动读路径）。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase54 20/20 ok。
+- phase19-53 基线 1412 ok 全过，加 phase54
+  共 1432 ok/0 fail（逐个亲跑计数；首跑
+  /tmp tmpfs 被历轮测试残留塞满 phase54 中途
+  No space，清本线残留后重跑全过，非代码
+  问题）。显式 sqlite 子集 10/10。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足：原生读者
+  覆盖 rowid/WOR、UTF-8/UTF-16、WAL、
+  overflow、生成列 STORED、FLOAT（Text 格），
+  存量导入已接线；原生写者现可导出 duck
+  快照为 sqlite 文件。仍缺虚拟表本体、真实
+  opencode.db 全表导入/导出差分、FTS 真实
+  语料同序、写者产索引/约束/声明类型。
+- sqlite3 CLI 子进程：存量导入已摘除；仍在
+  显式 --db sqlite、stray/legacy SQL 读者与
+  v1/next legacy 源，未动。
+- bear 真实图 sync/hash 复测、断电耐久
+  未验；逐次 fsync 耐久口径差为已定性
+  不降级项；稀疏散布 gap >1MiB 超稀疏与
+  前两探针随机读未消（phase51 边界）。
