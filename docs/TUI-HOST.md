@@ -1373,3 +1373,48 @@ base + pxcache + fuzzydbg + evmp + loccmd + fmtfs +
 oauthpkg + livecfg segments (TH_SEGMENT) and concatenates
 in oracle order. Pty --script livecfg preset added. Mini
 Kit untouched; AJ2 not executed; nothing added to 25027.
+
+Provider options + npm config + tool updates + provider env
++ instruction builtins assembly landed (TUI53):
+lib/provider_options_v1.ml, lib/npm_config.ml,
+lib/tool_updates.ml, lib/provider_env.ml and
+lib/instruction_builtins.ml deterministic semantics.
+Provider_options_v1 is is_record, provider (settings keep
+order without headers/body, header overlay keeps string
+values only, body overlay object only, first headers/body
+win), model identity, compatible_keys and compatible_model
+(known keys stay settings, the rest form the body, absent
+when empty); Json values are spec-encoded. Npm_config is
+camel (hyphen uppercases next char), parse_value
+(true/false/null/string after trim), load over an injected
+.npmrc content (comments and blank lines skipped, bare keys
+true, key[] lists append, scoped colon keys verbatim, later
+set wins and moves to last-set order) and registry (default
+npmjs, one trailing slash stripped); the oracle reads a real
+/tmp/pc53-npm/.npmrc. Tool_updates is define, namespace,
+entry_name, fold_tools (removals first, additions replace
+same-named in place or append, later additions win),
+flatten_tools (namespace path joined by underscore, later
+duplicates win keeping first position), tool_names and
+withdrawn_tools; entries are spec-encoded token trees.
+Provider_env is the field constants, the known_env_names
+table, env_names (configured list replaces built-in),
+credential_env_names (known list overrides catalog),
+lookup/present_names over injected getenv (empty value is
+unset) and configured_model via Model_ref.parse mirrored
+(provider/model#variant validation). Instruction_builtins
+is box, prefer_temporary, local_box, environment (no cwd
+or same directory is local, paired machine leaves out
+workspace/platform, other directory keeps platform),
+weekdays/months, date_string with Unix localtime injected
+as UTC civil time, load entries (core/date and
+core/environment with initial/changed forms),
+render_initial and render_update (only changed entries).
+Validation is native only: oracle double-run + dump-sa +
+build-asm (SA_NO_INLINE=1) + as/ld run 0 diff; run-file
+disabled. The whole-harness native run exhausts the static
+256 MiB heap arena, so the runner executes base + pxcache
++ fuzzydbg + evmp + loccmd + fmtfs + oauthpkg + livecfg +
+provcfg segments (TH_SEGMENT) and concatenates in oracle
+order. Pty --script provcfg preset added. Mini Kit
+untouched; AJ2 not executed; nothing added to 25027.

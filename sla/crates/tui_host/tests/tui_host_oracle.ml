@@ -29564,3 +29564,1649 @@ let () =
   line "deps.gate.non_interactive_first" ((let (path, bin, getenv, st, g) = lc_env_parse "path=/b;exec=/b/apt-get;marker=0;interactive=0;answer=y;euid=1000" in let writes = ref [] in let runcall = ref "-" in let r = Deps52.gate ~path ~bin ~getenv ~state_dir:st ~interactive:(g "interactive" = Some "1") ~read_line:(fun () -> match g "answer" with Some "-" | None -> None | Some v -> Some v) ~write:(fun s -> writes := s :: !writes) ~run_command:(fun argv -> runcall := String.concat " " argv; int_of_string (Option.value (g "runcode") ~default:"0")) ~euid:(int_of_string (Option.value (g "euid") ~default:"1000")) () in (match r.Deps52.exit_code with Some c -> string_of_int c | None -> "-") ^ "|" ^ lc_esc r.Deps52.message ^ "|writes=" ^ String.concat "@@" (List.map lc_esc (List.rev !writes)) ^ "|run=" ^ !runcall ^ "|marker=" ^ lc_tf (Sys.file_exists (Deps52.marker_path st))));
   line "deps.gate.no_manager_first" ((let (path, bin, getenv, st, g) = lc_env_parse "path=/b;exec=/b/sqlite3;marker=0;interactive=1;answer=y;euid=1000" in let writes = ref [] in let runcall = ref "-" in let r = Deps52.gate ~path ~bin ~getenv ~state_dir:st ~interactive:(g "interactive" = Some "1") ~read_line:(fun () -> match g "answer" with Some "-" | None -> None | Some v -> Some v) ~write:(fun s -> writes := s :: !writes) ~run_command:(fun argv -> runcall := String.concat " " argv; int_of_string (Option.value (g "runcode") ~default:"0")) ~euid:(int_of_string (Option.value (g "euid") ~default:"1000")) () in (match r.Deps52.exit_code with Some c -> string_of_int c | None -> "-") ^ "|" ^ lc_esc r.Deps52.message ^ "|writes=" ^ String.concat "@@" (List.map lc_esc (List.rev !writes)) ^ "|run=" ^ !runcall ^ "|marker=" ^ lc_tf (Sys.file_exists (Deps52.marker_path st))));
   line "deps.gate.no_sudo_prompt_none" ((let (path, bin, getenv, st, g) = lc_env_parse "path=/b;exec=/b/apt-get;marker=0;interactive=1;answer=y;euid=1000" in let writes = ref [] in let runcall = ref "-" in let r = Deps52.gate ~path ~bin ~getenv ~state_dir:st ~interactive:(g "interactive" = Some "1") ~read_line:(fun () -> match g "answer" with Some "-" | None -> None | Some v -> Some v) ~write:(fun s -> writes := s :: !writes) ~run_command:(fun argv -> runcall := String.concat " " argv; int_of_string (Option.value (g "runcode") ~default:"0")) ~euid:(int_of_string (Option.value (g "euid") ~default:"1000")) () in (match r.Deps52.exit_code with Some c -> string_of_int c | None -> "-") ^ "|" ^ lc_esc r.Deps52.message ^ "|writes=" ^ String.concat "@@" (List.map lc_esc (List.rev !writes)) ^ "|run=" ^ !runcall ^ "|marker=" ^ lc_tf (Sys.file_exists (Deps52.marker_path st))));
+;;
+
+(* TUI53 provcfg segment: real modules with stubs. *)
+module Json53 = struct
+(* JSON / JSONC values, mirroring how opencode parses configuration:
+   core/src/config.ts uses jsonc-parser with allowTrailingComma, so
+   comments and trailing commas are accepted in opencode.json and
+   opencode.jsonc alike. Numbers keep their source text so printing
+   round-trips exactly. *)
+
+type t =
+  | Null
+  | Bool of bool
+  | Number of string
+  | String of string
+  | Array of t list
+  | Object of (string * t) list
+
+type error = { message : string; offset : int; line : int; column : int }
+
+let error_to_string e =
+  Printf.sprintf "%s at line %d column %d" e.message e.line e.column
+
+(* Bun JSON.parse SyntaxError wording (the original runtime):
+   "SyntaxError: JSON Parse error: <detail>". Detail classes
+   verified against Bun 1.4.4 for the common malformations. *)
+let syntax_error_string text (e : error) =
+  let trimmed = String.trim text in
+  let detail =
+    if trimmed = "" then "Unexpected EOF"
+    else if
+      (* unterminated string: odd unescaped quotes *)
+      let quotes = ref 0 in
+      String.iteri
+        (fun i c ->
+          if c = '"' && (i = 0 || text.[i - 1] <> '\\') then incr quotes)
+        text;
+      !quotes mod 2 = 1
+    then "Unterminated string"
+    else if e.offset >= String.length text then "Unexpected EOF"
+    else
+      let c = text.[e.offset] in
+      match c with
+      | '}' | ']' | ':' | ',' ->
+          if
+            c = '}' && e.offset > 0
+            && (let j = ref (e.offset - 1) in
+                while !j >= 0 && (text.[!j] = ' ' || text.[!j] = '\n'
+                                  || text.[!j] = '\t' || text.[!j] = '\r')
+                do decr j done;
+                !j >= 0 && text.[!j] = ',')
+          then "Property name must be a string literal"
+          else Printf.sprintf "Unexpected token '%c'" c
+      | _ ->
+          if
+            trimmed.[0] = '{'
+            && not (String.contains trimmed ':')
+          then "Expected '}'"
+          else if
+            (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+          then
+            let j = ref e.offset in
+            while
+              !j < String.length text
+              && ((text.[!j] >= 'a' && text.[!j] <= 'z')
+                  || (text.[!j] >= 'A' && text.[!j] <= 'Z'))
+            do incr j done;
+            Printf.sprintf "Unexpected identifier %S"
+              (String.sub text e.offset (!j - e.offset))
+          else Printf.sprintf "Unexpected token '%c'" c
+  in
+  "SyntaxError: JSON Parse error: " ^ detail
+
+let find key = function
+  | Object fields ->
+      List.find_map
+        (fun (k, v) -> if String.equal k key then Some v else None)
+        fields
+  | _ -> None
+
+let as_string = function String s -> Some s | _ -> None
+let as_bool = function Bool b -> Some b | _ -> None
+let as_array = function Array items -> Some items | _ -> None
+let as_object = function Object fields -> Some fields | _ -> None
+
+let as_float = function
+  | Number raw -> float_of_string_opt raw
+  | _ -> None
+
+let as_int value =
+  match as_float value with
+  | Some f when Float.is_integer f && abs_float f < 9.007199254740992e15 ->
+      Some (int_of_float f)
+  | _ -> None
+
+let rec equal a b =
+  match (a, b) with
+  | Null, Null -> true
+  | Bool x, Bool y -> x = y
+  | Number x, Number y -> (
+      match (float_of_string_opt x, float_of_string_opt y) with
+      | Some fx, Some fy -> fx = fy
+      | _ -> x = y)
+  | String x, String y -> x = y
+  | Array xs, Array ys ->
+      List.length xs = List.length ys && List.for_all2 equal xs ys
+  | Object xs, Object ys ->
+      List.length xs = List.length ys
+      && List.for_all
+           (fun (key, value) ->
+             match find key (Object ys) with
+             | Some other -> equal value other
+             | None -> false)
+           xs
+  | _ -> false
+
+(* --- printing --- *)
+
+let escape_into buf s =
+  Buffer.add_char buf '"';
+  String.iter
+    (fun c ->
+      match c with
+      | '"' -> Buffer.add_string buf "\\\""
+      | '\\' -> Buffer.add_string buf "\\\\"
+      | '\n' -> Buffer.add_string buf "\\n"
+      | '\r' -> Buffer.add_string buf "\\r"
+      | '\t' -> Buffer.add_string buf "\\t"
+      | '\b' -> Buffer.add_string buf "\\b"
+      | '\012' -> Buffer.add_string buf "\\f"
+      | c when Char.code c < 0x20 ->
+          Buffer.add_string buf (Printf.sprintf "\\u%04x" (Char.code c))
+      | c -> Buffer.add_char buf c)
+    s;
+  Buffer.add_char buf '"'
+
+let to_string value =
+  let buf = Buffer.create 256 in
+  let rec go = function
+    | Null -> Buffer.add_string buf "null"
+    | Bool true -> Buffer.add_string buf "true"
+    | Bool false -> Buffer.add_string buf "false"
+    | Number raw -> Buffer.add_string buf raw
+    | String s -> escape_into buf s
+    | Array items ->
+        Buffer.add_char buf '[';
+        List.iteri
+          (fun i item ->
+            if i > 0 then Buffer.add_char buf ',';
+            go item)
+          items;
+        Buffer.add_char buf ']'
+    | Object fields ->
+        Buffer.add_char buf '{';
+        List.iteri
+          (fun i (key, item) ->
+            if i > 0 then Buffer.add_char buf ',';
+            escape_into buf key;
+            Buffer.add_char buf ':';
+            go item)
+          fields;
+        Buffer.add_char buf '}'
+  in
+  go value;
+  Buffer.contents buf
+
+let to_string_pretty value =
+  let buf = Buffer.create 256 in
+  let rec go indent = function
+    | Array [] -> Buffer.add_string buf "[]"
+    | Object [] -> Buffer.add_string buf "{}"
+    | Array items ->
+        Buffer.add_string buf "[\n";
+        List.iteri
+          (fun i item ->
+            Buffer.add_string buf (String.make (indent + 2) ' ');
+            go (indent + 2) item;
+            if i < List.length items - 1 then Buffer.add_char buf ',';
+            Buffer.add_char buf '\n')
+          items;
+        Buffer.add_string buf (String.make indent ' ');
+        Buffer.add_char buf ']'
+    | Object fields ->
+        Buffer.add_string buf "{\n";
+        List.iteri
+          (fun i (key, item) ->
+            Buffer.add_string buf (String.make (indent + 2) ' ');
+            escape_into buf key;
+            Buffer.add_string buf ": ";
+            go (indent + 2) item;
+            if i < List.length fields - 1 then Buffer.add_char buf ',';
+            Buffer.add_char buf '\n')
+          fields;
+        Buffer.add_string buf (String.make indent ' ');
+        Buffer.add_char buf '}'
+    | scalar -> Buffer.add_string buf (to_string scalar)
+  in
+  go 0 value;
+  Buffer.contents buf
+
+(* --- parsing (JSONC: comments and trailing commas allowed) --- *)
+
+exception Parse_error of error
+
+let parse input =
+  let len = String.length input in
+  let pos = ref 0 in
+  let fail_at offset message =
+    let line = ref 1 and line_start = ref 0 in
+    for i = 0 to min offset len - 1 do
+      if input.[i] = '\n' then begin
+        incr line;
+        line_start := i + 1
+      end
+    done;
+    raise
+      (Parse_error
+         { message; offset; line = !line; column = offset - !line_start + 1 })
+  in
+  let fail message = fail_at !pos message in
+  (* Allocation-free peek: [Some c] per character allocated a
+     block on every step of the catalog decode. *)
+  let at_end () = !pos >= len in
+  let peek_is c = !pos < len && input.[!pos] = c in
+  let rec skip_space_and_comments () =
+    (* A leading UTF-8 BOM is accepted by jsonc-parser/Bun. *)
+    if
+      !pos = 0 && len >= 3 && input.[0] = '\xef' && input.[1] = '\xbb'
+      && input.[2] = '\xbf'
+    then begin
+      pos := 3;
+      skip_space_and_comments ()
+    end
+    else if peek_is ' ' || peek_is '\t' || peek_is '\n' || peek_is '\r'
+    then begin
+      incr pos;
+      skip_space_and_comments ()
+    end
+    else if peek_is '/' && !pos + 1 < len && input.[!pos + 1] = '/' then begin
+      while !pos < len && input.[!pos] <> '\n' do
+        incr pos
+      done;
+      skip_space_and_comments ()
+    end
+    else if peek_is '/' && !pos + 1 < len && input.[!pos + 1] = '*' then begin
+      let start = !pos in
+      pos := !pos + 2;
+      let rec scan () =
+        if !pos + 1 >= len then fail_at start "Unterminated comment"
+        else if input.[!pos] = '*' && input.[!pos + 1] = '/' then
+          pos := !pos + 2
+        else begin
+          incr pos;
+          scan ()
+        end
+      in
+      scan ();
+      skip_space_and_comments ()
+    end
+  in
+  let expect_char c =
+    if peek_is c then incr pos
+    else fail (Printf.sprintf "Expected '%c'" c)
+  in
+  let utf8_encode buf code =
+    if code < 0x80 then Buffer.add_char buf (Char.chr code)
+    else if code < 0x800 then begin
+      Buffer.add_char buf (Char.chr (0xC0 lor (code lsr 6)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else if code < 0x10000 then begin
+      Buffer.add_char buf (Char.chr (0xE0 lor (code lsr 12)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else begin
+      Buffer.add_char buf (Char.chr (0xF0 lor (code lsr 18)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 12) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+  in
+  let parse_hex4 () =
+    if !pos + 4 > len then fail "Invalid unicode escape";
+    let value = ref 0 in
+    for i = 0 to 3 do
+      let c = input.[!pos + i] in
+      let digit =
+        match c with
+        | '0' .. '9' -> Char.code c - Char.code '0'
+        | 'a' .. 'f' -> Char.code c - Char.code 'a' + 10
+        | 'A' .. 'F' -> Char.code c - Char.code 'A' + 10
+        | _ -> fail "Invalid unicode escape"
+      in
+      value := (!value * 16) + digit
+    done;
+    pos := !pos + 4;
+    !value
+  in
+  let parse_string () =
+    expect_char '"';
+    let buf = Buffer.create 64 in
+    let rec loop () =
+      (* Copy the plain run in one substring instead of a
+         peek/alloc/add_char per character. *)
+      let start = !pos in
+      while
+        !pos < len
+        &&
+        let c = input.[!pos] in
+        c <> '"' && c <> '\\' && Char.code c >= 0x20
+      do
+        incr pos
+      done;
+      if !pos > start then
+        Buffer.add_substring buf input start (!pos - start);
+      if at_end () then fail "Unterminated string"
+      else
+        match input.[!pos] with
+        | '"' ->
+            incr pos;
+            Buffer.contents buf
+        | '\\' -> (
+            incr pos;
+            if at_end () then fail "Unterminated string"
+            else
+              let esc = input.[!pos] in
+              incr pos;
+              (match esc with
+               | '"' -> Buffer.add_char buf '"'
+               | '\\' -> Buffer.add_char buf '\\'
+               | '/' -> Buffer.add_char buf '/'
+               | 'b' -> Buffer.add_char buf '\b'
+               | 'f' -> Buffer.add_char buf '\012'
+               | 'n' -> Buffer.add_char buf '\n'
+               | 'r' -> Buffer.add_char buf '\r'
+               | 't' -> Buffer.add_char buf '\t'
+               | 'u' ->
+                   let code = parse_hex4 () in
+                   if code >= 0xD800 && code <= 0xDBFF then begin
+                     if
+                       !pos + 1 < len
+                       && input.[!pos] = '\\'
+                       && input.[!pos + 1] = 'u'
+                     then begin
+                       pos := !pos + 2;
+                       let low = parse_hex4 () in
+                       if low >= 0xDC00 && low <= 0xDFFF then
+                         utf8_encode buf
+                           (0x10000 + ((code - 0xD800) lsl 10) + (low - 0xDC00))
+                       else utf8_encode buf 0xFFFD
+                     end
+                     else utf8_encode buf 0xFFFD
+                   end
+                   else if code >= 0xDC00 && code <= 0xDFFF then
+                     utf8_encode buf 0xFFFD
+                   else utf8_encode buf code
+               | _ -> fail "Invalid escape sequence");
+              loop ())
+        | _ -> fail "Control character in string"
+    in
+    loop ()
+  in
+  let parse_number () =
+    let start = !pos in
+    let digit_at i = i < len && input.[i] >= '0' && input.[i] <= '9' in
+    if peek_is '-' then incr pos;
+    (if at_end () then fail_at start "Invalid number"
+     else
+       match input.[!pos] with
+       | '0' -> incr pos
+       | '1' .. '9' ->
+         while digit_at !pos do
+           incr pos
+         done
+     | _ -> fail_at start "Invalid number");
+    if peek_is '.' then begin
+      incr pos;
+      if not (digit_at !pos) then fail "Invalid number";
+      while digit_at !pos do
+        incr pos
+      done
+    end;
+    (match if at_end () then '\000' else input.[!pos] with
+     | 'e' | 'E' ->
+         incr pos;
+         (if peek_is '+' || peek_is '-' then incr pos);
+         if not (digit_at !pos) then fail "Invalid number";
+         while digit_at !pos do
+           incr pos
+         done
+     | _ -> ());
+    Number (String.sub input start (!pos - start))
+  in
+  let parse_literal word value =
+    let start = !pos in
+    if !pos + String.length word <= len
+       && String.sub input !pos (String.length word) = word
+    then begin
+      pos := !pos + String.length word;
+      value
+    end
+    else fail_at start ("Expected " ^ word)
+  in
+  (* JS object semantics: a duplicate key keeps its first
+     position and takes the last value. *)
+  let dedup_fields fields =
+    let count = List.length fields in
+    if count < 2 then fields
+    else if count <= 32 then begin
+      let rec has_dup = function
+        | [] -> false
+        | (key, _) :: rest ->
+            List.exists (fun (k, _) -> String.equal k key) rest || has_dup rest
+      in
+      if not (has_dup fields) then fields
+      else
+        List.fold_left
+          (fun acc (key, value) ->
+            if List.exists (fun (k, _) -> String.equal k key) acc then
+              List.map
+                (fun (k, v) -> if String.equal k key then (k, value) else (k, v))
+                acc
+            else acc @ [ (key, value) ])
+          [] fields
+    end
+    else begin
+      let seen = Hashtbl.create 64 in
+      let order = ref [] in
+      List.iter
+        (fun (key, value) ->
+          if not (Hashtbl.mem seen key) then order := key :: !order;
+          Hashtbl.replace seen key value)
+        fields;
+      List.rev_map (fun key -> (key, Hashtbl.find seen key)) !order
+    end
+  in
+  (* Cooperative yield on large inputs: the catalog decode runs
+     on a background thread, but OCaml systhreads share one
+     runtime lock, so an 800ms multi-MB parse starves the TUI
+     draw/input thread for its whole duration (draw measured at
+     100-200ms/frame during startup catalog decode). Yielding
+     every few thousand values lets frames interleave; small
+     inputs never yield. *)
+  let values = ref 0 in
+  (* Depth cap (audit V3): unbounded nesting overflowed the
+     stack (segfault) on hostile config/provider JSON. *)
+  let max_depth = 512 in
+  let rec parse_value depth =
+    if depth > max_depth then fail "Maximum JSON nesting depth exceeded";
+    if len > 262_144 then begin
+      incr values;
+      if !values land 0xFFF = 0 then Thread.yield ()
+    end;
+    skip_space_and_comments ();
+    if at_end () then fail "Unexpected end of input"
+    else
+      match input.[!pos] with
+      | '{' -> parse_object depth
+      | '[' -> parse_array depth
+      | '"' -> String (parse_string ())
+      | 't' -> parse_literal "true" (Bool true)
+      | 'f' -> parse_literal "false" (Bool false)
+      | 'n' -> parse_literal "null" Null
+      | '-' | '0' .. '9' -> parse_number ()
+      | c -> fail (Printf.sprintf "Unexpected character '%c'" c)
+  and parse_array depth =
+    expect_char '[';
+    skip_space_and_comments ();
+    if peek_is ']' then begin
+      incr pos;
+      Array []
+    end
+    else
+      let rec items acc =
+        let value = parse_value (depth + 1) in
+        skip_space_and_comments ();
+        if at_end () then fail "Expected ',' or ']'"
+        else
+          match input.[!pos] with
+          | ',' ->
+              incr pos;
+              skip_space_and_comments ();
+              if peek_is ']' then begin
+                incr pos;
+                Array (List.rev (value :: acc))
+              end
+              else items (value :: acc)
+          | ']' ->
+              incr pos;
+              Array (List.rev (value :: acc))
+          | _ -> fail "Expected ',' or ']'"
+      in
+      items []
+  and parse_object depth =
+    expect_char '{';
+    skip_space_and_comments ();
+    if peek_is '}' then begin
+      incr pos;
+      Object []
+    end
+    else
+      let rec fields acc =
+        skip_space_and_comments ();
+        let key =
+          if peek_is '"' then parse_string ()
+          else fail "Expected string key"
+        in
+        skip_space_and_comments ();
+        expect_char ':';
+        let value = parse_value (depth + 1) in
+        skip_space_and_comments ();
+        if at_end () then fail "Expected ',' or '}'"
+        else
+          match input.[!pos] with
+          | ',' ->
+              incr pos;
+              skip_space_and_comments ();
+              if peek_is '}' then begin
+                incr pos;
+                Object (dedup_fields (List.rev ((key, value) :: acc)))
+              end
+              else fields ((key, value) :: acc)
+          | '}' ->
+              incr pos;
+              Object (dedup_fields (List.rev ((key, value) :: acc)))
+          | _ -> fail "Expected ',' or '}'"
+      in
+      fields []
+  in
+  try
+    let value = parse_value 0 in
+    skip_space_and_comments ();
+    if !pos <> len then fail "Unexpected trailing content";
+    Ok value
+  with Parse_error error -> Error error
+
+let parse_exn input =
+  match parse input with
+  | Ok value -> value
+  | Error error -> failwith (error_to_string error)
+
+end
+module Provider_options53 = struct
+(* v1/config/provider-options.ts (ConfigProviderOptionsV1): splitting
+   v1 provider/model option overlays into package settings, headers and
+   request body without changing the package settings. Options are
+   JSON objects; entry order is preserved as written. *)
+
+type provider_result = {
+  settings : (string * Json53.t) list;
+  headers : (string * string) list option;
+  body : (string * Json53.t) list option;
+}
+
+let is_record = function Json53.Object _ -> true | _ -> false
+
+let provider options =
+  let entries = match options with Json53.Object entries -> entries | _ -> [] in
+  let headers = List.assoc_opt "headers" entries in
+  let body = List.assoc_opt "body" entries in
+  let settings =
+    List.filter (fun (key, _) -> key <> "headers" && key <> "body") entries
+  in
+  let header_overlay =
+    match headers with
+    | Some (Json53.Object entries) ->
+        Some
+          (List.filter_map
+             (fun (key, value) ->
+               match value with Json53.String value -> Some (key, value) | _ -> None)
+             entries)
+    | _ -> None
+  in
+  let body_overlay =
+    match body with Some (Json53.Object entries) -> Some entries | _ -> None
+  in
+  { settings; headers = header_overlay; body = body_overlay }
+
+let model options = options
+
+(* Model options read before the request is built; v1's
+   @ai-sdk/openai-compatible sent every other one verbatim in the
+   request body. *)
+let compatible_keys =
+  [
+    "apiKey";
+    "baseURL";
+    "headers";
+    "body";
+    "extraBody";
+    "timeout";
+    "chunkTimeout";
+    "headerTimeout";
+    "disabled";
+    "reasoningEffort";
+    "textVerbosity";
+    "user";
+    "strictJsonSchema";
+  ]
+
+type compatible_result = {
+  compatible_settings : (string * Json53.t) list;
+  compatible_body : (string * Json53.t) list option;
+}
+
+let compatible_model options =
+  let entries = match options with Json53.Object entries -> entries | _ -> [] in
+  let body =
+    List.filter (fun (key, _) -> not (List.mem key compatible_keys)) entries
+  in
+  {
+    compatible_settings =
+      List.filter (fun (key, _) -> List.mem key compatible_keys) entries;
+    compatible_body = (if body = [] then None else Some body);
+  }
+
+end
+module Npm_config53 = struct
+(* NpmConfig (util/src/npm-config.ts): flattened npm config for a
+   directory. The original delegates to @npmcli/config; this reads
+   the project .npmrc and applies the same flattening the tests
+   observe: hyphenated keys camelCase, boolean values, key[]
+   lists, scoped registry keys kept verbatim. Load failure is {}. *)
+
+let camel key =
+  let buf = Buffer.create (String.length key) in
+  let upper = ref false in
+  String.iter
+    (fun c ->
+      if c = '-' then upper := true
+      else if !upper then (
+        Buffer.add_char buf (Char.uppercase_ascii c);
+        upper := false)
+      else Buffer.add_char buf c)
+    key;
+  Buffer.contents buf
+
+let parse_value raw =
+  match String.trim raw with
+  | "true" -> Json53.Bool true
+  | "false" -> Json53.Bool false
+  | "null" -> Json53.Null
+  | value -> Json53.String value
+
+let load dir =
+  let path = Filename.concat dir ".npmrc" in
+  match (try Some (open_in path) with Sys_error _ -> None) with
+  | None -> []
+  | Some channel ->
+      let entries = ref [] in
+      let set key value =
+        entries :=
+          (key, value)
+          :: List.filter (fun (existing, _) -> existing <> key) !entries
+      in
+      (try
+         while true do
+           let line = String.trim (input_line channel) in
+           if line <> "" && line.[0] <> '#' && line.[0] <> ';' then
+             match String.index_opt line '=' with
+             | None -> set (camel line) (Json53.Bool true)
+             | Some index ->
+                 let key =
+                   String.trim (String.sub line 0 index)
+                 in
+                 let raw =
+                   String.sub line (index + 1)
+                     (String.length line - index - 1)
+                 in
+                 if
+                   String.length key > 2
+                   && String.sub key (String.length key - 2) 2 = "[]"
+                 then
+                   let key =
+                     camel (String.sub key 0 (String.length key - 2))
+                   in
+                   let existing =
+                     match List.assoc_opt key !entries with
+                     | Some (Json53.Array items) -> items
+                     | _ -> []
+                   in
+                   set key (Json53.Array (existing @ [ parse_value raw ]))
+                 else if String.contains key ':' then
+                   (* scoped keys like @acme:registry stay verbatim *)
+                   set key (parse_value raw)
+                 else set (camel key) (parse_value raw)
+         done
+       with End_of_file -> ());
+      close_in channel;
+      List.rev !entries
+
+let registry dir =
+  let config = load dir in
+  let registry =
+    match List.assoc_opt "registry" config with
+    | Some (Json53.String value) -> value
+    | _ -> "https://registry.npmjs.org"
+  in
+  if String.length registry > 0 && registry.[String.length registry - 1] = '/'
+  then String.sub registry 0 (String.length registry - 1)
+  else registry
+
+end
+module Tool_updates53 = struct
+(* Port of opencode packages/ai/src/tool-updates.ts (read as text
+   only): tool entries, foldTools, flattenTools, withdrawnTools.
+   planToolUpdates / foldToolUpdates / mapToolUpdates live in
+   Ai_loop, which owns the request/message records they rewrite. *)
+
+type definition = {
+  name : string;
+  description : string;
+  input_schema : Json53.t;
+  output_schema : Json53.t option;
+}
+
+type entry =
+  | Definition of definition
+  | Namespace of { name : string; tools : entry list }
+
+let define ?output_schema name description input_schema =
+  Definition { name; description; input_schema; output_schema }
+
+let namespace name tools = Namespace { name; tools }
+
+let entry_name = function
+  | Definition definition -> definition.name
+  | Namespace { name; _ } -> name
+
+(* Apply one change: removals first, then additions replace a
+   same-named tool in place or append. Later additions of one name
+   win. *)
+let fold_tools (tools : entry list) (add : entry list)
+    (remove : string list) : entry list =
+  let added =
+    List.fold_left
+      (fun acc tool ->
+        let name = entry_name tool in
+        (name, tool) :: List.remove_assoc name acc)
+      [] add
+    |> List.rev
+  in
+  let kept =
+    tools
+    |> List.filter (fun tool -> not (List.mem (entry_name tool) remove))
+    |> List.map (fun tool ->
+           match List.assoc_opt (entry_name tool) added with
+           | Some replacement -> replacement
+           | None -> tool)
+  in
+  let names = List.map entry_name kept in
+  kept
+  @ List.filter_map
+      (fun (name, tool) -> if List.mem name names then None else Some tool)
+      added
+
+(* Lower namespaces to flat definitions; leaf names join their
+   namespace path with `_`. Later duplicates win, keeping the first
+   position (Map semantics). *)
+let flatten_tools (tools : entry list) : definition list =
+  let rec go path tools =
+    List.concat_map
+      (function
+        | Namespace { name; tools } -> go (path @ [ name ]) tools
+        | Definition definition ->
+            if path = [] then [ definition ]
+            else
+              [
+                {
+                  definition with
+                  name = String.concat "_" (path @ [ definition.name ]);
+                };
+              ])
+      tools
+  in
+  let flat = go [] tools in
+  let order =
+    List.fold_left
+      (fun acc (d : definition) ->
+        if List.mem d.name acc then acc else acc @ [ d.name ])
+      [] flat
+  in
+  List.map
+    (fun name ->
+      List.find (fun (d : definition) -> d.name = name) (List.rev flat))
+    order
+
+let tool_names tools =
+  List.map (fun (d : definition) -> d.name) (flatten_tools tools)
+
+(* Flattened names in [before] that [after] no longer has, including
+   tools a redefined namespace drops. *)
+let withdrawn_tools before after =
+  let kept = tool_names after in
+  List.filter (fun name -> not (List.mem name kept)) (tool_names before)
+
+end
+module Model_ref53 = struct
+(* Mirrors Model.Ref in packages/schema/src/model.ts of opencode.
+   A model reference is provider/model or provider/model#variant.
+   The model id may itself contain slashes. Parsing and the error
+   message follow the original exactly. *)
+
+type t = {
+  provider_id : string;
+  model_id : string;
+  variant : string option;
+}
+
+let make ~provider_id ~model_id ?variant () = { provider_id; model_id; variant }
+
+let invalid input = Error ("Invalid model reference: " ^ input)
+
+let contains_hash s =
+  let rec go i = i < String.length s && (s.[i] = '#' || go (i + 1)) in
+  go 0
+
+let parse input =
+  match String.index_opt input '/' with
+  | None -> invalid input
+  | Some provider_end when provider_end <= 0 -> invalid input
+  | Some provider_end ->
+      let provider_id = String.sub input 0 provider_end in
+      let rest_start = provider_end + 1 in
+      let variant_start =
+        let rec find i =
+          if i >= String.length input then None
+          else if input.[i] = '#' then Some i
+          else find (i + 1)
+        in
+        find rest_start
+      in
+      let model_id, variant =
+        match variant_start with
+        | None ->
+            (String.sub input rest_start (String.length input - rest_start), None)
+        | Some hash ->
+            ( String.sub input rest_start (hash - rest_start),
+              Some (String.sub input (hash + 1) (String.length input - hash - 1))
+            )
+      in
+      if
+        model_id = "" || contains_hash provider_id
+        || (match variant with
+            | Some v -> v = "" || contains_hash v
+            | None -> false)
+      then invalid input
+      else Ok { provider_id; model_id; variant }
+
+let parse_exn input =
+  match parse input with Ok ref -> ref | Error message -> failwith message
+
+let to_string ref =
+  ref.provider_id ^ "/" ^ ref.model_id
+  ^
+  match ref.variant with None -> "" | Some variant -> "#" ^ variant
+
+let equal a b =
+  a.provider_id = b.provider_id && a.model_id = b.model_id
+  && a.variant = b.variant
+
+(* Model.parse in packages/core/src/model.ts: split at the first
+   slash; no slash means the whole input is the provider and the
+   model id is empty. Distinct from Ref.parse above. *)
+let parse_model input =
+  match String.index_opt input '/' with
+  | None -> (input, "")
+  | Some index ->
+      ( String.sub input 0 index,
+        String.sub input (index + 1) (String.length input - index - 1) )
+
+end
+module Provider_env53 = struct
+(* Provider environment variables and config field names, mirroring
+   opencode. Provider env lists come from the models.dev snapshot
+   (packages/core/src/models-dev/snapshot.txt, SourceProvider.env in
+   packages/core/src/models-dev.ts) and the provider plugins under
+   packages/core/src/plugin/provider/. A configured provider may
+   override the list with providers.<id>.env in config
+   (packages/schema/src/config/provider.ts, applied in
+   packages/core/src/config/plugin/provider.ts). No default provider
+   or model is invented here: config model is optional in the
+   original (packages/schema/src/config.ts). *)
+
+let config_model_field = "model"
+
+let config_providers_field = "providers"
+
+let provider_env_field = "env"
+
+(* providers.<id>.settings.apiKey, read by
+   packages/core/src/plugin/provider/configured.ts. *)
+let provider_settings_api_key_field = "settings.apiKey"
+
+let known_env_names = function
+  | "opencode" -> Some [ "OPENCODE_API_KEY" ]
+  | "anthropic" -> Some [ "ANTHROPIC_API_KEY" ]
+  | "openai" -> Some [ "OPENAI_API_KEY" ]
+  | "google" ->
+      Some [ "GOOGLE_API_KEY"; "GOOGLE_GENERATIVE_AI_API_KEY"; "GEMINI_API_KEY" ]
+  | "google-vertex" -> Some [ "GOOGLE_VERTEX_API_KEY" ]
+  | "github-copilot" -> Some [ "COPILOT_GITHUB_TOKEN" ]
+  | "azure" ->
+      Some
+        [
+          "AZURE_API_KEY";
+          "AZURE_COGNITIVE_SERVICES_API_KEY";
+          "AZURE_OPENAI_API_KEY";
+        ]
+  | "amazon-bedrock" -> Some [ "AWS_BEARER_TOKEN_BEDROCK" ]
+  | "cloudflare-ai-gateway" -> Some [ "CLOUDFLARE_API_TOKEN"; "CF_AIG_TOKEN" ]
+  | "alibaba" -> Some [ "DASHSCOPE_API_KEY"; "ALIBABA_API_KEY" ]
+  | "openrouter" -> Some [ "OPENROUTER_API_KEY" ]
+  | "groq" -> Some [ "GROQ_API_KEY" ]
+  | "mistral" -> Some [ "MISTRAL_API_KEY" ]
+  | "xai" -> Some [ "XAI_API_KEY" ]
+  | "meta" -> Some [ "META_API_KEY" ]
+  | "deepseek" -> Some [ "DEEPSEEK_API_KEY" ]
+  | "bifrost" -> Some [ "BIFROST_API_KEY" ]
+  | "kong" -> Some [ "KONG_API_KEY" ]
+  | "litellm" -> Some [ "LITELLM_API_KEY"; "LITELLM_PROXY_API_KEY" ]
+  | "portkey" -> Some [ "PORTKEY_API_KEY" ]
+  | "databricks" -> Some [ "DATABRICKS_TOKEN" ]
+  | "neon" -> Some [ "NEON_AI_GATEWAY_TOKEN" ]
+  | "cloudflare-workers-ai" ->
+      Some [ "CLOUDFLARE_API_KEY"; "CLOUDFLARE_WORKERS_AI_TOKEN"; "CLOUDFLARE_API_TOKEN" ]
+  | "snowflake-cortex" -> Some [ "SNOWFLAKE_CORTEX_TOKEN"; "SNOWFLAKE_CORTEX_PAT" ]
+  | _ -> None
+
+(* Configured providers.<id>.env replaces the built-in list, matching
+   config/plugin/provider.ts which registers the configured names as
+   the env auth method. *)
+let env_names ?configured provider_id =
+  match configured with
+  | Some names -> names
+  | None -> (
+      match known_env_names provider_id with Some names -> names | None -> [])
+
+(* Secret lookup names: the provider plugin's env method overrides
+   the models.dev catalog list, whose entries include setup values
+   (resource name, project, region, host) that must never be sent
+   as the credential (models-dev.ts plugin override). Providers
+   without a known override keep the catalog list. *)
+let credential_env_names provider_id catalog_names =
+  match known_env_names provider_id with
+  | Some names -> names
+  | None -> catalog_names
+
+(* The original treats an empty value as unset: integration.ts filters
+   on process.env[name] being truthy and discovery.ts picks the first
+   truthy value. *)
+let lookup ~getenv names =
+  let rec go = function
+    | [] -> None
+    | name :: rest -> (
+        match getenv name with
+        | Some value when value <> "" -> Some (name, value)
+        | _ -> go rest)
+  in
+  go names
+
+let present_names ~getenv names =
+  List.filter
+    (fun name -> match getenv name with Some value -> value <> "" | None -> false)
+    names
+
+let getenv name = Sys.getenv_opt name
+
+(* Config model selection: the short string form of
+   ConfigModel.Selection (packages/schema/src/config/model.ts), parsed
+   with Model.Ref.parse. Absent config model stays absent. *)
+let configured_model = function
+  | None -> Ok None
+  | Some text -> (
+      match Model_ref53.parse text with
+      | Ok ref -> Ok (Some ref)
+      | Error message -> Error message)
+
+end
+module Unix53 = struct
+  type tm = { tm_sec : int; tm_min : int; tm_hour : int;
+    tm_mday : int; tm_mon : int; tm_year : int; tm_wday : int;
+    tm_yday : int; tm_isdst : bool }
+  let floor_div a b =
+    let q = a / b in
+    if a mod b <> 0 && ((a < 0) <> (b < 0)) then q - 1 else q
+  (* UTC civil localtime injected for determinism *)
+  let localtime ts =
+    let t = int_of_float ts in
+    let days = floor_div t 86400 in
+    let secs = t - days * 86400 in
+    let wday = ((days + 4) mod 7 + 7) mod 7 in
+    let z = days + 719468 in
+    let era = floor_div z 146097 in
+    let doe = z - era * 146097 in
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365 in
+    let y = yoe + era * 400 in
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100) in
+    let mp = (5 * doy + 2) / 153 in
+    let d = doy - (153 * mp + 2) / 5 + 1 in
+    let m = if mp < 10 then mp + 3 else mp - 9 in
+    let y = if m <= 2 then y + 1 else y in
+    { tm_sec = secs mod 60; tm_min = secs / 60 mod 60;
+      tm_hour = secs / 3600; tm_mday = d; tm_mon = m - 1;
+      tm_year = y - 1900; tm_wday = wday; tm_yday = 0;
+      tm_isdst = false }
+end
+module Instruction53 = struct
+(* Built-in instructions aligned with opencode
+   packages/core/src/instructions/builtins.ts
+   (InstructionBuiltIns): core/date and core/environment. *)
+
+type cwd = { path : string; machine : string option }
+
+type local = {
+  directory : string;
+  project_directory : string;
+  git : bool;
+  platform : string;
+  temporary : string;
+}
+
+type entry = {
+  key : string;
+  value : string;
+  initial : string;
+  changed : string -> string;
+}
+
+let box lines = String.concat "\n" ("<env>" :: lines @ [ "</env>" ])
+
+let prefer_temporary path =
+  Printf.sprintf
+    "  Prefer %s over generic system temporary directories such as \
+     /tmp; it is pre-created and approved for external access."
+    path
+
+(* A cwd on a paired machine is a different computer, so this
+   server's workspace, repository and platform are left out rather
+   than claimed for it. *)
+let local_box local =
+  box
+    [
+      "  Working directory: " ^ local.directory;
+      "  Workspace root folder: " ^ local.project_directory;
+      "  Is directory a git repo: " ^ if local.git then "yes" else "no";
+      "  Platform: " ^ local.platform;
+      prefer_temporary local.temporary;
+    ]
+
+let environment cwd local =
+  match cwd with
+  | None -> local_box local
+  | Some { machine = None; path } when path = local.directory ->
+      local_box local
+  | Some { machine = Some machine; path } ->
+      box
+        [
+          "  Working directory: " ^ path;
+          "  Machine: " ^ machine;
+          Printf.sprintf
+            "  Commands and relative paths run on %s, not on this \
+             server."
+            machine;
+        ]
+  | Some { machine = None; path } ->
+      box
+        [
+          "  Working directory: " ^ path;
+          "  Platform: " ^ local.platform;
+          prefer_temporary local.temporary;
+        ]
+
+let weekdays = [| "Sun"; "Mon"; "Tue"; "Wed"; "Thu"; "Fri"; "Sat" |]
+
+let months =
+  [|
+    "Jan"; "Feb"; "Mar"; "Apr"; "May"; "Jun"; "Jul"; "Aug"; "Sep";
+    "Oct"; "Nov"; "Dec";
+  |]
+
+(* JS Date.toDateString: "Wed Jun 03 2026" in host-local time. *)
+let date_string time =
+  let tm = Unix53.localtime time in
+  Printf.sprintf "%s %s %02d %04d" weekdays.(tm.Unix53.tm_wday)
+    months.(tm.Unix53.tm_mon) tm.Unix53.tm_mday (tm.Unix53.tm_year + 1900)
+
+let load ?cwd ~now local =
+  let date = date_string now in
+  let env = environment cwd local in
+  [
+    {
+      key = "core/date";
+      value = date;
+      initial = "Today's date: " ^ date;
+      changed = (fun date -> "Today's date is now: " ^ date);
+    };
+    {
+      key = "core/environment";
+      value = env;
+      initial =
+        "Here is some useful information about the environment you \
+         are running in:\n"
+        ^ env;
+      changed =
+        (fun env -> "The environment you are running in is now:\n" ^ env);
+    };
+  ]
+
+(* Instructions initial render: entries joined by a blank line. *)
+let render_initial entries =
+  String.concat "\n\n" (List.map (fun entry -> entry.initial) entries)
+
+(* Instructions update render against a previous load: only entries
+   whose value changed, rendered with their changed form. *)
+let render_update ~previous entries =
+  let changed =
+    List.filter_map
+      (fun entry ->
+        match
+          List.find_opt (fun old -> old.key = entry.key) previous
+        with
+        | Some old when old.value = entry.value -> None
+        | _ -> Some (entry.changed entry.value))
+      entries
+  in
+  (changed <> [], String.concat "\n\n" changed)
+
+end
+
+let pc_tf b = if b then "true" else "false"
+let pc_esc s =
+  let b = Buffer.create 64 in
+  String.iter (fun c ->
+    if c = '\n' then Buffer.add_string b "\\n"
+    else Buffer.add_char b c) s;
+  Buffer.contents b
+let pc_split_top s sep =
+  if s = "" then [] else
+  let depth = ref 0 and start = ref 0 and out = ref [] in
+  for i = 0 to String.length s - 1 do
+    let c = s.[i] in
+    if c = '{' || c = '[' then incr depth;
+    if c = '}' || c = ']' then decr depth;
+    if c = sep && !depth = 0 then begin
+      out := String.sub s !start (i - !start) :: !out;
+      start := i + 1
+    end
+  done;
+  List.rev (String.sub s !start (String.length s - !start) :: !out)
+let rec pc_json_parse spec =
+  if spec = "z" then Json53.Null
+  else if String.length spec >= 2 && String.sub spec 0 2 = "s:" then
+    Json53.String (String.sub spec 2 (String.length spec - 2))
+  else if spec = "b:true" then Json53.Bool true
+  else if spec = "b:false" then Json53.Bool false
+  else if String.length spec >= 2 && String.sub spec 0 2 = "n:" then
+    Json53.Number (String.sub spec 2 (String.length spec - 2))
+  else if String.length spec >= 3 && String.sub spec 0 3 = "a:[" then
+    Json53.Array (List.map pc_json_parse
+      (pc_split_top (String.sub spec 3 (String.length spec - 4)) ','))
+  else if String.length spec >= 3 && String.sub spec 0 3 = "o:{" then
+    Json53.Object (List.map (fun e ->
+      match String.index_opt e '=' with
+      | Some i -> (String.sub e 0 i,
+          pc_json_parse (String.sub e (i + 1)
+            (String.length e - i - 1)))
+      | None -> (e, Json53.Null))
+      (pc_split_top (String.sub spec 3 (String.length spec - 4)) ','))
+  else Json53.Null
+let rec pc_json_render = function
+  | Json53.Null -> "z"
+  | Json53.Bool b -> "b:" ^ pc_tf b
+  | Json53.Number raw -> "n:" ^ raw
+  | Json53.String s -> "s:" ^ s
+  | Json53.Array items ->
+      "a:[" ^ String.concat "," (List.map pc_json_render items) ^ "]"
+  | Json53.Object entries -> "o:{" ^ pc_entries_render entries ^ "}"
+and pc_entries_render entries =
+  String.concat "," (List.map (fun (k, v) ->
+    k ^ "=" ^ pc_json_render v) entries)
+let pc_render_list = function [] -> "-" | xs -> String.concat "," xs
+let pc_render_opt = function
+  | None -> "-" | Some [] -> "[]"
+  | Some xs -> String.concat "," xs
+let pc_provider spec =
+  let r = Provider_options53.provider (pc_json_parse spec) in
+  pc_render_list (List.map (fun (k, v) -> k ^ "=" ^ pc_json_render v)
+      r.Provider_options53.settings)
+  ^ "|" ^ pc_render_opt (Option.map (List.map (fun (k, v) -> k ^ "=" ^ v))
+      r.Provider_options53.headers)
+  ^ "|" ^ pc_render_opt (Option.map (List.map (fun (k, v) ->
+      k ^ "=" ^ pc_json_render v)) r.Provider_options53.body)
+let pc_compatible spec =
+  let r = Provider_options53.compatible_model (pc_json_parse spec) in
+  pc_render_list (List.map (fun (k, v) -> k ^ "=" ^ pc_json_render v)
+      r.Provider_options53.compatible_settings)
+  ^ "|" ^ pc_render_opt (Option.map (List.map (fun (k, v) ->
+      k ^ "=" ^ pc_json_render v)) r.Provider_options53.compatible_body)
+let pc_npm_dir content missing =
+  ignore (Sys.command "rm -rf /tmp/pc53-npm && mkdir -p /tmp/pc53-npm");
+  if not missing then begin
+    let oc = open_out "/tmp/pc53-npm/.npmrc" in
+    output_string oc content; close_out oc
+  end;
+  "/tmp/pc53-npm"
+let pc_npm_load content missing =
+  pc_render_list (List.map (fun (k, v) -> k ^ "=" ^ pc_json_render v)
+    (Npm_config53.load (pc_npm_dir content missing)))
+let pc_npm_registry content missing =
+  Npm_config53.registry (pc_npm_dir content missing)
+let pc_tool_parse spec =
+  if spec = "-" || spec = "" then [] else
+  let tokens = Array.of_list (String.split_on_char ';' spec) in
+  let rec one i =
+    let f = String.split_on_char '|' tokens.(i) in
+    match f with
+    | [ "D"; name; desc; input; output ] ->
+        (Tool_updates53.Definition
+           { Tool_updates53.name; description = desc;
+             input_schema = pc_json_parse input;
+             output_schema = (if output = "-" then None
+               else Some (pc_json_parse output)) }, i + 1)
+    | [ "N"; name; count ] ->
+        let rec kids j n acc =
+          if n = 0 then (List.rev acc, j)
+          else let (e, j') = one j in kids j' (n - 1) (e :: acc)
+        in
+        let (tools, j) = kids (i + 1) (int_of_string count) [] in
+        (Tool_updates53.Namespace { name; tools }, j)
+    | _ -> failwith ("bad tool token " ^ tokens.(i))
+  in
+  let rec go i acc =
+    if i >= Array.length tokens then List.rev acc
+    else let (e, j) = one i in go j (e :: acc)
+  in
+  go 0 []
+let rec pc_tool_render_entry = function
+  | Tool_updates53.Definition d ->
+      "D|" ^ d.Tool_updates53.name ^ "|" ^ d.Tool_updates53.description
+      ^ "|" ^ pc_json_render d.Tool_updates53.input_schema ^ "|"
+      ^ (match d.Tool_updates53.output_schema with
+         | None -> "-" | Some v -> pc_json_render v)
+  | Tool_updates53.Namespace { name; tools } ->
+      "N|" ^ name ^ "|" ^ string_of_int (List.length tools)
+      ^ (match tools with [] -> ""
+         | _ -> ";" ^ String.concat ";"
+             (List.map pc_tool_render_entry tools))
+let pc_tool_render entries =
+  match entries with [] -> "-"
+  | _ -> String.concat ";" (List.map pc_tool_render_entry entries)
+let pc_csv = function
+  | "-" | "" -> [] | s -> String.split_on_char ',' s
+let pc_tool_fold tools add remove =
+  pc_tool_render (Tool_updates53.fold_tools (pc_tool_parse tools)
+    (pc_tool_parse add) (pc_csv remove))
+let pc_def_render d =
+  d.Tool_updates53.name ^ "|" ^ d.Tool_updates53.description ^ "|"
+  ^ pc_json_render d.Tool_updates53.input_schema ^ "|"
+  ^ (match d.Tool_updates53.output_schema with
+     | None -> "-" | Some v -> pc_json_render v)
+let pc_tool_flatten tools =
+  match Tool_updates53.flatten_tools (pc_tool_parse tools) with
+  | [] -> "-" | ds -> String.concat ";" (List.map pc_def_render ds)
+let pc_tool_names tools =
+  pc_render_list (Tool_updates53.tool_names (pc_tool_parse tools))
+let pc_tool_withdrawn before after =
+  pc_render_list (Tool_updates53.withdrawn_tools
+    (pc_tool_parse before) (pc_tool_parse after))
+let pc_known p =
+  pc_render_list (Option.value (Provider_env53.known_env_names p)
+    ~default:[])
+let pc_env_names configured provider =
+  let cfg =
+    if String.length configured >= 5
+        && String.sub configured 0 5 = "some:" then
+      Some (pc_csv (String.sub configured 5
+        (String.length configured - 5)))
+    else None
+  in
+  pc_render_list (Provider_env53.env_names ?configured:cfg provider)
+let pc_credential provider catalog =
+  pc_render_list (Provider_env53.credential_env_names provider
+    (pc_csv catalog))
+let pc_getenv_of env name =
+  if env = "-" || env = "" then None else
+  List.find_map (fun e ->
+    match String.index_opt e '=' with
+    | Some i when String.sub e 0 i = name ->
+        Some (String.sub e (i + 1) (String.length e - i - 1))
+    | _ -> None) (String.split_on_char ',' env)
+let pc_lookup env names =
+  match Provider_env53.lookup ~getenv:(pc_getenv_of env) (pc_csv names) with
+  | None -> "-" | Some (n, v) -> n ^ "=" ^ v
+let pc_present env names =
+  pc_render_list (Provider_env53.present_names
+    ~getenv:(pc_getenv_of env) (pc_csv names))
+let pc_configured_model input =
+  let arg = if input = "-" then None else Some input in
+  match Provider_env53.configured_model arg with
+  | Ok None -> "ok:-"
+  | Ok (Some r) -> "ok:" ^ r.Model_ref53.provider_id ^ "|"
+      ^ r.Model_ref53.model_id ^ "|"
+      ^ Option.value r.Model_ref53.variant ~default:"-"
+  | Error m -> "err:" ^ m
+let pc_local spec =
+  match String.split_on_char '|' spec with
+  | [ directory; project_directory; git; platform; temporary ] ->
+      { Instruction53.directory; project_directory;
+        git = (git = "true"); platform; temporary }
+  | _ -> failwith ("bad local " ^ spec)
+let pc_cwd spec =
+  if spec = "-" then None
+  else match String.index_opt spec '@' with
+    | Some i -> Some { Instruction53.path = String.sub spec 0 i;
+        machine = Some (String.sub spec (i + 1)
+          (String.length spec - i - 1)) }
+    | None -> Some { Instruction53.path = spec; machine = None }
+let pc_load cwd now local =
+  Instruction53.load ?cwd:(pc_cwd cwd) ~now:(float_of_int now)
+    (pc_local local)
+let pc_load_render cwd now local =
+  String.concat "@@" (List.map (fun e ->
+    e.Instruction53.key ^ "|" ^ pc_esc e.Instruction53.value ^ "|"
+    ^ pc_esc e.Instruction53.initial ^ "|"
+    ^ pc_esc (e.Instruction53.changed e.Instruction53.value) ^ "|"
+    ^ pc_esc (e.Instruction53.changed "X")) (pc_load cwd now local))
+let pc_render_initial cwd now local =
+  pc_esc (Instruction53.render_initial (pc_load cwd now local))
+let pc_render_update pcwd pnow plocal mode cwd now local =
+  let prev = pc_load pcwd pnow plocal in
+  let prev = match mode with
+    | "empty" -> []
+    | "dateonly" -> List.filter
+        (fun e -> e.Instruction53.key = "core/date") prev
+    | "envonly" -> List.filter
+        (fun e -> e.Instruction53.key = "core/environment") prev
+    | _ -> prev
+  in
+  let (changed, text) = Instruction53.render_update ~previous:prev
+    (pc_load cwd now local) in
+  pc_tf changed ^ "|" ^ (if text = "" then "-" else pc_esc text)
+
+let () =
+  line "popt.is_record.obj" (pc_tf (Provider_options53.is_record (pc_json_parse "o:{a=n:1}")));
+  line "popt.is_record.empty_obj" (pc_tf (Provider_options53.is_record (pc_json_parse "o:{}")));
+  line "popt.is_record.arr" (pc_tf (Provider_options53.is_record (pc_json_parse "a:[n:1]")));
+  line "popt.is_record.str" (pc_tf (Provider_options53.is_record (pc_json_parse "s:x")));
+  line "popt.is_record.null" (pc_tf (Provider_options53.is_record (pc_json_parse "z")));
+  line "popt.is_record.num" (pc_tf (Provider_options53.is_record (pc_json_parse "n:1")));
+  line "popt.is_record.bool" (pc_tf (Provider_options53.is_record (pc_json_parse "b:true")));
+  line "popt.provider.empty_obj" (pc_provider "o:{}");
+  line "popt.model.empty_obj" (pc_json_render (Provider_options53.model (pc_json_parse "o:{}")));
+  line "popt.provider.non_object" (pc_provider "s:x");
+  line "popt.model.non_object" (pc_json_render (Provider_options53.model (pc_json_parse "s:x")));
+  line "popt.provider.array" (pc_provider "a:[n:1]");
+  line "popt.model.array" (pc_json_render (Provider_options53.model (pc_json_parse "a:[n:1]")));
+  line "popt.provider.null" (pc_provider "z");
+  line "popt.model.null" (pc_json_render (Provider_options53.model (pc_json_parse "z")));
+  line "popt.provider.settings_only" (pc_provider "o:{apiKey=s:k,baseURL=s:u}");
+  line "popt.model.settings_only" (pc_json_render (Provider_options53.model (pc_json_parse "o:{apiKey=s:k,baseURL=s:u}")));
+  line "popt.provider.headers_strings" (pc_provider "o:{headers=o:{X-A=s:1,X-B=s:2},apiKey=s:k}");
+  line "popt.model.headers_strings" (pc_json_render (Provider_options53.model (pc_json_parse "o:{headers=o:{X-A=s:1,X-B=s:2},apiKey=s:k}")));
+  line "popt.provider.headers_mixed" (pc_provider "o:{headers=o:{A=s:1,B=n:2,C=b:true,D=z,E=a:[s:x],F=o:{}}}");
+  line "popt.model.headers_mixed" (pc_json_render (Provider_options53.model (pc_json_parse "o:{headers=o:{A=s:1,B=n:2,C=b:true,D=z,E=a:[s:x],F=o:{}}}")));
+  line "popt.provider.headers_empty" (pc_provider "o:{headers=o:{}}");
+  line "popt.model.headers_empty" (pc_json_render (Provider_options53.model (pc_json_parse "o:{headers=o:{}}")));
+  line "popt.provider.headers_non_object" (pc_provider "o:{headers=s:nope,apiKey=s:k}");
+  line "popt.model.headers_non_object" (pc_json_render (Provider_options53.model (pc_json_parse "o:{headers=s:nope,apiKey=s:k}")));
+  line "popt.provider.headers_null" (pc_provider "o:{headers=z}");
+  line "popt.model.headers_null" (pc_json_render (Provider_options53.model (pc_json_parse "o:{headers=z}")));
+  line "popt.provider.body_obj" (pc_provider "o:{body=o:{temperature=n:0.5,topP=n:1},x=n:2}");
+  line "popt.model.body_obj" (pc_json_render (Provider_options53.model (pc_json_parse "o:{body=o:{temperature=n:0.5,topP=n:1},x=n:2}")));
+  line "popt.provider.body_empty" (pc_provider "o:{body=o:{}}");
+  line "popt.model.body_empty" (pc_json_render (Provider_options53.model (pc_json_parse "o:{body=o:{}}")));
+  line "popt.provider.body_array" (pc_provider "o:{body=a:[n:1]}");
+  line "popt.model.body_array" (pc_json_render (Provider_options53.model (pc_json_parse "o:{body=a:[n:1]}")));
+  line "popt.provider.both" (pc_provider "o:{a=n:1,headers=o:{H=s:v},body=o:{b=s:c},d=b:false}");
+  line "popt.model.both" (pc_json_render (Provider_options53.model (pc_json_parse "o:{a=n:1,headers=o:{H=s:v},body=o:{b=s:c},d=b:false}")));
+  line "popt.provider.dup_headers_first" (pc_provider "o:{headers=o:{A=s:1},headers=o:{B=s:2}}");
+  line "popt.model.dup_headers_first" (pc_json_render (Provider_options53.model (pc_json_parse "o:{headers=o:{A=s:1},headers=o:{B=s:2}}")));
+  line "popt.provider.dup_body_first" (pc_provider "o:{body=o:{a=n:1},body=o:{b=n:2}}");
+  line "popt.model.dup_body_first" (pc_json_render (Provider_options53.model (pc_json_parse "o:{body=o:{a=n:1},body=o:{b=n:2}}")));
+  line "popt.provider.dup_settings_kept" (pc_provider "o:{a=n:1,a=n:2}");
+  line "popt.model.dup_settings_kept" (pc_json_render (Provider_options53.model (pc_json_parse "o:{a=n:1,a=n:2}")));
+  line "popt.provider.nested_settings" (pc_provider "o:{opts=o:{deep=a:[n:1,o:{x=s:y}]},headers=o:{}}");
+  line "popt.model.nested_settings" (pc_json_render (Provider_options53.model (pc_json_parse "o:{opts=o:{deep=a:[n:1,o:{x=s:y}]},headers=o:{}}")));
+  line "popt.provider.order_preserved" (pc_provider "o:{z=n:1,headers=o:{},a=n:2,body=o:{},m=n:3}");
+  line "popt.model.order_preserved" (pc_json_render (Provider_options53.model (pc_json_parse "o:{z=n:1,headers=o:{},a=n:2,body=o:{},m=n:3}")));
+  line "popt.provider.case_sensitive" (pc_provider "o:{Headers=o:{A=s:1},BODY=o:{b=n:2}}");
+  line "popt.model.case_sensitive" (pc_json_render (Provider_options53.model (pc_json_parse "o:{Headers=o:{A=s:1},BODY=o:{b=n:2}}")));
+  line "popt.provider.header_empty_value" (pc_provider "o:{headers=o:{A=s:}}");
+  line "popt.model.header_empty_value" (pc_json_render (Provider_options53.model (pc_json_parse "o:{headers=o:{A=s:}}")));
+  line "popt.provider.body_nested" (pc_provider "o:{body=o:{a=o:{b=a:[b:true,z]}}}");
+  line "popt.model.body_nested" (pc_json_render (Provider_options53.model (pc_json_parse "o:{body=o:{a=o:{b=a:[b:true,z]}}}")));
+  line "popt.compatible_keys" (String.concat "," Provider_options53.compatible_keys);
+  line "popt.compatible.empty" (pc_compatible "o:{}");
+  line "popt.compatible.non_object" (pc_compatible "n:3");
+  line "popt.compatible.all_known" (pc_compatible "o:{apiKey=s:k,baseURL=s:u,headers=o:{},body=o:{},extraBody=o:{},timeout=n:5,chunkTimeout=n:6,headerTimeout=n:7,disabled=b:true,reasoningEffort=s:high,textVerbosity=s:low,user=s:u1,strictJsonSchema=b:false}");
+  line "popt.compatible.all_unknown" (pc_compatible "o:{temperature=n:1,seed=n:2}");
+  line "popt.compatible.mixed" (pc_compatible "o:{apiKey=s:k,temperature=n:1,timeout=n:5,seed=n:2}");
+  line "popt.compatible.dup_known_unknown" (pc_compatible "o:{timeout=n:1,timeout=n:2,x=n:1,x=n:2}");
+  line "popt.compatible.case_sensitive" (pc_compatible "o:{apikey=s:k,APIKEY=s:k,apiKey=s:k}");
+  line "popt.compatible.nested_unknown" (pc_compatible "o:{opts=o:{a=n:1},headers=o:{H=s:v}}");
+  line "npm.camel.plain" (Npm_config53.camel "registry");
+  line "npm.camel.hyphen" (Npm_config53.camel "fetch-retries");
+  line "npm.camel.multi" (Npm_config53.camel "a-b-c-d");
+  line "npm.camel.leading" (Npm_config53.camel "-foo");
+  line "npm.camel.trailing" (Npm_config53.camel "foo-");
+  line "npm.camel.double" (Npm_config53.camel "a--b");
+  line "npm.camel.digit" (Npm_config53.camel "a-1b");
+  line "npm.camel.upper" (Npm_config53.camel "a-Bc");
+  line "npm.camel.empty" (Npm_config53.camel "");
+  line "npm.camel.only_dash" (Npm_config53.camel "-");
+  line "npm.camel.underscore" (Npm_config53.camel "a_b-c");
+  line "npm.camel.scoped" (Npm_config53.camel "@acme:registry");
+  line "npm.parse_value.true" (pc_json_render (Npm_config53.parse_value "true"));
+  line "npm.parse_value.false" (pc_json_render (Npm_config53.parse_value " false "));
+  line "npm.parse_value.null" (pc_json_render (Npm_config53.parse_value "null"));
+  line "npm.parse_value.string" (pc_json_render (Npm_config53.parse_value "hello"));
+  line "npm.parse_value.number" (pc_json_render (Npm_config53.parse_value "42"));
+  line "npm.parse_value.empty" (pc_json_render (Npm_config53.parse_value ""));
+  line "npm.parse_value.spaces" (pc_json_render (Npm_config53.parse_value "  "));
+  line "npm.parse_value.True" (pc_json_render (Npm_config53.parse_value "True"));
+  line "npm.parse_value.url" (pc_json_render (Npm_config53.parse_value "https://x.test/"));
+  line "npm.parse_value.eq" (pc_json_render (Npm_config53.parse_value "a=b"));
+  line "npm.load.missing" (pc_npm_load "" true);
+  line "npm.registry.missing" (pc_npm_registry "" true);
+  line "npm.load.empty" (pc_npm_load "" false);
+  line "npm.registry.empty" (pc_npm_registry "" false);
+  line "npm.load.basic" (pc_npm_load "registry=https://r.test/\nfetch-retries=3\n" false);
+  line "npm.registry.basic" (pc_npm_registry "registry=https://r.test/\nfetch-retries=3\n" false);
+  line "npm.load.comments" (pc_npm_load "# hi\n; also\n\nkey=value\n  # indented\n" false);
+  line "npm.registry.comments" (pc_npm_registry "# hi\n; also\n\nkey=value\n  # indented\n" false);
+  line "npm.load.bare_flag" (pc_npm_load "offline\nsave-exact\n" false);
+  line "npm.registry.bare_flag" (pc_npm_registry "offline\nsave-exact\n" false);
+  line "npm.load.booleans" (pc_npm_load "a=true\nb=false\nc=null\nd=yes\n" false);
+  line "npm.registry.booleans" (pc_npm_registry "a=true\nb=false\nc=null\nd=yes\n" false);
+  line "npm.load.list" (pc_npm_load "workspaces[]=packages/a\nworkspaces[]=packages/b\n" false);
+  line "npm.registry.list" (pc_npm_registry "workspaces[]=packages/a\nworkspaces[]=packages/b\n" false);
+  line "npm.load.list_mixed_scalar" (pc_npm_load "x=one\nx[]=two\nx[]=three\n" false);
+  line "npm.registry.list_mixed_scalar" (pc_npm_registry "x=one\nx[]=two\nx[]=three\n" false);
+  line "npm.load.list_then_scalar" (pc_npm_load "x[]=a\nx=scalar\n" false);
+  line "npm.registry.list_then_scalar" (pc_npm_registry "x[]=a\nx=scalar\n" false);
+  line "npm.load.scoped" (pc_npm_load "@acme:registry=https://acme.test/\nregistry=https://r.test\n" false);
+  line "npm.registry.scoped" (pc_npm_registry "@acme:registry=https://acme.test/\nregistry=https://r.test\n" false);
+  line "npm.load.dup_last_wins_order" (pc_npm_load "a=1\nb=2\na=3\n" false);
+  line "npm.registry.dup_last_wins_order" (pc_npm_registry "a=1\nb=2\na=3\n" false);
+  line "npm.load.spaces" (pc_npm_load "  key = spaced value  \n" false);
+  line "npm.registry.spaces" (pc_npm_registry "  key = spaced value  \n" false);
+  line "npm.load.eq_in_value" (pc_npm_load "token=abc=def=ghi\n" false);
+  line "npm.registry.eq_in_value" (pc_npm_registry "token=abc=def=ghi\n" false);
+  line "npm.load.empty_value" (pc_npm_load "key=\nother=x\n" false);
+  line "npm.registry.empty_value" (pc_npm_registry "key=\nother=x\n" false);
+  line "npm.load.crlf" (pc_npm_load "a=1\r\nb=2\r\n" false);
+  line "npm.registry.crlf" (pc_npm_registry "a=1\r\nb=2\r\n" false);
+  line "npm.load.no_trailing_nl" (pc_npm_load "a=1" false);
+  line "npm.registry.no_trailing_nl" (pc_npm_registry "a=1" false);
+  line "npm.load.hyphen_list" (pc_npm_load "my-list[]=a\nmy-list[]=b\n" false);
+  line "npm.registry.hyphen_list" (pc_npm_registry "my-list[]=a\nmy-list[]=b\n" false);
+  line "npm.load.short_brackets" (pc_npm_load "[]=x\na[]=y\n" false);
+  line "npm.registry.short_brackets" (pc_npm_registry "[]=x\na[]=y\n" false);
+  line "npm.load.colon_key" (pc_npm_load "a:b=c\nplain=d\n" false);
+  line "npm.registry.colon_key" (pc_npm_registry "a:b=c\nplain=d\n" false);
+  line "npm.load.bare_hyphen" (pc_npm_load "dry-run\n" false);
+  line "npm.registry.bare_hyphen" (pc_npm_registry "dry-run\n" false);
+  line "npm.load.list_bool_null" (pc_npm_load "x[]=true\nx[]=null\nx[]=s\n" false);
+  line "npm.registry.list_bool_null" (pc_npm_registry "x[]=true\nx[]=null\nx[]=s\n" false);
+  line "npm.registry2.default" (pc_npm_registry "a=1\n" false);
+  line "npm.registry2.slash" (pc_npm_registry "registry=https://r.test/\n" false);
+  line "npm.registry2.no_slash" (pc_npm_registry "registry=https://r.test\n" false);
+  line "npm.registry2.double_slash" (pc_npm_registry "registry=https://r.test//\n" false);
+  line "npm.registry2.root_slash" (pc_npm_registry "registry=/\n" false);
+  line "npm.registry2.empty_reg" (pc_npm_registry "registry=\n" false);
+  line "npm.registry2.bool_reg" (pc_npm_registry "registry=true\n" false);
+  line "npm.registry2.list_reg" (pc_npm_registry "registry[]=x\n" false);
+  line "npm.registry2.dup_reg" (pc_npm_registry "registry=https://a.test/\nregistry=https://b.test/\n" false);
+  line "tool.define.basic" (pc_tool_render [Tool_updates53.define  "read" "Read file" (pc_json_parse "o:{path=s:string}")]);
+  line "tool.define.with_output" (pc_tool_render [Tool_updates53.define ?output_schema:(Some (pc_json_parse "o:{ok=b:true}"))  "write" "Write" (pc_json_parse "o:{}")]);
+  line "tool.define.empty_desc" (pc_tool_render [Tool_updates53.define  "x" "" (pc_json_parse "z")]);
+  line "tool.define.schema_kinds" (pc_tool_render [Tool_updates53.define ?output_schema:(Some (pc_json_parse "n:0"))  "y" "d" (pc_json_parse "a:[n:1,s:a]")]);
+  line "tool.namespace.empty" (pc_tool_render [Tool_updates53.namespace "ns" (pc_tool_parse "-")]);
+  line "tool.namespace.one" (pc_tool_render [Tool_updates53.namespace "fs" (pc_tool_parse "D|read|desc|o:{}|-")]);
+  line "tool.namespace.two" (pc_tool_render [Tool_updates53.namespace "fs" (pc_tool_parse "D|read|desc|o:{}|-;D|write|desc|o:{}|-")]);
+  line "tool.namespace.nested" (pc_tool_render [Tool_updates53.namespace "outer" (pc_tool_parse "N|inner|1;D|deep|desc|o:{}|-")]);
+  line "tool.entry_name.def" (Tool_updates53.entry_name (List.hd (pc_tool_parse "D|read|desc|o:{}|-")));
+  line "tool.entry_name.ns" (Tool_updates53.entry_name (List.hd (pc_tool_parse "N|fs|1;D|read|desc|o:{}|-")));
+  line "tool.entry_name.empty_ns" (Tool_updates53.entry_name (List.hd (pc_tool_parse "N|fs|0")));
+  line "tool.fold.empty_all" (pc_tool_fold "-" "-" "-");
+  line "tool.fold.add_only" (pc_tool_fold "-" "D|a|desc|o:{}|-;D|b|desc|o:{}|-" "-");
+  line "tool.fold.remove_only" (pc_tool_fold "D|a|desc|o:{}|-;D|b|desc|o:{}|-" "-" "a");
+  line "tool.fold.remove_missing" (pc_tool_fold "D|a|desc|o:{}|-" "-" "zz");
+  line "tool.fold.replace_in_place" (pc_tool_fold "D|a|desc|o:{}|-;D|b|old|o:{}|-;D|c|desc|o:{}|-" "D|b|new|o:{}|-" "-");
+  line "tool.fold.append_new" (pc_tool_fold "D|a|desc|o:{}|-" "D|b|desc|o:{}|-" "-");
+  line "tool.fold.remove_and_add_same" (pc_tool_fold "D|a|old|o:{}|-;D|b|desc|o:{}|-" "D|a|new|o:{}|-" "a");
+  line "tool.fold.later_add_wins" (pc_tool_fold "D|a|old|o:{}|-" "D|a|v1|o:{}|-;D|a|v2|o:{}|-" "-");
+  line "tool.fold.later_add_order" (pc_tool_fold "-" "D|a|v1|o:{}|-;D|b|desc|o:{}|-;D|a|v2|o:{}|-" "-");
+  line "tool.fold.dup_base_replace_both" (pc_tool_fold "D|a|o1|o:{}|-;D|a|o2|o:{}|-" "D|a|new|o:{}|-" "-");
+  line "tool.fold.dup_base_remove" (pc_tool_fold "D|a|desc|o:{}|-;D|a|desc|o:{}|-;D|b|desc|o:{}|-" "-" "a");
+  line "tool.fold.ns_replace" (pc_tool_fold "N|fs|1;D|read|desc|o:{}|-;D|top|desc|o:{}|-" "N|fs|1;D|write|desc|o:{}|-" "-");
+  line "tool.fold.ns_remove" (pc_tool_fold "N|fs|1;D|read|desc|o:{}|-;D|top|desc|o:{}|-" "-" "fs");
+  line "tool.fold.add_ns" (pc_tool_fold "D|top|desc|o:{}|-" "N|fs|2;D|read|desc|o:{}|-;D|write|desc|o:{}|-" "-");
+  line "tool.fold.remove_all" (pc_tool_fold "D|a|desc|o:{}|-;D|b|desc|o:{}|-" "-" "a,b");
+  line "tool.flatten.empty" (pc_tool_flatten "-");
+  line "tool.names.empty" (pc_tool_names "-");
+  line "tool.flatten.flat" (pc_tool_flatten "D|a|desc|o:{}|-;D|b|desc|o:{}|-");
+  line "tool.names.flat" (pc_tool_names "D|a|desc|o:{}|-;D|b|desc|o:{}|-");
+  line "tool.flatten.one_ns" (pc_tool_flatten "N|fs|2;D|read|desc|o:{}|-;D|write|desc|o:{}|-;D|top|desc|o:{}|-");
+  line "tool.names.one_ns" (pc_tool_names "N|fs|2;D|read|desc|o:{}|-;D|write|desc|o:{}|-;D|top|desc|o:{}|-");
+  line "tool.flatten.nested_ns" (pc_tool_flatten "N|a|1;N|b|1;D|deep|desc|o:{}|-");
+  line "tool.names.nested_ns" (pc_tool_names "N|a|1;N|b|1;D|deep|desc|o:{}|-");
+  line "tool.flatten.empty_ns" (pc_tool_flatten "N|fs|0;D|top|desc|o:{}|-");
+  line "tool.names.empty_ns" (pc_tool_names "N|fs|0;D|top|desc|o:{}|-");
+  line "tool.flatten.dup_later_wins_first_pos" (pc_tool_flatten "D|a|v1|o:{}|-;D|b|desc|o:{}|-;D|a|v2|o:{}|-");
+  line "tool.names.dup_later_wins_first_pos" (pc_tool_names "D|a|v1|o:{}|-;D|b|desc|o:{}|-;D|a|v2|o:{}|-");
+  line "tool.flatten.dup_ns_vs_flat" (pc_tool_flatten "N|fs|1;D|read|desc|o:{}|-;D|fs_read|flat|o:{}|-");
+  line "tool.names.dup_ns_vs_flat" (pc_tool_names "N|fs|1;D|read|desc|o:{}|-;D|fs_read|flat|o:{}|-");
+  line "tool.flatten.dup_flat_vs_ns" (pc_tool_flatten "D|fs_read|flat|o:{}|-;N|fs|1;D|read|desc|o:{}|-");
+  line "tool.names.dup_flat_vs_ns" (pc_tool_names "D|fs_read|flat|o:{}|-;N|fs|1;D|read|desc|o:{}|-");
+  line "tool.flatten.schemas_kept" (pc_tool_flatten "N|fs|1;D|read|r|o:{p=s:x}|o:{ok=b:true}");
+  line "tool.names.schemas_kept" (pc_tool_names "N|fs|1;D|read|r|o:{p=s:x}|o:{ok=b:true}");
+  line "tool.flatten.deep_mixed" (pc_tool_flatten "D|t1|desc|o:{}|-;N|a|2;D|x|desc|o:{}|-;N|b|1;D|y|desc|o:{}|-;D|t2|desc|o:{}|-");
+  line "tool.names.deep_mixed" (pc_tool_names "D|t1|desc|o:{}|-;N|a|2;D|x|desc|o:{}|-;N|b|1;D|y|desc|o:{}|-;D|t2|desc|o:{}|-");
+  line "tool.withdrawn.none" (pc_tool_withdrawn "D|a|desc|o:{}|-;D|b|desc|o:{}|-" "D|a|desc|o:{}|-;D|b|desc|o:{}|-");
+  line "tool.withdrawn.one" (pc_tool_withdrawn "D|a|desc|o:{}|-;D|b|desc|o:{}|-" "D|a|desc|o:{}|-");
+  line "tool.withdrawn.all" (pc_tool_withdrawn "D|a|desc|o:{}|-" "-");
+  line "tool.withdrawn.added_only" (pc_tool_withdrawn "D|a|desc|o:{}|-" "D|a|desc|o:{}|-;D|b|desc|o:{}|-");
+  line "tool.withdrawn.ns_dropped_tool" (pc_tool_withdrawn "N|fs|2;D|read|desc|o:{}|-;D|write|desc|o:{}|-" "N|fs|1;D|read|desc|o:{}|-");
+  line "tool.withdrawn.ns_renamed" (pc_tool_withdrawn "N|fs|1;D|read|desc|o:{}|-" "N|io|1;D|read|desc|o:{}|-");
+  line "tool.withdrawn.empty_before" (pc_tool_withdrawn "-" "D|a|desc|o:{}|-");
+  line "penv.fields" (Provider_env53.config_model_field ^ "|" ^ Provider_env53.config_providers_field ^ "|" ^ Provider_env53.provider_env_field ^ "|" ^ Provider_env53.provider_settings_api_key_field);
+  line "penv.known.opencode" (pc_known "opencode");
+  line "penv.known.anthropic" (pc_known "anthropic");
+  line "penv.known.openai" (pc_known "openai");
+  line "penv.known.google" (pc_known "google");
+  line "penv.known.google-vertex" (pc_known "google-vertex");
+  line "penv.known.github-copilot" (pc_known "github-copilot");
+  line "penv.known.azure" (pc_known "azure");
+  line "penv.known.amazon-bedrock" (pc_known "amazon-bedrock");
+  line "penv.known.cloudflare-ai-gateway" (pc_known "cloudflare-ai-gateway");
+  line "penv.known.alibaba" (pc_known "alibaba");
+  line "penv.known.openrouter" (pc_known "openrouter");
+  line "penv.known.groq" (pc_known "groq");
+  line "penv.known.mistral" (pc_known "mistral");
+  line "penv.known.xai" (pc_known "xai");
+  line "penv.known.meta" (pc_known "meta");
+  line "penv.known.deepseek" (pc_known "deepseek");
+  line "penv.known.bifrost" (pc_known "bifrost");
+  line "penv.known.kong" (pc_known "kong");
+  line "penv.known.litellm" (pc_known "litellm");
+  line "penv.known.portkey" (pc_known "portkey");
+  line "penv.known.databricks" (pc_known "databricks");
+  line "penv.known.neon" (pc_known "neon");
+  line "penv.known.cloudflare-workers-ai" (pc_known "cloudflare-workers-ai");
+  line "penv.known.snowflake-cortex" (pc_known "snowflake-cortex");
+  line "penv.known_unknown.unknown" (pc_known "unknown");
+  line "penv.known_unknown.empty" (pc_known "");
+  line "penv.known_unknown.OpenAI" (pc_known "OpenAI");
+  line "penv.known_unknown.openai-compatible" (pc_known "openai-compatible");
+  line "penv.known_unknown.google_vertex" (pc_known "google_vertex");
+  line "penv.env_names.none_known" (pc_env_names "-" "openai");
+  line "penv.env_names.none_unknown" (pc_env_names "-" "nope");
+  line "penv.env_names.some_replace" (pc_env_names "some:CUSTOM_KEY,OTHER" "openai");
+  line "penv.env_names.some_empty" (pc_env_names "some:" "openai");
+  line "penv.env_names.some_unknown_provider" (pc_env_names "some:X" "nope");
+  line "penv.credential.known_overrides" (pc_credential "google" "CAT_A,CAT_B");
+  line "penv.credential.unknown_keeps" (pc_credential "nope" "CAT_A,CAT_B");
+  line "penv.credential.unknown_empty_catalog" (pc_credential "nope" "-");
+  line "penv.credential.known_empty_catalog" (pc_credential "groq" "-");
+  line "penv.lookup.first" (pc_lookup "A=1,B=2" "A,B");
+  line "penv.present.first" (pc_present "A=1,B=2" "A,B");
+  line "penv.lookup.second" (pc_lookup "B=2" "A,B");
+  line "penv.present.second" (pc_present "B=2" "A,B");
+  line "penv.lookup.empty_skipped" (pc_lookup "A=,B=2" "A,B");
+  line "penv.present.empty_skipped" (pc_present "A=,B=2" "A,B");
+  line "penv.lookup.all_empty" (pc_lookup "A=,B=" "A,B");
+  line "penv.present.all_empty" (pc_present "A=,B=" "A,B");
+  line "penv.lookup.none_set" (pc_lookup "-" "A,B");
+  line "penv.present.none_set" (pc_present "-" "A,B");
+  line "penv.lookup.no_names" (pc_lookup "A=1" "-");
+  line "penv.present.no_names" (pc_present "A=1" "-");
+  line "penv.lookup.dup_env_first" (pc_lookup "A=1,A=2" "A");
+  line "penv.present.dup_env_first" (pc_present "A=1,A=2" "A");
+  line "penv.lookup.value_eq" (pc_lookup "A=x=y" "A");
+  line "penv.present.value_eq" (pc_present "A=x=y" "A");
+  line "penv.lookup.order_names" (pc_lookup "A=1,B=2" "B,A");
+  line "penv.present.order_names" (pc_present "A=1,B=2" "B,A");
+  line "penv.configured_model.absent" (pc_configured_model "-");
+  line "penv.configured_model.basic" (pc_configured_model "openai/gpt-5");
+  line "penv.configured_model.variant" (pc_configured_model "openai/gpt-5#high");
+  line "penv.configured_model.model_slashes" (pc_configured_model "openrouter/openai/gpt-5");
+  line "penv.configured_model.model_slashes_variant" (pc_configured_model "openrouter/a/b#fast");
+  line "penv.configured_model.no_slash" (pc_configured_model "gpt-5");
+  line "penv.configured_model.empty_provider" (pc_configured_model "/gpt-5");
+  line "penv.configured_model.empty_model" (pc_configured_model "openai/");
+  line "penv.configured_model.empty_variant" (pc_configured_model "openai/gpt#");
+  line "penv.configured_model.hash_provider" (pc_configured_model "a#b/model");
+  line "penv.configured_model.hash_variant" (pc_configured_model "a/b#c#d");
+  line "penv.configured_model.empty" (pc_configured_model "");
+  line "penv.configured_model.just_slash" (pc_configured_model "/");
+  line "penv.configured_model.hash_only_model" (pc_configured_model "a/#v");
+  line "penv.configured_model.variant_slash" (pc_configured_model "a/b#c/d");
+  line "instr.weekdays" (String.concat "," (Array.to_list Instruction53.weekdays));
+  line "instr.months" (String.concat "," (Array.to_list Instruction53.months));
+  line "instr.box.empty" (pc_esc (Instruction53.box []));
+  line "instr.box.one" (pc_esc (Instruction53.box ["hello"]));
+  line "instr.box.two" (pc_esc (Instruction53.box ["a"; "b"]));
+  line "instr.prefer.tmp" (Instruction53.prefer_temporary "/tmp/x");
+  line "instr.prefer.rel" (Instruction53.prefer_temporary "scratch");
+  line "instr.prefer.empty" (Instruction53.prefer_temporary "");
+  line "instr.local_box.git" (pc_esc (Instruction53.local_box (pc_local "/work|/work|true|linux|/tmp/oc")));
+  line "instr.local_box.nogit" (pc_esc (Instruction53.local_box (pc_local "/a/b|/a|false|darwin|/var/tmp")));
+  line "instr.local_box.empty_fields" (pc_esc (Instruction53.local_box (pc_local "||false||")));
+  line "instr.environment.none" (pc_esc (Instruction53.environment (pc_cwd "-") (pc_local "/work|/work|true|linux|/tmp/oc")));
+  line "instr.environment.same_dir" (pc_esc (Instruction53.environment (pc_cwd "/work") (pc_local "/work|/work|true|linux|/tmp/oc")));
+  line "instr.environment.other_dir" (pc_esc (Instruction53.environment (pc_cwd "/elsewhere") (pc_local "/work|/work|true|linux|/tmp/oc")));
+  line "instr.environment.machine" (pc_esc (Instruction53.environment (pc_cwd "/remote/dir@box1") (pc_local "/work|/work|true|linux|/tmp/oc")));
+  line "instr.environment.machine_same_path" (pc_esc (Instruction53.environment (pc_cwd "/work@box1") (pc_local "/work|/work|true|linux|/tmp/oc")));
+  line "instr.environment.nogit_other" (pc_esc (Instruction53.environment (pc_cwd "/x") (pc_local "/a/b|/a|false|darwin|/var/tmp")));
+  line "instr.date.epoch" (Instruction53.date_string (float_of_int (0)));
+  line "instr.date.before_epoch" (Instruction53.date_string (float_of_int (-86400)));
+  line "instr.date.y2026" (Instruction53.date_string (float_of_int (1780488000)));
+  line "instr.date.leap" (Instruction53.date_string (float_of_int (1709164800)));
+  line "instr.date.y2000" (Instruction53.date_string (float_of_int (946684800)));
+  line "instr.date.y1900_mar" (Instruction53.date_string (float_of_int (-2203891200)));
+  line "instr.date.y2038" (Instruction53.date_string (float_of_int (2147482800)));
+  line "instr.date.y2026_dec" (Instruction53.date_string (float_of_int (1798048800)));
+  line "instr.date.y1999_end" (Instruction53.date_string (float_of_int (946681200)));
+  line "instr.date.y2100_mar" (Instruction53.date_string (float_of_int (4107542400)));
+  line "instr.date.day_end" (Instruction53.date_string (float_of_int (86399)));
+  line "instr.date.neg_secs" (Instruction53.date_string (float_of_int (-1)));
+  line "instr.load.basic" (pc_load_render "-" (1780488000) "/work|/work|true|linux|/tmp/oc");
+  line "instr.render_initial.basic" (pc_render_initial "-" (1780488000) "/work|/work|true|linux|/tmp/oc");
+  line "instr.load.machine" (pc_load_render "/r@box1" (0) "/work|/work|true|linux|/tmp/oc");
+  line "instr.render_initial.machine" (pc_render_initial "/r@box1" (0) "/work|/work|true|linux|/tmp/oc");
+  line "instr.load.other_dir" (pc_load_render "/else" (1709164800) "/a/b|/a|false|darwin|/var/tmp");
+  line "instr.render_initial.other_dir" (pc_render_initial "/else" (1709164800) "/a/b|/a|false|darwin|/var/tmp");
+  line "instr.render_update.unchanged" (pc_render_update "-" (1780488000) "/work|/work|true|linux|/tmp/oc" "full" "-" (1780488000) "/work|/work|true|linux|/tmp/oc");
+  line "instr.render_update.date_changed" (pc_render_update "-" (0) "/work|/work|true|linux|/tmp/oc" "full" "-" (86400) "/work|/work|true|linux|/tmp/oc");
+  line "instr.render_update.env_changed" (pc_render_update "-" (0) "/work|/work|true|linux|/tmp/oc" "full" "/else" (0) "/work|/work|true|linux|/tmp/oc");
+  line "instr.render_update.both_changed" (pc_render_update "-" (0) "/work|/work|true|linux|/tmp/oc" "full" "/else" (86400) "/work|/work|true|linux|/tmp/oc");
+  line "instr.render_update.prev_empty" (pc_render_update "-" (0) "/work|/work|true|linux|/tmp/oc" "empty" "-" (0) "/work|/work|true|linux|/tmp/oc");
+  line "instr.render_update.prev_dateonly_same" (pc_render_update "-" (0) "/work|/work|true|linux|/tmp/oc" "dateonly" "-" (0) "/work|/work|true|linux|/tmp/oc");
+  line "instr.render_update.prev_envonly_same" (pc_render_update "-" (0) "/work|/work|true|linux|/tmp/oc" "envonly" "-" (0) "/work|/work|true|linux|/tmp/oc");
+  line "instr.render_update.machine_to_local" (pc_render_update "/r@box1" (0) "/work|/work|true|linux|/tmp/oc" "full" "-" (0) "/work|/work|true|linux|/tmp/oc");

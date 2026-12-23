@@ -37260,3 +37260,840 @@ fn th_lc_gate_spec(spec: Str) -> Str {
     let e: ThLcEnv = th_lc_parse_env(spec);
     return th_lc_gate(&e);
 }
+
+// ---------- provider/npm/tool/env/instructions (TUI53) ----------
+// lib/provider_options_v1.ml: provider/model/compatible_model
+// split of v1 option overlays; is_record; compatible_keys.
+// Json spec: s:text n:raw b:true z a:[..] o:{k=v,..}.
+// lib/npm_config.ml: camel, parse_value, load (file content
+// injected, missing flag), registry (default + one trailing
+// slash strip). Entries render k=spec joined by comma.
+// lib/tool_updates.ml: define/namespace/entry_name/fold_tools
+// (removals first, additions replace in place or append,
+// later additions win), flatten_tools (namespace path joined
+// by _, later duplicates win keeping first position),
+// tool_names, withdrawn_tools. Entry spec tokens joined by
+// semicolon: D|name|desc|input|outputOrDash, N|name|count
+// followed by count child subtrees; dash is empty list.
+// lib/provider_env.ml: field constants, known_env_names
+// table, env_names (configured replaces), credential_env_
+// names (known overrides catalog), lookup/present_names
+// (getenv injected as k=v csv, empty value is unset),
+// configured_model (Model_ref.parse mirrored).
+// lib/instruction_builtins.ml: box, prefer_temporary,
+// local_box, environment (cwd dash/path/path@machine),
+// date_string (Unix localtime injected as UTC civil time),
+// load entries, render_initial, render_update.
+
+fn th_pc_trim(s: Str) -> Str {
+    let a: u64 = 0;
+    let b: u64 = s.len;
+    while a < b {
+        let c: i64 = str_byte(s, a);
+        if c == 32 || c == 9 || c == 10 || c == 13 { a = a + 1; } else { break; };
+    }
+    while b > a {
+        let c: i64 = str_byte(s, b - 1);
+        if c == 32 || c == 9 || c == 10 || c == 13 { b = b - 1; } else { break; };
+    }
+    return str_sub(s, a, b - a);
+}
+fn th_pc_split_top(s: Str, sep: i64) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if s.len == 0 { return out; };
+    let depth: i64 = 0;
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i <= s.len {
+        if i == s.len {
+            th_push_str(&out, str_sub(s, start, i - start));
+        } else {
+            let c: i64 = str_byte(s, i);
+            if c == 123 || c == 91 { depth = depth + 1; };
+            if c == 125 || c == 93 { depth = depth - 1; };
+            if c == sep && depth == 0 {
+                th_push_str(&out, str_sub(s, start, i - start));
+                start = i + 1;
+            };
+        };
+        i = i + 1;
+    }
+    return out;
+}
+fn th_pc_is_record(spec: Str) -> bool {
+    return th_has_prefix(spec, th_s("o:{"));
+}
+fn th_pc_obj_entries(spec: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if th_pc_is_record(spec) == false { return out; };
+    if spec.len <= 4 { return out; };
+    let inner: Str = str_sub(spec, 3, spec.len - 4);
+    return th_pc_split_top(inner, 44);
+}
+fn th_pc_key(entry: Str) -> Str { return th_lc_before(entry, 61); }
+fn th_pc_val(entry: Str) -> Str { return th_lc_after(entry, 61); }
+fn th_pc_assoc_idx(entries: &Vec<Str>, key: Str) -> i64 {
+    let i: u64 = 0;
+    while i < len(entries) {
+        if th_eq(th_pc_key(entries[i as usize]), key) { return i as i64; };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+fn th_pc_render_list(v: &Vec<Str>, sep: Str) -> Str {
+    if len(v) == 0 { return th_s("-"); };
+    return th_lc_join(v, sep);
+}
+fn th_pc_render_opt(v: &Vec<Str>, present: bool) -> Str {
+    if present == false { return th_s("-"); };
+    if len(v) == 0 { return th_s("[]"); };
+    return th_lc_join(v, th_s(","));
+}
+fn th_pc_provider(spec: Str) -> Str {
+    let entries: Vec<Str> = th_pc_obj_entries(spec);
+    let settings: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(entries) {
+        let k: Str = th_pc_key(entries[i as usize]);
+        if th_eq(k, th_s("headers")) == false
+            && th_eq(k, th_s("body")) == false {
+            th_push_str(&settings, entries[i as usize]);
+        };
+        i = i + 1;
+    }
+    let headers: Vec<Str> = Vec::new();
+    let hpresent: bool = false;
+    let hi: i64 = th_pc_assoc_idx(&entries, th_s("headers"));
+    if hi >= 0 {
+        let hv: Str = th_pc_val(entries[hi as usize]);
+        if th_pc_is_record(hv) {
+            hpresent = true;
+            let he: Vec<Str> = th_pc_obj_entries(hv);
+            let j: u64 = 0;
+            while j < len(he) {
+                let v: Str = th_pc_val(he[j as usize]);
+                if th_has_prefix(v, th_s("s:")) {
+                    th_push_str(&headers, th_cat(
+                        th_cat(th_pc_key(he[j as usize]), th_s("=")),
+                        str_sub(v, 2, v.len - 2)));
+                };
+                j = j + 1;
+            }
+        };
+    };
+    let body: Vec<Str> = Vec::new();
+    let bpresent: bool = false;
+    let bi: i64 = th_pc_assoc_idx(&entries, th_s("body"));
+    if bi >= 0 {
+        let bv: Str = th_pc_val(entries[bi as usize]);
+        if th_pc_is_record(bv) {
+            bpresent = true;
+            let be: Vec<Str> = th_pc_obj_entries(bv);
+            let j: u64 = 0;
+            while j < len(be) {
+                th_push_str(&body, be[j as usize]);
+                j = j + 1;
+            }
+        };
+    };
+    return th_cat(th_pc_render_list(&settings, th_s(",")),
+        th_cat(th_s("|"), th_cat(th_pc_render_opt(&headers, hpresent),
+            th_cat(th_s("|"), th_pc_render_opt(&body, bpresent)))));
+}
+fn th_pc_compat_keys() -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    th_push_str(&out, th_s("apiKey"));
+    th_push_str(&out, th_s("baseURL"));
+    th_push_str(&out, th_s("headers"));
+    th_push_str(&out, th_s("body"));
+    th_push_str(&out, th_s("extraBody"));
+    th_push_str(&out, th_s("timeout"));
+    th_push_str(&out, th_s("chunkTimeout"));
+    th_push_str(&out, th_s("headerTimeout"));
+    th_push_str(&out, th_s("disabled"));
+    th_push_str(&out, th_s("reasoningEffort"));
+    th_push_str(&out, th_s("textVerbosity"));
+    th_push_str(&out, th_s("user"));
+    th_push_str(&out, th_s("strictJsonSchema"));
+    return out;
+}
+fn th_pc_compat_keys_join() -> Str {
+    let keys: Vec<Str> = th_pc_compat_keys();
+    return th_lc_join(&keys, th_s(","));
+}
+fn th_pc_compatible(spec: Str) -> Str {
+    let entries: Vec<Str> = th_pc_obj_entries(spec);
+    let keys: Vec<Str> = th_pc_compat_keys();
+    let settings: Vec<Str> = Vec::new();
+    let body: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(entries) {
+        if th_lc_mem(&keys, th_pc_key(entries[i as usize])) {
+            th_push_str(&settings, entries[i as usize]);
+        } else {
+            th_push_str(&body, entries[i as usize]);
+        };
+        i = i + 1;
+    }
+    let bpresent: bool = len(body) > 0;
+    return th_cat(th_pc_render_list(&settings, th_s(",")),
+        th_cat(th_s("|"), th_pc_render_opt(&body, bpresent)));
+}
+
+// ----- npm_config -----
+fn th_pc_camel(key: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let upper: bool = false;
+    let i: u64 = 0;
+    while i < key.len {
+        let c: i64 = str_byte(key, i);
+        if c == 45 {
+            upper = true;
+        } else if upper {
+            let u: i64 = c;
+            if u >= 97 && u <= 122 { u = u - 32; };
+            th_push_u8(&out, u as u8);
+            upper = false;
+        } else {
+            th_push_u8(&out, c as u8);
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+fn th_pc_parse_value(raw: Str) -> Str {
+    let v: Str = th_pc_trim(raw);
+    if th_eq(v, th_s("true")) { return th_s("b:true"); };
+    if th_eq(v, th_s("false")) { return th_s("b:false"); };
+    if th_eq(v, th_s("null")) { return th_s("z"); };
+    return th_cat(th_s("s:"), v);
+}
+struct ThPcEntries {
+    keys: Vec<Str>,
+    vals: Vec<Str>,
+}
+fn th_pc_entries_new() -> ThPcEntries {
+    return ThPcEntries { keys: Vec::new(), vals: Vec::new() };
+}
+fn th_pc_set(e: &ThPcEntries, key: Str, val: Str) {
+    let i: i64 = th_lc_index(&e.keys, key);
+    if i >= 0 {
+        th_lc_remove_at(&e.keys, i as u64);
+        th_lc_remove_at(&e.vals, i as u64);
+    };
+    th_push_str(&e.keys, key);
+    th_push_str(&e.vals, val);
+}
+fn th_pc_npm_load_entries(content: Str, missing: bool) -> ThPcEntries {
+    let e: ThPcEntries = th_pc_entries_new();
+    if missing { return e; };
+    let lines: Vec<Str> = th_lc_split(content, 10);
+    let li: u64 = 0;
+    while li < len(lines) {
+        let line: Str = th_pc_trim(lines[li as usize]);
+        if line.len > 0 && str_byte(line, 0) != 35
+            && str_byte(line, 0) != 59 {
+            let eq: i64 = th_lc_find(line, 61);
+            if eq < 0 {
+                th_pc_set(&e, th_pc_camel(line), th_s("b:true"));
+            } else {
+                let key: Str = th_pc_trim(str_sub(line, 0, eq as u64));
+                let raw: Str = str_sub(line, (eq + 1) as u64,
+                    line.len - (eq + 1) as u64);
+                if key.len > 2
+                    && th_eq(str_sub(key, key.len - 2, 2), th_s("[]")) {
+                    let base: Str = th_pc_camel(str_sub(key, 0, key.len - 2));
+                    let items: Vec<Str> = Vec::new();
+                    let xi: i64 = th_lc_index(&e.keys, base);
+                    if xi >= 0 {
+                        let xv: Str = e.vals[xi as usize];
+                        if th_has_prefix(xv, th_s("a:[")) && xv.len > 4 {
+                            let inner: Str = str_sub(xv, 3, xv.len - 4);
+                            let parts: Vec<Str> = th_pc_split_top(inner, 44);
+                            let j: u64 = 0;
+                            while j < len(parts) {
+                                th_push_str(&items, parts[j as usize]);
+                                j = j + 1;
+                            }
+                        };
+                    };
+                    th_push_str(&items, th_pc_parse_value(raw));
+                    th_pc_set(&e, base, th_cat(th_s("a:["),
+                        th_cat(th_lc_join(&items, th_s(",")), th_s("]"))));
+                } else if th_lc_find(key, 58) >= 0 {
+                    th_pc_set(&e, key, th_pc_parse_value(raw));
+                } else {
+                    th_pc_set(&e, th_pc_camel(key), th_pc_parse_value(raw));
+                };
+            };
+        };
+        li = li + 1;
+    }
+    return e;
+}
+fn th_pc_npm_load(content: Str, missing: bool) -> Str {
+    let e: ThPcEntries = th_pc_npm_load_entries(content, missing);
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(e.keys) {
+        th_push_str(&out, th_cat(th_cat(e.keys[i as usize], th_s("=")),
+            e.vals[i as usize]));
+        i = i + 1;
+    }
+    return th_pc_render_list(&out, th_s(","));
+}
+fn th_pc_npm_registry(content: Str, missing: bool) -> Str {
+    let e: ThPcEntries = th_pc_npm_load_entries(content, missing);
+    let reg: Str = th_s("https://registry.npmjs.org");
+    let i: i64 = th_lc_index(&e.keys, th_s("registry"));
+    if i >= 0 {
+        let v: Str = e.vals[i as usize];
+        if th_has_prefix(v, th_s("s:")) {
+            reg = str_sub(v, 2, v.len - 2);
+        };
+    };
+    if reg.len > 0 && str_byte(reg, reg.len - 1) == 47 {
+        return str_sub(reg, 0, reg.len - 1);
+    };
+    return reg;
+}
+
+// ----- tool_updates -----
+struct ThPcSeq {
+    entries: Vec<Str>,
+    next: i64,
+}
+fn th_pc_tool_fields(tok: Str) -> Vec<Str> {
+    return th_lc_split(tok, 124);
+}
+fn th_pc_tool_name_of(entry: Str) -> Str {
+    let tok: Str = th_lc_before(entry, 59);
+    let f: Vec<Str> = th_pc_tool_fields(tok);
+    if len(f) > 1 { return f[1 as usize]; };
+    return th_s("");
+}
+fn th_pc_tool_parse_one(tokens: &Vec<Str>, idx: i64) -> ThPcSeq {
+    let out: Vec<Str> = Vec::new();
+    let tok: Str = tokens[idx as usize];
+    let f: Vec<Str> = th_pc_tool_fields(tok);
+    if th_eq(f[0 as usize], th_s("D")) {
+        th_push_str(&out, tok);
+        return ThPcSeq { entries: out, next: idx + 1 };
+    };
+    let count: i64 = th_lc_parse_int(f[2 as usize]);
+    let entry: Str = tok;
+    let cur: i64 = idx + 1;
+    let k: i64 = 0;
+    while k < count {
+        let sub: ThPcSeq = th_pc_tool_parse_one(tokens, cur);
+        entry = th_cat(th_cat(entry, th_s(";")), sub.entries[0 as usize]);
+        cur = sub.next;
+        k = k + 1;
+    }
+    th_push_str(&out, entry);
+    return ThPcSeq { entries: out, next: cur };
+}
+fn th_pc_tool_parse(spec: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if th_eq(spec, th_s("-")) || spec.len == 0 { return out; };
+    let tokens: Vec<Str> = th_lc_split(spec, 59);
+    let cur: i64 = 0;
+    while cur < len(tokens) as i64 {
+        let sub: ThPcSeq = th_pc_tool_parse_one(&tokens, cur);
+        th_push_str(&out, sub.entries[0 as usize]);
+        cur = sub.next;
+    }
+    return out;
+}
+fn th_pc_tool_children(entry: Str) -> Vec<Str> {
+    let i: i64 = th_lc_find(entry, 59);
+    if i < 0 {
+        let out: Vec<Str> = Vec::new();
+        return out;
+    };
+    return th_pc_tool_parse(str_sub(entry, (i + 1) as u64,
+        entry.len - (i + 1) as u64));
+}
+fn th_pc_tool_define(name: Str, desc: Str, input: Str, output: Str) -> Str {
+    return th_cat(th_s("D|"), th_cat(name, th_cat(th_s("|"),
+        th_cat(desc, th_cat(th_s("|"), th_cat(input,
+            th_cat(th_s("|"), output)))))));
+}
+fn th_pc_tool_namespace(name: Str, tools: Str) -> Str {
+    let entries: Vec<Str> = th_pc_tool_parse(tools);
+    let head: Str = th_cat(th_s("N|"), th_cat(name, th_cat(th_s("|"),
+        th_ff_itoa(len(entries) as i64))));
+    if len(entries) == 0 { return head; };
+    return th_cat(th_cat(head, th_s(";")), th_lc_join(&entries, th_s(";")));
+}
+fn th_pc_tool_fold(tools: Str, add: Str, remove: Str) -> Str {
+    let added: Vec<Str> = Vec::new();
+    let adds: Vec<Str> = th_pc_tool_parse(add);
+    let i: u64 = 0;
+    while i < len(adds) {
+        let nm: Str = th_pc_tool_name_of(adds[i as usize]);
+        let j: u64 = 0;
+        while j < len(added) {
+            if th_eq(th_pc_tool_name_of(added[j as usize]), nm) {
+                th_lc_remove_at(&added, j);
+            } else {
+                j = j + 1;
+            };
+        }
+        th_push_str(&added, adds[i as usize]);
+        i = i + 1;
+    }
+    let removes: Vec<Str> = Vec::new();
+    if th_eq(remove, th_s("-")) == false && remove.len > 0 {
+        let parts: Vec<Str> = th_lc_split(remove, 44);
+        let j: u64 = 0;
+        while j < len(parts) {
+            th_push_str(&removes, parts[j as usize]);
+            j = j + 1;
+        }
+    };
+    let kept: Vec<Str> = Vec::new();
+    let base: Vec<Str> = th_pc_tool_parse(tools);
+    i = 0;
+    while i < len(base) {
+        let nm: Str = th_pc_tool_name_of(base[i as usize]);
+        if th_lc_mem(&removes, nm) == false {
+            let repl: Str = base[i as usize];
+            let j: u64 = 0;
+            while j < len(added) {
+                if th_eq(th_pc_tool_name_of(added[j as usize]), nm) {
+                    repl = added[j as usize];
+                    j = len(added);
+                } else {
+                    j = j + 1;
+                };
+            }
+            th_push_str(&kept, repl);
+        };
+        i = i + 1;
+    }
+    let names: Vec<Str> = Vec::new();
+    i = 0;
+    while i < len(kept) {
+        th_push_str(&names, th_pc_tool_name_of(kept[i as usize]));
+        i = i + 1;
+    }
+    i = 0;
+    while i < len(added) {
+        if th_lc_mem(&names, th_pc_tool_name_of(added[i as usize])) == false {
+            th_push_str(&kept, added[i as usize]);
+        };
+        i = i + 1;
+    }
+    return th_pc_render_list(&kept, th_s(";"));
+}
+fn th_pc_flat_go(entries: &Vec<Str>, path: Str,
+                 names: &Vec<Str>, defs: &Vec<Str>) {
+    let i: u64 = 0;
+    while i < len(entries) {
+        let entry: Str = entries[i as usize];
+        let tok: Str = th_lc_before(entry, 59);
+        let f: Vec<Str> = th_pc_tool_fields(tok);
+        if th_eq(f[0 as usize], th_s("N")) {
+            let np: Str = f[1 as usize];
+            if path.len > 0 {
+                np = th_cat(th_cat(path, th_s("_")), f[1 as usize]);
+            };
+            let kids: Vec<Str> = th_pc_tool_children(entry);
+            th_pc_flat_go(&kids, np, names, defs);
+        } else {
+            let nm: Str = f[1 as usize];
+            if path.len > 0 {
+                nm = th_cat(th_cat(path, th_s("_")), f[1 as usize]);
+            };
+            th_push_str(names, nm);
+            th_push_str(defs, th_cat(nm, th_cat(th_s("|"),
+                th_cat(f[2 as usize], th_cat(th_s("|"),
+                    th_cat(f[3 as usize], th_cat(th_s("|"),
+                        f[4 as usize])))))));
+        };
+        i = i + 1;
+    }
+}
+fn th_pc_flat_defs(tools: Str) -> Vec<Str> {
+    let entries: Vec<Str> = th_pc_tool_parse(tools);
+    let names: Vec<Str> = Vec::new();
+    let defs: Vec<Str> = Vec::new();
+    th_pc_flat_go(&entries, th_s(""), &names, &defs);
+    let order: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(names) {
+        if th_lc_mem(&order, names[i as usize]) == false {
+            th_push_str(&order, names[i as usize]);
+        };
+        i = i + 1;
+    }
+    let out: Vec<Str> = Vec::new();
+    i = 0;
+    while i < len(order) {
+        let j: u64 = len(names);
+        let found: Str = th_s("");
+        while j > 0 {
+            j = j - 1;
+            if th_eq(names[j as usize], order[i as usize]) {
+                found = defs[j as usize];
+                j = 0;
+            };
+        }
+        th_push_str(&out, found);
+        i = i + 1;
+    }
+    return out;
+}
+fn th_pc_tool_flatten(tools: Str) -> Str {
+    let defs: Vec<Str> = th_pc_flat_defs(tools);
+    return th_pc_render_list(&defs, th_s(";"));
+}
+fn th_pc_tool_names(tools: Str) -> Str {
+    let defs: Vec<Str> = th_pc_flat_defs(tools);
+    let names: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(defs) {
+        th_push_str(&names, th_lc_before(defs[i as usize], 124));
+        i = i + 1;
+    }
+    return th_pc_render_list(&names, th_s(","));
+}
+fn th_pc_tool_withdrawn(before: Str, after: Str) -> Str {
+    let kept: Vec<Str> = Vec::new();
+    let after_defs: Vec<Str> = th_pc_flat_defs(after);
+    let i: u64 = 0;
+    while i < len(after_defs) {
+        th_push_str(&kept, th_lc_before(after_defs[i as usize], 124));
+        i = i + 1;
+    }
+    let out: Vec<Str> = Vec::new();
+    let before_defs: Vec<Str> = th_pc_flat_defs(before);
+    i = 0;
+    while i < len(before_defs) {
+        let nm: Str = th_lc_before(before_defs[i as usize], 124);
+        if th_lc_mem(&kept, nm) == false { th_push_str(&out, nm); };
+        i = i + 1;
+    }
+    return th_pc_render_list(&out, th_s(","));
+}
+
+// ----- provider_env -----
+fn th_pc_fields() -> Str {
+    return th_s("model|providers|env|settings.apiKey");
+}
+fn th_pc_known(p: Str) -> Str {
+    if th_eq(p, th_s("opencode")) { return th_s("OPENCODE_API_KEY"); };
+    if th_eq(p, th_s("anthropic")) { return th_s("ANTHROPIC_API_KEY"); };
+    if th_eq(p, th_s("openai")) { return th_s("OPENAI_API_KEY"); };
+    if th_eq(p, th_s("google")) { return th_s("GOOGLE_API_KEY,GOOGLE_GENERATIVE_AI_API_KEY,GEMINI_API_KEY"); };
+    if th_eq(p, th_s("google-vertex")) { return th_s("GOOGLE_VERTEX_API_KEY"); };
+    if th_eq(p, th_s("github-copilot")) { return th_s("COPILOT_GITHUB_TOKEN"); };
+    if th_eq(p, th_s("azure")) { return th_s("AZURE_API_KEY,AZURE_COGNITIVE_SERVICES_API_KEY,AZURE_OPENAI_API_KEY"); };
+    if th_eq(p, th_s("amazon-bedrock")) { return th_s("AWS_BEARER_TOKEN_BEDROCK"); };
+    if th_eq(p, th_s("cloudflare-ai-gateway")) { return th_s("CLOUDFLARE_API_TOKEN,CF_AIG_TOKEN"); };
+    if th_eq(p, th_s("alibaba")) { return th_s("DASHSCOPE_API_KEY,ALIBABA_API_KEY"); };
+    if th_eq(p, th_s("openrouter")) { return th_s("OPENROUTER_API_KEY"); };
+    if th_eq(p, th_s("groq")) { return th_s("GROQ_API_KEY"); };
+    if th_eq(p, th_s("mistral")) { return th_s("MISTRAL_API_KEY"); };
+    if th_eq(p, th_s("xai")) { return th_s("XAI_API_KEY"); };
+    if th_eq(p, th_s("meta")) { return th_s("META_API_KEY"); };
+    if th_eq(p, th_s("deepseek")) { return th_s("DEEPSEEK_API_KEY"); };
+    if th_eq(p, th_s("bifrost")) { return th_s("BIFROST_API_KEY"); };
+    if th_eq(p, th_s("kong")) { return th_s("KONG_API_KEY"); };
+    if th_eq(p, th_s("litellm")) { return th_s("LITELLM_API_KEY,LITELLM_PROXY_API_KEY"); };
+    if th_eq(p, th_s("portkey")) { return th_s("PORTKEY_API_KEY"); };
+    if th_eq(p, th_s("databricks")) { return th_s("DATABRICKS_TOKEN"); };
+    if th_eq(p, th_s("neon")) { return th_s("NEON_AI_GATEWAY_TOKEN"); };
+    if th_eq(p, th_s("cloudflare-workers-ai")) { return th_s("CLOUDFLARE_API_KEY,CLOUDFLARE_WORKERS_AI_TOKEN,CLOUDFLARE_API_TOKEN"); };
+    if th_eq(p, th_s("snowflake-cortex")) { return th_s("SNOWFLAKE_CORTEX_TOKEN,SNOWFLAKE_CORTEX_PAT"); };
+    return th_s("-");
+}
+fn th_pc_env_names(configured: Str, provider: Str) -> Str {
+    if th_has_prefix(configured, th_s("some:")) {
+        let rest: Str = str_sub(configured, 5, configured.len - 5);
+        if rest.len == 0 { return th_s("-"); };
+        return rest;
+    };
+    return th_pc_known(provider);
+}
+fn th_pc_credential(provider: Str, catalog: Str) -> Str {
+    let k: Str = th_pc_known(provider);
+    if th_eq(k, th_s("-")) { return catalog; };
+    return k;
+}
+fn th_pc_getenv(env: Str, name: Str) -> Str {
+    // returns value, or chr(1) sentinel when unset
+    if env.len == 0 || th_eq(env, th_s("-")) {
+        let b: Vec<u8> = Vec::new();
+        th_push_u8(&b, 1 as u8);
+        return str_from_vec(b);
+    };
+    let parts: Vec<Str> = th_lc_split(env, 44);
+    let i: u64 = 0;
+    while i < len(parts) {
+        if th_eq(th_pc_key(parts[i as usize]), name) {
+            return th_pc_val(parts[i as usize]);
+        };
+        i = i + 1;
+    }
+    let b: Vec<u8> = Vec::new();
+    th_push_u8(&b, 1 as u8);
+    return str_from_vec(b);
+}
+fn th_pc_names_vec(names: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if th_eq(names, th_s("-")) || names.len == 0 { return out; };
+    return th_lc_split(names, 44);
+}
+fn th_pc_lookup(env: Str, names: Str) -> Str {
+    let ns: Vec<Str> = th_pc_names_vec(names);
+    let i: u64 = 0;
+    while i < len(ns) {
+        let v: Str = th_pc_getenv(env, ns[i as usize]);
+        if v.len > 0 && str_byte(v, 0) != 1 {
+            return th_cat(th_cat(ns[i as usize], th_s("=")), v);
+        };
+        i = i + 1;
+    }
+    return th_s("-");
+}
+fn th_pc_present(env: Str, names: Str) -> Str {
+    let ns: Vec<Str> = th_pc_names_vec(names);
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(ns) {
+        let v: Str = th_pc_getenv(env, ns[i as usize]);
+        if v.len > 0 && str_byte(v, 0) != 1 {
+            th_push_str(&out, ns[i as usize]);
+        };
+        i = i + 1;
+    }
+    return th_pc_render_list(&out, th_s(","));
+}
+fn th_pc_contains_hash(s: Str) -> bool {
+    return th_lc_find(s, 35) >= 0;
+}
+fn th_pc_configured_model(input: Str) -> Str {
+    if th_eq(input, th_s("-")) { return th_s("ok:-"); };
+    let slash: i64 = th_lc_find(input, 47);
+    if slash <= 0 {
+        return th_cat(th_s("err:Invalid model reference: "), input);
+    };
+    let provider: Str = str_sub(input, 0, slash as u64);
+    let rest: Str = str_sub(input, (slash + 1) as u64,
+        input.len - (slash + 1) as u64);
+    let hash: i64 = th_lc_find(rest, 35);
+    let model: Str = rest;
+    let variant: Str = th_s("-");
+    let has_variant: bool = false;
+    if hash >= 0 {
+        model = str_sub(rest, 0, hash as u64);
+        variant = str_sub(rest, (hash + 1) as u64, rest.len - (hash + 1) as u64);
+        has_variant = true;
+    };
+    if model.len == 0 || th_pc_contains_hash(provider)
+        || (has_variant && (variant.len == 0
+            || th_pc_contains_hash(variant))) {
+        return th_cat(th_s("err:Invalid model reference: "), input);
+    };
+    return th_cat(th_s("ok:"), th_cat(provider, th_cat(th_s("|"),
+        th_cat(model, th_cat(th_s("|"), variant)))));
+}
+
+// ----- instruction_builtins -----
+fn th_pc_box(lines: &Vec<Str>) -> Str {
+    let all: Vec<Str> = Vec::new();
+    th_push_str(&all, th_s("<env>"));
+    let i: u64 = 0;
+    while i < len(lines) {
+        th_push_str(&all, lines[i as usize]);
+        i = i + 1;
+    }
+    th_push_str(&all, th_s("</env>"));
+    return th_lc_join(&all, th_s("\n"));
+}
+fn th_pc_box_csv(csv: Str) -> Str {
+    let lines: Vec<Str> = th_pc_names_vec(csv);
+    return th_pc_box(&lines);
+}
+fn th_pc_prefer(path: Str) -> Str {
+    return th_cat(th_s("  Prefer "), th_cat(path, th_s(
+        " over generic system temporary directories such as /tmp; it is pre-created and approved for external access.")));
+}
+fn th_pc_local_box(local: Str) -> Str {
+    let f: Vec<Str> = th_lc_split(local, 124);
+    let lines: Vec<Str> = Vec::new();
+    th_push_str(&lines, th_cat(th_s("  Working directory: "), f[0 as usize]));
+    th_push_str(&lines, th_cat(th_s("  Workspace root folder: "), f[1 as usize]));
+    let git: Str = th_s("no");
+    if th_eq(f[2 as usize], th_s("true")) { git = th_s("yes"); };
+    th_push_str(&lines, th_cat(th_s("  Is directory a git repo: "), git));
+    th_push_str(&lines, th_cat(th_s("  Platform: "), f[3 as usize]));
+    th_push_str(&lines, th_pc_prefer(f[4 as usize]));
+    return th_pc_box(&lines);
+}
+fn th_pc_environment(cwd: Str, local: Str) -> Str {
+    let f: Vec<Str> = th_lc_split(local, 124);
+    if th_eq(cwd, th_s("-")) { return th_pc_local_box(local); };
+    let at: i64 = th_lc_find(cwd, 64);
+    if at >= 0 {
+        let path: Str = str_sub(cwd, 0, at as u64);
+        let machine: Str = str_sub(cwd, (at + 1) as u64,
+            cwd.len - (at + 1) as u64);
+        let lines: Vec<Str> = Vec::new();
+        th_push_str(&lines, th_cat(th_s("  Working directory: "), path));
+        th_push_str(&lines, th_cat(th_s("  Machine: "), machine));
+        th_push_str(&lines, th_cat(th_s("  Commands and relative paths run on "),
+            th_cat(machine, th_s(", not on this server."))));
+        return th_pc_box(&lines);
+    };
+    if th_eq(cwd, f[0 as usize]) { return th_pc_local_box(local); };
+    let lines: Vec<Str> = Vec::new();
+    th_push_str(&lines, th_cat(th_s("  Working directory: "), cwd));
+    th_push_str(&lines, th_cat(th_s("  Platform: "), f[3 as usize]));
+    th_push_str(&lines, th_pc_prefer(f[4 as usize]));
+    return th_pc_box(&lines);
+}
+fn th_pc_weekday(i: i64) -> Str {
+    if i == 0 { return th_s("Sun"); };
+    if i == 1 { return th_s("Mon"); };
+    if i == 2 { return th_s("Tue"); };
+    if i == 3 { return th_s("Wed"); };
+    if i == 4 { return th_s("Thu"); };
+    if i == 5 { return th_s("Fri"); };
+    if i == 6 { return th_s("Sat"); };
+    return th_s("?");
+}
+fn th_pc_month(i: i64) -> Str {
+    if i == 0 { return th_s("Jan"); };
+    if i == 1 { return th_s("Feb"); };
+    if i == 2 { return th_s("Mar"); };
+    if i == 3 { return th_s("Apr"); };
+    if i == 4 { return th_s("May"); };
+    if i == 5 { return th_s("Jun"); };
+    if i == 6 { return th_s("Jul"); };
+    if i == 7 { return th_s("Aug"); };
+    if i == 8 { return th_s("Sep"); };
+    if i == 9 { return th_s("Oct"); };
+    if i == 10 { return th_s("Nov"); };
+    if i == 11 { return th_s("Dec"); };
+    return th_s("?");
+}
+fn th_pc_floor_div(a: i64, b: i64) -> i64 {
+    let q: i64 = a / b;
+    if a % b != 0 && ((a < 0) != (b < 0)) { return q - 1; };
+    return q;
+}
+fn th_pc_pad(v: i64, width: i64) -> Str {
+    let s: Str = th_ff_itoa(v);
+    while s.len < width as u64 {
+        s = th_cat(th_s("0"), s);
+    }
+    return s;
+}
+fn th_pc_date_string(ts: i64) -> Str {
+    let days: i64 = th_pc_floor_div(ts, 86400);
+    let wday: i64 = ((days + 4) % 7 + 7) % 7;
+    let z: i64 = days + 719468;
+    let era: i64 = th_pc_floor_div(z, 146097);
+    let doe: i64 = z - era * 146097;
+    let yoe: i64 = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y: i64 = yoe + era * 400;
+    let doy: i64 = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp: i64 = (5 * doy + 2) / 153;
+    let d: i64 = doy - (153 * mp + 2) / 5 + 1;
+    let m: i64 = mp + 3;
+    if mp >= 10 { m = mp - 9; };
+    if m <= 2 { y = y + 1; };
+    return th_cat(th_pc_weekday(wday), th_cat(th_s(" "),
+        th_cat(th_pc_month(m - 1), th_cat(th_s(" "),
+            th_cat(th_pc_pad(d, 2), th_cat(th_s(" "),
+                th_pc_pad(y, 4)))))));
+}
+struct ThPcInstr {
+    keys: Vec<Str>,
+    vals: Vec<Str>,
+    initials: Vec<Str>,
+}
+fn th_pc_load(cwd: Str, now: i64, local: Str) -> ThPcInstr {
+    let date: Str = th_pc_date_string(now);
+    let env: Str = th_pc_environment(cwd, local);
+    let keys: Vec<Str> = Vec::new();
+    let vals: Vec<Str> = Vec::new();
+    let initials: Vec<Str> = Vec::new();
+    th_push_str(&keys, th_s("core/date"));
+    th_push_str(&vals, date);
+    th_push_str(&initials, th_cat(th_s("Today's date: "), date));
+    th_push_str(&keys, th_s("core/environment"));
+    th_push_str(&vals, env);
+    th_push_str(&initials, th_cat(th_s(
+        "Here is some useful information about the environment you are running in:\n"), env));
+    return ThPcInstr { keys: keys, vals: vals, initials: initials };
+}
+fn th_pc_changed(key: Str, val: Str) -> Str {
+    if th_eq(key, th_s("core/date")) {
+        return th_cat(th_s("Today's date is now: "), val);
+    };
+    return th_cat(th_s("The environment you are running in is now:\n"), val);
+}
+fn th_pc_load_render(cwd: Str, now: i64, local: Str) -> Str {
+    let e: ThPcInstr = th_pc_load(cwd, now, local);
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(e.keys) {
+        th_push_str(&out, th_cat(e.keys[i as usize], th_cat(th_s("|"),
+            th_cat(th_lc_esc_nl(e.vals[i as usize]), th_cat(th_s("|"),
+                th_cat(th_lc_esc_nl(e.initials[i as usize]),
+                    th_cat(th_s("|"), th_cat(
+                        th_lc_esc_nl(th_pc_changed(e.keys[i as usize],
+                            e.vals[i as usize])),
+                        th_cat(th_s("|"), th_lc_esc_nl(
+                            th_pc_changed(e.keys[i as usize],
+                                th_s("X"))))))))))));
+        i = i + 1;
+    }
+    return th_lc_join(&out, th_s("@@"));
+}
+fn th_pc_render_initial(cwd: Str, now: i64, local: Str) -> Str {
+    let e: ThPcInstr = th_pc_load(cwd, now, local);
+    return th_lc_esc_nl(th_lc_join(&e.initials, th_s("\n\n")));
+}
+fn th_pc_render_update(prev_cwd: Str, prev_now: i64, prev_local: Str,
+                       prev_mode: Str, cwd: Str, now: i64,
+                       local: Str) -> Str {
+    let prev: ThPcInstr = th_pc_load(prev_cwd, prev_now, prev_local);
+    let cur: ThPcInstr = th_pc_load(cwd, now, local);
+    let changed: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(cur.keys) {
+        let include_prev: bool = true;
+        if th_eq(prev_mode, th_s("empty")) { include_prev = false; };
+        if th_eq(prev_mode, th_s("dateonly"))
+            && th_eq(cur.keys[i as usize], th_s("core/date")) == false {
+            include_prev = false;
+        };
+        if th_eq(prev_mode, th_s("envonly"))
+            && th_eq(cur.keys[i as usize], th_s("core/environment")) == false {
+            include_prev = false;
+        };
+        let same: bool = false;
+        if include_prev {
+            let j: i64 = th_lc_index(&prev.keys, cur.keys[i as usize]);
+            if j >= 0 && th_eq(prev.vals[j as usize], cur.vals[i as usize]) {
+                same = true;
+            };
+        };
+        if same == false {
+            th_push_str(&changed,
+                th_pc_changed(cur.keys[i as usize], cur.vals[i as usize]));
+        };
+        i = i + 1;
+    }
+    let text: Str = th_lc_join(&changed, th_s("\n\n"));
+    if text.len == 0 {
+        return th_cat(th_lc_tf(len(changed) > 0), th_s("|-"));
+    };
+    return th_cat(th_lc_tf(len(changed) > 0),
+        th_cat(th_s("|"), th_lc_esc_nl(text)));
+}
