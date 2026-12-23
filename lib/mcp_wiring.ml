@@ -709,7 +709,7 @@ let save_listing registry server =
 let remove_saved registry server =
   match registry.kv_db with
   | Some db ->
-      List.iter (Kv.remove db)
+      Kv.remove_many db
         (saved_keys registry server server.credential_id)
   | None -> ()
 

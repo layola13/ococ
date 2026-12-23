@@ -3899,3 +3899,79 @@ defgraph 复测（REPORT phase49 节）：large/DAG
 - bear 真实图 sync/hash 复测、断电耐久
   未验；逐次 fsync 耐久口径差为已定性
   不降级项，稀疏散布冷 list 未消。
+
+## 第五十阶段（2026-12-24，kv 显式批量 remove）
+
+自选二选一：A) persist_push remove 批量化；
+B) 稀疏散布自适应 gap。选 A：与 phase49
+set_many 对称、收益可实测、逐次路径一行
+未改；B 仍须区分冷/暖选路、误判即暖退步
+（phase48/49 已两次定性）。只合成数据，
+无格式变更（DUCKDB7）。
+
+### 机制
+
+- `Duck_db.kv_delete_many db keys`：空批
+  Ok 0 不触碰（无 kv 表亦 Ok）；非空先
+  select_all 预检，缺表/损坏在任何改动前
+  报错（全有全无的唯一失败形，删除无
+  cell/容量界）；其后按表序逐个 kv_delete，
+  缺键 no-op、重复键删一次，返回实际
+  删除行数。调用方一次 save 即一次 journal
+  append + 一次 fsync 持久整批。
+- `Kv.remove_many`：duck 一次锁、一次
+  kv_delete_many、一次 persist，拒绝整批
+  丢弃并 stderr 注记（同 remove 丢弃
+  口径）；sqlite 单条 BEGIN IMMEDIATE..
+  COMMIT 脚本。空批 no-op。
+- 已接现成批量调用点三处：server_gap
+  persist_push 两处 stale 清理（push:device:
+  与 push:session:，phase49 明记未动项）、
+  mcp_wiring remove_saved（saved_keys 一批）、
+  video_generation tick 过期/不可读记录
+  （先收集 stale 键、扫描后一批删；running
+  判定与 lease 顺序不变）。其余 Kv.remove
+  调用点均为单键确认形，不接。
+
+### 读数（合成，workspace btrfs，200B 值，5 轮中位）
+
+| 键数 | 逐次 remove | 一批 remove_many | 倍数 |
+|---|---|---|---|
+| 10 | 0.3015s | 0.0233s | 约 13× |
+| 50 | 2.1373s | 0.0280s | 约 76× |
+| 200 | 4.3843s | 0.0258s | 约 170× |
+
+批量仍付一次 fsync（约 23–28ms 量级），
+不是零成本。诚实边界：批量只服务调用时
+已持有整批者；逐次确认写入的 fsync 成本
+与 sqlite WAL NORMAL 的差距未消（定性不
+降级）；断电耐久未验（同逐次口径，一次
+fsync 后整批同耐久）。
+
+defgraph 复测（REPORT phase50 节）：large/DAG
+文件逐字不变，meta 0.0075 / 全行批量
+0.0152 / 单查 0.0144s（6 轮首轮不计中位，
+本阶段未动读路径，差异在噪声），校验和
+不变；DAG 闭包 full 冷约 0.0007、meta 冷
+约 0.0006s。无回归。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase50 8/8 ok：150 键
+  批量删重开、与逐次 kv_delete 行逐字
+  等价（含缺键/重复键、删除计数）、空批
+  （有/无 kv 表）、缺表非空报错、单键、
+  Kv.remove_many duck/sqlite 双后端端到端。
+- phase19-49 基线 1329 ok 全过，加 phase50
+  共 1337 ok/0 fail（逐个亲跑计数）。显式
+  sqlite 子集 10/10。领域测试 test_mcp_wiring、
+  test_server_gap 均 rc=0。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛、FTS 同序、sqlite3 CLI
+  子进程：同 phase30，未动。
+- bear 真实图 sync/hash 复测、断电耐久
+  未验；逐次 fsync 耐久口径差为已定性
+  不降级项，稀疏散布冷 list 未消。

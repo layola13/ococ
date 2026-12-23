@@ -652,6 +652,7 @@ let check service callbacks ~retry_delay_s id now =
    poll at once. *)
 let tick service callbacks ~retry_delay_s now =
   let rows = Kv.scan_all service.db ~limit:500. prefix in
+  let stale = ref [] in
   let running =
     List.filter_map
       (fun (entry : Kv.entry) ->
@@ -661,15 +662,16 @@ let tick service callbacks ~retry_delay_s now =
         in
         match decode entry.value with
         | None ->
-            Kv.remove service.db entry.key;
+            stale := entry.key :: !stale;
             None
         | Some record when expired record now ->
-            Kv.remove service.db entry.key;
+            stale := entry.key :: !stale;
             None
         | Some (Running _) -> Some id
         | Some _ -> None)
       rows
   in
+  Kv.remove_many service.db (List.rev !stale);
   let leading =
     running <> []
     &&

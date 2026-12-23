@@ -1653,6 +1653,31 @@ let kv_set_many db ~now_ms pairs =
 let kv_delete db key =
   delete_where db kv_table (function Text k :: _ -> k = key | _ -> false)
 
+(* Phase 50: explicit batch delete, mirror of [kv_set_many]
+   (phase 49).  One [save] (one journal append, one fsync)
+   persists the whole batch.  Semantics are sequential
+   [kv_delete] in list order -- missing keys are no-ops,
+   duplicates delete once -- except a missing/corrupt kv
+   table errors before any change (all-or-nothing on the
+   only failure mode; deletes have no cell/capacity bound).
+   An empty batch is [Ok 0] and touches nothing, even
+   without a kv table.  Returns rows actually removed. *)
+let kv_delete_many db keys =
+  match keys with
+  | [] -> Ok 0
+  | _ -> (
+      match select_all db kv_table with
+      | Error _ as e -> e
+      | Ok _ ->
+          let rec apply acc = function
+            | [] -> Ok acc
+            | key :: rest -> (
+                match kv_delete db key with
+                | Ok n -> apply (acc + n) rest
+                | Error _ as e -> e)
+          in
+          apply 0 keys)
+
 let kv_scan_prefix db prefix =
   match select_all db kv_table with
   | Error _ -> []

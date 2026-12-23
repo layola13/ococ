@@ -193,6 +193,40 @@ let remove (db : Sqlite_store.t) key =
       (Sqlite_store.exec db
          ("DELETE FROM kv WHERE key = " ^ Sqlite_store.sql_text key ^ ";"))
 
+(* Phase 50: explicit batch remove, mirror of [set_many]
+   (phase 49) for callers holding the whole stale-key list
+   (push persist, mcp remove_saved, video tick expiry).
+   Duck: one lock hold, one [Duck_db.kv_delete_many], one
+   persist; a rejected batch drops whole with a stderr
+   note, like a dropped [remove].  Sqlite: one
+   BEGIN IMMEDIATE..COMMIT script.  Missing keys no-op,
+   duplicates delete once; empty batch no-op.  Sequential
+   [remove] calls keep per-call durability (phase 48). *)
+let remove_many (db : Sqlite_store.t) keys =
+  match keys with
+  | [] -> ()
+  | _ ->
+      if duck_enabled () then
+        with_duck db (fun state ->
+            if state.broken = None then
+              match Duck_db.kv_delete_many state.duck keys with
+              | Ok _ -> duck_persist state
+              | Error msg ->
+                  Printf.eprintf
+                    "kv duck backend: remove_many of %d dropped: %s\n%!"
+                    (List.length keys) msg)
+      else
+        ignore
+          (Sqlite_store.exec db
+             ("BEGIN IMMEDIATE;\n"
+             ^ String.concat ""
+                 (List.map
+                    (fun key ->
+                      "DELETE FROM kv WHERE key = "
+                      ^ Sqlite_store.sql_text key ^ ";\n")
+                    keys)
+             ^ "COMMIT;"))
+
 let scan (db : Sqlite_store.t) ~prefix ?after ?limit () =
   let limit =
     match limit with

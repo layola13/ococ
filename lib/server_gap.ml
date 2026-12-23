@@ -1803,27 +1803,30 @@ let persist_push state =
              (fun (id, device) ->
                ("push:device:" ^ id, push_device_stored_json device))
              live);
-      List.iter
-        (fun (entry : Kv.entry) ->
-          let id =
-            String.sub entry.key 12 (String.length entry.key - 12)
-          in
-          if not (Hashtbl.mem state.push_devices id) then
-            Kv.remove db entry.key)
-        (Kv.scan_all db "push:device:");
+      Kv.remove_many db
+        (List.filter_map
+           (fun (entry : Kv.entry) ->
+             let id =
+               String.sub entry.key 12 (String.length entry.key - 12)
+             in
+             if Hashtbl.mem state.push_devices id then None
+             else Some entry.key)
+           (Kv.scan_all db "push:device:"));
       Kv.set_many db
         (Hashtbl.fold
            (fun session_id bell acc ->
              ("push:session:" ^ session_id, bell) :: acc)
            state.push_session_bells []);
-      List.iter
-        (fun (entry : Kv.entry) ->
-          let session_id =
-            String.sub entry.key 13 (String.length entry.key - 13)
-          in
-          if not (Hashtbl.mem state.push_session_bells session_id) then
-            Kv.remove db entry.key)
-        (Kv.scan_all db "push:session:")
+      Kv.remove_many db
+        (List.filter_map
+           (fun (entry : Kv.entry) ->
+             let session_id =
+               String.sub entry.key 13 (String.length entry.key - 13)
+             in
+             if Hashtbl.mem state.push_session_bells session_id then
+               None
+             else Some entry.key)
+           (Kv.scan_all db "push:session:"))
 
 let load_push state db =
   (match Kv.get db "push:settings" with
