@@ -12493,7 +12493,26 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
         Hashtbl.replace catalog_names key name;
         name
   in
+  (* The footer's limit notice reads its reset instant against
+     the local calendar day (usage-limits.ts formatReset: "3:00 PM
+     today" vs "Dec 24, 3:00 PM"), so an errored assistant chunk
+     is a function of the current local date as well as of the
+     message: without the day in its params a session left open
+     across midnight kept yesterday's "Resets ... today" until
+     some unrelated param changed.  Computed once per frame;
+     only errored assistants carry it, so the rest of the
+     history still cache-hits across the rollover. *)
+  let local_day =
+    let tm = Unix.localtime (Unix.gettimeofday ()) in
+    Printf.sprintf "|day:%04d-%02d-%02d" (tm.Unix.tm_year + 1900)
+      (tm.Unix.tm_mon + 1) tm.Unix.tm_mday
+  in
   let external_digest message =
+    let day_part =
+      match message with
+      | Message.Assistant { error = Some _; retry = None; _ } -> local_day
+      | _ -> ""
+    in
     let catalog_part =
       if model_names = [] then ""
       else
@@ -12603,7 +12622,7 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
             else "|pend:" ^ pending_tools_digest hits
         | _ -> ""
     in
-    catalog_part ^ find_part ^ subagent_part ^ pending_part
+    day_part ^ catalog_part ^ find_part ^ subagent_part ^ pending_part
   in
   let params_of message =
     let base =

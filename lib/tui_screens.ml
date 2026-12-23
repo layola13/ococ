@@ -3849,10 +3849,20 @@ let go_upsell_store_of_json = function
            | _ -> false);
       }
   | _ -> { last_seen_at = None; dont_show = false }
+(* dialogs/go_upsell.rs claim writes json!(now as i64): the
+   fractional millisecond truncates toward zero (the caller's
+   clock is fractional), saturating at the i64 ends, NaN as 0 --
+   never rounded up into the next millisecond. *)
+let go_upsell_last_seen_text now_ms =
+  if Float.is_nan now_ms then "0"
+  else if now_ms >= 9223372036854775808. then "9223372036854775807"
+  else if now_ms <= -9223372036854775808. then "-9223372036854775808"
+  else Printf.sprintf "%.0f" (Float.trunc now_ms)
+
 let go_upsell_store_to_json store =
   Json.Object
     ((match store.last_seen_at with
-      | Some n -> [ ("lastSeenAt", Json.Number (Printf.sprintf "%.0f" n)) ]
+      | Some n -> [ ("lastSeenAt", Json.Number (go_upsell_last_seen_text n)) ]
       | None -> [])
     @ if store.dont_show then [ ("dontShow", Json.Bool true) ] else [])
 
@@ -3876,7 +3886,7 @@ let go_upsell_store_set json key value =
 
 let go_upsell_claim_json ~now_ms json =
   go_upsell_store_set json "lastSeenAt"
-    (Json.Number (Printf.sprintf "%.0f" now_ms))
+    (Json.Number (go_upsell_last_seen_text now_ms))
 
 let go_upsell_dont_show_json json =
   go_upsell_store_set json "dontShow" (Json.Bool true)
