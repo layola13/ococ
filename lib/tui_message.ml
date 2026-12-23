@@ -12439,6 +12439,15 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
      65536-entry / 48MB caps, now split across widths. *)
   let params_copy = params ^ "|copy" in
   let params_check = params ^ "|check" in
+  (* The params digest rides in the cache key, not only in
+     entry validation: two call paths in one frame whose
+     params differ (e.g. one passing ~directory, one not --
+     the 0.1.191 regression) otherwise evict each other's
+     entry for every message, re-rendering the whole history
+     per frame. Distinct params now keep distinct entries
+     under the same bounded caps; validation below still
+     checks the full params/context/metric/theme. *)
+  let params_key = "|" ^ Digest.to_hex (Digest.string params) in
   (* Find paint/badge/force-open and the subagent row's cost,
      model name and running state are external inputs: only the
      chunks they touch carry them in params, so a cost tick or a
@@ -12776,6 +12785,7 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
         else begin
           let key =
             message_cache_id message ^ width_key ^ copy_state_of message
+            ^ params_key
           in
           fingerprint := None;
           if not (Lazy.force windowed_heights) then begin

@@ -1899,6 +1899,12 @@ let transcript_body_window ?color ?copied_id ?diff_view ?diff_wrap ?(pending_lin
       ?model_names ?subagent_running
       ~pending_tools:(pending_permission_tools state) ~frame:state.frame
       ~copy_icons:true ?copied_id ?diff_view ?diff_wrap
+      (* must match transcript_total's directory: the render
+         cache params carry dir (tool paths render relative to
+         it), and a body window without it alternated params
+         with the geometry call every frame, missing the whole
+         history cache each time (0.1.191 frame regression) *)
+      ?directory:(match directory with Some _ as v -> v | None -> Some tui.directory)
       ?terminal_width ~width ~height:(height + List.length live)
       ~offset:
         (match offset with

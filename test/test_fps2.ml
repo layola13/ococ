@@ -83,4 +83,24 @@ let () =
       in
       assert_true "window equals slice" (window = expected))
     [ None; Some 0; Some 1; Some 37; Some 100000 ];
+  (* Alternating render params (one path passing ~directory,
+     one not) must not evict each other's cache entries: the
+     0.1.191 regression re-rendered the whole history every
+     frame this way. Two variants may each miss once; later
+     rounds must hit. *)
+  let alt_msgs =
+    List.init 50 (fun i ->
+        Message.assistant_text ~agent:"build" ~model
+          (Printf.sprintf "alt reply %d\nsecond line %d" i i))
+  in
+  let miss_before = !Tui_message.dbg_miss in
+  let with_dir = ref [] and without_dir = ref [] in
+  for _ = 1 to 3 do
+    with_dir :=
+      Tui_message.render_messages ~width:80 ~directory:"/tmp/proj" alt_msgs;
+    without_dir := Tui_message.render_messages ~width:80 alt_msgs
+  done;
+  assert_true "alternating params lines stable" (!with_dir = !without_dir);
+  assert_true "alternating params cache hits"
+    (!Tui_message.dbg_miss - miss_before <= 100);
   print_endline "test_fps2 ok"
