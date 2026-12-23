@@ -245,6 +245,7 @@
   AB7-S135 covered mini fork-false/continue-false dispatch.
   AB7-S136 covered mini replay-false/no-replay-false dispatch.
   AB7-S137 covered mini eq-dup-model/eq-dup-session dispatch.
+  AB7-S138 covered mini eq-dup-agent/eq-dup-prompt dispatch.
   Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.

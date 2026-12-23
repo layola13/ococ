@@ -892,6 +892,8 @@ let setups : (string * setup) list = [
   ("ab7-mini-no-replay-false", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mini-eq-dup-model", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mini-eq-dup-session", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mini-eq-dup-agent", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mini-eq-dup-prompt", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4441,5 +4443,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-mini-eq-dup-session", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["mini"; "--session=ses_x"; "--session=ses_y"]))
+  );
+  ("ab7-mini-eq-dup-agent", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--agent=x"; "--agent=y"]))
+  );
+  ("ab7-mini-eq-dup-prompt", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--prompt=x"; "--prompt=y"]))
   );
 ]
