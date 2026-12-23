@@ -793,6 +793,19 @@ let run_case id =
                     ^ "%2Ftmp%2Fclifix%2Fcwd")
                    200
                    "[{\"id\":\"ses_five\",\"title\":\"Five\",\"time\":{\"created\":1700000000000,\"updated\":1700000000000}}]"
+             | "sesdel-ok204" ->
+                 add "DELETE" (base ^ "/api/session/ses_abc123") 204 ""
+             | "sesdel-ok200" ->
+                 add "DELETE" (base ^ "/api/session/ses_abc123") 200 "{}"
+             | "sesdel-404" ->
+                 add "DELETE" (base ^ "/api/session/ses_abc123") 404
+                   "{\"message\":\"gone\"}"
+             | "sesdel-500" ->
+                 add "DELETE" (base ^ "/api/session/ses_abc123") 500
+                   "{\"message\":\"boom delete\"}"
+             | "sesdel-500-nomsg" ->
+                 add "DELETE" (base ^ "/api/session/ses_abc123") 500 "{}"
+             | "sesdel-unscripted" -> ()
              | "stats-ok" ->
                  add "GET" (base ^ "/api/experimental/session/stats?tools=summary&to=1700000002001&from=1672531200000") 200
                    "{\"data\":{\"range\":{\"from\":1672531200000,\"to\":1700000002001},\"sessions\":12,\"subagents\":3,\"prompts\":40,\"steps\":123,\"tokens\":{\"input\":100000,\"output\":20000,\"reasoning\":5000,\"cache\":{\"read\":30000,\"write\":4000}},\"cost\":1.25,\"tools\":{\"mode\":\"summary\",\"totals\":{\"calls\":50,\"succeeded\":45,\"failed\":3,\"unfinished\":2}},\"activeDays\":20,\"streak\":5,\"activity\":[{\"date\":\"2023-11-13\",\"steps\":10},{\"date\":\"2023-11-14\",\"steps\":25}],\"models\":[{\"model\":{\"id\":\"gpt-x\",\"providerID\":\"openai\",\"variant\":\"high\"},\"steps\":80,\"tokens\":{\"input\":60000,\"output\":12000,\"reasoning\":3000,\"cache\":{\"read\":20000,\"write\":2500}},\"cost\":0.75},{\"model\":{\"id\":\"claude-y\",\"providerID\":\"anthropic\"},\"steps\":43,\"tokens\":{\"input\":40000,\"output\":8000,\"reasoning\":2000,\"cache\":{\"read\":10000,\"write\":1500}},\"cost\":0.5}]}}"

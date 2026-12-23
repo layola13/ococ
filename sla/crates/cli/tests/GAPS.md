@@ -631,3 +631,7 @@ AE12-S38 session list --server scripted face (21
 cases): scripted https success/error faces only; http
 real-socket, real-network payloads unmodeled
 (POSTPARSE).
+AE12-S39 session delete --server scripted face (17
+cases): scripted https success/error faces only; http
+real-socket, real-network payloads unmodeled
+(POSTPARSE).

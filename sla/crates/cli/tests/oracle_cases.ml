@@ -1293,6 +1293,23 @@ let setups : (string * setup) list = [
   ("session-list-server-noenv", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("session-list-server-eqform", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "session-array")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("session-list-server-max-count", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "session-limit5")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-delete-server-ok204", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "sesdel-ok204")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-delete-server-ok200", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "sesdel-ok200")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-delete-server-404", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "sesdel-404")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-delete-server-500", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "sesdel-500")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-delete-server-500-nomsg", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "sesdel-500-nomsg")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-delete-server-unscripted", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "sesdel-unscripted")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-delete-server-health-noversion", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "health-noversion")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-delete-server-health-401", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "health-401")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-delete-server-standalone", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "exit")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-delete-server-badurl", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "exit")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-delete-server-noenv", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-delete-server-eqform", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "sesdel-ok204")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-delete-server-trailing-slash", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "sesdel-ok204")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-delete-server-schema", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "exit")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-delete-server-empty-id", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "exit")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-delete-server-positional-extra", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "exit")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("session-delete-server-missing-id", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "exit")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -6045,5 +6062,56 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("session-list-server-max-count", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["session"; "list"; "-n"; "5"; "--format"; "json"; "--server"; "https://remote.test:4096"]))
+  );
+  ("session-delete-server-ok204", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "delete"; "ses_abc123"; "--server"; "https://remote.test:4096"]))
+  );
+  ("session-delete-server-ok200", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "delete"; "ses_abc123"; "--server"; "https://remote.test:4096"]))
+  );
+  ("session-delete-server-404", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "delete"; "ses_abc123"; "--server"; "https://remote.test:4096"]))
+  );
+  ("session-delete-server-500", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "delete"; "ses_abc123"; "--server"; "https://remote.test:4096"]))
+  );
+  ("session-delete-server-500-nomsg", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "delete"; "ses_abc123"; "--server"; "https://remote.test:4096"]))
+  );
+  ("session-delete-server-unscripted", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "delete"; "ses_abc123"; "--server"; "https://remote.test:4096"]))
+  );
+  ("session-delete-server-health-noversion", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "delete"; "ses_abc123"; "--server"; "https://remote.test:4096"]))
+  );
+  ("session-delete-server-health-401", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "delete"; "ses_abc123"; "--server"; "https://remote.test:4096"]))
+  );
+  ("session-delete-server-standalone", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "delete"; "ses_abc123"; "--server"; "https://remote.test:4096"; "--standalone"]))
+  );
+  ("session-delete-server-badurl", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "delete"; "ses_abc123"; "--server"; "notaurl"]))
+  );
+  ("session-delete-server-noenv", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "delete"; "ses_abc123"; "--server"; "https://remote.test:4096"]))
+  );
+  ("session-delete-server-eqform", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "delete"; "ses_abc123"; "--server=https://remote.test:4096"]))
+  );
+  ("session-delete-server-trailing-slash", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "delete"; "ses_abc123"; "--server"; "https://remote.test:4096/"]))
+  );
+  ("session-delete-server-schema", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "delete"; "xyz"; "--server"; "https://remote.test:4096"]))
+  );
+  ("session-delete-server-empty-id", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "delete"; ""; "--server"; "https://remote.test:4096"]))
+  );
+  ("session-delete-server-positional-extra", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "delete"; "ses_abc123"; "ses_extra"; "--server"; "https://remote.test:4096"]))
+  );
+  ("session-delete-server-missing-id", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["session"; "delete"; "--server"; "https://remote.test:4096"]))
   );
 ]

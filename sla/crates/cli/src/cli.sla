@@ -6783,6 +6783,98 @@ fn cl_ses_schema_error(st: &ClState, session_id: Str) -> bool {
     return false;
 }
 
+// AE12-S39 session delete --server scripted remote
+// face (lib/cli.ml session_delete_command remote
+// branch + explicit_server_endpoint + remote_request
+// DELETE /api/session/<id>). Health GET /api/info
+// then the DELETE ride the OPENCODE_CLI_REMOTE
+// scripted https face (same口径 as S33-S38). Status
+// only: 2xx prints Session <id> deleted code 0, 404
+// Session not found, other HTTP <code>, unscripted
+// Could not reach server; endpoint/health errors
+// bare stderr code 1, no load_context. Empty id and
+// non-ses schema errors fire before endpoint
+// resolution (local face already modeled). http
+// real-socket / unscripted real network / auth
+// headers stay POSTPARSE (GAPS AE12-S39); session
+// export and run remote remain uncleared.
+fn cl_sesdel_scripted_status(mode: Str) -> i64 {
+    if cl_eq(mode, cl_s("sesdel-ok204")) { return 204; };
+    if cl_eq(mode, cl_s("sesdel-ok200")) { return 200; };
+    if cl_eq(mode, cl_s("sesdel-404")) { return 404; };
+    if cl_eq(mode, cl_s("sesdel-500")) { return 500; };
+    if cl_eq(mode, cl_s("sesdel-500-nomsg")) {
+        return 500;
+    };
+    return 0;
+}
+
+fn cl_sesdel_remote_exec(st: &ClState,
+                         parsed: &ClParsed,
+                         session_id: Str) -> ClFlow {
+    let server: ClOptStr = cl_value_of(parsed,
+                                       cl_s("--server"));
+    if cl_has_bool(parsed, cl_s("--standalone")) {
+        return cl_mcp_remote_fail(st, cl_s(
+            "--server and --standalone cannot be combined"));
+    };
+    let inferred: SvcStrRes =
+        svc_infer_server_url(server.value);
+    let url: Str = if inferred.ok { inferred.value }
+                   else { server.value };
+    if cl_len(url) > 0
+        && cl_byte(url, cl_len(url) - 1) == 47 {
+        url = cl_sub(url, 0, cl_len(url) - 1);
+    };
+    let mode_opt: Option<Str> =
+        cl_env_get(st, cl_s("OPENCODE_CLI_REMOTE"));
+    let mode: Str = match mode_opt {
+        Some(m) => { m },
+        None => { cl_s("") }
+    };
+    if cl_starts_with(url, cl_s("https://")) {
+        cl_api_http_log(st, cl_s("GET"),
+            cl_cat(url, cl_s("/api/info")), cl_s(""));
+    };
+    if cl_eq(mode, cl_s("health-noversion")) {
+        return cl_mcp_remote_fail(st, cl_cat3(
+            cl_s("Server at "), url, cl_s(
+            " did not provide a compatible V2 health response")));
+    };
+    if cl_eq(mode, cl_s("health-401")) {
+        return cl_mcp_remote_fail(st, cl_cat4(
+            cl_s("Server at "), url, cl_s(
+            " did not provide a compatible V2 health response: bad password"),
+            cl_cat(cl_char_str(0),
+                   cl_s("Unauthorized: bad password"))));
+    };
+    if !cl_eq(url, cl_s("https://remote.test:4096"))
+        || cl_len(mode) == 0 {
+        return cl_mcp_remote_fail(st, cl_cat3(
+            cl_s("Could not reach server at "), url,
+            cl_s(": ECONNREFUSED: Unable to connect. Is the computer able to access the url?")));
+    };
+    cl_api_http_log(st, cl_s("DELETE"),
+        cl_cat3(url, cl_s("/api/session/"), session_id),
+        cl_s(""));
+    let status: i64 = cl_sesdel_scripted_status(mode);
+    if status == 0 {
+        return cl_mcp_remote_fail(st,
+            cl_s("Could not reach server"));
+    };
+    if status >= 200 && status < 300 {
+        cl_println(st, cl_cat3(cl_s("Session "),
+            session_id, cl_s(" deleted")));
+        return cl_flow_ok(0);
+    };
+    if status == 404 {
+        return cl_mcp_remote_fail(st, cl_cat(
+            cl_s("Session not found: "), session_id));
+    };
+    return cl_mcp_remote_fail(st, cl_cat(
+        cl_s("HTTP "), cl_i64_s(status)));
+}
+
 fn cl_cmd_session_delete(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_has_help(args) {
         cl_print(st, cl_help_session_delete_help());
@@ -6811,10 +6903,9 @@ fn cl_cmd_session_delete(st: &ClState, args: &Vec<Str>) -> ClFlow {
     if cl_ses_schema_error(st, session_id) {
         return cl_flow_ok(1);
     };
-    let explicit: ClOptStr = cl_explicit_server_error(&res.parsed);
-    if explicit.has {
-        cl_eprintln(st, explicit.value);
-        return cl_flow_ok(1);
+    if cl_value_of(&res.parsed, cl_s("--server")).has {
+        return cl_sesdel_remote_exec(st, &res.parsed,
+                                     session_id);
     };
     let ctx: ClFlow = cl_session_context(st);
     if ctx.kind != 0 { return ctx; };

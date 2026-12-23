@@ -7874,3 +7874,24 @@ Disclosed: http real-socket health, unscripted
 real-network /api/session payloads beyond the
 scripted table, auth headers/password env on the
 wire unmodeled (POSTPARSE).
+AE12-S39 session delete --server deterministic
+scripted face (17 new cases, 1296 total): session
+delete remote branch over OPENCODE_CLI_REMOTE
+scripted https face (health GET /api/info, then
+DELETE /api/session/<id> via remote_request);
+status only: 2xx Session <id> deleted code 0, 404
+Session not found, other HTTP <code> (response
+message ignored), unscripted Could not reach
+server; endpoint/health errors bare stderr code 1
+(standalone combo, badurl/noenv infer health
+failure, health noversion/401); trailing-slash
+url normalized, --server= eq form; empty id
+UnsupportedContentType and non-ses schema error
+fire before endpoint resolution; extra positional
+and missing id are parse errors. No load_context
+on remote branch.
+Disclosed: http real-socket health, unscripted
+real-network DELETE payloads beyond the scripted
+table, auth headers/password env on the wire
+unmodeled (POSTPARSE); session export --server
+and run remote remain uncleared faces.
