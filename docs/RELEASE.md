@@ -114,3 +114,32 @@
   仍由 build.sh 写、install.sh 读。系统无需安装 Bun/Node；
   `lib/deps.ml` 不再报告 bun 缺失。CI（.github/workflows/
   test.yml）构建 sqrequest 并跑全量 runtest。
+
+- 0.1.191 第三方二进制评审处置（逐项核实后）：
+  1. 动态符号污染（真）：glibc-floor 转发壳（dlopen/pthread_*/
+     __libc_start_main 等 24 个）虽有 --no-export-dynamic 仍进
+     .dynsym。壳定义改 hidden visibility，只绑可执行文件内引用；
+     stderr COPY 重定位来自预编译 runtime 的非 PIC 引用，保留。
+  2. sqrequest 隐藏 glibc 下限（真）：主二进制有 DT_NEEDED
+     libdl/libpthread/libutil pins，sqrequest 漏了，≤2.31 宿主
+     加载期即失败。sqrequest/link_flags.ml 补同款 pins；
+     OCC_TERMUX 补进 bin/sqrequest dune env 依赖（切换须重链）。
+     本机无 docker，未做 2.31 容器实测；以 DT_NEEDED +
+     objdump 最高 GLIBC 版本 ≤2.31 为据，CI 容器门待补。
+  3. CET 半截（真，取舍）：OCaml 生成代码无 endbr64 且无 IBT
+     GNU_PROPERTY，启用 IBT 会在间接调用 OCaml 代码时 fault；
+     C 桩改 -fcf-protection=none 不再留半截 endbr64（预编译
+     runtime 的 endbr64 仍在，无强制即 NOP）。
+  4. C 桩 -O0（真）：dune foreign_stubs flags 覆盖 profile
+     c_flags，release 下桩实际 -O0、fortify 失效。lib/c_flags.ml
+     + sqrequest/c_flags.ml 显式 -O2，glibc Linux 加
+     -fstack-protector-strong -D_FORTIFY_SOURCE=3（musl/bionic/
+     macOS/Windows 不加）。
+  5. 工具链/分发（部分真）：Ubuntu 22.04 + OCaml 4.14.1 是
+     glibc 2.31 地板与低配定位的既定取舍，升 OCaml 5 另议；
+     x86-64 baseline 同理（低配机）。release/build.sh 本就有
+     checksums.txt 与 .debug 分离，CI artifact 缺失已补
+     （.tar.gz.sha256 + Linux debuginfo artifact）。签名/
+     attestation 仍未做（需证书/发布渠道决策）。
+  6. PIE 重定位膨胀（既定取舍）：保留 PIE/ASLR；非 PIE 省
+     ~4.7MB 的 OCC_NO_PIE 开关已存在，默认不启用。

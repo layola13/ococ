@@ -12,9 +12,9 @@
 ; SQ_STATIC_DECODE (c_flags.ml).
 (rule
  (targets c_flags.sexp)
- (deps c_flags.ml (env_var OCC_STATIC))
+ (deps c_flags.ml (env_var OCC_STATIC) (env_var OCC_TERMUX))
  (action
-  (with-stdout-to c_flags.sexp (run %{ocaml} %{dep:c_flags.ml}))))
+  (with-stdout-to c_flags.sexp (run %{ocaml} %{dep:c_flags.ml} %{architecture}))))
 
 (test
  (name test_tls3)
@@ -39,7 +39,7 @@
  (targets link_flags.sexp)
  (deps link_flags.ml (env_var OCC_STATIC) (env_var OCC_CC_WRAPPER)
   (env_var OCC_EXCLUDE_ALL_SYMBOLS) (env_var OCC_DEAD_STRIP)
-  (env_var OCC_NO_EXPORT_DYNAMIC))
+  (env_var OCC_NO_EXPORT_DYNAMIC) (env_var OCC_TERMUX))
  (action
   (with-stdout-to
    link_flags.sexp

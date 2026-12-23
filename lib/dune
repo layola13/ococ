@@ -7,18 +7,17 @@
   (flags (:include c_flags.sexp)))
  (c_library_flags (:include c_library_flags.sexp)))
 
-; OS-conditional C flags (dune lang 3.0 has no conditional flag sets;
-; two rules with disjoint enabled_if generate the sexp each).
-; Windows/mingw: no -fPIC (mingw gcc warns it is ignored), no -lutil
-; (forkpty/libutil do not exist there; pty_stubs.c stubs spawn out).
+; OS/arch-conditional C flags via c_flags.ml (explicit -O2:
+; foreign_stubs flags replace the profile c_flags, so stubs
+; used to compile -O0 even in release).  Windows/mingw: no
+; -fPIC, no -lutil (forkpty/libutil do not exist there).
 (rule
  (targets c_flags.sexp)
- (enabled_if (= %{os_type} Win32))
- (action (with-stdout-to c_flags.sexp (echo "(-D_GNU_SOURCE)"))))
-(rule
- (targets c_flags.sexp)
- (enabled_if (<> %{os_type} Win32))
- (action (with-stdout-to c_flags.sexp (echo "(-D_GNU_SOURCE -fPIC)"))))
+ (deps c_flags.ml (env_var OCC_STATIC) (env_var OCC_TERMUX))
+ (action
+  (with-stdout-to
+   c_flags.sexp
+   (run %{ocaml} %{dep:c_flags.ml} %{os_type} %{architecture}))))
 (rule
  (targets c_library_flags.sexp)
  (enabled_if (= %{os_type} Win32))

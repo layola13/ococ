@@ -106,9 +106,17 @@ static void *ocaml_opencode_resolve(const char *name) {
   return NULL;
 }
 
+/* Hidden visibility: these forwarders exist only to satisfy
+   references from objects linked into this executable (prebuilt
+   OCaml runtime / crt).  Exporting them put 24 libc-named symbols
+   (dlopen, pthread_create, __libc_start_main, ...) in .dynsym
+   despite --no-export-dynamic, so dlopened libraries and
+   LD_PRELOAD would interpose on the forwarder instead of libc
+   (third-party binary review, 0.1.191).  Hidden definitions
+   still bind the in-executable references locally. */
 #define OCAML_OPENCODE_SHIM(ret, name, params, args)                       \
   static ret (*ocaml_opencode_real_##name) params;                         \
-  ret name params {                                                        \
+  __attribute__((visibility("hidden"))) ret name params {                                                        \
     if (!ocaml_opencode_real_##name)                                       \
       ocaml_opencode_real_##name =                                         \
           (ret(*) params)ocaml_opencode_resolve(#name);                    \
@@ -161,7 +169,7 @@ OCAML_OPENCODE_SHIM(int, lstat64, (const char *path, struct stat64 *buf),
 /* crt1.o references __libc_start_main@GLIBC_2.34 on new glibc;
    define it locally and forward. Runs before constructors, so it
    resolves on first (only) call via the pinned dlvsym. */
-int __libc_start_main(int (*main)(int, char **, char **), int argc,
+__attribute__((visibility("hidden"))) int __libc_start_main(int (*main)(int, char **, char **), int argc,
                       char **argv, void (*init)(void), void (*fini)(void),
                       void (*rtld_fini)(void), void *stack_end) {
   typedef int (*start_main_fn)(int (*)(int, char **, char **), int, char **,
@@ -175,7 +183,7 @@ int __libc_start_main(int (*main)(int, char **, char **), int argc,
 extern long ocaml_opencode_strtol(const char *, char **, int)
     __asm__("strtol");
 
-long __isoc23_strtol(const char *nptr, char **endptr, int base) {
+__attribute__((visibility("hidden"))) long __isoc23_strtol(const char *nptr, char **endptr, int base) {
   return ocaml_opencode_strtol(nptr, endptr, base);
 }
 
@@ -186,7 +194,7 @@ long __isoc23_strtol(const char *nptr, char **endptr, int base) {
 extern int ocaml_opencode_vsscanf(const char *, const char *, va_list)
     __asm__("vsscanf");
 
-int __isoc23_sscanf(const char *str, const char *format, ...) {
+__attribute__((visibility("hidden"))) int __isoc23_sscanf(const char *str, const char *format, ...) {
   va_list ap;
   va_start(ap, format);
   int r = ocaml_opencode_vsscanf(str, format, ap);

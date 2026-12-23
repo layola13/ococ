@@ -57,6 +57,13 @@ jobs:
           if [ "$(uname -s)" = "Darwin" ]; then
             strip -x -S stage/opencode-fast stage/sqrequest
           else
+            # Separate debuginfo before stripping (BuildID-matched
+            # .debug files, uploaded as their own artifact) so
+            # field crashes can be symbolicated; release/build.sh
+            # already does this, the CI stage did not.
+            mkdir -p debuginfo
+            objcopy --only-keep-debug stage/opencode-fast debuginfo/opencode-fast.debug
+            objcopy --only-keep-debug stage/sqrequest debuginfo/sqrequest.debug
             strip --strip-all stage/opencode-fast stage/sqrequest
             readelf -S stage/opencode-fast | grep -q '\.symtab' && { echo "symtab remains"; exit 1; } || true
             echo "dynsym count: $(readelf --dyn-syms -W stage/opencode-fast | wc -l)"
@@ -70,8 +77,18 @@ jobs:
       - name: Real-test gate
         run: python3 bench/windows_gate.py stage/opencode-fast
       - name: Package
-        run: tar -cf - -C stage . | gzip -9 > ${{ matrix.artifact }}.tar.gz && ls -la ${{ matrix.artifact }}.tar.gz
+        run: |
+          tar -cf - -C stage . | gzip -9 > ${{ matrix.artifact }}.tar.gz
+          if command -v sha256sum >/dev/null 2>&1; then sha256sum ${{ matrix.artifact }}.tar.gz > ${{ matrix.artifact }}.tar.gz.sha256; else shasum -a 256 ${{ matrix.artifact }}.tar.gz > ${{ matrix.artifact }}.tar.gz.sha256; fi
+          ls -la ${{ matrix.artifact }}.tar.gz*
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: ${{ matrix.artifact }}.tar.gz
+          path: |
+            ${{ matrix.artifact }}.tar.gz
+            ${{ matrix.artifact }}.tar.gz.sha256
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: ${{ matrix.artifact }}-debuginfo
+          path: debuginfo/

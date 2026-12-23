@@ -40,8 +40,21 @@ let () =
         flags := "-ccopt -Wl,-dead_strip" :: !flags;
       (* OCC_TERMUX wins: its branch below already carries
          --no-export-dynamic plus --as-needed. *)
+      (* Same glibc-floor DT_NEEDED pins as bin/link_flags.ml:
+         sq_stubs.c forwards dlopen/pthread_*/forkpty through
+         dlvsym pinned at GLIBC_2.2.5, which on glibc <= 2.31
+         live in libdl/libpthread/libutil, not libc.  Without
+         these NEEDED entries sqrequest failed to load on
+         <= 2.31 hosts despite its version table claiming a
+         2.29 floor (third-party binary review, 0.1.191); the
+         main binary already carried the pins, sqrequest did
+         not. *)
       if enabled "OCC_NO_EXPORT_DYNAMIC" && not (enabled "OCC_TERMUX") then
-        flags := "-ccopt -Wl,--no-export-dynamic" :: !flags;
+        flags :=
+          "-ccopt -Wl,--no-export-dynamic -ccopt -Wl,--no-as-needed \
+           -cclib -l:libdl.so.2 -cclib -l:libpthread.so.0 \
+           -cclib -l:libutil.so.1"
+          :: !flags;
       (* Termux/bionic (OCC_TERMUX=1): same size lever as
          bin/link_flags.ml; -Wl,--no-export-dynamic alone
          (no glibc -l: pins, which do not exist on bionic). *)
