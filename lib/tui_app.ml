@@ -5852,6 +5852,12 @@ let restore_prompt_files files =
 let switch_session state (session : Session.t) =
   let before_state = state in
   let app = state.live.app in
+  (* app.tsx: the session route is a keyed Show on sessionID, so
+     navigating onto the session already shown does not remount
+     the Prompt -- no onCleanup stash, no onMount takeDraft, the
+     mounted composer (text, mode, cursor, chips, undo, history
+     position) stays exactly as typed. *)
+  let same_session = Session.id session = Session.id app.tui.Tui.session in
   let directory =
     if session.location.directory = "" then app.tui.directory
     else session.location.directory
@@ -5863,14 +5869,13 @@ let switch_session state (session : Session.t) =
       {
         app.tui with
         Tui.session;
-        input = "";
+        input = (if same_session then state.input.Tui_input.text else "");
         directory;
         (* a different session (or home's fresh draft) remounts
            the Prompt: fresh placeholder pick; switching onto the
            same session keeps the mounted composer's example *)
         placeholder_index =
-          (if Session.id session = Session.id app.tui.Tui.session then
-             app.tui.Tui.placeholder_index
+          (if same_session then app.tui.Tui.placeholder_index
            else Tui.random_placeholder_index ());
       }
     in
@@ -5937,28 +5942,30 @@ let switch_session state (session : Session.t) =
      history index, whatever mode the draft was typed in. An
      empty composer stashes nothing and drops any older entry. *)
   let tab_drafts =
-    let rest =
-      List.filter (fun (id, _) -> id <> outgoing) state.tab_drafts
-    in
-    if state.input.Tui_input.text = "" then rest
+    if same_session then state.tab_drafts
     else
-      ( outgoing,
-        {
-          state.input with
-          Tui_input.mode = Tui_input.Normal;
-          anchor = None;
-          history_index = 0;
-          draft = None;
-          undo = [];
-          redo = [];
-          autocomplete = None;
-          dismissed = None;
-          goal_col = None;
-          cursor =
-            min state.input.Tui_input.cursor
-              (String.length state.input.Tui_input.text);
-        } )
-      :: rest
+      let rest =
+        List.filter (fun (id, _) -> id <> outgoing) state.tab_drafts
+      in
+      if state.input.Tui_input.text = "" then rest
+      else
+        ( outgoing,
+          {
+            state.input with
+            Tui_input.mode = Tui_input.Normal;
+            anchor = None;
+            history_index = 0;
+            draft = None;
+            undo = [];
+            redo = [];
+            autocomplete = None;
+            dismissed = None;
+            goal_col = None;
+            cursor =
+              min state.input.Tui_input.cursor
+                (String.length state.input.Tui_input.text);
+          } )
+        :: rest
   in
   let tab_scroll =
     (outgoing, save_scroll_anchor state)
@@ -5976,9 +5983,12 @@ let switch_session state (session : Session.t) =
       | None -> None
   in
   (* takeDraft consumes the entry on restore; the history list is
-     the provider's live one, not the save-time copy *)
+     the provider's live one, not the save-time copy. A same-session
+     navigation remounts nothing, so the live composer is kept. *)
   let input, tab_drafts =
-    match List.assoc_opt (Session.id session) tab_drafts with
+    if same_session then (state.input, tab_drafts)
+    else
+      match List.assoc_opt (Session.id session) tab_drafts with
     | Some draft
       when Session.id session <> outgoing
            && draft.Tui_input.text <> "" ->
