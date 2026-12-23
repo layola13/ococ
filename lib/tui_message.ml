@@ -9519,6 +9519,7 @@ let message_lines_flat ?(color = true) ?(theme = Tui_theme.default)
     ?(expanded_groups = []) ?(markdown = Rendered)
     ?(permission_tools = [])
     ?(compaction_fold = false) ?(compaction_expanded = true)
+    ?(compaction_hovered = false)
     ?(animations = not (Gc_policy.minimal_ui ())) ?(frame = 0)
     ?(agent_colors = []) ?(session_agent = "build") ?(new_designs = true)
     ?model_name
@@ -9926,22 +9927,46 @@ let message_lines_flat ?(color = true) ?(theme = Tui_theme.default)
         if failed then theme.Tui_theme.text_feedback_error.base
         else theme.Tui_theme.text_muted
       in
+      (* CompactionMessage labelColor: a foldable divider under
+         the pointer takes text.base for its +/-, label, usage
+         and match badge; the rules and the cancelled segment
+         keep color(), and a non-foldable divider never hovers *)
+      let label_fg =
+        if foldable && compaction_hovered then theme.Tui_theme.text_base
+        else fg
+      in
       let side = max 0 ((width - Tui.text_width center) / 2) in
       let rule n = String.concat "" (List.init n (fun _ -> "─")) in
       let divider =
-        if badge = "" then
-          styled ~color fg
-            (rule side ^ center
-            ^ rule (max 0 (width - side - Tui.text_width center)))
+        if label_fg = fg then
+          (* resting paint is one run, as before *)
+          if badge = "" then
+            styled ~color fg
+              (rule side ^ center
+              ^ rule (max 0 (width - side - Tui.text_width center)))
+          else
+            let prefix =
+              " " ^ icon ^ label
+              ^ (if cancelled then " \u{00b7} cancelled" else "")
+              ^ usage ^ " \u{00b7} "
+            in
+            styled ~color fg (rule side ^ prefix)
+            ^ Tui_theme.style ~enabled:color ~fg
+                ~bg:theme.Tui_theme.find_background_match badge
+            ^ styled ~color fg
+                (" "
+                ^ rule (max 0 (width - side - Tui.text_width center)))
         else
-          let prefix =
-            " " ^ icon ^ label
-            ^ (if cancelled then " \u{00b7} cancelled" else "")
-            ^ usage ^ " \u{00b7} "
-          in
-          styled ~color fg (rule side ^ prefix)
-          ^ Tui_theme.style ~enabled:color ~fg
-              ~bg:theme.Tui_theme.find_background_match badge
+          styled ~color fg (rule side)
+          ^ styled ~color label_fg (" " ^ icon ^ label)
+          ^ styled ~color fg
+              (if cancelled then " \u{00b7} cancelled" else "")
+          ^ styled ~color label_fg usage
+          ^ (if badge = "" then ""
+             else
+               styled ~color label_fg " \u{00b7} "
+               ^ Tui_theme.style ~enabled:color ~fg:label_fg
+                   ~bg:theme.Tui_theme.find_background_match badge)
           ^ styled ~color fg
               (" "
               ^ rule (max 0 (width - side - Tui.text_width center)))
@@ -10643,9 +10668,11 @@ let group_key_of ~level kind entry =
 
 (* group-view.tsx headers are the hoverable disclosure rows:
    activity/exploration/instructions/reasoning keys, the last
-   bare at level 0 ("<message>:<part index>").  Tool, compaction,
-   turn-usage, shell-message and subagent spans share the summary
-   span list but take no group-header hover color. *)
+   bare at level 0 ("<message>:<part index>").  Tool, turn-usage,
+   shell-message and subagent spans share the summary span list
+   but take no group-header hover color; the compaction divider
+   is not a group header either, but its own label hovers (see
+   is_transcript_hover_key). *)
 let is_group_hover_key key =
   let prefixed prefix =
     String.length key > String.length prefix
@@ -10670,10 +10697,18 @@ let is_group_hover_key key =
         digits (i + 1)
     | _ -> false
 
-(* The message a group key's first entry belongs to: the chunk
-   that paints its header (a nested group's owner reaches it
-   through the grouped-neighbour digest, like the other external
-   inputs). *)
+(* Every summary-span row whose paint changes under the pointer:
+   the group headers above plus a foldable compaction divider
+   (index.tsx CompactionMessage labelColor; its span exists only
+   when foldable, so the key alone is the gate).  The app's
+   mouse-move hit test rides this predicate. *)
+let is_transcript_hover_key key =
+  is_group_hover_key key
+  || (String.length key > 11 && String.sub key 0 11 = "compaction:")
+
+(* The message a hover key's row belongs to: the chunk that
+   paints it (a nested group's owner reaches it through the
+   grouped-neighbour digest, like the other external inputs). *)
 let hover_owner_message key =
   let strip_prefix prefix =
     if
@@ -10687,7 +10722,10 @@ let hover_owner_message key =
   in
   match strip_prefix "instructions:" with
   | Some message_id -> Some message_id
-  | None ->
+  | None -> (
+      match strip_prefix "compaction:" with
+      | Some message_id -> Some message_id
+      | None ->
       let rest =
         match strip_prefix "activity:" with
         | Some _ as rest -> rest
@@ -10702,7 +10740,7 @@ let hover_owner_message key =
       Option.bind rest (fun rest ->
           match String.rindex_opt rest ':' with
           | Some i when i > 0 -> Some (String.sub rest 0 i)
-          | _ -> None)
+          | _ -> None))
 
 (* Tail-recursive: recursion depth must not scale with history
    length. The previous non-tail form overflowed the stack on
@@ -10959,6 +10997,9 @@ let render_entry ctx entry =
           ~compaction_fold:ctx.rc_compaction_fold
           ~compaction_expanded:
             (compaction_expanded ctx entry.te_message)
+          ~compaction_hovered:
+            (ctx.rc_hovered_key
+             = Some (compaction_key (Message.id entry.te_message)))
           ~animations:ctx.rc_animations ~frame:ctx.rc_frame
           ~agent_colors:ctx.rc_agent_colors ~session_agent:ctx.rc_session_agent ~new_designs:ctx.rc_new_designs ?model_name:ctx.rc_model_name
           ?duration:ctx.rc_duration ?diff_view:ctx.rc_diff_view
@@ -12854,8 +12895,8 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
             "|spin:" ^ string_of_int ctx.rc_frame
         | _ -> ""
     in
-    (* The hovered group header's color is an external input of
-       the chunk painting it: without it the cached chunk kept
+    (* The hovered row's color is an external input of the
+       chunk painting it: without it the cached chunk kept
        the resting color under the pointer (and kept the hover
        color after the pointer left).  Only that chunk carries
        it, so a pointer move never re-renders the history. *)

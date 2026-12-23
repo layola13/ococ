@@ -282,7 +282,7 @@ type state = {
   latest_hovered : bool; (* session-jump-to-latest hover *)
   stuck_hovered : bool; (* sticky group header hover *)
   transcript_hovered : string option;
-  (* group-view.tsx header hover: disclosure key under pointer *)
+  (* transcript row hover: disclosure/compaction key under pointer *)
   queued_hovered : bool; (* QueuedPromptDock hover *)
   (* routes/session scrollbox: None = sticky bottom, Some n =
      n lines from the transcript top (independent scroll state) *)
@@ -24733,10 +24733,12 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
         && x < layout.tabs_width + layout.content_width
         && stuck_header_of state <> None
       in
-      (* group-view.tsx onMouseOver/onMouseOut: the disclosure
-         header row under the pointer takes the hover color;
-         leaving the row (or the transcript) clears it.  The
-         sticky copy on the first line is stuck_hovered's. *)
+      (* group-view.tsx / CompactionMessage onMouseOver/
+         onMouseOut: the disclosure header (or foldable
+         compaction divider) row under the pointer takes the
+         hover color; leaving the row (or the transcript)
+         clears it.  The sticky copy on the first line is
+         stuck_hovered's. *)
       let transcript_hovered =
         if kind <> `Drag || state.mouse_press <> None then
           state.transcript_hovered
@@ -24759,7 +24761,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
             group_summary_spans_of state
             |> List.find_opt (fun (span : Tui_message.summary_span) ->
                    span.span_offset = history_row
-                   && Tui_message.is_group_hover_key span.span_key)
+                   && Tui_message.is_transcript_hover_key span.span_key)
             |> Option.map (fun (span : Tui_message.summary_span) ->
                    span.span_key)
       in
