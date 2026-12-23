@@ -259,13 +259,32 @@ type account = {
   active : bool;
 }
 
-(* Each member has its own active account: the first credential
-   connection of each member. *)
+(* dialogs/integration active_accounts: each member has its own
+   active account, the first credential connection of each member
+   (env connections do not count), in member order, duplicates
+   kept -- two members whose first credential shares an id list
+   it twice. The manage dialog's built state is this list, and a
+   catalog change reopens it only when the list itself changes. *)
+let active_accounts members =
+  List.filter_map
+    (fun member ->
+      match credential_connections member with
+      | Auth_models.Credential_connection { id; _ } :: _ -> Some id
+      | _ -> None)
+    members
+
+(* dialogs/integration options/choose: a row is current, and
+   choosing it does nothing, when its credential id is in
+   active_accounts -- membership by id, not first-row position,
+   so a second row carrying the active id (a duplicate within a
+   member, or another member's later row) is marked and inert
+   too. A status still wins over the active check in choose. *)
 let accounts members =
+  let active = active_accounts members in
   List.concat_map
     (fun member ->
       credential_connections member
-      |> List.mapi (fun index connection ->
+      |> List.map (fun connection ->
              match connection with
              | Auth_models.Credential_connection
                  { id; label; status; identity; _ } ->
@@ -275,7 +294,7 @@ let accounts members =
                    label;
                    identity;
                    status;
-                   active = index = 0;
+                   active = List.mem id active;
                  }
              | Auth_models.Env_connection _ -> assert false))
     members
@@ -536,7 +555,9 @@ let accounts_dialog ?theme ?color_enabled ~new_designs ?deleting
     Tui_dialog.create ?theme ?color_enabled ~new_designs
       ~kind:Tui_dialog.Commands ~title:integration.name
       ~title_placeholder:"Search" ~focus_current:false
-      ~preserve_selection:true options
+      ~preserve_selection:true
+      ~connect_active_accounts:(active_accounts members)
+      options
   in
   let dialog = { dialog with Tui_dialog.filter } in
   let visible = Tui_dialog.visible_options dialog in

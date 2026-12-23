@@ -8217,19 +8217,14 @@ let refresh_model_connect_dialog state =
               | Some item -> item.Tui_dialog.value
               | None -> "add"
             in
-            let active_old =
-              dialog.Tui_dialog.options
-              |> List.filter_map (fun (item : Tui_dialog.item) ->
-                     if item.current then Some item.value else None)
-              |> List.sort String.compare
-            in
-            let active_new =
-              Connect.accounts members
-              |> List.filter_map (fun (account : Connect.account) ->
-                     if account.active then Some account.credential_id
-                     else None)
-              |> List.sort String.compare
-            in
+            (* dialogs/integration build_manage: the comparison is
+               the built active_accounts list itself (member order,
+               duplicates kept), not the rows marked current -- a
+               duplicate row carrying the active id appearing or
+               leaving refreshes in place, while one of two members
+               sharing a first credential id dropping it reopens *)
+            let active_old = dialog.Tui_dialog.connect_active_accounts in
+            let active_new = Connect.active_accounts members in
             let dialog =
               if active_old = active_new then
                 {
