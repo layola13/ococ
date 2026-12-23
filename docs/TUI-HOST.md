@@ -1259,3 +1259,644 @@ exists-among-many behavior. Oracle 4874 double-run identical,
 dump-sa 335835, native segmented base + pxcache + fuzzydbg +
 evmp + loccmd 4874/4874 0 diff rc0 (whole-harness heap arena
 still exhausts, disclosed), pty fuzzydbg self-test rc0.
+
+Formatter + fs_search assembly landed (TUI50):
+lib/formatter.ml and lib/fs_search.ml deterministic
+semantics. Formatter is the builtins table/order/extensions/
+environment, enabled probes over injected which/npm/find_up
+file contents/command outputs (npm-dependency, biome,
+clang/ocamlformat config gates, ruff config/dependency
+match, air/uv command probes, pint composer gate),
+configured overrides (disabled, extensions, environment
+merge, command), editor set/remove with transform reload,
+first-match file with log lines and fallthrough on exit/
+spawn/signal, extension/replace_first/dirname/find_up,
+npm pick/cache key/generation choice and environment
+merge. Fs_search is truthy/fff_enabled gates,
+directories_of, trim, fff_score optimal-alignment DP with
+LCS typo tolerance, and find in both layers (fff empty
+root entry and depth/length/alpha sort, score sort, and
+the ripgrep layer over the existing Fuzzy go kind 0),
+with the 10s index cache and walk fallback. Validation
+is native per user order (relay 85384): oracle double-run
++ dump-sa + build-asm (SA_NO_INLINE=1) + as/ld run 0
+diff; run-file/JS full compare disabled. The whole-harness
+native run exhausts the static 256 MiB heap arena, so the
+runner executes base + pxcache + fuzzydbg + evmp + loccmd
++ fmtfs segments (TH_SEGMENT) and concatenates in oracle
+order. Pty --script fmtfs preset added. Mini Kit
+untouched; AJ2 not executed; nothing added to 25027.
+
+OAuth page + provider packages + pty wire assembly landed
+(TUI51): lib/oauth_page.ml, lib/provider_packages.ml,
+lib/pty_protocol.ml, lib/pty_info.ml and lib/tool_wire.ml
+deterministic semantics. Oauth_page is escape_html, the
+light/dark vars, styles, wordmark and icons (mechanically
+extracted), render_card (detail whitespace trim, headline/
+footnote/detail escaped, message and status raw),
+render_document, success/error/cancelled, script_string
+(Json string escape plus < to \u003c) and bootstrap/
+bootstrap_script. Provider_packages is the 130-row table,
+aliases and keyless allowlist (mechanically extracted),
+auth_of_string, get (alias first), package_name (old scope
+remap), loadable, mem_all, all, uses_api_key_auth (openai/
+azure subpaths plus allowlist, api-key/auth-token gate) and
+oauth_token_key; load thunks are not modeled, as in the
+original. Pty_protocol is meta_frame, 64KiB chunks, strict
+valid_utf8 (overlong/surrogate/range rules) and
+decode_input. Pty_info decode runs over a spec-encoded Json
+value with Json.find first-match and the as_int
+float-integer rule; pid 0 accepted. Tool_wire overrides are
+mechanically extracted (schema stored as compact JSON wire
+text, descriptions verbatim, websearch year injected rather
+than read from the wall clock; oracle pins 2026 via a Unix
+stub). Validation is native per user order (relay 85384):
+oracle double-run + dump-sa + build-asm (SA_NO_INLINE=1) +
+as/ld run 0 diff; run-file/JS full compare disabled. The
+whole-harness native run exhausts the static 256 MiB heap
+arena, so the runner executes base + pxcache + fuzzydbg +
+evmp + loccmd + fmtfs + oauthpkg segments (TH_SEGMENT) and
+concatenates in oracle order. Pty --script oauthpkg preset
+added. Mini Kit untouched; AJ2 not executed; nothing added
+to 25027.
+
+Live overlay + config watch + session execution + codemode
+fetch + deps assembly landed (TUI52): lib/live_overlay.ml,
+lib/config_watch.ml, lib/session_execution.ml,
+lib/codemode_fetch.ml and lib/deps.ml deterministic
+semantics. Live_overlay is the Live_text set/append/clear/
+overlay state table (last text part replaced, user/other-id
+unchanged) and Live_tool_metadata set/clear (per-call and
+whole-message, last call removal drops the message), merge
+(later keys win, first-seen order) and overlay (running
+tools only); Message is spec-encoded (assistant parts
+text/reasoning/tool with metadata kind-tagged values).
+Config_watch is ignored_directories, ignore_globs,
+contains, plan (directory targets with ignore globs,
+parent-entry targets with sorted names, uncovered-file and
+identical-target dedup rules) and inputs (roots plus
+opencode.json/.jsonc names, direct/claude/agents/explicit,
+references plus real_path, case-insensitive normalized
+keys); Config_discovery sources are spec-encoded and
+normalize cwd is injected as /cwd. Session_execution is
+the drain/interrupted/hooks state machine (begin/finish,
+interrupt, claim Owned/Adopted/Reentry/Busy, owner, active,
+deleted/settle hooks with per-hook failure isolation);
+mutex/condition/thread are injected as lock/unlock/
+broadcast/wait counters plus a wait-step queue (finish
+actions, empty queue renders blocked instead of hanging),
+and active is rendered sorted (Hashtbl order is not
+deterministic). Codemode_fetch is the timeout/redirect
+constants, is_record, idempotent (GET/HEAD only, non-string
+method never a read), display (JS String() shapes),
+strip_fragment, scheme_of, has_credentials,
+validate_initial/validate_redirect, is_redirect_status,
+redirected_method, origin_of, encode_uri_component,
+contains_sub and opencode_headers (lowercase, later wins,
+directory injection unless present or carried in path);
+Json values are spec-encoded. Deps is the required/
+optional tables, env_override, find_tool/present/missing
+(which injected: PATH plus bin search over an executable
+set, ffmpeg override authoritative, rg override fallthrough
+plus downloaded-rg entries injected), detect_manager,
+package_name, install_hint/install_argv (sudo rules),
+check, first_run_message/first_run (marker injected),
+missing_all/missing_list_message, yes_answer and gate
+(interactive/answer/run-command injected, writes and marker
+rendered); run_install spawn is not modeled beyond the
+empty-argv case. Validation is native per user order
+(relay 85384): oracle double-run + dump-sa + build-asm
+(SA_NO_INLINE=1) + as/ld run 0 diff; run-file/JS full
+compare disabled. The whole-harness native run exhausts
+the static 256 MiB heap arena, so the runner executes
+base + pxcache + fuzzydbg + evmp + loccmd + fmtfs +
+oauthpkg + livecfg segments (TH_SEGMENT) and concatenates
+in oracle order. Pty --script livecfg preset added. Mini
+Kit untouched; AJ2 not executed; nothing added to 25027.
+
+Provider options + npm config + tool updates + provider env
++ instruction builtins assembly landed (TUI53):
+lib/provider_options_v1.ml, lib/npm_config.ml,
+lib/tool_updates.ml, lib/provider_env.ml and
+lib/instruction_builtins.ml deterministic semantics.
+Provider_options_v1 is is_record, provider (settings keep
+order without headers/body, header overlay keeps string
+values only, body overlay object only, first headers/body
+win), model identity, compatible_keys and compatible_model
+(known keys stay settings, the rest form the body, absent
+when empty); Json values are spec-encoded. Npm_config is
+camel (hyphen uppercases next char), parse_value
+(true/false/null/string after trim), load over an injected
+.npmrc content (comments and blank lines skipped, bare keys
+true, key[] lists append, scoped colon keys verbatim, later
+set wins and moves to last-set order) and registry (default
+npmjs, one trailing slash stripped); the oracle reads a real
+/tmp/pc53-npm/.npmrc. Tool_updates is define, namespace,
+entry_name, fold_tools (removals first, additions replace
+same-named in place or append, later additions win),
+flatten_tools (namespace path joined by underscore, later
+duplicates win keeping first position), tool_names and
+withdrawn_tools; entries are spec-encoded token trees.
+Provider_env is the field constants, the known_env_names
+table, env_names (configured list replaces built-in),
+credential_env_names (known list overrides catalog),
+lookup/present_names over injected getenv (empty value is
+unset) and configured_model via Model_ref.parse mirrored
+(provider/model#variant validation). Instruction_builtins
+is box, prefer_temporary, local_box, environment (no cwd
+or same directory is local, paired machine leaves out
+workspace/platform, other directory keeps platform),
+weekdays/months, date_string with Unix localtime injected
+as UTC civil time, load entries (core/date and
+core/environment with initial/changed forms),
+render_initial and render_update (only changed entries).
+Validation is native only: oracle double-run + dump-sa +
+build-asm (SA_NO_INLINE=1) + as/ld run 0 diff; run-file
+disabled. The whole-harness native run exhausts the static
+256 MiB heap arena, so the runner executes base + pxcache
++ fuzzydbg + evmp + loccmd + fmtfs + oauthpkg + livecfg +
+provcfg segments (TH_SEGMENT) and concatenates in oracle
+order. Pty --script provcfg preset added. Mini Kit
+untouched; AJ2 not executed; nothing added to 25027.
+
+Config wire + server auth + state group + model preference
++ push crypto assembly landed (TUI54): lib/config_wire.ml,
+lib/server_auth.ml, lib/state_group.ml,
+lib/model_preference.ml and lib/push_crypto.ml
+deterministic semantics. Config_wire is observer_entries
+(Document/Integration/Wellknown collapse to Document,
+Directory kept) and create/reload wiring over injected
+entries with recording domain stubs: shell/websearch/
+tool-output/snapshot creation, observer subscribe and
+re-read, apply order shell/websearch/tool-output/snapshot/
+image/compaction/watcher/worktree, cleanup sweep, reload
+reapply plus subscriber refresh; watcher/worktree callback
+values are stub-derived. Server_auth is the cookie/ticket
+constants and labels, password_of/required, base64url
+encode, HMAC-SHA256 sign with label, constant-time
+ct_equal, equal_secret, verify_signature shape, issue/
+verify session and file ticket with now_ms injected
+(ticket expiry strict), and authorized (password or
+session token). State_group is the domain/group/batch
+state machine over an injected script: transforms replay
+in order, grouped failure detaches every member, reports
+once with the domain name, optional refresh notifies each
+affected domain once, disabled groups ignore later
+registrations, notify failure after successful replay
+propagates without disabling, dispose/reload/reload_grouped,
+and batch coalescing notify_batched until the outermost
+exit (pending survives a flush failure already cleared).
+Model_preference is key, normalize_variant (default maps
+to none), decode (non-empty provider/model and variant
+entries only), encode pretty JSON, file_path, load/save
+with fs injected in SLA and real /tmp files in the oracle
+(mkdir/tmp/rename plan), resolve/save_variant (stored
+default, replace moves to front), recent_models (dedup,
+cap 10), add_recent, favorite_models, set/toggle_favorite.
+Push_crypto is context, p256_spki, HKDF-SHA256, agree
+validation (base64 canonicality, 65-byte 0x04 point;
+openssl EC not modeled, so a valid point still yields
+none), and seal/open_sealed AES-256-GCM with nonce
+injected (dash is a deterministic random pattern) and
+context:id associated data. Validation is native only:
+oracle double-run + dump-sa + build-asm (SA_NO_INLINE=1)
++ as/ld run 0 diff; run-file disabled. The whole-harness
+native run exhausts the static 256 MiB heap arena, so the
+runner executes base + pxcache + fuzzydbg + evmp + loccmd
++ fmtfs + oauthpkg + livecfg + provcfg + cfgauth segments
+(TH_SEGMENT) and concatenates in oracle order. Pty
+--script cfgauth preset added. Mini Kit untouched; AJ2
+not executed; nothing added to 25027.
+
+Config discovery + flag service + drive manifest +
+websocket + ai job outcomes assembly landed (TUI55):
+lib/config_discovery.ml, lib/flag_service.ml,
+lib/drive_manifest.ml, lib/websocket.ml and
+lib/ai_job_outcomes.ml deterministic semantics.
+Config_discovery is names, join, normalize (cwd injected),
+parent, directories_up, dedup, global_files and discover
+(system/global/explicit/direct/project/claude/agents with
+global/project/claude enable switches and candidate
+visibility filtering); exists/is_dir are injected as path
+sets in SLA and real over a /tmp tree in the oracle, while
+resolve is normalize only (realpath symlink
+canonicalization not modeled, the oracle Unix stub raises;
+the /etc/opencode system-directory existence is baked from
+the generation host). Flag_service is resolve (the
+Server_seed resolve_flags mirror: registry/opt-in/
+local-only tables mechanically extracted, OPENCODE_FLAGS
+getenv injected with trim/last-wins/all handling, entries
+experimental JSON with last-experimental and all_flags
+folding, local-only channel gate), the make/refresh/
+current/all/enabled state machine (changed keys only,
+subscriber order, subscribe-then-refresh gap close),
+start_session_search (start latch injected),
+gated_tools (registered/direct with full Code Mode
+hiding), gated_snapshot_changed and the registry rebuild
+counter. Drive_manifest is defaults, valid_name,
+valid_endpoint (loopback ws with canonical explicit
+port), decode (endpoints/viewport PositiveInt/timeline
+absolute path, Json parse error messages mirrored) and
+resolve (OPENCODE_DRIVE/DRIVE_REGISTRY_DIR/
+XDG_STATE_HOME/HOME getenv injected, manifest file
+missing/dir/content injected in SLA and real /tmp in the
+oracle). Websocket is guid, base64_encode, hex_to_bytes,
+accept_key (SHA-1), handshake_response, the opcode codec,
+encode_frame with 7/16/64-bit lengths, text/binary/pong/
+close frames, close_code and the incremental masked-frame
+parser (split header/mask/payload, unmasked and
+too-large protocol errors, pending retained). Ai job
+outcomes is state_of/failure_of/status (unknown raw
+Invalid_output with %S quoting, unknown mapped state),
+result_failure, unfinished_message, field/field_string
+over real JSON text, and the xAI/MiniMax (tables
+mechanically extracted), queued-image and AssemblyAI
+status classifiers with error-code extraction. Validation
+is native only: oracle double-run + dump-sa + build-asm
+(SA_NO_INLINE=1) + as/ld run 0 diff; run-file disabled.
+The whole-harness native run exhausts the static 256 MiB
+heap arena, so the runner executes base + pxcache +
+fuzzydbg + evmp + loccmd + fmtfs + oauthpkg + livecfg +
+provcfg + cfgauth + discws segments (TH_SEGMENT) and
+concatenates in oracle order. Pty --script discws preset
+added. Mini Kit untouched; AJ2 not executed; nothing
+added to 25027.
+
+Reference + repository cache + session blob + shell result
++ media limit wire assembly landed (TUI56):
+lib/reference.ml, lib/repository_cache.ml,
+lib/session_blob.ml, lib/shell_result.ml and
+lib/media_limit_wire.ml deterministic semantics.
+Reference is updated_event, description/hidden, list_of
+(Git sources under the repository cache via the Repository
+parse/is_remote/validate_branch/cache_path mirror, invalid
+or local-file Git sources and invalid branches dropped),
+source/infos JSON and the service state machine
+(State.changes projection dedup, transform replay with
+editor add replace-in-place/remove/probe, ensure with
+daily refresh and failure swallowed, publish, hourly
+polling schedule/fire/cancel, reload, scoped unregister;
+ensure/publish/schedule injected recording). Repository
+cache is error_message, day_ms, lock identity,
+checkout_origin and ensure (invalid branch, clone on
+missing/mismatched checkout with branch argv, daily/
+forced/never refresh against the KV attemptedAt record
+-- legacy refreshedAt is not honored by the code, only
+attemptedAt -- attempt recorded before fetch, fetch/reset
+failures; git injected via a PATH stub logging argv with
+scripted code/stdout/stderr, fs real /tmp, kv/clock
+injected; per-path lock concurrency not modeled; real
+Unix/Mutex are shadowed by earlier segment stubs and
+unix.cma is not linked, so the oracle uses a Unix56 shim
+over Sys.command/channels -- pipes are temp files,
+process spawn is a shell command with PATH from the
+injected Rc_env, fsync is flush -- and a Mutex56
+identity shim; Repository env reads go through Rc_env).
+Session blob is kept_inline, is_hash, ref/hash codecs,
+hash_of_bytes (SHA-256), stage/stage_all (real /tmp fs,
+existing file re-chmodded read-only, .part race not
+modeled), split/externalize/refs_of over the message spec
+(user file externalization except text/plain and
+application/x-directory, tool data: files in completed/
+error states, pending dedup first-wins, refs dedup).
+Shell result is no_output, missing, unavailable, output,
+interrupted (running/stopped, truncated, empty and
+full-output notices), the Linux signal table, exit_code,
+notice (killed, timeout with %g seconds, exit), metadata,
+utf16_length, background metadata/render, notification
+and user_notification. Media limit wire is route,
+attachment_part/tool_content, of_history conversion for
+every message kind, is_removed_note/removed_notes,
+append_notes (user files cleared, synthetic/assistant
+appended, others untouched), bound/measure history
+(default image and audio/video budgets, remote media
+kept under byte-only cuts, system messages unreplaced
+but counted) and the learned-caps service script
+(record_failure media-limit explicit/halved/reuse with
+route sharing vs per-turn scoping, payload-too-large
+byte tightening, clear_session on compaction; the
+Media_limit parse_media_count_limit matcher is mirrored
+as a spec-driven backtracking engine). Validation is
+native only: oracle double-run + dump-sa + build-asm
+(SA_NO_INLINE=1) + as/ld run 0 diff; run-file disabled.
+The whole-harness native run exhausts the static 256 MiB
+heap arena, so the runner executes base + pxcache +
+fuzzydbg + evmp + loccmd + fmtfs + oauthpkg + livecfg +
+provcfg + cfgauth + discws + refcache segments
+(TH_SEGMENT) and concatenates in oracle order. Pty
+--script refcache preset added. Mini Kit untouched; AJ2
+not executed; nothing added to 25027.
+
+X25519 + usage limits + image resize + snapshot + turn
+assembly landed (TUI57): lib/x25519.ml,
+lib/usage_limits.ml, lib/image_resize.ml,
+lib/snapshot.ml and lib/turn.ml deterministic semantics.
+X25519 is the pure RFC 7748 ladder (base-2^16 field
+mod 2^255-19, clamp, top-bit mask, length errors).
+Usage limits is unavailable, origin_of, budget/meter
+JSON decode (finite fields, literal scope/per/coverage,
+ISO-8601 resetsAt) and the get service script
+(credential/http/refresh/clock injected; budgets and Go
+403 mean nothing to show, other failures Unavailable,
+announce refresh latch once a minute per workspace;
+Connect console_server/headers slice, Identity
+parse_iso8601_ms slice, Json real). Image resize is
+limits/configure/limits_of_config, error_message,
+base64 encode/decode, header dimensions
+(PNG/JPEG/GIF/WebP/BMP), transparency sampling, the
+0.75 size ladder and normalize/normalize_bytes decision
+logic with the ffmpeg engine boundary injected as a
+scripted queue recording argv and input (passthrough,
+fits-but-big JPEG shrink, transparent keep, encoder
+order by transparency/small size, no-dimensions
+decodable path; real ffmpeg pixel output not modeled).
+Snapshot is create/reload/transform/enabled,
+contains/too_broad, git_directory (MD5), setup_store
+(config include append, alternates, seeded index),
+ignored_paths, capture (tracked/untracked/ignored/
+oversized/embedded filtering, update-index, write-tree,
+index rename), files, empty_patch/chunks/file_of_chunk,
+diff (name-status/numstat/patch budget, ignored
+filter) and restore (escape check, tree grouping,
+ls-tree/checkout, absent removal) with git injected as
+a scripted queue recording argv/stdin/env/cwd, fs real
+/tmp in the oracle via Unix57/Sys57 shims (real Unix is
+shadowed and unix.cma unlinked; HOME/clock/pid and
+virtual mtimes injected), SLA over an fs spec state.
+Turn is finish_reason codecs, reported_billing,
+raw/with_raw, event decode for every StreamEvent kind,
+usage/finish decode, the ResponseFold state machine
+(text/reasoning slots, tool streaming/running/completed/
+error/progress, invalid tool input, step reset,
+tokens_of_usage, complete/partial_text; now_ms scripted
+counter) and of_sse over the Stream Json/SSE framing
+slices. Validation is native only: oracle double-run +
+dump-sa + build-asm (SA_NO_INLINE=1) + as/ld run 0 diff;
+run-file disabled. The whole-harness native run
+exhausts the static 256 MiB heap arena, so the runner
+executes base + pxcache + fuzzydbg + evmp + loccmd +
+fmtfs + oauthpkg + livecfg + provcfg + cfgauth +
+discws + refcache + ximgturn..ximgturnp
+subsegments (TH_SEGMENT, heap arena) and
+concatenates in oracle order. Pty --script ximgturn
+preset added. Mini Kit untouched; AJ2 not executed;
+nothing added to 25027.
+
+Tool stream + LLM request + runner multistep + media
+outcomes + drive ui assembly landed (TUI58):
+lib/ai_tool_stream.ml, lib/ai_llm_request.ml,
+lib/runner_multistep.ml, lib/ai_media_outcomes.ml and
+lib/drive_ui.ml deterministic semantics. Tool stream is
+start/append_or_start/append_existing/finish/finish_all
+over insertion-ordered state with partial-JSON input
+(Ai_core repair + fallback parser mirror) and
+event_to_json; a malformed local call becomes
+tool-input-error, a provider-executed one fails. LLM
+request is tool_entry codecs (recursive namespaces),
+generation_option_fields, tool_choice modes,
+tool-result value/part typing, text/user/assistant/
+system/tool messages and make_request normalization
+(prompt after supplied messages, system string to one
+text part, model options/compatibility kept separate).
+Runner multistep is surface names, permission modes
+(noninteractive auto/reject-with-feedback, autoaccept
+non-required once, interactive callback), stats
+counting, the compaction trigger before a drain
+(plan/summarize injected scripted; skipped and
+split-none report skipped, summarize failure settles
+failed), prompt/drain/run exit-code/TUI steer-queue/ACP
+stopReason mapping (Permission auto/noninteractive and
+Acp stop_reason slices; Session_runner, Session_store,
+Session, Message and Compaction dependency-injected
+scripted recording admit/drain/estimate/plan calls).
+Media outcomes is google_media_outcome
+(Incomplete/ContentFilter/Provider with partial text),
+collect media/image/transcription incomplete-stream
+failures, compaction checkpoint replay, tool_result
+item, chunk_bytes and SSE payload/event collection
+(chunk-size invariant, Stream SSE framing mirror).
+Drive ui is capabilities, simulation handshake
+(role/version/capability checks), handle/dispatch
+JSON-RPC (harness capture/state/snapshot/matches/
+execute injected scripted), parse_endpoint,
+header_value, the serve_client websocket frame loop
+(handshake response, ping pong, close, fragmented
+messages, unmasked protocol error close 1002; socket
+read/write and thread injected scripted, real Unix
+shadowed and unix.cma unlinked) and start/url/stop.
+Json is the real module in the oracle. Validation is
+native only: oracle double-run + dump-sa + build-asm
+(SA_NO_INLINE=1) + as/ld run 0 diff; run-file disabled.
+The whole-harness native run exhausts the static
+256 MiB heap arena, so the runner executes base +
+pxcache + fuzzydbg + evmp + loccmd + fmtfs + oauthpkg +
+livecfg + provcfg + cfgauth + discws + refcache +
+ximgturn..ximgturnp + toolreq segments (TH_SEGMENT,
+heap arena) and concatenates in oracle order. Pty
+--script toolreq preset added. Mini Kit untouched; AJ2
+not executed; nothing added to 25027.
+
+Drive loop wiring landed (TUI59): segment driveloop,
+tui_bin + tui_host orchestration only, no lib module
+re-ported (mainline f8d58441 recon: 275 crates, lib 270,
+lib-without-crate empty; xiaomao 87022). th_dl_script
+composes ThLoop/ThSession/ThResize/ThDecoder over injected
+event sequences (face kind/cols/rows, th_loop_wait rc
+classes 0 timeout / 1 data / 2 eintr / 3 error / 4 eof /
+10-11 resize take / 20+sig, decoder action names, resize
+sizes, line text, poll/done, editor suspend/resume,
+error; each injection disclosed, oracle mirrors the same
+state machines). Coverage: wait loop to exit/eof/signal
+(130/143), per-round decoder drain with queue leftovers,
+resize coalesce take, session enter/exit mask exactly
+once, editor suspend/resume masks, submit poll/drive-done,
+line-mode submit/clear/new/empty/EOF loop. tui_bin main
+now runs real th_loop_wait rounds until phase 4 instead
+of a single wait, draining decoder events through
+th_dl_event_action (plain CR/LF submit, ETX interrupt,
+EOT exit, other continue; payload dispatch stays with
+assigned faces), submit settles synchronously with one
+poll until payload wiring lands. argv extern still
+missing in sa_std: main injects argc=1/argv0="opencode",
+not real argv and not a complete TUI. Validation is
+native only: oracle double-run + dump-sa + build-asm
+(SA_NO_INLINE=1) + as/ld run 0 diff; run-file disabled.
+The whole-harness native run exhausts the static 256 MiB
+heap arena, so the runner executes base + pxcache +
+fuzzydbg + evmp + loccmd + fmtfs + oauthpkg + livecfg +
+provcfg + cfgauth + discws + refcache + ximgturn..ximgturnp
++ toolreq + driveloop segments (TH_SEGMENT, heap arena)
+and concatenates in oracle order. Pty --script driveloop
+preset added. Mini Kit untouched; AJ2 not executed;
+nothing added to 25027.
+
+Keyedit wiring landed (TUI60): segment keyedit, tui_bin +
+tui_host orchestration only, no lib module re-ported
+(mainline cat-sla-overwrite f8d58441 recon: 275 crates,
+lib 270, lib-without-crate empty; xiaomao 87080, proposal
+87077). Delta: tui_bin main had no edit buffer and dropped
+every decoder event except plain CR/LF/ETX/EOT;
+th_edit_step/th_paste_event had zero callers in bin/host
+orchestration. th_ke_event routes decoder events into
+ThEdit/ThPaste/ThLoop/ThSession: plain per-codepoint
+insert (shell ! mode, UTF-8), CR/LF Enter submit with
+buffer text+mode (empty continue, exit/quit/:q exit),
+ETX Ctrl_c clear/exit-shell (empty buffer loop interrupt),
+EOT exit, ESC Escape, DEL/BS Backspace, TAB continue,
+ctrl letters a/e/b/f/k/u/w/g/z/l classes; key:kind:code:mods
+mapping (ascii/uchar Char with UTF-8 encode, enter/shift
+newline, backspace/delete word variants, arrows
+select/word, home/end line/buffer select, release drop,
+up/down/page/function/tab history-continue); paste:start/
+end with pasted plain runs via Paste step (CR/LF fold to
+newline inserts, never submits); mouse/hover/caps/dcs
+continue with focus-in repaint flag; Editor key and
+ctrl-z suspend+resume session masks sequential mask1/mask2
+(spawn injected synchronous, resume text injected in
+script; bin execs masks via th_fx_exec in order, buffer
+unchanged until editor spawn face lands). Submit settles
+synchronously poll once + drive done until payload wiring
+lands. Oracle mirrors the same edit/paste/loop/session
+state machines over injected decoder event sequences,
+each injection disclosed. argv extern still missing in
+sa_std: main injects argc=1/argv0="opencode", not real
+argv and not a complete TUI. Validation is native only:
+oracle double-run + dump-sa + build-asm (SA_NO_INLINE=1)
++ as/ld run 0 diff; run-file disabled. The whole-harness
+native run exhausts the static 256 MiB heap arena, so the
+runner executes base + pxcache + fuzzydbg + evmp + loccmd
++ fmtfs + oauthpkg + livecfg + provcfg + cfgauth + discws
++ refcache + ximgturn..ximgturnp + toolreq + driveloop +
+keyedit segments (TH_SEGMENT, heap arena) and concatenates
+in oracle order. Pty --script keyedit preset added. Mini
+Kit untouched; AJ2 not executed; nothing added to 25027.
+
+Histwire wiring landed (TUI61): segment histwire, tui_bin +
+tui_host orchestration only, no lib module re-ported
+(mainline cat-sla-overwrite f8d58441 recon: 275 crates,
+lib 270, lib-without-crate empty; xiaomao 87158, proposal
+87152). Delta: th_hist_append/move and th_ac_refresh/move/
+select/complete/hide had zero callers in bin/host
+orchestration; TUI60 up/down was history-continue, tab was
+tab-continue, submit did not enter history. th_hw_event
+wraps th_ke_event holding ThHist/ThAc/ThMentions: submit
+appends text+mode to history (cap 50, duplicate-last
+refused), up/down recall through th_hist_prev/next_gate
+(cursor 0/end recall with buffer+mode+cursor applied,
+first/last-row jump0/jump-end, otherwise visual_up/
+visual_down continue with cursor unchanged), input and
+tab refresh autocomplete, ac visible up/down/tab/enter/
+esc route to th_ac_move/complete/select/hide (esc hide
+keeps token text, dismissed set; ac run:<id> routes loop
+command action, dispatch assigned). Plain payloads step
+per codepoint/control unit so tab/CR/ESC intercept at the
+unit where ac state applies; pasted payloads delegate
+whole and refresh on paste:end; recall hides ac without
+refresh; submit hides ac and clears mentions. Injected,
+each disclosed: decoder event bytes/classes, option lists
+(skills/refs/agents/files/commands fixture stand-in in
+th_hw_new until their faces wire real lists), fuzzy ranked
+indices (script rank| op; bin default empty, so empty
+query lists all and typed-query options stay empty until
+the fuzzy face), first/last visual-row facts (script
+rows| op; bin default true/true single-row, visual-row
+movement assigned), editor spawn/resume text, submit
+poll/done settle. Oracle mirrors the same hist/ac/edit/
+loop/session state machines. argv extern still missing in
+sa_std: main injects argc=1/argv0="opencode", not real
+argv and not a complete TUI. Validation is native only:
+oracle double-run + dump-sa + build-asm (SA_NO_INLINE=1)
++ as/ld run 0 diff; run-file disabled. The whole-harness
+native run exhausts the static 256 MiB heap arena, so the
+runner executes base + pxcache + fuzzydbg + evmp + loccmd
++ fmtfs + oauthpkg + livecfg + provcfg + cfgauth + discws
++ refcache + ximgturn..ximgturnp + toolreq + driveloop +
+keyedit + histwire segments (TH_SEGMENT, heap arena) and
+concatenates in oracle order. Pty --script histwire preset
+added. Mini Kit untouched; AJ2 not executed; nothing
+added to 25027.
+
+Fuzzywire wiring landed (TUI62): segment fuzzywire,
+tui_bin + tui_host orchestration only, no lib module
+re-ported (mainline cat-sla-overwrite f8d58441 recon: 275
+crates, lib 270, lib-without-crate empty; xiaomao 87315,
+proposal 87312). Delta: th_fz_* fuzzy primitives had zero
+callers in bin/host orchestration and TUI61 ranked tables
+were injected/empty in bin, so typed-query autocomplete
+options were always empty and empty-query @ missed files.
+th_hw_refresh now computes ranked_nonfile/ranked_files/
+ranked_cmds first when h.fuzzy != 0 (bin sets hw.fuzzy=1;
+histwire script keeps fuzzy=0 + rank| injection):
+filter_options Reference (threshold 0.5, limit 10) and
+Command (threshold 0, limit 10, display-sorted indices)
+with target display-or-value trimEnd + strip line-range,
+search strip line-range(query), prefix "@query" / "/query"
+score doubling; rank_files over project files (kind !=
+reference), empty mention base first 20, else Fuzzy.go
+limit 20 threshold 0 key=value mapped back to full files
+indices. Ranking core reuses th_fz prepare/algorithm/
+normalize/denormalize/heap assembled with Fuzzy.go heap
+semantics (bitflags gate, spaces partial, combined bonus,
+denormalize threshold, heap limit/poll tie order); oracle
+uses the embedded real Fuzzy module with the same
+filter_options/rank_files mirror. Disclosed: option lists
+fixture stand-in in th_hw_new; ThAcOpt carries no
+description/aliases, so those keys are empty and
+matched_alias is always None (not complete
+filter_options) until the option-list face carries them;
+decoder event bytes/classes, first/last row facts, editor
+spawn/resume, submit poll/done settle injected as TUI61.
+argv extern still missing in sa_std: main injects
+argc=1/argv0="opencode", not real argv and not a complete
+TUI. Validation is native only: oracle double-run +
+dump-sa + build-asm (SA_NO_INLINE=1) + as/ld run 0 diff;
+run-file disabled. The whole-harness native run exhausts
+the static 256 MiB heap arena, so the runner executes
+base + pxcache + fuzzydbg + evmp + loccmd + fmtfs +
+oauthpkg + livecfg + provcfg + cfgauth + discws +
+refcache + ximgturn..ximgturnp + toolreq + driveloop +
+keyedit + histwire + fuzzywire segments (TH_SEGMENT, heap
+arena) and concatenates in oracle order. Pty --script
+fuzzywire preset added. Mini Kit untouched; AJ2 not
+executed; nothing added to 25027.
+
+Argvwire wiring landed (xiaomao 87354 approving proposal
+87351 plan A, bear 87358; no new TUI63 segment): segment
+argvwire, tui_bin + tui_host orchestration only, no lib
+module re-ported (mainline cat-sla-overwrite f8d58441,
+parent 34381d9). Recon: the argv extern was not missing
+-- sa_std/env.sai declares sa_env_args_json() -> u64
+(buffer handle, JSON array of strings), libsa_std
+exports it, and tui_host already imported env.sai via
+env_util; only tui_bin main hard-coded argc=1 /
+argv0="opencode" / arg1="", leaving the daemon gate,
+dispatch classification and empty-argv route dead.
+th_argv_parse decodes the JSON array (escapes incl.
+\uXXXX surrogate pairs, lone surrogate -> U+FFFD,
+malformed input stops with args collected so far);
+th_argv_real wraps the extern (sa_fmt_buffer_data/len,
+sys_getenv_opt precedent); bin main feeds real
+argc/argv0/arg1 to th_entry_plan/th_main_boot and stops
+after boot for empty (exit 1) / daemon / dispatch kinds
+(guard codes mirror tb_compose), root shape enters the
+loop as before. Oracle mirrors parse + entry plan over
+injected JSON strings (env_child/face kinds injected).
+Disclosed sa_std debt (bear 87358: upstream sci fix
+queued, retest empty/middle/empty/end = 5 items incl.
+argv0): empty-string args dropped (argc undercounts,
+arg1 can shift), non-UTF-8 bytes lossy U+FFFD; not full
+Sys.argv fidelity. JS backend args_json unverified,
+native only. face128/243: no separate rerun seat,
+covered by the TUI50-62 stack check (xiaomao 87354),
+superseded-close without retroactive PASS/score (bear
+87358). Validation is native only: oracle double-run +
+dump-sa + build-asm (SA_NO_INLINE=1) + as/ld run 0 diff;
+run-file disabled. The whole-harness native run exhausts
+the static 256 MiB heap arena, so the runner executes
+base + pxcache + fuzzydbg + evmp + loccmd + fmtfs +
+oauthpkg + livecfg + provcfg + cfgauth + discws +
+refcache + ximgturn..ximgturnp + toolreq + driveloop +
+keyedit + histwire + fuzzywire + argvwire segments
+(TH_SEGMENT, heap arena) and concatenates in oracle
+order. Pty --script argvwire preset added. Mini Kit
+untouched; AJ2 not executed; nothing added to 25027.

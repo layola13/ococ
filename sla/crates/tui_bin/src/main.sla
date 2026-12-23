@@ -1,0 +1,110 @@
+// Tui_bin entry point: fn main wiring ThMain -> ThLoop ->
+// th_fx_exec (see tui_bin.sla header for disclosed gaps).
+@import "tui_bin.sla"
+
+// Real entry: probe the host face from externs + env, read
+// real argv via th_argv_real (sa_env_args_json; empty-arg
+// drop + non-UTF-8 lossy are disclosed sa_std debt, bear
+// 87358), boot ThMain, stop after boot for empty/daemon/
+// dispatch kinds, enter the TUI loop on the root shape,
+// execute the session enter
+// mask, run the drive loop (th_loop_wait rounds to
+// exit/eof/signal, decoder drain per data round,
+// resize/signal/error classes), then restore exactly
+// once and finish. Root state/drive payload dispatch
+// stays with its assigned faces (TUI59 driveloop,
+// TUI60 keyedit edit buffer, TUI61 histwire
+// history/autocomplete, TUI62 fuzzywire
+// ranked tables, argvwire real argv).
+fn main() -> i64 {
+    let face: ThHostFace = th_probe_real(
+        th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
+        th_env_or(th_getenv(th_s("LINES")), th_s("")));
+    let env_child: bool = th_eq(
+        th_env_or(th_getenv(th_s("OPENCODE_PTY_DAEMON_CHILD")), th_s("")),
+        th_s("1"));
+    let argv: Vec<Str> = th_argv_real();
+    let argc: i64 = len(argv);
+    let argv0: Str = th_s("opencode");
+    if argc > 0 { argv0 = argv[0]; };
+    let arg1: Str = th_s("");
+    if argc > 1 { arg1 = argv[1]; };
+    let entry: ThEntry = th_entry_plan(
+        argc, argv0, arg1, env_child, face);
+    let m: ThMain = th_main_new();
+    th_main_boot(&m, argc, entry.kind == 1);
+    if entry.kind != 2 {
+        let code: i64 = 0;
+        if entry.kind == 0 { code = 1; };
+        return th_main_finish(&m, 0, code);
+    };
+    let root_kind: i64 = th_root_start(false, false, true, 0, false, 0);
+    if th_main_enter_tui(&m, root_kind) != 1 {
+        return th_main_finish(&m, 0, 1);
+    };
+    let loop: ThLoop = th_loop_new();
+    th_loop_start(&loop, face);
+    if th_line_mode(face) {
+        th_loop_line(&loop, 0 - 1);
+        return th_main_finish(&m, 0, loop.exit_code);
+    };
+    let session: ThSession = th_session_new();
+    let fx: ThFx = th_fx_new();
+    let enter_mask: i64 = th_session_event(&session, 0, 0);
+    th_fx_exec(&fx, enter_mask, sa_io_stdin());
+    let inp: ThInput = th_input_open();
+    let dec: ThDecoder = th_decoder_new();
+    let hw: ThHw = th_hw_new();
+    hw.fuzzy = 1;
+    let resize: ThResize = th_resize_new(face.cols, face.rows);
+    let exit_event: i64 = 4;
+    let exit_arg: i64 = 0;
+    while loop.phase != 4 {
+        let wait_rc: i64 = th_loop_wait(
+            &fx, &inp, &dec, &resize, 100);
+        if wait_rc >= 20 {
+            let sig: i64 = wait_rc - 20;
+            th_loop_signal(&loop, sig);
+            if loop.phase == 4 {
+                exit_event = 6;
+                exit_arg = sig;
+            };
+        } else if wait_rc == 4 {
+            th_loop_eof(&loop);
+        } else if wait_rc == 3 {
+            th_loop_error(&loop);
+            exit_event = 5;
+        } else if wait_rc == 11 {
+            th_loop_signal(&loop, 28);
+        } else if wait_rc == 1 {
+            while len(dec.queue) as i64 > 0
+                    && loop.phase == 2 {
+                let event: Str = th_decoder_next(&dec);
+                // Histwire wiring (TUI61) over keyedit
+                // (TUI60): submit enters history, up/down
+                // recall through gates, input/tab ac
+                // refresh, ac visible up/down/tab/enter/
+                // esc move/complete/select/hide; ranked
+                // tables computed by fuzzywire (TUI62,
+                // hw.fuzzy=1), option lists fixture
+                // injected until their faces wire.
+                th_hw_event(&hw, &loop, &session, event);
+                if hw.ke.mask1 != 0 {
+                    th_fx_exec(&fx, hw.ke.mask1,
+                        sa_io_stdin());
+                };
+                if hw.ke.mask2 != 0 {
+                    th_fx_exec(&fx, hw.ke.mask2,
+                        sa_io_stdin());
+                };
+            }
+        };
+        // timeout (0), eintr (2), resize-no-take (10):
+        // loop back; th_loop_wait drains signals first.
+    }
+    let exit_mask: i64 = th_session_event(
+        &session, exit_event, exit_arg);
+    th_fx_exec(&fx, exit_mask, sa_io_stdin());
+    th_input_close(&inp);
+    return th_main_finish(&m, 0, loop.exit_code);
+}

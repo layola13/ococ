@@ -1,0 +1,93 @@
+// Tui_bin -- SLA bin crate assembling the TUI entry point
+// (Sunny, TTY line). Composes the landed tui_host masks in
+// order: ThEntry plan -> ThMain boot/route -> root kind 7 ->
+// ThLoop start -> ThSession enter mask via th_fx_exec ->
+// th_loop_wait rounds to exit/eof/signal (signal drain /
+// epoll stdin / decoder drain via th_hw_event
+// history/autocomplete over edit buffer, fuzzy
+// ranked tables / resize) ->
+// ThSession exit mask via th_fx_exec -> ThMain finish.
+// This is the assembled-binary step (1) of the closing gap
+// audit in docs/TUI-HOST.md, paving pty orig-vs-assembled:
+// native build via bear SA in the serial rerun, then
+// pty_smoke --capture-orig / --compare-prefix per script.
+//
+// Disclosed gaps: main() reads real argv via
+// th_argv_real (sa_env_args_json, argvwire); empty-string
+// args are dropped and non-UTF-8 bytes lossy in sa_std
+// (bear 87358 upstream fix queued, not full Sys.argv
+// fidelity); dispatch subcommand bodies and root
+// state/drive payload stay with
+// their assigned faces (mini is Kit's, untouched). The pure
+// tb_compose probe below is oracle-mirrored; main()'s real
+// extern path is dump-sa compile-checked only locally.
+@import "../../tui_host/src/tui_host.sla"
+
+fn tb_i(v: i64) -> Str { return str_from_string(format("{}", v)); }
+
+// Pure composition probe: entry,main-boot,route,enter,
+// loop-start,session-enter,fx-order,loop-exit,session-exit,
+// fx-order,finish. Non-TUI paths (empty/daemon/dispatch/
+// root kind != 7) stop after boot with zero masks and the
+// guard exit code (empty argv -> 1, daemon -> 0 boot only,
+// dispatch/root-other -> 0 pending their bodies).
+fn tb_compose(argc: i64, argv0: Str, arg1: Str, env_child: bool,
+              root_kind: i64, face: ThHostFace) -> Str {
+    let entry: ThEntry = th_entry_plan(argc, argv0, arg1, env_child, face);
+    let m: ThMain = th_main_new();
+    let boot: i64 = th_main_boot(&m, argc, entry.kind == 1);
+    let out: Str = tb_i(entry.kind);
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, tb_i(entry.dispatch));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, tb_i(boot));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, tb_i(m.route));
+    if entry.kind != 2 || root_kind != 7 {
+        let code: i64 = 0;
+        if entry.kind == 0 { code = 1; };
+        out = th_cat(out, th_s(",0,0,0,-,0,0,-,"));
+        out = th_cat(out, tb_i(th_main_finish(&m, 0, code)));
+        return out;
+    };
+    let enter: i64 = th_main_enter_tui(&m, root_kind);
+    let loop: ThLoop = th_loop_new();
+    let start: i64 = th_loop_start(&loop, face);
+    let session: ThSession = th_session_new();
+    let enter_mask: i64 = 0;
+    let exit_mask: i64 = 0;
+    let loop_exit: i64 = 0;
+    if th_line_mode(face) {
+        // Line mode: no term created; EOF exits 0, no cleanup.
+        loop_exit = th_loop_line(&loop, 0 - 1);
+    } else {
+        enter_mask = th_session_event(&session, 0, 0);
+        loop_exit = th_loop_action(&loop, 1, 0);
+        exit_mask = th_session_event(&session, 4, 0);
+    };
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, tb_i(enter));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, tb_i(start));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, tb_i(enter_mask));
+    out = th_cat(out, th_s(","));
+    if enter_mask == 0 {
+        out = th_cat(out, th_s("-"));
+    } else {
+        out = th_cat(out, th_fx_order(enter_mask));
+    };
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, tb_i(loop_exit));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, tb_i(exit_mask));
+    out = th_cat(out, th_s(","));
+    if exit_mask == 0 {
+        out = th_cat(out, th_s("-"));
+    } else {
+        out = th_cat(out, th_fx_order(exit_mask));
+    };
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, tb_i(th_main_finish(&m, 0, loop.exit_code)));
+    return out;
+}

@@ -139,6 +139,7 @@ members = [
   "wellknown",
   "qr",
   "tui_host",
+    "tui_bin",
   "mcp_skill",
   "worktree_wire",
   "tool_cd_classify",

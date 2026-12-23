@@ -17,40 +17,28 @@ mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
+# native leg (xiaomao ruling 85891): dump-sa -> build-asm -> as/ld -> run;
+# exit code is the native process code. No interp leg anywhere.
+NATIVE_SEQ=0
+native_run() {
+  # usage: native_run <harness> <stdout> <stderr> [VAR=value ...]
+  local harness="$1" out="$2" err="$3"; shift 3
+  NATIVE_SEQ=$((NATIVE_SEQ+1))
+  local base="$WORK/native_$NATIVE_SEQ"
+  timeout 300 "${SLA_TEST_SLA:-${TEST_SLA:-$HOME/workspace/ocaml-sci-merge/_build/default/test/test_sla.exe}}" --dump-sa "$harness" > "$base.sa" 2> "$err.dump" || { echo "DUMP FAILED $harness"; tail -5 "$err.dump"; return 1; }
+  (ulimit -s unlimited; SA_NO_INLINE=1 SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/sci_local}" timeout 900 "${SA:-$HOME/workspace/ocaml-sci-merge/_build/default/bin/main.exe}" --fn-size-error "${FN_SIZE:-5000}" build-asm "$base.sa" -o "$base.s") > "$err.buildasm" 2>&1 || { echo "BUILD-ASM FAILED $harness"; tail -5 "$err.buildasm"; return 1; }
+  timeout 300 as "$base.s" -o "$base.o" 2> "$err.as" || { echo "AS FAILED $harness"; tail -5 "$err.as"; return 1; }
+  timeout 120 ld "$base.o" -o "$base" -lc -lm -lpthread --dynamic-linker /lib64/ld-linux-x86-64.so.2 2> "$err.ld" || { echo "LD FAILED $harness"; tail -5 "$err.ld"; return 1; }
+  env "$@" timeout 300 "$base" > "$out" 2> "$err"
+}
+
 cp lib/json.ml lib/model_ref.ml lib/config_model.ml sla/crates/config_model/tests/config_model_oracle.ml "$WORK/"
 "$OCAMLC" -thread -I "$WORK" -o "$WORK/oracle" unix.cma threads.cma "$WORK/json.ml" "$WORK/model_ref.ml" "$WORK/config_model.ml" "$WORK/config_model_oracle.ml"
 "$WORK/oracle" > "$EVIDENCE/config_model_ocaml.txt" 2> "$EVIDENCE/config_model_exn_evidence.txt"
 
-"$SLA_TEST_SLA" --run-file sla/crates/config_model/tests/config_model_harness.sla > "$EVIDENCE/config_model_sla_raw.txt" 2> "$EVIDENCE/config_model_sla_stderr.txt"
-python3 - "$EVIDENCE/config_model_sla_raw.txt" "$EVIDENCE/config_model_sla.txt" <<'PY'
-import sys
-raw = open(sys.argv[1], "rb").read().decode("utf-8", "surrogateescape")
-marker = "stdout: "
-pos = raw.find(marker)
-if pos < 0:
-    sys.exit("no stdout marker in runner output")
-body = raw[pos + len(marker):]
-if body.endswith("\n"):
-    body = body[:-1]
-out = []
-i = 0
-while i < len(body):
-    c = body[i]
-    if c == "\\" and i + 1 < len(body):
-        n = body[i + 1]
-        if n == "n":
-            out.append("\n"); i += 2; continue
-        if n == "t":
-            out.append("\t"); i += 2; continue
-        if n == "\\":
-            out.append("\\"); i += 2; continue
-        if n == '"':
-            out.append('"'); i += 2; continue
-        if n == "r":
-            out.append("\r"); i += 2; continue
-    out.append(c); i += 1
-open(sys.argv[2], "w", encoding="utf-8", newline="").write("".join(out))
-PY
+if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY done"; exit 0; fi
+native_run sla/crates/config_model/tests/config_model_harness.sla "$EVIDENCE/config_model_sla_raw.txt" "$EVIDENCE/config_model_sla_stderr.txt"
+cat "$EVIDENCE/config_model_sla_raw.txt" > "$EVIDENCE/config_model_sla.txt"
 
 if diff -u "$EVIDENCE/config_model_ocaml.txt" "$EVIDENCE/config_model_sla.txt" > "$EVIDENCE/config_model_diff.txt"; then
   echo "config_model differential: PASS ($(wc -l < "$EVIDENCE/config_model_ocaml.txt") canonical lines, 0 diff)"
