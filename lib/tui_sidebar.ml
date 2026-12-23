@@ -1985,7 +1985,7 @@ let compact_tab_tooltip ~terminal_width ~terminal_height ~rail_width
 
 let render_tabs ?color ?hovered ?dragging ?(frame = 0)
     ?(animations = true) ?(numbers = false) ?(marquee_offset = 0)
-    ?(add_hovered = false) ?(search_hovered = false)
+    ?marquee_leading ?(add_hovered = false) ?(search_hovered = false)
     ?(width = sidebar_width) ~height state =
   let width = max 1 width and height = max 1 height in
   let theme = state.theme in
@@ -2101,7 +2101,16 @@ let render_tabs ?color ?hovered ?dragging ?(frame = 0)
         else resting_title_width
       in
       let title = tab_title tab in
-      let scrolling = is_hovered && animations in
+      (* createMarquee: the scroll itself is not gated by
+         config.animations -- only the leading fade's tween is
+         (enabled: animations on the animatable). *)
+      let scrolling = is_hovered in
+      let leading =
+        if is_hovered then
+          Option.value marquee_leading
+            ~default:(if marquee_offset > 0 then 1. else 0.)
+        else 0.
+      in
       let title_parts =
         tab_title_parts ~scrolling ~offset:marquee_offset title title_width
       in
@@ -2125,8 +2134,7 @@ let render_tabs ?color ?hovered ?dragging ?(frame = 0)
             ~fades:
               (marquee_overflows title title_width
               && title_width > tab_fade_width)
-            ~leading:(if scrolling && marquee_offset > 0 then 1. else 0.)
-            title_parts
+            ~leading title_parts
       in
       let close_glyph = if tab.draft then "\u{00d7}" else "\u{2715}" in
       let title_row =
@@ -2532,7 +2540,8 @@ let add_at_horizontal ?previous_start ~width state x =
 
 let render_tabs_horizontal ?color ?hovered ?dragging ?previous_start
     ?(frame = 0) ?(animations = true) ?(numbers = false)
-    ?(marquee_offset = 0) ?(add_hovered = false) ~width state =
+    ?(marquee_offset = 0) ?marquee_leading ?(add_hovered = false)
+    ~width state =
   let width = max 1 width in
   let theme = state.theme in
   let enabled = Option.value color ~default:state.color_enabled in
@@ -2581,7 +2590,14 @@ let render_tabs_horizontal ?color ?hovered ?dragging ?previous_start
       else resting_title_width
     in
     let title = tab_title tab in
-    let scrolling = is_hovered && animations in
+    (* createMarquee: animations gates only the leading tween *)
+    let scrolling = is_hovered in
+    let leading =
+      if is_hovered then
+        Option.value marquee_leading
+          ~default:(if marquee_offset > 0 then 1. else 0.)
+      else 0.
+    in
     let title_parts =
       tab_title_parts ~scrolling ~offset:marquee_offset title title_width
     in
@@ -2609,8 +2625,7 @@ let render_tabs_horizontal ?color ?hovered ?dragging ?previous_start
            ~fades:
              (marquee_overflows title title_width
              && title_width > tab_fade_width)
-           ~leading:(if scrolling && marquee_offset > 0 then 1. else 0.)
-           title_parts
+           ~leading title_parts
     in
     let used = number_width + 1 + text_width visible_title in
     let segments =

@@ -509,7 +509,20 @@ type state = {
   tab_add_hovered : bool;
   tab_search_hovered : bool;
   tab_marquee_offset : int;
-  tab_marquee_at : float; (* last marquee step, 80ms cadence *)
+  (* createMarquee (session-tabs.tsx): [tab_marquee_at] is the
+     hover-enter time while waiting out MARQUEE_DELAY, then the
+     last 80ms step; [tab_marquee_scrolling] marks the scroll
+     proper and [tab_marquee_done] the finished cycle, which
+     rests at offset 0 until another tab is entered. The
+     leading fade tweens over 0.25s (jump when animations are
+     off): from/target/start plus the tick-sampled value. *)
+  tab_marquee_at : float;
+  tab_marquee_scrolling : bool;
+  tab_marquee_done : bool;
+  tab_marquee_leading : float;
+  tab_marquee_leading_from : float;
+  tab_marquee_leading_target : float;
+  tab_marquee_leading_at : float option;
   (* session-tabs.tsx drag: dragging session, preview target
      index (ordered preview renders), didDrag suppresses click *)
   tab_dragging : string option;
@@ -2775,12 +2788,17 @@ let sidebar_geometry ~width state layout =
     Some (layout.tabs_width + layout.content_width, layout.sidebar_width)
   else None
 
-(* Hover marquee runs only on the horizontal strip and only
-   while the hovered title overflows its cell; the vertical
-   rail has no marquee. Anything else is a static hover. *)
-let tab_marquee_active state =
-  animations_enabled state
-  &&
+(* Hover marquee (session-tabs.tsx createMarquee, one each on
+   the strip and the rail): entering an overflowing tab waits
+   MARQUEE_DELAY 600ms, then steps one cell every
+   MARQUEE_INTERVAL 80ms for exactly one cycle and rests at
+   the title start until another tab is entered; entering a
+   fitting tab or leaving resets. config.animations gates
+   only the leading fade's 0.25s tween -- the scroll itself
+   runs with animations off too (the animatable's
+   enabled: animations; cli-rs tabs/marquee.rs states the
+   same). Anything else is a static hover. *)
+let tab_marquee_overflows state =
   let layout = layout state in
   if layout.tabs_horizontal then
     Tui_sidebar.hover_marquee_active
@@ -2790,6 +2808,93 @@ let tab_marquee_active state =
     Tui_sidebar.hover_marquee_active_vertical
       ~width:layout.tabs_width state.tabs state.tab_hovered
   else false
+
+(* The wiring loop must wake while the delay, the scroll or
+   the leading tween is pending -- and stop once the cycle
+   rests, instead of redrawing (and counting as activity)
+   for as long as the pointer happens to rest on the tab. *)
+let tab_marquee_active state =
+  (tab_marquee_overflows state && not state.tab_marquee_done)
+  || state.tab_marquee_leading_at <> None
+
+let tab_marquee_cycle state =
+  match state.tab_hovered with
+  | None -> 0
+  | Some session_id -> (
+      match
+        List.find_opt
+          (fun tab -> tab.Tui_sidebar.session_id = session_id)
+          state.tabs.Tui_sidebar.tabs
+      with
+      | None -> 0
+      | Some tab ->
+          Tui_sidebar.marquee_cycle_width (Tui_sidebar.tab_title tab))
+
+(* leading.animate({opacity: target}): a 0.25s smoothstep
+   tween from the current value, jumping straight there with
+   animations off (or when already there). *)
+let tab_marquee_animate_leading ~now state target =
+  if not (animations_enabled state) || state.tab_marquee_leading = target
+  then
+    {
+      state with
+      tab_marquee_leading = target;
+      tab_marquee_leading_from = target;
+      tab_marquee_leading_target = target;
+      tab_marquee_leading_at = None;
+    }
+  else
+    {
+      state with
+      tab_marquee_leading_from = state.tab_marquee_leading;
+      tab_marquee_leading_target = target;
+      tab_marquee_leading_at = Some now;
+    }
+
+(* Sample the leading tween at [now]; identity once settled. *)
+let tab_marquee_update_leading ~now state =
+  match state.tab_marquee_leading_at with
+  | None -> state
+  | Some started ->
+      let progress = min 1. ((now -. started) /. 0.25) in
+      if progress >= 1. then
+        {
+          state with
+          tab_marquee_leading = state.tab_marquee_leading_target;
+          tab_marquee_leading_from = state.tab_marquee_leading_target;
+          tab_marquee_leading_at = None;
+        }
+      else
+        let eased = progress *. progress *. (3. -. (2. *. progress)) in
+        let value =
+          state.tab_marquee_leading_from
+          +. ((state.tab_marquee_leading_target
+              -. state.tab_marquee_leading_from)
+             *. eased)
+        in
+        if value = state.tab_marquee_leading then state
+        else { state with tab_marquee_leading = value }
+
+(* Pointer entered [hovered] (None = left the tabs): a new tab
+   restarts the delay from offset 0 with the leading fade
+   jumped to 0; re-entering the tab that already owns the
+   marquee -- scrolling, waiting or resting after its cycle --
+   is a no-op (enter's active() === sessionID return). *)
+let tab_marquee_enter ~now state hovered =
+  if hovered = state.tab_hovered then state
+  else
+    {
+      state with
+      tab_hovered = hovered;
+      tab_marquee_offset = 0;
+      tab_marquee_at = now;
+      tab_marquee_scrolling = false;
+      tab_marquee_done = false;
+      tab_marquee_leading = 0.;
+      tab_marquee_leading_from = 0.;
+      tab_marquee_leading_target = 0.;
+      tab_marquee_leading_at = None;
+    }
 
 (* Store the sticky window start the current layout resolves
    to, so the next selection only moves it across an edge. *)
@@ -3614,6 +3719,12 @@ let create ?(width = 80) ?(height = 24) ?sidebar ?tabs ?composer
       tab_search_hovered = false;
       tab_marquee_offset = 0;
       tab_marquee_at = 0.;
+      tab_marquee_scrolling = false;
+      tab_marquee_done = false;
+      tab_marquee_leading = 0.;
+      tab_marquee_leading_from = 0.;
+      tab_marquee_leading_target = 0.;
+      tab_marquee_leading_at = None;
       tab_dragging = None;
       tab_preview = None;
       tab_did_drag = false;
@@ -3875,6 +3986,7 @@ let sync_agent_color state =
         Option.value (List.assoc_opt agent state.agent_colors)
           ~default:None;
       agent_index = index 0 state.agent_colors;
+      agent_colors = state.agent_colors;
     }
   in
   { state with live = { state.live with app = { app with tui } } }
@@ -4841,6 +4953,9 @@ let message_row_starts_of state =
   let tui = tui state in
   Tui_message.message_row_starts ~color:tui.Tui.color_enabled
     ~theme:tui.Tui.theme
+    ~agent_colors:tui.Tui.agent_colors
+    ~session_agent:(Option.value tui.Tui.session.agent ~default:"build")
+    ~new_designs:tui.Tui.new_designs
     ?model_name:
       (if tui.Tui.model_label <> "" then Some tui.Tui.model_label
        else None)
@@ -4871,6 +4986,9 @@ let message_row_starts_of state =
 let group_summary_rows_of state =
   let tui = tui state in
   Tui_message.group_summary_rows ~color:false ~theme:tui.Tui.theme
+    ~agent_colors:tui.Tui.agent_colors
+    ~session_agent:(Option.value tui.Tui.session.agent ~default:"build")
+    ~new_designs:tui.Tui.new_designs
     ?model_name:
       (if tui.Tui.model_label <> "" then Some tui.Tui.model_label
        else None)
@@ -4901,6 +5019,9 @@ let group_summary_rows_of state =
 let group_summary_spans_of state =
   let tui = tui state in
   Tui_message.group_summary_spans ~color:false ~theme:tui.Tui.theme
+    ~agent_colors:tui.Tui.agent_colors
+    ~session_agent:(Option.value tui.Tui.session.agent ~default:"build")
+    ~new_designs:tui.Tui.new_designs
     ?model_name:
       (if tui.Tui.model_label <> "" then Some tui.Tui.model_label
        else None)
@@ -4952,6 +5073,9 @@ let timeline_anchors_of state =
   let tui = tui state in
   Tui_message.timeline_anchors ~color:tui.Tui.color_enabled
     ~theme:tui.Tui.theme
+    ~agent_colors:tui.Tui.agent_colors
+    ~session_agent:(Option.value tui.Tui.session.agent ~default:"build")
+    ~new_designs:tui.Tui.new_designs
     ?model_name:
       (if tui.Tui.model_label <> "" then Some tui.Tui.model_label
        else None)
@@ -11117,24 +11241,40 @@ let pip_expand state =
         ~volume:state.pip_volume ~loop:state.pip_loop ()
 
 (* local.tsx model.cycle / cycleFavorite: walk the recent /
-   favorite preference order (recent_rank / favorite_rank on the
-   model entries), wrapping; unknown current starts at an end.
-   The recent cycle alone needs a current selection first
-   (local.tsx cycle: `if (!current) return`; dialogs/local.rs
-   cycle likewise), while cycleFavorite picks an end with no
-   selection at all. *)
+   favorite preference order, wrapping; unknown current starts
+   at an end. The recent cycle alone needs a current selection
+   first (local.tsx cycle: `if (!current) return`;
+   dialogs/local.rs cycle likewise), while cycleFavorite picks
+   an end with no selection at all.
+   local.rs cycle/cycle_favorite walk the decoded preference
+   list itself, filtered to catalog-valid models: decode keeps
+   duplicate entries, so a model listed twice in model.json
+   occupies two cycle positions (forward from it lands on its
+   own second copy), and the current position is its first
+   occurrence. The entry ranks cannot carry that, so the
+   decoded lists stand in when present; a hand-built state
+   without them falls back to the ranks. *)
 let cycle_model state ~favorite direction =
   if (not favorite) && (tui state).Tui.model = "" then (state, Continue)
   else
   let ranked =
-    state.models
-    |> List.filter_map (fun (m : Tui_dialog.model_entry) ->
-           let rank =
-             if favorite then m.favorite_rank else m.recent_rank
-           in
-           Option.map (fun rank -> (rank, m)) rank)
-    |> List.sort (fun (a, _) (b, _) -> compare a b)
-    |> List.map snd
+    match state.model_pref_lists with
+    | Some (favorites, recents) ->
+        (if favorite then favorites else recents)
+        |> List.filter_map (fun (provider_id, model_id) ->
+               List.find_opt
+                 (fun (m : Tui_dialog.model_entry) ->
+                   m.provider_id = provider_id && m.model_id = model_id)
+                 state.models)
+    | None ->
+        state.models
+        |> List.filter_map (fun (m : Tui_dialog.model_entry) ->
+               let rank =
+                 if favorite then m.favorite_rank else m.recent_rank
+               in
+               Option.map (fun rank -> (rank, m)) rank)
+        |> List.sort (fun (a, _) (b, _) -> compare a b)
+        |> List.map snd
   in
   match ranked with
   | [] ->
@@ -14324,18 +14464,62 @@ let tick ?now state =
       then { live with Tui_live.frame = live.Tui_live.frame + 1 }
       else live
     in
-    if not (tab_marquee_active state) then
-      if live == state.live && state.tab_marquee_offset = 0 then state
-      else { state with live; tab_marquee_offset = 0 }
+    let base = if live == state.live then state else { state with live } in
+    if not (tab_marquee_overflows state) then
+      (* fitting title, no hover, or the tab went away: reset()
+         -- offset 0, leading jumped to 0 *)
+      if
+        state.tab_marquee_offset = 0
+        && not state.tab_marquee_scrolling
+        && not state.tab_marquee_done
+        && state.tab_marquee_leading = 0.
+        && state.tab_marquee_leading_at = None
+      then base
+      else
+        {
+          base with
+          tab_marquee_offset = 0;
+          tab_marquee_scrolling = false;
+          tab_marquee_done = false;
+          tab_marquee_leading = 0.;
+          tab_marquee_leading_from = 0.;
+          tab_marquee_leading_target = 0.;
+          tab_marquee_leading_at = None;
+        }
+    else if state.tab_marquee_done then
+      (* cycle finished: only the leading fade-out remains *)
+      tab_marquee_update_leading ~now base
+    else if not state.tab_marquee_scrolling then
+      (* MARQUEE_DELAY: the title rests at its start, then the
+         timeout lands on offset 1 and fades the leading in *)
+      if now -. state.tab_marquee_at >= 0.6 then
+        tab_marquee_animate_leading ~now
+          {
+            base with
+            tab_marquee_offset = 1;
+            tab_marquee_at = now;
+            tab_marquee_scrolling = true;
+          }
+          1.
+      else base
     else if now -. state.tab_marquee_at >= 0.08 then
-      {
-        state with
-        live;
-        tab_marquee_offset = state.tab_marquee_offset + 1;
-        tab_marquee_at = now;
-      }
-    else if live == state.live then state
-    else { state with live }
+      let next = state.tab_marquee_offset + 1 in
+      if next < tab_marquee_cycle state then
+        tab_marquee_update_leading ~now
+          { base with tab_marquee_offset = next; tab_marquee_at = now }
+      else
+        (* offset + ticks reached the cycle: clear, fade the
+           leading back out, rest at the title start *)
+        tab_marquee_animate_leading ~now
+          {
+            base with
+            tab_marquee_offset = 0;
+            tab_marquee_at = now;
+            tab_marquee_scrolling = false;
+            tab_marquee_done = true;
+          }
+          0.
+    else tab_marquee_update_leading ~now base
   in
   let state =
     (* drag-selection edge autoscroll: pointer held beyond the
@@ -19624,7 +19808,11 @@ let steer_pending_lines ?color ~width state =
          (fun (_, entry) ->
          Tui_message.message_lines
            ~color:(Option.value color ~default:(tui state).Tui.color_enabled)
-           ~theme:(tui state).Tui.theme ~pending:true ~width
+           ~theme:(tui state).Tui.theme
+           ~agent_colors:(tui state).Tui.agent_colors
+           ~session_agent:
+             (Option.value (tui state).Tui.session.agent ~default:"build")
+           ~new_designs:(tui state).Tui.new_designs ~pending:true ~width
            (Message.user ~id:entry.pending_id
               ~time_created:entry.pending_admitted_at
               ?files:
@@ -21279,6 +21467,7 @@ let render_lines_base ?color ~width ~height state =
             ~animations:(animations_enabled state)
             ~numbers:(tabs_numbers state)
             ~marquee_offset:state.tab_marquee_offset
+            ~marquee_leading:state.tab_marquee_leading
             ~add_hovered:state.tab_add_hovered
             ~search_hovered:state.tab_search_hovered
             ?hovered:state.tab_hovered ?dragging:state.tab_dragging
@@ -21411,7 +21600,8 @@ let render_lines_base ?color ~width ~height state =
             ~previous_start:state.tab_window_start
             ?hovered:state.tab_hovered ?dragging:state.tab_dragging
             ~add_hovered:state.tab_add_hovered
-            ~marquee_offset:state.tab_marquee_offset ~width
+            ~marquee_offset:state.tab_marquee_offset
+            ~marquee_leading:state.tab_marquee_leading ~width
             (tabs_with_status state
                (match state.tab_preview with
              | Some (session_id, index) ->
@@ -22289,6 +22479,9 @@ let copy_icon_hit state ~x ~y =
           let rows =
             Tui_message.assistant_footer_rows ~color:false
               ~theme:tui.Tui.theme
+              ~agent_colors:tui.Tui.agent_colors
+              ~session_agent:(Option.value tui.Tui.session.agent ~default:"build")
+              ~new_designs:tui.Tui.new_designs
               ?model_name:
                 (if tui.Tui.model_label <> "" then
                    Some tui.Tui.model_label
@@ -25705,15 +25898,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                     (fun (_, tab) -> tab.Tui_sidebar.session_id)
                     hit
                 in
-                ( {
-                    state with
-                    tab_hovered = hovered;
-                    tab_marquee_offset =
-                      (if hovered = state.tab_hovered then
-                         state.tab_marquee_offset
-                       else 0);
-                  },
-                  Continue ))
+                (tab_marquee_enter ~now state hovered, Continue))
         | `Release when state.tab_dragging <> None -> (
             let source = Option.get state.tab_dragging in
             (* close glyph: one cell in from the rail right edge on
@@ -25885,15 +26070,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                     (fun t -> t.Tui_sidebar.session_id)
                     hovered_tab
                 in
-                ( {
-                    state with
-                    tab_hovered = hovered;
-                    tab_marquee_offset =
-                      (if hovered = state.tab_hovered then
-                         state.tab_marquee_offset
-                       else 0);
-                  },
-                  Continue ))
+                (tab_marquee_enter ~now state hovered, Continue))
         | `Release when state.tab_dragging <> None && state.tab_did_drag ->
             (* release(): move to preview index, select source,
                suppress the synthetic click on the drop target *)
