@@ -1286,3 +1286,36 @@ runner executes base + pxcache + fuzzydbg + evmp + loccmd
 + fmtfs segments (TH_SEGMENT) and concatenates in oracle
 order. Pty --script fmtfs preset added. Mini Kit
 untouched; AJ2 not executed; nothing added to 25027.
+
+OAuth page + provider packages + pty wire assembly landed
+(TUI51): lib/oauth_page.ml, lib/provider_packages.ml,
+lib/pty_protocol.ml, lib/pty_info.ml and lib/tool_wire.ml
+deterministic semantics. Oauth_page is escape_html, the
+light/dark vars, styles, wordmark and icons (mechanically
+extracted), render_card (detail whitespace trim, headline/
+footnote/detail escaped, message and status raw),
+render_document, success/error/cancelled, script_string
+(Json string escape plus < to \u003c) and bootstrap/
+bootstrap_script. Provider_packages is the 130-row table,
+aliases and keyless allowlist (mechanically extracted),
+auth_of_string, get (alias first), package_name (old scope
+remap), loadable, mem_all, all, uses_api_key_auth (openai/
+azure subpaths plus allowlist, api-key/auth-token gate) and
+oauth_token_key; load thunks are not modeled, as in the
+original. Pty_protocol is meta_frame, 64KiB chunks, strict
+valid_utf8 (overlong/surrogate/range rules) and
+decode_input. Pty_info decode runs over a spec-encoded Json
+value with Json.find first-match and the as_int
+float-integer rule; pid 0 accepted. Tool_wire overrides are
+mechanically extracted (schema stored as compact JSON wire
+text, descriptions verbatim, websearch year injected rather
+than read from the wall clock; oracle pins 2026 via a Unix
+stub). Validation is native per user order (relay 85384):
+oracle double-run + dump-sa + build-asm (SA_NO_INLINE=1) +
+as/ld run 0 diff; run-file/JS full compare disabled. The
+whole-harness native run exhausts the static 256 MiB heap
+arena, so the runner executes base + pxcache + fuzzydbg +
+evmp + loccmd + fmtfs + oauthpkg segments (TH_SEGMENT) and
+concatenates in oracle order. Pty --script oauthpkg preset
+added. Mini Kit untouched; AJ2 not executed; nothing added
+to 25027.

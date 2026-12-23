@@ -34550,3 +34550,1049 @@ fn th_fs_scenario(spec: Str) -> Str {
     }
     return th_fz_join(&out, th_s(" # "));
 }
+
+// ---------- oauth + provider packages + pty wire (TUI51) ----------
+// lib/oauth_page.ml: escape_html, light/dark vars, styles,
+// wordmark, icons (mechanically extracted), render_card
+// (detail trim, headline/footnote/detail escaped, message and
+// status raw), render_document, success/error/cancelled,
+// script_string (Json string escape + < to \u003c),
+// bootstrap_script/bootstrap.
+// lib/provider_packages.ml: table/aliases/keyless allowlist
+// (mechanically extracted, auth rendered api-key/auth-token/
+// access-token/sigv4), auth_of_string, get (alias first),
+// package_name, loadable, mem_all, all, uses_api_key_auth,
+// oauth_token_key. Load thunks not modeled (as in original).
+// lib/pty_protocol.ml: meta_frame, chunks (64KiB), strict
+// valid_utf8, decode_input.
+// lib/pty_info.ml: decode over spec-encoded Json value
+// (fields key^kind^value joined by ;, args elements
+// kind:value joined by ,; kinds str/num/bool/null/arr/obj/
+// args; top-level obj:<fields> or other kind), Json.find
+// first-match, as_int float-integer rule.
+// lib/tool_wire.ml: overrides table (mechanically extracted;
+// schema stored as compact JSON wire text, description
+// verbatim, websearch year injected instead of wall clock).
+
+fn th_op_tf(b: bool) -> Str {
+    if b { return th_s("true"); };
+    return th_s("false");
+}
+
+fn th_op_escape_html(value: Str) -> Str {
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < value.len {
+        let b: i64 = str_byte(value, i);
+        if b == 38 {
+            out = th_cat(out, th_s("&amp;"));
+        } else if b == 60 {
+            out = th_cat(out, th_s("&lt;"));
+        } else if b == 62 {
+            out = th_cat(out, th_s("&gt;"));
+        } else if b == 34 {
+            out = th_cat(out, th_s("&quot;"));
+        } else if b == 39 {
+            out = th_cat(out, th_s("&#39;"));
+        } else {
+            out = th_cat(out, str_sub(value, i, 1));
+        };
+        i = i + 1;
+    }
+    return out;
+}
+fn th_op_light_vars() -> Str { return th_s("\n    --oc-bg: #f8f8f8;\n    --oc-card: #fcfcfc;\n    --oc-text-strong: #171717;\n    --oc-text-base: #6f6f6f;\n    --oc-text-weak: #8f8f8f;\n    --oc-border-weak: #e5e5e5;\n    --oc-icon-strong: #171717;\n    --oc-icon-base: #8f8f8f;\n    --oc-icon-weak: #dbdbdb;\n    --oc-success: #2dba26;\n    --oc-error: #ed4831;\n    --oc-detail-bg: #fff8f6;\n    --oc-detail-border: #fdc3b7;\n    --oc-shadow: 0 16px 48px -6px rgba(0,0,0,.10), 0 6px 12px -2px rgba(0,0,0,.05), 0 1px 2px rgba(0,0,0,.06);"); }
+fn th_op_dark_vars() -> Str { return th_s("\n    --oc-bg: #101010;\n    --oc-card: #161616;\n    --oc-text-strong: rgba(255,255,255,.936);\n    --oc-text-base: rgba(255,255,255,.618);\n    --oc-text-weak: rgba(255,255,255,.422);\n    --oc-border-weak: #282828;\n    --oc-icon-strong: #ededed;\n    --oc-icon-base: #7e7e7e;\n    --oc-icon-weak: #343434;\n    --oc-success: #12c905;\n    --oc-error: #fc533a;\n    --oc-detail-bg: #28110c;\n    --oc-detail-border: #6a1206;\n    --oc-shadow: 0 16px 48px -6px rgba(0,0,0,.55), 0 6px 12px -2px rgba(0,0,0,.35), 0 1px 2px rgba(0,0,0,.4);"); }
+fn th_op_styles() -> Str { return th_cat(th_s("\n  :root { color-scheme: light dark;"), th_cat(th_op_light_vars(), th_cat(th_s("\n    --oc-font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;\n    --oc-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, \"Liberation Mono\", \"Courier New\", monospace;\n  }\n  @media (prefers-color-scheme: dark) { :root:not([data-theme=\"light\"]) {"), th_cat(th_op_dark_vars(), th_cat(th_s(" } }\n  :root[data-theme=\"dark\"] {"), th_cat(th_op_dark_vars(), th_cat(th_s(" }\n  :root[data-theme=\"light\"] {"), th_cat(th_op_light_vars(), th_s(" }\n\n  * { box-sizing: border-box; }\n  html, body { margin: 0; height: 100%; }\n  body {\n    min-height: 100vh;\n    display: grid;\n    place-items: center;\n    padding: 24px;\n    background: var(--oc-bg);\n    color: var(--oc-text-base);\n    font-family: var(--oc-font-sans);\n    line-height: 1.5;\n    -webkit-font-smoothing: antialiased;\n    text-rendering: optimizeLegibility;\n  }\n  .card {\n    width: min(100%, 28rem);\n    padding: 2.25rem 2rem 1.75rem;\n    background: var(--oc-card);\n    border: 1px solid var(--oc-border-weak);\n    border-radius: 14px;\n    box-shadow: var(--oc-shadow);\n    text-align: center;\n  }\n  .brand { display: flex; justify-content: center; margin-bottom: 1.75rem; }\n  .brand svg { height: 19px; width: auto; }\n  .status { display: flex; justify-content: center; margin-bottom: 1.125rem; }\n  .icon { display: none; line-height: 0; }\n  .icon svg { display: block; }\n  .card[data-status=\"pending\"] .icon-pending,\n  .card[data-status=\"success\"] .icon-success,\n  .card[data-status=\"error\"] .icon-error,\n  .card[data-status=\"cancelled\"] .icon-cancelled { display: block; }\n  .icon-success { color: var(--oc-success); }\n  .icon-error { color: var(--oc-error); }\n  .icon-pending { color: var(--oc-text-weak); }\n  .icon-cancelled { color: var(--oc-icon-base); }\n  .headline { margin: 0; font-size: 1.1875rem; font-weight: 500; line-height: 1.3; letter-spacing: -0.012em; color: var(--oc-text-strong); }\n  .message { margin: 0.5rem 0 0; font-size: 0.9375rem; color: var(--oc-text-base); }\n  .detail {\n    margin: 1.25rem 0 0;\n    padding: 0.75rem 0.875rem;\n    text-align: left;\n    font-family: var(--oc-font-mono);\n    font-size: 0.8125rem;\n    line-height: 1.55;\n    color: var(--oc-text-strong);\n    background: var(--oc-detail-bg);\n    border: 1px solid var(--oc-detail-border);\n    border-radius: 8px;\n    white-space: pre-wrap;\n    word-break: break-word;\n    max-height: 9.5rem;\n    overflow: auto;\n  }\n  .detail[hidden] { display: none; }\n  .footnote { margin: 1.5rem 0 0; font-size: 0.8125rem; color: var(--oc-text-weak); }\n  .spinner { animation: oc-spin 0.8s linear infinite; transform-origin: center; }\n  @keyframes oc-spin { to { transform: rotate(360deg); } }\n"))))))))); }
+fn th_op_wordmark() -> Str { return th_s("<svg class=\"wordmark\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 234 42\" fill=\"none\" aria-label=\"OpenCode\" role=\"img\">\n        <path d=\"M18 30H6V18H18V30Z\" fill=\"var(--oc-icon-weak)\" />\n        <path d=\"M18 12H6V30H18V12ZM24 36H0V6H24V36Z\" fill=\"var(--oc-icon-base)\" />\n        <path d=\"M48 30H36V18H48V30Z\" fill=\"var(--oc-icon-weak)\" />\n        <path d=\"M36 30H48V12H36V30ZM54 36H36V42H30V6H54V36Z\" fill=\"var(--oc-icon-base)\" />\n        <path d=\"M84 24V30H66V24H84Z\" fill=\"var(--oc-icon-weak)\" />\n        <path d=\"M84 24H66V30H84V36H60V6H84V24ZM66 18H78V12H66V18Z\" fill=\"var(--oc-icon-base)\" />\n        <path d=\"M108 36H96V18H108V36Z\" fill=\"var(--oc-icon-weak)\" />\n        <path d=\"M108 12H96V36H90V6H108V12ZM114 36H108V12H114V36Z\" fill=\"var(--oc-icon-base)\" />\n        <path d=\"M144 30H126V18H144V30Z\" fill=\"var(--oc-icon-weak)\" />\n        <path d=\"M144 12H126V30H144V36H120V6H144V12Z\" fill=\"var(--oc-icon-strong)\" />\n        <path d=\"M168 30H156V18H168V30Z\" fill=\"var(--oc-icon-weak)\" />\n        <path d=\"M168 12H156V30H168V12ZM174 36H150V6H174V36Z\" fill=\"var(--oc-icon-strong)\" />\n        <path d=\"M198 30H186V18H198V30Z\" fill=\"var(--oc-icon-weak)\" />\n        <path d=\"M198 12H186V30H198V12ZM204 36H180V6H198V0H204V36Z\" fill=\"var(--oc-icon-strong)\" />\n        <path d=\"M234 24V30H216V24H234Z\" fill=\"var(--oc-icon-weak)\" />\n        <path d=\"M216 12V18H228V12H216ZM234 24H216V30H234V36H210V6H234V24Z\" fill=\"var(--oc-icon-strong)\" />\n      </svg>"); }
+fn th_op_icon_check() -> Str { return th_s("<svg viewBox=\"0 0 24 24\" width=\"30\" height=\"30\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\" /><path d=\"m8.5 12.5 2.4 2.4 4.6-5.4\" /></svg>"); }
+fn th_op_icon_cross() -> Str { return th_s("<svg viewBox=\"0 0 24 24\" width=\"30\" height=\"30\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\" /><path d=\"m9 9 6 6m0-6-6 6\" /></svg>"); }
+fn th_op_icon_dash() -> Str { return th_s("<svg viewBox=\"0 0 24 24\" width=\"30\" height=\"30\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\" /><path d=\"M8.5 12h7\" /></svg>"); }
+fn th_op_icon_spinner() -> Str { return th_s("<svg class=\"spinner\" viewBox=\"0 0 24 24\" width=\"30\" height=\"30\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\" opacity=\"0.2\" /><path d=\"M21 12a9 9 0 0 0-9-9\" /></svg>"); }
+fn th_op_auto_close_script() -> Str { return th_s("setTimeout(function(){try{window.close()}catch(e){}},2500)"); }
+
+fn th_op_trim_ws(s: Str) -> Str {
+    let start: i64 = 0;
+    let stop: i64 = s.len as i64;
+    while start < stop {
+        let b: i64 = str_byte(s, start as u64);
+        if b == 32 || b == 9 || b == 10 || b == 13 {
+            start = start + 1;
+        } else {
+            return th_op_trim_ws_tail(s, start, stop);
+        };
+    }
+    return th_s("");
+}
+fn th_op_trim_ws_tail(s: Str, start: i64, stop0: i64) -> Str {
+    let stop: i64 = stop0;
+    while stop > start {
+        let b: i64 = str_byte(s, (stop - 1) as u64);
+        if b == 32 || b == 9 || b == 10 || b == 13 {
+            stop = stop - 1;
+        } else {
+            return str_sub(s, start as u64, (stop - start) as u64);
+        };
+    }
+    return th_s("");
+}
+
+fn th_op_render_card(status: Str, headline: Str, message: Str,
+                     has_detail: bool, detail: Str,
+                     footnote: Str) -> Str {
+    let trimmed: Str = th_s("");
+    if has_detail { trimmed = th_op_trim_ws(detail); };
+    let hidden: Str = th_s(" hidden");
+    let detail_html: Str = th_s("");
+    if trimmed.len > 0 {
+        hidden = th_s("");
+        detail_html = th_op_escape_html(trimmed);
+    };
+    return th_cat(th_s("<main class=\"card\" id=\"oc-card\" data-status=\""), th_cat(status, th_cat(th_s("\" role=\"status\" aria-live=\"polite\">\n      <div class=\"brand\">"), th_cat(th_op_wordmark(), th_cat(th_s("</div>\n      <div class=\"status\" aria-hidden=\"true\">\n        <span class=\"icon icon-pending\">"), th_cat(th_op_icon_spinner(), th_cat(th_s("</span>\n        <span class=\"icon icon-success\">"), th_cat(th_op_icon_check(), th_cat(th_s("</span>\n        <span class=\"icon icon-error\">"), th_cat(th_op_icon_cross(), th_cat(th_s("</span>\n        <span class=\"icon icon-cancelled\">"), th_cat(th_op_icon_dash(), th_cat(th_s("</span>\n      </div>\n      <h1 class=\"headline\" id=\"oc-headline\">"), th_cat(th_op_escape_html(headline), th_cat(th_s("</h1>\n      <p class=\"message\" id=\"oc-message\">"), th_cat(message, th_cat(th_s("</p>\n      <pre class=\"detail\" id=\"oc-detail\""), th_cat(hidden, th_cat(th_s(">"), th_cat(detail_html, th_cat(th_s("</pre>\n      <p class=\"footnote\" id=\"oc-footnote\">"), th_cat(th_op_escape_html(footnote), th_s("</p>\n    </main>")))))))))))))))))))))));
+}
+
+fn th_op_render_document(title: Str, body: Str,
+                         has_script: bool, script: Str) -> Str {
+    let script_html: Str = th_s("");
+    if has_script {
+        script_html = th_cat(th_s("\n    <script>"),
+                             th_cat(script, th_s("</script>")));
+    };
+    return th_cat(th_s("<!doctype html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n    <meta name=\"robots\" content=\"noindex\" />\n    <title>"), th_cat(th_op_escape_html(title), th_cat(th_s(" \\xc2\\xb7 OpenCode</title>\n    <style>"), th_cat(th_op_styles(), th_cat(th_s("</style>\n  </head>\n  <body>\n    "), th_cat(body, th_cat(script_html, th_s("\n  </body>\n</html>"))))))));
+}
+
+fn th_op_success(has_provider: bool, provider: Str,
+                 auto_close: bool) -> Str {
+    let message: Str = th_s("OpenCode is now authorized.");
+    if has_provider {
+        message = th_cat(th_s("OpenCode is now connected to "),
+            th_cat(th_op_escape_html(provider), th_s(".")));
+    };
+    let body: Str = th_op_render_card(th_s("success"),
+        th_s("Authorization successful"), message, false, th_s(""),
+        th_s("You can close this window."));
+    return th_op_render_document(
+        th_s("Authorization successful"), body, auto_close,
+        th_op_auto_close_script());
+}
+fn th_op_error(has_provider: bool, provider: Str,
+               detail: Str) -> Str {
+    let message: Str =
+        th_s("OpenCode couldn't complete authorization.");
+    if has_provider {
+        message = th_cat(
+            th_s("OpenCode couldn't finish connecting to "),
+            th_cat(th_op_escape_html(provider), th_s(".")));
+    };
+    let body: Str = th_op_render_card(th_s("error"),
+        th_s("Authorization failed"), message, true, detail,
+        th_s("Close this window and try again from OpenCode."));
+    return th_op_render_document(
+        th_s("Authorization failed"), body, false, th_s(""));
+}
+fn th_op_cancelled(has_provider: bool, provider: Str) -> Str {
+    let message: Str = th_s("OpenCode wasn't connected.");
+    if has_provider {
+        message = th_cat(th_s("You didn't connect OpenCode to "),
+            th_cat(th_op_escape_html(provider), th_s(".")));
+    };
+    let body: Str = th_op_render_card(th_s("cancelled"),
+        th_s("Authorization cancelled"), message, false, th_s(""),
+        th_s("You can close this window."));
+    return th_op_render_document(
+        th_s("Authorization cancelled"), body, false, th_s(""));
+}
+fn th_op_json_string(s: Str) -> Str {
+    // Json.escape_into verbatim (incl \b and \f)
+    let out: Vec<u8> = Vec::new();
+    th_push_u8(&out, 34);
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b == 34 {
+            th_push_u8(&out, 92); th_push_u8(&out, 34);
+        } else if b == 92 {
+            th_push_u8(&out, 92); th_push_u8(&out, 92);
+        } else if b == 10 {
+            th_push_u8(&out, 92); th_push_u8(&out, 110);
+        } else if b == 13 {
+            th_push_u8(&out, 92); th_push_u8(&out, 114);
+        } else if b == 9 {
+            th_push_u8(&out, 92); th_push_u8(&out, 116);
+        } else if b == 8 {
+            th_push_u8(&out, 92); th_push_u8(&out, 98);
+        } else if b == 12 {
+            th_push_u8(&out, 92); th_push_u8(&out, 102);
+        } else if b < 32 {
+            let hex: Str = th_s("0123456789abcdef");
+            th_push_u8(&out, 92); th_push_u8(&out, 117);
+            th_push_u8(&out, 48); th_push_u8(&out, 48);
+            th_push_u8(&out, str_byte(hex, (b / 16) as u64) as u8);
+            th_push_u8(&out, str_byte(hex, (b % 16) as u64) as u8);
+        } else {
+            th_push_u8(&out, b as u8);
+        };
+        i = i + 1;
+    }
+    th_push_u8(&out, 34);
+    return str_from_vec(out);
+}
+fn th_op_script_string(value: Str) -> Str {
+    let json: Str = th_op_json_string(value);
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < json.len {
+        if str_byte(json, i) == 60 {
+            out = th_cat(out, th_s("\\u003c"));
+        } else {
+            out = th_cat(out, str_sub(json, i, 1));
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn th_op_bootstrap_script(token_path: Str, has_provider: bool,
+                          provider: Str) -> Str {
+    let provider_value: Str = th_s("");
+    if has_provider { provider_value = provider; };
+    return th_cat(th_s("var PROVIDER="), th_cat(th_op_script_string(provider_value), th_cat(th_s(";\nvar TOKEN_URL=new URL("), th_cat(th_op_script_string(token_path), th_s(",window.location.origin).href;\n(function(){\n  var card=document.getElementById(\"oc-card\"),headline=document.getElementById(\"oc-headline\"),message=document.getElementById(\"oc-message\"),detail=document.getElementById(\"oc-detail\"),footnote=document.getElementById(\"oc-footnote\");\n  function fail(text){card.dataset.status=\"error\";headline.textContent=\"Authorization failed\";message.textContent=PROVIDER?(\"OpenCode couldn't finish connecting to \"+PROVIDER+\".\"):\"OpenCode couldn't complete authorization.\";if(text){detail.textContent=text;detail.hidden=false}footnote.textContent=\"Close this window and try again from OpenCode.\"}\n  function ok(){card.dataset.status=\"success\";headline.textContent=\"Authorization successful\";message.textContent=PROVIDER?(\"OpenCode is now connected to \"+PROVIDER+\".\"):\"OpenCode is now authorized.\";detail.hidden=true;footnote.textContent=\"You can close this window.\";setTimeout(function(){try{window.close()}catch(e){}},2500)}\n  try{\n    var hash=new URLSearchParams((window.location.hash||\"\").slice(1));\n    var search=new URLSearchParams(window.location.search||\"\");\n    var err=hash.get(\"error\")||search.get(\"error\");\n    var errDescription=hash.get(\"error_description\")||search.get(\"error_description\");\n    var body=err?{error:err,error_description:errDescription||\"\"}:{access_token:hash.get(\"access_token\")||\"\",expires_in:hash.get(\"expires_in\")||\"0\",state:hash.get(\"state\")||\"\"};\n    fetch(TOKEN_URL,{method:\"POST\",headers:{\"Content-Type\":\"application/json\"},body:JSON.stringify(body)}).then(function(res){\n      if(!res.ok)return res.text().catch(function(){return\"\"}).then(function(t){throw new Error(t||(\"callback failed (\"+res.status+\")\"))});\n      if(err){fail(errDescription||err);return}\n      ok();\n    }).catch(function(e){fail(String(e&&e.message?e.message:e))});\n  }catch(e){fail(String(e&&e.message?e.message:e))}\n})()")))));
+}
+
+fn th_op_bootstrap(token_path: Str, has_provider: bool,
+                   provider: Str) -> Str {
+    let message: Str = th_s("Completing authorization.");
+    if has_provider {
+        message = th_cat(th_s("Completing your "),
+            th_cat(th_op_escape_html(provider),
+                   th_s(" authorization.")));
+    };
+    let body: Str = th_op_render_card(th_s("pending"),
+        th_s("Finishing sign-in"), message, false, th_s(""),
+        th_s("You can close this window once sign-in finishes."));
+    return th_op_render_document(th_s("Finishing sign-in"), body,
+        true, th_op_bootstrap_script(token_path, has_provider,
+                                     provider));
+}
+fn th_op_pkg_rows_0(v: &Vec<Str>) {
+    th_push_str(v, th_s("@opencode/ai/providers/alibaba\talibaba\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/alibaba/chat\talibaba\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/alibaba/embeddings\talibaba\topenai-embeddings\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/alibaba/images\talibaba\talibaba-images\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/alibaba/messages\talibaba\tmessages\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/alibaba/responses\talibaba\tresponses\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/amazon-bedrock\tamazon-bedrock\tconverse\tsigv4"));
+    th_push_str(v, th_s("@opencode/ai/providers/amazon-bedrock/mantle\tamazon-bedrock\tresponses\tsigv4"));
+    th_push_str(v, th_s("@opencode/ai/providers/amazon-bedrock/mantle/chat\tamazon-bedrock\tchat-completions\tsigv4"));
+    th_push_str(v, th_s("@opencode/ai/providers/amazon-bedrock/mantle/messages\tamazon-bedrock\tmessages\tsigv4"));
+    th_push_str(v, th_s("@opencode/ai/providers/amazon-bedrock/mantle/responses\tamazon-bedrock\tresponses\tsigv4"));
+    th_push_str(v, th_s("@opencode/ai/providers/anthropic\tanthropic\tmessages\tauth-token"));
+    th_push_str(v, th_s("@opencode/ai/providers/anthropic-compatible\tanthropic-compatible\tmessages\tauth-token"));
+    th_push_str(v, th_s("@opencode/ai/providers/azure\tazure\tresponses\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/azure/chat\tazure\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/azure/embeddings\tazure\topenai-embeddings\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/azure/images\tazure\topenai-images\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/azure/messages\tazure\tmessages\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/azure/responses\tazure\tresponses\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/baseten\tbaseten\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/baseten/decisions\tbaseten\tbaseten-system-one\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/byteplus/videos\tbyteplus\tseedance-video\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/cerebras\tcerebras\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/cloudflare-ai-gateway\tcloudflare-ai-gateway\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/cloudflare-ai-gateway/decisions\tcloudflare-ai-gateway\tcloudflare-run-decisions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/cloudflare-workers-ai\tcloudflare-workers-ai\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/cloudflare-workers-ai/decisions\tcloudflare-workers-ai\tcloudflare-run-decisions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/cloudflare-workers-ai/images\tcloudflare-workers-ai\tcloudflare-workers-ai-images\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/cohere\tcohere\tcohere-chat\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/cohere/chat\tcohere\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/cohere/embeddings\tcohere\topenai-embeddings\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/deepgram/transcriptions\tdeepgram\tdeepgram-transcription\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/deepinfra\tdeepinfra\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/deepinfra/embeddings\tdeepinfra\topenai-embeddings\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/deepinfra/images\tdeepinfra\topenai-images\tapi-key"));
+}
+fn th_op_pkg_rows_1(v: &Vec<Str>) {
+    th_push_str(v, th_s("@opencode/ai/providers/deepseek\tdeepseek\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/digitalocean\tdigitalocean\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/digitalocean/decisions\tdigitalocean\tsystem-one\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/digitalocean/embeddings\tdigitalocean\topenai-embeddings\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/digitalocean/images\tdigitalocean\topenai-images\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/digitalocean/responses\tdigitalocean\tresponses\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/fireworks\tfireworks\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/fireworks/embeddings\tfireworks\topenai-embeddings\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/google\tgoogle\tgenerate-content\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/google-vertex\tgoogle-vertex\tgenerate-content\taccess-token"));
+    th_push_str(v, th_s("@opencode/ai/providers/google-vertex-messages\tgoogle-vertex\tmessages\taccess-token"));
+    th_push_str(v, th_s("@opencode/ai/providers/google-vertex/chat\tgoogle-vertex\tchat-completions\taccess-token"));
+    th_push_str(v, th_s("@opencode/ai/providers/google-vertex/embeddings\tgoogle-vertex\tgoogle-vertex-predict-embeddings\taccess-token"));
+    th_push_str(v, th_s("@opencode/ai/providers/google-vertex/gemini\tgoogle-vertex\tgenerate-content\taccess-token"));
+    th_push_str(v, th_s("@opencode/ai/providers/google-vertex/images\tgoogle-vertex\tgoogle-images\taccess-token"));
+    th_push_str(v, th_s("@opencode/ai/providers/google-vertex/interactions\tgoogle-vertex\tinteractions\taccess-token"));
+    th_push_str(v, th_s("@opencode/ai/providers/google-vertex/interactions-images\tgoogle-vertex\tinteractions-images\taccess-token"));
+    th_push_str(v, th_s("@opencode/ai/providers/google-vertex/messages\tgoogle-vertex\tmessages\taccess-token"));
+    th_push_str(v, th_s("@opencode/ai/providers/google-vertex/mistral\tgoogle-vertex\tmistral-chat\taccess-token"));
+    th_push_str(v, th_s("@opencode/ai/providers/google-vertex/responses\tgoogle-vertex\tresponses\taccess-token"));
+    th_push_str(v, th_s("@opencode/ai/providers/google-vertex/speech\tgoogle-vertex\tgoogle-speech\taccess-token"));
+    th_push_str(v, th_s("@opencode/ai/providers/google-vertex/transcriptions\tgoogle-vertex\tgoogle-transcription\taccess-token"));
+    th_push_str(v, th_s("@opencode/ai/providers/google/decisions\tgoogle\tgoogle-decisions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/google/embeddings\tgoogle\tgoogle-embed-content\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/google/images\tgoogle\tgoogle-images\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/google/interactions\tgoogle\tinteractions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/google/interactions-images\tgoogle\tinteractions-images\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/google/speech\tgoogle\tgoogle-speech\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/google/transcriptions\tgoogle\tgoogle-transcription\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/google/videos\tgoogle\tgoogle-interactions-video\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/groq\tgroq\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/meta\tmeta\tresponses\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/meta/chat\tmeta\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/meta/images\tmeta\tmeta-images\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/meta/messages\tmeta\tmessages\tapi-key"));
+}
+fn th_op_pkg_rows_2(v: &Vec<Str>) {
+    th_push_str(v, th_s("@opencode/ai/providers/meta/responses\tmeta\tresponses\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/minimax\tminimax\tmessages\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/minimax/chat\tminimax\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/minimax/images\tminimax\tminimax-images\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/minimax/messages\tminimax\tmessages\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/minimax/responses\tminimax\tresponses\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/minimax/videos\tminimax\tminimax-video\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/mistral\tmistral\tmistral-chat\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/moonshot\tmoonshotai\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/moonshot/chat\tmoonshotai\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/moonshot/messages\tmoonshotai\tmessages\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/moonshot/responses\tmoonshotai\tresponses\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/openai\topenai\tresponses\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/openai-compatible\topenai-compatible\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/openai-compatible/decisions\topenai-compatible\tsystem-one\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/openai-compatible/embeddings\topenai-compatible\topenai-embeddings\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/openai-compatible/images\topenai-compatible\topenai-images\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/openai-compatible/responses\topenai-compatible\tresponses\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/openai-compatible/speech\topenai-compatible\topenai-speech\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/openai-compatible/transcriptions\topenai-compatible\topenai-transcription\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/openai/chat\topenai\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/openai/decisions\topenai\topenai-decisions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/openai/embeddings\topenai\topenai-embeddings\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/openai/images\topenai\topenai-images\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/openai/responses\topenai\tresponses\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/openai/speech\topenai\topenai-speech\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/openai/transcriptions\topenai\topenai-transcription\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/opencode\topencode\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/opencode/decisions\topencode\tsystem-one\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/opencode/speech\topencode\topenai-speech\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/opencode/transcriptions\topencode\topenai-transcription\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/openrouter\topenrouter\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/openrouter/decisions\topenrouter\tsystem-one\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/openrouter/embeddings\topenrouter\topenai-embeddings\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/openrouter/images\topenrouter\topenai-images\tapi-key"));
+}
+fn th_op_pkg_rows_3(v: &Vec<Str>) {
+    th_push_str(v, th_s("@opencode/ai/providers/openrouter/responses\topenrouter\tresponses\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/openrouter/videos\topenrouter\topenrouter-video\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/togetherai\ttogetherai\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/typesafe-ai/decisions\ttypesafe-ai\tsystem-one\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/venice\tvenice\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/venice/responses\tvenice\tresponses\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/vercel-ai-gateway\tvercel-ai-gateway\tmessages\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/vercel-ai-gateway/chat\tvercel-ai-gateway\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/vercel-ai-gateway/decisions\tvercel-ai-gateway\topenai-decisions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/vercel-ai-gateway/embeddings\tvercel-ai-gateway\topenai-embeddings\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/vercel-ai-gateway/images\tvercel-ai-gateway\topenai-images\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/vercel-ai-gateway/messages\tvercel-ai-gateway\tmessages\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/vercel-ai-gateway/responses\tvercel-ai-gateway\tresponses\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/volcengine/videos\tvolcengine\tseedance-video\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/xai\txai\tresponses\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/xai/images\txai\txai-images\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/xai/speech\txai\txai-speech\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/xai/videos\txai\txai-video\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/zai\tzai\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/zai-coding-plan\tzai-coding-plan\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/zai-coding-plan/chat\tzai-coding-plan\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/zai-coding-plan/messages\tzai-coding-plan\tmessages\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/zai-coding-plan/responses\tzai-coding-plan\tresponses\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/zai/chat\tzai\tchat-completions\tapi-key"));
+    th_push_str(v, th_s("@opencode/ai/providers/zai/images\tzai\tzai-images\tapi-key"));
+}
+fn th_op_pkg_rows() -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    th_op_pkg_rows_0(&v);
+    th_op_pkg_rows_1(&v);
+    th_op_pkg_rows_2(&v);
+    th_op_pkg_rows_3(&v);
+    return v;
+}
+fn th_op_pkg_alias_rows_0(v: &Vec<Str>) {
+    th_push_str(v, th_s("@opencode/ai/providers/openai-compatible-responses\t@opencode/ai/providers/openai-compatible/responses"));
+}
+fn th_op_pkg_alias_rows() -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    th_op_pkg_alias_rows_0(&v);
+    return v;
+}
+fn th_op_pkg_keyless_0(v: &Vec<Str>) {
+    th_push_str(v, th_s("@opencode/ai/providers/anthropic"));
+    th_push_str(v, th_s("@opencode/ai/providers/anthropic-compatible"));
+    th_push_str(v, th_s("@opencode/ai/providers/baseten"));
+    th_push_str(v, th_s("@opencode/ai/providers/cerebras"));
+    th_push_str(v, th_s("@opencode/ai/providers/cloudflare-ai-gateway"));
+    th_push_str(v, th_s("@opencode/ai/providers/cloudflare-workers-ai"));
+    th_push_str(v, th_s("@opencode/ai/providers/deepinfra"));
+    th_push_str(v, th_s("@opencode/ai/providers/deepseek"));
+    th_push_str(v, th_s("@opencode/ai/providers/fireworks"));
+    th_push_str(v, th_s("@opencode/ai/providers/google"));
+    th_push_str(v, th_s("@opencode/ai/providers/google/interactions"));
+    th_push_str(v, th_s("@opencode/ai/providers/groq"));
+    th_push_str(v, th_s("@opencode/ai/providers/mistral"));
+    th_push_str(v, th_s("@opencode/ai/providers/openai-compatible"));
+    th_push_str(v, th_s("@opencode/ai/providers/openai-compatible/decisions"));
+    th_push_str(v, th_s("@opencode/ai/providers/openai-compatible/transcriptions"));
+    th_push_str(v, th_s("@opencode/ai/providers/openrouter"));
+    th_push_str(v, th_s("@opencode/ai/providers/togetherai"));
+    th_push_str(v, th_s("@opencode/ai/providers/vercel-ai-gateway"));
+    th_push_str(v, th_s("@opencode/ai/providers/xai"));
+}
+fn th_op_pkg_keyless() -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    th_op_pkg_keyless_0(&v);
+    return v;
+}
+
+fn th_op_auth_of_string(s: Str) -> Str {
+    if th_eq(s, th_s("auth-token")) { return th_s("auth-token"); };
+    if th_eq(s, th_s("access-token")) {
+        return th_s("access-token");
+    };
+    if th_eq(s, th_s("sigv4")) { return th_s("sigv4"); };
+    return th_s("api-key");
+}
+fn th_op_field(row: Str, idx: i64) -> Str {
+    let parts: Vec<Str> = th_fz_split_char(row, 9);
+    return parts[idx as u64];
+}
+fn th_op_pkg_all() -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let rows: Vec<Str> = th_op_pkg_rows();
+    let i: i64 = 0;
+    while i < len(rows) as i64 {
+        th_push_str(&out, th_op_field(rows[i as u64], 0));
+        i = i + 1;
+    }
+    let als: Vec<Str> = th_op_pkg_alias_rows();
+    i = 0;
+    while i < len(als) as i64 {
+        th_push_str(&out, th_op_field(als[i as u64], 0));
+        i = i + 1;
+    }
+    return out;
+}
+fn th_op_join_vec(v: Vec<Str>, sep: Str) -> Str {
+    return th_fz_join(&v, sep);
+}
+fn th_op_pkg_mem_all(name: Str) -> bool {
+    let all: Vec<Str> = th_op_pkg_all();
+    let i: i64 = 0;
+    while i < len(all) as i64 {
+        if th_eq(all[i as u64], name) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_op_pkg_get_row(specifier: Str) -> Str {
+    let key: Str = specifier;
+    let als: Vec<Str> = th_op_pkg_alias_rows();
+    let i: i64 = 0;
+    while i < len(als) as i64 {
+        if th_eq(th_op_field(als[i as u64], 0), specifier) {
+            key = th_op_field(als[i as u64], 1);
+        };
+        i = i + 1;
+    }
+    let rows: Vec<Str> = th_op_pkg_rows();
+    i = 0;
+    while i < len(rows) as i64 {
+        if th_eq(th_op_field(rows[i as u64], 0), key) {
+            return rows[i as u64];
+        };
+        i = i + 1;
+    }
+    return th_s("");
+}
+fn th_op_pkg_get(specifier: Str) -> Str {
+    let row: Str = th_op_pkg_get_row(specifier);
+    if row.len == 0 { return th_s("-"); };
+    return th_cat(th_op_field(row, 1),
+        th_cat(th_s("|"), th_cat(th_op_field(row, 2),
+            th_cat(th_s("|"), th_op_field(row, 3)))));
+}
+fn th_op_starts_with(s: Str, prefix: Str) -> bool {
+    if s.len < prefix.len { return false; };
+    return th_eq(str_sub(s, 0, prefix.len), prefix);
+}
+fn th_op_pkg_package_name(specifier: Str) -> Option<Str> {
+    let old_prefix: Str = th_s("@opencode-ai/ai/");
+    if th_op_starts_with(specifier, old_prefix) {
+        return Some(th_cat(th_s("@opencode/ai/"),
+            str_sub(specifier, old_prefix.len,
+                    specifier.len - old_prefix.len)));
+    };
+    if th_op_starts_with(specifier, th_s("@opencode/ai/")) {
+        return Some(specifier);
+    };
+    return None;
+}
+fn th_op_pkg_package_name_render(specifier: Str) -> Str {
+    let o: Option<Str> = th_op_pkg_package_name(specifier);
+    match o {
+        Some(v) => { return th_cat(th_s("some:"), v); },
+        None => { return th_s("none"); },
+    };
+    return th_s("none");
+}
+fn th_op_pkg_loadable(specifier: Str) -> bool {
+    let o: Option<Str> = th_op_pkg_package_name(specifier);
+    match o {
+        Some(name) => {
+            return th_op_pkg_get_row(name).len > 0;
+        },
+        None => { return false; },
+    };
+    return false;
+}
+fn th_op_pkg_uses_api_key_auth(has: bool, specifier: Str) -> bool {
+    if has == false { return false; };
+    let o: Option<Str> = th_op_pkg_package_name(specifier);
+    match o {
+        Some(name) => {
+            let row: Str = th_op_pkg_get_row(name);
+            if row.len == 0 { return false; };
+            let auth: Str = th_op_field(row, 3);
+            if th_eq(auth, th_s("api-key")) == false
+                && th_eq(auth, th_s("auth-token")) == false {
+                return false;
+            };
+            let provider: Str = th_op_field(row, 1);
+            if th_eq(provider, th_s("openai"))
+                || th_eq(provider, th_s("azure")) {
+                return true;
+            };
+            let allow: Vec<Str> = th_op_pkg_keyless();
+            let i: i64 = 0;
+            while i < len(allow) as i64 {
+                if th_eq(allow[i as u64], name) { return true; };
+                i = i + 1;
+            }
+            return false;
+        },
+        None => { return false; },
+    };
+    return false;
+}
+fn th_op_pkg_oauth_token_key(specifier: Str) -> Str {
+    if th_eq(specifier,
+             th_s("@opencode/ai/providers/google-vertex-messages")) {
+        return th_s("apiKey");
+    };
+    let row: Str = th_op_pkg_get_row(specifier);
+    if row.len == 0 { return th_s("apiKey"); };
+    let auth: Str = th_op_field(row, 3);
+    if th_eq(auth, th_s("auth-token")) { return th_s("authToken"); };
+    if th_eq(auth, th_s("access-token")) {
+        return th_s("accessToken");
+    };
+    return th_s("apiKey");
+}
+
+// pty_protocol
+fn th_op_meta_frame(cursor: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    th_push_u8(&out, 0);
+    let body: Str = th_cat(th_s("{\"cursor\":"),
+        th_cat(th_ff_itoa(cursor), th_s("}")));
+    let i: u64 = 0;
+    while i < body.len {
+        th_push_u8(&out, str_byte(body, i) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+fn th_op_replay_chunk() -> i64 { return 65536; }
+fn th_op_chunks(data: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let offset: i64 = 0;
+    let length: i64 = data.len as i64;
+    while offset < length {
+        let size: i64 = th_op_replay_chunk();
+        if length - offset < size { size = length - offset; };
+        th_push_str(&out, str_sub(data, offset as u64,
+                                  size as u64));
+        offset = offset + size;
+    }
+    return out;
+}
+fn th_op_repeat(byte: i64, n: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < n {
+        th_push_u8(&out, byte as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+fn th_op_hex_bytes(hex: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i + 1 < hex.len {
+        let hi: i64 = th_op_hex_digit(str_byte(hex, i));
+        let lo: i64 = th_op_hex_digit(str_byte(hex, i + 1));
+        th_push_u8(&out, (hi * 16 + lo) as u8);
+        i = i + 2;
+    }
+    return str_from_vec(out);
+}
+fn th_op_hex_digit(b: i64) -> i64 {
+    if b >= 48 && b <= 57 { return b - 48; };
+    if b >= 97 && b <= 102 { return b - 87; };
+    if b >= 65 && b <= 70 { return b - 55; };
+    return 0;
+}
+fn th_op_hex_render(s: Str) -> Str {
+    let hex: Str = th_s("0123456789abcdef");
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        th_push_u8(&out, str_byte(hex, (b / 16) as u64) as u8);
+        th_push_u8(&out, str_byte(hex, (b % 16) as u64) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+fn th_op_cont(s: Str, i: i64) -> bool {
+    if i >= s.len as i64 { return false; };
+    return (str_byte(s, i as u64) & 192) == 128;
+}
+fn th_op_valid_utf8(s: Str) -> bool {
+    let length: i64 = s.len as i64;
+    let i: i64 = 0;
+    while i < length {
+        let b: i64 = str_byte(s, i as u64);
+        if b < 128 {
+            i = i + 1;
+        } else if b >= 194 && b <= 223 {
+            if th_op_cont(s, i + 1) == false { return false; };
+            i = i + 2;
+        } else if b == 224 {
+            if i + 1 >= length { return false; };
+            let b1: i64 = str_byte(s, (i + 1) as u64);
+            if b1 < 160 || b1 > 191 { return false; };
+            if th_op_cont(s, i + 2) == false { return false; };
+            i = i + 3;
+        } else if b >= 225 && b <= 236 {
+            if th_op_cont(s, i + 1) == false { return false; };
+            if th_op_cont(s, i + 2) == false { return false; };
+            i = i + 3;
+        } else if b == 237 {
+            if i + 1 >= length { return false; };
+            let b1: i64 = str_byte(s, (i + 1) as u64);
+            if b1 < 128 || b1 > 159 { return false; };
+            if th_op_cont(s, i + 2) == false { return false; };
+            i = i + 3;
+        } else if b >= 238 && b <= 239 {
+            if th_op_cont(s, i + 1) == false { return false; };
+            if th_op_cont(s, i + 2) == false { return false; };
+            i = i + 3;
+        } else if b == 240 {
+            if i + 1 >= length { return false; };
+            let b1: i64 = str_byte(s, (i + 1) as u64);
+            if b1 < 144 || b1 > 191 { return false; };
+            if th_op_cont(s, i + 2) == false { return false; };
+            if th_op_cont(s, i + 3) == false { return false; };
+            i = i + 4;
+        } else if b >= 241 && b <= 243 {
+            if th_op_cont(s, i + 1) == false { return false; };
+            if th_op_cont(s, i + 2) == false { return false; };
+            if th_op_cont(s, i + 3) == false { return false; };
+            i = i + 4;
+        } else if b == 244 {
+            if i + 1 >= length { return false; };
+            let b1: i64 = str_byte(s, (i + 1) as u64);
+            if b1 < 128 || b1 > 143 { return false; };
+            if th_op_cont(s, i + 2) == false { return false; };
+            if th_op_cont(s, i + 3) == false { return false; };
+            i = i + 4;
+        } else {
+            return false;
+        };
+    }
+    return true;
+}
+fn th_op_decode_input(is_text: bool, message: Str) -> Option<Str> {
+    if is_text { return Some(message); };
+    if th_op_valid_utf8(message) { return Some(message); };
+    return None;
+}
+fn th_op_chunks_render(data: Str) -> Str {
+    let parts: Vec<Str> = th_op_chunks(data);
+    let lens: Vec<Str> = Vec::new();
+    let joined: Str = th_s("");
+    let i: i64 = 0;
+    while i < len(parts) as i64 {
+        th_push_str(&lens, th_ff_itoa(parts[i as u64].len as i64));
+        joined = th_cat(joined, parts[i as u64]);
+        i = i + 1;
+    }
+    return th_cat(th_ff_itoa(len(parts) as i64),
+        th_cat(th_s(":"), th_cat(th_fz_join(&lens, th_s(",")),
+            th_cat(th_s(":"), th_op_tf(th_eq(joined, data))))));
+}
+
+// pty_info
+
+struct ThOpPtyInfo {
+    ok: bool, error: Str, id: Str, title: Str, command: Str,
+    args: Vec<Str>, cwd: Str, status: Str, pid: i64,
+    has_exit: bool, exit_code: i64
+}
+fn th_op_info_err(msg: Str) -> ThOpPtyInfo {
+    return ThOpPtyInfo {
+        ok: false, error: msg, id: th_s(""), title: th_s(""),
+        command: th_s(""), args: Vec::new(), cwd: th_s(""),
+        status: th_s(""), pid: 0, has_exit: false, exit_code: 0
+    };
+}
+fn th_op_spec_fields(spec: Str) -> Vec<Str> {
+    if th_op_starts_with(spec, th_s("obj:")) == false {
+        return Vec::new();
+    };
+    let rest: Str = str_sub(spec, 4, spec.len - 4);
+    if rest.len == 0 { return Vec::new(); };
+    return th_fz_split_char(rest, 59);
+}
+fn th_op_spec_find(spec: Str, key: Str) -> Str {
+    // returns "kind^value" of first match, "" when absent
+    let fields: Vec<Str> = th_op_spec_fields(spec);
+    let i: i64 = 0;
+    while i < len(fields) as i64 {
+        let parts: Vec<Str> = th_fz_split_char(fields[i as u64], 94);
+        if th_eq(parts[0], key) {
+            let value: Str = th_s("");
+            if len(parts) as i64 > 2 { value = parts[2]; };
+            return th_cat(parts[1], th_cat(th_s("^"), value));
+        };
+        i = i + 1;
+    }
+    return th_s("");
+}
+fn th_op_spec_kind(found: Str) -> Str {
+    if found.len == 0 { return th_s(""); };
+    let parts: Vec<Str> = th_fz_split_char(found, 94);
+    return parts[0];
+}
+fn th_op_spec_value(found: Str) -> Str {
+    let parts: Vec<Str> = th_fz_split_char(found, 94);
+    if len(parts) as i64 > 1 { return parts[1]; };
+    return th_s("");
+}
+fn th_op_as_int(raw: Str, out: &Vec<i64>) -> bool {
+    // Json.as_int: float_of_string, is_integer, abs < 2^53.
+    // Raw assumed parser-produced JSON number text.
+    let i: u64 = 0;
+    let neg: bool = false;
+    if i < raw.len && str_byte(raw, i) == 45 {
+        neg = true; i = i + 1;
+    } else if i < raw.len && str_byte(raw, i) == 43 {
+        i = i + 1;
+    };
+    let value: f64 = 0.0;
+    let digits: i64 = 0;
+    while i < raw.len {
+        let b: i64 = str_byte(raw, i);
+        if b < 48 || b > 57 { return th_op_as_int_frac(raw, i, value, digits, neg, out); };
+        value = value * 10.0 + (b - 48) as f64;
+        digits = digits + 1;
+        i = i + 1;
+    }
+    return th_op_as_int_done(value, digits, neg, out);
+}
+fn th_op_as_int_frac(raw: Str, i0: u64, value0: f64,
+                     digits0: i64, neg: bool,
+                     out: &Vec<i64>) -> bool {
+    let i: u64 = i0;
+    let value: f64 = value0;
+    let digits: i64 = digits0;
+    if i < raw.len && str_byte(raw, i) == 46 {
+        i = i + 1;
+        let scale: f64 = 0.1;
+        let frac_digits: i64 = 0;
+        while i < raw.len {
+            let b: i64 = str_byte(raw, i);
+            if b < 48 || b > 57 { return th_op_as_int_exp(raw, i, value, digits + frac_digits, neg, out); };
+            value = value + (b - 48) as f64 * scale;
+            scale = scale / 10.0;
+            frac_digits = frac_digits + 1;
+            i = i + 1;
+        }
+        return th_op_as_int_done(value, digits + frac_digits, neg, out);
+    };
+    return th_op_as_int_exp(raw, i, value, digits, neg, out);
+}
+fn th_op_as_int_exp(raw: Str, i0: u64, value0: f64,
+                    digits: i64, neg: bool,
+                    out: &Vec<i64>) -> bool {
+    let i: u64 = i0;
+    let value: f64 = value0;
+    if i < raw.len
+        && (str_byte(raw, i) == 101 || str_byte(raw, i) == 69) {
+        i = i + 1;
+        let eneg: bool = false;
+        if i < raw.len && str_byte(raw, i) == 45 {
+            eneg = true; i = i + 1;
+        } else if i < raw.len && str_byte(raw, i) == 43 {
+            i = i + 1;
+        };
+        let exp: i64 = 0;
+        let edigits: i64 = 0;
+        while i < raw.len {
+            let b: i64 = str_byte(raw, i);
+            if b < 48 || b > 57 { return false; };
+            exp = exp * 10 + (b - 48);
+            if exp > 400 { exp = 401; };
+            edigits = edigits + 1;
+            i = i + 1;
+        }
+        if edigits == 0 { return false; };
+        let k: i64 = 0;
+        while k < exp {
+            if eneg { value = value / 10.0; }
+            else { value = value * 10.0; };
+            k = k + 1;
+        }
+        return th_op_as_int_done(value, digits, neg, out);
+    };
+    if i != raw.len { return false; };
+    return th_op_as_int_done(value, digits, neg, out);
+}
+fn th_op_as_int_done(value0: f64, digits: i64, neg: bool,
+                     out: &Vec<i64>) -> bool {
+    if digits == 0 { return false; };
+    let value: f64 = value0;
+    if neg { value = 0.0 - value; };
+    if value >= 9007199254740992.0 { return false; };
+    if value <= 0.0 - 9007199254740992.0 { return false; };
+    let iv: i64 = value as i64;
+    if iv as f64 != value { return false; };
+    out[0] = iv;
+    return true;
+}
+fn th_op_nonneg(found: Str, out: &Vec<i64>) -> bool {
+    if th_eq(th_op_spec_kind(found), th_s("num")) == false {
+        return false;
+    };
+    if th_op_as_int(th_op_spec_value(found), out) == false {
+        return false;
+    };
+    return out[0] >= 0;
+}
+fn th_op_pty_info_decode(spec: Str) -> ThOpPtyInfo {
+    let id_f: Str = th_op_spec_find(spec, th_s("id"));
+    let title_f: Str = th_op_spec_find(spec, th_s("title"));
+    let cmd_f: Str = th_op_spec_find(spec, th_s("command"));
+    let args_f: Str = th_op_spec_find(spec, th_s("args"));
+    let cwd_f: Str = th_op_spec_find(spec, th_s("cwd"));
+    let status_f: Str = th_op_spec_find(spec, th_s("status"));
+    let pid_f: Str = th_op_spec_find(spec, th_s("pid"));
+    let pid_out: Vec<i64> = Vec::new();
+    th_push_i64(&pid_out, 0);
+    let pid_ok: bool = th_op_nonneg(pid_f, &pid_out);
+    if th_eq(th_op_spec_kind(id_f), th_s("str")) == false
+        || th_eq(th_op_spec_kind(title_f), th_s("str")) == false
+        || th_eq(th_op_spec_kind(cmd_f), th_s("str")) == false
+        || th_eq(th_op_spec_kind(args_f), th_s("args")) == false
+        || th_eq(th_op_spec_kind(cwd_f), th_s("str")) == false
+        || th_eq(th_op_spec_kind(status_f), th_s("str")) == false
+        || pid_ok == false {
+        return th_op_info_err(th_s("Pty.Info: invalid info"));
+    };
+    let id: Str = th_op_spec_value(id_f);
+    let status: Str = th_op_spec_value(status_f);
+    if id.len < 3 || th_eq(str_sub(id, 0, 3), th_s("pty")) == false
+        || (th_eq(status, th_s("running")) == false
+            && th_eq(status, th_s("exited")) == false) {
+        return th_op_info_err(th_s("Pty.Info: invalid info"));
+    };
+    let args: Vec<Str> = Vec::new();
+    let args_raw: Str = th_op_spec_value(args_f);
+    if args_raw.len > 0 {
+        let elems: Vec<Str> = th_fz_split_char(args_raw, 44);
+        let i: i64 = 0;
+        while i < len(elems) as i64 {
+            let kv: Vec<Str> = th_fz_split_char(elems[i as u64], 58);
+            if th_eq(kv[0], th_s("str")) == false {
+                return th_op_info_err(
+                    th_s("Pty.Info: invalid args or exitCode"));
+            };
+            let v: Str = th_s("");
+            if len(kv) as i64 > 1 { v = kv[1]; };
+            th_push_str(&args, v);
+            i = i + 1;
+        }
+    };
+    let exit_f: Str = th_op_spec_find(spec, th_s("exitCode"));
+    let has_exit: bool = false;
+    let exit_code: i64 = 0;
+    if exit_f.len > 0 {
+        let exit_out: Vec<i64> = Vec::new();
+        th_push_i64(&exit_out, 0);
+        if th_op_nonneg(exit_f, &exit_out) == false {
+            return th_op_info_err(
+                th_s("Pty.Info: invalid args or exitCode"));
+        };
+        has_exit = true;
+        exit_code = exit_out[0];
+    };
+    return ThOpPtyInfo {
+        ok: true, error: th_s(""), id: id,
+        title: th_op_spec_value(title_f),
+        command: th_op_spec_value(cmd_f), args: args,
+        cwd: th_op_spec_value(cwd_f), status: status,
+        pid: pid_out[0], has_exit: has_exit, exit_code: exit_code
+    };
+}
+fn th_op_pty_info_render(info: ThOpPtyInfo) -> Str {
+    if info.ok == false {
+        return th_cat(th_s("err|"), info.error);
+    };
+    let exit_s: Str = th_s("-");
+    if info.has_exit { exit_s = th_ff_itoa(info.exit_code); };
+    return th_cat(th_s("ok|"), th_cat(info.id,
+        th_cat(th_s("|"), th_cat(info.title,
+        th_cat(th_s("|"), th_cat(info.command,
+        th_cat(th_s("|"), th_cat(th_fz_join(&info.args, th_s(",")),
+        th_cat(th_s("|"), th_cat(info.cwd,
+        th_cat(th_s("|"), th_cat(info.status,
+        th_cat(th_s("|"), th_cat(th_ff_itoa(info.pid),
+        th_cat(th_s("|"), exit_s)))))))))))))));
+}
+
+// tool_wire
+struct ThOpWire { names: Vec<Str>, descs: Vec<Str>,
+                  schemas: Vec<Str> }
+fn th_op_wire_names_0(v: &Vec<Str>) {
+    th_push_str(v, th_s("edit"));
+    th_push_str(v, th_s("glob"));
+    th_push_str(v, th_s("grep"));
+    th_push_str(v, th_s("question"));
+    th_push_str(v, th_s("read"));
+    th_push_str(v, th_s("shell"));
+    th_push_str(v, th_s("skill"));
+    th_push_str(v, th_s("webfetch"));
+    th_push_str(v, th_s("websearch"));
+    th_push_str(v, th_s("write"));
+    th_push_str(v, th_s("execute"));
+}
+fn th_op_wire_names() -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    th_op_wire_names_0(&v);
+    return v;
+}
+fn th_op_wire_descs_raw_0(v: &Vec<Str>) {
+    th_push_str(v, th_s("Edit the contents of a file by finding and replacing exact text. When editing text from Read output, preserve the exact indentation (tabs or spaces) and omit the line-number prefix, such as `1: `. Never include the prefix in oldString or newString. Write line breaks as \\n; the file's existing CRLF or LF line endings are matched and preserved. To change line endings themselves, make oldString and newString differ only in \\r; that edit applies to the exact bytes. If there is no exact match, the edit retries while ignoring typographic quote, dash, and space variants, then trailing whitespace on each line. The edit fails if oldString is not found. By default, oldString must identify a UNIQUE location. Multiple matches FAIL unless replaceAll is true. Add more surrounding context to disambiguate, or set replaceAll to true to replace every occurrence. Use replaceAll when the change should apply to every occurrence, such as renaming a variable."));
+    th_push_str(v, th_s("Search file paths using a glob pattern (examples: \"**/*.ts\", \"src/**/*.tsx\")."));
+    th_push_str(v, th_s("Search file contents using ripgrep's regular expression syntax or literal text matching. Use it to locate specific code, symbols, or text patterns, and narrow searches with `path` or `include`. Returns matching file paths, line numbers, and line previews."));
+    th_push_str(v, th_s("Use this tool when you genuinely need a decision or clarification from the user, whether before starting, while working, or at the end of a turn. This allows you to:\n1. Gather user preferences or requirements\n2. Clarify ambiguous instructions\n3. Get decisions on implementation or plan choices\n4. Offer choices to the user about what direction or next step to take.\n\nUsage notes:\n- Only ask when the answer cannot be resolved from the codebase or context\n- A \"Type your own answer\" option is added automatically; don't include a separate option for free form answers\n- Set `multiple: true` to allow selecting more than one option\n- If you recommend a specific option, make that the first option in the list and add \"(Recommended)\" at the end of the label"));
+    th_push_str(v, th_s("Read the contents of a file or directory. Supports text files, images, and PDFs. Each text line is prefixed by its 1-based line number as <line>: <content>. The prefix is for reference and is not part of the file content. Directory entries are returned one per line. Use offset and limit to read large files or directories in sections. Prefer one larger read over many small slices, and use grep to find specific content in large files."));
+    th_push_str(v, th_s("Execute a shell command and return its output. Commands run on Linux using bash. Quote file paths containing spaces or special characters. Prefer dedicated tools over shell commands when possible. When output is large, the full result is saved to a file and a truncated preview is returned. Rely on automatic truncation unless filtering the output is more useful. Commands still running after their timeout move to the background. Background commands return immediately, and you will be notified when they complete. The current session ID is available in the OPENCODE_SESSION_ID environment variable."));
+    th_push_str(v, th_s("Load a specialized skill's instructions and resources into the current conversation when the task at hand matches its description.\n\nThe skill ID must match an available skill or a skill explicitly referenced by the user."));
+    th_push_str(v, th_s("Fetch content from an HTTP or HTTPS URL and return it as text, markdown, or HTML. Markdown is the default.\n\nUse a more targeted tool when one is available. This tool is read-only. Large text results may be replaced with a preview while the complete output is retained in managed storage."));
+    th_push_str(v, th_s("Search the web using the user's selected search integration. Use this for current information beyond knowledge cutoff.\n\nThe current year is {YEAR}. Use this year when searching for recent information or current events."));
+    th_push_str(v, th_s("Writes a file to the local filesystem, overwriting if one exists.\n\nMissing parent directories are created automatically.\n\nUse this tool to create new files or overwrite existing files. For partial changes, use the edit tool instead."));
+    th_push_str(v, th_s("Run OCaml in a confined Code Mode runtime to script tool calls and HTTP requests and compose their results.\nSend plain OCaml exactly as written: no code fence, JSON or other wrapper. Tool calls are OCaml: let a = tools.read {|{\"path\":\"README.md\"}|} in return a.content\nThe `session_id` value is the calling session's ID.\nEach call is a fresh program; nothing carries over from earlier calls.\nNo imports, direct filesystem access or timers. All external access is via `tools`.\nInside `execute`, call only tools listed in the Code Mode catalog instructions or returned by `search`, via `tools` with their exact paths; ignore tools shown outside that catalog, which this runtime lacks. Don't infer or normalize names; keep bracket notation like `tools.<namespace>.[\"tool-name\"] input`. Input is a JSON literal {|..|}, a record { field = value }, or a value.\nPrefer an explicit `return`; if omitted, the final expression becomes the result. Bind steps with let .. in, access fields with x.field, index with x.(i), concatenate strings with ^.\nEvery call completes before the next binding runs; dependent steps in order. Independent calls together with all [fun () -> tools.a ..; fun () -> tools.b ..]. Do as much as you can in one program."));
+}
+fn th_op_wire_descs_raw() -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    th_op_wire_descs_raw_0(&v);
+    return v;
+}
+fn th_op_wire_schemas_0(v: &Vec<Str>) {
+    th_push_str(v, th_s("{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"File to edit\"},\"oldString\":{\"type\":\"string\",\"description\":\"Exact text to find and replace\"},\"newString\":{\"type\":\"string\",\"description\":\"Text to replace oldString with (must differ from oldString)\"},\"replaceAll\":{\"type\":\"boolean\",\"description\":\"Whether to replace every occurrence of oldString. When false, oldString must match exactly once. Defaults to false.\"}},\"required\":[\"path\",\"oldString\",\"newString\"],\"additionalProperties\":false}"));
+    th_push_str(v, th_s("{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\",\"description\":\"Glob pattern to match files against\"},\"path\":{\"type\":\"string\",\"description\":\"Directory to search. Defaults to the current working directory.\"},\"hidden\":{\"type\":\"boolean\",\"description\":\"Include hidden files and directories (default: false).\"},\"limit\":{\"type\":\"integer\",\"exclusiveMinimum\":0,\"description\":\"Maximum number of matching files to return (default: 100)\"}},\"required\":[\"pattern\"],\"additionalProperties\":false}"));
+    th_push_str(v, th_s("{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\",\"minLength\":1,\"description\":\"Regular expression or literal text to match in file contents.\"},\"path\":{\"type\":\"string\",\"description\":\"File or directory to search. Defaults to the current working directory.\"},\"include\":{\"type\":\"string\",\"description\":\"Glob pattern to filter files (for example, \\\"*.js\\\" or \\\"*.{ts,tsx}\\\")\"},\"literal\":{\"type\":\"boolean\",\"description\":\"Treat `pattern` as exact text instead of a regular expression (default: false). When true, alternation (`|`) and other regex operators are matched literally; omit `literal` for regex searches.\"},\"caseSensitive\":{\"type\":\"boolean\",\"description\":\"Use case-sensitive matching (default: true).\"},\"limit\":{\"type\":\"integer\",\"exclusiveMinimum\":0,\"description\":\"Maximum number of matching lines to return (default: 100)\"}},\"required\":[\"pattern\"],\"additionalProperties\":false}"));
+    th_push_str(v, th_s("{\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"question\":{\"type\":\"string\",\"description\":\"Complete question\"},\"header\":{\"type\":\"string\",\"description\":\"Very short label (max 30 chars)\"},\"options\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\",\"description\":\"Display text (1-5 words, concise)\"},\"description\":{\"type\":\"string\",\"description\":\"Explanation of choice\"}},\"required\":[\"label\",\"description\"],\"additionalProperties\":false},\"description\":\"Available choices\"},\"multiple\":{\"type\":\"boolean\",\"description\":\"Allow selecting multiple choices\"}},\"required\":[\"question\",\"header\",\"options\"],\"additionalProperties\":false},\"minItems\":1,\"description\":\"Questions to ask\"}},\"required\":[\"questions\"],\"additionalProperties\":false}"));
+    th_push_str(v, th_s("{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"File or directory to read\"},\"offset\":{\"type\":\"integer\",\"description\":\"The line or directory entry to start reading from (1-based)\"},\"limit\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"The maximum number of lines or directory entries to read (defaults to and capped at 2000)\"}},\"required\":[\"path\"],\"additionalProperties\":false}"));
+    th_push_str(v, th_s("{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\",\"description\":\"Shell command string to execute\"},\"workdir\":{\"type\":\"string\",\"description\":\"Working directory to execute the command in. Defaults to the current working directory. When possible, avoid changing directories in the command and set the working directory here instead.\"},\"timeout\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"Optional timeout in milliseconds. The foreground wait defaults to 120000 and is capped at 600000 (10 minutes). After that, the command moves to the background and you will be notified when it finishes. With background: true, an explicit timeout stops the command.\"},\"background\":{\"type\":\"boolean\",\"description\":\"Run the command in the background and return immediately (useful for dev servers and long-running builds). You do not need to use '&' at the end of the command when using this parameter. You will be notified when it completes. DO NOT poll for completion.\"}},\"required\":[\"command\"],\"additionalProperties\":false}"));
+    th_push_str(v, th_s("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\",\"description\":\"The ID of an available skill or a skill explicitly referenced by the user\"}},\"required\":[\"id\"],\"additionalProperties\":false}"));
+    th_push_str(v, th_s("{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\",\"description\":\"The HTTP or HTTPS URL to fetch content from\"},\"format\":{\"type\":\"string\",\"enum\":[\"text\",\"markdown\",\"html\"],\"description\":\"The format to return the content in. Defaults to markdown.\"},\"timeout\":{\"type\":\"number\",\"exclusiveMinimum\":0,\"maximum\":120,\"description\":\"Optional timeout in seconds (maximum: 120)\"}},\"required\":[\"url\"],\"additionalProperties\":false}"));
+    th_push_str(v, th_s("{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"description\":\"Websearch query\"}},\"required\":[\"query\"],\"additionalProperties\":false}"));
+    th_push_str(v, th_s("{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"Path to the file to write to\"},\"content\":{\"type\":\"string\",\"description\":\"Content to write to the file\"}},\"required\":[\"path\",\"content\"],\"additionalProperties\":false}"));
+    th_push_str(v, th_s("{\"type\":\"object\",\"properties\":{\"code\":{\"type\":\"string\"}},\"required\":[\"code\"],\"additionalProperties\":false}"));
+}
+fn th_op_wire_schemas() -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    th_op_wire_schemas_0(&v);
+    return v;
+}
+
+fn th_op_replace_year(s: Str, year: i64) -> Str {
+    let needle: Str = th_s("{YEAR}");
+    let i: i64 = 0;
+    while i + needle.len as i64 <= s.len as i64 {
+        if th_eq(str_sub(s, i as u64, needle.len), needle) {
+            return th_cat(str_sub(s, 0, i as u64),
+                th_cat(th_ff_itoa(year),
+                    str_sub(s, (i + needle.len as i64) as u64,
+                        (s.len as i64 - i - needle.len as i64)
+                            as u64)));
+        };
+        i = i + 1;
+    }
+    return s;
+}
+fn th_op_tool_wire_overrides(year: i64) -> ThOpWire {
+    let raw: Vec<Str> = th_op_wire_descs_raw();
+    let descs: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(raw) as i64 {
+        th_push_str(&descs, th_op_replace_year(raw[i as u64], year));
+        i = i + 1;
+    }
+    return ThOpWire { names: th_op_wire_names(), descs: descs,
+                      schemas: th_op_wire_schemas() };
+}
+fn th_op_lens_join(v: &Vec<Str>) -> Str {
+    let lens: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < len(v) as i64 {
+        th_push_str(&lens, th_ff_itoa(v[i as u64].len as i64));
+        i = i + 1;
+    }
+    return th_fz_join(&lens, th_s(","));
+}
+fn th_op_wire_names_join(year: i64) -> Str {
+    let w: ThOpWire = th_op_tool_wire_overrides(year);
+    return th_fz_join(&w.names, th_s(","));
+}
+fn th_op_wire_desc_lens(year: i64) -> Str {
+    let w: ThOpWire = th_op_tool_wire_overrides(year);
+    return th_op_lens_join(&w.descs);
+}
+fn th_op_wire_schema_lens(year: i64) -> Str {
+    let w: ThOpWire = th_op_tool_wire_overrides(year);
+    return th_op_lens_join(&w.schemas);
+}
+fn th_op_wire_render(year: i64, idx: i64) -> Str {
+    let w: ThOpWire = th_op_tool_wire_overrides(year);
+    return th_cat(w.names[idx as u64],
+        th_cat(th_s("|"), th_cat(w.descs[idx as u64],
+            th_cat(th_s("|"), w.schemas[idx as u64]))));
+}
+
+fn th_op_decode_render(is_text: bool, hex: Str) -> Str {
+    let o: Option<Str> =
+        th_op_decode_input(is_text, th_op_hex_bytes(hex));
+    match o {
+        Some(v) => {
+            return th_cat(th_s("some:"), th_op_hex_render(v));
+        },
+        None => { return th_s("none"); },
+    };
+    return th_s("none");
+}

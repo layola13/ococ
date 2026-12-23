@@ -25636,3 +25636,1579 @@ let () =
   line "fs.walk_depth_cap" (fs_scenario "/work/.git^d;/work/d1^d;/work/d1/d2^d;/work/d1/d2/d3^d;/work/d1/d2/d3/d4^d;/work/d1/d2/d3/d4/d5^d;/work/d1/d2/d3/d4/d5/d6^d;/work/d1/d2/d3/d4/d5/d6/d7^d;/work/d1/d2/d3/d4/d5/d6/d7/d8^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33/d34^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33/d34/d35^d;/work/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/d11/d12/d13/d14/d15/d16/d17/d18/d19/d20/d21/d22/d23/d24/d25/d26/d27/d28/d29/d30/d31/d32/d33/d34/d35/leaf.txt^f;/work/shallow.txt^f~find^/work^leaf^-^10^100^-^Unix^/home/u^-;find^/work^shallow^-^10^100^-^Unix^/home/u^-");
   line "fs.find_empty_tree" (fs_scenario "/work/.git^d~find^/work^^-^10^100^-^Unix^/home/u^-");
   line "fs.find_rg_empty_tree" (fs_scenario "/work/.git^d~find^/work^x^-^10^100^1^Unix^/home/u^-");
+;;
+
+module Json51 = struct
+(* JSON / JSONC values, mirroring how opencode parses configuration:
+   core/src/config.ts uses jsonc-parser with allowTrailingComma, so
+   comments and trailing commas are accepted in opencode.json and
+   opencode.jsonc alike. Numbers keep their source text so printing
+   round-trips exactly. *)
+
+type t =
+  | Null
+  | Bool of bool
+  | Number of string
+  | String of string
+  | Array of t list
+  | Object of (string * t) list
+
+type error = { message : string; offset : int; line : int; column : int }
+
+let error_to_string e =
+  Printf.sprintf "%s at line %d column %d" e.message e.line e.column
+
+(* Bun JSON.parse SyntaxError wording (the original runtime):
+   "SyntaxError: JSON Parse error: <detail>". Detail classes
+   verified against Bun 1.4.4 for the common malformations. *)
+let syntax_error_string text (e : error) =
+  let trimmed = String.trim text in
+  let detail =
+    if trimmed = "" then "Unexpected EOF"
+    else if
+      (* unterminated string: odd unescaped quotes *)
+      let quotes = ref 0 in
+      String.iteri
+        (fun i c ->
+          if c = '"' && (i = 0 || text.[i - 1] <> '\\') then incr quotes)
+        text;
+      !quotes mod 2 = 1
+    then "Unterminated string"
+    else if e.offset >= String.length text then "Unexpected EOF"
+    else
+      let c = text.[e.offset] in
+      match c with
+      | '}' | ']' | ':' | ',' ->
+          if
+            c = '}' && e.offset > 0
+            && (let j = ref (e.offset - 1) in
+                while !j >= 0 && (text.[!j] = ' ' || text.[!j] = '\n'
+                                  || text.[!j] = '\t' || text.[!j] = '\r')
+                do decr j done;
+                !j >= 0 && text.[!j] = ',')
+          then "Property name must be a string literal"
+          else Printf.sprintf "Unexpected token '%c'" c
+      | _ ->
+          if
+            trimmed.[0] = '{'
+            && not (String.contains trimmed ':')
+          then "Expected '}'"
+          else if
+            (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+          then
+            let j = ref e.offset in
+            while
+              !j < String.length text
+              && ((text.[!j] >= 'a' && text.[!j] <= 'z')
+                  || (text.[!j] >= 'A' && text.[!j] <= 'Z'))
+            do incr j done;
+            Printf.sprintf "Unexpected identifier %S"
+              (String.sub text e.offset (!j - e.offset))
+          else Printf.sprintf "Unexpected token '%c'" c
+  in
+  "SyntaxError: JSON Parse error: " ^ detail
+
+let find key = function
+  | Object fields ->
+      List.find_map
+        (fun (k, v) -> if String.equal k key then Some v else None)
+        fields
+  | _ -> None
+
+let as_string = function String s -> Some s | _ -> None
+let as_bool = function Bool b -> Some b | _ -> None
+let as_array = function Array items -> Some items | _ -> None
+let as_object = function Object fields -> Some fields | _ -> None
+
+let as_float = function
+  | Number raw -> float_of_string_opt raw
+  | _ -> None
+
+let as_int value =
+  match as_float value with
+  | Some f when Float.is_integer f && abs_float f < 9.007199254740992e15 ->
+      Some (int_of_float f)
+  | _ -> None
+
+let rec equal a b =
+  match (a, b) with
+  | Null, Null -> true
+  | Bool x, Bool y -> x = y
+  | Number x, Number y -> (
+      match (float_of_string_opt x, float_of_string_opt y) with
+      | Some fx, Some fy -> fx = fy
+      | _ -> x = y)
+  | String x, String y -> x = y
+  | Array xs, Array ys ->
+      List.length xs = List.length ys && List.for_all2 equal xs ys
+  | Object xs, Object ys ->
+      List.length xs = List.length ys
+      && List.for_all
+           (fun (key, value) ->
+             match find key (Object ys) with
+             | Some other -> equal value other
+             | None -> false)
+           xs
+  | _ -> false
+
+(* --- printing --- *)
+
+let escape_into buf s =
+  Buffer.add_char buf '"';
+  String.iter
+    (fun c ->
+      match c with
+      | '"' -> Buffer.add_string buf "\\\""
+      | '\\' -> Buffer.add_string buf "\\\\"
+      | '\n' -> Buffer.add_string buf "\\n"
+      | '\r' -> Buffer.add_string buf "\\r"
+      | '\t' -> Buffer.add_string buf "\\t"
+      | '\b' -> Buffer.add_string buf "\\b"
+      | '\012' -> Buffer.add_string buf "\\f"
+      | c when Char.code c < 0x20 ->
+          Buffer.add_string buf (Printf.sprintf "\\u%04x" (Char.code c))
+      | c -> Buffer.add_char buf c)
+    s;
+  Buffer.add_char buf '"'
+
+let to_string value =
+  let buf = Buffer.create 256 in
+  let rec go = function
+    | Null -> Buffer.add_string buf "null"
+    | Bool true -> Buffer.add_string buf "true"
+    | Bool false -> Buffer.add_string buf "false"
+    | Number raw -> Buffer.add_string buf raw
+    | String s -> escape_into buf s
+    | Array items ->
+        Buffer.add_char buf '[';
+        List.iteri
+          (fun i item ->
+            if i > 0 then Buffer.add_char buf ',';
+            go item)
+          items;
+        Buffer.add_char buf ']'
+    | Object fields ->
+        Buffer.add_char buf '{';
+        List.iteri
+          (fun i (key, item) ->
+            if i > 0 then Buffer.add_char buf ',';
+            escape_into buf key;
+            Buffer.add_char buf ':';
+            go item)
+          fields;
+        Buffer.add_char buf '}'
+  in
+  go value;
+  Buffer.contents buf
+
+let to_string_pretty value =
+  let buf = Buffer.create 256 in
+  let rec go indent = function
+    | Array [] -> Buffer.add_string buf "[]"
+    | Object [] -> Buffer.add_string buf "{}"
+    | Array items ->
+        Buffer.add_string buf "[\n";
+        List.iteri
+          (fun i item ->
+            Buffer.add_string buf (String.make (indent + 2) ' ');
+            go (indent + 2) item;
+            if i < List.length items - 1 then Buffer.add_char buf ',';
+            Buffer.add_char buf '\n')
+          items;
+        Buffer.add_string buf (String.make indent ' ');
+        Buffer.add_char buf ']'
+    | Object fields ->
+        Buffer.add_string buf "{\n";
+        List.iteri
+          (fun i (key, item) ->
+            Buffer.add_string buf (String.make (indent + 2) ' ');
+            escape_into buf key;
+            Buffer.add_string buf ": ";
+            go (indent + 2) item;
+            if i < List.length fields - 1 then Buffer.add_char buf ',';
+            Buffer.add_char buf '\n')
+          fields;
+        Buffer.add_string buf (String.make indent ' ');
+        Buffer.add_char buf '}'
+    | scalar -> Buffer.add_string buf (to_string scalar)
+  in
+  go 0 value;
+  Buffer.contents buf
+
+(* --- parsing (JSONC: comments and trailing commas allowed) --- *)
+
+exception Parse_error of error
+
+let parse input =
+  let len = String.length input in
+  let pos = ref 0 in
+  let fail_at offset message =
+    let line = ref 1 and line_start = ref 0 in
+    for i = 0 to min offset len - 1 do
+      if input.[i] = '\n' then begin
+        incr line;
+        line_start := i + 1
+      end
+    done;
+    raise
+      (Parse_error
+         { message; offset; line = !line; column = offset - !line_start + 1 })
+  in
+  let fail message = fail_at !pos message in
+  (* Allocation-free peek: [Some c] per character allocated a
+     block on every step of the catalog decode. *)
+  let at_end () = !pos >= len in
+  let peek_is c = !pos < len && input.[!pos] = c in
+  let rec skip_space_and_comments () =
+    (* A leading UTF-8 BOM is accepted by jsonc-parser/Bun. *)
+    if
+      !pos = 0 && len >= 3 && input.[0] = '\xef' && input.[1] = '\xbb'
+      && input.[2] = '\xbf'
+    then begin
+      pos := 3;
+      skip_space_and_comments ()
+    end
+    else if peek_is ' ' || peek_is '\t' || peek_is '\n' || peek_is '\r'
+    then begin
+      incr pos;
+      skip_space_and_comments ()
+    end
+    else if peek_is '/' && !pos + 1 < len && input.[!pos + 1] = '/' then begin
+      while !pos < len && input.[!pos] <> '\n' do
+        incr pos
+      done;
+      skip_space_and_comments ()
+    end
+    else if peek_is '/' && !pos + 1 < len && input.[!pos + 1] = '*' then begin
+      let start = !pos in
+      pos := !pos + 2;
+      let rec scan () =
+        if !pos + 1 >= len then fail_at start "Unterminated comment"
+        else if input.[!pos] = '*' && input.[!pos + 1] = '/' then
+          pos := !pos + 2
+        else begin
+          incr pos;
+          scan ()
+        end
+      in
+      scan ();
+      skip_space_and_comments ()
+    end
+  in
+  let expect_char c =
+    if peek_is c then incr pos
+    else fail (Printf.sprintf "Expected '%c'" c)
+  in
+  let utf8_encode buf code =
+    if code < 0x80 then Buffer.add_char buf (Char.chr code)
+    else if code < 0x800 then begin
+      Buffer.add_char buf (Char.chr (0xC0 lor (code lsr 6)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else if code < 0x10000 then begin
+      Buffer.add_char buf (Char.chr (0xE0 lor (code lsr 12)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else begin
+      Buffer.add_char buf (Char.chr (0xF0 lor (code lsr 18)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 12) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+  in
+  let parse_hex4 () =
+    if !pos + 4 > len then fail "Invalid unicode escape";
+    let value = ref 0 in
+    for i = 0 to 3 do
+      let c = input.[!pos + i] in
+      let digit =
+        match c with
+        | '0' .. '9' -> Char.code c - Char.code '0'
+        | 'a' .. 'f' -> Char.code c - Char.code 'a' + 10
+        | 'A' .. 'F' -> Char.code c - Char.code 'A' + 10
+        | _ -> fail "Invalid unicode escape"
+      in
+      value := (!value * 16) + digit
+    done;
+    pos := !pos + 4;
+    !value
+  in
+  let parse_string () =
+    expect_char '"';
+    let buf = Buffer.create 64 in
+    let rec loop () =
+      (* Copy the plain run in one substring instead of a
+         peek/alloc/add_char per character. *)
+      let start = !pos in
+      while
+        !pos < len
+        &&
+        let c = input.[!pos] in
+        c <> '"' && c <> '\\' && Char.code c >= 0x20
+      do
+        incr pos
+      done;
+      if !pos > start then
+        Buffer.add_substring buf input start (!pos - start);
+      if at_end () then fail "Unterminated string"
+      else
+        match input.[!pos] with
+        | '"' ->
+            incr pos;
+            Buffer.contents buf
+        | '\\' -> (
+            incr pos;
+            if at_end () then fail "Unterminated string"
+            else
+              let esc = input.[!pos] in
+              incr pos;
+              (match esc with
+               | '"' -> Buffer.add_char buf '"'
+               | '\\' -> Buffer.add_char buf '\\'
+               | '/' -> Buffer.add_char buf '/'
+               | 'b' -> Buffer.add_char buf '\b'
+               | 'f' -> Buffer.add_char buf '\012'
+               | 'n' -> Buffer.add_char buf '\n'
+               | 'r' -> Buffer.add_char buf '\r'
+               | 't' -> Buffer.add_char buf '\t'
+               | 'u' ->
+                   let code = parse_hex4 () in
+                   if code >= 0xD800 && code <= 0xDBFF then begin
+                     if
+                       !pos + 1 < len
+                       && input.[!pos] = '\\'
+                       && input.[!pos + 1] = 'u'
+                     then begin
+                       pos := !pos + 2;
+                       let low = parse_hex4 () in
+                       if low >= 0xDC00 && low <= 0xDFFF then
+                         utf8_encode buf
+                           (0x10000 + ((code - 0xD800) lsl 10) + (low - 0xDC00))
+                       else utf8_encode buf 0xFFFD
+                     end
+                     else utf8_encode buf 0xFFFD
+                   end
+                   else if code >= 0xDC00 && code <= 0xDFFF then
+                     utf8_encode buf 0xFFFD
+                   else utf8_encode buf code
+               | _ -> fail "Invalid escape sequence");
+              loop ())
+        | _ -> fail "Control character in string"
+    in
+    loop ()
+  in
+  let parse_number () =
+    let start = !pos in
+    let digit_at i = i < len && input.[i] >= '0' && input.[i] <= '9' in
+    if peek_is '-' then incr pos;
+    (if at_end () then fail_at start "Invalid number"
+     else
+       match input.[!pos] with
+       | '0' -> incr pos
+       | '1' .. '9' ->
+         while digit_at !pos do
+           incr pos
+         done
+     | _ -> fail_at start "Invalid number");
+    if peek_is '.' then begin
+      incr pos;
+      if not (digit_at !pos) then fail "Invalid number";
+      while digit_at !pos do
+        incr pos
+      done
+    end;
+    (match if at_end () then '\000' else input.[!pos] with
+     | 'e' | 'E' ->
+         incr pos;
+         (if peek_is '+' || peek_is '-' then incr pos);
+         if not (digit_at !pos) then fail "Invalid number";
+         while digit_at !pos do
+           incr pos
+         done
+     | _ -> ());
+    Number (String.sub input start (!pos - start))
+  in
+  let parse_literal word value =
+    let start = !pos in
+    if !pos + String.length word <= len
+       && String.sub input !pos (String.length word) = word
+    then begin
+      pos := !pos + String.length word;
+      value
+    end
+    else fail_at start ("Expected " ^ word)
+  in
+  (* JS object semantics: a duplicate key keeps its first
+     position and takes the last value. *)
+  let dedup_fields fields =
+    let count = List.length fields in
+    if count < 2 then fields
+    else if count <= 32 then begin
+      let rec has_dup = function
+        | [] -> false
+        | (key, _) :: rest ->
+            List.exists (fun (k, _) -> String.equal k key) rest || has_dup rest
+      in
+      if not (has_dup fields) then fields
+      else
+        List.fold_left
+          (fun acc (key, value) ->
+            if List.exists (fun (k, _) -> String.equal k key) acc then
+              List.map
+                (fun (k, v) -> if String.equal k key then (k, value) else (k, v))
+                acc
+            else acc @ [ (key, value) ])
+          [] fields
+    end
+    else begin
+      let seen = Hashtbl.create 64 in
+      let order = ref [] in
+      List.iter
+        (fun (key, value) ->
+          if not (Hashtbl.mem seen key) then order := key :: !order;
+          Hashtbl.replace seen key value)
+        fields;
+      List.rev_map (fun key -> (key, Hashtbl.find seen key)) !order
+    end
+  in
+  (* Cooperative yield on large inputs: the catalog decode runs
+     on a background thread, but OCaml systhreads share one
+     runtime lock, so an 800ms multi-MB parse starves the TUI
+     draw/input thread for its whole duration (draw measured at
+     100-200ms/frame during startup catalog decode). Yielding
+     every few thousand values lets frames interleave; small
+     inputs never yield. *)
+  let values = ref 0 in
+  (* Depth cap (audit V3): unbounded nesting overflowed the
+     stack (segfault) on hostile config/provider JSON. *)
+  let max_depth = 512 in
+  let rec parse_value depth =
+    if depth > max_depth then fail "Maximum JSON nesting depth exceeded";
+    if len > 262_144 then begin
+      incr values;
+      if !values land 0xFFF = 0 then Thread.yield ()
+    end;
+    skip_space_and_comments ();
+    if at_end () then fail "Unexpected end of input"
+    else
+      match input.[!pos] with
+      | '{' -> parse_object depth
+      | '[' -> parse_array depth
+      | '"' -> String (parse_string ())
+      | 't' -> parse_literal "true" (Bool true)
+      | 'f' -> parse_literal "false" (Bool false)
+      | 'n' -> parse_literal "null" Null
+      | '-' | '0' .. '9' -> parse_number ()
+      | c -> fail (Printf.sprintf "Unexpected character '%c'" c)
+  and parse_array depth =
+    expect_char '[';
+    skip_space_and_comments ();
+    if peek_is ']' then begin
+      incr pos;
+      Array []
+    end
+    else
+      let rec items acc =
+        let value = parse_value (depth + 1) in
+        skip_space_and_comments ();
+        if at_end () then fail "Expected ',' or ']'"
+        else
+          match input.[!pos] with
+          | ',' ->
+              incr pos;
+              skip_space_and_comments ();
+              if peek_is ']' then begin
+                incr pos;
+                Array (List.rev (value :: acc))
+              end
+              else items (value :: acc)
+          | ']' ->
+              incr pos;
+              Array (List.rev (value :: acc))
+          | _ -> fail "Expected ',' or ']'"
+      in
+      items []
+  and parse_object depth =
+    expect_char '{';
+    skip_space_and_comments ();
+    if peek_is '}' then begin
+      incr pos;
+      Object []
+    end
+    else
+      let rec fields acc =
+        skip_space_and_comments ();
+        let key =
+          if peek_is '"' then parse_string ()
+          else fail "Expected string key"
+        in
+        skip_space_and_comments ();
+        expect_char ':';
+        let value = parse_value (depth + 1) in
+        skip_space_and_comments ();
+        if at_end () then fail "Expected ',' or '}'"
+        else
+          match input.[!pos] with
+          | ',' ->
+              incr pos;
+              skip_space_and_comments ();
+              if peek_is '}' then begin
+                incr pos;
+                Object (dedup_fields (List.rev ((key, value) :: acc)))
+              end
+              else fields ((key, value) :: acc)
+          | '}' ->
+              incr pos;
+              Object (dedup_fields (List.rev ((key, value) :: acc)))
+          | _ -> fail "Expected ',' or '}'"
+      in
+      fields []
+  in
+  try
+    let value = parse_value 0 in
+    skip_space_and_comments ();
+    if !pos <> len then fail "Unexpected trailing content";
+    Ok value
+  with Parse_error error -> Error error
+
+let parse_exn input =
+  match parse input with
+  | Ok value -> value
+  | Error error -> failwith (error_to_string error)
+end
+module Oauth51 = struct
+  module Json = Json51
+(* Branded HTML pages for local OAuth callback servers, aligned
+   with opencode packages/core/src/oauth/page.ts. Fully
+   self-contained, no external assets. The visual language mirrors
+   the OpenCode app (OC-2 semantic tokens, logo geometry). *)
+
+let escape_html value =
+  let buf = Buffer.create (String.length value) in
+  String.iter
+    (function
+      | '&' -> Buffer.add_string buf "&amp;"
+      | '<' -> Buffer.add_string buf "&lt;"
+      | '>' -> Buffer.add_string buf "&gt;"
+      | '"' -> Buffer.add_string buf "&quot;"
+      | '\'' -> Buffer.add_string buf "&#39;"
+      | c -> Buffer.add_char buf c)
+    value;
+  Buffer.contents buf
+
+let light_vars = "\n    --oc-bg: #f8f8f8;\n    --oc-card: #fcfcfc;\n    --oc-text-strong: #171717;\n    --oc-text-base: #6f6f6f;\n    --oc-text-weak: #8f8f8f;\n    --oc-border-weak: #e5e5e5;\n    --oc-icon-strong: #171717;\n    --oc-icon-base: #8f8f8f;\n    --oc-icon-weak: #dbdbdb;\n    --oc-success: #2dba26;\n    --oc-error: #ed4831;\n    --oc-detail-bg: #fff8f6;\n    --oc-detail-border: #fdc3b7;\n    --oc-shadow: 0 16px 48px -6px rgba(0,0,0,.10), 0 6px 12px -2px rgba(0,0,0,.05), 0 1px 2px rgba(0,0,0,.06);"
+
+let dark_vars = "\n    --oc-bg: #101010;\n    --oc-card: #161616;\n    --oc-text-strong: rgba(255,255,255,.936);\n    --oc-text-base: rgba(255,255,255,.618);\n    --oc-text-weak: rgba(255,255,255,.422);\n    --oc-border-weak: #282828;\n    --oc-icon-strong: #ededed;\n    --oc-icon-base: #7e7e7e;\n    --oc-icon-weak: #343434;\n    --oc-success: #12c905;\n    --oc-error: #fc533a;\n    --oc-detail-bg: #28110c;\n    --oc-detail-border: #6a1206;\n    --oc-shadow: 0 16px 48px -6px rgba(0,0,0,.55), 0 6px 12px -2px rgba(0,0,0,.35), 0 1px 2px rgba(0,0,0,.4);"
+
+let styles = "\n  :root { color-scheme: light dark;" ^ light_vars ^ "\n    --oc-font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;\n    --oc-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, \"Liberation Mono\", \"Courier New\", monospace;\n  }\n  @media (prefers-color-scheme: dark) { :root:not([data-theme=\"light\"]) {" ^ dark_vars ^ " } }\n  :root[data-theme=\"dark\"] {" ^ dark_vars ^ " }\n  :root[data-theme=\"light\"] {" ^ light_vars ^ " }\n\n  * { box-sizing: border-box; }\n  html, body { margin: 0; height: 100%; }\n  body {\n    min-height: 100vh;\n    display: grid;\n    place-items: center;\n    padding: 24px;\n    background: var(--oc-bg);\n    color: var(--oc-text-base);\n    font-family: var(--oc-font-sans);\n    line-height: 1.5;\n    -webkit-font-smoothing: antialiased;\n    text-rendering: optimizeLegibility;\n  }\n  .card {\n    width: min(100%, 28rem);\n    padding: 2.25rem 2rem 1.75rem;\n    background: var(--oc-card);\n    border: 1px solid var(--oc-border-weak);\n    border-radius: 14px;\n    box-shadow: var(--oc-shadow);\n    text-align: center;\n  }\n  .brand { display: flex; justify-content: center; margin-bottom: 1.75rem; }\n  .brand svg { height: 19px; width: auto; }\n  .status { display: flex; justify-content: center; margin-bottom: 1.125rem; }\n  .icon { display: none; line-height: 0; }\n  .icon svg { display: block; }\n  .card[data-status=\"pending\"] .icon-pending,\n  .card[data-status=\"success\"] .icon-success,\n  .card[data-status=\"error\"] .icon-error,\n  .card[data-status=\"cancelled\"] .icon-cancelled { display: block; }\n  .icon-success { color: var(--oc-success); }\n  .icon-error { color: var(--oc-error); }\n  .icon-pending { color: var(--oc-text-weak); }\n  .icon-cancelled { color: var(--oc-icon-base); }\n  .headline { margin: 0; font-size: 1.1875rem; font-weight: 500; line-height: 1.3; letter-spacing: -0.012em; color: var(--oc-text-strong); }\n  .message { margin: 0.5rem 0 0; font-size: 0.9375rem; color: var(--oc-text-base); }\n  .detail {\n    margin: 1.25rem 0 0;\n    padding: 0.75rem 0.875rem;\n    text-align: left;\n    font-family: var(--oc-font-mono);\n    font-size: 0.8125rem;\n    line-height: 1.55;\n    color: var(--oc-text-strong);\n    background: var(--oc-detail-bg);\n    border: 1px solid var(--oc-detail-border);\n    border-radius: 8px;\n    white-space: pre-wrap;\n    word-break: break-word;\n    max-height: 9.5rem;\n    overflow: auto;\n  }\n  .detail[hidden] { display: none; }\n  .footnote { margin: 1.5rem 0 0; font-size: 0.8125rem; color: var(--oc-text-weak); }\n  .spinner { animation: oc-spin 0.8s linear infinite; transform-origin: center; }\n  @keyframes oc-spin { to { transform: rotate(360deg); } }\n"
+
+let wordmark = "<svg class=\"wordmark\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 234 42\" fill=\"none\" aria-label=\"OpenCode\" role=\"img\">\n        <path d=\"M18 30H6V18H18V30Z\" fill=\"var(--oc-icon-weak)\" />\n        <path d=\"M18 12H6V30H18V12ZM24 36H0V6H24V36Z\" fill=\"var(--oc-icon-base)\" />\n        <path d=\"M48 30H36V18H48V30Z\" fill=\"var(--oc-icon-weak)\" />\n        <path d=\"M36 30H48V12H36V30ZM54 36H36V42H30V6H54V36Z\" fill=\"var(--oc-icon-base)\" />\n        <path d=\"M84 24V30H66V24H84Z\" fill=\"var(--oc-icon-weak)\" />\n        <path d=\"M84 24H66V30H84V36H60V6H84V24ZM66 18H78V12H66V18Z\" fill=\"var(--oc-icon-base)\" />\n        <path d=\"M108 36H96V18H108V36Z\" fill=\"var(--oc-icon-weak)\" />\n        <path d=\"M108 12H96V36H90V6H108V12ZM114 36H108V12H114V36Z\" fill=\"var(--oc-icon-base)\" />\n        <path d=\"M144 30H126V18H144V30Z\" fill=\"var(--oc-icon-weak)\" />\n        <path d=\"M144 12H126V30H144V36H120V6H144V12Z\" fill=\"var(--oc-icon-strong)\" />\n        <path d=\"M168 30H156V18H168V30Z\" fill=\"var(--oc-icon-weak)\" />\n        <path d=\"M168 12H156V30H168V12ZM174 36H150V6H174V36Z\" fill=\"var(--oc-icon-strong)\" />\n        <path d=\"M198 30H186V18H198V30Z\" fill=\"var(--oc-icon-weak)\" />\n        <path d=\"M198 12H186V30H198V12ZM204 36H180V6H198V0H204V36Z\" fill=\"var(--oc-icon-strong)\" />\n        <path d=\"M234 24V30H216V24H234Z\" fill=\"var(--oc-icon-weak)\" />\n        <path d=\"M216 12V18H228V12H216ZM234 24H216V30H234V36H210V6H234V24Z\" fill=\"var(--oc-icon-strong)\" />\n      </svg>"
+
+let icon_check = "<svg viewBox=\"0 0 24 24\" width=\"30\" height=\"30\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\" /><path d=\"m8.5 12.5 2.4 2.4 4.6-5.4\" /></svg>"
+
+let icon_cross = "<svg viewBox=\"0 0 24 24\" width=\"30\" height=\"30\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\" /><path d=\"m9 9 6 6m0-6-6 6\" /></svg>"
+
+let icon_dash = "<svg viewBox=\"0 0 24 24\" width=\"30\" height=\"30\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\" /><path d=\"M8.5 12h7\" /></svg>"
+
+let icon_spinner = "<svg class=\"spinner\" viewBox=\"0 0 24 24\" width=\"30\" height=\"30\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\" opacity=\"0.2\" /><path d=\"M21 12a9 9 0 0 0-9-9\" /></svg>"
+
+let render_card ~status ~headline ~message ?detail ~footnote () =
+  let detail =
+    match detail with
+    | Some detail ->
+        let trimmed =
+          let len = String.length detail in
+          let start = ref 0 and stop = ref len in
+          while
+            !start < len
+            && (detail.[!start] = ' ' || detail.[!start] = '\t'
+               || detail.[!start] = '\n' || detail.[!start] = '\r')
+          do
+            incr start
+          done;
+          while
+            !stop > !start
+            && (detail.[!stop - 1] = ' ' || detail.[!stop - 1] = '\t'
+               || detail.[!stop - 1] = '\n' || detail.[!stop - 1] = '\r')
+          do
+            decr stop
+          done;
+          String.sub detail !start (!stop - !start)
+        in
+        if trimmed = "" then None else Some trimmed
+    | None -> None
+  in
+  Printf.sprintf
+    {|<main class="card" id="oc-card" data-status="%s" role="status" aria-live="polite">
+      <div class="brand">%s</div>
+      <div class="status" aria-hidden="true">
+        <span class="icon icon-pending">%s</span>
+        <span class="icon icon-success">%s</span>
+        <span class="icon icon-error">%s</span>
+        <span class="icon icon-cancelled">%s</span>
+      </div>
+      <h1 class="headline" id="oc-headline">%s</h1>
+      <p class="message" id="oc-message">%s</p>
+      <pre class="detail" id="oc-detail"%s>%s</pre>
+      <p class="footnote" id="oc-footnote">%s</p>
+    </main>|}
+    status wordmark icon_spinner icon_check icon_cross icon_dash
+    (escape_html headline) message
+    (match detail with Some _ -> "" | None -> " hidden")
+    (match detail with Some detail -> escape_html detail | None -> "")
+    (escape_html footnote)
+
+let render_document ~title ~body ?script () =
+  Printf.sprintf
+    {|<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>%s \xc2\xb7 OpenCode</title>
+    <style>%s</style>
+  </head>
+  <body>
+    %s%s
+  </body>
+</html>|}
+    (escape_html title) styles body
+    (match script with
+     | Some script -> "\n    <script>" ^ script ^ "</script>"
+     | None -> "")
+
+let auto_close_script = "setTimeout(function(){try{window.close()}catch(e){}},2500)"
+
+let success ?provider ?(auto_close = true) () =
+  render_document ~title:"Authorization successful"
+    ~body:
+      (render_card ~status:"success" ~headline:"Authorization successful"
+         ~message:
+           (match provider with
+            | Some provider ->
+                "OpenCode is now connected to " ^ escape_html provider ^ "."
+            | None -> "OpenCode is now authorized.")
+         ~footnote:"You can close this window." ())
+    ?script:(if auto_close then Some auto_close_script else None)
+    ()
+
+let error ?provider detail =
+  render_document ~title:"Authorization failed"
+    ~body:
+      (render_card ~status:"error" ~headline:"Authorization failed"
+         ~message:
+           (match provider with
+            | Some provider ->
+                "OpenCode couldn't finish connecting to "
+                ^ escape_html provider ^ "."
+            | None -> "OpenCode couldn't complete authorization.")
+         ~detail ~footnote:"Close this window and try again from OpenCode."
+         ())
+    ()
+
+let cancelled ?provider () =
+  render_document ~title:"Authorization cancelled"
+    ~body:
+      (render_card ~status:"cancelled" ~headline:"Authorization cancelled"
+         ~message:
+           (match provider with
+            | Some provider ->
+                "You didn't connect OpenCode to " ^ escape_html provider ^ "."
+            | None -> "OpenCode wasn't connected.")
+         ~footnote:"You can close this window." ())
+    ()
+
+let script_string value =
+  let json = Json.to_string (Json.String value) in
+  let buf = Buffer.create (String.length json) in
+  String.iter
+    (fun c ->
+      if c = '<' then Buffer.add_string buf "\\u003c"
+      else Buffer.add_char buf c)
+    json;
+  Buffer.contents buf
+
+let bootstrap_script ~token_path ~provider =
+  Printf.sprintf
+    {|var PROVIDER=%s;
+var TOKEN_URL=new URL(%s,window.location.origin).href;
+(function(){
+  var card=document.getElementById("oc-card"),headline=document.getElementById("oc-headline"),message=document.getElementById("oc-message"),detail=document.getElementById("oc-detail"),footnote=document.getElementById("oc-footnote");
+  function fail(text){card.dataset.status="error";headline.textContent="Authorization failed";message.textContent=PROVIDER?("OpenCode couldn't finish connecting to "+PROVIDER+"."):"OpenCode couldn't complete authorization.";if(text){detail.textContent=text;detail.hidden=false}footnote.textContent="Close this window and try again from OpenCode."}
+  function ok(){card.dataset.status="success";headline.textContent="Authorization successful";message.textContent=PROVIDER?("OpenCode is now connected to "+PROVIDER+"."):"OpenCode is now authorized.";detail.hidden=true;footnote.textContent="You can close this window.";setTimeout(function(){try{window.close()}catch(e){}},2500)}
+  try{
+    var hash=new URLSearchParams((window.location.hash||"").slice(1));
+    var search=new URLSearchParams(window.location.search||"");
+    var err=hash.get("error")||search.get("error");
+    var errDescription=hash.get("error_description")||search.get("error_description");
+    var body=err?{error:err,error_description:errDescription||""}:{access_token:hash.get("access_token")||"",expires_in:hash.get("expires_in")||"0",state:hash.get("state")||""};
+    fetch(TOKEN_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}).then(function(res){
+      if(!res.ok)return res.text().catch(function(){return""}).then(function(t){throw new Error(t||("callback failed ("+res.status+")"))});
+      if(err){fail(errDescription||err);return}
+      ok();
+    }).catch(function(e){fail(String(e&&e.message?e.message:e))});
+  }catch(e){fail(String(e&&e.message?e.message:e))}
+})()|}
+    (script_string (Option.value provider ~default:""))
+    (script_string token_path)
+
+(* For flows where the credential arrives in the URL fragment
+   (implicit grant), the browser must relay it back to the loopback
+   server. This renders a pending page whose script reads the
+   fragment, POSTs it to [token_path], then resolves to the success
+   or error state in place. *)
+let bootstrap ~token_path ?provider () =
+  render_document ~title:"Finishing sign-in"
+    ~body:
+      (render_card ~status:"pending" ~headline:"Finishing sign-in"
+         ~message:
+           (match provider with
+            | Some provider ->
+                "Completing your " ^ escape_html provider ^ " authorization."
+            | None -> "Completing authorization.")
+         ~footnote:"You can close this window once sign-in finishes." ())
+    ~script:(bootstrap_script ~token_path ~provider)
+    ()
+end
+module Provider51 = struct
+(* Mirrors core/src/provider-packages.ts + provider-packages.generated.ts
+   of opencode: bundled @opencode/ai provider entrypoints and their
+   provider/api/auth metadata. Table transcribed from the generated
+   original; load thunks are not modeled (no dynamic import). *)
+
+type auth_kind = Api_key | Auth_token | Access_token | Sigv4
+
+type spec = { provider : string; api : string; auth : auth_kind }
+
+let auth_of_string = function
+  | "auth-token" -> Auth_token
+  | "access-token" -> Access_token
+  | "sigv4" -> Sigv4
+  | _ -> Api_key
+
+let table : (string * spec) list =
+  [
+    ("@opencode/ai/providers/alibaba", { provider = "alibaba"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/alibaba/chat", { provider = "alibaba"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/alibaba/embeddings", { provider = "alibaba"; api = "openai-embeddings"; auth = Api_key });
+    ("@opencode/ai/providers/alibaba/images", { provider = "alibaba"; api = "alibaba-images"; auth = Api_key });
+    ("@opencode/ai/providers/alibaba/messages", { provider = "alibaba"; api = "messages"; auth = Api_key });
+    ("@opencode/ai/providers/alibaba/responses", { provider = "alibaba"; api = "responses"; auth = Api_key });
+    ("@opencode/ai/providers/amazon-bedrock", { provider = "amazon-bedrock"; api = "converse"; auth = Sigv4 });
+    ("@opencode/ai/providers/amazon-bedrock/mantle", { provider = "amazon-bedrock"; api = "responses"; auth = Sigv4 });
+    ("@opencode/ai/providers/amazon-bedrock/mantle/chat", { provider = "amazon-bedrock"; api = "chat-completions"; auth = Sigv4 });
+    ("@opencode/ai/providers/amazon-bedrock/mantle/messages", { provider = "amazon-bedrock"; api = "messages"; auth = Sigv4 });
+    ("@opencode/ai/providers/amazon-bedrock/mantle/responses", { provider = "amazon-bedrock"; api = "responses"; auth = Sigv4 });
+    ("@opencode/ai/providers/anthropic", { provider = "anthropic"; api = "messages"; auth = Auth_token });
+    ("@opencode/ai/providers/anthropic-compatible", { provider = "anthropic-compatible"; api = "messages"; auth = Auth_token });
+    ("@opencode/ai/providers/azure", { provider = "azure"; api = "responses"; auth = Api_key });
+    ("@opencode/ai/providers/azure/chat", { provider = "azure"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/azure/embeddings", { provider = "azure"; api = "openai-embeddings"; auth = Api_key });
+    ("@opencode/ai/providers/azure/images", { provider = "azure"; api = "openai-images"; auth = Api_key });
+    ("@opencode/ai/providers/azure/messages", { provider = "azure"; api = "messages"; auth = Api_key });
+    ("@opencode/ai/providers/azure/responses", { provider = "azure"; api = "responses"; auth = Api_key });
+    ("@opencode/ai/providers/baseten", { provider = "baseten"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/baseten/decisions", { provider = "baseten"; api = "baseten-system-one"; auth = Api_key });
+    ("@opencode/ai/providers/byteplus/videos", { provider = "byteplus"; api = "seedance-video"; auth = Api_key });
+    ("@opencode/ai/providers/cerebras", { provider = "cerebras"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/cloudflare-ai-gateway", { provider = "cloudflare-ai-gateway"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/cloudflare-ai-gateway/decisions", { provider = "cloudflare-ai-gateway"; api = "cloudflare-run-decisions"; auth = Api_key });
+    ("@opencode/ai/providers/cloudflare-workers-ai", { provider = "cloudflare-workers-ai"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/cloudflare-workers-ai/decisions", { provider = "cloudflare-workers-ai"; api = "cloudflare-run-decisions"; auth = Api_key });
+    ("@opencode/ai/providers/cloudflare-workers-ai/images", { provider = "cloudflare-workers-ai"; api = "cloudflare-workers-ai-images"; auth = Api_key });
+    ("@opencode/ai/providers/cohere", { provider = "cohere"; api = "cohere-chat"; auth = Api_key });
+    ("@opencode/ai/providers/cohere/chat", { provider = "cohere"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/cohere/embeddings", { provider = "cohere"; api = "openai-embeddings"; auth = Api_key });
+    ("@opencode/ai/providers/deepgram/transcriptions", { provider = "deepgram"; api = "deepgram-transcription"; auth = Api_key });
+    ("@opencode/ai/providers/deepinfra", { provider = "deepinfra"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/deepinfra/embeddings", { provider = "deepinfra"; api = "openai-embeddings"; auth = Api_key });
+    ("@opencode/ai/providers/deepinfra/images", { provider = "deepinfra"; api = "openai-images"; auth = Api_key });
+    ("@opencode/ai/providers/deepseek", { provider = "deepseek"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/digitalocean", { provider = "digitalocean"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/digitalocean/decisions", { provider = "digitalocean"; api = "system-one"; auth = Api_key });
+    ("@opencode/ai/providers/digitalocean/embeddings", { provider = "digitalocean"; api = "openai-embeddings"; auth = Api_key });
+    ("@opencode/ai/providers/digitalocean/images", { provider = "digitalocean"; api = "openai-images"; auth = Api_key });
+    ("@opencode/ai/providers/digitalocean/responses", { provider = "digitalocean"; api = "responses"; auth = Api_key });
+    ("@opencode/ai/providers/fireworks", { provider = "fireworks"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/fireworks/embeddings", { provider = "fireworks"; api = "openai-embeddings"; auth = Api_key });
+    ("@opencode/ai/providers/google", { provider = "google"; api = "generate-content"; auth = Api_key });
+    ("@opencode/ai/providers/google-vertex", { provider = "google-vertex"; api = "generate-content"; auth = Access_token });
+    ("@opencode/ai/providers/google-vertex-messages", { provider = "google-vertex"; api = "messages"; auth = Access_token });
+    ("@opencode/ai/providers/google-vertex/chat", { provider = "google-vertex"; api = "chat-completions"; auth = Access_token });
+    ("@opencode/ai/providers/google-vertex/embeddings", { provider = "google-vertex"; api = "google-vertex-predict-embeddings"; auth = Access_token });
+    ("@opencode/ai/providers/google-vertex/gemini", { provider = "google-vertex"; api = "generate-content"; auth = Access_token });
+    ("@opencode/ai/providers/google-vertex/images", { provider = "google-vertex"; api = "google-images"; auth = Access_token });
+    ("@opencode/ai/providers/google-vertex/interactions", { provider = "google-vertex"; api = "interactions"; auth = Access_token });
+    ("@opencode/ai/providers/google-vertex/interactions-images", { provider = "google-vertex"; api = "interactions-images"; auth = Access_token });
+    ("@opencode/ai/providers/google-vertex/messages", { provider = "google-vertex"; api = "messages"; auth = Access_token });
+    ("@opencode/ai/providers/google-vertex/mistral", { provider = "google-vertex"; api = "mistral-chat"; auth = Access_token });
+    ("@opencode/ai/providers/google-vertex/responses", { provider = "google-vertex"; api = "responses"; auth = Access_token });
+    ("@opencode/ai/providers/google-vertex/speech", { provider = "google-vertex"; api = "google-speech"; auth = Access_token });
+    ("@opencode/ai/providers/google-vertex/transcriptions", { provider = "google-vertex"; api = "google-transcription"; auth = Access_token });
+    ("@opencode/ai/providers/google/decisions", { provider = "google"; api = "google-decisions"; auth = Api_key });
+    ("@opencode/ai/providers/google/embeddings", { provider = "google"; api = "google-embed-content"; auth = Api_key });
+    ("@opencode/ai/providers/google/images", { provider = "google"; api = "google-images"; auth = Api_key });
+    ("@opencode/ai/providers/google/interactions", { provider = "google"; api = "interactions"; auth = Api_key });
+    ("@opencode/ai/providers/google/interactions-images", { provider = "google"; api = "interactions-images"; auth = Api_key });
+    ("@opencode/ai/providers/google/speech", { provider = "google"; api = "google-speech"; auth = Api_key });
+    ("@opencode/ai/providers/google/transcriptions", { provider = "google"; api = "google-transcription"; auth = Api_key });
+    ("@opencode/ai/providers/google/videos", { provider = "google"; api = "google-interactions-video"; auth = Api_key });
+    ("@opencode/ai/providers/groq", { provider = "groq"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/meta", { provider = "meta"; api = "responses"; auth = Api_key });
+    ("@opencode/ai/providers/meta/chat", { provider = "meta"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/meta/images", { provider = "meta"; api = "meta-images"; auth = Api_key });
+    ("@opencode/ai/providers/meta/messages", { provider = "meta"; api = "messages"; auth = Api_key });
+    ("@opencode/ai/providers/meta/responses", { provider = "meta"; api = "responses"; auth = Api_key });
+    ("@opencode/ai/providers/minimax", { provider = "minimax"; api = "messages"; auth = Api_key });
+    ("@opencode/ai/providers/minimax/chat", { provider = "minimax"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/minimax/images", { provider = "minimax"; api = "minimax-images"; auth = Api_key });
+    ("@opencode/ai/providers/minimax/messages", { provider = "minimax"; api = "messages"; auth = Api_key });
+    ("@opencode/ai/providers/minimax/responses", { provider = "minimax"; api = "responses"; auth = Api_key });
+    ("@opencode/ai/providers/minimax/videos", { provider = "minimax"; api = "minimax-video"; auth = Api_key });
+    ("@opencode/ai/providers/mistral", { provider = "mistral"; api = "mistral-chat"; auth = Api_key });
+    ("@opencode/ai/providers/moonshot", { provider = "moonshotai"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/moonshot/chat", { provider = "moonshotai"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/moonshot/messages", { provider = "moonshotai"; api = "messages"; auth = Api_key });
+    ("@opencode/ai/providers/moonshot/responses", { provider = "moonshotai"; api = "responses"; auth = Api_key });
+    ("@opencode/ai/providers/openai", { provider = "openai"; api = "responses"; auth = Api_key });
+    ("@opencode/ai/providers/openai-compatible", { provider = "openai-compatible"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/openai-compatible/decisions", { provider = "openai-compatible"; api = "system-one"; auth = Api_key });
+    ("@opencode/ai/providers/openai-compatible/embeddings", { provider = "openai-compatible"; api = "openai-embeddings"; auth = Api_key });
+    ("@opencode/ai/providers/openai-compatible/images", { provider = "openai-compatible"; api = "openai-images"; auth = Api_key });
+    ("@opencode/ai/providers/openai-compatible/responses", { provider = "openai-compatible"; api = "responses"; auth = Api_key });
+    ("@opencode/ai/providers/openai-compatible/speech", { provider = "openai-compatible"; api = "openai-speech"; auth = Api_key });
+    ("@opencode/ai/providers/openai-compatible/transcriptions", { provider = "openai-compatible"; api = "openai-transcription"; auth = Api_key });
+    ("@opencode/ai/providers/openai/chat", { provider = "openai"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/openai/decisions", { provider = "openai"; api = "openai-decisions"; auth = Api_key });
+    ("@opencode/ai/providers/openai/embeddings", { provider = "openai"; api = "openai-embeddings"; auth = Api_key });
+    ("@opencode/ai/providers/openai/images", { provider = "openai"; api = "openai-images"; auth = Api_key });
+    ("@opencode/ai/providers/openai/responses", { provider = "openai"; api = "responses"; auth = Api_key });
+    ("@opencode/ai/providers/openai/speech", { provider = "openai"; api = "openai-speech"; auth = Api_key });
+    ("@opencode/ai/providers/openai/transcriptions", { provider = "openai"; api = "openai-transcription"; auth = Api_key });
+    ("@opencode/ai/providers/opencode", { provider = "opencode"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/opencode/decisions", { provider = "opencode"; api = "system-one"; auth = Api_key });
+    ("@opencode/ai/providers/opencode/speech", { provider = "opencode"; api = "openai-speech"; auth = Api_key });
+    ("@opencode/ai/providers/opencode/transcriptions", { provider = "opencode"; api = "openai-transcription"; auth = Api_key });
+    ("@opencode/ai/providers/openrouter", { provider = "openrouter"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/openrouter/decisions", { provider = "openrouter"; api = "system-one"; auth = Api_key });
+    ("@opencode/ai/providers/openrouter/embeddings", { provider = "openrouter"; api = "openai-embeddings"; auth = Api_key });
+    ("@opencode/ai/providers/openrouter/images", { provider = "openrouter"; api = "openai-images"; auth = Api_key });
+    ("@opencode/ai/providers/openrouter/responses", { provider = "openrouter"; api = "responses"; auth = Api_key });
+    ("@opencode/ai/providers/openrouter/videos", { provider = "openrouter"; api = "openrouter-video"; auth = Api_key });
+    ("@opencode/ai/providers/togetherai", { provider = "togetherai"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/typesafe-ai/decisions", { provider = "typesafe-ai"; api = "system-one"; auth = Api_key });
+    ("@opencode/ai/providers/venice", { provider = "venice"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/venice/responses", { provider = "venice"; api = "responses"; auth = Api_key });
+    ("@opencode/ai/providers/vercel-ai-gateway", { provider = "vercel-ai-gateway"; api = "messages"; auth = Api_key });
+    ("@opencode/ai/providers/vercel-ai-gateway/chat", { provider = "vercel-ai-gateway"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/vercel-ai-gateway/decisions", { provider = "vercel-ai-gateway"; api = "openai-decisions"; auth = Api_key });
+    ("@opencode/ai/providers/vercel-ai-gateway/embeddings", { provider = "vercel-ai-gateway"; api = "openai-embeddings"; auth = Api_key });
+    ("@opencode/ai/providers/vercel-ai-gateway/images", { provider = "vercel-ai-gateway"; api = "openai-images"; auth = Api_key });
+    ("@opencode/ai/providers/vercel-ai-gateway/messages", { provider = "vercel-ai-gateway"; api = "messages"; auth = Api_key });
+    ("@opencode/ai/providers/vercel-ai-gateway/responses", { provider = "vercel-ai-gateway"; api = "responses"; auth = Api_key });
+    ("@opencode/ai/providers/volcengine/videos", { provider = "volcengine"; api = "seedance-video"; auth = Api_key });
+    ("@opencode/ai/providers/xai", { provider = "xai"; api = "responses"; auth = Api_key });
+    ("@opencode/ai/providers/xai/images", { provider = "xai"; api = "xai-images"; auth = Api_key });
+    ("@opencode/ai/providers/xai/speech", { provider = "xai"; api = "xai-speech"; auth = Api_key });
+    ("@opencode/ai/providers/xai/videos", { provider = "xai"; api = "xai-video"; auth = Api_key });
+    ("@opencode/ai/providers/zai", { provider = "zai"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/zai-coding-plan", { provider = "zai-coding-plan"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/zai-coding-plan/chat", { provider = "zai-coding-plan"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/zai-coding-plan/messages", { provider = "zai-coding-plan"; api = "messages"; auth = Api_key });
+    ("@opencode/ai/providers/zai-coding-plan/responses", { provider = "zai-coding-plan"; api = "responses"; auth = Api_key });
+    ("@opencode/ai/providers/zai/chat", { provider = "zai"; api = "chat-completions"; auth = Api_key });
+    ("@opencode/ai/providers/zai/images", { provider = "zai"; api = "zai-images"; auth = Api_key });
+  ]
+
+(* Legacy paths removed from @opencode/ai that configs may still name. *)
+let aliases =
+  [
+    ( "@opencode/ai/providers/openai-compatible-responses",
+      "@opencode/ai/providers/openai-compatible/responses" );
+  ]
+
+let all = List.map fst table @ List.map fst aliases
+
+let table_index =
+  let index = Hashtbl.create (List.length table * 2) in
+  List.iter
+    (fun (name, spec) ->
+      if not (Hashtbl.mem index name) then Hashtbl.replace index name spec)
+    table;
+  index
+
+let alias_index =
+  let index = Hashtbl.create (List.length aliases * 2) in
+  List.iter (fun (name, target) -> Hashtbl.replace index name target) aliases;
+  index
+
+let mem_all name =
+  Hashtbl.mem table_index name || Hashtbl.mem alias_index name
+
+let get specifier =
+  let key =
+    match Hashtbl.find_opt alias_index specifier with
+    | Some replacement -> replacement
+    | None -> specifier
+  in
+  Hashtbl.find_opt table_index key
+
+(* AISDKNative.packageName: old scope maps onto the bundled scope. *)
+let package_name specifier =
+  let old_prefix = "@opencode-ai/ai/" in
+  if String.starts_with ~prefix:old_prefix specifier then
+    Some
+      ("@opencode/ai/"
+      ^ String.sub specifier (String.length old_prefix)
+          (String.length specifier - String.length old_prefix))
+  else if String.starts_with ~prefix:"@opencode/ai/" specifier then
+    Some specifier
+  else None
+
+let loadable specifier =
+  match package_name specifier with
+  | Some name -> get name <> None
+  | None -> false
+
+(* Explicit keyless allowlist (provider-packages.ts): only these
+   exact entrypoints plus every openai/azure subpath may run
+   keyless, gated by derived api-key/auth-token auth. *)
+let keyless_allowlist =
+  [
+    "@opencode/ai/providers/anthropic";
+    "@opencode/ai/providers/anthropic-compatible";
+    "@opencode/ai/providers/baseten";
+    "@opencode/ai/providers/cerebras";
+    "@opencode/ai/providers/cloudflare-ai-gateway";
+    "@opencode/ai/providers/cloudflare-workers-ai";
+    "@opencode/ai/providers/deepinfra";
+    "@opencode/ai/providers/deepseek";
+    "@opencode/ai/providers/fireworks";
+    "@opencode/ai/providers/google";
+    "@opencode/ai/providers/google/interactions";
+    "@opencode/ai/providers/groq";
+    "@opencode/ai/providers/mistral";
+    "@opencode/ai/providers/openai-compatible";
+    "@opencode/ai/providers/openai-compatible/decisions";
+    "@opencode/ai/providers/openai-compatible/transcriptions";
+    "@opencode/ai/providers/openrouter";
+    "@opencode/ai/providers/togetherai";
+    "@opencode/ai/providers/vercel-ai-gateway";
+    "@opencode/ai/providers/xai";
+  ]
+
+let uses_api_key_auth specifier =
+  match Option.bind specifier package_name with
+  | None -> false
+  | Some name -> (
+      match get name with
+      | None -> false
+      | Some spec ->
+          (spec.auth = Api_key || spec.auth = Auth_token)
+          && (spec.provider = "openai" || spec.provider = "azure"
+             || List.mem name keyless_allowlist))
+
+let oauth_token_key specifier =
+  if specifier = "@opencode/ai/providers/google-vertex-messages" then
+    "apiKey"
+  else
+    match get specifier with
+    | Some { auth = Auth_token; _ } -> "authToken"
+    | Some { auth = Access_token; _ } -> "accessToken"
+    | _ -> "apiKey"
+end
+module Pty_protocol51 = struct
+(* pty/protocol.ts (PtyProtocol): wire protocol for PTY websocket
+   transports. Outbound frames are raw UTF-8 terminal chunks. One
+   control frame — a 0x00 byte followed by UTF-8 JSON — carries the
+   absolute output cursor after replay so clients can resume later.
+   Inbound client frames are UTF-8 text or binary; invalid UTF-8
+   input is dropped. *)
+
+(* Replay can be megabytes; send it in bounded frames. *)
+let replay_chunk = 64 * 1024
+
+let meta_frame cursor =
+  "\000" ^ Printf.sprintf "{\"cursor\":%d}" cursor
+
+(* Slicing is by UTF-16 code units in the original (JS string slice);
+   replay text is terminal output, sliced here by byte. A multi-byte
+   character straddling a boundary is split across frames either way
+   and reassembled by concatenation. *)
+let chunks data =
+  let length = String.length data in
+  let rec go offset acc =
+    if offset >= length then List.rev acc
+    else
+      let size = min replay_chunk (length - offset) in
+      go (offset + size) (String.sub data offset size :: acc)
+  in
+  go 0 []
+
+(* Strict UTF-8 validation, as TextDecoder with fatal: true. Overlong
+   forms, surrogates and code points past U+10FFFF are invalid. *)
+let valid_utf8 s =
+  let length = String.length s in
+  let byte i = Char.code s.[i] in
+  let continuation i = i < length && byte i land 0xC0 = 0x80 in
+  let rec go i =
+    if i >= length then true
+    else
+      let b = byte i in
+      if b < 0x80 then go (i + 1)
+      else if b >= 0xC2 && b <= 0xDF then continuation (i + 1) && go (i + 2)
+      else if b = 0xE0 then
+        i + 1 < length && byte (i + 1) >= 0xA0 && byte (i + 1) <= 0xBF
+        && continuation (i + 2) && go (i + 3)
+      else if b >= 0xE1 && b <= 0xEC then
+        continuation (i + 1) && continuation (i + 2) && go (i + 3)
+      else if b = 0xED then
+        i + 1 < length && byte (i + 1) >= 0x80 && byte (i + 1) <= 0x9F
+        && continuation (i + 2) && go (i + 3)
+      else if b >= 0xEE && b <= 0xEF then
+        continuation (i + 1) && continuation (i + 2) && go (i + 3)
+      else if b = 0xF0 then
+        i + 1 < length && byte (i + 1) >= 0x90 && byte (i + 1) <= 0xBF
+        && continuation (i + 2) && continuation (i + 3) && go (i + 4)
+      else if b >= 0xF1 && b <= 0xF3 then
+        continuation (i + 1) && continuation (i + 2) && continuation (i + 3)
+        && go (i + 4)
+      else if b = 0xF4 then
+        i + 1 < length && byte (i + 1) >= 0x80 && byte (i + 1) <= 0x8F
+        && continuation (i + 2) && continuation (i + 3) && go (i + 4)
+      else false
+  in
+  go 0
+
+type input = Text of string | Binary of string
+
+let decode_input = function
+  | Text message -> Some message
+  | Binary bytes -> if valid_utf8 bytes then Some bytes else None
+end
+module Pty51 = struct
+  type info = {
+    id : string;
+    mutable title : string;
+    command : string;
+    args : string list;
+    cwd : string;
+    mutable status : string;
+    pid : int;
+    mutable exit_code : int option;
+  }
+end
+module Pty_info51 = struct
+  module Json = Json51
+  module Pty = Pty51
+(* Pty.Info schema decode (schema/src/pty.ts, read as plain text):
+   id is a PtyID (starts with "pty"), status is running|exited, pid
+   and exitCode are NonNegativeInt -- pid 0 is accepted because
+   Windows ConPTY assigns the pid asynchronously. *)
+
+let decode value =
+  let field key = Json.find key value in
+  let string_field key =
+    match field key with Some (Json.String s) -> Some s | _ -> None
+  in
+  let non_negative_int = function
+    | Some json -> (
+        match Json.as_int json with Some n when n >= 0 -> Some n | _ -> None)
+    | None -> None
+  in
+  match
+    ( string_field "id",
+      string_field "title",
+      string_field "command",
+      field "args",
+      string_field "cwd",
+      string_field "status",
+      non_negative_int (field "pid") )
+  with
+  | Some id, Some title, Some command, Some (Json.Array args), Some cwd,
+    Some status, Some pid
+    when String.length id >= 3
+         && String.sub id 0 3 = "pty"
+         && (status = "running" || status = "exited") -> (
+      let args =
+        List.fold_right
+          (fun arg acc ->
+            match (arg, acc) with
+            | Json.String s, Some rest -> Some (s :: rest)
+            | _ -> None)
+          args (Some [])
+      in
+      let exit_code =
+        match field "exitCode" with
+        | None -> Some None
+        | some -> Option.map Option.some (non_negative_int some)
+      in
+      match (args, exit_code) with
+      | Some args, Some exit_code ->
+          Ok
+            {
+              Pty.id;
+              title;
+              command;
+              args;
+              cwd;
+              status;
+              pid;
+              exit_code;
+            }
+      | _ -> Error "Pty.Info: invalid args or exitCode")
+  | _ -> Error "Pty.Info: invalid info"
+end
+module Message51 = struct
+  type json =
+    | Null
+    | Bool of bool
+    | Int of int
+    | Float of float
+    | String of string
+    | Array of json list
+    | Object of (string * json) list
+end
+module Unix51 = struct
+  type tm = { tm_year : int }
+  let time () = 0.0
+  let localtime _ = { tm_year = 126 }
+end
+module Tool_wire51 = struct
+  module Message = Message51
+  module Unix = Unix51
+(* Direct tool wire definitions transcribed from the original
+   v2.5.1 request body (description + input schema per tool). *)
+let overrides : (string * string * Message.json) list = [
+  ("edit", "Edit the contents of a file by finding and replacing exact text. When editing text from Read output, preserve the exact indentation (tabs or spaces) and omit the line-number prefix, such as `1: `. Never include the prefix in oldString or newString. Write line breaks as \\n; the file's existing CRLF or LF line endings are matched and preserved. To change line endings themselves, make oldString and newString differ only in \\r; that edit applies to the exact bytes. If there is no exact match, the edit retries while ignoring typographic quote, dash, and space variants, then trailing whitespace on each line. The edit fails if oldString is not found. By default, oldString must identify a UNIQUE location. Multiple matches FAIL unless replaceAll is true. Add more surrounding context to disambiguate, or set replaceAll to true to replace every occurrence. Use replaceAll when the change should apply to every occurrence, such as renaming a variable.",
+   Message.Object [("type", Message.String "object"); ("properties", Message.Object [("path", Message.Object [("type", Message.String "string"); ("description", Message.String "File to edit")]); ("oldString", Message.Object [("type", Message.String "string"); ("description", Message.String "Exact text to find and replace")]); ("newString", Message.Object [("type", Message.String "string"); ("description", Message.String "Text to replace oldString with (must differ from oldString)")]); ("replaceAll", Message.Object [("type", Message.String "boolean"); ("description", Message.String "Whether to replace every occurrence of oldString. When false, oldString must match exactly once. Defaults to false.")])]); ("required", Message.Array [Message.String "path"; Message.String "oldString"; Message.String "newString"]); ("additionalProperties", Message.Bool false)]);
+  ("glob", "Search file paths using a glob pattern (examples: \"**/*.ts\", \"src/**/*.tsx\").",
+   Message.Object [("type", Message.String "object"); ("properties", Message.Object [("pattern", Message.Object [("type", Message.String "string"); ("description", Message.String "Glob pattern to match files against")]); ("path", Message.Object [("type", Message.String "string"); ("description", Message.String "Directory to search. Defaults to the current working directory.")]); ("hidden", Message.Object [("type", Message.String "boolean"); ("description", Message.String "Include hidden files and directories (default: false).")]); ("limit", Message.Object [("type", Message.String "integer"); ("exclusiveMinimum", Message.Int 0); ("description", Message.String "Maximum number of matching files to return (default: 100)")])]); ("required", Message.Array [Message.String "pattern"]); ("additionalProperties", Message.Bool false)]);
+  ("grep", "Search file contents using ripgrep's regular expression syntax or literal text matching. Use it to locate specific code, symbols, or text patterns, and narrow searches with `path` or `include`. Returns matching file paths, line numbers, and line previews.",
+   Message.Object [("type", Message.String "object"); ("properties", Message.Object [("pattern", Message.Object [("type", Message.String "string"); ("minLength", Message.Int 1); ("description", Message.String "Regular expression or literal text to match in file contents.")]); ("path", Message.Object [("type", Message.String "string"); ("description", Message.String "File or directory to search. Defaults to the current working directory.")]); ("include", Message.Object [("type", Message.String "string"); ("description", Message.String "Glob pattern to filter files (for example, \"*.js\" or \"*.{ts,tsx}\")")]); ("literal", Message.Object [("type", Message.String "boolean"); ("description", Message.String "Treat `pattern` as exact text instead of a regular expression (default: false). When true, alternation (`|`) and other regex operators are matched literally; omit `literal` for regex searches.")]); ("caseSensitive", Message.Object [("type", Message.String "boolean"); ("description", Message.String "Use case-sensitive matching (default: true).")]); ("limit", Message.Object [("type", Message.String "integer"); ("exclusiveMinimum", Message.Int 0); ("description", Message.String "Maximum number of matching lines to return (default: 100)")])]); ("required", Message.Array [Message.String "pattern"]); ("additionalProperties", Message.Bool false)]);
+  ("question", "Use this tool when you genuinely need a decision or clarification from the user, whether before starting, while working, or at the end of a turn. This allows you to:\n1. Gather user preferences or requirements\n2. Clarify ambiguous instructions\n3. Get decisions on implementation or plan choices\n4. Offer choices to the user about what direction or next step to take.\n\nUsage notes:\n- Only ask when the answer cannot be resolved from the codebase or context\n- A \"Type your own answer\" option is added automatically; don't include a separate option for free form answers\n- Set `multiple: true` to allow selecting more than one option\n- If you recommend a specific option, make that the first option in the list and add \"(Recommended)\" at the end of the label",
+   Message.Object [("type", Message.String "object"); ("properties", Message.Object [("questions", Message.Object [("type", Message.String "array"); ("items", Message.Object [("type", Message.String "object"); ("properties", Message.Object [("question", Message.Object [("type", Message.String "string"); ("description", Message.String "Complete question")]); ("header", Message.Object [("type", Message.String "string"); ("description", Message.String "Very short label (max 30 chars)")]); ("options", Message.Object [("type", Message.String "array"); ("items", Message.Object [("type", Message.String "object"); ("properties", Message.Object [("label", Message.Object [("type", Message.String "string"); ("description", Message.String "Display text (1-5 words, concise)")]); ("description", Message.Object [("type", Message.String "string"); ("description", Message.String "Explanation of choice")])]); ("required", Message.Array [Message.String "label"; Message.String "description"]); ("additionalProperties", Message.Bool false)]); ("description", Message.String "Available choices")]); ("multiple", Message.Object [("type", Message.String "boolean"); ("description", Message.String "Allow selecting multiple choices")])]); ("required", Message.Array [Message.String "question"; Message.String "header"; Message.String "options"]); ("additionalProperties", Message.Bool false)]); ("minItems", Message.Int 1); ("description", Message.String "Questions to ask")])]); ("required", Message.Array [Message.String "questions"]); ("additionalProperties", Message.Bool false)]);
+  ("read", "Read the contents of a file or directory. Supports text files, images, and PDFs. Each text line is prefixed by its 1-based line number as <line>: <content>. The prefix is for reference and is not part of the file content. Directory entries are returned one per line. Use offset and limit to read large files or directories in sections. Prefer one larger read over many small slices, and use grep to find specific content in large files.",
+   Message.Object [("type", Message.String "object"); ("properties", Message.Object [("path", Message.Object [("type", Message.String "string"); ("description", Message.String "File or directory to read")]); ("offset", Message.Object [("type", Message.String "integer"); ("description", Message.String "The line or directory entry to start reading from (1-based)")]); ("limit", Message.Object [("type", Message.String "integer"); ("minimum", Message.Int 0); ("description", Message.String "The maximum number of lines or directory entries to read (defaults to and capped at 2000)")])]); ("required", Message.Array [Message.String "path"]); ("additionalProperties", Message.Bool false)]);
+  ("shell", "Execute a shell command and return its output. Commands run on Linux using bash. Quote file paths containing spaces or special characters. Prefer dedicated tools over shell commands when possible. When output is large, the full result is saved to a file and a truncated preview is returned. Rely on automatic truncation unless filtering the output is more useful. Commands still running after their timeout move to the background. Background commands return immediately, and you will be notified when they complete. The current session ID is available in the OPENCODE_SESSION_ID environment variable.",
+   Message.Object [("type", Message.String "object"); ("properties", Message.Object [("command", Message.Object [("type", Message.String "string"); ("description", Message.String "Shell command string to execute")]); ("workdir", Message.Object [("type", Message.String "string"); ("description", Message.String "Working directory to execute the command in. Defaults to the current working directory. When possible, avoid changing directories in the command and set the working directory here instead.")]); ("timeout", Message.Object [("type", Message.String "integer"); ("minimum", Message.Int 0); ("description", Message.String "Optional timeout in milliseconds. The foreground wait defaults to 120000 and is capped at 600000 (10 minutes). After that, the command moves to the background and you will be notified when it finishes. With background: true, an explicit timeout stops the command.")]); ("background", Message.Object [("type", Message.String "boolean"); ("description", Message.String "Run the command in the background and return immediately (useful for dev servers and long-running builds). You do not need to use '&' at the end of the command when using this parameter. You will be notified when it completes. DO NOT poll for completion.")])]); ("required", Message.Array [Message.String "command"]); ("additionalProperties", Message.Bool false)]);
+  ("skill", "Load a specialized skill's instructions and resources into the current conversation when the task at hand matches its description.\n\nThe skill ID must match an available skill or a skill explicitly referenced by the user.",
+   Message.Object [("type", Message.String "object"); ("properties", Message.Object [("id", Message.Object [("type", Message.String "string"); ("description", Message.String "The ID of an available skill or a skill explicitly referenced by the user")])]); ("required", Message.Array [Message.String "id"]); ("additionalProperties", Message.Bool false)]);
+  ("webfetch", "Fetch content from an HTTP or HTTPS URL and return it as text, markdown, or HTML. Markdown is the default.\n\nUse a more targeted tool when one is available. This tool is read-only. Large text results may be replaced with a preview while the complete output is retained in managed storage.",
+   Message.Object [("type", Message.String "object"); ("properties", Message.Object [("url", Message.Object [("type", Message.String "string"); ("description", Message.String "The HTTP or HTTPS URL to fetch content from")]); ("format", Message.Object [("type", Message.String "string"); ("enum", Message.Array [Message.String "text"; Message.String "markdown"; Message.String "html"]); ("description", Message.String "The format to return the content in. Defaults to markdown.")]); ("timeout", Message.Object [("type", Message.String "number"); ("exclusiveMinimum", Message.Int 0); ("maximum", Message.Int 120); ("description", Message.String "Optional timeout in seconds (maximum: 120)")])]); ("required", Message.Array [Message.String "url"]); ("additionalProperties", Message.Bool false)]);
+  ("websearch", "Search the web using the user's selected search integration. Use this for current information beyond knowledge cutoff.\n\nThe current year is " ^ string_of_int ((Unix.localtime (Unix.time ())).Unix.tm_year + 1900) ^ ". Use this year when searching for recent information or current events.",
+   Message.Object [("type", Message.String "object"); ("properties", Message.Object [("query", Message.Object [("type", Message.String "string"); ("description", Message.String "Websearch query")])]); ("required", Message.Array [Message.String "query"]); ("additionalProperties", Message.Bool false)]);
+  ("write", "Writes a file to the local filesystem, overwriting if one exists.\n\nMissing parent directories are created automatically.\n\nUse this tool to create new files or overwrite existing files. For partial changes, use the edit tool instead.",
+   Message.Object [("type", Message.String "object"); ("properties", Message.Object [("path", Message.Object [("type", Message.String "string"); ("description", Message.String "Path to the file to write to")]); ("content", Message.Object [("type", Message.String "string"); ("description", Message.String "Content to write to the file")])]); ("required", Message.Array [Message.String "path"; Message.String "content"]); ("additionalProperties", Message.Bool false)]);
+  ("execute", "Run OCaml in a confined Code Mode runtime to script tool calls and HTTP requests and compose their results.
+Send plain OCaml exactly as written: no code fence, JSON or other wrapper. Tool calls are OCaml: let a = tools.read {|{\"path\":\"README.md\"}|} in return a.content
+The `session_id` value is the calling session's ID.
+Each call is a fresh program; nothing carries over from earlier calls.
+No imports, direct filesystem access or timers. All external access is via `tools`.
+Inside `execute`, call only tools listed in the Code Mode catalog instructions or returned by `search`, via `tools` with their exact paths; ignore tools shown outside that catalog, which this runtime lacks. Don't infer or normalize names; keep bracket notation like `tools.<namespace>.[\"tool-name\"] input`. Input is a JSON literal {|..|}, a record { field = value }, or a value.
+Prefer an explicit `return`; if omitted, the final expression becomes the result. Bind steps with let .. in, access fields with x.field, index with x.(i), concatenate strings with ^.
+Every call completes before the next binding runs; dependent steps in order. Independent calls together with all [fun () -> tools.a ..; fun () -> tools.b ..]. Do as much as you can in one program.",
+   Message.Object [("type", Message.String "object"); ("properties", Message.Object [("code", Message.Object [("type", Message.String "string")])]); ("required", Message.Array [Message.String "code"]); ("additionalProperties", Message.Bool false)]);
+]
+end
+
+let op_tf b = if b then "true" else "false"
+let op_opt = function Some v -> "some:" ^ v | None -> "none"
+let op_hex_bytes hex =
+  let digit c =
+    if c >= '0' && c <= '9' then Char.code c - 48
+    else if c >= 'a' && c <= 'f' then Char.code c - 87
+    else Char.code c - 55
+  in
+  String.init (String.length hex / 2) (fun i ->
+      Char.chr (digit hex.[2 * i] * 16 + digit hex.[2 * i + 1]))
+let op_hex_render s =
+  let buf = Buffer.create (String.length s * 2) in
+  String.iter
+    (fun c -> Buffer.add_string buf (Printf.sprintf "%02x" (Char.code c)))
+    s;
+  Buffer.contents buf
+let op_opt_hex = function
+  | Some v -> "some:" ^ op_hex_render v
+  | None -> "none"
+let op_chunks_render data =
+  let parts = Pty_protocol51.chunks data in
+  string_of_int (List.length parts) ^ ":"
+  ^ String.concat "," (List.map (fun p -> string_of_int (String.length p)) parts)
+  ^ ":" ^ op_tf (String.concat "" parts = data)
+let op_auth_render = function
+  | Provider51.Api_key -> "api-key"
+  | Provider51.Auth_token -> "auth-token"
+  | Provider51.Access_token -> "access-token"
+  | Provider51.Sigv4 -> "sigv4"
+let op_pkg_get spec =
+  match Provider51.get spec with
+  | None -> "-"
+  | Some s ->
+      s.Provider51.provider ^ "|" ^ s.Provider51.api ^ "|"
+      ^ op_auth_render s.Provider51.auth
+let op_split c s =
+  if s = "" then [] else String.split_on_char c s
+let op_value kind value =
+  match kind with
+  | "str" -> Json51.String value
+  | "num" -> Json51.Number value
+  | "bool" -> Json51.Bool (value = "true")
+  | "arr" -> Json51.Array []
+  | "obj" -> Json51.Object []
+  | "args" ->
+      Json51.Array
+        (List.map
+           (fun e ->
+             match String.split_on_char ':' e with
+             | k :: rest -> (
+                 let v = String.concat ":" rest in
+                 match k with
+                 | "str" -> Json51.String v
+                 | "num" -> Json51.Number v
+                 | "bool" -> Json51.Bool (v = "true")
+                 | "arr" -> Json51.Array []
+                 | "obj" -> Json51.Object []
+                 | _ -> Json51.Null)
+             | [] -> Json51.Null)
+           (op_split ',' value))
+  | _ -> Json51.Null
+let op_info_json spec =
+  if String.length spec >= 4 && String.sub spec 0 4 = "obj:" then
+    let rest = String.sub spec 4 (String.length spec - 4) in
+    Json51.Object
+      (List.map
+         (fun f ->
+           match String.split_on_char '^' f with
+           | k :: kind :: rest ->
+               (k, op_value kind (String.concat "^" rest))
+           | [ k; kind ] -> (k, op_value kind "")
+           | _ -> ("", Json51.Null))
+         (op_split ';' rest))
+  else
+    match String.split_on_char ':' spec with
+    | kind :: rest -> op_value kind (String.concat ":" rest)
+    | [] -> Json51.Null
+let op_info_render spec =
+  match Pty_info51.decode (op_info_json spec) with
+  | Error e -> "err|" ^ e
+  | Ok i ->
+      "ok|" ^ i.Pty51.id ^ "|" ^ i.Pty51.title ^ "|"
+      ^ i.Pty51.command ^ "|" ^ String.concat "," i.Pty51.args
+      ^ "|" ^ i.Pty51.cwd ^ "|" ^ i.Pty51.status ^ "|"
+      ^ string_of_int i.Pty51.pid ^ "|"
+      ^ (match i.Pty51.exit_code with
+         | None -> "-"
+         | Some n -> string_of_int n)
+let rec op_wire_json = function
+  | Message51.Null -> Json51.Null
+  | Message51.Bool b -> Json51.Bool b
+  | Message51.Int n -> Json51.Number (string_of_int n)
+  | Message51.Float f -> Json51.Number (string_of_float f)
+  | Message51.String s -> Json51.String s
+  | Message51.Array xs -> Json51.Array (List.map op_wire_json xs)
+  | Message51.Object fs ->
+      Json51.Object (List.map (fun (k, v) -> (k, op_wire_json v)) fs)
+let op_wire_render idx =
+  let name, desc, schema = List.nth Tool_wire51.overrides idx in
+  name ^ "|" ^ desc ^ "|" ^ Json51.to_string (op_wire_json schema)
+
+let () =
+  line "oauth.escape.empty" (Oauth51.escape_html "");
+  line "oauth.escape.plain" (Oauth51.escape_html "hello world");
+  line "oauth.escape.specials" (Oauth51.escape_html "&<>\"'");
+  line "oauth.escape.mixed" (Oauth51.escape_html "a & b <c> \"d\" 'e' &amp;");
+  line "oauth.escape.unicode" (Oauth51.escape_html "héllo → 世界");
+  line "oauth.escape.already" (Oauth51.escape_html "&lt;tag&gt; &amp;");
+  line "oauth.light_vars" (Oauth51.light_vars);
+  line "oauth.dark_vars" (Oauth51.dark_vars);
+  line "oauth.styles" (Oauth51.styles);
+  line "oauth.wordmark" (Oauth51.wordmark);
+  line "oauth.icon.check" (Oauth51.icon_check);
+  line "oauth.icon.cross" (Oauth51.icon_cross);
+  line "oauth.icon.dash" (Oauth51.icon_dash);
+  line "oauth.icon.spinner" (Oauth51.icon_spinner);
+  line "oauth.auto_close_script" (Oauth51.auto_close_script);
+  line "oauth.card.plain" (Oauth51.render_card ~status:"success" ~headline:"Done" ~message:"All good" ~footnote:"Close" ());
+  line "oauth.card.detail" (Oauth51.render_card ~status:"error" ~headline:"Failed" ~message:"Nope" ~detail:"boom <x>" ~footnote:"Retry" ());
+  line "oauth.card.detail_trim" (Oauth51.render_card ~status:"error" ~headline:"F" ~message:"M" ~detail:" \t\n  spaced detail \r\n " ~footnote:"F" ());
+  line "oauth.card.detail_blank" (Oauth51.render_card ~status:"error" ~headline:"F" ~message:"M" ~detail:"  \t\n " ~footnote:"F" ());
+  line "oauth.card.detail_empty" (Oauth51.render_card ~status:"error" ~headline:"F" ~message:"M" ~detail:"" ~footnote:"F" ());
+  line "oauth.card.escape" (Oauth51.render_card ~status:"pending" ~headline:"<H> & \"q\"" ~message:"raw <b>html</b> &amp;" ~detail:"d'etail" ~footnote:"<foot>" ());
+  line "oauth.card.status_raw" (Oauth51.render_card ~status:"weird\"status" ~headline:"H" ~message:"M" ~footnote:"F" ());
+  line "oauth.doc.plain" (Oauth51.render_document ~title:"Title" ~body:"<p>body</p>" ());
+  line "oauth.doc.script" (Oauth51.render_document ~title:"T" ~body:"B" ~script:"alert(1)" ());
+  line "oauth.doc.script_empty" (Oauth51.render_document ~title:"T" ~body:"B" ~script:"" ());
+  line "oauth.doc.title_escape" (Oauth51.render_document ~title:"<T> & \"x\"" ~body:"B" ());
+  line "oauth.success.none" (Oauth51.success ~auto_close:true ());
+  line "oauth.success.provider" (Oauth51.success ~provider:"GitHub" ~auto_close:true ());
+  line "oauth.success.no_auto" (Oauth51.success ~provider:"GitHub" ~auto_close:false ());
+  line "oauth.success.escape" (Oauth51.success ~provider:"<Prov> &" ~auto_close:true ());
+  line "oauth.success.empty_provider" (Oauth51.success ~provider:"" ~auto_close:false ());
+  line "oauth.error.none" (Oauth51.error "bad token");
+  line "oauth.error.provider" (Oauth51.error ~provider:"GitLab" "denied <x>");
+  line "oauth.error.detail_blank" (Oauth51.error ~provider:"GitLab" "   ");
+  line "oauth.error.escape" (Oauth51.error ~provider:"<P>" "it's <bad>");
+  line "oauth.cancelled.none" (Oauth51.cancelled ());
+  line "oauth.cancelled.provider" (Oauth51.cancelled ~provider:"Slack" ());
+  line "oauth.cancelled.escape" (Oauth51.cancelled ~provider:"A&B" ());
+  line "oauth.script_string.plain" (Oauth51.script_string "hello");
+  line "oauth.script_string.lt" (Oauth51.script_string "a<b<c");
+  line "oauth.script_string.script_close" (Oauth51.script_string "</script><script>");
+  line "oauth.script_string.quotes" (Oauth51.script_string "\"q\" \\ back");
+  line "oauth.script_string.empty" (Oauth51.script_string "");
+  line "oauth.script_string.unicode" (Oauth51.script_string "héllo");
+  line "oauth.script_string.controls" (Oauth51.script_string (op_hex_bytes "61080c0a0d090062"));
+  line "oauth.script_string.nul" (Oauth51.script_string (op_hex_bytes "610062"));
+  line "oauth.script_string.del" (Oauth51.script_string (op_hex_bytes "617f62"));
+  line "oauth.bootstrap.plain" (Oauth51.bootstrap ~token_path:"/oauth/token" ~provider:"GitHub" ());
+  line "oauth.bootstrap.none" (Oauth51.bootstrap ~token_path:"/tok" ());
+  line "oauth.bootstrap.escape" (Oauth51.bootstrap ~token_path:"/tok?x=<y>" ~provider:"<P>&" ());
+  line "oauth.bootstrap.empty" (Oauth51.bootstrap ~token_path:"" ~provider:"" ());
+  line "oauth.bootstrap_script.raw" (Oauth51.bootstrap_script ~token_path:"/t" ~provider:(Some "P"));
+  line "oauth.bootstrap_script.none" (Oauth51.bootstrap_script ~token_path:"/t" ~provider:None);
+  line "pkg.auth_of.auth-token" (op_auth_render (Provider51.auth_of_string "auth-token"));
+  line "pkg.auth_of.access-token" (op_auth_render (Provider51.auth_of_string "access-token"));
+  line "pkg.auth_of.sigv4" (op_auth_render (Provider51.auth_of_string "sigv4"));
+  line "pkg.auth_of.api-key" (op_auth_render (Provider51.auth_of_string "api-key"));
+  line "pkg.auth_of.empty" (op_auth_render (Provider51.auth_of_string ""));
+  line "pkg.auth_of.auth-token" (op_auth_render (Provider51.auth_of_string "AUTH-TOKEN"));
+  line "pkg.auth_of.sigv4" (op_auth_render (Provider51.auth_of_string " sigv4"));
+  line "pkg.table_count" (string_of_int (List.length Provider51.table));
+  line "pkg.all_count" (string_of_int (List.length Provider51.all));
+  line "pkg.all_join" (String.concat "," Provider51.all);
+  line "pkg.table_join" (String.concat ";" (List.map (fun (n, s) -> n ^ "\t" ^ s.Provider51.provider ^ "\t" ^ s.Provider51.api ^ "\t" ^ op_auth_render s.Provider51.auth) Provider51.table));
+  line "pkg.aliases_join" (String.concat ";" (List.map (fun (a, b) -> a ^ "\t" ^ b) Provider51.aliases));
+  line "pkg.keyless_join" (String.concat "," Provider51.keyless_allowlist);
+  line "pkg.get.0" (op_pkg_get "@opencode/ai/providers/alibaba");
+  line "pkg.mem_all.0" (op_tf (Provider51.mem_all "@opencode/ai/providers/alibaba"));
+  line "pkg.package_name.0" (op_opt (Provider51.package_name "@opencode/ai/providers/alibaba"));
+  line "pkg.loadable.0" (op_tf (Provider51.loadable "@opencode/ai/providers/alibaba"));
+  line "pkg.oauth_token_key.0" (Provider51.oauth_token_key "@opencode/ai/providers/alibaba");
+  line "pkg.get.1" (op_pkg_get "@opencode/ai/providers/amazon-bedrock");
+  line "pkg.mem_all.1" (op_tf (Provider51.mem_all "@opencode/ai/providers/amazon-bedrock"));
+  line "pkg.package_name.1" (op_opt (Provider51.package_name "@opencode/ai/providers/amazon-bedrock"));
+  line "pkg.loadable.1" (op_tf (Provider51.loadable "@opencode/ai/providers/amazon-bedrock"));
+  line "pkg.oauth_token_key.1" (Provider51.oauth_token_key "@opencode/ai/providers/amazon-bedrock");
+  line "pkg.get.2" (op_pkg_get "@opencode/ai/providers/anthropic");
+  line "pkg.mem_all.2" (op_tf (Provider51.mem_all "@opencode/ai/providers/anthropic"));
+  line "pkg.package_name.2" (op_opt (Provider51.package_name "@opencode/ai/providers/anthropic"));
+  line "pkg.loadable.2" (op_tf (Provider51.loadable "@opencode/ai/providers/anthropic"));
+  line "pkg.oauth_token_key.2" (Provider51.oauth_token_key "@opencode/ai/providers/anthropic");
+  line "pkg.get.3" (op_pkg_get "@opencode/ai/providers/google-vertex");
+  line "pkg.mem_all.3" (op_tf (Provider51.mem_all "@opencode/ai/providers/google-vertex"));
+  line "pkg.package_name.3" (op_opt (Provider51.package_name "@opencode/ai/providers/google-vertex"));
+  line "pkg.loadable.3" (op_tf (Provider51.loadable "@opencode/ai/providers/google-vertex"));
+  line "pkg.oauth_token_key.3" (Provider51.oauth_token_key "@opencode/ai/providers/google-vertex");
+  line "pkg.get.4" (op_pkg_get "@opencode/ai/providers/google-vertex-messages");
+  line "pkg.mem_all.4" (op_tf (Provider51.mem_all "@opencode/ai/providers/google-vertex-messages"));
+  line "pkg.package_name.4" (op_opt (Provider51.package_name "@opencode/ai/providers/google-vertex-messages"));
+  line "pkg.loadable.4" (op_tf (Provider51.loadable "@opencode/ai/providers/google-vertex-messages"));
+  line "pkg.oauth_token_key.4" (Provider51.oauth_token_key "@opencode/ai/providers/google-vertex-messages");
+  line "pkg.get.5" (op_pkg_get "@opencode/ai/providers/openai");
+  line "pkg.mem_all.5" (op_tf (Provider51.mem_all "@opencode/ai/providers/openai"));
+  line "pkg.package_name.5" (op_opt (Provider51.package_name "@opencode/ai/providers/openai"));
+  line "pkg.loadable.5" (op_tf (Provider51.loadable "@opencode/ai/providers/openai"));
+  line "pkg.oauth_token_key.5" (Provider51.oauth_token_key "@opencode/ai/providers/openai");
+  line "pkg.get.6" (op_pkg_get "@opencode/ai/providers/azure/chat");
+  line "pkg.mem_all.6" (op_tf (Provider51.mem_all "@opencode/ai/providers/azure/chat"));
+  line "pkg.package_name.6" (op_opt (Provider51.package_name "@opencode/ai/providers/azure/chat"));
+  line "pkg.loadable.6" (op_tf (Provider51.loadable "@opencode/ai/providers/azure/chat"));
+  line "pkg.oauth_token_key.6" (Provider51.oauth_token_key "@opencode/ai/providers/azure/chat");
+  line "pkg.get.7" (op_pkg_get "@opencode/ai/providers/openai-compatible-responses");
+  line "pkg.mem_all.7" (op_tf (Provider51.mem_all "@opencode/ai/providers/openai-compatible-responses"));
+  line "pkg.package_name.7" (op_opt (Provider51.package_name "@opencode/ai/providers/openai-compatible-responses"));
+  line "pkg.loadable.7" (op_tf (Provider51.loadable "@opencode/ai/providers/openai-compatible-responses"));
+  line "pkg.oauth_token_key.7" (Provider51.oauth_token_key "@opencode/ai/providers/openai-compatible-responses");
+  line "pkg.get.8" (op_pkg_get "@opencode/ai/providers/moonshot");
+  line "pkg.mem_all.8" (op_tf (Provider51.mem_all "@opencode/ai/providers/moonshot"));
+  line "pkg.package_name.8" (op_opt (Provider51.package_name "@opencode/ai/providers/moonshot"));
+  line "pkg.loadable.8" (op_tf (Provider51.loadable "@opencode/ai/providers/moonshot"));
+  line "pkg.oauth_token_key.8" (Provider51.oauth_token_key "@opencode/ai/providers/moonshot");
+  line "pkg.get.9" (op_pkg_get "@opencode/ai/providers/zai/images");
+  line "pkg.mem_all.9" (op_tf (Provider51.mem_all "@opencode/ai/providers/zai/images"));
+  line "pkg.package_name.9" (op_opt (Provider51.package_name "@opencode/ai/providers/zai/images"));
+  line "pkg.loadable.9" (op_tf (Provider51.loadable "@opencode/ai/providers/zai/images"));
+  line "pkg.oauth_token_key.9" (Provider51.oauth_token_key "@opencode/ai/providers/zai/images");
+  line "pkg.get.10" (op_pkg_get "@opencode/ai/providers/nope");
+  line "pkg.mem_all.10" (op_tf (Provider51.mem_all "@opencode/ai/providers/nope"));
+  line "pkg.package_name.10" (op_opt (Provider51.package_name "@opencode/ai/providers/nope"));
+  line "pkg.loadable.10" (op_tf (Provider51.loadable "@opencode/ai/providers/nope"));
+  line "pkg.oauth_token_key.10" (Provider51.oauth_token_key "@opencode/ai/providers/nope");
+  line "pkg.get.11" (op_pkg_get "");
+  line "pkg.mem_all.11" (op_tf (Provider51.mem_all ""));
+  line "pkg.package_name.11" (op_opt (Provider51.package_name ""));
+  line "pkg.loadable.11" (op_tf (Provider51.loadable ""));
+  line "pkg.oauth_token_key.11" (Provider51.oauth_token_key "");
+  line "pkg.get.12" (op_pkg_get "openai");
+  line "pkg.mem_all.12" (op_tf (Provider51.mem_all "openai"));
+  line "pkg.package_name.12" (op_opt (Provider51.package_name "openai"));
+  line "pkg.loadable.12" (op_tf (Provider51.loadable "openai"));
+  line "pkg.oauth_token_key.12" (Provider51.oauth_token_key "openai");
+  line "pkg.get.13" (op_pkg_get "@opencode/ai/providers/OpenAI");
+  line "pkg.mem_all.13" (op_tf (Provider51.mem_all "@opencode/ai/providers/OpenAI"));
+  line "pkg.package_name.13" (op_opt (Provider51.package_name "@opencode/ai/providers/OpenAI"));
+  line "pkg.loadable.13" (op_tf (Provider51.loadable "@opencode/ai/providers/OpenAI"));
+  line "pkg.oauth_token_key.13" (Provider51.oauth_token_key "@opencode/ai/providers/OpenAI");
+  line "pkg.get.14" (op_pkg_get "@opencode-ai/ai/providers/openai");
+  line "pkg.mem_all.14" (op_tf (Provider51.mem_all "@opencode-ai/ai/providers/openai"));
+  line "pkg.package_name.14" (op_opt (Provider51.package_name "@opencode-ai/ai/providers/openai"));
+  line "pkg.loadable.14" (op_tf (Provider51.loadable "@opencode-ai/ai/providers/openai"));
+  line "pkg.oauth_token_key.14" (Provider51.oauth_token_key "@opencode-ai/ai/providers/openai");
+  line "pkg.package_name.old_scope" (op_opt (Provider51.package_name "@opencode-ai/ai/providers/anthropic"));
+  line "pkg.loadable.old_scope" (op_tf (Provider51.loadable "@opencode-ai/ai/providers/anthropic"));
+  line "pkg.package_name.old_bare" (op_opt (Provider51.package_name "@opencode-ai/ai/"));
+  line "pkg.loadable.old_bare" (op_tf (Provider51.loadable "@opencode-ai/ai/"));
+  line "pkg.package_name.new_bare" (op_opt (Provider51.package_name "@opencode/ai/"));
+  line "pkg.loadable.new_bare" (op_tf (Provider51.loadable "@opencode/ai/"));
+  line "pkg.package_name.near_old" (op_opt (Provider51.package_name "@opencode-ai/ai"));
+  line "pkg.loadable.near_old" (op_tf (Provider51.loadable "@opencode-ai/ai"));
+  line "pkg.package_name.near_new" (op_opt (Provider51.package_name "@opencode/ai"));
+  line "pkg.loadable.near_new" (op_tf (Provider51.loadable "@opencode/ai"));
+  line "pkg.package_name.other_scope" (op_opt (Provider51.package_name "@other/ai/providers/openai"));
+  line "pkg.loadable.other_scope" (op_tf (Provider51.loadable "@other/ai/providers/openai"));
+  line "pkg.uses_api_key.0" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/anthropic")));
+  line "pkg.uses_api_key.1" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/anthropic-compatible")));
+  line "pkg.uses_api_key.2" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/baseten")));
+  line "pkg.uses_api_key.3" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/cerebras")));
+  line "pkg.uses_api_key.4" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/cloudflare-ai-gateway")));
+  line "pkg.uses_api_key.5" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/cloudflare-workers-ai")));
+  line "pkg.uses_api_key.6" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/deepinfra")));
+  line "pkg.uses_api_key.7" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/deepseek")));
+  line "pkg.uses_api_key.8" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/fireworks")));
+  line "pkg.uses_api_key.9" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/google")));
+  line "pkg.uses_api_key.10" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/google/interactions")));
+  line "pkg.uses_api_key.11" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/groq")));
+  line "pkg.uses_api_key.12" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/mistral")));
+  line "pkg.uses_api_key.13" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/openai-compatible")));
+  line "pkg.uses_api_key.14" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/openai-compatible/decisions")));
+  line "pkg.uses_api_key.15" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/openai-compatible/transcriptions")));
+  line "pkg.uses_api_key.16" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/openrouter")));
+  line "pkg.uses_api_key.17" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/togetherai")));
+  line "pkg.uses_api_key.18" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/vercel-ai-gateway")));
+  line "pkg.uses_api_key.19" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/xai")));
+  line "pkg.uses_api_key.20" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/openai")));
+  line "pkg.uses_api_key.21" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/openai/chat")));
+  line "pkg.uses_api_key.22" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/azure")));
+  line "pkg.uses_api_key.23" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/azure/responses")));
+  line "pkg.uses_api_key.24" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/amazon-bedrock")));
+  line "pkg.uses_api_key.25" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/google-vertex")));
+  line "pkg.uses_api_key.26" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/alibaba")));
+  line "pkg.uses_api_key.27" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/anthropic/messages")));
+  line "pkg.uses_api_key.28" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/nope")));
+  line "pkg.uses_api_key.29" (op_tf (Provider51.uses_api_key_auth (Some "")));
+  line "pkg.uses_api_key.30" (op_tf (Provider51.uses_api_key_auth (Some "@opencode-ai/ai/providers/openai")));
+  line "pkg.uses_api_key.31" (op_tf (Provider51.uses_api_key_auth (Some "@opencode-ai/ai/providers/anthropic")));
+  line "pkg.uses_api_key.32" (op_tf (Provider51.uses_api_key_auth (Some "@opencode/ai/providers/openai-compatible-responses")));
+  line "pkg.uses_api_key.none" (op_tf (Provider51.uses_api_key_auth None));
+  line "pty.meta.0" (op_hex_render (Pty_protocol51.meta_frame (0)));
+  line "pty.meta.1" (op_hex_render (Pty_protocol51.meta_frame (1)));
+  line "pty.meta.42" (op_hex_render (Pty_protocol51.meta_frame (42)));
+  line "pty.meta.-1" (op_hex_render (Pty_protocol51.meta_frame (-1)));
+  line "pty.meta.123456789" (op_hex_render (Pty_protocol51.meta_frame (123456789)));
+  line "pty.replay_chunk" (string_of_int Pty_protocol51.replay_chunk);
+  line "pty.chunks.empty" (op_chunks_render (""));
+  line "pty.chunks.small" (op_chunks_render ("hello"));
+  line "pty.chunks.exact" (op_chunks_render (String.make 65536 'a'));
+  line "pty.chunks.over1" (op_chunks_render (String.make 65537 'a'));
+  line "pty.chunks.three" (op_chunks_render (String.make 200000 'b'));
+  line "pty.chunks.straddle" (op_chunks_render (String.make 65535 'a' ^ "\xc3\xa9" ^ String.make 10 'b'));
+  line "pty.utf8.empty" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "")));
+  line "pty.utf8.ascii" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "68656c6c6f")));
+  line "pty.utf8.nul" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "00")));
+  line "pty.utf8.two" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "c3a9")));
+  line "pty.utf8.two_min" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "c280")));
+  line "pty.utf8.overlong_c0" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "c080")));
+  line "pty.utf8.overlong_c1" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "c1bf")));
+  line "pty.utf8.two_bad_cont" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "c328")));
+  line "pty.utf8.two_trunc" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "c3")));
+  line "pty.utf8.three" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "e282ac")));
+  line "pty.utf8.three_min" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "e0a080")));
+  line "pty.utf8.three_overlong" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "e08080")));
+  line "pty.utf8.three_e0_low" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "e09fbf")));
+  line "pty.utf8.surrogate_lo" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "ed8080")));
+  line "pty.utf8.surrogate_hi" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "edbfbf")));
+  line "pty.utf8.ed_max_ok" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "ed9fbf")));
+  line "pty.utf8.three_trunc" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "e282")));
+  line "pty.utf8.four" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "f0908d88")));
+  line "pty.utf8.four_min" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "f0908080")));
+  line "pty.utf8.four_overlong" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "f0808080")));
+  line "pty.utf8.four_max" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "f48fbfbf")));
+  line "pty.utf8.four_over" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "f4908080")));
+  line "pty.utf8.f5" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "f5808080")));
+  line "pty.utf8.cont_alone" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "80")));
+  line "pty.utf8.ff" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "ff")));
+  line "pty.utf8.mixed_ok" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "61c3a962e282ac63")));
+  line "pty.utf8.mixed_bad" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "61c3a962ff63")));
+  line "pty.utf8.four_trunc" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "f0908d")));
+  line "pty.utf8.e1_ok" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "e18080")));
+  line "pty.utf8.ec_ok" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "ecbfbf")));
+  line "pty.utf8.ee_ok" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "ee8080")));
+  line "pty.utf8.ef_ok" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "efbfbd")));
+  line "pty.utf8.f1_ok" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "f1808080")));
+  line "pty.utf8.f3_ok" (op_tf (Pty_protocol51.valid_utf8 (op_hex_bytes "f3bfbfbf")));
+  line "pty.decode.text_plain" (op_opt_hex (Pty_protocol51.decode_input (Pty_protocol51.Text (op_hex_bytes "6869"))));
+  line "pty.decode.text_invalid" (op_opt_hex (Pty_protocol51.decode_input (Pty_protocol51.Text (op_hex_bytes "fffe"))));
+  line "pty.decode.text_empty" (op_opt_hex (Pty_protocol51.decode_input (Pty_protocol51.Text (op_hex_bytes ""))));
+  line "pty.decode.binary_valid" (op_opt_hex (Pty_protocol51.decode_input (Pty_protocol51.Binary (op_hex_bytes "61c3a962"))));
+  line "pty.decode.binary_invalid" (op_opt_hex (Pty_protocol51.decode_input (Pty_protocol51.Binary (op_hex_bytes "61ff62"))));
+  line "pty.decode.binary_empty" (op_opt_hex (Pty_protocol51.decode_input (Pty_protocol51.Binary (op_hex_bytes ""))));
+  line "ptyinfo.ok_running" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^running;pid^num^4242");
+  line "ptyinfo.ok_exited" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^exited;pid^num^4242;exitCode^num^3");
+  line "ptyinfo.ok_exit_zero" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^running;pid^num^4242;exitCode^num^0");
+  line "ptyinfo.ok_pid_zero" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^running;pid^num^0");
+  line "ptyinfo.ok_args_empty" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^;cwd^str^/home/u;status^str^running;pid^num^4242");
+  line "ptyinfo.ok_args_many" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^str:-c,str:echo hi;cwd^str^/home/u;status^str^running;pid^num^4242");
+  line "ptyinfo.ok_id_bare_pty" (op_info_render "obj:id^str^pty;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^running;pid^num^4242");
+  line "ptyinfo.ok_pid_float_int" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^running;pid^num^42.0");
+  line "ptyinfo.ok_pid_exp" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^running;pid^num^4.2e1");
+  line "ptyinfo.ok_extra_field" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^running;pid^num^4242;extra^str^x");
+  line "ptyinfo.ok_dup_id_first" (op_info_render "obj:id^str^pty_first;id^str^bad;title^str^t;command^str^c;args^args^;cwd^str^/;status^str^running;pid^num^1");
+  line "ptyinfo.bad_dup_id_first" (op_info_render "obj:id^str^bad;id^str^pty_ok;title^str^t;command^str^c;args^args^;cwd^str^/;status^str^running;pid^num^1");
+  line "ptyinfo.missing_id" (op_info_render "obj:title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^running;pid^num^4242");
+  line "ptyinfo.missing_title" (op_info_render "obj:id^str^pty_1;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^running;pid^num^4242");
+  line "ptyinfo.missing_command" (op_info_render "obj:id^str^pty_1;title^str^shell;args^args^str:-l;cwd^str^/home/u;status^str^running;pid^num^4242");
+  line "ptyinfo.missing_args" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;cwd^str^/home/u;status^str^running;pid^num^4242");
+  line "ptyinfo.missing_cwd" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^str:-l;status^str^running;pid^num^4242");
+  line "ptyinfo.missing_status" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;pid^num^4242");
+  line "ptyinfo.missing_pid" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^running");
+  line "ptyinfo.id_wrong_kind" (op_info_render "obj:id^num^3;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^running;pid^num^4242");
+  line "ptyinfo.id_prefix" (op_info_render "obj:id^str^xpty;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^running;pid^num^4242");
+  line "ptyinfo.id_short" (op_info_render "obj:id^str^pt;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^running;pid^num^4242");
+  line "ptyinfo.id_case" (op_info_render "obj:id^str^PTY_1;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^running;pid^num^4242");
+  line "ptyinfo.status_bad" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^paused;pid^num^4242");
+  line "ptyinfo.status_case" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^Running;pid^num^4242");
+  line "ptyinfo.pid_negative" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^running;pid^num^-1");
+  line "ptyinfo.pid_float" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^running;pid^num^1.5");
+  line "ptyinfo.pid_string" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^running;pid^str^42");
+  line "ptyinfo.pid_huge" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^running;pid^num^9007199254740992");
+  line "ptyinfo.pid_bool" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^running;pid^bool^true");
+  line "ptyinfo.args_not_array" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^str^-l;cwd^str^/home/u;status^str^running;pid^num^4242");
+  line "ptyinfo.args_non_string" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^str:-l,num:3;cwd^str^/home/u;status^str^running;pid^num^4242");
+  line "ptyinfo.args_null_elem" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^null:;cwd^str^/home/u;status^str^running;pid^num^4242");
+  line "ptyinfo.exit_null" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^running;pid^num^4242;exitCode^null^");
+  line "ptyinfo.exit_negative" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^running;pid^num^4242;exitCode^num^-2");
+  line "ptyinfo.exit_float" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^running;pid^num^4242;exitCode^num^0.5");
+  line "ptyinfo.exit_string" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^running;pid^num^4242;exitCode^str^0");
+  line "ptyinfo.exit_float_int" (op_info_render "obj:id^str^pty_1;title^str^shell;command^str^/bin/sh;args^args^str:-l;cwd^str^/home/u;status^str^running;pid^num^4242;exitCode^num^7.00");
+  line "ptyinfo.top_array" (op_info_render "arr:");
+  line "ptyinfo.top_string" (op_info_render "str:pty_1");
+  line "ptyinfo.top_null" (op_info_render "null:");
+  line "ptyinfo.top_empty_obj" (op_info_render "obj:");
+  line "wire.count" (string_of_int (List.length Tool_wire51.overrides));
+  line "wire.names" (String.concat "," (List.map (fun (n, _, _) -> n) Tool_wire51.overrides));
+  line "wire.entry.edit" (op_wire_render 0);
+  line "wire.entry.glob" (op_wire_render 1);
+  line "wire.entry.grep" (op_wire_render 2);
+  line "wire.entry.question" (op_wire_render 3);
+  line "wire.entry.read" (op_wire_render 4);
+  line "wire.entry.shell" (op_wire_render 5);
+  line "wire.entry.skill" (op_wire_render 6);
+  line "wire.entry.webfetch" (op_wire_render 7);
+  line "wire.entry.websearch" (op_wire_render 8);
+  line "wire.entry.write" (op_wire_render 9);
+  line "wire.entry.execute" (op_wire_render 10);
+  line "wire.desc_lens" (String.concat "," (List.map (fun (_, d, _) -> string_of_int (String.length d)) Tool_wire51.overrides));
+  line "wire.schema_lens" (String.concat "," (List.map (fun (_, _, s) -> string_of_int (String.length (Json51.to_string (op_wire_json s)))) Tool_wire51.overrides));
