@@ -934,3 +934,25 @@ boundary judged on the real path when it escapes). Symlink
 realpath/readlink execution stays an effect face. Pty --script
 fileaccess preset added. Mini Kit untouched; AJ2 not executed;
 nothing added to 25027.
+
+Provider error payload assembly landed (TUI37):
+lib/provider_error.ml deterministic semantics -- mini backtracking
+regex engine (literals, ., classes, \d\s\w\b\W, groups,
+(?: )(?= )(?! )(?<= )(?<! ), alternation, * + ? {n} {n,} {n,m},
+^ $; greedy, case-insensitive over bytes, capture exec), JSONC
+value extraction (comments, trailing commas, BOM, duplicate key
+first-position last-value, depth 512, surrogate-pair escapes),
+provider codes over root/error/innererror/metadata/response/
+exception/details plus AWS __type shapes, provider error message
+candidate order, verbatim overflow/payload/media pattern tables
+(mechanically extracted from the original) with exclusions,
+classify_provider_failure precedence (media, payload, overflow,
+413, thinking signature, content policy, quota, auth, rate
+limit, server, invalid request) with gateway label captures and
+header codes, reason retryability (x-should-retry hint, quota
+free-limit, timeout poll scope, network delivery/operation),
+with_context code fill for provider-reported tags,
+configuration_error and problem_of_reason. Fetch/transport
+execution stays an effect face. Pty --script providererror preset
+added. Mini Kit untouched; AJ2 not executed; nothing added to
+25027.

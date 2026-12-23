@@ -7485,3 +7485,1544 @@ let () =
   line "fa.resolve.working_dir" (fa_target_line (Fa.resolve { (fa_ctx true) with Fa.directory = "/w"; project_directory = "/w"; home = "/home/u" } ?working_directory:(Some "/w/sub") "x"));
   line "fa.resolve.root_project" (fa_target_line (Fa.resolve { (fa_ctx true) with Fa.directory = "/w"; project_directory = "/"; home = "/home/u" } "/elsewhere/x"));
   line "fa.resolve.escape_dotdot" (fa_target_line (Fa.resolve { (fa_ctx true) with Fa.directory = "/w"; project_directory = "/w"; home = "/home/u" } "../../etc/passwd"));
+;;
+
+module Thread = struct let yield () = () end
+module JsonFull = struct
+(* JSON / JSONC values, mirroring how opencode parses configuration:
+   core/src/config.ts uses jsonc-parser with allowTrailingComma, so
+   comments and trailing commas are accepted in opencode.json and
+   opencode.jsonc alike. Numbers keep their source text so printing
+   round-trips exactly. *)
+
+type t =
+  | Null
+  | Bool of bool
+  | Number of string
+  | String of string
+  | Array of t list
+  | Object of (string * t) list
+
+type error = { message : string; offset : int; line : int; column : int }
+
+let error_to_string e =
+  Printf.sprintf "%s at line %d column %d" e.message e.line e.column
+
+(* Bun JSON.parse SyntaxError wording (the original runtime):
+   "SyntaxError: JSON Parse error: <detail>". Detail classes
+   verified against Bun 1.4.4 for the common malformations. *)
+let syntax_error_string text (e : error) =
+  let trimmed = String.trim text in
+  let detail =
+    if trimmed = "" then "Unexpected EOF"
+    else if
+      (* unterminated string: odd unescaped quotes *)
+      let quotes = ref 0 in
+      String.iteri
+        (fun i c ->
+          if c = '"' && (i = 0 || text.[i - 1] <> '\\') then incr quotes)
+        text;
+      !quotes mod 2 = 1
+    then "Unterminated string"
+    else if e.offset >= String.length text then "Unexpected EOF"
+    else
+      let c = text.[e.offset] in
+      match c with
+      | '}' | ']' | ':' | ',' ->
+          if
+            c = '}' && e.offset > 0
+            && (let j = ref (e.offset - 1) in
+                while !j >= 0 && (text.[!j] = ' ' || text.[!j] = '\n'
+                                  || text.[!j] = '\t' || text.[!j] = '\r')
+                do decr j done;
+                !j >= 0 && text.[!j] = ',')
+          then "Property name must be a string literal"
+          else Printf.sprintf "Unexpected token '%c'" c
+      | _ ->
+          if
+            trimmed.[0] = '{'
+            && not (String.contains trimmed ':')
+          then "Expected '}'"
+          else if
+            (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+          then
+            let j = ref e.offset in
+            while
+              !j < String.length text
+              && ((text.[!j] >= 'a' && text.[!j] <= 'z')
+                  || (text.[!j] >= 'A' && text.[!j] <= 'Z'))
+            do incr j done;
+            Printf.sprintf "Unexpected identifier %S"
+              (String.sub text e.offset (!j - e.offset))
+          else Printf.sprintf "Unexpected token '%c'" c
+  in
+  "SyntaxError: JSON Parse error: " ^ detail
+
+let find key = function
+  | Object fields ->
+      List.find_map
+        (fun (k, v) -> if String.equal k key then Some v else None)
+        fields
+  | _ -> None
+
+let as_string = function String s -> Some s | _ -> None
+let as_bool = function Bool b -> Some b | _ -> None
+let as_array = function Array items -> Some items | _ -> None
+let as_object = function Object fields -> Some fields | _ -> None
+
+let as_float = function
+  | Number raw -> float_of_string_opt raw
+  | _ -> None
+
+let as_int value =
+  match as_float value with
+  | Some f when Float.is_integer f && abs_float f < 9.007199254740992e15 ->
+      Some (int_of_float f)
+  | _ -> None
+
+let rec equal a b =
+  match (a, b) with
+  | Null, Null -> true
+  | Bool x, Bool y -> x = y
+  | Number x, Number y -> (
+      match (float_of_string_opt x, float_of_string_opt y) with
+      | Some fx, Some fy -> fx = fy
+      | _ -> x = y)
+  | String x, String y -> x = y
+  | Array xs, Array ys ->
+      List.length xs = List.length ys && List.for_all2 equal xs ys
+  | Object xs, Object ys ->
+      List.length xs = List.length ys
+      && List.for_all
+           (fun (key, value) ->
+             match find key (Object ys) with
+             | Some other -> equal value other
+             | None -> false)
+           xs
+  | _ -> false
+
+(* --- printing --- *)
+
+let escape_into buf s =
+  Buffer.add_char buf '"';
+  String.iter
+    (fun c ->
+      match c with
+      | '"' -> Buffer.add_string buf "\\\""
+      | '\\' -> Buffer.add_string buf "\\\\"
+      | '\n' -> Buffer.add_string buf "\\n"
+      | '\r' -> Buffer.add_string buf "\\r"
+      | '\t' -> Buffer.add_string buf "\\t"
+      | '\b' -> Buffer.add_string buf "\\b"
+      | '\012' -> Buffer.add_string buf "\\f"
+      | c when Char.code c < 0x20 ->
+          Buffer.add_string buf (Printf.sprintf "\\u%04x" (Char.code c))
+      | c -> Buffer.add_char buf c)
+    s;
+  Buffer.add_char buf '"'
+
+let to_string value =
+  let buf = Buffer.create 256 in
+  let rec go = function
+    | Null -> Buffer.add_string buf "null"
+    | Bool true -> Buffer.add_string buf "true"
+    | Bool false -> Buffer.add_string buf "false"
+    | Number raw -> Buffer.add_string buf raw
+    | String s -> escape_into buf s
+    | Array items ->
+        Buffer.add_char buf '[';
+        List.iteri
+          (fun i item ->
+            if i > 0 then Buffer.add_char buf ',';
+            go item)
+          items;
+        Buffer.add_char buf ']'
+    | Object fields ->
+        Buffer.add_char buf '{';
+        List.iteri
+          (fun i (key, item) ->
+            if i > 0 then Buffer.add_char buf ',';
+            escape_into buf key;
+            Buffer.add_char buf ':';
+            go item)
+          fields;
+        Buffer.add_char buf '}'
+  in
+  go value;
+  Buffer.contents buf
+
+let to_string_pretty value =
+  let buf = Buffer.create 256 in
+  let rec go indent = function
+    | Array [] -> Buffer.add_string buf "[]"
+    | Object [] -> Buffer.add_string buf "{}"
+    | Array items ->
+        Buffer.add_string buf "[\n";
+        List.iteri
+          (fun i item ->
+            Buffer.add_string buf (String.make (indent + 2) ' ');
+            go (indent + 2) item;
+            if i < List.length items - 1 then Buffer.add_char buf ',';
+            Buffer.add_char buf '\n')
+          items;
+        Buffer.add_string buf (String.make indent ' ');
+        Buffer.add_char buf ']'
+    | Object fields ->
+        Buffer.add_string buf "{\n";
+        List.iteri
+          (fun i (key, item) ->
+            Buffer.add_string buf (String.make (indent + 2) ' ');
+            escape_into buf key;
+            Buffer.add_string buf ": ";
+            go (indent + 2) item;
+            if i < List.length fields - 1 then Buffer.add_char buf ',';
+            Buffer.add_char buf '\n')
+          fields;
+        Buffer.add_string buf (String.make indent ' ');
+        Buffer.add_char buf '}'
+    | scalar -> Buffer.add_string buf (to_string scalar)
+  in
+  go 0 value;
+  Buffer.contents buf
+
+(* --- parsing (JSONC: comments and trailing commas allowed) --- *)
+
+exception Parse_error of error
+
+let parse input =
+  let len = String.length input in
+  let pos = ref 0 in
+  let fail_at offset message =
+    let line = ref 1 and line_start = ref 0 in
+    for i = 0 to min offset len - 1 do
+      if input.[i] = '\n' then begin
+        incr line;
+        line_start := i + 1
+      end
+    done;
+    raise
+      (Parse_error
+         { message; offset; line = !line; column = offset - !line_start + 1 })
+  in
+  let fail message = fail_at !pos message in
+  (* Allocation-free peek: [Some c] per character allocated a
+     block on every step of the catalog decode. *)
+  let at_end () = !pos >= len in
+  let peek_is c = !pos < len && input.[!pos] = c in
+  let rec skip_space_and_comments () =
+    (* A leading UTF-8 BOM is accepted by jsonc-parser/Bun. *)
+    if
+      !pos = 0 && len >= 3 && input.[0] = '\xef' && input.[1] = '\xbb'
+      && input.[2] = '\xbf'
+    then begin
+      pos := 3;
+      skip_space_and_comments ()
+    end
+    else if peek_is ' ' || peek_is '\t' || peek_is '\n' || peek_is '\r'
+    then begin
+      incr pos;
+      skip_space_and_comments ()
+    end
+    else if peek_is '/' && !pos + 1 < len && input.[!pos + 1] = '/' then begin
+      while !pos < len && input.[!pos] <> '\n' do
+        incr pos
+      done;
+      skip_space_and_comments ()
+    end
+    else if peek_is '/' && !pos + 1 < len && input.[!pos + 1] = '*' then begin
+      let start = !pos in
+      pos := !pos + 2;
+      let rec scan () =
+        if !pos + 1 >= len then fail_at start "Unterminated comment"
+        else if input.[!pos] = '*' && input.[!pos + 1] = '/' then
+          pos := !pos + 2
+        else begin
+          incr pos;
+          scan ()
+        end
+      in
+      scan ();
+      skip_space_and_comments ()
+    end
+  in
+  let expect_char c =
+    if peek_is c then incr pos
+    else fail (Printf.sprintf "Expected '%c'" c)
+  in
+  let utf8_encode buf code =
+    if code < 0x80 then Buffer.add_char buf (Char.chr code)
+    else if code < 0x800 then begin
+      Buffer.add_char buf (Char.chr (0xC0 lor (code lsr 6)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else if code < 0x10000 then begin
+      Buffer.add_char buf (Char.chr (0xE0 lor (code lsr 12)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else begin
+      Buffer.add_char buf (Char.chr (0xF0 lor (code lsr 18)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 12) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+  in
+  let parse_hex4 () =
+    if !pos + 4 > len then fail "Invalid unicode escape";
+    let value = ref 0 in
+    for i = 0 to 3 do
+      let c = input.[!pos + i] in
+      let digit =
+        match c with
+        | '0' .. '9' -> Char.code c - Char.code '0'
+        | 'a' .. 'f' -> Char.code c - Char.code 'a' + 10
+        | 'A' .. 'F' -> Char.code c - Char.code 'A' + 10
+        | _ -> fail "Invalid unicode escape"
+      in
+      value := (!value * 16) + digit
+    done;
+    pos := !pos + 4;
+    !value
+  in
+  let parse_string () =
+    expect_char '"';
+    let buf = Buffer.create 64 in
+    let rec loop () =
+      (* Copy the plain run in one substring instead of a
+         peek/alloc/add_char per character. *)
+      let start = !pos in
+      while
+        !pos < len
+        &&
+        let c = input.[!pos] in
+        c <> '"' && c <> '\\' && Char.code c >= 0x20
+      do
+        incr pos
+      done;
+      if !pos > start then
+        Buffer.add_substring buf input start (!pos - start);
+      if at_end () then fail "Unterminated string"
+      else
+        match input.[!pos] with
+        | '"' ->
+            incr pos;
+            Buffer.contents buf
+        | '\\' -> (
+            incr pos;
+            if at_end () then fail "Unterminated string"
+            else
+              let esc = input.[!pos] in
+              incr pos;
+              (match esc with
+               | '"' -> Buffer.add_char buf '"'
+               | '\\' -> Buffer.add_char buf '\\'
+               | '/' -> Buffer.add_char buf '/'
+               | 'b' -> Buffer.add_char buf '\b'
+               | 'f' -> Buffer.add_char buf '\012'
+               | 'n' -> Buffer.add_char buf '\n'
+               | 'r' -> Buffer.add_char buf '\r'
+               | 't' -> Buffer.add_char buf '\t'
+               | 'u' ->
+                   let code = parse_hex4 () in
+                   if code >= 0xD800 && code <= 0xDBFF then begin
+                     if
+                       !pos + 1 < len
+                       && input.[!pos] = '\\'
+                       && input.[!pos + 1] = 'u'
+                     then begin
+                       pos := !pos + 2;
+                       let low = parse_hex4 () in
+                       if low >= 0xDC00 && low <= 0xDFFF then
+                         utf8_encode buf
+                           (0x10000 + ((code - 0xD800) lsl 10) + (low - 0xDC00))
+                       else utf8_encode buf 0xFFFD
+                     end
+                     else utf8_encode buf 0xFFFD
+                   end
+                   else if code >= 0xDC00 && code <= 0xDFFF then
+                     utf8_encode buf 0xFFFD
+                   else utf8_encode buf code
+               | _ -> fail "Invalid escape sequence");
+              loop ())
+        | _ -> fail "Control character in string"
+    in
+    loop ()
+  in
+  let parse_number () =
+    let start = !pos in
+    let digit_at i = i < len && input.[i] >= '0' && input.[i] <= '9' in
+    if peek_is '-' then incr pos;
+    (if at_end () then fail_at start "Invalid number"
+     else
+       match input.[!pos] with
+       | '0' -> incr pos
+       | '1' .. '9' ->
+         while digit_at !pos do
+           incr pos
+         done
+     | _ -> fail_at start "Invalid number");
+    if peek_is '.' then begin
+      incr pos;
+      if not (digit_at !pos) then fail "Invalid number";
+      while digit_at !pos do
+        incr pos
+      done
+    end;
+    (match if at_end () then '\000' else input.[!pos] with
+     | 'e' | 'E' ->
+         incr pos;
+         (if peek_is '+' || peek_is '-' then incr pos);
+         if not (digit_at !pos) then fail "Invalid number";
+         while digit_at !pos do
+           incr pos
+         done
+     | _ -> ());
+    Number (String.sub input start (!pos - start))
+  in
+  let parse_literal word value =
+    let start = !pos in
+    if !pos + String.length word <= len
+       && String.sub input !pos (String.length word) = word
+    then begin
+      pos := !pos + String.length word;
+      value
+    end
+    else fail_at start ("Expected " ^ word)
+  in
+  (* JS object semantics: a duplicate key keeps its first
+     position and takes the last value. *)
+  let dedup_fields fields =
+    let count = List.length fields in
+    if count < 2 then fields
+    else if count <= 32 then begin
+      let rec has_dup = function
+        | [] -> false
+        | (key, _) :: rest ->
+            List.exists (fun (k, _) -> String.equal k key) rest || has_dup rest
+      in
+      if not (has_dup fields) then fields
+      else
+        List.fold_left
+          (fun acc (key, value) ->
+            if List.exists (fun (k, _) -> String.equal k key) acc then
+              List.map
+                (fun (k, v) -> if String.equal k key then (k, value) else (k, v))
+                acc
+            else acc @ [ (key, value) ])
+          [] fields
+    end
+    else begin
+      let seen = Hashtbl.create 64 in
+      let order = ref [] in
+      List.iter
+        (fun (key, value) ->
+          if not (Hashtbl.mem seen key) then order := key :: !order;
+          Hashtbl.replace seen key value)
+        fields;
+      List.rev_map (fun key -> (key, Hashtbl.find seen key)) !order
+    end
+  in
+  (* Cooperative yield on large inputs: the catalog decode runs
+     on a background thread, but OCaml systhreads share one
+     runtime lock, so an 800ms multi-MB parse starves the TUI
+     draw/input thread for its whole duration (draw measured at
+     100-200ms/frame during startup catalog decode). Yielding
+     every few thousand values lets frames interleave; small
+     inputs never yield. *)
+  let values = ref 0 in
+  (* Depth cap (audit V3): unbounded nesting overflowed the
+     stack (segfault) on hostile config/provider JSON. *)
+  let max_depth = 512 in
+  let rec parse_value depth =
+    if depth > max_depth then fail "Maximum JSON nesting depth exceeded";
+    if len > 262_144 then begin
+      incr values;
+      if !values land 0xFFF = 0 then Thread.yield ()
+    end;
+    skip_space_and_comments ();
+    if at_end () then fail "Unexpected end of input"
+    else
+      match input.[!pos] with
+      | '{' -> parse_object depth
+      | '[' -> parse_array depth
+      | '"' -> String (parse_string ())
+      | 't' -> parse_literal "true" (Bool true)
+      | 'f' -> parse_literal "false" (Bool false)
+      | 'n' -> parse_literal "null" Null
+      | '-' | '0' .. '9' -> parse_number ()
+      | c -> fail (Printf.sprintf "Unexpected character '%c'" c)
+  and parse_array depth =
+    expect_char '[';
+    skip_space_and_comments ();
+    if peek_is ']' then begin
+      incr pos;
+      Array []
+    end
+    else
+      let rec items acc =
+        let value = parse_value (depth + 1) in
+        skip_space_and_comments ();
+        if at_end () then fail "Expected ',' or ']'"
+        else
+          match input.[!pos] with
+          | ',' ->
+              incr pos;
+              skip_space_and_comments ();
+              if peek_is ']' then begin
+                incr pos;
+                Array (List.rev (value :: acc))
+              end
+              else items (value :: acc)
+          | ']' ->
+              incr pos;
+              Array (List.rev (value :: acc))
+          | _ -> fail "Expected ',' or ']'"
+      in
+      items []
+  and parse_object depth =
+    expect_char '{';
+    skip_space_and_comments ();
+    if peek_is '}' then begin
+      incr pos;
+      Object []
+    end
+    else
+      let rec fields acc =
+        skip_space_and_comments ();
+        let key =
+          if peek_is '"' then parse_string ()
+          else fail "Expected string key"
+        in
+        skip_space_and_comments ();
+        expect_char ':';
+        let value = parse_value (depth + 1) in
+        skip_space_and_comments ();
+        if at_end () then fail "Expected ',' or '}'"
+        else
+          match input.[!pos] with
+          | ',' ->
+              incr pos;
+              skip_space_and_comments ();
+              if peek_is '}' then begin
+                incr pos;
+                Object (dedup_fields (List.rev ((key, value) :: acc)))
+              end
+              else fields ((key, value) :: acc)
+          | '}' ->
+              incr pos;
+              Object (dedup_fields (List.rev ((key, value) :: acc)))
+          | _ -> fail "Expected ',' or '}'"
+      in
+      fields []
+  in
+  try
+    let value = parse_value 0 in
+    skip_space_and_comments ();
+    if !pos <> len then fail "Unexpected trailing content";
+    Ok value
+  with Parse_error error -> Error error
+
+let parse_exn input =
+  match parse input with
+  | Ok value -> value
+  | Error error -> failwith (error_to_string error)
+
+end
+module Pe = struct
+(* provider-error.ts + utils/provider-codes.ts + the AIError reason
+   retryability of schema/errors.ts, ported 1:1 (read as text only).
+   The pattern tables are the original's, verbatim; a small backtracking
+   regex engine below evaluates them case-insensitively over bytes
+   (the one non-ASCII alternative, Prompt 超长, matches as UTF-8 bytes,
+   as in JS without the u flag matching code units of the same text). *)
+
+(* --- mini regex: literals, ., classes, \d \s \w \b \W, groups,
+   (?: ), (?= ) (?! ) (?<= ) (?<! ), alternation, * + ? {n} {n,}
+   {n,m}, anchors ^ $. Greedy with backtracking, JS search semantics. --- *)
+
+type re =
+  | Empty
+  | Char of char
+  | Any
+  | Class of bool * (char -> bool)
+  | Seq of re list
+  | Alt of re list
+  | Rep of re * int * int option
+  | Group of re
+  | Capture of re
+  | Start
+  | End
+  | Word_boundary
+  | Lookahead of bool * re
+  | Lookbehind of bool * re
+
+let is_digit c = c >= '0' && c <= '9'
+let is_word c = is_digit c || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c = '_'
+let is_space c = c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\x0c' || c = '\x0b'
+
+let lower c = Char.lowercase_ascii c
+
+let parse_re src =
+  let n = String.length src in
+  let i = ref 0 in
+  let peek () = if !i < n then Some src.[!i] else None in
+  let bump () = incr i in
+  let rec alt () =
+    let first = seq () in
+    match peek () with
+    | Some '|' ->
+        bump ();
+        Alt (first :: alt_list ())
+    | _ -> first
+  and alt_list () =
+    let item = seq () in
+    match peek () with
+    | Some '|' ->
+        bump ();
+        item :: alt_list ()
+    | _ -> [ item ]
+  and seq () =
+    let rec go acc =
+      match peek () with
+      | None | Some '|' | Some ')' -> Seq (List.rev acc)
+      | _ -> go (quantified () :: acc)
+    in
+    go []
+  and quantified () =
+    let atom = atom () in
+    match peek () with
+    | Some '*' ->
+        bump ();
+        maybe_lazy ();
+        Rep (atom, 0, None)
+    | Some '+' ->
+        bump ();
+        maybe_lazy ();
+        Rep (atom, 1, None)
+    | Some '?' ->
+        bump ();
+        maybe_lazy ();
+        Rep (atom, 0, Some 1)
+    | Some '{' -> (
+        let save = !i in
+        bump ();
+        let num () =
+          let s = ref "" in
+          while match peek () with Some c -> is_digit c | None -> false do
+            s := !s ^ String.make 1 src.[!i];
+            bump ()
+          done;
+          if !s = "" then None else Some (int_of_string !s)
+        in
+        match num () with
+        | None ->
+            i := save;
+            atom
+        | Some lo -> (
+            match peek () with
+            | Some '}' ->
+                bump ();
+                maybe_lazy ();
+                Rep (atom, lo, Some lo)
+            | Some ',' -> (
+                bump ();
+                match peek () with
+                | Some '}' ->
+                    bump ();
+                    maybe_lazy ();
+                    Rep (atom, lo, None)
+                | _ -> (
+                    match num () with
+                    | Some hi when peek () = Some '}' ->
+                        bump ();
+                        maybe_lazy ();
+                        Rep (atom, lo, Some hi)
+                    | _ ->
+                        i := save;
+                        atom))
+            | _ ->
+                i := save;
+                atom))
+    | _ -> atom
+  and maybe_lazy () = if peek () = Some '?' then bump ()
+  and atom () =
+    match peek () with
+    | None -> Empty
+    | Some '(' ->
+        bump ();
+        if !i + 1 < n && src.[!i] = '?' then (
+          bump ();
+          match src.[!i] with
+          | ':' ->
+              bump ();
+              let inner = alt () in
+              expect ')';
+              Group inner
+          | '=' ->
+              bump ();
+              let inner = alt () in
+              expect ')';
+              Lookahead (true, inner)
+          | '!' ->
+              bump ();
+              let inner = alt () in
+              expect ')';
+              Lookahead (false, inner)
+          | '<' ->
+              bump ();
+              let positive = src.[!i] = '=' in
+              bump ();
+              let inner = alt () in
+              expect ')';
+              Lookbehind (positive, inner)
+          | _ -> failwith ("unsupported group in pattern: " ^ src))
+        else
+          let inner = alt () in
+          expect ')';
+          Capture inner
+    | Some '[' -> class_ ()
+    | Some '.' ->
+        bump ();
+        Any
+    | Some '^' ->
+        bump ();
+        Start
+    | Some '$' ->
+        bump ();
+        End
+    | Some '\\' ->
+        bump ();
+        escape ()
+    | Some c ->
+        bump ();
+        Char (lower c)
+  and expect c =
+    if peek () = Some c then bump () else failwith ("bad pattern: " ^ src)
+  and escape () =
+    match peek () with
+    | None -> Char '\\'
+    | Some c ->
+        bump ();
+        (match c with
+         | 'd' -> Class (false, is_digit)
+         | 'D' -> Class (true, is_digit)
+         | 's' -> Class (false, is_space)
+         | 'S' -> Class (true, is_space)
+         | 'w' -> Class (false, is_word)
+         | 'W' -> Class (true, is_word)
+         | 'b' -> Word_boundary
+         | 'n' -> Char '\n'
+         | 'r' -> Char '\r'
+         | 't' -> Char '\t'
+         | _ -> Char (lower c))
+  and class_ () =
+    bump ();
+    let negated = if peek () = Some '^' then (bump (); true) else false in
+    let preds = ref [] in
+    let first = ref true in
+    let read_char () =
+      match peek () with
+      | Some '\\' ->
+          bump ();
+          (match peek () with
+           | Some ('d' | 's' | 'w' | 'D' | 'S' | 'W' as c) ->
+               bump ();
+               let base =
+                 match Char.lowercase_ascii c with
+                 | 'd' -> is_digit
+                 | 's' -> is_space
+                 | _ -> is_word
+               in
+               let p = if c >= 'A' && c <= 'Z' then fun ch -> not (base ch) else base in
+               preds := p :: !preds;
+               None
+           | Some c ->
+               bump ();
+               Some
+                 (match c with
+                  | 'n' -> '\n'
+                  | 'r' -> '\r'
+                  | 't' -> '\t'
+                  | 'b' -> '\x08'
+                  | 'f' -> '\x0c'
+                  | 'v' -> '\x0b'
+                  | '0' -> '\x00'
+                  | _ -> lower c)
+           | None -> None)
+      | Some c ->
+          bump ();
+          Some (lower c)
+      | None -> None
+    in
+    while (match peek () with Some ']' -> !first | None -> false | _ -> true) do
+      first := false;
+      match read_char () with
+      | None -> ()
+      | Some lo ->
+          if peek () = Some '-' && !i + 1 < n && src.[!i + 1] <> ']' then (
+            bump ();
+            match read_char () with
+            | Some hi -> preds := (fun ch -> let c = lower ch in c >= lo && c <= hi) :: !preds
+            | None -> preds := (fun ch -> lower ch = lo || ch = '-') :: !preds)
+          else preds := (fun ch -> lower ch = lo) :: !preds
+    done;
+    expect ']';
+    let ps = !preds in
+    Class (negated, fun ch -> List.exists (fun p -> p ch) ps)
+  in
+  alt ()
+
+(* Match [re] at exactly [pos]; call [k] with each end position until it
+   returns Some. Captures record (start, end) in [caps]. *)
+let rec match_at re s pos caps k =
+  let n = String.length s in
+  match re with
+  | Empty -> k pos caps
+  | Char c -> if pos < n && lower s.[pos] = c then k (pos + 1) caps else None
+  | Any -> if pos < n && s.[pos] <> '\n' && s.[pos] <> '\r' then k (pos + 1) caps else None
+  | Class (negated, p) ->
+      if pos < n && (p s.[pos] <> negated) then k (pos + 1) caps else None
+  | Seq items -> match_seq items s pos caps k
+  | Alt options ->
+      let rec go = function
+        | [] -> None
+        | option :: rest -> (
+            match match_at option s pos caps k with
+            | Some _ as hit -> hit
+            | None -> go rest)
+      in
+      go options
+  | Rep (inner, lo, hi) ->
+      let rec rep count pos caps =
+        let more =
+          match hi with Some h when count >= h -> None | _ ->
+            match_at inner s pos caps (fun pos' caps' ->
+                if pos' = pos then None else rep (count + 1) pos' caps')
+        in
+        match more with
+        | Some _ as hit -> hit
+        | None -> if count >= lo then k pos caps else None
+      in
+      rep 0 pos caps
+  | Group inner -> match_at inner s pos caps k
+  | Capture inner ->
+      match_at inner s pos caps (fun pos' caps' -> k pos' ((pos, pos') :: caps'))
+  | Start -> if pos = 0 then k pos caps else None
+  | End -> if pos = n || (pos = n - 1 && s.[pos] = '\n') then k pos caps else None
+  | Word_boundary ->
+      let before = pos > 0 && is_word s.[pos - 1] in
+      let after = pos < n && is_word s.[pos] in
+      if before <> after then k pos caps else None
+  | Lookahead (positive, inner) ->
+      let hit = match_at inner s pos caps (fun _ caps' -> Some caps') in
+      if (hit <> None) = positive then k pos caps else None
+  | Lookbehind (positive, inner) ->
+      let rec try_from start =
+        if start > pos then false
+        else
+          match match_at inner s start caps (fun pos' caps' -> if pos' = pos then Some caps' else None) with
+          | Some _ -> true
+          | None -> try_from (start + 1)
+      in
+      if try_from 0 = positive then k pos caps else None
+
+and match_seq items s pos caps k =
+  match items with
+  | [] -> k pos caps
+  | item :: rest -> match_at item s pos caps (fun pos' caps' -> match_seq rest s pos' caps' k)
+
+let re_test pattern s =
+  let re = parse_re pattern in
+  let n = String.length s in
+  let rec go pos =
+    if pos > n then false
+    else
+      match match_at re s pos [] (fun _ caps -> Some caps) with
+      | Some _ -> true
+      | None -> go (pos + 1)
+  in
+  go 0
+
+(* First match's capture groups (JS RegExp.exec slice(1) equivalent). *)
+let re_exec_captures pattern s =
+  let re = parse_re pattern in
+  let n = String.length s in
+  let rec go pos =
+    if pos > n then None
+    else
+      match match_at re s pos [] (fun _ caps -> Some caps) with
+      | Some caps ->
+          Some
+            (List.rev_map
+               (fun (a, b) -> String.sub s a (b - a))
+               caps)
+      | None -> go (pos + 1)
+  in
+  go 0
+
+(* --- provider-codes.ts --- *)
+
+let aws_error_type = function
+  | Some value ->
+      let no_suffix =
+        match String.index_opt value ':' with
+        | Some idx -> String.sub value 0 idx
+        | None -> value
+      in
+      let name =
+        match String.index_opt no_suffix '#' with
+        | Some idx -> String.sub no_suffix (idx + 1) (String.length no_suffix - idx - 1)
+        | None -> no_suffix
+      in
+      [ name ]
+  | None -> []
+
+let json_of_string s = try Some (JsonFull.parse_exn s) with _ -> None
+
+let record_field json key =
+  match json with JsonFull.Object _ -> JsonFull.find key json | _ -> None
+
+let string_field json key =
+  match record_field json key with Some (JsonFull.String s) -> Some s | _ -> None
+
+(* root record: the value itself, or a one-element [{error: {...}}] wrap *)
+let error_root = function
+  | JsonFull.Object _ as root -> Some root
+  | JsonFull.Array [ JsonFull.Object _ as item ] -> (
+      match JsonFull.find "error" item with
+      | Some (JsonFull.Object _) -> Some item
+      | _ -> None)
+  | _ -> None
+
+let provider_codes value =
+  let decoded =
+    match value with
+    | Some (JsonFull.String s) -> json_of_string s
+    | other -> other
+  in
+  match Option.bind decoded error_root with
+  | None -> []
+  | Some root ->
+      let error = match JsonFull.find "error" root with Some (JsonFull.Object _ as e) -> Some e | _ -> None in
+      let sub parent key =
+        match parent with
+        | Some p -> (match JsonFull.find key p with Some (JsonFull.Object _ as v) -> Some v | _ -> None)
+        | None -> None
+      in
+      let inner = sub error "innererror" in
+      let metadata = sub error "metadata" in
+      let response = sub (Some root) "response" in
+      let response_error = sub response "error" in
+      let exception_ = sub (Some root) "exception" in
+      let field parent key = Option.bind parent (fun p -> string_field p key) in
+      let details =
+        match Option.bind error (fun e -> JsonFull.find "details" e) with
+        | Some (JsonFull.Array items) ->
+            List.filter_map (fun item -> string_field item "reason") items
+        | _ -> []
+      in
+      List.filter_map
+        (fun x -> x)
+        [
+          string_field root "code";
+        ]
+      @ aws_error_type (string_field root "__type")
+      @ aws_error_type (string_field root "code")
+      @ List.filter_map
+          (fun x -> x)
+          [
+            string_field root "error_type";
+            field error "code";
+            field error "type";
+            field error "status";
+            field error "error_type";
+          ]
+      @ details
+      @ List.filter_map
+          (fun x -> x)
+          [
+            field inner "code";
+            field metadata "error_type";
+            field response_error "code";
+            field response "error_type";
+            field exception_ "type";
+          ]
+
+type http_context = { url : string; status : int; headers : (string * string) list }
+
+let reported_code body http =
+  let from_body =
+    match body with None -> [] | Some b -> provider_codes (Some (JsonFull.String b))
+  in
+  let from_header =
+    match http with
+    | Some h -> aws_error_type (List.assoc_opt "x-amzn-errortype" h.headers)
+    | None -> []
+  in
+  match from_body @ from_header with code :: _ -> Some code | [] -> None
+
+(* --- provider-error.ts pattern tables (verbatim) --- *)
+
+let overflow_patterns =
+  [
+    {|prompt is too long|};
+    {|input is too long for (?:the )?(?:requested|selected) model|};
+    {|too large for the model'?s configured input limit|};
+    {|input tokens exceeds? the model'?s? context limit|};
+    {|exceeded this model context window limit|};
+    {|exceeds the context window|};
+    {|exceeds (?:the )?(?:model'?s )?maximum context length(?: of [\d,]+ tokens?|\s*\([\d,]+\))|};
+    {|input token count.*exceeds the maximum|};
+    {|number of input tokens exceeds maximum length|};
+    {|tokens in request more than max tokens allowed|};
+    {|maximum prompt length is \d+|};
+    {|reduce the length of the messages|};
+    {|requested input length \d+ exceeds maximum input length|};
+    {|maximum context length is \d+ tokens|};
+    {|exceeds (?:the )?maximum allowed input length of [\d,]+ tokens?|};
+    {|input(?: \(\d+ tokens\))? is longer than the model'?s context length|};
+    {|exceeds the limit of \d+|};
+    {|exceeds the available context size|};
+    {|greater than the context length|};
+    {|`inputs` tokens \+ `max_new_tokens` must be <= \d+|};
+    {|context window exceeds limit|};
+    {|context window exceeded|};
+    {|exceeded model token limit|};
+    {|context[_ ]length[_ ]exceeded|};
+    {|context length is only \d+ tokens|};
+    {|input length.*exceeds.*context length|};
+    "prompt (?:too long|exceeds max length|\xe8\xb6\x85\xe9\x95\xbf)";
+    {|too large for model with \d+ maximum context length|};
+    {|prompt has [\d,]+ tokens?, but the configured context size is [\d,]+ tokens?|};
+    {|model_context_window_exceeded|};
+    {|range of input length should be|};
+    {|too many tokens|};
+    {|token limit exceeded|};
+  ]
+
+let payload_patterns =
+  [
+    {|request entity too large|};
+    {|payload too large|};
+    {|request too large|};
+    {|\bdecoded body exceeds \d+ bytes\b|};
+    {|\brequest bodies must be at most \d+(?:\.\d+)?\s*(?:b|bytes|kb|kib|mb|mib|gb|gib)\b|};
+    {|\bmessage size \(\d+ bytes\) exceeds [\d.]+\s*mb limit\b|};
+    {|\brequest body(?: is)? too large\b|};
+    {|\brequest size exceeds the limit of\b|};
+    {|\bexceeds the body size limit\b|};
+    {|\brequest exceeds the maximum (?:size|number of bytes)\b|};
+    {|\buse a smaller request size\b|};
+  ]
+
+let media_limit_codes = [ "too_many_images"; "too_many_videos"; "too_many_pdfs"; "too_many_audios" ]
+
+let media_limit_patterns =
+  [
+    {|\btoo many (?:images?|pdfs?|videos?|audios?|media files?)\b(?!\s*(?:pages?|tokens?|pixels?|px|bytes?))|};
+    {|\btoo much media\b|};
+    {|\b(?:image|pdf|video|audio) count exceeds (?:the )?(?:max(?:imum)?|limit)\b|};
+    {|\brequest contains \d+ (?:images?|pdfs?|videos?|audios?),?\s*exceeding (?:the )?(?:max(?:imum)?|limit)\b|};
+    {|\b(?:total )?number of (?:the )?(?:input )?(?:images?|pdfs?|videos?|audios?)\b(?!\s*(?:pages?|tokens?|pixels?|px|bytes?)).{0,20}\bexceeds?\b.{0,25}\b(?:max(?:imum)?|limit)\b|};
+    {|\bexceed(?:s|ed|ing) (?:the )?max(?:imum)? (?:allowed )?(?:number|count) of (?:images?|pdfs?|videos?|audios?)\b(?!\s*(?:pages?|tokens?|pixels?|px|bytes?))|};
+    {|\bat most \d+ (?:new )?(?:image|pdf|video|audio)(?:s|\(s\))?\b(?!\s*(?:pixels?|px|mb|mib|kb|kib|gb|gib|bytes?|pages?|tokens?))|};
+    {|\b(?:images?|pdfs?|videos?|audios?) exceed(?:s|ed)? the api limit\b|};
+    {|\ba request may include (?:one|\d+) (?:images?|pdfs?|videos?|audios?)\b|};
+  ]
+
+let overflow_exclusions =
+  [
+    {|^(throttling error|service unavailable):|};
+    {|rate limit|};
+    {|too many requests|};
+    {|\brequest size exceeds the limit of\b|};
+    {|\brequest bodies must be at most\b|};
+    {|max[_ ]tokens must be less than|};
+    {|too many tokens(?: per day)?, please wait|};
+  ]
+
+let is_context_overflow_message message =
+  (not (List.exists (fun p -> re_test p message) overflow_exclusions))
+  && (List.exists (fun p -> re_test p message) overflow_patterns
+     || re_test {|^4(?:00|13)\s*(status code)?\s*\(no body\)|} message)
+
+let is_payload_too_large message = List.exists (fun p -> re_test p message) payload_patterns
+let is_media_limit message = List.exists (fun p -> re_test p message) media_limit_patterns
+
+let quota_codes =
+  [
+    "insufficient_quota";
+    "usage_not_included";
+    "billing_error";
+    "gousagelimiterror";
+    "budgetlimiterror";
+    "freeusagelimiterror";
+    "freelimitgoactiveerror";
+    "creditlimitexceeded";
+  ]
+
+let auth_codes = [ "authentication_error"; "permission_error"; "permission_denied"; "api_key_invalid" ]
+
+let server_codes =
+  [
+    "api_error";
+    "internal_error";
+    "internalserverexception";
+    "modelstreamerrorexception";
+    "overloaded_error";
+    "server_error";
+    "server_is_overloaded";
+    "slow_down";
+    "serviceunavailableexception";
+  ]
+
+let invalid_request_codes =
+  [ "model_not_found"; "invalid_prompt"; "invalid_request"; "invalid_request_error"; "validationexception" ]
+
+let content_policy_codes =
+  [
+    "content_filter";
+    "content_moderation";
+    "responsibleaipolicyviolation";
+    "content_policy_violation";
+    "image_content_policy_violation";
+    "cyber_policy";
+    "refusal";
+    "datainspectionfailed";
+    "moderation_blocked";
+    "imagine:content-moderated";
+    "safety";
+    "prohibited_content";
+    "blocklist";
+    "image_safety";
+    "content_blocked";
+    "sensitive_words_detected";
+  ]
+
+let gateway_code_label = {|^[^:\n]+: \[([A-Za-z0-9_.-]+)\]|}
+let auth_text = {|incorrect api key provided|}
+let rate_limit_text = {|rate increased too quickly|rate[-_\s]?limit|too[_\s]?many[_\s]?requests|}
+
+let quota_text =
+  {|insufficient[-_\s]?(?:quota|balance)|(?<!token_)quota[-_\s]?exceeded|budget exceeded|usage limit|(?<!rate[-_\s]?)limit exhausted|package has expired|plan does not yet include|}
+
+let content_policy_text =
+  {|violating our usage policy|blocked by content filtering policy|content[-_\s]?policy|rejected (?:as a result of our|by the) safety system|detected potentially unsafe or sensitive content|rejected in accordance with our terms of use|contains sensitive content|}
+
+let thinking_signature_text = {|invalid \W?signature\W? in \W?thinking\W? block|}
+
+let server_error_text =
+  {|\b(?:try again|(?:please |you can )?retry (?:the |this |your )?request|try (?:the |this |your )?request again|(?:currently |temporarily )?at capacity|overloaded|temporarily unavailable|service[-_\s]?unavailable|(?:server|internal)[-_\s]?error|server (?:is )?busy|provider returned (?:an )?error|resource[-_\s]?exhausted|upstream (?:connect|connection|request)|request buffer limit while retrying upstream)\b|}
+
+(* providerErrorMessage: common error body layouts in priority order;
+   a message must contain a non-space character. *)
+let provider_error_message body =
+  let non_blank = function
+    | Some (JsonFull.String s) when re_test {|\S|} s -> Some s
+    | _ -> None
+  in
+  match json_of_string body with
+  | None -> None
+  | Some json ->
+      let nested_error_message root =
+        match JsonFull.find "error" root with
+        | Some (JsonFull.Object _ as e) -> non_blank (JsonFull.find "message" e)
+        | _ -> None
+      in
+      let candidates =
+        [
+          (match json with JsonFull.Object _ -> nested_error_message json | _ -> None);
+          (match json with
+           | JsonFull.Array [ JsonFull.Object _ as item ] -> nested_error_message item
+           | _ -> None);
+          (match json with JsonFull.Object _ -> non_blank (JsonFull.find "error" json) | _ -> None);
+          (match json with JsonFull.Object _ -> non_blank (JsonFull.find "message" json) | _ -> None);
+          (match json with JsonFull.Object _ -> non_blank (JsonFull.find "Message" json) | _ -> None);
+          (match json with JsonFull.Object _ -> non_blank (JsonFull.find "detail" json) | _ -> None);
+          (match json with
+           | JsonFull.Object _ -> (
+               match JsonFull.find "errors" json with
+               | Some (JsonFull.Array (JsonFull.Object _ as first :: _)) ->
+                   non_blank (JsonFull.find "message" first)
+               | _ -> None)
+           | _ -> None);
+        ]
+      in
+      List.find_map (fun x -> x) candidates
+
+(* --- AIError reason (schema/errors.ts) --- *)
+
+type reason = {
+  tag : string;
+  message : string;
+  body : string option;
+  http : http_context option;
+  cause : string option;
+  code : string option;
+  retry_after_ms : int option;
+  problem : string option;
+  operation : string option;
+  scope : string option;
+  timeout_ms : int option;
+  transport : string option;
+  delivery : string option;
+  provider : string option;
+  route : string option;
+  state : string option;
+  job_id : string option;
+  parameter : string option;
+}
+
+let make_reason tag message =
+  {
+    tag;
+    message;
+    body = None;
+    http = None;
+    cause = None;
+    code = None;
+    retry_after_ms = None;
+    problem = None;
+    operation = None;
+    scope = None;
+    timeout_ms = None;
+    transport = None;
+    delivery = None;
+    provider = None;
+    route = None;
+    state = None;
+    job_id = None;
+    parameter = None;
+  }
+
+let retry_hint http =
+  match http with
+  | None -> None
+  | Some h when h.status < 400 -> None
+  | Some h -> (
+      match List.assoc_opt "x-should-retry" h.headers with
+      | Some "true" -> Some true
+      | Some "false" -> Some false
+      | _ -> None)
+
+let contains_sub haystack needle =
+  let lh = String.length haystack and ln = String.length needle in
+  let rec go i = i + ln <= lh && (String.sub haystack i ln = needle || go (i + 1)) in
+  ln = 0 || go 0
+
+let is_retryable reason =
+  match reason.tag with
+  | "ProviderConfiguration" -> false
+  | "QuotaExceeded" ->
+      if Option.map (fun b -> contains_sub b "FreeLimitGoActiveError") reason.body = Some true then
+        false
+      else Option.value (retry_hint reason.http) ~default:false
+  | "RateLimit" | "Provider" -> Option.value (retry_hint reason.http) ~default:true
+  | "Timeout" -> Option.value (retry_hint reason.http) ~default:(reason.scope <> Some "poll")
+  | "Network" ->
+      Option.value (retry_hint reason.http)
+        ~default:(reason.delivery <> Some "rejected"
+                 && (reason.delivery <> Some "accepted" || reason.operation = Some "read"))
+  | _ -> Option.value (retry_hint reason.http) ~default:false
+
+let is_context_overflow reason = reason.tag = "ContextOverflow"
+
+(* withContext: replace body/http; provider-reported reasons read their
+   code from them when they have none (Network keeps its own code). *)
+let with_context reason ?body ?http () =
+  let next =
+    {
+      reason with
+      body = (match body with Some _ -> body | None -> reason.body);
+      http = (match http with Some _ -> http | None -> reason.http);
+    }
+  in
+  let provider_reported =
+    List.mem reason.tag
+      [
+        "RateLimit";
+        "QuotaExceeded";
+        "ContextOverflow";
+        "PayloadTooLarge";
+        "MediaLimit";
+        "InvalidReasoning";
+        "InvalidRequest";
+        "Authentication";
+        "ContentFilter";
+        "Provider";
+        "InvalidOutput";
+      ]
+  in
+  if provider_reported && next.code = None then
+    match reported_code next.body next.http with
+    | Some code -> { next with code = Some code }
+    | None -> next
+  else next
+
+let configuration_error provider message =
+  { (make_reason "ProviderConfiguration" message) with provider = Some provider }
+
+(* --- classifyProviderFailure --- *)
+
+let classify_provider_failure ~message ?status ?raw_body ?data ?http ?retry_after_ms ?cause () =
+  let details tag =
+    {
+      (make_reason tag message) with
+      body = raw_body;
+      http;
+      cause;
+      code = reported_code raw_body http;
+    }
+  in
+  let body = Option.value raw_body ~default:"" in
+  let codes =
+    provider_codes data
+    @ provider_codes (Some (JsonFull.String body))
+    @ provider_codes (Some (JsonFull.String message))
+    @ (match re_exec_captures gateway_code_label message with Some caps -> caps | None -> [])
+    @ aws_error_type
+        (Option.bind http (fun h -> List.assoc_opt "x-amzn-errortype" h.headers))
+    |> List.map String.lowercase_ascii
+  in
+  let has code = List.mem code codes in
+  let any_in set = List.exists (fun code -> List.mem code set) codes in
+  let text =
+    [ message; body ] |> List.filter (fun v -> v <> "") |> String.concat "\n"
+  in
+  let client_scoped =
+    match status with None -> true | Some s -> s >= 400 && s < 500
+  in
+  let media_status =
+    match status with None | Some 400 | Some 413 | Some 422 -> true | _ -> false
+  in
+  if
+    media_status && not (has "throttlingexception")
+    && (any_in media_limit_codes || is_media_limit text)
+  then details "MediaLimit"
+  else if
+    status <> Some 429 && not (has "throttlingexception")
+    && (has "request_too_large" || has "user_request_timeout" || is_payload_too_large text)
+  then details "PayloadTooLarge"
+  else if
+    client_scoped
+    && (has "context_length_exceeded" || has "model_context_window_exceeded"
+       || (status <> Some 429 && not (has "throttlingexception")
+          && is_context_overflow_message text))
+  then details "ContextOverflow"
+  else if status = Some 413 then details "PayloadTooLarge"
+  else if client_scoped && status <> Some 429 && re_test thinking_signature_text message then
+    details "InvalidReasoning"
+  else if any_in content_policy_codes || (client_scoped && re_test content_policy_text message)
+  then details "ContentFilter"
+  else if
+    status = Some 402 || any_in quota_codes
+    || (status = Some 429 && re_test quota_text text)
+  then { (details "QuotaExceeded") with retry_after_ms }
+  else if
+    status = Some 401 || status = Some 403 || any_in auth_codes
+    || (status = Some 400 && re_test auth_text text)
+  then details "Authentication"
+  else if
+    status = Some 429
+    || List.exists
+         (fun code ->
+           contains_sub code "rate_limit" || code = "too_many_requests"
+           || code = "throttlingexception")
+         codes
+    || re_test rate_limit_text text
+  then { (details "RateLimit") with retry_after_ms }
+  else if
+    status = Some 408 || status = Some 409
+    || (match status with Some s -> s >= 500 | None -> false)
+    || ((match status with None -> true | Some s -> s < 400)
+       && ((not (any_in invalid_request_codes)) && re_test server_error_text text
+          || List.exists
+               (fun code ->
+                 List.mem code server_codes || contains_sub code "exhausted"
+                 || contains_sub code "unavailable")
+               codes))
+  then { (details "Provider") with problem = Some "internal"; retry_after_ms }
+  else if any_in invalid_request_codes then details "InvalidRequest"
+  else if match status with Some s -> s >= 400 && s < 500 | None -> false then
+    details "InvalidRequest"
+  else { (details "Provider") with problem = Some "unknown" }
+
+(* The replica's flat problem string for a classified reason. *)
+let problem_of_reason reason =
+  match reason.tag with
+  | "ContextOverflow" -> "context-overflow"
+  | "PayloadTooLarge" -> "payload-too-large"
+  | "MediaLimit" -> "media-limit"
+  | "InvalidReasoning" -> "invalid-reasoning"
+  | "InvalidRequest" -> "invalid-request"
+  | "Authentication" -> "auth"
+  | "ContentFilter" -> "content-policy"
+  | "QuotaExceeded" -> "quota"
+  | "RateLimit" -> "rate-limit"
+  | "Provider" -> Option.value reason.problem ~default:"unknown"
+  | "InvalidOutput" -> "invalid-output"
+  | "Unsupported" -> "unsupported"
+  | "ProviderConfiguration" -> "configuration"
+  | _ -> "unknown"
+
+end
+let line name value = Printf.printf "%s=%s\n" name value
+let b name value = line name (if value then "true" else "false")
+let pe_opt = function Some s -> s | None -> "-"
+let pe_reason_line (r : Pe.reason) =
+  String.concat "|" [ r.Pe.tag; r.Pe.message; pe_opt r.Pe.body;
+    (match r.Pe.http with Some h -> string_of_int h.Pe.status
+     | None -> "-");
+    pe_opt r.Pe.cause; pe_opt r.Pe.code;
+    (match r.Pe.retry_after_ms with Some v -> string_of_int v
+     | None -> "-");
+    pe_opt r.Pe.problem; pe_opt r.Pe.provider ]
+
+let () =
+  b "pe.re0" (Pe.re_test "prompt is too long" "Prompt Is Too Long!");
+  b "pe.re1" (Pe.re_test "a{2,3}b" "xaaab");
+  b "pe.re2" (Pe.re_test "a{2,3}b" "ab");
+  b "pe.re3" (Pe.re_test "^(?:ab|cd)+$" "abcdab");
+  b "pe.re4" (Pe.re_test "^(?:ab|cd)+$" "abx");
+  b "pe.re5" (Pe.re_test "\\bword\\b" "a word here");
+  b "pe.re6" (Pe.re_test "\\bword\\b" "wordy");
+  b "pe.re7" (Pe.re_test "[a-c]+" "xyzabc");
+  b "pe.re8" (Pe.re_test "[^a-c]+$" "abcxyz");
+  b "pe.re9" (Pe.re_test "x(?=y)" "xy");
+  b "pe.re10" (Pe.re_test "x(?!y)" "xz");
+  b "pe.re11" (Pe.re_test "x(?!y)" "xy");
+  b "pe.re12" (Pe.re_test "(?<=ab)c" "abc");
+  b "pe.re13" (Pe.re_test "(?<!ab)c" "xc");
+  b "pe.re14" (Pe.re_test "(?<!ab)c" "abc");
+  b "pe.re15" (Pe.re_test "\\d+\\.\\d+" "v 3.14 x");
+  b "pe.re16" (Pe.re_test "colou?r" "color");
+  b "pe.re17" (Pe.re_test "colou?r" "colour");
+  b "pe.re18" (Pe.re_test "a.c" "a\nc");
+  b "pe.re19" (Pe.re_test "^b" "a\nb");
+  b "pe.re20" (Pe.re_test "a$" "a\n");
+  b "pe.re21" (Pe.re_test "[]a]+" "]a]");
+  b "pe.re22" (Pe.re_test "[a-]+" "a-a");
+  b "pe.re23" (Pe.re_test "[\\d]+" "ab12");
+  b "pe.re24" (Pe.re_test "[^\\d]+$" "12ab");
+  b "pe.re25" (Pe.re_test "\\W" "ab!");
+  b "pe.re26" (Pe.re_test "\\S+" "  hi ");
+  b "pe.re27" (Pe.re_test "(?:foo|foobar)bar" "foobarbar");
+  b "pe.re28" (Pe.re_test "x{3}" "xxxx");
+  b "pe.re29" (Pe.re_test "x{2,}" "x");
+  b "pe.re30" (Pe.re_test "rate[-_\\s]?limit" "Rate_Limit");
+  b "pe.re31" (Pe.re_test "invalid \\W?signature\\W? in \\W?thinking\\W? block" "invalid signature in thinking block");
+  b "pe.re32" (Pe.re_test "prompt (?:too long|exceeds max length)" "prompt exceeds max length");
+  b "pe.re33" (Pe.re_test "a{,3}" "a{,3}");
+  b "pe.re34" (Pe.re_test "a{2,1}b" "aab");
+  b "pe.re35" (Pe.re_test "(a+)+b" "aaab");
+  b "pe.re36" (Pe.re_test ".*b" "axbxb");
+  line "pe.exec0" ((match Pe.re_exec_captures "^[^:\\n]+: \\[([A-Za-z0-9_.-]+)\\]" "gateway: [rate_limit_exceeded] slow" with Some cs -> String.concat "," cs | None -> "-"));
+  line "pe.exec1" ((match Pe.re_exec_captures "(\\d+)-(\\d+)" "range 12-34 end" with Some cs -> String.concat "," cs | None -> "-"));
+  line "pe.exec2" ((match Pe.re_exec_captures "\\[(\\w+)\\]" "no brackets" with Some cs -> String.concat "," cs | None -> "-"));
+  line "pe.aws0" (String.concat "," (Pe.aws_error_type None));
+  line "pe.aws1" (String.concat "," (Pe.aws_error_type (Some "ThrottlingException:http://x")));
+  line "pe.aws2" (String.concat "," (Pe.aws_error_type (Some "com.amazonaws#AccessDeniedException:400")));
+  line "pe.aws3" (String.concat "," (Pe.aws_error_type (Some "plain")));
+  line "pe.aws4" (String.concat "," (Pe.aws_error_type (Some "#hash")));
+  line "pe.aws5" (String.concat "," (Pe.aws_error_type (Some "a:b#c")));
+  line "pe.codes0" (String.concat "," (Pe.provider_codes (Some (JsonFull.String "{\"code\":\"rate_limit\",\"error\":{\"code\":\"inner_code\",\"type\":\"t\",\"details\":[{\"reason\":\"r1\"},{\"reason\":\"r2\"}]}}"))));
+  line "pe.msg0" ((match Pe.provider_error_message "{\"code\":\"rate_limit\",\"error\":{\"code\":\"inner_code\",\"type\":\"t\",\"details\":[{\"reason\":\"r1\"},{\"reason\":\"r2\"}]}}" with Some m -> m | None -> "-"));
+  line "pe.codes1" (String.concat "," (Pe.provider_codes (Some (JsonFull.String "{\"__type\":\"com.x#ThrottlingException:400\",\"error_type\":\"et\"}"))));
+  line "pe.msg1" ((match Pe.provider_error_message "{\"__type\":\"com.x#ThrottlingException:400\",\"error_type\":\"et\"}" with Some m -> m | None -> "-"));
+  line "pe.codes2" (String.concat "," (Pe.provider_codes (Some (JsonFull.String "[{\"error\":{\"code\":\"wrapped\"}}]"))));
+  line "pe.msg2" ((match Pe.provider_error_message "[{\"error\":{\"code\":\"wrapped\"}}]" with Some m -> m | None -> "-"));
+  line "pe.codes3" (String.concat "," (Pe.provider_codes (Some (JsonFull.String "{\"error\":{\"innererror\":{\"code\":\"deep\"},\"metadata\":{\"error_type\":\"meta\"}},\"response\":{\"error\":{\"code\":\"resp\"},\"error_type\":\"re\"},\"exception\":{\"type\":\"exc\"}}"))));
+  line "pe.msg3" ((match Pe.provider_error_message "{\"error\":{\"innererror\":{\"code\":\"deep\"},\"metadata\":{\"error_type\":\"meta\"}},\"response\":{\"error\":{\"code\":\"resp\"},\"error_type\":\"re\"},\"exception\":{\"type\":\"exc\"}}" with Some m -> m | None -> "-"));
+  line "pe.codes4" (String.concat "," (Pe.provider_codes (Some (JsonFull.String "{\"code\":123,\"error\":\"nope\"}"))));
+  line "pe.msg4" ((match Pe.provider_error_message "{\"code\":123,\"error\":\"nope\"}" with Some m -> m | None -> "-"));
+  line "pe.codes5" (String.concat "," (Pe.provider_codes (Some (JsonFull.String "not json"))));
+  line "pe.msg5" ((match Pe.provider_error_message "not json" with Some m -> m | None -> "-"));
+  line "pe.codes6" (String.concat "," (Pe.provider_codes (Some (JsonFull.String "\"{\\\"code\\\":\\\"str\\\"}\""))));
+  line "pe.msg6" ((match Pe.provider_error_message "\"{\\\"code\\\":\\\"str\\\"}\"" with Some m -> m | None -> "-"));
+  line "pe.codes7" (String.concat "," (Pe.provider_codes (Some (JsonFull.String "{\"code\":\"first\",\"code\":\"second\"}"))));
+  line "pe.msg7" ((match Pe.provider_error_message "{\"code\":\"first\",\"code\":\"second\"}" with Some m -> m | None -> "-"));
+  line "pe.codes8" (String.concat "," (Pe.provider_codes (Some (JsonFull.String "/*c*/{\"code\":\"jsonc\",}"))));
+  line "pe.msg8" ((match Pe.provider_error_message "/*c*/{\"code\":\"jsonc\",}" with Some m -> m | None -> "-"));
+  line "pe.codes9" (String.concat "," (Pe.provider_codes (Some (JsonFull.String "[1,2]"))));
+  line "pe.msg9" ((match Pe.provider_error_message "[1,2]" with Some m -> m | None -> "-"));
+  line "pe.codes10" (String.concat "," (Pe.provider_codes (Some (JsonFull.String "{\"error\":{}}"))));
+  line "pe.msg10" ((match Pe.provider_error_message "{\"error\":{}}" with Some m -> m | None -> "-"));
+  line "pe.codes11" (String.concat "," (Pe.provider_codes (Some (JsonFull.String "{\"message\":\"hello\"}"))));
+  line "pe.msg11" ((match Pe.provider_error_message "{\"message\":\"hello\"}" with Some m -> m | None -> "-"));
+  line "pe.msgx0" ((match Pe.provider_error_message "{\"error\":{\"message\":\"nested\"}}" with Some m -> m | None -> "-"));
+  line "pe.msgx1" ((match Pe.provider_error_message "[{\"error\":{\"message\":\"wrapped msg\"}}]" with Some m -> m | None -> "-"));
+  line "pe.msgx2" ((match Pe.provider_error_message "{\"error\":\"flat error\"}" with Some m -> m | None -> "-"));
+  line "pe.msgx3" ((match Pe.provider_error_message "{\"message\":\"  \"}" with Some m -> m | None -> "-"));
+  line "pe.msgx4" ((match Pe.provider_error_message "{\"Message\":\"cap\"}" with Some m -> m | None -> "-"));
+  line "pe.msgx5" ((match Pe.provider_error_message "{\"detail\":\"det\"}" with Some m -> m | None -> "-"));
+  line "pe.msgx6" ((match Pe.provider_error_message "{\"errors\":[{\"message\":\"first err\"}]}" with Some m -> m | None -> "-"));
+  line "pe.msgx7" ((match Pe.provider_error_message "{\"error\":{\"message\":\"\"},\"message\":\"fallback\"}" with Some m -> m | None -> "-"));
+  line "pe.msgx8" ((match Pe.provider_error_message "{\"error\":{\"message\":\"\\u0041\\ud83d\\ude00\"}}" with Some m -> m | None -> "-"));
+  b "pe.overflow0" (Pe.is_context_overflow_message "prompt is too long");
+  b "pe.overflow1" (Pe.is_context_overflow_message "input tokens exceeds the model context limit");
+  b "pe.overflow2" (Pe.is_context_overflow_message "rate limit: prompt is too long");
+  b "pe.overflow3" (Pe.is_context_overflow_message "too many tokens per day, please wait");
+  b "pe.overflow4" (Pe.is_context_overflow_message "400 (no body)");
+  b "pe.overflow5" (Pe.is_context_overflow_message "413 status code (no body)");
+  b "pe.overflow6" (Pe.is_context_overflow_message "hello world");
+  b "pe.overflow7" (Pe.is_context_overflow_message "maximum context length is 128000 tokens");
+  b "pe.overflow8" (Pe.is_context_overflow_message "Throttling error: too many tokens");
+  b "pe.payload0" (Pe.is_payload_too_large "request entity too large");
+  b "pe.payload1" (Pe.is_payload_too_large "payload too large");
+  b "pe.payload2" (Pe.is_payload_too_large "decoded body exceeds 123 bytes");
+  b "pe.payload3" (Pe.is_payload_too_large "request bodies must be at most 5mb");
+  b "pe.payload4" (Pe.is_payload_too_large "too large-ish");
+  b "pe.payload5" (Pe.is_payload_too_large "use a smaller request size");
+  b "pe.media0" (Pe.is_media_limit "too many images");
+  b "pe.media1" (Pe.is_media_limit "too many image pages");
+  b "pe.media2" (Pe.is_media_limit "image count exceeds the limit");
+  b "pe.media3" (Pe.is_media_limit "at most 4 images");
+  b "pe.media4" (Pe.is_media_limit "at most 4 image pixels");
+  b "pe.media5" (Pe.is_media_limit "too much media");
+  b "pe.media6" (Pe.is_media_limit "videos exceed the api limit");
+  line "pe.cls0" (pe_reason_line (Pe.classify_provider_failure ~message:"boom" ?status:None ?raw_body:None ?data:None ?http:None ?retry_after_ms:None ?cause:None ()));
+  line "pe.cls1" (pe_reason_line (Pe.classify_provider_failure ~message:"too many images" ?status:(Some 400) ?raw_body:None ?data:None ?http:None ?retry_after_ms:None ?cause:None ()));
+  line "pe.cls2" (pe_reason_line (Pe.classify_provider_failure ~message:"x" ?status:(Some 400) ?raw_body:(Some "{\"code\":\"too_many_videos\"}") ?data:None ?http:None ?retry_after_ms:None ?cause:None ()));
+  line "pe.cls3" (pe_reason_line (Pe.classify_provider_failure ~message:"payload too large" ?status:(Some 500) ?raw_body:None ?data:None ?http:None ?retry_after_ms:None ?cause:None ()));
+  line "pe.cls4" (pe_reason_line (Pe.classify_provider_failure ~message:"x" ?status:(Some 413) ?raw_body:None ?data:None ?http:None ?retry_after_ms:None ?cause:None ()));
+  line "pe.cls5" (pe_reason_line (Pe.classify_provider_failure ~message:"prompt is too long" ?status:(Some 400) ?raw_body:None ?data:None ?http:None ?retry_after_ms:None ?cause:None ()));
+  line "pe.cls6" (pe_reason_line (Pe.classify_provider_failure ~message:"x" ?status:(Some 429) ?raw_body:None ?data:None ?http:None ?retry_after_ms:(Some 1500) ?cause:None ()));
+  line "pe.cls7" (pe_reason_line (Pe.classify_provider_failure ~message:"insufficient quota" ?status:(Some 429) ?raw_body:None ?data:None ?http:None ?retry_after_ms:(Some 2000) ?cause:None ()));
+  line "pe.cls8" (pe_reason_line (Pe.classify_provider_failure ~message:"x" ?status:(Some 402) ?raw_body:None ?data:None ?http:None ?retry_after_ms:None ?cause:None ()));
+  line "pe.cls9" (pe_reason_line (Pe.classify_provider_failure ~message:"x" ?status:(Some 401) ?raw_body:None ?data:None ?http:None ?retry_after_ms:None ?cause:None ()));
+  line "pe.cls10" (pe_reason_line (Pe.classify_provider_failure ~message:"incorrect api key provided" ?status:(Some 400) ?raw_body:None ?data:None ?http:None ?retry_after_ms:None ?cause:None ()));
+  line "pe.cls11" (pe_reason_line (Pe.classify_provider_failure ~message:"rate limit hit" ?status:None ?raw_body:None ?data:None ?http:None ?retry_after_ms:(Some 500) ?cause:(Some "cause1") ()));
+  line "pe.cls12" (pe_reason_line (Pe.classify_provider_failure ~message:"x" ?status:(Some 500) ?raw_body:None ?data:None ?http:None ?retry_after_ms:(Some 700) ?cause:None ()));
+  line "pe.cls13" (pe_reason_line (Pe.classify_provider_failure ~message:"please retry the request" ?status:None ?raw_body:None ?data:None ?http:None ?retry_after_ms:None ?cause:None ()));
+  line "pe.cls14" (pe_reason_line (Pe.classify_provider_failure ~message:"x" ?status:(Some 404) ?raw_body:(Some "{\"error\":{\"code\":\"model_not_found\"}}") ?data:None ?http:None ?retry_after_ms:None ?cause:None ()));
+  line "pe.cls15" (pe_reason_line (Pe.classify_provider_failure ~message:"x" ?status:(Some 422) ?raw_body:None ?data:None ?http:None ?retry_after_ms:None ?cause:None ()));
+  line "pe.cls16" (pe_reason_line (Pe.classify_provider_failure ~message:"content policy violation" ?status:(Some 400) ?raw_body:None ?data:None ?http:None ?retry_after_ms:None ?cause:None ()));
+  line "pe.cls17" (pe_reason_line (Pe.classify_provider_failure ~message:"invalid signature in thinking block" ?status:(Some 400) ?raw_body:None ?data:None ?http:None ?retry_after_ms:None ?cause:None ()));
+  line "pe.cls18" (pe_reason_line (Pe.classify_provider_failure ~message:"gateway: [insufficient_quota] nope" ?status:None ?raw_body:None ?data:None ?http:None ?retry_after_ms:None ?cause:None ()));
+  line "pe.cls19" (pe_reason_line (Pe.classify_provider_failure ~message:"x" ?status:None ?raw_body:None ?data:(Some (JsonFull.parse_exn "{\"code\":\"authentication_error\"}")) ?http:None ?retry_after_ms:None ?cause:None ()));
+  line "pe.cls20" (pe_reason_line (Pe.classify_provider_failure ~message:"x" ?status:None ?raw_body:None ?data:None ?http:(Some { Pe.url = ""; status = 429; headers = [("x-amzn-errortype", "ThrottlingException:400")] }) ?retry_after_ms:(Some 900) ?cause:None ()));
+  line "pe.cls21" (pe_reason_line (Pe.classify_provider_failure ~message:"x" ?status:(Some 408) ?raw_body:None ?data:None ?http:None ?retry_after_ms:(Some 300) ?cause:None ()));
+  line "pe.cls22" (pe_reason_line (Pe.classify_provider_failure ~message:"server is busy" ?status:(Some 503) ?raw_body:None ?data:None ?http:None ?retry_after_ms:None ?cause:None ()));
+  line "pe.cls23" (pe_reason_line (Pe.classify_provider_failure ~message:"{\"code\":\"context_length_exceeded\"}" ?status:(Some 400) ?raw_body:None ?data:None ?http:None ?retry_after_ms:None ?cause:None ()));
+  line "pe.cls24" (pe_reason_line (Pe.classify_provider_failure ~message:"too many requests" ?status:(Some 429) ?raw_body:(Some "{\"code\":\"FreeLimitGoActiveError\"}") ?data:None ?http:None ?retry_after_ms:(Some 100) ?cause:None ()));
+  b "pe.retry0" (Pe.is_retryable { (Pe.make_reason "ProviderConfiguration" "m") with Pe.body = None; http = None; scope = None; delivery = None; operation = None });
+  b "pe.retry1" (Pe.is_retryable { (Pe.make_reason "QuotaExceeded" "m") with Pe.body = (Some "FreeLimitGoActiveError"); http = (Some { Pe.url = ""; status = 429; headers = [("x-should-retry", "true")] }); scope = None; delivery = None; operation = None });
+  b "pe.retry2" (Pe.is_retryable { (Pe.make_reason "QuotaExceeded" "m") with Pe.body = None; http = (Some { Pe.url = ""; status = 429; headers = [("x-should-retry", "true")] }); scope = None; delivery = None; operation = None });
+  b "pe.retry3" (Pe.is_retryable { (Pe.make_reason "RateLimit" "m") with Pe.body = None; http = None; scope = None; delivery = None; operation = None });
+  b "pe.retry4" (Pe.is_retryable { (Pe.make_reason "Provider" "m") with Pe.body = None; http = (Some { Pe.url = ""; status = 500; headers = [("x-should-retry", "false")] }); scope = None; delivery = None; operation = None });
+  b "pe.retry5" (Pe.is_retryable { (Pe.make_reason "Timeout" "m") with Pe.body = None; http = None; scope = (Some "poll"); delivery = None; operation = None });
+  b "pe.retry6" (Pe.is_retryable { (Pe.make_reason "Timeout" "m") with Pe.body = None; http = None; scope = (Some "request"); delivery = None; operation = None });
+  b "pe.retry7" (Pe.is_retryable { (Pe.make_reason "Network" "m") with Pe.body = None; http = None; scope = None; delivery = (Some "rejected"); operation = (Some "read") });
+  b "pe.retry8" (Pe.is_retryable { (Pe.make_reason "Network" "m") with Pe.body = None; http = None; scope = None; delivery = (Some "accepted"); operation = (Some "read") });
+  b "pe.retry9" (Pe.is_retryable { (Pe.make_reason "Network" "m") with Pe.body = None; http = None; scope = None; delivery = (Some "accepted"); operation = (Some "write") });
+  b "pe.retry10" (Pe.is_retryable { (Pe.make_reason "InvalidRequest" "m") with Pe.body = None; http = (Some { Pe.url = ""; status = 400; headers = [] }); scope = None; delivery = None; operation = None });
+  line "pe.problem0" (Pe.problem_of_reason (Pe.make_reason "ContextOverflow" "m"));
+  line "pe.problem1" (Pe.problem_of_reason (Pe.make_reason "MediaLimit" "m"));
+  line "pe.problem2" (Pe.problem_of_reason (Pe.make_reason "Authentication" "m"));
+  line "pe.problem3" (Pe.problem_of_reason (Pe.make_reason "Provider" "m"));
+  line "pe.problem4" (Pe.problem_of_reason (Pe.make_reason "Weird" "m"));
+  line "pe.problem5" (Pe.problem_of_reason (Pe.make_reason "Unsupported" "m"));
+  line "pe.config" (pe_reason_line (Pe.configuration_error "openai" "no key"));
+  line "pe.withctx" (pe_reason_line (Pe.with_context (Pe.make_reason "RateLimit" "m") ~body:"{\"code\":\"rl_code\"}" ()));
+  line "pe.withctx_net" (pe_reason_line (Pe.with_context (Pe.make_reason "Network" "m") ~body:"{\"code\":\"net_code\"}" ()));
+  line "pe.reported" ((match Pe.reported_code (Some "{\"code\":\"abc\"}") None with Some c -> c | None -> "-"));

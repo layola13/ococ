@@ -2205,6 +2205,7 @@ fn h_visual_screens() {
     h_store();
     h_toolns();
     h_fileaccess();
+    h_providererror();
 }
 
 // uninstall/api/reload/pair segment split out of
@@ -6187,4 +6188,257 @@ fn h_fileaccess_2() {
     h_line("fa.resolve.working_dir", h_fa_resolve(th_s("/w"), th_s("/w"), th_s("/home/u"), true, -1, true, th_s("/w/sub"), th_s("x"), th_s("/w/sub/x"), th_s("/w/sub"), th_s("/w")));
     h_line("fa.resolve.root_project", h_fa_resolve(th_s("/w"), th_s("/"), th_s("/home/u"), true, -1, false, th_s(""), th_s("/elsewhere/x"), th_s("/elsewhere/x"), th_s("/w"), th_s("/")));
     h_line("fa.resolve.escape_dotdot", h_fa_resolve(th_s("/w"), th_s("/w"), th_s("/home/u"), true, -1, false, th_s(""), th_s("../../etc/passwd"), th_s("/etc/passwd"), th_s("/w"), th_s("/w")));
+}
+
+fn h_pe_vec0() -> Vec<Str> { let v: Vec<Str> = Vec::new(); return v; }
+fn h_pe_vec1(a: Str) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    th_push_str(&v, a);
+    return v;
+}
+fn h_pe_join(v: Vec<Str>) -> Str {
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < len(v) {
+        if i > 0 { out = th_cat(out, th_s(",")); };
+        out = th_cat(out, v[i]);
+        i = i + 1;
+    }
+    return out;
+}
+fn h_pe_exec(p: Str, s: Str) -> Str {
+    let out: Vec<Str> = Vec::new();
+    if th_pe_re_exec(p, s, &out) { return h_pe_join(out); };
+    return th_s("-");
+}
+fn h_pe_aws(has: bool, v: Str) -> Str {
+    let out: Vec<Str> = Vec::new();
+    th_pe_aws(has, v, &out);
+    return h_pe_join(out);
+}
+fn h_pe_codes(b: Str) -> Str {
+    let out: Vec<Str> = Vec::new();
+    th_pe_codes_string(b, &out);
+    return h_pe_join(out);
+}
+fn h_pe_msg(b: Str) -> Str {
+    let out: Vec<Str> = Vec::new();
+    if th_pe_error_message(b, &out) { return out[0]; };
+    return th_s("-");
+}
+fn h_pe_opt(has: bool, v: Str) -> Str {
+    if has { return v; };
+    return th_s("-");
+}
+fn h_pe_reason(r: ThReason) -> Str {
+    let status: Str = th_s("-");
+    if r.has_http {
+        status = str_from_string(format("{}", r.http_status));
+    };
+    let retry: Str = th_s("-");
+    if r.has_retry {
+        retry = str_from_string(format("{}", r.retry_after_ms));
+    };
+    return th_cat(r.tag, th_cat(th_s("|"), th_cat(r.message,
+        th_cat(th_s("|"), th_cat(h_pe_opt(r.has_body, r.body),
+        th_cat(th_s("|"), th_cat(status,
+        th_cat(th_s("|"), th_cat(h_pe_opt(r.has_cause, r.cause),
+        th_cat(th_s("|"), th_cat(h_pe_opt(r.has_code, r.code),
+        th_cat(th_s("|"), th_cat(retry,
+        th_cat(th_s("|"), th_cat(h_pe_opt(r.has_problem, r.problem),
+        th_cat(th_s("|"), h_pe_opt(r.has_provider,
+                                   r.provider)))))))))))))))));
+}
+fn h_pe_classify(m: Str, hs_: bool, st: i64, hr: bool, raw: Str,
+                 hd: bool, data: Str, hh: bool, hst: i64,
+                 keys: Vec<Str>, vals: Vec<Str>, hrt: bool,
+                 retry: i64, hc: bool, cause: Str) -> Str {
+    return h_pe_reason(th_pe_classify(m, hs_, st, hr, raw, hd,
+        data, hh, hst, keys, vals, hrt, retry, hc, cause));
+}
+fn h_pe_retryable(tag: Str, hb: bool, body: Str, hh: bool,
+                  hst: i64, keys: Vec<Str>, vals: Vec<Str>,
+                  hsc: bool, scope: Str, hde: bool,
+                  delivery: Str, hop: bool, op: Str) -> bool {
+    let r: ThReason = th_pe_make(tag, th_s("m"));
+    r.has_body = hb;
+    r.body = body;
+    r.has_http = hh;
+    r.http_status = hst;
+    r.header_keys = keys;
+    r.header_vals = vals;
+    r.has_scope = hsc;
+    r.scope = scope;
+    r.has_delivery = hde;
+    r.delivery = delivery;
+    r.has_operation = hop;
+    r.operation = op;
+    return th_pe_retryable(r);
+}
+fn h_pe_reported(b: Str) -> Str {
+    let out: Vec<Str> = Vec::new();
+    let keys: Vec<Str> = Vec::new();
+    let vals: Vec<Str> = Vec::new();
+    if th_pe_reported(true, b, false, keys, vals, &out) {
+        return out[0];
+    };
+    return th_s("-");
+}
+fn h_providererror() {
+    h_b("pe.re0", th_pe_re_test(th_s("prompt is too long"), th_s("Prompt Is Too Long!")));
+    h_b("pe.re1", th_pe_re_test(th_s("a{2,3}b"), th_s("xaaab")));
+    h_b("pe.re2", th_pe_re_test(th_s("a{2,3}b"), th_s("ab")));
+    h_b("pe.re3", th_pe_re_test(th_s("^(?:ab|cd)+$"), th_s("abcdab")));
+    h_b("pe.re4", th_pe_re_test(th_s("^(?:ab|cd)+$"), th_s("abx")));
+    h_b("pe.re5", th_pe_re_test(th_s("\\bword\\b"), th_s("a word here")));
+    h_b("pe.re6", th_pe_re_test(th_s("\\bword\\b"), th_s("wordy")));
+    h_b("pe.re7", th_pe_re_test(th_s("[a-c]+"), th_s("xyzabc")));
+    h_b("pe.re8", th_pe_re_test(th_s("[^a-c]+$"), th_s("abcxyz")));
+    h_b("pe.re9", th_pe_re_test(th_s("x(?=y)"), th_s("xy")));
+    h_b("pe.re10", th_pe_re_test(th_s("x(?!y)"), th_s("xz")));
+    h_b("pe.re11", th_pe_re_test(th_s("x(?!y)"), th_s("xy")));
+    h_b("pe.re12", th_pe_re_test(th_s("(?<=ab)c"), th_s("abc")));
+    h_b("pe.re13", th_pe_re_test(th_s("(?<!ab)c"), th_s("xc")));
+    h_b("pe.re14", th_pe_re_test(th_s("(?<!ab)c"), th_s("abc")));
+    h_b("pe.re15", th_pe_re_test(th_s("\\d+\\.\\d+"), th_s("v 3.14 x")));
+    h_b("pe.re16", th_pe_re_test(th_s("colou?r"), th_s("color")));
+    h_b("pe.re17", th_pe_re_test(th_s("colou?r"), th_s("colour")));
+    h_b("pe.re18", th_pe_re_test(th_s("a.c"), th_s("a\nc")));
+    h_b("pe.re19", th_pe_re_test(th_s("^b"), th_s("a\nb")));
+    h_b("pe.re20", th_pe_re_test(th_s("a$"), th_s("a\n")));
+    h_b("pe.re21", th_pe_re_test(th_s("[]a]+"), th_s("]a]")));
+    h_b("pe.re22", th_pe_re_test(th_s("[a-]+"), th_s("a-a")));
+    h_b("pe.re23", th_pe_re_test(th_s("[\\d]+"), th_s("ab12")));
+    h_b("pe.re24", th_pe_re_test(th_s("[^\\d]+$"), th_s("12ab")));
+    h_b("pe.re25", th_pe_re_test(th_s("\\W"), th_s("ab!")));
+    h_b("pe.re26", th_pe_re_test(th_s("\\S+"), th_s("  hi ")));
+    h_b("pe.re27", th_pe_re_test(th_s("(?:foo|foobar)bar"), th_s("foobarbar")));
+    h_b("pe.re28", th_pe_re_test(th_s("x{3}"), th_s("xxxx")));
+    h_b("pe.re29", th_pe_re_test(th_s("x{2,}"), th_s("x")));
+    h_b("pe.re30", th_pe_re_test(th_s("rate[-_\\s]?limit"), th_s("Rate_Limit")));
+    h_b("pe.re31", th_pe_re_test(th_s("invalid \\W?signature\\W? in \\W?thinking\\W? block"), th_s("invalid signature in thinking block")));
+    h_b("pe.re32", th_pe_re_test(th_s("prompt (?:too long|exceeds max length)"), th_s("prompt exceeds max length")));
+    h_b("pe.re33", th_pe_re_test(th_s("a{,3}"), th_s("a{,3}")));
+    h_b("pe.re34", th_pe_re_test(th_s("a{2,1}b"), th_s("aab")));
+    h_b("pe.re35", th_pe_re_test(th_s("(a+)+b"), th_s("aaab")));
+    h_b("pe.re36", th_pe_re_test(th_s(".*b"), th_s("axbxb")));
+    h_line("pe.exec0", h_pe_exec(th_s("^[^:\\n]+: \\[([A-Za-z0-9_.-]+)\\]"), th_s("gateway: [rate_limit_exceeded] slow")));
+    h_line("pe.exec1", h_pe_exec(th_s("(\\d+)-(\\d+)"), th_s("range 12-34 end")));
+    h_line("pe.exec2", h_pe_exec(th_s("\\[(\\w+)\\]"), th_s("no brackets")));
+    h_providererror_1();
+    h_providererror_2();
+    h_providererror_3();
+}
+fn h_providererror_1() {
+    h_line("pe.aws0", h_pe_aws(false, th_s("")));
+    h_line("pe.aws1", h_pe_aws(true, th_s("ThrottlingException:http://x")));
+    h_line("pe.aws2", h_pe_aws(true, th_s("com.amazonaws#AccessDeniedException:400")));
+    h_line("pe.aws3", h_pe_aws(true, th_s("plain")));
+    h_line("pe.aws4", h_pe_aws(true, th_s("#hash")));
+    h_line("pe.aws5", h_pe_aws(true, th_s("a:b#c")));
+    h_line("pe.codes0", h_pe_codes(th_s("{\"code\":\"rate_limit\",\"error\":{\"code\":\"inner_code\",\"type\":\"t\",\"details\":[{\"reason\":\"r1\"},{\"reason\":\"r2\"}]}}")));
+    h_line("pe.msg0", h_pe_msg(th_s("{\"code\":\"rate_limit\",\"error\":{\"code\":\"inner_code\",\"type\":\"t\",\"details\":[{\"reason\":\"r1\"},{\"reason\":\"r2\"}]}}")));
+    h_line("pe.codes1", h_pe_codes(th_s("{\"__type\":\"com.x#ThrottlingException:400\",\"error_type\":\"et\"}")));
+    h_line("pe.msg1", h_pe_msg(th_s("{\"__type\":\"com.x#ThrottlingException:400\",\"error_type\":\"et\"}")));
+    h_line("pe.codes2", h_pe_codes(th_s("[{\"error\":{\"code\":\"wrapped\"}}]")));
+    h_line("pe.msg2", h_pe_msg(th_s("[{\"error\":{\"code\":\"wrapped\"}}]")));
+    h_line("pe.codes3", h_pe_codes(th_s("{\"error\":{\"innererror\":{\"code\":\"deep\"},\"metadata\":{\"error_type\":\"meta\"}},\"response\":{\"error\":{\"code\":\"resp\"},\"error_type\":\"re\"},\"exception\":{\"type\":\"exc\"}}")));
+    h_line("pe.msg3", h_pe_msg(th_s("{\"error\":{\"innererror\":{\"code\":\"deep\"},\"metadata\":{\"error_type\":\"meta\"}},\"response\":{\"error\":{\"code\":\"resp\"},\"error_type\":\"re\"},\"exception\":{\"type\":\"exc\"}}")));
+    h_line("pe.codes4", h_pe_codes(th_s("{\"code\":123,\"error\":\"nope\"}")));
+    h_line("pe.msg4", h_pe_msg(th_s("{\"code\":123,\"error\":\"nope\"}")));
+    h_line("pe.codes5", h_pe_codes(th_s("not json")));
+    h_line("pe.msg5", h_pe_msg(th_s("not json")));
+    h_line("pe.codes6", h_pe_codes(th_s("\"{\\\"code\\\":\\\"str\\\"}\"")));
+    h_line("pe.msg6", h_pe_msg(th_s("\"{\\\"code\\\":\\\"str\\\"}\"")));
+    h_line("pe.codes7", h_pe_codes(th_s("{\"code\":\"first\",\"code\":\"second\"}")));
+    h_line("pe.msg7", h_pe_msg(th_s("{\"code\":\"first\",\"code\":\"second\"}")));
+    h_line("pe.codes8", h_pe_codes(th_s("/*c*/{\"code\":\"jsonc\",}")));
+    h_line("pe.msg8", h_pe_msg(th_s("/*c*/{\"code\":\"jsonc\",}")));
+    h_line("pe.codes9", h_pe_codes(th_s("[1,2]")));
+    h_line("pe.msg9", h_pe_msg(th_s("[1,2]")));
+    h_line("pe.codes10", h_pe_codes(th_s("{\"error\":{}}")));
+    h_line("pe.msg10", h_pe_msg(th_s("{\"error\":{}}")));
+    h_line("pe.codes11", h_pe_codes(th_s("{\"message\":\"hello\"}")));
+    h_line("pe.msg11", h_pe_msg(th_s("{\"message\":\"hello\"}")));
+    h_line("pe.msgx0", h_pe_msg(th_s("{\"error\":{\"message\":\"nested\"}}")));
+    h_line("pe.msgx1", h_pe_msg(th_s("[{\"error\":{\"message\":\"wrapped msg\"}}]")));
+    h_line("pe.msgx2", h_pe_msg(th_s("{\"error\":\"flat error\"}")));
+    h_line("pe.msgx3", h_pe_msg(th_s("{\"message\":\"  \"}")));
+    h_line("pe.msgx4", h_pe_msg(th_s("{\"Message\":\"cap\"}")));
+    h_line("pe.msgx5", h_pe_msg(th_s("{\"detail\":\"det\"}")));
+    h_line("pe.msgx6", h_pe_msg(th_s("{\"errors\":[{\"message\":\"first err\"}]}")));
+    h_line("pe.msgx7", h_pe_msg(th_s("{\"error\":{\"message\":\"\"},\"message\":\"fallback\"}")));
+    h_line("pe.msgx8", h_pe_msg(th_s("{\"error\":{\"message\":\"\\u0041\\ud83d\\ude00\"}}")));
+    h_b("pe.overflow0", th_pe_overflow_message(th_s("prompt is too long")));
+}
+fn h_providererror_2() {
+    h_b("pe.overflow1", th_pe_overflow_message(th_s("input tokens exceeds the model context limit")));
+    h_b("pe.overflow2", th_pe_overflow_message(th_s("rate limit: prompt is too long")));
+    h_b("pe.overflow3", th_pe_overflow_message(th_s("too many tokens per day, please wait")));
+    h_b("pe.overflow4", th_pe_overflow_message(th_s("400 (no body)")));
+    h_b("pe.overflow5", th_pe_overflow_message(th_s("413 status code (no body)")));
+    h_b("pe.overflow6", th_pe_overflow_message(th_s("hello world")));
+    h_b("pe.overflow7", th_pe_overflow_message(th_s("maximum context length is 128000 tokens")));
+    h_b("pe.overflow8", th_pe_overflow_message(th_s("Throttling error: too many tokens")));
+    h_b("pe.payload0", th_pe_payload(th_s("request entity too large")));
+    h_b("pe.payload1", th_pe_payload(th_s("payload too large")));
+    h_b("pe.payload2", th_pe_payload(th_s("decoded body exceeds 123 bytes")));
+    h_b("pe.payload3", th_pe_payload(th_s("request bodies must be at most 5mb")));
+    h_b("pe.payload4", th_pe_payload(th_s("too large-ish")));
+    h_b("pe.payload5", th_pe_payload(th_s("use a smaller request size")));
+    h_b("pe.media0", th_pe_media(th_s("too many images")));
+    h_b("pe.media1", th_pe_media(th_s("too many image pages")));
+    h_b("pe.media2", th_pe_media(th_s("image count exceeds the limit")));
+    h_b("pe.media3", th_pe_media(th_s("at most 4 images")));
+    h_b("pe.media4", th_pe_media(th_s("at most 4 image pixels")));
+    h_b("pe.media5", th_pe_media(th_s("too much media")));
+    h_b("pe.media6", th_pe_media(th_s("videos exceed the api limit")));
+    h_line("pe.cls0", h_pe_classify(th_s("boom"), false, 0, false, th_s(""), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), false, 0, false, th_s("")));
+    h_line("pe.cls1", h_pe_classify(th_s("too many images"), true, 400, false, th_s(""), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), false, 0, false, th_s("")));
+    h_line("pe.cls2", h_pe_classify(th_s("x"), true, 400, true, th_s("{\"code\":\"too_many_videos\"}"), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), false, 0, false, th_s("")));
+    h_line("pe.cls3", h_pe_classify(th_s("payload too large"), true, 500, false, th_s(""), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), false, 0, false, th_s("")));
+    h_line("pe.cls4", h_pe_classify(th_s("x"), true, 413, false, th_s(""), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), false, 0, false, th_s("")));
+    h_line("pe.cls5", h_pe_classify(th_s("prompt is too long"), true, 400, false, th_s(""), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), false, 0, false, th_s("")));
+    h_line("pe.cls6", h_pe_classify(th_s("x"), true, 429, false, th_s(""), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), true, 1500, false, th_s("")));
+    h_line("pe.cls7", h_pe_classify(th_s("insufficient quota"), true, 429, false, th_s(""), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), true, 2000, false, th_s("")));
+    h_line("pe.cls8", h_pe_classify(th_s("x"), true, 402, false, th_s(""), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), false, 0, false, th_s("")));
+    h_line("pe.cls9", h_pe_classify(th_s("x"), true, 401, false, th_s(""), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), false, 0, false, th_s("")));
+    h_line("pe.cls10", h_pe_classify(th_s("incorrect api key provided"), true, 400, false, th_s(""), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), false, 0, false, th_s("")));
+    h_line("pe.cls11", h_pe_classify(th_s("rate limit hit"), false, 0, false, th_s(""), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), true, 500, true, th_s("cause1")));
+    h_line("pe.cls12", h_pe_classify(th_s("x"), true, 500, false, th_s(""), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), true, 700, false, th_s("")));
+    h_line("pe.cls13", h_pe_classify(th_s("please retry the request"), false, 0, false, th_s(""), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), false, 0, false, th_s("")));
+    h_line("pe.cls14", h_pe_classify(th_s("x"), true, 404, true, th_s("{\"error\":{\"code\":\"model_not_found\"}}"), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), false, 0, false, th_s("")));
+    h_line("pe.cls15", h_pe_classify(th_s("x"), true, 422, false, th_s(""), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), false, 0, false, th_s("")));
+    h_line("pe.cls16", h_pe_classify(th_s("content policy violation"), true, 400, false, th_s(""), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), false, 0, false, th_s("")));
+    h_line("pe.cls17", h_pe_classify(th_s("invalid signature in thinking block"), true, 400, false, th_s(""), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), false, 0, false, th_s("")));
+    h_line("pe.cls18", h_pe_classify(th_s("gateway: [insufficient_quota] nope"), false, 0, false, th_s(""), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), false, 0, false, th_s("")));
+}
+fn h_providererror_3() {
+    h_line("pe.cls19", h_pe_classify(th_s("x"), false, 0, false, th_s(""), true, th_s("{\"code\":\"authentication_error\"}"), false, 0, h_pe_vec0(), h_pe_vec0(), false, 0, false, th_s("")));
+    h_line("pe.cls20", h_pe_classify(th_s("x"), false, 0, false, th_s(""), false, th_s(""), true, 429, h_pe_vec1(th_s("x-amzn-errortype")), h_pe_vec1(th_s("ThrottlingException:400")), true, 900, false, th_s("")));
+    h_line("pe.cls21", h_pe_classify(th_s("x"), true, 408, false, th_s(""), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), true, 300, false, th_s("")));
+    h_line("pe.cls22", h_pe_classify(th_s("server is busy"), true, 503, false, th_s(""), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), false, 0, false, th_s("")));
+    h_line("pe.cls23", h_pe_classify(th_s("{\"code\":\"context_length_exceeded\"}"), true, 400, false, th_s(""), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), false, 0, false, th_s("")));
+    h_line("pe.cls24", h_pe_classify(th_s("too many requests"), true, 429, true, th_s("{\"code\":\"FreeLimitGoActiveError\"}"), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), true, 100, false, th_s("")));
+    h_b("pe.retry0", h_pe_retryable(th_s("ProviderConfiguration"), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), false, th_s(""), false, th_s(""), false, th_s("")));
+    h_b("pe.retry1", h_pe_retryable(th_s("QuotaExceeded"), true, th_s("FreeLimitGoActiveError"), true, 429, h_pe_vec1(th_s("x-should-retry")), h_pe_vec1(th_s("true")), false, th_s(""), false, th_s(""), false, th_s("")));
+    h_b("pe.retry2", h_pe_retryable(th_s("QuotaExceeded"), false, th_s(""), true, 429, h_pe_vec1(th_s("x-should-retry")), h_pe_vec1(th_s("true")), false, th_s(""), false, th_s(""), false, th_s("")));
+    h_b("pe.retry3", h_pe_retryable(th_s("RateLimit"), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), false, th_s(""), false, th_s(""), false, th_s("")));
+    h_b("pe.retry4", h_pe_retryable(th_s("Provider"), false, th_s(""), true, 500, h_pe_vec1(th_s("x-should-retry")), h_pe_vec1(th_s("false")), false, th_s(""), false, th_s(""), false, th_s("")));
+    h_b("pe.retry5", h_pe_retryable(th_s("Timeout"), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), true, th_s("poll"), false, th_s(""), false, th_s("")));
+    h_b("pe.retry6", h_pe_retryable(th_s("Timeout"), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), true, th_s("request"), false, th_s(""), false, th_s("")));
+    h_b("pe.retry7", h_pe_retryable(th_s("Network"), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), false, th_s(""), true, th_s("rejected"), true, th_s("read")));
+    h_b("pe.retry8", h_pe_retryable(th_s("Network"), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), false, th_s(""), true, th_s("accepted"), true, th_s("read")));
+    h_b("pe.retry9", h_pe_retryable(th_s("Network"), false, th_s(""), false, 0, h_pe_vec0(), h_pe_vec0(), false, th_s(""), true, th_s("accepted"), true, th_s("write")));
+    h_b("pe.retry10", h_pe_retryable(th_s("InvalidRequest"), false, th_s(""), true, 400, h_pe_vec0(), h_pe_vec0(), false, th_s(""), false, th_s(""), false, th_s("")));
+    h_line("pe.problem0", th_pe_problem(th_pe_make(th_s("ContextOverflow"), th_s("m"))));
+    h_line("pe.problem1", th_pe_problem(th_pe_make(th_s("MediaLimit"), th_s("m"))));
+    h_line("pe.problem2", th_pe_problem(th_pe_make(th_s("Authentication"), th_s("m"))));
+    h_line("pe.problem3", th_pe_problem(th_pe_make(th_s("Provider"), th_s("m"))));
+    h_line("pe.problem4", th_pe_problem(th_pe_make(th_s("Weird"), th_s("m"))));
+    h_line("pe.problem5", th_pe_problem(th_pe_make(th_s("Unsupported"), th_s("m"))));
+    h_line("pe.config", h_pe_reason(th_pe_config_error(th_s("openai"), th_s("no key"))));
+    h_line("pe.withctx", h_pe_reason(th_pe_with_context(th_pe_make(th_s("RateLimit"), th_s("m")), true, th_s("{\"code\":\"rl_code\"}"), false, 0, h_pe_vec0(), h_pe_vec0())));
+    h_line("pe.withctx_net", h_pe_reason(th_pe_with_context(th_pe_make(th_s("Network"), th_s("m")), true, th_s("{\"code\":\"net_code\"}"), false, 0, h_pe_vec0(), h_pe_vec0())));
+    h_line("pe.reported", h_pe_reported(th_s("{\"code\":\"abc\"}")));
 }
