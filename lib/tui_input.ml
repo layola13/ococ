@@ -1460,15 +1460,17 @@ let directory_search ~root ~home query =
   else if starts_with "~/" query then
     search (String.sub query 2 (String.length query - 2)) home "~/"
   else if
-    (* /^(?:\.\.\/)*\.\.$/ : "..", "../..", ... *)
+    (* /^(?:\.\.\/)*\.\.$/ : "..", "../..", ... -- the chain must
+       end in "..", so "../" and "../../" fall through to
+       directorySearch, whose prefix is the typed parent itself
+       ("../"), not one level more ("../../") *)
     let rec dots i =
-      i = String.length query
-      || (String.length query - i >= 2
-          && String.sub query i 2 = ".."
-          && (i + 2 = String.length query
-              || (query.[i + 2] = '/' && dots (i + 3))))
+      String.length query - i >= 2
+      && String.sub query i 2 = ".."
+      && (i + 2 = String.length query
+          || (query.[i + 2] = '/' && dots (i + 3)))
     in
-    query <> "" && dots 0
+    dots 0
   then (Filename.concat root query, query ^ "/", "")
   else if starts_with "/" query then
     search (String.sub query 1 (String.length query - 1)) "/" "/"
