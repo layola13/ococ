@@ -459,12 +459,11 @@ let on_turn_event state event =
    | Some turn -> ignore (Turn.reduce turn event));
   state
 
+(* runtime.queue.ts: Locale.duration(Math.max(0, Date.now() - start))
+   -- util/duration.ts tiers (850ms / 12.4s / 3m 5s / 2h 10m / 1d 4h,
+   toFixed(1) tie up), shared with Tui_message.duration_ms. *)
 let format_duration seconds =
-  if seconds < 1. then Printf.sprintf "%dms" (int_of_float (seconds *. 1000.))
-  else if seconds < 60. then Printf.sprintf "%.1fs" seconds
-  else
-    Printf.sprintf "%dm%02ds" (int_of_float (seconds /. 60.))
-      (int_of_float seconds mod 60)
+  Tui_message.duration_ms (int_of_float (seconds *. 1000.))
 
 (* turn_summary (default show): "agent \xc2\xb7 model \xc2\xb7 duration"
    appended after a model turn settles; shell turns never get one. *)
