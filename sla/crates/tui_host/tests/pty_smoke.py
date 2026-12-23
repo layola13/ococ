@@ -76,6 +76,10 @@ def main():
     ap.add_argument("--cols", type=int, default=80)
     ap.add_argument("--rows", type=int, default=24)
     ap.add_argument("--home", default="/tmp/tui_home")
+    ap.add_argument("--save-prefix",
+                    help="write normalized transcripts to PREFIX.orig/.new "
+                         "(capture the original baseline before the "
+                         "assembled entry exists; compare later)")
     a = ap.parse_args()
     if a.self_test:
         fixture = (sys.executable + " -c \"import os,sys,tty;tty.setraw(0);"
@@ -94,6 +98,11 @@ def main():
         print(f"TIMEOUT orig_rc={rc_o} new_rc={rc_n}")
         return 1
     no, nn = normalize(out_o), normalize(out_n)
+    if a.save_prefix:
+        with open(a.save_prefix + ".orig", "wb") as f:
+            f.write(no)
+        with open(a.save_prefix + ".new", "wb") as f:
+            f.write(nn)
     print(f"orig rc={rc_o} bytes={len(no)} new rc={rc_n} bytes={len(nn)}")
     if rc_o == rc_n and no == nn:
         print("PTY SMOKE 1:1 OK")

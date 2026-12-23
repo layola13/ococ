@@ -102,13 +102,23 @@ fn th_enter_sequence() -> Str {
 }
 
 fn th_restore_sequence() -> Str {
-    // kitty pop + bracketed paste off + mouse off + show cursor + alt off
+    // Exact lib/tui_notty.ml restore_sequence bytes: kitty pop,
+    // mouse modes off (1003/1002/1000/1005/1015/1006), paste off,
+    // focus off, sync-output off, alt off, cursor shape/show, reset.
     let out: Str = th_esc("[<u");
-    out = th_cat(out, th_esc("[?2004l"));
-    out = th_cat(out, th_esc("[?1006l"));
+    out = th_cat(out, th_esc("[?1003l"));
+    out = th_cat(out, th_esc("[?1002l"));
     out = th_cat(out, th_esc("[?1000l"));
-    out = th_cat(out, th_esc("[?25h"));
+    out = th_cat(out, th_esc("[?1005l"));
+    out = th_cat(out, th_esc("[?1015l"));
+    out = th_cat(out, th_esc("[?1006l"));
+    out = th_cat(out, th_esc("[?2004l"));
+    out = th_cat(out, th_esc("[?1004l"));
+    out = th_cat(out, th_esc("[?2026l"));
     out = th_cat(out, th_esc("[?1049l"));
+    out = th_cat(out, th_esc("[0 q"));
+    out = th_cat(out, th_esc("[?25h"));
+    out = th_cat(out, th_esc("[0m"));
     return out;
 }
 
@@ -439,4 +449,190 @@ fn th_no_proxy_merge(upper: Str, lower: Str) -> Str {
         i = i + 1;
     }
     return out;
+}
+
+// ---------- ThHostFace fill skeleton (probe -> face) ----------
+// Probe results are filled by entry assembly from real externs
+// when they land (isatty/winsize readback); until then the entry
+// passes injected values. isatty: 1 tty, 0 not tty, -1 unknown
+// (unknown is treated as not-tty: line mode is the safe gate,
+// mirroring tui_live isatty(stdin)=false -> line loop).
+struct ThHostProbe {
+    stdin_isatty: i64,
+    stdout_isatty: i64,
+    stderr_isatty: i64,
+    live_cols: i64,
+    live_rows: i64,
+    env_cols: Str,
+    env_rows: Str,
+}
+
+fn th_kind(isatty: i64) -> i64 {
+    if isatty == 1 { return 0; };
+    if isatty == 0 { return 1; };
+    return 2;
+}
+
+// Tui_util.clamp_terminal_size: 1..2000 x 1..1000.
+fn th_clamp_cols(cols: i64) -> i64 {
+    if cols < 1 { return 1; };
+    if cols > 2000 { return 2000; };
+    return cols;
+}
+fn th_clamp_rows(rows: i64) -> i64 {
+    if rows < 1 { return 1; };
+    if rows > 1000 { return 1000; };
+    return rows;
+}
+
+// env_int: decimal int_of_string subset (optional sign, digits);
+// parse failure -> fallback. Hex/underscore spellings are not
+// produced by shells for COLUMNS/LINES and fall back here.
+fn th_env_int(value: Str, fallback: i64) -> i64 {
+    if value.len == 0 { return fallback; };
+    let i: u64 = 0;
+    let neg: bool = false;
+    if str_byte(value, 0) == 45 { neg = true; i = 1; };
+    if str_byte(value, 0) == 43 { i = 1; };
+    if i >= value.len { return fallback; };
+    let n: i64 = 0;
+    while i < value.len {
+        let b: i64 = str_byte(value, i);
+        if b < 48 || b > 57 { return fallback; };
+        n = n * 10 + (b - 48);
+        i = i + 1;
+    }
+    if neg { return 0 - n; };
+    return n;
+}
+
+// Tui.terminal_size: live winsize (>0 both) first, else
+// COLUMNS/LINES env (80/24), clamped either way.
+fn th_face_fill(probe: ThHostProbe) -> ThHostFace {
+    let cols: i64 = 0;
+    let rows: i64 = 0;
+    if probe.live_cols > 0 && probe.live_rows > 0 {
+        cols = probe.live_cols;
+        rows = probe.live_rows;
+    } else {
+        cols = th_env_int(probe.env_cols, 80);
+        rows = th_env_int(probe.env_rows, 24);
+    };
+    return ThHostFace {
+        stdin_kind: th_kind(probe.stdin_isatty),
+        stdout_kind: th_kind(probe.stdout_isatty),
+        stderr_kind: th_kind(probe.stderr_isatty),
+        cols: th_clamp_cols(cols),
+        rows: th_clamp_rows(rows),
+    };
+}
+
+// ---------- raw session lifecycle ----------
+// Phases: 0 idle, 1 active, 2 suspended (editor), 3 done.
+// Events: 0 enter-ok, 1 enter-fail, 2 suspend, 3 resume,
+// 4 exit-normal, 5 exit-error, 6 signal (arg = signal number).
+// Action mask returned for the effectful caller:
+// 1 write enter seq, 2 write restore seq, 4 raw enter,
+// 8 raw leave, 16 arm restore handler, 32 disarm restore.
+// Restore runs exactly once per active period; a signal while
+// suspended does not re-emit restore (term already released,
+// C handler disarmed -- tui_notty release_term/resume_term).
+struct ThSession {
+    phase: i64,
+    restores: i64,
+    enters: i64,
+    exit_code: i64,
+}
+
+fn th_session_new() -> ThSession {
+    return ThSession { phase: 0, restores: 0, enters: 0, exit_code: 0 - 1 };
+}
+
+fn th_signal_exit(sig: i64) -> i64 {
+    if sig == 2 { return 130; };
+    if sig == 15 { return 143; };
+    if sig == 1 { return 143; };
+    return 1;
+}
+
+fn th_session_event(s: &ThSession, event: i64, arg: i64) -> i64 {
+    if event == 0 {
+        if s.phase != 0 { return 0; };
+        s.phase = 1;
+        s.enters = s.enters + 1;
+        return 1 + 4 + 16;
+    };
+    if event == 1 {
+        if s.phase != 0 { return 0; };
+        s.phase = 3;
+        s.exit_code = 1;
+        return 0;
+    };
+    if event == 2 {
+        if s.phase != 1 { return 0; };
+        s.phase = 2;
+        s.restores = s.restores + 1;
+        return 2 + 8 + 32;
+    };
+    if event == 3 {
+        if s.phase != 2 { return 0; };
+        s.phase = 1;
+        s.enters = s.enters + 1;
+        return 1 + 4 + 16;
+    };
+    if s.phase == 3 { return 0; };
+    if event == 6 { s.exit_code = th_signal_exit(arg); };
+    if event == 4 { s.exit_code = 0; };
+    if event == 5 { s.exit_code = 1; };
+    let was_active: bool = s.phase == 1;
+    s.phase = 3;
+    if was_active {
+        s.restores = s.restores + 1;
+        return 2 + 8 + 32;
+    };
+    return 0;
+}
+
+// ---------- tui step/render wiring skeleton ----------
+// Events: 0 key, 1 resize (arg=1 size changed), 2 idle tick,
+// 3 transport event, 4 ask, 5 settle, 6 eof (ctrl-d),
+// 7 editor suspend, 8 editor resume.
+// Action mask: 1 render, 2 poll transport, 4 restore+exit,
+// 8 suspend editor, 16 resume term. Render is coalesced:
+// key/transport mark dirty; tick renders only when dirty.
+struct ThStep {
+    renders: i64,
+    steps: i64,
+    dirty: bool,
+    done: bool,
+    exit_code: i64,
+}
+
+fn th_step_new() -> ThStep {
+    return ThStep { renders: 0, steps: 0, dirty: true, done: false, exit_code: 0 - 1 };
+}
+
+fn th_step_event(s: &ThStep, event: i64, arg: i64) -> i64 {
+    if s.done { return 0; };
+    s.steps = s.steps + 1;
+    if event == 0 { s.dirty = true; return 0; };
+    if event == 1 {
+        if arg == 1 { s.dirty = true; s.renders = s.renders + 1; s.dirty = false; return 1; };
+        return 0;
+    };
+    if event == 2 {
+        if s.dirty { s.renders = s.renders + 1; s.dirty = false; return 1 + 2; };
+        return 2;
+    };
+    if event == 3 { s.renders = s.renders + 1; return 1; };
+    if event == 4 { s.renders = s.renders + 2; return 1; };
+    if event == 5 { s.renders = s.renders + 1; return 1; };
+    if event == 6 {
+        s.done = true;
+        s.exit_code = 0;
+        return 4;
+    };
+    if event == 7 { return 8; };
+    if event == 8 { s.renders = s.renders + 1; s.dirty = false; return 16 + 1; };
+    return 0;
 }

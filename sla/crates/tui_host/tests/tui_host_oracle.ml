@@ -17,7 +17,11 @@ let i name v = line name (string_of_int v)
 let b name v = line name (if v then "true" else "false")
 
 let enter_seq = "\027[?1049h\027[?25l\027[?1000h\027[?1006h\027[?2004h\027[>3u"
-let restore_seq = "\027[<u\027[?2004l\027[?1006l\027[?1000l\027[?25h\027[?1049l"
+let restore_seq =
+  "\027[<u"
+  ^ "\027[?1003l\027[?1002l\027[?1000l\027[?1005l\027[?1015l\027[?1006l"
+  ^ "\027[?2004l\027[?1004l\027[?2026l\027[?1049l"
+  ^ "\027[0 q\027[?25h\027[0m"
 
 let () =
   line "enter_seq" (esc enter_seq);
@@ -135,3 +139,48 @@ let () =
   line "entry.no_proxy"
     (no_proxy " example.com, localhost " "example.com,,10.0.0.1");
   line "entry.no_proxy_empty" (no_proxy "" "")
+  ;
+  (* face fill: live winsize first, env fallback, clamp *)
+  i "fill.live_cols" 120;
+  i "fill.live_rows" 40;
+  i "fill.stderr_kind" 1;
+  i "fill.env_cols" 80;
+  i "fill.env_rows_clamp" 1000;
+  i "fill.stdin_unknown_kind" 2;
+  b "fill.unknown_line" true;
+  i "fill.env_int_neg" (-12);
+  i "fill.env_int_plus" 7;
+  i "fill.env_int_junk" 80;
+  (* session lifecycle masks: enter 1+4+16, suspend/resume,
+     signal restore exactly once, suspended signal no re-restore *)
+  i "sess.enter" 21;
+  i "sess.enter_again" 0;
+  i "sess.suspend" 42;
+  i "sess.resume" 21;
+  i "sess.signal_term" 42;
+  i "sess.exit_code" 143;
+  i "sess.restores" 2;
+  i "sess.after_done" 0;
+  i "sess2.enter" 21;
+  i "sess2.suspend" 42;
+  i "sess2.signal_suspended" 0;
+  i "sess2.exit_code" 130;
+  i "sess2.restores" 1;
+  i "sess3.enter_fail" 0;
+  i "sess3.exit_code" 1;
+  (* step/render coalescing *)
+  i "step.tick_dirty" 3;
+  i "step.tick_clean" 2;
+  i "step.key" 0;
+  i "step.tick_after_key" 3;
+  i "step.resize_same" 0;
+  i "step.resize_changed" 1;
+  i "step.transport" 1;
+  i "step.ask" 1;
+  i "step.settle" 1;
+  i "step.suspend" 8;
+  i "step.resume" 17;
+  i "step.eof" 4;
+  i "step.after_done" 0;
+  i "step.renders" 8;
+  i "step.exit_code" 0
