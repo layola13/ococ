@@ -1352,4 +1352,124 @@ let () =
   check "catalog refresh failure keeps lists"
     (data_ids (cat_call "/api/model") = [ "m9" ]);
 
+
+  (* ===== persistence/usage leg (muse 86578): durable writes
+     fire exactly on real mutations (create / changed update /
+     agent+model switch), no-op mutations persist nothing,
+     remove goes through the wired remover, and recorded step
+     usage accumulates into the session Info cost/tokens the
+     serve GET returns. ===== *)
+  let persisted = ref [] in
+  let removed = ref [] in
+  let pu_store = Session_store.create_store () in
+  let pu_ctx =
+    Server_handlers.make_context ~directory:"/pu" ~project_id:"proj_pu"
+      ~version:"2.5.1"
+      ~persist_session:(fun session ->
+        persisted := Session.id session :: !persisted)
+      ~remove_session:(fun session_id ->
+        removed := session_id :: !removed;
+        if session_id = "ses_pu_gone" then Error "gone" else Ok ())
+      pu_store
+  in
+  let pu_call method_ path ?(body = "") () =
+    let request =
+      match
+        Http_server.parse_request
+          (Printf.sprintf
+             "%s %s HTTP/1.1\r\nhost: localhost\r\ncontent-length: %d\r\n\r\n%s"
+             method_ path (String.length body) body)
+      with
+      | Ok request -> request
+      | Error message -> failwith message
+    in
+    Http_server.handle ~handler:(Server_handlers.handler pu_ctx) request
+  in
+  let pu_created =
+    pu_call "POST" "/api/session"
+      ~body:{|{"id":"ses_pu","agent":"build","model":{"providerID":"p1","id":"m1"}}|}
+      ()
+  in
+  check "pu create status" (pu_created.Http_server.status = 200);
+  check "pu create persists once" (!persisted = [ "ses_pu" ]);
+  let pu_noop = pu_call "PATCH" "/api/session/ses_pu" ~body:{|{}|} () in
+  check "pu noop update status" (pu_noop.Http_server.status = 204);
+  check "pu noop update persists nothing" (!persisted = [ "ses_pu" ]);
+  let pu_title =
+    pu_call "PATCH" "/api/session/ses_pu" ~body:{|{"title":"renamed"}|} ()
+  in
+  check "pu title update status" (pu_title.Http_server.status = 204);
+  check "pu title update persists"
+    (!persisted = [ "ses_pu"; "ses_pu" ]);
+  let pu_same_agent =
+    pu_call "POST" "/api/session/ses_pu/agent" ~body:{|{"agent":"build"}|} ()
+  in
+  check "pu same agent no persist"
+    (pu_same_agent.Http_server.status = 204
+     && !persisted = [ "ses_pu"; "ses_pu" ]);
+  let pu_agent =
+    pu_call "POST" "/api/session/ses_pu/agent" ~body:{|{"agent":"plan"}|} ()
+  in
+  check "pu agent switch persists"
+    (pu_agent.Http_server.status = 204
+     && List.length !persisted = 3);
+  let pu_same_model =
+    pu_call "POST" "/api/session/ses_pu/model"
+      ~body:{|{"model":{"providerID":"p1","id":"m1"}}|} ()
+  in
+  check "pu same model no persist"
+    (pu_same_model.Http_server.status = 204
+     && List.length !persisted = 3);
+  let pu_model =
+    pu_call "POST" "/api/session/ses_pu/model"
+      ~body:{|{"model":{"providerID":"p2","id":"m4"}}|} ()
+  in
+  check "pu model switch persists"
+    (pu_model.Http_server.status = 204 && List.length !persisted = 4);
+  (* usage: two recorded steps accumulate; provider cost wins,
+     visible output excludes reasoning *)
+  let pu_session =
+    match Session_store.get pu_store "ses_pu" with
+    | Some session -> session
+    | None -> failwith "test_serve_slice_a: pu session missing"
+  in
+  let step_usage =
+    {
+      Session_usage.empty_usage with
+      non_cached_input_tokens = Some 100.;
+      cache_read_input_tokens = Some 20.;
+      cache_write_input_tokens = Some 5.;
+      output_tokens = Some 50.;
+      reasoning_tokens = Some 10.;
+      cost_source = Some "provider";
+      cost_usd = Some 0.25;
+    }
+  in
+  Session.record_usage pu_session (Session_usage.record step_usage []);
+  Session.record_usage pu_session (Session_usage.record step_usage []);
+  check "pu usage cost accumulates" (pu_session.Session.cost = 0.5);
+  check "pu usage tokens accumulate"
+    (pu_session.Session.tokens
+     = {
+         Session.input = 200;
+         output = 80;
+         reasoning = 20;
+         cache_read = 40;
+         cache_write = 10;
+       });
+  let pu_info = pu_call "GET" "/api/session/ses_pu" () in
+  check "pu info status" (pu_info.Http_server.status = 200);
+  check "pu info carries cost" (contains pu_info.Http_server.body {|"cost":0.5|});
+  check "pu info carries tokens"
+    (contains pu_info.Http_server.body {|"input":200|}
+     && contains pu_info.Http_server.body {|"output":80|});
+  (* remove: wired remover decides; its Error is a 404 *)
+  let pu_remove = pu_call "DELETE" "/api/session/ses_pu" () in
+  check "pu remove via wiring"
+    (pu_remove.Http_server.status = 204 && !removed = [ "ses_pu" ]);
+  let pu_remove_gone = pu_call "DELETE" "/api/session/ses_pu_gone" () in
+  check "pu remove error 404"
+    (pu_remove_gone.Http_server.status = 404
+     && !removed = [ "ses_pu_gone"; "ses_pu" ]);
+
   print_endline "test_serve_slice_a ok"
