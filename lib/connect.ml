@@ -447,61 +447,98 @@ let split_occurrence plain value =
         else (value, 0)
     | None -> (value, 0)
 
-let method_dialog_value choices choice =
-  let plain = choice.integration.id ^ "\n" ^ method_value choice.method_ in
-  let rec go occurrence = function
-    | [] -> plain
-    | item :: _ when item = choice -> plain ^ occurrence_suffix occurrence
-    | item :: rest ->
-        go
-          (occurrence
-          + if
-              item.integration.id = choice.integration.id
-              && method_value item.method_ = method_value choice.method_
-            then 1
-            else 0)
-          rest
+(* Assign each choice its row value in list order: the plain
+   spelling, occurrence-suffixed for repeats. A suffixed
+   candidate that is itself another choice's plain spelling --
+   a method id spelled "key\n1" beside a repeated "key" -- or
+   an earlier row's assigned value bumps to the next occurrence,
+   so assigned values are distinct however the ids are spelled
+   (the original carries the row itself, so no spelling can
+   collide there). Decoding matches the assigned values first
+   and only falls back to the plain/occurrence reading for a
+   value no current choice was assigned. *)
+let assigned_values plain_of choices =
+  let plains = List.map plain_of choices in
+  let rec go used counts = function
+    | [] -> []
+    | choice :: rest ->
+        let plain = plain_of choice in
+        let occurrence =
+          Option.value (List.assoc_opt plain counts) ~default:0
+        in
+        let rec candidate occurrence =
+          let value = plain ^ occurrence_suffix occurrence in
+          if
+            List.mem value used
+            || (value <> plain && List.mem value plains)
+          then candidate (occurrence + 1)
+          else value
+        in
+        let value = candidate occurrence in
+        value
+        :: go (value :: used)
+             ((plain, occurrence + 1)
+             :: List.remove_assoc plain counts)
+             rest
   in
-  go 0 choices
+  go [] [] choices
+
+let assigned_value plain_of choices choice =
+  let rec go values = function
+    | [] -> plain_of choice
+    | item :: _ when item = choice -> List.hd values
+    | _ :: rest -> go (List.tl values) rest
+  in
+  go (assigned_values plain_of choices) choices
+
+let choice_of_assigned plain_of choices value =
+  let rec go values = function
+    | [] -> None
+    | choice :: _ when List.hd values = value -> Some choice
+    | _ :: rest -> go (List.tl values) rest
+  in
+  go (assigned_values plain_of choices) choices
+
+let method_dialog_plain choice =
+  choice.integration.id ^ "\n" ^ method_value choice.method_
+
+let method_dialog_value choices choice =
+  assigned_value method_dialog_plain choices choice
 
 let choice_of_method_dialog_value choices value =
-  let plain_of choice =
-    choice.integration.id ^ "\n" ^ method_value choice.method_
-  in
-  let base, occurrence =
-    split_occurrence (List.map plain_of choices) value
-  in
-  nth_matching (fun choice -> plain_of choice = base) occurrence choices
+  match choice_of_assigned method_dialog_plain choices value with
+  | Some _ as choice -> choice
+  | None ->
+      let base, occurrence =
+        split_occurrence (List.map method_dialog_plain choices) value
+      in
+      nth_matching
+        (fun choice -> method_dialog_plain choice = base)
+        occurrence choices
 
 (* The executor action id for [choice] among [choices] (the
    members of the choice's integration, as the executor
    re-derives them): the method value, occurrence-suffixed when
    an earlier choice shares it. *)
 let method_action_id choices choice =
-  let value = method_value choice.method_ in
-  let rec go occurrence = function
-    | [] -> value
-    | item :: _ when item = choice -> value ^ occurrence_suffix occurrence
-    | item :: rest ->
-        go
-          (occurrence
-          + if method_value item.method_ = value then 1 else 0)
-          rest
-  in
-  go 0 choices
+  assigned_value
+    (fun choice -> method_value choice.method_)
+    choices choice
 
 (* Resolve an action id back to the wire method id and the exact
    choice it named, when that choice is still listed. *)
 let choice_of_method_action_id choices action_id =
-  let base, occurrence =
-    split_occurrence
-      (List.map (fun choice -> method_value choice.method_) choices)
-      action_id
-  in
-  ( base,
-    nth_matching
-      (fun choice -> method_value choice.method_ = base)
-      occurrence choices )
+  let plain_of choice = method_value choice.method_ in
+  match choice_of_assigned plain_of choices action_id with
+  | Some choice -> (plain_of choice, Some choice)
+  | None ->
+      let base, occurrence =
+        split_occurrence (List.map plain_of choices) action_id
+      in
+      ( base,
+        nth_matching
+          (fun choice -> plain_of choice = base)
+          occurrence choices )
 
 (* manageConnections DialogSelect: optional "Add account" first
    (no category), accounts sorted under "Connected accounts",
@@ -628,12 +665,12 @@ let accounts_dialog ?theme ?color_enabled ~new_designs ?deleting
 let method_dialog ?theme ?color_enabled ~new_designs integration choices =
   let title = select_method_title integration.name in
   let options =
-    List.map
-      (fun choice ->
-        Tui_dialog.make_item
-          ~value:(method_dialog_value choices choice)
+    List.map2
+      (fun choice value ->
+        Tui_dialog.make_item ~value
           ~title:(method_title choice.method_) ())
       choices
+      (assigned_values method_dialog_plain choices)
   in
   Tui_dialog.create ?theme ?color_enabled ~new_designs
     ~kind:Tui_dialog.Commands ~title ~title_placeholder:"Search"
