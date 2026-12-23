@@ -3540,3 +3540,632 @@ fn th_chips_probe(c: &ThChips) -> Str {
     }
     return out;
 }
+
+// ---------- autocomplete assembly ----------
+// Mirrors lib/tui_input.ml autocomplete layer (mention/slash
+// triggers, refresh_autocomplete state transitions, option
+// ordering/caps, reference exact/nested listing, line-range
+// suffix, move wrap, select/complete/hide effects over ThEdit).
+// Fuzzy ranking itself stays in the ported tui_input crate
+// (fuzzysort mirror); ranked option indices are injected here:
+// ranked_cmds indexes the display-sorted command list (filter_
+// options output), ranked_nonfile indexes skills@references@
+// agents, ranked_files is rank_files output. Option kinds:
+// 0 file, 1 agent, 2 skill, 3 reference, 4 command. Candidates
+// and options are flattened parallel vecs with a count.
+struct ThAcOpt {
+    displays: Vec<Str>,
+    values: Vec<Str>,
+    kinds: Vec<i64>,
+    dirs: Vec<i64>,
+    queueable: Vec<i64>,
+    takes_args: Vec<i64>,
+    cmd_ids: Vec<Str>,
+    count: i64,
+}
+
+fn th_ac_opt_new() -> ThAcOpt {
+    return ThAcOpt {
+        displays: Vec::new(), values: Vec::new(), kinds: Vec::new(),
+        dirs: Vec::new(), queueable: Vec::new(), takes_args: Vec::new(),
+        cmd_ids: Vec::new(), count: 0,
+    };
+}
+
+fn th_ac_opt_add(o: &ThAcOpt, display: Str, value: Str, kind: i64,
+                 is_dir: bool, queueable: bool, takes_args: bool,
+                 cmd_id: Str) {
+    th_stack_set_str(&o.displays, o.count, display);
+    th_stack_set_str(&o.values, o.count, value);
+    th_stack_set_i64(&o.kinds, o.count, kind);
+    let d: i64 = 0;
+    if is_dir { d = 1; };
+    th_stack_set_i64(&o.dirs, o.count, d);
+    let q: i64 = 0;
+    if queueable { q = 1; };
+    th_stack_set_i64(&o.queueable, o.count, q);
+    let t: i64 = 0;
+    if takes_args { t = 1; };
+    th_stack_set_i64(&o.takes_args, o.count, t);
+    th_stack_set_str(&o.cmd_ids, o.count, cmd_id);
+    o.count = o.count + 1;
+}
+
+fn th_ac_opt_copy(dst: &ThAcOpt, src: &ThAcOpt, idx: i64) {
+    th_ac_opt_add(dst, src.displays[idx as u64], src.values[idx as u64],
+        src.kinds[idx as u64], src.dirs[idx as u64] != 0,
+        src.queueable[idx as u64] != 0, src.takes_args[idx as u64] != 0,
+        src.cmd_ids[idx as u64]);
+}
+
+struct ThMentions {
+    kinds: Vec<i64>,
+    names: Vec<Str>,
+    starts: Vec<i64>,
+    stops: Vec<i64>,
+    count: i64,
+}
+
+fn th_mentions_new() -> ThMentions {
+    return ThMentions {
+        kinds: Vec::new(), names: Vec::new(), starts: Vec::new(),
+        stops: Vec::new(), count: 0,
+    };
+}
+
+fn th_mentions_probe(m: &ThMentions) -> Str {
+    let out: Str = th_s(format("{}", m.count));
+    let i: i64 = 0;
+    while i < m.count {
+        out = th_cat(out, th_cat(th_s("|"), th_cat(
+            th_s(format("{}", m.kinds[i as u64])), th_cat(th_s(":"),
+            th_cat(m.names[i as u64], th_cat(th_s("@"), th_cat(
+                th_s(format("{}", m.starts[i as u64])),
+                th_cat(th_s("-"),
+                    th_s(format("{}", m.stops[i as u64]))))))))));
+        i = i + 1;
+    }
+    return out;
+}
+
+struct ThAc {
+    visible: bool,
+    mode: i64,
+    index: i64,
+    query: Str,
+    selected: i64,
+    opts: ThAcOpt,
+    dismissed: Str,
+    has_dismissed: bool,
+}
+
+fn th_ac_new() -> ThAc {
+    return ThAc {
+        visible: false, mode: 0, index: 0, query: th_s(""),
+        selected: 0, opts: th_ac_opt_new(), dismissed: th_s(""),
+        has_dismissed: false,
+    };
+}
+
+fn th_ac_probe(ac: &ThAc) -> Str {
+    let vis: i64 = 0;
+    if ac.visible { vis = 1; };
+    let out: Str = th_cat(th_s(format("{}", vis)), th_cat(th_s("|"),
+        th_cat(th_s(format("{}", ac.mode)), th_cat(th_s("|"),
+        th_cat(th_s(format("{}", ac.index)), th_cat(th_s("|"),
+        th_cat(ac.query, th_cat(th_s("|"),
+        th_cat(th_s(format("{}", ac.selected)), th_s("|"))))))))));
+    let i: i64 = 0;
+    while i < ac.opts.count {
+        if i > 0 { out = th_cat(out, th_s(",")); };
+        out = th_cat(out, ac.opts.values[i as u64]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn th_is_ws_byte(c: i64) -> bool {
+    return c == 32 || c == 9 || c == 10 || c == 13;
+}
+
+fn th_span_has_ws(s: Str, a: i64, b: i64) -> bool {
+    let i: i64 = a;
+    while i < b {
+        if th_is_ws_byte(str_byte(s, i as u64)) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+// mention_trigger: last @ before cursor, ws-or-start before it,
+// no ws in @..cursor. -1 = none.
+fn th_mention_trigger(text: Str, cursor: i64) -> i64 {
+    let i: i64 = cursor - 1;
+    while i >= 0 {
+        if str_byte(text, i as u64) == 64 {
+            let before_ok: bool = i == 0
+                || th_is_ws_byte(str_byte(text, (i - 1) as u64));
+            if before_ok && th_span_has_ws(text, i, cursor) == false {
+                return i;
+            };
+            return 0 - 1;
+        };
+        i = i - 1;
+    }
+    return 0 - 1;
+}
+
+// slash_trigger: last / with ws-or-start before it wins; ws or an
+// inner slash in /..cursor rejects outright (no earlier retry).
+fn th_slash_trigger(text: Str, cursor: i64) -> i64 {
+    let i: i64 = cursor - 1;
+    while i >= 0 {
+        if str_byte(text, i as u64) == 47 {
+            let before_ok: bool = i == 0
+                || th_is_ws_byte(str_byte(text, (i - 1) as u64));
+            if before_ok {
+                if th_span_has_ws(text, i, cursor) { return 0 - 1; };
+                let j: i64 = i + 1;
+                while j < cursor {
+                    if str_byte(text, j as u64) == 47 {
+                        return 0 - 1;
+                    };
+                    j = j + 1;
+                }
+                return i;
+            };
+        };
+        i = i - 1;
+    }
+    return 0 - 1;
+}
+
+fn th_is_digits(s: Str) -> bool {
+    if s.len == 0 { return false; };
+    let i: u64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c < 48 || c > 57 { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+fn th_rindex_byte(s: Str, byte: i64) -> i64 {
+    let i: i64 = s.len as i64 - 1;
+    while i >= 0 {
+        if str_byte(s, i as u64) == byte { return i; };
+        i = i - 1;
+    }
+    return 0 - 1;
+}
+
+// Tui_util.parse_file_line_range base: #digits / #digits- /
+// #digits-digits at the last #, hash must not lead.
+fn th_strip_line_range(s: Str) -> Str {
+    let hash: i64 = th_rindex_byte(s, 35);
+    if hash <= 0 { return s; };
+    let tail: Str = str_sub(s, (hash + 1) as u64,
+        s.len - (hash + 1) as u64);
+    let dash: i64 = th_rindex_byte(tail, 45);
+    if dash < 0 {
+        if th_is_digits(tail) {
+            return str_sub(s, 0, hash as u64);
+        };
+        return s;
+    };
+    let head: Str = str_sub(tail, 0, dash as u64);
+    let rest: Str = str_sub(tail, (dash + 1) as u64,
+        tail.len - (dash + 1) as u64);
+    if th_is_digits(head)
+        && (rest.len == 0 || th_is_digits(rest)) {
+        return str_sub(s, 0, hash as u64);
+    };
+    return s;
+}
+
+// with_line_range suffix: #start, #start- (open or reversed),
+// #start-end; "" when no complete line range parses.
+fn th_line_range_suffix(query: Str) -> Str {
+    let hash: i64 = th_rindex_byte(query, 35);
+    if hash <= 0 { return th_s(""); };
+    let tail: Str = str_sub(query, (hash + 1) as u64,
+        query.len - (hash + 1) as u64);
+    let dash: i64 = th_rindex_byte(tail, 45);
+    if dash < 0 {
+        if th_is_digits(tail) {
+            return th_cat(th_s("#"), tail);
+        };
+        return th_s("");
+    };
+    let head: Str = str_sub(tail, 0, dash as u64);
+    let rest: Str = str_sub(tail, (dash + 1) as u64,
+        tail.len - (dash + 1) as u64);
+    if th_is_digits(head) == false { return th_s(""); };
+    if rest.len == 0 {
+        return th_cat(th_cat(th_s("#"), head), th_s("-"));
+    };
+    if th_is_digits(rest) == false { return th_s(""); };
+    let start: i64 = th_parse_uint(head);
+    let end: i64 = th_parse_uint(rest);
+    if end < start {
+        return th_cat(th_cat(th_s("#"), head), th_s("-"));
+    };
+    if end == start { return th_cat(th_s("#"), head); };
+    return th_cat(th_cat(th_cat(th_s("#"), head), th_s("-")), rest);
+}
+
+fn th_mention_search_base(query: Str) -> Str {
+    let base: Str = th_strip_line_range(query);
+    if base.len > 1
+        && str_byte(base, base.len - 1) == 35 {
+        return str_sub(base, 0, base.len - 1);
+    };
+    return base;
+}
+
+fn th_ac_with_line_range(query: Str, opts: &ThAcOpt) {
+    let suffix: Str = th_line_range_suffix(query);
+    if suffix.len == 0 { return; };
+    let i: i64 = 0;
+    while i < opts.count {
+        if opts.dirs[i as u64] == 0 {
+            opts.values[i as u64] =
+                th_cat(opts.values[i as u64], suffix);
+            opts.displays[i as u64] =
+                th_cat(opts.displays[i as u64], suffix);
+        };
+        i = i + 1;
+    }
+}
+
+// Display-sorted index order (stable insertion sort).
+fn th_ac_sorted_order(opts: &ThAcOpt) -> Vec<i64> {
+    let order: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < opts.count {
+        th_push_i64(&order, i);
+        i = i + 1;
+    }
+    let a: i64 = 1;
+    while a < opts.count {
+        let key: i64 = order[a as u64];
+        let b: i64 = a;
+        while b > 0 && th_str_cmp(
+                opts.displays[order[(b - 1) as u64] as u64],
+                opts.displays[key as u64]) > 0 {
+            order[b as u64] = order[(b - 1) as u64];
+            b = b - 1;
+        }
+        order[b as u64] = key;
+        a = a + 1;
+    }
+    return order;
+}
+
+fn th_ac_command_options(commands: &ThAcOpt, query: Str,
+                         ranked: Vec<i64>) -> ThAcOpt {
+    let out: ThAcOpt = th_ac_opt_new();
+    let order: Vec<i64> = th_ac_sorted_order(commands);
+    if query.len == 0 {
+        let i: i64 = 0;
+        while i < commands.count {
+            th_ac_opt_copy(&out, commands, order[i as u64]);
+            i = i + 1;
+        }
+        return out;
+    };
+    let i: i64 = 0;
+    while i < len(ranked) as i64 && out.count < 10 {
+        let idx: i64 = ranked[i as u64];
+        if idx >= 0 && idx < commands.count {
+            th_ac_opt_copy(&out, commands, order[idx as u64]);
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+fn th_ac_concat3(a: &ThAcOpt, b: &ThAcOpt, c: &ThAcOpt) -> ThAcOpt {
+    let out: ThAcOpt = th_ac_opt_new();
+    let i: i64 = 0;
+    while i < a.count { th_ac_opt_copy(&out, a, i); i = i + 1; }
+    i = 0;
+    while i < b.count { th_ac_opt_copy(&out, b, i); i = i + 1; }
+    i = 0;
+    while i < c.count { th_ac_opt_copy(&out, c, i); i = i + 1; }
+    return out;
+}
+
+fn th_ac_reference_options(query: Str, skills: &ThAcOpt,
+                           refs: &ThAcOpt, agents: &ThAcOpt,
+                           files: &ThAcOpt, ranked_nonfile: Vec<i64>,
+                           ranked_files: Vec<i64>) -> ThAcOpt {
+    let out: ThAcOpt = th_ac_opt_new();
+    let base: Str = th_mention_search_base(query);
+    let i: i64 = 0;
+    while i < refs.count {
+        if th_eq(refs.values[i as u64], base) {
+            th_ac_opt_copy(&out, refs, i);
+            return out;
+        };
+        i = i + 1;
+    }
+    let nested: i64 = 0 - 1;
+    i = 0;
+    while i < refs.count {
+        let prefix: Str = th_cat(refs.values[i as u64], th_s("/"));
+        if th_has_prefix(base, prefix) {
+            if nested < 0 || refs.values[i as u64].len
+                    > refs.values[nested as u64].len {
+                nested = i;
+            };
+        };
+        i = i + 1;
+    }
+    if nested >= 0 {
+        let ref_value: Str = refs.values[nested as u64];
+        let subquery: Str = str_sub(base,
+            (ref_value.len + 1) as u64,
+            base.len - ref_value.len - 1);
+        let slash: i64 = th_rindex_byte(subquery, 47);
+        let dir: Str = th_s("");
+        let leaf: Str = subquery;
+        if slash >= 0 {
+            dir = str_sub(subquery, 0, slash as u64);
+            leaf = str_sub(subquery, (slash + 1) as u64,
+                subquery.len - (slash + 1) as u64);
+        };
+        let leaf_lower: Str = th_lower_ascii(leaf);
+        let ref_prefix: Str = th_cat(ref_value, th_s("/"));
+        i = 0;
+        while i < files.count && out.count < 20 {
+            if files.kinds[i as u64] == 3
+                && th_has_prefix(files.values[i as u64], ref_prefix) {
+                let rest: Str = str_sub(files.values[i as u64],
+                    ref_prefix.len,
+                    files.values[i as u64].len - ref_prefix.len);
+                if rest.len > 0
+                    && str_byte(rest, rest.len - 1) == 47 {
+                    rest = str_sub(rest, 0, rest.len - 1);
+                };
+                let rslash: i64 = th_rindex_byte(rest, 47);
+                let parent: Str = th_s("");
+                let name: Str = rest;
+                if rslash >= 0 {
+                    parent = str_sub(rest, 0, rslash as u64);
+                    name = str_sub(rest, (rslash + 1) as u64,
+                        rest.len - (rslash + 1) as u64);
+                };
+                if th_eq(parent, dir)
+                    && (leaf_lower.len == 0
+                        || th_contains(th_lower_ascii(name),
+                            leaf_lower)) {
+                    th_ac_opt_copy(&out, files, i);
+                };
+            };
+            i = i + 1;
+        }
+        th_ac_with_line_range(query, &out);
+        return out;
+    };
+    let non_file: ThAcOpt = th_ac_concat3(skills, refs, agents);
+    let ranked: ThAcOpt = th_ac_opt_new();
+    i = 0;
+    while i < len(ranked_files) as i64 {
+        let idx: i64 = ranked_files[i as u64];
+        if idx >= 0 && idx < files.count {
+            th_ac_opt_copy(&ranked, files, idx);
+        };
+        i = i + 1;
+    }
+    th_ac_with_line_range(query, &ranked);
+    if query.len == 0 {
+        i = 0;
+        while i < non_file.count {
+            th_ac_opt_copy(&out, &non_file, i);
+            i = i + 1;
+        }
+        i = 0;
+        while i < ranked.count {
+            th_ac_opt_copy(&out, &ranked, i);
+            i = i + 1;
+        }
+        return out;
+    };
+    i = 0;
+    while i < len(ranked_nonfile) as i64 && out.count < 10 {
+        let idx: i64 = ranked_nonfile[i as u64];
+        if idx >= 0 && idx < non_file.count {
+            th_ac_opt_copy(&out, &non_file, idx);
+        };
+        i = i + 1;
+    }
+    i = 0;
+    while i < ranked.count && out.count < 10 {
+        th_ac_opt_copy(&out, &ranked, i);
+        i = i + 1;
+    }
+    return out;
+}
+
+// refresh_autocomplete: dismissed text stays hidden; visible
+// keeps mode/index (only ws in span or cursor at/before trigger
+// hides), query/options recompute, selection resets; hidden
+// opens on slash-at-0 (command) else mention trigger.
+fn th_ac_refresh(ac: &ThAc, e: &ThEdit, skills: &ThAcOpt,
+                 refs: &ThAcOpt, agents: &ThAcOpt, files: &ThAcOpt,
+                 commands: &ThAcOpt, ranked_nonfile: Vec<i64>,
+                 ranked_files: Vec<i64>, ranked_cmds: Vec<i64>) {
+    if ac.has_dismissed && th_eq(ac.dismissed, e.text) {
+        ac.visible = false;
+        return;
+    };
+    ac.has_dismissed = false;
+    if ac.visible {
+        if e.cursor <= ac.index
+            || th_span_has_ws(e.text, ac.index, e.cursor) {
+            ac.visible = false;
+            return;
+        };
+        ac.query = str_sub(e.text, (ac.index + 1) as u64,
+            (e.cursor - ac.index - 1) as u64);
+        if ac.mode == 1 {
+            ac.opts = th_ac_command_options(commands, ac.query,
+                ranked_cmds);
+        } else {
+            ac.opts = th_ac_reference_options(ac.query, skills, refs,
+                agents, files, ranked_nonfile, ranked_files);
+        };
+        ac.selected = 0;
+        return;
+    };
+    if e.cursor == 0 { return; };
+    if th_slash_trigger(e.text, e.cursor) == 0 {
+        ac.visible = true;
+        ac.mode = 1;
+        ac.index = 0;
+        ac.query = str_sub(e.text, 1, (e.cursor - 1) as u64);
+        ac.opts = th_ac_command_options(commands, ac.query,
+            ranked_cmds);
+        ac.selected = 0;
+        return;
+    };
+    let index: i64 = th_mention_trigger(e.text, e.cursor);
+    if index < 0 { return; };
+    ac.visible = true;
+    ac.mode = 0;
+    ac.index = index;
+    ac.query = str_sub(e.text, (index + 1) as u64,
+        (e.cursor - index - 1) as u64);
+    ac.opts = th_ac_reference_options(ac.query, skills, refs, agents,
+        files, ranked_nonfile, ranked_files);
+    ac.selected = 0;
+}
+
+fn th_ac_empty_message(mode: i64) -> Str {
+    if mode == 1 { return th_s("No matching commands"); };
+    return th_s("No matching files, agents, or references");
+}
+
+fn th_ac_move(ac: &ThAc, direction: i64) {
+    if ac.visible == false || ac.opts.count == 0 { return; };
+    let count: i64 = ac.opts.count;
+    let selected: i64 = ac.selected + direction;
+    selected = selected % count;
+    if selected < 0 { selected = selected + count; };
+    ac.selected = selected;
+}
+
+fn th_ac_selected(ac: &ThAc) -> i64 {
+    if ac.visible == false { return 0 - 1; };
+    if ac.selected < 0 || ac.selected >= ac.opts.count {
+        return 0 - 1;
+    };
+    return ac.selected;
+}
+
+// select_reference / command select. Returns "continue" or
+// "run:<command_id-or-value>".
+fn th_ac_select(ac: &ThAc, e: &ThEdit, m: &ThMentions) -> Str {
+    let sel: i64 = th_ac_selected(ac);
+    if sel < 0 { return th_s("continue"); };
+    let kind: i64 = ac.opts.kinds[sel as u64];
+    let value: Str = ac.opts.values[sel as u64];
+    if ac.mode == 0 {
+        if kind == 2 {
+            let i: i64 = 0;
+            while i < m.count {
+                if m.kinds[i as u64] == 2
+                    && th_eq(m.names[i as u64], value) {
+                    ac.visible = false;
+                    return th_s("continue");
+                };
+                i = i + 1;
+            }
+        };
+        let needs_space: bool = e.cursor >= th_edit_len(e)
+            || str_byte(e.text, e.cursor as u64) != 32;
+        let shown: Str = th_cat(th_s("@"), value);
+        let insert: Str = shown;
+        if needs_space { insert = th_cat(shown, th_s(" ")); };
+        let start: i64 = ac.index;
+        th_edit_replace(e, ac.index, e.cursor, insert);
+        let moved: bool = false;
+        if kind == 0 || kind == 3 {
+            let i: i64 = 0;
+            while i < m.count {
+                if moved == false
+                    && (m.kinds[i as u64] == 0
+                        || m.kinds[i as u64] == 3)
+                    && th_eq(m.names[i as u64], value) {
+                    m.kinds[i as u64] = kind;
+                    m.starts[i as u64] = start;
+                    m.stops[i as u64] = start + shown.len as i64;
+                    moved = true;
+                };
+                i = i + 1;
+            }
+        };
+        if moved == false {
+            th_stack_set_i64(&m.kinds, m.count, kind);
+            th_stack_set_str(&m.names, m.count, value);
+            th_stack_set_i64(&m.starts, m.count, start);
+            th_stack_set_i64(&m.stops, m.count,
+                start + shown.len as i64);
+            m.count = m.count + 1;
+        };
+        ac.visible = false;
+        return th_s("continue");
+    };
+    if ac.opts.queueable[sel as u64] != 0
+        || ac.opts.takes_args[sel as u64] != 0 {
+        th_edit_replace(e, 0, e.cursor,
+            th_cat(th_cat(th_s("/"), value), th_s(" ")));
+        ac.visible = false;
+        return th_s("continue");
+    };
+    let cmd_id: Str = ac.opts.cmd_ids[sel as u64];
+    th_edit_delete_range(e, ac.index, e.cursor);
+    ac.visible = false;
+    if cmd_id.len > 0 {
+        return th_cat(th_s("run:"), cmd_id);
+    };
+    return th_cat(th_s("run:"), value);
+}
+
+// Tab complete: reference directories expand in place (trailing
+// slash normalized), anything else selects.
+fn th_ac_complete(ac: &ThAc, e: &ThEdit, m: &ThMentions) -> Str {
+    let sel: i64 = th_ac_selected(ac);
+    if sel >= 0 && ac.mode == 0
+        && ac.opts.dirs[sel as u64] != 0 {
+        let value: Str = ac.opts.values[sel as u64];
+        let path: Str = value;
+        if value.len > 0
+            && str_byte(value, value.len - 1) == 47 {
+            path = value;
+        } else if value.len > 0
+            && str_byte(value, value.len - 1) == 92 {
+            path = th_cat(str_sub(value, 0, value.len - 1),
+                th_s("/"));
+        } else {
+            path = th_cat(value, th_s("/"));
+        };
+        th_edit_replace(e, ac.index, e.cursor,
+            th_cat(th_s("@"), path));
+        ac.selected = 0;
+        return th_s("continue");
+    };
+    return th_ac_select(ac, e, m);
+}
+
+fn th_ac_hide(ac: &ThAc, e: &ThEdit, remove_token: bool) {
+    if ac.visible == false { return; };
+    if remove_token && ac.mode == 1 {
+        th_edit_delete_range(e, ac.index, e.cursor);
+    };
+    ac.visible = false;
+    ac.dismissed = e.text;
+    ac.has_dismissed = true;
+}

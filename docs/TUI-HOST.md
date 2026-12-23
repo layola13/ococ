@@ -254,3 +254,29 @@ Mention/file chips, visual-row geometry and grapheme clusters
 stay in tui_input. pty_smoke gained --script history (submit
 two entries, up/up/down recall) for orig capture/compare.
 Stdin read/select still a missing extern.
+
+Autocomplete assembly landed meanwhile (pure, over ThEdit):
+mention/slash triggers (ws-or-start before the trigger, ws or
+inner slash rejects), refresh_autocomplete transitions
+(dismissed text stays hidden, visible keeps mode/index and only
+span-whitespace or cursor at/before the trigger hides, query
+and options recompute with selection reset, slash-at-0 opens
+command completion else mention), empty-query ordering
+(commands display-sorted, reference skills/references/agents
+then files), caps (10 filtered, 20 nested reference entries),
+reference exact-alias and nested-directory listing (leaf
+substring, parent match), #line-range strip/suffix on file
+options, move wrap, select effects (skill already-attached
+closes only, file/reference mention moves instead of
+duplicating, agent/skill append, queueable/takes-arguments
+slash inserts "/name ", other commands delete the token and
+run), tab complete (reference directories expand in place with
+trailing-slash normalization, else select), hide with optional
+command-token removal recording the dismissed text, and the
+empty messages. Fuzzy ranking stays in the ported tui_input
+crate (fuzzysort mirror); ranked option indices are injected
+(ranked_cmds over the display-sorted commands, ranked_nonfile
+over skills@references@agents, ranked_files as rank_files
+output). pty_smoke gained --script autocomplete (/mo tab, esc,
+@bu tab, down, esc) for orig capture/compare. Stdin read/select
+still a missing extern.
