@@ -831,6 +831,7 @@ fn main() {
     h_line("ac.select_empty", th_ac_select(&ac, &ae, &mentions));
     h_line("ac.select_empty_probe", th_cat(th_ac_probe(&ac), th_cat(th_s("|"), th_edit_probe(&ae))));
     h_dialog();
+    h_theme();
 }
 
 fn h_dialog() {
@@ -1012,4 +1013,102 @@ fn h_dialog() {
     h_line("chip.insert_pasted_text", th_edit_probe(&xpe));
     h_line("chip.insert_pasted", th_chips_probe(&pchips));
     h_line("chip.expanded", th_expanded_text(xpe.text, &pchips));
+}
+
+fn h_milli(name: string, v: f64) {
+    h_i(name, (v * 1000.0 + 0.5) as i64);
+}
+
+fn h_theme() {
+    // theme assembly (lib/tui_theme.ml); mode 0 light 1 dark
+    h_line("theme.mode_light", th_mode_string(0));
+    h_line("theme.mode_dark", th_mode_string(1));
+    h_i("theme.mode_of_light", th_mode_of_string(th_s("light")));
+    h_i("theme.mode_of_dark", th_mode_of_string(th_s("dark")));
+    h_i("theme.mode_of_bad", th_mode_of_string(th_s("blue")));
+    h_line("theme.hex_short", th_color_to_hex(th_color_of_hex(th_s("#abc"))));
+    h_line("theme.hex_short_a", th_color_to_hex(th_color_of_hex(th_s("#abcd"))));
+    h_line("theme.hex_long", th_color_to_hex(th_color_of_hex(th_s("#a1b2c3"))));
+    h_line("theme.hex_long_a", th_color_to_hex(th_color_of_hex(th_s("#a1b2c3d4"))));
+    h_line("theme.hex_transparent", th_color_to_hex(th_color_of_hex(th_s("transparent"))));
+    h_line("theme.hex_upper", th_color_to_hex(th_color_of_hex(th_s("#ABC"))));
+    h_line("theme.hex_zero_a", th_color_to_hex(th_color_of_hex(th_s("#00000000"))));
+    h_line("theme.hex_ff_a", th_color_to_hex(th_color_of_hex(th_s("#ffffffff"))));
+    h_b("theme.hex_ok_bad_len", th_hex_ok(th_s("#ab")));
+    h_b("theme.hex_ok_bad_digit", th_hex_ok(th_s("#ggg")));
+    h_b("theme.hex_ok_no_hash", th_hex_ok(th_s("aabbcc")));
+    h_line("theme.hex_invalid", th_color_to_hex(th_color_of_hex(th_s("#ab"))));
+    h_line("theme.hex_clamp", th_color_to_hex(ThColor { r: 300, g: 0 - 5, b: 128, a: 255 }));
+    h_line("theme.hex_alpha0", th_color_to_hex(ThColor { r: 1, g: 2, b: 3, a: 0 }));
+    h_line("theme.tint_half", th_color_to_hex(th_color_tint(th_color_rgb(0, 0, 0), th_color_rgb(255, 255, 255), 0.5)));
+    h_line("theme.tint_nan", th_color_to_hex(th_color_tint(th_color_rgb(10, 20, 30), th_color_rgb(200, 200, 200), 0.0 / 0.0)));
+    h_line("theme.tint_over", th_color_to_hex(th_color_tint(th_color_rgb(10, 20, 30), th_color_rgb(200, 210, 220), 2.0)));
+    h_line("theme.tint_under", th_color_to_hex(th_color_tint(th_color_rgb(10, 20, 30), th_color_rgb(200, 210, 220), 0.0 - 1.0)));
+    h_line("theme.tint_quarter", th_color_to_hex(th_color_tint(th_color_rgb(100, 100, 100), th_color_rgb(200, 0, 100), 0.25)));
+    let st: ThStateful = th_stateful_make(th_color_rgb(9, 9, 9), 1 + 8,
+        th_color_rgb(1, 1, 1), th_color_rgb(0, 0, 0), th_color_rgb(0, 0, 0),
+        th_color_rgb(2, 2, 2), th_color_rgb(0, 0, 0));
+    h_line("theme.state_base", th_color_to_hex(th_stateful_get(st, 0)));
+    h_line("theme.state_hovered", th_color_to_hex(th_stateful_get(st, 1)));
+    h_line("theme.state_focused", th_color_to_hex(th_stateful_get(st, 2)));
+    h_line("theme.state_pressed", th_color_to_hex(th_stateful_get(st, 3)));
+    h_line("theme.state_selected", th_color_to_hex(th_stateful_get(st, 4)));
+    h_line("theme.state_disabled", th_color_to_hex(th_stateful_get(st, 5)));
+    h_line("theme.dark_text_base", th_color_to_hex(th_theme_token(1, 0)));
+    h_line("theme.dark_bg_base", th_color_to_hex(th_theme_token(1, 2)));
+    h_line("theme.light_text_base", th_color_to_hex(th_theme_token(0, 0)));
+    h_line("theme.light_bg_base", th_color_to_hex(th_theme_token(0, 2)));
+    h_line("theme.dark_muted", th_color_to_hex(th_theme_token(1, 1)));
+    h_line("theme.dark_raised", th_cat(th_color_to_hex(th_theme_token(1, 3)),
+        th_cat(th_s(","), th_cat(th_color_to_hex(th_theme_token(1, 4)),
+            th_cat(th_s(","), th_color_to_hex(th_theme_token(1, 5)))))));
+    h_line("theme.light_raised", th_cat(th_color_to_hex(th_theme_token(0, 3)),
+        th_cat(th_s(","), th_cat(th_color_to_hex(th_theme_token(0, 4)),
+            th_cat(th_s(","), th_color_to_hex(th_theme_token(0, 5)))))));
+    h_line("theme.dark_border", th_color_to_hex(th_theme_token(1, 6)));
+    h_line("theme.light_border", th_color_to_hex(th_theme_token(0, 6)));
+    h_line("theme.dark_scrollbar", th_color_to_hex(th_theme_token(1, 7)));
+    h_line("theme.light_scrollbar", th_color_to_hex(th_theme_token(0, 7)));
+    h_line("theme.dark_primary", th_color_to_hex(th_theme_token(1, 8)));
+    h_line("theme.light_primary", th_color_to_hex(th_theme_token(0, 8)));
+    h_line("theme.dark_on_primary", th_color_to_hex(th_theme_token(1, 9)));
+    h_line("theme.light_on_primary", th_color_to_hex(th_theme_token(0, 9)));
+    h_line("theme.dark_hue_blue400", th_color_to_hex(th_hue_get(1, 1, 400)));
+    h_line("theme.light_hue_gray900", th_color_to_hex(th_hue_get(0, 0, 900)));
+    h_line("theme.dark_accent400", th_color_to_hex(th_hue_get(1, 6, 400)));
+    h_line("theme.dark_neutral100", th_color_to_hex(th_hue_get(1, 8, 100)));
+    h_b("theme.hue_step_ok", th_hue_step_ok(400));
+    h_b("theme.hue_step_bad", th_hue_step_ok(450));
+    h_line("theme.shift_inc", th_color_to_hex(th_theme_increase(1, th_hue_get(1, 1, 400), 1)));
+    h_line("theme.shift_dec", th_color_to_hex(th_theme_decrease(1, th_hue_get(1, 1, 400), 2)));
+    h_line("theme.shift_clamp_hi", th_color_to_hex(th_theme_increase(1, th_hue_get(1, 0, 900), 5)));
+    h_line("theme.shift_clamp_lo", th_color_to_hex(th_theme_decrease(1, th_hue_get(1, 0, 100), 5)));
+    h_line("theme.shift_nonhue", th_color_to_hex(th_theme_increase(1, th_color_rgb(1, 2, 3), 1)));
+    h_line("theme.shift_dup_first", th_color_to_hex(th_theme_increase(1, th_color_rgb(128, 128, 128), 1)));
+    h_line("theme.fg", h_esc(th_fg_code(th_color_rgb(10, 20, 30))));
+    h_line("theme.fg_transp", h_esc(th_fg_code(th_color_transparent())));
+    h_line("theme.bg", h_esc(th_bg_code(th_color_rgb(10, 20, 30))));
+    h_line("theme.bg_transp", h_esc(th_bg_code(th_color_transparent())));
+    h_line("theme.style_full", h_esc(th_style(true, true, th_color_rgb(1, 2, 3),
+        true, th_color_rgb(4, 5, 6), 15, th_s("hi"))));
+    h_line("theme.style_disabled", h_esc(th_style(false, true, th_color_rgb(1, 2, 3),
+        false, th_color_transparent(), 0, th_s("hi"))));
+    h_line("theme.style_empty", h_esc(th_style(true, true, th_color_rgb(1, 2, 3),
+        false, th_color_transparent(), 0, th_s(""))));
+    h_line("theme.style_none", h_esc(th_style(true, false, th_color_transparent(),
+        false, th_color_transparent(), 0, th_s("hi"))));
+    h_line("theme.style_transp_fg", h_esc(th_style(true, true, th_color_transparent(),
+        false, th_color_transparent(), 1, th_s("hi"))));
+    h_line("theme.style_bg_only", h_esc(th_style(true, false, th_color_transparent(),
+        true, th_color_rgb(7, 8, 9), 0, th_s("x"))));
+    h_milli("theme.oklch_red_hue", th_oklch_hue(th_color_rgb(255, 0, 0)));
+    h_milli("theme.oklch_red_chroma", th_oklch_chroma(th_color_rgb(255, 0, 0)));
+    h_milli("theme.oklch_blue_hue", th_oklch_hue(th_color_rgb(0, 0, 255)));
+    h_milli("theme.oklch_blue_chroma", th_oklch_chroma(th_color_rgb(0, 0, 255)));
+    h_milli("theme.oklch_gray_hue", th_oklch_hue(th_color_rgb(128, 128, 128)));
+    h_milli("theme.oklch_gray_chroma", th_oklch_chroma(th_color_rgb(128, 128, 128)));
+    h_line("theme.palette_dark", th_terminal_palette(1));
+    h_line("theme.palette_light", th_terminal_palette(0));
+    h_line("theme.osc_dark", h_esc(th_terminal_palette_osc(1)));
+    h_line("theme.osc_light", h_esc(th_terminal_palette_osc(0)));
 }

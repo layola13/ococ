@@ -90,6 +90,17 @@ fn th_esc(suffix: string) -> Str {
     return str_from_vec(b);
 }
 
+fn th_esc_str(suffix: Str) -> Str {
+    let b: Vec<u8> = Vec::new();
+    th_push_u8(&b, 27);
+    let i: u64 = 0;
+    while i < suffix.len {
+        th_push_u8(&b, str_byte(suffix, i) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(b);
+}
+
 fn th_enter_sequence() -> Str {
     // alt screen + hide cursor + mouse + bracketed paste + kitty push
     let out: Str = th_esc("[?1049h");
@@ -4898,4 +4909,673 @@ fn th_edit_replace_chips(e: &ThEdit, c: &ThChips,
     th_mentions_adjust(m, a, b, insert.len as i64);
     th_file_chips_adjust(f, a, b, insert.len as i64);
     th_edit_replace(e, a, b, insert);
+}
+
+// ---------- theme assembly (lib/tui_theme.ml) ----------
+// Pure mirror of the built-in "opencode" theme core: mode,
+// RGBA color, hex parse/format, tint, stateful fallback, hue
+// scales (light/dark verbatim), shift/increase/decrease along
+// a hue scale, truecolor fg/bg/style SGR, oklch hue/chroma,
+// terminal 16-color palette + OSC 4/10/11 emission. The full
+// token record (diff/syntax/markdown/stateful fields) stays
+// with the entry/theme assembly; the tokens the palette and
+// rendering need are resolved here from the mode exactly as
+// opencode() resolves them. of_hex/hue_get raise in the
+// original; here th_hex_ok/th_hue_step_ok report validity and
+// invalid input yields transparent (disclosed).
+// Mode: 0 = light, 1 = dark. Scale: 0 gray, 1 blue, 2 orange,
+// 3 purple, 4 red, 5 green, 6 accent (=blue), 7 interactive
+// (=blue), 8 neutral (=gray).
+extern "C" fn sa_math_pow(base: f64, exp: f64) -> f64;
+extern "C" fn sa_math_sqrt(x: f64) -> f64;
+
+fn th_mode_string(mode: i64) -> Str {
+    if mode == 0 { return th_s("light"); };
+    return th_s("dark");
+}
+
+// -1 = none
+fn th_mode_of_string(s: Str) -> i64 {
+    if th_eq(s, th_s("light")) { return 0; };
+    if th_eq(s, th_s("dark")) { return 1; };
+    return 0 - 1;
+}
+
+struct ThColor {
+    r: i64,
+    g: i64,
+    b: i64,
+    a: i64,
+}
+
+fn th_clamp_channel(v: i64) -> i64 {
+    if v < 0 { return 0; };
+    if v > 255 { return 255; };
+    return v;
+}
+
+fn th_color_rgb(r: i64, g: i64, b: i64) -> ThColor {
+    return ThColor { r: th_clamp_channel(r),
+                     g: th_clamp_channel(g),
+                     b: th_clamp_channel(b), a: 255 };
+}
+
+fn th_color_transparent() -> ThColor {
+    return ThColor { r: 0, g: 0, b: 0, a: 0 };
+}
+
+fn th_color_is_transparent(c: ThColor) -> bool { return c.a == 0; }
+
+fn th_color_eq(x: ThColor, y: ThColor) -> bool {
+    return x.r == y.r && x.g == y.g && x.b == y.b && x.a == y.a;
+}
+
+fn th_hex_digit(c: i64) -> i64 {
+    if c >= 48 && c <= 57 { return c - 48; };
+    if c >= 97 && c <= 102 { return c - 97 + 10; };
+    if c >= 65 && c <= 70 { return c - 65 + 10; };
+    return 0 - 1;
+}
+
+fn th_hex_ok(s: Str) -> bool {
+    if th_eq(s, th_s("transparent")) { return true; };
+    if s.len < 2 { return false; };
+    if str_byte(s, 0) != 35 { return false; };
+    let n: i64 = s.len as i64 - 1;
+    if n != 3 && n != 4 && n != 6 && n != 8 { return false; };
+    let i: u64 = 1;
+    while i < s.len {
+        if th_hex_digit(str_byte(s, i)) < 0 { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+fn th_color_of_hex(s: Str) -> ThColor {
+    if th_eq(s, th_s("transparent")) {
+        return th_color_transparent();
+    };
+    if th_hex_ok(s) == false { return th_color_transparent(); };
+    let n: i64 = s.len as i64 - 1;
+    if n == 3 || n == 4 {
+        let c: ThColor = th_color_rgb(
+            th_hex_digit(str_byte(s, 1)) * 17,
+            th_hex_digit(str_byte(s, 2)) * 17,
+            th_hex_digit(str_byte(s, 3)) * 17);
+        if n == 4 { c.a = th_hex_digit(str_byte(s, 4)) * 17; };
+        return c;
+    };
+    let c2: ThColor = th_color_rgb(
+        th_hex_digit(str_byte(s, 1)) * 16 + th_hex_digit(str_byte(s, 2)),
+        th_hex_digit(str_byte(s, 3)) * 16 + th_hex_digit(str_byte(s, 4)),
+        th_hex_digit(str_byte(s, 5)) * 16 + th_hex_digit(str_byte(s, 6)));
+    if n == 8 {
+        c2.a = th_hex_digit(str_byte(s, 7)) * 16
+            + th_hex_digit(str_byte(s, 8));
+    };
+    return c2;
+}
+
+fn th_hex_byte(v: i64) -> Str {
+    let d: Str = th_s("0123456789abcdef");
+    let c: i64 = th_clamp_channel(v);
+    let out: Vec<u8> = Vec::new();
+    th_push_u8(&out, str_byte(d, (c >> 4) as u64) as u8);
+    th_push_u8(&out, str_byte(d, (c & 15) as u64) as u8);
+    return str_from_vec(out);
+}
+
+fn th_color_to_hex(c: ThColor) -> Str {
+    let out: Str = th_cat(th_s("#"), th_hex_byte(c.r));
+    out = th_cat(out, th_hex_byte(c.g));
+    out = th_cat(out, th_hex_byte(c.b));
+    if c.a != 255 { out = th_cat(out, th_hex_byte(c.a)); };
+    return out;
+}
+
+// tint: overlay blended over base by alpha; NaN alpha -> 0,
+// alpha clamped 0..1, channels rounded half away from zero
+// (values are non-negative here) then clamped.
+fn th_tint_mix(x: i64, y: i64, alpha: f64) -> i64 {
+    let fx: f64 = th_clamp_channel(x) as f64;
+    let fy: f64 = th_clamp_channel(y) as f64;
+    let v: f64 = fx + (fy - fx) * alpha;
+    let r: i64 = (v + 0.5) as i64;
+    return th_clamp_channel(r);
+}
+
+fn th_color_tint(base: ThColor, overlay: ThColor,
+                 alpha_in: f64) -> ThColor {
+    let alpha: f64 = alpha_in;
+    if alpha != alpha { alpha = 0.0; };
+    if alpha < 0.0 { alpha = 0.0; };
+    if alpha > 1.0 { alpha = 1.0; };
+    return th_color_rgb(th_tint_mix(base.r, overlay.r, alpha),
+                        th_tint_mix(base.g, overlay.g, alpha),
+                        th_tint_mix(base.b, overlay.b, alpha));
+}
+
+// stateful: unset states fall back to base (expand.ts).
+// mask bits: 1 hovered, 2 focused, 4 pressed, 8 selected,
+// 16 disabled. State ids: 0 base .. 5 disabled.
+struct ThStateful {
+    base: ThColor,
+    hovered: ThColor,
+    focused: ThColor,
+    pressed: ThColor,
+    selected: ThColor,
+    disabled: ThColor,
+}
+
+fn th_stateful_make(base: ThColor, mask: i64, hovered: ThColor,
+                    focused: ThColor, pressed: ThColor,
+                    selected: ThColor,
+                    disabled: ThColor) -> ThStateful {
+    let s: ThStateful = ThStateful { base: base, hovered: base,
+        focused: base, pressed: base, selected: base,
+        disabled: base };
+    if mask & 1 != 0 { s.hovered = hovered; };
+    if mask & 2 != 0 { s.focused = focused; };
+    if mask & 4 != 0 { s.pressed = pressed; };
+    if mask & 8 != 0 { s.selected = selected; };
+    if mask & 16 != 0 { s.disabled = disabled; };
+    return s;
+}
+
+fn th_stateful_get(s: ThStateful, state: i64) -> ThColor {
+    if state == 1 { return s.hovered; };
+    if state == 2 { return s.focused; };
+    if state == 3 { return s.pressed; };
+    if state == 4 { return s.selected; };
+    if state == 5 { return s.disabled; };
+    return s.base;
+}
+
+fn th_hue_scale_id(scale: i64) -> i64 {
+    if scale == 6 { return 1; };
+    if scale == 7 { return 1; };
+    if scale == 8 { return 0; };
+    return scale;
+}
+
+fn th_hue_step_ok(step: i64) -> bool {
+    return step >= 100 && step <= 900 && step % 100 == 0;
+}
+
+fn th_hue_hex(mode: i64, scale_in: i64, idx: i64) -> Str {
+    let scale: i64 = th_hue_scale_id(scale_in);
+    if mode == 0 && scale == 0 && idx == 0 { return th_s("#101010"); };
+    if mode == 0 && scale == 0 && idx == 1 { return th_s("#505050"); };
+    if mode == 0 && scale == 0 && idx == 2 { return th_s("#808080"); };
+    if mode == 0 && scale == 0 && idx == 3 { return th_s("#b5b5b5"); };
+    if mode == 0 && scale == 0 && idx == 4 { return th_s("#e6e6e6"); };
+    if mode == 0 && scale == 0 && idx == 5 { return th_s("#eeeeee"); };
+    if mode == 0 && scale == 0 && idx == 6 { return th_s("#f2f2f2"); };
+    if mode == 0 && scale == 0 && idx == 7 { return th_s("#fafafa"); };
+    if mode == 0 && scale == 0 && idx == 8 { return th_s("#ffffff"); };
+    if mode == 0 && scale == 1 && idx == 0 { return th_s("#1b1f2e"); };
+    if mode == 0 && scale == 1 && idx == 1 { return th_s("#6e7380"); };
+    if mode == 0 && scale == 1 && idx == 2 { return th_s("#9ba1b2"); };
+    if mode == 0 && scale == 1 && idx == 3 { return th_s("#6c8ffe"); };
+    if mode == 0 && scale == 1 && idx == 4 { return th_s("#b9c9f5"); };
+    if mode == 0 && scale == 1 && idx == 5 { return th_s("#d3ddf8"); };
+    if mode == 0 && scale == 1 && idx == 6 { return th_s("#eaf0ff"); };
+    if mode == 0 && scale == 1 && idx == 7 { return th_s("#f4f7ff"); };
+    if mode == 0 && scale == 1 && idx == 8 { return th_s("#fbfcff"); };
+    if mode == 0 && scale == 2 && idx == 0 { return th_s("#2e241b"); };
+    if mode == 0 && scale == 2 && idx == 1 { return th_s("#7d7670"); };
+    if mode == 0 && scale == 2 && idx == 2 { return th_s("#afa49d"); };
+    if mode == 0 && scale == 2 && idx == 3 { return th_s("#c4713a"); };
+    if mode == 0 && scale == 2 && idx == 4 { return th_s("#e8c7ad"); };
+    if mode == 0 && scale == 2 && idx == 5 { return th_s("#f0dcce"); };
+    if mode == 0 && scale == 2 && idx == 6 { return th_s("#fcf2ea"); };
+    if mode == 0 && scale == 2 && idx == 7 { return th_s("#fdf8f4"); };
+    if mode == 0 && scale == 2 && idx == 8 { return th_s("#fefdfb"); };
+    if mode == 0 && scale == 3 && idx == 0 { return th_s("#231b2e"); };
+    if mode == 0 && scale == 3 && idx == 1 { return th_s("#74707c"); };
+    if mode == 0 && scale == 3 && idx == 2 { return th_s("#a29dae"); };
+    if mode == 0 && scale == 3 && idx == 3 { return th_s("#9d78df"); };
+    if mode == 0 && scale == 3 && idx == 4 { return th_s("#cdbee7"); };
+    if mode == 0 && scale == 3 && idx == 5 { return th_s("#e8e0f8"); };
+    if mode == 0 && scale == 3 && idx == 6 { return th_s("#f0ebfa"); };
+    if mode == 0 && scale == 3 && idx == 7 { return th_s("#f8f5fc"); };
+    if mode == 0 && scale == 3 && idx == 8 { return th_s("#fcfbfe"); };
+    if mode == 0 && scale == 4 && idx == 0 { return th_s("#2e1b1b"); };
+    if mode == 0 && scale == 4 && idx == 1 { return th_s("#7e6d6d"); };
+    if mode == 0 && scale == 4 && idx == 2 { return th_s("#b09999"); };
+    if mode == 0 && scale == 4 && idx == 3 { return th_s("#ec6262"); };
+    if mode == 0 && scale == 4 && idx == 4 { return th_s("#eab8b8"); };
+    if mode == 0 && scale == 4 && idx == 5 { return th_s("#fbdada"); };
+    if mode == 0 && scale == 4 && idx == 6 { return th_s("#fdeaea"); };
+    if mode == 0 && scale == 4 && idx == 7 { return th_s("#fff6f6"); };
+    if mode == 0 && scale == 4 && idx == 8 { return th_s("#fffbfb"); };
+    if mode == 0 && scale == 5 && idx == 0 { return th_s("#1b2e1b"); };
+    if mode == 0 && scale == 5 && idx == 1 { return th_s("#6d7e6d"); };
+    if mode == 0 && scale == 5 && idx == 2 { return th_s("#99b099"); };
+    if mode == 0 && scale == 5 && idx == 3 { return th_s("#62ec62"); };
+    if mode == 0 && scale == 5 && idx == 4 { return th_s("#b8eab8"); };
+    if mode == 0 && scale == 5 && idx == 5 { return th_s("#dafbda"); };
+    if mode == 0 && scale == 5 && idx == 6 { return th_s("#eafdea"); };
+    if mode == 0 && scale == 5 && idx == 7 { return th_s("#f6fff6"); };
+    if mode == 0 && scale == 5 && idx == 8 { return th_s("#fbfffb"); };
+    if mode == 1 && scale == 0 && idx == 0 { return th_s("#ffffff"); };
+    if mode == 1 && scale == 0 && idx == 1 { return th_s("#b0b0b0"); };
+    if mode == 1 && scale == 0 && idx == 2 { return th_s("#808080"); };
+    if mode == 1 && scale == 0 && idx == 3 { return th_s("#444444"); };
+    if mode == 1 && scale == 0 && idx == 4 { return th_s("#303030"); };
+    if mode == 1 && scale == 0 && idx == 5 { return th_s("#202020"); };
+    if mode == 1 && scale == 0 && idx == 6 { return th_s("#141414"); };
+    if mode == 1 && scale == 0 && idx == 7 { return th_s("#101010"); };
+    if mode == 1 && scale == 0 && idx == 8 { return th_s("#080808"); };
+    if mode == 1 && scale == 1 && idx == 0 { return th_s("#f1f4ff"); };
+    if mode == 1 && scale == 1 && idx == 1 { return th_s("#93a2b7"); };
+    if mode == 1 && scale == 1 && idx == 2 { return th_s("#6d7a8d"); };
+    if mode == 1 && scale == 1 && idx == 3 { return th_s("#7699fe"); };
+    if mode == 1 && scale == 1 && idx == 4 { return th_s("#426097"); };
+    if mode == 1 && scale == 1 && idx == 5 { return th_s("#23344b"); };
+    if mode == 1 && scale == 1 && idx == 6 { return th_s("#162333"); };
+    if mode == 1 && scale == 1 && idx == 7 { return th_s("#0d1621"); };
+    if mode == 1 && scale == 1 && idx == 8 { return th_s("#050a12"); };
+    if mode == 1 && scale == 2 && idx == 0 { return th_s("#f6f0eb"); };
+    if mode == 1 && scale == 2 && idx == 1 { return th_s("#b09c8d"); };
+    if mode == 1 && scale == 2 && idx == 2 { return th_s("#807770"); };
+    if mode == 1 && scale == 2 && idx == 3 { return th_s("#ecb081"); };
+    if mode == 1 && scale == 2 && idx == 4 { return th_s("#896b50"); };
+    if mode == 1 && scale == 2 && idx == 5 { return th_s("#42372c"); };
+    if mode == 1 && scale == 2 && idx == 6 { return th_s("#2c241d"); };
+    if mode == 1 && scale == 2 && idx == 7 { return th_s("#1b1612"); };
+    if mode == 1 && scale == 2 && idx == 8 { return th_s("#0d0907"); };
+    if mode == 1 && scale == 3 && idx == 0 { return th_s("#f7f2ff"); };
+    if mode == 1 && scale == 3 && idx == 1 { return th_s("#af9eba"); };
+    if mode == 1 && scale == 3 && idx == 2 { return th_s("#7d7492"); };
+    if mode == 1 && scale == 3 && idx == 3 { return th_s("#a383e2"); };
+    if mode == 1 && scale == 3 && idx == 4 { return th_s("#685588"); };
+    if mode == 1 && scale == 3 && idx == 5 { return th_s("#3b3347"); };
+    if mode == 1 && scale == 3 && idx == 6 { return th_s("#241e2c"); };
+    if mode == 1 && scale == 3 && idx == 7 { return th_s("#130f18"); };
+    if mode == 1 && scale == 3 && idx == 8 { return th_s("#0c080e"); };
+    if mode == 1 && scale == 4 && idx == 0 { return th_s("#fff2f2"); };
+    if mode == 1 && scale == 4 && idx == 1 { return th_s("#b09492"); };
+    if mode == 1 && scale == 4 && idx == 2 { return th_s("#90706f"); };
+    if mode == 1 && scale == 4 && idx == 3 { return th_s("#ef6c6c"); };
+    if mode == 1 && scale == 4 && idx == 4 { return th_s("#90494a"); };
+    if mode == 1 && scale == 4 && idx == 5 { return th_s("#4a2e2e"); };
+    if mode == 1 && scale == 4 && idx == 6 { return th_s("#2e1f1f"); };
+    if mode == 1 && scale == 4 && idx == 7 { return th_s("#1a1313"); };
+    if mode == 1 && scale == 4 && idx == 8 { return th_s("#0d0909"); };
+    if mode == 1 && scale == 5 && idx == 0 { return th_s("#f1f1f1"); };
+    if mode == 1 && scale == 5 && idx == 1 { return th_s("#c5cfc5"); };
+    if mode == 1 && scale == 5 && idx == 2 { return th_s("#8f9c8f"); };
+    if mode == 1 && scale == 5 && idx == 3 { return th_s("#9ee77a"); };
+    if mode == 1 && scale == 5 && idx == 4 { return th_s("#499049"); };
+    if mode == 1 && scale == 5 && idx == 5 { return th_s("#2c422c"); };
+    if mode == 1 && scale == 5 && idx == 6 { return th_s("#1f2e1f"); };
+    if mode == 1 && scale == 5 && idx == 7 { return th_s("#131a13"); };
+    if mode == 1 && scale == 5 && idx == 8 { return th_s("#090d09"); };
+    return th_s("#000000");
+}
+
+fn th_hue_get(mode: i64, scale: i64, step: i64) -> ThColor {
+    if th_hue_step_ok(step) == false {
+        return th_color_transparent();
+    };
+    return th_color_of_hex(th_hue_hex(mode, scale, step / 100 - 1));
+}
+
+// shift: hue-sourced colors move along their scale by whole
+// steps, clamped; first matching scale/index wins (gray,
+// blue, orange, purple, red, green); non-hue passes through.
+fn th_theme_shift(mode: i64, color: ThColor,
+                  amount: i64) -> ThColor {
+    let scale: i64 = 0;
+    while scale < 6 {
+        let idx: i64 = 0;
+        while idx < 9 {
+            let c: ThColor = th_color_of_hex(
+                th_hue_hex(mode, scale, idx));
+            if th_color_eq(c, color) {
+                let clamped: i64 = idx + amount;
+                if clamped < 0 { clamped = 0; };
+                if clamped > 8 { clamped = 8; };
+                return th_color_of_hex(
+                    th_hue_hex(mode, scale, clamped));
+            };
+            idx = idx + 1;
+        }
+        scale = scale + 1;
+    }
+    return color;
+}
+
+fn th_theme_increase(mode: i64, color: ThColor,
+                     amount: i64) -> ThColor {
+    return th_theme_shift(mode, color, amount);
+}
+
+fn th_theme_decrease(mode: i64, color: ThColor,
+                     amount: i64) -> ThColor {
+    return th_theme_shift(mode, color, 0 - amount);
+}
+
+// Tokens the palette/rendering need, resolved as opencode()
+// resolves them. Ids: 0 text_base (neutral100), 1 text_muted
+// (neutral300), 2 background_base (neutral900),
+// 3 background_raised_base (neutral700),
+// 4 background_raised_high (neutral600),
+// 5 background_raised_max (neutral500), 6 border_base,
+// 7 scrollbar_base, 8 primary, 9 on_primary,
+// 10 feedback_error (red400), 11 feedback_warning,
+// 12 feedback_success (green400), 13 feedback_info (blue400).
+fn th_theme_token(mode: i64, id: i64) -> ThColor {
+    if id == 0 { return th_hue_get(mode, 8, 100); };
+    if id == 1 { return th_hue_get(mode, 8, 300); };
+    if id == 2 { return th_hue_get(mode, 8, 900); };
+    if id == 3 { return th_hue_get(mode, 8, 700); };
+    if id == 4 { return th_hue_get(mode, 8, 600); };
+    if id == 5 { return th_hue_get(mode, 8, 500); };
+    if id == 6 {
+        if mode == 1 { return th_color_of_hex(th_s("#484848")); };
+        return th_color_of_hex(th_s("#b8b8b8"));
+    };
+    if id == 7 {
+        if mode == 1 { return th_color_of_hex(th_s("#606060")); };
+        return th_color_of_hex(th_s("#a0a0a0"));
+    };
+    if id == 8 {
+        if mode == 1 { return th_color_of_hex(th_s("#fab283")); };
+        return th_color_of_hex(th_s("#3b7dd8"));
+    };
+    if id == 9 {
+        if mode == 1 { return th_color_of_hex(th_s("#0a0a0a")); };
+        return th_color_of_hex(th_s("#ffffff"));
+    };
+    if id == 10 { return th_hue_get(mode, 4, 400); };
+    if id == 11 {
+        if mode == 1 { return th_color_of_hex(th_s("#f5a742")); };
+        return th_color_of_hex(th_s("#d68c27"));
+    };
+    if id == 12 { return th_hue_get(mode, 5, 400); };
+    if id == 13 { return th_hue_get(mode, 1, 400); };
+    return th_color_transparent();
+}
+
+fn th_theme_reset() -> Str { return th_esc("[0m"); }
+
+fn th_fg_code(c: ThColor) -> Str {
+    if th_color_is_transparent(c) { return th_s(""); };
+    return th_esc_str(str_from_string(format("[38;2;{};{};{}m",
+        th_clamp_channel(c.r), th_clamp_channel(c.g),
+        th_clamp_channel(c.b))));
+}
+
+fn th_bg_code(c: ThColor) -> Str {
+    if th_color_is_transparent(c) { return th_s(""); };
+    return th_esc_str(str_from_string(format("[48;2;{};{};{}m",
+        th_clamp_channel(c.r), th_clamp_channel(c.g),
+        th_clamp_channel(c.b))));
+}
+
+// style: one combined SGR sequence per segment; disabled or
+// empty text passes through plain; no params -> plain.
+// flags: 1 bold, 2 dim, 4 italic, 8 underline.
+fn th_style(enabled: bool, has_fg: bool, fg: ThColor,
+            has_bg: bool, bg: ThColor, flags: i64,
+            text: Str) -> Str {
+    if enabled == false || text.len == 0 { return text; };
+    let params: Str = th_s("");
+    if flags & 1 != 0 { params = th_s("1"); };
+    if flags & 2 != 0 {
+        if params.len > 0 { params = th_cat(params, th_s(";")); };
+        params = th_cat(params, th_s("2"));
+    };
+    if flags & 4 != 0 {
+        if params.len > 0 { params = th_cat(params, th_s(";")); };
+        params = th_cat(params, th_s("3"));
+    };
+    if flags & 8 != 0 {
+        if params.len > 0 { params = th_cat(params, th_s(";")); };
+        params = th_cat(params, th_s("4"));
+    };
+    if has_fg && th_color_is_transparent(fg) == false {
+        if params.len > 0 { params = th_cat(params, th_s(";")); };
+        params = th_cat(params, str_from_string(format(
+            "38;2;{};{};{}", th_clamp_channel(fg.r),
+            th_clamp_channel(fg.g), th_clamp_channel(fg.b))));
+    };
+    if has_bg && th_color_is_transparent(bg) == false {
+        if params.len > 0 { params = th_cat(params, th_s(";")); };
+        params = th_cat(params, str_from_string(format(
+            "48;2;{};{};{}", th_clamp_channel(bg.r),
+            th_clamp_channel(bg.g), th_clamp_channel(bg.b))));
+    };
+    if params.len == 0 { return text; };
+    let out: Str = th_esc_str(th_cat(th_s("["), th_cat(params, th_s("m"))));
+    out = th_cat(out, text);
+    out = th_cat(out, th_theme_reset());
+    return out;
+}
+
+// oklch hue/chroma (theme package conversion). atan2 has no
+// sa_math extern; th_atan uses reciprocal + half-angle
+// reduction + Taylor, accurate far below the palette's
+// nearest-hue decision margins.
+fn th_atan_small(x: f64) -> f64 {
+    // |x| <= ~0.21 after two half-angle reductions
+    let x2: f64 = x * x;
+    let term: f64 = x;
+    let sum: f64 = x;
+    let n: i64 = 1;
+    while n <= 6 {
+        term = term * x2;
+        let d: f64 = (2 * n + 1) as f64;
+        if n % 2 == 1 { sum = sum - term / d; }
+        else { sum = sum + term / d; };
+        n = n + 1;
+    }
+    return sum;
+}
+
+fn th_atan(x: f64) -> f64 {
+    if x == 0.0 { return 0.0; };
+    if x < 0.0 { return 0.0 - th_atan(0.0 - x); };
+    if x > 1.0 {
+        return 1.5707963267948966 - th_atan(1.0 / x);
+    };
+    let y: f64 = x / (1.0 + sa_math_sqrt(1.0 + x * x));
+    y = y / (1.0 + sa_math_sqrt(1.0 + y * y));
+    return 4.0 * th_atan_small(y);
+}
+
+fn th_atan2(y: f64, x: f64) -> f64 {
+    if x > 0.0 { return th_atan(y / x); };
+    if x < 0.0 {
+        if y >= 0.0 { return th_atan(y / x) + 3.141592653589793; };
+        return th_atan(y / x) - 3.141592653589793;
+    };
+    if y > 0.0 { return 1.5707963267948966; };
+    if y < 0.0 { return 0.0 - 1.5707963267948966; };
+    return 0.0;
+}
+
+fn th_oklch_lin(v: i64) -> f64 {
+    let f: f64 = v as f64 / 255.0;
+    if f <= 0.04045 { return f / 12.92; };
+    return sa_math_pow((f + 0.055) / 1.055, 2.4);
+}
+
+fn th_cbrt(x: f64) -> f64 {
+    if x >= 0.0 { return sa_math_pow(x, 1.0 / 3.0); };
+    return 0.0 - sa_math_pow(0.0 - x, 1.0 / 3.0);
+}
+
+// Returns hue degrees 0..360; chroma via th_oklch_chroma.
+fn th_oklch_ab(c: ThColor, want_b: bool) -> f64 {
+    let r: f64 = th_oklch_lin(c.r);
+    let g: f64 = th_oklch_lin(c.g);
+    let b: f64 = th_oklch_lin(c.b);
+    let l: f64 = 0.4122214708 * r + 0.5363325363 * g
+        + 0.0514459929 * b;
+    let m: f64 = 0.2119034982 * r + 0.6806995451 * g
+        + 0.1073969566 * b;
+    let s: f64 = 0.0883024619 * r + 0.2817188376 * g
+        + 0.6299787005 * b;
+    let lc: f64 = th_cbrt(l);
+    let mc: f64 = th_cbrt(m);
+    let sc: f64 = th_cbrt(s);
+    if want_b {
+        return 0.0259040371 * lc + 0.7827717662 * mc
+            - 0.8086757660 * sc;
+    };
+    return 1.9779984951 * lc - 2.4285922050 * mc
+        + 0.4505937099 * sc;
+}
+
+fn th_oklch_hue(c: ThColor) -> f64 {
+    let a: f64 = th_oklch_ab(c, false);
+    let b: f64 = th_oklch_ab(c, true);
+    let hue: f64 = th_atan2(b, a) * 180.0 / 3.141592653589793;
+    if hue < 0.0 { return hue + 360.0; };
+    return hue;
+}
+
+fn th_oklch_chroma(c: ThColor) -> f64 {
+    let a: f64 = th_oklch_ab(c, false);
+    let b: f64 = th_oklch_ab(c, true);
+    return sa_math_sqrt(a * a + b * b);
+}
+
+// terminal_hue: nearest scale-400 hue within 30 degrees
+// (chroma >= 0.03, opaque), else accent 400. Scale order
+// includes aliases: gray blue orange purple red green
+// accent interactive neutral.
+fn th_terminal_hue(mode: i64, target: f64) -> ThColor {
+    let best: ThColor = th_color_transparent();
+    let best_dist: f64 = 0.0 - 1.0;
+    let scale: i64 = 0;
+    while scale < 9 {
+        let color: ThColor = th_hue_get(mode, scale, 400);
+        if color.a != 0 && th_oklch_chroma(color) >= 0.03 {
+            let hue: f64 = th_oklch_hue(color);
+            let d: f64 = hue - target;
+            if d < 0.0 { d = 0.0 - d; };
+            if 360.0 - d < d { d = 360.0 - d; };
+            if best_dist < 0.0 || d < best_dist {
+                best = color;
+                best_dist = d;
+            };
+        };
+        scale = scale + 1;
+    }
+    if best_dist >= 0.0 && best_dist <= 30.0 { return best; };
+    return th_hue_get(mode, 6, 400);
+}
+
+// terminal_palette as "hex,hex,...|fg|bg" (ansi16 order:
+// black, error, success, warning, blue, magenta, info,
+// white, text_muted, bright x6 via decrease 1, bright_white;
+// fg text_base, bg background_raised_base).
+fn th_palette_join(colors: Vec<ThColor>, count: u64) -> Str {
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < count {
+        if i > 0 { out = th_cat(out, th_s(",")); };
+        out = th_cat(out, th_color_to_hex(colors[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn th_push_color(v: &Vec<ThColor>, c: ThColor) { v.push(c); }
+
+fn th_terminal_palette(mode: i64) -> Str {
+    let dark: bool = mode == 1;
+    let black: ThColor = th_hue_get(mode, 8, 200);
+    let white: ThColor = th_hue_get(mode, 8, 800);
+    let bright_white: ThColor = th_hue_get(mode, 8, 900);
+    if dark {
+        black = th_hue_get(mode, 8, 800);
+        white = th_hue_get(mode, 8, 200);
+        bright_white = th_hue_get(mode, 8, 100);
+    };
+    let blue: ThColor = th_terminal_hue(mode,
+        th_oklch_hue(th_color_rgb(0, 0, 255)));
+    let magenta: ThColor = th_terminal_hue(mode,
+        th_oklch_hue(th_color_rgb(255, 0, 255)));
+    let normal: Vec<ThColor> = Vec::new();
+    th_push_color(&normal, th_theme_token(mode, 10));
+    th_push_color(&normal, th_theme_token(mode, 12));
+    th_push_color(&normal, th_theme_token(mode, 11));
+    th_push_color(&normal, blue);
+    th_push_color(&normal, magenta);
+    th_push_color(&normal, th_theme_token(mode, 13));
+    th_push_color(&normal, white);
+    let all: Vec<ThColor> = Vec::new();
+    th_push_color(&all, black);
+    let i: u64 = 0;
+    while i < 7 {
+        th_push_color(&all, normal[i]);
+        i = i + 1;
+    }
+    th_push_color(&all, th_theme_token(mode, 1));
+    let j: u64 = 0;
+    while j < 6 {
+        th_push_color(&all,
+            th_theme_decrease(mode, normal[j], 1));
+        j = j + 1;
+    }
+    th_push_color(&all, bright_white);
+    let out: Str = th_palette_join(all, 16);
+    out = th_cat(out, th_cat(th_s("|"),
+        th_color_to_hex(th_theme_token(mode, 0))));
+    out = th_cat(out, th_cat(th_s("|"),
+        th_color_to_hex(th_theme_token(mode, 3))));
+    return out;
+}
+
+// OSC 4 ansi0-15, OSC 10 fg, OSC 11 bg, ST-terminated.
+fn th_terminal_palette_osc(mode: i64) -> Str {
+    // Rebuild ansi16 from the joined palette hexes.
+    let pal: Str = th_terminal_palette(mode);
+    let out: Str = th_s("");
+    let idx: i64 = 0;
+    let start: i64 = 0;
+    let i: i64 = 0;
+    let len: i64 = pal.len as i64;
+    while i <= len && idx < 16 {
+        let at_end: bool = i == len;
+        let sep: bool = false;
+        if at_end == false {
+            let b: i64 = str_byte(pal, i as u64);
+            if b == 44 || b == 124 { sep = true; };
+        };
+        if at_end || sep {
+            let hex: Str = str_sub(pal, start as u64,
+                                   (i - start) as u64);
+            out = th_cat(out, th_esc_str(th_cat(th_s("]4;"),
+                th_cat(str_from_string(format("{}", idx)),
+                    th_cat(th_s(";"), hex)))));
+            out = th_cat(out, th_esc("\\"));
+            idx = idx + 1;
+            start = i + 1;
+            if idx == 16 {
+                // fg|bg follow the 16th hex
+                let rest: Str = str_sub(pal, start as u64,
+                    (len - start) as u64);
+                let bar: i64 = 0;
+                while bar < rest.len as i64
+                        && str_byte(rest, bar as u64) != 124 {
+                    bar = bar + 1;
+                }
+                let fg: Str = str_sub(rest, 0, bar as u64);
+                let bg: Str = str_sub(rest, (bar + 1) as u64,
+                    rest.len - (bar + 1) as u64);
+                out = th_cat(out, th_esc_str(th_cat(th_s("]10;"), fg)));
+                out = th_cat(out, th_esc("\\"));
+                out = th_cat(out, th_esc_str(th_cat(th_s("]11;"), bg)));
+                out = th_cat(out, th_esc("\\"));
+            };
+        };
+        i = i + 1;
+    }
+    return out;
 }

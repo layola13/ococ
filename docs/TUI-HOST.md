@@ -307,3 +307,23 @@ still carries text+cursor only, chip snapshots stay with the
 entry assembly. pty_smoke gained --script dialog (ctrl+p,
 filter, down/up, backspace, esc) for orig capture/compare.
 Stdin read/select still a missing extern.
+
+Theme assembly landed meanwhile (pure, lib/tui_theme.ml):
+mode light/dark, RGBA color, hex parse (#rgb/#rgba/#rrggbb/
+#rrggbbaa/transparent; invalid reported via th_hex_ok, yields
+transparent -- the original raises) and format, tint (NaN
+alpha -> 0, clamped, half-away rounding), stateful fallback
+to base, light/dark hue scales verbatim (accent/interactive
+= blue, neutral = gray), shift/increase/decrease along the
+first matching scale clamped, palette/render tokens resolved
+as opencode() resolves them (text/muted/raised/border/
+scrollbar/primary/on-primary/feedback), truecolor fg/bg and
+one-combined-SGR style, oklch hue/chroma (atan2 via
+reciprocal + half-angle + Taylor; no sa_math atan2 extern),
+terminal 16-color palette (nearest scale-400 hue within 30
+degrees, chroma >= 0.03, else accent 400; bright via
+decrease 1) and OSC 4/10/11 emission. The full token record
+(diff/syntax/markdown/stateful fields) stays with the
+entry/theme assembly. pty_smoke gained --script theme
+(ctrl+p, "theme", enter, down, enter) for orig
+capture/compare. Stdin read/select still a missing extern.
