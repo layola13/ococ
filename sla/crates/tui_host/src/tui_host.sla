@@ -7244,3 +7244,241 @@ fn th_input_read(inp: &ThInput, timeout_ms: i32, cap: i64) -> i64 {
     inp.data = str_from_vec(bytes);
     return 1;
 }
+
+// ---------- main loop assembly (lib/tui_live.ml run) ----------
+// run() has exactly two shapes. Line mode (not isatty stdin):
+// input_line loop; EOF exits 0; trimmed "/clear"|"/new" swaps a
+// fresh session (command itself never sent), trimmed empty is
+// skipped, anything else add_user + drive synchronously, then
+// read again. Raw mode: create_term, draw BEFORE waiting for
+// each event (loop head), step_term_event, then Exit stops,
+// Continue/Interrupt/Permission_reply loop, Command loops only
+// when on_command accepts (reject stops), Submit drives with
+// on_render=draw and poll_interrupt stepping one pending event
+// (interrupt iff that step's action is Interrupt), then loops.
+// Exception: cleanup (release_term) then reraise -- cleanup
+// runs exactly once on every raw exit path, and once more is
+// never emitted after done. This controller returns action
+// masks for the entry point, which owns state/drive/draw:
+// 1 read-line, 2 raw-enter (ThSession enter mask via th_fx_exec),
+// 4 draw, 8 wait-event, 16 drive, 32 cleanup (ThSession exit
+// mask via th_fx_exec), 64 exit, 128 fresh-session,
+// 256 poll-interrupt arm (during drive).
+// Phases: 0 start, 1 line, 2 raw, 3 driving, 4 done.
+// Step actions: 0 Continue, 1 Exit, 2 Interrupt,
+// 3 Permission_reply, 4 Command (arg=1 on_command accepts),
+// 5 Submit.
+fn th_trim_ws(s: Str) -> Str {
+    // String.trim: space, tab, newline, CR, formfeed.
+    let lo: u64 = 0;
+    let hi: u64 = s.len;
+    while lo < hi {
+        let b: i64 = str_byte(s, lo);
+        if b == 32 || b == 9 || b == 10 || b == 13 || b == 12 { lo = lo + 1; } else { break; };
+    }
+    while hi > lo {
+        let b2: i64 = str_byte(s, hi - 1);
+        if b2 == 32 || b2 == 9 || b2 == 10 || b2 == 13 || b2 == 12 { hi = hi - 1; } else { break; };
+    }
+    return str_sub(s, lo, hi - lo);
+}
+
+// Line classification: 0 empty (skip), 1 /clear|/new (fresh
+// session), 2 submit text.
+fn th_line_class(line: Str) -> i64 {
+    let t: Str = th_trim_ws(line);
+    if t.len == 0 { return 0; };
+    if th_eq(t, th_s("/clear")) || th_eq(t, th_s("/new")) { return 1; };
+    return 2;
+}
+
+struct ThLoop {
+    phase: i64,
+    draws: i64,
+    events: i64,
+    submits: i64,
+    commands: i64,
+    interrupts: i64,
+    cleanups: i64,
+    exit_code: i64,
+}
+
+fn th_loop_new() -> ThLoop {
+    return ThLoop {
+        phase: 0, draws: 0, events: 0, submits: 0, commands: 0,
+        interrupts: 0, cleanups: 0, exit_code: 0 - 1,
+    };
+}
+
+// Start: line mode reads first; raw mode enters then draws at
+// the loop head before the first wait.
+fn th_loop_start(l: &ThLoop, face: ThHostFace) -> i64 {
+    if l.phase != 0 { return 0; };
+    if th_line_mode(face) {
+        l.phase = 1;
+        return 1;
+    };
+    l.phase = 2;
+    l.draws = l.draws + 1;
+    return 2 + 4 + 8;
+}
+
+// Line event: arg = th_line_class, or -1 for EOF (exit 0, no
+// cleanup: no term was created). Submit drives synchronously
+// then reads again; clear/new swaps session then reads.
+fn th_loop_line(l: &ThLoop, arg: i64) -> i64 {
+    if l.phase != 1 { return 0; };
+    if arg < 0 {
+        l.phase = 4;
+        l.exit_code = 0;
+        return 64;
+    };
+    l.events = l.events + 1;
+    if arg == 1 { return 128 + 1; };
+    if arg == 2 {
+        l.submits = l.submits + 1;
+        return 16 + 1;
+    };
+    return 1;
+}
+
+fn th_loop_finish(l: &ThLoop, code: i64) -> i64 {
+    l.phase = 4;
+    l.exit_code = code;
+    if l.cleanups == 0 {
+        l.cleanups = l.cleanups + 1;
+        return 32 + 64;
+    };
+    return 64;
+}
+
+// Raw step action (see header). Every loop-back redraws at the
+// loop head before waiting again.
+fn th_loop_action(l: &ThLoop, action: i64, arg: i64) -> i64 {
+    if l.phase != 2 { return 0; };
+    l.events = l.events + 1;
+    if action == 1 { return th_loop_finish(l, 0); };
+    if action == 4 {
+        l.commands = l.commands + 1;
+        if arg != 1 { return th_loop_finish(l, 0); };
+    };
+    if action == 2 { l.interrupts = l.interrupts + 1; };
+    if action == 5 {
+        l.submits = l.submits + 1;
+        l.phase = 3;
+        return 16 + 256;
+    };
+    l.draws = l.draws + 1;
+    return 4 + 8;
+}
+
+// During drive, poll_interrupt: no pending event -> false;
+// a pending event is stepped and interrupt iff its action is
+// Interrupt (2). The stepped event is consumed either way.
+fn th_loop_poll(l: &ThLoop, pending: bool, action: i64) -> bool {
+    if l.phase != 3 { return false; };
+    if pending == false { return false; };
+    l.events = l.events + 1;
+    if action == 2 {
+        l.interrupts = l.interrupts + 1;
+        return true;
+    };
+    return false;
+}
+
+// Drive settled (any outcome): back to raw loop head draw+wait.
+fn th_loop_drive_done(l: &ThLoop) -> i64 {
+    if l.phase != 3 { return 0; };
+    l.phase = 2;
+    l.draws = l.draws + 1;
+    return 4 + 8;
+}
+
+// Signal during raw/driving: SIGWINCH redraws (resize take is
+// the caller's coalescer); INT/TERM/HUP cleanup+exit mapped;
+// other signals ignored. Line mode: no term, no cleanup.
+fn th_loop_signal(l: &ThLoop, sig: i64) -> i64 {
+    if l.phase == 4 || l.phase == 0 { return 0; };
+    if sig == 28 {
+        if l.phase == 2 { l.draws = l.draws + 1; return 4 + 8; };
+        return 4;
+    };
+    if sig == 2 || sig == 15 || sig == 1 {
+        if l.phase == 1 {
+            l.phase = 4;
+            l.exit_code = th_signal_exit(sig);
+            return 64;
+        };
+        return th_loop_finish(l, th_signal_exit(sig));
+    };
+    return 0;
+}
+
+// Exception in raw/driving: cleanup once, exit 1 (guard maps
+// the reraise); in line mode nothing to clean, exit 1.
+fn th_loop_error(l: &ThLoop) -> i64 {
+    if l.phase == 4 || l.phase == 0 { return 0; };
+    if l.phase == 1 {
+        l.phase = 4;
+        l.exit_code = 1;
+        return 64;
+    };
+    return th_loop_finish(l, 1);
+}
+
+// Raw stdin EOF (read class 0 with eof): cleanup + exit 0,
+// same as Exit action; never double-cleanup.
+fn th_loop_eof(l: &ThLoop) -> i64 {
+    if l.phase != 2 && l.phase != 3 { return 0; };
+    return th_loop_finish(l, 0);
+}
+
+fn th_loop_probe(l: ThLoop) -> Str {
+    let out: Str = th_s("");
+    out = th_cat(out, str_from_string(format("{}", l.phase)));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, str_from_string(format("{}", l.draws)));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, str_from_string(format("{}", l.events)));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, str_from_string(format("{}", l.submits)));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, str_from_string(format("{}", l.commands)));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, str_from_string(format("{}", l.interrupts)));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, str_from_string(format("{}", l.cleanups)));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, str_from_string(format("{}", l.exit_code)));
+    return out;
+}
+
+// Effectful wait composition for one raw loop iteration:
+// drain one pending signal first (28 -> live winsize poll into
+// the resize coalescer, return 10+take; exit signals return
+// 20+sig for th_loop_signal), else epoll stdin read feeding
+// the incremental decoder (1 data queued, 0 timeout -- caller
+// polls winsize as missed-SIGWINCH net and ticks, 2 EINTR --
+// caller retries, draining signals, 3 error, 4 eof).
+// Entry point then drains decoder events through dispatch ->
+// th_loop_action, rendering via frame diff + th_write_all.
+fn th_loop_wait(fx: &ThFx, inp: &ThInput, dec: &ThDecoder,
+                resize: &ThResize, timeout_ms: i32) -> i64 {
+    let sig: i64 = th_fx_next_signal(fx);
+    if sig == 28 {
+        let cols: i64 = 0;
+        let rows: i64 = 0;
+        if th_winsize_live(&cols, &rows) {
+            th_resize_notify(resize, cols, rows);
+        };
+        return 10 + th_resize_take(resize);
+    };
+    if sig != 0 { return 20 + sig; };
+    let rc: i64 = th_input_read(inp, timeout_ms, 8192);
+    if rc == 1 {
+        th_decoder_feed(dec, inp.data);
+        return 1;
+    };
+    if rc == 0 && inp.eof { return 4; };
+    return rc;
+}

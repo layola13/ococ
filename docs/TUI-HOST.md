@@ -395,3 +395,28 @@ Panel/dialog rendering, experiments/media/toast screens and
 QR stay with entry assembly. pty_smoke gained --script
 visual (long line, shift-up/down, ctrl+a/e) for orig
 capture/compare. Stdin read/select landed via epoll effect layer (see above).
+
+Main loop assembly landed meanwhile (lib/tui_live.ml run):
+ThLoop controller for both run shapes -- line mode
+(input_line loop, EOF exit 0 no cleanup, trimmed
+/clear|/new fresh-session swap never sent, empty skipped,
+else synchronous drive then read again) and raw mode
+(create_term, draw at loop head before each wait,
+step_term_event actions: Exit stops, Continue/Interrupt/
+Permission_reply loop with redraw, Command loops only when
+on_command accepts, Submit drives with poll_interrupt
+stepping one pending event, interrupt iff Interrupt).
+Cleanup (release_term) exactly once on Exit/Command-reject/
+signal (130/143)/exception (cleanup then reraise, exit 1)/
+raw EOF; SIGWINCH redraws via the resize coalescer.
+th_loop_wait composes the effectful iteration: drain one
+pending signal first (28 -> live winsize poll into coalescer,
+exit signals -> th_loop_signal), else epoll stdin read
+(8192) feeding the incremental decoder; timeout lets the
+caller winsize-poll (missed-SIGWINCH net) and tick, EINTR
+retries after signal drain. Entry point owns state/drive/
+draw and drains decoder events through dispatch ->
+th_loop_action, rendering frame diff via th_write_all.
+pty_smoke gained --script loop (submit, /clear, ctrl+p,
+esc, ctrl+c) for orig capture/compare; real orig-vs-assembled
+still waits on entry state/drive wiring + transport_of_provider.
