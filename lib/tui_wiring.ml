@@ -56,6 +56,7 @@ let update_apply_hook :
 
 type data = {
   models : Tui_dialog.model_entry list;
+  model_pref_lists : (string * string) list * (string * string) list;
   provider_integrations : (string * string) list;
   agents : (string * string option) list;
   primary_agents : string list;
@@ -94,6 +95,7 @@ type data = {
 let empty_data =
   {
     models = [];
+    model_pref_lists = ([], []);
     provider_integrations = [];
     agents = [];
     primary_agents = [];
@@ -280,6 +282,18 @@ let provider_integrations_of (catalog : Models_catalog.catalog) =
         Option.value snapshot.provider.integration_id
           ~default:snapshot.provider.id ))
     catalog
+
+(* The decoded model.json lists themselves, duplicates included:
+   dialogs/model.rs Favorites/Recent sections map them directly *)
+let model_pref_lists () =
+  let preference = Model_preference.load () in
+  let identities models =
+    List.map
+      (fun (model : Model_preference.model) ->
+        (model.provider_id, model.model_id))
+      models
+  in
+  (identities preference.favorite, identities preference.recent)
 
 let models_of_catalog ?workspace_name (catalog : Models_catalog.catalog) =
   let preference = Model_preference.load () in
@@ -1361,6 +1375,7 @@ let data_of ?commands ?(plugin_commands = []) ?(server_commands = [])
   in
   {
     models;
+    model_pref_lists = model_pref_lists ();
     provider_integrations = provider_integrations_of catalog;
     agents = agent_list;
     primary_agents = primary_agents_of_registry agents;
@@ -1865,6 +1880,9 @@ let refresh_data state data =
   let state =
     state
     |> fun s -> Tui_app.set_models s data.models
+    |> fun s ->
+    Tui_app.set_model_pref_lists s (fst data.model_pref_lists)
+      (snd data.model_pref_lists)
     |> fun s ->
     Tui_app.set_provider_integrations s data.provider_integrations
     |> fun s -> Tui_app.set_agents s data.agents

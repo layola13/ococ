@@ -1609,7 +1609,7 @@ let model_dialog ?theme ?color_enabled ?current ?current_identity
     ?(connected = true)
     ?integration_id ?integration_name ?(discovering = false)
     ?(provider_key = Some "ctrl+a") ?(favorite_key = Some "ctrl+f")
-    ?favorites_at_open ?recent_at_open models =
+    ?favorites_at_open ?recent_at_open ?recents_current models =
   (* dialogs/model.rs build: favorites_at_open is kept across
      rebuilds of one open dialog (cx.keep); dialogs/free_models.rs
      captures favorites and recents at open. A fresh open (no
@@ -1818,13 +1818,33 @@ let model_dialog ?theme ?color_enabled ?current ?current_identity
     let recents =
       if not show_sections then []
       else
-        models
-        |> List.filter (fun model ->
-               (not (favorite_at_open model)) && model.recent_rank <> None)
-      |> List.sort (fun a b ->
-             compare
-               (Option.value a.recent_rank ~default:max_int)
-               (Option.value b.recent_rank ~default:max_int))
+        match recents_current with
+        | Some identities ->
+            (* dialogs/model.rs Catalog::of: the Recent section
+               maps the preference list itself (local.recent(),
+               read fresh on every catalog rebuild), filtered by
+               the favorites-at-open set -- decode keeps duplicate
+               entries, so a model listed twice in model.json
+               gets two Recent rows, as a duplicated favorite
+               gets two Favorites rows above. The ranks on the
+               entries cannot carry that, so the caller passes
+               the list; without one the ranks stand in. *)
+            identities
+            |> List.filter (fun identity ->
+                   not (List.mem identity favorites_at_open))
+            |> List.filter_map (fun identity ->
+                   List.find_opt
+                     (fun model -> identity_of model = identity)
+                     models)
+        | None ->
+            models
+            |> List.filter (fun model ->
+                   (not (favorite_at_open model))
+                   && model.recent_rank <> None)
+            |> List.sort (fun a b ->
+                   compare
+                     (Option.value a.recent_rank ~default:max_int)
+                     (Option.value b.recent_rank ~default:max_int))
     in
     let catalog =
       models
