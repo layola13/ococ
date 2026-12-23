@@ -258,6 +258,15 @@ type state = {
       (* dialogs/model.rs empty view while discovering: a spinner
          glyph and gap before the empty text (motion/spinner.rs),
          never on the no-match text *)
+  connect_active_accounts : string list;
+      (* dialogs/integration build_manage built.1: the
+         active_accounts list (first credential id per member,
+         duplicates kept) as it stood when the manage-accounts
+         dialog was built. A catalog change refreshes in place
+         while it stands and reopens when it changes; the rows'
+         current markers cannot stand in for it, since a
+         duplicate row carrying an active id is marked too.
+         Empty on other dialogs. *)
   theme : Tui_theme.t;
   color_enabled : bool;
 }
@@ -306,7 +315,7 @@ let create ?(flat = false) ?(filter_threshold = 0.0) ?current
     ?(fit = false) ?(clipped_description_detail = false)
     ?(new_designs = true) ?(model_expanded = []) ?(free_models = false)
     ?model_favorites_at_open ?model_recent_at_open
-    ?(empty_spinner = false)
+    ?(empty_spinner = false) ?(connect_active_accounts = [])
     ?(theme = Tui_theme.default)
     ?(color_enabled = true) ~kind ~title ~title_placeholder options =
   let selected =
@@ -379,6 +388,7 @@ let create ?(flat = false) ?(filter_threshold = 0.0) ?current
     model_favorites_at_open;
     model_recent_at_open;
     empty_spinner;
+    connect_active_accounts;
     theme;
     color_enabled;
   }
