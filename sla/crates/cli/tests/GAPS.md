@@ -271,6 +271,7 @@
   AB7-S159 segment covered upgrade v-prefix/short-method target.
   AB7-S160 segment ported upgrade leading-zero version rejection.
   AB7-S161 segment ported upgrade prerelease/empty target rejection.
+  AB7-S162 segment ported upgrade buildmeta/trim target.
   Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.

@@ -6904,6 +6904,8 @@ fn cl_cmd_upgrade(st: &ClState, args: &Vec<Str>) -> ClFlow {
         cl_print(st, cl_cat3(cl_s("│\n▲  OpenCode upgrade skipped: "), norm, cl_s(" is already installed\n│\n└  Done\n\n")));
         return cl_flow_ok(0);
     };
+    let plus: Vec<Str> = cl_split_char(norm, 43);
+    if plus.len() as i64 > 1 && cl_len(plus[1]) == 0 { return cl_auth_fail(st, cl_cat(cl_s("Invalid version: "), target)); };
     let dash: Vec<Str> = cl_split_char(norm, 45);
     let core: Str = dash[0];
     let parts: Vec<Str> = cl_split_char(core, 46);

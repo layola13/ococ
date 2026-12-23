@@ -938,6 +938,8 @@ let setups : (string * setup) list = [
   ("ab7-upgrade-leadingzero", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-upgrade-prerelease", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-upgrade-emptytarget", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-upgrade-buildmeta", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-upgrade-trimtarget", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4625,5 +4627,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-upgrade-emptytarget", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["upgrade"; "--method"; "yarn"; ""]))
+  );
+  ("ab7-upgrade-buildmeta", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["upgrade"; "--method"; "vp"; "2.5.1+"]))
+  );
+  ("ab7-upgrade-trimtarget", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["upgrade"; "--method"; "bun"; " 2.5.1 "]))
   );
 ]
