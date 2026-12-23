@@ -1319,3 +1319,57 @@ evmp + loccmd + fmtfs + oauthpkg segments (TH_SEGMENT) and
 concatenates in oracle order. Pty --script oauthpkg preset
 added. Mini Kit untouched; AJ2 not executed; nothing added
 to 25027.
+
+Live overlay + config watch + session execution + codemode
+fetch + deps assembly landed (TUI52): lib/live_overlay.ml,
+lib/config_watch.ml, lib/session_execution.ml,
+lib/codemode_fetch.ml and lib/deps.ml deterministic
+semantics. Live_overlay is the Live_text set/append/clear/
+overlay state table (last text part replaced, user/other-id
+unchanged) and Live_tool_metadata set/clear (per-call and
+whole-message, last call removal drops the message), merge
+(later keys win, first-seen order) and overlay (running
+tools only); Message is spec-encoded (assistant parts
+text/reasoning/tool with metadata kind-tagged values).
+Config_watch is ignored_directories, ignore_globs,
+contains, plan (directory targets with ignore globs,
+parent-entry targets with sorted names, uncovered-file and
+identical-target dedup rules) and inputs (roots plus
+opencode.json/.jsonc names, direct/claude/agents/explicit,
+references plus real_path, case-insensitive normalized
+keys); Config_discovery sources are spec-encoded and
+normalize cwd is injected as /cwd. Session_execution is
+the drain/interrupted/hooks state machine (begin/finish,
+interrupt, claim Owned/Adopted/Reentry/Busy, owner, active,
+deleted/settle hooks with per-hook failure isolation);
+mutex/condition/thread are injected as lock/unlock/
+broadcast/wait counters plus a wait-step queue (finish
+actions, empty queue renders blocked instead of hanging),
+and active is rendered sorted (Hashtbl order is not
+deterministic). Codemode_fetch is the timeout/redirect
+constants, is_record, idempotent (GET/HEAD only, non-string
+method never a read), display (JS String() shapes),
+strip_fragment, scheme_of, has_credentials,
+validate_initial/validate_redirect, is_redirect_status,
+redirected_method, origin_of, encode_uri_component,
+contains_sub and opencode_headers (lowercase, later wins,
+directory injection unless present or carried in path);
+Json values are spec-encoded. Deps is the required/
+optional tables, env_override, find_tool/present/missing
+(which injected: PATH plus bin search over an executable
+set, ffmpeg override authoritative, rg override fallthrough
+plus downloaded-rg entries injected), detect_manager,
+package_name, install_hint/install_argv (sudo rules),
+check, first_run_message/first_run (marker injected),
+missing_all/missing_list_message, yes_answer and gate
+(interactive/answer/run-command injected, writes and marker
+rendered); run_install spawn is not modeled beyond the
+empty-argv case. Validation is native per user order
+(relay 85384): oracle double-run + dump-sa + build-asm
+(SA_NO_INLINE=1) + as/ld run 0 diff; run-file/JS full
+compare disabled. The whole-harness native run exhausts
+the static 256 MiB heap arena, so the runner executes
+base + pxcache + fuzzydbg + evmp + loccmd + fmtfs +
+oauthpkg + livecfg segments (TH_SEGMENT) and concatenates
+in oracle order. Pty --script livecfg preset added. Mini
+Kit untouched; AJ2 not executed; nothing added to 25027.

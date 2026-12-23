@@ -27212,3 +27212,2355 @@ let () =
   line "wire.entry.execute" (op_wire_render 10);
   line "wire.desc_lens" (String.concat "," (List.map (fun (_, d, _) -> string_of_int (String.length d)) Tool_wire51.overrides));
   line "wire.schema_lens" (String.concat "," (List.map (fun (_, _, s) -> string_of_int (String.length (Json51.to_string (op_wire_json s)))) Tool_wire51.overrides));
+;;
+
+(* TUI52 livecfg segment: real modules with stubs. *)
+module Message52 = struct
+  type json = Null | Bool of bool | Int of int | Float of float
+    | String of string | Array of json list
+    | Object of (string * json) list
+  type tool_state =
+    | Streaming of { input : string }
+    | Running of { input : (string * json) list;
+        metadata : (string * json) list; data : json option }
+    | Completed of { input : (string * json) list;
+        metadata : (string * json) list option }
+    | Error of { input : (string * json) list;
+        metadata : (string * json) list option }
+  type assistant_content =
+    | Text of { text : string }
+    | Reasoning of { text : string }
+    | Tool of { id : string; state : tool_state }
+  type base = { id : string }
+  type t =
+    | User of { base : base; text : string }
+    | Assistant of { base : base; content : assistant_content list }
+end
+module Live_overlay52 = struct
+(* Live overlays for locally running assistant messages
+   (core/src/session/runner/live-text.ts and live-tool-metadata.ts,
+   read as plain text). Deltas/progress are only published as
+   ephemeral events, so message reads overlay them onto the running
+   parts; this keeps clients that load a session mid-stream from
+   seeing an empty part or empty metadata. *)
+
+module Live_text = struct
+  let live : (string, string) Hashtbl.t = Hashtbl.create 16
+
+  let set message_id text = Hashtbl.replace live message_id text
+
+  let append message_id delta =
+    match Hashtbl.find_opt live message_id with
+    | None -> ()
+    | Some text -> Hashtbl.replace live message_id (text ^ delta)
+
+  let clear message_id = Hashtbl.remove live message_id
+
+  let overlay message =
+    match message with
+    | Message52.Assistant m -> (
+        match Hashtbl.find_opt live m.base.id with
+        | None -> message
+        | Some text ->
+            let index =
+              let rec find position = function
+                | [] -> -1
+                | Message52.Text _ :: rest ->
+                    let later = find (position + 1) rest in
+                    if later = -1 then position else later
+                | _ :: rest -> find (position + 1) rest
+              in
+              find 0 m.content
+            in
+            if index = -1 then message
+            else
+              Message52.Assistant
+                {
+                  m with
+                  content =
+                    List.mapi
+                      (fun position part ->
+                        if position = index then
+                          match part with
+                          | Message52.Text t -> Message52.Text { t with text }
+                          | other -> other
+                        else part)
+                      m.content;
+                })
+    | _ -> message
+end
+
+module Live_tool_metadata = struct
+  let live :
+      (string, (string, (string * Message52.json) list) Hashtbl.t) Hashtbl.t =
+    Hashtbl.create 16
+
+  let set message_id call_id metadata =
+    let calls =
+      match Hashtbl.find_opt live message_id with
+      | Some calls -> calls
+      | None ->
+          let calls = Hashtbl.create 4 in
+          Hashtbl.replace live message_id calls;
+          calls
+    in
+    Hashtbl.replace calls call_id metadata
+
+  let clear ?call_id message_id =
+    match call_id with
+    | None -> Hashtbl.remove live message_id
+    | Some call_id -> (
+        match Hashtbl.find_opt live message_id with
+        | None -> ()
+        | Some calls ->
+            Hashtbl.remove calls call_id;
+            if Hashtbl.length calls = 0 then Hashtbl.remove live message_id)
+
+  (* { ...state.metadata, ...metadata }: later keys win, first-seen
+     key order kept, matching JS object spread. *)
+  let merge base overlay =
+    let merged =
+      List.map
+        (fun (key, value) ->
+          (key, Option.value (List.assoc_opt key overlay) ~default:value))
+        base
+    in
+    merged
+    @ List.filter (fun (key, _) -> not (List.mem_assoc key base)) overlay
+
+  let overlay message =
+    match message with
+    | Message52.Assistant m -> (
+        match Hashtbl.find_opt live m.base.id with
+        | None -> message
+        | Some calls ->
+            Message52.Assistant
+              {
+                m with
+                content =
+                  List.map
+                    (fun part ->
+                      match part with
+                      | Message52.Tool t -> (
+                          match t.state with
+                          | Message52.Running state -> (
+                              match Hashtbl.find_opt calls t.id with
+                              | None -> part
+                              | Some metadata ->
+                                  Message52.Tool
+                                    {
+                                      t with
+                                      state =
+                                        Message52.Running
+                                          {
+                                            state with
+                                            metadata =
+                                              merge state.metadata metadata;
+                                          };
+                                    })
+                          | _ -> part)
+                      | other -> other)
+                    m.content;
+              })
+    | _ -> message
+end
+
+end
+module Config_discovery52 = struct
+  let names = [ "opencode.json"; "opencode.jsonc" ]
+  type sources = {
+    system : (string * bool) option;
+    global : string option;
+    explicit : string option;
+    direct : string list;
+    project : (string * bool) list;
+    claude : string list;
+    agents : string list;
+  }
+  let join dir name =
+    if dir = "" then name
+    else if dir.[String.length dir - 1] = '/' then dir ^ name
+    else dir ^ "/" ^ name
+  let normalize path =
+    let absolute =
+      if String.length path > 0 && path.[0] = '/' then path
+      else join "/cwd" path
+    in
+    let parts = String.split_on_char '/' absolute in
+    let rec go acc = function
+      | [] -> List.rev acc
+      | "" :: rest | "." :: rest -> go acc rest
+      | ".." :: rest -> (
+          match acc with _ :: tail -> go tail rest | [] -> go [] rest)
+      | part :: rest -> go (part :: acc) rest
+    in
+    "/" ^ String.concat "/" (go [] parts)
+end
+module Config_watch52 = struct
+(* Config watch plan (core/src/config/watch.ts, read as plain text):
+   which directories to watch recursively and which parent entries
+   to watch so missing config candidates appearing/disappearing is
+   observable. The watcher itself stays with the caller. *)
+
+type target =
+  | Directory of { path : string; ignore : string list }
+  | Entries of { path : string; names : string list }
+
+(* FSUtil.ignoredDirectories / ignoreGlobs (util/fs-util.ts). *)
+let ignored_directories =
+  [ "node_modules"; ".git"; ".venv"; "venv"; "__pycache__" ]
+
+let ignore_globs =
+  ignored_directories
+  @ [ "**/{" ^ String.concat "," ignored_directories ^ "}/**" ]
+
+(* FSUtil.contains: child is parent itself or under it. *)
+let contains parent child =
+  let parent = Config_discovery52.normalize parent in
+  let child = Config_discovery52.normalize child in
+  child = parent
+  || (String.length child > String.length parent
+      && String.sub child 0 (String.length parent) = parent
+      && (parent = "/" || child.[String.length parent] = '/'))
+
+let plan (sources : Config_discovery52.sources) =
+  let directories =
+    (match sources.system with
+     | Some (path, true) -> [ path ]
+     | _ -> [])
+    @ (match sources.global with Some path -> [ path ] | None -> [])
+    @ List.filter_map
+        (fun (path, present) -> if present then Some path else None)
+        sources.project
+  in
+  let files =
+    (match sources.system with Some (path, _) -> [ path ] | None -> [])
+    @ sources.direct
+    @ List.map fst sources.project
+    @ sources.claude @ sources.agents
+    @ (match sources.explicit with Some path -> [ path ] | None -> [])
+  in
+  (* Keep a parent watch for each root so deletion/recreation is
+     observable; files already covered by a directory watch (other
+     than the directory itself) need no parent entry. *)
+  let uncovered =
+    List.filter
+      (fun file ->
+        not
+          (List.exists
+             (fun directory -> file <> directory && contains directory file)
+             directories))
+      files
+  in
+  let parents =
+    List.fold_left
+      (fun acc file ->
+        let parent = Filename.dirname file in
+        let name = Filename.basename file in
+        match List.assoc_opt parent acc with
+        | Some names ->
+            (parent, if List.mem name names then names else names @ [ name ])
+            :: List.remove_assoc parent acc
+        | None -> acc @ [ (parent, [ name ]) ])
+      [] uncovered
+  in
+  (* Map.groupBy keeps first-seen parent order; the fold above keeps
+     it too except a repeated parent moves to the front, so rebuild
+     in first-seen order. *)
+  let parents =
+    let seen = ref [] in
+    List.filter_map
+      (fun file ->
+        let parent = Filename.dirname file in
+        if List.mem parent !seen then None
+        else begin
+          seen := parent :: !seen;
+          Option.map (fun names -> (parent, names)) (List.assoc_opt parent parents)
+        end)
+      uncovered
+  in
+  let targets =
+    List.map
+      (fun path -> Directory { path; ignore = ignore_globs })
+      directories
+    @ List.map
+        (fun (path, names) ->
+          Entries { path; names = List.sort String.compare names })
+        parents
+  in
+  (* The original keys the map by JSON.stringify(target): identical
+     targets collapse, first position wins. *)
+  let seen = ref [] in
+  List.filter
+    (fun target ->
+      if List.mem target !seen then false
+      else begin
+        seen := target :: !seen;
+        true
+      end)
+    targets
+
+(* ConfigWatch.inputs: paths whose content or presence feeds the
+   loaded config. Case-insensitive everywhere. [real_path] resolves
+   reference files (identity when resolution fails, as in the
+   original orElseSucceed). *)
+let inputs ?(real_path = fun path -> path)
+    (sources : Config_discovery52.sources) references =
+  let key file =
+    String.lowercase_ascii (Config_discovery52.normalize file)
+  in
+  let roots =
+    (match sources.system with Some (path, _) -> [ path ] | None -> [])
+    @ (match sources.global with Some path -> [ path ] | None -> [])
+    @ List.map fst sources.project
+  in
+  let paths =
+    roots
+    @ List.concat_map
+        (fun root ->
+          List.map (fun name -> Config_discovery52.join root name)
+            Config_discovery52.names)
+        roots
+    @ sources.direct @ sources.claude @ sources.agents
+    @ (match sources.explicit with Some path -> [ path ] | None -> [])
+    @ references @ List.map real_path references
+    |> List.map key
+  in
+  fun file -> List.mem (key file) paths
+
+end
+module Mutex52 = struct
+  type t = { mutable locks : int; mutable unlocks : int }
+  let create () = { locks = 0; unlocks = 0 }
+  let lock m = m.locks <- m.locks + 1
+  let unlock m = m.unlocks <- m.unlocks + 1
+end
+module Condition52 = struct
+  type t = { mutable broadcasts : int; mutable waits : int }
+  let create () = { broadcasts = 0; waits = 0 }
+  let broadcast c = c.broadcasts <- c.broadcasts + 1
+  let wait_hook : (unit -> unit) ref = ref (fun () -> raise Exit)
+  let wait c _m = c.waits <- c.waits + 1; !wait_hook ()
+end
+module Thread52 = struct
+  let current = ref 1
+  type t = int
+  let self () = !current
+  let id t = t
+end
+module Session_execution52 = struct
+(* SessionExecution (core/src/session/execution.ts): which sessions
+   have a turn draining right now, process-global. Session.wait
+   delegates to awaitIdle: it returns only once the session's
+   execution settles (immediately when already idle). The wake
+   drain in cli registers here so serve/plugin waiters observe the
+   same activity the original execution service reports. *)
+
+let mutex = Mutex52.create ()
+let idle = Condition52.create ()
+let running : (string, int * bool) Hashtbl.t = Hashtbl.create 16
+let interrupted : (string, unit) Hashtbl.t = Hashtbl.create 16
+let deleted_hooks : (string -> unit) list ref = ref []
+
+(* SessionEvent.Deleted subscribers (form/permission settlement,
+   transport close): registered once by the owning service. *)
+let on_deleted hook = deleted_hooks := !deleted_hooks @ [ hook ]
+let notify_deleted session_id =
+  List.iter (fun hook -> try hook session_id with _ -> ()) !deleted_hooks
+
+(* InteractionSettlement seam: pending form asks cancel before
+   remove awaits idle, so a drain blocked on a form can end. *)
+let settle_hooks : (string -> unit) list ref = ref []
+let on_settle_asks hook = settle_hooks := !settle_hooks @ [ hook ]
+let settle_asks session_id =
+  List.iter (fun hook -> try hook session_id with _ -> ()) !settle_hooks
+
+(* Mark a session's drain as started; false when one is already
+   running (the admitted prompt coalesces into that drain). *)
+let begin_drain session_id =
+  Mutex52.lock mutex;
+  let already = Hashtbl.mem running session_id in
+  if not already then begin
+    Hashtbl.remove interrupted session_id;
+    Hashtbl.replace running session_id (Thread52.id (Thread52.self ()), false)
+  end;
+  Mutex52.unlock mutex;
+  not already
+
+let finish_drain session_id =
+  Mutex52.lock mutex;
+  Hashtbl.remove running session_id;
+  Hashtbl.remove interrupted session_id;
+  Condition52.broadcast idle;
+  Mutex52.unlock mutex
+
+let is_active session_id =
+  Mutex52.lock mutex;
+  let active = Hashtbl.mem running session_id in
+  Mutex52.unlock mutex;
+  active
+
+let active () =
+  Mutex52.lock mutex;
+  let sessions = Hashtbl.fold (fun id _ acc -> id :: acc) running [] in
+  Mutex52.unlock mutex;
+  sessions
+
+(* execution.awaitIdle: block until no drain runs for the session. *)
+let await_idle session_id =
+  Mutex52.lock mutex;
+  while Hashtbl.mem running session_id do
+    Condition52.wait idle mutex
+  done;
+  Mutex52.unlock mutex
+
+(* execution.interrupt: mark the active drain interrupted; idle or
+   unowned sessions are a no-op returning false. The drain observes
+   the flag at step boundaries / blocked asks settle separately. *)
+let interrupt session_id =
+  Mutex52.lock mutex;
+  let active = Hashtbl.mem running session_id in
+  if active then Hashtbl.replace interrupted session_id ();
+  Mutex52.unlock mutex;
+  active
+
+let is_interrupted session_id =
+  Mutex52.lock mutex;
+  let value = Hashtbl.mem interrupted session_id in
+  Mutex52.unlock mutex;
+  value
+
+let is_owner session_id =
+  Mutex52.lock mutex;
+  let value =
+    match Hashtbl.find_opt running session_id with
+    | Some (owner, _) -> owner = Thread52.id (Thread52.self ())
+    | None -> false
+  in
+  Mutex52.unlock mutex;
+  value
+
+(* Claim the drain for a turn about to run:
+   - [Owned]: no drain was registered; this turn registers and
+     must finish it.
+   - [Adopted]: a wake registered the drain but no turn claimed
+     it yet (the wake thread differs from the registering
+     thread); this turn runs it, the wake finishes it.
+   - [Reentry]: this thread already runs the session's turn.
+   - [Busy]: another thread's turn is running; coalesce into it
+     (the admitted message is in history and the active drain
+     reloads each step) instead of a parallel turn. *)
+type claim = Owned | Adopted | Reentry | Busy
+
+let claim_drain session_id =
+  Mutex52.lock mutex;
+  let me = Thread52.id (Thread52.self ()) in
+  let result =
+    match Hashtbl.find_opt running session_id with
+    | None ->
+        Hashtbl.remove interrupted session_id;
+        Hashtbl.replace running session_id (me, true);
+        Owned
+    | Some (_, false) ->
+        Hashtbl.replace running session_id (me, true);
+        Adopted
+    | Some (owner, true) when owner = me -> Reentry
+    | Some _ -> Busy
+  in
+  Mutex52.unlock mutex;
+  result
+
+end
+module Json52 = struct
+(* JSON / JSONC values, mirroring how opencode parses configuration:
+   core/src/config.ts uses jsonc-parser with allowTrailingComma, so
+   comments and trailing commas are accepted in opencode.json and
+   opencode.jsonc alike. Numbers keep their source text so printing
+   round-trips exactly. *)
+
+type t =
+  | Null
+  | Bool of bool
+  | Number of string
+  | String of string
+  | Array of t list
+  | Object of (string * t) list
+
+type error = { message : string; offset : int; line : int; column : int }
+
+let error_to_string e =
+  Printf.sprintf "%s at line %d column %d" e.message e.line e.column
+
+(* Bun JSON.parse SyntaxError wording (the original runtime):
+   "SyntaxError: JSON Parse error: <detail>". Detail classes
+   verified against Bun 1.4.4 for the common malformations. *)
+let syntax_error_string text (e : error) =
+  let trimmed = String.trim text in
+  let detail =
+    if trimmed = "" then "Unexpected EOF"
+    else if
+      (* unterminated string: odd unescaped quotes *)
+      let quotes = ref 0 in
+      String.iteri
+        (fun i c ->
+          if c = '"' && (i = 0 || text.[i - 1] <> '\\') then incr quotes)
+        text;
+      !quotes mod 2 = 1
+    then "Unterminated string"
+    else if e.offset >= String.length text then "Unexpected EOF"
+    else
+      let c = text.[e.offset] in
+      match c with
+      | '}' | ']' | ':' | ',' ->
+          if
+            c = '}' && e.offset > 0
+            && (let j = ref (e.offset - 1) in
+                while !j >= 0 && (text.[!j] = ' ' || text.[!j] = '\n'
+                                  || text.[!j] = '\t' || text.[!j] = '\r')
+                do decr j done;
+                !j >= 0 && text.[!j] = ',')
+          then "Property name must be a string literal"
+          else Printf.sprintf "Unexpected token '%c'" c
+      | _ ->
+          if
+            trimmed.[0] = '{'
+            && not (String.contains trimmed ':')
+          then "Expected '}'"
+          else if
+            (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+          then
+            let j = ref e.offset in
+            while
+              !j < String.length text
+              && ((text.[!j] >= 'a' && text.[!j] <= 'z')
+                  || (text.[!j] >= 'A' && text.[!j] <= 'Z'))
+            do incr j done;
+            Printf.sprintf "Unexpected identifier %S"
+              (String.sub text e.offset (!j - e.offset))
+          else Printf.sprintf "Unexpected token '%c'" c
+  in
+  "SyntaxError: JSON Parse error: " ^ detail
+
+let find key = function
+  | Object fields ->
+      List.find_map
+        (fun (k, v) -> if String.equal k key then Some v else None)
+        fields
+  | _ -> None
+
+let as_string = function String s -> Some s | _ -> None
+let as_bool = function Bool b -> Some b | _ -> None
+let as_array = function Array items -> Some items | _ -> None
+let as_object = function Object fields -> Some fields | _ -> None
+
+let as_float = function
+  | Number raw -> float_of_string_opt raw
+  | _ -> None
+
+let as_int value =
+  match as_float value with
+  | Some f when Float.is_integer f && abs_float f < 9.007199254740992e15 ->
+      Some (int_of_float f)
+  | _ -> None
+
+let rec equal a b =
+  match (a, b) with
+  | Null, Null -> true
+  | Bool x, Bool y -> x = y
+  | Number x, Number y -> (
+      match (float_of_string_opt x, float_of_string_opt y) with
+      | Some fx, Some fy -> fx = fy
+      | _ -> x = y)
+  | String x, String y -> x = y
+  | Array xs, Array ys ->
+      List.length xs = List.length ys && List.for_all2 equal xs ys
+  | Object xs, Object ys ->
+      List.length xs = List.length ys
+      && List.for_all
+           (fun (key, value) ->
+             match find key (Object ys) with
+             | Some other -> equal value other
+             | None -> false)
+           xs
+  | _ -> false
+
+(* --- printing --- *)
+
+let escape_into buf s =
+  Buffer.add_char buf '"';
+  String.iter
+    (fun c ->
+      match c with
+      | '"' -> Buffer.add_string buf "\\\""
+      | '\\' -> Buffer.add_string buf "\\\\"
+      | '\n' -> Buffer.add_string buf "\\n"
+      | '\r' -> Buffer.add_string buf "\\r"
+      | '\t' -> Buffer.add_string buf "\\t"
+      | '\b' -> Buffer.add_string buf "\\b"
+      | '\012' -> Buffer.add_string buf "\\f"
+      | c when Char.code c < 0x20 ->
+          Buffer.add_string buf (Printf.sprintf "\\u%04x" (Char.code c))
+      | c -> Buffer.add_char buf c)
+    s;
+  Buffer.add_char buf '"'
+
+let to_string value =
+  let buf = Buffer.create 256 in
+  let rec go = function
+    | Null -> Buffer.add_string buf "null"
+    | Bool true -> Buffer.add_string buf "true"
+    | Bool false -> Buffer.add_string buf "false"
+    | Number raw -> Buffer.add_string buf raw
+    | String s -> escape_into buf s
+    | Array items ->
+        Buffer.add_char buf '[';
+        List.iteri
+          (fun i item ->
+            if i > 0 then Buffer.add_char buf ',';
+            go item)
+          items;
+        Buffer.add_char buf ']'
+    | Object fields ->
+        Buffer.add_char buf '{';
+        List.iteri
+          (fun i (key, item) ->
+            if i > 0 then Buffer.add_char buf ',';
+            escape_into buf key;
+            Buffer.add_char buf ':';
+            go item)
+          fields;
+        Buffer.add_char buf '}'
+  in
+  go value;
+  Buffer.contents buf
+
+let to_string_pretty value =
+  let buf = Buffer.create 256 in
+  let rec go indent = function
+    | Array [] -> Buffer.add_string buf "[]"
+    | Object [] -> Buffer.add_string buf "{}"
+    | Array items ->
+        Buffer.add_string buf "[\n";
+        List.iteri
+          (fun i item ->
+            Buffer.add_string buf (String.make (indent + 2) ' ');
+            go (indent + 2) item;
+            if i < List.length items - 1 then Buffer.add_char buf ',';
+            Buffer.add_char buf '\n')
+          items;
+        Buffer.add_string buf (String.make indent ' ');
+        Buffer.add_char buf ']'
+    | Object fields ->
+        Buffer.add_string buf "{\n";
+        List.iteri
+          (fun i (key, item) ->
+            Buffer.add_string buf (String.make (indent + 2) ' ');
+            escape_into buf key;
+            Buffer.add_string buf ": ";
+            go (indent + 2) item;
+            if i < List.length fields - 1 then Buffer.add_char buf ',';
+            Buffer.add_char buf '\n')
+          fields;
+        Buffer.add_string buf (String.make indent ' ');
+        Buffer.add_char buf '}'
+    | scalar -> Buffer.add_string buf (to_string scalar)
+  in
+  go 0 value;
+  Buffer.contents buf
+
+(* --- parsing (JSONC: comments and trailing commas allowed) --- *)
+
+exception Parse_error of error
+
+let parse input =
+  let len = String.length input in
+  let pos = ref 0 in
+  let fail_at offset message =
+    let line = ref 1 and line_start = ref 0 in
+    for i = 0 to min offset len - 1 do
+      if input.[i] = '\n' then begin
+        incr line;
+        line_start := i + 1
+      end
+    done;
+    raise
+      (Parse_error
+         { message; offset; line = !line; column = offset - !line_start + 1 })
+  in
+  let fail message = fail_at !pos message in
+  (* Allocation-free peek: [Some c] per character allocated a
+     block on every step of the catalog decode. *)
+  let at_end () = !pos >= len in
+  let peek_is c = !pos < len && input.[!pos] = c in
+  let rec skip_space_and_comments () =
+    (* A leading UTF-8 BOM is accepted by jsonc-parser/Bun. *)
+    if
+      !pos = 0 && len >= 3 && input.[0] = '\xef' && input.[1] = '\xbb'
+      && input.[2] = '\xbf'
+    then begin
+      pos := 3;
+      skip_space_and_comments ()
+    end
+    else if peek_is ' ' || peek_is '\t' || peek_is '\n' || peek_is '\r'
+    then begin
+      incr pos;
+      skip_space_and_comments ()
+    end
+    else if peek_is '/' && !pos + 1 < len && input.[!pos + 1] = '/' then begin
+      while !pos < len && input.[!pos] <> '\n' do
+        incr pos
+      done;
+      skip_space_and_comments ()
+    end
+    else if peek_is '/' && !pos + 1 < len && input.[!pos + 1] = '*' then begin
+      let start = !pos in
+      pos := !pos + 2;
+      let rec scan () =
+        if !pos + 1 >= len then fail_at start "Unterminated comment"
+        else if input.[!pos] = '*' && input.[!pos + 1] = '/' then
+          pos := !pos + 2
+        else begin
+          incr pos;
+          scan ()
+        end
+      in
+      scan ();
+      skip_space_and_comments ()
+    end
+  in
+  let expect_char c =
+    if peek_is c then incr pos
+    else fail (Printf.sprintf "Expected '%c'" c)
+  in
+  let utf8_encode buf code =
+    if code < 0x80 then Buffer.add_char buf (Char.chr code)
+    else if code < 0x800 then begin
+      Buffer.add_char buf (Char.chr (0xC0 lor (code lsr 6)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else if code < 0x10000 then begin
+      Buffer.add_char buf (Char.chr (0xE0 lor (code lsr 12)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else begin
+      Buffer.add_char buf (Char.chr (0xF0 lor (code lsr 18)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 12) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+  in
+  let parse_hex4 () =
+    if !pos + 4 > len then fail "Invalid unicode escape";
+    let value = ref 0 in
+    for i = 0 to 3 do
+      let c = input.[!pos + i] in
+      let digit =
+        match c with
+        | '0' .. '9' -> Char.code c - Char.code '0'
+        | 'a' .. 'f' -> Char.code c - Char.code 'a' + 10
+        | 'A' .. 'F' -> Char.code c - Char.code 'A' + 10
+        | _ -> fail "Invalid unicode escape"
+      in
+      value := (!value * 16) + digit
+    done;
+    pos := !pos + 4;
+    !value
+  in
+  let parse_string () =
+    expect_char '"';
+    let buf = Buffer.create 64 in
+    let rec loop () =
+      (* Copy the plain run in one substring instead of a
+         peek/alloc/add_char per character. *)
+      let start = !pos in
+      while
+        !pos < len
+        &&
+        let c = input.[!pos] in
+        c <> '"' && c <> '\\' && Char.code c >= 0x20
+      do
+        incr pos
+      done;
+      if !pos > start then
+        Buffer.add_substring buf input start (!pos - start);
+      if at_end () then fail "Unterminated string"
+      else
+        match input.[!pos] with
+        | '"' ->
+            incr pos;
+            Buffer.contents buf
+        | '\\' -> (
+            incr pos;
+            if at_end () then fail "Unterminated string"
+            else
+              let esc = input.[!pos] in
+              incr pos;
+              (match esc with
+               | '"' -> Buffer.add_char buf '"'
+               | '\\' -> Buffer.add_char buf '\\'
+               | '/' -> Buffer.add_char buf '/'
+               | 'b' -> Buffer.add_char buf '\b'
+               | 'f' -> Buffer.add_char buf '\012'
+               | 'n' -> Buffer.add_char buf '\n'
+               | 'r' -> Buffer.add_char buf '\r'
+               | 't' -> Buffer.add_char buf '\t'
+               | 'u' ->
+                   let code = parse_hex4 () in
+                   if code >= 0xD800 && code <= 0xDBFF then begin
+                     if
+                       !pos + 1 < len
+                       && input.[!pos] = '\\'
+                       && input.[!pos + 1] = 'u'
+                     then begin
+                       pos := !pos + 2;
+                       let low = parse_hex4 () in
+                       if low >= 0xDC00 && low <= 0xDFFF then
+                         utf8_encode buf
+                           (0x10000 + ((code - 0xD800) lsl 10) + (low - 0xDC00))
+                       else utf8_encode buf 0xFFFD
+                     end
+                     else utf8_encode buf 0xFFFD
+                   end
+                   else if code >= 0xDC00 && code <= 0xDFFF then
+                     utf8_encode buf 0xFFFD
+                   else utf8_encode buf code
+               | _ -> fail "Invalid escape sequence");
+              loop ())
+        | _ -> fail "Control character in string"
+    in
+    loop ()
+  in
+  let parse_number () =
+    let start = !pos in
+    let digit_at i = i < len && input.[i] >= '0' && input.[i] <= '9' in
+    if peek_is '-' then incr pos;
+    (if at_end () then fail_at start "Invalid number"
+     else
+       match input.[!pos] with
+       | '0' -> incr pos
+       | '1' .. '9' ->
+         while digit_at !pos do
+           incr pos
+         done
+     | _ -> fail_at start "Invalid number");
+    if peek_is '.' then begin
+      incr pos;
+      if not (digit_at !pos) then fail "Invalid number";
+      while digit_at !pos do
+        incr pos
+      done
+    end;
+    (match if at_end () then '\000' else input.[!pos] with
+     | 'e' | 'E' ->
+         incr pos;
+         (if peek_is '+' || peek_is '-' then incr pos);
+         if not (digit_at !pos) then fail "Invalid number";
+         while digit_at !pos do
+           incr pos
+         done
+     | _ -> ());
+    Number (String.sub input start (!pos - start))
+  in
+  let parse_literal word value =
+    let start = !pos in
+    if !pos + String.length word <= len
+       && String.sub input !pos (String.length word) = word
+    then begin
+      pos := !pos + String.length word;
+      value
+    end
+    else fail_at start ("Expected " ^ word)
+  in
+  (* JS object semantics: a duplicate key keeps its first
+     position and takes the last value. *)
+  let dedup_fields fields =
+    let count = List.length fields in
+    if count < 2 then fields
+    else if count <= 32 then begin
+      let rec has_dup = function
+        | [] -> false
+        | (key, _) :: rest ->
+            List.exists (fun (k, _) -> String.equal k key) rest || has_dup rest
+      in
+      if not (has_dup fields) then fields
+      else
+        List.fold_left
+          (fun acc (key, value) ->
+            if List.exists (fun (k, _) -> String.equal k key) acc then
+              List.map
+                (fun (k, v) -> if String.equal k key then (k, value) else (k, v))
+                acc
+            else acc @ [ (key, value) ])
+          [] fields
+    end
+    else begin
+      let seen = Hashtbl.create 64 in
+      let order = ref [] in
+      List.iter
+        (fun (key, value) ->
+          if not (Hashtbl.mem seen key) then order := key :: !order;
+          Hashtbl.replace seen key value)
+        fields;
+      List.rev_map (fun key -> (key, Hashtbl.find seen key)) !order
+    end
+  in
+  (* Cooperative yield on large inputs: the catalog decode runs
+     on a background thread, but OCaml systhreads share one
+     runtime lock, so an 800ms multi-MB parse starves the TUI
+     draw/input thread for its whole duration (draw measured at
+     100-200ms/frame during startup catalog decode). Yielding
+     every few thousand values lets frames interleave; small
+     inputs never yield. *)
+  let values = ref 0 in
+  (* Depth cap (audit V3): unbounded nesting overflowed the
+     stack (segfault) on hostile config/provider JSON. *)
+  let max_depth = 512 in
+  let rec parse_value depth =
+    if depth > max_depth then fail "Maximum JSON nesting depth exceeded";
+    if len > 262_144 then begin
+      incr values;
+      if !values land 0xFFF = 0 then Thread.yield ()
+    end;
+    skip_space_and_comments ();
+    if at_end () then fail "Unexpected end of input"
+    else
+      match input.[!pos] with
+      | '{' -> parse_object depth
+      | '[' -> parse_array depth
+      | '"' -> String (parse_string ())
+      | 't' -> parse_literal "true" (Bool true)
+      | 'f' -> parse_literal "false" (Bool false)
+      | 'n' -> parse_literal "null" Null
+      | '-' | '0' .. '9' -> parse_number ()
+      | c -> fail (Printf.sprintf "Unexpected character '%c'" c)
+  and parse_array depth =
+    expect_char '[';
+    skip_space_and_comments ();
+    if peek_is ']' then begin
+      incr pos;
+      Array []
+    end
+    else
+      let rec items acc =
+        let value = parse_value (depth + 1) in
+        skip_space_and_comments ();
+        if at_end () then fail "Expected ',' or ']'"
+        else
+          match input.[!pos] with
+          | ',' ->
+              incr pos;
+              skip_space_and_comments ();
+              if peek_is ']' then begin
+                incr pos;
+                Array (List.rev (value :: acc))
+              end
+              else items (value :: acc)
+          | ']' ->
+              incr pos;
+              Array (List.rev (value :: acc))
+          | _ -> fail "Expected ',' or ']'"
+      in
+      items []
+  and parse_object depth =
+    expect_char '{';
+    skip_space_and_comments ();
+    if peek_is '}' then begin
+      incr pos;
+      Object []
+    end
+    else
+      let rec fields acc =
+        skip_space_and_comments ();
+        let key =
+          if peek_is '"' then parse_string ()
+          else fail "Expected string key"
+        in
+        skip_space_and_comments ();
+        expect_char ':';
+        let value = parse_value (depth + 1) in
+        skip_space_and_comments ();
+        if at_end () then fail "Expected ',' or '}'"
+        else
+          match input.[!pos] with
+          | ',' ->
+              incr pos;
+              skip_space_and_comments ();
+              if peek_is '}' then begin
+                incr pos;
+                Object (dedup_fields (List.rev ((key, value) :: acc)))
+              end
+              else fields ((key, value) :: acc)
+          | '}' ->
+              incr pos;
+              Object (dedup_fields (List.rev ((key, value) :: acc)))
+          | _ -> fail "Expected ',' or '}'"
+      in
+      fields []
+  in
+  try
+    let value = parse_value 0 in
+    skip_space_and_comments ();
+    if !pos <> len then fail "Unexpected trailing content";
+    Ok value
+  with Parse_error error -> Error error
+
+let parse_exn input =
+  match parse input with
+  | Ok value -> value
+  | Error error -> failwith (error_to_string error)
+
+end
+module Codemode_fetch52 = struct
+(* codemode/fetch.ts (CodeModeFetch): the fetch extension's pure
+   decisions. The request execution itself (permission ask, redirect
+   following, streaming response) lives with the Code Mode host; the
+   per-call idempotency predicate and the display shape are here. *)
+
+let timeout_ms = 30_000
+let max_redirects = 20
+let redirect_statuses = [ 301; 302; 303; 307; 308 ]
+
+let is_record = function Json52.Object _ -> true | _ -> false
+
+(* Only a GET or HEAD in flight is aborted and sent again when the run
+   resumes; anything else is not retried, so a run with one in flight
+   cannot be suspended. fetch only accepts a string method, and a
+   request with anything else may be a write it would reject: never
+   treat one as a read, or the suspend would abort it and a resume
+   would send it again. [args] is the host call's argument list:
+   [input] or [input; init]. *)
+let idempotent args =
+  let init = match args with _ :: init :: _ -> Some init | _ -> None in
+  match init with
+  | Some (Json52.Object _ as init) -> (
+      match Json52.find "method" init with
+      | None -> true
+      | Some (Json52.String method_) ->
+          let method_ = String.uppercase_ascii method_ in
+          method_ = "GET" || method_ = "HEAD"
+      | Some _ -> false)
+  | _ -> true
+
+(* What to show for a fetch call: its method and URL. The original
+   stringifies a non-string method (String(init.method)); Json values
+   render the way JS String() would for the shapes a script can pass. *)
+let display args =
+  let input, init =
+    match args with
+    | input :: init :: _ -> (input, Some init)
+    | [ input ] -> (input, None)
+    | [] -> (Json52.Null, None)
+  in
+  let js_string = function
+    | Json52.String s -> s
+    | Json52.Number raw -> raw
+    | Json52.Bool b -> if b then "true" else "false"
+    | Json52.Null -> "null"
+    | Json52.Array items ->
+        String.concat ","
+          (List.map
+             (function
+               | Json52.String s -> s
+               | Json52.Number raw -> raw
+               | Json52.Bool b -> if b then "true" else "false"
+               | Json52.Null -> ""
+               | Json52.Array _ | Json52.Object _ -> "[object Object]")
+             items)
+    | Json52.Object _ -> "[object Object]"
+  in
+  let method_ =
+    match init with
+    | Some (Json52.Object _ as init) -> (
+        match Json52.find "method" init with
+        | Some value -> String.uppercase_ascii (js_string value)
+        | None -> "GET")
+    | _ -> "GET"
+  in
+  (method_, js_string input)
+
+(* ---- fetch.ts request decisions ---- *)
+
+let strip_fragment url =
+  match String.index_opt url '#' with
+  | Some i -> String.sub url 0 i
+  | None -> url
+
+let scheme_of url =
+  match String.index_opt url ':' with
+  | Some i when i > 0 ->
+      Some (String.lowercase_ascii (String.sub url 0 i) ^ ":")
+  | _ -> None
+
+let has_credentials url =
+  match String.index_opt url ':' with
+  | None -> false
+  | Some i ->
+      let rest = String.sub url (i + 1) (String.length url - i - 1) in
+      if String.length rest >= 2 && String.sub rest 0 2 = "//" then
+        let authority = String.sub rest 2 (String.length rest - 2) in
+        let authority =
+          match String.index_opt authority '/' with
+          | Some j -> String.sub authority 0 j
+          | None -> authority
+        in
+        String.contains authority '@'
+      else false
+
+(* Initial URL validation (fetch.ts): file: and credential URLs are
+   refused before permission; opencode: is handled by the api path. *)
+let validate_initial url =
+  let url = strip_fragment url in
+  match scheme_of url with
+  | Some "file:" ->
+      Error "fetch cannot be used for filesystem access."
+  | _ when has_credentials url ->
+      Error "fetch cannot be used with credentials in the URL."
+  | _ -> Ok url
+
+let validate_redirect ~from:_ next =
+  match scheme_of next with
+  | Some ("http:" | "https:") ->
+      if has_credentials next then
+        Error "fetch cannot follow a redirect with credentials in the URL."
+      else Ok (strip_fragment next)
+  | Some protocol ->
+      Error
+        (Printf.sprintf "fetch cannot follow a redirect to %s URLs." protocol)
+  | None -> Error "fetch cannot follow a redirect to  URLs."
+
+let is_redirect_status status = List.mem status redirect_statuses
+
+(* redirected(): 303 (except HEAD) and 301/302 after POST become GET
+   without body/content headers; cross-origin drops credentials. *)
+let redirected_method ~status ~method_ =
+  let method_ = String.uppercase_ascii method_ in
+  if status = 303 && method_ <> "HEAD" then ("GET", true)
+  else if (status = 301 || status = 302) && method_ = "POST" then
+    ("GET", true)
+  else (method_, false)
+
+let origin_of url =
+  match String.index_opt url ':' with
+  | None -> url
+  | Some i ->
+      let rest = String.sub url (i + 1) (String.length url - i - 1) in
+      if String.length rest >= 2 && String.sub rest 0 2 = "//" then
+        let authority = String.sub rest 2 (String.length rest - 2) in
+        let authority =
+          match String.index_opt authority '/' with
+          | Some j -> String.sub authority 0 j
+          | None -> authority
+        in
+        let authority =
+          match String.rindex_opt authority '@' with
+          | Some j ->
+              String.sub authority (j + 1) (String.length authority - j - 1)
+          | None -> authority
+        in
+        String.lowercase_ascii (String.sub url 0 i) ^ "://" ^ authority
+      else url
+
+(* fetch.ts fetchOpencode headers: user headers normalized the way
+   Headers does (lowercase names, later wins), then
+   x-opencode-directory is injected (encodeURIComponent of the
+   session directory) unless already present or the path already
+   carries location[directory]=. *)
+let encode_uri_component value =
+  let buf = Buffer.create (String.length value) in
+  String.iter
+    (fun c ->
+      match c with
+      | 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '-' | '_' | '.' | '!' | '~'
+      | '*' | '\'' | '(' | ')' ->
+          Buffer.add_char buf c
+      | c -> Printf.bprintf buf "%%%02X" (Char.code c))
+    value;
+  Buffer.contents buf
+
+let contains_sub text needle =
+  let n = String.length needle and len = String.length text in
+  let rec go i = i + n <= len && (String.sub text i n = needle || go (i + 1)) in
+  n = 0 || go 0
+
+let opencode_headers ~directory ~path headers =
+  let normalized =
+    List.fold_left
+      (fun acc (name, value) ->
+        let name = String.lowercase_ascii name in
+        (name, value) :: List.remove_assoc name acc)
+      [] headers
+    |> List.rev
+  in
+  if
+    List.mem_assoc "x-opencode-directory" normalized
+    || contains_sub path "location[directory]="
+  then normalized
+  else
+    normalized
+    @ [ ("x-opencode-directory", encode_uri_component directory) ]
+
+end
+module Unix52 = struct
+  type error = EEXIST | ENOENT
+  exception Unix_error of error * string * string
+  type process_status =
+    | WEXITED of int | WSIGNALED of int | WSTOPPED of int
+  let stdin = 0
+  let stdout = 1
+  let stderr = 2
+  let mkdir dir _perm =
+    if Sys.file_exists dir then
+      raise (Unix_error (EEXIST, "mkdir", dir))
+    else ignore (Sys.command ("mkdir " ^ dir))
+  let create_process _prog _argv _a _b _c =
+    raise (Unix_error (ENOENT, "create_process", ""))
+  let waitpid _flags _pid = (0, WEXITED 1)
+end
+module Which_util52 = struct
+  let execs : string list ref = ref []
+  let is_executable path = List.mem path !execs
+  let which ?env ?bin cmd =
+    let getenv name =
+      match env with
+      | Some env -> List.assoc_opt name env
+      | None -> Sys.getenv_opt name
+    in
+    let base =
+      match getenv "PATH" with
+      | Some path -> path
+      | None -> (
+          match getenv "Path" with
+          | Some path -> path
+          | None -> (
+              match Sys.getenv_opt "PATH" with
+              | Some path -> path
+              | None -> Option.value (Sys.getenv_opt "Path") ~default:""))
+    in
+    let search =
+      match bin with
+      | Some bin when base <> "" && bin <> "" -> base ^ ":" ^ bin
+      | Some bin when base = "" -> bin
+      | _ -> base
+    in
+    if String.contains cmd '/' then
+      if is_executable cmd then Some cmd else None
+    else
+      String.split_on_char ':' search
+      |> List.find_map (fun directory ->
+             let directory = if directory = "" then "." else directory in
+             let candidate = Filename.concat directory cmd in
+             if is_executable candidate then Some candidate else None)
+end
+module Deps52 = struct
+(* Startup system-dependency check (user-requested; the original
+   bundles its runtime, this build uses system tools and must not
+   bundle them). Required tools gate startup with a clear message
+   instead of a TUI that silently cannot submit/persist; optional
+   tools only warn. External commands used at runtime, from grep
+   of execvp/create_process/run_capture across lib/:
+   required: sqlite3 (session/credential DB).
+   optional: curl (HTTP fallback when the bundled sqrequest is
+   absent; provider/catalog/OAuth/MCP/webfetch all run through
+   sqrequest first, so a system without curl still works),
+   zstd/gzip (body compression; plain fallback), ffmpeg
+   (image resize), git (project/worktree/snapshot), openssl
+   (AWS/GCP credential signing), rg (grep tool fast path),
+   bash/sh (shell tool). Bun/Node are NOT dependencies (0.1.13):
+   provider requests run through the bundled sqrequest program
+   next to the executable, so deps never reports bun missing. *)
+
+type dep = { name : string; purpose : string; required : bool }
+
+let required_deps =
+  [
+    { name = "sqlite3"; purpose = "session and credential database"; required = true };
+  ]
+
+let optional_deps =
+  [
+    { name = "curl"; purpose = "HTTP fallback if sqrequest is missing"; required = false };
+    { name = "zstd"; purpose = "request compression (falls back to plain)"; required = false };
+    { name = "gzip"; purpose = "request compression (falls back to plain)"; required = false };
+    { name = "ffmpeg"; purpose = "image resizing"; required = false };
+    { name = "git"; purpose = "project, worktree and snapshot features"; required = false };
+    { name = "openssl"; purpose = "cloud credential signing"; required = false };
+    { name = "rg"; purpose = "fast grep tool"; required = false };
+  ]
+
+(* Detection mirrors runtime resolution, which mirrors the
+   original: [which] searches PATH with the global bin directory
+   appended (util/which.ts), rg additionally honors
+   OPENCODE_RIPGREP_PATH and the copy the original downloads to
+   bin/ripgrep/<version>/rg (ripgrep/binary.ts [installed]), and
+   ffmpeg honors OPENCODE_FFMPEG_PATH. Checking PATH alone
+   reported tools installed in the global bin (or pointed to by
+   the env overrides) as missing while the runtime used them,
+   and vice versa. A directory named like the tool is not an
+   executable (which requires a regular file). *)
+let env_override name =
+  match name with
+  | "rg" -> Some "OPENCODE_RIPGREP_PATH"
+  | "ffmpeg" -> Some "OPENCODE_FFMPEG_PATH"
+  | _ -> None
+
+let downloaded_rg bin =
+  let root = Filename.concat bin "ripgrep" in
+  let candidate dir = Filename.concat (Filename.concat root dir) "rg" in
+  if Which_util52.is_executable (candidate "16.0.0") then
+    Some (candidate "16.0.0")
+  else
+    match Sys.readdir root with
+    | exception Sys_error _ -> None
+    | entries ->
+        Array.to_list entries |> List.sort String.compare
+        |> List.find_map (fun dir ->
+               let path = candidate dir in
+               if Which_util52.is_executable path then Some path else None)
+
+let find_tool ?(path = None) ?(bin = None) ?(getenv = None) name =
+  let getenv =
+    match getenv with
+    | Some getenv -> getenv
+    | None -> if path = None then Sys.getenv_opt else fun _ -> None
+  in
+  let env =
+    match path with
+    | Some path -> Some [ ("PATH", path) ]
+    | None -> None
+  in
+  (* OPENCODE_FFMPEG_PATH is authoritative when set (a stale
+     override disables resizing, matching Image_resize), while
+     OPENCODE_RIPGREP_PATH falls through like the original. *)
+  match (name, getenv "OPENCODE_FFMPEG_PATH") with
+  | "ffmpeg", Some override when override <> "" ->
+      if Which_util52.is_executable override then Some override else None
+  | _ -> (
+      match Which_util52.which ?env ?bin name with
+      | Some _ as found -> found
+      | None -> (
+      match env_override name with
+      | Some var -> (
+          match getenv var with
+          | Some override
+            when override <> "" && Which_util52.is_executable override ->
+              Some override
+          | _ -> (
+              match (name, bin) with
+              | "rg", Some bin -> downloaded_rg bin
+              | _ -> None))
+          | None -> None))
+
+let find_in_path ?(path = None) ?(bin = None) ?(getenv = None) name = find_tool ~path ~bin ~getenv name
+
+let present ?(path = None) ?(bin = None) ?(getenv = None) name =
+  Option.is_some (find_tool ~path ~bin ~getenv name)
+
+let missing ?(path = None) ?(bin = None) ?(getenv = None) deps =
+  List.filter (fun dep -> not (present ~path ~bin ~getenv dep.name)) deps
+
+(* Package managers we can drive for the install prompt. Detection
+   order matches the manual hint below. *)
+type manager = Apt | Brew | Pacman | Dnf
+
+let detect_manager ?(path = None) () =
+  if present ~path "apt-get" then Some Apt
+  else if present ~path "brew" then Some Brew
+  else if present ~path "pacman" then Some Pacman
+  else if present ~path "dnf" then Some Dnf
+  else None
+
+(* Tool name -> package name per manager. *)
+let package_name manager name =
+  match (manager, name) with
+  | _, "rg" -> "ripgrep"
+  | Apt, "sqlite3" -> "sqlite3"
+  | _, "sqlite3" -> "sqlite"
+  | _, name -> name
+
+let install_hint ?(path = None) names =
+  match detect_manager ~path () with
+  | Some manager ->
+      let pkgs =
+        String.concat " " (List.map (package_name manager) names)
+      in
+      (match manager with
+       | Apt -> "sudo apt install " ^ pkgs
+       | Brew -> "brew install " ^ pkgs
+       | Pacman -> "sudo pacman -S " ^ pkgs
+       | Dnf -> "sudo dnf install " ^ pkgs)
+  | None ->
+      "install with your system package manager: " ^ String.concat " " names
+
+(* Non-interactive install command for [names] (tool names). sudo
+   is prefixed when not root (never for brew); None when sudo would
+   be needed but is not available. *)
+let install_argv ?(path = None) ~euid manager names =
+  let pkgs = List.map (package_name manager) names in
+  let base =
+    match manager with
+    | Apt -> "apt-get" :: "install" :: "-y" :: pkgs
+    | Brew -> "brew" :: "install" :: pkgs
+    | Pacman -> "pacman" :: "-S" :: "--noconfirm" :: pkgs
+    | Dnf -> "dnf" :: "install" :: "-y" :: pkgs
+  in
+  if manager = Brew || euid = 0 then Some base
+  else if present ~path "sudo" then Some ("sudo" :: base)
+  else None
+
+(* Returns (exit_code option, message): Some code = do not start. *)
+let check ?(path = None) ?(bin = None) ?(getenv = None) () =
+  let missing_required = missing ~path ~bin ~getenv required_deps in
+  let missing_optional = missing ~path ~bin ~getenv optional_deps in
+  let optional_names = List.map (fun d -> d.name) missing_optional in
+  if missing_required <> [] then
+    let lines =
+      [ "opencode: missing required system dependencies:" ]
+      @ List.map
+          (fun d -> Printf.sprintf "  %s - %s" d.name d.purpose)
+          missing_required
+      @ [
+          "Install them, then run opencode again:";
+          "  "
+          ^ install_hint ~path (List.map (fun d -> d.name) missing_required);
+        ]
+    in
+    (Some 1, String.concat "\n" lines)
+  else if optional_names <> [] then
+    ( None,
+      "opencode: optional tools not found (some features disabled): "
+      ^ String.concat ", " optional_names )
+  else (None, "")
+
+(* First run: full dependency list with installed status and one
+   combined install command for whatever is missing. The marker
+   lives in the state directory; later runs only surface missing
+   required tools (check above). *)
+let marker_path state_dir = Filename.concat state_dir "deps-checked"
+
+let first_run_message ?(path = None) ?(bin = None) ?(getenv = None) ?(hint = true) () =
+  let line dep =
+    Printf.sprintf "  [%s] %s (%s) - %s"
+      (if present ~path ~bin ~getenv dep.name then "installed" else "missing")
+      dep.name
+      (if dep.required then "required" else "optional")
+      dep.purpose
+  in
+  let missing_names =
+    List.map (fun d -> d.name) (missing ~path ~bin ~getenv (required_deps @ optional_deps))
+  in
+  String.concat "\n"
+    ([
+       "opencode: first run - system dependencies:";
+     ]
+    @ List.map line required_deps
+    @ List.map line optional_deps
+    @
+    if missing_names = [] then [ "All dependencies are installed." ]
+    else if not hint then []
+    else
+      [
+        "Install the missing ones with:";
+        "  " ^ install_hint ~path missing_names;
+      ])
+
+let first_run ?(path = None) ?(bin = None) ?(getenv = None) ~state_dir () =
+  let marker = marker_path state_dir in
+  if Sys.file_exists marker then None
+  else begin
+    (try
+       let rec mkdir_p dir =
+         if dir <> "" && dir <> "." && not (Sys.file_exists dir) then begin
+           mkdir_p (Filename.dirname dir);
+           try Unix52.mkdir dir 0o755
+           with Unix52.Unix_error (Unix52.EEXIST, _, _) -> ()
+         end
+       in
+       mkdir_p state_dir;
+       let oc = open_out marker in
+       output_string oc "1\n";
+       close_out oc
+     with _ -> ());
+    Some (first_run_message ~path ~bin ~getenv ())
+  end
+
+(* ---------- install prompt (user-requested) ----------
+   On first run, and on later runs while required tools are
+   missing, list every missing dependency with its purpose, then
+   ask in English whether to install them now (y/n). Yes runs the
+   detected package manager (sudo when needed, command shown) and
+   re-checks; no (or EOF, or no package manager, or not a TTY)
+   keeps the plain check behaviour above. Dependencies are never
+   bundled. IO is injected for tests. *)
+
+let missing_all ?(path = None) ?(bin = None) ?(getenv = None) () =
+  missing ~path ~bin ~getenv (required_deps @ optional_deps)
+
+let missing_list_message deps =
+  String.concat "\n"
+    ("Some system dependencies are missing:"
+     :: List.map
+          (fun d ->
+            Printf.sprintf "  %s (%s) - %s"
+              d.name
+              (if d.required then "required" else "optional")
+              d.purpose)
+          deps)
+
+let yes_answer = function
+  | None -> false
+  | Some line ->
+      let line = String.lowercase_ascii (String.trim line) in
+      line = "y" || line = "yes"
+
+(* Default install runner: inherit the terminal so sudo can ask
+   for a password and the package manager can show progress. *)
+let run_install argv =
+  match argv with
+  | [] -> 1
+  | prog :: _ -> (
+      try
+        let pid =
+          Unix52.create_process prog (Array.of_list argv) Unix52.stdin
+            Unix52.stdout Unix52.stderr
+        in
+        match Unix52.waitpid [] pid with
+        | _, Unix52.WEXITED code -> code
+        | _, Unix52.WSIGNALED _ | _, Unix52.WSTOPPED _ -> 1
+      with Unix52.Unix_error _ -> 1)
+
+type gate_result = { exit_code : int option; message : string }
+
+let gate ?(path = None) ?(bin = None) ?(getenv = None) ~state_dir ~interactive ~read_line ~write ~run_command
+    ~euid () =
+  let first = not (Sys.file_exists (marker_path state_dir)) in
+  let missing_deps = missing_all ~path ~bin ~getenv () in
+  let required_missing =
+    List.exists (fun d -> d.required) missing_deps
+  in
+  let prompt_argv =
+    if
+      interactive && missing_deps <> [] && (first || required_missing)
+    then
+      match detect_manager ~path () with
+      | Some manager ->
+          install_argv ~path ~euid manager
+            (List.map (fun d -> d.name) missing_deps)
+      | None -> None
+    else None
+  in
+  if first then begin
+    (* write the marker (first_run) but print the list ourselves
+       so the manual install hint can be suppressed when the
+       prompt follows *)
+    ignore (first_run ~path ~bin ~getenv ~state_dir ());
+    write
+      (first_run_message ~path ~bin ~getenv ~hint:(prompt_argv = None) () ^ "\n")
+  end;
+  (match prompt_argv with
+   | Some argv ->
+       write (missing_list_message missing_deps ^ "\n");
+       write "Install them now? (y/n) ";
+       if yes_answer (read_line ()) then begin
+         write
+           ("Running: " ^ String.concat " " argv ^ "\n");
+         let code = run_command argv in
+         if code <> 0 then
+           write
+             (Printf.sprintf
+                "opencode: dependency install failed (exit %d).\n" code)
+       end
+   | None -> ());
+  let exit_code, message = check ~path ~bin ~getenv () in
+  { exit_code; message }
+
+end
+
+(* ---- spec helpers ---- *)
+let lc_split c s = if s = "" then [] else String.split_on_char c s
+let lc_before c s =
+  match String.index_opt s c with
+  | None -> s
+  | Some i -> String.sub s 0 i
+let lc_after c s =
+  match String.index_opt s c with
+  | None -> ""
+  | Some i -> String.sub s (i + 1) (String.length s - i - 1)
+let lc_tf b = if b then "true" else "false"
+let lc_esc s =
+  String.concat "\\n" (String.split_on_char '\n' s)
+
+(* live *)
+let lc_json_of_token tok =
+  let kind = String.sub tok 0 1 in
+  let v = String.sub tok 2 (String.length tok - 2) in
+  match kind with
+  | "s" -> Message52.String v
+  | "i" -> Message52.Int (int_of_string v)
+  | "f" -> Message52.Float (float_of_string v)
+  | "b" -> Message52.Bool (v = "true")
+  | "n" -> Message52.Null
+  | "a" -> Message52.Array [ Message52.String v ]
+  | _ -> Message52.Object [ (v, Message52.Null) ]
+let lc_token_of_json = function
+  | Message52.String v -> "s." ^ v
+  | Message52.Int v -> "i." ^ string_of_int v
+  | Message52.Float v -> "f." ^ string_of_float v
+  | Message52.Bool v -> "b." ^ lc_tf v
+  | Message52.Null -> "n."
+  | Message52.Array [ Message52.String v ] -> "a." ^ v
+  | Message52.Object [ (v, _) ] -> "o." ^ v
+  | _ -> "?."
+let lc_meta_parse spec =
+  if spec = "-" || spec = "" then []
+  else
+    List.map
+      (fun p -> (lc_before '=' p, lc_json_of_token (lc_after '=' p)))
+      (lc_split '+' spec)
+let lc_meta_render meta =
+  if meta = [] then "-"
+  else
+    String.concat "+"
+      (List.map (fun (k, v) -> k ^ "=" ^ lc_token_of_json v) meta)
+let lc_msg_parse spec =
+  let f = lc_split ',' spec in
+  let kind = List.nth f 0 and id = List.nth f 1 in
+  if kind = "U" then
+    Message52.User
+      { base = { Message52.id }; text = (if List.length f > 2 then List.nth f 2 else "") }
+  else
+    let parts =
+      if List.length f > 2 && List.nth f 2 <> "" then
+        List.map
+          (fun p ->
+            if String.length p >= 2 && String.sub p 0 2 = "T=" then
+              Message52.Text { text = String.sub p 2 (String.length p - 2) }
+            else if String.length p >= 2 && String.sub p 0 2 = "R=" then
+              Message52.Reasoning
+                { text = String.sub p 2 (String.length p - 2) }
+            else
+              let rest = String.sub p 2 (String.length p - 2) in
+              let call = lc_before ':' rest in
+              let rest2 = lc_after ':' rest in
+              let state = lc_before ':' rest2 in
+              let meta = lc_after ':' rest2 in
+              let st =
+                match state with
+                | "running" ->
+                    Message52.Running
+                      { input = []; metadata = lc_meta_parse meta;
+                        data = None }
+                | "streaming" -> Message52.Streaming { input = meta }
+                | "completed" ->
+                    Message52.Completed
+                      { input = [];
+                        metadata =
+                          (if meta = "-" then None
+                           else Some (lc_meta_parse meta)) }
+                | _ ->
+                    Message52.Error
+                      { input = [];
+                        metadata =
+                          (if meta = "-" then None
+                           else Some (lc_meta_parse meta)) }
+              in
+              Message52.Tool { id = call; state = st })
+          (lc_split '/' (List.nth f 2))
+      else []
+    in
+    Message52.Assistant { base = { Message52.id }; content = parts }
+let lc_msg_render = function
+  | Message52.User m -> "U:" ^ m.base.id ^ ":" ^ m.text
+  | Message52.Assistant m ->
+      "A:" ^ m.base.id
+      ^ String.concat ""
+          (List.map
+             (fun p ->
+               "/"
+               ^
+               match p with
+               | Message52.Text t -> "T=" ^ t.text
+               | Message52.Reasoning t -> "R=" ^ t.text
+               | Message52.Tool t ->
+                   let state, meta =
+                     match t.state with
+                     | Message52.Running s ->
+                         ("running", lc_meta_render s.metadata)
+                     | Message52.Streaming s -> ("streaming", s.input)
+                     | Message52.Completed s ->
+                         ( "completed",
+                           match s.metadata with
+                           | None -> "-"
+                           | Some md -> lc_meta_render md )
+                     | Message52.Error s ->
+                         ( "error",
+                           match s.metadata with
+                           | None -> "-"
+                           | Some md -> lc_meta_render md )
+                   in
+                   "K=" ^ t.id ^ ":" ^ state ^ ":" ^ meta)
+             m.content)
+let lc_live_script script =
+  let out = ref [] in
+  List.iter
+    (fun op ->
+      let cmd = lc_before ':' op and rest = lc_after ':' op in
+      match cmd with
+      | "ts" ->
+          Live_overlay52.Live_text.set (lc_before '=' rest)
+            (lc_after '=' rest)
+      | "ta" ->
+          Live_overlay52.Live_text.append (lc_before '=' rest)
+            (lc_after '=' rest)
+      | "tc" -> Live_overlay52.Live_text.clear rest
+      | "ms" ->
+          let msg = lc_before ':' rest in
+          let r2 = lc_after ':' rest in
+          Live_overlay52.Live_tool_metadata.set msg (lc_before ':' r2)
+            (lc_meta_parse (lc_after ':' r2))
+      | "mc" -> Live_overlay52.Live_tool_metadata.clear rest
+      | "mcc" ->
+          Live_overlay52.Live_tool_metadata.clear
+            ~call_id:(lc_after ':' rest) (lc_before ':' rest)
+      | "ovt" ->
+          out :=
+            lc_msg_render
+              (Live_overlay52.Live_text.overlay (lc_msg_parse rest))
+            :: !out
+      | "ovm" ->
+          out :=
+            lc_msg_render
+              (Live_overlay52.Live_tool_metadata.overlay
+                 (lc_msg_parse rest))
+            :: !out
+      | "mg" ->
+          out :=
+            lc_meta_render
+              (Live_overlay52.Live_tool_metadata.merge
+                 (lc_meta_parse (lc_before '~' rest))
+                 (lc_meta_parse (lc_after '~' rest)))
+            :: !out
+      | _ -> ())
+    (lc_split ';' script);
+  match List.rev !out with
+  | [] -> "empty"
+  | xs -> String.concat " | " xs
+
+(* config_watch *)
+let lc_sources_parse spec =
+  let get k =
+    List.find_map
+      (fun f ->
+        if lc_before '=' f = k then Some (lc_after '=' f) else None)
+      (lc_split ';' spec)
+  in
+  let opt k = match get k with Some "-" | None -> None | Some v -> Some v in
+  let csv k = match opt k with None -> [] | Some v -> lc_split ',' v in
+  { Config_discovery52.system =
+      (match opt "sys" with
+       | None -> None
+       | Some v -> Some (lc_before '@' v, lc_after '@' v = "1"));
+    global = opt "glob";
+    explicit = opt "exp";
+    direct = csv "direct";
+    project =
+      List.map
+        (fun v -> (lc_before '@' v, lc_after '@' v = "1"))
+        (csv "proj");
+    claude = csv "claude";
+    agents = csv "agents" }
+let lc_plan spec =
+  let targets = Config_watch52.plan (lc_sources_parse spec) in
+  if targets = [] then "empty"
+  else
+    String.concat " | "
+      (List.map
+         (function
+           | Config_watch52.Directory d ->
+               "D:" ^ d.path ^ ":" ^ String.concat "+" d.ignore
+           | Config_watch52.Entries e ->
+               "E:" ^ e.path ^ ":" ^ String.concat "+" e.names)
+         targets)
+let lc_inputs spec refs realmap probes =
+  let mapl = lc_split ',' realmap in
+  let real_path p =
+    match
+      List.find_map
+        (fun m ->
+          if lc_before '>' m = p then Some (lc_after '>' m) else None)
+        mapl
+    with
+    | Some v -> v
+    | None -> p
+  in
+  let f =
+    Config_watch52.inputs ~real_path (lc_sources_parse spec)
+      (lc_split ',' refs)
+  in
+  String.concat "," (List.map (fun p -> lc_tf (f p)) (lc_split ',' probes))
+
+(* session_execution *)
+let lc_del_beh = ref [ "skip"; "skip"; "skip" ]
+let lc_set_beh = ref [ "skip"; "skip"; "skip" ]
+let lc_hook_log = ref []
+let () =
+  for i = 0 to 2 do
+    Session_execution52.on_deleted (fun id ->
+        match List.nth !lc_del_beh i with
+        | "ok" ->
+            lc_hook_log := ("del" ^ string_of_int i ^ ":" ^ id) :: !lc_hook_log
+        | "raise" -> failwith "hook"
+        | _ -> ());
+    Session_execution52.on_settle_asks (fun id ->
+        match List.nth !lc_set_beh i with
+        | "ok" ->
+            lc_hook_log := ("set" ^ string_of_int i ^ ":" ^ id) :: !lc_hook_log
+        | "raise" -> failwith "hook"
+        | _ -> ())
+  done
+let lc_sess_script script =
+  Thread52.current := 1;
+  Session_execution52.mutex.Mutex52.locks <- 0;
+  Session_execution52.mutex.Mutex52.unlocks <- 0;
+  Session_execution52.idle.Condition52.broadcasts <- 0;
+  Session_execution52.idle.Condition52.waits <- 0;
+  lc_del_beh := [ "skip"; "skip"; "skip" ];
+  lc_set_beh := [ "skip"; "skip"; "skip" ];
+  let waitq = ref [] in
+  Condition52.wait_hook :=
+    (fun () ->
+      match !waitq with
+      | [] -> raise Exit
+      | act :: rest ->
+          waitq := rest;
+          Session_execution52.finish_drain (lc_after ':' act));
+  let out = ref [] in
+  let push s = out := s :: !out in
+  List.iter
+    (fun op ->
+      let cmd = lc_before ':' op and rest = lc_after ':' op in
+      match cmd with
+      | "tid" -> Thread52.current := int_of_string rest
+      | "bd" ->
+          push
+            ("bd:" ^ rest ^ "="
+            ^ lc_tf (Session_execution52.begin_drain rest))
+      | "fd" ->
+          Session_execution52.finish_drain rest;
+          push ("fd:" ^ rest)
+      | "ia" ->
+          push
+            ("ia:" ^ rest ^ "="
+            ^ lc_tf (Session_execution52.is_active rest))
+      | "act" ->
+          let ids =
+            List.sort String.compare (Session_execution52.active ())
+          in
+          push ("act=" ^ (if ids = [] then "-" else String.concat "," ids))
+      | "wh" ->
+          waitq :=
+            !waitq @ List.filter (fun x -> x <> "") (lc_split ',' rest)
+      | "aw" -> (
+          try
+            Session_execution52.await_idle rest;
+            push ("aw:" ^ rest ^ "=idle")
+          with Exit -> push ("aw:" ^ rest ^ "=blocked"))
+      | "intr" ->
+          push
+            ("intr:" ^ rest ^ "="
+            ^ lc_tf (Session_execution52.interrupt rest))
+      | "ii" ->
+          push
+            ("ii:" ^ rest ^ "="
+            ^ lc_tf (Session_execution52.is_interrupted rest))
+      | "own" ->
+          push
+            ("own:" ^ rest ^ "="
+            ^ lc_tf (Session_execution52.is_owner rest))
+      | "claim" ->
+          let r =
+            match Session_execution52.claim_drain rest with
+            | Session_execution52.Owned -> "Owned"
+            | Session_execution52.Adopted -> "Adopted"
+            | Session_execution52.Reentry -> "Reentry"
+            | Session_execution52.Busy -> "Busy"
+          in
+          push ("claim:" ^ rest ^ "=" ^ r)
+      | "hk" ->
+          let beh = lc_split ',' (lc_after ':' rest) in
+          if lc_before ':' rest = "del" then lc_del_beh := beh
+          else lc_set_beh := beh
+      | "nd" ->
+          lc_hook_log := [];
+          Session_execution52.notify_deleted rest;
+          let got = List.rev !lc_hook_log in
+          push
+            ("nd:" ^ rest ^ "="
+            ^ (if got = [] then "-" else String.concat "," got))
+      | "sa" ->
+          lc_hook_log := [];
+          Session_execution52.settle_asks rest;
+          let got = List.rev !lc_hook_log in
+          push
+            ("sa:" ^ rest ^ "="
+            ^ (if got = [] then "-" else String.concat "," got))
+      | _ -> ())
+    (lc_split ';' script);
+  push
+    (Printf.sprintf "sync=%d/%d/%d/%d"
+       Session_execution52.mutex.Mutex52.locks
+       Session_execution52.mutex.Mutex52.unlocks
+       Session_execution52.idle.Condition52.broadcasts
+       Session_execution52.idle.Condition52.waits);
+  String.concat " | " (List.rev !out)
+
+(* codemode_fetch *)
+let rec lc_json_parse s =
+  if s = "z" then Json52.Null
+  else if String.length s >= 2 && String.sub s 0 2 = "s:" then
+    Json52.String (String.sub s 2 (String.length s - 2))
+  else if String.length s >= 2 && String.sub s 0 2 = "n:" then
+    Json52.Number (String.sub s 2 (String.length s - 2))
+  else if String.length s >= 2 && String.sub s 0 2 = "b:" then
+    Json52.Bool (String.sub s 2 (String.length s - 2) = "true")
+  else if String.length s >= 3 && String.sub s 0 3 = "a:[" then
+    Json52.Array
+      (List.map lc_json_parse
+         (lc_json_split (String.sub s 3 (String.length s - 4))))
+  else
+    Json52.Object
+      (List.map
+         (fun f -> (lc_before '=' f, lc_json_parse (lc_after '=' f)))
+         (lc_json_split (String.sub s 3 (String.length s - 4))))
+and lc_json_split s =
+  if s = "" then []
+  else
+    let depth = ref 0 and start = ref 0 and out = ref [] in
+    for i = 0 to String.length s - 1 do
+      (match s.[i] with
+       | '[' | '{' -> incr depth
+       | ']' | '}' -> decr depth
+       | ',' when !depth = 0 ->
+           out := String.sub s !start (i - !start) :: !out;
+           start := i + 1
+       | _ -> ())
+    done;
+    List.rev (String.sub s !start (String.length s - !start) :: !out)
+let lc_args_parse s =
+  if s = "" then []
+  else
+    let depth = ref 0 and start = ref 0 and out = ref [] in
+    for i = 0 to String.length s - 1 do
+      (match s.[i] with
+       | '[' | '{' -> incr depth
+       | ']' | '}' -> decr depth
+       | '|' when !depth = 0 ->
+           out := String.sub s !start (i - !start) :: !out;
+           start := i + 1
+       | _ -> ())
+    done;
+    List.map lc_json_parse
+      (List.rev (String.sub s !start (String.length s - !start) :: !out))
+let lc_result = function Ok v -> "Ok:" ^ v | Error e -> "Error:" ^ e
+
+(* deps *)
+let lc_case_no = ref 0
+let lc_env_parse spec =
+  incr lc_case_no;
+  let get k =
+    List.find_map
+      (fun f ->
+        if lc_before '=' f = k then Some (lc_after '=' f) else None)
+      (lc_split ';' spec)
+  in
+  let opt k = match get k with Some "-" | None -> None | Some v -> Some v in
+  let csv k = match opt k with None -> [] | Some v -> lc_split ',' v in
+  Which_util52.execs := csv "exec";
+  let bin = opt "bin" in
+  let state_dir =
+    "/tmp/lc52-state-" ^ string_of_int !lc_case_no
+  in
+  ignore (Sys.command ("rm -rf " ^ state_dir));
+  (match bin with
+   | Some b when String.length b > 10
+                 && String.sub b 0 10 = "/tmp/lc52-" ->
+       ignore (Sys.command ("rm -rf " ^ b));
+       List.iter
+         (fun d ->
+           ignore
+             (Sys.command
+                ("mkdir -p " ^ Filename.concat
+                   (Filename.concat b "ripgrep") d)))
+         (csv "rgdirs")
+   | _ -> ());
+  if get "marker" = Some "1" then begin
+    ignore (Sys.command ("mkdir -p " ^ state_dir));
+    let oc = open_out (Filename.concat state_dir "deps-checked") in
+    output_string oc "1\n";
+    close_out oc
+  end;
+  let getenv =
+    match opt "genv" with
+    | None -> None
+    | Some v ->
+        let pairs =
+          if v = "" then []
+          else
+            List.map (fun p -> (lc_before '=' p, lc_after '=' p))
+              (lc_split ',' v)
+        in
+        Some (fun name -> List.assoc_opt name pairs)
+  in
+  (opt "path", bin, getenv, state_dir, get)
+let lc_dep_render deps =
+  String.concat ";"
+    (List.map
+       (fun (d : Deps52.dep) ->
+         d.name ^ "|" ^ d.purpose ^ "|" ^ lc_tf d.required)
+       deps)
+let lc_manager = function
+  | "apt" -> Deps52.Apt
+  | "brew" -> Deps52.Brew
+  | "pacman" -> Deps52.Pacman
+  | _ -> Deps52.Dnf
+let lc_manager_name = function
+  | Some Deps52.Apt -> "apt"
+  | Some Deps52.Brew -> "brew"
+  | Some Deps52.Pacman -> "pacman"
+  | Some Deps52.Dnf -> "dnf"
+  | None -> "-"
+
+let () =
+  line "live.set_overlay_last_text" (lc_live_script "tc:m1;mc:m1;ts:m1=live;ovt:A,m1,T=old/R=think/T=older");
+  line "live.append_chain" (lc_live_script "tc:m1;ts:m1=he;ta:m1=llo;ta:m1=!;ovt:A,m1,T=x");
+  line "live.append_missing_noop" (lc_live_script "tc:m2;ta:m2=zz;ovt:A,m2,T=x");
+  line "live.set_replace" (lc_live_script "tc:m1;ts:m1=one;ts:m1=two;ovt:A,m1,T=x");
+  line "live.clear_then_overlay" (lc_live_script "tc:m1;ts:m1=live;tc:m1;ovt:A,m1,T=x");
+  line "live.no_text_part" (lc_live_script "tc:m1;ts:m1=live;ovt:A,m1,R=think/K=c1:running:-");
+  line "live.empty_content" (lc_live_script "tc:m1;ts:m1=live;ovt:A,m1,");
+  line "live.user_unchanged" (lc_live_script "tc:m1;ts:m1=live;ovt:U,m1,hello");
+  line "live.other_id_unchanged" (lc_live_script "tc:m1;tc:m2;ts:m1=live;ovt:A,m2,T=x");
+  line "live.empty_live_text" (lc_live_script "tc:m1;ts:m1=;ovt:A,m1,T=x/T=y");
+  line "live.tool_meta_merge" (lc_live_script "mc:m1;ms:m1:c1:b=s.2+c=s.3;ovm:A,m1,K=c1:running:a=s.1+b=s.old");
+  line "live.tool_meta_new_keys_order" (lc_live_script "mc:m1;ms:m1:c1:z=s.9+a=s.8;ovm:A,m1,K=c1:running:m=s.1");
+  line "live.tool_completed_unchanged" (lc_live_script "mc:m1;ms:m1:c1:b=s.2;ovm:A,m1,K=c1:completed:a=s.1");
+  line "live.tool_streaming_unchanged" (lc_live_script "mc:m1;ms:m1:c1:b=s.2;ovm:A,m1,K=c1:streaming:partial");
+  line "live.tool_error_unchanged" (lc_live_script "mc:m1;ms:m1:c1:b=s.2;ovm:A,m1,K=c1:error:a=s.1");
+  line "live.tool_other_call" (lc_live_script "mc:m1;ms:m1:c9:b=s.2;ovm:A,m1,K=c1:running:a=s.1");
+  line "live.tool_two_calls" (lc_live_script "mc:m1;ms:m1:c1:x=i.1;ms:m1:c2:y=b.true;ovm:A,m1,K=c1:running:-/T=t/K=c2:running:z=n.");
+  line "live.meta_set_replace" (lc_live_script "mc:m1;ms:m1:c1:a=s.1;ms:m1:c1:b=s.2;ovm:A,m1,K=c1:running:-");
+  line "live.meta_clear_call" (lc_live_script "mc:m1;ms:m1:c1:a=s.1;ms:m1:c2:b=s.2;mcc:m1:c1;ovm:A,m1,K=c1:running:-/K=c2:running:-");
+  line "live.meta_clear_last_call_removes_msg" (lc_live_script "mc:m1;ms:m1:c1:a=s.1;mcc:m1:c1;ovm:A,m1,K=c1:running:-");
+  line "live.meta_clear_all" (lc_live_script "mc:m1;ms:m1:c1:a=s.1;mc:m1;ovm:A,m1,K=c1:running:-");
+  line "live.meta_clear_missing" (lc_live_script "mc:m9;mcc:m9:c1;ovm:A,m9,K=c1:running:a=s.1");
+  line "live.meta_user_unchanged" (lc_live_script "mc:m1;ms:m1:c1:a=s.1;ovm:U,m1,hello");
+  line "live.meta_kinds" (lc_live_script "mc:m1;ms:m1:c1:i=i.42+f=f.1.5+b=b.false+n=n.+a=a.x+o=o.k;ovm:A,m1,K=c1:running:-");
+  line "live.merge_direct" (lc_live_script "mg:a=s.1+b=s.2~b=s.9+c=s.3");
+  line "live.merge_empty_base" (lc_live_script "mg:-~a=s.1");
+  line "live.merge_empty_overlay" (lc_live_script "mg:a=s.1~-");
+  line "live.merge_both_empty" (lc_live_script "mg:-~-");
+  line "live.merge_dup_overlay_first_wins" (lc_live_script "mg:a=s.1~a=s.2+a=s.3");
+  line "live.merge_dup_base" (lc_live_script "mg:a=s.1+a=s.2~a=s.9");
+  line "live.both_overlays" (lc_live_script "tc:m1;mc:m1;ts:m1=live;ms:m1:c1:b=s.2;ovt:A,m1,T=x/K=c1:running:a=s.1;ovm:A,m1,T=x/K=c1:running:a=s.1");
+  line "watch.ignored" (String.concat "," Config_watch52.ignored_directories);
+  line "watch.ignore_globs" (String.concat "," Config_watch52.ignore_globs);
+  line "watch.contains.same" (lc_tf (Config_watch52.contains "/a/b" "/a/b"));
+  line "watch.contains.child" (lc_tf (Config_watch52.contains "/a/b" "/a/b/c"));
+  line "watch.contains.prefix_no_slash" (lc_tf (Config_watch52.contains "/a/b" "/a/bc"));
+  line "watch.contains.root_child" (lc_tf (Config_watch52.contains "/" "/a"));
+  line "watch.contains.root_same" (lc_tf (Config_watch52.contains "/" "/"));
+  line "watch.contains.parent_of" (lc_tf (Config_watch52.contains "/a/b/c" "/a/b"));
+  line "watch.contains.relative_child" (lc_tf (Config_watch52.contains "/cwd/a" "a/b"));
+  line "watch.contains.dotdot" (lc_tf (Config_watch52.contains "/a" "/a/b/../c"));
+  line "watch.contains.dot" (lc_tf (Config_watch52.contains "/a/b" "/a/./b/c"));
+  line "watch.contains.trailing" (lc_tf (Config_watch52.contains "/a/b/" "/a/b/c"));
+  line "watch.contains.empty_parent" (lc_tf (Config_watch52.contains "" "/cwd/x"));
+  line "watch.contains.case" (lc_tf (Config_watch52.contains "/A" "/a/b"));
+  line "watch.contains.deep" (lc_tf (Config_watch52.contains "/a" "/a/b/c/d"));
+  line "watch.contains.sibling" (lc_tf (Config_watch52.contains "/a/b" "/a/c"));
+  line "watch.plan.empty" (lc_plan "sys=-;glob=-;exp=-;direct=-;proj=-;claude=-;agents=-");
+  line "watch.plan.global_only" (lc_plan "glob=/g");
+  line "watch.plan.system_present" (lc_plan "sys=/sys@1");
+  line "watch.plan.system_absent" (lc_plan "sys=/sys@0");
+  line "watch.plan.project_mixed" (lc_plan "proj=/p1@1,/p2@0,/p3@1");
+  line "watch.plan.direct_files" (lc_plan "direct=/a/opencode.json,/a/other.json,/b/x.json");
+  line "watch.plan.covered_by_global" (lc_plan "glob=/g;direct=/g/opencode.json,/g/sub/x.json");
+  line "watch.plan.dir_itself_uncovered" (lc_plan "glob=/g;direct=/g");
+  line "watch.plan.claude_agents" (lc_plan "claude=/c/CLAUDE.md;agents=/c/AGENTS.md,/d/AGENTS.md");
+  line "watch.plan.explicit" (lc_plan "exp=/e/custom.json");
+  line "watch.plan.dup_targets" (lc_plan "glob=/g;proj=/g@1");
+  line "watch.plan.dup_files" (lc_plan "direct=/a/x.json,/a/x.json");
+  line "watch.plan.names_sorted" (lc_plan "direct=/a/z.json,/a/a.json,/a/m.json");
+  line "watch.plan.parent_first_seen" (lc_plan "direct=/b/x.json,/a/y.json,/b/z.json");
+  line "watch.plan.nested_project" (lc_plan "proj=/p@1,/p/sub@1;direct=/p/sub/x.json");
+  line "watch.plan.relative_paths" (lc_plan "direct=rel/x.json,rel/y.json");
+  line "watch.plan.root_global" (lc_plan "glob=/;direct=/x.json");
+  line "watch.plan.full" (lc_plan "sys=/sys@1;glob=/g;exp=/e/c.json;direct=/d/x.json;proj=/p@1,/q@0;claude=/c/CLAUDE.md;agents=/a/AGENTS.md");
+  line "watch.inputs.basic" (lc_inputs "glob=/g" "" "" "/g,/g/opencode.json,/g/opencode.jsonc,/g/other.json");
+  line "watch.inputs.case_insensitive" (lc_inputs "glob=/G" "" "" "/g/OPENCODE.JSON,/G/opencode.json");
+  line "watch.inputs.project_names" (lc_inputs "proj=/p@1,/q@0" "" "" "/p/opencode.json,/q/opencode.jsonc,/q,/r/opencode.json");
+  line "watch.inputs.direct_claude_agents_exp" (lc_inputs "direct=/d/x.json;claude=/c/CLAUDE.md;agents=/a/AGENTS.md;exp=/e/c.json" "" "" "/d/x.json,/c/claude.md,/a/agents.md,/e/c.json,/d/y.json");
+  line "watch.inputs.refs_and_real" (lc_inputs "glob=/g" "/r/ref.md,/r/two.md" "/r/ref.md>/real/ref.md" "/r/ref.md,/real/ref.md,/r/two.md,/real/two.md");
+  line "watch.inputs.system_root" (lc_inputs "sys=/sys@0" "" "" "/sys,/sys/opencode.json");
+  line "watch.inputs.normalize_probe" (lc_inputs "glob=/g" "" "" "/g/sub/../opencode.json,./x.json");
+  line "watch.inputs.empty" (lc_inputs "glob=-" "" "" "/g,/g/opencode.json");
+  line "sess.begin_finish" (lc_sess_script "fd:s1;bd:s1;ia:s1;fd:s1;ia:s1");
+  line "sess.begin_twice_coalesce" (lc_sess_script "fd:s1;bd:s1;bd:s1;act;fd:s1");
+  line "sess.interrupt_active" (lc_sess_script "fd:s1;bd:s1;intr:s1;ii:s1;fd:s1;ii:s1");
+  line "sess.interrupt_idle" (lc_sess_script "fd:s1;intr:s1;ii:s1");
+  line "sess.begin_clears_interrupted" (lc_sess_script "fd:s1;bd:s1;intr:s1;fd:s1;bd:s1;ii:s1;fd:s1");
+  line "sess.claim_owned" (lc_sess_script "fd:s1;claim:s1;ia:s1;own:s1;fd:s1");
+  line "sess.claim_reentry" (lc_sess_script "fd:s1;claim:s1;claim:s1;fd:s1");
+  line "sess.claim_busy_other_thread" (lc_sess_script "fd:s1;tid:1;claim:s1;tid:2;claim:s1;own:s1;tid:1;own:s1;fd:s1");
+  line "sess.claim_adopted" (lc_sess_script "fd:s1;tid:1;bd:s1;tid:2;claim:s1;own:s1;fd:s1");
+  line "sess.claim_adopted_then_busy" (lc_sess_script "fd:s1;tid:1;bd:s1;tid:2;claim:s1;tid:3;claim:s1;fd:s1");
+  line "sess.owner_begin" (lc_sess_script "fd:s1;tid:7;bd:s1;own:s1;tid:8;own:s1;fd:s1");
+  line "sess.owner_idle" (lc_sess_script "fd:s1;own:s1");
+  line "sess.active_list" (lc_sess_script "fd:s1;fd:s2;fd:s3;bd:s2;bd:s1;bd:s3;act;fd:s1;act;fd:s2;fd:s3");
+  line "sess.active_empty" (lc_sess_script "fd:s1;act");
+  line "sess.await_idle_immediate" (lc_sess_script "fd:s1;aw:s1");
+  line "sess.await_waits_finish" (lc_sess_script "fd:s1;bd:s1;wh:finish:s1;aw:s1;ia:s1");
+  line "sess.await_waits_other_first" (lc_sess_script "fd:s1;fd:s2;bd:s1;bd:s2;wh:finish:s2,finish:s1;aw:s1;act;fd:s2");
+  line "sess.await_blocked" (lc_sess_script "fd:s1;bd:s1;aw:s1;fd:s1");
+  line "sess.hooks_deleted" (lc_sess_script "hk:del:ok,raise,ok;nd:s1");
+  line "sess.hooks_deleted_skip" (lc_sess_script "hk:del:skip,ok,skip;nd:s2");
+  line "sess.hooks_settle" (lc_sess_script "hk:settle:raise,ok,ok;sa:s1");
+  line "sess.hooks_none" (lc_sess_script "nd:s1;sa:s1");
+  line "sess.interrupt_then_claim_clears" (lc_sess_script "fd:s1;bd:s1;intr:s1;fd:s1;claim:s1;ii:s1;fd:s1");
+  line "sess.finish_idle_broadcast" (lc_sess_script "fd:s9;fd:s9");
+  line "fetch.timeout" (string_of_int Codemode_fetch52.timeout_ms);
+  line "fetch.max_redirects" (string_of_int Codemode_fetch52.max_redirects);
+  line "fetch.redirect_statuses" (String.concat "," (List.map string_of_int Codemode_fetch52.redirect_statuses));
+  line "fetch.is_record.obj" (lc_tf (Codemode_fetch52.is_record (lc_json_parse "o:{a=n:1}")));
+  line "fetch.is_record.arr" (lc_tf (Codemode_fetch52.is_record (lc_json_parse "a:[n:1]")));
+  line "fetch.is_record.str" (lc_tf (Codemode_fetch52.is_record (lc_json_parse "s:x")));
+  line "fetch.is_record.null" (lc_tf (Codemode_fetch52.is_record (lc_json_parse "z")));
+  line "fetch.is_record.num" (lc_tf (Codemode_fetch52.is_record (lc_json_parse "n:1")));
+  line "fetch.is_record.bool" (lc_tf (Codemode_fetch52.is_record (lc_json_parse "b:true")));
+  line "fetch.is_record.empty_obj" (lc_tf (Codemode_fetch52.is_record (lc_json_parse "o:{}")));
+  line "fetch.idempotent.no_args" (lc_tf (Codemode_fetch52.idempotent (lc_args_parse "")));
+  line "fetch.idempotent.input_only" (lc_tf (Codemode_fetch52.idempotent (lc_args_parse "s:https://x.test")));
+  line "fetch.idempotent.init_no_method" (lc_tf (Codemode_fetch52.idempotent (lc_args_parse "s:u|o:{headers=o:{}}")));
+  line "fetch.idempotent.get" (lc_tf (Codemode_fetch52.idempotent (lc_args_parse "s:u|o:{method=s:get}")));
+  line "fetch.idempotent.head_upper" (lc_tf (Codemode_fetch52.idempotent (lc_args_parse "s:u|o:{method=s:HEAD}")));
+  line "fetch.idempotent.post" (lc_tf (Codemode_fetch52.idempotent (lc_args_parse "s:u|o:{method=s:POST}")));
+  line "fetch.idempotent.put" (lc_tf (Codemode_fetch52.idempotent (lc_args_parse "s:u|o:{method=s:put}")));
+  line "fetch.idempotent.method_number" (lc_tf (Codemode_fetch52.idempotent (lc_args_parse "s:u|o:{method=n:42}")));
+  line "fetch.idempotent.method_null" (lc_tf (Codemode_fetch52.idempotent (lc_args_parse "s:u|o:{method=z}")));
+  line "fetch.idempotent.method_bool" (lc_tf (Codemode_fetch52.idempotent (lc_args_parse "s:u|o:{method=b:true}")));
+  line "fetch.idempotent.method_obj" (lc_tf (Codemode_fetch52.idempotent (lc_args_parse "s:u|o:{method=o:{}}")));
+  line "fetch.idempotent.init_string" (lc_tf (Codemode_fetch52.idempotent (lc_args_parse "s:u|s:POST")));
+  line "fetch.idempotent.init_null" (lc_tf (Codemode_fetch52.idempotent (lc_args_parse "s:u|z")));
+  line "fetch.idempotent.init_array" (lc_tf (Codemode_fetch52.idempotent (lc_args_parse "s:u|a:[s:POST]")));
+  line "fetch.idempotent.dup_method_first" (lc_tf (Codemode_fetch52.idempotent (lc_args_parse "s:u|o:{method=s:POST,method=s:GET}")));
+  line "fetch.idempotent.extra_args" (lc_tf (Codemode_fetch52.idempotent (lc_args_parse "s:u|o:{method=s:GET}|s:extra")));
+  line "fetch.idempotent.method_mixed_case" (lc_tf (Codemode_fetch52.idempotent (lc_args_parse "s:u|o:{method=s:HeAd}")));
+  line "fetch.display.basic" ((let (m, u) = Codemode_fetch52.display (lc_args_parse "s:https://x.test/a") in m ^ "|" ^ u));
+  line "fetch.display.post" ((let (m, u) = Codemode_fetch52.display (lc_args_parse "s:https://x.test|o:{method=s:post}") in m ^ "|" ^ u));
+  line "fetch.display.no_args" ((let (m, u) = Codemode_fetch52.display (lc_args_parse "") in m ^ "|" ^ u));
+  line "fetch.display.input_number" ((let (m, u) = Codemode_fetch52.display (lc_args_parse "n:42") in m ^ "|" ^ u));
+  line "fetch.display.input_bool" ((let (m, u) = Codemode_fetch52.display (lc_args_parse "b:false") in m ^ "|" ^ u));
+  line "fetch.display.input_null" ((let (m, u) = Codemode_fetch52.display (lc_args_parse "z") in m ^ "|" ^ u));
+  line "fetch.display.input_array" ((let (m, u) = Codemode_fetch52.display (lc_args_parse "a:[s:a,n:1,b:true,z]") in m ^ "|" ^ u));
+  line "fetch.display.input_nested_array" ((let (m, u) = Codemode_fetch52.display (lc_args_parse "a:[a:[s:a],o:{x=n:1},s:b]") in m ^ "|" ^ u));
+  line "fetch.display.input_object" ((let (m, u) = Codemode_fetch52.display (lc_args_parse "o:{url=s:x}") in m ^ "|" ^ u));
+  line "fetch.display.method_number" ((let (m, u) = Codemode_fetch52.display (lc_args_parse "s:u|o:{method=n:7}") in m ^ "|" ^ u));
+  line "fetch.display.method_array" ((let (m, u) = Codemode_fetch52.display (lc_args_parse "s:u|o:{method=a:[s:get,s:x]}") in m ^ "|" ^ u));
+  line "fetch.display.method_null" ((let (m, u) = Codemode_fetch52.display (lc_args_parse "s:u|o:{method=z}") in m ^ "|" ^ u));
+  line "fetch.display.method_object" ((let (m, u) = Codemode_fetch52.display (lc_args_parse "s:u|o:{method=o:{}}") in m ^ "|" ^ u));
+  line "fetch.display.init_non_object" ((let (m, u) = Codemode_fetch52.display (lc_args_parse "s:u|s:POST") in m ^ "|" ^ u));
+  line "fetch.strip_fragment.frag" (Codemode_fetch52.strip_fragment "https://x.test/a#sec");
+  line "fetch.strip_fragment.no_frag" (Codemode_fetch52.strip_fragment "https://x.test/a");
+  line "fetch.strip_fragment.only_frag" (Codemode_fetch52.strip_fragment "#x");
+  line "fetch.strip_fragment.empty" (Codemode_fetch52.strip_fragment "");
+  line "fetch.strip_fragment.multi" (Codemode_fetch52.strip_fragment "a#b#c");
+  line "fetch.scheme.https" ((match Codemode_fetch52.scheme_of "https://x.test" with Some s -> s | None -> "-"));
+  line "fetch.scheme.upper" ((match Codemode_fetch52.scheme_of "HTTPS://x.test" with Some s -> s | None -> "-"));
+  line "fetch.scheme.file" ((match Codemode_fetch52.scheme_of "file:///etc/passwd" with Some s -> s | None -> "-"));
+  line "fetch.scheme.no_colon" ((match Codemode_fetch52.scheme_of "x.test/a" with Some s -> s | None -> "-"));
+  line "fetch.scheme.colon_first" ((match Codemode_fetch52.scheme_of ":foo" with Some s -> s | None -> "-"));
+  line "fetch.scheme.empty" ((match Codemode_fetch52.scheme_of "" with Some s -> s | None -> "-"));
+  line "fetch.scheme.opencode" ((match Codemode_fetch52.scheme_of "opencode://api" with Some s -> s | None -> "-"));
+  line "fetch.scheme.port" ((match Codemode_fetch52.scheme_of "x.test:8080/a" with Some s -> s | None -> "-"));
+  line "fetch.has_credentials.creds" (lc_tf (Codemode_fetch52.has_credentials "https://user:pass@x.test/a"));
+  line "fetch.has_credentials.user_only" (lc_tf (Codemode_fetch52.has_credentials "https://user@x.test/"));
+  line "fetch.has_credentials.no_creds" (lc_tf (Codemode_fetch52.has_credentials "https://x.test/@y"));
+  line "fetch.has_credentials.at_in_path" (lc_tf (Codemode_fetch52.has_credentials "https://x.test/a@b"));
+  line "fetch.has_credentials.no_slashes" (lc_tf (Codemode_fetch52.has_credentials "mailto:a@b.test"));
+  line "fetch.has_credentials.empty_authority" (lc_tf (Codemode_fetch52.has_credentials "https:///a@b"));
+  line "fetch.has_credentials.query_at" (lc_tf (Codemode_fetch52.has_credentials "https://x.test/?a=@"));
+  line "fetch.validate_initial.ok_https" (lc_result (Codemode_fetch52.validate_initial "https://x.test/a#frag"));
+  line "fetch.validate_initial.file" (lc_result (Codemode_fetch52.validate_initial "file:///etc/passwd"));
+  line "fetch.validate_initial.file_upper" (lc_result (Codemode_fetch52.validate_initial "FILE:///etc/passwd"));
+  line "fetch.validate_initial.creds" (lc_result (Codemode_fetch52.validate_initial "https://u:p@x.test/"));
+  line "fetch.validate_initial.opencode" (lc_result (Codemode_fetch52.validate_initial "opencode://api/x"));
+  line "fetch.validate_initial.relative" (lc_result (Codemode_fetch52.validate_initial "/a/b"));
+  line "fetch.validate_initial.empty" (lc_result (Codemode_fetch52.validate_initial ""));
+  line "fetch.validate_redirect.ok_http" (lc_result (Codemode_fetch52.validate_redirect ~from:"https://a.test" "http://x.test/a#frag"));
+  line "fetch.validate_redirect.ok_https" (lc_result (Codemode_fetch52.validate_redirect ~from:"https://a.test" "https://x.test/"));
+  line "fetch.validate_redirect.file" (lc_result (Codemode_fetch52.validate_redirect ~from:"https://a.test" "file:///etc/passwd"));
+  line "fetch.validate_redirect.ftp" (lc_result (Codemode_fetch52.validate_redirect ~from:"https://a.test" "ftp://x.test/"));
+  line "fetch.validate_redirect.creds" (lc_result (Codemode_fetch52.validate_redirect ~from:"https://a.test" "https://u:p@x.test/"));
+  line "fetch.validate_redirect.relative" (lc_result (Codemode_fetch52.validate_redirect ~from:"https://a.test" "/a/b"));
+  line "fetch.validate_redirect.empty" (lc_result (Codemode_fetch52.validate_redirect ~from:"https://a.test" ""));
+  line "fetch.validate_redirect.opencode" (lc_result (Codemode_fetch52.validate_redirect ~from:"https://a.test" "opencode://api"));
+  line "fetch.is_redirect.200" (lc_tf (Codemode_fetch52.is_redirect_status 200));
+  line "fetch.is_redirect.300" (lc_tf (Codemode_fetch52.is_redirect_status 300));
+  line "fetch.is_redirect.301" (lc_tf (Codemode_fetch52.is_redirect_status 301));
+  line "fetch.is_redirect.302" (lc_tf (Codemode_fetch52.is_redirect_status 302));
+  line "fetch.is_redirect.303" (lc_tf (Codemode_fetch52.is_redirect_status 303));
+  line "fetch.is_redirect.304" (lc_tf (Codemode_fetch52.is_redirect_status 304));
+  line "fetch.is_redirect.307" (lc_tf (Codemode_fetch52.is_redirect_status 307));
+  line "fetch.is_redirect.308" (lc_tf (Codemode_fetch52.is_redirect_status 308));
+  line "fetch.is_redirect.404" (lc_tf (Codemode_fetch52.is_redirect_status 404));
+  line "fetch.redirected.303_post" ((let (m, d) = Codemode_fetch52.redirected_method ~status:303 ~method_:"POST" in m ^ "|" ^ lc_tf d));
+  line "fetch.redirected.303_head" ((let (m, d) = Codemode_fetch52.redirected_method ~status:303 ~method_:"HEAD" in m ^ "|" ^ lc_tf d));
+  line "fetch.redirected.303_get" ((let (m, d) = Codemode_fetch52.redirected_method ~status:303 ~method_:"get" in m ^ "|" ^ lc_tf d));
+  line "fetch.redirected.301_post" ((let (m, d) = Codemode_fetch52.redirected_method ~status:301 ~method_:"POST" in m ^ "|" ^ lc_tf d));
+  line "fetch.redirected.302_post_lower" ((let (m, d) = Codemode_fetch52.redirected_method ~status:302 ~method_:"post" in m ^ "|" ^ lc_tf d));
+  line "fetch.redirected.301_get" ((let (m, d) = Codemode_fetch52.redirected_method ~status:301 ~method_:"GET" in m ^ "|" ^ lc_tf d));
+  line "fetch.redirected.307_post" ((let (m, d) = Codemode_fetch52.redirected_method ~status:307 ~method_:"POST" in m ^ "|" ^ lc_tf d));
+  line "fetch.redirected.308_put" ((let (m, d) = Codemode_fetch52.redirected_method ~status:308 ~method_:"PUT" in m ^ "|" ^ lc_tf d));
+  line "fetch.redirected.200_post" ((let (m, d) = Codemode_fetch52.redirected_method ~status:200 ~method_:"POST" in m ^ "|" ^ lc_tf d));
+  line "fetch.origin.basic" (Codemode_fetch52.origin_of "https://x.test/a/b?c=d");
+  line "fetch.origin.port" (Codemode_fetch52.origin_of "http://x.test:8080/a");
+  line "fetch.origin.creds" (Codemode_fetch52.origin_of "https://u:p@x.test/a");
+  line "fetch.origin.upper_scheme" (Codemode_fetch52.origin_of "HTTPS://X.test/a");
+  line "fetch.origin.no_path" (Codemode_fetch52.origin_of "https://x.test");
+  line "fetch.origin.no_scheme" (Codemode_fetch52.origin_of "x.test/a");
+  line "fetch.origin.file" (Codemode_fetch52.origin_of "file:///etc/passwd");
+  line "fetch.origin.empty" (Codemode_fetch52.origin_of "");
+  line "fetch.encode_uri.plain" (Codemode_fetch52.encode_uri_component "/home/user/proj");
+  line "fetch.encode_uri.space" (Codemode_fetch52.encode_uri_component "/a b/c");
+  line "fetch.encode_uri.unreserved" (Codemode_fetch52.encode_uri_component "Az09-_.!~*'()");
+  line "fetch.encode_uri.reserved" (Codemode_fetch52.encode_uri_component "a+b=c&d?e");
+  line "fetch.encode_uri.percent" (Codemode_fetch52.encode_uri_component "100%");
+  line "fetch.encode_uri.empty" (Codemode_fetch52.encode_uri_component "");
+  line "fetch.encode_uri.utf8" (Codemode_fetch52.encode_uri_component "/cafÃ©");
+  line "fetch.contains.found" (lc_tf (Codemode_fetch52.contains_sub "hello world" "wor"));
+  line "fetch.contains.not_found" (lc_tf (Codemode_fetch52.contains_sub "hello" "z"));
+  line "fetch.contains.empty_needle" (lc_tf (Codemode_fetch52.contains_sub "hello" ""));
+  line "fetch.contains.empty_text" (lc_tf (Codemode_fetch52.contains_sub "" "a"));
+  line "fetch.contains.both_empty" (lc_tf (Codemode_fetch52.contains_sub "" ""));
+  line "fetch.contains.whole" (lc_tf (Codemode_fetch52.contains_sub "abc" "abc"));
+  line "fetch.contains.longer" (lc_tf (Codemode_fetch52.contains_sub "ab" "abc"));
+  line "fetch.headers.inject" ((let hs = Codemode_fetch52.opencode_headers ~directory:"/home/u/proj" ~path:"/session" [] in if hs = [] then "empty" else String.concat "," (List.map (fun (k, v) -> k ^ "=" ^ v) hs)));
+  line "fetch.headers.existing" ((let hs = Codemode_fetch52.opencode_headers ~directory:"/d" ~path:"/session" [("x-opencode-directory", "preset")] in if hs = [] then "empty" else String.concat "," (List.map (fun (k, v) -> k ^ "=" ^ v) hs)));
+  line "fetch.headers.existing_case" ((let hs = Codemode_fetch52.opencode_headers ~directory:"/d" ~path:"/session" [("X-OpenCode-Directory", "preset")] in if hs = [] then "empty" else String.concat "," (List.map (fun (k, v) -> k ^ "=" ^ v) hs)));
+  line "fetch.headers.path_carries" ((let hs = Codemode_fetch52.opencode_headers ~directory:"/d" ~path:"/x?location[directory]=%2Fd" [] in if hs = [] then "empty" else String.concat "," (List.map (fun (k, v) -> k ^ "=" ^ v) hs)));
+  line "fetch.headers.normalize_dup" ((let hs = Codemode_fetch52.opencode_headers ~directory:"/d" ~path:"/s" [("Content-Type", "text/plain"); ("content-type", "application/json"); ("Accept", "*/*")] in if hs = [] then "empty" else String.concat "," (List.map (fun (k, v) -> k ^ "=" ^ v) hs)));
+  line "fetch.headers.order_last_wins" ((let hs = Codemode_fetch52.opencode_headers ~directory:"/d" ~path:"/s" [("a", "1"); ("b", "2"); ("a", "3")] in if hs = [] then "empty" else String.concat "," (List.map (fun (k, v) -> k ^ "=" ^ v) hs)));
+  line "fetch.headers.encode_dir" ((let hs = Codemode_fetch52.opencode_headers ~directory:"/a b/c+d" ~path:"/s" [("accept", "text/html")] in if hs = [] then "empty" else String.concat "," (List.map (fun (k, v) -> k ^ "=" ^ v) hs)));
+  line "deps.required_table" (lc_dep_render Deps52.required_deps);
+  line "deps.optional_table" (lc_dep_render Deps52.optional_deps);
+  line "deps.env_override.rg" ((match Deps52.env_override "rg" with Some v -> v | None -> "-"));
+  line "deps.env_override.ffmpeg" ((match Deps52.env_override "ffmpeg" with Some v -> v | None -> "-"));
+  line "deps.env_override.curl" ((match Deps52.env_override "curl" with Some v -> v | None -> "-"));
+  line "deps.env_override.sqlite3" ((match Deps52.env_override "sqlite3" with Some v -> v | None -> "-"));
+  line "deps.env_override.bun" ((match Deps52.env_override "bun" with Some v -> v | None -> "-"));
+  line "deps.env_override.empty" ((match Deps52.env_override "" with Some v -> v | None -> "-"));
+  line "deps.marker_path" (Deps52.marker_path "/state/dir");
+  line "deps.run_install_empty" (string_of_int (Deps52.run_install []));
+  line "deps.find.in_path" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/usr/bin:/bin;exec=/bin/sqlite3" in match Deps52.find_tool ~path ~bin ~getenv "sqlite3" with Some v -> v | None -> "-"));
+  line "deps.present.in_path" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/usr/bin:/bin;exec=/bin/sqlite3" in lc_tf (Deps52.present ~path ~bin ~getenv "sqlite3")));
+  line "deps.find.first_path_wins" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a:/b;exec=/a/git,/b/git" in match Deps52.find_tool ~path ~bin ~getenv "git" with Some v -> v | None -> "-"));
+  line "deps.present.first_path_wins" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a:/b;exec=/a/git,/b/git" in lc_tf (Deps52.present ~path ~bin ~getenv "git")));
+  line "deps.find.missing" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a:/b;exec=/a/curl" in match Deps52.find_tool ~path ~bin ~getenv "git" with Some v -> v | None -> "-"));
+  line "deps.present.missing" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a:/b;exec=/a/curl" in lc_tf (Deps52.present ~path ~bin ~getenv "git")));
+  line "deps.find.bin_appended" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;bin=/tmp/lc52-bin1;exec=/tmp/lc52-bin1/rg" in match Deps52.find_tool ~path ~bin ~getenv "rg" with Some v -> v | None -> "-"));
+  line "deps.present.bin_appended" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;bin=/tmp/lc52-bin1;exec=/tmp/lc52-bin1/rg" in lc_tf (Deps52.present ~path ~bin ~getenv "rg")));
+  line "deps.find.empty_path_bin" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=;bin=/tmp/lc52-bin2;exec=/tmp/lc52-bin2/rg" in match Deps52.find_tool ~path ~bin ~getenv "rg" with Some v -> v | None -> "-"));
+  line "deps.present.empty_path_bin" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=;bin=/tmp/lc52-bin2;exec=/tmp/lc52-bin2/rg" in lc_tf (Deps52.present ~path ~bin ~getenv "rg")));
+  line "deps.find.empty_dir_dot" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=:/a;exec=./git" in match Deps52.find_tool ~path ~bin ~getenv "git" with Some v -> v | None -> "-"));
+  line "deps.present.empty_dir_dot" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=:/a;exec=./git" in lc_tf (Deps52.present ~path ~bin ~getenv "git")));
+  line "deps.find.slash_cmd" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;exec=/opt/tools/git" in match Deps52.find_tool ~path ~bin ~getenv "/opt/tools/git" with Some v -> v | None -> "-"));
+  line "deps.present.slash_cmd" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;exec=/opt/tools/git" in lc_tf (Deps52.present ~path ~bin ~getenv "/opt/tools/git")));
+  line "deps.find.slash_cmd_missing" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;exec=-" in match Deps52.find_tool ~path ~bin ~getenv "/opt/tools/git" with Some v -> v | None -> "-"));
+  line "deps.present.slash_cmd_missing" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;exec=-" in lc_tf (Deps52.present ~path ~bin ~getenv "/opt/tools/git")));
+  line "deps.find.ffmpeg_override_ok" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;genv=OPENCODE_FFMPEG_PATH=/opt/ff/ffmpeg;exec=/opt/ff/ffmpeg" in match Deps52.find_tool ~path ~bin ~getenv "ffmpeg" with Some v -> v | None -> "-"));
+  line "deps.present.ffmpeg_override_ok" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;genv=OPENCODE_FFMPEG_PATH=/opt/ff/ffmpeg;exec=/opt/ff/ffmpeg" in lc_tf (Deps52.present ~path ~bin ~getenv "ffmpeg")));
+  line "deps.find.ffmpeg_override_stale" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;genv=OPENCODE_FFMPEG_PATH=/opt/ff/ffmpeg;exec=/a/ffmpeg" in match Deps52.find_tool ~path ~bin ~getenv "ffmpeg" with Some v -> v | None -> "-"));
+  line "deps.present.ffmpeg_override_stale" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;genv=OPENCODE_FFMPEG_PATH=/opt/ff/ffmpeg;exec=/a/ffmpeg" in lc_tf (Deps52.present ~path ~bin ~getenv "ffmpeg")));
+  line "deps.find.ffmpeg_override_empty" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;genv=OPENCODE_FFMPEG_PATH=;exec=/a/ffmpeg" in match Deps52.find_tool ~path ~bin ~getenv "ffmpeg" with Some v -> v | None -> "-"));
+  line "deps.present.ffmpeg_override_empty" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;genv=OPENCODE_FFMPEG_PATH=;exec=/a/ffmpeg" in lc_tf (Deps52.present ~path ~bin ~getenv "ffmpeg")));
+  line "deps.find.rg_override_ok" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;genv=OPENCODE_RIPGREP_PATH=/opt/rg/rg;exec=/opt/rg/rg" in match Deps52.find_tool ~path ~bin ~getenv "rg" with Some v -> v | None -> "-"));
+  line "deps.present.rg_override_ok" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;genv=OPENCODE_RIPGREP_PATH=/opt/rg/rg;exec=/opt/rg/rg" in lc_tf (Deps52.present ~path ~bin ~getenv "rg")));
+  line "deps.find.rg_override_stale_fallthrough" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;bin=/tmp/lc52-bin3;genv=OPENCODE_RIPGREP_PATH=/opt/rg/rg;exec=/tmp/lc52-bin3/ripgrep/16.0.0/rg" in match Deps52.find_tool ~path ~bin ~getenv "rg" with Some v -> v | None -> "-"));
+  line "deps.present.rg_override_stale_fallthrough" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;bin=/tmp/lc52-bin3;genv=OPENCODE_RIPGREP_PATH=/opt/rg/rg;exec=/tmp/lc52-bin3/ripgrep/16.0.0/rg" in lc_tf (Deps52.present ~path ~bin ~getenv "rg")));
+  line "deps.find.rg_downloaded_16" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;bin=/tmp/lc52-bin4;exec=/tmp/lc52-bin4/ripgrep/16.0.0/rg" in match Deps52.find_tool ~path ~bin ~getenv "rg" with Some v -> v | None -> "-"));
+  line "deps.present.rg_downloaded_16" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;bin=/tmp/lc52-bin4;exec=/tmp/lc52-bin4/ripgrep/16.0.0/rg" in lc_tf (Deps52.present ~path ~bin ~getenv "rg")));
+  line "deps.find.rg_downloaded_other" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;bin=/tmp/lc52-bin5;exec=/tmp/lc52-bin5/ripgrep/14.0.0/rg;rgdirs=15.0.0,14.0.0" in match Deps52.find_tool ~path ~bin ~getenv "rg" with Some v -> v | None -> "-"));
+  line "deps.present.rg_downloaded_other" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;bin=/tmp/lc52-bin5;exec=/tmp/lc52-bin5/ripgrep/14.0.0/rg;rgdirs=15.0.0,14.0.0" in lc_tf (Deps52.present ~path ~bin ~getenv "rg")));
+  line "deps.find.rg_downloaded_sorted_first" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;bin=/tmp/lc52-bin6;exec=/tmp/lc52-bin6/ripgrep/15.0.0/rg,/tmp/lc52-bin6/ripgrep/14.0.0/rg;rgdirs=15.0.0,14.0.0" in match Deps52.find_tool ~path ~bin ~getenv "rg" with Some v -> v | None -> "-"));
+  line "deps.present.rg_downloaded_sorted_first" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;bin=/tmp/lc52-bin6;exec=/tmp/lc52-bin6/ripgrep/15.0.0/rg,/tmp/lc52-bin6/ripgrep/14.0.0/rg;rgdirs=15.0.0,14.0.0" in lc_tf (Deps52.present ~path ~bin ~getenv "rg")));
+  line "deps.find.rg_no_bin" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;exec=-" in match Deps52.find_tool ~path ~bin ~getenv "rg" with Some v -> v | None -> "-"));
+  line "deps.present.rg_no_bin" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;exec=-" in lc_tf (Deps52.present ~path ~bin ~getenv "rg")));
+  line "deps.find.curl_no_override" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;genv=OPENCODE_RIPGREP_PATH=/opt/rg;exec=/opt/rg" in match Deps52.find_tool ~path ~bin ~getenv "curl" with Some v -> v | None -> "-"));
+  line "deps.present.curl_no_override" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/a;genv=OPENCODE_RIPGREP_PATH=/opt/rg;exec=/opt/rg" in lc_tf (Deps52.present ~path ~bin ~getenv "curl")));
+  line "deps.check.all_present" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/b;exec=/b/sqlite3,/b/curl,/b/zstd,/b/gzip,/b/ffmpeg,/b/git,/b/openssl,/b/rg" in let (code, msg) = Deps52.check ~path ~bin ~getenv () in (match code with Some c -> string_of_int c | None -> "-") ^ "|" ^ lc_esc msg));
+  line "deps.first_run_message.all_present" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/b;exec=/b/sqlite3,/b/curl,/b/zstd,/b/gzip,/b/ffmpeg,/b/git,/b/openssl,/b/rg" in lc_esc (Deps52.first_run_message ~path ~bin ~getenv ())));
+  line "deps.missing_all.all_present" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/b;exec=/b/sqlite3,/b/curl,/b/zstd,/b/gzip,/b/ffmpeg,/b/git,/b/openssl,/b/rg" in String.concat "," (List.map (fun (d : Deps52.dep) -> d.name) (Deps52.missing_all ~path ~bin ~getenv ()))));
+  line "deps.check.missing_optional" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/b;exec=/b/sqlite3,/b/git" in let (code, msg) = Deps52.check ~path ~bin ~getenv () in (match code with Some c -> string_of_int c | None -> "-") ^ "|" ^ lc_esc msg));
+  line "deps.first_run_message.missing_optional" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/b;exec=/b/sqlite3,/b/git" in lc_esc (Deps52.first_run_message ~path ~bin ~getenv ())));
+  line "deps.missing_all.missing_optional" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/b;exec=/b/sqlite3,/b/git" in String.concat "," (List.map (fun (d : Deps52.dep) -> d.name) (Deps52.missing_all ~path ~bin ~getenv ()))));
+  line "deps.check.missing_required" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/b;exec=/b/curl,/b/apt-get" in let (code, msg) = Deps52.check ~path ~bin ~getenv () in (match code with Some c -> string_of_int c | None -> "-") ^ "|" ^ lc_esc msg));
+  line "deps.first_run_message.missing_required" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/b;exec=/b/curl,/b/apt-get" in lc_esc (Deps52.first_run_message ~path ~bin ~getenv ())));
+  line "deps.missing_all.missing_required" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/b;exec=/b/curl,/b/apt-get" in String.concat "," (List.map (fun (d : Deps52.dep) -> d.name) (Deps52.missing_all ~path ~bin ~getenv ()))));
+  line "deps.check.missing_required_no_manager" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/b;exec=/b/curl" in let (code, msg) = Deps52.check ~path ~bin ~getenv () in (match code with Some c -> string_of_int c | None -> "-") ^ "|" ^ lc_esc msg));
+  line "deps.first_run_message.missing_required_no_manager" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/b;exec=/b/curl" in lc_esc (Deps52.first_run_message ~path ~bin ~getenv ())));
+  line "deps.missing_all.missing_required_no_manager" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/b;exec=/b/curl" in String.concat "," (List.map (fun (d : Deps52.dep) -> d.name) (Deps52.missing_all ~path ~bin ~getenv ()))));
+  line "deps.check.missing_all" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/b;exec=/b/brew" in let (code, msg) = Deps52.check ~path ~bin ~getenv () in (match code with Some c -> string_of_int c | None -> "-") ^ "|" ^ lc_esc msg));
+  line "deps.first_run_message.missing_all" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/b;exec=/b/brew" in lc_esc (Deps52.first_run_message ~path ~bin ~getenv ())));
+  line "deps.missing_all.missing_all" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/b;exec=/b/brew" in String.concat "," (List.map (fun (d : Deps52.dep) -> d.name) (Deps52.missing_all ~path ~bin ~getenv ()))));
+  line "deps.first_run_message.no_hint" ((let (path, bin, getenv, _st, _g) = lc_env_parse "path=/b;exec=/b/sqlite3;hint=0" in lc_esc (Deps52.first_run_message ~path ~bin ~getenv ~hint:false ())));
+  line "deps.first_run.fresh" ((let (path, bin, getenv, st, _g) = lc_env_parse "path=/b;exec=/b/sqlite3,/b/curl,/b/zstd,/b/gzip,/b/ffmpeg,/b/git,/b/openssl,/b/rg;marker=0;hint=1" in let r = Deps52.first_run ~path ~bin ~getenv ~state_dir:st () in (match r with None -> "-" | Some m -> "some:" ^ lc_esc m) ^ "|" ^ lc_tf (Sys.file_exists (Deps52.marker_path st))));
+  line "deps.first_run.marker_exists" ((let (path, bin, getenv, st, _g) = lc_env_parse "path=/b;exec=/b/sqlite3,/b/curl,/b/zstd,/b/gzip,/b/ffmpeg,/b/git,/b/openssl,/b/rg;marker=1;hint=1" in let r = Deps52.first_run ~path ~bin ~getenv ~state_dir:st () in (match r with None -> "-" | Some m -> "some:" ^ lc_esc m) ^ "|" ^ lc_tf (Sys.file_exists (Deps52.marker_path st))));
+  line "deps.detect_manager.apt" ((let (path, _bin, _ge, _st, _g) = lc_env_parse "path=/b;exec=/b/apt-get,/b/brew" in lc_manager_name (Deps52.detect_manager ~path ())));
+  line "deps.detect_manager.brew" ((let (path, _bin, _ge, _st, _g) = lc_env_parse "path=/b;exec=/b/brew,/b/pacman" in lc_manager_name (Deps52.detect_manager ~path ())));
+  line "deps.detect_manager.pacman" ((let (path, _bin, _ge, _st, _g) = lc_env_parse "path=/b;exec=/b/pacman,/b/dnf" in lc_manager_name (Deps52.detect_manager ~path ())));
+  line "deps.detect_manager.dnf" ((let (path, _bin, _ge, _st, _g) = lc_env_parse "path=/b;exec=/b/dnf" in lc_manager_name (Deps52.detect_manager ~path ())));
+  line "deps.detect_manager.none" ((let (path, _bin, _ge, _st, _g) = lc_env_parse "path=/b;exec=/b/git" in lc_manager_name (Deps52.detect_manager ~path ())));
+  line "deps.package_name.apt.rg" (Deps52.package_name (lc_manager "apt") "rg");
+  line "deps.package_name.apt.sqlite3" (Deps52.package_name (lc_manager "apt") "sqlite3");
+  line "deps.package_name.apt.curl" (Deps52.package_name (lc_manager "apt") "curl");
+  line "deps.package_name.brew.rg" (Deps52.package_name (lc_manager "brew") "rg");
+  line "deps.package_name.brew.sqlite3" (Deps52.package_name (lc_manager "brew") "sqlite3");
+  line "deps.package_name.brew.curl" (Deps52.package_name (lc_manager "brew") "curl");
+  line "deps.package_name.pacman.rg" (Deps52.package_name (lc_manager "pacman") "rg");
+  line "deps.package_name.pacman.sqlite3" (Deps52.package_name (lc_manager "pacman") "sqlite3");
+  line "deps.package_name.pacman.curl" (Deps52.package_name (lc_manager "pacman") "curl");
+  line "deps.package_name.dnf.rg" (Deps52.package_name (lc_manager "dnf") "rg");
+  line "deps.package_name.dnf.sqlite3" (Deps52.package_name (lc_manager "dnf") "sqlite3");
+  line "deps.package_name.dnf.curl" (Deps52.package_name (lc_manager "dnf") "curl");
+  line "deps.install_hint.apt" ((let (path, _bin, _ge, _st, _g) = lc_env_parse "path=/b;exec=/b/apt-get" in Deps52.install_hint ~path ["sqlite3"; "rg"]));
+  line "deps.install_hint.brew" ((let (path, _bin, _ge, _st, _g) = lc_env_parse "path=/b;exec=/b/brew" in Deps52.install_hint ~path ["sqlite3"; "rg"]));
+  line "deps.install_hint.pacman" ((let (path, _bin, _ge, _st, _g) = lc_env_parse "path=/b;exec=/b/pacman" in Deps52.install_hint ~path ["sqlite3"]));
+  line "deps.install_hint.dnf" ((let (path, _bin, _ge, _st, _g) = lc_env_parse "path=/b;exec=/b/dnf" in Deps52.install_hint ~path ["curl"; "git"]));
+  line "deps.install_hint.none" ((let (path, _bin, _ge, _st, _g) = lc_env_parse "path=/b;exec=-" in Deps52.install_hint ~path ["sqlite3"; "rg"]));
+  line "deps.install_hint.empty_names" ((let (path, _bin, _ge, _st, _g) = lc_env_parse "path=/b;exec=/b/apt-get" in Deps52.install_hint ~path []));
+  line "deps.install_argv.apt_root" ((let (path, _bin, _ge, _st, g) = lc_env_parse "path=/b;exec=-;euid=0" in match Deps52.install_argv ~path ~euid:(int_of_string (Option.value (g "euid") ~default:"1000")) (lc_manager "apt") ["sqlite3"; "rg"] with Some argv -> String.concat " " argv | None -> "-"));
+  line "deps.install_argv.apt_sudo" ((let (path, _bin, _ge, _st, g) = lc_env_parse "path=/b;exec=/b/sudo;euid=1000" in match Deps52.install_argv ~path ~euid:(int_of_string (Option.value (g "euid") ~default:"1000")) (lc_manager "apt") ["sqlite3"] with Some argv -> String.concat " " argv | None -> "-"));
+  line "deps.install_argv.apt_no_sudo" ((let (path, _bin, _ge, _st, g) = lc_env_parse "path=/b;exec=-;euid=1000" in match Deps52.install_argv ~path ~euid:(int_of_string (Option.value (g "euid") ~default:"1000")) (lc_manager "apt") ["sqlite3"] with Some argv -> String.concat " " argv | None -> "-"));
+  line "deps.install_argv.brew_no_sudo" ((let (path, _bin, _ge, _st, g) = lc_env_parse "path=/b;exec=-;euid=1000" in match Deps52.install_argv ~path ~euid:(int_of_string (Option.value (g "euid") ~default:"1000")) (lc_manager "brew") ["rg"; "sqlite3"] with Some argv -> String.concat " " argv | None -> "-"));
+  line "deps.install_argv.pacman_sudo" ((let (path, _bin, _ge, _st, g) = lc_env_parse "path=/b;exec=/b/sudo;euid=1000" in match Deps52.install_argv ~path ~euid:(int_of_string (Option.value (g "euid") ~default:"1000")) (lc_manager "pacman") ["git"] with Some argv -> String.concat " " argv | None -> "-"));
+  line "deps.install_argv.dnf_root" ((let (path, _bin, _ge, _st, g) = lc_env_parse "path=/b;exec=-;euid=0" in match Deps52.install_argv ~path ~euid:(int_of_string (Option.value (g "euid") ~default:"1000")) (lc_manager "dnf") ["curl"] with Some argv -> String.concat " " argv | None -> "-"));
+  line "deps.missing_list.some" ((let wanted = lc_split ',' "sqlite3,curl,rg" in lc_esc (Deps52.missing_list_message (List.filter (fun (d : Deps52.dep) -> List.mem d.name wanted) (Deps52.required_deps @ Deps52.optional_deps)))));
+  line "deps.missing_list.one" ((let wanted = lc_split ',' "git" in lc_esc (Deps52.missing_list_message (List.filter (fun (d : Deps52.dep) -> List.mem d.name wanted) (Deps52.required_deps @ Deps52.optional_deps)))));
+  line "deps.missing_list.empty" ((let wanted = lc_split ',' "" in lc_esc (Deps52.missing_list_message (List.filter (fun (d : Deps52.dep) -> List.mem d.name wanted) (Deps52.required_deps @ Deps52.optional_deps)))));
+  line "deps.yes_answer.y" ((let (_p, _b, _ge, _st, g) = lc_env_parse "answer=y" in lc_tf (Deps52.yes_answer (match g "answer" with Some "-" | None -> None | Some v -> Some v))));
+  line "deps.yes_answer.yes_upper" ((let (_p, _b, _ge, _st, g) = lc_env_parse "answer=YES" in lc_tf (Deps52.yes_answer (match g "answer" with Some "-" | None -> None | Some v -> Some v))));
+  line "deps.yes_answer.spaces" ((let (_p, _b, _ge, _st, g) = lc_env_parse "answer= y " in lc_tf (Deps52.yes_answer (match g "answer" with Some "-" | None -> None | Some v -> Some v))));
+  line "deps.yes_answer.n" ((let (_p, _b, _ge, _st, g) = lc_env_parse "answer=n" in lc_tf (Deps52.yes_answer (match g "answer" with Some "-" | None -> None | Some v -> Some v))));
+  line "deps.yes_answer.empty" ((let (_p, _b, _ge, _st, g) = lc_env_parse "answer=" in lc_tf (Deps52.yes_answer (match g "answer" with Some "-" | None -> None | Some v -> Some v))));
+  line "deps.yes_answer.none" ((let (_p, _b, _ge, _st, g) = lc_env_parse "answer=-" in lc_tf (Deps52.yes_answer (match g "answer" with Some "-" | None -> None | Some v -> Some v))));
+  line "deps.yes_answer.yeah" ((let (_p, _b, _ge, _st, g) = lc_env_parse "answer=yeah" in lc_tf (Deps52.yes_answer (match g "answer" with Some "-" | None -> None | Some v -> Some v))));
+  line "deps.gate.first_all_present" ((let (path, bin, getenv, st, g) = lc_env_parse "path=/b;exec=/b/sqlite3,/b/curl,/b/zstd,/b/gzip,/b/ffmpeg,/b/git,/b/openssl,/b/rg;marker=0;interactive=1;answer=y;euid=1000" in let writes = ref [] in let runcall = ref "-" in let r = Deps52.gate ~path ~bin ~getenv ~state_dir:st ~interactive:(g "interactive" = Some "1") ~read_line:(fun () -> match g "answer" with Some "-" | None -> None | Some v -> Some v) ~write:(fun s -> writes := s :: !writes) ~run_command:(fun argv -> runcall := String.concat " " argv; int_of_string (Option.value (g "runcode") ~default:"0")) ~euid:(int_of_string (Option.value (g "euid") ~default:"1000")) () in (match r.Deps52.exit_code with Some c -> string_of_int c | None -> "-") ^ "|" ^ lc_esc r.Deps52.message ^ "|writes=" ^ String.concat "@@" (List.map lc_esc (List.rev !writes)) ^ "|run=" ^ !runcall ^ "|marker=" ^ lc_tf (Sys.file_exists (Deps52.marker_path st))));
+  line "deps.gate.first_missing_prompt_yes" ((let (path, bin, getenv, st, g) = lc_env_parse "path=/b;exec=/b/apt-get,/b/sudo;marker=0;interactive=1;answer=y;runcode=0;euid=1000" in let writes = ref [] in let runcall = ref "-" in let r = Deps52.gate ~path ~bin ~getenv ~state_dir:st ~interactive:(g "interactive" = Some "1") ~read_line:(fun () -> match g "answer" with Some "-" | None -> None | Some v -> Some v) ~write:(fun s -> writes := s :: !writes) ~run_command:(fun argv -> runcall := String.concat " " argv; int_of_string (Option.value (g "runcode") ~default:"0")) ~euid:(int_of_string (Option.value (g "euid") ~default:"1000")) () in (match r.Deps52.exit_code with Some c -> string_of_int c | None -> "-") ^ "|" ^ lc_esc r.Deps52.message ^ "|writes=" ^ String.concat "@@" (List.map lc_esc (List.rev !writes)) ^ "|run=" ^ !runcall ^ "|marker=" ^ lc_tf (Sys.file_exists (Deps52.marker_path st))));
+  line "deps.gate.first_missing_prompt_no" ((let (path, bin, getenv, st, g) = lc_env_parse "path=/b;exec=/b/apt-get,/b/sudo;marker=0;interactive=1;answer=n;euid=1000" in let writes = ref [] in let runcall = ref "-" in let r = Deps52.gate ~path ~bin ~getenv ~state_dir:st ~interactive:(g "interactive" = Some "1") ~read_line:(fun () -> match g "answer" with Some "-" | None -> None | Some v -> Some v) ~write:(fun s -> writes := s :: !writes) ~run_command:(fun argv -> runcall := String.concat " " argv; int_of_string (Option.value (g "runcode") ~default:"0")) ~euid:(int_of_string (Option.value (g "euid") ~default:"1000")) () in (match r.Deps52.exit_code with Some c -> string_of_int c | None -> "-") ^ "|" ^ lc_esc r.Deps52.message ^ "|writes=" ^ String.concat "@@" (List.map lc_esc (List.rev !writes)) ^ "|run=" ^ !runcall ^ "|marker=" ^ lc_tf (Sys.file_exists (Deps52.marker_path st))));
+  line "deps.gate.first_missing_prompt_eof" ((let (path, bin, getenv, st, g) = lc_env_parse "path=/b;exec=/b/apt-get,/b/sudo;marker=0;interactive=1;answer=-;euid=1000" in let writes = ref [] in let runcall = ref "-" in let r = Deps52.gate ~path ~bin ~getenv ~state_dir:st ~interactive:(g "interactive" = Some "1") ~read_line:(fun () -> match g "answer" with Some "-" | None -> None | Some v -> Some v) ~write:(fun s -> writes := s :: !writes) ~run_command:(fun argv -> runcall := String.concat " " argv; int_of_string (Option.value (g "runcode") ~default:"0")) ~euid:(int_of_string (Option.value (g "euid") ~default:"1000")) () in (match r.Deps52.exit_code with Some c -> string_of_int c | None -> "-") ^ "|" ^ lc_esc r.Deps52.message ^ "|writes=" ^ String.concat "@@" (List.map lc_esc (List.rev !writes)) ^ "|run=" ^ !runcall ^ "|marker=" ^ lc_tf (Sys.file_exists (Deps52.marker_path st))));
+  line "deps.gate.first_missing_install_fails" ((let (path, bin, getenv, st, g) = lc_env_parse "path=/b;exec=/b/apt-get,/b/sudo;marker=0;interactive=1;answer=yes;runcode=3;euid=1000" in let writes = ref [] in let runcall = ref "-" in let r = Deps52.gate ~path ~bin ~getenv ~state_dir:st ~interactive:(g "interactive" = Some "1") ~read_line:(fun () -> match g "answer" with Some "-" | None -> None | Some v -> Some v) ~write:(fun s -> writes := s :: !writes) ~run_command:(fun argv -> runcall := String.concat " " argv; int_of_string (Option.value (g "runcode") ~default:"0")) ~euid:(int_of_string (Option.value (g "euid") ~default:"1000")) () in (match r.Deps52.exit_code with Some c -> string_of_int c | None -> "-") ^ "|" ^ lc_esc r.Deps52.message ^ "|writes=" ^ String.concat "@@" (List.map lc_esc (List.rev !writes)) ^ "|run=" ^ !runcall ^ "|marker=" ^ lc_tf (Sys.file_exists (Deps52.marker_path st))));
+  line "deps.gate.not_first_required_missing_prompt" ((let (path, bin, getenv, st, g) = lc_env_parse "path=/b;exec=/b/brew;marker=1;interactive=1;answer=y;euid=1000" in let writes = ref [] in let runcall = ref "-" in let r = Deps52.gate ~path ~bin ~getenv ~state_dir:st ~interactive:(g "interactive" = Some "1") ~read_line:(fun () -> match g "answer" with Some "-" | None -> None | Some v -> Some v) ~write:(fun s -> writes := s :: !writes) ~run_command:(fun argv -> runcall := String.concat " " argv; int_of_string (Option.value (g "runcode") ~default:"0")) ~euid:(int_of_string (Option.value (g "euid") ~default:"1000")) () in (match r.Deps52.exit_code with Some c -> string_of_int c | None -> "-") ^ "|" ^ lc_esc r.Deps52.message ^ "|writes=" ^ String.concat "@@" (List.map lc_esc (List.rev !writes)) ^ "|run=" ^ !runcall ^ "|marker=" ^ lc_tf (Sys.file_exists (Deps52.marker_path st))));
+  line "deps.gate.not_first_optional_only_no_prompt" ((let (path, bin, getenv, st, g) = lc_env_parse "path=/b;exec=/b/sqlite3,/b/brew;marker=1;interactive=1;answer=y;euid=1000" in let writes = ref [] in let runcall = ref "-" in let r = Deps52.gate ~path ~bin ~getenv ~state_dir:st ~interactive:(g "interactive" = Some "1") ~read_line:(fun () -> match g "answer" with Some "-" | None -> None | Some v -> Some v) ~write:(fun s -> writes := s :: !writes) ~run_command:(fun argv -> runcall := String.concat " " argv; int_of_string (Option.value (g "runcode") ~default:"0")) ~euid:(int_of_string (Option.value (g "euid") ~default:"1000")) () in (match r.Deps52.exit_code with Some c -> string_of_int c | None -> "-") ^ "|" ^ lc_esc r.Deps52.message ^ "|writes=" ^ String.concat "@@" (List.map lc_esc (List.rev !writes)) ^ "|run=" ^ !runcall ^ "|marker=" ^ lc_tf (Sys.file_exists (Deps52.marker_path st))));
+  line "deps.gate.non_interactive_first" ((let (path, bin, getenv, st, g) = lc_env_parse "path=/b;exec=/b/apt-get;marker=0;interactive=0;answer=y;euid=1000" in let writes = ref [] in let runcall = ref "-" in let r = Deps52.gate ~path ~bin ~getenv ~state_dir:st ~interactive:(g "interactive" = Some "1") ~read_line:(fun () -> match g "answer" with Some "-" | None -> None | Some v -> Some v) ~write:(fun s -> writes := s :: !writes) ~run_command:(fun argv -> runcall := String.concat " " argv; int_of_string (Option.value (g "runcode") ~default:"0")) ~euid:(int_of_string (Option.value (g "euid") ~default:"1000")) () in (match r.Deps52.exit_code with Some c -> string_of_int c | None -> "-") ^ "|" ^ lc_esc r.Deps52.message ^ "|writes=" ^ String.concat "@@" (List.map lc_esc (List.rev !writes)) ^ "|run=" ^ !runcall ^ "|marker=" ^ lc_tf (Sys.file_exists (Deps52.marker_path st))));
+  line "deps.gate.no_manager_first" ((let (path, bin, getenv, st, g) = lc_env_parse "path=/b;exec=/b/sqlite3;marker=0;interactive=1;answer=y;euid=1000" in let writes = ref [] in let runcall = ref "-" in let r = Deps52.gate ~path ~bin ~getenv ~state_dir:st ~interactive:(g "interactive" = Some "1") ~read_line:(fun () -> match g "answer" with Some "-" | None -> None | Some v -> Some v) ~write:(fun s -> writes := s :: !writes) ~run_command:(fun argv -> runcall := String.concat " " argv; int_of_string (Option.value (g "runcode") ~default:"0")) ~euid:(int_of_string (Option.value (g "euid") ~default:"1000")) () in (match r.Deps52.exit_code with Some c -> string_of_int c | None -> "-") ^ "|" ^ lc_esc r.Deps52.message ^ "|writes=" ^ String.concat "@@" (List.map lc_esc (List.rev !writes)) ^ "|run=" ^ !runcall ^ "|marker=" ^ lc_tf (Sys.file_exists (Deps52.marker_path st))));
+  line "deps.gate.no_sudo_prompt_none" ((let (path, bin, getenv, st, g) = lc_env_parse "path=/b;exec=/b/apt-get;marker=0;interactive=1;answer=y;euid=1000" in let writes = ref [] in let runcall = ref "-" in let r = Deps52.gate ~path ~bin ~getenv ~state_dir:st ~interactive:(g "interactive" = Some "1") ~read_line:(fun () -> match g "answer" with Some "-" | None -> None | Some v -> Some v) ~write:(fun s -> writes := s :: !writes) ~run_command:(fun argv -> runcall := String.concat " " argv; int_of_string (Option.value (g "runcode") ~default:"0")) ~euid:(int_of_string (Option.value (g "euid") ~default:"1000")) () in (match r.Deps52.exit_code with Some c -> string_of_int c | None -> "-") ^ "|" ^ lc_esc r.Deps52.message ^ "|writes=" ^ String.concat "@@" (List.map lc_esc (List.rev !writes)) ^ "|run=" ^ !runcall ^ "|marker=" ^ lc_tf (Sys.file_exists (Deps52.marker_path st))));
