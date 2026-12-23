@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# tui_host differential: oracle double-run + dump-sa + JS leg.
-# WIP: native build-asm rerun pending xiaomao/bear serial queue;
-# SKIP_NATIVE=1 stops after oracle+dump+JS evidence.
+# tui_host differential: oracle double-run + dump-sa + native leg.
+# User order (relay 85384): run-file full compare disabled; all
+# validation is native dump-sa -> build-asm -> as/ld -> run,
+# delivery notes native. WIP until xiaomao/bear serial rerun.
 set -u
 REPO_ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 CRATE="$REPO_ROOT/sla/crates/tui_host"
@@ -27,24 +28,29 @@ cmp "$EVIDENCE/oracle1.txt" "$EVIDENCE/oracle2.txt" || { echo "ORACLE DOUBLE-RUN
 step "oracle lines: $(wc -l < "$EVIDENCE/oracle1.txt") double-run identical"
 if [ "${ORACLE_ONLY:-0}" = "1" ]; then echo "ORACLE_ONLY stop (WIP)"; exit 0; fi
 step "dump-sa"
-timeout 120 "$TEST_SLA" --dump-sa "$CRATE/tests/tui_host_harness.sla" \
+timeout 300 "$TEST_SLA" --dump-sa "$CRATE/tests/tui_host_harness.sla" \
   > "$WORK/unit.sa" 2> "$EVIDENCE/dump.err" \
   || { echo "DUMP FAILED"; tail -20 "$EVIDENCE/dump.err"; exit 1; }
 cp "$WORK/unit.sa" "$EVIDENCE/unit.sa"
 step "dump-sa lines: $(wc -l < "$WORK/unit.sa")"
-step "build-js + node jitless"
-(ulimit -s unlimited; timeout 120 "$SA" --fn-size-error 5000 build-js "$WORK/unit.sa" -o "$WORK/harness.mjs") \
-  > "$EVIDENCE/buildjs.log" 2>&1 \
-  || { echo "BUILD-JS FAILED"; tail -20 "$EVIDENCE/buildjs.log"; exit 1; }
-timeout 120 node --jitless --stack-size=8000 "$WORK/harness.mjs" \
-  > "$EVIDENCE/js.txt" 2> "$EVIDENCE/js.err" \
-  || { echo "JS RUN FAILED"; tail -20 "$EVIDENCE/js.err"; exit 1; }
-if cmp -s "$EVIDENCE/oracle1.txt" "$EVIDENCE/js.txt"; then
-  step "JS 0 diff vs oracle ($(wc -l < "$EVIDENCE/js.txt") lines)"
+step "native build-asm (SA_NO_INLINE=1) + as/ld + run"
+(ulimit -s unlimited; SA_NO_INLINE=1 timeout 600 "$SA" --fn-size-error 5000 build-asm "$WORK/unit.sa" -o "$WORK/unit.s") \
+  > "$EVIDENCE/buildasm.log" 2>&1 \
+  || { echo "BUILD-ASM FAILED"; tail -20 "$EVIDENCE/buildasm.log"; exit 1; }
+timeout 300 as "$WORK/unit.s" -o "$WORK/unit.o" \
+  > "$EVIDENCE/as.log" 2>&1 \
+  || { echo "AS FAILED"; tail -20 "$EVIDENCE/as.log"; exit 1; }
+timeout 120 ld "$WORK/unit.o" -o "$WORK/unit" -lc -lm -lpthread \
+  --dynamic-linker /lib64/ld-linux-x86-64.so.2 \
+  > "$EVIDENCE/ld.log" 2>&1 \
+  || { echo "LD FAILED"; tail -20 "$EVIDENCE/ld.log"; exit 1; }
+timeout 120 "$WORK/unit" > "$EVIDENCE/native.txt" 2> "$EVIDENCE/native.err" \
+  || { echo "NATIVE RUN FAILED"; tail -20 "$EVIDENCE/native.err"; exit 1; }
+if cmp -s "$EVIDENCE/oracle1.txt" "$EVIDENCE/native.txt"; then
+  step "native 0 diff vs oracle ($(wc -l < "$EVIDENCE/native.txt") lines)"
 else
-  diff "$EVIDENCE/oracle1.txt" "$EVIDENCE/js.txt" > "$EVIDENCE/js_diff.txt" || true
-  echo "JS DIFF (see js_diff.txt)"; head -20 "$EVIDENCE/js_diff.txt"; exit 1
+  diff "$EVIDENCE/oracle1.txt" "$EVIDENCE/native.txt" > "$EVIDENCE/native_diff.txt" || true
+  echo "NATIVE DIFF (see native_diff.txt)"; head -20 "$EVIDENCE/native_diff.txt"; exit 1
 fi
-if [ "${SKIP_NATIVE:-0}" = "1" ]; then echo "SKIP_NATIVE rc0 (WIP, native pending serial rerun)"; exit 0; fi
-echo "native leg not wired locally; rerun via xiaomao/bear serial queue"
+echo "native rc0 (WIP, pending xiaomao/bear serial rerun)"
 exit 0
