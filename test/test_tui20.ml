@@ -31,6 +31,7 @@ let field key type_ options =
     custom = false;
     default = None;
     options;
+    has_options = options <> [];
     hidden = false;
     format = None;
     min_length = None;
@@ -145,7 +146,8 @@ let () =
   in
   assert (contains narrow "- old line");
   assert (contains narrow "+ new line");
-  assert (contains narrow "@@ -10,3 +10,3 @@");
+  (* patch-diff.tsx: only hunks after the first get a header row *)
+  assert (not (contains narrow "@@ -10,3 +10,3 @@"));
   let forced_split =
     String.concat "\n"
       (Tui_live.permission_lines ~color:false ~diff_view:"split"

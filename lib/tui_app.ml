@@ -281,6 +281,8 @@ type state = {
   transcript_offset : int option;
   latest_hovered : bool; (* session-jump-to-latest hover *)
   stuck_hovered : bool; (* sticky group header hover *)
+  transcript_hovered : string option;
+  (* group-view.tsx header hover: disclosure key under pointer *)
   queued_hovered : bool; (* QueuedPromptDock hover *)
   (* routes/session scrollbox: None = sticky bottom, Some n =
      n lines from the transcript top (independent scroll state) *)
@@ -3572,6 +3574,7 @@ let create ?(width = 80) ?(height = 24) ?sidebar ?tabs ?composer
       transcript_offset = None;
       latest_hovered = false;
       stuck_hovered = false;
+      transcript_hovered = None;
       queued_hovered = false;
       update_active = 0;
       image_index = 0;
@@ -4893,7 +4896,8 @@ let transcript_geometry state =
   let width = transcript_width_of state in
   let total =
     1 + state.navigation_slack
-    + Tui_live.transcript_total ~diff_view:(diff_view_of_setting state)
+    + Tui_live.transcript_total ?hovered_key:state.transcript_hovered
+        ~diff_view:(diff_view_of_setting state)
         ~diff_wrap:(diff_wrap_of_setting state)
         ?find:(find_view_of state)
         ~subagent_costs:(subagent_costs_of state)
@@ -9671,7 +9675,8 @@ let transcript_metrics state =
      navigation slack rows below the transcript *)
   let total =
     1 + state.navigation_slack
-    + Tui_live.transcript_total ~diff_view:(diff_view_of_setting state)
+    + Tui_live.transcript_total ?hovered_key:state.transcript_hovered
+        ~diff_view:(diff_view_of_setting state)
         ~diff_wrap:(diff_wrap_of_setting state)
         ?find:(find_view_of state)
         ~subagent_costs:(subagent_costs_of state)
@@ -11322,8 +11327,21 @@ let cycle_model state ~favorite direction =
         model_variants_of state entry.provider_id entry.model_id
       in
       let variant =
-        preferred_variant state ~provider_id:entry.provider_id
-          ~model_id:entry.model_id ~variants
+        (* local.rs select_model: cycling back onto the current
+           model (a single-entry list, a duplicate copy) keeps
+           the current selection's variant, normalized and
+           filtered to the model's variants, instead of reading
+           the preferred one -- the model dialog's reselect rule;
+           only a different model goes through preferred() *)
+        if tui.Tui.provider = entry.provider_id
+           && tui.Tui.model = entry.model_id
+        then
+          match Model_preference.normalize_variant state.variant_current with
+          | Some v when List.mem v variants -> Some v
+          | _ -> None
+        else
+          preferred_variant state ~provider_id:entry.provider_id
+            ~model_id:entry.model_id ~variants
       in
       let app = state.live.app in
       let tui =
@@ -20506,6 +20524,7 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
       let body_height = max 0 (height - List.length bottom - 1) in
       let body =
         Tui_live.transcript_body_window ?color
+          ?hovered_key:state.transcript_hovered
           ?copied_id:(Option.map fst state.copy_icon_copied)
           ~diff_view:(diff_view_of_setting state)
           ~diff_wrap:(diff_wrap_of_setting state)
@@ -23459,6 +23478,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
            = state.sidebar.Tui_sidebar.directory_hovered
         && next.latest_hovered = state.latest_hovered
         && next.stuck_hovered = state.stuck_hovered
+        && next.transcript_hovered = state.transcript_hovered
         && next.queued_hovered = state.queued_hovered
         && next.composer.Tui_sidebar.selected
            = state.composer.Tui_sidebar.selected
@@ -24713,11 +24733,42 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
         && x < layout.tabs_width + layout.content_width
         && stuck_header_of state <> None
       in
+      (* group-view.tsx onMouseOver/onMouseOut: the disclosure
+         header row under the pointer takes the hover color;
+         leaving the row (or the transcript) clears it.  The
+         sticky copy on the first line is stuck_hovered's. *)
+      let transcript_hovered =
+        if kind <> `Drag || state.mouse_press <> None then
+          state.transcript_hovered
+        else if
+          state.dialog <> None || state.panel <> None
+          || state.connect_view <> None || is_home state
+        then None
+        else
+          let layout = layout_of ~width:w state in
+          let strip = if layout.tabs_horizontal then 1 else 0 in
+          let _, view, _, offset = transcript_metrics state in
+          if
+            x < layout.tabs_width
+            || x >= layout.tabs_width + layout.content_width
+            || y < strip || y >= strip + view
+            || (y = strip && stuck_header_of state <> None)
+          then None
+          else
+            let history_row = offset + (y - strip) - 1 in
+            group_summary_spans_of state
+            |> List.find_opt (fun (span : Tui_message.summary_span) ->
+                   span.span_offset = history_row
+                   && Tui_message.is_group_hover_key span.span_key)
+            |> Option.map (fun (span : Tui_message.summary_span) ->
+                   span.span_key)
+      in
       let state =
         if kind = `Drag && state.mouse_press = None then
           { state with
             latest_hovered = jump_hit;
             stuck_hovered = stuck_hit;
+            transcript_hovered;
             queued_hovered =
               state.dialog = None && state.panel = None
               && state.connect_view = None
