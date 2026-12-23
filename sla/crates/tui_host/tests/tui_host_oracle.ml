@@ -5045,3 +5045,1995 @@ let () =
   b "ht.lines_kept" (ht_lines_kept "  x ");
   b "ht.lines_blank" (ht_lines_kept "   ");
   line "ht.invalid_timeout_error" ("InvalidRequest:http.timeout is not a valid timeout");
+
+;;
+(* store payload mirror (TUI34): lib/session_store.ml *)
+let st_join sep v = String.concat sep v
+let st_fingerprint count updated title agent model cost arch =
+  Printf.sprintf "%d|%Ld|%s|%s|%s|%s|%s" count updated title agent
+    (match model with Some (id, p) -> id ^ "/" ^ p | None -> "")
+    cost (match arch with Some t -> Int64.to_string t | None -> "")
+let st_lower_cp cp =
+  if cp >= 0x41 && cp <= 0x5A then cp + 32
+  else if cp = 0x130 then -2
+  else if cp >= 0xC0 && cp <= 0xDE && cp <> 0xD7 then cp + 32
+  else if cp >= 0x100 && cp <= 0x12F && cp mod 2 = 0 then cp + 1
+  else if cp >= 0x132 && cp <= 0x137 && cp mod 2 = 0 then cp + 1
+  else if cp >= 0x139 && cp <= 0x148 && cp mod 2 = 1 then cp + 1
+  else if cp >= 0x14A && cp <= 0x177 && cp mod 2 = 0 then cp + 1
+  else if cp = 0x178 then 0xFF
+  else if cp >= 0x179 && cp <= 0x17E && cp mod 2 = 1 then cp + 1
+  else if cp >= 0x391 && cp <= 0x3A1 then cp + 32
+  else if cp >= 0x3A3 && cp <= 0x3AB then cp + 32
+  else if cp >= 0x400 && cp <= 0x40F then cp + 80
+  else if cp >= 0x410 && cp <= 0x42F then cp + 32
+  else if cp >= 0xFF21 && cp <= 0xFF3A then cp + 32
+  else if cp = 0x212A then 0x6B
+  else if cp = 0x212B then 0xE5
+  else cp
+let st_upper_cp cp =
+  if cp >= 0x61 && cp <= 0x7A then cp - 32
+  else if cp = 0xDF then -2
+  else if cp = 0x131 then 0x49
+  else if cp = 0x17F then 0x53
+  else if cp >= 0xE0 && cp <= 0xFE && cp <> 0xF7 then cp - 32
+  else if cp = 0xFF then 0x178
+  else if cp = 0xB5 then 0x39C
+  else if cp >= 0x101 && cp <= 0x12F && cp mod 2 = 1 then cp - 1
+  else if cp >= 0x133 && cp <= 0x137 && cp mod 2 = 1 then cp - 1
+  else if cp >= 0x13A && cp <= 0x148 && cp mod 2 = 0 then cp - 1
+  else if cp >= 0x14B && cp <= 0x177 && cp mod 2 = 1 then cp - 1
+  else if cp >= 0x17A && cp <= 0x17E && cp mod 2 = 0 then cp - 1
+  else if cp >= 0x3B1 && cp <= 0x3C1 then cp - 32
+  else if cp = 0x3C2 then 0x3A3
+  else if cp >= 0x3C3 && cp <= 0x3CB then cp - 32
+  else if cp >= 0x450 && cp <= 0x45F then cp - 80
+  else if cp >= 0x430 && cp <= 0x44F then cp - 32
+  else if cp >= 0xFF41 && cp <= 0xFF5A then cp - 32
+  else cp
+let st_codepoints s =
+  let n = String.length s in
+  let rec go i acc =
+    if i >= n then List.rev acc
+    else
+      let b0 = Char.code s.[i] in
+      if b0 < 128 then go (i + 1) (b0 :: acc)
+      else if b0 >= 194 && b0 <= 223 && i + 1 < n then
+        go (i + 2) (((b0 land 31) * 64
+                     + (Char.code s.[i + 1] land 63)) :: acc)
+      else if b0 >= 224 && b0 <= 239 && i + 2 < n then
+        go (i + 3) (((b0 land 15) * 4096
+                     + (Char.code s.[i + 1] land 63) * 64
+                     + (Char.code s.[i + 2] land 63)) :: acc)
+      else if b0 >= 240 && b0 <= 244 && i + 3 < n then
+        go (i + 4) (((b0 land 7) * 262144
+                     + (Char.code s.[i + 1] land 63) * 4096
+                     + (Char.code s.[i + 2] land 63) * 64
+                     + (Char.code s.[i + 3] land 63)) :: acc)
+      else go (i + 1) (b0 :: acc)
+  in go 0 []
+let st_title_matches search title =
+  let pat = Array.of_list (st_codepoints search) in
+  let text = Array.of_list (st_codepoints title) in
+  let variant cp t =
+    t = cp || (st_lower_cp cp >= 0 && t = st_lower_cp cp)
+    || (st_upper_cp cp >= 0 && t = st_upper_cp cp) in
+  let rec go pi ti =
+    if pi = Array.length pat then ti = Array.length text
+    else match pat.(pi) with
+      | 0x25 ->
+          let rec try_from k =
+            k <= Array.length text
+            && (go (pi + 1) k || try_from (k + 1)) in
+          try_from ti
+      | 0x5F -> ti < Array.length text && go (pi + 1) (ti + 1)
+      | cp -> ti < Array.length text && variant cp text.(ti)
+              && go (pi + 1) (ti + 1)
+  in go 0 0
+type st_row = { id : string; src : int; parent : string option;
+  upd : int64; title : string option; dir : string; proj : string;
+  sub : string option; arch : bool }
+let st_rows = [
+  { id = "ses_b"; src = 0; parent = None; upd = 100L;
+    title = Some "Hello World"; dir = "/w"; proj = "p1";
+    sub = None; arch = false };
+  { id = "ses_a"; src = 0; parent = None; upd = 100L;
+    title = Some "hello there"; dir = "/w"; proj = "p1";
+    sub = Some "sub"; arch = false };
+  { id = "ses_c"; src = 1; parent = Some "ses_b"; upd = 300L;
+    title = Some "Other"; dir = "/x"; proj = "p2";
+    sub = None; arch = true };
+  { id = "ses_d"; src = 1; parent = None; upd = 200L;
+    title = None; dir = "/w"; proj = "p1";
+    sub = None; arch = false };
+  { id = "ses_a"; src = 1; parent = None; upd = 999L;
+    title = Some "stale"; dir = "/z"; proj = "p9";
+    sub = None; arch = false } ]
+let st_list order parent search dir proj sub arch limit =
+  if limit <= 0 then ""
+  else
+    let cached = List.filter (fun r -> r.src = 0) st_rows in
+    let cached_ids = List.map (fun r -> r.id) cached in
+    let matches r =
+      (match parent with 1 -> r.parent = None
+       | 2 -> r.parent = Some "ses_b" | _ -> true)
+      && (match dir with None -> true | Some d -> r.dir = d)
+      && (match proj with None -> true | Some p -> r.proj = p)
+      && (match sub with None -> true | Some s -> r.sub = Some s)
+      && (match arch with 1 -> r.arch | 2 -> not r.arch | _ -> true)
+      && (match search with None | Some "" -> true
+          | Some p -> (match r.title with None -> false
+              | Some t -> st_title_matches ("%" ^ p ^ "%") t)) in
+    let merged = List.filter (fun r ->
+      not (r.src = 1 && List.mem r.id cached_ids) && matches r)
+      st_rows in
+    let cmp a b =
+      let by = Int64.compare a.upd b.upd in
+      let by = if by <> 0 then by else String.compare a.id b.id in
+      if order = 0 then by else -by in
+    let sorted = List.sort cmp merged in
+    let rec take n = function
+      | [] -> [] | _ when n <= 0 -> []
+      | x :: rest -> x :: take (n - 1) rest in
+    String.concat "," (List.map (fun r -> r.id) (take limit sorted))
+let st_field sup par =
+  match sup with Some v -> v
+  | None -> (match par with Some v -> v | None -> "-")
+let st_create exists has_parent parent_found sup par =
+  if exists then "recorded"
+  else if has_parent && not parent_found then "error:notfound:ses_x"
+  else
+    let pick i =
+      st_field (List.nth sup i)
+        (if has_parent && parent_found then List.nth par i
+         else None) in
+    Printf.sprintf "create:proj=%s;loc=%s;sub=%s;meta=%s;perm=%s"
+      (pick 0) (pick 1) (pick 2) (pick 3) (pick 4)
+let st_collect root edges =
+  let seen = ref [] and out = ref [] in
+  let rec go id =
+    if not (List.mem id !seen) then begin
+      seen := id :: !seen; out := id :: !out;
+      List.iter (fun (p, c) -> if p = id then go c) edges
+    end in
+  go root; String.concat "," (List.rev !out)
+let st_remove_effects ids owners has_backend =
+  String.concat ";" (List.mapi (fun idx id ->
+    id ^ ":interrupt,reject,settle"
+    ^ (if List.nth owners idx = 0 then ",await" else "")
+    ^ ",cancel,clear,forget"
+    ^ (if idx = 0 && has_backend then ",backend-remove" else "")
+    ^ ",notify") ids)
+let st_update found title arch_kind has_arch archived now =
+  if not found then "error:notfound:ses_x"
+  else
+    let t = match title with Some t -> t | None -> "old" in
+    let arch = match arch_kind with
+      | 1 -> if has_arch then Int64.to_string archived
+             else Int64.to_string now
+      | 0 -> if has_arch then Int64.to_string archived else "-"
+      | _ -> "-" in
+    Printf.sprintf "ok:title=%s;archived=%s;touch=1" t arch
+let st_messages order limit wanted =
+  let msgs = [ ("m1", "user"); ("m2", "assistant"); ("m3", "user") ] in
+  let kept = List.filter (fun (_, t) ->
+    match wanted with None -> true | Some w -> t = w) msgs in
+  let ordered = if order = 0 then kept else List.rev kept in
+  let rec take n = function
+    | [] -> [] | _ when n <= 0 -> []
+    | x :: rest -> x :: take (n - 1) rest in
+  let final = match limit with None -> ordered
+    | Some n -> take n ordered in
+  String.concat "," (List.map fst final)
+let st_get cached evicted has_backend found =
+  if cached && not evicted then "cached:touch"
+  else if cached && not has_backend then "cached:touch"
+  else if cached then
+    if found then "refill:touch,evict-check" else "none"
+  else if not has_backend then "none"
+  else if found then "load:insert-persisted,evict-check"
+  else "none"
+let st_evict_candidate has_backend count max_count total max_bytes
+    protect =
+  if not has_backend then "no-backend"
+  else if count <= max_count && total <= max_bytes then "within"
+  else
+    (* rows: id, evicted, persisted, active, last_access *)
+    let rows = [ ("s1", false, true, false, 5);
+                 ("s2", false, true, false, 3);
+                 ("s3", true, true, false, 1);
+                 ("s4", false, false, false, 2);
+                 ("s5", false, true, true, 4) ] in
+    let cand = List.filter (fun (id, ev, pe, ac, _) ->
+      not ev && pe && not ac && id <> protect) rows in
+    match cand with
+    | [] -> "pinned-none"
+    | first :: rest ->
+        let best = List.fold_left (fun best r ->
+          let (_, _, _, _, la) = r in
+          let (_, _, _, _, bla) = best in
+          if la < bla then r else best) first rest in
+        let (id, _, _, _, _) = best in id
+let st_refill found loaded appended =
+  if not found then "missing"
+  else String.concat ","
+    (loaded @ List.filter (fun m -> not (List.mem m loaded)) appended)
+
+let () =
+  i "st.default_max" (32);
+  i "st.default_bytes" (100663296);
+  i "st.estimate" (800);
+  line "st.fingerprint" (st_fingerprint 3 100L "T" "ag" (Some ("m1", "prov")) "1.5" (Some 999L));
+  line "st.fingerprint_none" (st_fingerprint 0 5L "" "" None "0" None);
+  b "st.title_pct" (st_title_matches "%hello%" "Hello World");
+  b "st.title_underscore" (st_title_matches "h_llo" "hello");
+  b "st.title_underscore_short" (st_title_matches "h_llo" "hllo");
+  b "st.title_exact_case" (st_title_matches "HELLO" "hello");
+  b "st.title_pct_mid" (st_title_matches "a%z" "abz");
+  b "st.title_pct_nomatch" (st_title_matches "a%z" "ab");
+  b "st.title_greek" (st_title_matches "%\xce\xb1%" "\xce\x91\xce\xb2");
+  b "st.title_sharp_s" (st_title_matches "%\xc3\x9f%" "SS");
+  b "st.title_empty_pat" (st_title_matches "" "");
+  line "st.list_desc" (st_list 1 0 None None None None 0 50);
+  line "st.list_asc" (st_list 0 0 None None None None 0 50);
+  line "st.list_limit2" (st_list 1 0 None None None None 0 2);
+  line "st.list_limit0" (st_list 1 0 None None None None 0 0);
+  line "st.list_root" (st_list 1 1 None None None None 0 50);
+  line "st.list_parent" (st_list 1 2 None None None None 0 50);
+  line "st.list_search" (st_list 1 0 (Some "hello") None None None 0 50);
+  line "st.list_search_empty" (st_list 1 0 (Some "") None None None 0 50);
+  line "st.list_search_none_title" (st_list 1 0 (Some "x") None None None 0 50);
+  line "st.list_dir" (st_list 1 0 None (Some "/w") None None 0 50);
+  line "st.list_proj" (st_list 1 0 None None (Some "p2") None 0 50);
+  line "st.list_sub" (st_list 1 0 None None None (Some "sub") 0 50);
+  line "st.list_arch_true" (st_list 1 0 None None None None 1 50);
+  line "st.list_arch_false" (st_list 1 0 None None None None 2 50);
+  i "st.fetch_limit" (55);
+  line "st.fetch_limit_huge" ("9223372036854775807");
+  line "st.children_limit" ("9223372036854775807");
+  line "st.create_recorded" (st_create true true true [Some "px"; None; None; Some "mx"; None] [Some "p1"; Some "/w"; Some "sub"; Some "pm"; Some "perm"]);
+  line "st.create_parent_missing" (st_create false true false [Some "px"; None; None; Some "mx"; None] [Some "p1"; Some "/w"; Some "sub"; Some "pm"; Some "perm"]);
+  line "st.create_inherit" (st_create false true true [Some "px"; None; None; Some "mx"; None] [Some "p1"; Some "/w"; Some "sub"; Some "pm"; Some "perm"]);
+  line "st.create_root" (st_create false false false [Some "px"; None; None; Some "mx"; None] [Some "p1"; Some "/w"; Some "sub"; Some "pm"; Some "perm"]);
+  line "st.collect" (st_collect "ses_b" [("ses_b","ses_c");("ses_b","ses_d");("ses_c","ses_e");("ses_c","ses_b")]);
+  line "st.collect_leaf" (st_collect "ses_e" [("ses_b","ses_c");("ses_b","ses_d");("ses_c","ses_e");("ses_c","ses_b")]);
+  line "st.remove_effects" (st_remove_effects ["ses_b";"ses_c";"ses_e"] [0;1;0] true);
+  line "st.remove_effects_nobackend" (st_remove_effects ["ses_b";"ses_c";"ses_e"] [0;1;0] false);
+  line "st.remove_ok" ("ok");
+  line "st.remove_missing" ("error:notfound:ses_x");
+  line "st.update_title" (st_update true (Some "new") 0 false 0L 5000L);
+  line "st.update_archive_stamp" (st_update true None 1 false 0L 5000L);
+  line "st.update_archive_once" (st_update true None 1 true 999L 5000L);
+  line "st.update_unarchive" (st_update true None 2 true 999L 5000L);
+  line "st.update_missing" (st_update false None 0 false 0L 5000L);
+  line "st.messages_desc" (st_messages 1 None None);
+  line "st.messages_asc" (st_messages 0 None None);
+  line "st.messages_limit" (st_messages 1 (Some 2) None);
+  line "st.messages_type" (st_messages 1 None (Some "user"));
+  line "st.messages_limit0" (st_messages 1 (Some 0) None);
+  line "st.append_ok" ("ok:add");
+  line "st.append_missing" ("error:notfound:ses_x");
+  line "st.get_cached" (st_get true false true false);
+  line "st.get_evicted_nobackend" (st_get true true false false);
+  line "st.get_refill" (st_get true true true true);
+  line "st.get_refill_missing" (st_get true true true false);
+  line "st.get_miss_nobackend" (st_get false false false false);
+  line "st.get_load" (st_get false false true true);
+  line "st.get_load_missing" (st_get false false true false);
+  line "st.load_uncached_cached" ("cached:touch");
+  line "st.load_uncached_evicted" ("get");
+  line "st.load_uncached_backend" ("backend:uncached");
+  line "st.load_uncached_none" ("none");
+  line "st.meta_cached" ("cached:no-touch");
+  line "st.meta_backend" ("backend:metadata");
+  line "st.meta_none" ("none");
+  b "st.put_same" (true);
+  b "st.put_diff_object" (false);
+  b "st.put_new" (false);
+  i "st.insert_total_replace" (130);
+  i "st.insert_total_evicted_old" (150);
+  i "st.insert_total_new" (150);
+  i "st.forget_total" (80);
+  i "st.forget_evicted" (100);
+  i "st.forget_missing" (100);
+  line "st.mark" ("persisted:fingerprint");
+  line "st.mark_evicted" ("persisted");
+  line "st.mark_missing" ("noop");
+  i "st.hydrated_count" (4);
+  line "st.evict_lru" (st_evict_candidate true 5 4 0 100 "s9");
+  line "st.evict_protect" (st_evict_candidate true 5 4 0 100 "s2");
+  line "st.evict_within" (st_evict_candidate true 4 4 100 100 "s9");
+  line "st.evict_bytes_over" (st_evict_candidate true 1 4 101 100 "s9");
+  line "st.evict_no_backend" (st_evict_candidate false 9 1 0 0 "s9");
+  line "st.evict_decide_clean" ("evict:clean");
+  line "st.evict_decide_save" ("evict:save,fingerprint");
+  line "st.evict_decide_keep" ("keep:save-failed,pin");
+  line "st.refill" (st_refill true ["m1";"m2"] ["m2";"m3"]);
+  line "st.refill_missing" (st_refill false ["m1"] ["m3"]);
+  line "st.owner_cache" ("ses_b");
+  line "st.owner_backend" ("ses_c");
+  line "st.owner_none" ("none");
+  i "st.touch" (42);
+;;
+
+module Message = struct
+  type json = Null | Bool of bool | Int of int | Float of float
+    | String of string | Array of json list | Object of (string * json) list
+end
+module Json = struct
+  type t = Null | Bool of bool | Number of string | String of string
+    | Array of t list | Object of (string * t) list
+  let to_string = function
+    | String s ->
+        let b = Buffer.create 64 in
+        Buffer.add_char b '"';
+        String.iter (fun c -> match c with
+          | '"' -> Buffer.add_string b "\\\""
+          | '\\' -> Buffer.add_string b "\\\\"
+          | '\n' -> Buffer.add_string b "\\n"
+          | '\r' -> Buffer.add_string b "\\r"
+          | '\t' -> Buffer.add_string b "\\t"
+          | '\b' -> Buffer.add_string b "\\b"
+          | '\012' -> Buffer.add_string b "\\f"
+          | c when Char.code c < 0x20 ->
+              Buffer.add_string b (Printf.sprintf "\\u%04x" (Char.code c))
+          | c -> Buffer.add_char b c) s;
+        Buffer.add_char b '"'; Buffer.contents b
+    | _ -> "null"
+end
+module File_access = struct
+  type kind = Directory | File
+  type external_directory = { resource : string; save : string option }
+  type target = { resource : string;
+                  external_directory : external_directory option }
+end
+module Tool_read = struct
+  let dirname path =
+    match String.rindex_opt path '/' with
+    | None -> "." | Some 0 -> "/"
+    | Some i -> String.sub path 0 i
+  let resolve_target ~cwd ?project_directory ?home ?kind path
+      : File_access.target =
+    ignore (cwd, project_directory, home, kind);
+    { File_access.resource = path; external_directory = None }
+end
+module Tn = struct
+(* Namespace built-in tools, mirroring opencode's tool/plugin/
+   {opencode,machine,automation,artifact,cross-session,session-search,
+   session-interrupt,mcp-resource,mcp-events}.ts registrations:
+   options.namespace flattens the direct model name to
+   [<namespace with dots as underscores>_<name>] (tool/runtime.ts
+   effectiveName) while Code Mode calls them by dotted path
+   (tools.opencode.session.rename). All of them default into Code
+   Mode (codemode true/object); pinned only marks catalog priority.
+   Namespace descriptions are registered once (editor.namespace).
+
+   The leaves need host services (session store, worktree, machines,
+   automations, artifacts, MCP); Tool_loop dispatch routes them to
+   the context's namespace handler, and the validation and content
+   shaping that does not need a service lives here with the
+   original wording. *)
+
+type definition = {
+  namespace : string;
+  name : string;
+  id : string;
+  description : string;
+  permission_action : string;
+  idempotent : bool;
+  pinned : bool;
+  async_ : bool option;
+  native : Message.json option;
+}
+
+let effective_name definition =
+  String.map (fun c -> if c = '.' then '_' else c) definition.namespace
+  ^ "_" ^ definition.name
+
+let qualified_path definition = definition.namespace ^ "." ^ definition.name
+
+let namespace_descriptions =
+  [
+    ( "opencode",
+      "Tools for managing OpenCode itself, such as working with sessions and \
+       worktrees, searching the available models, and reading MCP resources." );
+    ( "machine",
+      "The other computers this server can work on. See which machines exist \
+       and which are connected, to pick one or to run the same thing on \
+       several. Use a machine by naming it in a path, such as `gpu:~/project`, \
+       for the file tools or as the shell tool's workdir. Copy or move a file \
+       between two machines, or between a machine and this server (an \
+       unprefixed path, or `local:...`), or map a port on one to a port on \
+       another. Two machines connect to each other directly for a transfer; a \
+       transfer with this server streams through the server." );
+    ( "automation",
+      "Schedule recurring or one-off jobs (cron jobs, timers, reminders). Each \
+       one runs a prompt or Code Mode action at a time, every interval, on a \
+       cron or when a connected MCP server pushes an event. Use these when the \
+       user asks you to schedule, remind, repeat or check back on something, \
+       instead of waiting, sleeping or polling." );
+  ]
+
+let def ~namespace ~name ~id ~description ?permission_action
+    ?(idempotent = false) ?(pinned = false) ?async_ ?native () =
+  let definition =
+    {
+      namespace;
+      name;
+      id;
+      description;
+      permission_action = "";
+      idempotent;
+      pinned;
+      async_;
+      native;
+    }
+  in
+  {
+    definition with
+    permission_action =
+      Option.value permission_action ~default:(effective_name definition);
+  }
+
+let definitions =
+  [
+    (* tool/plugin/opencode.ts (id opencode.tools) *)
+    def ~namespace:"opencode.session" ~name:"rename" ~id:"opencode.tools"
+      ~description:
+        "Rename a session, or omit sessionID to rename the current session. \
+         Use a short, specific title that summarizes the work being done."
+      ();
+    def ~namespace:"opencode.session" ~name:"move" ~id:"opencode.tools"
+      ~description:
+        "Move a session to another directory, or omit sessionID to move the \
+         current session. The current session moves at the next safe boundary; \
+         do not run destination-dependent tools in the same execute call."
+      ~pinned:true ();
+    def ~namespace:"opencode" ~name:"worktree_create" ~id:"opencode.tools"
+      ~description:"Create a named worktree. Returns its directory."
+      ~pinned:true ();
+    def ~namespace:"opencode" ~name:"worktree_list" ~id:"opencode.tools"
+      ~description:"List a repository's worktrees." ~pinned:true
+      ~idempotent:true ();
+    def ~namespace:"opencode" ~name:"worktree_remove" ~id:"opencode.tools"
+      ~description:
+        "Remove a worktree. The repository location selects configuration; \
+         directory identifies the worktree to remove."
+      ~permission_action:"edit" ~pinned:true ();
+    def ~namespace:"opencode" ~name:"models" ~id:"opencode.tools"
+      ~description:
+        "Search the models available to use. Use this to turn a model name the \
+         user mentions into an exact reference for a tool that takes a model. \
+         Check your own provider first. Prefer the standard offering unless \
+         the user explicitly requests another tier. Use the listed pricing to \
+         compare costs when available; missing pricing does not mean free."
+      ~idempotent:true ();
+    (* tool/plugin/cross-session.ts *)
+    def ~namespace:"opencode.session" ~name:"create"
+      ~id:"opencode.tool.cross-session"
+      ~description:
+        "Create independent sessions in existing directories only when \
+         explicitly requested by the user. Use the built-in subagent tool for \
+         ordinary delegation; subagents return results through their normal \
+         final response, not session prompting tools."
+      ~pinned:true ();
+    def ~namespace:"opencode.session" ~name:"prompt"
+      ~id:"opencode.tool.cross-session"
+      ~description:
+        "Send a user-requested instruction to another independent session, \
+         immediately or queued. Use only when the user asks for cross-session \
+         communication or it is necessary within an explicitly requested \
+         cross-session workflow."
+      ();
+    (* tool/plugin/session-search.ts *)
+    def ~namespace:"opencode.session" ~name:"search"
+      ~id:"opencode.tool.session-search"
+      ~description:
+        "Find the user's past sessions, in this project unless scope is \
+         \"all\". With query: full-text search over session titles, user and \
+         assistant messages, and compaction summaries. Matches any query word, \
+         ranked so messages with more and rarer words come first; supports \
+         \"exact phrase\", prefix*, AND, OR, NOT. Returns the best-matching \
+         sessions with up to 3 snippets and messageIDs each. Without query: \
+         lists sessions, most recently updated first. Filter either way by \
+         directory. Follow up with opencode.session.read({ sessionID, \
+         messageID })."
+      ~idempotent:true ();
+    def ~namespace:"opencode.session" ~name:"read"
+      ~id:"opencode.tool.session-search"
+      ~description:
+        "Read messages from one session, including history from before \
+         compaction. With messageID (from opencode.session.search), returns \
+         messages around it; direction \"before\" or \"after\" reads only one \
+         side. Without messageID, reads the newest messages, or the oldest \
+         with direction \"after\". Tool calls are one-line summaries in calls \
+         unless full is true. To keep reading, pass older as messageID with \
+         direction \"before\", or newer with direction \"after\"; pages never \
+         repeat."
+      ~idempotent:true ();
+    (* tool/plugin/session-interrupt.ts *)
+    def ~namespace:"opencode.session" ~name:"interrupt"
+      ~id:"opencode.tool.session-interrupt"
+      ~description:
+        "Interrupt a session, and stop its background commands and subagents \
+         too."
+      ();
+    (* tool/plugin/artifact.ts; create's description is rendered from
+       the active providers at registration (renderCreateDescription),
+       [artifact_create_description] below. *)
+    def ~namespace:"opencode" ~name:"artifact_create"
+      ~id:"opencode.tool.artifact"
+      ~description:"Publish a new artifact to the default artifact provider or a named override."
+      ();
+    def ~namespace:"opencode" ~name:"artifact_read"
+      ~id:"opencode.tool.artifact"
+      ~description:
+        "Read an artifact's metadata and file contents so you can inspect or \
+         update it. Binary files and text past 64 KiB a file or 256 KiB in all \
+         are listed in omitted with their byte size instead."
+      ~idempotent:true ();
+    def ~namespace:"opencode" ~name:"artifact_update"
+      ~id:"opencode.tool.artifact"
+      ~description:
+        "Replace an existing artifact's files at the same ID and URL. Files a \
+         read listed in omitted are kept unless you send that path, and can be \
+         overwritten but not deleted; text files you were shown and leave out \
+         are removed. A directory is the whole artifact, so a file it no \
+         longer has is removed."
+      ();
+    def ~namespace:"opencode" ~name:"artifact_delete"
+      ~id:"opencode.tool.artifact"
+      ~description:"Delete an artifact and remove its stored copy." ();
+    (* tool/plugin/mcp-resource.ts, mcp-events.ts *)
+    def ~namespace:"opencode" ~name:"list_mcp_resources"
+      ~id:"opencode.tools.mcp-resources"
+      ~description:
+        "List documents, records, and other data exposed by MCP servers. Use \
+         this when the user refers to something that is not a local file, such \
+         as a URI with a custom scheme, then load a match with \
+         read_mcp_resource. Each entry names the server to read it from. \
+         Templates are resources addressed by a parameter such as a record ID; \
+         fill in the uriTemplate placeholders before reading."
+      ~idempotent:true ();
+    def ~namespace:"opencode" ~name:"read_mcp_resource"
+      ~id:"opencode.tools.mcp-resources"
+      ~description:
+        "Read one MCP resource by server and URI. Not for local files. Always \
+         return the full contents rather than slicing or filtering them; \
+         oversized output is truncated automatically and the full content is \
+         saved to a file you can read. Images and PDFs are shown to you \
+         directly."
+      ~idempotent:true ();
+    def ~namespace:"opencode" ~name:"list_mcp_events"
+      ~id:"opencode.tools.mcp-events"
+      ~description:
+        "List the events an MCP server sends. Use one as an automation's event \
+         trigger."
+      ~idempotent:true ();
+    (* tool/plugin/machine.ts *)
+    def ~namespace:"machine" ~name:"list" ~id:"opencode.tool.machine"
+      ~description:
+        "List the machines: each one's name (`id`) and `status`: `online` with \
+         its system, chip and worker version (`os`, `arch`, `version`), \
+         `offline`, `unpaired` while it is still waiting to join, or \
+         `incompatible` with the `reason` its worker was refused."
+      ~idempotent:true ();
+    def ~namespace:"machine" ~name:"copy" ~id:"opencode.tool.machine"
+      ~description:
+        "Copy one file between two machines, or between a machine and this \
+         server. A path names a machine (`gpu:~/data.bin`) or this server \
+         (`/tmp/data.bin`, `local:~/data.bin`); two machines transfer directly, \
+         while a transfer with this server streams through the server. Only \
+         single files, not directories."
+      ();
+    def ~namespace:"machine" ~name:"move" ~id:"opencode.tool.machine"
+      ~description:
+        "Move one file between two machines, or between a machine and this \
+         server. A path names a machine (`gpu:~/data.bin`) or this server \
+         (`/tmp/data.bin`, `local:~/data.bin`); two machines transfer directly, \
+         while a transfer with this server streams through the server. The \
+         source is removed once the copy is written. Only single files, not \
+         directories."
+      ();
+    def ~namespace:"machine" ~name:"forward" ~id:"opencode.tool.machine"
+      ~description:
+        "Map a loopback port on one machine to a loopback port on another: \
+         each connection to `from` reaches `to`, directly between the two \
+         machines, until `machine.unforward` or either machine disconnects. \
+         Returns the forward's id."
+      ();
+    def ~namespace:"machine" ~name:"unforward" ~id:"opencode.tool.machine"
+      ~description:"End a forward `machine.forward` started." ();
+    (* tool/plugin/automation.ts *)
+    def ~namespace:"automation" ~name:"create" ~id:"opencode.tool.automation"
+      ~description:
+        "Create an automation that runs a prompt, a Code Mode script, or a \
+         shell command once at a set time, on an interval, on a cron, or when \
+         an MCP server sends an event."
+      ();
+    def ~namespace:"automation" ~name:"update" ~id:"opencode.tool.automation"
+      ~description:"Update an automation in place; omitted fields stay unchanged."
+      ();
+    def ~namespace:"automation" ~name:"list" ~id:"opencode.tool.automation"
+      ~description:
+        "List this project's automations with their status and next run, and \
+         the current time."
+      ~idempotent:true ();
+    def ~namespace:"automation" ~name:"pause" ~id:"opencode.tool.automation"
+      ~description:
+        "Pause an automation. It keeps its settings and does not run until \
+         resumed."
+      ();
+    def ~namespace:"automation" ~name:"resume" ~id:"opencode.tool.automation"
+      ~description:
+        "Resume a paused automation. A missed `at` runs once; repeating timers \
+         resume at their next slot. Event watches request replay from their \
+         saved cursor."
+      ();
+    def ~namespace:"automation" ~name:"delete" ~id:"opencode.tool.automation"
+      ~description:"Delete an automation for good." ();
+  ]
+
+let find_effective name =
+  List.find_opt (fun d -> effective_name d = name) definitions
+
+let find_path path =
+  List.find_opt (fun d -> qualified_path d = path) definitions
+
+(* Registration gates (plugin effect bodies): machine tools need the
+   machines flag on the local environment, automation the automations
+   config, artifact the artifacts flag, session search/read the
+   sqlite_fts flag. Everything else registers unconditionally. *)
+type gates = {
+  machines : bool;
+  automations : bool;
+  artifacts : bool;
+  session_search : bool;
+}
+
+let all_gates =
+  { machines = true; automations = true; artifacts = true; session_search = true }
+
+(* Registration also depends on the environment: move/worktree
+   and cross-session need the server's local host filesystem
+   (environment.local); machine and automation need the local
+   environment id (a bare server Location keeps them, a workspace
+   sandbox gets neither). *)
+let enabled ?(local = true) ?(local_id = true) gates definition =
+  match definition.namespace with
+  | "machine" -> gates.machines && local_id
+  | "automation" -> gates.automations && local_id
+  | _ ->
+      if String.starts_with ~prefix:"artifact_" definition.name then
+        gates.artifacts
+      else if
+        definition.namespace = "opencode.session"
+        && (definition.name = "search" || definition.name = "read")
+      then gates.session_search
+      else if
+        (definition.namespace = "opencode.session"
+        && List.mem definition.name [ "move"; "create"; "prompt" ])
+        || (definition.namespace = "opencode"
+           && String.starts_with ~prefix:"worktree_" definition.name)
+      then local
+      else true
+
+let enabled_definitions ?local ?local_id gates =
+  List.filter (enabled ?local ?local_id gates) definitions
+
+(* ---------- leaf validation / content (original wording) ---------- *)
+
+let fields = function Message.Object fields -> fields | _ -> []
+
+let string_field input name =
+  match List.assoc_opt name (fields input) with
+  | Some (Message.String value) -> Some value
+  | _ -> None
+
+let trim text =
+  let text = String.trim text in
+  let strip_seq seq s =
+    let rec go s =
+      if String.starts_with ~prefix:seq s then
+        go (String.sub s (String.length seq) (String.length s - String.length seq))
+      else if String.ends_with ~suffix:seq s then
+        go (String.sub s 0 (String.length s - String.length seq))
+      else s
+    in
+    go s
+  in
+  text |> strip_seq "\xc2\xa0" |> strip_seq "\xe3\x80\x80" |> String.trim
+
+(* opencode.session.rename: title trimmed, empty refuses. *)
+let rename_title input =
+  match string_field input "title" with
+  | Some title when trim title <> "" -> Ok (trim title)
+  | _ -> Error "Session title must not be empty"
+
+let renamed_content session_id title =
+  Printf.sprintf "Renamed session %s to %s." session_id title
+
+let moved_content session_id directory =
+  Printf.sprintf "Moved session %s to %s." session_id directory
+
+let worktree_created_content directory =
+  Printf.sprintf "Created worktree in %s." directory
+
+let worktree_removed_content directory =
+  Printf.sprintf "Removed worktree %s." directory
+
+(* opencode.ts removeFailure *)
+let worktree_remove_failure ~directory ~kind ?strategy () =
+  match kind with
+  | `Directory_unavailable ->
+      Printf.sprintf
+        "Unable to remove worktree %s: the directory does not exist or is not \
+         a directory."
+        directory
+  | `Invalid_directory ->
+      Printf.sprintf
+        "Unable to remove %s: it is not a worktree of this project. Use \
+         worktree_list to see the project's worktrees."
+        directory
+  | `Strategy_unavailable ->
+      Printf.sprintf
+        "Unable to remove worktree %s: its worktree strategy %s is not \
+         available."
+        directory (Option.value strategy ~default:"")
+  | `Force_required ->
+      Printf.sprintf
+        "Unable to remove worktree %s: it has modified or untracked files."
+        directory
+  | `Other -> Printf.sprintf "Unable to remove worktree %s." directory
+
+(* cross-session create/prompt content *)
+let session_created_content session_id directory ~prompt =
+  Printf.sprintf "Created session %s in %s.%s" session_id directory
+    (if prompt then " Initial prompt delivered." else "")
+
+let prompt_delivered_content session_id =
+  Printf.sprintf "Prompt delivered to session %s." session_id
+
+let directory_missing directory =
+  Printf.sprintf "Directory does not exist: %s" directory
+
+let agent_cannot_run agent =
+  Printf.sprintf "Agent %s can't run a session." agent
+
+let depth_limit_reached limit =
+  Printf.sprintf
+    "Subagent depth limit reached (%d), so this session can't reach other \
+     sessions. Put the result in your final response instead."
+    limit
+
+(* session-interrupt: caller and ancestors refuse *)
+let interrupt_self_error = "A session can't interrupt itself or a session above it"
+
+let interrupted_content session_id =
+  Printf.sprintf "Interrupted session %s." session_id
+
+(* artifact source: files xor directory *)
+let artifact_source input =
+  let files_ok =
+    match List.assoc_opt "files" (fields input) with
+    | Some (Message.Object entries) ->
+        List.for_all
+          (fun (_, v) -> match v with Message.String _ -> true | _ -> false)
+          entries
+    | _ -> false
+  in
+  let has_files = List.mem_assoc "files" (fields input) in
+  let directory = string_field input "directory" in
+  if has_files && not files_ok then
+    Error "Expected files to be a record of strings"
+  else
+    match (has_files, directory) with
+  | true, None -> Ok `Files
+  | false, Some directory -> Ok (`Directory directory)
+  | _ -> Error "Pass either files or directory"
+
+let artifact_published_content ~title ~id ~provider ~url =
+  Printf.sprintf "Published %s (%s via %s): %s" title id provider url
+
+let artifact_updated_content ~title ~id ~url =
+  Printf.sprintf "Updated %s (%s): %s" title id url
+
+let artifact_deleted_content id = "Deleted " ^ id
+
+let artifact_read_content ~title ~id ~file_count ~omitted =
+  let omitted =
+    String.concat ", "
+      (List.map (fun (path, bytes) -> Printf.sprintf "%s (%d bytes)" path bytes) omitted)
+  in
+  Printf.sprintf "%s (%s · %d files)%s" title id file_count
+    (if omitted = "" then "" else "; omitted: " ^ omitted)
+
+(* renderCreateDescription *)
+let artifact_create_description ~default_provider ~others =
+  let describe (id, capabilities, audiences) =
+    Printf.sprintf "%s [%s; %s]" id
+      (String.concat ", " capabilities)
+      (String.concat ", " audiences)
+  in
+  let default_id, default_prompt = default_provider in
+  let lines =
+    [
+      "Publish a new artifact to the default artifact provider or a named \
+       override.";
+      Printf.sprintf "Default provider (%s): %s" (describe default_id)
+        default_prompt;
+    ]
+  in
+  let lines =
+    if others = [] then lines
+    else
+      lines
+      @ [
+          Printf.sprintf
+            "Other active providers (pass provider to override): %s."
+            (String.concat ", " (List.map describe others));
+        ]
+  in
+  String.concat "\n"
+    (lines
+    @ [
+        "Without artifact.json, every file is served as is. With it, only the \
+         assets folder is public: {\"assets\": \"dist\", \"spa\": true, \
+         \"server\": \"server.js\", \"bindings\": [{\"name\": \"DB\", \"kind\": \
+         \"sqlite\" | \"kv\" | \"blob\", \"migrations\": [\"migrations\"]}], \
+         \"crons\": [{\"schedule\": \"0 * * * *\", \"path\": \
+         \"/tasks/hourly\"}]}. Every key is optional, but name assets, server, \
+         or both, and keep them, migrations and artifact.json apart. A \
+         provider refuses what its capabilities lack.";
+      ])
+
+(* machine transfer path classification: [machine:path], [local:path]
+   and unprefixed paths are this server. *)
+let machine_of_path path =
+  match String.index_opt path ':' with
+  | Some i when i > 0 ->
+      let prefix = String.sub path 0 i in
+      let rest = String.sub path (i + 1) (String.length path - i - 1) in
+      let name_ok =
+        String.length prefix >= 2 && String.length prefix <= 63
+        && prefix.[0] >= 'a' && prefix.[0] <= 'z'
+        && String.for_all
+             (fun c ->
+               (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c = '-')
+             prefix
+      in
+      let rooted =
+        rest <> "" && not (String.starts_with ~prefix:"//" rest)
+        && (rest.[0] = '/' || rest.[0] = '~'
+           || (String.length rest >= 3
+              && ((rest.[0] >= 'A' && rest.[0] <= 'Z')
+                 || (rest.[0] >= 'a' && rest.[0] <= 'z'))
+              && rest.[1] = ':' && (rest.[2] = '/' || rest.[2] = '\\')))
+      in
+      if name_ok && rooted && prefix <> "local" then Some prefix else None
+  | _ -> None
+
+let transfer_check ~from ~to_ =
+  let source = machine_of_path from in
+  let target = machine_of_path to_ in
+  if source = None && target = None then
+    Error "At least one path must be on a machine, such as `gpu:~/file`."
+  else if source = target then
+    Error
+      "Source and destination must be on different machines (or one on this \
+       server); use the shell tool to copy or move files within one machine."
+  else Ok ()
+
+let transfer_content ~move ~from ~to_ =
+  Printf.sprintf "%s %s to %s." (if move then "Moved" else "Copied") from to_
+
+let forward_content ~from_machine ~from_port ~to_machine ~to_port ~id =
+  Printf.sprintf "Forwarding %s:%d to %s:%d (%s)." from_machine from_port
+    to_machine to_port id
+
+(* automation summary lines (automation.ts summary/clip) *)
+let clip text =
+  (* JS length/clip in UTF-16 code units, never splitting a scalar. *)
+  let units = ref 0 and cut = ref None in
+  let i = ref 0 in
+  while !i < String.length text do
+    let c = Char.code text.[!i] in
+    let len = if c < 0x80 then 1 else if c < 0xe0 then 2 else if c < 0xf0 then 3 else 4 in
+    let len = min len (String.length text - !i) in
+    units := !units + (if len = 4 then 2 else 1);
+    if !units <= 79 then cut := Some (!i + len);
+    i := !i + len
+  done;
+  if !units > 80 then
+    String.sub text 0 (Option.value !cut ~default:0) ^ "…"
+  else text
+
+let json_string text = Json.to_string (Json.String text)
+
+let trigger_summary trigger =
+  match (string_field trigger "type", trigger) with
+  | Some "at", _ ->
+      "at " ^ Option.value (string_field trigger "at") ~default:""
+  | Some "every", _ ->
+      "every " ^ Option.value (string_field trigger "every") ~default:""
+  | Some "cron", _ ->
+      Printf.sprintf "cron \"%s\""
+        (Option.value (string_field trigger "cron") ~default:"")
+  | Some "event", _ ->
+      Printf.sprintf "on %s %s"
+        (Option.value (string_field trigger "server") ~default:"")
+        (Option.value (string_field trigger "event") ~default:"")
+  | _ -> ""
+
+let action_summary action =
+  match string_field action "type" with
+  | Some "prompt" ->
+      let target =
+        match List.assoc_opt "to" (fields action) with
+        | Some to_ -> (
+            match string_field to_ "session" with
+            | Some session -> session
+            | None ->
+                let subagent =
+                  Option.value (string_field to_ "subagent") ~default:""
+                in
+                "subagent " ^ subagent
+                ^
+                match string_field to_ "model" with
+                | Some model -> " on " ^ model
+                | None -> "")
+        | None -> ""
+      in
+      Printf.sprintf "prompt %s: %s" target
+        (json_string (clip (Option.value (string_field action "prompt") ~default:"")))
+  | Some "shell" ->
+      "shell: "
+      ^ json_string (clip (Option.value (string_field action "command") ~default:""))
+  | Some "code" ->
+      let code = Option.value (string_field action "code") ~default:"" in
+      let first =
+        String.split_on_char '\n' code
+        |> List.find_opt (fun line -> trim line <> "")
+        |> Option.map trim |> Option.value ~default:""
+      in
+      "code: " ^ json_string (clip first)
+  | _ -> ""
+
+let automation_summary view =
+  let parts =
+    [
+      Printf.sprintf "%s \"%s\": %s (%s)"
+        (Option.value (string_field view "id") ~default:"")
+        (Option.value (string_field view "name") ~default:"")
+        (trigger_summary
+           (Option.value (List.assoc_opt "trigger" (fields view))
+              ~default:(Message.Object [])))
+        (Option.value (string_field view "tz") ~default:"");
+      Option.value (string_field view "status") ~default:"";
+    ]
+  in
+  let optional label field =
+    match string_field view field with
+    | Some value -> [ label ^ " " ^ value ]
+    | None -> []
+  in
+  let parts =
+    parts @ optional "next" "nextDueAt" @ optional "expires" "expires"
+    @ optional "timeout" "timeout"
+    @ [
+        action_summary
+          (Option.value (List.assoc_opt "action" (fields view))
+             ~default:(Message.Object []));
+      ]
+    @ (match string_field view "lastOutput" with
+      | Some output -> [ "output: " ^ json_string (clip output) ]
+      | None -> [])
+  in
+  String.concat ", " (List.filter (fun part -> part <> "") parts)
+
+let automation_changed_content verb view = verb ^ ": " ^ automation_summary view
+
+let automation_list_content ~now views =
+  String.concat "\n"
+    (("Now: " ^ now)
+    :: (if views = [] then [ "No automations." ]
+        else List.map automation_summary views))
+
+let automation_deleted_content id = Printf.sprintf "Deleted automation %s." id
+
+(* mcp-resource: ui:// entries are client UI, not model content *)
+let mcp_visible uri = not (String.starts_with ~prefix:"ui://" uri)
+
+let mcp_not_connected server =
+  Printf.sprintf "MCP server \"%s\" is not connected or does not expose resources" server
+
+let mcp_events_not_connected server =
+  Printf.sprintf "MCP server \"%s\" is not connected or sends no events" server
+
+(* opencode.models search: own provider first, provider id, newest;
+   browsing hides older family versions, search lists every match. *)
+type model_entry = {
+  provider_id : string;
+  provider_name : string;
+  id : string;
+  name : string;
+  released : int;
+  family : string option;
+}
+
+let models_search ~own ~query ~provider ~all ~limit ~offset entries =
+  let terms =
+    match query with
+    | None -> []
+    | Some query ->
+        String.lowercase_ascii query
+        |> String.map (fun c ->
+               if c = '\t' || c = '\n' || c = '\r' || c = '\x0b' || c = '\x0c'
+               then ' '
+               else c)
+        |> String.split_on_char ' '
+        |> List.filter (fun term -> term <> "")
+  in
+  let provider = Option.map String.lowercase_ascii provider in
+  let contains haystack needle =
+    let haystack = String.lowercase_ascii haystack in
+    let rec go i =
+      i + String.length needle <= String.length haystack
+      && (String.sub haystack i (String.length needle) = needle || go (i + 1))
+    in
+    needle = "" || go 0
+  in
+  let matching =
+    entries
+    |> List.filter (fun entry ->
+           match provider with
+           | None -> true
+           | Some provider ->
+               String.lowercase_ascii entry.provider_id = provider
+               || String.lowercase_ascii entry.provider_name = provider)
+    |> List.filter (fun entry ->
+           let text =
+             entry.provider_id ^ "/" ^ entry.id ^ " " ^ entry.name
+           in
+           List.for_all (contains text) terms)
+    |> List.sort (fun left right ->
+           let own_rank entry = if Some entry.provider_id = own then 0 else 1 in
+           match compare (own_rank left) (own_rank right) with
+           | 0 -> (
+               match
+                 String.compare
+                   (String.lowercase_ascii left.provider_id)
+                   (String.lowercase_ascii right.provider_id)
+               with
+               | 0 -> compare right.released left.released
+               | order -> order)
+           | order -> order)
+  in
+  let matching =
+    if all || terms <> [] then matching
+    else
+      List.filter
+        (fun entry ->
+          match entry.family with
+          | None -> true
+          | Some family ->
+              let newest =
+                List.find_opt
+                  (fun other ->
+                    other.provider_id = entry.provider_id
+                    && other.family = Some family)
+                  matching
+              in
+              (match newest with
+              | Some newest -> newest.released = entry.released
+              | None -> true))
+        matching
+  in
+  let total = List.length matching in
+  let page =
+    matching
+    |> List.filteri (fun i _ -> i >= offset && i < offset + limit)
+  in
+  let next = if offset + limit < total then Some (offset + limit) else None in
+  (page, total, next)
+
+(* Leaf permission assertions, mirroring the original plugin
+   executes: only leaves whose execute asserts get a request here
+   (rename/models/list/... assert nothing in the original, so a
+   whole-tool deny reaches them only through snapshot filtering).
+   - opencode.session.move: file-access authorizeExternal on the
+     destination (the project's own worktrees are exempt in the
+     original; the loop has no worktree list, so an outside-cwd
+     worktree destination still asks here).
+   - opencode.worktree_remove: edit on the directory (opencode.ts;
+     no external_directory assert in the original).
+   - machine.copy/move: authorizeExternal([source; target]), read
+     on the source, edit on the target, and for a move edit on the
+     source too (machine.ts).
+   - machine.forward: machine_forward on "from to" (machine.ts).
+   - opencode.list_mcp_resources / read_mcp_resource /
+     list_mcp_events assert in the wire handler, which knows the
+     registry (listing every server checks each server name) and
+     runs the skill:// guard before the read assert.
+   - opencode.artifact_create/update with a directory source:
+     authorizeRead on the folder (external_directory + read);
+     the original also asserts read on every published file and
+     artifact_publish through the publish authorizer (the latter
+     already wired in Tool_loop).
+   Resources/saves follow the file tools' shapes: relative inside
+   the cwd, absolute outside, [machine:path] on a machine, save
+   ["*"] locally and ["machine:*"] on a machine
+   (FileAccess.always). *)
+type permission_request = {
+  action : string;
+  resources : string list;
+  save : string list option;
+  metadata : (string * string) list;
+}
+
+type perm_target = {
+  resource : string;
+  always : string;
+  external_resource : string option; (* external_directory resource *)
+  external_save : string option; (* external_directory save *)
+}
+
+let perm_target ~cwd ~directory path =
+  match machine_of_path path with
+  | Some machine ->
+      let rest =
+        String.sub path (String.length machine + 1)
+          (String.length path - String.length machine - 1)
+      in
+      let boundary =
+        if directory then rest else Tool_read.dirname rest
+      in
+      let external_resource = machine ^ ":" ^ boundary ^ "/*" in
+      {
+        resource = machine ^ ":" ^ rest;
+        always = machine ^ ":*";
+        external_resource = Some external_resource;
+        external_save = Some external_resource;
+      }
+  | None ->
+      let path =
+        if String.starts_with ~prefix:"local:" path then
+          String.sub path 6 (String.length path - 6)
+        else path
+      in
+      (* The same FileAccess resolution as the file tools: internal
+         is the cwd or the project worktree, and a symlink landing
+         outside is external even when its lexical path is inside.
+         A purely lexical contains check here let session.move,
+         machine.copy/move and artifact directory sources reach
+         outside through an in-workspace link without the
+         external_directory approval read/write would ask for. *)
+      let target =
+        Tool_read.resolve_target ~cwd
+          ~kind:
+            (if directory then File_access.Directory
+             else File_access.File)
+          path
+      in
+      {
+        resource = target.resource;
+        always = "*";
+        external_resource =
+          Option.map
+            (fun (external_ : File_access.external_directory) ->
+              external_.resource)
+            target.external_directory;
+        external_save =
+          Option.bind target.external_directory
+            (fun (external_ : File_access.external_directory) ->
+              external_.save);
+      }
+
+let external_request targets =
+  let pairs =
+    List.filter_map
+      (fun target ->
+        Option.map
+          (fun resource -> (resource, target.external_save))
+          target.external_resource)
+      targets
+    |> List.fold_left
+         (fun acc ((resource, _) as pair) ->
+           if List.exists (fun (seen, _) -> seen = resource) acc then acc
+           else acc @ [ pair ])
+         []
+  in
+  match pairs with
+  | [] -> []
+  | _ ->
+      [
+        {
+          action = "external_directory";
+          resources = List.map fst pairs;
+          save =
+            (if List.for_all (fun (_, save) -> save <> None) pairs then
+               Some (List.filter_map snd pairs)
+             else None);
+          metadata = [];
+        };
+      ]
+
+let leaf_request action target =
+  {
+    action;
+    resources = [ target.resource ];
+    save = Some [ target.always ];
+    metadata = [];
+  }
+
+let permission_requests ~cwd definition input =
+  match qualified_path definition with
+  | "opencode.session.move" -> (
+      match string_field input "directory" with
+      | Some directory ->
+          external_request [ perm_target ~cwd ~directory:true directory ]
+      | None -> [])
+  | "opencode.worktree_remove" -> (
+      match string_field input "directory" with
+      | Some directory ->
+          [ leaf_request "edit" (perm_target ~cwd ~directory:true directory) ]
+      | None -> [])
+  | ("machine.copy" | "machine.move") as path -> (
+      match (string_field input "from", string_field input "to") with
+      | Some from, Some to_ ->
+          let source = perm_target ~cwd ~directory:false from in
+          let target = perm_target ~cwd ~directory:false to_ in
+          external_request [ source; target ]
+          @ [ leaf_request "read" source; leaf_request "edit" target ]
+          @ (if path = "machine.move" then [ leaf_request "edit" source ]
+             else [])
+      | _ -> [])
+  | "machine.forward" -> (
+      let endpoint name =
+        match List.assoc_opt name (fields input) with
+        | Some endpoint -> (
+            match
+              ( string_field endpoint "machine",
+                List.assoc_opt "port" (fields endpoint) )
+            with
+            | Some machine, Some (Message.Int port) ->
+                Some (Printf.sprintf "%s:%d" machine port)
+            | Some machine, Some (Message.Float port) ->
+                Some (Printf.sprintf "%s:%d" machine (int_of_float port))
+            | _ -> None)
+        | None -> None
+      in
+      match (endpoint "from", endpoint "to") with
+      | Some from, Some to_ ->
+          let resource = from ^ " " ^ to_ in
+          [
+            {
+              action = "machine_forward";
+              resources = [ resource ];
+              save = Some [ resource ];
+              metadata = [];
+            };
+          ]
+      | _ -> [])
+  | "opencode.artifact_create" | "opencode.artifact_update" -> (
+      match string_field input "directory" with
+      | Some directory ->
+          let target = perm_target ~cwd ~directory:true directory in
+          external_request [ target ] @ [ leaf_request "read" target ]
+      | None -> [])
+  | _ -> []
+
+(* ---------- input decode (tool/plugin/*.ts Input schemas) ----------
+
+   Schema decode failures settle as invalid-arguments with one
+   issue per field, never a defaulted empty string or a clamped
+   number. Execute-time refusals (empty rename title, files xor
+   directory, transfer shape, interrupt self) stay in [validate]
+   below with their ToolFailure wording. *)
+
+let decode definition input =
+  let issues = ref [] in
+  let issue path message = issues := !issues @ [ (path, message) ] in
+  let field input name = List.assoc_opt name (fields input) in
+  let req_string input path name =
+    match field input name with
+    | Some (Message.String value) -> Some value
+    | Some _ ->
+        issue path "Expected string";
+        None
+    | None ->
+        issue path "Missing key";
+        None
+  in
+  let opt_string input path name =
+    match field input name with
+    | None -> None
+    | Some (Message.String value) -> Some value
+    | Some _ ->
+        issue path "Expected string";
+        None
+  in
+  let non_empty path = function
+    | Some value when value = "" ->
+        issue path "Expected a length of at least 1"
+    | _ -> ()
+  in
+  let req_non_empty input path name =
+    let value = req_string input path name in
+    non_empty path value;
+    value
+  in
+  let opt_non_empty input path name =
+    let value = opt_string input path name in
+    non_empty path value;
+    value
+  in
+  let starts_with path prefix = function
+    | Some value when not (String.starts_with ~prefix value) ->
+        issue path
+          (Printf.sprintf "Expected a string starting with \"%s\"" prefix)
+    | _ -> ()
+  in
+  let opt_bool input path name =
+    match field input name with
+    | None | Some (Message.Bool _) -> ()
+    | Some _ -> issue path "Expected boolean"
+  in
+  let opt_int input path name ?min ?max () =
+    let check value =
+      (match min with
+       | Some min when value < min ->
+           issue path
+             (Printf.sprintf "Expected a value greater than or equal to %d"
+                min)
+       | _ -> ());
+      match max with
+      | Some max when value > max ->
+          issue path
+            (Printf.sprintf "Expected a value less than or equal to %d" max)
+      | _ -> ()
+    in
+    match field input name with
+    | None -> ()
+    | Some (Message.Int value) -> check value
+    | Some (Message.Float value) when Float.is_integer value ->
+        check (int_of_float value)
+    | Some _ -> issue path "Expected integer"
+  in
+  let opt_enum input path name values =
+    match opt_string input path name with
+    | Some value when not (List.mem value values) ->
+        issue path
+          (Printf.sprintf "Expected %s"
+             (String.concat " | "
+                (List.map (fun value -> "\"" ^ value ^ "\"") values)))
+    | _ -> ()
+  in
+  let session_id input path name ~required =
+    let value =
+      if required then req_string input path name
+      else opt_string input path name
+    in
+    starts_with path "ses" value
+  in
+  let model_ref path = function
+    | Some value ->
+        let valid =
+          match String.index_opt value '/' with
+          | None -> false
+          | Some slash ->
+              let provider = String.sub value 0 slash in
+              let rest =
+                String.sub value (slash + 1)
+                  (String.length value - slash - 1)
+              in
+              provider <> ""
+              && (not (String.contains provider '#'))
+              &&
+              match String.index_opt rest '#' with
+              | None -> rest <> ""
+              | Some hash ->
+                  let id = String.sub rest 0 hash in
+                  let variant =
+                    String.sub rest (hash + 1)
+                      (String.length rest - hash - 1)
+                  in
+                  id <> "" && variant <> ""
+                  && not (String.contains variant '#')
+        in
+        if not valid then
+          issue path
+            "Expected a string matching the pattern \
+             ^[^/#]+/[^#]+(?:#[^#]+)?$"
+    | None -> ()
+  in
+  let trigger path value =
+    match value with
+    | Message.Object _ -> (
+        match string_field value "type" with
+        | Some "at" ->
+            ignore (req_string value (path ^ ".at") "at");
+            ignore (opt_string value (path ^ ".tz") "tz")
+        | Some "every" ->
+            ignore (req_string value (path ^ ".every") "every");
+            ignore (opt_string value (path ^ ".tz") "tz")
+        | Some "cron" ->
+            ignore (req_string value (path ^ ".cron") "cron");
+            ignore (opt_string value (path ^ ".tz") "tz")
+        | Some "event" ->
+            ignore (req_non_empty value (path ^ ".server") "server");
+            ignore (req_non_empty value (path ^ ".event") "event");
+            (match field value "args" with
+             | None | Some (Message.Object _) -> ()
+             | Some _ -> issue (path ^ ".args") "Expected an object")
+        | Some _ ->
+            issue (path ^ ".type")
+              "Expected \"at\" | \"every\" | \"cron\" | \"event\""
+        | None -> issue (path ^ ".type") "Missing key")
+    | _ -> issue path "Expected an object"
+  in
+  let target path value =
+    match value with
+    | Message.Object _ -> (
+        match
+          (field value "session", field value "subagent", field value "model")
+        with
+        | Some _, None, None ->
+            session_id value (path ^ ".session") "session" ~required:true
+        | None, Some _, _ ->
+            ignore (req_string value (path ^ ".subagent") "subagent");
+            model_ref (path ^ ".model")
+              (opt_string value (path ^ ".model") "model")
+        | _ ->
+            issue path
+              "Expected { session } or { subagent, model? }")
+    | _ -> issue path "Expected an object"
+  in
+  let action path value =
+    match value with
+    | Message.Object _ -> (
+        match string_field value "type" with
+        | Some "prompt" ->
+            ignore (req_non_empty value (path ^ ".prompt") "prompt");
+            (match field value "to" with
+             | Some to_ -> target (path ^ ".to") to_
+             | None -> ())
+        | Some "code" -> ignore (req_non_empty value (path ^ ".code") "code")
+        | Some "shell" ->
+            ignore (req_non_empty value (path ^ ".command") "command")
+        | Some _ ->
+            issue (path ^ ".type") "Expected \"prompt\" | \"code\" | \"shell\""
+        | None -> issue (path ^ ".type") "Missing key")
+    | _ -> issue path "Expected an object"
+  in
+  let automation_id input =
+    starts_with "id" "aut_" (req_string input "id" "id")
+  in
+  let artifact_files input =
+    match field input "files" with
+    | None -> ()
+    | Some (Message.Object entries) ->
+        List.iter
+          (fun (path, value) ->
+            match value with
+            | Message.String _ -> ()
+            | _ -> issue ("files." ^ path) "Expected string")
+          entries
+    | Some _ -> issue "files" "Expected an object"
+  in
+  (match input with
+   | Message.Object _ -> ()
+   | _ -> issue "root" "Expected an object");
+  if !issues = [] then
+    (match qualified_path definition with
+     | "opencode.session.rename" ->
+         session_id input "sessionID" "sessionID" ~required:false;
+         non_empty "title" (req_string input "title" "title")
+     | "opencode.session.move" ->
+         session_id input "sessionID" "sessionID" ~required:false;
+         ignore (req_non_empty input "directory" "directory")
+     | "opencode.worktree_create" ->
+         (match req_string input "name" "name" with
+          | Some name when trim name = "" ->
+              issue "name" "Expected a length of at least 1"
+          | _ -> ())
+     | "opencode.worktree_list" | "machine.list" | "automation.list" -> ()
+     | "opencode.worktree_remove" ->
+         ignore (req_non_empty input "directory" "directory");
+         opt_bool input "force" "force"
+     | "opencode.models" ->
+         ignore (opt_string input "query" "query");
+         ignore (opt_string input "provider" "provider");
+         opt_enum input "type" "type" [ "chat"; "image"; "video"; "decision" ];
+         opt_bool input "all" "all";
+         opt_int input "limit" "limit" ~min:1 ~max:100 ();
+         opt_int input "offset" "offset" ~min:0 ()
+     | "opencode.session.create" ->
+         ignore (opt_non_empty input "title" "title");
+         ignore (opt_non_empty input "directory" "directory");
+         ignore (opt_non_empty input "agent" "agent");
+         ignore (opt_non_empty input "model" "model");
+         ignore (opt_non_empty input "prompt" "prompt")
+     | "opencode.session.prompt" ->
+         session_id input "sessionID" "sessionID" ~required:true;
+         ignore (req_non_empty input "text" "text");
+         opt_bool input "queue" "queue"
+     | "opencode.session.search" ->
+         ignore (opt_string input "query" "query");
+         opt_enum input "scope" "scope" [ "project"; "all" ];
+         session_id input "sessionID" "sessionID" ~required:false;
+         ignore (opt_string input "directory" "directory");
+         opt_bool input "subagents" "subagents";
+         opt_int input "limit" "limit" ();
+         opt_int input "offset" "offset" ~min:0 ()
+     | "opencode.session.read" ->
+         session_id input "sessionID" "sessionID" ~required:true;
+         starts_with "messageID" "msg_"
+           (opt_string input "messageID" "messageID");
+         opt_enum input "direction" "direction"
+           [ "around"; "before"; "after" ];
+         opt_int input "limit" "limit" ();
+         opt_bool input "full" "full"
+     | "opencode.session.interrupt" ->
+         session_id input "sessionID" "sessionID" ~required:true
+     | "opencode.artifact_create" ->
+         ignore (req_string input "title" "title");
+         artifact_files input;
+         ignore (opt_string input "directory" "directory");
+         ignore (opt_string input "entry" "entry");
+         ignore (opt_string input "provider" "provider");
+         opt_enum input "visibility" "visibility"
+           [ "local"; "private"; "public" ]
+     | "opencode.artifact_read" | "opencode.artifact_delete" ->
+         starts_with "id" "art_" (req_string input "id" "id")
+     | "opencode.artifact_update" ->
+         starts_with "id" "art_" (req_string input "id" "id");
+         ignore (opt_string input "title" "title");
+         artifact_files input;
+         ignore (opt_string input "directory" "directory");
+         ignore (opt_string input "entry" "entry")
+     | "opencode.list_mcp_resources" ->
+         ignore (opt_string input "server" "server")
+     | "opencode.read_mcp_resource" ->
+         ignore (req_string input "server" "server");
+         ignore (req_string input "uri" "uri")
+     | "opencode.list_mcp_events" ->
+         ignore (req_string input "server" "server")
+     | "machine.copy" | "machine.move" ->
+         ignore (req_string input "from" "from");
+         ignore (req_string input "to" "to")
+     | "machine.forward" ->
+         List.iter
+           (fun side ->
+             match field input side with
+             | None -> issue side "Missing key"
+             | Some (Message.Object _ as endpoint) ->
+                 (match req_string endpoint (side ^ ".machine") "machine" with
+                  | Some name ->
+                      let valid =
+                        String.length name >= 2 && String.length name <= 63
+                        && name.[0] >= 'a' && name.[0] <= 'z'
+                        && String.for_all
+                             (fun c ->
+                               (c >= 'a' && c <= 'z')
+                               || (c >= '0' && c <= '9') || c = '-')
+                             name
+                      in
+                      if not valid then
+                        issue (side ^ ".machine")
+                          "Expected a string matching the pattern \
+                           ^[a-z][a-z0-9-]{1,62}$"
+                      else if name = "local" then
+                        issue (side ^ ".machine")
+                          "Expected a name other than local"
+                  | None -> ());
+                 (match field endpoint "port" with
+                  | None -> issue (side ^ ".port") "Missing key"
+                  | Some _ ->
+                      opt_int endpoint (side ^ ".port") "port" ~min:1
+                        ~max:65535 ())
+             | Some _ -> issue side "Expected an object")
+           [ "from"; "to" ]
+     | "machine.unforward" -> ignore (req_string input "id" "id")
+     | "automation.create" ->
+         ignore (req_non_empty input "name" "name");
+         (match field input "trigger" with
+          | Some value -> trigger "trigger" value
+          | None -> issue "trigger" "Missing key");
+         (match field input "action" with
+          | Some value -> action "action" value
+          | None -> issue "action" "Missing key");
+         ignore (opt_string input "expires" "expires");
+         ignore (opt_string input "timeout" "timeout")
+     | "automation.update" ->
+         automation_id input;
+         ignore (opt_non_empty input "name" "name");
+         (match field input "trigger" with
+          | Some value -> trigger "trigger" value
+          | None -> ());
+         (match field input "action" with
+          | Some value -> action "action" value
+          | None -> ());
+         List.iter
+           (fun name ->
+             match field input name with
+             | None | Some (Message.String _) | Some (Message.Bool false) ->
+                 ()
+             | Some _ -> issue name "Expected string | false")
+           [ "expires"; "timeout" ]
+     | "automation.pause" | "automation.resume" | "automation.delete" ->
+         automation_id input
+     | _ -> ());
+  match !issues with [] -> Ok () | issues -> Error issues
+
+(* Dispatch validation that needs no host service; [Ok ()] hands the
+   call to the host handler. *)
+let validate ~session_id definition input =
+  match qualified_path definition with
+  | "opencode.session.rename" -> (
+      match rename_title input with Ok _ -> Ok () | Error e -> Error e)
+  | "opencode.artifact_create" | "opencode.artifact_update" -> (
+      match artifact_source input with Ok _ -> Ok () | Error e -> Error e)
+  | "machine.copy" | "machine.move" -> (
+      match (string_field input "from", string_field input "to") with
+      | Some from, Some to_ -> transfer_check ~from ~to_
+      | _ -> Ok ())
+  | "opencode.session.interrupt" -> (
+      match string_field input "sessionID" with
+      | Some target when target = session_id -> Error interrupt_self_error
+      | _ -> Ok ())
+  | _ -> Ok ()
+
+let unavailable definition =
+  Printf.sprintf "Unable to run %s: no host service is available in this session."
+    (qualified_path definition)
+
+(* opencode.models output assembly: page grouped by provider in
+   first-appearance order (own provider first from the sort),
+   entries carry variants/cost/status. *)
+let models_output_json ~own ~query ~provider ~all ~limit ~offset entries =
+  let page, total, next =
+    models_search ~own ~query ~provider ~all ~limit ~offset
+      (List.map (fun (entry, _, _, _) -> entry) entries)
+  in
+  let lookup entry =
+    List.find
+      (fun (candidate, _, _, _) ->
+        candidate.provider_id = entry.provider_id && candidate.id = entry.id)
+      entries
+  in
+  let provider_ids =
+    List.fold_left
+      (fun acc entry ->
+        if List.mem entry.provider_id acc then acc
+        else acc @ [ entry.provider_id ])
+      [] page
+  in
+  Message.Object
+    [
+      ( "providers",
+        Message.Array
+          (List.map
+             (fun provider_id ->
+               let models =
+                 List.filter
+                   (fun entry -> entry.provider_id = provider_id)
+                   page
+               in
+               Message.Object
+                 [
+                   ("id", Message.String provider_id);
+                   ( "name",
+                     Message.String
+                       (match models with
+                       | entry :: _ -> entry.provider_name
+                       | [] -> provider_id) );
+                   ( "models",
+                     Message.Array
+                       (List.map
+                          (fun entry ->
+                            let _, variants, cost, status = lookup entry in
+                            Message.Object
+                              [
+                                ( "id",
+                                  Message.String
+                                    (entry.provider_id ^ "/" ^ entry.id) );
+                                ("name", Message.String entry.name);
+                                ("released", Message.Int entry.released);
+                                ( "variants",
+                                  Message.Array
+                                    (List.map
+                                       (fun variant -> Message.String variant)
+                                       variants) );
+                                ("cost", cost);
+                                ("status", Message.String status);
+                              ])
+                          models) );
+                 ])
+             provider_ids) );
+      ("total", Message.Int total);
+      ( "next",
+        match next with Some next -> Message.Int next | None -> Message.Null );
+    ]
+
+end
+let tn_checksum s =
+  let acc = ref 0 in
+  String.iter (fun c -> acc := (!acc * 31 + Char.code c) mod 1000000007) s;
+  !acc
+let tn_def_line idx =
+  let d = List.nth Tn.definitions idx in
+  Printf.sprintf "%s|%s|%s|%s|%d|%d|%d" (Tn.effective_name d)
+    (Tn.qualified_path d) d.Tn.id d.Tn.permission_action
+    ((if d.Tn.idempotent then 1 else 0) + (if d.Tn.pinned then 2 else 0))
+    (String.length d.Tn.description) (tn_checksum d.Tn.description)
+let tn_ns_desc name =
+  match List.assoc_opt name Tn.namespace_descriptions with
+  | Some d -> Printf.sprintf "%d|%d" (String.length d) (tn_checksum d)
+  | None -> "none"
+let tn_decode qualified input =
+  match Tn.find_path qualified with
+  | None -> (
+      (* unknown tool: decode still validates root only via a
+         known definition stand-in is wrong; mirror by direct
+         root check *)
+      match input with
+      | Message.Object _ -> "ok"
+      | _ -> "error:root:Expected an object")
+  | Some definition -> (
+      match Tn.decode definition input with
+      | Ok () -> "ok"
+      | Error issues ->
+          "error:"
+          ^ String.concat "\n"
+              (List.map (fun (p, m) -> p ^ ":" ^ m) issues))
+let tn_validate session_id qualified input =
+  match Tn.find_path qualified with
+  | None -> "ok"
+  | Some definition -> (
+      match Tn.validate ~session_id definition input with
+      | Ok () -> "ok"
+      | Error e -> "error:" ^ e)
+let tn_perm qualified input =
+  match Tn.find_path qualified with
+  | None -> ""
+  | Some definition ->
+      Tn.permission_requests ~cwd:"/w" definition input
+      |> List.map (fun (r : Tn.permission_request) ->
+             r.Tn.action ^ "|" ^ String.concat "," r.Tn.resources
+             ^ "|"
+             ^ (match r.Tn.save with
+               | None -> "-"
+               | Some save -> String.concat "," save))
+      |> String.concat "\n"
+let tn_models_search ~own ~query ~provider ~all ~limit ~offset entries =
+  let page, total, next =
+    Tn.models_search ~own ~query ~provider ~all ~limit ~offset entries
+  in
+  String.concat ","
+    (List.map (fun (e : Tn.model_entry) -> e.Tn.provider_id ^ "/" ^ e.Tn.id) page)
+  ^ "|" ^ string_of_int total ^ "|"
+  ^ (match next with Some n -> string_of_int n | None -> "-1")
+let rec tn_json = function
+  | Message.Null -> "null"
+  | Message.Bool b -> if b then "true" else "false"
+  | Message.Int n -> string_of_int n
+  | Message.Float f -> string_of_float f
+  | Message.String s -> Tn.json_string s
+  | Message.Array items ->
+      "[" ^ String.concat "," (List.map tn_json items) ^ "]"
+  | Message.Object fields ->
+      "{"
+      ^ String.concat ","
+          (List.map (fun (k, v) -> Tn.json_string k ^ ":" ^ tn_json v)
+             fields)
+      ^ "}"
+
+let () =
+  i "tn.def_count" (List.length Tn.definitions);
+  i "tn.ns_desc_count" (List.length Tn.namespace_descriptions);
+  line "tn.def0" (tn_def_line 0);
+  line "tn.def1" (tn_def_line 1);
+  line "tn.def2" (tn_def_line 2);
+  line "tn.def3" (tn_def_line 3);
+  line "tn.def4" (tn_def_line 4);
+  line "tn.def5" (tn_def_line 5);
+  line "tn.def6" (tn_def_line 6);
+  line "tn.def7" (tn_def_line 7);
+  line "tn.def8" (tn_def_line 8);
+  line "tn.def9" (tn_def_line 9);
+  line "tn.def10" (tn_def_line 10);
+  line "tn.def11" (tn_def_line 11);
+  line "tn.def12" (tn_def_line 12);
+  line "tn.def13" (tn_def_line 13);
+  line "tn.def14" (tn_def_line 14);
+  line "tn.def15" (tn_def_line 15);
+  line "tn.def16" (tn_def_line 16);
+  line "tn.def17" (tn_def_line 17);
+  line "tn.def18" (tn_def_line 18);
+  line "tn.def19" (tn_def_line 19);
+  line "tn.def20" (tn_def_line 20);
+  line "tn.def21" (tn_def_line 21);
+  line "tn.def22" (tn_def_line 22);
+  line "tn.def23" (tn_def_line 23);
+  line "tn.def24" (tn_def_line 24);
+  line "tn.def25" (tn_def_line 25);
+  line "tn.def26" (tn_def_line 26);
+  line "tn.def27" (tn_def_line 27);
+  line "tn.def28" (tn_def_line 28);
+  line "tn.nsdesc.opencode" (tn_ns_desc "opencode");
+  line "tn.nsdesc.machine" (tn_ns_desc "machine");
+  line "tn.nsdesc.automation" (tn_ns_desc "automation");
+  line "tn.nsdesc.missing" (tn_ns_desc "nope");
+  line "tn.find_eff.opencode_session_rename" ((match Tn.find_effective "opencode_session_rename" with Some d -> Tn.qualified_path d | None -> "none"));
+  line "tn.find_eff.machine_list" ((match Tn.find_effective "machine_list" with Some d -> Tn.qualified_path d | None -> "none"));
+  line "tn.find_eff.automation_delete" ((match Tn.find_effective "automation_delete" with Some d -> Tn.qualified_path d | None -> "none"));
+  line "tn.find_eff.nope" ((match Tn.find_effective "nope" with Some d -> Tn.qualified_path d | None -> "none"));
+  line "tn.find_path.opencode.session.rename" ((match Tn.find_path "opencode.session.rename" with Some d -> Tn.effective_name d | None -> "none"));
+  line "tn.find_path.machine.forward" ((match Tn.find_path "machine.forward" with Some d -> Tn.effective_name d | None -> "none"));
+  line "tn.find_path.nope.x" ((match Tn.find_path "nope.x" with Some d -> Tn.effective_name d | None -> "none"));
+  line "tn.enabled.all" (String.concat "," (List.map Tn.effective_name (Tn.enabled_definitions ~local:true ~local_id:true { Tn.machines = true; automations = true; artifacts = true; session_search = true })));
+  line "tn.enabled.none" (String.concat "," (List.map Tn.effective_name (Tn.enabled_definitions ~local:false ~local_id:false { Tn.machines = false; automations = false; artifacts = false; session_search = false })));
+  line "tn.enabled.sandbox" (String.concat "," (List.map Tn.effective_name (Tn.enabled_definitions ~local:false ~local_id:false { Tn.machines = true; automations = true; artifacts = true; session_search = true })));
+  line "tn.enabled.no_search" (String.concat "," (List.map Tn.effective_name (Tn.enabled_definitions ~local:true ~local_id:true { Tn.machines = true; automations = true; artifacts = true; session_search = false })));
+  line "tn.enabled.no_art" (String.concat "," (List.map Tn.effective_name (Tn.enabled_definitions ~local:true ~local_id:true { Tn.machines = true; automations = true; artifacts = false; session_search = true })));
+  line "tn.renamed" (Tn.renamed_content "ses_1" "New Title");
+  line "tn.moved" (Tn.moved_content "ses_1" "/w/x");
+  line "tn.wt_created" (Tn.worktree_created_content "/w/x");
+  line "tn.wt_removed" (Tn.worktree_removed_content "/w/x");
+  line "tn.wt_fail0" (Tn.worktree_remove_failure ~directory:"/w/x" ~kind:`Directory_unavailable ~strategy:"git" ());
+  line "tn.wt_fail1" (Tn.worktree_remove_failure ~directory:"/w/x" ~kind:`Invalid_directory ~strategy:"git" ());
+  line "tn.wt_fail2" (Tn.worktree_remove_failure ~directory:"/w/x" ~kind:`Strategy_unavailable ~strategy:"git" ());
+  line "tn.wt_fail3" (Tn.worktree_remove_failure ~directory:"/w/x" ~kind:`Force_required ~strategy:"git" ());
+  line "tn.wt_fail4" (Tn.worktree_remove_failure ~directory:"/w/x" ~kind:`Other ~strategy:"git" ());
+  line "tn.ses_created_prompt" (Tn.session_created_content "ses_2" "/w" ~prompt:true);
+  line "tn.ses_created_plain" (Tn.session_created_content "ses_2" "/w" ~prompt:false);
+  line "tn.prompt_delivered" (Tn.prompt_delivered_content "ses_2");
+  line "tn.dir_missing" (Tn.directory_missing "/nope");
+  line "tn.agent_cannot" (Tn.agent_cannot_run "build");
+  line "tn.depth_limit" (Tn.depth_limit_reached (3));
+  line "tn.interrupt_self" (Tn.interrupt_self_error);
+  line "tn.interrupted" (Tn.interrupted_content "ses_9");
+  line "tn.art_published" (Tn.artifact_published_content ~title:"Site" ~id:"art_1" ~provider:"local" ~url:"https://x");
+  line "tn.art_updated" (Tn.artifact_updated_content ~title:"Site" ~id:"art_1" ~url:"https://x");
+  line "tn.art_deleted" (Tn.artifact_deleted_content "art_1");
+  line "tn.art_read_omitted" (Tn.artifact_read_content ~title:"Site" ~id:"art_1" ~file_count:3 ~omitted:[("a.bin",10);("b.txt",20)]);
+  line "tn.art_read_plain" (Tn.artifact_read_content ~title:"Site" ~id:"art_1" ~file_count:1 ~omitted:[]);
+  line "tn.art_create_desc" (Tn.artifact_create_description ~default_provider:(("local",["static";"spa"],["public"]),"Use local.") ~others:[("cloud",["server";"kv"],["private"]);("edge",["static"],[])]);
+  line "tn.art_create_desc_solo" (Tn.artifact_create_description ~default_provider:(("local",["static";"spa"],["public"]),"Use local.") ~others:[]);
+  line "tn.machine_of.gpu:~/data.bin" ((match Tn.machine_of_path "gpu:~/data.bin" with Some m -> m | None -> "none"));
+  line "tn.machine_of.gpu:/tmp/x" ((match Tn.machine_of_path "gpu:/tmp/x" with Some m -> m | None -> "none"));
+  line "tn.machine_of.local:~/x" ((match Tn.machine_of_path "local:~/x" with Some m -> m | None -> "none"));
+  line "tn.machine_of./tmp/x" ((match Tn.machine_of_path "/tmp/x" with Some m -> m | None -> "none"));
+  line "tn.machine_of.g:~/x" ((match Tn.machine_of_path "g:~/x" with Some m -> m | None -> "none"));
+  line "tn.machine_of.GPU:~/x" ((match Tn.machine_of_path "GPU:~/x" with Some m -> m | None -> "none"));
+  line "tn.machine_of.gpu:relative" ((match Tn.machine_of_path "gpu:relative" with Some m -> m | None -> "none"));
+  line "tn.machine_of.gpu://host/x" ((match Tn.machine_of_path "gpu://host/x" with Some m -> m | None -> "none"));
+  line "tn.machine_of.gpu:C:/x" ((match Tn.machine_of_path "gpu:C:/x" with Some m -> m | None -> "none"));
+  line "tn.machine_of.gpu:C:_x" ((match Tn.machine_of_path "gpu:C:\\x" with Some m -> m | None -> "none"));
+  line "tn.machine_of.my-box-1:~/x" ((match Tn.machine_of_path "my-box-1:~/x" with Some m -> m | None -> "none"));
+  line "tn.machine_of.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:~/x" ((match Tn.machine_of_path "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:~/x" with Some m -> m | None -> "none"));
+  line "tn.machine_of.gpu:" ((match Tn.machine_of_path "gpu:" with Some m -> m | None -> "none"));
+  line "tn.machine_of.:~/x" ((match Tn.machine_of_path ":~/x" with Some m -> m | None -> "none"));
+  line "tn.machine_of.gpu:~" ((match Tn.machine_of_path "gpu:~" with Some m -> m | None -> "none"));
+  line "tn.machine_of.local:/x" ((match Tn.machine_of_path "local:/x" with Some m -> m | None -> "none"));
+  line "tn.transfer.both_local" ((match Tn.transfer_check ~from:"/a" ~to_:"/b" with Ok () -> "ok" | Error e -> "error:" ^ e));
+  line "tn.transfer.same" ((match Tn.transfer_check ~from:"gpu:/a" ~to_:"gpu:/b" with Ok () -> "ok" | Error e -> "error:" ^ e));
+  line "tn.transfer.ok" ((match Tn.transfer_check ~from:"gpu:/a" ~to_:"/b" with Ok () -> "ok" | Error e -> "error:" ^ e));
+  line "tn.transfer.ok2" ((match Tn.transfer_check ~from:"/a" ~to_:"gpu:/b" with Ok () -> "ok" | Error e -> "error:" ^ e));
+  line "tn.transfer.local_prefix" ((match Tn.transfer_check ~from:"local:/a" ~to_:"gpu:/b" with Ok () -> "ok" | Error e -> "error:" ^ e));
+  line "tn.transfer_content_copy" (Tn.transfer_content ~move:false ~from:"gpu:/a" ~to_:"/b");
+  line "tn.transfer_content_move" (Tn.transfer_content ~move:true ~from:"/a" ~to_:"gpu:/b");
+  line "tn.forward_content" (Tn.forward_content ~from_machine:"gpu" ~from_port:8080 ~to_machine:"box" ~to_port:80 ~id:"fwd_1");
+  line "tn.clip.short" (Tn.clip "hello");
+  line "tn.clip.exact80" (Tn.clip "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  line "tn.clip.over81" (Tn.clip "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  line "tn.clip.astral" (Tn.clip "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀yy");
+  line "tn.clip.astral_edge" (Tn.clip "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx😀");
+  line "tn.clip.cjk" (Tn.clip "字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字字");
+  line "tn.json_string.plain" (Tn.json_string "abc");
+  line "tn.json_string.quote" (Tn.json_string "a\"b\\c");
+  line "tn.json_string.ctrl" (Tn.json_string "a\nb\tc\rd");
+  line "tn.json_string.unicode" (Tn.json_string "héllo…");
+  line "tn.trim.spaces" (Tn.trim "  hi  ");
+  line "tn.trim.nbsp" (Tn.trim " hi ");
+  line "tn.trim.ideo" (Tn.trim "　hi　");
+  line "tn.trim.mixed" (Tn.trim "  　 hi 　  ");
+  line "tn.trim.inner" (Tn.trim "a b");
+  line "tn.trim.empty" (Tn.trim "   ");
+  line "tn.trim.formfeed" (Tn.trim "\012hi\012");
+  line "tn.auto_cron_prompt" (Tn.automation_summary (Message.Object [("id", Message.String "aut_1"); ("name", Message.String "Nightly"); ("tz", Message.String "UTC"); ("status", Message.String "active"); ("trigger", Message.Object [("type", Message.String "cron"); ("cron", Message.String "0 * * * *")]); ("action", Message.Object [("type", Message.String "prompt"); ("prompt", Message.String "do it")]); ("nextDueAt", Message.String "tomorrow"); ("lastOutput", Message.String "done \"ok\"")]));
+  line "tn.auto_at_shell" (Tn.automation_summary (Message.Object [("id", Message.String "aut_1"); ("name", Message.String "Nightly"); ("tz", Message.String "UTC"); ("status", Message.String "active"); ("trigger", Message.Object [("type", Message.String "at"); ("at", Message.String "2026-01-01")]); ("action", Message.Object [("type", Message.String "shell"); ("command", Message.String "ls -la")])]));
+  line "tn.auto_every_code" (Tn.automation_summary (Message.Object [("id", Message.String "aut_1"); ("name", Message.String "Nightly"); ("tz", Message.String "UTC"); ("status", Message.String "active"); ("trigger", Message.Object [("type", Message.String "every"); ("every", Message.String "5m")]); ("action", Message.Object [("type", Message.String "code"); ("code", Message.String "\n  \n  run()  \nmore")])]));
+  line "tn.auto_event_subagent" (Tn.automation_summary (Message.Object [("id", Message.String "aut_1"); ("name", Message.String "Nightly"); ("tz", Message.String "UTC"); ("status", Message.String "active"); ("trigger", Message.Object [("type", Message.String "event"); ("server", Message.String "mcp1"); ("event", Message.String "push")]); ("action", Message.Object [("type", Message.String "prompt"); ("prompt", Message.String "hi"); ("to", Message.Object [("subagent", Message.String "explore"); ("model", Message.String "prov/model")])]); ("expires", Message.String "never"); ("timeout", Message.String "1h")]));
+  line "tn.auto_prompt_session" (Tn.automation_changed_content "Paused" (Message.Object [("id", Message.String "aut_1"); ("name", Message.String "Nightly"); ("tz", Message.String "UTC"); ("status", Message.String "active"); ("trigger", Message.Object [("type", Message.String "cron"); ("cron", Message.String "* * * * *")]); ("action", Message.Object [("type", Message.String "prompt"); ("prompt", Message.String "hi"); ("to", Message.Object [("session", Message.String "ses_9")])])]));
+  line "tn.auto_unknown" (Tn.automation_summary (Message.Object [("id", Message.String "aut_1"); ("name", Message.String "Nightly"); ("tz", Message.String "UTC"); ("status", Message.String "active"); ("trigger", Message.Object [("type", Message.String "weird")]); ("action", Message.Object [("type", Message.String "weird")])]));
+  line "tn.auto_list" (Tn.automation_list_content ~now:"2026-12-23" [Message.Object [("id", Message.String "aut_1"); ("name", Message.String "Nightly"); ("tz", Message.String "UTC"); ("status", Message.String "active"); ("trigger", Message.Object [("type", Message.String "cron"); ("cron", Message.String "0 9 * * *")]); ("action", Message.Object [("type", Message.String "shell"); ("command", Message.String "make")])]; Message.Object [("id", Message.String "aut_1"); ("name", Message.String "Nightly"); ("tz", Message.String "UTC"); ("status", Message.String "active"); ("trigger", Message.Object [("type", Message.String "at"); ("at", Message.String "soon")]); ("action", Message.Object [("type", Message.String "prompt"); ("prompt", Message.String "ping")])]]);
+  line "tn.auto_list_empty" (Tn.automation_list_content ~now:"now" []);
+  line "tn.auto_deleted" (Tn.automation_deleted_content "aut_1");
+  b "tn.mcp_visible.ui://panel" (Tn.mcp_visible "ui://panel");
+  b "tn.mcp_visible.file:///x" (Tn.mcp_visible "file:///x");
+  b "tn.mcp_visible.ui:/x" (Tn.mcp_visible "ui:/x");
+  line "tn.mcp_not_conn" (Tn.mcp_not_connected "srv");
+  line "tn.mcp_events_not_conn" (Tn.mcp_events_not_connected "srv");
+  line "tn.models.browse" (tn_models_search ~own:None ~query:None ~provider:None ~all:false ~limit:10 ~offset:0 (List.map (fun (e, _, _, _) -> e) [({ Tn.provider_id = "provb"; provider_name = "Provider B"; id = "m1"; name = "Model One"; released = 100; family = Some "fam" }, ["fast"], Message.Object [("input", Message.Int (1))], "active"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m2"; name = "Model Two"; released = 200; family = Some "fam" }, [], Message.Object [("input", Message.Int (2)); ("output", Message.Int (3))], "active"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m3"; name = "Model Three"; released = 300; family = Some "fam" }, ["deep"; "fast"], Message.Object [("input", Message.Int (5))], "beta"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m4"; name = "Other"; released = 50; family = None }, [], Message.Object [("input", Message.Int (1))], "active"); ({ Tn.provider_id = "provb"; provider_name = "Provider B"; id = "m5"; name = "Model Five"; released = 400; family = Some "fam2" }, [], Message.Object [("input", Message.Int (9))], "deprecated"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m2"; name = "Model Two Dup"; released = 999; family = Some "other" }, ["dup"], Message.Object [("input", Message.Int (7))], "dup")]));
+  line "tn.models.browse_all" (tn_models_search ~own:None ~query:None ~provider:None ~all:true ~limit:10 ~offset:0 (List.map (fun (e, _, _, _) -> e) [({ Tn.provider_id = "provb"; provider_name = "Provider B"; id = "m1"; name = "Model One"; released = 100; family = Some "fam" }, ["fast"], Message.Object [("input", Message.Int (1))], "active"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m2"; name = "Model Two"; released = 200; family = Some "fam" }, [], Message.Object [("input", Message.Int (2)); ("output", Message.Int (3))], "active"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m3"; name = "Model Three"; released = 300; family = Some "fam" }, ["deep"; "fast"], Message.Object [("input", Message.Int (5))], "beta"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m4"; name = "Other"; released = 50; family = None }, [], Message.Object [("input", Message.Int (1))], "active"); ({ Tn.provider_id = "provb"; provider_name = "Provider B"; id = "m5"; name = "Model Five"; released = 400; family = Some "fam2" }, [], Message.Object [("input", Message.Int (9))], "deprecated"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m2"; name = "Model Two Dup"; released = 999; family = Some "other" }, ["dup"], Message.Object [("input", Message.Int (7))], "dup")]));
+  line "tn.models.own_first" (tn_models_search ~own:(Some "provb") ~query:None ~provider:None ~all:true ~limit:10 ~offset:0 (List.map (fun (e, _, _, _) -> e) [({ Tn.provider_id = "provb"; provider_name = "Provider B"; id = "m1"; name = "Model One"; released = 100; family = Some "fam" }, ["fast"], Message.Object [("input", Message.Int (1))], "active"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m2"; name = "Model Two"; released = 200; family = Some "fam" }, [], Message.Object [("input", Message.Int (2)); ("output", Message.Int (3))], "active"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m3"; name = "Model Three"; released = 300; family = Some "fam" }, ["deep"; "fast"], Message.Object [("input", Message.Int (5))], "beta"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m4"; name = "Other"; released = 50; family = None }, [], Message.Object [("input", Message.Int (1))], "active"); ({ Tn.provider_id = "provb"; provider_name = "Provider B"; id = "m5"; name = "Model Five"; released = 400; family = Some "fam2" }, [], Message.Object [("input", Message.Int (9))], "deprecated"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m2"; name = "Model Two Dup"; released = 999; family = Some "other" }, ["dup"], Message.Object [("input", Message.Int (7))], "dup")]));
+  line "tn.models.query" (tn_models_search ~own:None ~query:(Some "model two") ~provider:None ~all:false ~limit:10 ~offset:0 (List.map (fun (e, _, _, _) -> e) [({ Tn.provider_id = "provb"; provider_name = "Provider B"; id = "m1"; name = "Model One"; released = 100; family = Some "fam" }, ["fast"], Message.Object [("input", Message.Int (1))], "active"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m2"; name = "Model Two"; released = 200; family = Some "fam" }, [], Message.Object [("input", Message.Int (2)); ("output", Message.Int (3))], "active"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m3"; name = "Model Three"; released = 300; family = Some "fam" }, ["deep"; "fast"], Message.Object [("input", Message.Int (5))], "beta"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m4"; name = "Other"; released = 50; family = None }, [], Message.Object [("input", Message.Int (1))], "active"); ({ Tn.provider_id = "provb"; provider_name = "Provider B"; id = "m5"; name = "Model Five"; released = 400; family = Some "fam2" }, [], Message.Object [("input", Message.Int (9))], "deprecated"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m2"; name = "Model Two Dup"; released = 999; family = Some "other" }, ["dup"], Message.Object [("input", Message.Int (7))], "dup")]));
+  line "tn.models.query_case" (tn_models_search ~own:None ~query:(Some "MODEL") ~provider:None ~all:false ~limit:2 ~offset:1 (List.map (fun (e, _, _, _) -> e) [({ Tn.provider_id = "provb"; provider_name = "Provider B"; id = "m1"; name = "Model One"; released = 100; family = Some "fam" }, ["fast"], Message.Object [("input", Message.Int (1))], "active"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m2"; name = "Model Two"; released = 200; family = Some "fam" }, [], Message.Object [("input", Message.Int (2)); ("output", Message.Int (3))], "active"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m3"; name = "Model Three"; released = 300; family = Some "fam" }, ["deep"; "fast"], Message.Object [("input", Message.Int (5))], "beta"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m4"; name = "Other"; released = 50; family = None }, [], Message.Object [("input", Message.Int (1))], "active"); ({ Tn.provider_id = "provb"; provider_name = "Provider B"; id = "m5"; name = "Model Five"; released = 400; family = Some "fam2" }, [], Message.Object [("input", Message.Int (9))], "deprecated"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m2"; name = "Model Two Dup"; released = 999; family = Some "other" }, ["dup"], Message.Object [("input", Message.Int (7))], "dup")]));
+  line "tn.models.provider_name" (tn_models_search ~own:None ~query:None ~provider:(Some "provider a") ~all:true ~limit:10 ~offset:0 (List.map (fun (e, _, _, _) -> e) [({ Tn.provider_id = "provb"; provider_name = "Provider B"; id = "m1"; name = "Model One"; released = 100; family = Some "fam" }, ["fast"], Message.Object [("input", Message.Int (1))], "active"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m2"; name = "Model Two"; released = 200; family = Some "fam" }, [], Message.Object [("input", Message.Int (2)); ("output", Message.Int (3))], "active"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m3"; name = "Model Three"; released = 300; family = Some "fam" }, ["deep"; "fast"], Message.Object [("input", Message.Int (5))], "beta"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m4"; name = "Other"; released = 50; family = None }, [], Message.Object [("input", Message.Int (1))], "active"); ({ Tn.provider_id = "provb"; provider_name = "Provider B"; id = "m5"; name = "Model Five"; released = 400; family = Some "fam2" }, [], Message.Object [("input", Message.Int (9))], "deprecated"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m2"; name = "Model Two Dup"; released = 999; family = Some "other" }, ["dup"], Message.Object [("input", Message.Int (7))], "dup")]));
+  line "tn.models.provider_id" (tn_models_search ~own:None ~query:None ~provider:(Some "PROVB") ~all:true ~limit:10 ~offset:0 (List.map (fun (e, _, _, _) -> e) [({ Tn.provider_id = "provb"; provider_name = "Provider B"; id = "m1"; name = "Model One"; released = 100; family = Some "fam" }, ["fast"], Message.Object [("input", Message.Int (1))], "active"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m2"; name = "Model Two"; released = 200; family = Some "fam" }, [], Message.Object [("input", Message.Int (2)); ("output", Message.Int (3))], "active"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m3"; name = "Model Three"; released = 300; family = Some "fam" }, ["deep"; "fast"], Message.Object [("input", Message.Int (5))], "beta"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m4"; name = "Other"; released = 50; family = None }, [], Message.Object [("input", Message.Int (1))], "active"); ({ Tn.provider_id = "provb"; provider_name = "Provider B"; id = "m5"; name = "Model Five"; released = 400; family = Some "fam2" }, [], Message.Object [("input", Message.Int (9))], "deprecated"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m2"; name = "Model Two Dup"; released = 999; family = Some "other" }, ["dup"], Message.Object [("input", Message.Int (7))], "dup")]));
+  line "tn.models.page" (tn_models_search ~own:None ~query:None ~provider:None ~all:true ~limit:2 ~offset:4 (List.map (fun (e, _, _, _) -> e) [({ Tn.provider_id = "provb"; provider_name = "Provider B"; id = "m1"; name = "Model One"; released = 100; family = Some "fam" }, ["fast"], Message.Object [("input", Message.Int (1))], "active"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m2"; name = "Model Two"; released = 200; family = Some "fam" }, [], Message.Object [("input", Message.Int (2)); ("output", Message.Int (3))], "active"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m3"; name = "Model Three"; released = 300; family = Some "fam" }, ["deep"; "fast"], Message.Object [("input", Message.Int (5))], "beta"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m4"; name = "Other"; released = 50; family = None }, [], Message.Object [("input", Message.Int (1))], "active"); ({ Tn.provider_id = "provb"; provider_name = "Provider B"; id = "m5"; name = "Model Five"; released = 400; family = Some "fam2" }, [], Message.Object [("input", Message.Int (9))], "deprecated"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m2"; name = "Model Two Dup"; released = 999; family = Some "other" }, ["dup"], Message.Object [("input", Message.Int (7))], "dup")]));
+  line "tn.models.empty" (tn_models_search ~own:None ~query:(Some "zzz") ~provider:None ~all:false ~limit:10 ~offset:0 (List.map (fun (e, _, _, _) -> e) [({ Tn.provider_id = "provb"; provider_name = "Provider B"; id = "m1"; name = "Model One"; released = 100; family = Some "fam" }, ["fast"], Message.Object [("input", Message.Int (1))], "active"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m2"; name = "Model Two"; released = 200; family = Some "fam" }, [], Message.Object [("input", Message.Int (2)); ("output", Message.Int (3))], "active"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m3"; name = "Model Three"; released = 300; family = Some "fam" }, ["deep"; "fast"], Message.Object [("input", Message.Int (5))], "beta"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m4"; name = "Other"; released = 50; family = None }, [], Message.Object [("input", Message.Int (1))], "active"); ({ Tn.provider_id = "provb"; provider_name = "Provider B"; id = "m5"; name = "Model Five"; released = 400; family = Some "fam2" }, [], Message.Object [("input", Message.Int (9))], "deprecated"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m2"; name = "Model Two Dup"; released = 999; family = Some "other" }, ["dup"], Message.Object [("input", Message.Int (7))], "dup")]));
+  line "tn.models.output" (tn_json (Tn.models_output_json ~own:(Some "provb") ~query:None ~provider:None ~all:true ~limit:3 ~offset:0 [({ Tn.provider_id = "provb"; provider_name = "Provider B"; id = "m1"; name = "Model One"; released = 100; family = Some "fam" }, ["fast"], Message.Object [("input", Message.Int (1))], "active"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m2"; name = "Model Two"; released = 200; family = Some "fam" }, [], Message.Object [("input", Message.Int (2)); ("output", Message.Int (3))], "active"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m3"; name = "Model Three"; released = 300; family = Some "fam" }, ["deep"; "fast"], Message.Object [("input", Message.Int (5))], "beta"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m4"; name = "Other"; released = 50; family = None }, [], Message.Object [("input", Message.Int (1))], "active"); ({ Tn.provider_id = "provb"; provider_name = "Provider B"; id = "m5"; name = "Model Five"; released = 400; family = Some "fam2" }, [], Message.Object [("input", Message.Int (9))], "deprecated"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m2"; name = "Model Two Dup"; released = 999; family = Some "other" }, ["dup"], Message.Object [("input", Message.Int (7))], "dup")]));
+  line "tn.models.output_browse" (tn_json (Tn.models_output_json ~own:None ~query:None ~provider:None ~all:false ~limit:10 ~offset:0 [({ Tn.provider_id = "provb"; provider_name = "Provider B"; id = "m1"; name = "Model One"; released = 100; family = Some "fam" }, ["fast"], Message.Object [("input", Message.Int (1))], "active"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m2"; name = "Model Two"; released = 200; family = Some "fam" }, [], Message.Object [("input", Message.Int (2)); ("output", Message.Int (3))], "active"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m3"; name = "Model Three"; released = 300; family = Some "fam" }, ["deep"; "fast"], Message.Object [("input", Message.Int (5))], "beta"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m4"; name = "Other"; released = 50; family = None }, [], Message.Object [("input", Message.Int (1))], "active"); ({ Tn.provider_id = "provb"; provider_name = "Provider B"; id = "m5"; name = "Model Five"; released = 400; family = Some "fam2" }, [], Message.Object [("input", Message.Int (9))], "deprecated"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m2"; name = "Model Two Dup"; released = 999; family = Some "other" }, ["dup"], Message.Object [("input", Message.Int (7))], "dup")]));
+  line "tn.models.output_empty" (tn_json (Tn.models_output_json ~own:None ~query:(Some "zzz") ~provider:None ~all:false ~limit:10 ~offset:0 [({ Tn.provider_id = "provb"; provider_name = "Provider B"; id = "m1"; name = "Model One"; released = 100; family = Some "fam" }, ["fast"], Message.Object [("input", Message.Int (1))], "active"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m2"; name = "Model Two"; released = 200; family = Some "fam" }, [], Message.Object [("input", Message.Int (2)); ("output", Message.Int (3))], "active"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m3"; name = "Model Three"; released = 300; family = Some "fam" }, ["deep"; "fast"], Message.Object [("input", Message.Int (5))], "beta"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m4"; name = "Other"; released = 50; family = None }, [], Message.Object [("input", Message.Int (1))], "active"); ({ Tn.provider_id = "provb"; provider_name = "Provider B"; id = "m5"; name = "Model Five"; released = 400; family = Some "fam2" }, [], Message.Object [("input", Message.Int (9))], "deprecated"); ({ Tn.provider_id = "prova"; provider_name = "Provider A"; id = "m2"; name = "Model Two Dup"; released = 999; family = Some "other" }, ["dup"], Message.Object [("input", Message.Int (7))], "dup")]));
+  line "tn.decode.rename_ok" (tn_decode "opencode.session.rename" (Message.Object [("sessionID", Message.String "ses_1"); ("title", Message.String "Hi")]));
+  line "tn.decode.rename_bad_session" (tn_decode "opencode.session.rename" (Message.Object [("sessionID", Message.String "x1"); ("title", Message.String "")]));
+  line "tn.decode.rename_missing_title" (tn_decode "opencode.session.rename" (Message.Object []));
+  line "tn.decode.rename_title_int" (tn_decode "opencode.session.rename" (Message.Object [("title", Message.Int (3))]));
+  line "tn.decode.move_ok" (tn_decode "opencode.session.move" (Message.Object [("directory", Message.String "/w")]));
+  line "tn.decode.move_empty_dir" (tn_decode "opencode.session.move" (Message.Object [("directory", Message.String "")]));
+  line "tn.decode.wt_create_blank" (tn_decode "opencode.worktree_create" (Message.Object [("name", Message.String "  ")]));
+  line "tn.decode.wt_create_ok" (tn_decode "opencode.worktree_create" (Message.Object [("name", Message.String "feat")]));
+  line "tn.decode.wt_list_any" (tn_decode "opencode.worktree_list" (Message.Object [("junk", Message.Int (1))]));
+  line "tn.decode.wt_remove_force_bad" (tn_decode "opencode.worktree_remove" (Message.Object [("directory", Message.String "/w"); ("force", Message.String "yes")]));
+  line "tn.decode.models_ok" (tn_decode "opencode.models" (Message.Object [("query", Message.String "m"); ("type", Message.String "chat"); ("all", Message.Bool true); ("limit", Message.Int (10)); ("offset", Message.Float (2.0))]));
+  line "tn.decode.models_bad" (tn_decode "opencode.models" (Message.Object [("type", Message.String "audio"); ("limit", Message.Int (0)); ("offset", Message.Float (1.5))]));
+  line "tn.decode.models_limit_high" (tn_decode "opencode.models" (Message.Object [("limit", Message.Int (101))]));
+  line "tn.decode.ses_create_empty" (tn_decode "opencode.session.create" (Message.Object [("title", Message.String ""); ("model", Message.String "x")]));
+  line "tn.decode.ses_prompt_missing" (tn_decode "opencode.session.prompt" (Message.Object [("text", Message.String "hi")]));
+  line "tn.decode.ses_prompt_ok" (tn_decode "opencode.session.prompt" (Message.Object [("sessionID", Message.String "ses_1"); ("text", Message.String "hi"); ("queue", Message.Bool false)]));
+  line "tn.decode.ses_search_bad" (tn_decode "opencode.session.search" (Message.Object [("scope", Message.String "mine"); ("offset", Message.Int (-1)); ("limit", Message.String "x")]));
+  line "tn.decode.ses_read_bad" (tn_decode "opencode.session.read" (Message.Object [("sessionID", Message.String "ses_1"); ("messageID", Message.String "x"); ("direction", Message.String "sideways")]));
+  line "tn.decode.ses_interrupt_missing" (tn_decode "opencode.session.interrupt" (Message.Object []));
+  line "tn.decode.art_create_ok" (tn_decode "opencode.artifact_create" (Message.Object [("title", Message.String "T"); ("files", Message.Object [("a.txt", Message.String "hi")]); ("visibility", Message.String "public")]));
+  line "tn.decode.art_create_bad_files" (tn_decode "opencode.artifact_create" (Message.Object [("title", Message.String "T"); ("files", Message.Object [("a.txt", Message.Int (1))]); ("visibility", Message.String "world")]));
+  line "tn.decode.art_create_files_scalar" (tn_decode "opencode.artifact_create" (Message.Object [("title", Message.String "T"); ("files", Message.String "x")]));
+  line "tn.decode.art_read_bad_id" (tn_decode "opencode.artifact_read" (Message.Object [("id", Message.String "x1")]));
+  line "tn.decode.art_update_ok" (tn_decode "opencode.artifact_update" (Message.Object [("id", Message.String "art_1"); ("directory", Message.String "/w")]));
+  line "tn.decode.mcp_list_ok" (tn_decode "opencode.list_mcp_resources" (Message.Object [("server", Message.String "s1")]));
+  line "tn.decode.mcp_read_missing" (tn_decode "opencode.read_mcp_resource" (Message.Object [("server", Message.String "s1")]));
+  line "tn.decode.mcp_events_missing" (tn_decode "opencode.list_mcp_events" (Message.Object []));
+  line "tn.decode.machine_copy_missing" (tn_decode "machine.copy" (Message.Object [("from", Message.String "gpu:/a")]));
+  line "tn.decode.machine_forward_ok" (tn_decode "machine.forward" (Message.Object [("from", Message.Object [("machine", Message.String "gpu"); ("port", Message.Int (8080))]); ("to", Message.Object [("machine", Message.String "box-1"); ("port", Message.Float (80.0))])]));
+  line "tn.decode.machine_forward_bad" (tn_decode "machine.forward" (Message.Object [("from", Message.Object [("machine", Message.String "local"); ("port", Message.Int (0))]); ("to", Message.String "x")]));
+  line "tn.decode.machine_forward_bad_name" (tn_decode "machine.forward" (Message.Object [("from", Message.Object [("machine", Message.String "G"); ("port", Message.Int (70000))])]));
+  line "tn.decode.machine_unforward_missing" (tn_decode "machine.unforward" (Message.Object []));
+  line "tn.decode.auto_create_ok" (tn_decode "automation.create" (Message.Object [("name", Message.String "N"); ("trigger", Message.Object [("type", Message.String "cron"); ("cron", Message.String "0 * * * *")]); ("action", Message.Object [("type", Message.String "prompt"); ("prompt", Message.String "hi"); ("to", Message.Object [("subagent", Message.String "explore"); ("model", Message.String "prov/model#fast")])])]));
+  line "tn.decode.auto_create_bad" (tn_decode "automation.create" (Message.Object [("name", Message.String ""); ("trigger", Message.Object [("type", Message.String "event"); ("server", Message.String "")]); ("action", Message.Object [("type", Message.String "prompt"); ("prompt", Message.String "hi"); ("to", Message.Object [("session", Message.String "ses_1"); ("subagent", Message.String "x")])])]));
+  line "tn.decode.auto_create_missing_parts" (tn_decode "automation.create" (Message.Object [("name", Message.String "N")]));
+  line "tn.decode.auto_trigger_scalar" (tn_decode "automation.create" (Message.Object [("name", Message.String "N"); ("trigger", Message.String "x"); ("action", Message.Object [("type", Message.String "shell"); ("command", Message.String "ls")])]));
+  line "tn.decode.auto_action_bad_model" (tn_decode "automation.create" (Message.Object [("name", Message.String "N"); ("trigger", Message.Object [("type", Message.String "at"); ("at", Message.String "soon")]); ("action", Message.Object [("type", Message.String "prompt"); ("prompt", Message.String "hi"); ("to", Message.Object [("subagent", Message.String "x"); ("model", Message.String "bad")])])]));
+  line "tn.decode.auto_update_ok" (tn_decode "automation.update" (Message.Object [("id", Message.String "aut_1"); ("expires", Message.Bool false); ("timeout", Message.String "1h")]));
+  line "tn.decode.auto_update_bad" (tn_decode "automation.update" (Message.Object [("id", Message.String "x"); ("expires", Message.Bool true); ("timeout", Message.Int (3))]));
+  line "tn.decode.auto_pause_bad" (tn_decode "automation.pause" (Message.Object [("id", Message.String "ses_1")]));
+  line "tn.decode.root_scalar" (tn_decode "opencode.models" (Message.String "x"));
+  line "tn.decode.unknown_tool" (tn_decode "nope.tool" (Message.Object [("x", Message.Int (1))]));
+  line "tn.validate.rename_empty" (tn_validate "ses_cur" "opencode.session.rename" (Message.Object [("title", Message.String "  ")]));
+  line "tn.validate.rename_ok" (tn_validate "ses_cur" "opencode.session.rename" (Message.Object [("title", Message.String " Hi ")]));
+  line "tn.validate.art_both" (tn_validate "ses_cur" "opencode.artifact_create" (Message.Object [("files", Message.Object []); ("directory", Message.String "/w")]));
+  line "tn.validate.art_neither" (tn_validate "ses_cur" "opencode.artifact_update" (Message.Object []));
+  line "tn.validate.art_files_bad" (tn_validate "ses_cur" "opencode.artifact_create" (Message.Object [("files", Message.Object [("a", Message.Int (1))])]));
+  line "tn.validate.art_dir" (tn_validate "ses_cur" "opencode.artifact_create" (Message.Object [("directory", Message.String "/w")]));
+  line "tn.validate.copy_same" (tn_validate "ses_cur" "machine.copy" (Message.Object [("from", Message.String "gpu:/a"); ("to", Message.String "gpu:/b")]));
+  line "tn.validate.copy_missing" (tn_validate "ses_cur" "machine.copy" (Message.Object [("from", Message.String "gpu:/a")]));
+  line "tn.validate.interrupt_self" (tn_validate "ses_cur" "opencode.session.interrupt" (Message.Object [("sessionID", Message.String "ses_cur")]));
+  line "tn.validate.interrupt_other" (tn_validate "ses_cur" "opencode.session.interrupt" (Message.Object [("sessionID", Message.String "ses_other")]));
+  line "tn.validate.other_ok" (tn_validate "ses_cur" "opencode.models" (Message.Object []));
+  line "tn.unavailable" (Tn.unavailable (Option.get (Tn.find_path "machine.list")));
+  line "tn.perm.move_local" (tn_perm "opencode.session.move" (Message.Object [("directory", Message.String "/w/x")]));
+  line "tn.perm.move_machine" (tn_perm "opencode.session.move" (Message.Object [("directory", Message.String "gpu:~/proj")]));
+  line "tn.perm.move_missing" (tn_perm "opencode.session.move" (Message.Object []));
+  line "tn.perm.wt_remove_local" (tn_perm "opencode.worktree_remove" (Message.Object [("directory", Message.String "/w/x")]));
+  line "tn.perm.wt_remove_machine" (tn_perm "opencode.worktree_remove" (Message.Object [("directory", Message.String "gpu:/w/x")]));
+  line "tn.perm.copy_local_machine" (tn_perm "machine.copy" (Message.Object [("from", Message.String "/tmp/a"); ("to", Message.String "gpu:~/b")]));
+  line "tn.perm.copy_machine_machine" (tn_perm "machine.copy" (Message.Object [("from", Message.String "gpu:/a"); ("to", Message.String "box:/b")]));
+  line "tn.perm.move_machine_local" (tn_perm "machine.move" (Message.Object [("from", Message.String "gpu:/a"); ("to", Message.String "local:/tmp/b")]));
+  line "tn.perm.copy_missing" (tn_perm "machine.copy" (Message.Object [("from", Message.String "/a")]));
+  line "tn.perm.forward_ok" (tn_perm "machine.forward" (Message.Object [("from", Message.Object [("machine", Message.String "gpu"); ("port", Message.Int (8080))]); ("to", Message.Object [("machine", Message.String "box"); ("port", Message.Float (80.9))])]));
+  line "tn.perm.forward_bad" (tn_perm "machine.forward" (Message.Object [("from", Message.Object [("machine", Message.String "gpu")])]));
+  line "tn.perm.art_create_dir" (tn_perm "opencode.artifact_create" (Message.Object [("directory", Message.String "/w/site")]));
+  line "tn.perm.art_update_machine_dir" (tn_perm "opencode.artifact_update" (Message.Object [("directory", Message.String "gpu:~/site")]));
+  line "tn.perm.art_create_files" (tn_perm "opencode.artifact_create" (Message.Object [("files", Message.Object [("a.txt", Message.String "hi")])]));
+  line "tn.perm.rename_none" (tn_perm "opencode.session.rename" (Message.Object [("title", Message.String "Hi")]));

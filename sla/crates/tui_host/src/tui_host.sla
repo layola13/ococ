@@ -16757,3 +16757,2422 @@ fn th_ht_lines_kept(line: Str) -> bool {
 fn th_ht_invalid_timeout_error() -> Str {
     return th_s("InvalidRequest:http.timeout is not a valid timeout");
 }
+
+// ---------- store payload (TUI34) ----------
+// lib/session_store.ml over flat injected rows. Parent kind:
+// 0 all 1 root 2 parent. Order: 0 asc 1 desc. Archived filter:
+// 0 none 1 true 2 false. Cost arrives %g-formatted by caller.
+
+fn th_st_i64(v: i64) -> Str {
+    return str_from_string(format("{}", v));
+}
+fn th_st_join(v: Vec<Str>, sep: Str) -> Str {
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < len(v) {
+        if i > 0 { out = th_cat(out, sep); };
+        out = th_cat(out, v[i]);
+        i = i + 1;
+    }
+    return out;
+}
+fn th_st_contains(v: Vec<Str>, x: Str) -> bool {
+    let i: u64 = 0;
+    while i < len(v) {
+        if th_eq(v[i], x) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_st_default_max_hydrated() -> i64 { return 32; }
+fn th_st_default_max_bytes() -> i64 { return 96 * 1024 * 1024; }
+fn th_st_estimate_bytes(words: i64) -> i64 { return words * 8; }
+fn th_st_fingerprint(count: i64, updated: i64, title: Str,
+                     agent: Str, has_model: bool, model_id: Str,
+                     provider: Str, cost_g: Str,
+                     has_archived: bool, archived: i64) -> Str {
+    let model: Str = th_s("");
+    if has_model {
+        model = th_cat(model_id, th_cat(th_s("/"), provider));
+    };
+    let arch: Str = th_s("");
+    if has_archived { arch = th_st_i64(archived); };
+    return th_cat(th_st_i64(count), th_cat(th_s("|"),
+        th_cat(th_st_i64(updated), th_cat(th_s("|"),
+        th_cat(title, th_cat(th_s("|"),
+        th_cat(agent, th_cat(th_s("|"),
+        th_cat(model, th_cat(th_s("|"),
+        th_cat(cost_g, th_cat(th_s("|"), arch))))))))))));
+}
+// single-char case maps; -2 = multi-char form (dropped by caller)
+fn th_st_lower_cp(cp: i64) -> i64 {
+    if cp >= 65 && cp <= 90 { return cp + 32; };
+    if cp == 304 { return 0 - 2; };
+    if cp >= 192 && cp <= 222 && cp != 215 { return cp + 32; };
+    if cp >= 256 && cp <= 303 && cp % 2 == 0 { return cp + 1; };
+    if cp >= 306 && cp <= 311 && cp % 2 == 0 { return cp + 1; };
+    if cp >= 313 && cp <= 328 && cp % 2 == 1 { return cp + 1; };
+    if cp >= 330 && cp <= 375 && cp % 2 == 0 { return cp + 1; };
+    if cp == 376 { return 255; };
+    if cp >= 377 && cp <= 382 && cp % 2 == 1 { return cp + 1; };
+    if cp >= 913 && cp <= 929 { return cp + 32; };
+    if cp >= 931 && cp <= 939 { return cp + 32; };
+    if cp >= 1024 && cp <= 1039 { return cp + 80; };
+    if cp >= 1040 && cp <= 1071 { return cp + 32; };
+    if cp >= 65313 && cp <= 65338 { return cp + 32; };
+    if cp == 8490 { return 107; };
+    if cp == 8491 { return 229; };
+    return cp;
+}
+fn th_st_upper_cp(cp: i64) -> i64 {
+    if cp >= 97 && cp <= 122 { return cp - 32; };
+    if cp == 223 { return 0 - 2; };
+    if cp == 305 { return 73; };
+    if cp == 383 { return 83; };
+    if cp >= 224 && cp <= 254 && cp != 247 { return cp - 32; };
+    if cp == 255 { return 376; };
+    if cp == 181 { return 924; };
+    if cp >= 257 && cp <= 303 && cp % 2 == 1 { return cp - 1; };
+    if cp >= 307 && cp <= 311 && cp % 2 == 1 { return cp - 1; };
+    if cp >= 314 && cp <= 328 && cp % 2 == 0 { return cp - 1; };
+    if cp >= 331 && cp <= 375 && cp % 2 == 1 { return cp - 1; };
+    if cp >= 378 && cp <= 382 && cp % 2 == 0 { return cp - 1; };
+    if cp >= 945 && cp <= 961 { return cp - 32; };
+    if cp == 962 { return 931; };
+    if cp >= 963 && cp <= 971 { return cp - 32; };
+    if cp >= 1104 && cp <= 1119 { return cp - 80; };
+    if cp >= 1072 && cp <= 1103 { return cp - 32; };
+    if cp >= 65345 && cp <= 65370 { return cp - 32; };
+    return cp;
+}
+fn th_st_codepoints(s: Str) -> Vec<i64> {
+    let out: Vec<i64> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b0: i64 = str_byte(s, i);
+        if b0 < 128 {
+            th_push_i64(&out, b0);
+            i = i + 1;
+        } else if b0 >= 194 && b0 <= 223 && i + 1 < s.len {
+            th_push_i64(&out, (b0 & 31) * 64
+                        + (str_byte(s, i + 1) & 63));
+            i = i + 2;
+        } else if b0 >= 224 && b0 <= 239 && i + 2 < s.len {
+            th_push_i64(&out, (b0 & 15) * 4096
+                        + (str_byte(s, i + 1) & 63) * 64
+                        + (str_byte(s, i + 2) & 63));
+            i = i + 3;
+        } else if b0 >= 240 && b0 <= 244 && i + 3 < s.len {
+            th_push_i64(&out, (b0 & 7) * 262144
+                        + (str_byte(s, i + 1) & 63) * 4096
+                        + (str_byte(s, i + 2) & 63) * 64
+                        + (str_byte(s, i + 3) & 63));
+            i = i + 4;
+        } else {
+            th_push_i64(&out, b0);
+            i = i + 1;
+        };
+    }
+    return out;
+}
+fn th_st_cp_variant(cp: i64, text_cp: i64) -> bool {
+    if text_cp == cp { return true; };
+    let lo: i64 = th_st_lower_cp(cp);
+    if lo >= 0 && text_cp == lo { return true; };
+    let up: i64 = th_st_upper_cp(cp);
+    if up >= 0 && text_cp == up { return true; };
+    return false;
+}
+fn th_st_title_go(pat: Vec<i64>, text: Vec<i64>,
+                  pi: u64, ti: u64) -> bool {
+    if pi >= len(pat) { return ti >= len(text); };
+    if pat[pi] == 37 {
+        let k: u64 = ti;
+        while k <= len(text) {
+            if th_st_title_go(pat, text, pi + 1, k) {
+                return true;
+            };
+            k = k + 1;
+        }
+        return false;
+    };
+    if pat[pi] == 95 {
+        if ti >= len(text) { return false; };
+        return th_st_title_go(pat, text, pi + 1, ti + 1);
+    };
+    if ti >= len(text) { return false; };
+    if !th_st_cp_variant(pat[pi], text[ti]) { return false; };
+    return th_st_title_go(pat, text, pi + 1, ti + 1);
+}
+fn th_st_title_matches(search: Str, title: Str) -> bool {
+    return th_st_title_go(th_st_codepoints(search),
+                          th_st_codepoints(title), 0, 0);
+}
+fn th_st_take(limit: i64, items: Vec<Str>) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(items) && (i as i64) < limit {
+        th_push_str(&out, items[i]);
+        i = i + 1;
+    }
+    return out;
+}
+// compare: updated then id, direction applied to both
+fn th_st_cmp(order: i64, upd_a: i64, id_a: Str,
+             upd_b: i64, id_b: Str) -> i64 {
+    let by: i64 = 0;
+    if upd_a < upd_b { by = 0 - 1; };
+    if upd_a > upd_b { by = 1; };
+    if by == 0 {
+        if th_eq(id_a, id_b) { by = 0; }
+        else if th_st_str_lt(id_a, id_b) { by = 0 - 1; }
+        else { by = 1; };
+    };
+    if order == 0 { return by; };
+    return 0 - by;
+}
+fn th_st_str_lt(a: Str, b: Str) -> bool {
+    let i: u64 = 0;
+    while i < a.len && i < b.len {
+        let x: i64 = str_byte(a, i);
+        let y: i64 = str_byte(b, i);
+        if x != y { return x < y; };
+        i = i + 1;
+    }
+    return a.len < b.len;
+}
+fn th_st_matches(parent_kind: i64, parent_id: Str,
+                 has_parent: bool, row_parent: Str,
+                 has_search: bool, search: Str,
+                 has_title: bool, title: Str,
+                 has_dir: bool, dir: Str, row_dir: Str,
+                 has_proj: bool, proj: Str, row_proj: Str,
+                 has_sub: bool, sub: Str,
+                 row_has_sub: bool, row_sub: Str,
+                 arch_kind: i64, row_has_arch: bool) -> bool {
+    if parent_kind == 1 && has_parent { return false; };
+    if parent_kind == 2 {
+        if !has_parent { return false; };
+        if !th_eq(row_parent, parent_id) { return false; };
+    };
+    if has_dir && !th_eq(row_dir, dir) { return false; };
+    if has_proj && !th_eq(row_proj, proj) { return false; };
+    if has_sub {
+        if !row_has_sub { return false; };
+        if !th_eq(row_sub, sub) { return false; };
+    };
+    if arch_kind == 1 && !row_has_arch { return false; };
+    if arch_kind == 2 && row_has_arch { return false; };
+    if has_search && search.len > 0 {
+        if !has_title { return false; };
+        let pat: Str = th_cat(th_s("%"),
+                              th_cat(search, th_s("%")));
+        if !th_st_title_matches(pat, title) { return false; };
+    };
+    return true;
+}
+// merged list: source 0 cached 1 backend; backend rows whose id
+// is cached drop (cached copy wins); filters/order/limit after
+fn th_st_list(ids: Vec<Str>, sources: Vec<i64>,
+              has_parents: Vec<i64>, parents: Vec<Str>,
+              updated: Vec<i64>,
+              has_titles: Vec<i64>, titles: Vec<Str>,
+              dirs: Vec<Str>, projs: Vec<Str>,
+              has_subs: Vec<i64>, subs: Vec<Str>,
+              has_archs: Vec<i64>,
+              order: i64, parent_kind: i64, parent_id: Str,
+              has_search: bool, search: Str,
+              has_dir: bool, dir: Str,
+              has_proj: bool, proj: Str,
+              has_sub: bool, sub: Str,
+              arch_kind: i64, limit: i64) -> Str {
+    if limit <= 0 { return th_s(""); };
+    let cached_ids: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(ids) {
+        if sources[i] == 0 { th_push_str(&cached_ids, ids[i]); };
+        i = i + 1;
+    }
+    let keep: Vec<i64> = Vec::new();
+    let j: u64 = 0;
+    while j < len(ids) {
+        let drop: bool = sources[j] == 1
+            && th_st_contains(cached_ids, ids[j]);
+        if !drop && th_st_matches(parent_kind, parent_id,
+                has_parents[j] != 0, parents[j],
+                has_search, search,
+                has_titles[j] != 0, titles[j],
+                has_dir, dir, dirs[j],
+                has_proj, proj, projs[j],
+                has_sub, sub, has_subs[j] != 0, subs[j],
+                arch_kind, has_archs[j] != 0) {
+            th_push_i64(&keep, j as i64);
+        };
+        j = j + 1;
+    }
+    // insertion sort by compare_sessions
+    let a: u64 = 1;
+    while a < len(keep) {
+        let cur: i64 = keep[a];
+        let b: i64 = (a as i64) - 1;
+        while b >= 0 && th_st_cmp(order,
+                updated[keep[b as u64]], ids[keep[b as u64]],
+                updated[cur as u64], ids[cur as u64]) > 0 {
+            keep[(b + 1) as u64] = keep[b as u64];
+            b = b - 1;
+        }
+        keep[(b + 1) as u64] = cur;
+        a = a + 1;
+    }
+    let out: Vec<Str> = Vec::new();
+    let k: u64 = 0;
+    while k < len(keep) {
+        th_push_str(&out, ids[keep[k] as u64]);
+        k = k + 1;
+    }
+    return th_st_join(th_st_take(limit, out), th_s(","));
+}
+fn th_st_fetch_limit(limit: i64, cached: i64) -> i64 {
+    if limit >= 4611686018427387903 { return 9223372036854775807; };
+    return limit + cached;
+}
+fn th_st_children_limit() -> i64 { return 9223372036854775807; }
+// create decide; supplied/parent field values, "-" when absent
+fn th_st_field(has_sup: bool, sup: Str,
+               has_par: bool, par: Str) -> Str {
+    if has_sup { return sup; };
+    if has_par { return par; };
+    return th_s("-");
+}
+fn th_st_create(exists: bool, has_parent_id: bool,
+                parent_id: Str, parent_found: bool,
+                sup_proj: bool, proj: Str, par_proj: Str,
+                sup_loc: bool, loc: Str, par_loc: Str,
+                sup_sub: bool, sub: Str,
+                par_has_sub: bool, par_sub: Str,
+                sup_meta: bool, meta: Str,
+                par_has_meta: bool, par_meta: Str,
+                sup_perm: bool, perm: Str,
+                par_has_perm: bool, par_perm: Str) -> Str {
+    if exists { return th_s("recorded"); };
+    if has_parent_id && !parent_found {
+        return th_cat(th_s("error:notfound:"), parent_id);
+    };
+    let has_par: bool = has_parent_id && parent_found;
+    return th_cat(th_s("create:proj="),
+        th_cat(th_st_field(sup_proj, proj, has_par, par_proj),
+        th_cat(th_s(";loc="),
+        th_cat(th_st_field(sup_loc, loc, has_par, par_loc),
+        th_cat(th_s(";sub="),
+        th_cat(th_st_field(sup_sub, sub,
+                           has_par && par_has_sub, par_sub),
+        th_cat(th_s(";meta="),
+        th_cat(th_st_field(sup_meta, meta,
+                           has_par && par_has_meta, par_meta),
+        th_cat(th_s(";perm="),
+               th_st_field(sup_perm, perm,
+                           has_par && par_has_perm,
+                           par_perm))))))))));
+}
+// remove collect: preorder parent-before-children, seen dedup;
+// edges are parent/child parallel vecs in children order
+fn th_st_collect_into(id: Str, ep: Vec<Str>, ec: Vec<Str>,
+                      seen: &Vec<Str>, out: &Vec<Str>) {
+    if th_st_contains(seen, id) { return; };
+    th_push_str(seen, id);
+    th_push_str(out, id);
+    let i: u64 = 0;
+    while i < len(ep) {
+        if th_eq(ep[i], id) {
+            th_st_collect_into(ec[i], ep, ec, seen, out);
+        };
+        i = i + 1;
+    }
+}
+fn th_st_collect(root: Str, ep: Vec<Str>, ec: Vec<Str>) -> Str {
+    let seen: Vec<Str> = Vec::new();
+    let out: Vec<Str> = Vec::new();
+    th_st_collect_into(root, ep, ec, &seen, &out);
+    return th_st_join(out, th_s(","));
+}
+fn th_st_remove_effects(ids: Vec<Str>, owners: Vec<i64>,
+                        has_backend: bool) -> Str {
+    let parts: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(ids) {
+        let p: Str = th_cat(ids[i],
+            th_s(":interrupt,reject,settle"));
+        if owners[i] == 0 {
+            p = th_cat(p, th_s(",await"));
+        };
+        p = th_cat(p, th_s(",cancel,clear,forget"));
+        if i == 0 && has_backend {
+            p = th_cat(p, th_s(",backend-remove"));
+        };
+        p = th_cat(p, th_s(",notify"));
+        th_push_str(&parts, p);
+        i = i + 1;
+    }
+    return th_st_join(parts, th_s(";"));
+}
+fn th_st_remove_decide(found: bool, id: Str) -> Str {
+    if found { return th_s("ok"); };
+    return th_cat(th_s("error:notfound:"), id);
+}
+// update: arch_kind 0 none 1 true 2 false; stamp once, touch
+fn th_st_update(found: bool, id: Str,
+                has_title: bool, title: Str, cur_title: Str,
+                arch_kind: i64, has_archived: bool,
+                archived: i64, now: i64) -> Str {
+    if !found {
+        return th_cat(th_s("error:notfound:"), id);
+    };
+    let t: Str = cur_title;
+    if has_title { t = title; };
+    let arch: Str = th_s("-");
+    if arch_kind == 1 {
+        if has_archived { arch = th_st_i64(archived); }
+        else { arch = th_st_i64(now); };
+    } else if arch_kind == 0 && has_archived {
+        arch = th_st_i64(archived);
+    };
+    return th_cat(th_s("ok:title="),
+        th_cat(t, th_cat(th_s(";archived="),
+               th_cat(arch, th_s(";touch=1")))));
+}
+fn th_st_messages(ids: Vec<Str>, types: Vec<Str>,
+                  order: i64, has_limit: bool, limit: i64,
+                  has_type: bool, wanted: Str) -> Str {
+    let kept: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(ids) {
+        if !has_type || th_eq(types[i], wanted) {
+            th_push_str(&kept, ids[i]);
+        };
+        i = i + 1;
+    }
+    let ordered: Vec<Str> = Vec::new();
+    if order == 0 {
+        let j: u64 = 0;
+        while j < len(kept) {
+            th_push_str(&ordered, kept[j]);
+            j = j + 1;
+        }
+    } else {
+        let j: i64 = (len(kept) as i64) - 1;
+        while j >= 0 {
+            th_push_str(&ordered, kept[j as u64]);
+            j = j - 1;
+        }
+    };
+    if has_limit {
+        return th_st_join(th_st_take(limit, ordered), th_s(","));
+    };
+    return th_st_join(ordered, th_s(","));
+}
+fn th_st_append(found: bool, id: Str) -> Str {
+    if found { return th_s("ok:add"); };
+    return th_cat(th_s("error:notfound:"), id);
+}
+// get: cached hydrated / evicted+backend refill / miss load
+fn th_st_get(cached: bool, evicted: bool, has_backend: bool,
+             backend_found: bool) -> Str {
+    if cached && !evicted { return th_s("cached:touch"); };
+    if cached && !has_backend { return th_s("cached:touch"); };
+    if cached {
+        if backend_found {
+            return th_s("refill:touch,evict-check");
+        };
+        return th_s("none");
+    };
+    if !has_backend { return th_s("none"); };
+    if backend_found {
+        return th_s("load:insert-persisted,evict-check");
+    };
+    return th_s("none");
+}
+fn th_st_load_uncached(cached: bool, evicted: bool,
+                       has_backend: bool) -> Str {
+    if cached && !evicted { return th_s("cached:touch"); };
+    if cached { return th_s("get"); };
+    if has_backend { return th_s("backend:uncached"); };
+    return th_s("none");
+}
+fn th_st_get_metadata(cached: bool, has_backend: bool) -> Str {
+    if cached { return th_s("cached:no-touch"); };
+    if has_backend { return th_s("backend:metadata"); };
+    return th_s("none");
+}
+fn th_st_put_persisted(old_exists: bool, old_persisted: bool,
+                       same_object: bool) -> bool {
+    return old_exists && old_persisted && same_object;
+}
+fn th_st_insert_total(total: i64, old_exists: bool,
+                      old_evicted: bool, old_bytes: i64,
+                      new_bytes: i64) -> i64 {
+    let t: i64 = total;
+    if old_exists && !old_evicted { t = t - old_bytes; };
+    return t + new_bytes;
+}
+fn th_st_forget_total(total: i64, exists: bool,
+                      evicted: bool, bytes: i64) -> i64 {
+    if exists && !evicted { return total - bytes; };
+    return total;
+}
+fn th_st_mark_persisted(exists: bool, evicted: bool) -> Str {
+    if !exists { return th_s("noop"); };
+    if evicted { return th_s("persisted"); };
+    return th_s("persisted:fingerprint");
+}
+fn th_st_hydrated_count(evicted_flags: Vec<i64>) -> i64 {
+    let n: i64 = 0;
+    let i: u64 = 0;
+    while i < len(evicted_flags) {
+        if evicted_flags[i] == 0 { n = n + 1; };
+        i = i + 1;
+    }
+    return n;
+}
+// eviction candidate: LRU among persisted, non-evicted,
+// unprotected, inactive; caps gate first
+fn th_st_evict_candidate(ids: Vec<Str>, evicted: Vec<i64>,
+                         persisted: Vec<i64>, active: Vec<i64>,
+                         last_access: Vec<i64>, protect: Str,
+                         has_backend: bool, count: i64,
+                         max_count: i64, total_bytes: i64,
+                         max_bytes: i64) -> Str {
+    if !has_backend { return th_s("no-backend"); };
+    if count <= max_count && total_bytes <= max_bytes {
+        return th_s("within");
+    };
+    let best: i64 = 0 - 1;
+    let i: u64 = 0;
+    while i < len(ids) {
+        if evicted[i] == 0 && persisted[i] != 0
+           && active[i] == 0 && !th_eq(ids[i], protect) {
+            if best < 0
+               || last_access[i] < last_access[best as u64] {
+                best = i as i64;
+            };
+        };
+        i = i + 1;
+    }
+    if best < 0 { return th_s("pinned-none"); };
+    return ids[best as u64];
+}
+fn th_st_evict_decide(clean: bool, save_ok: bool) -> Str {
+    if !clean && !save_ok { return th_s("keep:save-failed,pin"); };
+    if !clean { return th_s("evict:save,fingerprint"); };
+    return th_s("evict:clean");
+}
+fn th_st_refill(backend_found: bool, loaded: Vec<Str>,
+                appended: Vec<Str>) -> Str {
+    if !backend_found { return th_s("missing"); };
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(loaded) {
+        th_push_str(&out, loaded[i]);
+        i = i + 1;
+    }
+    let j: u64 = 0;
+    while j < len(appended) {
+        if !th_st_contains(loaded, appended[j]) {
+            th_push_str(&out, appended[j]);
+        };
+        j = j + 1;
+    }
+    return th_st_join(out, th_s(","));
+}
+fn th_st_find_owner(cache_found: bool, cache_owner: Str,
+                    has_backend: bool,
+                    backend_found: bool,
+                    backend_owner: Str) -> Str {
+    if cache_found { return cache_owner; };
+    if has_backend && backend_found { return backend_owner; };
+    return th_s("none");
+}
+fn th_st_touch(clock: i64) -> i64 { return clock + 1; }
+
+// ---------- tool dispatch payload (TUI35) ----------
+// lib/tool_namespace.ml over flat injected rows. Input objects are
+// flattened path/kind/value rows (kind 0 string 1 int 2 float
+// 3 bool 4 object 5 array 6 null, first key wins); local
+// perm-target resolution is injected. Definitions table dumped
+// mechanically from the original.
+
+struct ThTnDefs {
+    ns: Vec<Str>, names: Vec<Str>, ids: Vec<Str>, descs: Vec<Str>,
+    perms: Vec<Str>, flags: Vec<i64>
+}
+struct ThTnTarget {
+    resource: Str, always: Str, ext: Str, ext_save: Str,
+    has_ext: bool, has_save: bool
+}
+fn th_tn_push_target(v: &Vec<ThTnTarget>, x: ThTnTarget) { v.push(x); }
+fn th_tn_i64(v: i64) -> Str {
+    return str_from_string(format("{}", v));
+}
+fn th_tn_join(v: Vec<Str>, sep: Str) -> Str {
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < len(v) {
+        if i > 0 { out = th_cat(out, sep); };
+        out = th_cat(out, v[i]);
+        i = i + 1;
+    }
+    return out;
+}
+fn th_tn_starts(s: Str, prefix: Str) -> bool {
+    if prefix.len > s.len { return false; };
+    return th_eq(str_sub(s, 0, prefix.len), prefix);
+}
+fn th_tn_ends(s: Str, suffix: Str) -> bool {
+    if suffix.len > s.len { return false; };
+    return th_eq(str_sub(s, s.len - suffix.len, suffix.len), suffix);
+}
+fn th_tn_index(s: Str, byte: i64) -> i64 {
+    let i: u64 = 0;
+    while i < s.len {
+        if str_byte(s, i) == byte { return i as i64; };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+fn th_tn_defs() -> ThTnDefs {
+    let ns: Vec<Str> = Vec::new();
+    th_push_str(&ns, th_s("opencode.session"));
+    th_push_str(&ns, th_s("opencode.session"));
+    th_push_str(&ns, th_s("opencode"));
+    th_push_str(&ns, th_s("opencode"));
+    th_push_str(&ns, th_s("opencode"));
+    th_push_str(&ns, th_s("opencode"));
+    th_push_str(&ns, th_s("opencode.session"));
+    th_push_str(&ns, th_s("opencode.session"));
+    th_push_str(&ns, th_s("opencode.session"));
+    th_push_str(&ns, th_s("opencode.session"));
+    th_push_str(&ns, th_s("opencode.session"));
+    th_push_str(&ns, th_s("opencode"));
+    th_push_str(&ns, th_s("opencode"));
+    th_push_str(&ns, th_s("opencode"));
+    th_push_str(&ns, th_s("opencode"));
+    th_push_str(&ns, th_s("opencode"));
+    th_push_str(&ns, th_s("opencode"));
+    th_push_str(&ns, th_s("opencode"));
+    th_push_str(&ns, th_s("machine"));
+    th_push_str(&ns, th_s("machine"));
+    th_push_str(&ns, th_s("machine"));
+    th_push_str(&ns, th_s("machine"));
+    th_push_str(&ns, th_s("machine"));
+    th_push_str(&ns, th_s("automation"));
+    th_push_str(&ns, th_s("automation"));
+    th_push_str(&ns, th_s("automation"));
+    th_push_str(&ns, th_s("automation"));
+    th_push_str(&ns, th_s("automation"));
+    th_push_str(&ns, th_s("automation"));
+    let names: Vec<Str> = Vec::new();
+    th_push_str(&names, th_s("rename"));
+    th_push_str(&names, th_s("move"));
+    th_push_str(&names, th_s("worktree_create"));
+    th_push_str(&names, th_s("worktree_list"));
+    th_push_str(&names, th_s("worktree_remove"));
+    th_push_str(&names, th_s("models"));
+    th_push_str(&names, th_s("create"));
+    th_push_str(&names, th_s("prompt"));
+    th_push_str(&names, th_s("search"));
+    th_push_str(&names, th_s("read"));
+    th_push_str(&names, th_s("interrupt"));
+    th_push_str(&names, th_s("artifact_create"));
+    th_push_str(&names, th_s("artifact_read"));
+    th_push_str(&names, th_s("artifact_update"));
+    th_push_str(&names, th_s("artifact_delete"));
+    th_push_str(&names, th_s("list_mcp_resources"));
+    th_push_str(&names, th_s("read_mcp_resource"));
+    th_push_str(&names, th_s("list_mcp_events"));
+    th_push_str(&names, th_s("list"));
+    th_push_str(&names, th_s("copy"));
+    th_push_str(&names, th_s("move"));
+    th_push_str(&names, th_s("forward"));
+    th_push_str(&names, th_s("unforward"));
+    th_push_str(&names, th_s("create"));
+    th_push_str(&names, th_s("update"));
+    th_push_str(&names, th_s("list"));
+    th_push_str(&names, th_s("pause"));
+    th_push_str(&names, th_s("resume"));
+    th_push_str(&names, th_s("delete"));
+    let ids: Vec<Str> = Vec::new();
+    th_push_str(&ids, th_s("opencode.tools"));
+    th_push_str(&ids, th_s("opencode.tools"));
+    th_push_str(&ids, th_s("opencode.tools"));
+    th_push_str(&ids, th_s("opencode.tools"));
+    th_push_str(&ids, th_s("opencode.tools"));
+    th_push_str(&ids, th_s("opencode.tools"));
+    th_push_str(&ids, th_s("opencode.tool.cross-session"));
+    th_push_str(&ids, th_s("opencode.tool.cross-session"));
+    th_push_str(&ids, th_s("opencode.tool.session-search"));
+    th_push_str(&ids, th_s("opencode.tool.session-search"));
+    th_push_str(&ids, th_s("opencode.tool.session-interrupt"));
+    th_push_str(&ids, th_s("opencode.tool.artifact"));
+    th_push_str(&ids, th_s("opencode.tool.artifact"));
+    th_push_str(&ids, th_s("opencode.tool.artifact"));
+    th_push_str(&ids, th_s("opencode.tool.artifact"));
+    th_push_str(&ids, th_s("opencode.tools.mcp-resources"));
+    th_push_str(&ids, th_s("opencode.tools.mcp-resources"));
+    th_push_str(&ids, th_s("opencode.tools.mcp-events"));
+    th_push_str(&ids, th_s("opencode.tool.machine"));
+    th_push_str(&ids, th_s("opencode.tool.machine"));
+    th_push_str(&ids, th_s("opencode.tool.machine"));
+    th_push_str(&ids, th_s("opencode.tool.machine"));
+    th_push_str(&ids, th_s("opencode.tool.machine"));
+    th_push_str(&ids, th_s("opencode.tool.automation"));
+    th_push_str(&ids, th_s("opencode.tool.automation"));
+    th_push_str(&ids, th_s("opencode.tool.automation"));
+    th_push_str(&ids, th_s("opencode.tool.automation"));
+    th_push_str(&ids, th_s("opencode.tool.automation"));
+    th_push_str(&ids, th_s("opencode.tool.automation"));
+    let descs: Vec<Str> = Vec::new();
+    th_push_str(&descs, th_s("Rename a session, or omit sessionID to rename the current session. Use a short, specific title that summarizes the work being done."));
+    th_push_str(&descs, th_s("Move a session to another directory, or omit sessionID to move the current session. The current session moves at the next safe boundary; do not run destination-dependent tools in the same execute call."));
+    th_push_str(&descs, th_s("Create a named worktree. Returns its directory."));
+    th_push_str(&descs, th_s("List a repository's worktrees."));
+    th_push_str(&descs, th_s("Remove a worktree. The repository location selects configuration; directory identifies the worktree to remove."));
+    th_push_str(&descs, th_s("Search the models available to use. Use this to turn a model name the user mentions into an exact reference for a tool that takes a model. Check your own provider first. Prefer the standard offering unless the user explicitly requests another tier. Use the listed pricing to compare costs when available; missing pricing does not mean free."));
+    th_push_str(&descs, th_s("Create independent sessions in existing directories only when explicitly requested by the user. Use the built-in subagent tool for ordinary delegation; subagents return results through their normal final response, not session prompting tools."));
+    th_push_str(&descs, th_s("Send a user-requested instruction to another independent session, immediately or queued. Use only when the user asks for cross-session communication or it is necessary within an explicitly requested cross-session workflow."));
+    th_push_str(&descs, th_s("Find the user's past sessions, in this project unless scope is \"all\". With query: full-text search over session titles, user and assistant messages, and compaction summaries. Matches any query word, ranked so messages with more and rarer words come first; supports \"exact phrase\", prefix*, AND, OR, NOT. Returns the best-matching sessions with up to 3 snippets and messageIDs each. Without query: lists sessions, most recently updated first. Filter either way by directory. Follow up with opencode.session.read({ sessionID, messageID })."));
+    th_push_str(&descs, th_s("Read messages from one session, including history from before compaction. With messageID (from opencode.session.search), returns messages around it; direction \"before\" or \"after\" reads only one side. Without messageID, reads the newest messages, or the oldest with direction \"after\". Tool calls are one-line summaries in calls unless full is true. To keep reading, pass older as messageID with direction \"before\", or newer with direction \"after\"; pages never repeat."));
+    th_push_str(&descs, th_s("Interrupt a session, and stop its background commands and subagents too."));
+    th_push_str(&descs, th_s("Publish a new artifact to the default artifact provider or a named override."));
+    th_push_str(&descs, th_s("Read an artifact's metadata and file contents so you can inspect or update it. Binary files and text past 64 KiB a file or 256 KiB in all are listed in omitted with their byte size instead."));
+    th_push_str(&descs, th_s("Replace an existing artifact's files at the same ID and URL. Files a read listed in omitted are kept unless you send that path, and can be overwritten but not deleted; text files you were shown and leave out are removed. A directory is the whole artifact, so a file it no longer has is removed."));
+    th_push_str(&descs, th_s("Delete an artifact and remove its stored copy."));
+    th_push_str(&descs, th_s("List documents, records, and other data exposed by MCP servers. Use this when the user refers to something that is not a local file, such as a URI with a custom scheme, then load a match with read_mcp_resource. Each entry names the server to read it from. Templates are resources addressed by a parameter such as a record ID; fill in the uriTemplate placeholders before reading."));
+    th_push_str(&descs, th_s("Read one MCP resource by server and URI. Not for local files. Always return the full contents rather than slicing or filtering them; oversized output is truncated automatically and the full content is saved to a file you can read. Images and PDFs are shown to you directly."));
+    th_push_str(&descs, th_s("List the events an MCP server sends. Use one as an automation's event trigger."));
+    th_push_str(&descs, th_s("List the machines: each one's name (`id`) and `status`: `online` with its system, chip and worker version (`os`, `arch`, `version`), `offline`, `unpaired` while it is still waiting to join, or `incompatible` with the `reason` its worker was refused."));
+    th_push_str(&descs, th_s("Copy one file between two machines, or between a machine and this server. A path names a machine (`gpu:~/data.bin`) or this server (`/tmp/data.bin`, `local:~/data.bin`); two machines transfer directly, while a transfer with this server streams through the server. Only single files, not directories."));
+    th_push_str(&descs, th_s("Move one file between two machines, or between a machine and this server. A path names a machine (`gpu:~/data.bin`) or this server (`/tmp/data.bin`, `local:~/data.bin`); two machines transfer directly, while a transfer with this server streams through the server. The source is removed once the copy is written. Only single files, not directories."));
+    th_push_str(&descs, th_s("Map a loopback port on one machine to a loopback port on another: each connection to `from` reaches `to`, directly between the two machines, until `machine.unforward` or either machine disconnects. Returns the forward's id."));
+    th_push_str(&descs, th_s("End a forward `machine.forward` started."));
+    th_push_str(&descs, th_s("Create an automation that runs a prompt, a Code Mode script, or a shell command once at a set time, on an interval, on a cron, or when an MCP server sends an event."));
+    th_push_str(&descs, th_s("Update an automation in place; omitted fields stay unchanged."));
+    th_push_str(&descs, th_s("List this project's automations with their status and next run, and the current time."));
+    th_push_str(&descs, th_s("Pause an automation. It keeps its settings and does not run until resumed."));
+    th_push_str(&descs, th_s("Resume a paused automation. A missed `at` runs once; repeating timers resume at their next slot. Event watches request replay from their saved cursor."));
+    th_push_str(&descs, th_s("Delete an automation for good."));
+    let perms: Vec<Str> = Vec::new();
+    th_push_str(&perms, th_s("opencode_session_rename"));
+    th_push_str(&perms, th_s("opencode_session_move"));
+    th_push_str(&perms, th_s("opencode_worktree_create"));
+    th_push_str(&perms, th_s("opencode_worktree_list"));
+    th_push_str(&perms, th_s("edit"));
+    th_push_str(&perms, th_s("opencode_models"));
+    th_push_str(&perms, th_s("opencode_session_create"));
+    th_push_str(&perms, th_s("opencode_session_prompt"));
+    th_push_str(&perms, th_s("opencode_session_search"));
+    th_push_str(&perms, th_s("opencode_session_read"));
+    th_push_str(&perms, th_s("opencode_session_interrupt"));
+    th_push_str(&perms, th_s("opencode_artifact_create"));
+    th_push_str(&perms, th_s("opencode_artifact_read"));
+    th_push_str(&perms, th_s("opencode_artifact_update"));
+    th_push_str(&perms, th_s("opencode_artifact_delete"));
+    th_push_str(&perms, th_s("opencode_list_mcp_resources"));
+    th_push_str(&perms, th_s("opencode_read_mcp_resource"));
+    th_push_str(&perms, th_s("opencode_list_mcp_events"));
+    th_push_str(&perms, th_s("machine_list"));
+    th_push_str(&perms, th_s("machine_copy"));
+    th_push_str(&perms, th_s("machine_move"));
+    th_push_str(&perms, th_s("machine_forward"));
+    th_push_str(&perms, th_s("machine_unforward"));
+    th_push_str(&perms, th_s("automation_create"));
+    th_push_str(&perms, th_s("automation_update"));
+    th_push_str(&perms, th_s("automation_list"));
+    th_push_str(&perms, th_s("automation_pause"));
+    th_push_str(&perms, th_s("automation_resume"));
+    th_push_str(&perms, th_s("automation_delete"));
+    let flags: Vec<i64> = Vec::new();
+    th_push_i64(&flags, 0);
+    th_push_i64(&flags, 2);
+    th_push_i64(&flags, 2);
+    th_push_i64(&flags, 3);
+    th_push_i64(&flags, 2);
+    th_push_i64(&flags, 1);
+    th_push_i64(&flags, 2);
+    th_push_i64(&flags, 0);
+    th_push_i64(&flags, 1);
+    th_push_i64(&flags, 1);
+    th_push_i64(&flags, 0);
+    th_push_i64(&flags, 0);
+    th_push_i64(&flags, 1);
+    th_push_i64(&flags, 0);
+    th_push_i64(&flags, 0);
+    th_push_i64(&flags, 1);
+    th_push_i64(&flags, 1);
+    th_push_i64(&flags, 1);
+    th_push_i64(&flags, 1);
+    th_push_i64(&flags, 0);
+    th_push_i64(&flags, 0);
+    th_push_i64(&flags, 0);
+    th_push_i64(&flags, 0);
+    th_push_i64(&flags, 0);
+    th_push_i64(&flags, 0);
+    th_push_i64(&flags, 1);
+    th_push_i64(&flags, 0);
+    th_push_i64(&flags, 0);
+    th_push_i64(&flags, 0);
+    return ThTnDefs { ns: ns, names: names, ids: ids, descs: descs,
+                      perms: perms, flags: flags };
+}
+fn th_tn_def_count() -> i64 { return 29; }
+fn th_tn_ns_desc_count() -> i64 { return 3; }
+fn th_tn_ns_desc(name: Str) -> Str {
+    if th_eq(name, th_s("opencode")) { return th_s("Tools for managing OpenCode itself, such as working with sessions and worktrees, searching the available models, and reading MCP resources."); };
+    if th_eq(name, th_s("machine")) { return th_s("The other computers this server can work on. See which machines exist and which are connected, to pick one or to run the same thing on several. Use a machine by naming it in a path, such as `gpu:~/project`, for the file tools or as the shell tool's workdir. Copy or move a file between two machines, or between a machine and this server (an unprefixed path, or `local:...`), or map a port on one to a port on another. Two machines connect to each other directly for a transfer; a transfer with this server streams through the server."); };
+    if th_eq(name, th_s("automation")) { return th_s("Schedule recurring or one-off jobs (cron jobs, timers, reminders). Each one runs a prompt or Code Mode action at a time, every interval, on a cron or when a connected MCP server pushes an event. Use these when the user asks you to schedule, remind, repeat or check back on something, instead of waiting, sleeping or polling."); };
+    return th_s("");
+}
+fn th_tn_effective(ns: Str, name: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < ns.len {
+        let b: i64 = str_byte(ns, i);
+        if b == 46 { th_push_u8(&out, 95); } else { th_push_u8(&out, b as u8); };
+        i = i + 1;
+    }
+    return th_cat(th_cat(str_from_vec(out), th_s("_")), name);
+}
+fn th_tn_qualified(ns: Str, name: Str) -> Str {
+    return th_cat(th_cat(ns, th_s(".")), name);
+}
+fn th_tn_find_effective(name: Str) -> i64 {
+    let d: ThTnDefs = th_tn_defs();
+    let i: u64 = 0;
+    while i < len(d.ns) {
+        if th_eq(th_tn_effective(d.ns[i], d.names[i]), name) {
+            return i as i64;
+        };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+fn th_tn_find_path(path: Str) -> i64 {
+    let d: ThTnDefs = th_tn_defs();
+    let i: u64 = 0;
+    while i < len(d.ns) {
+        if th_eq(th_tn_qualified(d.ns[i], d.names[i]), path) {
+            return i as i64;
+        };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+fn th_tn_enabled(machines: bool, automations: bool, artifacts: bool,
+                 session_search: bool, local: bool, local_id: bool,
+                 idx: i64) -> bool {
+    let d: ThTnDefs = th_tn_defs();
+    let ns: Str = d.ns[idx as u64];
+    let name: Str = d.names[idx as u64];
+    if th_eq(ns, th_s("machine")) { return machines && local_id; };
+    if th_eq(ns, th_s("automation")) { return automations && local_id; };
+    if th_tn_starts(name, th_s("artifact_")) { return artifacts; };
+    if th_eq(ns, th_s("opencode.session"))
+        && (th_eq(name, th_s("search")) || th_eq(name, th_s("read"))) {
+        return session_search;
+    };
+    if (th_eq(ns, th_s("opencode.session"))
+        && (th_eq(name, th_s("move")) || th_eq(name, th_s("create"))
+            || th_eq(name, th_s("prompt"))))
+        || (th_eq(ns, th_s("opencode"))
+            && th_tn_starts(name, th_s("worktree_"))) {
+        return local;
+    };
+    return true;
+}
+fn th_tn_enabled_list(machines: bool, automations: bool,
+                      artifacts: bool, session_search: bool,
+                      local: bool, local_id: bool) -> Str {
+    let d: ThTnDefs = th_tn_defs();
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(d.ns) {
+        if th_tn_enabled(machines, automations, artifacts,
+                         session_search, local, local_id, i as i64) {
+            th_push_str(&out, th_tn_effective(d.ns[i], d.names[i]));
+        };
+        i = i + 1;
+    }
+    return th_tn_join(out, th_s(","));
+}
+// flat rows
+fn th_tn_kind(keys: Vec<Str>, kinds: Vec<i64>, path: Str) -> i64 {
+    let i: u64 = 0;
+    while i < len(keys) {
+        if th_eq(keys[i], path) { return kinds[i]; };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+fn th_tn_val(keys: Vec<Str>, vals: Vec<Str>, path: Str) -> Str {
+    let i: u64 = 0;
+    while i < len(keys) {
+        if th_eq(keys[i], path) { return vals[i]; };
+        i = i + 1;
+    }
+    return th_s("");
+}
+fn th_tn_has_string(keys: Vec<Str>, kinds: Vec<i64>, path: Str) -> bool {
+    return th_tn_kind(keys, kinds, path) == 0;
+}
+fn th_tn_trim_ws(s: Str) -> Str {
+    let lo: u64 = 0;
+    let hi: u64 = s.len;
+    while lo < hi {
+        let b: i64 = str_byte(s, lo);
+        if b == 32 || b == 9 || b == 10 || b == 13 || b == 12 {
+            lo = lo + 1;
+        } else { break; };
+    }
+    while hi > lo {
+        let b: i64 = str_byte(s, hi - 1);
+        if b == 32 || b == 9 || b == 10 || b == 13 || b == 12 {
+            hi = hi - 1;
+        } else { break; };
+    }
+    return str_sub(s, lo, hi - lo);
+}
+fn th_tn_strip_seq(s: Str, seq: Str) -> Str {
+    let out: Str = s;
+    while true {
+        if th_tn_starts(out, seq) {
+            out = str_sub(out, seq.len, out.len - seq.len);
+        } else if th_tn_ends(out, seq) {
+            out = str_sub(out, 0, out.len - seq.len);
+        } else { break; };
+    }
+    return out;
+}
+fn th_tn_trim(text: Str) -> Str {
+    let t: Str = th_tn_trim_ws(text);
+    t = th_tn_strip_seq(t, th_s(" "));
+    t = th_tn_strip_seq(t, th_s("　"));
+    return th_tn_trim_ws(t);
+}
+fn th_tn_rename_title(keys: Vec<Str>, kinds: Vec<i64>,
+                      vals: Vec<Str>) -> Str {
+    if th_tn_has_string(keys, kinds, th_s("title")) {
+        let t: Str = th_tn_trim(th_tn_val(keys, vals, th_s("title")));
+        if t.len > 0 { return th_cat(th_s("ok:"), t); };
+    };
+    return th_s("error:Session title must not be empty");
+}
+fn th_tn_renamed(session_id: Str, title: Str) -> Str {
+    return th_cat(th_cat(th_cat(th_s("Renamed session "), session_id),
+                         th_cat(th_s(" to "), title)), th_s("."));
+}
+fn th_tn_moved(session_id: Str, directory: Str) -> Str {
+    return th_cat(th_cat(th_cat(th_s("Moved session "), session_id),
+                         th_cat(th_s(" to "), directory)), th_s("."));
+}
+fn th_tn_worktree_created(directory: Str) -> Str {
+    return th_cat(th_cat(th_s("Created worktree in "), directory),
+                  th_s("."));
+}
+fn th_tn_worktree_removed(directory: Str) -> Str {
+    return th_cat(th_cat(th_s("Removed worktree "), directory),
+                  th_s("."));
+}
+fn th_tn_worktree_remove_failure(directory: Str, kind: i64,
+                                 strategy: Str) -> Str {
+    if kind == 0 {
+        return th_cat(th_cat(th_s("Unable to remove worktree "),
+            directory),
+            th_s(": the directory does not exist or is not a directory."));
+    };
+    if kind == 1 {
+        return th_cat(th_cat(th_s("Unable to remove "), directory),
+            th_s(": it is not a worktree of this project. Use worktree_list to see the project's worktrees."));
+    };
+    if kind == 2 {
+        return th_cat(th_cat(th_cat(th_s("Unable to remove worktree "),
+            directory), th_cat(th_s(": its worktree strategy "),
+            strategy)), th_s(" is not available."));
+    };
+    if kind == 3 {
+        return th_cat(th_cat(th_s("Unable to remove worktree "),
+            directory),
+            th_s(": it has modified or untracked files."));
+    };
+    return th_cat(th_cat(th_s("Unable to remove worktree "), directory),
+                  th_s("."));
+}
+fn th_tn_session_created(session_id: Str, directory: Str,
+                         prompt: bool) -> Str {
+    let tail: Str = th_s("");
+    if prompt { tail = th_s(" Initial prompt delivered."); };
+    return th_cat(th_cat(th_cat(th_cat(th_s("Created session "),
+        session_id), th_cat(th_s(" in "), directory)), th_s(".")),
+        tail);
+}
+fn th_tn_prompt_delivered(session_id: Str) -> Str {
+    return th_cat(th_cat(th_s("Prompt delivered to session "),
+                         session_id), th_s("."));
+}
+fn th_tn_directory_missing(directory: Str) -> Str {
+    return th_cat(th_s("Directory does not exist: "), directory);
+}
+fn th_tn_agent_cannot_run(agent: Str) -> Str {
+    return th_cat(th_cat(th_s("Agent "), agent),
+                  th_s(" can't run a session."));
+}
+fn th_tn_depth_limit(limit: i64) -> Str {
+    return th_cat(th_cat(th_s("Subagent depth limit reached ("),
+        th_tn_i64(limit)),
+        th_s("), so this session can't reach other sessions. Put the result in your final response instead."));
+}
+fn th_tn_interrupt_self_error() -> Str {
+    return th_s("A session can't interrupt itself or a session above it");
+}
+fn th_tn_interrupted(session_id: Str) -> Str {
+    return th_cat(th_cat(th_s("Interrupted session "), session_id),
+                  th_s("."));
+}
+fn th_tn_artifact_source(keys: Vec<Str>, kinds: Vec<i64>,
+                         vals: Vec<Str>) -> Str {
+    let has_files: bool = th_tn_kind(keys, kinds, th_s("files")) >= 0;
+    let files_ok: bool = false;
+    if th_tn_kind(keys, kinds, th_s("files")) == 4 {
+        files_ok = true;
+        let i: u64 = 0;
+        while i < len(keys) {
+            if th_tn_starts(keys[i], th_s("files.")) && kinds[i] != 0 {
+                files_ok = false;
+            };
+            i = i + 1;
+        }
+    };
+    if has_files && files_ok == false {
+        return th_s("error:Expected files to be a record of strings");
+    };
+    let has_dir: bool = th_tn_has_string(keys, kinds, th_s("directory"));
+    if has_files && has_dir == false { return th_s("ok:files"); };
+    if has_files == false && has_dir {
+        return th_cat(th_s("ok:directory:"),
+                      th_tn_val(keys, vals, th_s("directory")));
+    };
+    return th_s("error:Pass either files or directory");
+}
+fn th_tn_artifact_published(title: Str, id: Str, provider: Str,
+                            url: Str) -> Str {
+    return th_cat(th_cat(th_cat(th_cat(th_cat(th_s("Published "),
+        title), th_cat(th_s(" ("), id)), th_cat(th_s(" via "),
+        provider)), th_cat(th_s("): "), url)), th_s(""));
+}
+fn th_tn_artifact_updated(title: Str, id: Str, url: Str) -> Str {
+    return th_cat(th_cat(th_cat(th_s("Updated "), title),
+        th_cat(th_s(" ("), id)), th_cat(th_s("): "), url));
+}
+fn th_tn_artifact_deleted(id: Str) -> Str {
+    return th_cat(th_s("Deleted "), id);
+}
+fn th_tn_artifact_read(title: Str, id: Str, file_count: i64,
+                       paths: Vec<Str>, bytess: Vec<i64>) -> Str {
+    let parts: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(paths) {
+        th_push_str(&parts, th_cat(th_cat(paths[i], th_s(" (")),
+            th_cat(th_tn_i64(bytess[i]), th_s(" bytes)"))));
+        i = i + 1;
+    }
+    let omitted: Str = th_tn_join(parts, th_s(", "));
+    let tail: Str = th_s("");
+    if omitted.len > 0 {
+        tail = th_cat(th_s("; omitted: "), omitted);
+    };
+    return th_cat(th_cat(th_cat(th_cat(title, th_cat(th_s(" ("),
+        id)), th_cat(th_s(" · "), th_tn_i64(file_count))),
+        th_s(" files)")), tail);
+}
+fn th_tn_describe(id: Str, caps: Vec<Str>, auds: Vec<Str>) -> Str {
+    return th_cat(th_cat(th_cat(th_cat(id, th_s(" [")),
+        th_tn_join(caps, th_s(", "))), th_s("; ")),
+        th_cat(th_tn_join(auds, th_s(", ")), th_s("]")));
+}
+fn th_tn_slice(v: Vec<Str>, start: i64, count: i64) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < count {
+        th_push_str(&out, v[(start + i) as u64]);
+        i = i + 1;
+    }
+    return out;
+}
+fn th_tn_artifact_create_desc(def_id: Str, def_caps: Vec<Str>,
+    def_auds: Vec<Str>, def_prompt: Str, other_ids: Vec<Str>,
+    other_caps: Vec<Str>, other_cap_counts: Vec<i64>,
+    other_auds: Vec<Str>, other_aud_counts: Vec<i64>) -> Str {
+    let lines: Vec<Str> = Vec::new();
+    th_push_str(&lines, th_s("Publish a new artifact to the default artifact provider or a named override."));
+    th_push_str(&lines, th_cat(th_cat(th_s("Default provider ("),
+        th_tn_describe(def_id, def_caps, def_auds)),
+        th_cat(th_s("): "), def_prompt)));
+    if len(other_ids) > 0 {
+        let parts: Vec<Str> = Vec::new();
+        let cap_off: i64 = 0;
+        let aud_off: i64 = 0;
+        let i: u64 = 0;
+        while i < len(other_ids) {
+            th_push_str(&parts, th_tn_describe(other_ids[i],
+                th_tn_slice(other_caps, cap_off, other_cap_counts[i]),
+                th_tn_slice(other_auds, aud_off, other_aud_counts[i])));
+            cap_off = cap_off + other_cap_counts[i];
+            aud_off = aud_off + other_aud_counts[i];
+            i = i + 1;
+        }
+        th_push_str(&lines, th_cat(
+            th_s("Other active providers (pass provider to override): "),
+            th_cat(th_tn_join(parts, th_s(", ")), th_s("."))));
+    };
+    th_push_str(&lines, th_s("Without artifact.json, every file is served as is. With it, only the assets folder is public: {\"assets\": \"dist\", \"spa\": true, \"server\": \"server.js\", \"bindings\": [{\"name\": \"DB\", \"kind\": \"sqlite\" | \"kv\" | \"blob\", \"migrations\": [\"migrations\"]}], \"crons\": [{\"schedule\": \"0 * * * *\", \"path\": \"/tasks/hourly\"}]}. Every key is optional, but name assets, server, or both, and keep them, migrations and artifact.json apart. A provider refuses what its capabilities lack."));
+    return th_tn_join(lines, th_s("\n"));
+}
+fn th_tn_machine_name_ok(prefix: Str) -> bool {
+    if prefix.len < 2 || prefix.len > 63 { return false; };
+    let b0: i64 = str_byte(prefix, 0);
+    if b0 < 97 || b0 > 122 { return false; };
+    let i: u64 = 0;
+    while i < prefix.len {
+        let b: i64 = str_byte(prefix, i);
+        if (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 45 {
+            i = i + 1;
+        } else { return false; };
+    }
+    return true;
+}
+fn th_tn_machine_of_path(path: Str) -> Str {
+    let idx: i64 = th_tn_index(path, 58);
+    if idx <= 0 { return th_s(""); };
+    let prefix: Str = str_sub(path, 0, idx as u64);
+    let rest: Str = str_sub(path, (idx + 1) as u64,
+                            path.len - (idx + 1) as u64);
+    let rooted: bool = false;
+    if rest.len > 0 && th_tn_starts(rest, th_s("//")) == false {
+        let b0: i64 = str_byte(rest, 0);
+        if b0 == 47 || b0 == 126 { rooted = true; };
+        if rest.len >= 3
+            && ((b0 >= 65 && b0 <= 90) || (b0 >= 97 && b0 <= 122))
+            && str_byte(rest, 1) == 58
+            && (str_byte(rest, 2) == 47 || str_byte(rest, 2) == 92) {
+            rooted = true;
+        };
+    };
+    if th_tn_machine_name_ok(prefix) && rooted
+        && th_eq(prefix, th_s("local")) == false {
+        return prefix;
+    };
+    return th_s("");
+}
+fn th_tn_transfer_check(from: Str, to: Str) -> Str {
+    let source: Str = th_tn_machine_of_path(from);
+    let target: Str = th_tn_machine_of_path(to);
+    if source.len == 0 && target.len == 0 {
+        return th_s("error:At least one path must be on a machine, such as `gpu:~/file`.");
+    };
+    if th_eq(source, target) {
+        return th_s("error:Source and destination must be on different machines (or one on this server); use the shell tool to copy or move files within one machine.");
+    };
+    return th_s("ok");
+}
+fn th_tn_transfer_content(move: bool, from: Str, to: Str) -> Str {
+    let verb: Str = th_s("Copied");
+    if move { verb = th_s("Moved"); };
+    return th_cat(th_cat(th_cat(verb, th_cat(th_s(" "), from)),
+                         th_cat(th_s(" to "), to)), th_s("."));
+}
+fn th_tn_forward_content(from_machine: Str, from_port: i64,
+                         to_machine: Str, to_port: i64,
+                         id: Str) -> Str {
+    return th_cat(th_cat(th_cat(th_cat(th_cat(th_s("Forwarding "),
+        from_machine), th_cat(th_s(":"), th_tn_i64(from_port))),
+        th_cat(th_s(" to "), to_machine)),
+        th_cat(th_s(":"), th_tn_i64(to_port))),
+        th_cat(th_cat(th_s(" ("), id), th_s(").")));
+}
+fn th_tn_clip(text: Str) -> Str {
+    let units: i64 = 0;
+    let cut: i64 = 0;
+    let has_cut: bool = false;
+    let i: u64 = 0;
+    while i < text.len {
+        let c: i64 = str_byte(text, i);
+        let len: i64 = 4;
+        if c < 128 { len = 1; }
+        else if c < 224 { len = 2; }
+        else if c < 240 { len = 3; };
+        if len > (text.len - i) as i64 { len = (text.len - i) as i64; };
+        if len == 4 { units = units + 2; } else { units = units + 1; };
+        if units <= 79 { cut = (i as i64) + len; has_cut = true; };
+        i = i + (len as u64);
+    }
+    if units > 80 {
+        let n: i64 = 0;
+        if has_cut { n = cut; };
+        return th_cat(str_sub(text, 0, n as u64),
+                      th_s("…"));
+    };
+    return text;
+}
+fn th_tn_json_string(text: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    th_push_u8(&out, 34);
+    let i: u64 = 0;
+    while i < text.len {
+        let b: i64 = str_byte(text, i);
+        if b == 34 { th_push_u8(&out, 92); th_push_u8(&out, 34); }
+        else if b == 92 { th_push_u8(&out, 92); th_push_u8(&out, 92); }
+        else if b == 10 { th_push_u8(&out, 92); th_push_u8(&out, 110); }
+        else if b == 13 { th_push_u8(&out, 92); th_push_u8(&out, 114); }
+        else if b == 9 { th_push_u8(&out, 92); th_push_u8(&out, 116); }
+        else if b == 8 { th_push_u8(&out, 92); th_push_u8(&out, 98); }
+        else if b == 12 { th_push_u8(&out, 92); th_push_u8(&out, 102); }
+        else if b < 32 {
+            th_push_u8(&out, 92); th_push_u8(&out, 117);
+            th_push_u8(&out, 48); th_push_u8(&out, 48);
+            let hi: i64 = b >> 4;
+            let lo: i64 = b & 15;
+            if hi < 10 { th_push_u8(&out, (48 + hi) as u8); }
+            else { th_push_u8(&out, (87 + hi) as u8); };
+            if lo < 10 { th_push_u8(&out, (48 + lo) as u8); }
+            else { th_push_u8(&out, (87 + lo) as u8); };
+        } else { th_push_u8(&out, b as u8); };
+        i = i + 1;
+    }
+    th_push_u8(&out, 34);
+    return str_from_vec(out);
+}
+fn th_tn_field_or(keys: Vec<Str>, kinds: Vec<i64>, vals: Vec<Str>,
+                  path: Str) -> Str {
+    if th_tn_has_string(keys, kinds, path) {
+        return th_tn_val(keys, vals, path);
+    };
+    return th_s("");
+}
+fn th_tn_trigger_summary(keys: Vec<Str>, kinds: Vec<i64>,
+                         vals: Vec<Str>, prefix: Str) -> Str {
+    let ty: Str = th_tn_field_or(keys, kinds, vals,
+                                 th_cat(prefix, th_s("type")));
+    if th_eq(ty, th_s("at")) {
+        return th_cat(th_s("at "), th_tn_field_or(keys, kinds, vals,
+            th_cat(prefix, th_s("at"))));
+    };
+    if th_eq(ty, th_s("every")) {
+        return th_cat(th_s("every "), th_tn_field_or(keys, kinds, vals,
+            th_cat(prefix, th_s("every"))));
+    };
+    if th_eq(ty, th_s("cron")) {
+        return th_cat(th_cat(th_s("cron \""), th_tn_field_or(keys,
+            kinds, vals, th_cat(prefix, th_s("cron")))), th_s("\""));
+    };
+    if th_eq(ty, th_s("event")) {
+        return th_cat(th_cat(th_cat(th_s("on "), th_tn_field_or(keys,
+            kinds, vals, th_cat(prefix, th_s("server")))), th_s(" ")),
+            th_tn_field_or(keys, kinds, vals,
+                th_cat(prefix, th_s("event"))));
+    };
+    return th_s("");
+}
+fn th_tn_action_summary(keys: Vec<Str>, kinds: Vec<i64>,
+                        vals: Vec<Str>, prefix: Str) -> Str {
+    let ty: Str = th_tn_field_or(keys, kinds, vals,
+                                 th_cat(prefix, th_s("type")));
+    if th_eq(ty, th_s("prompt")) {
+        let target: Str = th_s("");
+        if th_tn_kind(keys, kinds, th_cat(prefix, th_s("to"))) >= 0 {
+            if th_tn_has_string(keys, kinds,
+                    th_cat(prefix, th_s("to.session"))) {
+                target = th_tn_val(keys, vals,
+                                   th_cat(prefix, th_s("to.session")));
+            } else {
+                target = th_cat(th_s("subagent "),
+                    th_tn_field_or(keys, kinds, vals,
+                        th_cat(prefix, th_s("to.subagent"))));
+                if th_tn_has_string(keys, kinds,
+                        th_cat(prefix, th_s("to.model"))) {
+                    target = th_cat(target, th_cat(th_s(" on "),
+                        th_tn_val(keys, vals,
+                            th_cat(prefix, th_s("to.model")))));
+                };
+            };
+        };
+        return th_cat(th_cat(th_cat(th_s("prompt "), target),
+            th_s(": ")),
+            th_tn_json_string(th_tn_clip(th_tn_field_or(keys, kinds,
+                vals, th_cat(prefix, th_s("prompt"))))));
+    };
+    if th_eq(ty, th_s("shell")) {
+        return th_cat(th_s("shell: "),
+            th_tn_json_string(th_tn_clip(th_tn_field_or(keys, kinds,
+                vals, th_cat(prefix, th_s("command"))))));
+    };
+    if th_eq(ty, th_s("code")) {
+        let code: Str = th_tn_field_or(keys, kinds, vals,
+                                       th_cat(prefix, th_s("code")));
+        let first: Str = th_s("");
+        let start: u64 = 0;
+        let i: u64 = 0;
+        while i <= code.len {
+            if i == code.len || str_byte(code, i) == 10 {
+                let line: Str = th_tn_trim(
+                    str_sub(code, start, i - start));
+                if line.len > 0 { first = line; break; };
+                start = i + 1;
+            };
+            i = i + 1;
+        }
+        return th_cat(th_s("code: "),
+                      th_tn_json_string(th_tn_clip(first)));
+    };
+    return th_s("");
+}
+fn th_tn_automation_summary(keys: Vec<Str>, kinds: Vec<i64>,
+                            vals: Vec<Str>, prefix: Str) -> Str {
+    let parts: Vec<Str> = Vec::new();
+    th_push_str(&parts, th_cat(th_cat(th_cat(th_cat(
+        th_tn_field_or(keys, kinds, vals, th_cat(prefix, th_s("id"))),
+        th_cat(th_s(" \""), th_tn_field_or(keys, kinds, vals,
+            th_cat(prefix, th_s("name"))))),
+        th_s("\": ")),
+        th_tn_trigger_summary(keys, kinds, vals,
+            th_cat(prefix, th_s("trigger.")))),
+        th_cat(th_cat(th_s(" ("), th_tn_field_or(keys, kinds, vals,
+            th_cat(prefix, th_s("tz")))), th_s(")"))));
+    th_push_str(&parts, th_tn_field_or(keys, kinds, vals,
+                                       th_cat(prefix, th_s("status"))));
+    let labels: Vec<Str> = Vec::new();
+    th_push_str(&labels, th_s("next"));
+    th_push_str(&labels, th_s("expires"));
+    th_push_str(&labels, th_s("timeout"));
+    let fields: Vec<Str> = Vec::new();
+    th_push_str(&fields, th_s("nextDueAt"));
+    th_push_str(&fields, th_s("expires"));
+    th_push_str(&fields, th_s("timeout"));
+    let i: u64 = 0;
+    while i < 3 {
+        let p: Str = th_cat(prefix, fields[i]);
+        if th_tn_has_string(keys, kinds, p) {
+            th_push_str(&parts, th_cat(th_cat(labels[i], th_s(" ")),
+                                       th_tn_val(keys, vals, p)));
+        };
+        i = i + 1;
+    }
+    th_push_str(&parts, th_tn_action_summary(keys, kinds, vals,
+                                             th_cat(prefix, th_s("action."))));
+    if th_tn_has_string(keys, kinds, th_cat(prefix, th_s("lastOutput"))) {
+        th_push_str(&parts, th_cat(th_s("output: "),
+            th_tn_json_string(th_tn_clip(th_tn_val(keys, vals,
+                th_cat(prefix, th_s("lastOutput")))))));
+    };
+    let kept: Vec<Str> = Vec::new();
+    let j: u64 = 0;
+    while j < len(parts) {
+        if parts[j].len > 0 { th_push_str(&kept, parts[j]); };
+        j = j + 1;
+    }
+    return th_tn_join(kept, th_s(", "));
+}
+fn th_tn_automation_changed(verb: Str, keys: Vec<Str>,
+                            kinds: Vec<i64>, vals: Vec<Str>) -> Str {
+    return th_cat(th_cat(verb, th_s(": ")),
+        th_tn_automation_summary(keys, kinds, vals, th_s("")));
+}
+fn th_tn_automation_list(now: Str, keys: Vec<Str>, kinds: Vec<i64>,
+                         vals: Vec<Str>, count: i64) -> Str {
+    let lines: Vec<Str> = Vec::new();
+    th_push_str(&lines, th_cat(th_s("Now: "), now));
+    if count == 0 {
+        th_push_str(&lines, th_s("No automations."));
+    } else {
+        let i: i64 = 0;
+        while i < count {
+            th_push_str(&lines, th_tn_automation_summary(keys, kinds,
+                vals, th_cat(th_cat(th_s("v"), th_tn_i64(i)),
+                             th_s("."))));
+            i = i + 1;
+        }
+    };
+    return th_tn_join(lines, th_s("\n"));
+}
+fn th_tn_automation_deleted(id: Str) -> Str {
+    return th_cat(th_cat(th_s("Deleted automation "), id), th_s("."));
+}
+fn th_tn_mcp_visible(uri: Str) -> bool {
+    return th_tn_starts(uri, th_s("ui://")) == false;
+}
+fn th_tn_mcp_not_connected(server: Str) -> Str {
+    return th_cat(th_cat(th_s("MCP server \""), server),
+        th_s("\" is not connected or does not expose resources"));
+}
+fn th_tn_mcp_events_not_connected(server: Str) -> Str {
+    return th_cat(th_cat(th_s("MCP server \""), server),
+        th_s("\" is not connected or sends no events"));
+}
+
+fn th_tn_contains_ci(hay: Str, needle: Str) -> bool {
+    return th_contains(th_lower_ascii(hay), needle);
+}
+fn th_tn_models_page(own_has: bool, own: Str, query_has: bool,
+    query: Str, prov_has: bool, prov: Str, all: bool, limit: i64,
+    offset: i64, pids: Vec<Str>, pnames: Vec<Str>, ids: Vec<Str>,
+    names: Vec<Str>, released: Vec<i64>, fam_has: Vec<i64>,
+    fams: Vec<Str>, page_out: &Vec<i64>) -> Str {
+    let terms: Vec<Str> = Vec::new();
+    if query_has {
+        let q: Str = th_lower_ascii(query);
+        let start: u64 = 0;
+        let i: u64 = 0;
+        while i <= q.len {
+            let sep: bool = i == q.len;
+            if i < q.len {
+                let b: i64 = str_byte(q, i);
+                if b == 32 || b == 9 || b == 10 || b == 13
+                    || b == 11 || b == 12 { sep = true; };
+            };
+            if sep {
+                if i > start {
+                    th_push_str(&terms, str_sub(q, start, i - start));
+                };
+                start = i + 1;
+            };
+            i = i + 1;
+        }
+    };
+    let prov_l: Str = th_lower_ascii(prov);
+    let matching: Vec<i64> = Vec::new();
+    let i: u64 = 0;
+    while i < len(ids) {
+        let keep: bool = true;
+        if prov_has
+            && th_eq(th_lower_ascii(pids[i]), prov_l) == false
+            && th_eq(th_lower_ascii(pnames[i]), prov_l) == false {
+            keep = false;
+        };
+        if keep {
+            let text: Str = th_cat(th_cat(th_cat(pids[i], th_s("/")),
+                ids[i]), th_cat(th_s(" "), names[i]));
+            let t: u64 = 0;
+            while t < len(terms) {
+                if th_tn_contains_ci(text, terms[t]) == false {
+                    keep = false;
+                };
+                t = t + 1;
+            }
+        };
+        if keep { th_push_i64(&matching, i as i64); };
+        i = i + 1;
+    }
+    // stable insertion sort: own first, provider id ci, released desc
+    let a: u64 = 1;
+    while a < len(matching) {
+        let cur: i64 = matching[a];
+        let b: i64 = (a as i64) - 1;
+        while b >= 0 {
+            let other: i64 = matching[b as u64];
+            let rank_cur: i64 = 1;
+            let rank_other: i64 = 1;
+            if own_has && th_eq(pids[cur as u64], own) { rank_cur = 0; };
+            if own_has && th_eq(pids[other as u64], own) {
+                rank_other = 0;
+            };
+            let cmp: i64 = 0;
+            if rank_cur != rank_other {
+                cmp = rank_cur - rank_other;
+            } else {
+                cmp = th_str_cmp(th_lower_ascii(pids[cur as u64]),
+                                 th_lower_ascii(pids[other as u64]));
+                if cmp == 0 {
+                    if released[cur as u64] > released[other as u64] {
+                        cmp = 0 - 1;
+                    } else if released[cur as u64]
+                        < released[other as u64] {
+                        cmp = 1;
+                    };
+                };
+            };
+            if cmp < 0 {
+                matching[(b + 1) as u64] = other;
+                b = b - 1;
+            } else { break; };
+        }
+        matching[(b + 1) as u64] = cur;
+        a = a + 1;
+    }
+    let filtered: Vec<i64> = Vec::new();
+    if all || len(terms) > 0 {
+        let j: u64 = 0;
+        while j < len(matching) {
+            th_push_i64(&filtered, matching[j]);
+            j = j + 1;
+        }
+    } else {
+        let j: u64 = 0;
+        while j < len(matching) {
+            let idx: i64 = matching[j];
+            let keep: bool = true;
+            if fam_has[idx as u64] == 1 {
+                let k: u64 = 0;
+                while k < len(matching) {
+                    let other: i64 = matching[k];
+                    if th_eq(pids[other as u64], pids[idx as u64])
+                        && fam_has[other as u64] == 1
+                        && th_eq(fams[other as u64], fams[idx as u64]) {
+                        if released[other as u64]
+                            != released[idx as u64] {
+                            keep = false;
+                        };
+                        break;
+                    };
+                    k = k + 1;
+                }
+            };
+            if keep { th_push_i64(&filtered, idx); };
+            j = j + 1;
+        }
+    };
+    let total: i64 = len(filtered) as i64;
+    let j: i64 = 0;
+    while j < total {
+        if j >= offset && j < offset + limit {
+            th_push_i64(page_out, filtered[j as u64]);
+        };
+        j = j + 1;
+    }
+    let next: i64 = 0 - 1;
+    if offset + limit < total { next = offset + limit; };
+    return th_cat(th_cat(th_tn_i64(total), th_s("|")),
+                  th_tn_i64(next));
+}
+fn th_tn_models_search(own_has: bool, own: Str, query_has: bool,
+    query: Str, prov_has: bool, prov: Str, all: bool, limit: i64,
+    offset: i64, pids: Vec<Str>, pnames: Vec<Str>, ids: Vec<Str>,
+    names: Vec<Str>, released: Vec<i64>, fam_has: Vec<i64>,
+    fams: Vec<Str>) -> Str {
+    let page: Vec<i64> = Vec::new();
+    let meta: Str = th_tn_models_page(own_has, own, query_has, query,
+        prov_has, prov, all, limit, offset, pids, pnames, ids, names,
+        released, fam_has, fams, &page);
+    let parts: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(page) {
+        th_push_str(&parts, th_cat(th_cat(pids[page[i] as u64],
+            th_s("/")), ids[page[i] as u64]));
+        i = i + 1;
+    }
+    return th_cat(th_cat(th_tn_join(parts, th_s(",")), th_s("|")),
+                  meta);
+}
+fn th_tn_models_output(own_has: bool, own: Str, query_has: bool,
+    query: Str, prov_has: bool, prov: Str, all: bool, limit: i64,
+    offset: i64, pids: Vec<Str>, pnames: Vec<Str>, ids: Vec<Str>,
+    names: Vec<Str>, released: Vec<i64>, fam_has: Vec<i64>,
+    fams: Vec<Str>, variants: Vec<Str>, var_counts: Vec<i64>,
+    costs: Vec<Str>, statuses: Vec<Str>) -> Str {
+    let page: Vec<i64> = Vec::new();
+    let meta: Str = th_tn_models_page(own_has, own, query_has, query,
+        prov_has, prov, all, limit, offset, pids, pnames, ids, names,
+        released, fam_has, fams, &page);
+    let bar: i64 = th_tn_index(meta, 124);
+    let total: Str = str_sub(meta, 0, bar as u64);
+    let next: Str = str_sub(meta, (bar + 1) as u64,
+                            meta.len - (bar + 1) as u64);
+    let prov_ids: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(page) {
+        let pid: Str = pids[page[i] as u64];
+        let seen: bool = false;
+        let j: u64 = 0;
+        while j < len(prov_ids) {
+            if th_eq(prov_ids[j], pid) { seen = true; };
+            j = j + 1;
+        }
+        if seen == false { th_push_str(&prov_ids, pid); };
+        i = i + 1;
+    }
+    let prov_parts: Vec<Str> = Vec::new();
+    let p: u64 = 0;
+    while p < len(prov_ids) {
+        let model_parts: Vec<Str> = Vec::new();
+        let pname: Str = prov_ids[p];
+        let first: bool = true;
+        let m: u64 = 0;
+        while m < len(page) {
+            let idx: i64 = page[m];
+            if th_eq(pids[idx as u64], prov_ids[p]) {
+                if first { pname = pnames[idx as u64]; first = false; };
+                // lookup first entry with same provider+id
+                let look: i64 = idx;
+                let k: u64 = 0;
+                while k < len(ids) {
+                    if th_eq(pids[k], pids[idx as u64])
+                        && th_eq(ids[k], ids[idx as u64]) {
+                        look = k as i64;
+                        break;
+                    };
+                    k = k + 1;
+                }
+                let var_off: i64 = 0;
+                let v: i64 = 0;
+                while v < look {
+                    var_off = var_off + var_counts[v as u64];
+                    v = v + 1;
+                }
+                let var_parts: Vec<Str> = Vec::new();
+                let vc: i64 = 0;
+                while vc < var_counts[look as u64] {
+                    th_push_str(&var_parts, th_tn_json_string(
+                        variants[(var_off + vc) as u64]));
+                    vc = vc + 1;
+                }
+                let mo: Str = th_cat(th_s("{\"id\":"),
+                    th_tn_json_string(th_cat(
+                        th_cat(pids[idx as u64], th_s("/")),
+                        ids[idx as u64])));
+                mo = th_cat(mo, th_cat(th_s(",\"name\":"),
+                    th_tn_json_string(names[idx as u64])));
+                mo = th_cat(mo, th_cat(th_s(",\"released\":"),
+                    th_tn_i64(released[idx as u64])));
+                mo = th_cat(mo, th_cat(th_s(",\"variants\":["),
+                    th_tn_join(var_parts, th_s(","))));
+                mo = th_cat(mo, th_s("]"));
+                mo = th_cat(mo, th_cat(th_s(",\"cost\":"),
+                    costs[look as u64]));
+                mo = th_cat(mo, th_cat(th_s(",\"status\":"),
+                    th_tn_json_string(statuses[look as u64])));
+                mo = th_cat(mo, th_s("}"));
+                th_push_str(&model_parts, mo);
+            };
+            m = m + 1;
+        }
+        let po: Str = th_cat(th_s("{\"id\":"),
+            th_tn_json_string(prov_ids[p]));
+        po = th_cat(po, th_cat(th_s(",\"name\":"),
+            th_tn_json_string(pname)));
+        po = th_cat(po, th_cat(th_s(",\"models\":["),
+            th_tn_join(model_parts, th_s(","))));
+        po = th_cat(po, th_s("]}"));
+        th_push_str(&prov_parts, po);
+        p = p + 1;
+    }
+    let next_json: Str = th_s("null");
+    if th_eq(next, th_s("-1")) == false { next_json = next; };
+    return th_cat(th_cat(th_cat(th_cat(th_s("{\"providers\":["),
+        th_tn_join(prov_parts, th_s(","))),
+        th_cat(th_s("],\"total\":"), total)),
+        th_cat(th_s(",\"next\":"), next_json)), th_s("}"));
+}
+fn th_tn_dirname(path: Str) -> Str {
+    let idx: i64 = 0 - 1;
+    let i: u64 = 0;
+    while i < path.len {
+        if str_byte(path, i) == 47 { idx = i as i64; };
+        i = i + 1;
+    }
+    if idx < 0 { return th_s("."); };
+    if idx == 0 { return th_s("/"); };
+    return str_sub(path, 0, idx as u64);
+}
+fn th_tn_perm_target(path: Str, directory: bool, inj_resource: Str,
+                     inj_ext: Str, inj_ext_save: Str,
+                     inj_has: i64) -> ThTnTarget {
+    let machine: Str = th_tn_machine_of_path(path);
+    if machine.len > 0 {
+        let rest: Str = str_sub(path, (machine.len + 1),
+                                path.len - machine.len - 1);
+        let boundary: Str = rest;
+        if directory == false { boundary = th_tn_dirname(rest); };
+        let ext: Str = th_cat(th_cat(th_cat(machine, th_s(":")),
+            boundary), th_s("/*"));
+        return ThTnTarget {
+            resource: th_cat(th_cat(machine, th_s(":")), rest),
+            always: th_cat(machine, th_s(":*")),
+            ext: ext, ext_save: ext, has_ext: true, has_save: true };
+    };
+    return ThTnTarget {
+        resource: inj_resource, always: th_s("*"), ext: inj_ext,
+        ext_save: inj_ext_save, has_ext: (inj_has & 1) == 1,
+        has_save: (inj_has & 2) == 2 };
+}
+fn th_tn_encode_request(action: Str, resources: Vec<Str>,
+                        save_has: bool, save: Vec<Str>) -> Str {
+    let save_text: Str = th_s("-");
+    if save_has { save_text = th_tn_join(save, th_s(",")); };
+    return th_cat(th_cat(th_cat(th_cat(action, th_s("|")),
+        th_tn_join(resources, th_s(","))), th_s("|")), save_text);
+}
+fn th_tn_external_request(targets: Vec<ThTnTarget>,
+                          out: &Vec<Str>) {
+    let resources: Vec<Str> = Vec::new();
+    let saves: Vec<Str> = Vec::new();
+    let all_save: bool = true;
+    let i: u64 = 0;
+    while i < len(targets) {
+        if targets[i].has_ext {
+            let seen: bool = false;
+            let j: u64 = 0;
+            while j < len(resources) {
+                if th_eq(resources[j], targets[i].ext) { seen = true; };
+                j = j + 1;
+            }
+            if seen == false {
+                th_push_str(&resources, targets[i].ext);
+                if targets[i].has_save {
+                    th_push_str(&saves, targets[i].ext_save);
+                } else { all_save = false; };
+            };
+        };
+        i = i + 1;
+    }
+    if len(resources) > 0 {
+        th_push_str(out, th_tn_encode_request(
+            th_s("external_directory"), resources, all_save, saves));
+    };
+}
+fn th_tn_leaf_request(action: Str, target: ThTnTarget) -> Str {
+    let resources: Vec<Str> = Vec::new();
+    th_push_str(&resources, target.resource);
+    let save: Vec<Str> = Vec::new();
+    th_push_str(&save, target.always);
+    return th_tn_encode_request(action, resources, true, save);
+}
+fn th_tn_perm_requests(qualified: Str, keys: Vec<Str>,
+    kinds: Vec<i64>, vals: Vec<Str>, inj_resources: Vec<Str>,
+    inj_exts: Vec<Str>, inj_ext_saves: Vec<Str>,
+    inj_has: Vec<i64>) -> Str {
+    let out: Vec<Str> = Vec::new();
+    if th_eq(qualified, th_s("opencode.session.move")) {
+        if th_tn_has_string(keys, kinds, th_s("directory")) {
+            let targets: Vec<ThTnTarget> = Vec::new();
+            th_tn_push_target(&targets, th_tn_perm_target(
+                th_tn_val(keys, vals, th_s("directory")), true,
+                inj_resources[0], inj_exts[0], inj_ext_saves[0],
+                inj_has[0]));
+            th_tn_external_request(targets, &out);
+        };
+    } else if th_eq(qualified, th_s("opencode.worktree_remove")) {
+        if th_tn_has_string(keys, kinds, th_s("directory")) {
+            th_push_str(&out, th_tn_leaf_request(th_s("edit"),
+                th_tn_perm_target(
+                    th_tn_val(keys, vals, th_s("directory")), true,
+                    inj_resources[0], inj_exts[0], inj_ext_saves[0],
+                    inj_has[0])));
+        };
+    } else if th_eq(qualified, th_s("machine.copy"))
+        || th_eq(qualified, th_s("machine.move")) {
+        if th_tn_has_string(keys, kinds, th_s("from"))
+            && th_tn_has_string(keys, kinds, th_s("to")) {
+            let source: ThTnTarget = th_tn_perm_target(
+                th_tn_val(keys, vals, th_s("from")), false,
+                inj_resources[0], inj_exts[0], inj_ext_saves[0],
+                inj_has[0]);
+            let target: ThTnTarget = th_tn_perm_target(
+                th_tn_val(keys, vals, th_s("to")), false,
+                inj_resources[1], inj_exts[1], inj_ext_saves[1],
+                inj_has[1]);
+            let targets: Vec<ThTnTarget> = Vec::new();
+            th_tn_push_target(&targets, source);
+            th_tn_push_target(&targets, target);
+            th_tn_external_request(targets, &out);
+            th_push_str(&out, th_tn_leaf_request(th_s("read"), source));
+            th_push_str(&out, th_tn_leaf_request(th_s("edit"), target));
+            if th_eq(qualified, th_s("machine.move")) {
+                th_push_str(&out,
+                    th_tn_leaf_request(th_s("edit"), source));
+            };
+        };
+    } else if th_eq(qualified, th_s("machine.forward")) {
+        let from_ok: bool = false;
+        let to_ok: bool = false;
+        let from_text: Str = th_s("");
+        let to_text: Str = th_s("");
+        let sides: Vec<Str> = Vec::new();
+        th_push_str(&sides, th_s("from"));
+        th_push_str(&sides, th_s("to"));
+        let s: u64 = 0;
+        while s < 2 {
+            let mp: Str = th_cat(sides[s], th_s(".machine"));
+            let pp: Str = th_cat(sides[s], th_s(".port"));
+            let pk: i64 = th_tn_kind(keys, kinds, pp);
+            if th_tn_has_string(keys, kinds, mp)
+                && (pk == 1 || pk == 2) {
+                let port: i64 = th_tn_parse_int(
+                    th_tn_val(keys, vals, pp));
+                let text: Str = th_cat(th_cat(
+                    th_tn_val(keys, vals, mp), th_s(":")),
+                    th_tn_i64(port));
+                if s == 0 { from_ok = true; from_text = text; }
+                else { to_ok = true; to_text = text; };
+            };
+            s = s + 1;
+        }
+        if from_ok && to_ok {
+            let resource: Str = th_cat(th_cat(from_text, th_s(" ")),
+                                       to_text);
+            let resources: Vec<Str> = Vec::new();
+            th_push_str(&resources, resource);
+            let save: Vec<Str> = Vec::new();
+            th_push_str(&save, resource);
+            th_push_str(&out, th_tn_encode_request(
+                th_s("machine_forward"), resources, true, save));
+        };
+    } else if th_eq(qualified, th_s("opencode.artifact_create"))
+        || th_eq(qualified, th_s("opencode.artifact_update")) {
+        if th_tn_has_string(keys, kinds, th_s("directory")) {
+            let target: ThTnTarget = th_tn_perm_target(
+                th_tn_val(keys, vals, th_s("directory")), true,
+                inj_resources[0], inj_exts[0], inj_ext_saves[0],
+                inj_has[0]);
+            let targets: Vec<ThTnTarget> = Vec::new();
+            th_tn_push_target(&targets, target);
+            th_tn_external_request(targets, &out);
+            th_push_str(&out, th_tn_leaf_request(th_s("read"), target));
+        };
+    };
+    return th_tn_join(out, th_s("\n"));
+}
+fn th_tn_parse_int(s: Str) -> i64 {
+    // int text, or float text truncated toward zero
+    let i: u64 = 0;
+    let neg: bool = false;
+    if i < s.len && str_byte(s, i) == 45 { neg = true; i = i + 1; };
+    if i < s.len && str_byte(s, i) == 43 { i = i + 1; };
+    let value: i64 = 0;
+    let frac_digits: i64 = 0;
+    let seen_dot: bool = false;
+    let exp: i64 = 0;
+    let exp_neg: bool = false;
+    let in_exp: bool = false;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b >= 48 && b <= 57 {
+            if in_exp {
+                exp = exp * 10 + (b - 48);
+            } else {
+                value = value * 10 + (b - 48);
+                if seen_dot { frac_digits = frac_digits + 1; };
+            };
+        } else if b == 46 && in_exp == false {
+            seen_dot = true;
+        } else if (b == 101 || b == 69) && in_exp == false {
+            in_exp = true;
+            if i + 1 < s.len && str_byte(s, i + 1) == 45 {
+                exp_neg = true;
+                i = i + 1;
+            } else if i + 1 < s.len && str_byte(s, i + 1) == 43 {
+                i = i + 1;
+            };
+        } else { break; };
+        i = i + 1;
+    }
+    let shift: i64 = 0 - frac_digits;
+    if exp_neg { shift = shift - exp; } else { shift = shift + exp; };
+    while shift > 0 { value = value * 10; shift = shift - 1; }
+    while shift < 0 { value = value / 10; shift = shift + 1; }
+    if neg { return 0 - value; };
+    return value;
+}
+fn th_tn_float_is_int(s: Str) -> bool {
+    // exact decimal integer check
+    let i: u64 = 0;
+    if i < s.len && (str_byte(s, i) == 45 || str_byte(s, i) == 43) {
+        i = i + 1;
+    };
+    let digits: Vec<i64> = Vec::new();
+    let frac: i64 = 0;
+    let seen_dot: bool = false;
+    let exp: i64 = 0;
+    let exp_neg: bool = false;
+    let in_exp: bool = false;
+    let any_digit: bool = false;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b >= 48 && b <= 57 {
+            any_digit = true;
+            if in_exp { exp = exp * 10 + (b - 48); }
+            else {
+                th_push_i64(&digits, b - 48);
+                if seen_dot { frac = frac + 1; };
+            };
+        } else if b == 46 && in_exp == false { seen_dot = true; }
+        else if (b == 101 || b == 69) && in_exp == false {
+            in_exp = true;
+            if i + 1 < s.len && str_byte(s, i + 1) == 45 {
+                exp_neg = true; i = i + 1;
+            } else if i + 1 < s.len && str_byte(s, i + 1) == 43 {
+                i = i + 1;
+            };
+        } else { return false; };
+        i = i + 1;
+    }
+    if any_digit == false { return false; };
+    let shift: i64 = 0 - frac;
+    if exp_neg { shift = shift - exp; } else { shift = shift + exp; };
+    if shift >= 0 { return true; };
+    let need: i64 = 0 - shift;
+    if need >= (len(digits) as i64) {
+        let j: u64 = 0;
+        while j < len(digits) {
+            if digits[j] != 0 { return false; };
+            j = j + 1;
+        }
+        return true;
+    };
+    let j: i64 = 0;
+    while j < need {
+        if digits[(len(digits) as i64) - 1 - j as u64] != 0 {
+            return false;
+        };
+        j = j + 1;
+    }
+    return true;
+}
+
+fn th_tn_issue(issues: &Vec<Str>, path: Str, message: Str) {
+    th_push_str(issues, th_cat(th_cat(path, th_s(":")), message));
+}
+fn th_tn_req_string(issues: &Vec<Str>, keys: Vec<Str>,
+                    kinds: Vec<i64>, vals: Vec<Str>,
+                    path: Str) -> Str {
+    let k: i64 = th_tn_kind(keys, kinds, path);
+    if k == 0 { return th_tn_val(keys, vals, path); };
+    if k >= 0 { th_tn_issue(issues, path, th_s("Expected string")); }
+    else { th_tn_issue(issues, path, th_s("Missing key")); };
+    return th_s("");
+}
+fn th_tn_opt_string(issues: &Vec<Str>, keys: Vec<Str>,
+                    kinds: Vec<i64>, vals: Vec<Str>,
+                    path: Str) -> Str {
+    let k: i64 = th_tn_kind(keys, kinds, path);
+    if k == 0 { return th_tn_val(keys, vals, path); };
+    if k >= 0 { th_tn_issue(issues, path, th_s("Expected string")); };
+    return th_s("");
+}
+fn th_tn_has_value(keys: Vec<Str>, kinds: Vec<i64>, path: Str) -> bool {
+    return th_tn_kind(keys, kinds, path) == 0;
+}
+fn th_tn_non_empty(issues: &Vec<Str>, path: Str, has: bool,
+                   value: Str) {
+    if has && value.len == 0 {
+        th_tn_issue(issues, path,
+                    th_s("Expected a length of at least 1"));
+    };
+}
+fn th_tn_req_non_empty(issues: &Vec<Str>, keys: Vec<Str>,
+                       kinds: Vec<i64>, vals: Vec<Str>, path: Str) {
+    let v: Str = th_tn_req_string(issues, keys, kinds, vals, path);
+    th_tn_non_empty(issues, path,
+                    th_tn_has_value(keys, kinds, path), v);
+}
+fn th_tn_opt_non_empty(issues: &Vec<Str>, keys: Vec<Str>,
+                       kinds: Vec<i64>, vals: Vec<Str>, path: Str) {
+    let v: Str = th_tn_opt_string(issues, keys, kinds, vals, path);
+    th_tn_non_empty(issues, path,
+                    th_tn_has_value(keys, kinds, path), v);
+}
+fn th_tn_starts_with(issues: &Vec<Str>, path: Str, prefix: Str,
+                     has: bool, value: Str) {
+    if has && th_tn_starts(value, prefix) == false {
+        th_tn_issue(issues, path, th_cat(th_cat(
+            th_s("Expected a string starting with \""), prefix),
+            th_s("\"")));
+    };
+}
+fn th_tn_opt_bool(issues: &Vec<Str>, keys: Vec<Str>,
+                  kinds: Vec<i64>, path: Str) {
+    let k: i64 = th_tn_kind(keys, kinds, path);
+    if k >= 0 && k != 3 {
+        th_tn_issue(issues, path, th_s("Expected boolean"));
+    };
+}
+fn th_tn_opt_int(issues: &Vec<Str>, keys: Vec<Str>, kinds: Vec<i64>,
+                 vals: Vec<Str>, path: Str, has_min: bool, min: i64,
+                 has_max: bool, max: i64) {
+    let k: i64 = th_tn_kind(keys, kinds, path);
+    if k < 0 { return; };
+    let ok: bool = false;
+    let value: i64 = 0;
+    if k == 1 {
+        ok = true;
+        value = th_tn_parse_int(th_tn_val(keys, vals, path));
+    } else if k == 2
+        && th_tn_float_is_int(th_tn_val(keys, vals, path)) {
+        ok = true;
+        value = th_tn_parse_int(th_tn_val(keys, vals, path));
+    };
+    if ok == false {
+        th_tn_issue(issues, path, th_s("Expected integer"));
+        return;
+    };
+    if has_min && value < min {
+        th_tn_issue(issues, path, th_cat(
+            th_s("Expected a value greater than or equal to "),
+            th_tn_i64(min)));
+    };
+    if has_max && value > max {
+        th_tn_issue(issues, path, th_cat(
+            th_s("Expected a value less than or equal to "),
+            th_tn_i64(max)));
+    };
+}
+fn th_tn_opt_enum(issues: &Vec<Str>, keys: Vec<Str>, kinds: Vec<i64>,
+                  vals: Vec<Str>, path: Str, values: Vec<Str>) {
+    let v: Str = th_tn_opt_string(issues, keys, kinds, vals, path);
+    if th_tn_has_value(keys, kinds, path) {
+        let found: bool = false;
+        let i: u64 = 0;
+        while i < len(values) {
+            if th_eq(values[i], v) { found = true; };
+            i = i + 1;
+        }
+        if found == false {
+            let parts: Vec<Str> = Vec::new();
+            let j: u64 = 0;
+            while j < len(values) {
+                th_push_str(&parts, th_cat(th_cat(th_s("\""),
+                    values[j]), th_s("\"")));
+                j = j + 1;
+            }
+            th_tn_issue(issues, path, th_cat(th_s("Expected "),
+                th_tn_join(parts, th_s(" | "))));
+        };
+    };
+}
+fn th_tn_session_id(issues: &Vec<Str>, keys: Vec<Str>,
+                    kinds: Vec<i64>, vals: Vec<Str>, path: Str,
+                    required: bool) {
+    let v: Str = th_s("");
+    if required {
+        v = th_tn_req_string(issues, keys, kinds, vals, path);
+    } else {
+        v = th_tn_opt_string(issues, keys, kinds, vals, path);
+    };
+    th_tn_starts_with(issues, path, th_s("ses"),
+                      th_tn_has_value(keys, kinds, path), v);
+}
+fn th_tn_model_ref(issues: &Vec<Str>, path: Str, has: bool,
+                   value: Str) {
+    if has == false { return; };
+    let valid: bool = false;
+    let slash: i64 = th_tn_index(value, 47);
+    if slash >= 0 {
+        let provider: Str = str_sub(value, 0, slash as u64);
+        let rest: Str = str_sub(value, (slash + 1) as u64,
+                                value.len - (slash + 1) as u64);
+        if provider.len > 0
+            && th_contains(provider, th_s("#")) == false {
+            let hash: i64 = th_tn_index(rest, 35);
+            if hash < 0 {
+                if rest.len > 0 { valid = true; };
+            } else {
+                let id: Str = str_sub(rest, 0, hash as u64);
+                let variant: Str = str_sub(rest, (hash + 1) as u64,
+                    rest.len - (hash + 1) as u64);
+                if id.len > 0 && variant.len > 0
+                    && th_contains(variant, th_s("#")) == false {
+                    valid = true;
+                };
+            };
+        };
+    };
+    if valid == false {
+        th_tn_issue(issues, path,
+            th_s("Expected a string matching the pattern ^[^/#]+/[^#]+(?:#[^#]+)?$"));
+    };
+}
+fn th_tn_trigger(issues: &Vec<Str>, keys: Vec<Str>, kinds: Vec<i64>,
+                 vals: Vec<Str>, path: Str) {
+    if th_tn_kind(keys, kinds, path) != 4 {
+        th_tn_issue(issues, path, th_s("Expected an object"));
+        return;
+    };
+    let tp: Str = th_cat(path, th_s(".type"));
+    let ty: Str = th_tn_field_or(keys, kinds, vals, tp);
+    if th_eq(ty, th_s("at")) {
+        th_tn_req_string(issues, keys, kinds, vals,
+                         th_cat(path, th_s(".at")));
+        th_tn_opt_string(issues, keys, kinds, vals,
+                         th_cat(path, th_s(".tz")));
+    } else if th_eq(ty, th_s("every")) {
+        th_tn_req_string(issues, keys, kinds, vals,
+                         th_cat(path, th_s(".every")));
+        th_tn_opt_string(issues, keys, kinds, vals,
+                         th_cat(path, th_s(".tz")));
+    } else if th_eq(ty, th_s("cron")) {
+        th_tn_req_string(issues, keys, kinds, vals,
+                         th_cat(path, th_s(".cron")));
+        th_tn_opt_string(issues, keys, kinds, vals,
+                         th_cat(path, th_s(".tz")));
+    } else if th_eq(ty, th_s("event")) {
+        th_tn_req_non_empty(issues, keys, kinds, vals,
+                            th_cat(path, th_s(".server")));
+        th_tn_req_non_empty(issues, keys, kinds, vals,
+                            th_cat(path, th_s(".event")));
+        let ak: i64 = th_tn_kind(keys, kinds, th_cat(path, th_s(".args")));
+        if ak >= 0 && ak != 4 {
+            th_tn_issue(issues, th_cat(path, th_s(".args")),
+                        th_s("Expected an object"));
+        };
+    } else if th_tn_has_value(keys, kinds, tp) {
+        th_tn_issue(issues, tp,
+            th_s("Expected \"at\" | \"every\" | \"cron\" | \"event\""));
+    } else {
+        th_tn_issue(issues, tp, th_s("Missing key"));
+    };
+}
+fn th_tn_target(issues: &Vec<Str>, keys: Vec<Str>, kinds: Vec<i64>,
+                vals: Vec<Str>, path: Str) {
+    if th_tn_kind(keys, kinds, path) != 4 {
+        th_tn_issue(issues, path, th_s("Expected an object"));
+        return;
+    };
+    let has_session: bool = th_tn_kind(keys, kinds,
+        th_cat(path, th_s(".session"))) >= 0;
+    let has_sub: bool = th_tn_kind(keys, kinds,
+        th_cat(path, th_s(".subagent"))) >= 0;
+    let has_model: bool = th_tn_kind(keys, kinds,
+        th_cat(path, th_s(".model"))) >= 0;
+    if has_session && has_sub == false && has_model == false {
+        th_tn_session_id(issues, keys, kinds, vals,
+                         th_cat(path, th_s(".session")), true);
+    } else if has_session == false && has_sub {
+        th_tn_req_string(issues, keys, kinds, vals,
+                         th_cat(path, th_s(".subagent")));
+        let mp: Str = th_cat(path, th_s(".model"));
+        let mv: Str = th_tn_opt_string(issues, keys, kinds, vals, mp);
+        th_tn_model_ref(issues, mp,
+                        th_tn_has_value(keys, kinds, mp), mv);
+    } else {
+        th_tn_issue(issues, path,
+                    th_s("Expected { session } or { subagent, model? }"));
+    };
+}
+fn th_tn_action(issues: &Vec<Str>, keys: Vec<Str>, kinds: Vec<i64>,
+                vals: Vec<Str>, path: Str) {
+    if th_tn_kind(keys, kinds, path) != 4 {
+        th_tn_issue(issues, path, th_s("Expected an object"));
+        return;
+    };
+    let tp: Str = th_cat(path, th_s(".type"));
+    let ty: Str = th_tn_field_or(keys, kinds, vals, tp);
+    if th_eq(ty, th_s("prompt")) {
+        th_tn_req_non_empty(issues, keys, kinds, vals,
+                            th_cat(path, th_s(".prompt")));
+        if th_tn_kind(keys, kinds, th_cat(path, th_s(".to"))) >= 0 {
+            th_tn_target(issues, keys, kinds, vals,
+                         th_cat(path, th_s(".to")));
+        };
+    } else if th_eq(ty, th_s("code")) {
+        th_tn_req_non_empty(issues, keys, kinds, vals,
+                            th_cat(path, th_s(".code")));
+    } else if th_eq(ty, th_s("shell")) {
+        th_tn_req_non_empty(issues, keys, kinds, vals,
+                            th_cat(path, th_s(".command")));
+    } else if th_tn_has_value(keys, kinds, tp) {
+        th_tn_issue(issues, tp,
+            th_s("Expected \"prompt\" | \"code\" | \"shell\""));
+    } else {
+        th_tn_issue(issues, tp, th_s("Missing key"));
+    };
+}
+fn th_tn_artifact_files(issues: &Vec<Str>, keys: Vec<Str>,
+                        kinds: Vec<i64>) {
+    let k: i64 = th_tn_kind(keys, kinds, th_s("files"));
+    if k < 0 { return; };
+    if k == 4 {
+        let i: u64 = 0;
+        while i < len(keys) {
+            if th_tn_starts(keys[i], th_s("files.")) && kinds[i] != 0 {
+                th_tn_issue(issues, keys[i], th_s("Expected string"));
+            };
+            i = i + 1;
+        }
+    } else {
+        th_tn_issue(issues, th_s("files"), th_s("Expected an object"));
+    };
+}
+fn th_tn_enum4(a: Str, b: Str, c: Str, d: Str) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    th_push_str(&v, a); th_push_str(&v, b);
+    th_push_str(&v, c); th_push_str(&v, d);
+    return v;
+}
+fn th_tn_enum3(a: Str, b: Str, c: Str) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    th_push_str(&v, a); th_push_str(&v, b); th_push_str(&v, c);
+    return v;
+}
+fn th_tn_enum2(a: Str, b: Str) -> Vec<Str> {
+    let v: Vec<Str> = Vec::new();
+    th_push_str(&v, a); th_push_str(&v, b);
+    return v;
+}
+fn th_tn_decode(qualified: Str, root_kind: i64, keys: Vec<Str>,
+                kinds: Vec<i64>, vals: Vec<Str>) -> Str {
+    let issues: Vec<Str> = Vec::new();
+    if root_kind != 4 {
+        th_tn_issue(&issues, th_s("root"), th_s("Expected an object"));
+    };
+    if len(issues) == 0 {
+        if th_eq(qualified, th_s("opencode.session.rename")) {
+            th_tn_session_id(&issues, keys, kinds, vals,
+                             th_s("sessionID"), false);
+            let v: Str = th_tn_req_string(&issues, keys, kinds, vals,
+                                          th_s("title"));
+            th_tn_non_empty(&issues, th_s("title"),
+                th_tn_has_value(keys, kinds, th_s("title")), v);
+        } else if th_eq(qualified, th_s("opencode.session.move")) {
+            th_tn_session_id(&issues, keys, kinds, vals,
+                             th_s("sessionID"), false);
+            th_tn_req_non_empty(&issues, keys, kinds, vals,
+                                th_s("directory"));
+        } else if th_eq(qualified, th_s("opencode.worktree_create")) {
+            let v: Str = th_tn_req_string(&issues, keys, kinds, vals,
+                                          th_s("name"));
+            if th_tn_has_value(keys, kinds, th_s("name"))
+                && th_tn_trim(v).len == 0 {
+                th_tn_issue(&issues, th_s("name"),
+                    th_s("Expected a length of at least 1"));
+            };
+        } else if th_eq(qualified, th_s("opencode.worktree_list"))
+            || th_eq(qualified, th_s("machine.list"))
+            || th_eq(qualified, th_s("automation.list")) {
+        } else if th_eq(qualified, th_s("opencode.worktree_remove")) {
+            th_tn_req_non_empty(&issues, keys, kinds, vals,
+                                th_s("directory"));
+            th_tn_opt_bool(&issues, keys, kinds, th_s("force"));
+        } else if th_eq(qualified, th_s("opencode.models")) {
+            th_tn_opt_string(&issues, keys, kinds, vals, th_s("query"));
+            th_tn_opt_string(&issues, keys, kinds, vals,
+                             th_s("provider"));
+            th_tn_opt_enum(&issues, keys, kinds, vals, th_s("type"),
+                th_tn_enum4(th_s("chat"), th_s("image"), th_s("video"),
+                            th_s("decision")));
+            th_tn_opt_bool(&issues, keys, kinds, th_s("all"));
+            th_tn_opt_int(&issues, keys, kinds, vals, th_s("limit"),
+                          true, 1, true, 100);
+            th_tn_opt_int(&issues, keys, kinds, vals, th_s("offset"),
+                          true, 0, false, 0);
+        } else if th_eq(qualified, th_s("opencode.session.create")) {
+            th_tn_opt_non_empty(&issues, keys, kinds, vals, th_s("title"));
+            th_tn_opt_non_empty(&issues, keys, kinds, vals,
+                                th_s("directory"));
+            th_tn_opt_non_empty(&issues, keys, kinds, vals, th_s("agent"));
+            th_tn_opt_non_empty(&issues, keys, kinds, vals, th_s("model"));
+            th_tn_opt_non_empty(&issues, keys, kinds, vals,
+                                th_s("prompt"));
+        } else if th_eq(qualified, th_s("opencode.session.prompt")) {
+            th_tn_session_id(&issues, keys, kinds, vals,
+                             th_s("sessionID"), true);
+            th_tn_req_non_empty(&issues, keys, kinds, vals, th_s("text"));
+            th_tn_opt_bool(&issues, keys, kinds, th_s("queue"));
+        } else if th_eq(qualified, th_s("opencode.session.search")) {
+            th_tn_opt_string(&issues, keys, kinds, vals, th_s("query"));
+            th_tn_opt_enum(&issues, keys, kinds, vals, th_s("scope"),
+                th_tn_enum2(th_s("project"), th_s("all")));
+            th_tn_session_id(&issues, keys, kinds, vals,
+                             th_s("sessionID"), false);
+            th_tn_opt_string(&issues, keys, kinds, vals,
+                             th_s("directory"));
+            th_tn_opt_bool(&issues, keys, kinds, th_s("subagents"));
+            th_tn_opt_int(&issues, keys, kinds, vals, th_s("limit"),
+                          false, 0, false, 0);
+            th_tn_opt_int(&issues, keys, kinds, vals, th_s("offset"),
+                          true, 0, false, 0);
+        } else if th_eq(qualified, th_s("opencode.session.read")) {
+            th_tn_session_id(&issues, keys, kinds, vals,
+                             th_s("sessionID"), true);
+            let v: Str = th_tn_opt_string(&issues, keys, kinds, vals,
+                                          th_s("messageID"));
+            th_tn_starts_with(&issues, th_s("messageID"), th_s("msg_"),
+                th_tn_has_value(keys, kinds, th_s("messageID")), v);
+            th_tn_opt_enum(&issues, keys, kinds, vals,
+                th_s("direction"),
+                th_tn_enum3(th_s("around"), th_s("before"),
+                            th_s("after")));
+            th_tn_opt_int(&issues, keys, kinds, vals, th_s("limit"),
+                          false, 0, false, 0);
+            th_tn_opt_bool(&issues, keys, kinds, th_s("full"));
+        } else if th_eq(qualified, th_s("opencode.session.interrupt")) {
+            th_tn_session_id(&issues, keys, kinds, vals,
+                             th_s("sessionID"), true);
+        } else if th_eq(qualified, th_s("opencode.artifact_create")) {
+            th_tn_req_string(&issues, keys, kinds, vals, th_s("title"));
+            th_tn_artifact_files(&issues, keys, kinds);
+            th_tn_opt_string(&issues, keys, kinds, vals,
+                             th_s("directory"));
+            th_tn_opt_string(&issues, keys, kinds, vals, th_s("entry"));
+            th_tn_opt_string(&issues, keys, kinds, vals,
+                             th_s("provider"));
+            th_tn_opt_enum(&issues, keys, kinds, vals,
+                th_s("visibility"),
+                th_tn_enum3(th_s("local"), th_s("private"),
+                            th_s("public")));
+        } else if th_eq(qualified, th_s("opencode.artifact_read"))
+            || th_eq(qualified, th_s("opencode.artifact_delete")) {
+            let v: Str = th_tn_req_string(&issues, keys, kinds, vals,
+                                          th_s("id"));
+            th_tn_starts_with(&issues, th_s("id"), th_s("art_"),
+                th_tn_has_value(keys, kinds, th_s("id")), v);
+        } else if th_eq(qualified, th_s("opencode.artifact_update")) {
+            let v: Str = th_tn_req_string(&issues, keys, kinds, vals,
+                                          th_s("id"));
+            th_tn_starts_with(&issues, th_s("id"), th_s("art_"),
+                th_tn_has_value(keys, kinds, th_s("id")), v);
+            th_tn_opt_string(&issues, keys, kinds, vals, th_s("title"));
+            th_tn_artifact_files(&issues, keys, kinds);
+            th_tn_opt_string(&issues, keys, kinds, vals,
+                             th_s("directory"));
+            th_tn_opt_string(&issues, keys, kinds, vals, th_s("entry"));
+        } else if th_eq(qualified,
+                        th_s("opencode.list_mcp_resources")) {
+            th_tn_opt_string(&issues, keys, kinds, vals, th_s("server"));
+        } else if th_eq(qualified, th_s("opencode.read_mcp_resource")) {
+            th_tn_req_string(&issues, keys, kinds, vals, th_s("server"));
+            th_tn_req_string(&issues, keys, kinds, vals, th_s("uri"));
+        } else if th_eq(qualified, th_s("opencode.list_mcp_events")) {
+            th_tn_req_string(&issues, keys, kinds, vals, th_s("server"));
+        } else if th_eq(qualified, th_s("machine.copy"))
+            || th_eq(qualified, th_s("machine.move")) {
+            th_tn_req_string(&issues, keys, kinds, vals, th_s("from"));
+            th_tn_req_string(&issues, keys, kinds, vals, th_s("to"));
+        } else if th_eq(qualified, th_s("machine.forward")) {
+            let sides: Vec<Str> = Vec::new();
+            th_push_str(&sides, th_s("from"));
+            th_push_str(&sides, th_s("to"));
+            let s: u64 = 0;
+            while s < 2 {
+                let side: Str = sides[s];
+                let k: i64 = th_tn_kind(keys, kinds, side);
+                if k < 0 {
+                    th_tn_issue(&issues, side, th_s("Missing key"));
+                } else if k == 4 {
+                    let mp: Str = th_cat(side, th_s(".machine"));
+                    let name: Str = th_tn_req_string(&issues, keys,
+                        kinds, vals, mp);
+                    if th_tn_has_value(keys, kinds, mp) {
+                        if th_tn_machine_name_ok(name) == false {
+                            th_tn_issue(&issues, mp,
+                                th_s("Expected a string matching the pattern ^[a-z][a-z0-9-]{1,62}$"));
+                        } else if th_eq(name, th_s("local")) {
+                            th_tn_issue(&issues, mp,
+                                th_s("Expected a name other than local"));
+                        };
+                    };
+                    let pp: Str = th_cat(side, th_s(".port"));
+                    if th_tn_kind(keys, kinds, pp) < 0 {
+                        th_tn_issue(&issues, pp, th_s("Missing key"));
+                    } else {
+                        th_tn_opt_int(&issues, keys, kinds, vals, pp,
+                                      true, 1, true, 65535);
+                    };
+                } else {
+                    th_tn_issue(&issues, side,
+                                th_s("Expected an object"));
+                };
+                s = s + 1;
+            }
+        } else if th_eq(qualified, th_s("machine.unforward")) {
+            th_tn_req_string(&issues, keys, kinds, vals, th_s("id"));
+        } else if th_eq(qualified, th_s("automation.create")) {
+            th_tn_req_non_empty(&issues, keys, kinds, vals, th_s("name"));
+            if th_tn_kind(keys, kinds, th_s("trigger")) >= 0 {
+                th_tn_trigger(&issues, keys, kinds, vals,
+                              th_s("trigger"));
+            } else {
+                th_tn_issue(&issues, th_s("trigger"),
+                            th_s("Missing key"));
+            };
+            if th_tn_kind(keys, kinds, th_s("action")) >= 0 {
+                th_tn_action(&issues, keys, kinds, vals, th_s("action"));
+            } else {
+                th_tn_issue(&issues, th_s("action"),
+                            th_s("Missing key"));
+            };
+            th_tn_opt_string(&issues, keys, kinds, vals, th_s("expires"));
+            th_tn_opt_string(&issues, keys, kinds, vals, th_s("timeout"));
+        } else if th_eq(qualified, th_s("automation.update")) {
+            let v: Str = th_tn_req_string(&issues, keys, kinds, vals,
+                                          th_s("id"));
+            th_tn_starts_with(&issues, th_s("id"), th_s("aut_"),
+                th_tn_has_value(keys, kinds, th_s("id")), v);
+            th_tn_opt_non_empty(&issues, keys, kinds, vals, th_s("name"));
+            if th_tn_kind(keys, kinds, th_s("trigger")) >= 0 {
+                th_tn_trigger(&issues, keys, kinds, vals,
+                              th_s("trigger"));
+            };
+            if th_tn_kind(keys, kinds, th_s("action")) >= 0 {
+                th_tn_action(&issues, keys, kinds, vals, th_s("action"));
+            };
+            let names: Vec<Str> = Vec::new();
+            th_push_str(&names, th_s("expires"));
+            th_push_str(&names, th_s("timeout"));
+            let i: u64 = 0;
+            while i < 2 {
+                let k: i64 = th_tn_kind(keys, kinds, names[i]);
+                let ok: bool = k < 0 || k == 0
+                    || (k == 3
+                        && th_eq(th_tn_val(keys, vals, names[i]),
+                                 th_s("false")));
+                if ok == false {
+                    th_tn_issue(&issues, names[i],
+                                th_s("Expected string | false"));
+                };
+                i = i + 1;
+            }
+        } else if th_eq(qualified, th_s("automation.pause"))
+            || th_eq(qualified, th_s("automation.resume"))
+            || th_eq(qualified, th_s("automation.delete")) {
+            let v: Str = th_tn_req_string(&issues, keys, kinds, vals,
+                                          th_s("id"));
+            th_tn_starts_with(&issues, th_s("id"), th_s("aut_"),
+                th_tn_has_value(keys, kinds, th_s("id")), v);
+        };
+    };
+    if len(issues) == 0 { return th_s("ok"); };
+    return th_cat(th_s("error:"),
+                  th_tn_join(issues, th_s("\n")));
+}
+fn th_tn_validate(session_id: Str, qualified: Str, keys: Vec<Str>,
+                  kinds: Vec<i64>, vals: Vec<Str>) -> Str {
+    if th_eq(qualified, th_s("opencode.session.rename")) {
+        let r: Str = th_tn_rename_title(keys, kinds, vals);
+        if th_tn_starts(r, th_s("ok:")) { return th_s("ok"); };
+        return r;
+    };
+    if th_eq(qualified, th_s("opencode.artifact_create"))
+        || th_eq(qualified, th_s("opencode.artifact_update")) {
+        let r: Str = th_tn_artifact_source(keys, kinds, vals);
+        if th_tn_starts(r, th_s("ok:")) { return th_s("ok"); };
+        return r;
+    };
+    if th_eq(qualified, th_s("machine.copy"))
+        || th_eq(qualified, th_s("machine.move")) {
+        if th_tn_has_string(keys, kinds, th_s("from"))
+            && th_tn_has_string(keys, kinds, th_s("to")) {
+            return th_tn_transfer_check(
+                th_tn_val(keys, vals, th_s("from")),
+                th_tn_val(keys, vals, th_s("to")));
+        };
+        return th_s("ok");
+    };
+    if th_eq(qualified, th_s("opencode.session.interrupt")) {
+        if th_tn_has_string(keys, kinds, th_s("sessionID"))
+            && th_eq(th_tn_val(keys, vals, th_s("sessionID")),
+                     session_id) {
+            return th_cat(th_s("error:"),
+                          th_tn_interrupt_self_error());
+        };
+        return th_s("ok");
+    };
+    return th_s("ok");
+}
+fn th_tn_unavailable(qualified: Str) -> Str {
+    return th_cat(th_cat(th_s("Unable to run "), qualified),
+        th_s(": no host service is available in this session."));
+}
