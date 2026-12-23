@@ -1467,3 +1467,57 @@ runner executes base + pxcache + fuzzydbg + evmp + loccmd
 (TH_SEGMENT) and concatenates in oracle order. Pty
 --script cfgauth preset added. Mini Kit untouched; AJ2
 not executed; nothing added to 25027.
+
+Config discovery + flag service + drive manifest +
+websocket + ai job outcomes assembly landed (TUI55):
+lib/config_discovery.ml, lib/flag_service.ml,
+lib/drive_manifest.ml, lib/websocket.ml and
+lib/ai_job_outcomes.ml deterministic semantics.
+Config_discovery is names, join, normalize (cwd injected),
+parent, directories_up, dedup, global_files and discover
+(system/global/explicit/direct/project/claude/agents with
+global/project/claude enable switches and candidate
+visibility filtering); exists/is_dir are injected as path
+sets in SLA and real over a /tmp tree in the oracle, while
+resolve is normalize only (realpath symlink
+canonicalization not modeled, the oracle Unix stub raises;
+the /etc/opencode system-directory existence is baked from
+the generation host). Flag_service is resolve (the
+Server_seed resolve_flags mirror: registry/opt-in/
+local-only tables mechanically extracted, OPENCODE_FLAGS
+getenv injected with trim/last-wins/all handling, entries
+experimental JSON with last-experimental and all_flags
+folding, local-only channel gate), the make/refresh/
+current/all/enabled state machine (changed keys only,
+subscriber order, subscribe-then-refresh gap close),
+start_session_search (start latch injected),
+gated_tools (registered/direct with full Code Mode
+hiding), gated_snapshot_changed and the registry rebuild
+counter. Drive_manifest is defaults, valid_name,
+valid_endpoint (loopback ws with canonical explicit
+port), decode (endpoints/viewport PositiveInt/timeline
+absolute path, Json parse error messages mirrored) and
+resolve (OPENCODE_DRIVE/DRIVE_REGISTRY_DIR/
+XDG_STATE_HOME/HOME getenv injected, manifest file
+missing/dir/content injected in SLA and real /tmp in the
+oracle). Websocket is guid, base64_encode, hex_to_bytes,
+accept_key (SHA-1), handshake_response, the opcode codec,
+encode_frame with 7/16/64-bit lengths, text/binary/pong/
+close frames, close_code and the incremental masked-frame
+parser (split header/mask/payload, unmasked and
+too-large protocol errors, pending retained). Ai job
+outcomes is state_of/failure_of/status (unknown raw
+Invalid_output with %S quoting, unknown mapped state),
+result_failure, unfinished_message, field/field_string
+over real JSON text, and the xAI/MiniMax (tables
+mechanically extracted), queued-image and AssemblyAI
+status classifiers with error-code extraction. Validation
+is native only: oracle double-run + dump-sa + build-asm
+(SA_NO_INLINE=1) + as/ld run 0 diff; run-file disabled.
+The whole-harness native run exhausts the static 256 MiB
+heap arena, so the runner executes base + pxcache +
+fuzzydbg + evmp + loccmd + fmtfs + oauthpkg + livecfg +
+provcfg + cfgauth + discws segments (TH_SEGMENT) and
+concatenates in oracle order. Pty --script discws preset
+added. Mini Kit untouched; AJ2 not executed; nothing
+added to 25027.

@@ -33506,3 +33506,2502 @@ let () =
   line "push.open.exact_min_garbage" (ca_push_open "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" "device-1" "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==");
   line "push.open.short_secret" (ca_push_open "AQEBAQEBAQEBAQEBAQEBAQ==" "device-1" "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==");
   line "push.open.empty_sealed" (ca_push_open "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=" "device-1" "");
+;;
+
+(* TUI55 discws segment: real modules with stubs. *)
+module Global_paths55 = struct
+  type t = { home : string; data : string; cache : string;
+    config : string; state : string; tmp : string;
+    bin : string; log : string; repos : string; db : string }
+  let join dir name =
+    if dir = "" then name
+    else if dir.[String.length dir - 1] = '/' then dir ^ name
+    else dir ^ "/" ^ name
+end
+module Unix55 = struct
+  exception Unix_error of int * string * string
+  (* realpath not modeled: resolve falls back to normalize *)
+  let realpath path = raise (Unix_error (2, "realpath", path))
+end
+module Config_discovery55 = struct
+(* Config discovery mirrors opencode
+   packages/core/src/config/discovery.ts (Linux paths). *)
+
+let names = [ "opencode.json"; "opencode.jsonc" ]
+
+type sources = {
+  system : (string * bool) option;
+  global : string option;
+  explicit : string option;
+  direct : string list;
+  project : (string * bool) list;
+  claude : string list;
+  agents : string list;
+}
+
+let join = Global_paths55.join
+
+let is_dir path = try Sys.is_directory path with Sys_error _ -> false
+
+let exists path = Sys.file_exists path
+
+let normalize path =
+  let absolute =
+    if String.length path > 0 && path.[0] = '/' then path
+    else join (Sys.getcwd ()) path
+  in
+  let parts = String.split_on_char '/' absolute in
+  let rec go acc = function
+    | [] -> List.rev acc
+    | "" :: rest | "." :: rest -> go acc rest
+    | ".." :: rest -> (
+        match acc with _ :: tail -> go tail rest | [] -> go [] rest)
+    | part :: rest -> go (part :: acc) rest
+  in
+  "/" ^ String.concat "/" (go [] parts)
+
+let resolve path =
+  try Unix55.realpath path with Unix55.Unix_error _ -> normalize path
+
+let parent dir =
+  let dir = normalize dir in
+  if dir = "/" then "/" else Filename.dirname dir
+
+(* Directories from [start] up to the root, nearest first, matching
+   FSUtil.up with targets ["."]. *)
+let directories_up start =
+  let rec go dir acc =
+    let dir = normalize dir in
+    let acc = dir :: acc in
+    let up = parent dir in
+    if up = dir then List.rev acc else go up acc
+  in
+  go start []
+
+let dedup list =
+  let seen = Hashtbl.create 16 in
+  List.filter
+    (fun item ->
+      if Hashtbl.mem seen item then false
+      else begin
+        Hashtbl.add seen item ();
+        true
+      end)
+    list
+
+let system_directory = "/etc/opencode"
+
+let discover ?(global_enabled = true) ?(project_enabled = true)
+    ?(claude_enabled = true) ?explicit ~(paths : Global_paths55.t) ~start () =
+  let global_directory = paths.config in
+  let global_claude = join paths.home ".claude" in
+  let global_agents = join paths.home ".agents" in
+  let config_directories = [ system_directory; global_directory ] in
+  let global_roots =
+    List.map resolve (config_directories @ [ global_claude; global_agents ])
+  in
+  let global_files =
+    List.concat_map
+      (fun dir -> List.map (fun name -> resolve (join dir name)) names)
+      config_directories
+  in
+  let current = resolve start in
+  let directories =
+    if not project_enabled then []
+    else if
+      List.mem current
+        (List.map resolve config_directories)
+    then [ normalize start ]
+    else directories_up start
+  in
+  (* Candidate order per directory in the original:
+     .claude, .agents, .opencode, then names reversed. *)
+  let candidates =
+    [ ".claude"; ".agents"; ".opencode" ] @ List.rev names
+  in
+  let discovered =
+    List.concat_map
+      (fun dir ->
+        List.map
+          (fun name ->
+            let item = join dir name in
+            (item, resolve item, not (exists item)))
+          candidates)
+      directories
+  in
+  let visible_entries =
+    List.filter
+      (fun (_, resolved, _) ->
+        if global_enabled then
+          (not (List.mem resolved global_roots))
+          && not (List.mem resolved global_files)
+        else
+          not
+            (List.exists
+               (fun root ->
+                 resolved = root
+                 || String.length resolved > String.length root
+                    && String.sub resolved 0 (String.length root + 1)
+                       = root ^ "/")
+               global_roots))
+      discovered
+  in
+  let visible = List.map (fun (item, _, _) -> item) visible_entries in
+  let basename = Filename.basename in
+  {
+    system =
+      (if global_enabled then Some (system_directory, is_dir system_directory)
+       else None);
+    global = (if global_enabled then Some global_directory else None);
+    explicit = Option.map normalize explicit;
+    direct =
+      if not project_enabled then []
+      else
+        visible
+      |> List.filter (fun item ->
+             not (List.mem (basename item) [ ".agents"; ".claude"; ".opencode" ]))
+      |> List.rev;
+    project =
+      if not project_enabled then []
+      else
+        visible_entries
+      |> List.filter (fun (item, _, _) -> basename item = ".opencode")
+      |> List.rev
+      |> List.map (fun (item, _, missing) ->
+             (item, if missing then false else is_dir item));
+    claude =
+      if not claude_enabled then []
+      else
+        dedup
+        ((if global_enabled then [ global_claude ] else [])
+        @ (visible
+           |> List.filter (fun item -> basename item = ".claude")
+           |> List.rev));
+    agents =
+      dedup
+        ((if global_enabled then [ global_agents ] else [])
+        @ (visible
+           |> List.filter (fun item -> basename item = ".agents")
+           |> List.rev));
+  }
+
+let global_files (paths : Global_paths55.t) =
+  List.map (fun name -> join paths.config name) names
+
+end
+module Json55 = struct
+(* JSON / JSONC values, mirroring how opencode parses configuration:
+   core/src/config.ts uses jsonc-parser with allowTrailingComma, so
+   comments and trailing commas are accepted in opencode.json and
+   opencode.jsonc alike. Numbers keep their source text so printing
+   round-trips exactly. *)
+
+type t =
+  | Null
+  | Bool of bool
+  | Number of string
+  | String of string
+  | Array of t list
+  | Object of (string * t) list
+
+type error = { message : string; offset : int; line : int; column : int }
+
+let error_to_string e =
+  Printf.sprintf "%s at line %d column %d" e.message e.line e.column
+
+(* Bun JSON.parse SyntaxError wording (the original runtime):
+   "SyntaxError: JSON Parse error: <detail>". Detail classes
+   verified against Bun 1.4.4 for the common malformations. *)
+let syntax_error_string text (e : error) =
+  let trimmed = String.trim text in
+  let detail =
+    if trimmed = "" then "Unexpected EOF"
+    else if
+      (* unterminated string: odd unescaped quotes *)
+      let quotes = ref 0 in
+      String.iteri
+        (fun i c ->
+          if c = '"' && (i = 0 || text.[i - 1] <> '\\') then incr quotes)
+        text;
+      !quotes mod 2 = 1
+    then "Unterminated string"
+    else if e.offset >= String.length text then "Unexpected EOF"
+    else
+      let c = text.[e.offset] in
+      match c with
+      | '}' | ']' | ':' | ',' ->
+          if
+            c = '}' && e.offset > 0
+            && (let j = ref (e.offset - 1) in
+                while !j >= 0 && (text.[!j] = ' ' || text.[!j] = '\n'
+                                  || text.[!j] = '\t' || text.[!j] = '\r')
+                do decr j done;
+                !j >= 0 && text.[!j] = ',')
+          then "Property name must be a string literal"
+          else Printf.sprintf "Unexpected token '%c'" c
+      | _ ->
+          if
+            trimmed.[0] = '{'
+            && not (String.contains trimmed ':')
+          then "Expected '}'"
+          else if
+            (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+          then
+            let j = ref e.offset in
+            while
+              !j < String.length text
+              && ((text.[!j] >= 'a' && text.[!j] <= 'z')
+                  || (text.[!j] >= 'A' && text.[!j] <= 'Z'))
+            do incr j done;
+            Printf.sprintf "Unexpected identifier %S"
+              (String.sub text e.offset (!j - e.offset))
+          else Printf.sprintf "Unexpected token '%c'" c
+  in
+  "SyntaxError: JSON Parse error: " ^ detail
+
+let find key = function
+  | Object fields ->
+      List.find_map
+        (fun (k, v) -> if String.equal k key then Some v else None)
+        fields
+  | _ -> None
+
+let as_string = function String s -> Some s | _ -> None
+let as_bool = function Bool b -> Some b | _ -> None
+let as_array = function Array items -> Some items | _ -> None
+let as_object = function Object fields -> Some fields | _ -> None
+
+let as_float = function
+  | Number raw -> float_of_string_opt raw
+  | _ -> None
+
+let as_int value =
+  match as_float value with
+  | Some f when Float.is_integer f && abs_float f < 9.007199254740992e15 ->
+      Some (int_of_float f)
+  | _ -> None
+
+let rec equal a b =
+  match (a, b) with
+  | Null, Null -> true
+  | Bool x, Bool y -> x = y
+  | Number x, Number y -> (
+      match (float_of_string_opt x, float_of_string_opt y) with
+      | Some fx, Some fy -> fx = fy
+      | _ -> x = y)
+  | String x, String y -> x = y
+  | Array xs, Array ys ->
+      List.length xs = List.length ys && List.for_all2 equal xs ys
+  | Object xs, Object ys ->
+      List.length xs = List.length ys
+      && List.for_all
+           (fun (key, value) ->
+             match find key (Object ys) with
+             | Some other -> equal value other
+             | None -> false)
+           xs
+  | _ -> false
+
+(* --- printing --- *)
+
+let escape_into buf s =
+  Buffer.add_char buf '"';
+  String.iter
+    (fun c ->
+      match c with
+      | '"' -> Buffer.add_string buf "\\\""
+      | '\\' -> Buffer.add_string buf "\\\\"
+      | '\n' -> Buffer.add_string buf "\\n"
+      | '\r' -> Buffer.add_string buf "\\r"
+      | '\t' -> Buffer.add_string buf "\\t"
+      | '\b' -> Buffer.add_string buf "\\b"
+      | '\012' -> Buffer.add_string buf "\\f"
+      | c when Char.code c < 0x20 ->
+          Buffer.add_string buf (Printf.sprintf "\\u%04x" (Char.code c))
+      | c -> Buffer.add_char buf c)
+    s;
+  Buffer.add_char buf '"'
+
+let to_string value =
+  let buf = Buffer.create 256 in
+  let rec go = function
+    | Null -> Buffer.add_string buf "null"
+    | Bool true -> Buffer.add_string buf "true"
+    | Bool false -> Buffer.add_string buf "false"
+    | Number raw -> Buffer.add_string buf raw
+    | String s -> escape_into buf s
+    | Array items ->
+        Buffer.add_char buf '[';
+        List.iteri
+          (fun i item ->
+            if i > 0 then Buffer.add_char buf ',';
+            go item)
+          items;
+        Buffer.add_char buf ']'
+    | Object fields ->
+        Buffer.add_char buf '{';
+        List.iteri
+          (fun i (key, item) ->
+            if i > 0 then Buffer.add_char buf ',';
+            escape_into buf key;
+            Buffer.add_char buf ':';
+            go item)
+          fields;
+        Buffer.add_char buf '}'
+  in
+  go value;
+  Buffer.contents buf
+
+let to_string_pretty value =
+  let buf = Buffer.create 256 in
+  let rec go indent = function
+    | Array [] -> Buffer.add_string buf "[]"
+    | Object [] -> Buffer.add_string buf "{}"
+    | Array items ->
+        Buffer.add_string buf "[\n";
+        List.iteri
+          (fun i item ->
+            Buffer.add_string buf (String.make (indent + 2) ' ');
+            go (indent + 2) item;
+            if i < List.length items - 1 then Buffer.add_char buf ',';
+            Buffer.add_char buf '\n')
+          items;
+        Buffer.add_string buf (String.make indent ' ');
+        Buffer.add_char buf ']'
+    | Object fields ->
+        Buffer.add_string buf "{\n";
+        List.iteri
+          (fun i (key, item) ->
+            Buffer.add_string buf (String.make (indent + 2) ' ');
+            escape_into buf key;
+            Buffer.add_string buf ": ";
+            go (indent + 2) item;
+            if i < List.length fields - 1 then Buffer.add_char buf ',';
+            Buffer.add_char buf '\n')
+          fields;
+        Buffer.add_string buf (String.make indent ' ');
+        Buffer.add_char buf '}'
+    | scalar -> Buffer.add_string buf (to_string scalar)
+  in
+  go 0 value;
+  Buffer.contents buf
+
+(* --- parsing (JSONC: comments and trailing commas allowed) --- *)
+
+exception Parse_error of error
+
+let parse input =
+  let len = String.length input in
+  let pos = ref 0 in
+  let fail_at offset message =
+    let line = ref 1 and line_start = ref 0 in
+    for i = 0 to min offset len - 1 do
+      if input.[i] = '\n' then begin
+        incr line;
+        line_start := i + 1
+      end
+    done;
+    raise
+      (Parse_error
+         { message; offset; line = !line; column = offset - !line_start + 1 })
+  in
+  let fail message = fail_at !pos message in
+  (* Allocation-free peek: [Some c] per character allocated a
+     block on every step of the catalog decode. *)
+  let at_end () = !pos >= len in
+  let peek_is c = !pos < len && input.[!pos] = c in
+  let rec skip_space_and_comments () =
+    (* A leading UTF-8 BOM is accepted by jsonc-parser/Bun. *)
+    if
+      !pos = 0 && len >= 3 && input.[0] = '\xef' && input.[1] = '\xbb'
+      && input.[2] = '\xbf'
+    then begin
+      pos := 3;
+      skip_space_and_comments ()
+    end
+    else if peek_is ' ' || peek_is '\t' || peek_is '\n' || peek_is '\r'
+    then begin
+      incr pos;
+      skip_space_and_comments ()
+    end
+    else if peek_is '/' && !pos + 1 < len && input.[!pos + 1] = '/' then begin
+      while !pos < len && input.[!pos] <> '\n' do
+        incr pos
+      done;
+      skip_space_and_comments ()
+    end
+    else if peek_is '/' && !pos + 1 < len && input.[!pos + 1] = '*' then begin
+      let start = !pos in
+      pos := !pos + 2;
+      let rec scan () =
+        if !pos + 1 >= len then fail_at start "Unterminated comment"
+        else if input.[!pos] = '*' && input.[!pos + 1] = '/' then
+          pos := !pos + 2
+        else begin
+          incr pos;
+          scan ()
+        end
+      in
+      scan ();
+      skip_space_and_comments ()
+    end
+  in
+  let expect_char c =
+    if peek_is c then incr pos
+    else fail (Printf.sprintf "Expected '%c'" c)
+  in
+  let utf8_encode buf code =
+    if code < 0x80 then Buffer.add_char buf (Char.chr code)
+    else if code < 0x800 then begin
+      Buffer.add_char buf (Char.chr (0xC0 lor (code lsr 6)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else if code < 0x10000 then begin
+      Buffer.add_char buf (Char.chr (0xE0 lor (code lsr 12)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+    else begin
+      Buffer.add_char buf (Char.chr (0xF0 lor (code lsr 18)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 12) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor ((code lsr 6) land 0x3F)));
+      Buffer.add_char buf (Char.chr (0x80 lor (code land 0x3F)))
+    end
+  in
+  let parse_hex4 () =
+    if !pos + 4 > len then fail "Invalid unicode escape";
+    let value = ref 0 in
+    for i = 0 to 3 do
+      let c = input.[!pos + i] in
+      let digit =
+        match c with
+        | '0' .. '9' -> Char.code c - Char.code '0'
+        | 'a' .. 'f' -> Char.code c - Char.code 'a' + 10
+        | 'A' .. 'F' -> Char.code c - Char.code 'A' + 10
+        | _ -> fail "Invalid unicode escape"
+      in
+      value := (!value * 16) + digit
+    done;
+    pos := !pos + 4;
+    !value
+  in
+  let parse_string () =
+    expect_char '"';
+    let buf = Buffer.create 64 in
+    let rec loop () =
+      (* Copy the plain run in one substring instead of a
+         peek/alloc/add_char per character. *)
+      let start = !pos in
+      while
+        !pos < len
+        &&
+        let c = input.[!pos] in
+        c <> '"' && c <> '\\' && Char.code c >= 0x20
+      do
+        incr pos
+      done;
+      if !pos > start then
+        Buffer.add_substring buf input start (!pos - start);
+      if at_end () then fail "Unterminated string"
+      else
+        match input.[!pos] with
+        | '"' ->
+            incr pos;
+            Buffer.contents buf
+        | '\\' -> (
+            incr pos;
+            if at_end () then fail "Unterminated string"
+            else
+              let esc = input.[!pos] in
+              incr pos;
+              (match esc with
+               | '"' -> Buffer.add_char buf '"'
+               | '\\' -> Buffer.add_char buf '\\'
+               | '/' -> Buffer.add_char buf '/'
+               | 'b' -> Buffer.add_char buf '\b'
+               | 'f' -> Buffer.add_char buf '\012'
+               | 'n' -> Buffer.add_char buf '\n'
+               | 'r' -> Buffer.add_char buf '\r'
+               | 't' -> Buffer.add_char buf '\t'
+               | 'u' ->
+                   let code = parse_hex4 () in
+                   if code >= 0xD800 && code <= 0xDBFF then begin
+                     if
+                       !pos + 1 < len
+                       && input.[!pos] = '\\'
+                       && input.[!pos + 1] = 'u'
+                     then begin
+                       pos := !pos + 2;
+                       let low = parse_hex4 () in
+                       if low >= 0xDC00 && low <= 0xDFFF then
+                         utf8_encode buf
+                           (0x10000 + ((code - 0xD800) lsl 10) + (low - 0xDC00))
+                       else utf8_encode buf 0xFFFD
+                     end
+                     else utf8_encode buf 0xFFFD
+                   end
+                   else if code >= 0xDC00 && code <= 0xDFFF then
+                     utf8_encode buf 0xFFFD
+                   else utf8_encode buf code
+               | _ -> fail "Invalid escape sequence");
+              loop ())
+        | _ -> fail "Control character in string"
+    in
+    loop ()
+  in
+  let parse_number () =
+    let start = !pos in
+    let digit_at i = i < len && input.[i] >= '0' && input.[i] <= '9' in
+    if peek_is '-' then incr pos;
+    (if at_end () then fail_at start "Invalid number"
+     else
+       match input.[!pos] with
+       | '0' -> incr pos
+       | '1' .. '9' ->
+         while digit_at !pos do
+           incr pos
+         done
+     | _ -> fail_at start "Invalid number");
+    if peek_is '.' then begin
+      incr pos;
+      if not (digit_at !pos) then fail "Invalid number";
+      while digit_at !pos do
+        incr pos
+      done
+    end;
+    (match if at_end () then '\000' else input.[!pos] with
+     | 'e' | 'E' ->
+         incr pos;
+         (if peek_is '+' || peek_is '-' then incr pos);
+         if not (digit_at !pos) then fail "Invalid number";
+         while digit_at !pos do
+           incr pos
+         done
+     | _ -> ());
+    Number (String.sub input start (!pos - start))
+  in
+  let parse_literal word value =
+    let start = !pos in
+    if !pos + String.length word <= len
+       && String.sub input !pos (String.length word) = word
+    then begin
+      pos := !pos + String.length word;
+      value
+    end
+    else fail_at start ("Expected " ^ word)
+  in
+  (* JS object semantics: a duplicate key keeps its first
+     position and takes the last value. *)
+  let dedup_fields fields =
+    let count = List.length fields in
+    if count < 2 then fields
+    else if count <= 32 then begin
+      let rec has_dup = function
+        | [] -> false
+        | (key, _) :: rest ->
+            List.exists (fun (k, _) -> String.equal k key) rest || has_dup rest
+      in
+      if not (has_dup fields) then fields
+      else
+        List.fold_left
+          (fun acc (key, value) ->
+            if List.exists (fun (k, _) -> String.equal k key) acc then
+              List.map
+                (fun (k, v) -> if String.equal k key then (k, value) else (k, v))
+                acc
+            else acc @ [ (key, value) ])
+          [] fields
+    end
+    else begin
+      let seen = Hashtbl.create 64 in
+      let order = ref [] in
+      List.iter
+        (fun (key, value) ->
+          if not (Hashtbl.mem seen key) then order := key :: !order;
+          Hashtbl.replace seen key value)
+        fields;
+      List.rev_map (fun key -> (key, Hashtbl.find seen key)) !order
+    end
+  in
+  (* Cooperative yield on large inputs: the catalog decode runs
+     on a background thread, but OCaml systhreads share one
+     runtime lock, so an 800ms multi-MB parse starves the TUI
+     draw/input thread for its whole duration (draw measured at
+     100-200ms/frame during startup catalog decode). Yielding
+     every few thousand values lets frames interleave; small
+     inputs never yield. *)
+  let values = ref 0 in
+  (* Depth cap (audit V3): unbounded nesting overflowed the
+     stack (segfault) on hostile config/provider JSON. *)
+  let max_depth = 512 in
+  let rec parse_value depth =
+    if depth > max_depth then fail "Maximum JSON nesting depth exceeded";
+    if len > 262_144 then begin
+      incr values;
+      if !values land 0xFFF = 0 then Thread.yield ()
+    end;
+    skip_space_and_comments ();
+    if at_end () then fail "Unexpected end of input"
+    else
+      match input.[!pos] with
+      | '{' -> parse_object depth
+      | '[' -> parse_array depth
+      | '"' -> String (parse_string ())
+      | 't' -> parse_literal "true" (Bool true)
+      | 'f' -> parse_literal "false" (Bool false)
+      | 'n' -> parse_literal "null" Null
+      | '-' | '0' .. '9' -> parse_number ()
+      | c -> fail (Printf.sprintf "Unexpected character '%c'" c)
+  and parse_array depth =
+    expect_char '[';
+    skip_space_and_comments ();
+    if peek_is ']' then begin
+      incr pos;
+      Array []
+    end
+    else
+      let rec items acc =
+        let value = parse_value (depth + 1) in
+        skip_space_and_comments ();
+        if at_end () then fail "Expected ',' or ']'"
+        else
+          match input.[!pos] with
+          | ',' ->
+              incr pos;
+              skip_space_and_comments ();
+              if peek_is ']' then begin
+                incr pos;
+                Array (List.rev (value :: acc))
+              end
+              else items (value :: acc)
+          | ']' ->
+              incr pos;
+              Array (List.rev (value :: acc))
+          | _ -> fail "Expected ',' or ']'"
+      in
+      items []
+  and parse_object depth =
+    expect_char '{';
+    skip_space_and_comments ();
+    if peek_is '}' then begin
+      incr pos;
+      Object []
+    end
+    else
+      let rec fields acc =
+        skip_space_and_comments ();
+        let key =
+          if peek_is '"' then parse_string ()
+          else fail "Expected string key"
+        in
+        skip_space_and_comments ();
+        expect_char ':';
+        let value = parse_value (depth + 1) in
+        skip_space_and_comments ();
+        if at_end () then fail "Expected ',' or '}'"
+        else
+          match input.[!pos] with
+          | ',' ->
+              incr pos;
+              skip_space_and_comments ();
+              if peek_is '}' then begin
+                incr pos;
+                Object (dedup_fields (List.rev ((key, value) :: acc)))
+              end
+              else fields ((key, value) :: acc)
+          | '}' ->
+              incr pos;
+              Object (dedup_fields (List.rev ((key, value) :: acc)))
+          | _ -> fail "Expected ',' or '}'"
+      in
+      fields []
+  in
+  try
+    let value = parse_value 0 in
+    skip_space_and_comments ();
+    if !pos <> len then fail "Unexpected trailing content";
+    Ok value
+  with Parse_error error -> Error error
+
+let parse_exn input =
+  match parse input with
+  | Ok value -> value
+  | Error error -> failwith (error_to_string error)
+
+end
+module Config55 = struct
+  type t = { extra : (string * Json55.t) list }
+end
+module Config_load55 = struct
+  type entry =
+    | Document of { path : string option; info : Config55.t }
+    | Integration of { integration_id : string;
+        organization : string option; info : Config55.t }
+    | Wellknown of { integration_id : string;
+        info : Config55.t }
+    | Directory of string
+end
+module Server_seed55 = struct
+let flag_registry =
+  [
+    "todo"; "media_blob"; "session_asset"; "artifacts"; "console_watches";
+    "model_promotions"; "model_speeds"; "full_codemode"; "codemode_wait";
+    "subagent_join"; "codemode_repl"; "codemode_shell_timeout";
+    "codemode_agents"; "machines"; "home_memory"; "project_overlay";
+    "opencode_api"; "idle_compaction"; "compaction_jobs"; "sqlite_fts";
+    "portkey"; "bifrost"; "gateway_discovery"; "identity_status";
+    "browser_stream_tunnel"; "rich_media"; "mcp_apps"; "no_project";
+    "sidebar_multi_select"; "env_secrets";
+  ]
+
+(* v2.5.1 binary reports three UI flags; sidebar_multi_select /
+   no_project joined the registry after that build. *)
+let flag_ui = [ "full_codemode"; "mcp_apps"; "env_secrets" ]
+
+let flag_opt_in_only =
+  [ "todo"; "codemode_wait"; "env_secrets"; "model_speeds";
+    "idle_compaction" ]
+
+let flag_local_only = [ "opencode_api" ]
+
+type flag_state = { enabled : bool; source : string }
+
+let resolve_flags ?(getenv = Sys.getenv_opt) ~channel entries =
+  let overrides = Option.value (getenv "OPENCODE_FLAGS") ~default:"" in
+  let env =
+    (* A Map in the original: a repeated key's last entry wins. *)
+    String.split_on_char ',' overrides
+    |> List.map (fun item ->
+           let is_space c =
+             c = ' ' || c = '\t' || c = '\n' || c = '\r' || c = '\x0b'
+             || c = '\x0c'
+           in
+           let len = String.length item in
+           let start = ref 0 and stop = ref len in
+           while !start < len && is_space item.[!start] do
+             incr start
+           done;
+           while !stop > !start && is_space item.[!stop - 1] do
+             decr stop
+           done;
+           String.sub item !start (!stop - !start))
+    |> List.filter (fun item -> item <> "")
+    |> List.map (fun item ->
+           if item.[0] = '-' then
+             (String.sub item 1 (String.length item - 1), false)
+           else (item, true))
+    |> List.rev
+  in
+  let all = List.assoc_opt "all" env = Some true in
+  let experimental_of entry =
+    match entry with
+    | Config_load55.Document { info; _ } ->
+        List.assoc_opt "experimental" info.Config55.extra
+    | Config_load55.Integration { info; _ } ->
+        List.assoc_opt "experimental" info.Config55.extra
+    | Config_load55.Wellknown { info; _ } ->
+        List.assoc_opt "experimental" info.Config55.extra
+    | Config_load55.Directory _ -> None
+  in
+  let last_experimental =
+    List.fold_left
+      (fun acc entry ->
+        match experimental_of entry with
+        | Some _ as value -> value
+        | None -> acc)
+      None entries
+  in
+  let all_flags =
+    List.fold_left
+      (fun acc entry ->
+        match experimental_of entry with
+        | Some experimental -> (
+            match Json55.find "all_flags" experimental with
+            | Some (Json55.Bool flag) -> flag
+            | _ -> acc)
+        | None -> acc)
+      false entries
+  in
+  let on_by_default = channel = "local" || channel = "dev" in
+  List.map
+    (fun key ->
+      let state =
+        if List.mem key flag_local_only && not on_by_default then
+          { enabled = false; source = "default" }
+        else
+          let opt_in_only = List.mem key flag_opt_in_only in
+          let override =
+            match List.assoc_opt key env with
+            | Some _ as value -> value
+            | None -> if all && not opt_in_only then Some true else None
+          in
+          let configured =
+            let from_experimental =
+              match last_experimental with
+              | Some experimental -> (
+                  match Json55.find key experimental with
+                  | Some (Json55.Bool flag) -> Some flag
+                  | _ -> None)
+              | None -> None
+            in
+            match from_experimental with
+            | Some _ as value -> value
+            | None ->
+                if all_flags && not opt_in_only then Some true else None
+          in
+          match override with
+          | Some enabled -> { enabled; source = "env" }
+          | None -> (
+              match configured with
+              | Some enabled -> { enabled; source = "config" }
+              | None ->
+                  { enabled = (not opt_in_only) && on_by_default;
+                    source = "default" })
+      in
+      (key, state))
+    flag_registry
+
+
+end
+module Flag_service55 = struct
+(* flag.ts (Flag service) + config/plugin/session-search.ts.
+   Resolution itself is flag/resolve.ts, already ported as
+   Server_seed55.resolve_flags; this is the live service around it:
+   current state, a changes feed carrying only the keys whose
+   enabled value flipped, and [enabled] resolving fresh entries.
+   The original subscribes to config.updated on a forked fiber and
+   refreshes once more to close the gap between the initial read
+   and subscribing; callbacks here are registered synchronously in
+   the same order. *)
+
+type t = {
+  entries : unit -> Config_load55.entry list;
+  channel : string;
+  getenv : string -> string option;
+  mutable current : (string * Server_seed55.flag_state) list;
+  mutable subscribers : (string list -> unit) list;
+}
+
+let resolve t =
+  Server_seed55.resolve_flags ~getenv:t.getenv ~channel:t.channel (t.entries ())
+
+let refresh t =
+  let next = resolve t in
+  let changed =
+    List.filter_map
+      (fun (key, state) ->
+        match List.assoc_opt key t.current with
+        | Some previous
+          when previous.Server_seed55.enabled <> state.Server_seed55.enabled ->
+            Some key
+        | _ -> None)
+      next
+  in
+  t.current <- next;
+  if changed <> [] then
+    List.iter (fun subscriber -> subscriber changed) t.subscribers
+
+let make ~entries ~channel ?(getenv = Sys.getenv_opt) ~subscribe_updated () =
+  let t =
+    {
+      entries;
+      channel;
+      getenv;
+      current = [];
+      subscribers = [];
+    }
+  in
+  t.current <- resolve t;
+  subscribe_updated (fun () -> refresh t);
+  (* Close the gap between the initial read and subscribing. *)
+  refresh t;
+  t
+
+let current t = t.current
+
+let all t = resolve t
+
+let enabled t key =
+  match List.assoc_opt key (resolve t) with
+  | Some state -> state.Server_seed55.enabled
+  | None -> false
+
+let on_changes t subscriber = t.subscribers <- t.subscribers @ [ subscriber ]
+
+(* --- config/plugin/session-search.ts --- *)
+
+let session_search_id = "opencode.config.session-search"
+
+(* Starts the session search build once this location has the
+   sqlite_fts flag on. [start] is SessionSearchBuild.start, whose
+   latch makes later calls do nothing; the changes feed only
+   carries sqlite_fts when its enabled value actually flips, so a
+   repeated config.updated does not restart it. *)
+let start_session_search ~flags ~start =
+  let apply () = if enabled flags "sqlite_fts" then start () in
+  on_changes flags (fun keys ->
+      if List.mem "sqlite_fts" keys then apply ());
+  apply ()
+
+(* --- plugin/internal.ts flag-gated built-in tools ---
+   Dev/local channels turn flagged tools on with no config, todo
+   stays opt-in only. Direct (model-visible) tools hide shell
+   under full Code Mode and websearch likewise; cancel stays
+   top-level. A config edit rebuilds the gated set once per
+   changed flag snapshot; unrelated edits rebuild nothing. *)
+
+type gated_tools = {
+  registered : string list;
+  direct : string list;
+}
+
+let gated_tools_of_flags flags =
+  let enabled key =
+    match List.assoc_opt key flags with
+    | Some state -> state.Server_seed55.enabled
+    | None -> false
+  in
+  let full_codemode = enabled "full_codemode" in
+  let registered =
+    [ "shell"; "opencode_session_interrupt" ]
+    @ (if enabled "artifacts" then [ "opencode_artifact_create" ] else [])
+    @ (if enabled "todo" then [ "todowrite" ] else [])
+    @ (if full_codemode then [ "cancel" ] else [])
+    @ [ "websearch"; "generate_image"; "generate_video"; "automation" ]
+  in
+  let direct =
+    List.filter
+      (fun name ->
+        name <> "opencode_session_interrupt"
+        && name <> "generate_image" && name <> "generate_video"
+        && name <> "automation"
+        && not (full_codemode && (name = "shell" || name = "websearch")))
+      registered
+  in
+  { registered; direct }
+
+(* One rebuild per changed snapshot: returns the new snapshot and
+   whether the gated tools must rebuild. *)
+let gated_snapshot_changed previous next =
+  let keys =
+    [
+      "todo";
+      "artifacts";
+      "full_codemode";
+      "codemode_wait";
+      "env_secrets";
+      "sqlite_fts";
+      "machines";
+      "home_memory";
+      "project_overlay";
+      "opencode_api";
+    ]
+  in
+  List.exists
+    (fun key ->
+      let value flags =
+        match List.assoc_opt key flags with
+        | Some state -> state.Server_seed55.enabled
+        | None -> false
+      in
+      value previous <> value next)
+    keys
+
+(* Tool registry over the gated snapshot (plugin/internal.ts):
+   the gated set rebuilds once per changed flag snapshot;
+   unrelated config edits keep the registered set and do not
+   count as a rebuild. *)
+type registry = {
+  mutable snapshot : (string * Server_seed55.flag_state) list;
+  mutable gated : gated_tools;
+  mutable rebuilds : int;
+}
+
+let make_registry flags =
+  { snapshot = flags; gated = gated_tools_of_flags flags; rebuilds = 1 }
+
+let refresh_registry registry flags =
+  if gated_snapshot_changed registry.snapshot flags then begin
+    registry.snapshot <- flags;
+    registry.gated <- gated_tools_of_flags flags;
+    registry.rebuilds <- registry.rebuilds + 1;
+    true
+  end
+  else begin
+    registry.snapshot <- flags;
+    false
+  end
+
+let registry_gated registry = registry.gated
+let registry_rebuilds registry = registry.rebuilds
+
+end
+module Drive_manifest55 = struct
+(* simulation/src/manifest.ts DriveManifest.resolve: OPENCODE_DRIVE
+   names an instance; "1" yields the default endpoints, otherwise
+   the manifest JSON is read from
+   $DRIVE_REGISTRY_DIR/<name>.json (default
+   $XDG_STATE_HOME/opencode-drive/instances, XDG default
+   ~/.local/state) and schema-validated: loopback ws endpoints with
+   explicit ports, optional viewport PositiveInt cols/rows,
+   optional recording.timeline absolute path. *)
+
+type t = {
+  ui : string;
+  backend : string;
+  viewport : (int * int) option;
+  timeline : string option;
+}
+
+type error = { reason : string; path : string option; message : string }
+
+let defaults =
+  {
+    ui = "ws://127.0.0.1:40900";
+    backend = "ws://127.0.0.1:40950";
+    viewport = None;
+    timeline = None;
+  }
+
+let valid_name name =
+  let n = String.length name in
+  n >= 1 && n <= 64
+  && (let c = name.[0] in
+      (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
+  &&
+  let rec go i =
+    i >= n
+    ||
+    let c = name.[i] in
+    ((c >= 'a' && c <= 'z')
+    || (c >= 'A' && c <= 'Z')
+    || (c >= '0' && c <= '9')
+    || c = '.' || c = '_' || c = '-')
+    && go (i + 1)
+  in
+  go 1
+
+let valid_endpoint value =
+  let prefix = "ws://127.0.0.1:" in
+  let plen = String.length prefix in
+  String.length value > plen
+  && String.sub value 0 plen = prefix
+  &&
+  let rest = String.sub value plen (String.length value - plen) in
+  (* explicit port, optionally followed by a path *)
+  let port_text =
+    match String.index_opt rest '/' with
+    | Some i -> String.sub rest 0 i
+    | None -> rest
+  in
+  port_text <> ""
+  && (try
+        let port = int_of_string port_text in
+        port >= 0 && string_of_int port = port_text
+      with _ -> false)
+
+let decode contents =
+  match Json55.parse contents with
+  | Error e -> Error e.Json55.message
+  | Ok json -> (
+      let endpoints = Json55.find "endpoints" json in
+      let string_field obj name =
+        match obj with
+        | Some obj -> (
+            match Json55.find name obj with
+            | Some (Json55.String value) -> Some value
+            | _ -> None)
+        | None -> None
+      in
+      match (string_field endpoints "ui", string_field endpoints "backend") with
+      | Some ui, Some backend
+        when valid_endpoint ui && valid_endpoint backend -> (
+          let viewport =
+            match Json55.find "viewport" json with
+            | None -> Ok None
+            | Some obj -> (
+                let pos name =
+                  match Json55.find name obj with
+                  | Some (Json55.Number text) -> (
+                      match int_of_string_opt text with
+                      | Some value when value > 0 -> Some value
+                      | _ -> None)
+                  | _ -> None
+                in
+                match (pos "cols", pos "rows") with
+                | Some cols, Some rows -> Ok (Some (cols, rows))
+                | _ -> Error "viewport cols/rows must be positive integers")
+          in
+          let timeline =
+            match Json55.find "recording" json with
+            | None -> Ok None
+            | Some obj -> (
+                match Json55.find "timeline" obj with
+                | Some (Json55.String path)
+                  when String.length path > 0 && path.[0] = '/' ->
+                    Ok (Some path)
+                | _ -> Error "recording.timeline must be an absolute path")
+          in
+          match (viewport, timeline) with
+          | Ok viewport, Ok timeline -> Ok { ui; backend; viewport; timeline }
+          | Error message, _ | _, Error message -> Error message)
+      | _ ->
+          Error
+            "endpoints.ui/backend must be loopback WebSocket endpoints with \
+             an explicit port")
+
+let resolve ?getenv () =
+  let getenv = Option.value getenv ~default:Sys.getenv_opt in
+  match getenv "OPENCODE_DRIVE" with
+  | None ->
+      Error
+        {
+          reason = "config";
+          path = None;
+          message = "Invalid Drive configuration: OPENCODE_DRIVE is not set";
+        }
+  | Some name when not (valid_name name) ->
+      Error
+        {
+          reason = "config";
+          path = None;
+          message =
+            "Invalid Drive configuration: OPENCODE_DRIVE must be a valid \
+             Drive instance name";
+        }
+  | Some "1" -> Ok defaults
+  | Some name ->
+      let state =
+        Option.value (getenv "XDG_STATE_HOME")
+          ~default:
+            (Filename.concat
+               (Option.value (getenv "HOME") ~default:"")
+               ".local/state")
+      in
+      let directory =
+        Option.value (getenv "DRIVE_REGISTRY_DIR")
+          ~default:(Filename.concat state "opencode-drive/instances")
+      in
+      let file = Filename.concat directory (name ^ ".json") in
+      let read =
+        try
+          let ic = open_in_bin file in
+          let contents = really_input_string ic (in_channel_length ic) in
+          close_in ic;
+          Ok contents
+        with Sys_error _ ->
+          if Sys.file_exists file then
+            Error
+              {
+                reason = "read";
+                path = Some file;
+                message = "Failed to read Drive manifest: " ^ file;
+              }
+          else
+            Error
+              {
+                reason = "not-found";
+                path = Some file;
+                message = "Drive manifest not found: " ^ file;
+              }
+      in
+      Result.bind read (fun contents ->
+          match decode contents with
+          | Ok manifest -> Ok manifest
+          | Error message ->
+              Error
+                {
+                  reason = "decode";
+                  path = Some file;
+                  message =
+                    "Invalid Drive manifest: " ^ file ^ ": " ^ message;
+                })
+
+end
+module Project_id55 = struct
+let sha1_hex text =
+  let module I = Int32 in
+  let ( +: ) = I.add in
+  let ( ^: ) = I.logxor in
+  let ( &: ) = I.logand in
+  let ( |: ) = I.logor in
+  let ( ~: ) = I.lognot in
+  let rol x n = I.logor (I.shift_left x n) (I.shift_right_logical x (32 - n)) in
+  let len = String.length text in
+  let bitlen = Int64.mul (Int64.of_int len) 8L in
+  let pad_len = (56 - ((len + 1) mod 64) + 64) mod 64 in
+  let total = len + 1 + pad_len + 8 in
+  let msg = Bytes.make total '\x00' in
+  Bytes.blit_string text 0 msg 0 len;
+  Bytes.set msg len '\x80';
+  for i = 0 to 7 do
+    Bytes.set msg (total - 1 - i)
+      (Char.chr
+         (Int64.to_int (Int64.logand (Int64.shift_right_logical bitlen (8 * i)) 0xffL)))
+  done;
+  let h =
+    [|
+      0x67452301l; 0xefcdab89l; 0x98badcfel; 0x10325476l; 0xc3d2e1f0l;
+    |]
+  in
+  let w = Array.make 80 0l in
+  for block = 0 to total / 64 - 1 do
+    for i = 0 to 15 do
+      let o = block * 64 + i * 4 in
+      w.(i) <-
+        I.logor
+          (I.shift_left (I.of_int (Char.code (Bytes.get msg o))) 24)
+          (I.logor
+             (I.shift_left (I.of_int (Char.code (Bytes.get msg (o + 1)))) 16)
+             (I.logor
+                (I.shift_left (I.of_int (Char.code (Bytes.get msg (o + 2)))) 8)
+                (I.of_int (Char.code (Bytes.get msg (o + 3))))))
+    done;
+    for i = 16 to 79 do
+      w.(i) <- rol (w.(i - 3) ^: w.(i - 8) ^: w.(i - 14) ^: w.(i - 16)) 1
+    done;
+    let a = ref h.(0) and b = ref h.(1) and c = ref h.(2) in
+    let d = ref h.(3) and e = ref h.(4) in
+    for i = 0 to 79 do
+      let f, k =
+        if i < 20 then
+          ((!b &: !c) |: (~: !b &: !d), 0x5a827999l)
+        else if i < 40 then (!b ^: !c ^: !d, 0x6ed9eba1l)
+        else if i < 60 then
+          ((!b &: !c) |: (!b &: !d) |: (!c &: !d), 0x8f1bbcdcl)
+        else (!b ^: !c ^: !d, 0xca62c1d6l)
+      in
+      let tmp = rol !a 5 +: f +: !e +: k +: w.(i) in
+      e := !d;
+      d := !c;
+      c := rol !b 30;
+      b := !a;
+      a := tmp
+    done;
+    h.(0) <- h.(0) +: !a;
+    h.(1) <- h.(1) +: !b;
+    h.(2) <- h.(2) +: !c;
+    h.(3) <- h.(3) +: !d;
+    h.(4) <- h.(4) +: !e
+  done;
+  let buf = Buffer.create 40 in
+  Array.iter (fun x -> Buffer.add_string buf (Printf.sprintf "%08lx" x)) h;
+  Buffer.contents buf
+
+
+end
+module Websocket55 = struct
+(* WebSocket transport (RFC 6455) for the PTY connect routes.
+   The original serves these through Effect's Socket upgrade
+   (packages/server/src/handlers/pty.ts, persistent-pty.ts,
+   pty-socket.ts): outbound frames are raw terminal chunks (binary)
+   or JSON control text, inbound frames are terminal input, and
+   either side closing ends the connection with every exit detaching.
+   This module is only the wire codec: handshake accept key, frame
+   encoding, and an incremental frame parser. *)
+
+let guid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+let base64_encode s =
+  let alphabet =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+  in
+  let buf = Buffer.create ((String.length s + 2) / 3 * 4) in
+  let rec go i =
+    if i < String.length s then begin
+      let a = Char.code s.[i] in
+      let b = if i + 1 < String.length s then Char.code s.[i + 1] else 0 in
+      let c = if i + 2 < String.length s then Char.code s.[i + 2] else 0 in
+      Buffer.add_char buf alphabet.[a lsr 2];
+      Buffer.add_char buf alphabet.[((a land 3) lsl 4) lor (b lsr 4)];
+      Buffer.add_char buf
+        (if i + 1 < String.length s then
+           alphabet.[((b land 15) lsl 2) lor (c lsr 6)]
+         else '=');
+      Buffer.add_char buf
+        (if i + 2 < String.length s then alphabet.[c land 63] else '=');
+      go (i + 3)
+    end
+  in
+  go 0;
+  Buffer.contents buf
+
+let hex_to_bytes hex =
+  let value c =
+    match c with
+    | '0' .. '9' -> Char.code c - Char.code '0'
+    | 'a' .. 'f' -> Char.code c - Char.code 'a' + 10
+    | 'A' .. 'F' -> Char.code c - Char.code 'A' + 10
+    | _ -> 0
+  in
+  String.init (String.length hex / 2) (fun i ->
+      Char.chr ((value hex.[2 * i] lsl 4) lor value hex.[(2 * i) + 1]))
+
+let accept_key key =
+  base64_encode (hex_to_bytes (Project_id55.sha1_hex (key ^ guid)))
+
+let handshake_response key =
+  "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: \
+   Upgrade\r\nSec-WebSocket-Accept: "
+  ^ accept_key key ^ "\r\n\r\n"
+
+type opcode = Continuation | Text | Binary | Close | Ping | Pong | Other of int
+
+let opcode_of_int = function
+  | 0 -> Continuation
+  | 1 -> Text
+  | 2 -> Binary
+  | 8 -> Close
+  | 9 -> Ping
+  | 10 -> Pong
+  | n -> Other n
+
+let int_of_opcode = function
+  | Continuation -> 0
+  | Text -> 1
+  | Binary -> 2
+  | Close -> 8
+  | Ping -> 9
+  | Pong -> 10
+  | Other n -> n
+
+type frame = { fin : bool; opcode : opcode; payload : string }
+
+(* Server frames are unmasked; payload lengths use the 7/16/64-bit
+   forms. *)
+let encode_frame ?(fin = true) opcode payload =
+  let len = String.length payload in
+  let buf = Buffer.create (len + 10) in
+  Buffer.add_char buf
+    (Char.chr ((if fin then 0x80 else 0) lor int_of_opcode opcode));
+  if len < 126 then Buffer.add_char buf (Char.chr len)
+  else if len <= 0xffff then begin
+    Buffer.add_char buf (Char.chr 126);
+    Buffer.add_char buf (Char.chr (len lsr 8));
+    Buffer.add_char buf (Char.chr (len land 0xff))
+  end
+  else begin
+    Buffer.add_char buf (Char.chr 127);
+    for i = 7 downto 0 do
+      Buffer.add_char buf (Char.chr ((len lsr (8 * i)) land 0xff))
+    done
+  end;
+  Buffer.add_string buf payload;
+  Buffer.contents buf
+
+let text_frame payload = encode_frame Text payload
+let binary_frame payload = encode_frame Binary payload
+let pong_frame payload = encode_frame Pong payload
+
+let close_frame ?(reason = "") code =
+  let payload =
+    String.make 2 '\x00' |> Bytes.of_string |> fun bytes ->
+    Bytes.set bytes 0 (Char.chr (code lsr 8));
+    Bytes.set bytes 1 (Char.chr (code land 0xff));
+    Bytes.to_string bytes ^ reason
+  in
+  encode_frame Close payload
+
+let close_code payload =
+  if String.length payload >= 2 then
+    Some ((Char.code payload.[0] lsl 8) lor Char.code payload.[1])
+  else None
+
+(* Incremental parser: feed raw bytes, get complete frames. Client
+   frames must be masked (RFC 6455 §5.3); unmasked input is a
+   protocol error the caller answers with close 1002. *)
+type parser = { mutable pending : string }
+
+let make_parser () = { pending = "" }
+
+type feed_result = Frames of frame list | Protocol_error of string
+
+let feed parser chunk =
+  let data = parser.pending ^ chunk in
+  let len = String.length data in
+  let rec go offset acc =
+    if len - offset < 2 then begin
+      parser.pending <- String.sub data offset (len - offset);
+      Frames (List.rev acc)
+    end
+    else
+      let b0 = Char.code data.[offset] in
+      let b1 = Char.code data.[offset + 1] in
+      let fin = b0 land 0x80 <> 0 in
+      let opcode = opcode_of_int (b0 land 0x0f) in
+      let masked = b1 land 0x80 <> 0 in
+      let short_len = b1 land 0x7f in
+      let header_len, payload_len =
+        if short_len < 126 then (2, short_len)
+        else if short_len = 126 then
+          if len - offset < 4 then (-1, 0)
+          else
+            ( 4,
+              (Char.code data.[offset + 2] lsl 8)
+              lor Char.code data.[offset + 3] )
+        else if len - offset < 10 then (-1, 0)
+        else
+          let value = ref 0 in
+          for i = 0 to 7 do
+            value := (!value lsl 8) lor Char.code data.[offset + 2 + i]
+          done;
+          (10, !value)
+      in
+      if header_len < 0 then begin
+        parser.pending <- String.sub data offset (len - offset);
+        Frames (List.rev acc)
+      end
+      else if not masked then Protocol_error "unmasked client frame"
+      else if payload_len < 0 || payload_len > 64 * 1024 * 1024 then
+        Protocol_error "frame too large"
+      else
+        let mask_offset = offset + header_len in
+        let payload_offset = mask_offset + 4 in
+        if len < payload_offset + payload_len then begin
+          parser.pending <- String.sub data offset (len - offset);
+          Frames (List.rev acc)
+        end
+        else begin
+          let payload =
+            String.init payload_len (fun i ->
+                Char.chr
+                  (Char.code data.[payload_offset + i]
+                  lxor Char.code data.[mask_offset + (i mod 4)]))
+          in
+          go (payload_offset + payload_len)
+            ({ fin; opcode; payload } :: acc)
+        end
+  in
+  go 0 []
+
+end
+module Ai_job_outcomes55 = struct
+(* Job status/result outcomes (opencode packages/ai
+   src/route/media-protocol.ts identity.status/unfinished and the
+   per-protocol STATUS/FAILURE tables, read as text only).
+
+   An unknown state fails InvalidOutput rather than reading as
+   running, which would poll until the deadline. A failed job's
+   classification defaults to an internal Provider failure.
+   result() on an unfinished job fails JobIncomplete, except a
+   failed job, which fails with its own classified error. *)
+
+type outcome =
+  | Running
+  | Completed
+  | Cancelled
+  | Expired
+  | Failed of string (* error reason tag *)
+  | Invalid_output of string
+
+let state_of table raw =
+  match List.assoc_opt raw table with
+  | Some state -> state
+  | None -> "unknown"
+
+let failure_of table code =
+  match code with
+  | Some code -> (
+      match List.assoc_opt code table with
+      | Some failure -> failure
+      | None -> "Provider")
+  | None -> "Provider"
+
+(* identity.status *)
+let status ~name ~table ~raw ~failed_tag =
+  match List.assoc_opt raw table with
+  | None ->
+      Invalid_output
+        (Printf.sprintf "%s reported an unknown job status: %S" name raw)
+  | Some "failed" -> Failed failed_tag
+  | Some "running" -> Running
+  | Some "completed" -> Completed
+  | Some "cancelled" -> Cancelled
+  | Some "expired" -> Expired
+  | Some _ -> Invalid_output (name ^ " reported an unknown job status")
+
+(* identity.unfinished: what result() fails with *)
+let result_failure = function
+  | Failed tag -> tag
+  | Invalid_output _ -> "InvalidOutput"
+  | Running | Cancelled | Expired -> "JobIncomplete"
+  | Completed -> "Completed"
+
+let unfinished_message ~name ~id outcome =
+  let ended =
+    match outcome with
+    | Running -> "has not finished; await it before reading the result"
+    | Cancelled -> "was cancelled"
+    | Expired -> "expired"
+    | _ -> ""
+  in
+  Printf.sprintf "%s generation %s %s" name id ended
+
+(* --- xAI video (protocols/xai-video.ts) --- *)
+
+let xai_video_status_table =
+  [
+    ("pending", "running");
+    ("queued", "running");
+    ("running", "running");
+    ("processing", "running");
+    ("in_progress", "running");
+    ("done", "completed");
+    ("completed", "completed");
+    ("cancelled", "cancelled");
+    ("canceled", "cancelled");
+    ("failed", "failed");
+    ("expired", "expired");
+  ]
+
+let xai_video_failure_table =
+  [
+    ("invalid_argument", "InvalidRequest");
+    ("failed_precondition", "InvalidRequest");
+    ("permission_denied", "Authentication");
+    ("imagine:content-moderated", "ContentFilter");
+  ]
+
+let field_string body key =
+  match body with
+  | Json55.Object fields -> (
+      match List.assoc_opt key fields with
+      | Some (Json55.String value) -> Some value
+      | _ -> None)
+  | _ -> None
+
+let field body key =
+  match body with
+  | Json55.Object fields -> List.assoc_opt key fields
+  | _ -> None
+
+let xai_video_status body =
+  match field_string body "status" with
+  | None -> Invalid_output "xAI Video returned an invalid response"
+  | Some raw ->
+      let code =
+        match field body "error" with
+        | Some error -> field_string error "code"
+        | None -> None
+      in
+      status ~name:"xAI Video" ~table:xai_video_status_table ~raw
+        ~failed_tag:(failure_of xai_video_failure_table code)
+
+(* --- MiniMax video (protocols/minimax-video.ts) --- *)
+
+let minimax_video_status_table =
+  [
+    ("queued", "running");
+    ("running", "running");
+    ("succeeded", "completed");
+    ("failed", "failed");
+    ("cancelled", "cancelled");
+    ("expired", "expired");
+  ]
+
+let minimax_video_failure_table =
+  [
+    ("1002", "RateLimit");
+    ("1004", "Authentication");
+    ("1026", "ContentFilter");
+    ("1027", "ContentFilter");
+    ("1039", "RateLimit");
+    ("2013", "InvalidRequest");
+    ("2049", "Authentication");
+  ]
+
+(* The task document nests under [task]; a task without a status is
+   an invalid response, not a running job. *)
+let minimax_video_status body =
+  let task = match field body "task" with Some t -> t | None -> body in
+  match field_string task "status" with
+  | None -> Invalid_output "MiniMax Video returned an invalid response"
+  | Some raw ->
+      let code =
+        match field task "error" with
+        | Some error -> (
+            match field error "code" with
+            | Some (Json55.Number n) -> Some n
+            | Some (Json55.String s) -> Some s
+            | _ -> None)
+        | None -> None
+      in
+      status ~name:"MiniMax Video" ~table:minimax_video_status_table ~raw
+        ~failed_tag:(failure_of minimax_video_failure_table code)
+
+(* --- Queued image (test/lib/queued-image.ts protocol shape) --- *)
+
+let queued_image_status body =
+  match field_string body "status" with
+  | None -> Invalid_output "Queued Image returned an invalid response"
+  | Some raw ->
+      status ~name:"Queued Image"
+        ~table:
+          [
+            ("pending", "running");
+            ("done", "completed");
+            ("failed", "failed");
+          ]
+        ~raw ~failed_tag:"Provider"
+
+(* --- AssemblyAI transcription (protocols/assemblyai-transcription.ts) --- *)
+
+let assemblyai_status body =
+  match field_string body "status" with
+  | None -> Invalid_output "AssemblyAI returned an invalid response"
+  | Some raw ->
+      status ~name:"AssemblyAI"
+        ~table:
+          [
+            ("queued", "running");
+            ("processing", "running");
+            ("completed", "completed");
+            ("error", "failed");
+          ]
+        ~raw ~failed_tag:"Provider"
+
+end
+
+let dw_tf b = if b then "true" else "false"
+let dw_csv = function
+  | "-" | "" -> [] | s -> String.split_on_char ',' s
+let dw_render_csv = function
+  | [] -> "-" | xs -> String.concat "," xs
+let dw_opt = function
+  | "-" -> None
+  | s -> Some (String.sub s 2 (String.length s - 2))
+let dw_opt_render = function
+  | None -> "-" | Some v -> "s:" ^ v
+let dw_esc s =
+  let b = Buffer.create 64 in
+  String.iter (fun c ->
+    if c = '\\' then Buffer.add_string b "\\\\"
+    else if c = '\r' then Buffer.add_string b "\\r"
+    else if c = '\n' then Buffer.add_string b "\\n"
+    else Buffer.add_char b c) s;
+  Buffer.contents b
+let dw_hex s =
+  let b = Buffer.create (String.length s * 2) in
+  String.iter (fun c ->
+    Buffer.add_string b (Printf.sprintf "%02x" (Char.code c))) s;
+  Buffer.contents b
+let dw_unhex hex = Websocket55.hex_to_bytes hex
+let dw_mkdir_p dir =
+  ignore (Sys.command ("mkdir -p " ^ Filename.quote dir))
+
+(* config_discovery *)
+let dw_chdir cwd =
+  dw_mkdir_p cwd;
+  Sys.chdir cwd
+let dw_normalize path cwd =
+  dw_chdir cwd;
+  Config_discovery55.normalize path
+let dw_resolve path cwd =
+  dw_chdir cwd;
+  Config_discovery55.resolve path
+let dw_parent dir cwd =
+  dw_chdir cwd;
+  Config_discovery55.parent dir
+let dw_directories_up start cwd =
+  dw_chdir cwd;
+  dw_render_csv (Config_discovery55.directories_up start)
+let dw_setup_tree exists dirs =
+  Sys.chdir "/tmp";
+  ignore (Sys.command "rm -rf /tmp/dw55");
+  dw_mkdir_p "/tmp/dw55/cwd55";
+  List.iter (fun dir ->
+    if String.length dir >= 9
+       && String.sub dir 0 9 = "/tmp/dw55" then dw_mkdir_p dir)
+    (dw_csv dirs);
+  List.iter (fun path ->
+    if String.length path >= 9
+       && String.sub path 0 9 = "/tmp/dw55"
+       && not (List.mem path (dw_csv dirs))
+       && not (Sys.file_exists path) then begin
+      dw_mkdir_p (Filename.dirname path);
+      let oc = open_out_bin path in
+      output_string oc "x";
+      close_out oc
+    end) (dw_csv exists)
+let dw_discover home config start explicit global_enabled
+    project_enabled claude_enabled exists dirs =
+  dw_setup_tree exists dirs;
+  Sys.chdir "/tmp/dw55/cwd55";
+  let paths = { Global_paths55.home; data = ""; cache = "";
+    config; state = ""; tmp = ""; bin = ""; log = "";
+    repos = ""; db = "" } in
+  let s = Config_discovery55.discover
+    ~global_enabled ~project_enabled ~claude_enabled
+    ?explicit:(dw_opt explicit) ~paths ~start () in
+  let system = match s.Config_discovery55.system with
+    | None -> "-"
+    | Some (path, is_dir) -> path ^ ":" ^ dw_tf is_dir
+  in
+  let project = match s.Config_discovery55.project with
+    | [] -> "-"
+    | xs -> String.concat ";" (List.map (fun (path, is_dir) ->
+        path ^ ":" ^ dw_tf is_dir) xs)
+  in
+  system ^ "|" ^ dw_opt_render s.Config_discovery55.global
+  ^ "|" ^ dw_opt_render s.Config_discovery55.explicit
+  ^ "|" ^ dw_render_csv s.Config_discovery55.direct
+  ^ "|" ^ project
+  ^ "|" ^ dw_render_csv s.Config_discovery55.claude
+  ^ "|" ^ dw_render_csv s.Config_discovery55.agents
+
+(* flag_service *)
+let dw_entries spec =
+  if spec = "-" || spec = "" then [] else
+  List.map (fun tok ->
+    let colon = String.index tok ':' in
+    let kind = String.sub tok 0 colon in
+    let rest = String.sub tok (colon + 1)
+        (String.length tok - colon - 1) in
+    let info =
+      if rest = "-" || kind = "R" then { Config55.extra = [] }
+      else { Config55.extra =
+        [ ("experimental", Json55.parse_exn rest) ] }
+    in
+    match kind with
+    | "D" -> Config_load55.Document { path = None; info }
+    | "I" -> Config_load55.Integration
+        { integration_id = "int"; organization = None; info }
+    | "W" -> Config_load55.Wellknown
+        { integration_id = "wk"; info }
+    | "R" -> Config_load55.Directory rest
+    | _ -> failwith ("bad entry " ^ tok))
+    (String.split_on_char ';' spec)
+let dw_flag_getenv env_spec key =
+  if key = "OPENCODE_FLAGS" then dw_opt env_spec else None
+let dw_states_render states =
+  dw_render_csv (List.map (fun (key, state) ->
+    key ^ "=" ^ (if state.Server_seed55.enabled then "1"
+                 else "0")
+    ^ ":" ^ state.Server_seed55.source) states)
+let dw_states_enabled states =
+  dw_render_csv (List.filter_map (fun (key, state) ->
+    if state.Server_seed55.enabled then Some key else None)
+    states)
+let dw_resolve_flags channel env_spec entries_spec =
+  dw_states_render (Server_seed55.resolve_flags
+    ~getenv:(dw_flag_getenv env_spec) ~channel
+    (dw_entries entries_spec))
+let dw_flag_script script =
+  let log = ref [] in
+  let add s = log := s :: !log in
+  let channel = ref "" in
+  let env_spec = ref "-" in
+  let entries_spec = ref "-" in
+  let flags = ref None in
+  let updated_cb = ref (fun () -> ()) in
+  let started = ref false in
+  let get_flags () = match !flags with
+    | Some t -> t | None -> failwith "no flags"
+  in
+  List.iter (fun tok ->
+    let fields = String.split_on_char '|' tok in
+    match fields with
+    | [ "init"; ch; env; entries ] ->
+        channel := ch;
+        env_spec := env;
+        entries_spec := entries;
+        let t = Flag_service55.make
+          ~entries:(fun () -> dw_entries !entries_spec)
+          ~channel:ch
+          ~getenv:(fun key -> dw_flag_getenv !env_spec key)
+          ~subscribe_updated:(fun cb -> updated_cb := cb) ()
+        in
+        flags := Some t;
+        add ("init:" ^ dw_states_enabled
+               (Flag_service55.current t))
+    | [ "sub"; name ] ->
+        Flag_service55.on_changes (get_flags ()) (fun keys ->
+          add (name ^ ":" ^ String.concat "+" keys))
+    | [ "setentries"; spec ] -> entries_spec := spec
+    | [ "setenv"; spec ] -> env_spec := spec
+    | [ "refresh" ] ->
+        Flag_service55.refresh (get_flags ());
+        add ("refresh:" ^ dw_states_enabled
+               (Flag_service55.current (get_flags ())))
+    | [ "updated" ] ->
+        !updated_cb ();
+        add ("updated:" ^ dw_states_enabled
+               (Flag_service55.current (get_flags ())))
+    | [ "enabled"; key ] ->
+        add ("enabled:" ^ key ^ "="
+             ^ dw_tf (Flag_service55.enabled (get_flags ()) key))
+    | [ "current" ] ->
+        add ("current:" ^ dw_states_enabled
+               (Flag_service55.current (get_flags ())))
+    | [ "all" ] ->
+        add ("all:" ^ dw_states_enabled
+               (Flag_service55.all (get_flags ())))
+    | [ "resolve" ] ->
+        add ("resolve:" ^ dw_states_render
+               (Flag_service55.all (get_flags ())))
+    | [ "search" ] ->
+        Flag_service55.start_session_search
+          ~flags:(get_flags ())
+          ~start:(fun () ->
+            if !started then add "start-latched"
+            else begin started := true; add "start" end)
+    | _ -> failwith ("bad flag op " ^ tok))
+    (String.split_on_char '~' script);
+  String.concat ";" (List.rev !log)
+let dw_flags_of_spec spec =
+  List.map (fun pair ->
+    match String.split_on_char '=' pair with
+    | [ key; value ] ->
+        (key, { Server_seed55.enabled = value = "1";
+                source = "spec" })
+    | _ -> failwith ("bad flag pair " ^ pair)) (dw_csv spec)
+let dw_gated_render gated =
+  dw_render_csv gated.Flag_service55.registered ^ "|"
+  ^ dw_render_csv gated.Flag_service55.direct
+let dw_registry_script script =
+  let log = ref [] in
+  let add s = log := s :: !log in
+  let registry = ref None in
+  List.iter (fun tok ->
+    match String.split_on_char '|' tok with
+    | [ "init"; spec ] ->
+        let r = Flag_service55.make_registry
+            (dw_flags_of_spec spec) in
+        registry := Some r;
+        add ("init:" ^ string_of_int
+               (Flag_service55.registry_rebuilds r)
+             ^ ":" ^ dw_gated_render
+               (Flag_service55.registry_gated r))
+    | [ "refresh"; spec ] ->
+        let r = match !registry with
+          | Some r -> r | None -> failwith "no registry"
+        in
+        let changed = Flag_service55.refresh_registry r
+            (dw_flags_of_spec spec) in
+        add ("refresh:" ^ dw_tf changed ^ ":"
+             ^ string_of_int
+                 (Flag_service55.registry_rebuilds r)
+             ^ ":" ^ dw_gated_render
+                 (Flag_service55.registry_gated r))
+    | _ -> failwith ("bad registry op " ^ tok))
+    (String.split_on_char '~' script);
+  String.concat ";" (List.rev !log)
+
+(* drive_manifest *)
+let dw_manifest_render m =
+  m.Drive_manifest55.ui ^ "|" ^ m.Drive_manifest55.backend
+  ^ "|" ^ (match m.Drive_manifest55.viewport with
+      | None -> "-"
+      | Some (cols, rows) ->
+          string_of_int cols ^ "x" ^ string_of_int rows)
+  ^ "|" ^ Option.value m.Drive_manifest55.timeline
+      ~default:"-"
+let dw_drive_decode contents =
+  match Drive_manifest55.decode contents with
+  | Ok m -> "ok:" ^ dw_manifest_render m
+  | Error message -> "err:" ^ message
+let dw_env_assoc env_spec =
+  if env_spec = "-" || env_spec = "" then [] else
+  List.filter_map (fun tok ->
+    let eq = String.index tok '=' in
+    let key = String.sub tok 0 eq in
+    let value = String.sub tok (eq + 1)
+        (String.length tok - eq - 1) in
+    if value = "-" then None else Some (key, value))
+    (String.split_on_char ';' env_spec)
+let dw_drive_resolve env_spec state contents =
+  let env = dw_env_assoc env_spec in
+  let getenv key = List.assoc_opt key env in
+  Sys.chdir "/tmp";
+  ignore (Sys.command "rm -rf /tmp/dw55-drive");
+  (match getenv "OPENCODE_DRIVE" with
+   | Some name when Drive_manifest55.valid_name name
+       && name <> "1" && state <> "missing" ->
+       let state_dir =
+         Option.value (getenv "XDG_STATE_HOME")
+           ~default:(Filename.concat
+             (Option.value (getenv "HOME") ~default:"")
+             ".local/state")
+       in
+       let directory =
+         Option.value (getenv "DRIVE_REGISTRY_DIR")
+           ~default:(Filename.concat state_dir
+             "opencode-drive/instances")
+       in
+       let file = Filename.concat directory (name ^ ".json") in
+       Sys.chdir "/tmp";
+       ignore (Sys.command "rm -rf /tmp/dw55-drive");
+       dw_mkdir_p (Filename.dirname file);
+       if state = "dir" then dw_mkdir_p file
+       else begin
+         let oc = open_out_bin file in
+         output_string oc contents;
+         close_out oc
+       end
+   | _ -> ());
+  match Drive_manifest55.resolve ~getenv () with
+  | Ok m -> "ok:" ^ dw_manifest_render m
+  | Error e ->
+      "err:" ^ e.Drive_manifest55.reason ^ "|"
+      ^ Option.value e.Drive_manifest55.path ~default:"-"
+      ^ "|" ^ e.Drive_manifest55.message
+
+(* websocket *)
+let dw_opcode_name = function
+  | Websocket55.Continuation -> "Continuation"
+  | Websocket55.Text -> "Text"
+  | Websocket55.Binary -> "Binary"
+  | Websocket55.Close -> "Close"
+  | Websocket55.Ping -> "Ping"
+  | Websocket55.Pong -> "Pong"
+  | Websocket55.Other n -> "Other:" ^ string_of_int n
+let dw_opcode_of_name name =
+  match name with
+  | "Continuation" -> Websocket55.Continuation
+  | "Text" -> Websocket55.Text
+  | "Binary" -> Websocket55.Binary
+  | "Close" -> Websocket55.Close
+  | "Ping" -> Websocket55.Ping
+  | "Pong" -> Websocket55.Pong
+  | _ ->
+      let colon = String.index name ':' in
+      Websocket55.Other (int_of_string
+        (String.sub name (colon + 1)
+           (String.length name - colon - 1)))
+let dw_frame_render frame =
+  if String.length frame <= 300 then dw_hex frame
+  else
+    string_of_int (String.length frame) ^ ":"
+    ^ dw_hex (String.sub frame 0 10) ^ ":"
+    ^ dw_hex (String.sub frame (String.length frame - 4) 4)
+let dw_close_frame code reason =
+  try dw_frame_render
+        (Websocket55.close_frame ~reason code)
+  with Invalid_argument _ -> "raise:Invalid_argument"
+let dw_feed_script script =
+  let parser = Websocket55.make_parser () in
+  let log = ref [] in
+  List.iter (fun chunk_hex ->
+    let result =
+      match Websocket55.feed parser (dw_unhex chunk_hex) with
+      | Websocket55.Protocol_error message ->
+          "error:" ^ message
+      | Websocket55.Frames [] -> "frames:-"
+      | Websocket55.Frames frames ->
+          "frames:" ^ String.concat "," (List.map (fun frame ->
+            (if frame.Websocket55.fin then "1" else "0")
+            ^ ":" ^ dw_opcode_name frame.Websocket55.opcode
+            ^ ":" ^ dw_hex frame.Websocket55.payload) frames)
+    in
+    log := (result ^ "|p:"
+            ^ dw_hex parser.Websocket55.pending) :: !log)
+    (String.split_on_char ';' script);
+  String.concat ";" (List.rev !log)
+
+(* ai_job_outcomes *)
+let dw_table id =
+  match id with
+  | "xai_status" -> Ai_job_outcomes55.xai_video_status_table
+  | "xai_failure" -> Ai_job_outcomes55.xai_video_failure_table
+  | "mm_status" -> Ai_job_outcomes55.minimax_video_status_table
+  | "mm_failure" ->
+      Ai_job_outcomes55.minimax_video_failure_table
+  | "queued" ->
+      [ ("pending", "running"); ("done", "completed");
+        ("failed", "failed") ]
+  | "assemblyai" ->
+      [ ("queued", "running"); ("processing", "running");
+        ("completed", "completed"); ("error", "failed") ]
+  | _ ->
+      let spec = String.sub id 7 (String.length id - 7) in
+      List.map (fun pair ->
+        match String.split_on_char '=' pair with
+        | [ k; v ] -> (k, v)
+        | _ -> failwith ("bad pair " ^ pair)) (dw_csv spec)
+let dw_outcome_render = function
+  | Ai_job_outcomes55.Running -> "Running"
+  | Ai_job_outcomes55.Completed -> "Completed"
+  | Ai_job_outcomes55.Cancelled -> "Cancelled"
+  | Ai_job_outcomes55.Expired -> "Expired"
+  | Ai_job_outcomes55.Failed tag -> "Failed:" ^ tag
+  | Ai_job_outcomes55.Invalid_output message ->
+      "Invalid_output:" ^ message
+let dw_outcome_of_spec spec =
+  match spec with
+  | "Running" -> Ai_job_outcomes55.Running
+  | "Completed" -> Ai_job_outcomes55.Completed
+  | "Cancelled" -> Ai_job_outcomes55.Cancelled
+  | "Expired" -> Ai_job_outcomes55.Expired
+  | _ ->
+      if String.length spec > 7
+         && String.sub spec 0 7 = "Failed:" then
+        Ai_job_outcomes55.Failed
+          (String.sub spec 7 (String.length spec - 7))
+      else
+        Ai_job_outcomes55.Invalid_output
+          (String.sub spec 15 (String.length spec - 15))
+let dw_field_render = function
+  | None -> "-"
+  | Some Json55.Null -> "null"
+  | Some (Json55.Bool b) -> "bool:" ^ dw_tf b
+  | Some (Json55.Number n) -> "number:" ^ n
+  | Some (Json55.String s) -> "string:" ^ s
+  | Some (Json55.Array xs) ->
+      "array:" ^ string_of_int (List.length xs)
+  | Some (Json55.Object fields) ->
+      "object:" ^ dw_render_csv (List.map fst fields)
+let dw_ai_status body which =
+  let json = Json55.parse_exn body in
+  dw_outcome_render (match which with
+    | "xai" -> Ai_job_outcomes55.xai_video_status json
+    | "minimax" -> Ai_job_outcomes55.minimax_video_status json
+    | "queued" -> Ai_job_outcomes55.queued_image_status json
+    | _ -> Ai_job_outcomes55.assemblyai_status json)
+
+let () =
+  line "disc.names" (dw_render_csv Config_discovery55.names);
+  line "disc.system_directory" (Config_discovery55.system_directory);
+  line "disc.join.plain" (Global_paths55.join "/a" "b");
+  line "disc.join.slash" (Global_paths55.join "/a/" "b");
+  line "disc.join.empty_dir" (Global_paths55.join "" "b");
+  line "disc.join.root" (Global_paths55.join "/" "b");
+  line "disc.join.empty_name" (Global_paths55.join "/a" "");
+  line "disc.join.dotdir" (Global_paths55.join "/a" ".claude");
+  line "disc.normalize.absolute" (dw_normalize "/a/b/c" "/tmp/dw55/cwd55");
+  line "disc.resolve.absolute" (dw_resolve "/a/b/c" "/tmp/dw55/cwd55");
+  line "disc.normalize.relative" (dw_normalize "a/b" "/tmp/dw55/cwd55");
+  line "disc.resolve.relative" (dw_resolve "a/b" "/tmp/dw55/cwd55");
+  line "disc.normalize.dot" (dw_normalize "." "/tmp/dw55/cwd55");
+  line "disc.resolve.dot" (dw_resolve "." "/tmp/dw55/cwd55");
+  line "disc.normalize.dotdot" (dw_normalize ".." "/tmp/dw55/cwd55");
+  line "disc.resolve.dotdot" (dw_resolve ".." "/tmp/dw55/cwd55");
+  line "disc.normalize.empty" (dw_normalize "" "/tmp/dw55/cwd55");
+  line "disc.resolve.empty" (dw_resolve "" "/tmp/dw55/cwd55");
+  line "disc.normalize.trailing" (dw_normalize "/a/b/" "/x");
+  line "disc.resolve.trailing" (dw_resolve "/a/b/" "/x");
+  line "disc.normalize.collapse" (dw_normalize "/a/./b/../c//d" "/x");
+  line "disc.resolve.collapse" (dw_resolve "/a/./b/../c//d" "/x");
+  line "disc.normalize.above_root" (dw_normalize "/../../a" "/x");
+  line "disc.resolve.above_root" (dw_resolve "/../../a" "/x");
+  line "disc.normalize.root" (dw_normalize "/" "/x");
+  line "disc.resolve.root" (dw_resolve "/" "/x");
+  line "disc.normalize.only_dots" (dw_normalize "/././." "/x");
+  line "disc.resolve.only_dots" (dw_resolve "/././." "/x");
+  line "disc.normalize.rel_collapse" (dw_normalize "a/../../b" "/tmp/dw55/cwd55");
+  line "disc.resolve.rel_collapse" (dw_resolve "a/../../b" "/tmp/dw55/cwd55");
+  line "disc.normalize.cwd_root" (dw_normalize "a" "/");
+  line "disc.resolve.cwd_root" (dw_resolve "a" "/");
+  line "disc.normalize.cwd_trailing" (dw_normalize "a" "/tmp/dw55/cwd55/");
+  line "disc.resolve.cwd_trailing" (dw_resolve "a" "/tmp/dw55/cwd55/");
+  line "disc.normalize.spaces" (dw_normalize "/a b/c d" "/x");
+  line "disc.resolve.spaces" (dw_resolve "/a b/c d" "/x");
+  line "disc.normalize.dotfile" (dw_normalize "/a/.claude/.config" "/x");
+  line "disc.resolve.dotfile" (dw_resolve "/a/.claude/.config" "/x");
+  line "disc.parent.root" (dw_parent "/" "/x");
+  line "disc.parent.one" (dw_parent "/a" "/x");
+  line "disc.parent.deep" (dw_parent "/a/b/c" "/x");
+  line "disc.parent.trailing" (dw_parent "/a/b/" "/x");
+  line "disc.parent.relative" (dw_parent "a/b" "/tmp/dw55/cwd55");
+  line "disc.parent.dotdot" (dw_parent "/a/b/.." "/x");
+  line "disc.parent.empty" (dw_parent "" "/tmp/dw55/cwd55");
+  line "disc.directories_up.deep" (dw_directories_up "/tmp/dw55/proj/a/b" "/x");
+  line "disc.directories_up.root" (dw_directories_up "/" "/x");
+  line "disc.directories_up.one" (dw_directories_up "/a" "/x");
+  line "disc.directories_up.relative" (dw_directories_up "a/b" "/tmp/dw55/cwd55");
+  line "disc.directories_up.collapse" (dw_directories_up "/a/./b/../c" "/x");
+  line "disc.dedup.empty" (dw_render_csv (Config_discovery55.dedup (dw_csv "-")));
+  line "disc.dedup.one" (dw_render_csv (Config_discovery55.dedup (dw_csv "a")));
+  line "disc.dedup.dups" (dw_render_csv (Config_discovery55.dedup (dw_csv "a,b,a,c,b")));
+  line "disc.dedup.all_same" (dw_render_csv (Config_discovery55.dedup (dw_csv "x,x,x")));
+  line "disc.dedup.order" (dw_render_csv (Config_discovery55.dedup (dw_csv "b,a,b,a,c")));
+  line "disc.dedup.paths" (dw_render_csv (Config_discovery55.dedup (dw_csv "/a,/b,/a")));
+  line "disc.global_files.plain" (dw_render_csv (Config_discovery55.global_files { Global_paths55.home = ""; data = ""; cache = ""; config = "/tmp/dw55/cfg"; state = ""; tmp = ""; bin = ""; log = ""; repos = ""; db = "" }));
+  line "disc.global_files.slash" (dw_render_csv (Config_discovery55.global_files { Global_paths55.home = ""; data = ""; cache = ""; config = "/tmp/dw55/cfg/"; state = ""; tmp = ""; bin = ""; log = ""; repos = ""; db = "" }));
+  line "disc.global_files.root" (dw_render_csv (Config_discovery55.global_files { Global_paths55.home = ""; data = ""; cache = ""; config = "/"; state = ""; tmp = ""; bin = ""; log = ""; repos = ""; db = "" }));
+  line "disc.global_files.empty" (dw_render_csv (Config_discovery55.global_files { Global_paths55.home = ""; data = ""; cache = ""; config = ""; state = ""; tmp = ""; bin = ""; log = ""; repos = ""; db = "" }));
+  line "disc.global_files.relative" (dw_render_csv (Config_discovery55.global_files { Global_paths55.home = ""; data = ""; cache = ""; config = "cfg"; state = ""; tmp = ""; bin = ""; log = ""; repos = ""; db = "" }));
+  line "disc.discover.basic" (dw_discover "/tmp/dw55/home" "/tmp/dw55/home/.config/opencode" "/tmp/dw55/proj/a/b" "-" true true true "/tmp/dw55/proj/.opencode,/tmp/dw55/proj/a/opencode.json,/tmp/dw55/home/.claude" "/tmp/dw55/proj/.opencode,/tmp/dw55/home/.claude");
+  line "disc.discover.explicit_rel" (dw_discover "/tmp/dw55/home" "/tmp/dw55/home/.config/opencode" "/tmp/dw55/proj" "s:rel/cfg.json" true true true "-" "-");
+  line "disc.discover.explicit_collapse" (dw_discover "/tmp/dw55/home" "/tmp/dw55/home/.config/opencode" "/tmp/dw55/proj" "s:/tmp/dw55/x/../y.json" true true true "-" "-");
+  line "disc.discover.global_off" (dw_discover "/tmp/dw55/home" "/tmp/dw55/home/.config/opencode" "/tmp/dw55/proj/a" "-" false true true "-" "-");
+  line "disc.discover.project_off" (dw_discover "/tmp/dw55/home" "/tmp/dw55/home/.config/opencode" "/tmp/dw55/proj/a" "-" true false true "-" "-");
+  line "disc.discover.claude_off" (dw_discover "/tmp/dw55/home" "/tmp/dw55/home/.config/opencode" "/tmp/dw55/proj/a" "-" true true false "-" "-");
+  line "disc.discover.all_off" (dw_discover "/tmp/dw55/home" "/tmp/dw55/home/.config/opencode" "/tmp/dw55/proj/a" "-" false false false "-" "-");
+  line "disc.discover.start_config" (dw_discover "/tmp/dw55/home" "/tmp/dw55/home/.config/opencode" "/tmp/dw55/home/.config/opencode" "-" true true true "-" "-");
+  line "disc.discover.start_system" (dw_discover "/tmp/dw55/home" "/tmp/dw55/home/.config/opencode" "/etc/opencode" "-" true true true "-" "-");
+  line "disc.discover.start_home" (dw_discover "/tmp/dw55/home" "/tmp/dw55/home/.config/opencode" "/tmp/dw55/home" "-" true true true "/tmp/dw55/home/.claude,/tmp/dw55/home/.agents,/tmp/dw55/home/.opencode" "/tmp/dw55/home/.claude,/tmp/dw55/home/.agents,/tmp/dw55/home/.opencode");
+  line "disc.discover.start_home_global_off" (dw_discover "/tmp/dw55/home" "/tmp/dw55/home/.config/opencode" "/tmp/dw55/home" "-" false true true "-" "-");
+  line "disc.discover.start_root" (dw_discover "/tmp/dw55/home" "/tmp/dw55/home/.config/opencode" "/" "-" true true true "-" "-");
+  line "disc.discover.start_collapse" (dw_discover "/tmp/dw55/home" "/tmp/dw55/home/.config/opencode" "/tmp/dw55/proj/./a/../a" "-" true true true "-" "-");
+  line "disc.discover.start_in_config_sub" (dw_discover "/tmp/dw55/home" "/tmp/dw55/home/.config/opencode" "/tmp/dw55/home/.config/opencode/sub" "-" true true true "-" "-");
+  line "disc.discover.opencode_file" (dw_discover "/tmp/dw55/home" "/tmp/dw55/home/.config/opencode" "/tmp/dw55/proj" "-" true true true "/tmp/dw55/proj/.opencode" "-");
+  line "disc.discover.trailing_slashes" (dw_discover "/tmp/dw55/home/" "/tmp/dw55/home/.config/opencode/" "/tmp/dw55/proj/" "-" true true true "-" "-");
+  line "disc.discover.home_empty" (dw_discover "" "/tmp/dw55/home/.config/opencode" "/tmp/dw55/proj" "-" true true true "-" "-");
+  line "disc.discover.config_relative" (dw_discover "/tmp/dw55/home" "cfg" "/tmp/dw55/proj" "-" true true true "-" "-");
+  line "disc.discover.start_relative" (dw_discover "/tmp/dw55/home" "/tmp/dw55/home/.config/opencode" "proj/a" "-" true true true "-" "-");
+  line "disc.discover.nested_global" (dw_discover "/tmp/dw55" "/tmp/dw55/cfg" "/tmp/dw55/proj/a" "-" true true true "-" "-");
+  line "disc.discover.nested_global_off" (dw_discover "/tmp/dw55" "/tmp/dw55/cfg" "/tmp/dw55/proj/a" "-" false true true "-" "-");
+  line "flag.session_search_id" (Flag_service55.session_search_id);
+  line "flag.registry" (dw_render_csv Server_seed55.flag_registry);
+  line "flag.resolve.local_default" (dw_resolve_flags "local" "-" "-");
+  line "flag.resolve.dev_default" (dw_resolve_flags "dev" "-" "-");
+  line "flag.resolve.stable_default" (dw_resolve_flags "stable" "-" "-");
+  line "flag.resolve.empty_channel" (dw_resolve_flags "" "-" "-");
+  line "flag.resolve.env_todo" (dw_resolve_flags "stable" "s:todo" "-");
+  line "flag.resolve.env_neg_todo" (dw_resolve_flags "local" "s:-todo" "-");
+  line "flag.resolve.env_all" (dw_resolve_flags "stable" "s:all" "-");
+  line "flag.resolve.env_all_neg" (dw_resolve_flags "stable" "s:all,-artifacts,-todo" "-");
+  line "flag.resolve.env_spaces" (dw_resolve_flags "stable" "s: todo , artifacts " "-");
+  line "flag.resolve.env_dup_last_on" (dw_resolve_flags "stable" "s:-todo,todo" "-");
+  line "flag.resolve.env_dup_last_off" (dw_resolve_flags "stable" "s:todo,-todo" "-");
+  line "flag.resolve.env_unknown" (dw_resolve_flags "stable" "s:unknown_flag" "-");
+  line "flag.resolve.env_all_off" (dw_resolve_flags "stable" "s:all,-all" "-");
+  line "flag.resolve.env_neg_all" (dw_resolve_flags "stable" "s:-all" "-");
+  line "flag.resolve.env_local_only_stable" (dw_resolve_flags "stable" "s:opencode_api" "-");
+  line "flag.resolve.env_local_only_local" (dw_resolve_flags "local" "s:-opencode_api" "-");
+  line "flag.resolve.env_double_dash" (dw_resolve_flags "stable" "s:--todo" "-");
+  line "flag.resolve.env_bare_dash" (dw_resolve_flags "stable" "s:-" "-");
+  line "flag.resolve.env_empty_items" (dw_resolve_flags "stable" "s:,,todo,," "-");
+  line "flag.resolve.env_tab_trim" (dw_resolve_flags "stable" "s:\ttodo\t" "-");
+  line "flag.resolve.env_empty_value" (dw_resolve_flags "local" "s:" "-");
+  line "flag.resolve.cfg_todo" (dw_resolve_flags "stable" "-" "D:{\"todo\":true}");
+  line "flag.resolve.cfg_mix" (dw_resolve_flags "stable" "-" "D:{\"todo\":false,\"artifacts\":true}");
+  line "flag.resolve.cfg_all_flags" (dw_resolve_flags "stable" "-" "D:{\"all_flags\":true}");
+  line "flag.resolve.cfg_all_flags_todo" (dw_resolve_flags "stable" "-" "D:{\"all_flags\":true,\"todo\":true}");
+  line "flag.resolve.cfg_all_flags_fold" (dw_resolve_flags "stable" "-" "D:{\"all_flags\":true};D:{\"all_flags\":false}");
+  line "flag.resolve.cfg_all_flags_fold2" (dw_resolve_flags "stable" "-" "D:{\"all_flags\":false};D:{\"all_flags\":true}");
+  line "flag.resolve.cfg_last_exp" (dw_resolve_flags "stable" "-" "D:{\"todo\":true};D:{\"artifacts\":true}");
+  line "flag.resolve.cfg_exp_then_none" (dw_resolve_flags "stable" "-" "D:{\"todo\":true};D:-");
+  line "flag.resolve.cfg_directory_ignored" (dw_resolve_flags "stable" "-" "R:/x;D:{\"todo\":true}");
+  line "flag.resolve.cfg_integration" (dw_resolve_flags "stable" "-" "I:{\"todo\":true}");
+  line "flag.resolve.cfg_wellknown" (dw_resolve_flags "stable" "-" "W:{\"todo\":true}");
+  line "flag.resolve.cfg_exp_nonobject" (dw_resolve_flags "stable" "-" "D:true");
+  line "flag.resolve.cfg_exp_string" (dw_resolve_flags "stable" "-" "D:\"x\"");
+  line "flag.resolve.cfg_exp_array" (dw_resolve_flags "stable" "-" "D:[1]");
+  line "flag.resolve.cfg_non_bool" (dw_resolve_flags "stable" "-" "D:{\"todo\":\"yes\"}");
+  line "flag.resolve.cfg_all_flags_non_bool" (dw_resolve_flags "stable" "-" "D:{\"all_flags\":\"yes\"}");
+  line "flag.resolve.cfg_empty_obj" (dw_resolve_flags "local" "-" "D:{}");
+  line "flag.resolve.env_beats_cfg" (dw_resolve_flags "stable" "s:-todo" "D:{\"todo\":true}");
+  line "flag.resolve.cfg_beats_default" (dw_resolve_flags "local" "-" "D:{\"artifacts\":false}");
+  line "flag.resolve.local_only_cfg" (dw_resolve_flags "stable" "-" "D:{\"opencode_api\":true,\"all_flags\":true}");
+  line "flag.script.refresh_change" (dw_flag_script "init|local|-|-~sub|a~setenv|s:-artifacts~refresh~refresh");
+  line "flag.script.updated_callback" (dw_flag_script "init|stable|-|-~sub|a~setentries|D:{\"todo\":true}~updated");
+  line "flag.script.enabled_fresh_current_stale" (dw_flag_script "init|stable|-|-~setenv|s:todo~enabled|todo~current~all");
+  line "flag.script.search_latch" (dw_flag_script "init|stable|s:sqlite_fts|-~search~setenv|s:-sqlite_fts~refresh~setenv|s:sqlite_fts~refresh");
+  line "flag.script.search_flip_on" (dw_flag_script "init|stable|-|-~search~setenv|s:sqlite_fts~updated~setenv|s:-sqlite_fts~updated~setenv|s:sqlite_fts~updated");
+  line "flag.script.multi_subscribers" (dw_flag_script "init|local|-|-~sub|a~sub|b~setenv|s:-artifacts,-machines~refresh");
+  line "flag.script.no_change_no_notify" (dw_flag_script "init|stable|s:todo|-~sub|a~setenv|s:todo,unknown~refresh");
+  line "flag.script.entries_flip" (dw_flag_script "init|stable|-|D:{\"todo\":true}~sub|a~setentries|D:{\"todo\":false,\"artifacts\":true}~refresh~resolve");
+  line "flag.script.init_gap_refresh" (dw_flag_script "init|local|s:-todo|-~current~enabled|todo~enabled|nope");
+  line "flag.script.search_unrelated_change" (dw_flag_script "init|stable|s:sqlite_fts|-~search~setenv|s:sqlite_fts,todo~refresh");
+  line "flag.gated_tools.none" (dw_gated_render (Flag_service55.gated_tools_of_flags (dw_flags_of_spec "-")));
+  line "flag.gated_tools.todo" (dw_gated_render (Flag_service55.gated_tools_of_flags (dw_flags_of_spec "todo=1")));
+  line "flag.gated_tools.artifacts" (dw_gated_render (Flag_service55.gated_tools_of_flags (dw_flags_of_spec "artifacts=1")));
+  line "flag.gated_tools.full" (dw_gated_render (Flag_service55.gated_tools_of_flags (dw_flags_of_spec "full_codemode=1")));
+  line "flag.gated_tools.all_three" (dw_gated_render (Flag_service55.gated_tools_of_flags (dw_flags_of_spec "todo=1,artifacts=1,full_codemode=1")));
+  line "flag.gated_tools.dup_first" (dw_gated_render (Flag_service55.gated_tools_of_flags (dw_flags_of_spec "todo=0,todo=1")));
+  line "flag.gated_tools.unknown" (dw_gated_render (Flag_service55.gated_tools_of_flags (dw_flags_of_spec "unknown=1")));
+  line "flag.gated_tools.todo_two" (dw_gated_render (Flag_service55.gated_tools_of_flags (dw_flags_of_spec "todo=2")));
+  line "flag.gated_changed.same" (dw_tf (Flag_service55.gated_snapshot_changed (dw_flags_of_spec "-") (dw_flags_of_spec "-")));
+  line "flag.gated_changed.todo_flip" (dw_tf (Flag_service55.gated_snapshot_changed (dw_flags_of_spec "-") (dw_flags_of_spec "todo=1")));
+  line "flag.gated_changed.unknown_flip" (dw_tf (Flag_service55.gated_snapshot_changed (dw_flags_of_spec "-") (dw_flags_of_spec "unknown=1")));
+  line "flag.gated_changed.sqlite_flip" (dw_tf (Flag_service55.gated_snapshot_changed (dw_flags_of_spec "sqlite_fts=1") (dw_flags_of_spec "-")));
+  line "flag.gated_changed.dup_first" (dw_tf (Flag_service55.gated_snapshot_changed (dw_flags_of_spec "todo=1,todo=0") (dw_flags_of_spec "todo=0")));
+  line "flag.gated_changed.env_secrets" (dw_tf (Flag_service55.gated_snapshot_changed (dw_flags_of_spec "-") (dw_flags_of_spec "env_secrets=1")));
+  line "flag.registry.rebuilds" (dw_registry_script "init|-~refresh|-~refresh|todo=1~refresh|todo=1,unknown=1~refresh|todo=0~refresh|full_codemode=1");
+  line "flag.registry.init_full" (dw_registry_script "init|full_codemode=1,artifacts=1~refresh|-");
+  line "drive.defaults" (dw_manifest_render Drive_manifest55.defaults);
+  line "drive.valid_name.one" (dw_tf (Drive_manifest55.valid_name "1"));
+  line "drive.valid_name.simple" (dw_tf (Drive_manifest55.valid_name "abc"));
+  line "drive.valid_name.mixed" (dw_tf (Drive_manifest55.valid_name "A-1._x"));
+  line "drive.valid_name.empty" (dw_tf (Drive_manifest55.valid_name ""));
+  line "drive.valid_name.dash_first" (dw_tf (Drive_manifest55.valid_name "-abc"));
+  line "drive.valid_name.dot_first" (dw_tf (Drive_manifest55.valid_name ".abc"));
+  line "drive.valid_name.under_first" (dw_tf (Drive_manifest55.valid_name "_abc"));
+  line "drive.valid_name.space" (dw_tf (Drive_manifest55.valid_name "a b"));
+  line "drive.valid_name.slash" (dw_tf (Drive_manifest55.valid_name "a/b"));
+  line "drive.valid_name.unicode" (dw_tf (Drive_manifest55.valid_name "aé"));
+  line "drive.valid_name.max64" (dw_tf (Drive_manifest55.valid_name "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+  line "drive.valid_name.too_long" (dw_tf (Drive_manifest55.valid_name "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
+  line "drive.valid_name.digit_first" (dw_tf (Drive_manifest55.valid_name "9lives"));
+  line "drive.valid_name.dots" (dw_tf (Drive_manifest55.valid_name "a..b"));
+  line "drive.valid_name.trailing_dash" (dw_tf (Drive_manifest55.valid_name "a-"));
+  line "drive.valid_endpoint.default_ui" (dw_tf (Drive_manifest55.valid_endpoint "ws://127.0.0.1:40900"));
+  line "drive.valid_endpoint.zero_port" (dw_tf (Drive_manifest55.valid_endpoint "ws://127.0.0.1:0"));
+  line "drive.valid_endpoint.path" (dw_tf (Drive_manifest55.valid_endpoint "ws://127.0.0.1:80/path"));
+  line "drive.valid_endpoint.slash_only" (dw_tf (Drive_manifest55.valid_endpoint "ws://127.0.0.1:80/"));
+  line "drive.valid_endpoint.no_port" (dw_tf (Drive_manifest55.valid_endpoint "ws://127.0.0.1:"));
+  line "drive.valid_endpoint.no_port_path" (dw_tf (Drive_manifest55.valid_endpoint "ws://127.0.0.1:/x"));
+  line "drive.valid_endpoint.leading_zero" (dw_tf (Drive_manifest55.valid_endpoint "ws://127.0.0.1:080"));
+  line "drive.valid_endpoint.plus" (dw_tf (Drive_manifest55.valid_endpoint "ws://127.0.0.1:+80"));
+  line "drive.valid_endpoint.hex" (dw_tf (Drive_manifest55.valid_endpoint "ws://127.0.0.1:0x50"));
+  line "drive.valid_endpoint.underscore" (dw_tf (Drive_manifest55.valid_endpoint "ws://127.0.0.1:8_0"));
+  line "drive.valid_endpoint.negative" (dw_tf (Drive_manifest55.valid_endpoint "ws://127.0.0.1:-1"));
+  line "drive.valid_endpoint.alpha" (dw_tf (Drive_manifest55.valid_endpoint "ws://127.0.0.1:abc"));
+  line "drive.valid_endpoint.port_alpha" (dw_tf (Drive_manifest55.valid_endpoint "ws://127.0.0.1:80a"));
+  line "drive.valid_endpoint.wss" (dw_tf (Drive_manifest55.valid_endpoint "wss://127.0.0.1:80"));
+  line "drive.valid_endpoint.other_host" (dw_tf (Drive_manifest55.valid_endpoint "ws://127.0.0.2:80"));
+  line "drive.valid_endpoint.localhost" (dw_tf (Drive_manifest55.valid_endpoint "ws://localhost:80"));
+  line "drive.valid_endpoint.huge_port" (dw_tf (Drive_manifest55.valid_endpoint "ws://127.0.0.1:99999999999999999999"));
+  line "drive.valid_endpoint.max_int_port" (dw_tf (Drive_manifest55.valid_endpoint "ws://127.0.0.1:4611686018427387903"));
+  line "drive.valid_endpoint.over_int_port" (dw_tf (Drive_manifest55.valid_endpoint "ws://127.0.0.1:4611686018427387904"));
+  line "drive.valid_endpoint.query" (dw_tf (Drive_manifest55.valid_endpoint "ws://127.0.0.1:80?x=1"));
+  line "drive.valid_endpoint.empty" (dw_tf (Drive_manifest55.valid_endpoint ""));
+  line "drive.valid_endpoint.prefix_only" (dw_tf (Drive_manifest55.valid_endpoint "ws://127.0.0.1"));
+  line "drive.valid_endpoint.space_port" (dw_tf (Drive_manifest55.valid_endpoint "ws://127.0.0.1: 80"));
+  line "drive.decode.basic" (dw_drive_decode "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:40900\",\"backend\":\"ws://127.0.0.1:40950\"}}");
+  line "drive.decode.viewport" (dw_drive_decode "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:40900\",\"backend\":\"ws://127.0.0.1:40950\"},\"viewport\":{\"cols\":120,\"rows\":40}}");
+  line "drive.decode.timeline" (dw_drive_decode "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:40900\",\"backend\":\"ws://127.0.0.1:40950\"},\"recording\":{\"timeline\":\"/tmp/t.jsonl\"}}");
+  line "drive.decode.both" (dw_drive_decode "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:40900\",\"backend\":\"ws://127.0.0.1:40950\"},\"viewport\":{\"cols\":1,\"rows\":1},\"recording\":{\"timeline\":\"/\"}}");
+  line "drive.decode.extra_fields" (dw_drive_decode "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:40900\",\"backend\":\"ws://127.0.0.1:40950\"},\"name\":\"x\",\"viewport\":{\"cols\":80,\"rows\":24,\"extra\":true}}");
+  line "drive.decode.dup_keys" (dw_drive_decode "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"ui\":\"ws://127.0.0.1:2\",\"backend\":\"ws://127.0.0.1:3\"}}");
+  line "drive.decode.jsonc" (dw_drive_decode "{// comment\n\"endpoints\":{\"ui\":\"ws://127.0.0.1:40900\",\"backend\":\"ws://127.0.0.1:40950\"},}");
+  line "drive.decode.missing_endpoints" (dw_drive_decode "{}");
+  line "drive.decode.endpoints_null" (dw_drive_decode "{\"endpoints\":null}");
+  line "drive.decode.endpoints_string" (dw_drive_decode "{\"endpoints\":\"x\"}");
+  line "drive.decode.missing_backend" (dw_drive_decode "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\"}}");
+  line "drive.decode.ui_number" (dw_drive_decode "{\"endpoints\":{\"ui\":1,\"backend\":\"ws://127.0.0.1:2\"}}");
+  line "drive.decode.ui_bad" (dw_drive_decode "{\"endpoints\":{\"ui\":\"http://x\",\"backend\":\"ws://127.0.0.1:2\"}}");
+  line "drive.decode.backend_bad" (dw_drive_decode "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:1\",\"backend\":\"ws://10.0.0.1:2\"}}");
+  line "drive.decode.viewport_zero" (dw_drive_decode "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:40900\",\"backend\":\"ws://127.0.0.1:40950\"},\"viewport\":{\"cols\":0,\"rows\":40}}");
+  line "drive.decode.viewport_negative" (dw_drive_decode "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:40900\",\"backend\":\"ws://127.0.0.1:40950\"},\"viewport\":{\"cols\":-5,\"rows\":40}}");
+  line "drive.decode.viewport_float" (dw_drive_decode "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:40900\",\"backend\":\"ws://127.0.0.1:40950\"},\"viewport\":{\"cols\":12.5,\"rows\":40}}");
+  line "drive.decode.viewport_exp" (dw_drive_decode "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:40900\",\"backend\":\"ws://127.0.0.1:40950\"},\"viewport\":{\"cols\":1e2,\"rows\":40}}");
+  line "drive.decode.viewport_string" (dw_drive_decode "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:40900\",\"backend\":\"ws://127.0.0.1:40950\"},\"viewport\":{\"cols\":\"120\",\"rows\":40}}");
+  line "drive.decode.viewport_missing_rows" (dw_drive_decode "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:40900\",\"backend\":\"ws://127.0.0.1:40950\"},\"viewport\":{\"cols\":120}}");
+  line "drive.decode.viewport_null" (dw_drive_decode "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:40900\",\"backend\":\"ws://127.0.0.1:40950\"},\"viewport\":null}");
+  line "drive.decode.viewport_huge" (dw_drive_decode "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:40900\",\"backend\":\"ws://127.0.0.1:40950\"},\"viewport\":{\"cols\":4611686018427387904,\"rows\":40}}");
+  line "drive.decode.timeline_relative" (dw_drive_decode "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:40900\",\"backend\":\"ws://127.0.0.1:40950\"},\"recording\":{\"timeline\":\"rel/t\"}}");
+  line "drive.decode.timeline_empty" (dw_drive_decode "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:40900\",\"backend\":\"ws://127.0.0.1:40950\"},\"recording\":{\"timeline\":\"\"}}");
+  line "drive.decode.timeline_number" (dw_drive_decode "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:40900\",\"backend\":\"ws://127.0.0.1:40950\"},\"recording\":{\"timeline\":3}}");
+  line "drive.decode.recording_null" (dw_drive_decode "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:40900\",\"backend\":\"ws://127.0.0.1:40950\"},\"recording\":null}");
+  line "drive.decode.recording_empty" (dw_drive_decode "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:40900\",\"backend\":\"ws://127.0.0.1:40950\"},\"recording\":{}}");
+  line "drive.decode.both_bad_viewport_first" (dw_drive_decode "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:40900\",\"backend\":\"ws://127.0.0.1:40950\"},\"viewport\":{\"cols\":0,\"rows\":0},\"recording\":{\"timeline\":\"rel\"}}");
+  line "drive.decode.top_array" (dw_drive_decode "[]");
+  line "drive.decode.top_string" (dw_drive_decode "\"x\"");
+  line "drive.decode.top_null" (dw_drive_decode "null");
+  line "drive.decode.parse_empty" (dw_drive_decode "");
+  line "drive.decode.parse_brace" (dw_drive_decode "{");
+  line "drive.decode.parse_trailing" (dw_drive_decode "{} x");
+  line "drive.decode.parse_bad_key" (dw_drive_decode "{x:1}");
+  line "drive.decode.parse_no_colon" (dw_drive_decode "{\"a\" 1}");
+  line "drive.decode.parse_unterminated" (dw_drive_decode "{\"a\":\"x}");
+  line "drive.decode.parse_bad_escape" (dw_drive_decode "{\"a\":\"\\q\"}");
+  line "drive.decode.parse_bad_literal" (dw_drive_decode "tru");
+  line "drive.decode.parse_bad_number" (dw_drive_decode "{\"a\":1.}");
+  line "drive.decode.parse_array_sep" (dw_drive_decode "[1 2]");
+  line "drive.decode.parse_object_sep" (dw_drive_decode "{\"a\":1 \"b\":2}");
+  line "drive.decode.parse_unexpected_char" (dw_drive_decode "@");
+  line "drive.decode.parse_comment_unterminated" (dw_drive_decode "{/* x");
+  line "drive.decode.parse_control_string" (dw_drive_decode "{\"a\":\"x\ty\"}");
+  line "drive.decode.parse_bad_unicode" (dw_drive_decode "{\"a\":\"\\u00zz\"}");
+  line "drive.resolve.unset" (dw_drive_resolve "-" "missing" "");
+  line "drive.resolve.unset_explicit" (dw_drive_resolve "OPENCODE_DRIVE=-" "missing" "");
+  line "drive.resolve.invalid_name" (dw_drive_resolve "OPENCODE_DRIVE=-bad" "missing" "");
+  line "drive.resolve.empty_name" (dw_drive_resolve "OPENCODE_DRIVE=" "missing" "");
+  line "drive.resolve.default_one" (dw_drive_resolve "OPENCODE_DRIVE=1" "missing" "");
+  line "drive.resolve.registry_ok" (dw_drive_resolve "OPENCODE_DRIVE=inst1;DRIVE_REGISTRY_DIR=/tmp/dw55-drive/reg" "file" "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:40900\",\"backend\":\"ws://127.0.0.1:40950\"},\"viewport\":{\"cols\":100,\"rows\":30}}");
+  line "drive.resolve.registry_missing" (dw_drive_resolve "OPENCODE_DRIVE=inst1;DRIVE_REGISTRY_DIR=/tmp/dw55-drive/reg" "missing" "");
+  line "drive.resolve.registry_dir_state" (dw_drive_resolve "OPENCODE_DRIVE=inst1;DRIVE_REGISTRY_DIR=/tmp/dw55-drive/reg" "dir" "");
+  line "drive.resolve.registry_decode_err" (dw_drive_resolve "OPENCODE_DRIVE=inst1;DRIVE_REGISTRY_DIR=/tmp/dw55-drive/reg" "file" "{\"endpoints\":{}}");
+  line "drive.resolve.registry_parse_err" (dw_drive_resolve "OPENCODE_DRIVE=inst1;DRIVE_REGISTRY_DIR=/tmp/dw55-drive/reg" "file" "not json");
+  line "drive.resolve.xdg_missing" (dw_drive_resolve "OPENCODE_DRIVE=inst2;XDG_STATE_HOME=/tmp/dw55-drive/xdg" "missing" "");
+  line "drive.resolve.xdg_ok" (dw_drive_resolve "OPENCODE_DRIVE=inst2;XDG_STATE_HOME=/tmp/dw55-drive/xdg" "file" "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:40900\",\"backend\":\"ws://127.0.0.1:40950\"},\"viewport\":{\"cols\":100,\"rows\":30}}");
+  line "drive.resolve.home_missing" (dw_drive_resolve "OPENCODE_DRIVE=inst3;HOME=/tmp/dw55-drive/home" "missing" "");
+  line "drive.resolve.home_ok" (dw_drive_resolve "OPENCODE_DRIVE=inst3;HOME=/tmp/dw55-drive/home" "file" "{\"endpoints\":{\"ui\":\"ws://127.0.0.1:40900\",\"backend\":\"ws://127.0.0.1:40950\"},\"viewport\":{\"cols\":100,\"rows\":30}}");
+  line "drive.resolve.home_unset_missing" (dw_drive_resolve "OPENCODE_DRIVE=inst4" "missing" "");
+  line "drive.resolve.xdg_empty_missing" (dw_drive_resolve "OPENCODE_DRIVE=inst5;XDG_STATE_HOME=" "missing" "");
+  line "drive.resolve.registry_empty_missing" (dw_drive_resolve "OPENCODE_DRIVE=inst6;DRIVE_REGISTRY_DIR=" "missing" "");
+  line "drive.resolve.registry_slash_missing" (dw_drive_resolve "OPENCODE_DRIVE=inst7;DRIVE_REGISTRY_DIR=/tmp/dw55-drive/reg/" "missing" "");
+  line "drive.resolve.registry_beats_xdg" (dw_drive_resolve "OPENCODE_DRIVE=inst8;DRIVE_REGISTRY_DIR=/tmp/dw55-drive/reg;XDG_STATE_HOME=/tmp/dw55-drive/xdg" "missing" "");
+  line "ws.guid" (Websocket55.guid);
+  line "ws.base64.empty" (Websocket55.base64_encode "");
+  line "ws.base64.f" (Websocket55.base64_encode "f");
+  line "ws.base64.fo" (Websocket55.base64_encode "fo");
+  line "ws.base64.foo" (Websocket55.base64_encode "foo");
+  line "ws.base64.foob" (Websocket55.base64_encode "foob");
+  line "ws.base64.fooba" (Websocket55.base64_encode "fooba");
+  line "ws.base64.foobar" (Websocket55.base64_encode "foobar");
+  line "ws.base64.binary" (Websocket55.base64_encode " ÿ");
+  line "ws.hex_to_bytes.empty" (dw_hex (Websocket55.hex_to_bytes ""));
+  line "ws.hex_to_bytes.basic" (dw_hex (Websocket55.hex_to_bytes "00ff10"));
+  line "ws.hex_to_bytes.upper" (dw_hex (Websocket55.hex_to_bytes "AABB"));
+  line "ws.hex_to_bytes.odd" (dw_hex (Websocket55.hex_to_bytes "abc"));
+  line "ws.hex_to_bytes.invalid" (dw_hex (Websocket55.hex_to_bytes "zz11"));
+  line "ws.hex_to_bytes.mixed_invalid" (dw_hex (Websocket55.hex_to_bytes "0g1g"));
+  line "ws.accept_key.rfc" (Websocket55.accept_key "dGhlIHNhbXBsZSBub25jZQ==");
+  line "ws.handshake.rfc" (dw_esc (Websocket55.handshake_response "dGhlIHNhbXBsZSBub25jZQ=="));
+  line "ws.accept_key.empty" (Websocket55.accept_key "");
+  line "ws.handshake.empty" (dw_esc (Websocket55.handshake_response ""));
+  line "ws.accept_key.short" (Websocket55.accept_key "abc");
+  line "ws.handshake.short" (dw_esc (Websocket55.handshake_response "abc"));
+  line "ws.accept_key.long" (Websocket55.accept_key "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx");
+  line "ws.handshake.long" (dw_esc (Websocket55.handshake_response "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"));
+  line "ws.opcode_of_int.-1" (dw_opcode_name (Websocket55.opcode_of_int (-1)));
+  line "ws.opcode_of_int.0" (dw_opcode_name (Websocket55.opcode_of_int (0)));
+  line "ws.opcode_of_int.1" (dw_opcode_name (Websocket55.opcode_of_int (1)));
+  line "ws.opcode_of_int.2" (dw_opcode_name (Websocket55.opcode_of_int (2)));
+  line "ws.opcode_of_int.3" (dw_opcode_name (Websocket55.opcode_of_int (3)));
+  line "ws.opcode_of_int.7" (dw_opcode_name (Websocket55.opcode_of_int (7)));
+  line "ws.opcode_of_int.8" (dw_opcode_name (Websocket55.opcode_of_int (8)));
+  line "ws.opcode_of_int.9" (dw_opcode_name (Websocket55.opcode_of_int (9)));
+  line "ws.opcode_of_int.10" (dw_opcode_name (Websocket55.opcode_of_int (10)));
+  line "ws.opcode_of_int.11" (dw_opcode_name (Websocket55.opcode_of_int (11)));
+  line "ws.opcode_of_int.15" (dw_opcode_name (Websocket55.opcode_of_int (15)));
+  line "ws.opcode_of_int.16" (dw_opcode_name (Websocket55.opcode_of_int (16)));
+  line "ws.opcode_of_int.100" (dw_opcode_name (Websocket55.opcode_of_int (100)));
+  line "ws.int_of_opcode.Continuation" (string_of_int (Websocket55.int_of_opcode (dw_opcode_of_name "Continuation")));
+  line "ws.int_of_opcode.Text" (string_of_int (Websocket55.int_of_opcode (dw_opcode_of_name "Text")));
+  line "ws.int_of_opcode.Binary" (string_of_int (Websocket55.int_of_opcode (dw_opcode_of_name "Binary")));
+  line "ws.int_of_opcode.Close" (string_of_int (Websocket55.int_of_opcode (dw_opcode_of_name "Close")));
+  line "ws.int_of_opcode.Ping" (string_of_int (Websocket55.int_of_opcode (dw_opcode_of_name "Ping")));
+  line "ws.int_of_opcode.Pong" (string_of_int (Websocket55.int_of_opcode (dw_opcode_of_name "Pong")));
+  line "ws.int_of_opcode.Other_3" (string_of_int (Websocket55.int_of_opcode (dw_opcode_of_name "Other:3")));
+  line "ws.int_of_opcode.Other_15" (string_of_int (Websocket55.int_of_opcode (dw_opcode_of_name "Other:15")));
+  line "ws.int_of_opcode.Other_neg2" (string_of_int (Websocket55.int_of_opcode (dw_opcode_of_name "Other:-2")));
+  line "ws.encode.text_hi" (dw_frame_render (Websocket55.encode_frame ~fin:true (Websocket55.opcode_of_int 1) "Hi"));
+  line "ws.encode.text_empty" (dw_frame_render (Websocket55.encode_frame ~fin:true (Websocket55.opcode_of_int 1) ""));
+  line "ws.encode.binary" (dw_frame_render (Websocket55.encode_frame ~fin:true (Websocket55.opcode_of_int 2) " ÿ"));
+  line "ws.encode.fin0_text" (dw_frame_render (Websocket55.encode_frame ~fin:false (Websocket55.opcode_of_int 1) "part"));
+  line "ws.encode.continuation" (dw_frame_render (Websocket55.encode_frame ~fin:false (Websocket55.opcode_of_int 0) "more"));
+  line "ws.encode.ping" (dw_frame_render (Websocket55.encode_frame ~fin:true (Websocket55.opcode_of_int 9) "ping"));
+  line "ws.encode.pong" (dw_frame_render (Websocket55.encode_frame ~fin:true (Websocket55.opcode_of_int 10) ""));
+  line "ws.encode.other_op" (dw_frame_render (Websocket55.encode_frame ~fin:true (Websocket55.opcode_of_int 3) "x"));
+  line "ws.encode.close_op" (dw_frame_render (Websocket55.encode_frame ~fin:true (Websocket55.opcode_of_int 8) "è"));
+  line "ws.encode.unicode" (dw_frame_render (Websocket55.encode_frame ~fin:true (Websocket55.opcode_of_int 1) "héllo"));
+  line "ws.encode.len125" (dw_frame_render (Websocket55.encode_frame Websocket55.Binary (String.make 125 'A')));
+  line "ws.encode.len126" (dw_frame_render (Websocket55.encode_frame Websocket55.Binary (String.make 126 'A')));
+  line "ws.encode.len127" (dw_frame_render (Websocket55.encode_frame Websocket55.Binary (String.make 127 'A')));
+  line "ws.encode.len1000" (dw_frame_render (Websocket55.encode_frame Websocket55.Binary (String.make 1000 'A')));
+  line "ws.encode.len65535" (dw_frame_render (Websocket55.encode_frame Websocket55.Binary (String.make 65535 'A')));
+  line "ws.encode.len65536" (dw_frame_render (Websocket55.encode_frame Websocket55.Binary (String.make 65536 'A')));
+  line "ws.text_frame" (dw_frame_render (Websocket55.text_frame "data"));
+  line "ws.binary_frame" (dw_frame_render (Websocket55.binary_frame "data"));
+  line "ws.pong_frame" (dw_frame_render (Websocket55.pong_frame "data"));
+  line "ws.close_frame.normal" (dw_close_frame (1000) "");
+  line "ws.close_frame.going_away" (dw_close_frame (1001) "bye");
+  line "ws.close_frame.protocol" (dw_close_frame (1002) "unmasked");
+  line "ws.close_frame.zero" (dw_close_frame (0) "");
+  line "ws.close_frame.max" (dw_close_frame (65535) "x");
+  line "ws.close_frame.overflow" (dw_close_frame (70000) "");
+  line "ws.close_frame.negative" (dw_close_frame (-1) "");
+  line "ws.close_code.empty" ((match Websocket55.close_code (dw_unhex "") with Some c -> string_of_int c | None -> "-"));
+  line "ws.close_code.one_byte" ((match Websocket55.close_code (dw_unhex "03") with Some c -> string_of_int c | None -> "-"));
+  line "ws.close_code.normal" ((match Websocket55.close_code (dw_unhex "03e8") with Some c -> string_of_int c | None -> "-"));
+  line "ws.close_code.with_reason" ((match Websocket55.close_code (dw_unhex "03e8627965") with Some c -> string_of_int c | None -> "-"));
+  line "ws.close_code.zero" ((match Websocket55.close_code (dw_unhex "0000") with Some c -> string_of_int c | None -> "-"));
+  line "ws.close_code.max" ((match Websocket55.close_code (dw_unhex "ffff") with Some c -> string_of_int c | None -> "-"));
+  line "ws.feed.text_hi" (dw_feed_script "818201020304496b");
+  line "ws.feed.empty_text" (dw_feed_script "818001020304");
+  line "ws.feed.binary" (dw_feed_script "82830102030401fd13");
+  line "ws.feed.ping_pong" (dw_feed_script "898101020304718a810102030470");
+  line "ws.feed.two_frames" (dw_feed_script "8183010203046e6c6681830102030475756c");
+  line "ws.feed.fragmented" (dw_feed_script "018301020304716371;008301020304756b62;8081010203046d");
+  line "ws.feed.close" (dw_feed_script "88850102030402ea617d64");
+  line "ws.feed.other_opcode" (dw_feed_script "83810102030479");
+  line "ws.feed.rsv_bits" (dw_feed_script "c18201020304496b");
+  line "ws.feed.len126_form_small" (dw_feed_script "81fe000201020304496b");
+  line "ws.feed.len127_form_small" (dw_feed_script "81ff000000000000000201020304496b");
+  line "ws.feed.len200" (dw_feed_script "82fe00c8010203044043424540434245404342454043424540434245404342454043424540434245404342454043424540434245404342454043424540434245404342454043424540434245404342454043424540434245404342454043424540434245404342454043424540434245404342454043424540434245404342454043424540434245404342454043424540434245404342454043424540434245404342454043424540434245404342454043424540434245404342454043424540434245404342454043424540434245");
+  line "ws.feed.split_header" (dw_feed_script "81;850102030449676f686e");
+  line "ws.feed.split_mask" (dw_feed_script "818501;02030449676f686e");
+  line "ws.feed.split_payload" (dw_feed_script "81850102030449676f;686e");
+  line "ws.feed.byte_by_byte" (dw_feed_script "81;82;01;02;03;04;49;6b");
+  line "ws.feed.empty_chunk" (dw_feed_script ";818201020304496b;");
+  line "ws.feed.unmasked" (dw_feed_script "81024869");
+  line "ws.feed.unmasked_after_frame" (dw_feed_script "818201020304496b81024869");
+  line "ws.feed.unmasked_126_incomplete" (dw_feed_script "81fe;00024869");
+  line "ws.feed.too_large_127" (dw_feed_script "81ff000000000400000101020304");
+  line "ws.feed.too_large_negative" (dw_feed_script "81ffffffffffffffffff01020304");
+  line "ws.feed.exact_max_header_only" (dw_feed_script "81ff000000000400000001020304");
+  line "ws.feed.incomplete_127_header" (dw_feed_script "81ff0000;00000000000201020304496b");
+  line "ws.feed.incomplete_126_header" (dw_feed_script "81fe00;0201020304496b");
+  line "ws.feed.mask_zero" (dw_feed_script "8182000000004869");
+  line "ws.feed.after_error" (dw_feed_script "81024869;818201020304496b");
+  line "ai.table.xai_status" (dw_render_csv (List.map (fun (k, v) -> k ^ "=" ^ v) (dw_table "xai_status")));
+  line "ai.table.xai_failure" (dw_render_csv (List.map (fun (k, v) -> k ^ "=" ^ v) (dw_table "xai_failure")));
+  line "ai.table.mm_status" (dw_render_csv (List.map (fun (k, v) -> k ^ "=" ^ v) (dw_table "mm_status")));
+  line "ai.table.mm_failure" (dw_render_csv (List.map (fun (k, v) -> k ^ "=" ^ v) (dw_table "mm_failure")));
+  line "ai.table.queued" (dw_render_csv (List.map (fun (k, v) -> k ^ "=" ^ v) (dw_table "queued")));
+  line "ai.table.assemblyai" (dw_render_csv (List.map (fun (k, v) -> k ^ "=" ^ v) (dw_table "assemblyai")));
+  line "ai.state_of.xai_pending" (Ai_job_outcomes55.state_of (dw_table "xai_status") "pending");
+  line "ai.state_of.xai_done" (Ai_job_outcomes55.state_of (dw_table "xai_status") "done");
+  line "ai.state_of.xai_unknown" (Ai_job_outcomes55.state_of (dw_table "xai_status") "weird");
+  line "ai.state_of.mm_succeeded" (Ai_job_outcomes55.state_of (dw_table "mm_status") "succeeded");
+  line "ai.state_of.custom" (Ai_job_outcomes55.state_of (dw_table "custom:a=running,b=failed") "b");
+  line "ai.state_of.custom_unknown" (Ai_job_outcomes55.state_of (dw_table "custom:a=running") "z");
+  line "ai.failure_of.xai_known" (Ai_job_outcomes55.failure_of (dw_table "xai_failure") (dw_opt "s:permission_denied"));
+  line "ai.failure_of.xai_unknown" (Ai_job_outcomes55.failure_of (dw_table "xai_failure") (dw_opt "s:nope"));
+  line "ai.failure_of.xai_none" (Ai_job_outcomes55.failure_of (dw_table "xai_failure") (dw_opt "-"));
+  line "ai.failure_of.mm_known" (Ai_job_outcomes55.failure_of (dw_table "mm_failure") (dw_opt "s:1002"));
+  line "ai.failure_of.mm_unknown" (Ai_job_outcomes55.failure_of (dw_table "mm_failure") (dw_opt "s:9999"));
+  line "ai.status.running" (dw_outcome_render (Ai_job_outcomes55.status ~name:"Svc" ~table:(dw_table "xai_status") ~raw:"pending" ~failed_tag:"Provider"));
+  line "ai.status.completed" (dw_outcome_render (Ai_job_outcomes55.status ~name:"Svc" ~table:(dw_table "xai_status") ~raw:"done" ~failed_tag:"Provider"));
+  line "ai.status.failed" (dw_outcome_render (Ai_job_outcomes55.status ~name:"Svc" ~table:(dw_table "xai_status") ~raw:"failed" ~failed_tag:"ContentFilter"));
+  line "ai.status.cancelled" (dw_outcome_render (Ai_job_outcomes55.status ~name:"Svc" ~table:(dw_table "mm_status") ~raw:"cancelled" ~failed_tag:"Provider"));
+  line "ai.status.expired" (dw_outcome_render (Ai_job_outcomes55.status ~name:"Svc" ~table:(dw_table "mm_status") ~raw:"expired" ~failed_tag:"Provider"));
+  line "ai.status.unknown_raw" (dw_outcome_render (Ai_job_outcomes55.status ~name:"Svc" ~table:(dw_table "xai_status") ~raw:"weird" ~failed_tag:"Provider"));
+  line "ai.status.unknown_raw_quote" (dw_outcome_render (Ai_job_outcomes55.status ~name:"Svc" ~table:(dw_table "xai_status") ~raw:"a\"b\\c" ~failed_tag:"Provider"));
+  line "ai.status.unknown_raw_newline" (dw_outcome_render (Ai_job_outcomes55.status ~name:"Svc" ~table:(dw_table "xai_status") ~raw:"a\nb" ~failed_tag:"Provider"));
+  line "ai.status.weird_mapped" (dw_outcome_render (Ai_job_outcomes55.status ~name:"Svc" ~table:(dw_table "custom:x=paused") ~raw:"x" ~failed_tag:"Provider"));
+  line "ai.status.empty_raw" (dw_outcome_render (Ai_job_outcomes55.status ~name:"Svc" ~table:(dw_table "xai_status") ~raw:"" ~failed_tag:"Provider"));
+  line "ai.result_failure.running" (Ai_job_outcomes55.result_failure (dw_outcome_of_spec "Running"));
+  line "ai.unfinished.running" (Ai_job_outcomes55.unfinished_message ~name:"Video" ~id:"job-1" (dw_outcome_of_spec "Running"));
+  line "ai.result_failure.completed" (Ai_job_outcomes55.result_failure (dw_outcome_of_spec "Completed"));
+  line "ai.unfinished.completed" (Ai_job_outcomes55.unfinished_message ~name:"Video" ~id:"job-1" (dw_outcome_of_spec "Completed"));
+  line "ai.result_failure.cancelled" (Ai_job_outcomes55.result_failure (dw_outcome_of_spec "Cancelled"));
+  line "ai.unfinished.cancelled" (Ai_job_outcomes55.unfinished_message ~name:"Video" ~id:"job-1" (dw_outcome_of_spec "Cancelled"));
+  line "ai.result_failure.expired" (Ai_job_outcomes55.result_failure (dw_outcome_of_spec "Expired"));
+  line "ai.unfinished.expired" (Ai_job_outcomes55.unfinished_message ~name:"Video" ~id:"job-1" (dw_outcome_of_spec "Expired"));
+  line "ai.result_failure.failed" (Ai_job_outcomes55.result_failure (dw_outcome_of_spec "Failed:RateLimit"));
+  line "ai.unfinished.failed" (Ai_job_outcomes55.unfinished_message ~name:"Video" ~id:"job-1" (dw_outcome_of_spec "Failed:RateLimit"));
+  line "ai.result_failure.invalid" (Ai_job_outcomes55.result_failure (dw_outcome_of_spec "Invalid_output:some message"));
+  line "ai.unfinished.invalid" (Ai_job_outcomes55.unfinished_message ~name:"Video" ~id:"job-1" (dw_outcome_of_spec "Invalid_output:some message"));
+  line "ai.field.string" (dw_field_render (Ai_job_outcomes55.field (Json55.parse_exn "{\"status\":\"done\"}") "status"));
+  line "ai.field_string.string" (dw_opt_render (Ai_job_outcomes55.field_string (Json55.parse_exn "{\"status\":\"done\"}") "status"));
+  line "ai.field.number" (dw_field_render (Ai_job_outcomes55.field (Json55.parse_exn "{\"code\":1002}") "code"));
+  line "ai.field_string.number" (dw_opt_render (Ai_job_outcomes55.field_string (Json55.parse_exn "{\"code\":1002}") "code"));
+  line "ai.field.bool" (dw_field_render (Ai_job_outcomes55.field (Json55.parse_exn "{\"ok\":true}") "ok"));
+  line "ai.field_string.bool" (dw_opt_render (Ai_job_outcomes55.field_string (Json55.parse_exn "{\"ok\":true}") "ok"));
+  line "ai.field.null" (dw_field_render (Ai_job_outcomes55.field (Json55.parse_exn "{\"x\":null}") "x"));
+  line "ai.field_string.null" (dw_opt_render (Ai_job_outcomes55.field_string (Json55.parse_exn "{\"x\":null}") "x"));
+  line "ai.field.array" (dw_field_render (Ai_job_outcomes55.field (Json55.parse_exn "{\"x\":[1,2,3]}") "x"));
+  line "ai.field_string.array" (dw_opt_render (Ai_job_outcomes55.field_string (Json55.parse_exn "{\"x\":[1,2,3]}") "x"));
+  line "ai.field.object" (dw_field_render (Ai_job_outcomes55.field (Json55.parse_exn "{\"x\":{\"a\":1,\"b\":2}}") "x"));
+  line "ai.field_string.object" (dw_opt_render (Ai_job_outcomes55.field_string (Json55.parse_exn "{\"x\":{\"a\":1,\"b\":2}}") "x"));
+  line "ai.field.missing" (dw_field_render (Ai_job_outcomes55.field (Json55.parse_exn "{\"a\":1}") "b"));
+  line "ai.field_string.missing" (dw_opt_render (Ai_job_outcomes55.field_string (Json55.parse_exn "{\"a\":1}") "b"));
+  line "ai.field.non_object" (dw_field_render (Ai_job_outcomes55.field (Json55.parse_exn "[1,2]") "a"));
+  line "ai.field_string.non_object" (dw_opt_render (Ai_job_outcomes55.field_string (Json55.parse_exn "[1,2]") "a"));
+  line "ai.field.dup_key" (dw_field_render (Ai_job_outcomes55.field (Json55.parse_exn "{\"a\":1,\"a\":2}") "a"));
+  line "ai.field_string.dup_key" (dw_opt_render (Ai_job_outcomes55.field_string (Json55.parse_exn "{\"a\":1,\"a\":2}") "a"));
+  line "ai.xai.pending" (dw_ai_status "{\"status\":\"pending\"}" "xai");
+  line "ai.xai.done" (dw_ai_status "{\"status\":\"done\"}" "xai");
+  line "ai.xai.failed_code" (dw_ai_status "{\"status\":\"failed\",\"error\":{\"code\":\"permission_denied\"}}" "xai");
+  line "ai.xai.failed_unknown_code" (dw_ai_status "{\"status\":\"failed\",\"error\":{\"code\":\"nope\"}}" "xai");
+  line "ai.xai.failed_no_error" (dw_ai_status "{\"status\":\"failed\"}" "xai");
+  line "ai.xai.failed_code_number" (dw_ai_status "{\"status\":\"failed\",\"error\":{\"code\":403}}" "xai");
+  line "ai.xai.failed_error_string" (dw_ai_status "{\"status\":\"failed\",\"error\":\"boom\"}" "xai");
+  line "ai.xai.missing_status" (dw_ai_status "{\"id\":\"1\"}" "xai");
+  line "ai.xai.status_number" (dw_ai_status "{\"status\":3}" "xai");
+  line "ai.xai.unknown" (dw_ai_status "{\"status\":\"exploded\"}" "xai");
+  line "ai.xai.canceled_us" (dw_ai_status "{\"status\":\"canceled\"}" "xai");
+  line "ai.xai.non_object" (dw_ai_status "\"done\"" "xai");
+  line "ai.minimax.queued" (dw_ai_status "{\"status\":\"queued\"}" "minimax");
+  line "ai.minimax.task_succeeded" (dw_ai_status "{\"task\":{\"status\":\"succeeded\"}}" "minimax");
+  line "ai.minimax.task_failed_number_code" (dw_ai_status "{\"task\":{\"status\":\"failed\",\"error\":{\"code\":1002}}}" "minimax");
+  line "ai.minimax.task_failed_string_code" (dw_ai_status "{\"task\":{\"status\":\"failed\",\"error\":{\"code\":\"1026\"}}}" "minimax");
+  line "ai.minimax.task_failed_float_code" (dw_ai_status "{\"task\":{\"status\":\"failed\",\"error\":{\"code\":1002.0}}}" "minimax");
+  line "ai.minimax.task_failed_bool_code" (dw_ai_status "{\"task\":{\"status\":\"failed\",\"error\":{\"code\":true}}}" "minimax");
+  line "ai.minimax.task_missing_status" (dw_ai_status "{\"task\":{\"id\":\"1\"}}" "minimax");
+  line "ai.minimax.task_string" (dw_ai_status "{\"task\":\"x\",\"status\":\"queued\"}" "minimax");
+  line "ai.minimax.task_null" (dw_ai_status "{\"task\":null,\"status\":\"queued\"}" "minimax");
+  line "ai.minimax.unknown" (dw_ai_status "{\"status\":\"exploded\"}" "minimax");
+  line "ai.queued.pending" (dw_ai_status "{\"status\":\"pending\"}" "queued");
+  line "ai.queued.done" (dw_ai_status "{\"status\":\"done\"}" "queued");
+  line "ai.queued.failed" (dw_ai_status "{\"status\":\"failed\"}" "queued");
+  line "ai.queued.missing" (dw_ai_status "{}" "queued");
+  line "ai.assemblyai.queued" (dw_ai_status "{\"status\":\"queued\"}" "assemblyai");
+  line "ai.assemblyai.error" (dw_ai_status "{\"status\":\"error\"}" "assemblyai");
+  line "ai.assemblyai.completed" (dw_ai_status "{\"status\":\"completed\"}" "assemblyai");
+  line "ai.assemblyai.missing" (dw_ai_status "{\"status\":null}" "assemblyai");

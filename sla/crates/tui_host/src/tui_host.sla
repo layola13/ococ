@@ -39566,3 +39566,2081 @@ fn th_ca_push_open(secret: Str, id: Str, sealed: Str) -> Str {
     if out[0].len == 0 { return th_s("empty:"); };
     return th_cat(th_s("s:"), out[0]);
 }
+
+// ---------- discovery/flag/drive/ws/ai (TUI55) ----------
+// lib/config_discovery.ml: names, normalize (cwd injected),
+// resolve (= normalize; realpath symlink canonicalization
+// not modeled, oracle Unix stub raises), parent,
+// directories_up, dedup, discover (exists/is_dir injected
+// as csv path sets, oracle real /tmp tree; system directory
+// existence baked from generation host), global_files.
+// lib/flag_service.ml: resolve (Server_seed resolve_flags
+// mirror: registry/opt-in/local-only tables mechanically
+// extracted, OPENCODE_FLAGS getenv injected, entries spec
+// D/I/W:<experimental-json-or-dash> R:<path> joined by
+// semicolon), refresh/make/enabled/current/all state
+// machine over a script, start_session_search (start latch
+// injected), gated_tools, gated_snapshot_changed, registry.
+// lib/drive_manifest.ml: defaults, valid_name,
+// valid_endpoint, decode (real JSON text, Json parse error
+// messages mirrored), resolve (getenv spec KEY=value
+// semicolon joined, manifest file state/content injected,
+// oracle real /tmp file).
+// lib/websocket.ml: guid, base64_encode, hex_to_bytes,
+// accept_key (SHA-1), handshake_response, opcode codec,
+// encode_frame/text/binary/pong/close_frame, close_code,
+// incremental masked-frame parser (feed script of hex
+// chunks).
+// lib/ai_job_outcomes.ml: state_of/failure_of/status/
+// result_failure/unfinished_message, xai/minimax tables
+// mechanically extracted, field/field_string over real
+// JSON text, xai/minimax/queued/assemblyai status.
+
+fn th_dw_csv(spec: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if th_eq(spec, th_s("-")) || spec.len == 0 { return out; };
+    return th_lc_split(spec, 44);
+}
+fn th_dw_render_csv(v: &Vec<Str>) -> Str {
+    if len(v) == 0 { return th_s("-"); };
+    return th_lc_join(v, th_s(","));
+}
+fn th_dw_opt(spec: Str, out: &Vec<Str>) -> bool {
+    if th_eq(spec, th_s("-")) { return false; };
+    th_push_str(out, str_sub(spec, 2, spec.len - 2));
+    return true;
+}
+fn th_dw_opt_render(has: bool, v: Str) -> Str {
+    if has == false { return th_s("-"); };
+    return th_cat(th_s("s:"), v);
+}
+fn th_dw_esc(s: Str) -> Str {
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b == 92 { out = th_cat(out, th_s("\\\\")); }
+        else if b == 13 { out = th_cat(out, th_s("\\r")); }
+        else if b == 10 { out = th_cat(out, th_s("\\n")); }
+        else { out = th_cat(out, str_sub(s, i, 1)); };
+        i = i + 1;
+    }
+    return out;
+}
+fn th_dw_repeat(n: i64, b: i64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < n {
+        th_push_u8(&out, b as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+fn th_dw_rev(v: &Vec<Str>) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = len(v);
+    while i > 0 {
+        i = i - 1;
+        th_push_str(&out, v[i as usize]);
+    }
+    return out;
+}
+
+// ----- config_discovery -----
+fn th_dw_names() -> Str {
+    return th_s("opencode.json,opencode.jsonc");
+}
+fn th_dw_join(dir: Str, name: Str) -> Str {
+    return th_lc_concat(dir, name);
+}
+fn th_dw_normalize(path: Str, cwd: Str) -> Str {
+    let absolute: Str = path;
+    if path.len == 0 || str_byte(path, 0) != 47 {
+        absolute = th_dw_join(cwd, path);
+    };
+    let parts: Vec<Str> = th_lc_split(absolute, 47);
+    let acc: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(parts) {
+        let part: Str = parts[i as usize];
+        if part.len == 0 || th_eq(part, th_s(".")) {
+        } else if th_eq(part, th_s("..")) {
+            if len(acc) > 0 {
+                let d: Str = acc.pop().unwrap();
+            };
+        } else {
+            th_push_str(&acc, part);
+        };
+        i = i + 1;
+    }
+    return th_cat(th_s("/"), th_lc_join(&acc, th_s("/")));
+}
+fn th_dw_resolve(path: Str, cwd: Str) -> Str {
+    return th_dw_normalize(path, cwd);
+}
+fn th_dw_parent(dir: Str, cwd: Str) -> Str {
+    let d: Str = th_dw_normalize(dir, cwd);
+    if th_eq(d, th_s("/")) { return th_s("/"); };
+    return th_lc_dirname(d);
+}
+fn th_dw_directories_up(start: Str, cwd: Str) -> Vec<Str> {
+    let acc: Vec<Str> = Vec::new();
+    let dir: Str = start;
+    while true {
+        let d: Str = th_dw_normalize(dir, cwd);
+        th_push_str(&acc, d);
+        let up: Str = th_dw_parent(d, cwd);
+        if th_eq(up, d) { break; };
+        dir = up;
+    }
+    return acc;
+}
+fn th_dw_dedup(list: &Vec<Str>) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(list) {
+        if th_lc_mem(&out, list[i as usize]) == false {
+            th_push_str(&out, list[i as usize]);
+        };
+        i = i + 1;
+    }
+    return out;
+}
+fn th_dw_directories_up_render(start: Str, cwd: Str) -> Str {
+    let up: Vec<Str> = th_dw_directories_up(start, cwd);
+    return th_dw_render_csv(&up);
+}
+fn th_dw_dedup_render(spec: Str) -> Str {
+    let list: Vec<Str> = th_dw_csv(spec);
+    let dd: Vec<Str> = th_dw_dedup(&list);
+    return th_dw_render_csv(&dd);
+}
+fn th_dw_global_files(config: Str) -> Str {
+    let out: Vec<Str> = Vec::new();
+    th_push_str(&out, th_dw_join(config, th_s("opencode.json")));
+    th_push_str(&out, th_dw_join(config, th_s("opencode.jsonc")));
+    return th_dw_render_csv(&out);
+}
+fn th_dw_discover(home: Str, config: Str, start: Str,
+                  explicit: Str, global_enabled: bool,
+                  project_enabled: bool, claude_enabled: bool,
+                  exists_csv: Str, dirs_csv: Str) -> Str {
+    let cwd: Str = th_s("/tmp/dw55/cwd55");
+    let exists_set: Vec<Str> = th_dw_csv(exists_csv);
+    let dirs_set: Vec<Str> = th_dw_csv(dirs_csv);
+    let system_directory: Str = th_s("/etc/opencode");
+    let global_claude: Str = th_dw_join(home, th_s(".claude"));
+    let global_agents: Str = th_dw_join(home, th_s(".agents"));
+    let config_dirs: Vec<Str> = Vec::new();
+    th_push_str(&config_dirs, system_directory);
+    th_push_str(&config_dirs, config);
+    let global_roots: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(config_dirs) {
+        th_push_str(&global_roots,
+            th_dw_resolve(config_dirs[i as usize], cwd));
+        i = i + 1;
+    }
+    th_push_str(&global_roots, th_dw_resolve(global_claude, cwd));
+    th_push_str(&global_roots, th_dw_resolve(global_agents, cwd));
+    let global_files: Vec<Str> = Vec::new();
+    let names: Vec<Str> = Vec::new();
+    th_push_str(&names, th_s("opencode.json"));
+    th_push_str(&names, th_s("opencode.jsonc"));
+    let a: u64 = 0;
+    while a < len(config_dirs) {
+        let b: u64 = 0;
+        while b < len(names) {
+            th_push_str(&global_files, th_dw_resolve(
+                th_dw_join(config_dirs[a as usize],
+                           names[b as usize]), cwd));
+            b = b + 1;
+        }
+        a = a + 1;
+    }
+    let current: Str = th_dw_resolve(start, cwd);
+    let directories: Vec<Str> = Vec::new();
+    if project_enabled {
+        let resolved_cfg: Vec<Str> = Vec::new();
+        let c: u64 = 0;
+        while c < len(config_dirs) {
+            th_push_str(&resolved_cfg,
+                th_dw_resolve(config_dirs[c as usize], cwd));
+            c = c + 1;
+        }
+        if th_lc_mem(&resolved_cfg, current) {
+            th_push_str(&directories, th_dw_normalize(start, cwd));
+        } else {
+            let up: Vec<Str> = th_dw_directories_up(start, cwd);
+            let d: u64 = 0;
+            while d < len(up) {
+                th_push_str(&directories, up[d as usize]);
+                d = d + 1;
+            }
+        };
+    };
+    let candidates: Vec<Str> = Vec::new();
+    th_push_str(&candidates, th_s(".claude"));
+    th_push_str(&candidates, th_s(".agents"));
+    th_push_str(&candidates, th_s(".opencode"));
+    th_push_str(&candidates, th_s("opencode.jsonc"));
+    th_push_str(&candidates, th_s("opencode.json"));
+    let items: Vec<Str> = Vec::new();
+    let missing: Vec<i64> = Vec::new();
+    let e: u64 = 0;
+    while e < len(directories) {
+        let f: u64 = 0;
+        while f < len(candidates) {
+            let item: Str = th_dw_join(directories[e as usize],
+                                       candidates[f as usize]);
+            let resolved: Str = th_dw_resolve(item, cwd);
+            let visible: bool = true;
+            if global_enabled {
+                if th_lc_mem(&global_roots, resolved)
+                    || th_lc_mem(&global_files, resolved) {
+                    visible = false;
+                };
+            } else {
+                let g: u64 = 0;
+                while g < len(global_roots) {
+                    let root: Str = global_roots[g as usize];
+                    if th_eq(resolved, root)
+                        || (resolved.len > root.len
+                            && th_eq(str_sub(resolved, 0,
+                                             root.len + 1),
+                                     th_cat(root, th_s("/")))) {
+                        visible = false;
+                    };
+                    g = g + 1;
+                }
+            };
+            if visible {
+                th_push_str(&items, item);
+                if th_lc_mem(&exists_set, item) {
+                    th_push_i64(&missing, 0);
+                } else {
+                    th_push_i64(&missing, 1);
+                };
+            };
+            f = f + 1;
+        }
+        e = e + 1;
+    }
+    let system_render: Str = th_s("-");
+    if global_enabled {
+        system_render = th_cat(system_directory, th_cat(th_s(":"),
+            th_lc_tf(th_lc_mem(&dirs_set, system_directory))));
+    };
+    let global_render: Str = th_s("-");
+    if global_enabled {
+        global_render = th_cat(th_s("s:"), config);
+    };
+    let exp_out: Vec<Str> = Vec::new();
+    let exp_render: Str = th_s("-");
+    if th_dw_opt(explicit, &exp_out) {
+        exp_render = th_cat(th_s("s:"),
+            th_dw_normalize(exp_out[0], cwd));
+    };
+    let direct_rev: Vec<Str> = Vec::new();
+    let project_rev: Vec<Str> = Vec::new();
+    let claude_rev: Vec<Str> = Vec::new();
+    let agents_rev: Vec<Str> = Vec::new();
+    if project_enabled {
+        let h: u64 = 0;
+        while h < len(items) {
+            let item: Str = items[h as usize];
+            let base: Str = th_lc_basename(item);
+            if th_eq(base, th_s(".opencode")) {
+                let isd: bool = false;
+                if missing[h as usize] == 0 {
+                    isd = th_lc_mem(&dirs_set, item);
+                };
+                th_push_str(&project_rev, th_cat(item,
+                    th_cat(th_s(":"), th_lc_tf(isd))));
+            } else if th_eq(base, th_s(".claude")) {
+                th_push_str(&claude_rev, item);
+            } else if th_eq(base, th_s(".agents")) {
+                th_push_str(&agents_rev, item);
+            } else {
+                th_push_str(&direct_rev, item);
+            };
+            h = h + 1;
+        }
+    };
+    let direct: Vec<Str> = th_dw_rev(&direct_rev);
+    let project: Vec<Str> = th_dw_rev(&project_rev);
+    let claude_all: Vec<Str> = Vec::new();
+    if global_enabled { th_push_str(&claude_all, global_claude); };
+    let claude_vis: Vec<Str> = th_dw_rev(&claude_rev);
+    let k: u64 = 0;
+    while k < len(claude_vis) {
+        th_push_str(&claude_all, claude_vis[k as usize]);
+        k = k + 1;
+    }
+    let claude: Vec<Str> = Vec::new();
+    if claude_enabled {
+        let dd: Vec<Str> = th_dw_dedup(&claude_all);
+        let m: u64 = 0;
+        while m < len(dd) {
+            th_push_str(&claude, dd[m as usize]);
+            m = m + 1;
+        }
+    };
+    let agents_all: Vec<Str> = Vec::new();
+    if global_enabled { th_push_str(&agents_all, global_agents); };
+    let agents_vis: Vec<Str> = th_dw_rev(&agents_rev);
+    let n: u64 = 0;
+    while n < len(agents_vis) {
+        th_push_str(&agents_all, agents_vis[n as usize]);
+        n = n + 1;
+    }
+    let agents: Vec<Str> = th_dw_dedup(&agents_all);
+    let project_render: Str = th_s("-");
+    if len(project) > 0 {
+        project_render = th_lc_join(&project, th_s(";"));
+    };
+    let out: Str = system_render;
+    out = th_cat(out, th_cat(th_s("|"), global_render));
+    out = th_cat(out, th_cat(th_s("|"), exp_render));
+    out = th_cat(out, th_cat(th_s("|"),
+        th_dw_render_csv(&direct)));
+    out = th_cat(out, th_cat(th_s("|"), project_render));
+    out = th_cat(out, th_cat(th_s("|"),
+        th_dw_render_csv(&claude)));
+    out = th_cat(out, th_cat(th_s("|"),
+        th_dw_render_csv(&agents)));
+    return out;
+}
+
+// ----- flag_service -----
+fn th_dw_flag_registry() -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    th_push_str(&out, th_s("todo"));
+    th_push_str(&out, th_s("media_blob"));
+    th_push_str(&out, th_s("session_asset"));
+    th_push_str(&out, th_s("artifacts"));
+    th_push_str(&out, th_s("console_watches"));
+    th_push_str(&out, th_s("model_promotions"));
+    th_push_str(&out, th_s("model_speeds"));
+    th_push_str(&out, th_s("full_codemode"));
+    th_push_str(&out, th_s("codemode_wait"));
+    th_push_str(&out, th_s("subagent_join"));
+    th_push_str(&out, th_s("codemode_repl"));
+    th_push_str(&out, th_s("codemode_shell_timeout"));
+    th_push_str(&out, th_s("codemode_agents"));
+    th_push_str(&out, th_s("machines"));
+    th_push_str(&out, th_s("home_memory"));
+    th_push_str(&out, th_s("project_overlay"));
+    th_push_str(&out, th_s("opencode_api"));
+    th_push_str(&out, th_s("idle_compaction"));
+    th_push_str(&out, th_s("compaction_jobs"));
+    th_push_str(&out, th_s("sqlite_fts"));
+    th_push_str(&out, th_s("portkey"));
+    th_push_str(&out, th_s("bifrost"));
+    th_push_str(&out, th_s("gateway_discovery"));
+    th_push_str(&out, th_s("identity_status"));
+    th_push_str(&out, th_s("browser_stream_tunnel"));
+    th_push_str(&out, th_s("rich_media"));
+    th_push_str(&out, th_s("mcp_apps"));
+    th_push_str(&out, th_s("no_project"));
+    th_push_str(&out, th_s("sidebar_multi_select"));
+    th_push_str(&out, th_s("env_secrets"));
+    return out;
+}
+fn th_dw_flag_opt_in() -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    th_push_str(&out, th_s("todo"));
+    th_push_str(&out, th_s("codemode_wait"));
+    th_push_str(&out, th_s("env_secrets"));
+    th_push_str(&out, th_s("model_speeds"));
+    th_push_str(&out, th_s("idle_compaction"));
+    return out;
+}
+fn th_dw_flag_local_only() -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    th_push_str(&out, th_s("opencode_api"));
+    return out;
+}
+
+fn th_dw_trim(s: Str) -> Str {
+    let a: u64 = 0;
+    let b: u64 = s.len;
+    while a < b {
+        let c: i64 = str_byte(s, a);
+        if c == 32 || c == 9 || c == 10 || c == 13
+            || c == 11 || c == 12 {
+            a = a + 1;
+        } else { break; };
+    }
+    while b > a {
+        let c: i64 = str_byte(s, b - 1);
+        if c == 32 || c == 9 || c == 10 || c == 13
+            || c == 11 || c == 12 {
+            b = b - 1;
+        } else { break; };
+    }
+    return str_sub(s, a, b - a);
+}
+fn th_dw_flag_env(env_spec: Str) -> Vec<Str> {
+    // returns k=0/1 entries, last-wins order (reversed)
+    let out: Vec<Str> = Vec::new();
+    let holder: Vec<Str> = Vec::new();
+    if th_dw_opt(env_spec, &holder) == false { return out; };
+    let items: Vec<Str> = th_lc_split(holder[0], 44);
+    let rev: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(items) {
+        let item: Str = th_dw_trim(items[i as usize]);
+        if item.len > 0 {
+            if str_byte(item, 0) == 45 {
+                th_push_str(&rev, th_cat(
+                    str_sub(item, 1, item.len - 1), th_s("=0")));
+            } else {
+                th_push_str(&rev, th_cat(item, th_s("=1")));
+            };
+        };
+        i = i + 1;
+    }
+    return th_dw_rev(&rev);
+}
+fn th_dw_assoc_bool(pairs: &Vec<Str>, key: Str,
+                    out: &Vec<i64>) -> bool {
+    let i: u64 = 0;
+    while i < len(pairs) {
+        let p: Str = pairs[i as usize];
+        if th_eq(th_lc_before(p, 61), key) {
+            if th_eq(th_lc_after(p, 61), th_s("1")) {
+                th_push_i64(out, 1);
+            } else {
+                th_push_i64(out, 0);
+            };
+            return true;
+        };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_dw_entries_experimental(entries_spec: Str,
+                              j: &ThJson) -> i64 {
+    // last experimental node or -1; also fills all_flags via
+    // th_dw_entries_all_flags separately
+    let last: i64 = 0 - 1;
+    if th_eq(entries_spec, th_s("-")) || entries_spec.len == 0 {
+        return last;
+    };
+    let toks: Vec<Str> = th_lc_split(entries_spec, 59);
+    let i: u64 = 0;
+    while i < len(toks) {
+        let tok: Str = toks[i as usize];
+        let kind: Str = th_lc_before(tok, 58);
+        let rest: Str = th_lc_after(tok, 58);
+        if th_eq(kind, th_s("R")) == false
+            && th_eq(rest, th_s("-")) == false {
+            let node: i64 = th_json_parse(j, rest);
+            if node >= 0 { last = node; };
+        };
+        i = i + 1;
+    }
+    return last;
+}
+fn th_dw_entries_all_flags(entries_spec: Str) -> bool {
+    let acc: bool = false;
+    if th_eq(entries_spec, th_s("-")) || entries_spec.len == 0 {
+        return acc;
+    };
+    let toks: Vec<Str> = th_lc_split(entries_spec, 59);
+    let i: u64 = 0;
+    while i < len(toks) {
+        let tok: Str = toks[i as usize];
+        let kind: Str = th_lc_before(tok, 58);
+        let rest: Str = th_lc_after(tok, 58);
+        if th_eq(kind, th_s("R")) == false
+            && th_eq(rest, th_s("-")) == false {
+            let j: ThJson = th_json_new();
+            let node: i64 = th_json_parse(&j, rest);
+            if node >= 0 {
+                let v: i64 = th_json_find(&j, node,
+                                           th_s("all_flags"));
+                if v >= 0 && j.kinds[v as usize] == 1 {
+                    acc = th_eq(j.vals[v as usize], th_s("true"));
+                };
+            };
+        };
+        i = i + 1;
+    }
+    return acc;
+}
+fn th_dw_resolve_flags(channel: Str, env_spec: Str,
+                       entries_spec: Str) -> Vec<Str> {
+    // k=0/1:source in registry order
+    let env: Vec<Str> = th_dw_flag_env(env_spec);
+    let all_out: Vec<i64> = Vec::new();
+    let all: bool = th_dw_assoc_bool(&env, th_s("all"), &all_out)
+        && all_out[0] == 1;
+    let j: ThJson = th_json_new();
+    let last_exp: i64 = th_dw_entries_experimental(entries_spec,
+                                                    &j);
+    let all_flags: bool = th_dw_entries_all_flags(entries_spec);
+    let on_by_default: bool = th_eq(channel, th_s("local"))
+        || th_eq(channel, th_s("dev"));
+    let registry: Vec<Str> = th_dw_flag_registry();
+    let opt_in: Vec<Str> = th_dw_flag_opt_in();
+    let local_only: Vec<Str> = th_dw_flag_local_only();
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(registry) {
+        let key: Str = registry[i as usize];
+        let enabled: bool = false;
+        let source: Str = th_s("default");
+        if th_lc_mem(&local_only, key) && on_by_default == false {
+            enabled = false;
+            source = th_s("default");
+        } else {
+            let is_opt_in: bool = th_lc_mem(&opt_in, key);
+            let ov: Vec<i64> = Vec::new();
+            let has_override: bool = th_dw_assoc_bool(&env, key,
+                                                       &ov);
+            let override_val: bool = false;
+            if has_override {
+                override_val = ov[0] == 1;
+            } else if all && is_opt_in == false {
+                has_override = true;
+                override_val = true;
+            };
+            let cfg: Vec<i64> = Vec::new();
+            let has_configured: bool = false;
+            let configured_val: bool = false;
+            if last_exp >= 0 {
+                let v: i64 = th_json_find(&j, last_exp, key);
+                if v >= 0 && j.kinds[v as usize] == 1 {
+                    has_configured = true;
+                    configured_val = th_eq(j.vals[v as usize],
+                                           th_s("true"));
+                };
+            };
+            if has_configured == false && all_flags
+                && is_opt_in == false {
+                has_configured = true;
+                configured_val = true;
+            };
+            if has_override {
+                enabled = override_val;
+                source = th_s("env");
+            } else if has_configured {
+                enabled = configured_val;
+                source = th_s("config");
+            } else {
+                enabled = is_opt_in == false && on_by_default;
+                source = th_s("default");
+            };
+        };
+        let bit: Str = th_s("0");
+        if enabled { bit = th_s("1"); };
+        th_push_str(&out, th_cat(key, th_cat(th_s("="),
+            th_cat(bit, th_cat(th_s(":"), source)))));
+        i = i + 1;
+    }
+    return out;
+}
+fn th_dw_registry_render() -> Str {
+    let registry: Vec<Str> = th_dw_flag_registry();
+    return th_dw_render_csv(&registry);
+}
+fn th_dw_resolve_render(channel: Str, env_spec: Str,
+                        entries_spec: Str) -> Str {
+    let states: Vec<Str> = th_dw_resolve_flags(channel,
+        env_spec, entries_spec);
+    return th_dw_states_render(&states);
+}
+fn th_dw_states_render(states: &Vec<Str>) -> Str {
+    return th_dw_render_csv(states);
+}
+fn th_dw_states_enabled(states: &Vec<Str>) -> Str {
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(states) {
+        let s: Str = states[i as usize];
+        if th_eq(str_sub(s, th_lc_find(s, 61) as u64 + 1, 1),
+                 th_s("1")) {
+            th_push_str(&out, th_lc_before(s, 61));
+        };
+        i = i + 1;
+    }
+    return th_dw_render_csv(&out);
+}
+fn th_dw_state_enabled(states: &Vec<Str>, key: Str) -> bool {
+    let i: u64 = 0;
+    while i < len(states) {
+        let s: Str = states[i as usize];
+        if th_eq(th_lc_before(s, 61), key) {
+            return th_eq(str_sub(s,
+                th_lc_find(s, 61) as u64 + 1, 1), th_s("1"));
+        };
+        i = i + 1;
+    }
+    return false;
+}
+struct ThDwFlags {
+    channel: Str, env_spec: Str, entries_spec: Str,
+    current: Vec<Str>, subscribers: Vec<Str>,
+    log: Vec<Str>, started: bool
+}
+fn th_dw_flags_new() -> ThDwFlags {
+    return ThDwFlags { channel: th_s(""), env_spec: th_s("-"),
+        entries_spec: th_s("-"), current: Vec::new(),
+        subscribers: Vec::new(), log: Vec::new(),
+        started: false };
+}
+fn th_dw_flags_refresh(st: &ThDwFlags) {
+    let next: Vec<Str> = th_dw_resolve_flags(st.channel,
+        st.env_spec, st.entries_spec);
+    let changed: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(next) {
+        let s: Str = next[i as usize];
+        let key: Str = th_lc_before(s, 61);
+        let j: u64 = 0;
+        let found: bool = false;
+        let prev_enabled: bool = false;
+        while j < len(st.current) {
+            let p: Str = st.current[j as usize];
+            if th_eq(th_lc_before(p, 61), key) {
+                found = true;
+                prev_enabled = th_eq(str_sub(p,
+                    th_lc_find(p, 61) as u64 + 1, 1), th_s("1"));
+                break;
+            };
+            j = j + 1;
+        }
+        let next_enabled: bool = th_eq(str_sub(s,
+            th_lc_find(s, 61) as u64 + 1, 1), th_s("1"));
+        if found && prev_enabled != next_enabled {
+            th_push_str(&changed, key);
+        };
+        i = i + 1;
+    }
+    st.current = next;
+    if len(changed) > 0 {
+        let k: u64 = 0;
+        while k < len(st.subscribers) {
+            if th_eq(st.subscribers[k as usize],
+                     th_s("@search")) {
+                if th_lc_mem(&changed, th_s("sqlite_fts")) {
+                    th_dw_flags_apply_search(st);
+                };
+            } else {
+                th_push_str(&st.log, th_cat(
+                    st.subscribers[k as usize], th_cat(th_s(":"),
+                        th_lc_join(&changed, th_s("+")))));
+            };
+            k = k + 1;
+        }
+    };
+}
+fn th_dw_flags_apply_search(st: &ThDwFlags) {
+    let fresh: Vec<Str> = th_dw_resolve_flags(st.channel,
+        st.env_spec, st.entries_spec);
+    if th_dw_state_enabled(&fresh, th_s("sqlite_fts")) {
+        if st.started {
+            th_push_str(&st.log, th_s("start-latched"));
+        } else {
+            st.started = true;
+            th_push_str(&st.log, th_s("start"));
+        };
+    };
+}
+fn th_dw_flag_script(script: Str) -> Str {
+    let st: ThDwFlags = th_dw_flags_new();
+    let toks: Vec<Str> = th_lc_split(script, 126);
+    let i: u64 = 0;
+    while i < len(toks) {
+        let tok: Str = toks[i as usize];
+        let op: Str = th_lc_before(tok, 124);
+        let rest: Str = th_lc_after(tok, 124);
+        if th_eq(op, th_s("init")) {
+            let f: Vec<Str> = th_lc_split(rest, 124);
+            st.channel = f[0];
+            st.env_spec = f[1];
+            st.entries_spec = f[2];
+            st.current = th_dw_resolve_flags(st.channel,
+                st.env_spec, st.entries_spec);
+            th_dw_flags_refresh(&st);
+            th_push_str(&st.log, th_cat(th_s("init:"),
+                th_dw_states_enabled(&st.current)));
+        } else if th_eq(op, th_s("sub")) {
+            th_push_str(&st.subscribers, rest);
+        } else if th_eq(op, th_s("setentries")) {
+            st.entries_spec = rest;
+        } else if th_eq(op, th_s("setenv")) {
+            st.env_spec = rest;
+        } else if th_eq(op, th_s("refresh")) {
+            th_dw_flags_refresh(&st);
+            th_push_str(&st.log, th_cat(th_s("refresh:"),
+                th_dw_states_enabled(&st.current)));
+        } else if th_eq(op, th_s("updated")) {
+            th_dw_flags_refresh(&st);
+            th_push_str(&st.log, th_cat(th_s("updated:"),
+                th_dw_states_enabled(&st.current)));
+        } else if th_eq(op, th_s("enabled")) {
+            let fresh: Vec<Str> = th_dw_resolve_flags(st.channel,
+                st.env_spec, st.entries_spec);
+            th_push_str(&st.log, th_cat(th_s("enabled:"),
+                th_cat(rest, th_cat(th_s("="),
+                    th_lc_tf(th_dw_state_enabled(&fresh,
+                                                 rest))))));
+        } else if th_eq(op, th_s("current")) {
+            th_push_str(&st.log, th_cat(th_s("current:"),
+                th_dw_states_enabled(&st.current)));
+        } else if th_eq(op, th_s("all")) {
+            let fresh: Vec<Str> = th_dw_resolve_flags(st.channel,
+                st.env_spec, st.entries_spec);
+            th_push_str(&st.log, th_cat(th_s("all:"),
+                th_dw_states_enabled(&fresh)));
+        } else if th_eq(op, th_s("resolve")) {
+            let fresh: Vec<Str> = th_dw_resolve_flags(st.channel,
+                st.env_spec, st.entries_spec);
+            th_push_str(&st.log, th_cat(th_s("resolve:"),
+                th_dw_states_render(&fresh)));
+        } else if th_eq(op, th_s("search")) {
+            th_push_str(&st.subscribers, th_s("@search"));
+            th_dw_flags_apply_search(&st);
+        };
+        i = i + 1;
+    }
+    return th_lc_join(&st.log, th_s(";"));
+}
+fn th_dw_flags_spec_enabled(spec: Str, key: Str) -> bool {
+    let pairs: Vec<Str> = th_dw_csv(spec);
+    let out: Vec<i64> = Vec::new();
+    if th_dw_assoc_bool(&pairs, key, &out) {
+        return out[0] == 1;
+    };
+    return false;
+}
+fn th_dw_gated_tools(spec: Str) -> Str {
+    let full: bool = th_dw_flags_spec_enabled(spec,
+        th_s("full_codemode"));
+    let registered: Vec<Str> = Vec::new();
+    th_push_str(&registered, th_s("shell"));
+    th_push_str(&registered, th_s("opencode_session_interrupt"));
+    if th_dw_flags_spec_enabled(spec, th_s("artifacts")) {
+        th_push_str(&registered, th_s("opencode_artifact_create"));
+    };
+    if th_dw_flags_spec_enabled(spec, th_s("todo")) {
+        th_push_str(&registered, th_s("todowrite"));
+    };
+    if full { th_push_str(&registered, th_s("cancel")); };
+    th_push_str(&registered, th_s("websearch"));
+    th_push_str(&registered, th_s("generate_image"));
+    th_push_str(&registered, th_s("generate_video"));
+    th_push_str(&registered, th_s("automation"));
+    let direct: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(registered) {
+        let name: Str = registered[i as usize];
+        let keep: bool = th_eq(name,
+                th_s("opencode_session_interrupt")) == false
+            && th_eq(name, th_s("generate_image")) == false
+            && th_eq(name, th_s("generate_video")) == false
+            && th_eq(name, th_s("automation")) == false
+            && (full && (th_eq(name, th_s("shell"))
+                || th_eq(name, th_s("websearch")))) == false;
+        if keep { th_push_str(&direct, name); };
+        i = i + 1;
+    }
+    return th_cat(th_dw_render_csv(&registered),
+        th_cat(th_s("|"), th_dw_render_csv(&direct)));
+}
+fn th_dw_gated_keys() -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    th_push_str(&out, th_s("todo"));
+    th_push_str(&out, th_s("artifacts"));
+    th_push_str(&out, th_s("full_codemode"));
+    th_push_str(&out, th_s("codemode_wait"));
+    th_push_str(&out, th_s("env_secrets"));
+    th_push_str(&out, th_s("sqlite_fts"));
+    th_push_str(&out, th_s("machines"));
+    th_push_str(&out, th_s("home_memory"));
+    th_push_str(&out, th_s("project_overlay"));
+    th_push_str(&out, th_s("opencode_api"));
+    return out;
+}
+fn th_dw_gated_changed(prev: Str, next: Str) -> bool {
+    let keys: Vec<Str> = th_dw_gated_keys();
+    let i: u64 = 0;
+    while i < len(keys) {
+        if th_dw_flags_spec_enabled(prev, keys[i as usize])
+            != th_dw_flags_spec_enabled(next, keys[i as usize]) {
+            return true;
+        };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_dw_registry_script(script: Str) -> Str {
+    let toks: Vec<Str> = th_lc_split(script, 126);
+    let snapshot: Str = th_s("-");
+    let gated: Str = th_s("");
+    let rebuilds: i64 = 0;
+    let log: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(toks) {
+        let tok: Str = toks[i as usize];
+        let op: Str = th_lc_before(tok, 124);
+        let rest: Str = th_lc_after(tok, 124);
+        if th_eq(op, th_s("init")) {
+            snapshot = rest;
+            gated = th_dw_gated_tools(rest);
+            rebuilds = 1;
+            th_push_str(&log, th_cat(th_s("init:"),
+                th_cat(th_ca_i64(rebuilds), th_cat(th_s(":"),
+                    gated))));
+        } else if th_eq(op, th_s("refresh")) {
+            let changed: bool = th_dw_gated_changed(snapshot,
+                                                     rest);
+            snapshot = rest;
+            if changed {
+                gated = th_dw_gated_tools(rest);
+                rebuilds = rebuilds + 1;
+            };
+            th_push_str(&log, th_cat(th_s("refresh:"),
+                th_cat(th_lc_tf(changed), th_cat(th_s(":"),
+                    th_cat(th_ca_i64(rebuilds),
+                        th_cat(th_s(":"), gated))))));
+        };
+        i = i + 1;
+    }
+    return th_lc_join(&log, th_s(";"));
+}
+
+// ----- drive_manifest -----
+fn th_dw_drive_defaults() -> Str {
+    return th_s("ws://127.0.0.1:40900|ws://127.0.0.1:40950|-|-");
+}
+fn th_dw_alnum(b: i64) -> bool {
+    return (b >= 97 && b <= 122) || (b >= 65 && b <= 90)
+        || (b >= 48 && b <= 57);
+}
+fn th_dw_valid_name(name: Str) -> bool {
+    if name.len < 1 || name.len > 64 { return false; };
+    if th_dw_alnum(str_byte(name, 0)) == false { return false; };
+    let i: u64 = 1;
+    while i < name.len {
+        let b: i64 = str_byte(name, i);
+        if th_dw_alnum(b) == false && b != 46 && b != 95
+            && b != 45 {
+            return false;
+        };
+        i = i + 1;
+    }
+    return true;
+}
+fn th_dw_valid_endpoint(value: Str) -> bool {
+    let prefix: Str = th_s("ws://127.0.0.1:");
+    if value.len <= prefix.len { return false; };
+    if th_eq(str_sub(value, 0, prefix.len), prefix) == false {
+        return false;
+    };
+    let rest: Str = str_sub(value, prefix.len,
+                            value.len - prefix.len);
+    let port_text: Str = th_lc_before(rest, 47);
+    if port_text.len == 0 { return false; };
+    let i: u64 = 0;
+    while i < port_text.len {
+        let b: i64 = str_byte(port_text, i);
+        if b < 48 || b > 57 { return false; };
+        i = i + 1;
+    }
+    if port_text.len > 1 && str_byte(port_text, 0) == 48 {
+        return false;
+    };
+    // OCaml int range: canonical decimal must fit
+    let max_int: Str = th_s("4611686018427387903");
+    if port_text.len > max_int.len { return false; };
+    if port_text.len == max_int.len {
+        let j: u64 = 0;
+        while j < port_text.len {
+            let a: i64 = str_byte(port_text, j);
+            let b: i64 = str_byte(max_int, j);
+            if a > b { return false; };
+            if a < b { return true; };
+            j = j + 1;
+        }
+    };
+    return true;
+}
+fn th_dw_json_skip(s: Str, st: &Vec<i64>) {
+    // st[0]=pos st[1]=ok, st[2..] error rendered via out vec
+    while true {
+        if st[0] == 0 && s.len >= 3
+            && str_byte(s, 0) == 239 && str_byte(s, 1) == 187
+            && str_byte(s, 2) == 191 {
+            st[0] = 3;
+        } else if st[0] < s.len as i64 {
+            let c: i64 = str_byte(s, st[0] as u64);
+            if c == 32 || c == 9 || c == 10 || c == 13 {
+                st[0] = st[0] + 1;
+            } else if c == 47 && st[0] + 1 < s.len as i64
+                && str_byte(s, (st[0] + 1) as u64) == 47 {
+                while st[0] < s.len as i64
+                    && str_byte(s, st[0] as u64) != 10 {
+                    st[0] = st[0] + 1;
+                }
+            } else if c == 47 && st[0] + 1 < s.len as i64
+                && str_byte(s, (st[0] + 1) as u64) == 42 {
+                st[0] = st[0] + 2;
+                let closed: bool = false;
+                while st[0] + 1 < s.len as i64 {
+                    if str_byte(s, st[0] as u64) == 42
+                        && str_byte(s, (st[0] + 1) as u64) == 47 {
+                        st[0] = st[0] + 2;
+                        closed = true;
+                        break;
+                    };
+                    st[0] = st[0] + 1;
+                }
+                if closed == false {
+                    st[1] = 0;
+                    return;
+                };
+            } else {
+                return;
+            };
+        } else {
+            return;
+        };
+    }
+}
+fn th_dw_json_err_at(s: Str, st: &Vec<i64>, out: &Vec<Str>,
+                     msg: Str) {
+    if st[1] == 1 {
+        st[1] = 0;
+        th_push_str(out, msg);
+    };
+}
+fn th_dw_json_string_err(s: Str, st: &Vec<i64>,
+                         out: &Vec<Str>) {
+    // assumes current char is quote
+    st[0] = st[0] + 1;
+    while true {
+        while st[0] < s.len as i64 {
+            let c: i64 = str_byte(s, st[0] as u64);
+            if c != 34 && c != 92 && c >= 32 {
+                st[0] = st[0] + 1;
+            } else { break; };
+        }
+        if st[0] >= s.len as i64 {
+            th_dw_json_err_at(s, st, out,
+                              th_s("Unterminated string"));
+            return;
+        };
+        let c: i64 = str_byte(s, st[0] as u64);
+        if c == 34 {
+            st[0] = st[0] + 1;
+            return;
+        } else if c == 92 {
+            st[0] = st[0] + 1;
+            if st[0] >= s.len as i64 {
+                th_dw_json_err_at(s, st, out,
+                                  th_s("Unterminated string"));
+                return;
+            };
+            let e: i64 = str_byte(s, st[0] as u64);
+            st[0] = st[0] + 1;
+            if e == 34 || e == 92 || e == 47 || e == 98
+                || e == 102 || e == 110 || e == 114
+                || e == 116 {
+            } else if e == 117 {
+                let ok: bool = th_dw_json_hex4_err(s, st, out);
+                if ok == false { return; };
+            } else {
+                th_dw_json_err_at(s, st, out,
+                    th_s("Invalid escape sequence"));
+                return;
+            };
+        } else {
+            th_dw_json_err_at(s, st, out,
+                th_s("Control character in string"));
+            return;
+        };
+    }
+}
+fn th_dw_json_hex4_err(s: Str, st: &Vec<i64>,
+                       out: &Vec<Str>) -> bool {
+    if st[0] + 4 > s.len as i64 {
+        th_dw_json_err_at(s, st, out,
+                          th_s("Invalid unicode escape"));
+        return false;
+    };
+    let code: i64 = 0;
+    let i: i64 = 0;
+    while i < 4 {
+        let c: i64 = str_byte(s, (st[0] + i) as u64);
+        let d: i64 = 0 - 1;
+        if c >= 48 && c <= 57 { d = c - 48; };
+        if c >= 97 && c <= 102 { d = c - 87; };
+        if c >= 65 && c <= 70 { d = c - 55; };
+        if d < 0 {
+            th_dw_json_err_at(s, st, out,
+                              th_s("Invalid unicode escape"));
+            return false;
+        };
+        code = code * 16 + d;
+        i = i + 1;
+    }
+    st[0] = st[0] + 4;
+    if code >= 55296 && code <= 56319 {
+        if st[0] + 1 < s.len as i64
+            && str_byte(s, st[0] as u64) == 92
+            && str_byte(s, (st[0] + 1) as u64) == 117 {
+            st[0] = st[0] + 2;
+            return th_dw_json_hex4_raw(s, st, out);
+        };
+    };
+    return true;
+}
+fn th_dw_json_hex4_raw(s: Str, st: &Vec<i64>,
+                       out: &Vec<Str>) -> bool {
+    if st[0] + 4 > s.len as i64 {
+        th_dw_json_err_at(s, st, out,
+                          th_s("Invalid unicode escape"));
+        return false;
+    };
+    let i: i64 = 0;
+    while i < 4 {
+        let c: i64 = str_byte(s, (st[0] + i) as u64);
+        let ok: bool = (c >= 48 && c <= 57)
+            || (c >= 97 && c <= 102) || (c >= 65 && c <= 70);
+        if ok == false {
+            th_dw_json_err_at(s, st, out,
+                              th_s("Invalid unicode escape"));
+            return false;
+        };
+        i = i + 1;
+    }
+    st[0] = st[0] + 4;
+    return true;
+}
+fn th_dw_json_number_err(s: Str, st: &Vec<i64>,
+                         out: &Vec<Str>) {
+    if st[0] < s.len as i64
+        && str_byte(s, st[0] as u64) == 45 {
+        st[0] = st[0] + 1;
+    };
+    if st[0] >= s.len as i64 {
+        th_dw_json_err_at(s, st, out, th_s("Invalid number"));
+        return;
+    };
+    let c: i64 = str_byte(s, st[0] as u64);
+    if c == 48 {
+        st[0] = st[0] + 1;
+    } else if c >= 49 && c <= 57 {
+        while st[0] < s.len as i64 {
+            let d: i64 = str_byte(s, st[0] as u64);
+            if d >= 48 && d <= 57 {
+                st[0] = st[0] + 1;
+            } else { break; };
+        }
+    } else {
+        th_dw_json_err_at(s, st, out, th_s("Invalid number"));
+        return;
+    };
+    if st[0] < s.len as i64
+        && str_byte(s, st[0] as u64) == 46 {
+        st[0] = st[0] + 1;
+        if st[0] >= s.len as i64
+            || th_pe_is_digit(str_byte(s, st[0] as u64))
+                == false {
+            th_dw_json_err_at(s, st, out, th_s("Invalid number"));
+            return;
+        };
+        while st[0] < s.len as i64
+            && th_pe_is_digit(str_byte(s, st[0] as u64)) {
+            st[0] = st[0] + 1;
+        }
+    };
+    if st[0] < s.len as i64 {
+        let e: i64 = str_byte(s, st[0] as u64);
+        if e == 101 || e == 69 {
+            st[0] = st[0] + 1;
+            if st[0] < s.len as i64 {
+                let sign: i64 = str_byte(s, st[0] as u64);
+                if sign == 43 || sign == 45 {
+                    st[0] = st[0] + 1;
+                };
+            };
+            if st[0] >= s.len as i64
+                || th_pe_is_digit(str_byte(s, st[0] as u64))
+                    == false {
+                th_dw_json_err_at(s, st, out,
+                                  th_s("Invalid number"));
+                return;
+            };
+            while st[0] < s.len as i64
+                && th_pe_is_digit(str_byte(s, st[0] as u64)) {
+                st[0] = st[0] + 1;
+            }
+        };
+    };
+}
+fn th_dw_json_value_err(s: Str, st: &Vec<i64>, out: &Vec<Str>,
+                        depth: i64) {
+    if depth > 512 {
+        th_dw_json_err_at(s, st, out,
+            th_s("Maximum JSON nesting depth exceeded"));
+        return;
+    };
+    th_dw_json_skip(s, st);
+    if st[1] == 0 {
+        if len(out) == 0 {
+            th_push_str(out, th_s("Unterminated comment"));
+        };
+        return;
+    };
+    if st[0] >= s.len as i64 {
+        th_dw_json_err_at(s, st, out,
+                          th_s("Unexpected end of input"));
+        return;
+    };
+    let c: i64 = str_byte(s, st[0] as u64);
+    if c == 123 {
+        th_dw_json_object_err(s, st, out, depth);
+    } else if c == 91 {
+        th_dw_json_array_err(s, st, out, depth);
+    } else if c == 34 {
+        th_dw_json_string_err(s, st, out);
+    } else if c == 116 {
+        th_dw_json_literal_err(s, st, out, th_s("true"));
+    } else if c == 102 {
+        th_dw_json_literal_err(s, st, out, th_s("false"));
+    } else if c == 110 {
+        th_dw_json_literal_err(s, st, out, th_s("null"));
+    } else if c == 45 || th_pe_is_digit(c) {
+        th_dw_json_number_err(s, st, out);
+    } else {
+        th_dw_json_err_at(s, st, out, th_cat(
+            th_s("Unexpected character '"),
+            th_cat(str_sub(s, st[0] as u64, 1), th_s("'"))));
+    };
+}
+fn th_dw_json_literal_err(s: Str, st: &Vec<i64>, out: &Vec<Str>,
+                          word: Str) {
+    if st[0] + word.len as i64 <= s.len as i64
+        && th_eq(str_sub(s, st[0] as u64, word.len), word) {
+        st[0] = st[0] + word.len as i64;
+    } else {
+        th_dw_json_err_at(s, st, out,
+                          th_cat(th_s("Expected "), word));
+    };
+}
+fn th_dw_json_array_err(s: Str, st: &Vec<i64>, out: &Vec<Str>,
+                        depth: i64) {
+    st[0] = st[0] + 1;
+    th_dw_json_skip(s, st);
+    if st[1] == 0 {
+        if len(out) == 0 {
+            th_push_str(out, th_s("Unterminated comment"));
+        };
+        return;
+    };
+    if st[0] < s.len as i64
+        && str_byte(s, st[0] as u64) == 93 {
+        st[0] = st[0] + 1;
+        return;
+    };
+    while true {
+        th_dw_json_value_err(s, st, out, depth + 1);
+        if st[1] == 0 { return; };
+        th_dw_json_skip(s, st);
+        if st[1] == 0 {
+            if len(out) == 0 {
+                th_push_str(out, th_s("Unterminated comment"));
+            };
+            return;
+        };
+        if st[0] >= s.len as i64 {
+            th_dw_json_err_at(s, st, out,
+                              th_s("Expected ',' or ']'"));
+            return;
+        };
+        let c: i64 = str_byte(s, st[0] as u64);
+        if c == 44 {
+            st[0] = st[0] + 1;
+            th_dw_json_skip(s, st);
+            if st[1] == 0 {
+                if len(out) == 0 {
+                    th_push_str(out,
+                                th_s("Unterminated comment"));
+                };
+                return;
+            };
+            if st[0] < s.len as i64
+                && str_byte(s, st[0] as u64) == 93 {
+                st[0] = st[0] + 1;
+                return;
+            };
+        } else if c == 93 {
+            st[0] = st[0] + 1;
+            return;
+        } else {
+            th_dw_json_err_at(s, st, out,
+                              th_s("Expected ',' or ']'"));
+            return;
+        };
+    }
+}
+fn th_dw_json_object_err(s: Str, st: &Vec<i64>, out: &Vec<Str>,
+                         depth: i64) {
+    st[0] = st[0] + 1;
+    th_dw_json_skip(s, st);
+    if st[1] == 0 {
+        if len(out) == 0 {
+            th_push_str(out, th_s("Unterminated comment"));
+        };
+        return;
+    };
+    if st[0] < s.len as i64
+        && str_byte(s, st[0] as u64) == 125 {
+        st[0] = st[0] + 1;
+        return;
+    };
+    while true {
+        th_dw_json_skip(s, st);
+        if st[1] == 0 {
+            if len(out) == 0 {
+                th_push_str(out, th_s("Unterminated comment"));
+            };
+            return;
+        };
+        if st[0] >= s.len as i64
+            || str_byte(s, st[0] as u64) != 34 {
+            th_dw_json_err_at(s, st, out,
+                              th_s("Expected string key"));
+            return;
+        };
+        th_dw_json_string_err(s, st, out);
+        if st[1] == 0 { return; };
+        th_dw_json_skip(s, st);
+        if st[1] == 0 {
+            if len(out) == 0 {
+                th_push_str(out, th_s("Unterminated comment"));
+            };
+            return;
+        };
+        if st[0] >= s.len as i64
+            || str_byte(s, st[0] as u64) != 58 {
+            th_dw_json_err_at(s, st, out, th_s("Expected ':'"));
+            return;
+        };
+        st[0] = st[0] + 1;
+        th_dw_json_value_err(s, st, out, depth + 1);
+        if st[1] == 0 { return; };
+        th_dw_json_skip(s, st);
+        if st[1] == 0 {
+            if len(out) == 0 {
+                th_push_str(out, th_s("Unterminated comment"));
+            };
+            return;
+        };
+        if st[0] >= s.len as i64 {
+            th_dw_json_err_at(s, st, out,
+                              th_s("Expected ',' or '}'"));
+            return;
+        };
+        let c: i64 = str_byte(s, st[0] as u64);
+        if c == 44 {
+            st[0] = st[0] + 1;
+            th_dw_json_skip(s, st);
+            if st[1] == 0 {
+                if len(out) == 0 {
+                    th_push_str(out,
+                                th_s("Unterminated comment"));
+                };
+                return;
+            };
+            if st[0] < s.len as i64
+                && str_byte(s, st[0] as u64) == 125 {
+                st[0] = st[0] + 1;
+                return;
+            };
+        } else if c == 125 {
+            st[0] = st[0] + 1;
+            return;
+        } else {
+            th_dw_json_err_at(s, st, out,
+                              th_s("Expected ',' or '}'"));
+            return;
+        };
+    }
+}
+fn th_dw_json_error(s: Str) -> Str {
+    let st: Vec<i64> = Vec::new();
+    th_push_i64(&st, 0);
+    th_push_i64(&st, 1);
+    let out: Vec<Str> = Vec::new();
+    th_dw_json_value_err(s, &st, &out, 0);
+    if st[1] == 1 {
+        th_dw_json_skip(s, &st);
+        if st[1] == 0 {
+            if len(out) == 0 {
+                th_push_str(&out, th_s("Unterminated comment"));
+            };
+        } else if st[0] != s.len as i64 {
+            th_dw_json_err_at(s, &st, &out,
+                th_s("Unexpected trailing content"));
+        };
+    };
+    if len(out) == 0 { return th_s(""); };
+    return out[0];
+}
+fn th_dw_pos_int(text: Str, out: &Vec<i64>) -> bool {
+    // int_of_string_opt over Json.Number raw, value > 0
+    let i: u64 = 0;
+    let neg: bool = false;
+    if text.len > 0 && str_byte(text, 0) == 45 {
+        neg = true;
+        i = 1;
+    };
+    if i >= text.len { return false; };
+    let v: i64 = 0;
+    while i < text.len {
+        let b: i64 = str_byte(text, i);
+        if b < 48 || b > 57 { return false; };
+        if v > 461168601842738790
+            || (v == 461168601842738790 && b - 48 > 3) {
+            return false;
+        };
+        v = v * 10 + (b - 48);
+        i = i + 1;
+    }
+    if neg { v = 0 - v; };
+    if v <= 0 { return false; };
+    th_push_i64(out, v);
+    return true;
+}
+fn th_dw_drive_decode(contents: Str) -> Str {
+    let j: ThJson = th_json_new();
+    let root: i64 = th_json_parse(&j, contents);
+    if root < 0 {
+        return th_cat(th_s("err:"),
+                      th_dw_json_error(contents));
+    };
+    let endpoints: i64 = th_json_find(&j, root,
+                                      th_s("endpoints"));
+    let ui_out: Vec<Str> = Vec::new();
+    let be_out: Vec<Str> = Vec::new();
+    let has_ui: bool = endpoints >= 0
+        && th_json_str_field(&j, endpoints, th_s("ui"), &ui_out);
+    let has_be: bool = endpoints >= 0
+        && th_json_str_field(&j, endpoints, th_s("backend"),
+                             &be_out);
+    if has_ui == false || has_be == false
+        || th_dw_valid_endpoint(ui_out[0]) == false
+        || th_dw_valid_endpoint(be_out[0]) == false {
+        return th_s("err:endpoints.ui/backend must be loopback WebSocket endpoints with an explicit port");
+    };
+    let viewport_render: Str = th_s("-");
+    let viewport: i64 = th_json_find(&j, root, th_s("viewport"));
+    if viewport >= 0 {
+        let cols_node: i64 = th_json_find(&j, viewport,
+                                          th_s("cols"));
+        let rows_node: i64 = th_json_find(&j, viewport,
+                                          th_s("rows"));
+        let cols: Vec<i64> = Vec::new();
+        let rows: Vec<i64> = Vec::new();
+        let ok_cols: bool = cols_node >= 0
+            && j.kinds[cols_node as usize] == 2
+            && th_dw_pos_int(j.vals[cols_node as usize], &cols);
+        let ok_rows: bool = rows_node >= 0
+            && j.kinds[rows_node as usize] == 2
+            && th_dw_pos_int(j.vals[rows_node as usize], &rows);
+        if ok_cols == false || ok_rows == false {
+            return th_s("err:viewport cols/rows must be positive integers");
+        };
+        viewport_render = th_cat(th_ca_i64(cols[0]),
+            th_cat(th_s("x"), th_ca_i64(rows[0])));
+    };
+    let timeline_render: Str = th_s("-");
+    let recording: i64 = th_json_find(&j, root,
+                                      th_s("recording"));
+    if recording >= 0 {
+        let tl: Vec<Str> = Vec::new();
+        let has_tl: bool = th_json_str_field(&j, recording,
+            th_s("timeline"), &tl);
+        if has_tl == false || tl[0].len == 0
+            || str_byte(tl[0], 0) != 47 {
+            return th_s("err:recording.timeline must be an absolute path");
+        };
+        timeline_render = tl[0];
+    };
+    return th_cat(th_s("ok:"), th_cat(ui_out[0],
+        th_cat(th_s("|"), th_cat(be_out[0],
+        th_cat(th_s("|"), th_cat(viewport_render,
+        th_cat(th_s("|"), timeline_render)))))));
+}
+fn th_dw_env_get(env_spec: Str, key: Str,
+                 out: &Vec<Str>) -> bool {
+    if th_eq(env_spec, th_s("-")) || env_spec.len == 0 {
+        return false;
+    };
+    let toks: Vec<Str> = th_lc_split(env_spec, 59);
+    let i: u64 = 0;
+    while i < len(toks) {
+        let tok: Str = toks[i as usize];
+        if th_eq(th_lc_before(tok, 61), key) {
+            let v: Str = th_lc_after(tok, 61);
+            if th_eq(v, th_s("-")) { return false; };
+            th_push_str(out, v);
+            return true;
+        };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_dw_drive_resolve(env_spec: Str, state: Str,
+                       contents: Str) -> Str {
+    let name_out: Vec<Str> = Vec::new();
+    if th_dw_env_get(env_spec, th_s("OPENCODE_DRIVE"),
+                     &name_out) == false {
+        return th_s("err:config|-|Invalid Drive configuration: OPENCODE_DRIVE is not set");
+    };
+    let name: Str = name_out[0];
+    if th_dw_valid_name(name) == false {
+        return th_s("err:config|-|Invalid Drive configuration: OPENCODE_DRIVE must be a valid Drive instance name");
+    };
+    if th_eq(name, th_s("1")) {
+        return th_cat(th_s("ok:"), th_dw_drive_defaults());
+    };
+    let xdg: Vec<Str> = Vec::new();
+    let state_dir: Str = th_s("");
+    if th_dw_env_get(env_spec, th_s("XDG_STATE_HOME"), &xdg) {
+        state_dir = xdg[0];
+    } else {
+        let home: Vec<Str> = Vec::new();
+        let home_val: Str = th_s("");
+        if th_dw_env_get(env_spec, th_s("HOME"), &home) {
+            home_val = home[0];
+        };
+        state_dir = th_lc_concat(home_val, th_s(".local/state"));
+    };
+    let reg: Vec<Str> = Vec::new();
+    let directory: Str = th_s("");
+    if th_dw_env_get(env_spec, th_s("DRIVE_REGISTRY_DIR"),
+                     &reg) {
+        directory = reg[0];
+    } else {
+        directory = th_lc_concat(state_dir,
+            th_s("opencode-drive/instances"));
+    };
+    let file: Str = th_lc_concat(directory,
+                                 th_cat(name, th_s(".json")));
+    if th_eq(state, th_s("missing")) {
+        return th_cat(th_s("err:not-found|"), th_cat(file,
+            th_cat(th_s("|Drive manifest not found: "), file)));
+    };
+    if th_eq(state, th_s("dir")) {
+        return th_cat(th_s("err:read|"), th_cat(file,
+            th_cat(th_s("|Failed to read Drive manifest: "),
+                   file)));
+    };
+    let decoded: Str = th_dw_drive_decode(contents);
+    if th_eq(str_sub(decoded, 0, 3), th_s("ok:")) {
+        return decoded;
+    };
+    return th_cat(th_s("err:decode|"), th_cat(file,
+        th_cat(th_s("|Invalid Drive manifest: "),
+        th_cat(file, th_cat(th_s(": "),
+            str_sub(decoded, 4, decoded.len - 4))))));
+}
+
+// ----- websocket -----
+fn th_dw_ws_guid() -> Str {
+    return th_s("258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
+}
+fn th_dw_hex_bytes(hex: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i + 1 < hex.len {
+        let hi: i64 = th_op_hex_digit(str_byte(hex, i));
+        let lo: i64 = th_op_hex_digit(str_byte(hex, i + 1));
+        th_push_u8(&out, (hi * 16 + lo) as u8);
+        i = i + 2;
+    }
+    return str_from_vec(out);
+}
+fn th_dw_sha1_rol(x: i64, n: i64) -> i64 {
+    return ((x << n) | (x >> (32 - n))) & 4294967295;
+}
+fn th_dw_sha1_hex(text: Str) -> Str {
+    let len: i64 = text.len as i64;
+    let bitlen: i64 = len * 8;
+    let pad_len: i64 = (56 - ((len + 1) % 64) + 64) % 64;
+    let total: i64 = len + 1 + pad_len + 8;
+    let h: Vec<i64> = Vec::new();
+    th_push_i64(&h, 1732584193);
+    th_push_i64(&h, 4023233417);
+    th_push_i64(&h, 2562383102);
+    th_push_i64(&h, 271733878);
+    th_push_i64(&h, 3285377520);
+    let block: i64 = 0;
+    while block < total / 64 {
+        let w: Vec<i64> = Vec::new();
+        let i: i64 = 0;
+        while i < 80 {
+            th_push_i64(&w, 0);
+            i = i + 1;
+        }
+        let t: i64 = 0;
+        while t < 16 {
+            let v: i64 = 0;
+            let k: i64 = 0;
+            while k < 4 {
+                let idx: i64 = block * 64 + t * 4 + k;
+                let b: i64 = 0;
+                if idx < len {
+                    b = str_byte(text, idx as u64);
+                } else if idx == len {
+                    b = 128;
+                } else if idx >= total - 8 {
+                    let shift: i64 = (total - 1 - idx) * 8;
+                    b = (bitlen >> shift) & 255;
+                };
+                v = (v << 8) | b;
+                k = k + 1;
+            }
+            w[t as usize] = v;
+            t = t + 1;
+        }
+        let t2: i64 = 16;
+        while t2 < 80 {
+            w[t2 as usize] = th_dw_sha1_rol(
+                w[(t2 - 3) as usize] ^ w[(t2 - 8) as usize]
+                ^ w[(t2 - 14) as usize] ^ w[(t2 - 16) as usize],
+                1);
+            t2 = t2 + 1;
+        }
+        let a: i64 = h[0];
+        let b: i64 = h[1];
+        let c: i64 = h[2];
+        let d: i64 = h[3];
+        let e: i64 = h[4];
+        let t3: i64 = 0;
+        while t3 < 80 {
+            let f: i64 = 0;
+            let kk: i64 = 0;
+            if t3 < 20 {
+                f = (b & c) | ((b ^ 4294967295) & d);
+                kk = 1518500249;
+            } else if t3 < 40 {
+                f = b ^ c ^ d;
+                kk = 1859775393;
+            } else if t3 < 60 {
+                f = (b & c) | (b & d) | (c & d);
+                kk = 2400959708;
+            } else {
+                f = b ^ c ^ d;
+                kk = 3395469782;
+            };
+            let tmp: i64 = (th_dw_sha1_rol(a, 5) + f + e + kk
+                + w[t3 as usize]) & 4294967295;
+            e = d;
+            d = c;
+            c = th_dw_sha1_rol(b, 30);
+            b = a;
+            a = tmp;
+            t3 = t3 + 1;
+        }
+        h[0] = (h[0] + a) & 4294967295;
+        h[1] = (h[1] + b) & 4294967295;
+        h[2] = (h[2] + c) & 4294967295;
+        h[3] = (h[3] + d) & 4294967295;
+        h[4] = (h[4] + e) & 4294967295;
+        block = block + 1;
+    }
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < len(h) {
+        let v: i64 = h[i as usize];
+        let shift: i64 = 28;
+        while shift >= 0 {
+            out = th_cat(out, str_sub(
+                th_s("0123456789abcdef"),
+                ((v >> shift) & 15) as u64, 1));
+            shift = shift - 4;
+        }
+        i = i + 1;
+    }
+    return out;
+}
+fn th_dw_accept_key(key: Str) -> Str {
+    return th_base64(th_dw_hex_bytes(
+        th_dw_sha1_hex(th_cat(key, th_dw_ws_guid()))));
+}
+fn th_dw_handshake(key: Str) -> Str {
+    return th_dw_esc(th_cat(
+        th_s("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "),
+        th_cat(th_dw_accept_key(key), th_s("\r\n\r\n"))));
+}
+fn th_dw_opcode_name(n: i64) -> Str {
+    if n == 0 { return th_s("Continuation"); };
+    if n == 1 { return th_s("Text"); };
+    if n == 2 { return th_s("Binary"); };
+    if n == 8 { return th_s("Close"); };
+    if n == 9 { return th_s("Ping"); };
+    if n == 10 { return th_s("Pong"); };
+    return th_cat(th_s("Other:"), th_ca_i64(n));
+}
+fn th_dw_opcode_int(name: Str) -> i64 {
+    if th_eq(name, th_s("Continuation")) { return 0; };
+    if th_eq(name, th_s("Text")) { return 1; };
+    if th_eq(name, th_s("Binary")) { return 2; };
+    if th_eq(name, th_s("Close")) { return 8; };
+    if th_eq(name, th_s("Ping")) { return 9; };
+    if th_eq(name, th_s("Pong")) { return 10; };
+    return th_lc_parse_int(th_lc_after(name, 58));
+}
+fn th_dw_encode_frame(fin: bool, opcode: i64,
+                      payload: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let b0: i64 = opcode;
+    if fin { b0 = b0 | 128; };
+    th_push_u8(&out, b0 as u8);
+    let plen: i64 = payload.len as i64;
+    if plen < 126 {
+        th_push_u8(&out, plen as u8);
+    } else if plen <= 65535 {
+        th_push_u8(&out, 126);
+        th_push_u8(&out, (plen >> 8) as u8);
+        th_push_u8(&out, (plen & 255) as u8);
+    } else {
+        th_push_u8(&out, 127);
+        let i: i64 = 7;
+        while i >= 0 {
+            th_push_u8(&out,
+                ((plen >> (8 * i)) & 255) as u8);
+            i = i - 1;
+        }
+    };
+    let head: Str = str_from_vec(out);
+    return th_cat(head, payload);
+}
+fn th_dw_frame_render(frame: Str) -> Str {
+    if frame.len <= 300 {
+        return th_op_hex_render(frame);
+    };
+    return th_cat(th_ca_i64(frame.len as i64), th_cat(th_s(":"),
+        th_cat(th_op_hex_render(str_sub(frame, 0, 10)),
+        th_cat(th_s(":"),
+            th_op_hex_render(str_sub(frame, frame.len - 4,
+                                     4))))));
+}
+fn th_dw_close_frame(code: i64, reason: Str) -> Str {
+    let payload: Vec<u8> = Vec::new();
+    th_push_u8(&payload, (code >> 8) as u8);
+    th_push_u8(&payload, (code & 255) as u8);
+    return th_dw_encode_frame(true, 8,
+        th_cat(str_from_vec(payload), reason));
+}
+fn th_dw_close_frame_render(code: i64, reason: Str) -> Str {
+    if code < 0 || code > 65535 {
+        return th_s("raise:Invalid_argument");
+    };
+    return th_dw_frame_render(th_dw_close_frame(code, reason));
+}
+fn th_dw_close_code(payload_hex: Str) -> Str {
+    let payload: Str = th_dw_hex_bytes(payload_hex);
+    if payload.len < 2 { return th_s("-"); };
+    return th_ca_i64((str_byte(payload, 0) << 8)
+                     | str_byte(payload, 1));
+}
+struct ThDwParser {
+    pending: Str
+}
+fn th_dw_feed(st: &ThDwParser, chunk: Str) -> Str {
+    let data: Str = th_cat(st.pending, chunk);
+    let dlen: i64 = data.len as i64;
+    let frames: Vec<Str> = Vec::new();
+    let offset: i64 = 0;
+    while true {
+        if dlen - offset < 2 {
+            st.pending = str_sub(data, offset as u64,
+                                 (dlen - offset) as u64);
+            if len(frames) == 0 { return th_s("frames:-"); };
+            return th_cat(th_s("frames:"),
+                          th_lc_join(&frames, th_s(",")));
+        };
+        let b0: i64 = str_byte(data, offset as u64);
+        let b1: i64 = str_byte(data, (offset + 1) as u64);
+        let fin: bool = (b0 & 128) != 0;
+        let opcode: i64 = b0 & 15;
+        let masked: bool = (b1 & 128) != 0;
+        let short_len: i64 = b1 & 127;
+        let header_len: i64 = 0;
+        let payload_len: i64 = 0;
+        if short_len < 126 {
+            header_len = 2;
+            payload_len = short_len;
+        } else if short_len == 126 {
+            if dlen - offset < 4 {
+                header_len = 0 - 1;
+            } else {
+                header_len = 4;
+                payload_len =
+                    (str_byte(data, (offset + 2) as u64) << 8)
+                    | str_byte(data, (offset + 3) as u64);
+            };
+        } else {
+            if dlen - offset < 10 {
+                header_len = 0 - 1;
+            } else {
+                header_len = 10;
+                let v: i64 = 0;
+                let i: i64 = 0;
+                while i < 8 {
+                    v = (v << 8)
+                        | str_byte(data,
+                                   (offset + 2 + i) as u64);
+                    i = i + 1;
+                }
+                payload_len = v;
+            };
+        };
+        if header_len < 0 {
+            st.pending = str_sub(data, offset as u64,
+                                 (dlen - offset) as u64);
+            if len(frames) == 0 { return th_s("frames:-"); };
+            return th_cat(th_s("frames:"),
+                          th_lc_join(&frames, th_s(",")));
+        };
+        if masked == false {
+            return th_s("error:unmasked client frame");
+        };
+        if payload_len < 0 || payload_len > 67108864 {
+            return th_s("error:frame too large");
+        };
+        let mask_offset: i64 = offset + header_len;
+        let payload_offset: i64 = mask_offset + 4;
+        if dlen < payload_offset + payload_len {
+            st.pending = str_sub(data, offset as u64,
+                                 (dlen - offset) as u64);
+            if len(frames) == 0 { return th_s("frames:-"); };
+            return th_cat(th_s("frames:"),
+                          th_lc_join(&frames, th_s(",")));
+        };
+        let payload: Vec<u8> = Vec::new();
+        let i: i64 = 0;
+        while i < payload_len {
+            th_push_u8(&payload,
+                (str_byte(data, (payload_offset + i) as u64)
+                 ^ str_byte(data,
+                     (mask_offset + (i % 4)) as u64)) as u8);
+            i = i + 1;
+        }
+        let fin_s: Str = th_s("0");
+        if fin { fin_s = th_s("1"); };
+        th_push_str(&frames, th_cat(fin_s, th_cat(th_s(":"),
+            th_cat(th_dw_opcode_name(opcode), th_cat(th_s(":"),
+                th_op_hex_render(str_from_vec(payload)))))));
+        offset = payload_offset + payload_len;
+    }
+    return th_s("frames:-");
+}
+fn th_dw_feed_script(script: Str) -> Str {
+    let st: ThDwParser = ThDwParser { pending: th_s("") };
+    let chunks: Vec<Str> = th_lc_split(script, 59);
+    let log: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(chunks) {
+        let chunk: Str = th_dw_hex_bytes(chunks[i as usize]);
+        let result: Str = th_dw_feed(&st, chunk);
+        th_push_str(&log, th_cat(result, th_cat(th_s("|p:"),
+            th_op_hex_render(st.pending))));
+        i = i + 1;
+    }
+    return th_lc_join(&log, th_s(";"));
+}
+
+// ----- ai_job_outcomes -----
+fn th_dw_xai_status_table() -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    th_push_str(&out, th_s("pending=running"));
+    th_push_str(&out, th_s("queued=running"));
+    th_push_str(&out, th_s("running=running"));
+    th_push_str(&out, th_s("processing=running"));
+    th_push_str(&out, th_s("in_progress=running"));
+    th_push_str(&out, th_s("done=completed"));
+    th_push_str(&out, th_s("completed=completed"));
+    th_push_str(&out, th_s("cancelled=cancelled"));
+    th_push_str(&out, th_s("canceled=cancelled"));
+    th_push_str(&out, th_s("failed=failed"));
+    th_push_str(&out, th_s("expired=expired"));
+    return out;
+}
+fn th_dw_xai_failure_table() -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    th_push_str(&out, th_s("invalid_argument=InvalidRequest"));
+    th_push_str(&out, th_s("failed_precondition=InvalidRequest"));
+    th_push_str(&out, th_s("permission_denied=Authentication"));
+    th_push_str(&out, th_s("imagine:content-moderated=ContentFilter"));
+    return out;
+}
+fn th_dw_mm_status_table() -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    th_push_str(&out, th_s("queued=running"));
+    th_push_str(&out, th_s("running=running"));
+    th_push_str(&out, th_s("succeeded=completed"));
+    th_push_str(&out, th_s("failed=failed"));
+    th_push_str(&out, th_s("cancelled=cancelled"));
+    th_push_str(&out, th_s("expired=expired"));
+    return out;
+}
+fn th_dw_mm_failure_table() -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    th_push_str(&out, th_s("1002=RateLimit"));
+    th_push_str(&out, th_s("1004=Authentication"));
+    th_push_str(&out, th_s("1026=ContentFilter"));
+    th_push_str(&out, th_s("1027=ContentFilter"));
+    th_push_str(&out, th_s("1039=RateLimit"));
+    th_push_str(&out, th_s("2013=InvalidRequest"));
+    th_push_str(&out, th_s("2049=Authentication"));
+    return out;
+}
+
+fn th_dw_table(id: Str) -> Vec<Str> {
+    if th_eq(id, th_s("xai_status")) {
+        return th_dw_xai_status_table();
+    };
+    if th_eq(id, th_s("xai_failure")) {
+        return th_dw_xai_failure_table();
+    };
+    if th_eq(id, th_s("mm_status")) {
+        return th_dw_mm_status_table();
+    };
+    if th_eq(id, th_s("mm_failure")) {
+        return th_dw_mm_failure_table();
+    };
+    if th_eq(id, th_s("queued")) {
+        let out: Vec<Str> = Vec::new();
+        th_push_str(&out, th_s("pending=running"));
+        th_push_str(&out, th_s("done=completed"));
+        th_push_str(&out, th_s("failed=failed"));
+        return out;
+    };
+    if th_eq(id, th_s("assemblyai")) {
+        let out: Vec<Str> = Vec::new();
+        th_push_str(&out, th_s("queued=running"));
+        th_push_str(&out, th_s("processing=running"));
+        th_push_str(&out, th_s("completed=completed"));
+        th_push_str(&out, th_s("error=failed"));
+        return out;
+    };
+    // custom:k=v,k=v
+    return th_dw_csv(th_lc_after(id, 58));
+}
+fn th_dw_table_render(id: Str) -> Str {
+    let table: Vec<Str> = th_dw_table(id);
+    return th_dw_render_csv(&table);
+}
+fn th_dw_table_assoc(id: Str, key: Str,
+                     out: &Vec<Str>) -> bool {
+    let table: Vec<Str> = th_dw_table(id);
+    let i: u64 = 0;
+    while i < len(table) {
+        let p: Str = table[i as usize];
+        if th_eq(th_lc_before(p, 61), key) {
+            th_push_str(out, th_lc_after(p, 61));
+            return true;
+        };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_dw_state_of(id: Str, raw: Str) -> Str {
+    let out: Vec<Str> = Vec::new();
+    if th_dw_table_assoc(id, raw, &out) { return out[0]; };
+    return th_s("unknown");
+}
+fn th_dw_failure_of(id: Str, code_spec: Str) -> Str {
+    let holder: Vec<Str> = Vec::new();
+    if th_dw_opt(code_spec, &holder) {
+        let out: Vec<Str> = Vec::new();
+        if th_dw_table_assoc(id, holder[0], &out) {
+            return out[0];
+        };
+    };
+    return th_s("Provider");
+}
+fn th_dw_quote_s(s: Str) -> Str {
+    let out: Str = th_s("\"");
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b == 34 { out = th_cat(out, th_s("\\\"")); }
+        else if b == 92 { out = th_cat(out, th_s("\\\\")); }
+        else if b == 10 { out = th_cat(out, th_s("\\n")); }
+        else if b == 13 { out = th_cat(out, th_s("\\r")); }
+        else if b == 9 { out = th_cat(out, th_s("\\t")); }
+        else if b >= 32 && b < 127 {
+            out = th_cat(out, str_sub(s, i, 1));
+        } else {
+            let d: Str = th_ca_i64(b);
+            if d.len == 1 { d = th_cat(th_s("00"), d); };
+            if d.len == 2 { d = th_cat(th_s("0"), d); };
+            out = th_cat(out, th_cat(th_s("\\"), d));
+        };
+        i = i + 1;
+    }
+    return th_cat(out, th_s("\""));
+}
+fn th_dw_status(name: Str, id: Str, raw: Str,
+                failed_tag: Str) -> Str {
+    let out: Vec<Str> = Vec::new();
+    if th_dw_table_assoc(id, raw, &out) == false {
+        return th_cat(th_s("Invalid_output:"),
+            th_cat(name, th_cat(
+                th_s(" reported an unknown job status: "),
+                th_dw_quote_s(raw))));
+    };
+    let state: Str = out[0];
+    if th_eq(state, th_s("failed")) {
+        return th_cat(th_s("Failed:"), failed_tag);
+    };
+    if th_eq(state, th_s("running")) { return th_s("Running"); };
+    if th_eq(state, th_s("completed")) {
+        return th_s("Completed");
+    };
+    if th_eq(state, th_s("cancelled")) {
+        return th_s("Cancelled");
+    };
+    if th_eq(state, th_s("expired")) { return th_s("Expired"); };
+    return th_cat(th_s("Invalid_output:"),
+        th_cat(name, th_s(" reported an unknown job status")));
+}
+fn th_dw_result_failure(outcome: Str) -> Str {
+    if th_eq(str_sub(outcome, 0, 7), th_s("Failed:")) {
+        return str_sub(outcome, 7, outcome.len - 7);
+    };
+    if th_eq(str_sub(outcome, 0, 15), th_s("Invalid_output:")) {
+        return th_s("InvalidOutput");
+    };
+    if th_eq(outcome, th_s("Completed")) {
+        return th_s("Completed");
+    };
+    return th_s("JobIncomplete");
+}
+fn th_dw_unfinished(name: Str, id: Str, outcome: Str) -> Str {
+    let ended: Str = th_s("");
+    if th_eq(outcome, th_s("Running")) {
+        ended = th_s("has not finished; await it before reading the result");
+    } else if th_eq(outcome, th_s("Cancelled")) {
+        ended = th_s("was cancelled");
+    } else if th_eq(outcome, th_s("Expired")) {
+        ended = th_s("expired");
+    };
+    return th_cat(name, th_cat(th_s(" generation "),
+        th_cat(id, th_cat(th_s(" "), ended))));
+}
+fn th_dw_field_render(j: &ThJson, node: i64) -> Str {
+    if node < 0 { return th_s("-"); };
+    let kind: i64 = j.kinds[node as usize];
+    if kind == 0 { return th_s("null"); };
+    if kind == 1 {
+        return th_cat(th_s("bool:"), j.vals[node as usize]);
+    };
+    if kind == 2 {
+        return th_cat(th_s("number:"), j.vals[node as usize]);
+    };
+    if kind == 3 {
+        return th_cat(th_s("string:"), j.vals[node as usize]);
+    };
+    if kind == 4 {
+        return th_cat(th_s("array:"),
+            th_ca_i64(j.kcount[node as usize]));
+    };
+    let keys: Vec<Str> = Vec::new();
+    let i: i64 = 0;
+    while i < j.kcount[node as usize] {
+        th_push_str(&keys,
+            j.keys[(j.kstart[node as usize] + i) as usize]);
+        i = i + 1;
+    }
+    return th_cat(th_s("object:"), th_dw_render_csv(&keys));
+}
+fn th_dw_field(body: Str, key: Str) -> Str {
+    let j: ThJson = th_json_new();
+    let root: i64 = th_json_parse(&j, body);
+    if root < 0 { return th_s("-"); };
+    return th_dw_field_render(&j, th_json_find(&j, root, key));
+}
+fn th_dw_field_string(body: Str, key: Str) -> Str {
+    let j: ThJson = th_json_new();
+    let root: i64 = th_json_parse(&j, body);
+    if root < 0 { return th_s("-"); };
+    let out: Vec<Str> = Vec::new();
+    if th_json_str_field(&j, root, key, &out) {
+        return th_cat(th_s("s:"), out[0]);
+    };
+    return th_s("-");
+}
+fn th_dw_ai_status(body: Str, which: Str) -> Str {
+    let j: ThJson = th_json_new();
+    let root: i64 = th_json_parse(&j, body);
+    let name: Str = th_s("");
+    let table_id: Str = th_s("");
+    let failure_id: Str = th_s("");
+    let invalid: Str = th_s("");
+    if th_eq(which, th_s("xai")) {
+        name = th_s("xAI Video");
+        table_id = th_s("xai_status");
+        failure_id = th_s("xai_failure");
+        invalid = th_s("xAI Video returned an invalid response");
+    } else if th_eq(which, th_s("minimax")) {
+        name = th_s("MiniMax Video");
+        table_id = th_s("mm_status");
+        failure_id = th_s("mm_failure");
+        invalid = th_s("MiniMax Video returned an invalid response");
+    } else if th_eq(which, th_s("queued")) {
+        name = th_s("Queued Image");
+        table_id = th_s("queued");
+        invalid = th_s("Queued Image returned an invalid response");
+    } else {
+        name = th_s("AssemblyAI");
+        table_id = th_s("assemblyai");
+        invalid = th_s("AssemblyAI returned an invalid response");
+    };
+    let node: i64 = root;
+    if th_eq(which, th_s("minimax")) && root >= 0 {
+        let task: i64 = th_json_find(&j, root, th_s("task"));
+        if task >= 0 { node = task; };
+    };
+    let raw_out: Vec<Str> = Vec::new();
+    if node < 0 || th_json_str_field(&j, node, th_s("status"),
+                                     &raw_out) == false {
+        return th_cat(th_s("Invalid_output:"), invalid);
+    };
+    let failed_tag: Str = th_s("Provider");
+    if failure_id.len > 0 {
+        let code_spec: Str = th_s("-");
+        let error: i64 = th_json_find(&j, node, th_s("error"));
+        if error >= 0 {
+            if th_eq(which, th_s("xai")) {
+                let code: Vec<Str> = Vec::new();
+                if th_json_str_field(&j, error, th_s("code"),
+                                     &code) {
+                    code_spec = th_cat(th_s("s:"), code[0]);
+                };
+            } else {
+                let code_node: i64 = th_json_find(&j, error,
+                                                  th_s("code"));
+                if code_node >= 0
+                    && (j.kinds[code_node as usize] == 2
+                        || j.kinds[code_node as usize] == 3) {
+                    code_spec = th_cat(th_s("s:"),
+                        j.vals[code_node as usize]);
+                };
+            };
+        };
+        failed_tag = th_dw_failure_of(failure_id, code_spec);
+    };
+    return th_dw_status(name, table_id, raw_out[0], failed_tag);
+}
