@@ -144,6 +144,139 @@ let pad_end width text =
   let len = utf16_length text in
   if len >= width then text else text ^ String.make (width - len) ' '
 
+(* ui/src/lib.rs terminal_text, applied by commands/auth.rs list
+   and commands/models.rs to the whole joined output (after the
+   padding/sort above, which read the raw text): the ansi-regex
+   sequences go -- an OSC (ESC ] ... BEL, ESC \, or U+009C) or
+   ESC/U+009B, intermediates []()#;?, optional digit params
+   (\d{1,4} then [;:] \d{0,4} repeats) and a final in
+   [\dA-PR-TZcf-nq-uy=><~], in regex preference order, so a bare
+   ESC 7 m is one sequence (params 7, final m) and ESC [ 12345 m
+   leaves the m (params take four digits, the fifth is the
+   final) -- then every C0/C1 control and DEL except tab and
+   newline. A C1 OSC (U+009D) is no sequence: its controls go
+   and its text stays. *)
+let terminal_text text =
+  let n = String.length text in
+  let c1_at i cp =
+    i + 1 < n && Char.code text.[i] = 0xC2 && Char.code text.[i + 1] = cp
+  in
+  let digit c = c >= '0' && c <= '9' in
+  let final c =
+    digit c
+    || (c >= 'A' && c <= 'P')
+    || (c >= 'R' && c <= 'T')
+    || c = 'Z'
+    || (c >= 'c' && c <= 'n')
+    || (c >= 'q' && c <= 'u')
+    || c = 'y' || c = '=' || c = '>' || c = '<' || c = '~'
+  in
+  let digit_run pos =
+    let rec go i = if i < n && digit text.[i] then go (i + 1) else i in
+    go pos - pos
+  in
+  let descending hi lo =
+    let rec go value acc =
+      if value < lo then acc else go (value - 1) (value :: acc)
+    in
+    List.rev (go hi [])
+  in
+  (* The ends a ([;:] \d{0,4})* tail can reach from [pos], in
+     regex preference order (more repetitions, more digits,
+     first); memoized, since a crafted label could otherwise
+     make the search exponential where the Rust regex is not. *)
+  let rep_memo = Hashtbl.create 16 in
+  let rec rep_ends pos =
+    match Hashtbl.find_opt rep_memo pos with
+    | Some ends -> ends
+    | None ->
+        let ends =
+          (if pos < n && (text.[pos] = ';' || text.[pos] = ':') then
+             descending (min 4 (digit_run (pos + 1))) 0
+             |> List.concat_map (fun take -> rep_ends (pos + 1 + take))
+           else [])
+          @ [ pos ]
+        in
+        Hashtbl.replace rep_memo pos ends;
+        ends
+  in
+  let param_ends pos =
+    let run = digit_run pos in
+    if run = 0 then [ pos ]
+    else
+      (descending (min 4 run) 1
+      |> List.concat_map (fun take -> rep_ends (pos + take)))
+      @ [ pos ]
+  in
+  let ansi_end i =
+    let osc =
+      if i + 1 < n && text.[i] = '\027' && text.[i + 1] = ']' then
+        let rec scan j =
+          if j >= n then None
+          else if text.[j] = '\007' then Some (j + 1)
+          else if c1_at j 0x9C then Some (j + 2)
+          else if text.[j] = '\027' then
+            if j + 1 < n && text.[j + 1] = '\\' then Some (j + 2) else None
+          else scan (j + 1)
+        in
+        scan (i + 2)
+      else None
+    in
+    match osc with
+    | Some _ as found -> found
+    | None -> (
+        let base =
+          if text.[i] = '\027' then Some (i + 1)
+          else if c1_at i 0x9B then Some (i + 2)
+          else None
+        in
+        match base with
+        | None -> None
+        | Some base ->
+            let rec intermediates count =
+              if
+                base + count < n
+                && List.mem text.[base + count]
+                     [ '['; ']'; '('; ')'; '#'; ';'; '?' ]
+              then intermediates (count + 1)
+              else count
+            in
+            let rec try_count count =
+              if count < 0 then None
+              else
+                let rec try_ends = function
+                  | [] -> try_count (count - 1)
+                  | stop :: rest ->
+                      if stop < n && final text.[stop] then Some (stop + 1)
+                      else try_ends rest
+                in
+                try_ends (param_ends (base + count))
+            in
+            try_count (intermediates 0))
+  in
+  let buffer = Buffer.create n in
+  let rec go i =
+    if i < n then
+      match ansi_end i with
+      | Some after -> go after
+      | None ->
+          let byte = Char.code text.[i] in
+          if
+            (byte < 0x20 && byte <> 0x09 && byte <> 0x0A) || byte = 0x7F
+          then go (i + 1)
+          else if
+            byte = 0xC2 && i + 1 < n
+            && Char.code text.[i + 1] >= 0x80
+            && Char.code text.[i + 1] <= 0x9F
+          then go (i + 2)
+          else begin
+            Buffer.add_char buffer text.[i];
+            go (i + 1)
+          end
+  in
+  go 0;
+  Buffer.contents buffer
+
 (* auth list: only integrations with connections are listed. Default
    format pads the integration name to max length + 2 and the source
    to 28, then "stored" or "environment"; empty output is exactly
@@ -193,12 +326,13 @@ let auth_list_output ~format integrations =
               0 rows
             + 2
           in
-          String.concat "\n"
-            (List.map
-               (fun (name, source, kind) ->
-                 pad_end width name ^ pad_end 28 source ^ kind)
-               rows)
-          ^ "\n")
+          terminal_text
+            (String.concat "\n"
+               (List.map
+                  (fun (name, source, kind) ->
+                    pad_end width name ^ pad_end 28 source ^ kind)
+                  rows)
+            ^ "\n"))
 
 (* models: one "providerID/modelID" per line, sorted, trailing
    newline; no models means no output at all. The original sorts with
@@ -211,4 +345,6 @@ let models_output models =
     |> List.map (fun model -> model.provider_id ^ "/" ^ model.id)
     |> List.sort Fuzzy.locale_compare
   in
-  match lines with [] -> "" | _ -> String.concat "\n" lines ^ "\n"
+  match lines with
+  | [] -> ""
+  | _ -> terminal_text (String.concat "\n" lines ^ "\n")
