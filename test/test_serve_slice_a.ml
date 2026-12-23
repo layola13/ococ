@@ -2321,4 +2321,69 @@ let () =
          error.Message.type_ = "provider.transport"
      | _ -> false);
 
+  (* ===== D17 retry-after boundary values (self-select) =====
+     Face: boundary retryAfterMs values through the drain
+     (Session_runner.call_provider -> retry_delay_ms).
+     D13/D16 pin a large floor (60000) and a far-over-cap
+     value (9999999 -> 900000); the max(jittered,
+     min(retry_after, cap)) edges are unpinned end to end,
+     no product change:
+     (D17-low) rate-limit retryAfterMs=1000 is below the
+     jittered 2000 base (min 1600): the jittered gap wins,
+     sleep stays in_jitter 2000, never 1000.
+     (D17-zero) retryAfterMs=0 likewise leaves the jittered
+     gap untouched.
+     (D17-neg) retryAfterMs=-5000 likewise: a negative floor
+     never shortens or negates the sleep.
+     (D17-cap) retryAfterMs=900000 exactly is the cap
+     itself: sleep exactly 900000.
+     (D17-over) retryAfterMs=900001, one ms over the cap,
+     still sleeps exactly 900000. *)
+  let session, runner, requests, sleeps =
+    d13_leg "rate-limit" 1_000
+  in
+  check "D17-low outcome"
+    (prompt runner session "d17-low" = Session_runner.Succeeded);
+  check "D17-low two calls" (List.length !requests = 2);
+  check "D17-low jittered gap wins"
+    (match !sleeps with [ ms ] -> in_jitter 2000 ms | _ -> false);
+  check "D17-low idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+  let session, runner, requests, sleeps = d13_leg "rate-limit" 0 in
+  check "D17-zero outcome"
+    (prompt runner session "d17-zero" = Session_runner.Succeeded);
+  check "D17-zero two calls" (List.length !requests = 2);
+  check "D17-zero jittered gap untouched"
+    (match !sleeps with [ ms ] -> in_jitter 2000 ms | _ -> false);
+  check "D17-zero idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+  let session, runner, requests, sleeps =
+    d13_leg "provider.rate-limit" (-5_000)
+  in
+  check "D17-neg outcome"
+    (prompt runner session "d17-neg" = Session_runner.Succeeded);
+  check "D17-neg two calls" (List.length !requests = 2);
+  check "D17-neg jittered gap untouched"
+    (match !sleeps with [ ms ] -> in_jitter 2000 ms | _ -> false);
+  check "D17-neg idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+  let session, runner, requests, sleeps =
+    d13_leg "internal" 900_000
+  in
+  check "D17-cap outcome"
+    (prompt runner session "d17-cap" = Session_runner.Succeeded);
+  check "D17-cap two calls" (List.length !requests = 2);
+  check "D17-cap sleep exactly cap" (!sleeps = [ 900_000 ]);
+  check "D17-cap idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+  let session, runner, requests, sleeps =
+    d13_leg "provider.internal" 900_001
+  in
+  check "D17-over outcome"
+    (prompt runner session "d17-over" = Session_runner.Succeeded);
+  check "D17-over two calls" (List.length !requests = 2);
+  check "D17-over sleep capped" (!sleeps = [ 900_000 ]);
+  check "D17-over idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+
   print_endline "test_serve_slice_a ok"
