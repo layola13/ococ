@@ -11322,8 +11322,21 @@ let cycle_model state ~favorite direction =
         model_variants_of state entry.provider_id entry.model_id
       in
       let variant =
-        preferred_variant state ~provider_id:entry.provider_id
-          ~model_id:entry.model_id ~variants
+        (* local.rs select_model: cycling back onto the current
+           model (a single-entry list, a duplicate copy) keeps
+           the current selection's variant, normalized and
+           filtered to the model's variants, instead of reading
+           the preferred one -- the model dialog's reselect rule;
+           only a different model goes through preferred() *)
+        if tui.Tui.provider = entry.provider_id
+           && tui.Tui.model = entry.model_id
+        then
+          match Model_preference.normalize_variant state.variant_current with
+          | Some v when List.mem v variants -> Some v
+          | _ -> None
+        else
+          preferred_variant state ~provider_id:entry.provider_id
+            ~model_id:entry.model_id ~variants
       in
       let app = state.live.app in
       let tui =
