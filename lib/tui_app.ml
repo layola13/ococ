@@ -282,7 +282,7 @@ type state = {
   latest_hovered : bool; (* session-jump-to-latest hover *)
   stuck_hovered : bool; (* sticky group header hover *)
   transcript_hovered : string option;
-  (* group-view.tsx header hover: disclosure key under pointer *)
+  (* transcript row hover: disclosure/compaction key under pointer *)
   queued_hovered : bool; (* QueuedPromptDock hover *)
   (* routes/session scrollbox: None = sticky bottom, Some n =
      n lines from the transcript top (independent scroll state) *)
@@ -17404,17 +17404,13 @@ let step_connect_form state form key =
                | _ -> (
                    match connect_prompt_edit prompt key with
                    | Some prompt ->
-                       let value =
-                         Connect.form_text_value field prompt.cp_text
-                       in
-                       let cf_error =
-                         match form.cf_error with
-                         | Some _
-                           when Connect.form_validate_value field value
-                                = None ->
-                             None
-                         | error -> error
-                       in
+                       (* dialogs/integration/form.rs text():
+                          the error slot is set only on a failed
+                          confirm and typing never clears it --
+                          the clear-on-valid edit is the
+                          string-with-custom choice editor's
+                          alone (dialog-integration.tsx
+                          onContentChange) *)
                        ( set_connect_view state
                            (Some
                               (Connect_form
@@ -17422,7 +17418,6 @@ let step_connect_form state form key =
                                    form with
                                    cf_text = prompt.cp_text;
                                    cf_cursor = prompt.cp_cursor;
-                                   cf_error;
                                  })),
                          Continue )
                    | None -> (state, Continue)))))
@@ -24733,10 +24728,12 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
         && x < layout.tabs_width + layout.content_width
         && stuck_header_of state <> None
       in
-      (* group-view.tsx onMouseOver/onMouseOut: the disclosure
-         header row under the pointer takes the hover color;
-         leaving the row (or the transcript) clears it.  The
-         sticky copy on the first line is stuck_hovered's. *)
+      (* group-view.tsx / CompactionMessage onMouseOver/
+         onMouseOut: the disclosure header (or foldable
+         compaction divider) row under the pointer takes the
+         hover color; leaving the row (or the transcript)
+         clears it.  The sticky copy on the first line is
+         stuck_hovered's. *)
       let transcript_hovered =
         if kind <> `Drag || state.mouse_press <> None then
           state.transcript_hovered
@@ -24759,7 +24756,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
             group_summary_spans_of state
             |> List.find_opt (fun (span : Tui_message.summary_span) ->
                    span.span_offset = history_row
-                   && Tui_message.is_group_hover_key span.span_key)
+                   && Tui_message.is_transcript_hover_key span.span_key)
             |> Option.map (fun (span : Tui_message.summary_span) ->
                    span.span_key)
       in
