@@ -18998,6 +18998,44 @@ fn h_case_879() {
     h_run_case(cl_s("ab7-mini-eq-dup-prompt"), code, &st, &detail);
 }
 
+fn h_case_880() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("mini"));
+    argv.push(cl_s("--continue=true"));
+    argv.push(cl_s("--continue=false"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-mini-eq-dup-continue"), code, &st, &detail);
+}
+
+fn h_case_881() {
+    let st: ClState = h_new_state();
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/cwd"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/cwd"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/home"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/home"));
+    cl_fs_mkdir_p(&st, cl_s("/tmp/clifix/tmp"));
+    cl_real_mkdir_p(cl_s("/tmp/clifix/tmp"));
+    let detail: Vec<Str> = Vec::new();
+    let code: i64 = 0;
+    let argv: Vec<Str> = Vec::new();
+    argv.push(cl_s("opencode"));
+    argv.push(cl_s("mini"));
+    argv.push(cl_s("--fork=true"));
+    argv.push(cl_s("--fork=false"));
+    code = cl_run(&st, &argv);
+    h_run_case(cl_s("ab7-mini-eq-dup-fork"), code, &st, &detail);
+}
+
 fn main() -> i64 {
     h_case_0();
     h_case_1();
@@ -19879,5 +19917,7 @@ fn main() -> i64 {
     h_case_877();
     h_case_878();
     h_case_879();
+    h_case_880();
+    h_case_881();
     return 0;
 }
