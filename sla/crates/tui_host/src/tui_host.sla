@@ -33,6 +33,7 @@
 // docs/TUI-HOST.md. ThHostFace remains the filled shape;
 // th_probe_real fills it from real externs.
 @import "../../str_util/src/str_util.sla"
+@import "../../env_util/src/env_util.sla"
 @import "sa_std/term.sai"
 @import "sa_std/fs.sai"
 
@@ -7481,4 +7482,626 @@ fn th_loop_wait(fx: &ThFx, inp: &ThInput, dec: &ThDecoder,
     };
     if rc == 0 && inp.eof { return 4; };
     return rc;
+}
+
+// ---------- entry state/drive wiring ----------
+// Mirrors lib/global_paths.ml (of_env/ensure_dirs), lib/tui_live.ml
+// create/begin_turn/settle/finish_turn/fail_turn/interrupt_turn/
+// drive/transport_of_provider and lib/message.ml normalize_error/
+// error_of_message. Session/Turn/Message payloads stay with their
+// crates; this layer owns the entry-side state, ordering and
+// classification the cli entry executes. getenv effect wrapper:
+// sys_getenv_opt (str_util); pure classifiers take injected values
+// so the harness never reads the real environment.
+fn th_getenv(name: Str) -> Option<Str> {
+    return sys_getenv_opt(name);
+}
+
+// global_paths env_or: JS `env.X || fallback`, empty falls back.
+fn th_env_or(value: Option<Str>, fallback: Str) -> Str {
+    match value {
+        Option::Some(v) => {
+            if v.len > 0 { return v; };
+            return fallback;
+        },
+        Option::None => { return fallback; },
+    };
+}
+
+fn th_join(dir: Str, name: Str) -> Str {
+    if dir.len == 0 { return name; };
+    if str_byte(dir, dir.len - 1) == 47 { return th_cat(dir, name); };
+    return th_cat(th_cat(dir, th_s("/")), name);
+}
+
+fn th_join2(dir: Str, a: Str, b: Str) -> Str {
+    return th_join(th_join(dir, a), b);
+}
+
+// global_paths resolve_path: absolute name wins, relative resolves
+// against base (relative base against cwd), "."/".." collapse,
+// empty segments drop; result is absolute (leading "/").
+fn th_resolve_path(base: Str, name: Str, cwd: Str) -> Str {
+    let path: Str = th_s("");
+    if name.len > 0 && str_byte(name, 0) == 47 {
+        path = name;
+    } else if base.len > 0 && str_byte(base, 0) == 47 {
+        path = th_join(base, name);
+    } else {
+        path = th_join(th_join(cwd, base), name);
+    };
+    let parts: Vec<Str> = Vec::new();
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i <= path.len {
+        if i == path.len || str_byte(path, i) == 47 {
+            let seg: Str = str_sub(path, start, i - start);
+            if seg.len == 0 || th_eq(seg, th_s(".")) {
+            } else if th_eq(seg, th_s("..")) {
+                if len(parts) > 0 { let dropped: Str = parts.pop().unwrap(); };
+            } else {
+                th_push_str(&parts, seg);
+            };
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    let out: Str = th_s("/");
+    let j: u64 = 0;
+    while j < len(parts) {
+        if j > 0 { out = th_cat(out, th_s("/")); };
+        out = th_cat(out, parts[j]);
+        j = j + 1;
+    }
+    return out;
+}
+
+// database_path: OPENCODE_DB ?? "opencode.db" (empty kept, resolves
+// to the data dir itself); ":memory:" passes through.
+fn th_database_path(db_env: Option<Str>, data: Str, cwd: Str) -> Str {
+    let filename: Str = th_s("opencode.db");
+    match db_env {
+        Option::Some(v) => { filename = v; },
+        Option::None => {},
+    };
+    if th_eq(filename, th_s(":memory:")) { return filename; };
+    return th_resolve_path(data, filename, cwd);
+}
+
+struct ThEnvIn {
+    os_home: Str,
+    cwd: Str,
+    home: Option<Str>,
+    test_home: Option<Str>,
+    xdg_data: Option<Str>,
+    xdg_cache: Option<Str>,
+    xdg_config: Option<Str>,
+    config_dir: Option<Str>,
+    xdg_state: Option<Str>,
+    tmpdir: Option<Str>,
+    db: Option<Str>,
+}
+
+struct ThPaths {
+    home: Str,
+    data: Str,
+    cache: Str,
+    config: Str,
+    state: Str,
+    tmp: Str,
+    bin: Str,
+    log: Str,
+    repos: Str,
+    db: Str,
+}
+
+// global_paths of_env: OPENCODE_TEST_HOME overrides only the
+// reported home; XDG roots resolve from os_home ($HOME non-empty
+// else passwd, resolved by caller into os_home). OPENCODE_CONFIG_DIR
+// only when non-empty. tmp = TMPDIR||/tmp + /opencode.
+fn th_paths_of_env(e: &ThEnvIn) -> ThPaths {
+    let home: Str = e.os_home;
+    match e.test_home {
+        Option::Some(v) => { home = v; },
+        Option::None => {},
+    };
+    let data: Str = th_join(
+        th_env_or(e.xdg_data, th_join2(e.os_home, th_s(".local"), th_s("share"))),
+        th_s("opencode"));
+    let cache: Str = th_join(
+        th_env_or(e.xdg_cache, th_join(e.os_home, th_s(".cache"))),
+        th_s("opencode"));
+    let config_root: Str = th_join(
+        th_env_or(e.xdg_config, th_join(e.os_home, th_s(".config"))),
+        th_s("opencode"));
+    let config: Str = config_root;
+    match e.config_dir {
+        Option::Some(v) => {
+            if v.len > 0 { config = v; };
+        },
+        Option::None => {},
+    };
+    let state: Str = th_join(
+        th_env_or(e.xdg_state, th_join2(e.os_home, th_s(".local"), th_s("state"))),
+        th_s("opencode"));
+    let tmp: Str = th_join(th_env_or(e.tmpdir, th_s("/tmp")), th_s("opencode"));
+    return ThPaths {
+        home: home, data: data, cache: cache, config: config,
+        state: state, tmp: tmp,
+        bin: th_join(cache, th_s("bin")),
+        log: th_join(data, th_s("log")),
+        repos: th_join(data, th_s("repos")),
+        db: th_database_path(e.db, data, e.cwd),
+    };
+}
+
+// entries order = `opencode debug paths` order.
+fn th_paths_probe(p: &ThPaths) -> Str {
+    let out: Str = th_s("home=");
+    out = th_cat(out, p.home);
+    out = th_cat(out, th_s(";data="));
+    out = th_cat(out, p.data);
+    out = th_cat(out, th_s(";cache="));
+    out = th_cat(out, p.cache);
+    out = th_cat(out, th_s(";config="));
+    out = th_cat(out, p.config);
+    out = th_cat(out, th_s(";state="));
+    out = th_cat(out, p.state);
+    out = th_cat(out, th_s(";tmp="));
+    out = th_cat(out, p.tmp);
+    out = th_cat(out, th_s(";bin="));
+    out = th_cat(out, p.bin);
+    out = th_cat(out, th_s(";log="));
+    out = th_cat(out, p.log);
+    out = th_cat(out, th_s(";repos="));
+    out = th_cat(out, p.repos);
+    out = th_cat(out, th_s(";db="));
+    out = th_cat(out, p.db);
+    return out;
+}
+
+fn th_paths_get(p: &ThPaths, name: Str) -> Str {
+    if th_eq(name, th_s("home")) { return p.home; };
+    if th_eq(name, th_s("data")) { return p.data; };
+    if th_eq(name, th_s("cache")) { return p.cache; };
+    if th_eq(name, th_s("config")) { return p.config; };
+    if th_eq(name, th_s("state")) { return p.state; };
+    if th_eq(name, th_s("tmp")) { return p.tmp; };
+    if th_eq(name, th_s("bin")) { return p.bin; };
+    if th_eq(name, th_s("log")) { return p.log; };
+    if th_eq(name, th_s("repos")) { return p.repos; };
+    if th_eq(name, th_s("db")) { return p.db; };
+    return th_s("");
+}
+
+// ensure_dirs plan: data/config/state/log/bin/repos/tmp, in order
+// (cache itself is not created; bin's mkdir_p creates it).
+fn th_ensure_plan(p: &ThPaths) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    th_push_str(&out, p.data);
+    th_push_str(&out, p.config);
+    th_push_str(&out, p.state);
+    th_push_str(&out, p.log);
+    th_push_str(&out, p.bin);
+    th_push_str(&out, p.repos);
+    th_push_str(&out, p.tmp);
+    return out;
+}
+
+// mkdir_p ancestor plan (pure): every prefix dir that mkdir_p
+// would attempt, shallow first; "",".","/" attempt nothing.
+fn th_mkdir_plan(dir: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if dir.len == 0 || th_eq(dir, th_s(".")) || th_eq(dir, th_s("/")) {
+        return out;
+    };
+    let i: u64 = 0;
+    while i < dir.len {
+        if str_byte(dir, i) == 47 && i > 0 {
+            th_push_str(&out, str_sub(dir, 0, i));
+        };
+        i = i + 1;
+    }
+    th_push_str(&out, dir);
+    return out;
+}
+
+fn th_join_list(parts: Vec<Str>, sep: Str) -> Str {
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < len(parts) {
+        if i > 0 { out = th_cat(out, sep); };
+        out = th_cat(out, parts[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+// Effect: ensure_dirs via sa_fs_mkdir_p per planned dir; errors
+// swallowed per dir exactly like the original (try mkdir_p with
+// _ -> ()). Returns dirs attempted. Native exercise in rerun.
+fn th_ensure_dirs(p: &ThPaths) -> i64 {
+    let plan: Vec<Str> = th_ensure_plan(p);
+    let i: u64 = 0;
+    while i < len(plan) {
+        let dir: Str = plan[i];
+        if dir.len > 0 && th_eq(dir, th_s(".")) == false
+            && th_eq(dir, th_s("/")) == false {
+            sa_fs_mkdir_p(dir.ptr as ptr, dir.len);
+        };
+        i = i + 1;
+    }
+    return len(plan) as i64;
+}
+
+// ---------- structured error (transport_of_provider) ----------
+struct ThError {
+    type_: Str,
+    message: Str,
+    status: i64,
+    has_status: bool,
+    retry_ms: i64,
+    has_retry: bool,
+}
+
+fn th_starts(s: Str, prefix: Str) -> bool {
+    if s.len < prefix.len { return false; };
+    return th_eq(str_sub(s, 0, prefix.len), prefix);
+}
+
+// message.ml normalize_error type mapping.
+fn th_normalize_type(t: Str) -> Str {
+    if th_starts(t, th_s("provider.")) { return t; };
+    if th_starts(t, th_s("compaction.")) { return t; };
+    if th_starts(t, th_s("tool.")) { return t; };
+    if th_eq(t, th_s("unknown")) || th_eq(t, th_s("aborted"))
+        || th_eq(t, th_s("output-limit")) { return t; };
+    if th_eq(t, th_s("rate-limit")) { return th_s("provider.rate-limit"); };
+    if th_eq(t, th_s("quota")) { return th_s("provider.quota"); };
+    if th_eq(t, th_s("context-overflow")) || th_eq(t, th_s("payload-too-large"))
+        || th_eq(t, th_s("media-limit")) || th_eq(t, th_s("invalid-reasoning"))
+        || th_eq(t, th_s("invalid-request")) {
+        return th_s("provider.invalid-request");
+    };
+    if th_eq(t, th_s("auth")) { return th_s("provider.auth"); };
+    if th_eq(t, th_s("content-policy")) || th_eq(t, th_s("content-filter")) {
+        return th_s("provider.content-filter");
+    };
+    if th_eq(t, th_s("internal")) { return th_s("provider.internal"); };
+    if th_eq(t, th_s("unknown-provider")) { return th_s("provider.unknown"); };
+    if th_eq(t, th_s("invalid-output")) || th_eq(t, th_s("incomplete-stream")) {
+        return th_s("provider.invalid-output");
+    };
+    if th_eq(t, th_s("timeout")) || th_eq(t, th_s("network")) {
+        return th_s("provider.transport");
+    };
+    if th_eq(t, th_s("unsupported")) {
+        return th_s("provider.unsupported-operation");
+    };
+    if th_eq(t, th_s("provider-configuration")) { return th_s("unknown"); };
+    return th_cat(th_s("provider."), t);
+}
+
+// transport_of_provider error arm: park structured error with
+// normalized type; retryAfterMs kept only for quota/rate-limit/
+// internal, dropped otherwise. Caller returns Error message.
+fn th_provider_error(problem: Str, message: Str, status: i64,
+                     has_status: bool, retry_ms: i64,
+                     has_retry: bool) -> ThError {
+    let keep: bool = th_eq(problem, th_s("quota"))
+        || th_eq(problem, th_s("rate-limit"))
+        || th_eq(problem, th_s("internal"));
+    return ThError {
+        type_: th_normalize_type(problem), message: message,
+        status: status, has_status: has_status,
+        retry_ms: retry_ms, has_retry: has_retry && keep,
+    };
+}
+
+// message.ml error_of_message: free-limit needles classify,
+// everything else unknown; no status/retry.
+fn th_error_of_message(message: Str) -> ThError {
+    let t: Str = th_s("unknown");
+    if th_contains(message, th_s("FreeUsageLimitError"))
+        || th_contains(message, th_s("Free usage limit reached")) {
+        t = th_s("provider.free-limit");
+    };
+    return ThError {
+        type_: t, message: message, status: 0, has_status: false,
+        retry_ms: 0, has_retry: false,
+    };
+}
+
+fn th_error_probe(e: ThError) -> Str {
+    let out: Str = e.type_;
+    out = th_cat(out, th_s("|"));
+    out = th_cat(out, e.message);
+    out = th_cat(out, th_s("|"));
+    if e.has_status {
+        out = th_cat(out, str_from_string(format("{}", e.status)));
+    } else {
+        out = th_cat(out, th_s("-"));
+    };
+    out = th_cat(out, th_s("|"));
+    if e.has_retry {
+        out = th_cat(out, str_from_string(format("{}", e.retry_ms)));
+    } else {
+        out = th_cat(out, th_s("-"));
+    };
+    return out;
+}
+
+// take_structured_error: parked error is taken (removed) either
+// way; used only when its message matches the transport message.
+fn th_structured_take(has_parked: bool, parked: ThError,
+                      message: Str) -> ThError {
+    if has_parked && th_eq(parked.message, message) { return parked; };
+    return th_error_of_message(message);
+}
+
+// ---------- entry state (tui_live create/begin/settle) ----------
+// phase: 0 idle, 1 running. turn_* snapshot the admitted
+// session/agent/model: mid-turn switches never move the settle.
+struct ThLive {
+    phase: i64,
+    frame: i64,
+    has_turn: bool,
+    turn_agent: Str,
+    turn_model: Str,
+    turn_provider: Str,
+    turn_variant: Str,
+    has_started: bool,
+    started_ms: i64,
+    interrupt_armed: bool,
+    has_permission: bool,
+    perm_expanded: bool,
+    last_error: Str,
+    has_last_error: bool,
+}
+
+fn th_live_new(agent: Str, model: Str, provider: Str,
+                variant: Str) -> ThLive {
+    return ThLive {
+        phase: 0, frame: 0, has_turn: false,
+        turn_agent: agent, turn_model: model,
+        turn_provider: provider, turn_variant: variant,
+        has_started: false, started_ms: 0,
+        interrupt_armed: false, has_permission: false,
+        perm_expanded: false, last_error: th_s(""),
+        has_last_error: false,
+    };
+}
+
+// begin_turn: snapshot admitted agent/model, phase running,
+// frame 0, started now, last_error cleared. Returns render mask 1.
+fn th_live_begin(e: &ThLive, agent: Str, model: Str,
+                  provider: Str, variant: Str, now_ms: i64) -> i64 {
+    e.turn_agent = agent;
+    e.turn_model = model;
+    e.turn_provider = provider;
+    e.turn_variant = variant;
+    e.phase = 1;
+    e.has_turn = true;
+    e.frame = 0;
+    e.has_started = true;
+    e.started_ms = now_ms;
+    e.interrupt_armed = false;
+    e.last_error = th_s("");
+    e.has_last_error = false;
+    return 1;
+}
+
+// Spinner frame advance (step_term_event tick while running).
+fn th_live_tick(e: &ThLive) -> i64 {
+    if e.phase == 1 { e.frame = e.frame + 1; };
+    return e.frame / 2;
+}
+
+fn th_live_duration_ms(e: &ThLive, now_ms: i64) -> i64 {
+    if e.has_started == false { return 0 - 1; };
+    return now_ms - e.started_ms;
+}
+
+// request_permission: footer up, expanded false. Mask 4.
+fn th_live_permission(e: &ThLive) -> i64 {
+    e.has_permission = true;
+    e.perm_expanded = false;
+    return 4;
+}
+
+// settle: phase idle, turn cleared, interrupt disarmed, permission
+// cleared. last_error handling is the caller's (finish/fail set it,
+// interrupt leaves it).
+fn th_live_settle(e: &ThLive) {
+    e.phase = 0;
+    e.has_turn = false;
+    e.interrupt_armed = false;
+    e.has_permission = false;
+}
+
+// finish_turn classification: no turn -> (no settle, no error);
+// complete Error -> settle + last_error=message; finish reason
+// Error -> settle + last_error=detail-or-default; else settle ok.
+// Returns: 0 no-turn, 1 settled-ok, 2 settled-error.
+fn th_live_finish(e: &ThLive, complete_ok: bool,
+                   finish_is_error: bool, detail: Str) -> i64 {
+    if e.has_turn == false { return 0; };
+    if complete_ok == false {
+        th_live_settle(e);
+        e.last_error = detail;
+        e.has_last_error = true;
+        return 2;
+    };
+    if finish_is_error {
+        let msg: Str = detail;
+        if msg.len == 0 { msg = th_s("The model returned an error."); };
+        th_live_settle(e);
+        e.last_error = msg;
+        e.has_last_error = true;
+        return 2;
+    };
+    th_live_settle(e);
+    return 1;
+}
+
+// fail_turn: last_error always set; settle only when a turn exists.
+fn th_live_fail(e: &ThLive, message: Str) -> i64 {
+    let had: bool = e.has_turn;
+    if had { th_live_settle(e); };
+    e.last_error = message;
+    e.has_last_error = true;
+    if had { return 2; };
+    return 0;
+}
+
+// interrupt_turn: settle with aborted/"Step interrupted" when a
+// turn exists, no-op otherwise; last_error untouched.
+fn th_live_interrupt(e: &ThLive) -> i64 {
+    if e.has_turn == false { return 0; };
+    th_live_settle(e);
+    return 3;
+}
+
+fn th_live_probe(e: ThLive) -> Str {
+    let out: Str = str_from_string(format("{}", e.phase));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, str_from_string(format("{}", e.frame)));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, e.turn_agent);
+    out = th_cat(out, th_s("/"));
+    out = th_cat(out, e.turn_provider);
+    out = th_cat(out, th_s("/"));
+    out = th_cat(out, e.turn_model);
+    out = th_cat(out, th_s("/"));
+    out = th_cat(out, e.turn_variant);
+    out = th_cat(out, th_s(","));
+    if e.has_last_error {
+        out = th_cat(out, e.last_error);
+    } else {
+        out = th_cat(out, th_s("-"));
+    };
+    return out;
+}
+
+// request_of_prompt probe: session_id|prompt|agent|provider/model/variant
+fn th_request_probe(session_id: Str, prompt: Str, agent: Str,
+                    model: Str, provider: Str, variant: Str) -> Str {
+    let out: Str = session_id;
+    out = th_cat(out, th_s("|"));
+    out = th_cat(out, prompt);
+    out = th_cat(out, th_s("|"));
+    out = th_cat(out, agent);
+    out = th_cat(out, th_s("|"));
+    out = th_cat(out, provider);
+    out = th_cat(out, th_s("/"));
+    out = th_cat(out, model);
+    out = th_cat(out, th_s("/"));
+    out = th_cat(out, variant);
+    return out;
+}
+
+// ---------- drive controller (tui_live drive) ----------
+// Mask: 1 render, 2 on_settle persist, 4 footer up, 8 footer
+// clear, 16 abort transport. Order inside a mask is fixed:
+// footer-up before render; render before on_settle (final frame
+// paints before the persist); footer-clear before render.
+struct ThEntryDrive {
+    phase: i64,
+    renders: i64,
+    events: i64,
+    asks: i64,
+    settles: i64,
+    interrupted: bool,
+    outcome: Str,
+}
+
+fn th_edrive_new() -> ThEntryDrive {
+    return ThEntryDrive {
+        phase: 0, renders: 0, events: 0, asks: 0, settles: 0,
+        interrupted: false, outcome: th_s(""),
+    };
+}
+
+fn th_edrive_order(mask: i64) -> Str {
+    let out: Str = th_s("");
+    if mask & 4 != 0 { out = th_cat(out, th_s("footer-up,")); };
+    if mask & 8 != 0 { out = th_cat(out, th_s("footer-clear,")); };
+    if mask & 1 != 0 { out = th_cat(out, th_s("render,")); };
+    if mask & 2 != 0 { out = th_cat(out, th_s("settle,")); };
+    if mask & 16 != 0 { out = th_cat(out, th_s("abort,")); };
+    if out.len > 0 { out = str_sub(out, 0, out.len - 1); };
+    return out;
+}
+
+// drive start: begin_turn + on_render, then transport runs.
+fn th_edrive_begin(d: &ThEntryDrive) -> i64 {
+    d.phase = 1;
+    d.renders = d.renders + 1;
+    d.interrupted = false;
+    d.outcome = th_s("");
+    return 1;
+}
+
+// on_event: fold + render + poll_interrupt; poll true aborts the
+// transport (Interrupted) and settles interrupted at drive end.
+fn th_edrive_event(d: &ThEntryDrive, poll_interrupt: bool) -> i64 {
+    if d.phase != 1 { return 0; };
+    d.events = d.events + 1;
+    d.renders = d.renders + 1;
+    if poll_interrupt {
+        d.interrupted = true;
+        return 1 + 16;
+    };
+    return 1;
+}
+
+// ask_with_footer: footer up + render, consult ask, clear + render.
+fn th_edrive_ask_up(d: &ThEntryDrive) -> i64 {
+    if d.phase != 1 { return 0; };
+    d.asks = d.asks + 1;
+    d.renders = d.renders + 1;
+    return 4 + 1;
+}
+
+fn th_edrive_ask_reply(d: &ThEntryDrive) -> i64 {
+    if d.phase != 1 { return 0; };
+    d.renders = d.renders + 1;
+    return 8 + 1;
+}
+
+// Transport returned. interrupted flag wins over the result value
+// (Interrupted exception and Interrupted_stream both land here);
+// else Error -> fail_turn, Ok -> finish_turn (error detail may
+// still settle as error). Render always before on_settle, settle
+// exactly once. outcome: ok|error|interrupted (+detail kept by
+// entry last_error). Returns mask 1+2, 0 when not driving.
+fn th_edrive_settle(d: &ThEntryDrive, transport_ok: bool,
+                   finish_error: bool) -> i64 {
+    if d.phase != 1 { return 0; };
+    d.phase = 2;
+    d.renders = d.renders + 1;
+    d.settles = d.settles + 1;
+    if d.interrupted {
+        d.outcome = th_s("interrupted");
+    } else if transport_ok == false || finish_error {
+        d.outcome = th_s("error");
+    } else {
+        d.outcome = th_s("ok");
+    };
+    return 1 + 2;
+}
+
+fn th_edrive_probe(d: ThEntryDrive) -> Str {
+    let out: Str = str_from_string(format("{}", d.phase));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, str_from_string(format("{}", d.renders)));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, str_from_string(format("{}", d.events)));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, str_from_string(format("{}", d.asks)));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, str_from_string(format("{}", d.settles)));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, d.outcome);
+    return out;
 }

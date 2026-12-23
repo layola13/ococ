@@ -420,3 +420,32 @@ th_loop_action, rendering frame diff via th_write_all.
 pty_smoke gained --script loop (submit, /clear, ctrl+p,
 esc, ctrl+c) for orig capture/compare; real orig-vs-assembled
 still waits on entry state/drive wiring + transport_of_provider.
+
+Entry state/drive wiring landed meanwhile (lib/global_paths.ml,
+lib/tui_live.ml create/begin/settle/finish/fail/interrupt/drive,
+lib/message.ml normalize_error/error_of_message): getenv effect
+wrapper via env_util sys_getenv_opt (pure classifiers take
+injected Option values; harness never reads the real env),
+env_or empty-fallback, join/resolve_path (absolute wins, relative
+against base/cwd, dot/dotdot collapse), database_path
+(OPENCODE_DB ?? opencode.db, empty kept, :memory: passthrough),
+ThPaths of_env (TEST_HOME reported-home only, XDG roots from
+os_home, CONFIG_DIR non-empty only, tmp/bin/log/repos/db),
+entries probe/get, ensure_dirs plan (data/config/state/log/bin/
+repos/tmp) + mkdir_p ancestor plan + th_ensure_dirs effect via
+sa_fs_mkdir_p with per-dir error swallow. ThLive entry state:
+begin snapshot (admitted agent/model/provider/variant, frame 0,
+last_error cleared), tick frame/2, duration, permission footer,
+settle (idle/turn cleared/disarm/footer cleared), finish
+classification (no-turn/ok/error with detail-or-default), fail
+(last_error always, settle iff turn), interrupt (aborted settle,
+last_error untouched). transport_of_provider structured error:
+normalize_error type mapping, retryAfterMs kept only for
+quota/rate-limit/internal, error_of_message free-limit classify,
+structured take only on message match. ThEntryDrive counters
+complement the transport pump: begin/event/ask-up/ask-reply/
+settle masks with fixed intra-mask order (footer before render,
+render before on_settle), interrupted flag wins over transport
+result, settle exactly once. Session/Turn/Message payloads and
+real orig-vs-assembled pty still wait on cli entry assembly.
+pty_smoke gained --script entry (submit, esc, esc, ctrl+c).
