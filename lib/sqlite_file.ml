@@ -1457,7 +1457,7 @@ let dump_sql db =
   Buffer.contents buf
 
 (* ---- native sqlite file writer (duck -> sqlite file,
-   phase 54) ----
+   phase 54; declared types + indexes phase 55) ----
 
    [write_sqlite_file] writes a real SQLite database file
    directly (no sqlite3 CLI subprocess, no bindings), the
@@ -1465,14 +1465,14 @@ let dump_sql db =
    table becomes an ordinary rowid table with untyped
    columns (same CREATE TABLE shape as [dump_sql]),
    rowids assigned 1..n in [select_all] order, page size
-   4096, UTF-8, legacy journal mode, no indexes, no
-   freelist, no WAL.  Table btrees are built bottom-up:
-   leaf pages (0x0d) packed greedily, interior pages
-   (0x05) above them with divider key = largest rowid of
-   the left child, overflow pages for payloads past the
-   table-leaf local limit (the same formula the reader
-   applies).  The schema btree is rooted at page 1,
-   under the 100-byte database header.
+   4096, UTF-8, legacy journal mode, no freelist, no
+   WAL.  Table btrees are built bottom-up: leaf pages
+   (0x0d) packed greedily, interior pages (0x05) above
+   them with divider key = largest rowid of the left
+   child, overflow pages for payloads past the table-leaf
+   local limit (the same formula the reader applies).
+   The schema btree is rooted at page 1, under the
+   100-byte database header.
 
    Cells: Null/Int map to their serial types (smallest
    integer width, 0/1 as serial 8/9); Text that is valid
@@ -1481,19 +1481,72 @@ let dump_sql db =
    [wr_blob_cells]).  There is no float cell to write:
    a phase-53 "%.17g" float rendering stays TEXT.
 
+   Phase 55: [write_sqlite_file_with_options] additionally
+   takes per-column declared types and index declarations
+   (single- or multi-column, ordinary or unique).
+   Declared types land in the CREATE TABLE text and --
+   this is the honest catch -- sqlite column affinity is
+   applied to cells on write exactly as sqlite itself
+   would store them: an INTEGER/NUMERIC column turns the
+   text '123' into integer 123 and '1.5' into real 1.5
+   (serial type 7; 'abc' stays TEXT), a TEXT column turns
+   integer 123 into text '123', a REAL column turns
+   integers and numeric text into REAL.  Converted cells
+   are counted in [wr_affinity_conversions]; a duck ->
+   sqlite -> duck round trip is cell-for-cell equal only
+   where no affinity conversion fired (no declared types,
+   or values already of the column's storage class).
+   Indexes are real index btrees (leaf 0x0a / interior
+   0x02, record = indexed values in declaration order
+   plus rowid, sorted by the sqlite record comparison:
+   NULL < numeric (int/real by value) < TEXT (BINARY
+   byte order) < BLOB, rowid tiebreak; index overflow
+   uses the index local-payload formula).  The values in
+   index records are the post-affinity values, as sqlite
+   stores them.  A unique index refuses duplicate key
+   tuples by name (NULL components never conflict, as in
+   sqlite).  With no options the output is byte-for-byte
+   the phase-54 writer's.
+
    Honest bounds, refused by name before any file is
    created: target path (or a -wal/-journal sidecar)
    already exists -- export never clobbers; table name
    empty, NUL-bearing, or sqlite_-prefixed (reserved);
    zero columns; empty/NUL/duplicate (case-insensitive)
-   column names; more than [max_write_pages] pages.
-   The file is written to a temp file in the same
-   directory, fsynced, and renamed into place (mode
-   0600); a failure leaves no partial target.  This is
-   a one-shot export of a duck snapshot, not same-file
-   mutual write: indexes, constraints, declared types,
-   WITHOUT ROWID and virtual tables are not produced,
-   and nothing here updates an existing sqlite file. *)
+   column names; more than [max_write_pages] pages;
+   options naming an unknown table/column (exact match
+   required), a duplicate type or index declaration, an
+   index name empty/NUL/sqlite_-prefixed or colliding
+   (case-insensitive) with a table or another index, an
+   index with no columns, duplicate values under a
+   unique index, or a declared type that is not a plain
+   type name (letters/digits/space/underscore words with
+   an optional (n) or (n,m) tail; constraint keywords
+   such as PRIMARY KEY / NOT NULL / DEFAULT are refused
+   -- constraints are still not produced).  The file is
+   written to a temp file in the same directory, fsynced,
+   and renamed into place (mode 0600); a failure leaves
+   no partial target.  This is a one-shot export of a
+   duck snapshot, not same-file mutual write: constraints
+   beyond unique indexes, WITHOUT ROWID and virtual
+   tables are not produced, and nothing here updates an
+   existing sqlite file. *)
+
+type write_index = {
+  wi_name : string;
+  wi_table : string;
+  wi_columns : string list;
+  wi_unique : bool;
+}
+
+type write_options = {
+  (* table -> (column, declared type) list *)
+  wo_column_types : (string * (string * string) list) list;
+  wo_indexes : write_index list;
+}
+
+let no_write_options =
+  { wo_column_types = []; wo_indexes = [] }
 
 type write_report = {
   wr_tables : int;
@@ -1501,6 +1554,10 @@ type write_report = {
   wr_pages : int;
   (* invalid-UTF-8 Text cells written as BLOB *)
   wr_blob_cells : int;
+  wr_indexes : int;
+  (* cells whose storage class changed under declared
+     column affinity (phase 55) *)
+  wr_affinity_conversions : int;
 }
 
 let write_page_size = 4096
@@ -1529,12 +1586,33 @@ let varint_encode v =
 
 let varint_len v = String.length (varint_encode v)
 
-(* serial type + body for one duck cell *)
-let serial_of_cell blob_cells = function
-  | Duck_db.Null -> (0L, "")
-  | Duck_db.Int 0L -> (8L, "")
-  | Duck_db.Int 1L -> (9L, "")
-  | Duck_db.Int i ->
+(* one value as it will be stored in the sqlite file;
+   WFloat only arises from affinity conversion of numeric
+   text / integers under a declared REAL (or NUMERIC /
+   INTEGER) column -- duck itself has no float cell *)
+type write_value =
+  | WNull
+  | WInt of int64
+  | WFloat of float
+  | WText of string
+  | WBlob of string
+
+let value_of_cell blob_cells = function
+  | Duck_db.Null -> WNull
+  | Duck_db.Int i -> WInt i
+  | Duck_db.Text s ->
+      if valid_utf8 s then WText s
+      else begin
+        incr blob_cells;
+        WBlob s
+      end
+
+(* serial type + body for one stored value *)
+let serial_of_value = function
+  | WNull -> (0L, "")
+  | WInt 0L -> (8L, "")
+  | WInt 1L -> (9L, "")
+  | WInt i ->
       let width =
         if i >= -128L && i <= 127L then 1
         else if i >= -32768L && i <= 32767L then 2
@@ -1559,17 +1637,25 @@ let serial_of_cell blob_cells = function
                    0xffL)))
       done;
       (serial, Buffer.contents buf)
-  | Duck_db.Text s ->
-      let len = String.length s in
-      if valid_utf8 s then
-        (Int64.of_int (13 + (2 * len)), s)
-      else begin
-        incr blob_cells;
-        (Int64.of_int (12 + (2 * len)), s)
-      end
+  | WFloat f ->
+      let bits = Int64.bits_of_float f in
+      let buf = Buffer.create 8 in
+      for k = 7 downto 0 do
+        Buffer.add_char buf
+          (Char.chr
+             (Int64.to_int
+                (Int64.logand
+                   (Int64.shift_right_logical bits (8 * k))
+                   0xffL)))
+      done;
+      (7L, Buffer.contents buf)
+  | WText s ->
+      (Int64.of_int (13 + (2 * String.length s)), s)
+  | WBlob s ->
+      (Int64.of_int (12 + (2 * String.length s)), s)
 
-let record_of_cells blob_cells cells =
-  let parts = List.map (serial_of_cell blob_cells) cells in
+let record_of_values values =
+  let parts = List.map serial_of_value values in
   let serials =
     String.concat "" (List.map (fun (s, _) -> varint_encode s) parts)
   in
@@ -1581,6 +1667,254 @@ let record_of_cells blob_cells cells =
   let hlen = fix (1 + String.length serials) in
   varint_encode (Int64.of_int hlen) ^ serials
   ^ String.concat "" (List.map snd parts)
+
+let record_of_cells blob_cells cells =
+  record_of_values (List.map (value_of_cell blob_cells) cells)
+
+(* ---- declared types + column affinity (phase 55) ---- *)
+
+type affinity =
+  | Aff_integer
+  | Aff_text
+  | Aff_blob
+  | Aff_real
+  | Aff_numeric
+
+(* sqlite affinity rules, in sqlite's order: INT ->
+   INTEGER; CHAR/CLOB/TEXT -> TEXT; BLOB (or no type) ->
+   BLOB; REAL/FLOA/DOUB -> REAL; otherwise NUMERIC.
+   Substring match on the declared type, case-insensitive
+   (so POINT has INTEGER affinity, as in sqlite). *)
+let affinity_of_decl = function
+  | None -> Aff_blob
+  | Some decl ->
+      let u = String.uppercase_ascii decl in
+      let has needle = contains_sub u needle in
+      if has "INT" then Aff_integer
+      else if has "CHAR" || has "CLOB" || has "TEXT" then
+        Aff_text
+      else if has "BLOB" then Aff_blob
+      else if has "REAL" || has "FLOA" || has "DOUB" then
+        Aff_real
+      else Aff_numeric
+
+(* A declared type must be a plain type name: words of
+   [A-Za-z_][A-Za-z0-9_]* separated by spaces, with an
+   optional (n) or (n,m) tail (VARCHAR(10), DECIMAL(10,2),
+   DOUBLE PRECISION, UNSIGNED BIG INT).  Anything else --
+   semicolons, quotes, comment markers, constraint
+   keywords -- is refused by name, so a declaration can
+   never inject schema SQL or smuggle a constraint
+   (INTEGER PRIMARY KEY would alias the rowid).  Returns
+   the trimmed declaration as it will be written. *)
+let validate_declared_type table column decl =
+  let refuse () =
+    bad
+      (Printf.sprintf
+         "sqlite export refuses declared type for %s.%s: %S"
+         table column decl)
+  in
+  let decl = trim decl in
+  let n = String.length decl in
+  if n = 0 || n > 128 then refuse ();
+  let is_alpha c =
+    (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+  in
+  let is_digit c = c >= '0' && c <= '9' in
+  let i = ref 0 in
+  let skip_spaces () =
+    while !i < n && decl.[!i] = ' ' do incr i done
+  in
+  let forbidden =
+    [ "PRIMARY"; "KEY"; "NOT"; "NULL"; "UNIQUE";
+      "DEFAULT"; "CHECK"; "REFERENCES"; "COLLATE";
+      "GENERATED"; "CONSTRAINT"; "AUTOINCREMENT"; "AS";
+      "STRICT"; "WITHOUT"; "ROWID" ]
+  in
+  let rec words count =
+    skip_spaces ();
+    if !i < n && (is_alpha decl.[!i] || decl.[!i] = '_')
+    then begin
+      let start = !i in
+      while
+        !i < n
+        && (is_alpha decl.[!i] || is_digit decl.[!i]
+            || decl.[!i] = '_')
+      do
+        incr i
+      done;
+      let word =
+        String.uppercase_ascii
+          (String.sub decl start (!i - start))
+      in
+      if List.mem word forbidden then refuse ();
+      words (count + 1)
+    end
+    else count
+  in
+  if words 0 = 0 then refuse ();
+  skip_spaces ();
+  if !i < n then begin
+    (* optional (n) or (n,m) tail, then end of string *)
+    if decl.[!i] <> '(' then refuse ();
+    incr i;
+    let number () =
+      skip_spaces ();
+      let start = !i in
+      while !i < n && is_digit decl.[!i] do incr i done;
+      let len = !i - start in
+      if len = 0 || len > 9 then refuse ();
+      skip_spaces ()
+    in
+    number ();
+    if !i < n && decl.[!i] = ',' then begin
+      incr i;
+      number ()
+    end;
+    if !i >= n || decl.[!i] <> ')' then refuse ();
+    incr i;
+    skip_spaces ();
+    if !i <> n then refuse ()
+  end;
+  decl
+
+(* Well-formed numeric literal, sqlite's affinity sense:
+   optional surrounding whitespace, optional sign, digits
+   with an optional fraction and/or exponent (or a
+   leading-dot fraction).  Hex text, underscores, 'inf',
+   trailing junk are not well-formed and stay TEXT.
+   Returns the parsed value; integer form that overflows
+   int64 becomes a float, as in sqlite. *)
+let parse_numeric_text s =
+  let n = String.length s in
+  let is_space c =
+    c = ' ' || c = '\t' || c = '\n' || c = '\r'
+    || c = '\x0b' || c = '\x0c'
+  in
+  let is_digit c = c >= '0' && c <= '9' in
+  let lo = ref 0 and hi = ref (n - 1) in
+  while !lo < n && is_space s.[!lo] do incr lo done;
+  while !hi >= !lo && is_space s.[!hi] do decr hi done;
+  if !hi < !lo then None
+  else begin
+    let i = ref !lo in
+    if s.[!i] = '+' || s.[!i] = '-' then incr i;
+    let int_digits = ref 0 in
+    while !i <= !hi && is_digit s.[!i] do
+      incr i;
+      incr int_digits
+    done;
+    let real_form = ref false in
+    let frac_digits = ref 0 in
+    if !i <= !hi && s.[!i] = '.' then begin
+      real_form := true;
+      incr i;
+      while !i <= !hi && is_digit s.[!i] do
+        incr i;
+        incr frac_digits
+      done
+    end;
+    if !int_digits = 0 && !frac_digits = 0 then None
+    else begin
+      let ok = ref true in
+      if !i <= !hi && (s.[!i] = 'e' || s.[!i] = 'E') then begin
+        real_form := true;
+        incr i;
+        if !i <= !hi && (s.[!i] = '+' || s.[!i] = '-')
+        then incr i;
+        let exp_digits = ref 0 in
+        while !i <= !hi && is_digit s.[!i] do
+          incr i;
+          incr exp_digits
+        done;
+        if !exp_digits = 0 then ok := false
+      end;
+      if not !ok || !i <= !hi then None
+      else begin
+        let text = String.sub s !lo (!hi - !lo + 1) in
+        if !real_form then
+          Some (`Float (float_of_string text))
+        else
+          match Int64.of_string_opt text with
+          | Some v -> Some (`Int v)
+          | None -> Some (`Float (float_of_string text))
+      end
+    end
+  end
+
+(* Apply column affinity to one value, as sqlite would
+   store it.  Returns the stored value and whether the
+   storage class changed.  Verified against sqlite 3.45.1
+   typeof readings (docs phase 55): INTEGER/NUMERIC turn
+   well-formed numeric text into INTEGER when the value
+   is integral and strictly inside int64 range (the
+   float -2^63 itself stays REAL), else REAL; REAL turns
+   integers and numeric text into REAL (-0.0 normalizes
+   to 0.0); TEXT turns integers into their decimal text;
+   BLOB affinity, NULL and BLOB values never convert. *)
+let apply_affinity aff value =
+  match (aff, value) with
+  | _, WNull | _, WBlob _ | Aff_blob, _ -> (value, false)
+  | Aff_text, WInt i -> (WText (Int64.to_string i), true)
+  | Aff_text, _ -> (value, false)
+  | Aff_real, WInt i -> (WFloat (Int64.to_float i), true)
+  | Aff_real, WFloat _ -> (value, false)
+  | Aff_real, WText s -> (
+      match parse_numeric_text s with
+      | None -> (value, false)
+      | Some (`Int i) -> (WFloat (Int64.to_float i), true)
+      | Some (`Float f) ->
+          (WFloat (if f = 0.0 then 0.0 else f), true))
+  | (Aff_integer | Aff_numeric), WInt _ -> (value, false)
+  | (Aff_integer | Aff_numeric), WFloat _ -> (value, false)
+  | (Aff_integer | Aff_numeric), WText s -> (
+      match parse_numeric_text s with
+      | None -> (value, false)
+      | Some (`Int i) -> (WInt i, true)
+      | Some (`Float f) ->
+          if
+            f = Float.trunc f
+            && f > -9223372036854775808.0
+            && f < 9223372036854775808.0
+          then (WInt (Int64.of_float f), true)
+          else (WFloat (if f = 0.0 then 0.0 else f), true))
+
+(* sqlite record comparison for index keys: NULL <
+   numeric (INTEGER and REAL compared by value) < TEXT
+   (BINARY collation: unsigned byte order) < BLOB. *)
+let compare_int_float i f =
+  if f >= 9223372036854775808.0 then -1
+  else if f < -9223372036854775808.0 then 1
+  else if f = Float.trunc f then
+    Int64.compare i (Int64.of_float f)
+  else if i <= Int64.of_float (Float.floor f) then -1
+  else 1
+
+let compare_write_value a b =
+  let rank = function
+    | WNull -> 0
+    | WInt _ | WFloat _ -> 1
+    | WText _ -> 2
+    | WBlob _ -> 3
+  in
+  match (a, b) with
+  | WInt x, WInt y -> Int64.compare x y
+  | WFloat x, WFloat y ->
+      if x = y then 0 else if x < y then -1 else 1
+  | WInt x, WFloat y -> compare_int_float x y
+  | WFloat x, WInt y -> -compare_int_float y x
+  | WText x, WText y -> String.compare x y
+  | WBlob x, WBlob y -> String.compare x y
+  | _ -> compare (rank a) (rank b)
+
+let rec compare_write_values a b =
+  match (a, b) with
+  | [], [] -> 0
+  | x :: xs, y :: ys ->
+      let c = compare_write_value x y in
+      if c <> 0 then c else compare_write_values xs ys
+  | [], _ -> -1
+  | _, [] -> 1
 
 (* local payload bytes kept on a table leaf page; the
    inverse of the reader's [local_payload_len] at
@@ -1878,7 +2212,229 @@ let build_btree ps ~root rows =
            in
            level children)
 
-let write_sqlite_file db path =
+(* ---- index btree builder (phase 55) ----
+
+   Index btrees differ from table btrees in two ways:
+   interior cells are real entries (each entry appears
+   exactly once, in a leaf or an interior cell; inorder
+   walk is child, cell, child, ..., rightmost child),
+   and the local-payload formula keeps far less on the
+   page (max_local is 64/255 of usable, not usable-35).
+   Bulk load is bottom-up like the table builder: pack
+   entries into leaves greedily, then pull the last
+   entry of every leaf but the final one up as the
+   separator entry of the interior level above; repeat
+   level by level.  A node is (page, separator) where
+   the separator is the entry that follows the node's
+   whole subtree (None only for the last node of a
+   level); grouping nodes into an interior page turns
+   every child's separator but the last into a cell of
+   that page, and the last child's separator rises to
+   the next level. *)
+
+(* local payload bytes kept on an index page; the inverse
+   of the reader's [local_payload_len_index] at
+   reserved = 0 *)
+let write_local_len_index payload_len =
+  let usable = write_page_size in
+  let max_local = ((usable - 12) * 64 / 255) - 23 in
+  if payload_len <= max_local then payload_len
+  else
+    let min_local = ((usable - 12) * 32 / 255) - 23 in
+    let local =
+      min_local + ((payload_len - min_local) mod (usable - 4))
+    in
+    if local <= max_local then local else min_local
+
+(* one index cell as it will sit on the page, excluding
+   the 4-byte child pointer of an interior cell and the
+   overflow pointer (allocated at write time) *)
+let index_cell_size payload_len =
+  let local = write_local_len_index payload_len in
+  varint_len (Int64.of_int payload_len) + local
+  + if local < payload_len then 4 else 0
+
+let index_cell_bytes ps payload =
+  let plen = String.length payload in
+  let local = write_local_len_index plen in
+  let overflow =
+    if local < plen then
+      Some (write_overflow ps payload local)
+    else None
+  in
+  varint_encode (Int64.of_int plen)
+  ^ String.sub payload 0 local
+  ^ (match overflow with
+     | None -> ""
+     | Some first ->
+         let b = Bytes.make 4 '\000' in
+         put_u32 b 0 first;
+         Bytes.to_string b)
+
+(* write one index page: [cells] are full cell byte
+   strings in key order; interior pages (0x02) carry a
+   12-byte header with the rightmost child pointer,
+   leaf pages (0x0a) an 8-byte header *)
+let write_index_page ps pgno page_type rightmost cells =
+  let page = ps_page ps pgno in
+  let n = List.length cells in
+  let hdr = if page_type = 0x02 then 12 else 8 in
+  Bytes.set page 0 (Char.chr page_type);
+  put_u16 page 1 0;
+  put_u16 page 3 n;
+  (match rightmost with
+   | Some child -> put_u32 page 8 child
+   | None -> ());
+  let content_start = ref write_page_size in
+  let ptrs = ref [] in
+  List.iter
+    (fun cell ->
+      content_start := !content_start - String.length cell;
+      if !content_start < hdr + (2 * n) then
+        bad "sqlite writer index page overflowed";
+      Bytes.blit_string cell 0 page !content_start
+        (String.length cell);
+      ptrs := !content_start :: !ptrs)
+    cells;
+  put_u16 page 5 !content_start;
+  Bytes.set page 7 '\000';
+  List.iteri
+    (fun i ptr -> put_u16 page (hdr + (2 * i)) ptr)
+    (List.rev !ptrs)
+
+let write_index_leaf_page ps pgno payloads =
+  write_index_page ps pgno 0x0a None
+    (List.map (index_cell_bytes ps) payloads)
+
+(* interior page over [children] = (pgno, separator
+   payload option) in key order, at least two children;
+   every child but the last carries its separator *)
+let write_index_interior_page ps pgno children =
+  let cells, rightmost =
+    match List.rev children with
+    | (last, _) :: rest -> (List.rev rest, last)
+    | [] -> bad "sqlite writer index interior with no children"
+  in
+  let cell_bytes =
+    List.map
+      (fun (child, sep) ->
+        let payload =
+          match sep with
+          | Some p -> p
+          | None ->
+              bad "sqlite writer index separator missing"
+        in
+        let b = Bytes.make 4 '\000' in
+        put_u32 b 0 child;
+        Bytes.to_string b ^ index_cell_bytes ps payload)
+      cells
+  in
+  write_index_page ps pgno 0x02 (Some rightmost) cell_bytes
+
+(* pack sorted entry payloads into leaf groups that fit
+   an index leaf page *)
+let pack_index_leaves payloads =
+  let capacity n_cells =
+    write_page_size - 8 - (2 * n_cells)
+  in
+  let rec go acc cur cur_size = function
+    | [] -> List.rev (if cur = [] then acc else List.rev cur :: acc)
+    | payload :: rest ->
+        let size = index_cell_size (String.length payload) in
+        if cur <> []
+           && cur_size + size > capacity (List.length cur + 1)
+        then go (List.rev cur :: acc) [ payload ] size rest
+        else go acc (payload :: cur) (cur_size + size) rest
+  in
+  go [] [] 0 payloads
+
+(* group level nodes into interior pages; a group of k
+   children carries k-1 separator cells *)
+let pack_index_interior nodes =
+  let capacity n_cells =
+    write_page_size - 12 - (2 * n_cells)
+  in
+  let rec go acc cur cur_size = function
+    | [] -> List.rev (if cur = [] then acc else List.rev cur :: acc)
+    | node :: rest ->
+        (* adding [node] turns the previous child's
+           separator into a cell of this page *)
+        let added =
+          match cur with
+          | [] -> 0
+          | (_, Some sep) :: _ ->
+              4 + index_cell_size (String.length sep)
+          | (_, None) :: _ -> 0
+        in
+        if List.length cur >= 2
+           && cur_size + added > capacity (List.length cur)
+        then go (List.rev cur :: acc) [ node ] 0 rest
+        else go acc (node :: cur) (cur_size + added) rest
+  in
+  let groups = go [] [] 0 nodes in
+  (* a trailing singleton group cannot form an interior
+     page; move one child over from the previous group
+     (or merge, which the cell-size bound -- one cell is
+     at most ~1013 bytes -- always lets fit) *)
+  match List.rev groups with
+  | [ single ] :: prev :: rest when List.length prev >= 3 ->
+      let prev_rev = List.rev prev in
+      let moved = List.hd prev_rev in
+      let prev' = List.rev (List.tl prev_rev) in
+      List.rev ([ moved; single ] :: prev' :: rest)
+  | [ single ] :: prev :: rest ->
+      List.rev ((prev @ [ single ]) :: rest)
+  | _ -> groups
+
+(* build an index btree over sorted entry payloads;
+   returns the root page number *)
+let build_index_btree ps payloads =
+  match payloads with
+  | [] ->
+      let pgno = ps_alloc ps in
+      write_index_leaf_page ps pgno [];
+      pgno
+  | _ ->
+      let groups = pack_index_leaves payloads in
+      (* leaf nodes: the last entry of every group but
+         the final one rises as that leaf's separator.
+         A full leaf always holds at least four entries
+         (one cell is at most ~1009 bytes: local payload
+         <= 1001 plus varint and overflow pointer), so
+         the leaf left behind is never empty. *)
+      let rec leaf_nodes acc = function
+        | [] -> List.rev acc
+        | [ group ] ->
+            let pgno = ps_alloc ps in
+            write_index_leaf_page ps pgno group;
+            List.rev ((pgno, None) :: acc)
+        | group :: rest -> (
+            match List.rev group with
+            | sep :: rev_leaf when rev_leaf <> [] ->
+                let pgno = ps_alloc ps in
+                write_index_leaf_page ps pgno
+                  (List.rev rev_leaf);
+                leaf_nodes ((pgno, Some sep) :: acc) rest
+            | _ ->
+                bad "sqlite writer index leaf group too small")
+      in
+      let rec level nodes =
+        match nodes with
+        | [ (pgno, _) ] -> pgno
+        | _ ->
+            let parents =
+              List.map
+                (fun group ->
+                  let pgno = ps_alloc ps in
+                  write_index_interior_page ps pgno group;
+                  (pgno, snd (List.hd (List.rev group))))
+                (pack_index_interior nodes)
+            in
+            level parents
+      in
+      level (leaf_nodes [] groups)
+
+let write_sqlite_file_with_options db options path =
   let check_name kind name =
     if name = "" then bad ("empty " ^ kind ^ " name in sqlite export");
     if String.contains name '\000' then
@@ -1895,20 +2451,110 @@ let write_sqlite_file db path =
              ^ path ^ suffix))
       [ "-wal"; "-journal"; "-shm" ];
     let blob_cells = ref 0 in
+    let affinity_conversions = ref 0 in
     let ps = { ps_pages = Hashtbl.create 64; ps_next = 2 } in
     let total_rows = ref 0 in
     let schema_rows = ref [] in
-    List.iteri
-      (fun ti name ->
+    let table_names = Duck_db.table_names db in
+    let columns_of name =
+      Option.value (Duck_db.table_columns db name) ~default:[]
+    in
+    (* validate options up front; table/column references
+       must match exactly *)
+    let seen_type_tables = ref [] in
+    List.iter
+      (fun (tname, decls) ->
+        if not (List.mem tname table_names) then
+          bad
+            ("sqlite export declared types for unknown table: "
+             ^ tname);
+        if List.mem tname !seen_type_tables then
+          bad
+            ("sqlite export duplicate declared types for table: "
+             ^ tname);
+        seen_type_tables := tname :: !seen_type_tables;
+        let cols = columns_of tname in
+        let seen = ref [] in
+        List.iter
+          (fun (cname, decl) ->
+            if not (List.mem cname cols) then
+              bad
+                (Printf.sprintf
+                   "sqlite export declared type for unknown \
+                    column %s.%s"
+                   tname cname);
+            if List.mem cname !seen then
+              bad
+                (Printf.sprintf
+                   "sqlite export duplicate declared type for \
+                    %s.%s"
+                   tname cname);
+            seen := cname :: !seen;
+            ignore (validate_declared_type tname cname decl))
+          decls)
+      options.wo_column_types;
+    let seen_index_names = ref [] in
+    List.iter
+      (fun ix ->
+        check_name "index" ix.wi_name;
+        if String.length ix.wi_name >= 7
+           && lowercase (String.sub ix.wi_name 0 7) = "sqlite_"
+        then
+          bad
+            ("sqlite export refuses reserved index name: "
+             ^ ix.wi_name);
+        if
+          List.exists
+            (fun t -> lowercase t = lowercase ix.wi_name)
+            table_names
+        then
+          bad
+            ("sqlite export index name collides with table \
+              name: " ^ ix.wi_name);
+        if List.mem (lowercase ix.wi_name) !seen_index_names
+        then
+          bad
+            ("sqlite export duplicate index name: " ^ ix.wi_name);
+        seen_index_names :=
+          lowercase ix.wi_name :: !seen_index_names;
+        if not (List.mem ix.wi_table table_names) then
+          bad
+            ("sqlite export index " ^ ix.wi_name
+             ^ " on unknown table: " ^ ix.wi_table);
+        if ix.wi_columns = [] then
+          bad ("sqlite export index with no columns: " ^ ix.wi_name);
+        let cols = columns_of ix.wi_table in
+        List.iter
+          (fun cname ->
+            if not (List.mem cname cols) then
+              bad
+                (Printf.sprintf
+                   "sqlite export index %s on unknown column \
+                    %s.%s"
+                   ix.wi_name ix.wi_table cname))
+          ix.wi_columns)
+      options.wo_indexes;
+    let schema_rowid = ref 0 in
+    let add_schema_row ty name tbl rootpage sql =
+      incr schema_rowid;
+      schema_rows :=
+        ( Int64.of_int !schema_rowid,
+          record_of_cells blob_cells
+            [ Duck_db.Text ty; Duck_db.Text name;
+              Duck_db.Text tbl;
+              Duck_db.Int (Int64.of_int rootpage);
+              Duck_db.Text sql ] )
+        :: !schema_rows
+    in
+    List.iter
+      (fun name ->
         check_name "table" name;
         if String.length name >= 7
            && lowercase (String.sub name 0 7) = "sqlite_"
         then
           bad
             ("sqlite export refuses reserved table name: " ^ name);
-        let columns =
-          Option.value (Duck_db.table_columns db name) ~default:[]
-        in
+        let columns = columns_of name in
         if columns = [] then
           bad ("sqlite export refuses zero-column table: " ^ name);
         List.iter (check_name "column") columns;
@@ -1919,33 +2565,135 @@ let write_sqlite_file db path =
           bad
             ("sqlite export refuses duplicate column names in "
              ^ name);
+        let decls =
+          match List.assoc_opt name options.wo_column_types with
+          | None -> []
+          | Some ds ->
+              List.map
+                (fun (c, decl) ->
+                  (c, validate_declared_type name c decl))
+                ds
+        in
+        let col_decls =
+          List.map (fun c -> List.assoc_opt c decls) columns
+        in
+        let affinities = List.map affinity_of_decl col_decls in
         let rows =
           match Duck_db.select_all db name with
           | Ok rows -> rows
           | Error msg -> bad msg
         in
         total_rows := !total_rows + List.length rows;
+        (* stored values: duck cells under column affinity *)
+        let value_rows =
+          List.map
+            (fun cells ->
+              List.map2
+                (fun aff cell ->
+                  let value, converted =
+                    apply_affinity aff
+                      (value_of_cell blob_cells cell)
+                  in
+                  if converted then incr affinity_conversions;
+                  value)
+                affinities cells)
+            rows
+        in
         let payloads =
           List.mapi
-            (fun i cells ->
-              ( Int64.of_int (i + 1),
-                record_of_cells blob_cells cells ))
-            rows
+            (fun i values ->
+              (Int64.of_int (i + 1), record_of_values values))
+            value_rows
         in
         let rootpage = build_btree ps ~root:None payloads in
         let sql =
           Printf.sprintf "CREATE TABLE %s (%s)"
             (quote_ident name)
-            (String.concat ", " (List.map quote_ident columns))
+            (String.concat ", "
+               (List.map2
+                  (fun c decl ->
+                    quote_ident c
+                    ^
+                    match decl with
+                    | None -> ""
+                    | Some decl -> " " ^ decl)
+                  columns col_decls))
         in
-        schema_rows :=
-          ( Int64.of_int (ti + 1),
-            record_of_cells blob_cells
-              [ Duck_db.Text "table"; Duck_db.Text name;
-                Duck_db.Text name; Duck_db.Int (Int64.of_int rootpage);
-                Duck_db.Text sql ] )
-          :: !schema_rows)
-      (Duck_db.table_names db);
+        add_schema_row "table" name name rootpage sql;
+        (* indexes on this table, in declaration order *)
+        List.iter
+          (fun ix ->
+            if ix.wi_table = name then begin
+              let col_index cname =
+                let rec go i = function
+                  | [] ->
+                      bad
+                        ("sqlite export index column vanished: "
+                         ^ cname)
+                  | c :: _ when c = cname -> i
+                  | _ :: rest -> go (i + 1) rest
+                in
+                go 0 columns
+              in
+              let key_indexes =
+                List.map col_index ix.wi_columns
+              in
+              let entries =
+                List.mapi
+                  (fun i values ->
+                    ( List.map (List.nth values) key_indexes,
+                      Int64.of_int (i + 1) ))
+                  value_rows
+              in
+              let sorted =
+                List.sort
+                  (fun (k1, r1) (k2, r2) ->
+                    let c = compare_write_values k1 k2 in
+                    if c <> 0 then c else Int64.compare r1 r2)
+                  entries
+              in
+              if ix.wi_unique then begin
+                let rec check_unique = function
+                  | (k1, _) :: ((k2, _) :: _ as rest) ->
+                      (* NULL components never conflict *)
+                      if compare_write_values k1 k2 = 0
+                         && not
+                              (List.exists
+                                 (function
+                                   | WNull -> true | _ -> false)
+                                 k1)
+                      then
+                        bad
+                          (Printf.sprintf
+                             "sqlite export refuses duplicate \
+                              values for unique index %s on %s"
+                             ix.wi_name name);
+                      check_unique rest
+                  | _ -> ()
+                in
+                check_unique sorted
+              end;
+              let index_payloads =
+                List.map
+                  (fun (key, rowid) ->
+                    record_of_values (key @ [ WInt rowid ]))
+                  sorted
+              in
+              let index_root =
+                build_index_btree ps index_payloads
+              in
+              let index_sql =
+                Printf.sprintf "CREATE %sINDEX %s ON %s (%s)"
+                  (if ix.wi_unique then "UNIQUE " else "")
+                  (quote_ident ix.wi_name) (quote_ident name)
+                  (String.concat ", "
+                     (List.map quote_ident ix.wi_columns))
+              in
+              add_schema_row "index" ix.wi_name name index_root
+                index_sql
+            end)
+          options.wo_indexes)
+      table_names;
     let _schema_root =
       build_btree ps ~root:(Some 1) (List.rev !schema_rows)
     in
@@ -2009,11 +2757,18 @@ let write_sqlite_file db path =
        (try Unix.unlink tmp with Unix.Unix_error _ -> ());
        raise e);
     Ok
-      { wr_tables = List.length (Duck_db.table_names db);
+      { wr_tables = List.length table_names;
         wr_rows = !total_rows;
         wr_pages = n_pages;
-        wr_blob_cells = !blob_cells }
+        wr_blob_cells = !blob_cells;
+        wr_indexes = List.length options.wo_indexes;
+        wr_affinity_conversions = !affinity_conversions }
   with
   | Bad msg -> Error msg
   | Sys_error msg -> Error msg
   | Unix.Unix_error (e, _, _) -> Error (Unix.error_message e)
+
+(* phase-54 entry point: no declared types, no indexes;
+   output byte-for-byte as before phase 55 *)
+let write_sqlite_file db path =
+  write_sqlite_file_with_options db no_write_options path

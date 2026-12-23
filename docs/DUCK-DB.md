@@ -4375,3 +4375,133 @@ meta 冷约 0.0006、热约 0.00017s。无回归
   未验；逐次 fsync 耐久口径差为已定性
   不降级项；稀疏散布 gap >1MiB 超稀疏与
   前两探针随机读未消（phase51 边界）。
+
+## 第五十五阶段（2026-12-24，写者产声明类型 + 索引）
+
+phase54 明列剩余缺口：write_sqlite_file 不产
+索引/约束/声明类型。本阶段补声明类型与索引
+（普通 + 唯一、单列 + 多列），约束仍只到
+唯一索引。只合成数据，无 duck 格式变更
+（DUCKDB7），未动 duck_db.ml（与 defgraph
+bench 副本逐字相同 cmp 核实）。
+
+### 机制（lib/sqlite_file.ml）
+
+- write_sqlite_file_with_options：调用方给每表
+  列声明类型（wo_column_types）与索引声明
+  （wo_indexes：名/表/列序/唯一）。无选项时
+  输出与 phase54 逐字相同（测试亲核两文件
+  字节相等），write_sqlite_file 保持原入口。
+- 声明类型：CREATE TABLE 带类型（如
+  "i" INTEGER、"n" NUMERIC(10,2)）。声明串
+  只许纯类型名：字母/下划线起头的词组加可选
+  (n)/(n,m) 尾（VARCHAR(10)、DOUBLE
+  PRECISION、UNSIGNED BIG INT 可）；分号、
+  引号、注释、约束关键词（PRIMARY KEY /
+  NOT NULL / DEFAULT / COLLATE 等）按名
+  拒绝，防注入也防偷带约束（INTEGER
+  PRIMARY KEY 会别名 rowid）。选项引用未知
+  表/列（须精确匹配）、重复声明同样拒绝。
+- 亲和性（诚实界核心）：写者按 sqlite 规则
+  对格做列亲和转换，与 sqlite 本体存储一致
+  ——INTEGER/NUMERIC 列文本 '123' 转
+  integer、'1.5' 转 real（serial 7）、'1.0'
+  转 integer 1、'abc' 仍 TEXT、int64 溢出
+  文本与 -2^63 浮点仍 REAL；TEXT 列整数
+  转十进制文本；REAL 列整数/数值文本转
+  REAL（-0.0 归一 0.0）；BLOB 亲和与
+  NULL/BLOB 格不转。转换格数报
+  wr_affinity_conversions。后果明记：duck
+  -> sqlite -> duck 往返逐格相等只在无声明
+  或亲和未转换时成立；转换后 typeof 已变
+  （如 INTEGER 列 '123' 读回 integer 123，
+  REAL 格导入为 %.17g 文本），不是无损
+  往返。
+- 索引：真 index btree，叶 0x0a/内页 0x02，
+  记录 = 索引列值（亲和后值，同 sqlite
+  存储）+ rowid，排序按 sqlite 记录比较
+  （NULL < 数值（int/real 按值混排）< TEXT
+  BINARY 字节序 < BLOB，同键 rowid 序）；
+  overflow 走 index local 公式（max_local
+  1001）。自底向上 bulk load：叶贪心打包，
+  每叶末条上提为内页分隔条目（内页条目是
+  真条目、每条恰出现一次）。schema 表加
+  type=index 行（rootpage 指索引根，sql 为
+  CREATE [UNIQUE] INDEX 原文）。唯一索引
+  重复键拒绝并点名索引（NULL 分量永不
+  冲突，同 sqlite；亲和后重复也拒）。索引
+  名校验同表名：空/NUL/sqlite_ 前缀/与表名
+  或他索引大小写不敏感冲突/未知表列/零列
+  均拒绝、不留残文件。读者侧核实：
+  read_tables/import_to_duck 只取
+  type=table 行，索引行不误读，导入照常。
+
+### 差分验证（合成，Python sqlite3 3.45.1 真值）
+
+- OCaml 侧：亲和存储值逐格读回（INTEGER/
+  NUMERIC/REAL/TEXT/VARCHAR/BLOB/无类型
+  七列四行含 int64 溢出与 -2^63 边角）、
+  混合类型索引序（NULL/数值/TEXT/BLOB）、
+  int/real 混排同键 rowid 序、多列唯一
+  索引序与 NULL 不冲突、空表索引、20000
+  行置换 id 唯一索引 + 文本索引全序核、
+  3000 行 3004B 键与 20 行 100KB 键
+  overflow 索引序、23 类拒绝面（声明注入
+  12 形、选项引用、索引名、唯一重复含
+  亲和后重复）。
+- Python 侧（同形合成文件 5 表 23021 行
+  6671 页，含 5 索引）：integrity_check ok
+  （含索引与表一致性校验）；typeof 逐格与
+  亲和预期一致；EXPLAIN QUERY PLAN 点查
+  走索引（big id=、mix x=、ov 3004B 键 k=、
+  u 多列 a=? AND b=? 均 SEARCH ... USING
+  [COVERING] INDEX）；索引序扫描与
+  ORDER BY 一致（mix/big）；ov 长度和
+  9,012,000 与公式一致；副本上真 sqlite
+  插入重复唯一键被拒（UNIQUE constraint
+  failed: u.a, u.b）、NULL 唯一键与新行
+  插入后 integrity 仍 ok、INTEGER 列插入
+  '777' typeof integer（声明类型活体
+  生效）。
+- 不声称 lion 合并门槛满足：仍缺虚拟表
+  本体、真实 opencode.db 全表导入/导出
+  差分、FTS 真实语料同序；本阶段只是写者
+  补齐声明类型与索引。
+
+defgraph 复测（REPORT phase55 节）：large/DAG
+文件逐字不变，meta 0.0072 / 全行批量
+0.0159 / 单查 0.0139s（6 轮首轮不计中位，
+phase54 0.0070/0.0142/0.0138，差异在噪声，
+meta 第 2–3 轮 0.0135/0.0127 慢轮明记），
+校验和不变；DAG 闭包 full 冷约 0.0007、
+热约 0.00020s，meta 冷约 0.0006、热约
+0.00017s。无回归（本阶段未动读路径）。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase55 47/47 ok。
+- phase19-54 基线 1432 ok 全过，加 phase55
+  共 1479 ok/0 fail（逐个亲跑计数）。显式
+  sqlite 子集 10/10。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足：原生读者
+  覆盖 rowid/WOR、UTF-8/UTF-16、WAL、
+  overflow、生成列 STORED、FLOAT（Text
+  格），存量导入已接线；原生写者现可导出
+  duck 快照为带声明类型与索引的 sqlite
+  文件。仍缺虚拟表本体、真实
+  opencode.db 全表导入/导出差分、FTS 真实
+  语料同序、写者产约束（唯一索引之外：
+  PK/FK/CHECK/NOT NULL/DEFAULT）、
+  WITHOUT ROWID 写出、部分/表达式索引、
+  DESC/COLLATE 索引序。
+- sqlite3 CLI 子进程：存量导入已摘除；仍在
+  显式 --db sqlite、stray/legacy SQL 读者与
+  v1/next legacy 源，未动。
+- bear 真实图 sync/hash 复测、断电耐久
+  未验；逐次 fsync 耐久口径差为已定性
+  不降级项；稀疏散布 gap >1MiB 超稀疏与
+  前两探针随机读未消（phase51 边界）。
