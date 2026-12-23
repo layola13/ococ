@@ -21189,7 +21189,16 @@ let auth_integrations_of ~activated ~config ~entries ~catalog ~credentials :
                 snapshot.provider.id)
               catalog
         else [])
-      @ List.map fst configured)
+      @ List.map fst configured
+      (* credential-only providers stay listed before the catalog
+         activates (lazy catalog): a connected integration must
+         not vanish from /connect, or its key cannot be replaced
+         through manage accounts until the decode lands. The
+         original list always carries every catalog provider,
+         connected or not (integrationOptions hides none). *)
+      @ List.map
+          (fun (entry : Credential.entry) -> entry.integration_id)
+          (Credential.all credentials))
     |> List.filter (fun id -> not (List.mem id known))
   in
   (* models-dev.ts: every catalog provider with environment
