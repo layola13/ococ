@@ -1546,6 +1546,111 @@ let grapheme_width g =
    with no final (end of text, ESC Q, ESC \,
    a lone ESC [).  Returns the index just past the sequence at
    [i], or [None] when [i] starts none. *)
+(* Helpers at top level, allocation-free: ansi_escape_end runs
+   for every escape in every rendered line via string_width;
+   per-call closures and a group-copying BEL check made home
+   frames ~3x the 0.1.187 cost (komodo SA keys_steady). *)
+let ansi_alnum c =
+  (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+  || (c >= '0' && c <= '9')
+
+let ansi_param_char c =
+  ansi_alnum c
+  ||
+  match c with
+  | '-' | '/' | '#' | '&' | '.' | ':' | '=' | '?' | '%' | '@'
+  | '~' | '_' ->
+      true
+  | _ -> false
+
+let ansi_final c =
+  (c >= '0' && c <= '9')
+  || (c >= 'A' && c <= 'P')
+  || (c >= 'R' && c <= 'T')
+  || c = 'Z'
+  || (c >= 'c' && c <= 'n')
+  || (c >= 'q' && c <= 'u')
+  || c = 'y' || c = '=' || c = '>' || c = '<' || c = '~'
+
+(* The BEL alternative at [pos]: the group must consume exactly
+   up to the first BEL, and its charset excludes BEL, so scan
+   the group charset and check what follows. The scan restricts
+   [pos, stop) to param_char/';', so the segment checks reduce
+   to: a leading-';' group needs no empty segment (no ";;", no
+   trailing ';'), otherwise the first segment is all alnum. *)
+let rec ansi_bel_scan s n j =
+  if j < n && (ansi_param_char s.[j] || s.[j] = ';') then
+    ansi_bel_scan s n (j + 1)
+  else j
+
+let rec ansi_bel_no_empty s stop j =
+  j + 1 >= stop
+  || (not (s.[j] = ';' && s.[j + 1] = ';')
+      && ansi_bel_no_empty s stop (j + 1))
+
+let rec ansi_bel_first_alnum s stop j =
+  j >= stop || s.[j] = ';'
+  || (ansi_alnum s.[j] && ansi_bel_first_alnum s stop (j + 1))
+
+let ansi_bel_match s n pos =
+  let stop = ansi_bel_scan s n pos in
+  if stop >= n || s.[stop] <> '\007' then None
+  else if pos = stop then Some (stop + 1)
+  else
+    let valid =
+      if s.[pos] = ';' then
+        s.[stop - 1] <> ';' && ansi_bel_no_empty s stop pos
+      else ansi_bel_first_alnum s stop pos
+    in
+    if valid then Some (stop + 1) else None
+
+(* The params/final alternative at [pos]: params are a digit-led
+   run of digits, ';' and ':' (or empty), taken as long as
+   possible while still leaving a final. *)
+let rec ansi_params_scan s n j =
+  if
+    j < n
+    && (let c = s.[j] in
+        (c >= '0' && c <= '9') || c = ';' || c = ':')
+  then ansi_params_scan s n (j + 1)
+  else j
+
+let rec ansi_params_try s n pos len =
+  if len < 0 then None
+  else if
+    (len = 0 || (pos < n && s.[pos] >= '0' && s.[pos] <= '9'))
+    && pos + len < n && ansi_final s.[pos + len]
+  then Some (pos + len + 1)
+  else ansi_params_try s n pos (len - 1)
+
+let ansi_params_match s n pos =
+  ansi_params_try s n pos (ansi_params_scan s n pos - pos)
+
+let rec ansi_attempt s n base csi_or_osc count =
+  if count < 0 then None
+  else
+    match ansi_bel_match s n (base + count) with
+    | Some _ as found -> found
+    | None -> (
+        match
+          if csi_or_osc then ansi_params_match s n (base + count)
+          else if base + count < n && ansi_final s.[base + count]
+          then Some (base + count + 1)
+          else None
+        with
+        | Some _ as found -> found
+        | None -> ansi_attempt s n base csi_or_osc (count - 1))
+
+let rec ansi_intermediates s n base count =
+  if
+    base + count < n
+    &&
+    (match s.[base + count] with
+     | '[' | ']' | '(' | ')' | '#' | ';' | '?' -> true
+     | _ -> false)
+  then ansi_intermediates s n base (count + 1)
+  else count
+
 let ansi_escape_end s i =
   let n = String.length s in
   let start_len =
@@ -1557,105 +1662,13 @@ let ansi_escape_end s i =
   in
   if start_len = 0 then None
   else
-    let alnum c =
-      (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-      || (c >= '0' && c <= '9')
-    in
-    let param_char c =
-      alnum c || String.contains "-/#&.:=?%@~_" c
-    in
-    let final c =
-      (c >= '0' && c <= '9')
-      || (c >= 'A' && c <= 'P')
-      || (c >= 'R' && c <= 'T')
-      || c = 'Z'
-      || (c >= 'c' && c <= 'n')
-      || (c >= 'q' && c <= 'u')
-      || c = 'y' || c = '=' || c = '>' || c = '<' || c = '~'
-    in
-    (* The BEL alternative at [pos]: the group must consume
-       exactly up to the first BEL, and its charset excludes
-       BEL, so scan the group charset and check what follows. *)
-    let bel_match pos =
-      let stop = ref pos in
-      while
-        !stop < n && (param_char s.[!stop] || s.[!stop] = ';')
-      do
-        incr stop
-      done;
-      if !stop >= n || s.[!stop] <> '\007' then None
-      else
-        let group = String.sub s pos (!stop - pos) in
-        let segments = String.split_on_char ';' group in
-        let valid =
-          group = ""
-          ||
-          match segments with
-          | "" :: rest ->
-              (* (;params+)* : every segment non-empty *)
-              List.for_all (fun segment -> segment <> "") rest
-              && List.for_all
-                   (String.for_all param_char)
-                   rest
-          | first :: rest ->
-              String.for_all alnum first
-              && List.for_all (String.for_all param_char) rest
-          | [] -> false
-        in
-        if valid then Some (!stop + 1) else None
-    in
-    (* The params/final alternative at [pos]: params are a
-       digit-led run of digits, ';' and ':' (or empty), taken
-       as long as possible while still leaving a final. *)
-    let params_match pos =
-      let run = ref 0 in
-      while
-        pos + !run < n
-        && (let c = s.[pos + !run] in
-            (c >= '0' && c <= '9') || c = ';' || c = ':')
-      do
-        incr run
-      done;
-      let rec try_len len =
-        if len < 0 then None
-        else if
-          (len = 0
-          || (pos < n && s.[pos] >= '0' && s.[pos] <= '9'))
-          && pos + len < n && final s.[pos + len]
-        then Some (pos + len + 1)
-        else try_len (len - 1)
-      in
-      try_len !run
-    in
     let base = i + start_len in
-    let intermediates = ref 0 in
-    while
-      base + !intermediates < n
-      && String.contains "[]()#;?" s.[base + !intermediates]
-    do
-      incr intermediates
-    done;
     let csi_or_osc =
       start_len = 2
       || (base < n && (s.[base] = '[' || s.[base] = ']'))
     in
-    let rec attempt count =
-      if count < 0 then None
-      else
-        match bel_match (base + count) with
-        | Some _ as found -> found
-        | None -> (
-            match
-              if csi_or_osc then params_match (base + count)
-              else if
-                base + count < n && final s.[base + count]
-              then Some (base + count + 1)
-              else None
-            with
-            | Some _ as found -> found
-            | None -> attempt (count - 1))
-    in
-    attempt !intermediates
+    ansi_attempt s n base csi_or_osc
+      (ansi_intermediates s n base 0)
 
 let strip_ansi s =
   let buf = Buffer.create (String.length s) in

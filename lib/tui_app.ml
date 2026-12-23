@@ -15396,8 +15396,23 @@ let global_bound_commands =
     "media.pip.expand"; "media.pip.close";
   ]
 
+(* bound() runs dozens of times per keypress against the same
+   event value; memoize its key string on physical identity so
+   each press pays event_key_string once. *)
+let bound_event_key_cache :
+    (Notty.Unescape.event * string option) option ref =
+  ref None
+
 let bound state name event =
-  match event_key_string event with
+  let key =
+    match !bound_event_key_cache with
+    | Some (cached_event, key) when cached_event == event -> key
+    | _ ->
+        let key = event_key_string event in
+        bound_event_key_cache := Some (event, key);
+        key
+  in
+  match key with
   | Some key -> Tui_keybind.matches state.screens.keybinds name key
   | None -> false
 

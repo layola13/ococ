@@ -455,8 +455,31 @@ let expand_leader ~leader key =
 
 (* --- dispatch matching (config/keybind.ts consumers) --- *)
 
+(* bound() resolves dozens of names per keypress against the
+   same bindings list; index it once per physical list instead
+   of assoc-scanning ~250 entries per name. First definition
+   wins, as List.assoc_opt. *)
+let keys_for_cache :
+    ((string * string list) list * (string, string list) Hashtbl.t)
+    option
+    ref =
+  ref None
+
 let keys_for bindings name =
-  Option.value (List.assoc_opt name bindings) ~default:[]
+  let table =
+    match !keys_for_cache with
+    | Some (cached, table) when cached == bindings -> table
+    | _ ->
+        let table = Hashtbl.create 256 in
+        List.iter
+          (fun (name, keys) ->
+            if not (Hashtbl.mem table name) then
+              Hashtbl.add table name keys)
+          bindings;
+        keys_for_cache := Some (bindings, table);
+        table
+  in
+  Option.value (Hashtbl.find_opt table name) ~default:[]
 
 (* leader false/"none" disables the leader layer entirely
    (context/keymap.tsx: no timed leader registered) *)
@@ -469,37 +492,39 @@ let leader_key bindings =
    "?" key (diff.help lists all three spellings). Normalize both
    sides so every spelling of the same physical key compares
    equal; ctrl/alt/super combos already arrive canonical. *)
+let rec normalize_alias_eq key start name m i =
+  i >= m
+  || (Char.lowercase_ascii key.[start + i] = name.[i]
+      && normalize_alias_eq key start name m (i + 1))
+
+let normalize_alias key n name value =
+  let m = String.length name in
+  if n < m then None
+  else if not (normalize_alias_eq key (n - m) name m 0) then None
+    else if n = m then Some value
+    else if key.[n - m - 1] = '+' then
+      Some (String.sub key 0 (n - m) ^ value)
+    else None
+
 let normalize_key key =
   (* keymap.tsx binding expander aliases, also after modifiers:
-     enter->return, esc->escape, pgup->pageup, pgdown->pagedown *)
+     enter->return, esc->escape, pgup->pageup, pgdown->pagedown.
+     Allocation-free common case: bound() runs ~100x per keypress
+     and the lowercase-copy version was a top key-frame
+     allocator. Only an alias suffix (case-insensitive) or the
+     shift spellings below allocate. *)
+  let n = String.length key in
   let key =
-    let lower = String.lowercase_ascii key in
-    let alias name value =
-      if lower = name then Some value
-      else if
-        String.length lower > String.length name
-        && String.sub lower
-             (String.length lower - String.length name)
-             (String.length name)
-           = name
-        && lower.[String.length lower - String.length name - 1] = '+'
-      then
-        Some
-          (String.sub key 0
-             (String.length key - String.length name)
-          ^ value)
-      else None
-    in
-    match alias "enter" "return" with
+    match normalize_alias key n "enter" "return" with
     | Some key -> key
     | None -> (
-        match alias "esc" "escape" with
+        match normalize_alias key n "esc" "escape" with
         | Some key -> key
         | None -> (
-            match alias "pgup" "pageup" with
+            match normalize_alias key n "pgup" "pageup" with
             | Some key -> key
             | None -> (
-                match alias "pgdown" "pagedown" with
+                match normalize_alias key n "pgdown" "pagedown" with
                 | Some key -> key
                 | None -> key)))
   in
@@ -517,7 +542,7 @@ let matches bindings name key =
   List.exists
     (fun bound ->
       key_equal bound key
-      && not (String.length bound >= 8 && String.sub bound 0 8 = "<leader>"))
+      && not (String.starts_with ~prefix:"<leader>" bound))
     (keys_for bindings name)
 
 (* Leader layer: the key after the leader resolves to the command
@@ -530,8 +555,7 @@ let leader_commands bindings key =
       if
         List.exists
           (fun bound ->
-            String.length bound >= 8
-            && String.sub bound 0 8 = "<leader>"
+            String.starts_with ~prefix:"<leader>" bound
             && key_equal
                  (String.sub bound 8 (String.length bound - 8))
                  key)

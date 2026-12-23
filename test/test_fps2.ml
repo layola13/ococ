@@ -103,4 +103,29 @@ let () =
   assert_true "alternating params lines stable" (!with_dir = !without_dir);
   assert_true "alternating params cache hits"
     (!Tui_message.dbg_miss - miss_before <= 100);
+  (* Home-frame alloc guards (komodo SA keys_steady ~2x 0.1.187):
+     string_width over styled lines and keybind normalize run
+     per escape / per bound() call every frame; both must stay
+     near allocation-free on the common path. *)
+  let styled =
+    String.concat ""
+      (List.init 40 (fun i ->
+           Printf.sprintf "\027[38;2;%d;%d;%dmblock\027[0m " i i i))
+  in
+  assert_true "styled width" (Tui.text_width styled = 40 * 6);
+  Gc.full_major ();
+  let w0 = (Gc.stat ()).Gc.minor_words in
+  for _ = 1 to 100 do
+    ignore (Tui.text_width styled)
+  done;
+  let per_width = ((Gc.stat ()).Gc.minor_words -. w0) /. 100. in
+  assert_true "string_width alloc" (per_width < 200.);
+  Gc.full_major ();
+  let w0 = (Gc.stat ()).Gc.minor_words in
+  for _ = 1 to 1000 do
+    ignore (Tui_keybind.normalize_key "ctrl+p");
+    ignore (Tui_keybind.key_equal "ctrl+p" "x")
+  done;
+  let per_norm = ((Gc.stat ()).Gc.minor_words -. w0) /. 1000. in
+  assert_true "normalize alloc" (per_norm < 20.);
   print_endline "test_fps2 ok"
