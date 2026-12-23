@@ -1895,12 +1895,24 @@ let settings_panel_entries (options : Mini.options) =
       "mono";
     entry "Terminal" "Work spinner"
       (let spinner = options.work_spinner in
+       (* footer.command.tsx / footers/mod.rs:
+          work_spinner.replace("block-", "").replaceAll("-", " ")
+          -- the first "block-" anywhere goes, not only a prefix,
+          and a bare "block-" leaves the empty footer *)
        let name =
-         if
-           String.length spinner > 6
-           && String.sub spinner 0 6 = "block-"
-         then String.sub spinner 6 (String.length spinner - 6)
-         else spinner
+         let needle = "block-" in
+         let nlen = String.length needle in
+         let rec find i =
+           if i + nlen > String.length spinner then None
+           else if String.sub spinner i nlen = needle then Some i
+           else find (i + 1)
+         in
+         match find 0 with
+         | None -> spinner
+         | Some i ->
+             String.sub spinner 0 i
+             ^ String.sub spinner (i + nlen)
+                 (String.length spinner - i - nlen)
        in
        String.map (fun c -> if c = '-' then ' ' else c) name)
       ("work spinner animation " ^ options.work_spinner) "work_spinner";
