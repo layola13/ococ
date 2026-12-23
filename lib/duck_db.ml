@@ -31,7 +31,8 @@ type cell = Null | Int of int64 | Text of string
 
 type table = {
   name : string;
-  columns : string list;
+  (* mutable for phase-21 schema migration column reconcile *)
+  mutable columns : string list;
   (* newest first; use [select_all] for insertion order *)
   mutable rows : cell list list;
   mutable row_count : int;
@@ -43,8 +44,17 @@ type journal_op =
   | JDelete of string * cell list
   | JReplace of string * cell list * cell list
 
+(* Phase 21: schema version of the known-table shapes this db
+   conforms to.  Files written before phase 21 carry no version
+   and load as version 0; [load] migrates them to
+   [current_schema_version] (see persistence section).  Bump the
+   current version and add a migration step whenever a known
+   table's columns change. *)
+let current_schema_version = 1
+
 type db = {
   mutable tables : table list;
+  mutable schema_version : int;
   (* phase 7: ops since load/last save, newest first; [base_*]
      describe the on-disk DUCKDB2 file this db was loaded from /
      last saved to, so [save] can append instead of rewriting *)
@@ -72,7 +82,8 @@ let max_cell_bytes = 1048576
 let max_name_bytes = 63
 
 let open_db () =
-  { tables = []; journal = []; journal_bytes = 0;
+  { tables = []; schema_version = current_schema_version;
+    journal = []; journal_bytes = 0;
     journal_overflow = false; base_path = None; base_len = 0;
     snapshot_len = 0; base_torn = false; sm_index = None }
 
@@ -175,12 +186,10 @@ let delete_where db name pred =
 (* ---- kv semantics on top (lib/kv.ml shape) ---- *)
 
 let kv_table = "kv"
+let kv_columns = [ "key"; "value"; "time_created"; "time_updated" ]
 
 let kv_init db =
-  match
-    create_table db kv_table
-      [ "key"; "value"; "time_created"; "time_updated" ]
-  with
+  match create_table db kv_table kv_columns with
   | Ok () -> Ok ()
   | Error _ when find_table db kv_table <> None -> Ok ()
   | Error _ as e -> e
@@ -249,9 +258,10 @@ let kv_rows db =
    known gap, see docs/DUCK-DB.md). *)
 
 let machine_table = "machine"
+let machine_columns = [ "id"; "key"; "time_created" ]
 
 let machine_init db =
-  match create_table db machine_table [ "id"; "key"; "time_created" ] with
+  match create_table db machine_table machine_columns with
   | Ok () -> Ok ()
   | Error _ when find_table db machine_table <> None -> Ok ()
   | Error _ as e -> e
@@ -304,11 +314,11 @@ let machine_all db =
 
 let account_state_table = "account_state"
 
+let account_state_columns =
+  [ "id"; "active_account_id"; "active_org_id" ]
+
 let account_state_init db =
-  match
-    create_table db account_state_table
-      [ "id"; "active_account_id"; "active_org_id" ]
-  with
+  match create_table db account_state_table account_state_columns with
   | Ok () -> Ok ()
   | Error _ when find_table db account_state_table <> None -> Ok ()
   | Error _ as e -> e
@@ -370,12 +380,12 @@ let account_state_clear_active db account_id =
 
 let permission_table = "permission"
 
+let permission_columns =
+  [ "id"; "project_id"; "action"; "resource"; "time_created";
+    "time_updated" ]
+
 let permission_init db =
-  match
-    create_table db permission_table
-      [ "id"; "project_id"; "action"; "resource"; "time_created";
-        "time_updated" ]
-  with
+  match create_table db permission_table permission_columns with
   | Ok () -> Ok ()
   | Error _ when find_table db permission_table <> None -> Ok ()
   | Error _ as e -> e
@@ -444,11 +454,10 @@ let permission_delete db id =
     | Text k :: _ -> k = id | _ -> false)
 
 let event_sequence_table = "event_sequence"
+let event_sequence_columns = [ "aggregate_id"; "seq"; "owner_id" ]
 
 let event_sequence_init db =
-  match
-    create_table db event_sequence_table [ "aggregate_id"; "seq"; "owner_id" ]
-  with
+  match create_table db event_sequence_table event_sequence_columns with
   | Ok () -> Ok ()
   | Error _ when find_table db event_sequence_table <> None -> Ok ()
   | Error _ as e -> e
@@ -557,12 +566,12 @@ let event_sequence_upsert db aggregate_id seq ~only_raise =
 
 let session_message_table = "session_message"
 
+let session_message_columns =
+  [ "id"; "session_id"; "type"; "seq"; "time_created"; "time_updated";
+    "data" ]
+
 let session_message_init db =
-  match
-    create_table db session_message_table
-      [ "id"; "session_id"; "type"; "seq"; "time_created";
-        "time_updated"; "data" ]
-  with
+  match create_table db session_message_table session_message_columns with
   | Ok () -> Ok ()
   | Error _ when find_table db session_message_table <> None -> Ok ()
   | Error _ as e -> e
@@ -3573,8 +3582,20 @@ let import_rows db name rows =
    writes ~100 bytes, not the whole file.  Crash recovery: a
    torn tail frame (incomplete length/payload/checksum, e.g.
    crash mid-append) is ignored on load and truncated on next
-   save; a complete frame with a bad checksum, an absurd
-   length, or a semantically impossible op (unknown table,
+   Phase 21 adds a schema-version header: the first frame is
+   'H' + u32be schema version, then the snapshot.  Pre-phase-21
+   DUCKDB2 files (snapshot first, no header) and DUCKDB1 files
+   load as schema version 0 and are migrated on [load] (see
+   [migrate_file] below).  A header version above
+   [current_schema_version] is rejected explicitly, never
+   misread; pre-phase-21 code likewise rejects header files
+   (first record is not a snapshot), so a newer file opened by
+   older code fails honestly instead of being silently
+   downgraded.  Crash recovery: a torn tail frame (incomplete
+   length/payload/checksum, e.g. crash mid-append) is ignored
+   on load and truncated on next save; a complete frame with a
+   bad checksum, an absurd length, or a semantically
+   impossible op (unknown table,
    duplicate create, missing delete/replace row, bound breach)
    is corruption and the whole load fails honestly.  When the
    log since the snapshot outgrows the snapshot (and 64 KiB),
@@ -3640,7 +3661,14 @@ let snapshot_payload db =
     db.tables;
   Buffer.contents buf
 
-let serialize db = magic ^ frame (snapshot_payload db)
+let header_payload db =
+  let buf = Buffer.create 5 in
+  Buffer.add_char buf 'H';
+  put_u32 buf db.schema_version;
+  Buffer.contents buf
+
+let serialize db =
+  magic ^ frame (header_payload db) ^ frame (snapshot_payload db)
 
 let op_payload = function
   | JCreate (name, columns) ->
@@ -3675,6 +3703,7 @@ let op_payload = function
       Buffer.contents buf
 
 exception Corrupt of string
+exception Unsupported of string
 
 (* Cursor over one payload / v1 body. *)
 type cursor = { data : string; mutable pos : int }
@@ -3769,6 +3798,7 @@ let deserialize_v1 data =
   if cur.pos <> String.length body then raise (Corrupt "trailing bytes");
   let db = open_db () in
   db.tables <- tables;
+  db.schema_version <- 0;
   db
 
 (* Replay one log op without journaling; impossible ops are
@@ -3833,6 +3863,8 @@ let deserialize_v2 data path =
   let snapshot_len = ref 0 in
   let torn = ref false in
   let first = ref true in
+  let seen_header = ref false in
+  db.schema_version <- 0;
   let u32_at p =
     (Char.code data.[p] lsl 24)
     lor (Char.code data.[p + 1] lsl 16)
@@ -3851,7 +3883,22 @@ let deserialize_v2 data path =
         let checksum = String.sub data (!pos + 4 + n) 16 in
         if Digest.string payload <> checksum then
           raise (Corrupt "log record checksum mismatch");
-        if !first then begin
+        if !first && payload.[0] = 'H' && not !seen_header then begin
+          let cur = { data = payload; pos = 1 } in
+          let version = get_u32 cur in
+          if cur.pos <> String.length payload then
+            raise (Corrupt "trailing bytes in header");
+          if version > current_schema_version then
+            raise
+              (Unsupported
+                 ("duck schema version " ^ string_of_int version
+                  ^ " is newer than this build supports (up to "
+                  ^ string_of_int current_schema_version
+                  ^ "); file left untouched"));
+          db.schema_version <- version;
+          seen_header := true
+        end
+        else if !first then begin
           if payload.[0] <> 'S' then
             raise (Corrupt "first log record is not a snapshot");
           let cur = { data = payload; pos = 1 } in
@@ -3961,6 +4008,210 @@ let save db path =
   then save_snapshot db path
   else save_append db path
 
+(* ---- schema migration (phase 21) ----
+
+   [known_schema] is the current shape of every known table;
+   keep it in step with the *_init functions (same order as
+   Duck_backend.init_tables).  Migration reconciles a loaded
+   older-version db to it by column name: missing tables are
+   created empty, missing columns are filled with
+   [column_default], column order is normalised to the current
+   order (accessors are positional), unknown tables are kept
+   untouched.  A known table carrying a column the current
+   schema does not know fails the migration explicitly --
+   dropping it would silently lose data; the original file is
+   left untouched for manual recovery.  Steps run in version
+   order, so a future version 2 adds one step here and bumps
+   [current_schema_version]; each step must be idempotent
+   (reconcile is: a current-shape table maps to itself). *)
+
+let known_schema =
+  [ (kv_table, kv_columns); (machine_table, machine_columns);
+    (account_state_table, account_state_columns);
+    (permission_table, permission_columns);
+    (event_sequence_table, event_sequence_columns);
+    (session_message_table, session_message_columns);
+    (session_v2_table, session_v2_columns);
+    (project_table, project_columns);
+    (workspace_table, workspace_columns);
+    (project_directory_table, project_directory_columns);
+    (worktree_table, worktree_columns); (space_table, space_columns);
+    (instruction_entry_table, instruction_entry_columns);
+    (instruction_state_table, instruction_state_columns);
+    (session_inbox_table, session_inbox_columns);
+    (instruction_blob_table, instruction_blob_columns);
+    (job_table, job_columns); (account_table, account_columns);
+    (control_account_table, control_account_columns);
+    (event_table, event_columns);
+    (session_asset_table, session_asset_columns);
+    (artifact_table, artifact_columns);
+    (automation_table, automation_columns); (blob_table, blob_columns);
+    (blob_ref_table, blob_ref_columns);
+    (blob_v2_table, blob_v2_columns);
+    (blob_ref_v2_table, blob_ref_v2_columns);
+    (codemode_repl_blob_table, codemode_repl_blob_columns);
+    (codemode_repl_blob_ref_table, codemode_repl_blob_ref_columns);
+    (codemode_repl_session_table, codemode_repl_session_columns);
+    (session_part_table, session_part_columns);
+    (credential_table, credential_columns);
+    (env_secret_table, env_secret_columns) ]
+
+(* Default for a column an older file does not have: integer
+   columns (times, counters, positions) get 0, matching the
+   sqlite schema DEFAULT 0 shape; everything else NULL. *)
+let column_default name =
+  let int_names =
+    [ "seq"; "revision"; "removed"; "wake_on_restart"; "enqueued_seq";
+      "epoch_start"; "through_seq"; "token_expiry"; "active"; "created";
+      "position"; "bytes"; "width"; "height"; "duration_ms"; "ordinal";
+      "visible_seq"; "summary_additions"; "summary_deletions";
+      "summary_files"; "tokens_input"; "tokens_output";
+      "tokens_reasoning"; "tokens_cache_read"; "tokens_cache_write";
+      "resume_attempts"; "run_count"; "failures"; "timeout";
+      "event_position" ]
+  in
+  let starts prefix =
+    String.length name >= String.length prefix
+    && String.sub name 0 (String.length prefix) = prefix
+  in
+  let ends suffix =
+    String.length name >= String.length suffix
+    && String.sub name (String.length name - String.length suffix)
+         (String.length suffix)
+       = suffix
+  in
+  if List.mem name int_names || starts "time_" || ends "_at" then Int 0L
+  else Null
+
+let reconcile_schema db =
+  let rec go = function
+    | [] -> Ok ()
+    | (name, columns) :: rest -> (
+        match find_table db name with
+        | None ->
+            if List.length db.tables >= max_tables then
+              Error ("migration over " ^ string_of_int max_tables
+                     ^ " tables adding " ^ name)
+            else begin
+              db.tables <-
+                db.tables
+                @ [ { name; columns; rows = []; row_count = 0 } ];
+              go rest
+            end
+        | Some t ->
+            let extra =
+              List.filter (fun c -> not (List.mem c columns)) t.columns
+            in
+            if extra <> [] then
+              Error
+                ("table " ^ name ^ " has unknown column(s) "
+                 ^ String.concat ", " extra
+                 ^ "; refusing to drop data")
+            else begin
+              let index_of c =
+                let rec find i = function
+                  | [] -> None
+                  | x :: xs -> if x = c then Some i else find (i + 1) xs
+                in
+                find 0 t.columns
+              in
+              let sources = List.map index_of columns in
+              t.rows <-
+                List.map
+                  (fun row ->
+                    List.map2
+                      (fun col src ->
+                        match src with
+                        | Some i -> List.nth row i
+                        | None -> column_default col)
+                      columns sources)
+                  t.rows;
+              t.columns <- columns;
+              go rest
+            end)
+  in
+  go known_schema
+
+(* One step per version bump, applied in order. *)
+let migration_step db from_version =
+  match from_version with
+  | 0 -> reconcile_schema db
+  | _ -> Error ("no migration step from schema version "
+                ^ string_of_int from_version)
+
+let schema_version db = db.schema_version
+
+(* Atomic whole-file write (temp in same directory, fsync,
+   rename, 0600); on failure the temp is removed and any
+   existing file at [path] is untouched. *)
+let write_atomic path data =
+  let tmp = path ^ ".tmp" in
+  try
+    let fd =
+      Unix.openfile tmp [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ] 0o600
+    in
+    Fun.protect
+      ~finally:(fun () -> Unix.close fd)
+      (fun () ->
+        write_all fd data;
+        Unix.fsync fd);
+    Unix.rename tmp path;
+    (try Unix.chmod path 0o600 with Unix.Unix_error _ -> ());
+    Ok ()
+  with
+  | Unix.Unix_error (e, _, _) ->
+      (try Unix.unlink tmp with Unix.Unix_error _ -> ());
+      Error (Unix.error_message e)
+  | Corrupt msg ->
+      (try Unix.unlink tmp with Unix.Unix_error _ -> ());
+      Error msg
+
+(* Migrate a just-loaded older-version db and persist it.
+   Order matters for crash safety: reconcile in memory first
+   (a shape error changes nothing on disk), then keep the
+   original bytes at [<path>.bak-v<old>] as the rollback copy,
+   then atomically rewrite [path] at the current version.
+   Any failure leaves the original file byte-identical; a
+   crash mid-rewrite leaves either the old file or the fully
+   migrated one, never a half-migrated mix.  Rollback is
+   copying the .bak-v<old> file back over [path] (older code
+   reads it as before). *)
+let migrate_file db path original_bytes =
+  let from_version = db.schema_version in
+  let rec steps v =
+    if v >= current_schema_version then Ok ()
+    else
+      Result.bind (migration_step db v) (fun () -> steps (v + 1))
+  in
+  match steps from_version with
+  | Error msg ->
+      Error
+        ("schema migration v" ^ string_of_int from_version ^ "->v"
+         ^ string_of_int current_schema_version ^ " failed: " ^ msg
+         ^ "; original file left untouched")
+  | Ok () -> (
+      db.schema_version <- current_schema_version;
+      clear_journal db;
+      let backup = path ^ ".bak-v" ^ string_of_int from_version in
+      match write_atomic backup original_bytes with
+      | Error msg ->
+          Error
+            ("schema migration v" ^ string_of_int from_version
+             ^ "->v" ^ string_of_int current_schema_version
+             ^ " failed writing rollback copy " ^ backup ^ ": " ^ msg
+             ^ "; original file left untouched")
+      | Ok () -> (
+          match save_snapshot db path with
+          | Ok () -> Ok db
+          | Error msg ->
+              Error
+                ("schema migration v" ^ string_of_int from_version
+                 ^ "->v" ^ string_of_int current_schema_version
+                 ^ " failed: " ^ msg
+                 ^ "; original file left untouched, rollback copy at "
+                 ^ backup)))
+
+
 let load path =
   try
     let ic = open_in_bin path in
@@ -3969,15 +4220,28 @@ let load path =
         ~finally:(fun () -> close_in_noerr ic)
         (fun () -> In_channel.input_all ic)
     in
-    if String.length data >= String.length magic
-       && String.sub data 0 (String.length magic) = magic
-    then Ok (deserialize_v2 data path)
-    else if String.length data >= String.length magic_v1
-            && String.sub data 0 (String.length magic_v1) = magic_v1
-    then Ok (deserialize_v1 data)
-    else Error "corrupt db file: bad magic"
+    let loaded =
+      if String.length data >= String.length magic
+         && String.sub data 0 (String.length magic) = magic
+      then Ok (deserialize_v2 data path)
+      else if String.length data >= String.length magic_v1
+              && String.sub data 0 (String.length magic_v1) = magic_v1
+      then Ok (deserialize_v1 data)
+      else if String.length data >= 6 && String.sub data 0 6 = "DUCKDB"
+      then
+        Error
+          ("unsupported duck file format "
+           ^ String.sub data 0 (min 8 (String.length data))
+           ^ "; file left untouched")
+      else Error "corrupt db file: bad magic"
+    in
+    Result.bind loaded (fun db ->
+        if db.schema_version < current_schema_version then
+          migrate_file db path data
+        else Ok db)
   with
   | Corrupt msg -> Error ("corrupt db file: " ^ msg)
+  | Unsupported msg -> Error msg
   | Sys_error msg -> Error ("load: " ^ msg)
 
 (* Open [path]: load if it exists, otherwise a fresh db with the kv

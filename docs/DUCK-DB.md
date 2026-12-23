@@ -1200,3 +1200,78 @@ credential 只评估不切。
 - FK 原始行层强制（现分发层强制 + 明记）；
 - sqlite3 CLI 子进程仍为默认后端与遗留源读者（v1/next
   源文件、存量导入）保留。
+
+## 第二十一阶段（2026-12-23，duck schema 升级版本故事）
+
+删 sqlite 清单最后一件结构项：duck 文件带 schema 版本，
+旧文件打开自动迁移，新文件被旧代码明确拒绝。
+
+### 版本故事设计
+
+- 文件头：DUCKDB2 帧流首帧改为 'H' 头帧（'H' + u32be
+  schema 版本），其后才是 snapshot 帧；当前 schema 版本
+  = 1（`Duck_db.current_schema_version`）。新文件与压实
+  重写都带头帧，增量 append 不变。
+- 兼容旧文件：无头帧的 DUCKDB2（snapshot 首帧）与
+  DUCKDB1 整文件都按 schema 版本 0 读入，`load` 时
+  自动迁移到当前版本后才返回；显式头帧版本 0 同样
+  迁移。迁移按列名对齐 33 张已知表（注册表
+  `known_schema`，与 `*_init` 同序）：缺表建空表、缺列
+  填默认（时间/计数/位置等整数列填 0、其余 NULL，
+  同 sqlite DEFAULT 0 形状）、列序归一到当前序（访问
+  器是位置式）、未知表原样保留。已知表带当前 schema
+  不认识的列时迁移明确报错拒绝——不静默丢列丢数据，
+  原文件不动待人工处理。
+- 迁移步进：一步一个版本（现 0->1 为对齐注册表），
+  顺序执行、每步幂等；将来改已知表列形时 bump 当前
+  版本并加一步。重复打开已迁移文件不重写（字节不变、
+  不产生新备份），幂等成立。
+- 新文件被旧代码打开：头帧不是 snapshot，阶段二十
+  及更早代码以「first log record is not a snapshot」
+  明确拒绝，不会误读或静默降级。反过来新代码打开
+  头版本高于当前上限的文件，报「duck schema version
+  N is newer than this build supports」并原样保留
+  文件；DUCKDB9 之类未来格式 magic 同样明确报
+  unsupported，不当损坏文件含糊处理。后端遇此走既有
+  broken 态（读 miss、写丢弃、文件不动）。
+- 崩溃安全与回滚口径：迁移先在内存对齐（形状错误
+  磁盘零改动），再把原文件字节原子写到
+  `<path>.bak-v<旧版本>` 作回滚副本，最后原子快照
+  重写原路径（临时文件 + fsync + rename + 0600，
+  同既有压实路径）。任一步失败原文件逐字节不变、
+  不留临时半成品；崩溃中途只会留下旧文件或完整
+  迁移后文件，不存在半迁移混合态。回滚 = 把
+  `.bak-v<旧版本>` 拷回原路径（旧代码照常读），
+  确认无误后可手动删备份；备份只在真迁移时产生，
+  新文件与已迁移文件不产生。
+
+### 读数
+
+- lib + bin/main.exe 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase21 31/31 ok：旧文件字节手工
+  构造（不经当前写出器）——无头 DUCKDB2 列重排/缺列
+  /缺表/未知表迁移读回、默认值、头帧落盘、回滚副本
+  与原字节一致、重复打开幂等、迁移后 append、回滚
+  副本拷回再迁移、显式 v0 头、DUCKDB1 迁移、未来
+  schema 版本与未来格式 magic 拒绝且文件不变、未知
+  列拒绝不丢数据、备份/快照两处失败注入原文件不变
+  不留半成品、新文件盖当前版本无备份。
+- 既有 duck 测试基线全过：独立 15 个 536 ok +
+  test_duck_phase19 40 + test_duck_phase20 41，
+  合本阶段 31，duck 测试合计 648 ok/0 fail。
+- 默认 sqlite db 相关子集 10/10（同第十九阶段清单）。
+  真实二进制隔离 HOME --db duck --help/session list
+  rc=0 且不创建 sqlite/duck 文件。全量 dune build
+  仍只有 9 个上游既有测试文件错误（test_cli_wire/
+  test_hooks2/test_par27/test_par94/test_tui10/
+  test_tui11/test_ut_config/test_ut_core22/
+  test_ut_session），不在 duck-db 修，非本阶段回归。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读（原版 sqlite 格式互读未满足，lion 合并门槛）；
+- FTS5 phrase/prefix/boolean 语法与索引化（现扫描降级
+  明记，bm25 序已对齐合成差分语料）；
+- FK 原始行层强制（现分发层强制 + 明记）；
+- sqlite3 CLI 子进程仍为默认后端与遗留源读者（v1/next
+  源文件、存量导入）保留。
