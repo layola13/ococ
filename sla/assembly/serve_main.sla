@@ -1,0 +1,3548 @@
+// serve first slice (serve-attack, 2026-12-22): real-host serve
+// entry for the whole-program assembly. Real socket listen/accept
+// via sa_std net externs (declared directly; the frontend modelled
+// sai surface does not include net.sai yet), deterministic routes:
+//   GET /api/info        -> server.info shape (server_handlers.ml)
+//   known route, no handler yet -> 500 UnknownError defect shape
+//   unknown /api/*       -> plain 404
+// Auth gate mirrors Http_server.authorized/unauthorized: basic
+// opencode:<password>, password from OPENCODE_PASSWORD /
+// OPENCODE_SERVER_PASSWORD env, else random (printed in Default
+// mode like serve_with_events). Response framing mirrors
+// Http_server.render_response + handle vary/cors rules for the
+// no-Origin case. NOT yet wired: load_context, session/model
+// routes, SSE, web shell, service/stdio modes, config watcher.
+// Those stay POSTPARSE in the cli model; this slice proves the
+// real listen/auth/info path only.
+@import "../crates/str_util/src/str_util.sla";
+
+extern fn sa_std_net_tcp_listen(host: ptr, host_len: u64, port: u32, out_handle: ptr, out_bound_port: ptr) -> i32;
+extern fn sa_std_net_tcp_accept(listener: u64, out_handle: ptr) -> i32;
+extern fn sa_std_net_tcp_stream_read(stream: u64, buf: ptr, cap: u64, out_read: ptr) -> i32;
+extern fn sa_std_net_tcp_stream_write(stream: u64, buf: ptr, len: u64, out_written: ptr) -> i32;
+extern fn sa_net_tcp_stream_shutdown(stream: u64, how: u32) -> i32;
+extern fn sa_env_get(key: ptr, key_len: u64) -> u64;
+extern fn sa_env_args_json() -> u64;
+extern fn sa_time_unix_s() -> i64;
+extern fn sa_std_fs_open_read(path: ptr, path_len: u64, out_handle: ptr) -> i32;
+extern fn sa_std_fs_file_read(file: u64, buf: ptr, cap: u64, out_read: ptr) -> i32;
+extern fn sa_fs_file_close(file: u64) -> i32;
+extern fn sa_std_fs_metadata(path: ptr, path_len: u64, out_handle: ptr) -> i32;
+extern fn sa_fs_metadata_mode(handle: u64) -> u32;
+extern fn sa_std_fs_metadata_free(handle: u64);
+extern fn sa_std_net_tcp_listener_set_nonblocking(listener: u64, enabled: i32) -> i32;
+extern fn sa_std_net_tcp_stream_set_nonblocking(stream: u64, enabled: i32) -> i32;
+extern fn sa_time_sleep_ms(ms: u64) -> i32;
+
+fn sv_s(s: string) -> Str {
+    return str_from_string(s);
+}
+
+fn sv_cat(a: Str, b: Str) -> Str {
+    return str_cat(a, b);
+}
+
+fn sv_cat3(a: Str, b: Str, c: Str) -> Str {
+    return str_cat(str_cat(a, b), c);
+}
+
+fn sv_cat4(a: Str, b: Str, c: Str, d: Str) -> Str {
+    return str_cat(str_cat(str_cat(a, b), c), d);
+}
+
+fn sv_int(n: i64) -> Str {
+    if n == 0 { return sv_s("0"); };
+    let neg: bool = n < 0;
+    let v: i64 = if neg { 0 - n } else { n };
+    let digits: Vec<u8> = Vec::new();
+    while v > 0 {
+        digits.push((48 + (v % 10)) as u8);
+        v = v / 10;
+    }
+    let out: Vec<u8> = Vec::new();
+    if neg { out.push(45 as u8); };
+    let i: i64 = digits.len() as i64 - 1;
+    while i >= 0 {
+        out.push(digits[i]);
+        i = i - 1;
+    }
+    return str_from_vec(out);
+}
+
+fn sv_env(name: Str) -> Str {
+    let h: u64 = sa_env_get(name.ptr as ptr, name.len);
+    if h == 0 { return sv_s(""); };
+    return Str { ptr: sa_fmt_buffer_data(h) as u64, len: sa_fmt_buffer_len(h) };
+}
+
+fn sv_starts(s: Str, prefix: Str) -> bool {
+    if s.len < prefix.len { return false; };
+    let i: u64 = 0;
+    while i < prefix.len {
+        if str_byte(s, i) != str_byte(prefix, i) { return false; };
+        i = i + 1;
+    }
+    return true;
+}
+
+fn sv_find(s: Str, needle: Str, from: u64) -> i64 {
+    if needle.len == 0 { return from as i64; };
+    let i: u64 = from;
+    while i + needle.len <= s.len {
+        let ok: bool = true;
+        let j: u64 = 0;
+        while j < needle.len {
+            if str_byte(s, i + j) != str_byte(needle, j) { ok = false; };
+            j = j + 1;
+        }
+        if ok { return i as i64; };
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn sv_lower(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c >= 65 && c <= 90 { out.push((c + 32) as u8); }
+        else { out.push(c as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn sv_trim(s: Str) -> Str {
+    let a: u64 = 0;
+    let b: u64 = s.len;
+    while a < b && (str_byte(s, a) == 32 || str_byte(s, a) == 9) { a = a + 1; }
+    while b > a && (str_byte(s, b - 1) == 32 || str_byte(s, b - 1) == 9) { b = b - 1; }
+    return str_sub(s, a, b - a);
+}
+
+// header value (lowercase name) from raw request head, "" if absent
+fn sv_header(raw: Str, name: Str) -> Str {
+    let lower: Str = sv_lower(raw);
+    let needle: Str = sv_cat3(sv_s("\r\n"), name, sv_s(":"));
+    let at: i64 = sv_find(lower, needle, 0);
+    if at < 0 { return sv_s(""); };
+    let start: u64 = (at as u64) + needle.len;
+    let end: i64 = sv_find(raw, sv_s("\r\n"), start);
+    if end < 0 { return sv_s(""); };
+    return sv_trim(str_sub(raw, start, (end as u64) - start));
+}
+
+fn sv_b64_decode(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let acc: i64 = 0;
+    let nbits: i64 = 0;
+    let i: u64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        let v: i64 = -1;
+        if c >= 65 && c <= 90 { v = c - 65; };
+        if c >= 97 && c <= 122 { v = c - 71; };
+        if c >= 48 && c <= 57 { v = c + 4; };
+        if c == 43 { v = 62; };
+        if c == 47 { v = 63; };
+        if v >= 0 {
+            acc = (acc << 6) | v;
+            nbits = nbits + 6;
+            if nbits >= 8 {
+                nbits = nbits - 8;
+                out.push(((acc >> nbits) & 255) as u8);
+            };
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn sv_read_file(path: Str, cap: u64) -> Str {
+    let handle: u64 = 0;
+    let rc: i32 = sa_std_fs_open_read(path.ptr as ptr, path.len, &handle);
+    if rc != 0 { return sv_s(""); };
+    let buf = RAW_ALLOC((cap + 8) as i64);
+    let nread: u64 = 0;
+    let rc2: i32 = sa_std_fs_file_read(handle, buf, cap, &nread);
+    let rc3: i32 = sa_fs_file_close(handle);
+    if rc2 != 0 { return sv_s(""); };
+    let h: u64 = sa_string_from_bytes(buf, nread);
+    return Str { ptr: sa_fmt_buffer_data(h) as u64, len: sa_fmt_buffer_len(h) };
+}
+
+fn sv_pid() -> i64 {
+    let stat: Str = sv_read_file(sv_s("/proc/self/stat"), 256);
+    let n: i64 = 0;
+    let i: u64 = 0;
+    while i < stat.len {
+        let c: i64 = str_byte(stat, i);
+        if c < 48 || c > 57 { return n; };
+        n = n * 10 + (c - 48);
+        i = i + 1;
+    }
+    return n;
+}
+
+fn sv_hostname() -> Str {
+    // sa_std_net_hostname segfaults in bce7ff5 runtime (probed
+    // 2026-12-22); /proc/sys/kernel/hostname is the same source gethostname
+    // reports on this class of box. L2: proper extern or uname.
+    let raw: Str = sv_read_file(sv_s("/proc/sys/kernel/hostname"), 256);
+    let end: u64 = raw.len;
+    while end > 0 && (str_byte(raw, end - 1) == 10 || str_byte(raw, end - 1) == 13) {
+        end = end - 1;
+    }
+    return str_sub(raw, 0, end);
+}
+
+fn sv_random_password() -> Str {
+    // Service.random_password: base64url(32 urandom bytes)
+    let raw: Str = sv_read_file(sv_s("/dev/urandom"), 32);
+    let alpha: Str = sv_s("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_");
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < raw.len {
+        let a: i64 = str_byte(raw, i);
+        let b: i64 = if i + 1 < raw.len { str_byte(raw, i + 1) } else { 0 };
+        let c: i64 = if i + 2 < raw.len { str_byte(raw, i + 2) } else { 0 };
+        out.push(str_byte(alpha, (a >> 2) as u64) as u8);
+        out.push(str_byte(alpha, (((a & 3) << 4) | (b >> 4)) as u64) as u8);
+        if i + 1 < raw.len {
+            out.push(str_byte(alpha, (((b & 15) << 2) | (c >> 6)) as u64) as u8);
+        };
+        if i + 2 < raw.len {
+            out.push(str_byte(alpha, (c & 63) as u64) as u8);
+        };
+        i = i + 3;
+    }
+    return str_from_vec(out);
+}
+
+fn sv_defect_ref() -> Str {
+    let raw: Str = sv_read_file(sv_s("/dev/urandom"), 4);
+    let hex: Str = sv_s("0123456789abcdef");
+    let out: Str = sv_s("err_");
+    let i: u64 = 0;
+    while i < raw.len && i < 4 {
+        let c: i64 = str_byte(raw, i);
+        let pair: Vec<u8> = Vec::new();
+        pair.push(str_byte(hex, (c >> 4) as u64) as u8);
+        pair.push(str_byte(hex, (c & 15) as u64) as u8);
+        out = sv_cat(out, str_from_vec(pair));
+        i = i + 1;
+    }
+    return out;
+}
+
+// civil-from-days (Howard Hinnant) for the date header
+fn sv_http_date() -> Str {
+    let secs: i64 = sa_time_unix_s();
+    let days: i64 = secs / 86400;
+    let tod: i64 = secs % 86400;
+    let hh: i64 = tod / 3600;
+    let mm: i64 = (tod % 3600) / 60;
+    let ss: i64 = tod % 60;
+    let wday: i64 = (days + 4) % 7;
+    let z: i64 = days + 719468;
+    let era: i64 = z / 146097;
+    let doe: i64 = z - era * 146097;
+    let yoe: i64 = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y: i64 = yoe + era * 400;
+    let doy: i64 = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp: i64 = (5 * doy + 2) / 153;
+    let d: i64 = doy - (153 * mp + 2) / 5 + 1;
+    let m: i64 = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year: i64 = if m <= 2 { y + 1 } else { y };
+    let day_names: Vec<Str> = Vec::new();
+    day_names.push(sv_s("Sun")); day_names.push(sv_s("Mon"));
+    day_names.push(sv_s("Tue")); day_names.push(sv_s("Wed"));
+    day_names.push(sv_s("Thu")); day_names.push(sv_s("Fri"));
+    day_names.push(sv_s("Sat"));
+    let mon_names: Vec<Str> = Vec::new();
+    mon_names.push(sv_s("Jan")); mon_names.push(sv_s("Feb"));
+    mon_names.push(sv_s("Mar")); mon_names.push(sv_s("Apr"));
+    mon_names.push(sv_s("May")); mon_names.push(sv_s("Jun"));
+    mon_names.push(sv_s("Jul")); mon_names.push(sv_s("Aug"));
+    mon_names.push(sv_s("Sep")); mon_names.push(sv_s("Oct"));
+    mon_names.push(sv_s("Nov")); mon_names.push(sv_s("Dec"));
+    let dd: Str = if d < 10 { sv_cat(sv_s("0"), sv_int(d)) } else { sv_int(d) };
+    let hhs: Str = if hh < 10 { sv_cat(sv_s("0"), sv_int(hh)) } else { sv_int(hh) };
+    let mms: Str = if mm < 10 { sv_cat(sv_s("0"), sv_int(mm)) } else { sv_int(mm) };
+    let sss: Str = if ss < 10 { sv_cat(sv_s("0"), sv_int(ss)) } else { sv_int(ss) };
+    let out: Str = sv_cat3(day_names[wday], sv_s(", "), dd);
+    out = sv_cat3(out, sv_s(" "), mon_names[m - 1]);
+    out = sv_cat3(out, sv_s(" "), sv_int(year));
+    out = sv_cat3(out, sv_s(" "), hhs);
+    out = sv_cat3(out, sv_s(":"), mms);
+    out = sv_cat3(out, sv_s(":"), sss);
+    out = sv_cat(out, sv_s(" GMT"));
+    return out;
+}
+
+fn sv_reason(status: i64) -> Str {
+    if status == 200 { return sv_s("OK"); };
+    if status == 204 { return sv_s("No Content"); };
+    if status == 400 { return sv_s("Bad Request"); };
+    if status == 401 { return sv_s("Unauthorized"); };
+    if status == 404 { return sv_s("Not Found"); };
+    if status == 405 { return sv_s("Method Not Allowed"); };
+    if status == 409 { return sv_s("Conflict"); };
+    if status == 500 { return sv_s("Internal Server Error"); };
+    return sv_s("Unknown");
+}
+
+// render_response mirror: status line, headers in order, date,
+// content-length, connection close, body. keep_alive=false slice.
+fn sv_render(status: i64, headers: Str, body: Str, head: bool) -> Str {
+    let out: Str = sv_cat3(sv_s("HTTP/1.1 "), sv_int(status), sv_s(" "));
+    out = sv_cat3(out, sv_reason(status), sv_s("\r\n"));
+    if head {
+        out = sv_cat3(out, sv_s("content-length: "), sv_int(body.len as i64));
+        out = sv_cat(out, sv_s("\r\n"));
+    };
+    out = sv_cat(out, headers);
+    out = sv_cat3(out, sv_s("date: "), sv_http_date());
+    out = sv_cat(out, sv_s("\r\n"));
+    if !head {
+        out = sv_cat3(out, sv_s("content-length: "), sv_int(body.len as i64));
+        out = sv_cat(out, sv_s("\r\n"));
+    };
+    out = sv_cat(out, sv_s("connection: close\r\n\r\n"));
+    if !head { out = sv_cat(out, body); };
+    return out;
+}
+
+fn sv_json_escape(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c == 34 || c == 92 { out.push(92 as u8); out.push(c as u8); }
+        else if c == 10 { out.push(92 as u8); out.push(110 as u8); }
+        else if c == 13 { out.push(92 as u8); out.push(114 as u8); }
+        else if c == 9 { out.push(92 as u8); out.push(116 as u8); }
+        else if c == 8 { out.push(92 as u8); out.push(98 as u8); }
+        else if c == 12 { out.push(92 as u8); out.push(102 as u8); }
+        else if c < 32 {
+            out.push(92 as u8); out.push(117 as u8);
+            out.push(48 as u8); out.push(48 as u8);
+            let hex: Str = sv_s("0123456789abcdef");
+            out.push(str_byte(hex, (c / 16) as u64) as u8);
+            out.push(str_byte(hex, (c % 16) as u64) as u8);
+        }
+        else { out.push(c as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+// ---- L3 session store (in-memory, real state) ----
+// Subset transcribed from lib/server_handlers.ml session_create/
+// list/get/remove/prompt + lib/session.ml info_json +
+// lib/session_store.ml create/list/remove semantics. Directory
+// comes from PWD env (getcwd extern unwired), projectID "global"
+// (Project_id.resolve unwired); persist/remove hooks unwired.
+extern fn sa_time_unix_ms() -> i64;
+extern fn sa_std_net_tcp_stream_set_read_timeout(stream: u64, timeout_ns: u64) -> i32;
+
+struct SvMsg {
+    id: Str,
+    text: Str,
+    created: i64,
+    delivery: Str,
+    kind: Str,
+    agent: Str,
+    model: Str,
+    finish: Str,
+    err_type: Str,
+    err_msg: Str,
+    completed: i64,
+}
+
+struct SvSession {
+    id: Str,
+    parent: Str,
+    title: Str,
+    agent: Str,
+    model: Str,
+    directory: Str,
+    workspace: Str,
+    metadata: Str,
+    permissions: Str,
+    created: i64,
+    updated: i64,
+    deleted: bool,
+    seq: i64,
+    msgs: Vec<SvMsg>,
+}
+
+fn sv_now_ms() -> i64 {
+    return sa_time_unix_ms();
+}
+
+fn sv_json_headers(ctx: &SvCtx, raw: Str) -> Str {
+    let headers: Str = sv_cat(sv_s("content-type: application/json\r\n"), sv_cors_header(ctx, raw));
+    return sv_cat(headers, sv_s("vary: Origin, Accept-Encoding\r\n"));
+}
+
+fn sv_err_body(tag: Str, fields: Str, message: Str) -> Str {
+    // TaggedError order: InvalidRequest/Conflict/Unknown message
+    // first then fields; others fields then message.
+    if str_equal(tag, sv_s("InvalidRequestError")) || str_equal(tag, sv_s("ConflictError")) || str_equal(tag, sv_s("UnknownError")) {
+        let out: Str = sv_cat3(sv_s("{\"_tag\":\""), tag, sv_s("\",\"message\":\""));
+        out = sv_cat3(out, sv_json_escape(message), sv_s("\""));
+        if fields.len > 0 { out = sv_cat3(out, sv_s(","), fields); };
+        return sv_cat(out, sv_s("}"));
+    };
+    let out2: Str = sv_cat3(sv_s("{\"_tag\":\""), tag, sv_s("\""));
+    if fields.len > 0 { out2 = sv_cat3(out2, sv_s(","), fields); };
+    out2 = sv_cat3(out2, sv_s(",\"message\":\""), sv_json_escape(message));
+    return sv_cat(out2, sv_s("\"}"));
+}
+
+fn sv_session_not_found(ctx: &SvCtx, raw: Str, id: Str) -> Str {
+    let fields: Str = sv_cat3(sv_s("\"sessionID\":\""), sv_json_escape(id), sv_s("\""));
+    let body: Str = sv_err_body(sv_s("SessionNotFoundError"), fields,
+        sv_cat(sv_s("Session not found: "), id));
+    return sv_render(404, sv_json_headers(ctx, raw), body, false);
+}
+
+fn sv_payload_error(ctx: &SvCtx, raw: Str, message: Str) -> Str {
+    let body: Str = sv_cat3(sv_s("{\"_tag\":\"InvalidRequestError\",\"message\":\""),
+        sv_json_escape(message), sv_s("\",\"kind\":\"Payload\"}"));
+    return sv_render(400, sv_json_headers(ctx, raw), body, false);
+}
+
+fn sv_kind_error(ctx: &SvCtx, raw: Str, kind: Str, message: Str) -> Str {
+    let body: Str = sv_cat3(sv_s("{\"_tag\":\"InvalidRequestError\",\"message\":\""),
+        sv_json_escape(message), sv_cat3(sv_s("\",\"kind\":\""), kind, sv_s("\"}")));
+    return sv_render(400, sv_json_headers(ctx, raw), body, false);
+}
+
+// request body after head terminator
+fn sv_body(raw: Str) -> Str {
+    let at: i64 = sv_find(raw, sv_s("\r\n\r\n"), 0);
+    if at < 0 { return sv_s(""); };
+    let start: u64 = (at as u64) + 4;
+    return str_sub(raw, start, raw.len - start);
+}
+
+fn sv_trim_ws(s: Str) -> Str {
+    let a: u64 = 0;
+    let b: u64 = s.len;
+    while a < b {
+        let c: i64 = str_byte(s, a);
+        if c == 32 || c == 9 || c == 10 || c == 13 { a = a + 1; } else { break; };
+    }
+    while b > a {
+        let c2: i64 = str_byte(s, b - 1);
+        if c2 == 32 || c2 == 9 || c2 == 10 || c2 == 13 { b = b - 1; } else { break; };
+    }
+    return str_sub(s, a, b - a);
+}
+
+// balance/quote sanity for the payload subset
+fn sv_json_sane(s: Str) -> bool {
+    let depth: i64 = 0;
+    let in_str: bool = false;
+    let i: u64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if in_str {
+            if c == 92 { i = i + 1; }
+            else if c == 34 { in_str = false; };
+        } else if c == 34 { in_str = true; }
+        else if c == 123 || c == 91 { depth = depth + 1; }
+        else if c == 125 || c == 93 {
+            depth = depth - 1;
+            if depth < 0 { return false; };
+        };
+        i = i + 1;
+    }
+    return !in_str && depth == 0;
+}
+
+// decode a JSON string starting at quote index; returns value and
+// sets end via sv_last_end hack avoided: caller rescans.
+fn sv_json_string_at(s: Str, at: u64) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = at + 1;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c == 34 { return str_from_vec(out); };
+        if c == 92 && i + 1 < s.len {
+            let e: i64 = str_byte(s, i + 1);
+            if e == 110 { out.push(10 as u8); }
+            else if e == 114 { out.push(13 as u8); }
+            else if e == 116 { out.push(9 as u8); }
+            else if e == 98 { out.push(8 as u8); }
+            else if e == 102 { out.push(12 as u8); }
+            else if e == 117 && i + 5 < s.len {
+                let cp: i64 = 0;
+                let k: u64 = 0;
+                while k < 4 {
+                    let h: i64 = str_byte(s, i + 2 + k);
+                    let v: i64 = 0;
+                    if h >= 48 && h <= 57 { v = h - 48; };
+                    if h >= 97 && h <= 102 { v = h - 87; };
+                    if h >= 65 && h <= 70 { v = h - 55; };
+                    cp = cp * 16 + v;
+                    k = k + 1;
+                }
+                if cp < 128 { out.push(cp as u8); }
+                else if cp < 2048 {
+                    out.push((192 + cp / 64) as u8);
+                    out.push((128 + cp % 64) as u8);
+                } else {
+                    out.push((224 + cp / (4096 as i64)) as u8);
+                    out.push((128 + (cp / (64 as i64)) % (64 as i64)) as u8);
+                    out.push((128 + cp % 64) as u8);
+                };
+                i = i + 4;
+            }
+            else { out.push(e as u8); };
+            i = i + 2;
+        } else {
+            out.push(c as u8);
+            i = i + 1;
+        };
+    }
+    return str_from_vec(out);
+}
+
+// find "key" : value start index, -1 absent (top-level scan is
+// approximated by first occurrence; subset payloads are flat
+// except model/location handled by raw extraction)
+fn sv_field_at(body: Str, key: Str) -> i64 {
+    let needle: Str = sv_cat3(sv_s("\""), key, sv_s("\""));
+    let from: u64 = 0;
+    while true {
+        let at: i64 = sv_find(body, needle, from);
+        if at < 0 { return -1; };
+        let i: u64 = (at as u64) + needle.len;
+        while i < body.len && (str_byte(body, i) == 32 || str_byte(body, i) == 9) { i = i + 1; }
+        if i < body.len && str_byte(body, i) == 58 {
+            i = i + 1;
+            while i < body.len && (str_byte(body, i) == 32 || str_byte(body, i) == 9 || str_byte(body, i) == 10 || str_byte(body, i) == 13) { i = i + 1; }
+            return i as i64;
+        };
+        from = (at as u64) + 1;
+    }
+    return -1;
+}
+
+// string field: returns value; state via sv_field_state:
+// 0 absent/null, 1 string, 2 wrong type
+fn sv_field_state(body: Str, key: Str) -> i64 {
+    let at: i64 = sv_field_at(body, key);
+    if at < 0 { return 0; };
+    let c: i64 = str_byte(body, at as u64);
+    if c == 34 { return 1; };
+    if sv_starts(str_sub(body, at as u64, body.len - (at as u64)), sv_s("null")) { return 0; };
+    return 2;
+}
+
+fn sv_string_field(body: Str, key: Str) -> Str {
+    let at: i64 = sv_field_at(body, key);
+    if at < 0 { return sv_s(""); };
+    if str_byte(body, at as u64) != 34 { return sv_s(""); };
+    return sv_json_string_at(body, at as u64);
+}
+
+// raw balanced {...} or [...] value for key, "" if absent/other
+fn sv_raw_field(body: Str, key: Str) -> Str {
+    let at: i64 = sv_field_at(body, key);
+    if at < 0 { return sv_s(""); };
+    let open: i64 = str_byte(body, at as u64);
+    if open != 123 && open != 91 { return sv_s(""); };
+    let depth: i64 = 0;
+    let in_str: bool = false;
+    let i: u64 = at as u64;
+    while i < body.len {
+        let c: i64 = str_byte(body, i);
+        if in_str {
+            if c == 92 { i = i + 1; }
+            else if c == 34 { in_str = false; };
+        } else if c == 34 { in_str = true; }
+        else if c == 123 || c == 91 { depth = depth + 1; }
+        else if c == 125 || c == 93 {
+            depth = depth - 1;
+            if depth == 0 {
+                return str_sub(body, at as u64, i - (at as u64) + 1);
+            };
+        };
+        i = i + 1;
+    }
+    return sv_s("");
+}
+
+fn sv_find_session(ctx: &SvCtx, id: Str) -> i64 {
+    let i: i64 = 0;
+    while i < ctx.sessions.len() as i64 {
+        if !ctx.sessions[i].deleted && str_equal(ctx.sessions[i].id, id) {
+            return i;
+        };
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn sv_session_info(s: &SvSession) -> Str {
+    let out: Str = sv_cat3(sv_s("{\"id\":\""), sv_json_escape(s.id), sv_s("\""));
+    if s.parent.len > 0 {
+        out = sv_cat3(out, sv_s(",\"parentID\":\""), sv_json_escape(s.parent));
+        out = sv_cat(out, sv_s("\""));
+    };
+    out = sv_cat(out, sv_s(",\"projectID\":\"global\""));
+    if s.agent.len > 0 {
+        out = sv_cat3(out, sv_s(",\"agent\":\""), sv_json_escape(s.agent));
+        out = sv_cat(out, sv_s("\""));
+    };
+    if s.model.len > 0 {
+        out = sv_cat3(out, sv_s(",\"model\":"), s.model);
+    };
+    out = sv_cat(out, sv_s(",\"cost\":0,\"tokens\":{\"input\":0,\"output\":0,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}"));
+    out = sv_cat3(out, sv_s(",\"time\":{\"created\":"), sv_int(s.created));
+    out = sv_cat3(out, sv_s(",\"updated\":"), sv_int(s.updated));
+    out = sv_cat(out, sv_s("}"));
+    if s.title.len > 0 {
+        out = sv_cat3(out, sv_s(",\"title\":\""), sv_json_escape(s.title));
+        out = sv_cat(out, sv_s("\""));
+    };
+    if s.metadata.len > 0 {
+        out = sv_cat3(out, sv_s(",\"metadata\":"), s.metadata);
+    };
+    if s.permissions.len > 0 {
+        out = sv_cat3(out, sv_s(",\"permissions\":"), s.permissions);
+    };
+    out = sv_cat3(out, sv_s(",\"location\":{\"directory\":\""), sv_json_escape(s.directory));
+    out = sv_cat(out, sv_s("\""));
+    if s.workspace.len > 0 {
+        out = sv_cat3(out, sv_s(",\"workspaceID\":\""), sv_json_escape(s.workspace));
+        out = sv_cat(out, sv_s("\""));
+    };
+    out = sv_cat(out, sv_s("}}"));
+    return out;
+}
+
+fn sv_data(ctx: &SvCtx, raw: Str, value: Str) -> Str {
+    let body: Str = sv_cat3(sv_s("{\"data\":"), value, sv_s("}"));
+    return sv_render(200, sv_json_headers(ctx, raw), body, false);
+}
+
+// parse_body subset: returns "" ok body, or error response text
+// distinguished by leading HTTP marker check in caller via code:
+// we return body and set ok through sv_body_ok re-check.
+fn sv_payload_body(raw: Str) -> Str {
+    let body: Str = sv_trim_ws(sv_body(raw));
+    if body.len == 0 { return sv_s("{}"); };
+    return body;
+}
+
+fn sv_payload_check(ctx: &SvCtx, raw: Str, body: Str) -> Str {
+    if str_byte(body, 0) != 123 {
+        let c: i64 = str_byte(body, 0);
+        if c == 91 || c == 34 || (c >= 48 && c <= 57) || c == 45
+            || sv_starts(body, sv_s("true")) || sv_starts(body, sv_s("false"))
+            || sv_starts(body, sv_s("null")) {
+            return sv_payload_error(ctx, raw, sv_s("Expected object"));
+        };
+        return sv_payload_error(ctx, raw, sv_s("Expected a valid JSON body"));
+    };
+    if !sv_json_sane(body) {
+        return sv_payload_error(ctx, raw, sv_s("Expected a valid JSON body"));
+    };
+    return sv_s("");
+}
+
+fn sv_expected_err(ctx: &SvCtx, raw: Str, expected: Str, key: Str) -> Str {
+    let msg: Str = sv_cat3(sv_s("Expected "), expected, sv_cat3(sv_s("\n  at [\""), key, sv_s("\"]")));
+    return sv_payload_error(ctx, raw, msg);
+}
+
+fn sv_session_create(ctx: &SvCtx, raw: Str) -> Str {
+    let body: Str = sv_payload_body(raw);
+    let chk: Str = sv_payload_check(ctx, raw, body);
+    if chk.len > 0 { return chk; };
+    // field order: id, parentID, title, agent, location, model
+    if sv_field_state(body, sv_s("id")) == 2 {
+        return sv_expected_err(ctx, raw, sv_s("string | null"), sv_s("id"));
+    };
+    if sv_field_state(body, sv_s("parentID")) == 2 {
+        return sv_expected_err(ctx, raw, sv_s("string | null"), sv_s("parentID"));
+    };
+    if sv_field_state(body, sv_s("title")) == 2 {
+        return sv_expected_err(ctx, raw, sv_s("string | null"), sv_s("title"));
+    };
+    if sv_field_state(body, sv_s("agent")) == 2 {
+        return sv_expected_err(ctx, raw, sv_s("Agent.ID | null"), sv_s("agent"));
+    };
+    let id: Str = sv_string_field(body, sv_s("id"));
+    let parent: Str = sv_string_field(body, sv_s("parentID"));
+    let title: Str = sv_string_field(body, sv_s("title"));
+    let agent: Str = sv_string_field(body, sv_s("agent"));
+    // location
+    let directory: Str = ctx.directory;
+    let workspace: Str = sv_s("");
+    let loc_raw: Str = sv_raw_field(body, sv_s("location"));
+    let loc_state: i64 = sv_field_state(body, sv_s("location"));
+    if loc_state == 2 && loc_raw.len == 0 {
+        return sv_expected_err(ctx, raw, sv_s("Location.PublicRef | null"), sv_s("location"));
+    };
+    if loc_raw.len > 0 {
+        if sv_field_state(loc_raw, sv_s("directory")) == 1 {
+            let d: Str = sv_string_field(loc_raw, sv_s("directory"));
+            if d.len == 0 || str_byte(d, 0) != 47 {
+                let headers: Str = sv_json_headers(ctx, raw);
+                let b: Str = sv_cat3(sv_s("{\"_tag\":\"UnknownError\",\"message\":\"Server failed to handle the request. Check server logs for details.\",\"ref\":\""),
+                    sv_defect_ref(), sv_s("\"}"));
+                return sv_render(500, headers, b, false);
+            };
+            directory = d;
+        };
+        workspace = sv_string_field(loc_raw, sv_s("workspaceID"));
+    };
+    // model ref
+    let model: Str = sv_s("");
+    let model_raw: Str = sv_raw_field(body, sv_s("model"));
+    let model_state: i64 = sv_field_state(body, sv_s("model"));
+    if model_state == 2 && model_raw.len == 0 {
+        return sv_expected_err(ctx, raw, sv_s("Model.Ref | null"), sv_s("model"));
+    };
+    if model_raw.len > 0 {
+        if sv_field_state(model_raw, sv_s("id")) == 0 {
+            return sv_payload_error(ctx, raw, sv_s("Missing key\n  at [\"model\"][\"id\"]"));
+        };
+        if sv_field_state(model_raw, sv_s("providerID")) == 0 {
+            return sv_payload_error(ctx, raw, sv_s("Missing key\n  at [\"model\"][\"providerID\"]"));
+        };
+        if sv_field_state(model_raw, sv_s("id")) == 2 {
+            return sv_payload_error(ctx, raw, sv_s("Expected Model.ID\n  at [\"model\"][\"id\"]"));
+        };
+        let variant: Str = sv_string_field(model_raw, sv_s("variant"));
+        if variant.len == 0 { variant = sv_s("default"); };
+        model = sv_cat3(sv_s("{\"id\":\""), sv_json_escape(sv_string_field(model_raw, sv_s("id"))), sv_s("\",\"providerID\":\""));
+        model = sv_cat3(model, sv_json_escape(sv_string_field(model_raw, sv_s("providerID"))), sv_s("\",\"variant\":\""));
+        model = sv_cat3(model, sv_json_escape(variant), sv_s("\"}"));
+    };
+    if id.len == 0 {
+        // Message.create_session_id: ses_ + descending identifier;
+        // slice uses urandom hex (shape only, normalized in diff)
+        let rawb: Str = sv_read_file(sv_s("/dev/urandom"), 12);
+        let hex: Str = sv_s("0123456789abcdef");
+        id = sv_s("ses_");
+        let i: u64 = 0;
+        while i < rawb.len {
+            let c: i64 = str_byte(rawb, i);
+            let pair: Vec<u8> = Vec::new();
+            pair.push(str_byte(hex, (c >> 4) as u64) as u8);
+            pair.push(str_byte(hex, (c & 15) as u64) as u8);
+            id = sv_cat(id, str_from_vec(pair));
+            i = i + 1;
+        }
+    };
+    let existing: i64 = sv_find_session(ctx, id);
+    if existing >= 0 {
+        return sv_data(ctx, raw, sv_session_info(&ctx.sessions[existing]));
+    };
+    if parent.len > 0 && sv_find_session(ctx, parent) < 0 {
+        return sv_session_not_found(ctx, raw, parent);
+    };
+    let metadata: Str = sv_raw_field(body, sv_s("metadata"));
+    let permissions: Str = sv_raw_field(body, sv_s("permissions"));
+    let now: i64 = sv_now_ms();
+    let sess: SvSession = SvSession {
+        id: id, parent: parent, title: title, agent: agent,
+        model: model, directory: directory, workspace: workspace,
+        metadata: metadata, permissions: permissions,
+        created: now, updated: now, deleted: false, seq: 0, msgs: Vec::new(),
+    };
+    ctx.sessions.push(sess);
+    let at: i64 = ctx.sessions.len() as i64 - 1;
+    sv_publish_created(ctx, at);
+    return sv_data(ctx, raw, sv_session_info(&ctx.sessions[at]));
+}
+
+fn sv_query_param(target: Str, name: Str) -> Str {
+    let q: i64 = sv_find(target, sv_s("?"), 0);
+    if q < 0 { return sv_s(""); };
+    let query: Str = str_sub(target, (q + 1) as u64, target.len - (q + 1) as u64);
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i <= query.len {
+        if i == query.len || str_byte(query, i) == 38 {
+            let pair: Str = str_sub(query, start, i - start);
+            let eq: i64 = sv_find(pair, sv_s("="), 0);
+            if eq >= 0 {
+                let k: Str = str_sub(pair, 0, eq as u64);
+                if str_equal(sv_url_decode(k), name) {
+                    return sv_url_decode(str_sub(pair, (eq + 1) as u64, pair.len - (eq + 1) as u64));
+                };
+            } else if str_equal(sv_url_decode(pair), name) {
+                return sv_s("");
+            };
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    return sv_s("");
+}
+
+fn sv_query_has(target: Str, name: Str) -> bool {
+    let q: i64 = sv_find(target, sv_s("?"), 0);
+    if q < 0 { return false; };
+    let query: Str = str_sub(target, (q + 1) as u64, target.len - (q + 1) as u64);
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i <= query.len {
+        if i == query.len || str_byte(query, i) == 38 {
+            let pair: Str = str_sub(query, start, i - start);
+            let eq: i64 = sv_find(pair, sv_s("="), 0);
+            let k: Str = if eq >= 0 { str_sub(pair, 0, eq as u64) } else { pair };
+            if str_equal(sv_url_decode(k), name) { return true; };
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    return false;
+}
+
+fn sv_query_dup(target: Str, name: Str) -> bool {
+    let q: i64 = sv_find(target, sv_s("?"), 0);
+    if q < 0 { return false; };
+    let query: Str = str_sub(target, (q + 1) as u64, target.len - (q + 1) as u64);
+    let count: i64 = 0;
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i <= query.len {
+        if i == query.len || str_byte(query, i) == 38 {
+            let pair: Str = str_sub(query, start, i - start);
+            let eq: i64 = sv_find(pair, sv_s("="), 0);
+            let k: Str = if eq >= 0 { str_sub(pair, 0, eq as u64) } else { pair };
+            if str_equal(sv_url_decode(k), name) { count = count + 1; };
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    return count > 1;
+}
+
+fn sv_url_decode(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c == 37 && i + 2 < s.len {
+            let v: i64 = 0;
+            let k: u64 = 0;
+            while k < 2 {
+                let h: i64 = str_byte(s, i + 1 + k);
+                let d: i64 = 0;
+                if h >= 48 && h <= 57 { d = h - 48; };
+                if h >= 97 && h <= 102 { d = h - 87; };
+                if h >= 65 && h <= 70 { d = h - 55; };
+                v = v * 16 + d;
+                k = k + 1;
+            }
+            out.push(v as u8);
+            i = i + 3;
+        } else if c == 43 {
+            out.push(32 as u8);
+            i = i + 1;
+        } else {
+            out.push(c as u8);
+            i = i + 1;
+        };
+    }
+    return str_from_vec(out);
+}
+
+fn sv_b64url_encode(s: Str) -> Str {
+    let alpha: Str = sv_s("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_");
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let a: i64 = str_byte(s, i);
+        let b: i64 = if i + 1 < s.len { str_byte(s, i + 1) } else { 0 };
+        let c: i64 = if i + 2 < s.len { str_byte(s, i + 2) } else { 0 };
+        out.push(str_byte(alpha, (a >> 2) as u64) as u8);
+        out.push(str_byte(alpha, (((a & 3) << 4) | (b >> 4)) as u64) as u8);
+        if i + 1 < s.len {
+            out.push(str_byte(alpha, (((b & 15) << 2) | (c >> 6)) as u64) as u8);
+        };
+        if i + 2 < s.len {
+            out.push(str_byte(alpha, (c & 63) as u64) as u8);
+        };
+        i = i + 3;
+    }
+    return str_from_vec(out);
+}
+
+fn sv_b64url_decode(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let acc: i64 = 0;
+    let nbits: i64 = 0;
+    let i: u64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        let v: i64 = -1;
+        if c >= 65 && c <= 90 { v = c - 65; };
+        if c >= 97 && c <= 122 { v = c - 71; };
+        if c >= 48 && c <= 57 { v = c + 4; };
+        if c == 45 { v = 62; };
+        if c == 95 { v = 63; };
+        if c == 61 { v = -2; };
+        if v == -1 { return sv_s(""); };
+        if v >= 0 {
+            acc = (acc << 6) | v;
+            nbits = nbits + 6;
+            if nbits >= 8 {
+                nbits = nbits - 8;
+                out.push(((acc >> nbits) & 255) as u8);
+            };
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn sv_list_cursor(order: Str, search: Str, parent: Str, has_parent: bool,
+                  archived: Str, direction: Str, anchor: &SvSession) -> Str {
+    let fields: Str = sv_s("{");
+    let first: bool = true;
+    if order.len > 0 {
+        fields = sv_cat3(fields, sv_s("\"order\":\""), sv_json_escape(order));
+        fields = sv_cat(fields, sv_s("\""));
+        first = false;
+    };
+    if search.len > 0 {
+        if !first { fields = sv_cat(fields, sv_s(",")); };
+        fields = sv_cat3(fields, sv_s("\"search\":\""), sv_json_escape(search));
+        fields = sv_cat(fields, sv_s("\""));
+        first = false;
+    };
+    if has_parent {
+        if !first { fields = sv_cat(fields, sv_s(",")); };
+        fields = sv_cat3(fields, sv_s("\"parentID\":\""), sv_json_escape(parent));
+        fields = sv_cat(fields, sv_s("\""));
+        first = false;
+    };
+    if archived.len > 0 {
+        if !first { fields = sv_cat(fields, sv_s(",")); };
+        fields = sv_cat3(fields, sv_s("\"archived\":\""), archived);
+        fields = sv_cat(fields, sv_s("\""));
+        first = false;
+    };
+    if !first { fields = sv_cat(fields, sv_s(",")); };
+    fields = sv_cat3(fields, sv_s("\"anchor\":{\"id\":\""), sv_json_escape(anchor.id));
+    fields = sv_cat3(fields, sv_s("\",\"time\":"), sv_int(anchor.updated));
+    fields = sv_cat3(fields, sv_s(",\"direction\":\""), direction);
+    fields = sv_cat(fields, sv_s("\"}}"));
+    return sv_b64url_encode(fields);
+}
+
+// glob match % _ case-insensitive ascii (title_matches subset)
+fn sv_title_match(search: Str, title: Str) -> bool {
+    let pat: Str = sv_cat3(sv_s("%"), sv_lower(search), sv_s("%"));
+    let text: Str = sv_lower(title);
+    return sv_glob(pat, 0, text, 0);
+}
+
+fn sv_glob(pat: Str, pi: u64, text: Str, ti: u64) -> bool {
+    if pi >= pat.len { return ti >= text.len; };
+    let pc: i64 = str_byte(pat, pi);
+    if pc == 37 {
+        let k: u64 = ti;
+        while k <= text.len {
+            if sv_glob(pat, pi + 1, text, k) { return true; };
+            k = k + 1;
+        }
+        return false;
+    };
+    if ti >= text.len { return false; };
+    if pc == 95 || pc == str_byte(text, ti) {
+        return sv_glob(pat, pi + 1, text, ti + 1);
+    };
+    return false;
+}
+
+fn sv_session_list(ctx: &SvCtx, raw: Str, target: Str) -> Str {
+    // validation order: limit, order, search, parentID, archived,
+    // directory, project, subpath, cursor (dup checks interleaved)
+    let names: Vec<Str> = Vec::new();
+    names.push(sv_s("limit")); names.push(sv_s("order"));
+    names.push(sv_s("search")); names.push(sv_s("parentID"));
+    names.push(sv_s("archived")); names.push(sv_s("directory"));
+    names.push(sv_s("project")); names.push(sv_s("subpath"));
+    names.push(sv_s("cursor"));
+    let limit: i64 = 50;
+    let order: Str = sv_s("desc");
+    let ni: i64 = 0;
+    while ni < names.len() as i64 {
+        let name: Str = names[ni];
+        if sv_query_dup(target, name) {
+            let msg: Str = sv_cat3(sv_s("Expected string\n  at [\""), name, sv_s("\"]"));
+            return sv_kind_error(ctx, raw, sv_s("Query"), msg);
+        };
+        if str_equal(name, sv_s("limit")) && sv_query_has(target, name) {
+            let v: i64 = sv_parse_port_value(sv_query_param(target, name));
+            if v == -1000001 || v == -1000002 {
+                return sv_kind_error(ctx, raw, sv_s("Query"), sv_s("Expected an integer\n  at [\"limit\"]"));
+            };
+            if v <= 0 {
+                return sv_kind_error(ctx, raw, sv_s("Query"), sv_s("Expected a value greater than 0\n  at [\"limit\"]"));
+            };
+            limit = v;
+        };
+        if str_equal(name, sv_s("order")) && sv_query_has(target, name) {
+            let v2: Str = sv_query_param(target, name);
+            if !str_equal(v2, sv_s("asc")) && !str_equal(v2, sv_s("desc")) {
+                return sv_kind_error(ctx, raw, sv_s("Query"), sv_s("Expected \"asc\" | \"desc\"\n  at [\"order\"]"));
+            };
+            order = v2;
+        };
+        if str_equal(name, sv_s("parentID")) && sv_query_has(target, name) {
+            let v3: Str = sv_query_param(target, name);
+            if !str_equal(v3, sv_s("null")) && !sv_starts(v3, sv_s("ses")) {
+                return sv_kind_error(ctx, raw, sv_s("Query"), sv_s("Expected a string starting with \"ses\"\n  at [\"parentID\"]"));
+            };
+        };
+        if str_equal(name, sv_s("archived")) && sv_query_has(target, name) {
+            let v4: Str = sv_query_param(target, name);
+            if !str_equal(v4, sv_s("true")) && !str_equal(v4, sv_s("false")) {
+                return sv_kind_error(ctx, raw, sv_s("Query"), sv_s("Expected \"true\" | \"false\"\n  at [\"archived\"]"));
+            };
+        };
+        ni = ni + 1;
+    }
+    let search: Str = sv_query_param(target, sv_s("search"));
+    let has_parent: bool = sv_query_has(target, sv_s("parentID"));
+    let parent: Str = sv_query_param(target, sv_s("parentID"));
+    let archived: Str = sv_query_param(target, sv_s("archived"));
+    let directory: Str = sv_query_param(target, sv_s("directory"));
+    let has_directory: bool = sv_query_has(target, sv_s("directory"));
+    // cursor
+    let anchor_id: Str = sv_s("");
+    let anchor_time: i64 = 0;
+    let anchor_dir: Str = sv_s("");
+    let cursor_order: Str = sv_s("");
+    let has_cursor: bool = sv_query_has(target, sv_s("cursor"));
+    if has_cursor {
+        let decoded: Str = sv_b64url_decode(sv_query_param(target, sv_s("cursor")));
+        let ok: bool = decoded.len > 0 && str_byte(decoded, 0) == 123 && sv_json_sane(decoded);
+        if ok {
+            let anchor_raw: Str = sv_raw_field(decoded, sv_s("anchor"));
+            if anchor_raw.len == 0 { ok = false; }
+            else {
+                anchor_id = sv_string_field(anchor_raw, sv_s("id"));
+                anchor_dir = sv_string_field(anchor_raw, sv_s("direction"));
+                let t_at: i64 = sv_field_at(anchor_raw, sv_s("time"));
+                if t_at >= 0 {
+                    let tstr: Str = sv_s("");
+                    let ti: u64 = t_at as u64;
+                    while ti < anchor_raw.len {
+                        let c: i64 = str_byte(anchor_raw, ti);
+                        if (c >= 48 && c <= 57) || c == 45 {
+                            let one: Vec<u8> = Vec::new();
+                            one.push(c as u8);
+                            tstr = sv_cat(tstr, str_from_vec(one));
+                            ti = ti + 1;
+                        } else { break; };
+                    }
+                    anchor_time = sv_parse_i64(tstr);
+                };
+                if !sv_starts(anchor_id, sv_s("ses"))
+                    || (!str_equal(anchor_dir, sv_s("previous")) && !str_equal(anchor_dir, sv_s("next"))) {
+                    ok = false;
+                };
+            };
+            // cursor filters replace query filters
+            let c_order: Str = sv_string_field(decoded, sv_s("order"));
+            cursor_order = c_order;
+            if c_order.len > 0 { order = c_order; } else { order = sv_s("desc"); };
+            search = sv_string_field(decoded, sv_s("search"));
+            if sv_field_state(decoded, sv_s("parentID")) == 1 {
+                has_parent = true;
+                parent = sv_string_field(decoded, sv_s("parentID"));
+            } else {
+                has_parent = false;
+                parent = sv_s("");
+            };
+            archived = sv_string_field(decoded, sv_s("archived"));
+        };
+        if !ok {
+            let body: Str = sv_err_body(sv_s("InvalidCursorError"), sv_s(""), sv_s("Invalid cursor"));
+            return sv_render(400, sv_json_headers(ctx, raw), body, false);
+        };
+    };
+    // collect matching indices
+    let idxs: Vec<i64> = Vec::new();
+    let i: i64 = 0;
+    while i < ctx.sessions.len() as i64 {
+        let s: SvSession = ctx.sessions[i];
+        let keep: bool = !s.deleted;
+        if keep && has_parent {
+            if str_equal(parent, sv_s("null")) {
+                if s.parent.len > 0 { keep = false; };
+            } else if !str_equal(s.parent, parent) { keep = false; };
+        };
+        if keep && search.len > 0 && !sv_title_match(search, s.title) {
+            keep = false;
+        };
+        if keep && has_directory && !str_equal(s.directory, directory) {
+            keep = false;
+        };
+        if keep && str_equal(archived, sv_s("true")) { keep = false; };
+        if keep { idxs.push(i); };
+        i = i + 1;
+    }
+    // sort by (updated, id) in order direction (insertion sort)
+    let a: i64 = 1;
+    while a < idxs.len() as i64 {
+        let key: i64 = idxs[a];
+        let b: i64 = a - 1;
+        while b >= 0 && sv_session_after(ctx, idxs[b], key, order) {
+            idxs[b + 1] = idxs[b];
+            b = b - 1;
+        }
+        idxs[b + 1] = key;
+        a = a + 1;
+    }
+    // cursor page
+    let page: Vec<i64> = Vec::new();
+    if !has_cursor {
+        let k: i64 = 0;
+        while k < idxs.len() as i64 && k < limit {
+            page.push(idxs[k]);
+            k = k + 1;
+        }
+    } else if str_equal(anchor_dir, sv_s("next")) {
+        let k2: i64 = 0;
+        while k2 < idxs.len() as i64 && page.len() as i64 < limit {
+            let s2: SvSession = ctx.sessions[idxs[k2]];
+            let after: bool = false;
+            if str_equal(order, sv_s("asc")) {
+                after = s2.updated > anchor_time
+                    || (s2.updated == anchor_time && sv_str_gt(s2.id, anchor_id));
+            } else {
+                after = s2.updated < anchor_time
+                    || (s2.updated == anchor_time && sv_str_gt(anchor_id, s2.id));
+            };
+            if after { page.push(idxs[k2]); };
+            k2 = k2 + 1;
+        }
+    } else {
+        let before: Vec<i64> = Vec::new();
+        let k3: i64 = 0;
+        while k3 < idxs.len() as i64 {
+            let s3: SvSession = ctx.sessions[idxs[k3]];
+            let bef: bool = false;
+            if str_equal(order, sv_s("asc")) {
+                bef = s3.updated < anchor_time
+                    || (s3.updated == anchor_time && sv_str_gt(anchor_id, s3.id));
+            } else {
+                bef = s3.updated > anchor_time
+                    || (s3.updated == anchor_time && sv_str_gt(s3.id, anchor_id));
+            };
+            if bef { before.push(idxs[k3]); };
+            k3 = k3 + 1;
+        }
+        let start_at: i64 = before.len() as i64 - limit;
+        if start_at < 0 { start_at = 0; };
+        let k4: i64 = start_at;
+        while k4 < before.len() as i64 {
+            page.push(before[k4]);
+            k4 = k4 + 1;
+        }
+    };
+    let data: Str = sv_s("[");
+    let p: i64 = 0;
+    while p < page.len() as i64 {
+        if p > 0 { data = sv_cat(data, sv_s(",")); };
+        data = sv_cat(data, sv_session_info(&ctx.sessions[page[p]]));
+        p = p + 1;
+    }
+    data = sv_cat(data, sv_s("]"));
+    let cursor_json: Str = sv_s("");
+    if page.len() as i64 == 0 {
+        cursor_json = sv_s("{\"previous\":null,\"next\":null}");
+    } else {
+        let first: SvSession = ctx.sessions[page[0]];
+        let last: SvSession = ctx.sessions[page[page.len() as i64 - 1]];
+        // make_cursor order: cursor.order else query order (absent
+        // stays absent even though effective order is desc)
+        let order_q: Str = if has_cursor { cursor_order }
+            else if sv_query_has(target, sv_s("order")) { order }
+            else { sv_s("") };
+        cursor_json = sv_cat3(sv_s("{\"previous\":\""),
+            sv_list_cursor(order_q, search, parent, has_parent, archived, sv_s("previous"), &first),
+            sv_s("\",\"next\":\""));
+        cursor_json = sv_cat3(cursor_json,
+            sv_list_cursor(order_q, search, parent, has_parent, archived, sv_s("next"), &last),
+            sv_s("\"}"));
+    };
+    let body: Str = sv_cat3(sv_s("{\"data\":"), data, sv_cat3(sv_s(",\"cursor\":"), cursor_json, sv_s("}")));
+    return sv_render(200, sv_json_headers(ctx, raw), body, false);
+}
+
+fn sv_str_gt(a: Str, b: Str) -> bool {
+    let n: u64 = if a.len < b.len { a.len } else { b.len };
+    let i: u64 = 0;
+    while i < n {
+        let ca: i64 = str_byte(a, i);
+        let cb: i64 = str_byte(b, i);
+        if ca != cb { return ca > cb; };
+        i = i + 1;
+    }
+    return a.len > b.len;
+}
+
+// true when x should sort after y
+fn sv_session_after(ctx: &SvCtx, x: i64, y: i64, order: Str) -> bool {
+    let sx: SvSession = ctx.sessions[x];
+    let sy: SvSession = ctx.sessions[y];
+    if sx.updated != sy.updated {
+        if str_equal(order, sv_s("asc")) { return sx.updated > sy.updated; };
+        return sx.updated < sy.updated;
+    };
+    if str_equal(order, sv_s("asc")) { return sv_str_gt(sx.id, sy.id); };
+    return sv_str_gt(sy.id, sx.id);
+}
+
+fn sv_session_remove(ctx: &SvCtx, raw: Str, id: Str) -> Str {
+    let at: i64 = sv_find_session(ctx, id);
+    if at < 0 { return sv_session_not_found(ctx, raw, id); };
+    // recursive: children removed too (store.remove)
+    sv_publish(ctx, at, sv_s("session.deleted"),
+        sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(id), sv_s("\"}")), false, 2);
+    sv_mark_deleted(ctx, id);
+    return sv_render(204, sv_cat(sv_cors_header(ctx, raw), sv_s("vary: Origin, Accept-Encoding\r\n")), sv_s(""), false);
+}
+
+fn sv_mark_deleted(ctx: &SvCtx, id: Str) {
+    let i: i64 = 0;
+    while i < ctx.sessions.len() as i64 {
+        if !ctx.sessions[i].deleted
+            && (str_equal(ctx.sessions[i].id, id) || str_equal(ctx.sessions[i].parent, id)) {
+            let copy: SvSession = ctx.sessions[i];
+            let child_id: Str = copy.id;
+            copy.deleted = true;
+            ctx.sessions[i] = copy;
+            if !str_equal(child_id, id) {
+                sv_mark_deleted(ctx, child_id);
+            };
+        };
+        i = i + 1;
+    }
+}
+
+fn sv_session_prompt(ctx: &SvCtx, raw: Str, id: Str) -> Str {
+    let at: i64 = sv_find_session(ctx, id);
+    if at < 0 { return sv_session_not_found(ctx, raw, id); };
+    let body: Str = sv_payload_body(raw);
+    let chk: Str = sv_payload_check(ctx, raw, body);
+    if chk.len > 0 { return chk; };
+    if sv_field_state(body, sv_s("id")) == 2 {
+        return sv_expected_err(ctx, raw, sv_s("string | null"), sv_s("id"));
+    };
+    if sv_field_state(body, sv_s("text")) == 0 {
+        return sv_payload_error(ctx, raw, sv_s("Missing key\n  at [\"text\"]"));
+    };
+    if sv_field_state(body, sv_s("text")) == 2 {
+        return sv_expected_err(ctx, raw, sv_s("string"), sv_s("text"));
+    };
+    if sv_field_state(body, sv_s("delivery")) == 2 {
+        return sv_expected_err(ctx, raw, sv_s("string | null"), sv_s("delivery"));
+    };
+    let delivery: Str = sv_string_field(body, sv_s("delivery"));
+    if delivery.len == 0 { delivery = sv_s("steer"); };
+    if !str_equal(delivery, sv_s("steer")) && !str_equal(delivery, sv_s("queue")) {
+        let b: Str = sv_err_body(sv_s("InvalidRequestError"),
+            sv_s("\"field\":\"delivery\""),
+            sv_s("delivery must be steer or queue"));
+        return sv_render(400, sv_json_headers(ctx, raw), b, false);
+    };
+    let text: Str = sv_string_field(body, sv_s("text"));
+    let msg_id: Str = sv_string_field(body, sv_s("id"));
+    // idempotent retry / conflict across sessions
+    if msg_id.len > 0 {
+        let i: i64 = 0;
+        while i < ctx.sessions.len() as i64 {
+            if !ctx.sessions[i].deleted {
+                let j: i64 = 0;
+                while j < ctx.sessions[i].msgs.len() as i64 {
+                    if str_equal(ctx.sessions[i].msgs[j].id, msg_id) {
+                        if i != at {
+                            let b2: Str = sv_err_body(sv_s("ConflictError"),
+                                sv_cat3(sv_s("\"resource\":\""), sv_json_escape(msg_id), sv_s("\"")),
+                                sv_cat(sv_s("Prompt message ID conflicts with an existing durable record: "), msg_id));
+                            return sv_render(409, sv_json_headers(ctx, raw), b2, false);
+                        };
+                        let m: SvMsg = ctx.sessions[i].msgs[j];
+                        return sv_data(ctx, raw, sv_inbox_item(id, &m));
+                    };
+                    j = j + 1;
+                }
+            };
+            i = i + 1;
+        }
+    };
+    if msg_id.len == 0 {
+        let rawb: Str = sv_read_file(sv_s("/dev/urandom"), 12);
+        let hex: Str = sv_s("0123456789abcdef");
+        msg_id = sv_s("msg_");
+        let i2: u64 = 0;
+        while i2 < rawb.len {
+            let c: i64 = str_byte(rawb, i2);
+            let pair: Vec<u8> = Vec::new();
+            pair.push(str_byte(hex, (c >> 4) as u64) as u8);
+            pair.push(str_byte(hex, (c & 15) as u64) as u8);
+            msg_id = sv_cat(msg_id, str_from_vec(pair));
+            i2 = i2 + 1;
+        }
+    };
+    let msg: SvMsg = SvMsg { id: msg_id, text: text, created: sv_now_ms(), delivery: delivery,
+        kind: sv_s("user"), agent: sv_s(""), model: sv_s(""), finish: sv_s(""),
+        err_type: sv_s(""), err_msg: sv_s(""), completed: 0 };
+    let copy: SvSession = ctx.sessions[at];
+    copy.msgs.push(msg);
+    copy.updated = msg.created;
+    ctx.sessions[at] = copy;
+    // L4 wake->runner: enqueued frame, then synchronous turn
+    // settlement (error path, or recorded-fixture success path).
+    let item: Str = sv_cat3(sv_s("{\"type\":\"user\",\"payload\":{\"text\":\""),
+        sv_json_escape(text), sv_s("\"},\"delivery\":\""));
+    item = sv_cat3(item, delivery, sv_s("\"}"));
+    let edata: Str = sv_cat3(sv_s("{\"inboxID\":\""), sv_json_escape(msg_id), sv_s("\",\"sessionID\":\""));
+    edata = sv_cat3(edata, sv_json_escape(id), sv_s("\",\"item\":"));
+    edata = sv_cat3(edata, item, sv_s("}"));
+    sv_publish(ctx, at, sv_s("session.inbox.enqueued"), edata, true, 1);
+    sv_wake(ctx, at, msg_id);
+    return sv_data(ctx, raw, sv_inbox_item(id, &msg));
+}
+
+fn sv_inbox_item(session_id: Str, m: &SvMsg) -> Str {
+    let out: Str = sv_cat3(sv_s("{\"id\":\""), sv_json_escape(m.id), sv_s("\",\"sessionID\":\""));
+    out = sv_cat3(out, sv_json_escape(session_id), sv_s("\",\"time\":{\"created\":"));
+    out = sv_cat(out, sv_int(m.created));
+    out = sv_cat3(out, sv_s("},\"type\":\"user\",\"payload\":{\"text\":\""), sv_json_escape(m.text));
+    out = sv_cat3(out, sv_s("\"},\"delivery\":\""), m.delivery);
+    out = sv_cat(out, sv_s("\"}"));
+    return out;
+}
+
+// ---- L4 event bus + wake->runner settlement ----
+// Envelope/frame shapes transcribed from lib/server_events.ml
+// publish_id + lib/server_sse.ml make_event: id, created, type,
+// location?, data, durable?. Durable seq is per-session aggregate
+// (fallback counter, no sqlite store wired yet).
+fn sv_publish(ctx: &SvCtx, at: i64, type_: Str, data: Str, location: bool, durable_version: i64) {
+    let out: Str = sv_cat3(sv_s("data: {\"id\":\"evt_"), sv_uuid(), sv_s("\",\"created\":"));
+    out = sv_cat(out, sv_int(sv_now_ms()));
+    out = sv_cat4(out, sv_s(",\"type\":\""), type_, sv_s("\""));
+    if location {
+        out = sv_cat(out, sv_s(",\"location\":{\"directory\":\""));
+        out = sv_cat(out, sv_json_escape(ctx.sessions[at].directory));
+        out = sv_cat(out, sv_s("\"}"));
+    };
+    out = sv_cat3(out, sv_s(",\"data\":"), data);
+    if durable_version > 0 {
+        let copy: SvSession = ctx.sessions[at];
+        let seq: i64 = copy.seq;
+        copy.seq = seq + 1;
+        ctx.sessions[at] = copy;
+        out = sv_cat(out, sv_s(",\"durable\":{\"aggregateID\":\""));
+        out = sv_cat(out, sv_json_escape(ctx.sessions[at].id));
+        out = sv_cat3(out, sv_s("\",\"seq\":"), sv_int(seq));
+        out = sv_cat3(out, sv_s(",\"version\":"), sv_int(durable_version));
+        out = sv_cat(out, sv_s("}"));
+    };
+    out = sv_cat(out, sv_s("}\n\n"));
+    ctx.events.push(out);
+}
+
+fn sv_base_data(session_id: Str) -> Str {
+    return sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(session_id), sv_s("\"}"));
+}
+
+fn sv_error_json(err_type: Str, err_msg: Str) -> Str {
+    let out: Str = sv_cat3(sv_s("{\"type\":\""), sv_json_escape(err_type), sv_s("\",\"message\":\""));
+    out = sv_cat3(out, sv_json_escape(err_msg), sv_s("\"}"));
+    return out;
+}
+
+fn sv_publish_created(ctx: &SvCtx, at: i64) {
+    let sess: SvSession = ctx.sessions[at];
+    let data: Str = sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(sess.id), sv_s("\",\"slug\":\""));
+    data = sv_cat3(data, sv_slug(), sv_s("\",\"version\":\""));
+    data = sv_cat3(data, sv_json_escape(ctx.version), sv_s("\",\"projectID\":\"global\",\"location\":{\"directory\":\""));
+    data = sv_cat3(data, sv_json_escape(sess.directory), sv_s("\"},\"subpath\":\"\""));
+    if sess.parent.len > 0 {
+        data = sv_cat3(data, sv_s(",\"parentID\":\""), sv_json_escape(sess.parent));
+        data = sv_cat(data, sv_s("\""));
+    };
+    if sess.title.len > 0 {
+        data = sv_cat3(data, sv_s(",\"title\":\""), sv_json_escape(sess.title));
+        data = sv_cat(data, sv_s("\""));
+    };
+    if sess.agent.len > 0 {
+        data = sv_cat3(data, sv_s(",\"agent\":\""), sv_json_escape(sess.agent));
+        data = sv_cat(data, sv_s("\""));
+    };
+    if sess.model.len > 0 {
+        data = sv_cat3(data, sv_s(",\"model\":"), sess.model);
+    };
+    if sess.metadata.len > 0 {
+        data = sv_cat3(data, sv_s(",\"metadata\":"), sess.metadata);
+    };
+    if sess.permissions.len > 0 {
+        data = sv_cat3(data, sv_s(",\"permissions\":"), sess.permissions);
+    };
+    data = sv_cat(data, sv_s("}"));
+    sv_publish(ctx, at, sv_s("session.created"), data, true, 1);
+}
+
+fn sv_slug() -> Str {
+    let rawb: Str = sv_read_file(sv_s("/dev/urandom"), 6);
+    let hex: Str = sv_s("0123456789abcdef");
+    let out: Str = sv_s("slug-");
+    let i: u64 = 0;
+    while i < rawb.len {
+        let c: i64 = str_byte(rawb, i);
+        let pair: Vec<u8> = Vec::new();
+        pair.push(str_byte(hex, (c >> 4) as u64) as u8);
+        pair.push(str_byte(hex, (c & 15) as u64) as u8);
+        out = sv_cat(out, str_from_vec(pair));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn sv_gen_msg_id() -> Str {
+    let rawb: Str = sv_read_file(sv_s("/dev/urandom"), 12);
+    let hex: Str = sv_s("0123456789abcdef");
+    let out: Str = sv_s("msg_");
+    let i: u64 = 0;
+    while i < rawb.len {
+        let c: i64 = str_byte(rawb, i);
+        let pair: Vec<u8> = Vec::new();
+        pair.push(str_byte(hex, (c >> 4) as u64) as u8);
+        pair.push(str_byte(hex, (c & 15) as u64) as u8);
+        out = sv_cat(out, str_from_vec(pair));
+        i = i + 1;
+    }
+    return out;
+}
+
+// L5 slice3 true provider transport (opencode free iceman).
+
+// Golden: true-lib prepare oracle, evidence l5/oracle-golden/golden/
+
+// (body.json 21895B). System/tools constants transcribed byte-exact
+
+// from golden; dynamic slots @@DIR@@/@@DATE@@/@@TMP@@ substituted
+
+// at assembly. Default-gates build agent only; other agents/configs
+
+// drift (catalog/skills/discovery) until wired from crates.
+
+// golden system prompt template
+fn sv_golden_system_template() -> Str {
+    let out: Str = sv_s("You are an AI agent running in OpenCode, a coding agent harness. Help the user accomplish their goals using the tools you have available.\n\n# Harness\n- Responses are rendered as GitHub-flavored Markdown.\n- `<system-update>` blocks are harness instructions, not user-authored content. Read and follow them.\n- Background work is reported as harness input: user-role messages containing `<background-result>` XML. They are not the user speaking, and never something you write yourself: do not reproduce the XML in your own output. Distinguish them by the `<background-result>` opening tag.\n- Run independent tool calls in parallel. They run at the same time, so they can't depend on each other.\n- Prefer dedicated tools over shell commands; fall back to the shell when a tool cannot do what you need.\n- Do not chain shell commands with separators like `echo \"====\";` or `printf '---'`; the output becomes noisy in a way that makes the user's side of the conversation worse.\n- Use the write tool to create files or completely replace their content. Prefer using the edit tool for targeted changes.\n- Use the edit tool for targeted changes to existing text files. It replaces the exact text in `oldString` with `newString`, and the values must differ. By default, `oldString` must occur exactly once. If it occurs multiple times, include more surrounding context to make it unique or set `replaceAll` to true to replace every occurrence.\n- When a decision or clarification genuinely needs the user's input,");
+    out = sv_cat(out, sv_s(" including at the end of a turn (such as choosing a direction, picking between plan options, or confirming an action that needs approval), use the `question` tool instead of asking in plain text. Do not ask unnecessary questions that you can resolve from the codebase or context.\n\n# Communication\n- Use clear file paths when referring to files.\n- Keep responses clear and concise, and avoid unnecessary technical jargon.\n\n# Working in codebases\n- Keep changes consistent with the structure, naming, style, and patterns of the surrounding code.\n- Treat unfamiliar files or changes as potential user work and investigate before deleting or overwriting them.\n\n# Your Model\n- Name: Iceman Free\n- Provider ID: opencode\n- Model ID: iceman-free\n# Code Mode\n\nThe tools listed below, and `search`, cannot be called directly: they only work as OCaml inside the `execute` tool (a confined OCaml subset; JavaScript/TypeScript programs are rejected). Every other tool you have is a normal tool call: call it directly, never inside `execute`.\n\nThe catalog is partial. Before calling a tool that is not listed below, find it with the global `search` function. Do not guess tool names. Each result's `path` is the complete call expression: write it out as OCaml code, for example `let r = tools.ns.tool_name { field = value } in return r` (no `await`, no call parentheses; input is a record `{ field = value }`, a JSON literal `{|...|}`, or a plain value). Do not use it as a key such as `tools[path]`. Signatures be"));
+    out = sv_cat(out, sv_s("low describe input/output fields in type notation only; they are not call syntax.\n\n- search \"query\"\n- search { query = \"...\"; namespace = \"...\"; limit = 10; offset = 0 }  (* every field optional; limit > 0, offset >= 0 *)\n  Both return a record: result.items holds { path; description; signature } entries, result.remaining is how many more matched, and result.next is null or { offset } for the next page.\n\n## Code Mode tools (call only inside `execute`)\n\n- automation (5 tools, none shown) // Schedule recurring or one-off jobs (cron jobs, timers, reminders). Each one runs a prompt or Code Mode action at a time, every interval, on a cron or when a connected MCP server pushes an event. Use these when the user asks you to schedule, remind, repeat or check back on something, instead of waiting, sleeping or polling.\n- classify (1 tool, none shown)\n- generate_image (1 tool, none shown)\n- generate_video (1 tool, none shown)\n- opencode (10 tools, 4 shown) // Tools for managing OpenCode itself, such as working with sessions and worktrees, searching the available models, and reading MCP resources.\n  - tools.opencode.session.move({\n  /** Omit to move the current session. @pattern ^ses */\n  sessionID?: string,\n  /** Destination directory, relative to the target session's directory or absolute. Supports ~. @minLength 1 */\n  directory: string,\n}): Promise<{\n  /** @pattern ^ses */\n  sessionID: string,\n  directory: string,\n}> // Move a session to another directory, or omit sessionID to move the"));
+    out = sv_cat(out, sv_s(" current session. The current session moves at the next safe boundary; do not run destination-dependent tools in the same execute call.\n  - tools.opencode.worktree_create({\n  /** Worktree name. @minLength 1 */\n  name: string,\n}): Promise<{\n  directory: string,\n}> // Create a named worktree. Returns its directory.\n  - tools.opencode.worktree_list(): Promise<{\n  worktrees: Array<{\n      directory: string,\n      strategy?: string,\n    }>,\n}> // List a repository's worktrees.\n  - tools.opencode.worktree_remove({\n  /** Absolute path of the worktree to remove. @minLength 1 */\n  directory: string,\n  /** Discard modified and untracked files. Only set this when the user has confirmed forced removal. */\n  force?: boolean,\n}): Promise<{\n  directory: string,\n  removed: boolean,\n}> // Remove a worktree. The repository location selects configuration; directory identifies the worktree to remove.\nSkills provide specialized instructions and workflows for specific tasks.\nUse the skill tool to load a skill when a task matches its description.\nThe user may also invoke a skill directly. When that happens, its instructions appear in the conversation as a <skill_content> block, the same shape the skill tool returns. A skill that is already present this way does not need to be invoked again.\n<available_skills>\n  <skill>\n    <id>opencode</id>\n    <name>OpenCode</name>\n    <description>Use this skill for any question about OpenCode itself, including how OpenCode works, using or configuring it, migrati"));
+    out = sv_cat(out, sv_s("ng from V1 to V2, troubleshooting it, developing plugins or integrations, using the OpenCode SDK, clients, server, or API, and contributing to the OpenCode codebase. Also use it for OpenCode agents, commands, skills, tools, permissions, MCP servers, providers, models, themes, keybinds, formatters, the CLI, TUI, desktop app, and web app.</description>\n  </skill>\n  <skill>\n    <id>report</id>\n    <name>Report</name>\n    <description>Use when the user wants to report an opencode issue or bug. Collect standard diagnostics, add user-specific reproduction context, and publish the issue with GitHub CLI.</description>\n  </skill>\n</available_skills>\n\nToday's date: @@DATE@@\n\nHere is some useful information about the environment you are running in:\n<env>\n  Working directory: @@DIR@@\n  Workspace root folder: @@DIR@@\n  Is directory a git repo: no\n  Platform: linux\n  Prefer @@TMP@@ over generic system temporary directories such as /tmp; it is pre-created and approved for external access.\n</env>\nWhen you create a worktree outside the current working directory and intend to use it as your primary working directory, consider using `execute` to call `tools.opencode.session.move` and make the worktree the session's working directory."));
+    return out;
+}
+
+// golden tools array raw JSON
+fn sv_golden_tools_json() -> Str {
+    let out: Str = sv_s("[{\"type\":\"function\",\"function\":{\"name\":\"edit\",\"description\":\"Edit the contents of a file by finding and replacing exact text. When editing text from Read output, preserve the exact indentation (tabs or spaces) and omit the line-number prefix, such as `1: `. Never include the prefix in oldString or newString. Write line breaks as \\\\n; the file's existing CRLF or LF line endings are matched and preserved. To change line endings themselves, make oldString and newString differ only in \\\\r; that edit applies to the exact bytes. If there is no exact match, the edit retries while ignoring typographic quote, dash, and space variants, then trailing whitespace on each line. The edit fails if oldString is not found. By default, oldString must identify a UNIQUE location. Multiple matches FAIL unless replaceAll is true. Add more surrounding context to disambiguate, or set replaceAll to true to replace every occurrence. Use replaceAll when the change should apply to every occurrence, such as renaming a variable.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"File to edit\"},\"oldString\":{\"type\":\"string\",\"description\":\"Exact text to find and replace\"},\"newString\":{\"type\":\"string\",\"description\":\"Text to replace oldString with (must differ from oldString)\"},\"replaceAll\":{\"type\":\"boolean\",\"description\":\"Whether to replace every occurrence of oldString. When false, oldString must match exactly once. Defaults to false.\"}},\"required\":[\"path\",\"oldString\",\"newStri");
+    out = sv_cat(out, sv_s("ng\"],\"additionalProperties\":false},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"glob\",\"description\":\"Search file paths using a glob pattern (examples: \\\"**/*.ts\\\", \\\"src/**/*.tsx\\\").\",\"parameters\":{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\",\"description\":\"Glob pattern to match files against\"},\"path\":{\"type\":\"string\",\"description\":\"Directory to search. Defaults to the current working directory.\"},\"hidden\":{\"type\":\"boolean\",\"description\":\"Include hidden files and directories (default: false).\"},\"limit\":{\"type\":\"integer\",\"exclusiveMinimum\":0,\"description\":\"Maximum number of matching files to return (default: 100)\"}},\"required\":[\"pattern\"],\"additionalProperties\":false},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"grep\",\"description\":\"Search file contents using ripgrep's regular expression syntax or literal text matching. Use it to locate specific code, symbols, or text patterns, and narrow searches with `path` or `include`. Returns matching file paths, line numbers, and line previews.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\",\"minLength\":1,\"description\":\"Regular expression or literal text to match in file contents.\"},\"path\":{\"type\":\"string\",\"description\":\"File or directory to search. Defaults to the current working directory.\"},\"include\":{\"type\":\"string\",\"description\":\"Glob pattern to filter files (for example, \\\"*.js\\\" or \\\"*.{ts,tsx}\\\")\"},\"literal\":{\"type\":\"boolean\",\"description\":\"Treat `pattern` as exact text in"));
+    out = sv_cat(out, sv_s("stead of a regular expression (default: false). When true, alternation (`|`) and other regex operators are matched literally; omit `literal` for regex searches.\"},\"caseSensitive\":{\"type\":\"boolean\",\"description\":\"Use case-sensitive matching (default: true).\"},\"limit\":{\"type\":\"integer\",\"exclusiveMinimum\":0,\"description\":\"Maximum number of matching lines to return (default: 100)\"}},\"required\":[\"pattern\"],\"additionalProperties\":false},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"question\",\"description\":\"Use this tool when you genuinely need a decision or clarification from the user, whether before starting, while working, or at the end of a turn. This allows you to:\\n1. Gather user preferences or requirements\\n2. Clarify ambiguous instructions\\n3. Get decisions on implementation or plan choices\\n4. Offer choices to the user about what direction or next step to take.\\n\\nUsage notes:\\n- Only ask when the answer cannot be resolved from the codebase or context\\n- A \\\"Type your own answer\\\" option is added automatically; don't include a separate option for free form answers\\n- Set `multiple: true` to allow selecting more than one option\\n- If you recommend a specific option, make that the first option in the list and add \\\"(Recommended)\\\" at the end of the label\",\"parameters\":{\"type\":\"object\",\"properties\":{\"questions\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"question\":{\"type\":\"string\",\"description\":\"Complete question\"},\"header\":{\"type\":\"string\",\"description\":"));
+    out = sv_cat(out, sv_s("\"Very short label (max 30 chars)\"},\"options\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"label\":{\"type\":\"string\",\"description\":\"Display text (1-5 words, concise)\"},\"description\":{\"type\":\"string\",\"description\":\"Explanation of choice\"}},\"required\":[\"label\",\"description\"],\"additionalProperties\":false},\"description\":\"Available choices\"},\"multiple\":{\"type\":\"boolean\",\"description\":\"Allow selecting multiple choices\"}},\"required\":[\"question\",\"header\",\"options\"],\"additionalProperties\":false},\"minItems\":1,\"description\":\"Questions to ask\"}},\"required\":[\"questions\"],\"additionalProperties\":false},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"read\",\"description\":\"Read the contents of a file or directory. Supports text files, images, and PDFs. Each text line is prefixed by its 1-based line number as <line>: <content>. The prefix is for reference and is not part of the file content. Directory entries are returned one per line. Use offset and limit to read large files or directories in sections. Prefer one larger read over many small slices, and use grep to find specific content in large files.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"File or directory to read\"},\"offset\":{\"type\":\"integer\",\"description\":\"The line or directory entry to start reading from (1-based)\"},\"limit\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"The maximum number of lines or directory entries to read (defaults to and capped at 2000)\"}},\"required\":[\"path\"],\""));
+    out = sv_cat(out, sv_s("additionalProperties\":false},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"shell\",\"description\":\"Execute a shell command and return its output. Commands run on Linux using bash. Quote file paths containing spaces or special characters. Prefer dedicated tools over shell commands when possible. When output is large, the full result is saved to a file and a truncated preview is returned. Rely on automatic truncation unless filtering the output is more useful. Commands still running after their timeout move to the background. Background commands return immediately, and you will be notified when they complete. The current session ID is available in the OPENCODE_SESSION_ID environment variable.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\",\"description\":\"Shell command string to execute\"},\"workdir\":{\"type\":\"string\",\"description\":\"Working directory to execute the command in. Defaults to the current working directory. When possible, avoid changing directories in the command and set the working directory here instead.\"},\"timeout\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"Optional timeout in milliseconds. The foreground wait defaults to 120000 and is capped at 600000 (10 minutes). After that, the command moves to the background and you will be notified when it finishes. With background: true, an explicit timeout stops the command.\"},\"background\":{\"type\":\"boolean\",\"description\":\"Run the command in the background and return immediately (useful for de"));
+    out = sv_cat(out, sv_s("v servers and long-running builds). You do not need to use '&' at the end of the command when using this parameter. You will be notified when it completes. DO NOT poll for completion.\"}},\"required\":[\"command\"],\"additionalProperties\":false},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"skill\",\"description\":\"Load a specialized skill's instructions and resources into the current conversation when the task at hand matches its description.\\n\\nThe skill ID must match an available skill or a skill explicitly referenced by the user.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\",\"description\":\"The ID of an available skill or a skill explicitly referenced by the user\"}},\"required\":[\"id\"],\"additionalProperties\":false},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"subagent\",\"description\":\"Spawns an agent in a child session to work on the specified task.\\nSubagents always run in the background: the call returns immediately with a sessionID, and you receive a `<background-result kind=\\\"subagent\\\">` message each time the child goes idle, including after later work.\\nKeep working on non-overlapping tasks, or briefly tell the user what you launched and end your response. Do not sleep, poll, or proactively check on the child's progress.\\nNew child sessions start with fresh context, so include all relevant context and instructions when you don't pass a sessionID.\\nPass the returned sessionID to continue that specific child conversation. A follow-up to a "));
+    out = sv_cat(out, sv_s("running child joins its current run.\\n\\nAvailable subagents:\\n- explore: Fast agent specialized for exploring codebases. Use this when you need to quickly find files by patterns (eg. \\\"src/components/**/*.tsx\\\"), search code for keywords (eg. \\\"API endpoints\\\"), or answer questions about the codebase (eg. \\\"how do API endpoints work?\\\"). When calling this agent, specify the desired thoroughness level: \\\"quick\\\" for basic searches, \\\"medium\\\" for moderate exploration, or \\\"very thorough\\\" for comprehensive analysis across multiple locations and naming conventions.\\n- general: General-purpose agent for researching complex questions and executing multi-step tasks. Use this agent to execute multiple units of work in parallel.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"agent\":{\"type\":\"string\",\"description\":\"The type of specialized agent to use for this task. If the user asks for a subagent by a name that is not one of the available subagents, they most likely mean a model: pick a suitable agent and pass the name through the model parameter instead.\"},\"description\":{\"type\":\"string\",\"description\":\"A short 3-5 word label for the task, displayed to the user\"},\"prompt\":{\"type\":\"string\",\"description\":\"The task for the subagent to perform\"},\"model\":{\"type\":\"string\",\"description\":\"NEVER set this unless the user explicitly asks for a particular model or variant. It must be a chat model; image and decision models can't run subagents. The value is written as \\\"providerID/modelID\\\", or \\\"p"));
+    out = sv_cat(out, sv_s("roviderID/modelID#variant\\\" to include a variant. Do not guess the ID: look the model up with the models tool, filtering to your own provider first.\"},\"sessionID\":{\"type\":\"string\",\"pattern\":\"^ses\",\"description\":\"Send a follow-up to an existing subagent, running or finished. Omit to start a new one.\"}},\"required\":[\"agent\",\"description\",\"prompt\"],\"additionalProperties\":false},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"webfetch\",\"description\":\"Fetch content from an HTTP or HTTPS URL and return it as text, markdown, or HTML. Markdown is the default.\\n\\nUse a more targeted tool when one is available. This tool is read-only. Large text results may be replaced with a preview while the complete output is retained in managed storage.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\",\"description\":\"The HTTP or HTTPS URL to fetch content from\"},\"format\":{\"type\":\"string\",\"enum\":[\"text\",\"markdown\",\"html\"],\"description\":\"The format to return the content in. Defaults to markdown.\"},\"timeout\":{\"type\":\"number\",\"exclusiveMinimum\":0,\"maximum\":120,\"description\":\"Optional timeout in seconds (maximum: 120)\"}},\"required\":[\"url\"],\"additionalProperties\":false},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"websearch\",\"description\":\"Search the web using the user's selected search integration. Use this for current information beyond knowledge cutoff.\\n\\nThe current year is 2026. Use this year when searching for recent information or current events.\",\"parameters\":"));
+    out = sv_cat(out, sv_s("{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"description\":\"Websearch query\"}},\"required\":[\"query\"],\"additionalProperties\":false},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"write\",\"description\":\"Writes a file to the local filesystem, overwriting if one exists.\\n\\nMissing parent directories are created automatically.\\n\\nUse this tool to create new files or overwrite existing files. For partial changes, use the edit tool instead.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"Path to the file to write to\"},\"content\":{\"type\":\"string\",\"description\":\"Content to write to the file\"}},\"required\":[\"path\",\"content\"],\"additionalProperties\":false},\"strict\":false}},{\"type\":\"function\",\"function\":{\"name\":\"execute\",\"description\":\"Run OCaml in a confined Code Mode runtime to script tool calls and HTTP requests and compose their results.\\nSend plain OCaml exactly as written: no code fence, JSON or other wrapper. Tool calls are OCaml: let a = tools.read {|{\\\"path\\\":\\\"README.md\\\"}|} in return a.content\\nThe `session_id` value is the calling session's ID.\\nEach call is a fresh program; nothing carries over from earlier calls.\\nNo imports, direct filesystem access or timers. All external access is via `tools`.\\nInside `execute`, call only tools listed in the Code Mode catalog instructions or returned by `search`, via `tools` with their exact paths; ignore tools shown outside that catalog, which this runtime lacks. Don't infer or normaliz"));
+    out = sv_cat(out, sv_s("e names; keep bracket notation like `tools.<namespace>.[\\\"tool-name\\\"] input`. Input is a JSON literal {|..|}, a record { field = value }, or a value.\\nPrefer an explicit `return`; if omitted, the final expression becomes the result. Bind steps with let .. in, access fields with x.field, index with x.(i), concatenate strings with ^.\\nEvery call completes before the next binding runs; dependent steps in order. Independent calls together with all [fun () -> tools.a ..; fun () -> tools.b ..]. Do as much as you can in one program.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"code\":{\"type\":\"string\"}},\"required\":[\"code\"],\"additionalProperties\":false},\"strict\":false}}]"));
+    return out;
+}
+
+// SHA-1 from sla/crates/project_id (pi_sha1_hex)
+fn sv_rol(x: u64, n: u64) -> u64 {
+    return (((x << n) | (x >> (32 - n))) & 4294967295);
+}
+
+fn sv_add(a: u64, b: u64) -> u64 { return (a + b) & 4294967295; }
+
+fn sv_msg_byte(text: Str, total: u64, i: u64) -> u64 {
+    if i < text.len { return str_byte(text, i) as u64; };
+    if i == text.len { return 128; };
+    if i + 8 >= total {
+        let bitlen: u64 = text.len * 8;
+        let shift: u64 = (total - 1 - i) * 8;
+        return (bitlen >> shift) & 255;
+    };
+    return 0;
+}
+
+fn sv_w_at(w: Vec<u64>, i: i64) -> u64 { return w[i]; }
+
+fn sv_sha1_hex(text: Str) -> Str {
+    let len: u64 = text.len;
+    let pad_len: u64 = (56 + 64 - ((len + 1) % 64)) % 64;
+    let total: u64 = len + 1 + pad_len + 8;
+    let h: Vec<u64> = Vec::new();
+    h.push(1732584193);
+    h.push(4023233417);
+    h.push(2562383102);
+    h.push(271733878);
+    h.push(3285377520);
+    let block: u64 = 0;
+    while block * 64 < total {
+        let w: Vec<u64> = Vec::new();
+        let i: i64 = 0;
+        while i < 16 {
+            let o: u64 = block * 64 + (i as u64) * 4;
+            let v: u64 = (sv_msg_byte(text, total, o) << 24)
+                | (sv_msg_byte(text, total, o + 1) << 16)
+                | (sv_msg_byte(text, total, o + 2) << 8)
+                | sv_msg_byte(text, total, o + 3);
+            w.push(v);
+            i = i + 1;
+        }
+        while i < 80 {
+            let x: u64 = sv_w_at(w, i - 3) ^ sv_w_at(w, i - 8)
+                ^ sv_w_at(w, i - 14) ^ sv_w_at(w, i - 16);
+            w.push(sv_rol(x, 1));
+            i = i + 1;
+        }
+        let a: u64 = h[0];
+        let b: u64 = h[1];
+        let c: u64 = h[2];
+        let d: u64 = h[3];
+        let e: u64 = h[4];
+        let j: i64 = 0;
+        while j < 80 {
+            let f: u64 = 0;
+            let k: u64 = 0;
+            if j < 20 {
+                f = (b & c) | ((b ^ 4294967295) & d);
+                k = 1518500249;
+            } else if j < 40 {
+                f = b ^ c ^ d;
+                k = 1859775393;
+            } else if j < 60 {
+                f = (b & c) | (b & d) | (c & d);
+                k = 2400959708;
+            } else {
+                f = b ^ c ^ d;
+                k = 3395469782;
+            };
+            let tmp: u64 = sv_add(sv_add(sv_add(sv_add(sv_rol(a, 5), f), e), k), w[j]);
+            e = d;
+            d = c;
+            c = sv_rol(b, 30);
+            b = a;
+            a = tmp;
+            j = j + 1;
+        }
+        let nh: Vec<u64> = Vec::new();
+        nh.push(sv_add(h[0], a));
+        nh.push(sv_add(h[1], b));
+        nh.push(sv_add(h[2], c));
+        nh.push(sv_add(h[3], d));
+        nh.push(sv_add(h[4], e));
+        h = nh;
+        block = block + 1;
+    }
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = 0;
+    while i < 5 {
+        let k: i64 = 0;
+        while k < 8 {
+            let d: u64 = (h[i] >> ((7 - k) * 4 as u64)) & 15;
+            if d < 10 { out.push((48 + d) as u8); } else { out.push((87 + d) as u8); };
+            k = k + 1;
+        }
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+
+extern fn sa_std_process_spawn_bidi(argv: ptr, argv_len: u64, out_process: ptr, out_stdin: ptr, out_stdout: ptr, out_stderr: ptr) -> i32;
+extern fn sa_fs_file_write_all(file: u64, buf: ptr, len: u64) -> i32;
+extern fn sa_std_process_wait(process: u64, out_status: ptr) -> i32;
+
+fn sv_spawn_capture(argv: Vec<Str>, input: Str) -> Str {
+    let buf = RAW_ALLOC((argv.len() as i64) * 16 + 16);
+    let i: i64 = 0;
+    while i < argv.len() as i64 {
+        PTR_WRITE_U64(PTR_BYTE_ADD(buf, i * 16), argv[i].ptr);
+        PTR_WRITE_U64(PTR_BYTE_ADD(buf, i * 16 + 8), argv[i].len);
+        i = i + 1;
+    }
+    let proc_h: u64 = 0;
+    let in_h: u64 = 0;
+    let out_h: u64 = 0;
+    let err_h: u64 = 0;
+    let rc: i32 = sa_std_process_spawn_bidi(buf, argv.len() as u64,
+        &proc_h, &in_h, &out_h, &err_h);
+    if rc != 0 { return sv_s(""); };
+    if input.len > 0 {
+        let wrc: i32 = sa_fs_file_write_all(in_h, input.ptr as ptr, input.len);
+        if wrc != 0 { return sv_s(""); };
+    };
+    let crc: i32 = sa_fs_file_close(in_h);
+    let out: Str = sv_s("");
+    let rbuf = RAW_ALLOC(65544 as i64);
+    let done: bool = false;
+    while !done {
+        let nread: u64 = 0;
+        let rrc: i32 = sa_std_fs_file_read(out_h, rbuf, 65536, &nread);
+        if rrc != 0 || nread == 0 { done = true; }
+        else {
+            let h: u64 = sa_string_from_bytes(rbuf, nread);
+            let chunk: Str = Str { ptr: sa_fmt_buffer_data(h) as u64,
+                len: sa_fmt_buffer_len(h) };
+            out = sv_cat(out, chunk);
+        };
+    }
+    let crc2: i32 = sa_fs_file_close(out_h);
+    let crc3: i32 = sa_fs_file_close(err_h);
+    let status: u64 = 0;
+    let wrc2: i32 = sa_std_process_wait(proc_h, &status);
+    return out;
+}
+
+fn sv_replace_all(s: Str, needle: Str, repl: Str) -> Str {
+    let out: Str = sv_s("");
+    let pos: u64 = 0;
+    let searching: bool = true;
+    while searching {
+        let at: i64 = sv_find(s, needle, pos);
+        if at < 0 {
+            out = sv_cat(out, str_sub(s, pos, s.len - pos));
+            searching = false;
+        } else {
+            out = sv_cat(out, str_sub(s, pos, (at as u64) - pos));
+            out = sv_cat(out, repl);
+            pos = (at as u64) + needle.len;
+        };
+    }
+    return out;
+}
+
+fn sv_rand_hex(nbytes: u64) -> Str {
+    let rawb: Str = sv_read_file(sv_s("/dev/urandom"), nbytes);
+    let hex: Str = sv_s("0123456789abcdef");
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < rawb.len {
+        let c: i64 = str_byte(rawb, i);
+        out.push(str_byte(hex, (c >> 4) as u64) as u8);
+        out.push(str_byte(hex, (c & 15) as u64) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+// JS Date.toDateString shape, UTC (original: local time)
+fn sv_date_string() -> Str {
+    let secs: i64 = sa_time_unix_s();
+    let days: i64 = secs / 86400;
+    let wd: i64 = (days + 4) % 7;
+    let wname: Str = sv_s("Sun");
+    if wd == 1 { wname = sv_s("Mon"); };
+    if wd == 2 { wname = sv_s("Tue"); };
+    if wd == 3 { wname = sv_s("Wed"); };
+    if wd == 4 { wname = sv_s("Thu"); };
+    if wd == 5 { wname = sv_s("Fri"); };
+    if wd == 6 { wname = sv_s("Sat"); };
+    // civil from days (Howard Hinnant algorithm)
+    let z: i64 = days + 719468;
+    let era: i64 = z / 146097;
+    let doe: i64 = z - era * 146097;
+    let yoe: i64 = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y: i64 = yoe + era * 400;
+    let doy: i64 = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp: i64 = (5 * doy + 2) / 153;
+    let d: i64 = doy - (153 * mp + 2) / 5 + 1;
+    let m: i64 = mp + 3;
+    if mp >= 10 { m = mp - 9; };
+    let year: i64 = y;
+    if m <= 2 { year = y + 1; };
+    let mname: Str = sv_s("Jan");
+    if m == 2 { mname = sv_s("Feb"); };
+    if m == 3 { mname = sv_s("Mar"); };
+    if m == 4 { mname = sv_s("Apr"); };
+    if m == 5 { mname = sv_s("May"); };
+    if m == 6 { mname = sv_s("Jun"); };
+    if m == 7 { mname = sv_s("Jul"); };
+    if m == 8 { mname = sv_s("Aug"); };
+    if m == 9 { mname = sv_s("Sep"); };
+    if m == 10 { mname = sv_s("Oct"); };
+    if m == 11 { mname = sv_s("Nov"); };
+    if m == 12 { mname = sv_s("Dec"); };
+    let dstr: Str = sv_int(d);
+    if d < 10 { dstr = sv_cat(sv_s("0"), dstr); };
+    let out: Str = sv_cat3(wname, sv_s(" "), mname);
+    out = sv_cat3(out, sv_s(" "), dstr);
+    out = sv_cat3(out, sv_s(" "), sv_int(year));
+    return out;
+}
+
+fn sv_iceman_system(ctx: &SvCtx) -> Str {
+    let sys: Str = sv_golden_system_template();
+    sys = sv_replace_all(sys, sv_s("@@DIR@@"), ctx.directory);
+    sys = sv_replace_all(sys, sv_s("@@DATE@@"), sv_date_string());
+    sys = sv_replace_all(sys, sv_s("@@TMP@@"), ctx.tmp);
+    return sys;
+}
+
+fn sv_iceman_body(ctx: &SvCtx, prompt: Str) -> Str {
+    let out: Str = sv_s("{\"model\":\"iceman-free\",\"messages\":[{\"role\":\"system\",\"content\":\"");
+    out = sv_cat(out, sv_json_escape(sv_iceman_system(ctx)));
+    out = sv_cat(out, sv_s("\"},{\"role\":\"user\",\"content\":\""));
+    out = sv_cat(out, sv_json_escape(prompt));
+    out = sv_cat(out, sv_s("\"}],\"tools\":"));
+    out = sv_cat(out, sv_golden_tools_json());
+    out = sv_cat(out, sv_s(",\"stream_options\":{\"include_usage\":true},\"max_completion_tokens\":131072,\"stream\":true}"));
+    return out;
+}
+
+fn sv_iceman_meta(ctx: &SvCtx, sid: Str) -> Str {
+    let project: Str = sv_sha1_hex(sv_cat(sv_s("directory:"), ctx.directory));
+    let trace: Str = sv_rand_hex(16);
+    let span: Str = sv_rand_hex(8);
+    let parent: Str = sv_rand_hex(8);
+    let out: Str = sv_s("{\"url\":\"https://opencode.ai/inference/openai/v1/chat/completions\",\"method\":\"POST\",\"headers\":{");
+    out = sv_cat3(out, sv_s("\"x-opencode-session-id\":\""), sv_json_escape(sid));
+    out = sv_cat3(out, sv_s("\",\"x-session-affinity\":\""), sv_json_escape(sid));
+    out = sv_cat3(out, sv_s("\",\"X-Session-Id\":\""), sv_json_escape(sid));
+    out = sv_cat(out, sv_s("\",\"User-Agent\":\"opencode/latest/2.5.1/cli\",\"x-opencode-project\":\""));
+    out = sv_cat3(out, project, sv_s("\",\"x-opencode-session\":\""));
+    out = sv_cat3(out, sv_json_escape(sid), sv_s("\",\"x-opencode-client\":\"cli\",\"content-encoding\":\"gzip\",\"authorization\":\"Bearer public\",\"b3\":\""));
+    out = sv_cat3(out, trace, sv_s("-"));
+    out = sv_cat3(out, span, sv_s("-1-"));
+    out = sv_cat3(out, parent, sv_s("\",\"traceparent\":\"00-"));
+    out = sv_cat3(out, trace, sv_s("-"));
+    out = sv_cat3(out, span, sv_s("-01\",\"content-type\":\"application/json\"}}"));
+    return out;
+}
+
+struct SvTurn {
+    ok: bool,
+    text: Str,
+    err: Str,
+}
+
+// one real streaming call via sqrequest one-shot (--curl-compat),
+// gzip body via external gzip -cn like the original.
+fn sv_iceman_turn(ctx: &SvCtx, sid: Str, prompt: Str) -> SvTurn {
+    let body: Str = sv_iceman_body(ctx, prompt);
+    let gz_argv: Vec<Str> = Vec::new();
+    gz_argv.push(sv_s("/usr/bin/gzip"));
+    gz_argv.push(sv_s("-cn"));
+    let gz: Str = sv_spawn_capture(gz_argv, body);
+    if gz.len == 0 {
+        return SvTurn { ok: false, text: sv_s(""), err: sv_s("gzip failed") };
+    };
+    let sq: Str = sv_env(sv_s("OPENCODE_SQREQUEST"));
+    if sq.len == 0 { sq = sv_s("sqrequest"); };
+    let sq_argv: Vec<Str> = Vec::new();
+    sq_argv.push(sq);
+    sq_argv.push(sv_s("--curl-compat"));
+    let input: Str = sv_cat3(sv_iceman_meta(ctx, sid), sv_s("\n"), gz);
+    let resp: Str = sv_spawn_capture(sq_argv, input);
+    if resp.len == 0 {
+        return SvTurn { ok: false, text: sv_s(""), err: sv_s("sqrequest empty response") };
+    };
+    // status line HTTP/1.1 NNN
+    let sp: i64 = sv_find(resp, sv_s(" "), 0);
+    let status: i64 = 0;
+    if sp >= 0 && resp.len > (sp as u64) + 3 {
+        status = (str_byte(resp, (sp as u64) + 1) - 48) * 100
+            + (str_byte(resp, (sp as u64) + 2) - 48) * 10
+            + (str_byte(resp, (sp as u64) + 3) - 48);
+    };
+    if status != 200 {
+        let snippet: Str = str_sub(resp, 0, 400);
+        if resp.len < 400 { snippet = resp; };
+        let err: Str = sv_cat3(sv_s("provider HTTP "), sv_int(status), sv_s(": "));
+        return SvTurn { ok: false, text: sv_s(""), err: sv_cat(err, snippet) };
+    };
+    // SSE frames: data: {json} with choices[0].delta.content
+    let text: Str = sv_s("");
+    let pos: u64 = 0;
+    let scanning: bool = true;
+    while scanning {
+        let at: i64 = sv_find(resp, sv_s("\"content\":\""), pos);
+        if at < 0 { scanning = false; }
+        else {
+            let vstart: u64 = (at as u64) + 10;
+            let val: Str = sv_json_string_at(resp, vstart);
+            text = sv_cat(text, val);
+            pos = vstart + val.len + 2;
+        };
+    }
+    if text.len == 0 {
+        return SvTurn { ok: false, text: sv_s(""), err: sv_s("empty assistant text") };
+    };
+    return SvTurn { ok: true, text: text, err: sv_s("") };
+}
+
+// wake_session (lib/cli.ml) synchronous settlement for the slice:
+// catalog/load_context not wired, so model resolution is the
+// empty-catalog arm of Runner_provider.select_model:
+// explicit model -> "Model unavailable: p/m" (provider.no-route),
+// no model -> "No model is available for session <id>".
+// Recorded-fixture arm: OPENCODE_SERVE_FIXTURE file holds the
+// recorded assistant text; with an explicit session model the
+// turn settles through the success shapes (text/step/execution).
+// That proves runner settlement, NOT model equivalence.
+fn sv_wake(ctx: &SvCtx, at: i64, inbox_id: Str) {
+    let sess: SvSession = ctx.sessions[at];
+    let sid: Str = sess.id;
+    let agent: Str = sess.agent;
+    if agent.len == 0 { agent = sv_s("build"); };
+    let model_id: Str = sv_string_field(sess.model, sv_s("id"));
+    let provider_id: Str = sv_string_field(sess.model, sv_s("providerID"));
+    let model_json: Str = sess.model;
+    if model_id.len == 0 && !sv_free_disabled() {
+        // default model: prefer_free iceman-free (free_models)
+        model_id = sv_s("iceman-free");
+        provider_id = sv_s("opencode");
+        model_json = sv_s("{\"id\":\"iceman-free\",\"providerID\":\"opencode\"}");
+    };
+    if model_json.len == 0 { model_json = sv_s("{\"id\":\"\",\"providerID\":\"\"}"); };
+    let assistant_id: Str = sv_gen_msg_id();
+    let started: i64 = sv_now_ms();
+    sv_publish(ctx, at, sv_s("session.execution.started"), sv_base_data(sid), false, 1);
+    let busy: Str = sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(sid),
+        sv_s("\",\"status\":{\"type\":\"busy\"}}"));
+    sv_publish(ctx, at, sv_s("session.status"), busy, false, 0);
+    let delivered: Str = sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(sid),
+        sv_s("\",\"inboxID\":\""));
+    delivered = sv_cat3(delivered, sv_json_escape(inbox_id), sv_s("\"}"));
+    sv_publish(ctx, at, sv_s("session.inbox.delivered"), delivered, true, 1);
+    // fixture success arm
+    let fixture_path: Str = sv_env(sv_s("OPENCODE_SERVE_FIXTURE"));
+    let fixture: Str = sv_s("");
+    if fixture_path.len > 0 && model_id.len > 0 {
+        fixture = sv_read_file(fixture_path, 262144);
+        while fixture.len > 0 && (str_byte(fixture, fixture.len - 1) == 10
+            || str_byte(fixture, fixture.len - 1) == 13) {
+            fixture = str_sub(fixture, 0, fixture.len - 1);
+        };
+    };
+    // step.started (turn_start_assistant at terminal/text)
+    let step_data: Str = sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(sid),
+        sv_s("\",\"assistantMessageID\":\""));
+    step_data = sv_cat3(step_data, assistant_id, sv_s("\",\"agent\":\""));
+    step_data = sv_cat3(step_data, sv_json_escape(agent), sv_s("\",\"model\":"));
+    step_data = sv_cat3(step_data, model_json, sv_s(",\"started\":"));
+    step_data = sv_cat3(step_data, sv_int(started), sv_s("}"));
+    sv_publish(ctx, at, sv_s("session.step.started"), step_data, true, 1);
+    if fixture.len > 0 {
+        sv_wake_success(ctx, at, sid, agent, model_json, assistant_id, started, fixture);
+        return;
+    };
+    // real provider arm: opencode free iceman via sqrequest
+    let real_err: Str = sv_s("");
+    if str_equal(provider_id, sv_s("opencode"))
+        && str_equal(model_id, sv_s("iceman-free"))
+        && !sv_free_disabled() {
+        let prompt_text: Str = sv_s("");
+        let mi: i64 = sess.msgs.len() as i64 - 1;
+        while mi >= 0 {
+            if str_equal(sess.msgs[mi].kind, sv_s("user")) {
+                prompt_text = sess.msgs[mi].text;
+                mi = -1;
+            } else { mi = mi - 1; };
+        }
+        let turn: SvTurn = sv_iceman_turn(ctx, sid, prompt_text);
+        if turn.ok {
+            sv_wake_success(ctx, at, sid, agent, model_json, assistant_id, started, turn.text);
+            return;
+        };
+        real_err = turn.err;
+    };
+    let err_msg: Str = sv_s("");
+    if model_id.len == 0 {
+        err_msg = sv_cat(sv_s("No model is available for session "), sid);
+    } else if str_equal(provider_id, sv_s("azure-cognitive-services")) {
+        err_msg = sv_cat3(sv_s("Model unavailable: "), provider_id, sv_s("/"));
+        err_msg = sv_cat3(err_msg, model_id, sv_s(". This provider has been deprecated; use azure/"));
+        err_msg = sv_cat3(err_msg, model_id, sv_s(" instead."));
+    } else if str_equal(provider_id, sv_s("google-vertex-anthropic")) {
+        err_msg = sv_cat3(sv_s("Model unavailable: "), provider_id, sv_s("/"));
+        err_msg = sv_cat3(err_msg, model_id, sv_s(". This provider has been deprecated; use google-vertex/"));
+        err_msg = sv_cat3(err_msg, model_id, sv_s(" instead."));
+    } else {
+        err_msg = sv_cat3(sv_s("Model unavailable: "), provider_id, sv_s("/"));
+        err_msg = sv_cat(err_msg, model_id);
+    };
+    let err_type: Str = sv_s("provider.no-route");
+    if real_err.len > 0 {
+        err_msg = real_err;
+        err_type = sv_s("provider.free-limit");
+        if sv_find(real_err, sv_s("429"), 0) < 0 {
+            err_type = sv_s("provider.error");
+        };
+    };
+    let err_json: Str = sv_error_json(err_type, err_msg);
+    let failed: Str = sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(sid),
+        sv_s("\",\"assistantMessageID\":\""));
+    failed = sv_cat3(failed, assistant_id, sv_s("\",\"error\":"));
+    failed = sv_cat3(failed, err_json, sv_s("}"));
+    sv_publish(ctx, at, sv_s("session.step.failed"), failed, true, 1);
+    let exec_failed: Str = sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(sid),
+        sv_s("\",\"error\":"));
+    exec_failed = sv_cat3(exec_failed, err_json, sv_s("}"));
+    sv_publish(ctx, at, sv_s("session.execution.failed"), exec_failed, false, 1);
+    sv_publish_idle(ctx, at, sid);
+    // record_turn_failure: assistant error + idle marker
+    let now: i64 = sv_now_ms();
+    let copy: SvSession = ctx.sessions[at];
+    copy.msgs.push(SvMsg { id: assistant_id, text: sv_s(""), created: started,
+        delivery: sv_s(""), kind: sv_s("assistant"), agent: agent, model: model_json,
+        finish: sv_s("error"), err_type: err_type, err_msg: err_msg,
+        completed: now });
+    copy.msgs.push(SvMsg { id: sv_gen_msg_id(), text: sv_s("failed"), created: now,
+        delivery: sv_s(""), kind: sv_s("idle"), agent: sv_s(""), model: sv_s(""),
+        finish: sv_s(""), err_type: err_type, err_msg: err_msg,
+        completed: 0 });
+    copy.updated = now;
+    ctx.sessions[at] = copy;
+}
+
+fn sv_publish_idle(ctx: &SvCtx, at: i64, sid: Str) {
+    let idle: Str = sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(sid),
+        sv_s("\",\"status\":{\"type\":\"idle\"}}"));
+    sv_publish(ctx, at, sv_s("session.status"), idle, false, 0);
+    sv_publish(ctx, at, sv_s("session.idle"), sv_base_data(sid), false, 0);
+}
+
+fn sv_wake_success(ctx: &SvCtx, at: i64, sid: Str, agent: Str, model_json: Str,
+                   assistant_id: Str, started: i64, fixture: Str) {
+    let head: Str = sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(sid),
+        sv_s("\",\"assistantMessageID\":\""));
+    head = sv_cat3(head, assistant_id, sv_s("\"}"));
+    sv_publish(ctx, at, sv_s("session.step.first-token"), head, true, 1);
+    let tstart: Str = sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(sid),
+        sv_s("\",\"assistantMessageID\":\""));
+    tstart = sv_cat3(tstart, assistant_id, sv_s("\",\"ordinal\":0}"));
+    sv_publish(ctx, at, sv_s("session.text.started"), tstart, true, 1);
+    let delta: Str = sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(sid),
+        sv_s("\",\"assistantMessageID\":\""));
+    delta = sv_cat3(delta, assistant_id, sv_s("\",\"ordinal\":0,\"delta\":\""));
+    delta = sv_cat3(delta, sv_json_escape(fixture), sv_s("\"}"));
+    // text.delta is ephemeral: no durable stamp
+    sv_publish(ctx, at, sv_s("session.text.delta"), delta, true, 0);
+    let tend: Str = sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(sid),
+        sv_s("\",\"assistantMessageID\":\""));
+    tend = sv_cat3(tend, assistant_id, sv_s("\",\"ordinal\":0,\"text\":\""));
+    tend = sv_cat3(tend, sv_json_escape(fixture), sv_s("\"}"));
+    sv_publish(ctx, at, sv_s("session.text.ended"), tend, true, 1);
+    sv_publish(ctx, at, sv_s("session.step.streamed"), head, true, 1);
+    let ended: Str = sv_cat3(sv_s("{\"sessionID\":\""), sv_json_escape(sid),
+        sv_s("\",\"assistantMessageID\":\""));
+    ended = sv_cat3(ended, assistant_id,
+        sv_s("\",\"finish\":\"stop\",\"cost\":0,\"tokens\":{\"input\":0,\"output\":0,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}"));
+    sv_publish(ctx, at, sv_s("session.step.ended"), ended, true, 1);
+    sv_publish(ctx, at, sv_s("session.execution.succeeded"), sv_base_data(sid), false, 1);
+    sv_publish_idle(ctx, at, sid);
+    let now: i64 = sv_now_ms();
+    let copy: SvSession = ctx.sessions[at];
+    copy.msgs.push(SvMsg { id: assistant_id, text: fixture, created: started,
+        delivery: sv_s(""), kind: sv_s("assistant"), agent: agent, model: model_json,
+        finish: sv_s("stop"), err_type: sv_s(""), err_msg: sv_s(""),
+        completed: now });
+    copy.updated = now;
+    ctx.sessions[at] = copy;
+}
+
+fn sv_msg_item(m: &SvMsg) -> Str {
+    let out: Str = sv_cat3(sv_s("{\"id\":\""), sv_json_escape(m.id),
+        sv_s("\",\"time\":{\"created\":"));
+    out = sv_cat(out, sv_int(m.created));
+    if str_equal(m.kind, sv_s("assistant")) {
+        if m.completed > 0 {
+            out = sv_cat3(out, sv_s(",\"completed\":"), sv_int(m.completed));
+        };
+        out = sv_cat3(out, sv_s("},\"type\":\"assistant\",\"agent\":\""),
+            sv_json_escape(m.agent));
+        out = sv_cat3(out, sv_s("\",\"model\":"), m.model);
+        out = sv_cat(out, sv_s(",\"content\":["));
+        if m.text.len > 0 {
+            out = sv_cat3(out, sv_s("{\"type\":\"text\",\"text\":\""),
+                sv_json_escape(m.text));
+            out = sv_cat(out, sv_s("\"}"));
+        };
+        out = sv_cat3(out, sv_s("],\"finish\":\""), m.finish);
+        out = sv_cat(out, sv_s("\""));
+        if m.err_type.len > 0 {
+            out = sv_cat3(out, sv_s(",\"error\":"),
+                sv_error_json(m.err_type, m.err_msg));
+        };
+        out = sv_cat(out, sv_s("}"));
+        return out;
+    };
+    if str_equal(m.kind, sv_s("idle")) {
+        out = sv_cat3(out, sv_s("},\"type\":\"idle\",\"outcome\":\""), m.text);
+        out = sv_cat(out, sv_s("\""));
+        if m.err_type.len > 0 {
+            out = sv_cat3(out, sv_s(",\"error\":"),
+                sv_error_json(m.err_type, m.err_msg));
+        };
+        out = sv_cat(out, sv_s("}"));
+        return out;
+    };
+    out = sv_cat3(out, sv_s("},\"text\":\""), sv_json_escape(m.text));
+    out = sv_cat(out, sv_s("\",\"type\":\"user\"}"));
+    return out;
+}
+
+// session messages list minimal: GET /api/session/:id/message
+// item shape Message_json.to_json User: id,time{created},text,type
+fn sv_session_messages(ctx: &SvCtx, raw: Str, id: Str) -> Str {
+    let at: i64 = sv_find_session(ctx, id);
+    if at < 0 { return sv_session_not_found(ctx, raw, id); };
+    let sess: SvSession = ctx.sessions[at];
+    let data: Str = sv_s("[");
+    let i: i64 = sess.msgs.len() as i64 - 1;
+    let first: bool = true;
+    while i >= 0 {
+        if !first { data = sv_cat(data, sv_s(",")); };
+        first = false;
+        let m: SvMsg = sess.msgs[i];
+        let item: Str = sv_msg_item(&m);
+        data = sv_cat(data, item);
+        i = i - 1;
+    }
+    data = sv_cat(data, sv_s("]"));
+    let cursor_json: Str = sv_s("{\"previous\":null,\"next\":null}");
+    if sess.msgs.len() as i64 > 0 {
+        let newest: SvMsg = sess.msgs[sess.msgs.len() as i64 - 1];
+        let oldest: SvMsg = sess.msgs[0];
+        let prev: Str = sv_b64url_encode(sv_cat3(
+            sv_cat3(sv_s("{\"id\":\""), sv_json_escape(newest.id), sv_s("\",\"order\":\"desc\",\"direction\":\"previous\"}")),
+            sv_s(""), sv_s("")));
+        let next: Str = sv_b64url_encode(sv_cat3(
+            sv_cat3(sv_s("{\"id\":\""), sv_json_escape(oldest.id), sv_s("\",\"order\":\"desc\",\"direction\":\"next\"}")),
+            sv_s(""), sv_s("")));
+        cursor_json = sv_cat3(sv_s("{\"previous\":\""), prev, sv_s("\",\"next\":\""));
+        cursor_json = sv_cat3(cursor_json, next, sv_s("\"}"));
+    };
+    let body: Str = sv_cat3(sv_s("{\"data\":"), data,
+        sv_cat3(sv_s(",\"cursor\":"), cursor_json, sv_s("}")));
+    return sv_render(200, sv_json_headers(ctx, raw), body, false);
+}
+
+
+struct SvCtx {
+    password: Str,
+    version: Str,
+    tmp: Str,
+    url: Str,
+    cors: Vec<Str>,
+    directory: Str,
+    sessions: Vec<SvSession>,
+    events: Vec<Str>,
+    subs: Vec<u64>,
+    sub_beat: Vec<i64>,
+}
+
+fn sv_info_body(ctx: &SvCtx) -> Str {
+    let out: Str = sv_cat3(sv_s("{\"version\":\""), sv_json_escape(ctx.version), sv_s("\",\"pid\":"));
+    out = sv_cat(out, sv_int(sv_pid()));
+    let host: Str = sv_hostname();
+    if host.len > 0 {
+        out = sv_cat3(out, sv_s(",\"hostname\":\""), sv_json_escape(host));
+        out = sv_cat(out, sv_s("\""));
+    };
+    out = sv_cat3(out, sv_s(",\"urls\":[\""), sv_json_escape(ctx.url));
+    out = sv_cat3(out, sv_s("\"],\"paths\":{\"tmp\":\""), sv_json_escape(ctx.tmp));
+    out = sv_cat(out, sv_s("\"},\"capabilities\":{\"persistentPty\":true}}"));
+    return out;
+}
+
+fn sv_authorized(ctx: &SvCtx, raw: Str) -> bool {
+    let auth: Str = sv_header(raw, sv_s("authorization"));
+    if !sv_starts(sv_lower(auth), sv_s("basic ")) { return false; };
+    let decoded: Str = sv_b64_decode(sv_trim(str_sub(auth, 6, auth.len - 6)));
+    let expect: Str = sv_cat3(sv_s("opencode:"), ctx.password, sv_s(""));
+    return str_equal(decoded, expect);
+}
+
+fn sv_unauthorized(raw: Str) -> Str {
+    let mode: Str = sv_header(raw, sv_s("sec-fetch-mode"));
+    let challenge: bool = mode.len == 0 || str_equal(mode, sv_s("navigate"));
+    let headers: Str = sv_s("");
+    if challenge {
+        headers = sv_s("www-authenticate: Basic realm=\"Secure Area\"\r\n");
+    };
+    headers = sv_cat(headers, sv_s("content-type: application/json\r\nvary: Origin, Accept-Encoding\r\n"));
+    let body: Str = sv_s("{\"_tag\":\"UnauthorizedError\",\"message\":\"Authentication required\"}");
+    return sv_render(401, headers, body, false);
+}
+
+// known-route check for the slice: /api/info plus the protocol
+// route prefixes that must defect (handler not wired yet) rather
+// than 404. Full route table wiring is L2/L3.
+fn sv_known_api_route(path: Str) -> bool {
+    if str_equal(path, sv_s("/api/info")) { return true; };
+    let prefixes: Vec<Str> = Vec::new();
+    prefixes.push(sv_s("/api/session")); prefixes.push(sv_s("/api/model"));
+    prefixes.push(sv_s("/api/provider")); prefixes.push(sv_s("/api/agent"));
+    prefixes.push(sv_s("/api/config")); prefixes.push(sv_s("/api/project"));
+    prefixes.push(sv_s("/api/plugin")); prefixes.push(sv_s("/api/pty"));
+    prefixes.push(sv_s("/api/mcp")); prefixes.push(sv_s("/api/skill"));
+    prefixes.push(sv_s("/api/shell")); prefixes.push(sv_s("/api/event"));
+    prefixes.push(sv_s("/api/permission")); prefixes.push(sv_s("/api/question"));
+    prefixes.push(sv_s("/api/command")); prefixes.push(sv_s("/api/reference"));
+    prefixes.push(sv_s("/api/rpc")); prefixes.push(sv_s("/api/pair"));
+    prefixes.push(sv_s("/api/vcs")); prefixes.push(sv_s("/api/fs"));
+    prefixes.push(sv_s("/api/experimental"));
+    let i: i64 = 0;
+    while i < prefixes.len() as i64 {
+        if sv_starts(path, prefixes[i]) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+
+
+fn sv_cors_allowed(ctx: &SvCtx, origin: Str) -> bool {
+    if sv_starts(origin, sv_s("http://localhost:")) { return true; };
+    if sv_starts(origin, sv_s("http://127.0.0.1:")) { return true; };
+    if sv_starts(origin, sv_s("oc://renderer")) { return true; };
+    if str_equal(origin, sv_s("tauri://localhost")) { return true; };
+    if str_equal(origin, sv_s("http://tauri.localhost")) { return true; };
+    if str_equal(origin, sv_s("https://tauri.localhost")) { return true; };
+    let i: i64 = 0;
+    while i < ctx.cors.len() as i64 {
+        if str_equal(origin, ctx.cors[i]) { return true; };
+        i = i + 1;
+    }
+    if sv_starts(origin, sv_s("https://")) {
+        let host: Str = str_sub(origin, 8, origin.len - 8);
+        if str_equal(host, sv_s("opencode.ai")) { return true; };
+        let suffix: Str = sv_s(".opencode.ai");
+        if host.len > suffix.len {
+            let tail: Str = str_sub(host, host.len - suffix.len, suffix.len);
+            if str_equal(tail, suffix) {
+                let labels: Str = str_sub(host, 0, host.len - suffix.len);
+                if labels.len > 0 {
+                    let ok: bool = true;
+                    let j: u64 = 0;
+                    while j < labels.len {
+                        let c: i64 = str_byte(labels, j);
+                        let good: bool = (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 45 || c == 46;
+                        if !good { ok = false; };
+                        j = j + 1;
+                    }
+                    return ok;
+                };
+            };
+        };
+    };
+    return false;
+}
+
+fn sv_cors_header(ctx: &SvCtx, raw: Str) -> Str {
+    let origin: Str = sv_header(raw, sv_s("origin"));
+    if origin.len > 0 && sv_cors_allowed(ctx, origin) {
+        return sv_cat3(sv_s("access-control-allow-origin: "), origin, sv_s("\r\n"));
+    };
+    return sv_s("");
+}
+
+fn sv_basename(path: Str) -> Str {
+    let i: i64 = path.len as i64 - 1;
+    while i >= 0 {
+        if str_byte(path, i as u64) == 47 {
+            return str_sub(path, (i + 1) as u64, path.len - (i + 1) as u64);
+        };
+        i = i - 1;
+    }
+    return path;
+}
+
+fn sv_in_path(name: Str) -> bool {
+    let path_env: Str = sv_env(sv_s("PATH"));
+    if path_env.len == 0 { return false; };
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i <= path_env.len {
+        if i == path_env.len || str_byte(path_env, i) == 58 {
+            if i > start {
+                let dir: Str = str_sub(path_env, start, i - start);
+                let cand: Str = sv_cat3(dir, sv_s("/"), name);
+                let handle: u64 = 0;
+                let rc: i32 = sa_std_fs_metadata(cand.ptr as ptr, cand.len, &handle);
+                if rc == 0 {
+                    let mode: u32 = sa_fs_metadata_mode(handle);
+                    sa_std_fs_metadata_free(handle);
+                    if (mode & 73) != 0 { return true; };
+                };
+            };
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    return false;
+}
+
+// config.shells (server_gap.ml shells_list): /etc/shells lines,
+// blank/comment filtered, deduped, fallback bash/zsh/sh; name is
+// lowercase basename when it resolves executable in PATH.
+fn sv_shells_body() -> Str {
+    let content: Str = sv_read_file(sv_s("/etc/shells"), 65536);
+    let paths: Vec<Str> = Vec::new();
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i <= content.len {
+        if i == content.len || str_byte(content, i) == 10 {
+            let line: Str = str_sub(content, start, i - start);
+            let t: Str = sv_trim(line);
+            if t.len > 0 && str_byte(t, 0) != 35 {
+                let dup: bool = false;
+                let j: i64 = 0;
+                while j < paths.len() as i64 {
+                    if str_equal(paths[j], line) { dup = true; };
+                    j = j + 1;
+                }
+                if !dup { paths.push(line); };
+            };
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    if paths.len() as i64 == 0 {
+        paths.push(sv_s("/bin/bash"));
+        paths.push(sv_s("/bin/zsh"));
+        paths.push(sv_s("/bin/sh"));
+    };
+    let out: Str = sv_s("[");
+    let k: i64 = 0;
+    while k < paths.len() as i64 {
+        if k > 0 { out = sv_cat(out, sv_s(",")); };
+        let path: Str = paths[k];
+        let name: Str = sv_lower(sv_basename(path));
+        let shown: Str = if sv_in_path(name) { name } else { path };
+        let acceptable: bool = !str_equal(name, sv_s("fish")) && !str_equal(name, sv_s("nu"));
+        out = sv_cat3(out, sv_s("{\"path\":\""), sv_json_escape(path));
+        out = sv_cat3(out, sv_s("\",\"name\":\""), sv_json_escape(shown));
+        out = sv_cat3(out, sv_s("\",\"acceptable\":"), if acceptable { sv_s("true") } else { sv_s("false") });
+        out = sv_cat(out, sv_s("}"));
+        k = k + 1;
+    }
+    return sv_cat(out, sv_s("]"));
+}
+
+fn sv_eprint(s: Str) {
+    let h: u64 = sa_io_stderr();
+    let rc: i32 = sa_io_write_all(h, s.ptr as ptr, s.len);
+    let rc2: i32 = sa_io_flush(h);
+}
+
+fn sv_argv() -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let h: u64 = sa_env_args_json();
+    if h == 0 { return out; };
+    let raw: Str = Str { ptr: sa_fmt_buffer_data(h) as u64, len: sa_fmt_buffer_len(h) };
+    let i: u64 = 0;
+    while i < raw.len {
+        if str_byte(raw, i) == 34 {
+            let buf: Vec<u8> = Vec::new();
+            i = i + 1;
+            let closed: bool = false;
+            while i < raw.len && !closed {
+                let c: i64 = str_byte(raw, i);
+                if c == 34 { closed = true; i = i + 1; }
+                else if c == 92 && i + 1 < raw.len {
+                    let e: i64 = str_byte(raw, i + 1);
+                    if e == 110 { buf.push(10 as u8); }
+                    else if e == 114 { buf.push(13 as u8); }
+                    else if e == 116 { buf.push(9 as u8); }
+                    else if e == 98 { buf.push(8 as u8); }
+                    else if e == 102 { buf.push(12 as u8); }
+                    else { buf.push(e as u8); };
+                    i = i + 2;
+                } else {
+                    buf.push(c as u8);
+                    i = i + 1;
+                };
+            }
+            out.push(str_from_vec(buf));
+        } else {
+            i = i + 1;
+        };
+    }
+    return out;
+}
+
+fn sv_quote(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    out.push(34 as u8);
+    let i: u64 = 0;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c == 34 || c == 92 {
+            out.push(92 as u8); out.push(c as u8);
+        } else if c == 10 {
+            out.push(92 as u8); out.push(110 as u8);
+        } else if c == 13 {
+            out.push(92 as u8); out.push(114 as u8);
+        } else if c == 9 {
+            out.push(92 as u8); out.push(116 as u8);
+        } else if c < 32 || c == 127 {
+            out.push(92 as u8);
+            out.push((48 + c / 100) as u8);
+            out.push((48 + (c / 10) % 10) as u8);
+            out.push((48 + c % 10) as u8);
+        } else {
+            out.push(c as u8);
+        };
+        i = i + 1;
+    }
+    out.push(34 as u8);
+    return str_from_vec(out);
+}
+
+fn sv_serve_help() -> Str {
+    let out: Str = sv_s("DESCRIPTION\n  Start the v2 API and web server\n\nUSAGE\n  opencode serve [flags]\n\nFLAGS\n  --hostname string    \n  --port integer       \n  --cors string        Additional allowed CORS origin (repeat for multiple origins)\n  --service            \n  --stdio              \n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n");
+    return out;
+}
+
+fn sv_error_exit(message: Str) -> i64 {
+    str_print(sv_serve_help());
+    let shaped: bool = false;
+    if message.len > 0 && str_byte(message, 0) == 10 { shaped = true; };
+    if message.len > 1 && str_byte(message, 0) == 83 && str_byte(message, 1) == 10 { shaped = true; };
+    if shaped {
+        sv_eprint(sv_cat3(sv_s("\nERROR"), message, sv_s("\n")));
+    } else {
+        sv_eprint(sv_cat3(sv_s("\nERROR\n  "), message, sv_s("\n")));
+    };
+    return 1;
+}
+
+fn sv_handler_error(message: Str) -> i64 {
+    sv_eprint(sv_cat3(sv_s("Error: "), message, sv_s("\n    at <anonymous> (/$bunfs/root/chunk-myhqv5h9.js:3:9409)\n")));
+    return 1;
+}
+
+struct SvOpts {
+    host: Str,
+    has_host: bool,
+    port: i64,
+    has_port: bool,
+    cors: Vec<Str>,
+    service: bool,
+    stdio: bool,
+    code: i64,
+    done: bool,
+}
+
+fn sv_flag_like(s: Str) -> bool {
+    if s.len <= 1 || str_byte(s, 0) != 45 { return false; };
+    let c: i64 = str_byte(s, 1);
+    return c == 45 || (c >= 97 && c <= 122) || (c >= 65 && c <= 90);
+}
+
+fn sv_is_value_flag(name: Str) -> bool {
+    return str_equal(name, sv_s("--hostname")) || str_equal(name, sv_s("--port"))
+        || str_equal(name, sv_s("--cors")) || str_equal(name, sv_s("--log-level"))
+        || str_equal(name, sv_s("--completions"));
+}
+
+fn sv_is_bool_flag(name: Str) -> bool {
+    return str_equal(name, sv_s("--service")) || str_equal(name, sv_s("--stdio"))
+        || str_equal(name, sv_s("--print-logs")) || str_equal(name, sv_s("--wizard"));
+}
+
+fn sv_expected(name: Str) -> Str {
+    if str_equal(name, sv_s("--hostname")) { return sv_s("a string"); };
+    if str_equal(name, sv_s("--port")) { return sv_s("an integer"); };
+    if str_equal(name, sv_s("--cors")) { return sv_s("a string"); };
+    return sv_s("a value");
+}
+
+// ---- L5 config entries (load_context minimal slice) ----
+// Discovery/load transcribed subset: lib/config_discovery.ml,
+// lib/config_load.ml load/load_directory/load_file entry order,
+// lib/server_seed.ml entry_json, lib/config.ml info_to_json field
+// order. Boundaries: managed /etc/opencode policies split, project
+// overlay, {env:}/{file:} substitution, legacy normalize beyond
+// provider->providers/options->settings/npm->package/api->baseURL,
+// agent/provider nested field reorder beyond provider fields.
+fn sv_strip_jsonc(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    let in_str: bool = false;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if in_str {
+            out.push(c as u8);
+            if c == 92 && i + 1 < s.len {
+                out.push(str_byte(s, i + 1) as u8);
+                i = i + 1;
+            } else if c == 34 { in_str = false; };
+        } else if c == 34 {
+            in_str = true;
+            out.push(c as u8);
+        } else if c == 47 && i + 1 < s.len && str_byte(s, i + 1) == 47 {
+            while i < s.len && str_byte(s, i) != 10 { i = i + 1; }
+            continue;
+        } else if c == 47 && i + 1 < s.len && str_byte(s, i + 1) == 42 {
+            i = i + 2;
+            while i + 1 < s.len && !(str_byte(s, i) == 42 && str_byte(s, i + 1) == 47) { i = i + 1; }
+            i = i + 1;
+        } else if c == 44 {
+            // trailing comma: look ahead past ws/comments-free gap
+            let j: u64 = i + 1;
+            while j < s.len && (str_byte(s, j) == 32 || str_byte(s, j) == 9 || str_byte(s, j) == 10 || str_byte(s, j) == 13) { j = j + 1; }
+            if j < s.len && (str_byte(s, j) == 125 || str_byte(s, j) == 93) {
+                // drop
+            } else { out.push(c as u8); };
+        } else { out.push(c as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn sv_json_compact(s: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    let in_str: bool = false;
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if in_str {
+            out.push(c as u8);
+            if c == 92 && i + 1 < s.len {
+                out.push(str_byte(s, i + 1) as u8);
+                i = i + 1;
+            } else if c == 34 { in_str = false; };
+        } else if c == 34 {
+            in_str = true;
+            out.push(c as u8);
+        } else if c != 32 && c != 9 && c != 10 && c != 13 {
+            out.push(c as u8);
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+// raw value (any JSON) for key in doc, compact; "" if absent
+fn sv_raw_value(doc: Str, key: Str) -> Str {
+    let at: i64 = sv_field_at(doc, key);
+    if at < 0 { return sv_s(""); };
+    let c: i64 = str_byte(doc, at as u64);
+    if c == 123 || c == 91 {
+        return sv_json_compact(sv_raw_field(doc, key));
+    };
+    if c == 34 {
+        let v: Str = sv_json_string_at(doc, at as u64);
+        return sv_cat3(sv_s("\""), sv_json_escape(v), sv_s("\""));
+    };
+    let i: u64 = at as u64;
+    while i < doc.len {
+        let b: i64 = str_byte(doc, i);
+        if b == 44 || b == 125 || b == 93 || b == 32 || b == 10 || b == 13 || b == 9 { break; };
+        i = i + 1;
+    }
+    return str_sub(doc, at as u64, i - (at as u64));
+}
+
+fn sv_info_field(out: Str, first: bool, doc: Str, key: Str) -> Str {
+    let v: Str = sv_raw_value(doc, key);
+    if v.len == 0 || str_equal(v, sv_s("null")) { return out; };
+    let r: Str = out;
+    if !first { r = sv_cat(r, sv_s(",")); };
+    r = sv_cat(r, sv_cat3(sv_s("\""), key, sv_s("\":")));
+    return sv_cat(r, v);
+}
+
+fn sv_provider_obj(pdoc: Str) -> Str {
+    // provider_to_json order; legacy options->settings, npm->package,
+    // api->settings.baseURL (config_load normalize subset)
+    let out: Str = sv_s("{");
+    let first: bool = true;
+    let keys: Vec<Str> = Vec::new();
+    keys.push(sv_s("canonical")); keys.push(sv_s("name"));
+    keys.push(sv_s("env")); keys.push(sv_s("package"));
+    keys.push(sv_s("compatibility"));
+    let i: i64 = 0;
+    while i < keys.len() as i64 {
+        let before: u64 = out.len;
+        out = sv_info_field(out, first, pdoc, keys[i]);
+        if out.len > before { first = false; };
+        i = i + 1;
+    }
+    if sv_raw_value(pdoc, sv_s("package")).len == 0 {
+        let npm: Str = sv_raw_value(pdoc, sv_s("npm"));
+        if npm.len > 0 {
+            if !first { out = sv_cat(out, sv_s(",")); };
+            out = sv_cat3(out, sv_s("\"package\":"), npm);
+            first = false;
+        };
+    };
+    let settings: Str = sv_raw_value(pdoc, sv_s("settings"));
+    let options: Str = sv_raw_value(pdoc, sv_s("options"));
+    let api: Str = sv_string_field(pdoc, sv_s("api"));
+    let merged: Str = if settings.len > 0 { settings } else { options };
+    if merged.len > 0 || api.len > 0 {
+        if !first { out = sv_cat(out, sv_s(",")); };
+        first = false;
+        if merged.len > 0 && api.len > 0 && sv_find(merged, sv_s("\"baseURL\""), 0) < 0 {
+            let inner: Str = str_sub(merged, 1, merged.len - 2);
+            out = sv_cat(out, sv_s("\"settings\":{"));
+            if inner.len > 0 { out = sv_cat3(out, inner, sv_s(",")); };
+            out = sv_cat(sv_cat3(out, sv_s("\"baseURL\":\""), sv_json_escape(api)), sv_s("\"}"));
+        } else if merged.len > 0 {
+            out = sv_cat3(out, sv_s("\"settings\":"), merged);
+        } else {
+            out = sv_cat(sv_cat3(out, sv_s("\"settings\":{\"baseURL\":\""), sv_json_escape(api)), sv_s("\"}"));
+        };
+    };
+    let keys2: Vec<Str> = Vec::new();
+    keys2.push(sv_s("headers")); keys2.push(sv_s("body"));
+    keys2.push(sv_s("identity")); keys2.push(sv_s("discovery"));
+    keys2.push(sv_s("models"));
+    i = 0;
+    while i < keys2.len() as i64 {
+        let before2: u64 = out.len;
+        out = sv_info_field(out, first, pdoc, keys2[i]);
+        if out.len > before2 { first = false; };
+        i = i + 1;
+    }
+    return sv_cat(out, sv_s("}"));
+}
+
+fn sv_providers_json(doc: Str) -> Str {
+    let raw: Str = sv_raw_value(doc, sv_s("providers"));
+    let src: Str = if raw.len > 0 { raw } else { sv_raw_value(doc, sv_s("provider")) };
+    if src.len == 0 { return sv_s(""); };
+    // iterate top-level keys of src object
+    let out: Str = sv_s("{");
+    let first: bool = true;
+    let i: u64 = 1;
+    let depth: i64 = 1;
+    while i < src.len {
+        let c: i64 = str_byte(src, i);
+        if c == 34 && depth == 1 {
+            let name: Str = sv_json_string_at(src, i);
+            // skip to colon
+            let j: u64 = i + 1;
+            let in_s: bool = true;
+            while j < src.len && in_s {
+                let b: i64 = str_byte(src, j);
+                if b == 92 { j = j + 1; } else if b == 34 { in_s = false; };
+                j = j + 1;
+            }
+            while j < src.len && str_byte(src, j) != 58 { j = j + 1; }
+            j = j + 1;
+            while j < src.len && str_byte(src, j) == 32 { j = j + 1; }
+            if j < src.len && str_byte(src, j) == 123 {
+                let sub: Str = sv_raw_field(str_sub(src, j - 1, src.len - j + 1), name);
+                // raw_field needs key before value; instead balance-scan
+                let d: i64 = 0;
+                let k: u64 = j;
+                let ins: bool = false;
+                while k < src.len {
+                    let b2: i64 = str_byte(src, k);
+                    if ins {
+                        if b2 == 92 { k = k + 1; } else if b2 == 34 { ins = false; };
+                    } else if b2 == 34 { ins = true; }
+                    else if b2 == 123 || b2 == 91 { d = d + 1; }
+                    else if b2 == 125 || b2 == 93 {
+                        d = d - 1;
+                        if d == 0 { break; };
+                    };
+                    k = k + 1;
+                }
+                let pdoc: Str = str_sub(src, j, k - j + 1);
+                if !first { out = sv_cat(out, sv_s(",")); };
+                first = false;
+                out = sv_cat4(out, sv_s("\""), sv_json_escape(name), sv_s("\":"));
+                out = sv_cat(out, sv_provider_obj(pdoc));
+                i = k + 1;
+                continue;
+            };
+            i = j;
+            continue;
+        };
+        if c == 123 || c == 91 { depth = depth + 1; };
+        if c == 125 || c == 93 { depth = depth - 1; };
+        i = i + 1;
+    }
+    return sv_cat(out, sv_s("}"));
+}
+
+fn sv_info_json(text: Str) -> Str {
+    let doc: Str = sv_strip_jsonc(text);
+    let t: Str = sv_trim_ws(doc);
+    if t.len == 0 || str_byte(t, 0) != 123 { return sv_s(""); };
+    if !sv_json_sane(doc) { return sv_s(""); };
+    let out: Str = sv_s("{");
+    let first: bool = true;
+    let keys: Vec<Str> = Vec::new();
+    keys.push(sv_s("$schema")); keys.push(sv_s("shell"));
+    let i: i64 = 0;
+    while i < keys.len() as i64 {
+        let before: u64 = out.len;
+        out = sv_info_field(out, first, doc, keys[i]);
+        if out.len > before { first = false; };
+        i = i + 1;
+    }
+    // model: "provider/model" -> selection object
+    let model_s: Str = sv_string_field(doc, sv_s("model"));
+    let model_raw: Str = sv_raw_value(doc, sv_s("model"));
+    if model_s.len > 0 {
+        let slash: i64 = sv_find(model_s, sv_s("/"), 0);
+        if !first { out = sv_cat(out, sv_s(",")); };
+        first = false;
+        if slash > 0 {
+            out = sv_cat4(out, sv_s("\"model\":{\"providerID\":\""),
+                sv_json_escape(str_sub(model_s, 0, slash as u64)), sv_s("\",\"model\":\""));
+            out = sv_cat3(out, sv_json_escape(str_sub(model_s, (slash as u64) + 1, model_s.len - (slash as u64) - 1)), sv_s("\"}"));
+        } else {
+            out = sv_cat3(out, sv_s("\"model\":"), model_raw);
+        };
+    } else if model_raw.len > 0 {
+        let before_m: u64 = out.len;
+        out = sv_info_field(out, first, doc, sv_s("model"));
+        if out.len > before_m { first = false; };
+    };
+    let keys2: Vec<Str> = Vec::new();
+    keys2.push(sv_s("default_agent")); keys2.push(sv_s("update"));
+    keys2.push(sv_s("share")); keys2.push(sv_s("enterprise"));
+    keys2.push(sv_s("username")); keys2.push(sv_s("timezone"));
+    keys2.push(sv_s("automations")); keys2.push(sv_s("permissions"));
+    keys2.push(sv_s("policies")); keys2.push(sv_s("agents"));
+    keys2.push(sv_s("snapshots")); keys2.push(sv_s("watcher"));
+    keys2.push(sv_s("formatter")); keys2.push(sv_s("lsp"));
+    keys2.push(sv_s("media")); keys2.push(sv_s("tool_output"));
+    keys2.push(sv_s("mcp")); keys2.push(sv_s("compaction"));
+    keys2.push(sv_s("skills")); keys2.push(sv_s("commands"));
+    keys2.push(sv_s("instructions")); keys2.push(sv_s("references"));
+    keys2.push(sv_s("websearch")); keys2.push(sv_s("plugins"));
+    keys2.push(sv_s("worktree")); keys2.push(sv_s("warming"));
+    i = 0;
+    while i < keys2.len() as i64 {
+        let before2: u64 = out.len;
+        out = sv_info_field(out, first, doc, keys2[i]);
+        if out.len > before2 { first = false; };
+        i = i + 1;
+    }
+    let providers: Str = sv_providers_json(doc);
+    if providers.len > 0 {
+        if !first { out = sv_cat(out, sv_s(",")); };
+        first = false;
+        out = sv_cat3(out, sv_s("\"providers\":"), providers);
+    };
+    let keys3: Vec<Str> = Vec::new();
+    keys3.push(sv_s("identities")); keys3.push(sv_s("experimental"));
+    i = 0;
+    while i < keys3.len() as i64 {
+        let before3: u64 = out.len;
+        out = sv_info_field(out, first, doc, keys3[i]);
+        if out.len > before3 { first = false; };
+        i = i + 1;
+    }
+    return sv_cat(out, sv_s("}"));
+}
+
+fn sv_path_exists(path: Str) -> bool {
+    let handle: u64 = 0;
+    let rc: i32 = sa_std_fs_metadata(path.ptr as ptr, path.len, &handle);
+    if rc != 0 { return false; };
+    sa_std_fs_metadata_free(handle);
+    return true;
+}
+
+extern fn sa_fs_metadata_is_directory(handle: u64) -> i32;
+fn sv_is_dir(path: Str) -> bool {
+    let handle: u64 = 0;
+    let rc: i32 = sa_std_fs_metadata(path.ptr as ptr, path.len, &handle);
+    if rc != 0 { return false; };
+    let is_dir: i32 = sa_fs_metadata_is_directory(handle);
+    sa_std_fs_metadata_free(handle);
+    return is_dir != 0;
+}
+
+fn sv_doc_entry(path: Str, has_path: bool, text: Str) -> Str {
+    let info: Str = sv_info_json(text);
+    if info.len == 0 { return sv_s(""); };
+    let out: Str = sv_s("{\"type\":\"document\"");
+    if has_path {
+        out = sv_cat4(out, sv_s(",\"path\":\""), sv_json_escape(path), sv_s("\""));
+    };
+    out = sv_cat4(out, sv_s(",\"info\":"), info, sv_s("}"));
+    return out;
+}
+
+fn sv_load_directory_entries(dir: Str) -> Vec<Str> {
+    let entries: Vec<Str> = Vec::new();
+    let names: Vec<Str> = Vec::new();
+    names.push(sv_s("opencode.json")); names.push(sv_s("opencode.jsonc"));
+    let i: i64 = 0;
+    while i < names.len() as i64 {
+        let path: Str = sv_cat3(dir, sv_s("/"), names[i]);
+        if sv_path_exists(path) && !sv_is_dir(path) {
+            let text: Str = sv_read_file(path, 1048576);
+            let e: Str = sv_doc_entry(path, true, text);
+            if e.len > 0 { entries.push(e); };
+        };
+        i = i + 1;
+    }
+    let d: Str = sv_cat3(sv_s("{\"type\":\"directory\",\"path\":\""),
+        sv_json_escape(dir), sv_s("\"}"));
+    entries.push(d);
+    return entries;
+}
+
+fn sv_parent_dir(dir: Str) -> Str {
+    let i: i64 = dir.len as i64 - 1;
+    while i > 0 {
+        if str_byte(dir, i as u64) == 47 {
+            return str_sub(dir, 0, i as u64);
+        };
+        i = i - 1;
+    }
+    return sv_s("/");
+}
+
+fn sv_config_entries_body(ctx: &SvCtx) -> Str {
+    let entries: Vec<Str> = Vec::new();
+    let home: Str = sv_env(sv_s("HOME"));
+    let config_dir: Str = sv_env(sv_s("OPENCODE_CONFIG_DIR"));
+    if config_dir.len == 0 {
+        let xdg: Str = sv_env(sv_s("XDG_CONFIG_HOME"));
+        if xdg.len > 0 {
+            config_dir = sv_cat(xdg, sv_s("/opencode"));
+        } else {
+            config_dir = sv_cat(home, sv_s("/.config/opencode"));
+        };
+    };
+    // global directory
+    let g: Vec<Str> = sv_load_directory_entries(config_dir);
+    let i: i64 = 0;
+    while i < g.len() as i64 { entries.push(g[i]); i = i + 1; }
+    // explicit file
+    let explicit: Str = sv_env(sv_s("OPENCODE_CONFIG"));
+    if explicit.len > 0 {
+        let path: Str = explicit;
+        if str_byte(path, 0) != 47 {
+            path = sv_cat3(ctx.directory, sv_s("/"), explicit);
+        };
+        if sv_path_exists(path) && !sv_is_dir(path) {
+            let e: Str = sv_doc_entry(path, true, sv_read_file(path, 1048576));
+            if e.len > 0 { entries.push(e); };
+        };
+    };
+    // directories up from ctx.directory, near first
+    let dirs: Vec<Str> = Vec::new();
+    let cur: Str = ctx.directory;
+    let guard: i64 = 0;
+    while guard < 64 {
+        dirs.push(cur);
+        let up: Str = sv_parent_dir(cur);
+        if str_equal(up, cur) { break; };
+        cur = up;
+        guard = guard + 1;
+    }
+    // direct files far->near, json before jsonc per directory
+    let di: i64 = dirs.len() as i64 - 1;
+    while di >= 0 {
+        let names: Vec<Str> = Vec::new();
+        names.push(sv_s("opencode.json")); names.push(sv_s("opencode.jsonc"));
+        let ni: i64 = 0;
+        while ni < names.len() as i64 {
+            let path2: Str = sv_cat3(dirs[di], sv_s("/"), names[ni]);
+            let global_file: bool = str_equal(dirs[di], config_dir);
+            if !global_file && sv_path_exists(path2) && !sv_is_dir(path2) {
+                let e2: Str = sv_doc_entry(path2, true, sv_read_file(path2, 1048576));
+                if e2.len > 0 { entries.push(e2); };
+            };
+            ni = ni + 1;
+        }
+        di = di - 1;
+    }
+    // project .opencode directories far->near (present only)
+    di = dirs.len() as i64 - 1;
+    while di >= 0 {
+        let pdir: Str = sv_cat(dirs[di], sv_s("/.opencode"));
+        if sv_is_dir(pdir) {
+            let pe: Vec<Str> = sv_load_directory_entries(pdir);
+            let pi: i64 = 0;
+            while pi < pe.len() as i64 { entries.push(pe[pi]); pi = pi + 1; }
+        };
+        di = di - 1;
+    }
+    // inline content
+    let content: Str = sv_env(sv_s("OPENCODE_CONFIG_CONTENT"));
+    if content.len > 0 {
+        let e3: Str = sv_doc_entry(sv_s(""), false, content);
+        if e3.len > 0 { entries.push(e3); };
+    };
+    let out: Str = sv_s("[");
+    i = 0;
+    while i < entries.len() as i64 {
+        if i > 0 { out = sv_cat(out, sv_s(",")); };
+        out = sv_cat(out, entries[i]);
+        i = i + 1;
+    }
+    return sv_cat(out, sv_s("]"));
+}
+
+
+// L5 slice2 catalog minimal: free opencode provider only.
+// Location envelope + Model.Info/Provider.Info key order per
+// lib/models_catalog.ml; full snapshot catalog not wired yet.
+fn sv_location_data(ctx: &SvCtx, raw: Str, value: Str) -> Str {
+    let body: Str = sv_cat3(sv_s("{\"location\":{\"directory\":\""),
+        sv_json_escape(ctx.directory), sv_s("\"},\"data\":"));
+    body = sv_cat3(body, value, sv_s("}"));
+    return sv_render(200, sv_json_headers(ctx, raw), body, false);
+}
+
+fn sv_iceman_model_json() -> Str {
+    return sv_s("{\"id\":\"iceman-free\",\"modelID\":\"iceman-free\",\"providerID\":\"opencode\",\"name\":\"Iceman Free\",\"package\":\"@opencode/ai/providers/openai-compatible\",\"settings\":{\"provider\":\"opencode\",\"baseURL\":\"https://opencode.ai/inference/openai/v1\"},\"capabilities\":{\"tools\":true,\"input\":[\"text\"],\"output\":[\"text\"]},\"variants\":[],\"time\":{\"released\":0},\"cost\":[],\"status\":\"active\",\"enabled\":true,\"limit\":{\"context\":262144,\"output\":131072}}");
+}
+
+fn sv_opencode_provider_json() -> Str {
+    return sv_s("{\"id\":\"opencode\",\"integrationID\":\"opencode\",\"name\":\"OpenCode\",\"activation\":\"enabled\",\"package\":\"@opencode/ai/providers/openai-compatible\",\"settings\":{\"baseURL\":\"https://opencode.ai/inference/openai/v1\"}}");
+}
+
+fn sv_free_disabled() -> bool {
+    let v: Str = sv_env(sv_s("OPENCODE_DISABLE_FREE_MODELS"));
+    return str_equal(v, sv_s("1")) || str_equal(v, sv_s("true"));
+}
+
+fn sv_handle(ctx: &SvCtx, raw: Str) -> Str {
+
+    // request line: METHOD SP PATH SP VERSION
+    let sp1: i64 = sv_find(raw, sv_s(" "), 0);
+    if sp1 < 0 { return sv_render(400, sv_s(""), sv_s(""), false); };
+    let method: Str = str_sub(raw, 0, sp1 as u64);
+    let sp2: i64 = sv_find(raw, sv_s(" "), (sp1 as u64) + 1);
+    if sp2 < 0 { return sv_render(400, sv_s(""), sv_s(""), false); };
+    let target: Str = str_sub(raw, (sp1 as u64) + 1, (sp2 as u64) - (sp1 as u64) - 1);
+    let q: i64 = sv_find(target, sv_s("?"), 0);
+    let path: Str = if q >= 0 { str_sub(target, 0, q as u64) } else { target };
+    let head: bool = str_equal(method, sv_s("HEAD"));
+    let eff_method: Str = if head { sv_s("GET") } else { method };
+    if str_equal(method, sv_s("OPTIONS")) {
+        let acrh: Str = sv_header(raw, sv_s("access-control-request-headers"));
+        let vary: Str = if acrh.len > 0 { sv_s("Origin, Access-Control-Request-Headers") } else { sv_s("Origin") };
+        let headers: Str = sv_cat3(sv_s("vary: "), vary, sv_s("\r\naccess-control-allow-methods: GET, HEAD, PUT, PATCH, POST, DELETE\r\naccess-control-max-age: 86400\r\naccess-control-allow-headers: "));
+        headers = sv_cat3(headers, acrh, sv_s("\r\n"));
+        headers = sv_cat(headers, sv_cors_header(ctx, raw));
+        return sv_render(204, headers, sv_s(""), false);
+    };
+    if !sv_authorized(ctx, raw) { return sv_unauthorized(raw); };
+    if str_equal(eff_method, sv_s("GET")) && str_equal(path, sv_s("/api/info")) {
+        let headers: Str = sv_cat(sv_s("content-type: application/json\r\n"), sv_cors_header(ctx, raw));
+        headers = sv_cat(headers, sv_s("vary: Origin, Accept-Encoding\r\n"));
+        return sv_render(200, headers, sv_info_body(ctx), head);
+    };
+    if str_equal(eff_method, sv_s("GET")) && str_equal(path, sv_s("/api/config/shell")) {
+        let headers: Str = sv_cat(sv_s("content-type: application/json\r\n"), sv_cors_header(ctx, raw));
+        headers = sv_cat(headers, sv_s("vary: Origin, Accept-Encoding\r\n"));
+        return sv_render(200, headers, sv_shells_body(), head);
+    };
+    if str_equal(eff_method, sv_s("GET")) && str_equal(path, sv_s("/api/config")) {
+        let headers: Str = sv_cat(sv_s("content-type: application/json\r\n"), sv_cors_header(ctx, raw));
+        headers = sv_cat(headers, sv_s("vary: Origin, Accept-Encoding\r\n"));
+        return sv_render(200, headers, sv_config_entries_body(ctx), head);
+    };
+    if str_equal(eff_method, sv_s("GET")) && str_equal(path, sv_s("/api/model")) {
+        let data: Str = sv_s("[]");
+        if !sv_free_disabled() {
+            data = sv_cat3(sv_s("["), sv_iceman_model_json(), sv_s("]"));
+        };
+        return sv_location_data(ctx, raw, data);
+    };
+    if str_equal(eff_method, sv_s("GET")) && str_equal(path, sv_s("/api/model/default")) {
+        let data: Str = sv_s("null");
+        if !sv_free_disabled() { data = sv_iceman_model_json(); };
+        return sv_location_data(ctx, raw, data);
+    };
+    if str_equal(eff_method, sv_s("GET")) && str_equal(path, sv_s("/api/provider")) {
+        let data: Str = sv_s("[]");
+        if !sv_free_disabled() {
+            data = sv_cat3(sv_s("["), sv_opencode_provider_json(), sv_s("]"));
+        };
+        return sv_location_data(ctx, raw, data);
+    };
+    if str_equal(eff_method, sv_s("GET")) && sv_starts(path, sv_s("/api/provider/")) {
+        let pid: Str = sv_url_decode(str_sub(path, 14, path.len - 14));
+        if str_equal(pid, sv_s("opencode")) {
+            return sv_location_data(ctx, raw, sv_opencode_provider_json());
+        };
+        let fields: Str = sv_cat3(sv_s("\"providerID\":\""),
+            sv_json_escape(pid), sv_s("\""));
+        let msg: Str = sv_cat(sv_s("Provider not found: "), pid);
+        let body: Str = sv_err_body(sv_s("ProviderNotFoundError"), fields, msg);
+        return sv_render(404, sv_json_headers(ctx, raw), body, head);
+    };
+    // L3 session routes (real in-memory store)
+    if str_equal(path, sv_s("/api/session")) {
+        if str_equal(eff_method, sv_s("GET")) {
+            return sv_session_list(ctx, raw, target);
+        };
+        if str_equal(method, sv_s("POST")) {
+            return sv_session_create(ctx, raw);
+        };
+        return sv_render(404, sv_s("vary: Origin\r\n"), sv_s(""), false);
+    };
+    if str_equal(eff_method, sv_s("GET")) && str_equal(path, sv_s("/api/session/active")) {
+        return sv_data(ctx, raw, sv_s("{}"));
+    };
+    if sv_starts(path, sv_s("/api/session/")) {
+        let rest: Str = str_sub(path, 13, path.len - 13);
+        let slash: i64 = sv_find(rest, sv_s("/"), 0);
+        let sid: Str = if slash >= 0 { str_sub(rest, 0, slash as u64) } else { rest };
+        let tail: Str = if slash >= 0 { str_sub(rest, slash as u64, rest.len - (slash as u64)) } else { sv_s("") };
+        sid = sv_url_decode(sid);
+        if tail.len == 0 {
+            if str_equal(eff_method, sv_s("GET")) {
+                let at: i64 = sv_find_session(ctx, sid);
+                if at < 0 { return sv_session_not_found(ctx, raw, sid); };
+                return sv_data(ctx, raw, sv_session_info(&ctx.sessions[at]));
+            };
+            if str_equal(method, sv_s("DELETE")) {
+                return sv_session_remove(ctx, raw, sid);
+            };
+            return sv_render(404, sv_s("vary: Origin\r\n"), sv_s(""), false);
+        };
+        if str_equal(tail, sv_s("/prompt")) && str_equal(method, sv_s("POST")) {
+            return sv_session_prompt(ctx, raw, sid);
+        };
+        if str_equal(tail, sv_s("/message")) && str_equal(eff_method, sv_s("GET")) {
+            return sv_session_messages(ctx, raw, sid);
+        };
+        if str_equal(tail, sv_s("/interrupt")) && str_equal(method, sv_s("POST")) {
+            let at2: i64 = sv_find_session(ctx, sid);
+            if at2 < 0 { return sv_session_not_found(ctx, raw, sid); };
+            return sv_render(200, sv_json_headers(ctx, raw),
+                sv_s("{\"interrupted\":false}"), false);
+        };
+    };
+    if sv_known_api_route(path) && sv_starts(path, sv_s("/api/")) {
+        // route known but handler not wired: defect shape, except
+        // unmatched method on an /api route is plain 404 in the
+        // original; the slice only defects GET/POST on known paths
+        // it cannot serve yet.
+        if str_equal(path, sv_s("/api/info")) {
+            return sv_render(404, sv_s("vary: Origin\r\n"), sv_s(""), false);
+        };
+        let headers: Str = sv_s("content-type: application/json\r\nvary: Origin, Accept-Encoding\r\n");
+        let body: Str = sv_cat3(
+            sv_s("{\"_tag\":\"UnknownError\",\"message\":\"Server failed to handle the request. Check server logs for details.\",\"ref\":\""),
+            sv_defect_ref(), sv_s("\"}"));
+        return sv_render(500, headers, body, head);
+    };
+    return sv_render(404, sv_s("vary: Origin\r\n"), sv_s(""), false);
+}
+
+fn sv_write_all(stream: u64, data: Str) {
+    let off: u64 = 0;
+    while off < data.len {
+        let written: u64 = 0;
+        let rc: i32 = sa_std_net_tcp_stream_write(
+            stream, PTR_BYTE_ADD(data.ptr as ptr, off as i64), data.len - off, &written);
+        if rc != 0 || written == 0 { return; };
+        off = off + written;
+    }
+}
+
+fn sv_content_length(raw: Str) -> i64 {
+    let v: Str = sv_header(raw, sv_s("content-length"));
+    if v.len == 0 { return 0; };
+    let n: i64 = sv_parse_port(v);
+    if n < 0 { return 0; };
+    return n;
+}
+
+fn sv_uuid() -> Str {
+    let rawb: Str = sv_read_file(sv_s("/dev/urandom"), 16);
+    let hex: Str = sv_s("0123456789abcdef");
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < 16 {
+        let c: i64 = if i < rawb.len { str_byte(rawb, i) } else { 0 };
+        if i == 4 || i == 6 || i == 8 || i == 10 { out.push(45 as u8); };
+        let hi: i64 = c >> 4;
+        let lo: i64 = c & 15;
+        if i == 6 { hi = 4; };
+        if i == 8 { hi = 8 + (hi & 3); };
+        out.push(str_byte(hex, hi as u64) as u8);
+        out.push(str_byte(hex, lo as u64) as u8);
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn sv_chunk(text: Str) -> Str {
+    // hex length chunk framing (server_sse chunk_frame)
+    let n: i64 = text.len as i64;
+    let hex: Str = sv_s("0123456789abcdef");
+    let digits: Vec<u8> = Vec::new();
+    if n == 0 { digits.push(48 as u8); };
+    while n > 0 {
+        digits.push(str_byte(hex, (n % 16) as u64) as u8);
+        n = n / 16;
+    }
+    let out: Vec<u8> = Vec::new();
+    let i: i64 = digits.len() as i64 - 1;
+    while i >= 0 {
+        out.push(digits[i]);
+        i = i - 1;
+    }
+    let head: Str = sv_cat(str_from_vec(out), sv_s("\r\n"));
+    return sv_cat3(head, text, sv_s("\r\n"));
+}
+
+// SSE stream: head + server.connected + heartbeat chunk, then
+// registered as a subscriber; the accept loop flushes queued
+// event frames and heartbeats (L4 concurrency slice).
+fn sv_serve_sse(ctx: &SvCtx, stream: u64, raw: Str) {
+    let head: Str = sv_s("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncache-control: no-cache, no-transform\r\nx-accel-buffering: no\r\nx-content-type-options: nosniff\r\nvary: Origin\r\n");
+    head = sv_cat(head, sv_cors_header(ctx, raw));
+    head = sv_cat3(head, sv_s("date: "), sv_http_date());
+    head = sv_cat(head, sv_s("\r\nconnection: keep-alive\r\ntransfer-encoding: chunked\r\n\r\n"));
+    sv_write_all(stream, head);
+    let evt_id: Str = sv_cat(sv_s("evt_"), sv_uuid());
+    let frame: Str = sv_cat3(sv_s("data: {\"id\":\""), evt_id, sv_s("\",\"type\":\"server.connected\",\"data\":{\"stream\":\""));
+    frame = sv_cat3(frame, sv_uuid(), sv_s("\"}}\n\n"));
+    sv_write_all(stream, sv_chunk(frame));
+    sv_write_all(stream, sv_chunk(sv_s(": heartbeat\n\n")));
+    let rc: i32 = sa_std_net_tcp_stream_set_nonblocking(stream, 1);
+    ctx.subs.push(stream);
+    ctx.sub_beat.push(sv_now_ms());
+}
+
+fn sv_flush_events(ctx: &SvCtx) {
+    if ctx.events.len() as i64 == 0 { return; };
+    let i: i64 = 0;
+    while i < ctx.subs.len() as i64 {
+        if ctx.subs[i] != 0 {
+            let j: i64 = 0;
+            while j < ctx.events.len() as i64 {
+                sv_write_all(ctx.subs[i], sv_chunk(ctx.events[j]));
+                j = j + 1;
+            }
+        };
+        i = i + 1;
+    }
+    let empty: Vec<Str> = Vec::new();
+    ctx.events = empty;
+}
+
+fn sv_poll_subs(ctx: &SvCtx) {
+    let buf = RAW_ALLOC(64 as i64);
+    let i: i64 = 0;
+    while i < ctx.subs.len() as i64 {
+        if ctx.subs[i] != 0 {
+            let nread: u64 = 0;
+            let rrc: i32 = sa_std_net_tcp_stream_read(ctx.subs[i], buf, 64, &nread);
+            if rrc == 0 && nread == 0 {
+                let rc: i32 = sa_net_tcp_stream_shutdown(ctx.subs[i], 1);
+                ctx.subs[i] = 0;
+            } else if sv_now_ms() - ctx.sub_beat[i] >= 15000 {
+                sv_write_all(ctx.subs[i], sv_chunk(sv_s(": heartbeat\n\n")));
+                ctx.sub_beat[i] = sv_now_ms();
+            };
+        };
+        i = i + 1;
+    }
+}
+
+fn sv_is_sse_request(raw: Str) -> bool {
+    let sp1: i64 = sv_find(raw, sv_s(" "), 0);
+    if sp1 < 0 { return false; };
+    let method: Str = str_sub(raw, 0, sp1 as u64);
+    if !str_equal(method, sv_s("GET")) { return false; };
+    let sp2: i64 = sv_find(raw, sv_s(" "), (sp1 as u64) + 1);
+    if sp2 < 0 { return false; };
+    let target: Str = str_sub(raw, (sp1 as u64) + 1, (sp2 as u64) - (sp1 as u64) - 1);
+    let q: i64 = sv_find(target, sv_s("?"), 0);
+    let path: Str = if q >= 0 { str_sub(target, 0, q as u64) } else { target };
+    return str_equal(path, sv_s("/api/event"));
+}
+
+fn sv_serve_conn(ctx: &SvCtx, stream: u64) {
+    let buf = RAW_ALLOC(262144 as i64);
+    let total: u64 = 0;
+    let done: bool = false;
+    while !done && total < 250000 {
+        let nread: u64 = 0;
+        let rc: i32 = sa_std_net_tcp_stream_read(
+            stream, PTR_BYTE_ADD(buf, total as i64), 250000 - total, &nread);
+        if rc != 0 || nread == 0 { done = true; }
+        else {
+            total = total + nread;
+            let h: u64 = sa_string_from_bytes(buf, total);
+            let raw: Str = Str { ptr: sa_fmt_buffer_data(h) as u64, len: sa_fmt_buffer_len(h) };
+            let head_end: i64 = sv_find(raw, sv_s("\r\n\r\n"), 0);
+            if head_end >= 0 {
+                let need: u64 = (head_end as u64) + 4 + (sv_content_length(raw) as u64);
+                if total >= need { done = true; };
+            };
+        };
+    }
+    let is_sse: bool = false;
+    if total > 0 {
+        let h: u64 = sa_string_from_bytes(buf, total);
+        let raw: Str = Str { ptr: sa_fmt_buffer_data(h) as u64, len: sa_fmt_buffer_len(h) };
+        if sv_is_sse_request(raw) && sv_authorized(ctx, raw) {
+            sv_serve_sse(ctx, stream, raw);
+            is_sse = true;
+        } else {
+            sv_write_all(stream, sv_handle(ctx, raw));
+        };
+    };
+    if !is_sse {
+        // sa_net_tcp_stream_close segfaults in bce7ff5 runtime
+        // (probed 2026-12-22); shutdown write side for EOF.
+        let rc: i32 = sa_net_tcp_stream_shutdown(stream, 1);
+    };
+}
+
+fn sv_parse_port(s: Str) -> i64 {
+    let n: i64 = 0;
+    let i: u64 = 0;
+    if s.len == 0 { return -1; };
+    while i < s.len {
+        let c: i64 = str_byte(s, i);
+        if c < 48 || c > 57 { return -1; };
+        n = n * 10 + (c - 48);
+        i = i + 1;
+    }
+    return n;
+}
+
+fn sv_parse_i64(text: Str) -> i64 {
+    let v: i64 = 0;
+    let i: u64 = 0;
+    let neg: bool = false;
+    if text.len > 0 && str_byte(text, 0) == 45 { neg = true; i = 1; };
+    while i < text.len && str_byte(text, i) >= 48 && str_byte(text, i) <= 57 {
+        v = v * 10 + (str_byte(text, i) - 48);
+        i = i + 1;
+    }
+    if neg { return 0 - v; };
+    return v;
+}
+
+fn sv_parse_port_value(text: Str) -> i64 {
+    // parse_int_flag numeric/integer/range, returns value or
+    // encodes error class in caller via sv_port_error
+    let n: u64 = text.len;
+    let i: u64 = 0;
+    let neg: bool = false;
+    if n > 0 && (str_byte(text, 0) == 43 || str_byte(text, 0) == 45) {
+        neg = str_byte(text, 0) == 45;
+        i = 1;
+    };
+    let v: i64 = 0;
+    let digits: i64 = 0;
+    while i < n && str_byte(text, i) >= 48 && str_byte(text, i) <= 57 {
+        if v < 100000000 { v = v * 10 + (str_byte(text, i) - 48); };
+        digits = digits + 1;
+        i = i + 1;
+    }
+    if digits == 0 { return -1000001; };
+    let frac_nonzero: bool = false;
+    if i < n && str_byte(text, i) == 46 {
+        i = i + 1;
+        let fd: i64 = 0;
+        while i < n && str_byte(text, i) >= 48 && str_byte(text, i) <= 57 {
+            if str_byte(text, i) != 48 { frac_nonzero = true; };
+            fd = fd + 1;
+            i = i + 1;
+        }
+        if fd == 0 { return -1000001; };
+    };
+    let exp: i64 = 0;
+    if i < n && (str_byte(text, i) == 101 || str_byte(text, i) == 69) {
+        i = i + 1;
+        let eneg: bool = false;
+        if i < n && (str_byte(text, i) == 43 || str_byte(text, i) == 45) {
+            eneg = str_byte(text, i) == 45;
+            i = i + 1;
+        };
+        let ed: i64 = 0;
+        while i < n && str_byte(text, i) >= 48 && str_byte(text, i) <= 57 {
+            if exp < 1000 { exp = exp * 10 + (str_byte(text, i) - 48); };
+            ed = ed + 1;
+            i = i + 1;
+        }
+        if ed == 0 { return -1000001; };
+        if eneg { exp = 0 - exp; };
+    };
+    if i != n { return -1000001; };
+    if frac_nonzero && exp <= 0 { return -1000002; };
+    let e: i64 = exp;
+    while e > 0 {
+        if v < 100000000 { v = v * 10; };
+        e = e - 1;
+    }
+    if neg { v = 0 - v; };
+    return v;
+}
+
+fn sv_port_error(text: Str, v: i64) -> Str {
+    if v == -1000001 {
+        return sv_cat3(sv_s("Invalid value for flag --port: "), sv_quote(text), sv_s(". Expected a string representing a finite number"));
+    };
+    if v == -1000002 {
+        return sv_cat3(sv_s("Invalid value for flag --port: "), sv_quote(text), sv_s(". Expected an integer"));
+    };
+    if v < 0 || v > 65535 {
+        return sv_cat3(sv_s("Invalid value for flag --port: "), sv_quote(sv_int(v)), sv_s(". Expected: Schema validation failed: Expected a value between 0 and 65535"));
+    };
+    return sv_s("");
+}
+
+fn sv_bool_of(s: Str) -> i64 {
+    if str_equal(s, sv_s("true")) { return 1; };
+    if str_equal(s, sv_s("false")) { return 0; };
+    return -1;
+}
+
+fn sv_format_errors(errors: &Vec<Str>) -> Str {
+    if errors.len() as i64 == 1 {
+        return sv_cat(sv_s("\n  "), errors[0]);
+    };
+    let out: Str = sv_s("S\n  ");
+    let i: i64 = 0;
+    while i < errors.len() as i64 {
+        if i > 0 { out = sv_cat(out, sv_s("\n  ")); };
+        out = sv_cat(out, errors[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn sv_parse_opts(args: &Vec<Str>, start: i64) -> SvOpts {
+    let opts: SvOpts = SvOpts {
+        host: sv_s(""), has_host: false, port: -1, has_port: false,
+        cors: Vec::new(), service: false, stdio: false, code: 0, done: false,
+    };
+    // help/version scan (before --)
+    let hi: i64 = start;
+    while hi < args.len() as i64 {
+        let a: Str = args[hi];
+        if str_equal(a, sv_s("--")) { break; };
+        if str_equal(a, sv_s("--help")) || str_equal(a, sv_s("-h")) || str_equal(a, sv_s("--h")) {
+            str_print(sv_serve_help());
+            opts.done = true;
+            return opts;
+        };
+        if str_equal(a, sv_s("--version")) || str_equal(a, sv_s("-v")) || str_equal(a, sv_s("--v")) {
+            let version: Str = sv_env(sv_s("OPENCODE_SERVE_VERSION"));
+            str_println(sv_cat(sv_s("opencode v"), if version.len > 0 { version } else { sv_s("0.0.0-serve-attack") }));
+            opts.done = true;
+            return opts;
+        };
+        hi = hi + 1;
+    }
+    let errors: Vec<Str> = Vec::new();
+    let local_val: Str = sv_s("");
+    let global_val: Str = sv_s("");
+    let pos: Vec<Str> = Vec::new();
+    let counts: Vec<Str> = Vec::new();
+    let idx: i64 = start;
+    let after_dd: bool = false;
+    while idx < args.len() as i64 {
+        let arg: Str = args[idx];
+        if after_dd {
+            pos.push(arg);
+            idx = idx + 1;
+            continue;
+        };
+        if str_equal(arg, sv_s("--")) {
+            after_dd = true;
+            idx = idx + 1;
+            continue;
+        };
+        // split =inline
+        let eq: i64 = sv_find(arg, sv_s("="), 0);
+        let name: Str = if eq > 0 { str_sub(arg, 0, eq as u64) } else { arg };
+        let has_inline: bool = eq > 0;
+        let inline_val: Str = if has_inline { str_sub(arg, (eq + 1) as u64, arg.len - (eq + 1) as u64) } else { sv_s("") };
+        if arg.len >= 2 && str_byte(arg, 0) == 45 && str_byte(arg, 1) == 45 {
+            // long flag, resolve --no- negation for bools
+            let canonical: Str = name;
+            let negated: bool = false;
+            if sv_starts(name, sv_s("--no-")) {
+                let base: Str = sv_cat(sv_s("--"), str_sub(name, 5, name.len - 5));
+                if sv_is_bool_flag(base) {
+                    canonical = base;
+                    negated = true;
+                };
+            };
+            if sv_is_value_flag(canonical) && !negated {
+                // duplicate count (cors repeatable)
+                if !str_equal(canonical, sv_s("--cors")) {
+                    let seen: i64 = 0;
+                    let ci: i64 = 0;
+                    while ci < counts.len() as i64 {
+                        if str_equal(counts[ci], canonical) { seen = seen + 1; };
+                        ci = ci + 1;
+                    }
+                    counts.push(canonical);
+                    if seen == 1 && local_val.len == 0 {
+                        local_val = sv_cat3(sv_s("Invalid value for flag "), canonical, sv_s(": \"2 occurrences\". Expected: at most 1 value"));
+                    };
+                };
+                let value: Str = sv_s("");
+                let have: bool = false;
+                if has_inline {
+                    value = inline_val;
+                    have = true;
+                    idx = idx + 1;
+                } else if idx + 1 < args.len() as i64 && !sv_flag_like(args[idx + 1]) {
+                    value = args[idx + 1];
+                    have = true;
+                    idx = idx + 2;
+                } else {
+                    let expected: Str = if str_equal(canonical, sv_s("--port")) { sv_s("integer") }
+                        else if str_equal(canonical, sv_s("--log-level")) { sv_s("all | trace | debug | info | warn | warning | error | fatal | none") }
+                        else if str_equal(canonical, sv_s("--completions")) { sv_s("bash | zsh | fish | powershell | sh | pwsh") }
+                        else { sv_s("string") };
+                    errors.push(sv_cat3(sv_s("Missing value for flag "), canonical, sv_cat(sv_s(". Expected: "), expected)));
+                    idx = idx + 1;
+                };
+                if have {
+                    if has_inline && value.len == 0 {
+                        if str_equal(canonical, sv_s("--port")) {
+                            errors.push(sv_s("Missing value for flag --port. Expected a string representing a finite number"));
+                        } else if str_equal(canonical, sv_s("--log-level")) {
+                            errors.push(sv_s("Missing value for flag --log-level. Expected: \"all\" | \"trace\" | \"debug\" | \"info\" | \"warn\" | \"warning\" | \"error\" | \"fatal\" | \"none\""));
+                        } else if str_equal(canonical, sv_s("--completions")) {
+                            errors.push(sv_s("Missing value for flag --completions. Expected: \"bash\" | \"zsh\" | \"fish\" | \"powershell\" | \"sh\" | \"pwsh\""));
+                        };
+                    };
+                    if str_equal(canonical, sv_s("--hostname")) {
+                        opts.host = value; opts.has_host = true;
+                    } else if str_equal(canonical, sv_s("--port")) {
+                        opts.has_port = true;
+                        let v: i64 = sv_parse_port_value(value);
+                        opts.port = v;
+                        let perr: Str = sv_port_error(value, v);
+                        if perr.len > 0 && local_val.len == 0 { local_val = perr; };
+                    } else if str_equal(canonical, sv_s("--cors")) {
+                        opts.cors.push(value);
+                    } else if str_equal(canonical, sv_s("--log-level")) {
+                        let ok: bool = str_equal(value, sv_s("all")) || str_equal(value, sv_s("trace")) || str_equal(value, sv_s("debug")) || str_equal(value, sv_s("info")) || str_equal(value, sv_s("warn")) || str_equal(value, sv_s("warning")) || str_equal(value, sv_s("error")) || str_equal(value, sv_s("fatal")) || str_equal(value, sv_s("none"));
+                        if !ok && global_val.len == 0 {
+                            global_val = sv_cat3(sv_s("Invalid value for flag --log-level: "), sv_quote(value), sv_s(". Expected: \"all\" | \"trace\" | \"debug\" | \"info\" | \"warn\" | \"warning\" | \"error\" | \"fatal\" | \"none\""));
+                        };
+                    } else if str_equal(canonical, sv_s("--completions")) {
+                        let ok: bool = str_equal(value, sv_s("bash")) || str_equal(value, sv_s("zsh")) || str_equal(value, sv_s("fish")) || str_equal(value, sv_s("powershell")) || str_equal(value, sv_s("sh")) || str_equal(value, sv_s("pwsh"));
+                        if !ok && global_val.len == 0 {
+                            global_val = sv_cat3(sv_s("Invalid value for flag --completions: "), sv_quote(value), sv_s(". Expected: \"bash\" | \"zsh\" | \"fish\" | \"powershell\" | \"sh\" | \"pwsh\""));
+                        };
+                    };
+                };
+                continue;
+            };
+            if sv_is_bool_flag(canonical) {
+                let seen: i64 = 0;
+                let ci: i64 = 0;
+                while ci < counts.len() as i64 {
+                    if str_equal(counts[ci], canonical) { seen = seen + 1; };
+                    ci = ci + 1;
+                }
+                counts.push(canonical);
+                if seen == 1 && local_val.len == 0 {
+                    local_val = sv_cat3(sv_s("Invalid value for flag "), canonical, sv_s(": \"2 occurrences\". Expected: at most 1 value"));
+                };
+                let value: bool = !negated;
+                let consumed: i64 = 1;
+                if has_inline {
+                    if negated {
+                        errors.push(sv_cat3(sv_s("Invalid value for flag "), canonical, sv_cat3(sv_s(": "), sv_quote(inline_val), sv_cat3(sv_s(". Expected: omit the value and use --no-"), str_sub(canonical, 2, canonical.len - 2), sv_cat3(sv_s("="), inline_val, sv_cat3(sv_s(" by itself to set "), canonical, sv_s(" to false")))))));
+                    } else if inline_val.len == 0 {
+                        errors.push(sv_cat3(sv_s("Missing value for flag "), canonical, sv_s(". Expected \"true\" | \"false\"")));
+                    } else {
+                        let b: i64 = sv_bool_of(inline_val);
+                        if b >= 0 { value = b == 1; }
+                        else if local_val.len == 0 {
+                            local_val = sv_cat3(sv_s("Invalid value for flag "), canonical, sv_cat3(sv_s(": "), sv_quote(inline_val), sv_s(". Expected \"true\" | \"false\"")));
+                        };
+                    };
+                } else if !negated && idx + 1 < args.len() as i64 && sv_bool_of(args[idx + 1]) >= 0 {
+                    value = sv_bool_of(args[idx + 1]) == 1;
+                    consumed = 2;
+                };
+                if str_equal(canonical, sv_s("--service")) { opts.service = value; };
+                if str_equal(canonical, sv_s("--stdio")) { opts.stdio = value; };
+                idx = idx + consumed;
+                continue;
+            };
+            errors.push(sv_cat3(sv_s("Unrecognized flag: "), name, sv_s(" in command opencode serve")));
+            idx = idx + 1;
+            continue;
+        };
+        if arg.len > 1 && str_byte(arg, 0) == 45 && !(str_byte(arg, 1) >= 48 && str_byte(arg, 1) <= 57) {
+            errors.push(sv_cat3(sv_s("Unrecognized flag: "), name, sv_s(" in command opencode serve")));
+            idx = idx + 1;
+            continue;
+        };
+        pos.push(arg);
+        idx = idx + 1;
+    }
+    // precedence: errors > local validation > arity > global
+    if errors.len() as i64 > 0 {
+        opts.code = sv_error_exit(sv_format_errors(&errors));
+        opts.done = true;
+        return opts;
+    };
+    if local_val.len > 0 {
+        let e1: Vec<Str> = Vec::new();
+        e1.push(local_val);
+        opts.code = sv_error_exit(sv_format_errors(&e1));
+        opts.done = true;
+        return opts;
+    };
+    if pos.len() as i64 > 0 {
+        let msg: Str = if pos.len() as i64 == 1 {
+            sv_cat(sv_s("Unexpected positional argument: "), sv_quote(pos[0]))
+        } else {
+            let joined: Str = sv_s("");
+            let pi: i64 = 0;
+            while pi < pos.len() as i64 {
+                if pi > 0 { joined = sv_cat(joined, sv_s(", ")); };
+                joined = sv_cat(joined, sv_quote(pos[pi]));
+                pi = pi + 1;
+            }
+            sv_cat(sv_s("Unexpected positional arguments: "), joined)
+        };
+        let e2: Vec<Str> = Vec::new();
+        e2.push(msg);
+        opts.code = sv_error_exit(sv_format_errors(&e2));
+        opts.done = true;
+        return opts;
+    };
+    if global_val.len > 0 {
+        let e3: Vec<Str> = Vec::new();
+        e3.push(global_val);
+        opts.code = sv_error_exit(sv_format_errors(&e3));
+        opts.done = true;
+        return opts;
+    };
+    // validate_serve_options (service.ml): conflict, port range
+    // (already in parse_int_flag), cors origin non-empty
+    if opts.service && opts.stdio {
+        opts.code = sv_handler_error(sv_s("--service and --stdio cannot be combined"));
+        opts.done = true;
+        return opts;
+    };
+    let ci: i64 = 0;
+    while ci < opts.cors.len() as i64 {
+        if opts.cors[ci].len == 0 {
+            opts.code = sv_handler_error(sv_s("cors origin must not be empty"));
+            opts.done = true;
+            return opts;
+        };
+        ci = ci + 1;
+    }
+    return opts;
+}
+
+fn main() -> i64 {
+    let argv: Vec<Str> = sv_argv();
+    let start: i64 = 1;
+    if argv.len() as i64 > 1 && str_equal(argv[1], sv_s("serve")) {
+        start = 2;
+    };
+    let opts: SvOpts = sv_parse_opts(&argv, start);
+    if opts.done { return opts.code; };
+    // argv flags win; SERVE_HOST/SERVE_PORT env retained as
+    // override fallback for the slice contract (L1)
+    let host: Str = opts.host;
+    if !opts.has_host {
+        host = sv_env(sv_s("SERVE_HOST"));
+        if host.len == 0 { host = sv_s("127.0.0.1"); };
+    };
+    let want_port: i64 = -1;
+    if opts.has_port {
+        want_port = opts.port;
+    } else {
+        let port_env: Str = sv_env(sv_s("SERVE_PORT"));
+        if port_env.len > 0 { want_port = sv_parse_port(port_env); };
+    };
+    let password: Str = sv_env(sv_s("OPENCODE_PASSWORD"));
+    let env_password: bool = password.len > 0;
+    if !env_password {
+        password = sv_env(sv_s("OPENCODE_SERVER_PASSWORD"));
+        env_password = password.len > 0;
+    };
+    if !env_password { password = sv_random_password(); };
+    let version: Str = sv_env(sv_s("OPENCODE_SERVE_VERSION"));
+    if version.len == 0 { version = sv_s("0.0.0-serve-attack"); };
+    let tmp: Str = sv_env(sv_s("TMPDIR"));
+    if tmp.len == 0 { tmp = sv_s("/tmp"); };
+    // global_paths: tmp = join(TMPDIR or /tmp, "opencode")
+    if str_byte(tmp, tmp.len - 1) == 47 {
+        tmp = sv_cat(tmp, sv_s("opencode"));
+    } else {
+        tmp = sv_cat(tmp, sv_s("/opencode"));
+    };
+    let listener: u64 = 0;
+    let bound: u64 = 0;
+    let rc: i32 = -1;
+    if want_port >= 0 {
+        rc = sa_std_net_tcp_listen(host.ptr as ptr, host.len, want_port as u32, &listener, &bound);
+    } else {
+        let p: i64 = 4096;
+        while p <= 65535 && rc != 0 {
+            rc = sa_std_net_tcp_listen(host.ptr as ptr, host.len, p as u32, &listener, &bound);
+            p = p + 1;
+        }
+    }
+    if rc != 0 {
+        str_println(sv_cat3(sv_s("Failed to start server. Is port "), sv_int(want_port), sv_s(" in use?")));
+        return 1;
+    };
+    let url: Str = sv_cat3(sv_s("http://"), host, sv_s(":"));
+    url = sv_cat(url, sv_int(bound as i64));
+    if opts.stdio {
+        str_println(sv_cat3(sv_s("{\"url\":\""), url, sv_s("\"}")));
+    } else {
+        str_println(sv_cat(sv_s("server listening on "), url));
+        if !env_password && !opts.service {
+            str_println(sv_cat(sv_s("server password "), password));
+        };
+    };
+    let directory: Str = sv_env(sv_s("PWD"));
+    if directory.len == 0 { directory = sv_s("/"); };
+    let ctx: SvCtx = SvCtx { password: password, version: version, tmp: tmp, url: url, cors: opts.cors, directory: directory, sessions: Vec::new(), events: Vec::new(), subs: Vec::new(), sub_beat: Vec::new() };
+    let nb: i32 = sa_std_net_tcp_listener_set_nonblocking(listener, 1);
+    while true {
+        let stream: u64 = 0;
+        let arc: i32 = sa_std_net_tcp_accept(listener, &stream);
+        if arc == 0 {
+            sv_serve_conn(&ctx, stream);
+        };
+        sv_flush_events(&ctx);
+        sv_poll_subs(&ctx);
+        let sl: i32 = sa_time_sleep_ms(10);
+    }
+    return 0;
+}
