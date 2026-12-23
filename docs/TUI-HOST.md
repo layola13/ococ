@@ -349,3 +349,32 @@ persistence (file IO) and fold persistence stay with the
 entry assembly. pty_smoke gained --script sidebar (ctrl+x b
 toggle, esc, ctrl+c) for orig capture/compare. Stdin
 read/select still a missing extern.
+
+Visual/screens assembly landed meanwhile (pure,
+lib/tui_util.ml wrap_rows/wrap_cursor, lib/tui_input.ml
+visual_*, lib/tui_screens.ml): soft-wrap rows (word break
+after last space, hard-break long words, per hard line),
+wrap cursor (boundary cursor on next row, exactly-full end
+stays col=width), visual row home/end, offset-at-column and
+select/history up/down movement with goal column (first row
+up -> 0, last row down -> end, goal cleared there).
+Grapheme stepping is the subset base+zero-width extenders
+(combining/VS/ZWJ chain) and regional-indicator pairs; full
+UAX29 clustering stays with tui_util/entry. Screens core:
+basename, truncate_locale, wrap_words (paragraphs, empty
+words dropped, overlong truncated), scroll clamp/step
+(vim/page/home/end), DialogOpen refresh/no-matches text,
+time-ago buckets, session/project target encode/decode,
+visible sessions (dedupe, child/archived drop with matched
+exempt, attention-then-updated stable order, recents exclude
+in-tab capped max(8, attention)), session label, highlights
+title/height/lines (backticks stripped, trailing blank
+dropped), pair link/hostname (IPv6 bracket, no-slash keeps
+whole), loopback check, pair minutes/localhost link, update
+title/line/buttons/confirm/move/notification, stash
+relative time (datetime fallback injected), preview, line
+count, delete arm/now, image title/height/clamp/move/footer.
+Panel/dialog rendering, experiments/media/toast screens and
+QR stay with entry assembly. pty_smoke gained --script
+visual (long line, shift-up/down, ctrl+a/e) for orig
+capture/compare. Stdin read/select still a missing extern.

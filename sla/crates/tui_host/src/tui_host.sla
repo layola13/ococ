@@ -6259,3 +6259,698 @@ fn th_sb_join_rows(rows: Vec<Str>) -> Str {
     }
     return out;
 }
+
+// ---- visual rows / cursor / movement (lib/tui_util.ml
+// wrap_rows + wrap_cursor, lib/tui_input.ml visual_*) ----
+// Grapheme step subset: base cp plus following zero-width
+// extenders (combining/VS/ZWJ chain) and regional-indicator
+// pairs; full UAX29 clustering stays with tui_util/entry.
+fn th_grapheme_next(s: Str, i: i64, le: i64) -> i64 {
+    let cp: i64 = th_cp_at(s, i);
+    let j: i64 = th_next_cp(s, i);
+    if j > le { j = le; };
+    if cp >= 127462 && cp <= 127487 && j < le {
+        let cp2: i64 = th_cp_at(s, j);
+        if cp2 >= 127462 && cp2 <= 127487 {
+            j = th_next_cp(s, j);
+            if j > le { j = le; };
+        };
+    };
+    while j < le {
+        let c: i64 = th_cp_at(s, j);
+        if c == 8205 {
+            j = th_next_cp(s, j);
+            if j < le { j = th_next_cp(s, j); };
+            if j > le { j = le; };
+        } else if th_cp_width(c) == 0 && c >= 768 {
+            j = th_next_cp(s, j);
+            if j > le { j = le; };
+        } else {
+            return j;
+        };
+    }
+    return j;
+}
+
+fn th_grapheme_width(s: Str, i: i64, stop: i64) -> i64 {
+    let acc: i64 = 0;
+    let j: i64 = i;
+    while j < stop {
+        let cp: i64 = th_cp_at(s, j);
+        if cp == 8205 || cp == 8419 { return 2; };
+        if cp >= 127462 && cp <= 127487 { return 2; };
+        acc = acc + th_cp_width(cp);
+        j = th_next_cp(s, j);
+    }
+    return acc;
+}
+
+fn th_width_range(s: Str, a: i64, b: i64) -> i64 {
+    let acc: i64 = 0;
+    let i: i64 = a;
+    while i < b {
+        let stop: i64 = th_grapheme_next(s, i, b);
+        acc = acc + th_grapheme_width(s, i, stop);
+        i = stop;
+    }
+    return acc;
+}
+
+// wrap_rows: per hard line, greedy graphemes; overflow breaks
+// at last space (break after it) when usable, else hard-break
+// before the grapheme. Rows appended as parallel start/stop.
+fn th_wrap_rows(width: i64, text: Str, starts: &Vec<i64>, stops: &Vec<i64>) {
+    let w: i64 = width;
+    if w < 1 { w = 1; };
+    let n: i64 = text.len as i64;
+    let ls: i64 = 0;
+    let done: bool = false;
+    while done == false {
+        let le: i64 = ls;
+        while le < n && str_byte(text, le as u64) != 10 { le = le + 1; }
+        let row_start: i64 = ls;
+        let row_w: i64 = 0;
+        let last_break: i64 = ls;
+        let pos: i64 = ls;
+        while pos < le {
+            let stop: i64 = th_grapheme_next(text, pos, le);
+            let gw: i64 = th_grapheme_width(text, pos, stop);
+            if row_w + gw > w && pos > row_start {
+                if last_break > row_start && last_break <= pos {
+                    th_push_i64(starts, row_start);
+                    th_push_i64(stops, last_break);
+                    row_start = last_break;
+                    row_w = th_width_range(text, row_start, pos);
+                    last_break = row_start;
+                } else {
+                    th_push_i64(starts, row_start);
+                    th_push_i64(stops, pos);
+                    row_start = pos;
+                    row_w = 0;
+                    last_break = pos;
+                };
+            } else {
+                row_w = row_w + gw;
+                if stop - pos == 1 && str_byte(text, pos as u64) == 32 {
+                    last_break = pos + 1;
+                };
+                pos = stop;
+            };
+        }
+        th_push_i64(starts, row_start);
+        th_push_i64(stops, le);
+        if le < n { ls = le + 1; } else { done = true; };
+    }
+}
+
+struct ThVis {
+    row: i64,
+    col: i64,
+}
+
+// wrap_cursor: soft-wrap boundary cursor sits at next row
+// start; end of text on an exactly-full row stays col=width.
+fn th_wrap_cursor(width: i64, text: Str, cursor: i64) -> ThVis {
+    let n: i64 = text.len as i64;
+    let cur: i64 = cursor;
+    if cur < 0 { cur = 0; };
+    if cur > n { cur = n; };
+    let starts: Vec<i64> = Vec::new();
+    let stops: Vec<i64> = Vec::new();
+    th_wrap_rows(width, text, &starts, &stops);
+    let count: i64 = len(starts) as i64;
+    let index: i64 = 0;
+    while index < count {
+        let next_start: i64 = n + 1;
+        if index + 1 < count { next_start = starts[(index + 1) as usize]; };
+        if cur < next_start || index + 1 >= count {
+            let stop: i64 = stops[index as usize];
+            let upto: i64 = cur;
+            if upto > stop { upto = stop; };
+            let col: i64 = th_width_range(text, starts[index as usize], upto);
+            return ThVis { row: index, col: col };
+        };
+        index = index + 1;
+    }
+    return ThVis { row: 0, col: 0 };
+}
+
+fn th_visual_row(width: i64, text: Str, cursor: i64) -> ThVis {
+    let starts: Vec<i64> = Vec::new();
+    let stops: Vec<i64> = Vec::new();
+    th_wrap_rows(width, text, &starts, &stops);
+    let index: i64 = th_wrap_cursor(width, text, cursor).row;
+    if index >= 0 && index < len(starts) as i64 {
+        return ThVis { row: starts[index as usize], col: stops[index as usize] };
+    };
+    let n: i64 = text.len as i64;
+    return ThVis { row: n, col: n };
+}
+
+fn th_offset_at_visual_col(text: Str, row_start: i64, row_end: i64, col: i64) -> i64 {
+    let i: i64 = row_start;
+    let acc: i64 = 0;
+    while i < row_end && acc < col {
+        let w: i64 = th_cp_width(th_cp_at(text, i));
+        if acc + w > col { return i; };
+        acc = acc + w;
+        i = th_next_cp(text, i);
+    }
+    return i;
+}
+
+struct ThVisMove {
+    cursor: i64,
+    goal: i64,
+}
+
+// Select_up/down + history up/down visual core: dir -1/+1,
+// goal -1 = none. First row up -> 0, last row down -> end
+// (goal cleared by move_to in the original: goal stays -1).
+fn th_visual_move(width: i64, text: Str, cursor: i64, dir: i64, goal: i64) -> ThVisMove {
+    let starts: Vec<i64> = Vec::new();
+    let stops: Vec<i64> = Vec::new();
+    th_wrap_rows(width, text, &starts, &stops);
+    let count: i64 = len(starts) as i64;
+    let index: i64 = th_wrap_cursor(width, text, cursor).row;
+    let target: i64 = index + dir;
+    if target < 0 { return ThVisMove { cursor: 0, goal: 0 - 1 }; };
+    if target >= count {
+        return ThVisMove { cursor: text.len as i64, goal: 0 - 1 };
+    };
+    let col: i64 = goal;
+    if col < 0 {
+        col = th_width_range(text, starts[index as usize], cursor);
+    };
+    let moved: i64 = th_offset_at_visual_col(
+        text, starts[target as usize], stops[target as usize], col);
+    return ThVisMove { cursor: moved, goal: col };
+}
+
+// ---- screens pure core (lib/tui_screens.ml) ----
+fn th_scr_basename(path: Str) -> Str {
+    let p: Str = path;
+    if p.len > 1 && str_byte(p, p.len - 1) == 47 {
+        p = str_sub(p, 0, p.len - 1);
+    };
+    let i: i64 = p.len as i64 - 1;
+    while i >= 0 {
+        if str_byte(p, i as u64) == 47 {
+            return str_sub(p, (i + 1) as u64, p.len - (i + 1) as u64);
+        };
+        i = i - 1;
+    }
+    return p;
+}
+
+fn th_scr_truncate_locale(max_length: i64, text: Str) -> Str {
+    if th_text_width(text) <= max_length { return text; };
+    if max_length <= 0 { return th_s(""); };
+    return th_cat(th_truncate(max_length - 1, text), th_s("…"));
+}
+
+// wrap_words: paragraphs on \n, words on single spaces
+// (empties dropped), overlong word truncated to width.
+fn th_scr_wrap_words(width: i64, text: Str, out: &Vec<Str>) {
+    if width <= 0 {
+        th_push_str(out, text);
+        return;
+    };
+    let paras: Vec<Str> = th_sb_split_char(text, 10);
+    let pi: u64 = 0;
+    while pi < len(paras) {
+        let raw: Vec<Str> = th_sb_split_char(paras[pi as usize], 32);
+        let words: Vec<Str> = Vec::new();
+        let wi: u64 = 0;
+        while wi < len(raw) {
+            if raw[wi as usize].len > 0 { th_push_str(&words, raw[wi as usize]); };
+            wi = wi + 1;
+        }
+        if len(words) == 0 {
+            th_push_str(out, th_s(""));
+        } else {
+            let cur: Str = th_s("");
+            let k: u64 = 0;
+            while k < len(words) {
+                let word: Str = words[k as usize];
+                if th_text_width(word) > width {
+                    word = th_truncate(width, word);
+                };
+                if cur.len == 0 {
+                    cur = word;
+                } else if th_text_width(cur) + 1 + th_text_width(word) <= width {
+                    cur = th_cat(th_cat(cur, th_s(" ")), word);
+                } else {
+                    th_push_str(out, cur);
+                    cur = word;
+                };
+                k = k + 1;
+            }
+            th_push_str(out, cur);
+        };
+        pi = pi + 1;
+    }
+}
+
+fn th_scr_scroll_clamp(offset: i64, total: i64, max_height: i64) -> i64 {
+    let max_offset: i64 = total - max_height;
+    if max_offset < 0 { max_offset = 0; };
+    let o: i64 = offset;
+    if o > max_offset { o = max_offset; };
+    if o < 0 { o = 0; };
+    return o;
+}
+
+// scroll_step: key codes 0 up 1 down 2 k 3 j 4 pageup
+// 5 pagedown 6 home 7 end, -1 = none (no key matched).
+fn th_scr_scroll_step(page: i64, vim_keys: bool, offset: i64,
+                      total: i64, max_height: i64, key: i64) -> i64 {
+    let next: i64 = offset;
+    let matched: bool = true;
+    if key == 0 { next = offset - 1; }
+    else if key == 1 { next = offset + 1; }
+    else if key == 2 && vim_keys { next = offset - 1; }
+    else if key == 3 && vim_keys { next = offset + 1; }
+    else if key == 4 { next = offset - page; }
+    else if key == 5 { next = offset + page; }
+    else if key == 6 { next = 0; }
+    else if key == 7 { next = total; }
+    else { matched = false; };
+    if matched == false { return 0 - 1; };
+    return th_scr_scroll_clamp(next, total, max_height);
+}
+
+fn th_scr_open_refresh_failed(sessions_failed: bool, projects_failed: bool) -> Str {
+    let what: Str = th_s("projects");
+    if sessions_failed && projects_failed { what = th_s("sessions and projects"); }
+    else if sessions_failed { what = th_s("sessions"); };
+    return th_cat(th_cat(th_s("Could not refresh "), what), th_s("."));
+}
+
+fn th_scr_open_no_matches(shortcut: Str) -> Str {
+    if shortcut.len == 0 { return th_s("No matches"); };
+    return th_cat(th_s("No matches · search all sessions with "), shortcut);
+}
+
+// open_time_ago on whole minutes (ms inputs pre-divided by
+// caller to keep f64 out: diff_ms / 60000 truncates in i64
+// exactly like int_of_float for non-negative spans; negative
+// spans also truncate toward zero in both).
+fn th_scr_open_time_ago(diff_ms: i64) -> Str {
+    let minutes: i64 = diff_ms / 60000;
+    if minutes < 1 { return th_s("now"); };
+    if minutes < 60 { return th_cat(th_s(format("{}", minutes)), th_s("m")); };
+    let hours: i64 = minutes / 60;
+    if hours < 24 { return th_cat(th_s(format("{}", hours)), th_s("h")); };
+    let days: i64 = hours / 24;
+    if days < 30 { return th_cat(th_s(format("{}", days)), th_s("d")); };
+    let months: i64 = days / 30;
+    if months < 12 { return th_cat(th_s(format("{}", months)), th_s("mo")); };
+    return th_cat(th_s(format("{}", days / 365)), th_s("y"));
+}
+
+fn th_scr_open_encode_session(id: Str) -> Str {
+    return th_cat(th_s("session:"), id);
+}
+
+fn th_scr_open_encode_project(directory: Str, project_id: Str) -> Str {
+    return th_cat(th_cat(th_cat(th_s("project:"), project_id), th_s("\n")), directory);
+}
+
+// decode: kind 0 none 1 session 2 project; a/b payloads.
+struct ThScrTarget {
+    kind: i64,
+    a: Str,
+    b: Str,
+}
+
+fn th_scr_open_decode(value: Str) -> ThScrTarget {
+    if th_has_prefix(value, th_s("session:")) {
+        return ThScrTarget { kind: 1,
+            a: str_sub(value, 8, value.len - 8), b: th_s("") };
+    };
+    if th_has_prefix(value, th_s("project:")) {
+        let rest: Str = str_sub(value, 8, value.len - 8);
+        let i: u64 = 0;
+        while i < rest.len {
+            if str_byte(rest, i) == 10 {
+                return ThScrTarget { kind: 2,
+                    a: str_sub(rest, i + 1, rest.len - i - 1),
+                    b: str_sub(rest, 0, i) };
+            };
+            i = i + 1;
+        }
+        return ThScrTarget { kind: 0, a: th_s(""), b: th_s("") };
+    };
+    return ThScrTarget { kind: 0, a: th_s(""), b: th_s("") };
+}
+
+// open_visible_sessions over parallel arrays: dedupe by id,
+// drop child/archived unless matched, attention first then
+// updated desc (stable), empty filter excludes in-tab
+// non-attention capped max(8, attention count).
+// flags bits: 1 attention 2 in_tab 4 archived 8 has_parent.
+fn th_scr_open_visible(filter: Str, matched_id: Str, ids: Vec<Str>,
+                       updated: Vec<i64>, flags: Vec<i64>,
+                       out: &Vec<i64>) {
+    let order: Vec<i64> = Vec::new();
+    let i: u64 = 0;
+    while i < len(ids) {
+        let dup: bool = false;
+        let j: u64 = 0;
+        while j < len(order) {
+            if th_eq(ids[order[j as usize] as usize], ids[i as usize]) {
+                dup = true;
+            };
+            j = j + 1;
+        }
+        let matched: bool = matched_id.len > 0 && th_eq(ids[i as usize], matched_id);
+        let f: i64 = flags[i as usize];
+        if dup == false && (f & 8 == 0 || matched) && (f & 4 == 0 || matched) {
+            th_push_i64(&order, i as i64);
+        };
+        i = i + 1;
+    }
+    // stable insertion sort: attention desc, updated desc
+    let a: u64 = 1;
+    while a < len(order) {
+        let cur: i64 = order[a as usize];
+        let b: i64 = a as i64 - 1;
+        while b >= 0 {
+            let prev: i64 = order[b as usize];
+            let pa: bool = flags[prev as usize] & 1 != 0;
+            let ca: bool = flags[cur as usize] & 1 != 0;
+            let before: bool = false;
+            if ca && pa == false { before = true; }
+            else if ca == pa && updated[cur as usize] > updated[prev as usize] {
+                before = true;
+            };
+            if before == false { break; };
+            order[(b + 1) as usize] = prev;
+            b = b - 1;
+        }
+        order[(b + 1) as usize] = cur;
+        a = a + 1;
+    }
+    if th_trim(filter).len > 0 {
+        let k: u64 = 0;
+        while k < len(order) { th_push_i64(out, order[k as usize]); k = k + 1; }
+        return;
+    };
+    let attention_count: i64 = 0;
+    let k: u64 = 0;
+    while k < len(order) {
+        let f: i64 = flags[order[k as usize] as usize];
+        if f & 2 == 0 || f & 1 != 0 {
+            if f & 1 != 0 { attention_count = attention_count + 1; };
+        };
+        k = k + 1;
+    }
+    let limit: i64 = 8;
+    if attention_count > limit { limit = attention_count; };
+    let kept: i64 = 0;
+    k = 0;
+    while k < len(order) && kept < limit {
+        let f: i64 = flags[order[k as usize] as usize];
+        if f & 2 == 0 || f & 1 != 0 {
+            th_push_i64(out, order[k as usize]);
+            kept = kept + 1;
+        };
+        k = k + 1;
+    }
+}
+
+fn th_scr_open_session_label(directory: Str, project_name: Str,
+                             canonical: Str) -> Str {
+    let base: Str = th_scr_basename(directory);
+    if project_name.len == 0 { return base; };
+    if th_eq(directory, canonical) == false
+        && th_eq(th_lower_ascii(project_name), th_lower_ascii(base)) == false {
+        return th_cat(th_cat(project_name, th_s(" · ")), base);
+    };
+    return project_name;
+}
+
+fn th_scr_highlights_title(version: Str) -> Str {
+    return th_cat(th_s("What's new in "), version);
+}
+
+fn th_scr_highlights_max_height(terminal_height: i64) -> i64 {
+    let h: i64 = terminal_height * 60 / 100 - 2;
+    if h < 6 { h = 6; };
+    return h;
+}
+
+fn th_scr_strip_backticks(body: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < body.len {
+        if str_byte(body, i) != 96 { th_push_u8(&out, str_byte(body, i) as u8); };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+// highlights_lines: title, wrapped body, blank separator;
+// trailing blank dropped.
+fn th_scr_highlights_lines(width: i64, titles: Vec<Str>,
+                           bodies: Vec<Str>, out: &Vec<Str>) -> i64 {
+    let i: u64 = 0;
+    while i < len(titles) {
+        th_push_str(out, titles[i as usize]);
+        th_scr_wrap_words(width, th_scr_strip_backticks(bodies[i as usize]), out);
+        th_push_str(out, th_s(""));
+        i = i + 1;
+    }
+    let count: i64 = len(out) as i64;
+    if count > 0 && out[(count - 1) as usize].len == 0 {
+        count = count - 1;
+    };
+    return count;
+}
+
+fn th_scr_pair_link(code: Str, url: Str) -> Str {
+    let base: Str = url;
+    if base.len > 0 && str_byte(base, base.len - 1) == 47 {
+        base = str_sub(base, 0, base.len - 1);
+    };
+    return th_cat(th_cat(th_cat(base, th_s("/auth/connect/")), code), th_s(""));
+}
+
+fn th_scr_url_hostname(url: Str) -> Str {
+    let n: i64 = url.len as i64;
+    let has_slash: bool = false;
+    let i: i64 = 0;
+    while i < n {
+        if str_byte(url, i as u64) == 47 { has_slash = true; };
+        i = i + 1;
+    }
+    if has_slash == false { return url; };
+    let start: i64 = 0;
+    i = 0;
+    while i + 2 < n {
+        if str_byte(url, i as u64) == 58
+            && str_byte(url, (i + 1) as u64) == 47
+            && str_byte(url, (i + 2) as u64) == 47 {
+            start = i + 3;
+            i = n;
+        } else {
+            i = i + 1;
+        };
+    }
+    let stop: i64 = start;
+    while stop < n && str_byte(url, stop as u64) != 47 { stop = stop + 1; }
+    let hostport: Str = str_sub(url, start as u64, (stop - start) as u64);
+    if hostport.len > 0 && str_byte(hostport, 0) == 91 {
+        let j: u64 = 0;
+        while j < hostport.len {
+            if str_byte(hostport, j) == 93 {
+                return str_sub(hostport, 0, j + 1);
+            };
+            j = j + 1;
+        }
+        return hostport;
+    };
+    let j: u64 = 0;
+    while j < hostport.len {
+        if str_byte(hostport, j) == 58 { return str_sub(hostport, 0, j); };
+        j = j + 1;
+    }
+    return hostport;
+}
+
+fn th_scr_pair_loopback(urls: Vec<Str>) -> bool {
+    let i: u64 = 0;
+    while i < len(urls) {
+        let host: Str = th_scr_url_hostname(urls[i as usize]);
+        if th_eq(host, th_s("localhost")) || th_eq(host, th_s("127.0.0.1"))
+            || th_eq(host, th_s("[::1]")) {
+            return true;
+        };
+        i = i + 1;
+    }
+    return false;
+}
+
+// pair minutes: Float.round(expires_in / 60), half away.
+fn th_scr_pair_minutes(expires_in: i64) -> i64 {
+    if expires_in >= 0 { return (expires_in + 30) / 60; };
+    return 0 - ((0 - expires_in + 30) / 60);
+}
+
+fn th_scr_pair_localhost(code: Str, first_url: Str) -> Str {
+    if first_url.len == 0 { return th_s(""); };
+    let host: Str = th_scr_url_hostname(first_url);
+    let n: i64 = first_url.len as i64;
+    let hn: i64 = host.len as i64;
+    let i: i64 = 0;
+    let found: i64 = 0 - 1;
+    while i + hn <= n && found < 0 {
+        if th_eq(str_sub(first_url, i as u64, hn as u64), host) {
+            found = i;
+        } else {
+            i = i + 1;
+        };
+    }
+    if found < 0 { return th_s(""); };
+    let replaced: Str = th_cat(
+        th_cat(str_sub(first_url, 0, found as u64), th_s("localhost")),
+        str_sub(first_url, (found + hn) as u64, (n - found - hn) as u64));
+    return th_scr_pair_link(code, replaced);
+}
+
+// update states: 0 checking 1 available 2 available_version
+// 3 installing 4 installed 5 installed_version 6 current
+// 7 unavailable 8 failed 9 check_failed
+fn th_scr_update_title(state: i64) -> Str {
+    if state == 3 { return th_s("Updating OpenCode"); };
+    if state == 1 || state == 2 || state == 8 {
+        return th_s("Update available");
+    };
+    return th_s("Update");
+}
+
+fn th_scr_update_line(state: i64, arg: Str) -> Str {
+    if state == 0 { return th_s("Checking for updates…"); };
+    if state == 1 || state == 2 {
+        return th_s("An update is available. After installing, you'll be prompted to restart OpenCode.");
+    };
+    if state == 3 {
+        return th_cat(th_cat(th_s("Installing OpenCode "), arg), th_s("…"));
+    };
+    if state == 4 || state == 5 {
+        return th_s("Update successful! Restart closes OpenCode, then run opencode to use the new version.");
+    };
+    if state == 6 { return th_s("OpenCode is already up to date."); };
+    return arg;
+}
+
+fn th_scr_update_buttons(state: i64, out: &Vec<Str>) {
+    if state == 3 { return; };
+    th_push_str(out, th_s("Skip"));
+    if state == 1 || state == 2 { th_push_str(out, th_s("Update")); };
+    if state == 4 || state == 5 { th_push_str(out, th_s("Restart")); };
+}
+
+// confirm: 0 skip 1 install 2 restart 3 none
+fn th_scr_update_confirm(state: i64, active: i64) -> i64 {
+    let buttons: Vec<Str> = Vec::new();
+    th_scr_update_buttons(state, &buttons);
+    if active < 0 || active >= len(buttons) as i64 { return 3; };
+    let label: Str = buttons[active as usize];
+    if th_eq(label, th_s("Skip")) { return 0; };
+    if (state == 1 || state == 2) && th_eq(label, th_s("Update")) {
+        return 1;
+    };
+    if (state == 4 || state == 5) && th_eq(label, th_s("Restart")) {
+        return 2;
+    };
+    return 3;
+}
+
+fn th_scr_update_move(state: i64, active: i64, step: i64) -> i64 {
+    let buttons: Vec<Str> = Vec::new();
+    th_scr_update_buttons(state, &buttons);
+    let count: i64 = len(buttons) as i64;
+    if count == 0 { return active; };
+    let v: i64 = (active + step) % count;
+    if v < 0 { v = v + count; };
+    return v;
+}
+
+// notification kind: 0 none 1 available 2 installed
+fn th_scr_update_notification(state: i64) -> i64 {
+    if state == 2 { return 1; };
+    if state == 5 { return 2; };
+    return 0;
+}
+
+// stash relative: datetime fallback text injected by caller
+fn th_scr_stash_relative(diff_ms: i64, datetime: Str) -> Str {
+    let seconds: i64 = diff_ms / 1000;
+    let minutes: i64 = seconds / 60;
+    let hours: i64 = minutes / 60;
+    let days: i64 = hours / 24;
+    if seconds < 60 { return th_s("just now"); };
+    if minutes < 60 {
+        return th_cat(th_s(format("{}", minutes)), th_s("m ago"));
+    };
+    if hours < 24 { return th_cat(th_s(format("{}", hours)), th_s("h ago")); };
+    if days < 7 { return th_cat(th_s(format("{}", days)), th_s("d ago")); };
+    return datetime;
+}
+
+fn th_scr_stash_preview(max_length: i64, text: Str) -> Str {
+    let first: Str = text;
+    let i: u64 = 0;
+    while i < text.len {
+        if str_byte(text, i) == 10 {
+            first = str_sub(text, 0, i);
+            i = text.len;
+        } else {
+            i = i + 1;
+        };
+    }
+    return th_scr_truncate_locale(max_length, th_trim(first));
+}
+
+fn th_scr_stash_line_count(text: Str) -> i64 {
+    return len(th_sb_split_char(text, 10)) as i64;
+}
+
+// delete step: true = delete now, false = arm
+fn th_scr_stash_delete_now(to_delete: Str, entry_id: Str) -> bool {
+    return to_delete.len > 0 && th_eq(to_delete, entry_id);
+}
+
+fn th_scr_image_title(index: i64, count: i64) -> Str {
+    return th_cat(th_cat(th_cat(th_s("Image "),
+        th_s(format("{}", index + 1))), th_s(" of ")),
+        th_s(format("{}", count)));
+}
+
+fn th_scr_image_height(terminal_height: i64) -> i64 {
+    let h: i64 = terminal_height - 8;
+    if h < 3 { h = 3; };
+    return h;
+}
+
+fn th_scr_image_clamp(count: i64, initial: i64) -> i64 {
+    let v: i64 = initial;
+    if v > count - 1 { v = count - 1; };
+    if v < 0 { v = 0; };
+    return v;
+}
+
+fn th_scr_image_move(count: i64, index: i64, direction: i64) -> i64 {
+    if count < 2 { return index; };
+    let v: i64 = (index + direction) % count;
+    if v < 0 { v = v + count; };
+    return v;
+}
+
+fn th_scr_image_footer(failed: bool, index: i64, mention: Str) -> Str {
+    if failed { return th_s("No preview"); };
+    if mention.len > 0 { return mention; };
+    return th_cat(th_s("Image "), th_s(format("{}", index + 1)));
+}

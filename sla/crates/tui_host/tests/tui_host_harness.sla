@@ -833,6 +833,7 @@ fn main() {
     h_dialog();
     h_theme();
     h_sidebar();
+    h_visual_screens();
 }
 
 fn h_dialog() {
@@ -1290,4 +1291,237 @@ fn h_sidebar() {
     let rows15: Vec<Str> = Vec::new();
     th_sb_context(true, 42, &sb, &rows15);
     h_line("sb.context_header_color", h_esc(h_sb_trim(rows15[0 as usize])));
+}
+
+fn h_join(rows: Vec<Str>, count: i64) -> Str {
+    let out: Str = th_s("");
+    let i: i64 = 0;
+    while i < count {
+        if i > 0 { out = th_cat(out, th_s("|")); };
+        out = th_cat(out, rows[i as usize]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_rows_probe(width: i64, text: Str) -> Str {
+    let starts: Vec<i64> = Vec::new();
+    let stops: Vec<i64> = Vec::new();
+    th_wrap_rows(width, text, &starts, &stops);
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < len(starts) {
+        if i > 0 { out = th_cat(out, th_s("|")); };
+        out = th_cat(out, th_s(format("{}", starts[i as usize])));
+        out = th_cat(out, th_s("-"));
+        out = th_cat(out, th_s(format("{}", stops[i as usize])));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_vis_probe(v: ThVis) -> Str {
+    return th_cat(th_cat(th_s(format("{}", v.row)), th_s(",")),
+                  th_s(format("{}", v.col)));
+}
+
+fn h_move_probe(m: ThVisMove) -> Str {
+    return th_cat(th_cat(th_s(format("{}", m.cursor)), th_s(",")),
+                  th_s(format("{}", m.goal)));
+}
+
+fn h_idx_probe(v: Vec<i64>) -> Str {
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < len(v) {
+        if i > 0 { out = th_cat(out, th_s(",")); };
+        out = th_cat(out, th_s(format("{}", v[i as usize])));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn h_visual_screens() {
+    // visual rows/cursor/move (tui_util wrap + tui_input)
+    let fox: Str = th_s("the quick brown fox");
+    h_line("vis.rows_words", h_rows_probe(10, fox));
+    h_line("vis.rows_hard", h_rows_probe(5, th_s("abcdefghijkl")));
+    h_line("vis.rows_lines", h_rows_probe(3, th_s("ab\ncdefgh")));
+    h_line("vis.rows_empty", h_rows_probe(5, th_s("")));
+    h_line("vis.rows_spaces", h_rows_probe(2, th_s("a  b")));
+    h_line("vis.rows_cjk", h_rows_probe(4, th_s("你好世界")));
+    h_line("vis.rows_combining", h_rows_probe(1, th_s("éx")));
+    h_line("vis.cursor_boundary", h_vis_probe(th_wrap_cursor(10, fox, 10)));
+    h_line("vis.cursor_inside", h_vis_probe(th_wrap_cursor(10, fox, 9)));
+    h_line("vis.cursor_full_end", h_vis_probe(th_wrap_cursor(5, th_s("abcde"), 5)));
+    h_line("vis.cursor_newline", h_vis_probe(th_wrap_cursor(5, th_s("ab\ncd"), 3)));
+    h_line("vis.row_home_end", h_vis_probe(th_visual_row(10, fox, 15)));
+    h_line("vis.move_up_col", h_move_probe(th_visual_move(10, fox, 15, 0 - 1, 0 - 1)));
+    h_line("vis.move_down_goal", h_move_probe(th_visual_move(10, fox, 5, 1, 7)));
+    h_line("vis.move_up_first", h_move_probe(th_visual_move(10, fox, 2, 0 - 1, 0 - 1)));
+    h_line("vis.move_down_last", h_move_probe(th_visual_move(10, fox, 15, 1, 0 - 1)));
+    let multi: Str = th_s("abcdefghij\nxy\n0123456789");
+    let mv: ThVisMove = th_visual_move(10, multi, 8, 1, 0 - 1);
+    h_line("vis.move_short_row", h_move_probe(mv));
+    h_line("vis.move_goal_kept", h_move_probe(th_visual_move(10, multi, mv.cursor, 1, mv.goal)));
+    // screens pure core (tui_screens)
+    h_line("scr.basename", th_scr_basename(th_s("/a/b/")));
+    h_line("scr.basename_root", th_scr_basename(th_s("/")));
+    h_line("scr.basename_plain", th_scr_basename(th_s("file")));
+    h_line("scr.truncate_locale", th_scr_truncate_locale(5, th_s("hello world")));
+    h_line("scr.truncate_locale_zero", th_scr_truncate_locale(0, th_s("hello")));
+    h_line("scr.truncate_locale_keep", th_scr_truncate_locale(20, th_s("hello")));
+    let wrap1: Vec<Str> = Vec::new();
+    th_scr_wrap_words(10, th_s("the quick brown fox jumps"), &wrap1);
+    h_line("scr.wrap_words", h_join(wrap1, len(wrap1) as i64));
+    let wrap2: Vec<Str> = Vec::new();
+    th_scr_wrap_words(5, th_s("abcdefghij kl"), &wrap2);
+    h_line("scr.wrap_words_long", h_join(wrap2, len(wrap2) as i64));
+    let wrap3: Vec<Str> = Vec::new();
+    th_scr_wrap_words(0, th_s("a b"), &wrap3);
+    h_line("scr.wrap_words_zero", h_join(wrap3, len(wrap3) as i64));
+    let wrap4: Vec<Str> = Vec::new();
+    th_scr_wrap_words(10, th_s("a   b\n\nc"), &wrap4);
+    h_line("scr.wrap_words_spaces", h_join(wrap4, len(wrap4) as i64));
+    h_i("scr.scroll_clamp", th_scr_scroll_clamp(99, 30, 10));
+    h_i("scr.scroll_step_page", th_scr_scroll_step(10, true, 5, 30, 10, 5));
+    h_i("scr.scroll_step_end", th_scr_scroll_step(10, true, 5, 30, 10, 7));
+    h_i("scr.scroll_step_novim", th_scr_scroll_step(10, false, 5, 30, 10, 2));
+    h_i("scr.scroll_step_vim", th_scr_scroll_step(10, true, 5, 30, 10, 2));
+    h_i("scr.scroll_step_pageup", th_scr_scroll_step(10, true, 5, 30, 10, 4));
+    h_i("scr.scroll_step_none", th_scr_scroll_step(10, true, 5, 30, 10, 9));
+    h_line("scr.open_refresh_both", th_scr_open_refresh_failed(true, true));
+    h_line("scr.open_refresh_sessions", th_scr_open_refresh_failed(true, false));
+    h_line("scr.open_refresh_projects", th_scr_open_refresh_failed(false, true));
+    h_line("scr.open_no_matches", th_scr_open_no_matches(th_s("")));
+    h_line("scr.open_no_matches_key", th_scr_open_no_matches(th_s("ctrl+x l")));
+    h_line("scr.ago_now", th_scr_open_time_ago(30000));
+    h_line("scr.ago_min", th_scr_open_time_ago(300000));
+    h_line("scr.ago_hour", th_scr_open_time_ago(5400000));
+    h_line("scr.ago_day", th_scr_open_time_ago(172800000));
+    h_line("scr.ago_month", th_scr_open_time_ago(3888000000));
+    h_line("scr.ago_year", th_scr_open_time_ago(34560000000));
+    h_line("scr.ago_negative", th_scr_open_time_ago(0 - 5000));
+    h_line("scr.encode_session", th_scr_open_encode_session(th_s("ses_1")));
+    let dec1: ThScrTarget = th_scr_open_decode(th_s("session:ses_1"));
+    h_line("scr.decode_session", th_cat(th_s(format("{}", dec1.kind)),
+        th_cat(th_s(","), dec1.a)));
+    let encp: Str = th_scr_open_encode_project(th_s("/home/u/p"), th_s("prj_1"));
+    let dec2: ThScrTarget = th_scr_open_decode(encp);
+    h_line("scr.decode_project", th_cat(th_s(format("{}", dec2.kind)),
+        th_cat(th_cat(th_s(","), dec2.b), th_cat(th_s(","), dec2.a))));
+    h_i("scr.decode_project_nonl", th_scr_open_decode(th_s("project:prj_1")).kind);
+    h_i("scr.decode_other", th_scr_open_decode(th_s("worktree:x")).kind);
+    let ids: Vec<Str> = Vec::new();
+    th_push_str(&ids, th_s("a")); th_push_str(&ids, th_s("b"));
+    th_push_str(&ids, th_s("a")); th_push_str(&ids, th_s("c"));
+    th_push_str(&ids, th_s("d")); th_push_str(&ids, th_s("e"));
+    th_push_str(&ids, th_s("f"));
+    let upd: Vec<i64> = Vec::new();
+    th_push_i64(&upd, 100); th_push_i64(&upd, 300); th_push_i64(&upd, 999);
+    th_push_i64(&upd, 200); th_push_i64(&upd, 400); th_push_i64(&upd, 500);
+    th_push_i64(&upd, 150);
+    let flg: Vec<i64> = Vec::new();
+    th_push_i64(&flg, 1); th_push_i64(&flg, 2); th_push_i64(&flg, 0);
+    th_push_i64(&flg, 0); th_push_i64(&flg, 4); th_push_i64(&flg, 8);
+    th_push_i64(&flg, 0);
+    let vis1: Vec<i64> = Vec::new();
+    th_scr_open_visible(th_s(""), th_s(""), ids, upd, flg, &vis1);
+    h_line("scr.visible_recent", h_idx_probe(vis1));
+    let vis2: Vec<i64> = Vec::new();
+    th_scr_open_visible(th_s("x"), th_s(""), ids, upd, flg, &vis2);
+    h_line("scr.visible_filter", h_idx_probe(vis2));
+    let vis3: Vec<i64> = Vec::new();
+    th_scr_open_visible(th_s("x"), th_s("d"), ids, upd, flg, &vis3);
+    h_line("scr.visible_matched", h_idx_probe(vis3));
+    let ids2: Vec<Str> = Vec::new();
+    let upd2: Vec<i64> = Vec::new();
+    let flg2: Vec<i64> = Vec::new();
+    let si: i64 = 0;
+    while si < 10 {
+        th_push_str(&ids2, th_cat(th_s("s"), th_s(format("{}", si))));
+        th_push_i64(&upd2, 100 - si);
+        th_push_i64(&flg2, 0);
+        si = si + 1;
+    }
+    let vis4: Vec<i64> = Vec::new();
+    th_scr_open_visible(th_s(""), th_s(""), ids2, upd2, flg2, &vis4);
+    h_line("scr.visible_cap", h_idx_probe(vis4));
+    h_line("scr.label_canonical", th_scr_open_session_label(
+        th_s("/home/u/proj"), th_s("Proj"), th_s("/home/u/proj")));
+    h_line("scr.label_other", th_scr_open_session_label(
+        th_s("/home/u/proj"), th_s("Other"), th_s("/elsewhere")));
+    h_line("scr.label_none", th_scr_open_session_label(
+        th_s("/home/u/proj"), th_s(""), th_s("")));
+    h_line("scr.label_case", th_scr_open_session_label(
+        th_s("/home/u/proj"), th_s("PROJ"), th_s("/elsewhere")));
+    h_line("scr.highlights_title", th_scr_highlights_title(th_s("1.2.3")));
+    h_i("scr.highlights_height", th_scr_highlights_max_height(40));
+    h_i("scr.highlights_height_min", th_scr_highlights_max_height(5));
+    let titles: Vec<Str> = Vec::new();
+    th_push_str(&titles, th_s("T1")); th_push_str(&titles, th_s("T2"));
+    let bodies: Vec<Str> = Vec::new();
+    th_push_str(&bodies, th_s("use `code` here now"));
+    th_push_str(&bodies, th_s("short"));
+    let hlines: Vec<Str> = Vec::new();
+    let hcount: i64 = th_scr_highlights_lines(10, titles, bodies, &hlines);
+    h_line("scr.highlights_lines", h_join(hlines, hcount));
+    h_line("scr.pair_link", th_scr_pair_link(th_s("CODE"), th_s("https://h:1/")));
+    h_line("scr.hostname", th_scr_url_hostname(th_s("https://example.com:8080/x")));
+    h_line("scr.hostname_v6", th_scr_url_hostname(th_s("http://[::1]:3000/")));
+    h_line("scr.hostname_noslash", th_scr_url_hostname(th_s("localhost:3000")));
+    let urls: Vec<Str> = Vec::new();
+    th_push_str(&urls, th_s("http://127.0.0.1:3000"));
+    h_b("scr.pair_loopback", th_scr_pair_loopback(urls));
+    let urls2: Vec<Str> = Vec::new();
+    th_push_str(&urls2, th_s("https://example.com"));
+    h_b("scr.pair_remote", th_scr_pair_loopback(urls2));
+    h_i("scr.pair_minutes_half", th_scr_pair_minutes(90));
+    h_i("scr.pair_minutes_down", th_scr_pair_minutes(89));
+    h_line("scr.pair_localhost", th_scr_pair_localhost(th_s("CODE"),
+        th_s("http://127.0.0.1:3000")));
+    h_line("scr.pair_localhost_empty", th_scr_pair_localhost(th_s("CODE"), th_s("")));
+    h_line("scr.update_title_installing", th_scr_update_title(3));
+    h_line("scr.update_title_available", th_scr_update_title(8));
+    h_line("scr.update_title_plain", th_scr_update_title(6));
+    h_line("scr.update_line_checking", th_scr_update_line(0, th_s("")));
+    h_line("scr.update_line_installing", th_scr_update_line(3, th_s("2.0")));
+    h_line("scr.update_line_failed", th_scr_update_line(8, th_s("boom")));
+    let btns: Vec<Str> = Vec::new();
+    th_scr_update_buttons(2, &btns);
+    h_line("scr.update_buttons", h_join(btns, len(btns) as i64));
+    let btns2: Vec<Str> = Vec::new();
+    th_scr_update_buttons(3, &btns2);
+    h_i("scr.update_buttons_none", len(btns2) as i64);
+    h_i("scr.update_confirm_skip", th_scr_update_confirm(2, 0));
+    h_i("scr.update_confirm_install", th_scr_update_confirm(2, 1));
+    h_i("scr.update_confirm_restart", th_scr_update_confirm(5, 1));
+    h_i("scr.update_confirm_none", th_scr_update_confirm(6, 1));
+    h_i("scr.update_move_wrap", th_scr_update_move(2, 1, 1));
+    h_i("scr.update_move_back", th_scr_update_move(2, 0, 0 - 1));
+    h_i("scr.update_move_installing", th_scr_update_move(3, 0, 1));
+    h_i("scr.update_notification", th_scr_update_notification(5));
+    h_line("scr.stash_just_now", th_scr_stash_relative(30000, th_s("Jan 1")));
+    h_line("scr.stash_minutes", th_scr_stash_relative(300000, th_s("Jan 1")));
+    h_line("scr.stash_hours", th_scr_stash_relative(10800000, th_s("Jan 1")));
+    h_line("scr.stash_days", th_scr_stash_relative(172800000, th_s("Jan 1")));
+    h_line("scr.stash_datetime", th_scr_stash_relative(864000000, th_s("Jan 1")));
+    h_line("scr.stash_preview_trim", th_scr_stash_preview(50, th_s("  hi  \nbye")));
+    let long: Str = th_s("");
+    let li: i64 = 0;
+    while li < 60 { long = th_cat(long, th_s("a")); li = li + 1; }
+    h_line("scr.stash_preview_long", th_scr_stash_preview(50, long));
+    h_i("scr.stash_line_count", th_scr_stash_line_count(th_s("a\nb\nc")));
+    h_b("scr.stash_delete_now", th_scr_stash_delete_now(th_s("e1"), th_s("e1")));
+    h_b("scr.stash_arm", th_scr_stash_delete_now(th_s(""), th_s("e1")));
+    h_line("scr.image_title", th_scr_image_title(1, 3));
+    h_i("scr.image_height", th_scr_image_height(40));
+    h_i("scr.image_height_min", th_scr_image_height(5));
+    h_i("scr.image_clamp_hi", th_scr_image_clamp(3, 9));
+    h_i("scr.image_clamp_empty", th_scr_image_clamp(0, 0));
+    h_i("scr.image_move_wrap", th_scr_image_move(3, 2, 1));
+    h_i("scr.image_move_single", th_scr_image_move(1, 0, 1));
+    h_line("scr.image_footer_failed", th_scr_image_footer(true, 0, th_s("@x")));
+    h_line("scr.image_footer_mention", th_scr_image_footer(false, 0, th_s("@x")));
+    h_line("scr.image_footer_plain", th_scr_image_footer(false, 1, th_s("")));
 }
