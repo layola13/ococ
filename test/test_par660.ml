@@ -75,8 +75,8 @@ let () =
     (Tui_message.is_transcript_hover_key "activity:msg1:0");
   check "compaction still hovers"
     (Tui_message.is_transcript_hover_key "compaction:msg1");
-  check "subagent does not hover"
-    (not (Tui_message.is_transcript_hover_key "subagent:ses1"));
+  check "subagent hovers (par672)"
+    (Tui_message.is_transcript_hover_key "subagent:ses1");
   check "bare turn-usage prefix does not hover"
     (not (Tui_message.is_transcript_hover_key "turn-usage:"));
   (* the key names the first step, not the painting chunk *)

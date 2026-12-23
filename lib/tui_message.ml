@@ -8604,6 +8604,22 @@ let tool_part_lines ?(color = true) ?(theme = Tui_theme.default)
              ~complete:
                (match description with Some d -> d <> "" | None -> false)
              ~spinner:running ~suppress_error:running
+             (* InlineTool fg: Subagent always passes onClick, so
+                the row takes text.base under the pointer; the
+                permission warning and a shown failure outrank
+                it, a running child's hidden error does not.  The
+                span naming the child is the hover gate. *)
+             ?row_fg:
+               (if
+                  (not permission)
+                  && not (failed && not running)
+                  &&
+                  match child_id with
+                  | Some child when child <> "" ->
+                      hovered_key = Some ("subagent:" ^ child)
+                  | _ -> false
+                then Some theme.Tui_theme.text_base
+                else None)
              (Printf.sprintf "%s — %s%s%s"
                 (if continuation then "Continue subagent"
                  else titlecase (Option.value agent ~default:"General")
@@ -8826,7 +8842,17 @@ let tool_part_lines ?(color = true) ?(theme = Tui_theme.default)
              ~spinner:(status = "streaming" || status = "running")
              ?row_fg:
                (if has_error then
+                  (* InlineTool fg: Execute's explicit color prop
+                     (error.base on a runtime error) wins over
+                     permission and hover alike *)
                   Some theme.Tui_theme.text_feedback_error.base
+                else if
+                  (not permission)
+                  && hovered_key = Some ("execute-dialog:" ^ part_id)
+                then
+                  (* Execute always passes onClick (openDetails):
+                     text.base under the pointer *)
+                  Some theme.Tui_theme.text_base
                 else None)
              "execute"
            |> fun rows ->
@@ -8997,11 +9023,26 @@ let tool_part_lines ?(color = true) ?(theme = Tui_theme.default)
                 | "" -> ""
                 | summary -> " " ^ summary)
            in
+           (* GenericTool expandable (input entries or the
+              JS-trimmed, ANSI-stripped output) is when it passes
+              onClick; InlineTool fg then takes text.base under
+              the pointer, below permission and a shown failure
+              (a denied call still hovers, struck through) *)
+           let expandable =
+             input <> []
+             || Tui_util.strip_ansi (js_trim output) <> ""
+           in
            let rows =
              row
                ~icon:(if status = "error" then "✗" else "✓")
                ~pending:name ~complete:(status = "completed")
                ~spinner:(status = "streaming" || status = "running")
+               ?row_fg:
+                 (if
+                    expandable && (not permission) && (not failed)
+                    && hovered_key = Some (tool_details_key part_id)
+                  then Some theme.Tui_theme.text_base
+                  else None)
                summary
            in
            if not (List.mem (tool_details_key part_id) expanded_keys)
@@ -10751,14 +10792,20 @@ let is_group_hover_key key =
    text.base under the pointer, but only with a childID to
    navigate to -- its span exists only then, so the key alone
    is the gate; the key names the notice message, not the
-   child, so the subagent tool row for the same child, which
-   shares the "subagent:<child>" navigation span, does not
-   light the notice, nor the notice it).  The app's mouse-move
-   hit test rides this predicate. *)
+   child, so the subagent tool row for the same child does not
+   light the notice, nor the notice it), the expandable
+   execute call row, and the InlineTool rows that pass onClick
+   (index.tsx InlineTool fg: text.base under the pointer when
+   props.onClick -- GenericTool only when expandable, Subagent
+   and Execute always; their spans exist only then / with a
+   child to navigate to, so the key alone is the gate, and a
+   failed row's error span never hovers because failed
+   outranks hover in fg).  The app's mouse-move hit test rides
+   this predicate. *)
 (* ExecuteCallView disclosure key "execute <part id> <index>"
    (tool_execute_key): the part it names, when the index is a
-   plain number.  The other space keys (error/details/shell/
-   shellmsg toggles, execute-dialog:) never hover. *)
+   plain number.  The other space keys (error/shell/shellmsg
+   toggles) never hover. *)
 let execute_call_hover_part key =
   let prefix = "execute " in
   if
@@ -10779,6 +10826,36 @@ let execute_call_hover_part key =
         if digits (i + 1) then Some (String.sub rest 0 i) else None
     | _ -> None
 
+(* InlineTool onClick rows keyed by the tool part they paint:
+   GenericTool's "details <part id>" disclosure and Execute's
+   "execute-dialog:<part id>" row.  Subagent's row is keyed by
+   the child session instead ("subagent:<child>"). *)
+let inline_tool_hover_part key =
+  let strip prefix =
+    if
+      String.length key > String.length prefix
+      && String.sub key 0 (String.length prefix) = prefix
+    then
+      Some
+        (String.sub key (String.length prefix)
+           (String.length key - String.length prefix))
+    else None
+  in
+  match strip "details " with
+  | Some _ as part -> part
+  | None -> strip "execute-dialog:"
+
+let subagent_hover_child key =
+  let prefix = "subagent:" in
+  if
+    String.length key > String.length prefix
+    && String.sub key 0 (String.length prefix) = prefix
+  then
+    Some
+      (String.sub key (String.length prefix)
+         (String.length key - String.length prefix))
+  else None
+
 let is_transcript_hover_key key =
   is_group_hover_key key
   || (String.length key > 11 && String.sub key 0 11 = "compaction:")
@@ -10788,6 +10865,19 @@ let is_transcript_hover_key key =
      the pointer, but only on an expandable call -- its span
      exists only then, so the key alone is the gate *)
   || execute_call_hover_part key <> None
+  || inline_tool_hover_part key <> None
+  || subagent_hover_child key <> None
+
+(* Rows whose hover box is the whole span, not just its first
+   line: a wrapped InlineTool label, a subagent row, and an
+   execute call with its expanded input details (the
+   onMouseOver sits on the row's box in each case).  Group
+   headers, the compaction divider, turn-usage and the notice
+   hover on their header line only. *)
+let is_transcript_hover_range_key key =
+  execute_call_hover_part key <> None
+  || inline_tool_hover_part key <> None
+  || subagent_hover_child key <> None
 
 (* The message a hover key's row belongs to: the chunk that
    paints it (a nested group's owner reaches it through the
@@ -10820,6 +10910,11 @@ let hover_owner_message key =
              message: the chunk loop carries its hover by
              entry, like turn-usage *)
           | None when execute_call_hover_part key <> None -> None
+          (* InlineTool hover keys name a tool part (details /
+             execute-dialog) or a child session (subagent), not
+             the painting message: by entry, like execute-call *)
+          | None when inline_tool_hover_part key <> None -> None
+          | None when subagent_hover_child key <> None -> None
           | None ->
       let rest =
         match strip_prefix "activity:" with
@@ -13279,10 +13374,18 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
                        | TGroup _ -> false)
                      chunk_nodes.(index))
                ||
-               (* ExecuteCallView hover likewise: its key names
-                  the execute tool part, which may paint in a
-                  grouped neighbour's chunk *)
-               (match execute_call_hover_part key with
+               (* ExecuteCallView / InlineTool hover likewise:
+                  the key names the tool part (execute call,
+                  generic details, execute dialog row), which may
+                  paint in a grouped neighbour's chunk; a
+                  subagent row's key names its child session, so
+                  match the entry whose call resolves to it *)
+               (let part_id =
+                  match execute_call_hover_part key with
+                  | Some _ as part -> part
+                  | None -> inline_tool_hover_part key
+                in
+                match part_id with
                 | Some part_id ->
                     List.exists
                       (fun node ->
@@ -13294,7 +13397,49 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
                             | _ -> false)
                           (node_entries node))
                       chunk_nodes.(index)
-                | None -> false) ->
+                | None -> (
+                    match subagent_hover_child key with
+                    | Some child ->
+                        List.exists
+                          (fun node ->
+                            List.exists
+                              (fun entry ->
+                                match entry.te_part with
+                                | Some
+                                    (Message.Tool { name; state; _ })
+                                  when tool_display name = "subagent" ->
+                                    let metadata =
+                                      tool_metadata state
+                                    in
+                                    let child_id =
+                                      match
+                                        json_string metadata
+                                          "sessionID"
+                                      with
+                                      | Some _ as v -> v
+                                      | None -> (
+                                          match
+                                            json_string metadata
+                                              "sessionId"
+                                          with
+                                          | Some _ as v -> v
+                                          | None ->
+                                              if
+                                                Message
+                                                .tool_state_status
+                                                  state
+                                                = "error"
+                                              then None
+                                              else
+                                                json_string
+                                                  (tool_input state)
+                                                  "sessionID")
+                                    in
+                                    child_id = Some child
+                                | _ -> false)
+                              (node_entries node))
+                          chunk_nodes.(index)
+                    | None -> false)) ->
             base ^ "|hover:" ^ key
         | _ -> base
       in

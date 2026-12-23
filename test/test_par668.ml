@@ -88,12 +88,17 @@ let () =
     (Tui_message.is_transcript_hover_key "execute exec668 0");
   check "execute call not a group header"
     (not (Tui_message.is_group_hover_key "execute exec668 0"));
-  check "execute dialog key does not hover"
-    (not (Tui_message.is_transcript_hover_key "execute-dialog:exec668"));
+  (* par672: the execute row itself is an InlineTool with
+     onClick, so its dialog key hovers (the call rows below
+     still do not light from it, checked further down) *)
+  check "execute dialog key hovers"
+    (Tui_message.is_transcript_hover_key "execute-dialog:exec668");
   check "error toggle does not hover"
     (not (Tui_message.is_transcript_hover_key "error exec668"));
-  check "details toggle does not hover"
-    (not (Tui_message.is_transcript_hover_key "details exec668"));
+  (* par672: GenericTool's details row is an InlineTool with
+     onClick when expandable, so its key hovers *)
+  check "details toggle hovers"
+    (Tui_message.is_transcript_hover_key "details exec668");
   check "shell toggle does not hover"
     (not (Tui_message.is_transcript_hover_key "shell exec668"));
   check "bare execute prefix does not hover"
@@ -163,9 +168,13 @@ let () =
   (* another part's key does not light this row *)
   let other = render ~hovered_key:"execute other668 0" msgs in
   check "other part key resting" (other = resting);
-  (* the execute row's dialog key does not light it *)
+  (* the execute row's dialog key lights that row (par672),
+     not the call summary below it *)
   let dialog = render ~hovered_key:"execute-dialog:exec668" msgs in
-  check "dialog key resting" (dialog = resting)
+  check "dialog key leaves call summary muted"
+    (contains dialog
+       (styled theme.text_muted "› read [path=src/main.ml]")
+    && contains dialog (styled theme.text_base "execute"))
 
 (* --- error outranks hover; expanded/interrupted decrease
    yields to it; a non-expandable call never hovers even if
