@@ -2386,4 +2386,39 @@ let () =
   check "D17-over idle succeeded"
     (idle_outcome session = ("succeeded", None));
 
+  (* ===== D18 remaining unreachable codes (muse 86949) =====
+     Face: the other unreachable codes through the drain
+     (Session_runner.call_provider -> retry_policy_decision
+     unreachable arm). D14-D16 pin ENOTFOUND only; the code
+     list also carries EAI_AGAIN, ENETUNREACH, EHOSTUNREACH
+     and ENETDOWN, unpinned end to end, no product change.
+     Each leg: a general provider failure first, then the
+     code under test, then success. Sleeps jittered
+     [2000;2000] prove the unreachable arm at count zero;
+     the general index would give 4000 for the second gap.
+     (D18-lower) lowercase enotfound is not a listed code:
+     it takes the general arm, sleeps jittered [2000;4000]. *)
+  let d18_leg code =
+    d15_leg
+      [ provider_error_d15; unreachable_error ~retryable:true code ]
+  in
+  let d18_check name code second_base =
+    let session, runner, requests, sleeps = d18_leg code in
+    check (name ^ " outcome")
+      (prompt runner session name = Session_runner.Succeeded);
+    check (name ^ " three calls") (List.length !requests = 3);
+    check (name ^ " second gap base")
+      (match List.rev !sleeps with
+       | [ s1; s2 ] ->
+           in_jitter 2000 s1 && in_jitter second_base s2
+       | _ -> false);
+    check (name ^ " idle succeeded")
+      (idle_outcome session = ("succeeded", None))
+  in
+  d18_check "d18-eai" "EAI_AGAIN" 2000;
+  d18_check "d18-netunreach" "ENETUNREACH" 2000;
+  d18_check "d18-hostunreach" "EHOSTUNREACH" 2000;
+  d18_check "d18-netdown" "ENETDOWN" 2000;
+  d18_check "d18-lower" "enotfound" 4000;
+
   print_endline "test_serve_slice_a ok"
