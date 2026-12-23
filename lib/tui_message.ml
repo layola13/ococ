@@ -12158,7 +12158,7 @@ let rec render_node ?(level = 0) ctx node =
               [] entries
           in
           let count = List.length files in
-          if count = 0 then render_children ()
+          if count = 0 then ([], [], [])
           else
             let label =
               Printf.sprintf "Instructions: %d %s" count
@@ -12172,20 +12172,12 @@ let rec render_node ?(level = 0) ctx node =
                    else None)
                 ~complete:true label
             in
-            if expanded then
-              let child_lines, child_summaries, child_anchors =
-                render_children ()
-              in
-              let lines = append_tail row child_lines in
-              ( lines,
-                own_span (List.length lines) true
-                :: shift_spans (List.length row) child_summaries,
-                group_anchor (List.length lines)
-                @ shift_anchors (List.length row) child_anchors )
-            else
-              ( row,
-                [ own_span (List.length row) false ],
-                group_anchor (List.length row) )
+            (* group-view.tsx InstructionsGroup mounts only the
+               header row: the disclosure toggle flips state but
+               no children ever render, expanded or not *)
+            ( row,
+              [ own_span (List.length row) expanded ],
+              group_anchor (List.length row) )
       | GActivity ->
           let label, active = activity_summary kept_entries completed in
           if label = "" then ([], [], [])

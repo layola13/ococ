@@ -2328,14 +2328,98 @@ let oauth_form integration_id method_id =
           Auth_login.form_field ~title:"Snowflake role (optional)" ~key:"role"
             "string";
         ]
-  | "litellm", "browser" ->
+  | "litellm", ("browser" | "key") ->
+      (* litellm.ts: the key method asks the same baseURLField as
+         browser sign-in; the answer lands in credential metadata,
+         where discovery reads it back *)
       Some
         [
           Auth_login.form_field ~required:true ~title:"LiteLLM proxy URL"
             ~placeholder:"e.g. http://localhost:4000"
             ~pattern:"^https?://\\S+$" ~key:"baseURL" "string";
         ]
+  | "bifrost", "key" ->
+      Some
+        [
+          Auth_login.form_field ~required:true ~title:"Bifrost gateway URL"
+            ~placeholder:"e.g. http://localhost:8080"
+            ~pattern:"^https?://\\S+$" ~key:"baseURL" "string";
+        ]
+  | "portkey", "key" ->
+      (* portkey.ts baseURLField is not required: blank keeps the
+         cloud gateway the placeholder names *)
+      Some
+        [
+          Auth_login.form_field
+            ~title:"Gateway URL, for a self-hosted Portkey gateway"
+            ~placeholder:"https://api.portkey.ai/v1"
+            ~pattern:"^https?://\\S+$" ~key:"baseURL" "string";
+        ]
+  | "kong", "key" ->
+      Some
+        [
+          Auth_login.form_field ~required:true ~title:"Kong route URL"
+            ~description:"The route's URL without /chat/completions"
+            ~placeholder:"e.g. https://kong.example.com/openai"
+            ~format:"uri" ~key:"baseURL" "string";
+        ]
   | _ -> None
+
+(* The gateway plugins (litellm/bifrost/portkey/kong.ts) drop the
+   baseURL form when config or the environment already names the
+   gateway: the field would only collect an ignored value.
+   [config_base_url] is the configured provider's settings.baseURL
+   as JSON (None when absent). LiteLLM reads
+   gatewayURL(config) ?? gatewayURL(first truthy env), so an
+   unusable config value still falls through to the environment;
+   the others read gatewayURL(config ?? env), so a present but
+   unusable config value (even an empty string) blocks the env. *)
+let gateway_base_url_preset ~integration_id ~config_base_url ~getenv =
+  let gateway suffix = function
+    | Some url -> Provider_plugins.gateway_url url suffix <> None
+    | None -> false
+  in
+  let config_string =
+    match config_base_url with
+    | Some (Json.String url) -> Some url
+    | _ -> None
+  in
+  let config_or_env env_name suffix =
+    match config_base_url with
+    | Some _ -> gateway suffix config_string
+    | None -> gateway suffix (getenv env_name)
+  in
+  match integration_id with
+  | "litellm" ->
+      gateway "/v1" config_string
+      || gateway "/v1"
+           (List.find_map
+              (fun name ->
+                match getenv name with
+                | Some value when value <> "" -> Some value
+                | _ -> None)
+              [ "LITELLM_BASE_URL"; "LITELLM_PROXY_URL" ])
+  | "bifrost" -> config_or_env "BIFROST_BASE_URL" "/v1"
+  | "portkey" -> config_or_env "PORTKEY_BASE_URL" "/v1"
+  | "kong" -> config_or_env "KONG_BASE_URL" "/chat/completions"
+  | _ -> false
+
+(* azure.ts configuredResource: the resourceName form drops when
+   settings.resourceName is a non-blank string, either resource
+   env name is set non-empty (the first name wins outright, an
+   empty value masking the second), or settings.baseURL is any
+   string at all. *)
+let azure_resource_preset ~config_resource_name ~config_base_url ~getenv =
+  let resolved =
+    match config_resource_name with
+    | Some (Json.String name) when Fuzzy.trim_js name <> "" -> Some name
+    | _ -> (
+        match getenv "AZURE_RESOURCE_NAME" with
+        | Some _ as value -> value
+        | None -> getenv "AZURE_COGNITIVE_SERVICES_RESOURCE_NAME")
+  in
+  (match resolved with Some name -> name <> "" | None -> false)
+  || match config_base_url with Some (Json.String _) -> true | _ -> false
 
 let builtin_integrations ~connections_of =
   let console =
