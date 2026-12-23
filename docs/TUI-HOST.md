@@ -2103,3 +2103,51 @@ the runner executes the prior segments plus themewire
 (TH_SEGMENT) and concatenates in oracle order. Pty
 --script themewire preset added. Mini Kit untouched;
 AJ2 not executed; nothing added to 25027.
+
+Mousewire wiring landed (TUI69, parent c5714dab TUI68
+themewire, cumulative 480): segment mousewire,
+tui_bin + tui_host orchestration only, no lib module
+re-ported, payload/root untouched. The decoder already
+decoded SGR mouse into mouse:/hover: events but
+th_ke_event dropped both classes whole, the bin made
+zero mouse calls, and th_enter_sequence enabled only
+1000+1006, so hover/drag motion never arrived. The
+enter sequence now also writes 1003h any-event (lib
+tui_notty.ml create/resume); that moves exactly one
+prior oracle line, enter_seq, from
+`\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1006h\x1b[?2004h\x1b[>3u`
+to
+`\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1006h\x1b[?1003h\x1b[?2004h\x1b[>3u`;
+every other prior oracle line is byte-identical. The
+new ThMw layer consumes mouse:/hover: with lib
+step_term_event semantics: position recorded, left
+press anchor, plain-click tolerance |dx|<=2 |dy|<=1,
+release clears the anchor, drag/release with no press
+behind it converts to hover, hover clears stale
+press/drag state, wheel scroll_step at the default
+speed 3 with fractional remainder accumulation (milli
+units). Paint status carries mouse/press/scroll facts
+once seen; an unchanged frame still diffs to noop.
+Drive-phase mouse is poll-consumed (no abort, no
+settle); line mode sends no 1003h, never paints and
+does not consume mouse facts. Not wired, disclosed
+per item: dialog/toast/tab/scrollbar/transcript mouse
+targets (clicks counted, not dispatched), selection +
+OSC52 copy, multi-click word/line selection, scroll
+config (scroll.speed/acceleration not read, default
+speed 3 hard-coded; script speed| injection only
+exercises the remainder). Script injections disclosed
+per item: reply| raw bytes through the real decoder,
+ev| decoder-event bypass for malformed/unknown kinds,
+speed| milli, cfg| + load theme path. Caps/theme/
+paint/settle semantics unchanged: caps scheme recorded
+only, theme cli.json semantics, focus-in/resize invalidate,
+sync/truecolor caps disclosure kept. Validation is
+native only: oracle double-run (byte mirror) +
+dump-sa + build-asm (SA_NO_INLINE=1) + as/ld segmented
+run 0 diff; run-file disabled. The whole-harness
+native run exhausts the static 256 MiB heap arena, so
+the runner executes the prior segments plus mousewire
+(TH_SEGMENT) and concatenates in oracle order. Pty
+--script mousewire preset added. Mini Kit untouched;
+AJ2 not executed; nothing added to 25027.

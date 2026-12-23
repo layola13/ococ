@@ -16,7 +16,7 @@ let line name value = Printf.printf "%s=%s\n" name value
 let i name v = line name (string_of_int v)
 let b name v = line name (if v then "true" else "false")
 
-let enter_seq = "\027[?1049h\027[?25l\027[?1000h\027[?1006h\027[?2004h\027[>3u"
+let enter_seq = "\027[?1049h\027[?25l\027[?1000h\027[?1006h\027[?1003h\027[?2004h\027[>3u"
 let restore_seq =
   "\027[<u"
   ^ "\027[?1003l\027[?1002l\027[?1000l\027[?1005l\027[?1015l\027[?1006l"
@@ -55727,6 +55727,9 @@ module Pw66 = struct
     mutable ac_selected : int;
     mutable phase : int; mutable footer : int;
     mutable asking : bool; mutable loop_phase : int;
+    mutable mw_seen : int; mutable mw_x : int;
+    mutable mw_y : int; mutable mw_press : int;
+    mutable mw_scroll : int;
   }
   let esc = "\027"
   let clamp_cols c = max 4 (min 200 c)
@@ -55764,7 +55767,13 @@ module Pw66 = struct
       let status =
         Printf.sprintf "phase=%d drive=%d hist=%d"
           st.loop_phase st.phase (List.length st.hist)
-        ^ (if st.footer <> 0 then " permission?" else "") in
+        ^ (if st.footer <> 0 then " permission?" else "")
+        ^ (if st.mw_seen <> 0 then
+             Printf.sprintf " mouse=%d,%d%s scroll=%d"
+               st.mw_x st.mw_y
+               (if st.mw_press <> 0 then " press" else "")
+               st.mw_scroll
+           else "") in
       rows.(1) <- row st status
         (if st.footer <> 0 then 11 else 6) 0
     end;
@@ -56068,7 +56077,9 @@ module Pw66 = struct
       cursor_y = -1; edit = ""; edit_cursor = 0; mode = 0;
       hist = []; ac_visible = false; ac_query = "";
       ac_selected = 0; phase = 0; footer = 0;
-      asking = false; loop_phase = 2 } in
+      asking = false; loop_phase = 2;
+      mw_seen = 0; mw_x = -1; mw_y = -1;
+      mw_press = 0; mw_scroll = 0 } in
     paint st;
     let traces = ref [trace st 0 "start"] in
     let ops = Ke60.split_esc spec ';' in
@@ -56592,7 +56603,9 @@ module Cw67 = struct
       cursor_y = -1; edit = ""; edit_cursor = 0; mode = 0;
       hist = []; ac_visible = false; ac_query = "";
       ac_selected = 0; phase = 0; footer = 0;
-      asking = false; loop_phase = 2 } in
+      asking = false; loop_phase = 2;
+      mw_seen = 0; mw_x = -1; mw_y = -1;
+      mw_press = 0; mw_scroll = 0 } in
     let pending = ref "" in
     Pw66.paint st;
     let traces = ref [trace cw st 0 "start"] in
@@ -56909,7 +56922,9 @@ module Tw68 = struct
       cursor_y = -1; edit = ""; edit_cursor = 0; mode = 0;
       hist = []; ac_visible = false; ac_query = "";
       ac_selected = 0; phase = 0; footer = 0;
-      asking = false; loop_phase = 2 } in
+      asking = false; loop_phase = 2;
+      mw_seen = 0; mw_x = -1; mw_y = -1;
+      mw_press = 0; mw_scroll = 0 } in
     let tw = {
       name = "opencode"; mode = 1; source = 0;
       env_applied = 0; custom = 0; scheme = -1;
@@ -57132,3 +57147,543 @@ let () =
   line "themewire.cfg_big_other_keys" (tw68_script "cfg|{\"a\":1,\"b\":[1,2,{\"c\":\"x\"}],\"theme\":{\"mode\":\"light\",\"extra\":true}};load");
   line "themewire.name_opencode_classic" (tw68_script "cfg|{\"theme\":{\"name\":\"opencode-classic\"}};load");
   line "themewire.name_custom_reload_same" (tw68_script "cfg|{\"theme\":{\"name\":\"dracula\",\"mode\":\"dark\"}};load;load");
+
+(* mousewire (TUI69): byte mirror of th_mw_script.
+   ThMw mouse/hover consumption (anchor, plain-click
+   tolerance, no-press drag/release -> hover, hover
+   clears stale, scroll_step default speed 3 with
+   milli remainder), paint status mouse facts via
+   Pw66 mw_* fields, caps/theme via Cw67/Tw68. *)
+module Mw69 = struct
+  type mw = {
+    mutable line : int; mutable seen : int;
+    mutable x : int; mutable y : int;
+    mutable button : int; mutable mods : int;
+    mutable press : int; mutable ax : int;
+    mutable ay : int; mutable dragging : int;
+    mutable clicks : int; mutable plain : int;
+    mutable hovers : int; mutable converted : int;
+    mutable stale_clears : int;
+    mutable scroll_off : int; mutable scroll_rem : int;
+    mutable scroll_h : int; mutable scroll_h_rem : int;
+    mutable speed_milli : int; mutable events : int;
+    mutable drive_consumed : int;
+    mutable pasting : bool;
+  }
+  let starts s p =
+    String.length s >= String.length p
+    && String.sub s 0 (String.length p) = p
+  let rest s n = String.sub s n (String.length s - n)
+  let scroll_step mw sign horiz =
+    let speed =
+      if mw.speed_milli <= 0 then 3000
+      else mw.speed_milli in
+    let rem =
+      if horiz <> 0 then mw.scroll_h_rem
+      else mw.scroll_rem in
+    let total = rem + sign * speed in
+    let delta = total / 1000 in
+    let next_rem = total - delta * 1000 in
+    if horiz <> 0 then begin
+      mw.scroll_h_rem <- next_rem;
+      mw.scroll_h <- mw.scroll_h + delta
+    end else begin
+      mw.scroll_rem <- next_rem;
+      mw.scroll_off <- mw.scroll_off + delta
+    end;
+    delta
+  let fact mw kind button x y mods =
+    mw.events <- mw.events + 1;
+    mw.seen <- 1; mw.x <- x; mw.y <- y;
+    mw.button <- button; mw.mods <- mods;
+    if kind = 6 then begin
+      if mw.press <> 0 || mw.dragging <> 0 then
+        mw.stale_clears <- mw.stale_clears + 1;
+      mw.press <- 0; mw.dragging <- 0;
+      mw.hovers <- mw.hovers + 1;
+      "mouse-hover"
+    end else if kind = 1 then begin
+      mw.plain <- 0; mw.dragging <- 0;
+      if button = 0 then begin
+        mw.press <- 1; mw.ax <- x; mw.ay <- y
+      end;
+      "mouse-press"
+    end else if kind = 3 then
+      if mw.press = 0 then begin
+        mw.converted <- mw.converted + 1;
+        mw.dragging <- 0;
+        "mouse-hover"
+      end else begin
+        mw.dragging <- 1;
+        "mouse-drag"
+      end
+    else if kind = 2 then
+      if mw.press = 0 then begin
+        mw.converted <- mw.converted + 1;
+        mw.dragging <- 0;
+        "mouse-hover"
+      end else begin
+        let plain =
+          if abs (x - mw.ax) <= 2
+              && abs (y - mw.ay) <= 1 then 1 else 0 in
+        mw.plain <- plain;
+        mw.press <- 0; mw.dragging <- 0;
+        if plain <> 0 then begin
+          mw.clicks <- mw.clicks + 1;
+          "mouse-click"
+        end else "mouse-release"
+      end
+    else if kind = 4 then begin
+      ignore (scroll_step mw (-1) 0); "mouse-scroll"
+    end else if kind = 5 then begin
+      ignore (scroll_step mw 1 0); "mouse-scroll"
+    end else if kind = 7 then begin
+      ignore (scroll_step mw (-1) 1); "mouse-scroll"
+    end else if kind = 8 then begin
+      ignore (scroll_step mw 1 1); "mouse-scroll"
+    end else "mouse-unknown"
+  let apply_pw mw st =
+    st.Pw66.mw_seen <- mw.seen;
+    st.Pw66.mw_x <- mw.x;
+    st.Pw66.mw_y <- mw.y;
+    st.Pw66.mw_press <- mw.press;
+    st.Pw66.mw_scroll <- mw.scroll_off
+  let int_of s =
+    match int_of_string_opt s with
+    | Some v -> v
+    | None ->
+        (* th_dl_int: leading digits after optional - *)
+        let n = String.length s in
+        let i = ref 0 and neg = ref false in
+        if n > 0 && s.[0] = '-' then begin
+          neg := true; i := 1
+        end;
+        let v = ref 0 in
+        while !i < n && s.[!i] >= '0' && s.[!i] <= '9' do
+          v := !v * 10 + (Char.code s.[!i] - 48);
+          incr i
+        done;
+        if !neg then - !v else !v
+  let field f i =
+    match List.nth_opt f i with
+    | Some v -> int_of v
+    | None -> 0
+  (* decoder feed mirror with SGR mouse/hover/paste:
+     (event, detail) list, trailing hover coalesced *)
+  let mouse_of button x y release =
+    let mods =
+      (if button land 4 <> 0 then 1 else 0)
+      + (if button land 8 <> 0 then 2 else 0)
+      + (if button land 16 <> 0 then 4 else 0) in
+    let low = button land 3 in
+    if button land 64 <> 0 then
+      let kind =
+        if low = 2 then 7
+        else if low = 3 then 8
+        else 4 + low in
+      (kind, low, x, y, mods)
+    else if button land 32 <> 0 && low = 3 then
+      (6, low, x, y, mods)
+    else if release then (2, low, x, y, mods)
+    else if button land 32 <> 0 then (3, low, x, y, mods)
+    else (1, low, x, y, mods)
+  let feed pending bytes =
+    let text = !pending ^ bytes in
+    pending := "";
+    let n = String.length text in
+    let plain = Buffer.create 16 in
+    let events = ref [] in
+    let flush () =
+      if Buffer.length plain > 0 then begin
+        events := ("plain:" ^ Buffer.contents plain, "")
+          :: !events;
+        Buffer.clear plain
+      end in
+    let enqueue ev =
+      if starts (fst ev) "hover:" then
+        match !events with
+        | (h, _) :: rest when starts h "hover:" ->
+            events := ev :: rest
+        | _ -> events := ev :: !events
+      else events := ev :: !events in
+    let i = ref 0 in
+    while !i < n do
+      if text.[!i] = '\027' && !i + 1 < n
+          && (text.[!i + 1] = 'P'
+              || text.[!i + 1] = '_') then begin
+        let kind = text.[!i + 1] in
+        let stop = ref (-1) in
+        let j = ref (!i + 2) in
+        while !j + 1 < n && !stop < 0 do
+          if text.[!j] = '\027' && text.[!j + 1] = '\\'
+          then stop := !j else incr j
+        done;
+        if !stop < 0 then begin
+          flush ();
+          pending := String.sub text !i (n - !i);
+          i := n
+        end else begin
+          flush ();
+          let body =
+            String.sub text (!i + 2) (!stop - !i - 2) in
+          let note = ref 0 in
+          if kind = 'P' then begin
+            note := 2;
+            if String.length body > 2
+                && (String.sub body 0 3 = "1+r"
+                    || String.sub body 0 3 = "0+r")
+            then note := 1
+          end else if String.length body > 0
+              && body.[0] = 'G' then note := 3;
+          let detail =
+            match !note with
+            | 1 -> "xtcap:" ^ body
+            | 2 -> "xtver:" ^ body
+            | 3 -> "kgfx"
+            | _ -> "dcs0" in
+          enqueue ("dcs:" ^ string_of_int !note, detail);
+          i := !stop + 2
+        end
+      end else if text.[!i] = '\027' && !i + 1 < n
+          && text.[!i + 1] = '[' then begin
+        let j = ref (!i + 2) in
+        while !j < n
+            && not (text.[!j] >= '@' && text.[!j] <= '~')
+        do incr j done;
+        if !j >= n then begin
+          flush ();
+          pending := String.sub text !i (n - !i);
+          i := n
+        end else begin
+          let body =
+            String.sub text (!i + 2) (!j - !i - 2) in
+          let final = text.[!j] in
+          let kind = Cw67.caps_kind body final in
+          if kind <> 0 then begin
+            flush ();
+            enqueue ("caps:" ^ string_of_int kind,
+                     Cw67.caps_detail kind body)
+          end else if String.length body > 0
+              && body.[0] = '<'
+              && (final = 'M' || final = 'm') then begin
+            let f = String.split_on_char ';'
+                (rest body 1) in
+            let button = field f 0 in
+            let x = field f 1 and y = field f 2 in
+            if button < 0 || x <= 0 || y <= 0 then
+              Buffer.add_string plain
+                (String.sub text !i (!j - !i + 1))
+            else begin
+              let (mk, mb, mx, my, mm) =
+                mouse_of button (x - 1) (y - 1)
+                  (final = 'm') in
+              flush ();
+              if mk = 6 then
+                enqueue (Printf.sprintf "hover:%d,%d"
+                           mx my, "")
+              else
+                enqueue (Printf.sprintf
+                           "mouse:%d:%d:%d:%d:%d"
+                           mk mb mx my mm, "")
+            end
+          end else if final = '~' && body = "200" then begin
+            flush (); enqueue ("paste:start", "")
+          end else if final = '~' && body = "201" then begin
+            flush (); enqueue ("paste:end", "")
+          end else
+            Buffer.add_string plain
+              (String.sub text !i (!j - !i + 1));
+          i := !j + 1
+        end
+      end else begin
+        Buffer.add_char plain text.[!i]; incr i
+      end
+    done;
+    flush ();
+    List.rev !events
+  let trace mw tw cw st idx label =
+    Tw68.trace tw cw st idx label
+    ^ Printf.sprintf
+        ":%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"
+        mw.seen mw.x mw.y mw.button mw.mods mw.press
+        mw.ax mw.ay mw.dragging mw.clicks mw.plain
+        mw.hovers mw.converted mw.stale_clears
+        mw.scroll_off mw.scroll_rem mw.scroll_h
+        mw.scroll_h_rem mw.speed_milli mw.events
+        mw.drive_consumed mw.line
+  let script spec =
+    let cw : Cw67.cw = {
+      Cw67.term = "xterm-kitty"; prog = "";
+      colorterm = "truecolor"; tmux = 0; sty = 0;
+      remote = 0; win = 0; line = 0; sync = 0; tc = 0;
+      sync_rep = -1; answered = 0; m1016 = -1;
+      m2027 = -1; m2031 = -1; m1004 = -1; m2004 = -1;
+      tc_rep = 0; kitty = -1; kgfx = 0; scheme = -1;
+      focused = 1; version = ""; query_sent = 0;
+      replies = 0; changes = 0; timeouts = 0;
+      qlen = 0; qhash = 0 } in
+    ignore (Cw67.recompute cw);
+    let st : Pw66.st = {
+      cols = 48; rows_n = 6; sync = cw.Cw67.sync;
+      tc = cw.Cw67.tc;
+      theme = 1; line = 0; prev_rows = []; prev_w = 0;
+      prev_h = 0; prev_cx = -1; prev_cy = -1;
+      prev_style = -1; force_full = true;
+      focus_pending = false; paints = 0; noops = 0;
+      line_noops = 0; invalidations = 0; last_len = 0;
+      last_hash = 0; last_kind = "none"; cursor_x = -1;
+      cursor_y = -1; edit = ""; edit_cursor = 0; mode = 0;
+      hist = []; ac_visible = false; ac_query = "";
+      ac_selected = 0; phase = 0; footer = 0;
+      asking = false; loop_phase = 2;
+      mw_seen = 0; mw_x = -1; mw_y = -1; mw_press = 0;
+      mw_scroll = 0 } in
+    let tw : Tw68.tw = {
+      name = "opencode"; mode = 1; source = 0;
+      env_applied = 0; custom = 0; scheme = -1;
+      dir = ""; loads = 0; changes = 0;
+      pw_name = "opencode" } in
+    let mw = {
+      line = 0; seen = 0; x = -1; y = -1; button = 3;
+      mods = 0; press = 0; ax = -1; ay = -1;
+      dragging = 0; clicks = 0; plain = 0; hovers = 0;
+      converted = 0; stale_clears = 0; scroll_off = 0;
+      scroll_rem = 0; scroll_h = 0; scroll_h_rem = 0;
+      speed_milli = 3000; events = 0;
+      drive_consumed = 0; pasting = false } in
+    let cli_has = ref 0 and cli_text = ref "" in
+    let pending = ref "" in
+    let route event detail =
+      if starts event "mouse:" || starts event "hover:"
+      then begin
+        if mw.line <> 0 then "mouse-line"
+        else begin
+          let label =
+            if starts event "hover:" then begin
+              let f = String.split_on_char ','
+                  (rest event 6) in
+              fact mw 6 3 (field f 0) (field f 1) 0
+            end else begin
+              let f = String.split_on_char ':' event in
+              fact mw (field f 1) (field f 2)
+                (field f 3) (field f 4) (field f 5)
+            end in
+          apply_pw mw st;
+          if Pw66.running st then begin
+            mw.drive_consumed <- mw.drive_consumed + 1;
+            "mouse-drive-consume"
+          end else label
+        end
+      end else if starts event "caps:"
+          || starts event "dcs:" then begin
+        let mask = Cw67.note cw detail in
+        if mask land 1 <> 0 then begin
+          st.Pw66.sync <- cw.Cw67.sync;
+          st.Pw66.tc <- cw.Cw67.tc;
+          Pw66.invalidate st
+        end;
+        if detail = "focus:1"
+            && not (Pw66.running st) then
+          st.Pw66.focus_pending <- true;
+        Cw67.detail_label detail
+      end else if event = "paste:start" then begin
+        mw.pasting <- true; "paste-start"
+      end else if event = "paste:end" then begin
+        mw.pasting <- false; "paste-end"
+      end else if starts event "plain:" then begin
+        let bytes = rest event 6 in
+        if mw.pasting then begin
+          st.Pw66.edit <- st.Pw66.edit ^ bytes;
+          st.Pw66.edit_cursor <-
+            String.length st.Pw66.edit;
+          "paste-insert"
+        end else Cw67.plain_bytes st bytes
+      end else "unknown-continue" in
+    Pw66.paint st;
+    let traces = ref [trace mw tw cw st 0 "start"] in
+    let ops = Ke60.split_esc spec ';' in
+    List.iteri (fun idx raw0 ->
+      let raw = Ke60.unesc raw0 in
+      let painted = ref false in
+      let label =
+        if starts raw "reply|" then begin
+          let events = feed pending (rest raw 6) in
+          let labels = List.map (fun (event, detail) ->
+            let l = route event detail in
+            tw.Tw68.scheme <- cw.Cw67.scheme;
+            Pw66.paint st;
+            painted := true;
+            l) events in
+          match labels with
+          | [] -> "reply-none"
+          | _ -> String.concat "+" labels
+        end
+        else if starts raw "ev|" then begin
+          let l = route (rest raw 3) "" in
+          tw.Tw68.scheme <- cw.Cw67.scheme;
+          l
+        end
+        else if starts raw "speed|" then begin
+          mw.speed_milli <- int_of (rest raw 6);
+          "speed"
+        end
+        else if starts raw "cfg|" then begin
+          let text = rest raw 4 in
+          if text = "-" then begin
+            cli_has := 0; cli_text := ""
+          end else begin
+            cli_has := 1; cli_text := text
+          end;
+          "cfg"
+        end
+        else if raw = "load" then begin
+          Tw68.resolve tw !cli_has !cli_text 0 "" "";
+          if Tw68.apply_pw tw st <> 0 then "load-change"
+          else "load-same"
+        end
+        else if raw = "enter" then begin
+          cw.Cw67.qlen <- 0; cw.Cw67.qhash <- 0;
+          if cw.Cw67.line <> 0 then "enter-line"
+          else if cw.Cw67.query_sent <> 0 then "enter-again"
+          else begin
+            cw.Cw67.query_sent <- cw.Cw67.query_sent + 1;
+            cw.Cw67.qlen <- String.length Cw67.query;
+            cw.Cw67.qhash <- Pw66.checksum Cw67.query;
+            "enter"
+          end
+        end
+        else if raw = "timeout" then begin
+          cw.Cw67.timeouts <- cw.Cw67.timeouts + 1;
+          "timeout"
+        end
+        else if raw = "paint" then "paint"
+        else if raw = "line|on" then begin
+          cw.Cw67.line <- 1; st.Pw66.line <- 1;
+          mw.line <- 1; "line-on"
+        end
+        else if raw = "line|off" then begin
+          cw.Cw67.line <- 0; st.Pw66.line <- 0;
+          mw.line <- 0; "line-off"
+        end
+        else if starts raw "type|" then
+          Cw67.plain_bytes st (rest raw 5)
+        else if starts raw "submit|" then
+          Pw66.submit st (rest raw 7)
+        else if starts raw "tp|" then
+          Pw66.tp st (rest raw 3)
+        else if raw = "esc" then Pw66.esc_op st
+        else if starts raw "resize|" then begin
+          match String.split_on_char 'x' (rest raw 7) with
+          | [c; r] ->
+              let c = Pw66.clamp_cols (int_of_string c) in
+              let r = Pw66.clamp_rows (int_of_string r) in
+              if c = st.Pw66.cols && r = st.Pw66.rows_n
+              then "resize-same"
+              else begin
+                st.Pw66.cols <- c; st.Pw66.rows_n <- r;
+                Pw66.invalidate st; "resize"
+              end
+          | _ -> "bogus-op"
+        end
+        else "bogus-op" in
+      if not !painted then Pw66.paint st;
+      traces := trace mw tw cw st (idx + 1) label
+        :: !traces) ops;
+    String.concat ";" (List.rev !traces)
+    ^ Printf.sprintf "#ops=%d" (List.length ops)
+end
+let mw69_script = Mw69.script
+
+let () =
+  line "mousewire.press_left" (mw69_script "reply|\\x1b[<0\\;10\\;5M");
+  line "mousewire.press_release_click" (mw69_script "reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<0\\;10\\;5m");
+  line "mousewire.click_tol_edge" (mw69_script "reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<0\\;12\\;6m");
+  line "mousewire.click_tol_x_out" (mw69_script "reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<0\\;13\\;5m");
+  line "mousewire.click_tol_y_out" (mw69_script "reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<0\\;10\\;7m");
+  line "mousewire.release_no_press_hover" (mw69_script "reply|\\x1b[<0\\;10\\;5m");
+  line "mousewire.drag_no_press_hover" (mw69_script "reply|\\x1b[<32\\;11\\;5M");
+  line "mousewire.press_drag_release" (mw69_script "reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<32\\;11\\;5M;reply|\\x1b[<0\\;11\\;5m");
+  line "mousewire.press_drag_far_no_click" (mw69_script "reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<32\\;20\\;9M;reply|\\x1b[<0\\;20\\;9m");
+  line "mousewire.hover_only" (mw69_script "reply|\\x1b[<35\\;12\\;6M");
+  line "mousewire.hover_twice_move" (mw69_script "reply|\\x1b[<35\\;12\\;6M;reply|\\x1b[<35\\;13\\;6M");
+  line "mousewire.hover_same_noop" (mw69_script "reply|\\x1b[<35\\;12\\;6M;reply|\\x1b[<35\\;12\\;6M");
+  line "mousewire.hover_clears_stale_press" (mw69_script "reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<35\\;12\\;6M");
+  line "mousewire.hover_after_click" (mw69_script "reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<0\\;10\\;5m;reply|\\x1b[<35\\;12\\;6M");
+  line "mousewire.press_right_no_anchor" (mw69_script "reply|\\x1b[<2\\;10\\;5M");
+  line "mousewire.press_middle" (mw69_script "reply|\\x1b[<1\\;10\\;5M");
+  line "mousewire.press_ctrl" (mw69_script "reply|\\x1b[<16\\;10\\;5M");
+  line "mousewire.press_shift_meta" (mw69_script "reply|\\x1b[<12\\;10\\;5M");
+  line "mousewire.drag_right_no_press_hover" (mw69_script "reply|\\x1b[<34\\;11\\;5M");
+  line "mousewire.press_left_drag_right" (mw69_script "reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<34\\;11\\;5M;reply|\\x1b[<2\\;11\\;5m");
+  line "mousewire.release_right_clears_anchor" (mw69_script "reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<2\\;11\\;5m;reply|\\x1b[<32\\;12\\;5M");
+  line "mousewire.double_click" (mw69_script "reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<0\\;10\\;5m;reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<0\\;10\\;5m");
+  line "mousewire.triple_click" (mw69_script "reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<0\\;10\\;5m;reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<0\\;10\\;5m;reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<0\\;10\\;5m");
+  line "mousewire.scroll_down" (mw69_script "reply|\\x1b[<65\\;10\\;5M");
+  line "mousewire.scroll_up" (mw69_script "reply|\\x1b[<64\\;10\\;5M");
+  line "mousewire.scroll_down_twice" (mw69_script "reply|\\x1b[<65\\;10\\;5M;reply|\\x1b[<65\\;10\\;5M");
+  line "mousewire.scroll_up_down_net" (mw69_script "reply|\\x1b[<65\\;10\\;5M;reply|\\x1b[<64\\;10\\;5M;reply|\\x1b[<64\\;10\\;5M");
+  line "mousewire.scroll_left" (mw69_script "reply|\\x1b[<66\\;10\\;5M");
+  line "mousewire.scroll_right" (mw69_script "reply|\\x1b[<67\\;10\\;5M");
+  line "mousewire.scroll_ctrl_down" (mw69_script "reply|\\x1b[<81\\;10\\;5M");
+  line "mousewire.speed_frac_down" (mw69_script "speed|1500;reply|\\x1b[<65\\;10\\;5M;reply|\\x1b[<65\\;10\\;5M");
+  line "mousewire.speed_frac_up" (mw69_script "speed|1500;reply|\\x1b[<64\\;10\\;5M;reply|\\x1b[<64\\;10\\;5M");
+  line "mousewire.speed_frac_mixed" (mw69_script "speed|1500;reply|\\x1b[<65\\;10\\;5M;reply|\\x1b[<64\\;10\\;5M;reply|\\x1b[<65\\;10\\;5M");
+  line "mousewire.speed_zero_default" (mw69_script "speed|0;reply|\\x1b[<65\\;10\\;5M");
+  line "mousewire.speed_negative_default" (mw69_script "speed|-5;reply|\\x1b[<65\\;10\\;5M");
+  line "mousewire.speed_big" (mw69_script "speed|7250;reply|\\x1b[<65\\;10\\;5M;reply|\\x1b[<65\\;10\\;5M");
+  line "mousewire.speed_change_mid" (mw69_script "speed|1500;reply|\\x1b[<65\\;10\\;5M;speed|3000;reply|\\x1b[<65\\;10\\;5M");
+  line "mousewire.press_then_scroll_anchor" (mw69_script "reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<65\\;10\\;5M;reply|\\x1b[<0\\;10\\;5m");
+  line "mousewire.scroll_then_click" (mw69_script "reply|\\x1b[<65\\;10\\;5M;reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<0\\;10\\;5m");
+  line "mousewire.hover_then_scroll" (mw69_script "reply|\\x1b[<35\\;12\\;6M;reply|\\x1b[<65\\;10\\;5M");
+  line "mousewire.line_on_mouse_ignored" (mw69_script "line|on;reply|\\x1b[<0\\;10\\;5M;line|off");
+  line "mousewire.line_on_hover_scroll_ignored" (mw69_script "line|on;reply|\\x1b[<35\\;12\\;6M;reply|\\x1b[<65\\;10\\;5M;line|off;paint");
+  line "mousewire.line_off_mouse" (mw69_script "line|on;line|off;reply|\\x1b[<0\\;10\\;5M");
+  line "mousewire.drive_mouse_consume" (mw69_script "submit|hi;reply|\\x1b[<0\\;10\\;5M;tp|ok");
+  line "mousewire.drive_scroll_consume" (mw69_script "submit|hi;reply|\\x1b[<65\\;10\\;5M;tp|ok");
+  line "mousewire.drive_hover_consume" (mw69_script "submit|hi;reply|\\x1b[<35\\;12\\;6M;tp|ok");
+  line "mousewire.drive_mouse_then_esc" (mw69_script "submit|hi;reply|\\x1b[<0\\;10\\;5M;esc;tp|intstream");
+  line "mousewire.drive_click_no_settle" (mw69_script "submit|hi;reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<0\\;10\\;5m;tp|stream;tp|ok");
+  line "mousewire.type_then_press" (mw69_script "type|hi;reply|\\x1b[<0\\;10\\;5M");
+  line "mousewire.press_then_type" (mw69_script "reply|\\x1b[<0\\;10\\;5M;type|hi");
+  line "mousewire.submit_after_click" (mw69_script "reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<0\\;10\\;5m;submit|hi;tp|ok");
+  line "mousewire.resize_after_press" (mw69_script "reply|\\x1b[<0\\;10\\;5M;resize|40x8");
+  line "mousewire.resize_same_after_hover" (mw69_script "reply|\\x1b[<35\\;12\\;6M;resize|48x6");
+  line "mousewire.focus_in_after_press" (mw69_script "reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[I");
+  line "mousewire.focus_out_hover" (mw69_script "reply|\\x1b[O;reply|\\x1b[<35\\;12\\;6M");
+  line "mousewire.scheme_light_mouse" (mw69_script "reply|\\x1b[?997\\;2n;reply|\\x1b[<0\\;10\\;5M");
+  line "mousewire.cfg_light_mouse" (mw69_script "cfg|{\"theme\":{\"mode\":\"light\"}};load;reply|\\x1b[<0\\;10\\;5M");
+  line "mousewire.cfg_custom_mouse" (mw69_script "cfg|{\"theme\":{\"name\":\"dracula\",\"mode\":\"light\"}};load;reply|\\x1b[<65\\;10\\;5M");
+  line "mousewire.enter_then_press" (mw69_script "enter;reply|\\x1b[<0\\;10\\;5M");
+  line "mousewire.enter_twice_hover" (mw69_script "enter;enter;reply|\\x1b[<35\\;12\\;6M");
+  line "mousewire.timeout_hover" (mw69_script "timeout;reply|\\x1b[<35\\;12\\;6M");
+  line "mousewire.paint_noop_after_click" (mw69_script "reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<0\\;10\\;5m;paint;paint");
+  line "mousewire.paint_noop_after_scroll" (mw69_script "reply|\\x1b[<65\\;10\\;5M;paint");
+  line "mousewire.ev_press_direct" (mw69_script "ev|mouse:1:0:9:4:0");
+  line "mousewire.ev_hover_direct" (mw69_script "ev|hover:11,5");
+  line "mousewire.ev_scroll_direct" (mw69_script "ev|mouse:5:1:9:4:0;ev|mouse:4:0:9:4:0");
+  line "mousewire.ev_unknown_kind" (mw69_script "ev|mouse:9:0:3:4:0");
+  line "mousewire.ev_kind_zero" (mw69_script "ev|mouse:0:3:0:0:0");
+  line "mousewire.ev_bogus" (mw69_script "ev|bogus");
+  line "mousewire.ev_malformed_mouse" (mw69_script "ev|mouse:1:0");
+  line "mousewire.batch_press_drag_release" (mw69_script "reply|\\x1b[<0\\;10\\;5M\\x1b[<32\\;11\\;5M\\x1b[<0\\;11\\;5m");
+  line "mousewire.batch_hover_coalesce" (mw69_script "reply|\\x1b[<35\\;12\\;6M\\x1b[<35\\;13\\;6M");
+  line "mousewire.batch_hover_then_press" (mw69_script "reply|\\x1b[<35\\;12\\;6M\\x1b[<0\\;10\\;5M");
+  line "mousewire.batch_scroll_x3" (mw69_script "reply|\\x1b[<65\\;10\\;5M\\x1b[<65\\;10\\;5M\\x1b[<65\\;10\\;5M");
+  line "mousewire.batch_type_then_mouse" (mw69_script "reply|hi\\x1b[<0\\;10\\;5M");
+  line "mousewire.batch_mouse_then_type" (mw69_script "reply|\\x1b[<0\\;10\\;5Mhi");
+  line "mousewire.split_sgr_reply" (mw69_script "reply|\\x1b[<0\\;10;reply|\\;5M");
+  line "mousewire.paste_then_press" (mw69_script "reply|\\x1b[200~hi\\nbye\\x1b[201~;reply|\\x1b[<0\\;10\\;5M");
+  line "mousewire.press_at_origin" (mw69_script "reply|\\x1b[<0\\;1\\;1M;reply|\\x1b[<0\\;1\\;1m");
+  line "mousewire.press_far" (mw69_script "reply|\\x1b[<0\\;200\\;60M");
+  line "mousewire.ev_hover_negative" (mw69_script "ev|hover:-1,-2");
+  line "mousewire.ev_press_negative" (mw69_script "ev|mouse:1:0:-3:-4:0");
+  line "mousewire.click_tol_negative_dir" (mw69_script "reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<0\\;8\\;4m");
+  line "mousewire.drag_far_back_click" (mw69_script "reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<32\\;20\\;9M;reply|\\x1b[<0\\;11\\;5m");
+  line "mousewire.press_press_reanchor" (mw69_script "reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<0\\;20\\;9M;reply|\\x1b[<0\\;20\\;9m");
+  line "mousewire.release_twice_second_hover" (mw69_script "reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<0\\;10\\;5m;reply|\\x1b[<0\\;10\\;5m");
+  line "mousewire.scroll_after_line_toggle" (mw69_script "reply|\\x1b[<65\\;10\\;5M;line|on;reply|\\x1b[<65\\;10\\;5M;line|off;reply|\\x1b[<65\\;10\\;5M");
+  line "mousewire.theme_light_scroll" (mw69_script "cfg|{\"theme\":{\"mode\":\"light\"}};load;reply|\\x1b[<65\\;10\\;5M");
+  line "mousewire.caps_sync_off_mouse" (mw69_script "enter;reply|\\x1b[?2026\\;0$y;reply|\\x1b[<0\\;10\\;5M");
+  line "mousewire.bogus_op_mouse" (mw69_script "bogus;reply|\\x1b[<0\\;10\\;5M");
+  line "mousewire.hover_press_hover_stale" (mw69_script "reply|\\x1b[<35\\;12\\;6M;reply|\\x1b[<0\\;10\\;5M;reply|\\x1b[<35\\;13\\;7M");
+  line "mousewire.scroll_down_many" (mw69_script "reply|\\x1b[<65\\;10\\;5M;reply|\\x1b[<65\\;10\\;5M;reply|\\x1b[<65\\;10\\;5M;reply|\\x1b[<65\\;10\\;5M;reply|\\x1b[<65\\;10\\;5M");

@@ -106,11 +106,14 @@ fn th_esc_str(suffix: Str) -> Str {
 }
 
 fn th_enter_sequence() -> Str {
-    // alt screen + hide cursor + mouse + bracketed paste + kitty push
+    // alt screen + hide cursor + mouse (1000 + SGR 1006
+    // + any-event 1003, lib create/resume write 1003h;
+    // mousewire TUI69) + bracketed paste + kitty push
     let out: Str = th_esc("[?1049h");
     out = th_cat(out, th_esc("[?25l"));
     out = th_cat(out, th_esc("[?1000h"));
     out = th_cat(out, th_esc("[?1006h"));
+    out = th_cat(out, th_esc("[?1003h"));
     out = th_cat(out, th_esc("[?2004h"));
     out = th_cat(out, th_esc("[>3u"));
     return out;
@@ -57232,6 +57235,11 @@ struct ThPw {
     theme: i64,
     theme_name: Str,
     line: i64,
+    mw_seen: i64,
+    mw_x: i64,
+    mw_y: i64,
+    mw_press: i64,
+    mw_scroll: i64,
     paints: i64,
     noops: i64,
     line_noops: i64,
@@ -57266,6 +57274,8 @@ fn th_pw_new(cols: i64, rows: i64, sync: i64, tc: i64,
         rows_n: th_pw_clamp_rows(rows),
         sync: sync, tc: tc, theme: theme,
         theme_name: th_s("opencode"), line: line,
+        mw_seen: 0, mw_x: 0 - 1, mw_y: 0 - 1,
+        mw_press: 0, mw_scroll: 0,
         paints: 0, noops: 0, line_noops: 0,
         invalidations: 0, writes: 0, write_bytes: 0,
         last_len: 0, last_hash: 0, last_kind: th_s("none"),
@@ -57372,6 +57382,19 @@ fn th_pw_rows(pw: &ThPw, h: &ThHw, sw: &ThSw,
         if sw.footer != 0 {
             status = th_cat(status, th_s(" permission?"));
             token = 11;
+        };
+        // Mousewire (TUI69): mouse/press/scroll facts
+        // once seen; unseen keeps status bytes as before.
+        if pw.mw_seen != 0 {
+            status = th_cat(status, th_s(" mouse="));
+            status = th_cat(status, th_dl_i(pw.mw_x));
+            status = th_cat(status, th_s(","));
+            status = th_cat(status, th_dl_i(pw.mw_y));
+            if pw.mw_press != 0 {
+                status = th_cat(status, th_s(" press"));
+            };
+            status = th_cat(status, th_s(" scroll="));
+            status = th_cat(status, th_dl_i(pw.mw_scroll));
         };
         rows[1] = th_pw_row(pw, status, token, 0);
     };
@@ -58714,6 +58737,467 @@ fn th_tw_script(spec: Str) -> Str {
         };
         th_push_str(&trace, th_tw_trace(&tw, &cw, &pw, &h,
             &sw, &loop, oi as i64 + 1, label));
+        oi = oi + 1;
+    }
+    let out: Str = th_lc_join(&trace, th_s(";"));
+    out = th_cat(out, th_s("#ops="));
+    out = th_cat(out, th_dl_i(len(ops) as i64));
+    return out;
+}
+
+// ---------- mousewire (TUI69) ----------
+// Decoder already decoded SGR mouse into mouse:/hover:
+// events but th_ke_event dropped both classes whole and
+// th_enter_sequence never enabled 1003 any-event, so
+// hover/drag motion never arrived in the real bin (lib
+// tui_notty.ml create/resume write 1003h). ThMw consumes
+// mouse:/hover: with lib step_term_event semantics
+// (tui_app.ml): position recorded (app.mouse), left
+// press sets the anchor, plain-click tolerance
+// |dx|<=2 |dy|<=1 against the anchor, release clears
+// the anchor, drag/release with no press behind it
+// converts to hover (never a selection copy or
+// activation), hover clears stale press/drag state,
+// wheel scroll_step at the default speed 3 with
+// fractional remainder accumulation (milli units here;
+// lib float remainder, int_of_float truncates toward
+// zero). Scroll config (scroll.speed/acceleration) is
+// NOT read: speed is hard-coded 3000 milli in the bin,
+// disclosed; the script speed| op injects it to
+// exercise the remainder. Horizontal wheel kinds 7/8
+// accumulate a separate recorded offset. Paint status
+// carries mouse/press/scroll facts once seen (ThPw
+// mw_* fields; unseen = status bytes unchanged, an
+// unchanged frame still diffs to noop). Drive-phase
+// mouse is poll-consumed via th_sw_consume: no abort,
+// no settle (settlewire semantics untouched). Line
+// mode never consumes mouse facts and never paints.
+// NOT wired, disclosed: dialog/toast/tab/scrollbar/
+// transcript mouse targets (no such surface in the
+// bin frame yet), selection + OSC52 copy, multi-click
+// word/line selection, scroll config. Clicks are
+// counted, not dispatched to any target.
+
+struct ThMw {
+    line: i64,
+    seen: i64,
+    x: i64,
+    y: i64,
+    button: i64,
+    mods: i64,
+    press: i64,
+    ax: i64,
+    ay: i64,
+    dragging: i64,
+    clicks: i64,
+    plain: i64,
+    hovers: i64,
+    converted: i64,
+    stale_clears: i64,
+    scroll_off: i64,
+    scroll_rem: i64,
+    scroll_h: i64,
+    scroll_h_rem: i64,
+    speed_milli: i64,
+    events: i64,
+    drive_consumed: i64,
+}
+
+fn th_mw_new(line: i64) -> ThMw {
+    return ThMw {
+        line: line, seen: 0, x: 0 - 1, y: 0 - 1,
+        button: 3, mods: 0, press: 0, ax: 0 - 1,
+        ay: 0 - 1, dragging: 0, clicks: 0, plain: 0,
+        hovers: 0, converted: 0, stale_clears: 0,
+        scroll_off: 0, scroll_rem: 0, scroll_h: 0,
+        scroll_h_rem: 0, speed_milli: 3000, events: 0,
+        drive_consumed: 0,
+    };
+}
+
+fn th_mw_abs(v: i64) -> i64 {
+    if v < 0 { return 0 - v; };
+    return v;
+}
+
+// lib scroll_step, non-acceleration arm: total =
+// remainder + sign*speed, delta truncates toward zero,
+// remainder keeps the fraction. Speed <= 0 falls back
+// to the default 3 (lib SNumber value > 0 else 3).
+fn th_mw_scroll_step(mw: &ThMw, sign: i64,
+                     horiz: i64) -> i64 {
+    let speed: i64 = mw.speed_milli;
+    if speed <= 0 { speed = 3000; };
+    let rem: i64 = mw.scroll_rem;
+    if horiz != 0 { rem = mw.scroll_h_rem; };
+    let total: i64 = rem + sign * speed;
+    let delta: i64 = total / 1000;
+    let next_rem: i64 = total - delta * 1000;
+    if horiz != 0 {
+        mw.scroll_h_rem = next_rem;
+        mw.scroll_h = mw.scroll_h + delta;
+    } else {
+        mw.scroll_rem = next_rem;
+        mw.scroll_off = mw.scroll_off + delta;
+    };
+    return delta;
+}
+
+fn th_mw_apply_pw(mw: &ThMw, pw: &ThPw) {
+    pw.mw_seen = mw.seen;
+    pw.mw_x = mw.x;
+    pw.mw_y = mw.y;
+    pw.mw_press = mw.press;
+    pw.mw_scroll = mw.scroll_off;
+}
+
+// One mouse/hover fact. kind: 1 press, 2 release,
+// 3 drag, 4 scroll-up, 5 scroll-down, 6 hover,
+// 7 scroll-left, 8 scroll-right (th_mouse_from_button).
+fn th_mw_fact(mw: &ThMw, kind: i64, button: i64,
+              x: i64, y: i64, mods: i64) -> Str {
+    mw.events = mw.events + 1;
+    mw.seen = 1;
+    mw.x = x;
+    mw.y = y;
+    mw.button = button;
+    mw.mods = mods;
+    if kind == 6 {
+        // Hover: clear stale press/drag first (lib
+        // sanitized state), then record the position.
+        if mw.press != 0 || mw.dragging != 0 {
+            mw.stale_clears = mw.stale_clears + 1;
+        };
+        mw.press = 0;
+        mw.dragging = 0;
+        mw.hovers = mw.hovers + 1;
+        return th_s("mouse-hover");
+    };
+    if kind == 1 {
+        mw.plain = 0;
+        mw.dragging = 0;
+        if button == 0 {
+            mw.press = 1;
+            mw.ax = x;
+            mw.ay = y;
+        };
+        return th_s("mouse-press");
+    };
+    if kind == 3 {
+        if mw.press == 0 {
+            // Motion with no press behind it is hover.
+            mw.converted = mw.converted + 1;
+            mw.dragging = 0;
+            return th_s("mouse-hover");
+        };
+        mw.dragging = 1;
+        return th_s("mouse-drag");
+    };
+    if kind == 2 {
+        if mw.press == 0 {
+            mw.converted = mw.converted + 1;
+            mw.dragging = 0;
+            return th_s("mouse-hover");
+        };
+        let plain: i64 = 0;
+        if th_mw_abs(x - mw.ax) <= 2
+                && th_mw_abs(y - mw.ay) <= 1 {
+            plain = 1;
+        };
+        mw.plain = plain;
+        mw.press = 0;
+        mw.dragging = 0;
+        if plain != 0 {
+            mw.clicks = mw.clicks + 1;
+            return th_s("mouse-click");
+        };
+        return th_s("mouse-release");
+    };
+    if kind == 4 {
+        th_mw_scroll_step(mw, 0 - 1, 0);
+        return th_s("mouse-scroll");
+    };
+    if kind == 5 {
+        th_mw_scroll_step(mw, 1, 0);
+        return th_s("mouse-scroll");
+    };
+    if kind == 7 {
+        th_mw_scroll_step(mw, 0 - 1, 1);
+        return th_s("mouse-scroll");
+    };
+    if kind == 8 {
+        th_mw_scroll_step(mw, 1, 1);
+        return th_s("mouse-scroll");
+    };
+    return th_s("mouse-unknown");
+}
+
+// Bin entry: one decoder event. Mouse/hover are
+// consumed here (masks reset like th_ke_event so the
+// bin never re-executes a stale mask); everything else
+// routes exactly as before via th_cw_event. Line mode
+// does not consume mouse facts. Drive-phase mouse is
+// poll-consumed after recording: no abort, no settle.
+fn th_mw_event(mw: &ThMw, cw: &ThCw, pw: &ThPw,
+               sw: &ThSw, h: &ThHw, loop: &ThLoop,
+               session: &ThSession, dec: &ThDecoder,
+               event: Str) -> Str {
+    let is_mouse: bool = event.len >= 6
+        && th_eq(str_sub(event, 0, 6), th_s("mouse:"));
+    let is_hover: bool = event.len >= 6
+        && th_eq(str_sub(event, 0, 6), th_s("hover:"));
+    if is_mouse == false && is_hover == false {
+        return th_cw_event(cw, pw, sw, h, loop, session,
+            dec, event);
+    };
+    if mw.line != 0 {
+        return th_s("mouse-line");
+    };
+    th_hw_reset_masks(h);
+    let label: Str = th_s("");
+    if is_hover {
+        let f: Vec<Str> = th_dl_split(
+            str_sub(event, 6, event.len - 6), 44);
+        label = th_mw_fact(mw, 6, 3,
+            th_dl_int(th_dl_f(&f, 0)),
+            th_dl_int(th_dl_f(&f, 1)), 0);
+    } else {
+        let f: Vec<Str> = th_dl_split(event, 58);
+        label = th_mw_fact(mw,
+            th_dl_int(th_dl_f(&f, 1)),
+            th_dl_int(th_dl_f(&f, 2)),
+            th_dl_int(th_dl_f(&f, 3)),
+            th_dl_int(th_dl_f(&f, 4)),
+            th_dl_int(th_dl_f(&f, 5)));
+    };
+    th_mw_apply_pw(mw, pw);
+    if th_sw_running(sw) {
+        th_sw_consume(sw, loop);
+        mw.drive_consumed = mw.drive_consumed + 1;
+        return th_s("mouse-drive-consume");
+    };
+    return label;
+}
+
+fn th_mw_trace(mw: &ThMw, tw: &ThTw, cw: &ThCw,
+               pw: &ThPw, h: &ThHw, sw: &ThSw,
+               loop: &ThLoop, idx: i64,
+               label: Str) -> Str {
+    let out: Str = th_tw_trace(tw, cw, pw, h, sw, loop,
+        idx, label);
+    let vals: Vec<i64> = Vec::new();
+    th_push_i64(&vals, mw.seen);
+    th_push_i64(&vals, mw.x);
+    th_push_i64(&vals, mw.y);
+    th_push_i64(&vals, mw.button);
+    th_push_i64(&vals, mw.mods);
+    th_push_i64(&vals, mw.press);
+    th_push_i64(&vals, mw.ax);
+    th_push_i64(&vals, mw.ay);
+    th_push_i64(&vals, mw.dragging);
+    th_push_i64(&vals, mw.clicks);
+    th_push_i64(&vals, mw.plain);
+    th_push_i64(&vals, mw.hovers);
+    th_push_i64(&vals, mw.converted);
+    th_push_i64(&vals, mw.stale_clears);
+    th_push_i64(&vals, mw.scroll_off);
+    th_push_i64(&vals, mw.scroll_rem);
+    th_push_i64(&vals, mw.scroll_h);
+    th_push_i64(&vals, mw.scroll_h_rem);
+    th_push_i64(&vals, mw.speed_milli);
+    th_push_i64(&vals, mw.events);
+    th_push_i64(&vals, mw.drive_consumed);
+    th_push_i64(&vals, mw.line);
+    out = th_cat(out, th_s(":"));
+    let i: u64 = 0;
+    while i < len(vals) {
+        if i > 0 { out = th_cat(out, th_s(",")); };
+        out = th_cat(out, th_dl_i(vals[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+// Script ops (; separated), paint after every op and
+// after every drained decoder event in reply|, exactly
+// like the bin: reply|<raw bytes>, ev|<decoder event>
+// (decoder-bypass injection), speed|<milli> (scroll
+// speed injection; bin hard-codes 3000), cfg|<text
+// or ->, load, enter, timeout, paint, type|<text>,
+// submit|<text>, tp|<kind>, esc, resize|<c>x<r>,
+// line|on/off. Initial paint op 0 (48x6 so the status
+// mouse facts fit, env xterm-kitty + truecolor, theme
+// dark opencode default).
+fn th_mw_script(spec: Str) -> Str {
+    let h: ThHw = th_hw_new();
+    h.fuzzy = 1;
+    h.rows_override = 0;
+    h.width = 48;
+    h.ke.defer_settle = 1;
+    let loop: ThLoop = th_loop_new();
+    loop.phase = 2;
+    loop.draws = 1;
+    let session: ThSession = th_session_new();
+    h.ke.mask1 = th_session_event(&session, 0, 0);
+    let sw: ThSw = th_sw_new();
+    let cw: ThCw = th_cw_new(th_s("xterm-kitty"),
+        th_s(""), th_s("truecolor"), 0, 0, 0, 0, 0);
+    let pw: ThPw = th_pw_new(48, 6, cw.sync, cw.tc, 1, 0);
+    let dec: ThDecoder = th_decoder_new();
+    let tw: ThTw = th_tw_new();
+    let mw: ThMw = th_mw_new(0);
+    let cli_has: i64 = 0;
+    let cli_text: Str = th_s("");
+    let trace: Vec<Str> = Vec::new();
+    th_pw_paint(&pw, &h, &sw, &loop);
+    th_push_str(&trace, th_mw_trace(&mw, &tw, &cw, &pw,
+        &h, &sw, &loop, 0, th_s("start")));
+    let ops: Vec<Str> = th_dl_split(spec, 59);
+    let oi: u64 = 0;
+    while oi < len(ops) {
+        let raw: Str = th_xt_unesc(ops[oi]);
+        let label: Str = th_s("");
+        let painted: i64 = 0;
+        if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("reply|")) {
+            th_decoder_feed(&dec,
+                str_sub(raw, 6, raw.len - 6));
+            let labels: Vec<Str> = Vec::new();
+            while len(dec.queue) as i64 > 0 {
+                let event: Str = th_decoder_next(&dec);
+                let ev_label: Str = th_mw_event(&mw, &cw,
+                    &pw, &sw, &h, &loop, &session, &dec,
+                    event);
+                th_tw_note_scheme(&tw, cw.scheme);
+                th_push_str(&labels, ev_label);
+                th_pw_paint(&pw, &h, &sw, &loop);
+                painted = 1;
+            }
+            if len(labels) == 0 {
+                label = th_s("reply-none");
+            } else {
+                label = th_lc_join(&labels, th_s("+"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3),
+                    th_s("ev|")) {
+            label = th_mw_event(&mw, &cw, &pw, &sw, &h,
+                &loop, &session, &dec,
+                str_sub(raw, 3, raw.len - 3));
+            th_tw_note_scheme(&tw, cw.scheme);
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("speed|")) {
+            mw.speed_milli = th_dl_int(
+                str_sub(raw, 6, raw.len - 6));
+            label = th_s("speed");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("cfg|")) {
+            let text: Str = str_sub(raw, 4, raw.len - 4);
+            if th_eq(text, th_s("-")) {
+                cli_has = 0;
+                cli_text = th_s("");
+            } else {
+                cli_has = 1;
+                cli_text = text;
+            };
+            label = th_s("cfg");
+        } else if th_eq(raw, th_s("load")) {
+            th_tw_resolve(&tw, cli_has, cli_text, 0,
+                th_s(""), th_s(""));
+            if th_tw_apply_pw(&tw, &pw) != 0 {
+                label = th_s("load-change");
+            } else {
+                label = th_s("load-same");
+            };
+        } else if th_eq(raw, th_s("enter")) {
+            let q: Str = th_cw_query(&cw);
+            if q.len > 0 {
+                label = th_s("enter");
+            } else if cw.line != 0 {
+                label = th_s("enter-line");
+            } else {
+                label = th_s("enter-again");
+            };
+        } else if th_eq(raw, th_s("timeout")) {
+            th_cw_timeout(&cw);
+            label = th_s("timeout");
+        } else if th_eq(raw, th_s("paint")) {
+            label = th_s("paint");
+        } else if th_eq(raw, th_s("line|on")) {
+            cw.line = 1;
+            pw.line = 1;
+            mw.line = 1;
+            label = th_s("line-on");
+        } else if th_eq(raw, th_s("line|off")) {
+            cw.line = 0;
+            pw.line = 0;
+            mw.line = 0;
+            label = th_s("line-off");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("type|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_cat(th_s("plain:"),
+                        str_sub(raw, 5, raw.len - 5)));
+            };
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("submit|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                let text: Str = str_sub(raw, 7,
+                    raw.len - 7);
+                if text.len > 0 {
+                    if str_byte(text, 0) == 33 {
+                        h.ke.edit.text = str_sub(text, 1,
+                            text.len - 1);
+                        h.ke.edit.mode = 1;
+                    } else {
+                        h.ke.edit.text = text;
+                        h.ke.edit.mode = 0;
+                    };
+                    h.ke.edit.cursor =
+                        h.ke.edit.text.len as i64;
+                    h.ke.edit.anchor = 0 - 1;
+                    h.ac.visible = false;
+                };
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_s("plain:\r"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3), th_s("tp|")) {
+            label = th_sw_tp(&sw, &loop,
+                str_sub(raw, 3, raw.len - 3));
+        } else if th_eq(raw, th_s("esc")) {
+            label = th_sw_esc(&sw, &loop);
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("resize|")) {
+            let dims: Vec<Str> = th_dl_split(
+                str_sub(raw, 7, raw.len - 7), 120);
+            let cols: i64 = th_dl_int(th_dl_f(&dims, 0));
+            let rows: i64 = th_dl_int(th_dl_f(&dims, 1));
+            if th_pw_resize(&pw, cols, rows) {
+                h.width = pw.cols;
+                label = th_s("resize");
+            } else {
+                label = th_s("resize-same");
+            };
+        } else {
+            label = th_s("bogus-op");
+        };
+        if painted == 0 {
+            th_pw_paint(&pw, &h, &sw, &loop);
+        };
+        th_push_str(&trace, th_mw_trace(&mw, &tw, &cw,
+            &pw, &h, &sw, &loop, oi as i64 + 1, label));
         oi = oi + 1;
     }
     let out: Str = th_lc_join(&trace, th_s(";"));
