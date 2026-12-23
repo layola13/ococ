@@ -223,6 +223,7 @@
   edge dispatch.
   AB7-S114 covered mini replay-neg/unknown dispatch.
   AB7-S115 covered mini agent/prompt dispatch.
+  AB7-S116 covered mini fork/demo dispatch.
   Remaining
   context loading (lib/cli.ml 2294-13105)
   and command execution bodies remain unported.

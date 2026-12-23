@@ -848,6 +848,8 @@ let setups : (string * setup) list = [
   ("ab7-mini-unknown", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mini-agent", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mini-prompt", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mini-fork", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mini-demo", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4265,5 +4267,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-mini-prompt", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["mini"; "--prompt"; "hi"]))
+  );
+  ("ab7-mini-fork", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--fork"]))
+  );
+  ("ab7-mini-demo", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--demo"]))
   );
 ]
