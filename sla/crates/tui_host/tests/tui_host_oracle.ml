@@ -22795,3 +22795,540 @@ let () =
   line "tmp.tools_claude" ((let r = Tool_model_policy48.model_tools ~model:{ Tool_model_policy48.id = "anthropic"; model_id = "claude-sonnet-4" } ~websearch:true ~full_codemode:false () in String.concat "," r.hidden ^ "|direct=" ^ String.concat "," r.direct));
   line "tmp.tools_claude_full" ((let r = Tool_model_policy48.model_tools ~model:{ Tool_model_policy48.id = "anthropic"; model_id = "claude-sonnet-4" } ~websearch:true ~full_codemode:true () in String.concat "," r.hidden ^ "|direct=" ^ String.concat "," r.direct));
   line "tmp.tools_gpt4" ((let r = Tool_model_policy48.model_tools ~model:{ Tool_model_policy48.id = "openai"; model_id = "gpt-4o" } ~websearch:false ~full_codemode:false () in String.concat "," r.hidden ^ "|direct=" ^ String.concat "," r.direct));
+;;
+
+module Json49 = struct
+  type t =
+    | Null
+    | Bool of bool
+    | Number of string
+    | String of string
+    | Array of t list
+    | Object of (string * t) list
+  let find key = function
+    | Object fields ->
+        List.find_map
+          (fun (k, v) -> if String.equal k key then Some v else None)
+          fields
+    | _ -> None
+end
+module Location49 = struct
+  (* real-fs stat over Sys (top-level Unix is shadowed by an
+     earlier segment stub); is_dir semantics unchanged *)
+  module Unix = struct
+    exception Unix_error of string
+    type file_kind = S_REG | S_DIR
+    type stats = { st_kind : file_kind }
+    let stat path =
+      if not (Sys.file_exists path) then
+        raise (Unix_error "ENOENT")
+      else if Sys.is_directory path then { st_kind = S_DIR }
+      else { st_kind = S_REG }
+  end
+(* location.ts: a bound location resolves its project and vcs
+   through Project.resolve. A remote workspace location does not
+   probe host git metadata: the project is the directory itself
+   and there is no vcs. Local non-directory paths are not
+   persisted as project rows. *)
+
+type vcs = { type_ : string; store : string }
+
+type project = { id : string; directory : string; canonical : string }
+
+type resolved_project = { project : project; vcs : vcs option }
+
+type ref_ = { directory : string; workspace_id : string option }
+
+type t = {
+  directory : string;
+  workspace_id : string option;
+  project : project;
+  vcs : vcs option;
+}
+
+let is_dir path =
+  try (Unix.stat path).Unix.st_kind = Unix.S_DIR
+  with Unix.Unix_error _ -> false
+
+let bind ~host_available ~resolve (ref_ : ref_) : t =
+  let local = ref_.workspace_id = None && host_available in
+  let persist =
+    ref_.workspace_id <> None || (local && is_dir ref_.directory)
+  in
+  let resolved : resolved_project =
+    resolve ref_.directory ~persist ~local
+  in
+  {
+    directory = ref_.directory;
+    workspace_id = ref_.workspace_id;
+    project = resolved.project;
+    vcs = resolved.vcs;
+  }
+
+(* Project.resolve for a remote workspace: no host probing. *)
+let resolve_remote directory ~persist:_ ~local:_ =
+  {
+    project =
+      { id = "global"; directory; canonical = directory };
+    vcs = None;
+  }
+end
+module Codemode_inventory49 = struct
+(* codemode/tool.ts inventoryTools + schema/tool.ts idempotent marking:
+   which registered tools get wrapped as CodeModeIdempotent when the
+   inventory is adapted for a Code Mode run.
+
+   A registration's options carry the Code Mode overrides:
+   options.codemode is either [true] (plain Code Mode tool) or an
+   object such as [{ idempotent: true }]. Only the object form with
+   idempotent exactly [true] wraps, as does an execute already marked
+   idempotent at registration (schema/tool.ts [idempotent] wrapper).
+   A durable execute is never wrapped idempotent: it keeps its
+   start/wait/cancel phases instead. *)
+
+type registration = {
+  name : string;
+  description : string;
+  (* options.codemode as written: Json49.Bool true, an object of
+     overrides, or absent. *)
+  codemode : Json49.t option;
+  (* execute was wrapped with schema/tool.ts [idempotent]. *)
+  execute_idempotent : bool;
+  (* execute carries durable phases (schema/tool.ts [durable]). *)
+  execute_durable : bool;
+}
+
+let registration ?codemode ?(execute_idempotent = false)
+    ?(execute_durable = false) ~name ~description () =
+  { name; description; codemode; execute_idempotent; execute_durable }
+
+(* codemodeOverrides: the object form only; [true] is not overrides. *)
+let codemode_overrides registration =
+  match registration.codemode with
+  | Some (Json49.Object _ as overrides) -> Some overrides
+  | _ -> None
+
+(* Whether a registered tool's Code Mode call may run again after a
+   suspend. *)
+let code_mode_idempotent registration =
+  registration.execute_idempotent
+  ||
+  match codemode_overrides registration with
+  | Some overrides -> Json49.find "idempotent" overrides = Some (Json49.Bool true)
+  | None -> false
+
+(* The execute shape adaptTool produces: durable phases win over the
+   idempotent wrap. The tag is the one the codemode runtime stamps on
+   a wrapped execute ("CodeModeIdempotent"); a plain execute carries
+   no tag. *)
+type execute_shape = Plain | Idempotent | Durable
+
+let execute_tag = function
+  | Idempotent -> Some "CodeModeIdempotent"
+  | Plain | Durable -> None
+
+let adapt registration =
+  if registration.execute_durable then Durable
+  else if code_mode_idempotent registration then Idempotent
+  else Plain
+
+(* inventoryTools, reduced to the wrapping decision per tool name; the
+   namespace tree rendering lives with the catalog/executor. *)
+let inventory_tools registrations =
+  List.map (fun registration -> (registration.name, adapt registration)) registrations
+end
+module Command_service49 = struct
+(* Command service (core/src/command.ts): transform-registered
+   callback commands; later definitions replace earlier ones in
+   place; execution errors surface as ExecutionError with the
+   callback's message and no stack trace. *)
+
+type invocation = {
+  session_id : string;
+  prompt_text : string;
+  prompt_files : string list;
+  delivery : string;
+}
+
+type definition = {
+  name : string;
+  description : string option;
+  execute : invocation -> (unit, string) result;
+}
+
+type info = { name : string; description : string option }
+
+type error =
+  | Not_found of { command : string; message : string }
+  | Execution of { command : string; message : string }
+
+let error_tag = function
+  | Not_found _ -> "Command.NotFoundError"
+  | Execution _ -> "Command.ExecutionError"
+
+let error_message = function
+  | Not_found { message; _ } -> message
+  | Execution { message; _ } -> message
+
+type editor = { add : definition -> unit }
+type t = { mutable definitions : definition list }
+
+
+let create () = { definitions = [] }
+
+let transform (service : t) callback =
+  let editor =
+    {
+      add =
+        (fun definition ->
+          if
+            List.exists
+              (fun (existing : definition) -> existing.name = definition.name)
+              service.definitions
+          then
+            service.definitions <-
+              List.map
+                (fun (existing : definition) ->
+                  if existing.name = definition.name then definition
+                  else existing)
+                service.definitions
+          else service.definitions <- service.definitions @ [ definition ]);
+    }
+  in
+  callback editor
+
+let info_of (definition : definition) : info =
+  { name = definition.name; description = definition.description }
+
+let get (service : t) name =
+  List.find_opt (fun (d : definition) -> d.name = name) service.definitions
+  |> Option.map info_of
+
+let list (service : t) = List.map info_of service.definitions
+
+let execute (service : t) ~name invocation =
+  match List.find_opt (fun (d : definition) -> d.name = name) service.definitions with
+  | None ->
+      Error (Not_found { command = name; message = "Command not found: " ^ name })
+  | Some definition -> (
+      match definition.execute invocation with
+      | Ok () -> Ok ()
+      | Error message -> Error (Execution { command = name; message }))
+end
+
+let b49 b = if b then "1" else "0"
+let () =
+  ignore (Sys.command "mkdir -p /tmp/th49_dir");
+  let oc = open_out "/tmp/th49_file" in
+  output_string oc "x"; close_out oc
+let loc_resolve directory ~persist ~local =
+  { Location49.project =
+      { Location49.id =
+          "p:" ^ b49 persist ^ ":" ^ b49 local;
+        directory = directory ^ "/proj";
+        canonical = directory };
+    vcs =
+      (if local then
+         Some { Location49.type_ = "git"; store = "/store" }
+       else None) }
+let loc_bind dir ws host =
+  let t =
+    Location49.bind ~host_available:host ~resolve:loc_resolve
+      { Location49.directory = dir; workspace_id = ws } in
+  t.Location49.directory ^ "|"
+  ^ (match t.Location49.workspace_id with
+     | Some w -> w | None -> "-")
+  ^ "|" ^ t.Location49.project.Location49.id
+  ^ "|" ^ t.Location49.project.Location49.directory
+  ^ "|" ^ t.Location49.project.Location49.canonical
+  ^ "|"
+  ^ (match t.Location49.vcs with
+     | Some v -> v.Location49.type_ ^ ":" ^ v.Location49.store
+     | None -> "-")
+let loc_remote dir =
+  let r = Location49.resolve_remote dir ~persist:true ~local:true in
+  r.Location49.project.Location49.id ^ "|"
+  ^ r.Location49.project.Location49.directory ^ "|"
+  ^ r.Location49.project.Location49.canonical ^ "|"
+  ^ (match r.Location49.vcs with Some _ -> "vcs" | None -> "-")
+let ci_json spec =
+  let value = function
+    | "true" -> Json49.Bool true
+    | "false" -> Json49.Bool false
+    | "null" -> Json49.Null
+    | "num" -> Json49.Number "3"
+    | "str" -> Json49.String "yes"
+    | "arr" -> Json49.Array []
+    | "obj" -> Json49.Object []
+    | _ -> Json49.Null in
+  if spec = "-" then None
+  else if spec = "obj" then Some (Json49.Object [])
+  else if String.length spec > 4
+          && String.sub spec 0 4 = "obj:" then
+    Some
+      (Json49.Object
+         (List.map
+            (fun kv ->
+              match String.split_on_char '=' kv with
+              | k :: v :: _ -> (k, value v)
+              | [ k ] -> (k, Json49.Null)
+              | [] -> ("", Json49.Null))
+            (String.split_on_char ','
+               (String.sub spec 4 (String.length spec - 4)))))
+  else Some (value spec)
+let ci_render spec ei ed =
+  let r =
+    Codemode_inventory49.registration ?codemode:(ci_json spec)
+      ~execute_idempotent:ei ~execute_durable:ed ~name:"tool"
+      ~description:"d" () in
+  let shape = Codemode_inventory49.adapt r in
+  b49 (Codemode_inventory49.codemode_overrides r <> None)
+  ^ "|" ^ b49 (Codemode_inventory49.code_mode_idempotent r)
+  ^ "|"
+  ^ (match shape with
+     | Codemode_inventory49.Plain -> "plain"
+     | Codemode_inventory49.Idempotent -> "idempotent"
+     | Codemode_inventory49.Durable -> "durable")
+  ^ "|"
+  ^ (match Codemode_inventory49.execute_tag shape with
+     | Some t -> t | None -> "-")
+let ci_inventory spec =
+  if spec = "" then ""
+  else
+    let regs =
+      List.map
+        (fun entry ->
+          match String.split_on_char '|' entry with
+          | [ name; sp; ei; ed ] ->
+              Codemode_inventory49.registration
+                ?codemode:(ci_json sp)
+                ~execute_idempotent:(ei = "1")
+                ~execute_durable:(ed = "1") ~name
+                ~description:"d" ()
+          | _ -> failwith "bad inventory entry")
+        (String.split_on_char ';' spec) in
+    String.concat ","
+      (List.map
+         (fun (name, shape) ->
+           name ^ "="
+           ^ (match shape with
+              | Codemode_inventory49.Plain -> "plain"
+              | Codemode_inventory49.Idempotent -> "idempotent"
+              | Codemode_inventory49.Durable -> "durable"))
+         (Codemode_inventory49.inventory_tools regs))
+let cs_def name desc kind msg : Command_service49.definition =
+  { Command_service49.name = name;
+    description = (if desc = "-" then None else Some desc);
+    execute =
+      (fun inv ->
+        if kind = 0 then Ok ()
+        else if kind = 1 then Error msg
+        else
+          Error
+            (inv.Command_service49.session_id ^ "|"
+             ^ inv.Command_service49.prompt_text ^ "|"
+             ^ (match inv.Command_service49.prompt_files with
+                | [] -> "-"
+                | fs -> String.concat "," fs)
+             ^ "|" ^ inv.Command_service49.delivery)) }
+let cs_info (i : Command_service49.info) =
+  i.Command_service49.name ^ ":"
+  ^ (match i.Command_service49.description with
+     | Some d -> d | None -> "-")
+let cs_scenario ops =
+  let svc = Command_service49.create () in
+  let out = ref [] in
+  let push s = out := !out @ [ s ] in
+  List.iter
+    (fun op ->
+      if op <> "" then
+        match String.split_on_char ':' op with
+        | [ "A"; name; desc; kind; msg ] ->
+            Command_service49.transform svc (fun ed ->
+              ed.Command_service49.add
+                (cs_def name desc (int_of_string kind) msg))
+        | [ "D"; n1; d1; k1; m1; n2; d2; k2; m2 ] ->
+            Command_service49.transform svc (fun ed ->
+              ed.Command_service49.add
+                (cs_def n1 d1 (int_of_string k1) m1);
+              ed.Command_service49.add
+                (cs_def n2 d2 (int_of_string k2) m2))
+        | [ "G"; name ] ->
+            push
+              (match Command_service49.get svc name with
+               | None -> "none"
+               | Some i -> cs_info i)
+        | [ "L" ] ->
+            push
+              ("["
+               ^ String.concat ","
+                   (List.map cs_info
+                      (Command_service49.list svc))
+               ^ "]")
+        | [ "E"; name; session; prompt; files; delivery ] ->
+            let inv : Command_service49.invocation =
+              { session_id = session; prompt_text = prompt;
+                prompt_files =
+                  (if files = "-" then []
+                   else String.split_on_char ',' files);
+                delivery } in
+            push
+              (match
+                 Command_service49.execute svc ~name inv
+               with
+               | Ok () -> "ok"
+               | Error e ->
+                   Command_service49.error_tag e ^ "|"
+                   ^ Command_service49.error_message e)
+        | _ -> failwith ("bad cs op " ^ op))
+    (String.split_on_char ';' ops);
+  String.concat ";" !out
+
+let () =
+  line "loc.bind_dir_nows_host" (loc_bind "/tmp/th49_dir" None true);
+  line "loc.bind_dir_nows_nohost" (loc_bind "/tmp/th49_dir" None false);
+  line "loc.bind_dir_ws_host" (loc_bind "/tmp/th49_dir" (Some "ws1") true);
+  line "loc.bind_dir_ws_nohost" (loc_bind "/tmp/th49_dir" (Some "ws1") false);
+  line "loc.bind_dir_wsempty_host" (loc_bind "/tmp/th49_dir" (Some "") true);
+  line "loc.bind_dir_wsempty_nohost" (loc_bind "/tmp/th49_dir" (Some "") false);
+  line "loc.bind_file_nows_host" (loc_bind "/tmp/th49_file" None true);
+  line "loc.bind_file_nows_nohost" (loc_bind "/tmp/th49_file" None false);
+  line "loc.bind_file_ws_host" (loc_bind "/tmp/th49_file" (Some "ws1") true);
+  line "loc.bind_file_ws_nohost" (loc_bind "/tmp/th49_file" (Some "ws1") false);
+  line "loc.bind_file_wsempty_host" (loc_bind "/tmp/th49_file" (Some "") true);
+  line "loc.bind_file_wsempty_nohost" (loc_bind "/tmp/th49_file" (Some "") false);
+  line "loc.bind_missing_nows_host" (loc_bind "/tmp/th49_missing_xyz" None true);
+  line "loc.bind_missing_nows_nohost" (loc_bind "/tmp/th49_missing_xyz" None false);
+  line "loc.bind_missing_ws_host" (loc_bind "/tmp/th49_missing_xyz" (Some "ws1") true);
+  line "loc.bind_missing_ws_nohost" (loc_bind "/tmp/th49_missing_xyz" (Some "ws1") false);
+  line "loc.bind_missing_wsempty_host" (loc_bind "/tmp/th49_missing_xyz" (Some "") true);
+  line "loc.bind_missing_wsempty_nohost" (loc_bind "/tmp/th49_missing_xyz" (Some "") false);
+  line "loc.bind_root_nows_host" (loc_bind "/" None true);
+  line "loc.bind_root_nows_nohost" (loc_bind "/" None false);
+  line "loc.bind_root_ws_host" (loc_bind "/" (Some "ws1") true);
+  line "loc.bind_root_ws_nohost" (loc_bind "/" (Some "ws1") false);
+  line "loc.bind_root_wsempty_host" (loc_bind "/" (Some "") true);
+  line "loc.bind_root_wsempty_nohost" (loc_bind "/" (Some "") false);
+  line "loc.remote_dir" (loc_remote "/tmp/th49_dir");
+  line "loc.remote_file" (loc_remote "/tmp/th49_file");
+  line "loc.remote_missing" (loc_remote "/tmp/th49_missing_xyz");
+  line "loc.remote_root" (loc_remote "/");
+  line "loc.remote_empty" (loc_remote "");
+  line "loc.remote_rel" (loc_remote "rel/path");
+  line "loc.remote_trail" (loc_remote "/tmp/th49_dir/");
+  line "ci.r0_00" (ci_render "-" false false);
+  line "ci.r0_10" (ci_render "-" true false);
+  line "ci.r0_01" (ci_render "-" false true);
+  line "ci.r0_11" (ci_render "-" true true);
+  line "ci.r1_00" (ci_render "true" false false);
+  line "ci.r1_10" (ci_render "true" true false);
+  line "ci.r1_01" (ci_render "true" false true);
+  line "ci.r1_11" (ci_render "true" true true);
+  line "ci.r2_00" (ci_render "false" false false);
+  line "ci.r2_10" (ci_render "false" true false);
+  line "ci.r2_01" (ci_render "false" false true);
+  line "ci.r2_11" (ci_render "false" true true);
+  line "ci.r3_00" (ci_render "null" false false);
+  line "ci.r3_10" (ci_render "null" true false);
+  line "ci.r3_01" (ci_render "null" false true);
+  line "ci.r3_11" (ci_render "null" true true);
+  line "ci.r4_00" (ci_render "num" false false);
+  line "ci.r4_10" (ci_render "num" true false);
+  line "ci.r4_01" (ci_render "num" false true);
+  line "ci.r4_11" (ci_render "num" true true);
+  line "ci.r5_00" (ci_render "str" false false);
+  line "ci.r5_10" (ci_render "str" true false);
+  line "ci.r5_01" (ci_render "str" false true);
+  line "ci.r5_11" (ci_render "str" true true);
+  line "ci.r6_00" (ci_render "arr" false false);
+  line "ci.r6_10" (ci_render "arr" true false);
+  line "ci.r6_01" (ci_render "arr" false true);
+  line "ci.r6_11" (ci_render "arr" true true);
+  line "ci.r7_00" (ci_render "obj" false false);
+  line "ci.r7_10" (ci_render "obj" true false);
+  line "ci.r7_01" (ci_render "obj" false true);
+  line "ci.r7_11" (ci_render "obj" true true);
+  line "ci.r8_00" (ci_render "obj:idempotent=true" false false);
+  line "ci.r8_10" (ci_render "obj:idempotent=true" true false);
+  line "ci.r8_01" (ci_render "obj:idempotent=true" false true);
+  line "ci.r8_11" (ci_render "obj:idempotent=true" true true);
+  line "ci.r9_00" (ci_render "obj:idempotent=false" false false);
+  line "ci.r9_10" (ci_render "obj:idempotent=false" true false);
+  line "ci.r9_01" (ci_render "obj:idempotent=false" false true);
+  line "ci.r9_11" (ci_render "obj:idempotent=false" true true);
+  line "ci.r10_00" (ci_render "obj:idempotent=str" false false);
+  line "ci.r10_10" (ci_render "obj:idempotent=str" true false);
+  line "ci.r10_01" (ci_render "obj:idempotent=str" false true);
+  line "ci.r10_11" (ci_render "obj:idempotent=str" true true);
+  line "ci.r11_00" (ci_render "obj:idempotent=num" false false);
+  line "ci.r11_10" (ci_render "obj:idempotent=num" true false);
+  line "ci.r11_01" (ci_render "obj:idempotent=num" false true);
+  line "ci.r11_11" (ci_render "obj:idempotent=num" true true);
+  line "ci.r12_00" (ci_render "obj:idempotent=null" false false);
+  line "ci.r12_10" (ci_render "obj:idempotent=null" true false);
+  line "ci.r12_01" (ci_render "obj:idempotent=null" false true);
+  line "ci.r12_11" (ci_render "obj:idempotent=null" true true);
+  line "ci.r13_00" (ci_render "obj:idempotent=obj" false false);
+  line "ci.r13_10" (ci_render "obj:idempotent=obj" true false);
+  line "ci.r13_01" (ci_render "obj:idempotent=obj" false true);
+  line "ci.r13_11" (ci_render "obj:idempotent=obj" true true);
+  line "ci.r14_00" (ci_render "obj:idempotent=arr" false false);
+  line "ci.r14_10" (ci_render "obj:idempotent=arr" true false);
+  line "ci.r14_01" (ci_render "obj:idempotent=arr" false true);
+  line "ci.r14_11" (ci_render "obj:idempotent=arr" true true);
+  line "ci.r15_00" (ci_render "obj:other=true" false false);
+  line "ci.r15_10" (ci_render "obj:other=true" true false);
+  line "ci.r15_01" (ci_render "obj:other=true" false true);
+  line "ci.r15_11" (ci_render "obj:other=true" true true);
+  line "ci.r16_00" (ci_render "obj:idempotent=true,other=false" false false);
+  line "ci.r16_10" (ci_render "obj:idempotent=true,other=false" true false);
+  line "ci.r16_01" (ci_render "obj:idempotent=true,other=false" false true);
+  line "ci.r16_11" (ci_render "obj:idempotent=true,other=false" true true);
+  line "ci.r17_00" (ci_render "obj:other=false,idempotent=true" false false);
+  line "ci.r17_10" (ci_render "obj:other=false,idempotent=true" true false);
+  line "ci.r17_01" (ci_render "obj:other=false,idempotent=true" false true);
+  line "ci.r17_11" (ci_render "obj:other=false,idempotent=true" true true);
+  line "ci.r18_00" (ci_render "obj:idempotent=false,idempotent=true" false false);
+  line "ci.r18_10" (ci_render "obj:idempotent=false,idempotent=true" true false);
+  line "ci.r18_01" (ci_render "obj:idempotent=false,idempotent=true" false true);
+  line "ci.r18_11" (ci_render "obj:idempotent=false,idempotent=true" true true);
+  line "ci.r19_00" (ci_render "obj:idempotent=true,idempotent=false" false false);
+  line "ci.r19_10" (ci_render "obj:idempotent=true,idempotent=false" true false);
+  line "ci.r19_01" (ci_render "obj:idempotent=true,idempotent=false" false true);
+  line "ci.r19_11" (ci_render "obj:idempotent=true,idempotent=false" true true);
+  line "ci.r20_00" (ci_render "obj:Idempotent=true" false false);
+  line "ci.r20_10" (ci_render "obj:Idempotent=true" true false);
+  line "ci.r20_01" (ci_render "obj:Idempotent=true" false true);
+  line "ci.r20_11" (ci_render "obj:Idempotent=true" true true);
+  line "ci.r21_00" (ci_render "obj:idempotent =true" false false);
+  line "ci.r21_10" (ci_render "obj:idempotent =true" true false);
+  line "ci.r21_01" (ci_render "obj:idempotent =true" false true);
+  line "ci.r21_11" (ci_render "obj:idempotent =true" true true);
+  line "ci.inv0" (ci_inventory "");
+  line "ci.inv1" (ci_inventory "a|-|0|0");
+  line "ci.inv2" (ci_inventory "a|true|0|0;b|obj:idempotent=true|0|0");
+  line "ci.inv3" (ci_inventory "x|-|1|0;y|-|0|1;z|obj:idempotent=false|1|1");
+  line "ci.inv4" (ci_inventory "one|obj:other=true,idempotent=true|0|0");
+  line "ci.inv5" (ci_inventory "a|-|0|0;a|obj:idempotent=true|0|0;b|false|0|0");
+  line "cs.s0" (cs_scenario "L");
+  line "cs.s1" (cs_scenario "G:missing");
+  line "cs.s2" (cs_scenario "E:missing:s1:hi:-:now");
+  line "cs.s3" (cs_scenario "A:build:Build it:0:-;L;G:build;E:build:s1:go:-:now");
+  line "cs.s4" (cs_scenario "A:build:-:0:-;L;G:build");
+  line "cs.s5" (cs_scenario "A:a:da:0:-;A:b:db:0:-;L");
+  line "cs.s6" (cs_scenario "A:a:da:0:-;A:b:db:0:-;A:a:da2:1:boom;L;E:a:s:p:-:now;E:b:s:p:-:now");
+  line "cs.s7" (cs_scenario "A:a:da:1:first error;A:a:db:1:second;L;E:a:s:p:-:q");
+  line "cs.s8" (cs_scenario "D:a:da:0:-:b:db:1:bad;L;E:a:s:p:-:now;E:b:s:p:-:now");
+  line "cs.s9" (cs_scenario "D:a:da:0:-:a:db:1:bad;L;E:a:s:p:-:now");
+  line "cs.s10" (cs_scenario "A:echo:-:2:-;E:echo:sess1:hello:-:queue");
+  line "cs.s11" (cs_scenario "A:echo:-:2:-;E:echo:sess1:hello:f1.txt:now");
+  line "cs.s12" (cs_scenario "A:echo:-:2:-;E:echo:sess1:hello:f1.txt,f2.txt:later");
+  line "cs.s13" (cs_scenario "A:echo:-:2:-;E:echo:::-:");
+  line "cs.s14" (cs_scenario "A:x:dx:1:msg with spaces;L;G:x;G:y;E:x:s:p:-:now");
+  line "cs.s15" (cs_scenario "A:Build:cap:0:-;G:build;G:Build;L");
+  line "cs.s16" (cs_scenario "A:a:da:0:-;A:a:da:0:-;A:a:da:0:-;L");
+  line "cs.s17" (cs_scenario "E:a:s:p:-:now;A:a:da:0:-;E:a:s:p:-:now");
+  line "cs.s18" (cs_scenario "D:a:da:2:-:b:db:2:-;E:b:s2:prompt2:x,y:deliver;E:a:s1:p1:-:now");
+  line "cs.s19" (cs_scenario "A:long-command-name:desc:1:e;L;G:long-command-name");
+  line "cs.s20" (cs_scenario "A:a:-:1:-;E:a:s:p:-:now;L");
+  line "cs.s21" (cs_scenario "A:a:da:0:-;D:b:db:0:-:c:dc:0:-;L;D:b:db2:1:bb:a:da2:1:aa;L;E:a:s:p:-:n;E:b:s:p:-:n;E:c:s:p:-:n");

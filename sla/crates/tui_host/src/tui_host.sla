@@ -32397,3 +32397,194 @@ fn th_tmp_model_tools(has_model: bool, id: Str, model_id: Str,
     return th_cat(th_fz_join(&hidden, th_s(",")),
                   th_s("|direct="));
 }
+
+// ---------- location/codemode-inventory/command (TUI49) ----------
+// lib/location.ml: bind local/persist gates (workspace_id,
+// host_available, is_dir injected) over injected resolve;
+// resolve_remote global project, no vcs.
+// lib/codemode_inventory.ml: codemode overrides object form
+// only, idempotent exactly true (first dup key wins),
+// execute_idempotent wrap, durable wins, execute_tag,
+// inventory_tools order.
+// lib/command_service.ml: transform add replace-in-place /
+// append, get/list info, execute not-found vs execution
+// error tag+message over injected behavior kinds.
+
+fn th_loc_b(b: bool) -> Str {
+    if b { return th_s("1"); };
+    return th_s("0");
+}
+fn th_loc_bind(dir: Str, has_ws: bool, ws: Str, host: bool,
+               is_dir: bool) -> Str {
+    let local: bool = has_ws == false && host;
+    let persist: bool = has_ws || (local && is_dir);
+    // injected resolve formula (oracle mirrors): project id
+    // observes persist/local, vcs present iff local.
+    let pid: Str = th_cat(th_s("p:"), th_cat(th_loc_b(persist),
+        th_cat(th_s(":"), th_loc_b(local))));
+    let pdir: Str = th_cat(dir, th_s("/proj"));
+    let vcs: Str = th_s("-");
+    if local { vcs = th_s("git:/store"); };
+    let wsr: Str = th_s("-");
+    if has_ws { wsr = ws; };
+    return th_cat(dir, th_cat(th_s("|"), th_cat(wsr,
+        th_cat(th_s("|"), th_cat(pid, th_cat(th_s("|"),
+            th_cat(pdir, th_cat(th_s("|"), th_cat(dir,
+                th_cat(th_s("|"), vcs))))))))));
+}
+fn th_loc_remote(dir: Str) -> Str {
+    return th_cat(th_s("global|"), th_cat(dir,
+        th_cat(th_s("|"), th_cat(dir, th_s("|-")))));
+}
+fn th_ci_overrides(spec: Str) -> bool {
+    // object form only: "obj:..." (bare "obj" = empty object)
+    if spec.len < 3 { return false; };
+    return th_eq(str_sub(spec, 0, 3), th_s("obj"))
+        && (spec.len == 3 || str_byte(spec, 3) == 58);
+}
+fn th_ci_idem_value(spec: Str) -> bool {
+    // first idempotent field wins; exactly true wraps
+    if th_ci_overrides(spec) == false { return false; };
+    if spec.len == 3 { return false; };
+    let fields: Vec<Str> = th_fz_split_char(
+        str_sub(spec, 4, spec.len - 4), 44);
+    let i: i64 = 0;
+    while i < len(fields) as i64 {
+        let kv: Vec<Str> = th_fz_split_char(fields[i as u64], 61);
+        if len(kv) as i64 >= 2 && th_eq(kv[0], th_s("idempotent")) {
+            return th_eq(kv[1], th_s("true"));
+        };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_ci_render(spec: Str, exec_idem: bool,
+                exec_durable: bool) -> Str {
+    let idem: bool = exec_idem || th_ci_idem_value(spec);
+    let shape: Str = th_s("plain");
+    let tag: Str = th_s("-");
+    if exec_durable {
+        shape = th_s("durable");
+    } else if idem {
+        shape = th_s("idempotent");
+        tag = th_s("CodeModeIdempotent");
+    };
+    return th_cat(th_loc_b(th_ci_overrides(spec)),
+        th_cat(th_s("|"), th_cat(th_loc_b(idem),
+            th_cat(th_s("|"), th_cat(shape,
+                th_cat(th_s("|"), tag))))));
+}
+fn th_ci_inventory(spec: Str) -> Str {
+    // entries ';' fields '|' name|spec|ei|ed ; spec may hold
+    // ',' and '=' but no '|' or ';'
+    let out: Vec<Str> = Vec::new();
+    if spec.len == 0 { return th_s(""); };
+    let entries: Vec<Str> = th_fz_split_char(spec, 59);
+    let i: i64 = 0;
+    while i < len(entries) as i64 {
+        let f: Vec<Str> = th_fz_split_char(entries[i as u64], 124);
+        let r: Str = th_ci_render(f[1], th_eq(f[2], th_s("1")),
+                                  th_eq(f[3], th_s("1")));
+        let parts: Vec<Str> = th_fz_split_char(r, 124);
+        th_push_str(&out, th_cat(f[0],
+            th_cat(th_s("="), parts[2])));
+        i = i + 1;
+    }
+    return th_fz_join(&out, th_s(","));
+}
+fn th_cs_find(names: &Vec<Str>, name: Str) -> i64 {
+    let i: i64 = 0;
+    while i < len(names) as i64 {
+        if th_eq(names[i as u64], name) { return i; };
+        i = i + 1;
+    }
+    return -1;
+}
+fn th_cs_add(names: &Vec<Str>, descs: &Vec<Str>,
+             kinds: &Vec<i64>, msgs: &Vec<Str>,
+             name: Str, desc: Str, kind: i64, msg: Str) {
+    let at: i64 = th_cs_find(names, name);
+    if at >= 0 {
+        names[at as u64] = name;
+        descs[at as u64] = desc;
+        kinds[at as u64] = kind;
+        msgs[at as u64] = msg;
+    } else {
+        th_push_str(names, name);
+        th_push_str(descs, desc);
+        kinds.push(kind);
+        th_push_str(msgs, msg);
+    };
+}
+fn th_cs_info(names: &Vec<Str>, descs: &Vec<Str>,
+              at: i64) -> Str {
+    return th_cat(names[at as u64],
+        th_cat(th_s(":"), descs[at as u64]));
+}
+fn th_cs_scenario(ops: Str) -> Str {
+    let names: Vec<Str> = Vec::new();
+    let descs: Vec<Str> = Vec::new();
+    let kinds: Vec<i64> = Vec::new();
+    let msgs: Vec<Str> = Vec::new();
+    let out: Vec<Str> = Vec::new();
+    let parts: Vec<Str> = th_fz_split_char(ops, 59);
+    let pi: i64 = 0;
+    while pi < len(parts) as i64 {
+        let op: Str = parts[pi as u64];
+        if op.len > 0 {
+            let f: Vec<Str> = th_fz_split_char(op, 58);
+            let code: Str = f[0];
+            if th_eq(code, th_s("A")) {
+                th_cs_add(&names, &descs, &kinds, &msgs,
+                          f[1], f[2], th_ev_atoi(f[3]), f[4]);
+            } else if th_eq(code, th_s("D")) {
+                th_cs_add(&names, &descs, &kinds, &msgs,
+                          f[1], f[2], th_ev_atoi(f[3]), f[4]);
+                th_cs_add(&names, &descs, &kinds, &msgs,
+                          f[5], f[6], th_ev_atoi(f[7]), f[8]);
+            } else if th_eq(code, th_s("G")) {
+                let at: i64 = th_cs_find(&names, f[1]);
+                if at < 0 {
+                    th_push_str(&out, th_s("none"));
+                } else {
+                    th_push_str(&out,
+                        th_cs_info(&names, &descs, at));
+                };
+            } else if th_eq(code, th_s("L")) {
+                let items: Vec<Str> = Vec::new();
+                let i: i64 = 0;
+                while i < len(names) as i64 {
+                    th_push_str(&items,
+                        th_cs_info(&names, &descs, i));
+                    i = i + 1;
+                }
+                th_push_str(&out, th_cat(th_s("["),
+                    th_cat(th_fz_join(&items, th_s(",")),
+                           th_s("]"))));
+            } else if th_eq(code, th_s("E")) {
+                let at: i64 = th_cs_find(&names, f[1]);
+                if at < 0 {
+                    th_push_str(&out, th_cat(
+                        th_s("Command.NotFoundError|"),
+                        th_cat(th_s("Command not found: "),
+                               f[1])));
+                } else if kinds[at as u64] == 0 {
+                    th_push_str(&out, th_s("ok"));
+                } else if kinds[at as u64] == 1 {
+                    th_push_str(&out, th_cat(
+                        th_s("Command.ExecutionError|"),
+                        msgs[at as u64]));
+                } else {
+                    th_push_str(&out, th_cat(
+                        th_s("Command.ExecutionError|"),
+                        th_cat(f[2], th_cat(th_s("|"),
+                            th_cat(f[3], th_cat(th_s("|"),
+                                th_cat(f[4], th_cat(th_s("|"),
+                                    f[5]))))))));
+                };
+            };
+        };
+        pi = pi + 1;
+    }
+    return th_fz_join(&out, th_s(";"));
+}

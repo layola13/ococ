@@ -1221,3 +1221,28 @@ arena, so the runner executes base + pxcache + fuzzydbg + evmp
 segments (TH_SEGMENT) and concatenates in oracle order. Pty
 --script evmp preset added. Mini Kit untouched; AJ2 not
 executed; nothing added to 25027.
+
+Location + codemode inventory + command service assembly
+landed (TUI49): lib/location.ml, lib/codemode_inventory.ml
+and lib/command_service.ml deterministic semantics. Location
+bind is the local/persist gates (workspace_id presence,
+host_available, is_dir injected on the SLA side; the oracle
+uses real /tmp dir/file paths) over an injected resolve whose
+project id observes the persist/local flags, plus
+resolve_remote (global project, no vcs). Codemode inventory
+is the overrides object-form-only gate, idempotent exactly
+true with first duplicate key winning, execute_idempotent
+wrap, durable winning over the wrap, execute_tag and
+inventory_tools order. Command service is transform add
+replace-in-place/append (including multi-add in one
+transform), get/list info and execute not-found vs execution
+error tag+message over injected behavior kinds (ok, fixed
+error, invocation-echo error). Validation is native per user
+order (relay 85384): oracle double-run + dump-sa +
+build-asm (SA_NO_INLINE=1) + as/ld run 0 diff; run-file/JS
+full compare disabled. The whole-harness native run exhausts
+the static 256 MiB heap arena, so the runner executes base +
+pxcache + fuzzydbg + evmp + loccmd segments (TH_SEGMENT) and
+concatenates in oracle order. Pty --script loccmd preset
+added. Mini Kit untouched; AJ2 not executed; nothing added
+to 25027.

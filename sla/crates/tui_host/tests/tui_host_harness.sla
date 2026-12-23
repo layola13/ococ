@@ -50,6 +50,10 @@ fn main() {
                 h_evmp();
                 return;
             };
+            if th_eq(seg, th_s("loccmd")) {
+                h_loccmd();
+                return;
+            };
         },
         Option::None => {},
     }
@@ -2241,6 +2245,7 @@ fn h_visual_screens() {
             h_pxcache();
             h_fuzzydbg();
             h_evmp();
+            h_loccmd();
         },
     }
 }
@@ -9556,4 +9561,165 @@ fn h_evmp_5() {
     h_line("tmp.tools_claude", th_tmp_model_tools(true, th_s("anthropic"), th_s("claude-sonnet-4"), true, false));
     h_line("tmp.tools_claude_full", th_tmp_model_tools(true, th_s("anthropic"), th_s("claude-sonnet-4"), true, true));
     h_line("tmp.tools_gpt4", th_tmp_model_tools(true, th_s("openai"), th_s("gpt-4o"), false, false));
+}
+fn h_loccmd() {
+    h_line("loc.bind_dir_nows_host", th_loc_bind(th_s("/tmp/th49_dir"), false, th_s(""), true, true));
+    h_line("loc.bind_dir_nows_nohost", th_loc_bind(th_s("/tmp/th49_dir"), false, th_s(""), false, true));
+    h_line("loc.bind_dir_ws_host", th_loc_bind(th_s("/tmp/th49_dir"), true, th_s("ws1"), true, true));
+    h_line("loc.bind_dir_ws_nohost", th_loc_bind(th_s("/tmp/th49_dir"), true, th_s("ws1"), false, true));
+    h_line("loc.bind_dir_wsempty_host", th_loc_bind(th_s("/tmp/th49_dir"), true, th_s(""), true, true));
+    h_line("loc.bind_dir_wsempty_nohost", th_loc_bind(th_s("/tmp/th49_dir"), true, th_s(""), false, true));
+    h_line("loc.bind_file_nows_host", th_loc_bind(th_s("/tmp/th49_file"), false, th_s(""), true, false));
+    h_line("loc.bind_file_nows_nohost", th_loc_bind(th_s("/tmp/th49_file"), false, th_s(""), false, false));
+    h_line("loc.bind_file_ws_host", th_loc_bind(th_s("/tmp/th49_file"), true, th_s("ws1"), true, false));
+    h_line("loc.bind_file_ws_nohost", th_loc_bind(th_s("/tmp/th49_file"), true, th_s("ws1"), false, false));
+    h_line("loc.bind_file_wsempty_host", th_loc_bind(th_s("/tmp/th49_file"), true, th_s(""), true, false));
+    h_line("loc.bind_file_wsempty_nohost", th_loc_bind(th_s("/tmp/th49_file"), true, th_s(""), false, false));
+    h_line("loc.bind_missing_nows_host", th_loc_bind(th_s("/tmp/th49_missing_xyz"), false, th_s(""), true, false));
+    h_line("loc.bind_missing_nows_nohost", th_loc_bind(th_s("/tmp/th49_missing_xyz"), false, th_s(""), false, false));
+    h_line("loc.bind_missing_ws_host", th_loc_bind(th_s("/tmp/th49_missing_xyz"), true, th_s("ws1"), true, false));
+    h_line("loc.bind_missing_ws_nohost", th_loc_bind(th_s("/tmp/th49_missing_xyz"), true, th_s("ws1"), false, false));
+    h_line("loc.bind_missing_wsempty_host", th_loc_bind(th_s("/tmp/th49_missing_xyz"), true, th_s(""), true, false));
+    h_line("loc.bind_missing_wsempty_nohost", th_loc_bind(th_s("/tmp/th49_missing_xyz"), true, th_s(""), false, false));
+    h_line("loc.bind_root_nows_host", th_loc_bind(th_s("/"), false, th_s(""), true, true));
+    h_line("loc.bind_root_nows_nohost", th_loc_bind(th_s("/"), false, th_s(""), false, true));
+    h_line("loc.bind_root_ws_host", th_loc_bind(th_s("/"), true, th_s("ws1"), true, true));
+    h_line("loc.bind_root_ws_nohost", th_loc_bind(th_s("/"), true, th_s("ws1"), false, true));
+    h_line("loc.bind_root_wsempty_host", th_loc_bind(th_s("/"), true, th_s(""), true, true));
+    h_line("loc.bind_root_wsempty_nohost", th_loc_bind(th_s("/"), true, th_s(""), false, true));
+    h_line("loc.remote_dir", th_loc_remote(th_s("/tmp/th49_dir")));
+    h_line("loc.remote_file", th_loc_remote(th_s("/tmp/th49_file")));
+    h_line("loc.remote_missing", th_loc_remote(th_s("/tmp/th49_missing_xyz")));
+    h_line("loc.remote_root", th_loc_remote(th_s("/")));
+    h_line("loc.remote_empty", th_loc_remote(th_s("")));
+    h_line("loc.remote_rel", th_loc_remote(th_s("rel/path")));
+    h_loccmd_1();
+    h_loccmd_2();
+    h_loccmd_3();
+    h_loccmd_4();
+}
+fn h_loccmd_1() {
+    h_line("loc.remote_trail", th_loc_remote(th_s("/tmp/th49_dir/")));
+    h_line("ci.r0_00", th_ci_render(th_s("-"), false, false));
+    h_line("ci.r0_10", th_ci_render(th_s("-"), true, false));
+    h_line("ci.r0_01", th_ci_render(th_s("-"), false, true));
+    h_line("ci.r0_11", th_ci_render(th_s("-"), true, true));
+    h_line("ci.r1_00", th_ci_render(th_s("true"), false, false));
+    h_line("ci.r1_10", th_ci_render(th_s("true"), true, false));
+    h_line("ci.r1_01", th_ci_render(th_s("true"), false, true));
+    h_line("ci.r1_11", th_ci_render(th_s("true"), true, true));
+    h_line("ci.r2_00", th_ci_render(th_s("false"), false, false));
+    h_line("ci.r2_10", th_ci_render(th_s("false"), true, false));
+    h_line("ci.r2_01", th_ci_render(th_s("false"), false, true));
+    h_line("ci.r2_11", th_ci_render(th_s("false"), true, true));
+    h_line("ci.r3_00", th_ci_render(th_s("null"), false, false));
+    h_line("ci.r3_10", th_ci_render(th_s("null"), true, false));
+    h_line("ci.r3_01", th_ci_render(th_s("null"), false, true));
+    h_line("ci.r3_11", th_ci_render(th_s("null"), true, true));
+    h_line("ci.r4_00", th_ci_render(th_s("num"), false, false));
+    h_line("ci.r4_10", th_ci_render(th_s("num"), true, false));
+    h_line("ci.r4_01", th_ci_render(th_s("num"), false, true));
+    h_line("ci.r4_11", th_ci_render(th_s("num"), true, true));
+    h_line("ci.r5_00", th_ci_render(th_s("str"), false, false));
+    h_line("ci.r5_10", th_ci_render(th_s("str"), true, false));
+    h_line("ci.r5_01", th_ci_render(th_s("str"), false, true));
+    h_line("ci.r5_11", th_ci_render(th_s("str"), true, true));
+    h_line("ci.r6_00", th_ci_render(th_s("arr"), false, false));
+    h_line("ci.r6_10", th_ci_render(th_s("arr"), true, false));
+    h_line("ci.r6_01", th_ci_render(th_s("arr"), false, true));
+    h_line("ci.r6_11", th_ci_render(th_s("arr"), true, true));
+    h_line("ci.r7_00", th_ci_render(th_s("obj"), false, false));
+}
+fn h_loccmd_2() {
+    h_line("ci.r7_10", th_ci_render(th_s("obj"), true, false));
+    h_line("ci.r7_01", th_ci_render(th_s("obj"), false, true));
+    h_line("ci.r7_11", th_ci_render(th_s("obj"), true, true));
+    h_line("ci.r8_00", th_ci_render(th_s("obj:idempotent=true"), false, false));
+    h_line("ci.r8_10", th_ci_render(th_s("obj:idempotent=true"), true, false));
+    h_line("ci.r8_01", th_ci_render(th_s("obj:idempotent=true"), false, true));
+    h_line("ci.r8_11", th_ci_render(th_s("obj:idempotent=true"), true, true));
+    h_line("ci.r9_00", th_ci_render(th_s("obj:idempotent=false"), false, false));
+    h_line("ci.r9_10", th_ci_render(th_s("obj:idempotent=false"), true, false));
+    h_line("ci.r9_01", th_ci_render(th_s("obj:idempotent=false"), false, true));
+    h_line("ci.r9_11", th_ci_render(th_s("obj:idempotent=false"), true, true));
+    h_line("ci.r10_00", th_ci_render(th_s("obj:idempotent=str"), false, false));
+    h_line("ci.r10_10", th_ci_render(th_s("obj:idempotent=str"), true, false));
+    h_line("ci.r10_01", th_ci_render(th_s("obj:idempotent=str"), false, true));
+    h_line("ci.r10_11", th_ci_render(th_s("obj:idempotent=str"), true, true));
+    h_line("ci.r11_00", th_ci_render(th_s("obj:idempotent=num"), false, false));
+    h_line("ci.r11_10", th_ci_render(th_s("obj:idempotent=num"), true, false));
+    h_line("ci.r11_01", th_ci_render(th_s("obj:idempotent=num"), false, true));
+    h_line("ci.r11_11", th_ci_render(th_s("obj:idempotent=num"), true, true));
+    h_line("ci.r12_00", th_ci_render(th_s("obj:idempotent=null"), false, false));
+    h_line("ci.r12_10", th_ci_render(th_s("obj:idempotent=null"), true, false));
+    h_line("ci.r12_01", th_ci_render(th_s("obj:idempotent=null"), false, true));
+    h_line("ci.r12_11", th_ci_render(th_s("obj:idempotent=null"), true, true));
+    h_line("ci.r13_00", th_ci_render(th_s("obj:idempotent=obj"), false, false));
+    h_line("ci.r13_10", th_ci_render(th_s("obj:idempotent=obj"), true, false));
+    h_line("ci.r13_01", th_ci_render(th_s("obj:idempotent=obj"), false, true));
+    h_line("ci.r13_11", th_ci_render(th_s("obj:idempotent=obj"), true, true));
+    h_line("ci.r14_00", th_ci_render(th_s("obj:idempotent=arr"), false, false));
+    h_line("ci.r14_10", th_ci_render(th_s("obj:idempotent=arr"), true, false));
+    h_line("ci.r14_01", th_ci_render(th_s("obj:idempotent=arr"), false, true));
+}
+fn h_loccmd_3() {
+    h_line("ci.r14_11", th_ci_render(th_s("obj:idempotent=arr"), true, true));
+    h_line("ci.r15_00", th_ci_render(th_s("obj:other=true"), false, false));
+    h_line("ci.r15_10", th_ci_render(th_s("obj:other=true"), true, false));
+    h_line("ci.r15_01", th_ci_render(th_s("obj:other=true"), false, true));
+    h_line("ci.r15_11", th_ci_render(th_s("obj:other=true"), true, true));
+    h_line("ci.r16_00", th_ci_render(th_s("obj:idempotent=true,other=false"), false, false));
+    h_line("ci.r16_10", th_ci_render(th_s("obj:idempotent=true,other=false"), true, false));
+    h_line("ci.r16_01", th_ci_render(th_s("obj:idempotent=true,other=false"), false, true));
+    h_line("ci.r16_11", th_ci_render(th_s("obj:idempotent=true,other=false"), true, true));
+    h_line("ci.r17_00", th_ci_render(th_s("obj:other=false,idempotent=true"), false, false));
+    h_line("ci.r17_10", th_ci_render(th_s("obj:other=false,idempotent=true"), true, false));
+    h_line("ci.r17_01", th_ci_render(th_s("obj:other=false,idempotent=true"), false, true));
+    h_line("ci.r17_11", th_ci_render(th_s("obj:other=false,idempotent=true"), true, true));
+    h_line("ci.r18_00", th_ci_render(th_s("obj:idempotent=false,idempotent=true"), false, false));
+    h_line("ci.r18_10", th_ci_render(th_s("obj:idempotent=false,idempotent=true"), true, false));
+    h_line("ci.r18_01", th_ci_render(th_s("obj:idempotent=false,idempotent=true"), false, true));
+    h_line("ci.r18_11", th_ci_render(th_s("obj:idempotent=false,idempotent=true"), true, true));
+    h_line("ci.r19_00", th_ci_render(th_s("obj:idempotent=true,idempotent=false"), false, false));
+    h_line("ci.r19_10", th_ci_render(th_s("obj:idempotent=true,idempotent=false"), true, false));
+    h_line("ci.r19_01", th_ci_render(th_s("obj:idempotent=true,idempotent=false"), false, true));
+    h_line("ci.r19_11", th_ci_render(th_s("obj:idempotent=true,idempotent=false"), true, true));
+    h_line("ci.r20_00", th_ci_render(th_s("obj:Idempotent=true"), false, false));
+    h_line("ci.r20_10", th_ci_render(th_s("obj:Idempotent=true"), true, false));
+    h_line("ci.r20_01", th_ci_render(th_s("obj:Idempotent=true"), false, true));
+    h_line("ci.r20_11", th_ci_render(th_s("obj:Idempotent=true"), true, true));
+    h_line("ci.r21_00", th_ci_render(th_s("obj:idempotent =true"), false, false));
+    h_line("ci.r21_10", th_ci_render(th_s("obj:idempotent =true"), true, false));
+    h_line("ci.r21_01", th_ci_render(th_s("obj:idempotent =true"), false, true));
+    h_line("ci.r21_11", th_ci_render(th_s("obj:idempotent =true"), true, true));
+    h_line("ci.inv0", th_ci_inventory(th_s("")));
+}
+fn h_loccmd_4() {
+    h_line("ci.inv1", th_ci_inventory(th_s("a|-|0|0")));
+    h_line("ci.inv2", th_ci_inventory(th_s("a|true|0|0;b|obj:idempotent=true|0|0")));
+    h_line("ci.inv3", th_ci_inventory(th_s("x|-|1|0;y|-|0|1;z|obj:idempotent=false|1|1")));
+    h_line("ci.inv4", th_ci_inventory(th_s("one|obj:other=true,idempotent=true|0|0")));
+    h_line("ci.inv5", th_ci_inventory(th_s("a|-|0|0;a|obj:idempotent=true|0|0;b|false|0|0")));
+    h_line("cs.s0", th_cs_scenario(th_s("L")));
+    h_line("cs.s1", th_cs_scenario(th_s("G:missing")));
+    h_line("cs.s2", th_cs_scenario(th_s("E:missing:s1:hi:-:now")));
+    h_line("cs.s3", th_cs_scenario(th_s("A:build:Build it:0:-;L;G:build;E:build:s1:go:-:now")));
+    h_line("cs.s4", th_cs_scenario(th_s("A:build:-:0:-;L;G:build")));
+    h_line("cs.s5", th_cs_scenario(th_s("A:a:da:0:-;A:b:db:0:-;L")));
+    h_line("cs.s6", th_cs_scenario(th_s("A:a:da:0:-;A:b:db:0:-;A:a:da2:1:boom;L;E:a:s:p:-:now;E:b:s:p:-:now")));
+    h_line("cs.s7", th_cs_scenario(th_s("A:a:da:1:first error;A:a:db:1:second;L;E:a:s:p:-:q")));
+    h_line("cs.s8", th_cs_scenario(th_s("D:a:da:0:-:b:db:1:bad;L;E:a:s:p:-:now;E:b:s:p:-:now")));
+    h_line("cs.s9", th_cs_scenario(th_s("D:a:da:0:-:a:db:1:bad;L;E:a:s:p:-:now")));
+    h_line("cs.s10", th_cs_scenario(th_s("A:echo:-:2:-;E:echo:sess1:hello:-:queue")));
+    h_line("cs.s11", th_cs_scenario(th_s("A:echo:-:2:-;E:echo:sess1:hello:f1.txt:now")));
+    h_line("cs.s12", th_cs_scenario(th_s("A:echo:-:2:-;E:echo:sess1:hello:f1.txt,f2.txt:later")));
+    h_line("cs.s13", th_cs_scenario(th_s("A:echo:-:2:-;E:echo:::-:")));
+    h_line("cs.s14", th_cs_scenario(th_s("A:x:dx:1:msg with spaces;L;G:x;G:y;E:x:s:p:-:now")));
+    h_line("cs.s15", th_cs_scenario(th_s("A:Build:cap:0:-;G:build;G:Build;L")));
+    h_line("cs.s16", th_cs_scenario(th_s("A:a:da:0:-;A:a:da:0:-;A:a:da:0:-;L")));
+    h_line("cs.s17", th_cs_scenario(th_s("E:a:s:p:-:now;A:a:da:0:-;E:a:s:p:-:now")));
+    h_line("cs.s18", th_cs_scenario(th_s("D:a:da:2:-:b:db:2:-;E:b:s2:prompt2:x,y:deliver;E:a:s1:p1:-:now")));
+    h_line("cs.s19", th_cs_scenario(th_s("A:long-command-name:desc:1:e;L;G:long-command-name")));
+    h_line("cs.s20", th_cs_scenario(th_s("A:a:-:1:-;E:a:s:p:-:now;L")));
+    h_line("cs.s21", th_cs_scenario(th_s("A:a:da:0:-;D:b:db:0:-:c:dc:0:-;L;D:b:db2:1:bb:a:da2:1:aa;L;E:a:s:p:-:n;E:b:s:p:-:n;E:c:s:p:-:n")));
 }
