@@ -1770,3 +1770,48 @@ runner executes base + pxcache + fuzzydbg + evmp + loccmd
 keyedit segments (TH_SEGMENT, heap arena) and concatenates
 in oracle order. Pty --script keyedit preset added. Mini
 Kit untouched; AJ2 not executed; nothing added to 25027.
+
+Histwire wiring landed (TUI61): segment histwire, tui_bin +
+tui_host orchestration only, no lib module re-ported
+(mainline cat-sla-overwrite f8d58441 recon: 275 crates,
+lib 270, lib-without-crate empty; xiaomao 87158, proposal
+87152). Delta: th_hist_append/move and th_ac_refresh/move/
+select/complete/hide had zero callers in bin/host
+orchestration; TUI60 up/down was history-continue, tab was
+tab-continue, submit did not enter history. th_hw_event
+wraps th_ke_event holding ThHist/ThAc/ThMentions: submit
+appends text+mode to history (cap 50, duplicate-last
+refused), up/down recall through th_hist_prev/next_gate
+(cursor 0/end recall with buffer+mode+cursor applied,
+first/last-row jump0/jump-end, otherwise visual_up/
+visual_down continue with cursor unchanged), input and
+tab refresh autocomplete, ac visible up/down/tab/enter/
+esc route to th_ac_move/complete/select/hide (esc hide
+keeps token text, dismissed set; ac run:<id> routes loop
+command action, dispatch assigned). Plain payloads step
+per codepoint/control unit so tab/CR/ESC intercept at the
+unit where ac state applies; pasted payloads delegate
+whole and refresh on paste:end; recall hides ac without
+refresh; submit hides ac and clears mentions. Injected,
+each disclosed: decoder event bytes/classes, option lists
+(skills/refs/agents/files/commands fixture stand-in in
+th_hw_new until their faces wire real lists), fuzzy ranked
+indices (script rank| op; bin default empty, so empty
+query lists all and typed-query options stay empty until
+the fuzzy face), first/last visual-row facts (script
+rows| op; bin default true/true single-row, visual-row
+movement assigned), editor spawn/resume text, submit
+poll/done settle. Oracle mirrors the same hist/ac/edit/
+loop/session state machines. argv extern still missing in
+sa_std: main injects argc=1/argv0="opencode", not real
+argv and not a complete TUI. Validation is native only:
+oracle double-run + dump-sa + build-asm (SA_NO_INLINE=1)
++ as/ld run 0 diff; run-file disabled. The whole-harness
+native run exhausts the static 256 MiB heap arena, so the
+runner executes base + pxcache + fuzzydbg + evmp + loccmd
++ fmtfs + oauthpkg + livecfg + provcfg + cfgauth + discws
++ refcache + ximgturn..ximgturnp + toolreq + driveloop +
+keyedit + histwire segments (TH_SEGMENT, heap arena) and
+concatenates in oracle order. Pty --script histwire preset
+added. Mini Kit untouched; AJ2 not executed; nothing
+added to 25027.

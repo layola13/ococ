@@ -54894,3 +54894,540 @@ fn th_ke_script(spec: Str) -> Str {
     out = th_cat(out, th_dl_i(len(ops) as i64));
     return out;
 }
+
+// ---------- histwire (TUI61) ----------
+// History + autocomplete wiring over ThKe: submit enters
+// history (cap 50 / duplicate-last refused via
+// th_hist_append), up/down recall through prev/next gates
+// (cursor 0/end recall, first/last-row jump, else visual
+// continue disclosed), input/tab ac refresh, ac visible
+// up/down/tab/enter/esc route to th_ac_move/complete/
+// select/hide. Reuses th_hist_*/th_ac_*/th_ke_event; no
+// lib module re-ported. Spec: ops ; esc via th_xt_unesc;
+// op is a decoder event (plain:<bytes>, key:<kind>:<code>:
+// <mods>, paste:start|end, mouse:..., hover:<x>,<y>,
+// caps:<kind>, dcs:<n>) or resume|<text> (editor result
+// injected), rows|<first>,<last> (visual-row facts
+// injected), rank|<nonfile csv>|<files csv>|<cmds csv>
+// (fuzzy ranked indices injected), opts|empty|fixture
+// (option lists injected). Injected: event bytes/classes,
+// option lists (fixture stand-in in th_hw_new until
+// skills/commands/files faces wire real lists), ranked
+// indices (bin default empty: empty query lists all,
+// typed query options empty until fuzzy face), row facts
+// (bin default true/true single-row; visual-row movement
+// assigned, gate visual_* leaves cursor), editor spawn/
+// resume, submit poll/done settle. Plain payloads step
+// per codepoint/control unit so tab/CR/ESC intercept at
+// the unit where ac state applies; pasted payloads
+// delegate whole and refresh on paste:end. Recall hides
+// ac without dismissed (no refresh); submit hides ac and
+// clears mentions; esc hide keeps token text
+// (remove_token false, dismissed set). ac run:<id>
+// routes loop command action 4 arg 1 (dispatch assigned).
+// Trace per op: ke-trace:hist-probe:ac-probe:
+// mentions-probe:first_row,last_row.
+
+struct ThHw {
+    ke: ThKe,
+    hist: ThHist,
+    ac: ThAc,
+    mentions: ThMentions,
+    opts: ThAcOpt,
+    n_skills: i64,
+    n_refs: i64,
+    n_agents: i64,
+    n_files: i64,
+    n_commands: i64,
+    ranked_nonfile: Vec<i64>,
+    ranked_files: Vec<i64>,
+    ranked_cmds: Vec<i64>,
+    first_row: bool,
+    last_row: bool,
+}
+
+// Injected option fixture: same lists the ac assembly
+// segment exercised (skill-a; docs, docs/sub; build,
+// plan; src/main.ml, README.md, src/ dir, docs/guide.md,
+// docs/api/ dir, docs/sub/deep.md, win\ dir; help
+// app.help, model queueable, compact takes_args, zzz).
+fn th_hw_fixture(h: &ThHw) {
+    h.opts = th_ac_opt_new();
+    th_ac_opt_add(&h.opts, th_s("@skill-a"),
+        th_s("skill-a"), 2, false, false, false, th_s(""));
+    th_ac_opt_add(&h.opts, th_s("@docs"), th_s("docs"), 3,
+        false, false, false, th_s(""));
+    th_ac_opt_add(&h.opts, th_s("@docs/sub"),
+        th_s("docs/sub"), 3, false, false, false, th_s(""));
+    th_ac_opt_add(&h.opts, th_s("@build"), th_s("build"),
+        1, false, false, false, th_s(""));
+    th_ac_opt_add(&h.opts, th_s("@plan"), th_s("plan"),
+        1, false, false, false, th_s(""));
+    th_ac_opt_add(&h.opts, th_s("src/main.ml"),
+        th_s("src/main.ml"), 0, false, false, false,
+        th_s(""));
+    th_ac_opt_add(&h.opts, th_s("README.md"),
+        th_s("README.md"), 0, false, false, false, th_s(""));
+    th_ac_opt_add(&h.opts, th_s("src/"), th_s("src/"), 0,
+        true, false, false, th_s(""));
+    th_ac_opt_add(&h.opts, th_s("docs/guide.md"),
+        th_s("docs/guide.md"), 3, false, false, false,
+        th_s(""));
+    th_ac_opt_add(&h.opts, th_s("docs/api/"),
+        th_s("docs/api/"), 3, true, false, false, th_s(""));
+    th_ac_opt_add(&h.opts, th_s("docs/sub/deep.md"),
+        th_s("docs/sub/deep.md"), 3, false, false, false,
+        th_s(""));
+    th_ac_opt_add(&h.opts, th_s("win\\"), th_s("win\\"), 0,
+        true, false, false, th_s(""));
+    th_ac_opt_add(&h.opts, th_s("/help"), th_s("help"),
+        4, false, false, false, th_s("app.help"));
+    th_ac_opt_add(&h.opts, th_s("/model"),
+        th_s("model"), 4, false, true, false, th_s(""));
+    th_ac_opt_add(&h.opts, th_s("/compact"),
+        th_s("compact"), 4, false, false, true, th_s(""));
+    th_ac_opt_add(&h.opts, th_s("/zzz"), th_s("zzz"), 4,
+        false, false, false, th_s(""));
+    h.n_skills = 1;
+    h.n_refs = 2;
+    h.n_agents = 2;
+    h.n_files = 7;
+    h.n_commands = 4;
+}
+
+fn th_hw_clear_opts(h: &ThHw) {
+    h.opts = th_ac_opt_new();
+    h.n_skills = 0;
+    h.n_refs = 0;
+    h.n_agents = 0;
+    h.n_files = 0;
+    h.n_commands = 0;
+}
+
+fn th_hw_new() -> ThHw {
+    let h: ThHw = ThHw {
+        ke: th_ke_new(), hist: th_hist_new(th_s("")),
+        ac: th_ac_new(), mentions: th_mentions_new(),
+        opts: th_ac_opt_new(), n_skills: 0, n_refs: 0,
+        n_agents: 0, n_files: 0, n_commands: 0,
+        ranked_nonfile: Vec::new(), ranked_files: Vec::new(),
+        ranked_cmds: Vec::new(),
+        first_row: true, last_row: true,
+    };
+    th_hw_fixture(&h);
+    return h;
+}
+
+// Option lists live in one combined ThAcOpt (skills |
+// refs | agents | files | commands, counts alongside) to
+// keep ThHw narrow; refresh splits the ranges back out.
+fn th_hw_part(h: &ThHw, start: i64, count: i64) -> ThAcOpt {
+    let out: ThAcOpt = th_ac_opt_new();
+    let i: i64 = 0;
+    while i < count {
+        th_ac_opt_copy(&out, &h.opts, start + i);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn th_hw_refresh(h: &ThHw) {
+    let skills: ThAcOpt = th_hw_part(h, 0, h.n_skills);
+    let refs: ThAcOpt = th_hw_part(h, h.n_skills, h.n_refs);
+    let agents: ThAcOpt = th_hw_part(h,
+        h.n_skills + h.n_refs, h.n_agents);
+    let files: ThAcOpt = th_hw_part(h,
+        h.n_skills + h.n_refs + h.n_agents, h.n_files);
+    let commands: ThAcOpt = th_hw_part(h,
+        h.n_skills + h.n_refs + h.n_agents + h.n_files,
+        h.n_commands);
+    th_ac_refresh(&h.ac, &h.ke.edit, &skills, &refs,
+        &agents, &files, &commands, h.ranked_nonfile,
+        h.ranked_files, h.ranked_cmds);
+}
+
+fn th_hw_reset_masks(h: &ThHw) {
+    h.ke.mask1 = 0;
+    h.ke.mask2 = 0;
+    h.ke.loop_mask = 0;
+}
+
+// Submit label -> history append (text + mode parsed from
+// submit:normal:<text> / submit:shell:<text>), ac hide,
+// mentions clear. Other labels pass through.
+fn th_hw_after_label(h: &ThHw, label: Str) -> Str {
+    if label.len > 7
+            && th_eq(str_sub(label, 0, 7), th_s("submit:")) {
+        let mode: i64 = 0;
+        let text: Str = th_s("");
+        if label.len >= 14
+                && th_eq(str_sub(label, 7, 7),
+                    th_s("normal:")) {
+            text = str_sub(label, 14, label.len - 14);
+        } else if label.len >= 13
+                && th_eq(str_sub(label, 7, 6),
+                    th_s("shell:")) {
+            mode = 1;
+            text = str_sub(label, 13, label.len - 13);
+        };
+        th_hist_append(&h.hist, text, mode);
+        h.ac.visible = false;
+        h.mentions.count = 0;
+    };
+    return label;
+}
+
+fn th_hw_should_refresh(label: Str) -> bool {
+    if label.len > 7
+            && th_eq(str_sub(label, 0, 7), th_s("editor:")) {
+        return false;
+    };
+    if th_eq(label, th_s("suspend")) { return false; };
+    if th_eq(label, th_s("interrupt")) { return false; };
+    if th_eq(label, th_s("repaint")) { return false; };
+    if th_eq(label, th_s("release-drop")) { return false; };
+    if th_eq(label, th_s("key-continue")) { return false; };
+    if th_eq(label, th_s("ctrl-continue")) { return false; };
+    if th_eq(label, th_s("meta-continue")) { return false; };
+    if th_eq(label, th_s("history-continue")) {
+        return false;
+    };
+    if th_eq(label, th_s("tab-continue")) { return false; };
+    return true;
+}
+
+fn th_hw_ac_run(h: &ThHw, loop: &ThLoop, result: Str) -> Str {
+    h.ke.loop_mask = h.ke.loop_mask
+        + th_loop_action(loop, 4, 1);
+    return th_cat(th_s("ac-"), result);
+}
+
+fn th_hw_ac_select(h: &ThHw, loop: &ThLoop) -> Str {
+    if th_ac_selected(&h.ac) < 0 {
+        return th_s("ac-select-none");
+    };
+    let result: Str = th_ac_select(&h.ac, &h.ke.edit,
+        &h.mentions);
+    if result.len > 4
+            && th_eq(str_sub(result, 0, 4), th_s("run:")) {
+        return th_hw_ac_run(h, loop, result);
+    };
+    return th_s("ac-select");
+}
+
+fn th_hw_ac_complete(h: &ThHw, loop: &ThLoop) -> Str {
+    if th_ac_selected(&h.ac) < 0 {
+        return th_s("ac-complete-none");
+    };
+    let result: Str = th_ac_complete(&h.ac, &h.ke.edit,
+        &h.mentions);
+    if result.len > 4
+            && th_eq(str_sub(result, 0, 4), th_s("run:")) {
+        return th_hw_ac_run(h, loop, result);
+    };
+    if h.ac.visible { th_hw_refresh(h); };
+    return th_s("ac-complete");
+}
+
+fn th_hw_tab(h: &ThHw, loop: &ThLoop) -> Str {
+    if h.ac.visible { return th_hw_ac_complete(h, loop); };
+    th_hw_refresh(h);
+    return th_s("tab-refresh");
+}
+
+fn th_hw_hide(h: &ThHw) -> Str {
+    th_ac_hide(&h.ac, &h.ke.edit, false);
+    return th_s("ac-hide");
+}
+
+// History recall through prev/next gates. Recall syncs
+// hist cur from the live buffer (draft save / edited
+// entry refusal inside th_hist_move), applies text+mode,
+// cursor 0 going back / end coming forward.
+fn th_hw_hist(h: &ThHw, direction: i64) -> Str {
+    let gate: Str = th_s("");
+    if direction < 0 {
+        gate = th_hist_prev_gate(h.ke.edit.cursor,
+            h.first_row);
+    } else {
+        gate = th_hist_next_gate(h.ke.edit.cursor,
+            th_edit_len(&h.ke.edit), h.last_row);
+    };
+    if th_eq(gate, th_s("jump0")) {
+        h.ke.edit.cursor = 0;
+        h.ke.edit.anchor = 0 - 1;
+        h.ac.visible = false;
+        return th_s("hist-jump0");
+    };
+    if th_eq(gate, th_s("jump_end")) {
+        h.ke.edit.cursor = th_edit_len(&h.ke.edit);
+        h.ke.edit.anchor = 0 - 1;
+        h.ac.visible = false;
+        return th_s("hist-jump-end");
+    };
+    if th_eq(gate, th_s("visual_up")) {
+        return th_s("hist-visual-up");
+    };
+    if th_eq(gate, th_s("visual_down")) {
+        return th_s("hist-visual-down");
+    };
+    h.hist.cur_text = h.ke.edit.text;
+    h.hist.cur_mode = h.ke.edit.mode;
+    let moved: Str = th_hist_move(&h.hist, direction);
+    if th_eq(moved, th_s("none")) {
+        return th_s("hist-none");
+    };
+    h.ke.edit.text = h.hist.cur_text;
+    h.ke.edit.mode = h.hist.cur_mode;
+    if direction < 0 {
+        h.ke.edit.cursor = 0;
+    } else {
+        h.ke.edit.cursor = th_edit_len(&h.ke.edit);
+    };
+    h.ke.edit.anchor = 0 - 1;
+    h.ac.visible = false;
+    if direction < 0 { return th_s("hist-prev"); };
+    return th_s("hist-next");
+}
+
+fn th_hw_up(h: &ThHw) -> Str {
+    if h.ac.visible {
+        th_ac_move(&h.ac, 0 - 1);
+        return th_s("ac-up");
+    };
+    return th_hw_hist(h, 0 - 1);
+}
+
+fn th_hw_down(h: &ThHw) -> Str {
+    if h.ac.visible {
+        th_ac_move(&h.ac, 1);
+        return th_s("ac-down");
+    };
+    return th_hw_hist(h, 1);
+}
+
+// Plain payload per unit: tab/CR/LF/ESC intercept against
+// current ac state, other units delegate to th_ke_event
+// then refresh. Submit/exit stop the payload.
+fn th_hw_plain(h: &ThHw, loop: &ThLoop, session: &ThSession,
+               payload: Str) -> Str {
+    if h.ke.paste.pasting {
+        return th_ke_event(&h.ke, loop, session,
+            th_cat(th_s("plain:"), payload));
+    };
+    let label: Str = th_s("continue");
+    let i: i64 = 0;
+    let n: i64 = payload.len as i64;
+    while i < n {
+        let b: i64 = str_byte(payload, i as u64);
+        if b == 9 {
+            label = th_hw_tab(h, loop);
+            i = i + 1;
+        } else if b == 13 || b == 10 {
+            if h.ac.visible {
+                label = th_hw_ac_select(h, loop);
+            } else {
+                label = th_hw_after_label(h,
+                    th_ke_event(&h.ke, loop, session,
+                        th_cat(th_s("plain:"),
+                            str_sub(payload, i as u64, 1))));
+                if label.len > 7
+                        && th_eq(str_sub(label, 0, 7),
+                            th_s("submit:")) {
+                    return label;
+                };
+                if th_eq(label, th_s("exit")) {
+                    return label;
+                };
+            };
+            i = i + 1;
+        } else if b == 27 {
+            if h.ac.visible {
+                label = th_hw_hide(h);
+            } else {
+                label = th_ke_event(&h.ke, loop, session,
+                    th_cat(th_s("plain:"),
+                        str_sub(payload, i as u64, 1)));
+                th_hw_refresh(h);
+            };
+            i = i + 1;
+        } else {
+            let clen: i64 = 1;
+            if b >= 32 {
+                clen = th_cp_len_at(payload, i);
+            };
+            let unit: Str = str_sub(payload, i as u64,
+                clen as u64);
+            label = th_hw_after_label(h,
+                th_ke_event(&h.ke, loop, session,
+                    th_cat(th_s("plain:"), unit)));
+            if label.len > 7
+                    && th_eq(str_sub(label, 0, 7),
+                        th_s("submit:")) {
+                return label;
+            };
+            if th_eq(label, th_s("exit")) { return label; };
+            if th_hw_should_refresh(label) {
+                th_hw_refresh(h);
+            };
+            i = i + clen;
+        };
+    }
+    return label;
+}
+
+fn th_hw_key(h: &ThHw, loop: &ThLoop, session: &ThSession,
+             event: Str, kind: i64, code: i64,
+             mods: i64) -> Str {
+    if kind == 9 && code == 0 { return th_hw_up(h); };
+    if kind == 9 && code == 1 { return th_hw_down(h); };
+    if kind == 5 { return th_hw_tab(h, loop); };
+    if kind == 4 && mods & 1 == 0 && h.ac.visible {
+        return th_hw_ac_select(h, loop);
+    };
+    if kind == 3 && h.ac.visible { return th_hw_hide(h); };
+    let label: Str = th_hw_after_label(h,
+        th_ke_event(&h.ke, loop, session, event));
+    if label.len > 7
+            && th_eq(str_sub(label, 0, 7), th_s("submit:")) {
+        return label;
+    };
+    if th_eq(label, th_s("exit")) { return label; };
+    if th_hw_should_refresh(label) { th_hw_refresh(h); };
+    return label;
+}
+
+// One decoder event -> label; resets ke masks first
+// (delegated units reset again inside th_ke_event, so
+// masks are the last unit's, as in TUI60).
+fn th_hw_event(h: &ThHw, loop: &ThLoop, session: &ThSession,
+               event: Str) -> Str {
+    th_hw_reset_masks(h);
+    if th_eq(event, th_s("paste:end")) {
+        let label: Str = th_ke_event(&h.ke, loop, session,
+            event);
+        th_hw_refresh(h);
+        return label;
+    };
+    if event.len >= 6
+            && th_eq(str_sub(event, 0, 6), th_s("plain:")) {
+        return th_hw_plain(h, loop, session,
+            str_sub(event, 6, event.len - 6));
+    };
+    if event.len >= 4
+            && th_eq(str_sub(event, 0, 4), th_s("key:")) {
+        let f: Vec<Str> = th_dl_split(event, 58);
+        return th_hw_key(h, loop, session, event,
+            th_dl_int(th_dl_f(&f, 1)),
+            th_dl_int(th_dl_f(&f, 2)),
+            th_dl_int(th_dl_f(&f, 3)));
+    };
+    return th_ke_event(&h.ke, loop, session, event);
+}
+
+fn th_hw_rank_parse(s: Str) -> Vec<i64> {
+    let out: Vec<i64> = Vec::new();
+    let f: Vec<Str> = th_dl_split(s, 44);
+    let i: u64 = 0;
+    while i < len(f) {
+        th_push_i64(&out, th_dl_int(th_dl_f(&f, i as i64)));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn th_hw_trace(h: &ThHw, loop: &ThLoop, session: &ThSession,
+               idx: i64, label: Str) -> Str {
+    let out: Str = th_ke_trace(&h.ke, loop, session, idx,
+        label);
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_xt_esc(th_hist_probe(&h.hist)));
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_xt_esc(th_ac_probe(&h.ac)));
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_xt_esc(th_mentions_probe(
+        &h.mentions)));
+    out = th_cat(out, th_s(":"));
+    if h.first_row {
+        out = th_cat(out, th_s("1"));
+    } else {
+        out = th_cat(out, th_s("0"));
+    };
+    out = th_cat(out, th_s(","));
+    if h.last_row {
+        out = th_cat(out, th_s("1"));
+    } else {
+        out = th_cat(out, th_s("0"));
+    };
+    return out;
+}
+
+fn th_hw_script(spec: Str) -> Str {
+    let h: ThHw = th_hw_new();
+    let loop: ThLoop = th_loop_new();
+    loop.phase = 2;
+    loop.draws = 1;
+    let session: ThSession = th_session_new();
+    h.ke.mask1 = th_session_event(&session, 0, 0);
+    let trace: Vec<Str> = Vec::new();
+    th_push_str(&trace,
+        th_hw_trace(&h, &loop, &session, 0, th_s("start")));
+    let ops: Vec<Str> = th_dl_split(spec, 59);
+    let oi: u64 = 0;
+    while oi < len(ops) {
+        let raw: Str = ops[oi];
+        let label: Str = th_s("");
+        if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("resume|")) {
+            th_hw_reset_masks(&h);
+            let text: Str = th_xt_unesc(
+                str_sub(raw, 7, raw.len - 7));
+            h.ke.edit.text = text;
+            h.ke.edit.cursor = text.len as i64;
+            h.ke.edit.anchor = 0 - 1;
+            th_hw_refresh(&h);
+            label = th_s("resume");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5), th_s("rows|")) {
+            th_hw_reset_masks(&h);
+            let f: Vec<Str> = th_dl_split(
+                th_xt_unesc(raw), 124);
+            let g: Vec<Str> = th_dl_split(th_dl_f(&f, 1),
+                44);
+            h.first_row = th_dl_int(th_dl_f(&g, 0)) != 0;
+            h.last_row = th_dl_int(th_dl_f(&g, 1)) != 0;
+            label = th_s("rows");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5), th_s("rank|")) {
+            th_hw_reset_masks(&h);
+            let f: Vec<Str> = th_dl_split(
+                th_xt_unesc(raw), 124);
+            h.ranked_nonfile = th_hw_rank_parse(
+                th_dl_f(&f, 1));
+            h.ranked_files = th_hw_rank_parse(
+                th_dl_f(&f, 2));
+            h.ranked_cmds = th_hw_rank_parse(
+                th_dl_f(&f, 3));
+            label = th_s("rank");
+        } else if th_eq(raw, th_s("opts|empty")) {
+            th_hw_reset_masks(&h);
+            th_hw_clear_opts(&h);
+            label = th_s("opts-empty");
+        } else if th_eq(raw, th_s("opts|fixture")) {
+            th_hw_reset_masks(&h);
+            th_hw_fixture(&h);
+            label = th_s("opts-fixture");
+        } else {
+            label = th_hw_event(&h, &loop, &session,
+                th_xt_unesc(raw));
+        };
+        th_push_str(&trace, th_hw_trace(&h, &loop, &session,
+            oi as i64 + 1, label));
+        oi = oi + 1;
+    }
+    let out: Str = th_lc_join(&trace, th_s(";"));
+    out = th_cat(out, th_s("#ops="));
+    out = th_cat(out, th_dl_i(len(ops) as i64));
+    return out;
+}

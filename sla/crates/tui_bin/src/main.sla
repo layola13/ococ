@@ -10,7 +10,8 @@
 // resize/signal/error classes), then restore exactly
 // once and finish. Root state/drive payload dispatch
 // stays with its assigned faces (TUI59 driveloop,
-// TUI60 keyedit edit buffer).
+// TUI60 keyedit edit buffer, TUI61 histwire
+// history/autocomplete).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -38,7 +39,7 @@ fn main() -> i64 {
     th_fx_exec(&fx, enter_mask, sa_io_stdin());
     let inp: ThInput = th_input_open();
     let dec: ThDecoder = th_decoder_new();
-    let ke: ThKe = th_ke_new();
+    let hw: ThHw = th_hw_new();
     let resize: ThResize = th_resize_new(face.cols, face.rows);
     let exit_event: i64 = 4;
     let exit_arg: i64 = 0;
@@ -63,18 +64,21 @@ fn main() -> i64 {
             while len(dec.queue) as i64 > 0
                     && loop.phase == 2 {
                 let event: Str = th_decoder_next(&dec);
-                // Keyedit wiring (TUI60): plain insert,
-                // CR/LF submit with buffer, ETX Ctrl_c,
-                // EOT exit, key:/paste: mapping,
-                // mouse/hover/caps continue, Editor-key
-                // suspend mask; submit settles
-                // synchronously until payload wiring.
-                th_ke_event(&ke, &loop, &session, event);
-                if ke.mask1 != 0 {
-                    th_fx_exec(&fx, ke.mask1, sa_io_stdin());
+                // Histwire wiring (TUI61) over keyedit
+                // (TUI60): submit enters history, up/down
+                // recall through gates, input/tab ac
+                // refresh, ac visible up/down/tab/enter/
+                // esc move/complete/select/hide; option
+                // lists fixture + ranked indices empty
+                // injected until their faces wire.
+                th_hw_event(&hw, &loop, &session, event);
+                if hw.ke.mask1 != 0 {
+                    th_fx_exec(&fx, hw.ke.mask1,
+                        sa_io_stdin());
                 };
-                if ke.mask2 != 0 {
-                    th_fx_exec(&fx, ke.mask2, sa_io_stdin());
+                if hw.ke.mask2 != 0 {
+                    th_fx_exec(&fx, hw.ke.mask2,
+                        sa_io_stdin());
                 };
             }
         };

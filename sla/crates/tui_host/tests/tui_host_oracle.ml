@@ -53221,3 +53221,819 @@ let () =
   line "keyedit.sweep_type6" (ke60_script "plain:xxxxxx;plain:\\x7f;plain:\\r");
   line "keyedit.sweep_type7" (ke60_script "plain:xxxxxxx;plain:\\x7f;plain:\\r");
   line "keyedit.sweep_type8" (ke60_script "plain:xxxxxxxx;plain:\\x7f;plain:\\r");
+;;
+
+(* histwire (TUI61): oracle mirror of th_hw_script state
+   machines (hist/ac/mentions over Ke60 edit/paste/loop/
+   session) over injected decoder events; option lists,
+   ranked indices, row facts, editor resume injected. *)
+module Hw61 = struct
+  type opt = { display : string; value : string; kind : int;
+    is_dir : bool; queueable : bool; takes_args : bool;
+    cmd_id : string }
+  type hist = { mutable texts : string list;
+    mutable modes : int list; mutable index : int;
+    mutable draft_text : string; mutable draft_mode : int;
+    mutable has_draft : bool; mutable cur_text : string;
+    mutable cur_mode : int }
+  type ac = { mutable visible : bool; mutable mode : int;
+    mutable index : int; mutable query : string;
+    mutable selected : int; mutable opts : opt list;
+    mutable dismissed : string; mutable has_dismissed : bool }
+  type hw = { ke : Ke60.ke; h : hist; a : ac;
+    mutable mentions : (int * string * int * int) list;
+    mutable skills : opt list; mutable refs : opt list;
+    mutable agents : opt list; mutable files : opt list;
+    mutable commands : opt list;
+    mutable ranked_nonfile : int list;
+    mutable ranked_files : int list;
+    mutable ranked_cmds : int list;
+    mutable first_row : bool; mutable last_row : bool }
+  let o display value kind is_dir queueable takes_args cmd_id =
+    { display; value; kind; is_dir; queueable; takes_args;
+      cmd_id }
+  let fixture w =
+    w.skills <- [o "@skill-a" "skill-a" 2 false false false ""];
+    w.refs <- [o "@docs" "docs" 3 false false false "";
+               o "@docs/sub" "docs/sub" 3 false false false ""];
+    w.agents <- [o "@build" "build" 1 false false false "";
+                 o "@plan" "plan" 1 false false false ""];
+    w.files <- [o "src/main.ml" "src/main.ml" 0 false false
+                  false "";
+                o "README.md" "README.md" 0 false false false "";
+                o "src/" "src/" 0 true false false "";
+                o "docs/guide.md" "docs/guide.md" 3 false false
+                  false "";
+                o "docs/api/" "docs/api/" 3 true false false "";
+                o "docs/sub/deep.md" "docs/sub/deep.md" 3 false
+                  false false "";
+                o "win\\" "win\\" 0 true false false ""];
+    w.commands <- [o "/help" "help" 4 false false false
+                     "app.help";
+                   o "/model" "model" 4 false true false "";
+                   o "/compact" "compact" 4 false false true "";
+                   o "/zzz" "zzz" 4 false false false ""]
+  let clear_opts w =
+    w.skills <- []; w.refs <- []; w.agents <- [];
+    w.files <- []; w.commands <- []
+  let hist_append h text mode =
+    let n = List.length h.texts in
+    if n > 0 && List.nth h.texts (n - 1) = text
+        && List.nth h.modes (n - 1) = mode then begin
+      h.index <- 0; h.has_draft <- false; false
+    end else begin
+      h.texts <- h.texts @ [text];
+      h.modes <- h.modes @ [mode];
+      while List.length h.texts > 50 do
+        h.texts <- List.tl h.texts;
+        h.modes <- List.tl h.modes
+      done;
+      h.index <- 0; h.has_draft <- false; true
+    end
+  let hist_move h direction =
+    let count = List.length h.texts in
+    let next = h.index + direction in
+    if next < -count || next > 0 || h.index < -count then "none"
+    else if h.index < 0 && h.cur_text <> ""
+        && List.nth h.texts (count + h.index) <> h.cur_text
+      then "none"
+    else begin
+      if h.index = 0 then begin
+        h.draft_text <- h.cur_text;
+        h.draft_mode <- h.cur_mode;
+        h.has_draft <- true
+      end;
+      if next <> 0 then begin
+        let entry = List.nth h.texts (count + next) in
+        h.cur_text <- entry;
+        h.cur_mode <- List.nth h.modes (count + next);
+        h.index <- next; entry
+      end else if not h.has_draft then "none"
+      else begin
+        h.cur_text <- h.draft_text;
+        h.cur_mode <- h.draft_mode;
+        h.index <- 0; h.has_draft <- false; h.cur_text
+      end
+    end
+  let hist_probe h =
+    Printf.sprintf "%d|%d|%s|%d|%d" (List.length h.texts)
+      h.index h.cur_text h.cur_mode
+      (if h.has_draft then 1 else 0)
+  let prev_gate cursor first_row =
+    if cursor = 0 then "recall"
+    else if first_row then "jump0" else "visual_up"
+  let next_gate cursor len last_row =
+    if cursor = len then "recall"
+    else if last_row then "jump_end" else "visual_down"
+  let ac_probe a =
+    Printf.sprintf "%d|%d|%d|%s|%d|%s"
+      (if a.visible then 1 else 0) a.mode a.index a.query
+      a.selected
+      (String.concat "," (List.map (fun x -> x.value) a.opts))
+  let mentions_probe ms =
+    string_of_int (List.length ms)
+    ^ String.concat ""
+        (List.map (fun (k, n, s, e) ->
+           Printf.sprintf "|%d:%s@%d-%d" k n s e) ms)
+  let is_ws c = c = ' ' || c = '\t' || c = '\n' || c = '\r'
+  let span_has_ws s a b =
+    let found = ref false in
+    for i = a to b - 1 do
+      if is_ws s.[i] then found := true
+    done; !found
+  let mention_trigger text cursor =
+    let result = ref (-2) in
+    let i = ref (cursor - 1) in
+    while !i >= 0 && !result = -2 do
+      if text.[!i] = '@' then begin
+        let before_ok = !i = 0 || is_ws text.[!i - 1] in
+        if before_ok && not (span_has_ws text !i cursor)
+          then result := !i
+        else result := -1;
+        i := -1
+      end else decr i
+    done;
+    if !result = -2 then -1 else !result
+  let slash_trigger text cursor =
+    let result = ref (-2) in
+    let i = ref (cursor - 1) in
+    while !i >= 0 && !result = -2 do
+      if text.[!i] = '/' then begin
+        let before_ok = !i = 0 || is_ws text.[!i - 1] in
+        if before_ok then begin
+          if span_has_ws text !i cursor then result := -1
+          else begin
+            let inner = ref false in
+            for j = !i + 1 to cursor - 1 do
+              if text.[j] = '/' then inner := true
+            done;
+            result := if !inner then -1 else !i
+          end
+        end else decr i
+      end else decr i
+    done;
+    if !result = -2 then -1 else !result
+  let is_digits s =
+    s <> "" && (let ok = ref true in
+      String.iter (fun c ->
+        if c < '0' || c > '9' then ok := false) s; !ok)
+  let rindex s c =
+    let r = ref (-1) in
+    String.iteri (fun i x -> if x = c then r := i) s; !r
+  let strip_line_range s =
+    let hash = rindex s '#' in
+    if hash <= 0 then s
+    else begin
+      let tail =
+        String.sub s (hash + 1) (String.length s - hash - 1) in
+      let dash = rindex tail '-' in
+      if dash < 0 then
+        if is_digits tail then String.sub s 0 hash else s
+      else begin
+        let head = String.sub tail 0 dash in
+        let rest = String.sub tail (dash + 1)
+            (String.length tail - dash - 1) in
+        if is_digits head && (rest = "" || is_digits rest)
+          then String.sub s 0 hash else s
+      end
+    end
+  let line_range_suffix query =
+    let hash = rindex query '#' in
+    if hash <= 0 then ""
+    else begin
+      let tail = String.sub query (hash + 1)
+          (String.length query - hash - 1) in
+      let dash = rindex tail '-' in
+      if dash < 0 then
+        if is_digits tail then "#" ^ tail else ""
+      else begin
+        let head = String.sub tail 0 dash in
+        let rest = String.sub tail (dash + 1)
+            (String.length tail - dash - 1) in
+        if not (is_digits head) then ""
+        else if rest = "" then "#" ^ head ^ "-"
+        else if not (is_digits rest) then ""
+        else begin
+          let start = int_of_string head in
+          let stop = int_of_string rest in
+          if stop < start then "#" ^ head ^ "-"
+          else if stop = start then "#" ^ head
+          else "#" ^ head ^ "-" ^ rest
+        end
+      end
+    end
+  let mention_search_base query =
+    let base = strip_line_range query in
+    if String.length base > 1
+        && base.[String.length base - 1] = '#'
+      then String.sub base 0 (String.length base - 1)
+      else base
+  let with_line_range query opts =
+    let suffix = line_range_suffix query in
+    if suffix = "" then opts
+    else List.map (fun x ->
+      if x.is_dir then x
+      else { x with value = x.value ^ suffix;
+                    display = x.display ^ suffix }) opts
+  let sorted_order opts =
+    List.stable_sort (fun a b ->
+      String.compare (List.nth opts a).display
+        (List.nth opts b).display)
+      (List.init (List.length opts) (fun i -> i))
+  let take n xs =
+    let rec go n xs =
+      if n <= 0 then [] else
+      match xs with [] -> [] | x :: r -> x :: go (n - 1) r in
+    go n xs
+  let command_options commands query ranked =
+    let order = sorted_order commands in
+    if query = "" then List.map (List.nth commands) order
+    else take 10 (List.filter_map (fun idx ->
+      if idx >= 0 && idx < List.length commands
+        then Some (List.nth commands (List.nth order idx))
+        else None) ranked)
+  let has_prefix s p =
+    String.length s >= String.length p
+    && String.sub s 0 (String.length p) = p
+  let contains hay needle =
+    let n = String.length hay and m = String.length needle in
+    let found = ref false in
+    for i = 0 to n - m do
+      if String.sub hay i m = needle then found := true
+    done; !found
+  let lower s = String.lowercase_ascii s
+  let reference_options query skills refs agents files
+      ranked_nonfile ranked_files =
+    let base = mention_search_base query in
+    match List.find_opt (fun x -> x.value = base) refs with
+    | Some x -> [x]
+    | None ->
+      let nested = ref (-1) in
+      List.iteri (fun i x ->
+        if has_prefix base (x.value ^ "/") then
+          if !nested < 0
+              || String.length x.value
+                 > String.length (List.nth refs !nested).value
+            then nested := i) refs;
+      if !nested >= 0 then begin
+        let ref_value = (List.nth refs !nested).value in
+        let subquery = String.sub base
+            (String.length ref_value + 1)
+            (String.length base - String.length ref_value - 1) in
+        let slash = rindex subquery '/' in
+        let dir, leaf =
+          if slash >= 0 then
+            (String.sub subquery 0 slash,
+             String.sub subquery (slash + 1)
+               (String.length subquery - slash - 1))
+          else ("", subquery) in
+        let leaf_lower = lower leaf in
+        let ref_prefix = ref_value ^ "/" in
+        let out = ref [] in
+        List.iter (fun x ->
+          if List.length !out < 20 && x.kind = 3
+              && has_prefix x.value ref_prefix then begin
+            let rest0 = String.sub x.value
+                (String.length ref_prefix)
+                (String.length x.value
+                 - String.length ref_prefix) in
+            let rest =
+              if rest0 <> ""
+                  && rest0.[String.length rest0 - 1] = '/'
+                then String.sub rest0 0
+                       (String.length rest0 - 1)
+                else rest0 in
+            let rslash = rindex rest '/' in
+            let parent, name =
+              if rslash >= 0 then
+                (String.sub rest 0 rslash,
+                 String.sub rest (rslash + 1)
+                   (String.length rest - rslash - 1))
+              else ("", rest) in
+            if parent = dir
+                && (leaf_lower = ""
+                    || contains (lower name) leaf_lower)
+              then out := !out @ [x]
+          end) files;
+        with_line_range query !out
+      end else begin
+        let non_file = skills @ refs @ agents in
+        let ranked = with_line_range query
+            (List.filter_map (fun idx ->
+               if idx >= 0 && idx < List.length files
+                 then Some (List.nth files idx) else None)
+               ranked_files) in
+        if query = "" then non_file @ ranked
+        else begin
+          let out = ref [] in
+          List.iter (fun idx ->
+            if List.length !out < 10 && idx >= 0
+                && idx < List.length non_file
+              then out := !out @ [List.nth non_file idx])
+            ranked_nonfile;
+          List.iter (fun x ->
+            if List.length !out < 10 then out := !out @ [x])
+            ranked;
+          !out
+        end
+      end
+  let refresh w =
+    let a = w.a and e = w.ke.Ke60.e in
+    if a.has_dismissed && a.dismissed = e.Ke60.text then
+      a.visible <- false
+    else begin
+      a.has_dismissed <- false;
+      if a.visible then begin
+        if e.Ke60.cursor <= a.index
+            || span_has_ws e.Ke60.text a.index e.Ke60.cursor
+          then a.visible <- false
+        else begin
+          a.query <- String.sub e.Ke60.text (a.index + 1)
+              (e.Ke60.cursor - a.index - 1);
+          a.opts <-
+            if a.mode = 1 then
+              command_options w.commands a.query w.ranked_cmds
+            else
+              reference_options a.query w.skills w.refs
+                w.agents w.files w.ranked_nonfile
+                w.ranked_files;
+          a.selected <- 0
+        end
+      end else if e.Ke60.cursor <> 0 then begin
+        if slash_trigger e.Ke60.text e.Ke60.cursor = 0 then begin
+          a.visible <- true; a.mode <- 1; a.index <- 0;
+          a.query <- String.sub e.Ke60.text 1
+              (e.Ke60.cursor - 1);
+          a.opts <- command_options w.commands a.query
+              w.ranked_cmds;
+          a.selected <- 0
+        end else begin
+          let index = mention_trigger e.Ke60.text
+              e.Ke60.cursor in
+          if index >= 0 then begin
+            a.visible <- true; a.mode <- 0; a.index <- index;
+            a.query <- String.sub e.Ke60.text (index + 1)
+                (e.Ke60.cursor - index - 1);
+            a.opts <- reference_options a.query w.skills
+                w.refs w.agents w.files w.ranked_nonfile
+                w.ranked_files;
+            a.selected <- 0
+          end
+        end
+      end
+    end
+  let ac_move a direction =
+    if a.visible && a.opts <> [] then begin
+      let count = List.length a.opts in
+      let sel = (a.selected + direction) mod count in
+      a.selected <- if sel < 0 then sel + count else sel
+    end
+  let ac_selected a =
+    if not a.visible || a.selected < 0
+        || a.selected >= List.length a.opts
+      then -1 else a.selected
+  let ac_select w =
+    let a = w.a and e = w.ke.Ke60.e in
+    let sel = ac_selected a in
+    if sel < 0 then "continue"
+    else begin
+      let x = List.nth a.opts sel in
+      if a.mode = 0 then begin
+        if x.kind = 2
+            && List.exists (fun (k, n, _, _) ->
+                 k = 2 && n = x.value) w.mentions then begin
+          a.visible <- false; "continue"
+        end else begin
+          let needs_space =
+            e.Ke60.cursor >= String.length e.Ke60.text
+            || e.Ke60.text.[e.Ke60.cursor] <> ' ' in
+          let shown = "@" ^ x.value in
+          let insert = if needs_space then shown ^ " "
+                       else shown in
+          let start = a.index in
+          Ke60.replace e a.index e.Ke60.cursor insert;
+          let moved = ref false in
+          if x.kind = 0 || x.kind = 3 then
+            w.mentions <- List.map (fun (k, n, s, en) ->
+              if not !moved && (k = 0 || k = 3)
+                  && n = x.value then begin
+                moved := true;
+                (x.kind, n, start,
+                 start + String.length shown)
+              end else (k, n, s, en)) w.mentions;
+          if not !moved then
+            w.mentions <- w.mentions
+              @ [(x.kind, x.value, start,
+                  start + String.length shown)];
+          a.visible <- false; "continue"
+        end
+      end else if x.queueable || x.takes_args then begin
+        Ke60.replace e 0 e.Ke60.cursor ("/" ^ x.value ^ " ");
+        a.visible <- false; "continue"
+      end else begin
+        Ke60.delete_range e a.index e.Ke60.cursor;
+        a.visible <- false;
+        if x.cmd_id <> "" then "run:" ^ x.cmd_id
+        else "run:" ^ x.value
+      end
+    end
+  let ac_complete w =
+    let a = w.a and e = w.ke.Ke60.e in
+    let sel = ac_selected a in
+    if sel >= 0 && a.mode = 0
+        && (List.nth a.opts sel).is_dir then begin
+      let value = (List.nth a.opts sel).value in
+      let path =
+        if value <> ""
+            && value.[String.length value - 1] = '/'
+          then value
+        else if value <> ""
+            && value.[String.length value - 1] = '\\'
+          then String.sub value 0 (String.length value - 1)
+               ^ "/"
+        else value ^ "/" in
+      Ke60.replace e a.index e.Ke60.cursor ("@" ^ path);
+      a.selected <- 0; "continue"
+    end else ac_select w
+  let ac_hide w =
+    let a = w.a and e = w.ke.Ke60.e in
+    if a.visible then begin
+      a.visible <- false;
+      a.dismissed <- e.Ke60.text;
+      a.has_dismissed <- true
+    end
+  let reset_masks w =
+    w.ke.Ke60.mask1 <- 0; w.ke.Ke60.mask2 <- 0;
+    w.ke.Ke60.loop_mask <- 0
+  let after_label w label =
+    if Ke60.starts label "submit:" then begin
+      let mode, text =
+        if Ke60.starts label "submit:normal:" then
+          (0, String.sub label 14
+                (String.length label - 14))
+        else if Ke60.starts label "submit:shell:" then
+          (1, String.sub label 13
+                (String.length label - 13))
+        else (0, "") in
+      ignore (hist_append w.h text mode);
+      w.a.visible <- false;
+      w.mentions <- []
+    end;
+    label
+  let should_refresh label =
+    not (Ke60.starts label "editor:")
+    && not (List.mem label
+          ["suspend"; "interrupt"; "repaint"; "release-drop";
+           "key-continue"; "ctrl-continue"; "meta-continue";
+           "history-continue"; "tab-continue"])
+  let ac_run w l result =
+    w.ke.Ke60.loop_mask <- w.ke.Ke60.loop_mask
+      + Ke60.loop_action l 4 1;
+    "ac-" ^ result
+  let do_select w l =
+    if ac_selected w.a < 0 then "ac-select-none"
+    else begin
+      let result = ac_select w in
+      if Ke60.starts result "run:" then ac_run w l result
+      else "ac-select"
+    end
+  let do_complete w l =
+    if ac_selected w.a < 0 then "ac-complete-none"
+    else begin
+      let result = ac_complete w in
+      if Ke60.starts result "run:" then ac_run w l result
+      else begin
+        if w.a.visible then refresh w;
+        "ac-complete"
+      end
+    end
+  let do_tab w l =
+    if w.a.visible then do_complete w l
+    else (refresh w; "tab-refresh")
+  let do_hide w = ac_hide w; "ac-hide"
+  let do_hist w direction =
+    let e = w.ke.Ke60.e in
+    let gate =
+      if direction < 0 then prev_gate e.Ke60.cursor w.first_row
+      else next_gate e.Ke60.cursor
+             (String.length e.Ke60.text) w.last_row in
+    if gate = "jump0" then begin
+      e.Ke60.cursor <- 0; e.Ke60.anchor <- -1;
+      w.a.visible <- false; "hist-jump0"
+    end else if gate = "jump_end" then begin
+      e.Ke60.cursor <- String.length e.Ke60.text;
+      e.Ke60.anchor <- -1; w.a.visible <- false;
+      "hist-jump-end"
+    end else if gate = "visual_up" then "hist-visual-up"
+    else if gate = "visual_down" then "hist-visual-down"
+    else begin
+      w.h.cur_text <- e.Ke60.text;
+      w.h.cur_mode <- e.Ke60.mode;
+      let moved = hist_move w.h direction in
+      if moved = "none" then "hist-none"
+      else begin
+        e.Ke60.text <- w.h.cur_text;
+        e.Ke60.mode <- w.h.cur_mode;
+        e.Ke60.cursor <-
+          if direction < 0 then 0
+          else String.length e.Ke60.text;
+        e.Ke60.anchor <- -1;
+        w.a.visible <- false;
+        if direction < 0 then "hist-prev" else "hist-next"
+      end
+    end
+  let do_up w =
+    if w.a.visible then (ac_move w.a (-1); "ac-up")
+    else do_hist w (-1)
+  let do_down w =
+    if w.a.visible then (ac_move w.a 1; "ac-down")
+    else do_hist w 1
+  let plain w l s payload =
+    if w.ke.Ke60.p.Ke60.pasting then
+      Ke60.event w.ke l s ("plain:" ^ payload)
+    else begin
+      let label = ref "continue" in
+      let i = ref 0 in
+      let n = String.length payload in
+      let stop = ref false in
+      while !i < n && not !stop do
+        let b = Char.code payload.[!i] in
+        if b = 9 then (label := do_tab w l; incr i)
+        else if b = 13 || b = 10 then begin
+          if w.a.visible then label := do_select w l
+          else begin
+            label := after_label w
+              (Ke60.event w.ke l s
+                 ("plain:" ^ String.sub payload !i 1));
+            if Ke60.starts !label "submit:" || !label = "exit"
+              then stop := true
+          end;
+          incr i
+        end else if b = 27 then begin
+          if w.a.visible then label := do_hide w
+          else begin
+            label := Ke60.event w.ke l s
+              ("plain:" ^ String.sub payload !i 1);
+            refresh w
+          end;
+          incr i
+        end else begin
+          let clen =
+            if b >= 32 then Ke60.cp_len_at payload !i else 1 in
+          let unit = String.sub payload !i clen in
+          label := after_label w
+            (Ke60.event w.ke l s ("plain:" ^ unit));
+          if Ke60.starts !label "submit:" || !label = "exit"
+            then stop := true
+          else if should_refresh !label then refresh w;
+          i := !i + clen
+        end
+      done;
+      !label
+    end
+  let key w l s ev kind code mods =
+    if kind = 9 && code = 0 then do_up w
+    else if kind = 9 && code = 1 then do_down w
+    else if kind = 5 then do_tab w l
+    else if kind = 4 && mods land 1 = 0 && w.a.visible
+      then do_select w l
+    else if kind = 3 && w.a.visible then do_hide w
+    else begin
+      let label = after_label w (Ke60.event w.ke l s ev) in
+      if Ke60.starts label "submit:" || label = "exit" then label
+      else begin
+        if should_refresh label then refresh w;
+        label
+      end
+    end
+  let event w l s ev =
+    reset_masks w;
+    if ev = "paste:end" then begin
+      let label = Ke60.event w.ke l s ev in
+      refresh w; label
+    end else if Ke60.starts ev "plain:" then
+      plain w l s (String.sub ev 6 (String.length ev - 6))
+    else if Ke60.starts ev "key:" then begin
+      let f = Ke60.split_esc ev ':' in
+      let get i = match List.nth_opt f i with
+        | Some v -> int_of_string (Ke60.unesc v)
+        | None -> 0 in
+      key w l s ev (get 1) (get 2) (get 3)
+    end else Ke60.event w.ke l s ev
+  let rank_parse s =
+    if s = "" then []
+    else List.map int_of_string (Ke60.split_esc s ',')
+  let trace w l s idx label =
+    Ke60.trace w.ke l s idx label
+    ^ ":" ^ Ke60.esc (hist_probe w.h)
+    ^ ":" ^ Ke60.esc (ac_probe w.a)
+    ^ ":" ^ Ke60.esc (mentions_probe w.mentions)
+    ^ ":" ^ (if w.first_row then "1" else "0")
+    ^ "," ^ (if w.last_row then "1" else "0")
+  let script spec =
+    let w = { ke = { Ke60.e = { Ke60.text = "";
+                      Ke60.cursor = 0; Ke60.anchor = -1;
+                      Ke60.mode = 0; Ke60.undo = [];
+                      Ke60.redo = [] };
+                    Ke60.p = { Ke60.pasting = false;
+                               Ke60.inserts = 0 };
+                    Ke60.repaint = 0; Ke60.mask1 = 0;
+                    Ke60.mask2 = 0; Ke60.loop_mask = 0 };
+              h = { texts = []; modes = []; index = 0;
+                    draft_text = ""; draft_mode = 0;
+                    has_draft = false; cur_text = "";
+                    cur_mode = 0 };
+              a = { visible = false; mode = 0; index = 0;
+                    query = ""; selected = 0; opts = [];
+                    dismissed = ""; has_dismissed = false };
+              mentions = []; skills = []; refs = [];
+              agents = []; files = []; commands = [];
+              ranked_nonfile = []; ranked_files = [];
+              ranked_cmds = []; first_row = true;
+              last_row = true } in
+    fixture w;
+    let l = { Ke60.phase = 2; Ke60.draws = 1; Ke60.events = 0;
+              Ke60.submits = 0; Ke60.commands = 0;
+              Ke60.interrupts = 0; Ke60.cleanups = 0;
+              Ke60.exit_code = -1 } in
+    let s = { Ke60.phase = 0; Ke60.enters = 0;
+              Ke60.restores = 0; Ke60.exit_code = -1 } in
+    w.ke.Ke60.mask1 <- Ke60.session_event s 0 0;
+    let traces = ref [trace w l s 0 "start"] in
+    let ops = Ke60.split_esc spec ';' in
+    List.iteri (fun idx raw ->
+      let label =
+        if Ke60.starts raw "resume|" then begin
+          reset_masks w;
+          let text = Ke60.unesc
+              (String.sub raw 7 (String.length raw - 7)) in
+          w.ke.Ke60.e.Ke60.text <- text;
+          w.ke.Ke60.e.Ke60.cursor <- String.length text;
+          w.ke.Ke60.e.Ke60.anchor <- -1;
+          refresh w; "resume"
+        end else if Ke60.starts raw "rows|" then begin
+          reset_masks w;
+          let f = Ke60.split_esc (Ke60.unesc raw) '|' in
+          let g = Ke60.split_esc
+              (match List.nth_opt f 1 with
+               | Some v -> v | None -> "") ',' in
+          let get i = match List.nth_opt g i with
+            | Some v -> int_of_string v | None -> 0 in
+          w.first_row <- get 0 <> 0;
+          w.last_row <- get 1 <> 0;
+          "rows"
+        end else if Ke60.starts raw "rank|" then begin
+          reset_masks w;
+          let f = Ke60.split_esc (Ke60.unesc raw) '|' in
+          let get i = match List.nth_opt f i with
+            | Some v -> v | None -> "" in
+          w.ranked_nonfile <- rank_parse (get 1);
+          w.ranked_files <- rank_parse (get 2);
+          w.ranked_cmds <- rank_parse (get 3);
+          "rank"
+        end else if raw = "opts|empty" then begin
+          reset_masks w; clear_opts w; "opts-empty"
+        end else if raw = "opts|fixture" then begin
+          reset_masks w; fixture w; "opts-fixture"
+        end else event w l s (Ke60.unesc raw) in
+      traces := trace w l s (idx + 1) label :: !traces) ops;
+    String.concat ";" (List.rev !traces)
+    ^ Printf.sprintf "#ops=%d" (List.length ops)
+end
+let hw61_script = Hw61.script
+
+let () =
+  line "histwire.hist_submit_recall" (hw61_script "plain:first\\r;plain:second\\r;key:9:0:0;key:9:0:0;key:9:1:0;key:9:1:0");
+  line "histwire.hist_recall_past_oldest" (hw61_script "plain:one\\r;key:9:0:0;key:9:0:0;key:9:0:0");
+  line "histwire.hist_recall_past_newest" (hw61_script "plain:one\\r;key:9:0:0;key:9:1:0;key:9:1:0");
+  line "histwire.hist_draft_restore" (hw61_script "plain:one\\r;plain:draft;key:9:0:0;key:9:1:0");
+  line "histwire.hist_draft_empty" (hw61_script "plain:one\\r;key:9:0:0;key:9:1:0");
+  line "histwire.hist_duplicate_refused" (hw61_script "plain:same\\r;plain:same\\r;plain:same\\r;key:9:0:0");
+  line "histwire.hist_dup_mode_diff" (hw61_script "plain:ls\\r;plain:!ls\\r;key:9:0:0;key:9:0:0");
+  line "histwire.hist_shell_recall_mode" (hw61_script "plain:!ls -la\\r;key:9:0:0;plain:\\r");
+  line "histwire.hist_recall_then_submit" (hw61_script "plain:hello\\r;key:9:0:0;plain:\\r;key:9:0:0");
+  line "histwire.hist_edited_refuse" (hw61_script "plain:one\\r;plain:two\\r;key:9:0:0;plain:X;key:9:0:0;key:9:1:0");
+  line "histwire.hist_empty_up_down" (hw61_script "key:9:0:0;key:9:1:0;plain:x\\r");
+  line "histwire.hist_exit_no_append" (hw61_script "plain:one\\r;plain:quit\\r");
+  line "histwire.hist_empty_submit_no_append" (hw61_script "plain:\\r;plain:  \\r;key:9:0:0");
+  line "histwire.hist_cursor_back_zero" (hw61_script "plain:abcdef\\r;key:9:0:0;plain:Z\\r");
+  line "histwire.hist_cursor_fwd_end" (hw61_script "plain:abcdef\\r;plain:xy;key:9:0:0;key:9:1:0;plain:Z\\r");
+  line "histwire.hist_multiline_recall" (hw61_script "plain:one;key:4:0:1;plain:two\\r;key:9:0:0;key:9:1:0");
+  line "histwire.hist_cap50" (hw61_script "plain:e0\\r;plain:e1\\r;plain:e2\\r;plain:e3\\r;plain:e4\\r;plain:e5\\r;plain:e6\\r;plain:e7\\r;plain:e8\\r;plain:e9\\r;plain:e10\\r;plain:e11\\r;plain:e12\\r;plain:e13\\r;plain:e14\\r;plain:e15\\r;plain:e16\\r;plain:e17\\r;plain:e18\\r;plain:e19\\r;plain:e20\\r;plain:e21\\r;plain:e22\\r;plain:e23\\r;plain:e24\\r;plain:e25\\r;plain:e26\\r;plain:e27\\r;plain:e28\\r;plain:e29\\r;plain:e30\\r;plain:e31\\r;plain:e32\\r;plain:e33\\r;plain:e34\\r;plain:e35\\r;plain:e36\\r;plain:e37\\r;plain:e38\\r;plain:e39\\r;plain:e40\\r;plain:e41\\r;plain:e42\\r;plain:e43\\r;plain:e44\\r;plain:e45\\r;plain:e46\\r;plain:e47\\r;plain:e48\\r;plain:e49\\r;plain:e50\\r;plain:e51\\r;plain:e52\\r;plain:e53\\r;plain:e54\\r;key:9:0:0;key:9:0:0;key:9:0:0");
+  line "histwire.hist_cap50_oldest" (hw61_script "plain:e0\\r;plain:e1\\r;plain:e2\\r;plain:e3\\r;plain:e4\\r;plain:e5\\r;plain:e6\\r;plain:e7\\r;plain:e8\\r;plain:e9\\r;plain:e10\\r;plain:e11\\r;plain:e12\\r;plain:e13\\r;plain:e14\\r;plain:e15\\r;plain:e16\\r;plain:e17\\r;plain:e18\\r;plain:e19\\r;plain:e20\\r;plain:e21\\r;plain:e22\\r;plain:e23\\r;plain:e24\\r;plain:e25\\r;plain:e26\\r;plain:e27\\r;plain:e28\\r;plain:e29\\r;plain:e30\\r;plain:e31\\r;plain:e32\\r;plain:e33\\r;plain:e34\\r;plain:e35\\r;plain:e36\\r;plain:e37\\r;plain:e38\\r;plain:e39\\r;plain:e40\\r;plain:e41\\r;plain:e42\\r;plain:e43\\r;plain:e44\\r;plain:e45\\r;plain:e46\\r;plain:e47\\r;plain:e48\\r;plain:e49\\r;plain:e50\\r;plain:e51\\r;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0");
+  line "histwire.gate_jump0" (hw61_script "plain:hello;key:9:0:0;key:9:0:0");
+  line "histwire.gate_jump_end" (hw61_script "plain:hello;key:11:0:0;key:9:1:0;key:9:1:0");
+  line "histwire.gate_visual_up" (hw61_script "rows|0,1;plain:hello;key:9:0:0");
+  line "histwire.gate_visual_down" (hw61_script "rows|1,0;plain:hello;key:11:0:0;key:9:1:0");
+  line "histwire.gate_visual_both" (hw61_script "rows|0,0;plain:hello;key:9:3:0;key:9:0:0;key:9:1:0");
+  line "histwire.gate_recall_cursor0_rows_visual" (hw61_script "rows|0,0;plain:one\\r;plain:ab;key:11:0:0;key:9:0:0");
+  line "histwire.gate_recall_cursor_end_rows_visual" (hw61_script "rows|0,0;plain:one\\r;plain:ab;key:9:0:0;key:9:1:0");
+  line "histwire.gate_jump_then_recall" (hw61_script "plain:one\\r;plain:two\\r;plain:xy;key:9:0:0;key:9:0:0;key:9:0:0");
+  line "histwire.ac_slash_open" (hw61_script "plain:/");
+  line "histwire.ac_slash_typed_ranked" (hw61_script "rank|||2;plain:/mo");
+  line "histwire.ac_slash_typed_unranked" (hw61_script "plain:/mo");
+  line "histwire.ac_slash_move_wrap" (hw61_script "plain:/;key:9:0:0;key:9:1:0;key:9:1:0");
+  line "histwire.ac_slash_select_run" (hw61_script "plain:/;key:9:1:0;key:4:0:0");
+  line "histwire.ac_slash_select_help" (hw61_script "rank|||1;plain:/he;key:4:0:0");
+  line "histwire.ac_slash_select_queueable" (hw61_script "rank|||2;plain:/mo;key:4:0:0;plain:arg\\r");
+  line "histwire.ac_slash_select_takes_args" (hw61_script "rank|||0;plain:/co;key:4:0:0");
+  line "histwire.ac_slash_tab_complete" (hw61_script "rank|||2;plain:/mo;key:5:0:0");
+  line "histwire.ac_slash_tab_run" (hw61_script "rank|||1;plain:/he;key:5:0:0");
+  line "histwire.ac_slash_esc_hide" (hw61_script "plain:/mo;key:3:0:0;plain:x");
+  line "histwire.ac_slash_dismissed_tab" (hw61_script "plain:/;key:3:0:0;key:5:0:0");
+  line "histwire.ac_slash_dismissed_retype" (hw61_script "plain:/;key:3:0:0;plain:\\x7f;plain:/");
+  line "histwire.ac_slash_space_hides" (hw61_script "plain:/mo ");
+  line "histwire.ac_slash_backspace_refresh" (hw61_script "rank|||2;plain:/mo;plain:\\x7f");
+  line "histwire.ac_slash_mid_no_open" (hw61_script "plain:x /mo");
+  line "histwire.ac_slash_enter_no_opts" (hw61_script "plain:/zz;key:4:0:0");
+  line "histwire.ac_slash_tab_no_opts" (hw61_script "plain:/zz;key:5:0:0");
+  line "histwire.ac_slash_up_down_not_hist" (hw61_script "plain:one\\r;plain:/;key:9:0:0;key:9:1:0;key:3:0:0;key:9:0:0");
+  line "histwire.ac_mention_open_empty" (hw61_script "plain:@");
+  line "histwire.ac_mention_agent" (hw61_script "rank|3||;plain:@bu;key:4:0:0;plain:hi\\r");
+  line "histwire.ac_mention_agent_tab" (hw61_script "rank|3||;plain:@bu;key:5:0:0");
+  line "histwire.ac_mention_file" (hw61_script "rank||0|;plain:x @sr;key:4:0:0");
+  line "histwire.ac_mention_skill" (hw61_script "rank|0||;plain:@sk;key:4:0:0");
+  line "histwire.ac_mention_skill_dup" (hw61_script "rank|0||;plain:@sk;key:4:0:0;plain:@sk;key:4:0:0");
+  line "histwire.ac_mention_ref_exact" (hw61_script "plain:@docs;key:4:0:0");
+  line "histwire.ac_mention_nested" (hw61_script "plain:@docs/");
+  line "histwire.ac_mention_nested_leaf" (hw61_script "plain:@docs/g;key:4:0:0");
+  line "histwire.ac_mention_nested_deep" (hw61_script "plain:@docs/sub/;key:4:0:0");
+  line "histwire.ac_mention_range" (hw61_script "plain:@docs/guide#3-5;key:4:0:0");
+  line "histwire.ac_mention_dir_complete" (hw61_script "rank||2|;plain:@src;key:5:0:0");
+  line "histwire.ac_mention_dir_then_file" (hw61_script "rank||2,0|;plain:@src;key:5:0:0;key:4:0:0");
+  line "histwire.ac_mention_backslash_dir" (hw61_script "rank||6|;plain:@win;key:5:0:0");
+  line "histwire.ac_mention_move" (hw61_script "plain:@;key:9:1:0;key:9:1:0;key:9:0:0;key:4:0:0");
+  line "histwire.ac_mention_esc_hide" (hw61_script "rank|3||;plain:@bu;key:3:0:0;plain:x");
+  line "histwire.ac_mention_space_hides" (hw61_script "plain:@bu ");
+  line "histwire.ac_mention_no_ws_before" (hw61_script "plain:a@bu");
+  line "histwire.ac_mention_cursor_before_hide" (hw61_script "rank|3||;plain:@bu;key:11:0:0");
+  line "histwire.ac_mention_submit_clears" (hw61_script "rank|3||;plain:@bu;key:4:0:0;plain:go\\r;key:9:0:0");
+  line "histwire.ac_mention_ranked_both" (hw61_script "rank|3|0|;plain:@b");
+  line "histwire.ac_mention_empty_ranked_files" (hw61_script "rank||1,0|;plain:@");
+  line "histwire.tab_refresh_slash" (hw61_script "plain:/mo;key:3:0:0;plain:\\x7f\\x7f;key:5:0:0");
+  line "histwire.tab_refresh_mention" (hw61_script "resume|@bu;rank|3||;key:5:0:0");
+  line "histwire.tab_refresh_plain_text" (hw61_script "plain:hello;key:5:0:0");
+  line "histwire.tab_plain_byte" (hw61_script "rank|||2;plain:/mo\\t");
+  line "histwire.tab_plain_byte_mention" (hw61_script "rank|3||;plain:@bu\\t");
+  line "histwire.enter_plain_byte_select" (hw61_script "rank|||2;plain:/mo\\r");
+  line "histwire.enter_plain_byte_run" (hw61_script "rank|||1;plain:/he\\r");
+  line "histwire.esc_plain_byte_hide" (hw61_script "plain:/mo\\x1b");
+  line "histwire.esc_plain_byte_shell" (hw61_script "plain:!ls\\x1b\\r");
+  line "histwire.enter_shift_newline_ac" (hw61_script "plain:/;key:4:0:1");
+  line "histwire.input_refresh_open_close" (hw61_script "plain:@;plain:\\x7f;plain:/;plain:\\x7f");
+  line "histwire.input_ctrl_c_clears_ac" (hw61_script "plain:/mo;plain:\\x03;plain:x\\r");
+  line "histwire.input_backspace_to_trigger" (hw61_script "rank|3||;plain:@bu;plain:\\x7f\\x7f\\x7f");
+  line "histwire.input_left_hides" (hw61_script "plain:@bu;key:9:3:0;key:9:3:0;key:9:3:0");
+  line "histwire.input_paste_mention" (hw61_script "rank|3||;paste:start;plain:@bu;paste:end;key:4:0:0");
+  line "histwire.input_paste_slash" (hw61_script "paste:start;plain:/;paste:end;key:9:1:0;key:4:0:0");
+  line "histwire.input_resume_slash" (hw61_script "resume|/mo;rank|||2;key:5:0:0");
+  line "histwire.input_resume_mention" (hw61_script "rank|3||;resume|@bu;key:4:0:0");
+  line "histwire.input_key_char_slash" (hw61_script "key:1:47:0;key:1:109:0");
+  line "histwire.input_key_char_mention" (hw61_script "rank|3||;key:1:64:0;key:1:98:0;key:4:0:0");
+  line "histwire.opts_empty_slash" (hw61_script "opts|empty;plain:/");
+  line "histwire.opts_empty_mention" (hw61_script "opts|empty;plain:@");
+  line "histwire.opts_empty_enter" (hw61_script "opts|empty;plain:/;key:4:0:0");
+  line "histwire.opts_fixture_restore" (hw61_script "opts|empty;plain:/;key:3:0:0;opts|fixture;plain:\\x7f;plain:/");
+  line "histwire.rank_cmds_order" (hw61_script "rank|||3,2,1,0;plain:/x");
+  line "histwire.rank_nonfile_order" (hw61_script "rank|4,3,2,1,0||;plain:@x");
+  line "histwire.rank_files_order" (hw61_script "rank||6,5,4,3,2,1,0|;plain:@x");
+  line "histwire.rank_out_of_range" (hw61_script "rank|99,-1|99|99;plain:@x");
+  line "histwire.rank_change_mid" (hw61_script "plain:/mo;rank|||2;key:5:0:0");
+  line "histwire.flow_submit_recall_slash" (hw61_script "plain:/clear x\\r;key:9:0:0;key:9:1:0");
+  line "histwire.flow_ac_then_hist" (hw61_script "plain:first\\r;rank|3||;plain:@bu;key:4:0:0;plain:\\r;key:9:0:0;key:9:0:0");
+  line "histwire.flow_hist_draft_ac" (hw61_script "plain:one\\r;plain:/;key:3:0:0;key:9:0:0;key:9:1:0");
+  line "histwire.flow_shell_hist_ac" (hw61_script "plain:!ls\\r;plain:/;key:9:1:0;key:4:0:0");
+  line "histwire.sweep_submit1" (hw61_script "plain:item0\\r;key:9:0:0");
+  line "histwire.sweep_submit2" (hw61_script "plain:item0\\r;plain:item1\\r;key:9:0:0;key:9:0:0");
+  line "histwire.sweep_submit3" (hw61_script "plain:item0\\r;plain:item1\\r;plain:item2\\r;key:9:0:0;key:9:0:0;key:9:0:0");
+  line "histwire.sweep_submit4" (hw61_script "plain:item0\\r;plain:item1\\r;plain:item2\\r;plain:item3\\r;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0");
+  line "histwire.sweep_submit5" (hw61_script "plain:item0\\r;plain:item1\\r;plain:item2\\r;plain:item3\\r;plain:item4\\r;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0");
+  line "histwire.sweep_submit6" (hw61_script "plain:item0\\r;plain:item1\\r;plain:item2\\r;plain:item3\\r;plain:item4\\r;plain:item5\\r;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0");
+  line "histwire.sweep_submit7" (hw61_script "plain:item0\\r;plain:item1\\r;plain:item2\\r;plain:item3\\r;plain:item4\\r;plain:item5\\r;plain:item6\\r;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0");
+  line "histwire.sweep_submit8" (hw61_script "plain:item0\\r;plain:item1\\r;plain:item2\\r;plain:item3\\r;plain:item4\\r;plain:item5\\r;plain:item6\\r;plain:item7\\r;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0;key:9:0:0");
+  line "histwire.sweep_ac_move1" (hw61_script "plain:/;key:9:1:0;key:4:0:0");
+  line "histwire.sweep_ac_move2" (hw61_script "plain:/;key:9:1:0;key:9:1:0;key:4:0:0");
+  line "histwire.sweep_ac_move3" (hw61_script "plain:/;key:9:1:0;key:9:1:0;key:9:1:0;key:4:0:0");
+  line "histwire.sweep_ac_move4" (hw61_script "plain:/;key:9:1:0;key:9:1:0;key:9:1:0;key:9:1:0;key:4:0:0");
+  line "histwire.sweep_ac_move5" (hw61_script "plain:/;key:9:1:0;key:9:1:0;key:9:1:0;key:9:1:0;key:9:1:0;key:4:0:0");
+  line "histwire.sweep_ac_move6" (hw61_script "plain:/;key:9:1:0;key:9:1:0;key:9:1:0;key:9:1:0;key:9:1:0;key:9:1:0;key:4:0:0");
+  line "histwire.sweep_mention_rank0" (hw61_script "rank|0||;plain:@x;key:4:0:0");
+  line "histwire.sweep_mention_rank1" (hw61_script "rank|1||;plain:@x;key:4:0:0");
+  line "histwire.sweep_mention_rank2" (hw61_script "rank|2||;plain:@x;key:4:0:0");
+  line "histwire.sweep_mention_rank3" (hw61_script "rank|3||;plain:@x;key:4:0:0");
+  line "histwire.sweep_mention_rank4" (hw61_script "rank|4||;plain:@x;key:4:0:0");
+  line "histwire.sweep_file_rank0" (hw61_script "rank||0|;plain:@x;key:5:0:0");
+  line "histwire.sweep_file_rank1" (hw61_script "rank||1|;plain:@x;key:5:0:0");
+  line "histwire.sweep_file_rank2" (hw61_script "rank||2|;plain:@x;key:5:0:0");
+  line "histwire.sweep_file_rank3" (hw61_script "rank||3|;plain:@x;key:5:0:0");
+  line "histwire.sweep_file_rank4" (hw61_script "rank||4|;plain:@x;key:5:0:0");
+  line "histwire.sweep_file_rank5" (hw61_script "rank||5|;plain:@x;key:5:0:0");
+  line "histwire.sweep_file_rank6" (hw61_script "rank||6|;plain:@x;key:5:0:0");
+  line "histwire.sweep_cmd_rank0" (hw61_script "rank|||0;plain:/x;key:4:0:0");
+  line "histwire.sweep_cmd_rank1" (hw61_script "rank|||1;plain:/x;key:4:0:0");
+  line "histwire.sweep_cmd_rank2" (hw61_script "rank|||2;plain:/x;key:4:0:0");
+  line "histwire.sweep_cmd_rank3" (hw61_script "rank|||3;plain:/x;key:4:0:0");
+  line "histwire.sweep_rows00" (hw61_script "rows|0,0;plain:hello;key:9:3:0;key:9:0:0;key:9:1:0");
+  line "histwire.sweep_rows01" (hw61_script "rows|0,1;plain:hello;key:9:3:0;key:9:0:0;key:9:1:0");
+  line "histwire.sweep_rows10" (hw61_script "rows|1,0;plain:hello;key:9:3:0;key:9:0:0;key:9:1:0");
+  line "histwire.sweep_rows11" (hw61_script "rows|1,1;plain:hello;key:9:3:0;key:9:0:0;key:9:1:0");
