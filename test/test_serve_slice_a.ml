@@ -2733,4 +2733,111 @@ let () =
      | "failed", Some error -> error.Message.type_ = "rate-limit"
      | _ -> false);
 
+  (* ===== D24 timeout counter vs general arm (xiaomao 87155) =====
+     Face: the timeouts counter interleaved with general-arm
+     provider failures in one drain (Session_runner.
+     call_provider -> retry_policy_decision). D11-timeout
+     pins the pure-timeout three-retry cap and D15-timeout
+     the counter across the unreachable arm; whether a
+     provider failure increments or resets timeouts is
+     unpinned end to end, no product change:
+     (D24) timeout, provider x3 alternating then success:
+     7 calls, gaps jittered [2000;4000;8000;10000;10000;
+     10000] on the general index -- provider failures do
+     not increment timeouts (else the fourth failure would
+     refuse), idle succeeded.
+     (D24-noreset) timeout x3, provider, timeout: the
+     provider retry is allowed at timeouts=3 and does not
+     reset it, so the fourth timeout is refused: 5 calls,
+     4 sleeps jittered [2000;4000;8000;10000], Failed
+     timeout, idle failed.
+     (D24-position) provider x3, timeout x4: 7 calls, 6
+     sleeps jittered [2000;4000;8000;10000;10000;10000],
+     Failed timeout -- the cap counts timeouts, not the
+     schedule position. *)
+  let timeout_d24 = failing_error "timeout" "timed out" in
+  let session, runner, requests, sleeps =
+    d15_leg
+      [
+        timeout_d24;
+        provider_error_d15;
+        timeout_d24;
+        provider_error_d15;
+        timeout_d24;
+        provider_error_d15;
+      ]
+  in
+  check "D24 outcome"
+    (prompt runner session "d24" = Session_runner.Succeeded);
+  check "D24 seven calls" (List.length !requests = 7);
+  check "D24 attempts"
+    (List.map
+       (fun r -> r.Session_runner.attempt)
+       (List.rev !requests)
+    = [ 1; 2; 3; 4; 5; 6; 7 ]);
+  check "D24 provider does not increment timeouts"
+    (match List.rev !sleeps with
+     | [ s1; s2; s3; s4; s5; s6 ] ->
+         in_jitter 2000 s1 && in_jitter 4000 s2
+         && in_jitter 8000 s3
+         && List.for_all (in_jitter 10_000) [ s4; s5; s6 ]
+     | _ -> false);
+  check "D24 idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+  let session, runner, requests, sleeps =
+    d15_leg
+      [
+        timeout_d24;
+        timeout_d24;
+        timeout_d24;
+        provider_error_d15;
+        timeout_d24;
+      ]
+  in
+  (match prompt runner session "d24-noreset" with
+   | Session_runner.Failed error ->
+       check "D24-noreset type" (error.Message.type_ = "timeout")
+   | _ -> failwith "test_serve_slice_a: d24-noreset outcome");
+  check "D24-noreset five calls" (List.length !requests = 5);
+  check "D24-noreset provider does not reset timeouts"
+    (match List.rev !sleeps with
+     | [ s1; s2; s3; s4 ] ->
+         in_jitter 2000 s1 && in_jitter 4000 s2
+         && in_jitter 8000 s3 && in_jitter 10_000 s4
+     | _ -> false);
+  check "D24-noreset no assistant" (assistants session = []);
+  check "D24-noreset idle failed"
+    (match idle_outcome session with
+     | "failed", Some error -> error.Message.type_ = "timeout"
+     | _ -> false);
+  let session, runner, requests, sleeps =
+    d15_leg
+      [
+        provider_error_d15;
+        provider_error_d15;
+        provider_error_d15;
+        timeout_d24;
+        timeout_d24;
+        timeout_d24;
+        timeout_d24;
+      ]
+  in
+  (match prompt runner session "d24-position" with
+   | Session_runner.Failed error ->
+       check "D24-position type" (error.Message.type_ = "timeout")
+   | _ -> failwith "test_serve_slice_a: d24-position outcome");
+  check "D24-position seven calls" (List.length !requests = 7);
+  check "D24-position cap counts timeouts not position"
+    (match List.rev !sleeps with
+     | [ s1; s2; s3; s4; s5; s6 ] ->
+         in_jitter 2000 s1 && in_jitter 4000 s2
+         && in_jitter 8000 s3
+         && List.for_all (in_jitter 10_000) [ s4; s5; s6 ]
+     | _ -> false);
+  check "D24-position no assistant" (assistants session = []);
+  check "D24-position idle failed"
+    (match idle_outcome session with
+     | "failed", Some error -> error.Message.type_ = "timeout"
+     | _ -> false);
+
   print_endline "test_serve_slice_a ok"
