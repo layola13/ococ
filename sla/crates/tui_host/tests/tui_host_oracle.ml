@@ -4314,4 +4314,734 @@ let () =
   line "cr.entry_e_no_active" (cr_entry_decode [| "id"; "integrationID"; "label" |] [| 0; 0; 0 |]);
   line "cr.entry_e_active_wrong" (cr_entry_decode [| "id"; "integrationID"; "label"; "active" |] [| 0; 0; 0; 0 |]);
   line "cr.entry_e_no_value" (cr_entry_decode [| "id"; "integrationID"; "label"; "active" |] [| 0; 0; 0; 2 |]);
-  line "cr.entry_e_value_wrong" (cr_entry_decode [| "id"; "integrationID"; "label"; "active"; "value" |] [| 0; 0; 0; 2; 0 |]);
+  line "cr.entry_e_value_wrong" (cr_entry_decode [| "id"; "integrationID"; "label"; "active"; "value" |] [| 0; 0; 0; 2; 0 |]);;
+(* HTTP payload mirror: lib/ai_request_transport.ml +
+   deterministic lib/ai_http_runtime.ml + Ai_core
+   endpoint_render, flat rows, picosecond durations. *)
+  let ht_join_kv pairs =
+  pairs |> List.map (fun (k, v) -> k ^ "=" ^ v)
+  |> String.concat ";" in
+
+  let ht_merge_headers base overlay =
+  let lower = String.lowercase_ascii in
+  let kept =
+    List.filter
+      (fun (key, _) ->
+        not (List.exists (fun (k, _) -> lower k = lower key) overlay))
+      base
+  in
+  ht_join_kv (kept @ overlay) in
+
+  let ht_header headers name =
+  let lower = String.lowercase_ascii in
+  match
+    List.find_map
+      (fun (key, value) ->
+        if lower key = lower name then Some value else None)
+      headers
+  with
+  | Some value -> "some:" ^ value
+  | None -> "none" in
+
+  let ht_merge_query base overlay =
+  ht_join_kv
+    (List.filter (fun (key, _) -> not (List.mem_assoc key overlay)) base
+     @ overlay) in
+
+  let ht_pick_str has_new new_v has_old old_v =
+  if has_new then "some:" ^ new_v
+  else if has_old then "some:" ^ old_v
+  else "none" in
+
+  let ht_pick_i64 has_new new_v has_old old_v =
+  if has_new then "some:" ^ string_of_int new_v
+  else if has_old then "some:" ^ string_of_int old_v
+  else "none" in
+
+  let ht_embedding_chunks has_cap cap count =
+  if (not has_cap) || cap <= 0 then string_of_int count
+  else if count = 0 then "0"
+  else
+    let rec go left acc =
+      if left <= 0 then List.rev acc
+      else go (left - min cap left) (min cap left :: acc)
+    in
+    go count [] |> List.map string_of_int |> String.concat "," in
+
+  let ht_trim_base value =
+  let len = ref (String.length value) in
+  while !len > 0 && value.[!len - 1] = '/' do
+    decr len
+  done;
+  String.sub value 0 !len in
+
+  let ht_encode_uri value =
+  let buf = Buffer.create (String.length value) in
+  String.iter
+    (fun c ->
+      if
+        (c >= 'A' && c <= 'Z')
+        || (c >= 'a' && c <= 'z')
+        || (c >= '0' && c <= '9')
+        || String.contains "-_.!~*'()" c
+      then Buffer.add_char buf c
+      else Buffer.add_string buf (Printf.sprintf "%%%02X" (Char.code c)))
+    value;
+  Buffer.contents buf in
+
+  let ht_valid_url value =
+  match String.index_opt value ':' with
+  | Some colon when colon > 0 ->
+      let scheme = String.sub value 0 colon in
+      let rest =
+        String.sub value (colon + 1) (String.length value - colon - 1)
+      in
+      String.for_all
+        (fun c ->
+          (c >= 'a' && c <= 'z')
+          || (c >= 'A' && c <= 'Z')
+          || (c >= '0' && c <= '9')
+          || String.contains "+-." c)
+        scheme
+      && String.length rest > 2
+      && String.sub rest 0 2 = "//"
+      && (let host = String.sub rest 2 (String.length rest - 2) in
+          host <> "" && host.[0] <> '/' && not (String.contains host ' '))
+  | _ -> false in
+
+  let ht_apply_query url query =
+  if query = [] then url
+  else
+    let base, existing =
+      match String.index_opt url '?' with
+      | Some i ->
+          ( String.sub url 0 i,
+            String.sub url (i + 1) (String.length url - i - 1)
+            |> String.split_on_char '&'
+            |> List.filter (fun part -> part <> "")
+            |> List.map (fun part ->
+                   match String.index_opt part '=' with
+                   | Some eq ->
+                       ( String.sub part 0 eq,
+                         String.sub part (eq + 1)
+                           (String.length part - eq - 1) )
+                   | None -> (part, "")) )
+      | None -> (url, [])
+    in
+    let params = ref existing in
+    List.iter
+      (fun (key, values) ->
+        let encoded_key = ht_encode_uri key in
+        let first_index =
+          let rec find i = function
+            | [] -> None
+            | (k, _) :: _ when k = encoded_key -> Some i
+            | _ :: rest -> find (i + 1) rest
+          in
+          find 0 !params
+        in
+        let kept =
+          List.filter (fun (k, _) -> k <> encoded_key) !params
+        in
+        let additions =
+          List.map
+            (fun value -> (encoded_key, ht_encode_uri value))
+            values
+        in
+        params :=
+          match first_index with
+          | None -> kept @ additions
+          | Some index ->
+              let rec insert i = function
+                | [] -> additions
+                | items when i = index -> additions @ items
+                | item :: rest -> item :: insert (i + 1) rest
+              in
+              insert 0 kept)
+      query;
+    base ^ "?"
+    ^ String.concat "&" (List.map (fun (k, v) -> k ^ "=" ^ v) !params) in
+
+  let ht_endpoint_render has_base base_url path query =
+  let url = ht_trim_base (if has_base then base_url else "") ^ path in
+  if ht_valid_url url then "ok:" ^ ht_apply_query url query
+  else "error:InvalidRequest: Invalid request URL: " ^ url in
+
+  let ht_resolve_api has_base base_url path api_query call_query
+    api_headers call_headers =
+  let merge_q base overlay =
+    List.filter (fun (key, _) -> not (List.mem_assoc key overlay)) base
+    @ overlay
+  in
+  ht_endpoint_render has_base base_url path
+    (merge_q api_query call_query)
+  ^ "|" ^ ht_merge_headers api_headers call_headers in
+
+  let ht_unit_ps = function
+  | "week" | "weeks" | "w" -> Some 604800000000000000L
+  | "day" | "days" | "d" -> Some 86400000000000000L
+  | "hour" | "hours" | "hr" | "hrs" | "h" -> Some 3600000000000000L
+  | "minute" | "minutes" | "min" | "mins" | "m" ->
+      Some 60000000000000L
+  | "second" | "seconds" | "sec" | "secs" | "s" ->
+      Some 1000000000000L
+  | "millisecond" | "milliseconds" | "millis" | "milli" | "ms" ->
+      Some 1000000000L
+  | "microsecond" | "microseconds" | "micros" | "micro" | "us"
+  | "\194\181s" -> Some 1000000L
+  | "nanosecond" | "nanoseconds" | "nanos" | "nano" | "ns" ->
+      Some 1000L
+  | _ -> None in
+
+  let ht_field_ps = function
+  | "weeks" -> Some 604800000000000000L
+  | "days" -> Some 86400000000000000L
+  | "hours" -> Some 3600000000000000L
+  | "minutes" -> Some 60000000000000L
+  | "seconds" -> Some 1000000000000L
+  | "milliseconds" -> Some 1000000000L
+  | "microseconds" -> Some 1000000L
+  | "nanoseconds" -> Some 1000L
+  | _ -> None in
+
+  let ht_amount_ps text start stop factor =
+  let open Int64 in
+  let i = ref start in
+  let neg = ref false in
+  if !i < stop && (text.[!i] = '-' || text.[!i] = '+') then (
+    neg := text.[!i] = '-';
+    incr i);
+  let int_part = ref 0L in
+  let int_digits = ref 0 in
+  while !i < stop && text.[!i] >= '0' && text.[!i] <= '9' do
+    int_part :=
+      add (mul !int_part 10L) (of_int (Char.code text.[!i] - 48));
+    incr int_digits;
+    incr i
+  done;
+  let frac = ref 0L in
+  let frac_digits = ref 0 in
+  if !i < stop && text.[!i] = '.' then (
+    incr i;
+    while !i < stop && text.[!i] >= '0' && text.[!i] <= '9' do
+      if !frac_digits < 15 then (
+        frac := add (mul !frac 10L) (of_int (Char.code text.[!i] - 48));
+        incr frac_digits);
+      incr i
+    done);
+  if !i <> stop || (!int_digits = 0 && !frac_digits = 0) then None
+  else
+    let total = ref (mul !int_part factor) in
+    if !frac > 0L then (
+      let scale = ref 1L in
+      for _ = 1 to !frac_digits do
+        scale := mul !scale 10L
+      done;
+      let whole = div factor !scale in
+      let rem = sub factor (mul whole !scale) in
+      total :=
+        add !total (add (mul !frac whole) (div (mul !frac rem) !scale)));
+    Some (if !neg then Int64.neg !total else !total) in
+
+  let ht_decimal_scaled text scale_digits =
+  let open Int64 in
+  let t = String.trim text in
+  let n = String.length t in
+  if n = 0 then None
+  else
+    let i = ref 0 in
+    let neg = ref false in
+    if t.[0] = '-' || t.[0] = '+' then (
+      neg := t.[0] = '-';
+      i := 1);
+    let digits = Buffer.create n in
+    let int_digits = ref 0 in
+    while !i < n && t.[!i] >= '0' && t.[!i] <= '9' do
+      Buffer.add_char digits t.[!i];
+      incr int_digits;
+      incr i
+    done;
+    let frac_digits = ref 0 in
+    if !i < n && t.[!i] = '.' then (
+      incr i;
+      while !i < n && t.[!i] >= '0' && t.[!i] <= '9' do
+        Buffer.add_char digits t.[!i];
+        incr frac_digits;
+        incr i
+      done);
+    if !int_digits = 0 && !frac_digits = 0 then None
+    else
+      let exp = ref 0 in
+      let exp_ok = ref true in
+      if !i < n && (t.[!i] = 'e' || t.[!i] = 'E') then (
+        incr i;
+        let eneg = ref false in
+        if !i < n && (t.[!i] = '-' || t.[!i] = '+') then (
+          eneg := t.[!i] = '-';
+          incr i);
+        let edigits = ref 0 in
+        while !i < n && t.[!i] >= '0' && t.[!i] <= '9' do
+          exp := (!exp * 10) + Char.code t.[!i] - 48;
+          if !exp > 10000 then exp_ok := false;
+          incr edigits;
+          incr i
+        done;
+        if !edigits = 0 then exp_ok := false;
+        if !eneg then exp := - !exp);
+      if (not !exp_ok) || !i <> n then None
+      else
+        let shift = !exp - !frac_digits + scale_digits in
+        let value = ref 0L in
+        String.iter
+          (fun c ->
+            value := add (mul !value 10L) (of_int (Char.code c - 48)))
+          (Buffer.contents digits);
+        if !value = 0L then Some 0L
+        else (
+          if shift >= 0 then
+            for _ = 1 to shift do
+              value := mul !value 10L
+            done
+          else
+            for _ = 1 to -shift do
+              value := div !value 10L
+            done;
+          Some (if !neg then Int64.neg !value else !value)) in
+
+  let ht_ps_string = function
+  | None -> "none"
+  | Some v -> Int64.to_string v in
+
+  let ht_parse_duration text_in =
+  let text = String.trim text_in in
+  if text = "Infinity" then "inf"
+  else if text = "-Infinity" then "-inf"
+  else if text = "" then "none"
+  else
+    let len = String.length text in
+    let rec skip_spaces i =
+      if i < len && (text.[i] = ' ' || text.[i] = '\t') then
+        skip_spaces (i + 1)
+      else i
+    in
+    let is_digit c = c >= '0' && c <= '9' in
+    let rec term i total terms =
+      let i = skip_spaces i in
+      if i >= len then
+        if terms = 0 then None else Some total
+      else
+        let start = i in
+        let i =
+          if text.[i] = '-' || text.[i] = '+' then i + 1 else i
+        in
+        let rec digits i seen_dot =
+          if i < len && is_digit text.[i] then digits (i + 1) seen_dot
+          else if i < len && text.[i] = '.' && not seen_dot then
+            digits (i + 1) true
+          else i
+        in
+        let i = digits i false in
+        if i = start || (i = start + 1 && not (is_digit text.[start]))
+        then None
+        else
+          let amount_end = i in
+          let i = skip_spaces i in
+          let ustart = i in
+          let rec letters i =
+            if
+              i < len
+              && ((text.[i] >= 'a' && text.[i] <= 'z')
+                 || (text.[i] >= 'A' && text.[i] <= 'Z')
+                 || Char.code text.[i] >= 0x80)
+            then letters (i + 1)
+            else i
+          in
+          let i = letters i in
+          if i = ustart then None
+          else
+            let unit =
+              String.lowercase_ascii (String.sub text ustart (i - ustart))
+            in
+            match ht_unit_ps unit with
+            | None -> None
+            | Some factor -> (
+                match ht_amount_ps text start amount_end factor with
+                | None -> None
+                | Some amount ->
+                    term i (Int64.add total amount) (terms + 1))
+    in
+    ht_ps_string (term 0 0L 0) in
+
+  let ht_duration_object fields =
+  if fields = [] then "none"
+  else
+    let rec go total = function
+      | [] -> Some total
+      | (key, kind, text) :: rest -> (
+          match ht_field_ps key with
+          | None -> None
+          | Some factor ->
+              if kind <> 3 then None
+              else
+                let scale = ref 0 in
+                let f = ref factor in
+                while !f > 1L do
+                  f := Int64.div !f 10L;
+                  incr scale
+                done;
+                match ht_decimal_scaled text !scale with
+                | Some v when v >= 0L -> go (Int64.add total v) rest
+                | _ -> None)
+    in
+    ht_ps_string (go 0L fields) in
+
+  let ht_timeout_value kind text text2 fields fallback_ps =
+  match kind with
+  | 0 -> if fallback_ps < 0L then "inf" else Int64.to_string fallback_ps
+  | 1 -> "inf"
+  | 3 -> (
+      match ht_decimal_scaled text 9 with
+      | Some v when v >= 0L -> Int64.to_string v
+      | _ -> "none")
+  | 4 -> (
+      match ht_parse_duration text with
+      | "none" | "-inf" -> "none"
+      | "inf" -> "inf"
+      | ps ->
+          if Int64.of_string ps < 0L then "none" else ps)
+  | 5 -> (
+      match (ht_decimal_scaled text 12, ht_decimal_scaled text2 3) with
+      | Some s, Some n when s >= 0L && n >= 0L ->
+          Int64.to_string (Int64.add s n)
+      | _ -> "none")
+  | 6 -> ht_duration_object fields
+  | _ -> "none" in
+
+  let ht_is_timeout_config keys =
+  List.for_all (fun k -> List.mem k [ "total"; "headers"; "chunk" ]) keys in
+
+  let ht_timeout_config_pick whole_kind whole_text whole_text2 fields
+    index =
+  let keys = List.map (fun (k, _, _, _) -> k) fields in
+  if whole_kind = 6 && ht_is_timeout_config keys then
+    let name =
+      match index with 0 -> "total" | 1 -> "headers" | _ -> "chunk"
+    in
+    match List.find_opt (fun (k, _, _, _) -> k = name) fields with
+    | None -> "none"
+    | Some (_, kind, text, text2) ->
+        Printf.sprintf "%d:%s:%s" kind text text2
+  else if index = 0 then
+    Printf.sprintf "%d:%s:%s" whole_kind whole_text whole_text2
+  else "none" in
+
+  let ht_pick_value pick fields fallback_ps =
+  if pick = "none" then ht_timeout_value 0 "" "" [] fallback_ps
+  else
+    match String.split_on_char ':' pick with
+    | kind :: text :: rest ->
+        ht_timeout_value (int_of_string kind) text
+          (String.concat ":" rest)
+          (List.map (fun (k, kd, t, _) -> (k, kd, t)) fields)
+          fallback_ps
+    | _ -> "none" in
+
+  let ht_parse_timeouts mode whole_kind whole_text whole_text2 fields =
+  if mode = 0 then "inf,300000000000000,900000000000000"
+  else
+    let pick index fallback =
+      ht_pick_value
+        (ht_timeout_config_pick whole_kind whole_text whole_text2 fields
+           index)
+        fields fallback
+    in
+    let total = pick 0 (-1L) in
+    let headers = pick 1 300000000000000L in
+    let chunk = pick 2 900000000000000L in
+    if total = "none" || headers = "none" || chunk = "none" then "none"
+    else
+      let total = if total = "0" then "inf" else total in
+      total ^ "," ^ headers ^ "," ^ chunk in
+
+  let ht_decode_timeout kind text text2 fields fallback_ps json_text =
+  let parsed = ht_timeout_value kind text text2 fields fallback_ps in
+  if parsed <> "none" then "ok:" ^ parsed
+  else
+    let shown =
+      match kind with 0 -> "undefined" | 4 -> text | _ -> json_text
+    in
+    "error:Invalid timeout: " ^ shown in
+
+  let ht_to_timeout_ms ps =
+  if ps < 0L then 9007199254740991L
+  else if ps = 0L then 0L
+  else
+    let ms = Int64.div (Int64.add ps 999999999L) 1000000000L in
+    if ms >= 9007199254740991L then 9007199254740991L else ms in
+
+  let ht_inf = Int64.max_int in
+
+  let ht_headers_limit total_ps headers_ps =
+  let limit = min total_ps headers_ps in
+  let scope = if total_ps < headers_ps then "total" else "headers" in
+  (if limit = ht_inf then "inf" else Int64.to_string limit) ^ "," ^ scope in
+
+  let ht_timeout_reason operation scope timeout_ms url has_http =
+  let message =
+    if operation = "request" then "Timed out waiting for response headers"
+    else "Timed out waiting for response data"
+  in
+  Printf.sprintf "Timeout:%s:%s:%s:%Ld:%s:%d" message operation scope
+    timeout_ms url (if has_http then 1 else 0) in
+
+  let ht_first_timeout total_ps headers_ps chunk_ps headers_after
+    body_stall =
+  let limit = min total_ps headers_ps in
+  let scope = if total_ps < headers_ps then "total" else "headers" in
+  if headers_after > limit then
+    Printf.sprintf "request,%s,%Ld" scope
+      (ht_to_timeout_ms (if limit = ht_inf then -1L else limit))
+  else
+    let chunk_deadline =
+      if chunk_ps = ht_inf then ht_inf
+      else Int64.add headers_after chunk_ps
+    in
+    if body_stall > chunk_ps && chunk_deadline <= total_ps then
+      Printf.sprintf "read,chunk,%Ld" (ht_to_timeout_ms chunk_ps)
+    else if
+      total_ps <> ht_inf
+      && Int64.add headers_after body_stall > total_ps
+    then Printf.sprintf "read,total,%Ld" (ht_to_timeout_ms total_ps)
+    else "none" in
+
+  let ht_no_body_status status = List.mem status [ 101; 204; 205; 304 ] in
+
+  let ht_body_timeouts_apply chunk_ps total_ps status =
+  (not (ht_no_body_status status))
+  && (chunk_ps <> ht_inf || total_ps <> ht_inf) in
+
+  let ht_merge_records pairs =
+  if pairs = [] then "none"
+  else
+    let merged =
+      List.fold_left
+        (fun acc (key, value) -> (key, value) :: List.remove_assoc key acc)
+        [] pairs
+    in
+    ht_join_kv (List.rev merged) in
+
+  let ht_last_defined items =
+  match
+    List.fold_left
+      (fun acc item -> match item with Some _ -> item | None -> acc)
+      None items
+  with
+  | Some value -> "some:" ^ value
+  | None -> "none" in
+
+  let ht_merge_transport_shape headers_def t_total t_headers t_chunk
+    query_def body_def encoding_def tls_def =
+  let timeout =
+    if t_total || t_headers || t_chunk then
+      Some
+        ("timeout("
+        ^ String.concat ","
+            (List.filter_map
+               (fun (name, on) -> if on then Some name else None)
+               [ ("total", t_total); ("headers", t_headers);
+                 ("chunk", t_chunk) ])
+        ^ ")")
+    else None
+  in
+  let fields =
+    List.filter_map
+      (fun entry -> entry)
+      [ (if headers_def then Some "headers" else None);
+        timeout;
+        (if query_def then Some "query" else None);
+        (if body_def then Some "body" else None);
+        (if encoding_def then Some "encoding" else None);
+        (if tls_def then Some "tls" else None) ]
+  in
+  if fields = [] then "none"
+  else "http(" ^ String.concat "," fields ^ ")" in
+
+  let ht_compose_middleware outer inner =
+  match (outer, inner) with
+  | true, true -> "both"
+  | true, false -> "outer"
+  | false, true -> "inner"
+  | false, false -> "none" in
+
+  let ht_effective_middleware client scoped next =
+  let parts =
+    List.filter_map
+      (fun (name, on) -> if on then Some name else None)
+      [ ("client", client); ("scoped", scoped); ("next", next) ]
+  in
+  if parts = [] then "none" else String.concat ">" parts in
+
+  let ht_client_error tag message has_http status has_body body =
+  let use_http = has_http && tag <> "Network" && tag <> "Timeout" in
+  if not use_http then "transport:" ^ message
+  else
+    Printf.sprintf "status:%d:%s" status
+      (if has_body then body else "-") in
+
+  let ht_sse_kept has_events events include_done event data =
+  (not has_events || List.mem event events)
+  && data <> "" && data <> "null" && data <> ": keepalive"
+  && (data <> "[DONE]" || include_done
+     || (has_events && event <> "message")) in
+
+  let ht_lines_kept line = String.trim line <> "" in
+
+  let ht_hk = [ ("Content-Type", "application/json"); ("x-trace", "a") ] in
+  let ht_hk_over = [ ("content-type", "text/plain"); ("X-Extra", "b") ] in
+  let ht_qk = [ ("a", "1"); ("b", "2,3") ] in
+  let ht_qk_over = [ ("b", "9"); ("c", "4") ] in
+  let ht_no_pairs = [] in
+  let ht_events = [ "message"; "ping" ] in
+
+  line "ht.fetch_call" ("call");
+  line "ht.fetch_client" ("client");
+  line "ht.merge_headers" (ht_merge_headers ht_hk ht_hk_over);
+  line "ht.merge_headers_empty" (ht_merge_headers [] ht_hk);
+  line "ht.merge_headers_dup_overlay" (ht_merge_headers ht_hk [ ("x-trace", "b"); ("X-Trace", "c") ]);
+  line "ht.header_ci" (ht_header ht_hk "CONTENT-type");
+  line "ht.header_missing" (ht_header ht_hk "authorization");
+  line "ht.merge_query" (ht_merge_query ht_qk ht_qk_over);
+  line "ht.merge_query_case" (ht_merge_query [ ("A", "1") ] [ ("a", "2") ]);
+  line "ht.pick_str_new" (ht_pick_str true "n" true "o");
+  line "ht.pick_str_old" (ht_pick_str false "" true "o");
+  line "ht.pick_str_none" (ht_pick_str false "" false "");
+  line "ht.pick_i64_new" (ht_pick_i64 true 7 true 3);
+  line "ht.pick_i64_none" (ht_pick_i64 false 0 false 0);
+  line "ht.chunks_none" (ht_embedding_chunks false 0 5);
+  line "ht.chunks_zero_cap" (ht_embedding_chunks true 0 5);
+  line "ht.chunks_neg_cap" (ht_embedding_chunks true (-2) 5);
+  line "ht.chunks_split" (ht_embedding_chunks true 2 5);
+  line "ht.chunks_exact" (ht_embedding_chunks true 3 6);
+  line "ht.chunks_empty" (ht_embedding_chunks true 2 0);
+  line "ht.trim_base" (ht_trim_base "https://api.example.com///");
+  line "ht.trim_base_root" (ht_trim_base "///");
+  line "ht.encode_uri" (ht_encode_uri "a b&c=d/~ok");
+  line "ht.encode_uri_utf8" (ht_encode_uri "\195\169");
+  b "ht.valid_url" (ht_valid_url "https://api.example.com/v1");
+  b "ht.valid_url_relative" (ht_valid_url "/v1/chat");
+  b "ht.valid_url_no_host" (ht_valid_url "https:///v1");
+  b "ht.valid_url_space" (ht_valid_url "https://exa mple.com");
+  b "ht.valid_url_scheme" (ht_valid_url "a+b-c.d://host");
+  line "ht.endpoint_ok" (ht_endpoint_render true "https://api.example.com/" "/v1/chat" [ ("a", [ "1"; "2" ]); ("b", [ "x y" ]) ]);
+  line "ht.endpoint_replace" (ht_endpoint_render true "https://api.example.com" "/v1?x=0&a=old&y=1" [ ("a", [ "1"; "2" ]); ("b", [ "x y" ]) ]);
+  line "ht.endpoint_no_query" (ht_endpoint_render true "https://api.example.com" "/v1?x=0" []);
+  line "ht.endpoint_invalid" (ht_endpoint_render false "" "/v1/chat" []);
+  line "ht.resolve_api" (ht_resolve_api true "https://api.example.com" "/v1" [ ("a", [ "1"; "2" ]); ("b", [ "x y" ]) ] [ ("b", [ "9" ]) ] ht_hk ht_hk_over);
+  line "ht.dur_inf" (ht_parse_duration "Infinity");
+  line "ht.dur_neg_inf" (ht_parse_duration "-Infinity");
+  line "ht.dur_empty" (ht_parse_duration "");
+  line "ht.dur_bare" (ht_parse_duration "30");
+  line "ht.dur_seconds" (ht_parse_duration "30 seconds");
+  line "ht.dur_compound" (ht_parse_duration "1m 30s");
+  line "ht.dur_fraction" (ht_parse_duration "1.5 hours");
+  line "ht.dur_millis" (ht_parse_duration "20 millis");
+  line "ht.dur_negative" (ht_parse_duration "-5 seconds");
+  line "ht.dur_plus" (ht_parse_duration "+2 min");
+  line "ht.dur_dot_lead" (ht_parse_duration ".5 s");
+  line "ht.dur_dot_trail" (ht_parse_duration "5. s");
+  line "ht.dur_dot_only" (ht_parse_duration ". s");
+  line "ht.dur_bad_unit" (ht_parse_duration "3 fortnights");
+  line "ht.dur_case" (ht_parse_duration "2 HOURS");
+  line "ht.dur_micro" (ht_parse_duration "5 us");
+  line "ht.dur_nano" (ht_parse_duration "250 ns");
+  line "ht.dur_week" (ht_parse_duration "1w");
+  line "ht.dur_spaces" (ht_parse_duration "  10   seconds  ");
+  line "ht.dur_trailing_junk" (ht_parse_duration "10 seconds later");
+  line "ht.dur_no_space" (ht_parse_duration "10seconds");
+  line "ht.dur_micro_sign" (ht_parse_duration "5 \194\181s");
+  line "ht.timeout_undefined_inf" (ht_timeout_value 0 "" "" [] (-1L));
+  line "ht.timeout_undefined_fallback" (ht_timeout_value 0 "" "" [] 123000000000L);
+  line "ht.timeout_false" (ht_timeout_value 1 "" "" [] 5L);
+  line "ht.timeout_true" (ht_timeout_value 2 "" "" [] 5L);
+  line "ht.timeout_number" (ht_timeout_value 3 "1500" "" [] 5L);
+  line "ht.timeout_number_frac" (ht_timeout_value 3 "0.5" "" [] 5L);
+  line "ht.timeout_number_neg" (ht_timeout_value 3 "-1" "" [] 5L);
+  line "ht.timeout_number_exp" (ht_timeout_value 3 "1e3" "" [] 5L);
+  line "ht.timeout_string" (ht_timeout_value 4 "2 minutes" "" [] 5L);
+  line "ht.timeout_string_inf" (ht_timeout_value 4 "Infinity" "" [] 5L);
+  line "ht.timeout_string_neg" (ht_timeout_value 4 "-1 s" "" [] 5L);
+  line "ht.timeout_tuple" (ht_timeout_value 5 "2" "500000000" [] 5L);
+  line "ht.timeout_tuple_neg" (ht_timeout_value 5 "-1" "0" [] 5L);
+  line "ht.timeout_object" (ht_timeout_value 6 "" "" [ ("seconds", 3, "30"); ("milliseconds", 3, "250") ] 5L);
+  line "ht.timeout_object_bad" (ht_timeout_value 6 "" "" [ ("fortnights", 3, "1") ] 5L);
+  line "ht.timeout_object_neg" (ht_timeout_value 6 "" "" [ ("seconds", 3, "-1") ] 5L);
+  line "ht.timeout_object_empty" (ht_timeout_value 6 "" "" [] 5L);
+  line "ht.timeout_other" (ht_timeout_value 7 "" "" [] 5L);
+  b "ht.is_config" (ht_is_timeout_config [ "total"; "chunk" ]);
+  b "ht.is_config_empty" (ht_is_timeout_config []);
+  b "ht.is_config_duration" (ht_is_timeout_config [ "seconds" ]);
+  line "ht.config_pick_total" (ht_timeout_config_pick 6 "" "" [ ("total", 3, "5000", ""); ("chunk", 4, "2 seconds", "") ] 0);
+  line "ht.config_pick_headers_missing" (ht_timeout_config_pick 6 "" "" [ ("total", 3, "5000", ""); ("chunk", 4, "2 seconds", "") ] 1);
+  line "ht.config_pick_scalar" (ht_timeout_config_pick 3 "5000" "" [] 0);
+  line "ht.config_pick_scalar_headers" (ht_timeout_config_pick 3 "5000" "" [] 1);
+  line "ht.parse_timeouts_default" (ht_parse_timeouts 0 0 "" "" []);
+  line "ht.parse_timeouts_scalar" (ht_parse_timeouts 1 3 "5000" "" []);
+  line "ht.parse_timeouts_zero_total" (ht_parse_timeouts 1 3 "0" "" []);
+  line "ht.parse_timeouts_false" (ht_parse_timeouts 1 1 "" "" []);
+  line "ht.parse_timeouts_config" (ht_parse_timeouts 1 6 "" "" [ ("total", 3, "5000", ""); ("chunk", 4, "2 seconds", "") ]);
+  line "ht.parse_timeouts_config_all" (ht_parse_timeouts 1 6 "" "" [ ("headers", 1, "", ""); ("total", 0, "", ""); ("chunk", 3, "0", "") ]);
+  line "ht.parse_timeouts_duration_object" (ht_parse_timeouts 1 6 "" "" [ ("seconds", 3, "30", ""); ("milliseconds", 3, "250", "") ]);
+  line "ht.parse_timeouts_bad" (ht_parse_timeouts 1 3 "-1" "" []);
+  line "ht.decode_ok" (ht_decode_timeout 4 "5 s" "" [] 7L "");
+  line "ht.decode_bad_string" (ht_decode_timeout 4 "soon" "" [] 7L "");
+  line "ht.decode_bad_number" (ht_decode_timeout 3 "-1" "" [] 7L "-1");
+  line "ht.to_ms_inf" (Int64.to_string (ht_to_timeout_ms (-1L)));
+  line "ht.to_ms_zero" (Int64.to_string (ht_to_timeout_ms 0L));
+  line "ht.to_ms_ceil" (Int64.to_string (ht_to_timeout_ms 1500000001L));
+  line "ht.to_ms_exact" (Int64.to_string (ht_to_timeout_ms 2000000000L));
+  line "ht.headers_limit_headers" (ht_headers_limit 600000000000000L 300000000000000L);
+  line "ht.headers_limit_total" (ht_headers_limit 100000000000000L 300000000000000L);
+  line "ht.headers_limit_inf" (ht_headers_limit ht_inf ht_inf);
+  line "ht.headers_limit_equal" (ht_headers_limit 300000000000000L 300000000000000L);
+  line "ht.timeout_reason_request" (ht_timeout_reason "request" "headers" 300000L "https://x" true);
+  line "ht.timeout_reason_read" (ht_timeout_reason "read" "chunk" 900000L "https://x" false);
+  line "ht.first_none" (ht_first_timeout 600000000000000L 300000000000000L 900000000000000L 1000000000000L 1000000000000L);
+  line "ht.first_headers" (ht_first_timeout 600000000000000L 300000000000000L 900000000000000L 400000000000000L 0L);
+  line "ht.first_total_headers" (ht_first_timeout 100000000000000L 300000000000000L 900000000000000L 200000000000000L 0L);
+  line "ht.first_chunk" (ht_first_timeout ht_inf 300000000000000L 5000000000000L 1000000000000L 6000000000000L);
+  line "ht.first_total_read" (ht_first_timeout 10000000000000L 300000000000000L 900000000000000L 1000000000000L 20000000000000L);
+  b "ht.no_body_204" (ht_no_body_status 204);
+  b "ht.no_body_200" (ht_no_body_status 200);
+  b "ht.body_apply" (ht_body_timeouts_apply 5L ht_inf 200);
+  b "ht.body_apply_no_body" (ht_body_timeouts_apply 5L 5L 304);
+  b "ht.body_apply_inf" (ht_body_timeouts_apply ht_inf ht_inf 200);
+  line "ht.merge_records" (ht_merge_records [ ("a", "1"); ("b", "2"); ("a", "3") ]);
+  line "ht.merge_records_empty" (ht_merge_records []);
+  line "ht.last_defined" (ht_last_defined [ None; Some "b"; None ]);
+  line "ht.last_defined_none" (ht_last_defined [ None; None ]);
+  line "ht.transport_shape_full" (ht_merge_transport_shape true true false true true true true true);
+  line "ht.transport_shape_timeout_only" (ht_merge_transport_shape false false true false false false false false);
+  line "ht.transport_shape_none" (ht_merge_transport_shape false false false false false false false false);
+  line "ht.compose_both" (ht_compose_middleware true true);
+  line "ht.compose_outer" (ht_compose_middleware true false);
+  line "ht.compose_inner" (ht_compose_middleware false true);
+  line "ht.compose_none" (ht_compose_middleware false false);
+  line "ht.effective_all" (ht_effective_middleware true true true);
+  line "ht.effective_scoped" (ht_effective_middleware false true false);
+  line "ht.effective_none" (ht_effective_middleware false false false);
+  line "ht.client_error_network" (ht_client_error "Network" "boom" true 500 true "body");
+  line "ht.client_error_timeout" (ht_client_error "Timeout" "slow" true 500 true "body");
+  line "ht.client_error_status" (ht_client_error "Status" "bad" true 429 true "rate");
+  line "ht.client_error_status_no_body" (ht_client_error "Status" "bad" true 500 false "");
+  line "ht.client_error_no_http" (ht_client_error "Status" "bad" false 0 false "");
+  b "ht.sse_data" (ht_sse_kept false [] false "message" "{\"a\":1}");
+  b "ht.sse_empty" (ht_sse_kept false [] false "message" "");
+  b "ht.sse_null" (ht_sse_kept false [] false "message" "null");
+  b "ht.sse_keepalive" (ht_sse_kept false [] false "message" ": keepalive");
+  b "ht.sse_done" (ht_sse_kept false [] false "message" "[DONE]");
+  b "ht.sse_done_kept" (ht_sse_kept false [] true "message" "[DONE]");
+  b "ht.sse_done_named" (ht_sse_kept true ht_events false "ping" "[DONE]");
+  b "ht.sse_event_filtered" (ht_sse_kept true ht_events false "other" "x");
+  b "ht.lines_kept" (ht_lines_kept "  x ");
+  b "ht.lines_blank" (ht_lines_kept "   ");
+  line "ht.invalid_timeout_error" ("InvalidRequest:http.timeout is not a valid timeout");

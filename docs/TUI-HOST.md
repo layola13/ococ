@@ -832,3 +832,31 @@ unknown credential type). SQLite persistence, credential
 payloads with secrets and HTTP stay assigned/effect faces.
 Pty --script credential preset added. Mini Kit untouched;
 AJ2 not executed; nothing added to 25027.
+
+HTTP payload assembly landed (TUI33): lib/ai_request_transport.ml
+whole plus the deterministic lib/ai_http_runtime.ml layers and
+Ai_core.endpoint_render, over flat injected rows (header/query
+parallel vecs, timeout kind/text rows; durations are exact
+picosecond integers with an inf sentinel, no json-family
+import) -- fetch choice (call fetch wins), merge_headers
+(case-insensitive, winning spelling, overlay verbatim), header
+lookup, merge_query (exact key), api_with pick semantics and
+resolve_api (API query/headers under call), embedding_chunks
+cap splitting, trim_base_url, encode_uri_component, valid_url,
+apply_query (existing params keep position, replaced key
+inserts at first index), endpoint_render error wording,
+duration unit/field factors, parse_duration_string (Infinity,
+compound terms, sign, fraction), duration objects,
+parse_timeout_value (undefined fallback, false disables,
+number/string/[seconds,nanos]/object), is_timeout_config and
+timeout_config phase picks, parse_timeouts (defaults headers
+300s chunk 900s, zero total disables), decode_timeout error
+wording, to_timeout_ms ceil/clamp, headers_limit scope,
+timeout_reason wording, first_timeout race, no-body statuses,
+merge_string_records order, last_defined, merge_transport
+field shape/order, middleware compose/effective order,
+client_error (Network/Timeout drop http), SSE framing keep
+rules and lines framing. Fetch execution, provider payloads
+and tool dispatch stay assigned/effect faces. Pty --script
+http preset added. Mini Kit untouched; AJ2 not executed;
+nothing added to 25027.

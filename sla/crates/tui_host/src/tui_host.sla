@@ -15543,3 +15543,1217 @@ fn th_cr_entry_decode(names: Vec<Str>, kinds: Vec<i64>) -> Str {
     };
     return th_s("ok");
 }
+
+// ---------- HTTP payload (TUI33) ----------
+// lib/ai_request_transport.ml + deterministic layers of
+// lib/ai_http_runtime.ml + Ai_core.endpoint_render, over flat
+// injected rows. Durations are exact picoseconds; "inf" in
+// string results, i64 max sentinel in i64 parameters. Timeout
+// value kinds: 0 undefined 1 false 2 true 3 number 4 string
+// 5 [seconds,nanos] 6 object 7 other.
+
+fn th_ht_i64(v: i64) -> Str {
+    return str_from_string(format("{}", v));
+}
+
+fn th_ht_choose_fetch(call_fetch: bool) -> Str {
+    if call_fetch { return th_s("call"); };
+    return th_s("client");
+}
+
+fn th_ht_join_kv(keys: Vec<Str>, vals: Vec<Str>) -> Str {
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < len(keys) {
+        if i > 0 { out = th_cat(out, th_s(";")); };
+        out = th_cat(out, th_cat(keys[i],
+                     th_cat(th_s("="), vals[i])));
+        i = i + 1;
+    }
+    return out;
+}
+
+fn th_ht_key_ci_at(keys: Vec<Str>, name: Str) -> i64 {
+    let want: Str = th_lower_ascii(name);
+    let i: u64 = 0;
+    while i < len(keys) {
+        if th_eq(th_lower_ascii(keys[i]), want) {
+            return i as i64;
+        };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+// merge_headers: base entries whose key (case-insensitive) is
+// in overlay drop; overlay appends verbatim, winning spelling.
+fn th_ht_merge_headers(bk: Vec<Str>, bv: Vec<Str>,
+                       ok: Vec<Str>, ov: Vec<Str>) -> Str {
+    let keys: Vec<Str> = Vec::new();
+    let vals: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(bk) {
+        if th_ht_key_ci_at(ok, bk[i]) < 0 {
+            th_push_str(&keys, bk[i]);
+            th_push_str(&vals, bv[i]);
+        };
+        i = i + 1;
+    }
+    let j: u64 = 0;
+    while j < len(ok) {
+        th_push_str(&keys, ok[j]);
+        th_push_str(&vals, ov[j]);
+        j = j + 1;
+    }
+    return th_ht_join_kv(keys, vals);
+}
+
+fn th_ht_header(keys: Vec<Str>, vals: Vec<Str>,
+                name: Str) -> Str {
+    let at: i64 = th_ht_key_ci_at(keys, name);
+    if at < 0 { return th_s("none"); };
+    return th_cat(th_s("some:"), vals[at as u64]);
+}
+
+// merge_query: exact-key, base groups not in overlay, then
+// overlay groups. Values ride comma-joined per group here.
+fn th_ht_merge_query(bk: Vec<Str>, bv: Vec<Str>,
+                     ok: Vec<Str>, ov: Vec<Str>) -> Str {
+    let keys: Vec<Str> = Vec::new();
+    let vals: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(bk) {
+        let found: bool = false;
+        let j: u64 = 0;
+        while j < len(ok) {
+            if th_eq(ok[j], bk[i]) { found = true; };
+            j = j + 1;
+        }
+        if found == false {
+            th_push_str(&keys, bk[i]);
+            th_push_str(&vals, bv[i]);
+        };
+        i = i + 1;
+    }
+    let k: u64 = 0;
+    while k < len(ok) {
+        th_push_str(&keys, ok[k]);
+        th_push_str(&vals, ov[k]);
+        k = k + 1;
+    }
+    return th_ht_join_kv(keys, vals);
+}
+
+fn th_ht_pick_str(has_new: bool, new_v: Str,
+                  has_old: bool, old_v: Str) -> Str {
+    if has_new { return th_cat(th_s("some:"), new_v); };
+    if has_old { return th_cat(th_s("some:"), old_v); };
+    return th_s("none");
+}
+
+fn th_ht_pick_i64(has_new: bool, new_v: i64,
+                  has_old: bool, old_v: i64) -> Str {
+    if has_new {
+        return th_cat(th_s("some:"), th_ht_i64(new_v));
+    };
+    if has_old {
+        return th_cat(th_s("some:"), th_ht_i64(old_v));
+    };
+    return th_s("none");
+}
+
+// embedding_chunks sizes: no cap / cap<=0 is one chunk.
+fn th_ht_embedding_chunks(has_cap: bool, cap: i64,
+                          count: i64) -> Str {
+    if has_cap == false || cap <= 0 {
+        return th_ht_i64(count);
+    };
+    if count == 0 { return th_s("0"); };
+    let out: Str = th_s("");
+    let left: i64 = count;
+    let first: bool = true;
+    while left > 0 {
+        let take: i64 = cap;
+        if left < take { take = left; };
+        if first == false { out = th_cat(out, th_s(",")); };
+        first = false;
+        out = th_cat(out, th_ht_i64(take));
+        left = left - take;
+    }
+    return out;
+}
+
+fn th_ht_trim_base(value: Str) -> Str {
+    let hi: u64 = value.len;
+    while hi > 0 && str_byte(value, hi - 1) == 47 {
+        hi = hi - 1;
+    }
+    return str_sub(value, 0, hi);
+}
+
+fn th_ht_hex_digit(n: i64) -> i64 {
+    if n < 10 { return 48 + n; };
+    return 55 + n;
+}
+
+fn th_ht_encode_uri(value: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < value.len {
+        let b: i64 = str_byte(value, i);
+        let keep: bool = false;
+        if b >= 65 && b <= 90 { keep = true; };
+        if b >= 97 && b <= 122 { keep = true; };
+        if b >= 48 && b <= 57 { keep = true; };
+        if b == 45 || b == 95 || b == 46 || b == 33 {
+            keep = true;
+        };
+        if b == 126 || b == 42 || b == 39 || b == 40 {
+            keep = true;
+        };
+        if b == 41 { keep = true; };
+        if keep {
+            th_push_u8(&out, b as u8);
+        } else {
+            th_push_u8(&out, 37);
+            th_push_u8(&out,
+                th_ht_hex_digit(b / 16) as u8);
+            th_push_u8(&out,
+                th_ht_hex_digit(b - (b / 16) * 16) as u8);
+        };
+        i = i + 1;
+    }
+    return str_from_vec(out);
+}
+
+fn th_ht_index_of(s: Str, byte: i64) -> i64 {
+    let i: u64 = 0;
+    while i < s.len {
+        if str_byte(s, i) == byte { return i as i64; };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+fn th_ht_valid_url(value: Str) -> bool {
+    let colon: i64 = th_ht_index_of(value, 58);
+    if colon <= 0 { return false; };
+    let i: u64 = 0;
+    while i < colon as u64 {
+        let b: i64 = str_byte(value, i);
+        let ok: bool = false;
+        if b >= 97 && b <= 122 { ok = true; };
+        if b >= 65 && b <= 90 { ok = true; };
+        if b >= 48 && b <= 57 { ok = true; };
+        if b == 43 || b == 45 || b == 46 { ok = true; };
+        if ok == false { return false; };
+        i = i + 1;
+    }
+    let rest_at: u64 = colon as u64 + 1;
+    if value.len - rest_at <= 2 { return false; };
+    if str_byte(value, rest_at) != 47 { return false; };
+    if str_byte(value, rest_at + 1) != 47 { return false; };
+    let host_at: u64 = rest_at + 2;
+    if host_at >= value.len { return false; };
+    if str_byte(value, host_at) == 47 { return false; };
+    let j: u64 = host_at;
+    while j < value.len {
+        if str_byte(value, j) == 32 { return false; };
+        j = j + 1;
+    }
+    return true;
+}
+
+// apply_query: query groups qk with qc values each in qv.
+// Existing params keep position; a replaced key's additions
+// insert at its first existing index.
+fn th_ht_apply_query(url: Str, qk: Vec<Str>, qc: Vec<i64>,
+                     qv: Vec<Str>) -> Str {
+    if len(qk) == 0 { return url; };
+    let base: Str = url;
+    let pk: Vec<Str> = Vec::new();
+    let pv: Vec<Str> = Vec::new();
+    let q_at: i64 = th_ht_index_of(url, 63);
+    if q_at >= 0 {
+        base = str_sub(url, 0, q_at as u64);
+        let rest: Str = str_sub(url, q_at as u64 + 1,
+                                 url.len - q_at as u64 - 1);
+        let start: u64 = 0;
+        let i: u64 = 0;
+        while i <= rest.len {
+            if i == rest.len || str_byte(rest, i) == 38 {
+                if i > start {
+                    let part: Str = str_sub(rest, start,
+                                             i - start);
+                    let eq: i64 = th_ht_index_of(part, 61);
+                    if eq >= 0 {
+                        th_push_str(&pk,
+                            str_sub(part, 0, eq as u64));
+                        th_push_str(&pv,
+                            str_sub(part, eq as u64 + 1,
+                                    part.len - eq as u64 - 1));
+                    } else {
+                        th_push_str(&pk, part);
+                        th_push_str(&pv, th_s(""));
+                    };
+                };
+                start = i + 1;
+            };
+            i = i + 1;
+        }
+    };
+    let v_at: u64 = 0;
+    let g: u64 = 0;
+    while g < len(qk) {
+        let ekey: Str = th_ht_encode_uri(qk[g]);
+        let first_idx: i64 = 0 - 1;
+        let i2: u64 = 0;
+        while i2 < len(pk) {
+            if first_idx < 0 && th_eq(pk[i2], ekey) {
+                first_idx = i2 as i64;
+            };
+            i2 = i2 + 1;
+        }
+        let kept_k: Vec<Str> = Vec::new();
+        let kept_v: Vec<Str> = Vec::new();
+        let i3: u64 = 0;
+        while i3 < len(pk) {
+            if th_eq(pk[i3], ekey) == false {
+                th_push_str(&kept_k, pk[i3]);
+                th_push_str(&kept_v, pv[i3]);
+            };
+            i3 = i3 + 1;
+        }
+        let add_k: Vec<Str> = Vec::new();
+        let add_v: Vec<Str> = Vec::new();
+        let c: i64 = 0;
+        while c < qc[g] {
+            th_push_str(&add_k, ekey);
+            th_push_str(&add_v,
+                th_ht_encode_uri(qv[v_at + c as u64]));
+            c = c + 1;
+        }
+        v_at = v_at + qc[g] as u64;
+        let nk: Vec<Str> = Vec::new();
+        let nv: Vec<Str> = Vec::new();
+        if first_idx < 0 {
+            let a: u64 = 0;
+            while a < len(kept_k) {
+                th_push_str(&nk, kept_k[a]);
+                th_push_str(&nv, kept_v[a]);
+                a = a + 1;
+            }
+            let b2: u64 = 0;
+            while b2 < len(add_k) {
+                th_push_str(&nk, add_k[b2]);
+                th_push_str(&nv, add_v[b2]);
+                b2 = b2 + 1;
+            }
+        } else {
+            let pos: u64 = first_idx as u64;
+            if pos > len(kept_k) { pos = len(kept_k); };
+            let a: u64 = 0;
+            while a < pos {
+                th_push_str(&nk, kept_k[a]);
+                th_push_str(&nv, kept_v[a]);
+                a = a + 1;
+            }
+            let b2: u64 = 0;
+            while b2 < len(add_k) {
+                th_push_str(&nk, add_k[b2]);
+                th_push_str(&nv, add_v[b2]);
+                b2 = b2 + 1;
+            }
+            while a < len(kept_k) {
+                th_push_str(&nk, kept_k[a]);
+                th_push_str(&nv, kept_v[a]);
+                a = a + 1;
+            }
+        };
+        pk = nk;
+        pv = nv;
+        g = g + 1;
+    }
+    let out: Str = th_cat(base, th_s("?"));
+    let i4: u64 = 0;
+    while i4 < len(pk) {
+        if i4 > 0 { out = th_cat(out, th_s("&")); };
+        out = th_cat(out, th_cat(pk[i4],
+                     th_cat(th_s("="), pv[i4])));
+        i4 = i4 + 1;
+    }
+    return out;
+}
+
+fn th_ht_endpoint_render(has_base: bool, base_url: Str,
+                         path: Str, qk: Vec<Str>,
+                         qc: Vec<i64>, qv: Vec<Str>) -> Str {
+    let base: Str = th_s("");
+    if has_base { base = base_url; };
+    let url: Str = th_cat(th_ht_trim_base(base), path);
+    if th_ht_valid_url(url) == false {
+        return th_cat(
+            th_s("error:InvalidRequest: Invalid request URL: "),
+            url);
+    };
+    return th_cat(th_s("ok:"),
+                  th_ht_apply_query(url, qk, qc, qv));
+}
+
+// resolve_api: API query under call query (merge_query group
+// order), API headers under call headers.
+fn th_ht_resolve_api(has_base: bool, base_url: Str, path: Str,
+                     aqk: Vec<Str>, aqc: Vec<i64>,
+                     aqv: Vec<Str>,
+                     cqk: Vec<Str>, cqc: Vec<i64>,
+                     cqv: Vec<Str>,
+                     ahk: Vec<Str>, ahv: Vec<Str>,
+                     chk: Vec<Str>, chv: Vec<Str>) -> Str {
+    let mk: Vec<Str> = Vec::new();
+    let mc: Vec<i64> = Vec::new();
+    let mv: Vec<Str> = Vec::new();
+    let a_at: u64 = 0;
+    let i: u64 = 0;
+    while i < len(aqk) {
+        let in_call: bool = false;
+        let j: u64 = 0;
+        while j < len(cqk) {
+            if th_eq(cqk[j], aqk[i]) { in_call = true; };
+            j = j + 1;
+        }
+        if in_call == false {
+            th_push_str(&mk, aqk[i]);
+            th_push_i64(&mc, aqc[i]);
+            let c: i64 = 0;
+            while c < aqc[i] {
+                th_push_str(&mv, aqv[a_at + c as u64]);
+                c = c + 1;
+            }
+        };
+        a_at = a_at + aqc[i] as u64;
+        i = i + 1;
+    }
+    let k: u64 = 0;
+    while k < len(cqk) {
+        th_push_str(&mk, cqk[k]);
+        th_push_i64(&mc, cqc[k]);
+        k = k + 1;
+    }
+    let c_at: u64 = 0;
+    let m: u64 = 0;
+    while m < len(cqk) {
+        let c2: i64 = 0;
+        while c2 < cqc[m] {
+            th_push_str(&mv, cqv[c_at + c2 as u64]);
+            c2 = c2 + 1;
+        }
+        c_at = c_at + cqc[m] as u64;
+        m = m + 1;
+    }
+    let rendered: Str = th_ht_endpoint_render(
+        has_base, base_url, path, mk, mc, mv);
+    return th_cat(rendered, th_cat(th_s("|"),
+        th_ht_merge_headers(ahk, ahv, chk, chv)));
+}
+
+// unit factor in picoseconds, -1 unknown.
+fn th_ht_unit_ps(unit: Str) -> i64 {
+    if th_eq(unit, th_s("week")) { return 604800000000000000; };
+    if th_eq(unit, th_s("weeks")) { return 604800000000000000; };
+    if th_eq(unit, th_s("w")) { return 604800000000000000; };
+    if th_eq(unit, th_s("day")) { return 86400000000000000; };
+    if th_eq(unit, th_s("days")) { return 86400000000000000; };
+    if th_eq(unit, th_s("d")) { return 86400000000000000; };
+    if th_eq(unit, th_s("hour")) { return 3600000000000000; };
+    if th_eq(unit, th_s("hours")) { return 3600000000000000; };
+    if th_eq(unit, th_s("hr")) { return 3600000000000000; };
+    if th_eq(unit, th_s("hrs")) { return 3600000000000000; };
+    if th_eq(unit, th_s("h")) { return 3600000000000000; };
+    if th_eq(unit, th_s("minute")) { return 60000000000000; };
+    if th_eq(unit, th_s("minutes")) { return 60000000000000; };
+    if th_eq(unit, th_s("min")) { return 60000000000000; };
+    if th_eq(unit, th_s("mins")) { return 60000000000000; };
+    if th_eq(unit, th_s("m")) { return 60000000000000; };
+    if th_eq(unit, th_s("second")) { return 1000000000000; };
+    if th_eq(unit, th_s("seconds")) { return 1000000000000; };
+    if th_eq(unit, th_s("sec")) { return 1000000000000; };
+    if th_eq(unit, th_s("secs")) { return 1000000000000; };
+    if th_eq(unit, th_s("s")) { return 1000000000000; };
+    if th_eq(unit, th_s("millisecond")) { return 1000000000; };
+    if th_eq(unit, th_s("milliseconds")) { return 1000000000; };
+    if th_eq(unit, th_s("millis")) { return 1000000000; };
+    if th_eq(unit, th_s("milli")) { return 1000000000; };
+    if th_eq(unit, th_s("ms")) { return 1000000000; };
+    if th_eq(unit, th_s("microsecond")) { return 1000000; };
+    if th_eq(unit, th_s("microseconds")) { return 1000000; };
+    if th_eq(unit, th_s("micros")) { return 1000000; };
+    if th_eq(unit, th_s("micro")) { return 1000000; };
+    if th_eq(unit, th_s("us")) { return 1000000; };
+    if th_eq(unit, th_s("µs")) { return 1000000; };
+    if th_eq(unit, th_s("nanosecond")) { return 1000; };
+    if th_eq(unit, th_s("nanoseconds")) { return 1000; };
+    if th_eq(unit, th_s("nanos")) { return 1000; };
+    if th_eq(unit, th_s("nano")) { return 1000; };
+    if th_eq(unit, th_s("ns")) { return 1000; };
+    return 0 - 1;
+}
+
+fn th_ht_field_ps(key: Str) -> i64 {
+    if th_eq(key, th_s("weeks")) { return 604800000000000000; };
+    if th_eq(key, th_s("days")) { return 86400000000000000; };
+    if th_eq(key, th_s("hours")) { return 3600000000000000; };
+    if th_eq(key, th_s("minutes")) { return 60000000000000; };
+    if th_eq(key, th_s("seconds")) { return 1000000000000; };
+    if th_eq(key, th_s("milliseconds")) { return 1000000000; };
+    if th_eq(key, th_s("microseconds")) { return 1000000; };
+    if th_eq(key, th_s("nanoseconds")) { return 1000; };
+    return 0 - 1;
+}
+
+fn th_ht_is_digit(b: i64) -> bool {
+    return b >= 48 && b <= 57;
+}
+
+// decimal amount text[start..end) times factor_ps, exact.
+// Returns "none" or signed picoseconds. Fraction digits
+// beyond exact division round toward zero (disclosed;
+// original is float).
+fn th_ht_amount_ps(text: Str, start: u64, end: u64,
+                   factor: i64) -> Str {
+    let i: u64 = start;
+    let neg: bool = false;
+    if i < end && (str_byte(text, i) == 45
+                   || str_byte(text, i) == 43) {
+        neg = str_byte(text, i) == 45;
+        i = i + 1;
+    };
+    let int_part: i64 = 0;
+    let int_digits: u64 = 0;
+    while i < end && th_ht_is_digit(str_byte(text, i)) {
+        if int_part > 900000000000000000 {
+            return th_s("none");
+        };
+        int_part = int_part * 10 + str_byte(text, i) - 48;
+        int_digits = int_digits + 1;
+        i = i + 1;
+    }
+    let frac: i64 = 0;
+    let frac_digits: u64 = 0;
+    if i < end && str_byte(text, i) == 46 {
+        i = i + 1;
+        while i < end && th_ht_is_digit(str_byte(text, i)) {
+            if frac_digits < 15 {
+                frac = frac * 10 + str_byte(text, i) - 48;
+                frac_digits = frac_digits + 1;
+            };
+            i = i + 1;
+        }
+    };
+    if i != end { return th_s("none"); };
+    if int_digits == 0 && frac_digits == 0 {
+        return th_s("none");
+    };
+    if int_part > 0 && factor > 9000000000000000000 / int_part {
+        return th_s("none");
+    };
+    let total: i64 = int_part * factor;
+    if frac > 0 {
+        let scale: i64 = 1;
+        let d: u64 = 0;
+        while d < frac_digits {
+            scale = scale * 10;
+            d = d + 1;
+        }
+        // frac * factor / scale, split to avoid overflow.
+        let whole: i64 = factor / scale;
+        let rem: i64 = factor - whole * scale;
+        total = total + frac * whole + frac * rem / scale;
+    };
+    if neg { total = 0 - total; };
+    return th_ht_i64(total);
+}
+
+// parse decimal number text (optional exponent) scaled by
+// 10^scale_digits, exact-or-truncate fraction. "none" when
+// malformed or overflowing; sign kept.
+fn th_ht_decimal_scaled(text: Str, scale_digits: i64) -> Str {
+    let t: Str = th_trim(text);
+    if t.len == 0 { return th_s("none"); };
+    let i: u64 = 0;
+    let neg: bool = false;
+    if str_byte(t, 0) == 45 || str_byte(t, 0) == 43 {
+        neg = str_byte(t, 0) == 45;
+        i = 1;
+    };
+    let digits: Vec<u8> = Vec::new();
+    let int_digits: u64 = 0;
+    while i < t.len && th_ht_is_digit(str_byte(t, i)) {
+        th_push_u8(&digits, str_byte(t, i) as u8);
+        int_digits = int_digits + 1;
+        i = i + 1;
+    }
+    let frac_digits: i64 = 0;
+    if i < t.len && str_byte(t, i) == 46 {
+        i = i + 1;
+        while i < t.len && th_ht_is_digit(str_byte(t, i)) {
+            th_push_u8(&digits, str_byte(t, i) as u8);
+            frac_digits = frac_digits + 1;
+            i = i + 1;
+        }
+    };
+    if int_digits == 0 && frac_digits == 0 {
+        return th_s("none");
+    };
+    let exp: i64 = 0;
+    if i < t.len && (str_byte(t, i) == 101
+                     || str_byte(t, i) == 69) {
+        i = i + 1;
+        let eneg: bool = false;
+        if i < t.len && (str_byte(t, i) == 45
+                         || str_byte(t, i) == 43) {
+            eneg = str_byte(t, i) == 45;
+            i = i + 1;
+        };
+        let edigits: u64 = 0;
+        while i < t.len && th_ht_is_digit(str_byte(t, i)) {
+            exp = exp * 10 + str_byte(t, i) - 48;
+            if exp > 10000 { return th_s("none"); };
+            edigits = edigits + 1;
+            i = i + 1;
+        }
+        if edigits == 0 { return th_s("none"); };
+        if eneg { exp = 0 - exp; };
+    };
+    if i != t.len { return th_s("none"); };
+    // value = digits * 10^(exp - frac_digits + scale_digits)
+    let shift: i64 = exp - frac_digits + scale_digits;
+    let value: i64 = 0;
+    let d: u64 = 0;
+    while d < len(digits) {
+        if value > 900000000000000000 {
+            return th_s("none");
+        };
+        value = value * 10 + digits[d] as i64 - 48;
+        d = d + 1;
+    }
+    if value == 0 { return th_s("0"); };
+    if shift >= 0 {
+        let s: i64 = 0;
+        while s < shift {
+            if value > 900000000000000000 {
+                return th_s("none");
+            };
+            value = value * 10;
+            s = s + 1;
+        }
+    } else {
+        let s2: i64 = 0;
+        while s2 < 0 - shift {
+            value = value / 10;
+            s2 = s2 + 1;
+        }
+    };
+    if neg { value = 0 - value; };
+    return th_ht_i64(value);
+}
+
+fn th_ht_parse_i64(text: Str) -> i64 {
+    // text is th_ht_i64 output or "none" handled by caller.
+    let i: u64 = 0;
+    let neg: bool = false;
+    if text.len > 0 && str_byte(text, 0) == 45 {
+        neg = true;
+        i = 1;
+    };
+    let v: i64 = 0;
+    while i < text.len {
+        v = v * 10 + str_byte(text, i) - 48;
+        i = i + 1;
+    }
+    if neg { return 0 - v; };
+    return v;
+}
+
+fn th_ht_trim_ws(s: Str) -> Str {
+    let lo: u64 = 0;
+    let hi: u64 = s.len;
+    let scanning: bool = true;
+    while scanning && lo < s.len {
+        let b2: i64 = str_byte(s, lo);
+        if b2 == 32 || b2 == 9 || b2 == 10 || b2 == 13 {
+            lo = lo + 1;
+        } else {
+            scanning = false;
+        };
+    }
+    hi = s.len;
+    scanning = true;
+    while scanning && hi > lo {
+        let b3: i64 = str_byte(s, hi - 1);
+        if b3 == 32 || b3 == 9 || b3 == 10 || b3 == 13 {
+            hi = hi - 1;
+        } else {
+            scanning = false;
+        };
+    }
+    return str_sub(s, lo, hi - lo);
+}
+
+// parse_duration_string: "none" / "inf" / "-inf" / ps.
+fn th_ht_parse_duration(text_in: Str) -> Str {
+    let text: Str = th_ht_trim_ws(text_in);
+    if th_eq(text, th_s("Infinity")) { return th_s("inf"); };
+    if th_eq(text, th_s("-Infinity")) {
+        return th_s("-inf");
+    };
+    if text.len == 0 { return th_s("none"); };
+    let total: i64 = 0;
+    let i: u64 = 0;
+    let terms: u64 = 0;
+    while i < text.len {
+        while i < text.len && (str_byte(text, i) == 32
+               || str_byte(text, i) == 9) {
+            i = i + 1;
+        }
+        if i >= text.len {
+            if terms == 0 { return th_s("none"); };
+            return th_ht_i64(total);
+        };
+        let start: u64 = i;
+        if str_byte(text, i) == 45 || str_byte(text, i) == 43 {
+            i = i + 1;
+        };
+        let seen_dot: bool = false;
+        let scanning: bool = true;
+        while scanning && i < text.len {
+            let b: i64 = str_byte(text, i);
+            if th_ht_is_digit(b) {
+                i = i + 1;
+            } else {
+                if b == 46 && seen_dot == false {
+                    seen_dot = true;
+                    i = i + 1;
+                } else {
+                    scanning = false;
+                };
+            };
+        }
+        if i == start { return th_s("none"); };
+        if i == start + 1
+            && th_ht_is_digit(str_byte(text, start)) == false {
+            return th_s("none");
+        };
+        let amount_end: u64 = i;
+        while i < text.len && (str_byte(text, i) == 32
+               || str_byte(text, i) == 9) {
+            i = i + 1;
+        }
+        let ustart: u64 = i;
+        scanning = true;
+        while scanning && i < text.len {
+            let b2: i64 = str_byte(text, i);
+            let letter: bool = false;
+            if b2 >= 97 && b2 <= 122 { letter = true; };
+            if b2 >= 65 && b2 <= 90 { letter = true; };
+            if b2 >= 128 { letter = true; };
+            if letter {
+                i = i + 1;
+            } else {
+                scanning = false;
+            };
+        }
+        if i == ustart { return th_s("none"); };
+        let unit: Str = th_lower_ascii(
+            str_sub(text, ustart, i - ustart));
+        let factor: i64 = th_ht_unit_ps(unit);
+        if factor < 0 { return th_s("none"); };
+        let amount: Str = th_ht_amount_ps(text, start,
+                                           amount_end, factor);
+        if th_eq(amount, th_s("none")) {
+            return th_s("none");
+        };
+        total = total + th_ht_parse_i64(amount);
+        terms = terms + 1;
+    }
+    if terms == 0 { return th_s("none"); };
+    return th_ht_i64(total);
+}
+
+// duration object fields: keys + kinds + number texts.
+fn th_ht_duration_object(keys: Vec<Str>, kinds: Vec<i64>,
+                         texts: Vec<Str>) -> Str {
+    if len(keys) == 0 { return th_s("none"); };
+    let total: i64 = 0;
+    let i: u64 = 0;
+    while i < len(keys) {
+        let factor: i64 = th_ht_field_ps(keys[i]);
+        if factor < 0 { return th_s("none"); };
+        if kinds[i] != 3 { return th_s("none"); };
+        // amount * factor: decimal_scaled by log10(factor)
+        let scale: i64 = 0;
+        let f: i64 = factor;
+        while f > 1 {
+            f = f / 10;
+            scale = scale + 1;
+        }
+        let scaled: Str = th_ht_decimal_scaled(texts[i],
+                                               scale);
+        if th_eq(scaled, th_s("none")) {
+            return th_s("none");
+        };
+        let v: i64 = th_ht_parse_i64(scaled);
+        if v < 0 { return th_s("none"); };
+        total = total + v;
+        i = i + 1;
+    }
+    return th_ht_i64(total);
+}
+
+// parse_timeout_value: "none" / "inf" / ps. fallback_ps is
+// -1 for infinity fallback.
+fn th_ht_timeout_value(kind: i64, text: Str, text2: Str,
+                       keys: Vec<Str>, kinds: Vec<i64>,
+                       texts: Vec<Str>,
+                       fallback_ps: i64) -> Str {
+    if kind == 0 {
+        if fallback_ps < 0 { return th_s("inf"); };
+        return th_ht_i64(fallback_ps);
+    };
+    if kind == 1 { return th_s("inf"); };
+    if kind == 3 {
+        // number is milliseconds; ps = ms * 10^9
+        let scaled: Str = th_ht_decimal_scaled(text, 9);
+        if th_eq(scaled, th_s("none")) {
+            return th_s("none");
+        };
+        let v: i64 = th_ht_parse_i64(scaled);
+        if v < 0 { return th_s("none"); };
+        return th_ht_i64(v);
+    };
+    if kind == 4 {
+        let parsed: Str = th_ht_parse_duration(text);
+        if th_eq(parsed, th_s("none")) {
+            return th_s("none");
+        };
+        if th_eq(parsed, th_s("-inf")) {
+            return th_s("none");
+        };
+        if th_eq(parsed, th_s("inf")) {
+            return th_s("inf");
+        };
+        let v2: i64 = th_ht_parse_i64(parsed);
+        if v2 < 0 { return th_s("none"); };
+        return th_ht_i64(v2);
+    };
+    if kind == 5 {
+        // [seconds, nanos]: ps = s*10^12 + n*10^3
+        let s_scaled: Str = th_ht_decimal_scaled(text, 12);
+        let n_scaled: Str = th_ht_decimal_scaled(text2, 3);
+        if th_eq(s_scaled, th_s("none")) {
+            return th_s("none");
+        };
+        if th_eq(n_scaled, th_s("none")) {
+            return th_s("none");
+        };
+        let sv: i64 = th_ht_parse_i64(s_scaled);
+        let nv: i64 = th_ht_parse_i64(n_scaled);
+        if sv < 0 || nv < 0 { return th_s("none"); };
+        return th_ht_i64(sv + nv);
+    };
+    if kind == 6 {
+        return th_ht_duration_object(keys, kinds, texts);
+    };
+    return th_s("none");
+}
+
+fn th_ht_is_timeout_config(keys: Vec<Str>) -> bool {
+    let i: u64 = 0;
+    while i < len(keys) {
+        if th_eq(keys[i], th_s("total")) == false
+            && th_eq(keys[i], th_s("headers")) == false
+            && th_eq(keys[i], th_s("chunk")) == false {
+            return false;
+        };
+        i = i + 1;
+    }
+    return true;
+}
+
+fn th_ht_field_at(keys: Vec<Str>, name: Str) -> i64 {
+    let i: u64 = 0;
+    while i < len(keys) {
+        if th_eq(keys[i], name) { return i as i64; };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+
+// timeout_config pick: config object fields, else scalar is
+// total. Returns "none" or "kind:text:text2".
+fn th_ht_timeout_config_pick(whole_kind: i64, whole_text: Str,
+                             whole_text2: Str,
+                             keys: Vec<Str>, kinds: Vec<i64>,
+                             texts: Vec<Str>,
+                             texts2: Vec<Str>,
+                             index: i64) -> Str {
+    if whole_kind == 6 && th_ht_is_timeout_config(keys) {
+        let name: Str = th_s("chunk");
+        if index == 0 { name = th_s("total"); };
+        if index == 1 { name = th_s("headers"); };
+        let at: i64 = th_ht_field_at(keys, name);
+        if at < 0 { return th_s("none"); };
+        return th_cat(th_ht_i64(kinds[at as u64]),
+            th_cat(th_s(":"),
+            th_cat(texts[at as u64],
+            th_cat(th_s(":"), texts2[at as u64]))));
+    };
+    if index == 0 {
+        return th_cat(th_ht_i64(whole_kind),
+            th_cat(th_s(":"),
+            th_cat(whole_text,
+            th_cat(th_s(":"), whole_text2))));
+    };
+    return th_s("none");
+}
+
+fn th_ht_pick_value(pick: Str, keys: Vec<Str>,
+                    kinds: Vec<i64>, texts: Vec<Str>,
+                    fallback_ps: i64) -> Str {
+    if th_eq(pick, th_s("none")) {
+        return th_ht_timeout_value(0, th_s(""), th_s(""),
+            keys, kinds, texts, fallback_ps);
+    };
+    let c1: i64 = th_ht_index_of(pick, 58);
+    let kind: i64 = th_ht_parse_i64(
+        str_sub(pick, 0, c1 as u64));
+    let rest: Str = str_sub(pick, c1 as u64 + 1,
+                            pick.len - c1 as u64 - 1);
+    let c2: i64 = th_ht_index_of(rest, 58);
+    let text: Str = str_sub(rest, 0, c2 as u64);
+    let text2: Str = str_sub(rest, c2 as u64 + 1,
+                              rest.len - c2 as u64 - 1);
+    // object values need their own field rows: caller passes
+    // the phase object's rows when kind is 6 via keys/kinds/
+    // texts only for scalar object timeout (config phases
+    // that are duration objects carry rows in the same vecs
+    // by construction in harness cases).
+    return th_ht_timeout_value(kind, text, text2,
+        keys, kinds, texts, fallback_ps);
+}
+
+// parse_timeouts: mode 0 undefined defaults; mode 1 value.
+// Returns "none" or "total,headers,chunk" ps/inf.
+fn th_ht_parse_timeouts(mode: i64, whole_kind: i64,
+                        whole_text: Str, whole_text2: Str,
+                        keys: Vec<Str>, kinds: Vec<i64>,
+                        texts: Vec<Str>,
+                        texts2: Vec<Str>) -> Str {
+    if mode == 0 {
+        return th_s("inf,300000000000000,900000000000000");
+    };
+    let total: Str = th_ht_pick_value(
+        th_ht_timeout_config_pick(whole_kind, whole_text,
+            whole_text2, keys, kinds, texts, texts2, 0),
+        keys, kinds, texts, 0 - 1);
+    let headers: Str = th_ht_pick_value(
+        th_ht_timeout_config_pick(whole_kind, whole_text,
+            whole_text2, keys, kinds, texts, texts2, 1),
+        keys, kinds, texts, 300000000000000);
+    let chunk: Str = th_ht_pick_value(
+        th_ht_timeout_config_pick(whole_kind, whole_text,
+            whole_text2, keys, kinds, texts, texts2, 2),
+        keys, kinds, texts, 900000000000000);
+    if th_eq(total, th_s("none")) { return th_s("none"); };
+    if th_eq(headers, th_s("none")) { return th_s("none"); };
+    if th_eq(chunk, th_s("none")) { return th_s("none"); };
+    if th_eq(total, th_s("0")) { total = th_s("inf"); };
+    return th_cat(total, th_cat(th_s(","),
+        th_cat(headers, th_cat(th_s(","), chunk))));
+}
+
+fn th_ht_decode_timeout(kind: i64, text: Str, text2: Str,
+                        keys: Vec<Str>, kinds: Vec<i64>,
+                        texts: Vec<Str>, fallback_ps: i64,
+                        json_text: Str) -> Str {
+    let parsed: Str = th_ht_timeout_value(kind, text, text2,
+        keys, kinds, texts, fallback_ps);
+    if th_eq(parsed, th_s("none")) == false {
+        return th_cat(th_s("ok:"), parsed);
+    };
+    let shown: Str = json_text;
+    if kind == 0 { shown = th_s("undefined"); };
+    if kind == 4 { shown = text; };
+    return th_cat(th_s("error:Invalid timeout: "), shown);
+}
+
+// to_timeout_ms: ps -1 is infinity.
+fn th_ht_to_timeout_ms(ps: i64) -> i64 {
+    if ps < 0 { return 9007199254740991; };
+    if ps == 0 { return 0; };
+    let ms: i64 = (ps + 999999999) / 1000000000;
+    if ms >= 9007199254740991 { return 9007199254740991; };
+    return ms;
+}
+
+// headers_limit: i64 max sentinel is infinity.
+fn th_ht_headers_limit(total_ps: i64,
+                       headers_ps: i64) -> Str {
+    let limit: i64 = headers_ps;
+    if total_ps < limit { limit = total_ps; };
+    let scope: Str = th_s("headers");
+    if total_ps < headers_ps { scope = th_s("total"); };
+    if limit == 9223372036854775807 {
+        return th_cat(th_s("inf,"), scope);
+    };
+    return th_cat(th_ht_i64(limit),
+                  th_cat(th_s(","), scope));
+}
+
+fn th_ht_timeout_reason(operation: Str, scope: Str,
+                        timeout_ms: i64, url: Str,
+                        has_http: bool) -> Str {
+    let message: Str = th_s("Timed out waiting for response data");
+    if th_eq(operation, th_s("request")) {
+        message = th_s("Timed out waiting for response headers");
+    };
+    let http: Str = th_s("0");
+    if has_http { http = th_s("1"); };
+    return th_cat(th_s("Timeout:"),
+        th_cat(message, th_cat(th_s(":"),
+        th_cat(operation, th_cat(th_s(":"),
+        th_cat(scope, th_cat(th_s(":"),
+        th_cat(th_ht_i64(timeout_ms), th_cat(th_s(":"),
+        th_cat(url, th_cat(th_s(":"), http)))))))))));
+}
+
+// first_timeout: sentinel i64 max is infinity.
+fn th_ht_first_timeout(total_ps: i64, headers_ps: i64,
+                       chunk_ps: i64, headers_after: i64,
+                       body_stall: i64) -> Str {
+    let inf: i64 = 9223372036854775807;
+    let limit: i64 = headers_ps;
+    if total_ps < limit { limit = total_ps; };
+    let scope: Str = th_s("headers");
+    if total_ps < headers_ps { scope = th_s("total"); };
+    if headers_after > limit {
+        let ms: i64 = 0 - 1;
+        if limit != inf { ms = limit; };
+        return th_cat(th_s("request,"),
+            th_cat(scope, th_cat(th_s(","),
+            th_ht_i64(th_ht_to_timeout_ms(ms)))));
+    };
+    let chunk_deadline: i64 = inf;
+    if chunk_ps != inf {
+        chunk_deadline = headers_after + chunk_ps;
+    };
+    if body_stall > chunk_ps && chunk_deadline <= total_ps {
+        return th_cat(th_s("read,chunk,"),
+            th_ht_i64(th_ht_to_timeout_ms(chunk_ps)));
+    };
+    if total_ps != inf
+        && headers_after + body_stall > total_ps {
+        return th_cat(th_s("read,total,"),
+            th_ht_i64(th_ht_to_timeout_ms(total_ps)));
+    };
+    return th_s("none");
+}
+
+fn th_ht_no_body_status(status: i64) -> bool {
+    if status == 101 { return true; };
+    if status == 204 { return true; };
+    if status == 205 { return true; };
+    if status == 304 { return true; };
+    return false;
+}
+
+fn th_ht_body_timeouts_apply(chunk_ps: i64, total_ps: i64,
+                             status: i64) -> bool {
+    if th_ht_no_body_status(status) { return false; };
+    let inf: i64 = 9223372036854775807;
+    if chunk_ps != inf { return true; };
+    if total_ps != inf { return true; };
+    return false;
+}
+
+// merge_string_records over flat entries: later wins, order
+// by last occurrence. Empty result is "none".
+fn th_ht_merge_records(keys: Vec<Str>, vals: Vec<Str>) -> Str {
+    if len(keys) == 0 { return th_s("none"); };
+    let out_k: Vec<Str> = Vec::new();
+    let out_v: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(keys) {
+        let later: bool = false;
+        let j: u64 = i + 1;
+        while j < len(keys) {
+            if th_eq(keys[j], keys[i]) { later = true; };
+            j = j + 1;
+        }
+        if later == false {
+            th_push_str(&out_k, keys[i]);
+            th_push_str(&out_v, vals[i]);
+        };
+        i = i + 1;
+    }
+    return th_ht_join_kv(out_k, out_v);
+}
+
+fn th_ht_last_defined(has: Vec<i64>, vals: Vec<Str>) -> Str {
+    let found: i64 = 0 - 1;
+    let i: u64 = 0;
+    while i < len(has) {
+        if has[i] != 0 { found = i as i64; };
+        i = i + 1;
+    }
+    if found < 0 { return th_s("none"); };
+    return th_cat(th_s("some:"), vals[found as u64]);
+}
+
+// merge_transport shape: defined flags in field order
+// headers, timeout(total/headers/chunk picks), query, body,
+// encoding, tls.
+fn th_ht_merge_transport_shape(headers_def: bool,
+    t_total: bool, t_headers: bool, t_chunk: bool,
+    query_def: bool, body_def: bool,
+    encoding_def: bool, tls_def: bool) -> Str {
+    let fields: Str = th_s("");
+    let first: bool = true;
+    if headers_def {
+        fields = th_cat(fields, th_s("headers"));
+        first = false;
+    };
+    if t_total || t_headers || t_chunk {
+        if first == false {
+            fields = th_cat(fields, th_s(","));
+        };
+        first = false;
+        fields = th_cat(fields, th_s("timeout("));
+        let tfirst: bool = true;
+        if t_total {
+            fields = th_cat(fields, th_s("total"));
+            tfirst = false;
+        };
+        if t_headers {
+            if tfirst == false {
+                fields = th_cat(fields, th_s(","));
+            };
+            tfirst = false;
+            fields = th_cat(fields, th_s("headers"));
+        };
+        if t_chunk {
+            if tfirst == false {
+                fields = th_cat(fields, th_s(","));
+            };
+            fields = th_cat(fields, th_s("chunk"));
+        };
+        fields = th_cat(fields, th_s(")"));
+    };
+    if query_def {
+        if first == false {
+            fields = th_cat(fields, th_s(","));
+        };
+        first = false;
+        fields = th_cat(fields, th_s("query"));
+    };
+    if body_def {
+        if first == false {
+            fields = th_cat(fields, th_s(","));
+        };
+        first = false;
+        fields = th_cat(fields, th_s("body"));
+    };
+    if encoding_def {
+        if first == false {
+            fields = th_cat(fields, th_s(","));
+        };
+        first = false;
+        fields = th_cat(fields, th_s("encoding"));
+    };
+    if tls_def {
+        if first == false {
+            fields = th_cat(fields, th_s(","));
+        };
+        first = false;
+        fields = th_cat(fields, th_s("tls"));
+    };
+    if first { return th_s("none"); };
+    return th_cat(th_s("http("), th_cat(fields, th_s(")")));
+}
+
+fn th_ht_compose_middleware(outer: bool, inner: bool) -> Str {
+    if outer && inner { return th_s("both"); };
+    if outer { return th_s("outer"); };
+    if inner { return th_s("inner"); };
+    return th_s("none");
+}
+
+fn th_ht_effective_middleware(client: bool, scoped: bool,
+                              next: bool) -> Str {
+    let out: Str = th_s("");
+    let first: bool = true;
+    if client {
+        out = th_cat(out, th_s("client"));
+        first = false;
+    };
+    if scoped {
+        if first == false { out = th_cat(out, th_s(">")); };
+        first = false;
+        out = th_cat(out, th_s("scoped"));
+    };
+    if next {
+        if first == false { out = th_cat(out, th_s(">")); };
+        first = false;
+        out = th_cat(out, th_s("next"));
+    };
+    if first { return th_s("none"); };
+    return out;
+}
+
+fn th_ht_client_error(tag: Str, message: Str, has_http: bool,
+                      status: i64, has_body: bool,
+                      body: Str) -> Str {
+    let use_http: bool = has_http;
+    if th_eq(tag, th_s("Network")) { use_http = false; };
+    if th_eq(tag, th_s("Timeout")) { use_http = false; };
+    if use_http == false {
+        return th_cat(th_s("transport:"), message);
+    };
+    let shown: Str = th_s("-");
+    if has_body { shown = body; };
+    return th_cat(th_s("status:"),
+        th_cat(th_ht_i64(status),
+        th_cat(th_s(":"), shown)));
+}
+
+fn th_ht_sse_kept(has_events: bool, events: Vec<Str>,
+                  include_done: bool, event: Str,
+                  data: Str) -> bool {
+    if has_events {
+        let found: bool = false;
+        let i: u64 = 0;
+        while i < len(events) {
+            if th_eq(events[i], event) { found = true; };
+            i = i + 1;
+        }
+        if found == false { return false; };
+    };
+    if data.len == 0 { return false; };
+    if th_eq(data, th_s("null")) { return false; };
+    if th_eq(data, th_s(": keepalive")) { return false; };
+    if th_eq(data, th_s("[DONE]")) {
+        if include_done { return true; };
+        if has_events && th_eq(event, th_s("message")) == false {
+            return true;
+        };
+        return false;
+    };
+    return true;
+}
+
+fn th_ht_lines_kept(line: Str) -> bool {
+    return th_ht_trim_ws(line).len > 0;
+}
+
+fn th_ht_invalid_timeout_error() -> Str {
+    return th_s("InvalidRequest:http.timeout is not a valid timeout");
+}
