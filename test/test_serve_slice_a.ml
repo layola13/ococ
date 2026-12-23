@@ -882,6 +882,173 @@ let () =
     (types session = [ "user"; "assistant"; "assistant"; "idle" ]);
   check "D12 final once" (List.length (assistants session) = 2);
 
+  (* ===== multi-turn / tool-loop differential (muse 86536) =====
+     Case2/D12 pin one tool roundtrip. These pin the loop past
+     that: (M1) a two-round tool chain -- step 3's request must
+     carry both settled assistants in order, each backfilled
+     completed, finishes tool-calls/tool-calls/stop; (M2) a
+     second prompt on the same session -- step resets to 1 and
+     the request history is the full prior turn (user, both
+     assistants, idle) ahead of the new user message, matching
+     the live loop's fresh load_history per step (cli.ml
+     load_history_count: window filters compaction only, so the
+     idle marker rides along at this layer); (M3) two tool
+     calls in one step settle in call order and continue once,
+     not once per call. *)
+  let tool_turn_id id =
+    [
+      Turn.Tool_call
+        {
+          id;
+          name = "read";
+          namespace = None;
+          input = Message.Object [ ("path", Message.String "hello.txt") ];
+          providerExecuted = None;
+          native = None;
+        };
+      Turn.Finish
+        {
+          finish = { reason = Turn.Tool_calls; detail = None; raw = None };
+          usage = None;
+          native = None;
+        };
+    ]
+  in
+  (* M1: step1 tool -> step2 tool -> step3 text *)
+  let store, runner, requests =
+    make_runner (fun request ->
+        match request.Session_runner.step with
+        | 1 -> Ok (tool_turn_id "call_m1a")
+        | 2 -> Ok (tool_turn_id "call_m1b")
+        | _ -> Ok (text_turn "m1 done"))
+  in
+  let session = new_session store in
+  check "M1 outcome" (prompt runner session "m1" = Session_runner.Succeeded);
+  let requests = List.rev !requests in
+  check "M1 provider calls" (List.length requests = 3);
+  check "M1 steps"
+    (List.map (fun r -> r.Session_runner.step) requests = [ 1; 2; 3 ]);
+  check "M1 request history growth"
+    (List.map
+       (fun r -> List.map Message.type_name r.Session_runner.history)
+       requests
+    = [
+        [ "user" ];
+        [ "user"; "assistant" ];
+        [ "user"; "assistant"; "assistant" ];
+      ]);
+  (match (List.nth requests 2).Session_runner.history with
+  | [ _user; first; second ] ->
+      let backfilled =
+        List.concat_map
+          (fun assistant ->
+            List.map
+              (fun (id, _name, state) ->
+                (id, Message.tool_state_status state))
+              (tool_parts assistant))
+          [ first; second ]
+      in
+      check "M1 backfill order and completion"
+        (backfilled
+        = [ ("call_m1a", "completed"); ("call_m1b", "completed") ])
+  | _ -> failwith "test_serve_slice_a: M1 third request shape");
+  check "M1 history order"
+    (types session
+    = [ "user"; "assistant"; "assistant"; "assistant"; "idle" ]);
+  check "M1 finishes"
+    (List.map finish_of (assistants session)
+    = [ Some "tool-calls"; Some "tool-calls"; Some "stop" ]);
+  check "M1 idle succeeded" (idle_outcome session = ("succeeded", None));
+  (* M2: second prompt, same session *)
+  let m2_calls = ref 0 in
+  let store, runner, requests =
+    make_runner (fun _ ->
+        incr m2_calls;
+        match !m2_calls with
+        | 1 -> Ok (tool_turn_id "call_m2")
+        | 2 -> Ok (text_turn "m2 first done")
+        | _ -> Ok (text_turn "m2 second done"))
+  in
+  let session = new_session store in
+  check "M2 first outcome"
+    (prompt runner session "m2 first" = Session_runner.Succeeded);
+  check "M2 second outcome"
+    (prompt runner session "m2 second" = Session_runner.Succeeded);
+  let requests = List.rev !requests in
+  check "M2 provider calls" (List.length requests = 3);
+  check "M2 step resets"
+    (List.map (fun r -> r.Session_runner.step) requests = [ 1; 2; 1 ]);
+  check "M2 second-turn request history"
+    (List.map Message.type_name
+       (List.nth requests 2).Session_runner.history
+    = [ "user"; "assistant"; "assistant"; "idle"; "user" ]);
+  check "M2 history order"
+    (types session
+    = [
+        "user";
+        "assistant";
+        "assistant";
+        "idle";
+        "user";
+        "assistant";
+        "idle";
+      ]);
+  check "M2 assistant texts"
+    (List.map assistant_text (assistants session)
+    = [ ""; "m2 first done"; "m2 second done" ]);
+  check "M2 idle succeeded" (idle_outcome session = ("succeeded", None));
+  check "M2 nothing pending"
+    (Session_runner.pending runner (Session.id session) = []);
+  (* M3: two calls in one step, one continuation *)
+  let parallel_turn =
+    [
+      Turn.Tool_call
+        {
+          id = "call_pa";
+          name = "read";
+          namespace = None;
+          input = Message.Object [ ("path", Message.String "hello.txt") ];
+          providerExecuted = None;
+          native = None;
+        };
+      Turn.Tool_call
+        {
+          id = "call_pb";
+          name = "read";
+          namespace = None;
+          input = Message.Object [ ("path", Message.String "hello.txt") ];
+          providerExecuted = None;
+          native = None;
+        };
+      Turn.Finish
+        {
+          finish = { reason = Turn.Tool_calls; detail = None; raw = None };
+          usage = None;
+          native = None;
+        };
+    ]
+  in
+  let store, runner, requests =
+    make_runner (fun request ->
+        if request.Session_runner.step = 1 then Ok parallel_turn
+        else Ok (text_turn "m3 done"))
+  in
+  let session = new_session store in
+  check "M3 outcome" (prompt runner session "m3" = Session_runner.Succeeded);
+  check "M3 one continuation" (List.length !requests = 2);
+  check "M3 history order"
+    (types session = [ "user"; "assistant"; "assistant"; "idle" ]);
+  (match assistants session with
+  | first :: _ ->
+      check "M3 parallel settle order"
+        (List.map
+           (fun (id, _name, state) ->
+             (id, Message.tool_state_status state))
+           (tool_parts first)
+        = [ ("call_pa", "completed"); ("call_pb", "completed") ])
+  | [] -> failwith "test_serve_slice_a: M3 assistants");
+  check "M3 idle succeeded" (idle_outcome session = ("succeeded", None));
+
   (* ===== slice B probes (muse 83564 / xiaomao 83567) =====
      Ruling: no upstream opt-out spelling, so no opt-out; N waits
      on the upstream source. Writable now: P2/P3/P5/P7/P8 pin
