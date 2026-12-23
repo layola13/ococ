@@ -8722,3 +8722,400 @@ fn th_root_remote_idle(has_outcome: bool, outcome: Str,
 fn th_root_remote_deadline(start_ms: i64) -> i64 {
     return start_ms + 600000;
 }
+
+// ---- env / build_data / on_* hooks payload assembly ----
+// Mirrors lib/cli.ml root_tui env record, mcp_servers cache,
+// server_command_hook, build_data_inner/light gates, startup
+// threads and the Tui_wiring.run hooks override table.
+// Payloads/effects are classified; store/thread/plugin bodies
+// stay entry-side.
+
+// env.server_urls: endpoint single url, else default
+// Tui_data.server_urls ~port:0xc0de (49374).
+fn th_env_server_urls(has_endpoint: bool, url: Str) -> Str {
+    if has_endpoint { return url; };
+    return th_s("default:49374");
+}
+
+// env.project_info: wired + project row found only.
+fn th_env_project_info(has_wired: bool, found: bool,
+                       name: Str, worktree: Str) -> Str {
+    if has_wired && found {
+        return th_cat(name, th_cat(th_s("|"), worktree));
+    };
+    return th_s("-");
+}
+
+// env probe: directory|version|channel|session|model|
+// tokens|cost_micro|signed_in. fetch_limits always None,
+// fetch_update curl, deep/current_session_id Some.
+fn th_env_probe(directory: Str, version: Str, channel: Str,
+                session: Str, model: Str, tokens: i64,
+                cost_micro: i64, signed_in: bool) -> Str {
+    let out: Str = directory;
+    out = th_cat(out, th_cat(th_s("|"), version));
+    out = th_cat(out, th_cat(th_s("|"), channel));
+    out = th_cat(out, th_cat(th_s("|"), session));
+    out = th_cat(out, th_cat(th_s("|"), model));
+    out = th_cat(out, th_cat(th_s("|"),
+                 str_from_string(format("{}", tokens))));
+    out = th_cat(out, th_cat(th_s("|"),
+                 str_from_string(format("{}", cost_micro))));
+    if signed_in {
+        out = th_cat(out, th_s("|signed|limits-none|curl"));
+    } else {
+        out = th_cat(out, th_s("|anon|limits-none|curl"));
+    };
+    return out;
+}
+
+// workspace_name: active opencode credential metadata
+// orgName wins when non-empty (the orgID guard falls
+// through to the catch-all arm, mirrored verbatim).
+fn th_workspace_name(has_entry: bool, has_name: bool,
+                     name: Str) -> Str {
+    if has_entry && has_name && name.len != 0 { return name; };
+    return th_s("-");
+}
+
+// mcp_servers cache: first call builds registry (1);
+// non-empty servers + not started spawns connect thread
+// (2, connected later); otherwise connected now (4).
+struct ThMcpCache {
+    built: bool,
+    started: bool,
+    connected: bool,
+}
+
+fn th_mcp_cache_new() -> ThMcpCache {
+    return ThMcpCache { built: false, started: false,
+                        connected: false };
+}
+
+fn th_mcp_servers(c: &ThMcpCache, server_count: i64) -> i64 {
+    if c.built { return 0; };
+    c.built = true;
+    if server_count != 0 && c.started == false {
+        c.started = true;
+        return 1 + 2;
+    };
+    c.connected = true;
+    return 1 + 4;
+}
+
+// mcp row: error only for Failed(1)/Needs_auth(2).
+fn th_mcp_row(name: Str, status: Str, kind: i64,
+              error: Str, integration: Str) -> Str {
+    let out: Str = th_cat(name, th_cat(th_s("|"), status));
+    if kind == 1 || kind == 2 {
+        out = th_cat(out, th_cat(th_s("|"), error));
+    } else {
+        out = th_cat(out, th_s("|-"));
+    };
+    return th_cat(out, th_cat(th_s("|"), integration));
+}
+
+// server_command_hook session resolve: 0 store hit,
+// 1 draft current (register live object), 2 none.
+fn th_server_cmd_session(store_hit: bool,
+                         current_match: bool) -> i64 {
+    if store_hit { return 0; };
+    if current_match { return 1; };
+    return 2;
+}
+
+fn th_server_cmd_directory(has_session: bool,
+                           session_dir: Str,
+                           fallback: Str) -> Str {
+    if has_session { return session_dir; };
+    return fallback;
+}
+
+// command_override set only on Ok (Some _) with agent or
+// model changed; fields carry changed values only.
+// mask 1 set, 2 agent, 4 model. result: 0 none, 1 error,
+// 2 ok-none, 3 ok-some.
+fn th_server_cmd_override(result: i64, agent_changed: bool,
+                          model_changed: bool) -> i64 {
+    if result != 3 { return 0; };
+    if agent_changed == false && model_changed == false {
+        return 0;
+    };
+    let mask: i64 = 1;
+    if agent_changed { mask = mask + 2; };
+    if model_changed { mask = mask + 4; };
+    return mask;
+}
+
+// build_data light gates: full loads skills (1),
+// references (2), workspace enrichment (4); light none
+// (skills Loaded [], references [], screens light).
+fn th_build_data_gates(light: bool) -> i64 {
+    if light { return 0; };
+    return 1 + 2 + 4;
+}
+
+fn th_build_data_timing(light: bool) -> Str {
+    if light { return th_s("build_data.light"); };
+    return th_s("build_data.full");
+}
+
+// build_data env refresh: tokens/cost/current session
+// re-read from live session each build; mutex serializes
+// (lock 1, unlock-finally 2), refresh_connected first (4).
+fn th_build_data_mask() -> i64 { return 4 + 1 + 2; }
+
+// reference row filter_map: name+path required;
+// description " " ^ (git ? repository : source path,
+// default path); hidden bool default false.
+fn th_ref_row(has_name: bool, name: Str, has_path: bool,
+              path: Str, is_git: bool, has_repo: bool,
+              repo: Str, has_src_path: bool,
+              src_path: Str, hidden: bool) -> Str {
+    if has_name == false || has_path == false {
+        return th_s("-");
+    };
+    let desc: Str = path;
+    if is_git {
+        if has_repo { desc = repo; };
+    } else if has_src_path {
+        desc = src_path;
+    };
+    let out: Str = th_cat(name, th_cat(th_s("|"), path));
+    out = th_cat(out, th_s("| "));
+    out = th_cat(out, desc);
+    if hidden {
+        out = th_cat(out, th_s("|hidden"));
+    } else {
+        out = th_cat(out, th_s("|shown"));
+    };
+    return out;
+}
+
+// server command row: name required, description optional.
+fn th_server_cmd_row(has_name: bool, name: Str,
+                     has_desc: bool, desc: Str) -> Str {
+    if has_name == false { return th_s("-"); };
+    if has_desc {
+        return th_cat(name, th_cat(th_s("|"), desc));
+    };
+    return th_cat(name, th_s("|-"));
+}
+
+// goal status map for build_data ?goal.
+fn th_goal_status(kind: i64) -> Str {
+    if kind == 0 { return th_s("active"); };
+    if kind == 1 { return th_s("paused"); };
+    return th_s("complete");
+}
+
+// plugin slot texts: hook present updates last texts (1),
+// absent keeps previous and yields [] (0).
+fn th_plugin_slots_update(has_hook: bool) -> i64 {
+    if has_hook { return 1; };
+    return 0;
+}
+
+// startup thread 1: plugin startup hook (try swallow)
+// then light push. mask 1 hook, 2 push-light.
+fn th_startup_thread1(has_hook: bool) -> i64 {
+    if has_hook { return 1 + 2; };
+    return 2;
+}
+
+// startup thread 2 order: catalog, deferred plugins,
+// plugin hook, full push, bounded wait, third push only
+// when was_pending at wait start.
+fn th_startup_thread2(was_pending: bool) -> Str {
+    let out: Str = th_s("catalog,deferred,hook,push-full,wait");
+    if was_pending {
+        out = th_cat(out, th_s(",push-full"));
+    };
+    return out;
+}
+
+fn th_startup_deadline(start_ms: i64) -> i64 {
+    return start_ms + 10000;
+}
+
+// wait loop: continue while (not mcp_connected or
+// update_pending) and now < deadline; delay 50ms.
+fn th_startup_wait(mcp_connected: bool,
+                   update_pending: bool, now_ms: i64,
+                   deadline_ms: i64) -> bool {
+    if mcp_connected && update_pending == false {
+        return false;
+    };
+    return now_ms < deadline_ms;
+}
+
+// push_startup_data appends; on_startup_data pops head.
+fn th_startup_pop(count: i64) -> i64 {
+    if count <= 0 { return -1; };
+    return count - 1;
+}
+
+// hooks override table over hooks_of_env base, in
+// lib/cli.ml order.
+fn th_hooks_overrides() -> Str {
+    return th_s("on_pending_admit,on_pending_update,on_shell,on_turn_settled,on_session_changed,on_refresh_data,on_startup_data,on_rename_submit,on_session_delete,on_connect_selected,on_connect_prompt_warning,on_mcp_sign_in,on_connect_action,on_connect_poll,on_secret_submit,on_secret_remove,on_plugin_action,on_plugin_pending_dialogs,on_plugin_panel_close,on_plugin_slots,on_plugin_command,on_service_restart,on_location_reload,on_workspace_delete,on_workspace_refresh,on_open_new_worktree,on_workspace_move,on_command");
+}
+
+// pending admit payload: {"text":...} plus "files" only
+// when files_json present; kind user, admitted_after 0.
+fn th_pending_admit_payload(text: Str, has_files: bool,
+                            files_json: Str) -> Str {
+    let out: Str = th_s("{\"text\":");
+    out = th_cat(out, th_json_str(text));
+    if has_files {
+        out = th_cat(out, th_s(",\"files\":"));
+        out = th_cat(out, files_json);
+    };
+    return th_cat(out, th_s("}"));
+}
+
+fn th_pending_delivery(steer: bool) -> Str {
+    if steer { return th_s("steer"); };
+    return th_s("queue");
+}
+
+// pending update action: 0 cancel, 1 steer, 2 queue.
+fn th_pending_update(action: i64) -> Str {
+    if action == 0 { return th_s("cancel_inbox"); };
+    if action == 1 { return th_s("change_delivery:steer"); };
+    return th_s("change_delivery:queue");
+}
+
+// on_shell begin mask: add running msg 1, store put
+// unless same object 2, persist 4, spawn thread 8.
+fn th_shell_begin(same_object: bool) -> i64 {
+    let mask: i64 = 1 + 4 + 8;
+    if same_object == false { mask = mask + 2; };
+    return mask;
+}
+
+// shell settle: exited, exit code, output cursor=size=
+// len, truncated false, persist.
+fn th_shell_finish(exit_code: i64, output_len: i64) -> Str {
+    let out: Str = th_s("exited|");
+    out = th_cat(out, str_from_string(format("{}", exit_code)));
+    out = th_cat(out, th_cat(th_s("|"),
+                 str_from_string(format("{}", output_len))));
+    out = th_cat(out, th_cat(th_s("|"),
+                 str_from_string(format("{}", output_len))));
+    return th_cat(out, th_s("|false|persist|ok"));
+}
+
+// on_rename_submit mask: title set 1, touch 2, persist 4,
+// notify_title_changed 8; missing session error verbatim.
+fn th_rename_mask(found: bool) -> i64 {
+    if found { return 1 + 2 + 4 + 8; };
+    return 0;
+}
+
+fn th_rename_error(found: bool, session_id: Str) -> Str {
+    if found { return th_s("ok"); };
+    return th_cat(th_s("Session not found: "), session_id);
+}
+
+// on_session_delete branch: 1 wired remove_session,
+// 0 store remove. Ok: goal notify 1 + pinned save 2.
+fn th_delete_branch(wired: bool) -> i64 {
+    if wired { return 1; };
+    return 0;
+}
+
+fn th_delete_ok_mask(ok: bool) -> i64 {
+    if ok { return 1 + 2; };
+    return 0;
+}
+
+fn th_pinned_keep(pinned: Str, deleted: Str) -> bool {
+    return th_eq(pinned, deleted) == false;
+}
+
+// connect hooks without executor pass state through
+// (poll also inactive). kind: 0 selected, 1 warning,
+// 2 mcp_sign_in, 3 action, 4 poll. mask with executor:
+// set_on_connected 1, set_integrations 2, open dialog 4,
+// handle/poll 8.
+fn th_connect_hook(kind: i64, has_executor: bool) -> i64 {
+    if has_executor == false { return 0; };
+    if kind == 0 || kind == 1 { return 1 + 2 + 4; };
+    if kind == 2 { return 1 + 2 + 4 + 8; };
+    return 8;
+}
+
+// secret hooks scope Project; submit Ok _ -> Ok ().
+fn th_secret_scope() -> Str { return th_s("Project"); }
+
+fn th_secret_result(ok: bool, message: Str) -> Str {
+    if ok { return th_s("ok"); };
+    return message;
+}
+
+// plugin hooks absent defaults: action Ok None,
+// pending_dialogs false, panel_close unit.
+fn th_plugin_default(kind: i64, has_hook: bool) -> Str {
+    if has_hook { return th_s("hook"); };
+    if kind == 0 { return th_s("ok-none"); };
+    if kind == 1 { return th_s("false"); };
+    return th_s("unit");
+}
+
+// on_plugin_slots try_lock: busy serves last texts with
+// no events (0); free+hook polls+updates last (1);
+// free+no hook empty (2).
+fn th_plugin_slots(busy: bool, has_hook: bool) -> i64 {
+    if busy { return 0; };
+    if has_hook { return 1; };
+    return 2;
+}
+
+// on_plugin_command always locks build_data_mutex;
+// dispatch hook or [] toasts.
+fn th_plugin_command(has_dispatch: bool) -> Str {
+    if has_dispatch { return th_s("lock,dispatch,unlock"); };
+    return th_s("lock,empty,unlock");
+}
+
+fn th_service_restart_argv(exe: Str) -> Str {
+    return th_cat(exe, th_s(" serve --service"));
+}
+
+fn th_location_reload(has_hook: bool) -> Str {
+    if has_hook { return th_s("reload"); };
+    return th_s("ok");
+}
+
+// on_command always true: session.compact admits+wakes
+// live session; goal/goal:<text> executes when plugin
+// present (text from offset 5), silently true otherwise.
+fn th_on_command(name: Str, has_goal: bool) -> Str {
+    if th_eq(name, th_s("session.compact")) {
+        return th_s("compact|true");
+    };
+    if th_eq(name, th_s("goal")) {
+        if has_goal { return th_s("goal:|true"); };
+        return th_s("goal-none|true");
+    };
+    if name.len > 5 && th_eq(str_sub(name, 0 as u64, 5 as u64),
+                             th_s("goal:")) {
+        let text: Str = str_sub(name, 5 as u64,
+                                name.len - 5 as u64);
+        if has_goal {
+            return th_cat(th_s("goal:"),
+                          th_cat(text, th_s("|true")));
+        };
+        return th_s("goal-none|true");
+    };
+    return th_s("other|true");
+}
+
+// after wiring.run: persist current, persist original
+// session too when it changed, close context, code.
+fn th_final_mask(same_session: bool) -> i64 {
+    let mask: i64 = 1 + 4;
+    if same_session == false { mask = mask + 2; };
+    return mask;
+}

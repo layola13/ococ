@@ -499,3 +499,35 @@ Remaining: env/hooks payloads (build_data, on_* hooks),
 dispatch subcommand bodies (mini Kit untouched), pty
 orig-vs-assembled real run once an assembled binary
 exists. pty_smoke gained --script root.
+
+Env/hooks payload assembly landed meanwhile (lib/cli.ml
+root_tui env/build_data/hooks): Tui_data.env assembly
+(server_urls endpoint vs default port 0xc0de, project_info
+wired+found gate, fetch_limits None, fetch_update curl,
+signed_in, tokens/cost), workspace_name orgName rule
+(orgID guard falls through, mirrored), mcp_servers cache
+(build once, connect thread only when servers non-empty
+and not started, else connected now; row error only
+Failed/Needs_auth), server_command_hook (session resolve
+store/draft-register/none, directory pick, override only
+Ok-Some with changed agent/model fields), build_data
+(mutex serialize, refresh_connected first, env tokens/
+cost/current refresh, light gates skills/references/
+workspace enrichment, timing labels, reference row
+filter/description/hidden, server command row filter,
+goal status map, plugin slot last-texts update), startup
+threads (plugin hook swallow + light push; catalog/
+deferred/hook/full push/bounded 10s wait/third push only
+when was_pending; startup pop head), hooks override
+table over hooks_of_env in cli order, pending admit
+payload/delivery/update, on_shell begin/settle masks,
+rename/delete masks and verbatim errors, pinned filter,
+connect hooks executor-none passthrough, secret Project
+scope, plugin defaults/slots try_lock/command lock,
+service restart argv, location reload, on_command
+compact/goal/other always true, final persist/close mask.
+Remaining: workspace hooks bodies (delete/refresh/
+open_new_worktree/move payloads), dispatch subcommand
+bodies (mini Kit untouched), pty orig-vs-assembled real
+run once an assembled binary exists. pty_smoke gained
+--script envhooks.
