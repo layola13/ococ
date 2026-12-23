@@ -11,6 +11,10 @@ fn h_i(name: string, v: i64) { h_line(name, str_from_string(format("{}", v))); }
 fn h_b(name: string, v: bool) {
     if v { h_line(name, th_s("true")); } else { h_line(name, th_s("false")); };
 }
+fn h_step(name: string, e: &ThEdit, key: Str, text: Str) {
+    let action: Str = th_edit_step(e, key, text);
+    h_line(name, th_cat(action, th_cat(th_s("|"), th_edit_probe(e))));
+}
 fn h_esc(s: Str) -> Str {
     let out: Vec<u8> = Vec::new();
     let i: u64 = 0;
@@ -514,4 +518,72 @@ fn main() {
     h_line("global.exit_guard", th_global_dispatch(2147483648 + 268435456 + 8589934592, th_s(""), 0));
     h_line("global.exit", th_global_dispatch(2147483648 + 4294967296 + 268435456, th_s(""), 0));
     h_line("global.input", th_global_dispatch(0, th_s(""), 0));
+    let rn: Vec<Str> = Vec::new();
+    let rk: Vec<Str> = Vec::new();
+    th_push_str(&rn, th_s("leader")); th_push_str(&rk, th_s("ctrl+x"));
+    th_push_str(&rn, th_s("app.exit")); th_push_str(&rk, th_s("ctrl+c"));
+    th_push_str(&rn, th_s("app.exit")); th_push_str(&rk, th_s("ctrl+d"));
+    th_push_str(&rn, th_s("app.exit")); th_push_str(&rk, th_s("<leader>q"));
+    th_push_str(&rn, th_s("session.new")); th_push_str(&rk, th_s("<leader>n"));
+    th_push_str(&rn, th_s("prompt.editor")); th_push_str(&rk, th_s("<leader>e"));
+    th_push_str(&rn, th_s("session.list")); th_push_str(&rk, th_s("ctrl+p"));
+    th_push_str(&rn, th_s("agent.cycle")); th_push_str(&rk, th_s("ctrl+shift+a"));
+    h_line("reg.normalize_enter", th_reg_normalize(th_s("ctrl+enter")));
+    h_line("reg.normalize_esc", th_reg_normalize(th_s("esc")));
+    h_line("reg.normalize_upper", th_reg_normalize(th_s("A")));
+    h_line("reg.normalize_shift_q", th_reg_normalize(th_s("shift+?")));
+    h_line("reg.normalize_pgup", th_reg_normalize(th_s("pgup")));
+    h_line("reg.normalize_plain", th_reg_normalize(th_s("ctrl+p")));
+    h_b("reg.equal_upper", th_reg_key_equal(th_s("A"), th_s("shift+a")));
+    h_b("reg.equal_enter", th_reg_key_equal(th_s("enter"), th_s("return")));
+    h_b("reg.equal_no", th_reg_key_equal(th_s("ctrl+c"), th_s("ctrl+d")));
+    h_line("reg.keys_for_exit", th_reg_keys_for(rn, rk, th_s("app.exit")));
+    h_line("reg.keys_for_unknown", th_reg_keys_for(rn, rk, th_s("nope")));
+    h_b("reg.matches_exit", th_reg_matches(rn, rk, th_s("app.exit"), th_s("ctrl+c")));
+    h_b("reg.matches_leader_excluded", th_reg_matches(rn, rk, th_s("app.exit"), th_s("q")));
+    h_b("reg.matches_list", th_reg_matches(rn, rk, th_s("session.list"), th_s("ctrl+p")));
+    h_line("reg.leader_key", th_reg_leader_key(rn, rk));
+    h_b("reg.is_leader", th_reg_is_leader_key(rn, rk, th_s("ctrl+x")));
+    h_b("reg.is_leader_no", th_reg_is_leader_key(rn, rk, th_s("ctrl+c")));
+    h_line("reg.leader_cmds_q", th_reg_leader_commands(rn, rk, th_s("q")));
+    h_line("reg.leader_cmds_e", th_reg_leader_commands(rn, rk, th_s("e")));
+    h_line("reg.leader_cmds_miss", th_reg_leader_commands(rn, rk, th_s("z")));
+    h_line("reg.leader_cmd_n", th_reg_leader_command(rn, rk, th_s("n")));
+    h_line("reg.expand", th_reg_expand_leader(th_s("ctrl+x"), th_s("<leader>e")));
+    h_line("reg.expand_two", th_reg_expand_leader(th_s("ctrl+x"), th_s("a<leader>b<leader>c")));
+    h_line("reg.shortcut_e", th_reg_shortcut_cmd(rn, rk, th_s("e")));
+    h_line("reg.shortcut_q", th_reg_shortcut_cmd(rn, rk, th_s("q")));
+    h_line("reg.shortcut_miss", th_reg_shortcut_cmd(rn, rk, th_s("z")));
+    let edit1: ThEdit = th_edit_new(th_s("hello world"));
+    h_line("edit.start", th_edit_probe(&edit1));
+    h_step("edit.word_backward", &edit1, th_s("Word_backward"), th_s(""));
+    h_step("edit.select_word_forward", &edit1, th_s("Select_word_forward"), th_s(""));
+    h_line("edit.selected", th_edit_selected(&edit1));
+    h_step("edit.replace_selection", &edit1, th_s("Char"), th_s("there"));
+    h_step("edit.undo", &edit1, th_s("Undo"), th_s(""));
+    h_step("edit.redo", &edit1, th_s("Redo"), th_s(""));
+    h_step("edit.line_home", &edit1, th_s("Line_home"), th_s(""));
+    h_step("edit.delete_word_forward", &edit1, th_s("Delete_word_forward"), th_s(""));
+    h_step("edit.undo2", &edit1, th_s("Undo"), th_s(""));
+    h_step("edit.backspace_at0", &edit1, th_s("Backspace"), th_s(""));
+    h_step("edit.select_all", &edit1, th_s("Select_all"), th_s(""));
+    h_step("edit.left_collapse", &edit1, th_s("Left"), th_s(""));
+    h_step("edit.newline", &edit1, th_s("Newline"), th_s(""));
+    h_step("edit.line_end", &edit1, th_s("Line_end"), th_s(""));
+    h_step("edit.delete_line", &edit1, th_s("Delete_line"), th_s(""));
+    h_step("edit.shell_bang", &edit1, th_s("Char"), th_s("!"));
+    h_step("edit.shell_ls", &edit1, th_s("Char"), th_s("ls"));
+    h_step("edit.shell_submit", &edit1, th_s("Enter"), th_s(""));
+    h_step("edit.type_exit", &edit1, th_s("Char"), th_s("exit"));
+    h_step("edit.enter_exit", &edit1, th_s("Enter"), th_s(""));
+    h_step("edit.ctrl_c_clear", &edit1, th_s("Ctrl_c"), th_s(""));
+    h_step("edit.enter_empty", &edit1, th_s("Enter"), th_s(""));
+    h_step("edit.type_words", &edit1, th_s("Char"), th_s("a b  c"));
+    h_step("edit.word_back1", &edit1, th_s("Word_backward"), th_s(""));
+    h_step("edit.word_back2", &edit1, th_s("Word_backward"), th_s(""));
+    h_step("edit.delete_word_backward", &edit1, th_s("Delete_word_backward"), th_s(""));
+    h_step("edit.paste", &edit1, th_s("Paste"), th_s("xy"));
+    h_step("edit.editor", &edit1, th_s("Editor"), th_s(""));
+    h_step("edit.select_buffer_end", &edit1, th_s("Select_buffer_end"), th_s(""));
+    h_line("edit.selected_all", th_edit_selected(&edit1));
 }

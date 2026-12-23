@@ -210,3 +210,28 @@ ctrl+p, esc, ctrl+c) for orig capture/compare. Registry
 lookup, leader deadline expiry fallthrough, and dispatch
 effects stay with the entry assembly; stdin read/select still
 a missing extern.
+
+Registry query + input editing core landed meanwhile (pure):
+bindings injected flattened (names[i] bound to keys[i],
+definition order) for kb_normalize_key aliases (enter/esc/
+pgup/pgdown trailing rewrite, single uppercase -> shift+lower,
+shift+?/shift+/ -> ?), kb_keys_for, kb_matches (leader-prefixed
+bindings never match directly), kb_leader_key/is_leader_key,
+kb_leader_commands (definition order, deduplicated),
+kb_expand_leader, and the "<leader>"/"ctrl+x " shortcut lookup
+the leader layer needs. Config resolution (defaults + overrides
+parsing) stays in the ported tui_keybind crate. ThEdit mirrors
+tui_input.step for the editing keys: text/cursor/anchor/mode,
+replace pushes an undo snapshot and clears redo, selection
+replace/collapse, word forward/backward (space then word/punct
+run, is_word_cp classes), line/buffer home/end and select
+variants, delete line/to-line-end/to-line-start/word, undo/redo
+snapshot stacks, "!" shell-mode entry on empty prompt, submit
+(trimmed empty continues, exit/quit/:q exits, shell submit
+returns to normal mode), ctrl+c clear / shell-empty exit,
+escape shell exit, editor action. Paste folding, history
+recall, autocomplete claims, visual-row movement and grapheme
+clusters stay in tui_input (Up/Down/Tab/Ctrl_p/Ctrl_n continue
+here; cursor steps are codepoint steps). pty_smoke gained
+--script edit (type, ctrl+a/e, alt+b, ctrl+w, ctrl+c) for orig
+capture/compare. Stdin read/select still a missing extern.

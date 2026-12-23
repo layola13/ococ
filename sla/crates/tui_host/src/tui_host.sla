@@ -2550,3 +2550,623 @@ fn th_global_dispatch(flags: i64, plugin_id: Str, plugin_pri: i64) -> Str {
     if th_flag(flags, 8589934592) { return th_s("paste_clipboard"); };
     return th_s("input");
 }
+
+// ---------- registry query skeleton (tui_keybind) ----------
+// Bindings are injected flattened: names[i] is bound to keys[i]
+// (one entry per bound key, definition order). This is the query
+// half the dispatch above needs; config resolution (defaults +
+// overrides parsing) stays in the ported tui_keybind crate.
+fn th_push_i64(v: &Vec<i64>, x: i64) { v.push(x); }
+
+// kb_alias: whole-key or trailing "+<name>" alias rewrite.
+fn th_reg_alias(key: Str, name: Str, value: Str) -> Str {
+    let lower: Str = th_lower_ascii(key);
+    if th_eq(lower, name) { return value; };
+    let n: u64 = name.len;
+    let l: u64 = lower.len;
+    if l > n && th_eq(str_sub(lower, l - n, n), name)
+        && str_byte(lower, l - n - 1) == 43 {
+        return th_cat(str_sub(key, 0, key.len - n), value);
+    };
+    return th_s("");
+}
+
+// kb_normalize_key: enter/esc/pgup/pgdown aliases, single
+// uppercase letter -> shift+lower, shift+? and shift+/ -> ?.
+fn th_reg_normalize(key: Str) -> Str {
+    let k: Str = key;
+    let a: Str = th_reg_alias(k, th_s("enter"), th_s("return"));
+    if a.len > 0 { k = a; };
+    let b: Str = th_reg_alias(k, th_s("esc"), th_s("escape"));
+    if b.len > 0 { k = b; };
+    let c: Str = th_reg_alias(k, th_s("pgup"), th_s("pageup"));
+    if c.len > 0 { k = c; };
+    let d: Str = th_reg_alias(k, th_s("pgdown"), th_s("pagedown"));
+    if d.len > 0 { k = d; };
+    if k.len == 1 {
+        let byte: i64 = str_byte(k, 0);
+        if byte >= 65 && byte <= 90 {
+            return th_cat(th_s("shift+"), th_byte_str(byte + 32));
+        };
+    };
+    if th_eq(k, th_s("shift+?")) || th_eq(k, th_s("shift+/")) {
+        return th_s("?");
+    };
+    return k;
+}
+
+fn th_reg_key_equal(a: Str, b: Str) -> bool {
+    return th_eq(th_reg_normalize(a), th_reg_normalize(b));
+}
+
+fn th_reg_has_leader_prefix(bound: Str) -> bool {
+    if bound.len >= 8 {
+        return th_eq(str_sub(bound, 0, 8), th_s("<leader>"));
+    };
+    return false;
+}
+
+// kb_keys_for, joined with "," ("" = unbound/unknown name).
+fn th_reg_keys_for(names: Vec<Str>, keys: Vec<Str>, name: Str) -> Str {
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < len(names) && i < len(keys) {
+        if th_eq(names[i], name) {
+            if out.len > 0 { out = th_cat(out, th_s(",")); };
+            out = th_cat(out, keys[i]);
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+// kb_matches: leader-prefixed bindings never match directly.
+fn th_reg_matches(names: Vec<Str>, keys: Vec<Str>, name: Str,
+    key: Str) -> bool {
+    let i: u64 = 0;
+    while i < len(names) && i < len(keys) {
+        if th_eq(names[i], name) && th_reg_has_leader_prefix(keys[i]) == false
+            && th_reg_key_equal(keys[i], key) {
+            return true;
+        };
+        i = i + 1;
+    }
+    return false;
+}
+
+// kb_leader_key: first key bound to "leader", "" when none.
+fn th_reg_leader_key(names: Vec<Str>, keys: Vec<Str>) -> Str {
+    let i: u64 = 0;
+    while i < len(names) && i < len(keys) {
+        if th_eq(names[i], th_s("leader")) { return keys[i]; };
+        i = i + 1;
+    }
+    return th_s("");
+}
+
+fn th_reg_is_leader_key(names: Vec<Str>, keys: Vec<Str>,
+    key: Str) -> bool {
+    let leader: Str = th_reg_leader_key(names, keys);
+    if leader.len == 0 { return false; };
+    return th_reg_key_equal(leader, key);
+}
+
+// kb_leader_commands: names whose <leader> binding tail equals
+// key, definition order, deduplicated, joined with ",".
+fn th_reg_leader_commands(names: Vec<Str>, keys: Vec<Str>,
+    key: Str) -> Str {
+    let out: Str = th_s("");
+    let seen: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(names) && i < len(keys) {
+        let bound: Str = keys[i];
+        if th_reg_has_leader_prefix(bound)
+            && th_reg_key_equal(str_sub(bound, 8, bound.len - 8), key) {
+            let dup: bool = false;
+            let j: u64 = 0;
+            while j < len(seen) {
+                if th_eq(seen[j], names[i]) { dup = true; };
+                j = j + 1;
+            }
+            if dup == false {
+                th_push_str(&seen, names[i]);
+                if out.len > 0 { out = th_cat(out, th_s(",")); };
+                out = th_cat(out, names[i]);
+            };
+        };
+        i = i + 1;
+    }
+    return out;
+}
+
+// kb_leader_command: first leader command, "" when none.
+fn th_reg_leader_command(names: Vec<Str>, keys: Vec<Str>,
+    key: Str) -> Str {
+    let cmds: Str = th_reg_leader_commands(names, keys, key);
+    let i: u64 = 0;
+    while i < cmds.len {
+        if str_byte(cmds, i) == 44 { return str_sub(cmds, 0, i); };
+        i = i + 1;
+    }
+    return cmds;
+}
+
+// kb_expand_leader: every "<leader>" occurrence replaced.
+fn th_reg_expand_leader(leader: Str, key: Str) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < key.len {
+        if i + 8 <= key.len
+            && th_eq(str_sub(key, i, 8), th_s("<leader>")) {
+            let j: u64 = 0;
+            while j < leader.len {
+                th_push_u8(&out, str_byte(leader, j) as u8);
+                j = j + 1;
+            }
+            i = i + 8;
+        } else {
+            th_push_u8(&out, str_byte(key, i) as u8);
+            i = i + 1;
+        };
+    }
+    return str_from_vec(out);
+}
+
+// Shortcut lookup for the leader layer: command whose bound key
+// is exactly "<leader>"+text or "ctrl+x "+text ("" = none).
+fn th_reg_shortcut_cmd(names: Vec<Str>, keys: Vec<Str>,
+    text: Str) -> Str {
+    let want_a: Str = th_cat(th_s("<leader>"), text);
+    let want_b: Str = th_cat(th_s("ctrl+x "), text);
+    let i: u64 = 0;
+    while i < len(names) && i < len(keys) {
+        if th_eq(keys[i], want_a) || th_eq(keys[i], want_b) {
+            return names[i];
+        };
+        i = i + 1;
+    }
+    return th_s("");
+}
+
+// ---------- input editing core assembly (tui_input step) ----------
+// Pure half between th_input_key names and the ported tui_input
+// state: text/cursor/anchor/mode plus undo/redo snapshot stacks
+// (depth pointer over append slots; replace pushes undo and
+// clears redo exactly like tui_input.replace). Paste folding,
+// history recall, autocomplete and visual-row movement stay in
+// tui_input; Up/Down/Tab/Ctrl_p/Ctrl_n are Continue here.
+// Cursor steps are codepoint steps (prev/next_cp); grapheme
+// clusters stay with tui_input's prev/next_grapheme.
+struct ThEdit {
+    text: Str,
+    cursor: i64,
+    anchor: i64,
+    mode: i64,
+    undo_text: Vec<Str>,
+    undo_cursor: Vec<i64>,
+    undo_depth: i64,
+    redo_text: Vec<Str>,
+    redo_cursor: Vec<i64>,
+    redo_depth: i64,
+}
+
+fn th_edit_new(text: Str) -> ThEdit {
+    return ThEdit {
+        text: text, cursor: text.len as i64, anchor: 0 - 1, mode: 0,
+        undo_text: Vec::new(), undo_cursor: Vec::new(), undo_depth: 0,
+        redo_text: Vec::new(), redo_cursor: Vec::new(), redo_depth: 0,
+    };
+}
+
+fn th_edit_len(e: &ThEdit) -> i64 { return e.text.len as i64; }
+
+fn th_stack_set_str(v: &Vec<Str>, idx: i64, x: Str) {
+    if idx < len(v) as i64 { v[idx as u64] = x; } else {
+        th_push_str(v, x);
+    };
+}
+
+fn th_stack_set_i64(v: &Vec<i64>, idx: i64, x: i64) {
+    if idx < len(v) as i64 { v[idx as u64] = x; } else {
+        th_push_i64(v, x);
+    };
+}
+
+fn th_edit_push_undo(e: &ThEdit) {
+    th_stack_set_str(&e.undo_text, e.undo_depth, e.text);
+    th_stack_set_i64(&e.undo_cursor, e.undo_depth, e.cursor);
+    e.undo_depth = e.undo_depth + 1;
+}
+
+fn th_edit_push_redo(e: &ThEdit) {
+    th_stack_set_str(&e.redo_text, e.redo_depth, e.text);
+    th_stack_set_i64(&e.redo_cursor, e.redo_depth, e.cursor);
+    e.redo_depth = e.redo_depth + 1;
+}
+
+// selection_range: anchor -1 or anchor == cursor means none.
+fn th_edit_sel_lo(e: &ThEdit) -> i64 {
+    if e.anchor < 0 || e.anchor == e.cursor { return 0 - 1; };
+    if e.anchor < e.cursor { return e.anchor; };
+    return e.cursor;
+}
+
+fn th_edit_sel_hi(e: &ThEdit) -> i64 {
+    if e.anchor < 0 || e.anchor == e.cursor { return 0 - 1; };
+    if e.anchor > e.cursor { return e.anchor; };
+    return e.cursor;
+}
+
+fn th_edit_selected(e: &ThEdit) -> Str {
+    let lo: i64 = th_edit_sel_lo(e);
+    if lo < 0 { return th_s(""); };
+    let hi: i64 = th_edit_sel_hi(e);
+    return str_sub(e.text, lo as u64, (hi - lo) as u64);
+}
+
+// tui_input.replace: snapshot to undo, redo cleared, anchor gone.
+fn th_edit_replace(e: &ThEdit, a: i64, b: i64, insert: Str) {
+    th_edit_push_undo(e);
+    e.redo_depth = 0;
+    let head: Str = str_sub(e.text, 0, a as u64);
+    let tail: Str = str_sub(e.text, b as u64,
+        (th_edit_len(e) - b) as u64);
+    e.text = th_cat(th_cat(head, insert), tail);
+    e.cursor = a + insert.len as i64;
+    e.anchor = 0 - 1;
+}
+
+fn th_edit_insert(e: &ThEdit, insert: Str) {
+    let lo: i64 = th_edit_sel_lo(e);
+    if lo >= 0 {
+        th_edit_replace(e, lo, th_edit_sel_hi(e), insert);
+    } else {
+        th_edit_replace(e, e.cursor, e.cursor, insert);
+    };
+}
+
+fn th_edit_delete_range(e: &ThEdit, a: i64, b: i64) {
+    if a != b { th_edit_replace(e, a, b, th_s("")); };
+}
+
+fn th_cp_len_at(s: Str, i: i64) -> i64 {
+    let c: i64 = str_byte(s, i as u64);
+    if c < 128 { return 1; };
+    if c < 224 { return 2; };
+    if c < 240 { return 3; };
+    return 4;
+}
+
+fn th_prev_cp(s: Str, i: i64) -> i64 {
+    let j: i64 = i - 1;
+    while j > 0 && str_byte(s, j as u64) & 192 == 128 { j = j - 1; }
+    if j < 0 { return 0; };
+    return j;
+}
+
+fn th_next_cp(s: Str, i: i64) -> i64 {
+    let n: i64 = s.len as i64;
+    let j: i64 = i + th_cp_len_at(s, i);
+    if j > n { return n; };
+    return j;
+}
+
+fn th_cp_at(s: Str, i: i64) -> i64 {
+    let c: i64 = str_byte(s, i as u64);
+    if c < 128 { return c; };
+    if c < 224 {
+        return (c & 31) * 64 + (str_byte(s, (i + 1) as u64) & 63);
+    };
+    if c < 240 {
+        return (c & 15) * 4096
+            + (str_byte(s, (i + 1) as u64) & 63) * 64
+            + (str_byte(s, (i + 2) as u64) & 63);
+    };
+    return (c & 7) * 262144
+        + (str_byte(s, (i + 1) as u64) & 63) * 4096
+        + (str_byte(s, (i + 2) as u64) & 63) * 64
+        + (str_byte(s, (i + 3) as u64) & 63);
+}
+
+fn th_is_space_cp(cp: i64) -> bool {
+    return cp == 32 || cp == 9 || cp == 10 || cp == 13;
+}
+
+fn th_is_word_cp(cp: i64) -> bool {
+    if cp >= 48 && cp <= 57 { return true; };
+    if cp >= 65 && cp <= 90 { return true; };
+    if cp >= 97 && cp <= 122 { return true; };
+    return cp == 95 || cp >= 128;
+}
+
+fn th_line_start(s: Str, i: i64) -> i64 {
+    let j: i64 = i;
+    while j > 0 && str_byte(s, (j - 1) as u64) != 10 { j = j - 1; }
+    return j;
+}
+
+fn th_line_end(s: Str, i: i64) -> i64 {
+    let n: i64 = s.len as i64;
+    let j: i64 = i;
+    while j < n && str_byte(s, j as u64) != 10 { j = j + 1; }
+    return j;
+}
+
+// word_forward/backward: skip space, then word or punct run.
+fn th_word_forward(s: Str, i: i64) -> i64 {
+    let n: i64 = s.len as i64;
+    let j: i64 = i;
+    while j < n && th_is_space_cp(th_cp_at(s, j)) {
+        j = th_next_cp(s, j);
+    }
+    if j >= n { return n; };
+    if th_is_word_cp(th_cp_at(s, j)) {
+        while j < n && th_is_word_cp(th_cp_at(s, j)) {
+            j = th_next_cp(s, j);
+        }
+        return j;
+    };
+    while j < n && th_is_space_cp(th_cp_at(s, j)) == false
+        && th_is_word_cp(th_cp_at(s, j)) == false {
+        j = th_next_cp(s, j);
+    }
+    return j;
+}
+
+fn th_word_backward(s: Str, i: i64) -> i64 {
+    let j: i64 = i;
+    while j > 0 && th_is_space_cp(th_cp_at(s, th_prev_cp(s, j))) {
+        j = th_prev_cp(s, j);
+    }
+    if j <= 0 { return 0; };
+    if th_is_word_cp(th_cp_at(s, th_prev_cp(s, j))) {
+        while j > 0 && th_is_word_cp(th_cp_at(s, th_prev_cp(s, j))) {
+            j = th_prev_cp(s, j);
+        }
+        return j;
+    };
+    while j > 0 {
+        let cp: i64 = th_cp_at(s, th_prev_cp(s, j));
+        if th_is_space_cp(cp) || th_is_word_cp(cp) { return j; };
+        j = th_prev_cp(s, j);
+    }
+    return j;
+}
+
+// move_to: select keeps/starts anchor at old cursor.
+fn th_edit_move(e: &ThEdit, cursor: i64, sel: bool) {
+    if sel {
+        if e.anchor < 0 { e.anchor = e.cursor; };
+    } else {
+        e.anchor = 0 - 1;
+    };
+    e.cursor = cursor;
+}
+
+fn th_edit_reset(e: &ThEdit) {
+    e.text = th_s("");
+    e.cursor = 0;
+    e.anchor = 0 - 1;
+}
+
+// tui_input.step for the editing keys. key is a th_input_key
+// name ("Char" carries text). Returns continue / exit /
+// submit:<mode>:<text> / editor:<text>. Autocomplete claims
+// its keys before this in the caller, exactly as in step.
+fn th_edit_step(e: &ThEdit, key: Str, text: Str) -> Str {
+    if th_eq(key, th_s("Char")) {
+        if th_eq(text, th_s("!")) && e.text.len == 0 && e.cursor == 0
+            && e.mode == 0 {
+            e.mode = 1;
+            return th_s("continue");
+        };
+        th_edit_insert(e, text);
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Paste")) {
+        th_edit_insert(e, text);
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Enter")) {
+        let trimmed: Str = th_trim(e.text);
+        if trimmed.len == 0 { return th_s("continue"); };
+        if th_eq(trimmed, th_s("exit")) || th_eq(trimmed, th_s("quit"))
+            || th_eq(trimmed, th_s(":q")) {
+            return th_s("exit");
+        };
+        let mode_name: Str = th_s("normal");
+        if e.mode == 1 { mode_name = th_s("shell"); };
+        let action: Str = th_cat(th_cat(th_s("submit:"), mode_name),
+            th_cat(th_s(":"), e.text));
+        th_edit_reset(e);
+        e.mode = 0;
+        return action;
+    };
+    if th_eq(key, th_s("Newline")) {
+        th_edit_insert(e, th_s("\n"));
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Editor")) {
+        return th_cat(th_s("editor:"), e.text);
+    };
+    if th_eq(key, th_s("Escape")) {
+        if e.mode == 1 { e.mode = 0; };
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Ctrl_c")) {
+        if e.mode == 1 && e.text.len == 0 {
+            e.mode = 0;
+        } else if e.text.len > 0 {
+            th_edit_reset(e);
+        };
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Left")) {
+        let lo: i64 = th_edit_sel_lo(e);
+        if lo >= 0 {
+            th_edit_move(e, lo, false);
+        } else if e.cursor > 0 {
+            th_edit_move(e, th_prev_cp(e.text, e.cursor), false);
+        } else {
+            th_edit_move(e, 0, false);
+        };
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Right")) {
+        let hi: i64 = th_edit_sel_hi(e);
+        if hi >= 0 {
+            th_edit_move(e, hi, false);
+        } else if e.cursor < th_edit_len(e) {
+            th_edit_move(e, th_next_cp(e.text, e.cursor), false);
+        };
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Select_left")) {
+        if e.cursor > 0 {
+            th_edit_move(e, th_prev_cp(e.text, e.cursor), true);
+        } else {
+            th_edit_move(e, 0, true);
+        };
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Select_right")) {
+        if e.cursor < th_edit_len(e) {
+            th_edit_move(e, th_next_cp(e.text, e.cursor), true);
+        };
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Line_home")) {
+        th_edit_move(e, th_line_start(e.text, e.cursor), false);
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Line_end")) {
+        th_edit_move(e, th_line_end(e.text, e.cursor), false);
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Select_line_home")) {
+        th_edit_move(e, th_line_start(e.text, e.cursor), true);
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Select_line_end")) {
+        th_edit_move(e, th_line_end(e.text, e.cursor), true);
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Buffer_home")) {
+        th_edit_move(e, 0, false);
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Buffer_end")) {
+        th_edit_move(e, th_edit_len(e), false);
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Select_buffer_home")) {
+        th_edit_move(e, 0, true);
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Select_buffer_end")) {
+        th_edit_move(e, th_edit_len(e), true);
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Select_all")) {
+        e.anchor = 0;
+        e.cursor = th_edit_len(e);
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Word_forward")) {
+        th_edit_move(e, th_word_forward(e.text, e.cursor), false);
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Word_backward")) {
+        th_edit_move(e, th_word_backward(e.text, e.cursor), false);
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Select_word_forward")) {
+        th_edit_move(e, th_word_forward(e.text, e.cursor), true);
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Select_word_backward")) {
+        th_edit_move(e, th_word_backward(e.text, e.cursor), true);
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Backspace")) {
+        if e.mode == 1 && e.cursor == 0 && th_edit_sel_lo(e) < 0 {
+            e.mode = 0;
+            return th_s("continue");
+        };
+        let lo: i64 = th_edit_sel_lo(e);
+        if lo >= 0 {
+            th_edit_delete_range(e, lo, th_edit_sel_hi(e));
+        } else if e.cursor > 0 {
+            th_edit_delete_range(e, th_prev_cp(e.text, e.cursor),
+                e.cursor);
+        };
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Delete")) {
+        let lo: i64 = th_edit_sel_lo(e);
+        if lo >= 0 {
+            th_edit_delete_range(e, lo, th_edit_sel_hi(e));
+        } else if e.cursor < th_edit_len(e) {
+            th_edit_delete_range(e, e.cursor,
+                th_next_cp(e.text, e.cursor));
+        };
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Delete_line")) {
+        let a: i64 = th_line_start(e.text, e.cursor);
+        let b: i64 = th_line_end(e.text, e.cursor);
+        if b < th_edit_len(e) { b = b + 1; };
+        if b == th_edit_len(e) && a > 0 { a = a - 1; };
+        th_edit_delete_range(e, a, b);
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Delete_to_line_end")) {
+        th_edit_delete_range(e, e.cursor,
+            th_line_end(e.text, e.cursor));
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Delete_to_line_start")) {
+        th_edit_delete_range(e, th_line_start(e.text, e.cursor),
+            e.cursor);
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Delete_word_forward")) {
+        th_edit_delete_range(e, e.cursor,
+            th_word_forward(e.text, e.cursor));
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Delete_word_backward")) {
+        th_edit_delete_range(e, th_word_backward(e.text, e.cursor),
+            e.cursor);
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Undo")) {
+        if e.undo_depth > 0 {
+            th_edit_push_redo(e);
+            e.undo_depth = e.undo_depth - 1;
+            e.text = e.undo_text[e.undo_depth as u64];
+            e.cursor = e.undo_cursor[e.undo_depth as u64];
+            e.anchor = 0 - 1;
+        };
+        return th_s("continue");
+    };
+    if th_eq(key, th_s("Redo")) {
+        if e.redo_depth > 0 {
+            th_edit_push_undo(e);
+            e.redo_depth = e.redo_depth - 1;
+            e.text = e.redo_text[e.redo_depth as u64];
+            e.cursor = e.redo_cursor[e.redo_depth as u64];
+            e.anchor = 0 - 1;
+        };
+        return th_s("continue");
+    };
+    return th_s("continue");
+}
+
+// State probe for harness/oracle: text|cursor|anchor|mode.
+fn th_edit_probe(e: &ThEdit) -> Str {
+    return th_cat(e.text, th_cat(th_s("|"),
+        th_cat(th_s(format("{}", e.cursor)), th_cat(th_s("|"),
+            th_cat(th_s(format("{}", e.anchor)), th_cat(th_s("|"),
+                th_s(format("{}", e.mode))))))));
+}
