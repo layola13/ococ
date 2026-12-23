@@ -20,7 +20,7 @@
       needs_continuation loop. This shares the settlement and
       continuation code with the serve loop (lib/tool_loop.ml
       settle_turn / needs_continuation) but is NOT the serve loop
-      itself: it lacks stream_turn_depth's length-continuation,
+      itself: it lacks stream_turn_depth's
       content-filter/unknown handling, max-steps prompt injection
       and overflow recovery. That divergence is slice C (drain
       drift), noted here and in the evidence pack, not fixed here.
@@ -366,15 +366,56 @@ let () =
   check "D1 last step" request.Session_runner.last_step;
   check "D1 no prompt injection"
     (List.map Message.type_name request.Session_runner.history = [ "user" ]);
-  (* D2: length finish silently succeeds in one call (live loop
-     continues with a synthetic prompt, fails output-limit on 3rd). *)
+  (* D2: length finish aligned with the live loop (muse 85790):
+     synthetic continue prompt + same-step rerun, output-limit
+     failure on the 3rd length in a row, local tools unexecuted. *)
+  let d2_calls = ref 0 in
+  let store, runner, requests =
+    make_runner (fun _ ->
+        incr d2_calls;
+        if !d2_calls = 1
+        then Ok (finish_turn Turn.Length "truncated")
+        else Ok (text_turn "continued"))
+  in
+  let session = new_session store in
+  check "D2 outcome" (prompt runner session "d2" = Session_runner.Succeeded);
+  check "D2 two calls" (List.length !requests = 2);
+  check "D2 synthetic injected"
+    (List.mem "synthetic" (types session));
+  check "D2 idle succeeded" (idle_outcome session = ("succeeded", None));
   let store, runner, requests =
     make_runner (fun _ -> Ok (finish_turn Turn.Length "truncated"))
   in
   let session = new_session store in
-  check "D2 outcome" (prompt runner session "d2" = Session_runner.Succeeded);
-  check "D2 one call" (List.length !requests = 1);
-  check "D2 idle succeeded" (idle_outcome session = ("succeeded", None));
+  (match prompt runner session "d2cap" with
+   | Session_runner.Failed error ->
+       check "D2 cap type" (error.Message.type_ = "output-limit")
+   | _ -> failwith "test_serve_slice_a: D2 cap outcome");
+  check "D2 cap three calls" (List.length !requests = 3);
+  check "D2 cap idle failed"
+    (match idle_outcome session with
+     | "failed", Some error -> error.Message.type_ = "output-limit"
+     | _ -> false);
+  let d2t_calls = ref 0 in
+  let store, runner, requests =
+    make_runner (fun _ ->
+        incr d2t_calls;
+        if !d2t_calls = 1
+        then Ok (tool_turn_reason Turn.Length)
+        else Ok (text_turn "after length tool"))
+  in
+  let session = new_session store in
+  check "D2 tool outcome"
+    (prompt runner session "d2tool" = Session_runner.Succeeded);
+  check "D2 tool two calls" (List.length !requests = 2);
+  (match assistants session with
+   | first :: _ -> (
+       match tool_parts first with
+       | [ (_id, _name, state) ] ->
+           check "D2 tool unexecuted"
+             (Message.tool_state_status state = "error")
+       | _ -> failwith "test_serve_slice_a: D2 tool part")
+   | [] -> failwith "test_serve_slice_a: D2 tool assistants");
   (* D4: content-filter finish still executes tools and continues
      (live loop fails provider.content-filter, tools never run).
      Bug-class if drain is ever wired; pinned, not aligned. *)

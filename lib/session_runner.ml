@@ -3,8 +3,8 @@
    any production surface (Runner_multistep/Cli_wire constructors
    have no lib/bin caller; production serve/TUI/run drive
    Cli.stream_turn_depth). Known drift vs the live loop (no
-   max-steps prompt, length finish silently succeeds,
-   content-filter/unknown finishes still execute tools, duplicate
+   max-steps prompt, content-filter/unknown finishes still
+   execute tools, duplicate
    call ids take the first settled result, agent-only tool policy,
    no steer reset / history window / compaction) is documented in
    evidence serve_drain_drift_0718 and pinned by the D-probes in
@@ -920,6 +920,65 @@ let drain runner ~session_id ?(reach_queue = true) () =
                         end
                         else if result.needs_continuation then
                           step_loop (step + 1)
+                        else if turn.finish.reason = Turn.Length then begin
+                          (* Length guard, drain face (muse 85790):
+                             mirror the live loop -- a length finish
+                             never silently succeeds. Local tools
+                             already settled unexecuted in
+                             settle_turn; inject the synthetic
+                             continue prompt and rerun the same
+                             step, three length finishes in a row
+                             fail output-limit. Streak counts
+                             trailing length assistants (synthetic
+                             prompts are not user/assistant, so
+                             they do not break it), current
+                             message included. *)
+                          let recent =
+                            Session.history session
+                            |> List.filter_map (function
+                                 | Message.User _ -> Some `User
+                                 | Message.Assistant { finish; _ } ->
+                                     Some (`Assistant finish)
+                                 | _ -> None)
+                            |> List.rev
+                          in
+                          let streak =
+                            match recent with
+                            | `Assistant (Some "length")
+                              :: `Assistant (Some "length")
+                              :: `Assistant (Some "length") :: _ -> 3
+                            | `Assistant (Some "length")
+                              :: `Assistant (Some "length") :: _ -> 2
+                            | `Assistant (Some "length") :: _ -> 1
+                            | _ -> 0
+                          in
+                          if streak >= 3 then begin
+                            let error : Message.error =
+                              {
+                                type_ = "output-limit";
+                                message =
+                                  "Response still truncated after two \
+                                   output token limit continuations";
+                                status = None;
+                                retryAfterMs = None;
+                              }
+                            in
+                            append_idle runner session "failed"
+                              (Some error);
+                            finish (Failed error)
+                          end
+                          else begin
+                            ignore
+                              (Session.add_message session
+                                 (Message.synthetic
+                                    "Your last response hit the output \
+                                     token limit (stop reason: length). \
+                                     Do not apologize, recap, or repeat \
+                                     yourself. Break the remaining work \
+                                     into smaller pieces."));
+                            step_loop step
+                          end
+                        end
                         else begin
                           append_idle runner session "succeeded" None;
                           finish Succeeded
