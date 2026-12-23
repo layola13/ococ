@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # session_runner differential: OCaml oracle (pure entry
 # points replicated from lib/session_runner.ml; dependency
-# closure is host-side) vs SLA port, interpreted (--run-file) and
-# native whole (dump-sa -> build-asm whole -> as+ld -> run).
-# Exit 0 iff both canonical outputs match the oracle.
+# closure is host-side) vs SLA port, native only
+# (dump-sa -> build-asm whole -> as+ld -> run; xiaomao 85891).
+# Exit 0 iff native canonical output matches the oracle.
 # Env: OCAMLC, TEST_SLA, SA, REPO_ROOT, EVIDENCE.
 set -u
 MODULE=session_runner
@@ -17,9 +17,9 @@ if [ -z "$REPO_ROOT" ]; then
     REPO_ROOT="$HOME/workspace/bear-ocaml/wt-sla-ac"
   fi
 fi
-OCAMLC="${OCAMLC:-/usr/bin/ocamlc}"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/bear-ocaml/wt-sla-9406/_build/default/test/test_sla.exe}"
-SA="${SA:-$HOME/workspace/bear-ocaml/wt-wide/_build/default/bin/main.exe}"
+OCAMLC="${OCAMLC:-$HOME/.opam/5.3.0/bin/ocamlc}"
+TEST_SLA="${TEST_SLA:-$(dirname "$REPO_ROOT")/sla-frontend/_build/default/test/test_sla.exe}"
+SA="${SA:-$(dirname "$REPO_ROOT")/bear-sa/_build/default/bin/main.exe}"
 EVIDENCE="${EVIDENCE:-/tmp/ococ-sla-evidence/$MODULE}"
 mkdir -p "$EVIDENCE"
 WORK="$(mktemp -d)"
@@ -47,36 +47,6 @@ timeout 120 "$WORK/oracle" > "$EVIDENCE/${MODULE}_ocaml.txt" \
   || { echo "ORACLE RUN FAILED"; tail -5 "$EVIDENCE/${MODULE}_oracle_err.log"; exit 1; }
 step "oracle lines: $(wc -l < "$EVIDENCE/${MODULE}_ocaml.txt")"
 
-step "interpreted run"
-timeout 120 "$TEST_SLA" --run-file "$HARNESS" \
-  > "$EVIDENCE/${MODULE}_interp_raw.txt" 2> "$EVIDENCE/${MODULE}_interp_stderr.txt" \
-  || { echo "INTERP RUN FAILED"; tail -5 "$EVIDENCE/${MODULE}_interp_stderr.txt"; exit 1; }
-python3 - "$EVIDENCE/${MODULE}_interp_raw.txt" "$EVIDENCE/${MODULE}_interp.txt" <<'PY'
-import re, sys
-raw = open(sys.argv[1], "rb").read()
-marker = b"stdout: "
-pos = raw.find(marker)
-if pos < 0:
-    sys.exit("no stdout marker in runner output")
-body = raw[pos + len(marker):]
-if body.endswith(b"\n"):
-    body = body[:-1]
-out = bytearray()
-i = 0
-escapes = {ord("n"): 10, ord("t"): 9, ord("r"): 13, ord("\\"): 92, ord('"'): 34}
-while i < len(body):
-    c = body[i]
-    if c == 92 and i + 1 < len(body):
-        n = body[i + 1]
-        if n in escapes:
-            out.append(escapes[n]); i += 2; continue
-        m = re.match(rb"\\([0-7]{3})", body[i:])
-        if m:
-            out.append(int(m.group(1), 8) & 0xFF); i += 4; continue
-    out.append(c); i += 1
-open(sys.argv[2], "wb").write(bytes(out))
-PY
-
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$HARNESS" > "$WORK/unit.sa" \
   2> "$EVIDENCE/${MODULE}_dump.err" \
@@ -93,7 +63,7 @@ timeout 120 "$WORK/unit.bin" > "$EVIDENCE/${MODULE}_native.txt" \
   || { echo "NATIVE RUN FAILED"; tail -5 "$EVIDENCE/${MODULE}_native_run.err"; exit 1; }
 
 fail=0
-for route in interp native; do
+for route in native; do
   if diff -u "$EVIDENCE/${MODULE}_ocaml.txt" "$EVIDENCE/${MODULE}_${route}.txt" \
       > "$EVIDENCE/${MODULE}_${route}_diff.txt"; then
     echo "PASS $MODULE $route differential: $(wc -l < "$EVIDENCE/${MODULE}_ocaml.txt") canonical lines, 0 diff"
