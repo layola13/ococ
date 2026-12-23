@@ -241,8 +241,8 @@ let () =
   done;
   die (Duck_db.save db path);
   let bytes = read_file path in
-  check "saved file is DUCKDB6"
-    (String.sub bytes 0 8 = "DUCKDB6\n");
+  check "saved file is DUCKDB7 (phase 39)"
+    (String.sub bytes 0 8 = "DUCKDB7\n");
   check "defs indexes are packed 'P'"
     (contains bytes (segment_marker 'P' "defs"));
   check "edges index is packed 'P'"
@@ -538,8 +538,8 @@ let () =
   die (Duck_db.insert db "t"
          [ int_cell 2000; Text "name1"; Text "new" ]);
   die (Duck_db.save db v5path);
-  check "first save upgrades DUCKDB5 to DUCKDB6"
-    (String.sub (read_file v5path) 0 8 = "DUCKDB6\n");
+  check "first save upgrades DUCKDB5 to DUCKDB7 (phase 39)"
+    (String.sub (read_file v5path) 0 8 = "DUCKDB7\n");
   check "upgrade keeps .bak-fmt5 rollback copy"
     (Sys.file_exists (v5path ^ ".bak-fmt5")
      && String.sub (read_file (v5path ^ ".bak-fmt5")) 0 8
@@ -559,16 +559,16 @@ let () =
          [ int_cell 2001; Text "name2"; Text "append" ]);
   die (Duck_db.save db v5path);
   let db = die (Duck_db.load v5path) in
-  check "journal append on DUCKDB6 replays"
+  check "journal append on DUCKDB7 replays (phase 39)"
     (match die (Duck_db.lookup_by db "t" "id" (int_cell 2001)) with
      | [ [ Duck_db.Int 2001L; _; _ ] ] -> true
      | _ -> false);
   (* ---- newer magic refused ---- *)
   let v7path = Filename.concat dir "v7.duck" in
   let data = Bytes.of_string (read_file path) in
-  Bytes.set data 6 '7';
+  Bytes.set data 6 '8';
   write_file v7path (Bytes.unsafe_to_string data);
-  check "DUCKDB7 magic refused explicitly"
+  check "DUCKDB8 magic refused explicitly (phase 39)"
     (is_error (Duck_db.load v7path));
   Printf.printf "%d/%d ok\n%!" (!total - !failures) !total;
   if !failures > 0 then exit 1

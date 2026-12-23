@@ -591,8 +591,8 @@ let () =
   done;
   die (Duck_db.save db path);
   let bytes = read_file path in
-  check "snapshot writes covering U index segment (phase 37)"
-    (find_sub bytes "U\000\000\000\008sections" <> None);
+  check "snapshot writes covering P index segment (phase 38/39)"
+    (find_sub bytes "P\000\000\000\008sections" <> None);
 
   (* ---- cold single lookup exactness ---- *)
   let db2 = die (Duck_db.load path) in
@@ -788,15 +788,15 @@ let () =
               = [ Duck_db.Meta_int 44L;
                   Meta_text_len (String.length (data_of 44)) ]
           | _ -> false));
-  (match find_sub clean "U\000\000\000\008sections" with
-   | None -> check "U directory corruption errors (phase 37)" false
+  (match find_sub clean "P\000\000\000\008sections" with
+   | None -> check "P directory corruption errors (phase 38/39)" false
    | Some pos ->
-       (* 'U' header 43B + directory MD5 16B, flip in directory *)
+       (* 'P' header 43B + directory MD5 16B, flip in directory *)
        let p =
          corrupt_path "corrupt_dir.duck" (flip clean (pos + 43 + 16 + 5))
        in
        let dbc = die (Duck_db.load p) in
-       check "U directory corruption errors (phase 37)"
+       check "P directory corruption errors (phase 38/39)"
          (is_error (Duck_db.lookup_by dbc "sections" "def_id" (Int 42L))));
 
   (* ---- phase-31 'Z' fixture compatibility ---- *)
@@ -833,8 +833,8 @@ let () =
     (Duck_db.table_names dbo);
   let new_path = Filename.concat dir "newz.duck" in
   die (Duck_db.save dbo new_path);
-  check "old Z snapshot rewrite becomes U (phase 37)"
-    (find_sub (read_file new_path) "U\000\000\000\004defs" <> None);
+  check "old Z snapshot rewrite becomes P (phase 38/39)"
+    (find_sub (read_file new_path) "P\000\000\000\004defs" <> None);
   let dbo2 = die (Duck_db.load new_path) in
   check "converted V lookup"
     (match die (Duck_db.lookup_by dbo2 "defs" "hash" (Text "h00023")) with

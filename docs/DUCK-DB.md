@@ -2822,3 +2822,100 @@ OS 页缓存经每轮拷贝为暖态，「冷」指新进程无内存
   offset 链成本）；meta/闭包/文件已反超。领域层
   调用点改走键控/元数据/批量/prefetch API 仍是
   主增量项；断电耐久、真实定义图形态未验。
+
+## 第三十九阶段（2026-12-23，packed 全行查成本回收 DUCKDB7）
+
+- profile 先行（defgraph REPORT phase39 节）：
+  phase38 退步不在探针（meta 持平），在 chunk
+  miss 取行——packed 全行增量约 5.3µs/行，与
+  sections 3KB 行取行同量级；lane64 2048B 本体
+  约 0.36-0.40µs，大头是整 chunk 读拷贝、arena
+  新页 fault 与 512 条缓存上限整清 churn；批量
+  另失 phase31 span 合并（逐 chunk lseek+read）。
+- 新快照 DUCKDB7：目录 chunk 表改 256B 子块
+  （packed 表每 256B payload 一条 8B lane64，
+  count 须等于 ceil(seg_len/256)），miss 读/
+  哈希/fault 降为八分之一。DUCKDB6 照读
+  （2048B chunk 原样验，段描述带写入时 chunk
+  尺寸），DUCKDB3/4/5 照读；首 save 升级
+  DUCKDB7 并留 .bak-fmt<old>（含 fmt6）；append
+  仅 format7；旧构建遇 DUCKDB7 按 magic 明拒；
+  DUCKDB8 明拒单测覆盖。
+- verified chunk 缓存上限改 8192 条 + arena
+  4MiB 双界整清（快照替换时清空照旧）；cache
+  key 为段偏移高位 + chunk 号低 24 位，超界
+  读验不缓存、不别名。目录 chunk 表存原始
+  字节串（不装箱 int64 数组），整表一次 bounds
+  检查，open 不被 8 倍条目拖住。
+- batch lookup_many_by 的 packed 行 offset 排序
+  后按子块范围合并 span 读（gap<=8KiB、
+  span<=1MiB，同 'U' 行 span 界）：需验子块在
+  span 内整验（重复子块验一次），gap 子块只读
+  不验，行原地解析，span chunk 不入缓存。
+  packed 条目偏移前缀和/解码 key/探针计数跨
+  bulk arena fill 保留。
+- 修 phase38 遗留：保存进程内/物化后 live 表无
+  snap，packed 取行曾报 "packed row without
+  snapshot"（phase28/37 在 phase38 头上即红）；
+  db 级 packed 段登记表在 load 与 snapshot save
+  时填充（段偏移排序），取行先查表 snap、再
+  按 offset 二分登记表。旧 U/W 断言同步 P
+  （phase28/29/32/33），phase37 邻行断言改未触
+  子块行（同子块邻行随损坏子块报错是子块粒度
+  语义）。
+- 损坏语义不降级：触及子块/索引块整验报错，
+  未触仍答，元数据不碰行字节；批量需验子块
+  损坏整批报错、gap 子块损坏不影响批量答
+  （单测覆盖）。
+
+### 实测（defgraph REPORT phase39 节，交错 11 轮中位）
+
+- large 文件 109,996,075B vs sqlite
+  138,194,944B（小约 20%，较 phase38 大
+  175,673B 子块表代价）。meta key1000 0.0075
+  vs sqlite 0.0182s；全行单查 0.0146 vs
+  0.0190s（反超约 23%）、全行批量 0.0157 vs
+  0.0190s（约 17%），phase38 打平、phase37
+  0.0166/0.0149s（单查已超 phase37、批量仍
+  逊约 5%，明记）；batch100 全行 0.0011/
+  0.0016 vs 0.0018s；hash_sample 0.0086-
+  0.0090 vs 0.0150-0.0152s；打开 0.0006 vs
+  0.0029s。慢轮（新装载页缓存未暖）单查
+  0.0249/0.0223/0.0218s、批量 0.0276/0.0229s
+  如实记，sqlite 亦有 0.0246s 慢轮。装载单轮
+  insert 0.718 + save 1.903 = 2.621s。
+- 分层 DAG 文件 3,198,824B vs sqlite
+  3,354,624B，仍反超约 4.6%（phase38 约
+  6%）。冷闭包 full 0.9ms vs sqlite 1.0ms、
+  meta 0.6ms，热 0.3/0.2ms vs 0.4ms，打开
+  0.3/0.2ms vs 0.9ms；闭包 n=136、和
+  3,977,320 两侧一致。
+
+### 测试与读数
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase39 37/37 ok：DUCKDB7
+  magic、packed 单查/批量/散查越旧缓存上限
+  重复遍、保存进程内与物化后 packed 查、跨
+  子块行单查/批量、触及子块损坏单查/批量
+  报错、gap 子块损坏批量仍答而触及报错、meta
+  不碰行字节、大行保 'U'、空表、DUCKDB6
+  fixture 加载/批量/meta/sync/升级/.bak-fmt6/
+  回滚/append、DUCKDB8 明拒。旧 magic 断言
+  同步 DUCKDB7（test_duck_db/phase25/34/37/38），
+  旧 U/W 段断言同步 P（phase28/29/32/33）。
+- phase19-38 duck 测试逐个亲跑合计 1062 ok/0
+  fail（基线恢复，含上条 phase38 遗留修复）；
+  加 phase39 共 1099 ok/0 fail。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite
+  逐个 rc=0）。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛、FTS 同序、sqlite3 CLI 子进程：
+  同 phase30，未动。
+- packed 全行查已恢复反超 sqlite（单查约
+  23%、批量约 17%），文件优势保持；批量仍逊
+  phase37 约 5%。领域层调用点改走键控/元数据/
+  批量/prefetch API 仍是主增量项；断电耐久、
+  真实定义图形态未验。

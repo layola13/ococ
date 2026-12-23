@@ -286,8 +286,8 @@ let () =
   in
   List.iter (fun r -> die (Duck_db.insert db "t" r)) rows;
   die (Duck_db.save db path);
-  check "saved file is DUCKDB6 (phase 38)"
-    (String.sub (read_file path) 0 8 = "DUCKDB6\n");
+  check "saved file is DUCKDB7 (phase 39)"
+    (String.sub (read_file path) 0 8 = "DUCKDB7\n");
   let db = die (Duck_db.load path) in
   check "table still lazy after load"
     (not (Duck_db.table_materialized db "t"));
@@ -405,8 +405,8 @@ let () =
      && cs.Duck_db.modified_keys = []);
   die (Duck_db.insert db "t" [ int_cell 2000; Text "up"; Null ]);
   die (Duck_db.save db old_path);
-  check "first save upgrades DUCKDB4 to DUCKDB6 (phase 38)"
-    (String.sub (read_file old_path) 0 8 = "DUCKDB6\n");
+  check "first save upgrades DUCKDB4 to DUCKDB7 (phase 39)"
+    (String.sub (read_file old_path) 0 8 = "DUCKDB7\n");
   check "rollback copy .bak-fmt4 holds original bytes"
     (read_file (old_path ^ ".bak-fmt4") = v4);
   let db = die (Duck_db.load old_path) in
@@ -422,10 +422,10 @@ let () =
      = [ [ int_cell 2001; Text "up2"; Null ] ]);
   (* newer magic refused explicitly, file untouched *)
   let future = Bytes.of_string (read_file old_path) in
-  Bytes.set future 6 '7';
+  Bytes.set future 6 '8';
   let future_path = Filename.concat dir "future.duck" in
   write_file future_path (Bytes.unsafe_to_string future);
-  check "DUCKDB7 magic refused explicitly (phase 38)"
+  check "DUCKDB8 magic refused explicitly (phase 39)"
     (match Duck_db.load future_path with
      | Error msg ->
          String.length msg > 0
@@ -464,8 +464,9 @@ let () =
      = 1);
   check "full-row fetch of corrupt row errors"
     (is_error (Duck_db.lookup_by db "e" "dst" (int_cell 42)));
-  check "neighbour row still answers"
-    (List.length (die (Duck_db.lookup_by db "e" "dst" (int_cell 43)))
+  check "row in untouched sub-chunk still answers (phase 39)"
+    (List.length
+       (die (Duck_db.lookup_by db "e" "dst" (int_cell 10000)))
      = 1);
   (* index-block corruption: flip a byte inside the last
      occurrence of a distinctive key text (the index copy;

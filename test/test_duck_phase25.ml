@@ -86,8 +86,8 @@ let () =
   die (Duck_db.insert db "notes" [ Text "dup"; Text "two" ]);
   die (Duck_db.insert db "notes" [ Null; Text "nullkey" ]);
   die (Duck_db.save db path);
-  check "saved file is DUCKDB6 (phase 38)"
-    (String.sub (read_file path) 0 8 = "DUCKDB6\n");
+  check "saved file is DUCKDB7 (phase 39)"
+    (String.sub (read_file path) 0 8 = "DUCKDB7\n");
   (* ---- lazy load: directory only ---- *)
   let db2 = die (Duck_db.load path) in
   check "load leaves defs unmaterialized"
@@ -325,8 +325,8 @@ let () =
     (read_file v2path = v2data);
   die (Duck_db.insert vdb "t" [ Int 3L; Text "three" ]);
   die (Duck_db.save vdb v2path);
-  check "first save upgrades to DUCKDB6 (phase 38)"
-    (String.sub (read_file v2path) 0 8 = "DUCKDB6\n");
+  check "first save upgrades to DUCKDB7 (phase 39)"
+    (String.sub (read_file v2path) 0 8 = "DUCKDB7\n");
   check "rollback copy .bak-fmt2 holds original bytes"
     (read_file (v2path ^ ".bak-fmt2") = v2data);
   let vdb2 = die (Duck_db.load v2path) in
