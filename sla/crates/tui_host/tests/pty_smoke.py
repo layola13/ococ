@@ -68,13 +68,24 @@ def esc(b):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--orig", required=True, help="shell-quoted argv")
-    ap.add_argument("--new", required=True, help="shell-quoted argv")
+    ap.add_argument("--orig", help="shell-quoted argv")
+    ap.add_argument("--new", help="shell-quoted argv")
+    ap.add_argument("--self-test", action="store_true",
+                    help="run the built-in fixture on both sides")
     ap.add_argument("--keys", default="68690d216c731b03")  # hi\r!ls ESC Ctrl-C
     ap.add_argument("--cols", type=int, default=80)
     ap.add_argument("--rows", type=int, default=24)
     ap.add_argument("--home", default="/tmp/tui_home")
     a = ap.parse_args()
+    if a.self_test:
+        fixture = (sys.executable + " -c \"import os,sys,tty;tty.setraw(0);"
+                   "sys.stdout.write(chr(27)+'[?1049hAsk anything\\u2026 "
+                   "\\\"fixture\\\"');sys.stdout.flush();"
+                   "os.read(0,64);sys.stdout.write(chr(27)+'[?1049l');"
+                   "sys.stdout.flush()\"")
+        a.orig = a.new = fixture
+    if not a.orig or not a.new:
+        ap.error("--orig and --new required (or --self-test)")
     env = {"HOME": a.home, "COLUMNS": str(a.cols), "LINES": str(a.rows)}
     keys = bytes.fromhex(a.keys)
     rc_o, out_o = run_pty(shlex.split(a.orig), keys, a.cols, a.rows, env)

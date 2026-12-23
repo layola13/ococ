@@ -301,3 +301,142 @@ fn th_pump_settle(p: &ThPump, error: Str) {
     };
     p.renders = p.renders + 1;
 }
+
+// ---------- cli entry assembly (bin/main.ml + Cli.run) ----------
+// Pure classification half of the entry point; the effectful
+// half (ensure_dirs, debug log init, NO_PROXY putenv, OSC7577
+// unset, guard printing) is wired by the entry assembly once
+// the missing host externs land. Dispatch codes mirror
+// Cli.dispatch order; mini (Kit) is classified, not touched.
+fn th_basename(path: Str) -> Str {
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i < path.len {
+        if str_byte(path, i) == 47 { start = i + 1; };
+        i = i + 1;
+    }
+    return str_sub(path, start, path.len - start);
+}
+
+// bin/main.ml daemon gate: argv[1]="daemon" and (basename
+// argv0 = "opencode-pty" or OPENCODE_PTY_DAEMON_CHILD=1).
+fn th_is_daemon(argv0: Str, arg1: Str, has_arg1: bool, env_child: bool) -> bool {
+    if has_arg1 == false { return false; };
+    if th_eq(arg1, th_s("daemon")) == false { return false; };
+    if th_eq(th_basename(argv0), th_s("opencode-pty")) { return true; };
+    return env_child;
+}
+
+// Cli.dispatch: 0 root, then subcommands in source order.
+fn th_dispatch_kind(cmd: Str) -> i64 {
+    if th_eq(cmd, th_s("run")) { return 1; };
+    if th_eq(cmd, th_s("mini")) { return 2; };
+    if th_eq(cmd, th_s("auth")) { return 3; };
+    if th_eq(cmd, th_s("login")) { return 4; };
+    if th_eq(cmd, th_s("models")) { return 5; };
+    if th_eq(cmd, th_s("session")) { return 6; };
+    if th_eq(cmd, th_s("debug")) { return 7; };
+    if th_eq(cmd, th_s("acp")) { return 8; };
+    if th_eq(cmd, th_s("stats")) { return 9; };
+    if th_eq(cmd, th_s("service")) { return 10; };
+    if th_eq(cmd, th_s("serve")) { return 11; };
+    if th_eq(cmd, th_s("mcp")) { return 12; };
+    if th_eq(cmd, th_s("plugin")) { return 13; };
+    if th_eq(cmd, th_s("upgrade")) { return 14; };
+    if th_eq(cmd, th_s("update")) { return 14; };
+    if th_eq(cmd, th_s("uninstall")) { return 15; };
+    if th_eq(cmd, th_s("api")) { return 16; };
+    if th_eq(cmd, th_s("reload")) { return 17; };
+    if th_eq(cmd, th_s("machine")) { return 18; };
+    if th_eq(cmd, th_s("pair")) { return 19; };
+    return 0;
+}
+
+// Entry plan kinds: 0 empty argv (Cli.run -> 1), 1 daemon,
+// 2 root no-args, 3 dispatch (dispatch field set; root when 0).
+struct ThEntry {
+    kind: i64,
+    dispatch: i64,
+    interactive: bool,
+    line_mode: bool,
+}
+
+fn th_entry_plan(argc: i64, argv0: Str, arg1: Str, env_child: bool, face: ThHostFace) -> ThEntry {
+    if argc <= 0 {
+        return ThEntry { kind: 0, dispatch: 0, interactive: false, line_mode: false };
+    };
+    if th_is_daemon(argv0, arg1, argc > 1, env_child) {
+        return ThEntry { kind: 1, dispatch: 0, interactive: false, line_mode: false };
+    };
+    if argc == 1 {
+        return ThEntry {
+            kind: 2, dispatch: 0,
+            interactive: th_interactive(face), line_mode: th_line_mode(face),
+        };
+    };
+    let d: i64 = th_dispatch_kind(arg1);
+    return ThEntry {
+        kind: 3, dispatch: d,
+        interactive: th_interactive(face), line_mode: th_line_mode(face),
+    };
+}
+
+// Cli.run guard exit mapping: 0 normal/Cli_exit -> code,
+// 1 Sys.Break -> 130, 2 handler/exn -> 1.
+fn th_guard_exit(kind: i64, code: i64) -> i64 {
+    if kind == 1 { return 130; };
+    if kind == 2 { return 1; };
+    return code;
+}
+
+fn th_trim(s: Str) -> Str {
+    let lo: u64 = 0;
+    let hi: u64 = s.len;
+    while lo < hi && (str_byte(s, lo) == 32 || str_byte(s, lo) == 9) {
+        lo = lo + 1;
+    }
+    while hi > lo && (str_byte(s, hi - 1) == 32 || str_byte(s, hi - 1) == 9) {
+        hi = hi - 1;
+    }
+    return str_sub(s, lo, hi - lo);
+}
+
+fn th_no_proxy_add(out: &Vec<Str>, item: Str) {
+    let t: Str = th_trim(item);
+    if t.len == 0 { return; };
+    let i: u64 = 0;
+    while i < len(out) {
+        if th_eq(out[i], t) { return; };
+        i = i + 1;
+    }
+    th_push_str(out, t);
+}
+
+fn th_no_proxy_split(out: &Vec<Str>, value: Str) {
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i <= value.len {
+        if i == value.len || str_byte(value, i) == 44 {
+            th_no_proxy_add(out, str_sub(value, start, i - start));
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+}
+
+// Cli.run NO_PROXY merge: NO_PROXY, no_proxy, loopback forced;
+// trim, drop empties, dedup keeping first occurrence.
+fn th_no_proxy_merge(upper: Str, lower: Str) -> Str {
+    let parts: Vec<Str> = Vec::new();
+    th_no_proxy_split(&parts, upper);
+    th_no_proxy_split(&parts, lower);
+    th_no_proxy_split(&parts, th_s("127.0.0.1,localhost,::1"));
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < len(parts) {
+        if i > 0 { out = th_cat(out, th_s(",")); };
+        out = th_cat(out, parts[i]);
+        i = i + 1;
+    }
+    return out;
+}

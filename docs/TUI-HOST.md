@@ -72,10 +72,18 @@ once they exist, harness fills it deterministically.
 
 1. tui_host crate (this delivery): raw guard, resize coalescer,
    walk policy, transport pump, real readdir/stat/read wrappers.
-2. Entry: cli main assembly (Sunny) wires ThHostFace + raw
-   session + tui step/render + transport_of_provider; line mode
+2. Entry: cli main assembly (Sunny). Pure classification half
+   landed in tui_host: bin/main.ml daemon gate, Cli.dispatch
+   table, Cli.run guard exit mapping, NO_PROXY merge, entry
+   plan (empty/root/dispatch + interactive/line gate). The
+   effectful wiring (ThHostFace fill, raw session, tui
+   step/render, transport_of_provider, ensure_dirs/debug log)
+   still waits on the missing host externs above; line mode
    when not isatty(stdin).
 3. pty smoke vs original 1:1 (pty_smoke.py): same winsize/env/
    fixture/keys, mid-run resize, placeholder-only normalization,
-   byte compare + exit code compare. Report to xiaomao for
-   independent rerun; WIP until native serial rerun 0-diff.
+   byte compare + exit code compare. `--self-test` runs a raw
+   fixture on both sides (rc0, byte-identical) proving the
+   harness; real orig-vs-assembled run waits on entry wiring.
+   Report to xiaomao for independent rerun; WIP until native
+   serial rerun 0-diff.

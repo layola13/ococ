@@ -84,4 +84,54 @@ let () =
   incr renders; incr polls; i "pump.int_ev" 1;
   settle "boom";
   line "pump.int_error" !error;
-  i "pump.int_settles" !settles
+  i "pump.int_settles" !settles;
+  (* entry assembly mirror: bin/main.ml daemon gate,
+     Cli.dispatch order, Cli.run guard + NO_PROXY merge *)
+  let basename p =
+    match String.rindex_opt p '/' with
+    | None -> p
+    | Some i -> String.sub p (i + 1) (String.length p - i - 1)
+  in
+  line "entry.basename" (basename "/usr/bin/opencode-pty");
+  let is_daemon a0 a1 has env =
+    has && a1 = "daemon" && (basename a0 = "opencode-pty" || env)
+  in
+  b "entry.daemon_name" (is_daemon "/x/opencode-pty" "daemon" true false);
+  b "entry.daemon_env" (is_daemon "/x/opencode" "daemon" true true);
+  b "entry.daemon_no" (is_daemon "/x/opencode" "daemon" true false);
+  b "entry.daemon_arg" (is_daemon "/x/opencode-pty" "run" true true);
+  let dispatch = function
+    | "run" -> 1 | "mini" -> 2 | "auth" -> 3 | "login" -> 4
+    | "models" -> 5 | "session" -> 6 | "debug" -> 7 | "acp" -> 8
+    | "stats" -> 9 | "service" -> 10 | "serve" -> 11 | "mcp" -> 12
+    | "plugin" -> 13 | "upgrade" | "update" -> 14 | "uninstall" -> 15
+    | "api" -> 16 | "reload" -> 17 | "machine" -> 18 | "pair" -> 19
+    | _ -> 0
+  in
+  i "entry.dispatch_root" (dispatch "--help");
+  i "entry.dispatch_run" (dispatch "run");
+  i "entry.dispatch_serve" (dispatch "serve");
+  i "entry.dispatch_update" (dispatch "update");
+  i "entry.dispatch_pair" (dispatch "pair");
+  i "entry.empty_kind" 0;
+  i "entry.root_kind" 2;
+  b "entry.root_interactive" true;
+  i "entry.serve_kind" 3;
+  i "entry.serve_dispatch" (dispatch "serve");
+  b "entry.serve_line" true;
+  i "entry.guard_break" 130;
+  i "entry.guard_handler" 1;
+  i "entry.guard_exit" 7;
+  let no_proxy upper lower =
+    let seen = Hashtbl.create 16 in
+    [ upper; lower; "127.0.0.1,localhost,::1" ]
+    |> List.concat_map (fun v ->
+           String.split_on_char ',' v |> List.map String.trim
+           |> List.filter (fun e ->
+                  e <> "" && not (Hashtbl.mem seen e)
+                  && (Hashtbl.add seen e (); true)))
+    |> String.concat ","
+  in
+  line "entry.no_proxy"
+    (no_proxy " example.com, localhost " "example.com,,10.0.0.1");
+  line "entry.no_proxy_empty" (no_proxy "" "")

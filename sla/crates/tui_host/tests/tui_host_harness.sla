@@ -77,4 +77,28 @@ fn main() {
     th_pump_settle(&q, th_s("boom"));
     h_line("pump.int_error", q.error);
     h_i("pump.int_settles", q.settles);
+    h_line("entry.basename", th_basename(th_s("/usr/bin/opencode-pty")));
+    h_b("entry.daemon_name", th_is_daemon(th_s("/x/opencode-pty"), th_s("daemon"), true, false));
+    h_b("entry.daemon_env", th_is_daemon(th_s("/x/opencode"), th_s("daemon"), true, true));
+    h_b("entry.daemon_no", th_is_daemon(th_s("/x/opencode"), th_s("daemon"), true, false));
+    h_b("entry.daemon_arg", th_is_daemon(th_s("/x/opencode-pty"), th_s("run"), true, true));
+    h_i("entry.dispatch_root", th_dispatch_kind(th_s("--help")));
+    h_i("entry.dispatch_run", th_dispatch_kind(th_s("run")));
+    h_i("entry.dispatch_serve", th_dispatch_kind(th_s("serve")));
+    h_i("entry.dispatch_update", th_dispatch_kind(th_s("update")));
+    h_i("entry.dispatch_pair", th_dispatch_kind(th_s("pair")));
+    let e0: ThEntry = th_entry_plan(0, th_s("opencode"), th_s(""), false, tty);
+    h_i("entry.empty_kind", e0.kind);
+    let e1: ThEntry = th_entry_plan(1, th_s("opencode"), th_s(""), false, tty);
+    h_i("entry.root_kind", e1.kind);
+    h_b("entry.root_interactive", e1.interactive);
+    let e2: ThEntry = th_entry_plan(3, th_s("opencode"), th_s("serve"), false, pipe);
+    h_i("entry.serve_kind", e2.kind);
+    h_i("entry.serve_dispatch", e2.dispatch);
+    h_b("entry.serve_line", e2.line_mode);
+    h_i("entry.guard_break", th_guard_exit(1, 0));
+    h_i("entry.guard_handler", th_guard_exit(2, 0));
+    h_i("entry.guard_exit", th_guard_exit(0, 7));
+    h_line("entry.no_proxy", th_no_proxy_merge(th_s(" example.com, localhost "), th_s("example.com,,10.0.0.1")));
+    h_line("entry.no_proxy_empty", th_no_proxy_merge(th_s(""), th_s("")));
 }
