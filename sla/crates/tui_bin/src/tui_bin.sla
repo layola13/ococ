@@ -12,10 +12,12 @@
 // native build via bear SA in the serial rerun, then
 // pty_smoke --capture-orig / --compare-prefix per script.
 //
-// Disclosed gaps: no argv extern exists in sa_std yet, so
-// main() injects argc=1 / argv0="opencode" (root no-args
-// shape) until bear/sci land an argv surface; dispatch
-// subcommand bodies and root state/drive payload stay with
+// Disclosed gaps: main() reads real argv via
+// th_argv_real (sa_env_args_json, argvwire); empty-string
+// args are dropped and non-UTF-8 bytes lossy in sa_std
+// (bear 87358 upstream fix queued, not full Sys.argv
+// fidelity); dispatch subcommand bodies and root
+// state/drive payload stay with
 // their assigned faces (mini is Kit's, untouched). The pure
 // tb_compose probe below is oracle-mirrored; main()'s real
 // extern path is dump-sa compile-checked only locally.

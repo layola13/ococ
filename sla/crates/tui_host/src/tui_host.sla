@@ -55845,3 +55845,263 @@ fn th_fw_script(spec: Str) -> Str {
     out = th_cat(out, th_dl_i(len(ops) as i64));
     return out;
 }
+
+// ---------- argvwire (xiaomao 87354, proposal 87351) ----------
+// Real argv wiring: sa_std/env.sai already declares
+// sa_env_args_json() -> u64 (buffer handle holding a JSON
+// array of strings; libsa_std exports it, native probe
+// verified dump-sa/build-asm/as/ld rc0 with true argv).
+// th_argv_parse decodes that JSON array: string escapes
+// \" \\ \/ \b \f \n \r \t and \uXXXX with surrogate-pair
+// combining (lone surrogate -> U+FFFD), raw bytes pass
+// through, whitespace tolerated; malformed input stops
+// the parse and returns the args collected so far (never
+// traps). th_argv_real reads the extern handle via
+// sa_fmt_buffer_data/len (sys_getenv_opt precedent).
+// Bin main feeds real argc/argv0/arg1 to th_entry_plan /
+// th_main_boot, so the daemon gate (bin/main.ml Sys.argv),
+// dispatch classification and empty-argv route are live;
+// empty/daemon/dispatch stop after boot with the
+// tb_compose guard codes, bodies stay with assigned
+// faces. Disclosed sa_std debt (bear 87358, upstream fix
+// queued, retest: empty/middle/empty/end must yield 5
+// items incl. argv0): sa_env_args_json drops empty-string
+// args (argc undercounts, arg1 can shift) and non-UTF-8
+// bytes are lossy U+FFFD, so this is not full Sys.argv
+// fidelity; JS backend args_json unverified, native
+// only. Oracle mirrors th_argv_parse + entry plan over
+// injected JSON strings (env_child/face kinds injected).
+
+fn th_av_i(v: i64) -> Str {
+    return str_from_string(format("{}", v));
+}
+
+fn th_av_hexval(b: i64) -> i64 {
+    if b >= 48 && b <= 57 { return b - 48; };
+    if b >= 97 && b <= 102 { return b - 87; };
+    if b >= 65 && b <= 70 { return b - 55; };
+    return 0 - 1;
+}
+
+// UTF-8 encode one codepoint; invalid / lone surrogate
+// becomes U+FFFD.
+fn th_av_push_cp(out: &Vec<u8>, cp: i64) {
+    if cp < 0 || cp > 1114111
+            || (cp >= 55296 && cp <= 57343) {
+        th_push_u8(out, 239);
+        th_push_u8(out, 191);
+        th_push_u8(out, 189);
+        return;
+    };
+    if cp < 128 {
+        th_push_u8(out, cp as u8);
+        return;
+    };
+    if cp < 2048 {
+        th_push_u8(out, (192 | (cp >> 6)) as u8);
+        th_push_u8(out, (128 | (cp & 63)) as u8);
+        return;
+    };
+    if cp < 65536 {
+        th_push_u8(out, (224 | (cp >> 12)) as u8);
+        th_push_u8(out, (128 | ((cp >> 6) & 63)) as u8);
+        th_push_u8(out, (128 | (cp & 63)) as u8);
+        return;
+    };
+    th_push_u8(out, (240 | (cp >> 18)) as u8);
+    th_push_u8(out, (128 | ((cp >> 12) & 63)) as u8);
+    th_push_u8(out, (128 | ((cp >> 6) & 63)) as u8);
+    th_push_u8(out, (128 | (cp & 63)) as u8);
+}
+
+// Parse exactly 4 hex digits at pos; -1 when malformed.
+fn th_av_hex4(json: Str, pos: u64) -> i64 {
+    if pos + 4 > json.len { return 0 - 1; };
+    let v: i64 = 0;
+    let k: u64 = 0;
+    while k < 4 {
+        let h: i64 = th_av_hexval(str_byte(json, pos + k));
+        if h < 0 { return 0 - 1; };
+        v = v * 16 + h;
+        k = k + 1;
+    }
+    return v;
+}
+
+// One JSON string starting at the opening quote pos;
+// returns the decoded string and writes the index just
+// past the closing quote (or json.len when malformed)
+// into next[0]; ok[0] is 0 on malformed input.
+fn th_av_string(json: Str, pos: u64, next: &Vec<i64>,
+                ok: &Vec<i64>) -> Str {
+    let out: Vec<u8> = Vec::new();
+    let i: u64 = pos + 1;
+    ok[0] = 1;
+    while i < json.len {
+        let b: i64 = str_byte(json, i);
+        if b == 34 {
+            next[0] = (i + 1) as i64;
+            return str_from_vec(out);
+        };
+        if b == 92 {
+            if i + 1 >= json.len {
+                ok[0] = 0;
+                next[0] = json.len as i64;
+                return str_from_vec(out);
+            };
+            let e: i64 = str_byte(json, i + 1);
+            if e == 34 { th_push_u8(&out, 34); i = i + 2; }
+            else if e == 92 { th_push_u8(&out, 92); i = i + 2; }
+            else if e == 47 { th_push_u8(&out, 47); i = i + 2; }
+            else if e == 98 { th_push_u8(&out, 8); i = i + 2; }
+            else if e == 102 { th_push_u8(&out, 12); i = i + 2; }
+            else if e == 110 { th_push_u8(&out, 10); i = i + 2; }
+            else if e == 114 { th_push_u8(&out, 13); i = i + 2; }
+            else if e == 116 { th_push_u8(&out, 9); i = i + 2; }
+            else if e == 117 {
+                let cp: i64 = th_av_hex4(json, i + 2);
+                if cp < 0 {
+                    ok[0] = 0;
+                    next[0] = json.len as i64;
+                    return str_from_vec(out);
+                };
+                i = i + 6;
+                if cp >= 55296 && cp <= 56319
+                        && i + 6 <= json.len
+                        && str_byte(json, i) == 92
+                        && str_byte(json, i + 1) == 117 {
+                    let lo: i64 = th_av_hex4(json, i + 2);
+                    if lo >= 56320 && lo <= 57343 {
+                        th_av_push_cp(&out, 65536
+                            + (cp - 55296) * 1024
+                            + (lo - 56320));
+                        i = i + 6;
+                    } else {
+                        th_av_push_cp(&out, cp);
+                    };
+                } else {
+                    th_av_push_cp(&out, cp);
+                };
+            } else {
+                ok[0] = 0;
+                next[0] = json.len as i64;
+                return str_from_vec(out);
+            };
+        } else {
+            th_push_u8(&out, b as u8);
+            i = i + 1;
+        };
+    }
+    ok[0] = 0;
+    next[0] = json.len as i64;
+    return str_from_vec(out);
+}
+
+fn th_av_skip_ws(json: Str, pos: u64) -> u64 {
+    let i: u64 = pos;
+    while i < json.len {
+        let b: i64 = str_byte(json, i);
+        if b == 32 || b == 9 || b == 10 || b == 13 {
+            i = i + 1;
+        } else {
+            return i;
+        };
+    }
+    return i;
+}
+
+// Decode the sa_env_args_json JSON array. Malformed
+// input stops and returns the args collected so far.
+fn th_argv_parse(json: Str) -> Vec<Str> {
+    let argv: Vec<Str> = Vec::new();
+    let i: u64 = th_av_skip_ws(json, 0);
+    if i >= json.len || str_byte(json, i) != 91 {
+        return argv;
+    };
+    i = th_av_skip_ws(json, i + 1);
+    if i < json.len && str_byte(json, i) == 93 {
+        return argv;
+    };
+    while i < json.len {
+        if str_byte(json, i) != 34 { return argv; };
+        let next: Vec<i64> = Vec::new();
+        next.push(0);
+        let ok: Vec<i64> = Vec::new();
+        ok.push(0);
+        let arg: Str = th_av_string(json, i, &next, &ok);
+        if ok[0] == 0 { return argv; };
+        th_push_str(&argv, arg);
+        i = th_av_skip_ws(json, next[0] as u64);
+        if i < json.len && str_byte(json, i) == 44 {
+            i = th_av_skip_ws(json, i + 1);
+        } else {
+            return argv;
+        };
+    }
+    return argv;
+}
+
+// Real process argv via the sa_std extern; empty when
+// the extern yields no buffer.
+fn th_argv_real() -> Vec<Str> {
+    let h: u64 = sa_env_args_json();
+    if h == 0 {
+        let empty: Vec<Str> = Vec::new();
+        return empty;
+    };
+    let json: Str = Str {
+        ptr: sa_fmt_buffer_data(h) as u64,
+        len: sa_fmt_buffer_len(h),
+    };
+    return th_argv_parse(json);
+}
+
+// Oracle-mirrored probe: parse injected JSON, classify
+// through th_entry_plan with injected env_child and
+// stdin/stdout kinds. Trace:
+// argc|argv0|arg1|args-joined|kind,dispatch,interactive,
+// line_mode,route (args th_xt_esc-escaped).
+fn th_av_probe(json: Str, env_child: i64,
+               stdin_kind: i64, stdout_kind: i64) -> Str {
+    let argv: Vec<Str> = th_argv_parse(json);
+    let argc: i64 = len(argv);
+    let argv0: Str = th_s("");
+    if argc > 0 { argv0 = argv[0]; };
+    let arg1: Str = th_s("");
+    if argc > 1 { arg1 = argv[1]; };
+    let face: ThHostFace = ThHostFace {
+        stdin_kind: stdin_kind, stdout_kind: stdout_kind,
+        stderr_kind: stdout_kind, cols: 80, rows: 24,
+    };
+    let entry: ThEntry = th_entry_plan(
+        argc, argv0, arg1, env_child != 0, face);
+    let joined: Str = th_s("");
+    let i: i64 = 0;
+    while i < argc {
+        if i > 0 { joined = th_cat(joined, th_s(",")); };
+        joined = th_cat(joined, th_xt_esc(argv[i]));
+        i = i + 1;
+    }
+    let inter: i64 = 0;
+    if entry.interactive { inter = 1; };
+    let line_mode: i64 = 0;
+    if entry.line_mode { line_mode = 1; };
+    let out: Str = th_av_i(argc);
+    out = th_cat(out, th_s("|"));
+    out = th_cat(out, th_xt_esc(argv0));
+    out = th_cat(out, th_s("|"));
+    out = th_cat(out, th_xt_esc(arg1));
+    out = th_cat(out, th_s("|"));
+    out = th_cat(out, joined);
+    out = th_cat(out, th_s("|"));
+    out = th_cat(out, th_av_i(entry.kind));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_av_i(entry.dispatch));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_av_i(inter));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_av_i(line_mode));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_av_i(th_main_route(argc)));
+    return out;
+}

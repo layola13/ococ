@@ -1859,3 +1859,44 @@ keyedit + histwire + fuzzywire segments (TH_SEGMENT, heap
 arena) and concatenates in oracle order. Pty --script
 fuzzywire preset added. Mini Kit untouched; AJ2 not
 executed; nothing added to 25027.
+
+Argvwire wiring landed (xiaomao 87354 approving proposal
+87351 plan A, bear 87358; no new TUI63 segment): segment
+argvwire, tui_bin + tui_host orchestration only, no lib
+module re-ported (mainline cat-sla-overwrite f8d58441,
+parent 34381d9). Recon: the argv extern was not missing
+-- sa_std/env.sai declares sa_env_args_json() -> u64
+(buffer handle, JSON array of strings), libsa_std
+exports it, and tui_host already imported env.sai via
+env_util; only tui_bin main hard-coded argc=1 /
+argv0="opencode" / arg1="", leaving the daemon gate,
+dispatch classification and empty-argv route dead.
+th_argv_parse decodes the JSON array (escapes incl.
+\uXXXX surrogate pairs, lone surrogate -> U+FFFD,
+malformed input stops with args collected so far);
+th_argv_real wraps the extern (sa_fmt_buffer_data/len,
+sys_getenv_opt precedent); bin main feeds real
+argc/argv0/arg1 to th_entry_plan/th_main_boot and stops
+after boot for empty (exit 1) / daemon / dispatch kinds
+(guard codes mirror tb_compose), root shape enters the
+loop as before. Oracle mirrors parse + entry plan over
+injected JSON strings (env_child/face kinds injected).
+Disclosed sa_std debt (bear 87358: upstream sci fix
+queued, retest empty/middle/empty/end = 5 items incl.
+argv0): empty-string args dropped (argc undercounts,
+arg1 can shift), non-UTF-8 bytes lossy U+FFFD; not full
+Sys.argv fidelity. JS backend args_json unverified,
+native only. face128/243: no separate rerun seat,
+covered by the TUI50-62 stack check (xiaomao 87354),
+superseded-close without retroactive PASS/score (bear
+87358). Validation is native only: oracle double-run +
+dump-sa + build-asm (SA_NO_INLINE=1) + as/ld run 0 diff;
+run-file disabled. The whole-harness native run exhausts
+the static 256 MiB heap arena, so the runner executes
+base + pxcache + fuzzydbg + evmp + loccmd + fmtfs +
+oauthpkg + livecfg + provcfg + cfgauth + discws +
+refcache + ximgturn..ximgturnp + toolreq + driveloop +
+keyedit + histwire + fuzzywire + argvwire segments
+(TH_SEGMENT, heap arena) and concatenates in oracle
+order. Pty --script argvwire preset added. Mini Kit
+untouched; AJ2 not executed; nothing added to 25027.

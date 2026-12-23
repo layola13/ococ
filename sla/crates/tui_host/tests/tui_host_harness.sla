@@ -222,6 +222,10 @@ fn main() {
                 h_fuzzywire();
                 return;
             };
+            if th_eq(seg, th_s("argvwire")) {
+                h_argvwire();
+                return;
+            };
         },
         Option::None => {},
     }
@@ -2470,6 +2474,7 @@ fn h_visual_screens() {
             h_keyedit();
             h_histwire();
             h_fuzzywire();
+            h_argvwire();
         },
     }
 }
@@ -14268,4 +14273,110 @@ fn h_fuzzywire_12() {
     h_line("fuzzywire.sweep_mprefix_re", th_fw_script(th_s("plain:@re;key:9:1:0")));
     h_line("fuzzywire.sweep_prefix_wi", th_fw_script(th_s("plain:/wi;key:9:1:0")));
     h_line("fuzzywire.sweep_mprefix_wi", th_fw_script(th_s("plain:@wi;key:9:1:0")));
+}
+fn h_argvwire() {
+    h_line("argvwire.empty_array", th_av_probe(th_s("[]"), 0, 0, 0));
+    h_line("argvwire.empty_ws", th_av_probe(th_s("  [ ] "), 0, 0, 0));
+    h_line("argvwire.not_array", th_av_probe(th_s("{}"), 0, 0, 0));
+    h_line("argvwire.blank", th_av_probe(th_s(""), 0, 0, 0));
+    h_line("argvwire.root_only", th_av_probe(th_s("[\"opencode\"]"), 0, 0, 0));
+    h_line("argvwire.root_path", th_av_probe(th_s("[\"/usr/local/bin/opencode\"]"), 0, 0, 0));
+    h_line("argvwire.root_pipe", th_av_probe(th_s("[\"opencode\"]"), 0, 1, 0));
+    h_line("argvwire.root_closed", th_av_probe(th_s("[\"opencode\"]"), 0, 2, 2));
+    h_line("argvwire.root_stdout_pipe", th_av_probe(th_s("[\"opencode\"]"), 0, 0, 1));
+    h_line("argvwire.daemon_pty", th_av_probe(th_s("[\"opencode-pty\",\"daemon\"]"), 0, 0, 0));
+    h_line("argvwire.daemon_path", th_av_probe(th_s("[\"/opt/bin/opencode-pty\",\"daemon\",\"--runtime-dir\",\"/tmp/x\",\"--name\",\"id1\"]"), 0, 0, 0));
+    h_line("argvwire.daemon_env", th_av_probe(th_s("[\"opencode\",\"daemon\"]"), 1, 0, 0));
+    h_line("argvwire.daemon_noenv", th_av_probe(th_s("[\"opencode\",\"daemon\"]"), 0, 0, 0));
+    h_line("argvwire.daemon_env_pipe", th_av_probe(th_s("[\"opencode\",\"daemon\"]"), 1, 1, 1));
+    h_line("argvwire.daemon_arg2", th_av_probe(th_s("[\"opencode-pty\",\"x\",\"daemon\"]"), 0, 0, 0));
+    h_line("argvwire.unknown_cmd", th_av_probe(th_s("[\"opencode\",\"frobnicate\"]"), 0, 0, 0));
+    h_line("argvwire.flag_arg", th_av_probe(th_s("[\"opencode\",\"--help\"]"), 0, 0, 0));
+    h_line("argvwire.version_arg", th_av_probe(th_s("[\"opencode\",\"--version\"]"), 0, 1, 0));
+    h_line("argvwire.empty_arg1", th_av_probe(th_s("[\"opencode\",\"\"]"), 0, 0, 0));
+    h_line("argvwire.empty_args", th_av_probe(th_s("[\"opencode\",\"\",\"middle\",\"\",\"end\"]"), 0, 0, 0));
+    h_line("argvwire.spaces", th_av_probe(th_s("[\"opencode\",\"run\",\"a b\",\"  pad  \"]"), 0, 0, 0));
+    h_line("argvwire.esc_quote", th_av_probe(th_s("[\"opencode\",\"run\",\"q\\\"uote\"]"), 0, 0, 0));
+    h_line("argvwire.esc_backslash", th_av_probe(th_s("[\"opencode\",\"run\",\"back\\\\slash\"]"), 0, 0, 0));
+    h_line("argvwire.esc_slash", th_av_probe(th_s("[\"opencode\",\"run\",\"a\\/b\"]"), 0, 0, 0));
+    h_argvwire_1();
+    h_argvwire_2();
+    h_argvwire_3();
+}
+fn h_argvwire_1() {
+    h_line("argvwire.esc_controls", th_av_probe(th_s("[\"opencode\",\"run\",\"a\\tb\\nc\\rd\\be\\ff\"]"), 0, 0, 0));
+    h_line("argvwire.esc_unicode_ascii", th_av_probe(th_s("[\"opencode\",\"run\",\"\\u0041\\u007a\"]"), 0, 0, 0));
+    h_line("argvwire.esc_unicode_bmp", th_av_probe(th_s("[\"opencode\",\"run\",\"\\u00e9\\u4e2d\\u6587\"]"), 0, 0, 0));
+    h_line("argvwire.esc_surrogate_pair", th_av_probe(th_s("[\"opencode\",\"run\",\"\\ud83d\\ude00\"]"), 0, 0, 0));
+    h_line("argvwire.esc_lone_high", th_av_probe(th_s("[\"opencode\",\"run\",\"\\ud83dx\"]"), 0, 0, 0));
+    h_line("argvwire.esc_lone_low", th_av_probe(th_s("[\"opencode\",\"run\",\"\\ude00\"]"), 0, 0, 0));
+    h_line("argvwire.esc_high_then_bmp", th_av_probe(th_s("[\"opencode\",\"run\",\"\\ud83d\\u0041\"]"), 0, 0, 0));
+    h_line("argvwire.esc_nul", th_av_probe(th_s("[\"opencode\",\"run\",\"a\\u0000b\"]"), 0, 0, 0));
+    h_line("argvwire.esc_bad_hex", th_av_probe(th_s("[\"opencode\",\"run\",\"\\u00zz\"]"), 0, 0, 0));
+    h_line("argvwire.esc_bad_escape", th_av_probe(th_s("[\"opencode\",\"run\",\"\\q\"]"), 0, 0, 0));
+    h_line("argvwire.esc_short_unicode", th_av_probe(th_s("[\"opencode\",\"run\",\"\\u041\"]"), 0, 0, 0));
+    h_line("argvwire.unterminated", th_av_probe(th_s("[\"opencode\",\"run"), 0, 0, 0));
+    h_line("argvwire.unterminated_escape", th_av_probe(th_s("[\"opencode\",\"run\\"), 0, 0, 0));
+    h_line("argvwire.trailing_comma", th_av_probe(th_s("[\"opencode\",\"run\",]"), 0, 0, 0));
+    h_line("argvwire.nonstring_elem", th_av_probe(th_s("[\"opencode\",42]"), 0, 0, 0));
+    h_line("argvwire.null_elem", th_av_probe(th_s("[null]"), 0, 0, 0));
+    h_line("argvwire.ws_everywhere", th_av_probe(th_s(" [ \"opencode\" , \"serve\" , \"--port\" , \"4096\" ] "), 0, 0, 0));
+    h_line("argvwire.crlf_ws", th_av_probe(th_s("[\r\n\t\"opencode\",\r\n\t\"stats\"\r\n]"), 0, 0, 0));
+    h_line("argvwire.utf8_raw", th_av_probe(th_s("[\"opencode\",\"run\",\"héllo中文\"]"), 0, 0, 0));
+    h_line("argvwire.pipe_arg", th_av_probe(th_s("[\"opencode\",\"run\",\"a|b;c,d\"]"), 0, 0, 0));
+    h_line("argvwire.many_args", th_av_probe(th_s("[\"opencode\",\"run\",\"1\",\"2\",\"3\",\"4\",\"5\",\"6\",\"7\",\"8\"]"), 0, 0, 0));
+    h_line("argvwire.dispatch_run", th_av_probe(th_s("[\"opencode\",\"run\"]"), 0, 0, 0));
+    h_line("argvwire.dispatch_pipe_run", th_av_probe(th_s("[\"/bin/opencode\",\"run\",\"--help\"]"), 0, 1, 0));
+    h_line("argvwire.dispatch_mini", th_av_probe(th_s("[\"opencode\",\"mini\"]"), 0, 0, 0));
+}
+fn h_argvwire_2() {
+    h_line("argvwire.dispatch_pipe_mini", th_av_probe(th_s("[\"/bin/opencode\",\"mini\",\"--help\"]"), 0, 1, 0));
+    h_line("argvwire.dispatch_auth", th_av_probe(th_s("[\"opencode\",\"auth\"]"), 0, 0, 0));
+    h_line("argvwire.dispatch_pipe_auth", th_av_probe(th_s("[\"/bin/opencode\",\"auth\",\"--help\"]"), 0, 1, 0));
+    h_line("argvwire.dispatch_login", th_av_probe(th_s("[\"opencode\",\"login\"]"), 0, 0, 0));
+    h_line("argvwire.dispatch_pipe_login", th_av_probe(th_s("[\"/bin/opencode\",\"login\",\"--help\"]"), 0, 1, 0));
+    h_line("argvwire.dispatch_models", th_av_probe(th_s("[\"opencode\",\"models\"]"), 0, 0, 0));
+    h_line("argvwire.dispatch_pipe_models", th_av_probe(th_s("[\"/bin/opencode\",\"models\",\"--help\"]"), 0, 1, 0));
+    h_line("argvwire.dispatch_session", th_av_probe(th_s("[\"opencode\",\"session\"]"), 0, 0, 0));
+    h_line("argvwire.dispatch_pipe_session", th_av_probe(th_s("[\"/bin/opencode\",\"session\",\"--help\"]"), 0, 1, 0));
+    h_line("argvwire.dispatch_debug", th_av_probe(th_s("[\"opencode\",\"debug\"]"), 0, 0, 0));
+    h_line("argvwire.dispatch_pipe_debug", th_av_probe(th_s("[\"/bin/opencode\",\"debug\",\"--help\"]"), 0, 1, 0));
+    h_line("argvwire.dispatch_acp", th_av_probe(th_s("[\"opencode\",\"acp\"]"), 0, 0, 0));
+    h_line("argvwire.dispatch_pipe_acp", th_av_probe(th_s("[\"/bin/opencode\",\"acp\",\"--help\"]"), 0, 1, 0));
+    h_line("argvwire.dispatch_stats", th_av_probe(th_s("[\"opencode\",\"stats\"]"), 0, 0, 0));
+    h_line("argvwire.dispatch_pipe_stats", th_av_probe(th_s("[\"/bin/opencode\",\"stats\",\"--help\"]"), 0, 1, 0));
+    h_line("argvwire.dispatch_service", th_av_probe(th_s("[\"opencode\",\"service\"]"), 0, 0, 0));
+    h_line("argvwire.dispatch_pipe_service", th_av_probe(th_s("[\"/bin/opencode\",\"service\",\"--help\"]"), 0, 1, 0));
+    h_line("argvwire.dispatch_serve", th_av_probe(th_s("[\"opencode\",\"serve\"]"), 0, 0, 0));
+    h_line("argvwire.dispatch_pipe_serve", th_av_probe(th_s("[\"/bin/opencode\",\"serve\",\"--help\"]"), 0, 1, 0));
+    h_line("argvwire.dispatch_mcp", th_av_probe(th_s("[\"opencode\",\"mcp\"]"), 0, 0, 0));
+    h_line("argvwire.dispatch_pipe_mcp", th_av_probe(th_s("[\"/bin/opencode\",\"mcp\",\"--help\"]"), 0, 1, 0));
+    h_line("argvwire.dispatch_plugin", th_av_probe(th_s("[\"opencode\",\"plugin\"]"), 0, 0, 0));
+    h_line("argvwire.dispatch_pipe_plugin", th_av_probe(th_s("[\"/bin/opencode\",\"plugin\",\"--help\"]"), 0, 1, 0));
+    h_line("argvwire.dispatch_upgrade", th_av_probe(th_s("[\"opencode\",\"upgrade\"]"), 0, 0, 0));
+}
+fn h_argvwire_3() {
+    h_line("argvwire.dispatch_pipe_upgrade", th_av_probe(th_s("[\"/bin/opencode\",\"upgrade\",\"--help\"]"), 0, 1, 0));
+    h_line("argvwire.dispatch_update", th_av_probe(th_s("[\"opencode\",\"update\"]"), 0, 0, 0));
+    h_line("argvwire.dispatch_pipe_update", th_av_probe(th_s("[\"/bin/opencode\",\"update\",\"--help\"]"), 0, 1, 0));
+    h_line("argvwire.dispatch_uninstall", th_av_probe(th_s("[\"opencode\",\"uninstall\"]"), 0, 0, 0));
+    h_line("argvwire.dispatch_pipe_uninstall", th_av_probe(th_s("[\"/bin/opencode\",\"uninstall\",\"--help\"]"), 0, 1, 0));
+    h_line("argvwire.dispatch_api", th_av_probe(th_s("[\"opencode\",\"api\"]"), 0, 0, 0));
+    h_line("argvwire.dispatch_pipe_api", th_av_probe(th_s("[\"/bin/opencode\",\"api\",\"--help\"]"), 0, 1, 0));
+    h_line("argvwire.dispatch_reload", th_av_probe(th_s("[\"opencode\",\"reload\"]"), 0, 0, 0));
+    h_line("argvwire.dispatch_pipe_reload", th_av_probe(th_s("[\"/bin/opencode\",\"reload\",\"--help\"]"), 0, 1, 0));
+    h_line("argvwire.dispatch_machine", th_av_probe(th_s("[\"opencode\",\"machine\"]"), 0, 0, 0));
+    h_line("argvwire.dispatch_pipe_machine", th_av_probe(th_s("[\"/bin/opencode\",\"machine\",\"--help\"]"), 0, 1, 0));
+    h_line("argvwire.dispatch_pair", th_av_probe(th_s("[\"opencode\",\"pair\"]"), 0, 0, 0));
+    h_line("argvwire.dispatch_pipe_pair", th_av_probe(th_s("[\"/bin/opencode\",\"pair\",\"--help\"]"), 0, 1, 0));
+    h_line("argvwire.argc_1", th_av_probe(th_s("[\"opencode\"]"), 0, 0, 1));
+    h_line("argvwire.argc_2", th_av_probe(th_s("[\"a0\",\"a1\"]"), 1, 1, 0));
+    h_line("argvwire.argc_3", th_av_probe(th_s("[\"a0\",\"a1\",\"a2\"]"), 0, 2, 1));
+    h_line("argvwire.argc_4", th_av_probe(th_s("[\"a0\",\"a1\",\"a2\",\"a3\"]"), 1, 0, 0));
+    h_line("argvwire.argc_5", th_av_probe(th_s("[\"a0\",\"a1\",\"a2\",\"a3\",\"a4\"]"), 0, 1, 1));
+    h_line("argvwire.argc_6", th_av_probe(th_s("[\"a0\",\"a1\",\"a2\",\"a3\",\"a4\",\"a5\"]"), 1, 2, 0));
+    h_line("argvwire.argc_7", th_av_probe(th_s("[\"a0\",\"a1\",\"a2\",\"a3\",\"a4\",\"a5\",\"a6\"]"), 0, 0, 1));
+    h_line("argvwire.argc_8", th_av_probe(th_s("[\"a0\",\"a1\",\"a2\",\"a3\",\"a4\",\"a5\",\"a6\",\"a7\"]"), 1, 1, 0));
+    h_line("argvwire.argc_9", th_av_probe(th_s("[\"a0\",\"a1\",\"a2\",\"a3\",\"a4\",\"a5\",\"a6\",\"a7\",\"a8\"]"), 0, 2, 1));
+    h_line("argvwire.argc_10", th_av_probe(th_s("[\"a0\",\"a1\",\"a2\",\"a3\",\"a4\",\"a5\",\"a6\",\"a7\",\"a8\",\"a9\"]"), 1, 0, 0));
 }

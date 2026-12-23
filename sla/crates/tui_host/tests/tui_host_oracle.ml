@@ -54500,3 +54500,286 @@ let () =
   line "fuzzywire.sweep_mprefix_re" (fw62_script "plain:@re;key:9:1:0");
   line "fuzzywire.sweep_prefix_wi" (fw62_script "plain:/wi;key:9:1:0");
   line "fuzzywire.sweep_mprefix_wi" (fw62_script "plain:@wi;key:9:1:0");
+;;
+
+(* argvwire mirror (xiaomao 87354): th_argv_parse JSON
+   array decode + th_entry_plan classification over
+   injected JSON / env_child / face kinds. *)
+let av_esc s =
+  let b = Buffer.create 64 in
+  String.iter
+    (fun c ->
+      let n = Char.code c in
+      if n = 92 then Buffer.add_string b "\\\\"
+      else if n = 124 then Buffer.add_string b "\\|"
+      else if n = 59 then Buffer.add_string b "\\;"
+      else if n = 44 then Buffer.add_string b "\\,"
+      else if n = 9 then Buffer.add_string b "\\t"
+      else if n = 10 then Buffer.add_string b "\\n"
+      else if n = 13 then Buffer.add_string b "\\r"
+      else if n = 0 then Buffer.add_string b "\\0"
+      else if n < 32 || n = 127 then
+        Buffer.add_string b (Printf.sprintf "\\x%02x" n)
+      else Buffer.add_char b c)
+    s;
+  Buffer.contents b
+
+let av_hexval n =
+  if n >= 48 && n <= 57 then n - 48
+  else if n >= 97 && n <= 102 then n - 87
+  else if n >= 65 && n <= 70 then n - 55
+  else -1
+
+let av_push_cp buf cp =
+  if cp < 0 || cp > 0x10FFFF
+     || (cp >= 0xD800 && cp <= 0xDFFF) then
+    Buffer.add_string buf "\xef\xbf\xbd"
+  else if cp < 0x80 then Buffer.add_char buf (Char.chr cp)
+  else if cp < 0x800 then begin
+    Buffer.add_char buf (Char.chr (0xC0 lor (cp lsr 6)));
+    Buffer.add_char buf (Char.chr (0x80 lor (cp land 63)))
+  end else if cp < 0x10000 then begin
+    Buffer.add_char buf (Char.chr (0xE0 lor (cp lsr 12)));
+    Buffer.add_char buf
+      (Char.chr (0x80 lor ((cp lsr 6) land 63)));
+    Buffer.add_char buf (Char.chr (0x80 lor (cp land 63)))
+  end else begin
+    Buffer.add_char buf (Char.chr (0xF0 lor (cp lsr 18)));
+    Buffer.add_char buf
+      (Char.chr (0x80 lor ((cp lsr 12) land 63)));
+    Buffer.add_char buf
+      (Char.chr (0x80 lor ((cp lsr 6) land 63)));
+    Buffer.add_char buf (Char.chr (0x80 lor (cp land 63)))
+  end
+
+let av_hex4 json pos =
+  if pos + 4 > String.length json then -1
+  else begin
+    let v = ref 0 and bad = ref false in
+    for k = 0 to 3 do
+      let h = av_hexval (Char.code json.[pos + k]) in
+      if h < 0 then bad := true else v := !v * 16 + h
+    done;
+    if !bad then -1 else !v
+  end
+
+(* (decoded, next_index, ok) *)
+let av_string json pos =
+  let buf = Buffer.create 32 in
+  let n = String.length json in
+  let i = ref (pos + 1) and ok = ref true in
+  let stop = ref false in
+  while not !stop && !i < n do
+    let b = Char.code json.[!i] in
+    if b = 34 then begin incr i; stop := true end
+    else if b = 92 then begin
+      if !i + 1 >= n then begin ok := false; i := n end
+      else begin
+        let e = Char.code json.[!i + 1] in
+        if e = 34 then begin Buffer.add_char buf '"'; i := !i + 2 end
+        else if e = 92 then begin Buffer.add_char buf '\\'; i := !i + 2 end
+        else if e = 47 then begin Buffer.add_char buf '/'; i := !i + 2 end
+        else if e = 98 then begin Buffer.add_char buf '\008'; i := !i + 2 end
+        else if e = 102 then begin Buffer.add_char buf '\012'; i := !i + 2 end
+        else if e = 110 then begin Buffer.add_char buf '\n'; i := !i + 2 end
+        else if e = 114 then begin Buffer.add_char buf '\r'; i := !i + 2 end
+        else if e = 116 then begin Buffer.add_char buf '\t'; i := !i + 2 end
+        else if e = 117 then begin
+          let cp = av_hex4 json (!i + 2) in
+          if cp < 0 then begin ok := false; i := n end
+          else begin
+            i := !i + 6;
+            if cp >= 0xD800 && cp <= 0xDBFF
+               && !i + 6 <= n && json.[!i] = '\\'
+               && json.[!i + 1] = 'u' then begin
+              let lo = av_hex4 json (!i + 2) in
+              if lo >= 0xDC00 && lo <= 0xDFFF then begin
+                av_push_cp buf
+                  (0x10000 + (cp - 0xD800) * 1024
+                   + (lo - 0xDC00));
+                i := !i + 6
+              end else av_push_cp buf cp
+            end else av_push_cp buf cp
+          end
+        end
+        else begin ok := false; i := n end
+      end
+    end
+    else begin Buffer.add_char buf json.[!i]; incr i end
+  done;
+  if not !stop && !ok then ok := false;
+  (Buffer.contents buf, !i, !ok)
+
+let av_skip_ws json pos =
+  let n = String.length json in
+  let i = ref pos in
+  while !i < n
+        && (let b = Char.code json.[!i] in
+            b = 32 || b = 9 || b = 10 || b = 13) do
+    incr i
+  done;
+  !i
+
+let av_parse json =
+  let n = String.length json in
+  let i = ref (av_skip_ws json 0) in
+  if !i >= n || json.[!i] <> '[' then []
+  else begin
+    i := av_skip_ws json (!i + 1);
+    if !i < n && json.[!i] = ']' then []
+    else begin
+      let acc = ref [] and go = ref true in
+      while !go && !i < n do
+        if json.[!i] <> '"' then go := false
+        else begin
+          let (arg, next, ok) = av_string json !i in
+          if not ok then go := false
+          else begin
+            acc := arg :: !acc;
+            i := av_skip_ws json next;
+            if !i < n && json.[!i] = ',' then
+              i := av_skip_ws json (!i + 1)
+            else go := false
+          end
+        end
+      done;
+      List.rev !acc
+    end
+  end
+
+let av_basename path =
+  let start = ref 0 in
+  String.iteri
+    (fun i c -> if c = '/' then start := i + 1) path;
+  String.sub path !start (String.length path - !start)
+
+let av_dispatch cmd =
+  match cmd with
+  | "run" -> 1 | "mini" -> 2 | "auth" -> 3 | "login" -> 4
+  | "models" -> 5 | "session" -> 6 | "debug" -> 7
+  | "acp" -> 8 | "stats" -> 9 | "service" -> 10
+  | "serve" -> 11 | "mcp" -> 12 | "plugin" -> 13
+  | "upgrade" | "update" -> 14 | "uninstall" -> 15
+  | "api" -> 16 | "reload" -> 17 | "machine" -> 18
+  | "pair" -> 19 | _ -> 0
+
+let av_probe json env_child stdin_kind stdout_kind =
+  let argv = av_parse json in
+  let argc = List.length argv in
+  let argv0 = if argc > 0 then List.nth argv 0 else "" in
+  let arg1 = if argc > 1 then List.nth argv 1 else "" in
+  let interactive = stdin_kind = 0 && stdout_kind = 0 in
+  let line_mode = stdin_kind <> 0 in
+  let (kind, dispatch, inter, lm) =
+    if argc <= 0 then (0, 0, false, false)
+    else if argc > 1 && arg1 = "daemon"
+            && (av_basename argv0 = "opencode-pty"
+                || env_child <> 0)
+    then (1, 0, false, false)
+    else if argc = 1 then (2, 0, interactive, line_mode)
+    else (3, av_dispatch arg1, interactive, line_mode)
+  in
+  let route = if argc <= 0 then 0 else if argc = 1 then 11
+              else 21 in
+  Printf.sprintf "%d|%s|%s|%s|%d,%d,%d,%d,%d" argc
+    (av_esc argv0) (av_esc arg1)
+    (String.concat "," (List.map av_esc argv))
+    kind dispatch (if inter then 1 else 0)
+    (if lm then 1 else 0) route
+
+let () =
+  line "argvwire.empty_array" (av_probe "[]" 0 0 0);
+  line "argvwire.empty_ws" (av_probe "  [ ] " 0 0 0);
+  line "argvwire.not_array" (av_probe "{}" 0 0 0);
+  line "argvwire.blank" (av_probe "" 0 0 0);
+  line "argvwire.root_only" (av_probe "[\"opencode\"]" 0 0 0);
+  line "argvwire.root_path" (av_probe "[\"/usr/local/bin/opencode\"]" 0 0 0);
+  line "argvwire.root_pipe" (av_probe "[\"opencode\"]" 0 1 0);
+  line "argvwire.root_closed" (av_probe "[\"opencode\"]" 0 2 2);
+  line "argvwire.root_stdout_pipe" (av_probe "[\"opencode\"]" 0 0 1);
+  line "argvwire.daemon_pty" (av_probe "[\"opencode-pty\",\"daemon\"]" 0 0 0);
+  line "argvwire.daemon_path" (av_probe "[\"/opt/bin/opencode-pty\",\"daemon\",\"--runtime-dir\",\"/tmp/x\",\"--name\",\"id1\"]" 0 0 0);
+  line "argvwire.daemon_env" (av_probe "[\"opencode\",\"daemon\"]" 1 0 0);
+  line "argvwire.daemon_noenv" (av_probe "[\"opencode\",\"daemon\"]" 0 0 0);
+  line "argvwire.daemon_env_pipe" (av_probe "[\"opencode\",\"daemon\"]" 1 1 1);
+  line "argvwire.daemon_arg2" (av_probe "[\"opencode-pty\",\"x\",\"daemon\"]" 0 0 0);
+  line "argvwire.unknown_cmd" (av_probe "[\"opencode\",\"frobnicate\"]" 0 0 0);
+  line "argvwire.flag_arg" (av_probe "[\"opencode\",\"--help\"]" 0 0 0);
+  line "argvwire.version_arg" (av_probe "[\"opencode\",\"--version\"]" 0 1 0);
+  line "argvwire.empty_arg1" (av_probe "[\"opencode\",\"\"]" 0 0 0);
+  line "argvwire.empty_args" (av_probe "[\"opencode\",\"\",\"middle\",\"\",\"end\"]" 0 0 0);
+  line "argvwire.spaces" (av_probe "[\"opencode\",\"run\",\"a b\",\"  pad  \"]" 0 0 0);
+  line "argvwire.esc_quote" (av_probe "[\"opencode\",\"run\",\"q\\\"uote\"]" 0 0 0);
+  line "argvwire.esc_backslash" (av_probe "[\"opencode\",\"run\",\"back\\\\slash\"]" 0 0 0);
+  line "argvwire.esc_slash" (av_probe "[\"opencode\",\"run\",\"a\\/b\"]" 0 0 0);
+  line "argvwire.esc_controls" (av_probe "[\"opencode\",\"run\",\"a\\tb\\nc\\rd\\be\\ff\"]" 0 0 0);
+  line "argvwire.esc_unicode_ascii" (av_probe "[\"opencode\",\"run\",\"\\u0041\\u007a\"]" 0 0 0);
+  line "argvwire.esc_unicode_bmp" (av_probe "[\"opencode\",\"run\",\"\\u00e9\\u4e2d\\u6587\"]" 0 0 0);
+  line "argvwire.esc_surrogate_pair" (av_probe "[\"opencode\",\"run\",\"\\ud83d\\ude00\"]" 0 0 0);
+  line "argvwire.esc_lone_high" (av_probe "[\"opencode\",\"run\",\"\\ud83dx\"]" 0 0 0);
+  line "argvwire.esc_lone_low" (av_probe "[\"opencode\",\"run\",\"\\ude00\"]" 0 0 0);
+  line "argvwire.esc_high_then_bmp" (av_probe "[\"opencode\",\"run\",\"\\ud83d\\u0041\"]" 0 0 0);
+  line "argvwire.esc_nul" (av_probe "[\"opencode\",\"run\",\"a\\u0000b\"]" 0 0 0);
+  line "argvwire.esc_bad_hex" (av_probe "[\"opencode\",\"run\",\"\\u00zz\"]" 0 0 0);
+  line "argvwire.esc_bad_escape" (av_probe "[\"opencode\",\"run\",\"\\q\"]" 0 0 0);
+  line "argvwire.esc_short_unicode" (av_probe "[\"opencode\",\"run\",\"\\u041\"]" 0 0 0);
+  line "argvwire.unterminated" (av_probe "[\"opencode\",\"run" 0 0 0);
+  line "argvwire.unterminated_escape" (av_probe "[\"opencode\",\"run\\" 0 0 0);
+  line "argvwire.trailing_comma" (av_probe "[\"opencode\",\"run\",]" 0 0 0);
+  line "argvwire.nonstring_elem" (av_probe "[\"opencode\",42]" 0 0 0);
+  line "argvwire.null_elem" (av_probe "[null]" 0 0 0);
+  line "argvwire.ws_everywhere" (av_probe " [ \"opencode\" , \"serve\" , \"--port\" , \"4096\" ] " 0 0 0);
+  line "argvwire.crlf_ws" (av_probe "[\r\n\t\"opencode\",\r\n\t\"stats\"\r\n]" 0 0 0);
+  line "argvwire.utf8_raw" (av_probe "[\"opencode\",\"run\",\"héllo中文\"]" 0 0 0);
+  line "argvwire.pipe_arg" (av_probe "[\"opencode\",\"run\",\"a|b;c,d\"]" 0 0 0);
+  line "argvwire.many_args" (av_probe "[\"opencode\",\"run\",\"1\",\"2\",\"3\",\"4\",\"5\",\"6\",\"7\",\"8\"]" 0 0 0);
+  line "argvwire.dispatch_run" (av_probe "[\"opencode\",\"run\"]" 0 0 0);
+  line "argvwire.dispatch_pipe_run" (av_probe "[\"/bin/opencode\",\"run\",\"--help\"]" 0 1 0);
+  line "argvwire.dispatch_mini" (av_probe "[\"opencode\",\"mini\"]" 0 0 0);
+  line "argvwire.dispatch_pipe_mini" (av_probe "[\"/bin/opencode\",\"mini\",\"--help\"]" 0 1 0);
+  line "argvwire.dispatch_auth" (av_probe "[\"opencode\",\"auth\"]" 0 0 0);
+  line "argvwire.dispatch_pipe_auth" (av_probe "[\"/bin/opencode\",\"auth\",\"--help\"]" 0 1 0);
+  line "argvwire.dispatch_login" (av_probe "[\"opencode\",\"login\"]" 0 0 0);
+  line "argvwire.dispatch_pipe_login" (av_probe "[\"/bin/opencode\",\"login\",\"--help\"]" 0 1 0);
+  line "argvwire.dispatch_models" (av_probe "[\"opencode\",\"models\"]" 0 0 0);
+  line "argvwire.dispatch_pipe_models" (av_probe "[\"/bin/opencode\",\"models\",\"--help\"]" 0 1 0);
+  line "argvwire.dispatch_session" (av_probe "[\"opencode\",\"session\"]" 0 0 0);
+  line "argvwire.dispatch_pipe_session" (av_probe "[\"/bin/opencode\",\"session\",\"--help\"]" 0 1 0);
+  line "argvwire.dispatch_debug" (av_probe "[\"opencode\",\"debug\"]" 0 0 0);
+  line "argvwire.dispatch_pipe_debug" (av_probe "[\"/bin/opencode\",\"debug\",\"--help\"]" 0 1 0);
+  line "argvwire.dispatch_acp" (av_probe "[\"opencode\",\"acp\"]" 0 0 0);
+  line "argvwire.dispatch_pipe_acp" (av_probe "[\"/bin/opencode\",\"acp\",\"--help\"]" 0 1 0);
+  line "argvwire.dispatch_stats" (av_probe "[\"opencode\",\"stats\"]" 0 0 0);
+  line "argvwire.dispatch_pipe_stats" (av_probe "[\"/bin/opencode\",\"stats\",\"--help\"]" 0 1 0);
+  line "argvwire.dispatch_service" (av_probe "[\"opencode\",\"service\"]" 0 0 0);
+  line "argvwire.dispatch_pipe_service" (av_probe "[\"/bin/opencode\",\"service\",\"--help\"]" 0 1 0);
+  line "argvwire.dispatch_serve" (av_probe "[\"opencode\",\"serve\"]" 0 0 0);
+  line "argvwire.dispatch_pipe_serve" (av_probe "[\"/bin/opencode\",\"serve\",\"--help\"]" 0 1 0);
+  line "argvwire.dispatch_mcp" (av_probe "[\"opencode\",\"mcp\"]" 0 0 0);
+  line "argvwire.dispatch_pipe_mcp" (av_probe "[\"/bin/opencode\",\"mcp\",\"--help\"]" 0 1 0);
+  line "argvwire.dispatch_plugin" (av_probe "[\"opencode\",\"plugin\"]" 0 0 0);
+  line "argvwire.dispatch_pipe_plugin" (av_probe "[\"/bin/opencode\",\"plugin\",\"--help\"]" 0 1 0);
+  line "argvwire.dispatch_upgrade" (av_probe "[\"opencode\",\"upgrade\"]" 0 0 0);
+  line "argvwire.dispatch_pipe_upgrade" (av_probe "[\"/bin/opencode\",\"upgrade\",\"--help\"]" 0 1 0);
+  line "argvwire.dispatch_update" (av_probe "[\"opencode\",\"update\"]" 0 0 0);
+  line "argvwire.dispatch_pipe_update" (av_probe "[\"/bin/opencode\",\"update\",\"--help\"]" 0 1 0);
+  line "argvwire.dispatch_uninstall" (av_probe "[\"opencode\",\"uninstall\"]" 0 0 0);
+  line "argvwire.dispatch_pipe_uninstall" (av_probe "[\"/bin/opencode\",\"uninstall\",\"--help\"]" 0 1 0);
+  line "argvwire.dispatch_api" (av_probe "[\"opencode\",\"api\"]" 0 0 0);
+  line "argvwire.dispatch_pipe_api" (av_probe "[\"/bin/opencode\",\"api\",\"--help\"]" 0 1 0);
+  line "argvwire.dispatch_reload" (av_probe "[\"opencode\",\"reload\"]" 0 0 0);
+  line "argvwire.dispatch_pipe_reload" (av_probe "[\"/bin/opencode\",\"reload\",\"--help\"]" 0 1 0);
+  line "argvwire.dispatch_machine" (av_probe "[\"opencode\",\"machine\"]" 0 0 0);
+  line "argvwire.dispatch_pipe_machine" (av_probe "[\"/bin/opencode\",\"machine\",\"--help\"]" 0 1 0);
+  line "argvwire.dispatch_pair" (av_probe "[\"opencode\",\"pair\"]" 0 0 0);
+  line "argvwire.dispatch_pipe_pair" (av_probe "[\"/bin/opencode\",\"pair\",\"--help\"]" 0 1 0);
+  line "argvwire.argc_1" (av_probe "[\"opencode\"]" 0 0 1);
+  line "argvwire.argc_2" (av_probe "[\"a0\",\"a1\"]" 1 1 0);
+  line "argvwire.argc_3" (av_probe "[\"a0\",\"a1\",\"a2\"]" 0 2 1);
+  line "argvwire.argc_4" (av_probe "[\"a0\",\"a1\",\"a2\",\"a3\"]" 1 0 0);
+  line "argvwire.argc_5" (av_probe "[\"a0\",\"a1\",\"a2\",\"a3\",\"a4\"]" 0 1 1);
+  line "argvwire.argc_6" (av_probe "[\"a0\",\"a1\",\"a2\",\"a3\",\"a4\",\"a5\"]" 1 2 0);
+  line "argvwire.argc_7" (av_probe "[\"a0\",\"a1\",\"a2\",\"a3\",\"a4\",\"a5\",\"a6\"]" 0 0 1);
+  line "argvwire.argc_8" (av_probe "[\"a0\",\"a1\",\"a2\",\"a3\",\"a4\",\"a5\",\"a6\",\"a7\"]" 1 1 0);
+  line "argvwire.argc_9" (av_probe "[\"a0\",\"a1\",\"a2\",\"a3\",\"a4\",\"a5\",\"a6\",\"a7\",\"a8\"]" 0 2 1);
+  line "argvwire.argc_10" (av_probe "[\"a0\",\"a1\",\"a2\",\"a3\",\"a4\",\"a5\",\"a6\",\"a7\",\"a8\",\"a9\"]" 1 0 0);
