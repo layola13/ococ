@@ -19176,3 +19176,329 @@ fn th_tn_unavailable(qualified: Str) -> Str {
     return th_cat(th_cat(th_s("Unable to run "), qualified),
         th_s(": no host service is available in this session."));
 }
+
+// ---------- file access payload (TUI36) ----------
+// lib/file_access.ml deterministic semantics over flat injected
+// rows: type_following as paths/kinds vecs (kind 0 file 1 dir,
+// absent = missing), exists as a paths vec, real_prefix symlink
+// resolution injected as the real paths the effect side computed.
+// Kind arg: -1 none, 0 file, 1 directory.
+
+struct ThFaExt {
+    directory: Str, resource: Str, save: Str, has_save: bool
+}
+struct ThFaTarget {
+    absolute: Str, resource: Str, ext_directory: Str,
+    ext_resource: Str, ext_save: Str, has_ext: bool,
+    has_save: bool, environment_id: Str
+}
+fn th_fa_join(v: Vec<Str>, sep: Str) -> Str {
+    let out: Str = th_s("");
+    let i: u64 = 0;
+    while i < len(v) {
+        if i > 0 { out = th_cat(out, sep); };
+        out = th_cat(out, v[i]);
+        i = i + 1;
+    }
+    return out;
+}
+fn th_fa_contains_str(v: Vec<Str>, x: Str) -> bool {
+    let i: u64 = 0;
+    while i < len(v) {
+        if th_eq(v[i], x) { return true; };
+        i = i + 1;
+    }
+    return false;
+}
+fn th_fa_split(path: Str) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    let start: u64 = 0;
+    let i: u64 = 0;
+    while i <= path.len {
+        if i == path.len || str_byte(path, i) == 47 {
+            if i > start {
+                th_push_str(&out, str_sub(path, start, i - start));
+            };
+            start = i + 1;
+        };
+        i = i + 1;
+    }
+    return out;
+}
+fn th_fa_normalize(path: Str) -> Str {
+    let parts: Vec<Str> = th_fa_split(path);
+    let acc: Vec<Str> = Vec::new();
+    let i: u64 = 0;
+    while i < len(parts) {
+        if th_eq(parts[i], th_s(".")) {
+        } else if th_eq(parts[i], th_s("..")) {
+            if len(acc) > 0 { let dropped: Str = acc.pop().unwrap(); };
+        } else {
+            th_push_str(&acc, parts[i]);
+        };
+        i = i + 1;
+    }
+    return th_cat(th_s("/"), th_fa_join(acc, th_s("/")));
+}
+fn th_fa_is_absolute(path: Str) -> bool {
+    return path.len > 0 && str_byte(path, 0) == 47;
+}
+fn th_fa_resolve_lexical(directory: Str, input: Str) -> Str {
+    if th_fa_is_absolute(input) { return th_fa_normalize(input); };
+    return th_fa_normalize(
+        th_cat(directory, th_cat(th_s("/"), input)));
+}
+fn th_fa_dirname(path: Str) -> Str {
+    let p: Str = th_fa_normalize(path);
+    let idx: i64 = 0 - 1;
+    let i: u64 = 0;
+    while i < p.len {
+        if str_byte(p, i) == 47 { idx = i as i64; };
+        i = i + 1;
+    }
+    if idx <= 0 { return th_s("/"); };
+    return str_sub(p, 0, idx as u64);
+}
+fn th_fa_join_path(directory: Str, name: Str) -> Str {
+    return th_fa_normalize(
+        th_cat(directory, th_cat(th_s("/"), name)));
+}
+fn th_fa_relative(from: Str, target: Str) -> Str {
+    let fp: Vec<Str> = th_fa_split(th_fa_normalize(from));
+    let tp: Vec<Str> = th_fa_split(th_fa_normalize(target));
+    let c: u64 = 0;
+    let stop: bool = false;
+    while !stop && c < len(fp) && c < len(tp) {
+        if th_eq(fp[c], tp[c]) { c = c + 1; } else { stop = true; };
+    }
+    let out: Vec<Str> = Vec::new();
+    let i: u64 = c;
+    while i < len(fp) {
+        th_push_str(&out, th_s(".."));
+        i = i + 1;
+    }
+    i = c;
+    while i < len(tp) {
+        th_push_str(&out, tp[i]);
+        i = i + 1;
+    }
+    return th_fa_join(out, th_s("/"));
+}
+fn th_fa_contains(parent: Str, child: Str) -> bool {
+    let result: Str = th_fa_relative(parent, child);
+    if result.len == 0 { return true; };
+    if th_fa_is_absolute(result) { return false; };
+    if th_eq(result, th_s("..")) { return false; };
+    if result.len >= 3
+        && th_eq(str_sub(result, 0, 3), th_s("../")) {
+        return false;
+    };
+    return true;
+}
+fn th_fa_drive(rest: Str) -> Str {
+    if rest.len == 0 { return th_s(""); };
+    let letter: i64 = str_byte(rest, 0);
+    let upper: i64 = letter;
+    if letter >= 97 && letter <= 122 { upper = letter - 32; };
+    if !((letter >= 97 && letter <= 122)
+        || (letter >= 65 && letter <= 90)) {
+        return th_s("");
+    };
+    let out: Vec<u8> = Vec::new();
+    th_push_u8(&out, upper as u8);
+    return th_cat(str_from_vec(out),
+        th_cat(th_s(":/"), str_sub(rest, 1, rest.len - 1)));
+}
+fn th_fa_after_drive(rest: Str) -> Str {
+    if rest.len == 1 { return th_fa_drive(rest); };
+    if str_byte(rest, 1) == 47 { return th_fa_drive(rest); };
+    if str_byte(rest, 1) == 58
+        && (rest.len == 2 || str_byte(rest, 2) == 47
+            || str_byte(rest, 2) == 92) {
+        let tail: Str = str_sub(rest, 2, rest.len - 2);
+        return th_fa_drive(
+            th_cat(str_sub(rest, 0, 1), tail));
+    };
+    return th_s("");
+}
+fn th_fa_strip_prefix(path: Str, prefix: Str) -> Str {
+    if path.len > prefix.len
+        && th_eq(str_sub(path, 0, prefix.len), prefix) {
+        return str_sub(path, prefix.len, path.len - prefix.len);
+    };
+    return th_s("");
+}
+fn th_fa_windows_path(win32: bool, path: Str) -> Str {
+    if !win32 { return path; };
+    let rest: Str = th_fa_strip_prefix(path, th_s("/cygdrive/"));
+    if rest.len > 0 {
+        let d: Str = th_fa_after_drive(rest);
+        if d.len > 0 { return d; };
+        return path;
+    };
+    rest = th_fa_strip_prefix(path, th_s("/mnt/"));
+    if rest.len > 0 {
+        let d2: Str = th_fa_after_drive(rest);
+        if d2.len > 0 { return d2; };
+        return path;
+    };
+    rest = th_fa_strip_prefix(path, th_s("/"));
+    if rest.len > 0 {
+        let d3: Str = th_fa_after_drive(rest);
+        if d3.len > 0 { return d3; };
+        return path;
+    };
+    return path;
+}
+fn th_fa_resolve_path(win32: bool, home: Str, directory: Str,
+                      input: Str) -> Str {
+    let normalized: Str = th_fa_windows_path(win32, input);
+    let expanded: Str = normalized;
+    if th_eq(normalized, th_s("~")) {
+        expanded = home;
+    } else if normalized.len >= 2
+        && th_eq(str_sub(normalized, 0, 2), th_s("~/")) {
+        expanded = th_fa_join_path(home,
+            str_sub(normalized, 2, normalized.len - 2));
+    } else if win32 && normalized.len >= 2
+        && th_eq(str_sub(normalized, 0, 2), th_s("~\\")) {
+        expanded = th_fa_join_path(home,
+            str_sub(normalized, 2, normalized.len - 2));
+    };
+    return th_fa_resolve_lexical(directory, expanded);
+}
+fn th_fa_external_request(resources: Vec<Str>, saves: Vec<Str>,
+                          has_saves: Vec<i64>) -> Str {
+    let kept_r: Vec<Str> = Vec::new();
+    let kept_s: Vec<Str> = Vec::new();
+    let kept_h: Vec<i64> = Vec::new();
+    let i: u64 = 0;
+    while i < len(resources) {
+        if !th_fa_contains_str(kept_r, resources[i]) {
+            th_push_str(&kept_r, resources[i]);
+            th_push_str(&kept_s, saves[i]);
+            th_push_i64(&kept_h, has_saves[i]);
+        };
+        i = i + 1;
+    }
+    if len(kept_r) == 0 { return th_s("none"); };
+    let all_save: bool = true;
+    i = 0;
+    while i < len(kept_h) {
+        if kept_h[i] == 0 { all_save = false; };
+        i = i + 1;
+    }
+    let save_part: Str = th_s("-");
+    if all_save { save_part = th_fa_join(kept_s, th_s(",")); };
+    return th_cat(th_s("external_directory|"),
+        th_cat(th_fa_join(kept_r, th_s(",")),
+               th_cat(th_s("|"), save_part)));
+}
+fn th_fa_key(environment_id: Str, absolute: Str) -> Str {
+    return th_cat(
+        str_from_string(format("{}", environment_id.len)),
+        th_cat(th_s(":"),
+            th_cat(environment_id,
+                   th_cat(th_s(":"), absolute))));
+}
+fn th_fa_always(has_machine: bool, machine: Str) -> Str {
+    if has_machine { return th_cat(machine, th_s(":*")); };
+    return th_s("*");
+}
+fn th_fa_parent(absolute: Str, environment_id: Str) -> Str {
+    return th_cat(th_fa_dirname(absolute),
+                  th_cat(th_s("|"), environment_id));
+}
+fn th_fa_project_root(exists: Vec<Str>, directory: Str) -> Str {
+    let current: Str = th_fa_normalize(directory);
+    let done: bool = false;
+    let found: Str = th_s("");
+    while !done {
+        if th_fa_contains_str(exists,
+                th_fa_join_path(current, th_s(".git")))
+            || th_fa_contains_str(exists,
+                th_fa_join_path(current, th_s(".hg"))) {
+            found = current;
+            done = true;
+        } else {
+            let parent: Str = th_fa_dirname(current);
+            if th_eq(parent, current) {
+                done = true;
+            } else {
+                current = parent;
+            };
+        };
+    }
+    return found;
+}
+fn th_fa_type_of(paths: Vec<Str>, kinds: Vec<i64>,
+                 path: Str) -> i64 {
+    let i: u64 = 0;
+    while i < len(paths) {
+        if th_eq(paths[i], path) { return kinds[i]; };
+        i = i + 1;
+    }
+    return 0 - 1;
+}
+fn th_fa_external_boundary(ready: bool, type_paths: Vec<Str>,
+                           type_kinds: Vec<i64>,
+                           exists: Vec<Str>, absolute: Str,
+                           kind: i64) -> ThFaExt {
+    let type_: i64 = kind;
+    if type_ < 0 && ready {
+        type_ = th_fa_type_of(type_paths, type_kinds, absolute);
+    };
+    let narrow_cold: bool = !ready && type_ < 0;
+    let directory: Str = th_fa_dirname(absolute);
+    if type_ == 1 || narrow_cold { directory = absolute; };
+    let contents: Str = th_fa_join_path(directory, th_s("*"));
+    if narrow_cold { contents = absolute; };
+    let root: Str = th_s("");
+    if ready { root = th_fa_project_root(exists, directory); };
+    let save: Str = contents;
+    if root.len > 0 { save = th_fa_join_path(root, th_s("*")); };
+    return ThFaExt { directory: directory, resource: contents,
+                     save: save, has_save: !narrow_cold };
+}
+fn th_fa_resolve(directory: Str, project_directory: Str,
+                 home: Str, environment_id: Str, ready: bool,
+                 type_paths: Vec<Str>, type_kinds: Vec<i64>,
+                 exists: Vec<Str>, kind: i64,
+                 has_working: bool, working_directory: Str,
+                 input: Str, real_absolute: Str,
+                 real_working: Str, real_worktree: Str)
+                 -> ThFaTarget {
+    let working: Str = directory;
+    if has_working { working = working_directory; };
+    let absolute: Str = th_fa_resolve_path(false, home, working,
+                                           input);
+    let worktree: Str = th_fa_normalize(project_directory);
+    let lexical_internal: bool =
+        th_fa_contains(working, absolute)
+        || (!th_eq(worktree, th_s("/"))
+            && th_fa_contains(worktree, absolute));
+    let real_internal: bool =
+        th_fa_contains(real_working, real_absolute)
+        || (!th_eq(worktree, th_s("/"))
+            && th_fa_contains(real_worktree, real_absolute));
+    if lexical_internal && real_internal {
+        let rel: Str = th_fa_relative(working, absolute);
+        let resource: Str = rel;
+        if rel.len == 0 { resource = th_s("."); };
+        return ThFaTarget {
+            absolute: absolute, resource: resource,
+            ext_directory: th_s(""), ext_resource: th_s(""),
+            ext_save: th_s(""), has_ext: false, has_save: false,
+            environment_id: environment_id };
+    };
+    let boundary_path: Str = real_absolute;
+    if real_internal { boundary_path = absolute; };
+    let ext: ThFaExt = th_fa_external_boundary(ready, type_paths,
+        type_kinds, exists, boundary_path, kind);
+    return ThFaTarget {
+        absolute: absolute, resource: absolute,
+        ext_directory: ext.directory, ext_resource: ext.resource,
+        ext_save: ext.save, has_ext: true,
+        has_save: ext.has_save,
+        environment_id: environment_id };
+}

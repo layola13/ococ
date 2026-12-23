@@ -7037,3 +7037,451 @@ let () =
   line "tn.perm.art_update_machine_dir" (tn_perm "opencode.artifact_update" (Message.Object [("directory", Message.String "gpu:~/site")]));
   line "tn.perm.art_create_files" (tn_perm "opencode.artifact_create" (Message.Object [("files", Message.Object [("a.txt", Message.String "hi")])]));
   line "tn.perm.rename_none" (tn_perm "opencode.session.rename" (Message.Object [("title", Message.String "Hi")]));
+;;
+
+module Unix = struct
+  type error = ENOENT
+  exception Unix_error of error * string * string
+  type file_kind = S_REG | S_DIR | S_LNK
+  type stats = { st_kind : file_kind }
+  let lstat _ = raise (Unix_error (ENOENT, "lstat", ""))
+  let realpath _ = raise (Unix_error (ENOENT, "realpath", ""))
+  let readlink _ = raise (Unix_error (ENOENT, "readlink", ""))
+end
+module Fa = struct
+(* File access path resolution aligned with opencode
+   packages/core/src/file-access.ts (FileAccess.resolve /
+   resolvePath / externalDirectoryRequest / key / always /
+   parent), local-environment subset: cross-environment machine
+   placement lives in the machine lines. Filesystem probes are
+   injected so a memory driver answers exactly like the host. *)
+
+type kind = File | Directory
+
+type external_directory = {
+  action : string; (* always "external_directory" *)
+  directory : string;
+  resource : string;
+  save : string option;
+}
+
+type target = {
+  absolute : string;
+  resource : string;
+  external_directory : external_directory option;
+  environment_id : string;
+  machine : string option;
+}
+
+(* Lexical POSIX path helpers (node:path posix resolve/relative/
+   dirname/join semantics for the shapes resolve produces). *)
+let split path =
+  String.split_on_char '/' path |> List.filter (fun part -> part <> "")
+
+let normalize_absolute path =
+  let rec go acc = function
+    | [] -> List.rev acc
+    | "." :: rest -> go acc rest
+    | ".." :: rest -> (
+        match acc with _ :: tail -> go tail rest | [] -> go [] rest)
+    | part :: rest -> go (part :: acc) rest
+  in
+  "/" ^ String.concat "/" (go [] (split path))
+
+let is_absolute path = String.length path > 0 && path.[0] = '/'
+
+let resolve_lexical directory input =
+  if is_absolute input then normalize_absolute input
+  else normalize_absolute (directory ^ "/" ^ input)
+
+let dirname path =
+  let path = normalize_absolute path in
+  match String.rindex_opt path '/' with
+  | Some 0 -> "/"
+  | Some index -> String.sub path 0 index
+  | None -> "/"
+
+let join directory name = normalize_absolute (directory ^ "/" ^ name)
+
+let relative from target =
+  let from_parts = split (normalize_absolute from) in
+  let target_parts = split (normalize_absolute target) in
+  let rec common a b =
+    match (a, b) with
+    | x :: xs, y :: ys when x = y -> common xs ys
+    | _ -> (a, b)
+  in
+  let from_rest, target_rest = common from_parts target_parts in
+  String.concat "/"
+    (List.map (fun _ -> "..") from_rest @ target_rest)
+
+(* FSUtil.contains *)
+let contains parent child =
+  let result = relative parent child in
+  result = ""
+  || ((not (is_absolute result)) && result <> ".."
+     && not
+          (String.length result >= 3
+          && String.sub result 0 3 = "../"))
+
+(* FSUtil.windowsPath: identity off win32. *)
+let windows_path ?(win32 = false) path =
+  if not win32 then path
+  else
+    let drive rest =
+      if String.length rest >= 1 then
+        let letter = rest.[0] in
+        if
+          (letter >= 'a' && letter <= 'z')
+          || (letter >= 'A' && letter <= 'Z')
+        then
+          Some
+            (String.make 1 (Char.uppercase_ascii letter)
+            ^ ":/"
+            ^ String.sub rest 1 (String.length rest - 1))
+        else None
+      else None
+    in
+    let strip_prefix prefix =
+      let len = String.length prefix in
+      if String.length path > len && String.sub path 0 len = prefix then
+        Some (String.sub path len (String.length path - len))
+      else None
+    in
+    let after_drive rest =
+      (* rest starts at the drive letter; require / or end after it
+         (or :/ for the /C:/ form). *)
+      if String.length rest = 1 then drive rest
+      else if rest.[1] = '/' then drive rest
+      else if
+        rest.[1] = ':'
+        && (String.length rest = 2 || rest.[2] = '/' || rest.[2] = '\\')
+      then
+        drive
+          (String.make 1 rest.[0]
+          ^ String.sub rest 2 (String.length rest - 2))
+      else None
+    in
+    match strip_prefix "/cygdrive/" with
+    | Some rest -> Option.value (after_drive rest) ~default:path
+    | None -> (
+        match strip_prefix "/mnt/" with
+        | Some rest -> Option.value (after_drive rest) ~default:path
+        | None -> (
+            match strip_prefix "/" with
+            | Some rest -> Option.value (after_drive rest) ~default:path
+            | None -> path))
+
+(* Expand a leading ~ and normalize Windows shell paths before
+   lexical resolution. *)
+let resolve_path ?(win32 = false) ~home directory input =
+  let normalized = windows_path ~win32 input in
+  let expanded =
+    if normalized = "~" then home
+    else if
+      String.length normalized >= 2
+      && String.sub normalized 0 2 = "~/"
+    then join home (String.sub normalized 2 (String.length normalized - 2))
+    else if
+      win32 && String.length normalized >= 2
+      && String.sub normalized 0 2 = "~\\"
+    then join home (String.sub normalized 2 (String.length normalized - 2))
+    else normalized
+  in
+  resolve_lexical directory expanded
+
+let external_directory_request (targets : target list) =
+  let external_items =
+    List.filter_map (fun target -> target.external_directory) targets
+    |> List.fold_left
+         (fun (acc : external_directory list) (item : external_directory) ->
+           if List.exists (fun (seen : external_directory) -> seen.resource = item.resource) acc
+           then acc
+           else acc @ [ item ])
+         []
+  in
+  match external_items with
+  | [] -> None
+  | _ ->
+      Some
+        ( "external_directory",
+          List.map (fun (item : external_directory) -> item.resource) external_items,
+          if List.for_all (fun (item : external_directory) -> item.save <> None) external_items then
+            Some (List.filter_map (fun (item : external_directory) -> item.save) external_items)
+          else None )
+
+(* The same path in two environments is two files; the id's length
+   comes first so no id and path can read as another pair's key. *)
+let key ~environment_id absolute =
+  Printf.sprintf "%d:%s:%s" (String.length environment_id)
+    environment_id absolute
+
+let always target =
+  match target.machine with
+  | Some machine -> machine ^ ":*"
+  | None -> "*"
+
+let parent target = (dirname target.absolute, target.environment_id)
+
+(* Project.root: nearest ancestor holding a .git or .hg marker. *)
+let project_root ~exists directory =
+  let rec go current =
+    if exists (join current ".git") || exists (join current ".hg") then
+      Some current
+    else
+      let parent = dirname current in
+      if parent = current then None else go parent
+  in
+  go (normalize_absolute directory)
+
+type context = {
+  directory : string;
+  project_directory : string;
+  home : string;
+  environment_id : string;
+  (* typeFollowing: Some kind when the target exists (following
+     symlinks), None when it does not. *)
+  type_following : string -> kind option;
+  exists : string -> bool;
+  ready : bool;
+}
+
+let external_boundary context ~absolute ~kind =
+  let type_ =
+    match kind with
+    | Some _ as kind -> kind
+    | None -> if context.ready then context.type_following absolute else None
+  in
+  (* When a cold sandbox's target type is unknown, narrow the
+     boundary to the path itself rather than widening to its
+     parent directory. *)
+  let narrow_cold = (not context.ready) && type_ = None in
+  let directory =
+    if type_ = Some Directory || narrow_cold then absolute
+    else dirname absolute
+  in
+  let contents = if narrow_cold then absolute else join directory "*" in
+  let root =
+    if context.ready then project_root ~exists:context.exists directory
+    else None
+  in
+  {
+    action = "external_directory";
+    directory;
+    resource = contents;
+    save =
+      (if narrow_cold then None
+       else Some (match root with Some root -> join root "*" | None -> contents));
+  }
+
+(* Real path of the longest existing prefix plus the lexical
+   suffix, so a symlink inside the project pointing outside is
+   judged by where it actually lands (audit S3). Nonexistent
+   (memory-driver) paths fall back to the lexical form. *)
+let rec real_prefix_depth depth path =
+  let path = normalize_absolute path in
+  let rec go current suffix =
+    let stat =
+      try Some (Unix.lstat current) with Unix.Unix_error _ -> None
+    in
+    match stat with
+    | Some stat -> (
+        match
+          (try Some (Unix.realpath current)
+           with Unix.Unix_error _ -> None)
+        with
+        | Some real ->
+            normalize_absolute
+              (List.fold_left Filename.concat real suffix)
+        | None ->
+            (* A dangling symlink (or a chain ending in one):
+               realpath fails, but a write through the link still
+               lands where it points, so judge by the link target
+               resolved against its own directory, not by the
+               lexical path inside the workspace.  Loops give up
+               at the depth cap and keep the lexical form; the
+               eventual open fails with ELOOP either way. *)
+            if stat.Unix.st_kind = Unix.S_LNK && depth < 40 then
+              match
+                (try Some (Unix.readlink current)
+                 with Unix.Unix_error _ -> None)
+              with
+              | Some target ->
+                  real_prefix_depth (depth + 1)
+                    (List.fold_left Filename.concat
+                       (resolve_lexical (dirname current) target)
+                       suffix)
+              | None -> path
+            else path)
+    | None ->
+        let parent = dirname current in
+        if parent = current then path
+        else
+          go parent
+            (String.sub current
+               (String.length parent + if parent = "/" then 0 else 1)
+               (String.length current - String.length parent
+                - if parent = "/" then 0 else 1)
+             :: suffix)
+  in
+  go path []
+
+let real_prefix path = real_prefix_depth 0 path
+
+let resolve context ?kind ?working_directory input =
+  let working =
+    Option.value working_directory ~default:context.directory
+  in
+  let absolute = resolve_path ~home:context.home working input in
+  let worktree = normalize_absolute context.project_directory in
+  let lexical_internal =
+    contains working absolute
+    || (worktree <> "/" && contains worktree absolute)
+  in
+  let real_absolute = real_prefix absolute in
+  let real_internal =
+    contains (real_prefix working) real_absolute
+    || (worktree <> "/"
+        && contains (real_prefix worktree) real_absolute)
+  in
+  let internal = lexical_internal && real_internal in
+  if internal then
+    let relative = relative working absolute in
+    {
+      absolute;
+      resource = (if relative = "" then "." else relative);
+      external_directory = None;
+      environment_id = context.environment_id;
+      machine = None;
+    }
+  else
+    {
+      absolute;
+      resource = absolute;
+      external_directory =
+        Some
+          (external_boundary context
+             ~absolute:
+               (if real_internal then absolute else real_absolute)
+             ~kind);
+      environment_id = context.environment_id;
+      machine = None;
+    }
+
+end
+let line name value = Printf.printf "%s=%s\n" name value
+let b name value = line name (if value then "true" else "false")
+let fa_ctx ready : Fa.context =
+  { Fa.directory = "/w"; project_directory = "/w";
+    home = "/home/u"; environment_id = "env";
+    type_following =
+      (fun p ->
+        match p with
+        | "/ext/dir" | "/w/link" -> Some Fa.Directory
+        | "/ext/file" -> Some Fa.File
+        | _ -> None);
+    exists = (fun p -> List.mem p ["/ext/.git"; "/w/.git"]);
+    ready }
+let fa_ext_line (e : Fa.external_directory) =
+  e.Fa.directory ^ "|" ^ e.Fa.resource ^ "|"
+  ^ (match e.Fa.save with Some s -> s | None -> "-")
+let fa_target_line (t : Fa.target) =
+  t.Fa.absolute ^ "|" ^ t.Fa.resource ^ "|"
+  ^ (match t.Fa.external_directory with
+     | None -> "-"
+     | Some e -> fa_ext_line e)
+  ^ "|" ^ t.Fa.environment_id
+
+let () =
+  line "fa.norm0" (Fa.normalize_absolute "/a/b/../c");
+  line "fa.norm1" (Fa.normalize_absolute "/a/./b//c/");
+  line "fa.norm2" (Fa.normalize_absolute "/");
+  line "fa.norm3" (Fa.normalize_absolute "/..");
+  line "fa.norm4" (Fa.normalize_absolute "/a/../../b");
+  line "fa.norm5" (Fa.normalize_absolute "a/b");
+  line "fa.norm6" (Fa.normalize_absolute "");
+  line "fa.norm7" (Fa.normalize_absolute "/a/b/c");
+  line "fa.lex0" (Fa.resolve_lexical "/w" "x/y");
+  line "fa.lex1" (Fa.resolve_lexical "/w" "/abs");
+  line "fa.lex2" (Fa.resolve_lexical "/w/sub" "../up");
+  line "fa.lex3" (Fa.resolve_lexical "/" "a");
+  line "fa.dir0" (Fa.dirname "/a/b/c");
+  line "fa.dir1" (Fa.dirname "/a");
+  line "fa.dir2" (Fa.dirname "/");
+  line "fa.dir3" (Fa.dirname "/a/b/");
+  line "fa.join0" (Fa.join "/a" "b");
+  line "fa.join1" (Fa.join "/a/" "*");
+  line "fa.join2" (Fa.join "/" "x");
+  line "fa.rel0" (Fa.relative "/w" "/w/x/y");
+  b "fa.contains0" (Fa.contains "/w" "/w/x/y");
+  line "fa.rel1" (Fa.relative "/w/x" "/w");
+  b "fa.contains1" (Fa.contains "/w/x" "/w");
+  line "fa.rel2" (Fa.relative "/w/x" "/other/y");
+  b "fa.contains2" (Fa.contains "/w/x" "/other/y");
+  line "fa.rel3" (Fa.relative "/" "/a");
+  b "fa.contains3" (Fa.contains "/" "/a");
+  line "fa.rel4" (Fa.relative "/a/b" "/a/b");
+  b "fa.contains4" (Fa.contains "/a/b" "/a/b");
+  line "fa.rel5" (Fa.relative "/a/b" "/a");
+  b "fa.contains5" (Fa.contains "/a/b" "/a");
+  b "fa.contains_dotdotx" (Fa.contains "/w" "/w2/x");
+  b "fa.isabs_t" (Fa.is_absolute "/x");
+  b "fa.isabs_f" (Fa.is_absolute "x");
+  b "fa.isabs_e" (Fa.is_absolute "");
+  line "fa.win0" (Fa.windows_path ~win32:false "/mnt/c/Users/x");
+  line "fa.win1" (Fa.windows_path ~win32:true "/mnt/c/Users/x");
+  line "fa.win2" (Fa.windows_path ~win32:true "/cygdrive/d/work");
+  line "fa.win3" (Fa.windows_path ~win32:true "/c/Users");
+  line "fa.win4" (Fa.windows_path ~win32:true "/C:/Users");
+  line "fa.win5" (Fa.windows_path ~win32:true "/c");
+  line "fa.win6" (Fa.windows_path ~win32:true "/mnt/cc/x");
+  line "fa.win7" (Fa.windows_path ~win32:true "/home/user");
+  line "fa.win8" (Fa.windows_path ~win32:true "relative/path");
+  line "fa.win9" (Fa.windows_path ~win32:true "/mnt/1/x");
+  line "fa.win10" (Fa.windows_path ~win32:true "/cygdrive/");
+  line "fa.win11" (Fa.windows_path ~win32:true "/");
+  line "fa.win12" (Fa.windows_path ~win32:true "/mnt/c");
+  line "fa.win13" (Fa.windows_path ~win32:true "/z:\\\\win");
+  line "fa.rpath0" (Fa.resolve_path ~win32:false ~home:"/home/u" "/w" "~");
+  line "fa.rpath1" (Fa.resolve_path ~win32:false ~home:"/home/u" "/w" "~/docs");
+  line "fa.rpath2" (Fa.resolve_path ~win32:false ~home:"/home/u" "/w" "~other/x");
+  line "fa.rpath3" (Fa.resolve_path ~win32:true ~home:"/home/u" "/w" "~\\docs");
+  line "fa.rpath4" (Fa.resolve_path ~win32:false ~home:"/home/u" "/w" "~\\docs");
+  line "fa.rpath5" (Fa.resolve_path ~win32:true ~home:"C:/Users/u" "/w" "/mnt/c/proj");
+  line "fa.rpath6" (Fa.resolve_path ~win32:false ~home:"/home/u" "/w/sub" "../x");
+  line "fa.rpath7" (Fa.resolve_path ~win32:false ~home:"/home/u/" "/w" "~/a/../b");
+  line "fa.extreq.empty" ((match Fa.external_directory_request (List.map (fun e -> { Fa.absolute = "/a"; resource = "/a"; external_directory = Some e; environment_id = "env"; machine = None }) []) with None -> "none" | Some (a, rs, save) -> a ^ "|" ^ String.concat "," rs ^ "|" ^ (match save with None -> "-" | Some ss -> String.concat "," ss)));
+  line "fa.extreq.one" ((match Fa.external_directory_request (List.map (fun e -> { Fa.absolute = "/a"; resource = "/a"; external_directory = Some e; environment_id = "env"; machine = None }) [{ Fa.action = "external_directory"; directory = "/d"; resource = "/x/*"; save = Some "/x/*" }]) with None -> "none" | Some (a, rs, save) -> a ^ "|" ^ String.concat "," rs ^ "|" ^ (match save with None -> "-" | Some ss -> String.concat "," ss)));
+  line "fa.extreq.dup" ((match Fa.external_directory_request (List.map (fun e -> { Fa.absolute = "/a"; resource = "/a"; external_directory = Some e; environment_id = "env"; machine = None }) [{ Fa.action = "external_directory"; directory = "/d"; resource = "/x/*"; save = Some "/x/*" }; { Fa.action = "external_directory"; directory = "/d"; resource = "/x/*"; save = Some "/y/*" }; { Fa.action = "external_directory"; directory = "/d"; resource = "/z/*"; save = Some "/z/*" }]) with None -> "none" | Some (a, rs, save) -> a ^ "|" ^ String.concat "," rs ^ "|" ^ (match save with None -> "-" | Some ss -> String.concat "," ss)));
+  line "fa.extreq.nosave" ((match Fa.external_directory_request (List.map (fun e -> { Fa.absolute = "/a"; resource = "/a"; external_directory = Some e; environment_id = "env"; machine = None }) [{ Fa.action = "external_directory"; directory = "/d"; resource = "/x"; save = None }; { Fa.action = "external_directory"; directory = "/d"; resource = "/z/*"; save = Some "/z/*" }]) with None -> "none" | Some (a, rs, save) -> a ^ "|" ^ String.concat "," rs ^ "|" ^ (match save with None -> "-" | Some ss -> String.concat "," ss)));
+  line "fa.key" (Fa.key ~environment_id:"env1" "/a/b");
+  line "fa.key_empty" (Fa.key ~environment_id:"" "/a");
+  line "fa.always_machine" (Fa.always { Fa.absolute = "/a"; resource = "/a"; external_directory = None; environment_id = "e"; machine = Some "gpu" });
+  line "fa.always_local" (Fa.always { Fa.absolute = "/a"; resource = "/a"; external_directory = None; environment_id = "e"; machine = None });
+  line "fa.parent" ((let (d, e) = Fa.parent { Fa.absolute = "/a/b/c"; resource = "/a/b/c"; external_directory = None; environment_id = "env9"; machine = None } in d ^ "|" ^ e));
+  line "fa.root.git" ((match Fa.project_root ~exists:(fun p -> List.mem p ["/w/.git"]) "/w/sub/deep" with Some r -> r | None -> "none"));
+  line "fa.root.hg" ((match Fa.project_root ~exists:(fun p -> List.mem p ["/w/.hg"]) "/w/sub" with Some r -> r | None -> "none"));
+  line "fa.root.nearest" ((match Fa.project_root ~exists:(fun p -> List.mem p ["/w/.git"; "/w/sub/.git"]) "/w/sub/deep" with Some r -> r | None -> "none"));
+  line "fa.root.none" ((match Fa.project_root ~exists:(fun p -> List.mem p []) "/w/sub" with Some r -> r | None -> "none"));
+  line "fa.root.root" ((match Fa.project_root ~exists:(fun p -> List.mem p ["/.git"]) "/w" with Some r -> r | None -> "none"));
+  line "fa.root.self" ((match Fa.project_root ~exists:(fun p -> List.mem p ["/w/sub/.git"]) "/w/sub" with Some r -> r | None -> "none"));
+  line "fa.bound.dir_kind" ((let e = Fa.external_boundary (fa_ctx true) ~absolute:"/ext/dir" ~kind:(Some Fa.Directory) in fa_ext_line e));
+  line "fa.bound.file_kind" ((let e = Fa.external_boundary (fa_ctx true) ~absolute:"/ext/file" ~kind:(Some Fa.File) in fa_ext_line e));
+  line "fa.bound.probe_dir" ((let e = Fa.external_boundary (fa_ctx true) ~absolute:"/ext/dir" ~kind:None in fa_ext_line e));
+  line "fa.bound.probe_file" ((let e = Fa.external_boundary (fa_ctx true) ~absolute:"/ext/file" ~kind:None in fa_ext_line e));
+  line "fa.bound.probe_missing" ((let e = Fa.external_boundary (fa_ctx true) ~absolute:"/ext/missing" ~kind:None in fa_ext_line e));
+  line "fa.bound.cold_unknown" ((let e = Fa.external_boundary (fa_ctx false) ~absolute:"/ext/missing" ~kind:None in fa_ext_line e));
+  line "fa.bound.cold_kind" ((let e = Fa.external_boundary (fa_ctx false) ~absolute:"/ext/dir" ~kind:(Some Fa.Directory) in fa_ext_line e));
+  line "fa.bound.cold_file" ((let e = Fa.external_boundary (fa_ctx false) ~absolute:"/ext/file" ~kind:(Some Fa.File) in fa_ext_line e));
+  line "fa.bound.root_file" ((let e = Fa.external_boundary (fa_ctx true) ~absolute:"/file" ~kind:(Some Fa.File) in fa_ext_line e));
+  line "fa.resolve.internal" (fa_target_line (Fa.resolve { (fa_ctx true) with Fa.directory = "/w"; project_directory = "/w"; home = "/home/u" } "src/main.ml"));
+  line "fa.resolve.internal_dot" (fa_target_line (Fa.resolve { (fa_ctx true) with Fa.directory = "/w"; project_directory = "/w"; home = "/home/u" } "."));
+  line "fa.resolve.worktree" (fa_target_line (Fa.resolve { (fa_ctx true) with Fa.directory = "/w/sub"; project_directory = "/w"; home = "/home/u" } "../other/x"));
+  line "fa.resolve.external_file" (fa_target_line (Fa.resolve { (fa_ctx true) with Fa.directory = "/w"; project_directory = "/w"; home = "/home/u" } ?kind:(Some Fa.File) "/ext/file"));
+  line "fa.resolve.external_dir" (fa_target_line (Fa.resolve { (fa_ctx true) with Fa.directory = "/w"; project_directory = "/w"; home = "/home/u" } ?kind:(Some Fa.Directory) "/ext/dir"));
+  line "fa.resolve.external_probe" (fa_target_line (Fa.resolve { (fa_ctx true) with Fa.directory = "/w"; project_directory = "/w"; home = "/home/u" } "/ext/dir/inner"));
+  line "fa.resolve.cold_external" (fa_target_line (Fa.resolve { (fa_ctx false) with Fa.directory = "/w"; project_directory = "/w"; home = "/home/u" } "/ext/missing"));
+  line "fa.resolve.home_tilde" (fa_target_line (Fa.resolve { (fa_ctx true) with Fa.directory = "/w"; project_directory = "/w"; home = "/home/u" } "~/docs/x"));
+  line "fa.resolve.working_dir" (fa_target_line (Fa.resolve { (fa_ctx true) with Fa.directory = "/w"; project_directory = "/w"; home = "/home/u" } ?working_directory:(Some "/w/sub") "x"));
+  line "fa.resolve.root_project" (fa_target_line (Fa.resolve { (fa_ctx true) with Fa.directory = "/w"; project_directory = "/"; home = "/home/u" } "/elsewhere/x"));
+  line "fa.resolve.escape_dotdot" (fa_target_line (Fa.resolve { (fa_ctx true) with Fa.directory = "/w"; project_directory = "/w"; home = "/home/u" } "../../etc/passwd"));

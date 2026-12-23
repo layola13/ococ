@@ -914,3 +914,23 @@ services (session store, worktree, machines, automations,
 artifacts, MCP) and FileAccess symlink resolution stay
 assigned/effect faces. Pty --script toolns preset added. Mini
 Kit untouched; AJ2 not executed; nothing added to 25027.
+
+File access payload assembly landed (TUI36):
+lib/file_access.ml deterministic semantics over flat injected
+rows (type_following as paths/kinds vecs, exists as a paths vec,
+real_prefix symlink resolution injected as the real paths the
+effect side computed) -- lexical POSIX split/normalize/resolve/
+dirname/join/relative, FSUtil.contains, windows_path drive
+forms (cygdrive/mnt/bare, colon and backslash variants),
+resolve_path tilde expansion (win32 backslash form gated),
+external_directory_request dedup by resource with all-or-none
+save list, environment key length prefix, always machine
+wildcard, parent, project_root nearest .git/.hg ancestor,
+external_boundary (kind/probe/cold-narrow directory choice,
+contents and save root widening), resolve internal/external
+classification (lexical and real containment both required,
+worktree root excluded, relative resource with dot for self,
+boundary judged on the real path when it escapes). Symlink
+realpath/readlink execution stays an effect face. Pty --script
+fileaccess preset added. Mini Kit untouched; AJ2 not executed;
+nothing added to 25027.

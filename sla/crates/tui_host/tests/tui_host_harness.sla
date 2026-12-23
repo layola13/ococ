@@ -2204,6 +2204,7 @@ fn h_visual_screens() {
     h_http();
     h_store();
     h_toolns();
+    h_fileaccess();
 }
 
 // uninstall/api/reload/pair segment split out of
@@ -5870,4 +5871,320 @@ fn h_toolns_4() {
     let tn75_has: Vec<i64> = Vec::new();
     th_push_i64(&tn75_has, 0); th_push_i64(&tn75_has, 0);
     h_line("tn.perm.rename_none", th_tn_perm_requests(th_s("opencode.session.rename"), tn75_keys, tn75_kinds, tn75_vals, tn75_res, tn75_ext, tn75_ext, tn75_has));
+}
+
+fn h_fa_root(exists: Vec<Str>, directory: Str) -> Str {
+    let r: Str = th_fa_project_root(exists, directory);
+    if r.len == 0 { return th_s("none"); };
+    return r;
+}
+fn h_fa_ext_line(e: ThFaExt) -> Str {
+    let save: Str = th_s("-");
+    if e.has_save { save = e.save; };
+    return th_cat(e.directory, th_cat(th_s("|"),
+        th_cat(e.resource, th_cat(th_s("|"), save))));
+}
+fn h_fa_bound(ready: bool, absolute: Str, kind: i64) -> Str {
+    let tp: Vec<Str> = Vec::new();
+    th_push_str(&tp, th_s("/ext/dir"));
+    th_push_str(&tp, th_s("/ext/file"));
+    th_push_str(&tp, th_s("/w/link"));
+    let tk: Vec<i64> = Vec::new();
+    th_push_i64(&tk, 1);
+    th_push_i64(&tk, 0);
+    th_push_i64(&tk, 1);
+    let ex: Vec<Str> = Vec::new();
+    th_push_str(&ex, th_s("/ext/.git"));
+    th_push_str(&ex, th_s("/w/.git"));
+    return h_fa_ext_line(th_fa_external_boundary(
+        ready, tp, tk, ex, absolute, kind));
+}
+fn h_fa_resolve(directory: Str, project: Str, home: Str,
+                ready: bool, kind: i64, has_working: bool,
+                working: Str, input: Str, real_abs: Str,
+                real_working: Str, real_worktree: Str) -> Str {
+    let tp: Vec<Str> = Vec::new();
+    th_push_str(&tp, th_s("/ext/dir"));
+    th_push_str(&tp, th_s("/ext/file"));
+    th_push_str(&tp, th_s("/w/link"));
+    let tk: Vec<i64> = Vec::new();
+    th_push_i64(&tk, 1);
+    th_push_i64(&tk, 0);
+    th_push_i64(&tk, 1);
+    let ex: Vec<Str> = Vec::new();
+    th_push_str(&ex, th_s("/ext/.git"));
+    th_push_str(&ex, th_s("/w/.git"));
+    let t: ThFaTarget = th_fa_resolve(directory, project, home,
+        th_s("env"), ready, tp, tk, ex, kind, has_working,
+        working, input, real_abs, real_working, real_worktree);
+    let ext: Str = th_s("-");
+    if t.has_ext {
+        let save: Str = th_s("-");
+        if t.has_save { save = t.ext_save; };
+        ext = th_cat(t.ext_directory, th_cat(th_s("|"),
+            th_cat(t.ext_resource, th_cat(th_s("|"), save))));
+    };
+    return th_cat(t.absolute, th_cat(th_s("|"),
+        th_cat(t.resource, th_cat(th_s("|"),
+            th_cat(ext, th_cat(th_s("|"),
+                t.environment_id))))));
+}
+fn h_fileaccess() {
+    let fa_r_empty: Vec<Str> = Vec::new();
+    let fa_s_empty: Vec<Str> = Vec::new();
+    let fa_h_empty: Vec<i64> = Vec::new();
+    let fa_r_one: Vec<Str> = Vec::new();
+    th_push_str(&fa_r_one, th_s("/x/*"));
+    let fa_s_one: Vec<Str> = Vec::new();
+    th_push_str(&fa_s_one, th_s("/x/*"));
+    let fa_h_one: Vec<i64> = Vec::new();
+    th_push_i64(&fa_h_one, 1);
+    let fa_r_dup: Vec<Str> = Vec::new();
+    th_push_str(&fa_r_dup, th_s("/x/*"));
+    th_push_str(&fa_r_dup, th_s("/x/*"));
+    th_push_str(&fa_r_dup, th_s("/z/*"));
+    let fa_s_dup: Vec<Str> = Vec::new();
+    th_push_str(&fa_s_dup, th_s("/x/*"));
+    th_push_str(&fa_s_dup, th_s("/y/*"));
+    th_push_str(&fa_s_dup, th_s("/z/*"));
+    let fa_h_dup: Vec<i64> = Vec::new();
+    th_push_i64(&fa_h_dup, 1);
+    th_push_i64(&fa_h_dup, 1);
+    th_push_i64(&fa_h_dup, 1);
+    let fa_r_nosave: Vec<Str> = Vec::new();
+    th_push_str(&fa_r_nosave, th_s("/x"));
+    th_push_str(&fa_r_nosave, th_s("/z/*"));
+    let fa_s_nosave: Vec<Str> = Vec::new();
+    th_push_str(&fa_s_nosave, th_s(""));
+    th_push_str(&fa_s_nosave, th_s("/z/*"));
+    let fa_h_nosave: Vec<i64> = Vec::new();
+    th_push_i64(&fa_h_nosave, 0);
+    th_push_i64(&fa_h_nosave, 1);
+    let fa_ex_git: Vec<Str> = Vec::new();
+    th_push_str(&fa_ex_git, th_s("/w/.git"));
+    let fa_ex_hg: Vec<Str> = Vec::new();
+    th_push_str(&fa_ex_hg, th_s("/w/.hg"));
+    let fa_ex_nearest: Vec<Str> = Vec::new();
+    th_push_str(&fa_ex_nearest, th_s("/w/.git"));
+    th_push_str(&fa_ex_nearest, th_s("/w/sub/.git"));
+    let fa_ex_none: Vec<Str> = Vec::new();
+    let fa_ex_root: Vec<Str> = Vec::new();
+    th_push_str(&fa_ex_root, th_s("/.git"));
+    let fa_ex_self: Vec<Str> = Vec::new();
+    th_push_str(&fa_ex_self, th_s("/w/sub/.git"));
+    let fa_tp: Vec<Str> = Vec::new();
+    th_push_str(&fa_tp, th_s("/ext/dir"));
+    th_push_str(&fa_tp, th_s("/ext/file"));
+    th_push_str(&fa_tp, th_s("/w/link"));
+    let fa_tk: Vec<i64> = Vec::new();
+    th_push_i64(&fa_tk, 1);
+    th_push_i64(&fa_tk, 0);
+    th_push_i64(&fa_tk, 1);
+    let fa_ex: Vec<Str> = Vec::new();
+    th_push_str(&fa_ex, th_s("/ext/.git"));
+    th_push_str(&fa_ex, th_s("/w/.git"));
+    h_line("fa.norm0", th_fa_normalize(th_s("/a/b/../c")));
+    h_line("fa.norm1", th_fa_normalize(th_s("/a/./b//c/")));
+    h_line("fa.norm2", th_fa_normalize(th_s("/")));
+    h_line("fa.norm3", th_fa_normalize(th_s("/..")));
+    h_line("fa.norm4", th_fa_normalize(th_s("/a/../../b")));
+    h_line("fa.norm5", th_fa_normalize(th_s("a/b")));
+    h_line("fa.norm6", th_fa_normalize(th_s("")));
+    h_line("fa.norm7", th_fa_normalize(th_s("/a/b/c")));
+    h_line("fa.lex0", th_fa_resolve_lexical(th_s("/w"), th_s("x/y")));
+    h_line("fa.lex1", th_fa_resolve_lexical(th_s("/w"), th_s("/abs")));
+    h_line("fa.lex2", th_fa_resolve_lexical(th_s("/w/sub"), th_s("../up")));
+    h_line("fa.lex3", th_fa_resolve_lexical(th_s("/"), th_s("a")));
+    h_line("fa.dir0", th_fa_dirname(th_s("/a/b/c")));
+    h_line("fa.dir1", th_fa_dirname(th_s("/a")));
+    h_line("fa.dir2", th_fa_dirname(th_s("/")));
+    h_line("fa.dir3", th_fa_dirname(th_s("/a/b/")));
+    h_line("fa.join0", th_fa_join_path(th_s("/a"), th_s("b")));
+    h_line("fa.join1", th_fa_join_path(th_s("/a/"), th_s("*")));
+    h_line("fa.join2", th_fa_join_path(th_s("/"), th_s("x")));
+    h_line("fa.rel0", th_fa_relative(th_s("/w"), th_s("/w/x/y")));
+    h_b("fa.contains0", th_fa_contains(th_s("/w"), th_s("/w/x/y")));
+    h_line("fa.rel1", th_fa_relative(th_s("/w/x"), th_s("/w")));
+    h_b("fa.contains1", th_fa_contains(th_s("/w/x"), th_s("/w")));
+    h_line("fa.rel2", th_fa_relative(th_s("/w/x"), th_s("/other/y")));
+    h_b("fa.contains2", th_fa_contains(th_s("/w/x"), th_s("/other/y")));
+    h_line("fa.rel3", th_fa_relative(th_s("/"), th_s("/a")));
+    h_b("fa.contains3", th_fa_contains(th_s("/"), th_s("/a")));
+    h_line("fa.rel4", th_fa_relative(th_s("/a/b"), th_s("/a/b")));
+    h_b("fa.contains4", th_fa_contains(th_s("/a/b"), th_s("/a/b")));
+    h_line("fa.rel5", th_fa_relative(th_s("/a/b"), th_s("/a")));
+    h_b("fa.contains5", th_fa_contains(th_s("/a/b"), th_s("/a")));
+    h_b("fa.contains_dotdotx", th_fa_contains(th_s("/w"), th_s("/w2/x")));
+    h_b("fa.isabs_t", th_fa_is_absolute(th_s("/x")));
+    h_b("fa.isabs_f", th_fa_is_absolute(th_s("x")));
+    h_b("fa.isabs_e", th_fa_is_absolute(th_s("")));
+    h_line("fa.win0", th_fa_windows_path(false, th_s("/mnt/c/Users/x")));
+    h_line("fa.win1", th_fa_windows_path(true, th_s("/mnt/c/Users/x")));
+    h_line("fa.win2", th_fa_windows_path(true, th_s("/cygdrive/d/work")));
+    h_line("fa.win3", th_fa_windows_path(true, th_s("/c/Users")));
+    h_line("fa.win4", th_fa_windows_path(true, th_s("/C:/Users")));
+    h_fileaccess_1();
+    h_fileaccess_2();
+}
+fn h_fileaccess_1() {
+    let fa_r_empty: Vec<Str> = Vec::new();
+    let fa_s_empty: Vec<Str> = Vec::new();
+    let fa_h_empty: Vec<i64> = Vec::new();
+    let fa_r_one: Vec<Str> = Vec::new();
+    th_push_str(&fa_r_one, th_s("/x/*"));
+    let fa_s_one: Vec<Str> = Vec::new();
+    th_push_str(&fa_s_one, th_s("/x/*"));
+    let fa_h_one: Vec<i64> = Vec::new();
+    th_push_i64(&fa_h_one, 1);
+    let fa_r_dup: Vec<Str> = Vec::new();
+    th_push_str(&fa_r_dup, th_s("/x/*"));
+    th_push_str(&fa_r_dup, th_s("/x/*"));
+    th_push_str(&fa_r_dup, th_s("/z/*"));
+    let fa_s_dup: Vec<Str> = Vec::new();
+    th_push_str(&fa_s_dup, th_s("/x/*"));
+    th_push_str(&fa_s_dup, th_s("/y/*"));
+    th_push_str(&fa_s_dup, th_s("/z/*"));
+    let fa_h_dup: Vec<i64> = Vec::new();
+    th_push_i64(&fa_h_dup, 1);
+    th_push_i64(&fa_h_dup, 1);
+    th_push_i64(&fa_h_dup, 1);
+    let fa_r_nosave: Vec<Str> = Vec::new();
+    th_push_str(&fa_r_nosave, th_s("/x"));
+    th_push_str(&fa_r_nosave, th_s("/z/*"));
+    let fa_s_nosave: Vec<Str> = Vec::new();
+    th_push_str(&fa_s_nosave, th_s(""));
+    th_push_str(&fa_s_nosave, th_s("/z/*"));
+    let fa_h_nosave: Vec<i64> = Vec::new();
+    th_push_i64(&fa_h_nosave, 0);
+    th_push_i64(&fa_h_nosave, 1);
+    let fa_ex_git: Vec<Str> = Vec::new();
+    th_push_str(&fa_ex_git, th_s("/w/.git"));
+    let fa_ex_hg: Vec<Str> = Vec::new();
+    th_push_str(&fa_ex_hg, th_s("/w/.hg"));
+    let fa_ex_nearest: Vec<Str> = Vec::new();
+    th_push_str(&fa_ex_nearest, th_s("/w/.git"));
+    th_push_str(&fa_ex_nearest, th_s("/w/sub/.git"));
+    let fa_ex_none: Vec<Str> = Vec::new();
+    let fa_ex_root: Vec<Str> = Vec::new();
+    th_push_str(&fa_ex_root, th_s("/.git"));
+    let fa_ex_self: Vec<Str> = Vec::new();
+    th_push_str(&fa_ex_self, th_s("/w/sub/.git"));
+    let fa_tp: Vec<Str> = Vec::new();
+    th_push_str(&fa_tp, th_s("/ext/dir"));
+    th_push_str(&fa_tp, th_s("/ext/file"));
+    th_push_str(&fa_tp, th_s("/w/link"));
+    let fa_tk: Vec<i64> = Vec::new();
+    th_push_i64(&fa_tk, 1);
+    th_push_i64(&fa_tk, 0);
+    th_push_i64(&fa_tk, 1);
+    let fa_ex: Vec<Str> = Vec::new();
+    th_push_str(&fa_ex, th_s("/ext/.git"));
+    th_push_str(&fa_ex, th_s("/w/.git"));
+    h_line("fa.win5", th_fa_windows_path(true, th_s("/c")));
+    h_line("fa.win6", th_fa_windows_path(true, th_s("/mnt/cc/x")));
+    h_line("fa.win7", th_fa_windows_path(true, th_s("/home/user")));
+    h_line("fa.win8", th_fa_windows_path(true, th_s("relative/path")));
+    h_line("fa.win9", th_fa_windows_path(true, th_s("/mnt/1/x")));
+    h_line("fa.win10", th_fa_windows_path(true, th_s("/cygdrive/")));
+    h_line("fa.win11", th_fa_windows_path(true, th_s("/")));
+    h_line("fa.win12", th_fa_windows_path(true, th_s("/mnt/c")));
+    h_line("fa.win13", th_fa_windows_path(true, th_s("/z:\\\\win")));
+    h_line("fa.rpath0", th_fa_resolve_path(false, th_s("/home/u"), th_s("/w"), th_s("~")));
+    h_line("fa.rpath1", th_fa_resolve_path(false, th_s("/home/u"), th_s("/w"), th_s("~/docs")));
+    h_line("fa.rpath2", th_fa_resolve_path(false, th_s("/home/u"), th_s("/w"), th_s("~other/x")));
+    h_line("fa.rpath3", th_fa_resolve_path(true, th_s("/home/u"), th_s("/w"), th_s("~\\docs")));
+    h_line("fa.rpath4", th_fa_resolve_path(false, th_s("/home/u"), th_s("/w"), th_s("~\\docs")));
+    h_line("fa.rpath5", th_fa_resolve_path(true, th_s("C:/Users/u"), th_s("/w"), th_s("/mnt/c/proj")));
+    h_line("fa.rpath6", th_fa_resolve_path(false, th_s("/home/u"), th_s("/w/sub"), th_s("../x")));
+    h_line("fa.rpath7", th_fa_resolve_path(false, th_s("/home/u/"), th_s("/w"), th_s("~/a/../b")));
+    h_line("fa.extreq.empty", th_fa_external_request(fa_r_empty, fa_s_empty, fa_h_empty));
+    h_line("fa.extreq.one", th_fa_external_request(fa_r_one, fa_s_one, fa_h_one));
+    h_line("fa.extreq.dup", th_fa_external_request(fa_r_dup, fa_s_dup, fa_h_dup));
+    h_line("fa.extreq.nosave", th_fa_external_request(fa_r_nosave, fa_s_nosave, fa_h_nosave));
+    h_line("fa.key", th_fa_key(th_s("env1"), th_s("/a/b")));
+    h_line("fa.key_empty", th_fa_key(th_s(""), th_s("/a")));
+    h_line("fa.always_machine", th_fa_always(true, th_s("gpu")));
+    h_line("fa.always_local", th_fa_always(false, th_s("")));
+    h_line("fa.parent", th_fa_parent(th_s("/a/b/c"), th_s("env9")));
+    h_line("fa.root.git", h_fa_root(fa_ex_git, th_s("/w/sub/deep")));
+    h_line("fa.root.hg", h_fa_root(fa_ex_hg, th_s("/w/sub")));
+    h_line("fa.root.nearest", h_fa_root(fa_ex_nearest, th_s("/w/sub/deep")));
+    h_line("fa.root.none", h_fa_root(fa_ex_none, th_s("/w/sub")));
+    h_line("fa.root.root", h_fa_root(fa_ex_root, th_s("/w")));
+    h_line("fa.root.self", h_fa_root(fa_ex_self, th_s("/w/sub")));
+    h_line("fa.bound.dir_kind", h_fa_bound(true, th_s("/ext/dir"), 1));
+    h_line("fa.bound.file_kind", h_fa_bound(true, th_s("/ext/file"), 0));
+    h_line("fa.bound.probe_dir", h_fa_bound(true, th_s("/ext/dir"), -1));
+    h_line("fa.bound.probe_file", h_fa_bound(true, th_s("/ext/file"), -1));
+    h_line("fa.bound.probe_missing", h_fa_bound(true, th_s("/ext/missing"), -1));
+    h_line("fa.bound.cold_unknown", h_fa_bound(false, th_s("/ext/missing"), -1));
+    h_line("fa.bound.cold_kind", h_fa_bound(false, th_s("/ext/dir"), 1));
+    h_line("fa.bound.cold_file", h_fa_bound(false, th_s("/ext/file"), 0));
+}
+fn h_fileaccess_2() {
+    let fa_r_empty: Vec<Str> = Vec::new();
+    let fa_s_empty: Vec<Str> = Vec::new();
+    let fa_h_empty: Vec<i64> = Vec::new();
+    let fa_r_one: Vec<Str> = Vec::new();
+    th_push_str(&fa_r_one, th_s("/x/*"));
+    let fa_s_one: Vec<Str> = Vec::new();
+    th_push_str(&fa_s_one, th_s("/x/*"));
+    let fa_h_one: Vec<i64> = Vec::new();
+    th_push_i64(&fa_h_one, 1);
+    let fa_r_dup: Vec<Str> = Vec::new();
+    th_push_str(&fa_r_dup, th_s("/x/*"));
+    th_push_str(&fa_r_dup, th_s("/x/*"));
+    th_push_str(&fa_r_dup, th_s("/z/*"));
+    let fa_s_dup: Vec<Str> = Vec::new();
+    th_push_str(&fa_s_dup, th_s("/x/*"));
+    th_push_str(&fa_s_dup, th_s("/y/*"));
+    th_push_str(&fa_s_dup, th_s("/z/*"));
+    let fa_h_dup: Vec<i64> = Vec::new();
+    th_push_i64(&fa_h_dup, 1);
+    th_push_i64(&fa_h_dup, 1);
+    th_push_i64(&fa_h_dup, 1);
+    let fa_r_nosave: Vec<Str> = Vec::new();
+    th_push_str(&fa_r_nosave, th_s("/x"));
+    th_push_str(&fa_r_nosave, th_s("/z/*"));
+    let fa_s_nosave: Vec<Str> = Vec::new();
+    th_push_str(&fa_s_nosave, th_s(""));
+    th_push_str(&fa_s_nosave, th_s("/z/*"));
+    let fa_h_nosave: Vec<i64> = Vec::new();
+    th_push_i64(&fa_h_nosave, 0);
+    th_push_i64(&fa_h_nosave, 1);
+    let fa_ex_git: Vec<Str> = Vec::new();
+    th_push_str(&fa_ex_git, th_s("/w/.git"));
+    let fa_ex_hg: Vec<Str> = Vec::new();
+    th_push_str(&fa_ex_hg, th_s("/w/.hg"));
+    let fa_ex_nearest: Vec<Str> = Vec::new();
+    th_push_str(&fa_ex_nearest, th_s("/w/.git"));
+    th_push_str(&fa_ex_nearest, th_s("/w/sub/.git"));
+    let fa_ex_none: Vec<Str> = Vec::new();
+    let fa_ex_root: Vec<Str> = Vec::new();
+    th_push_str(&fa_ex_root, th_s("/.git"));
+    let fa_ex_self: Vec<Str> = Vec::new();
+    th_push_str(&fa_ex_self, th_s("/w/sub/.git"));
+    let fa_tp: Vec<Str> = Vec::new();
+    th_push_str(&fa_tp, th_s("/ext/dir"));
+    th_push_str(&fa_tp, th_s("/ext/file"));
+    th_push_str(&fa_tp, th_s("/w/link"));
+    let fa_tk: Vec<i64> = Vec::new();
+    th_push_i64(&fa_tk, 1);
+    th_push_i64(&fa_tk, 0);
+    th_push_i64(&fa_tk, 1);
+    let fa_ex: Vec<Str> = Vec::new();
+    th_push_str(&fa_ex, th_s("/ext/.git"));
+    th_push_str(&fa_ex, th_s("/w/.git"));
+    h_line("fa.bound.root_file", h_fa_bound(true, th_s("/file"), 0));
+    h_line("fa.resolve.internal", h_fa_resolve(th_s("/w"), th_s("/w"), th_s("/home/u"), true, -1, false, th_s(""), th_s("src/main.ml"), th_s("/w/src/main.ml"), th_s("/w"), th_s("/w")));
+    h_line("fa.resolve.internal_dot", h_fa_resolve(th_s("/w"), th_s("/w"), th_s("/home/u"), true, -1, false, th_s(""), th_s("."), th_s("/w"), th_s("/w"), th_s("/w")));
+    h_line("fa.resolve.worktree", h_fa_resolve(th_s("/w/sub"), th_s("/w"), th_s("/home/u"), true, -1, false, th_s(""), th_s("../other/x"), th_s("/w/other/x"), th_s("/w/sub"), th_s("/w")));
+    h_line("fa.resolve.external_file", h_fa_resolve(th_s("/w"), th_s("/w"), th_s("/home/u"), true, 0, false, th_s(""), th_s("/ext/file"), th_s("/ext/file"), th_s("/w"), th_s("/w")));
+    h_line("fa.resolve.external_dir", h_fa_resolve(th_s("/w"), th_s("/w"), th_s("/home/u"), true, 1, false, th_s(""), th_s("/ext/dir"), th_s("/ext/dir"), th_s("/w"), th_s("/w")));
+    h_line("fa.resolve.external_probe", h_fa_resolve(th_s("/w"), th_s("/w"), th_s("/home/u"), true, -1, false, th_s(""), th_s("/ext/dir/inner"), th_s("/ext/dir/inner"), th_s("/w"), th_s("/w")));
+    h_line("fa.resolve.cold_external", h_fa_resolve(th_s("/w"), th_s("/w"), th_s("/home/u"), false, -1, false, th_s(""), th_s("/ext/missing"), th_s("/ext/missing"), th_s("/w"), th_s("/w")));
+    h_line("fa.resolve.home_tilde", h_fa_resolve(th_s("/w"), th_s("/w"), th_s("/home/u"), true, -1, false, th_s(""), th_s("~/docs/x"), th_s("/home/u/docs/x"), th_s("/w"), th_s("/w")));
+    h_line("fa.resolve.working_dir", h_fa_resolve(th_s("/w"), th_s("/w"), th_s("/home/u"), true, -1, true, th_s("/w/sub"), th_s("x"), th_s("/w/sub/x"), th_s("/w/sub"), th_s("/w")));
+    h_line("fa.resolve.root_project", h_fa_resolve(th_s("/w"), th_s("/"), th_s("/home/u"), true, -1, false, th_s(""), th_s("/elsewhere/x"), th_s("/elsewhere/x"), th_s("/w"), th_s("/")));
+    h_line("fa.resolve.escape_dotdot", h_fa_resolve(th_s("/w"), th_s("/w"), th_s("/home/u"), true, -1, false, th_s(""), th_s("../../etc/passwd"), th_s("/etc/passwd"), th_s("/w"), th_s("/w")));
 }
