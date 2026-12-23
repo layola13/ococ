@@ -394,6 +394,27 @@ let released_ms date =
 let zero_cost =
   { tier_size = None; input = 0.; output = 0.; cache_read = 0.; cache_write = 0. }
 
+(* mini/catalog.shared.ts defaultCost: the untiered entry prices
+   the model in the mini catalog (the Free footer reads it), not
+   whichever entry a config cost array lists first; with no
+   untiered entry the first entry stands, and an all-zero cost
+   list reads 0. No cost entries at all is no cost. *)
+let default_cost_input costs =
+  let picked =
+    match
+      List.find_opt (fun (cost : cost) -> cost.tier_size = None) costs
+    with
+    | Some _ as picked -> picked
+    | None -> ( match costs with cost :: _ -> Some cost | [] -> None)
+  in
+  match picked with
+  | None -> None
+  | Some picked ->
+      Some
+        (if List.for_all (fun (cost : cost) -> cost.input = 0.) costs
+         then 0.
+         else picked.input)
+
 let cache_write_price cache =
   let first = function
     | Some (Json.Number _ as value) -> Json.as_float value

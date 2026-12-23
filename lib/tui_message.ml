@@ -12325,8 +12325,13 @@ let height_cache =
     ~size_of:(fun _ -> 120)
 
 let message_static = function
-  | Message.Assistant { content; time_completed; _ } ->
-      List.for_all
+  | Message.Assistant { content; time_completed; retry; _ } ->
+      (* AssistantRetry's countdown is a function of wall time
+         (ceil((at - now) / 1000) on a 1s interval), so a
+         retrying assistant bypasses the cache even when its
+         content has settled; caching froze "Retrying in Ns". *)
+      retry = None
+      && List.for_all
         (function
           | Message.Tool { state; _ } -> (
               match state with
@@ -12559,13 +12564,20 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
                        | None -> false
                      in
                      Some
-                       (Printf.sprintf "%s:%.4f:%b:%s"
+                       (Printf.sprintf "%s:%.4f:%b:%s%s"
                           (Option.value child_id ~default:"-") cost
                           running
                           (Option.value
                              (subagent_model_label
                                 (json_string input "model") model_names)
-                             ~default:""))
+                             ~default:"")
+                          (* a completed subagent tool whose child
+                             still runs renders a spinner: the frame
+                             is an external input of the chunk, or
+                             the cached lines freeze the glyph *)
+                          (if running && ctx.rc_animations then
+                             ":" ^ string_of_int ctx.rc_frame
+                           else ""))
                  | _ -> None)
             |> String.concat ","
             |> fun joined ->

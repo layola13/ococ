@@ -1879,12 +1879,21 @@ let model_dialog ?theme ?color_enabled ?current ?current_identity
                let free = compare (not a.free) (not b.free) in
                if free <> 0 then free else compare ia ib)
       |> List.map snd
+      (* dialogs/model.rs Catalog rows keep a duplicated
+         provider/model as separate rows, and a search ranks
+         equal tiers by row index, so the rank rides each row:
+         keying it by identity would give both copies the last
+         copy's rank and let a model between them jump ahead of
+         the first. The pinned lookup below keeps the first
+         copy, like ModelIndex::get (or_insert). *)
+      |> List.mapi (fun index model -> (index, model))
     in
     let order_rank =
       let table = Hashtbl.create 1024 in
-      List.iteri
-        (fun index model ->
-          Hashtbl.replace table (identity_of model) index)
+      List.iter
+        (fun (index, model) ->
+          if not (Hashtbl.mem table (identity_of model)) then
+            Hashtbl.add table (identity_of model) index)
         catalog;
       fun model -> Hashtbl.find_opt table (identity_of model)
     in
@@ -1898,7 +1907,7 @@ let model_dialog ?theme ?color_enabled ?current ?current_identity
       let newest = Hashtbl.create 256 in
       let rec go hidden acc = function
         | [] -> List.rev acc
-        | model :: rest ->
+        | (rank, model) :: rest ->
             let category = category_of model in
             let kept =
               model.favorite || model.recent_rank <> None
@@ -1926,7 +1935,7 @@ let model_dialog ?theme ?color_enabled ?current ?current_identity
             let hidden_now = not (kept || first) in
             let hidden = if hidden_now then hidden + 1 else hidden in
             let item =
-              item_of ~category ?order_rank:(order_rank model)
+              item_of ~category ~order_rank:rank
                 ?model_hidden:
                   (if hidden_now then Some category else None)
                 model
@@ -1934,7 +1943,7 @@ let model_dialog ?theme ?color_enabled ?current ?current_identity
             let group_ends =
               match rest with
               | [] -> true
-              | next :: _ -> category_of next <> category
+              | (_, next) :: _ -> category_of next <> category
             in
             if hidden > 0 && group_ends then
               let title = Printf.sprintf "+%d more" hidden in
@@ -1951,7 +1960,7 @@ let model_dialog ?theme ?color_enabled ?current ?current_identity
        provider literally named "Free" joins the Free group at
        the end instead of holding its provider-order place *)
     let paid, free =
-      List.partition (fun model -> category_of model <> "Free") catalog
+      List.partition (fun (_, model) -> category_of model <> "Free") catalog
     in
     let options =
       if not connected then
@@ -1961,11 +1970,10 @@ let model_dialog ?theme ?color_enabled ?current ?current_identity
            catalog order stands, with favorites at open first
            (stable). No Favorites/Recent sections. *)
         catalog
-        |> List.stable_sort (fun a b ->
+        |> List.stable_sort (fun (_, a) (_, b) ->
                compare (not (favorite_at_open a)) (not (favorite_at_open b)))
-        |> List.map (fun model ->
-               item_of ~category:"" ?order_rank:(order_rank model)
-                 model)
+        |> List.map (fun (rank, model) ->
+               item_of ~category:"" ~order_rank:rank model)
       else
         List.map
           (fun model ->
