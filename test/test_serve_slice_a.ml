@@ -2840,4 +2840,107 @@ let () =
      | "failed", Some error -> error.Message.type_ = "timeout"
      | _ -> false);
 
+  (* ===== D25 general-cap boundary (xiaomao 88781) =====
+     Face: behaviour AT the general cap (max_retries=10)
+     when the next failure is unreachable or timeout.
+     retry_policy_decision checks cert, then the retryable
+     unreachable arm, then general>=10. D14 pins unreachable
+     not spending general, D15 counter independence early,
+     D24 timeouts vs general below the cap; the cap
+     boundary itself is unpinned, no product change:
+     (D25-after-cap) provider x10 (general=10, 10 sleeps
+     jittered [2000;4000;8000;10000 x7]), ENOTFOUND, then
+     success: the unreachable arm is checked before the
+     cap, so it still proposes (11th sleep jittered 2000
+     at unreachable count zero), 12 calls, Succeeded.
+     (D25-still-caps) ENOTFOUND x2, provider x11: the
+     unreachable failures do not spend general, so the
+     11th provider failure exhausts it: 13 calls, sleeps
+     jittered [2000;4000] then [2000;4000;8000;10000 x7],
+     Failed provider, idle failed.
+     (D25-timeout-at-cap) provider x10, timeout: the cap
+     None takes precedence over the timeout arm, no extra
+     sleep: 11 calls, 10 sleeps, Failed timeout. *)
+  let general_gaps_ok sleeps =
+    match sleeps with
+    | s1 :: s2 :: s3 :: rest ->
+        in_jitter 2000 s1 && in_jitter 4000 s2
+        && in_jitter 8000 s3 && List.length rest = 7
+        && List.for_all (in_jitter 10_000) rest
+    | _ -> false
+  in
+  let providers10 =
+    List.init 10 (fun _ -> provider_error_d15)
+  in
+  let session, runner, requests, sleeps =
+    d15_leg (providers10 @ [ unreachable_d15 ])
+  in
+  check "D25-after-cap outcome"
+    (prompt runner session "d25-after-cap"
+     = Session_runner.Succeeded);
+  check "D25-after-cap twelve calls"
+    (List.length !requests = 12);
+  check "D25-after-cap attempts"
+    (List.map
+       (fun r -> r.Session_runner.attempt)
+       (List.rev !requests)
+    = [ 1; 2; 3; 4; 5; 6; 7; 8; 9; 10; 11; 12 ]);
+  check "D25-after-cap unreachable past cap"
+    (match List.rev !sleeps with
+     | s1 :: s2 :: s3 :: rest -> (
+         match List.rev rest with
+         | last :: mid_rev ->
+             in_jitter 2000 s1 && in_jitter 4000 s2
+             && in_jitter 8000 s3
+             && List.length mid_rev = 7
+             && List.for_all (in_jitter 10_000) mid_rev
+             && in_jitter 2000 last
+         | [] -> false)
+     | _ -> false);
+  check "D25-after-cap idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+  let session, runner, requests, sleeps =
+    d15_leg
+      ([ unreachable_d15; unreachable_d15 ]
+       @ List.init 11 (fun _ -> provider_error_d15))
+  in
+  (match prompt runner session "d25-still-caps" with
+   | Session_runner.Failed error ->
+       check "D25-still-caps type"
+         (error.Message.type_ = "provider")
+   | _ -> failwith "test_serve_slice_a: d25-still-caps outcome");
+  check "D25-still-caps thirteen calls"
+    (List.length !requests = 13);
+  check "D25-still-caps general exhausts"
+    (match List.rev !sleeps with
+     | u1 :: u2 :: general ->
+         in_jitter 2000 u1 && in_jitter 4000 u2
+         && general_gaps_ok general
+     | _ -> false);
+  check "D25-still-caps no assistant"
+    (assistants session = []);
+  check "D25-still-caps idle failed"
+    (match idle_outcome session with
+     | "failed", Some error -> error.Message.type_ = "provider"
+     | _ -> false);
+  let session, runner, requests, sleeps =
+    d15_leg (providers10 @ [ timeout_d24 ])
+  in
+  (match prompt runner session "d25-timeout-at-cap" with
+   | Session_runner.Failed error ->
+       check "D25-timeout-at-cap type"
+         (error.Message.type_ = "timeout")
+   | _ ->
+       failwith "test_serve_slice_a: d25-timeout-at-cap outcome");
+  check "D25-timeout-at-cap eleven calls"
+    (List.length !requests = 11);
+  check "D25-timeout-at-cap no extra sleep"
+    (general_gaps_ok (List.rev !sleeps));
+  check "D25-timeout-at-cap no assistant"
+    (assistants session = []);
+  check "D25-timeout-at-cap idle failed"
+    (match idle_outcome session with
+     | "failed", Some error -> error.Message.type_ = "timeout"
+     | _ -> false);
+
   print_endline "test_serve_slice_a ok"
