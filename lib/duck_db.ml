@@ -19,6 +19,22 @@
    out-of-bound operations still fail honestly with [Error] instead
    of truncating or fabricating rows.
 
+   Phase 25: cold-start.  The DUCKDB3 file format stores the
+   snapshot as per-table row segments behind a directory frame;
+   [load] reads only magic + header + directory + journal tail,
+   tables materialize segment-by-segment on first touch, and
+   declared key indexes persist as index segments whose entries
+   carry the row's file offset, so a key lookup fetches exactly
+   the matching rows.  Row bound widens 65536 -> 262144 (the
+   defgraph large档 edges table is 130000 rows in one table).
+   DUCKDB1/2 files still load (full parse, as before); their
+   first [save] rewrites as DUCKDB3 after keeping the original
+   bytes at [<path>.bak-fmt<old>] as the rollback copy.
+   Corruption inside a segment/index payload now surfaces on
+   first touch of that segment (checksum-verified then), not
+   at open; directory, header and journal frames are still
+   fully validated at open.  See docs/DUCK-DB.md phase 25.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -29,6 +45,25 @@
 
 type cell = Null | Int of int64 | Text of string
 
+(* Phase 25 lazy snapshot source: a table loaded from a
+   DUCKDB3 file keeps its rows on disk as segments until first
+   touch.  Invariant: [snap = Some _] implies [rows = []] and
+   [row_count] is the directory count; materializing fills
+   [rows] (newest first) and clears [snap].  Any mutation
+   materializes first, so the raw layer below always sees a
+   plain in-memory table. *)
+type snap_segment = {
+  seg_offset : int; (* absolute offset of the frame *)
+  seg_len : int; (* frame payload length *)
+  seg_rows : int;
+}
+
+type snap_table = {
+  st_path : string;
+  st_segments : snap_segment array;
+  st_cache : cell list list option array;
+}
+
 type table = {
   name : string;
   (* mutable for phase-21 schema migration column reconcile *)
@@ -36,6 +71,27 @@ type table = {
   (* newest first; use [select_all] for insertion order *)
   mutable rows : cell list list;
   mutable row_count : int;
+  mutable snap : snap_table option;
+}
+
+(* Phase 25 declared key index on (table, column).  [ki_snap]
+   is the persisted index segment (frame offset, payload
+   length) in the base file, valid only while the table is
+   unmutated since that snapshot; [ki_cache] is the in-memory
+   map key -> entries in insertion order.  Entries either
+   point at the row bytes in the snapshot file (fetched and
+   checksum-verified on lookup, no segment materialization)
+   or hold a live row inserted since.  Delete/update drop
+   both; insert maintains a present cache incrementally. *)
+type index_entry =
+  | Snap_row of int * int * string (* row offset, row len, md5 prefix *)
+  | Live_row of cell list
+
+type key_index = {
+  ki_table : string;
+  ki_column : string;
+  mutable ki_snap : (int * int) option;
+  mutable ki_cache : (cell, index_entry) Hashtbl.t option;
 }
 
 type journal_op =
@@ -43,6 +99,7 @@ type journal_op =
   | JInsert of string * cell list
   | JDelete of string * cell list
   | JReplace of string * cell list * cell list
+  | JCreateIndex of string * string
 
 (* Phase 21: schema version of the known-table shapes this db
    conforms to.  Files written before phase 21 carry no version
@@ -101,13 +158,24 @@ type db = {
   (* phase 24: FK enforcement suspension depth; > 0 only inside
      [with_fk_suspended] (bulk import paths), never persisted *)
   mutable fk_suspend_depth : int;
+  (* phase 25: declared key indexes and the on-disk format of
+     the base file (0 = fresh, 1/2 = legacy, 3 = segmented);
+     [save] only appends to a format-3 base *)
+  mutable indexes : key_index list;
+  mutable base_format : int;
+  (* phase 25: cached read fd for the base file (segment /
+     index / row fetches).  One per db value; a reload
+     replaces the db and the old fd is left to process exit
+     (reloads are rare, one fd each).  The db value itself
+     is not thread-safe, as before; callers serialize. *)
+  mutable snap_fd : (string * Unix.file_descr) option;
 }
 
 type error = string
 
 let max_tables = 40
 let max_columns = 40
-let max_rows = 65536
+let max_rows = 262144
 let max_cell_bytes = 1048576
 let max_name_bytes = 63
 
@@ -118,7 +186,8 @@ let open_db () =
     snapshot_len = 0; base_torn = false; sm_index = None;
     change_seq = 0; changes = []; change_count = 0;
     changes_bytes = 0; changes_dropped_up_to = 0;
-    fk_suspend_depth = 0 }
+    fk_suspend_depth = 0; indexes = []; base_format = 0;
+    snap_fd = None }
 
 let cells_bytes cells =
   List.fold_left
@@ -203,7 +272,8 @@ let journal db op bytes =
    | JInsert (table, row) -> record_change db table None (Some row)
    | JDelete (table, row) -> record_change db table (Some row) None
    | JReplace (table, old_row, new_row) ->
-       record_change db table (Some old_row) (Some new_row));
+       record_change db table (Some old_row) (Some new_row)
+   | JCreateIndex _ -> ());
   if not db.journal_overflow then begin
     db.journal <- op :: db.journal;
     db.journal_bytes <- db.journal_bytes + bytes;
@@ -213,7 +283,56 @@ let journal db op bytes =
     end
   end
 
+let column_index columns name =
+  let rec go i = function
+    | [] -> None
+    | c :: rest -> if c = name then Some i else go (i + 1) rest
+  in
+  go 0 columns
+
 let find_table db name = List.find_opt (fun t -> t.name = name) db.tables
+
+(* Materialization lives in the persistence section (it reads
+   segment frames); the raw layer calls it through this hook,
+   installed at the bottom of the file.  The default is the
+   identity, correct for tables that were never lazy. *)
+let materialize_hook : (table -> (unit, string) result) ref =
+  ref (fun _ -> Ok ())
+
+let materialize t = !materialize_hook t
+
+(* Drop persisted/in-memory index state for [table] after a
+   delete/update: snapshot entries would point at stale rows.
+   The declaration itself stays; the index rebuilds from live
+   rows on next lookup and re-persists at the next snapshot. *)
+let invalidate_indexes db table =
+  List.iter
+    (fun ki ->
+      if ki.ki_table = table then begin
+        ki.ki_snap <- None;
+        ki.ki_cache <- None
+      end)
+    db.indexes
+
+(* Insert-side index maintenance: a present cache gains the
+   new row as a live entry (insertion order preserved); an
+   absent cache stays absent and rebuilds on demand.  The
+   persisted segment is untouched -- journal replay on the
+   next load invalidates it for tables the journal touched. *)
+let index_note_insert db table columns cells =
+  List.iter
+    (fun ki ->
+      if ki.ki_table = table then
+        match (ki.ki_cache, column_index columns ki.ki_column) with
+        | Some cache, Some i -> (
+            match List.nth_opt cells i with
+            | Some key -> Hashtbl.add cache key (Live_row cells)
+            | None -> ())
+        | _ ->
+            (* no cache to maintain: the persisted segment no
+               longer describes the table *)
+            ki.ki_snap <- None)
+    db.indexes
 
 (* ---- foreign keys at the raw row layer (phase 24) ----
 
@@ -330,24 +449,20 @@ let fk_error table column parent =
     (Printf.sprintf "FOREIGN KEY constraint failed: %s.%s -> %s" table
        column parent)
 
-let column_index columns name =
-  let rec go i = function
-    | [] -> None
-    | c :: rest -> if c = name then Some i else go (i + 1) rest
-  in
-  go 0 columns
-
 let fk_parent_exists db fk value =
   match find_table db fk.fk_parent with
-  | None -> false
+  | None -> Ok false
   | Some parent -> (
       match column_index parent.columns fk.fk_parent_column with
-      | None -> true
+      | None -> Ok true
       | Some i ->
-          (* rows are newest-first, so the just-written parent
-             the common write path references is found early *)
-          List.exists (fun row -> List.nth_opt row i = Some value)
-            parent.rows)
+          Result.map
+            (fun () ->
+              (* rows are newest-first, so the just-written parent
+                 the common write path references is found early *)
+              List.exists (fun row -> List.nth_opt row i = Some value)
+                parent.rows)
+            (materialize parent))
 
 (* Parent-row check for one child row being inserted ([old]
    absent) or updated ([old] present: only changed FK cells
@@ -374,8 +489,11 @@ let fk_check_row db table columns ?old row =
                     match value with
                     | None | Some Null -> Ok ()
                     | Some v ->
-                        if fk_parent_exists db fk v then Ok ()
-                        else fk_error table fk.fk_column fk.fk_parent))
+                        Result.bind (fk_parent_exists db fk v)
+                          (fun exists ->
+                            if exists then Ok ()
+                            else
+                              fk_error table fk.fk_column fk.fk_parent)))
       (Ok ()) fk_registry
 
 (* ON UPDATE NO ACTION: a parent key change is rejected while
@@ -405,21 +523,25 @@ let fk_check_parent_key db table columns old row =
                             with
                             | None -> Ok ()
                             | Some ci ->
-                                if
-                                  List.exists
-                                    (fun r ->
-                                      List.nth_opt r ci = Some v)
-                                    child.rows
-                                then
-                                  fk_error fk.fk_child fk.fk_column
-                                    fk.fk_parent
-                                else Ok ())))))
+                                Result.bind (materialize child)
+                                  (fun () ->
+                                    if
+                                      List.exists
+                                        (fun r ->
+                                          List.nth_opt r ci = Some v)
+                                        child.rows
+                                    then
+                                      fk_error fk.fk_child fk.fk_column
+                                        fk.fk_parent
+                                    else Ok ()))))))
       (Ok ()) fk_registry
 
 (* Commit precomputed (old, new) row pairs for [t], journaling
    each changed row as a replace so replay preserves row
    position. *)
 let raw_map_rows db t pairs =
+  if List.exists (fun (old, row') -> old <> row') pairs then
+    invalidate_indexes db t.name;
   t.rows <- List.map snd pairs;
   List.iter
     (fun (old, row') ->
@@ -436,6 +558,9 @@ let raw_map_rows db t pairs =
    every changed row before anything is written, so a rejected
    update leaves the table untouched. *)
 let map_rows_journal db t f =
+  match materialize t with
+  | Error _ as e -> e
+  | Ok () ->
   let pairs = List.map (fun row -> (row, f row)) t.rows in
   let rec validate = function
     | [] -> Ok ()
@@ -457,66 +582,76 @@ let map_rows_journal db t f =
    recursively.  Idempotent: rows a dispatch compensation
    already removed or nulled are simply not found again. *)
 let rec fk_cascade db parent_name parent_columns removed =
-  if removed <> [] && not (fk_suspended db) then
-    List.iter
-      (fun fk ->
-        if fk.fk_parent = parent_name then
-          match
-            ( column_index parent_columns fk.fk_parent_column,
-              find_table db fk.fk_child )
-          with
-          | Some pi, Some child -> (
-              match column_index child.columns fk.fk_column with
-              | None -> ()
-              | Some ci ->
-                  let keys =
-                    List.filter_map
+  if removed = [] || fk_suspended db then Ok ()
+  else
+    List.fold_left
+      (fun acc fk ->
+        Result.bind acc (fun () -> fk_cascade_one db parent_name parent_columns removed fk))
+      (Ok ()) fk_registry
+
+and fk_cascade_one db parent_name parent_columns removed fk =
+  if fk.fk_parent = parent_name then
+    match
+      ( column_index parent_columns fk.fk_parent_column,
+        find_table db fk.fk_child )
+    with
+    | Some pi, Some child -> (
+        match column_index child.columns fk.fk_column with
+        | None -> Ok ()
+        | Some ci ->
+            Result.bind (materialize child) (fun () ->
+            let keys =
+              List.filter_map
+                (fun row ->
+                  match List.nth_opt row pi with
+                  | None | Some Null -> None
+                  | Some v -> Some v)
+                removed
+            in
+            if keys = [] then Ok ()
+            else
+              match fk.fk_on_delete with
+              | Fk_cascade ->
+                  let gone, kept =
+                    List.partition
                       (fun row ->
-                        match List.nth_opt row pi with
-                        | None | Some Null -> None
-                        | Some v -> Some v)
-                      removed
+                        match List.nth_opt row ci with
+                        | Some v -> List.mem v keys
+                        | None -> false)
+                      child.rows
                   in
-                  if keys <> [] then
-                    match fk.fk_on_delete with
-                    | Fk_cascade ->
-                        let gone, kept =
-                          List.partition
-                            (fun row ->
-                              match List.nth_opt row ci with
-                              | Some v -> List.mem v keys
-                              | None -> false)
-                            child.rows
-                        in
-                        if gone <> [] then begin
-                          child.rows <- kept;
-                          child.row_count <- List.length kept;
-                          if child.name = "session_message" then
-                            db.sm_index <- None;
-                          List.iter
-                            (fun row ->
-                              journal db (JDelete (child.name, row))
-                                (cells_bytes row + 32))
-                            gone;
-                          fk_cascade db child.name child.columns gone
-                        end
-                    | Fk_set_null ->
-                        let pairs =
-                          List.map
-                            (fun row ->
-                              ( row,
-                                match List.nth_opt row ci with
-                                | Some v when List.mem v keys ->
-                                    List.mapi
-                                      (fun i c ->
-                                        if i = ci then Null else c)
-                                      row
-                                | _ -> row ))
-                            child.rows
-                        in
-                        raw_map_rows db child pairs)
-          | _ -> ())
-      fk_registry
+                  if gone = [] then Ok ()
+                  else begin
+                    child.rows <- kept;
+                    child.row_count <- List.length kept;
+                    if child.name = "session_message" then
+                      db.sm_index <- None;
+                    invalidate_indexes db child.name;
+                    List.iter
+                      (fun row ->
+                        journal db (JDelete (child.name, row))
+                          (cells_bytes row + 32))
+                      gone;
+                    fk_cascade db child.name child.columns gone
+                  end
+              | Fk_set_null ->
+                  let pairs =
+                    List.map
+                      (fun row ->
+                        ( row,
+                          match List.nth_opt row ci with
+                          | Some v when List.mem v keys ->
+                              List.mapi
+                                (fun i c ->
+                                  if i = ci then Null else c)
+                                row
+                          | _ -> row ))
+                      child.rows
+                  in
+                  raw_map_rows db child pairs;
+                  Ok ()))
+    | _ -> Ok ()
+  else Ok ()
 
 let create_table db name columns =
   if String.length name > max_name_bytes then
@@ -527,7 +662,7 @@ let create_table db name columns =
   else if List.length db.tables >= max_tables then
     Error ("over " ^ string_of_int max_tables ^ " tables")
   else begin
-    db.tables <- db.tables @ [ { name; columns; rows = []; row_count = 0 } ];
+    db.tables <- db.tables @ [ { name; columns; rows = []; row_count = 0; snap = None } ];
     journal db (JCreate (name, columns)) 64;
     Ok ()
   end
@@ -552,20 +687,30 @@ let insert db name cells =
         Error ("over " ^ string_of_int max_rows ^ " rows")
       else
         match
-          Result.bind (check_cells cells) (fun () ->
-              fk_check_row db name t.columns cells)
+          Result.bind (materialize t) (fun () ->
+              Result.bind (check_cells cells) (fun () ->
+                  fk_check_row db name t.columns cells))
         with
         | Error _ as e -> e
         | Ok () ->
             t.rows <- cells :: t.rows;
             t.row_count <- t.row_count + 1;
+            index_note_insert db name t.columns cells;
             journal db (JInsert (name, cells)) (cells_bytes cells + 32);
             Ok ()
 
 let select_all db name =
   match find_table db name with
   | None -> Error ("no such table: " ^ name)
-  | Some t -> Ok (List.rev t.rows)
+  | Some t -> Result.map (fun () -> List.rev t.rows) (materialize t)
+
+(* Phase 25 introspection: is [name]'s row data in memory
+   (false = still lazy segments on disk)?  Unknown table
+   counts as materialized (nothing to load). *)
+let table_materialized db name =
+  match find_table db name with
+  | None -> true
+  | Some t -> t.snap = None
 
 (* Delete matching rows; FK ON DELETE actions run on the
    removed rows (see [fk_cascade]).  The count is rows removed
@@ -573,18 +718,23 @@ let select_all db name =
 let delete_where db name pred =
   match find_table db name with
   | None -> Error ("no such table: " ^ name)
-  | Some t ->
-      let removed, kept = List.partition pred t.rows in
-      t.rows <- kept;
-      t.row_count <- List.length kept;
-      if name = "session_message" && removed <> [] then
-        db.sm_index <- None;
-      List.iter
-        (fun row ->
-          journal db (JDelete (name, row)) (cells_bytes row + 32))
-        removed;
-      fk_cascade db name t.columns removed;
-      Ok (List.length removed)
+  | Some t -> (
+      match materialize t with
+      | Error _ as e -> e
+      | Ok () ->
+          let removed, kept = List.partition pred t.rows in
+          t.rows <- kept;
+          t.row_count <- List.length kept;
+          if name = "session_message" && removed <> [] then
+            db.sm_index <- None;
+          if removed <> [] then invalidate_indexes db name;
+          List.iter
+            (fun row ->
+              journal db (JDelete (name, row)) (cells_bytes row + 32))
+            removed;
+          Result.map
+            (fun () -> List.length removed)
+            (fk_cascade db name t.columns removed))
 
 (* ---- kv semantics on top (lib/kv.ml shape) ---- *)
 
@@ -745,7 +895,10 @@ let account_state_set db account org =
   | Ok () -> (
       match find_table db account_state_table with
       | None -> Error ("no such table: " ^ account_state_table)
-      | Some t ->
+      | Some t -> (
+          match materialize t with
+          | Error _ as e -> e
+          | Ok () ->
           let row = [ Int 1L; cell account; cell org ] in
           if
             List.exists
@@ -756,7 +909,7 @@ let account_state_set db account org =
               (function Int 1L :: _ -> row | r -> r)
             |> Result.map (fun () -> ())
           end
-          else insert db account_state_table row)
+          else insert db account_state_table row))
 
 let account_state_clear db =
   delete_where db account_state_table (fun _ -> true)
@@ -881,7 +1034,10 @@ let event_sequence_get db aggregate_id =
 let event_sequence_put db aggregate_id seq owner =
   match find_table db event_sequence_table with
   | None -> Error ("no such table: " ^ event_sequence_table)
-  | Some t ->
+  | Some t -> (
+      match materialize t with
+      | Error _ as e -> e
+      | Ok () ->
       let row =
         [ Text aggregate_id; Int (Int64.of_int seq);
           (match owner with Some s -> Text s | None -> Null) ]
@@ -895,7 +1051,7 @@ let event_sequence_put db aggregate_id seq owner =
           (function Text k :: _ when k = aggregate_id -> row | r -> r)
         |> Result.map (fun () -> ())
       end
-      else insert db event_sequence_table row
+      else insert db event_sequence_table row)
 
 (* Atomic owner claim: succeeds iff unclaimed, ownerless, or
    already ours.  Caller holds the backend lock. *)
@@ -2914,13 +3070,16 @@ let p15_put db table cells same_key =
   | Ok () -> (
       match find_table db table with
       | None -> Error ("no such table: " ^ table)
-      | Some t ->
-          if List.exists same_key t.rows then begin
-            map_rows_journal db t (fun row ->
-                if same_key row then cells else row)
-            |> Result.map (fun () -> ())
-          end
-          else insert db table cells)
+      | Some t -> (
+          match materialize t with
+          | Error _ as e -> e
+          | Ok () ->
+              if List.exists same_key t.rows then begin
+                map_rows_journal db t (fun row ->
+                    if same_key row then cells else row)
+                |> Result.map (fun () -> ())
+              end
+              else insert db table cells))
 
 let p15_insert db table cells same_key what =
   match check_cells cells with
@@ -2928,10 +3087,13 @@ let p15_insert db table cells same_key what =
   | Ok () -> (
       match find_table db table with
       | None -> Error ("no such table: " ^ table)
-      | Some t ->
-          if List.exists same_key t.rows then
-            Error ("UNIQUE constraint failed: " ^ what)
-          else insert db table cells)
+      | Some t -> (
+          match materialize t with
+          | Error _ as e -> e
+          | Ok () ->
+              if List.exists same_key t.rows then
+                Error ("UNIQUE constraint failed: " ^ what)
+              else insert db table cells))
 
 let p15_delete db table pred =
   Result.map (fun n -> n > 0) (delete_where db table pred)
@@ -4020,8 +4182,14 @@ let import_rows db name rows =
 
 let magic = "DUCKDB2\n"
 let magic_v1 = "DUCKDB1\n"
+let magic_v3 = "DUCKDB3\n"
 let max_record_bytes = 256 * 1024 * 1024
 let compact_min_bytes = 64 * 1024
+(* Phase 25 segment shape: at most 1024 rows and ~4 MiB of
+   payload per segment frame (a single row may exceed the
+   byte cap: 40 columns x 1 MiB cells). *)
+let segment_max_rows = 1024
+let segment_max_bytes = 4 * 1024 * 1024
 
 let put_u32 buf n =
   Buffer.add_char buf (Char.chr ((n lsr 24) land 0xff));
@@ -4032,6 +4200,10 @@ let put_u32 buf n =
 let put_str buf s =
   put_u32 buf (String.length s);
   Buffer.add_string buf s
+
+let put_u64 buf n =
+  put_u32 buf (n lsr 32);
+  put_u32 buf (n land 0xffffffff)
 
 let put_cell buf = function
   | Null -> Buffer.add_char buf '\000'
@@ -4058,28 +4230,240 @@ let frame payload =
   Buffer.add_string buf (Digest.string payload);
   Buffer.contents buf
 
-let snapshot_payload db =
-  let buf = Buffer.create 4096 in
-  Buffer.add_char buf 'S';
-  put_u32 buf (List.length db.tables);
-  List.iter
-    (fun t ->
-      put_str buf t.name;
-      put_u32 buf (List.length t.columns);
-      List.iter (put_str buf) t.columns;
-      put_u32 buf t.row_count;
-      List.iter (put_row buf) (List.rev t.rows))
-    db.tables;
-  Buffer.contents buf
-
 let header_payload db =
   let buf = Buffer.create 5 in
   Buffer.add_char buf 'H';
   put_u32 buf db.schema_version;
   Buffer.contents buf
 
-let serialize db =
-  magic ^ frame (header_payload db) ^ frame (snapshot_payload db)
+(* ---- DUCKDB3 segmented snapshot (phase 25) ----
+
+   Layout: magic "DUCKDB3\n", 'H' header frame (schema
+   version, as phase 21), 'G' directory frame, then per-table
+   'T' segment frames, then per-index 'X' index frames; the
+   journal frames (C/I/D/R/K) append after the snapshot
+   region exactly as in DUCKDB2.  Directory payload:
+   'G', u64be snapshot_end (offset where journal begins),
+   u32be table count; per table name, columns, u32be row
+   count, u32be segment count, per segment u64be frame
+   offset + u32be payload length + u32be row count; u32be
+   index count; per index table, column, u64be frame offset,
+   u32be payload length.  Segment payload: 'T', u32be row
+   count, per row u32be row length + row bytes (cells as
+   before), rows in insertion order.  Index payload: 'X',
+   table, column, u32be entry count; per entry key cell,
+   u64be absolute row offset, u32be row length, 4-byte MD5
+   prefix of the row bytes; entries in insertion order.
+   All offsets are fixed-width, so the directory size is
+   known before the offsets are: serialize builds segment
+   payloads, measures the directory with dummy offsets,
+   then lays out frames and rebuilds it for real. *)
+
+type seg_build = {
+  sb_payload : string;
+  sb_rows : int;
+  (* (payload-relative row offset, row bytes, key cells are
+     read back from the row list) in insertion order *)
+  sb_spans : (int * string) list;
+}
+
+let build_segments t =
+  let rows = List.rev t.rows in
+  let row_bytes row =
+    let buf = Buffer.create 256 in
+    put_row buf row;
+    Buffer.contents buf
+  in
+  let flush acc cur_rows cur_bytes cur_len =
+    if cur_rows = [] then acc
+    else begin
+      let buf = Buffer.create (cur_len + 5) in
+      Buffer.add_char buf 'T';
+      put_u32 buf (List.length cur_rows);
+      let spans = ref [] in
+      List.iter
+        (fun bytes ->
+          spans := (Buffer.length buf + 4, bytes) :: !spans;
+          put_u32 buf (String.length bytes);
+          Buffer.add_string buf bytes)
+        (List.rev cur_bytes);
+      { sb_payload = Buffer.contents buf;
+        sb_rows = List.length cur_rows;
+        sb_spans = List.rev !spans }
+      :: acc
+    end
+  in
+  let rec go acc cur_rows cur_bytes cur_len = function
+    | [] -> List.rev (flush acc cur_rows cur_bytes cur_len)
+    | row :: rest ->
+        let bytes = row_bytes row in
+        let add = 4 + String.length bytes in
+        if
+          cur_rows <> []
+          && (List.length cur_rows >= segment_max_rows
+              || cur_len + add > segment_max_bytes)
+        then
+          go (flush acc cur_rows cur_bytes cur_len) [ row ] [ bytes ]
+            (5 + add) rest
+        else
+          go acc (row :: cur_rows) (bytes :: cur_bytes) (cur_len + add)
+            rest
+  in
+  go [] [] [] 5 rows
+
+(* Serialize the whole db as a DUCKDB3 snapshot.  Forces
+   every table (compaction/migration path); raises [Corrupt]
+   -- defined below, hence the hook-free raise through
+   [failwith] is avoided by returning the error string in
+   the [Error] channel of the caller instead: this function
+   returns [(data, index_segments)] or raises [Failure] with
+   the materialize message, caught in [save_snapshot]. *)
+let serialize_v3 db =
+  List.iter
+    (fun t ->
+      match materialize t with
+      | Ok () -> ()
+      | Error msg -> failwith msg)
+    db.tables;
+  let tables =
+    List.map (fun t -> (t, build_segments t)) db.tables
+  in
+  (* declared indexes whose table/column still exist *)
+  let indexes =
+    List.filter_map
+      (fun ki ->
+        match find_table db ki.ki_table with
+        | Some t -> (
+            match column_index t.columns ki.ki_column with
+            | Some col -> Some (ki, t, col)
+            | None -> None)
+        | None -> None)
+      db.indexes
+  in
+  let directory_payload snapshot_end seg_offsets index_offsets =
+    let buf = Buffer.create 1024 in
+    Buffer.add_char buf 'G';
+    put_u64 buf snapshot_end;
+    put_u32 buf (List.length tables);
+    List.iter2
+      (fun (t, segs) offsets ->
+        put_str buf t.name;
+        put_u32 buf (List.length t.columns);
+        List.iter (put_str buf) t.columns;
+        put_u32 buf t.row_count;
+        put_u32 buf (List.length segs);
+        List.iter2
+          (fun seg offset ->
+            put_u64 buf offset;
+            put_u32 buf (String.length seg.sb_payload);
+            put_u32 buf seg.sb_rows)
+          segs offsets)
+      tables seg_offsets;
+    put_u32 buf (List.length indexes);
+    List.iter2
+      (fun (ki, _, _) (offset, len) ->
+        put_str buf ki.ki_table;
+        put_str buf ki.ki_column;
+        put_u64 buf offset;
+        put_u32 buf len)
+      indexes index_offsets;
+    Buffer.contents buf
+  in
+  let dummy_seg_offsets =
+    List.map (fun (_, segs) -> List.map (fun _ -> 0) segs) tables
+  in
+  let dummy_index_offsets = List.map (fun _ -> (0, 0)) indexes in
+  let dir_len =
+    String.length
+      (directory_payload 0 dummy_seg_offsets dummy_index_offsets)
+  in
+  let header_frame = frame (header_payload db) in
+  let pos =
+    ref (String.length magic_v3 + String.length header_frame + 4
+         + dir_len + 16)
+  in
+  let seg_offsets =
+    List.map
+      (fun (_, segs) ->
+        List.map
+          (fun seg ->
+            let offset = !pos in
+            pos := !pos + 4 + String.length seg.sb_payload + 16;
+            offset)
+          segs)
+      tables
+  in
+  (* index payloads need absolute row offsets *)
+  let index_payloads =
+    List.map
+      (fun (ki, t, col) ->
+        let table_idx =
+          let rec find i = function
+            | [] -> raise Not_found
+            | (tt, _) :: _ when tt == t -> i
+            | _ :: rest -> find (i + 1) rest
+          in
+          find 0 tables
+        in
+        let segs = snd (List.nth tables table_idx) in
+        let offsets = List.nth seg_offsets table_idx in
+        let rows = List.rev t.rows in
+        let spans =
+          List.concat
+            (List.map2
+               (fun seg offset ->
+                 List.map
+                   (fun (rel, bytes) -> (offset + 4 + rel, bytes))
+                   seg.sb_spans)
+               segs offsets)
+        in
+        let buf = Buffer.create 4096 in
+        Buffer.add_char buf 'X';
+        put_str buf ki.ki_table;
+        put_str buf ki.ki_column;
+        put_u32 buf (List.length rows);
+        List.iter2
+          (fun row (offset, bytes) ->
+            put_cell buf (List.nth row col);
+            put_u64 buf offset;
+            put_u32 buf (String.length bytes);
+            Buffer.add_string buf
+              (String.sub (Digest.string bytes) 0 4))
+          rows spans;
+        Buffer.contents buf)
+      indexes
+  in
+  let index_offsets =
+    List.map
+      (fun payload ->
+        let offset = !pos in
+        pos := !pos + 4 + String.length payload + 16;
+        (offset, String.length payload))
+      index_payloads
+  in
+  let snapshot_end = !pos in
+  let dir_payload =
+    directory_payload snapshot_end seg_offsets index_offsets
+  in
+  assert (String.length dir_payload = dir_len);
+  let buf = Buffer.create snapshot_end in
+  Buffer.add_string buf magic_v3;
+  Buffer.add_string buf header_frame;
+  Buffer.add_string buf (frame dir_payload);
+  List.iter
+    (fun (_, segs) ->
+      List.iter
+        (fun seg -> Buffer.add_string buf (frame seg.sb_payload))
+        segs)
+    tables;
+  List.iter
+    (fun payload -> Buffer.add_string buf (frame payload))
+    index_payloads;
+  let data = Buffer.contents buf in
+  assert (String.length data = snapshot_end);
+  ( data,
+    List.map2 (fun (ki, _, _) offset -> (ki, offset)) indexes
+      index_offsets )
 
 let op_payload = function
   | JCreate (name, columns) ->
@@ -4102,6 +4486,12 @@ let op_payload = function
       put_str buf name;
       put_u32 buf (List.length row);
       put_row buf row;
+      Buffer.contents buf
+  | JCreateIndex (name, column) ->
+      let buf = Buffer.create 128 in
+      Buffer.add_char buf 'K';
+      put_str buf name;
+      put_str buf column;
       Buffer.contents buf
   | JReplace (name, old_row, new_row) ->
       let buf = Buffer.create 256 in
@@ -4135,6 +4525,12 @@ let get_u32 cur =
   if v < 0 then raise (Corrupt "length overflow");
   v
 
+let get_u64 cur =
+  let hi = get_u32 cur in
+  let lo = get_u32 cur in
+  if hi > 0x1fffff then raise (Corrupt "offset overflow");
+  (hi lsl 32) lor lo
+
 let get_str cur =
   let n = get_u32 cur in
   need cur n;
@@ -4167,6 +4563,24 @@ let get_cell cur =
 
 let get_row cur n_cols = List.init n_cols (fun _ -> get_cell cur)
 
+(* Skip one cell without allocating its text (index segment
+   scan extracts only the key cell of each row). *)
+let skip_cell cur =
+  need cur 1;
+  let tag = cur.data.[cur.pos] in
+  cur.pos <- cur.pos + 1;
+  match tag with
+  | '\000' -> ()
+  | '\001' ->
+      need cur 8;
+      cur.pos <- cur.pos + 8
+  | '\002' ->
+      let n = get_u32 cur in
+      if n > max_cell_bytes then raise (Corrupt "cell over bound");
+      need cur n;
+      cur.pos <- cur.pos + n
+  | _ -> raise (Corrupt "bad cell tag")
+
 let check_table_shape name columns =
   if String.length name > max_name_bytes then
     raise (Corrupt "table name over bound");
@@ -4189,7 +4603,7 @@ let parse_tables cur ~v1 =
         let rows = List.init n_rows (fun _ -> get_row cur n_cols) in
         { name; columns;
           rows = (if v1 then rows else List.rev rows);
-          row_count = n_rows })
+          row_count = n_rows; snap = None })
   in
   let names = List.map (fun t -> t.name) tables in
   if List.length (List.sort_uniq String.compare names) <> List.length names
@@ -4210,6 +4624,7 @@ let deserialize_v1 data =
   let db = open_db () in
   db.tables <- tables;
   db.schema_version <- 0;
+  db.base_format <- 1;
   db
 
 (* Replay one log op without journaling; impossible ops are
@@ -4238,15 +4653,40 @@ let apply_op db payload =
        if List.length db.tables >= max_tables then
          raise (Corrupt "too many tables");
        db.tables <-
-         db.tables @ [ { name; columns; rows = []; row_count = 0 } ]
+         db.tables
+         @ [ { name; columns; rows = []; row_count = 0; snap = None } ]
+   | 'K' ->
+       let name = get_str cur in
+       let column = get_str cur in
+       let t = table name in
+       if column_index t.columns column = None then
+         raise (Corrupt ("log index on unknown column: " ^ name));
+       if
+         not
+           (List.exists
+              (fun ki -> ki.ki_table = name && ki.ki_column = column)
+              db.indexes)
+       then
+         db.indexes <-
+           db.indexes
+           @ [ { ki_table = name; ki_column = column;
+                 ki_snap = None; ki_cache = None } ]
    | 'I' ->
        let t = table (get_str cur) in
+       (match materialize t with
+        | Ok () -> ()
+        | Error msg -> raise (Corrupt msg));
+       invalidate_indexes db t.name;
        let row = row_of t in
        if t.row_count >= max_rows then raise (Corrupt "too many rows");
        t.rows <- row :: t.rows;
        t.row_count <- t.row_count + 1
    | 'D' ->
        let t = table (get_str cur) in
+       (match materialize t with
+        | Ok () -> ()
+        | Error msg -> raise (Corrupt msg));
+       invalidate_indexes db t.name;
        let row = row_of t in
        let rec drop = function
          | [] -> raise (Corrupt "log deletes missing row")
@@ -4256,6 +4696,10 @@ let apply_op db payload =
        t.row_count <- t.row_count - 1
    | 'R' ->
        let t = table (get_str cur) in
+       (match materialize t with
+        | Ok () -> ()
+        | Error msg -> raise (Corrupt msg));
+       invalidate_indexes db t.name;
        let old_row = row_of t in
        let new_row = row_of t in
        let rec swap = function
@@ -4329,7 +4773,427 @@ let deserialize_v2 data path =
   db.base_len <- !pos;
   db.snapshot_len <- !snapshot_len;
   db.base_torn <- !torn;
+  db.base_format <- 2;
   db
+
+
+(* ---- DUCKDB3 read side: lazy load, materialize, indexes ---- *)
+
+let read_exact_at fd offset len =
+  ignore (Unix.lseek fd offset Unix.SEEK_SET);
+  let buf = Bytes.create len in
+  let rec go got =
+    if got < len then begin
+      let n = Unix.read fd buf got (len - got) in
+      if n = 0 then raise (Corrupt "truncated");
+      go (got + n)
+    end
+  in
+  go 0;
+  Bytes.unsafe_to_string buf
+
+let u32_of_string data p =
+  (Char.code data.[p] lsl 24)
+  lor (Char.code data.[p + 1] lsl 16)
+  lor (Char.code data.[p + 2] lsl 8)
+  lor Char.code data.[p + 3]
+
+(* Read and checksum-verify the frame at [offset] whose
+   payload length the directory recorded. *)
+let read_frame_at fd offset payload_len =
+  if payload_len < 1 || payload_len > max_record_bytes then
+    raise (Corrupt "frame length out of range");
+  let raw = read_exact_at fd offset (4 + payload_len + 16) in
+  if u32_of_string raw 0 <> payload_len then
+    raise (Corrupt "frame length mismatch");
+  let payload = String.sub raw 4 payload_len in
+  if Digest.string payload <> String.sub raw (4 + payload_len) 16 then
+    raise (Corrupt "frame checksum mismatch");
+  payload
+
+(* Parse a segment payload into rows (insertion order) with
+   their payload-relative spans. *)
+let parse_segment payload n_cols expected_rows =
+  if payload = "" || payload.[0] <> 'T' then
+    raise (Corrupt "bad segment record type");
+  let cur = { data = payload; pos = 1 } in
+  let n = get_u32 cur in
+  if n <> expected_rows then raise (Corrupt "segment row count mismatch");
+  let rows = ref [] in
+  let spans = ref [] in
+  for _ = 1 to n do
+    let len = get_u32 cur in
+    let start = cur.pos in
+    need cur len;
+    let row = get_row cur n_cols in
+    if cur.pos <> start + len then
+      raise (Corrupt "segment row length mismatch");
+    rows := row :: !rows;
+    spans := (start, len) :: !spans
+  done;
+  if cur.pos <> String.length payload then
+    raise (Corrupt "trailing bytes in segment");
+  (List.rev !rows, List.rev !spans)
+
+let materialize_impl t =
+  match t.snap with
+  | None -> Ok ()
+  | Some st -> (
+      try
+        let fd = Unix.openfile st.st_path [ Unix.O_RDONLY ] 0 in
+        Fun.protect
+          ~finally:(fun () -> Unix.close fd)
+          (fun () ->
+            let all = ref [] in
+            Array.iteri
+              (fun i seg ->
+                let rows =
+                  match st.st_cache.(i) with
+                  | Some rows -> rows
+                  | None ->
+                      let payload =
+                        read_frame_at fd seg.seg_offset seg.seg_len
+                      in
+                      let rows, _ =
+                        parse_segment payload
+                          (List.length t.columns) seg.seg_rows
+                      in
+                      st.st_cache.(i) <- Some rows;
+                      rows
+                in
+                all := rows :: !all)
+              st.st_segments;
+            let rows = List.concat (List.rev !all) in
+            if List.length rows <> t.row_count then
+              raise (Corrupt "table row count mismatch");
+            t.rows <- List.rev rows;
+            t.snap <- None;
+            Ok ())
+      with
+      | Corrupt msg -> Error ("corrupt db file: " ^ msg)
+      | Unix.Unix_error (e, _, _) ->
+          Error ("load: " ^ Unix.error_message e))
+
+let () = materialize_hook := materialize_impl
+
+(* Load a DUCKDB3 file lazily: header + directory + journal
+   tail only.  Segment and index payloads are validated on
+   first touch (see materialize_impl / index cache build). *)
+let deserialize_v3 fd path file_size =
+  let db = open_db () in
+  db.schema_version <- 0;
+  let read_frame_seq offset =
+    if offset + 4 > file_size then raise (Corrupt "truncated");
+    let len = u32_of_string (read_exact_at fd offset 4) 0 in
+    if len < 1 || len > max_record_bytes then
+      raise (Corrupt "log record length out of range");
+    if offset + 4 + len + 16 > file_size then
+      raise (Corrupt "truncated");
+    (read_frame_at fd offset len, offset + 4 + len + 16)
+  in
+  let header, pos = read_frame_seq (String.length magic_v3) in
+  if header = "" || header.[0] <> 'H' then
+    raise (Corrupt "missing header record");
+  let cur = { data = header; pos = 1 } in
+  let version = get_u32 cur in
+  if cur.pos <> String.length header then
+    raise (Corrupt "trailing bytes in header");
+  if version > current_schema_version then
+    raise
+      (Unsupported
+         ("duck schema version " ^ string_of_int version
+          ^ " is newer than this build supports (up to "
+          ^ string_of_int current_schema_version
+          ^ "); file left untouched"));
+  db.schema_version <- version;
+  let directory, dir_end = read_frame_seq pos in
+  if directory = "" || directory.[0] <> 'G' then
+    raise (Corrupt "missing directory record");
+  let cur = { data = directory; pos = 1 } in
+  let snapshot_end = get_u64 cur in
+  if snapshot_end < dir_end || snapshot_end > file_size then
+    raise (Corrupt "snapshot end out of range");
+  let n_tables = get_u32 cur in
+  if n_tables > max_tables then raise (Corrupt "too many tables");
+  let tables =
+    List.init n_tables (fun _ ->
+        let name = get_str cur in
+        let n_cols = get_u32 cur in
+        let columns = List.init n_cols (fun _ -> get_str cur) in
+        check_table_shape name columns;
+        let row_count = get_u32 cur in
+        if row_count > max_rows then raise (Corrupt "too many rows");
+        let n_segs = get_u32 cur in
+        let segments =
+          Array.init n_segs (fun _ ->
+              let seg_offset = get_u64 cur in
+              let seg_len = get_u32 cur in
+              let seg_rows = get_u32 cur in
+              if
+                seg_offset < dir_end
+                || seg_len < 1 || seg_len > max_record_bytes
+                || seg_offset + 4 + seg_len + 16 > snapshot_end
+              then raise (Corrupt "segment out of range");
+              { seg_offset; seg_len; seg_rows })
+        in
+        let seg_total =
+          Array.fold_left (fun acc seg -> acc + seg.seg_rows) 0 segments
+        in
+        if seg_total <> row_count then
+          raise (Corrupt "directory row count mismatch");
+        { name; columns; rows = []; row_count;
+          snap =
+            Some
+              { st_path = path; st_segments = segments;
+                st_cache = Array.make n_segs None } })
+  in
+  let names = List.map (fun t -> t.name) tables in
+  if List.length (List.sort_uniq String.compare names) <> List.length names
+  then raise (Corrupt "duplicate table");
+  db.tables <- tables;
+  let n_indexes = get_u32 cur in
+  if n_indexes > max_tables * max_columns then
+    raise (Corrupt "too many indexes");
+  db.indexes <-
+    List.init n_indexes (fun _ ->
+        let ki_table = get_str cur in
+        let ki_column = get_str cur in
+        let offset = get_u64 cur in
+        let len = get_u32 cur in
+        if
+          offset < dir_end || len < 1 || len > max_record_bytes
+          || offset + 4 + len + 16 > snapshot_end
+        then raise (Corrupt "index segment out of range");
+        (match find_table db ki_table with
+         | Some t when column_index t.columns ki_column <> None -> ()
+         | _ -> raise (Corrupt "index on unknown table/column"));
+        { ki_table; ki_column; ki_snap = Some (offset, len);
+          ki_cache = None });
+  if cur.pos <> String.length directory then
+    raise (Corrupt "trailing bytes in directory");
+  (* journal tail: same framing and torn-tail rule as v2 *)
+  let pos = ref snapshot_end in
+  let torn = ref false in
+  while (not !torn) && !pos < file_size do
+    if file_size - !pos < 4 then torn := true
+    else begin
+      let len = u32_of_string (read_exact_at fd !pos 4) 0 in
+      if len < 1 || len > max_record_bytes then
+        raise (Corrupt "log record length out of range");
+      if file_size - !pos < 4 + len + 16 then torn := true
+      else begin
+        let payload = read_frame_at fd !pos len in
+        apply_op db payload;
+        pos := !pos + 4 + len + 16
+      end
+    end
+  done;
+  db.base_path <- Some path;
+  db.base_len <- !pos;
+  db.snapshot_len <- snapshot_end;
+  db.base_torn <- !torn;
+  db.base_format <- 3;
+  db
+
+(* ---- declared key indexes: create / lookup (phase 25) ---- *)
+
+let create_index db table column =
+  match find_table db table with
+  | None -> Error ("no such table: " ^ table)
+  | Some t ->
+      if column_index t.columns column = None then
+        Error ("no such column: " ^ table ^ "." ^ column)
+      else if
+        List.exists
+          (fun ki -> ki.ki_table = table && ki.ki_column = column)
+          db.indexes
+      then Ok ()
+      else begin
+        db.indexes <-
+          db.indexes
+          @ [ { ki_table = table; ki_column = column;
+                ki_snap = None; ki_cache = None } ];
+        journal db (JCreateIndex (table, column)) 64;
+        Ok ()
+      end
+
+let declared_indexes db =
+  List.map (fun ki -> (ki.ki_table, ki.ki_column)) db.indexes
+
+let find_index db table column =
+  List.find_opt
+    (fun ki -> ki.ki_table = table && ki.ki_column = column)
+    db.indexes
+
+let base_fd db path =
+  match db.snap_fd with
+  | Some (p, fd) when p = path -> fd
+  | _ ->
+      let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
+      db.snap_fd <- Some (path, fd);
+      fd
+
+(* Build (or return) the in-memory key -> entries map.
+   Sources, cheapest first: the persisted index segment
+   (entries point into the snapshot file); a segment scan of
+   a still-lazy table (key cells only, rows stay on disk);
+   the materialized rows. *)
+let index_cache db ki t col =
+  match ki.ki_cache with
+  | Some cache -> Ok cache
+  | None -> (
+      try
+        let cache = Hashtbl.create (max 1024 (t.row_count * 2)) in
+        (* multiple bindings per key, newest first;
+           [lookup_by] reverses find_all to insertion order *)
+        let add key entry = Hashtbl.add cache key entry in
+        (match (ki.ki_snap, db.base_path) with
+         | Some (offset, len), Some path ->
+             let fd = base_fd db path in
+             let payload = read_frame_at fd offset len in
+             if payload = "" || payload.[0] <> 'X' then
+               raise (Corrupt "bad index record type");
+             let cur = { data = payload; pos = 1 } in
+             if get_str cur <> ki.ki_table
+                || get_str cur <> ki.ki_column
+             then raise (Corrupt "index segment mismatch");
+             let n = get_u32 cur in
+             if n > max_rows then
+               raise (Corrupt "index over row bound");
+             for _ = 1 to n do
+               let key = get_cell cur in
+               let row_offset = get_u64 cur in
+               let row_len = get_u32 cur in
+               need cur 4;
+               let md5pre = String.sub cur.data cur.pos 4 in
+               cur.pos <- cur.pos + 4;
+               if row_len < 1 || row_len > max_record_bytes then
+                 raise (Corrupt "index row length out of range");
+               add key (Snap_row (row_offset, row_len, md5pre))
+             done;
+             if cur.pos <> String.length payload then
+               raise (Corrupt "trailing bytes in index segment")
+         | _ -> (
+             match t.snap with
+             | Some st ->
+                 let fd = base_fd db st.st_path in
+                 Array.iter
+                   (fun seg ->
+                     let payload =
+                       read_frame_at fd seg.seg_offset seg.seg_len
+                     in
+                     if payload = "" || payload.[0] <> 'T' then
+                       raise (Corrupt "bad segment record type");
+                     let cur = { data = payload; pos = 1 } in
+                     let n = get_u32 cur in
+                     if n <> seg.seg_rows then
+                       raise (Corrupt "segment row count mismatch");
+                     for _ = 1 to n do
+                       let len = get_u32 cur in
+                       let start = cur.pos in
+                       need cur len;
+                       for _ = 1 to col do
+                         skip_cell cur
+                       done;
+                       let key = get_cell cur in
+                       if cur.pos > start + len then
+                         raise
+                           (Corrupt "segment row length mismatch");
+                       cur.pos <- start + len;
+                       let md5pre =
+                         String.sub
+                           (Digest.substring payload start len) 0 4
+                       in
+                       add key
+                         (Snap_row
+                            (seg.seg_offset + 4 + start, len, md5pre))
+                     done;
+                     if cur.pos <> String.length payload then
+                       raise (Corrupt "trailing bytes in segment"))
+                   st.st_segments
+             | None ->
+                 (* newest first: prepending yields insertion
+                    order after the rev below only if we walk
+                    oldest first, so walk the reversed list *)
+                 List.iter
+                   (fun row ->
+                     match List.nth_opt row col with
+                     | Some key -> add key (Live_row row)
+                     | None -> ())
+                   (List.rev t.rows)));
+        ki.ki_cache <- Some cache;
+        Ok cache
+      with
+      | Corrupt msg -> Error ("corrupt db file: " ^ msg)
+      | Unix.Unix_error (e, _, _) ->
+          Error ("load: " ^ Unix.error_message e))
+
+(* Rows of [table] whose [column] equals [key], insertion
+   order.  With a declared index this fetches exactly the
+   matching rows (snapshot rows by file offset, verified
+   against the index MD5 prefix and the key cell itself);
+   without one it scans, materializing the table. *)
+let lookup_by db table column key =
+  match find_table db table with
+  | None -> Error ("no such table: " ^ table)
+  | Some t -> (
+      match column_index t.columns column with
+      | None -> Error ("no such column: " ^ table ^ "." ^ column)
+      | Some col -> (
+          match find_index db table column with
+          | None ->
+              Result.map
+                (List.filter (fun row ->
+                     List.nth_opt row col = Some key))
+                (select_all db table)
+          | Some ki ->
+              Result.bind (index_cache db ki t col) (fun cache ->
+                  let entries =
+                    List.rev (Hashtbl.find_all cache key)
+                  in
+                  try
+                    let path =
+                      match t.snap with
+                      | Some st -> Some st.st_path
+                      | None -> db.base_path
+                    in
+                    Ok
+                      (List.map
+                         (function
+                           | Live_row row -> row
+                           | Snap_row (offset, len, md5pre) ->
+                               let f =
+                                 match path with
+                                 | Some p -> base_fd db p
+                                 | None ->
+                                     raise
+                                       (Corrupt
+                                          "index row without base file")
+                               in
+                               let bytes = read_exact_at f offset len in
+                               if
+                                 String.sub (Digest.string bytes) 0 4
+                                 <> md5pre
+                               then
+                                 raise
+                                   (Corrupt
+                                      "index row checksum mismatch");
+                               let cur = { data = bytes; pos = 0 } in
+                               let row =
+                                 get_row cur (List.length t.columns)
+                               in
+                               if cur.pos <> len then
+                                 raise
+                                   (Corrupt
+                                      "index row length mismatch");
+                               if List.nth_opt row col <> Some key then
+                                 raise (Corrupt "index key mismatch");
+                               row)
+                         entries)
+                  with
+                  | Corrupt msg -> Error ("corrupt db file: " ^ msg)
+                  | Unix.Unix_error (e, _, _) ->
+                      Error ("load: " ^ Unix.error_message e))))
 
 let write_all fd data =
   let written = ref 0 in
@@ -4348,10 +5212,35 @@ let clear_journal db =
 
 (* Atomic snapshot rewrite (also the compaction and migration
    path). *)
-let save_snapshot db path =
-  let data = serialize db in
+(* Atomic whole-file write (temp in same directory, fsync,
+   rename, 0600); on failure the temp is removed and any
+   existing file at [path] is untouched. *)
+let write_atomic path data =
   let tmp = path ^ ".tmp" in
   try
+    let fd =
+      Unix.openfile tmp [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ] 0o600
+    in
+    Fun.protect
+      ~finally:(fun () -> Unix.close fd)
+      (fun () ->
+        write_all fd data;
+        Unix.fsync fd);
+    Unix.rename tmp path;
+    (try Unix.chmod path 0o600 with Unix.Unix_error _ -> ());
+    Ok ()
+  with
+  | Unix.Unix_error (e, _, _) ->
+      (try Unix.unlink tmp with Unix.Unix_error _ -> ());
+      Error (Unix.error_message e)
+  | Corrupt msg ->
+      (try Unix.unlink tmp with Unix.Unix_error _ -> ());
+      Error msg
+
+let save_snapshot db path =
+  let tmp = path ^ ".tmp" in
+  try
+    let data, index_segments = serialize_v3 db in
     let fd =
       Unix.openfile tmp [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ] 0o600
     in
@@ -4367,6 +5256,19 @@ let save_snapshot db path =
     db.base_len <- String.length data;
     db.snapshot_len <- String.length data;
     db.base_torn <- false;
+    db.base_format <- 3;
+    (* index caches may hold row offsets into the replaced
+       file; drop them, the persisted segments are current *)
+    List.iter
+      (fun ki ->
+        ki.ki_cache <- None;
+        ki.ki_snap <-
+          (match
+             List.find_opt (fun (k, _) -> k == ki) index_segments
+           with
+           | Some (_, offset) -> Some offset
+           | None -> None))
+      db.indexes;
     Ok ()
   with
   | Unix.Unix_error (e, _, _) ->
@@ -4375,6 +5277,9 @@ let save_snapshot db path =
   | Corrupt msg ->
       (try Unix.unlink tmp with Unix.Unix_error _ -> ());
       Error ("save: " ^ msg)
+  | Failure msg ->
+      (try Unix.unlink tmp with Unix.Unix_error _ -> ());
+      Error msg
 
 (* Append journaled ops to the base file.  Caller has verified
    the file still matches the base (or is torn past it). *)
@@ -4403,6 +5308,7 @@ let save_append db path =
 let save db path =
   let appendable =
     (not db.journal_overflow) && db.base_path = Some path
+    && db.base_format = 3
     &&
     match try Some (Unix.stat path) with Unix.Unix_error _ -> None with
     | Some st ->
@@ -4410,7 +5316,42 @@ let save db path =
         || (db.base_torn && st.Unix.st_size > db.base_len)
     | None -> false
   in
-  if not appendable then save_snapshot db path
+  if not appendable then begin
+    (* Format upgrade (DUCKDB1/2 base): keep the original
+       bytes as the rollback copy before the first DUCKDB3
+       rewrite, mirroring the schema-migration .bak-v<old>
+       rule.  An existing copy is the older original and is
+       kept.  Failure leaves the original file untouched. *)
+    let backup_result =
+      if
+        db.base_path = Some path
+        && (db.base_format = 1 || db.base_format = 2)
+        && Sys.file_exists path
+      then begin
+        let backup =
+          path ^ ".bak-fmt" ^ string_of_int db.base_format
+        in
+        if Sys.file_exists backup then Ok ()
+        else
+          try
+            let ic = open_in_bin path in
+            let bytes =
+              Fun.protect
+                ~finally:(fun () -> close_in_noerr ic)
+                (fun () -> In_channel.input_all ic)
+            in
+            write_atomic backup bytes
+          with Sys_error msg -> Error msg
+      end
+      else Ok ()
+    in
+    match backup_result with
+    | Ok () -> save_snapshot db path
+    | Error msg ->
+        Error
+          ("save: format upgrade rollback copy failed: " ^ msg
+           ^ "; original file left untouched")
+  end
   else if db.journal = [] && not db.base_torn then Ok ()
   else if
     db.base_len - db.snapshot_len + db.journal_bytes > db.snapshot_len
@@ -4506,7 +5447,8 @@ let reconcile_schema db =
             else begin
               db.tables <-
                 db.tables
-                @ [ { name; columns; rows = []; row_count = 0 } ];
+                @ [ { name; columns; rows = []; row_count = 0;
+                      snap = None } ];
               go rest
             end
         | Some t ->
@@ -4519,6 +5461,9 @@ let reconcile_schema db =
                  ^ String.concat ", " extra
                  ^ "; refusing to drop data")
             else begin
+              match materialize t with
+              | Error _ as e -> e
+              | Ok () ->
               let index_of c =
                 let rec find i = function
                   | [] -> None
@@ -4551,31 +5496,6 @@ let migration_step db from_version =
                 ^ string_of_int from_version)
 
 let schema_version db = db.schema_version
-
-(* Atomic whole-file write (temp in same directory, fsync,
-   rename, 0600); on failure the temp is removed and any
-   existing file at [path] is untouched. *)
-let write_atomic path data =
-  let tmp = path ^ ".tmp" in
-  try
-    let fd =
-      Unix.openfile tmp [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ] 0o600
-    in
-    Fun.protect
-      ~finally:(fun () -> Unix.close fd)
-      (fun () ->
-        write_all fd data;
-        Unix.fsync fd);
-    Unix.rename tmp path;
-    (try Unix.chmod path 0o600 with Unix.Unix_error _ -> ());
-    Ok ()
-  with
-  | Unix.Unix_error (e, _, _) ->
-      (try Unix.unlink tmp with Unix.Unix_error _ -> ());
-      Error (Unix.error_message e)
-  | Corrupt msg ->
-      (try Unix.unlink tmp with Unix.Unix_error _ -> ());
-      Error msg
 
 (* Migrate a just-loaded older-version db and persist it.
    Order matters for crash safety: reconcile in memory first
@@ -4625,35 +5545,64 @@ let migrate_file db path original_bytes =
 
 let load path =
   try
-    let ic = open_in_bin path in
-    let data =
-      Fun.protect
-        ~finally:(fun () -> close_in_noerr ic)
-        (fun () -> In_channel.input_all ic)
+    let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
+    let file_size = (Unix.fstat fd).Unix.st_size in
+    let prefix =
+      if file_size = 0 then ""
+      else read_exact_at fd 0 (min 8 file_size)
     in
-    let loaded =
-      if String.length data >= String.length magic
-         && String.sub data 0 (String.length magic) = magic
-      then Ok (deserialize_v2 data path)
-      else if String.length data >= String.length magic_v1
-              && String.sub data 0 (String.length magic_v1) = magic_v1
-      then Ok (deserialize_v1 data)
-      else if String.length data >= 6 && String.sub data 0 6 = "DUCKDB"
-      then
-        Error
-          ("unsupported duck file format "
-           ^ String.sub data 0 (min 8 (String.length data))
-           ^ "; file left untouched")
-      else Error "corrupt db file: bad magic"
-    in
-    Result.bind loaded (fun db ->
-        if db.schema_version < current_schema_version then
-          migrate_file db path data
-        else Ok db)
+    if prefix = magic_v3 then begin
+      let db =
+        Fun.protect
+          ~finally:(fun () -> Unix.close fd)
+          (fun () -> deserialize_v3 fd path file_size)
+      in
+      if db.schema_version < current_schema_version then begin
+        (* migration keeps the original bytes as rollback copy;
+           read them only on this rare path *)
+        let ic = open_in_bin path in
+        let data =
+          Fun.protect
+            ~finally:(fun () -> close_in_noerr ic)
+            (fun () -> In_channel.input_all ic)
+        in
+        migrate_file db path data
+      end
+      else Ok db
+    end
+    else begin
+      Unix.close fd;
+      let ic = open_in_bin path in
+      let data =
+        Fun.protect
+          ~finally:(fun () -> close_in_noerr ic)
+          (fun () -> In_channel.input_all ic)
+      in
+      let loaded =
+        if String.length data >= String.length magic
+           && String.sub data 0 (String.length magic) = magic
+        then Ok (deserialize_v2 data path)
+        else if String.length data >= String.length magic_v1
+                && String.sub data 0 (String.length magic_v1) = magic_v1
+        then Ok (deserialize_v1 data)
+        else if String.length data >= 6 && String.sub data 0 6 = "DUCKDB"
+        then
+          Error
+            ("unsupported duck file format "
+             ^ String.sub data 0 (min 8 (String.length data))
+             ^ "; file left untouched")
+        else Error "corrupt db file: bad magic"
+      in
+      Result.bind loaded (fun db ->
+          if db.schema_version < current_schema_version then
+            migrate_file db path data
+          else Ok db)
+    end
   with
   | Corrupt msg -> Error ("corrupt db file: " ^ msg)
   | Unsupported msg -> Error msg
   | Sys_error msg -> Error ("load: " ^ msg)
+  | Unix.Unix_error (e, _, _) -> Error ("load: " ^ Unix.error_message e)
 
 (* Open [path]: load if it exists, otherwise a fresh db with the kv
    table.  A corrupt existing file is an honest error, never a

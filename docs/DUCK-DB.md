@@ -1538,3 +1538,110 @@ Duck_db 原始行函数不查并明记为偏离。本阶段把强制下沉到
   门槛；真实语料 FTS 同序亦仍是合并门槛，未验）；
 - sqlite3 CLI 子进程仍为默认后端与遗留源读者（v1/next
   源文件、存量导入）保留。
+
+## 第二十五阶段（2026-12-23，冷启动优化：懒加载 + key 索引持久化 + 行界扩容）
+
+defgraph 对比（~/workspace/defgraph-bench/REPORT.md）暴露冷启动
+差距：large 档 duck 打开全载入 0.89s vs sqlite 懒加载 0.003s、
+key 扫描 0.64s/千次、edges 130000 超 65536 行界分两表。本阶段
+三件一起收，默认 sqlite 路径不变。
+
+### DUCKDB3 分段格式与懒加载
+
+- 新格式 DUCKDB3：magic + 'H' schema 版本帧（第二十一阶段
+  语义不变）+ 'G' 目录帧（每表列形/行数/段表、每索引段
+  位置、snapshot_end）+ 每表 'T' 行段帧（≤1024 行且约
+  ≤4MiB/段，行带长度前缀）+ 每索引 'X' 索引段帧；journal
+  帧（C/I/D/R + 新增 K 建索引）仍 append 在 snapshot 区
+  之后，撕裂尾忽略+下次 save 截断、完整帧校验和错整载
+  拒绝、压实阈值等语义不变。
+- load 只读头+目录+journal 尾：表以 snap 段表驻留，
+  row_count/columns 由目录答；select_all 与一切写漏斗
+  （insert/delete_where/map_rows_journal/FK 父查与级联/
+  p15/account_state/event_sequence 直摸 rows 处）首次触表
+  时物化该表（段帧 MD5 校验后解析），未触表不读。
+  table_materialized 可观测。
+- 崩溃一致性口径变化明记：段/索引载荷损坏不再在 open
+  时发现，而在首次触该段时校验报错（不造行、其他表不
+  受影响）；目录/头/journal 仍 open 全校验。key 取行另
+  验索引内 MD5 前缀与键格本身。
+- 格式演进：DUCKDB1/2 照旧全量解析加载（load 不改文件、
+  只读安全）；首次 save 重写 DUCKDB3 前把原字节存
+  <path>.bak-fmt<1|2> 回滚副本（已有副本保留更旧原版，
+  写副本失败则 save 报错、原文件不动），与 schema 迁移
+  .bak-v<old> 同规。旧代码读 DUCKDB3 走既有
+  "unsupported duck file format" 明拒。schema 迁移
+  （版本 < 当前）路径不变：物化后 reconcile、.bak-v
+  副本、原子重写。
+- 已知未打平：单行冷更新仍物化整表（delete_where/
+  map_rows/insert 触表即物化；large sections 改 1 行
+  mutate 约 0.55–0.81s，打开已降至毫秒级、append save
+  本身约 0.04s 含 fsync）。键控 overlay 更新（按索引
+  定位段/行、journal R/D 不物化）是下一件，明记未做。
+
+### key 索引持久化
+
+- Duck_db.create_index db table column 声明索引（重复声明
+  幂等、未知表/列报错），声明进 journal（K 帧）随 append
+  持久化，snapshot/压实时写成索引段：条目 = 键格 + 行
+  绝对偏移 + 行长 + 行 MD5 前缀，插入序。
+- lookup_by db table column key：有索引走内存哈希
+  （首次查由索引段快速恢复；索引段缺席时段扫只抽键格
+  建表、行仍在盘；表已物化则由行建），取行按偏移直读
+  不物化整表；无索引扫描回退（物化该表）。重复键/NULL/
+  Int/Text 键同语义，插入序返回。
+- 增量维护：insert 向在场缓存加 live 条目（无缓存则作废
+  持久段标记、按需重建）；delete/update 作废缓存与持久
+  标记；journal 重放触表同样作废；压实后索引段重写、
+  缓存丢弃按新偏移恢复。索引不自动建：调用方按查询形
+  声明（defgraph bench 按 sqlite 索引口径声明四条）。
+
+### 行界扩容 65536 -> 262144
+
+- 格式计数本就是 u32，扩界只动界常量与校验：内存代价
+  是物化时行链表线性（262144 小行约数十 MB，段懒加载
+  下未触表零行内存）；索引段条目随行数线性（large 四
+  索引约 +8MB 文件）。edges 130000 单表装载验证。
+  test_duck_session_message 界断言同步改 262144。
+
+### defgraph 三档复测（详见 REPORT.md phase25 节）
+
+- 打开：small/medium/large duck 0.0001s vs sqlite
+  0.000/0.001/0.003s，打平（原 duck 0.019/0.234/0.892s）。
+- key 查 1000 次（hash->section，含首次索引段恢复）：
+  duck 0.039/0.028/0.074s vs sqlite 0.015/0.017/0.019s
+  （原扫描 0.012/0.186/0.637s）；duck 取全行字节、
+  sqlite 只算 length，口径差异明记；索引恢复约
+  0.014–0.024s/条（32k 条目）是剩余主项。
+- 批量 100：duck 0.0031/0.0016/0.0020s vs sqlite
+  0.0004/0.0007/0.0008s。失效闭包 20：duck 建邻接
+  （含物化 edges）0.003/0.032/0.143s + 闭包
+  0.012/0.157/0.559s vs sqlite 递归 CTE
+  0.064/1.098/7.843s。文件：duck
+  1,527,591/25,937,975/115,815,591B vs sqlite
+  1,560,576/32,403,456/138,194,944B（索引使 duck 文件
+  较 phase24 前 +2–8%，仍小 2–20%）。装载 save 变慢
+  （large 6.92s vs 原 4.08s，索引段构建），明记。
+- 校验和三档与 sqlite 逐项一致（key/batch/闭包）。
+
+### 测试读数
+
+- lib + bin/main.exe 构建 rc=0（4.14.1，-j 2）。
+- duck 测试合计 1117 ok/0 fail：独立 15 个 536 +
+  phase19 40 + phase20 41 + phase21 31 + phase22 56 +
+  phase23 239 + phase24 126（基线 1069 全过）+
+  phase25 48（懒加载正确性、索引持久化重启、扩容界、
+  段/目录损坏、撕裂尾、格式升级回滚副本）。
+- 默认 sqlite db 相关子集 10/10（同第十九阶段清单）。
+- 真实二进制隔离 HOME --db duck --help/session list
+  rc=0 且不创建 sqlite 文件（仅 duck lock 文件）。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读（原版 sqlite 格式互读未满足，lion 合并
+  门槛；真实语料 FTS 同序亦仍是合并门槛，未验）；
+- sqlite3 CLI 子进程仍为默认后端与遗留源读者（v1/next
+  源文件、存量导入）保留；
+- 冷启动剩余项：单行冷更新物化整表（键控 overlay 未
+  做）、索引段恢复仍全量解析条目（排序索引段二分/
+  mmap 未做）、装载 save 索引构建成本。

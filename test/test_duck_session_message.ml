@@ -1,5 +1,5 @@
 (* Standalone test for session_message duck wiring (phase 6):
-   widened bounds (65536 rows / 1 MiB cells), Duck_db
+   widened bounds (262144 rows / 1 MiB cells), Duck_db
    session_message semantics, shared-file coexistence with kv
    through Duck_backend, persistence across processes.
 
@@ -139,7 +139,7 @@ let () =
         (Duck_db.session_message_delete db "m11" = Ok false);
       check "delete session"
         (Duck_db.session_message_delete_session db "ses_2" = Ok 1);
-      (* widened bounds: 1 MiB cell, 65536 rows *)
+      (* widened bounds: 1 MiB cell, 262144 rows (phase 25) *)
       let big = String.make 1048576 'x' in
       check "1MiB data accepted"
         (append db "big" "ses_big" "assistant" big = Ok 0);
@@ -155,7 +155,7 @@ let () =
       seed_session db2 "ses_many";
       let t0 = Unix.gettimeofday () in
       let rec fill i =
-        if i < 65536 then begin
+        if i < 262144 then begin
           ignore
             (append db2 (Printf.sprintf "m%05d" i) "ses_many" "user"
                "{\"role\":\"user\",\"content\":\"hello\"}");
@@ -164,27 +164,27 @@ let () =
       in
       fill 0;
       let fill_s = Unix.gettimeofday () -. t0 in
-      check "65536 rows fit"
-        (List.length (Duck_db.session_message_list db2 "ses_many" ()) = 65536);
-      check "65537th row rejected"
-        (is_error (append db2 "m65536" "ses_many" "user" "{}"));
+      check "262144 rows fit"
+        (List.length (Duck_db.session_message_list db2 "ses_many" ()) = 262144);
+      check "262145th row rejected"
+        (is_error (append db2 "m262144" "ses_many" "user" "{}"));
       (* whole-file save cost at the row bound *)
       let path = Filename.concat tmpdir "many.duck" in
       let t0 = Unix.gettimeofday () in
-      check "save 65536 rows" (Duck_db.save db2 path = Ok ());
+      check "save 262144 rows" (Duck_db.save db2 path = Ok ());
       let save_s = Unix.gettimeofday () -. t0 in
       let size = (Unix.stat path).Unix.st_size in
       let t0 = Unix.gettimeofday () in
       let loaded = Duck_db.load path in
       let load_s = Unix.gettimeofday () -. t0 in
-      check "load 65536 rows"
+      check "load 262144 rows"
         (match loaded with
          | Ok d ->
              List.length (Duck_db.session_message_list d "ses_many" ())
-             = 65536
+             = 262144
          | Error _ -> false);
       Printf.printf
-        "bench rows=65536 fill=%.3fs save=%.3fs load=%.3fs file=%dB\n"
+        "bench rows=262144 fill=%.3fs save=%.3fs load=%.3fs file=%dB\n"
         fill_s save_s load_s size;
       (* shared file with kv through the backend + persistence *)
       let db_path = Filename.concat tmpdir "opencode.db" in
