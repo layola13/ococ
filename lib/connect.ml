@@ -708,14 +708,34 @@ let go_connect_valid item =
 
 (* dialogs/go_upsell.rs start_oauth answer: the device
    method's form defaults, external fields excluded; no
-   answer at all when nothing defaults *)
+   answer at all when nothing defaults. The defaults collect
+   into a serde_json Map, so a repeated key keeps its first
+   position with its last value -- a later external or
+   defaultless field of the same key contributes nothing and
+   does not erase the earlier default. *)
 let go_form_answer fields =
-  let answer =
+  let defaults =
     List.filter_map
       (fun (field : Auth_login.form_field) ->
         if field.field_type = "external" then None
         else Option.map (fun value -> (field.key, value)) field.default)
       fields
+  in
+  let keys =
+    List.fold_left
+      (fun keys (key, _) ->
+        if List.mem key keys then keys else keys @ [ key ])
+      [] defaults
+  in
+  let answer =
+    List.map
+      (fun key ->
+        ( key,
+          List.fold_left
+            (fun value (other, candidate) ->
+              if other = key then candidate else value)
+            Json.Null defaults ))
+      keys
   in
   if answer = [] then None else Some answer
 let could_not_open_browser =
