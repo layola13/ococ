@@ -44,13 +44,15 @@ timeout 120 ld "$WORK/unit.o" -o "$WORK/unit" -lc -lm -lpthread \
   --dynamic-linker /lib64/ld-linux-x86-64.so.2 \
   > "$EVIDENCE/ld.log" 2>&1 \
   || { echo "LD FAILED"; tail -20 "$EVIDENCE/ld.log"; exit 1; }
-# Segmented native (TUI46): whole-harness heap arena (256 MiB static) exhausts;
-# run base + pxcache segments and concatenate in oracle order.
+# Segmented native (TUI46/TUI47): whole-harness heap arena (256 MiB static) exhausts;
+# run base + pxcache + fuzzydbg segments and concatenate in oracle order.
 TH_SEGMENT=base timeout 120 "$WORK/unit" > "$EVIDENCE/native_base.txt" 2> "$EVIDENCE/native.err" \
   || { echo "NATIVE RUN FAILED (base)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
 TH_SEGMENT=pxcache timeout 120 "$WORK/unit" > "$EVIDENCE/native_pxcache.txt" 2>> "$EVIDENCE/native.err" \
   || { echo "NATIVE RUN FAILED (pxcache)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
-cat "$EVIDENCE/native_base.txt" "$EVIDENCE/native_pxcache.txt" > "$EVIDENCE/native.txt"
+TH_SEGMENT=fuzzydbg timeout 120 "$WORK/unit" > "$EVIDENCE/native_fuzzydbg.txt" 2>> "$EVIDENCE/native.err" \
+  || { echo "NATIVE RUN FAILED (fuzzydbg)"; tail -20 "$EVIDENCE/native.err"; exit 1; }
+cat "$EVIDENCE/native_base.txt" "$EVIDENCE/native_pxcache.txt" "$EVIDENCE/native_fuzzydbg.txt" > "$EVIDENCE/native.txt"
 if cmp -s "$EVIDENCE/oracle1.txt" "$EVIDENCE/native.txt"; then
   step "native 0 diff vs oracle ($(wc -l < "$EVIDENCE/native.txt") lines)"
 else

@@ -20025,3 +20025,2077 @@ let () =
   line "tc.output_basic" (tc_output "[{\"name\":\"bug\",\"type\":\"predicate\",\"probability\":0.9},{\"name\":\"tone\",\"type\":\"choice\",\"choice\":\"pos\"}]");
   line "tc.output_skips_unnamed" (tc_output "[{\"type\":\"predicate\"},{\"name\":42,\"x\":1},{\"name\":\"a\",\"x\":2},\"junk\"]");
   line "tc.output_empty" (tc_output "[]");
+;;
+
+(* ---- TUI47 fuzzy + debug_log ---- *)
+let fz_fmt10 f =
+  if Float.is_nan f then "nan"
+  else if f = Float.infinity then "inf"
+  else if f = Float.neg_infinity then "-inf"
+  else begin
+    let neg = f < 0.0 in
+    let a = if neg then -.f else f in
+    let scaled = Int64.of_float (a *. 10000000000.0 +. 0.5) in
+    let ip = Int64.div scaled 10000000000L in
+    let fp = Int64.rem scaled 10000000000L in
+    let sign = if neg && scaled <> 0L then "-" else "" in
+    if fp = 0L then sign ^ Int64.to_string ip
+    else begin
+      let fs = Printf.sprintf "%010Ld" fp in
+      let rec trim s =
+        if s <> "" && s.[String.length s - 1] = '0'
+        then trim (String.sub s 0 (String.length s - 1))
+        else s in
+      sign ^ Int64.to_string ip ^ "." ^ trim fs
+    end
+  end
+module Fuzzy_accents = struct
+(* fuzzysort 3.1.0 remove_accents fold table, transcribed from the
+   generated table in packages/cli-rs (script/gen/accents.ts output):
+   Latin letters decomposed, marks U+0300..U+036F dropped (empty). *)
+let fold : (int * string) array =
+  [|
+    (0xc0, "A");
+    (0xc1, "A");
+    (0xc2, "A");
+    (0xc3, "A");
+    (0xc4, "A");
+    (0xc5, "A");
+    (0xc7, "C");
+    (0xc8, "E");
+    (0xc9, "E");
+    (0xca, "E");
+    (0xcb, "E");
+    (0xcc, "I");
+    (0xcd, "I");
+    (0xce, "I");
+    (0xcf, "I");
+    (0xd1, "N");
+    (0xd2, "O");
+    (0xd3, "O");
+    (0xd4, "O");
+    (0xd5, "O");
+    (0xd6, "O");
+    (0xd9, "U");
+    (0xda, "U");
+    (0xdb, "U");
+    (0xdc, "U");
+    (0xdd, "Y");
+    (0xe0, "a");
+    (0xe1, "a");
+    (0xe2, "a");
+    (0xe3, "a");
+    (0xe4, "a");
+    (0xe5, "a");
+    (0xe7, "c");
+    (0xe8, "e");
+    (0xe9, "e");
+    (0xea, "e");
+    (0xeb, "e");
+    (0xec, "i");
+    (0xed, "i");
+    (0xee, "i");
+    (0xef, "i");
+    (0xf1, "n");
+    (0xf2, "o");
+    (0xf3, "o");
+    (0xf4, "o");
+    (0xf5, "o");
+    (0xf6, "o");
+    (0xf9, "u");
+    (0xfa, "u");
+    (0xfb, "u");
+    (0xfc, "u");
+    (0xfd, "y");
+    (0xff, "y");
+    (0x100, "A");
+    (0x101, "a");
+    (0x102, "A");
+    (0x103, "a");
+    (0x104, "A");
+    (0x105, "a");
+    (0x106, "C");
+    (0x107, "c");
+    (0x108, "C");
+    (0x109, "c");
+    (0x10a, "C");
+    (0x10b, "c");
+    (0x10c, "C");
+    (0x10d, "c");
+    (0x10e, "D");
+    (0x10f, "d");
+    (0x112, "E");
+    (0x113, "e");
+    (0x114, "E");
+    (0x115, "e");
+    (0x116, "E");
+    (0x117, "e");
+    (0x118, "E");
+    (0x119, "e");
+    (0x11a, "E");
+    (0x11b, "e");
+    (0x11c, "G");
+    (0x11d, "g");
+    (0x11e, "G");
+    (0x11f, "g");
+    (0x120, "G");
+    (0x121, "g");
+    (0x122, "G");
+    (0x123, "g");
+    (0x124, "H");
+    (0x125, "h");
+    (0x128, "I");
+    (0x129, "i");
+    (0x12a, "I");
+    (0x12b, "i");
+    (0x12c, "I");
+    (0x12d, "i");
+    (0x12e, "I");
+    (0x12f, "i");
+    (0x130, "I");
+    (0x134, "J");
+    (0x135, "j");
+    (0x136, "K");
+    (0x137, "k");
+    (0x139, "L");
+    (0x13a, "l");
+    (0x13b, "L");
+    (0x13c, "l");
+    (0x13d, "L");
+    (0x13e, "l");
+    (0x143, "N");
+    (0x144, "n");
+    (0x145, "N");
+    (0x146, "n");
+    (0x147, "N");
+    (0x148, "n");
+    (0x14c, "O");
+    (0x14d, "o");
+    (0x14e, "O");
+    (0x14f, "o");
+    (0x150, "O");
+    (0x151, "o");
+    (0x154, "R");
+    (0x155, "r");
+    (0x156, "R");
+    (0x157, "r");
+    (0x158, "R");
+    (0x159, "r");
+    (0x15a, "S");
+    (0x15b, "s");
+    (0x15c, "S");
+    (0x15d, "s");
+    (0x15e, "S");
+    (0x15f, "s");
+    (0x160, "S");
+    (0x161, "s");
+    (0x162, "T");
+    (0x163, "t");
+    (0x164, "T");
+    (0x165, "t");
+    (0x168, "U");
+    (0x169, "u");
+    (0x16a, "U");
+    (0x16b, "u");
+    (0x16c, "U");
+    (0x16d, "u");
+    (0x16e, "U");
+    (0x16f, "u");
+    (0x170, "U");
+    (0x171, "u");
+    (0x172, "U");
+    (0x173, "u");
+    (0x174, "W");
+    (0x175, "w");
+    (0x176, "Y");
+    (0x177, "y");
+    (0x178, "Y");
+    (0x179, "Z");
+    (0x17a, "z");
+    (0x17b, "Z");
+    (0x17c, "z");
+    (0x17d, "Z");
+    (0x17e, "z");
+    (0x1a0, "O");
+    (0x1a1, "o");
+    (0x1af, "U");
+    (0x1b0, "u");
+    (0x1cd, "A");
+    (0x1ce, "a");
+    (0x1cf, "I");
+    (0x1d0, "i");
+    (0x1d1, "O");
+    (0x1d2, "o");
+    (0x1d3, "U");
+    (0x1d4, "u");
+    (0x1d5, "U");
+    (0x1d6, "u");
+    (0x1d7, "U");
+    (0x1d8, "u");
+    (0x1d9, "U");
+    (0x1da, "u");
+    (0x1db, "U");
+    (0x1dc, "u");
+    (0x1de, "A");
+    (0x1df, "a");
+    (0x1e0, "A");
+    (0x1e1, "a");
+    (0x1e2, "\u{c6}");
+    (0x1e3, "\u{e6}");
+    (0x1e6, "G");
+    (0x1e7, "g");
+    (0x1e8, "K");
+    (0x1e9, "k");
+    (0x1ea, "O");
+    (0x1eb, "o");
+    (0x1ec, "O");
+    (0x1ed, "o");
+    (0x1ee, "\u{1b7}");
+    (0x1ef, "\u{292}");
+    (0x1f0, "j");
+    (0x1f4, "G");
+    (0x1f5, "g");
+    (0x1f8, "N");
+    (0x1f9, "n");
+    (0x1fa, "A");
+    (0x1fb, "a");
+    (0x1fc, "\u{c6}");
+    (0x1fd, "\u{e6}");
+    (0x1fe, "\u{d8}");
+    (0x1ff, "\u{f8}");
+    (0x200, "A");
+    (0x201, "a");
+    (0x202, "A");
+    (0x203, "a");
+    (0x204, "E");
+    (0x205, "e");
+    (0x206, "E");
+    (0x207, "e");
+    (0x208, "I");
+    (0x209, "i");
+    (0x20a, "I");
+    (0x20b, "i");
+    (0x20c, "O");
+    (0x20d, "o");
+    (0x20e, "O");
+    (0x20f, "o");
+    (0x210, "R");
+    (0x211, "r");
+    (0x212, "R");
+    (0x213, "r");
+    (0x214, "U");
+    (0x215, "u");
+    (0x216, "U");
+    (0x217, "u");
+    (0x218, "S");
+    (0x219, "s");
+    (0x21a, "T");
+    (0x21b, "t");
+    (0x21e, "H");
+    (0x21f, "h");
+    (0x226, "A");
+    (0x227, "a");
+    (0x228, "E");
+    (0x229, "e");
+    (0x22a, "O");
+    (0x22b, "o");
+    (0x22c, "O");
+    (0x22d, "o");
+    (0x22e, "O");
+    (0x22f, "o");
+    (0x230, "O");
+    (0x231, "o");
+    (0x232, "Y");
+    (0x233, "y");
+    (0x300, "");
+    (0x301, "");
+    (0x302, "");
+    (0x303, "");
+    (0x304, "");
+    (0x305, "");
+    (0x306, "");
+    (0x307, "");
+    (0x308, "");
+    (0x309, "");
+    (0x30a, "");
+    (0x30b, "");
+    (0x30c, "");
+    (0x30d, "");
+    (0x30e, "");
+    (0x30f, "");
+    (0x310, "");
+    (0x311, "");
+    (0x312, "");
+    (0x313, "");
+    (0x314, "");
+    (0x315, "");
+    (0x316, "");
+    (0x317, "");
+    (0x318, "");
+    (0x319, "");
+    (0x31a, "");
+    (0x31b, "");
+    (0x31c, "");
+    (0x31d, "");
+    (0x31e, "");
+    (0x31f, "");
+    (0x320, "");
+    (0x321, "");
+    (0x322, "");
+    (0x323, "");
+    (0x324, "");
+    (0x325, "");
+    (0x326, "");
+    (0x327, "");
+    (0x328, "");
+    (0x329, "");
+    (0x32a, "");
+    (0x32b, "");
+    (0x32c, "");
+    (0x32d, "");
+    (0x32e, "");
+    (0x32f, "");
+    (0x330, "");
+    (0x331, "");
+    (0x332, "");
+    (0x333, "");
+    (0x334, "");
+    (0x335, "");
+    (0x336, "");
+    (0x337, "");
+    (0x338, "");
+    (0x339, "");
+    (0x33a, "");
+    (0x33b, "");
+    (0x33c, "");
+    (0x33d, "");
+    (0x33e, "");
+    (0x33f, "");
+    (0x340, "");
+    (0x341, "");
+    (0x342, "");
+    (0x343, "");
+    (0x344, "");
+    (0x345, "");
+    (0x346, "");
+    (0x347, "");
+    (0x348, "");
+    (0x349, "");
+    (0x34a, "");
+    (0x34b, "");
+    (0x34c, "");
+    (0x34d, "");
+    (0x34e, "");
+    (0x34f, "");
+    (0x350, "");
+    (0x351, "");
+    (0x352, "");
+    (0x353, "");
+    (0x354, "");
+    (0x355, "");
+    (0x356, "");
+    (0x357, "");
+    (0x358, "");
+    (0x359, "");
+    (0x35a, "");
+    (0x35b, "");
+    (0x35c, "");
+    (0x35d, "");
+    (0x35e, "");
+    (0x35f, "");
+    (0x360, "");
+    (0x361, "");
+    (0x362, "");
+    (0x363, "");
+    (0x364, "");
+    (0x365, "");
+    (0x366, "");
+    (0x367, "");
+    (0x368, "");
+    (0x369, "");
+    (0x36a, "");
+    (0x36b, "");
+    (0x36c, "");
+    (0x36d, "");
+    (0x36e, "");
+    (0x36f, "");
+    (0x1e00, "A");
+    (0x1e01, "a");
+    (0x1e02, "B");
+    (0x1e03, "b");
+    (0x1e04, "B");
+    (0x1e05, "b");
+    (0x1e06, "B");
+    (0x1e07, "b");
+    (0x1e08, "C");
+    (0x1e09, "c");
+    (0x1e0a, "D");
+    (0x1e0b, "d");
+    (0x1e0c, "D");
+    (0x1e0d, "d");
+    (0x1e0e, "D");
+    (0x1e0f, "d");
+    (0x1e10, "D");
+    (0x1e11, "d");
+    (0x1e12, "D");
+    (0x1e13, "d");
+    (0x1e14, "E");
+    (0x1e15, "e");
+    (0x1e16, "E");
+    (0x1e17, "e");
+    (0x1e18, "E");
+    (0x1e19, "e");
+    (0x1e1a, "E");
+    (0x1e1b, "e");
+    (0x1e1c, "E");
+    (0x1e1d, "e");
+    (0x1e1e, "F");
+    (0x1e1f, "f");
+    (0x1e20, "G");
+    (0x1e21, "g");
+    (0x1e22, "H");
+    (0x1e23, "h");
+    (0x1e24, "H");
+    (0x1e25, "h");
+    (0x1e26, "H");
+    (0x1e27, "h");
+    (0x1e28, "H");
+    (0x1e29, "h");
+    (0x1e2a, "H");
+    (0x1e2b, "h");
+    (0x1e2c, "I");
+    (0x1e2d, "i");
+    (0x1e2e, "I");
+    (0x1e2f, "i");
+    (0x1e30, "K");
+    (0x1e31, "k");
+    (0x1e32, "K");
+    (0x1e33, "k");
+    (0x1e34, "K");
+    (0x1e35, "k");
+    (0x1e36, "L");
+    (0x1e37, "l");
+    (0x1e38, "L");
+    (0x1e39, "l");
+    (0x1e3a, "L");
+    (0x1e3b, "l");
+    (0x1e3c, "L");
+    (0x1e3d, "l");
+    (0x1e3e, "M");
+    (0x1e3f, "m");
+    (0x1e40, "M");
+    (0x1e41, "m");
+    (0x1e42, "M");
+    (0x1e43, "m");
+    (0x1e44, "N");
+    (0x1e45, "n");
+    (0x1e46, "N");
+    (0x1e47, "n");
+    (0x1e48, "N");
+    (0x1e49, "n");
+    (0x1e4a, "N");
+    (0x1e4b, "n");
+    (0x1e4c, "O");
+    (0x1e4d, "o");
+    (0x1e4e, "O");
+    (0x1e4f, "o");
+    (0x1e50, "O");
+    (0x1e51, "o");
+    (0x1e52, "O");
+    (0x1e53, "o");
+    (0x1e54, "P");
+    (0x1e55, "p");
+    (0x1e56, "P");
+    (0x1e57, "p");
+    (0x1e58, "R");
+    (0x1e59, "r");
+    (0x1e5a, "R");
+    (0x1e5b, "r");
+    (0x1e5c, "R");
+    (0x1e5d, "r");
+    (0x1e5e, "R");
+    (0x1e5f, "r");
+    (0x1e60, "S");
+    (0x1e61, "s");
+    (0x1e62, "S");
+    (0x1e63, "s");
+    (0x1e64, "S");
+    (0x1e65, "s");
+    (0x1e66, "S");
+    (0x1e67, "s");
+    (0x1e68, "S");
+    (0x1e69, "s");
+    (0x1e6a, "T");
+    (0x1e6b, "t");
+    (0x1e6c, "T");
+    (0x1e6d, "t");
+    (0x1e6e, "T");
+    (0x1e6f, "t");
+    (0x1e70, "T");
+    (0x1e71, "t");
+    (0x1e72, "U");
+    (0x1e73, "u");
+    (0x1e74, "U");
+    (0x1e75, "u");
+    (0x1e76, "U");
+    (0x1e77, "u");
+    (0x1e78, "U");
+    (0x1e79, "u");
+    (0x1e7a, "U");
+    (0x1e7b, "u");
+    (0x1e7c, "V");
+    (0x1e7d, "v");
+    (0x1e7e, "V");
+    (0x1e7f, "v");
+    (0x1e80, "W");
+    (0x1e81, "w");
+    (0x1e82, "W");
+    (0x1e83, "w");
+    (0x1e84, "W");
+    (0x1e85, "w");
+    (0x1e86, "W");
+    (0x1e87, "w");
+    (0x1e88, "W");
+    (0x1e89, "w");
+    (0x1e8a, "X");
+    (0x1e8b, "x");
+    (0x1e8c, "X");
+    (0x1e8d, "x");
+    (0x1e8e, "Y");
+    (0x1e8f, "y");
+    (0x1e90, "Z");
+    (0x1e91, "z");
+    (0x1e92, "Z");
+    (0x1e93, "z");
+    (0x1e94, "Z");
+    (0x1e95, "z");
+    (0x1e96, "h");
+    (0x1e97, "t");
+    (0x1e98, "w");
+    (0x1e99, "y");
+    (0x1e9b, "\u{17f}");
+    (0x1ea0, "A");
+    (0x1ea1, "a");
+    (0x1ea2, "A");
+    (0x1ea3, "a");
+    (0x1ea4, "A");
+    (0x1ea5, "a");
+    (0x1ea6, "A");
+    (0x1ea7, "a");
+    (0x1ea8, "A");
+    (0x1ea9, "a");
+    (0x1eaa, "A");
+    (0x1eab, "a");
+    (0x1eac, "A");
+    (0x1ead, "a");
+    (0x1eae, "A");
+    (0x1eaf, "a");
+    (0x1eb0, "A");
+    (0x1eb1, "a");
+    (0x1eb2, "A");
+    (0x1eb3, "a");
+    (0x1eb4, "A");
+    (0x1eb5, "a");
+    (0x1eb6, "A");
+    (0x1eb7, "a");
+    (0x1eb8, "E");
+    (0x1eb9, "e");
+    (0x1eba, "E");
+    (0x1ebb, "e");
+    (0x1ebc, "E");
+    (0x1ebd, "e");
+    (0x1ebe, "E");
+    (0x1ebf, "e");
+    (0x1ec0, "E");
+    (0x1ec1, "e");
+    (0x1ec2, "E");
+    (0x1ec3, "e");
+    (0x1ec4, "E");
+    (0x1ec5, "e");
+    (0x1ec6, "E");
+    (0x1ec7, "e");
+    (0x1ec8, "I");
+    (0x1ec9, "i");
+    (0x1eca, "I");
+    (0x1ecb, "i");
+    (0x1ecc, "O");
+    (0x1ecd, "o");
+    (0x1ece, "O");
+    (0x1ecf, "o");
+    (0x1ed0, "O");
+    (0x1ed1, "o");
+    (0x1ed2, "O");
+    (0x1ed3, "o");
+    (0x1ed4, "O");
+    (0x1ed5, "o");
+    (0x1ed6, "O");
+    (0x1ed7, "o");
+    (0x1ed8, "O");
+    (0x1ed9, "o");
+    (0x1eda, "O");
+    (0x1edb, "o");
+    (0x1edc, "O");
+    (0x1edd, "o");
+    (0x1ede, "O");
+    (0x1edf, "o");
+    (0x1ee0, "O");
+    (0x1ee1, "o");
+    (0x1ee2, "O");
+    (0x1ee3, "o");
+    (0x1ee4, "U");
+    (0x1ee5, "u");
+    (0x1ee6, "U");
+    (0x1ee7, "u");
+    (0x1ee8, "U");
+    (0x1ee9, "u");
+    (0x1eea, "U");
+    (0x1eeb, "u");
+    (0x1eec, "U");
+    (0x1eed, "u");
+    (0x1eee, "U");
+    (0x1eef, "u");
+    (0x1ef0, "U");
+    (0x1ef1, "u");
+    (0x1ef2, "Y");
+    (0x1ef3, "y");
+    (0x1ef4, "Y");
+    (0x1ef5, "y");
+    (0x1ef6, "Y");
+    (0x1ef7, "y");
+    (0x1ef8, "Y");
+    (0x1ef9, "y");
+    (0x212a, "K");
+    (0x212b, "A");
+  |]
+end
+module Tui_util = struct
+let decode s i =
+  let n = String.length s in
+  let byte j = Char.code s.[j] in
+  let cont j = j < n && byte j >= 0x80 && byte j < 0xC0 in
+  let c = byte i in
+  if c < 0x80 then (c, 1)
+  else if c >= 0xC2 && c < 0xE0 && cont (i + 1) then
+    (((c land 0x1F) lsl 6) lor (byte (i + 1) land 0x3F), 2)
+  else if
+    c >= 0xE0 && c < 0xF0 && i + 2 < n && cont (i + 1) && cont (i + 2)
+    && (match c with
+       | 0xE0 -> byte (i + 1) >= 0xA0
+       | 0xED -> byte (i + 1) < 0xA0
+       | _ -> true)
+  then
+    ( ((c land 0x0F) lsl 12)
+      lor ((byte (i + 1) land 0x3F) lsl 6)
+      lor (byte (i + 2) land 0x3F),
+      3 )
+  else if
+    c >= 0xF0 && c <= 0xF4 && i + 3 < n && cont (i + 1) && cont (i + 2)
+    && cont (i + 3)
+    && (match c with
+       | 0xF0 -> byte (i + 1) >= 0x90
+       | 0xF4 -> byte (i + 1) < 0x90
+       | _ -> true)
+  then
+    ( ((c land 0x07) lsl 18)
+      lor ((byte (i + 1) land 0x3F) lsl 12)
+      lor ((byte (i + 2) land 0x3F) lsl 6)
+      lor (byte (i + 3) land 0x3F),
+      4 )
+  else (0xFFFD, 1)
+end
+module Fuzzy = struct
+(* fuzzysort 3.1.0 (the version opencode pins) go/single scoring,
+   transcribed 1:1 from the algorithm as ported in
+   packages/cli-rs/crates/ui/src/fuzzy.rs, which mirrors fuzzysort's
+   prepare/algorithm/algorithmSpaces/normalize/denormalize and its
+   fastpriorityqueue heap tie order. Strings are compared as UTF-16
+   code units, accents folded (Fuzzy_accents), then lowercased.
+   Scores handed to [score_fn] are fuzzysort's normalized scores:
+   1 is a perfect match, 0 is no match; [threshold] and [limit]
+   behave as fuzzysort's options of the same name. *)
+
+let neg = Float.neg_infinity
+
+(* --- UTF-8 decode / encode, JS whitespace, lowercase --- *)
+
+let decode = Tui_util.decode
+
+let codepoints s =
+  let rec go i acc =
+    if i >= String.length s then List.rev acc
+    else
+      let cp, step = decode s i in
+      go (i + step) (cp :: acc)
+  in
+  go 0 []
+
+let encode_cp buf cp =
+  if cp < 0x80 then Buffer.add_char buf (Char.chr cp)
+  else if cp < 0x800 then begin
+    Buffer.add_char buf (Char.chr (0xC0 lor (cp lsr 6)));
+    Buffer.add_char buf (Char.chr (0x80 lor (cp land 0x3F)))
+  end
+  else if cp < 0x10000 then begin
+    Buffer.add_char buf (Char.chr (0xE0 lor (cp lsr 12)));
+    Buffer.add_char buf (Char.chr (0x80 lor ((cp lsr 6) land 0x3F)));
+    Buffer.add_char buf (Char.chr (0x80 lor (cp land 0x3F)))
+  end
+  else begin
+    Buffer.add_char buf (Char.chr (0xF0 lor (cp lsr 18)));
+    Buffer.add_char buf (Char.chr (0x80 lor ((cp lsr 12) land 0x3F)));
+    Buffer.add_char buf (Char.chr (0x80 lor ((cp lsr 6) land 0x3F)));
+    Buffer.add_char buf (Char.chr (0x80 lor (cp land 0x3F)))
+  end
+
+(* JavaScript white space, as \s and String.prototype.trim see it. *)
+let is_js_whitespace cp =
+  (cp >= 0x09 && cp <= 0x0D)
+  || cp = 0x20 || cp = 0xA0 || cp = 0x1680
+  || (cp >= 0x2000 && cp <= 0x200A)
+  || cp = 0x2028 || cp = 0x2029 || cp = 0x202F || cp = 0x205F
+  || cp = 0x3000 || cp = 0xFEFF
+
+(* String.prototype.toLowerCase for the ranges dialog/autocomplete
+   text realistically carries: ASCII, Latin-1 and Latin Extended-A
+   pairs, Greek, Cyrillic, fullwidth, and the dotted capital I
+   special case. Full Unicode case mapping is not reproduced. *)
+let lowercase_cp cp =
+  if cp >= 0x41 && cp <= 0x5A then [ cp + 32 ]
+  else if cp = 0x130 then [ 0x69; 0x307 ]
+  else if cp >= 0xC0 && cp <= 0xDE && cp <> 0xD7 then [ cp + 32 ]
+  else if cp >= 0x100 && cp <= 0x12F && cp mod 2 = 0 then [ cp + 1 ]
+  else if cp >= 0x132 && cp <= 0x137 && cp mod 2 = 0 then [ cp + 1 ]
+  else if cp >= 0x139 && cp <= 0x148 && cp mod 2 = 1 then [ cp + 1 ]
+  else if cp >= 0x14A && cp <= 0x177 && cp mod 2 = 0 then [ cp + 1 ]
+  else if cp = 0x178 then [ 0xFF ]
+  else if cp >= 0x179 && cp <= 0x17E && cp mod 2 = 1 then [ cp + 1 ]
+  else if cp >= 0x391 && cp <= 0x3A1 then [ cp + 32 ]
+  else if cp >= 0x3A3 && cp <= 0x3AB then [ cp + 32 ]
+  else if cp >= 0x400 && cp <= 0x40F then [ cp + 80 ]
+  else if cp >= 0x410 && cp <= 0x42F then [ cp + 32 ]
+  else if cp >= 0xFF21 && cp <= 0xFF3A then [ cp + 32 ]
+  else if cp = 0x212A then [ 0x6B ]
+  else if cp = 0x212B then [ 0xE5 ]
+  else [ cp ]
+
+let remove_accents s =
+  if String.for_all (fun c -> Char.code c < 0x80) s then s
+  else begin
+    let buf = Buffer.create (String.length s) in
+    List.iter
+      (fun cp ->
+        let rec find lo hi =
+          if lo > hi then None
+          else
+            let mid = (lo + hi) / 2 in
+            let key, value = Fuzzy_accents.fold.(mid) in
+            if cp = key then Some value
+            else if cp < key then find lo (mid - 1)
+            else find (mid + 1) hi
+        in
+        match find 0 (Array.length Fuzzy_accents.fold - 1) with
+        | Some folded -> Buffer.add_string buf folded
+        | None -> encode_cp buf cp)
+      (codepoints s);
+    Buffer.contents buf
+  end
+
+let utf16_units cps =
+  let units = ref [] in
+  List.iter
+    (fun cp ->
+      if cp < 0x10000 then units := cp :: !units
+      else begin
+        let v = cp - 0x10000 in
+        units := (0xDC00 lor (v land 0x3FF)) :: (0xD800 lor (v lsr 10)) :: !units
+      end)
+    cps;
+  Array.of_list (List.rev !units)
+
+let lower_units text =
+  remove_accents text |> codepoints
+  |> List.concat_map lowercase_cp
+  |> utf16_units
+
+let lower_info text =
+  let lower = lower_units text in
+  let bitflags = ref 0 in
+  let space = ref false in
+  Array.iter
+    (fun code ->
+      if code = 32 then space := true
+      else begin
+        let bit =
+          if code >= 97 && code <= 122 then code - 97
+          else if code >= 48 && code <= 57 then 26
+          else if code <= 127 then 30
+          else 31
+        in
+        bitflags := !bitflags lor (1 lsl bit)
+      end)
+    lower;
+  (lower, !bitflags, !space)
+
+type search = {
+  lower : int array;
+  bitflags : int;
+  contains_space : bool;
+  spaces : search list;
+}
+
+type prepared = { lower : int array; bitflags : int; next : int array }
+
+let trim_js s =
+  let cps = codepoints s in
+  let rec drop = function
+    | cp :: rest when is_js_whitespace cp -> drop rest
+    | rest -> rest
+  in
+  let kept = drop cps |> List.rev |> drop |> List.rev in
+  let buf = Buffer.create (String.length s) in
+  List.iter (encode_cp buf) kept;
+  Buffer.contents buf
+
+let split_js_whitespace s =
+  let buf = Buffer.create 16 in
+  let words = ref [] in
+  let flush () =
+    if Buffer.length buf > 0 then begin
+      words := Buffer.contents buf :: !words;
+      Buffer.clear buf
+    end
+  in
+  List.iter
+    (fun cp -> if is_js_whitespace cp then flush () else encode_cp buf cp)
+    (codepoints s);
+  flush ();
+  List.rev !words
+
+let prepare_search text : search =
+  let text = trim_js text in
+  let lower, bitflags, contains_space = lower_info text in
+  let spaces =
+    if not contains_space then []
+    else begin
+      let seen = ref [] in
+      split_js_whitespace text
+      |> List.filter_map (fun word ->
+             if word = "" || List.mem word !seen then None
+             else begin
+               seen := word :: !seen;
+               Some
+                 {
+                   lower = lower_units word;
+                   bitflags = 0;
+                   contains_space = false;
+                   spaces = [];
+                 }
+             end)
+    end
+  in
+  { lower; bitflags; contains_space; spaces }
+
+let next_beginnings target =
+  let codes = remove_accents target |> codepoints |> utf16_units in
+  let beginnings = ref [] in
+  let was_upper = ref false in
+  let was_alnum = ref false in
+  Array.iteri
+    (fun i code ->
+      let upper = code >= 65 && code <= 90 in
+      let alnum =
+        upper || (code >= 97 && code <= 122) || (code >= 48 && code <= 57)
+      in
+      if (upper && not !was_upper) || (not !was_alnum) || not alnum then
+        beginnings := i :: !beginnings;
+      was_upper := upper;
+      was_alnum := alnum)
+    codes;
+  let beginnings = Array.of_list (List.rev !beginnings) in
+  let len = Array.length codes in
+  let next = Array.make len 0 in
+  let last_i = ref 0 in
+  let last () =
+    if !last_i < Array.length beginnings then Some beginnings.(!last_i)
+    else None
+  in
+  (* fuzzysort: last starts at beginnings[0], last_i at 0, and the
+     first slot already advances past it. *)
+  let current = ref (last ()) in
+  for i = 0 to len - 1 do
+    match !current with
+    | Some l when l > i -> next.(i) <- l
+    | _ ->
+        incr last_i;
+        current := last ();
+        next.(i) <- Option.value !current ~default:len
+  done;
+  next
+
+let prepare target =
+  let lower, bitflags, _ = lower_info target in
+  { lower; bitflags; next = next_beginnings target }
+
+let find_sub haystack needle from =
+  let h = Array.length haystack and n = Array.length needle in
+  if n = 0 then Some (min from h)
+  else begin
+    let rec go i =
+      if i > h - n then None
+      else begin
+        let rec eq j = j = n || (haystack.(i + j) = needle.(j) && eq (j + 1)) in
+        if eq 0 then Some i else go (i + 1)
+      end
+    in
+    go from
+  end
+
+(* algorithm: score of one search against one target, plus the match
+   indexes it scored. *)
+let single search codes next =
+  let search_len = Array.length search in
+  let target_len = Array.length codes in
+  if search_len = 0 || target_len = 0 then None
+  else begin
+    let simple = Array.make search_len 0 in
+    let rec scan search_i target_i =
+      if target_i >= target_len then false
+      else if search.(search_i) = codes.(target_i) then begin
+        simple.(search_i) <- target_i;
+        if search_i + 1 = search_len then true
+        else scan (search_i + 1) (target_i + 1)
+      end
+      else scan search_i (target_i + 1)
+    in
+    if not (scan 0 0) then None
+    else begin
+      let strict = Array.make search_len 0 in
+      let success = ref false in
+      let search_i = ref 0 in
+      let target_i = ref (if simple.(0) = 0 then 0 else next.(simple.(0) - 1)) in
+      let backtracks = ref 0 in
+      if !target_i <> target_len then begin
+        let stop = ref false in
+        while not !stop do
+          if !target_i >= target_len then begin
+            if !search_i = 0 then stop := true
+            else begin
+              incr backtracks;
+              if !backtracks > 200 then stop := true
+              else begin
+                decr search_i;
+                target_i := next.(strict.(!search_i))
+              end
+            end
+          end
+          else if search.(!search_i) = codes.(!target_i) then begin
+            strict.(!search_i) <- !target_i;
+            incr search_i;
+            if !search_i = search_len then begin
+              success := true;
+              stop := true
+            end
+            else incr target_i
+          end
+          else target_i := next.(!target_i)
+        done
+      end;
+      let substring =
+        ref (if search_len <= 1 then None else find_sub codes search simple.(0))
+      in
+      let substring_beginning =
+        ref
+          (match !substring with
+           | Some i -> i = 0 || next.(i - 1) = i
+           | None -> false)
+      in
+      (match !substring with
+       | Some found when not !substring_beginning ->
+           let i = ref 0 in
+           let searching = ref true in
+           while !searching && !i < Array.length next do
+             if
+               !i > found
+               && (let rec eq s =
+                     s = search_len
+                     || (!i + s < target_len
+                         && codes.(!i + s) = search.(s)
+                         && eq (s + 1))
+                   in
+                   eq 0)
+             then begin
+               substring := Some !i;
+               substring_beginning := true;
+               searching := false
+             end
+             else i := next.(!i)
+           done
+       | _ -> ());
+      let is_substring = Option.is_some !substring in
+      let score_of matches =
+        let score = ref 0.0 in
+        let groups = ref 0.0 in
+        for i = 1 to search_len - 1 do
+          if matches.(i) - matches.(i - 1) <> 1 then begin
+            score := !score -. float_of_int matches.(i);
+            groups := !groups +. 1.0
+          end
+        done;
+        let unmatched =
+          float_of_int (matches.(search_len - 1) - matches.(0) - (search_len - 1))
+        in
+        score := !score -. ((12.0 +. unmatched) *. !groups);
+        if matches.(0) <> 0 then
+          score := !score -. (float_of_int (matches.(0) * matches.(0)) *. 0.2);
+        if not !success then score := !score *. 1000.0
+        else begin
+          let unique = ref 1 in
+          let i = ref next.(0) in
+          while !i < target_len do
+            incr unique;
+            i := next.(!i)
+          done;
+          if !unique > 24 then
+            score := !score *. (float_of_int (!unique - 24) *. 10.0)
+        end;
+        let longer = float_of_int (target_len - search_len) /. 2.0 in
+        score := !score -. longer;
+        let bonus = 1.0 +. float_of_int (search_len * search_len) in
+        if is_substring then score := !score /. bonus;
+        if !substring_beginning then score := !score /. bonus;
+        !score -. longer
+      in
+      let best =
+        match (!success, !substring) with
+        | false, Some start -> Array.init search_len (fun i -> start + i)
+        | false, None -> simple
+        | true, Some start when !substring_beginning ->
+            Array.init search_len (fun i -> start + i)
+        | true, _ -> strict
+      in
+      Some (score_of best, best)
+    end
+  end
+
+(* algorithmSpaces; only the score is kept. *)
+let spaces (search : search) (target : prepared) partial_match partial =
+  let count = List.length search.spaces in
+  let moved = ref None in
+  let score = ref 0.0 in
+  let first_seen = ref 0 in
+  let any = ref false in
+  let failed = ref false in
+  List.iteri
+    (fun i (word : search) ->
+      if not !failed then begin
+        partial.(i) <- neg;
+        let next =
+          match !moved with Some m -> m | None -> target.next
+        in
+        match single word.lower target.lower next with
+        | None -> if not partial_match then failed := true
+        | Some (result, indexes) ->
+            any := true;
+            if
+              i <> count - 1
+              && (let rec consecutive j =
+                    j >= Array.length indexes
+                    || (indexes.(j) - indexes.(j - 1) = 1 && consecutive (j + 1))
+                  in
+                  consecutive 1)
+            then begin
+              let beginning = indexes.(Array.length indexes - 1) + 1 in
+              let m =
+                match !moved with
+                | Some m -> m
+                | None ->
+                    let m = Array.copy target.next in
+                    moved := Some m;
+                    m
+              in
+              let replace = m.(beginning - 1) in
+              let at = ref (beginning - 1) in
+              while !at >= 0 && m.(!at) = replace do
+                m.(!at) <- beginning;
+                decr at
+              done
+            end;
+            score := !score +. (result /. float_of_int count);
+            partial.(i) <- result /. float_of_int count;
+            if indexes.(0) < !first_seen then
+              score :=
+                !score -. (float_of_int (!first_seen - indexes.(0)) *. 2.0);
+            first_seen := indexes.(0)
+      end)
+    search.spaces;
+  if !failed then None
+  else if partial_match && not !any then None
+  else
+    match single search.lower target.lower target.next with
+    | Some (whole, _) when whole > !score ->
+        if partial_match then
+          Array.iteri
+            (fun i _ -> partial.(i) <- whole /. float_of_int count)
+            partial;
+        Some whole
+    | _ -> Some !score
+
+let algorithm (search : search) target allow_spaces partial_match partial =
+  if (not allow_spaces) && search.contains_space then
+    spaces search target partial_match partial
+  else
+    match single search.lower target.lower target.next with
+    | Some (score, _) -> Some score
+    | None -> None
+
+let normalize score =
+  if score = neg then 0.0
+  else if score > 1.0 then score
+  else Float.exp ((((-.score +. 1.0) ** 0.04307) -. 1.0) *. -2.0)
+
+let denormalize score =
+  if score = 0.0 then neg
+  else if score > 1.0 then score
+  else 1.0 -. (((log score /. -2.0) +. 1.0) ** (1.0 /. 0.04307))
+
+(* fastpriorityqueue as fuzzysort hacks it: a min-heap on the score,
+   polled in this exact order, ties included. *)
+type heap = { mutable items : (float * int) array; mutable len : int }
+
+let heap_create () = { items = Array.make 16 (0.0, 0); len = 0 }
+
+let heap_sift heap =
+  let o = heap.len in
+  let a = ref 0 in
+  let v = heap.items.(0) in
+  let c = ref 1 in
+  while !c < o do
+    let s = !c + 1 in
+    a := !c;
+    if s < o && fst heap.items.(s) < fst heap.items.(!c) then a := s;
+    heap.items.((!a - 1) lsr 1) <- heap.items.(!a);
+    c := 1 + (!a lsl 1)
+  done;
+  let rec up () =
+    if !a > 0 then begin
+      let f = (!a - 1) lsr 1 in
+      if fst v < fst heap.items.(f) then begin
+        heap.items.(!a) <- heap.items.(f);
+        a := f;
+        up ()
+      end
+    end
+  in
+  up ();
+  heap.items.(!a) <- v
+
+let heap_add heap item =
+  if Array.length heap.items <= heap.len then begin
+    let grown = Array.make (max 16 (2 * Array.length heap.items)) (0.0, 0) in
+    Array.blit heap.items 0 grown 0 heap.len;
+    heap.items <- grown
+  end;
+  let a = ref heap.len in
+  heap.len <- heap.len + 1;
+  let rec up () =
+    if !a > 0 then begin
+      let parent = (!a - 1) lsr 1 in
+      if fst item < fst heap.items.(parent) then begin
+        heap.items.(!a) <- heap.items.(parent);
+        a := parent;
+        up ()
+      end
+    end
+  in
+  up ();
+  heap.items.(!a) <- item
+
+let heap_poll heap =
+  if heap.len = 0 then None
+  else begin
+    let top = heap.items.(0) in
+    heap.len <- heap.len - 1;
+    heap.items.(0) <- heap.items.(heap.len);
+    heap_sift heap;
+    Some top
+  end
+
+(* fuzzysort.go: [keys] gives each target's searchable strings
+   (empty/missing keys match nothing), [score_fn] receives the
+   per-key normalized scores, fuzzysort's own normalized score for
+   the target (best key, with a bonus for matching several), and
+   the target index. Returns matching indexes, best first. *)
+let go ?(threshold = 0.0) ?(limit = max_int) ~keys ~score_fn search targets =
+  if search = "" then []
+  else begin
+    let search = prepare_search search in
+    let threshold = denormalize threshold in
+    let heap = heap_create () in
+    let partial = Array.make (List.length search.spaces) neg in
+    let best = Array.make (List.length search.spaces) neg in
+    List.iteri
+      (fun index target ->
+        let prepared =
+          keys target
+          |> List.map (function
+               | Some key when key <> "" -> Some (prepare key)
+               | _ -> None)
+        in
+        let bitflags =
+          List.fold_left
+            (fun flags -> function
+              | Some (p : prepared) -> flags lor p.bitflags
+              | None -> flags)
+            0 prepared
+        in
+        if search.bitflags land bitflags = search.bitflags then begin
+          Array.fill best 0 (Array.length best) neg;
+          let results = Array.make (List.length prepared) neg in
+          List.iteri
+            (fun key target ->
+              match target with
+              | None -> ()
+              | Some target -> (
+                  match
+                    algorithm search target false search.contains_space partial
+                  with
+                  | None -> ()
+                  | Some result ->
+                      results.(key) <- result;
+                      if search.contains_space then
+                        for i = 0 to Array.length best - 1 do
+                          if partial.(i) > -1000.0 && best.(i) > neg then begin
+                            let tmp = (best.(i) +. partial.(i)) /. 4.0 in
+                            if tmp > best.(i) then best.(i) <- tmp
+                          end;
+                          if partial.(i) > best.(i) then best.(i) <- partial.(i)
+                        done))
+            prepared;
+          let matched =
+            if search.contains_space then
+              not (Array.exists (fun s -> s = neg) best)
+            else not (Array.for_all (fun s -> s = neg) results)
+          in
+          if matched then begin
+            let combined =
+              if search.contains_space then
+                Array.fold_left ( +. ) 0.0 best
+              else
+                Array.fold_left
+                  (fun combined result ->
+                    let bonus =
+                      if result > -1000.0 && combined > neg then
+                        max ((combined +. result) /. 4.0) combined
+                      else combined
+                    in
+                    max bonus result)
+                  neg results
+            in
+            let normalized = Array.map normalize results in
+            let total =
+              score_fn (Array.to_list normalized) (normalize combined) index
+            in
+            if total <> 0.0 && not (Float.is_nan total) then begin
+              let total = denormalize total in
+              if total >= threshold then begin
+                if heap.len < limit then heap_add heap (total, index)
+                else if limit > 0 && total > fst heap.items.(0) then begin
+                  heap.items.(0) <- (total, index);
+                  heap_sift heap
+                end
+              end
+            end
+          end
+        end)
+      targets;
+    let out = Array.make heap.len 0 in
+    for slot = Array.length out - 1 downto 0 do
+      match heap_poll heap with
+      | Some (_, index) -> out.(slot) <- index
+      | None -> ()
+    done;
+    Array.to_list out
+  end
+
+(* fuzzysort.single: normalized score of one search in one target. *)
+let single_score search target =
+  if search = "" || target = "" then None
+  else begin
+    let search = prepare_search search in
+    let partial = Array.make (List.length search.spaces) neg in
+    match algorithm search (prepare target) false false partial with
+    | Some score -> Some (normalize score)
+    | None -> None
+  end
+
+(* a.localeCompare(b) for the root locale, as Bun's ICU orders
+   ASCII: punctuation and symbols first in ICU's order, then
+   digits, then letters without regard to case; ties go to
+   lowercase first, then to code points. Other characters sort
+   after letters by code point. Transcribed from
+   packages/cli-rs/crates/api-types/src/js.rs locale_compare. *)
+let locale_symbols = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$"
+
+let locale_primary cp =
+  let rec find i =
+    if i >= String.length locale_symbols then None
+    else if Char.code locale_symbols.[i] = cp then Some i
+    else find (i + 1)
+  in
+  match find 0 with
+  | Some index -> (0, index)
+  | None ->
+      if cp >= 0x30 && cp <= 0x39 then (1, cp)
+      else if cp >= 0x41 && cp <= 0x5A then (2, cp + 32)
+      else if cp >= 0x61 && cp <= 0x7A then (2, cp)
+      else (3, cp)
+
+let is_uppercase_cp cp =
+  (cp >= 0x41 && cp <= 0x5A)
+  || (cp >= 0xC0 && cp <= 0xDE && cp <> 0xD7)
+  || (cp >= 0x391 && cp <= 0x3AB && cp <> 0x3A2)
+  || (cp >= 0x410 && cp <= 0x42F)
+
+let rec compare_lists compare a b =
+  match (a, b) with
+  | [], [] -> 0
+  | [], _ -> -1
+  | _, [] -> 1
+  | x :: xs, y :: ys ->
+      let c = compare x y in
+      if c <> 0 then c else compare_lists compare xs ys
+
+let locale_compare a b =
+  let a_cps = codepoints a and b_cps = codepoints b in
+  let primary =
+    compare_lists
+      (fun (a1, a2) (b1, b2) ->
+        let c = compare a1 b1 in
+        if c <> 0 then c else compare a2 b2)
+      (List.map locale_primary a_cps)
+      (List.map locale_primary b_cps)
+  in
+  if primary <> 0 then primary
+  else begin
+    let case =
+      compare_lists compare
+        (List.map is_uppercase_cp a_cps)
+        (List.map is_uppercase_cp b_cps)
+    in
+    if case <> 0 then case else String.compare a b
+  end
+
+(* localeCompare with sensitivity "base": only base letters count,
+   case and accents ignored. *)
+let locale_compare_base a b =
+  let fold s =
+    remove_accents s |> codepoints |> List.concat_map lowercase_cp
+    |> List.map locale_primary
+  in
+  compare_lists
+    (fun (a1, a2) (b1, b2) ->
+      let c = compare a1 b1 in
+      if c <> 0 then c else compare a2 b2)
+    (fold a) (fold b)
+end
+let fz_csv arr =
+  String.concat "," (List.map string_of_int (Array.to_list arr))
+let fz_search_render text =
+  let s = Fuzzy.prepare_search text in
+  fz_csv s.Fuzzy.lower ^ "|" ^ string_of_int s.Fuzzy.bitflags
+  ^ (if s.Fuzzy.contains_space then "|space|" else "|nospace|")
+  ^ String.concat ";"
+      (List.map (fun (w : Fuzzy.search) -> fz_csv w.Fuzzy.lower)
+         s.Fuzzy.spaces)
+let fz_prepare_render text =
+  let p = Fuzzy.prepare text in
+  fz_csv p.Fuzzy.lower ^ "|" ^ string_of_int p.Fuzzy.bitflags
+  ^ "|" ^ fz_csv p.Fuzzy.next
+let fz_single_render search target =
+  match Fuzzy.single_score search target with
+  | None -> "none"
+  | Some score -> fz_fmt10 score
+let fz_heap_render packed =
+  let heap = Fuzzy.heap_create () in
+  List.iteri
+    (fun i item ->
+      if item <> "" then
+        Fuzzy.heap_add heap (float_of_string item, i))
+    (String.split_on_char ',' packed);
+  let out = ref [] in
+  let rec drain () =
+    match Fuzzy.heap_poll heap with
+    | Some (_, idx) -> out := idx :: !out; drain ()
+    | None -> () in
+  drain ();
+  String.concat "," (List.map string_of_int (List.rev !out))
+let fz_go_render search packed threshold limit kind =
+  let calls = ref [] in
+  let score_fn keys total index =
+    calls :=
+      Printf.sprintf "%d:%s:[%s]" index (fz_fmt10 total)
+        (String.concat "," (List.map fz_fmt10 keys))
+      :: !calls;
+    match kind with
+    | 1 -> List.fold_left ( +. ) 0.0 keys
+    | 2 -> (match keys with k :: _ -> k | [] -> 0.0)
+    | 3 -> 0.0
+    | 4 -> Float.nan
+    | 5 -> total *. 2.0
+    | 6 -> float_of_int index
+    | 7 -> 0.5
+    | _ -> total in
+  let targets =
+    List.map
+      (fun line ->
+        String.split_on_char '\t' line
+        |> List.map (fun k -> if k = "" then None else Some k))
+      (String.split_on_char '\n' packed) in
+  let result =
+    Fuzzy.go ~threshold:(float_of_string threshold) ~limit
+      ~keys:(fun keys -> keys) ~score_fn search targets in
+  String.concat "," (List.map string_of_int result)
+  ^ "|" ^ String.concat ";" (List.rev !calls)
+
+let dbg_real_file_exists = Sys.file_exists
+let dbg_real_command = Sys.command
+module Debug_log = struct
+  module Mutex = struct
+    type t = unit
+    let create () = ()
+    let lock _ = ()
+    let unlock _ = ()
+  end
+  module Sys = struct
+    let os_type = "Unix"
+    let executable_name = "opencode-test"
+    let env_ref : (string * string) list ref = ref []
+    let getenv_opt name = List.assoc_opt name !env_ref
+    let file_exists = dbg_real_file_exists
+  end
+  module Unix = struct
+    type error = EEXIST
+    exception Unix_error of error * string * string
+    type tm = {
+      tm_sec : int; tm_min : int; tm_hour : int; tm_mday : int;
+      tm_mon : int; tm_year : int; tm_wday : int; tm_yday : int;
+      tm_isdst : bool }
+    let gettimeofday () = 1766534523.0045
+    let localtime _ =
+      { tm_sec = 3; tm_min = 2; tm_hour = 1; tm_mday = 23;
+        tm_mon = 11; tm_year = 126; tm_wday = 3; tm_yday = 356;
+        tm_isdst = false }
+    let getpid () = 4242
+    let mkdir path _mode =
+      if dbg_real_file_exists path then
+        raise (Unix_error (EEXIST, "mkdir", path))
+      else
+        ignore
+          (dbg_real_command ("mkdir -p " ^ Filename.quote path))
+  end
+  module Global_paths = struct
+    type t = { log : string }
+    let log_ref = ref ""
+    let current () = { log = !log_ref }
+  end
+(* Opt-in diagnostic log for field reports (user request
+   2026-12-18: WSL free-model failure, send the log back).
+   Enabled by OPENCODE_DEBUG_LOG=1 or --log-level debug|all.
+   Writes to <data>/log/opencode-debug-<timestamp>-<pid>.log
+   (the Global_paths log directory, e.g.
+   ~/.local/share/opencode/log/), creating the directory.
+   The path is printed to stderr at startup so the user can
+   find and send the file. Default off: [enabled] is one ref
+   read and [log] returns immediately.
+
+   Never record secrets: callers pass host/path only (no
+   query, no headers, no body), and [redact] scrubs token
+   shapes out of free text (error messages) as a backstop. *)
+
+let mutex = Mutex.create ()
+let state : [ `Unset | `Off | `On of out_channel * string ] ref =
+  ref `Unset
+
+let env_enabled () =
+  match Sys.getenv_opt "OPENCODE_DEBUG_LOG" with
+  | Some ("1" | "true" | "TRUE" | "yes") -> true
+  | _ -> false
+
+let args_enabled args =
+  let rec go = function
+    | "--log-level" :: value :: _ ->
+        List.mem (String.lowercase_ascii value) [ "debug"; "all"; "trace" ]
+    | arg :: rest ->
+        let prefix = "--log-level=" in
+        if
+          String.length arg > String.length prefix
+          && String.sub arg 0 (String.length prefix) = prefix
+        then
+          List.mem
+            (String.lowercase_ascii
+               (String.sub arg (String.length prefix)
+                  (String.length arg - String.length prefix)))
+            [ "debug"; "all"; "trace" ]
+        else go rest
+    | [] -> false
+  in
+  go args
+
+let mkdir_p dir =
+  let rec go path =
+    if path <> "" && path <> "/" && not (Sys.file_exists path) then begin
+      go (Filename.dirname path);
+      try Unix.mkdir path 0o755 with Unix.Unix_error _ -> ()
+    end
+  in
+  go dir
+
+let timestamp () =
+  let t = Unix.localtime (Unix.gettimeofday ()) in
+  Printf.sprintf "%04d%02d%02d-%02d%02d%02d" (t.Unix.tm_year + 1900)
+    (t.Unix.tm_mon + 1) t.Unix.tm_mday t.Unix.tm_hour t.Unix.tm_min
+    t.Unix.tm_sec
+
+let clock () =
+  let now = Unix.gettimeofday () in
+  let t = Unix.localtime now in
+  Printf.sprintf "%02d:%02d:%02d.%03d" t.Unix.tm_hour t.Unix.tm_min
+    t.Unix.tm_sec
+    (int_of_float ((now -. floor now) *. 1000.))
+
+let read_first_line path =
+  try
+    let ic = open_in path in
+    let line = try input_line ic with End_of_file -> "" in
+    close_in ic;
+    String.trim line
+  with Sys_error _ -> ""
+
+let contains_ci haystack needle =
+  let h = String.lowercase_ascii haystack in
+  let n = String.lowercase_ascii needle in
+  let rec go i =
+    i + String.length n <= String.length h
+    && (String.sub h i (String.length n) = n || go (i + 1))
+  in
+  String.length n > 0 && go 0
+
+let os_description () =
+  let ostype = read_first_line "/proc/sys/kernel/ostype" in
+  let osrelease = read_first_line "/proc/sys/kernel/osrelease" in
+  let wsl =
+    contains_ci osrelease "microsoft" || contains_ci osrelease "wsl"
+    || Sys.getenv_opt "WSL_DISTRO_NAME" <> None
+    || Sys.getenv_opt "WSL_INTEROP" <> None
+  in
+  Printf.sprintf "os_type=%s ostype=%s osrelease=%s wsl=%b%s" Sys.os_type
+    (if ostype = "" then "?" else ostype)
+    (if osrelease = "" then "?" else osrelease)
+    wsl
+    (match Sys.getenv_opt "WSL_DISTRO_NAME" with
+     | Some distro -> " wsl_distro=" ^ distro
+     | None -> "")
+
+(* Scrub credential shapes from free text. Token characters
+   after a known prefix / sensitive key are replaced. *)
+let redact text =
+  let n = String.length text in
+  let buf = Buffer.create n in
+  let is_token_char c =
+    (c >= 'a' && c <= 'z')
+    || (c >= 'A' && c <= 'Z')
+    || (c >= '0' && c <= '9')
+    || c = '-' || c = '_' || c = '.' || c = '~' || c = '+' || c = '/'
+    || c = '='
+  in
+  let prefixes =
+    [
+      "bearer ";
+      "sk-";
+      "sk_";
+      "ghp_";
+      "gho_";
+      "github_pat_";
+      "xoxb-";
+      "xoxp-";
+      "akia";
+    ]
+  in
+  let sensitive_keys =
+    [
+      "authorization";
+      "api_key";
+      "api-key";
+      "apikey";
+      "access_token";
+      "refresh_token";
+      "token";
+      "secret";
+      "password";
+      "x-api-key";
+    ]
+  in
+  let lower = String.lowercase_ascii text in
+  let starts_with_at i prefix =
+    i + String.length prefix <= n
+    && String.sub lower i (String.length prefix) = prefix
+  in
+  let rec skip_token i =
+    if i < n && is_token_char text.[i] then skip_token (i + 1) else i
+  in
+  let rec go i =
+    if i >= n then ()
+    else
+      match List.find_opt (starts_with_at i) prefixes with
+      | Some prefix ->
+          Buffer.add_string buf (String.sub text i (String.length prefix));
+          Buffer.add_string buf "[redacted]";
+          go (skip_token (i + String.length prefix))
+      | None -> (
+          match List.find_opt (starts_with_at i) sensitive_keys with
+          | Some key ->
+              (* key, then separators (:=, quotes, spaces), then
+                 the value token if any. *)
+              Buffer.add_string buf (String.sub text i (String.length key));
+              let j = ref (i + String.length key) in
+              while
+                !j < n
+                && List.mem text.[!j] [ ' '; '\t'; ':'; '='; '"'; '\'' ]
+              do
+                Buffer.add_char buf text.[!j];
+                incr j
+              done;
+              if !j < n && is_token_char text.[!j] then begin
+                Buffer.add_string buf "[redacted]";
+                go (skip_token !j)
+              end
+              else go !j
+          | None ->
+              Buffer.add_char buf text.[i];
+              go (i + 1))
+  in
+  go 0;
+  Buffer.contents buf
+
+let truncate ?(max = 500) text =
+  if String.length text <= max then text
+  else String.sub text 0 max ^ "...[truncated]"
+
+let write_line line =
+  match !state with
+  | `On (oc, _) ->
+      Mutex.lock mutex;
+      (try
+         output_string oc (clock ());
+         output_char oc ' ';
+         output_string oc (redact line);
+         output_char oc '\n';
+         flush oc
+       with Sys_error _ -> ());
+      Mutex.unlock mutex
+  | _ -> ()
+
+let enabled () =
+  match !state with
+  | `On _ -> true
+  | `Off -> false
+  | `Unset -> env_enabled ()
+
+let log line = if enabled () then write_line line
+
+let logf fmt = Printf.ksprintf log fmt
+
+let path () =
+  match !state with `On (_, path) -> Some path | _ -> None
+
+(* Idempotent. [args] is the CLI argv tail; [version] is the
+   aligned opencode version. Also called lazily (env only)
+   from [ensure] when a request happens without CLI init. *)
+let init ?(args = []) ?(version = "?") () =
+  match !state with
+  | `On _ | `Off -> ()
+  | `Unset ->
+      if not (env_enabled () || args_enabled args) then state := `Off
+      else begin
+        let log_dir = (Global_paths.current ()).Global_paths.log in
+        mkdir_p log_dir;
+        let file =
+          Filename.concat log_dir
+            (Printf.sprintf "opencode-debug-%s-%d.log" (timestamp ())
+               (Unix.getpid ()))
+        in
+        match open_out_gen [ Open_append; Open_creat; Open_text ] 0o600 file with
+        | exception Sys_error message ->
+            state := `Off;
+            Printf.eprintf
+              "opencode: debug log disabled, cannot open %s: %s\n%!" file
+              message
+        | oc ->
+            state := `On (oc, file);
+            (* Announce only the explicit env opt-in: --log-level
+               debug|all must stay byte-identical to the original
+               (e.g. --log-level debug --help prints no extra
+               line). *)
+            if env_enabled () then
+              Printf.eprintf "opencode: debug log: %s\n%!" file;
+            logf "debug log started version=%s exe=%s pid=%d" version
+              Sys.executable_name (Unix.getpid ());
+            log (os_description ());
+            logf "transport_env=%s sqrequest_env=%s"
+              (Option.value (Sys.getenv_opt "OPENCODE_TRANSPORT")
+                 ~default:"(unset)")
+              (match Sys.getenv_opt "OPENCODE_SQREQUEST" with
+               | Some path -> path
+               | None -> "(unset)")
+      end
+
+let ensure () =
+  match !state with `Unset -> init () | _ -> ()
+
+(* For tests: reset so a fresh init can run in-process. *)
+let reset_for_test () =
+  (match !state with
+   | `On (oc, _) -> (try close_out oc with Sys_error _ -> ())
+   | _ -> ());
+  state := `Unset
+end
+let dbg_set_env pairs = Debug_log.Sys.env_ref := pairs
+let dbg_env_render value =
+  dbg_set_env
+    (match value with
+     | None -> []
+     | Some v -> [ ("OPENCODE_DEBUG_LOG", v) ]);
+  Debug_log.env_enabled ()
+let dbg_os_desc os_type ostype osrelease distro interop =
+  let wsl =
+    Debug_log.contains_ci osrelease "microsoft"
+    || Debug_log.contains_ci osrelease "wsl"
+    || distro <> None || interop in
+  Printf.sprintf "os_type=%s ostype=%s osrelease=%s wsl=%b%s"
+    os_type
+    (if ostype = "" then "?" else ostype)
+    (if osrelease = "" then "?" else osrelease)
+    wsl
+    (match distro with
+     | Some d -> " wsl_distro=" ^ d
+     | None -> "")
+let dbg_read_lines path =
+  try
+    let ic = open_in path in
+    let rec go acc =
+      match input_line ic with
+      | line -> go (line :: acc)
+      | exception End_of_file -> List.rev acc in
+    let lines = go [] in
+    close_in ic;
+    lines
+  with Sys_error _ -> []
+let dbg_scenario name =
+  let dir_a = "/tmp/th-dbg47-a" in
+  let file_a =
+    dir_a ^ "/opencode-debug-20261223-010203-4242.log" in
+  (try Sys.remove file_a with Sys_error _ -> ());
+  ignore (Sys.command "rm -rf /tmp/th-dbg47-a /tmp/th-dbg47-file");
+  Debug_log.reset_for_test ();
+  let render state path announce stderr lines =
+    state ^ "|" ^ path ^ "|"
+    ^ (if announce then "true" else "false")
+    ^ "|" ^ stderr ^ "|" ^ String.concat ";" lines in
+  let norm_lines lines =
+    List.mapi
+      (fun i line ->
+        if i = 1 then "01:02:03.004 <os>" else line)
+      lines in
+  match name with
+  | "unset_off" ->
+      dbg_set_env [];
+      Debug_log.Global_paths.log_ref := dir_a;
+      Debug_log.init ~args:[] ~version:"1.2.3" ();
+      render "off" "" false "" []
+  | "args_on" ->
+      dbg_set_env
+        [ ("OPENCODE_TRANSPORT", "http");
+          ("OPENCODE_SQREQUEST", "/bin/sq") ];
+      Debug_log.Global_paths.log_ref := dir_a;
+      Debug_log.init ~args:[ "--log-level"; "debug" ]
+        ~version:"1.2.3" ();
+      render "on"
+        (Option.value (Debug_log.path ()) ~default:"")
+        false "" (norm_lines (dbg_read_lines file_a))
+  | "env_on" ->
+      dbg_set_env [ ("OPENCODE_DEBUG_LOG", "1") ];
+      Debug_log.Global_paths.log_ref := dir_a;
+      Debug_log.init ~args:[] ~version:"9.9" ();
+      render "on"
+        (Option.value (Debug_log.path ()) ~default:"")
+        true
+        ("opencode: debug log: " ^ file_a)
+        (norm_lines (dbg_read_lines file_a))
+  | "open_fail" ->
+      let oc = open_out "/tmp/th-dbg47-file" in
+      close_out oc;
+      dbg_set_env [ ("OPENCODE_DEBUG_LOG", "yes") ];
+      Debug_log.Global_paths.log_ref := "/tmp/th-dbg47-file/sub";
+      Debug_log.init ~args:[] ~version:"1.0" ();
+      render "off" "" false
+        ("opencode: debug log disabled, cannot open "
+         ^ "/tmp/th-dbg47-file/sub"
+         ^ "/opencode-debug-20261223-010203-4242.log: <err>")
+        []
+  | "already_off" ->
+      dbg_set_env [];
+      Debug_log.Global_paths.log_ref := dir_a;
+      Debug_log.init ~args:[] ~version:"1.0" ();
+      dbg_set_env [ ("OPENCODE_DEBUG_LOG", "1") ];
+      Debug_log.init ~args:[] ~version:"1.0" ();
+      render "off" "" false "" []
+  | "already_on" ->
+      dbg_set_env [ ("OPENCODE_DEBUG_LOG", "1") ];
+      Debug_log.Global_paths.log_ref := dir_a;
+      Debug_log.init ~args:[] ~version:"1.0" ();
+      Debug_log.init ~args:[] ~version:"2.0" ();
+      render "on"
+        (Option.value (Debug_log.path ()) ~default:"")
+        false "" []
+  | "write_on" ->
+      dbg_set_env [ ("OPENCODE_DEBUG_LOG", "true") ];
+      Debug_log.Global_paths.log_ref := dir_a;
+      Debug_log.init ~args:[] ~version:"1.0" ();
+      Debug_log.log "hello token=abc123 world";
+      let lines = dbg_read_lines file_a in
+      (match List.rev lines with
+       | last :: _ -> last
+       | [] -> "")
+  | "write_off" ->
+      dbg_set_env [];
+      Debug_log.Global_paths.log_ref := dir_a;
+      Debug_log.init ~args:[] ~version:"1.0" ();
+      Debug_log.log "hello token=abc123";
+      if Debug_log.enabled () then "enabled" else ""
+  | _ -> "?"
+let dbg_mkdir_render dir existing =
+  ignore (Sys.command "rm -rf /tmp/th-dbg47-mk");
+  List.iter
+    (fun path ->
+      ignore
+        (Sys.command ("mkdir -p " ^ Filename.quote path)))
+    existing;
+  Debug_log.mkdir_p dir;
+  let rec chain path acc =
+    if path = "" || path = "/" then acc
+    else if List.mem path existing then acc
+    else chain (Filename.dirname path) (path :: acc) in
+  let planned = chain dir [] in
+  let created =
+    List.filter (fun path -> Sys.file_exists path) planned in
+  ignore (Sys.command "rm -rf /tmp/th-dbg47-mk");
+  String.concat "," created
+
+let () =
+  line "fz.accents_ascii" (Fuzzy.remove_accents "hello");
+  line "fz.accents_accents" (Fuzzy.remove_accents "café résumé");
+  line "fz.accents_marks" (Fuzzy.remove_accents "éà");
+  line "fz.accents_ae" (Fuzzy.remove_accents "Æsop æther");
+  line "fz.accents_kelvin" (Fuzzy.remove_accents "KÅ");
+  line "fz.accents_empty" (Fuzzy.remove_accents "");
+  line "fz.accents_greek" (Fuzzy.remove_accents "αβγ");
+  line "fz.accents_mixed" (Fuzzy.remove_accents "naïve façade Œuvre");
+  line "fz.trim_plain" (Fuzzy.trim_js "  hello  ");
+  line "fz.trim_tabs" (Fuzzy.trim_js "\t\n x \n");
+  line "fz.trim_nbsp" (Fuzzy.trim_js " x ");
+  line "fz.trim_ideo" (Fuzzy.trim_js "　x　");
+  line "fz.trim_only_ws" (Fuzzy.trim_js "   ");
+  line "fz.trim_inner" (Fuzzy.trim_js " a b ");
+  line "fz.trim_bom" (Fuzzy.trim_js "﻿x﻿");
+  line "fz.split_basic" (String.concat "," (Fuzzy.split_js_whitespace "foo bar baz"));
+  line "fz.split_multi" (String.concat "," (Fuzzy.split_js_whitespace "  a  b\tc\n"));
+  line "fz.split_nbsp" (String.concat "," (Fuzzy.split_js_whitespace "a b"));
+  line "fz.split_empty" (String.concat "," (Fuzzy.split_js_whitespace ""));
+  line "fz.split_only_ws" (String.concat "," (Fuzzy.split_js_whitespace "  "));
+  line "fz.search_word" (fz_search_render "hello");
+  line "fz.search_upper" (fz_search_render "HelloWorld");
+  line "fz.search_spaces" (fz_search_render "foo bar foo");
+  line "fz.search_accent_space" (fz_search_render "café noir");
+  line "fz.search_digits" (fz_search_render "abc123");
+  line "fz.search_symbols" (fz_search_render "a-b_c.d");
+  line "fz.search_empty" (fz_search_render "");
+  line "fz.search_only_space" (fz_search_render "   ");
+  line "fz.search_dotted_i" (fz_search_render "İstanbul");
+  line "fz.search_emoji" (fz_search_render "a😀b");
+  line "fz.search_greek_upper" (fz_search_render "ΑΒΓ");
+  line "fz.search_cyrillic" (fz_search_render "ПРИВЕТ");
+  line "fz.search_fullwidth" (fz_search_render "ＡＢＣ");
+  line "fz.prepare_camel" (fz_prepare_render "fooBarBaz");
+  line "fz.prepare_snake" (fz_prepare_render "foo_bar_baz");
+  line "fz.prepare_path" (fz_prepare_render "src/lib/fuzzy.ml");
+  line "fz.prepare_upper_run" (fz_prepare_render "HTTPServer");
+  line "fz.prepare_digits" (fz_prepare_render "abc123def");
+  line "fz.prepare_empty" (fz_prepare_render "");
+  line "fz.prepare_single" (fz_prepare_render "x");
+  line "fz.prepare_spaces" (fz_prepare_render "hello world");
+  line "fz.prepare_accent" (fz_prepare_render "caféNoir");
+  line "fz.prepare_dots" (fz_prepare_render "...foo...bar");
+  line "fz.single_exact" (fz_single_render "hello" "hello");
+  line "fz.single_prefix" (fz_single_render "hell" "hello world");
+  line "fz.single_subseq" (fz_single_render "hlo" "hello");
+  line "fz.single_camel" (fz_single_render "fb" "fooBar");
+  line "fz.single_snake" (fz_single_render "fb" "foo_bar");
+  line "fz.single_path" (fz_single_render "fzm" "src/fuzzy.ml");
+  line "fz.single_nomatch" (fz_single_render "xyz" "hello");
+  line "fz.single_empty_search" (fz_single_render "" "hello");
+  line "fz.single_empty_target" (fz_single_render "x" "");
+  line "fz.single_case" (fz_single_render "HELLO" "hello");
+  line "fz.single_accent" (fz_single_render "cafe" "café");
+  line "fz.single_accent_search" (fz_single_render "café" "cafe");
+  line "fz.single_spaces" (fz_single_render "foo bar" "foo bar baz");
+  line "fz.single_spaces_rev" (fz_single_render "bar foo" "foo bar baz");
+  line "fz.single_spaces_partial" (fz_single_render "foo zzz" "foo bar");
+  line "fz.single_single_char" (fz_single_render "a" "banana");
+  line "fz.single_long" (fz_single_render "abcdefghijklmnopqrstuvwxyz" "abcdefghijklmnopqrstuvwxyz");
+  line "fz.single_repeat" (fz_single_render "aaa" "aaaaaa");
+  line "fz.single_beginnings" (fz_single_render "hw" "hello world");
+  line "fz.single_mid_word" (fz_single_render "ell" "hello");
+  line "fz.single_emoji" (fz_single_render "ab" "a😀b");
+  line "fz.single_digits" (fz_single_render "a1" "abc123");
+  line "fz.single_many_beginnings" (fz_single_render "ab" "a b c d e f g h i j k l m n o p q r s t u v w x y z");
+  line "fz.single_backtrack" (fz_single_render "abc" "aXbXc abc");
+  line "fz.single_substring_late" (fz_single_render "bar" "foobar bar");
+  line "fz.normalize_zero" (fz_fmt10 (Fuzzy.normalize (0.0)));
+  line "fz.denormalize_zero" (fz_fmt10 (Fuzzy.denormalize (0.0)));
+  line "fz.normalize_one" (fz_fmt10 (Fuzzy.normalize (1.0)));
+  line "fz.denormalize_one" (fz_fmt10 (Fuzzy.denormalize (1.0)));
+  line "fz.normalize_half" (fz_fmt10 (Fuzzy.normalize (0.5)));
+  line "fz.denormalize_half" (fz_fmt10 (Fuzzy.denormalize (0.5)));
+  line "fz.normalize_small" (fz_fmt10 (Fuzzy.normalize (0.001)));
+  line "fz.denormalize_small" (fz_fmt10 (Fuzzy.denormalize (0.001)));
+  line "fz.normalize_near_one" (fz_fmt10 (Fuzzy.normalize (0.999)));
+  line "fz.denormalize_near_one" (fz_fmt10 (Fuzzy.denormalize (0.999)));
+  line "fz.normalize_over" (fz_fmt10 (Fuzzy.normalize (2.5)));
+  line "fz.denormalize_over" (fz_fmt10 (Fuzzy.denormalize (2.5)));
+  line "fz.normalize_neg_score" (fz_fmt10 (Fuzzy.normalize (-10.0)));
+  line "fz.denormalize_neg_score" (fz_fmt10 (Fuzzy.denormalize (-10.0)));
+  line "fz.normalize_very_neg" (fz_fmt10 (Fuzzy.normalize (-1000.0)));
+  line "fz.denormalize_very_neg" (fz_fmt10 (Fuzzy.denormalize (-1000.0)));
+  line "fz.normalize_neginf" (fz_fmt10 (Fuzzy.normalize Float.neg_infinity));
+  line "fz.heap_sorted" (fz_heap_render "1,2,3,4,5");
+  line "fz.heap_rev" (fz_heap_render "5,4,3,2,1");
+  line "fz.heap_ties" (fz_heap_render "2,2,2,2");
+  line "fz.heap_mixed" (fz_heap_render "3,1,4,1,5,9,2,6");
+  line "fz.heap_neg" (fz_heap_render "-5,0,-10,3");
+  line "fz.heap_many" (fz_heap_render "0,37,24,11,48,35,22,9,46,33,20,7,44,31,18,5,42,29,16,3,40,27,14,1,38,25,12,49,36,23,10,47,34,21,8,45,32,19,6,43");
+  line "fz.heap_single" (fz_heap_render "7");
+  line "fz.heap_floats" (fz_heap_render "1.5,0.5,2.5,0.5");
+  line "fz.go_basic" (fz_go_render "hello" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0" 100 0);
+  line "fz.go_camel" (fz_go_render "fb" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0" 100 0);
+  line "fz.go_limit2" (fz_go_render "hello" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0" 2 0);
+  line "fz.go_limit0" (fz_go_render "hello" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0" 0 0);
+  line "fz.go_threshold" (fz_go_render "hello" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0.9" 100 0);
+  line "fz.go_spaces" (fz_go_render "foo bar" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0" 100 0);
+  line "fz.go_empty_search" (fz_go_render "" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0" 100 0);
+  line "fz.go_nomatch" (fz_go_render "qqq" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0" 100 0);
+  line "fz.go_keys" (fz_go_render "hello" "hello\tworld\nfoo\thello\n\t\nbar" "0" 100 0);
+  line "fz.go_keys_sum" (fz_go_render "hello" "hello\tworld\nfoo\thello" "0" 100 1);
+  line "fz.go_keys_first" (fz_go_render "hello" "world\thello\nhello\tworld" "0" 100 2);
+  line "fz.go_score_zero" (fz_go_render "hello" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0" 100 3);
+  line "fz.go_score_nan" (fz_go_render "hello" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0" 100 4);
+  line "fz.go_score_double" (fz_go_render "hello" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0" 100 5);
+  line "fz.go_score_index" (fz_go_render "hello" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0" 100 6);
+  line "fz.go_score_const" (fz_go_render "hello" "hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz" "0" 3 7);
+  line "fz.go_spaces_keys" (fz_go_render "foo bar" "foo\tbar\nfoo bar\nbar\tfoo" "0" 100 0);
+  line "fz.go_ties" (fz_go_render "a" "a\na\na\na" "0" 100 0);
+  line "fz.go_ties_limit" (fz_go_render "a" "a\na\na\na\na\na" "0" 3 0);
+  i "fz.locale_alpha" (Fuzzy.locale_compare "apple" "banana");
+  i "fz.locale_base_alpha" (Fuzzy.locale_compare_base "apple" "banana");
+  i "fz.locale_case" (Fuzzy.locale_compare "Apple" "apple");
+  i "fz.locale_base_case" (Fuzzy.locale_compare_base "Apple" "apple");
+  i "fz.locale_case_rev" (Fuzzy.locale_compare "apple" "Apple");
+  i "fz.locale_base_case_rev" (Fuzzy.locale_compare_base "apple" "Apple");
+  i "fz.locale_digits" (Fuzzy.locale_compare "a2" "a10");
+  i "fz.locale_base_digits" (Fuzzy.locale_compare_base "a2" "a10");
+  i "fz.locale_symbol" (Fuzzy.locale_compare "_foo" "foo");
+  i "fz.locale_base_symbol" (Fuzzy.locale_compare_base "_foo" "foo");
+  i "fz.locale_space" (Fuzzy.locale_compare " foo" "foo");
+  i "fz.locale_base_space" (Fuzzy.locale_compare_base " foo" "foo");
+  i "fz.locale_equal" (Fuzzy.locale_compare "same" "same");
+  i "fz.locale_base_equal" (Fuzzy.locale_compare_base "same" "same");
+  i "fz.locale_prefix" (Fuzzy.locale_compare "app" "apple");
+  i "fz.locale_base_prefix" (Fuzzy.locale_compare_base "app" "apple");
+  i "fz.locale_empty" (Fuzzy.locale_compare "" "a");
+  i "fz.locale_base_empty" (Fuzzy.locale_compare_base "" "a");
+  i "fz.locale_both_empty" (Fuzzy.locale_compare "" "");
+  i "fz.locale_base_both_empty" (Fuzzy.locale_compare_base "" "");
+  i "fz.locale_accent" (Fuzzy.locale_compare "café" "cafe");
+  i "fz.locale_base_accent" (Fuzzy.locale_compare_base "café" "cafe");
+  i "fz.locale_upper_accent" (Fuzzy.locale_compare "Éclair" "eclair");
+  i "fz.locale_base_upper_accent" (Fuzzy.locale_compare_base "Éclair" "eclair");
+  i "fz.locale_punct_order" (Fuzzy.locale_compare "a-b" "a_b");
+  i "fz.locale_base_punct_order" (Fuzzy.locale_compare_base "a-b" "a_b");
+  i "fz.locale_greek" (Fuzzy.locale_compare "α" "a");
+  i "fz.locale_base_greek" (Fuzzy.locale_compare_base "α" "a");
+  b "dbg.env_none" (dbg_env_render None);
+  b "dbg.env_one" (dbg_env_render (Some "1"));
+  b "dbg.env_true" (dbg_env_render (Some "true"));
+  b "dbg.env_TRUE" (dbg_env_render (Some "TRUE"));
+  b "dbg.env_yes" (dbg_env_render (Some "yes"));
+  b "dbg.env_zero" (dbg_env_render (Some "0"));
+  b "dbg.env_empty" (dbg_env_render (Some ""));
+  b "dbg.env_True" (dbg_env_render (Some "True"));
+  b "dbg.env_on" (dbg_env_render (Some "on"));
+  b "dbg.args_none" (Debug_log.args_enabled []);
+  b "dbg.args_debug" (Debug_log.args_enabled ["--log-level"; "debug"]);
+  b "dbg.args_all_eq" (Debug_log.args_enabled ["--log-level=all"]);
+  b "dbg.args_trace_caps" (Debug_log.args_enabled ["--log-level"; "TRACE"]);
+  b "dbg.args_info" (Debug_log.args_enabled ["--log-level"; "info"]);
+  b "dbg.args_missing_val" (Debug_log.args_enabled ["--log-level"]);
+  b "dbg.args_later" (Debug_log.args_enabled ["--help"; "--log-level"; "debug"]);
+  b "dbg.args_first_wins_info" (Debug_log.args_enabled ["--log-level"; "info"; "--log-level"; "debug"]);
+  b "dbg.args_eq_empty" (Debug_log.args_enabled ["--log-level="]);
+  b "dbg.args_prefix_only" (Debug_log.args_enabled ["--log-levelx"; "debug"]);
+  b "dbg.args_debug_eq_caps" (Debug_log.args_enabled ["--log-level=Debug"]);
+  line "dbg.redact_bearer" (Debug_log.redact "Authorization: Bearer abc123.def");
+  line "dbg.redact_sk" (Debug_log.redact "key sk-abc123XYZ end");
+  line "dbg.redact_ghp" (Debug_log.redact "token ghp_abc123 rest");
+  line "dbg.redact_akia" (Debug_log.redact "AKIAIOSFODNN7EXAMPLE here");
+  line "dbg.redact_api_key" (Debug_log.redact "api_key=secret123 other");
+  line "dbg.redact_password" (Debug_log.redact "password: hunter2 done");
+  line "dbg.redact_quoted" (Debug_log.redact "\"token\": \"abc123\"");
+  line "dbg.redact_no_value" (Debug_log.redact "token: , next");
+  line "dbg.redact_plain" (Debug_log.redact "nothing sensitive here");
+  line "dbg.redact_x_api_key" (Debug_log.redact "x-api-key: abc123");
+  line "dbg.redact_multi" (Debug_log.redact "sk-aaa and password=bbb end");
+  line "dbg.redact_prefix_in_word" (Debug_log.redact "task-abc123");
+  line "dbg.redact_github_pat" (Debug_log.redact "github_pat_11ABCDEFG0abc");
+  line "dbg.redact_empty" (Debug_log.redact "");
+  line "dbg.truncate_short" (Debug_log.truncate ~max:500 "hello");
+  line "dbg.truncate_exact" (Debug_log.truncate ~max:5 "hello");
+  line "dbg.truncate_over" (Debug_log.truncate ~max:5 "hello world");
+  line "dbg.truncate_zero" (Debug_log.truncate ~max:0 "x");
+  line "dbg.truncate_empty" (Debug_log.truncate ~max:5 "");
+  b "dbg.contains_found" (Debug_log.contains_ci "Hello World" "world");
+  b "dbg.contains_missing" (Debug_log.contains_ci "hello" "xyz");
+  b "dbg.contains_empty_needle" (Debug_log.contains_ci "hello" "");
+  b "dbg.contains_wsl" (Debug_log.contains_ci "5.15-microsoft-standard" "MICROSOFT");
+  line "dbg.os_linux" (dbg_os_desc "Unix" "Linux" "6.8.0" None false);
+  line "dbg.os_wsl" (dbg_os_desc "Unix" "Linux" "5.15-microsoft" (Some "Ubuntu") false);
+  line "dbg.os_empty" (dbg_os_desc "Unix" "" "" None false);
+  line "dbg.os_interop" (dbg_os_desc "Unix" "Linux" "6.8" None true);
+  line "dbg.os_distro_only" (dbg_os_desc "Unix" "Linux" "6.8" (Some "Debian") false);
+  line "dbg.timestamp" (Debug_log.timestamp ());
+  line "dbg.clock" (Debug_log.clock ());
+  line "dbg.mkdir_nested" (dbg_mkdir_render "/tmp/th-dbg47-mk/a/b/c" []);
+  line "dbg.mkdir_partial" (dbg_mkdir_render "/tmp/th-dbg47-mk/a/b/c" ["/tmp/th-dbg47-mk/a"]);
+  line "dbg.mkdir_exists" (dbg_mkdir_render "/tmp/th-dbg47-mk/a" ["/tmp/th-dbg47-mk/a"]);
+  line "dbg.mkdir_root" (dbg_mkdir_render "/" []);
+  line "dbg.mkdir_empty" (dbg_mkdir_render "" []);
+  line "dbg.init_unset_off" (dbg_scenario "unset_off");
+  line "dbg.init_args_on" (dbg_scenario "args_on");
+  line "dbg.init_env_on" (dbg_scenario "env_on");
+  line "dbg.init_open_fail" (dbg_scenario "open_fail");
+  line "dbg.init_already_off" (dbg_scenario "already_off");
+  line "dbg.init_already_on" (dbg_scenario "already_on");
+  line "dbg.write_on" (dbg_scenario "write_on");
+  line "dbg.write_off" (dbg_scenario "write_off");
+  b "dbg.enabled_on" ((dbg_scenario "env_on"; Debug_log.enabled ()));
+  b "dbg.enabled_off" ((dbg_scenario "unset_off"; Debug_log.enabled ()));
+  b "dbg.enabled_unset_env" ((dbg_set_env [("OPENCODE_DEBUG_LOG", "yes")]; Debug_log.reset_for_test (); Debug_log.enabled ()));
+  b "dbg.enabled_unset_none" ((dbg_set_env []; Debug_log.reset_for_test (); Debug_log.enabled ()));

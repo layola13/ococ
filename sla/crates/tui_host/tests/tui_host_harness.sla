@@ -42,6 +42,10 @@ fn main() {
                 h_pxcache();
                 return;
             };
+            if th_eq(seg, th_s("fuzzydbg")) {
+                h_fuzzydbg();
+                return;
+            };
         },
         Option::None => {},
     }
@@ -2229,7 +2233,10 @@ fn h_visual_screens() {
                 h_pxcache();
             };
         },
-        Option::None => { h_pxcache(); },
+        Option::None => {
+            h_pxcache();
+            h_fuzzydbg();
+        },
     }
 }
 
@@ -9120,4 +9127,231 @@ fn h_pxcache_6() {
 }
 fn h_pxcache_7() {
     h_line("tc.output_empty", th_tc_output(th_s("[]")));
+}
+fn h_fuzzydbg() {
+    h_line("fz.accents_ascii", th_fz_remove_accents(th_s("hello")));
+    h_line("fz.accents_accents", th_fz_remove_accents(th_s("café résumé")));
+    h_line("fz.accents_marks", th_fz_remove_accents(th_s("éà")));
+    h_line("fz.accents_ae", th_fz_remove_accents(th_s("Æsop æther")));
+    h_line("fz.accents_kelvin", th_fz_remove_accents(th_s("KÅ")));
+    h_line("fz.accents_empty", th_fz_remove_accents(th_s("")));
+    h_line("fz.accents_greek", th_fz_remove_accents(th_s("αβγ")));
+    h_line("fz.accents_mixed", th_fz_remove_accents(th_s("naïve façade Œuvre")));
+    h_line("fz.trim_plain", th_fz_trim(th_s("  hello  ")));
+    h_line("fz.trim_tabs", th_fz_trim(th_s("\t\n x \n")));
+    h_line("fz.trim_nbsp", th_fz_trim(th_s(" x ")));
+    h_line("fz.trim_ideo", th_fz_trim(th_s("　x　")));
+    h_line("fz.trim_only_ws", th_fz_trim(th_s("   ")));
+    h_line("fz.trim_inner", th_fz_trim(th_s(" a b ")));
+    h_line("fz.trim_bom", th_fz_trim(th_s("﻿x﻿")));
+    h_line("fz.split_basic", th_fz_split_render(th_s("foo bar baz")));
+    h_line("fz.split_multi", th_fz_split_render(th_s("  a  b\tc\n")));
+    h_line("fz.split_nbsp", th_fz_split_render(th_s("a b")));
+    h_line("fz.split_empty", th_fz_split_render(th_s("")));
+    h_line("fz.split_only_ws", th_fz_split_render(th_s("  ")));
+    h_line("fz.search_word", th_fz_search_render(th_s("hello")));
+    h_line("fz.search_upper", th_fz_search_render(th_s("HelloWorld")));
+    h_line("fz.search_spaces", th_fz_search_render(th_s("foo bar foo")));
+    h_line("fz.search_accent_space", th_fz_search_render(th_s("café noir")));
+    h_line("fz.search_digits", th_fz_search_render(th_s("abc123")));
+    h_line("fz.search_symbols", th_fz_search_render(th_s("a-b_c.d")));
+    h_line("fz.search_empty", th_fz_search_render(th_s("")));
+    h_line("fz.search_only_space", th_fz_search_render(th_s("   ")));
+    h_line("fz.search_dotted_i", th_fz_search_render(th_s("İstanbul")));
+    h_line("fz.search_emoji", th_fz_search_render(th_s("a😀b")));
+    h_fuzzydbg_1();
+    h_fuzzydbg_2();
+    h_fuzzydbg_3();
+    h_fuzzydbg_4();
+    h_fuzzydbg_5();
+    h_fuzzydbg_6();
+}
+fn h_fuzzydbg_1() {
+    h_line("fz.search_greek_upper", th_fz_search_render(th_s("ΑΒΓ")));
+    h_line("fz.search_cyrillic", th_fz_search_render(th_s("ПРИВЕТ")));
+    h_line("fz.search_fullwidth", th_fz_search_render(th_s("ＡＢＣ")));
+    h_line("fz.prepare_camel", th_fz_prepare_render(th_s("fooBarBaz")));
+    h_line("fz.prepare_snake", th_fz_prepare_render(th_s("foo_bar_baz")));
+    h_line("fz.prepare_path", th_fz_prepare_render(th_s("src/lib/fuzzy.ml")));
+    h_line("fz.prepare_upper_run", th_fz_prepare_render(th_s("HTTPServer")));
+    h_line("fz.prepare_digits", th_fz_prepare_render(th_s("abc123def")));
+    h_line("fz.prepare_empty", th_fz_prepare_render(th_s("")));
+    h_line("fz.prepare_single", th_fz_prepare_render(th_s("x")));
+    h_line("fz.prepare_spaces", th_fz_prepare_render(th_s("hello world")));
+    h_line("fz.prepare_accent", th_fz_prepare_render(th_s("caféNoir")));
+    h_line("fz.prepare_dots", th_fz_prepare_render(th_s("...foo...bar")));
+    h_line("fz.single_exact", th_fz_single_score(th_s("hello"), th_s("hello")));
+    h_line("fz.single_prefix", th_fz_single_score(th_s("hell"), th_s("hello world")));
+    h_line("fz.single_subseq", th_fz_single_score(th_s("hlo"), th_s("hello")));
+    h_line("fz.single_camel", th_fz_single_score(th_s("fb"), th_s("fooBar")));
+    h_line("fz.single_snake", th_fz_single_score(th_s("fb"), th_s("foo_bar")));
+    h_line("fz.single_path", th_fz_single_score(th_s("fzm"), th_s("src/fuzzy.ml")));
+    h_line("fz.single_nomatch", th_fz_single_score(th_s("xyz"), th_s("hello")));
+    h_line("fz.single_empty_search", th_fz_single_score(th_s(""), th_s("hello")));
+    h_line("fz.single_empty_target", th_fz_single_score(th_s("x"), th_s("")));
+    h_line("fz.single_case", th_fz_single_score(th_s("HELLO"), th_s("hello")));
+    h_line("fz.single_accent", th_fz_single_score(th_s("cafe"), th_s("café")));
+    h_line("fz.single_accent_search", th_fz_single_score(th_s("café"), th_s("cafe")));
+    h_line("fz.single_spaces", th_fz_single_score(th_s("foo bar"), th_s("foo bar baz")));
+    h_line("fz.single_spaces_rev", th_fz_single_score(th_s("bar foo"), th_s("foo bar baz")));
+    h_line("fz.single_spaces_partial", th_fz_single_score(th_s("foo zzz"), th_s("foo bar")));
+    h_line("fz.single_single_char", th_fz_single_score(th_s("a"), th_s("banana")));
+    h_line("fz.single_long", th_fz_single_score(th_s("abcdefghijklmnopqrstuvwxyz"), th_s("abcdefghijklmnopqrstuvwxyz")));
+}
+fn h_fuzzydbg_2() {
+    h_line("fz.single_repeat", th_fz_single_score(th_s("aaa"), th_s("aaaaaa")));
+    h_line("fz.single_beginnings", th_fz_single_score(th_s("hw"), th_s("hello world")));
+    h_line("fz.single_mid_word", th_fz_single_score(th_s("ell"), th_s("hello")));
+    h_line("fz.single_emoji", th_fz_single_score(th_s("ab"), th_s("a😀b")));
+    h_line("fz.single_digits", th_fz_single_score(th_s("a1"), th_s("abc123")));
+    h_line("fz.single_many_beginnings", th_fz_single_score(th_s("ab"), th_s("a b c d e f g h i j k l m n o p q r s t u v w x y z")));
+    h_line("fz.single_backtrack", th_fz_single_score(th_s("abc"), th_s("aXbXc abc")));
+    h_line("fz.single_substring_late", th_fz_single_score(th_s("bar"), th_s("foobar bar")));
+    h_line("fz.normalize_zero", th_su_fmt(th_fz_normalize(th_su_parse_f64(th_s("0.0")))));
+    h_line("fz.denormalize_zero", th_su_fmt(th_fz_denormalize(th_su_parse_f64(th_s("0.0")))));
+    h_line("fz.normalize_one", th_su_fmt(th_fz_normalize(th_su_parse_f64(th_s("1.0")))));
+    h_line("fz.denormalize_one", th_su_fmt(th_fz_denormalize(th_su_parse_f64(th_s("1.0")))));
+    h_line("fz.normalize_half", th_su_fmt(th_fz_normalize(th_su_parse_f64(th_s("0.5")))));
+    h_line("fz.denormalize_half", th_su_fmt(th_fz_denormalize(th_su_parse_f64(th_s("0.5")))));
+    h_line("fz.normalize_small", th_su_fmt(th_fz_normalize(th_su_parse_f64(th_s("0.001")))));
+    h_line("fz.denormalize_small", th_su_fmt(th_fz_denormalize(th_su_parse_f64(th_s("0.001")))));
+    h_line("fz.normalize_near_one", th_su_fmt(th_fz_normalize(th_su_parse_f64(th_s("0.999")))));
+    h_line("fz.denormalize_near_one", th_su_fmt(th_fz_denormalize(th_su_parse_f64(th_s("0.999")))));
+    h_line("fz.normalize_over", th_su_fmt(th_fz_normalize(th_su_parse_f64(th_s("2.5")))));
+    h_line("fz.denormalize_over", th_su_fmt(th_fz_denormalize(th_su_parse_f64(th_s("2.5")))));
+    h_line("fz.normalize_neg_score", th_su_fmt(th_fz_normalize(th_su_parse_f64(th_s("-10.0")))));
+    h_line("fz.denormalize_neg_score", th_su_fmt(th_fz_denormalize(th_su_parse_f64(th_s("-10.0")))));
+    h_line("fz.normalize_very_neg", th_su_fmt(th_fz_normalize(th_su_parse_f64(th_s("-1000.0")))));
+    h_line("fz.denormalize_very_neg", th_su_fmt(th_fz_denormalize(th_su_parse_f64(th_s("-1000.0")))));
+    h_line("fz.normalize_neginf", th_su_fmt(th_fz_normalize(th_fz_neg())));
+    h_line("fz.heap_sorted", th_fz_heap_render(th_s("1,2,3,4,5")));
+    h_line("fz.heap_rev", th_fz_heap_render(th_s("5,4,3,2,1")));
+    h_line("fz.heap_ties", th_fz_heap_render(th_s("2,2,2,2")));
+    h_line("fz.heap_mixed", th_fz_heap_render(th_s("3,1,4,1,5,9,2,6")));
+    h_line("fz.heap_neg", th_fz_heap_render(th_s("-5,0,-10,3")));
+}
+fn h_fuzzydbg_3() {
+    h_line("fz.heap_many", th_fz_heap_render(th_s("0,37,24,11,48,35,22,9,46,33,20,7,44,31,18,5,42,29,16,3,40,27,14,1,38,25,12,49,36,23,10,47,34,21,8,45,32,19,6,43")));
+    h_line("fz.heap_single", th_fz_heap_render(th_s("7")));
+    h_line("fz.heap_floats", th_fz_heap_render(th_s("1.5,0.5,2.5,0.5")));
+    h_line("fz.go_basic", th_fz_go(th_s("hello"), th_s("hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz"), th_s("0"), 100, 0));
+    h_line("fz.go_camel", th_fz_go(th_s("fb"), th_s("hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz"), th_s("0"), 100, 0));
+    h_line("fz.go_limit2", th_fz_go(th_s("hello"), th_s("hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz"), th_s("0"), 2, 0));
+    h_line("fz.go_limit0", th_fz_go(th_s("hello"), th_s("hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz"), th_s("0"), 0, 0));
+    h_line("fz.go_threshold", th_fz_go(th_s("hello"), th_s("hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz"), th_s("0.9"), 100, 0));
+    h_line("fz.go_spaces", th_fz_go(th_s("foo bar"), th_s("hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz"), th_s("0"), 100, 0));
+    h_line("fz.go_empty_search", th_fz_go(th_s(""), th_s("hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz"), th_s("0"), 100, 0));
+    h_line("fz.go_nomatch", th_fz_go(th_s("qqq"), th_s("hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz"), th_s("0"), 100, 0));
+    h_line("fz.go_keys", th_fz_go(th_s("hello"), th_s("hello\tworld\nfoo\thello\n\t\nbar"), th_s("0"), 100, 0));
+    h_line("fz.go_keys_sum", th_fz_go(th_s("hello"), th_s("hello\tworld\nfoo\thello"), th_s("0"), 100, 1));
+    h_line("fz.go_keys_first", th_fz_go(th_s("hello"), th_s("world\thello\nhello\tworld"), th_s("0"), 100, 2));
+    h_line("fz.go_score_zero", th_fz_go(th_s("hello"), th_s("hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz"), th_s("0"), 100, 3));
+    h_line("fz.go_score_nan", th_fz_go(th_s("hello"), th_s("hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz"), th_s("0"), 100, 4));
+    h_line("fz.go_score_double", th_fz_go(th_s("hello"), th_s("hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz"), th_s("0"), 100, 5));
+    h_line("fz.go_score_index", th_fz_go(th_s("hello"), th_s("hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz"), th_s("0"), 100, 6));
+    h_line("fz.go_score_const", th_fz_go(th_s("hello"), th_s("hello world\nfooBar\nfoo_bar\nsrc/fuzzy.ml\ncafé noir\nbanana\nhello\nxyz"), th_s("0"), 3, 7));
+    h_line("fz.go_spaces_keys", th_fz_go(th_s("foo bar"), th_s("foo\tbar\nfoo bar\nbar\tfoo"), th_s("0"), 100, 0));
+    h_line("fz.go_ties", th_fz_go(th_s("a"), th_s("a\na\na\na"), th_s("0"), 100, 0));
+    h_line("fz.go_ties_limit", th_fz_go(th_s("a"), th_s("a\na\na\na\na\na"), th_s("0"), 3, 0));
+    h_i("fz.locale_alpha", th_fz_locale_compare(th_s("apple"), th_s("banana")));
+    h_i("fz.locale_base_alpha", th_fz_locale_base(th_s("apple"), th_s("banana")));
+    h_i("fz.locale_case", th_fz_locale_compare(th_s("Apple"), th_s("apple")));
+    h_i("fz.locale_base_case", th_fz_locale_base(th_s("Apple"), th_s("apple")));
+    h_i("fz.locale_case_rev", th_fz_locale_compare(th_s("apple"), th_s("Apple")));
+    h_i("fz.locale_base_case_rev", th_fz_locale_base(th_s("apple"), th_s("Apple")));
+    h_i("fz.locale_digits", th_fz_locale_compare(th_s("a2"), th_s("a10")));
+    h_i("fz.locale_base_digits", th_fz_locale_base(th_s("a2"), th_s("a10")));
+}
+fn h_fuzzydbg_4() {
+    h_i("fz.locale_symbol", th_fz_locale_compare(th_s("_foo"), th_s("foo")));
+    h_i("fz.locale_base_symbol", th_fz_locale_base(th_s("_foo"), th_s("foo")));
+    h_i("fz.locale_space", th_fz_locale_compare(th_s(" foo"), th_s("foo")));
+    h_i("fz.locale_base_space", th_fz_locale_base(th_s(" foo"), th_s("foo")));
+    h_i("fz.locale_equal", th_fz_locale_compare(th_s("same"), th_s("same")));
+    h_i("fz.locale_base_equal", th_fz_locale_base(th_s("same"), th_s("same")));
+    h_i("fz.locale_prefix", th_fz_locale_compare(th_s("app"), th_s("apple")));
+    h_i("fz.locale_base_prefix", th_fz_locale_base(th_s("app"), th_s("apple")));
+    h_i("fz.locale_empty", th_fz_locale_compare(th_s(""), th_s("a")));
+    h_i("fz.locale_base_empty", th_fz_locale_base(th_s(""), th_s("a")));
+    h_i("fz.locale_both_empty", th_fz_locale_compare(th_s(""), th_s("")));
+    h_i("fz.locale_base_both_empty", th_fz_locale_base(th_s(""), th_s("")));
+    h_i("fz.locale_accent", th_fz_locale_compare(th_s("café"), th_s("cafe")));
+    h_i("fz.locale_base_accent", th_fz_locale_base(th_s("café"), th_s("cafe")));
+    h_i("fz.locale_upper_accent", th_fz_locale_compare(th_s("Éclair"), th_s("eclair")));
+    h_i("fz.locale_base_upper_accent", th_fz_locale_base(th_s("Éclair"), th_s("eclair")));
+    h_i("fz.locale_punct_order", th_fz_locale_compare(th_s("a-b"), th_s("a_b")));
+    h_i("fz.locale_base_punct_order", th_fz_locale_base(th_s("a-b"), th_s("a_b")));
+    h_i("fz.locale_greek", th_fz_locale_compare(th_s("α"), th_s("a")));
+    h_i("fz.locale_base_greek", th_fz_locale_base(th_s("α"), th_s("a")));
+    h_b("dbg.env_none", th_dbg_env_enabled(false, th_s("")));
+    h_b("dbg.env_one", th_dbg_env_enabled(true, th_s("1")));
+    h_b("dbg.env_true", th_dbg_env_enabled(true, th_s("true")));
+    h_b("dbg.env_TRUE", th_dbg_env_enabled(true, th_s("TRUE")));
+    h_b("dbg.env_yes", th_dbg_env_enabled(true, th_s("yes")));
+    h_b("dbg.env_zero", th_dbg_env_enabled(true, th_s("0")));
+    h_b("dbg.env_empty", th_dbg_env_enabled(true, th_s("")));
+    h_b("dbg.env_True", th_dbg_env_enabled(true, th_s("True")));
+    h_b("dbg.env_on", th_dbg_env_enabled(true, th_s("on")));
+    h_b("dbg.args_none", th_dbg_args_enabled(th_s("")));
+}
+fn h_fuzzydbg_5() {
+    h_b("dbg.args_debug", th_dbg_args_enabled(th_s("--log-level\ndebug")));
+    h_b("dbg.args_all_eq", th_dbg_args_enabled(th_s("--log-level=all")));
+    h_b("dbg.args_trace_caps", th_dbg_args_enabled(th_s("--log-level\nTRACE")));
+    h_b("dbg.args_info", th_dbg_args_enabled(th_s("--log-level\ninfo")));
+    h_b("dbg.args_missing_val", th_dbg_args_enabled(th_s("--log-level")));
+    h_b("dbg.args_later", th_dbg_args_enabled(th_s("--help\n--log-level\ndebug")));
+    h_b("dbg.args_first_wins_info", th_dbg_args_enabled(th_s("--log-level\ninfo\n--log-level\ndebug")));
+    h_b("dbg.args_eq_empty", th_dbg_args_enabled(th_s("--log-level=")));
+    h_b("dbg.args_prefix_only", th_dbg_args_enabled(th_s("--log-levelx\ndebug")));
+    h_b("dbg.args_debug_eq_caps", th_dbg_args_enabled(th_s("--log-level=Debug")));
+    h_line("dbg.redact_bearer", th_dbg_redact(th_s("Authorization: Bearer abc123.def")));
+    h_line("dbg.redact_sk", th_dbg_redact(th_s("key sk-abc123XYZ end")));
+    h_line("dbg.redact_ghp", th_dbg_redact(th_s("token ghp_abc123 rest")));
+    h_line("dbg.redact_akia", th_dbg_redact(th_s("AKIAIOSFODNN7EXAMPLE here")));
+    h_line("dbg.redact_api_key", th_dbg_redact(th_s("api_key=secret123 other")));
+    h_line("dbg.redact_password", th_dbg_redact(th_s("password: hunter2 done")));
+    h_line("dbg.redact_quoted", th_dbg_redact(th_s("\"token\": \"abc123\"")));
+    h_line("dbg.redact_no_value", th_dbg_redact(th_s("token: , next")));
+    h_line("dbg.redact_plain", th_dbg_redact(th_s("nothing sensitive here")));
+    h_line("dbg.redact_x_api_key", th_dbg_redact(th_s("x-api-key: abc123")));
+    h_line("dbg.redact_multi", th_dbg_redact(th_s("sk-aaa and password=bbb end")));
+    h_line("dbg.redact_prefix_in_word", th_dbg_redact(th_s("task-abc123")));
+    h_line("dbg.redact_github_pat", th_dbg_redact(th_s("github_pat_11ABCDEFG0abc")));
+    h_line("dbg.redact_empty", th_dbg_redact(th_s("")));
+    h_line("dbg.truncate_short", th_dbg_truncate(500, th_s("hello")));
+    h_line("dbg.truncate_exact", th_dbg_truncate(5, th_s("hello")));
+    h_line("dbg.truncate_over", th_dbg_truncate(5, th_s("hello world")));
+    h_line("dbg.truncate_zero", th_dbg_truncate(0, th_s("x")));
+    h_line("dbg.truncate_empty", th_dbg_truncate(5, th_s("")));
+    h_b("dbg.contains_found", th_dbg_contains_ci(th_s("Hello World"), th_s("world")));
+}
+fn h_fuzzydbg_6() {
+    h_b("dbg.contains_missing", th_dbg_contains_ci(th_s("hello"), th_s("xyz")));
+    h_b("dbg.contains_empty_needle", th_dbg_contains_ci(th_s("hello"), th_s("")));
+    h_b("dbg.contains_wsl", th_dbg_contains_ci(th_s("5.15-microsoft-standard"), th_s("MICROSOFT")));
+    h_line("dbg.os_linux", th_dbg_os_desc(th_s("Unix"), th_s("Linux"), th_s("6.8.0"), false, th_s(""), false));
+    h_line("dbg.os_wsl", th_dbg_os_desc(th_s("Unix"), th_s("Linux"), th_s("5.15-microsoft"), true, th_s("Ubuntu"), false));
+    h_line("dbg.os_empty", th_dbg_os_desc(th_s("Unix"), th_s(""), th_s(""), false, th_s(""), false));
+    h_line("dbg.os_interop", th_dbg_os_desc(th_s("Unix"), th_s("Linux"), th_s("6.8"), false, th_s(""), true));
+    h_line("dbg.os_distro_only", th_dbg_os_desc(th_s("Unix"), th_s("Linux"), th_s("6.8"), true, th_s("Debian"), false));
+    h_line("dbg.timestamp", th_dbg_timestamp(2026, 12, 23, 1, 2, 3));
+    h_line("dbg.clock", th_dbg_clock(1, 2, 3, 4));
+    h_line("dbg.mkdir_nested", th_dbg_mkdir_plan(th_s("/tmp/th-dbg47-mk/a/b/c"), th_s("")));
+    h_line("dbg.mkdir_partial", th_dbg_mkdir_plan(th_s("/tmp/th-dbg47-mk/a/b/c"), th_s("/tmp/th-dbg47-mk/a")));
+    h_line("dbg.mkdir_exists", th_dbg_mkdir_plan(th_s("/tmp/th-dbg47-mk/a"), th_s("/tmp/th-dbg47-mk/a")));
+    h_line("dbg.mkdir_root", th_dbg_mkdir_plan(th_s("/"), th_s("")));
+    h_line("dbg.mkdir_empty", th_dbg_mkdir_plan(th_s(""), th_s("")));
+    h_line("dbg.init_unset_off", th_dbg_init_render(0, th_s(""), false, th_s(""), th_s(""), th_s("/tmp/th-dbg47-a"), th_s("20261223-010203"), 4242, true, th_s(""), th_s("1.2.3"), th_s("opencode-test"), th_s("01:02:03.004"), th_s("<os>"), false, th_s(""), false, th_s("")));
+    h_line("dbg.init_args_on", th_dbg_init_render(0, th_s(""), false, th_s(""), th_s("--log-level\ndebug"), th_s("/tmp/th-dbg47-a"), th_s("20261223-010203"), 4242, true, th_s(""), th_s("1.2.3"), th_s("opencode-test"), th_s("01:02:03.004"), th_s("<os>"), true, th_s("http"), true, th_s("/bin/sq")));
+    h_line("dbg.init_env_on", th_dbg_init_render(0, th_s(""), true, th_s("1"), th_s(""), th_s("/tmp/th-dbg47-a"), th_s("20261223-010203"), 4242, true, th_s(""), th_s("9.9"), th_s("opencode-test"), th_s("01:02:03.004"), th_s("<os>"), false, th_s(""), false, th_s("")));
+    h_line("dbg.init_open_fail", th_dbg_init_render(0, th_s(""), true, th_s("yes"), th_s(""), th_s("/tmp/th-dbg47-file/sub"), th_s("20261223-010203"), 4242, false, th_s("<err>"), th_s("1.0"), th_s("opencode-test"), th_s("01:02:03.004"), th_s("<os>"), false, th_s(""), false, th_s("")));
+    h_line("dbg.init_already_off", th_dbg_init_render(1, th_s(""), true, th_s("1"), th_s(""), th_s("/tmp/th-dbg47-a"), th_s("20261223-010203"), 4242, true, th_s(""), th_s("1.0"), th_s("opencode-test"), th_s("01:02:03.004"), th_s("<os>"), false, th_s(""), false, th_s("")));
+    h_line("dbg.init_already_on", th_dbg_init_render(2, th_s("/tmp/th-dbg47-a/opencode-debug-20261223-010203-4242.log"), true, th_s("1"), th_s(""), th_s("/tmp/th-dbg47-a"), th_s("20261223-010203"), 4242, true, th_s(""), th_s("2.0"), th_s("opencode-test"), th_s("01:02:03.004"), th_s("<os>"), false, th_s(""), false, th_s("")));
+    h_line("dbg.write_on", th_dbg_write_render(true, th_s("01:02:03.004"), th_s("hello token=abc123 world")));
+    h_line("dbg.write_off", th_dbg_write_render(false, th_s("01:02:03.004"), th_s("hello token=abc123")));
+    h_b("dbg.enabled_on", th_dbg_enabled_render(2, false, th_s("")));
+    h_b("dbg.enabled_off", th_dbg_enabled_render(1, true, th_s("1")));
+    h_b("dbg.enabled_unset_env", th_dbg_enabled_render(0, true, th_s("yes")));
+    h_b("dbg.enabled_unset_none", th_dbg_enabled_render(0, false, th_s("")));
 }

@@ -1166,3 +1166,30 @@ runner executes base + pxcache segments (TH_SEGMENT) and
 concatenates in oracle order. Pty --script pxcache preset
 added. Mini Kit untouched; AJ2 not executed;
 nothing added to 25027.
+
+Fuzzy + debug log assembly landed (TUI47): lib/fuzzy.ml (with
+lib/fuzzy_accents.ml fold table packed fixed-width and
+Tui_util.decode semantics) and lib/debug_log.ml deterministic
+semantics. Fuzzy is UTF-16 unit scoring: accents fold,
+lowercase ranges, JS trim/split, prepare_search spaces dedup,
+next-beginnings, single/spaces algorithm with backtracking and
+substring bonus, normalize/denormalize (exp via pow, log via
+sqrt-reduction atanh series), fastpriorityqueue heap tie order,
+go with injected score_fn kind/threshold/limit and per-key
+normalized scores, single_score, locale compare and base
+sensitivity. Debug log runs over injected env/args/clock/pid/
+log-dir/open outcome: env/args enable gates, redact token
+shapes, truncate, contains_ci, os_description formula,
+timestamp/clock formatting, mkdir_p plan, init state machine
+(announce only on env opt-in, open-failure disable, transport
+env lines) and write_line clock+redact rendering; the oracle
+embeds the real module over Sys/Unix/Mutex/Global_paths stubs
+with a real log file under /tmp, normalizing the host-dependent
+osrelease line and open-error message. Validation is native
+per user order (relay 85384): oracle double-run + dump-sa +
+build-asm (SA_NO_INLINE=1) + as/ld run 0 diff; run-file/JS
+full compare disabled. The whole-harness native run exhausts
+the static 256 MiB heap arena, so the runner executes base +
+pxcache + fuzzydbg segments (TH_SEGMENT) and concatenates in
+oracle order. Pty --script fuzzydbg preset added. Mini Kit
+untouched; AJ2 not executed; nothing added to 25027.
