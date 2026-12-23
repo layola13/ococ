@@ -138,6 +138,7 @@ members = [
   "connect_exec",
   "wellknown",
   "qr",
+  "tui_host",
   "mcp_skill",
   "worktree_wire",
   "tool_cd_classify",

@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""PTY smoke: original vs assembled TUI, 1:1 transcript compare.
+
+Design (xiaomao 84004): drive both binaries under a real pty with
+the same winsize, env, cwd fixture and scripted key bytes; compare
+escaped transcripts byte-for-byte after the same normalization the
+face128 runtty leg uses (placeholder text). Any other diff is a
+failure, printed as first differing offset with context.
+
+Baseline capture (before the assembled entry exists):
+  pty_smoke.py --capture-orig PREFIX --orig "CMD..."
+    writes PREFIX.orig (normalized transcript) + PREFIX.meta.json
+    (argv/winsize/keys/env/rc/sha256 provenance); refuses to
+    overwrite an existing baseline unless --force.
+  pty_smoke.py --compare-prefix PREFIX --new "CMD..."
+    replays the recorded winsize/keys/home against the new binary
+    and compares with PREFIX.orig; writes PREFIX.new.
+Direct compare:
+  pty_smoke.py --orig "CMD..." --new "CMD..." [--keys HEX]
+Commands are argv lists; each runs in its own pty with the winsize
+set on the slave before fork (no ioctl-after-exec race), a mid-run
+resize (+20 cols, SIGWINCH path) once the wait marker appears,
+then the scripted keys. Exit 0 = identical, 1 = diff/timeout.
+"""
+import argparse, fcntl, hashlib, json, os, re, select, shlex, signal
+import struct, sys, termios, time
+
+def run_pty(argv, keys, cols, rows, env_extra, wait_for, keys_delay_ms,
+            timeout=30):
+    master, slave = os.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ,
+                struct.pack("HHHH", rows, cols, 0, 0))
+    pid = os.fork()
+    if pid == 0:
+        try:
+            os.close(master)
+            os.setsid()
+            fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+            os.dup2(slave, 0)
+            os.dup2(slave, 1)
+            os.dup2(slave, 2)
+            if slave > 2:
+                os.close(slave)
+            os.environ.update(env_extra)
+            os.execvp(argv[0], argv)
+        except BaseException:
+            os._exit(127)
+    os.close(slave)
+    out, sent, status = b"", False, None
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        r, _, _ = select.select([master], [], [], 0.5)
+        if master in r:
+            try:
+                chunk = os.read(master, 65536)
+            except OSError:
+                chunk = b""
+            if chunk:
+                out += chunk
+                if not sent and wait_for in out:
+                    if keys_delay_ms:
+                        time.sleep(keys_delay_ms / 1000.0)
+                    # resize mid-run: SIGWINCH path, then keys
+                    fcntl.ioctl(master, termios.TIOCSWINSZ,
+                                struct.pack("HHHH", rows, cols + 20, 0, 0))
+                    if keys:
+                        os.write(master, keys)
+                    sent = True
+        wpid, st = os.waitpid(pid, os.WNOHANG)
+        if wpid == pid:
+            status = st
+            while True:
+                r, _, _ = select.select([master], [], [], 0.2)
+                if master not in r:
+                    break
+                try:
+                    chunk = os.read(master, 65536)
+                except OSError:
+                    chunk = b""
+                if not chunk:
+                    break
+                out += chunk
+            break
+    os.close(master)
+    if status is None:
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except OSError:
+            os.kill(pid, signal.SIGKILL)
+        os.waitpid(pid, 0)
+        return None, out
+    return os.waitstatus_to_exitcode(status), out
+
+def normalize(out):
+    # face128 runtty normalization: random placeholder text only.
+    return re.sub(rb'Ask anything\xe2\x80\xa6 "[^"]*"',
+                  b'Ask anything\xe2\x80\xa6 "X"', out)
+
+def esc(b):
+    return "".join(chr(c) if 32 <= c < 127 and c not in (92, 124)
+                   else "\\x%02x" % c for c in b)
+
+def diff_report(no, nn):
+    for i in range(min(len(no), len(nn))):
+        if no[i] != nn[i]:
+            print(f"first diff at {i}: orig={esc(no[max(0,i-40):i+40])}")
+            print(f"                 new ={esc(nn[max(0,i-40):i+40])}")
+            return
+    print("length diff only; tail orig=" + esc(no[-80:]))
+    print("                  tail new =" + esc(nn[-80:]))
+
+def meta_for(argv, cols, rows, keys, env, rc, raw, norm):
+    return {
+        "argv": argv, "cols": cols, "rows": rows,
+        "resize_cols": cols + 20, "keys_hex": keys.hex(),
+        "env": env, "rc": rc,
+        "raw_bytes": len(raw), "normalized_bytes": len(norm),
+        "raw_sha256": hashlib.sha256(raw).hexdigest(),
+        "normalized_sha256": hashlib.sha256(norm).hexdigest(),
+        "normalization": "placeholder text only (face128 runtty)",
+        "captured_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+    }
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--orig", help="shell-quoted argv")
+    ap.add_argument("--new", help="shell-quoted argv")
+    ap.add_argument("--self-test", action="store_true",
+                    help="run the built-in fixture on both sides")
+    ap.add_argument("--keys", default=None,
+                    help="hex keys; overrides --script")
+    ap.add_argument("--script", default="basic",
+                    choices=("basic", "paste", "mouse", "kitty", "leader", "edit", "history", "autocomplete", "dialog", "theme", "sidebar", "visual", "loop", "entry", "main", "root", "envhooks", "workspace", "parent", "helpver", "modelsstats", "serveupgrade", "uninstallapi", "removalhttp", "authsession", "parents", "credential", "http"),
+                    help="named key script for orig capture/compare: "
+                         "basic=hi CR !ls ESC Ctrl-C, paste=bracketed "
+                         "paste with newline, mouse=SGR press/drag/"
+                         "release/wheel/hover, kitty=CSI-u ctrl-a/"
+                         "shift-enter/release")
+    ap.add_argument("--cols", type=int, default=80)
+    ap.add_argument("--rows", type=int, default=24)
+    ap.add_argument("--home", default="/tmp/tui_home")
+    ap.add_argument("--wait-for", default="\x1b[?1049h",
+                    help="marker bytes (utf-8) before resize+keys")
+    ap.add_argument("--keys-delay-ms", type=int, default=0)
+    ap.add_argument("--save-prefix",
+                    help="write normalized transcripts to PREFIX.orig/.new")
+    ap.add_argument("--capture-orig", metavar="PREFIX",
+                    help="capture original baseline only: PREFIX.orig "
+                         "+ PREFIX.meta.json")
+    ap.add_argument("--compare-prefix", metavar="PREFIX",
+                    help="run --new with recorded baseline parameters "
+                         "and compare against PREFIX.orig")
+    ap.add_argument("--force", action="store_true",
+                    help="allow overwriting a captured baseline")
+    a = ap.parse_args()
+    if a.self_test:
+        fixture = (sys.executable + " -c \"import os,sys,tty;tty.setraw(0);"
+                   "sys.stdout.write(chr(27)+'[?1049hAsk anything\\u2026 "
+                   "\\\"fixture\\\"');sys.stdout.flush();"
+                   "os.read(0,64);sys.stdout.write(chr(27)+'[?1049l');"
+                   "sys.stdout.flush()\"")
+        a.orig = a.new = fixture
+    env = {"HOME": a.home, "COLUMNS": str(a.cols), "LINES": str(a.rows)}
+    scripts = {
+        "basic": b"hi\r!ls\x1b\x03",
+        "paste": b"\x1b[200~hello\nworld\x1b[201~\x03",
+        "mouse": (b"\x1b[<0;10;5M\x1b[<32;11;5M\x1b[<0;11;5m"
+                  b"\x1b[<64;11;5M\x1b[<35;12;6M\x03"),
+        "kitty": b"\x1b[97;5u\x1b[13;2u\x1b[1;5:3A\x03",
+        "leader": b"\x18\x1b\x10\x1b\x03",
+        "edit": b"hello world\x01\x05\x1bb\x17\x03",
+        "history": b"first\rsecond\r\x1b[A\x1b[A\x1b[B\x03",
+        "autocomplete": b"/mo\t\x1b@bu\t\x1b[B\x1b\x03",
+        "dialog": b"\x10mo\x1b[B\x1b[A\x7f\x1b\x03",
+        "theme": b"\x10theme\r\x1b[B\r\x03",
+        "sidebar": b"\x18b\x1b\x03",
+        "visual": b"the quick brown fox jumps over\x1b[1;2A\x1b[1;2B\x01\x05\x03",
+        "loop": b"hello\r/clear\r\x10\x1b\x03",
+        "entry": b"hello\r\x1b\x1b\x03",
+        "main": b"hello\r/clear\r\x10\x1b\x03",
+        "root": b"/goal status\rhello\r\x03",
+        "envhooks": b"!ls\r/compact\r\x10\x1b\x03",
+        "workspace": b"\x18w\x1b[B\r\x1b\x03",
+        "parent": b"\x10auth\r\x1b\x03",
+        "helpver": b"--help\r--version\r\x03",
+        "modelsstats": b"models --help\rstats --help\r\x03",
+        "serveupgrade": b"serve --help\rupgrade --help\r\x03",
+        "uninstallapi": b"uninstall --help\rapi --help\rreload --help\rpair --help\r\x03",
+        "removalhttp": b"uninstall --dry-run\rapi get /api/info\rpair\r\x03",
+        "authsession": b"auth list\rsession list\rauth --help\rsession --help\r\x03",
+        "parents": b"service status\rmcp list\rplugin list\rdebug paths\rmachine list\r\x03",
+        "credential": b"auth list\rauth export\rauth --help\r\x03",
+        "http": b"models\rstats\rserve --help\r\x03",
+    }
+    keys = bytes.fromhex(a.keys) if a.keys else scripts[a.script]
+    wait_for = a.wait_for.encode()
+    if a.capture_orig:
+        if not a.orig:
+            ap.error("--capture-orig requires --orig")
+        for suffix in (".orig", ".meta.json"):
+            if os.path.exists(a.capture_orig + suffix) and not a.force:
+                print(f"REFUSE overwrite {a.capture_orig + suffix} "
+                      "(--force to replace baseline)")
+                return 1
+        rc, out = run_pty(shlex.split(a.orig), keys, a.cols, a.rows,
+                          env, wait_for, a.keys_delay_ms)
+        if rc is None:
+            print("TIMEOUT capturing orig baseline")
+            return 1
+        norm = normalize(out)
+        with open(a.capture_orig + ".orig", "wb") as f:
+            f.write(norm)
+        meta = meta_for(shlex.split(a.orig), a.cols, a.rows, keys,
+                        env, rc, out, norm)
+        with open(a.capture_orig + ".meta.json", "w") as f:
+            json.dump(meta, f, indent=2, sort_keys=True)
+            f.write("\n")
+        print(f"captured orig rc={rc} bytes={len(norm)} "
+              f"sha256={meta['normalized_sha256']}")
+        return 0
+    if a.compare_prefix:
+        if not a.new:
+            ap.error("--compare-prefix requires --new")
+        with open(a.compare_prefix + ".orig", "rb") as f:
+            no = f.read()
+        with open(a.compare_prefix + ".meta.json") as f:
+            meta = json.load(f)
+        # Replay recorded parameters exactly; CLI winsize/keys
+        # only apply to direct compare and capture.
+        cols, rows = meta["cols"], meta["rows"]
+        keys = bytes.fromhex(meta["keys_hex"])
+        env = meta["env"]
+        rc_n, out_n = run_pty(shlex.split(a.new), keys, cols, rows,
+                              env, wait_for, a.keys_delay_ms)
+        if rc_n is None:
+            print("TIMEOUT new vs captured baseline")
+            return 1
+        nn = normalize(out_n)
+        with open(a.compare_prefix + ".new", "wb") as f:
+            f.write(nn)
+        print(f"orig rc={meta['rc']} bytes={len(no)} "
+              f"new rc={rc_n} bytes={len(nn)}")
+        if meta["rc"] == rc_n and no == nn:
+            print("PTY SMOKE 1:1 OK (captured baseline)")
+            return 0
+        diff_report(no, nn)
+        return 1
+    if not a.orig or not a.new:
+        ap.error("--orig and --new required (or --self-test / "
+                 "--capture-orig / --compare-prefix)")
+    rc_o, out_o = run_pty(shlex.split(a.orig), keys, a.cols, a.rows,
+                          env, wait_for, a.keys_delay_ms)
+    rc_n, out_n = run_pty(shlex.split(a.new), keys, a.cols, a.rows,
+                          env, wait_for, a.keys_delay_ms)
+    if rc_o is None or rc_n is None:
+        print(f"TIMEOUT orig_rc={rc_o} new_rc={rc_n}")
+        return 1
+    no, nn = normalize(out_o), normalize(out_n)
+    if a.save_prefix:
+        with open(a.save_prefix + ".orig", "wb") as f:
+            f.write(no)
+        with open(a.save_prefix + ".new", "wb") as f:
+            f.write(nn)
+    print(f"orig rc={rc_o} bytes={len(no)} new rc={rc_n} bytes={len(nn)}")
+    if rc_o == rc_n and no == nn:
+        print("PTY SMOKE 1:1 OK")
+        return 0
+    diff_report(no, nn)
+    return 1
+
+if __name__ == "__main__":
+    sys.exit(main())

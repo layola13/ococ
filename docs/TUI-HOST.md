@@ -1,0 +1,862 @@
+# TUI host assembly spec (Sunny TTY line)
+
+Basis: xiaomao 83975/83994/84004, muse 83978/83992. Cli entry
+assembly belongs to Sunny with the TTY line (84004 supersedes
+waiting on S28). AJ2 tree is not released: do not execute it.
+Kit mini deterministic face and xiaohuoche cli S28 are not touched.
+Face128/243 serial rerun diffs take priority over this line.
+WIP, no score, cumulative 100.
+
+Implementation: `sla/crates/tui_host/` (pure assembly contract +
+real extern wrappers), pty smoke design in
+`sla/crates/tui_host/tests/pty_smoke.py`.
+
+## Original surfaces (ground truth)
+
+- `lib/tui_live.ml:1636` run gate: `Unix.isatty Unix.stdin`
+  false -> line mode (`input_line` loop); true -> raw TUI loop.
+- `lib/tui_notty.ml` input_reader: blocking stdin read (8192B),
+  `Unix.select` with idle timeout, SIGWINCH via
+  `Notty_unix.Term.Winch.add` (never replace the global handler;
+  that freezes Term.size), resize coalescing in `take_resize`,
+  winsize poll on idle tick as missed-signal safety net,
+  kitty CSI-u push `\027[>3u` / pop `\027[<u`, caps query.
+  Term.create enters alt screen, hides cursor, mouse +
+  bracketed paste on; release restores everything, also on
+  exception (`cleanup (); raise e`).
+- `lib/tui.ml` terminal_size: live winsize first
+  (`Notty_unix.winsize stdout`), COLUMNS/LINES env fallback
+  (80x24), `Tui_util.clamp_terminal_size`.
+- Raw termios shape (cli mini loop, same host contract):
+  tcgetattr save; raw = icanon/echo/isig/ixon/icrnl off,
+  vmin=1 vtime=0; TCSANOW; restore original on exit, editor
+  handoff (paste off -> restore -> editor -> raw -> paste on),
+  and on exception. ISIG off means Ctrl-C arrives as byte 0x03
+  and is handled by the key decoder, not the signal path.
+- Signals: SIGWINCH resize (above); SIGINT/SIGTERM/SIGHUP in
+  cli wiring map to exit codes 130/143/143 with handler restore.
+  In raw TUI the restore sequence must run before exit on every
+  path: kitty pop, paste off, mouse off, cursor show, alt off,
+  termios restore.
+- `lib/tui_wiring.ml` file_candidates: readdir walk, cap 2000,
+  depth <= 8, skip `.git`/`node_modules`/`_build`/`.opencode`,
+  entries sorted, 2s deadline checked every 64 entries,
+  `Sys.is_directory` per entry, dirs emitted with trailing `/`.
+- `lib/tui_themes.ml` readdir theme dir, Sys_error -> [].
+- `lib/tui_live.ml` transport: `request -> on_event -> ask ->
+  (unit,string) result`; drive() renders after begin/every
+  event/settle, poll_interrupt after every event (abort raises
+  Interrupted, settle error "interrupted"), ask bracketed by
+  permission footer put-up/clear renders, on_settle exactly
+  once (finish/failure/interrupt) for host persistence.
+  Structured error parked per drive thread (type/status/
+  retryAfterMs for quota/rate-limit/internal only).
+
+## Host externs: present vs missing (sa_std)
+
+Present (term.sai/fs.sai/io.sai): `sa_term_raw_enter/leave`
+(opaque session), `sa_term_winsize` (8B struct row/col u16),
+`sa_term_epoll_*`, `sa_pty_*`, `sa_std_fs_read_dir_entries` +
+entry name/kind, `sa_fs_metadata` + is_file/is_directory,
+`sa_fs_read_file` buffer, `sa_io_stdin/stdout` handles.
+
+Effect execution landed 2026-12-23 (bear extern list 84170,
+combination scheme; bear signal/winsize fixes on ocaml-sci
+branch bear-signal-winsize-84189 remote head 0245827,
+test_sci 818/0, API readback verified): isatty via
+sa_ioctl(fd, TCGETS 0x5401, buf) (rc>=0 tty, -25 ENOTTY not
+tty, else unknown), signals via sa_signal_watch/default/
+pending bitmask (SIGWINCH 28, SIGINT 2, SIGTERM 15, SIGHUP 1;
+no SA_RESTART; default restores the saved old handler),
+stdin timeout read via sa_term_epoll_* + one sa_fd_read
+(EINTR class 2 = drain signals and retry), write-all loop
+over sa_fd_write (EINTR retry, hard error -1000000-errno),
+winsize via sa_term_winsize out-struct u16 rows@0 cols@2,
+monotonic via sa_time_instant_ns. th_probe_real fills
+ThHostFace from real externs (env strings still entry-side);
+th_fx_exec executes ThSession action masks in th_fx_order
+(arm, raw-enter, write-enter / write-restore, raw-leave,
+disarm; restore steps never skipped on write error);
+th_input_read is the epoll stdin reader feeding the decoder.
+Pure classifiers (th_isatty_of_rc, th_read_class,
+th_epoll_class, th_write_advance, th_signal_lowest,
+th_elapsed_ms, th_fx_order) are oracle-mirrored; effect
+wrappers are dump-sa compile-checked and exercised natively
+in the xiaomao/bear serial rerun (JS harness has no tty).
+Remaining gaps: getenv for COLUMNS/LINES (entry side),
+transport_of_provider, ensure_dirs/debug log, AJ2 tui_app
+gate (not released, not executed).
+
+## Assembly order (no AJ2 dependency)
+
+1. tui_host crate (this delivery): raw guard, resize coalescer,
+   walk policy, transport pump, real readdir/stat/read wrappers.
+2. Entry: cli main assembly (Sunny). Pure classification half
+   landed in tui_host: bin/main.ml daemon gate, Cli.dispatch
+   table, Cli.run guard exit mapping, NO_PROXY merge, entry
+   plan (empty/root/dispatch + interactive/line gate). The
+   effectful wiring landed via the bear combination scheme
+   above; line mode when not isatty(stdin). Assembly skeleton
+   landed meanwhile (pure, oracle-mirrored): ThHostProbe ->
+   th_face_fill (live winsize first, COLUMNS/LINES env fallback
+   80/24, clamp 2000x1000, unknown isatty -> line mode),
+   ThSession lifecycle (enter/suspend/resume/exit/signal action
+   masks, restore exactly once per active period, suspended
+   signal does not re-emit restore, exit 130/143), ThStep
+   step/render coalescing (key marks dirty, tick renders when
+   dirty, resize/transport/ask/settle render points, eof
+   restore+exit). th_restore_sequence corrected to the exact
+   lib/tui_notty.ml restore_sequence bytes (mouse 1003/1002/
+   1005/1015, focus 1004, sync 2026, cursor shape/reset).
+   Remaining effectful: transport_of_provider, ensure_dirs/
+   debug log, getenv COLUMNS/LINES (entry side). ThHostProbe
+   real fill and action-mask execution landed (effect layer).
+   Editor/transport wiring landed meanwhile (pure): external
+   editor flow (VISUAL>EDITOR, normalize single trailing
+   newline, space-split argv, `<millis>.md` temp written before
+   suspend, remove+resume on every outcome, apply only Ok
+   content, exact error wording), suspend_term/resume_term
+   masks (release reader+term only, never pty/cleanup; resume
+   recreates term+reader, invalidates frame), terminal.suspend
+   ctrl+z (suspend, SIGTSTP process group, resume, force draw;
+   Windows no-op), transport drive (render before settle on
+   every path, poll_interrupt abort settles interrupted,
+   ask footer up/clear, settle exactly once, structured error
+   parked only quota/rate-limit/internal, provider ask ignored).
+3. pty smoke vs original 1:1 (pty_smoke.py): same winsize/env/
+   fixture/keys, mid-run resize, placeholder-only normalization,
+   byte compare + exit code compare. Winsize is set on the pty
+   slave before fork (no ioctl-after-exec race); keys go out
+   after the alt-screen wait marker. `--self-test` runs a raw
+   fixture on both sides (rc0, byte-identical) proving the
+   harness; `--capture-orig PREFIX` records the original
+   baseline alone (PREFIX.orig + PREFIX.meta.json provenance:
+   argv/winsize/keys/env/rc/sha256; refuses overwrite without
+   `--force`) and `--compare-prefix PREFIX` replays the recorded
+   parameters against the assembled binary. Real
+   orig-vs-assembled run waits on entry wiring; no baseline
+   has been captured from the AJ2 tree (not executed).
+   Report to xiaomao for independent rerun; WIP until native
+   serial rerun 0-diff.
+
+Walk/key wiring landed meanwhile (pure + real-fs recursion):
+`th_file_candidates` walks over `th_readdir`/`th_stat_kind`
+with exact original gates (cap/depth<=8/skip set, sorted
+entries, dirs trailing `/`, deadline re-checked only when
+count land 63 == 0; elapsed injected until the monotonic
+clock extern lands). Kitty key decode pure core mirrors
+`lib/tui_notty.ml` parse_kitty_csi/kitty_key_event (CSI-u,
+shifted codepoint, release sentinel dropped, letter/tilde
+forms gated on `:`/`1;`, mods fold super/hyper/meta to meta,
+ctrl-letter uppercase, shift filtered for printable), plus
+caps-reply consume classification, SGR hover (motion, no
+button, not wheel), and unterminated CSI/DCS/APC pending-tail
+length for the incremental decoder. Legacy (non-kitty) bytes
+still feed the notty-Unescape equivalent at assembly time;
+stdin read/select landed via epoll effect layer.
+
+Decoder/mouse/paste wiring landed meanwhile (pure): full SGR
+mouse decode (press/release/drag/wheel/hover, shift/meta/ctrl
+mods, 0-based coords) plus legacy X10 reports; bracketed
+paste state (start/end toggle, literal text while pasting,
+return/newline insert newline, never submit); OSC 52
+clipboard write with tmux/screen DCS wrapping and
+raw+wrapped sequences inside a multiplexer (tui_effects).
+Incremental decoder assembly mirrors decoder_feed: pending
+tail for unterminated CSI/DCS/APC split across reads, event
+queue in arrival order with plain chunks flushed before
+extracted events (legacy CSI forms stay verbatim in the
+plain chunk for the Unescape filter), hover coalescing
+(replace trailing hover), caps/DCS/APC consume with focus
+tracking, paste start/end events, kitty keys with release
+sentinels dropped, lone trailing ESC stays plain. SGR mouse
+non-hover reports decode here instead of falling through to
+notty; event shape is the same. pty_smoke gained named key
+scripts (--script basic|paste|mouse|kitty) for orig
+capture/compare; --keys still overrides. The decoder is fed by th_input_read (epoll effect layer).
+
+Render flush / frame diff / color degrade landed meanwhile
+(pure, rows pre-rendered by the Notty host side): truecolor
+quantize to the xterm 256 cube/gray ramp (quantize_rgb exact
+thresholds, SGR 38;2/48;2 rewrite, malformed parts keep the
+original sequence), dedup_sgr (quantize first, drop repeats of
+the last SGR, non-SGR escapes pass through), strip_erase
+(ESC[K removal), row cell diff (text+absolute SGR style per
+cell, wide-glyph continuation, combining attach, changed-run
+merge across gaps <=4, wide-edge widening, suffix style
+restore, full-row fallback when widths do not sum or the span
+is not shorter), frame diff assembly (changed rows only,
+DEC 2026 sync wrap, cursor hide/DECSCUSR/show, unchanged
+frame emits nothing, invalidate forces full), write_frame
+partial-write loop mask (capped at frame length, stop on
+non-positive), caps_query startup batch bytes, XTGETTCAP
+RGB/Tc and XTVERSION trusted-name truecolor notes, and the
+synchronized_output / truecolor_terminal decisions with env
+injected (override, multiplexer, reported/answered caps,
+remote session, Screen 256-color rule). Focus-in repaint
+pending flag take semantics included. The single stdout
+write-all of the assembled frame and env reads stay with the
+entry point until the write-all extern lands; pty orig
+capture/compare presets are ready for the assembled binary.
+
+Keybind dispatch assembly landed meanwhile (pure, between the
+decoder ThKey and the ported tui_keybind registry / tui_input
+editing core): canonical event_key_string (ctrl+/alt+/shift+
+prefix order, ctrl+m return, space, plain-text shift carried by
+the character, uchar utf8, insert/mouse/paste -> none),
+input_key_of_event precedence (ctrl+shift / alt+shift variants
+before plain ctrl/alt, alt word/visual, ctrl+-/. undo/redo,
+return vs newline, ctrl letter table, backspace/delete meta
+word variants, home/end select-buffer, arrow word/select
+variants, Char text fallback), composer_key_of_event and
+tab_key_of_event (ctrl+tab, alt+shift arrows, ctrl+digit tab
+select, ctrl+i without meta, ctrl+shift+t). Leader layer:
+text-first leader text, escape/backspace clear, digit/w tab
+bindings, "<leader>"/"ctrl+x " shortcut lookup before the
+registry, queued_prompts vs app.exit empty-prompt guard
+(non-empty prompt swallows), session.media.view ->
+prompt.images.view when draft media present, miss consumed.
+Global dispatch precedence with bound-ness/guards injected as
+flags: plugin priority>0, session scroll, plugin any, palette
+(autocomplete guard), leader arm, child/parent expanded-empty
+guards, agent/variant/model cycles, messages_last_user,
+terminal.suspend, open.menu, background/interrupt guards,
+sidebar escape, app.exit empty+normal, prompt.paste, else
+input editing. pty_smoke gained --script leader (ctrl+x, esc,
+ctrl+p, esc, ctrl+c) for orig capture/compare. Registry
+lookup, leader deadline expiry fallthrough, and dispatch
+effects stay with the entry assembly; stdin read/select still
+a missing extern.
+
+Registry query + input editing core landed meanwhile (pure):
+bindings injected flattened (names[i] bound to keys[i],
+definition order) for kb_normalize_key aliases (enter/esc/
+pgup/pgdown trailing rewrite, single uppercase -> shift+lower,
+shift+?/shift+/ -> ?), kb_keys_for, kb_matches (leader-prefixed
+bindings never match directly), kb_leader_key/is_leader_key,
+kb_leader_commands (definition order, deduplicated),
+kb_expand_leader, and the "<leader>"/"ctrl+x " shortcut lookup
+the leader layer needs. Config resolution (defaults + overrides
+parsing) stays in the ported tui_keybind crate. ThEdit mirrors
+tui_input.step for the editing keys: text/cursor/anchor/mode,
+replace pushes an undo snapshot and clears redo, selection
+replace/collapse, word forward/backward (space then word/punct
+run, is_word_cp classes), line/buffer home/end and select
+variants, delete line/to-line-end/to-line-start/word, undo/redo
+snapshot stacks, "!" shell-mode entry on empty prompt, submit
+(trimmed empty continues, exit/quit/:q exits, shell submit
+returns to normal mode), ctrl+c clear / shell-empty exit,
+escape shell exit, editor action. Paste folding, history
+recall, autocomplete claims, visual-row movement and grapheme
+clusters stay in tui_input (Up/Down/Tab/Ctrl_p/Ctrl_n continue
+here; cursor steps are codepoint steps). pty_smoke gained
+--script edit (type, ctrl+a/e, alt+b, ctrl+w, ctrl+c) for orig
+capture/compare. Stdin read/select landed via epoll effect layer (see above).
+
+History recall + paste folding landed meanwhile (pure, over the
+ThEdit core): append_history (duplicate-last refused on
+text+mode, cap 50 oldest dropped, index/draft reset),
+history_move (index 0 = live draft saved on first step back,
+negative into history, edited shown entry refuses, draft
+restored coming forward), prev/next gates (recall only at
+offset 0 / end, first/last visual row jumps, else visual move;
+row facts injected), paste strip_ansi (CSI/DCS/SOS/PM/APC/OSC/
+nF forms), normalize_newlines (CRLF/CR -> LF), trim,
+count_lines, utf16 length (astral counts 2), fold decision
+(>=3 lines or utf16 >150, paste_full disables), [Pasted ~N
+lines] label chip with start/stop, adjacent same-content chip
+re-paste expands in place, expanded_text substitution in
+descending start order skipping removed/out-of-range chips.
+Mention/file chips, visual-row geometry and grapheme clusters
+stay in tui_input. pty_smoke gained --script history (submit
+two entries, up/up/down recall) for orig capture/compare.
+Stdin read/select landed via epoll effect layer (see above).
+
+Autocomplete assembly landed meanwhile (pure, over ThEdit):
+mention/slash triggers (ws-or-start before the trigger, ws or
+inner slash rejects), refresh_autocomplete transitions
+(dismissed text stays hidden, visible keeps mode/index and only
+span-whitespace or cursor at/before the trigger hides, query
+and options recompute with selection reset, slash-at-0 opens
+command completion else mention), empty-query ordering
+(commands display-sorted, reference skills/references/agents
+then files), caps (10 filtered, 20 nested reference entries),
+reference exact-alias and nested-directory listing (leaf
+substring, parent match), #line-range strip/suffix on file
+options, move wrap, select effects (skill already-attached
+closes only, file/reference mention moves instead of
+duplicating, agent/skill append, queueable/takes-arguments
+slash inserts "/name ", other commands delete the token and
+run), tab complete (reference directories expand in place with
+trailing-slash normalization, else select), hide with optional
+command-token removal recording the dismissed text, and the
+empty messages. Fuzzy ranking stays in the ported tui_input
+crate (fuzzysort mirror); ranked option indices are injected
+(ranked_cmds over the display-sorted commands, ranked_nonfile
+over skills@references@agents, ranked_files as rank_files
+output). pty_smoke gained --script autocomplete (/mo tab, esc,
+@bu tab, down, esc) for orig capture/compare. Stdin read/select
+still a missing extern.
+
+Dialog assembly + mention/file chips landed meanwhile (pure):
+ThDlg/ThDlgItems mirror lib/tui_dialog.ml state machine --
+group_order (categories first-seen), visible_options branches
+(skip-filter / render-filter off, commands empty-filter
+Suggested duplicates rank-sorted with setting:/session: rows
+dropped from the rest, model favorites footer "*" stable-first
+over injected ranked indices, other kinds keep ranked order),
+create() initial selection from current, selected_option clamp,
+empty/no-match messages, move wrap-to-opposite-end (page keys
+included), step() key table and step_bound() registry-bound
+navigation/submit priority (bound mask from kb_matches;
+unbound arrows inert), ctrl+c clears filter before closing,
+filter edits reset selection/scroll, drop_last_char grapheme
+cluster (combining/ZWJ/regional-indicator), dialog widths
+60/88/116 and insets 3/4, parse_session_id and
+palette_session_id. Fuzzy ranking stays in the ported
+tui_dialog crate; ranked enabled-indices are injected.
+Chip bookkeeping mirrors lib/tui_input.ml adjust_chips over
+pasted/mention/file chips (keep before, shift after, drop
+overlap, in-place compaction), insert_file_chip /
+insert_pasted_chip (label+space at selection start or cursor),
+and replace-with-chips over ThEdit; the ThEdit undo snapshot
+still carries text+cursor only, chip snapshots stay with the
+entry assembly. pty_smoke gained --script dialog (ctrl+p,
+filter, down/up, backspace, esc) for orig capture/compare.
+Stdin read/select landed via epoll effect layer (see above).
+
+Theme assembly landed meanwhile (pure, lib/tui_theme.ml):
+mode light/dark, RGBA color, hex parse (#rgb/#rgba/#rrggbb/
+#rrggbbaa/transparent; invalid reported via th_hex_ok, yields
+transparent -- the original raises) and format, tint (NaN
+alpha -> 0, clamped, half-away rounding), stateful fallback
+to base, light/dark hue scales verbatim (accent/interactive
+= blue, neutral = gray), shift/increase/decrease along the
+first matching scale clamped, palette/render tokens resolved
+as opencode() resolves them (text/muted/raised/border/
+scrollbar/primary/on-primary/feedback), truecolor fg/bg and
+one-combined-SGR style, oklch hue/chroma (atan2 via
+reciprocal + half-angle + Taylor; no sa_math atan2 extern),
+terminal 16-color palette (nearest scale-400 hue within 30
+degrees, chroma >= 0.03, else accent 400; bright via
+decrease 1) and OSC 4/10/11 emission. The full token record
+(diff/syntax/markdown/stateful fields) stays with the
+entry/theme assembly. pty_smoke gained --script theme
+(ctrl+p, "theme", enter, down, enter) for orig
+capture/compare. Stdin read/select landed via epoll effect layer (see above).
+
+Sidebar assembly landed meanwhile (pure, lib/tui_sidebar.ml):
+layout constants (width 42, compact 5/12, max 72, content
+44/64, panel split 108), tabs_fit_vertically and the tabs/pane
+width clamps, text_width/truncate/pad (ANSI CSI/OSC skipped or
+copied through with reset, th_cp_width subset; grapheme
+clustering stays caller side), word wrap with hard-split of
+overlong words, character wrap, group_thousands, money
+(Float.round cents; sidebar cost/limit stored as i64
+micro-units because f64 struct fields are outside the SLA
+subset), todo markers and MCP status labels, and the builtin
+sections exactly as rendered: Context (tokens/percent/cost
+gates), Limit (danger color), MCP (fold header with
+active/error counts, dot/name/label rows), Todo (fold header
+with remaining count, wrapped rows), the Getting-started
+onboarding card (height >= 22), content_rows with gap-1 blank
+between sections, scroll clamp, and mcp/todo fold toggles
+(only when more than 2 rows). Tab rail rendering, tab
+persistence (file IO) and fold persistence stay with the
+entry assembly. pty_smoke gained --script sidebar (ctrl+x b
+toggle, esc, ctrl+c) for orig capture/compare. Stdin
+read/select still a missing extern.
+
+Visual/screens assembly landed meanwhile (pure,
+lib/tui_util.ml wrap_rows/wrap_cursor, lib/tui_input.ml
+visual_*, lib/tui_screens.ml): soft-wrap rows (word break
+after last space, hard-break long words, per hard line),
+wrap cursor (boundary cursor on next row, exactly-full end
+stays col=width), visual row home/end, offset-at-column and
+select/history up/down movement with goal column (first row
+up -> 0, last row down -> end, goal cleared there).
+Grapheme stepping is the subset base+zero-width extenders
+(combining/VS/ZWJ chain) and regional-indicator pairs; full
+UAX29 clustering stays with tui_util/entry. Screens core:
+basename, truncate_locale, wrap_words (paragraphs, empty
+words dropped, overlong truncated), scroll clamp/step
+(vim/page/home/end), DialogOpen refresh/no-matches text,
+time-ago buckets, session/project target encode/decode,
+visible sessions (dedupe, child/archived drop with matched
+exempt, attention-then-updated stable order, recents exclude
+in-tab capped max(8, attention)), session label, highlights
+title/height/lines (backticks stripped, trailing blank
+dropped), pair link/hostname (IPv6 bracket, no-slash keeps
+whole), loopback check, pair minutes/localhost link, update
+title/line/buttons/confirm/move/notification, stash
+relative time (datetime fallback injected), preview, line
+count, delete arm/now, image title/height/clamp/move/footer.
+Panel/dialog rendering, experiments/media/toast screens and
+QR stay with entry assembly. pty_smoke gained --script
+visual (long line, shift-up/down, ctrl+a/e) for orig
+capture/compare. Stdin read/select landed via epoll effect layer (see above).
+
+Main loop assembly landed meanwhile (lib/tui_live.ml run):
+ThLoop controller for both run shapes -- line mode
+(input_line loop, EOF exit 0 no cleanup, trimmed
+/clear|/new fresh-session swap never sent, empty skipped,
+else synchronous drive then read again) and raw mode
+(create_term, draw at loop head before each wait,
+step_term_event actions: Exit stops, Continue/Interrupt/
+Permission_reply loop with redraw, Command loops only when
+on_command accepts, Submit drives with poll_interrupt
+stepping one pending event, interrupt iff Interrupt).
+Cleanup (release_term) exactly once on Exit/Command-reject/
+signal (130/143)/exception (cleanup then reraise, exit 1)/
+raw EOF; SIGWINCH redraws via the resize coalescer.
+th_loop_wait composes the effectful iteration: drain one
+pending signal first (28 -> live winsize poll into coalescer,
+exit signals -> th_loop_signal), else epoll stdin read
+(8192) feeding the incremental decoder; timeout lets the
+caller winsize-poll (missed-SIGWINCH net) and tick, EINTR
+retries after signal drain. Entry point owns state/drive/
+draw and drains decoder events through dispatch ->
+th_loop_action, rendering frame diff via th_write_all.
+pty_smoke gained --script loop (submit, /clear, ctrl+p,
+esc, ctrl+c) for orig capture/compare; real orig-vs-assembled
+still waits on entry state/drive wiring + transport_of_provider.
+
+Entry state/drive wiring landed meanwhile (lib/global_paths.ml,
+lib/tui_live.ml create/begin/settle/finish/fail/interrupt/drive,
+lib/message.ml normalize_error/error_of_message): getenv effect
+wrapper via env_util sys_getenv_opt (pure classifiers take
+injected Option values; harness never reads the real env),
+env_or empty-fallback, join/resolve_path (absolute wins, relative
+against base/cwd, dot/dotdot collapse), database_path
+(OPENCODE_DB ?? opencode.db, empty kept, :memory: passthrough),
+ThPaths of_env (TEST_HOME reported-home only, XDG roots from
+os_home, CONFIG_DIR non-empty only, tmp/bin/log/repos/db),
+entries probe/get, ensure_dirs plan (data/config/state/log/bin/
+repos/tmp) + mkdir_p ancestor plan + th_ensure_dirs effect via
+sa_fs_mkdir_p with per-dir error swallow. ThLive entry state:
+begin snapshot (admitted agent/model/provider/variant, frame 0,
+last_error cleared), tick frame/2, duration, permission footer,
+settle (idle/turn cleared/disarm/footer cleared), finish
+classification (no-turn/ok/error with detail-or-default), fail
+(last_error always, settle iff turn), interrupt (aborted settle,
+last_error untouched). transport_of_provider structured error:
+normalize_error type mapping, retryAfterMs kept only for
+quota/rate-limit/internal, error_of_message free-limit classify,
+structured take only on message match. ThEntryDrive counters
+complement the transport pump: begin/event/ask-up/ask-reply/
+settle masks with fixed intra-mask order (footer before render,
+render before on_settle), interrupted flag wins over transport
+result, settle exactly once. Session/Turn/Message payloads and
+real orig-vs-assembled pty still wait on cli entry assembly.
+pty_smoke gained --script entry (submit, esc, esc, ctrl+c).
+
+Cli entry true assembly landed meanwhile (bin/main.ml,
+lib/cli.ml run/root_command): ThMain boot mask/order
+(sigpipe-ignore, gc tune, daemon gate, backtrace, NO_PROXY
+merge+putenv x2, OSC7577 unset swallowed, deps-gate arm,
+ensure_dirs, debug-log init, logs-start; empty argv skips
+dirs/debug/logs and exits 1 unguarded; daemon stops after
+the gate), route ([] 1 / [_] guard root / args guard
+precheck-dispatch), guard pretty/stderr shapes (Cli_exit
+passthrough, Sys.Break 130 quiet, Handler_pretty/error and
+generic exn print logs-failed Cause + stderr, exit 1),
+root start classification (help>version>parse>positional>
+server-raise>session-schema>deps-flush+root_tui; session
+"" 500 vs non-ses schema message verbatim), root_tui mask
+(auto/yolo/skip-perms, continue/-c, prompt/session/server/
+chdir). ThMain phase machine: boot -> enter-tui only on
+root kind 7 -> finish sets exit exactly once. Remaining:
+root_tui body (state/drive/transport payloads), dispatch
+subcommand bodies (mini Kit untouched), pty orig-vs-
+assembled real run once an assembled binary exists.
+pty_smoke gained --script main.
+
+Root_tui body assembly landed meanwhile (lib/cli.ml
+root_tui): boot mask/order (load-context deferring
+plugins+catalog, config watcher, remote seed, session,
+prompt seed, model, goal hook, transport, env, mcp
+cache, build-data light, startup threads, wiring run
+into ThLoop), remote seed row gate (id present + store
+miss, projectID default global), session pick (store
+hit / create id / continue materialized / listed /
+create_new), prompt seed on String.trim non-empty with
+original text, model pick chain (default > config >
+recent > preferred-free big-pickle/opencode when
+disconnected and free enabled > none), /goal parse on
+trimmed prompt (bare, ws body verbatim from offset 6)
+and outcome action (error stop / Ok-false stop /
+synthetic proceed), goal hook missing-plugin error,
+ThRootTransport prelude (current session set, store put
+unless same object, agent recorded, model recorded iff
+id non-empty, one-shot command override consumed only
+on session match with agent/model applied), ask routing
+(--auto auto-accept vs permission footer), local/remote
+transport branch, remote ensure/create/prompt JSON
+payloads verbatim field order with JSON string escape,
+remote result/idle messages, poll emit growth
+(start+delta / delta / nothing) and 600s deadline.
+Remaining: env/hooks payloads (build_data, on_* hooks),
+dispatch subcommand bodies (mini Kit untouched), pty
+orig-vs-assembled real run once an assembled binary
+exists. pty_smoke gained --script root.
+
+Env/hooks payload assembly landed meanwhile (lib/cli.ml
+root_tui env/build_data/hooks): Tui_data.env assembly
+(server_urls endpoint vs default port 0xc0de, project_info
+wired+found gate, fetch_limits None, fetch_update curl,
+signed_in, tokens/cost), workspace_name orgName rule
+(orgID guard falls through, mirrored), mcp_servers cache
+(build once, connect thread only when servers non-empty
+and not started, else connected now; row error only
+Failed/Needs_auth), server_command_hook (session resolve
+store/draft-register/none, directory pick, override only
+Ok-Some with changed agent/model fields), build_data
+(mutex serialize, refresh_connected first, env tokens/
+cost/current refresh, light gates skills/references/
+workspace enrichment, timing labels, reference row
+filter/description/hidden, server command row filter,
+goal status map, plugin slot last-texts update), startup
+threads (plugin hook swallow + light push; catalog/
+deferred/hook/full push/bounded 10s wait/third push only
+when was_pending; startup pop head), hooks override
+table over hooks_of_env in cli order, pending admit
+payload/delivery/update, on_shell begin/settle masks,
+rename/delete masks and verbatim errors, pinned filter,
+connect hooks executor-none passthrough, secret Project
+scope, plugin defaults/slots try_lock/command lock,
+service restart argv, location reload, on_command
+compact/goal/other always true, final persist/close mask.
+Remaining: workspace hooks bodies (delete/refresh/
+open_new_worktree/move payloads), dispatch subcommand
+bodies (mini Kit untouched), pty orig-vs-assembled real
+run once an assembled binary exists. pty_smoke gained
+--script envhooks.
+
+Workspace hooks bodies landed meanwhile (lib/cli.ml
+workspace_wiring_for_session, move_session_to,
+on_workspace_delete/refresh, on_open_new_worktree,
+on_workspace_move): checkout pick (wired project-row
+worktree, else git top / session dir / cwd; unwired
+skips git discover), wiring mask (upsert+make_sqlite
+vs make, seed_root only when checkout is a directory,
+resolve_project session-id only), delete payload
+(force=false, result ignored), refresh ignore,
+open_new_worktree (checkout from wired row only,
+"Unable to determine project" verbatim, create payload
+from/branch-none/directory-none/name, fresh session
+workspaceID none + put/persist/current), move selection
+(Directory passthrough; New create from project
+worktree, name trimmed blank->none, error verbatim),
+move vs navigate branch (Move mode or workspace_recovery),
+move_session_to (HOME fallback, destination errors
+verbatim, inactive/source-unavailable apply+persist vs
+active inbox admit kind=move delivery=steer, same-dir
+children follow store-refetch else listed), navigate
+fresh session at destination project/workspace/subpath.
+Remaining: dispatch subcommand bodies (mini Kit
+untouched), pty orig-vs-assembled real run once an
+assembled binary exists. pty_smoke gained --script
+workspace.
+
+Parent dispatch pure core landed meanwhile (lib/cli.ml
+parent_dispatch + scan_leading_flags + did_you_mean):
+Levenshtein <= 2 on dash-stripped names with best-distance
+ties in candidate order, unknown flag/subcommand and
+unexpected-positional messages verbatim (%S quoting),
+format_errors single/many shapes, negative-numeric
+positional gate, leading global-flag scan (value flags
+--server/--log-level/--completions consume a non-flag-like
+value; unknown long names and unknown short chars report;
+h/v clusters stay leading), and the parent route kinds
+sub/sub-error/help/version/bare-check/dashdash-help/
+dashdash-error/unknown-error/unknown-sub. Handler bodies,
+help printing, error_exit framing and bare-global
+parse_spec validation stay entry-side. pty_smoke gained
+--script parent.
+
+## Closing gap audit (2026-12-23, head fc02b5e + parent)
+
+Dispatch boundary: Cli.dispatch classifies 19 kinds
+(run/mini/auth/login/models/session/debug/acp/stats/
+service/serve/mcp/plugin/upgrade|update/uninstall/api/
+reload/machine/pair, root fallback). Seven parents route
+through parent_dispatch (auth/session/service/mcp/plugin/
+debug/machine, cli.ml 17324/17946/19257/21982/23309/
+23509/25433) and now have the pure route core above.
+Subcommand bodies themselves remain unassembled in this
+branch: mini is Kit's deterministic face (classified
+only, untouched); the other bodies (run 13106, models
+17336, acp 17958, stats 19006, serve 21037, upgrade
+23979, uninstall 24179, api 24543, reload 24831, pair
+24869, root 25598, plus each parent's subs) still live
+only in lib/cli.ml (26977 lines) and need their own
+assigned faces or the AJ2 tree; Sunny does not self-open
+them. dispatch_with_precheck classification already
+landed with the cli entry delivery.
+
+Pty orig-vs-assembled: no assembled binary exists yet.
+tui_host is a library crate (crate.toml entry
+src/tui_host.sla, no fn main) and is not yet a member of
+sla/workspace.toml (162 crates listed); there is no SLA
+bin crate wiring ThMain -> ThLoop -> th_fx_exec, and no
+OCaml _build/default/bin original in this clone either.
+Real 1:1 therefore needs, in order: (1) a bin/main SLA
+crate (or workspace member + entry) composing the landed
+masks, built native via bear SA in the serial rerun;
+(2) the original binary built from bin/main.ml (dune)
+or supplied by xiaomao/bear; (3) pty_smoke
+--capture-orig then --compare-prefix per --script preset
+(basic..parent). Until (1)+(2) exist, pty evidence stays
+fixture self-test rc0 per script, disclosed as such.
+Native serial rerun of deliveries 1..22+parent and
+face128/243 diffs remain xiaomao/bear side; bear rerun
+was blocked at delivery 18 checkout (84626, user release
+requested by bear, not repeated here).
+
+Bin crate landed (step 1 of the audit above):
+sla/crates/tui_bin (crate.toml entry src/main.sla, deps
+tui_host) plus tui_host/tui_bin added to sla/workspace.toml
+members. src/tui_bin.sla tb_compose is the pure composition
+ThEntry -> ThMain boot/route -> root kind 7 -> ThLoop start
+-> ThSession enter/exit masks + th_fx_order -> ThMain finish,
+oracle-mirrored (bin.* lines: tty root, pipe line root,
+empty, daemon, dispatch serve/mini classified only, root
+help). src/main.sla fn main wires the real path:
+th_probe_real (env COLUMNS/LINES) -> ThMain boot -> root
+kind 7 -> ThLoop start -> th_session_event enter mask via
+th_fx_exec(sa_io_stdin) -> th_loop_wait once (signal/eof/
+exit) -> session exit mask via th_fx_exec -> ThMain finish;
+line mode exits via th_loop_line EOF. Disclosed: no argv
+extern in sa_std yet, main injects argc=1/argv0="opencode"
+(root no-args) until bear/sci land argv; dispatch bodies
+and root state/drive payload remain assigned faces (mini
+Kit untouched); single wait replaces the full drive loop
+until payload lands. Pty orig-vs-assembled now needs only
+(2) original binary + native build of this bin via bear SA
+serial rerun, then capture/compare per script. Evidence:
+oracle 1299 double-run identical, harness dump-sa 76504,
+JS jitless 1299/1299 0 diff, bin main dump-sa 62776 +
+build-js + node jitless line-mode rc0 silent, pty parent
+self-test rc0. WIP not PASS.
+
+Help/version/run dispatch bodies landed: full
+scan_help_version mirror (th_hv_scan: valid occurrences with
+cluster chars counted each, missing/invalid =bool messages
+verbatim with bool_expected, tokens after -- never count),
+build identity defaults (latest/2.5.1, th_version_line
+"opencode v<ver>"), root/run help texts verbatim
+(th_root_help_text/th_run_help_text, mechanically extracted
+from lib/cli.ml global/server flag blocks spliced as in
+source; oracle checks length+rolling checksum), error_exit
+stderr framing (th_error_stderr), and run_command
+classification order help > version > parse error >
+validate error > execute (th_run_classify, parse/validate
+results injected; Run_cmd.parse body stays its assigned
+face). argv extern still missing in sa_std: gap synced to
+bear/sci this round (main injects argc=1 root shape until
+argv lands; dispatch bodies cannot read real argv before
+that). Pty --script helpver preset added. Mini Kit
+untouched; AJ2 not executed; nothing added to 25027.
+
+Models/stats dispatch bodies landed: models/stats help texts
+verbatim (th_models_help_text/th_stats_help_text, server
+global flags spliced as in lib/cli.ml; oracle length+checksum),
+models_command classification help > version > parse >
+positional > endpoint-raise (server_connection_error handler
+models) > remote (/api/model) / local (th_models_classify),
+models_output sort+join+trailing newline, empty no output
+(th_models_output; original localeCompare root, byte compare
+here, ASCII ids identical), local available@configured
+sort_uniq (th_models_local). Stats: validate_stats_options
+verbatim schema/combination wording, empty project absent
+(th_stats_validate), requested tool mode detail/none/summary
+vs remote path tools detail iff tools||full
+(th_stats_tool_mode/th_stats_remote_path), scope and range
+label (th_stats_scope/th_stats_range_label), stats_command
+order help > version > parse > int-flag > validate bare
+stderr > positional require max 0 > endpoint bare >
+remote/local (th_stats_classify). Parse/int/endpoint results
+injected; catalog/store/stats payload stays assigned faces.
+Pty --script modelsstats preset added. Mini Kit untouched;
+AJ2 not executed; nothing added to 25027.
+
+Serve/upgrade dispatch bodies landed: serve/upgrade help
+texts verbatim (th_serve_help_text/th_upgrade_help_text,
+global flags spliced as in lib/cli.ml; oracle
+length+checksum), validate_serve_options verbatim
+(service+stdio combination, port 0..65535 schema wording,
+empty cors origin; th_serve_validate), serve_command order
+help > version > parse > port int > validate handler-raise
+> positional require max 0 > execute (th_serve_classify).
+Upgrade: method choice set + invalid-method wording
+verbatim (th_upgrade_method_valid/th_upgrade_method_error),
+normalize_version trim + leading-v strip
+(th_upgrade_normalize), parse_release_version validity
+(core digits/no leading zeros/oversize cap, prerelease and
+build ident lists; th_upgrade_version_valid), target
+decision already-installed skip before invalid-version
+(th_upgrade_target), upgrade order help > version > parse
+> method > positional require max 1 extras >
+execute (th_upgrade_classify). Parse/int/release/install
+payloads injected; server start and installer execution
+stay assigned faces. Pty --script serveupgrade preset
+added. Mini Kit untouched; AJ2 not executed; nothing
+added to 25027.
+
+Uninstall/api/reload/pair dispatch bodies landed:
+uninstall/api/reload/pair help texts verbatim
+(th_uninstall_help_text/th_api_help_text/th_reload_help_text/
+th_pair_help_text, global/server flag blocks spliced as in
+lib/cli.ml; oracle length+checksum). Uninstall:
+is_service_registration, clean_shell_config (PATH entry +
+preceding "# opencode" comment), shell_config_candidates
+first-seen dedup, removal_command per method (winget/curl/
+brew/package managers), uninstall_plan_lines and
+binary-removal lines verbatim, classify order help > version
+> parse > positional max 0 > dry-run > force > noninteractive
+error > prompt y/yes (th_uninstall_classify). Api: method set,
+header shape (colon index >= 1), percent_encode, --param
+split, OpenAPI path-template fill with unused-param query and
+last-missing report, classify help > version > parse >
+missing positional > positional max 2 extras > header
+handler-raise > shape handler-raise > endpoint raise >
+execute, streamed status exit (th_api_classify and helpers).
+Reload classify help > version > parse > positional >
+endpoint raise > transport/unexpected-status/reloaded-204
+(th_reload_classify). Pair: --url validation wording (%S),
+classify help > version > parse > url error_exit > positional
+> disabled handler-raise > remote+url handler-raise >
+execute, remote consent gate (route/accepted/--yes/prompt
+""/y/yes, EOF declines), pairing links, expire minutes
+round, is_loopback, url hostname subset, non-loopback QR URL
+filter, SSH forward hint (th_pair_*). Parse/endpoint/http/
+service payloads injected; removal execution, HTTP streaming,
+tunnel wait and QR rendering stay assigned faces. Pty
+--script uninstallapi preset added. Mini Kit untouched; AJ2
+not executed; nothing added to 25027.
+
+Removal execution / HTTP stream / tunnel / QR assembly
+landed (TUI29): clack rendering with deferred pending rail
+(intro/info/warn/error/message/outro/fail, spinner
+hide/show cursor escapes), strip_vt/concise_detail (last 12
+lines, 2000-char clip with ellipsis) and result_detail
+stderr>stdout>code wording, service-registration filter,
+curl-only shell-file gate, execution step order
+(stop-services, remove-cache, write-shell, run-removal,
+binary-lines) and error accumulation order
+(cache/shell/package, th_rm_exec_outcome). HTTP stream:
+curl fallback argv (header args, body content-length+expect
++data-binary, bodyless POST/PUT/PATCH content-length 0),
+header-block consumption state machine skipping 1xx and
+proxy CONNECT blocks, chunk feed to final status+body,
+trailing-newline and EINTR/EPIPE read classification.
+Tunnel: tunnel.json path beside data parent, route.hostname
+composition, candidate hostname match, 180s/1s wait
+classification and timeout wording. Pair response
+classification (ok/no-code/invalid-json/http/could-not-
+reach), links block, QR payload JSON and unicode-compact
+render block (border 2, reachable URLs only) wiring the
+existing qr crate; oracle embeds lib/qr.ml mechanically.
+Process spawn, file removal, socket reads and sleeps stay
+effect-side. Pty --script removalhttp preset added. Mini
+Kit untouched; AJ2 not executed; nothing added to 25027.
+
+Auth/session dispatch bodies landed (TUI30): auth and session
+parent plus list/login/logout/export/import/switch and
+list/delete/export/import help texts verbatim (server global
+flags spliced as in lib/cli.ml, oracle len+checksum), and the
+classify order/wording of each command body -- auth list
+format choice with the missing-format rewrite before
+positional require and endpoint bare/remote/local; login and
+logout/switch non-interactive omission auth-fail wording
+before context load (picker inside execute); export/import
+positional extras and the stdin-tty no-input error; session
+list format-before-max-count error order and limit default
+100; session delete missing/empty UnsupportedContentType/ses
+schema wording and remote outcome (deleted/404/HTTP/
+unreachable); session export ses schema, sanitize remote
+path, non-interactive no-id error with endpoint resolving
+first, picker gate plus picker filter/row rendering; session
+import missing file, URL detection, fetch/directory
+handler-fail wording and ENOENT read error. Parse, endpoint,
+store, HTTP and credential payloads stay injected/assigned
+faces. Pty --script authsession preset added. Mini Kit
+untouched; AJ2 not executed; nothing added to 25027.
+
+Service/mcp/plugin/debug/machine dispatch bodies landed
+(TUI31): all five parents plus every subcommand help text
+verbatim (service simple helps built from description/name,
+flag blocks spliced as in lib/cli.ml, oracle len+checksum),
+and classify order/wording -- service simple/get/set/unset
+positional maxima and missing key/value, service result and
+handler frame tags; mcp list endpoint bare/remote/local,
+remote status mapping and outcome, key=value split/collect,
+add missing name and handler-fail site by wording, auth
+non-interactive pass-name fail, logout missing name and
+result/sync outcome; plugin list endpoint/builtin, add/remove
+missing package and invalid target, check/update optional
+target; debug paths choice validity before extras, agents/
+config positional gate, heap-dump URL build and outcome
+(no-server/404 unsupported/path/ignored-directory warning);
+machine parse order (server shape, url empty-is-missing and
+shape, required before max), machine client gates
+(standalone, disabled service, machines flag ForbiddenError,
+resolve), update standalone-before-name/all validation and
+remove ok line. Parse, endpoint, store, HTTP and service
+payloads stay injected/assigned faces. Pty --script parents
+preset added. Mini Kit untouched; AJ2 not executed; nothing
+added to 25027.
+
+Credential payload assembly landed (TUI32): lib/credential.ml
+store/value semantics over flat injected rows (parallel
+ids/integrations/labels/actives/seqs, field name/kind/value
+triples for decode; no secret material and no json-family
+import) -- method_name, expiring (oauth only, expires 0
+means no lifetime, five-minute default margin), create_id
+prefix, rows order (active asc, seq asc, id asc) and list
+filter, active_entry pick (active desc, seq desc, id desc,
+first candidate even when none active), unique_label
+(base, "<base> 2", ...), create decide (duplicate error
+wording, activate=false only when no current credential,
+label default, switched publish), activate decide
+(missing/noop/switch), remove decide (selected removal
+selects newest remaining and publishes it or none), connection
+pick (shared sign-in groups reversed first, then own reversed,
+identity-named providers never consult), value/entry encode
+field order, info line without active, and value/entry decode
+classify with verbatim error wording (required_string,
+metadata/configuration object gates, legacy configuration
+merge over metadata on key decode, public decode drops
+configuration first, oauth expires non-negative integer rule,
+unknown credential type). SQLite persistence, credential
+payloads with secrets and HTTP stay assigned/effect faces.
+Pty --script credential preset added. Mini Kit untouched;
+AJ2 not executed; nothing added to 25027.
+
+HTTP payload assembly landed (TUI33): lib/ai_request_transport.ml
+whole plus the deterministic lib/ai_http_runtime.ml layers and
+Ai_core.endpoint_render, over flat injected rows (header/query
+parallel vecs, timeout kind/text rows; durations are exact
+picosecond integers with an inf sentinel, no json-family
+import) -- fetch choice (call fetch wins), merge_headers
+(case-insensitive, winning spelling, overlay verbatim), header
+lookup, merge_query (exact key), api_with pick semantics and
+resolve_api (API query/headers under call), embedding_chunks
+cap splitting, trim_base_url, encode_uri_component, valid_url,
+apply_query (existing params keep position, replaced key
+inserts at first index), endpoint_render error wording,
+duration unit/field factors, parse_duration_string (Infinity,
+compound terms, sign, fraction), duration objects,
+parse_timeout_value (undefined fallback, false disables,
+number/string/[seconds,nanos]/object), is_timeout_config and
+timeout_config phase picks, parse_timeouts (defaults headers
+300s chunk 900s, zero total disables), decode_timeout error
+wording, to_timeout_ms ceil/clamp, headers_limit scope,
+timeout_reason wording, first_timeout race, no-body statuses,
+merge_string_records order, last_defined, merge_transport
+field shape/order, middleware compose/effective order,
+client_error (Network/Timeout drop http), SSE framing keep
+rules and lines framing. Fetch execution, provider payloads
+and tool dispatch stay assigned/effect faces. Pty --script
+http preset added. Mini Kit untouched; AJ2 not executed;
+nothing added to 25027.

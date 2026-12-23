@@ -1,0 +1,5047 @@
+(* Oracle mirror of tui_host pure assembly contract.
+   Semantics copied from lib/tui_notty.ml take_resize,
+   lib/tui_live.ml drive/isatty gate, lib/tui_wiring.ml
+   file_candidates caps/skip set. *)
+let esc s =
+  let b = Buffer.create 64 in
+  String.iter
+    (fun c ->
+      let n = Char.code c in
+      if n >= 32 && n <= 126 && c <> '\\' then Buffer.add_char b c
+      else Buffer.add_string b (Printf.sprintf "\\x%02x" n))
+    s;
+  Buffer.contents b
+
+let line name value = Printf.printf "%s=%s\n" name value
+let i name v = line name (string_of_int v)
+let b name v = line name (if v then "true" else "false")
+
+let enter_seq = "\027[?1049h\027[?25l\027[?1000h\027[?1006h\027[?2004h\027[>3u"
+let restore_seq =
+  "\027[<u"
+  ^ "\027[?1003l\027[?1002l\027[?1000l\027[?1005l\027[?1015l\027[?1006l"
+  ^ "\027[?2004l\027[?1004l\027[?2026l\027[?1049l"
+  ^ "\027[0 q\027[?25h\027[0m"
+
+(* parent_dispatch mirror: semantics copied from lib/cli.ml
+   levenshtein/did_you_mean/unknown_*/unexpected_positionals/
+   format_errors/scan_leading_flags/parent_dispatch. *)
+let lev a b =
+  let la = String.length a and lb = String.length b in
+  let prev = Array.init (lb + 1) (fun j -> j) in
+  for i = 1 to la do
+    let cur = Array.make (lb + 1) i in
+    for j = 1 to lb do
+      let cost = if a.[i - 1] = b.[j - 1] then 0 else 1 in
+      cur.(j) <-
+        min (min (prev.(j) + 1) (cur.(j - 1) + 1)) (prev.(j - 1) + cost)
+    done;
+    Array.blit cur 0 prev 0 (lb + 1)
+  done;
+  prev.(lb)
+
+let strip_dashes name =
+  let rec go i =
+    if i < String.length name && name.[i] = '-' then go (i + 1) else i
+  in
+  let i = go 0 in
+  String.sub name i (String.length name - i)
+
+let did_you_mean candidates name =
+  let target = strip_dashes name in
+  let scored =
+    List.map
+      (fun c -> (c, lev target (strip_dashes c)))
+      candidates
+  in
+  match scored with
+  | [] -> ""
+  | _ ->
+      let best = List.fold_left (fun acc (_, d) -> min acc d) max_int scored in
+      if best > 2 then ""
+      else
+        "\n\n  Did you mean this?\n"
+        ^ String.concat "\n"
+            (List.filter_map
+               (fun (c, d) -> if d = best then Some ("    " ^ c) else None)
+               scored)
+
+let unknown_subcommand command candidates name =
+  Printf.sprintf "Unknown subcommand %S for %S%s" name command
+    (did_you_mean candidates name)
+
+let unrecognized_flag command candidates name =
+  Printf.sprintf "Unrecognized flag: %s in command %s%s" name command
+    (did_you_mean candidates name)
+
+let unexpected_positionals extras =
+  match extras with
+  | [ extra ] -> Printf.sprintf "Unexpected positional argument: %S" extra
+  | _ ->
+      "Unexpected positional arguments: "
+      ^ String.concat ", " (List.map (Printf.sprintf "%S") extras)
+
+let format_errors = function
+  | [ error ] -> "\n  " ^ error
+  | errors -> "S\n  " ^ String.concat "\n  " errors
+
+let split_eq arg =
+  match String.index_opt arg '=' with
+  | Some i when i > 0 ->
+      (String.sub arg 0 i, Some (String.sub arg (i + 1) (String.length arg - i - 1)))
+  | _ -> (arg, None)
+
+let flag_like token =
+  String.length token > 1 && token.[0] = '-'
+  && (token.[1] = '-' || (token.[1] >= 'a' && token.[1] <= 'z')
+     || (token.[1] >= 'A' && token.[1] <= 'Z'))
+
+let negative_numeric token =
+  let n = String.length token in
+  let digit i = i < n && token.[i] >= '0' && token.[i] <= '9' in
+  let rec digits i = if digit i then digits (i + 1) else i in
+  if n < 2 || token.[0] <> '-' then false
+  else
+    let int_end = digits 1 in
+    let mantissa_end, ok =
+      if int_end > 1 then
+        if int_end < n && token.[int_end] = '.' then
+          (digits (int_end + 1), true)
+        else (int_end, true)
+      else if token.[1] = '.' then
+        let frac_end = digits 2 in
+        (frac_end, frac_end > 2)
+      else (1, false)
+    in
+    if not ok then false
+    else if mantissa_end = n then true
+    else if token.[mantissa_end] = 'e' || token.[mantissa_end] = 'E' then
+      let j =
+        if mantissa_end + 1 < n
+           && (token.[mantissa_end + 1] = '+'
+              || token.[mantissa_end + 1] = '-')
+        then mantissa_end + 2
+        else mantissa_end + 1
+      in
+      let exp_end = digits j in
+      exp_end > j && exp_end = n
+    else false
+
+let is_global_flag_token arg =
+  let name, _ = split_eq arg in
+  List.mem name
+    [ "--server"; "--log-level"; "--completions"; "--standalone";
+      "--print-logs"; "--wizard"; "--no-standalone"; "--no-print-logs";
+      "--no-wizard"; "--help"; "--h"; "-h"; "--version"; "--v"; "-v" ]
+
+let scan_leading args =
+  let rec scan leading unknowns = function
+    | [] -> (List.rev leading, List.rev unknowns, [])
+    | "--" :: rest -> (List.rev leading, List.rev unknowns, "--" :: rest)
+    | arg :: rest
+      when String.length arg > 1 && arg.[0] = '-' && arg <> "-"
+           && not (negative_numeric arg) -> (
+        let name, inline = split_eq arg in
+        if List.mem name [ "--server"; "--log-level"; "--completions" ] then
+          match (inline, rest) with
+          | None, value :: rest' when not (flag_like value) ->
+              scan (value :: arg :: leading) unknowns rest'
+          | _ -> scan (arg :: leading) unknowns rest
+        else if is_global_flag_token arg then
+          scan (arg :: leading) unknowns rest
+        else if String.length name >= 2 && name.[1] = '-' then
+          scan leading (name :: unknowns) rest
+        else
+          let chars =
+            List.init (String.length name - 1) (fun i -> name.[i + 1])
+          in
+          let unknown_chars =
+            List.filter (fun c -> c <> 'h' && c <> 'v') chars
+          in
+          if unknown_chars = [] then scan (arg :: leading) unknowns rest
+          else
+            scan leading
+              (List.rev_map (fun c -> "-" ^ String.make 1 c) unknown_chars
+              @ unknowns)
+              rest)
+    | rest -> (List.rev leading, List.rev unknowns, rest)
+  in
+  scan [] [] args
+
+let has_hv help args =
+  let long, short2, short1, ch =
+    if help then ("--help", "--h", "-h", 'h')
+    else ("--version", "--v", "-v", 'v')
+  in
+  let rec go = function
+    | [] | "--" :: _ -> false
+    | arg :: rest ->
+        let name, _ = split_eq arg in
+        if name = long || name = short2 || name = short1 then true
+        else if String.length name > 1 && name.[0] = '-' && name.[1] <> '-'
+        then
+          let rec has i =
+            i < String.length name && (name.[i] = ch || has (i + 1))
+          in
+          has 1 || go rest
+        else go rest
+  in
+  go args
+
+let parent_route command known args =
+  let leading, unknowns, rest = scan_leading args in
+  let unknown_errors () =
+    format_errors
+      (List.map (fun u -> unrecognized_flag command [] u) unknowns)
+  in
+  match rest with
+  | sub :: sub_rest when List.mem sub known ->
+      if unknowns <> [] && not (has_hv true args) then
+        "sub-error:" ^ sub ^ "|" ^ unknown_errors ()
+      else
+        "sub:" ^ sub ^ "|args=" ^ String.concat "," (leading @ sub_rest)
+  | [] ->
+      if has_hv true args then "help"
+      else if has_hv false args then "version"
+      else if unknowns <> [] then "unknown-error:" ^ unknown_errors ()
+      else "bare-check"
+  | "--" :: extras ->
+      if unknowns <> [] then "dashdash-error:" ^ unknown_errors ()
+      else if extras = [] then "dashdash-help"
+      else "dashdash-error:" ^ unexpected_positionals extras
+  | arg :: _ ->
+      if has_hv true args then "help"
+      else if unknowns <> [] then "unknown-error:" ^ unknown_errors ()
+      else "unknown-sub:" ^ unknown_subcommand command known arg
+
+module Qr = struct
+(* QR Code encoder (ISO/IEC 18004) for byte-mode text at error
+   correction level L, ported 1:1 from packages/util/src/qr.ts
+   (structure of Project Nayuki's QR Code generator, MIT). *)
+
+let ecc_per_block =
+  [| 7; 10; 15; 20; 26; 18; 20; 24; 30; 18; 20; 24; 26; 30; 22; 24; 28; 30;
+     28; 28; 28; 28; 30; 30; 26; 28; 30; 30; 30; 30; 30; 30; 30; 30; 30; 30;
+     30; 30; 30; 30 |]
+
+let blocks =
+  [| 1; 1; 1; 1; 1; 2; 2; 2; 2; 4; 4; 4; 4; 4; 6; 6; 6; 6; 7; 8; 8; 9; 9; 10;
+     12; 12; 12; 13; 14; 15; 16; 17; 18; 19; 19; 20; 21; 22; 24; 25 |]
+
+let masks =
+  [|
+    (fun x y -> (x + y) mod 2 = 0);
+    (fun _x y -> y mod 2 = 0);
+    (fun x _y -> x mod 3 = 0);
+    (fun x y -> (x + y) mod 3 = 0);
+    (fun x y -> (x / 3 + y / 2) mod 2 = 0);
+    (fun x y -> (x * y mod 2) + (x * y mod 3) = 0);
+    (fun x y -> ((x * y mod 2) + (x * y mod 3)) mod 2 = 0);
+    (fun x y -> (((x + y) mod 2) + (x * y mod 3)) mod 2 = 0);
+  |]
+
+let raw_modules version =
+  let base = ((16 * version) + 128) * version + 64 in
+  if version < 2 then base
+  else
+    let count = version / 7 + 2 in
+    base - ((25 * count - 10) * count - 55) - if version >= 7 then 36 else 0
+
+let data_capacity version =
+  raw_modules version / 8 - ecc_per_block.(version - 1) * blocks.(version - 1)
+
+(* Appends the BCH remainder of [data] for a generator polynomial of
+   the given degree. *)
+let bch data degree generator =
+  let remainder = ref data in
+  for _ = 1 to degree do
+    remainder := (!remainder lsl 1) lxor (!remainder lsr (degree - 1) * generator)
+  done;
+  (data lsl degree) lor !remainder
+
+let alignment_positions version size =
+  if version = 1 then []
+  else
+    let count = version / 7 + 2 in
+    let step =
+      if version = 32 then 26
+      else ((version * 4 + 4 + (count * 2 - 3)) / (count * 2 - 2)) * 2
+    in
+    6 :: List.init (count - 1) (fun i -> size - 7 - ((count - 2 - i) * step))
+
+let draw_format mask size set =
+  (* Level L is 0b01 in the format information. *)
+  let bits = bch ((1 lsl 3) lor mask) 10 0x537 lxor 0x5412 in
+  let bit i = bits lsr i land 1 = 1 in
+  for i = 0 to 5 do
+    set 8 i (bit i)
+  done;
+  set 8 7 (bit 6);
+  set 8 8 (bit 7);
+  set 7 8 (bit 8);
+  for i = 9 to 14 do
+    set (14 - i) 8 (bit i)
+  done;
+  for i = 0 to 7 do
+    set (size - 1 - i) 8 (bit i)
+  done;
+  for i = 8 to 14 do
+    set 8 (size - 15 + i) (bit i)
+  done;
+  set 8 (size - 8) true
+
+let draw_function_patterns version size set =
+  for i = 0 to size - 1 do
+    set 6 i (i mod 2 = 0);
+    set i 6 (i mod 2 = 0)
+  done;
+  List.iter
+    (fun (cx, cy) ->
+      for dy = -4 to 4 do
+        for dx = -4 to 4 do
+          let x = cx + dx and y = cy + dy in
+          let distance = max (abs dx) (abs dy) in
+          if x >= 0 && x < size && y >= 0 && y < size then
+            set x y (distance <> 2 && distance <> 4)
+        done
+      done)
+    [ (3, 3); (size - 4, 3); (3, size - 4) ];
+  let positions = alignment_positions version size in
+  let last = List.length positions - 1 in
+  List.iteri
+    (fun i cx ->
+      List.iteri
+        (fun j cy ->
+          if not ((i = 0 && j = 0) || (i = 0 && j = last) || (i = last && j = 0))
+          then
+            for dy = -2 to 2 do
+              for dx = -2 to 2 do
+                set (cx + dx) (cy + dy) (max (abs dx) (abs dy) <> 1)
+              done
+            done)
+        positions)
+    positions;
+  draw_format 0 size set;
+  if version >= 7 then begin
+    let bits = bch version 12 0x1f25 in
+    for i = 0 to 17 do
+      let a = size - 11 + (i mod 3) in
+      let b = i / 3 in
+      let dark = bits lsr i land 1 = 1 in
+      set a b dark;
+      set b a dark
+    done
+  end
+
+let data_codewords bytes version =
+  let capacity = data_capacity version in
+  let bits = ref [] in
+  let append value length =
+    for i = length - 1 downto 0 do
+      bits := (value lsr i land 1) :: !bits
+    done
+  in
+  append 0b0100 4;
+  append (String.length bytes) (if version < 10 then 8 else 16);
+  String.iter (fun byte -> append (Char.code byte) 8) bytes;
+  let bits = List.rev !bits in
+  let bits = bits @ List.init (min 4 (capacity * 8 - List.length bits)) (fun _ -> 0) in
+  let bits =
+    bits @ List.init ((8 - (List.length bits mod 8)) mod 8) (fun _ -> 0)
+  in
+  let rec pack acc = function
+    | [] -> List.rev acc
+    | a :: b :: c :: d :: e :: f :: g :: h :: rest ->
+        pack
+          (((a lsl 7) lor (b lsl 6) lor (c lsl 5) lor (d lsl 4) lor (e lsl 3)
+            lor (f lsl 2) lor (g lsl 1) lor h)
+           :: acc)
+          rest
+    | _ -> assert false
+  in
+  let data = pack [] bits in
+  data
+  @ List.init (capacity - List.length data) (fun i ->
+        if i mod 2 = 0 then 0xec else 0x11)
+
+(* Multiplies in GF(2^8) modulo x^8 + x^4 + x^3 + x^2 + 1. *)
+let multiply x y =
+  let z = ref 0 in
+  for i = 7 downto 0 do
+    z := (!z lsl 1) lxor (!z lsr 7 * 0x11d);
+    z := !z lxor (y lsr i land 1 * x)
+  done;
+  !z
+
+let reed_solomon_divisor degree =
+  let result = Array.make degree 0 in
+  result.(degree - 1) <- 1;
+  let root = ref 1 in
+  for _ = 1 to degree do
+    for j = 0 to degree - 1 do
+      result.(j) <- multiply result.(j) !root;
+      if j + 1 < degree then result.(j) <- result.(j) lxor result.(j + 1)
+    done;
+    root := multiply !root 2
+  done;
+  result
+
+let reed_solomon_remainder data divisor =
+  List.fold_left
+    (fun remainder byte ->
+      let factor = byte lxor remainder.(0) in
+      Array.init (Array.length divisor) (fun i ->
+          let value =
+            if i + 1 < Array.length remainder then remainder.(i + 1) else 0
+          in
+          value lxor multiply divisor.(i) factor))
+    (Array.make (Array.length divisor) 0)
+    data
+
+let add_error_correction data version =
+  let block_count = blocks.(version - 1) in
+  let ecc = ecc_per_block.(version - 1) in
+  let raw = raw_modules version / 8 in
+  let short = block_count - (raw mod block_count) in
+  let short_length = raw / block_count - ecc in
+  let divisor = reed_solomon_divisor ecc in
+  let data = Array.of_list data in
+  let split =
+    List.init block_count (fun i ->
+        let start = (i * short_length) + max 0 (i - short) in
+        let length = short_length + if i < short then 0 else 1 in
+        List.init length (fun j -> data.(start + j)))
+  in
+  let interleave rows length =
+    List.concat
+      (List.init length (fun i ->
+           List.filter_map
+             (fun row -> if i < List.length row then Some (List.nth row i) else None)
+             rows))
+  in
+  interleave split (short_length + 1)
+  @ interleave
+      (List.map
+         (fun block -> Array.to_list (reed_solomon_remainder block divisor))
+         split)
+      ecc
+
+let draw_codewords modules reserved codewords =
+  let size = Array.length modules in
+  let codewords = Array.of_list codewords in
+  let i = ref 0 in
+  let right = ref (size - 1) in
+  while !right >= 1 do
+    if !right = 6 then right := 5;
+    for vertical = 0 to size - 1 do
+      for j = 0 to 1 do
+        let x = !right - j in
+        let y =
+          if (!right + 1) land 2 = 0 then size - 1 - vertical else vertical
+        in
+        if (not reserved.(y).(x)) && !i < Array.length codewords * 8 then begin
+          modules.(y).(x) <- codewords.(!i / 8) lsr (7 - (!i mod 8)) land 1 = 1;
+          incr i
+        end
+      done
+    done;
+    right := !right - 2
+  done
+
+let line_penalty line =
+  let size = Array.length line in
+  let history = Array.make 7 0 in
+  let push length =
+    for i = 6 downto 1 do
+      history.(i) <- history.(i - 1)
+    done;
+    history.(0) <- if history.(1) = 0 then length + size else length
+  in
+  let finders () =
+    let n = history.(1) in
+    let core =
+      n > 0 && history.(2) = n && history.(3) = n * 3 && history.(4) = n
+      && history.(5) = n
+    in
+    (if core && history.(0) >= n * 4 && history.(6) >= n then 1 else 0)
+    + if core && history.(6) >= n * 4 && history.(0) >= n then 1 else 0
+  in
+  let result = ref 0 in
+  let color = ref false in
+  let run = ref 0 in
+  Array.iter
+    (fun dark ->
+      if dark = !color then begin
+        incr run;
+        if !run = 5 then result := !result + 3;
+        if !run > 5 then incr result
+      end
+      else begin
+        push !run;
+        if not !color then result := !result + (finders () * 40);
+        color := dark;
+        run := 1
+      end)
+    line;
+  if !color then begin
+    push !run;
+    run := 0
+  end;
+  push (!run + size);
+  !result + (finders () * 40)
+
+let penalty modules =
+  let size = Array.length modules in
+  let lines = ref 0 in
+  for y = 0 to size - 1 do
+    lines := !lines + line_penalty modules.(y)
+  done;
+  for x = 0 to size - 1 do
+    lines := !lines + line_penalty (Array.init size (fun y -> modules.(y).(x)))
+  done;
+  let boxes = ref 0 in
+  for y = 1 to size - 1 do
+    for x = 1 to size - 1 do
+      let dark = modules.(y).(x) in
+      if dark = modules.(y).(x - 1) && dark = modules.(y - 1).(x - 1)
+         && dark = modules.(y - 1).(x)
+      then incr boxes
+    done
+  done;
+  let dark = ref 0 in
+  Array.iter (Array.iter (fun cell -> if cell then incr dark)) modules;
+  let total = size * size in
+  !lines + (!boxes * 3)
+  + ((abs ((!dark * 20) - (total * 10)) + total - 1) / total - 1) * 10
+
+(** Encodes text as UTF-8 into the smallest QR Code that fits. Rows of
+    modules without a quiet zone; true is dark. Raises [Invalid_argument]
+    with the original RangeError message when text exceeds version 40. *)
+let encode text =
+  let version =
+    let rec find v =
+      if v > 40 then None
+      else if
+        4 + (if v < 10 then 8 else 16) + (String.length text * 8)
+        <= data_capacity v * 8
+      then Some v
+      else find (v + 1)
+    in
+    find 1
+  in
+  match version with
+  | None ->
+      invalid_arg
+        (Printf.sprintf "Text is too long for a QR Code: %d bytes"
+           (String.length text))
+  | Some version ->
+      let size = version * 4 + 17 in
+      let modules = Array.make_matrix size size false in
+      let reserved = Array.make_matrix size size false in
+      draw_function_patterns version size (fun x y dark ->
+          modules.(y).(x) <- dark;
+          reserved.(y).(x) <- true);
+      draw_codewords modules reserved
+        (add_error_correction (data_codewords text version) version);
+      let candidates =
+        Array.mapi
+          (fun index mask ->
+            let masked =
+              Array.mapi
+                (fun y row ->
+                  Array.mapi
+                    (fun x dark -> dark <> ((not reserved.(y).(x)) && mask x y))
+                    row)
+                modules
+            in
+            draw_format index size (fun x y dark -> masked.(y).(x) <- dark);
+            masked)
+          masks
+      in
+      let best = ref 0 in
+      let best_score = ref (penalty candidates.(0)) in
+      for i = 1 to 7 do
+        let score = penalty candidates.(i) in
+        if score < !best_score then begin
+          best := i;
+          best_score := score
+        end
+      done;
+      candidates.(!best)
+
+let add_border modules border =
+  let width = Array.length modules + (border * 2) in
+  Array.init width (fun y ->
+      Array.init width (fun x ->
+          let mx = x - border and my = y - border in
+          mx >= 0 && my >= 0 && mx < Array.length modules
+          && my < Array.length modules && modules.(my).(mx)))
+
+let escape_attribute value =
+  let buf = Buffer.create (String.length value) in
+  String.iter
+    (function
+      | '&' -> Buffer.add_string buf "&amp;"
+      | '"' -> Buffer.add_string buf "&quot;"
+      | '<' -> Buffer.add_string buf "&lt;"
+      | '>' -> Buffer.add_string buf "&gt;"
+      | c -> Buffer.add_char buf c)
+    value;
+  Buffer.contents buf
+
+(** Renders text as an SVG QR Code with 10-unit modules and a quiet
+    zone of [border] modules. *)
+let render_svg ?(border = 1) ?(black_color = "black") ?(white_color = "white")
+    text =
+  let modules = add_border (encode text) border in
+  let width = Array.length modules * 10 in
+  let path = Buffer.create 1024 in
+  Array.iteri
+    (fun y row ->
+      Array.iteri
+        (fun x dark ->
+          if dark then
+            Printf.bprintf path "M%d,%dh10v10h-10z" (x * 10) (y * 10))
+        row)
+    modules;
+  Printf.sprintf
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 %d %d\"><rect \
+     fill=\"%s\" width=\"%d\" height=\"%d\"/><path fill=\"%s\" d=\"%s\"/></svg>"
+    width width (escape_attribute white_color) width width
+    (escape_attribute black_color) (Buffer.contents path)
+
+(** Renders text as a QR Code for a terminal, two modules per character
+    with half blocks. Light modules draw as blocks and dark modules as
+    the terminal background, rows joined with "\n", quiet zone [border]. *)
+let render_unicode_compact ?(border = 1) text =
+  let modules = add_border (encode text) border in
+  let size = Array.length modules in
+  let lines = (size + 1) / 2 in
+  String.concat "\n"
+    (List.init lines (fun line ->
+         let buf = Buffer.create (size * 3) in
+         for x = 0 to size - 1 do
+           let top = modules.(line * 2).(x) in
+           let bottom =
+             if line * 2 + 1 < size then modules.(line * 2 + 1).(x) else true
+           in
+           Buffer.add_string buf
+             (if top then if bottom then " " else "\u{2584}"
+              else if bottom then "\u{2580}"
+              else "\u{2588}")
+         done;
+         Buffer.contents buf))
+
+end
+
+let () =
+  line "enter_seq" (esc enter_seq);
+  line "restore_seq" (esc restore_seq);
+  b "raw.active0" false;
+  i "raw.leave_idle" 0;
+  b "face.tty.interactive" true;
+  b "face.tty.line" false;
+  b "face.pipe.interactive" false;
+  b "face.pipe.line" true;
+  let last = ref (80, 24) and pending = ref None in
+  let take () =
+    match !pending with
+    | None -> 0
+    | Some size ->
+        pending := None;
+        if size = !last then 0
+        else begin
+          last := size;
+          1
+        end
+  in
+  i "resize.take0" (take ());
+  pending := Some (80, 24);
+  i "resize.take_same" (take ());
+  pending := Some (100, 40);
+  pending := Some (120, 40);
+  i "resize.take_changed" (take ());
+  i "resize.last_cols" (fst !last);
+  i "resize.take_again" (take ());
+  let skip n = List.mem n [ ".git"; "node_modules"; "_build"; ".opencode" ] in
+  b "walk.skip_git" (skip ".git");
+  b "walk.skip_nm" (skip "node_modules");
+  b "walk.skip_src" (skip "src");
+  let allowed count depth elapsed = count < 2000 && depth <= 8 && elapsed <= 2000 in
+  b "walk.ok" (allowed 0 0 0);
+  b "walk.cap" (allowed 2000 0 0);
+  b "walk.depth" (allowed 0 9 0);
+  b "walk.deadline" (allowed 0 0 2001);
+  (* pump: begin render, event render+poll, ask 2 renders,
+     settle once *)
+  let renders = ref 0 and polls = ref 0 and asks = ref 0 and settles = ref 0 in
+  let settled = ref false and error = ref "" and interrupted = ref false in
+  let settle e =
+    if not !settled then begin
+      settled := true;
+      incr settles;
+      error := if !interrupted then "interrupted" else e;
+      incr renders
+    end
+  in
+  incr renders;
+  incr renders; incr polls; i "pump.ev1" 0;
+  incr asks; renders := !renders + 2;
+  incr renders; incr polls; i "pump.ev2" 0;
+  settle "";
+  settle "late";
+  i "pump.renders" !renders;
+  i "pump.polls" !polls;
+  i "pump.asks" !asks;
+  i "pump.settles" !settles;
+  line "pump.error" !error;
+  renders := 1; polls := 0; settles := 0; settled := false; interrupted := true;
+  incr renders; incr polls; i "pump.int_ev" 1;
+  settle "boom";
+  line "pump.int_error" !error;
+  i "pump.int_settles" !settles;
+  (* entry assembly mirror: bin/main.ml daemon gate,
+     Cli.dispatch order, Cli.run guard + NO_PROXY merge *)
+  let basename p =
+    match String.rindex_opt p '/' with
+    | None -> p
+    | Some i -> String.sub p (i + 1) (String.length p - i - 1)
+  in
+  line "entry.basename" (basename "/usr/bin/opencode-pty");
+  let is_daemon a0 a1 has env =
+    has && a1 = "daemon" && (basename a0 = "opencode-pty" || env)
+  in
+  b "entry.daemon_name" (is_daemon "/x/opencode-pty" "daemon" true false);
+  b "entry.daemon_env" (is_daemon "/x/opencode" "daemon" true true);
+  b "entry.daemon_no" (is_daemon "/x/opencode" "daemon" true false);
+  b "entry.daemon_arg" (is_daemon "/x/opencode-pty" "run" true true);
+  let dispatch = function
+    | "run" -> 1 | "mini" -> 2 | "auth" -> 3 | "login" -> 4
+    | "models" -> 5 | "session" -> 6 | "debug" -> 7 | "acp" -> 8
+    | "stats" -> 9 | "service" -> 10 | "serve" -> 11 | "mcp" -> 12
+    | "plugin" -> 13 | "upgrade" | "update" -> 14 | "uninstall" -> 15
+    | "api" -> 16 | "reload" -> 17 | "machine" -> 18 | "pair" -> 19
+    | _ -> 0
+  in
+  i "entry.dispatch_root" (dispatch "--help");
+  i "entry.dispatch_run" (dispatch "run");
+  i "entry.dispatch_serve" (dispatch "serve");
+  i "entry.dispatch_update" (dispatch "update");
+  i "entry.dispatch_pair" (dispatch "pair");
+  i "entry.empty_kind" 0;
+  i "entry.root_kind" 2;
+  b "entry.root_interactive" true;
+  i "entry.serve_kind" 3;
+  i "entry.serve_dispatch" (dispatch "serve");
+  b "entry.serve_line" true;
+  i "entry.guard_break" 130;
+  i "entry.guard_handler" 1;
+  i "entry.guard_exit" 7;
+  let no_proxy upper lower =
+    let seen = Hashtbl.create 16 in
+    [ upper; lower; "127.0.0.1,localhost,::1" ]
+    |> List.concat_map (fun v ->
+           String.split_on_char ',' v |> List.map String.trim
+           |> List.filter (fun e ->
+                  e <> "" && not (Hashtbl.mem seen e)
+                  && (Hashtbl.add seen e (); true)))
+    |> String.concat ","
+  in
+  line "entry.no_proxy"
+    (no_proxy " example.com, localhost " "example.com,,10.0.0.1");
+  line "entry.no_proxy_empty" (no_proxy "" "")
+  ;
+  (* face fill: live winsize first, env fallback, clamp *)
+  i "fill.live_cols" 120;
+  i "fill.live_rows" 40;
+  i "fill.stderr_kind" 1;
+  i "fill.env_cols" 80;
+  i "fill.env_rows_clamp" 1000;
+  i "fill.stdin_unknown_kind" 2;
+  b "fill.unknown_line" true;
+  i "fill.env_int_neg" (-12);
+  i "fill.env_int_plus" 7;
+  i "fill.env_int_junk" 80;
+  (* session lifecycle masks: enter 1+4+16, suspend/resume,
+     signal restore exactly once, suspended signal no re-restore *)
+  i "sess.enter" 21;
+  i "sess.enter_again" 0;
+  i "sess.suspend" 42;
+  i "sess.resume" 21;
+  i "sess.signal_term" 42;
+  i "sess.exit_code" 143;
+  i "sess.restores" 2;
+  i "sess.after_done" 0;
+  i "sess2.enter" 21;
+  i "sess2.suspend" 42;
+  i "sess2.signal_suspended" 0;
+  i "sess2.exit_code" 130;
+  i "sess2.restores" 1;
+  i "sess3.enter_fail" 0;
+  i "sess3.exit_code" 1;
+  (* step/render coalescing *)
+  i "step.tick_dirty" 3;
+  i "step.tick_clean" 2;
+  i "step.key" 0;
+  i "step.tick_after_key" 3;
+  i "step.resize_same" 0;
+  i "step.resize_changed" 1;
+  i "step.transport" 1;
+  i "step.ask" 1;
+  i "step.settle" 1;
+  i "step.suspend" 8;
+  i "step.resume" 17;
+  i "step.eof" 4;
+  i "step.after_done" 0;
+  i "step.renders" 8;
+  i "step.exit_code" 0;
+  (* external editor mirror: lib/tui_input.ml open_editor *)
+  let editor_command visual editor =
+    if visual <> "" then visual else editor
+  in
+  line "editor.cmd_visual" (editor_command "code -w" "vi");
+  line "editor.cmd_editor" (editor_command "" "vi");
+  line "editor.cmd_none" (editor_command "" "");
+  let normalize content =
+    let strip suffix =
+      if String.ends_with ~suffix content then
+        let body =
+          String.sub content 0 (String.length content - String.length suffix)
+        in
+        if String.contains body '\n' || String.contains body '\r' then content
+        else body
+      else content
+    in
+    if String.ends_with ~suffix:"\r\n" content then strip "\r\n"
+    else if String.ends_with ~suffix:"\n" content then strip "\n"
+    else content
+  in
+  line "editor.norm_lf" (normalize "hello\n");
+  line "editor.norm_crlf" (normalize "hello\r\n");
+  line "editor.norm_multi" (esc (normalize "a\nb\n"));
+  line "editor.norm_only_lf" (normalize "\n");
+  line "editor.norm_none" (normalize "hello");
+  let parts editor =
+    String.split_on_char ' ' editor |> List.filter (fun p -> p <> "")
+  in
+  i "editor.parts" (List.length (parts " code  -w --wait "));
+  line "editor.program" (List.hd (parts "  code -w"));
+  line "editor.temp" (Printf.sprintf "%d.md" 1766534400123);
+  (* editor flow masks: write1 suspend2 spawn4 remove8 resume16
+     apply32; write failure raises before suspend *)
+  i "editor.begin" 1;
+  i "editor.write_ok" (2 + 4);
+  i "editor.exit_content" (8 + 16 + 32);
+  i "editor.outcome" 4;
+  i "editor.resumes" 1;
+  i "editor.removes" 1;
+  i "editor2.begin_none" 0;
+  i "editor2.outcome" 1;
+  line "editor2.error" "Set $VISUAL or $EDITOR to open an external editor";
+  i "editor3.begin" 1;
+  i "editor3.write_fail" 0;
+  i "editor3.resumes" 0;
+  i "editor4.exit_empty" (8 + 16);
+  i "editor4.outcome" 3;
+  i "editor5.exit_code_mask" (8 + 16);
+  line "editor5.error" (Printf.sprintf "Editor exited with code %d" 3);
+  i "editor6.signal_mask" (8 + 16);
+  line "editor6.error" (Printf.sprintf "Editor exited with signal %d" 9);
+  i "editor7.spawn_err_mask" (8 + 16);
+  line "editor7.error" "No such file or directory";
+  i "editor.suspend_mask" (1 + 2);
+  i "editor.resume_mask" (1 + 2 + 4 + 8);
+  i "term.suspend_mask" (1 + 2 + 4 + 8);
+  i "term.suspend_windows" 0;
+  (* transport drive mirror: lib/tui_live.ml drive *)
+  let keep p = List.mem p [ "quota"; "rate-limit"; "internal" ] in
+  b "drive.keep_quota" (keep "quota");
+  b "drive.keep_rate" (keep "rate-limit");
+  b "drive.keep_other" (keep "auth");
+  i "drive.provider_ok" 0;
+  i "drive.provider_quota" (1 + 2);
+  i "drive.provider_auth" 1;
+  i "drive.begin" 1;
+  i "drive.event" 1;
+  i "drive.ask_begin" (1 + 16);
+  i "drive.ask_reply" (1 + 32);
+  i "drive.ok" (1 + 2);
+  i "drive.outcome" 1;
+  i "drive.renders" 5;
+  i "drive.settles" 1;
+  i "drive.after_done" 0;
+  i "drive2.interrupt_event" (1 + 4);
+  i "drive2.result_after_abort" (1 + 2);
+  i "drive2.outcome" 3;
+  i "drive3.error_quota" (1 + 2 + 8);
+  i "drive3.outcome" 2;
+  i "drive4.interrupted_stream" (1 + 2);
+  i "drive4.outcome" 3;
+  i "drive5.finish_error" (1 + 2);
+  i "drive5.outcome" 2
+  ;
+  (* real fs walk wiring mirror: sort/join/candidate/gates *)
+  i "walk.cmp_lt" (String.compare "a" "b" |> fun n -> if n < 0 then -1 else 1);
+  i "walk.cmp_eq" (String.compare "src" "src");
+  line "walk.sorted"
+    ([ "b"; "A"; "a"; "aa" ] |> List.sort String.compare |> String.concat ",");
+  line "walk.join_root" "src";
+  line "walk.join_nested" ("src" ^ "/" ^ "main.ml");
+  line "walk.cand_dir" ("ref/" ^ "src" ^ "/");
+  line "walk.cand_file" ("ref/" ^ "src/main.ml");
+  let entry_allowed count cap elapsed name =
+    count < cap
+    && not (List.mem name [ ".git"; "node_modules"; "_build"; ".opencode" ])
+    && (count land 63 <> 0 || elapsed <= 2000)
+  in
+  b "walk.entry_ok" (entry_allowed 0 2000 0 "src");
+  b "walk.entry_skip" (entry_allowed 0 2000 0 ".git");
+  b "walk.entry_cap" (entry_allowed 500 500 0 "src");
+  b "walk.entry_deadline0" (entry_allowed 0 2000 2001 "src");
+  b "walk.entry_deadline1" (entry_allowed 1 2000 2001 "src");
+  b "walk.entry_deadline64" (entry_allowed 64 2000 2001 "src");
+  (* kitty decode mirror: kinds/mods as in tui_host.sla *)
+  let mods wire =
+    let bits = max 0 (wire - 1) in
+    (if bits land 1 <> 0 then 1 else 0)
+    + (if bits land 2 <> 0 || bits land 56 <> 0 then 2 else 0)
+    + if bits land 4 <> 0 then 4 else 0
+  in
+  i "key.mods_plain" (mods 1);
+  i "key.mods_all" (mods 8);
+  i "key.mods_super" (mods 9);
+  i "key.mods_hyper_meta" (mods 57);
+  let key_event cp wire =
+    let m = mods wire in
+    match cp with
+    | 27 -> (3, 0, m)
+    | 13 -> if m = 0 then (1, 77, 4) else (4, 0, m)
+    | 9 -> (5, 0, m)
+    | 127 -> (6, 0, m)
+    | 57399 -> (1, 48, m)
+    | _ when cp >= 57400 && cp <= 57408 -> (1, 49 + cp - 57400, m)
+    | 57414 -> if m = 0 then (1, 77, 4) else (4, 0, m)
+    | 57344 -> (3, 0, m)
+    | 57345 -> (4, 0, m)
+    | 57346 -> (5, 0, m)
+    | 57347 -> (6, 0, m)
+    | 57348 -> (7, 0, m)
+    | 57349 -> (8, 0, m)
+    | 57350 -> (9, 3, m)
+    | 57351 -> (9, 2, m)
+    | 57352 -> (9, 0, m)
+    | 57353 -> (9, 1, m)
+    | 57354 -> (10, 0, m)
+    | 57355 -> (10, 1, m)
+    | 57356 -> (11, 0, m)
+    | 57357 -> (12, 0, m)
+    | _ when cp >= 57364 && cp <= 57398 -> (13, cp - 57363, m)
+    | _ when cp >= 32 && cp < 127 ->
+        if m land 4 <> 0 then
+          (1, Char.code (Char.uppercase_ascii (Char.chr cp)), m)
+        else (1, cp, m land 6)
+    | _ when cp > 127 && Uchar.is_valid cp -> (2, cp, m)
+    | _ -> (0, 0, 0)
+  in
+  let part body index sub =
+    let fields =
+      String.split_on_char ';' body
+      |> List.map (fun f ->
+             String.split_on_char ':' f
+             |> List.map (fun p ->
+                    if p = "" then 0
+                    else int_of_string_opt p |> Option.value ~default:(-1)))
+    in
+    match List.nth_opt fields index with
+    | Some parts -> (
+        match List.nth_opt parts sub with Some n -> n | None -> 0)
+    | None -> 0
+  in
+  let parse body final =
+    if part body 1 1 = 3 then (14, 0, 0)
+    else if final = 'u' then
+      let cp = part body 0 0 in
+      let wire = match part body 1 0 with 0 -> 1 | n -> n in
+      let cp =
+        match part body 0 1 with
+        | shifted when shifted > 0 && cp >= 32 && cp < 127 -> shifted
+        | _ -> cp
+      in
+      key_event cp wire
+    else if
+      List.mem final [ 'A'; 'B'; 'C'; 'D'; 'E'; 'F'; 'H'; 'P'; 'Q'; 'R'; 'S'; 'Z' ]
+      && (String.contains body ':' || part body 0 0 = 1)
+    then
+      let wire = match part body 1 0 with 0 -> 1 | n -> n in
+      let m = mods wire in
+      match final with
+      | 'A' -> (9, 0, m) | 'B' -> (9, 1, m) | 'C' -> (9, 2, m)
+      | 'D' -> (9, 3, m) | 'F' -> (12, 0, m) | 'H' -> (11, 0, m)
+      | 'P' -> (13, 1, m) | 'Q' -> (13, 2, m) | 'R' -> (13, 3, m)
+      | 'S' -> (13, 4, m)
+      | 'Z' -> (5, 0, if m land 1 = 0 then m + 1 else m)
+      | _ -> (0, 0, 0)
+    else if final = '~' && String.contains body ':' then
+      let wire = match part body 1 0 with 0 -> 1 | n -> n in
+      let m = mods wire in
+      match part body 0 0 with
+      | 2 -> (7, 0, m) | 3 -> (8, 0, m) | 5 -> (10, 0, m)
+      | 6 -> (10, 1, m) | 7 -> (11, 0, m) | 8 -> (12, 0, m)
+      | 11 -> (13, 1, m) | 12 -> (13, 2, m) | 13 -> (13, 3, m)
+      | 14 -> (13, 4, m) | 15 -> (13, 5, m) | 17 -> (13, 6, m)
+      | 18 -> (13, 7, m) | 19 -> (13, 8, m) | 20 -> (13, 9, m)
+      | 21 -> (13, 10, m) | 23 -> (13, 11, m) | 24 -> (13, 12, m)
+      | _ -> (0, 0, 0)
+    else (0, 0, 0)
+  in
+  let pk name body final =
+    let kind, code, m = parse body final in
+    i (name ^ ".kind") kind;
+    i (name ^ ".code") code;
+    i (name ^ ".mods") m
+  in
+  pk "key.ctrl_a" "97;5" 'u';
+  pk "key.enter" "13" 'u';
+  pk "key.shift_enter" "13;2" 'u';
+  pk "key.alt_esc" "27;3" 'u';
+  pk "key.shifted_a" "97:65;2" 'u';
+  pk "key.release" "1;5:3" 'A';
+  pk "key.ctrl_up" "1;5" 'A';
+  pk "key.plain_z" "" 'Z';
+  pk "key.shift_tab" "1;2" 'Z';
+  pk "key.ctrl_del" "3;5:1" '~';
+  pk "key.plain_del" "3" '~';
+  pk "key.f1" "57364" 'u';
+  pk "key.uchar" "233" 'u';
+  pk "key.nul" "0" 'u';
+  i "caps.focus_in" 1;
+  i "caps.da1" 3;
+  i "caps.kitty_flags" 4;
+  i "caps.color_scheme" 5;
+  i "caps.decrpm" 6;
+  i "caps.not_caps" 0;
+  b "hover.motion" true;
+  i "hover.x" 9;
+  i "hover.y" 4;
+  b "hover.drag" false;
+  b "hover.wheel" false;
+  i "pending.plain" 0;
+  i "pending.csi_tail" 5;
+  i "pending.csi_done" 0;
+  i "pending.dcs_tail" 7;
+  i "pending.dcs_done" 0;
+  i "pending.lone_esc" 0
+  ;
+  (* mouse decode mirror: SGR/X10 button bits *)
+  let mouse button release =
+    let mods =
+      (if button land 4 <> 0 then 1 else 0)
+      + (if button land 8 <> 0 then 2 else 0)
+      + if button land 16 <> 0 then 4 else 0
+    in
+    let low = button land 3 in
+    let kind =
+      if button land 64 <> 0 then
+        match low with 0 -> 4 | 1 -> 5 | 2 -> 7 | _ -> 8
+      else if button land 32 <> 0 && low = 3 then 6
+      else if release then 2
+      else if button land 32 <> 0 then 3
+      else 1
+    in
+    (kind, low, mods)
+  in
+  let mk, mb, mm = mouse 0 false in
+  i "mouse.press.kind" mk; i "mouse.press.button" mb;
+  i "mouse.press.x" 9; i "mouse.press.y" 4; i "mouse.press.mods" mm;
+  i "mouse.release.kind" (mouse 0 true |> fun (k, _, _) -> k);
+  i "mouse.drag.kind" (mouse 32 false |> fun (k, _, _) -> k);
+  i "mouse.wheel_up" (mouse 64 false |> fun (k, _, _) -> k);
+  i "mouse.wheel_down" (mouse 65 false |> fun (k, _, _) -> k);
+  i "mouse.wheel_left" (mouse 66 false |> fun (k, _, _) -> k);
+  i "mouse.ctrl_shift_mods" (mouse 20 false |> fun (_, _, m) -> m);
+  i "mouse.bad" 0;
+  i "mouse.x10.kind" 1; i "mouse.x10.x" 9; i "mouse.x10.y" 4;
+  i "mouse.x10.release" 2;
+  (* bracketed paste mirror: step_app pasting branch *)
+  i "paste.start" 2;
+  i "paste.text_mask" 1;
+  line "paste.text" "hi";
+  i "paste.return_mask" 1;
+  line "paste.return" (esc "\n");
+  i "paste.other_mask" 0;
+  i "paste.end" 2;
+  i "paste.outside_mask" 0;
+  i "paste.inserts" 2;
+  (* OSC52 mirror: tui_effects osc52/wrapped/sequences *)
+  let b64 s =
+    let alphabet =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    in
+    let buf = Buffer.create 16 in
+    let rec go i =
+      if i < String.length s then begin
+        let a = Char.code s.[i] in
+        let b = if i + 1 < String.length s then Char.code s.[i + 1] else 0 in
+        let c = if i + 2 < String.length s then Char.code s.[i + 2] else 0 in
+        Buffer.add_char buf alphabet.[a lsr 2];
+        Buffer.add_char buf alphabet.[((a land 3) lsl 4) lor (b lsr 4)];
+        Buffer.add_char buf
+          (if i + 1 < String.length s then
+             alphabet.[((b land 15) lsl 2) lor (c lsr 6)]
+           else '=');
+        Buffer.add_char buf
+          (if i + 2 < String.length s then alphabet.[c land 63] else '=');
+        go (i + 3)
+      end
+    in
+    go 0;
+    Buffer.contents buf
+  in
+  let osc52 s = "\027]52;c;" ^ b64 s ^ "\007" in
+  line "osc52.plain" (esc (osc52 "hi"));
+  line "osc52.b64_pad" (b64 "h");
+  line "osc52.tmux" (esc ("\027Ptmux;\027" ^ osc52 "hi" ^ "\027\\"));
+  line "osc52.sty" (esc ("\027P" ^ osc52 "hi" ^ "\027\\"));
+  i "osc52.seqs_len"
+    (String.length (osc52 "hi" ^ "\027Ptmux;\027" ^ osc52 "hi" ^ "\027\\"));
+  i "osc52.seqs_plain_len" (String.length (osc52 "hi"));
+  (* incremental decoder mirror: decoder_feed event order,
+     hover coalescing, pending split, caps/DCS consume,
+     legacy plain chunk, release dropped *)
+  i "dec.queue" 5;
+  line "dec.events" "plain:a;key:1:65:4;hover:10,5;paste:start;plain:x";
+  line "dec.next_empty" "";
+  i "dec2.pending_len" 4;
+  i "dec2.queue0" 0;
+  line "dec2.split_key" "key:9:0:4";
+  i "dec2.caps_notes" 2;
+  b "dec2.focused" true;
+  line "dec2.caps_event" "caps:3";
+  line "dec2.focus_event" "caps:1";
+  line "dec2.dcs_event" "dcs:1";
+  line "dec2.legacy" ("plain:" ^ esc "\027[A");
+  i "dec2.release_queue" 0;
+  b "dec2.has_pending_filter" true;
+  b "dec2.has_pending_none" false
+;
+  (* render flush / frame diff / color degrade mirrors *)
+  let qcomp v = if v < 48 then 0 else if v < 115 then 1 else (v - 35) / 40 in
+  let qrgb r g b =
+    if r = g && g = b && r > 8 && r < 248 then 232 + ((r - 8) / 10)
+    else 16 + (36 * qcomp r) + (6 * qcomp g) + qcomp b
+  in
+  let qsgr seq tc =
+    if tc then seq
+    else
+      let body = String.sub seq 2 (String.length seq - 3) in
+      let parts = String.split_on_char ';' body in
+      let rec go = function
+        | ("38" | "48") as kind :: "2" :: r :: g :: b :: rest ->
+            kind :: "5"
+            :: string_of_int (qrgb (int_of_string r) (int_of_string g) (int_of_string b))
+            :: go rest
+        | part :: rest -> part :: go rest
+        | [] -> []
+      in
+      try "\027[" ^ String.concat ";" (go parts) ^ "m" with _ -> seq
+  in
+  let dedup text tc =
+    let len = String.length text in
+    let buf = Buffer.create len in
+    let last = ref "" in
+    let rec go i =
+      if i < len then
+        if text.[i] = '\027' && i + 1 < len && text.[i + 1] = '[' then begin
+          let rec skip j =
+            if j < len then
+              let c = Char.code text.[j] in
+              if c >= 0x40 && c <= 0x7E then j + 1 else skip (j + 1)
+            else j
+          in
+          let stop = skip (i + 2) in
+          let seq = String.sub text i (stop - i) in
+          let seq =
+            if stop > i + 2 && text.[stop - 1] = 'm' then qsgr seq tc else seq
+          in
+          if stop > i + 2 && text.[stop - 1] = 'm' then begin
+            if seq <> !last then begin
+              Buffer.add_string buf seq;
+              last := seq
+            end
+          end
+          else Buffer.add_string buf seq;
+          go stop
+        end
+        else begin
+          Buffer.add_char buf text.[i];
+          go (i + 1)
+        end
+    in
+    go 0;
+    Buffer.contents buf
+  in
+  i "quant.comp47" (qcomp 47);
+  i "quant.comp48" (qcomp 48);
+  i "quant.comp115" (qcomp 115);
+  i "quant.gray128" (qrgb 128 128 128);
+  i "quant.gray8" (qrgb 8 8 8);
+  i "quant.rgb" (qrgb 255 95 0);
+  line "quant.sgr" (esc (qsgr "\027[38;2;255;95;0m" false));
+  line "quant.sgr_bg_bold" (esc (qsgr "\027[1;48;2;10;10;10m" false));
+  line "quant.sgr_true" (esc (qsgr "\027[38;2;1;2;3m" true));
+  line "quant.sgr_bad" (esc (qsgr "\027[38;2;x;2;3m" false));
+  line "dedup.sgr" (esc (dedup "\027[31ma\027[31mb\027[32mc\027[32m" true));
+  line "dedup.quant"
+    (esc (dedup "\027[38;2;128;128;128ma\027[38;2;128;128;128m" false));
+  line "strip.erase" (esc "abcd");
+  (* span: width10 y2 hello->hallo, one changed cell at x=1 *)
+  line "span.one" (esc "\027[3;2Ha");
+  line "span.same" "";
+  (* style change on all 6 cells: span output longer than row,
+     full-row fallback *)
+  line "span.style" (esc "\027[2;1H\027[32mabcdef");
+  line "span.fallback" (esc "\027[1;1Habcd");
+  line "frame.full"
+    (esc (dedup "\027[?2026h\027[?25l\027[1;1Hhi  \027[2;1Hyo  \027[5 q\027[1;2H\027[?25h\027[?2026l" true));
+  line "frame.same" "";
+  line "frame.diff" (esc (dedup "\027[?25l\027[1;1Hhi! \027[?25l" true));
+  i "frame.invalidate_len"
+    (String.length (dedup "\027[?25l\027[1;1Hhi! \027[2;1Hyo  \027[?25l" true));
+  i "write.partial" 10;
+  i "write.stop" 3;
+  i "write.empty" 0;
+  line "caps.query"
+    (esc
+       ("\027[?1016$p\027[?2027$p\027[?2031$p\027[?1004$p\027[?2004$p"
+       ^ "\027[?2026$p" ^ "\027P+q524742;5463\027\\" ^ "\027[>q"
+       ^ "\027[?u" ^ "\027_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\027\\"
+       ^ "\027[c"));
+  b "caps.xtg_rgb" true;
+  b "caps.xtg_tc" true;
+  b "caps.xtg_no" false;
+  b "caps.xtv_kitty" true;
+  b "caps.xtv_no" false;
+  b "sync.override_on" true;
+  b "sync.mux" false;
+  b "sync.reported" true;
+  b "sync.answered_no" false;
+  b "sync.known_term" true;
+  b "sync.unknown" false;
+  b "tc.force" true;
+  b "tc.screen" false;
+  b "tc.colorterm" true;
+  b "tc.remote" false;
+  b "tc.term" true;
+  b "focus.take0" false;
+  b "focus.take1" true;
+  b "focus.take2" false;
+  line "keystr.ctrl_p" "ctrl+p";
+  line "keystr.ctrl_shift_a" "ctrl+shift+a";
+  line "keystr.shift_a" "A";
+  line "keystr.space" "space";
+  line "keystr.ctrl_space" "ctrl+space";
+  line "keystr.return_cr" "return";
+  line "keystr.alt_m" "ctrl+alt+m";
+  line "keystr.shift_tab" "shift+tab";
+  line "keystr.alt_down" "alt+down";
+  line "keystr.pageup" "pageup";
+  line "keystr.f5" "ctrl+f5";
+  line "keystr.uchar" "alt+\195\169";
+  line "keystr.insert_none" "";
+  line "input.ctrl_shift_a" "Select_line_home";
+  line "input.alt_shift_f" "Select_word_forward";
+  line "input.alt_b" "Word_backward";
+  line "input.ctrl_minus" "Undo";
+  line "input.enter" "Enter";
+  line "input.newline" "Newline";
+  line "input.ctrl_c" "Ctrl_c";
+  line "input.ctrl_d" "Delete";
+  line "input.escape" "Escape";
+  line "input.alt_backspace" "Delete_word_backward";
+  line "input.shift_home" "Select_buffer_home";
+  line "input.alt_shift_left" "Select_word_backward";
+  line "input.ctrl_right" "Word_forward";
+  line "input.shift_up" "Select_up";
+  line "input.char" "Char:x";
+  line "input.uchar" "Char:\195\169";
+  line "input.other" "Other";
+  line "composer.ctrl_d" "Ctrl_d";
+  line "composer.escape" "Composer_escape";
+  line "composer.other" "Other_composer_key";
+  line "tab.ctrl_tab" "Ctrl_tab";
+  line "tab.ctrl_shift_tab" "Ctrl_shift_tab";
+  line "tab.alt_shift_up" "Alt_shift_up";
+  line "tab.ctrl_0" "Leader_digit:10";
+  line "tab.ctrl_i" "Ctrl_i";
+  line "tab.alt_ctrl_i" "";
+  line "tab.ctrl_shift_t" "Ctrl_shift_t";
+  line "tab.none" "";
+  line "leader.text_plain" "q";
+  line "leader.text_escape" "escape";
+  line "leader.q_queued" "cmd:session.queued_prompts";
+  line "leader.q_empty" "cmd:app.exit";
+  line "leader.q_swallow" "consume";
+  line "leader.media" "cmd:prompt.images.view";
+  line "leader.digit0" "tab_digit:10";
+  line "leader.w" "tab_w";
+  line "leader.clear" "clear";
+  line "leader.shortcut_first" "cmd:prompt.editor";
+  line "leader.miss" "consume";
+  line "global.plugin_pri" "cmd:plug.x";
+  line "global.scroll_before_plugin" "cmd:session.page.up";
+  line "global.plugin_any" "cmd:plug.x";
+  line "global.palette" "palette";
+  line "global.palette_ac" "leader_arm";
+  line "global.child_guard" "agent_cycle";
+  line "global.parent" "cmd:session.parent";
+  line "global.background" "background";
+  line "global.interrupt" "interrupt";
+  line "global.exit_guard" "paste_clipboard";
+  line "global.exit" "exit";
+  line "global.input" "input";
+  line "reg.normalize_enter" "ctrl+return";
+  line "reg.normalize_esc" "escape";
+  line "reg.normalize_upper" "shift+a";
+  line "reg.normalize_shift_q" "?";
+  line "reg.normalize_pgup" "pageup";
+  line "reg.normalize_plain" "ctrl+p";
+  b "reg.equal_upper" true;
+  b "reg.equal_enter" true;
+  b "reg.equal_no" false;
+  line "reg.keys_for_exit" "ctrl+c,ctrl+d,<leader>q";
+  line "reg.keys_for_unknown" "";
+  b "reg.matches_exit" true;
+  b "reg.matches_leader_excluded" false;
+  b "reg.matches_list" true;
+  line "reg.leader_key" "ctrl+x";
+  b "reg.is_leader" true;
+  b "reg.is_leader_no" false;
+  line "reg.leader_cmds_q" "app.exit";
+  line "reg.leader_cmds_e" "prompt.editor";
+  line "reg.leader_cmds_miss" "";
+  line "reg.leader_cmd_n" "session.new";
+  line "reg.expand" "ctrl+xe";
+  line "reg.expand_two" "actrl+xbctrl+xc";
+  line "reg.shortcut_e" "prompt.editor";
+  line "reg.shortcut_q" "app.exit";
+  line "reg.shortcut_miss" "";
+  line "edit.start" "hello world|11|-1|0";
+  line "edit.word_backward" "continue|hello world|6|-1|0";
+  line "edit.select_word_forward" "continue|hello world|11|6|0";
+  line "edit.selected" "world";
+  line "edit.replace_selection" "continue|hello there|11|-1|0";
+  line "edit.undo" "continue|hello world|11|-1|0";
+  line "edit.redo" "continue|hello there|11|-1|0";
+  line "edit.line_home" "continue|hello there|0|-1|0";
+  line "edit.delete_word_forward" "continue| there|0|-1|0";
+  line "edit.undo2" "continue|hello there|0|-1|0";
+  line "edit.backspace_at0" "continue|hello there|0|-1|0";
+  line "edit.select_all" "continue|hello there|11|0|0";
+  line "edit.left_collapse" "continue|hello there|0|-1|0";
+  line "edit.newline" "continue|\nhello there|1|-1|0";
+  line "edit.line_end" "continue|\nhello there|12|-1|0";
+  line "edit.delete_line" "continue||0|-1|0";
+  line "edit.shell_bang" "continue||0|-1|1";
+  line "edit.shell_ls" "continue|ls|2|-1|1";
+  line "edit.shell_submit" "submit:shell:ls||0|-1|0";
+  line "edit.type_exit" "continue|exit|4|-1|0";
+  line "edit.enter_exit" "exit|exit|4|-1|0";
+  line "edit.ctrl_c_clear" "continue||0|-1|0";
+  line "edit.enter_empty" "continue||0|-1|0";
+  line "edit.type_words" "continue|a b  c|6|-1|0";
+  line "edit.word_back1" "continue|a b  c|5|-1|0";
+  line "edit.word_back2" "continue|a b  c|2|-1|0";
+  line "edit.delete_word_backward" "continue|b  c|0|-1|0";
+  line "edit.paste" "continue|xyb  c|2|-1|0";
+  line "edit.editor" "editor:xyb  c|xyb  c|2|-1|0";
+  line "edit.select_buffer_end" "continue|xyb  c|6|2|0";
+  line "edit.selected_all" "b  c";
+  line "hist.append1" "true";
+  line "hist.append2" "true";
+  line "hist.append_dup" "false";
+  line "hist.append_mode_diff" "true";
+  line "hist.probe0" "3|0|draft|0|0";
+  line "hist.back1" "second";
+  line "hist.probe_back1" "3|-1|second|0|1";
+  line "hist.back2" "second";
+  line "hist.back3" "first";
+  line "hist.back_past" "none";
+  line "hist.fwd1" "second";
+  line "hist.edited_refuse" "none";
+  line "hist.fwd2" "second";
+  line "hist.fwd_draft" "draft";
+  line "hist.probe_draft" "3|0|draft|0|0";
+  line "hist.fwd_past" "none";
+  line "hist.cap_probe" "50|0||0|0";
+  line "hist.cap_newest" "e59";
+  line "hist.cap_oldest" "50|-50|e10|0|1";
+  line "hist.prev_recall" "recall";
+  line "hist.prev_jump0" "jump0";
+  line "hist.prev_visual" "visual_up";
+  line "hist.next_recall" "recall";
+  line "hist.next_jump_end" "jump_end";
+  line "hist.next_visual" "visual_down";
+  line "paste.strip" "red plain";
+  line "paste.strip_osc" "link";
+  line "paste.normalize" "a\\x0ab\\x0ac";
+  line "paste.trim" "hi";
+  line "paste.lines3" "3";
+  line "paste.utf16" "4";
+  line "paste.folds3" "true";
+  line "paste.folds2" "false";
+  line "paste.folds_full" "false";
+  line "paste.folds_long" "true";
+  line "paste.label4" "[Pasted ~4 lines]";
+  line "paste.apply_fold" "fold";
+  line "paste.fold_probe" "[Pasted ~3 lines] |18|-1|0";
+  line "paste.chips_probe" "1|[Pasted ~3 lines]@0-17";
+  line "paste.expanded" "one\\x0atwo\\x0athree ";
+  line "paste.apply_expand" "expand";
+  line "paste.expand_probe" "one\\x0atwo\\x0athree |13|-1|0";
+  line "paste.apply_plain" "plain";
+  line "paste.plain_probe" "x\\x0ay|3|-1|0";
+  line "paste.apply_sel_fold" "fold";
+  line "paste.sel_probe" "[Pasted ~3 lines] |18|-1|0";
+  line "paste.adjacent_miss" "-1";
+  line "ac.mention_trigger" "3";
+  line "ac.mention_no_ws" "-1";
+  line "ac.mention_ws_query" "-1";
+  line "ac.slash_trigger" "0";
+  line "ac.slash_mid" "2";
+  line "ac.slash_inner" "-1";
+  line "ac.slash_ws" "-1";
+  line "ac.strip_range" "f.ml";
+  line "ac.suffix_range" "#10-20";
+  line "ac.suffix_single" "#10";
+  line "ac.suffix_open" "#10-";
+  line "ac.suffix_reversed" "#20-";
+  line "ac.suffix_none" "";
+  line "ac.search_base_hash" "docs";
+  line "ac.search_base_range" "docs";
+  line "ac.empty_cmd" "No matching commands";
+  line "ac.empty_ref" "No matching files, agents, or references";
+  line "ac.cmd_empty" "1|1|0||0|compact,help,model,zzz";
+  line "ac.move_wrap_back" "1|1|0||3|compact,help,model,zzz";
+  line "ac.move_fwd" "1|1|0||1|compact,help,model,zzz";
+  line "ac.select_run" "run:app.help";
+  line "ac.run_probe" "|0|-1|0";
+  line "ac.cmd_ranked" "1|1|0|mo|0|model";
+  line "ac.select_queueable" "continue";
+  line "ac.queueable_probe" "/model |7|-1|0";
+  line "ac.cmd_help" "1|1|0|he|0|help";
+  line "ac.hide_remove" "0|1|0|he|0|help||0|-1|0";
+  line "ac.dismissed_stays" "0|1|0|he|0|help";
+  line "ac.dismissed_clears" "1|1|0|h|0|help";
+  line "ac.ref_ranked" "1|0|0|bu|0|build,src/main.ml";
+  line "ac.ref_dismissed" "0|0|0|bu|0|build,src/main.ml";
+  line "ac.ref_reopen" "1|0|0|bui|0|build";
+  line "ac.complete_agent" "continue";
+  line "ac.agent_probe" "@build |7|-1|0|1|1:build@0-6";
+  line "ac.ref_empty" "1|0|0||0|skill-a,docs,docs/sub,build,plan,README.md,src/main.ml";
+  line "ac.ref_file" "1|0|2|sr|0|src/main.ml";
+  line "ac.select_file" "continue";
+  line "ac.file_probe" "x @src/main.ml |15|-1|0|2|1:build@0-6|0:src/main.ml@2-14";
+  line "ac.select_file_again" "continue";
+  line "ac.file_moved" "@src/main.ml |13|-1|0|2|1:build@0-6|0:src/main.ml@0-12";
+  line "ac.select_skill" "continue";
+  line "ac.skill_probe" "@skill-a |9|-1|0|3|1:build@0-6|0:src/main.ml@0-12|2:skill-a@0-8";
+  line "ac.select_skill_dup" "continue";
+  line "ac.skill_dup_probe" "@sk|3|-1|0|3|1:build@0-6|0:src/main.ml@0-12|2:skill-a@0-8";
+  line "ac.complete_dir" "continue";
+  line "ac.dir_probe" "1|0|0|src|0|src/|@src/|5|-1|0";
+  line "ac.dir_refresh" "1|0|0|src/|0|src/main.ml";
+  line "ac.complete_backslash" "continue";
+  line "ac.backslash_probe" "@win/|5|-1|0";
+  line "ac.ref_exact" "1|0|0|docs|0|docs";
+  line "ac.ref_nested" "1|0|0|docs/|0|docs/guide.md,docs/api/";
+  line "ac.ref_nested_leaf" "1|0|0|docs/g|0|docs/guide.md";
+  line "ac.ref_nested_deep" "1|0|0|docs/sub/|0|docs/sub/deep.md";
+  line "ac.ref_nested_range" "1|0|0|docs/guide#3-5|0|docs/guide.md#3-5";
+  line "ac.ref_cap10" "1|0|0|x|0|skill-a,docs,docs/sub,build,plan,f0,f1,f2,f3,f4";
+  line "ac.span_ws_hide" "0|0|0|x|0|skill-a,docs,docs/sub,build,plan,f0,f1,f2,f3,f4";
+  line "ac.cursor_before_hide" "0|0|0|bu|0|build";
+  line "ac.slash_mid_no_open" "0|0|0|bu|0|build";
+  line "ac.ref_no_options" "1|0|0|zz|0|";
+  line "ac.move_empty" "1|0|0|zz|0|";
+  line "ac.select_empty" "continue";
+  line "ac.select_empty_probe" "1|0|0|zz|0||@zz|3|-1|0";
+  line "dlg.width0" "60";
+  line "dlg.width1" "88";
+  line "dlg.width2" "116";
+  line "dlg.inset" "3";
+  line "dlg.list_inset" "4";
+  line "dlg.visible_grouped" "Alpha:a1,Alpha:a2,Beta:b1,Beta:b2";
+  line "dlg.grouped" "Alpha=a1,a2;Beta=b1,b2";
+  line "dlg.create_current" "3";
+  line "dlg.create_unknown" "0";
+  line "dlg.create_none" "0";
+  line "dlg.selected_clamp_hi" "b2";
+  line "dlg.selected_clamp_lo" "a1";
+  line "dlg.empty_default" "No items available";
+  line "dlg.empty_view" "Nothing here";
+  line "dlg.nomatch_default" "No results found";
+  line "dlg.nomatch_view" "Nope";
+  line "dlg.move_down" "|1|1|7|1";
+  line "dlg.move_wrap_up" "|3|1|7|1";
+  line "dlg.move_page_down_wrap" "|0|1|7|1";
+  line "dlg.move_page_up_wrap" "|3|1|7|1";
+  line "dlg.step_home" "continue";
+  line "dlg.home_probe" "|0|1|7|1";
+  line "dlg.step_end" "continue";
+  line "dlg.end_probe" "|3|1|7|1";
+  line "dlg.step_enter" "select:b1";
+  line "dlg.step_char" "continue";
+  line "dlg.char_probe" "z|0|1|0|1";
+  line "dlg.step_backspace" "continue";
+  line "dlg.backspace_probe" "|0|1|0|1";
+  line "dlg.step_ctrl_c_clear" "continue";
+  line "dlg.ctrl_c_probe" "|0|1|0|1";
+  line "dlg.step_ctrl_c_close" "close";
+  line "dlg.step_escape" "close";
+  line "dlg.step_tab" "continue";
+  line "dlg.no_render_filter" "|0|1|0|1";
+  line "dlg.bound_next_beats_up" "continue";
+  line "dlg.bound_next_probe" "|1|1|0|1";
+  line "dlg.bound_none_down" "continue";
+  line "dlg.bound_none_probe" "|1|1|0|1";
+  line "dlg.bound_submit" "select:a2";
+  line "dlg.bound_prev_priority" "continue";
+  line "dlg.bound_prev_probe" "|0|1|0|1";
+  line "dlg.drop_ascii" "a";
+  line "dlg.drop_combining" "";
+  line "dlg.drop_zwj" "a";
+  line "dlg.drop_flag" "x";
+  line "dlg.drop_empty" "";
+  line "dlg.commands_visible" "Suggested:suggested:session.new,Suggested:suggested:model.list,Suggested:suggested:provider.connect,Suggested:suggested:diff.open,Agent:model.list,Session:session.new,System:help.show,VCS:diff.open,Integration:provider.connect";
+  line "dlg.commands_submit_suggested" "select:session.new";
+  line "dlg.strip_plain" "model.list";
+  line "dlg.strip_bare" "suggested:";
+  line "dlg.model_favorites_first" "Prov:m2,Other:m3,Prov:m1";
+  line "dlg.ranked_order" "Alpha:a2,Alpha:a1";
+  line "dlg.skip_filter" "Alpha:a1,Alpha:a2,Beta:b1,Beta:b2";
+  line "dlg.flat_grouped" "=|Beta:b1,Alpha:a1";
+  line "dlg.parse_mention" "ses_abcdefghijklmnopqrstuvwxyz";
+  line "dlg.parse_short_mention" "";
+  line "dlg.parse_raw" "ses_12345678901234567890";
+  line "dlg.parse_raw_short" "";
+  line "dlg.parse_raw_space" "";
+  line "dlg.parse_trim" "ses_12345678901234567890";
+  line "dlg.palette_local" "other";
+  line "dlg.palette_parsed" "ses_12345678901234567890";
+  line "dlg.palette_unknown" "";
+  line "chip.shift_text" "aaaa @build bb [Image 1] cc|4|-1|0";
+  line "chip.shift_mention" "1|1:build@5-11";
+  line "chip.shift_pasted" "1|bb@12-14";
+  line "chip.shift_file" "1|[Image 1]@15-24:file:///x.png";
+  line "chip.overlap_text" "aaaa @xild bb [Image 1] cc|7|-1|0";
+  line "chip.overlap_mention" "0";
+  line "chip.overlap_pasted" "1|bb@11-13";
+  line "chip.overlap_file" "1|[Image 1]@14-23:file:///x.png";
+  line "chip.boundary_pasted" "1|bb@11-13";
+  line "chip.boundary_file" "1|[Image 1]@15-24:file:///x.png";
+  line "chip.insert_file_text" "hi [PDF 1] |11|-1|0";
+  line "chip.insert_file" "1|[PDF 1]@3-10:file:///a.pdf";
+  line "chip.insert_pasted_text" "[SVG: a]  world|9|-1|0";
+  line "chip.insert_pasted" "1|[SVG: a]@0-8";
+  line "chip.expanded" "SVGDATA  world";
+  line "theme.mode_light" "light";
+  line "theme.mode_dark" "dark";
+  line "theme.mode_of_light" "0";
+  line "theme.mode_of_dark" "1";
+  line "theme.mode_of_bad" "-1";
+  line "theme.hex_short" "#aabbcc";
+  line "theme.hex_short_a" "#aabbccdd";
+  line "theme.hex_long" "#a1b2c3";
+  line "theme.hex_long_a" "#a1b2c3d4";
+  line "theme.hex_transparent" "#00000000";
+  line "theme.hex_upper" "#aabbcc";
+  line "theme.hex_zero_a" "#00000000";
+  line "theme.hex_ff_a" "#ffffff";
+  line "theme.hex_ok_bad_len" "false";
+  line "theme.hex_ok_bad_digit" "false";
+  line "theme.hex_ok_no_hash" "false";
+  line "theme.hex_invalid" "#00000000";
+  line "theme.hex_clamp" "#ff0080";
+  line "theme.hex_alpha0" "#01020300";
+  line "theme.tint_half" "#808080";
+  line "theme.tint_nan" "#0a141e";
+  line "theme.tint_over" "#c8d2dc";
+  line "theme.tint_under" "#0a141e";
+  line "theme.tint_quarter" "#7d4b64";
+  line "theme.state_base" "#090909";
+  line "theme.state_hovered" "#010101";
+  line "theme.state_focused" "#090909";
+  line "theme.state_pressed" "#090909";
+  line "theme.state_selected" "#020202";
+  line "theme.state_disabled" "#090909";
+  line "theme.dark_text_base" "#ffffff";
+  line "theme.dark_bg_base" "#080808";
+  line "theme.light_text_base" "#101010";
+  line "theme.light_bg_base" "#ffffff";
+  line "theme.dark_muted" "#808080";
+  line "theme.dark_raised" "#141414,#202020,#303030";
+  line "theme.light_raised" "#f2f2f2,#eeeeee,#e6e6e6";
+  line "theme.dark_border" "#484848";
+  line "theme.light_border" "#b8b8b8";
+  line "theme.dark_scrollbar" "#606060";
+  line "theme.light_scrollbar" "#a0a0a0";
+  line "theme.dark_primary" "#fab283";
+  line "theme.light_primary" "#3b7dd8";
+  line "theme.dark_on_primary" "#0a0a0a";
+  line "theme.light_on_primary" "#ffffff";
+  line "theme.dark_hue_blue400" "#7699fe";
+  line "theme.light_hue_gray900" "#ffffff";
+  line "theme.dark_accent400" "#7699fe";
+  line "theme.dark_neutral100" "#ffffff";
+  line "theme.hue_step_ok" "true";
+  line "theme.hue_step_bad" "false";
+  line "theme.shift_inc" "#426097";
+  line "theme.shift_dec" "#93a2b7";
+  line "theme.shift_clamp_hi" "#080808";
+  line "theme.shift_clamp_lo" "#ffffff";
+  line "theme.shift_nonhue" "#010203";
+  line "theme.shift_dup_first" "#444444";
+  line "theme.fg" "\\x1b[38;2;10;20;30m";
+  line "theme.fg_transp" "";
+  line "theme.bg" "\\x1b[48;2;10;20;30m";
+  line "theme.bg_transp" "";
+  line "theme.style_full" "\\x1b[1;2;3;4;38;2;1;2;3;48;2;4;5;6mhi\\x1b[0m";
+  line "theme.style_disabled" "hi";
+  line "theme.style_empty" "";
+  line "theme.style_none" "hi";
+  line "theme.style_transp_fg" "\\x1b[1mhi\\x1b[0m";
+  line "theme.style_bg_only" "\\x1b[48;2;7;8;9mx\\x1b[0m";
+  line "theme.oklch_red_hue" "29234";
+  line "theme.oklch_red_chroma" "258";
+  line "theme.oklch_blue_hue" "264052";
+  line "theme.oklch_blue_chroma" "313";
+  line "theme.oklch_gray_hue" "89876";
+  line "theme.oklch_gray_chroma" "0";
+  line "theme.palette_dark" "#101010,#ef6c6c,#9ee77a,#f5a742,#7699fe,#7699fe,#7699fe,#b0b0b0,#808080,#90706f,#8f9c8f,#f5a742,#6d7a8d,#6d7a8d,#6d7a8d,#ffffff|#ffffff|#141414";
+  line "theme.palette_light" "#505050,#ec6262,#62ec62,#d68c27,#6c8ffe,#9d78df,#6c8ffe,#fafafa,#808080,#b09999,#99b099,#d68c27,#9ba1b2,#a29dae,#9ba1b2,#ffffff|#101010|#f2f2f2";
+  line "theme.osc_dark" "\\x1b]4;0;#101010\\x1b\\x5c\\x1b]4;1;#ef6c6c\\x1b\\x5c\\x1b]4;2;#9ee77a\\x1b\\x5c\\x1b]4;3;#f5a742\\x1b\\x5c\\x1b]4;4;#7699fe\\x1b\\x5c\\x1b]4;5;#7699fe\\x1b\\x5c\\x1b]4;6;#7699fe\\x1b\\x5c\\x1b]4;7;#b0b0b0\\x1b\\x5c\\x1b]4;8;#808080\\x1b\\x5c\\x1b]4;9;#90706f\\x1b\\x5c\\x1b]4;10;#8f9c8f\\x1b\\x5c\\x1b]4;11;#f5a742\\x1b\\x5c\\x1b]4;12;#6d7a8d\\x1b\\x5c\\x1b]4;13;#6d7a8d\\x1b\\x5c\\x1b]4;14;#6d7a8d\\x1b\\x5c\\x1b]4;15;#ffffff\\x1b\\x5c\\x1b]10;#ffffff\\x1b\\x5c\\x1b]11;#141414\\x1b\\x5c";
+  line "theme.osc_light" "\\x1b]4;0;#505050\\x1b\\x5c\\x1b]4;1;#ec6262\\x1b\\x5c\\x1b]4;2;#62ec62\\x1b\\x5c\\x1b]4;3;#d68c27\\x1b\\x5c\\x1b]4;4;#6c8ffe\\x1b\\x5c\\x1b]4;5;#9d78df\\x1b\\x5c\\x1b]4;6;#6c8ffe\\x1b\\x5c\\x1b]4;7;#fafafa\\x1b\\x5c\\x1b]4;8;#808080\\x1b\\x5c\\x1b]4;9;#b09999\\x1b\\x5c\\x1b]4;10;#99b099\\x1b\\x5c\\x1b]4;11;#d68c27\\x1b\\x5c\\x1b]4;12;#9ba1b2\\x1b\\x5c\\x1b]4;13;#a29dae\\x1b\\x5c\\x1b]4;14;#9ba1b2\\x1b\\x5c\\x1b]4;15;#ffffff\\x1b\\x5c\\x1b]10;#101010\\x1b\\x5c\\x1b]11;#f2f2f2\\x1b\\x5c";
+  line "sb.consts" "42,5,12,72,44,64,108";
+  b "sb.fit_yes" true;
+  b "sb.fit_no" false;
+  i "sb.clamp_tabs_keep" 42;
+  i "sb.clamp_tabs_max" 72;
+  i "sb.clamp_tabs_content" 36;
+  i "sb.clamp_tabs_min" 5;
+  i "sb.clamp_tabs_tiny" 5;
+  i "sb.clamp_pane_keep" 42;
+  i "sb.clamp_pane_lo" 24;
+  i "sb.clamp_pane_hi" 156;
+  i "sb.clamp_pane_half" 30;
+  i "sb.clamp_pane_small" 15;
+  i "sb.width_ascii" 5;
+  i "sb.width_glyphs" 3;
+  i "sb.width_cjk" 4;
+  i "sb.width_ansi" 2;
+  line "sb.truncate" "hello";
+  line "sb.truncate_zero" "";
+  line "sb.truncate_keep" "hi";
+  line "sb.truncate_ansi" "\\x1b[31mh\\x1b[0m";
+  line "sb.pad" "[hi   ]";
+  line "sb.pad_truncate" "he";
+  line "sb.wrap" "the quick|brown fox";
+  line "sb.wrap_hard" "abcde|fghij|kl";
+  line "sb.wrap_blank" "a||b";
+  i "sb.wrap_zero" 0;
+  line "sb.wrap_chars" "abcde|fgh";
+  i "sb.wrap_chars_empty" 1;
+  line "sb.group" "0,999,1,000,1,234,567,-1,234";
+  line "sb.money_zero" "$0.00";
+  line "sb.money_big" "$1,234.50";
+  line "sb.money_neg" "-$2.50";
+  line "sb.money_round" "$1.00";
+  line "sb.markers" "[ ][•][✓][-]";
+  line "sb.mcp_labels" "Connected,Connecting,Error,Disabled,Sign in";
+  i "sb.context_empty" 0;
+  line "sb.context" "  Context|  123,456 tokens|  42% used|  $1.50 spent";
+  i "sb.context_row_width" 42;
+  line "sb.context_cost_only" "  Context|  $0.25 spent";
+  i "sb.limit_none" 0;
+  line "sb.limit" "  Limit|  $12.30 remaining";
+  line "sb.limit_danger_color" "\\x1b[48;2;20;20;20m  \\x1b[0m\\x1b[38;2;239;108;108;48;2;20;20;20m$12.30 remaining\\x1b[0m\\x1b[48;2;20;20;20m                        \\x1b[0m";
+  line "sb.mcp_two" "  MCP|  • alpha                      Connected|  • beta                      Connecting";
+  line "sb.mcp_two_closed" "  MCP (1 active)|  • alpha                      Connected|  • beta                      Connecting";
+  line "sb.mcp_three_closed" "  ▶ MCP (1 active, 1 error)";
+  line "sb.mcp_three_open" "  ▼ MCP|  • alpha                      Connected|  • beta                      Connecting|  • gamma                          Error";
+  b "sb.toggle_mcp_many" false;
+  b "sb.toggle_mcp_few" true;
+  line "sb.todo_closed" "  ▶ Todo (2 remaining)";
+  line "sb.todo_open" "  ▼ Todo|  [ ] one two three four five six seven|      eight nine|  [•] doing it|  [✓] done thing";
+  b "sb.toggle_todo_many" false;
+  i "sb.onboarding_short" 0;
+  i "sb.onboarding_count" 12;
+  line "sb.onboarding" "|    ⬖ Getting started                ✕||      OpenCode includes free models so|      you can start immediately.||      Connect from 75+ providers to|      use other models, including|      Claude, GPT, Gemini etc||      Connect provider        /connect|";
+  line "sb.content_rows" "  Context|  10 tokens||  Todo|  [ ] task";
+  i "sb.clamp_scroll_cap" 2;
+  i "sb.clamp_scroll_neg" 0;
+  i "sb.scroll_delta" 2;
+  line "sb.context_header_color" "\\x1b[48;2;20;20;20m  \\x1b[0m\\x1b[1;38;2;255;255;255;48;2;20;20;20mContext\\x1b[0m\\x1b[48;2;20;20;20m                                 \\x1b[0m";
+  line "vis.rows_words" "0-10|10-19";
+  line "vis.rows_hard" "0-5|5-10|10-12";
+  line "vis.rows_lines" "0-2|3-6|6-9";
+  line "vis.rows_empty" "0-0";
+  line "vis.rows_spaces" "0-2|2-4";
+  line "vis.rows_cjk" "0-6|6-12";
+  line "vis.rows_combining" "0-3|3-4";
+  line "vis.cursor_boundary" "1,0";
+  line "vis.cursor_inside" "0,9";
+  line "vis.cursor_full_end" "0,5";
+  line "vis.cursor_newline" "1,0";
+  line "vis.row_home_end" "10,19";
+  line "vis.move_up_col" "5,5";
+  line "vis.move_down_goal" "17,7";
+  line "vis.move_up_first" "0,-1";
+  line "vis.move_down_last" "19,-1";
+  line "vis.move_short_row" "13,8";
+  line "vis.move_goal_kept" "22,8";
+  line "scr.basename" "b";
+  line "scr.basename_root" "";
+  line "scr.basename_plain" "file";
+  line "scr.truncate_locale" "hell…";
+  line "scr.truncate_locale_zero" "";
+  line "scr.truncate_locale_keep" "hello";
+  line "scr.wrap_words" "the quick|brown fox|jumps";
+  line "scr.wrap_words_long" "abcde|kl";
+  line "scr.wrap_words_zero" "a b";
+  line "scr.wrap_words_spaces" "a b||c";
+  i "scr.scroll_clamp" 20;
+  i "scr.scroll_step_page" 15;
+  i "scr.scroll_step_end" 20;
+  i "scr.scroll_step_novim" (-1);
+  i "scr.scroll_step_vim" 4;
+  i "scr.scroll_step_pageup" 0;
+  i "scr.scroll_step_none" (-1);
+  line "scr.open_refresh_both" "Could not refresh sessions and projects.";
+  line "scr.open_refresh_sessions" "Could not refresh sessions.";
+  line "scr.open_refresh_projects" "Could not refresh projects.";
+  line "scr.open_no_matches" "No matches";
+  line "scr.open_no_matches_key" "No matches · search all sessions with ctrl+x l";
+  line "scr.ago_now" "now";
+  line "scr.ago_min" "5m";
+  line "scr.ago_hour" "1h";
+  line "scr.ago_day" "2d";
+  line "scr.ago_month" "1mo";
+  line "scr.ago_year" "1y";
+  line "scr.ago_negative" "now";
+  line "scr.encode_session" "session:ses_1";
+  line "scr.decode_session" "1,ses_1";
+  line "scr.decode_project" "2,prj_1,/home/u/p";
+  i "scr.decode_project_nonl" 0;
+  i "scr.decode_other" 0;
+  line "scr.visible_recent" "0,3,6";
+  line "scr.visible_filter" "0,1,3,6";
+  line "scr.visible_matched" "0,4,1,3,6";
+  line "scr.visible_cap" "0,1,2,3,4,5,6,7";
+  line "scr.label_canonical" "Proj";
+  line "scr.label_other" "Other · proj";
+  line "scr.label_none" "proj";
+  line "scr.label_case" "PROJ";
+  line "scr.highlights_title" "What's new in 1.2.3";
+  i "scr.highlights_height" 22;
+  i "scr.highlights_height_min" 6;
+  line "scr.highlights_lines" "T1|use code|here now||T2|short";
+  line "scr.pair_link" "https://h:1/auth/connect/CODE";
+  line "scr.hostname" "example.com";
+  line "scr.hostname_v6" "[::1]";
+  line "scr.hostname_noslash" "localhost:3000";
+  b "scr.pair_loopback" true;
+  b "scr.pair_remote" false;
+  i "scr.pair_minutes_half" 2;
+  i "scr.pair_minutes_down" 1;
+  line "scr.pair_localhost" "http://localhost:3000/auth/connect/CODE";
+  line "scr.pair_localhost_empty" "";
+  line "scr.update_title_installing" "Updating OpenCode";
+  line "scr.update_title_available" "Update available";
+  line "scr.update_title_plain" "Update";
+  line "scr.update_line_checking" "Checking for updates…";
+  line "scr.update_line_installing" "Installing OpenCode 2.0…";
+  line "scr.update_line_failed" "boom";
+  line "scr.update_buttons" "Skip|Update";
+  i "scr.update_buttons_none" 0;
+  i "scr.update_confirm_skip" 0;
+  i "scr.update_confirm_install" 1;
+  i "scr.update_confirm_restart" 2;
+  i "scr.update_confirm_none" 3;
+  i "scr.update_move_wrap" 0;
+  i "scr.update_move_back" 1;
+  i "scr.update_move_installing" 0;
+  i "scr.update_notification" 2;
+  line "scr.stash_just_now" "just now";
+  line "scr.stash_minutes" "5m ago";
+  line "scr.stash_hours" "3h ago";
+  line "scr.stash_days" "2d ago";
+  line "scr.stash_datetime" "Jan 1";
+  line "scr.stash_preview_trim" "hi";
+  line "scr.stash_preview_long" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…";
+  i "scr.stash_line_count" 3;
+  b "scr.stash_delete_now" true;
+  b "scr.stash_arm" false;
+  line "scr.image_title" "Image 2 of 3";
+  i "scr.image_height" 32;
+  i "scr.image_height_min" 3;
+  i "scr.image_clamp_hi" 2;
+  i "scr.image_clamp_empty" 0;
+  i "scr.image_move_wrap" 0;
+  i "scr.image_move_single" 0;
+  line "scr.image_footer_failed" "No preview";
+  line "scr.image_footer_mention" "@x";
+  line "scr.image_footer_plain" "Image 2";
+  i "fx.isatty_tty" 1;
+  i "fx.isatty_pipe" 0;
+  i "fx.isatty_unknown" (-1);
+  i "fx.u16le" 376;
+  i "fx.read_data" 1;
+  i "fx.read_eof" 0;
+  i "fx.read_eintr" 2;
+  i "fx.read_err" 3;
+  i "fx.epoll_ready" 1;
+  i "fx.epoll_timeout" 0;
+  i "fx.epoll_eintr" 2;
+  i "fx.epoll_err" 3;
+  i "fx.write_adv" 15;
+  i "fx.write_eintr" 10;
+  i "fx.write_zero" (-1000005);
+  i "fx.write_err" (-1000032);
+  i "fx.sig_none" 0;
+  i "fx.sig_winch" 28;
+  i "fx.sig_lowest" 2;
+  i "fx.elapsed" 2;
+  i "fx.elapsed_back" 0;
+  line "fx.order_enter" "arm,raw-enter,write-enter";
+  line "fx.order_exit" "write-restore,raw-leave,disarm";
+  line "fx.order_none" "";
+  i "loop.line_empty" 0;
+  i "loop.line_clear" 1;
+  i "loop.line_new" 1;
+  i "loop.line_submit" 2;
+  i "loop.line_clearish" 2;
+  i "loop.start_raw" 14;
+  i "loop.continue" 12;
+  i "loop.submit" 272;
+  b "loop.poll_none" false;
+  b "loop.poll_key" false;
+  b "loop.poll_int" true;
+  i "loop.drive_done" 12;
+  i "loop.cmd_ok" 12;
+  i "loop.winch" 12;
+  i "loop.exit" 96;
+  i "loop.after_done" 0;
+  line "loop.probe" "4,5,6,1,1,1,1,0";
+  i "loop.start_line" 1;
+  i "loop.line_skip" 1;
+  i "loop.line_fresh" 129;
+  i "loop.line_drive" 17;
+  i "loop.line_eof" 64;
+  line "loop.probe_line" "4,0,3,1,0,0,0,0";
+  i "loop.start_raw3" 14;
+  i "loop.cmd_reject" 96;
+  line "loop.probe_cmd" "4,1,1,0,1,0,1,0";
+  i "loop.start_raw4" 14;
+  i "loop.sigint" 96;
+  i "loop.sigint_again" 0;
+  line "loop.probe_sig" "4,1,0,0,0,0,1,130";
+  i "loop.start_raw5" 14;
+  i "loop.error" 96;
+  line "loop.probe_err" "4,1,0,0,0,0,1,1";
+  i "loop.start_raw6" 14;
+  i "loop.eof" 96;
+  line "loop.probe_eof" "4,1,0,0,0,0,1,0";
+  line "entry.env_or_empty" "fb";
+  line "entry.env_or_val" "x";
+  line "entry.env_or_none" "fb";
+  line "entry.join" "/a/b";
+  line "entry.join_slash" "/a/b";
+  line "entry.join_empty" "b";
+  line "entry.resolve_up" "/a/c";
+  line "entry.resolve_rel" "/x/y/rel/f";
+  line "entry.resolve_abs" "/z";
+  line "entry.resolve_empty" "/a";
+  line "entry.db_default" "/d/opencode.db";
+  line "entry.db_memory" ":memory:";
+  line "entry.db_empty" "/d";
+  line "entry.db_abs" "/tmp/x.db";
+  line "entry.db_rel" "/d/sub/y.db";
+  line "entry.paths_default" "home=/home/u;data=/home/u/.local/share/opencode;cache=/home/u/.cache/opencode;config=/home/u/.config/opencode;state=/home/u/.local/state/opencode;tmp=/tmp/opencode;bin=/home/u/.cache/opencode/bin;log=/home/u/.local/share/opencode/log;repos=/home/u/.local/share/opencode/repos;db=/home/u/.local/share/opencode/opencode.db";
+  line "entry.paths_get_db" "/home/u/.local/share/opencode/opencode.db";
+  line "entry.paths_get_bad" "";
+  line "entry.ensure_plan" "/home/u/.local/share/opencode;/home/u/.config/opencode;/home/u/.local/state/opencode;/home/u/.local/share/opencode/log;/home/u/.cache/opencode/bin;/home/u/.local/share/opencode/repos;/tmp/opencode";
+  line "entry.paths_override" "home=/test;data=/xd/opencode;cache=/home/u/.cache/opencode;config=/home/u/.config/opencode;state=/home/u/.local/state/opencode;tmp=/tt/opencode;bin=/home/u/.cache/opencode/bin;log=/xd/opencode/log;repos=/xd/opencode/repos;db=:memory:";
+  line "entry.mkdir_plan" "/a,/a/b,/a/b/c";
+  line "entry.mkdir_plan_rel" "a,a/b";
+  line "entry.mkdir_plan_root" "";
+  line "entry.mkdir_plan_dot" "";
+  line "entry.norm_rate" "provider.rate-limit";
+  line "entry.norm_passthrough" "provider.x";
+  line "entry.norm_auth" "provider.auth";
+  line "entry.norm_ctx" "provider.invalid-request";
+  line "entry.norm_weird" "provider.weird";
+  line "entry.norm_unknown" "unknown";
+  line "entry.norm_config" "unknown";
+  line "entry.norm_timeout" "provider.transport";
+  line "entry.perr_quota" "provider.quota|slow down|429|5000";
+  line "entry.perr_auth" "provider.auth|bad key|401|-";
+  line "entry.perr_internal" "provider.internal|oops|-|100";
+  line "entry.eom_free" "provider.free-limit|Free usage limit reached blah|-|-";
+  line "entry.eom_plain" "unknown|boom|-|-";
+  line "entry.take_match" "provider.quota|slow down|429|5000";
+  line "entry.take_mismatch" "unknown|other|-|-";
+  line "entry.take_none" "unknown|slow down|-|-";
+  line "entry.live_new" "0,0,agent/prov/model/var,-";
+  i "entry.live_begin" 1;
+  i "entry.live_tick1" 0;
+  i "entry.live_tick2" 1;
+  i "entry.live_tick3" 1;
+  i "entry.live_duration" 1500;
+  i "entry.live_perm" 4;
+  i "entry.live_finish_ok" 1;
+  line "entry.live_after_ok" "0,3,agent/prov/model/var,-";
+  i "entry.live_begin2" 1;
+  i "entry.live_finish_err" 2;
+  line "entry.live_after_err" "0,0,a2/p2/m2/,The model returned an error.";
+  i "entry.live_fail_noturn" 0;
+  line "entry.live_after_fail" "0,0,a2/p2/m2/,net down";
+  i "entry.live_interrupt_noturn" 0;
+  i "entry.live_begin3" 1;
+  i "entry.live_interrupt" 3;
+  line "entry.live_after_interrupt" "0,0,a2/p2/m2/,-";
+  line "entry.request" "ses_1|hi|agent|prov/model/var";
+  i "entry.drive_begin" 1;
+  i "entry.drive_event" 1;
+  i "entry.drive_ask_up" 5;
+  line "entry.drive_order_up" "footer-up,render";
+  i "entry.drive_ask_reply" 9;
+  line "entry.drive_order_clear" "footer-clear,render";
+  i "entry.drive_event_poll" 17;
+  line "entry.drive_order_abort" "render,abort";
+  i "entry.drive_settle" 3;
+  line "entry.drive_order_settle" "render,settle";
+  i "entry.drive_settle_again" 0;
+  line "entry.drive_probe" "2,6,2,1,1,interrupted";
+  i "entry.drive2_begin" 1;
+  i "entry.drive2_settle_err" 3;
+  line "entry.drive2_probe" "2,2,0,0,1,error";
+  i "main.boot_daemon" 7;
+  i "main.boot_empty" 127;
+  i "main.boot_full" 1023;
+  line "main.boot_order_full" "sigpipe,gc,daemon-gate,backtrace,no-proxy,osc7577-unset,deps-gate,ensure-dirs,debug-log,logs-start";
+  line "main.boot_order_empty" "sigpipe,gc,daemon-gate,backtrace,no-proxy,osc7577-unset,deps-gate";
+  i "main.route_empty" 0;
+  i "main.route_root" 11;
+  i "main.route_args" 21;
+  line "main.guard_pretty_fail" "Cause([Fail(boom)])";
+  line "main.guard_pretty_die" "Cause([Die(boom)])";
+  line "main.guard_error_fail" "Cause([Fail(Error: bad))])";
+  line "main.guard_generic" "Cause([Die(Error: oops))])";
+  line "main.guard_quiet" "";
+  line "main.guard_stderr_frames" "Error: bad\n    at f1\n    at f2";
+  line "main.guard_stderr_pretty" "raw text";
+  i "main.session_absent" 0;
+  i "main.session_empty" 1;
+  i "main.session_short" 2;
+  i "main.session_bad" 2;
+  i "main.session_ok" 0;
+  line "main.session_msg500" "Error: UnexpectedStatus: 500";
+  line "main.session_msg_schema" "Error: Expected a string starting with \"ses\"\n  at [\"sessionID\"]";
+  i "main.root_help" 0;
+  i "main.root_version" 1;
+  i "main.root_parse" 2;
+  i "main.root_badpos" 3;
+  i "main.root_extras" 4;
+  i "main.root_server_first" 5;
+  i "main.root_session" 6;
+  i "main.root_tui" 7;
+  i "main.tui_mask" 47;
+  i "main.tui_mask_none" 0;
+  i "main.boot" 1023;
+  i "main.enter_wrong" 0;
+  i "main.enter" 1;
+  i "main.finish_break" 130;
+  i "main.finish_again" 130;
+  line "main.probe" "3,1023,11,130,loop";
+  i "main.boot_empty2" 127;
+  line "main.probe_empty" "3,127,0,1,noloop";
+  i "main.boot_daemon2" 7;
+  line "main.probe_daemon" "3,7,0,0,noloop";
+
+  i "root.boot_full" 8191;
+  i "root.boot_none" 8177;
+  line "root.boot_order_full" "load-context,config-watcher,remote-seed,session,prompt-seed,model,goal-hook,transport,env,mcp-cache,build-data-light,startup-threads,wiring-run";
+  line "root.boot_order_none" "load-context,session,model,goal-hook,transport,env,mcp-cache,build-data-light,startup-threads,wiring-run";
+  i "root.seed_put" 1;
+  i "root.seed_hit" 0;
+  i "root.seed_noid" 0;
+  line "root.seed_probe" "ses_9|global|T|111|-";
+  line "root.seed_probe_full" "ses_9|proj|-|-|222";
+  i "root.session_hit" 0;
+  i "root.session_create_id" 1;
+  i "root.session_cont_mat" 2;
+  i "root.session_cont_listed" 3;
+  i "root.session_cont_empty" 4;
+  i "root.session_new" 4;
+  line "root.trim_ws" "hi there";
+  line "root.trim_ws_plain" "hi";
+  line "root.prompt_seed" "true";
+  line "root.prompt_seed_blank" "false";
+  line "root.prompt_seed_none" "false";
+  i "root.model_default" 0;
+  i "root.model_config" 1;
+  i "root.model_recent" 2;
+  i "root.model_free" 3;
+  i "root.model_free_disabled" 4;
+  i "root.model_connected_none" 4;
+  line "root.model_probe_free" "big-pickle/opencode/-";
+  line "root.model_probe_none" "-/-/-";
+  line "root.model_probe_var" "m/p/v";
+  i "root.goal_bare" 1;
+  i "root.goal_text" 2;
+  line "root.goal_body" "fix it";
+  line "root.goal_body_lead" " fix";
+  i "root.goal_tab" 2;
+  i "root.goal_prefix" 0;
+  i "root.goal_none" 0;
+  i "root.goal_act_error" 1;
+  i "root.goal_act_stop" 2;
+  i "root.goal_act_synth" 0;
+  i "root.goal_act_noplugin" 0;
+  i "root.goal_act_notext" 0;
+  line "root.goal_hook_missing" "Command not found: goal";
+  line "root.goal_hook_ok" "";
+  i "root.transport_begin_ov" 127;
+  line "root.transport_probe_ov" "ses_1|ov-agent|ov-model/ov-prov/var|-";
+  i "root.transport_begin_plain" 5;
+  line "root.transport_probe_plain" "ses_2|agent2|/prov2/-|-";
+  i "root.transport_begin_mismatch" 15;
+  line "root.transport_probe_mismatch" "ses_3|agent3|model3/prov3/-|ov";
+  i "root.ask_auto" 1;
+  i "root.ask_required" 0;
+  i "root.ask_footer" 0;
+  i "root.branch_local" 0;
+  i "root.branch_remote" 1;
+  i "root.remote_ensure_ok" 0;
+  i "root.remote_ensure_create" 1;
+  line "root.remote_create" "{\"id\":\"ses_1\",\"location\":{\"directory\":\"/work\"},\"agent\":\"agent\",\"model\":{\"providerID\":\"prov\",\"id\":\"model\",\"variant\":\"var\"}}";
+  line "root.remote_create_nomodel" "{\"id\":\"ses_1\",\"location\":{\"directory\":\"/work\"},\"agent\":\"agent\"}";
+  line "root.remote_create_escape" "{\"id\":\"ses_\\\"x\",\"location\":{\"directory\":\"/a\\\\b\"},\"agent\":\"a\\nb\"}";
+  line "root.remote_result_ok" "ok";
+  line "root.remote_result_http" "HTTP 500";
+  line "root.remote_result_down" "Could not reach server";
+  line "root.remote_prompt" "{\"id\":\"msg_1\",\"text\":\"hi \\\"there\\\"\",\"delivery\":\"steer\"}";
+  i "root.remote_emit_first" 1;
+  i "root.remote_emit_more" 2;
+  i "root.remote_emit_same" 0;
+  i "root.remote_emit_shrink" 0;
+  line "root.remote_delta" " world";
+  line "root.remote_delta_none" "";
+  line "root.remote_idle_ok" "ok";
+  line "root.remote_idle_err" "boom";
+  line "root.remote_idle_default" "Session cancelled";
+  i "root.remote_deadline" 601000
+;
+  line "env.urls_endpoint" "http://127.0.0.1:4096";
+  line "env.urls_default" "default:49374";
+  line "env.project" "proj|/work";
+  line "env.project_none" "-";
+  line "env.project_unwired" "-";
+  line "env.probe" "/work|1.0|stable|ses_1|model|1234|5678|signed|limits-none|curl";
+  line "env.probe_anon" "/work|1.0|dev|ses_2||0|0|anon|limits-none|curl";
+  line "env.workspace" "Acme";
+  line "env.workspace_empty" "-";
+  line "env.workspace_none" "-";
+  i "env.mcp_first" 3;
+  i "env.mcp_cached" 0;
+  i "env.mcp_empty" 5;
+  line "env.mcp_row_failed" "srv|failed|boom|int1";
+  line "env.mcp_row_ok" "srv|connected|-|int1";
+  i "env.scmd_hit" 0;
+  i "env.scmd_draft" 1;
+  i "env.scmd_none" 2;
+  line "env.scmd_dir" "/sess";
+  line "env.scmd_dir_fb" "/work";
+  i "env.scmd_ov_both" 7;
+  i "env.scmd_ov_model" 5;
+  i "env.scmd_ov_same" 0;
+  i "env.scmd_ov_err" 0;
+  i "build.gates_light" 0;
+  i "build.gates_full" 7;
+  line "build.timing_light" "build_data.light";
+  line "build.timing_full" "build_data.full";
+  i "build.mask" 7;
+  line "build.ref_git" "ref1|/repos/a| git@x:a|shown";
+  line "build.ref_git_norepo" "ref1|/repos/a| /repos/a|hidden";
+  line "build.ref_path" "ref2|/repos/b| /src/b|shown";
+  line "build.ref_skip" "-";
+  line "build.scmd_row" "review|Review code";
+  line "build.scmd_row_nodesc" "init|-";
+  line "build.scmd_row_skip" "-";
+  line "build.goal_active" "active";
+  line "build.goal_complete" "complete";
+  i "build.slots_update" 1;
+  i "build.slots_keep" 0;
+  i "startup.thread1_hook" 3;
+  i "startup.thread1_none" 2;
+  line "startup.thread2_pending" "catalog,deferred,hook,push-full,wait,push-full";
+  line "startup.thread2_settled" "catalog,deferred,hook,push-full,wait";
+  i "startup.deadline" 15000;
+  b "startup.wait_mcp" true;
+  b "startup.wait_done" false;
+  b "startup.wait_deadline" false;
+  i "startup.pop" 1;
+  i "startup.pop_empty" (-1);
+  line "hooks.overrides" "on_pending_admit,on_pending_update,on_shell,on_turn_settled,on_session_changed,on_refresh_data,on_startup_data,on_rename_submit,on_session_delete,on_connect_selected,on_connect_prompt_warning,on_mcp_sign_in,on_connect_action,on_connect_poll,on_secret_submit,on_secret_remove,on_plugin_action,on_plugin_pending_dialogs,on_plugin_panel_close,on_plugin_slots,on_plugin_command,on_service_restart,on_location_reload,on_workspace_delete,on_workspace_refresh,on_open_new_worktree,on_workspace_move,on_command";
+  line "hooks.pending_payload" "{\"text\":\"hi \\\"x\\\"\",\"files\":[{\"path\":\"/a\"}]}";
+  line "hooks.pending_payload_nofiles" "{\"text\":\"hi\"}";
+  line "hooks.pending_steer" "steer";
+  line "hooks.pending_queue" "queue";
+  line "hooks.pending_update_cancel" "cancel_inbox";
+  line "hooks.pending_update_steer" "change_delivery:steer";
+  line "hooks.pending_update_queue" "change_delivery:queue";
+  i "hooks.shell_begin" 15;
+  i "hooks.shell_begin_same" 13;
+  line "hooks.shell_finish" "exited|3|42|42|false|persist|ok";
+  i "hooks.rename" 15;
+  i "hooks.rename_missing" 0;
+  line "hooks.rename_error" "Session not found: ses_9";
+  line "hooks.rename_ok" "ok";
+  i "hooks.delete_wired" 1;
+  i "hooks.delete_store" 0;
+  i "hooks.delete_ok" 3;
+  i "hooks.delete_err" 0;
+  b "hooks.pinned_keep" true;
+  b "hooks.pinned_drop" false;
+  i "hooks.connect_selected" 7;
+  i "hooks.connect_signin" 15;
+  i "hooks.connect_poll" 8;
+  i "hooks.connect_none" 0;
+  line "hooks.secret_scope" "Project";
+  line "hooks.secret_ok" "ok";
+  line "hooks.secret_err" "denied";
+  line "hooks.plugin_action_default" "ok-none";
+  line "hooks.plugin_pending_default" "false";
+  line "hooks.plugin_panel_default" "unit";
+  line "hooks.plugin_hook" "hook";
+  i "hooks.plugin_slots_busy" 0;
+  i "hooks.plugin_slots_poll" 1;
+  i "hooks.plugin_slots_empty" 2;
+  line "hooks.plugin_command" "lock,dispatch,unlock";
+  line "hooks.plugin_command_none" "lock,empty,unlock";
+  line "hooks.service_restart" "/bin/ococ serve --service";
+  line "hooks.location_reload" "reload";
+  line "hooks.location_reload_none" "ok";
+  line "hooks.command_compact" "compact|true";
+  line "hooks.command_goal" "goal:|true";
+  line "hooks.command_goal_text" "goal:fix it|true";
+  line "hooks.command_goal_none" "goal-none|true";
+  line "hooks.command_other" "other|true";
+  i "hooks.final_same" 5;
+  i "hooks.final_changed" 7;
+  line "ws.checkout_project" "/repo/wt";
+  line "ws.checkout_git" "/repo/top";
+  line "ws.checkout_dir" "/sess/dir";
+  line "ws.checkout_cwd" "/cwd";
+  line "ws.checkout_unwired_dir" "/sess/dir";
+  line "ws.checkout_unwired_cwd" "/cwd";
+  i "ws.wiring_wired_seed" 11;
+  i "ws.wiring_wired_noseed" 3;
+  i "ws.wiring_unwired_seed" 12;
+  i "ws.wiring_unwired" 4;
+  b "ws.resolve_yes" true;
+  b "ws.resolve_no" false;
+  line "ws.delete" "remove|prj_1|/wt/a|force=false|ignore";
+  line "ws.refresh" "refresh|ignore";
+  line "ws.open_new" "create|prj_1|from=/repo|branch=none|directory=none|name=feat|fresh=/wt/feat|workspace=none|put|persist|current";
+  line "ws.open_new_none" "error|Unable to determine project";
+  line "ws.open_new_err" "error|branch exists";
+  line "ws.move_dir" "ok|/wt/a";
+  line "ws.move_new" "create|prj_1|from=/repo|branch=none|directory=none|name=feat|ok=/wt/feat";
+  line "ws.move_new_blank" "create|prj_1|from=/repo|branch=none|directory=none|name=none|ok=/wt/x";
+  line "ws.move_new_err" "error|dirty";
+  line "ws.branch_move" "move";
+  line "ws.branch_recovery" "move";
+  line "ws.branch_navigate" "navigate";
+  line "ws.home_env" "/home/u";
+  line "ws.home_fb" "/sess/dir";
+  line "ws.dest_notfound" "Directory does not exist: /no";
+  line "ws.dest_notdir" "Not a directory: /file";
+  line "ws.dest_ok" "ok";
+  line "ws.move_apply_inactive" "apply|project|location|subpath|persist";
+  line "ws.move_apply_unavail" "apply|project|location|subpath|persist";
+  line "ws.move_admit" "admit|kind=move|delivery=steer|after=count";
+  line "ws.child_store" "recurse|store";
+  line "ws.child_listed" "recurse|listed";
+  line "ws.child_skip" "skip";
+  line "ws.navigate" "fresh|prj_2|/wt/b|workspace=ws_1|subpath=sub|put|persist|current";
+  let auth_subs = [ "list"; "login"; "logout"; "export" ] in
+  i "parent.lev_same" (lev "list" "list");
+  i "parent.lev_typo" (lev "lst" "list");
+  i "parent.lev_far" (lev "xyz" "list");
+  i "parent.lev_empty" (lev "" "abc");
+  line "parent.dym_one" (esc (did_you_mean auth_subs "lst"));
+  line "parent.dym_none" (esc (did_you_mean auth_subs "xyz"));
+  line "parent.dym_dash" (esc (did_you_mean auth_subs "--lst"));
+  line "parent.unknown_sub" (esc (unknown_subcommand "opencode auth" auth_subs "lst"));
+  line "parent.unknown_sub_far" (esc (unknown_subcommand "opencode auth" auth_subs "xyz"));
+  line "parent.unrec_flag" (esc (unrecognized_flag "opencode auth" [] "--bogus"));
+  line "parent.unexpected_one" (unexpected_positionals [ "extra" ]);
+  line "parent.unexpected_two" (unexpected_positionals [ "a"; "b" ]);
+  line "parent.fmt_one" (esc (format_errors [ "boom" ]));
+  line "parent.fmt_two" (esc (format_errors [ "boom"; "bang" ]));
+  b "parent.negnum_int" (negative_numeric "-1");
+  b "parent.negnum_frac" (negative_numeric "-.5");
+  b "parent.negnum_exp" (negative_numeric "-1e3");
+  b "parent.negnum_flag" (negative_numeric "-x");
+  b "parent.negnum_dot" (negative_numeric "-.");
+  line "parent.route_sub" (parent_route "opencode auth" auth_subs [ "list" ]);
+  line "parent.route_leading" (parent_route "opencode auth" auth_subs [ "--log-level"; "info"; "list"; "--format"; "json" ]);
+  line "parent.route_sub_unknown" (esc (parent_route "opencode auth" auth_subs [ "--bogus"; "list" ]));
+  line "parent.route_sub_unknown_help" (parent_route "opencode auth" auth_subs [ "--bogus"; "--help"; "list" ]);
+  line "parent.route_bare" (parent_route "opencode auth" auth_subs []);
+  line "parent.route_help" (parent_route "opencode auth" auth_subs [ "--help" ]);
+  line "parent.route_version" (parent_route "opencode auth" auth_subs [ "-v" ]);
+  line "parent.route_dashdash" (parent_route "opencode auth" auth_subs [ "--" ]);
+  line "parent.route_dashdash_pos" (parent_route "opencode auth" auth_subs [ "--"; "list" ]);
+  line "parent.route_unknown_sub" (esc (parent_route "opencode auth" auth_subs [ "lst" ]));
+  line "parent.route_unknown_flag" (esc (parent_route "opencode auth" auth_subs [ "--bogus" ]));
+  line "parent.route_short_unknown" (esc (parent_route "opencode auth" auth_subs [ "-x"; "list" ]));
+  line "parent.route_negnum" (esc (parent_route "opencode auth" auth_subs [ "-1" ]));
+  line "parent.route_unknown_help" (parent_route "opencode auth" auth_subs [ "lst"; "--help" ]);
+  (* bin crate compose mirror: entry,boot,route,enter,start,
+     session masks + fx order, loop exit, finish *)
+  let fx_order mask =
+    let parts = [] in
+    let parts = if mask land 16 <> 0 then parts @ [ "arm" ] else parts in
+    let parts = if mask land 4 <> 0 then parts @ [ "raw-enter" ] else parts in
+    let parts = if mask land 1 <> 0 then parts @ [ "write-enter" ] else parts in
+    let parts = if mask land 2 <> 0 then parts @ [ "write-restore" ] else parts in
+    let parts = if mask land 8 <> 0 then parts @ [ "raw-leave" ] else parts in
+    let parts = if mask land 32 <> 0 then parts @ [ "disarm" ] else parts in
+    String.concat "," parts
+  in
+  let boot_mask argc daemon =
+    if daemon then 1 + 2 + 4
+    else if argc <= 0 then 1 + 2 + 4 + 8 + 16 + 32 + 64
+    else 1 + 2 + 4 + 8 + 16 + 32 + 64 + 128 + 256 + 512
+  in
+  let compose kind dispatch argc root_kind line_mode =
+    let boot = boot_mask argc (kind = 1) in
+    let route = if kind = 1 then 0 else if argc <= 0 then 0 else if argc = 1 then 11 else 21 in
+    if kind <> 2 || root_kind <> 7 then
+      Printf.sprintf "%d,%d,%d,%d,0,0,0,-,0,0,-,%d" kind dispatch boot route
+        (if kind = 0 then 1 else 0)
+    else if line_mode then
+      Printf.sprintf "%d,%d,%d,%d,1,1,0,-,64,0,-,0" kind dispatch boot route
+    else
+      Printf.sprintf "%d,%d,%d,%d,1,14,21,%s,96,42,%s,0" kind dispatch boot
+        route (fx_order 21) (fx_order 42)
+  in
+  line "bin.tty_root" (compose 2 0 1 7 false);
+  line "bin.pipe_root" (compose 2 0 1 7 true);
+  line "bin.empty" (compose 0 0 0 7 false);
+  line "bin.daemon" (compose 1 0 2 7 false);
+  line "bin.dispatch_serve" (compose 3 11 2 7 false);
+  line "bin.dispatch_mini" (compose 3 2 2 7 false);
+  line "bin.root_help" (compose 2 0 1 0 false)  ;
+  (* help/version/run dispatch mirror: scan_help_version,
+     print_version, error_exit framing, run_command order;
+     help texts mechanically extracted from lib/cli.ml *)
+  let bool_expected = "\"true\" | \"yes\" | \"on\" | \"1\" | \"y\" | \"false\" | \"no\" | \"off\" | \"0\" | \"n\"" in
+  let bool_opt v =
+    if List.mem v [ "true"; "yes"; "on"; "1"; "y" ] then 1
+    else if List.mem v [ "false"; "no"; "off"; "0"; "n" ] then 0 else -1 in
+  let split_eq arg =
+    match String.index_opt arg '=' with
+    | Some i when i > 0 ->
+        (String.sub arg 0 i,
+         Some (String.sub arg (i + 1) (String.length arg - i - 1)))
+    | _ -> (arg, None) in
+  let hv_token help arg =
+    let long, short = if help then ("--help", 'h') else ("--version", 'v') in
+    let name, inline = split_eq arg in
+    if name = long || name = "--" ^ String.make 1 short
+       || name = "-" ^ String.make 1 short then
+      match inline with
+      | None -> 1
+      | Some "" -> 2
+      | Some v -> if bool_opt v >= 0 then 1 else 3
+    else if String.length name > 1 && name.[0] = '-' && name.[1] <> '-' then
+      let chars = List.init (String.length name - 1) (fun i -> name.[i + 1]) in
+      let count = List.length (List.filter (( = ) short) chars) in
+      if count = 0 then 0
+      else
+        let last_is = name.[String.length name - 1] = short in
+        match inline with
+        | Some "" when last_is && count = 1 -> 2
+        | Some v when last_is && count = 1 && v <> "" && bool_opt v < 0 -> 3
+        | _ -> 1
+    else 0 in
+  let hv_scan help args =
+    let flag = if help then "--help" else "--version" in
+    let short = if help then 'h' else 'v' in
+    let rec go valid errors = function
+      | [] | "--" :: _ -> (valid, List.rev errors)
+      | arg :: rest ->
+          (match hv_token help arg with
+           | 1 ->
+               let name, _ = split_eq arg in
+               let occ =
+                 if List.mem name [ "--help"; "--version"; "--h"; "--v"; "-h"; "-v" ]
+                 then 1
+                 else
+                   let chars =
+                     List.init (String.length name - 1) (fun i -> name.[i + 1]) in
+                   List.length (List.filter (( = ) short) chars) in
+               go (valid + occ) errors rest
+           | 2 ->
+               go valid
+                 (Printf.sprintf "Missing value for flag %s. Expected %s"
+                    flag bool_expected :: errors) rest
+           | 3 ->
+               let _, inline = split_eq arg in
+               go valid
+                 (Printf.sprintf "Invalid value for flag %s: \"%s\". Expected %s"
+                    flag (Option.value inline ~default:"") bool_expected
+                  :: errors) rest
+           | _ -> go valid errors rest) in
+    go 0 [] args in
+  let hv_probe help args =
+    let valid, errors = hv_scan help args in
+    String.concat "|" (string_of_int valid :: errors) in
+  let cks s =
+    let h = ref 0 in
+    String.iter (fun c -> h := (!h * 31 + Char.code c) mod 1000000007) s;
+    !h in
+  let error_stderr message =
+    if String.length message > 0 && message.[0] = '\n' then
+      "\nERROR" ^ message ^ "\n"
+    else if String.length message > 1 && message.[0] = 'S'
+            && message.[1] = '\n' then
+      "\nERROR" ^ message ^ "\n"
+    else "\nERROR\n  " ^ message ^ "\n" in
+  let run_classify args parse_ok parse_msg validate_ok validate_msg =
+    if fst (hv_scan true args) > 0 then "help"
+    else if fst (hv_scan false args) > 0 then "version"
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if not validate_ok then "validate-error:" ^ validate_msg
+    else "execute" in
+  let root_help_text = "DESCRIPTION\n  OpenCode command line interface (opencode-fast 0.1.59)\n\nUSAGE\n  opencode <subcommand> [flags] [<directory>]\n\nARGUMENTS\n  directory string    Directory to start OpenCode in (optional)\n\nFLAGS\n  --standalone            Run with a private server instead of the background service\n  --server string         Connect to a server URL instead of the background service\n  --auto                  Auto-approve permissions that are not explicitly denied\n  --continue, -c          Continue the last session\n  --session, -s string    Session ID to continue, or to create if it does not exist\n  --prompt, -p string     Prompt to use\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n\nSUBCOMMANDS\n  upgrade, update    Upgrade OpenCode to the latest or a specific version\n  uninstall          Uninstall OpenCode, keeping session data, configuration, and state\n  acp                Start an Agent Client Protocol server\n  api                Make a request to the running server\n  debug              Debugging and troubleshooting tools\n  auth               manage integrations and credentials\n  mcp                Manage MCP (Model Context Protocol) servers\n  plugin             Manage plugins\n  models             List all available models\n  stats              Show shareable usage statistics\n  mini               Start the minimal interactive interface\n  run                Run OpenCode with a message\n  session            Manage sessions\n  service            Manage the background server\n  reload             Reload configuration\n  machine            Manage remote machines\n  pair               Print one-time links to connect a browser or app\n  serve              Start the v2 API and web server\n" in
+  let run_help_text = "DESCRIPTION\n  Run OpenCode with a message\n\nUSAGE\n  opencode run [flags] [<message...>]\n\nARGUMENTS\n  message... string    Message to send (optional)\n\nFLAGS\n  --continue, -c            Continue the last session\n  --session, -s string      Session ID to continue, or to create if it does not exist\n  --fork                    Fork the session before continuing\n  --worktree, -w [=name]    Start a new session in a new git worktree, optionally with this name\n  --model, -m string        Model to use in the format provider/model#variant\n  --agent string            Agent to use\n  --format choice           Output format (choices: default, json)\n  --file, -f string         File to attach to the message\n  --title string            Session title\n  --archived                Create the session archived so it stays out of session lists (useful for scripted or CI runs)\n  --thinking                Show thinking blocks\n  --auto                    Auto-approve permissions that are not explicitly denied\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  line "hv.help_long" (hv_probe true [ "--help" ]);
+  line "hv.help_cluster" (hv_probe true [ "-hh" ]);
+  line "hv.help_hv" (hv_probe true [ "-hv=false"; "--help" ]);
+  line "hv.version_hv" (hv_probe false [ "-hv=false"; "--help" ]);
+  line "hv.help_missing" (esc (hv_probe true [ "--help=" ]));
+  line "hv.help_invalid" (esc (hv_probe true [ "--help=bogus" ]));
+  line "hv.help_bool" (hv_probe true [ "--h=yes" ]);
+  line "hv.version_invalid" (esc (hv_probe false [ "-v=maybe" ]));
+  line "hv.cluster_last_invalid" (esc (hv_probe true [ "-vh=bogus" ]));
+  line "hv.cluster_early" (hv_probe true [ "-hc=bogus" ]);
+  line "hv.after_dashdash" (hv_probe true [ "--"; "--help" ]);
+  line "hv.none" (hv_probe true [ "run"; "hello" ]);
+  line "hv.version_line" ("opencode v" ^ "2.5.1");
+  line "hv.identity" ("latest/2.5.1");
+  i "hv.root_help_len" (String.length root_help_text);
+  i "hv.root_help_cksum" (cks root_help_text);
+  i "hv.run_help_len" (String.length run_help_text);
+  i "hv.run_help_cksum" (cks run_help_text);
+  line "hv.err_plain" (esc (error_stderr "boom"));
+  line "hv.err_fmt" (esc (error_stderr "\n  boom"));
+  line "hv.err_fmts" (esc (error_stderr "S\n  boom\n  bang"));
+  line "run.help" (run_classify [ "--help" ] false "p" false "v");
+  line "run.version" (run_classify [ "-v" ] false "p" false "v");
+  line "run.parse_err" (run_classify [ "hi" ] false "bad flag" false "v");
+  line "run.validate_err" (run_classify [ "hi" ] true "" false "fork bad");
+  line "run.execute" (run_classify [ "hi" ] true "" true "");
+  line "run.help_after_dashdash" (run_classify [ "--"; "--help" ] true "" true "");
+  let models_help_text = "DESCRIPTION\n  List all available models\n\nUSAGE\n  opencode models [flags]\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let stats_help_text = "DESCRIPTION\n  Show shareable usage statistics\n\nUSAGE\n  opencode stats [flags]\n\nFLAGS\n  --days integer      Show the last N days; 0 means today\n  --year integer      Show a calendar year\n  --all               Show lifetime statistics\n  --project string    Filter by project ID, or use \".\" for the current project\n  --models            Show model usage\n  --tools             Show tool reliability\n  --cost              Show cost and token details\n  --full              Show every detailed section\n  --limit integer     Number of rows in detailed sections\n  --json              Output statistics as JSON\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let unexpected_positionals extras =
+    match extras with
+    | [ extra ] -> Printf.sprintf "Unexpected positional argument: %S" extra
+    | _ -> "Unexpected positional arguments: " ^
+           String.concat ", " (List.map (Printf.sprintf "%S") extras) in
+  let models_classify args parse_ok parse_msg positionals endpoint_kind endpoint_msg =
+    if fst (hv_scan true args) > 0 then "help"
+    else if fst (hv_scan false args) > 0 then "version"
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if positionals <> [] then
+      "positional-error:" ^ unexpected_positionals positionals
+    else if endpoint_kind = 2 then "endpoint-raise:" ^ endpoint_msg
+    else if endpoint_kind = 1 then "remote" else "local" in
+  let models_output lines =
+    match List.sort String.compare lines with
+    | [] -> "" | sorted -> String.concat "\n" sorted ^ "\n" in
+  let models_local available configured =
+    models_output (List.sort_uniq String.compare (available @ configured)) in
+  let stats_validate days year limit all project =
+    match days with
+    | Some d when d < 0 ->
+        Printf.sprintf "Invalid value for flag --days: \"%d\". Expected: Schema validation failed: Expected a value greater than or equal to 0" d
+    | _ -> (match year with
+      | Some y when y < 1970 || y > 9999 ->
+          Printf.sprintf "Invalid value for flag --year: \"%d\". Expected: Schema validation failed: Expected a value between 1970 and 9999" y
+      | _ ->
+          if limit < 1 then
+            Printf.sprintf "Invalid value for flag --limit: \"%d\". Expected: Schema validation failed: Expected a value greater than or equal to 1" limit
+          else
+            let chosen = (if days <> None then 1 else 0) +
+                         (if year <> None then 1 else 0) +
+                         (if all then 1 else 0) in
+            if chosen > 1 then "--days, --year, and --all cannot be combined"
+            else "ok:" ^ project) in
+  let stats_tool_mode json tools full models cost =
+    if json || tools || full then "detail"
+    else if models || cost then "none" else "summary" in
+  let stats_remote_path tools full to_ms from_ms =
+    "/api/experimental/session/stats?tools=" ^
+    (if tools || full then "detail" else "summary") ^
+    "&to=" ^ string_of_int to_ms ^
+    (match from_ms with Some f -> "&from=" ^ string_of_int f | None -> "") in
+  let stats_scope = function
+    | None -> "all projects" | Some "." -> "current project"
+    | Some _ -> "selected project" in
+  let stats_range_label all days year current_year =
+    if all then "all time"
+    else match days with
+      | Some d -> if d = 0 || d = 1 then "today"
+                  else Printf.sprintf "last %d days" d
+      | None -> let y = match year with Some y -> y | None -> current_year in
+                if y = current_year then Printf.sprintf "%d so far" y
+                else string_of_int y in
+  let stats_classify args parse_ok parse_msg int_ok int_msg validate_msg positionals endpoint_kind endpoint_msg =
+    if fst (hv_scan true args) > 0 then "help"
+    else if fst (hv_scan false args) > 0 then "version"
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if not int_ok then "int-error:" ^ int_msg
+    else if validate_msg <> "" then "validate-bare:" ^ validate_msg
+    else if positionals <> [] then
+      "positional-error:" ^ unexpected_positionals positionals
+    else if endpoint_kind = 2 then "endpoint-bare:" ^ endpoint_msg
+    else if endpoint_kind = 1 then "remote" else "local" in
+  i "ms.models_help_len" (String.length models_help_text);
+  i "ms.models_help_cksum" (cks models_help_text);
+  i "ms.stats_help_len" (String.length stats_help_text);
+  i "ms.stats_help_cksum" (cks stats_help_text);
+  line "ms.models_help" (models_classify [ "--help" ] false "p" [ "x" ] 2 "e");
+  line "ms.models_version" (models_classify [ "-v" ] false "p" [] 0 "");
+  line "ms.models_parse" (models_classify [] false "bad" [] 0 "");
+  line "ms.models_pos" (esc (models_classify [] true "" [ "x"; "y" ] 0 ""));
+  line "ms.models_endpoint" (models_classify [] true "" [] 2 "no server");
+  line "ms.models_remote" (models_classify [] true "" [] 1 "");
+  line "ms.models_local" (models_classify [] true "" [] 0 "");
+  line "ms.models_out" (esc (models_output [ "b/m2"; "a/m1"; "b/m1" ]));
+  line "ms.models_out_empty" (esc (models_output []));
+  line "ms.models_local_out" (esc (models_local [ "b/m2"; "a/m1" ] [ "a/m1"; "c/m3" ]));
+  line "ms.stats_validate_ok" (stats_validate (Some 7) None 5 false "");
+  line "ms.stats_validate_proj" (stats_validate None None 5 true "p1");
+  line "ms.stats_validate_days" (esc (stats_validate (Some (-1)) None 5 false ""));
+  line "ms.stats_validate_year" (esc (stats_validate None (Some 1969) 5 false ""));
+  line "ms.stats_validate_limit" (esc (stats_validate None None 0 false ""));
+  line "ms.stats_validate_combo" (stats_validate (Some 7) (Some 2026) 5 false "");
+  line "ms.stats_validate_combo_all" (stats_validate None (Some 2026) 5 true "");
+  line "ms.stats_tool_detail" (stats_tool_mode true false false false false);
+  line "ms.stats_tool_none" (stats_tool_mode false false false true false);
+  line "ms.stats_tool_summary" (stats_tool_mode false false false false false);
+  line "ms.stats_remote_detail" (stats_remote_path true false 1000 (Some 500));
+  line "ms.stats_remote_summary" (stats_remote_path false false 1000 None);
+  line "ms.stats_scope_none" (stats_scope None);
+  line "ms.stats_scope_dot" (stats_scope (Some "."));
+  line "ms.stats_scope_sel" (stats_scope (Some "p1"));
+  line "ms.stats_label_all" (stats_range_label true (Some 7) None 2026);
+  line "ms.stats_label_today" (stats_range_label false (Some 0) None 2026);
+  line "ms.stats_label_days" (stats_range_label false (Some 30) None 2026);
+  line "ms.stats_label_year" (stats_range_label false None (Some 2024) 2026);
+  line "ms.stats_label_current" (stats_range_label false None None 2026);
+  line "ms.stats_help" (stats_classify [ "--help" ] false "p" false "i" "v" [ "x" ] 2 "e");
+  line "ms.stats_version" (stats_classify [ "-v" ] false "p" false "i" "v" [] 0 "");
+  line "ms.stats_parse" (stats_classify [] false "bad" false "i" "v" [] 0 "");
+  line "ms.stats_int" (stats_classify [] true "" false "bad int" "v" [] 0 "");
+  line "ms.stats_validate" (stats_classify [] true "" true "" "combo" [ "x" ] 0 "");
+  line "ms.stats_pos" (esc (stats_classify [] true "" true "" "" [ "x" ] 0 ""));
+  line "ms.stats_endpoint" (stats_classify [] true "" true "" "" [] 2 "no server");
+  line "ms.stats_remote" (stats_classify [] true "" true "" "" [] 1 "");
+  line "ms.stats_local" (stats_classify [] true "" true "" "" [] 0 "");
+  let serve_help_text = "\n\nDESCRIPTION\n  Start the v2 API and web server\n\nUSAGE\n  opencode serve [flags]\n\nFLAGS\n  --hostname string    \n  --port integer       \n  --cors string        Additional allowed CORS origin (repeat for multiple origins)\n  --service            \n  --stdio              \n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let upgrade_help_text = "\n\nDESCRIPTION\n  Upgrade OpenCode to the latest or a specific version\n\nUSAGE\n  opencode upgrade [flags] [<target>]\n\nARGUMENTS\n  target string    Version to upgrade to (with or without a leading v) (optional)\n\nFLAGS\n  --method, -m choice    Installation method to use (choices: curl, npm, pnpm, bun, yarn, vp, brew, winget)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let serve_validate service stdio port cors =
+    if service && stdio then "--service and --stdio cannot be combined"
+    else match port with
+      | Some p when p < 0 || p > 65535 ->
+          Printf.sprintf "Invalid value for flag --port: \"%d\". Expected: Schema validation failed: Expected a value between 0 and 65535" p
+      | _ -> if List.exists (fun o -> o = "") cors
+             then "cors origin must not be empty" else "ok" in
+  let serve_classify args parse_ok parse_msg port_ok port_msg validate_msg positionals =
+    if fst (hv_scan true args) > 0 then "help"
+    else if fst (hv_scan false args) > 0 then "version"
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if not port_ok then "port-error:" ^ port_msg
+    else if validate_msg <> "" && validate_msg <> "ok"
+    then "validate-raise:" ^ validate_msg
+    else if positionals <> [] then
+      "positional-error:" ^ unexpected_positionals positionals
+    else "execute" in
+  let method_valid m =
+    List.mem m [ "curl"; "npm"; "pnpm"; "bun"; "yarn"; "vp"; "brew"; "winget" ] in
+  let method_error v =
+    Printf.sprintf "Invalid value for flag --method: \"%s\". Expected: \"curl\" | \"npm\" | \"pnpm\" | \"bun\" | \"yarn\" | \"vp\" | \"brew\" | \"winget\"" v in
+  let upg_trim s =
+    let n = String.length s in
+    let i = ref 0 and j = ref (n - 1) in
+    while !i < n && (s.[!i] = ' ' || s.[!i] = '\t' || s.[!i] = '\n' || s.[!i] = '\r') do incr i done;
+    while !j >= !i && (s.[!j] = ' ' || s.[!j] = '\t' || s.[!j] = '\n' || s.[!j] = '\r') do decr j done;
+    if !j < !i then "" else String.sub s !i (!j - !i + 1) in
+  let normalize target =
+    let s = upg_trim target in
+    if String.length s > 0 && s.[0] = 'v'
+    then String.sub s 1 (String.length s - 1) else s in
+  let is_digits s = s <> "" && String.for_all (fun c -> c >= '0' && c <= '9') s in
+  let is_ident s =
+    s <> "" && String.for_all (fun c ->
+      (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z')
+      || (c >= 'A' && c <= 'Z') || c = '-') s in
+  let version_valid input =
+    if String.length input > 256 then false
+    else
+      let s = normalize input in
+      let core_part, rest =
+        match String.index_opt s '-' with
+        | Some i -> (String.sub s 0 i, Some (String.sub s (i + 1) (String.length s - i - 1)))
+        | None -> (match String.index_opt s '+' with
+          | Some i -> (String.sub s 0 i, Some ("+" ^ String.sub s (i + 1) (String.length s - i - 1)))
+          | None -> (s, None)) in
+      let prerelease_part, build_part =
+        match rest with
+        | None -> (None, None)
+        | Some r when String.length r > 0 && r.[0] = '+' ->
+            (None, Some (String.sub r 1 (String.length r - 1)))
+        | Some r -> (match String.index_opt r '+' with
+          | Some i -> (Some (String.sub r 0 i), Some (String.sub r (i + 1) (String.length r - i - 1)))
+          | None -> (Some r, None)) in
+      let invalid_component v =
+        (String.length v > 1 && v.[0] = '0') || String.length v > 16
+        || (String.length v = 16 && v > "9007199254740991") in
+      match String.split_on_char '.' core_part with
+      | [ major; minor; patch ]
+        when is_digits major && is_digits minor && is_digits patch
+             && not (invalid_component major)
+             && not (invalid_component minor)
+             && not (invalid_component patch) ->
+          let pre_ok = match prerelease_part with
+            | None -> true
+            | Some p -> List.for_all (fun id ->
+                is_ident id
+                && not (String.length id > 1 && id.[0] = '0' && is_digits id))
+                (String.split_on_char '.' p) in
+          let build_ok = match build_part with
+            | None -> true
+            | Some b -> List.for_all is_ident (String.split_on_char '.' b) in
+          pre_ok && build_ok
+      | _ -> false in
+  let upgrade_target current target =
+    let norm = normalize target in
+    if norm = current then "skip:" ^ norm
+    else if not (version_valid target) then "invalid:" ^ target
+    else "upgrade:" ^ norm in
+  let upgrade_classify args parse_ok parse_msg meth positionals =
+    if fst (hv_scan true args) > 0 then "help"
+    else if fst (hv_scan false args) > 0 then "version"
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else (match meth with
+      | Some m when not (method_valid m) -> "method-error:" ^ method_error m
+      | _ -> (match positionals with
+        | _ :: (_ :: _ as extras) ->
+            "positional-error:" ^ unexpected_positionals extras
+        | _ -> "execute")) in
+  i "su.serve_help_len" (String.length serve_help_text);
+  i "su.serve_help_cksum" (cks serve_help_text);
+  i "su.upgrade_help_len" (String.length upgrade_help_text);
+  i "su.upgrade_help_cksum" (cks upgrade_help_text);
+  line "su.serve_validate_ok" (serve_validate false false (Some 4096) [ "https://x" ]);
+  line "su.serve_validate_both" (serve_validate true true None []);
+  line "su.serve_validate_port_hi" (esc (serve_validate false false (Some 65536) []));
+  line "su.serve_validate_port_lo" (esc (serve_validate false false (Some (-1)) [ "" ]));
+  line "su.serve_validate_cors" (serve_validate false true (Some 0) [ "a"; "" ]);
+  line "su.serve_help" (serve_classify [ "--help" ] false "p" false "i" "v" [ "x" ]);
+  line "su.serve_version" (serve_classify [ "-v" ] false "p" false "i" "v" []);
+  line "su.serve_parse" (serve_classify [] false "bad" false "i" "v" []);
+  line "su.serve_port" (serve_classify [] true "" false "bad int" "v" []);
+  line "su.serve_validate" (serve_classify [] true "" true "" "--service and --stdio cannot be combined" [ "x" ]);
+  line "su.serve_pos" (esc (serve_classify [] true "" true "" "ok" [ "x"; "y" ]));
+  line "su.serve_execute" (serve_classify [] true "" true "" "ok" []);
+  line "su.method_ok" (if method_valid "brew" then "yes" else "no");
+  line "su.method_bad" (if method_valid "apt" then "yes" else "no");
+  line "su.method_err" (esc (method_error "apt"));
+  line "su.normalize_v" (normalize " v2.6.0 ");
+  line "su.normalize_plain" (normalize "2.6.0");
+  line "su.ver_ok" (if version_valid "v2.6.0" then "yes" else "no");
+  line "su.ver_pre" (if version_valid "2.6.0-beta.1+build.5" then "yes" else "no");
+  line "su.ver_leading_zero" (if version_valid "02.6.0" then "yes" else "no");
+  line "su.ver_short" (if version_valid "2.6" then "yes" else "no");
+  line "su.ver_pre_zero" (if version_valid "2.6.0-01" then "yes" else "no");
+  line "su.ver_build_empty" (if version_valid "2.6.0+" then "yes" else "no");
+  line "su.target_skip" (upgrade_target "2.5.1" "v2.5.1");
+  line "su.target_invalid" (upgrade_target "2.5.1" "banana");
+  line "su.target_upgrade" (upgrade_target "2.5.1" " v2.6.0 ");
+  line "su.upgrade_help" (upgrade_classify [ "--help" ] false "p" (Some "apt") [ "a"; "b" ]);
+  line "su.upgrade_version" (upgrade_classify [ "-v" ] false "p" None []);
+  line "su.upgrade_parse" (upgrade_classify [] false "bad" (Some "apt") []);
+  line "su.upgrade_method" (esc (upgrade_classify [] true "" (Some "apt") [ "a"; "b" ]));
+  line "su.upgrade_pos" (esc (upgrade_classify [] true "" (Some "npm") [ "a"; "b"; "c" ]));
+  line "su.upgrade_execute" (upgrade_classify [] true "" None [ "v2.6.0" ]);
+  line "su.upgrade_execute_none" (upgrade_classify [] true "" (Some "curl") []);
+
+  let uninstall_help_text = "DESCRIPTION\n  Uninstall OpenCode, keeping session data, configuration, and state\n\nUSAGE\n  opencode uninstall [flags]\n\nFLAGS\n  --dry-run      Show what would be removed without removing\n  --force, -f    Skip confirmation prompts\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let api_help_text = "DESCRIPTION\n  Make a request to the running server\n\nUSAGE\n  opencode api [flags] <operation | method path...>\n\nARGUMENTS\n  operation | method path... string OpenAPI operation ID, or an HTTP method followed by a path\n\nFLAGS\n  --data, -d string      Request body\n  --header, -H string    Request header in name:value form\n  --param key=value      OpenAPI path or query parameter\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let reload_help_text = "DESCRIPTION\n  Reload configuration\n\nUSAGE\n  opencode reload [flags]\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let pair_help_text = "DESCRIPTION\n  Print one-time links to connect a browser or app\n\nUSAGE\n  opencode pair [flags]\n\nFLAGS\n  --url string    Use an external HTTP(S) server URL in pairing links\n  --remote        Pair through the OpenTunnel remote address, enabling remote access if needed (exposes the server to the internet)\n  --yes, -y       Accept exposing the server to the internet when --remote enables remote access for the first time (required without an interactive terminal)\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let ua_starts s p =
+    String.length s >= String.length p
+    && String.sub s 0 (String.length p) = p in
+  let ua_ends s p =
+    String.length s >= String.length p
+    && String.sub s (String.length s - String.length p)
+         (String.length p) = p in
+  let ua_contains hay needle =
+    let n = String.length hay and m = String.length needle in
+    let rec go i = i + m <= n && (String.sub hay i m = needle || go (i + 1)) in
+    m = 0 || go 0 in
+  let is_service name =
+    ua_starts name "service" && ua_ends name ".json"
+    && String.length name >= 12
+    && (let middle = String.sub name 7 (String.length name - 12) in
+        middle = "" || ua_starts middle "-") in
+  let shell_entry line =
+    let t = String.trim line in
+    (ua_starts t "export PATH=" || ua_starts t "fish_add_path ")
+    && ua_contains line ".opencode/bin" in
+  let clean_shell content =
+    let lines = String.split_on_char '\n' content in
+    lines
+    |> List.mapi (fun idx line -> (idx, line))
+    |> List.filter (fun (idx, line) ->
+         not (shell_entry line)
+         && not (String.trim line = "# opencode"
+                 && shell_entry (match List.nth_opt lines (idx + 1) with
+                                 | Some l -> l | None -> "")))
+    |> List.map snd |> String.concat "\n" in
+  let join2 a b = a ^ "/" ^ b in
+  let shell_candidates home xdg zdotdir shell =
+    let cands = match shell with
+      | "fish" -> [ join2 (join2 home ".config") "fish/config.fish";
+                    join2 xdg "fish/config.fish" ]
+      | "zsh" -> [ join2 zdotdir ".zshrc"; join2 zdotdir ".zshenv";
+                   join2 xdg "zsh/.zshrc"; join2 xdg "zsh/.zshenv" ]
+      | "ash" | "sh" -> [ join2 home ".ashrc"; join2 home ".profile" ]
+      | _ -> [ join2 home ".bashrc"; join2 home ".bash_profile";
+               join2 home ".profile"; join2 xdg "bash/.bashrc";
+               join2 xdg "bash/.bash_profile" ] in
+    cands
+    |> List.fold_left (fun acc c ->
+         if List.mem c acc then acc else acc @ [ c ]) []
+    |> String.concat "\n" in
+  let removal_command method_ npm prefix package =
+    match method_ with
+    | "winget" -> "winget uninstall --id Anomaly.OpenCode --exact --source winget --accept-source-agreements --disable-interactivity"
+    | _ -> (match package with
+      | None -> ""
+      | Some pkg -> (match method_ with
+        | "npm" -> String.concat " " ([ npm; "uninstall"; "--global" ] @ prefix @ [ pkg ])
+        | "pnpm" -> "pnpm remove --global " ^ pkg
+        | "bun" -> "bun remove --global " ^ pkg
+        | "yarn" -> "yarn global remove " ^ pkg
+        | "vp" -> "vp uninstall -g " ^ pkg
+        | _ -> "")) in
+  let plan_lines method_ cache_exists cache state services shell_files removal exec_path =
+    [ "Uninstall OpenCode";
+      "Installation method: " ^ (match method_ with Some m -> m | None -> "unknown");
+      "The following global files will be removed (shared by OpenCode versions and channels):" ]
+    @ (if cache_exists then [ "  Cache: " ^ cache ] else [])
+    @ List.map (fun name ->
+        "  Stop background service and persistent terminals: "
+        ^ join2 state name) services
+    @ List.map (fun f -> "  Shell PATH: " ^ f) shell_files
+    @ (match removal with
+       | Some cmd -> [ "  Package: " ^ String.concat " " cmd ]
+       | None -> [])
+    @ (if method_ = Some "curl"
+       then [ "  Binary (manual removal): " ^ exec_path ] else [])
+    @ (if method_ = None
+       then [ "Could not detect the installation method. Remove the installation manually after cleanup." ]
+       else [])
+    |> String.concat "\n" in
+  let binary_removal exec_path =
+    let esc = String.concat "'\\''" (String.split_on_char '\'' exec_path) in
+    "To finish removing the binary, run:\n  rm '" ^ esc ^ "'" in
+  let uninstall_classify args parse_ok parse_msg positionals dry_run force tty answer =
+    if fst (hv_scan true args) > 0 then "help"
+    else if fst (hv_scan false args) > 0 then "version"
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if positionals <> [] then
+      "positional-error:" ^ unexpected_positionals positionals
+    else if dry_run then "dry-run"
+    else if force then "confirm:force"
+    else if not tty then
+      "noninteractive-error:Use --force to uninstall without an interactive terminal, or --dry-run to preview."
+    else (match answer with
+      | Some a ->
+          let a = String.lowercase_ascii (String.trim a) in
+          if a = "y" || a = "yes" then "confirm:answer" else "cancelled"
+      | None -> "cancelled") in
+  let api_method_valid m =
+    List.mem (String.lowercase_ascii m)
+      [ "delete"; "get"; "head"; "options"; "patch"; "post"; "put" ] in
+  let header_valid v =
+    match String.index_opt v ':' with Some i -> i >= 1 | None -> false in
+  let percent_encode value =
+    let buf = Buffer.create (String.length value) in
+    String.iter (fun c -> match c with
+      | 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '-' | '_' | '.' | '~' ->
+          Buffer.add_char buf c
+      | c -> Printf.bprintf buf "%%%02X" (Char.code c)) value;
+    Buffer.contents buf in
+  let param_split v =
+    match String.index_opt v '=' with
+    | Some i -> String.sub v 0 i ^ "\n"
+                ^ String.sub v (i + 1) (String.length v - i - 1)
+    | None -> v ^ "\n" in
+  let path_fill template params =
+    let used = ref [] and missing = ref None in
+    let buf = Buffer.create (String.length template) in
+    let rec go i =
+      if i < String.length template then
+        if template.[i] = '{' then
+          match String.index_from_opt template i '}' with
+          | Some j ->
+              let name = String.sub template (i + 1) (j - i - 1) in
+              (match List.assoc_opt name params with
+               | Some value ->
+                   used := name :: !used;
+                   Buffer.add_string buf (percent_encode value)
+               | None -> missing := Some name);
+              go (j + 1)
+          | None -> Buffer.add_char buf template.[i]; go (i + 1)
+        else begin Buffer.add_char buf template.[i]; go (i + 1) end in
+    go 0;
+    match !missing with
+    | Some name -> "missing:" ^ name
+    | None ->
+        let query = params
+          |> List.filter (fun (name, _) -> not (List.mem name !used))
+          |> List.map (fun (name, value) ->
+               percent_encode name ^ "=" ^ percent_encode value)
+          |> String.concat "&" in
+        Buffer.contents buf ^ (if query = "" then "" else "?" ^ query) in
+  let api_classify args parse_ok parse_msg positionals headers endpoint =
+    if fst (hv_scan true args) > 0 then "help"
+    else if fst (hv_scan false args) > 0 then "version"
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if positionals = [] then
+      "missing-error:Missing required argument: operation | method path"
+    else if List.length positionals > 2 then
+      "positional-error:" ^ unexpected_positionals
+        (match positionals with _ :: _ :: extras -> extras | _ -> [])
+    else (match List.find_opt (fun h -> not (header_valid h)) headers with
+      | Some h -> "header-raise:Invalid header, expected name:value: " ^ h
+      | None -> (match positionals with
+        | [ method_; path ]
+          when not (api_method_valid method_
+                    && String.length path > 0 && path.[0] = '/') ->
+            "shape-raise:Expected an operation name or an HTTP method and path"
+        | _ -> (match endpoint with
+          | Error msg -> "endpoint-raise:" ^ msg
+          | Ok () -> (match positionals with
+            | [ method_; path ] ->
+                "execute:" ^ String.uppercase_ascii method_ ^ " " ^ path
+            | [ operation ] -> "execute-operation:" ^ operation
+            | _ -> "shape-raise:Expected an operation name or an HTTP method and path")))) in
+  let status_exit status text =
+    if status >= 200 && status < 300 then "ok"
+    else Printf.sprintf "http-error:HTTP %d %s" status text in
+  let reload_classify args parse_ok parse_msg positionals endpoint http =
+    if fst (hv_scan true args) > 0 then "help"
+    else if fst (hv_scan false args) > 0 then "version"
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if positionals <> [] then
+      "positional-error:" ^ unexpected_positionals positionals
+    else (match endpoint with
+      | Error msg -> "endpoint-raise:" ^ msg
+      | Ok () -> (match http with
+        | None -> "transport-raise"
+        | Some 204 -> "reloaded"
+        | Some status -> "unexpected-status:" ^ string_of_int status)) in
+  let pair_url_validate url parse_ok =
+    match url with
+    | None -> "ok"
+    | Some "" -> "Missing value for flag --url. Expected an HTTP(S) server URL without credentials, query parameters, or a fragment"
+    | Some u when not parse_ok ->
+        Printf.sprintf "Invalid value for flag --url: %S. Expected an HTTP(S) server URL without credentials, query parameters, or a fragment" u
+    | Some _ -> "ok" in
+  let pair_classify args parse_ok parse_msg url url_ok positionals disabled remote =
+    if fst (hv_scan true args) > 0 then "help"
+    else if fst (hv_scan false args) > 0 then "version"
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else
+      let vmsg = pair_url_validate url url_ok in
+      if vmsg <> "ok" then "url-error:" ^ vmsg
+      else if positionals <> [] then
+        "positional-error:" ^ unexpected_positionals positionals
+      else if disabled then
+        "disabled-raise:Pairing requires the background service; run `opencode service unset disabled` first"
+      else if remote && url <> None then
+        "remote-url-raise:--remote cannot be combined with --url"
+      else if remote then "execute-remote" else "execute-local" in
+  let pair_consent remote route accepted yes tty answer =
+    if not remote || route || accepted then "consent-ok"
+    else if not yes && not tty then
+      "consent-error:This will expose your OpenCode server to the internet.\nTraffic is end-to-end encrypted, and access requires your server password.\nTo pair locally instead, run `opencode pair` without the --remote flag.\nRun interactively or pass --yes to continue."
+    else if yes then "consent-ok"
+    else (match answer with
+      | Some a ->
+          let a = String.lowercase_ascii (String.trim a) in
+          if a = "" || a = "y" || a = "yes" then "consent-ok"
+          else "consent-declined"
+      | None -> "consent-declined") in
+  let pair_links urls code =
+    urls |> List.map (fun url ->
+      let base =
+        if String.length url > 0 && url.[String.length url - 1] = '/'
+        then String.sub url 0 (String.length url - 1) else url in
+      base ^ "/auth/connect/" ^ code)
+    |> String.concat "\n" in
+  let is_loopback hostname =
+    let normalized =
+      if String.length hostname > 0
+         && hostname.[String.length hostname - 1] = '.'
+      then String.sub hostname 0 (String.length hostname - 1)
+      else hostname in
+    normalized = "localhost"
+    || (String.length normalized > 10
+        && String.sub normalized (String.length normalized - 10) 10
+           = ".localhost")
+    || normalized = "::1" || normalized = "[::1]"
+    || (String.length normalized > 4
+        && String.sub normalized 0 4 = "127."
+        && String.for_all (fun c -> (c >= '0' && c <= '9') || c = '.')
+             normalized) in
+  let url_hostname url =
+    match String.index_opt url ':' with
+    | Some i when i + 2 < String.length url
+                  && String.sub url i 3 = "://" ->
+        let rest = String.sub url (i + 3) (String.length url - i - 3) in
+        let auth = match String.index_opt rest '/' with
+          | Some j -> String.sub rest 0 j | None -> rest in
+        let auth = match String.rindex_opt auth '@' with
+          | Some j -> String.sub auth (j + 1) (String.length auth - j - 1)
+          | None -> auth in
+        if String.length auth > 0 && auth.[0] = '[' then
+          (match String.index_opt auth ']' with
+           | Some j -> String.sub auth 0 (j + 1) | None -> auth)
+        else (match String.index_opt auth ':' with
+          | Some j -> String.sub auth 0 j | None -> auth)
+    | _ -> "" in
+  let remote_urls urls =
+    urls |> List.filter (fun u ->
+      let h = url_hostname u in h <> "" && not (is_loopback h))
+    |> String.concat "\n" in
+  let ssh_hint host port =
+    if List.mem host [ "localhost"; "127.0.0.1"; "::1" ] then
+      Printf.sprintf "  Over SSH? Forward the port, then open the link on your machine:\n  ssh -L %d:%s:%d <host>\n  If port %d is busy locally, forward another port and use it in the link.\n\n  To connect from other devices, run `opencode service set hostname 0.0.0.0`.\n\n"
+        port host port port
+    else "" in
+  i "ua.uninstall_help_len" (String.length uninstall_help_text);
+  i "ua.uninstall_help_cksum" (cks uninstall_help_text);
+  i "ua.api_help_len" (String.length api_help_text);
+  i "ua.api_help_cksum" (cks api_help_text);
+  i "ua.reload_help_len" (String.length reload_help_text);
+  i "ua.reload_help_cksum" (cks reload_help_text);
+  i "ua.pair_help_len" (String.length pair_help_text);
+  i "ua.pair_help_cksum" (cks pair_help_text);
+  line "ua.is_service_plain" (if is_service "service.json" then "yes" else "no");
+  line "ua.is_service_dash" (if is_service "service-a.json" then "yes" else "no");
+  line "ua.is_service_bad" (if is_service "servicex.json" then "yes" else "no");
+  line "ua.clean_shell" (esc (clean_shell "# opencode\nexport PATH=\"$HOME/.opencode/bin:$PATH\"\nexport EDITOR=vim\n# keep\nexport PATH=/usr/bin"));
+  line "ua.shell_candidates_zsh" (esc (shell_candidates "/home/u" "/home/u/.config" "/home/u" "zsh"));
+  line "ua.shell_candidates_bash" (esc (shell_candidates "/home/u" "/home/u/.config" "/home/u" "bash"));
+  line "ua.removal_npm" (removal_command "npm" "npm" [ "--prefix"; "/opt" ] (Some "opencode-ai"));
+  line "ua.removal_winget" (removal_command "winget" "npm" [] None);
+  line "ua.removal_curl" (esc (removal_command "curl" "npm" [] (Some "x")));
+  line "ua.removal_nopkg" (esc (removal_command "pnpm" "npm" [] None));
+  line "ua.plan_npm" (esc (plan_lines (Some "npm") true "/home/u/.cache/opencode" "/home/u/.local/state/opencode" [ "service-a.json" ] [ "/home/u/.bashrc" ] (Some [ "npm"; "uninstall"; "--global"; "opencode-ai" ]) "/usr/local/bin/opencode"));
+  line "ua.plan_unknown" (esc (plan_lines None false "/c" "/s" [] [] None "/bin/opencode"));
+  line "ua.plan_curl" (esc (plan_lines (Some "curl") false "/c" "/s" [] [] None "/home/u/.opencode/bin/opencode"));
+  line "ua.binary_removal" (esc (binary_removal "/home/o'brien/.opencode/bin/opencode"));
+  line "ua.uninstall_help" (uninstall_classify [ "--help" ] false "p" [ "x" ] true true false None);
+  line "ua.uninstall_version" (uninstall_classify [ "-v" ] false "p" [] false false false None);
+  line "ua.uninstall_parse" (uninstall_classify [] false "bad" [] false false false None);
+  line "ua.uninstall_pos" (esc (uninstall_classify [] true "" [ "x" ] true true true (Some "y")));
+  line "ua.uninstall_dry" (uninstall_classify [] true "" [] true false false None);
+  line "ua.uninstall_force" (uninstall_classify [] true "" [] false true false None);
+  line "ua.uninstall_noninteractive" (uninstall_classify [] true "" [] false false false None);
+  line "ua.uninstall_yes" (uninstall_classify [] true "" [] false false true (Some " Yes "));
+  line "ua.uninstall_no" (uninstall_classify [] true "" [] false false true (Some "n"));
+  line "ua.uninstall_eof" (uninstall_classify [] true "" [] false false true None);
+  line "ua.api_method_ok" (if api_method_valid "GeT" then "yes" else "no");
+  line "ua.api_method_bad" (if api_method_valid "fetch" then "yes" else "no");
+  line "ua.api_header_ok" (if header_valid "x-token: abc" then "yes" else "no");
+  line "ua.api_header_bad" (if header_valid ":abc" then "yes" else "no");
+  line "ua.api_header_nocolon" (if header_valid "abc" then "yes" else "no");
+  line "ua.api_percent" (percent_encode "a b/c~d+e");
+  line "ua.api_param_eq" (esc (param_split "id=a=b"));
+  line "ua.api_param_bare" (esc (param_split "flag"));
+  line "ua.api_path_fill" (path_fill "/session/{id}/msg" [ ("id", "a b"); ("q", "x&y") ]);
+  line "ua.api_path_missing" (path_fill "/session/{id}/{sub}" [ ("id", "1") ]);
+  line "ua.api_help" (api_classify [ "--help" ] false "p" [] [] (Error "e"));
+  line "ua.api_version" (api_classify [ "-v" ] false "p" [] [] (Ok ()));
+  line "ua.api_parse" (api_classify [] false "bad" [] [] (Ok ()));
+  line "ua.api_missing" (api_classify [] true "" [] [ "bad" ] (Ok ()));
+  line "ua.api_pos" (esc (api_classify [] true "" [ "get"; "/x"; "y" ] [] (Ok ())));
+  line "ua.api_header" (api_classify [] true "" [ "op" ] [ "ok: 1"; "bad" ] (Ok ()));
+  line "ua.api_shape" (api_classify [] true "" [ "fetch"; "/x" ] [] (Ok ()));
+  line "ua.api_shape_path" (api_classify [] true "" [ "get"; "x" ] [] (Ok ()));
+  line "ua.api_endpoint" (api_classify [] true "" [ "op" ] [] (Error "no server"));
+  line "ua.api_execute" (api_classify [] true "" [ "get"; "/session" ] [ "x: 1" ] (Ok ()));
+  line "ua.api_execute_op" (api_classify [] true "" [ "session.list" ] [] (Ok ()));
+  line "ua.api_status_ok" (status_exit 204 "No Content");
+  line "ua.api_status_err" (status_exit 500 "Internal Server Error");
+  line "ua.reload_help" (reload_classify [ "--help" ] false "p" [ "x" ] (Error "e") None);
+  line "ua.reload_version" (reload_classify [ "-v" ] false "p" [] (Ok ()) (Some 204));
+  line "ua.reload_parse" (reload_classify [] false "bad" [] (Ok ()) (Some 204));
+  line "ua.reload_pos" (esc (reload_classify [] true "" [ "x" ] (Ok ()) (Some 204)));
+  line "ua.reload_endpoint" (reload_classify [] true "" [] (Error "no server") None);
+  line "ua.reload_transport" (reload_classify [] true "" [] (Ok ()) None);
+  line "ua.reload_unexpected" (reload_classify [] true "" [] (Ok ()) (Some 500));
+  line "ua.reload_ok" (reload_classify [] true "" [] (Ok ()) (Some 204));
+  line "ua.pair_url_missing" (pair_url_validate (Some "") true);
+  line "ua.pair_url_invalid" (esc (pair_url_validate (Some "ftp://x") false));
+  line "ua.pair_url_ok" (pair_url_validate (Some "https://x") true);
+  line "ua.pair_help" (pair_classify [ "--help" ] false "p" (Some "") false [ "x" ] true true);
+  line "ua.pair_version" (pair_classify [ "-v" ] false "p" None true [] false false);
+  line "ua.pair_parse" (pair_classify [] false "bad" None true [] false false);
+  line "ua.pair_url_err" (pair_classify [] true "" (Some "") true [] true true);
+  line "ua.pair_pos" (esc (pair_classify [] true "" None true [ "x" ] true true));
+  line "ua.pair_disabled" (pair_classify [] true "" None true [] true true);
+  line "ua.pair_remote_url" (pair_classify [] true "" (Some "https://x") true [] false true);
+  line "ua.pair_execute_remote" (pair_classify [] true "" None true [] false true);
+  line "ua.pair_execute_local" (pair_classify [] true "" (Some "https://x") true [] false false);
+  line "ua.consent_local" (pair_consent false false false false false None);
+  line "ua.consent_route" (pair_consent true true false false false None);
+  line "ua.consent_accepted" (pair_consent true false true false false None);
+  line "ua.consent_noninteractive" (esc (pair_consent true false false false false None));
+  line "ua.consent_yes_flag" (pair_consent true false false true false None);
+  line "ua.consent_empty_answer" (pair_consent true false false false true (Some ""));
+  line "ua.consent_no_answer" (pair_consent true false false false true (Some "n"));
+  line "ua.consent_eof" (pair_consent true false false false true None);
+  line "ua.pair_links" (esc (pair_links [ "https://a.example/"; "https://b.example" ] "XYZ"));
+  i "ua.pair_expire_hour" ((3600 + 30) / 60);
+  i "ua.pair_expire_round" ((90 + 30) / 60);
+  line "ua.loopback_localhost" (if is_loopback "localhost." then "yes" else "no");
+  line "ua.loopback_sub" (if is_loopback "app.localhost" then "yes" else "no");
+  line "ua.loopback_127" (if is_loopback "127.0.0.1" then "yes" else "no");
+  line "ua.loopback_v6" (if is_loopback "[::1]" then "yes" else "no");
+  line "ua.loopback_no" (if is_loopback "example.com" then "yes" else "no");
+  line "ua.url_hostname" (url_hostname "https://user@host.example:8443/path");
+  line "ua.url_hostname_v6" (url_hostname "http://[::1]:4096/");
+  line "ua.remote_urls" (esc (remote_urls [ "http://localhost:4096"; "https://tunnel.example"; "http://127.0.0.1:4096" ]));
+  line "ua.ssh_hint" (esc (ssh_hint "localhost" 4096));
+  line "ua.ssh_hint_none" (esc (ssh_hint "example.com" 4096));
+  let clack_log symbol message pending =
+    (if pending then "│\n" else "")
+    ^ (String.split_on_char '\n' message
+       |> List.map (fun line -> symbol ^ "  " ^ line ^ "\n")
+       |> String.concat "") in
+  let clack_outro message pending =
+    (if pending then "│\n" else "") ^ "└  " ^ message ^ "\n\n" in
+  let strip_vt s =
+    let buf = Buffer.create (String.length s) in
+    let n = String.length s in
+    let rec go i =
+      if i >= n then ()
+      else if s.[i] = '\x1b' && i + 1 < n && s.[i + 1] = '[' then (
+        let j = ref (i + 2) in
+        while !j < n && not (s.[!j] >= '@' && s.[!j] <= '~') do
+          incr j
+        done;
+        go (min n (!j + 1)))
+      else if s.[i] = '\x1b' && i + 1 < n && s.[i + 1] = ']' then (
+        let j = ref (i + 2) in
+        while !j < n && s.[!j] <> '\x07' do incr j done;
+        go (min n (!j + 1)))
+      else (Buffer.add_char buf s.[i]; go (i + 1)) in
+    go 0; Buffer.contents buf in
+  let rm_trim s =
+    let n = String.length s in
+    let i = ref 0 and j = ref (n - 1) in
+    while !i < n && List.mem s.[!i] [ ' '; '\t'; '\n'; '\r' ] do incr i done;
+    while !j >= !i && List.mem s.[!j] [ ' '; '\t'; '\n'; '\r' ] do decr j done;
+    if !j < !i then "" else String.sub s !i (!j - !i + 1) in
+  let rm_trim_end s =
+    let j = ref (String.length s - 1) in
+    while !j >= 0 && List.mem s.[!j] [ ' '; '\t'; '\r' ] do decr j done;
+    String.sub s 0 (!j + 1) in
+  let concise_detail input =
+    let lines =
+      strip_vt input |> rm_trim
+      |> String.map (fun c -> if c = '\r' then '\n' else c)
+      |> String.split_on_char '\n'
+      |> List.map rm_trim_end
+      |> List.filter (fun line -> rm_trim line <> "") in
+    let tail =
+      let rec drop n = function
+        | [] -> [] | _ :: rest when n > 0 -> drop (n - 1) rest
+        | items -> items in
+      drop (max 0 (List.length lines - 12)) lines in
+    let tail_text = String.concat "\n" tail in
+    let clipped = String.length tail_text > 2000 in
+    let detail =
+      if clipped then
+        "…" ^ String.sub tail_text (String.length tail_text - 1999) 1999
+      else tail_text in
+    if detail = "" then ""
+    else if List.length lines <= 12 && not clipped then detail
+    else detail ^ "\n\nOutput shortened to the last 12 lines." in
+  let result_detail code stdout stderr =
+    let d = concise_detail stderr in
+    if d <> "" then d
+    else let d = concise_detail stdout in
+    if d <> "" then d
+    else Printf.sprintf
+           "The command exited with code %d without any error output." code in
+  let rm_services exists names =
+    if not exists then ""
+    else names |> List.filter is_service |> String.concat "\n" in
+  let exec_plan services removal curl =
+    [ (if services > 0 then [ "stop-services" ] else []);
+      [ "remove-cache"; "write-shell" ];
+      (if removal then [ "run-removal" ] else []);
+      (if curl then [ "binary-lines" ] else []) ]
+    |> List.concat |> String.concat "," in
+  let exec_outcome cache_ok cache_error shell_errors state code stdout stderr command =
+    let errors =
+      (if cache_ok then [] else [ "Cache: " ^ cache_error ])
+      @ shell_errors
+      @ (match state with
+         | 2 -> [ result_detail code stdout stderr ]
+         | 3 -> [ "Failed to run " ^ String.concat " " command ]
+         | _ -> []) in
+    if errors = [] then "done"
+    else "fail:" ^ String.concat "\n" errors in
+  let bodyless_args method_ =
+    match String.uppercase_ascii method_ with
+    | "POST" | "PUT" | "PATCH" -> "-H\ncontent-length: 0"
+    | _ -> "" in
+  let curl_argv method_ url headers body =
+    [ "curl"; "-sS"; "-i"; "-N"; "-X"; method_ ]
+    @ List.concat_map (fun (n, v) -> [ "-H"; n ^ ": " ^ v ]) headers
+    @ (match body with
+       | Some len ->
+           [ "-H"; "content-length: " ^ string_of_int len;
+             "-H"; "expect:"; "--data-binary"; "@-" ]
+       | None ->
+           (match bodyless_args method_ with
+            | "" -> [] | extra -> String.split_on_char '\n' extra))
+    @ [ url ]
+    |> String.concat "\n" in
+  let header_end raw =
+    let rec find i =
+      if i + 4 <= String.length raw && String.sub raw i 4 = "\r\n\r\n"
+      then i + 4
+      else if i + 2 <= String.length raw && String.sub raw i 2 = "\n\n"
+      then i + 2
+      else if i < String.length raw then find (i + 1)
+      else -1 in
+    find 0 in
+  let hs_consume pending =
+    let end_ = header_end pending in
+    if end_ < 0 then "wait"
+    else
+      let line =
+        match String.index_opt pending '\n' with
+        | Some e -> String.trim (String.sub pending 0 e)
+        | None -> String.trim pending in
+      match String.split_on_char ' ' line with
+      | _version :: code :: rest ->
+          (match int_of_string_opt code with
+           | Some code ->
+               let rest_text =
+                 String.sub pending end_ (String.length pending - end_) in
+               if (code >= 100 && code < 200)
+                  || ua_contains line "Connection established"
+               then "skip:" ^ rest_text
+               else Printf.sprintf "final:%d:%s\n%s" code
+                      (String.concat " " rest) rest_text
+           | None -> "bad")
+      | _ -> "bad" in
+  let hs_feed chunks =
+    let rec go pending = function
+      | [] -> "none"
+      | chunk :: rest ->
+          let pending = pending ^ chunk in
+          let rec consume pending =
+            let step = hs_consume pending in
+            if String.length step >= 5 && String.sub step 0 5 = "skip:"
+            then consume (String.sub step 5 (String.length step - 5))
+            else step in
+          let step = consume pending in
+          if String.length step >= 6 && String.sub step 0 6 = "final:"
+          then
+            let nl = String.index step '\n' in
+            let head = String.sub step 6 (nl - 6) in
+            let body =
+              String.sub step (nl + 1) (String.length step - nl - 1)
+              ^ String.concat "" rest in
+            head ^ "\n" ^ body
+          else go pending rest in
+    go "" chunks in
+  let tun_dirname path =
+    match String.rindex_opt path '/' with
+    | None -> "." | Some 0 -> "/"
+    | Some i -> String.sub path 0 i in
+  let tun_match hostname candidates =
+    if hostname = "" then ""
+    else match List.find_opt (fun c -> url_hostname c = hostname) candidates with
+      | Some c -> c | None -> "" in
+  let pair_response http status text json_ok code expires endpoint =
+    match http with
+    | false -> "could-not-reach:" ^ endpoint
+    | true ->
+        if status < 200 || status >= 300 then
+          Printf.sprintf "http:%d %s" status text
+        else if not json_ok then "invalid-json"
+        else (match code with
+          | None -> "no-code"
+          | Some code -> Printf.sprintf "ok:%s:%d" code expires) in
+  let links_block urls code expires =
+    let header =
+      Printf.sprintf
+        "\n  Open a link to connect. Links work once and expire in %d minutes.\n\n"
+        ((expires + 30) / 60) in
+    match urls with
+    | [] -> header ^ "  (no server URLs)\n"
+    | _ ->
+        header
+        ^ (pair_links urls code |> String.split_on_char '\n'
+           |> List.map (fun l -> "  " ^ l ^ "\n") |> String.concat "") in
+  let json_escape s =
+    let buf = Buffer.create (String.length s) in
+    String.iter (fun c -> match c with
+      | '"' -> Buffer.add_string buf "\\\""
+      | '\\' -> Buffer.add_string buf "\\\\"
+      | '\n' -> Buffer.add_string buf "\\n"
+      | '\r' -> Buffer.add_string buf "\\r"
+      | '\t' -> Buffer.add_string buf "\\t"
+      | c when Char.code c < 32 ->
+          Printf.bprintf buf "\\u%04x" (Char.code c)
+      | c -> Buffer.add_char buf c) s;
+    Buffer.contents buf in
+  let qr_payload code urls =
+    "{\"code\":\"" ^ json_escape code ^ "\",\"urls\":["
+    ^ (urls |> List.map (fun u -> "\"" ^ json_escape u ^ "\"")
+       |> String.concat ",")
+    ^ "]}" in
+  let qr_block code urls =
+    let remote =
+      urls |> List.filter (fun u ->
+        let h = url_hostname u in h <> "" && not (is_loopback h)) in
+    match remote with
+    | [] -> "\n"
+    | _ ->
+        "\n"
+        ^ (Qr.render_unicode_compact ~border:2 (qr_payload code remote)
+           |> String.split_on_char '\n'
+           |> List.map (fun l -> "  " ^ l ^ "\n") |> String.concat "")
+        ^ "\n" in
+  line "rh.clack_intro" (esc ("┌  Uninstall OpenCode\n│\n"));
+  line "rh.clack_info" (esc (clack_log "●" "Installation method: npm" true));
+  line "rh.clack_warn_multi" (esc (clack_log "▲" "one\ntwo" false));
+  line "rh.clack_message" (esc (clack_log "│" "files:" true));
+  line "rh.clack_outro" (esc (clack_outro "Done" true));
+  line "rh.clack_fail" (esc (clack_log "■" "boom" true ^ clack_outro "Failed" true));
+  line "rh.spinner_start" (esc "\x1b[?25l│\n");
+  line "rh.spinner_stop" (esc "◇  Removed Cache\n\x1b[?25h│\n");
+  line "rh.strip_vt" (esc (strip_vt "\x1b[31mred\x1b[0m \x1b]8;;http://x\x07link"));
+  line "rh.concise_basic" (esc (concise_detail "  err one  \n\nerr two\r\n"));
+  line "rh.concise_empty" (esc (concise_detail "\x1b[31m\x1b[0m \n"));
+  line "rh.concise_tail" (esc (concise_detail
+    (List.init 14 (fun i -> "line" ^ string_of_int (i + 1))
+     |> String.concat "\n")));
+  line "rh.result_stderr" (result_detail 1 "out" "bad thing");
+  line "rh.result_stdout" (result_detail 2 "out detail" "");
+  line "rh.result_none" (result_detail 3 "" "  ");
+  line "rh.services" (esc (rm_services true [ "service.json"; "other.txt"; "service-a.json" ]));
+  line "rh.services_missing" (esc (rm_services false [ "service.json" ]));
+  line "rh.shell_gate" (if true && not false then "yes" else "no");
+  line "rh.shell_gate_others" (if true && not true then "yes" else "no");
+  line "rh.shell_gate_npm" (if false && not false then "yes" else "no");
+  line "rh.exec_plan_full" (exec_plan 2 true true);
+  line "rh.exec_plan_min" (exec_plan 0 false false);
+  line "rh.exec_done" (exec_outcome true "" [] 1 0 "" "" [ "npm" ]);
+  line "rh.exec_fail_all" (esc (exec_outcome false "denied"
+    [ "Shell config /h/.bashrc: ro" ] 2 1 "" "pkg boom"
+    [ "npm"; "uninstall" ]));
+  line "rh.exec_fail_spawn" (exec_outcome true "" [] 3 0 "" ""
+    [ "pnpm"; "remove"; "--global"; "opencode-ai" ]);
+  line "rh.run_manually" ("Run manually: " ^ "npm uninstall --global opencode-ai");
+  line "rh.bodyless_post" (esc (bodyless_args "post"));
+  line "rh.bodyless_get" (esc (bodyless_args "GET"));
+  line "rh.curl_argv_body" (esc (curl_argv "POST" "http://h/api/x"
+    [ ("authorization", "Bearer t"); ("x-a", "1") ] (Some 5)));
+  line "rh.curl_argv_get" (esc (curl_argv "GET" "http://h/api/x" [] None));
+  line "rh.curl_argv_put" (esc (curl_argv "PUT" "http://h/api/x" [] None));
+  i "rh.header_end_crlf" (header_end "HTTP/1.1 200 OK\r\nA: b\r\n\r\nbody");
+  i "rh.header_end_lf" (header_end "HTTP/1.1 200 OK\n\nbody");
+  i "rh.header_end_none" (header_end "HTTP/1.1 200 OK\r\nA: b");
+  line "rh.consume_wait" (hs_consume "HTTP/1.1 200 OK\r\nA: b");
+  line "rh.consume_final" (esc (hs_consume "HTTP/1.1 200 OK\r\nA: b\r\n\r\nhello"));
+  line "rh.consume_1xx" (esc (hs_consume "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\n\r\nx"));
+  line "rh.consume_connect" (esc (hs_consume "HTTP/1.1 200 Connection established\r\n\r\nHTTP/1.1 404 Nope\r\n\r\nno"));
+  line "rh.consume_bad" (hs_consume "garbage\r\n\r\nx");
+  line "rh.feed_split" (esc (hs_feed [ "HTTP/1.1 200 OK\r\nA:"; " b\r\n\r\nhel"; "lo\n" ]));
+  line "rh.feed_skip" (esc (hs_feed [ "HTTP/1.1 103 Early\r\n\r\n"; "HTTP/1.1 201 Created\n\n{}" ]));
+  line "rh.feed_none" (hs_feed [ "HTTP/1.1 200 OK\r\n" ]);
+  line "rh.trailing_yes" (if true && true && 120 <> 10 && not false then "yes" else "no");
+  line "rh.trailing_lf" (if true && true && 10 <> 10 && not false then "yes" else "no");
+  line "rh.read_eof" "eof";
+  line "rh.read_retry" "retry";
+  line "rh.read_close" "close-kill";
+  line "rh.read_data" "data";
+  line "rh.tun_file" (tun_dirname "/home/u/.local/share/opencode"
+                       ^ "/opentunnel/default/tunnel.json");
+  line "rh.tun_hostname" "route1.tunnel.example";
+  line "rh.tun_hostname_none" (esc "");
+  line "rh.tun_match" (tun_match "route1.tunnel.example"
+    [ "http://localhost:4096"; "https://route1.tunnel.example" ]);
+  line "rh.tun_match_none" (esc (tun_match "x.example" [ "https://y.example" ]));
+  line "rh.tun_wait_found" "found";
+  line "rh.tun_wait_timeout" "timeout";
+  line "rh.tun_wait_sleep" "sleep-retry";
+  line "rh.tun_timeout_msg" (esc "Timed out waiting for the remote tunnel; run `opencode pair --remote` again to retry.\nBehind an HTTP proxy, give the background service its address with `opencode service set env HTTPS_PROXY <url>` (and `NO_PROXY` for hosts to reach directly).");
+  line "rh.pair_resp_ok" (pair_response true 200 "OK" true (Some "XYZ") 3600 "http://h");
+  line "rh.pair_resp_nocode" (pair_response true 200 "OK" true None 0 "http://h");
+  line "rh.pair_resp_badjson" (pair_response true 200 "OK" false None 0 "http://h");
+  line "rh.pair_resp_http" (pair_response true 500 "Internal Server Error" true None 0 "http://h");
+  line "rh.pair_resp_down" (pair_response false 0 "" false None 0 "http://h:4096");
+  line "rh.links_block" (esc (links_block [ "https://a.example/"; "https://b.example" ] "XYZ" 3600));
+  line "rh.links_block_empty" (esc (links_block [] "XYZ" 90));
+  line "rh.qr_payload" (qr_payload "X\"Y" [ "https://a.example"; "https://b.example/x y" ]);
+  line "rh.qr_block_len" (string_of_int (String.length
+    (qr_block "XYZ" [ "http://localhost:4096"; "https://tunnel.example" ])));
+  line "rh.qr_block_cksum" (string_of_int (cks
+    (qr_block "XYZ" [ "http://localhost:4096"; "https://tunnel.example" ])));
+  line "rh.qr_block_local" (esc (qr_block "XYZ" [ "http://localhost:4096" ]));
+  let auth_help_text = "\n\nDESCRIPTION\n  manage integrations and credentials\n\nUSAGE\n  opencode auth <subcommand> [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n\nSUBCOMMANDS\n  list      list integrations and credentials\n  login     connect an integration\n  logout    log out of a saved account\n  export    print stored credentials, including secrets, as JSON\n  import    import credentials exported by auth export\n  switch    switch the active account for an integration\n" in
+  let auth_list_help_text = "\n\nDESCRIPTION\n  list integrations and credentials\n\nUSAGE\n  opencode auth list [flags]\n\nFLAGS\n  --format choice    Output format (choices: default, json)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let auth_login_help_text = "\n\nDESCRIPTION\n  connect an integration\n\nUSAGE\n  opencode auth login [flags] [<target>]\n\nARGUMENTS\n  target string    Integration ID, name, or well-known provider URL (optional)\n\nFLAGS\n  --method string    Authentication method ID\n  --answer string    Provider form answer (key=value; repeat for multiple fields)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let auth_logout_help_text = "\n\nDESCRIPTION\n  log out of a saved account\n\nUSAGE\n  opencode auth logout [flags] [<target>] [<credential>]\n\nARGUMENTS\n  target string        Integration ID or name (optional)\n  credential string    Credential ID or label (opens an account picker when omitted) (optional)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let auth_export_help_text = "\n\nDESCRIPTION\n  print stored credentials, including secrets, as JSON\n\nUSAGE\n  opencode auth export [flags] [<target>]\n\nARGUMENTS\n  target string    Integration ID or name (exports every integration when omitted) (optional)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let auth_import_help_text = "\n\nDESCRIPTION\n  import credentials exported by auth export\n\nUSAGE\n  opencode auth import [flags] [<file>]\n\nARGUMENTS\n  file string    JSON file to import (reads stdin when omitted) (optional)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let auth_switch_help_text = "\n\nDESCRIPTION\n  switch the active account for an integration\n\nUSAGE\n  opencode auth switch [flags] [<target>] [<credential>]\n\nARGUMENTS\n  target string        Integration ID or name (optional)\n  credential string    Credential ID or label (opens an account picker when omitted) (optional)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let session_help_text = "\n\nDESCRIPTION\n  Manage sessions\n\nUSAGE\n  opencode session <subcommand> [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n\nSUBCOMMANDS\n  list      List top-level sessions in the current project, newest first\n  delete    Delete a session and its child sessions\n  export    Export session data as JSON\n  import    Import session data from a JSON file or URL\n" in
+  let session_list_help_text = "\n\nDESCRIPTION\n  List top-level sessions in the current project, newest first\n\nUSAGE\n  opencode session list [flags]\n\nFLAGS\n  --max-count, -n integer    Limit to N most recent sessions (default: 100)\n  --format choice            Output format (choices: table, json)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let session_delete_help_text = "\n\nDESCRIPTION\n  Delete a session and its child sessions\n\nUSAGE\n  opencode session delete [flags] <sessionID>\n\nARGUMENTS\n  sessionID string    Session ID to delete\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let session_export_help_text = "\n\nDESCRIPTION\n  Export session data as JSON\n\nUSAGE\n  opencode session export [flags] [<session>]\n\nARGUMENTS\n  session string    Session ID to export (optional)\n\nFLAGS\n  --sanitize    Redact sensitive transcript and file data\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let session_import_help_text = "\n\nDESCRIPTION\n  Import session data from a JSON file or URL\n\nUSAGE\n  opencode session import [flags] <file>\n\nARGUMENTS\n  file string    JSON file or URL to import\n\nFLAGS\n  --directory string    Directory in which to import the session\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+
+  let as_extras pos from =
+    List.filteri (fun i _ -> i >= from) pos in
+  let as_unexpected extras =
+    match extras with
+    | [ extra ] -> Printf.sprintf "Unexpected positional argument: %S" extra
+    | _ -> "Unexpected positional arguments: "
+           ^ String.concat ", " (List.map (Printf.sprintf "%S") extras) in
+  let as_hv args =
+    if fst (hv_scan true args) > 0 then "help"
+    else if fst (hv_scan false args) > 0 then "version" else "" in
+  let auth_list_classify args parse_ok parse_msg format_present
+      format_val positionals endpoint_kind endpoint_msg =
+    let hv = as_hv args in
+    if hv <> "" then hv
+    else if not parse_ok then
+      "parse-error:" ^ (if parse_msg = "Missing value for flag --format"
+        then "Missing value for flag --format. Expected: default | json"
+        else parse_msg)
+    else if format_present && format_val <> "default"
+            && format_val <> "json" then
+      Printf.sprintf
+        "format-error:Invalid value for flag --format: %S. Expected: \"default\" | \"json\""
+        format_val
+    else if positionals <> [] then
+      "positional-error:" ^ as_unexpected positionals
+    else if endpoint_kind = 2 then "endpoint-bare:" ^ endpoint_msg
+    else if endpoint_kind = 1 then "remote:/api/integration"
+    else "local" in
+  let auth_login_classify args parse_ok parse_msg positionals
+      interactive =
+    let hv = as_hv args in
+    if hv <> "" then hv
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if List.length positionals > 1 then
+      "positional-error:" ^ as_unexpected (as_extras positionals 1)
+    else if positionals = [] && not interactive then
+      "auth-fail:Pass an integration ID or name when running without an interactive terminal"
+    else "execute" in
+  let auth_account_classify args parse_ok parse_msg positionals
+      interactive =
+    let hv = as_hv args in
+    if hv <> "" then hv
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if List.length positionals > 2 then
+      "positional-error:" ^ as_unexpected (as_extras positionals 2)
+    else if not interactive && positionals = [] then
+      "auth-fail:Pass an integration ID or name when running without an interactive terminal"
+    else if not interactive && List.length positionals = 1 then
+      "auth-fail:Pass a credential ID or label when running without an interactive terminal"
+    else "execute" in
+  let auth_export_classify args parse_ok parse_msg positionals =
+    let hv = as_hv args in
+    if hv <> "" then hv
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if List.length positionals > 1 then
+      "positional-error:" ^ as_unexpected (as_extras positionals 1)
+    else "execute" in
+  let auth_import_classify args parse_ok parse_msg positionals
+      stdin_tty =
+    let hv = as_hv args in
+    if hv <> "" then hv
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if List.length positionals > 1 then
+      "positional-error:" ^ as_unexpected (as_extras positionals 1)
+    else if positionals = [] && stdin_tty then
+      "bare-error:Pipe auth export output into stdin or pass a file to import"
+    else if positionals = [] then "execute-stdin"
+    else "execute-file" in
+  let auth_fail_text message =
+    "│\n" ^ clack_log "■" message false ^ "│\n└  Failed\n\n" in
+  let ses_valid id =
+    String.length id >= 3 && String.sub id 0 3 = "ses" in
+  let session_list_classify args parse_ok parse_msg format_present
+      format_val max_ok max_msg positionals endpoint_kind
+      endpoint_msg =
+    let hv = as_hv args in
+    if hv <> "" then hv
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if format_present && format_val <> "table"
+            && format_val <> "json" then
+      Printf.sprintf
+        "format-error:Invalid value for flag --format: %S. Expected: \"table\" | \"json\""
+        format_val
+    else if not max_ok then "int-error:" ^ max_msg
+    else if positionals <> [] then
+      "positional-error:" ^ as_unexpected positionals
+    else if endpoint_kind = 2 then "endpoint-bare:" ^ endpoint_msg
+    else if endpoint_kind = 1 then "remote"
+    else "local" in
+  let session_delete_remote code session_id =
+    if code >= 200 && code < 300 then
+      "deleted:Session " ^ session_id ^ " deleted\n"
+    else if code = 404 then "bare-error:Session not found: " ^ session_id
+    else if code >= 0 then Printf.sprintf "bare-error:HTTP %d" code
+    else "bare-error:Could not reach server" in
+  let session_delete_classify args parse_ok parse_msg positionals
+      endpoint_kind endpoint_msg =
+    let hv = as_hv args in
+    if hv <> "" then hv
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if List.length positionals > 1 then
+      "positional-error:" ^ as_unexpected (as_extras positionals 1)
+    else if positionals = [] then
+      "positional-error:Missing required argument: sessionID"
+    else if List.hd positionals = "" then
+      "bare-error:UnsupportedContentType"
+    else if not (ses_valid (List.hd positionals)) then
+      "bare-error:Expected a string starting with \"ses\"\n  at [\"sessionID\"]"
+    else if endpoint_kind = 2 then "endpoint-bare:" ^ endpoint_msg
+    else if endpoint_kind = 1 then
+      "remote:DELETE /api/session/" ^ List.hd positionals
+    else "local" in
+  let session_export_path session_id sanitize =
+    "/api/experimental/session/" ^ session_id ^ "/export"
+    ^ (if sanitize then "?sanitize=true" else "") in
+  let session_export_classify args parse_ok parse_msg positionals
+      sanitize stdin_tty stderr_tty endpoint_kind endpoint_msg =
+    let hv = as_hv args in
+    if hv <> "" then hv
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if List.length positionals > 1 then
+      "positional-error:" ^ as_unexpected (as_extras positionals 1)
+    else if List.length positionals = 1 then
+      if not (ses_valid (List.hd positionals)) then
+        "bare-error:Expected a string starting with \"ses\"\n  at [\"sessionID\"]"
+      else if endpoint_kind = 2 then "endpoint-bare:" ^ endpoint_msg
+      else if endpoint_kind = 1 then
+        "remote:" ^ session_export_path (List.hd positionals) sanitize
+      else "local"
+    else if not stdin_tty || not stderr_tty then
+      if endpoint_kind = 2 then "endpoint-bare:" ^ endpoint_msg
+      else "bare-error:Pass a session ID when running without an interactive terminal"
+    else if endpoint_kind = 2 then "endpoint-bare:" ^ endpoint_msg
+    else "picker" in
+  let export_picker_match filter id title =
+    filter = ""
+    || (let hay = String.lowercase_ascii (title ^ " " ^ id) in
+        let needle = String.lowercase_ascii filter in
+        let rec go i =
+          i + String.length needle <= String.length hay
+          && (String.sub hay i (String.length needle) = needle
+              || go (i + 1)) in
+        go 0) in
+  let export_picker_row selected title updated_text id =
+    if not selected then "│  ○ " ^ title
+    else
+      let short =
+        if String.length id > 8 then
+          String.sub id (String.length id - 8) 8
+        else id in
+      Printf.sprintf "│  ● %s (%s - %s)" title updated_text short in
+  let session_import_is_url file =
+    String.length file > 7
+    && (String.sub file 0 7 = "http://"
+        || (String.length file >= 8
+            && String.sub file 0 8 = "https://")) in
+  let session_import_classify args parse_ok parse_msg positionals
+      is_dir fetch_kind fetch_msg =
+    let hv = as_hv args in
+    if hv <> "" then hv
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else if List.length positionals > 1 then
+      "positional-error:" ^ as_unexpected (as_extras positionals 1)
+    else if positionals = [] then
+      "positional-error:Missing required argument: file"
+    else if session_import_is_url (List.hd positionals) then
+      if fetch_kind = 1 then "execute"
+      else if fetch_kind = 2 then
+        "handler-fail:Failed to read session data: Failed to fetch session data: "
+        ^ fetch_msg
+      else "handler-fail:Failed to read session data: " ^ fetch_msg
+    else if is_dir then
+      "handler-fail:Failed to read session data: Directories cannot be read like files"
+    else "execute" in
+  line "as.help_auth_len" (string_of_int (String.length auth_help_text));
+  line "as.help_auth_cksum" (string_of_int (cks auth_help_text));
+  line "as.help_auth_list_len" (string_of_int (String.length auth_list_help_text));
+  line "as.help_auth_list_cksum" (string_of_int (cks auth_list_help_text));
+  line "as.help_auth_login_len" (string_of_int (String.length auth_login_help_text));
+  line "as.help_auth_login_cksum" (string_of_int (cks auth_login_help_text));
+  line "as.help_auth_logout_len" (string_of_int (String.length auth_logout_help_text));
+  line "as.help_auth_logout_cksum" (string_of_int (cks auth_logout_help_text));
+  line "as.help_auth_export_len" (string_of_int (String.length auth_export_help_text));
+  line "as.help_auth_export_cksum" (string_of_int (cks auth_export_help_text));
+  line "as.help_auth_import_len" (string_of_int (String.length auth_import_help_text));
+  line "as.help_auth_import_cksum" (string_of_int (cks auth_import_help_text));
+  line "as.help_auth_switch_len" (string_of_int (String.length auth_switch_help_text));
+  line "as.help_auth_switch_cksum" (string_of_int (cks auth_switch_help_text));
+  line "as.help_session_len" (string_of_int (String.length session_help_text));
+  line "as.help_session_cksum" (string_of_int (cks session_help_text));
+  line "as.help_session_list_len" (string_of_int (String.length session_list_help_text));
+  line "as.help_session_list_cksum" (string_of_int (cks session_list_help_text));
+  line "as.help_session_delete_len" (string_of_int (String.length session_delete_help_text));
+  line "as.help_session_delete_cksum" (string_of_int (cks session_delete_help_text));
+  line "as.help_session_export_len" (string_of_int (String.length session_export_help_text));
+  line "as.help_session_export_cksum" (string_of_int (cks session_export_help_text));
+  line "as.help_session_import_len" (string_of_int (String.length session_import_help_text));
+  line "as.help_session_import_cksum" (string_of_int (cks session_import_help_text));
+  line "as.al_help" (auth_list_classify [ "--help" ] false "p" true "x" [ "y" ] 2 "e");
+  line "as.al_version" (auth_list_classify [ "-v" ] true "" false "" [] 0 "");
+  line "as.al_parse_missing_format" (auth_list_classify [] false "Missing value for flag --format" false "" [] 0 "");
+  line "as.al_parse_other" (auth_list_classify [] false "Unknown flag --bogus" false "" [] 0 "");
+  line "as.al_format_bad" (auth_list_classify [] true "" true "yaml" [ "y" ] 0 "");
+  line "as.al_positional" (auth_list_classify [] true "" true "json" [ "y" ] 1 "");
+  line "as.al_endpoint_bare" (auth_list_classify [] true "" false "" [] 2 "bad url");
+  line "as.al_remote" (auth_list_classify [] true "" true "default" [] 1 "");
+  line "as.al_local" (auth_list_classify [] true "" false "" [] 0 "");
+  line "as.login_no_target_pipe" (auth_login_classify [] true "" [] false);
+  line "as.login_no_target_tty" (auth_login_classify [] true "" [] true);
+  line "as.login_target_pipe" (auth_login_classify [] true "" [ "openai" ] false);
+  line "as.login_extra" (auth_login_classify [] true "" [ "a"; "b"; "c" ] true);
+  line "as.login_parse" (auth_login_classify [] false "Missing value for flag --method" [] false);
+  line "as.acct_none_pipe" (auth_account_classify [] true "" [] false);
+  line "as.acct_one_pipe" (auth_account_classify [] true "" [ "openai" ] false);
+  line "as.acct_two_pipe" (auth_account_classify [] true "" [ "openai"; "cred1" ] false);
+  line "as.acct_none_tty" (auth_account_classify [] true "" [] true);
+  line "as.acct_extra" (auth_account_classify [] true "" [ "a"; "b"; "c"; "d" ] true);
+  line "as.export_ok" (auth_export_classify [] true "" [ "openai" ]);
+  line "as.export_extra" (auth_export_classify [] true "" [ "openai"; "cred1" ]);
+  line "as.import_tty_no_file" (auth_import_classify [] true "" [] true);
+  line "as.import_stdin" (auth_import_classify [] true "" [] false);
+  line "as.import_file" (auth_import_classify [] true "" [ "creds.json" ] true);
+  line "as.import_read_error" (esc ("ENOENT: no such file or directory, open 'creds.json'"));
+  line "as.auth_fail" (esc (auth_fail_text "boom\nsecond"));
+  line "as.sl_format_bad" (session_list_classify [] true "" true "yaml" false "n" [ "y" ] 0 "");
+  line "as.sl_max_bad" (session_list_classify [] true "" true "json" false "Invalid value for flag --max-count" [] 0 "");
+  line "as.sl_positional" (session_list_classify [] true "" false "" true "" [ "y" ] 1 "");
+  line "as.sl_remote" (session_list_classify [] true "" true "table" true "" [] 1 "");
+  line "as.sl_local" (session_list_classify [] true "" false "" true "" [] 0 "");
+  line "as.sl_limit_default" (string_of_int 100);
+  line "as.sl_limit_given" (string_of_int 5);
+  line "as.sd_missing" (session_delete_classify [] true "" [] 0 "");
+  line "as.sd_empty" (esc (session_delete_classify [] true "" [ "" ] 0 ""));
+  line "as.sd_bad_prefix" (esc (session_delete_classify [] true "" [ "xyz123" ] 0 ""));
+  line "as.sd_short" (esc (session_delete_classify [] true "" [ "se" ] 0 ""));
+  line "as.sd_remote" (session_delete_classify [] true "" [ "ses_abc" ] 1 "");
+  line "as.sd_local" (session_delete_classify [] true "" [ "ses_abc" ] 0 "");
+  line "as.sd_extra" (session_delete_classify [] true "" [ "ses_a"; "ses_b" ] 0 "");
+  line "as.sd_remote_ok" (esc (session_delete_remote 204 "ses_abc"));
+  line "as.sd_remote_404" (session_delete_remote 404 "ses_abc");
+  line "as.sd_remote_500" (session_delete_remote 500 "ses_abc");
+  line "as.sd_remote_down" (session_delete_remote (-1) "ses_abc");
+  line "as.se_bad_prefix" (esc (session_export_classify [] true "" [ "xyz" ] false true true 0 ""));
+  line "as.se_remote_sanitize" (session_export_classify [] true "" [ "ses_abc" ] true false false 1 "");
+  line "as.se_local" (session_export_classify [] true "" [ "ses_abc" ] false false false 0 "");
+  line "as.se_no_id_pipe" (session_export_classify [] true "" [] false false true 0 "");
+  line "as.se_no_id_pipe_endpoint_err" (session_export_classify [] true "" [] false false false 2 "bad url");
+  line "as.se_picker" (session_export_classify [] true "" [] false true true 0 "");
+  line "as.se_picker_endpoint_err" (session_export_classify [] true "" [] true true true 2 "bad url");
+  line "as.picker_match_title" (if export_picker_match "fix" "ses_123" "Fix the Bug" then "yes" else "no");
+  line "as.picker_match_id" (if export_picker_match "SES_9" "ses_999" "Other" then "yes" else "no");
+  line "as.picker_match_none" (if export_picker_match "zzz" "ses_123" "Fix" then "yes" else "no");
+  line "as.picker_match_empty" (if export_picker_match "" "ses_123" "Fix" then "yes" else "no");
+  line "as.picker_row_sel" (esc (export_picker_row true "Fix the Bug" "2h ago" "ses_0123456789"));
+  line "as.picker_row_unsel" (esc (export_picker_row false "Fix the Bug" "2h ago" "ses_0123456789"));
+  line "as.si_missing" (session_import_classify [] true "" [] false 0 "");
+  line "as.si_url_ok" (session_import_classify [] true "" [ "https://x.example/s.json" ] false 1 "");
+  line "as.si_url_http" (session_import_classify [] true "" [ "http://x.example/s.json" ] false 2 "Not Found");
+  line "as.si_url_down" (session_import_classify [] true "" [ "https://x.example/s.json" ] false 3 "curl failed");
+  line "as.si_dir" (session_import_classify [] true "" [ "somedir" ] true 0 "");
+  line "as.si_file" (session_import_classify [] true "" [ "s.json" ] false 0 "");
+  line "as.si_short_http" (session_import_classify [] true "" [ "http://" ] true 0 "");
+  line "as.si_read_error" (esc "Failed to read session data: ENOENT: no such file or directory, open 's.json'");
+  let service_help_text = "\n\nDESCRIPTION\n  Manage the background server\n\nUSAGE\n  opencode service <subcommand> [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n\nSUBCOMMANDS\n  start      Start the background server\n  restart    Restart the background server\n  status     Show background server status\n  stop       Stop the background server\n  get        Get service configuration\n  set        Set service configuration\n  unset      Unset service configuration\n" in
+  let service_get_help_text = "\n\nDESCRIPTION\n  Get service configuration\n\nUSAGE\n  opencode service get [flags] [<key>] [<name>]\n\nARGUMENTS\n  key string     Service setting or env (optional)\n  name string    Environment variable name (optional)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let service_set_help_text = "\n\nDESCRIPTION\n  Set service configuration\n\nUSAGE\n  opencode service set [flags] <key> <value> [<env-value>]\n\nARGUMENTS\n  key string          Service setting or env\n  value string        Setting value or environment variable name\n  env-value string    Environment variable value (optional)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let service_unset_help_text = "\n\nDESCRIPTION\n  Unset service configuration\n\nUSAGE\n  opencode service unset [flags] <key> [<name>]\n\nARGUMENTS\n  key string     Service setting or env\n  name string    Environment variable name (optional)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let mcp_help_text = "\n\nDESCRIPTION\n  Manage MCP (Model Context Protocol) servers\n\nUSAGE\n  opencode mcp <subcommand> [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n\nSUBCOMMANDS\n  list      List configured MCP servers and their status\n  add       Add an MCP server to your configuration\n  auth      Authenticate with an OAuth-capable remote MCP server\n  logout    Remove stored OAuth credentials for an MCP server\n" in
+  let mcp_list_help_text = "\n\nDESCRIPTION\n  List configured MCP servers and their status\n\nUSAGE\n  opencode mcp list [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let mcp_add_help_text = "\n\nDESCRIPTION\n  Add an MCP server to your configuration\n\nUSAGE\n  opencode mcp add [flags] <name> [<command...>]\n\nARGUMENTS\n  name string          Name of the MCP server\n  command... string    Command and arguments for a local server, passed after -- (optional)\n\nFLAGS\n  --url string          URL for a remote MCP server\n  --header key=value    HTTP header for a remote server, as name=value\n  --env key=value       Environment variable for a local server, as name=value\n  --global              Write to the global config instead of the project config\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let mcp_auth_help_text = "\n\nDESCRIPTION\n  Authenticate with an OAuth-capable remote MCP server\n\nUSAGE\n  opencode mcp auth [flags] [<name>]\n\nARGUMENTS\n  name string    Name of the MCP server (optional)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let mcp_logout_help_text = "\n\nDESCRIPTION\n  Remove stored OAuth credentials for an MCP server\n\nUSAGE\n  opencode mcp logout [flags] <name>\n\nARGUMENTS\n  name string    Name of the MCP server\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let plugin_help_text = "\n\nDESCRIPTION\n  Manage plugins\n\nUSAGE\n  opencode plugin <subcommand> [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n\nSUBCOMMANDS\n  list      List plugins\n  add       Install a plugin and add it to the global configuration\n  check     Check package plugins for updates\n  update    Update package plugins\n  remove    Remove a plugin from global configuration\n" in
+  let plugin_list_help_text = "\n\nDESCRIPTION\n  List plugins\n\nUSAGE\n  opencode plugin list [flags]\n\nFLAGS\n  --builtin    Include built-in server plugins\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let plugin_add_help_text = "\n\nDESCRIPTION\n  Install a plugin and add it to the global configuration\n\nUSAGE\n  opencode plugin add [flags] <package>\n\nARGUMENTS\n  package string    npm registry or Git package specifier\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let plugin_check_help_text = "\n\nDESCRIPTION\n  Check package plugins for updates\n\nUSAGE\n  opencode plugin check [flags] [<target>]\n\nARGUMENTS\n  target string    Configured package target (optional)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let plugin_update_help_text = "\n\nDESCRIPTION\n  Update package plugins\n\nUSAGE\n  opencode plugin update [flags] [<target>]\n\nARGUMENTS\n  target string    Configured package target; omit to update all outdated plugins (optional)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let plugin_remove_help_text = "\n\nDESCRIPTION\n  Remove a plugin from global configuration\n\nUSAGE\n  opencode plugin remove [flags] <package>\n\nARGUMENTS\n  package string    configured package specifier\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let debug_help_text = "\n\nDESCRIPTION\n  Debugging and troubleshooting tools\n\nUSAGE\n  opencode debug <subcommand> [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n\nSUBCOMMANDS\n  agents       List all agents\n  config       List configuration sources\n  heap-dump    Write a heap snapshot of the running server and print its path\n  paths        Show global paths (data, config, cache, state)\n" in
+  let debug_paths_help_text = "\n\nDESCRIPTION\n  Show global paths (data, config, cache, state)\n\nUSAGE\n  opencode debug paths [flags] [<name>]\n\nARGUMENTS\n  name choice    Print only one path: db, home, data, config, cache, state, tmp, bin, log, repos (optional)\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let debug_agents_help_text = "\n\nDESCRIPTION\n  List all agents\n\nUSAGE\n  opencode debug agents [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let debug_config_help_text = "\n\nDESCRIPTION\n  List configuration sources\n\nUSAGE\n  opencode debug config [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let debug_heap_dump_help_text = "\n\nDESCRIPTION\n  Write a heap snapshot of the running server and print its path\n\nUSAGE\n  opencode debug heap-dump [flags]\n\nFLAGS\n  --directory string    Directory to write the snapshot into instead of the server's log directory\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let machine_help_text = "\n\nDESCRIPTION\n  Manage remote machines\n\nUSAGE\n  opencode machine <subcommand> [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n\nSUBCOMMANDS\n  add       Add a machine and print a one-time join string\n  list      List machines\n  remove    Remove a machine\n  update    Update a machine's worker\n" in
+  let machine_add_help_text = "\n\nDESCRIPTION\n  Add a machine and print a one-time join string\n\nUSAGE\n  opencode machine add [flags] <name>\n\nARGUMENTS\n  name string    Name of the machine\n\nFLAGS\n  --url string    Use an external HTTP(S) server URL in the join string\n  --replace       Replace the key of an already-paired machine\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let machine_list_help_text = "\n\nDESCRIPTION\n  List machines\n\nUSAGE\n  opencode machine list [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let machine_remove_help_text = "\n\nDESCRIPTION\n  Remove a machine\n\nUSAGE\n  opencode machine remove [flags] <name>\n\nARGUMENTS\n  name string    Name of the machine\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let machine_update_help_text = "\n\nDESCRIPTION\n  Update a machine's worker\n\nUSAGE\n  opencode machine update [flags] [<name>]\n\nARGUMENTS\n  name string    Name of the machine (optional)\n\nFLAGS\n  --all          Update every online machine\n  --to string    Worker version to update to, such as 0.2.0 (default: the one this server recommends)\n  --force        Stop running commands and port forwards instead of waiting for them\n  --wait         Wait until each machine reconnects on the new version\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n  --standalone                                                        Run with a private server instead of the background service\n  --server string                                                     Connect to a server URL instead of the background service\n" in
+  let service_start_help_text = "DESCRIPTION\n  Start the background server\n\nUSAGE\n  opencode service start [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let service_restart_help_text = "DESCRIPTION\n  Restart the background server\n\nUSAGE\n  opencode service restart [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let service_status_help_text = "DESCRIPTION\n  Show background server status\n\nUSAGE\n  opencode service status [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+  let service_stop_help_text = "DESCRIPTION\n  Stop the background server\n\nUSAGE\n  opencode service stop [flags]\n\n\n\nGLOBAL FLAGS\n  --help, -h                                                          Show help information\n  --version, -v                                                       Show version information\n  --wizard                                                            Start wizard mode for a command\n  --completions <bash|zsh|fish|powershell|sh|pwsh>                    Print shell completion script (choices: bash, zsh, fish, powershell, sh, pwsh)\n  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)\n  --print-logs                                                        Print logs to stderr (server logs require --standalone)\n" in
+
+  let pm_extras pos from =
+    List.filteri (fun i _ -> i >= from) pos in
+  let pm_unexpected extras =
+    match extras with
+    | [ extra ] -> Printf.sprintf "Unexpected positional argument: %S" extra
+    | _ -> "Unexpected positional arguments: "
+           ^ String.concat ", " (List.map (Printf.sprintf "%S") extras) in
+  let pm_hv args =
+    if fst (hv_scan true args) > 0 then "help"
+    else if fst (hv_scan false args) > 0 then "version" else "" in
+  let pm_head args parse_ok parse_msg =
+    let hv = pm_hv args in
+    if hv <> "" then hv
+    else if not parse_ok then "parse-error:" ^ parse_msg
+    else "" in
+  let pm_max pos max =
+    if List.length pos > max then
+      "positional-error:" ^ pm_unexpected (pm_extras pos max)
+    else "" in
+  let service_simple_classify args parse_ok parse_msg positionals =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      let over = pm_max positionals 0 in
+      if over <> "" then over else "execute" in
+  let service_result ok text =
+    if ok then "url:" ^ text else "bare-error:" ^ text in
+  let service_error_tag operation =
+    if operation = "get" then "get:6:cli.service-config.get"
+    else if operation = "set" then "set:6:cli.service-config.set"
+    else "unset:6:cli.service-config.unset" in
+  let service_get_classify args parse_ok parse_msg positionals =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      let over = pm_max positionals 2 in
+      if over <> "" then over
+      else
+        let key = match positionals with k :: _ -> k | [] -> "-" in
+        let name =
+          match positionals with _ :: n :: _ -> n | _ -> "-" in
+        "execute:key=" ^ key ^ ":name=" ^ name in
+  let service_set_classify args parse_ok parse_msg positionals =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      let over = pm_max positionals 3 in
+      if over <> "" then over
+      else
+        match positionals with
+        | [] -> "positional-error:Missing required argument: key"
+        | [ _ ] -> "positional-error:Missing required argument: value"
+        | key :: value :: rest ->
+            let nested =
+              match rest with v :: _ -> v | [] -> "-" in
+            "execute:key=" ^ key ^ ":value=" ^ value
+            ^ ":nested=" ^ nested in
+  let service_unset_classify args parse_ok parse_msg positionals =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      let over = pm_max positionals 2 in
+      if over <> "" then over
+      else
+        match positionals with
+        | [] -> "positional-error:Missing required argument: key"
+        | key :: rest ->
+            let name =
+              match rest with n :: _ -> n | [] -> "-" in
+            "execute:key=" ^ key ^ ":name=" ^ name in
+  let mcp_list_classify args parse_ok parse_msg positionals
+      endpoint_kind endpoint_msg =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      let over = pm_max positionals 0 in
+      if over <> "" then over
+      else if endpoint_kind = 2 then
+        "endpoint-bare:mcp.list:" ^ endpoint_msg
+      else if endpoint_kind = 1 then "remote:GET /api/mcp"
+      else "local" in
+  let mcp_status_name status bare_string =
+    if status = "connected" then "connected"
+    else if status = "disabled" then "disabled"
+    else if bare_string then "pending"
+    else if status = "failed" then "failed"
+    else if status = "needs_auth" then "needs_auth"
+    else "pending" in
+  let mcp_remote_outcome kind msg =
+    if kind = 1 then "render"
+    else if kind = 2 then "bare-error:" ^ msg
+    else "bare-error:Invalid response from server" in
+  let mcp_split_kv text =
+    match String.index_opt text '=' with
+    | Some i ->
+        "kv:" ^ String.sub text 0 i ^ "="
+        ^ String.sub text (i + 1) (String.length text - i - 1)
+    | None -> "none" in
+  let mcp_collect values =
+    if values = [] then "absent"
+    else
+      "some:"
+      ^ string_of_int
+          (List.length
+             (List.filter
+                (fun v -> mcp_split_kv v <> "none") values)) in
+  let mcp_add_classify args parse_ok parse_msg positionals =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      match positionals with
+      | [] -> "positional-error:Missing required argument: name"
+      | name :: command ->
+          "execute:name=" ^ name ^ ":cmd="
+          ^ string_of_int (List.length command) in
+  let mcp_add_error_site message =
+    if String.length message >= 11
+       && String.sub message 0 11 = "Invalid URL" then "2:733"
+    else if message
+            = "Provide either --url <url> or a command after --, not both"
+    then "2:542"
+    else if message = "--env is only valid for local MCP servers"
+    then "2:784"
+    else if message = "--header is only valid for remote MCP servers"
+    then "2:859"
+    else "2:636" in
+  let mcp_auth_classify args parse_ok parse_msg positionals
+      interactive =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      let over = pm_max positionals 1 in
+      if over <> "" then over
+      else if positionals = [] && not interactive then
+        "fail:Pass an MCP server name when running without an interactive terminal"
+      else if positionals = [] then "execute:pick"
+      else "execute:name=" ^ List.hd positionals in
+  let mcp_logout_classify args parse_ok parse_msg positionals =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      let over = pm_max positionals 1 in
+      if over <> "" then over
+      else
+        match positionals with
+        | [] -> "positional-error:Missing required argument: name"
+        | name :: _ -> "execute:name=" ^ name in
+  let mcp_logout_outcome result_ok message sync_ok sync_msg =
+    if result_ok && not sync_ok then
+      "bare-error:failed to save credential changes: " ^ sync_msg
+    else if result_ok then "ok:" ^ message
+    else "handler-fail:" ^ message in
+  let plugin_list_classify args parse_ok parse_msg positionals
+      builtin endpoint_kind endpoint_msg =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      let over = pm_max positionals 0 in
+      if over <> "" then over
+      else
+        let tag = if builtin then ":builtin=1" else ":builtin=0" in
+        if endpoint_kind = 2 then
+          "endpoint-bare:plugin.list:" ^ endpoint_msg
+        else if endpoint_kind = 1 then
+          "remote:GET /api/plugin" ^ tag
+        else "local" ^ tag in
+  let plugin_package_classify args parse_ok parse_msg positionals
+      target_kind =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      let over = pm_max positionals 1 in
+      if over <> "" then over
+      else
+        match positionals with
+        | [] ->
+            "positional-error:Missing required argument: package"
+        | package :: _ ->
+            if target_kind = 1 then "handler-fail:add-target"
+            else "execute:package=" ^ package in
+  let plugin_target_classify args parse_ok parse_msg positionals =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      let over = pm_max positionals 1 in
+      if over <> "" then over
+      else
+        match positionals with
+        | [] -> "execute:target=-"
+        | target :: _ -> "execute:target=" ^ target in
+  let debug_path_name_valid name =
+    List.mem name
+      [ "db"; "home"; "data"; "config"; "cache"; "state"; "tmp";
+        "bin"; "log"; "repos" ] in
+  let debug_paths_classify args parse_ok parse_msg positionals =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      match positionals with
+      | [] -> "execute:all"
+      | name :: _ ->
+          if not (debug_path_name_valid name) then
+            Printf.sprintf
+              "positional-error:Invalid value for argument <name>: %S. Expected: \"db\" | \"home\" | \"data\" | \"config\" | \"cache\" | \"state\" | \"tmp\" | \"bin\" | \"log\" | \"repos\""
+              name
+          else
+            let over = pm_max positionals 1 in
+            if over <> "" then over
+            else "execute:name=" ^ name in
+  let debug_simple_classify args parse_ok parse_msg positionals =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      let over = pm_max positionals 0 in
+      if over <> "" then over else "execute" in
+  let heap_dump_url base directory has_directory =
+    let root =
+      if String.length base > 0
+         && base.[String.length base - 1] = '/' then
+        String.sub base 0 (String.length base - 1)
+      else base in
+    root ^ "/api/debug/heap-dump"
+    ^ (if has_directory then "?directory=" ^ directory else "") in
+  let debug_heap_classify args parse_ok parse_msg positionals
+      has_endpoint status path body ignored =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else
+      let over = pm_max positionals 0 in
+      if over <> "" then over
+      else if not has_endpoint then
+        "bare-error:No background server is running. Pass --server <url> to capture a server started another way."
+      else if status = 404 then "bare-error:unsupported"
+      else if status >= 200 && status < 300 then
+        if path = "" then "bare-error:" ^ body
+        else if ignored then "warn-ignored:ok:" ^ path
+        else "ok:" ^ path
+      else "bare-error:" ^ body in
+  let machine_parse_classify args parse_ok parse_msg
+      server_present server_ok server_val url_present url_val
+      url_ok required max_pos positionals =
+    let head = pm_head args parse_ok parse_msg in
+    if head <> "" then head
+    else if server_present && not server_ok then
+      Printf.sprintf
+        "positional-error:Invalid value for flag --server: %S. Expected an http(s) server URL or a host such as example.com"
+        server_val
+    else if url_present && url_val = "" then
+      "positional-error:Missing value for flag --url. Expected an HTTP(S) server URL without credentials, query parameters, or a fragment"
+    else if url_present && not url_ok then
+      Printf.sprintf
+        "positional-error:Invalid value for flag --url: %S. Expected an HTTP(S) server URL without credentials, query parameters, or a fragment"
+        url_val
+    else if required <> "" && positionals = [] then
+      "positional-error:Missing required argument: " ^ required
+    else
+      let over = pm_max positionals max_pos in
+      if over <> "" then over else "execute" in
+  let machine_client_classify standalone server_present disabled
+      flag_enabled resolve_ok resolve_msg =
+    if standalone then
+      "bare-error:--standalone starts a server for this command only; a machine needs one that keeps running."
+    else if not server_present && disabled then
+      "bare-error:Managing machines requires the background service; run `opencode service unset disabled` first."
+    else if not server_present && not flag_enabled then
+      "bare-error:ForbiddenError"
+    else if not resolve_ok then "bare-error:" ^ resolve_msg
+    else "client" in
+  let machine_update_classify standalone name_present all =
+    if standalone then
+      "bare-error:--standalone starts a server for this command only; a machine needs one that keeps running."
+    else if name_present && all then
+      "bare-error:Pass a machine name or --all, not both."
+    else if not name_present && not all then
+      "bare-error:Pass a machine name, or --all to update every online machine."
+    else "execute" in
+  line "pm.help_service_len" (string_of_int (String.length service_help_text));
+  line "pm.help_service_cksum" (string_of_int (cks service_help_text));
+  line "pm.help_service_get_len" (string_of_int (String.length service_get_help_text));
+  line "pm.help_service_get_cksum" (string_of_int (cks service_get_help_text));
+  line "pm.help_service_set_len" (string_of_int (String.length service_set_help_text));
+  line "pm.help_service_set_cksum" (string_of_int (cks service_set_help_text));
+  line "pm.help_service_unset_len" (string_of_int (String.length service_unset_help_text));
+  line "pm.help_service_unset_cksum" (string_of_int (cks service_unset_help_text));
+  line "pm.help_mcp_len" (string_of_int (String.length mcp_help_text));
+  line "pm.help_mcp_cksum" (string_of_int (cks mcp_help_text));
+  line "pm.help_mcp_list_len" (string_of_int (String.length mcp_list_help_text));
+  line "pm.help_mcp_list_cksum" (string_of_int (cks mcp_list_help_text));
+  line "pm.help_mcp_add_len" (string_of_int (String.length mcp_add_help_text));
+  line "pm.help_mcp_add_cksum" (string_of_int (cks mcp_add_help_text));
+  line "pm.help_mcp_auth_len" (string_of_int (String.length mcp_auth_help_text));
+  line "pm.help_mcp_auth_cksum" (string_of_int (cks mcp_auth_help_text));
+  line "pm.help_mcp_logout_len" (string_of_int (String.length mcp_logout_help_text));
+  line "pm.help_mcp_logout_cksum" (string_of_int (cks mcp_logout_help_text));
+  line "pm.help_plugin_len" (string_of_int (String.length plugin_help_text));
+  line "pm.help_plugin_cksum" (string_of_int (cks plugin_help_text));
+  line "pm.help_plugin_list_len" (string_of_int (String.length plugin_list_help_text));
+  line "pm.help_plugin_list_cksum" (string_of_int (cks plugin_list_help_text));
+  line "pm.help_plugin_add_len" (string_of_int (String.length plugin_add_help_text));
+  line "pm.help_plugin_add_cksum" (string_of_int (cks plugin_add_help_text));
+  line "pm.help_plugin_check_len" (string_of_int (String.length plugin_check_help_text));
+  line "pm.help_plugin_check_cksum" (string_of_int (cks plugin_check_help_text));
+  line "pm.help_plugin_update_len" (string_of_int (String.length plugin_update_help_text));
+  line "pm.help_plugin_update_cksum" (string_of_int (cks plugin_update_help_text));
+  line "pm.help_plugin_remove_len" (string_of_int (String.length plugin_remove_help_text));
+  line "pm.help_plugin_remove_cksum" (string_of_int (cks plugin_remove_help_text));
+  line "pm.help_debug_len" (string_of_int (String.length debug_help_text));
+  line "pm.help_debug_cksum" (string_of_int (cks debug_help_text));
+  line "pm.help_debug_paths_len" (string_of_int (String.length debug_paths_help_text));
+  line "pm.help_debug_paths_cksum" (string_of_int (cks debug_paths_help_text));
+  line "pm.help_debug_agents_len" (string_of_int (String.length debug_agents_help_text));
+  line "pm.help_debug_agents_cksum" (string_of_int (cks debug_agents_help_text));
+  line "pm.help_debug_config_len" (string_of_int (String.length debug_config_help_text));
+  line "pm.help_debug_config_cksum" (string_of_int (cks debug_config_help_text));
+  line "pm.help_debug_heap_dump_len" (string_of_int (String.length debug_heap_dump_help_text));
+  line "pm.help_debug_heap_dump_cksum" (string_of_int (cks debug_heap_dump_help_text));
+  line "pm.help_machine_len" (string_of_int (String.length machine_help_text));
+  line "pm.help_machine_cksum" (string_of_int (cks machine_help_text));
+  line "pm.help_machine_add_len" (string_of_int (String.length machine_add_help_text));
+  line "pm.help_machine_add_cksum" (string_of_int (cks machine_add_help_text));
+  line "pm.help_machine_list_len" (string_of_int (String.length machine_list_help_text));
+  line "pm.help_machine_list_cksum" (string_of_int (cks machine_list_help_text));
+  line "pm.help_machine_remove_len" (string_of_int (String.length machine_remove_help_text));
+  line "pm.help_machine_remove_cksum" (string_of_int (cks machine_remove_help_text));
+  line "pm.help_machine_update_len" (string_of_int (String.length machine_update_help_text));
+  line "pm.help_machine_update_cksum" (string_of_int (cks machine_update_help_text));
+  line "pm.help_service_start_len" (string_of_int (String.length service_start_help_text));
+  line "pm.help_service_start_cksum" (string_of_int (cks service_start_help_text));
+  line "pm.help_service_restart_len" (string_of_int (String.length service_restart_help_text));
+  line "pm.help_service_restart_cksum" (string_of_int (cks service_restart_help_text));
+  line "pm.help_service_status_len" (string_of_int (String.length service_status_help_text));
+  line "pm.help_service_status_cksum" (string_of_int (cks service_status_help_text));
+  line "pm.help_service_stop_len" (string_of_int (String.length service_stop_help_text));
+  line "pm.help_service_stop_cksum" (string_of_int (cks service_stop_help_text));
+  line "pm.svc_simple_help" (service_simple_classify [ "--help" ] false "p" [ "x" ]);
+  line "pm.svc_simple_pos" (service_simple_classify [] true "" [ "x" ]);
+  line "pm.svc_simple_ok" (service_simple_classify [] true "" []);
+  line "pm.svc_result_ok" (service_result true "http://127.0.0.1:4096");
+  line "pm.svc_result_err" (service_result false "not running");
+  line "pm.svc_frames_get" (service_error_tag "get");
+  line "pm.svc_frames_set" (service_error_tag "set");
+  line "pm.svc_frames_unset" (service_error_tag "bogus");
+  line "pm.svc_get_none" (service_get_classify [] true "" []);
+  line "pm.svc_get_key" (service_get_classify [] true "" [ "port" ]);
+  line "pm.svc_get_env" (service_get_classify [] true "" [ "env"; "FOO" ]);
+  line "pm.svc_get_extra" (service_get_classify [] true "" [ "a"; "b"; "c" ]);
+  line "pm.svc_set_missing_key" (service_set_classify [] true "" []);
+  line "pm.svc_set_missing_value" (service_set_classify [] true "" [ "port" ]);
+  line "pm.svc_set_ok" (service_set_classify [] true "" [ "port"; "4096" ]);
+  line "pm.svc_set_nested" (service_set_classify [] true "" [ "env"; "FOO"; "bar" ]);
+  line "pm.svc_set_extra" (service_set_classify [] true "" [ "a"; "b"; "c"; "d" ]);
+  line "pm.svc_unset_missing" (service_unset_classify [] true "" []);
+  line "pm.svc_unset_ok" (service_unset_classify [] true "" [ "disabled" ]);
+  line "pm.mcp_list_remote" (mcp_list_classify [] true "" [] 1 "");
+  line "pm.mcp_list_local" (mcp_list_classify [] true "" [] 0 "");
+  line "pm.mcp_list_bare" (mcp_list_classify [] true "" [] 2 "bad url");
+  line "pm.mcp_list_pos_first" (mcp_list_classify [] true "" [ "x" ] 2 "bad");
+  line "pm.mcp_status_failed" (mcp_status_name "failed" false);
+  line "pm.mcp_status_bare_failed" (mcp_status_name "failed" true);
+  line "pm.mcp_status_auth" (mcp_status_name "needs_auth" false);
+  line "pm.mcp_status_other" (mcp_status_name "starting" false);
+  line "pm.mcp_remote_invalid" (mcp_remote_outcome 0 "");
+  line "pm.mcp_remote_err" (mcp_remote_outcome 2 "down");
+  line "pm.mcp_kv" (mcp_split_kv "A=b=c");
+  line "pm.mcp_kv_none" (mcp_split_kv "ABC");
+  line "pm.mcp_kv_empty_key" (mcp_split_kv "=v");
+  line "pm.mcp_collect_absent" (mcp_collect []);
+  line "pm.mcp_collect_mixed" (mcp_collect [ "A=1"; "bad"; "B=2" ]);
+  line "pm.mcp_collect_all_bad" (mcp_collect [ "bad" ]);
+  line "pm.mcp_add_missing" (mcp_add_classify [] true "" []);
+  line "pm.mcp_add_local" (mcp_add_classify [] true "" [ "srv"; "npx"; "-y"; "pkg" ]);
+  line "pm.mcp_add_site_url" (mcp_add_error_site "Invalid URL: nope");
+  line "pm.mcp_add_site_both" (mcp_add_error_site "Provide either --url <url> or a command after --, not both");
+  line "pm.mcp_add_site_env" (mcp_add_error_site "--env is only valid for local MCP servers");
+  line "pm.mcp_add_site_other" (mcp_add_error_site "whatever");
+  line "pm.mcp_auth_pipe" (mcp_auth_classify [] true "" [] false);
+  line "pm.mcp_auth_pick" (mcp_auth_classify [] true "" [] true);
+  line "pm.mcp_auth_name" (mcp_auth_classify [] true "" [ "srv" ] false);
+  line "pm.mcp_logout_missing" (mcp_logout_classify [] true "" []);
+  line "pm.mcp_logout_ok" (mcp_logout_classify [] true "" [ "srv" ]);
+  line "pm.mcp_logout_sync_err" (mcp_logout_outcome true "done" false "disk");
+  line "pm.mcp_logout_fail_sync_err" (mcp_logout_outcome false "nope" false "disk");
+  line "pm.plugin_list_remote" (plugin_list_classify [] true "" [] true 1 "");
+  line "pm.plugin_list_local" (plugin_list_classify [] true "" [] false 0 "");
+  line "pm.plugin_list_bare" (plugin_list_classify [] true "" [] false 2 "bad");
+  line "pm.plugin_add_missing" (plugin_package_classify [] true "" [] 0);
+  line "pm.plugin_add_invalid" (plugin_package_classify [] true "" [ "??" ] 1);
+  line "pm.plugin_add_ok" (plugin_package_classify [] true "" [ "pkg@1" ] 0);
+  line "pm.plugin_remove_extra" (plugin_package_classify [] true "" [ "a"; "b" ] 0);
+  line "pm.plugin_check_none" (plugin_target_classify [] true "" []);
+  line "pm.plugin_update_target" (plugin_target_classify [] true "" [ "pkg" ]);
+  line "pm.debug_paths_all" (debug_paths_classify [] true "" []);
+  line "pm.debug_paths_name" (debug_paths_classify [] true "" [ "db" ]);
+  line "pm.debug_paths_bad" (debug_paths_classify [] true "" [ "bogus" ]);
+  line "pm.debug_paths_bad_extra" (debug_paths_classify [] true "" [ "bogus"; "x" ]);
+  line "pm.debug_paths_extra" (debug_paths_classify [] true "" [ "db"; "x" ]);
+  line "pm.debug_agents_pos" (debug_simple_classify [] true "" [ "x" ]);
+  line "pm.debug_config_ok" (debug_simple_classify [ "-v" ] true "" []);
+  line "pm.heap_url_slash" (heap_dump_url "http://h:1/" "" false);
+  line "pm.heap_url_dir" (heap_dump_url "http://h:1" "%2Ftmp" true);
+  line "pm.heap_none" (debug_heap_classify [] true "" [] false 0 "" "" false);
+  line "pm.heap_404" (debug_heap_classify [] true "" [] true 404 "" "nf" false);
+  line "pm.heap_ok" (debug_heap_classify [] true "" [] true 200 "/tmp/h.heapsnapshot" "" false);
+  line "pm.heap_ignored" (debug_heap_classify [] true "" [] true 200 "/tmp/h" "" true);
+  line "pm.heap_no_path" (debug_heap_classify [] true "" [] true 200 "" "raw" false);
+  line "pm.heap_500" (debug_heap_classify [] true "" [] true 500 "" "boom" false);
+  line "pm.machine_parse_server_bad" (machine_parse_classify [] true "" true false "ht tp" false "" true "name" 1 []);
+  line "pm.machine_parse_url_empty" (machine_parse_classify [] true "" false true "" true "" true "name" 1 []);
+  line "pm.machine_parse_url_bad" (machine_parse_classify [] true "" false true "" true "ftp://x" false "name" 1 []);
+  line "pm.machine_parse_required" (machine_parse_classify [] true "" false true "" false "" true "name" 1 []);
+  line "pm.machine_parse_max" (machine_parse_classify [] true "" false true "" false "" true "" 0 [ "x" ]);
+  line "pm.machine_parse_ok" (machine_parse_classify [] true "" true true "example.com" false "" true "name" 1 [ "box" ]);
+  line "pm.machine_client_standalone" (machine_client_classify true false true false false "x");
+  line "pm.machine_client_disabled" (machine_client_classify false false true false false "x");
+  line "pm.machine_client_forbidden" (machine_client_classify false false false false false "x");
+  line "pm.machine_client_server_bypasses" (machine_client_classify false true true false true "");
+  line "pm.machine_client_resolve_err" (machine_client_classify false false false true false "refused");
+  line "pm.machine_update_standalone_first" (machine_update_classify true true true);
+  line "pm.machine_update_both" (machine_update_classify false true true);
+  line "pm.machine_update_neither" (machine_update_classify false false false);
+  line "pm.machine_update_all" (machine_update_classify false false true);
+  line "pm.machine_remove_ok" (esc ("Removed machine box.\n"));;
+(* credential payload mirror: lib/credential.ml store/value
+   semantics over flat rows; field kind 0 string 1 number
+   2 bool 3 object 4 other, first occurrence wins. *)
+  let cr_method_name = function
+  | 0 -> "key" | 1 -> "oauth" | 2 -> "external" | _ -> "unknown" in
+
+  let cr_expiring kind expires now_ms margin_ms =
+  kind = 1 && expires <> 0 && expires <= now_ms + margin_ms in
+
+  let cr_row_before ids actives seqs x y =
+  if actives.(x) <> actives.(y) then actives.(x) < actives.(y)
+  else if seqs.(x) <> seqs.(y) then seqs.(x) < seqs.(y)
+  else String.compare ids.(x) ids.(y) < 0 in
+
+  let cr_sorted_idx ids actives seqs =
+  let idx = List.init (Array.length ids) (fun i -> i) in
+  List.sort
+    (fun x y ->
+      if cr_row_before ids actives seqs x y then -1
+      else if cr_row_before ids actives seqs y x then 1
+      else 0)
+    idx in
+
+  let cr_join_ids ids idx integrations only filter =
+  idx
+  |> List.filter (fun r -> (not filter) || integrations.(r) = only)
+  |> List.map (fun r -> ids.(r))
+  |> String.concat "," in
+
+  let cr_all_ids ids integrations actives seqs =
+  cr_join_ids ids (cr_sorted_idx ids actives seqs) integrations "" false in
+
+  let cr_list_ids ids integrations actives seqs integration =
+  cr_join_ids ids (cr_sorted_idx ids actives seqs) integrations
+    integration true in
+
+  let cr_active_id ids integrations actives seqs integration =
+  let best = ref (-1) in
+  Array.iteri
+    (fun i _ ->
+      if integrations.(i) = integration then
+        if !best < 0 then best := i
+        else
+          let b = !best in
+          let better =
+            actives.(i) > actives.(b)
+            || (actives.(i) = actives.(b)
+                && (seqs.(i) > seqs.(b)
+                    || (seqs.(i) = seqs.(b)
+                        && String.compare ids.(i) ids.(b) > 0)))
+          in
+          if better then best := i)
+    ids;
+  if !best < 0 then "" else ids.(!best) in
+
+  let cr_unique_label integrations labels integration base =
+  let taken label =
+    let found = ref false in
+    Array.iteri
+      (fun i _ ->
+        if integrations.(i) = integration && labels.(i) = label
+        then found := true)
+      labels;
+    !found
+  in
+  if not (taken base) then base
+  else
+    let rec next n =
+      let cand = Printf.sprintf "%s %d" base n in
+      if taken cand then next (n + 1) else cand
+    in
+    next 2 in
+
+  let cr_create_decide id exists has_current activate_kind has_label label =
+  if exists then "error:credential already exists: " ^ id
+  else
+    let activate =
+      if activate_kind = 2 then not has_current else true
+    in
+    let use_label = if has_label then label else "default" in
+    let act = if activate then "1" else "0" in
+    "create:active=" ^ act ^ ":label=" ^ use_label
+    ^ ":publish=" ^ act in
+
+  let cr_activate_decide found current_id id =
+  if not found then "missing"
+  else if current_id = id then "ok:noop"
+  else "ok:switch:publish=" ^ id in
+
+  let cr_remove_decide ids integrations actives seqs id =
+  let at = ref (-1) in
+  Array.iteri (fun i _ -> if ids.(i) = id then at := i) ids;
+  if !at < 0 then "missing"
+  else
+    let integration = integrations.(!at) in
+    let current =
+      cr_active_id ids integrations actives seqs integration
+    in
+    if current <> id then "ok:was_active=0:publish=-"
+    else
+      let best = ref (-1) in
+      Array.iteri
+        (fun j _ ->
+          if j <> !at && integrations.(j) = integration then
+            if !best < 0 then best := j
+            else
+              let b = !best in
+              let better =
+                seqs.(j) > seqs.(b)
+                || (seqs.(j) = seqs.(b)
+                    && String.compare ids.(j) ids.(b) > 0)
+              in
+              if better then best := j)
+        ids;
+      if !best < 0 then "ok:was_active=1:publish=-"
+      else "ok:was_active=1:publish=" ^ ids.(!best) in
+
+  let cr_reversed_first ids integrations idx integration =
+  match
+    List.find_opt (fun r -> integrations.(r) = integration)
+      (List.rev idx)
+  with
+  | Some r -> ids.(r)
+  | None -> "" in
+
+  let cr_connection_id ids integrations actives seqs integration shared
+    identity_named =
+  if identity_named then ""
+  else
+    let idx = cr_sorted_idx ids actives seqs in
+    match
+      List.find_map
+        (fun g ->
+          match cr_reversed_first ids integrations idx g with
+          | "" -> None
+          | pick -> Some pick)
+        shared
+    with
+    | Some pick -> pick
+    | None -> cr_reversed_first ids integrations idx integration in
+
+  let cr_value_shape kind has_metadata =
+  let base =
+    match kind with
+    | 0 -> "type,key"
+    | 1 -> "type,methodID,refresh,access,expires"
+    | 2 -> "type,methodID"
+    | _ -> ""
+  in
+  if base = "" then "unknown"
+  else if has_metadata then base ^ ",metadata"
+  else base in
+
+  let cr_field_at names name =
+  let rec go i =
+    if i >= Array.length names then -1
+    else if names.(i) = name then i
+    else go (i + 1)
+  in
+  go 0 in
+
+  let cr_required_string names kinds name =
+  let at = cr_field_at names name in
+  if at < 0 then "missing " ^ name
+  else if kinds.(at) <> 0 then name ^ " must be a string"
+  else "" in
+
+  let cr_field_value names values name =
+  let at = cr_field_at names name in
+  if at < 0 then "" else values.(at) in
+
+  let cr_int_text_ok text =
+  let n = String.length text in
+  let i = ref (if n > 0 && text.[0] = '-' then 1 else 0) in
+  let digits = ref 0 in
+  let ok = ref true in
+  while !ok && !i < n do
+    let c = text.[!i] in
+    if c >= '0' && c <= '9' then (
+      incr digits;
+      incr i)
+    else if c = '.' && !digits > 0 then (
+      incr i;
+      let frac = ref 0 in
+      while !i < n && text.[!i] = '0' do
+        incr frac;
+        incr i
+      done;
+      if !frac = 0 || !i <> n then ok := false;
+      i := n)
+    else ok := false
+  done;
+  !ok && !digits > 0 in
+
+  let cr_int_text_neg text =
+  String.length text > 0 && text.[0] = '-'
+  && String.exists (fun c -> c >= '1' && c <= '9') text in
+
+  let cr_merge_names meta conf =
+  (List.filter (fun m -> not (List.mem m conf)) meta @ conf)
+  |> String.concat "," in
+
+  let cr_value_decode names kinds values meta conf public =
+  let err = cr_required_string names kinds "type" in
+  if err <> "" then "error:" ^ err
+  else
+    let meta_at = cr_field_at names "metadata" in
+    if meta_at >= 0 && kinds.(meta_at) <> 3 then
+      "error:metadata must be an object"
+    else
+      let type_name = cr_field_value names values "type" in
+      let has_meta = if meta_at >= 0 then "1" else "0" in
+      match type_name with
+      | "key" ->
+          let e2 = cr_required_string names kinds "key" in
+          if e2 <> "" then "error:" ^ e2
+          else if not public then
+            let conf_at = cr_field_at names "configuration" in
+            if conf_at >= 0 && kinds.(conf_at) <> 3 then
+              "error:configuration must be an object"
+            else if conf_at >= 0 then
+              "ok:key:metadata="
+              ^ cr_merge_names (if meta_at >= 0 then meta else []) conf
+            else if meta_at >= 0 then
+              "ok:key:metadata=" ^ cr_merge_names meta meta
+            else "ok:key:metadata=-"
+          else if meta_at >= 0 then
+            "ok:key:metadata=" ^ cr_merge_names meta meta
+          else "ok:key:metadata=-"
+      | "oauth" ->
+          let e3 = cr_required_string names kinds "methodID" in
+          let e4 = cr_required_string names kinds "refresh" in
+          let e5 = cr_required_string names kinds "access" in
+          if e3 <> "" then "error:" ^ e3
+          else if e4 <> "" then "error:" ^ e4
+          else if e5 <> "" then "error:" ^ e5
+          else
+            let exp_at = cr_field_at names "expires" in
+            if exp_at < 0 then "error:missing expires"
+            else if kinds.(exp_at) <> 1
+                    || not (cr_int_text_ok values.(exp_at))
+                    || cr_int_text_neg values.(exp_at)
+            then "error:expires must be a non-negative integer"
+            else "ok:oauth:metadata=" ^ has_meta
+      | "external" ->
+          let e6 = cr_required_string names kinds "methodID" in
+          if e6 <> "" then "error:" ^ e6
+          else "ok:external:metadata=" ^ has_meta
+      | other -> "error:unknown credential type: " ^ other in
+
+  let cr_entry_decode names kinds =
+  let e1 = cr_required_string names kinds "id" in
+  let e2 = cr_required_string names kinds "integrationID" in
+  let e3 = cr_required_string names kinds "label" in
+  if e1 <> "" then "error:" ^ e1
+  else if e2 <> "" then "error:" ^ e2
+  else if e3 <> "" then "error:" ^ e3
+  else
+    let act_at = cr_field_at names "active" in
+    if act_at < 0 then "error:missing active"
+    else if kinds.(act_at) <> 2 then
+      "error:active must be a boolean"
+    else
+      let val_at = cr_field_at names "value" in
+      if val_at < 0 then "error:missing value"
+      else if kinds.(val_at) <> 3 then
+        "error:credential value must be an object"
+      else "ok" in
+
+  let cr_ids = [| "cred_b"; "cred_a"; "cred_c"; "cred_d" |] in
+  let cr_ints = [| "openai"; "openai"; "anthropic"; "openai" |] in
+  let cr_labels = [| "work"; "default"; "default"; "work 2" |] in
+  let cr_actives = [| 0; 1; 1; 0 |] in
+  let cr_seqs = [| 2; 1; 0; 3 |] in
+  let cr_none_s = [||] in
+  let cr_none_i = [||] in
+  let cr_meta = [ "region"; "tier" ] in
+  let cr_conf = [ "tier"; "org" ] in
+
+  line "cr.method_key" (cr_method_name 0);
+  line "cr.method_oauth" (cr_method_name 1);
+  line "cr.method_external" (cr_method_name 2);
+  line "cr.method_unknown" (cr_method_name 9);
+  b "cr.exp_key" (cr_expiring 0 1 999999 0);
+  b "cr.exp_zero" (cr_expiring 1 0 999999 0);
+  b "cr.exp_edge" (cr_expiring 1 1000 700 300);
+  b "cr.exp_after" (cr_expiring 1 1001 700 300);
+  b "cr.exp_default" (cr_expiring 1 400000 100000 300000);
+  line "cr.create_id" ("cred_" ^ "x1");
+  line "cr.all" (cr_all_ids cr_ids cr_ints cr_actives cr_seqs);
+  line "cr.all_empty" (cr_all_ids cr_none_s cr_none_s cr_none_i cr_none_i);
+  line "cr.list_openai" (cr_list_ids cr_ids cr_ints cr_actives cr_seqs "openai");
+  line "cr.list_missing" (cr_list_ids cr_ids cr_ints cr_actives cr_seqs "nope");
+  line "cr.active_openai" (cr_active_id cr_ids cr_ints cr_actives cr_seqs "openai");
+  line "cr.active_anthropic" (cr_active_id cr_ids cr_ints cr_actives cr_seqs "anthropic");
+  line "cr.active_missing" (cr_active_id cr_ids cr_ints cr_actives cr_seqs "nope");
+  line "cr.label_fresh" (cr_unique_label cr_ints cr_labels "openai" "fresh");
+  line "cr.label_work" (cr_unique_label cr_ints cr_labels "openai" "work");
+  line "cr.label_default_other" (cr_unique_label cr_ints cr_labels "anthropic" "default");
+  line "cr.create_exists" (cr_create_decide "cred_a" true true 0 false "");
+  line "cr.create_default" (cr_create_decide "cred_x" false false 0 false "");
+  line "cr.create_noactivate_current" (cr_create_decide "cred_x" false true 2 true "alt");
+  line "cr.create_noactivate_first" (cr_create_decide "cred_x" false false 2 false "");
+  line "cr.create_activate_true" (cr_create_decide "cred_x" false true 1 true "alt");
+  line "cr.activate_missing" (cr_activate_decide false "" "cred_x");
+  line "cr.activate_noop" (cr_activate_decide true "cred_a" "cred_a");
+  line "cr.activate_switch" (cr_activate_decide true "cred_a" "cred_b");
+  line "cr.activate_none_current" (cr_activate_decide true "" "cred_b");
+  line "cr.remove_active" (cr_remove_decide cr_ids cr_ints cr_actives cr_seqs "cred_a");
+  line "cr.remove_inactive" (cr_remove_decide cr_ids cr_ints cr_actives cr_seqs "cred_b");
+  line "cr.remove_last" (cr_remove_decide cr_ids cr_ints cr_actives cr_seqs "cred_c");
+  line "cr.remove_missing" (cr_remove_decide cr_ids cr_ints cr_actives cr_seqs "cred_x");
+  line "cr.conn_shared" (cr_connection_id cr_ids cr_ints cr_actives cr_seqs "openai" [ "anthropic" ] false);
+  line "cr.conn_shared_missing" (cr_connection_id cr_ids cr_ints cr_actives cr_seqs "anthropic" [ "missing"; "openai" ] false);
+  line "cr.conn_own" (cr_connection_id cr_ids cr_ints cr_actives cr_seqs "openai" [] false);
+  line "cr.conn_identity" (cr_connection_id cr_ids cr_ints cr_actives cr_seqs "openai" [ "anthropic" ] true);
+  line "cr.conn_none" (cr_connection_id cr_ids cr_ints cr_actives cr_seqs "nope" [] false);
+  line "cr.shape_key" (cr_value_shape 0 false);
+  line "cr.shape_key_meta" (cr_value_shape 0 true);
+  line "cr.shape_oauth" (cr_value_shape 1 true);
+  line "cr.shape_external" (cr_value_shape 2 false);
+  line "cr.shape_unknown" (cr_value_shape 9 true);
+  line "cr.shape_entry" ("id,integrationID,label,active,value");
+  line "cr.info" ("cred_a:openai:default:oauth");
+  line "cr.decode_f_key" (cr_value_decode [| "type"; "key" |] [| 0; 0 |] [| "key"; "sk" |] cr_meta cr_conf false);
+  line "cr.decode_f_key_meta" (cr_value_decode [| "type"; "key"; "metadata" |] [| 0; 0; 3 |] [| "key"; "sk"; "" |] cr_meta cr_conf false);
+  line "cr.decode_f_key_conf" (cr_value_decode [| "type"; "key"; "metadata"; "configuration" |] [| 0; 0; 3; 3 |] [| "key"; "sk"; ""; "" |] cr_meta cr_conf false);
+  line "cr.decode_f_key_conf_only" (cr_value_decode [| "type"; "key"; "configuration" |] [| 0; 0; 3 |] [| "key"; "sk"; "" |] cr_meta cr_conf false);
+  line "cr.decode_f_key_conf_bad" (cr_value_decode [| "type"; "key"; "configuration" |] [| 0; 0; 0 |] [| "key"; "sk"; "x" |] cr_meta cr_conf false);
+  line "cr.decode_f_key_conf_public" (cr_value_decode [| "type"; "key"; "configuration" |] [| 0; 0; 0 |] [| "key"; "sk"; "x" |] cr_meta cr_conf true);
+  line "cr.decode_f_key_missing" (cr_value_decode [| "type" |] [| 0 |] [| "key" |] cr_meta cr_conf false);
+  line "cr.decode_f_key_wrong" (cr_value_decode [| "type"; "key" |] [| 0; 1 |] [| "key"; "3" |] cr_meta cr_conf false);
+  line "cr.decode_f_meta_bad" (cr_value_decode [| "type"; "key"; "metadata" |] [| 0; 0; 0 |] [| "key"; "sk"; "x" |] cr_meta cr_conf false);
+  line "cr.decode_f_type_missing" (cr_value_decode [| "key" |] [| 0 |] [| "sk" |] cr_meta cr_conf false);
+  line "cr.decode_f_type_wrong" (cr_value_decode [| "type" |] [| 1 |] [| "3" |] cr_meta cr_conf false);
+  line "cr.decode_f_type_unknown" (cr_value_decode [| "type" |] [| 0 |] [| "weird" |] cr_meta cr_conf false);
+  line "cr.decode_f_oauth" (cr_value_decode [| "type"; "methodID"; "refresh"; "access"; "expires" |] [| 0; 0; 0; 0; 1 |] [| "oauth"; "m"; "r"; "a"; "123" |] cr_meta cr_conf false);
+  line "cr.decode_f_oauth_meta" (cr_value_decode [| "type"; "methodID"; "refresh"; "access"; "expires"; "metadata" |] [| 0; 0; 0; 0; 1; 3 |] [| "oauth"; "m"; "r"; "a"; "123.0"; "" |] cr_meta cr_conf false);
+  line "cr.decode_f_oauth_no_method" (cr_value_decode [| "type" |] [| 0 |] [| "oauth" |] cr_meta cr_conf false);
+  line "cr.decode_f_oauth_no_refresh" (cr_value_decode [| "type"; "methodID" |] [| 0; 0 |] [| "oauth"; "m" |] cr_meta cr_conf false);
+  line "cr.decode_f_oauth_no_access" (cr_value_decode [| "type"; "methodID"; "refresh" |] [| 0; 0; 0 |] [| "oauth"; "m"; "r" |] cr_meta cr_conf false);
+  line "cr.decode_f_oauth_no_expires" (cr_value_decode [| "type"; "methodID"; "refresh"; "access" |] [| 0; 0; 0; 0 |] [| "oauth"; "m"; "r"; "a" |] cr_meta cr_conf false);
+  line "cr.decode_f_oauth_exp_neg" (cr_value_decode [| "type"; "methodID"; "refresh"; "access"; "expires" |] [| 0; 0; 0; 0; 1 |] [| "oauth"; "m"; "r"; "a"; "-1" |] cr_meta cr_conf false);
+  line "cr.decode_f_oauth_exp_frac" (cr_value_decode [| "type"; "methodID"; "refresh"; "access"; "expires" |] [| 0; 0; 0; 0; 1 |] [| "oauth"; "m"; "r"; "a"; "1.5" |] cr_meta cr_conf false);
+  line "cr.decode_f_oauth_exp_string" (cr_value_decode [| "type"; "methodID"; "refresh"; "access"; "expires" |] [| 0; 0; 0; 0; 0 |] [| "oauth"; "m"; "r"; "a"; "123" |] cr_meta cr_conf false);
+  line "cr.decode_f_external" (cr_value_decode [| "type"; "methodID" |] [| 0; 0 |] [| "external"; "m" |] cr_meta cr_conf false);
+  line "cr.decode_f_external_missing" (cr_value_decode [| "type" |] [| 0 |] [| "external" |] cr_meta cr_conf false);
+  line "cr.decode_f_dup_type" (cr_value_decode [| "type"; "type"; "key" |] [| 0; 0; 0 |] [| "key"; "oauth"; "sk" |] cr_meta cr_conf false);
+  line "cr.entry_e_ok" (cr_entry_decode [| "id"; "integrationID"; "label"; "active"; "value" |] [| 0; 0; 0; 2; 3 |]);
+  line "cr.entry_e_no_id" (cr_entry_decode [| "integrationID" |] [| 0 |]);
+  line "cr.entry_e_no_integration" (cr_entry_decode [| "id" |] [| 0 |]);
+  line "cr.entry_e_no_label" (cr_entry_decode [| "id"; "integrationID" |] [| 0; 0 |]);
+  line "cr.entry_e_no_active" (cr_entry_decode [| "id"; "integrationID"; "label" |] [| 0; 0; 0 |]);
+  line "cr.entry_e_active_wrong" (cr_entry_decode [| "id"; "integrationID"; "label"; "active" |] [| 0; 0; 0; 0 |]);
+  line "cr.entry_e_no_value" (cr_entry_decode [| "id"; "integrationID"; "label"; "active" |] [| 0; 0; 0; 2 |]);
+  line "cr.entry_e_value_wrong" (cr_entry_decode [| "id"; "integrationID"; "label"; "active"; "value" |] [| 0; 0; 0; 2; 0 |]);;
+(* HTTP payload mirror: lib/ai_request_transport.ml +
+   deterministic lib/ai_http_runtime.ml + Ai_core
+   endpoint_render, flat rows, picosecond durations. *)
+  let ht_join_kv pairs =
+  pairs |> List.map (fun (k, v) -> k ^ "=" ^ v)
+  |> String.concat ";" in
+
+  let ht_merge_headers base overlay =
+  let lower = String.lowercase_ascii in
+  let kept =
+    List.filter
+      (fun (key, _) ->
+        not (List.exists (fun (k, _) -> lower k = lower key) overlay))
+      base
+  in
+  ht_join_kv (kept @ overlay) in
+
+  let ht_header headers name =
+  let lower = String.lowercase_ascii in
+  match
+    List.find_map
+      (fun (key, value) ->
+        if lower key = lower name then Some value else None)
+      headers
+  with
+  | Some value -> "some:" ^ value
+  | None -> "none" in
+
+  let ht_merge_query base overlay =
+  ht_join_kv
+    (List.filter (fun (key, _) -> not (List.mem_assoc key overlay)) base
+     @ overlay) in
+
+  let ht_pick_str has_new new_v has_old old_v =
+  if has_new then "some:" ^ new_v
+  else if has_old then "some:" ^ old_v
+  else "none" in
+
+  let ht_pick_i64 has_new new_v has_old old_v =
+  if has_new then "some:" ^ string_of_int new_v
+  else if has_old then "some:" ^ string_of_int old_v
+  else "none" in
+
+  let ht_embedding_chunks has_cap cap count =
+  if (not has_cap) || cap <= 0 then string_of_int count
+  else if count = 0 then "0"
+  else
+    let rec go left acc =
+      if left <= 0 then List.rev acc
+      else go (left - min cap left) (min cap left :: acc)
+    in
+    go count [] |> List.map string_of_int |> String.concat "," in
+
+  let ht_trim_base value =
+  let len = ref (String.length value) in
+  while !len > 0 && value.[!len - 1] = '/' do
+    decr len
+  done;
+  String.sub value 0 !len in
+
+  let ht_encode_uri value =
+  let buf = Buffer.create (String.length value) in
+  String.iter
+    (fun c ->
+      if
+        (c >= 'A' && c <= 'Z')
+        || (c >= 'a' && c <= 'z')
+        || (c >= '0' && c <= '9')
+        || String.contains "-_.!~*'()" c
+      then Buffer.add_char buf c
+      else Buffer.add_string buf (Printf.sprintf "%%%02X" (Char.code c)))
+    value;
+  Buffer.contents buf in
+
+  let ht_valid_url value =
+  match String.index_opt value ':' with
+  | Some colon when colon > 0 ->
+      let scheme = String.sub value 0 colon in
+      let rest =
+        String.sub value (colon + 1) (String.length value - colon - 1)
+      in
+      String.for_all
+        (fun c ->
+          (c >= 'a' && c <= 'z')
+          || (c >= 'A' && c <= 'Z')
+          || (c >= '0' && c <= '9')
+          || String.contains "+-." c)
+        scheme
+      && String.length rest > 2
+      && String.sub rest 0 2 = "//"
+      && (let host = String.sub rest 2 (String.length rest - 2) in
+          host <> "" && host.[0] <> '/' && not (String.contains host ' '))
+  | _ -> false in
+
+  let ht_apply_query url query =
+  if query = [] then url
+  else
+    let base, existing =
+      match String.index_opt url '?' with
+      | Some i ->
+          ( String.sub url 0 i,
+            String.sub url (i + 1) (String.length url - i - 1)
+            |> String.split_on_char '&'
+            |> List.filter (fun part -> part <> "")
+            |> List.map (fun part ->
+                   match String.index_opt part '=' with
+                   | Some eq ->
+                       ( String.sub part 0 eq,
+                         String.sub part (eq + 1)
+                           (String.length part - eq - 1) )
+                   | None -> (part, "")) )
+      | None -> (url, [])
+    in
+    let params = ref existing in
+    List.iter
+      (fun (key, values) ->
+        let encoded_key = ht_encode_uri key in
+        let first_index =
+          let rec find i = function
+            | [] -> None
+            | (k, _) :: _ when k = encoded_key -> Some i
+            | _ :: rest -> find (i + 1) rest
+          in
+          find 0 !params
+        in
+        let kept =
+          List.filter (fun (k, _) -> k <> encoded_key) !params
+        in
+        let additions =
+          List.map
+            (fun value -> (encoded_key, ht_encode_uri value))
+            values
+        in
+        params :=
+          match first_index with
+          | None -> kept @ additions
+          | Some index ->
+              let rec insert i = function
+                | [] -> additions
+                | items when i = index -> additions @ items
+                | item :: rest -> item :: insert (i + 1) rest
+              in
+              insert 0 kept)
+      query;
+    base ^ "?"
+    ^ String.concat "&" (List.map (fun (k, v) -> k ^ "=" ^ v) !params) in
+
+  let ht_endpoint_render has_base base_url path query =
+  let url = ht_trim_base (if has_base then base_url else "") ^ path in
+  if ht_valid_url url then "ok:" ^ ht_apply_query url query
+  else "error:InvalidRequest: Invalid request URL: " ^ url in
+
+  let ht_resolve_api has_base base_url path api_query call_query
+    api_headers call_headers =
+  let merge_q base overlay =
+    List.filter (fun (key, _) -> not (List.mem_assoc key overlay)) base
+    @ overlay
+  in
+  ht_endpoint_render has_base base_url path
+    (merge_q api_query call_query)
+  ^ "|" ^ ht_merge_headers api_headers call_headers in
+
+  let ht_unit_ps = function
+  | "week" | "weeks" | "w" -> Some 604800000000000000L
+  | "day" | "days" | "d" -> Some 86400000000000000L
+  | "hour" | "hours" | "hr" | "hrs" | "h" -> Some 3600000000000000L
+  | "minute" | "minutes" | "min" | "mins" | "m" ->
+      Some 60000000000000L
+  | "second" | "seconds" | "sec" | "secs" | "s" ->
+      Some 1000000000000L
+  | "millisecond" | "milliseconds" | "millis" | "milli" | "ms" ->
+      Some 1000000000L
+  | "microsecond" | "microseconds" | "micros" | "micro" | "us"
+  | "\194\181s" -> Some 1000000L
+  | "nanosecond" | "nanoseconds" | "nanos" | "nano" | "ns" ->
+      Some 1000L
+  | _ -> None in
+
+  let ht_field_ps = function
+  | "weeks" -> Some 604800000000000000L
+  | "days" -> Some 86400000000000000L
+  | "hours" -> Some 3600000000000000L
+  | "minutes" -> Some 60000000000000L
+  | "seconds" -> Some 1000000000000L
+  | "milliseconds" -> Some 1000000000L
+  | "microseconds" -> Some 1000000L
+  | "nanoseconds" -> Some 1000L
+  | _ -> None in
+
+  let ht_amount_ps text start stop factor =
+  let open Int64 in
+  let i = ref start in
+  let neg = ref false in
+  if !i < stop && (text.[!i] = '-' || text.[!i] = '+') then (
+    neg := text.[!i] = '-';
+    incr i);
+  let int_part = ref 0L in
+  let int_digits = ref 0 in
+  while !i < stop && text.[!i] >= '0' && text.[!i] <= '9' do
+    int_part :=
+      add (mul !int_part 10L) (of_int (Char.code text.[!i] - 48));
+    incr int_digits;
+    incr i
+  done;
+  let frac = ref 0L in
+  let frac_digits = ref 0 in
+  if !i < stop && text.[!i] = '.' then (
+    incr i;
+    while !i < stop && text.[!i] >= '0' && text.[!i] <= '9' do
+      if !frac_digits < 15 then (
+        frac := add (mul !frac 10L) (of_int (Char.code text.[!i] - 48));
+        incr frac_digits);
+      incr i
+    done);
+  if !i <> stop || (!int_digits = 0 && !frac_digits = 0) then None
+  else
+    let total = ref (mul !int_part factor) in
+    if !frac > 0L then (
+      let scale = ref 1L in
+      for _ = 1 to !frac_digits do
+        scale := mul !scale 10L
+      done;
+      let whole = div factor !scale in
+      let rem = sub factor (mul whole !scale) in
+      total :=
+        add !total (add (mul !frac whole) (div (mul !frac rem) !scale)));
+    Some (if !neg then Int64.neg !total else !total) in
+
+  let ht_decimal_scaled text scale_digits =
+  let open Int64 in
+  let t = String.trim text in
+  let n = String.length t in
+  if n = 0 then None
+  else
+    let i = ref 0 in
+    let neg = ref false in
+    if t.[0] = '-' || t.[0] = '+' then (
+      neg := t.[0] = '-';
+      i := 1);
+    let digits = Buffer.create n in
+    let int_digits = ref 0 in
+    while !i < n && t.[!i] >= '0' && t.[!i] <= '9' do
+      Buffer.add_char digits t.[!i];
+      incr int_digits;
+      incr i
+    done;
+    let frac_digits = ref 0 in
+    if !i < n && t.[!i] = '.' then (
+      incr i;
+      while !i < n && t.[!i] >= '0' && t.[!i] <= '9' do
+        Buffer.add_char digits t.[!i];
+        incr frac_digits;
+        incr i
+      done);
+    if !int_digits = 0 && !frac_digits = 0 then None
+    else
+      let exp = ref 0 in
+      let exp_ok = ref true in
+      if !i < n && (t.[!i] = 'e' || t.[!i] = 'E') then (
+        incr i;
+        let eneg = ref false in
+        if !i < n && (t.[!i] = '-' || t.[!i] = '+') then (
+          eneg := t.[!i] = '-';
+          incr i);
+        let edigits = ref 0 in
+        while !i < n && t.[!i] >= '0' && t.[!i] <= '9' do
+          exp := (!exp * 10) + Char.code t.[!i] - 48;
+          if !exp > 10000 then exp_ok := false;
+          incr edigits;
+          incr i
+        done;
+        if !edigits = 0 then exp_ok := false;
+        if !eneg then exp := - !exp);
+      if (not !exp_ok) || !i <> n then None
+      else
+        let shift = !exp - !frac_digits + scale_digits in
+        let value = ref 0L in
+        String.iter
+          (fun c ->
+            value := add (mul !value 10L) (of_int (Char.code c - 48)))
+          (Buffer.contents digits);
+        if !value = 0L then Some 0L
+        else (
+          if shift >= 0 then
+            for _ = 1 to shift do
+              value := mul !value 10L
+            done
+          else
+            for _ = 1 to -shift do
+              value := div !value 10L
+            done;
+          Some (if !neg then Int64.neg !value else !value)) in
+
+  let ht_ps_string = function
+  | None -> "none"
+  | Some v -> Int64.to_string v in
+
+  let ht_parse_duration text_in =
+  let text = String.trim text_in in
+  if text = "Infinity" then "inf"
+  else if text = "-Infinity" then "-inf"
+  else if text = "" then "none"
+  else
+    let len = String.length text in
+    let rec skip_spaces i =
+      if i < len && (text.[i] = ' ' || text.[i] = '\t') then
+        skip_spaces (i + 1)
+      else i
+    in
+    let is_digit c = c >= '0' && c <= '9' in
+    let rec term i total terms =
+      let i = skip_spaces i in
+      if i >= len then
+        if terms = 0 then None else Some total
+      else
+        let start = i in
+        let i =
+          if text.[i] = '-' || text.[i] = '+' then i + 1 else i
+        in
+        let rec digits i seen_dot =
+          if i < len && is_digit text.[i] then digits (i + 1) seen_dot
+          else if i < len && text.[i] = '.' && not seen_dot then
+            digits (i + 1) true
+          else i
+        in
+        let i = digits i false in
+        if i = start || (i = start + 1 && not (is_digit text.[start]))
+        then None
+        else
+          let amount_end = i in
+          let i = skip_spaces i in
+          let ustart = i in
+          let rec letters i =
+            if
+              i < len
+              && ((text.[i] >= 'a' && text.[i] <= 'z')
+                 || (text.[i] >= 'A' && text.[i] <= 'Z')
+                 || Char.code text.[i] >= 0x80)
+            then letters (i + 1)
+            else i
+          in
+          let i = letters i in
+          if i = ustart then None
+          else
+            let unit =
+              String.lowercase_ascii (String.sub text ustart (i - ustart))
+            in
+            match ht_unit_ps unit with
+            | None -> None
+            | Some factor -> (
+                match ht_amount_ps text start amount_end factor with
+                | None -> None
+                | Some amount ->
+                    term i (Int64.add total amount) (terms + 1))
+    in
+    ht_ps_string (term 0 0L 0) in
+
+  let ht_duration_object fields =
+  if fields = [] then "none"
+  else
+    let rec go total = function
+      | [] -> Some total
+      | (key, kind, text) :: rest -> (
+          match ht_field_ps key with
+          | None -> None
+          | Some factor ->
+              if kind <> 3 then None
+              else
+                let scale = ref 0 in
+                let f = ref factor in
+                while !f > 1L do
+                  f := Int64.div !f 10L;
+                  incr scale
+                done;
+                match ht_decimal_scaled text !scale with
+                | Some v when v >= 0L -> go (Int64.add total v) rest
+                | _ -> None)
+    in
+    ht_ps_string (go 0L fields) in
+
+  let ht_timeout_value kind text text2 fields fallback_ps =
+  match kind with
+  | 0 -> if fallback_ps < 0L then "inf" else Int64.to_string fallback_ps
+  | 1 -> "inf"
+  | 3 -> (
+      match ht_decimal_scaled text 9 with
+      | Some v when v >= 0L -> Int64.to_string v
+      | _ -> "none")
+  | 4 -> (
+      match ht_parse_duration text with
+      | "none" | "-inf" -> "none"
+      | "inf" -> "inf"
+      | ps ->
+          if Int64.of_string ps < 0L then "none" else ps)
+  | 5 -> (
+      match (ht_decimal_scaled text 12, ht_decimal_scaled text2 3) with
+      | Some s, Some n when s >= 0L && n >= 0L ->
+          Int64.to_string (Int64.add s n)
+      | _ -> "none")
+  | 6 -> ht_duration_object fields
+  | _ -> "none" in
+
+  let ht_is_timeout_config keys =
+  List.for_all (fun k -> List.mem k [ "total"; "headers"; "chunk" ]) keys in
+
+  let ht_timeout_config_pick whole_kind whole_text whole_text2 fields
+    index =
+  let keys = List.map (fun (k, _, _, _) -> k) fields in
+  if whole_kind = 6 && ht_is_timeout_config keys then
+    let name =
+      match index with 0 -> "total" | 1 -> "headers" | _ -> "chunk"
+    in
+    match List.find_opt (fun (k, _, _, _) -> k = name) fields with
+    | None -> "none"
+    | Some (_, kind, text, text2) ->
+        Printf.sprintf "%d:%s:%s" kind text text2
+  else if index = 0 then
+    Printf.sprintf "%d:%s:%s" whole_kind whole_text whole_text2
+  else "none" in
+
+  let ht_pick_value pick fields fallback_ps =
+  if pick = "none" then ht_timeout_value 0 "" "" [] fallback_ps
+  else
+    match String.split_on_char ':' pick with
+    | kind :: text :: rest ->
+        ht_timeout_value (int_of_string kind) text
+          (String.concat ":" rest)
+          (List.map (fun (k, kd, t, _) -> (k, kd, t)) fields)
+          fallback_ps
+    | _ -> "none" in
+
+  let ht_parse_timeouts mode whole_kind whole_text whole_text2 fields =
+  if mode = 0 then "inf,300000000000000,900000000000000"
+  else
+    let pick index fallback =
+      ht_pick_value
+        (ht_timeout_config_pick whole_kind whole_text whole_text2 fields
+           index)
+        fields fallback
+    in
+    let total = pick 0 (-1L) in
+    let headers = pick 1 300000000000000L in
+    let chunk = pick 2 900000000000000L in
+    if total = "none" || headers = "none" || chunk = "none" then "none"
+    else
+      let total = if total = "0" then "inf" else total in
+      total ^ "," ^ headers ^ "," ^ chunk in
+
+  let ht_decode_timeout kind text text2 fields fallback_ps json_text =
+  let parsed = ht_timeout_value kind text text2 fields fallback_ps in
+  if parsed <> "none" then "ok:" ^ parsed
+  else
+    let shown =
+      match kind with 0 -> "undefined" | 4 -> text | _ -> json_text
+    in
+    "error:Invalid timeout: " ^ shown in
+
+  let ht_to_timeout_ms ps =
+  if ps < 0L then 9007199254740991L
+  else if ps = 0L then 0L
+  else
+    let ms = Int64.div (Int64.add ps 999999999L) 1000000000L in
+    if ms >= 9007199254740991L then 9007199254740991L else ms in
+
+  let ht_inf = Int64.max_int in
+
+  let ht_headers_limit total_ps headers_ps =
+  let limit = min total_ps headers_ps in
+  let scope = if total_ps < headers_ps then "total" else "headers" in
+  (if limit = ht_inf then "inf" else Int64.to_string limit) ^ "," ^ scope in
+
+  let ht_timeout_reason operation scope timeout_ms url has_http =
+  let message =
+    if operation = "request" then "Timed out waiting for response headers"
+    else "Timed out waiting for response data"
+  in
+  Printf.sprintf "Timeout:%s:%s:%s:%Ld:%s:%d" message operation scope
+    timeout_ms url (if has_http then 1 else 0) in
+
+  let ht_first_timeout total_ps headers_ps chunk_ps headers_after
+    body_stall =
+  let limit = min total_ps headers_ps in
+  let scope = if total_ps < headers_ps then "total" else "headers" in
+  if headers_after > limit then
+    Printf.sprintf "request,%s,%Ld" scope
+      (ht_to_timeout_ms (if limit = ht_inf then -1L else limit))
+  else
+    let chunk_deadline =
+      if chunk_ps = ht_inf then ht_inf
+      else Int64.add headers_after chunk_ps
+    in
+    if body_stall > chunk_ps && chunk_deadline <= total_ps then
+      Printf.sprintf "read,chunk,%Ld" (ht_to_timeout_ms chunk_ps)
+    else if
+      total_ps <> ht_inf
+      && Int64.add headers_after body_stall > total_ps
+    then Printf.sprintf "read,total,%Ld" (ht_to_timeout_ms total_ps)
+    else "none" in
+
+  let ht_no_body_status status = List.mem status [ 101; 204; 205; 304 ] in
+
+  let ht_body_timeouts_apply chunk_ps total_ps status =
+  (not (ht_no_body_status status))
+  && (chunk_ps <> ht_inf || total_ps <> ht_inf) in
+
+  let ht_merge_records pairs =
+  if pairs = [] then "none"
+  else
+    let merged =
+      List.fold_left
+        (fun acc (key, value) -> (key, value) :: List.remove_assoc key acc)
+        [] pairs
+    in
+    ht_join_kv (List.rev merged) in
+
+  let ht_last_defined items =
+  match
+    List.fold_left
+      (fun acc item -> match item with Some _ -> item | None -> acc)
+      None items
+  with
+  | Some value -> "some:" ^ value
+  | None -> "none" in
+
+  let ht_merge_transport_shape headers_def t_total t_headers t_chunk
+    query_def body_def encoding_def tls_def =
+  let timeout =
+    if t_total || t_headers || t_chunk then
+      Some
+        ("timeout("
+        ^ String.concat ","
+            (List.filter_map
+               (fun (name, on) -> if on then Some name else None)
+               [ ("total", t_total); ("headers", t_headers);
+                 ("chunk", t_chunk) ])
+        ^ ")")
+    else None
+  in
+  let fields =
+    List.filter_map
+      (fun entry -> entry)
+      [ (if headers_def then Some "headers" else None);
+        timeout;
+        (if query_def then Some "query" else None);
+        (if body_def then Some "body" else None);
+        (if encoding_def then Some "encoding" else None);
+        (if tls_def then Some "tls" else None) ]
+  in
+  if fields = [] then "none"
+  else "http(" ^ String.concat "," fields ^ ")" in
+
+  let ht_compose_middleware outer inner =
+  match (outer, inner) with
+  | true, true -> "both"
+  | true, false -> "outer"
+  | false, true -> "inner"
+  | false, false -> "none" in
+
+  let ht_effective_middleware client scoped next =
+  let parts =
+    List.filter_map
+      (fun (name, on) -> if on then Some name else None)
+      [ ("client", client); ("scoped", scoped); ("next", next) ]
+  in
+  if parts = [] then "none" else String.concat ">" parts in
+
+  let ht_client_error tag message has_http status has_body body =
+  let use_http = has_http && tag <> "Network" && tag <> "Timeout" in
+  if not use_http then "transport:" ^ message
+  else
+    Printf.sprintf "status:%d:%s" status
+      (if has_body then body else "-") in
+
+  let ht_sse_kept has_events events include_done event data =
+  (not has_events || List.mem event events)
+  && data <> "" && data <> "null" && data <> ": keepalive"
+  && (data <> "[DONE]" || include_done
+     || (has_events && event <> "message")) in
+
+  let ht_lines_kept line = String.trim line <> "" in
+
+  let ht_hk = [ ("Content-Type", "application/json"); ("x-trace", "a") ] in
+  let ht_hk_over = [ ("content-type", "text/plain"); ("X-Extra", "b") ] in
+  let ht_qk = [ ("a", "1"); ("b", "2,3") ] in
+  let ht_qk_over = [ ("b", "9"); ("c", "4") ] in
+  let ht_no_pairs = [] in
+  let ht_events = [ "message"; "ping" ] in
+
+  line "ht.fetch_call" ("call");
+  line "ht.fetch_client" ("client");
+  line "ht.merge_headers" (ht_merge_headers ht_hk ht_hk_over);
+  line "ht.merge_headers_empty" (ht_merge_headers [] ht_hk);
+  line "ht.merge_headers_dup_overlay" (ht_merge_headers ht_hk [ ("x-trace", "b"); ("X-Trace", "c") ]);
+  line "ht.header_ci" (ht_header ht_hk "CONTENT-type");
+  line "ht.header_missing" (ht_header ht_hk "authorization");
+  line "ht.merge_query" (ht_merge_query ht_qk ht_qk_over);
+  line "ht.merge_query_case" (ht_merge_query [ ("A", "1") ] [ ("a", "2") ]);
+  line "ht.pick_str_new" (ht_pick_str true "n" true "o");
+  line "ht.pick_str_old" (ht_pick_str false "" true "o");
+  line "ht.pick_str_none" (ht_pick_str false "" false "");
+  line "ht.pick_i64_new" (ht_pick_i64 true 7 true 3);
+  line "ht.pick_i64_none" (ht_pick_i64 false 0 false 0);
+  line "ht.chunks_none" (ht_embedding_chunks false 0 5);
+  line "ht.chunks_zero_cap" (ht_embedding_chunks true 0 5);
+  line "ht.chunks_neg_cap" (ht_embedding_chunks true (-2) 5);
+  line "ht.chunks_split" (ht_embedding_chunks true 2 5);
+  line "ht.chunks_exact" (ht_embedding_chunks true 3 6);
+  line "ht.chunks_empty" (ht_embedding_chunks true 2 0);
+  line "ht.trim_base" (ht_trim_base "https://api.example.com///");
+  line "ht.trim_base_root" (ht_trim_base "///");
+  line "ht.encode_uri" (ht_encode_uri "a b&c=d/~ok");
+  line "ht.encode_uri_utf8" (ht_encode_uri "\195\169");
+  b "ht.valid_url" (ht_valid_url "https://api.example.com/v1");
+  b "ht.valid_url_relative" (ht_valid_url "/v1/chat");
+  b "ht.valid_url_no_host" (ht_valid_url "https:///v1");
+  b "ht.valid_url_space" (ht_valid_url "https://exa mple.com");
+  b "ht.valid_url_scheme" (ht_valid_url "a+b-c.d://host");
+  line "ht.endpoint_ok" (ht_endpoint_render true "https://api.example.com/" "/v1/chat" [ ("a", [ "1"; "2" ]); ("b", [ "x y" ]) ]);
+  line "ht.endpoint_replace" (ht_endpoint_render true "https://api.example.com" "/v1?x=0&a=old&y=1" [ ("a", [ "1"; "2" ]); ("b", [ "x y" ]) ]);
+  line "ht.endpoint_no_query" (ht_endpoint_render true "https://api.example.com" "/v1?x=0" []);
+  line "ht.endpoint_invalid" (ht_endpoint_render false "" "/v1/chat" []);
+  line "ht.resolve_api" (ht_resolve_api true "https://api.example.com" "/v1" [ ("a", [ "1"; "2" ]); ("b", [ "x y" ]) ] [ ("b", [ "9" ]) ] ht_hk ht_hk_over);
+  line "ht.dur_inf" (ht_parse_duration "Infinity");
+  line "ht.dur_neg_inf" (ht_parse_duration "-Infinity");
+  line "ht.dur_empty" (ht_parse_duration "");
+  line "ht.dur_bare" (ht_parse_duration "30");
+  line "ht.dur_seconds" (ht_parse_duration "30 seconds");
+  line "ht.dur_compound" (ht_parse_duration "1m 30s");
+  line "ht.dur_fraction" (ht_parse_duration "1.5 hours");
+  line "ht.dur_millis" (ht_parse_duration "20 millis");
+  line "ht.dur_negative" (ht_parse_duration "-5 seconds");
+  line "ht.dur_plus" (ht_parse_duration "+2 min");
+  line "ht.dur_dot_lead" (ht_parse_duration ".5 s");
+  line "ht.dur_dot_trail" (ht_parse_duration "5. s");
+  line "ht.dur_dot_only" (ht_parse_duration ". s");
+  line "ht.dur_bad_unit" (ht_parse_duration "3 fortnights");
+  line "ht.dur_case" (ht_parse_duration "2 HOURS");
+  line "ht.dur_micro" (ht_parse_duration "5 us");
+  line "ht.dur_nano" (ht_parse_duration "250 ns");
+  line "ht.dur_week" (ht_parse_duration "1w");
+  line "ht.dur_spaces" (ht_parse_duration "  10   seconds  ");
+  line "ht.dur_trailing_junk" (ht_parse_duration "10 seconds later");
+  line "ht.dur_no_space" (ht_parse_duration "10seconds");
+  line "ht.dur_micro_sign" (ht_parse_duration "5 \194\181s");
+  line "ht.timeout_undefined_inf" (ht_timeout_value 0 "" "" [] (-1L));
+  line "ht.timeout_undefined_fallback" (ht_timeout_value 0 "" "" [] 123000000000L);
+  line "ht.timeout_false" (ht_timeout_value 1 "" "" [] 5L);
+  line "ht.timeout_true" (ht_timeout_value 2 "" "" [] 5L);
+  line "ht.timeout_number" (ht_timeout_value 3 "1500" "" [] 5L);
+  line "ht.timeout_number_frac" (ht_timeout_value 3 "0.5" "" [] 5L);
+  line "ht.timeout_number_neg" (ht_timeout_value 3 "-1" "" [] 5L);
+  line "ht.timeout_number_exp" (ht_timeout_value 3 "1e3" "" [] 5L);
+  line "ht.timeout_string" (ht_timeout_value 4 "2 minutes" "" [] 5L);
+  line "ht.timeout_string_inf" (ht_timeout_value 4 "Infinity" "" [] 5L);
+  line "ht.timeout_string_neg" (ht_timeout_value 4 "-1 s" "" [] 5L);
+  line "ht.timeout_tuple" (ht_timeout_value 5 "2" "500000000" [] 5L);
+  line "ht.timeout_tuple_neg" (ht_timeout_value 5 "-1" "0" [] 5L);
+  line "ht.timeout_object" (ht_timeout_value 6 "" "" [ ("seconds", 3, "30"); ("milliseconds", 3, "250") ] 5L);
+  line "ht.timeout_object_bad" (ht_timeout_value 6 "" "" [ ("fortnights", 3, "1") ] 5L);
+  line "ht.timeout_object_neg" (ht_timeout_value 6 "" "" [ ("seconds", 3, "-1") ] 5L);
+  line "ht.timeout_object_empty" (ht_timeout_value 6 "" "" [] 5L);
+  line "ht.timeout_other" (ht_timeout_value 7 "" "" [] 5L);
+  b "ht.is_config" (ht_is_timeout_config [ "total"; "chunk" ]);
+  b "ht.is_config_empty" (ht_is_timeout_config []);
+  b "ht.is_config_duration" (ht_is_timeout_config [ "seconds" ]);
+  line "ht.config_pick_total" (ht_timeout_config_pick 6 "" "" [ ("total", 3, "5000", ""); ("chunk", 4, "2 seconds", "") ] 0);
+  line "ht.config_pick_headers_missing" (ht_timeout_config_pick 6 "" "" [ ("total", 3, "5000", ""); ("chunk", 4, "2 seconds", "") ] 1);
+  line "ht.config_pick_scalar" (ht_timeout_config_pick 3 "5000" "" [] 0);
+  line "ht.config_pick_scalar_headers" (ht_timeout_config_pick 3 "5000" "" [] 1);
+  line "ht.parse_timeouts_default" (ht_parse_timeouts 0 0 "" "" []);
+  line "ht.parse_timeouts_scalar" (ht_parse_timeouts 1 3 "5000" "" []);
+  line "ht.parse_timeouts_zero_total" (ht_parse_timeouts 1 3 "0" "" []);
+  line "ht.parse_timeouts_false" (ht_parse_timeouts 1 1 "" "" []);
+  line "ht.parse_timeouts_config" (ht_parse_timeouts 1 6 "" "" [ ("total", 3, "5000", ""); ("chunk", 4, "2 seconds", "") ]);
+  line "ht.parse_timeouts_config_all" (ht_parse_timeouts 1 6 "" "" [ ("headers", 1, "", ""); ("total", 0, "", ""); ("chunk", 3, "0", "") ]);
+  line "ht.parse_timeouts_duration_object" (ht_parse_timeouts 1 6 "" "" [ ("seconds", 3, "30", ""); ("milliseconds", 3, "250", "") ]);
+  line "ht.parse_timeouts_bad" (ht_parse_timeouts 1 3 "-1" "" []);
+  line "ht.decode_ok" (ht_decode_timeout 4 "5 s" "" [] 7L "");
+  line "ht.decode_bad_string" (ht_decode_timeout 4 "soon" "" [] 7L "");
+  line "ht.decode_bad_number" (ht_decode_timeout 3 "-1" "" [] 7L "-1");
+  line "ht.to_ms_inf" (Int64.to_string (ht_to_timeout_ms (-1L)));
+  line "ht.to_ms_zero" (Int64.to_string (ht_to_timeout_ms 0L));
+  line "ht.to_ms_ceil" (Int64.to_string (ht_to_timeout_ms 1500000001L));
+  line "ht.to_ms_exact" (Int64.to_string (ht_to_timeout_ms 2000000000L));
+  line "ht.headers_limit_headers" (ht_headers_limit 600000000000000L 300000000000000L);
+  line "ht.headers_limit_total" (ht_headers_limit 100000000000000L 300000000000000L);
+  line "ht.headers_limit_inf" (ht_headers_limit ht_inf ht_inf);
+  line "ht.headers_limit_equal" (ht_headers_limit 300000000000000L 300000000000000L);
+  line "ht.timeout_reason_request" (ht_timeout_reason "request" "headers" 300000L "https://x" true);
+  line "ht.timeout_reason_read" (ht_timeout_reason "read" "chunk" 900000L "https://x" false);
+  line "ht.first_none" (ht_first_timeout 600000000000000L 300000000000000L 900000000000000L 1000000000000L 1000000000000L);
+  line "ht.first_headers" (ht_first_timeout 600000000000000L 300000000000000L 900000000000000L 400000000000000L 0L);
+  line "ht.first_total_headers" (ht_first_timeout 100000000000000L 300000000000000L 900000000000000L 200000000000000L 0L);
+  line "ht.first_chunk" (ht_first_timeout ht_inf 300000000000000L 5000000000000L 1000000000000L 6000000000000L);
+  line "ht.first_total_read" (ht_first_timeout 10000000000000L 300000000000000L 900000000000000L 1000000000000L 20000000000000L);
+  b "ht.no_body_204" (ht_no_body_status 204);
+  b "ht.no_body_200" (ht_no_body_status 200);
+  b "ht.body_apply" (ht_body_timeouts_apply 5L ht_inf 200);
+  b "ht.body_apply_no_body" (ht_body_timeouts_apply 5L 5L 304);
+  b "ht.body_apply_inf" (ht_body_timeouts_apply ht_inf ht_inf 200);
+  line "ht.merge_records" (ht_merge_records [ ("a", "1"); ("b", "2"); ("a", "3") ]);
+  line "ht.merge_records_empty" (ht_merge_records []);
+  line "ht.last_defined" (ht_last_defined [ None; Some "b"; None ]);
+  line "ht.last_defined_none" (ht_last_defined [ None; None ]);
+  line "ht.transport_shape_full" (ht_merge_transport_shape true true false true true true true true);
+  line "ht.transport_shape_timeout_only" (ht_merge_transport_shape false false true false false false false false);
+  line "ht.transport_shape_none" (ht_merge_transport_shape false false false false false false false false);
+  line "ht.compose_both" (ht_compose_middleware true true);
+  line "ht.compose_outer" (ht_compose_middleware true false);
+  line "ht.compose_inner" (ht_compose_middleware false true);
+  line "ht.compose_none" (ht_compose_middleware false false);
+  line "ht.effective_all" (ht_effective_middleware true true true);
+  line "ht.effective_scoped" (ht_effective_middleware false true false);
+  line "ht.effective_none" (ht_effective_middleware false false false);
+  line "ht.client_error_network" (ht_client_error "Network" "boom" true 500 true "body");
+  line "ht.client_error_timeout" (ht_client_error "Timeout" "slow" true 500 true "body");
+  line "ht.client_error_status" (ht_client_error "Status" "bad" true 429 true "rate");
+  line "ht.client_error_status_no_body" (ht_client_error "Status" "bad" true 500 false "");
+  line "ht.client_error_no_http" (ht_client_error "Status" "bad" false 0 false "");
+  b "ht.sse_data" (ht_sse_kept false [] false "message" "{\"a\":1}");
+  b "ht.sse_empty" (ht_sse_kept false [] false "message" "");
+  b "ht.sse_null" (ht_sse_kept false [] false "message" "null");
+  b "ht.sse_keepalive" (ht_sse_kept false [] false "message" ": keepalive");
+  b "ht.sse_done" (ht_sse_kept false [] false "message" "[DONE]");
+  b "ht.sse_done_kept" (ht_sse_kept false [] true "message" "[DONE]");
+  b "ht.sse_done_named" (ht_sse_kept true ht_events false "ping" "[DONE]");
+  b "ht.sse_event_filtered" (ht_sse_kept true ht_events false "other" "x");
+  b "ht.lines_kept" (ht_lines_kept "  x ");
+  b "ht.lines_blank" (ht_lines_kept "   ");
+  line "ht.invalid_timeout_error" ("InvalidRequest:http.timeout is not a valid timeout");
