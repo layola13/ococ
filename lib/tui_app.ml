@@ -365,6 +365,10 @@ type state = {
   go_reset : string option;
   go_attempt : Tui_screens.go_upsell_attempt option;
   go_connect_title : string;
+  go_resend : (string * string) option;
+      (* dialogs/go_upsell.rs finish(): the Go model picked
+         (provider/model) and the restored prompt to resend
+         (onSubscribe), consumed by the wiring tick *)
   btw_question : string;
   btw_answer : string;
   btw_copied : bool;
@@ -3499,6 +3503,7 @@ let create ?(width = 80) ?(height = 24) ?sidebar ?tabs ?composer
     go_reset = None;
       go_attempt = None;
       go_connect_title = "Connect an integration";
+      go_resend = None;
       btw_question = "";
       btw_answer = "";
       btw_copied = false;
@@ -9014,6 +9019,65 @@ let open_go_upsell_connect ?title state =
         Option.value title ~default:(I18n.tr "Connect an integration");
     }
     Go_upsell_connect
+
+(* dialogs/go_upsell.rs finish(): select the first allowed
+   Go model (recent entry, preferred variant, no variant
+   dialog), close, and resend the restored prompt; with no
+   allowed Go model the model picker opens instead *)
+let go_finish state =
+  let models =
+    List.map
+      (fun (model : Tui_dialog.model_entry) ->
+        (model.provider_id, model.model_id, model.deprecated))
+      state.models
+  in
+  match Connect.first_allowed_go_model models with
+  | None ->
+      open_dialog { state with model_integration = None } Models
+  | Some (provider, model) ->
+      let entry =
+        List.find_opt
+          (fun (e : Tui_dialog.model_entry) ->
+            e.provider_id = provider && e.model_id = model)
+          state.models
+      in
+      let variants =
+        match entry with Some entry -> entry.variants | None -> []
+      in
+      let variant =
+        preferred_variant state ~provider_id:provider ~model_id:model
+          ~variants
+      in
+      let app = state.live.app in
+      let tui =
+        {
+          app.tui with
+          Tui.provider;
+          model;
+          variant;
+          model_label =
+            (match entry with Some e -> e.name | None -> model);
+          provider_label =
+            (match entry with
+             | Some e -> e.provider_name
+             | None -> provider);
+        }
+      in
+      let prompt = state.input.text in
+      let state =
+        close_dialog
+          {
+            state with
+            variants;
+            variant_current = variant;
+            go_attempt = None;
+            go_resend =
+              (if String.trim prompt = "" then None
+               else Some (provider ^ "/" ^ model, prompt));
+            live = { state.live with app = { app with tui } };
+          }
+      in
+      with_recent_model_identity state (provider, model)
 
 let open_btw state ~question ~answer =
   open_panel

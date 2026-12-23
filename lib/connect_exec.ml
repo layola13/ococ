@@ -41,6 +41,10 @@ type t = {
   mutable answers : (string * string * (string * Json.t) list) option;
   mutable before_ids : string list;
   mutable integration_name : string option;
+  mutable go_pending : pending option;
+  mutable go_waiting : bool;
+      (* dialogs/go_upsell.rs start(): the opencode device
+         method is not in the catalog yet; the poll retries *)
 }
 
 let create env =
@@ -51,6 +55,8 @@ let create env =
     answers = None;
     before_ids = [];
     integration_name = None;
+    go_pending = None;
+    go_waiting = false;
   }
 
 let integrations t = t.env.integrations ()
@@ -60,7 +66,7 @@ let integrations t = t.env.integrations ()
    warning just closes. The caller sets the return per entry. *)
 let set_on_connected t on_connected =
   t.on_connected_override <- Some on_connected
-let polling t = t.pending <> None
+let polling t = t.pending <> None || t.go_pending <> None || t.go_waiting
 
 let toast state variant message =
   Tui_app.show_toast state (Tui_screens.toast_make ~variant message)
@@ -268,6 +274,97 @@ let parent_integration t state credential_id =
   | Some _ as parent -> parent
   | None -> integration_of_credential t credential_id
 
+(* dialogs/go_upsell.rs Connect: subscribe starts the
+   opencode integration's device OAuth (form defaults as the
+   answer), polls it, and on completion syncs and finishes
+   on the first allowed Go model. An already-valid sign-in
+   syncs and finishes without a new attempt; a failed start
+   or poll toasts and closes; closing cancels the attempt. *)
+let go_panel_open state =
+  match state.Tui_app.panel with
+  | Some (Tui_app.Go_upsell_connect, _) -> true
+  | _ -> false
+
+let go_fail t state message =
+  t.go_pending <- None;
+  t.go_waiting <- false;
+  toast_error (Tui_app.close_dialog state) message
+
+let go_sync t state ~announce ~invalid =
+  let state = refresh t state in
+  match find_integration t "opencode" with
+  | Some item when Connect.go_connect_valid item ->
+      let state =
+        if announce then
+          toast state Tui_screens.Toast_success
+            ("Connected " ^ item.Connect.name)
+        else state
+      in
+      Tui_app.go_finish state
+  | _ -> invalid state
+
+let rec go_start_oauth t state fields =
+  match
+    t.env.client.Auth_login.oauth_connect ~integration_id:"opencode"
+      ~method_id:"device" ~answer:(Connect.go_form_answer fields)
+      ~label:None
+  with
+  | Ok attempt ->
+      t.go_pending <-
+        Some
+          {
+            integration_id = "opencode";
+            attempt_id = attempt.attempt_id;
+            expires_ms = attempt.expires_ms;
+            command = false;
+            mode_code = false;
+          };
+      Tui_app.set_go_attempt state
+        (Some
+           {
+             Tui_screens.go_url = attempt.url;
+             go_instructions = Some attempt.instructions;
+           })
+  | Error message -> go_fail t state message
+
+and go_start t state =
+  match find_integration t "opencode" with
+  | Some item -> (
+      let device =
+        List.find_map
+          (function
+            | Auth_login.OAuth_method { id = "device"; label; form } ->
+                Some (label, Option.value form ~default:[])
+            | _ -> None)
+          item.Connect.methods
+      in
+      match device with
+      | None ->
+          t.go_waiting <- true;
+          state
+      | Some (label, fields) ->
+          t.go_waiting <- false;
+          let state =
+            if state.Tui_app.go_connect_title = label then state
+            else Tui_app.open_go_upsell_connect ~title:label state
+          in
+          if Connect.go_connect_valid item then
+            go_sync t state ~announce:false
+              ~invalid:(fun state -> go_start_oauth t state fields)
+          else go_start_oauth t state fields)
+  | None ->
+      t.go_waiting <- true;
+      state
+
+let go_cancel t =
+  (match t.go_pending with
+   | Some pending ->
+       t.env.client.Auth_login.oauth_cancel
+         ~integration_id:"opencode" ~attempt_id:pending.attempt_id
+   | None -> ());
+  t.go_pending <- None;
+  t.go_waiting <- false
+
 let handle t state (action : Tui_app.action) =
   match action with
   | Tui_app.Connect_method_selected (integration_id, method_id) ->
@@ -387,6 +484,10 @@ let handle t state (action : Tui_app.action) =
           | Some item ->
               reopen_accounts ~preserve:true t state item.Connect.id
           | None -> state))
+  | Tui_app.Go_upsell_action "subscribe" -> go_start t state
+  | Tui_app.Go_connect_cancel ->
+      go_cancel t;
+      state
   | _ -> state
 
 let cancel t pending =
@@ -413,7 +514,7 @@ let is_not_found message =
 
 (* One 500ms poll tick. Returns the next state and whether the
    wiring loop should keep waking. *)
-let poll t state =
+let poll_connect t state =
   match t.pending with
   | None -> (state, false)
   | Some pending ->
@@ -465,3 +566,49 @@ let poll t state =
             else (
               cancel t pending;
               (fail_close t state message, false))
+
+(* One 500ms go-connect poll tick, beside the connect poll:
+   a waiting start retries until the device method lands, a
+   pending attempt polls, closing the panel cancels it. *)
+let poll_go t state =
+  if t.go_waiting then
+    if not (go_panel_open state) then (
+      t.go_waiting <- false;
+      (state, false))
+    else
+      let state = go_start t state in
+      (state, polling t)
+  else
+    match t.go_pending with
+    | None -> (state, false)
+    | Some pending ->
+        if not (go_panel_open state) then (
+          go_cancel t;
+          (state, false))
+        else
+          match
+            t.env.client.Auth_login.oauth_status
+              ~integration_id:"opencode"
+              ~attempt_id:pending.attempt_id
+          with
+          | Ok Auth_login.Pending -> (state, true)
+          | Ok Auth_login.Complete ->
+              t.go_pending <- None;
+              ( go_sync t state ~announce:true
+                  ~invalid:(fun state -> Tui_app.close_dialog state),
+                false )
+          | Ok (Auth_login.Failed message) ->
+              (go_fail t state message, false)
+          | Ok Auth_login.Expired ->
+              (go_fail t state Connect.authorization_expired, false)
+          | Error message ->
+              if
+                is_not_found message
+                && t.env.now_ms () < pending.expires_ms
+              then (state, true)
+              else (go_fail t state message, false)
+
+let poll t state =
+  let state, go_active = poll_go t state in
+  let state, connect_active = poll_connect t state in
+  (state, go_active || connect_active)
