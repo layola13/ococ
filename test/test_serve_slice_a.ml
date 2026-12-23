@@ -2619,4 +2619,63 @@ let () =
   check "D21-ctl idle succeeded"
     (idle_outcome session = ("succeeded", None));
 
+  (* ===== D22 retry-after mid-schedule (xiaomao 87084) =====
+     Face: retryAfterMs arriving mid-schedule through the
+     drain. D13/D16/D17 pin the floor/cap on the first gap
+     only, no product change:
+     (D22-mid) provider failure, then rate-limit
+     retryAfterMs=60000, then success: gaps jittered 2000
+     then exactly 60000, 3 calls.
+     (D22-below) provider failures x2, then rate-limit
+     retryAfterMs=5000 at retry index 2 (base 8000): the
+     jittered 8000 wins over the lower floor, gaps jittered
+     [2000;4000;8000], 4 calls.
+     (D22-internal) internal retryAfterMs=60000 on the first
+     gap sleeps exactly 60000 (internal was cap-only). *)
+  let session, runner, requests, sleeps =
+    d15_leg
+      [
+        provider_error_d15;
+        retry_after_error "rate-limit" 60_000;
+      ]
+  in
+  check "D22-mid outcome"
+    (prompt runner session "d22-mid" = Session_runner.Succeeded);
+  check "D22-mid three calls" (List.length !requests = 3);
+  check "D22-mid gaps"
+    (match List.rev !sleeps with
+     | [ s1; s2 ] -> in_jitter 2000 s1 && s2 = 60_000
+     | _ -> false);
+  check "D22-mid idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+  let session, runner, requests, sleeps =
+    d15_leg
+      [
+        provider_error_d15;
+        provider_error_d15;
+        retry_after_error "rate-limit" 5_000;
+      ]
+  in
+  check "D22-below outcome"
+    (prompt runner session "d22-below" = Session_runner.Succeeded);
+  check "D22-below four calls" (List.length !requests = 4);
+  check "D22-below jittered wins"
+    (match List.rev !sleeps with
+     | [ s1; s2; s3 ] ->
+         in_jitter 2000 s1 && in_jitter 4000 s2
+         && in_jitter 8000 s3
+     | _ -> false);
+  check "D22-below idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+  let session, runner, requests, sleeps =
+    d13_leg "internal" 60_000
+  in
+  check "D22-internal outcome"
+    (prompt runner session "d22-internal"
+     = Session_runner.Succeeded);
+  check "D22-internal two calls" (List.length !requests = 2);
+  check "D22-internal sleep exactly floor" (!sleeps = [ 60_000 ]);
+  check "D22-internal idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+
   print_endline "test_serve_slice_a ok"
