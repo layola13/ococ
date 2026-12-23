@@ -2737,3 +2737,88 @@ OS 页缓存经每轮拷贝为暖态，「冷」指新进程无内存
   闭包 delta 解码慢约两成（meta 路径已更快）；
   DAG 文件仍比 sqlite 大 28%；断电耐久、真实
   定义图形态未验。
+
+## 第三十八阶段（2026-12-23，索引段 packed 瘦身 DUCKDB6）
+
+### 机制
+
+- 新快照 DUCKDB6。目录帧每段在 seg_rows 后新增
+  u32 chunk_count + 每 chunk 8B lane64：chunk 为段
+  payload 每 2048B 一块。仅当表有索引且平均序列化
+  行长 <=1024B 时写 chunk 表，否则 count=0；读取时
+  count 非 0 必须等于 ceil(seg_len/2048)，否则
+  corrupt 明拒。
+- 小行表索引写 'P' packed 覆盖段：u8 条目长度表
+  （替代 u16 偏移表）；Int key 对块首 key delta
+  编码（tag10 + zigzag，比较 O(1) 不走链）；行
+  偏移 16 条 restart uvarint + zigzag delta（同
+  'U'）；uvarint 行长；无每条目 8B 行校验和，取行
+  时验共享 segment chunk 校验和（verified chunk
+  arena bump 缓存，上限 512 块整清，快照替换时
+  清空）；元数据绝对 compact。条目长 >255B 时整
+  索引回退 'U'。
+- 大行表（如 sections 3KB 行）保持 'U' 每行校验
+  和，避免取行多读/多哈希 chunk 字节。长 key 条目
+  超 u8 亦回退 'U'（单测覆盖）。
+- batch lookup_many_by 把 packed 行单独收集、按
+  offset 排序后逐行 chunk 取行（chunk 缓存流式），
+  非 packed 行仍走 span 合并路径，避免绕过 chunk
+  校验。sync/upsert 在 packed 索引上 entry_hash
+  回退为取行哈希（chunk 缓存使扫描近顺序），正确
+  性不变，放弃 phase35 免取行捷径。
+- DUCKDB3/4/5 照读；首 save 升级 DUCKDB6 并留
+  .bak-fmt<old>（含 fmt5）；append 仅 format6；旧
+  构建遇 DUCKDB6 按 magic 明拒；DUCKDB7 明拒
+  单测覆盖。
+- 损坏语义：触及行 chunk/索引块整验报错，未触仍
+  答，元数据不碰行字节。单测覆盖行字节翻转后
+  meta 仍答、全行查报错、未触 chunk 仍答；packed
+  块翻转探针报错、他索引仍答。
+
+### 实测（defgraph REPORT phase38 节，交错 11 轮中位）
+
+- 分层 DAG 文件 duck 3,152,005B vs sqlite
+  3,354,624B，反超约 6%（phase37 4,306,651B，
+  当时大 28%）。冷闭包 full 0.9ms vs sqlite
+  1.0ms、meta 0.7ms，热闭包约 0.2ms vs sqlite
+  0.4ms，与 phase37 基本持平。
+- large 文件 109,820,402B vs sqlite
+  138,194,944B（小约 20%）。meta key1000
+  0.0080s vs sqlite 0.0183s；全行单查 0.0192
+  vs 0.0190s、全行批量 0.0197 vs 0.0190s，与
+  sqlite 基本打平（phase37 为 0.0164/0.0149s，
+  packed 取行/探针成本吃掉原余量，明记）；
+  batch100 全行 0.0016 vs 0.0018s。装载单轮
+  duck insert 0.793 + save 1.871 = 2.664s。
+
+### 测试与读数
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase38 43/43 ok：packed 段标记、
+  restart 边界、hash meta、edges dst 重复保序与
+  src meta、batch/meta batch、overlay 更新/删除/
+  journal replay、sync 精确变更集、大行保 'U'、
+  长 key 回退 'U'、混合 Null/Int/Text key 与
+  meta、大行跨 chunk、空表、行/块损坏、DUCKDB5
+  fixture 加载/sync/升级/.bak-fmt5/回滚/append、
+  DUCKDB7 明拒。旧 magic 断言同步 DUCKDB6
+  （test_duck_db/phase25/34/37）。
+- phase19-38 duck 测试逐个亲跑合计 1062 ok/0
+  fail（1019 + 新增 43）；test_duck_db 独立
+  编译 67/67 ok。其余 14 个早期独立
+  test_duck_* 文件与当前 lib API 已脱节
+  （Sqlite_store.make/path 等，phase38 前即
+  如此、非本阶段回归），无法编译，旧 1555
+  合计口径不再可复现，明记。显式 sqlite 子集
+  10/10（OPENCODE_KV_BACKEND=sqlite 逐个
+  rc=0）。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛、FTS 同序、sqlite3 CLI 子进程：
+  同 phase30，未动。
+- packed 全行查余量：单查/批量与 sqlite 打平、
+  较 phase37 退步（chunk miss 读+哈希、探针与
+  offset 链成本）；meta/闭包/文件已反超。领域层
+  调用点改走键控/元数据/批量/prefetch API 仍是
+  主增量项；断电耐久、真实定义图形态未验。

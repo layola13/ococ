@@ -238,6 +238,37 @@
    (views stay unverified until touched, as before).
    See docs/DUCK-DB.md phase 37.
 
+   Phase 38: index-segment slimming for small-row tables
+   (the layered-DAG file was still 28% larger than
+   sqlite, three covering indexes each carrying an
+   8-byte row checksum per entry).  New snapshots are
+   DUCKDB6: the directory records, per segment of a
+   table whose average row is at most 1 KiB and which
+   carries an index, a lane64 checksum per 2048-byte
+   payload chunk; such a table's indexes are 'P' packed
+   covering segments (u8 entry-length table instead of
+   u16 offsets, Int keys delta-coded against the
+   block's first key -- O(1) compares, no restart-chain
+   walk -- row offsets delta-coded between 16-entry
+   restarts as in 'U', absolute compact metadata, and
+   no per-entry row checksum: a fetched row is verified
+   against the shared segment chunk checksums, cached
+   verified per db).  Larger-row tables keep 'U'
+   entries with their per-row checksum, so a 3 KiB
+   section fetch never reads or hashes extra chunk
+   bytes.  Corruption semantics hold: a touched row's
+   chunk is verified in full before the row is used, an
+   untouched chunk surfaces on first touch, metadata
+   answers still never touch row bytes.  Change
+   detection on a packed index fetches each existing
+   row to hash it (chunk cache makes the scan
+   sequential); correctness is unchanged, only the
+   fetch-free shortcut is given up where the checksum
+   bytes were the file-size problem.  DUCKDB3/4/5 load
+   as before, first [save] upgrades keeping
+   [<path>.bak-fmt<old>], older builds reject DUCKDB6
+   by magic.  See docs/DUCK-DB.md phase 38.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -259,6 +290,11 @@ type snap_segment = {
   seg_offset : int; (* absolute offset of the frame *)
   seg_len : int; (* frame payload length *)
   seg_rows : int;
+  (* phase 38: lane64 checksum per 2048-byte chunk of the
+     segment payload, from the DUCKDB6 directory; empty
+     when the table has no packed ('P') index (rows then
+     carry their own checksum in the index entry) *)
+  seg_chunks : int64 array;
 }
 
 type snap_table = {
@@ -320,6 +356,10 @@ type row_checksum =
   | Md5_prefix of string (* 4 bytes *)
   | Fnv64 of int64 (* phase 33: value, no substring copy *)
   | Lane64 of int64 (* phase 32 'W' / 33 'V': lane value *)
+  | Chunk64
+    (* phase 38 'P' packed entry: no per-entry checksum;
+       the row bytes are verified against the segment's
+       shared 2048-byte chunk checksums on fetch *)
 
 (* Phase 29 covering-index metadata for one cell: Int
    values are carried in full, Text only by byte length.
@@ -381,6 +421,15 @@ type block_view = {
   bv_start : int;
   bv_len : int;
   mutable bv_verified : bool;
+  (* phase 38: packed entry positions (prefix sums of
+     the u8 length table), computed once per view --
+     recomputing per probe cost more than the probe *)
+  mutable bv_offsets : int array option;
+  (* phase 38: decoded packed keys, built on the second
+     probe of the same view (warm walks compare in O(1)
+     instead of walking the delta chain per comparison) *)
+  mutable bv_keys : cell array option;
+  mutable bv_probes : int;
 }
 
 type sorted_index = {
@@ -412,6 +461,12 @@ type sorted_index = {
      metadata cells, delta row offsets; [si_slim] is also
      [true] for the u16 entry-offset table) *)
   si_compact : bool;
+  (* phase 38: [true] for a 'P' packed segment (u8
+     entry-length table, Int key / Int metadata delta
+     coding between 16-entry restarts, no per-entry row
+     checksum -- segment chunk checksums instead;
+     [si_compact] is also [true], [si_slim] [false]) *)
+  si_packed : bool;
   (* phase 33: adaptive bulk arena fill already done (or
      attempted and failed) for this descriptor; never
      retried, so a cyclic workload cannot bulk-read twice *)
@@ -518,6 +573,14 @@ type db = {
      (reloads are rare, one fd each).  The db value itself
      is not thread-safe, as before; callers serialize. *)
   mutable snap_fd : (string * Unix.file_descr) option;
+  (* phase 38: verified segment chunks for packed-row
+     fetches, keyed by (segment frame offset, chunk
+     index); cleared wholesale past a cap and whenever
+     the snapshot file is replaced *)
+  chunk_cache : (int, string * int * int) Hashtbl.t;
+  mutable chunk_arena : Bytes.t list;
+  mutable chunk_arena_used : int;
+  mutable last_chunk : (int * (string * int * int)) option;
   (* phase 31: reused cold-read buffer (index blocks, row
      spans, single rows).  Contents are transient: every
      caller consumes the bytes before the next read, and
@@ -559,7 +622,10 @@ let open_db () =
     change_seq = 0; changes = []; change_count = 0;
     changes_bytes = 0; changes_dropped_up_to = 0;
     fk_suspend_depth = 0; indexes = []; base_format = 0;
-    snap_fd = None; read_buf = Bytes.empty }
+    snap_fd = None; chunk_cache = Hashtbl.create 64;
+    chunk_arena = []; chunk_arena_used = 0;
+    last_chunk = None;
+    read_buf = Bytes.empty }
 
 let cells_bytes cells =
   List.fold_left
@@ -4611,6 +4677,14 @@ let magic_v1 = "DUCKDB1\n"
 let magic_v3 = "DUCKDB3\n"
 let magic_v4 = "DUCKDB4\n"
 let magic_v5 = "DUCKDB5\n"
+let magic_v6 = "DUCKDB6\n"
+(* Phase 38: segment payload chunk size for the shared
+   row-integrity checksums in the DUCKDB6 directory. *)
+let seg_chunk_bytes = 2048
+(* Phase 38: a table whose average serialized row is at
+   most this gets packed ('P') index segments + chunk
+   checksums; larger rows keep per-entry checksums. *)
+let packed_max_avg_row = 1024
 let max_record_bytes = 256 * 1024 * 1024
 let compact_min_bytes = 64 * 1024
 (* Phase 25 segment shape: at most 1024 rows and ~4 MiB of
@@ -5182,7 +5256,7 @@ let build_segments ~need_checksum t =
    checksum) array in insertion order, parallel to
    [rows]; each entry also carries metadata for every
    non-key column. *)
-let build_index_payload ki col n_cols rows spans =
+let build_index_payload ~packed_allowed ki col n_cols rows spans =
   let n = Array.length rows in
   (* phase 34: parallel arrays + an index permutation
      instead of a tuple per entry; [rows] are cell arrays
@@ -5289,6 +5363,74 @@ let build_index_payload ki col n_cols rows spans =
         Buffer.add_buffer buf entries_buf;
         Buffer.contents buf)
   in
+  (* phase 38 'P' packed blocks: u8 entry-length table,
+     Int key delta (tag 10 + zigzag) between 16-entry
+     restarts when the previous key is also Int, row
+     offset restart/delta as 'U', uvarint row length, NO
+     per-entry row checksum (segment chunk checksums in
+     the directory verify fetched rows), Int metadata
+     delta (tag 10 + zigzag) between restarts when the
+     previous entry's same column is Int, other metadata
+     compact as 'U'.  [None] when any entry exceeds the
+     u8 length table. *)
+  let build_blocks_p () =
+    let fits = ref true in
+    let blocks =
+      Array.init n_blocks (fun b ->
+          let start = b * index_block_entries in
+          let count = min index_block_entries (n - start) in
+          let entries_buf = Buffer.create (count * 24) in
+          let lengths = Array.make count 0 in
+          let prev_offset = ref 0 in
+          let prev_meta = Array.make (max 0 (n_cols - 1)) None in
+          (* Int keys delta-code against the block's first
+             key (the directory carries it): O(1) compare,
+             no restart-chain walk per binary-search step *)
+          let base_key = keys.(order.(start)) in
+          for i = 0 to count - 1 do
+            let seq = order.(start + i) in
+            let offset, len, _checksum = spans.(seq) in
+            let entry_start = Buffer.length entries_buf in
+            (match (base_key, keys.(seq)) with
+             | Int base, Int cur ->
+                 Buffer.add_char entries_buf '\010';
+                 put_zigzag entries_buf (Int64.sub cur base)
+             | _ -> put_cell_compact entries_buf keys.(seq));
+            if i mod 16 = 0 then
+              put_uvarint entries_buf (Int64.of_int offset)
+            else
+              put_zigzag entries_buf
+                (Int64.of_int (offset - !prev_offset));
+            prev_offset := offset;
+            put_uvarint entries_buf (Int64.of_int len);
+            (* metadata stays absolute compact: delta-coding
+               it saved ~1B/entry on adjacency rows but the
+               restart-chain walk on every metadata probe
+               cost more than the bytes (phase 38 measured);
+               the reader still accepts tag-10 meta deltas *)
+            ignore prev_meta;
+            Array.iteri
+              (fun j cell ->
+                if j <> col then
+                  put_cell_meta_compact entries_buf cell)
+              rows.(seq);
+            let entry_len = Buffer.length entries_buf - entry_start in
+            if entry_len > 255 then fits := false;
+            lengths.(i) <- min 255 entry_len
+          done;
+          let buf =
+            Buffer.create
+              (4 + count + Buffer.length entries_buf)
+          in
+          put_u32 buf count;
+          Array.iter
+            (fun l -> Buffer.add_char buf (Char.chr l))
+            lengths;
+          Buffer.add_buffer buf entries_buf;
+          Buffer.contents buf)
+    in
+    if !fits then Some blocks else None
+  in
   (* 'V' only when the slim widths provably hold: row
      offsets u32, block-relative entry offsets u16 (block
      length itself < 65536 is sufficient and checked on
@@ -5303,19 +5445,24 @@ let build_index_payload ki col n_cols rows spans =
       (fun payload -> String.length payload < 65536)
       blocks
   in
-  (* mode: 'U' compact, 'V' slim, 'W' wide *)
+  (* mode: 'P' packed (phase 38, small-row tables),
+     'U' compact, 'V' slim, 'W' wide *)
   let mode, blocks =
-    let u_blocks = build_blocks_u () in
-    if blocks_fit_u16 u_blocks then ('U', u_blocks)
-    else if offsets_fit then begin
-      let blocks = build_blocks true in
-      if blocks_fit_u16 blocks then ('V', blocks)
-      else ('W', build_blocks false)
-    end
-    else ('W', build_blocks false)
+    match if packed_allowed then build_blocks_p () else None with
+    | Some p_blocks -> ('P', p_blocks)
+    | None ->
+        let u_blocks = build_blocks_u () in
+        if blocks_fit_u16 u_blocks then ('U', u_blocks)
+        else if offsets_fit then begin
+          let blocks = build_blocks true in
+          if blocks_fit_u16 blocks then ('V', blocks)
+          else ('W', build_blocks false)
+        end
+        else ('W', build_blocks false)
   in
   let key_size =
-    if mode = 'U' then cell_compact_size else cell_size
+    if mode = 'U' || mode = 'P' then cell_compact_size
+    else cell_size
   in
   let dir_len =
     Array.fold_left
@@ -5347,7 +5494,7 @@ let build_index_payload ki col n_cols rows spans =
       let count = min index_block_entries (n - start) in
       let first_key = keys.(order.(start)) in
       let last_key = keys.(order.(start + count - 1)) in
-      if mode = 'U' then begin
+      if mode = 'U' || mode = 'P' then begin
         put_cell_compact dir first_key;
         put_cell_compact dir last_key
       end
@@ -5416,13 +5563,43 @@ let snapshot_plan db =
             t ))
       db.tables
   in
+  (* phase 38: packed ('P') indexes + segment chunk
+     checksums for indexed tables whose average row is
+     small; the checksum bytes per entry were the DAG
+     file-size gap, and chunk verification is cheap
+     exactly when rows are small *)
+  let table_packed =
+    List.map
+      (fun (t, segs) ->
+        List.exists (fun u -> u == t) indexed_tables
+        &&
+        let total_len, total_rows =
+          List.fold_left
+            (fun (al, ar) seg ->
+              List.fold_left
+                (fun (al, ar) (_, len, _) -> (al + len, ar + 1))
+                (al, ar) seg.sb_spans)
+            (0, 0) segs
+        in
+        total_rows = 0
+        || total_len / total_rows <= packed_max_avg_row)
+      tables
+  in
+  let seg_chunk_checksums seg =
+    let payload = seg.sb_payload in
+    let n = String.length payload in
+    let count = (n + seg_chunk_bytes - 1) / seg_chunk_bytes in
+    Array.init count (fun i ->
+        let start = i * seg_chunk_bytes in
+        lane64_sub payload start (min seg_chunk_bytes (n - start)))
+  in
   let directory_payload snapshot_end seg_offsets index_offsets =
     let buf = Buffer.create 1024 in
     Buffer.add_char buf 'G';
     put_u64 buf snapshot_end;
     put_u32 buf (List.length tables);
     List.iter2
-      (fun (t, segs) offsets ->
+      (fun ((t, segs), packed) offsets ->
         put_str buf t.name;
         put_u32 buf (List.length t.columns);
         List.iter (put_str buf) t.columns;
@@ -5432,9 +5609,19 @@ let snapshot_plan db =
           (fun seg offset ->
             put_u64 buf offset;
             put_u32 buf (String.length seg.sb_payload);
-            put_u32 buf seg.sb_rows)
+            put_u32 buf seg.sb_rows;
+            (* DUCKDB6: chunk checksum table, empty unless
+               this table carries packed indexes *)
+            if packed then begin
+              let chunks = seg_chunk_checksums seg in
+              put_u32 buf (Array.length chunks);
+              Array.iter
+                (fun v -> Buffer.add_int64_be buf v)
+                chunks
+            end
+            else put_u32 buf 0)
           segs offsets)
-      tables seg_offsets;
+      (List.combine tables table_packed) seg_offsets;
     put_u32 buf (List.length indexes);
     List.iter2
       (fun (ki, _, _) (offset, len) ->
@@ -5455,7 +5642,7 @@ let snapshot_plan db =
   in
   let header_frame = frame (header_payload db) in
   let pos =
-    ref (String.length magic_v5 + String.length header_frame + 4
+    ref (String.length magic_v6 + String.length header_frame + 4
          + dir_len + 8)
   in
   let seg_offsets =
@@ -5513,8 +5700,9 @@ let snapshot_plan db =
         in
         match List.nth table_arrays table_idx with
         | Some (rows, spans) ->
-            build_index_payload ki col (List.length t.columns) rows
-              spans
+            build_index_payload
+              ~packed_allowed:(List.nth table_packed table_idx)
+              ki col (List.length t.columns) rows spans
         | None -> raise Not_found)
       indexes
   in
@@ -6325,7 +6513,28 @@ let deserialize_v34 format fd path file_size =
                 || seg_len < 1 || seg_len > max_record_bytes
                 || seg_offset + 4 + seg_len + trailer > snapshot_end
               then raise (Corrupt "segment out of range");
-              { seg_offset; seg_len; seg_rows })
+              (* DUCKDB6 chunk checksum table (phase 38) *)
+              let seg_chunks =
+                if format >= 6 then begin
+                  let count = get_u32 cur in
+                  let expected =
+                    (seg_len + seg_chunk_bytes - 1)
+                    / seg_chunk_bytes
+                  in
+                  if count <> 0 && count <> expected then
+                    raise
+                      (Corrupt "segment chunk count mismatch");
+                  Array.init count (fun _ ->
+                      need cur 8;
+                      let v =
+                        String.get_int64_be cur.data cur.pos
+                      in
+                      cur.pos <- cur.pos + 8;
+                      v)
+                end
+                else [||]
+              in
+              { seg_offset; seg_len; seg_rows; seg_chunks })
         in
         let seg_total =
           Array.fold_left (fun acc seg -> acc + seg.seg_rows) 0 segments
@@ -6481,17 +6690,19 @@ let parse_sorted_header data ki total_len =
   if
     data = ""
     || (data.[0] <> 'Y' && data.[0] <> 'Z' && data.[0] <> 'W'
-        && data.[0] <> 'V' && data.[0] <> 'U')
+        && data.[0] <> 'V' && data.[0] <> 'U' && data.[0] <> 'P')
   then raise (Corrupt "bad index record type");
   let covering =
     data.[0] = 'Z' || data.[0] = 'W' || data.[0] = 'V'
-    || data.[0] = 'U'
+    || data.[0] = 'U' || data.[0] = 'P'
   in
   let lane =
     data.[0] = 'W' || data.[0] = 'V' || data.[0] = 'U'
+    || data.[0] = 'P'
   in
   let slim = data.[0] = 'V' || data.[0] = 'U' in
-  let compact = data.[0] = 'U' in
+  let compact = data.[0] = 'U' || data.[0] = 'P' in
+  let packed = data.[0] = 'P' in
   let cur = { data; pos = 1 } in
   if get_str cur <> ki.ki_table || get_str cur <> ki.ki_column then
     raise (Corrupt "index segment mismatch");
@@ -6566,7 +6777,7 @@ let parse_sorted_header data ki total_len =
         Array.fold_left (fun acc blk -> acc + blk.blk_len) 0 blocks;
       si_covering = covering; si_meta_cols = meta_cols;
       si_lane = lane; si_slim = slim; si_compact = compact;
-      si_bulk_done = false },
+      si_packed = packed; si_bulk_done = false },
     blocks_start )
 
 (* Descriptor for the persisted segment, or [None] when it
@@ -6583,7 +6794,7 @@ let sorted_descriptor db ki path offset len =
         chunk = ""
         || (chunk.[0] <> 'Y' && chunk.[0] <> 'Z'
             && chunk.[0] <> 'W' && chunk.[0] <> 'V'
-            && chunk.[0] <> 'U')
+            && chunk.[0] <> 'U' && chunk.[0] <> 'P')
       then None
       else begin
         (* measure header+directory, then read exactly that *)
@@ -6596,7 +6807,7 @@ let sorted_descriptor db ki path offset len =
         let dir_len = get_u32 cur in
         if
           chunk.[0] = 'Z' || chunk.[0] = 'W' || chunk.[0] = 'V'
-          || chunk.[0] = 'U'
+          || chunk.[0] = 'U' || chunk.[0] = 'P'
         then
           ignore (get_u32 cur);
         let needed = cur.pos + 16 + dir_len in
@@ -6761,7 +6972,8 @@ let bulk_fill_arena db path frame_offset si =
           Hashtbl.replace si.si_block_cache bi
             { bv_data = Bytes.unsafe_to_string chunk;
               bv_start = blk.blk_offset - first_offset;
-              bv_len = blk.blk_len; bv_verified = false })
+              bv_len = blk.blk_len; bv_verified = false;
+              bv_offsets = None; bv_keys = None; bv_probes = 0 })
         blocks;
       true
     with Corrupt _ | Unix.Unix_error _ -> false
@@ -6805,13 +7017,15 @@ let block_view_for_probe db path frame_offset si bi =
               chunk off blk.blk_len;
             { bv_data = Bytes.unsafe_to_string chunk;
               bv_start = off; bv_len = blk.blk_len;
-              bv_verified = false }
+              bv_verified = false; bv_offsets = None;
+              bv_keys = None; bv_probes = 0 }
         | None ->
             { bv_data =
                 read_exact_at fd
                   (frame_offset + 4 + blk.blk_offset) blk.blk_len;
               bv_start = 0; bv_len = blk.blk_len;
-              bv_verified = false }
+              bv_verified = false; bv_offsets = None;
+              bv_keys = None; bv_probes = 0 }
       in
       verify_block_view si blk view;
       Hashtbl.replace si.si_block_cache bi view;
@@ -7058,6 +7272,108 @@ let zigzag_at data pos limit =
   let v, p = uvarint_at data pos limit in
   ((v lsr 1) lxor (-(v land 1)), p)
 
+(* Tuple-free zigzag value at [pos] for probe hot paths;
+   same bounds as [zigzag_at]. *)
+let zigzag_value_at data pos limit =
+  let p = ref pos in
+  let shift = ref 0 in
+  let acc = ref 0 in
+  let more = ref true in
+  while !more do
+    if !p >= limit then raise (Corrupt "truncated");
+    if !shift > 28 then raise (Corrupt "varint overflow");
+    let b = Char.code data.[!p] in
+    acc := !acc lor ((b land 0x7f) lsl !shift);
+    shift := !shift + 7;
+    incr p;
+    if b land 0x80 = 0 then more := false
+  done;
+  (!acc lsr 1) lxor (-(!acc land 1))
+
+(* Phase 38 'P' packed-entry field helpers.  Tag 10 is
+   the delta marker in both key and metadata position
+   (reserved in the compact cell encoding): key delta
+   is relative to the previous entry's Int key, metadata
+   delta to the previous entry's same-column Int
+   metadata; both chains restart every 16 entries with
+   an absolute compact cell, so any entry decodes by
+   walking at most 15 predecessors in its block. *)
+let packed_key_end data pos limit =
+  if pos < 0 || pos >= limit then
+    raise (Corrupt "index entry out of range");
+  if Char.code data.[pos] = 10 then
+    snd (zigzag_at data (pos + 1) limit)
+  else key_cell_end_compact data pos limit
+
+(* Key cell of packed entry [i]: a tag-10 Int key is
+   delta-coded against the block's first key [base]
+   (carried in the block directory), anything else is a
+   full compact cell. *)
+let packed_key_at data limit entry_pos base i =
+  let pos = entry_pos i in
+  if pos < 0 || pos >= limit then
+    raise (Corrupt "index entry out of range");
+  if Char.code data.[pos] = 10 then
+    match base with
+    | Int base ->
+        let d, _ = zigzag_at data (pos + 1) limit in
+        Int (Int64.add base (Int64.of_int d))
+    | _ -> raise (Corrupt "packed key delta without base")
+  else begin
+    let cur = { data; pos } in
+    let k = get_cell_compact cur in
+    if cur.pos > limit then
+      raise (Corrupt "index entry out of range");
+    k
+  end
+
+(* Skip [n] packed metadata cells at [pos]. *)
+let skip_meta_cells_packed data pos limit n =
+  let rec cells pos k =
+    if k = 0 then pos
+    else begin
+      if pos >= limit then raise (Corrupt "truncated");
+      if Char.code data.[pos] = 10 then
+        cells (snd (zigzag_at data (pos + 1) limit)) (k - 1)
+      else
+        cells (skip_meta_cells_compact data pos limit 1) (k - 1)
+    end
+  in
+  cells pos n
+
+(* Decode [n] packed metadata cells at [pos], updating
+   [prev] (per-column previous Int metadata, [None] when
+   the previous entry's column was not Int).  Returns
+   the metadata list and the position just past it. *)
+let packed_meta_at data pos limit n prev =
+  let cur = { data; pos } in
+  let meta =
+    List.init n (fun m ->
+        if cur.pos >= limit then raise (Corrupt "truncated");
+        if Char.code data.[cur.pos] = 10 then begin
+          let d, p = zigzag_at data (cur.pos + 1) limit in
+          cur.pos <- p;
+          match prev.(m) with
+          | Some base ->
+              let v = Int64.add base (Int64.of_int d) in
+              prev.(m) <- Some v;
+              Meta_int v
+          | None ->
+              raise (Corrupt "packed meta delta without base")
+        end
+        else begin
+          let cell = get_cell_meta_compact cur in
+          prev.(m) <-
+            (match cell with
+             | Meta_int v -> Some v
+             | _ -> None);
+          cell
+        end)
+  in
+  if cur.pos > limit then
+    raise (Corrupt "index entry out of range");
+  (meta, cur.pos)
+
 (* Phase 32 interpolation estimate for [key]'s position
    in a block of [count] entries, from the directory's
    first/last keys: exact for uniformly spread Int keys,
@@ -7095,12 +7411,37 @@ let probe_block ~want_meta si blk key view =
   if view.bv_len < 4 then
     raise (Corrupt "index block truncated");
   let count = u32_of_string bytes base in
-  let table_entry = if si.si_slim then 2 else 4 in
+  let table_entry =
+    if si.si_packed then 1 else if si.si_slim then 2 else 4
+  in
   if count < 1 || 4 + (table_entry * count) > view.bv_len then
     raise (Corrupt "index block entry count out of range");
+  (* phase 38 'P': u8 entry-length table; entry positions
+     are its prefix sums, computed once per probe *)
+  let packed_offsets =
+    if si.si_packed then
+      match view.bv_offsets with
+      | Some offsets -> offsets
+      | None ->
+          let offsets = Array.make count 0 in
+          let pos = ref (4 + count) in
+          for i = 0 to count - 1 do
+            let len = Char.code bytes.[base + 4 + i] in
+            if len < 1 then
+              raise (Corrupt "packed entry length out of range");
+            offsets.(i) <- !pos;
+            pos := !pos + len
+          done;
+          if !pos > view.bv_len then
+            raise (Corrupt "packed block length mismatch");
+          view.bv_offsets <- Some offsets;
+          offsets
+    else [||]
+  in
   let entry_pos i =
     base
-    + (if si.si_slim then
+    + (if si.si_packed then packed_offsets.(i)
+       else if si.si_slim then
          (Char.code bytes.[base + 4 + (2 * i)] lsl 8)
          lor Char.code bytes.[base + 5 + (2 * i)]
        else u32_of_string bytes (base + 4 + (4 * i)))
@@ -7109,6 +7450,45 @@ let probe_block ~want_meta si blk key view =
     if si.si_compact then
       compare_key_at_compact bytes pos limit key
     else compare_key_at bytes pos limit key
+  in
+  (* packed keys may be delta-coded (Int keys only, tag
+     10); a full compact key compares in place exactly
+     as 'U', a delta key reconstructs from its restart
+     (at most 16 steps), and a view probed twice caches
+     every decoded key for O(1) warm compares *)
+  if si.si_packed then begin
+    view.bv_probes <- view.bv_probes + 1;
+    if view.bv_probes >= 32 && view.bv_keys = None
+       && (match blk.blk_first with Int _ -> true | _ -> false)
+    then begin
+      let keys = Array.make count Null in
+      for i = 0 to count - 1 do
+        keys.(i) <-
+          packed_key_at bytes limit entry_pos blk.blk_first i
+      done;
+      view.bv_keys <- Some keys
+    end
+  end;
+  let compare_i i =
+    if si.si_packed then
+      match view.bv_keys with
+      | Some keys -> compare_cell keys.(i) key
+      | None ->
+          let pos = entry_pos i in
+          if Char.code bytes.[pos] <> 10 then compare_at pos
+          else
+            match (key, blk.blk_first) with
+            | Int wanted, Int base ->
+                Int64.compare
+                  (Int64.add base
+                     (Int64.of_int
+                        (zigzag_value_at bytes (pos + 1) limit)))
+                  wanted
+            | Int _, _ ->
+                raise (Corrupt "packed key delta without base")
+            | Text _, _ -> -1 (* Int delta key < Text *)
+            | Null, _ -> 1 (* Int delta key > Null *)
+    else compare_at (entry_pos i)
   in
   (* phase 37 'U' row offset for entry [i]: absolute
      uvarint at the restart entry [i - i mod 16], zigzag
@@ -7127,16 +7507,17 @@ let probe_block ~want_meta si blk key view =
     in
     for j = from to i do
       let p =
-        key_cell_end_compact bytes (entry_pos j) limit
+        if si.si_packed then
+          packed_key_end bytes (entry_pos j) limit
+        else key_cell_end_compact bytes (entry_pos j) limit
       in
       if j = restart then begin
         let v, _ = uvarint_at bytes p limit in
         offset := v
       end
-      else begin
-        let d, _ = zigzag_at bytes p limit in
-        offset := !offset + d
-      end
+      else
+        offset :=
+          !offset + zigzag_value_at bytes p limit
     done;
     if !offset < 0 then
       raise (Corrupt "index row offset out of range");
@@ -7150,23 +7531,22 @@ let probe_block ~want_meta si blk key view =
   (match probe_estimate blk key count with
    | Some est when count > 16 ->
        let est = max 0 (min (count - 1) est) in
-       if compare_at (entry_pos est) < 0 then lo := est + 1
-       else hi := est
+       if compare_i est < 0 then lo := est + 1 else hi := est
    | _ -> ());
   while !lo < !hi do
     let mid = (!lo + !hi) / 2 in
-    if compare_at (entry_pos mid) < 0 then lo := mid + 1
-    else hi := mid
+    if compare_i mid < 0 then lo := mid + 1 else hi := mid
   done;
   let found = ref [] in
   let i = ref !lo in
   let more = ref true in
   while !more && !i < count do
     let pos = entry_pos !i in
-    if compare_at pos <> 0 then more := false
+    if compare_i !i <> 0 then more := false
     else begin
       let p =
-        if si.si_compact then
+        if si.si_packed then packed_key_end bytes pos limit
+        else if si.si_compact then
           key_cell_end_compact bytes pos limit
         else key_cell_end bytes pos limit
       in
@@ -7178,7 +7558,18 @@ let probe_block ~want_meta si blk key view =
          Phase 33: the 8-byte checksum is read as an
          [int64] value, no substring copy. *)
       let row_offset, row_len, checksum, seq, p =
-        if si.si_compact then begin
+        if si.si_packed then begin
+          (* phase 38: as 'U' but no per-entry checksum;
+             segment chunk checksums verify the row *)
+          let row_offset = compact_row_offset !i in
+          let _offset_field, p =
+            if !i mod 16 = 0 then uvarint_at bytes p limit
+            else zigzag_at bytes p limit
+          in
+          let row_len, p = uvarint_at bytes p limit in
+          (row_offset, row_len, Chunk64, 0, p)
+        end
+        else if si.si_compact then begin
           let row_offset = compact_row_offset !i in
           let _offset_field, p =
             if !i mod 16 = 0 then uvarint_at bytes p limit
@@ -7220,7 +7611,85 @@ let probe_block ~want_meta si blk key view =
         end
       in
       let meta, p =
-        if si.si_covering && want_meta then begin
+        if si.si_packed && want_meta then begin
+          (* absolute metadata (the writer's shape) decodes
+             directly; only a tag-10 delta field needs the
+             restart-chain replay below *)
+          let has_delta =
+            let p = ref p in
+            let found = ref false in
+            for _ = 1 to si.si_meta_cols do
+              if !p < limit && Char.code bytes.[!p] = 10 then
+                found := true;
+              p := skip_meta_cells_packed bytes !p limit 1
+            done;
+            !found
+          in
+          if not has_delta then begin
+            let meta, end_pos =
+              packed_meta_at bytes p limit si.si_meta_cols
+                (Array.make si.si_meta_cols None)
+            in
+            (Some meta, end_pos)
+          end
+          else begin
+          (* Int metadata may be delta-coded: replay the
+             restart chain, keeping the last entry's meta *)
+          let restart = !i - (!i mod 16) in
+          let prev = Array.make si.si_meta_cols None in
+          let meta = ref [] and end_pos = ref p in
+          for j = restart to !i do
+            let jp = packed_key_end bytes (entry_pos j) limit in
+            let _, jp =
+              if j mod 16 = 0 then uvarint_at bytes jp limit
+              else zigzag_at bytes jp limit
+            in
+            let _, jp = uvarint_at bytes jp limit in
+            if j = !i then begin
+              let m, jp =
+                packed_meta_at bytes jp limit si.si_meta_cols prev
+              in
+              meta := m;
+              end_pos := jp
+            end
+            else begin
+              (* predecessor: update [prev] only, no list *)
+              let p = ref jp in
+              for m = 0 to si.si_meta_cols - 1 do
+                if !p >= limit then
+                  raise (Corrupt "truncated");
+                let tag = Char.code bytes.[!p] in
+                if tag = 10 then begin
+                  let d, p' = zigzag_at bytes (!p + 1) limit in
+                  p := p';
+                  prev.(m) <-
+                    (match prev.(m) with
+                     | Some base ->
+                         Some (Int64.add base (Int64.of_int d))
+                     | None ->
+                         raise
+                           (Corrupt
+                              "packed meta delta without base"))
+                end
+                else if tag >= 1 && tag <= 8 then begin
+                  if !p + 1 + tag > limit then
+                    raise (Corrupt "truncated");
+                  prev.(m) <-
+                    Some (compact_int_at bytes (!p + 1) tag);
+                  p := !p + 1 + tag
+                end
+                else begin
+                  prev.(m) <- None;
+                  p :=
+                    skip_meta_cells_compact bytes !p limit 1
+                end
+              done
+            end
+          done;
+          (Some !meta, !end_pos)
+          end
+        end
+        else if si.si_covering && want_meta then begin
           let cur = { data = bytes; pos = p } in
           let meta =
             List.init si.si_meta_cols (fun _ ->
@@ -7233,15 +7702,17 @@ let probe_block ~want_meta si blk key view =
         end
         else if si.si_covering then
           ( None,
-            if si.si_compact then
+            if si.si_packed then
+              skip_meta_cells_packed bytes p limit si.si_meta_cols
+            else if si.si_compact then
               skip_meta_cells_compact bytes p limit si.si_meta_cols
             else skip_meta_cells bytes p limit si.si_meta_cols )
         else (None, p)
       in
       if row_len < 1 || row_len > max_record_bytes then
         raise (Corrupt "index row length out of range");
-      if (not si.si_slim) && seq >= si.si_n then
-        raise (Corrupt "index entry seq out of range");
+      if (not si.si_slim) && (not si.si_packed) && seq >= si.si_n
+      then raise (Corrupt "index entry seq out of range");
       if p > limit then
         raise (Corrupt "index entry out of range");
       found :=
@@ -7306,7 +7777,7 @@ let index_cache db ki t col =
              if
                payload.[0] = 'Y' || payload.[0] = 'Z'
                || payload.[0] = 'W' || payload.[0] = 'V'
-               || payload.[0] = 'U'
+               || payload.[0] = 'U' || payload.[0] = 'P'
              then begin
                (* phase 28/29 sorted segment, full parse (overlay
                   reconciliation): entries arrive in (key,
@@ -7325,7 +7796,9 @@ let index_cache db ki t col =
                    in
                    let count = get_u32 cur in
                    let table_entry =
-                     if si.si_slim then 2 else 4
+                     if si.si_packed then 1
+                     else if si.si_slim then 2
+                     else 4
                    in
                    if
                      count < 1
@@ -7336,17 +7809,39 @@ let index_cache db ki t col =
                        (Corrupt
                           "index block entry count out of range");
                    let offsets =
-                     Array.init count (fun _ ->
-                         if si.si_slim then begin
-                           need cur 2;
-                           let v =
-                             (Char.code payload.[cur.pos] lsl 8)
-                             lor Char.code payload.[cur.pos + 1]
-                           in
-                           cur.pos <- cur.pos + 2;
-                           v
-                         end
-                         else get_u32 cur)
+                     if si.si_packed then begin
+                       let offsets = Array.make count 0 in
+                       let pos = ref (4 + count) in
+                       for i = 0 to count - 1 do
+                         need cur 1;
+                         let len = Char.code payload.[cur.pos] in
+                         cur.pos <- cur.pos + 1;
+                         if len < 1 then
+                           raise
+                             (Corrupt
+                                "packed entry length out of \
+                                 range");
+                         offsets.(i) <- !pos;
+                         pos := !pos + len
+                       done;
+                       if !pos > blk.blk_len then
+                         raise
+                           (Corrupt
+                              "packed block length mismatch");
+                       offsets
+                     end
+                     else
+                       Array.init count (fun _ ->
+                           if si.si_slim then begin
+                             need cur 2;
+                             let v =
+                               (Char.code payload.[cur.pos] lsl 8)
+                               lor Char.code payload.[cur.pos + 1]
+                             in
+                             cur.pos <- cur.pos + 2;
+                             v
+                           end
+                           else get_u32 cur)
                    in
                    let prev_offset = ref 0 in
                    Array.iteri
@@ -7359,12 +7854,59 @@ let index_cache db ki t col =
                            (Corrupt "index entry out of range");
                        cur.pos <- blk.blk_offset + rel;
                        let key =
-                         if si.si_compact then
+                         if
+                           si.si_packed
+                           && cur.pos < String.length payload
+                           && Char.code payload.[cur.pos] = 10
+                         then begin
+                           cur.pos <- cur.pos + 1;
+                           match blk.blk_first with
+                           | Int base ->
+                               Int
+                                 (Int64.add base (get_zigzag cur))
+                           | _ ->
+                               raise
+                                 (Corrupt
+                                    "packed key delta without \
+                                     base")
+                         end
+                         else if si.si_compact then
                            get_cell_compact cur
                          else get_cell cur
                        in
                        let row_offset, row_len, checksum, seq =
-                         if si.si_compact then begin
+                         if si.si_packed then begin
+                           let row_offset =
+                             if entry_i mod 16 = 0 then begin
+                               let v = get_uvarint cur in
+                               if v < 0L
+                                  || v > 0x3fffffffffffffffL
+                               then
+                                 raise
+                                   (Corrupt
+                                      "index row offset out of \
+                                       range");
+                               Int64.to_int v
+                             end
+                             else
+                               !prev_offset
+                               + Int64.to_int (get_zigzag cur)
+                           in
+                           if row_offset < 0 then
+                             raise
+                               (Corrupt
+                                  "index row offset out of range");
+                           prev_offset := row_offset;
+                           let row_len64 = get_uvarint cur in
+                           if row_len64 > 0x7fffffffL then
+                             raise
+                               (Corrupt
+                                  "index row length out of range");
+                           ( row_offset,
+                             Int64.to_int row_len64,
+                             Chunk64, 0 )
+                         end
+                         else if si.si_compact then begin
                            let row_offset =
                              if entry_i mod 16 = 0 then begin
                                let v = get_uvarint cur in
@@ -7444,12 +7986,18 @@ let index_cache db ki t col =
                          end
                        in
                        if si.si_covering then
-                         for _ = 1 to si.si_meta_cols do
-                           ignore
-                             (if si.si_compact then
-                                get_cell_meta_compact cur
-                              else get_cell_meta cur)
-                         done;
+                         if si.si_packed then
+                           cur.pos <-
+                             skip_meta_cells_packed payload cur.pos
+                               (blk.blk_offset + blk.blk_len)
+                               si.si_meta_cols
+                         else
+                           for _ = 1 to si.si_meta_cols do
+                             ignore
+                               (if si.si_compact then
+                                  get_cell_meta_compact cur
+                                else get_cell_meta cur)
+                           done;
                        if
                          row_len < 1
                          || row_len > max_record_bytes
@@ -7457,7 +8005,10 @@ let index_cache db ki t col =
                          raise
                            (Corrupt
                               "index row length out of range");
-                       if (not si.si_slim) && seq >= si.si_n then
+                       if
+                         (not si.si_slim) && (not si.si_packed)
+                         && seq >= si.si_n
+                       then
                          raise
                            (Corrupt
                               "index entry seq out of range");
@@ -7962,6 +8513,11 @@ let parse_snap_row_at ~compact t col key data pos len checksum =
         String.sub (Digest.substring data pos len) 0 4 = pre
     | Fnv64 expected -> fnv1a64_sub data pos len = expected
     | Lane64 expected -> lane64_sub data pos len = expected
+    | Chunk64 ->
+        (* phase 38: the fetcher verified the covering
+           segment chunk(s) in full before handing the
+           row bytes here *)
+        true
   in
   if not checksum_ok then
     raise (Corrupt "index row checksum mismatch");
@@ -8030,6 +8586,112 @@ let snap_fd_for db t =
   | Some p -> base_fd db p
   | None -> raise (Corrupt "index row without base file")
 
+(* Phase 38 packed-row fetch: locate the segment holding
+   [offset], read and lane64-verify each 2048-byte chunk
+   the row spans (verified chunks cached per db, cleared
+   wholesale past the cap), and parse the row out of the
+   verified bytes.  A row whose segment carries no chunk
+   table is corruption, never a silent unverified read.
+   Raises [Corrupt] / [Unix_error]. *)
+let chunk_cache_cap = 512
+
+let verified_chunk db fd seg idx =
+  (* int key: segment offsets are frame-aligned and chunk
+     indexes stay well under 4096 for packed tables.
+     Verified chunks live in a bump arena (phase 31
+     lesson: per-chunk string allocation page faults cost
+     more than the read); the cache holds views into it,
+     reset wholesale with the arena past the cap. *)
+  let cache_key = (seg.seg_offset lsl 12) lor idx in
+  match db.last_chunk with
+  | Some (k, view) when k = cache_key -> view
+  | _ -> (
+      match Hashtbl.find_opt db.chunk_cache cache_key with
+      | Some view ->
+          db.last_chunk <- Some (cache_key, view);
+          view
+  | None ->
+      let start = idx * seg_chunk_bytes in
+      let len = min seg_chunk_bytes (seg.seg_len - start) in
+      if len < 1 || idx >= Array.length seg.seg_chunks then
+        raise (Corrupt "segment chunk out of range");
+      if Hashtbl.length db.chunk_cache >= chunk_cache_cap then begin
+        Hashtbl.clear db.chunk_cache;
+        db.chunk_arena <- [];
+        db.chunk_arena_used <- 0;
+        db.last_chunk <- None
+      end;
+      let arena, off =
+        match db.chunk_arena with
+        | chunk :: _
+          when db.chunk_arena_used + len <= Bytes.length chunk ->
+            let off = db.chunk_arena_used in
+            db.chunk_arena_used <- off + len;
+            (chunk, off)
+        | _ ->
+            let chunk = Bytes.create (max (256 * 1024) len) in
+            db.chunk_arena <- chunk :: db.chunk_arena;
+            db.chunk_arena_used <- len;
+            (chunk, 0)
+      in
+      read_exact_into_at_off fd (seg.seg_offset + 4 + start)
+        arena off len;
+      let data = Bytes.unsafe_to_string arena in
+      if lane64_sub data off len <> seg.seg_chunks.(idx) then
+        raise (Corrupt "segment chunk checksum mismatch");
+          let view = (data, off, len) in
+          Hashtbl.replace db.chunk_cache cache_key view;
+          db.last_chunk <- Some (cache_key, view);
+          view)
+
+let fetch_packed_row db fd t col key offset len =
+  let seg =
+    match t.snap with
+    | None -> raise (Corrupt "packed row without snapshot")
+    | Some st -> (
+        match
+          if Array.length st.st_segments = 1 then
+            let seg = st.st_segments.(0) in
+            if
+              offset >= seg.seg_offset + 4
+              && offset + len <= seg.seg_offset + 4 + seg.seg_len
+            then Some seg
+            else None
+          else
+            Array.find_opt
+              (fun seg ->
+                offset >= seg.seg_offset + 4
+                && offset + len <= seg.seg_offset + 4 + seg.seg_len)
+              st.st_segments
+        with
+        | Some seg -> seg
+        | None -> raise (Corrupt "packed row outside segments"))
+  in
+  if Array.length seg.seg_chunks = 0 then
+    raise (Corrupt "packed row without chunk table");
+  let rel = offset - (seg.seg_offset + 4) in
+  let first = rel / seg_chunk_bytes in
+  let last = (rel + len - 1) / seg_chunk_bytes in
+  let compact = db.base_format >= 5 in
+  if first = last then begin
+    let data, start, _len = verified_chunk db fd seg first in
+    parse_snap_row_at ~compact t col key data
+      (start + rel - (first * seg_chunk_bytes)) len Chunk64
+  end
+  else begin
+    let buf = Bytes.create len in
+    for idx = first to last do
+      let data, start, chunk_len = verified_chunk db fd seg idx in
+      let chunk_rel = idx * seg_chunk_bytes in
+      let from = max rel chunk_rel in
+      let upto = min (rel + len) (chunk_rel + chunk_len) in
+      Bytes.blit_string data (start + from - chunk_rel) buf
+        (from - rel) (upto - from)
+    done;
+    parse_snap_row_at ~compact t col key
+      (Bytes.unsafe_to_string buf) 0 len Chunk64
+  end
+
 (* Fetch the row behind one index entry, verifying snapshot
    rows against the index checksum and the key cell.
    Phase 31: the row is read into the reused read buffer
@@ -8040,6 +8702,8 @@ let snap_fd_for db t =
 let entry_row_fd db fd t col key = function
   | Live_row row -> row
   | Overlay_row (_, row) -> row
+  | Snap_row (offset, len, Chunk64) ->
+      fetch_packed_row db fd t col key offset len
   | Snap_row (offset, len, checksum) ->
       let compact = db.base_format >= 5 in
       if len <= read_buf_max then begin
@@ -8374,10 +9038,16 @@ let lookup_many_by db table column keys =
                             entries)
                         keys per_key_entries
                     in
+                    let packed_fetches = ref [] in
                     let snap_fetches =
                       List.concat_map
                         (List.filter_map (fun (key, entry, slot) ->
                              match entry with
+                             | Snap_row (offset, len, Chunk64) ->
+                                 packed_fetches :=
+                                   (offset, len, key, slot)
+                                   :: !packed_fetches;
+                                 None
                              | Snap_row (offset, len, checksum) ->
                                  Some
                                    (offset, len, checksum, key, slot)
@@ -8386,6 +9056,23 @@ let lookup_many_by db table column keys =
                                  None))
                         slots
                     in
+                    (* phase 38 packed rows verify via segment
+                       chunks; fetch in offset order so the
+                       chunk cache streams instead of
+                       thrashing on random key order *)
+                    if !packed_fetches <> [] then begin
+                      let fd = snap_fd_for db t in
+                      List.iter
+                        (fun (offset, len, key, slot) ->
+                          slot :=
+                            Some
+                              (fetch_packed_row db fd t col key
+                                 offset len))
+                        (List.sort
+                           (fun (a, _, _, _) (b, _, _, _) ->
+                             compare a b)
+                           !packed_fetches)
+                    end;
                     (* Phase 31 span-coalesced fetch in offset
                        order: consecutive rows whose gap is
                        small (<= 8 KiB of intervening bytes,
@@ -8882,14 +9569,34 @@ let decode_block_all_entries si blk view =
   let limit = base + view.bv_len in
   if view.bv_len < 4 then raise (Corrupt "index block truncated");
   let count = u32_of_string bytes base in
-  let table_entry = if si.si_slim then 2 else 4 in
+  let table_entry =
+    if si.si_packed then 1 else if si.si_slim then 2 else 4
+  in
   if count < 1 || 4 + (table_entry * count) > view.bv_len then
     raise (Corrupt "index block entry count out of range");
   ignore blk;
+  let packed_offsets =
+    if si.si_packed then begin
+      let offsets = Array.make count 0 in
+      let pos = ref (4 + count) in
+      for i = 0 to count - 1 do
+        let len = Char.code bytes.[base + 4 + i] in
+        if len < 1 then
+          raise (Corrupt "packed entry length out of range");
+        offsets.(i) <- !pos;
+        pos := !pos + len
+      done;
+      if !pos > view.bv_len then
+        raise (Corrupt "packed block length mismatch");
+      offsets
+    end
+    else [||]
+  in
   let prev_offset = ref 0 in
   List.init count (fun i ->
       let rel =
-        if si.si_slim then
+        if si.si_packed then packed_offsets.(i)
+        else if si.si_slim then
           (Char.code bytes.[base + 4 + (2 * i)] lsl 8)
           lor Char.code bytes.[base + 5 + (2 * i)]
         else u32_of_string bytes (base + 4 + (4 * i))
@@ -8899,12 +9606,34 @@ let decode_block_all_entries si blk view =
         raise (Corrupt "index entry out of range");
       let cur = { data = bytes; pos } in
       let key =
-        if si.si_compact then get_cell_compact cur
+        if si.si_packed && Char.code bytes.[pos] = 10 then begin
+          cur.pos <- pos + 1;
+          match blk.blk_first with
+          | Int base_key ->
+              Int (Int64.add base_key (get_zigzag cur))
+          | _ ->
+              raise (Corrupt "packed key delta without base")
+        end
+        else if si.si_compact then get_cell_compact cur
         else get_cell cur
       in
       let p = cur.pos in
       let row_offset, row_len, checksum, seq, p =
-        if si.si_compact then begin
+        if si.si_packed then begin
+          let row_offset, p =
+            if i mod 16 = 0 then uvarint_at bytes p limit
+            else begin
+              let d, p = zigzag_at bytes p limit in
+              (!prev_offset + d, p)
+            end
+          in
+          if row_offset < 0 then
+            raise (Corrupt "index row offset out of range");
+          prev_offset := row_offset;
+          let row_len, p = uvarint_at bytes p limit in
+          (row_offset, row_len, Chunk64, 0, p)
+        end
+        else if si.si_compact then begin
           let row_offset, p =
             if i mod 16 = 0 then uvarint_at bytes p limit
             else begin
@@ -8949,15 +9678,17 @@ let decode_block_all_entries si blk view =
       in
       let p =
         if si.si_covering then
-          if si.si_compact then
+          if si.si_packed then
+            skip_meta_cells_packed bytes p limit si.si_meta_cols
+          else if si.si_compact then
             skip_meta_cells_compact bytes p limit si.si_meta_cols
           else skip_meta_cells bytes p limit si.si_meta_cols
         else p
       in
       if row_len < 1 || row_len > max_record_bytes then
         raise (Corrupt "index row length out of range");
-      if (not si.si_slim) && seq >= si.si_n then
-        raise (Corrupt "index entry seq out of range");
+      if (not si.si_slim) && (not si.si_packed) && seq >= si.si_n
+      then raise (Corrupt "index entry seq out of range");
       if p > limit then raise (Corrupt "index entry out of range");
       (key, Snap_row (row_offset, row_len, checksum)))
 
@@ -9282,7 +10013,7 @@ let save_snapshot db path =
           write_all fd payload;
           write_all fd (lane64_bytes payload)
         in
-        write_all fd magic_v5;
+        write_all fd magic_v6;
         write_all fd plan.pl_header_frame;
         write_all fd plan.pl_dir_frame;
         List.iter write_frame plan.pl_segment_payloads;
@@ -9305,7 +10036,11 @@ let save_snapshot db path =
     db.base_len <- plan.pl_len;
     db.snapshot_len <- plan.pl_len;
     db.base_torn <- false;
-    db.base_format <- 5;
+    db.base_format <- 6;
+    Hashtbl.clear db.chunk_cache;
+    db.chunk_arena <- [];
+    db.chunk_arena_used <- 0;
+    db.last_chunk <- None;
     (* index caches may hold row offsets into the replaced
        file; drop them, the persisted segments are current *)
     List.iter
@@ -9404,7 +10139,7 @@ let journal_compaction_thresholds db =
 let save db path =
   let appendable =
     (not db.journal_overflow) && db.base_path = Some path
-    && db.base_format = 5
+    && db.base_format = 6
     &&
     match try Some (Unix.stat path) with Unix.Unix_error _ -> None with
     | Some st ->
@@ -9422,7 +10157,8 @@ let save db path =
       if
         db.base_path = Some path
         && (db.base_format = 1 || db.base_format = 2
-            || db.base_format = 3 || db.base_format = 4)
+            || db.base_format = 3 || db.base_format = 4
+            || db.base_format = 5)
         && Sys.file_exists path
       then begin
         let backup =
@@ -9656,10 +10392,11 @@ let load path =
     in
     if
       prefix = magic_v3 || prefix = magic_v4
-      || prefix = magic_v5
+      || prefix = magic_v5 || prefix = magic_v6
     then begin
       let format =
-        if prefix = magic_v5 then 5
+        if prefix = magic_v6 then 6
+        else if prefix = magic_v5 then 5
         else if prefix = magic_v4 then 4
         else 3
       in
