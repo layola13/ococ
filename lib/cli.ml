@@ -21426,13 +21426,36 @@ let auth_integrations_of ~activated ~config ~entries ~catalog ~credentials :
       }
       :: rows
   in
+  (* The gateway/Azure plugins drop their connect form when config
+     or the environment already names the gateway/resource
+     (Connect.gateway_base_url_preset / azure_resource_preset). *)
+  let configured_setting id key =
+    match List.assoc_opt id configured with
+    | Some provider -> (
+        match provider.Config.settings with
+        | Some settings -> Json.find key settings
+        | None -> None)
+    | None -> None
+  in
   let normalize (row : Auth_login.integration) =
+    let gateway_preset =
+      Connect.gateway_base_url_preset ~integration_id:row.id
+        ~config_base_url:(configured_setting row.id "baseURL")
+        ~getenv:Sys.getenv_opt
+    in
     let methods =
       List.filter_map
         (fun method_ ->
           match (row.id, method_) with
           | "azure", Auth_login.External_method { id = "azure-cli"; _ } ->
               None
+          | ( ("litellm" | "bifrost" | "portkey" | "kong"),
+              Auth_login.Key_method key )
+            when gateway_preset ->
+              Some (Auth_login.Key_method { key with form = None })
+          | "litellm", Auth_login.OAuth_method method_
+            when gateway_preset ->
+              Some (Auth_login.OAuth_method { method_ with form = None })
           | ( ("lmstudio" | "modal" | "openrouter"),
               Auth_login.Key_method key ) ->
               Some (Auth_login.Key_method { key with label = None })
@@ -21442,13 +21465,22 @@ let auth_integrations_of ~activated ~config ~entries ~catalog ~credentials :
                    {
                      key with
                      form =
-                       Some
-                         [
-                           Auth_login.form_field ~required:true
-                             ~title:"Enter Azure Resource Name"
-                             ~placeholder:"e.g. my-models"
-                             ~key:"resourceName" "string";
-                         ];
+                       (if
+                          Connect.azure_resource_preset
+                            ~config_resource_name:
+                              (configured_setting "azure" "resourceName")
+                            ~config_base_url:
+                              (configured_setting "azure" "baseURL")
+                            ~getenv:Sys.getenv_opt
+                        then None
+                        else
+                          Some
+                            [
+                              Auth_login.form_field ~required:true
+                                ~title:"Enter Azure Resource Name"
+                                ~placeholder:"e.g. my-models"
+                                ~key:"resourceName" "string";
+                            ]);
                    })
           | "amazon-bedrock", Auth_login.Key_method key ->
               Some
