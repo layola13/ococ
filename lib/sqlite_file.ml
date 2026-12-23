@@ -1610,6 +1610,33 @@ let dump_sql db =
    parent (the column collation is BINARY; this writer
    does not produce column COLLATE), verified on 3.45.1.
 
+   Phase 60: expression indexes.  [wi_keys] on a
+   write_index gives the key parts directly, each either
+   a plain column ([Wik_column]) or an expression
+   ([Wik_expr]) reusing the CHECK expression AST and its
+   sqlite evaluator; [wi_columns] remains the plain-only
+   shorthand and the two must not both be given.  The
+   btree key is the evaluated expression value (effective
+   row values, column affinity already applied, alias
+   column = rowid) followed by the rowid suffix, or on a
+   WITHOUT ROWID table the primary-key columns not
+   already present as plain key parts -- a bare-column
+   expression counts as that column, as sqlite stores it
+   (index_xinfo shows the column, not an expression).
+   Rendering is [(expr) [COLLATE x] [DESC]] per part, so
+   [wi_order] (phase 59) and [wi_where] (phase 58)
+   compose: a unique expression index judges duplicates
+   on evaluated values under the part collation (NULL
+   results never conflict), a partial expression index
+   holds only predicate-true rows.  Constant expressions
+   are allowed, as sqlite allows them; [rowid] is not a
+   column reference unless a real column bears the name,
+   as sqlite.  An expression unique index is not a
+   foreign-key parent (sqlite reports a foreign key
+   mismatch), so FK parent validation accepts only
+   all-plain key lists.  Evaluation errors on a row
+   (e.g. abs of the minimum integer) refuse the export.
+
    A user table named sqlite_sequence (any case) collides
    and refuses, as does any sqlite_-prefixed name already.
    [wi_where] on a write_index is a partial-index
@@ -1759,16 +1786,45 @@ type write_key_order = {
 let asc_binary_key_order =
   { wko_desc = false; wko_collate = Wcol_binary }
 
+(* one index key part (phase 60): a plain column or an
+   expression over the table's columns, evaluated with
+   the CHECK evaluator *)
+type write_index_key =
+  | Wik_column of string
+  | Wik_expr of write_check_expr
+
 type write_index = {
   wi_name : string;
   wi_table : string;
+  (* plain-column shorthand; [] when [wi_keys] is used.
+     Giving both refuses. *)
   wi_columns : string list;
   wi_unique : bool;
   wi_where : write_check_expr option;
-  (* per-column key order (phase 59), parallel to
-     [wi_columns]; [] means all ASC BINARY *)
+  (* per-part key order (phase 59), parallel to the key
+     parts; [] means all ASC BINARY *)
   wi_order : write_key_order list;
+  (* explicit key parts (phase 60); [] means the plain
+     [wi_columns] shorthand *)
+  wi_keys : write_index_key list;
 }
+
+(* effective key parts of an index declaration *)
+let index_keys ix =
+  if ix.wi_keys <> [] then ix.wi_keys
+  else List.map (fun c -> Wik_column c) ix.wi_columns
+
+(* plain columns of an all-plain key list, [None] if any
+   part is a real expression; a bare-column expression
+   counts as that column, as sqlite stores it *)
+let index_plain_columns ix =
+  let rec go acc = function
+    | [] -> Some (List.rev acc)
+    | Wik_column c :: rest -> go (c :: acc) rest
+    | Wik_expr (Wc_column c) :: rest -> go (c :: acc) rest
+    | Wik_expr _ :: _ -> None
+  in
+  go [] (index_keys ix)
 
 type write_check = {
   wc_name : string option;
@@ -1859,6 +1915,10 @@ type write_report = {
      indexes, rowid primary keys and WITHOUT ROWID keys
      (phase 59) *)
   wr_key_order_parts : int;
+  (* indexes with at least one expression key part, and
+     expression key parts in total (phase 60) *)
+  wr_expression_indexes : int;
+  wr_expression_parts : int;
 }
 
 let write_page_size = 4096
@@ -2289,14 +2349,17 @@ let expand_key_order orders n =
 let key_order_is_default o =
   (not o.wko_desc) && o.wko_collate = Wcol_binary
 
+(* [COLLATE x] [DESC] suffix of a rendered key part *)
+let render_key_order_suffix o =
+  (match o.wko_collate with
+   | Wcol_binary -> ""
+   | Wcol_nocase -> " COLLATE NOCASE"
+   | Wcol_rtrim -> " COLLATE RTRIM")
+  ^ if o.wko_desc then " DESC" else ""
+
 (* render one key part: "col" [COLLATE x] [DESC] *)
 let render_key_part cname o =
-  quote_ident cname
-  ^ (match o.wko_collate with
-     | Wcol_binary -> ""
-     | Wcol_nocase -> " COLLATE NOCASE"
-     | Wcol_rtrim -> " COLLATE RTRIM")
-  ^ if o.wko_desc then " DESC" else ""
+  quote_ident cname ^ render_key_order_suffix o
 
 (* local payload bytes kept on a table leaf page; the
    inverse of the reader's [local_payload_len] at
@@ -3010,6 +3073,14 @@ and render_binop op a b =
   "(" ^ render_check_expr a ^ " " ^ op ^ " "
   ^ render_check_expr b ^ ")"
 
+(* render one index key part (phase 60): a plain column,
+   or [(expr) [COLLATE x] [DESC]] for an expression *)
+let render_index_key_part key o =
+  (match key with
+   | Wik_column cname -> quote_ident cname
+   | Wik_expr expr -> "(" ^ render_check_expr expr ^ ")")
+  ^ render_key_order_suffix o
+
 let render_fk_action = function
   | Wfk_no_action -> None
   | Wfk_restrict -> Some "RESTRICT"
@@ -3614,30 +3685,52 @@ let write_sqlite_file_with_options db options path =
           bad
             ("sqlite export index " ^ ix.wi_name
              ^ " on unknown table: " ^ ix.wi_table);
-        if ix.wi_columns = [] then
+        if ix.wi_columns <> [] && ix.wi_keys <> [] then
+          bad
+            ("sqlite export index " ^ ix.wi_name
+             ^ " gives both wi_columns and wi_keys");
+        let keys = index_keys ix in
+        if keys = [] then
           bad ("sqlite export index with no columns: " ^ ix.wi_name);
         let cols = columns_of ix.wi_table in
+        (* key parts (phase 60): plain columns must exist;
+           expression parts reuse the CHECK validation,
+           column check and reader-reserved-phrase guard *)
         List.iter
-          (fun cname ->
-            if not (List.mem cname cols) then
-              bad
-                (Printf.sprintf
-                   "sqlite export index %s on unknown column \
-                    %s.%s"
-                   ix.wi_name ix.wi_table cname))
-          ix.wi_columns;
-        (* key order (phase 59) must parallel the columns *)
+          (function
+            | Wik_column cname ->
+                if not (List.mem cname cols) then
+                  bad
+                    (Printf.sprintf
+                       "sqlite export index %s on unknown \
+                        column %s.%s"
+                       ix.wi_name ix.wi_table cname)
+            | Wik_expr expr ->
+                validate_check_expr "expression index"
+                  ix.wi_table expr;
+                List.iter
+                  (fun cname ->
+                    if not (List.mem cname cols) then
+                      bad
+                        (Printf.sprintf
+                           "sqlite export expression index \
+                            %s on unknown column %s.%s"
+                           ix.wi_name ix.wi_table cname))
+                  (check_expr_columns [] expr);
+                guard_constraint_text ix.wi_table
+                  (render_check_expr expr))
+          keys;
+        (* key order (phase 59) must parallel the key parts *)
         if
           ix.wi_order <> []
-          && List.length ix.wi_order
-             <> List.length ix.wi_columns
+          && List.length ix.wi_order <> List.length keys
         then
           bad
             (Printf.sprintf
                "sqlite export index %s key order has %d \
                 parts for %d columns"
                ix.wi_name (List.length ix.wi_order)
-               (List.length ix.wi_columns));
+               (List.length keys));
         (* partial-index predicate (phase 58): same AST,
            same validation and reader-reserved-phrase
            guard as CHECK; columns must be the index's
@@ -3947,7 +4040,10 @@ let write_sqlite_file_with_options db options path =
                    (fun ix ->
                      ix.wi_unique && ix.wi_where = None
                      && ix.wi_table = fk.wfk_ref_table
-                     && same_set ix.wi_columns ref_cols)
+                     && (match index_plain_columns ix with
+                         | Some plain ->
+                             same_set plain ref_cols
+                         | None -> false))
                    options.wo_indexes
             in
             if not is_parent_key then
@@ -3989,13 +4085,19 @@ let write_sqlite_file_with_options db options path =
                       (fun ix ->
                         ix.wi_unique && ix.wi_where = None
                         && ix.wi_table = fk.wfk_ref_table
-                        && same_set ix.wi_columns ref_cols)
+                        && (match index_plain_columns ix with
+                            | Some plain ->
+                                same_set plain ref_cols
+                            | None -> false))
                       options.wo_indexes
                   with
-                  | Some ix ->
-                      List.combine ix.wi_columns
-                        (expand_key_order ix.wi_order
-                           (List.length ix.wi_columns))
+                  | Some ix -> (
+                      match index_plain_columns ix with
+                      | Some plain ->
+                          List.combine plain
+                            (expand_key_order ix.wi_order
+                               (List.length plain))
+                      | None -> [])
                   | None -> [])
             in
             if
@@ -4567,8 +4669,18 @@ let write_sqlite_file_with_options db options path =
                 in
                 go 0 columns
               in
-              let key_indexes =
-                List.map col_index ix.wi_columns
+              let keys = index_keys ix in
+              (* plain key columns (bare-column expressions
+                 count, phase 60): a WITHOUT ROWID suffix
+                 holds the primary-key columns not already
+                 present as plain key parts *)
+              let plain_key_columns =
+                List.filter_map
+                  (function
+                    | Wik_column cname -> Some cname
+                    | Wik_expr (Wc_column cname) -> Some cname
+                    | Wik_expr _ -> None)
+                  keys
               in
               (* entry suffix: the rowid, or -- on a
                  WITHOUT ROWID table (phase 56) -- the
@@ -4581,7 +4693,7 @@ let write_sqlite_file_with_options db options path =
                     Some
                       (List.filter_map
                          (fun cname ->
-                           if List.mem cname ix.wi_columns
+                           if List.mem cname plain_key_columns
                            then None
                            else Some (col_index cname))
                          pk_columns)
@@ -4595,14 +4707,14 @@ let write_sqlite_file_with_options db options path =
                 | Some pk_columns ->
                     List.filter_map
                       (fun (cname, o) ->
-                        if List.mem cname ix.wi_columns then
-                          None
+                        if List.mem cname plain_key_columns
+                        then None
                         else Some o)
                       (List.combine pk_columns wor_order)
               in
               let index_order =
                 expand_key_order ix.wi_order
-                  (List.length ix.wi_columns)
+                  (List.length keys)
               in
               (* partial index (phase 58): only rows whose
                  predicate is true enter the btree (false
@@ -4630,10 +4742,33 @@ let write_sqlite_file_with_options db options path =
                         = Some true)
                       (List.combine rowids effective_rows)
               in
+              (* key values (phase 60): plain columns read
+                 the effective row; expression parts are
+                 evaluated on it with the CHECK evaluator,
+                 so affinity, the rowid alias and sqlite
+                 three-valued semantics match CHECK and
+                 partial-index predicates *)
               let entries =
                 List.map
                   (fun (rowid, values) ->
-                    ( List.map (List.nth values) key_indexes,
+                    let env =
+                      lazy
+                        (List.map2
+                           (fun c (aff, v) -> (c, (aff, v)))
+                           columns
+                           (List.combine affinities values))
+                    in
+                    ( List.map
+                        (function
+                          | Wik_column cname ->
+                              List.nth values
+                                (col_index cname)
+                          | Wik_expr expr ->
+                              fst
+                                (eval_check_expr
+                                   "expression index" name
+                                   (Lazy.force env) expr))
+                        keys,
                       match suffix_indexes with
                       | None -> [ WInt rowid ]
                       | Some idxs ->
@@ -4687,7 +4822,7 @@ let write_sqlite_file_with_options db options path =
                   (if ix.wi_unique then "UNIQUE " else "")
                   (quote_ident ix.wi_name) (quote_ident name)
                   (String.concat ", "
-                     (List.map2 render_key_part ix.wi_columns
+                     (List.map2 render_index_key_part keys
                         index_order))
                   (match ix.wi_where with
                    | None -> ""
@@ -4916,7 +5051,7 @@ let write_sqlite_file_with_options db options path =
                (fun ix -> ix.wi_where <> None)
                options.wo_indexes);
         wr_key_order_parts =
-          let count orders =
+          (let count orders =
             List.length
               (List.filter
                  (fun o -> not (key_order_is_default o))
@@ -4931,7 +5066,28 @@ let write_sqlite_file_with_options db options path =
               0 options.wo_constraints
           + List.fold_left
               (fun acc (_, orders) -> acc + count orders)
-              0 options.wo_without_rowid_order }
+              0 options.wo_without_rowid_order);
+        wr_expression_indexes =
+          List.length
+            (List.filter
+               (fun ix ->
+                 List.exists
+                   (function
+                     | Wik_expr _ -> true
+                     | Wik_column _ -> false)
+                   ix.wi_keys)
+               options.wo_indexes);
+        wr_expression_parts =
+          List.fold_left
+            (fun acc ix ->
+              acc
+              + List.length
+                  (List.filter
+                     (function
+                       | Wik_expr _ -> true
+                       | Wik_column _ -> false)
+                     ix.wi_keys))
+            0 options.wo_indexes }
   with
   | Bad msg -> Error msg
   | Sys_error msg -> Error msg

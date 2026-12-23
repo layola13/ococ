@@ -5005,3 +5005,115 @@ phase58 0.0074/0.0161/0.0145，差异在噪声），
   未验；逐次 fsync 耐久口径差为已定性
   不降级项；稀疏散布 gap >1MiB 超稀疏与
   前两探针随机读未消（phase51 边界）。
+
+## 第六十阶段（2026-12-24，写者表达式索引）
+
+自选二选一：A) FTS 同序合成扩；B) 表达式索引。
+选 B：写者剩余缺口明记在案、复用 CHECK AST 求值
+即可全合成差分覆盖，FTS 合成同序已在 phase20/22
+覆盖、边际收益低。只合成数据，无 duck 格式变更
+（DUCKDB7），未动 duck_db.ml（与 defgraph bench
+副本逐字相同 cmp 核实）。
+
+### 机制（lib/sqlite_file.ml）
+
+- 新增 write_index_key（Wik_column / Wik_expr）与
+  write_index.wi_keys：显式键部列表，列与表达式可
+  混排；wi_columns 保留为纯列简写，两者同给拒绝。
+  报告新增 wr_expression_indexes（至少一个表达式
+  键部的索引数）与 wr_expression_parts（表达式
+  键部总数）。phase55-59 测试字面量补 wi_keys=[]，
+  计数不变，旧输出逐字不变。
+- btree 键 = 表达式求值（复用 CHECK AST 与 sqlite
+  求值器：有效行值、列亲和已施加、别名列 = rowid、
+  三值/亲和/文本数值解析同 CHECK）+ 后缀：rowid
+  表为 rowid，WITHOUT ROWID 表为未以纯列键部出现
+  的 PK 列（带 PK 自身序）。裸列表达式 ((x)) 按
+  sqlite 存储形计作该列（index_xinfo 显示列而非
+  表达式，亲核），后缀据此扣减。渲染
+  (expr) [COLLATE x] [DESC]，故 wi_order（phase59
+  DESC/COLLATE）与 wi_where（phase58 部分谓词）
+  直接组合：唯一表达式索引按求值 + collation 判
+  重、NULL 结果永不冲突，部分唯一只判入选行。
+- 常量表达式允许（sqlite 允许 (1) 索引，亲核）；
+  rowid 不是列引用（除非真有同名列，与 sqlite
+  一致）。表达式唯一索引不能作 FK 父键（真
+  sqlite 报 foreign key mismatch，亲核），FK 父键
+  校验只认全纯列键表（裸列表达式计纯列、可作
+  父键）。求值错误（如 abs(最小整数)，真 sqlite
+  建索引报 integer overflow）拒绝导出。
+- 拒绝面：wi_columns 与 wi_keys 同给、无键部、
+  未知纯列/表达式列、rowid 引用、空 coalesce、
+  保留短语字面量、wi_order 长度不符、唯一求值
+  重复（含部分入选重复）、非有限 real 字面量、
+  abs 最小整数求值错误、FK 父键表达式唯一，
+  均不留残文件。AST 之外函数（substr/cast/case
+  等）、列级 COLLATE/UNIQUE、DEFERRABLE/MATCH
+  FULL 仍不产，明记为界。
+
+### 差分验证（合成，Python sqlite3 3.45.1 真值）
+
+- OCaml 侧：lower(x) 序（NULL 先行、同值 rowid
+  序）、混合 (y+10) DESC + x NOCASE、length(x)+x、
+  常量 (1)、裸列 ((x))、唯一 lower 双 NULL 放行、
+  部分唯一 lower 只含谓词真行、coalesce 算术
+  NULL 传播、声明亲和喂表达式（'007'->7 后 +1=8、
+  'x'+1=1）、别名有效值喂表达式（id+1 后缀真实
+  rowid）、WOR 三后缀形（表达式全 PK 后缀、混合
+  余一列、裸列扣减）、渲染逐字核、20000 行唯一
+  DESC (n*2) 全序、13 类拒绝面。
+- Python 侧（同形合成文件 9 表 + big 20000 行）：
+  integrity_check ok、foreign_key_check 空；
+  index_xinfo 后缀形逐项对（表达式 cid=-2 + rowid
+  -1、WOR 全 PK/余一列、裸列显示列 cid）；
+  lower(x)='apple'、y+10=13、id+1=12 三计划均
+  SEARCH USING INDEX (<expr>=?) 且结果对；索引
+  扫描序与 OCaml 侧一致；big DESC 首三
+  39998/39996/39994。副本活体：唯一 lower 重复
+  拒、NULL 再插入放行、部分唯一入选重复拒、
+  未入选（flag=0/NULL）放行、裸列父键 FK 强制
+  （B 放行、Z 拒）、裸列唯一重复拒、唯一表达式
+  big 重复拒、新行 lower 索引维护可查；事后
+  integrity/foreign_key_check 仍干净。
+- 不声称 lion 合并门槛满足：仍缺虚拟表本体、
+  真实 opencode.db 全表导入/导出差分、FTS 真实
+  语料同序；本阶段只是写者补齐表达式索引。
+
+defgraph 复测（REPORT phase60 节）：large/DAG
+文件逐字不变，meta 0.0074 / 全行批量
+0.0144 / 单查 0.0145s（6 轮首轮不计中位，
+phase59 0.0072/0.0143/0.0144，差异在噪声），
+校验和不变；DAG 闭包 full 冷约 0.0007、热约
+0.00020s，meta 冷约 0.0005、热约 0.00017s
+（首跑 full 冷 0.0120 慢轮明记）。无回归
+（本阶段未动读路径）。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase60 29/29 ok。
+- phase19-59 基线 1612 ok 全过，加 phase60
+  共 1641 ok/0 fail（逐个亲跑计数）。显式
+  sqlite 子集（OPENCODE_KV_BACKEND=sqlite）10/10。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足：原生读者
+  覆盖 rowid/WOR、UTF-8/UTF-16、WAL、
+  overflow、生成列 STORED、FLOAT（Text
+  格），存量导入已接线；原生写者现可导出
+  duck 快照为带声明类型、普通/唯一/部分/
+  表达式/DESC/COLLATE 序索引、WITHOUT ROWID
+  表（含 PK 键序）与 PK/FK/CHECK/NOT NULL/
+  DEFAULT/AUTOINCREMENT 约束的 sqlite 文件。
+  仍缺虚拟表本体、真实 opencode.db 全表
+  导入/导出差分、FTS 真实语料同序、列级
+  COLLATE/UNIQUE、DEFERRABLE/MATCH FULL
+  等约束长尾、AST 外表达式函数。
+- sqlite3 CLI 子进程：存量导入已摘除；仍在
+  显式 --db sqlite、stray/legacy SQL 读者与
+  v1/next legacy 源，未动。
+- bear 真实图 sync/hash 复测、断电耐久
+  未验；逐次 fsync 耐久口径差为已定性
+  不降级项；稀疏散布 gap >1MiB 超稀疏与
+  前两探针随机读未消（phase51 边界）。

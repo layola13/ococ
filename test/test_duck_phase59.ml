@@ -65,7 +65,7 @@ let rtrim = { S.wko_desc = false; wko_collate = S.Wcol_rtrim }
 let idx ?(order = []) name table columns unique =
   { S.wi_name = name; wi_table = table;
     wi_columns = columns; wi_unique = unique;
-    wi_where = None; wi_order = order }
+    wi_where = None; wi_order = order; wi_keys = [] }
 
 let tc ?(pk = []) ?(pk_order = []) ?(fks = [])
     ?(auto = false) () =

@@ -56,7 +56,7 @@ let idx name table columns unique =
   { Sqlite_file.wi_name = name;
     wi_table = table;
     wi_columns = columns;
-    wi_unique = unique; wi_where = None; wi_order = [] }
+    wi_unique = unique; wi_where = None; wi_order = []; wi_keys = [] }
 
 let wor table pk =
   { Sqlite_file.no_write_options with

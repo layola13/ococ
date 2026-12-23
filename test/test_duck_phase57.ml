@@ -53,7 +53,7 @@ let scan_index path name =
 let idx name table columns unique =
   { S.wi_name = name; wi_table = table;
     wi_columns = columns; wi_unique = unique;
-    wi_where = None; wi_order = [] }
+    wi_where = None; wi_order = []; wi_keys = [] }
 
 let tc ?(pk = []) ?(nn = []) ?(defaults = []) ?(checks = [])
     ?(fks = []) () =
