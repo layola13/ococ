@@ -56780,3 +56780,355 @@ let () =
   line "capswire.sync_yes_then_da1" (cw67_script "enter;reply|\\x1b[?2026\\;1$y;reply|\\x1b[?62\\;22c");
   line "capswire.xtcap_no_value_rgb" (cw67_script "env|xterm,,,0,0,0,0;enter;reply|\\x1bP1+r524742\\x1b\\\\");
   line "capswire.kitty_and_kgfx" (cw67_script "enter;reply|\\x1b[?3u\\x1b_Gi=31\\;OK\\x1b\\\\");
+
+(* themewire (TUI68): byte mirror of th_tw_script.
+   ThTw config theme resolution (cli.json, tui.json
+   fallback only when cli.json missing, env-content
+   merge, light-else-dark, name default opencode,
+   custom recorded not loaded), scheme recorded only;
+   paint/caps via Pw66/Cw67 mirrors, JSON via JsonSu. *)
+module Tw68 = struct
+  type tw = {
+    mutable name : string; mutable mode : int;
+    mutable source : int; mutable env_applied : int;
+    mutable custom : int; mutable scheme : int;
+    mutable dir : string;
+    mutable loads : int; mutable changes : int;
+    mutable pw_name : string;
+  }
+  let starts s p =
+    String.length s >= String.length p
+    && String.sub s 0 (String.length p) = p
+  let rest s n = String.sub s n (String.length s - n)
+  let join dir name =
+    if dir = "" then name
+    else if dir.[String.length dir - 1] = '/'
+    then dir ^ name
+    else dir ^ "/" ^ name
+  let dir_of ocd xdg home =
+    if ocd <> "" then ocd
+    else join (if xdg <> "" then xdg
+               else join home ".config") "opencode"
+  (* (root_obj, theme_state, name_state, name,
+      mode_state, mode) *)
+  let extract text =
+    match JsonSu.parse text with
+    | Ok (JsonSu.Object _ as root) ->
+        (match JsonSu.find "theme" root with
+         | None -> (1, 0, 0, "", 0, "")
+         | Some (JsonSu.Object _ as theme) ->
+             let field k =
+               match JsonSu.find k theme with
+               | None -> (0, "")
+               | Some (JsonSu.String s) -> (1, s)
+               | Some _ -> (2, "") in
+             let (ns, nv) = field "name" in
+             let (ms, mv) = field "mode" in
+             (1, 1, ns, nv, ms, mv)
+         | Some _ -> (1, 2, 0, "", 0, ""))
+    | _ -> (0, 0, 0, "", 0, "")
+  let merge base overlay =
+    let (_, ots, ons, onv, oms, omv) = overlay in
+    if ots = 0 then base
+    else if ots = 2 then (1, 2, 0, "", 0, "")
+    else
+      let (_, bts, bns, bnv, bms, bmv) = base in
+      if bts <> 1 then overlay
+      else (1, 1,
+            (if ons <> 0 then ons else bns),
+            (if ons <> 0 then onv else bnv),
+            (if oms <> 0 then oms else bms),
+            (if oms <> 0 then omv else bmv))
+  let resolve tw cli_has cli_text tui_has tui_text envc =
+    let cfg = ref (0, 0, 0, "", 0, "") in
+    tw.source <- 0;
+    if cli_has <> 0 then begin
+      tw.source <- 1; cfg := extract cli_text
+    end else if tui_has <> 0 then begin
+      tw.source <- 2; cfg := extract tui_text
+    end;
+    tw.env_applied <- 0;
+    if envc <> "" then begin
+      let overlay = extract envc in
+      let (root_obj, _, _, _, _, _) = overlay in
+      if root_obj <> 0 then begin
+        cfg := merge !cfg overlay;
+        tw.env_applied <- 1
+      end
+    end;
+    let (_, _, ns, nv, ms, mv) = !cfg in
+    let name = if ns = 1 && nv <> "" then nv
+               else "opencode" in
+    let mode = if ms = 1 && mv = "light" then 0 else 1 in
+    tw.loads <- tw.loads + 1;
+    if name <> tw.name || mode <> tw.mode then
+      tw.changes <- tw.changes + 1;
+    tw.name <- name;
+    tw.mode <- mode;
+    tw.custom <- (if name = "opencode" then 0 else 1)
+  let apply_pw tw st =
+    if st.Pw66.theme = tw.mode && tw.pw_name = tw.name
+    then 0
+    else begin
+      st.Pw66.theme <- tw.mode;
+      tw.pw_name <- tw.name;
+      Pw66.invalidate st;
+      1
+    end
+  let trace tw cw st idx label =
+    Cw67.trace cw st idx label
+    ^ Printf.sprintf
+        ":%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d"
+        (String.length tw.name) (Pw66.checksum tw.name)
+        tw.mode tw.source tw.env_applied tw.custom
+        tw.scheme tw.loads tw.changes
+        (String.length tw.dir) (Pw66.checksum tw.dir)
+        (String.length tw.pw_name)
+        (Pw66.checksum tw.pw_name)
+  let script spec =
+    let cw : Cw67.cw = {
+      Cw67.term = "xterm-kitty"; prog = "";
+      colorterm = "truecolor"; tmux = 0; sty = 0;
+      remote = 0; win = 0; line = 0; sync = 0; tc = 0;
+      sync_rep = -1; answered = 0; m1016 = -1;
+      m2027 = -1; m2031 = -1; m1004 = -1; m2004 = -1;
+      tc_rep = 0; kitty = -1; kgfx = 0; scheme = -1;
+      focused = 1; version = ""; query_sent = 0;
+      replies = 0; changes = 0; timeouts = 0;
+      qlen = 0; qhash = 0 } in
+    ignore (Cw67.recompute cw);
+    let st : Pw66.st = {
+      cols = 24; rows_n = 6; sync = cw.Cw67.sync;
+      tc = cw.Cw67.tc;
+      theme = 1; line = 0; prev_rows = []; prev_w = 0;
+      prev_h = 0; prev_cx = -1; prev_cy = -1;
+      prev_style = -1; force_full = true;
+      focus_pending = false; paints = 0; noops = 0;
+      line_noops = 0; invalidations = 0; last_len = 0;
+      last_hash = 0; last_kind = "none"; cursor_x = -1;
+      cursor_y = -1; edit = ""; edit_cursor = 0; mode = 0;
+      hist = []; ac_visible = false; ac_query = "";
+      ac_selected = 0; phase = 0; footer = 0;
+      asking = false; loop_phase = 2 } in
+    let tw = {
+      name = "opencode"; mode = 1; source = 0;
+      env_applied = 0; custom = 0; scheme = -1;
+      dir = ""; loads = 0; changes = 0;
+      pw_name = "opencode" } in
+    let cli_has = ref 0 and cli_text = ref "" in
+    let tui_has = ref 0 and tui_text = ref "" in
+    let envc_text = ref "" in
+    let pending = ref "" in
+    Pw66.paint st;
+    let traces = ref [trace tw cw st 0 "start"] in
+    let ops = Ke60.split_esc spec ';' in
+    List.iteri (fun idx raw0 ->
+      let raw = Ke60.unesc raw0 in
+      let painted = ref false in
+      let label =
+        if starts raw "paths|" then begin
+          (match String.split_on_char ',' (rest raw 6) with
+           | [ocd; xdg; home] ->
+               let norm v = if v = "-" then "" else v in
+               tw.dir <- dir_of (norm ocd) (norm xdg)
+                           (norm home)
+           | _ -> ());
+          "paths"
+        end
+        else if starts raw "cfg|" then begin
+          let text = rest raw 4 in
+          if text = "-" then begin
+            cli_has := 0; cli_text := ""
+          end else begin
+            cli_has := 1; cli_text := text
+          end;
+          "cfg"
+        end
+        else if starts raw "tui|" then begin
+          let text = rest raw 4 in
+          if text = "-" then begin
+            tui_has := 0; tui_text := ""
+          end else begin
+            tui_has := 1; tui_text := text
+          end;
+          "tui"
+        end
+        else if starts raw "envc|" then begin
+          let text = rest raw 5 in
+          envc_text := (if text = "-" then "" else text);
+          "envc"
+        end
+        else if raw = "load" then begin
+          resolve tw !cli_has !cli_text !tui_has
+            !tui_text !envc_text;
+          if apply_pw tw st <> 0 then "load-change"
+          else "load-same"
+        end
+        else if raw = "enter" then begin
+          cw.Cw67.qlen <- 0; cw.Cw67.qhash <- 0;
+          if cw.Cw67.line <> 0 then "enter-line"
+          else if cw.Cw67.query_sent <> 0 then "enter-again"
+          else begin
+            cw.Cw67.query_sent <- cw.Cw67.query_sent + 1;
+            cw.Cw67.qlen <- String.length Cw67.query;
+            cw.Cw67.qhash <- Pw66.checksum Cw67.query;
+            "enter"
+          end
+        end
+        else if raw = "timeout" then begin
+          cw.Cw67.timeouts <- cw.Cw67.timeouts + 1;
+          "timeout"
+        end
+        else if raw = "paint" then "paint"
+        else if starts raw "reply|" then begin
+          let events = Cw67.feed pending (rest raw 6) in
+          let labels = List.map (fun (event, detail) ->
+            let l =
+              if starts event "caps:"
+                  || starts event "dcs:" then begin
+                let mask = Cw67.note cw detail in
+                if mask land 1 <> 0 then begin
+                  st.Pw66.sync <- cw.Cw67.sync;
+                  st.Pw66.tc <- cw.Cw67.tc;
+                  Pw66.invalidate st
+                end;
+                if detail = "focus:1"
+                    && not (Pw66.running st) then
+                  st.Pw66.focus_pending <- true;
+                Cw67.detail_label detail
+              end else if starts event "plain:" then
+                Cw67.plain_bytes st (rest event 6)
+              else "unknown-continue" in
+            tw.scheme <- cw.Cw67.scheme;
+            Pw66.paint st;
+            painted := true;
+            l) events in
+          match labels with
+          | [] -> "reply-none"
+          | _ -> String.concat "+" labels
+        end
+        else if raw = "line|on" then begin
+          cw.Cw67.line <- 1; st.Pw66.line <- 1; "line-on"
+        end
+        else if raw = "line|off" then begin
+          cw.Cw67.line <- 0; st.Pw66.line <- 0; "line-off"
+        end
+        else if starts raw "type|" then
+          Cw67.plain_bytes st (rest raw 5)
+        else if starts raw "submit|" then
+          Pw66.submit st (rest raw 7)
+        else if starts raw "tp|" then
+          Pw66.tp st (rest raw 3)
+        else if raw = "esc" then Pw66.esc_op st
+        else if starts raw "resize|" then begin
+          match String.split_on_char 'x' (rest raw 7) with
+          | [c; r] ->
+              let c = Pw66.clamp_cols (int_of_string c) in
+              let r = Pw66.clamp_rows (int_of_string r) in
+              if c = st.Pw66.cols && r = st.Pw66.rows_n
+              then "resize-same"
+              else begin
+                st.Pw66.cols <- c; st.Pw66.rows_n <- r;
+                Pw66.invalidate st; "resize"
+              end
+          | _ -> "bogus-op"
+        end
+        else "bogus-op" in
+      if not !painted then Pw66.paint st;
+      traces := trace tw cw st (idx + 1) label :: !traces) ops;
+    String.concat ";" (List.rev !traces)
+    ^ Printf.sprintf "#ops=%d" (List.length ops)
+end
+let tw68_script = Tw68.script
+
+let () =
+  line "themewire.paths_ocd_wins" (tw68_script "paths|/cfg/oc,/xdg,/home/u");
+  line "themewire.paths_ocd_trailing" (tw68_script "paths|/cfg/oc/,/xdg,/home/u");
+  line "themewire.paths_xdg" (tw68_script "paths|-,/xdg,/home/u");
+  line "themewire.paths_xdg_trailing" (tw68_script "paths|-,/xdg/,/home/u");
+  line "themewire.paths_home" (tw68_script "paths|-,-,/home/u");
+  line "themewire.paths_home_trailing" (tw68_script "paths|-,-,/home/u/");
+  line "themewire.paths_all_empty" (tw68_script "paths|-,-,-");
+  line "themewire.paths_relative_xdg" (tw68_script "paths|-,rel/xdg,/home/u");
+  line "themewire.paths_relative_home" (tw68_script "paths|-,-,relhome");
+  line "themewire.load_none" (tw68_script "load");
+  line "themewire.load_cli_empty_obj" (tw68_script "cfg|{};load");
+  line "themewire.load_cli_dark" (tw68_script "cfg|{\"theme\":{\"mode\":\"dark\"}};load");
+  line "themewire.load_cli_light" (tw68_script "cfg|{\"theme\":{\"mode\":\"light\"}};load");
+  line "themewire.load_cli_light_twice" (tw68_script "cfg|{\"theme\":{\"mode\":\"light\"}};load;load");
+  line "themewire.load_cli_name_only" (tw68_script "cfg|{\"theme\":{\"name\":\"dracula\"}};load");
+  line "themewire.load_cli_name_light" (tw68_script "cfg|{\"theme\":{\"name\":\"dracula\",\"mode\":\"light\"}};load");
+  line "themewire.load_cli_name_opencode_light" (tw68_script "cfg|{\"theme\":{\"name\":\"opencode\",\"mode\":\"light\"}};load");
+  line "themewire.load_cli_name_empty" (tw68_script "cfg|{\"theme\":{\"name\":\"\",\"mode\":\"light\"}};load");
+  line "themewire.load_cli_mode_empty" (tw68_script "cfg|{\"theme\":{\"mode\":\"\"}};load");
+  line "themewire.load_cli_mode_system" (tw68_script "cfg|{\"theme\":{\"mode\":\"system\"}};load");
+  line "themewire.load_cli_mode_caps" (tw68_script "cfg|{\"theme\":{\"mode\":\"Light\"}};load");
+  line "themewire.load_cli_mode_number" (tw68_script "cfg|{\"theme\":{\"mode\":1}};load");
+  line "themewire.load_cli_mode_bool" (tw68_script "cfg|{\"theme\":{\"mode\":true}};load");
+  line "themewire.load_cli_mode_null" (tw68_script "cfg|{\"theme\":{\"mode\":null}};load");
+  line "themewire.load_cli_name_number" (tw68_script "cfg|{\"theme\":{\"name\":42,\"mode\":\"light\"}};load");
+  line "themewire.load_cli_name_null" (tw68_script "cfg|{\"theme\":{\"name\":null,\"mode\":\"light\"}};load");
+  line "themewire.load_cli_theme_string" (tw68_script "cfg|{\"theme\":\"light\"};load");
+  line "themewire.load_cli_theme_null" (tw68_script "cfg|{\"theme\":null};load");
+  line "themewire.load_cli_theme_array" (tw68_script "cfg|{\"theme\":[]};load");
+  line "themewire.load_cli_no_theme" (tw68_script "cfg|{\"other\":1};load");
+  line "themewire.load_cli_root_array" (tw68_script "cfg|[1,2];load");
+  line "themewire.load_cli_root_string" (tw68_script "cfg|\"light\";load");
+  line "themewire.load_cli_invalid_json" (tw68_script "cfg|{bad;load");
+  line "themewire.load_cli_empty_file" (tw68_script "cfg|;load");
+  line "themewire.load_cli_trailing_comma" (tw68_script "cfg|{\"theme\":{\"mode\":\"light\",},};load");
+  line "themewire.load_cli_comment" (tw68_script "cfg|{\"theme\":/*c*/{\"mode\":\"light\"}};load");
+  line "themewire.load_cli_line_comment" (tw68_script "cfg|// hi\\n{\"theme\":{\"mode\":\"light\"}};load");
+  line "themewire.load_cli_dup_mode_last" (tw68_script "cfg|{\"theme\":{\"mode\":\"light\",\"mode\":\"dark\"}};load");
+  line "themewire.load_cli_dup_theme_last" (tw68_script "cfg|{\"theme\":{\"mode\":\"light\"},\"theme\":{\"mode\":\"dark\"}};load");
+  line "themewire.load_cli_nested_other" (tw68_script "cfg|{\"a\":{\"theme\":{\"mode\":\"light\"}}};load");
+  line "themewire.load_cli_name_escape" (tw68_script "cfg|{\"theme\":{\"name\":\"a\\\\nb\"}};load");
+  line "themewire.load_cli_name_unicode" (tw68_script "cfg|{\"theme\":{\"name\":\"dra\\\\u0063ula\"}};load");
+  line "themewire.load_cli_mode_unicode_escape" (tw68_script "cfg|{\"theme\":{\"mode\":\"li\\\\u0067ht\"}};load");
+  line "themewire.load_cli_whitespace" (tw68_script "cfg|  { \"theme\" : { \"mode\" : \"light\" } }  ;load");
+  line "themewire.load_cli_bom" (tw68_script "cfg|\\xef\\xbb\\xbf{\"theme\":{\"mode\":\"light\"}};load");
+  line "themewire.load_cli_name_spaces" (tw68_script "cfg|{\"theme\":{\"name\":\" my theme \"}};load");
+  line "themewire.load_cli_mode_spaces" (tw68_script "cfg|{\"theme\":{\"mode\":\" light\"}};load");
+  line "themewire.load_cli_name_semicolon" (tw68_script "cfg|{\"theme\":{\"name\":\"a\\;b\",\"mode\":\"light\"}};load");
+  line "themewire.load_tui_only" (tw68_script "tui|{\"theme\":{\"mode\":\"light\"}};load");
+  line "themewire.load_tui_name" (tw68_script "tui|{\"theme\":{\"name\":\"nord\",\"mode\":\"light\"}};load");
+  line "themewire.load_cli_wins_over_tui" (tw68_script "cfg|{\"theme\":{\"mode\":\"dark\"}};tui|{\"theme\":{\"mode\":\"light\"}};load");
+  line "themewire.load_cli_empty_tui_ignored" (tw68_script "cfg|{};tui|{\"theme\":{\"mode\":\"light\"}};load");
+  line "themewire.load_cli_invalid_tui_ignored" (tw68_script "cfg|{bad;tui|{\"theme\":{\"mode\":\"light\"}};load");
+  line "themewire.load_tui_invalid" (tw68_script "tui|{bad;load");
+  line "themewire.load_tui_then_cli_appears" (tw68_script "tui|{\"theme\":{\"mode\":\"light\"}};load;cfg|{\"theme\":{\"mode\":\"dark\"}};load");
+  line "themewire.load_cli_removed_tui_fallback" (tw68_script "cfg|{\"theme\":{\"mode\":\"light\"}};load;cfg|-;tui|{\"theme\":{\"name\":\"nord\",\"mode\":\"dark\"}};load");
+  line "themewire.load_both_missing_after" (tw68_script "cfg|{\"theme\":{\"mode\":\"light\"}};load;cfg|-;load");
+  line "themewire.envc_only" (tw68_script "envc|{\"theme\":{\"mode\":\"light\"}};load");
+  line "themewire.envc_over_cli_mode" (tw68_script "cfg|{\"theme\":{\"name\":\"dracula\",\"mode\":\"dark\"}};envc|{\"theme\":{\"mode\":\"light\"}};load");
+  line "themewire.envc_over_cli_name" (tw68_script "cfg|{\"theme\":{\"name\":\"dracula\",\"mode\":\"light\"}};envc|{\"theme\":{\"name\":\"nord\"}};load");
+  line "themewire.envc_no_theme" (tw68_script "cfg|{\"theme\":{\"mode\":\"light\"}};envc|{\"other\":1};load");
+  line "themewire.envc_theme_string" (tw68_script "cfg|{\"theme\":{\"name\":\"dracula\",\"mode\":\"light\"}};envc|{\"theme\":\"x\"};load");
+  line "themewire.envc_theme_obj_base_string" (tw68_script "cfg|{\"theme\":\"x\"};envc|{\"theme\":{\"mode\":\"light\"}};load");
+  line "themewire.envc_invalid" (tw68_script "cfg|{\"theme\":{\"mode\":\"light\"}};envc|{bad;load");
+  line "themewire.envc_nonobject" (tw68_script "cfg|{\"theme\":{\"mode\":\"light\"}};envc|[1];load");
+  line "themewire.envc_empty" (tw68_script "cfg|{\"theme\":{\"mode\":\"light\"}};envc|;load");
+  line "themewire.envc_mode_nonstring" (tw68_script "cfg|{\"theme\":{\"mode\":\"light\"}};envc|{\"theme\":{\"mode\":1}};load");
+  line "themewire.envc_name_empty" (tw68_script "cfg|{\"theme\":{\"name\":\"dracula\"}};envc|{\"theme\":{\"name\":\"\"}};load");
+  line "themewire.envc_over_tui" (tw68_script "tui|{\"theme\":{\"mode\":\"dark\"}};envc|{\"theme\":{\"mode\":\"light\"}};load");
+  line "themewire.envc_cleared" (tw68_script "cfg|{\"theme\":{\"mode\":\"dark\"}};envc|{\"theme\":{\"mode\":\"light\"}};load;envc|-;load");
+  line "themewire.scheme_light_dark_config" (tw68_script "cfg|{\"theme\":{\"mode\":\"dark\"}};load;reply|\\x1b[?997\\;2n");
+  line "themewire.scheme_dark_light_config" (tw68_script "cfg|{\"theme\":{\"mode\":\"light\"}};load;reply|\\x1b[?997\\;1n");
+  line "themewire.scheme_no_config" (tw68_script "reply|\\x1b[?997\\;2n");
+  line "themewire.scheme_then_load_light" (tw68_script "reply|\\x1b[?997\\;1n;cfg|{\"theme\":{\"mode\":\"light\"}};load");
+  line "themewire.scheme_malformed" (tw68_script "cfg|{\"theme\":{\"mode\":\"light\"}};load;reply|\\x1b[?997n");
+  line "themewire.scheme_change_twice" (tw68_script "cfg|{\"theme\":{\"mode\":\"light\"}};load;reply|\\x1b[?997\\;2n;reply|\\x1b[?997\\;1n");
+  line "themewire.light_type" (tw68_script "cfg|{\"theme\":{\"mode\":\"light\"}};load;type|hi");
+  line "themewire.light_resize" (tw68_script "cfg|{\"theme\":{\"mode\":\"light\"}};load;resize|40x8");
+  line "themewire.name_change_only_repaint" (tw68_script "cfg|{\"theme\":{\"name\":\"dracula\"}};load;cfg|{\"theme\":{\"name\":\"nord\"}};load");
+  line "themewire.mode_flip_flop" (tw68_script "cfg|{\"theme\":{\"mode\":\"light\"}};load;cfg|{\"theme\":{\"mode\":\"dark\"}};load;cfg|{\"theme\":{\"mode\":\"light\"}};load");
+  line "themewire.line_mode_load" (tw68_script "line|on;cfg|{\"theme\":{\"mode\":\"light\"}};load;line|off");
+  line "themewire.load_after_type" (tw68_script "type|hi;cfg|{\"theme\":{\"mode\":\"light\"}};load");
+  line "themewire.bogus_op" (tw68_script "cfg|{\"theme\":{\"mode\":\"light\"}};bogus;load");
+  line "themewire.paint_noop_after_load" (tw68_script "cfg|{\"theme\":{\"mode\":\"light\"}};load;paint;paint");
+  line "themewire.paths_then_load" (tw68_script "paths|/cfg/oc,-,-;cfg|{\"theme\":{\"mode\":\"light\"}};load");
+  line "themewire.enter_query_scheme" (tw68_script "enter;reply|\\x1b[?997\\;2n;cfg|{\"theme\":{\"mode\":\"dark\"}};load");
+  line "themewire.submit_after_light" (tw68_script "cfg|{\"theme\":{\"mode\":\"light\"}};load;submit|hi;tp|ok");
+  line "themewire.cfg_big_other_keys" (tw68_script "cfg|{\"a\":1,\"b\":[1,2,{\"c\":\"x\"}],\"theme\":{\"mode\":\"light\",\"extra\":true}};load");
+  line "themewire.name_opencode_classic" (tw68_script "cfg|{\"theme\":{\"name\":\"opencode-classic\"}};load");
+  line "themewire.name_custom_reload_same" (tw68_script "cfg|{\"theme\":{\"name\":\"dracula\",\"mode\":\"dark\"}};load;load");

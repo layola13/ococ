@@ -57230,6 +57230,7 @@ struct ThPw {
     sync: i64,
     tc: i64,
     theme: i64,
+    theme_name: Str,
     line: i64,
     paints: i64,
     noops: i64,
@@ -57263,7 +57264,8 @@ fn th_pw_new(cols: i64, rows: i64, sync: i64, tc: i64,
         focus: th_focus_repaint_new(),
         cols: th_pw_clamp_cols(cols),
         rows_n: th_pw_clamp_rows(rows),
-        sync: sync, tc: tc, theme: theme, line: line,
+        sync: sync, tc: tc, theme: theme,
+        theme_name: th_s("opencode"), line: line,
         paints: 0, noops: 0, line_noops: 0,
         invalidations: 0, writes: 0, write_bytes: 0,
         last_len: 0, last_hash: 0, last_kind: th_s("none"),
@@ -58199,6 +58201,519 @@ fn th_cw_script(spec: Str) -> Str {
         };
         th_push_str(&trace, th_cw_trace(&cw, &pw, &h, &sw,
             &loop, oi as i64 + 1, label));
+        oi = oi + 1;
+    }
+    let out: Str = th_lc_join(&trace, th_s(";"));
+    out = th_cat(out, th_s("#ops="));
+    out = th_cat(out, th_dl_i(len(ops) as i64));
+    return out;
+}
+
+// ---------- themewire (TUI68) ----------
+// Bin theme was hard-coded dark (th_pw_new theme 1) and
+// paintwire theme| only script-injected. Lib semantics:
+// settings store = load_config(config/cli.json)
+// (tui_data.ml settings_stored_of_env, tui_effects.ml
+// load_config): tui.json is a read-only migration
+// fallback read only while cli.json does not exist,
+// OPENCODE_CLI_CONFIG_CONTENT (record only, invalid
+// ignored) deep-merges over the file content.
+// theme.mode: "light" -> Light, anything else -> Dark
+// (tui_wiring.ml:781, setting_string: non-empty string
+// only). theme.name: non-empty string else "opencode".
+// Config dir (global_paths.ml): OPENCODE_CONFIG_DIR
+// non-empty wins, else (XDG_CONFIG_HOME non-empty else
+// HOME/.config)/opencode; the passwd-home fallback when
+// HOME is unset/empty is NOT wired (disclosed: HOME
+// only, empty HOME yields relative .config/opencode).
+// Non-opencode/custom names are recorded (custom=1)
+// but the custom/builtin theme registry is NOT wired:
+// paint tokens stay the built-in opencode set and the
+// name is never claimed loaded. Caps color scheme is
+// recorded only and never drives mode. Theme toggle /
+// ac dispatch untouched. The bin reads config once at
+// startup, read-only: nothing is written or migrated.
+
+struct ThTwCfg {
+    root_obj: i64,
+    theme_state: i64,
+    name_state: i64,
+    name: Str,
+    mode_state: i64,
+    mode: Str,
+}
+
+fn th_tw_cfg_empty() -> ThTwCfg {
+    return ThTwCfg {
+        root_obj: 0, theme_state: 0,
+        name_state: 0, name: th_s(""),
+        mode_state: 0, mode: th_s(""),
+    };
+}
+
+// Extract theme name/mode presence from config text.
+// theme_state: 0 absent, 1 object, 2 present non-object.
+// name/mode_state: 0 absent, 1 string, 2 non-string.
+// Parse failure / non-object root -> empty (lib
+// load_config: invalid file = {}, get_path on a
+// non-object finds nothing). Last duplicate key wins
+// (lib Json dedup_fields), hence th_tw_find_last over
+// th_json_find's first match.
+fn th_tw_find_last(j: &ThJson, node: i64, key: Str) -> i64 {
+    if node < 0 || j.kinds[node as usize] != 5 {
+        return 0 - 1;
+    };
+    let found: i64 = 0 - 1;
+    let i: i64 = 0;
+    while i < j.kcount[node as usize] {
+        let at: i64 = j.kstart[node as usize] + i;
+        if th_eq(j.keys[at as usize], key) {
+            found = j.kids[at as usize];
+        };
+        i = i + 1;
+    }
+    return found;
+}
+
+fn th_tw_extract(text: Str) -> ThTwCfg {
+    let out: ThTwCfg = th_tw_cfg_empty();
+    let j: ThJson = th_json_new();
+    let root: i64 = th_json_parse(&j, text);
+    if root < 0 || j.kinds[root as usize] != 5 {
+        return out;
+    };
+    out.root_obj = 1;
+    let theme: i64 = th_tw_find_last(&j, root, th_s("theme"));
+    if theme < 0 { return out; };
+    if j.kinds[theme as usize] != 5 {
+        out.theme_state = 2;
+        return out;
+    };
+    out.theme_state = 1;
+    let name: i64 = th_tw_find_last(&j, theme, th_s("name"));
+    if name >= 0 {
+        if j.kinds[name as usize] == 3 {
+            out.name_state = 1;
+            out.name = j.vals[name as usize];
+        } else {
+            out.name_state = 2;
+        };
+    };
+    let mode: i64 = th_tw_find_last(&j, theme, th_s("mode"));
+    if mode >= 0 {
+        if j.kinds[mode as usize] == 3 {
+            out.mode_state = 1;
+            out.mode = j.vals[mode as usize];
+        } else {
+            out.mode_state = 2;
+        };
+    };
+    return out;
+}
+
+// merge_records restricted to theme: overlay theme
+// absent keeps base; overlay theme non-object replaces;
+// both objects deep-merge per field (a present overlay
+// field wins even when non-string); overlay object over
+// absent/non-object base replaces.
+fn th_tw_merge(base: ThTwCfg, overlay: ThTwCfg) -> ThTwCfg {
+    if overlay.theme_state == 0 { return base; };
+    if overlay.theme_state == 2 {
+        let out: ThTwCfg = th_tw_cfg_empty();
+        out.root_obj = 1;
+        out.theme_state = 2;
+        return out;
+    };
+    if base.theme_state != 1 { return overlay; };
+    let out: ThTwCfg = base;
+    if overlay.name_state != 0 {
+        out.name_state = overlay.name_state;
+        out.name = overlay.name;
+    };
+    if overlay.mode_state != 0 {
+        out.mode_state = overlay.mode_state;
+        out.mode = overlay.mode;
+    };
+    return out;
+}
+
+struct ThTw {
+    name: Str,
+    mode: i64,
+    source: i64,
+    env_applied: i64,
+    custom: i64,
+    scheme: i64,
+    dir: Str,
+    loads: i64,
+    changes: i64,
+}
+
+fn th_tw_new() -> ThTw {
+    return ThTw {
+        name: th_s("opencode"), mode: 1, source: 0,
+        env_applied: 0, custom: 0, scheme: 0 - 1,
+        dir: th_s(""), loads: 0, changes: 0,
+    };
+}
+
+// Pure config-dir resolution; "" collapses unset/empty
+// (env_or: empty falls back). See header for the
+// unwired passwd-home fallback.
+fn th_tw_dir_of(ocd: Str, xdg: Str, home: Str) -> Str {
+    if ocd.len > 0 { return ocd; };
+    let root: Str = xdg;
+    if root.len == 0 {
+        root = th_join(home, th_s(".config"));
+    };
+    return th_join(root, th_s("opencode"));
+}
+
+fn th_tw_config_dir() -> Str {
+    return th_tw_dir_of(
+        th_env_or(th_getenv(th_s("OPENCODE_CONFIG_DIR")),
+            th_s("")),
+        th_env_or(th_getenv(th_s("XDG_CONFIG_HOME")),
+            th_s("")),
+        th_env_or(th_getenv(th_s("HOME")), th_s("")));
+}
+
+// Resolve effective name/mode from injected file texts.
+// source: 0 neither file, 1 cli.json, 2 tui.json
+// fallback (read only when cli.json is missing).
+// envc_text "" = OPENCODE_CLI_CONFIG_CONTENT unset/
+// empty (ignored); a non-object/invalid overlay is
+// ignored (env_applied stays 0).
+fn th_tw_resolve(tw: &ThTw, cli_has: i64, cli_text: Str,
+                 tui_has: i64, tui_text: Str,
+                 envc_text: Str) {
+    let cfg: ThTwCfg = th_tw_cfg_empty();
+    tw.source = 0;
+    if cli_has != 0 {
+        tw.source = 1;
+        cfg = th_tw_extract(cli_text);
+    } else if tui_has != 0 {
+        tw.source = 2;
+        cfg = th_tw_extract(tui_text);
+    };
+    tw.env_applied = 0;
+    if envc_text.len > 0 {
+        let overlay: ThTwCfg = th_tw_extract(envc_text);
+        if overlay.root_obj != 0 {
+            cfg = th_tw_merge(cfg, overlay);
+            tw.env_applied = 1;
+        };
+    };
+    let name: Str = th_s("opencode");
+    if cfg.name_state == 1 && cfg.name.len > 0 {
+        name = cfg.name;
+    };
+    let mode: i64 = 1;
+    if cfg.mode_state == 1
+            && th_eq(cfg.mode, th_s("light")) {
+        mode = 0;
+    };
+    tw.loads = tw.loads + 1;
+    if th_eq(name, tw.name) == false || mode != tw.mode {
+        tw.changes = tw.changes + 1;
+    };
+    tw.name = name;
+    tw.mode = mode;
+    tw.custom = 0;
+    if th_eq(name, th_s("opencode")) == false {
+        tw.custom = 1;
+    };
+}
+
+// Bin startup load, read-only: cli.json first, tui.json
+// only when cli.json is missing; never writes/migrates.
+// Read cap 1 MiB disclosed (th_read_file max_bytes).
+fn th_tw_load_real() -> ThTw {
+    let tw: ThTw = th_tw_new();
+    tw.dir = th_tw_config_dir();
+    let cli_has: i64 = 0;
+    let cli_text: Str = th_s("");
+    let tui_has: i64 = 0;
+    let tui_text: Str = th_s("");
+    match th_read_file(th_join(tw.dir, th_s("cli.json")),
+            1048576) {
+        Option::Some(text) => {
+            cli_has = 1;
+            cli_text = text;
+        },
+        Option::None => {},
+    };
+    if cli_has == 0 {
+        match th_read_file(th_join(tw.dir, th_s("tui.json")),
+                1048576) {
+            Option::Some(text) => {
+                tui_has = 1;
+                tui_text = text;
+            },
+            Option::None => {},
+        };
+    };
+    th_tw_resolve(&tw, cli_has, cli_text, tui_has,
+        tui_text,
+        th_env_or(
+            th_getenv(th_s("OPENCODE_CLI_CONFIG_CONTENT")),
+            th_s("")));
+    return tw;
+}
+
+// theme.mode/name into ThPw; invalidate on any change.
+fn th_tw_apply_pw(tw: &ThTw, pw: &ThPw) -> i64 {
+    if pw.theme == tw.mode
+            && th_eq(pw.theme_name, tw.name) {
+        return 0;
+    };
+    pw.theme = tw.mode;
+    pw.theme_name = tw.name;
+    th_pw_invalidate(pw);
+    return 1;
+}
+
+// Caps color scheme recorded only; never drives mode.
+fn th_tw_note_scheme(tw: &ThTw, scheme: i64) {
+    tw.scheme = scheme;
+}
+
+fn th_tw_trace(tw: &ThTw, cw: &ThCw, pw: &ThPw,
+               h: &ThHw, sw: &ThSw, loop: &ThLoop,
+               idx: i64, label: Str) -> Str {
+    let out: Str = th_cw_trace(cw, pw, h, sw, loop, idx,
+        label);
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_dl_i(tw.name.len as i64));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(th_text_checksum(tw.name)));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(tw.mode));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(tw.source));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(tw.env_applied));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(tw.custom));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(tw.scheme));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(tw.loads));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(tw.changes));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(tw.dir.len as i64));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(th_text_checksum(tw.dir)));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(pw.theme_name.len as i64));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(th_text_checksum(
+        pw.theme_name)));
+    return out;
+}
+
+// Script ops (; separated), paint after every op and
+// after every drained decoder event in reply|, exactly
+// like the bin: paths|ocd,xdg,home, cfg|<text or ->,
+// tui|<text or ->, envc|<text or ->, load, enter,
+// timeout, reply|<raw bytes>, type|<text>,
+// submit|<text>, tp|<kind>, esc, resize|<c>x<r>,
+// line|on/off, paint. Initial paint op 0 (dark
+// opencode default, env xterm-kitty + truecolor).
+// Injected file/env texts are disclosed per item; the
+// bin reads the real files/env instead.
+fn th_tw_script(spec: Str) -> Str {
+    let h: ThHw = th_hw_new();
+    h.fuzzy = 1;
+    h.rows_override = 0;
+    h.width = 24;
+    h.ke.defer_settle = 1;
+    let loop: ThLoop = th_loop_new();
+    loop.phase = 2;
+    loop.draws = 1;
+    let session: ThSession = th_session_new();
+    h.ke.mask1 = th_session_event(&session, 0, 0);
+    let sw: ThSw = th_sw_new();
+    let cw: ThCw = th_cw_new(th_s("xterm-kitty"),
+        th_s(""), th_s("truecolor"), 0, 0, 0, 0, 0);
+    let pw: ThPw = th_pw_new(24, 6, cw.sync, cw.tc, 1, 0);
+    let dec: ThDecoder = th_decoder_new();
+    let tw: ThTw = th_tw_new();
+    let cli_has: i64 = 0;
+    let cli_text: Str = th_s("");
+    let tui_has: i64 = 0;
+    let tui_text: Str = th_s("");
+    let envc_text: Str = th_s("");
+    let trace: Vec<Str> = Vec::new();
+    th_pw_paint(&pw, &h, &sw, &loop);
+    th_push_str(&trace, th_tw_trace(&tw, &cw, &pw, &h,
+        &sw, &loop, 0, th_s("start")));
+    let ops: Vec<Str> = th_dl_split(spec, 59);
+    let oi: u64 = 0;
+    while oi < len(ops) {
+        let raw: Str = th_xt_unesc(ops[oi]);
+        let label: Str = th_s("");
+        let painted: i64 = 0;
+        if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("paths|")) {
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 6, raw.len - 6), 44);
+            let ocd: Str = th_dl_f(&f, 0);
+            if th_eq(ocd, th_s("-")) { ocd = th_s(""); };
+            let xdg: Str = th_dl_f(&f, 1);
+            if th_eq(xdg, th_s("-")) { xdg = th_s(""); };
+            let home: Str = th_dl_f(&f, 2);
+            if th_eq(home, th_s("-")) { home = th_s(""); };
+            tw.dir = th_tw_dir_of(ocd, xdg, home);
+            label = th_s("paths");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("cfg|")) {
+            let text: Str = str_sub(raw, 4, raw.len - 4);
+            if th_eq(text, th_s("-")) {
+                cli_has = 0;
+                cli_text = th_s("");
+            } else {
+                cli_has = 1;
+                cli_text = text;
+            };
+            label = th_s("cfg");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("tui|")) {
+            let text: Str = str_sub(raw, 4, raw.len - 4);
+            if th_eq(text, th_s("-")) {
+                tui_has = 0;
+                tui_text = th_s("");
+            } else {
+                tui_has = 1;
+                tui_text = text;
+            };
+            label = th_s("tui");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("envc|")) {
+            let text: Str = str_sub(raw, 5, raw.len - 5);
+            if th_eq(text, th_s("-")) {
+                envc_text = th_s("");
+            } else {
+                envc_text = text;
+            };
+            label = th_s("envc");
+        } else if th_eq(raw, th_s("load")) {
+            th_tw_resolve(&tw, cli_has, cli_text, tui_has,
+                tui_text, envc_text);
+            if th_tw_apply_pw(&tw, &pw) != 0 {
+                label = th_s("load-change");
+            } else {
+                label = th_s("load-same");
+            };
+        } else if th_eq(raw, th_s("enter")) {
+            let q: Str = th_cw_query(&cw);
+            if q.len > 0 {
+                label = th_s("enter");
+            } else if cw.line != 0 {
+                label = th_s("enter-line");
+            } else {
+                label = th_s("enter-again");
+            };
+        } else if th_eq(raw, th_s("timeout")) {
+            th_cw_timeout(&cw);
+            label = th_s("timeout");
+        } else if th_eq(raw, th_s("paint")) {
+            label = th_s("paint");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("reply|")) {
+            th_decoder_feed(&dec,
+                str_sub(raw, 6, raw.len - 6));
+            let labels: Vec<Str> = Vec::new();
+            while len(dec.queue) as i64 > 0 {
+                let event: Str = th_decoder_next(&dec);
+                let ev_label: Str = th_cw_event(&cw, &pw,
+                    &sw, &h, &loop, &session, &dec, event);
+                th_tw_note_scheme(&tw, cw.scheme);
+                th_push_str(&labels, ev_label);
+                th_pw_paint(&pw, &h, &sw, &loop);
+                painted = 1;
+            }
+            if len(labels) == 0 {
+                label = th_s("reply-none");
+            } else {
+                label = th_lc_join(&labels, th_s("+"));
+            };
+        } else if th_eq(raw, th_s("line|on")) {
+            cw.line = 1;
+            pw.line = 1;
+            label = th_s("line-on");
+        } else if th_eq(raw, th_s("line|off")) {
+            cw.line = 0;
+            pw.line = 0;
+            label = th_s("line-off");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("type|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_cat(th_s("plain:"),
+                        str_sub(raw, 5, raw.len - 5)));
+            };
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("submit|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                let text: Str = str_sub(raw, 7,
+                    raw.len - 7);
+                if text.len > 0 {
+                    if str_byte(text, 0) == 33 {
+                        h.ke.edit.text = str_sub(text, 1,
+                            text.len - 1);
+                        h.ke.edit.mode = 1;
+                    } else {
+                        h.ke.edit.text = text;
+                        h.ke.edit.mode = 0;
+                    };
+                    h.ke.edit.cursor =
+                        h.ke.edit.text.len as i64;
+                    h.ke.edit.anchor = 0 - 1;
+                    h.ac.visible = false;
+                };
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_s("plain:\r"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3), th_s("tp|")) {
+            label = th_sw_tp(&sw, &loop,
+                str_sub(raw, 3, raw.len - 3));
+        } else if th_eq(raw, th_s("esc")) {
+            label = th_sw_esc(&sw, &loop);
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("resize|")) {
+            let dims: Vec<Str> = th_dl_split(
+                str_sub(raw, 7, raw.len - 7), 120);
+            let cols: i64 = th_dl_int(th_dl_f(&dims, 0));
+            let rows: i64 = th_dl_int(th_dl_f(&dims, 1));
+            if th_pw_resize(&pw, cols, rows) {
+                h.width = pw.cols;
+                label = th_s("resize");
+            } else {
+                label = th_s("resize-same");
+            };
+        } else {
+            label = th_s("bogus-op");
+        };
+        if painted == 0 {
+            th_pw_paint(&pw, &h, &sw, &loop);
+        };
+        th_push_str(&trace, th_tw_trace(&tw, &cw, &pw, &h,
+            &sw, &loop, oi as i64 + 1, label));
         oi = oi + 1;
     }
     let out: Str = th_lc_join(&trace, th_s(";"));

@@ -17,7 +17,8 @@
 // history/autocomplete, TUI62 fuzzywire
 // ranked tables, argvwire real argv, TUI65 settlewire
 // submit drive poll/settle, TUI66 paintwire frame
-// paint, TUI67 capswire caps query/reply backfill).
+// paint, TUI67 capswire caps query/reply backfill,
+// TUI68 themewire config theme mode/name).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -49,15 +50,21 @@ fn main() -> i64 {
     let hw: ThHw = th_hw_new();
     let sw: ThSw = th_sw_new();
     // Paintwire (TUI66): frame rows from existing state,
-    // diff, th_write_all stdout iff non-empty; theme dark
-    // default, line mode never paints. Capswire (TUI67):
-    // sync/truecolor from ThCw env subset, reported flags
-    // backfilled from decoder caps replies.
+    // diff, th_write_all stdout iff non-empty; line mode
+    // never paints. Capswire (TUI67): sync/truecolor
+    // from ThCw env subset, reported flags backfilled
+    // from decoder caps replies. Themewire (TUI68):
+    // theme mode/name from config cli.json at startup
+    // (tui.json read-only fallback only when cli.json is
+    // missing, env-content merge; custom registry not
+    // wired, name recorded not claimed loaded).
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
+    let tw: ThTw = th_tw_load_real();
     let pw: ThPw = th_pw_new(face.cols, face.rows,
-        cw.sync, cw.tc, 1, line_flag);
+        cw.sync, cw.tc, tw.mode, line_flag);
+    th_tw_apply_pw(&tw, &pw);
     if th_line_mode(face) {
         th_pw_paint_stdout(&pw, &hw, &sw, &loop);
         th_loop_line(&loop, 0 - 1);
@@ -158,6 +165,9 @@ fn main() -> i64 {
                 // begins the drive on submit.
                 let sw_label: Str = th_cw_event(&cw, &pw,
                     &sw, &hw, &loop, &session, &dec, event);
+                // Themewire (TUI68): caps scheme recorded
+                // only, never drives theme mode.
+                th_tw_note_scheme(&tw, cw.scheme);
                 if th_eq(sw_label, th_s("esc-abort")) {
                     th_sw_tp(&sw, &loop,
                         th_s("intstream"));

@@ -2293,6 +2293,7 @@ fn h_visual_screens() {
             h_settlewire();
             h_paintwire();
             h_capswire();
+            h_themewire();
         },
     }
 }
@@ -14408,6 +14409,10 @@ fn h_segment(seg: Str) -> bool {
                 h_capswire();
                 return true;
             };
+            if th_eq(seg, th_s("themewire")) {
+                h_themewire();
+                return true;
+            };
     return false;
 }
 
@@ -14980,4 +14985,115 @@ fn h_capswire_5() {
     h_line("capswire.sync_yes_then_da1", th_cw_script(th_s("enter;reply|\\x1b[?2026\\;1$y;reply|\\x1b[?62\\;22c")));
     h_line("capswire.xtcap_no_value_rgb", th_cw_script(th_s("env|xterm,,,0,0,0,0;enter;reply|\\x1bP1+r524742\\x1b\\\\")));
     h_line("capswire.kitty_and_kgfx", th_cw_script(th_s("enter;reply|\\x1b[?3u\\x1b_Gi=31\\;OK\\x1b\\\\")));
+}
+
+fn h_themewire() {
+    h_themewire_0();
+    h_themewire_1();
+    h_themewire_2();
+    h_themewire_3();
+    h_themewire_4();
+    h_themewire_5();
+}
+fn h_themewire_0() {
+    h_line("themewire.paths_ocd_wins", th_tw_script(th_s("paths|/cfg/oc,/xdg,/home/u")));
+    h_line("themewire.paths_ocd_trailing", th_tw_script(th_s("paths|/cfg/oc/,/xdg,/home/u")));
+    h_line("themewire.paths_xdg", th_tw_script(th_s("paths|-,/xdg,/home/u")));
+    h_line("themewire.paths_xdg_trailing", th_tw_script(th_s("paths|-,/xdg/,/home/u")));
+    h_line("themewire.paths_home", th_tw_script(th_s("paths|-,-,/home/u")));
+    h_line("themewire.paths_home_trailing", th_tw_script(th_s("paths|-,-,/home/u/")));
+    h_line("themewire.paths_all_empty", th_tw_script(th_s("paths|-,-,-")));
+    h_line("themewire.paths_relative_xdg", th_tw_script(th_s("paths|-,rel/xdg,/home/u")));
+    h_line("themewire.paths_relative_home", th_tw_script(th_s("paths|-,-,relhome")));
+    h_line("themewire.load_none", th_tw_script(th_s("load")));
+    h_line("themewire.load_cli_empty_obj", th_tw_script(th_s("cfg|{};load")));
+    h_line("themewire.load_cli_dark", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"dark\"}};load")));
+    h_line("themewire.load_cli_light", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"light\"}};load")));
+    h_line("themewire.load_cli_light_twice", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"light\"}};load;load")));
+    h_line("themewire.load_cli_name_only", th_tw_script(th_s("cfg|{\"theme\":{\"name\":\"dracula\"}};load")));
+    h_line("themewire.load_cli_name_light", th_tw_script(th_s("cfg|{\"theme\":{\"name\":\"dracula\",\"mode\":\"light\"}};load")));
+}
+fn h_themewire_1() {
+    h_line("themewire.load_cli_name_opencode_light", th_tw_script(th_s("cfg|{\"theme\":{\"name\":\"opencode\",\"mode\":\"light\"}};load")));
+    h_line("themewire.load_cli_name_empty", th_tw_script(th_s("cfg|{\"theme\":{\"name\":\"\",\"mode\":\"light\"}};load")));
+    h_line("themewire.load_cli_mode_empty", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"\"}};load")));
+    h_line("themewire.load_cli_mode_system", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"system\"}};load")));
+    h_line("themewire.load_cli_mode_caps", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"Light\"}};load")));
+    h_line("themewire.load_cli_mode_number", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":1}};load")));
+    h_line("themewire.load_cli_mode_bool", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":true}};load")));
+    h_line("themewire.load_cli_mode_null", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":null}};load")));
+    h_line("themewire.load_cli_name_number", th_tw_script(th_s("cfg|{\"theme\":{\"name\":42,\"mode\":\"light\"}};load")));
+    h_line("themewire.load_cli_name_null", th_tw_script(th_s("cfg|{\"theme\":{\"name\":null,\"mode\":\"light\"}};load")));
+    h_line("themewire.load_cli_theme_string", th_tw_script(th_s("cfg|{\"theme\":\"light\"};load")));
+    h_line("themewire.load_cli_theme_null", th_tw_script(th_s("cfg|{\"theme\":null};load")));
+    h_line("themewire.load_cli_theme_array", th_tw_script(th_s("cfg|{\"theme\":[]};load")));
+    h_line("themewire.load_cli_no_theme", th_tw_script(th_s("cfg|{\"other\":1};load")));
+    h_line("themewire.load_cli_root_array", th_tw_script(th_s("cfg|[1,2];load")));
+    h_line("themewire.load_cli_root_string", th_tw_script(th_s("cfg|\"light\";load")));
+}
+fn h_themewire_2() {
+    h_line("themewire.load_cli_invalid_json", th_tw_script(th_s("cfg|{bad;load")));
+    h_line("themewire.load_cli_empty_file", th_tw_script(th_s("cfg|;load")));
+    h_line("themewire.load_cli_trailing_comma", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"light\",},};load")));
+    h_line("themewire.load_cli_comment", th_tw_script(th_s("cfg|{\"theme\":/*c*/{\"mode\":\"light\"}};load")));
+    h_line("themewire.load_cli_line_comment", th_tw_script(th_s("cfg|// hi\\n{\"theme\":{\"mode\":\"light\"}};load")));
+    h_line("themewire.load_cli_dup_mode_last", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"light\",\"mode\":\"dark\"}};load")));
+    h_line("themewire.load_cli_dup_theme_last", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"light\"},\"theme\":{\"mode\":\"dark\"}};load")));
+    h_line("themewire.load_cli_nested_other", th_tw_script(th_s("cfg|{\"a\":{\"theme\":{\"mode\":\"light\"}}};load")));
+    h_line("themewire.load_cli_name_escape", th_tw_script(th_s("cfg|{\"theme\":{\"name\":\"a\\\\nb\"}};load")));
+    h_line("themewire.load_cli_name_unicode", th_tw_script(th_s("cfg|{\"theme\":{\"name\":\"dra\\\\u0063ula\"}};load")));
+    h_line("themewire.load_cli_mode_unicode_escape", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"li\\\\u0067ht\"}};load")));
+    h_line("themewire.load_cli_whitespace", th_tw_script(th_s("cfg|  { \"theme\" : { \"mode\" : \"light\" } }  ;load")));
+    h_line("themewire.load_cli_bom", th_tw_script(th_s("cfg|\\xef\\xbb\\xbf{\"theme\":{\"mode\":\"light\"}};load")));
+    h_line("themewire.load_cli_name_spaces", th_tw_script(th_s("cfg|{\"theme\":{\"name\":\" my theme \"}};load")));
+    h_line("themewire.load_cli_mode_spaces", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\" light\"}};load")));
+    h_line("themewire.load_cli_name_semicolon", th_tw_script(th_s("cfg|{\"theme\":{\"name\":\"a\\;b\",\"mode\":\"light\"}};load")));
+}
+fn h_themewire_3() {
+    h_line("themewire.load_tui_only", th_tw_script(th_s("tui|{\"theme\":{\"mode\":\"light\"}};load")));
+    h_line("themewire.load_tui_name", th_tw_script(th_s("tui|{\"theme\":{\"name\":\"nord\",\"mode\":\"light\"}};load")));
+    h_line("themewire.load_cli_wins_over_tui", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"dark\"}};tui|{\"theme\":{\"mode\":\"light\"}};load")));
+    h_line("themewire.load_cli_empty_tui_ignored", th_tw_script(th_s("cfg|{};tui|{\"theme\":{\"mode\":\"light\"}};load")));
+    h_line("themewire.load_cli_invalid_tui_ignored", th_tw_script(th_s("cfg|{bad;tui|{\"theme\":{\"mode\":\"light\"}};load")));
+    h_line("themewire.load_tui_invalid", th_tw_script(th_s("tui|{bad;load")));
+    h_line("themewire.load_tui_then_cli_appears", th_tw_script(th_s("tui|{\"theme\":{\"mode\":\"light\"}};load;cfg|{\"theme\":{\"mode\":\"dark\"}};load")));
+    h_line("themewire.load_cli_removed_tui_fallback", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"light\"}};load;cfg|-;tui|{\"theme\":{\"name\":\"nord\",\"mode\":\"dark\"}};load")));
+    h_line("themewire.load_both_missing_after", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"light\"}};load;cfg|-;load")));
+    h_line("themewire.envc_only", th_tw_script(th_s("envc|{\"theme\":{\"mode\":\"light\"}};load")));
+    h_line("themewire.envc_over_cli_mode", th_tw_script(th_s("cfg|{\"theme\":{\"name\":\"dracula\",\"mode\":\"dark\"}};envc|{\"theme\":{\"mode\":\"light\"}};load")));
+    h_line("themewire.envc_over_cli_name", th_tw_script(th_s("cfg|{\"theme\":{\"name\":\"dracula\",\"mode\":\"light\"}};envc|{\"theme\":{\"name\":\"nord\"}};load")));
+    h_line("themewire.envc_no_theme", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"light\"}};envc|{\"other\":1};load")));
+    h_line("themewire.envc_theme_string", th_tw_script(th_s("cfg|{\"theme\":{\"name\":\"dracula\",\"mode\":\"light\"}};envc|{\"theme\":\"x\"};load")));
+    h_line("themewire.envc_theme_obj_base_string", th_tw_script(th_s("cfg|{\"theme\":\"x\"};envc|{\"theme\":{\"mode\":\"light\"}};load")));
+    h_line("themewire.envc_invalid", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"light\"}};envc|{bad;load")));
+}
+fn h_themewire_4() {
+    h_line("themewire.envc_nonobject", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"light\"}};envc|[1];load")));
+    h_line("themewire.envc_empty", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"light\"}};envc|;load")));
+    h_line("themewire.envc_mode_nonstring", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"light\"}};envc|{\"theme\":{\"mode\":1}};load")));
+    h_line("themewire.envc_name_empty", th_tw_script(th_s("cfg|{\"theme\":{\"name\":\"dracula\"}};envc|{\"theme\":{\"name\":\"\"}};load")));
+    h_line("themewire.envc_over_tui", th_tw_script(th_s("tui|{\"theme\":{\"mode\":\"dark\"}};envc|{\"theme\":{\"mode\":\"light\"}};load")));
+    h_line("themewire.envc_cleared", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"dark\"}};envc|{\"theme\":{\"mode\":\"light\"}};load;envc|-;load")));
+    h_line("themewire.scheme_light_dark_config", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"dark\"}};load;reply|\\x1b[?997\\;2n")));
+    h_line("themewire.scheme_dark_light_config", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"light\"}};load;reply|\\x1b[?997\\;1n")));
+    h_line("themewire.scheme_no_config", th_tw_script(th_s("reply|\\x1b[?997\\;2n")));
+    h_line("themewire.scheme_then_load_light", th_tw_script(th_s("reply|\\x1b[?997\\;1n;cfg|{\"theme\":{\"mode\":\"light\"}};load")));
+    h_line("themewire.scheme_malformed", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"light\"}};load;reply|\\x1b[?997n")));
+    h_line("themewire.scheme_change_twice", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"light\"}};load;reply|\\x1b[?997\\;2n;reply|\\x1b[?997\\;1n")));
+    h_line("themewire.light_type", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"light\"}};load;type|hi")));
+    h_line("themewire.light_resize", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"light\"}};load;resize|40x8")));
+    h_line("themewire.name_change_only_repaint", th_tw_script(th_s("cfg|{\"theme\":{\"name\":\"dracula\"}};load;cfg|{\"theme\":{\"name\":\"nord\"}};load")));
+    h_line("themewire.mode_flip_flop", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"light\"}};load;cfg|{\"theme\":{\"mode\":\"dark\"}};load;cfg|{\"theme\":{\"mode\":\"light\"}};load")));
+}
+fn h_themewire_5() {
+    h_line("themewire.line_mode_load", th_tw_script(th_s("line|on;cfg|{\"theme\":{\"mode\":\"light\"}};load;line|off")));
+    h_line("themewire.load_after_type", th_tw_script(th_s("type|hi;cfg|{\"theme\":{\"mode\":\"light\"}};load")));
+    h_line("themewire.bogus_op", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"light\"}};bogus;load")));
+    h_line("themewire.paint_noop_after_load", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"light\"}};load;paint;paint")));
+    h_line("themewire.paths_then_load", th_tw_script(th_s("paths|/cfg/oc,-,-;cfg|{\"theme\":{\"mode\":\"light\"}};load")));
+    h_line("themewire.enter_query_scheme", th_tw_script(th_s("enter;reply|\\x1b[?997\\;2n;cfg|{\"theme\":{\"mode\":\"dark\"}};load")));
+    h_line("themewire.submit_after_light", th_tw_script(th_s("cfg|{\"theme\":{\"mode\":\"light\"}};load;submit|hi;tp|ok")));
+    h_line("themewire.cfg_big_other_keys", th_tw_script(th_s("cfg|{\"a\":1,\"b\":[1,2,{\"c\":\"x\"}],\"theme\":{\"mode\":\"light\",\"extra\":true}};load")));
+    h_line("themewire.name_opencode_classic", th_tw_script(th_s("cfg|{\"theme\":{\"name\":\"opencode-classic\"}};load")));
+    h_line("themewire.name_custom_reload_same", th_tw_script(th_s("cfg|{\"theme\":{\"name\":\"dracula\",\"mode\":\"dark\"}};load;load")));
 }

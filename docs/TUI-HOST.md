@@ -2071,3 +2071,35 @@ executes the prior segments plus capswire (TH_SEGMENT)
 and concatenates in oracle order. Pty --script
 capsreply preset added. Mini Kit untouched; AJ2 not
 executed; nothing added to 25027.
+
+Themewire wiring landed (TUI68, parent 24e478f TUI67
+capswire, cumulative 480): segment themewire,
+tui_bin + tui_host orchestration only, no lib module
+re-ported, payload/root untouched. Bin theme was
+hard-coded dark and paintwire theme| only
+script-injected; the new ThTw layer reads config at
+bin startup with lib semantics (settings store =
+load_config(config/cli.json)): config dir is
+OPENCODE_CONFIG_DIR else XDG_CONFIG_HOME/opencode
+else HOME/.config/opencode (passwd-home fallback
+unwired, disclosed), tui.json is a read-only migration
+fallback read only while cli.json is missing (never
+written or migrated), OPENCODE_CLI_CONFIG_CONTENT
+record deep-merges over the file. theme.mode is Light
+only for "light", else Dark (tui_wiring.ml:781);
+theme.name is the non-empty string else "opencode".
+Mode/name go into ThPw (theme + theme_name) and a
+change invalidates for repaint. Non-opencode/custom
+names are recorded (custom=1) but the custom/builtin
+registry is not wired: paint tokens stay the built-in
+opencode set and the name is not claimed loaded. Caps
+color scheme is recorded only and never drives mode;
+theme toggle/ac dispatch untouched. Validation is
+native only: oracle double-run (byte mirror) +
+dump-sa + build-asm (SA_NO_INLINE=1) + as/ld segmented
+run 0 diff; run-file disabled. The whole-harness
+native run exhausts the static 256 MiB heap arena, so
+the runner executes the prior segments plus themewire
+(TH_SEGMENT) and concatenates in oracle order. Pty
+--script themewire preset added. Mini Kit untouched;
+AJ2 not executed; nothing added to 25027.
