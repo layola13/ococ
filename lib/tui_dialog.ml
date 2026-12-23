@@ -2306,10 +2306,15 @@ let session_options ?theme ?(now_ms = Message.now_ms ()) ?(all_projects = false)
        sibling directory of the same project, is out of scope.
        Legacy rows with no directory fall back to the project
        match; an unresolved (empty) project id on either side
-       keeps the directory-only match those rows relied on. *)
+       keeps the directory-only match those rows relied on. The
+       global project (non-git directory) also scopes by
+       directory alone: stored rows carry the directory-hash
+       project id while the live session resolves to "global",
+       so requiring equality emptied the whole list. *)
     all_projects
     || (session.directory = directory
-        && (project_id = "" || session.project_id = ""
+        && (project_id = "" || project_id = "global"
+           || session.project_id = "" || session.project_id = "global"
            || session.project_id = project_id))
     || (session.directory = "" && project_id <> ""
         && session.project_id = project_id)

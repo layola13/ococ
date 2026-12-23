@@ -65,7 +65,26 @@ let () =
   in
   check "empty current project matches by directory"
     (List.mem "ses_same_dir_other" (values options)
-     && not (List.mem "ses_legacy" (values options)))
+     && not (List.mem "ses_legacy" (values options)));
+  (* global project (non-git directory): the live session
+     resolves to "global" while stored rows carry the
+     directory-hash project id; scope by directory alone or
+     the list empties (user report 2026-12-23) *)
+  let options =
+    Tui_dialog.session_options ~now_ms:now ~directory:"/tmp/proj"
+      ~project_id:"global" ~filter:"" sessions
+  in
+  check "global current project matches by directory"
+    (List.mem "ses_here" (values options)
+     && List.mem "ses_same_dir_other" (values options)
+     && not (List.mem "ses_sibling" (values options)));
+  let options =
+    Tui_dialog.session_options ~now_ms:now ~directory:"/tmp/proj"
+      ~project_id:"proj1" ~filter:""
+      [ entry ~project_id:"global" "ses_global_row" "Global row" ]
+  in
+  check "global stored row matches by directory"
+    (values options = [ "ses_global_row" ])
 
 (* --- open session label (session_list.rs session_label) --- *)
 
