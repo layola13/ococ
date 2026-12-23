@@ -59623,6 +59623,11 @@ struct ThSel {
     last_text_hash: i64,
     last_osc_len: i64,
     last_osc_hash: i64,
+    right_copies: i64,
+    key_copies: i64,
+    key_clears: i64,
+    manual_empty: i64,
+    sel_keys: i64,
 }
 
 fn th_sel_new(line: i64, manual: i64, tmux: i64,
@@ -59634,6 +59639,8 @@ fn th_sel_new(line: i64, manual: i64, tmux: i64,
         manual_skips: 0, empty_skips: 0, clears: 0,
         drops: 0, last_text_len: 0, last_text_hash: 0,
         last_osc_len: 0, last_osc_hash: 0,
+        right_copies: 0, key_copies: 0, key_clears: 0,
+        manual_empty: 0, sel_keys: 0,
     };
 }
 
@@ -61452,6 +61459,510 @@ fn th_toast_script(spec: Str) -> Str {
             th_pw_paint(&pw, &h, &sw, &loop);
         };
         th_push_str(&trace, th_toast_trace(&toast, &sel, &mw, &tw,
+            &cw, &pw, &h, &sw, &loop, oi as i64 + 1,
+            label));
+        oi = oi + 1;
+    }
+    let out: Str = th_lc_join(&trace, th_s(";"));
+    out = th_cat(out, th_s("#ops="));
+    out = th_cat(out, th_dl_i(len(ops) as i64));
+    return out;
+}
+
+// ---------- manualwire (TUI73) ----------
+// th_sel_event had only left press/drag/release:
+// right press (button 2) had no branch, manual
+// release only recorded manual_skips and never
+// copied, and non-mouse events routed straight to
+// th_mw_event so Ctrl+C/Esc never reached selection
+// (manual user had no copy path; select mode could
+// not Esc/Ctrl+C clear). th_manual_event wraps
+// th_toast_event -- prior sel/scroll/toast entries
+// stay frozen -- with lib semantics (tui_app.ml
+// right-press branch and selection-key branch,
+// util/selection.ts handleSelectionKey): right
+// press + manual + selection copies (empty text:
+// nothing, selection kept); Ctrl+C/Esc with a
+// selection: manual Ctrl+C copies (empty text
+// clears), otherwise clears; copy never clears.
+// Drive phase: selection-key/right copy consumed
+// first (Esc clears without abort, manual Ctrl+C
+// copies without abort, right copy poll-consumed
+// via ThMw); no selection keeps the original drive
+// Esc abort / Ctrl+C consume and idle paths. Line
+// mode: no selection, no copy, no toast. Copy
+// reuses selwire th_osc52_sequences +
+// th_write_all(1) and toastwire info toast. Key
+// encodings: plain ETX/ESC single unit, kitty
+// key:3 escape, key:1 ascii c/C + ctrl mod; paste
+// state never intercepts. NOT wired, disclosed per
+// item: tab right-click menu priority (bin has no
+// tabs), dialog/diff sel_ok surface, multi-click
+// word/line, edge autoscroll, host clipboard spawn
+// (no spawn extern; OSC52 only), custom theme
+// registry, editor real-exec, transcript stitch +
+// sidebar/tab clip, save_setting write-back,
+// wide-grapheme width (char cells), dialog/toast/
+// tab/scrollbar/transcript mouse targets beyond
+// the toast box, script injections (reply|/ev|/
+// cfg|/tui|/envc|/mux|/speed|/accel|/now|/show|/
+// dismiss/activate/tick as toastwire).
+
+// 0 none, 1 Ctrl+C, 2 Escape (decoder encodings).
+fn th_sel_key_kind(event: Str) -> i64 {
+    if event.len == 7
+            && th_eq(str_sub(event, 0, 6),
+                th_s("plain:")) {
+        let b: i64 = str_byte(event, 6);
+        if b == 3 { return 1; };
+        if b == 27 { return 2; };
+        return 0;
+    };
+    if event.len >= 4
+            && th_eq(str_sub(event, 0, 4), th_s("key:")) {
+        let f: Vec<Str> = th_dl_split(event, 58);
+        let kind: i64 = th_dl_int(th_dl_f(&f, 1));
+        let code: i64 = th_dl_int(th_dl_f(&f, 2));
+        let mods: i64 = th_dl_int(th_dl_f(&f, 3));
+        if kind == 3 { return 2; };
+        if kind == 1 && (code == 99 || code == 67)
+                && mods & 4 != 0 {
+            return 1;
+        };
+    };
+    return 0;
+}
+
+// Copy the current selection bounds (selwire emit):
+// records last_text always; empty text copies
+// nothing and returns 0; success emits OSC52 (bin
+// write) and returns 1. Selection is kept.
+fn th_sel_copy_current(sel: &ThSel, pw: &ThPw,
+                       h: &ThHw, sw: &ThSw,
+                       loop: &ThLoop,
+                       write: i64) -> i64 {
+    let text: Str = th_sel_strip_nul(th_sel_text(
+        pw, h, sw, loop, sel.ax, sel.ay, sel.bx,
+        sel.by));
+    sel.last_text_len = text.len as i64;
+    sel.last_text_hash = th_text_checksum(text);
+    if text.len == 0 { return 0; };
+    let seq: Str = th_osc52_sequences(
+        sel.tmux != 0, sel.sty != 0, text);
+    sel.copies = sel.copies + 1;
+    sel.copy_bytes = sel.copy_bytes + seq.len as i64;
+    sel.last_osc_len = seq.len as i64;
+    sel.last_osc_hash = th_text_checksum(seq);
+    if write != 0 {
+        th_write_all(1, seq);
+    };
+    return 1;
+}
+
+fn th_manual_toast(t: &ThToast, pw: &ThPw) {
+    th_toast_show(t, 0, th_s(""),
+        th_s("Copied to clipboard"), 0, 5000, 0,
+        th_s(""));
+    th_toast_apply_pw(t, pw);
+}
+
+// Bin entry: one decoder event. Manual right-press
+// copy and selection-key are consumed here before
+// toast/sel/mouse/key routing; everything else
+// delegates to th_toast_event exactly as before.
+fn th_manual_event(t: &ThToast, sel: &ThSel,
+                   mw: &ThMw, cw: &ThCw, pw: &ThPw,
+                   sw: &ThSw, h: &ThHw,
+                   loop: &ThLoop, session: &ThSession,
+                   dec: &ThDecoder, event: Str,
+                   write: i64) -> Str {
+    let is_mouse: bool = event.len >= 6
+        && th_eq(str_sub(event, 0, 6), th_s("mouse:"));
+    if is_mouse && sel.manual != 0 && sel.active != 0
+            && sel.line == 0 && mw.line == 0 {
+        let f: Vec<Str> = th_dl_split(event, 58);
+        let kind: i64 = th_dl_int(th_dl_f(&f, 1));
+        let button: i64 = th_dl_int(th_dl_f(&f, 2));
+        if kind == 1 && button == 2 {
+            th_toast_tick(t);
+            let label: Str = th_mw_event(mw, cw, pw,
+                sw, h, loop, session, dec, event);
+            let copied: i64 = th_sel_copy_current(
+                sel, pw, h, sw, loop, write);
+            if copied != 0 {
+                sel.right_copies = sel.right_copies + 1;
+            } else {
+                sel.manual_empty = sel.manual_empty + 1;
+            };
+            th_sel_apply_pw(sel, pw);
+            if copied != 0 {
+                th_manual_toast(t, pw);
+            } else {
+                th_toast_apply_pw(t, pw);
+            };
+            if th_eq(label,
+                    th_s("mouse-drive-consume")) {
+                return label;
+            };
+            if copied != 0 {
+                return th_s("sel-manual-copy");
+            };
+            return th_s("sel-manual-empty");
+        };
+    };
+    let key: i64 = th_sel_key_kind(event);
+    if key != 0 && sel.active != 0 && sel.line == 0
+            && h.ke.paste.pasting == false {
+        th_toast_tick(t);
+        th_hw_reset_masks(h);
+        sel.sel_keys = sel.sel_keys + 1;
+        let drive: bool = th_sw_running(sw);
+        if drive {
+            th_sw_consume(sw, loop);
+        };
+        let copied: i64 = 0;
+        let emptied: i64 = 0;
+        if key == 1 && sel.manual != 0 {
+            copied = th_sel_copy_current(sel, pw, h,
+                sw, loop, write);
+            if copied != 0 {
+                sel.key_copies = sel.key_copies + 1;
+            } else {
+                sel.manual_empty = sel.manual_empty + 1;
+                emptied = 1;
+                sel.active = 0;
+                sel.selecting = 0;
+                sel.key_clears = sel.key_clears + 1;
+            };
+        } else {
+            sel.active = 0;
+            sel.selecting = 0;
+            sel.key_clears = sel.key_clears + 1;
+        };
+        th_sel_apply_pw(sel, pw);
+        if copied != 0 {
+            th_manual_toast(t, pw);
+        } else {
+            th_toast_apply_pw(t, pw);
+        };
+        if drive {
+            return th_s("sel-drive-consume");
+        };
+        if copied != 0 {
+            return th_s("sel-manual-copy");
+        };
+        if emptied != 0 {
+            return th_s("sel-manual-empty");
+        };
+        return th_s("sel-clear");
+    };
+    return th_toast_event(t, sel, mw, cw, pw, sw, h,
+        loop, session, dec, event, write);
+}
+
+fn th_manual_trace(t: &ThToast, sel: &ThSel,
+                   mw: &ThMw, tw: &ThTw, cw: &ThCw,
+                   pw: &ThPw, h: &ThHw, sw: &ThSw,
+                   loop: &ThLoop, idx: i64,
+                   label: Str) -> Str {
+    let out: Str = th_toast_trace(t, sel, mw, tw, cw,
+        pw, h, sw, loop, idx, label);
+    let vals: Vec<i64> = Vec::new();
+    th_push_i64(&vals, sel.right_copies);
+    th_push_i64(&vals, sel.key_copies);
+    th_push_i64(&vals, sel.key_clears);
+    th_push_i64(&vals, sel.manual_empty);
+    th_push_i64(&vals, sel.sel_keys);
+    out = th_cat(out, th_s(":"));
+    let i: u64 = 0;
+    while i < len(vals) {
+        if i > 0 { out = th_cat(out, th_s(",")); };
+        out = th_cat(out, th_dl_i(vals[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+// Script ops as th_toast_script (manualwire
+// TUI73); events route through
+// th_manual_event, trace73 appends manual
+// counters. Copy writes recorded len/hash
+// only, never stdout.
+fn th_manual_script(spec: Str) -> Str {
+    let h: ThHw = th_hw_new();
+    h.fuzzy = 1;
+    h.rows_override = 0;
+    h.width = 48;
+    h.ke.defer_settle = 1;
+    let loop: ThLoop = th_loop_new();
+    loop.phase = 2;
+    loop.draws = 1;
+    let session: ThSession = th_session_new();
+    h.ke.mask1 = th_session_event(&session, 0, 0);
+    let sw: ThSw = th_sw_new();
+    let cw: ThCw = th_cw_new(th_s("xterm-kitty"),
+        th_s(""), th_s("truecolor"), 0, 0, 0, 0, 0);
+    let pw: ThPw = th_pw_new(48, 6, cw.sync, cw.tc, 1, 0);
+    let dec: ThDecoder = th_decoder_new();
+    let tw: ThTw = th_tw_new();
+    let mw: ThMw = th_mw_new(0);
+    let sel: ThSel = th_sel_new(0, 0, 0, 0);
+    let toast: ThToast = th_toast_new(0);
+    let cli_has: i64 = 0;
+    let cli_text: Str = th_s("");
+    let tui_has: i64 = 0;
+    let tui_text: Str = th_s("");
+    let envc_text: Str = th_s("");
+    let trace: Vec<Str> = Vec::new();
+    th_pw_paint(&pw, &h, &sw, &loop);
+    th_push_str(&trace, th_manual_trace(&toast, &sel, &mw, &tw,
+        &cw, &pw, &h, &sw, &loop, 0, th_s("start")));
+    let ops: Vec<Str> = th_dl_split(spec, 59);
+    let oi: u64 = 0;
+    while oi < len(ops) {
+        let raw: Str = th_xt_unesc(ops[oi]);
+        let label: Str = th_s("");
+        let painted: i64 = 0;
+        if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("reply|")) {
+            th_decoder_feed(&dec,
+                str_sub(raw, 6, raw.len - 6));
+            let labels: Vec<Str> = Vec::new();
+            while len(dec.queue) as i64 > 0 {
+                let event: Str = th_decoder_next(&dec);
+                let ev_label: Str = th_manual_event(&toast, &sel,
+                    &mw, &cw, &pw, &sw, &h, &loop,
+                    &session, &dec, event, 0);
+                th_tw_note_scheme(&tw, cw.scheme);
+                th_push_str(&labels, ev_label);
+                th_pw_paint(&pw, &h, &sw, &loop);
+                painted = 1;
+            }
+            if len(labels) == 0 {
+                label = th_s("reply-none");
+            } else {
+                label = th_lc_join(&labels, th_s("+"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3),
+                    th_s("ev|")) {
+            label = th_manual_event(&toast, &sel, &mw,
+                &cw, &pw, &sw, &h, &loop, &session,
+                &dec, str_sub(raw, 3, raw.len - 3), 0);
+            th_tw_note_scheme(&tw, cw.scheme);
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("cfg|")) {
+            let text: Str = str_sub(raw, 4, raw.len - 4);
+            if th_eq(text, th_s("-")) {
+                cli_has = 0;
+                cli_text = th_s("");
+            } else {
+                cli_has = 1;
+                cli_text = text;
+            };
+            label = th_s("cfg");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("tui|")) {
+            let text: Str = str_sub(raw, 4, raw.len - 4);
+            if th_eq(text, th_s("-")) {
+                tui_has = 0;
+                tui_text = th_s("");
+            } else {
+                tui_has = 1;
+                tui_text = text;
+            };
+            label = th_s("tui");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("envc|")) {
+            let text: Str = str_sub(raw, 5, raw.len - 5);
+            if th_eq(text, th_s("-")) {
+                envc_text = th_s("");
+            } else {
+                envc_text = text;
+            };
+            label = th_s("envc");
+        } else if th_eq(raw, th_s("load")) {
+            th_tw_resolve(&tw, cli_has, cli_text,
+                tui_has, tui_text, envc_text);
+            sel.manual = tw.copy_manual;
+            mw.speed_milli = tw.scroll_speed_milli;
+            mw.accel = tw.scroll_accel;
+            th_toast_apply_pw(&toast, &pw);
+            if th_tw_apply_pw(&tw, &pw) != 0 {
+                label = th_s("load-change");
+            } else {
+                label = th_s("load-same");
+            };
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("mux|")) {
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 4, raw.len - 4), 44);
+            sel.tmux = th_dl_int(th_dl_f(&f, 0));
+            sel.sty = th_dl_int(th_dl_f(&f, 1));
+            label = th_s("mux");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("speed|")) {
+            mw.speed_milli = th_dl_int(
+                str_sub(raw, 6, raw.len - 6));
+            label = th_s("speed");
+        } else if raw.len >= 6
+                && th_eq(str_sub(raw, 0, 6),
+                    th_s("accel|")) {
+            mw.accel = th_dl_int(
+                str_sub(raw, 6, raw.len - 6));
+            label = th_s("accel");
+        } else if raw.len >= 4
+                && th_eq(str_sub(raw, 0, 4),
+                    th_s("now|")) {
+            mw.now_ms = th_dl_int(
+                str_sub(raw, 4, raw.len - 4));
+            toast.now_ms = mw.now_ms;
+            label = th_s("now");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("show|")) {
+            th_toast_tick(&toast);
+            let f: Vec<Str> = th_dl_split(
+                str_sub(raw, 5, raw.len - 5), 44);
+            let msg: Str = th_s("");
+            let fi: i64 = 6;
+            while fi < len(f) as i64 {
+                if fi > 6 {
+                    msg = th_cat(msg, th_s(","));
+                };
+                msg = th_cat(msg, th_dl_f(&f, fi));
+                fi = fi + 1;
+            }
+            let rc: i64 = th_toast_show(&toast,
+                th_dl_int(th_dl_f(&f, 2)),
+                th_dl_f(&f, 3), msg,
+                th_dl_int(th_dl_f(&f, 0)),
+                th_dl_int(th_dl_f(&f, 1)),
+                th_dl_int(th_dl_f(&f, 4)),
+                th_dl_f(&f, 5));
+            th_toast_apply_pw(&toast, &pw);
+            if rc == 1 {
+                label = th_s("toast-coalesce");
+            } else if rc == 2 {
+                label = th_s("toast-queue");
+            } else {
+                label = th_s("toast-show");
+            };
+        } else if th_eq(raw, th_s("dismiss")) {
+            th_toast_dismiss(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("toast-dismiss");
+        } else if th_eq(raw, th_s("activate")) {
+            th_toast_activate(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("toast-activate-op");
+        } else if th_eq(raw, th_s("tick")) {
+            if th_toast_tick(&toast) != 0 {
+                label = th_s("toast-expire");
+            } else {
+                label = th_s("toast-tick");
+            };
+            th_toast_apply_pw(&toast, &pw);
+        } else if th_eq(raw, th_s("enter")) {
+            let q: Str = th_cw_query(&cw);
+            if q.len > 0 {
+                label = th_s("enter");
+            } else if cw.line != 0 {
+                label = th_s("enter-line");
+            } else {
+                label = th_s("enter-again");
+            };
+        } else if th_eq(raw, th_s("timeout")) {
+            th_cw_timeout(&cw);
+            th_toast_tick(&toast);
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("timeout");
+        } else if th_eq(raw, th_s("paint")) {
+            label = th_s("paint");
+        } else if th_eq(raw, th_s("line|on")) {
+            cw.line = 1;
+            pw.line = 1;
+            mw.line = 1;
+            sel.line = 1;
+            toast.line = 1;
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("line-on");
+        } else if th_eq(raw, th_s("line|off")) {
+            cw.line = 0;
+            pw.line = 0;
+            mw.line = 0;
+            sel.line = 0;
+            toast.line = 0;
+            th_toast_apply_pw(&toast, &pw);
+            label = th_s("line-off");
+        } else if raw.len >= 5
+                && th_eq(str_sub(raw, 0, 5),
+                    th_s("type|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_cat(th_s("plain:"),
+                        str_sub(raw, 5, raw.len - 5)));
+            };
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("submit|")) {
+            if th_sw_running(&sw) {
+                label = th_sw_consume(&sw, &loop);
+            } else {
+                let text: Str = str_sub(raw, 7,
+                    raw.len - 7);
+                if text.len > 0 {
+                    if str_byte(text, 0) == 33 {
+                        h.ke.edit.text = str_sub(text, 1,
+                            text.len - 1);
+                        h.ke.edit.mode = 1;
+                    } else {
+                        h.ke.edit.text = text;
+                        h.ke.edit.mode = 0;
+                    };
+                    h.ke.edit.cursor =
+                        h.ke.edit.text.len as i64;
+                    h.ke.edit.anchor = 0 - 1;
+                    h.ac.visible = false;
+                };
+                label = th_sw_event(&sw, &h, &loop,
+                    &session, th_s("plain:\r"));
+            };
+        } else if raw.len >= 3
+                && th_eq(str_sub(raw, 0, 3), th_s("tp|")) {
+            label = th_sw_tp(&sw, &loop,
+                str_sub(raw, 3, raw.len - 3));
+        } else if th_eq(raw, th_s("esc")) {
+            label = th_sw_esc(&sw, &loop);
+        } else if raw.len >= 7
+                && th_eq(str_sub(raw, 0, 7),
+                    th_s("resize|")) {
+            let dims: Vec<Str> = th_dl_split(
+                str_sub(raw, 7, raw.len - 7), 120);
+            let cols: i64 = th_dl_int(th_dl_f(&dims, 0));
+            let rows: i64 = th_dl_int(th_dl_f(&dims, 1));
+            if th_pw_resize(&pw, cols, rows) {
+                h.width = pw.cols;
+                label = th_s("resize");
+            } else {
+                label = th_s("resize-same");
+            };
+            th_toast_apply_pw(&toast, &pw);
+        } else {
+            label = th_s("bogus-op");
+        };
+        if painted == 0 {
+            th_pw_paint(&pw, &h, &sw, &loop);
+        };
+        th_push_str(&trace, th_manual_trace(&toast, &sel, &mw, &tw,
             &cw, &pw, &h, &sw, &loop, oi as i64 + 1,
             label));
         oi = oi + 1;

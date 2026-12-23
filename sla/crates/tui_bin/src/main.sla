@@ -22,7 +22,9 @@
 // mousewire mouse/hover consumption + 1003 any-event,
 // TUI70 selwire drag selection + OSC52 copy,
 // TUI71 scrollwire scroll.speed/acceleration,
-// TUI72 toastwire toast queue + overlay).
+// TUI72 toastwire toast queue + overlay,
+// TUI73 manualwire manual right/Ctrl+C copy +
+// selection-key clear).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -97,6 +99,18 @@ fn main() -> i64 {
     // th_now_ns; dialog-open skip, update/link
     // priority and custom theme colors unwired
     // disclosed; line mode no toast.
+    // Manualwire (TUI73): th_manual_event wraps
+    // th_toast_event; right press + manual +
+    // selection copies (OSC52 + info toast, empty
+    // keeps selection), Ctrl+C/Esc with a selection
+    // copies in manual Ctrl+C (empty clears) else
+    // clears, copy keeps the selection; drive-phase
+    // selection-key/right copy consumed first (no
+    // abort/settle), no selection keeps original
+    // drive/idle paths; line mode no copy/no toast.
+    // Tab menu priority, dialog/diff sel_ok,
+    // multi-click, edge autoscroll, host clipboard
+    // spawn unwired disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -220,7 +234,7 @@ fn main() -> i64 {
                 // routes drive-phase events to ThSw
                 // (esc abort, others poll-consumed) and
                 // begins the drive on submit.
-                let sw_label: Str = th_toast_event(
+                let sw_label: Str = th_manual_event(
                     &toast, &sel, &mw, &cw, &pw, &sw,
                     &hw, &loop, &session, &dec, event,
                     1);

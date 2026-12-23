@@ -2332,3 +2332,64 @@ executes the prior segments plus toastwire
 (TH_SEGMENT) and concatenates in oracle order. Pty
 --script toastwire preset added. Mini Kit untouched;
 AJ2 not executed; nothing added to 25027.
+
+Manualwire wiring landed (TUI73, parent 4d49b3f4 TUI72
+toastwire, cumulative 480): segment manualwire,
+tui_bin + tui_host orchestration only, no lib module
+re-ported, payload/root untouched. Recon: th_sel_event
+had only left press/drag/release branches, right press
+(button 2) had no branch, manual release only recorded
+manual_skips and never copied, and non-mouse events
+routed straight to th_mw_event so Ctrl+C/Esc never
+reached selection -- a manual user who selected had no
+copy path, and select mode could not Esc/Ctrl+C clear.
+New th_manual_event layer wraps th_toast_event (prior
+sel/scroll/toast entries stay frozen, so prior oracle
+lines are byte-identical) with lib semantics
+(tui_app.ml right-press branch and selection-key
+branch, util/selection.ts handleSelectionKey): right
+press + manual + selection copies selection_text via
+selwire th_osc52_sequences + th_write_all(1) and shows
+the toastwire info toast "Copied to clipboard" (empty
+text: nothing, no toast, selection kept); Ctrl+C/Esc
+with a selection: manual Ctrl+C copies (empty text
+clears), every other case clears; copy never clears
+the selection. Key encodings are the existing decoder
+ones (plain ETX/ESC single unit, kitty key:3 escape,
+key:1 ascii c/C with ctrl mod; paste state never
+intercepts). Drive phase: selection-key and right copy
+are consumed first (Esc clears without abort, manual
+Ctrl+C copies without abort, right copy poll-consumed
+via ThMw, no settle); with no selection the original
+drive Esc abort / Ctrl+C consume and idle interrupt /
+edit-clear paths are unchanged. Line mode: no
+selection, no copy, no toast. Not wired, disclosed
+per item: tab right-click menu priority (the bin has
+no tabs), dialog/diff sel_ok surface, multi-click
+word/line spans, edge autoscroll, host clipboard
+spawn (no spawn extern; OSC52 only, no tmux
+load-buffer route), custom theme registry, editor
+real-exec, transcript off-screen stitch + sidebar/tab
+clip, save_setting write-back, wide-grapheme width
+(char cells here), dialog/toast/tab/scrollbar/
+transcript mouse targets beyond the toast box.
+Script injections disclosed per item: reply|/ev|/cfg|/
+tui|/envc|/mux|/speed|/accel|/now|/show|/dismiss/
+activate/tick as toastwire (ev|key: forms inject
+kitty key encodings the oracle feed does not decode).
+Caps/theme/paint/settle/mouse/selection/scroll/toast
+semantics unchanged: caps scheme recorded only, theme
+cli.json semantics, focus-in/resize invalidate,
+sync/truecolor disclosure, mouse status facts, enter
+1003h, selwire OSC52 copy, scrollwire
+speed/acceleration, toastwire queue/overlay, line
+mode no mouse/no selection/no scroll/no toast.
+Validation is native only: oracle double-run (byte
+mirror) + dump-sa + build-asm (SA_NO_INLINE=1,
+--fn-size-error 5000) + as/ld segmented run 0 diff;
+run-file disabled. The whole-harness native run
+exhausts the static 256 MiB heap arena, so the runner
+executes the prior segments plus manualwire
+(TH_SEGMENT) and concatenates in oracle order. Pty
+--script manualwire preset added. Mini Kit untouched;
+AJ2 not executed; nothing added to 25027.
