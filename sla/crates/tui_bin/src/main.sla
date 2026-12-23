@@ -5,9 +5,11 @@
 // Real entry: probe the host face from externs + env, boot
 // ThMain on the root no-args shape (argv extern pending, see
 // header), enter the TUI loop, execute the session enter
-// mask, wait once for input/signal, then restore exactly
-// once and finish. State/drive payload wiring replaces the
-// single wait when its faces land.
+// mask, run the drive loop (th_loop_wait rounds to
+// exit/eof/signal, decoder drain per data round,
+// resize/signal/error classes), then restore exactly
+// once and finish. Root state/drive payload dispatch
+// stays with its assigned faces (TUI59 driveloop).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -36,15 +38,45 @@ fn main() -> i64 {
     let inp: ThInput = th_input_open();
     let dec: ThDecoder = th_decoder_new();
     let resize: ThResize = th_resize_new(face.cols, face.rows);
-    let wait_rc: i64 = th_loop_wait(&fx, &inp, &dec, &resize, 100);
-    if wait_rc >= 20 {
-        th_loop_signal(&loop, wait_rc - 20);
-    } else if wait_rc == 4 {
-        th_loop_eof(&loop);
-    } else {
-        th_loop_action(&loop, 1, 0);
-    };
-    let exit_mask: i64 = th_session_event(&session, 4, 0);
+    let exit_event: i64 = 4;
+    let exit_arg: i64 = 0;
+    while loop.phase != 4 {
+        let wait_rc: i64 = th_loop_wait(
+            &fx, &inp, &dec, &resize, 100);
+        if wait_rc >= 20 {
+            let sig: i64 = wait_rc - 20;
+            th_loop_signal(&loop, sig);
+            if loop.phase == 4 {
+                exit_event = 6;
+                exit_arg = sig;
+            };
+        } else if wait_rc == 4 {
+            th_loop_eof(&loop);
+        } else if wait_rc == 3 {
+            th_loop_error(&loop);
+            exit_event = 5;
+        } else if wait_rc == 11 {
+            th_loop_signal(&loop, 28);
+        } else if wait_rc == 1 {
+            while len(dec.queue) as i64 > 0
+                    && loop.phase == 2 {
+                let event: Str = th_decoder_next(&dec);
+                let code: i64 = th_dl_event_action(event);
+                th_loop_action(&loop, code / 10, code % 10);
+                if loop.phase == 3 {
+                    // Submit: drive settles synchronously
+                    // until payload wiring lands; poll once
+                    // for a pending interrupt, then done.
+                    th_loop_poll(&loop, false, 2);
+                    th_loop_drive_done(&loop);
+                };
+            }
+        };
+        // timeout (0), eintr (2), resize-no-take (10):
+        // loop back; th_loop_wait drains signals first.
+    }
+    let exit_mask: i64 = th_session_event(
+        &session, exit_event, exit_arg);
     th_fx_exec(&fx, exit_mask, sa_io_stdin());
     th_input_close(&inp);
     return th_main_finish(&m, 0, loop.exit_code);

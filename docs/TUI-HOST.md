@@ -1695,3 +1695,37 @@ ximgturn..ximgturnp + toolreq segments (TH_SEGMENT,
 heap arena) and concatenates in oracle order. Pty
 --script toolreq preset added. Mini Kit untouched; AJ2
 not executed; nothing added to 25027.
+
+Drive loop wiring landed (TUI59): segment driveloop,
+tui_bin + tui_host orchestration only, no lib module
+re-ported (mainline f8d58441 recon: 275 crates, lib 270,
+lib-without-crate empty; xiaomao 87022). th_dl_script
+composes ThLoop/ThSession/ThResize/ThDecoder over injected
+event sequences (face kind/cols/rows, th_loop_wait rc
+classes 0 timeout / 1 data / 2 eintr / 3 error / 4 eof /
+10-11 resize take / 20+sig, decoder action names, resize
+sizes, line text, poll/done, editor suspend/resume,
+error; each injection disclosed, oracle mirrors the same
+state machines). Coverage: wait loop to exit/eof/signal
+(130/143), per-round decoder drain with queue leftovers,
+resize coalesce take, session enter/exit mask exactly
+once, editor suspend/resume masks, submit poll/drive-done,
+line-mode submit/clear/new/empty/EOF loop. tui_bin main
+now runs real th_loop_wait rounds until phase 4 instead
+of a single wait, draining decoder events through
+th_dl_event_action (plain CR/LF submit, ETX interrupt,
+EOT exit, other continue; payload dispatch stays with
+assigned faces), submit settles synchronously with one
+poll until payload wiring lands. argv extern still
+missing in sa_std: main injects argc=1/argv0="opencode",
+not real argv and not a complete TUI. Validation is
+native only: oracle double-run + dump-sa + build-asm
+(SA_NO_INLINE=1) + as/ld run 0 diff; run-file disabled.
+The whole-harness native run exhausts the static 256 MiB
+heap arena, so the runner executes base + pxcache +
+fuzzydbg + evmp + loccmd + fmtfs + oauthpkg + livecfg +
+provcfg + cfgauth + discws + refcache + ximgturn..ximgturnp
++ toolreq + driveloop segments (TH_SEGMENT, heap arena)
+and concatenates in oracle order. Pty --script driveloop
+preset added. Mini Kit untouched; AJ2 not executed;
+nothing added to 25027.

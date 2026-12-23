@@ -206,6 +206,10 @@ fn main() {
                 h_toolreq();
                 return;
             };
+            if th_eq(seg, th_s("driveloop")) {
+                h_driveloop();
+                return;
+            };
         },
         Option::None => {},
     }
@@ -2450,6 +2454,7 @@ fn h_visual_screens() {
             h_refcache();
             h_ximgturnp();
             h_toolreq();
+            h_driveloop();
         },
     }
 }
@@ -13562,4 +13567,117 @@ fn h_toolreq_24() {
     h_line("toolreq.du.serve_exec", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|error|nope;du-serve|474554202f20485454502f312e310d0a486f73743a203132372e302e302e310d0a5365632d576562536f636b65742d4b65793a206447686c49484e68625842735a5342756232356a5a513d3d0d0a557067726164653a20776562736f636b65740d0a0d0a81b2010203047a206a6023383128236f6670696d67263b20766d2f767a7464202f26716371656c71213e7a2077617976213e236a6a267c7f")));
     h_line("toolreq.du.serve_big", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-serve|474554202f20485454502f312e310d0a486f73743a203132372e302e302e310d0a5365632d576562536f636b65742d4b65793a206447686c49484e68625842735a5342756232356a5a513d3d0d0a557067726164653a20776562736f636b65740d0a0d0a81fe00fb010203047a206a6023383028236f6670696d67263b20766d2f6f6270626a6677232e2174607062697220397f2376667c75203926696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c237f7e")));
     h_line("toolreq.du.start_stop", th_tr_script(th_s("du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-start|ws://127.0.0.1:0|2.0.0|45678;du-url;du-stop;du-start|ws://127.0.0.1:9999|2.0.1|1;du-url;du-start|ws://bad:1|2.0.2|1")));
+}
+fn h_driveloop() {
+    h_line("driveloop.raw_exit", th_dl_script(th_s("raw|80|24;wait|1|exit")));
+    h_line("driveloop.raw_eof", th_dl_script(th_s("raw|80|24;wait|4")));
+    h_line("driveloop.raw_sigint", th_dl_script(th_s("raw|80|24;wait|22")));
+    h_line("driveloop.raw_sigterm", th_dl_script(th_s("raw|80|24;wait|35")));
+    h_line("driveloop.raw_sighup", th_dl_script(th_s("raw|80|24;wait|21")));
+    h_line("driveloop.raw_sigother", th_dl_script(th_s("raw|80|24;wait|29;wait|4")));
+    h_line("driveloop.raw_error_rc", th_dl_script(th_s("raw|80|24;wait|3")));
+    h_line("driveloop.raw_error_op", th_dl_script(th_s("raw|80|24;error")));
+    h_line("driveloop.raw_timeout_eintr", th_dl_script(th_s("raw|80|24;wait|0;wait|2;wait|0;wait|1|exit")));
+    h_line("driveloop.raw_continue_exit", th_dl_script(th_s("raw|80|24;wait|1|continue;wait|1|continue,exit")));
+    h_line("driveloop.raw_interrupt", th_dl_script(th_s("raw|80|24;wait|1|interrupt;wait|1|exit")));
+    h_line("driveloop.raw_permission", th_dl_script(th_s("raw|80|24;wait|1|permission;wait|4")));
+    h_line("driveloop.raw_command_ok", th_dl_script(th_s("raw|80|24;wait|1|command_ok;wait|1|exit")));
+    h_line("driveloop.raw_command_reject", th_dl_script(th_s("raw|80|24;wait|1|command_reject")));
+    h_line("driveloop.raw_submit_done", th_dl_script(th_s("raw|80|24;wait|1|submit;done;wait|1|exit")));
+    h_driveloop_1();
+    h_driveloop_2();
+    h_driveloop_3();
+    h_driveloop_4();
+    h_driveloop_5();
+    h_driveloop_6();
+}
+fn h_driveloop_1() {
+    h_line("driveloop.raw_submit_poll_none", th_dl_script(th_s("raw|80|24;wait|1|submit;poll|0|interrupt;done;wait|4")));
+    h_line("driveloop.raw_submit_poll_key", th_dl_script(th_s("raw|80|24;wait|1|submit;poll|1|continue;done;wait|4")));
+    h_line("driveloop.raw_submit_poll_int", th_dl_script(th_s("raw|80|24;wait|1|submit;poll|1|interrupt;done;wait|1|exit")));
+    h_line("driveloop.raw_submit_eof", th_dl_script(th_s("raw|80|24;wait|1|submit;wait|4")));
+    h_line("driveloop.raw_submit_signal", th_dl_script(th_s("raw|80|24;wait|1|submit;wait|22")));
+    h_line("driveloop.raw_winch_take", th_dl_script(th_s("raw|80|24;resize|100|30;wait|11;wait|1|exit")));
+    h_line("driveloop.raw_winch_notake", th_dl_script(th_s("raw|80|24;wait|10;wait|4")));
+    h_line("driveloop.raw_resize_same", th_dl_script(th_s("raw|80|24;resize|80|24;wait|1|exit")));
+    h_line("driveloop.raw_resize_multi", th_dl_script(th_s("raw|80|24;resize|90|24;resize|90|40;resize|90|40;wait|4")));
+    h_line("driveloop.raw_editor", th_dl_script(th_s("raw|80|24;editor|2;editor|3;wait|1|exit")));
+    h_line("driveloop.raw_editor_bad", th_dl_script(th_s("raw|80|24;editor|3;editor|2;editor|2;editor|3;wait|4")));
+    h_line("driveloop.raw_after_exit", th_dl_script(th_s("raw|80|24;wait|1|exit;wait|1|continue;wait|4;wait|22")));
+    h_line("driveloop.raw_queue_leftover", th_dl_script(th_s("raw|80|24;wait|1|exit,continue,submit")));
+    h_line("driveloop.raw_plain_submit", th_dl_script(th_s("raw|80|24;wait|1|plain:hi\\r;done;wait|4")));
+    h_line("driveloop.raw_plain_ctrlc", th_dl_script(th_s("raw|80|24;wait|1|plain:\\x03;wait|1|exit")));
+}
+fn h_driveloop_2() {
+    h_line("driveloop.raw_plain_ctrld", th_dl_script(th_s("raw|80|24;wait|1|plain:\\x04")));
+    h_line("driveloop.raw_plain_text", th_dl_script(th_s("raw|80|24;wait|1|plain:hello;wait|4")));
+    h_line("driveloop.raw_key_mouse", th_dl_script(th_s("raw|80|24;wait|1|key:1:0:0,mouse:0:1:2;wait|1|exit")));
+    h_line("driveloop.raw_big_face", th_dl_script(th_s("raw|200|60;wait|1|continue;resize|201|61;wait|1|exit")));
+    h_line("driveloop.raw_restart", th_dl_script(th_s("raw|80|24;raw|90|30;wait|4")));
+    h_line("driveloop.wait_before_start", th_dl_script(th_s("wait|1|exit;raw|80|24;wait|4")));
+    h_line("driveloop.unknown_op", th_dl_script(th_s("raw|80|24;bogus|1;wait|4")));
+    h_line("driveloop.line_eof", th_dl_script(th_s("line|80|24;line-eof")));
+    h_line("driveloop.line_submit_eof", th_dl_script(th_s("line|80|24;line-input|hello;line-eof")));
+    h_line("driveloop.line_clear_new", th_dl_script(th_s("line|80|24;line-input|/clear;line-input| /new ;line-input|hi;line-eof")));
+    h_line("driveloop.line_empty", th_dl_script(th_s("line|80|24;line-input|  ;line-input|;line-eof")));
+    h_line("driveloop.line_after_eof", th_dl_script(th_s("line|80|24;line-eof;line-input|hi;line-eof")));
+    h_line("driveloop.line_signal", th_dl_script(th_s("line|80|24;line-input|hi;wait|22")));
+    h_line("driveloop.line_error", th_dl_script(th_s("line|80|24;error")));
+    h_line("driveloop.line_resize", th_dl_script(th_s("line|80|24;resize|100|30;line-eof")));
+}
+fn h_driveloop_3() {
+    h_line("driveloop.sweep_rc0", th_dl_script(th_s("raw|80|24;wait|1|continue;wait|0")));
+    h_line("driveloop.sweep_rc2", th_dl_script(th_s("raw|80|24;wait|1|continue;wait|2")));
+    h_line("driveloop.sweep_rc3", th_dl_script(th_s("raw|80|24;wait|1|continue;wait|3")));
+    h_line("driveloop.sweep_rc4", th_dl_script(th_s("raw|80|24;wait|1|continue;wait|4")));
+    h_line("driveloop.sweep_rc10", th_dl_script(th_s("raw|80|24;wait|1|continue;wait|10")));
+    h_line("driveloop.sweep_rc11", th_dl_script(th_s("raw|80|24;wait|1|continue;wait|11")));
+    h_line("driveloop.sweep_rc21", th_dl_script(th_s("raw|80|24;wait|1|continue;wait|21")));
+    h_line("driveloop.sweep_rc22", th_dl_script(th_s("raw|80|24;wait|1|continue;wait|22")));
+    h_line("driveloop.sweep_rc28", th_dl_script(th_s("raw|80|24;wait|1|continue;wait|28")));
+    h_line("driveloop.sweep_rc35", th_dl_script(th_s("raw|80|24;wait|1|continue;wait|35")));
+    h_line("driveloop.sweep_rc40", th_dl_script(th_s("raw|80|24;wait|1|continue;wait|40")));
+    h_line("driveloop.sweep_act_exit", th_dl_script(th_s("raw|80|24;wait|1|exit;done;wait|4")));
+    h_line("driveloop.sweep_act_interrupt", th_dl_script(th_s("raw|80|24;wait|1|interrupt;done;wait|4")));
+    h_line("driveloop.sweep_act_continue", th_dl_script(th_s("raw|80|24;wait|1|continue;done;wait|4")));
+    h_line("driveloop.sweep_act_permission", th_dl_script(th_s("raw|80|24;wait|1|permission;done;wait|4")));
+}
+fn h_driveloop_4() {
+    h_line("driveloop.sweep_act_command_ok", th_dl_script(th_s("raw|80|24;wait|1|command_ok;done;wait|4")));
+    h_line("driveloop.sweep_act_command_reject", th_dl_script(th_s("raw|80|24;wait|1|command_reject;done;wait|4")));
+    h_line("driveloop.sweep_act_submit", th_dl_script(th_s("raw|80|24;wait|1|submit;done;wait|4")));
+    h_line("driveloop.sweep_resize_80x24", th_dl_script(th_s("raw|80|24;resize|80|24;wait|1|exit")));
+    h_line("driveloop.sweep_resize_81x24", th_dl_script(th_s("raw|80|24;resize|81|24;wait|1|exit")));
+    h_line("driveloop.sweep_resize_80x25", th_dl_script(th_s("raw|80|24;resize|80|25;wait|1|exit")));
+    h_line("driveloop.sweep_resize_1x1", th_dl_script(th_s("raw|80|24;resize|1|1;wait|1|exit")));
+    h_line("driveloop.sweep_resize_2000x1000", th_dl_script(th_s("raw|80|24;resize|2000|1000;wait|1|exit")));
+    h_line("driveloop.sweep_resize_0x0", th_dl_script(th_s("raw|80|24;resize|0|0;wait|1|exit")));
+    h_line("driveloop.sweep_line_69", th_dl_script(th_s("line|80|24;line-input|;line-eof")));
+    h_line("driveloop.sweep_line_70", th_dl_script(th_s("line|80|24;line-input| ;line-eof")));
+    h_line("driveloop.sweep_line_71", th_dl_script(th_s("line|80|24;line-input|/clear;line-eof")));
+    h_line("driveloop.sweep_line_72", th_dl_script(th_s("line|80|24;line-input|/new;line-eof")));
+    h_line("driveloop.sweep_line_73", th_dl_script(th_s("line|80|24;line-input|/clearx;line-eof")));
+    h_line("driveloop.sweep_line_74", th_dl_script(th_s("line|80|24;line-input|hi;line-eof")));
+}
+fn h_driveloop_5() {
+    h_line("driveloop.sweep_line_75", th_dl_script(th_s("line|80|24;line-input|  /clear\\r;line-eof")));
+    h_line("driveloop.sweep_line_76", th_dl_script(th_s("line|80|24;line-input|a\\tb;line-eof")));
+    h_line("driveloop.sweep_rounds1", th_dl_script(th_s("raw|80|24;wait|0;wait|1|exit")));
+    h_line("driveloop.sweep_keys1", th_dl_script(th_s("raw|80|24;wait|1|continue;wait|4")));
+    h_line("driveloop.sweep_rounds2", th_dl_script(th_s("raw|80|24;wait|0;wait|0;wait|1|exit")));
+    h_line("driveloop.sweep_keys2", th_dl_script(th_s("raw|80|24;wait|1|continue,continue;wait|4")));
+    h_line("driveloop.sweep_rounds3", th_dl_script(th_s("raw|80|24;wait|0;wait|0;wait|0;wait|1|exit")));
+    h_line("driveloop.sweep_keys3", th_dl_script(th_s("raw|80|24;wait|1|continue,continue,continue;wait|4")));
+    h_line("driveloop.sweep_rounds4", th_dl_script(th_s("raw|80|24;wait|0;wait|0;wait|0;wait|0;wait|1|exit")));
+    h_line("driveloop.sweep_keys4", th_dl_script(th_s("raw|80|24;wait|1|continue,continue,continue,continue;wait|4")));
+    h_line("driveloop.sweep_rounds5", th_dl_script(th_s("raw|80|24;wait|0;wait|0;wait|0;wait|0;wait|0;wait|1|exit")));
+    h_line("driveloop.sweep_keys5", th_dl_script(th_s("raw|80|24;wait|1|continue,continue,continue,continue,continue;wait|4")));
+    h_line("driveloop.sweep_rounds6", th_dl_script(th_s("raw|80|24;wait|0;wait|0;wait|0;wait|0;wait|0;wait|0;wait|1|exit")));
+    h_line("driveloop.sweep_keys6", th_dl_script(th_s("raw|80|24;wait|1|continue,continue,continue,continue,continue,continue;wait|4")));
+    h_line("driveloop.sweep_rounds7", th_dl_script(th_s("raw|80|24;wait|0;wait|0;wait|0;wait|0;wait|0;wait|0;wait|0;wait|1|exit")));
+}
+fn h_driveloop_6() {
+    h_line("driveloop.sweep_keys7", th_dl_script(th_s("raw|80|24;wait|1|continue,continue,continue,continue,continue,continue,continue;wait|4")));
+    h_line("driveloop.sweep_rounds8", th_dl_script(th_s("raw|80|24;wait|0;wait|0;wait|0;wait|0;wait|0;wait|0;wait|0;wait|0;wait|1|exit")));
+    h_line("driveloop.sweep_keys8", th_dl_script(th_s("raw|80|24;wait|1|continue,continue,continue,continue,continue,continue,continue,continue;wait|4")));
 }

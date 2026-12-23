@@ -52087,3 +52087,382 @@ let () =
   line "toolreq.du.serve_exec" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|error|nope;du-serve|474554202f20485454502f312e310d0a486f73743a203132372e302e302e310d0a5365632d576562536f636b65742d4b65793a206447686c49484e68625842735a5342756232356a5a513d3d0d0a557067726164653a20776562736f636b65740d0a0d0a81b2010203047a206a6023383128236f6670696d67263b20766d2f767a7464202f26716371656c71213e7a2077617976213e236a6a267c7f");
   line "toolreq.du.serve_big" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-serve|474554202f20485454502f312e310d0a486f73743a203132372e302e302e310d0a5365632d576562536f636b65742d4b65793a206447686c49484e68625842735a5342756232356a5a513d3d0d0a557067726164653a20776562736f636b65740d0a0d0a81fe00fb010203047a206a6023383028236f6670696d67263b20766d2f6f6270626a6677232e2174607062697220397f2376667c75203926696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c696a6b6c237f7e");
   line "toolreq.du.start_stop" (tr58_script "du-harness|1.2.3|{\"frame\":\"x\"}|{\"busy\":false}|{\"lines\":[]}|hello|ok|{\"busy\":true};du-start|ws://127.0.0.1:0|2.0.0|45678;du-url;du-stop;du-start|ws://127.0.0.1:9999|2.0.1|1;du-url;du-start|ws://bad:1|2.0.2|1");
+;;
+
+(* TUI59 driveloop oracle: mirrors ThLoop/ThSession/
+   ThResize/decoder-queue orchestration over injected
+   event sequences (face, wait rc, decoder action names,
+   resize sizes, line text, poll/done, editor, error). *)
+module Dl59 = struct
+  type loop = { mutable phase:int; mutable draws:int;
+    mutable events:int; mutable submits:int;
+    mutable commands:int; mutable interrupts:int;
+    mutable cleanups:int; mutable exit_code:int }
+  type session = { mutable phase:int; mutable restores:int;
+    mutable enters:int; mutable exit_code:int }
+  type resize = { mutable last_cols:int; mutable last_rows:int;
+    mutable pending_cols:int; mutable pending_rows:int;
+    mutable has_pending:bool }
+  let signal_exit = function 2 -> 130 | 15 -> 143 | 1 -> 143
+    | _ -> 1
+  let session_event (s:session) event arg =
+    if event = 0 then
+      if s.phase <> 0 then 0
+      else (s.phase <- 1; s.enters <- s.enters + 1; 1 + 4 + 16)
+    else if event = 1 then
+      if s.phase <> 0 then 0
+      else (s.phase <- 3; s.exit_code <- 1; 0)
+    else if event = 2 then
+      if s.phase <> 1 then 0
+      else (s.phase <- 2; s.restores <- s.restores + 1;
+            2 + 8 + 32)
+    else if event = 3 then
+      if s.phase <> 2 then 0
+      else (s.phase <- 1; s.enters <- s.enters + 1; 1 + 4 + 16)
+    else if s.phase = 3 then 0
+    else begin
+      if event = 6 then s.exit_code <- signal_exit arg;
+      if event = 4 then s.exit_code <- 0;
+      if event = 5 then s.exit_code <- 1;
+      let was = s.phase = 1 in
+      s.phase <- 3;
+      if was then (s.restores <- s.restores + 1; 2 + 8 + 32)
+      else 0
+    end
+  let loop_start (l:loop) line =
+    if l.phase <> 0 then 0
+    else if line then (l.phase <- 1; 1)
+    else (l.phase <- 2; l.draws <- l.draws + 1; 2 + 4 + 8)
+  let loop_line (l:loop) arg =
+    if l.phase <> 1 then 0
+    else if arg < 0 then (l.phase <- 4; l.exit_code <- 0; 64)
+    else begin
+      l.events <- l.events + 1;
+      if arg = 1 then 128 + 1
+      else if arg = 2 then (l.submits <- l.submits + 1; 16 + 1)
+      else 1
+    end
+  let loop_finish (l:loop) code =
+    l.phase <- 4; l.exit_code <- code;
+    if l.cleanups = 0 then (l.cleanups <- l.cleanups + 1; 32 + 64)
+    else 64
+  let loop_action (l:loop) action arg =
+    if l.phase <> 2 then 0
+    else begin
+      l.events <- l.events + 1;
+      if action = 1 then loop_finish l 0
+      else if action = 4 then begin
+        l.commands <- l.commands + 1;
+        if arg <> 1 then loop_finish l 0
+        else (l.draws <- l.draws + 1; 4 + 8)
+      end
+      else if action = 5 then
+        (l.submits <- l.submits + 1; l.phase <- 3; 16 + 256)
+      else begin
+        if action = 2 then l.interrupts <- l.interrupts + 1;
+        l.draws <- l.draws + 1; 4 + 8
+      end
+    end
+  let loop_poll (l:loop) pending action =
+    if l.phase <> 3 || not pending then false
+    else begin
+      l.events <- l.events + 1;
+      if action = 2 then
+        (l.interrupts <- l.interrupts + 1; true)
+      else false
+    end
+  let loop_drive_done (l:loop) =
+    if l.phase <> 3 then 0
+    else (l.phase <- 2; l.draws <- l.draws + 1; 4 + 8)
+  let loop_signal (l:loop) sig_ =
+    if l.phase = 4 || l.phase = 0 then 0
+    else if sig_ = 28 then
+      if l.phase = 2 then (l.draws <- l.draws + 1; 4 + 8) else 4
+    else if sig_ = 2 || sig_ = 15 || sig_ = 1 then
+      if l.phase = 1 then
+        (l.phase <- 4; l.exit_code <- signal_exit sig_; 64)
+      else loop_finish l (signal_exit sig_)
+    else 0
+  let loop_error (l:loop) =
+    if l.phase = 4 || l.phase = 0 then 0
+    else if l.phase = 1 then
+      (l.phase <- 4; l.exit_code <- 1; 64)
+    else loop_finish l 1
+  let loop_eof (l:loop) =
+    if l.phase <> 2 && l.phase <> 3 then 0
+    else loop_finish l 0
+  let resize_take (r:resize) =
+    if not r.has_pending then 0
+    else begin
+      r.has_pending <- false;
+      if r.pending_cols = r.last_cols
+         && r.pending_rows = r.last_rows then 0
+      else (r.last_cols <- r.pending_cols;
+            r.last_rows <- r.pending_rows; 1)
+    end
+  let trim_ws s =
+    let n = String.length s in
+    let lo = ref 0 and hi = ref n in
+    while !lo < !hi && List.mem s.[!lo] [' ';'\t';'\n';'\r';'\012']
+      do incr lo done;
+    while !hi > !lo
+      && List.mem s.[!hi-1] [' ';'\t';'\n';'\r';'\012']
+      do decr hi done;
+    String.sub s !lo (!hi - !lo)
+  let line_class line =
+    let t = trim_ws line in
+    if t = "" then 0
+    else if t = "/clear" || t = "/new" then 1 else 2
+  let event_action = function
+    | "exit" -> 10 | "interrupt" -> 20 | "continue" -> 0
+    | "permission" -> 30 | "command_ok" -> 41
+    | "command_reject" -> 40 | "submit" -> 50
+    | event ->
+        if String.length event > 6
+           && String.sub event 0 6 = "plain:" then begin
+          let submit = ref false and result = ref 0 in
+          for i = 6 to String.length event - 1 do
+            if !result = 0 then
+              match Char.code event.[i] with
+              | 3 -> result := 20
+              | 4 -> result := 10
+              | 13 | 10 -> submit := true
+              | _ -> ()
+          done;
+          if !result <> 0 then !result
+          else if !submit then 50 else 0
+        end else 0
+  (* spec split with backslash escapes kept, then unescape *)
+  let split_esc s sep =
+    if s = "" then [] else begin
+      let out = ref [] and cur = Buffer.create 16 in
+      let i = ref 0 in
+      while !i < String.length s do
+        let c = s.[!i] in
+        if c = '\\' && !i + 1 < String.length s then begin
+          Buffer.add_char cur c;
+          Buffer.add_char cur s.[!i + 1];
+          i := !i + 2
+        end else if c = sep then begin
+          out := Buffer.contents cur :: !out;
+          Buffer.clear cur; incr i
+        end else (Buffer.add_char cur c; incr i)
+      done;
+      List.rev (Buffer.contents cur :: !out)
+    end
+  let unesc s =
+    let buf = Buffer.create (String.length s) in
+    let i = ref 0 in
+    while !i < String.length s do
+      let c = s.[!i] in
+      if c = '\\' && !i + 1 < String.length s then begin
+        (match s.[!i + 1] with
+         | 'n' -> Buffer.add_char buf '\n'
+         | 't' -> Buffer.add_char buf '\t'
+         | 'r' -> Buffer.add_char buf '\r'
+         | '0' -> Buffer.add_char buf '\000'
+         | 'x' when !i + 3 < String.length s ->
+             let hex c =
+               if c >= '0' && c <= '9' then Char.code c - 48
+               else if c >= 'a' && c <= 'f' then Char.code c - 87
+               else if c >= 'A' && c <= 'F' then Char.code c - 55
+               else -1 in
+             Buffer.add_char buf
+               (Char.chr (hex s.[!i+2] * 16 + hex s.[!i+3]));
+             i := !i + 2
+         | e -> Buffer.add_char buf e);
+        i := !i + 2
+      end else (Buffer.add_char buf c; incr i)
+    done;
+    Buffer.contents buf
+  let script spec =
+    let l = { phase=0; draws=0; events=0; submits=0;
+              commands=0; interrupts=0; cleanups=0;
+              exit_code=(-1) } in
+    let s = { phase=0; restores=0; enters=0; exit_code=(-1) } in
+    let r = { last_cols=80; last_rows=24; pending_cols=80;
+              pending_rows=24; has_pending=false } in
+    let queue = ref [] in
+    let started = ref false and line = ref false in
+    let exit_mask = ref 0 and rounds = ref 0 in
+    let trace = ref [] in
+    let finish_mask event arg =
+      if !line || !exit_mask <> 0 then 0
+      else begin
+        let m = session_event s event arg in
+        exit_mask := m; m
+      end in
+    List.iter (fun op_spec ->
+      let f = split_esc op_spec '|' in
+      let get i = match List.nth_opt f i with
+        | Some v -> unesc v | None -> "" in
+      let op = get 0 in
+      let mask = ref 0 in
+      (match op with
+       | "raw" | "line" ->
+           let cols = int_of_string (get 1) in
+           let rows = int_of_string (get 2) in
+           line := op = "line";
+           r.last_cols <- cols; r.last_rows <- rows;
+           r.pending_cols <- cols; r.pending_rows <- rows;
+           r.has_pending <- false;
+           mask := loop_start l !line;
+           started := true;
+           if not !line then
+             mask := !mask + session_event s 0 0
+       | "wait" ->
+           incr rounds;
+           let rc = int_of_string (get 1) in
+           if not !started || l.phase = 4 then mask := 0
+           else if rc = 1 then begin
+             queue := !queue
+               @ List.map unesc (split_esc (get 2) ',');
+             while !queue <> [] && l.phase = 2 do
+               let event = List.hd !queue in
+               queue := List.tl !queue;
+               let code = event_action event in
+               mask := !mask
+                 + loop_action l (code / 10) (code mod 10)
+             done;
+             if l.phase = 4 then
+               mask := !mask + finish_mask 4 0
+           end
+           else if rc = 4 then
+             mask := loop_eof l + finish_mask 4 0
+           else if rc = 3 then
+             mask := loop_error l + finish_mask 5 0
+           else if rc = 10 || rc = 11 then
+             mask := if rc = 11 then loop_signal l 28 else 0
+           else if rc >= 20 then begin
+             let sig_ = rc - 20 in
+             mask := loop_signal l sig_;
+             if l.phase = 4 then
+               mask := !mask + finish_mask 6 sig_
+           end else mask := 0
+       | "resize" ->
+           r.pending_cols <- int_of_string (get 1);
+           r.pending_rows <- int_of_string (get 2);
+           r.has_pending <- true;
+           let took = resize_take r in
+           mask := if took = 1 && l.phase = 2
+                   then loop_signal l 28 else took
+       | "poll" ->
+           let code = event_action (get 2) in
+           mask := if loop_poll l (int_of_string (get 1) <> 0)
+                          (code / 10) then 1 else 0
+       | "done" -> mask := loop_drive_done l
+       | "editor" -> mask := session_event s
+                       (int_of_string (get 1)) 0
+       | "line-input" ->
+           incr rounds;
+           mask := loop_line l (line_class (get 1))
+       | "line-eof" -> incr rounds; mask := loop_line l (-1)
+       | "error" -> mask := loop_error l + finish_mask 5 0
+       | _ -> mask := -1);
+      trace := Printf.sprintf
+        "%s:%d:%d,%d,%d,%d,%d,%d,%d,%d:%d,%d,%d,%d:%dx%d:%d:%d"
+        op !mask l.phase l.draws l.events l.submits
+        l.commands l.interrupts l.cleanups l.exit_code
+        s.phase s.enters s.restores s.exit_code
+        r.last_cols r.last_rows (List.length !queue)
+        !exit_mask :: !trace)
+      (split_esc spec ';');
+    String.concat ";" (List.rev !trace)
+    ^ Printf.sprintf "#rounds=%d" !rounds
+end
+let dl59_script = Dl59.script
+
+let () =
+  line "driveloop.raw_exit" (dl59_script "raw|80|24;wait|1|exit");
+  line "driveloop.raw_eof" (dl59_script "raw|80|24;wait|4");
+  line "driveloop.raw_sigint" (dl59_script "raw|80|24;wait|22");
+  line "driveloop.raw_sigterm" (dl59_script "raw|80|24;wait|35");
+  line "driveloop.raw_sighup" (dl59_script "raw|80|24;wait|21");
+  line "driveloop.raw_sigother" (dl59_script "raw|80|24;wait|29;wait|4");
+  line "driveloop.raw_error_rc" (dl59_script "raw|80|24;wait|3");
+  line "driveloop.raw_error_op" (dl59_script "raw|80|24;error");
+  line "driveloop.raw_timeout_eintr" (dl59_script "raw|80|24;wait|0;wait|2;wait|0;wait|1|exit");
+  line "driveloop.raw_continue_exit" (dl59_script "raw|80|24;wait|1|continue;wait|1|continue,exit");
+  line "driveloop.raw_interrupt" (dl59_script "raw|80|24;wait|1|interrupt;wait|1|exit");
+  line "driveloop.raw_permission" (dl59_script "raw|80|24;wait|1|permission;wait|4");
+  line "driveloop.raw_command_ok" (dl59_script "raw|80|24;wait|1|command_ok;wait|1|exit");
+  line "driveloop.raw_command_reject" (dl59_script "raw|80|24;wait|1|command_reject");
+  line "driveloop.raw_submit_done" (dl59_script "raw|80|24;wait|1|submit;done;wait|1|exit");
+  line "driveloop.raw_submit_poll_none" (dl59_script "raw|80|24;wait|1|submit;poll|0|interrupt;done;wait|4");
+  line "driveloop.raw_submit_poll_key" (dl59_script "raw|80|24;wait|1|submit;poll|1|continue;done;wait|4");
+  line "driveloop.raw_submit_poll_int" (dl59_script "raw|80|24;wait|1|submit;poll|1|interrupt;done;wait|1|exit");
+  line "driveloop.raw_submit_eof" (dl59_script "raw|80|24;wait|1|submit;wait|4");
+  line "driveloop.raw_submit_signal" (dl59_script "raw|80|24;wait|1|submit;wait|22");
+  line "driveloop.raw_winch_take" (dl59_script "raw|80|24;resize|100|30;wait|11;wait|1|exit");
+  line "driveloop.raw_winch_notake" (dl59_script "raw|80|24;wait|10;wait|4");
+  line "driveloop.raw_resize_same" (dl59_script "raw|80|24;resize|80|24;wait|1|exit");
+  line "driveloop.raw_resize_multi" (dl59_script "raw|80|24;resize|90|24;resize|90|40;resize|90|40;wait|4");
+  line "driveloop.raw_editor" (dl59_script "raw|80|24;editor|2;editor|3;wait|1|exit");
+  line "driveloop.raw_editor_bad" (dl59_script "raw|80|24;editor|3;editor|2;editor|2;editor|3;wait|4");
+  line "driveloop.raw_after_exit" (dl59_script "raw|80|24;wait|1|exit;wait|1|continue;wait|4;wait|22");
+  line "driveloop.raw_queue_leftover" (dl59_script "raw|80|24;wait|1|exit,continue,submit");
+  line "driveloop.raw_plain_submit" (dl59_script "raw|80|24;wait|1|plain:hi\\r;done;wait|4");
+  line "driveloop.raw_plain_ctrlc" (dl59_script "raw|80|24;wait|1|plain:\\x03;wait|1|exit");
+  line "driveloop.raw_plain_ctrld" (dl59_script "raw|80|24;wait|1|plain:\\x04");
+  line "driveloop.raw_plain_text" (dl59_script "raw|80|24;wait|1|plain:hello;wait|4");
+  line "driveloop.raw_key_mouse" (dl59_script "raw|80|24;wait|1|key:1:0:0,mouse:0:1:2;wait|1|exit");
+  line "driveloop.raw_big_face" (dl59_script "raw|200|60;wait|1|continue;resize|201|61;wait|1|exit");
+  line "driveloop.raw_restart" (dl59_script "raw|80|24;raw|90|30;wait|4");
+  line "driveloop.wait_before_start" (dl59_script "wait|1|exit;raw|80|24;wait|4");
+  line "driveloop.unknown_op" (dl59_script "raw|80|24;bogus|1;wait|4");
+  line "driveloop.line_eof" (dl59_script "line|80|24;line-eof");
+  line "driveloop.line_submit_eof" (dl59_script "line|80|24;line-input|hello;line-eof");
+  line "driveloop.line_clear_new" (dl59_script "line|80|24;line-input|/clear;line-input| /new ;line-input|hi;line-eof");
+  line "driveloop.line_empty" (dl59_script "line|80|24;line-input|  ;line-input|;line-eof");
+  line "driveloop.line_after_eof" (dl59_script "line|80|24;line-eof;line-input|hi;line-eof");
+  line "driveloop.line_signal" (dl59_script "line|80|24;line-input|hi;wait|22");
+  line "driveloop.line_error" (dl59_script "line|80|24;error");
+  line "driveloop.line_resize" (dl59_script "line|80|24;resize|100|30;line-eof");
+  line "driveloop.sweep_rc0" (dl59_script "raw|80|24;wait|1|continue;wait|0");
+  line "driveloop.sweep_rc2" (dl59_script "raw|80|24;wait|1|continue;wait|2");
+  line "driveloop.sweep_rc3" (dl59_script "raw|80|24;wait|1|continue;wait|3");
+  line "driveloop.sweep_rc4" (dl59_script "raw|80|24;wait|1|continue;wait|4");
+  line "driveloop.sweep_rc10" (dl59_script "raw|80|24;wait|1|continue;wait|10");
+  line "driveloop.sweep_rc11" (dl59_script "raw|80|24;wait|1|continue;wait|11");
+  line "driveloop.sweep_rc21" (dl59_script "raw|80|24;wait|1|continue;wait|21");
+  line "driveloop.sweep_rc22" (dl59_script "raw|80|24;wait|1|continue;wait|22");
+  line "driveloop.sweep_rc28" (dl59_script "raw|80|24;wait|1|continue;wait|28");
+  line "driveloop.sweep_rc35" (dl59_script "raw|80|24;wait|1|continue;wait|35");
+  line "driveloop.sweep_rc40" (dl59_script "raw|80|24;wait|1|continue;wait|40");
+  line "driveloop.sweep_act_exit" (dl59_script "raw|80|24;wait|1|exit;done;wait|4");
+  line "driveloop.sweep_act_interrupt" (dl59_script "raw|80|24;wait|1|interrupt;done;wait|4");
+  line "driveloop.sweep_act_continue" (dl59_script "raw|80|24;wait|1|continue;done;wait|4");
+  line "driveloop.sweep_act_permission" (dl59_script "raw|80|24;wait|1|permission;done;wait|4");
+  line "driveloop.sweep_act_command_ok" (dl59_script "raw|80|24;wait|1|command_ok;done;wait|4");
+  line "driveloop.sweep_act_command_reject" (dl59_script "raw|80|24;wait|1|command_reject;done;wait|4");
+  line "driveloop.sweep_act_submit" (dl59_script "raw|80|24;wait|1|submit;done;wait|4");
+  line "driveloop.sweep_resize_80x24" (dl59_script "raw|80|24;resize|80|24;wait|1|exit");
+  line "driveloop.sweep_resize_81x24" (dl59_script "raw|80|24;resize|81|24;wait|1|exit");
+  line "driveloop.sweep_resize_80x25" (dl59_script "raw|80|24;resize|80|25;wait|1|exit");
+  line "driveloop.sweep_resize_1x1" (dl59_script "raw|80|24;resize|1|1;wait|1|exit");
+  line "driveloop.sweep_resize_2000x1000" (dl59_script "raw|80|24;resize|2000|1000;wait|1|exit");
+  line "driveloop.sweep_resize_0x0" (dl59_script "raw|80|24;resize|0|0;wait|1|exit");
+  line "driveloop.sweep_line_69" (dl59_script "line|80|24;line-input|;line-eof");
+  line "driveloop.sweep_line_70" (dl59_script "line|80|24;line-input| ;line-eof");
+  line "driveloop.sweep_line_71" (dl59_script "line|80|24;line-input|/clear;line-eof");
+  line "driveloop.sweep_line_72" (dl59_script "line|80|24;line-input|/new;line-eof");
+  line "driveloop.sweep_line_73" (dl59_script "line|80|24;line-input|/clearx;line-eof");
+  line "driveloop.sweep_line_74" (dl59_script "line|80|24;line-input|hi;line-eof");
+  line "driveloop.sweep_line_75" (dl59_script "line|80|24;line-input|  /clear\\r;line-eof");
+  line "driveloop.sweep_line_76" (dl59_script "line|80|24;line-input|a\\tb;line-eof");
+  line "driveloop.sweep_rounds1" (dl59_script "raw|80|24;wait|0;wait|1|exit");
+  line "driveloop.sweep_keys1" (dl59_script "raw|80|24;wait|1|continue;wait|4");
+  line "driveloop.sweep_rounds2" (dl59_script "raw|80|24;wait|0;wait|0;wait|1|exit");
+  line "driveloop.sweep_keys2" (dl59_script "raw|80|24;wait|1|continue,continue;wait|4");
+  line "driveloop.sweep_rounds3" (dl59_script "raw|80|24;wait|0;wait|0;wait|0;wait|1|exit");
+  line "driveloop.sweep_keys3" (dl59_script "raw|80|24;wait|1|continue,continue,continue;wait|4");
+  line "driveloop.sweep_rounds4" (dl59_script "raw|80|24;wait|0;wait|0;wait|0;wait|0;wait|1|exit");
+  line "driveloop.sweep_keys4" (dl59_script "raw|80|24;wait|1|continue,continue,continue,continue;wait|4");
+  line "driveloop.sweep_rounds5" (dl59_script "raw|80|24;wait|0;wait|0;wait|0;wait|0;wait|0;wait|1|exit");
+  line "driveloop.sweep_keys5" (dl59_script "raw|80|24;wait|1|continue,continue,continue,continue,continue;wait|4");
+  line "driveloop.sweep_rounds6" (dl59_script "raw|80|24;wait|0;wait|0;wait|0;wait|0;wait|0;wait|0;wait|1|exit");
+  line "driveloop.sweep_keys6" (dl59_script "raw|80|24;wait|1|continue,continue,continue,continue,continue,continue;wait|4");
+  line "driveloop.sweep_rounds7" (dl59_script "raw|80|24;wait|0;wait|0;wait|0;wait|0;wait|0;wait|0;wait|0;wait|1|exit");
+  line "driveloop.sweep_keys7" (dl59_script "raw|80|24;wait|1|continue,continue,continue,continue,continue,continue,continue;wait|4");
+  line "driveloop.sweep_rounds8" (dl59_script "raw|80|24;wait|0;wait|0;wait|0;wait|0;wait|0;wait|0;wait|0;wait|0;wait|1|exit");
+  line "driveloop.sweep_keys8" (dl59_script "raw|80|24;wait|1|continue,continue,continue,continue,continue,continue,continue,continue;wait|4");

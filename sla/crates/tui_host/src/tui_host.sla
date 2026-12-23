@@ -54119,3 +54119,253 @@ fn th_tr_script(spec: Str) -> Str {
     }
     return th_lc_join(&results, th_s(";"));
 }
+
+// ---------- driveloop (TUI59) ----------
+// Entry drive-loop wiring: wait loop to exit/eof/signal,
+// per-round decoder drain / resize take / session mask
+// orchestration, line-mode EOF loop. Reuses ThLoop /
+// ThSession / ThResize / ThDecoder / th_loop_wait classes;
+// no lib module re-ported. Spec: ops ; fields | esc via
+// th_xt_unesc. Injected: face, wait rc, decoder action
+// names, resize sizes, line text, poll/done, editor, error.
+// Trace per op: op:mask:loop-probe:session:resize:queue.
+
+fn th_dl_split(s: Str, sep: i64) -> Vec<Str> {
+    let out: Vec<Str> = Vec::new();
+    if s.len == 0 { return out; };
+    let cur: Vec<u8> = Vec::new();
+    let i: u64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b == 92 && i + 1 < s.len {
+            th_push_u8(&cur, 92);
+            th_push_u8(&cur, str_byte(s, i + 1) as u8);
+            i = i + 2;
+        } else if b == sep {
+            th_push_str(&out, str_from_vec(cur));
+            cur = Vec::new();
+            i = i + 1;
+        } else {
+            th_push_u8(&cur, b as u8);
+            i = i + 1;
+        };
+    }
+    th_push_str(&out, str_from_vec(cur));
+    return out;
+}
+fn th_dl_f(fields: &Vec<Str>, i: i64) -> Str {
+    if i < 0 || i as u64 >= len(fields) { return th_s(""); };
+    return th_xt_unesc(fields[i as usize]);
+}
+fn th_dl_int(s: Str) -> i64 {
+    let i: u64 = 0;
+    let neg: bool = false;
+    if i < s.len && str_byte(s, i) == 45 { neg = true; i = i + 1; };
+    let v: i64 = 0;
+    while i < s.len {
+        let b: i64 = str_byte(s, i);
+        if b < 48 || b > 57 { break; };
+        v = v * 10 + (b - 48);
+        i = i + 1;
+    }
+    if neg { return 0 - v; };
+    return v;
+}
+fn th_dl_i(v: i64) -> Str { return th_s(format("{}", v)); }
+// Decoder event -> loop action*10+arg. Spec names first;
+// real decoder events: plain bytes CR/LF submit, ETX
+// interrupt, EOT exit, other plain/key/mouse/paste/hover/
+// caps/dcs continue (payload dispatch stays assigned).
+fn th_dl_event_action(event: Str) -> i64 {
+    if th_eq(event, th_s("exit")) { return 10; };
+    if th_eq(event, th_s("interrupt")) { return 20; };
+    if th_eq(event, th_s("continue")) { return 0; };
+    if th_eq(event, th_s("permission")) { return 30; };
+    if th_eq(event, th_s("command_ok")) { return 41; };
+    if th_eq(event, th_s("command_reject")) { return 40; };
+    if th_eq(event, th_s("submit")) { return 50; };
+    if event.len > 6 && th_eq(str_sub(event, 0, 6), th_s("plain:")) {
+        let i: u64 = 6;
+        let submit: bool = false;
+        while i < event.len {
+            let b: i64 = str_byte(event, i);
+            if b == 3 { return 20; };
+            if b == 4 { return 10; };
+            if b == 13 || b == 10 { submit = true; };
+            i = i + 1;
+        }
+        if submit { return 50; };
+    };
+    return 0;
+}
+struct ThDl {
+    loop: ThLoop,
+    session: ThSession,
+    resize: ThResize,
+    dec: ThDecoder,
+    started: bool,
+    line: bool,
+    exit_mask: i64,
+    rounds: i64,
+}
+fn th_dl_new() -> ThDl {
+    return ThDl {
+        loop: th_loop_new(), session: th_session_new(),
+        resize: th_resize_new(80, 24), dec: th_decoder_new(),
+        started: false, line: false, exit_mask: 0, rounds: 0,
+    };
+}
+fn th_dl_trace(d: &ThDl, op: Str, mask: i64) -> Str {
+    let out: Str = op;
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_dl_i(mask));
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_loop_probe(d.loop));
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_dl_i(d.session.phase));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(d.session.enters));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(d.session.restores));
+    out = th_cat(out, th_s(","));
+    out = th_cat(out, th_dl_i(d.session.exit_code));
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_dl_i(d.resize.last_cols));
+    out = th_cat(out, th_s("x"));
+    out = th_cat(out, th_dl_i(d.resize.last_rows));
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_dl_i(len(d.dec.queue) as i64));
+    out = th_cat(out, th_s(":"));
+    out = th_cat(out, th_dl_i(d.exit_mask));
+    return out;
+}
+// Session exit mask exactly once when the loop finishes in
+// raw mode (event 4 normal/eof/exit, 6 signal, 5 error).
+fn th_dl_finish_mask(d: &ThDl, event: i64, arg: i64) -> i64 {
+    if d.line { return 0; };
+    if d.exit_mask != 0 { return 0; };
+    let mask: i64 = th_session_event(&d.session, event, arg);
+    d.exit_mask = mask;
+    return mask;
+}
+fn th_dl_script(spec: Str) -> Str {
+    let d: ThDl = th_dl_new();
+    let trace: Vec<Str> = Vec::new();
+    let ops: Vec<Str> = th_dl_split(spec, 59);
+    let oi: u64 = 0;
+    while oi < len(ops) {
+        let f: Vec<Str> = th_dl_split(ops[oi], 124);
+        let op: Str = th_dl_f(&f, 0);
+        let mask: i64 = 0;
+        if th_eq(op, th_s("raw")) || th_eq(op, th_s("line")) {
+            let cols: i64 = th_dl_int(th_dl_f(&f, 1));
+            let rows: i64 = th_dl_int(th_dl_f(&f, 2));
+            let kind: i64 = 0;
+            if th_eq(op, th_s("line")) { kind = 1; };
+            let face: ThHostFace = ThHostFace {
+                stdin_kind: kind, stdout_kind: kind,
+                stderr_kind: kind, cols: cols, rows: rows,
+            };
+            d.line = th_line_mode(face);
+            d.resize = th_resize_new(cols, rows);
+            mask = th_loop_start(&d.loop, face);
+            d.started = true;
+            if d.line == false {
+                mask = mask + th_session_event(&d.session, 0, 0);
+            };
+        } else if th_eq(op, th_s("wait")) {
+            // One th_loop_wait round: rc classes 0 timeout,
+            // 1 data (decoder names in field 2, comma list),
+            // 2 eintr retry, 3 error, 4 eof, 10/11 resize
+            // take, 20+sig signal.
+            d.rounds = d.rounds + 1;
+            let rc: i64 = th_dl_int(th_dl_f(&f, 1));
+            if d.started == false || d.loop.phase == 4 {
+                mask = 0;
+            } else if rc == 1 {
+                let names: Vec<Str> = th_dl_split(th_dl_f(&f, 2), 44);
+                let ni: u64 = 0;
+                while ni < len(names) {
+                    th_decoder_enqueue(&d.dec,
+                        th_xt_unesc(names[ni]));
+                    ni = ni + 1;
+                }
+                // Drain decoder queue through dispatch.
+                while len(d.dec.queue) as i64 > 0
+                        && d.loop.phase == 2 {
+                    let event: Str = th_decoder_next(&d.dec);
+                    let code: i64 = th_dl_event_action(event);
+                    mask = mask + th_loop_action(
+                        &d.loop, code / 10, code % 10);
+                }
+                if d.loop.phase == 4 {
+                    mask = mask + th_dl_finish_mask(&d, 4, 0);
+                };
+            } else if rc == 4 {
+                mask = th_loop_eof(&d.loop);
+                mask = mask + th_dl_finish_mask(&d, 4, 0);
+            } else if rc == 3 {
+                mask = th_loop_error(&d.loop);
+                mask = mask + th_dl_finish_mask(&d, 5, 0);
+            } else if rc == 10 || rc == 11 {
+                // SIGWINCH round: resize already notified by
+                // th_loop_wait; take is in rc-10.
+                if rc == 11 {
+                    mask = th_loop_signal(&d.loop, 28);
+                } else {
+                    mask = 0;
+                };
+            } else if rc >= 20 {
+                let sig: i64 = rc - 20;
+                mask = th_loop_signal(&d.loop, sig);
+                if d.loop.phase == 4 {
+                    mask = mask + th_dl_finish_mask(&d, 6, sig);
+                };
+            } else {
+                mask = 0;
+            };
+        } else if th_eq(op, th_s("resize")) {
+            th_resize_notify(&d.resize,
+                th_dl_int(th_dl_f(&f, 1)),
+                th_dl_int(th_dl_f(&f, 2)));
+            let took: i64 = th_resize_take(&d.resize);
+            if took == 1 && d.loop.phase == 2 {
+                mask = th_loop_signal(&d.loop, 28);
+            } else {
+                mask = took;
+            };
+        } else if th_eq(op, th_s("poll")) {
+            let pending: bool = th_dl_int(th_dl_f(&f, 1)) != 0;
+            let code: i64 = th_dl_event_action(th_dl_f(&f, 2));
+            if th_loop_poll(&d.loop, pending, code / 10) {
+                mask = 1;
+            } else {
+                mask = 0;
+            };
+        } else if th_eq(op, th_s("done")) {
+            mask = th_loop_drive_done(&d.loop);
+        } else if th_eq(op, th_s("editor")) {
+            // suspend event 2 / resume event 3 session masks
+            let event: i64 = th_dl_int(th_dl_f(&f, 1));
+            mask = th_session_event(&d.session, event, 0);
+        } else if th_eq(op, th_s("line-input")) {
+            d.rounds = d.rounds + 1;
+            mask = th_loop_line(&d.loop,
+                th_line_class(th_dl_f(&f, 1)));
+        } else if th_eq(op, th_s("line-eof")) {
+            d.rounds = d.rounds + 1;
+            mask = th_loop_line(&d.loop, 0 - 1);
+        } else if th_eq(op, th_s("error")) {
+            mask = th_loop_error(&d.loop);
+            mask = mask + th_dl_finish_mask(&d, 5, 0);
+        } else {
+            mask = 0 - 1;
+        };
+        th_push_str(&trace, th_dl_trace(&d, op, mask));
+        oi = oi + 1;
+    }
+    let out: Str = th_lc_join(&trace, th_s(";"));
+    out = th_cat(out, th_s("#rounds="));
+    out = th_cat(out, th_dl_i(d.rounds));
+    return out;
+}
