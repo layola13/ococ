@@ -9416,3 +9416,118 @@ delete 报裸字符串
   格式与覆盖面变化。候选尾巴余：其余域写与
   sqlite_file 分类、增量压实、重复强制键双
   文档语义、doclist index 页性能。
+
+## 第九十八阶段（2026-12-24，session_message 域写错误分类）
+
+选题理由：四个候选中边际最高。域写分类是
+phase94–97 诚实界点名的直接续作；本阶段收
+session_message 六个写入口——核心消息内容面，
+append 是 sqlite_store 真实调用路径、insert 是
+v1_migration 路径。其中两个内部吞 getter/扫描
+错且据此动手：insert 在消息段损坏时盲插重复
+id 与重复 (session_id, seq) 行，append 无
+meta 路径时 seq 重置为 0 盲插重复 id。job/
+session_inbox 组同形但内容代价低一档；
+sqlite_file 分类面仍大于本组、增量压实要动
+快照格式与崩溃恢复、重复强制键双文档
+phase81 已评面过大。只合成数据，未碰真实
+opencode.db。
+
+### 复现（修前，合成数据）
+
+一会话 200 条消息落盘（seq 1–200）：翻转
+msgbody00042 段行字节后 all 报 0 行。有持久
+索引段时 append 已有 id 被 meta 路径拒绝、
+append 新 id seq 仍 201（设防），但 insert
+已有 id 与 insert 新 id 重复 seq 均报 Ok ()、
+行数 200→202；update/delete/delete_session
+报裸字符串 `corrupt db file: frame checksum
+mismatch`。无索引段时 append 已有 id 与
+append 新 id 均报 Ok 0（seq 重置）、行数
+200→201。无表时六个写入口全报裸字符串
+`no such table: session_message`。删基文件
+后六写全报裸字符串 `load: No such file or
+directory`（FK 父表读先失败、未盲插），基
+文件被替换时 append 报带 inode 号的裸字符串，
+调用方只能匹配英文前缀区分。
+
+### 机制（无格式变更，DUCKDB7）
+
+- 新增 classified 双子 6 个：
+  `session_message_append/insert/
+  insert_unchecked/update/delete/
+  delete_session_classified`，kind 复用
+  phase71 的 error_kind（不新增构造子）。
+  corrupt=段校验失败，io=懒读 OS 拒绝，
+  other=无表/单元格界/重复 id 与 seq/FK
+  拒绝/基文件被替换。分类在失败产生处定，
+  不事后解析消息；消息与旧面逐字相同（测试
+  逐形钉死，含重复 id/seq 两条与 FK 一条）。
+- 两个吞错双子内部读改走 classified 且失败
+  即拒绝、什么都不写：insert 一次 classified
+  扫描同答 id 与 (session_id, seq) 两查；
+  append 探针序与旧面相同（缓存索引→meta→
+  扫描），但 meta 错拒绝、不再落到吞错索引
+  构建，扫描兜底走 classified 索引构建（失败
+  不缓存空索引）。旧面 append/insert 行为
+  逐字不变（含吞错：旧 insert 损坏仍盲插
+  200→202、旧 append 无索引损坏仍 Ok 0，
+  测试钉死）——安全形是双子，调用方改线
+  不在本阶段，不静默重定义旧面。其余四个
+  旧面改为双子的字符串包装，消息逐字不变。
+- append 双子保留 meta 路径的 phase29 可见
+  性：覆盖 meta 不读行字节，持久索引段下
+  行损坏对 append 仍不可见（重复 id 拒绝、
+  新 seq 201，测试钉死），insert 扫描则
+  拒绝同一损坏。
+- 新 db-first 入口按 phase84 规矩同步加
+  per-db 锁包装（6 个双子）。
+
+### 诚实界
+
+- 其余域写入口（session_v2_upsert/touch、
+  p15 域写、event_insert、job_*、
+  session_inbox_* 等）与 sqlite_file 的
+  MATCH/导入导出错误仍未分类；p15_insert
+  仍是字符串面。本阶段只收 session_message
+  六个写入口。
+- 旧面 append/insert 的吞错危险形状仍在，
+  须调用方改用双子才消除；本阶段不改旧面
+  语义。append 双子在 meta 路径下不验行
+  字节（phase29 可见性），行损坏要靠
+  insert 扫描或读路径暴露。
+- 未在 bear 真实图上验证；真实
+  opencode.db 未碰，只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase98 18/18 ok（成功等价
+  含 append seq 201、重复 id/seq other 且
+  消息=旧面、update/delete/delete_session
+  计数、六写无表 other 且旧面形状不变、
+  单元格界与 FK other 且消息=旧面、损坏
+  有索引 insert/update/delete 拒绝零写而
+  append meta 形与旧 insert 盲插钉死、损坏
+  无索引 append/insert 拒绝零写而旧 append
+  seq 0 钉死、删基文件 io、基文件替换
+  other、4 线程 classified append hammer
+  seq 201–600 唯一）。修前同 fixture：insert
+  盲插 200→202、append 无索引 Ok 0（见
+  复现）。
+- phase19-97 基线 2608 逐个亲跑全过（本轮
+  phase77 序列内亦过）；加 phase98 共 2626。
+  显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite）。TMPDIR 钉
+  工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门
+  槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第九十七阶段清单不变；本阶段只补
+  session_message 域写错误分类，无格式与
+  覆盖面变化。候选尾巴余：其余域写与
+  sqlite_file 分类、增量压实、重复强制键
+  双文档语义、doclist index 页性能。

@@ -2860,34 +2860,220 @@ let session_message_insert db row =
             Ok ()
         | Error _ as e -> e
 
-(* Insert without duplicate scans; caller has pre-validated id
-   and (session_id, seq) uniqueness (save_session rewrite). *)
-let session_message_insert_unchecked db row =
+(* Phase 98: classified twins for the session_message
+   domain writes.  Two plain writes swallow their internal
+   reads and act on the empty answer: [session_message_insert]
+   builds its duplicate checks on the swallowing index/scan,
+   so on a corrupt message segment it blind-inserts a
+   duplicate id and a duplicate (session_id, seq) row
+   (200 -> 202 in the phase-98 fixture);
+   [session_message_append] is defended by the covering-meta
+   path when both index segments are persisted, but with no
+   meta path (no declared/persisted index) its fallback index
+   build swallows the same corruption and appends a duplicate
+   id at seq 0 -- a seq reset.  The twins refuse on the
+   classified internal reads (kind at the raise site,
+   historical message verbatim) and write nothing; the plain
+   append/insert keep their exact historical behaviour,
+   swallowing included -- the twins are the safe shape.  The
+   remaining four writes did not swallow; their plain forms
+   become string wrappers over the twins below.  Note the
+   append twin keeps the meta path's phase-29 visibility:
+   covering metadata does not read row bytes, so row
+   corruption under a persisted index segment stays invisible
+   to append (exactly as plain), while insert's scan refuses
+   it. *)
+
+(* Classified index build: like [session_message_index] but a
+   failed scan refuses and caches nothing, so a later retry
+   can still see the table. *)
+let session_message_index_classified db =
+  match db.sm_index with
+  | Some index -> Ok index
+  | None -> (
+      match session_message_all_classified db with
+      | Error _ as e -> e
+      | Ok rows ->
+          let by_id = Hashtbl.create 1024 in
+          let max_seq = Hashtbl.create 64 in
+          List.iter
+            (fun r ->
+              Hashtbl.replace by_id r.sm_id
+                (session_message_cells r);
+              let cur =
+                Option.value
+                  (Hashtbl.find_opt max_seq r.sm_session_id)
+                  ~default:(-1)
+              in
+              if r.sm_seq > cur then
+                Hashtbl.replace max_seq r.sm_session_id r.sm_seq)
+            rows;
+          let index = (by_id, max_seq) in
+          db.sm_index <- Some index;
+          Ok index)
+
+let session_message_append_classified db ~id ~session_id ~type_
+    ~created ~data =
   match
-    check_cells
+    check_cells_classified
+      [ Text id; Text session_id; Text type_; Text data ]
+  with
+  | Error _ as e -> e
+  | Ok () -> (
+      let meta_shape = function
+        | [ Meta_text_len _; Meta_text_len _; Meta_text_len _;
+            Meta_int seq; Meta_int _; Meta_int _; Meta_text_len _ ]
+          ->
+            Some seq
+        | _ -> None
+      in
+      (* Same probe order as plain append, but a meta error
+         refuses instead of falling through to the swallowing
+         index build, and the scan fallback is the classified
+         index build. *)
+      let probe =
+        if db.sm_index <> None then
+          match session_message_index_classified db with
+          | Error _ as e -> e
+          | Ok (by_id, max_seq) ->
+              Ok
+                ( Hashtbl.mem by_id id,
+                  Option.value
+                    (Hashtbl.find_opt max_seq session_id)
+                    ~default:(-1) )
+        else
+          match
+            ( keyed_meta_classified_opt db session_message_table
+                "id" (Text id),
+              keyed_meta_classified_opt db session_message_table
+                "session_id" (Text session_id) )
+          with
+          | Some (Error _ as e), _ -> e
+          | _, Some (Error _ as e) -> e
+          | Some (Ok dup), Some (Ok mine) ->
+              let exists =
+                List.exists
+                  (fun m -> meta_shape m.meta_cells <> None)
+                  dup
+              in
+              let max_seq =
+                List.fold_left
+                  (fun acc m ->
+                    match meta_shape m.meta_cells with
+                    | Some seq -> max acc (Int64.to_int seq)
+                    | None -> acc)
+                  (-1) mine
+              in
+              Ok (exists, max_seq)
+          | _ -> (
+              match session_message_index_classified db with
+              | Error _ as e -> e
+              | Ok (by_id, max_seq) ->
+                  Ok
+                    ( Hashtbl.mem by_id id,
+                      Option.value
+                        (Hashtbl.find_opt max_seq session_id)
+                        ~default:(-1) ))
+      in
+      match probe with
+      | Error _ as e -> e
+      | Ok (true, _) ->
+          Error
+            (classified Other_error
+               ("session_message id exists: " ^ id))
+      | Ok (false, max_seq) ->
+          let seq = max_seq + 1 in
+          let row =
+            { sm_id = id; sm_session_id = session_id;
+              sm_type = type_; sm_seq = seq; sm_created = created;
+              sm_updated = created; sm_data = data }
+          in
+          match
+            insert_classified db session_message_table
+              (session_message_cells row)
+          with
+          | Ok () ->
+              session_message_index_add db row;
+              Ok seq
+          | Error _ as e -> e)
+
+let session_message_insert_classified db row =
+  match
+    check_cells_classified
       [ Text row.sm_id; Text row.sm_session_id; Text row.sm_type;
         Text row.sm_data ]
   with
   | Error _ as e -> e
   | Ok () -> (
-      match insert db session_message_table (session_message_cells row) with
+      (* One classified scan answers both duplicate checks;
+         plain insert split them across the swallowing index
+         and the swallowing scan. *)
+      match session_message_all_classified db with
+      | Error _ as e -> e
+      | Ok rows ->
+          if List.exists (fun r -> r.sm_id = row.sm_id) rows then
+            Error
+              (classified Other_error
+                 ("session_message id exists: " ^ row.sm_id))
+          else if
+            List.exists
+              (fun r ->
+                r.sm_session_id = row.sm_session_id
+                && r.sm_seq = row.sm_seq)
+              rows
+          then
+            Error
+              (classified Other_error
+                 "session_message (session_id, seq) exists")
+          else
+            match
+              insert_classified db session_message_table
+                (session_message_cells row)
+            with
+            | Ok () ->
+                session_message_index_add db row;
+                Ok ()
+            | Error _ as e -> e)
+
+(* Insert without duplicate scans; caller has pre-validated id
+   and (session_id, seq) uniqueness (save_session rewrite). *)
+let session_message_insert_unchecked_classified db row =
+  match
+    check_cells_classified
+      [ Text row.sm_id; Text row.sm_session_id; Text row.sm_type;
+        Text row.sm_data ]
+  with
+  | Error _ as e -> e
+  | Ok () -> (
+      match
+        insert_classified db session_message_table
+          (session_message_cells row)
+      with
       | Ok () ->
           session_message_index_add db row;
           Ok ()
       | Error _ as e -> e)
 
+let session_message_insert_unchecked db row =
+  Result.map_error classified_error_to_string
+    (session_message_insert_unchecked_classified db row)
+
 (* UPDATE type/time_updated/data WHERE id AND session_id;
    false when no such row (sqlite update_message semantics). *)
-let session_message_update db ~session_id ~id ~type_ ~updated ~data =
-  match check_cells [ Text type_; Text data ] with
+let session_message_update_classified db ~session_id ~id ~type_
+    ~updated ~data =
+  match check_cells_classified [ Text type_; Text data ] with
   | Error _ as e -> e
   | Ok () -> (
       match find_table db session_message_table with
-      | None -> Error ("no such table: " ^ session_message_table)
+      | None ->
+          Error
+            (classified Other_error
+               ("no such table: " ^ session_message_table))
       | Some t ->
           let found = ref false in
           match
-            map_rows_journal db t
+            map_rows_journal_classified db t
               (fun cells ->
                 match session_message_row_of_cells cells with
                 | Some r
@@ -2903,16 +3089,29 @@ let session_message_update db ~session_id ~id ~type_ ~updated ~data =
               if !found then db.sm_index <- None;
               Ok !found)
 
-let session_message_delete db id =
+let session_message_update db ~session_id ~id ~type_ ~updated ~data =
+  Result.map_error classified_error_to_string
+    (session_message_update_classified db ~session_id ~id ~type_
+       ~updated ~data)
+
+let session_message_delete_classified db id =
   db.sm_index <- None;
   Result.map (fun n -> n > 0)
-    (delete_where db session_message_table (function
+    (delete_where_classified db session_message_table (function
       | Text k :: _ -> k = id | _ -> false))
 
-let session_message_delete_session db session_id =
+let session_message_delete db id =
+  Result.map_error classified_error_to_string
+    (session_message_delete_classified db id)
+
+let session_message_delete_session_classified db session_id =
   db.sm_index <- None;
-  delete_where db session_message_table (function
+  delete_where_classified db session_message_table (function
     | _ :: Text s :: _ -> s = session_id | _ -> false)
+
+let session_message_delete_session db session_id =
+  Result.map_error classified_error_to_string
+    (session_message_delete_session_classified db session_id)
 
 (* ---- session_v2 semantics (phase 8) ----
 
@@ -16424,20 +16623,38 @@ let session_message_list_classified db a1 ?desc ?limit ?type_ a5 =
 let session_message_append db ~id ~session_id ~type_ ~created ~data =
   with_db_lock db (fun () -> session_message_append db ~id ~session_id ~type_ ~created ~data)
 
+let session_message_append_classified db ~id ~session_id ~type_ ~created ~data =
+  with_db_lock db (fun () -> session_message_append_classified db ~id ~session_id ~type_ ~created ~data)
+
 let session_message_insert db a1 =
   with_db_lock db (fun () -> session_message_insert db a1)
+
+let session_message_insert_classified db a1 =
+  with_db_lock db (fun () -> session_message_insert_classified db a1)
 
 let session_message_insert_unchecked db a1 =
   with_db_lock db (fun () -> session_message_insert_unchecked db a1)
 
+let session_message_insert_unchecked_classified db a1 =
+  with_db_lock db (fun () -> session_message_insert_unchecked_classified db a1)
+
 let session_message_update db ~session_id ~id ~type_ ~updated ~data =
   with_db_lock db (fun () -> session_message_update db ~session_id ~id ~type_ ~updated ~data)
+
+let session_message_update_classified db ~session_id ~id ~type_ ~updated ~data =
+  with_db_lock db (fun () -> session_message_update_classified db ~session_id ~id ~type_ ~updated ~data)
 
 let session_message_delete db a1 =
   with_db_lock db (fun () -> session_message_delete db a1)
 
+let session_message_delete_classified db a1 =
+  with_db_lock db (fun () -> session_message_delete_classified db a1)
+
 let session_message_delete_session db a1 =
   with_db_lock db (fun () -> session_message_delete_session db a1)
+
+let session_message_delete_session_classified db a1 =
+  with_db_lock db (fun () -> session_message_delete_session_classified db a1)
 
 let session_v2_init db =
   with_db_lock db (fun () -> session_v2_init db)
