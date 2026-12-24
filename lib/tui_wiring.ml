@@ -6770,6 +6770,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
              (match hooks.on_startup_data () with
               | Some data ->
                   incr startup_landings;
+                  Gc_policy.request_trim ();
           Tui_app.with_state_lock (fun () ->
               state := refresh_data !state data)
               | None -> ());

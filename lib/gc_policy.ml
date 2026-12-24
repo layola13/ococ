@@ -196,6 +196,14 @@ let configure () =
    cannot compact itself without stalling the UI). *)
 let request_compact () = Atomic.set requested true
 
+(* Ask the next idle tick for a trim-only pass regardless of
+   the trim period (a startup/refresh landing just faulted
+   one-off pages back in; waiting out the period left a
+   ~0.6 MiB bump for up to 5 s). *)
+let trim_requested = Atomic.make false
+
+let request_trim () = Atomic.set trim_requested true
+
 (* Idle hooks: subsystems with an idle-exit story (the sqlite3
    child) register here; run on the TUI thread in the idle
    trim/compaction window, never on a keypress or mid-turn.
@@ -303,7 +311,11 @@ let idle_tick ~idle_for =
       && now -. !last_compact_at
          >= (if Atomic.get requested then 2. else compact_every ())
     then compact_now ()
-    else if now -. !last_trim_at >= Lazy.force idle_trim_sec then begin
+    else if
+      Atomic.get trim_requested
+      || now -. !last_trim_at >= Lazy.force idle_trim_sec
+    then begin
+      Atomic.set trim_requested false;
       (* Trim-only between compactions: background startup work
          (full build_data, update fetch, discovery polls) faults
          clean text/data pages back in after the idle compaction;
