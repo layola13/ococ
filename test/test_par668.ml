@@ -99,8 +99,8 @@ let () =
      onClick when expandable, so its key hovers *)
   check "details toggle hovers"
     (Tui_message.is_transcript_hover_key "details exec668");
-  check "shell toggle does not hover"
-    (not (Tui_message.is_transcript_hover_key "shell exec668"));
+  check "shell block hovers (par712)"
+    (Tui_message.is_transcript_hover_key "shell exec668");
   check "bare execute prefix does not hover"
     (not (Tui_message.is_transcript_hover_key "execute "));
   check "execute without index does not hover"

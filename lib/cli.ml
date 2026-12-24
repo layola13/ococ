@@ -22806,18 +22806,9 @@ let models_command args =
               match remote_data endpoint ~method_:"GET" "/api/model" None with
               | Error message -> prerr_endline message; 1
               | Ok (Json.Array rows) ->
-                  let models =
-                    List.filter_map
-                      (fun row ->
-                        match
-                          (remote_string row "providerID", remote_string row "id")
-                        with
-                        | Some provider_id, Some id ->
-                            Some { Auth_models.provider_id; id }
-                        | _ -> None)
-                      rows
-                  in
-                  print_string (Auth_models.models_output models);
+                  (* commands/models.rs text(): a malformed row
+                     still prints, as undefined/JSON fields *)
+                  print_string (Auth_models.models_output_of_json rows);
                   0
               | Ok _ -> prerr_endline "Invalid response from server"; 1)
           | Ok None -> begin

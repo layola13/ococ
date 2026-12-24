@@ -1794,12 +1794,14 @@ let visible_history (tui : Tui.state) =
       in
       (visible, Some (count, files))
 
-let revert_lines ~color ~width (tui : Tui.state) revert =
+let revert_lines ?hovered_key ~color ~width (tui : Tui.state) revert =
   match revert with
   | None -> []
   | Some (count, files) ->
+      (* RevertMessage hover: the app carries the panel under
+         the pointer as the bare "revert" transcript hover key *)
       Tui_message.revert_message_lines ~color ~theme:tui.theme ~width
-        ~count ~files ()
+        ~hovered:(hovered_key = Some "revert") ~count ~files ()
 
 (* config.animations ?? true, carried on Tui.state; the minimal
    UI tier also stills spinners (spinner.tsx fallback) *)
@@ -1851,7 +1853,8 @@ let transcript_lines ?color ?diff_view ?diff_wrap ?hovered_key ?find ?subagent_c
       ~frame:(state.frame / 2) ?diff_view ?diff_wrap ?terminal_width ~width history
     |> fun history_lines ->
     List.rev_append
-      (List.rev (history_lines @ revert_lines ~color ~width tui revert))
+      (List.rev
+         (history_lines @ revert_lines ?hovered_key ~color ~width tui revert))
       (match live_message state with
        | None -> []
        | Some message ->
@@ -1936,7 +1939,9 @@ let transcript_total ?color ?diff_view ?diff_wrap ?hovered_key ?find ?subagent_c
           in
           List.length lines
     in
-    hist_total + List.length (revert_lines ~color ~width tui revert) + live_len
+    hist_total
+    + List.length (revert_lines ?hovered_key ~color ~width tui revert)
+    + live_len
 
 (* Windowed session body: [Tui.pad width ""] :: transcript,
    sliced to [height] by [offset] (None = sticky bottom) and
@@ -2004,7 +2009,9 @@ let transcript_body_window ?color ?copied_id ?diff_view ?diff_wrap ?(pending_lin
          | Some offset -> Some (max 0 (offset - 1)))
       history
   in
-  let live = revert_lines ~color ~width tui revert @ live @ pending_lines in
+  let live =
+    revert_lines ?hovered_key ~color ~width tui revert @ live @ pending_lines
+  in
   let total = 1 + hist_total + List.length live in
   let max_offset = max 0 (total - height) in
   let offset =
