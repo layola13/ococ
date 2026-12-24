@@ -3200,4 +3200,71 @@ let () =
   check "D28-count-persists idle succeeded"
     (idle_outcome session = ("succeeded", None));
 
+  (* ===== D29 provider.timeout spelling vs timeouts =====
+     Face: the dotted provider.timeout spelling through
+     the drain, test-only, no product change (muse 89834:
+     pin as expected replica, gap registered here).
+     retry_policy_decision increments state.timeouts
+     only on exact type_ = "timeout" in the general arm;
+     retry = retryable && timeouts <= max_timeout_
+     retries = 3. provider.timeout is a real wire
+     spelling (decodes retryable=true) but never
+     increments timeouts, so it rides the general
+     schedule to the 10 cap instead of settling at the
+     fourth failure. Gap: whether the exact-spelling
+     gate is intended replica or a defect is registered
+     for xiaomao/muse; behavior pinned as-is.
+     (D29-dotted-rides-general) provider.timeout x5,
+     success: 6 calls, sleeps jittered [2000;4000;8000;
+     10000;10000 general idx0-4], Succeeded.
+     Falsifier: counting provider.timeout as a timeout
+     settles at the fourth failure (4 calls, Failed).
+     (D29-dotted-after-three) timeout x3,
+     provider.timeout, success: 5 calls, sleeps jittered
+     [2000;4000;8000;10000] -- timeouts stays 3, gate
+     3<=3 passes on the dotted failure, Succeeded.
+     Falsifier: incrementing on the dotted spelling
+     makes timeouts=4, retry=false, settles 4 calls
+     Failed provider.timeout. *)
+  let dotted_d29 =
+    failing_error "provider.timeout" "timed out"
+  in
+  let timeout_d29 = failing_error "timeout" "timed out" in
+  let session, runner, requests, sleeps =
+    d15_leg
+      [ dotted_d29; dotted_d29; dotted_d29; dotted_d29;
+        dotted_d29 ]
+  in
+  check "D29-dotted-rides-general outcome"
+    (prompt runner session "d29-dotted-rides-general"
+     = Session_runner.Succeeded);
+  check "D29-dotted-rides-general six calls"
+    (List.length !requests = 6);
+  check "D29-dotted-rides-general schedule"
+    (match List.rev !sleeps with
+     | [ s1; s2; s3; s4; s5 ] ->
+         in_jitter 2000 s1 && in_jitter 4000 s2
+         && in_jitter 8000 s3 && in_jitter 10000 s4
+         && in_jitter 10000 s5
+     | _ -> false);
+  check "D29-dotted-rides-general idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+  let session, runner, requests, sleeps =
+    d15_leg
+      [ timeout_d29; timeout_d29; timeout_d29; dotted_d29 ]
+  in
+  check "D29-dotted-after-three outcome"
+    (prompt runner session "d29-dotted-after-three"
+     = Session_runner.Succeeded);
+  check "D29-dotted-after-three five calls"
+    (List.length !requests = 5);
+  check "D29-dotted-after-three schedule"
+    (match List.rev !sleeps with
+     | [ s1; s2; s3; s4 ] ->
+         in_jitter 2000 s1 && in_jitter 4000 s2
+         && in_jitter 8000 s3 && in_jitter 10000 s4
+     | _ -> false);
+  check "D29-dotted-after-three idle succeeded"
+    (idle_outcome session = ("succeeded", None));
+
   print_endline "test_serve_slice_a ok"
