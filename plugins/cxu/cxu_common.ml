@@ -1676,7 +1676,6 @@ let upstream_attempt ~meth ~url ~headers ~body =
     Unix.open_process_args_full "curl"
       (Array.of_list args) (Unix.environment ())
   in
-  (try Sys.remove config_path with Sys_error _ -> ());
   if body <> "" then begin
     output_string oc body;
     flush oc
@@ -1702,6 +1701,7 @@ let upstream_attempt ~meth ~url ~headers ~body =
     else (status, parse_headers header_lines)
   in
   let status, response_headers = read_block () in
+  (try Sys.remove config_path with Sys_error _ -> ());
   (status, response_headers, ic)
 
 (* ---- usage accounting / tiered ratios / auto-ban ---- *)
