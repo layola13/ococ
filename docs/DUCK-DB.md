@@ -8084,3 +8084,116 @@ snap_fd 读旧快照正确、父 save 明确拒绝
 
 - 同第八十二阶段清单不变；本阶段只修
   fork 读侧假损坏，无格式与覆盖面变化。
+
+## 第八十四阶段（2026-12-24，同进程多线程共用 db：per-db 递归锁）
+
+选题理由：四个候选中边际最高。phase82/83
+刚修完并发写损坏与 fork 共享 snap_fd，
+同进程多线程是同一条并发损坏线上最后一
+个明记的诚实界（phase83 文档「仍非线程
+安全」），且 Duck_backend 自有 state.mutex
+只护 OCOC 路径，直接用 Duck_db 的 bear
+defgraph 没有任何串行化；其余候选（增量
+压实、重复强制键双文档、查询错误分类）
+不涉及损坏风险。
+
+### 复现（修前，合成数据）
+
+defs 4000 行×2KB body、id 索引，load 后
+4 线程各 2000 次伪随机 lookup_by 并逐行
+校验：三轮分别错 946 / 940 / 580 次
+（8000 次查询），全是 index row checksum
+mismatch 假损坏——Unix.read 释放 runtime
+锁，另一线程在 lseek+read 中间挪走共享
+snap_fd 偏移，与 phase83 的 fork 竞态同
+根、只是换成线程。更重的是混合场景
+（4 线程各 100 次 insert+save+lookup）：
+1732 次错误且文件真损坏（重开报
+directory row count mismatch）——journal/
+base_len 等共享状态交错写。kv_set 同键
+并发本轮未触发重复行（GIL 调度下窗口
+小），但其 select+delete+insert 复合形
+在原理上可交错，不作已复现声称。
+
+### 修复（无格式变更，DUCKDB7）
+
+- db 记录加 per-db 递归锁（Mutex + owner
+  thread id + depth + 创建 pid）。
+  duck_db.ml 末尾把全部 db-first 入口
+  （接口机械枚举 378 个，376 个包装，
+  余下 with_db_lock/with_lock 是锁本身）
+  重绑定为在锁内运行原实现；内部调用
+  不包装——它们恒在入口临界区内（或
+  load/迁移期 db 尚未共享），故整个
+  操作（含 kv_set 这类复合域操作、
+  snap_fd 的 lseek+read 对、read_buf 与
+  各缓存）对同 db 的其他线程原子，
+  每最外层调用只加锁一次。包装逐个
+  eta 展开全元数（含标签/可选参数），
+  部分应用语义不变，锁在最后参数落
+  地时才取。新增 db-first 入口必须同
+  步加包装，否则静默绕锁（代码注释
+  明记生成法）。
+- 锁递归：with_fk_suspended、
+  update_by_key 回调等可同线程回调同
+  db；异常经 Fun.protect 释放。导出
+  Duck_db.with_lock 供调用者做跨多调用
+  的读-改-写原子段。不同 db 值互不
+  阻塞。Duck_backend 路径锁序恒为
+  state.mutex 在外、db 锁在内；with_lock
+  内不要反调同 state 的 backend 操作
+  （反序可死锁，注释明记）。
+- fork：子进程继承的 mutex 可能被不存
+  在的线程持有；lock_pid 不符时
+  with_db_lock 入口与 after_fork 均重置
+  锁状态（fork 后仅调用线程存在，故
+  安全；子进程先起线程再碰 db 应先调
+  after_fork）。drop_snap_fd 改在锁内
+  关 fd，不与另一线程的懒加载读竞态。
+
+### 诚实界
+
+- 回调内阻塞等待需要同 db 的另一线程
+  会死锁（持锁跨回调的固有界）。
+- 直接读写 db 记录字段、find_table 等
+  返回的 table 引用绕过锁，与绕过其
+  他不变量同级，不在保证内。
+- fork 发生在操作中途时 db 状态本身
+  可能半更新，phase84 只修锁与 fd，
+  不声称 fork-during-operation 安全。
+- 串行化是整操作粒度：长操作
+  （compact、全表 select）期间其他线
+  程等待，无读写锁并发；OCaml 4.14
+  GIL 下本无真并行，损失只是等待粒度。
+- 未在 bear 真实多线程形态上验证；
+  真实 opencode.db 未碰，只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase84 15/15 ok
+  （4 线程 hammer 三轮 0 错误、kv_set
+  同键 1000 次并发恰一行+1000 distinct
+  全落、混合 insert+save+lookup 0 错误
+  且重开计数对、回调重入、异常释放锁、
+  with_lock 计数器 4×100 无丢失、双 db
+  独立、fork 子 after_fork+父 hammer
+  干净）。修前同测试（去 with_lock 节）
+  7/12，hammer 三轮错 946/940/580、
+  混合场景文件真损坏。
+- phase19-83 基线 2289 逐个亲跑全过
+  （phase77 序列内计时红 17/18，单独
+  复跑 18/18）；加 phase84 共 2304。
+  显式 sqlite 子集 10/10。
+- 未验证：bear 真实线程形态、断电耐
+  久、真实 opencode.db 本体差分；不声
+  称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第八十三阶段清单不变；本阶段只
+  补同进程线程串行化，无格式与覆盖
+  面变化。并发线至此：多进程走
+  Duck_backend 锁、fork 读侧 phase83、
+  直连并发写不损坏但丢更新（phase82
+  界）、同进程线程 phase84。

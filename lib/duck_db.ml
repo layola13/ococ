@@ -755,8 +755,10 @@ type db = {
   (* phase 25: cached read fd for the base file (segment /
      index / row fetches).  One per db value; a reload
      replaces the db and the old fd is left to process exit
-     (reloads are rare, one fd each).  The db value itself
-     is not thread-safe, as before; callers serialize.
+     (reloads are rare, one fd each).  Phase 84: threads
+     sharing one db value are serialized by the per-db
+     lock below, so the lseek+read pair cannot interleave
+     in-process either.
      Phase 83: the middle component is the pid that opened
      the fd.  Every lazy read is lseek+read on this fd, and
      a fork child inheriting it would share the parent's
@@ -809,9 +811,23 @@ type db = {
      spans, single rows).  Contents are transient: every
      caller consumes the bytes before the next read, and
      nothing retained points into it (cached block views
-     and parsed text cells own their strings).  The db
-     value is not thread-safe, as before. *)
+     and parsed text cells own their strings). *)
   mutable read_buf : Bytes.t;
+  (* phase 84: per-db recursive lock serializing threads
+     that share one db value.  Every db-first entry point
+     is rebound at the end of this file to run under
+     [with_db_lock]; internal calls stay unlocked because
+     they run inside the entry point's critical section.
+     [lock_owner] is the holding thread's [Thread.id]
+     ([None] when free), [lock_depth] its recursion
+     depth, [lock_pid] the process that created the
+     mutex (a fork child resets all three: the mutex it
+     inherited may be locked by a thread that does not
+     exist in the child). *)
+  mutable lock_mutex : Mutex.t;
+  mutable lock_owner : int option;
+  mutable lock_depth : int;
+  mutable lock_pid : int;
 }
 
 type error = string
@@ -933,7 +949,74 @@ let open_db () =
     last_chunk = None; last_packed_seg = None;
     seg_cache = Hashtbl.create 64; seg_cache_bytes = 0;
     sync_hash_cache = Hashtbl.create 16;
-    read_buf = Bytes.empty }
+    read_buf = Bytes.empty;
+    lock_mutex = Mutex.create (); lock_owner = None;
+    lock_depth = 0; lock_pid = Unix.getpid () }
+
+(* Phase 84: run [f] under [db]'s recursive lock.  One db
+   value may be shared by threads of one process: every
+   db-first entry point in this module is rebound at the
+   end of the file to go through here, so a whole
+   operation (including composed domain operations like
+   kv_set's select+delete+insert, and the lseek+read pair
+   on the shared snap_fd -- Unix.read releases the
+   runtime lock, which is where the pre-84 race lived)
+   is atomic against other threads on the same db.
+   Different db values lock independently.  The lock is
+   recursive: callbacks ([with_fk_suspended],
+   [update_by_key]'s function, [with_lock] below) may
+   call back into the same db on the same thread.  A
+   callback that blocks waiting for another thread that
+   needs this db deadlocks, as with any mutex held
+   across a callback; that is the caller's bound to
+   keep.  Direct field access on the db record bypasses
+   the lock, as it bypasses every other invariant.
+
+   Fork: the child inherits the mutex possibly locked by
+   a thread that does not exist there.  [lock_pid]
+   mismatch resets the lock state before acquiring --
+   sound because right after fork only the calling
+   thread exists; a child that spawns threads before its
+   first db call should call [after_fork] first (it does
+   the same reset).  This does not make fork-during-an-
+   operation safe: the db state itself may be
+   mid-mutation, exactly as before phase 84. *)
+let with_db_lock db f =
+  let pid = Unix.getpid () in
+  if db.lock_pid <> pid then begin
+    db.lock_mutex <- Mutex.create ();
+    db.lock_owner <- None;
+    db.lock_depth <- 0;
+    db.lock_pid <- pid
+  end;
+  let me = Thread.id (Thread.self ()) in
+  if db.lock_owner = Some me then begin
+    db.lock_depth <- db.lock_depth + 1;
+    Fun.protect
+      ~finally:(fun () -> db.lock_depth <- db.lock_depth - 1)
+      f
+  end
+  else begin
+    Mutex.lock db.lock_mutex;
+    db.lock_owner <- Some me;
+    db.lock_depth <- 1;
+    Fun.protect
+      ~finally:(fun () ->
+        db.lock_owner <- None;
+        db.lock_depth <- 0;
+        Mutex.unlock db.lock_mutex)
+      f
+  end
+
+(* Phase 84: compound-operation atomicity for callers:
+   hold [db]'s lock across several calls (a
+   read-modify-write no other thread on this db can
+   interleave with).  Recursive, exception-safe.  Do
+   not call Duck_backend operations on the same state
+   from inside [f]: the backend takes its state mutex
+   before the db lock, and the reverse order here can
+   deadlock against a thread inside the backend. *)
+let with_lock db f = with_db_lock db f
 
 let stat_ino path =
   match try Some (Unix.stat path) with Unix.Unix_error _ -> None with
@@ -14405,3 +14488,1170 @@ let open_file_classified path =
 let open_file path =
   Result.map_error classified_error_to_string
     (open_file_classified path)
+
+(* ---- Phase 84: thread serialization of entry points ----
+
+   Every db-first function defined above is rebound here
+   to run under [with_db_lock].  The original bindings
+   remain what internal callers use, and internal calls
+   always run inside an entry point's critical section
+   (or on a db not yet shared: load/migration), so the
+   whole operation is atomic against other threads
+   sharing the db value, at one lock acquisition per
+   outermost call.  Partial application still works:
+   each wrapper is eta-expanded to the function's full
+   arity (labels and optionals included), so the lock
+   is taken when the last argument lands, not before.
+
+   This list is generated from the module interface
+   (ocamlc -I +threads -i, every [val] whose first
+   argument is [db]: 376 wrapped of 378, the other two
+   being the lock itself); a new db-first entry point
+   must be added here
+   or it silently bypasses the lock.  [with_db_lock] /
+   [with_lock] are the lock itself and stay unwrapped;
+   [drop_snap_fd] / [after_fork] are hand-written below
+   because [after_fork] must reset inherited lock state
+   before it can lock anything. *)
+
+let tail_status db =
+  with_db_lock db (fun () -> tail_status db)
+
+let incomplete_tail_dropped_bytes db =
+  with_db_lock db (fun () -> incomplete_tail_dropped_bytes db)
+
+let record_change db a1 a2 a3 =
+  with_db_lock db (fun () -> record_change db a1 a2 a3)
+
+let change_seq db =
+  with_db_lock db (fun () -> change_seq db)
+
+let changes_since db a1 =
+  with_db_lock db (fun () -> changes_since db a1)
+
+let journal db a1 a2 =
+  with_db_lock db (fun () -> journal db a1 a2)
+
+let mutation_stamp db a1 =
+  with_db_lock db (fun () -> mutation_stamp db a1)
+
+let find_table db a1 =
+  with_db_lock db (fun () -> find_table db a1)
+
+let keyed_rows_opt db a1 a2 a3 =
+  with_db_lock db (fun () -> keyed_rows_opt db a1 a2 a3)
+
+let keyed_meta_opt db a1 a2 a3 =
+  with_db_lock db (fun () -> keyed_meta_opt db a1 a2 a3)
+
+let keyed_first db a1 a2 a3 a4 a5 =
+  with_db_lock db (fun () -> keyed_first db a1 a2 a3 a4 a5)
+
+let keyed_list db a1 a2 a3 a4 a5 =
+  with_db_lock db (fun () -> keyed_list db a1 a2 a3 a4 a5)
+
+let scan_list_by db a1 a2 a3 a4 =
+  with_db_lock db (fun () -> scan_list_by db a1 a2 a3 a4)
+
+let invalidate_indexes db a1 =
+  with_db_lock db (fun () -> invalidate_indexes db a1)
+
+let index_note_insert db a1 a2 =
+  with_db_lock db (fun () -> index_note_insert db a1 a2)
+
+let fk_suspended db =
+  with_db_lock db (fun () -> fk_suspended db)
+
+let with_fk_suspended db a1 =
+  with_db_lock db (fun () -> with_fk_suspended db a1)
+
+let fk_parent_exists db a1 a2 =
+  with_db_lock db (fun () -> fk_parent_exists db a1 a2)
+
+let fk_check_row db a1 a2 ?old a4 =
+  with_db_lock db (fun () -> fk_check_row db a1 a2 ?old a4)
+
+let fk_check_parent_key db a1 a2 a3 a4 =
+  with_db_lock db (fun () -> fk_check_parent_key db a1 a2 a3 a4)
+
+let raw_map_rows db a1 a2 =
+  with_db_lock db (fun () -> raw_map_rows db a1 a2)
+
+let map_rows_journal db a1 a2 =
+  with_db_lock db (fun () -> map_rows_journal db a1 a2)
+
+let fk_cascade db a1 a2 a3 =
+  with_db_lock db (fun () -> fk_cascade db a1 a2 a3)
+
+let fk_cascade_one db a1 a2 a3 a4 =
+  with_db_lock db (fun () -> fk_cascade_one db a1 a2 a3 a4)
+
+let create_table db a1 a2 =
+  with_db_lock db (fun () -> create_table db a1 a2)
+
+let insert db a1 a2 =
+  with_db_lock db (fun () -> insert db a1 a2)
+
+let select_all db a1 =
+  with_db_lock db (fun () -> select_all db a1)
+
+let table_materialized db a1 =
+  with_db_lock db (fun () -> table_materialized db a1)
+
+let delete_where db a1 a2 =
+  with_db_lock db (fun () -> delete_where db a1 a2)
+
+let kv_init db =
+  with_db_lock db (fun () -> kv_init db)
+
+let kv_get db a1 =
+  with_db_lock db (fun () -> kv_get db a1)
+
+let kv_set db ~now_ms a2 a3 =
+  with_db_lock db (fun () -> kv_set db ~now_ms a2 a3)
+
+let kv_set_many db ~now_ms a2 =
+  with_db_lock db (fun () -> kv_set_many db ~now_ms a2)
+
+let kv_delete db a1 =
+  with_db_lock db (fun () -> kv_delete db a1)
+
+let kv_delete_many db a1 =
+  with_db_lock db (fun () -> kv_delete_many db a1)
+
+let kv_scan_prefix db a1 =
+  with_db_lock db (fun () -> kv_scan_prefix db a1)
+
+let kv_rows db =
+  with_db_lock db (fun () -> kv_rows db)
+
+let machine_init db =
+  with_db_lock db (fun () -> machine_init db)
+
+let machine_insert_ignore db ~now_ms a2 =
+  with_db_lock db (fun () -> machine_insert_ignore db ~now_ms a2)
+
+let machine_set_key db a1 a2 =
+  with_db_lock db (fun () -> machine_set_key db a1 a2)
+
+let machine_delete db a1 =
+  with_db_lock db (fun () -> machine_delete db a1)
+
+let machine_all db =
+  with_db_lock db (fun () -> machine_all db)
+
+let account_state_init db =
+  with_db_lock db (fun () -> account_state_init db)
+
+let account_state_get db =
+  with_db_lock db (fun () -> account_state_get db)
+
+let account_state_set db a1 a2 =
+  with_db_lock db (fun () -> account_state_set db a1 a2)
+
+let account_state_clear db =
+  with_db_lock db (fun () -> account_state_clear db)
+
+let account_state_clear_active db a1 =
+  with_db_lock db (fun () -> account_state_clear_active db a1)
+
+let permission_init db =
+  with_db_lock db (fun () -> permission_init db)
+
+let permission_list db a1 =
+  with_db_lock db (fun () -> permission_list db a1)
+
+let permission_insert_ignore db a1 =
+  with_db_lock db (fun () -> permission_insert_ignore db a1)
+
+let permission_update db ~id ~action ~resource ~now_ms =
+  with_db_lock db (fun () -> permission_update db ~id ~action ~resource ~now_ms)
+
+let permission_delete db a1 =
+  with_db_lock db (fun () -> permission_delete db a1)
+
+let event_sequence_init db =
+  with_db_lock db (fun () -> event_sequence_init db)
+
+let event_sequence_get db a1 =
+  with_db_lock db (fun () -> event_sequence_get db a1)
+
+let event_sequence_put db a1 a2 a3 =
+  with_db_lock db (fun () -> event_sequence_put db a1 a2 a3)
+
+let event_sequence_claim db a1 a2 =
+  with_db_lock db (fun () -> event_sequence_claim db a1 a2)
+
+let event_sequence_release db a1 a2 =
+  with_db_lock db (fun () -> event_sequence_release db a1 a2)
+
+let event_sequence_append db a1 a2 =
+  with_db_lock db (fun () -> event_sequence_append db a1 a2)
+
+let event_sequence_upsert db a1 a2 ~only_raise =
+  with_db_lock db (fun () -> event_sequence_upsert db a1 a2 ~only_raise)
+
+let session_message_init db =
+  with_db_lock db (fun () -> session_message_init db)
+
+let session_message_all db =
+  with_db_lock db (fun () -> session_message_all db)
+
+let session_message_index db =
+  with_db_lock db (fun () -> session_message_index db)
+
+let session_message_index_add db a1 =
+  with_db_lock db (fun () -> session_message_index_add db a1)
+
+let session_message_get db a1 =
+  with_db_lock db (fun () -> session_message_get db a1)
+
+let session_message_seq_of db a1 a2 =
+  with_db_lock db (fun () -> session_message_seq_of db a1 a2)
+
+let session_message_list db a1 ?desc ?limit ?type_ a5 =
+  with_db_lock db (fun () -> session_message_list db a1 ?desc ?limit ?type_ a5)
+
+let session_message_append db ~id ~session_id ~type_ ~created ~data =
+  with_db_lock db (fun () -> session_message_append db ~id ~session_id ~type_ ~created ~data)
+
+let session_message_insert db a1 =
+  with_db_lock db (fun () -> session_message_insert db a1)
+
+let session_message_insert_unchecked db a1 =
+  with_db_lock db (fun () -> session_message_insert_unchecked db a1)
+
+let session_message_update db ~session_id ~id ~type_ ~updated ~data =
+  with_db_lock db (fun () -> session_message_update db ~session_id ~id ~type_ ~updated ~data)
+
+let session_message_delete db a1 =
+  with_db_lock db (fun () -> session_message_delete db a1)
+
+let session_message_delete_session db a1 =
+  with_db_lock db (fun () -> session_message_delete_session db a1)
+
+let session_v2_init db =
+  with_db_lock db (fun () -> session_v2_init db)
+
+let session_v2_all db =
+  with_db_lock db (fun () -> session_v2_all db)
+
+let session_v2_get db a1 =
+  with_db_lock db (fun () -> session_v2_get db a1)
+
+let session_v2_exists db a1 =
+  with_db_lock db (fun () -> session_v2_exists db a1)
+
+let session_v2_upsert db a1 =
+  with_db_lock db (fun () -> session_v2_upsert db a1)
+
+let session_v2_delete db a1 =
+  with_db_lock db (fun () -> session_v2_delete db a1)
+
+let session_v2_touch db a1 a2 =
+  with_db_lock db (fun () -> session_v2_touch db a1 a2)
+
+let project_init db =
+  with_db_lock db (fun () -> project_init db)
+
+let project_all db =
+  with_db_lock db (fun () -> project_all db)
+
+let project_get db a1 =
+  with_db_lock db (fun () -> project_get db a1)
+
+let project_insert_ignore db a1 =
+  with_db_lock db (fun () -> project_insert_ignore db a1)
+
+let project_upsert db ~id ~worktree ~vcs ~name ~now_ms =
+  with_db_lock db (fun () -> project_upsert db ~id ~worktree ~vcs ~name ~now_ms)
+
+let project_ensure db ~id ~worktree ~now_ms =
+  with_db_lock db (fun () -> project_ensure db ~id ~worktree ~now_ms)
+
+let project_delete db a1 =
+  with_db_lock db (fun () -> project_delete db a1)
+
+let workspace_init db =
+  with_db_lock db (fun () -> workspace_init db)
+
+let workspace_all db =
+  with_db_lock db (fun () -> workspace_all db)
+
+let workspace_get db a1 =
+  with_db_lock db (fun () -> workspace_get db a1)
+
+let workspace_upsert db a1 =
+  with_db_lock db (fun () -> workspace_upsert db a1)
+
+let workspace_touch db a1 a2 =
+  with_db_lock db (fun () -> workspace_touch db a1 a2)
+
+let workspace_delete db a1 =
+  with_db_lock db (fun () -> workspace_delete db a1)
+
+let project_directory_init db =
+  with_db_lock db (fun () -> project_directory_init db)
+
+let project_directory_all db =
+  with_db_lock db (fun () -> project_directory_all db)
+
+let project_directory_list db a1 =
+  with_db_lock db (fun () -> project_directory_list db a1)
+
+let project_directory_get db a1 a2 =
+  with_db_lock db (fun () -> project_directory_get db a1 a2)
+
+let project_directory_upsert db a1 =
+  with_db_lock db (fun () -> project_directory_upsert db a1)
+
+let project_directory_insert_ignore db a1 =
+  with_db_lock db (fun () -> project_directory_insert_ignore db a1)
+
+let project_directory_delete db a1 a2 =
+  with_db_lock db (fun () -> project_directory_delete db a1 a2)
+
+let worktree_init db =
+  with_db_lock db (fun () -> worktree_init db)
+
+let worktree_all db =
+  with_db_lock db (fun () -> worktree_all db)
+
+let worktree_list db a1 =
+  with_db_lock db (fun () -> worktree_list db a1)
+
+let worktree_find db a1 a2 =
+  with_db_lock db (fun () -> worktree_find db a1 a2)
+
+let worktree_create db ~project_id ~directory ~strategy ~replace ~now_ms =
+  with_db_lock db (fun () -> worktree_create db ~project_id ~directory ~strategy ~replace ~now_ms)
+
+let worktree_delete db a1 a2 =
+  with_db_lock db (fun () -> worktree_delete db a1 a2)
+
+let space_init db =
+  with_db_lock db (fun () -> space_init db)
+
+let space_all db =
+  with_db_lock db (fun () -> space_all db)
+
+let space_get db a1 a2 =
+  with_db_lock db (fun () -> space_get db a1 a2)
+
+let space_meta_rows db =
+  with_db_lock db (fun () -> space_meta_rows db)
+
+let space_data_rows db =
+  with_db_lock db (fun () -> space_data_rows db)
+
+let space_upsert db a1 =
+  with_db_lock db (fun () -> space_upsert db a1)
+
+let space_upsert_batch db a1 =
+  with_db_lock db (fun () -> space_upsert_batch db a1)
+
+let space_insert_ignore db a1 =
+  with_db_lock db (fun () -> space_insert_ignore db a1)
+
+let space_set_value db ~space ~key ~value =
+  with_db_lock db (fun () -> space_set_value db ~space ~key ~value)
+
+let space_purge_tombstones db ~space ~highest =
+  with_db_lock db (fun () -> space_purge_tombstones db ~space ~highest)
+
+let instruction_entry_init db =
+  with_db_lock db (fun () -> instruction_entry_init db)
+
+let instruction_entry_all db =
+  with_db_lock db (fun () -> instruction_entry_all db)
+
+let instruction_entry_list db a1 =
+  with_db_lock db (fun () -> instruction_entry_list db a1)
+
+let instruction_entry_get db a1 a2 =
+  with_db_lock db (fun () -> instruction_entry_get db a1 a2)
+
+let instruction_entry_upsert db a1 =
+  with_db_lock db (fun () -> instruction_entry_upsert db a1)
+
+let instruction_entry_insert_ignore db a1 =
+  with_db_lock db (fun () -> instruction_entry_insert_ignore db a1)
+
+let instruction_entry_copy_session db ~parent_id ~child_id ~now_ms =
+  with_db_lock db (fun () -> instruction_entry_copy_session db ~parent_id ~child_id ~now_ms)
+
+let instruction_entry_delete_session db a1 =
+  with_db_lock db (fun () -> instruction_entry_delete_session db a1)
+
+let instruction_state_init db =
+  with_db_lock db (fun () -> instruction_state_init db)
+
+let instruction_state_all db =
+  with_db_lock db (fun () -> instruction_state_all db)
+
+let instruction_state_get db a1 =
+  with_db_lock db (fun () -> instruction_state_get db a1)
+
+let instruction_state_save_current db a1 a2 =
+  with_db_lock db (fun () -> instruction_state_save_current db a1 a2)
+
+let instruction_state_advance db a1 a2 =
+  with_db_lock db (fun () -> instruction_state_advance db a1 a2)
+
+let instruction_state_insert_ignore db a1 =
+  with_db_lock db (fun () -> instruction_state_insert_ignore db a1)
+
+let instruction_state_delete_session db a1 =
+  with_db_lock db (fun () -> instruction_state_delete_session db a1)
+
+let session_inbox_init db =
+  with_db_lock db (fun () -> session_inbox_init db)
+
+let session_inbox_all db =
+  with_db_lock db (fun () -> session_inbox_all db)
+
+let session_inbox_list db =
+  with_db_lock db (fun () -> session_inbox_list db)
+
+let session_inbox_get db a1 =
+  with_db_lock db (fun () -> session_inbox_get db a1)
+
+let session_inbox_insert_ignore db a1 =
+  with_db_lock db (fun () -> session_inbox_insert_ignore db a1)
+
+let session_inbox_delete db a1 =
+  with_db_lock db (fun () -> session_inbox_delete db a1)
+
+let session_inbox_set_delivery db a1 a2 =
+  with_db_lock db (fun () -> session_inbox_set_delivery db a1 a2)
+
+let session_inbox_set_wake db ~session_id ~id =
+  with_db_lock db (fun () -> session_inbox_set_wake db ~session_id ~id)
+
+let session_inbox_delete_session db a1 =
+  with_db_lock db (fun () -> session_inbox_delete_session db a1)
+
+let instruction_blob_init db =
+  with_db_lock db (fun () -> instruction_blob_init db)
+
+let instruction_blob_all db =
+  with_db_lock db (fun () -> instruction_blob_all db)
+
+let instruction_blob_get db a1 =
+  with_db_lock db (fun () -> instruction_blob_get db a1)
+
+let instruction_blob_put db a1 =
+  with_db_lock db (fun () -> instruction_blob_put db a1)
+
+let job_init db =
+  with_db_lock db (fun () -> job_init db)
+
+let job_all db =
+  with_db_lock db (fun () -> job_all db)
+
+let job_get db a1 =
+  with_db_lock db (fun () -> job_get db a1)
+
+let job_list_session db a1 =
+  with_db_lock db (fun () -> job_list_session db a1)
+
+let job_insert db a1 =
+  with_db_lock db (fun () -> job_insert db a1)
+
+let job_upsert db a1 =
+  with_db_lock db (fun () -> job_upsert db a1)
+
+let job_update db a1 ~status ~output ~error ~now_ms =
+  with_db_lock db (fun () -> job_update db a1 ~status ~output ~error ~now_ms)
+
+let job_delete db a1 =
+  with_db_lock db (fun () -> job_delete db a1)
+
+let job_delete_session db a1 =
+  with_db_lock db (fun () -> job_delete_session db a1)
+
+let account_init db =
+  with_db_lock db (fun () -> account_init db)
+
+let account_all db =
+  with_db_lock db (fun () -> account_all db)
+
+let account_get db a1 =
+  with_db_lock db (fun () -> account_get db a1)
+
+let account_list db =
+  with_db_lock db (fun () -> account_list db)
+
+let account_insert db a1 =
+  with_db_lock db (fun () -> account_insert db a1)
+
+let account_upsert db a1 =
+  with_db_lock db (fun () -> account_upsert db a1)
+
+let account_delete db a1 =
+  with_db_lock db (fun () -> account_delete db a1)
+
+let control_account_init db =
+  with_db_lock db (fun () -> control_account_init db)
+
+let control_account_all db =
+  with_db_lock db (fun () -> control_account_all db)
+
+let control_account_get db a1 a2 =
+  with_db_lock db (fun () -> control_account_get db a1 a2)
+
+let control_account_list db =
+  with_db_lock db (fun () -> control_account_list db)
+
+let control_account_insert db a1 =
+  with_db_lock db (fun () -> control_account_insert db a1)
+
+let control_account_upsert db a1 =
+  with_db_lock db (fun () -> control_account_upsert db a1)
+
+let control_account_set_active db a1 a2 =
+  with_db_lock db (fun () -> control_account_set_active db a1 a2)
+
+let control_account_delete db a1 a2 =
+  with_db_lock db (fun () -> control_account_delete db a1 a2)
+
+let event_init db =
+  with_db_lock db (fun () -> event_init db)
+
+let event_all db =
+  with_db_lock db (fun () -> event_all db)
+
+let event_get db a1 =
+  with_db_lock db (fun () -> event_get db a1)
+
+let event_list_aggregate db a1 =
+  with_db_lock db (fun () -> event_list_aggregate db a1)
+
+let event_insert db a1 =
+  with_db_lock db (fun () -> event_insert db a1)
+
+let event_delete db a1 =
+  with_db_lock db (fun () -> event_delete db a1)
+
+let event_delete_aggregate db a1 =
+  with_db_lock db (fun () -> event_delete_aggregate db a1)
+
+let event_delete_all db =
+  with_db_lock db (fun () -> event_delete_all db)
+
+let session_asset_init db =
+  with_db_lock db (fun () -> session_asset_init db)
+
+let session_asset_all db =
+  with_db_lock db (fun () -> session_asset_all db)
+
+let session_asset_get db a1 =
+  with_db_lock db (fun () -> session_asset_get db a1)
+
+let session_asset_list_session db a1 =
+  with_db_lock db (fun () -> session_asset_list_session db a1)
+
+let session_asset_put db a1 =
+  with_db_lock db (fun () -> session_asset_put db a1)
+
+let session_asset_delete db a1 =
+  with_db_lock db (fun () -> session_asset_delete db a1)
+
+let session_asset_delete_session db a1 =
+  with_db_lock db (fun () -> session_asset_delete_session db a1)
+
+let session_asset_delete_message db a1 =
+  with_db_lock db (fun () -> session_asset_delete_message db a1)
+
+let session_asset_clear_blob db a1 =
+  with_db_lock db (fun () -> session_asset_clear_blob db a1)
+
+let p15_init db a1 a2 =
+  with_db_lock db (fun () -> p15_init db a1 a2)
+
+let p15_all db a1 a2 =
+  with_db_lock db (fun () -> p15_all db a1 a2)
+
+let p15_put db a1 a2 a3 =
+  with_db_lock db (fun () -> p15_put db a1 a2 a3)
+
+let p15_insert db a1 a2 a3 a4 =
+  with_db_lock db (fun () -> p15_insert db a1 a2 a3 a4)
+
+let p15_delete db a1 a2 =
+  with_db_lock db (fun () -> p15_delete db a1 a2)
+
+let artifact_init db =
+  with_db_lock db (fun () -> artifact_init db)
+
+let artifact_all db =
+  with_db_lock db (fun () -> artifact_all db)
+
+let artifact_get db a1 =
+  with_db_lock db (fun () -> artifact_get db a1)
+
+let artifact_list db =
+  with_db_lock db (fun () -> artifact_list db)
+
+let artifact_put db a1 =
+  with_db_lock db (fun () -> artifact_put db a1)
+
+let artifact_delete db a1 =
+  with_db_lock db (fun () -> artifact_delete db a1)
+
+let automation_init db =
+  with_db_lock db (fun () -> automation_init db)
+
+let automation_all db =
+  with_db_lock db (fun () -> automation_all db)
+
+let automation_get db a1 =
+  with_db_lock db (fun () -> automation_get db a1)
+
+let automation_list db =
+  with_db_lock db (fun () -> automation_list db)
+
+let automation_put db a1 =
+  with_db_lock db (fun () -> automation_put db a1)
+
+let automation_delete db a1 =
+  with_db_lock db (fun () -> automation_delete db a1)
+
+let blob_init db =
+  with_db_lock db (fun () -> blob_init db)
+
+let blob_all db =
+  with_db_lock db (fun () -> blob_all db)
+
+let blob_get db a1 =
+  with_db_lock db (fun () -> blob_get db a1)
+
+let blob_list db =
+  with_db_lock db (fun () -> blob_list db)
+
+let blob_put db a1 =
+  with_db_lock db (fun () -> blob_put db a1)
+
+let blob_delete db a1 =
+  with_db_lock db (fun () -> blob_delete db a1)
+
+let blob_ref_init db =
+  with_db_lock db (fun () -> blob_ref_init db)
+
+let blob_ref_all db =
+  with_db_lock db (fun () -> blob_ref_all db)
+
+let blob_ref_list_session db a1 =
+  with_db_lock db (fun () -> blob_ref_list_session db a1)
+
+let blob_ref_put db a1 =
+  with_db_lock db (fun () -> blob_ref_put db a1)
+
+let blob_ref_delete db a1 a2 a3 =
+  with_db_lock db (fun () -> blob_ref_delete db a1 a2 a3)
+
+let blob_ref_delete_session db a1 =
+  with_db_lock db (fun () -> blob_ref_delete_session db a1)
+
+let blob_ref_delete_hash db a1 =
+  with_db_lock db (fun () -> blob_ref_delete_hash db a1)
+
+let blob_v2_init db =
+  with_db_lock db (fun () -> blob_v2_init db)
+
+let blob_v2_all db =
+  with_db_lock db (fun () -> blob_v2_all db)
+
+let blob_v2_get db a1 =
+  with_db_lock db (fun () -> blob_v2_get db a1)
+
+let blob_v2_list db =
+  with_db_lock db (fun () -> blob_v2_list db)
+
+let blob_v2_insert db a1 =
+  with_db_lock db (fun () -> blob_v2_insert db a1)
+
+let blob_v2_put db a1 =
+  with_db_lock db (fun () -> blob_v2_put db a1)
+
+let blob_v2_update db a1 ~name ~metadata ~updated =
+  with_db_lock db (fun () -> blob_v2_update db a1 ~name ~metadata ~updated)
+
+let blob_v2_delete db a1 =
+  with_db_lock db (fun () -> blob_v2_delete db a1)
+
+let blob_v2_hash_exists db a1 =
+  with_db_lock db (fun () -> blob_v2_hash_exists db a1)
+
+let blob_ref_v2_init db =
+  with_db_lock db (fun () -> blob_ref_v2_init db)
+
+let blob_ref_v2_all db =
+  with_db_lock db (fun () -> blob_ref_v2_all db)
+
+let blob_ref_v2_list_session db a1 =
+  with_db_lock db (fun () -> blob_ref_v2_list_session db a1)
+
+let blob_ref_v2_exists_blob db a1 =
+  with_db_lock db (fun () -> blob_ref_v2_exists_blob db a1)
+
+let blob_ref_v2_put db a1 =
+  with_db_lock db (fun () -> blob_ref_v2_put db a1)
+
+let blob_ref_v2_delete db a1 a2 a3 =
+  with_db_lock db (fun () -> blob_ref_v2_delete db a1 a2 a3)
+
+let blob_ref_v2_delete_session db a1 =
+  with_db_lock db (fun () -> blob_ref_v2_delete_session db a1)
+
+let blob_ref_v2_delete_blob db a1 =
+  with_db_lock db (fun () -> blob_ref_v2_delete_blob db a1)
+
+let codemode_repl_blob_init db =
+  with_db_lock db (fun () -> codemode_repl_blob_init db)
+
+let codemode_repl_blob_all db =
+  with_db_lock db (fun () -> codemode_repl_blob_all db)
+
+let codemode_repl_blob_get db a1 =
+  with_db_lock db (fun () -> codemode_repl_blob_get db a1)
+
+let codemode_repl_blob_list db =
+  with_db_lock db (fun () -> codemode_repl_blob_list db)
+
+let codemode_repl_blob_put db a1 =
+  with_db_lock db (fun () -> codemode_repl_blob_put db a1)
+
+let codemode_repl_blob_delete db a1 =
+  with_db_lock db (fun () -> codemode_repl_blob_delete db a1)
+
+let codemode_repl_blob_ref_init db =
+  with_db_lock db (fun () -> codemode_repl_blob_ref_init db)
+
+let codemode_repl_blob_ref_all db =
+  with_db_lock db (fun () -> codemode_repl_blob_ref_all db)
+
+let codemode_repl_blob_ref_list_session db a1 =
+  with_db_lock db (fun () -> codemode_repl_blob_ref_list_session db a1)
+
+let codemode_repl_blob_ref_put db a1 =
+  with_db_lock db (fun () -> codemode_repl_blob_ref_put db a1)
+
+let codemode_repl_blob_ref_delete_session db a1 =
+  with_db_lock db (fun () -> codemode_repl_blob_ref_delete_session db a1)
+
+let codemode_repl_blob_ref_copy_session db ~source_id ~target_id =
+  with_db_lock db (fun () -> codemode_repl_blob_ref_copy_session db ~source_id ~target_id)
+
+let codemode_repl_blob_delete_unreferenced db =
+  with_db_lock db (fun () -> codemode_repl_blob_delete_unreferenced db)
+
+let codemode_repl_session_init db =
+  with_db_lock db (fun () -> codemode_repl_session_init db)
+
+let codemode_repl_session_all db =
+  with_db_lock db (fun () -> codemode_repl_session_all db)
+
+let codemode_repl_session_get db a1 =
+  with_db_lock db (fun () -> codemode_repl_session_get db a1)
+
+let codemode_repl_session_list db =
+  with_db_lock db (fun () -> codemode_repl_session_list db)
+
+let codemode_repl_session_commit db a1 =
+  with_db_lock db (fun () -> codemode_repl_session_commit db a1)
+
+let codemode_repl_session_put db a1 =
+  with_db_lock db (fun () -> codemode_repl_session_put db a1)
+
+let codemode_repl_session_delete db a1 =
+  with_db_lock db (fun () -> codemode_repl_session_delete db a1)
+
+let session_part_init db =
+  with_db_lock db (fun () -> session_part_init db)
+
+let session_part_all db =
+  with_db_lock db (fun () -> session_part_all db)
+
+let session_part_count db =
+  with_db_lock db (fun () -> session_part_count db)
+
+let session_part_get db a1 a2 =
+  with_db_lock db (fun () -> session_part_get db a1 a2)
+
+let session_part_list_message db a1 =
+  with_db_lock db (fun () -> session_part_list_message db a1)
+
+let session_part_list_session db a1 =
+  with_db_lock db (fun () -> session_part_list_session db a1)
+
+let session_part_list db =
+  with_db_lock db (fun () -> session_part_list db)
+
+let session_part_insert db a1 =
+  with_db_lock db (fun () -> session_part_insert db a1)
+
+let session_part_insert_unchecked db a1 =
+  with_db_lock db (fun () -> session_part_insert_unchecked db a1)
+
+let session_part_put db a1 =
+  with_db_lock db (fun () -> session_part_put db a1)
+
+let session_part_delete db a1 a2 =
+  with_db_lock db (fun () -> session_part_delete db a1 a2)
+
+let session_part_delete_message db a1 =
+  with_db_lock db (fun () -> session_part_delete_message db a1)
+
+let session_part_delete_session db a1 =
+  with_db_lock db (fun () -> session_part_delete_session db a1)
+
+let session_part_replace_message db ~message_id a2 =
+  with_db_lock db (fun () -> session_part_replace_message db ~message_id a2)
+
+let credential_init db =
+  with_db_lock db (fun () -> credential_init db)
+
+let credential_all db =
+  with_db_lock db (fun () -> credential_all db)
+
+let credential_get db a1 =
+  with_db_lock db (fun () -> credential_get db a1)
+
+let credential_list_integration db a1 =
+  with_db_lock db (fun () -> credential_list_integration db a1)
+
+let credential_put db a1 =
+  with_db_lock db (fun () -> credential_put db a1)
+
+let credential_delete db a1 =
+  with_db_lock db (fun () -> credential_delete db a1)
+
+let env_secret_init db =
+  with_db_lock db (fun () -> env_secret_init db)
+
+let env_secret_all db =
+  with_db_lock db (fun () -> env_secret_all db)
+
+let env_secret_get_key db a1 a2 =
+  with_db_lock db (fun () -> env_secret_get_key db a1 a2)
+
+let env_secret_put db a1 =
+  with_db_lock db (fun () -> env_secret_put db a1)
+
+let env_secret_delete db a1 a2 =
+  with_db_lock db (fun () -> env_secret_delete db a1 a2)
+
+let env_secret_delete_project db a1 =
+  with_db_lock db (fun () -> env_secret_delete_project db a1)
+
+let fk_project db a1 a2 =
+  with_db_lock db (fun () -> fk_project db a1 a2)
+
+let fk_session db a1 a2 =
+  with_db_lock db (fun () -> fk_session db a1 a2)
+
+let fk_message db a1 a2 =
+  with_db_lock db (fun () -> fk_message db a1 a2)
+
+let fk_blob db a1 a2 =
+  with_db_lock db (fun () -> fk_blob db a1 a2)
+
+let fk_blob_v2 db a1 a2 =
+  with_db_lock db (fun () -> fk_blob_v2 db a1 a2)
+
+let fk_event_sequence db a1 =
+  with_db_lock db (fun () -> fk_event_sequence db a1)
+
+let fk_account db a1 =
+  with_db_lock db (fun () -> fk_account db a1)
+
+let table_columns db a1 =
+  with_db_lock db (fun () -> table_columns db a1)
+
+let table_names db =
+  with_db_lock db (fun () -> table_names db)
+
+let table_row_count db a1 =
+  with_db_lock db (fun () -> table_row_count db a1)
+
+let import_rows db a1 a2 =
+  with_db_lock db (fun () -> import_rows db a1 a2)
+
+let header_payload db =
+  with_db_lock db (fun () -> header_payload db)
+
+let snapshot_plan db =
+  with_db_lock db (fun () -> snapshot_plan db)
+
+let apply_op db a1 =
+  with_db_lock db (fun () -> apply_op db a1)
+
+let apply_single_op db a1 =
+  with_db_lock db (fun () -> apply_single_op db a1)
+
+let create_index db a1 a2 =
+  with_db_lock db (fun () -> create_index db a1 a2)
+
+let declared_indexes db =
+  with_db_lock db (fun () -> declared_indexes db)
+
+let find_index db a1 a2 =
+  with_db_lock db (fun () -> find_index db a1 a2)
+
+let init_domain_indexes db =
+  with_db_lock db (fun () -> init_domain_indexes db)
+
+let base_fd db a1 =
+  with_db_lock db (fun () -> base_fd db a1)
+
+let ensure_read_buf db a1 =
+  with_db_lock db (fun () -> ensure_read_buf db a1)
+
+let sorted_descriptor db a1 a2 a3 a4 =
+  with_db_lock db (fun () -> sorted_descriptor db a1 a2 a3 a4)
+
+let bulk_fill_arena db a1 a2 a3 =
+  with_db_lock db (fun () -> bulk_fill_arena db a1 a2 a3)
+
+let block_view_for_probe db a1 a2 a3 a4 =
+  with_db_lock db (fun () -> block_view_for_probe db a1 a2 a3 a4)
+
+let index_cache db a1 a2 a3 =
+  with_db_lock db (fun () -> index_cache db a1 a2 a3)
+
+let index_cache_built db a1 a2 =
+  with_db_lock db (fun () -> index_cache_built db a1 a2)
+
+let index_blocks_cached db a1 a2 =
+  with_db_lock db (fun () -> index_blocks_cached db a1 a2)
+
+let prefetch_index db a1 a2 =
+  with_db_lock db (fun () -> prefetch_index db a1 a2)
+
+let index_entries_for_key db a1 a2 a3 a4 =
+  with_db_lock db (fun () -> index_entries_for_key db a1 a2 a3 a4)
+
+let batch_probe_emit db a1 a2 a3 a4 =
+  with_db_lock db (fun () -> batch_probe_emit db a1 a2 a3 a4)
+
+let snap_fd_for db a1 =
+  with_db_lock db (fun () -> snap_fd_for db a1)
+
+let packed_segment_of db a1 a2 a3 =
+  with_db_lock db (fun () -> packed_segment_of db a1 a2 a3)
+
+let cached_chunk db a1 a2 =
+  with_db_lock db (fun () -> cached_chunk db a1 a2)
+
+let verified_chunk db a1 a2 a3 =
+  with_db_lock db (fun () -> verified_chunk db a1 a2 a3)
+
+let fetch_packed_row db a1 a2 a3 a4 a5 a6 =
+  with_db_lock db (fun () -> fetch_packed_row db a1 a2 a3 a4 a5 a6)
+
+let retain_verified_chunk db a1 a2 a3 a4 a5 =
+  with_db_lock db (fun () -> retain_verified_chunk db a1 a2 a3 a4 a5)
+
+let fetch_packed_batch db a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 =
+  with_db_lock db (fun () -> fetch_packed_batch db a1 a2 a3 a4 a5 a6 a7 a8 a9 a10)
+
+let entry_row_fd db a1 a2 a3 a4 a5 =
+  with_db_lock db (fun () -> entry_row_fd db a1 a2 a3 a4 a5)
+
+let entry_row db a1 a2 a3 a4 =
+  with_db_lock db (fun () -> entry_row db a1 a2 a3 a4)
+
+let rows_of_entries_small db a1 a2 a3 a4 =
+  with_db_lock db (fun () -> rows_of_entries_small db a1 a2 a3 a4)
+
+let rows_of_entries db a1 a2 a3 a4 =
+  with_db_lock db (fun () -> rows_of_entries db a1 a2 a3 a4)
+
+let lookup_by_sorted_fast db a1 a2 a3 a4 =
+  with_db_lock db (fun () -> lookup_by_sorted_fast db a1 a2 a3 a4)
+
+let lookup_by db a1 a2 a3 =
+  with_db_lock db (fun () -> lookup_by db a1 a2 a3)
+
+let row_serialized_len db a1 =
+  with_db_lock db (fun () -> row_serialized_len db a1)
+
+let row_meta_of_entry db a1 a2 a3 a4 =
+  with_db_lock db (fun () -> row_meta_of_entry db a1 a2 a3 a4)
+
+let lookup_meta_entries db a1 a2 a3 a4 a5 =
+  with_db_lock db (fun () -> lookup_meta_entries db a1 a2 a3 a4 a5)
+
+let lookup_meta_by db a1 a2 a3 =
+  with_db_lock db (fun () -> lookup_meta_by db a1 a2 a3)
+
+let row_metas_of_entries db a1 a2 a3 a4 =
+  with_db_lock db (fun () -> row_metas_of_entries db a1 a2 a3 a4)
+
+let lookup_many_meta_by db a1 a2 a3 =
+  with_db_lock db (fun () -> lookup_many_meta_by db a1 a2 a3)
+
+let fetch_snap_batch db a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 =
+  with_db_lock db (fun () -> fetch_snap_batch db a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14)
+
+let lookup_many_by db a1 a2 a3 =
+  with_db_lock db (fun () -> lookup_many_by db a1 a2 a3)
+
+let keyed_prepare db a1 a2 ~validate_fk a4 =
+  with_db_lock db (fun () -> keyed_prepare db a1 a2 ~validate_fk a4)
+
+let keyed_maintain_caches db a1 a2 =
+  with_db_lock db (fun () -> keyed_maintain_caches db a1 a2)
+
+let keyed_apply db a1 a2 a3 =
+  with_db_lock db (fun () -> keyed_apply db a1 a2 a3)
+
+let keyed_batch db a1 a2 ~journal_it a4 =
+  with_db_lock db (fun () -> keyed_batch db a1 a2 ~journal_it a4)
+
+let update_many_by_key db a1 a2 a3 =
+  with_db_lock db (fun () -> update_many_by_key db a1 a2 a3)
+
+let update_by_key db a1 a2 a3 a4 =
+  with_db_lock db (fun () -> update_by_key db a1 a2 a3 a4)
+
+let delete_many_by_key db a1 a2 a3 =
+  with_db_lock db (fun () -> delete_many_by_key db a1 a2 a3)
+
+let delete_by_key db a1 a2 a3 =
+  with_db_lock db (fun () -> delete_by_key db a1 a2 a3)
+
+let row_hash_for db a1 =
+  with_db_lock db (fun () -> row_hash_for db a1)
+
+let verified_segment_payload db a1 a2 =
+  with_db_lock db (fun () -> verified_segment_payload db a1 a2)
+
+let packed_bulk_load db a1 a2 a3 =
+  with_db_lock db (fun () -> packed_bulk_load db a1 a2 a3)
+
+let packed_row_hash_state db a1 a2 a3 a4 a5 =
+  with_db_lock db (fun () -> packed_row_hash_state db a1 a2 a3 a4 a5)
+
+let packed_row_hash_fd db a1 a2 a3 a4 =
+  with_db_lock db (fun () -> packed_row_hash_fd db a1 a2 a3 a4)
+
+let entry_hash db a1 a2 a3 a4 =
+  with_db_lock db (fun () -> entry_hash db a1 a2 a3 a4)
+
+let entry_hash_fd db a1 a2 a3 a4 a5 =
+  with_db_lock db (fun () -> entry_hash_fd db a1 a2 a3 a4 a5)
+
+let entry_hash_state db a1 a2 a3 a4 a5 a6 =
+  with_db_lock db (fun () -> entry_hash_state db a1 a2 a3 a4 a5 a6)
+
+let packed_row_equals_state db a1 a2 a3 a4 a5 a6 a7 =
+  with_db_lock db (fun () -> packed_row_equals_state db a1 a2 a3 a4 a5 a6 a7)
+
+let existing_key_hashes db a1 a2 a3 =
+  with_db_lock db (fun () -> existing_key_hashes db a1 a2 a3)
+
+let sync_rows_gen db a1 a2 a3 ~full =
+  with_db_lock db (fun () -> sync_rows_gen db a1 a2 a3 ~full)
+
+let sync_rows db a1 a2 a3 =
+  with_db_lock db (fun () -> sync_rows db a1 a2 a3)
+
+let upsert_changed_rows db a1 a2 a3 =
+  with_db_lock db (fun () -> upsert_changed_rows db a1 a2 a3)
+
+let sync_row_hash db a1 =
+  with_db_lock db (fun () -> sync_row_hash db a1)
+
+let existing_key_hash_arrays db a1 a2 a3 =
+  with_db_lock db (fun () -> existing_key_hash_arrays db a1 a2 a3)
+
+let list_key_hashes db a1 a2 =
+  with_db_lock db (fun () -> list_key_hashes db a1 a2)
+
+let sync_hashes db a1 a2 a3 =
+  with_db_lock db (fun () -> sync_hashes db a1 a2 a3)
+
+let table_overlay_count db a1 =
+  with_db_lock db (fun () -> table_overlay_count db a1)
+
+let keyed_fast_ready db a1 a2 =
+  with_db_lock db (fun () -> keyed_fast_ready db a1 a2)
+
+let clear_journal db =
+  with_db_lock db (fun () -> clear_journal db)
+
+let save_snapshot db a1 =
+  with_db_lock db (fun () -> save_snapshot db a1)
+
+let save_append_inner db a1 =
+  with_db_lock db (fun () -> save_append_inner db a1)
+
+let save_append db a1 =
+  with_db_lock db (fun () -> save_append db a1)
+
+let journal_stats db =
+  with_db_lock db (fun () -> journal_stats db)
+
+let journal_totals db =
+  with_db_lock db (fun () -> journal_totals db)
+
+let compaction_due db =
+  with_db_lock db (fun () -> compaction_due db)
+
+let compaction_pending db =
+  with_db_lock db (fun () -> compaction_pending db)
+
+let set_journal_compaction db ~max_frames ~max_bytes =
+  with_db_lock db (fun () -> set_journal_compaction db ~max_frames ~max_bytes)
+
+let journal_compaction_thresholds db =
+  with_db_lock db (fun () -> journal_compaction_thresholds db)
+
+let appendable_base db a1 =
+  with_db_lock db (fun () -> appendable_base db a1)
+
+let save_classified db a1 =
+  with_db_lock db (fun () -> save_classified db a1)
+
+let save db a1 =
+  with_db_lock db (fun () -> save db a1)
+
+let compact_classified db a1 =
+  with_db_lock db (fun () -> compact_classified db a1)
+
+let compact db a1 =
+  with_db_lock db (fun () -> compact db a1)
+
+let reconcile_schema db =
+  with_db_lock db (fun () -> reconcile_schema db)
+
+let migration_step db a1 =
+  with_db_lock db (fun () -> migration_step db a1)
+
+let schema_version db =
+  with_db_lock db (fun () -> schema_version db)
+
+let migrate_file db a1 a2 =
+  with_db_lock db (fun () -> migrate_file db a1 a2)
+
+(* Phase 84: closing the cached fd must not race a lazy
+   read on another thread using it. *)
+let drop_snap_fd db = with_db_lock db (fun () -> drop_snap_fd db)
+
+(* Phase 84: in a fork child, reset the inherited lock
+   state first ([with_db_lock] would do it on entry, but
+   the snap-fd drop must also happen before any thread
+   is spawned; doing both here makes [after_fork] the
+   one call a child needs).  In the owning process this
+   is the phase-83 no-op, now under the lock. *)
+let after_fork db =
+  if db.lock_pid <> Unix.getpid () then begin
+    db.lock_mutex <- Mutex.create ();
+    db.lock_owner <- None;
+    db.lock_depth <- 0;
+    db.lock_pid <- Unix.getpid ();
+    after_fork db
+  end
+  else with_db_lock db (fun () -> after_fork db)
