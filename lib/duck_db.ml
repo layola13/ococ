@@ -4952,43 +4952,102 @@ let session_inbox_insert_ignore db row =
       then Ok ()
       else insert db session_inbox_table (session_inbox_cells row)
 
-let session_inbox_delete db id =
+(* Phase 102: classified twins for the session_inbox /
+   job writes.  Four plain writes swallow the internal
+   read failure and act on it: session_inbox_insert_ignore
+   probes through the swallowing [session_inbox_all], so a
+   corrupt segment reads as an empty inbox and an existing
+   id / (session_id, enqueued_seq) pair is blind-inserted
+   as a duplicate; job_insert / job_upsert probe through
+   the swallowing [job_get] and blind-insert a duplicate
+   notification_id (corrupt segment or deleted base alike,
+   job has no FK to stop it), and job_update reports the
+   failed read as [Ok false], indistinguishable from a
+   genuinely absent job.  The other six answer corrupt /
+   io / no-table refusals as indistinguishable bare
+   strings.  The twins probe through the classified
+   getters and refuse on a failed read, writing nothing;
+   kind at the raise site, historical message verbatim.
+   Plain forms keep their exact historical behaviour,
+   swallowing included; the non-swallowing ones become
+   the twins' string wrappers. *)
+
+let session_inbox_insert_ignore_classified db row =
+  match check_cells_classified (session_inbox_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match session_inbox_all_classified db with
+      | Error _ as e -> e
+      | Ok rows ->
+          if
+            List.exists
+              (fun r ->
+                r.si_id = row.si_id
+                || (r.si_session_id = row.si_session_id
+                   && r.si_enqueued_seq = row.si_enqueued_seq))
+              rows
+          then Ok ()
+          else
+            insert_classified db session_inbox_table
+              (session_inbox_cells row))
+
+let session_inbox_delete_classified db id =
   Result.map (fun n -> n > 0)
-    (delete_where db session_inbox_table (fun row ->
+    (delete_where_classified db session_inbox_table (fun row ->
          match session_inbox_row_of_cells row with
          | Some r -> r.si_id = id
          | None -> false))
 
-let session_inbox_set_delivery db id delivery =
+let session_inbox_delete db id =
+  Result.map_error classified_error_to_string
+    (session_inbox_delete_classified db id)
+
+let session_inbox_set_delivery_classified db id delivery =
   match find_table db session_inbox_table with
-  | None -> Error ("no such table: " ^ session_inbox_table)
+  | None ->
+      Error
+        (classified Other_error
+           ("no such table: " ^ session_inbox_table))
   | Some t ->
-      map_rows_journal db t (fun cells ->
+      map_rows_journal_classified db t (fun cells ->
           match session_inbox_row_of_cells cells with
           | Some r when r.si_id = id ->
               session_inbox_cells { r with si_delivery = delivery }
           | _ -> cells)
-      |> Result.map (fun () -> ())
+
+let session_inbox_set_delivery db id delivery =
+  Result.map_error classified_error_to_string
+    (session_inbox_set_delivery_classified db id delivery)
 
 (* synthetic wake mark: only the session's own synthetic row. *)
-let session_inbox_set_wake db ~session_id ~id =
+let session_inbox_set_wake_classified db ~session_id ~id =
   match find_table db session_inbox_table with
-  | None -> Error ("no such table: " ^ session_inbox_table)
+  | None ->
+      Error
+        (classified Other_error
+           ("no such table: " ^ session_inbox_table))
   | Some t ->
-      map_rows_journal db t (fun cells ->
+      map_rows_journal_classified db t (fun cells ->
           match session_inbox_row_of_cells cells with
           | Some r
             when r.si_id = id && r.si_session_id = session_id
                  && r.si_type = "synthetic" ->
               session_inbox_cells { r with si_wake = true }
           | _ -> cells)
-      |> Result.map (fun () -> ())
 
-let session_inbox_delete_session db session_id =
-  delete_where db session_inbox_table (fun row ->
+let session_inbox_set_wake db ~session_id ~id =
+  Result.map_error classified_error_to_string
+    (session_inbox_set_wake_classified db ~session_id ~id)
+
+let session_inbox_delete_session_classified db session_id =
+  delete_where_classified db session_inbox_table (fun row ->
       match session_inbox_row_of_cells row with
       | Some r -> r.si_session_id = session_id
       | None -> false)
+
+let session_inbox_delete_session db session_id =
+  Result.map_error classified_error_to_string
+    (session_inbox_delete_session_classified db session_id)
 
 (* ---- instruction_blob (phase 13) ---- *)
 
@@ -5265,18 +5324,89 @@ let job_update db notification_id ~status ~output ~error ~now_ms =
                 | _ -> cells)
             |> Result.map (fun () -> matched))
 
-let job_delete db notification_id =
+(* Phase 102 twins (see the session_inbox note above). *)
+let job_insert_classified db row =
+  match check_cells_classified (job_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match job_get_classified db row.jb_notification_id with
+      | Error _ as e -> e
+      | Ok (Some _) ->
+          Error
+            (classified Other_error
+               ("UNIQUE constraint failed: job.notification_id: "
+               ^ row.jb_notification_id))
+      | Ok None -> insert_classified db job_table (job_cells row))
+
+let job_upsert_classified db row =
+  match check_cells_classified (job_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db job_table with
+      | None ->
+          Error (classified Other_error ("no such table: " ^ job_table))
+      | Some t -> (
+          match job_get_classified db row.jb_notification_id with
+          | Error _ as e -> e
+          | Ok (Some old) ->
+              map_rows_journal_classified db t (fun cells ->
+                  match job_row_of_cells cells with
+                  | Some r
+                    when r.jb_notification_id
+                         = row.jb_notification_id ->
+                      job_cells { row with jb_created = old.jb_created }
+                  | _ -> cells)
+          | Ok None -> insert_classified db job_table (job_cells row)))
+
+let job_update_classified db notification_id ~status ~output ~error
+    ~now_ms =
+  let probe =
+    [ Text status;
+      (match output with Some s -> Text s | None -> Null);
+      (match error with Some s -> Text s | None -> Null) ]
+  in
+  match check_cells_classified probe with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db job_table with
+      | None ->
+          Error (classified Other_error ("no such table: " ^ job_table))
+      | Some t -> (
+          match job_get_classified db notification_id with
+          | Error _ as e -> e
+          | Ok None -> Ok false
+          | Ok (Some _) ->
+              map_rows_journal_classified db t (fun cells ->
+                  match job_row_of_cells cells with
+                  | Some r
+                    when r.jb_notification_id = notification_id ->
+                      job_cells
+                        { r with jb_status = status;
+                          jb_output = output; jb_error = error;
+                          jb_updated = now_ms }
+                  | _ -> cells)
+              |> Result.map (fun () -> true)))
+
+let job_delete_classified db notification_id =
   Result.map (fun n -> n > 0)
-    (delete_where db job_table (fun row ->
+    (delete_where_classified db job_table (fun row ->
          match job_row_of_cells row with
          | Some r -> r.jb_notification_id = notification_id
          | None -> false))
 
-let job_delete_session db session_id =
-  delete_where db job_table (fun row ->
+let job_delete db notification_id =
+  Result.map_error classified_error_to_string
+    (job_delete_classified db notification_id)
+
+let job_delete_session_classified db session_id =
+  delete_where_classified db job_table (fun row ->
       match job_row_of_cells row with
       | Some r -> r.jb_session_id = session_id
       | None -> false)
+
+let job_delete_session db session_id =
+  Result.map_error classified_error_to_string
+    (job_delete_session_classified db session_id)
 
 (* ---- account / control_account / event / session_asset
    (phase 14) ----
@@ -17533,17 +17663,35 @@ let session_inbox_get_classified db a1 =
 let session_inbox_insert_ignore db a1 =
   with_db_lock db (fun () -> session_inbox_insert_ignore db a1)
 
+(* Phase 102: session_inbox/job write classified twins take
+   the same per-db lock as their plain forms. *)
+let session_inbox_insert_ignore_classified db a1 =
+  with_db_lock db (fun () -> session_inbox_insert_ignore_classified db a1)
+
 let session_inbox_delete db a1 =
   with_db_lock db (fun () -> session_inbox_delete db a1)
+
+let session_inbox_delete_classified db a1 =
+  with_db_lock db (fun () -> session_inbox_delete_classified db a1)
 
 let session_inbox_set_delivery db a1 a2 =
   with_db_lock db (fun () -> session_inbox_set_delivery db a1 a2)
 
+let session_inbox_set_delivery_classified db a1 a2 =
+  with_db_lock db (fun () -> session_inbox_set_delivery_classified db a1 a2)
+
 let session_inbox_set_wake db ~session_id ~id =
   with_db_lock db (fun () -> session_inbox_set_wake db ~session_id ~id)
 
+let session_inbox_set_wake_classified db ~session_id ~id =
+  with_db_lock db
+    (fun () -> session_inbox_set_wake_classified db ~session_id ~id)
+
 let session_inbox_delete_session db a1 =
   with_db_lock db (fun () -> session_inbox_delete_session db a1)
+
+let session_inbox_delete_session_classified db a1 =
+  with_db_lock db (fun () -> session_inbox_delete_session_classified db a1)
 
 let instruction_blob_init db =
   with_db_lock db (fun () -> instruction_blob_init db)
@@ -17590,17 +17738,33 @@ let job_list_session_classified db a1 =
 let job_insert db a1 =
   with_db_lock db (fun () -> job_insert db a1)
 
+let job_insert_classified db a1 =
+  with_db_lock db (fun () -> job_insert_classified db a1)
+
 let job_upsert db a1 =
   with_db_lock db (fun () -> job_upsert db a1)
+
+let job_upsert_classified db a1 =
+  with_db_lock db (fun () -> job_upsert_classified db a1)
 
 let job_update db a1 ~status ~output ~error ~now_ms =
   with_db_lock db (fun () -> job_update db a1 ~status ~output ~error ~now_ms)
 
+let job_update_classified db a1 ~status ~output ~error ~now_ms =
+  with_db_lock db
+    (fun () -> job_update_classified db a1 ~status ~output ~error ~now_ms)
+
 let job_delete db a1 =
   with_db_lock db (fun () -> job_delete db a1)
 
+let job_delete_classified db a1 =
+  with_db_lock db (fun () -> job_delete_classified db a1)
+
 let job_delete_session db a1 =
   with_db_lock db (fun () -> job_delete_session db a1)
+
+let job_delete_session_classified db a1 =
+  with_db_lock db (fun () -> job_delete_session_classified db a1)
 
 let account_init db =
   with_db_lock db (fun () -> account_init db)

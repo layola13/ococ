@@ -9885,3 +9885,106 @@ append、upsert only_raise、put 全报同裸字
   无格式与覆盖面变化。候选尾巴余：其余域
   写与 sqlite_file 分类、增量压实、重复强
   制键双文档语义、doclist index 页性能。
+
+## 第一百零二阶段（2026-12-24，session_inbox/job 域写错误分类）
+
+选题理由：四个候选中边际最高。域写分类是
+phase94–101 诚实界点名的直接续作；本阶段收
+session_inbox/job 两表十个写入口，其中四个内部
+吞 getter 错并据此动手：session_inbox_insert_
+ignore 经吞错 all 探针，段损坏读成空收件箱、
+已有 id 与 (session_id, enqueued_seq) 盲插重复；
+job_insert/job_upsert 经吞错 get 探针盲插重复
+notification_id（段损坏与删基文件皆然，job 无
+FK 拦），job_update 把读失败报 Ok false、与真
+无此 job 不可区分。event/session_asset/
+session_part 组内容代价低一档、p15 域写已走
+classified 核心无吞错；sqlite_file 分类面仍大
+于本组、增量压实要动快照格式与崩溃恢复、重
+复强制键双文档 phase81 已评面过大。只合成数
+据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+两表各 200 行落盘（inbox 全挂 ses00001、seq=i；
+job notification_id=ntf%05d）：翻转 pay00042
+段行字节后 all 报 0 行，insert_ignore 已有 id
+报 Ok、200→201，dup seq 新 id 再 Ok、202；
+delete/set_delivery/set_wake/delete_session 全
+报裸字符串 `corrupt db file: frame checksum
+mismatch`。翻转 ttl00042 后 get 报 None，
+job_insert 已有 id 报 Ok、200→201，upsert 再
+Ok、202，update 已有 id 报 Ok false，delete/
+delete_session 报同裸字符串。无表十写全报裸
+`no such table: ...`。删基文件后 job_insert/
+upsert 仍各盲插、update 仍 Ok false，inbox
+insert_ignore 靠 FK 父读报裸
+`load: No such file or directory`，其余同形。
+
+### 机制（无格式变更，DUCKDB7）
+
+- 新增 classified 双子 10 个：
+  `session_inbox_insert_ignore/delete/set_
+  delivery/set_wake/delete_session_classified`、
+  `job_insert/upsert/update/delete/delete_
+  session_classified`，kind 复用 phase71 的
+  error_kind（不新增构造子）。corrupt=段校验
+  失败，io=懒读 OS 拒绝，other=无表/单元格
+  界/FK 拒绝/UNIQUE 重复/基文件被替换。分类
+  在失败产生处定，不事后解析消息；消息与旧
+  面逐字相同（测试逐形钉死，含单元格界、FK
+  与 UNIQUE 三条）。
+- 四个吞错双子内部读改走 classified getter
+  且失败即拒绝、什么都不写：insert_ignore
+  不再盲插重复、job_insert/upsert 不再盲插
+  重复 notification_id、job_update 不再把损
+  坏/删基报 Ok false。旧面行为逐字不变（含
+  吞错：旧四入口盲插/Ok false 形测试钉死）
+  ——安全形是双子，调用方改线不在本阶段，
+  不静默重定义旧面。其余六个旧面改为双子
+  的字符串包装，消息逐字不变。
+- 新 db-first 入口按 phase84 规矩同步加
+  per-db 锁包装（10 个双子）。
+
+### 诚实界
+
+- 其余域写入口（event_*、session_asset_*、
+  session_part_*、p15 域写等）与 sqlite_file
+  的 MATCH/导入导出错误仍未分类；p15_insert
+  仍是字符串面。本阶段只收 session_inbox/job
+  十个写入口。
+- 旧面四个吞错入口的危险形状仍在，须调用
+  方改用双子才消除；本阶段不改旧面语义。
+- 未在 bear 真实图上验证；真实
+  opencode.db 未碰，只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase102 14/14 ok（成功等
+  价含 insert_ignore 双冲突保旧行、set_wake
+  只标 synthetic、job UNIQUE other 且消息=
+  旧面、upsert 保 created、update 真/假、十
+  写无表 other 且旧面形状不变、单元格界/FK
+  other 且消息=旧面、两表段损坏双子拒绝零
+  写而旧面吞错形钉死、删基文件十双子 io、
+  基文件替换 other、4 线程 classified
+  insert_ignore hammer 干净至 600 行）。修
+  前同 fixture：四吞错形盲插/Ok false、其
+  余六写裸字符串（见复现）。
+- phase19-101 基线 2679 逐个亲跑全过
+  （phase77 计时序列内 17/18、单独复跑
+  18/18）；加 phase102 共 2693。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite）。
+  TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并
+  门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百零一阶段清单不变；本阶段只补
+  session_inbox/job 域写错误分类，无格式与
+  覆盖面变化。候选尾巴余：其余域写与
+  sqlite_file 分类、增量压实、重复强制键双
+  文档语义、doclist index 页性能。
