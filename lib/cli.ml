@@ -3031,28 +3031,30 @@ let discovery_poll state =
 (* Copilot discovery snapshot for Auto routing (github-copilot.ts
    discovered.current): root/token/remotes/tiers from the last
    successful /models + /meta pass. *)
-(* Claude Agent login status (claude/status.ts), refreshed by
-   the catalog discovery pass; integration.ts maps it to the
-   connection needs_auth problem. *)
-let claude_agent_status : Claude_agent.status ref =
-  ref Claude_agent.Checking
-
+(* Lite: the Claude Agent provider is not included in this lite
+   build; its connection (if a credential was saved by the full
+   build) reports that explicitly instead of a login status. *)
 let claude_agent_connection_status id connections =
-  if id <> Claude_agent.provider_id then connections
+  if id <> "claude-agent" then connections
   else
-    match Claude_agent.status_problem !claude_agent_status with
-    | None -> connections
-    | Some (message, url) ->
-        List.map
-          (function
-            | Auth_models.Credential_connection connection ->
-                Auth_models.Credential_connection
-                  {
-                    connection with
-                    status = Some { Auth_models.message; url };
-                  }
-            | other -> other)
-          connections
+    List.map
+      (function
+        | Auth_models.Credential_connection connection ->
+            Auth_models.Credential_connection
+              {
+                connection with
+                status =
+                  Some
+                    {
+                      Auth_models.message =
+                        Lite_stub.unavailable
+                          "the Claude Agent provider (use an Anthropic \
+                           API key, or the full build)";
+                      url = Some "https://code.claude.com/docs/en/setup";
+                    };
+              }
+        | other -> other)
+      connections
 
 let copilot_discovered :
     (string * string * Subscription_models.Copilot.remote list
@@ -4280,66 +4282,6 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
      snapshots. google-ai-plan is a pure catalog transform and
      well-known documents have their own reload/poll, so both
      stay inline in [discover_models]. *)
-  (* Claude Agent catalog (provider.ts + claude/status.ts): the
-     saved model list injects at once; when connected, a probe
-     (never sends a message) refreshes models and login status.
-     Remote environments skip the plugin in the original; this
-     process is always local. *)
-  let discover_claude catalog =
-    let storage =
-      Claude_agent.file_storage
-        (Filename.concat paths.state "plugin-storage.json")
-    in
-    let saved, saved_price_source =
-      Claude_agent.catalog_load_full storage
-    in
-    let catalog =
-      Claude_agent.inject_catalog ?price_source:saved_price_source catalog
-        saved
-    in
-    let connected =
-      Credential.list credentials Claude_agent.provider_id <> []
-    in
-    if not connected then (catalog, [])
-    else
-      let snapshot =
-        List.find_opt
-          (fun (snap : Models_catalog.snapshot) ->
-            snap.provider.id = Claude_agent.provider_id)
-          catalog
-      in
-      let connection =
-        match snapshot with
-        | Some snapshot ->
-            Claude_agent_proc.connection_env Sys.getenv_opt
-              ~settings:snapshot.provider.settings
-              ~headers:snapshot.provider.headers
-              ~body:snapshot.provider.body
-        | None -> []
-      in
-      let status =
-        Claude_agent.refresh_status ~getenv:Sys.getenv_opt
-          ~directory:start ~connection
-      in
-      claude_agent_status := status;
-      (match status with
-       | Claude_agent.Ready { probe; _ } ->
-           let models =
-             Claude_agent.catalog_from_probe probe.models saved
-           in
-           let base_url =
-             match List.assoc_opt "ANTHROPIC_BASE_URL" connection with
-             | Some _ as url -> url
-             | None -> Sys.getenv_opt "ANTHROPIC_BASE_URL"
-           in
-           let price_source =
-             Claude_agent.price_source_of_account probe.account base_url
-           in
-           Claude_agent.catalog_save_full storage ?price_source models;
-           ( Claude_agent.inject_catalog ?price_source catalog models,
-             [] )
-       | _ -> (catalog, []))
-  in
   let discover_pass base =
     let catalog, failed = discover_local base in
     let catalog, failed' = discover_gateway catalog in
@@ -4347,7 +4289,6 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
     let catalog, failed''' = discover_digitalocean catalog in
     let catalog, failed'''' = discover_litellm catalog in
     let catalog, failed''''' = discover_gitlab catalog in
-    let catalog, _failed_claude = discover_claude catalog in
     let catalog = discover_console catalog in
     let notify_key =
       match !console_entry with
@@ -4498,14 +4439,7 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
     let started = Unix.gettimeofday () in
     let overlaid = discover_models overlaid in
     Tui_wiring.timing_log "catalog.discovery" started;
-    (* Claude Agent provider + saved models are present before
-       the first discovery poll lands (provider.ts register). *)
-    let saved, price_source =
-      Claude_agent.catalog_load_full
-        (Claude_agent.file_storage
-           (Filename.concat paths.state "plugin-storage.json"))
-    in
-    Claude_agent.inject_catalog ?price_source overlaid saved
+    overlaid
   in
   (* Lite: only usable providers are decoded (free + configured
      + connected + env-keyed), as --mem 32 did. The full catalog
@@ -7303,19 +7237,10 @@ let websearch_service ctx =
     | Some _ -> true
     | None -> Sys.getenv_opt "OPENCODE_API_KEY" <> None
   in
-  (* Claude Agent web search is offered only while its
-     integration is connected (claude-agent/websearch.ts); the
-     selection reload on credential switch is the service cache
-     below, rebuilt per context. *)
-  let claude_connected =
-    Credential.active_entry ctx.credentials Claude_agent.provider_id <> None
-  in
   let providers =
     let all =
       Tool_hooks.Websearch.providers
       @ (if hosted then [ Tool_hooks.Websearch.hosted_provider ] else [])
-      @ (if claude_connected then [ Tool_hooks.Websearch.claude_provider ]
-         else [])
     in
     (* config/plugin/policy.ts: websearch.use / integration.use deny
        removes the provider (every builtin shares its integration). *)
@@ -7331,61 +7256,10 @@ let websearch_service ctx =
   Tool_hooks.Websearch.make_service ~configured ~kv_get ~kv_set ~kv_remove
     ~providers
     ~execute:(fun provider ~query ->
-      if provider.id = Claude_agent.provider_id then
-        (* Searches go through the same connection as chats, on
-           the account folder chats used last when it is still in
-           the configured pool. *)
-        let snapshot =
-          List.find_opt
-            (fun (snap : Models_catalog.snapshot) ->
-              snap.provider.id = Claude_agent.provider_id)
-            ctx.catalog
-        in
-        let settings =
-          Option.bind snapshot (fun snap -> snap.provider.settings)
-        in
-        let connection =
-          match snapshot with
-          | Some snapshot ->
-              Claude_agent_proc.connection_env Sys.getenv_opt
-                ~settings:snapshot.provider.settings
-                ~headers:snapshot.provider.headers
-                ~body:snapshot.provider.body
-          | None -> []
-        in
-        let storage = Claude_agent.default_storage () in
-        let last =
-          match storage.get Claude_agent.accounts_last_key with
-          | Some (Json.String dir) -> Some dir
-          | _ -> None
-        in
-        let dirs =
-          Claude_agent_proc.config_dirs Sys.getenv_opt
-            (Option.bind settings (Json.find "configDir"))
-        in
-        let connection =
-          match last with
-          | Some dir when List.mem dir dirs ->
-              ("CLAUDE_CONFIG_DIR", dir)
-              :: List.remove_assoc "CLAUDE_CONFIG_DIR" connection
-          | _ -> connection
-        in
-        (try
-           Ok
-             (List.map
-                (fun (hit : Claude_agent.search_result) ->
-                  {
-                    Tool_web.Websearch.url = hit.url;
-                    title = Some hit.title;
-                    content = hit.content;
-                    published = None;
-                  })
-                (Claude_agent.web_search ~getenv:Sys.getenv_opt ~connection
-                   ~query))
-         with Claude_agent.Failure failure ->
-           Error
-             (Tool_hooks.Websearch.execute_error
-                ?status:failure.status failure.message))
+      if provider.id = "claude-agent" then
+        Error
+          (Tool_hooks.Websearch.execute_error
+             (Lite_stub.unavailable "Claude Agent web search"))
       else
         Tool_hooks.Websearch.execute_provider_credential websearch_transport
           ~user_agent:
@@ -10611,16 +10485,12 @@ None
         ~session
         ~agent_id ~model ~emit
   | Error error ->
-      Claude_agent.idle session.Session.id;
       stash_turn_error session.Session.id error.Session_runner.error;
       Error error.Session_runner.error.message
   | Ok _ ->
       (* Claude Agent: execution ended, arm the idle retire timer
          for a parked process; a finished subagent retires now
          (index.ts experimental.idle; background check omitted). *)
-      Claude_agent.idle session.Session.id;
-      if session.Session.parentID <> None then
-        Claude_agent.retire session.Session.id;
       (* Step boundary: consume a compaction control admitted
          during the step before going idle. *)
       Option.iter
@@ -14640,9 +14510,6 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
               (match result with
                | Ok () ->
                    Goal_wire.notify_deleted session_id;
-                   Claude_agent.remove ~getenv:Sys.getenv_opt
-                     ~storage:(Claude_agent.default_storage ())
-                     session_id;
                    Tui_wiring.save_pinned
                      (List.filter
                         (fun pinned -> pinned <> session_id)
