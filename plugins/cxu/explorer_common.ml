@@ -82,6 +82,24 @@ let base_name rel =
   | Some index -> String.sub rel (index + 1) (String.length rel - index - 1)
   | None -> if rel = "" then Filename.basename (root ()) else rel
 
+(* [rel] is [ancestor] itself or lives underneath it. The root
+   ("") is an ancestor of everything. *)
+let is_same_or_descendant ~ancestor rel =
+  ancestor = "" || rel = ancestor
+  || (String.length rel > String.length ancestor
+     && String.sub rel 0 (String.length ancestor + 1) = ancestor ^ "/")
+
+(* Copy/move/rename must never target the source itself or a
+   directory inside it: copying a tree into its own subtree
+   recurses without bound, and renaming a directory into itself
+   is meaningless. *)
+let check_not_into_self rel destination =
+  if rel <> "" && is_same_or_descendant ~ancestor:rel destination then
+    Error
+      (Printf.sprintf "cannot copy or move %s into itself or its subtree (%s)"
+         rel destination)
+  else Ok ()
+
 let compare_entries a b =
   if a.is_dir <> b.is_dir then if a.is_dir then -1 else 1
   else
@@ -229,24 +247,83 @@ let read_file rel =
   | Sys_error message -> Error message
   | Unix.Unix_error (error, _, _) -> Error (Unix.error_message error)
 
-(* Atomic save: write temp beside the target, rename over it. *)
+(* Follow a symlink chain to the file a save must actually
+   write: renaming a temp over a symlink would replace the link
+   itself with a regular file, silently breaking it. Returns the
+   final target path and its mode if it already exists. *)
+let resolve_write_target abs =
+  let rec follow depth path =
+    if depth > 40 then Error ("too many levels of symbolic links: " ^ abs)
+    else
+      match Unix.lstat path with
+      | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Ok (path, None)
+      | exception Unix.Unix_error (error, _, _) ->
+          Error (Unix.error_message error)
+      | stat -> (
+          match stat.Unix.st_kind with
+          | Unix.S_LNK ->
+              let target = Unix.readlink path in
+              let target =
+                if Filename.is_relative target then
+                  Filename.concat (Filename.dirname path) target
+                else target
+              in
+              follow (depth + 1) target
+          | Unix.S_REG -> Ok (path, Some stat.Unix.st_perm)
+          | Unix.S_DIR -> Error ("is a directory: " ^ path)
+          | _ -> Error ("not a regular file: " ^ path))
+  in
+  follow 0 abs
+
+let write_tmp_counter = ref 0
+
+(* Atomic save: write a uniquely-named temp beside the target
+   (O_EXCL, so a pre-planted temp symlink is never followed and
+   concurrent saves never share a temp), copy the existing
+   file's mode onto it, then rename over the target. A symlink
+   target is written through to the file it points at, keeping
+   the link intact. *)
 let write_file rel content =
   let abs = abs_of_rel rel in
-  let tmp = abs ^ ".cxu-explorer-tmp" in
-  try
-    let channel = open_out_bin tmp in
-    Fun.protect
-      ~finally:(fun () -> close_out_noerr channel)
-      (fun () -> output_string channel content);
-    Unix.rename tmp abs;
-    Ok ()
-  with
-  | Sys_error message ->
-      (try Sys.remove tmp with Sys_error _ -> ());
-      Error message
-  | Unix.Unix_error (error, _, _) ->
-      (try Sys.remove tmp with Sys_error _ -> ());
-      Error (Unix.error_message error)
+  match resolve_write_target abs with
+  | Error _ as error -> error
+  | Ok (target, existing_mode) ->
+      let rec open_tmp attempts =
+        incr write_tmp_counter;
+        let tmp =
+          Printf.sprintf "%s.cxu-explorer-tmp.%d.%d" target (Unix.getpid ())
+            !write_tmp_counter
+        in
+        match
+          Unix.openfile tmp
+            [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL ]
+            0o600
+        with
+        | fd -> Ok (tmp, fd)
+        | exception Unix.Unix_error (Unix.EEXIST, _, _) when attempts > 0 ->
+            open_tmp (attempts - 1)
+        | exception Unix.Unix_error (error, _, _) ->
+            Error (Unix.error_message error)
+      in
+      (match open_tmp 100 with
+       | Error _ as error -> error
+       | Ok (tmp, fd) -> (
+           try
+             let channel = Unix.out_channel_of_descr fd in
+             Fun.protect
+               ~finally:(fun () -> close_out_noerr channel)
+               (fun () -> output_string channel content);
+             Unix.chmod tmp
+               (match existing_mode with Some mode -> mode | None -> 0o644);
+             Unix.rename tmp target;
+             Ok ()
+           with
+           | Sys_error message ->
+               (try Sys.remove tmp with Sys_error _ -> ());
+               Error message
+           | Unix.Unix_error (error, _, _) ->
+               (try Sys.remove tmp with Sys_error _ -> ());
+               Error (Unix.error_message error)))
 
 let rec mkdir_p abs =
   if abs = "" || abs = "/" || Sys.file_exists abs then Ok ()
@@ -338,16 +415,29 @@ let rename_path rel new_name =
     | Ok name ->
         let destination = join_rel (parent_rel rel) name in
         if destination = rel then Ok rel
-        else if Sys.file_exists (abs_of_rel destination) then
-          Error ("already exists: " ^ destination)
         else
-          try
-            Unix.rename (abs_of_rel rel) (abs_of_rel destination);
-            Ok destination
-          with Unix.Unix_error (error, _, _) ->
-            Error (Unix.error_message error)
+          match check_not_into_self rel destination with
+          | Error _ as error -> error
+          | Ok () ->
+              if Sys.file_exists (abs_of_rel destination) then
+                Error ("already exists: " ^ destination)
+              else
+                try
+                  Unix.rename (abs_of_rel rel) (abs_of_rel destination);
+                  Ok destination
+                with Unix.Unix_error (error, _, _) ->
+                  Error (Unix.error_message error)
 
 let rec copy_abs source destination =
+  if
+    destination = source
+    || (String.length destination > String.length source
+       && String.sub destination 0 (String.length source + 1) = source ^ "/")
+  then
+    Error
+      (Printf.sprintf "cannot copy %s into itself or its subtree (%s)" source
+         destination)
+  else
   try
     if Sys.is_directory source then begin
       match mkdir_p destination with
@@ -386,25 +476,44 @@ let rec copy_abs source destination =
 (* cxu copy/paste: destination is the target directory; the copy
    keeps the source base name. *)
 let copy_into rel destination_dir_rel =
-  let destination = join_rel destination_dir_rel (base_name rel) in
-  if destination = rel then Error "source and destination are the same"
-  else if Sys.file_exists (abs_of_rel destination) then
-    Error ("already exists: " ^ destination)
+  if rel = "" then Error "refusing to copy the workspace root"
   else
-    match copy_abs (abs_of_rel rel) (abs_of_rel destination) with
-    | Ok () -> Ok destination
-    | Error _ as error -> error
+    let destination = join_rel destination_dir_rel (base_name rel) in
+    if destination = rel then Error "source and destination are the same"
+    else
+      match check_not_into_self rel destination_dir_rel with
+      | Error _ as error -> error
+      | Ok () -> (
+          match check_not_into_self rel destination with
+          | Error _ as error -> error
+          | Ok () ->
+              if Sys.file_exists (abs_of_rel destination) then
+                Error ("already exists: " ^ destination)
+              else
+                match copy_abs (abs_of_rel rel) (abs_of_rel destination) with
+                | Ok () -> Ok destination
+                | Error _ as error -> error)
 
 let move_into rel destination_dir_rel =
-  let destination = join_rel destination_dir_rel (base_name rel) in
-  if destination = rel then Ok rel
-  else if Sys.file_exists (abs_of_rel destination) then
-    Error ("already exists: " ^ destination)
+  if rel = "" then Error "refusing to move the workspace root"
   else
-    try
-      Unix.rename (abs_of_rel rel) (abs_of_rel destination);
-      Ok destination
-    with Unix.Unix_error (error, _, _) -> Error (Unix.error_message error)
+    let destination = join_rel destination_dir_rel (base_name rel) in
+    if destination = rel then Ok rel
+    else
+      match check_not_into_self rel destination_dir_rel with
+      | Error _ as error -> error
+      | Ok () -> (
+          match check_not_into_self rel destination with
+          | Error _ as error -> error
+          | Ok () ->
+              if Sys.file_exists (abs_of_rel destination) then
+                Error ("already exists: " ^ destination)
+              else
+                try
+                  Unix.rename (abs_of_rel rel) (abs_of_rel destination);
+                  Ok destination
+                with Unix.Unix_error (error, _, _) ->
+                  Error (Unix.error_message error))
 
 let help_text =
   String.concat "\n"
