@@ -12,9 +12,21 @@ name: android-termux
 # rejected by termux-exec, "unexpected e_type: 2").
 # Routes 2 (NDK cross) and 3
 # (Termux-native build) are not used.
+# Lite tiers (user 2026-12-24, 5 platforms lite16/10): the
+# musl-static job is a full/16/10 matrix.  Lite legs check
+# out the lite-split-<tier>M source tree (modules cut at the
+# source level, catalog externalized to catalog.bin beside
+# the binary) and build it with the same static-pie shape:
+# Android rejects ET_EXEC, so the linux-x64 lite -no-pie
+# lever does NOT apply here and lite idle RSS on Android is
+# unmeasured (PIE relocation cost stays).  main is a push
+# trigger so release CI builds all three tiers; the legacy
+# glibc package/gate/emulator jobs stay android-branch /
+# dispatch only (job-level if below), so a main push runs
+# just the three musl-static legs.
 on:
   push:
-    branches: [android]
+    branches: [android, main]
   workflow_dispatch:
     inputs:
       version:
@@ -22,6 +34,9 @@ on:
         default: v2.6.6-0.1.186
 jobs:
   package:
+    # Legacy glibc route: android branch / manual dispatch
+    # only, never on a main (release) push.
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/android'
     runs-on: ubuntu-24.04-arm
     env:
       VERSION: ${{ inputs.version || 'v2.6.6-0.1.186' }}
@@ -114,6 +129,7 @@ jobs:
             opencode-fast-android-termux-arm64.tar.gz
             opencode-fast-android-termux-arm64.deb
   gate:
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/android'
     needs: package
     runs-on: ubuntu-24.04-arm
     steps:
@@ -152,6 +168,7 @@ jobs:
     # Android runtime, which termux-docker cannot prove
     # (SELinux exec, linker namespaces).  Non-blocking until
     # it is proven stable in CI.
+    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/android'
     needs: package
     # arm64 image on an x86_64 runner never boots (device not
     # found, run 50969780393); try the native arm64 runner.
@@ -192,18 +209,79 @@ jobs:
     # still zero pkg).  git/rg/ffmpeg stay optional system
     # tools (deps gate only warns); sqlite3 is the only
     # required dep and it ships in the package.
+    # Tier matrix (2026-12-24): full builds the triggering
+    # ref; lite16/lite10 check out lite-split-<tier>M (kept
+    # merged up to main) with OCC_LITE_COMPACT=1 and ship
+    # catalog.bin beside the binary.  Static-pie stays for
+    # every tier -- no -no-pie on Android (ET_EXEC is
+    # rejected; lite-split-10M link_flags would turn
+    # OCC_STATIC+OCC_NO_PIE into a plain static ET_EXEC, so
+    # OCC_NO_PIE is pinned to 0 and the build script refuses
+    # it outright).  OCC_LITE_COMPACT is only wired in the
+    # lite-split-10M tree today; on lite-split-16M it is a
+    # harmless unused env var until that branch picks it up.
+    name: musl-static (${{ matrix.tier }})
     runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tier: full
+            ref: ""
+            suffix: ""
+            compact: "0"
+          - tier: "16"
+            ref: lite-split-16M
+            suffix: -lite16m
+            compact: "1"
+          - tier: "10"
+            ref: lite-split-10M
+            suffix: -lite10m
+            compact: "1"
     steps:
       - uses: actions/checkout@v4
-      - name: Alpine musl static build + bundle
+        with:
+          # Empty ref = the triggering ref/sha (full tier).
+          ref: ${{ matrix.ref }}
+      # Lite trees lag main between merges, and the packaging
+      # (LITE_TIER naming, catalog.bin, install.sh) lives in
+      # this workflow's scripts: overlay the triggering
+      # commit's CI scripts + gate harness onto the lite
+      # tree so a lite leg never silently packages with a
+      # stale script.  No-op once the lite branch has merged
+      # the same commit.  Dispatch from main for releases so
+      # github.sha is the release commit.
+      - uses: actions/checkout@v4
+        if: matrix.tier != 'full'
+        with:
+          ref: ${{ github.sha }}
+          path: .ci-overlay
+      - name: Overlay triggering CI scripts onto lite tree
+        if: matrix.tier != 'full'
         run: |
-          docker run --rm -v "$PWD:/work" -w /work -e OCC_STATIC=1 alpine:3.21 sh -e /work/.github/scripts/android-musl-build.sh
+          cp .ci-overlay/.github/scripts/android-musl-build.sh \
+             .ci-overlay/.github/scripts/android-cc-wrapper.sh \
+             .ci-overlay/.github/scripts/android-entry.S \
+             .ci-overlay/.github/scripts/bionic-linker-sim.c \
+             .github/scripts/
+          cp .ci-overlay/bench/android_sim_gate.py \
+             .ci-overlay/bench/windows_gate.py bench/
+          cp .ci-overlay/docs/ANDROID.md docs/
+          rm -rf .ci-overlay
+          git status --short | head -20 || true
+      - name: Alpine musl static build + bundle (${{ matrix.tier }})
+        run: |
+          docker run --rm -v "$PWD:/work" -w /work \
+            -e OCC_STATIC=1 -e OCC_NO_PIE=0 \
+            -e LITE_TIER=${{ matrix.tier }} \
+            -e OCC_LITE_COMPACT=${{ matrix.compact }} \
+            alpine:3.21 sh -e /work/.github/scripts/android-musl-build.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: special-opencode-fast-android-termux-musl-arm64
-          path: opencode-fast-android-termux-musl-arm64.tar.gz
-      - name: Termux gate, Play-style (no pkg deps, 44x24)
+          name: special-opencode-fast-android-termux-musl-arm64${{ matrix.suffix }}
+          path: opencode-fast-android-termux-musl-arm64${{ matrix.suffix }}.tar.gz
+      - name: Termux gate, Play-style (no pkg deps, 44x24, ${{ matrix.tier }})
         run: |
           docker run --rm -v "$PWD:/work" \
             -e GATE_COLS=44 -e GATE_ROWS=24 \
@@ -215,12 +293,22 @@ jobs:
               for i in 1 2 3; do pkg install -y python git && break; sleep 5; done
               command -v python3 git
               mkdir -p $HOME/opencode-test
-              tar xzf /work/opencode-fast-android-termux-musl-arm64.tar.gz \
+              tar xzf /work/opencode-fast-android-termux-musl-arm64${{ matrix.suffix }}.tar.gz \
                 -C $HOME/opencode-test
               cd $HOME/opencode-test/opencode
+              # Lite tiers: catalog.bin must sit beside the
+              # binary in the tarball and, after install.sh,
+              # beside $PREFIX/bin/opencode-fast (the exe-dir
+              # lookup in catalog_external.ml).
+              if [ "${{ matrix.tier }}" != "full" ]; then
+                ls -l bin/catalog.bin
+              fi
               # Extract-and-run first, then install.sh path.
               ./opencode --version
               ./install.sh
+              if [ "${{ matrix.tier }}" != "full" ]; then
+                ls -l $PREFIX/bin/catalog.bin
+              fi
               opencode --version
               # DNS fallback proof: force UDP resolver, free-hi
               # in the gate then runs without /etc/resolv.conf

@@ -117,6 +117,50 @@ for free models). Users do not need winget/choco. The exe is not
 code-signed yet, so SmartScreen may warn on first run
 ("More info" -> "Run anyway").
 
+## Lite tiers (16M / 10M) on Windows
+
+The Windows workflow builds three tiers from the same runner
+shape: `full` (triggering ref), `16` (`lite-split-16M` tree) and
+`10` (`lite-split-10M` tree), packaged as
+`special-opencode-fast-windows-x64.zip`,
+`special-opencode-fast-windows-x64-lite16m.zip` and
+`special-opencode-fast-windows-x64-lite10m.zip`. Lite legs build
+with `OCC_LITE_COMPACT=1` (ocamlopt `-compact`; wired on the 10M
+tree today, a no-op on 16M until it grows the same rule) and stage
+`catalog.bin` flat beside `opencode-fast.exe` (source
+`catalog/catalog.bin` in the lite tree) -- the lite catalog is cut
+from the binary, so keep `catalog.bin` next to the exe when moving
+it. `sqlite3.exe` / `zstd.exe` / `sqrequest.exe` ship as in the
+full zip, and every staged exe is stripped.
+
+PE ASLR stays on for all tiers: the Linux lite tiers lean on
+`-no-pie` to fit their idle lines, but disabling dynamicbase on
+Windows is untested and drops ASLR, so it is not done here. Idle
+on Windows may therefore land above the 16/10MiB tier lines. CI
+measures idle per tier (staged exe, cold isolated profile,
+stdin/stdout/stderr pipes held open, 15s settle, main-process
+WorkingSet64 + PrivateMemorySize64, 3 runs, median) and reports
+it without failing the leg. That caliber is the root TUI on
+non-tty pipes, not a console/ConPTY idle: non-tty stdio skips the
+lite10 line home, so the shipped line-home idle is not what the
+number describes, and a run that exits before settle reports its
+stderr tail instead of a number.
+
+The real-test gate (`bench/windows_gate.py`: mock hi, shell tool
+round, ConPTY TUI hi, free-model hi) runs on every tier before
+packaging. On lite10 the gate sets `OPENCODE_LITE_LINE_HOME=0`:
+the gate TUI case asserts a rendered frame, echo probes and a
+focus/mouse/resize flood before typing hi, none of which the
+cooked-mode line-home prompt produces, so gating the default
+shape would fail on form rather than function. The gate thus
+proves the full TUI path the line home hands off to; the line-home
+default itself is not yet gate-covered on Windows, and its read
+loop waits with `Unix.select` on stdin (`lib/lite_line_home.ml`),
+which on Win32 only works on sockets -- treat the shipped lite10
+default home as unverified on Windows until that wait goes through
+`Spawn.select` and a ConPTY line-home gate case exists
+(`OPENCODE_LITE_LINE_HOME=0` is the workaround).
+
 ## Not covered here
 
 - Installer/release packaging for Windows is separate work;

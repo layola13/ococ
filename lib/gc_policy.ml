@@ -50,7 +50,7 @@ let low_mem_threshold_kb = 1024 * 1024
      1/true/yes/on = 128, 2 = 64, 0/false/no/off = no budget;
    - MemTotal: < 128 MiB -> 32, < 256 MiB -> 64, < 1 GiB -> 128.
    No budget (None) is the normal full-size behaviour. *)
-type tier = Full | T128 | T64 | T32 | T16
+type tier = Full | T128 | T64 | T32 | T16 | T10
 
 let parse_mb s =
   let s = String.trim (String.lowercase_ascii s) in
@@ -107,25 +107,32 @@ let tier () =
   | Some mb when mb >= 96 -> T128
   | Some mb when mb >= 48 -> T64
   | Some mb when mb >= 24 -> T32
-  | Some _ -> T16
+  | Some mb when mb >= 13 -> T16
+  | Some _ -> T10
 
 let tier_name () =
   match tier () with
   | Full -> "full" | T128 -> "128" | T64 -> "64" | T32 -> "32" | T16 -> "16"
+  | T10 -> "10"
 
-(* pick a size by tier; 16 uses the 32 value unless given *)
-let by_tier ~full ~t128 ~t64 ~t32 ?(t16 = t32) () =
+(* pick a size by tier; 16 uses the 32 value unless given, 10 the
+   16 value unless given.  T10 is the runtime side of the lite10m
+   build (release/build.sh --mem 10): the tier alone does not cut
+   modules out of a full build, it only tightens GC/cache sizes. *)
+let by_tier ~full ~t128 ~t64 ~t32 ?(t16 = t32) ?t10 () =
+  let t10 = Option.value t10 ~default:t16 in
   match tier () with
   | Full -> full | T128 -> t128 | T64 -> t64 | T32 -> t32 | T16 -> t16
+  | T10 -> t10
 
 let low_mem () = tier () <> Full
 
 (* 64 MB and below: background work that is only nice to have
    (models.dev refresh, discovery polls) is off unless asked for *)
-let tight () = match tier () with T64 | T32 | T16 -> true | _ -> false
+let tight () = match tier () with T64 | T32 | T16 | T10 -> true | _ -> false
 
 (* 32 MB and below: minimal UI (no sidebar, no animations) *)
-let minimal_ui () = match tier () with T32 | T16 -> true | _ -> false
+let minimal_ui () = match tier () with T32 | T16 | T10 -> true | _ -> false
 
 let word_bytes = Sys.word_size / 8
 
