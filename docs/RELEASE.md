@@ -153,3 +153,20 @@
      浮动数 MiB（对方机报 PIE 21.2 / no-pie 13.3，差值
      7.9 与我方一致）；我方口径下 no-pie 单开关达不到
      16MiB。代价：失去 ASLR。Android 必须 PIE，不做变体。
+  7. Lite 档位构建参数（2026-12-24）：release/build.sh --mem 16
+     / --mem 10（linux-x64 only，隐含 -no-pie）产出
+     opencode-linux-x64-lite16m.tar.gz /
+     opencode-linux-x64-lite10m.tar.gz，随原版同 Release 发。
+     lite 是源码级裁剪（保留侧引用 sever 到 lite_stub、catalog
+     外置 catalog.bin 随包），运行时 flag 做不到（条件分支会把
+     全模块链回来），故 lite 源码在 lite-split-16M /
+     lite-split-10M 分支、持续合并 main 同步，build.sh --mem
+     导出对应分支树用其自身 build.sh 构建。默认构建不变（PIE、
+     全功能）。--mem 16 砍 web/acp/generate/console/browser，
+     idle 实测 15.41/15.43MiB；--mem 10 只留对话+工具，完整
+     TUI idle 中位 9.89MiB、行式 home 6.27MiB（160x45、新
+     HOME、静置 15s、5 测；主进程口径，子进程另计）。
+     运行时 --mem <MB> 是另一回事：GC/缓存档位（Full/128/64/
+     32/16/10），全功能构建加 --mem 10 不砍模块、达不到 lite
+     idle。lite 包失去 ASLR 且缺被砍功能（显式报 lite
+     unavailable，不静默假装）。
