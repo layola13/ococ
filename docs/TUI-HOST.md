@@ -3099,3 +3099,125 @@ segments plus undowire (TH_SEGMENT) and
 concatenates in oracle order. Pty --script
 undowire preset added. Mini Kit untouched; AJ2
 not executed; nothing added to 25027.
+
+Legacywire wiring landed (TUI82, parent
+4f39278a1633 TUI81 undowire, cumulative 620):
+segment legacywire, tui_bin + tui_host
+orchestration only, no lib module re-ported,
+payload/root untouched. Delta: th_decoder_feed
+extracted kitty CSI forms only; legacy CSI
+(ESC[A/B/C/D/F/H arrows/home/end, ESC[Z
+shift-tab, ESC[2~/3~/5~/6~/7~/8~ insert/delete/
+page/home/end, ESC[3;5~ tilde-with-modifiers,
+F-key tildes 11~..24~) and SS3 (ESC O
+A/B/C/D/F/H/P/Q/R/S) fell into the plain chunk
+verbatim for the unwired notty Unescape filter,
+so on a terminal without kitty progressive
+enhancement those keys inserted literal bytes
+instead of moving the edit cursor (lib
+tui_notty.ml decoder_feed extracts kitty forms
+before notty and feeds everything else to
+Notty.Unescape, which decodes the legacy forms
+to the same Arrow/Home/End/Delete/Insert/Page/
+Function/Tab events). ThDecoder gains a legacy
+switch, default off so every prior entry stays
+frozen and prior oracle lines stay
+byte-identical; the bin entry and the
+legacywire script turn it on (undo/graphe/wide
+stay 1). Legacy on, a CSI the kitty parser
+rejects is mapped through the existing
+th_letter_key / th_tilde_key tables (plus rxvt
+1~/4~ home/end; modifier wire values decode
+through th_kitty_mods, so ESC[3;5~ is
+ctrl-Delete word-forward, ESC[7;2~ shift-Home
+selects) and enqueued as the same
+key:<kind>:<code>:<mods> event with the plain
+chunk flushed first, so plain and key events
+keep arrival order with no reordering; SS3
+finals map through th_letter_key, and a split
+SS3 tail waits in decoder pending like a split
+CSI. The decoder now tracks bracketed paste
+(200~/201~) and does not intercept legacy
+bytes while pasting: they stay in the plain
+chunk and insert literally, including a legacy
+sequence split across reads inside paste.
+Caps/mouse/paste priority in th_decoder_feed is
+unchanged: caps replies first, then SGR
+mouse/hover, then paste start/end, then kitty,
+then legacy; focus-in/resize invalidate, caps
+scheme recorded only, mouse status facts and
+enter 1003h are as before. Up/down legacy
+arrows reach history recall / ac move, shift-tab
+reaches the tab arm, insert/page/function reach
+key-continue, exactly as the same kitty key
+kinds did. Line mode never paints, selects, or
+copies, as before, and the line-mode entry
+returns before the decoder is created. Not
+wired, disclosed per item: modifyOtherKeys
+ESC[27;mods;code~ (three-field tilde stays
+plain), linux-console ESC[[A..E F1-F5, X10
+mouse ESC[M + three bytes (SGR mouse only;
+th_x10_mouse remains uncalled by the decoder),
+alt/meta ESC+char legacy forms (ESC b/f/d stay
+plain Escape + char insert; meta word ops are
+kitty key events only), rxvt SS3 lowercase
+ctrl arrows and SS3 keypad finals, CSI letter
+forms with a non-1 first field (ESC[5A,
+ESC[;5D), F13-F20 tildes 25~..34~, CSI E
+(center), private-marker CSI bodies (? < > =
+$), kitty CSI-u inside bracketed paste still
+extracted before paste handling (pre-existing
+decoder priority, as lib decoder_feed), caps/
+mouse extraction inside paste (same
+pre-existing priority), ev|paste:start script
+injection does not set decoder paste state
+(real 200~ bytes do), shift-tab routes through
+the plain tab arm with no reverse ac move
+(existing kind5 handling), super+z /
+ctrl+shift+d Delete_line / legacy 0x1f byte
+(undowire disclosure), pasted/mentions/files
+chip snapshot restore, drive-phase legacy keys
+poll-consumed while a submit drive runs, full
+UAX #29 segmentation (same host subset as
+graphewire/editwire/undowire), word-step
+grapheme classes, transcript off-screen stitch
++ sidebar/tab clip, dialog/tab/scrollbar/
+transcript mouse targets beyond the toast box,
+edge autoscroll, host clipboard spawn (no spawn
+extern; OSC52 only), editor real-exec, system
+theme generation, save_setting write-back,
+dialog-theme-list, theme toggle/ac dispatch,
+oklch full migration and the full token set
+(subset only). Script injections disclosed per
+item: reply| raw decoder bytes (the legacy
+cases feed real legacy bytes through
+th_decoder_feed, not ev| key injection) plus
+edit|<key>/cursor|<n>, tdirs|/tfile|/tclear/
+tdisc and cfg|/tui|/envc|/mux|/speed|/accel|/
+now|/show|/dismiss/activate/tick and tp|
+transport settle as undowire. Caps/theme/paint/
+settle/mouse/selection/scroll/toast/manual/
+multiclick/themedisc/builtin/v2/wide/graphe/
+edit/undo semantics unchanged: theme cli.json
+semantics, sync/truecolor disclosure, selwire
+OSC52 copy, scrollwire speed/acceleration,
+toastwire queue/overlay, manualwire right/
+Ctrl+C copy + selection-key clear,
+multiclickwire word/line selection,
+themediscwire custom discovery, builtinwire 32
+builtin v1 themes, v2wire opencode-classic +
+custom v2 paint subset, widewire display-width
+cells, graphewire grapheme paint/selection/
+multiclick/toast, editwire grapheme edit
+step/delete, undowire ctrl+-/ctrl+. undo/redo +
+ctrl+d Delete. Validation is native only:
+oracle double-run (byte mirror) + dump-sa +
+build-asm (SA_NO_INLINE=1, --fn-size-error
+5000) + as/ld segmented run 0 diff; run-file
+disabled. The whole-harness native run exhausts
+the static 256 MiB heap arena, so the runner
+executes the prior segments plus legacywire
+(TH_SEGMENT) and concatenates in oracle order.
+Pty --script legacywire preset added. Mini Kit
+untouched; AJ2 not executed; nothing added to
+25027.

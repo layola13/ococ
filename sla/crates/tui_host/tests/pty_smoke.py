@@ -130,7 +130,7 @@ def main():
     ap.add_argument("--keys", default=None,
                     help="hex keys; overrides --script")
     ap.add_argument("--script", default="basic",
-                    choices=("basic", "paste", "mouse", "kitty", "leader", "edit", "history", "autocomplete", "dialog", "theme", "sidebar", "visual", "loop", "entry", "main", "root", "envhooks", "workspace", "parent", "helpver", "modelsstats", "serveupgrade", "uninstallapi", "removalhttp", "authsession", "parents", "credential", "http", "store", "toolns", "fileaccess", "providererror", "goal", "decision", "managedpolicy", "usagekv", "fsutil", "mimeshell", "unigitfm", "logwatch", "pxcache", "fuzzydbg", "evmp", "loccmd", "fmtfs", "oauthpkg", "livecfg", "provcfg", "cfgauth", "discws", "refcache", "ximgturn", "toolreq", "driveloop", "keyedit", "histwire", "fuzzywire", "argvwire", "optwire", "visualrow", "settlewire", "paintwire", "capsreply", "themewire", "mousewire", "selwire", "scrollwire", "toastwire", "manualwire", "multiclickwire", "themediscwire", "builtinwire", "v2wire", "widewire", "graphewire", "editwire", "undowire"),
+                    choices=("basic", "paste", "mouse", "kitty", "leader", "edit", "history", "autocomplete", "dialog", "theme", "sidebar", "visual", "loop", "entry", "main", "root", "envhooks", "workspace", "parent", "helpver", "modelsstats", "serveupgrade", "uninstallapi", "removalhttp", "authsession", "parents", "credential", "http", "store", "toolns", "fileaccess", "providererror", "goal", "decision", "managedpolicy", "usagekv", "fsutil", "mimeshell", "unigitfm", "logwatch", "pxcache", "fuzzydbg", "evmp", "loccmd", "fmtfs", "oauthpkg", "livecfg", "provcfg", "cfgauth", "discws", "refcache", "ximgturn", "toolreq", "driveloop", "keyedit", "histwire", "fuzzywire", "argvwire", "optwire", "visualrow", "settlewire", "paintwire", "capsreply", "themewire", "mousewire", "selwire", "scrollwire", "toastwire", "manualwire", "multiclickwire", "themediscwire", "builtinwire", "v2wire", "widewire", "graphewire", "editwire", "undowire", "legacywire"),
                     help="named key script for orig capture/compare: "
                          "basic=hi CR !ls ESC Ctrl-C, paste=bracketed "
                          "paste with newline, mouse=SGR press/drag/"
@@ -284,6 +284,11 @@ def main():
             b"hello world\x1b[45;5u\x1b[45;5u"
             b"\x1b[46;5u\x1b[1H\x04\x04"
             b"\x1b[45;5u\x1b[46;5u\x03"),
+        "legacywire": (
+            b"hello world\x1b[D\x1b[D\x1b[C"
+            b"\x1b[H\x1b[3~\x1b[F\x1b[3;5~"
+            b"\x1bOD\x1bOC\x1b[Z\x1b[200~"
+            b"\x1b[D\x1b[201~\x03"),
     }
     keys = bytes.fromhex(a.keys) if a.keys else scripts[a.script]
     wait_for = a.wait_for.encode()

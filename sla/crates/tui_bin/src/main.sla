@@ -35,7 +35,8 @@
 // paint/selection/multiclick/toast, TUI80
 // editwire grapheme edit step/delete, TUI81
 // undowire ctrl+-/ctrl+. undo/redo + ctrl+d
-// Delete).
+// Delete, TUI82 legacywire legacy CSI/SS3
+// key decode).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -225,7 +226,20 @@ fn main() -> i64 {
     // Snapshot text+cursor only; super+z,
     // ctrl+shift+d Delete_line and legacy 0x1f
     // unwired disclosed; line mode never
-    // paints.
+    // paints. Legacywire (TUI82): dec.legacy
+    // = 1 below -- legacy CSI (arrows/home/end/
+    // shift-tab, insert/delete/page/F tildes
+    // with optional modifier field) and SS3
+    // finals map through th_letter_key /
+    // th_tilde_key into the same key: queue,
+    // plain flushed first (arrival order);
+    // bracketed-paste state is tracked in the
+    // decoder and legacy bytes inside paste
+    // stay plain literal; caps/mouse/paste
+    // priority unchanged. Unmapped forms
+    // (modifyOtherKeys, linux ESC[[A, X10
+    // mouse, alt+char, rxvt SS3 lowercase)
+    // stay plain verbatim, disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -257,6 +271,7 @@ fn main() -> i64 {
     th_fx_exec(&fx, enter_mask, sa_io_stdin());
     let inp: ThInput = th_input_open();
     let dec: ThDecoder = th_decoder_new();
+    dec.legacy = 1;
     hw.fuzzy = 1;
     // Visualrow (TUI64): first/last row facts computed
     // from the edit buffer + terminal width, not the
