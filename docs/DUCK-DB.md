@@ -11579,3 +11579,84 @@ metadata 静默 Ok None、list（无作用域与 project 作
   session_asset 内联面、space/machine_link、
   project_directory/workspace 接线点、增量压实、重
   复强制键双文档语义、doclist index 页性能。
+
+## 第一百二十阶段（2026-12-25，space 调用方改线）
+
+选题理由：phase119 后 grep lib/ 核 plain 吞错面，边际
+最高是 Space_store——真实调用方 server_media
+（space_attach_db/space_write/space_purge），classified
+双子 phase100 已备好但调用方从未改线：epoch_claim 的
+insert-ignore 探针把损坏段读成不存在、盲插重复 epoch
+行，读回又读成 None、调用方保留本进程 epoch；
+meta_rows/data_rows 静默 []，attach 重载不到 floor 与
+数据行、heads 从 0 重启，下一次 space_write 以低
+revision 覆写活数据；persist_epoch/write_batch 同样
+盲插重复 (space,key) 行，purge 的 floor 写亦然。
+session_message/session_part/session_asset 内联面更
+大、须分族推进，session_asset_store/session_part_
+store 无 OCaml 调用方不优先，space 一族可完整收口。
+只合成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+epoch/floor meta 行 + 200 行 space 数据（keyNNNNN/
+spvalNNNNN）的 duck 文件，翻转 spval00042 一字节后：
+epoch_claim/meta_rows/data_rows 静默 None/[]/[]、
+persist_epoch/write_batch/purge 盲写（stderr 均无
+声）。修前新测试 7/13，六处损坏形全红。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/space_store.ml 全部 duck 调用改 classified 双
+  子：epoch_claim（insert-ignore + get 读回）、
+  persist_epoch（set-value）、meta_rows、data_rows、
+  write_batch（upsert-batch）、purge（purge-
+  tombstones），无一处再走 plain 面。
+- 形状不变：plain 形状保留历史默认值（None/[]/
+  unit），损坏读 stderr 报分类失败，不再静默；写探
+  针/upsert 失败拒绝零写、不盲插重复行，存储失败
+  stderr 报分类失败，caller-shape 拒绝保留历史
+  dropped 措辞逐字；broken 后端历史行为不变。
+  sqlite 路径逐字不变。
+
+### 诚实界
+
+- 只改 Space_store 一族调用方；session_search/
+  v1_migration 的 plain 调用、session_message/
+  session_part/session_asset 内联面、machine_link、
+  project_directory/workspace 接线点（无 OCaml 调用
+  方）仍走旧面，须逐族改线才消除。
+- 写拒绝后须修复损坏重试；keyed 读只查所涉 chunk：
+  损坏 chunk 之外的行写入仍可成功（journal 追加），
+  同既有 classified 双子口径；attach 读失败仍以空
+  状态启动（形状不变），只是不再无声。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase120 13/13 ok（干净 duck
+  epoch_claim 存量胜/meta/data 200 行序/write_batch
+  更新+插入无重复/persist_epoch/purge 删墓碑抬
+  floor；损坏 epoch_claim None、meta/data [] 均
+  stderr 报失败，persist/write_batch/purge 拒绝零
+  写；显式 sqlite 语义不变）。修前同 fixture 7/13
+  （见复现）。
+- phase19–119 基线 2999 逐个亲跑全过（phase77 计时
+  偶发红 17/18、单独复跑 18/18）；加 phase120 共
+  3012。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite，第十九阶段清单）。
+  TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百一十九阶段清单不变；本阶段只改 space
+  调用方改线，无格式与覆盖面变化。候选尾巴余：
+  session_search/v1_migration 的 plain 调用、
+  session_message/session_part/session_asset 内联
+  面、machine_link、project_directory/workspace
+  接线点、增量压实、重复强制键双文档语义、
+  doclist index 页性能。
