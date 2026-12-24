@@ -6495,4 +6495,81 @@ let () =
      && e.Generation.timeout_ms = Some 90_000
      && not e.Generation.retryable);
 
+  (* D62 (muse 91239, D61 rerun PASS merged): Ai_request_transport
+     remainder -- zero direct test coverage. Pin fetch choice,
+     header/query merge precedence, URL rendering, api_with /
+     resolve_api layering, and embedding chunking. *)
+  check "D62 choose_fetch both ways"
+    (Ai_request_transport.choose_fetch ~call_fetch:true
+     = Ai_request_transport.Call_fetch
+     && Ai_request_transport.choose_fetch ~call_fetch:false
+        = Ai_request_transport.Client_fetch);
+  check "D62 merge_headers call wins case-insensitive spelling kept"
+    (Ai_request_transport.merge_headers
+       [ ("Authorization", "base"); ("X-Trace", "1") ]
+       [ ("authorization", "call") ]
+     = [ ("X-Trace", "1"); ("authorization", "call") ]);
+  check "D62 merge_headers empty overlay keeps base order"
+    (Ai_request_transport.merge_headers [ ("A", "1"); ("B", "2") ] []
+     = [ ("A", "1"); ("B", "2") ]
+     && Ai_request_transport.merge_headers [] [ ("A", "1") ]
+        = [ ("A", "1") ]);
+  check "D62 header lookup case-insensitive first wins missing none"
+    (Ai_request_transport.header [ ("X-A", "1"); ("x-a", "2") ] "X-a"
+     = Some "1"
+     && Ai_request_transport.header [ ("X-A", "1") ] "x-b" = None);
+  check "D62 render_url trims base slash and encodes query"
+    (Ai_request_transport.render_url ~base_url:"https://api.example.com/"
+       ~path:"/v1/x" ~query:[ ("a", [ "1" ]); ("b", [ "x y" ]) ]
+     = Ok "https://api.example.com/v1/x?a=1&b=x%20y");
+  check "D62 render_url_opt no base invalid url error"
+    (Ai_request_transport.render_url_opt ~path:"/v1/x" ()
+     = Error "InvalidRequest: Invalid request URL: /v1/x");
+  check "D62 merge_query later wins case-sensitive keys"
+    (Ai_request_transport.merge_query
+       [ ("a", [ "1" ]); ("A", [ "keep" ]) ]
+       [ ("a", [ "2" ]) ]
+     = [ ("A", [ "keep" ]); ("a", [ "2" ]) ]);
+  check "D62 api_with merges and undefined fields ignored"
+    (let api =
+       Ai_request_transport.api_with Ai_request_transport.empty_api
+         ~query:[ ("a", [ "1" ]) ] ~headers:[ ("X-A", "1") ] ()
+     in
+     let api2 =
+       Ai_request_transport.api_with api ~query:[ ("a", [ "2" ]) ] ()
+     in
+     api2.Ai_request_transport.query = [ ("a", [ "2" ]) ]
+     && api2.Ai_request_transport.headers = [ ("X-A", "1") ]
+     && api2.Ai_request_transport.base_url = None
+     && api2.Ai_request_transport.max_values = None);
+  check "D62 resolve_api thunk base api under call"
+    (let api =
+       Ai_request_transport.api_with Ai_request_transport.empty_api
+         ~base_url:(fun () -> "https://api.example.com")
+         ~query:[ ("a", [ "api" ]); ("keep", [ "1" ]) ]
+         ~headers:[ ("X-A", "api"); ("X-Keep", "1") ] ()
+     in
+     Ai_request_transport.resolve_api api ~path:"/v1/x"
+       ~query:[ ("a", [ "call" ]) ] ~headers:[ ("x-a", "call") ] ()
+     = ( Ok "https://api.example.com/v1/x?keep=1&a=call",
+         [ ("X-Keep", "1"); ("x-a", "call") ] ));
+  check "D62 embedding_chunks no cap single chunk"
+    (Ai_request_transport.embedding_chunks ~max_values:None
+       ~model_id:"m" [ 1; 2; 3 ]
+     = [ [ 1; 2; 3 ] ]
+     && Ai_request_transport.embedding_chunks
+          ~max_values:(Some (fun _ -> None)) ~model_id:"m" [ 1 ]
+        = [ [ 1 ] ]
+     && Ai_request_transport.embedding_chunks
+          ~max_values:(Some (fun _ -> Some 0)) ~model_id:"m" [ 1; 2 ]
+        = [ [ 1; 2 ] ]);
+  check "D62 embedding_chunks cap splits remainder empty"
+    (Ai_request_transport.embedding_chunks
+       ~max_values:(Some (fun id -> if id = "m" then Some 2 else Some 9))
+       ~model_id:"m" [ 1; 2; 3; 4; 5 ]
+     = [ [ 1; 2 ]; [ 3; 4 ]; [ 5 ] ]
+     && Ai_request_transport.embedding_chunks
+          ~max_values:(Some (fun _ -> Some 2)) ~model_id:"m" []
+        = []);
+
   print_endline "test_serve_slice_a ok"
