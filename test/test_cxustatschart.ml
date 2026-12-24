@@ -128,6 +128,22 @@ let () =
     (List.length lines = 1 + 15 + 1
      && contains (List.nth lines 16) "(other)"
      && contains (List.nth lines 16) "15 (7.1%)");
+  (* metric chart: tokens/cost share, zero total omitted *)
+  check "metric zero total omitted"
+    (Cxu_common.stats_metric_chart_lines ~title:"t:"
+       ~format_value:string_of_float [ ("a/g1", 0.0) ]
+     = []);
+  let lines =
+    Cxu_common.stats_metric_chart_lines ~title:"t:"
+      ~format_value:(fun v -> string_of_int (int_of_float v))
+      [ ("b/g2", 250.0); ("a/g1", 750.0) ]
+  in
+  check "metric sorted desc with share"
+    (lines
+     = [ "t:";
+         "  a/g1 |" ^ String.make 30 '#' ^ "| 750 (75.0%)";
+         "  b/g2 |" ^ String.make 10 '#' ^ String.make 20 ' '
+         ^ "| 250 (25.0%)" ]);
   (* trend: hour buckets, empty gap bucket kept *)
   let base = 1735689600000.0 in
   let hour = 3600000.0 in
@@ -207,6 +223,47 @@ let () =
   check "charts missing fields degrade"
     (contains text ("?/? |" ^ String.make 30 'x' ^ "| 1 (100.0%)")
      && contains text "(no timestamps logged)");
+  (* tokens/cost charts from usage fields; missing usage
+     reported, absent metric omitted entirely *)
+  let usage_entry provider group model status in_tok out_tok cost =
+    Json.Object
+      [ ("provider", Json.String provider);
+        ("group", Json.String group);
+        ("model", Json.String model);
+        ("status", Json.Number (string_of_int status));
+        ("inputTokens", Json.Number (string_of_int in_tok));
+        ("outputTokens", Json.Number (string_of_int out_tok));
+        ("costUsd", Json.Number (Printf.sprintf "%.4f" cost)) ]
+  in
+  let text =
+    String.concat "\n"
+      (Cxu_common.stats_chart_lines
+         [ usage_entry "a" "g1" "m1" 200 600 150 0.75;
+           usage_entry "b" "g2" "m2" 200 200 50 0.25;
+           entry ~provider:"b" ~group:"g2" ~model:"m2"
+             ~status:503 () ])
+  in
+  check "charts tokens by group + share"
+    (contains text "tokens by provider/group (in+out):"
+     && contains text
+          ("a/g1 |" ^ String.make 30 '#' ^ "| 750 (75.0%)"));
+  check "charts tokens by model"
+    (contains text "tokens by model (in+out):"
+     && contains text "| 250 (25.0%)");
+  check "charts cost by group + model"
+    (contains text "cost by provider/group (USD):"
+     && contains text "| $0.7500 (75.0%)"
+     && contains text "cost by model (USD):"
+     && contains text "| $0.2500 (25.0%)");
+  check "charts missing usage/cost reported"
+    (contains text "(1 requests without token usage not shown)"
+     && contains text "(1 requests without cost not shown)");
+  let text =
+    String.concat "\n" (Cxu_common.stats_chart_lines entries)
+  in
+  check "charts no usage fields: metric charts omitted"
+    (not (contains text "tokens by")
+     && not (contains text "cost by"));
   print_endline "probe ok"
 |};
   let stage = Filename.concat home "stage" in
@@ -279,4 +336,20 @@ let () =
   check "stats trend present with untimestamped note"
     (contains out "requests over time (hour buckets"
      && contains out "(5 requests without timestamp not shown)");
+  (* CLI with usage/cost fields: metric charts present *)
+  let usage_line provider group model in_tok out_tok cost =
+    Printf.sprintf
+      "{\"at\":%d,\"provider\":\"%s\",\"group\":\"%s\",\"model\":\"%s\",\"key\":\"sk-***\",\"status\":200,\"ms\":12,\"inputTokens\":%d,\"outputTokens\":%d,\"costUsd\":%.2f}"
+      base provider group model in_tok out_tok cost
+  in
+  write_file stats
+    (usage_line "a" "g1" "m1" 600 150 0.75 ^ "\n"
+     ^ usage_line "b" "g2" "m2" 200 50 0.25 ^ "\n");
+  let out, ok = cli "stats" in
+  check ("stats cli usage ok: " ^ out) ok;
+  check ("stats cli tokens/cost charts: " ^ out)
+    (contains out "tokens by provider/group (in+out):"
+     && contains out "| 750 (75.0%)"
+     && contains out "cost by model (USD):"
+     && contains out "| $0.2500 (25.0%)");
   print_endline "test_cxustatschart ok"

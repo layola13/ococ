@@ -2181,6 +2181,73 @@ let stats_dimension_chart_lines ~title ~total entries =
             else 0.0))
        rows
 
+(* Metric share chart (tokens, cost): [entries] is
+   (name, value) per dimension value, values already
+   clamped non-negative by the caller. Same layout, sort
+   and (other) folding as the request dimension chart;
+   bars are all '#' scaled to the largest row. Returns []
+   when the metric total is not positive, so logs without
+   usage/cost fields keep the previous output unchanged. *)
+let stats_metric_chart_lines ~title ~format_value entries =
+  let total =
+    List.fold_left (fun acc (_, value) -> acc +. value) 0.0 entries
+  in
+  if total <= 0.0 then []
+  else
+    let sorted =
+      List.sort
+        (fun (a_name, a_value) (b_name, b_value) ->
+          if a_value <> b_value then compare b_value a_value
+          else String.compare a_name b_name)
+        entries
+    in
+    let rows =
+      if List.length sorted <= stats_chart_max_rows then sorted
+      else
+        let rec take n = function
+          | [] -> ([], [])
+          | x :: rest ->
+              if n <= 0 then ([], x :: rest)
+              else
+                let head, tail = take (n - 1) rest in
+                (x :: head, tail)
+        in
+        let head, tail = take stats_chart_max_rows sorted in
+        let other =
+          List.fold_left
+            (fun acc (_, value) -> acc +. value)
+            0.0 tail
+        in
+        head @ [ ("(other)", other) ]
+    in
+    let max_value =
+      List.fold_left (fun m (_, value) -> max m value) 0.0 rows
+    in
+    let name_width =
+      List.fold_left
+        (fun m (name, _) -> max m (String.length name))
+        0 rows
+    in
+    let bar value =
+      if value <= 0.0 || max_value <= 0.0 then ""
+      else
+        String.make
+          (max 1
+             (int_of_float
+                (Float.round
+                   (float_of_int stats_chart_width *. value
+                    /. max_value))))
+          '#'
+    in
+    title
+    :: List.map
+         (fun (name, value) ->
+           Printf.sprintf "  %-*s |%-*s| %s (%.1f%%)" name_width
+             name stats_chart_width (bar value)
+             (format_value value)
+             (100.0 *. value /. total))
+         rows
+
 (* [samples] is (at_ms, success) for entries that carry a
    usable timestamp; [total] counts every entry so the
    untimestamped remainder is reported, not dropped.
@@ -2325,6 +2392,92 @@ let stats_chart_lines entries =
           ~total
           (aggregate (fun json ->
                get_string_default "model" "?" json))
+      @ (let aggregate_metric key_of value_of =
+           let table = Hashtbl.create 16 in
+           List.iter
+             (fun json ->
+               let key = key_of json in
+               let value =
+                 Option.value (Hashtbl.find_opt table key)
+                   ~default:0.0
+               in
+               Hashtbl.replace table key (value +. value_of json))
+             entries;
+           Hashtbl.fold
+             (fun name value acc -> (name, value) :: acc)
+             table []
+         in
+         let group_key json =
+           get_string_default "provider" "?" json
+           ^ "/"
+           ^ get_string_default "group" "?" json
+         in
+         let model_key json =
+           get_string_default "model" "?" json
+         in
+         let tokens_of json =
+           float_of_int
+             (max 0
+                (Option.value (get_int "inputTokens" json)
+                   ~default:0)
+              + max 0
+                  (Option.value (get_int "outputTokens" json)
+                     ~default:0))
+         in
+         let cost_of json =
+           max 0.0
+             (Option.value (get_float "costUsd" json) ~default:0.0)
+         in
+         let missing_note present label =
+           let missing =
+             List.length
+               (List.filter (fun json -> not (present json)) entries)
+           in
+           if missing > 0 then
+             [
+               Printf.sprintf
+                 "  (%d requests without %s not shown)" missing
+                 label;
+             ]
+           else []
+         in
+         let token_lines =
+           stats_metric_chart_lines
+             ~title:"tokens by provider/group (in+out):"
+             ~format_value:(fun value ->
+               string_of_int (int_of_float (Float.round value)))
+             (aggregate_metric group_key tokens_of)
+           @ stats_metric_chart_lines
+               ~title:"tokens by model (in+out):"
+               ~format_value:(fun value ->
+                 string_of_int (int_of_float (Float.round value)))
+               (aggregate_metric model_key tokens_of)
+         in
+         let cost_lines =
+           stats_metric_chart_lines
+             ~title:"cost by provider/group (USD):"
+             ~format_value:(Printf.sprintf "$%.4f")
+             (aggregate_metric group_key cost_of)
+           @ stats_metric_chart_lines
+               ~title:"cost by model (USD):"
+               ~format_value:(Printf.sprintf "$%.4f")
+               (aggregate_metric model_key cost_of)
+         in
+         (if token_lines = [] then []
+          else
+            token_lines
+            @ missing_note
+                (fun json ->
+                  get_int "inputTokens" json <> None
+                  || get_int "outputTokens" json <> None)
+                "token usage")
+         @
+         if cost_lines = [] then []
+         else
+           cost_lines
+           @ missing_note
+               (fun json -> get_float "costUsd" json <> None)
+               "cost")
       @ stats_trend_chart_lines ~total samples
 
 let suppress_gateway_start = ref false
