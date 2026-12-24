@@ -2548,9 +2548,20 @@ let () =
     (match !sleeps with ms :: _ -> in_jitter 2000 ms | [] -> false);
   check "D20-timeout idle succeeded"
     (idle_outcome session = ("succeeded", None));
-  let session, runner, requests, sleeps =
-    d15_leg (repeat_d20 3 unreachable_d15)
+  (* Scripted by call count, not a plain error queue: a
+     queue of three unreachable errors is consumed whole by
+     the first drain (four calls), so the success between
+     drains must be scripted explicitly (muse 91049 rerun
+     FAIL on first three calls). *)
+  let d20_calls = ref 0 in
+  let store, runner, requests, sleeps, _, _ =
+    make_wait_runner ~interrupt_in_wait:false (fun _ ->
+        incr d20_calls;
+        if !d20_calls = 3 || !d20_calls >= 5 then
+          Ok (text_turn "mixed arms done")
+        else Error unreachable_d15)
   in
+  let session = new_session store in
   check "D20-unreachable first outcome"
     (prompt runner session "d20-unreachable-first"
      = Session_runner.Succeeded);
