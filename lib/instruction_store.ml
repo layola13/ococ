@@ -16,7 +16,15 @@
    remove_session deletes
    duck entry/state rows explicitly.  instruction_blob has no
    FK and no session scope (content-addressed, shared), so
-   remove_session never deletes blobs, same as sqlite. *)
+   remove_session never deletes blobs, same as sqlite.
+   Phase 111: every duck call below goes through the
+   classified twins (phases 90/96), never the plain
+   swallowing forms -- a corrupt entry table must not read
+   as "no instructions" in the fork copy (it copied 0 and
+   reported Ok), nor let upsert / state save / blob put
+   insert a duplicate row.  Read shapes (option/list) are
+   kept, failures log to stderr; write shapes keep their
+   result/unit form with the verbatim message. *)
 
 type entry_row = Duck_db.instruction_entry_row
 type state_row = Duck_db.instruction_state_row
@@ -25,12 +33,49 @@ let with_duck (db : Sqlite_store.t) f =
   Duck_backend.with_duck "instruction" db.Sqlite_store.path
     db.Sqlite_store.duck_token f
 
+(* read shapes are kept (option/list); a classified
+   failure is no longer silent *)
+let duck_read_classified (db : Sqlite_store.t) label f default =
+  with_duck db (fun state ->
+      if state.broken <> None then default
+      else
+        match f state.duck with
+        | Ok v -> v
+        | Error e ->
+            Printf.eprintf
+              "instruction duck backend: %s failed: %s\n%!" label
+              e.Duck_db.message;
+            default)
+
+(* unit writes keep their historical dropped-message
+   wording; a classified refusal persists nothing *)
+let duck_unit_classified (db : Sqlite_store.t) label f =
+  with_duck db (fun state ->
+      if state.broken = None then
+        match f state.duck with
+        | Ok () -> Duck_backend.persist "instruction" state
+        | Error e ->
+            Printf.eprintf
+              "instruction duck backend: %s dropped: %s\n%!" label
+              e.Duck_db.message)
+
+(* classified FK parent check: a corrupt parent table
+   reports its corruption, a truly missing parent keeps
+   the historical FK message verbatim *)
+let fk_session_classified duck table id =
+  match Duck_db.session_v2_exists_classified duck id with
+  | Ok true -> Ok ()
+  | Ok false ->
+      Duck_db.fk_error_classified table "session_id" "session_v2"
+  | Error _ as e -> e
+
 let entries (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
     Ok
-      (with_duck db (fun state ->
-           if state.broken <> None then []
-           else Duck_db.instruction_entry_list state.duck session_id))
+      (duck_read_classified db "entries"
+         (fun duck ->
+           Duck_db.instruction_entry_list_classified duck session_id)
+         [])
   else
     match
       Sqlite_store.query db
@@ -72,13 +117,16 @@ let entry_put (db : Sqlite_store.t) session_id key value =
           in
           match
             Result.bind
-              (Duck_db.fk_session state.duck "instruction_entry" session_id)
-              (fun () -> Duck_db.instruction_entry_upsert state.duck row)
+              (fk_session_classified state.duck "instruction_entry"
+                 session_id)
+              (fun () ->
+                Duck_db.instruction_entry_upsert_classified state.duck
+                  row)
           with
           | Ok () ->
               Duck_backend.persist "instruction" state;
               Ok ()
-          | Error msg -> Error (Sqlite_store.Invalid msg))
+          | Error e -> Error (Sqlite_store.Invalid e.Duck_db.message))
   else
     let value_sql, removed =
       match value with
@@ -98,20 +146,19 @@ let entry_put (db : Sqlite_store.t) session_id key value =
 let entries_copy (db : Sqlite_store.t) ~parent_id ~child_id =
   let now = Sqlite_store.now_ms () in
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken = None then
-          match
+    (* preflight the whole entry table: the keyed parent
+       list can succeed via the index while another chunk
+       is corrupt, and a partial copy must not report Ok *)
+    duck_unit_classified db "fork copy" (fun duck ->
+        Result.bind
+          (Result.map ignore
+             (Duck_db.instruction_entry_all_classified duck))
+          (fun () ->
             Result.bind
-              (Duck_db.fk_session state.duck "instruction_entry" child_id)
+              (fk_session_classified duck "instruction_entry" child_id)
               (fun () ->
-                Duck_db.instruction_entry_copy_session state.duck
-                  ~parent_id ~child_id ~now_ms:now)
-          with
-          | Ok () -> Duck_backend.persist "instruction" state
-          | Error msg ->
-              Printf.eprintf
-                "instruction duck backend: fork copy dropped: %s\n%!"
-                msg)
+                Duck_db.instruction_entry_copy_session_classified duck
+                  ~parent_id ~child_id ~now_ms:now)))
   else
     ignore
       (Sqlite_store.exec db
@@ -122,9 +169,10 @@ let entries_copy (db : Sqlite_store.t) ~parent_id ~child_id =
 
 let state_get (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then None
-        else Duck_db.instruction_state_get state.duck session_id)
+    duck_read_classified db "state_get"
+      (fun duck ->
+        Duck_db.instruction_state_get_classified duck session_id)
+      None
   else
     match
       Sqlite_store.query_one db
@@ -146,20 +194,12 @@ let state_get (db : Sqlite_store.t) session_id =
 
 let state_save_current (db : Sqlite_store.t) session_id current =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken = None then
-          match
-            Result.bind
-              (Duck_db.fk_session state.duck "instruction_state" session_id)
-              (fun () ->
-                Duck_db.instruction_state_save_current state.duck
-                  session_id current)
-          with
-          | Ok () -> Duck_backend.persist "instruction" state
-          | Error msg ->
-              Printf.eprintf
-                "instruction duck backend: state save dropped: %s\n%!"
-                msg)
+    duck_unit_classified db "state save" (fun duck ->
+        Result.bind
+          (fk_session_classified duck "instruction_state" session_id)
+          (fun () ->
+            Duck_db.instruction_state_save_current_classified duck
+              session_id current))
   else
     ignore
       (Sqlite_store.exec db
@@ -173,17 +213,9 @@ let state_save_current (db : Sqlite_store.t) session_id current =
 
 let state_advance (db : Sqlite_store.t) session_id epoch_start =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken = None then
-          match
-            Duck_db.instruction_state_advance state.duck session_id
-              epoch_start
-          with
-          | Ok () -> Duck_backend.persist "instruction" state
-          | Error msg ->
-              Printf.eprintf
-                "instruction duck backend: advance dropped: %s\n%!"
-                msg)
+    duck_unit_classified db "advance" (fun duck ->
+        Duck_db.instruction_state_advance_classified duck session_id
+          epoch_start)
   else
     ignore
       (Sqlite_store.exec db
@@ -195,20 +227,13 @@ let state_advance (db : Sqlite_store.t) session_id epoch_start =
 
 let state_insert_ignore (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken = None then
-          match
-            Result.bind
-              (Duck_db.fk_session state.duck "instruction_state"
-                 row.Duck_db.is_session_id)
-              (fun () ->
-                Duck_db.instruction_state_insert_ignore state.duck row)
-          with
-          | Ok () -> Duck_backend.persist "instruction" state
-          | Error msg ->
-              Printf.eprintf
-                "instruction duck backend: fork seed dropped: %s\n%!"
-                msg)
+    duck_unit_classified db "fork seed" (fun duck ->
+        Result.bind
+          (fk_session_classified duck "instruction_state"
+             row.Duck_db.is_session_id)
+          (fun () ->
+            Duck_db.instruction_state_insert_ignore_classified duck
+              row))
   else
     ignore
       (Sqlite_store.exec db
@@ -227,12 +252,13 @@ let state_insert_ignore (db : Sqlite_store.t) row =
    state_save_current), never truncated. *)
 let blob_get (db : Sqlite_store.t) hash =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then None
-        else
-          match Duck_db.instruction_blob_get state.duck hash with
-          | Some row -> row.Duck_db.ib_value
-          | None -> None)
+    match
+      duck_read_classified db "blob_get"
+        (fun duck -> Duck_db.instruction_blob_get_classified duck hash)
+        None
+    with
+    | Some row -> row.Duck_db.ib_value
+    | None -> None
   else
     match
       Sqlite_store.query_one db [ "value" ]
@@ -244,17 +270,9 @@ let blob_get (db : Sqlite_store.t) hash =
 
 let blob_put (db : Sqlite_store.t) hash value =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken = None then
-          match
-            Duck_db.instruction_blob_put state.duck
-              { Duck_db.ib_hash = hash; ib_value = value }
-          with
-          | Ok () -> Duck_backend.persist "instruction" state
-          | Error msg ->
-              Printf.eprintf
-                "instruction duck backend: blob put dropped: %s\n%!"
-                msg)
+    duck_unit_classified db "blob put" (fun duck ->
+        Duck_db.instruction_blob_put_classified duck
+          { Duck_db.ib_hash = hash; ib_value = value })
   else
     ignore
       (Sqlite_store.exec db

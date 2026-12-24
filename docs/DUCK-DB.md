@@ -10718,3 +10718,104 @@ ses00001 时 delete_persisted/fork 文件当下不变，但
   候选尾巴余：其余 store 调用方改线（instruction
   等）、增量压实、重复强制键双文档语义、doclist
   index 页性能。
+
+## 第一百一十一阶段（2026-12-24，instruction 调用方改线）
+
+选题理由：其余 store 调用方改线中 phase110 点名的下一
+族。phase90/96 已备 classified 双子并钉住 plain 吞错
+形，但真实调用方仍走 plain，且有两份：Instruction_store
+与 sqlite_store 内联行分发。损坏 entry 表时 fork copy
+静默拷 0 报 Ok、entry upsert/state save/insert_ignore/
+blob put 盲插重复行；复合 instruction_values_save 先
+persist blob 再写 state、instruction_fork_seed 先拷
+entry 再 seed state，中途拒绝留部分种子泄漏进下一次
+persist；remove_session 两处 instruction 删除 ignore
+错误静默。增量压实动快照格式与崩溃恢复、重复强制键
+双文档面过大、doclist index 页只是性能。只合成数据，
+未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+200 行 session/entry/blob、199 行 state 的 duck 文件，
+各翻转 entry/state/blob 一行一字节：entry_put 报 Ok
+落盘重复行、entries_copy 拷 0 仍 persist、fork_seed
+seed 了 state 却无 entry（部分种子）、state_save/
+insert_ignore/blob_put 各落盘重复行、values_save 先
+persist blob 再重复 state、fork_seed 在 state 损坏时
+先拷 entry 落盘。修前新测试 13/25，十二处危险形全红
+（state_advance plain 本已是 classified 包装、修前已
+拒绝）。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/instruction_store.ml 与 lib/sqlite_store.ml 内联
+  双份全部 duck 调用改 classified 双子（phase90/96）：
+  entry list/upsert/copy、state get/save_current/
+  advance/insert_ignore、blob get/put，共十余处双份，
+  无一处再走 plain 吞错面；fk_session 改 classified
+  父检查（真缺失 FK 消息逐字不变，父表损坏报损坏
+  本身）。
+- entries_copy 先预检 entry 全表：keyed 父 list 可经
+  索引成功而另一 chunk 已损坏，部分拷贝不得报 Ok。
+- 复合 instruction_values_save（blob+state+FK 父检查）
+  与 instruction_fork_seed（entry+state+FK 父检查）先
+  预检所触全部表，任一失败 stderr 拒绝、零变异——不
+  写文件，也不留部分种子进下一次 persist。
+- remove_session 两处（duck 分支与 sqlite 分支的 duck
+  块）instruction entry/state 删除改 classified 助手：
+  拒绝保孤儿行（泄漏方向），失败 stderr 不再 ignore
+  静默。
+- 形状不变：entries/state_get/blob_get/values_load 仍
+  空/miss、entry_put 仍 result 且消息逐字不变
+  （e.message）、unit 写 dropped 措辞逐字不变、
+  remove_session 形状逐字不变；区别是损坏读现在
+  stderr 报失败。sqlite 路径逐字不变。
+
+### 诚实界
+
+- 只改 instruction 一族调用方；inbox/job/session_
+  asset/event 等其余 store 仍走旧面，须逐族改线才
+  消除。remove_session 外层其余 ignore 删除
+  （inbox/job/session_asset/session_message/part 等）
+  仍旧面，本阶段未动。
+- get/list 失败仍以 miss/空返回（API 形状所限），
+  只是不再静默：stderr 有分类消息，调用方仍无法
+  程序化区分；删除拒绝是泄漏方向，须修复损坏后
+  重试删除才回收。
+- 单行写只查 keyed 读：损坏 chunk 之外的行写入仍可
+  成功（journal 追加），同既有 classified 双子口径；
+  全表预检只加在多行 copy 与复合面。预检后仍可能
+  中途失败的非损坏形（如插入界）部分变异仍在内存，
+  同既有复合面口径。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase111 25/25 ok（干净 duck
+  entries/entry_put 更新保 created+FK 消息逐字、
+  entries_copy、state get/save/advance/insert_ignore、
+  blob get/put replace、values_load/save 往返、
+  fork_seed 拷 entry+state；损坏 entry entries 形状
+  不变、entry_put/entries_copy/fork_seed 拒绝零写且
+  无部分种子泄漏、remove_session 形状不变且 state 与
+  entry segment 保全；损坏 state get/load 形状不变、
+  save/insert_ignore/advance/values_save/fork_seed
+  零写且无部分 entry 泄漏；损坏 blob get/load 形状
+  不变、blob_put/values_save 零写且无部分 state
+  泄漏；显式 sqlite instruction 语义不变）。修前同
+  fixture 13/25（见复现）。
+- phase19-110 基线 2838 逐个亲跑（phase77 计时序列
+  内 17/18、单独复跑 18/18）；加 phase111 共 2863。
+  显式 sqlite 子集 10/10（OPENCODE_KV_BACKEND=sqlite，
+  第十九阶段清单）。TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百一十阶段清单不变；本阶段只改 instruction
+  调用方改线，无格式与覆盖面变化。候选尾巴余：其余
+  store 调用方改线（inbox/job 等）、增量压实、重复
+  强制键双文档语义、doclist index 页性能。
