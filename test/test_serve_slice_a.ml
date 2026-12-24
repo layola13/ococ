@@ -9338,4 +9338,93 @@ let () =
       && CM.decode (Json.Number "1") = Error "Invalid model selection"
       && CM.decode (Json.Array []) = Error "Invalid model selection"));
 
+  (* D88 (muse 91712, D87 PASS): Provider_env -- anthropic/openai/
+     google lists, configured replace, first-non-empty lookup,
+     present_names, configured_model happy/None and azure credential
+     override were pinned before (test_model_ref/test_par62). Pins
+     the remainder: field-name constants, the rest of the known
+     table with order, unknown/case/empty ids, configured empty list
+     still replacing, credential fallback for unknown providers,
+     lookup/present edges (empty list, all unset, duplicates kept,
+     whitespace value counts present), and configured_model error
+     passthrough with variant preserved. *)
+  (let module PE = Provider_env in
+   check "D88 field name constants"
+     (PE.config_model_field = "model"
+      && PE.config_providers_field = "providers"
+      && PE.provider_env_field = "env"
+      && PE.provider_settings_api_key_field = "settings.apiKey");
+   check "D88 known table single-name providers"
+     (PE.known_env_names "opencode" = Some [ "OPENCODE_API_KEY" ]
+      && PE.known_env_names "google-vertex" = Some [ "GOOGLE_VERTEX_API_KEY" ]
+      && PE.known_env_names "github-copilot" = Some [ "COPILOT_GITHUB_TOKEN" ]
+      && PE.known_env_names "amazon-bedrock"
+         = Some [ "AWS_BEARER_TOKEN_BEDROCK" ]
+      && PE.known_env_names "openrouter" = Some [ "OPENROUTER_API_KEY" ]
+      && PE.known_env_names "groq" = Some [ "GROQ_API_KEY" ]
+      && PE.known_env_names "mistral" = Some [ "MISTRAL_API_KEY" ]
+      && PE.known_env_names "xai" = Some [ "XAI_API_KEY" ]
+      && PE.known_env_names "meta" = Some [ "META_API_KEY" ]
+      && PE.known_env_names "deepseek" = Some [ "DEEPSEEK_API_KEY" ]
+      && PE.known_env_names "bifrost" = Some [ "BIFROST_API_KEY" ]
+      && PE.known_env_names "kong" = Some [ "KONG_API_KEY" ]
+      && PE.known_env_names "portkey" = Some [ "PORTKEY_API_KEY" ]
+      && PE.known_env_names "databricks" = Some [ "DATABRICKS_TOKEN" ]
+      && PE.known_env_names "neon" = Some [ "NEON_AI_GATEWAY_TOKEN" ]);
+   check "D88 known table multi-name order preserved"
+     (PE.known_env_names "cloudflare-ai-gateway"
+      = Some [ "CLOUDFLARE_API_TOKEN"; "CF_AIG_TOKEN" ]
+      && PE.known_env_names "alibaba"
+         = Some [ "DASHSCOPE_API_KEY"; "ALIBABA_API_KEY" ]
+      && PE.known_env_names "litellm"
+         = Some [ "LITELLM_API_KEY"; "LITELLM_PROXY_API_KEY" ]
+      && PE.known_env_names "cloudflare-workers-ai"
+         = Some
+             [ "CLOUDFLARE_API_KEY"; "CLOUDFLARE_WORKERS_AI_TOKEN";
+               "CLOUDFLARE_API_TOKEN" ]
+      && PE.known_env_names "snowflake-cortex"
+         = Some [ "SNOWFLAKE_CORTEX_TOKEN"; "SNOWFLAKE_CORTEX_PAT" ]);
+   check "D88 unknown case and empty ids have no known names"
+     (PE.known_env_names "no-such-provider" = None
+      && PE.known_env_names "Anthropic" = None
+      && PE.known_env_names "" = None
+      && PE.env_names "Anthropic" = []
+      && PE.env_names "" = []);
+   check "D88 configured empty list still replaces builtin"
+     (PE.env_names ~configured:[] "anthropic" = []
+      && PE.env_names ~configured:[ "A"; "B" ] "no-such-provider"
+         = [ "A"; "B" ]);
+   check "D88 credential names fallback and known wins over catalog"
+     (PE.credential_env_names "no-such-provider" [ "X"; "Y" ] = [ "X"; "Y" ]
+      && PE.credential_env_names "no-such-provider" [] = []
+      && PE.credential_env_names "groq" [ "CATALOG_ONLY" ]
+         = [ "GROQ_API_KEY" ]);
+   let getenv = function
+     | "A" -> Some ""
+     | "B" -> Some " "
+     | "C" -> Some "v"
+     | _ -> None
+   in
+   check "D88 lookup edges whitespace present duplicates first wins"
+     (PE.lookup ~getenv [] = None
+      && PE.lookup ~getenv [ "Z"; "A" ] = None
+      && PE.lookup ~getenv [ "A"; "B"; "C" ] = Some ("B", " ")
+      && PE.lookup ~getenv [ "C"; "C" ] = Some ("C", "v"));
+   check "D88 present_names order duplicates kept empties dropped"
+     (PE.present_names ~getenv [] = []
+      && PE.present_names ~getenv [ "C"; "A"; "B"; "Z"; "C" ]
+         = [ "C"; "B"; "C" ]);
+   check "D88 configured_model variant preserved error passthrough"
+     ((match PE.configured_model (Some "openrouter/openai/gpt-5#high") with
+       | Ok (Some ref) ->
+           ref.Model_ref.provider_id = "openrouter"
+           && ref.Model_ref.model_id = "openai/gpt-5"
+           && ref.Model_ref.variant = Some "high"
+       | _ -> false)
+      && PE.configured_model (Some "gpt-5")
+         = Error "Invalid model reference: gpt-5"
+      && PE.configured_model (Some "")
+         = Error "Invalid model reference: "));
+
+
   print_endline "test_serve_slice_a ok"
