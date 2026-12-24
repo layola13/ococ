@@ -731,15 +731,39 @@ let replay_panel () =
             loop ()
         | 4 -> (
             match
-              prompt_required ~title:"Export profile to"
-                ~placeholder:"cxu-profile.json" ()
+              dialog_select ~title:"Export"
+                [
+                  opt
+                    ~description:"profile.v1, no keys (web                                   default)"
+                    "Export profile (no keys)";
+                  opt
+                    ~description:"relay-config.v1, includes                                   secrets"
+                    "Export WITH keys…";
+                  opt "Back";
+                ]
             with
-            | None -> loop ()
-            | Some path ->
-                show_result "Export"
-                  (Cxu_common.exec_args "cxu-export" [ path ])
-                |> ignore;
-                loop ())
+            | Some kind when kind < 2 -> (
+                match
+                  prompt_required ~title:"Export to"
+                    ~placeholder:"cxu-profile.json" ()
+                with
+                | None -> loop ()
+                | Some path ->
+                    if
+                      kind = 0
+                      || dialog_confirm ~title:"Export with keys"
+                           ~message:
+                             "This file will contain plaintext                               API keys. Continue?"
+                           ()
+                    then
+                      show_result "Export"
+                        (Cxu_common.exec_args
+                           (if kind = 0 then "cxu-export"
+                            else "cxu-export-keys")
+                           [ path ])
+                      |> ignore;
+                    loop ())
+            | _ -> loop ())
         | 5 -> (
             match
               prompt_required ~title:"Import profile from" ()

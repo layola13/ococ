@@ -704,6 +704,11 @@ let group_keys provider group =
 let shell_quote text =
   "'" ^ String.concat "'\\''" (String.split_on_char '\'' text) ^ "'"
 
+let redact_url url =
+  match String.index_opt url '?' with
+  | Some i -> String.sub url 0 i ^ "?key=***"
+  | None -> url
+
 let fetch_models provider group =
   let base = group_base_url provider group in
   if base = "" then Error "no base URL"
@@ -746,22 +751,26 @@ let fetch_models provider group =
             ([], url ^ "?key=" ^ key)
         | _ -> ([ "Authorization: Bearer " ^ key ], url)
     in
-    let command =
-      String.concat " "
-        ([
-           "curl";
-           "-sS";
-           "-m";
-           "20";
-           "-H";
-           shell_quote "Accept: application/json";
-         ]
-        @ List.concat_map
-            (fun header -> [ "-H"; shell_quote header ])
-            headers
-        @ [ shell_quote url; "2>/dev/null" ])
+    (* headers/url (may carry the key) go via curl config on
+       stdin, never argv where ps would show them *)
+    let ic, oc, _ec =
+      Unix.open_process_args_full "curl"
+        [| "curl"; "-sS"; "-m"; "20"; "-K"; "-" |]
+        (Unix.environment ())
     in
-    let ic = Unix.open_process_in command in
+    let config_escape text =
+      String.concat "\\\""
+        (String.split_on_char '"' text)
+    in
+    output_string oc
+      ("header = \"Accept: application/json\"\n"
+       ^ String.concat ""
+           (List.map
+              (fun header ->
+                "header = \"" ^ config_escape header ^ "\"\n")
+              headers)
+       ^ "url = \"" ^ config_escape url ^ "\"\n");
+    close_out oc;
     let body =
       let buf = Buffer.create 4096 in
       (try
@@ -771,13 +780,13 @@ let fetch_models provider group =
        with End_of_file -> ());
       Buffer.contents buf
     in
-    let status = Unix.close_process_in ic in
+    let status = Unix.close_process_full (ic, oc, _ec) in
     match status with
     | Unix.WEXITED 0 -> (
         match Json.parse body with
         | Error _ ->
             Error
-              ("model list is not JSON from " ^ url ^ ": "
+              ("model list is not JSON from " ^ redact_url url ^ ": "
               ^ String.sub body 0 (min 120 (String.length body)))
         | Ok json ->
             let items =
@@ -800,9 +809,9 @@ let fetch_models provider group =
                 items
             in
             if models = [] then
-              Error ("no models returned from " ^ url)
+              Error ("no models returned from " ^ redact_url url)
             else Ok models)
-    | _ -> Error ("curl failed fetching " ^ url)
+    | _ -> Error ("curl failed fetching " ^ redact_url url)
 
 
 (* ---- local gateway (per-request key rotation) ----
@@ -831,6 +840,37 @@ let gateway_enabled store =
   match get "gateway" store with
   | Some gateway -> get_bool "enabled" gateway <> Some false
   | None -> true
+
+(* Loopback gateway auth: sync mints a per-install token,
+   writes it as the cxu-* apiKey, and the gateway rejects
+   requests without it, so other local processes cannot
+   spend the key pool. No token in store (never synced)
+   keeps the old open behaviour for direct gateway-serve. *)
+let gateway_token store =
+  match get "gateway" store with
+  | Some gateway -> get_string "token" gateway
+  | None -> None
+
+let ensure_gateway_token store =
+  match gateway_token store with
+  | Some token when token <> "" -> (store, token)
+  | _ ->
+      Random.self_init ();
+      let token =
+        Printf.sprintf "cxu-%08x%08x%08x"
+          (Random.int 0x3fffffff) (Random.int 0x3fffffff)
+          (int_of_float (Unix.gettimeofday () *. 1000.0)
+           land 0x3fffffff)
+      in
+      let gateway =
+        match get "gateway" store with
+        | Some (Json.Object _ as json) -> json
+        | _ -> Json.Object [ ("enabled", Json.Bool true) ]
+      in
+      ( set_field "gateway"
+          (set_field "token" (Json.String token) gateway)
+          store,
+        token )
 
 let gateway_state () =
   let path = gateway_state_path () in
@@ -1037,6 +1077,14 @@ let sync store =
               None
         else None
       in
+      let gateway_key =
+        match gateway with
+        | Some _ ->
+            let store', token = ensure_gateway_token !store in
+            store := store';
+            token
+        | None -> "cxu-gateway"
+      in
       List.iter
         (fun provider ->
           List.iter
@@ -1056,7 +1104,7 @@ let sync store =
                 else begin
                   let next_store, key =
                     match gateway with
-                    | Some _ -> (!store, "cxu-gateway")
+                    | Some _ -> (!store, gateway_key)
                     | None -> pick_key !store provider group
                   in
                   store := next_store;
@@ -1179,7 +1227,7 @@ let sync store =
                                       port (provider_id provider))
                                );
                                ( "apiKey",
-                                 Json.String "cxu-gateway" );
+                                 Json.String gateway_key );
                              ] );
                          ( "models",
                            Json.Object
@@ -1589,19 +1637,34 @@ let quota_exceeded json =
 (* One upstream attempt via curl -i; returns status,
    response headers, and a body reader channel. *)
 let upstream_attempt ~meth ~url ~headers ~body =
+  (* auth headers + url via a 0600 curl config file, never
+     argv (ps-visible); deleted once curl has read it *)
+  let config_path, config_oc =
+    Filename.open_temp_file ~mode:[ Open_wronly ] "cxu-curl" ".conf"
+  in
+  Unix.chmod config_path 0o600;
+  let config_escape text =
+    String.concat "\\\"" (String.split_on_char '"' text)
+  in
+  output_string config_oc
+    (String.concat ""
+       (List.map
+          (fun (name, value) ->
+            "header = \"" ^ config_escape (name ^ ": " ^ value)
+            ^ "\"\n")
+          headers)
+     ^ "url = \"" ^ config_escape url ^ "\"\n");
+  close_out config_oc;
   let args =
-    [ "curl"; "-sS"; "-N"; "-i"; "-m"; "600"; "-X"; meth ]
-    @ List.concat_map
-        (fun (name, value) -> [ "-H"; name ^ ": " ^ value ])
-        headers
-    @ (if body = "" then []
-       else [ "--data-binary"; "@-" ])
-    @ [ url ]
+    [ "curl"; "-sS"; "-N"; "-i"; "-m"; "600"; "-X"; meth;
+      "-K"; config_path ]
+    @ (if body = "" then [] else [ "--data-binary"; "@-" ])
   in
   let ic, oc, _ec =
     Unix.open_process_args_full "curl"
       (Array.of_list args) (Unix.environment ())
   in
+  (try Sys.remove config_path with Sys_error _ -> ());
   if body <> "" then begin
     output_string oc body;
     flush oc
@@ -2141,6 +2204,25 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
   match segments with
   | "cxu" :: provider_name :: group_name :: rest ->
       let store = load_store () in
+      let authorized =
+        match gateway_token store with
+        | None | Some "" -> true
+        | Some token ->
+            List.exists
+              (fun (_name, value) ->
+                let rec contains i =
+                  i + String.length token <= String.length value
+                  && (String.sub value i (String.length token)
+                      = token
+                      || contains (i + 1))
+                in
+                contains 0)
+              headers
+      in
+      if not authorized then
+        send_json sock 401
+          (error_body "cxu: gateway token required (run sync)")
+      else
       (match find_provider store provider_name with
        | None ->
            send_json sock 404
@@ -3034,20 +3116,56 @@ let exec_args name args =
             (("cxu: model set to " ^ entry ^ "/" ^ model)
             :: warnings)
     | "cxu-export", [ path ] ->
+        (* web profile.v1 carries NO plaintext keys; secrets
+           only in the explicit relay-config export below *)
+        let strip provider =
+          let provider =
+            set_field "apiKey" (Json.String "") provider
+          in
+          set_field "groups"
+            (Json.Array
+               (List.map
+                  (fun group ->
+                    set_field "keys" (Json.Array []) group)
+                  (groups_of provider)))
+            provider
+        in
         let profile =
           Json.Object
             [
               ( "schema",
                 Json.String "codex-react-ui.profile.v1" );
               ("exportedAt", num_int (now_ms ()));
-              ("providers", Json.Array (providers_of store));
+              ( "providers",
+                Json.Array
+                  (List.map strip (providers_of store)) );
             ]
         in
         write_file ~perm:0o600 path
           (Json.to_string_pretty profile ^ "\n");
         Ok
           [
-            Printf.sprintf "cxu: exported %d providers to %s"
+            Printf.sprintf
+              "cxu: exported %d providers to %s (profile, no                keys)"
+              (List.length (providers_of store))
+              path;
+          ]
+    | "cxu-export-keys", [ path ] ->
+        let bundle =
+          Json.Object
+            [
+              ("schema", Json.String "relay-config.v1");
+              ("includesSecrets", Json.Bool true);
+              ("exportedAt", num_int (now_ms ()));
+              ("providers", Json.Array (providers_of store));
+            ]
+        in
+        write_file ~perm:0o600 path
+          (Json.to_string_pretty bundle ^ "\n");
+        Ok
+          [
+            Printf.sprintf
+              "cxu: exported %d providers WITH KEYS to %s -                keep this file secret"
               (List.length (providers_of store))
               path;
           ]
@@ -3287,16 +3405,23 @@ let exec_args name args =
               | _ -> origin ^ "/api/pricing"
         in
         let key = get_string_default "apiKey" "" provider in
-        let command =
-          "curl -sS -m 20 -H "
-          ^ shell_quote "Accept: application/json"
-          ^ (if key = "" then ""
-             else
-               " -H "
-               ^ shell_quote ("Authorization: Bearer " ^ key))
-          ^ " " ^ shell_quote url ^ " 2>/dev/null"
+        let ic, oc, _ec =
+          Unix.open_process_args_full "curl"
+            [| "curl"; "-sS"; "-m"; "20"; "-K"; "-" |]
+            (Unix.environment ())
         in
-        let ic = Unix.open_process_in command in
+        let config_escape text =
+          String.concat "\\\""
+            (String.split_on_char '"' text)
+        in
+        output_string oc
+          ("header = \"Accept: application/json\"\n"
+           ^ (if key = "" then ""
+              else
+                "header = \"Authorization: Bearer "
+                ^ config_escape key ^ "\"\n")
+           ^ "url = \"" ^ config_escape url ^ "\"\n");
+        close_out oc;
         let body =
           let buf = Buffer.create 8192 in
           (try
@@ -3306,9 +3431,9 @@ let exec_args name args =
            with End_of_file -> ());
           Buffer.contents buf
         in
-        let status = Unix.close_process_in ic in
+        let status = Unix.close_process_full (ic, oc, _ec) in
         if status <> Unix.WEXITED 0 then
-          Error ("catalog fetch failed: " ^ url)
+          Error ("catalog fetch failed: " ^ redact_url url)
         else
           let* catalog =
             match Json.parse body with
@@ -3324,7 +3449,7 @@ let exec_args name args =
             | _ -> []
           in
           if models = [] then
-            Error ("no catalog models at " ^ url)
+            Error ("no catalog models at " ^ redact_url url)
           else
             let group_ratio =
               match get "group_ratio" catalog with
@@ -3716,7 +3841,8 @@ let command_names =
     ("cxu-unsync", "Remove cxu-* providers from opencode config");
     ("cxu-use", "Set active model to provider/group/model");
     ("cxu-remove", "Remove a relay provider");
-    ("cxu-export", "Export providers profile JSON");
+    ("cxu-export", "Export providers profile JSON (no keys)");
+    ("cxu-export-keys", "Export relay config WITH keys (secret)");
     ("cxu-import", "Import providers profile JSON");
     ("cxu-gateway", "Loopback gateway status/start/stop/on/off");
     ("cxu-models", "Add/remove/move models in a group");
