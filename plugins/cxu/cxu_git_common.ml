@@ -155,6 +155,15 @@ let check_branch branch =
     branch = "" || branch.[0] = '-'
     || List.mem ".." (String.split_on_char '/' branch)
   then Error (Printf.sprintf "Git path is outside the repository: %s" branch)
+  else if
+    (* a name with spaces/invalid ref characters is rejected
+       whole, never silently truncated to its first word *)
+    String.exists
+      (fun c ->
+        c <= ' ' || c = '~' || c = '^' || c = ':' || c = '?' || c = '*'
+        || c = '[' || c = '\\')
+      branch
+  then Error (Printf.sprintf "invalid branch name: %s" branch)
   else Ok ()
 
 (* ---- status (readStatus / parseStatusEntries) ---- *)
@@ -177,7 +186,26 @@ type status = {
   ahead : int;
   behind : int;
   entries : entry list;
+  (* Some message when a git call behind this status failed:
+     entries may be empty because status failed, never present
+     that as a clean tree. *)
+  error : string option;
 }
+
+let not_a_repository = "The selected workspace is not a Git repository"
+
+let contains_substring haystack needle =
+  let haystack = String.lowercase_ascii haystack in
+  let needle = String.lowercase_ascii needle in
+  let hlen = String.length haystack and nlen = String.length needle in
+  if nlen = 0 then true
+  else
+    let rec go i =
+      if i + nlen > hlen then false
+      else if String.sub haystack i nlen = needle then true
+      else go (i + 1)
+    in
+    go 0
 
 let parse_entries text =
   let records = String.split_on_char '\000' text in
@@ -225,17 +253,23 @@ let parse_entries text =
   go [] records
 
 let repo_root dir =
-  match
-    git_ok ~dir ~allowed:[ 0; 128 ]
-      [ "rev-parse"; "--show-toplevel" ]
-  with
-  | Ok result when result.code = 0 && trim result.stdout <> "" ->
-      Ok (trim result.stdout)
-  | _ -> Error "The selected workspace is not a Git repository"
+  let result =
+    run_git ~dir [ "rev-parse"; "--show-toplevel" ]
+  in
+  if result.code = 0 && trim result.stdout <> "" then
+    Ok (trim result.stdout)
+  else if
+    contains_substring result.stderr "not a git repository"
+    || contains_substring result.stdout "not a git repository"
+  then Error not_a_repository
+  else
+    (* git missing / corrupt repo / dubious ownership etc: an
+       explicit failure, not "not a repository" and not clean *)
+    Error (git_error [ "rev-parse" ] result)
 
 let read_status dir =
   match repo_root dir with
-  | Error _ ->
+  | Error message ->
       {
         is_repository = false;
         repo_root = dir;
@@ -244,14 +278,22 @@ let read_status dir =
         ahead = 0;
         behind = 0;
         entries = [];
+        error =
+          (if message = not_a_repository then None else Some message);
       }
   | Ok root ->
+      let first_error = ref None in
+      let note_error message =
+        if !first_error = None then first_error := Some message
+      in
       let branch =
         match git_ok ~dir:root [ "branch"; "--show-current" ] with
         | Ok result ->
             let value = trim result.stdout in
             if value = "" then "HEAD" else value
-        | Error _ -> "HEAD"
+        | Error message ->
+            note_error message;
+            "HEAD"
       in
       let upstream =
         match
@@ -288,7 +330,9 @@ let read_status dir =
                   ( Option.value (int_of_string_opt a) ~default:0,
                     Option.value (int_of_string_opt b) ~default:0 )
               | _ -> (0, 0))
-          | Error _ -> (0, 0)
+          | Error message ->
+              note_error message;
+              (0, 0)
       in
       let entries =
         match
@@ -301,7 +345,10 @@ let read_status dir =
             ]
         with
         | Ok result -> parse_entries result.stdout
-        | Error _ -> []
+        | Error message ->
+            (* never fake a clean tree on status failure *)
+            note_error message;
+            []
       in
       {
         is_repository = true;
@@ -311,6 +358,7 @@ let read_status dir =
         ahead;
         behind;
         entries;
+        error = !first_error;
       }
 
 let branch_label status =
@@ -346,6 +394,14 @@ let entry_line section entry =
   Printf.sprintf "  %s  [%s]" path (status_label entry section)
 
 let changes_lines status =
+  match status.error with
+  | Some message ->
+      [
+        Printf.sprintf "Git · %s" (branch_label status);
+        status.repo_root;
+        "Error: " ^ message;
+      ]
+  | None ->
   if not status.is_repository then
     [ "The selected workspace is not a Git repository." ]
   else
@@ -613,7 +669,11 @@ let read_branches dir =
 
 let branches_lines (current, branches) =
   if branches = [] then
-    [ "No branches found. The workspace may not be a Git repository." ]
+    [
+      "No branches yet.";
+      "A repository with no commits has no branches; create the \
+       first with /cxu-git-branch-create <name>.";
+    ]
   else
     List.map
       (fun branch ->
@@ -688,7 +748,11 @@ let read_stash dir =
           Ok entries)
 
 let stash_lines entries =
-  if entries = [] then [ "No stash entries." ]
+  if entries = [] then
+    [
+      "No stash entries.";
+      "Stash changes with /cxu-git-stash-push [-u] [message].";
+    ]
   else
     List.map
       (fun entry ->
@@ -722,6 +786,9 @@ let mutate_paths dir args paths =
   | Ok () -> mutate dir (args @ paths)
 
 let status_result (result, status) =
+  match status.error with
+  | Some message -> [ "Error: " ^ message ]
+  | None ->
   let message = trim result.stdout in
   let message =
     if message <> "" then message else trim result.stderr
@@ -743,6 +810,19 @@ let help_lines =
     "  History (80): select a commit to view its diff";
     "  Stash: push (incl. untracked), apply/pop/drop per entry";
     "  Fetch, pull (ff-only), push (incl. -u origin HEAD)";
+    "Subcommands: /cxu-git-changes /cxu-git-history [limit]";
+    "  /cxu-git-branches /cxu-git-stash /cxu-git-diff [path] [--staged]";
+    "  /cxu-git-diff-remote /cxu-git-show <sha>";
+    "  /cxu-git-stage <path...> /cxu-git-unstage <path...>";
+    "  /cxu-git-stage-all /cxu-git-unstage-all";
+    "  /cxu-git-discard <path> confirm";
+    "  /cxu-git-commit <message> [--amend]";
+    "  /cxu-git-fetch /cxu-git-pull /cxu-git-push [-u]";
+    "  /cxu-git-checkout <branch> /cxu-git-branch-create <branch>";
+    "  /cxu-git-branch-delete <branch> [--force] confirm";
+    "  /cxu-git-stash-push [-u] [message] /cxu-git-stash-apply [index]";
+    "  /cxu-git-stash-pop [index] /cxu-git-stash-drop [index] confirm";
+    "  /cxu-git-help";
   ]
 
 let command_names =
@@ -774,13 +854,83 @@ let command_names =
     ("cxu-git-help", "cxu-git help");
   ]
 
+(* Single-value commands take the whole input as the value:
+   splitting on spaces silently truncated branch names and
+   paths containing spaces to their first word. Only known
+   trailing flag tokens are peeled off. *)
+let strip_trailing_token input token =
+  let suffix = " " ^ token in
+  let ilen = String.length input and slen = String.length suffix in
+  if input = token then ("", true)
+  else if ilen > slen && String.sub input (ilen - slen) slen = suffix then
+    (trim (String.sub input 0 (ilen - slen)), true)
+  else (input, false)
+
+let strip_leading_token input token =
+  let prefix = token ^ " " in
+  let ilen = String.length input and plen = String.length prefix in
+  if input = token then ("", true)
+  else if ilen > plen && String.sub input 0 plen = prefix then
+    (trim (String.sub input plen (ilen - plen)), true)
+  else (input, false)
+
+(* Stage/unstage accept several paths, but a single path with
+   spaces must not be split: if the whole input is a changed
+   path or exists in the repo, it is one path (argv-style);
+   otherwise fall back to space-separated paths. *)
+let paths_of_input dir input =
+  if input = "" then []
+  else
+    let status = read_status dir in
+    if
+      List.exists (fun entry -> entry.path = input) status.entries
+      || (match (repo_root dir, normalize_relative input) with
+          | Ok root, Ok relative ->
+              (try
+                 ignore (Unix.lstat (Filename.concat root relative));
+                 true
+               with Unix.Unix_error _ -> false)
+          | _ -> false)
+    then [ input ]
+    else words input
+
+(* Checked recursive delete for discarding untracked paths:
+   lstat so a symlink is removed, never followed; every failure
+   is reported instead of faking success. *)
+let rec delete_checked abs =
+  try
+    if (Unix.lstat abs).Unix.st_kind = Unix.S_DIR then begin
+      let result = ref (Ok ()) in
+      Array.iter
+        (fun name ->
+          match !result with
+          | Error _ -> ()
+          | Ok () -> result := delete_checked (Filename.concat abs name))
+        (Sys.readdir abs);
+      match !result with
+      | Error _ as error -> error
+      | Ok () ->
+          Unix.rmdir abs;
+          Ok ()
+    end
+    else begin
+      Sys.remove abs;
+      Ok ()
+    end
+  with
+  | Sys_error message -> Error message
+  | Unix.Unix_error (error, _, _) -> Error (Unix.error_message error)
+
 let exec name input =
   let dir = cwd () in
   let input = trim input in
   let args = words input in
   match name with
-  | "cxu-git" | "cxu-git-changes" | "cxu-git-status" ->
-      Ok (changes_lines (read_status dir))
+  | "cxu-git" | "cxu-git-changes" | "cxu-git-status" -> (
+      let status = read_status dir in
+      match status.error with
+      | Some message -> Error message
+      | None -> Ok (changes_lines status))
   | "cxu-git-help" -> Ok help_lines
   | "cxu-git-history" ->
       let limit =
@@ -801,10 +951,10 @@ let exec name input =
       | Ok entries -> Ok (stash_lines entries)
       | Error _ as error -> error)
   | "cxu-git-diff" ->
-      let staged = List.mem "--staged" args in
-      let path =
-        List.find_opt (fun arg -> arg <> "--staged") args
-      in
+      let input, staged_leading = strip_leading_token input "--staged" in
+      let input, staged_trailing = strip_trailing_token input "--staged" in
+      let staged = staged_leading || staged_trailing in
+      let path = if input = "" then None else Some input in
       (match read_diff dir path staged with
        | Ok patch ->
            Ok
@@ -820,7 +970,7 @@ let exec name input =
             @ patch_lines diff "No diff to remote.")
       | Error _ as error -> error)
   | "cxu-git-show" -> (
-      match args with
+      match if input = "" then [] else [ input ] with
       | sha :: _ -> (
           match read_show dir sha with
           | Ok patch ->
@@ -828,71 +978,162 @@ let exec name input =
           | Error _ as error -> error)
       | [] -> Error "sha is required")
   | "cxu-git-stage" -> (
-      match mutate_paths dir [ "add"; "--" ] args with
+      match mutate_paths dir [ "add"; "--" ] (paths_of_input dir input) with
       | Ok result -> Ok (status_result result)
       | Error _ as error -> error)
   | "cxu-git-unstage" -> (
-      match mutate_paths dir [ "restore"; "--staged"; "--" ] args with
+      match
+        mutate_paths dir [ "restore"; "--staged"; "--" ]
+          (paths_of_input dir input)
+      with
       | Ok result -> Ok (status_result result)
       | Error _ as error -> error)
   | "cxu-git-stage-all" -> (
-      match mutate_paths dir [ "add"; "-A" ] [] with
-      | Ok result -> Ok (status_result result)
-      | Error _ as error -> error)
-  | "cxu-git-unstage-all" -> (
-      match mutate_paths dir [ "restore"; "--staged"; "." ] [] with
-      | Ok result -> Ok (status_result result)
-      | Error _ as error -> error)
-  | "cxu-git-discard" -> (
-      (* panel confirm: "Discard changes in <path>? This cannot
-         be undone." *)
-      match args with
-      | [ path; "confirm" ] -> (
-          let status = read_status dir in
-          let untracked =
-            List.exists
-              (fun entry -> entry.path = path && entry.untracked)
-              status.entries
-          in
-          if untracked then
-            match (repo_root dir, normalize_relative path) with
-            | Ok root, Ok relative ->
-                let target = Filename.concat root relative in
-                (try
-                   if Sys.is_directory target then
-                     ignore
-                       (Sys.command
-                          (Printf.sprintf "rm -rf -- %s"
-                             (Filename.quote target)))
-                   else Sys.remove target
-                 with _ -> ());
-                Ok (changes_lines (read_status dir))
-            | Error _ as error, _ -> error
-            | _, (Error _ as error) -> error
+      let status = read_status dir in
+      match status.error with
+      | Some message -> Error message
+      | None ->
+          if not (List.exists (fun entry -> entry.unstaged) status.entries)
+          then
+            Ok
+              ("Nothing to stage: no unstaged changes."
+               :: changes_lines status)
           else
-            match
-              mutate_paths dir [ "restore"; "--worktree"; "--" ]
-                [ path ]
-            with
+            match mutate_paths dir [ "add"; "-A" ] [] with
             | Ok result -> Ok (status_result result)
             | Error _ as error -> error)
-      | [ path ] ->
-          Error
-            (Printf.sprintf
-               "Discard changes in %s? This cannot be undone. \
-                Re-run with: /cxu-git %s confirm"
-               path path)
-      | _ -> Error "At least one path is required")
+  | "cxu-git-unstage-all" -> (
+      let status = read_status dir in
+      match status.error with
+      | Some message -> Error message
+      | None ->
+          if not (List.exists (fun entry -> entry.staged) status.entries)
+          then
+            Ok
+              ("Nothing to unstage: no staged changes."
+               :: changes_lines status)
+          else
+            match mutate_paths dir [ "restore"; "--staged"; "." ] [] with
+            | Ok result -> Ok (status_result result)
+            | Error _ as error -> error)
+  | "cxu-git-discard" -> (
+      (* panel confirm: "Discard changes in <path>? This cannot
+         be undone." The path is the whole input minus a trailing
+         "confirm", so paths with spaces are not truncated. *)
+      let path, confirmed = strip_trailing_token input "confirm" in
+      if path = "" then Error "At least one path is required"
+      else if not confirmed then
+        Error
+          (Printf.sprintf
+             "Discard changes in %s? This cannot be undone. \
+              Re-run with: /cxu-git %s confirm"
+             path path)
+      else
+        let status = read_status dir in
+        match status.error with
+        | Some message -> Error message
+        | None -> (
+            (* status --untracked-files=all lists files inside an
+               untracked directory, never the directory itself, so
+               a directory discard matches by prefix *)
+            let under entry =
+              entry.path = path
+              || (String.length entry.path > String.length path
+                 && String.sub entry.path 0 (String.length path + 1)
+                    = path ^ "/")
+            in
+            let matching = List.filter under status.entries in
+            let entry =
+              match
+                List.find_opt (fun entry -> entry.path = path) matching
+              with
+              | Some _ as exact -> exact
+              | None -> (
+                  match matching with
+                  | [] -> None
+                  | first :: _ ->
+                      Some
+                        {
+                          first with
+                          path;
+                          untracked =
+                            List.for_all
+                              (fun entry -> entry.untracked)
+                              matching;
+                          unstaged =
+                            List.exists
+                              (fun entry -> entry.unstaged)
+                              matching;
+                        })
+            in
+            match entry with
+            | None ->
+                Error
+                  (Printf.sprintf "No changes to discard in %s" path)
+            | Some entry when not entry.unstaged ->
+                Error
+                  (Printf.sprintf
+                     "No unstaged changes to discard in %s (staged \
+                      changes are kept; unstage first)"
+                     path)
+            | Some entry when entry.untracked -> (
+                match (repo_root dir, normalize_relative path) with
+                | Ok root, Ok relative -> (
+                    let target = Filename.concat root relative in
+                    match delete_checked target with
+                    | Error message ->
+                        Error
+                          (Printf.sprintf "discard failed for %s: %s" path
+                             message)
+                    | Ok () ->
+                        if
+                          try
+                            ignore (Unix.lstat target);
+                            true
+                          with Unix.Unix_error (Unix.ENOENT, _, _) -> false
+                        then
+                          Error
+                            (Printf.sprintf
+                               "discard failed for %s: still exists" path)
+                        else
+                          let status = read_status dir in
+                          (match status.error with
+                           | Some message -> Error message
+                           | None -> Ok (changes_lines status)))
+                | Error _ as error, _ -> error
+                | _, (Error _ as error) -> error)
+            | Some _ -> (
+                match
+                  mutate_paths dir [ "restore"; "--worktree"; "--" ] [ path ]
+                with
+                | Ok ((_, status) as result) ->
+                    if
+                      List.exists
+                        (fun entry ->
+                          entry.unstaged
+                          && (entry.path = path
+                             || (String.length entry.path
+                                 > String.length path
+                                && String.sub entry.path 0
+                                     (String.length path + 1)
+                                   = path ^ "/")))
+                        status.entries
+                    then
+                      Error
+                        (Printf.sprintf
+                           "discard failed for %s: still modified" path)
+                    else Ok (status_result result)
+                | Error _ as error -> error)))
   | "cxu-git-commit" ->
-      let amend = List.mem "--amend" args in
-      let message =
-        args
-        |> List.filter (fun arg -> arg <> "--amend")
-        |> String.concat " " |> trim
-      in
+      let input, amend_leading = strip_leading_token input "--amend" in
+      let message, amend_trailing = strip_trailing_token input "--amend" in
+      let amend = amend_leading || amend_trailing in
       if message = "" then Error "message is required"
       else
         let status = read_status dir in
+        (match status.error with
+         | Some message -> Error message
+         | None ->
         let staged =
           List.filter (fun entry -> entry.staged) status.entries
         in
@@ -905,7 +1146,7 @@ let exec name input =
                 else [ "commit"; "-m"; message ])
            with
            | Ok result -> Ok (status_result result)
-           | Error _ as error -> error)
+           | Error _ as error -> error))
   | "cxu-git-fetch" -> (
       match mutate dir [ "fetch"; "--prune" ] with
       | Ok result -> Ok (status_result result)
@@ -926,7 +1167,7 @@ let exec name input =
        | Ok result -> Ok (status_result result)
        | Error _ as error -> error)
   | "cxu-git-checkout" -> (
-      match args with
+      match if input = "" then [] else [ input ] with
       | branch :: _ -> (
           match check_branch branch with
           | Error _ as error -> error
@@ -953,7 +1194,7 @@ let exec name input =
                   | Error _ as error -> error)))
       | [] -> Error "branch is required")
   | "cxu-git-branch-create" -> (
-      match args with
+      match if input = "" then [] else [ input ] with
       | branch :: _ -> (
           match check_branch branch with
           | Error _ as error -> error
@@ -963,14 +1204,13 @@ let exec name input =
               | Error _ as error -> error))
       | [] -> Error "branch is required")
   | "cxu-git-branch-delete" -> (
-      let force = List.mem "--force" args || List.mem "-D" args in
-      let confirmed = List.mem "confirm" args in
-      let branch =
-        List.find_opt
-          (fun arg ->
-            arg <> "--force" && arg <> "-D" && arg <> "confirm")
-          args
-      in
+      let input, confirmed = strip_trailing_token input "confirm" in
+      let input, force_trailing = strip_trailing_token input "--force" in
+      let input, force_short = strip_trailing_token input "-D" in
+      let input, confirmed' = strip_trailing_token input "confirm" in
+      let confirmed = confirmed || confirmed' in
+      let force = force_trailing || force_short in
+      let branch = if input = "" then None else Some input in
       match branch with
       | None -> Error "branch is required"
       | Some branch when not confirmed ->
@@ -994,15 +1234,13 @@ let exec name input =
                   | Error _ -> Ok (changes_lines status))
               | Error _ as error -> error)))
   | "cxu-git-stash-push" ->
-      let include_untracked =
-        List.mem "-u" args || List.mem "--include-untracked" args
+      let input, u1 = strip_leading_token input "-u" in
+      let input, u2 = strip_leading_token input "--include-untracked" in
+      let message, u3 = strip_trailing_token input "-u" in
+      let message, u4 =
+        strip_trailing_token message "--include-untracked"
       in
-      let message =
-        args
-        |> List.filter (fun arg ->
-               arg <> "-u" && arg <> "--include-untracked")
-        |> String.concat " " |> trim
-      in
+      let include_untracked = u1 || u2 || u3 || u4 in
       (match
          mutate dir
            ([ "stash"; "push" ]
