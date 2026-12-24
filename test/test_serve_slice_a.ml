@@ -5832,4 +5832,160 @@ let () =
              })
         = 55000L);
 
+  (* D56 (muse 91076 self-select, D20 rerun PASS merged):
+     Message_json sub-record codecs remainder -- model_ref, error,
+     snapshot, retry, tokens and tool_content roundtrips, optional
+     field omission, and their decode error arms. *)
+  let model56 : Message.model_ref =
+    { id = "m56"; providerID = "p56"; variant = Some "v56" }
+  in
+  check "D56 model_ref roundtrip variant"
+    (Message_json.model_ref_of_json
+       (Message_json.model_ref_to_json model56)
+     = Ok model56);
+  check "D56 model_ref variant omitted"
+    (Message_json.model_ref_to_json
+       { model56 with variant = None }
+     = Message.Object
+         [ ("id", Message.String "m56");
+           ("providerID", Message.String "p56") ]
+     && Message_json.model_ref_of_json
+          (Message.Object
+             [ ("id", Message.String "m56");
+               ("providerID", Message.String "p56") ])
+        = Ok { model56 with variant = None });
+  check "D56 model_ref missing id error"
+    (Message_json.model_ref_of_json
+       (Message.Object [ ("providerID", Message.String "p56") ])
+     = Error "missing field: id"
+     && Message_json.model_ref_of_json (Message.String "m56")
+        = Error "expected object");
+  let error56 : Message.error =
+    { type_ = "provider.rate-limit"; message = "slow56";
+      status = Some 429; retryAfterMs = Some 1500 }
+  in
+  check "D56 error roundtrip explicit"
+    (Message_json.error_of_json (Message_json.error_to_json error56)
+     = Ok error56);
+  check "D56 error optionals omitted"
+    (Message_json.error_to_json
+       { error56 with status = None; retryAfterMs = None }
+     = Message.Object
+         [ ("type", Message.String "provider.rate-limit");
+           ("message", Message.String "slow56") ]);
+  check "D56 error bad status type"
+    (Message_json.error_of_json
+       (Message.Object
+          [ ("type", Message.String "x56");
+            ("message", Message.String "y56");
+            ("status", Message.String "429") ])
+     = Error "expected integer");
+  let snap56 : Message.assistant_snapshot =
+    { start = Some "st56"; end_ = Some "en56";
+      files = Some [ "a56"; "b56" ] }
+  in
+  check "D56 snapshot roundtrip full"
+    (Message_json.snapshot_of_json
+       (Message_json.snapshot_to_json snap56)
+     = Ok snap56);
+  check "D56 snapshot empty object"
+    (Message_json.snapshot_to_json
+       { start = None; end_ = None; files = None }
+     = Message.Object []
+     && Message_json.snapshot_of_json (Message.Object [])
+        = Ok { Message.start = None; end_ = None; files = None });
+  check "D56 snapshot files non-array error"
+    (Message_json.snapshot_of_json
+       (Message.Object [ ("files", Message.String "a56") ])
+     = Error "expected snapshot.files array"
+     && Message_json.snapshot_of_json
+          (Message.Object
+             [ ("files", Message.Array [ Message.Int 56 ]) ])
+        = Error "expected string");
+  let retry56 : Message.assistant_retry =
+    { attempt = 3; at = 56123L; error = error56 }
+  in
+  check "D56 retry roundtrip"
+    (Message_json.retry_of_json (Message_json.retry_to_json retry56)
+     = Ok retry56);
+  check "D56 retry non-positive attempt error"
+    (Message_json.retry_of_json
+       (Message.Object
+          [ ("attempt", Message.Int 0);
+            ("at", Message.Int 56123);
+            ("error", Message_json.error_to_json error56) ])
+     = Error "expected positive retry.attempt"
+     && Message_json.retry_of_json
+          (Message.Object
+             [ ("attempt", Message.Int 1);
+               ("at", Message.Int 56123) ])
+        = Error "missing field: error");
+  let tokens56 : Message.tokens =
+    { input = 1.5; output = 2.5; reasoning = 0.5;
+      cache_read = 3.5; cache_write = 4.5 }
+  in
+  check "D56 tokens roundtrip cache nesting"
+    (Message_json.tokens_of_json (Message_json.tokens_to_json tokens56)
+     = Ok tokens56
+     && Message_json.tokens_to_json tokens56
+        = Message.Object
+            [ ("input", Message.Float 1.5);
+              ("output", Message.Float 2.5);
+              ("reasoning", Message.Float 0.5);
+              ( "cache",
+                Message.Object
+                  [ ("read", Message.Float 3.5);
+                    ("write", Message.Float 4.5) ] ) ]);
+  check "D56 tokens int decodes as float"
+    (Message_json.tokens_of_json
+       (Message.Object
+          [ ("input", Message.Int 2); ("output", Message.Int 3);
+            ("reasoning", Message.Int 0);
+            ( "cache",
+              Message.Object
+                [ ("read", Message.Int 1);
+                  ("write", Message.Int 0) ] ) ])
+     = Ok
+         { Message.input = 2.; output = 3.; reasoning = 0.;
+           cache_read = 1.; cache_write = 0. }
+     && Message_json.tokens_of_json
+          (Message.Object
+             [ ("input", Message.Int 2);
+               ("output", Message.Int 3);
+               ("reasoning", Message.Int 0) ])
+        = Error "missing field: cache");
+  check "D56 tool_content text/file roundtrip"
+    (Message_json.tool_content_of_json
+       (Message_json.tool_content_to_json
+          (Message.ToolText { text = "ok56" }))
+     = Ok (Message.ToolText { text = "ok56" })
+     && Message_json.tool_content_of_json
+          (Message_json.tool_content_to_json
+             (Message.ToolFile
+                { uri = "file:///f56"; mime = "text/plain";
+                  name = Some "f56" }))
+        = Ok
+            (Message.ToolFile
+               { uri = "file:///f56"; mime = "text/plain";
+                 name = Some "f56" }));
+  check "D56 tool_content file name omitted"
+    (Message_json.tool_content_to_json
+       (Message.ToolFile
+          { uri = "file:///g56"; mime = "image/png"; name = None })
+     = Message.Object
+         [ ("type", Message.String "file");
+           ("uri", Message.String "file:///g56");
+           ("mime", Message.String "image/png") ]);
+  check "D56 tool_content unknown type error"
+    (Message_json.tool_content_of_json
+       (Message.Object [ ("type", Message.String "audio56") ])
+     = Error "unknown tool content type: audio56"
+     && Message_json.tool_contents_of_json
+          (Message_json.tool_contents_to_json
+             [ Message.ToolText { text = "a56" };
+               Message.ToolText { text = "b56" } ])
+        = Ok
+            [ Message.ToolText { text = "a56" };
+              Message.ToolText { text = "b56" } ]);
+
   print_endline "test_serve_slice_a ok"
