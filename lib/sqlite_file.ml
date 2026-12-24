@@ -6546,9 +6546,9 @@ and eval_arith _table op a b =
    4050 bytes split between terms; a doclist longer
    than one leaf body splits across leaves with
    completion/fresh regions like sqlite's own
-   (phase 76, see fts_build_segment), minus the
-   doclist index page sqlite adds past a size
-   threshold, which is optional for readers.
+   (phase 76, see fts_build_segment), and a doclist
+   spanning at least five leaves gets a doclist
+   index interior page (phase 134).
    Leaf format, structure/averages records, docsize
    and _idx rows replicate the state sqlite reaches
    after one insert transaction / one rebuild:
@@ -6558,9 +6558,12 @@ and eval_arith _table op a b =
    varint nLevel, nSegment, nMerge = leaf count,
    then per level varint 0, varint nSegmentInLevel,
    per segment varint segid, 1, pgnoLast), segment
-   leaves at rowid (segid lsl 37) lor pgno, _idx
-   (segid, first term of leaf or '' for the first,
-   2 * pgno), _docsize sz = per-column token counts
+   leaves at rowid (segid lsl 37) lor pgno, doclist
+   index pages at (segid lsl 37) lor (1 lsl 36) lor
+   start leaf, _idx (segid, first term of leaf or
+   '' for the first, 2 * pgno + 1 when that leaf
+   has a doclist index page), _docsize sz =
+   per-column token counts
    as varints (UNINDEXED columns 0), _config
    version = 4.  No documents with tokens means no
    segment at all (structure nLevel 0), exactly the
@@ -9762,8 +9765,9 @@ let fts_encode_doclist doc_entries =
 
 (* Build the segment leaves and _idx rows for [docs]
    (sorted by rowid).  Returns (leaf blobs in pgno
-   order, (term, pgno) _idx rows).  Both empty when
-   no document has any token. *)
+   order, (term, pgno) _idx rows, (start leaf,
+   interior blob) doclist index pages, phase 134).
+   All empty when no document has any token. *)
 let fts_build_segment spec docs =
   let postings = Hashtbl.create 1024 in
   let add term_key rowid col pos =
@@ -9797,7 +9801,7 @@ let fts_build_segment spec docs =
             tokens)
         columns)
     docs;
-  if Hashtbl.length postings = 0 then ([], [])
+  if Hashtbl.length postings = 0 then ([], [], [])
   else begin
     let terms =
       Hashtbl.fold (fun term _ acc -> term :: acc) postings []
@@ -9826,11 +9830,26 @@ let fts_build_segment spec docs =
        separator term in _idx.  One huge document
        entry completes across pure-completion leaves
        (restart word 0, footer at leaf end, no _idx
-       row).  No doclist index page is written: the
-       _idx pgno stays even, which sqlite reads,
-       merges and integrity-checks fine (its own
-       split doclists below the index threshold have
-       the same shape). *)
+       row).  A split doclist spanning at least five
+       leaves with a fresh entry after its start leaf
+       also gets a doclist index page (phase 134):
+       an interior page keyed by the start leaf
+       holding varint 0, the first indexed leaf's
+       pgno, then signed varint deltas of each
+       indexed leaf's first fresh-doclist rowid (0
+       for a pure-completion leaf once indexing has
+       started; pure leaves before the first fresh
+       leaf are skipped and the pgno points past
+       them), and the start leaf's _idx pgno goes
+       odd.  Sqlite writes the same page for a
+       five-leaf doclist that ends the segment but
+       wants a sixth leaf when another term follows
+       (probed 3.45.1); the page is an optional seek
+       optimisation -- deleting it and clearing the
+       odd bit, or adding one where sqlite wrote
+       none, both leave MATCH, integrity-check,
+       delete and optimize working (probed), so this
+       writer indexes on span alone. *)
     let encode_header prev_term term =
       let buf = Buffer.create (String.length term + 8) in
       (match prev_term with
@@ -9864,6 +9883,7 @@ let fts_build_segment spec docs =
     let body_capacity = 4046 in
     let leaves = ref [] in
     let idx_rows = ref [] in
+    let interiors = ref [] in
     let body = Buffer.create 4096 in
     let offsets = ref [] in
     let prev_term = ref None in
@@ -9953,9 +9973,13 @@ let fts_build_segment spec docs =
        completion of the entry split at the previous
        leaf's end (possibly empty, possibly spanning
        pure-completion leaves); the fresh doclist
-       region follows it *)
+       region follows it.  Returns the pure-completion
+       leaf numbers flushed on the way and the leaf
+       number the fresh region starts in (phase 134
+       doclist index tracking) *)
     let start_continuation term completion =
       let len = String.length completion in
+      let pure = ref [] in
       let rec go off =
         continuation_term := Some term;
         let chunk = min body_capacity (len - off) in
@@ -9963,11 +9987,13 @@ let fts_build_segment spec docs =
         if off + chunk < len then begin
           restart := 0;
           flush_leaf ();
+          pure := List.length !leaves :: !pure;
           go (off + chunk)
         end
         else restart := 4 + chunk
       in
-      go 0
+      go 0;
+      (List.rev !pure, List.length !leaves + 1)
     in
     let write_entry term doc_entries =
       let doclist = fts_encode_doclist doc_entries in
@@ -10011,6 +10037,25 @@ let fts_build_segment spec docs =
         Buffer.add_string body
           (encode_header !prev_term term);
         prev_term := Some term;
+        (* doclist index tracking (phase 134): the
+           leaf this doclist starts in, the indexed
+           leaves after it in reverse order as
+           (leaf, first fresh rowid) with [None] for
+           a pure-completion leaf once indexing has
+           started, and the continuation leaf still
+           awaiting its first fresh entry *)
+        let start_leaf = List.length !leaves + 1 in
+        let fresh = ref [] in
+        let indexing = ref false in
+        let pending_fresh = ref None in
+        let note_fresh leaf rowid =
+          indexing := true;
+          fresh := (leaf, Some rowid) :: !fresh
+        in
+        let note_pure leaf =
+          if !indexing then
+            fresh := (leaf, None) :: !fresh
+        in
         let prev_rowid = ref 0L in
         let rec write_docs = function
           | [] -> ()
@@ -10046,29 +10091,90 @@ let fts_build_segment spec docs =
                 end
               in
               if String.length bytes <= remaining then begin
+                (match !pending_fresh with
+                 | Some leaf ->
+                     note_fresh leaf rowid;
+                     pending_fresh := None
+                 | None -> ());
                 Buffer.add_string body bytes;
                 prev_rowid := rowid;
                 write_docs rest
               end
               else if remaining >= min_prefix then begin
+                (match !pending_fresh with
+                 | Some leaf ->
+                     note_fresh leaf rowid;
+                     pending_fresh := None
+                 | None -> ());
                 Buffer.add_substring body bytes 0 remaining;
                 let completion =
                   String.sub bytes remaining
                     (String.length bytes - remaining)
                 in
                 flush_leaf ();
-                start_continuation term completion;
+                let pure, final_leaf =
+                  start_continuation term completion
+                in
+                List.iter note_pure pure;
+                pending_fresh := Some final_leaf;
                 prev_rowid := 0L;
                 write_docs rest
               end
               else begin
+                (* the fresh region of the pending leaf
+                   stays empty: this entry moves whole
+                   to the next leaf *)
+                (match !pending_fresh with
+                 | Some leaf ->
+                     note_pure leaf;
+                     pending_fresh := None
+                 | None -> ());
                 flush_leaf ();
-                start_continuation term "";
+                let pure, final_leaf =
+                  start_continuation term ""
+                in
+                List.iter note_pure pure;
+                pending_fresh := Some final_leaf;
                 prev_rowid := 0L;
                 write_docs ((rowid, tail) :: rest)
               end
         in
-        write_docs doc_entries
+        write_docs doc_entries;
+        (* a trailing completion-only leaf still gets
+           its zero entry once indexing has started,
+           as sqlite writes for a huge last document *)
+        (match !pending_fresh with
+         | Some leaf -> note_pure leaf
+         | None -> ());
+        let end_leaf = List.length !leaves + 1 in
+        if
+          end_leaf - start_leaf + 1 >= 5
+          && !indexing
+          && not (List.mem_assoc start_leaf !interiors)
+        then begin
+          let indexed = List.rev !fresh in
+          let buf = Buffer.create 32 in
+          Buffer.add_string buf (fts_varint_encode 0L);
+          Buffer.add_string buf
+            (fts_varint_encode
+               (Int64.of_int (fst (List.hd indexed))));
+          let prev = ref 0L in
+          List.iter
+            (fun (_, first_rowid) ->
+              match first_rowid with
+              | Some rowid ->
+                  Buffer.add_string buf
+                    (fts_varint_encode
+                       (Int64.sub rowid !prev));
+                  prev := rowid
+              | None ->
+                  Buffer.add_string buf
+                    (fts_varint_encode 0L))
+            indexed;
+          interiors :=
+            (start_leaf, Buffer.contents buf)
+            :: !interiors
+        end
       end
     in
     List.iter
@@ -10076,7 +10182,18 @@ let fts_build_segment spec docs =
         write_entry term doc_entries)
       entries;
     flush_leaf ();
-    (List.rev !leaves, List.rev !idx_rows)
+    let interiors = List.rev !interiors in
+    (* the _idx row of an interior page's start leaf
+       carries an odd pgno (2 * leaf + 1) *)
+    let idx_rows =
+      List.map
+        (fun (term, pgno) ->
+          if List.mem_assoc (pgno / 2) interiors then
+            (term, pgno + 1)
+          else (term, pgno))
+        (List.rev !idx_rows)
+    in
+    (List.rev !leaves, idx_rows, interiors)
   end
 
 let fts_averages_blob n_columns docs =
@@ -10286,7 +10403,9 @@ let fts_create_sql name spec =
    the writer's.  Returns the shadow table count. *)
 let fts_emit ps add_schema_row name spec docs content_rows =
   let n_columns = List.length spec.wf_columns in
-  let leaves, idx_rows = fts_build_segment spec docs in
+  let leaves, idx_rows, interiors =
+    fts_build_segment spec docs
+  in
   (* Doclists split across leaves (phase 76), so a
      leaf past the header's 16-bit restart/footer
      offsets can now only come from a single term
@@ -10336,6 +10455,17 @@ let fts_emit ps add_schema_row name spec docs content_rows =
                (Int64.of_int (i + 1)),
              record_of_values [ WNull; WBlob leaf ] ))
          leaves
+    (* doclist index interior pages (phase 134) at
+       id (segid lsl 37) lor (1 lsl 36) lor start
+       leaf; the importer ignores bit-36 pages *)
+    @ List.map
+        (fun (leaf, blob) ->
+          ( Int64.add
+              (Int64.shift_left 1L 37)
+              (Int64.add 0x1000000000L
+                 (Int64.of_int leaf)),
+            record_of_values [ WNull; WBlob blob ] ))
+        interiors
   in
   shadow "_data"
     (Printf.sprintf

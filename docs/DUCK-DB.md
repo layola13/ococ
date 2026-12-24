@@ -12880,3 +12880,125 @@ FK 级联触表拒绝、零写，本阶段改由 preflight
   格式与覆盖面变化，store 层 plain 吞错面至此
   收完。候选尾巴余：增量压实、重复强制键双
   文档语义、doclist index 页性能。
+
+## 第一百三十四阶段（2026-12-25，FTS5 doclist index 页导出）
+
+选题理由：phase133 后候选尾巴余增量压实、重复
+强制键双文档、doclist index 页性能三件。增量
+压实要动 snapshot_plan 全表物化与段/索引重建
+（索引段含绝对行偏移，前缀尺寸一变即须重建，
+崩溃恢复面大）；重复强制键双文档须同改 duck
+MATCH、导出写者与派生三面（bm25 docsize 后写
+胜、averages 计两份），面过大。doclist index
+页是三件中唯一可一阶段闭合且有真 sqlite 差分
+钉死的：phase76 导出写者拆 doclist 跨叶但不写
+index 页，_idx pgno 恒偶数，sqlite 在导出文件
+上按 rowid 寻道长 doclist 只能顺序扫续叶。
+只合成数据，未碰真实 opencode.db。
+
+### sqlite 真语义（Python sqlite3 3.45.1 探针）
+
+- index 页是 _data 的 interior 页：id 为
+  (segid lsl 37) lor (1 lsl 36) lor start_leaf
+  （start_leaf 为 doclist 条目所在叶），该叶的
+  _idx pgno 为奇数 2*leaf+1。blob 为 varint 0、
+  首个被索引叶 pgno、其后每叶一条 signed
+  varint：该叶 fresh doclist 区首个 rowid 与
+  上一被索引叶首 rowid 之差（首条为绝对值，
+  负 rowid 走 signed 9 字节形）；索引开始后的
+  纯补全叶记 0，首个 fresh 叶之前的纯补全叶
+  跳过、pgno 指向其后（巨型首文档 30000 次
+  common + 6000 小文档：interior 为
+  [0,8,2,786,1349,1349,1349]；巨型末文档则
+  fresh 叶后跟一串 0 至末叶）。单巨型文档无
+  fresh 条目则无 index 页。
+- sqlite 写者的触发带位置怪癖：doclist 跨满
+  五叶且是段内末词时写 index（detail=full
+  5394 文档、detail=none 16176 文档为界），
+  同一 doclist 后跟另一词时要跨到第六叶才写
+  （aaa6000+bbb100 无、aaa6740+bbb100 有；
+  aaa bbb 各 6000 只有 bbb 有、各 6800 两者
+  都有）。index 页是可选寻道优化：删页并清
+  奇数位后 MATCH/bm25/integrity-check/删除/
+  插入/optimize 全正常（phase76 探针），手工
+  给 aaa6000+bbb100、aaa1300+common4500+zzz、
+  aaa bbb 各 6000 的首词补上 index 页同样全
+  正常（本阶段探针）。故本写者不镜像位置
+  怪癖，按跨度统一写。
+
+### 机制（lib/sqlite_file.ml，无 duck 格式变更）
+
+- fts_build_segment 的 split 路径追踪每个
+  doclist 的 start_leaf 与其后各叶 fresh 区
+  首 rowid（start_continuation 返回途中刷掉
+  的纯补全叶号与 fresh 区所在叶；fresh 区
+  为空被迫整条移续叶的叶、尾随补全叶按上
+  述 0/跳过口径记）。doclist 跨至少五叶且
+  start_leaf 后有 fresh 条目时生成 interior
+  blob，同 start_leaf 只生成一份；返回三元组
+  增加 interiors，_idx 行 pgno 对 start_leaf
+  置奇。fts_emit 把 interior 页写进 _data
+  （id 带 bit36），结构记录 pgnoLast/nMerge
+  仍只计叶。导入侧本就忽略 bit36 页，往返
+  快照不变。DUCKDB7 不变，duck_db.ml 未动。
+
+### 差分读数（Python sqlite3 3.45.1，合成 fixture）
+
+- phase134 fixture 八张 FTS（aaa bbb 各 6000、
+  aaa1300+common4500+zzz、巨型首文档+6000、
+  common4000、单巨型文档、detail=none
+  20000、prefix='2' 6000、external 负 rowid
+  6000）：导出文件 integrity_check ok、FK 空、
+  八表 FTS5 integrity-check 全过；16 条 MATCH
+  计数全对（含 co*/un* 前缀、AND）；rowid
+  区间寻道 7 处全对（含负 rowid 区间）；
+  interior 累计 rowid 与逐叶 fresh 区首 rowid
+  亲核逐项相同（八表全部 interior）。副本删
+  3 行、插 2 行后八表 optimize，integrity 与
+  FTS5 integrity-check 再过，计数全对。
+- 本写者叶体容量 4046B 比 sqlite 略小，续叶
+  每叶 1348 文档（sqlite 1349），interior
+  delta 随本写者叶形，非逐字镜像 sqlite 叶。
+
+### 诚实界
+
+- 只做导出侧 index 页；duck 内 MATCH 本就走
+  内存倒排索引，不受影响。跨五叶但 start 后
+  无 fresh 条目的 doclist（单巨型文档）不写
+  index，同 sqlite。sqlite 位置怪癖不镜像：
+  本写者给非末词五叶 doclist 也写 index，
+  已探针证 sqlite 接受，optimize 后 sqlite
+  会按自己的规则重写、可能丢掉该页，属
+  正常。寻道性能未测时（正确性差分已钉，
+  index 页使 sqlite 可跳叶寻道是其设计
+  用途）。未在 bear 真实图验证；真实
+  opencode.db 未碰，只合成数据；不声称
+  lion 合并门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2，含
+  pty_daemon）。
+- 新增 test_duck_phase134 12/12 ok（双大
+  doclist 与 mid-leaf 起始 exact interior、
+  巨型首文档自首 fresh 叶索引、小 doclist 与
+  单巨型文档不索引、detail=none、prefix、
+  负 rowid signed、奇数 _idx 与 interior
+  一一对应、往返快照逐格相等）。修前同
+  fixture 6/12，索引六处全红。
+- phase19–133 基线 3174 逐个亲跑全过
+  （phase77 计时偶发 17/18、单独复跑
+  18/18）；加 phase134 共 3186 ok/0 fail。
+  显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite，第十九阶段
+  清单）。TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、index 页寻道性能
+  实测；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十三阶段清单不变；本阶段只加
+  FTS5 导出 doclist index 页，无格式与覆盖
+  面变化。候选尾巴余：增量压实、重复强制
+  键双文档语义。
