@@ -69,7 +69,7 @@ type data = {
   session_tabs_enabled : bool;
   candidates : Tui_input.candidates;
   commands : Tui_dialog.command list;
-  themes : Tui_themes.registry;
+  themes : Lite_stub.Themes.registry;
   theme_name : string;
   theme_mode : Tui_theme.mode;
   screens : Tui_screens.data;
@@ -108,7 +108,7 @@ let empty_data =
     session_tabs_enabled = true;
     candidates = Tui_input.no_candidates;
     commands = Tui_dialog.default_commands;
-    themes = Tui_themes.empty_registry;
+    themes = Lite_stub.Themes.empty_registry;
     theme_name = "opencode";
     theme_mode = Tui_theme.Dark;
     screens = Tui_screens.default_data;
@@ -1335,7 +1335,7 @@ let data_of ?commands ?(plugin_commands = []) ?(server_commands = [])
     match themes with
     | Some themes -> (themes, true)
     | None ->
-        Tui_themes.discover_registry
+        Lite_stub.Themes.discover_registry
           ~config:(Platform.Paths.current ()).config ~cwd:directory
   in
   let theme_name =
@@ -1533,7 +1533,7 @@ let create_state ?width ?height ?agent ?model ?provider ?variant
   in
   let theme =
     match
-      Tui_themes.resolve
+      Lite_stub.Themes.resolve
         ~new_designs:
           (List.assoc_opt "new-designs" data.screens.experiments_config
           <> Some false)
@@ -2245,12 +2245,12 @@ type hooks = {
      server-side and can block) *)
   on_automations_fetch :
     string ->
-    ((Tui_automations.row list, string) result * bool -> unit) ->
+    ((Lite_stub.Automations.row list, string) result * bool -> unit) ->
     unit;
   on_automation_action :
     string ->
     [ `Pause | `Resume | `Run | `Delete ] ->
-    (Tui_automations.row option * string option -> unit) ->
+    (Lite_stub.Automations.row option * string option -> unit) ->
     unit;
 }
 
@@ -4049,13 +4049,13 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
        ticks like mcp_toggles *)
     let automations_mutex = Mutex.create () in
     let automations_fetches :
-        ((Tui_automations.row list, string) result * bool) option ref
+        ((Lite_stub.Automations.row list, string) result * bool) option ref
         list ref =
       ref []
     in
     let automations_actions :
         (string
-        * (Tui_automations.row option * string option) option ref)
+        * (Lite_stub.Automations.row option * string option) option ref)
         list ref =
       ref []
     in
@@ -5394,7 +5394,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                             Some !state.Tui_app.theme_name;
                         state :=
                           Tui_app.set_themes !state
-                            (Tui_themes.register_custom_theme
+                            (Lite_stub.Themes.register_custom_theme
                                !state.Tui_app.themes name document);
                         let next, _ = Tui_app.set_theme !state name in
                         state := next
@@ -6049,11 +6049,11 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                    match (!state).Tui_app.automations with
                    | Some view -> (
                        match
-                         Tui_automations.row_by_id view.av_list id
+                         Lite_stub.Automations.row_by_id view.av_list id
                        with
                        | Some row
-                         when row.Tui_automations.status
-                              = Tui_automations.Paused ->
+                         when row.Lite_stub.Automations.status
+                              = Lite_stub.Automations.Paused ->
                            `Resume
                        | _ -> `Pause)
                    | None -> `Pause)

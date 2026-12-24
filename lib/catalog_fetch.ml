@@ -715,9 +715,11 @@ let parse_http_response raw =
        | [] -> None
        | status_line :: header_lines ->
            let status =
-             try
-               Scanf.sscanf status_line "HTTP/%s %d" (fun _ code -> code)
-             with Scanf.Scan_failure _ | End_of_file -> 0
+             match String.split_on_char ' ' status_line with
+             | version :: code :: _
+               when String.starts_with ~prefix:"HTTP/" version ->
+                 Option.value (int_of_string_opt code) ~default:0
+             | _ -> 0
            in
            let headers =
              List.filter_map

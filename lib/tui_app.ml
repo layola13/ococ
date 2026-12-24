@@ -7,7 +7,7 @@
    - Tui_dialog: command palette and model/agent/session select
      dialogs (component/command-palette and dialog components);
      the theme list
-     (dialog-theme-list) is built here from Tui_themes.
+     (dialog-theme-list) is built here from Lite_stub.Themes.
    - Tui_sidebar: session sidebar, vertical session tabs and the
      composer tabs (routes/session/sidebar, session-tabs, composer).
    - Tui_themes: theme registry/resolution; applying a theme fans
@@ -182,12 +182,23 @@ type scroll_anchor = {
    automation (detail replaces the list in the same frame) *)
 type automations_view = {
   av_directory : string;
-  av_list : Tui_automations.list_state;
+  av_list : Lite_stub.Automations.list_state;
   av_open : string option;
   av_scroll : int;
 }
 
 type automation_action = Automation_toggle | Automation_run | Automation_delete
+
+type automation_detail = {
+  title : string;
+  title_prefix : string;
+  lines : (string * Tui_theme.color option) list list;
+  footer_actions : (string * string) list;
+  footer_secondary : int;
+  whole : (string * string option * string * string option * bool) option;
+  session : string option;
+  failed : bool;
+}
 
 type state = {
   live : Tui_live.state;
@@ -251,7 +262,7 @@ type state = {
   session_to_delete : string option;
   rename_target : string option;
   integrations : Connect.integration list;
-  themes : Tui_themes.registry;
+  themes : Lite_stub.Themes.registry;
   theme_name : string;
   theme_mode : Tui_theme.mode;
   theme_error : string option;
@@ -3405,13 +3416,13 @@ let theme_fallback state name message =
   }
 
 let set_theme state name =
-  let name = Tui_themes.alias_name state.themes name in
-  if not (Tui_themes.has_theme state.themes name) then
+  let name = Lite_stub.Themes.alias_name state.themes name in
+  if not (Lite_stub.Themes.has_theme state.themes name) then
     ( { state with theme_error = Some ("Theme not found: " ^ name) },
       Continue )
   else
     match
-      Tui_themes.resolve ~new_designs:(new_designs state) state.themes name
+      Lite_stub.Themes.resolve ~new_designs:(new_designs state) state.themes name
         state.theme_mode
     with
     | Ok theme ->
@@ -3425,13 +3436,13 @@ let set_theme state name =
 let set_theme_mode state mode =
   let state = { state with theme_mode = mode } in
   match
-    Tui_themes.resolve ~new_designs:(new_designs state) state.themes
+    Lite_stub.Themes.resolve ~new_designs:(new_designs state) state.themes
       state.theme_name mode
   with
   | Ok theme ->
       ({ (apply_theme_to_state state theme) with theme_error = None }, Continue)
   | Error message ->
-      if Tui_themes.has_theme state.themes state.theme_name then
+      if Lite_stub.Themes.has_theme state.themes state.theme_name then
         (theme_fallback state state.theme_name message, Continue)
       else ({ state with theme_error = Some message }, Continue)
 
@@ -3464,7 +3475,7 @@ let create ?(width = 80) ?(height = 24) ?sidebar ?tabs ?composer
     ?(mcp_servers = []) ?(plugin_failed = 0) ?(skills = Tui_dialogs.Loaded [])
     ?(settings_stored = fun _ -> None) ?(usage_lines = []) ?usage_view
     ?(debug_entries = []) ?(screens = Tui_screens.default_data)
-    ?(themes = Tui_themes.empty_registry)
+    ?(themes = Lite_stub.Themes.empty_registry)
     ?(theme_name = "opencode") ?(theme_mode = Tui_theme.Dark)
     ?(layout = Tui_sidebar.empty_layout) tui =
   let width, height = Tui_util.clamp_terminal_size width height in
@@ -7545,40 +7556,32 @@ let automations_view_of state =
   | None ->
       {
         av_directory = (tui state).Tui.directory;
-        av_list = Tui_automations.empty_list_state;
+        av_list = Lite_stub.Automations.empty_list_state;
         av_open = None;
         av_scroll = 0;
       }
 
-let automations_list_dialog state view ?selected ?focus () =
+let automations_list_dialog state _view ?selected:_ ?focus:_ () =
   let tui = tui state in
-  Tui_automations.list_dialog ~theme:tui.Tui.theme
-    ~color_enabled:tui.Tui.color_enabled ~terminal_width:(width state)
-    ~now:(automations_now ()) ~zone:Tui_automations.Local
-    ~directory:view.av_directory ~selected ~focus view.av_list
+  Tui_dialog.create ~theme:tui.Tui.theme
+    ~color_enabled:tui.Tui.color_enabled ~kind:Tui_dialog.Commands
+    ~title:"Automations" ~title_placeholder:"Search automations"
+    ~search_in_title:true ~flat:true
+    ~size:(if width state >= 120 then Tui_dialog.Xlarge else Tui_dialog.Large)
+    ~empty_view:(Lite_stub.unavailable "automations")
+    ~no_match_view:(Lite_stub.unavailable "automations") []
 
-let automation_detail_of state view row =
-  let tui = tui state in
-  Tui_automations.detail
-    ~spinner:
-      (Tui_dialog.spinner_glyph ~frame:state.live.frame
-         ~animations:state.sidebar.animations)
-    ~theme:tui.Tui.theme ~terminal_width:(width state)
-    ~terminal_height:(height state) ~now:(automations_now ())
-    ~zone:Tui_automations.Local ~directory:view.av_directory
-    ~home:state.screens.home
-    ~running:(List.mem row.Tui_automations.id view.av_list.running_ids || row.running)
-    ~armed:(view.av_list.armed = Some row.id)
-    ~refused:
-      (match view.av_list.refused with
-       | Some (id, refused) when id = row.id -> Some refused
-       | _ -> None)
-    ~session_title:(fun id ->
-      List.find_opt
-        (fun (entry : Tui_dialog.session_entry) -> entry.id = id)
-        state.sessions
-      |> Option.map (fun (entry : Tui_dialog.session_entry) -> entry.title))
-    row
+let automation_detail_of _state _view (row : Lite_stub.Automations.row) =
+  {
+    title = row.name;
+    title_prefix = "";
+    lines = [ [ (Lite_stub.unavailable "automations", None) ] ];
+    footer_actions = [];
+    footer_secondary = 0;
+    whole = None;
+    session = None;
+    failed = false;
+  }
 
 let open_dialog ?model_favorites_at_open ?model_recent_at_open state kind =
   (* DialogSessionList mounts fresh: toDelete starts unset, an
@@ -7752,15 +7755,15 @@ let open_dialog ?model_favorites_at_open ?model_recent_at_open state kind =
           state.screens.stash_entries
     | Themes ->
         let options =
-          Tui_themes.theme_list state.themes
+          Lite_stub.Themes.theme_list state.themes
           |> List.map (fun name ->
                  Tui_dialog.make_item ~value:name ~title:name
                    ~current:(name = state.theme_name) ())
         in
         Tui_dialog.create ~theme ~color_enabled ~current:state.theme_name
           ~new_designs:(new_designs state)
-          ~kind:Tui_dialog.Commands ~title:Tui_themes.theme_list_title
-          ~title_placeholder:Tui_themes.theme_list_placeholder
+          ~kind:Tui_dialog.Commands ~title:Lite_stub.Themes.theme_list_title
+          ~title_placeholder:Lite_stub.Themes.theme_list_placeholder
           ~search_in_title:true options
     | Usage_select -> (
         match state.usage_view with
@@ -7901,8 +7904,19 @@ let open_dialog ?model_favorites_at_open ?model_recent_at_open state kind =
           Option.value state.working_directory_path
             ~default:tui.Tui.directory
         in
-        Tui_automations.working_directory_dialog ~theme ~color_enabled
-          ~directory ~exists:(Sys.file_exists directory) ()
+        Tui_dialog.create ~theme ~color_enabled
+          ~kind:Tui_dialog.Commands ~title:"Working directory"
+          ~title_placeholder:"Search" ~render_filter:false ~flat:true
+          [
+            Tui_dialog.make_item ~value:"location.copy"
+              ~title:"Copy path" ~description:directory ();
+            Tui_dialog.make_item ~value:"location.open"
+              ~title:"Reveal folder"
+              ~description:"in system file manager" ();
+            Tui_dialog.make_item ~value:"session.move"
+              ~title:"Workspaces"
+              ~description:"to another working directory" ();
+          ]
     | Split_pick ->
         (* cxu splitView search menu: Search conversations over
            the full history catalog, candidates exclude every
@@ -8886,13 +8900,13 @@ let open_panel state kind =
         let view = automations_view_of state in
         match
           Option.bind view.av_open
-            (Tui_automations.row_by_id view.av_list)
+            (Lite_stub.Automations.row_by_id view.av_list)
         with
         | Some row ->
             let detail = automation_detail_of state view row in
             Tui_dialogs.make_panel ~theme ~color_enabled
               ~title:detail.title ~title_prefix:detail.title_prefix
-              ~size:(Tui_automations.dialog_size (width state))
+              ~size:(if width state >= 120 then Tui_dialog.Xlarge else Tui_dialog.Large)
               ~footer_actions:detail.footer_actions
               ~footer_secondary:detail.footer_secondary
               ~footer_action_colors:
@@ -9500,7 +9514,7 @@ let set_automations_result state result creatable =
   | Some view ->
       let list =
         {
-          (Tui_automations.arrived view.av_list result) with
+          (Lite_stub.Automations.arrived view.av_list result) with
           creatable;
         }
       in
@@ -9513,7 +9527,7 @@ let set_automations_result state result creatable =
            | Some (Automation_detail, _) -> (
                match view.av_open with
                | Some id
-                 when Tui_automations.row_by_id list id = None ->
+                 when Lite_stub.Automations.row_by_id list id = None ->
                    automations_back state
                | _ -> open_panel state Automation_detail)
            | _ -> state))
@@ -9532,12 +9546,12 @@ let set_automation_acted state id info error =
               match (info, error) with
               | Some row, None ->
                   List.map
-                    (fun (existing : Tui_automations.row) ->
+                    (fun (existing : Lite_stub.Automations.row) ->
                       if existing.id = id then row else existing)
                     rows
               | None, None ->
                   List.filter
-                    (fun (existing : Tui_automations.row) ->
+                    (fun (existing : Lite_stub.Automations.row) ->
                       existing.id <> id)
                     rows
               | _ -> rows
@@ -9554,7 +9568,7 @@ let set_automation_acted state id info error =
             List.filter (fun running -> running <> id) list.running_ids;
           refused =
             Option.map
-              (fun error -> (id, Tui_automations.first_line error))
+              (fun error -> (id, Lite_stub.Automations.first_line error))
               error;
         }
       in
@@ -12172,7 +12186,7 @@ and dispatch_command state command =
       let view =
         {
           av_directory = directory;
-          av_list = Tui_automations.empty_list_state;
+          av_list = Lite_stub.Automations.empty_list_state;
           av_open = None;
           av_scroll = 0;
         }
@@ -12322,7 +12336,7 @@ and dispatch_command state command =
       in
       (* themes.setMode returns false when the theme does not
          support the requested mode (single-mode documents) *)
-      if Tui_themes.supports_mode state.themes state.theme_name next then
+      if Lite_stub.Themes.supports_mode state.themes state.theme_name next then
         (* context/theme.tsx setMode pins and persists
            config theme.mode (pin persist=true), like lock *)
         let state, _action = toggle_theme_mode state in
@@ -12725,7 +12739,7 @@ let change_setting state dialog direction =
           else
             let theme_names =
               if Tui_dialogs.setting_id setting = "theme.name" then
-                Some (Tui_themes.theme_list state.themes)
+                Some (Lite_stub.Themes.theme_list state.themes)
               else None
             in
             (* value(): theme.name cycles from themes.selected *)
@@ -28501,12 +28515,12 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                 let view = automations_view_of state in
                 match
                   Option.bind view.av_open
-                    (Tui_automations.row_by_id view.av_list)
+                    (Lite_stub.Automations.row_by_id view.av_list)
                 with
                 | None -> (automations_back state, Continue)
                 | Some row -> (
                     let detail = automation_detail_of state view row in
-                    let offered = Tui_automations.offered row in
+                    let offered = Lite_stub.Automations.offered row in
                     let running =
                       List.mem row.id view.av_list.running_ids
                       || row.running
@@ -28516,7 +28530,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                     | Tui_dialog.Ctrl_c -> (close_dialog state, Continue)
                     | Tui_dialog.Char "f" when detail.failed ->
                         ( draft_home state
-                            (Tui_automations.fix_prompt row),
+                            (Lite_stub.Automations.fix_prompt row),
                           Continue )
                     | Tui_dialog.Char "v" -> (
                         match detail.whole with
@@ -28529,9 +28543,9 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                                 execute_output = output;
                                 execute_status =
                                   fst
-                                    (Tui_automations.last_line row
+                                    (Lite_stub.Automations.last_line row
                                        (automations_now ())
-                                       Tui_automations.Local);
+                                       Lite_stub.Automations.Local);
                                 execute_failed = failed;
                                 execute_completed = true;
                               }
@@ -30451,7 +30465,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                ctrl+r run now, ctrl+d delete (arm, then confirm) *)
             let view = automations_view_of state in
             if Tui_notty.is_ctrl 'a' event then
-              if Tui_automations.creatable view.av_list then
+              if Lite_stub.Automations.creatable view.av_list then
                 (draft_home state "/automation ", Continue)
               else (state, Continue)
             else
@@ -30459,10 +30473,10 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
               | None -> (state, Continue)
               | Some item -> (
                   let id = item.Tui_dialog.value in
-                  match Tui_automations.row_by_id view.av_list id with
+                  match Lite_stub.Automations.row_by_id view.av_list id with
                   | None -> (state, Continue)
                   | Some row ->
-                      let offered = Tui_automations.offered row in
+                      let offered = Lite_stub.Automations.offered row in
                       if Tui_notty.is_ctrl 'r' event then
                         if offered.run then
                           automation_act state id Automation_run

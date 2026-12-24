@@ -3659,3 +3659,128 @@ module Usage_limits = struct
   let info_of_json _json : info option = None
 end
 
+(* Automations are not included in this lite build. Retained TUI
+   state keeps only the row identity/status shape; the list dialog
+   says so explicitly and no action is offered. *)
+module Automations = struct
+  type zone = Local | Fixed of int
+  type status = Active | Paused | Done | Unknown_status
+
+  type row = { id : string; name : string; status : status; running : bool }
+
+  type list_state = {
+    rows : (row list, string) result option;
+    order : string list;
+    creatable : bool;
+    busy : string list;
+    running_ids : string list;
+    armed : string option;
+    refused : (string * string) option;
+  }
+
+  let empty_list_state =
+    {
+      rows = None;
+      order = [];
+      creatable = false;
+      busy = [];
+      running_ids = [];
+      armed = None;
+      refused = None;
+    }
+
+  let arrived state result =
+    let order =
+      match result with
+      | Ok rows -> List.map (fun row -> row.id) rows
+      | Error _ -> state.order
+    in
+    { state with rows = Some result; order; creatable = false }
+
+  let row_by_id state id =
+    match state.rows with
+    | Some (Ok rows) -> List.find_opt (fun row -> row.id = id) rows
+    | _ -> None
+
+  let creatable _state = false
+
+  type offered = { pause : bool; resume : bool; run : bool; delete : bool }
+
+  let offered _row =
+    { pause = false; resume = false; run = false; delete = false }
+
+  let first_line text =
+    match String.index_opt text '\n' with
+    | Some index -> String.sub text 0 index
+    | None -> text
+
+  let fix_prompt _row = unavailable "automations"
+  let last_line _row _now _zone = (unavailable "automations", ())
+
+  let row_of_json json =
+    let string_field name =
+      Option.bind (Json.find name json) Json.as_string
+      |> Option.value ~default:""
+    in
+    {
+      id = string_field "id";
+      name = string_field "name";
+      status =
+        (match string_field "status" with
+         | "active" -> Active
+         | "paused" -> Paused
+         | "done" -> Done
+         | _ -> Unknown_status);
+      running =
+        (match Json.find "running" json with
+         | Some (Json.Bool value) -> value
+         | _ -> false);
+    }
+end
+
+(* Lite keeps only the built-in opencode theme (light/dark).
+   Custom/builtin theme documents and discovery are not included;
+   selecting another theme fails explicitly instead of silently
+   pretending it applied. *)
+module Themes = struct
+  type registry = unit
+
+  let empty_registry = ()
+  let alias_name () name = if name = "opencode2" then "opencode" else name
+
+  let has_theme () name =
+    match alias_name () name with "opencode" | "opencode-classic" -> true | _ -> false
+
+  let theme_list () = [ "opencode" ]
+  let theme_list_title = "Themes"
+  let theme_list_placeholder = "Search themes"
+  let supports_mode () name _mode = has_theme () name
+  let register_custom_theme () _name _document = ()
+  let discover_registry ~config:_ ~cwd:_ = ((), true)
+
+  let resolve ?new_designs:_ () name mode =
+    if has_theme () name then Ok (Tui_theme.opencode mode)
+    else
+      Error
+        ("Theme not found: " ^ name ^ " (" ^ unavailable "custom themes" ^ ")")
+
+  let ansi_to_rgba code =
+    if code < 16 then
+      Tui_theme.of_hex
+        (List.nth
+           [
+             "#000000"; "#800000"; "#008000"; "#808000"; "#000080"; "#800080";
+             "#008080"; "#c0c0c0"; "#808080"; "#ff0000"; "#00ff00"; "#ffff00";
+             "#0000ff"; "#ff00ff"; "#00ffff"; "#ffffff";
+           ]
+           (max 0 code))
+    else if code < 232 then
+      let index = code - 16 in
+      let value part = if part = 0 then 0 else (part * 40) + 55 in
+      Tui_theme.rgb (value (index / 36)) (value (index / 6 mod 6))
+        (value (index mod 6))
+    else if code < 256 then
+      let gray = ((code - 232) * 10) + 8 in
+      Tui_theme.rgb gray gray gray
+    else Tui_theme.rgb 0 0 0
+end

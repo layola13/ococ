@@ -14084,7 +14084,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                        with
                        | Ok (Some (Json.Array items)) ->
                            Ok
-                             (List.map Tui_automations.row_of_json
+                             (List.map Lite_stub.Automations.row_of_json
                                 items)
                        | Ok _ -> Ok []
                        | Error message -> Error message
@@ -14112,7 +14112,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                      done_
                        (match result with
                         | Ok data ->
-                            ( Option.map Tui_automations.row_of_json
+                            ( Option.map Lite_stub.Automations.row_of_json
                                 data,
                               None )
                         | Error message -> (None, Some message)))
