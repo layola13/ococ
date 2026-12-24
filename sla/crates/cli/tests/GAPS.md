@@ -313,3 +313,4 @@
   S186 mini bool replay mixed-case On/Off dispatch segment coverage (zero production increment).
   S187 mini bool empty-value dispatch segment coverage (zero production increment).
   S188 mini bool replay empty-value dispatch segment coverage (zero production increment).
+  S189 mini bool numeric 2/-1 dispatch segment coverage (zero production increment).
