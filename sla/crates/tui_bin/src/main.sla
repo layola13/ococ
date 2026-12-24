@@ -594,6 +594,31 @@ fn main() -> i64 {
     // real source and tabs/closed real
     // source/persistence stay unwired,
     // disclosed.
+    // Variantwire (TUI100):
+    // hw.variant = 1 below -- the hw layer
+    // intercepts plain byte 0x14 and kitty
+    // ESC[116;5u (kind1 mods==4 code84/116)
+    // as variant.cycle (lib tui_keybind.ml
+    // ctrl+t, tui_app.ml
+    // cycle_variant_value: named variants
+    // are the variants list minus "default"
+    // in order, current None goes to the
+    // first named, a named current to the
+    // following named, the last named or a
+    // current outside the named list wraps
+    // to default), instead of the ke ctrl
+    // route; the bin has no model variants
+    // input yet, so the table is empty and
+    // ctrl+t is a no-op here: no complete,
+    // no refresh, ac unchanged, no literal
+    // insert. Plain/shift/alt t and
+    // ctrl+shift+t (reopen) keep their
+    // routes; leader pending ctrl+t is
+    // leader-consume; paste bytes stay
+    // plain literal; line mode never
+    // paints. Model variants real source,
+    // variant.list dialog and preference
+    // persistence stay unwired, disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -623,6 +648,7 @@ fn main() -> i64 {
     hw.reopen = 1;
     hw.tabhist = 1;
     hw.leader = 1;
+    hw.variant = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);
@@ -652,6 +678,7 @@ fn main() -> i64 {
     dec.reopen = 1;
     dec.tabhist = 1;
     dec.leader = 1;
+    dec.variant = 1;
     hw.fuzzy = 1;
     // Visualrow (TUI64): first/last row facts computed
     // from the edit buffer + terminal width, not the
