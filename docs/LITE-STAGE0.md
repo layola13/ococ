@@ -343,3 +343,42 @@ hi 回合已受理但 sqrequest 子进程 >60s 不退、无回复——
 阶段 2 基线二进制同 HOME 同操作完全相同，判网关侧挂起
 而非阶段 3 回归（非 free-limit 回复、非真推理，如实标注，
 待网关恢复复验）。系统提示词/工具定义/描述零改动。
+
+## 10M 线 B：行式 home（2026-12-24 实测，分支 lite10-line）
+
+基线 lite-split-10M `76a92db5`。lite 默认入口改为行式 home
+（lib/lite_line_home.ml）：普通交互启动（无 --session/
+--continue/--prompt/--server、双 tty）先落 cooked-mode 行
+提示，首帧不触碰 Tui_app home/dialog 页，也不 load_context
+（config/sqlite 预载/catalog 全部延后到提交后）；等待期间
+报 idle_tick，启动 churn 页由既有 idle compaction/trim 回收。
+第一行提交即作为 startup prompt 进正常 root TUI 并
+auto-submit 进 transcript，对话/工具/权限/slash 全部走原
+路径（slash 行透传，composer submit 分发）；/help、/quit
+（/exit、/q）、Ctrl-C 清行、Ctrl-D 退出为行式本地命令。
+OPENCODE_LITE_LINE_HOME=0 回全功能 home；显式
+session/continue/prompt/server 与非 tty 走原路径不变。
+
+顺带修一处既有竞态：deferred catalog 落地后 catalog_base
+被释放，之后跑的 server-plugin load 拿 [] 做 transform 会
+把 ctx.catalog 冲空，首轮对配置 provider 报
+provider.no-route（--prompt 启动同病，行式提交使其必现）；
+apply_server_plugins 改为 catalog_base 已释放时用
+merged_base 做 transform。
+
+实测（nopie+compact strip 18,808,456B，160×45 新 HOME +
+iceman 配置、空项目目录、静置 15s，主进程 smaps_rollup）：
+基线 RSS 12,180/12,236kB、PSS ~10,685kB、anon ~5,264kB；
+行式 home RSS 6,400/6,440/6,492kB（~6.3MiB）、PSS
+5,166–5,230kB、anon ~4,524kB。idle RSS -~5.75MiB，
+10MiB 线以下余量 ~3.7MiB。提交进 transcript 后 RSS 回到
+正常 TUI 量级（mock 工具轮后 ~16.8MiB 采样，含 catalog）。
+
+验证：test_lite_line_home（新增）/lite_frame/catalog_bundle/
+models_catalog 全过；pty 真机：/help、空行、Ctrl-C、/quit、
+opt-out 回 home、/model 透传进 TUI；本地 mock provider 经
+行式提交进 transcript 完成 shell 工具轮次（DONE-OK）+
+第二轮对话。真实 iceman hi 已受理并 settle，但回
+429 FreeUsageLimitError（deepseek free 同样；非真推理，
+如实标注，待限额恢复复验）。系统提示词/工具定义/描述
+零改动。

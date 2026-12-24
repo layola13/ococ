@@ -4858,8 +4858,16 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
    end);
   let plugins_applied = ref false in
   let apply_server_plugins () =
+    (* The deferred catalog load releases [catalog_base] once the
+       base is retained in [merged_base]; a plugin load that runs
+       after it (the --prompt / line-home startup thread ensures
+       the catalog first) must transform that retained base, not
+       the released empty one -- loading over [] clobbered
+       ctx.catalog and the first turn settled provider.no-route
+       for configured providers. *)
+    let base = if !catalog_base <> [] then !catalog_base else !merged_base in
     let agents, catalog, plugin_commands, plugin_default_model, plugin_wiring =
-      load_server_plugins agents !catalog_base
+      load_server_plugins agents base
     in
     ctx.agents <- agents;
     merged_base := catalog;
@@ -21246,15 +21254,48 @@ let root_command args =
               1
           | None ->
               flush_deps_gate ();
-              root_tui ~server_endpoint
-                ~auto:
-                  (has_bool parsed "--auto" || has_bool parsed "--yolo"
-                  || has_bool parsed "--dangerously-skip-permissions")
-                ~directory
-                ~prompt:(value_of parsed "--prompt")
-                ~session_id:(value_of parsed "--session")
-                ~continue_:
-                  (has_bool parsed "--continue" || has_bool parsed "-c")
+              let auto =
+                has_bool parsed "--auto" || has_bool parsed "--yolo"
+                || has_bool parsed "--dangerously-skip-permissions"
+              in
+              let continue_ =
+                has_bool parsed "--continue" || has_bool parsed "-c"
+              in
+              (* Lite line home (lib/lite_line_home.ml): a plain
+                 interactive start lands on the cooked-mode line
+                 prompt instead of the TUI home screen, so idle
+                 never faults in Tui_app home/dialog pages or the
+                 startup context.  The first submitted line
+                 becomes the startup prompt and auto-submits into
+                 the normal transcript.  Explicit session/
+                 continue/prompt/server starts and non-tty stdio
+                 keep the exact previous path. *)
+              let line_home_prompt =
+                if
+                  server_endpoint = None
+                  && value_of parsed "--session" = None
+                  && value_of parsed "--prompt" = None
+                  && not continue_
+                  && Unix.isatty Unix.stdin
+                  && Unix.isatty Unix.stdout
+                  && Lite_line_home.enabled ()
+                then
+                  match Lite_line_home.run ~directory with
+                  | None -> `Quit
+                  | Some text -> `Prompt text
+                else `Direct
+              in
+              (match line_home_prompt with
+               | `Quit -> 0
+               | `Direct ->
+                   root_tui ~server_endpoint ~auto ~directory
+                     ~prompt:(value_of parsed "--prompt")
+                     ~session_id:(value_of parsed "--session")
+                     ~continue_
+               | `Prompt text ->
+                   root_tui ~server_endpoint ~auto ~directory
+                     ~prompt:(Some text) ~session_id:None
+                     ~continue_:false)
         in
         match parsed.positionals with
         | [] -> start (Sys.getcwd ())
