@@ -7498,4 +7498,110 @@ let () =
          = [ "audio-delta"; "timestamps"; "audio-delta"; "timestamps"; "finish" ]
       && S.parse_record "not json" = None));
 
+  (* D71 (muse 91504): Pty_info -- only pid 0 / pid -1 were pinned
+     before this face (test_ut_core8/core14). Pins the remainder of
+     decode: full record, id prefix boundary, status set, args and
+     exitCode validation with its distinct error, missing/wrong-typed
+     fields, extra fields, duplicate-field first-wins, non-object
+     input, and the info_json roundtrip. *)
+  (let base =
+     [
+       ("id", Json.String "pty_01J");
+       ("title", Json.String "demo");
+       ("command", Json.String "/bin/sh");
+       ("args", Json.Array [ Json.String "-l"; Json.String "-i" ]);
+       ("cwd", Json.String "/tmp");
+       ("status", Json.String "exited");
+       ("pid", Json.Number "4242");
+       ("exitCode", Json.Number "3");
+     ]
+   in
+   let set key value fields =
+     List.map (fun (k, v) -> if k = key then (k, value) else (k, v)) fields
+   in
+   let drop key fields = List.filter (fun (k, _) -> k <> key) fields in
+   let dec fields = Pty_info.decode (Json.Object fields) in
+   check "D71 full record decodes"
+     (match dec base with
+      | Ok i ->
+          i.Pty.id = "pty_01J" && i.Pty.title = "demo"
+          && i.Pty.command = "/bin/sh" && i.Pty.args = [ "-l"; "-i" ]
+          && i.Pty.cwd = "/tmp" && i.Pty.status = "exited"
+          && i.Pty.pid = 4242 && i.Pty.exit_code = Some 3
+      | Error _ -> false);
+   check "D71 exitCode absent is None and zero is Some 0"
+     ((match dec (drop "exitCode" base) with
+       | Ok i -> i.Pty.exit_code = None
+       | Error _ -> false)
+      && (match dec (set "exitCode" (Json.Number "0") base) with
+          | Ok i -> i.Pty.exit_code = Some 0
+          | Error _ -> false));
+   check "D71 id prefix boundary"
+     (Result.is_ok (dec (set "id" (Json.String "pty") base))
+      && Result.is_ok (dec (set "id" (Json.String "ptyx") base))
+      && dec (set "id" (Json.String "pt") base)
+         = Error "Pty.Info: invalid info"
+      && dec (set "id" (Json.String "PTY_01J") base)
+         = Error "Pty.Info: invalid info"
+      && dec (set "id" (Json.String "") base)
+         = Error "Pty.Info: invalid info");
+   check "D71 status set is running or exited only"
+     (Result.is_ok (dec (set "status" (Json.String "running") base))
+      && dec (set "status" (Json.String "Running") base)
+         = Error "Pty.Info: invalid info"
+      && dec (set "status" (Json.String "done") base)
+         = Error "Pty.Info: invalid info");
+   check "D71 args element type and exitCode use distinct error"
+     (dec (set "args" (Json.Array [ Json.String "-l"; Json.Number "1" ]) base)
+      = Error "Pty.Info: invalid args or exitCode"
+      && dec (set "exitCode" (Json.Number "-1") base)
+         = Error "Pty.Info: invalid args or exitCode"
+      && dec (set "exitCode" (Json.Number "1.5") base)
+         = Error "Pty.Info: invalid args or exitCode"
+      && dec (set "exitCode" (Json.String "3") base)
+         = Error "Pty.Info: invalid args or exitCode"
+      && dec (set "exitCode" Json.Null base)
+         = Error "Pty.Info: invalid args or exitCode");
+   check "D71 args not array and empty args"
+     (dec (set "args" (Json.String "-l") base)
+      = Error "Pty.Info: invalid info"
+      && (match dec (set "args" (Json.Array []) base) with
+          | Ok i -> i.Pty.args = []
+          | Error _ -> false));
+   check "D71 pid must be a non-negative integer number"
+     (dec (set "pid" (Json.Number "1.5") base)
+      = Error "Pty.Info: invalid info"
+      && dec (set "pid" (Json.String "4242") base)
+         = Error "Pty.Info: invalid info"
+      && dec (drop "pid" base) = Error "Pty.Info: invalid info"
+      && Result.is_ok (dec (set "pid" (Json.Number "0") base)));
+   check "D71 missing and wrong-typed string fields"
+     (List.for_all
+        (fun key -> dec (drop key base) = Error "Pty.Info: invalid info")
+        [ "id"; "title"; "command"; "args"; "cwd"; "status" ]
+      && dec (set "title" (Json.Number "1") base)
+         = Error "Pty.Info: invalid info"
+      && dec (set "cwd" Json.Null base) = Error "Pty.Info: invalid info");
+   check "D71 extra fields ignored, duplicate field first wins"
+     ((match dec (("extra", Json.Bool true) :: base) with
+       | Ok i -> i.Pty.id = "pty_01J"
+       | Error _ -> false)
+      && (match dec (("title", Json.String "first") :: base) with
+          | Ok i -> i.Pty.title = "first"
+          | Error _ -> false));
+   check "D71 non-object input rejected"
+     (Pty_info.decode (Json.Array []) = Error "Pty.Info: invalid info"
+      && Pty_info.decode Json.Null = Error "Pty.Info: invalid info"
+      && Pty_info.decode (Json.String "pty") = Error "Pty.Info: invalid info");
+   check "D71 info_json roundtrip"
+     (match dec base with
+      | Ok i -> (
+          match Pty_info.decode (Pty.info_json i) with
+          | Ok j ->
+              j.Pty.id = i.Pty.id && j.Pty.args = i.Pty.args
+              && j.Pty.pid = i.Pty.pid && j.Pty.exit_code = i.Pty.exit_code
+              && j.Pty.status = i.Pty.status
+          | Error _ -> false)
+      | Error _ -> false));
+
   print_endline "test_serve_slice_a ok"
