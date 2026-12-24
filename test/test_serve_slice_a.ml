@@ -7878,4 +7878,159 @@ let () =
              | _ -> None)
            ())));
 
+  (* D75 (muse 91540, D74 PASS merged): Global_paths -- default
+     XDG layout, XDG overrides, OPENCODE_CONFIG_DIR, empty XDG
+     fallback and :memory: were pinned before this face
+     (test_paths). Pins the remainder: join/join_all and env_or
+     edges, resolve_path absolute-wins and dot/dotdot collapse
+     (including .. past root and a relative base resolving
+     against cwd), database_path empty OPENCODE_DB resolving
+     to the data directory itself plus subdir/absolute/dotdot
+     names, OPENCODE_TEST_HOME overriding only the reported
+     home (empty value kept) while XDG roots stay on os home,
+     empty HOME falling back to the passwd entry, trailing
+     slash and empty TMPDIR/config-dir fallbacks, root HOME,
+     relative XDG kept verbatim with db resolved against cwd,
+     names order (db first, unlike entries) and get
+     case-sensitivity, and ensure_dirs/ensure_directories
+     creating exactly data/config/state/tmp/bin/log/repos
+     idempotently with mkdir_p no-ops. *)
+  check "D75 join and join_all edges"
+    (Global_paths.join "" "x" = "x"
+     && Global_paths.join "/a/" "x" = "/a/x"
+     && Global_paths.join "/a" "x" = "/a/x"
+     && Global_paths.join_all "/a" [] = "/a"
+     && Global_paths.join_all "/a" [ "b"; "c" ] = "/a/b/c"
+     && Global_paths.join_all "" [ "b" ] = "b");
+  check "D75 env_or empty and missing fall back"
+    (Global_paths.env_or (fun n -> List.assoc_opt n [ ("A", "v") ]) "A" "fb"
+     = "v"
+     && Global_paths.env_or (fun n -> List.assoc_opt n [ ("A", "") ]) "A" "fb"
+        = "fb"
+     && Global_paths.env_or (fun _ -> None) "A" "fb" = "fb");
+  check "D75 resolve_path absolute wins and collapses"
+    (Global_paths.resolve_path "/data" "/abs/./x/../y.db" = "/abs/y.db"
+     && Global_paths.resolve_path "/data" "//a//b" = "/a/b"
+     && Global_paths.resolve_path "/data" "/../../x" = "/x");
+  check "D75 resolve_path relative base against cwd"
+    (Global_paths.resolve_path "rel" "f.db"
+     = Sys.getcwd () ^ "/rel/f.db"
+     && Global_paths.resolve_path "" "f.db" = Sys.getcwd () ^ "/f.db"
+     && Global_paths.resolve_path "/a/b" "../c.db" = "/a/c.db"
+     && Global_paths.resolve_path "/a/b" "./c.db" = "/a/b/c.db");
+  check "D75 database_path remainder"
+    (Global_paths.database_path (fun _ -> None) "/d" = "/d/opencode.db"
+     && Global_paths.database_path
+          (fun n -> List.assoc_opt n [ ("OPENCODE_DB", "") ])
+          "/d"
+        = "/d"
+     && Global_paths.database_path
+          (fun n -> List.assoc_opt n [ ("OPENCODE_DB", "sub/x.db") ])
+          "/d"
+        = "/d/sub/x.db"
+     && Global_paths.database_path
+          (fun n -> List.assoc_opt n [ ("OPENCODE_DB", "/abs/x.db") ])
+          "/d"
+        = "/abs/x.db"
+     && Global_paths.database_path
+          (fun n -> List.assoc_opt n [ ("OPENCODE_DB", "..") ])
+          "/a/b"
+        = "/a"
+     && Global_paths.database_path
+          (fun n -> List.assoc_opt n [ ("OPENCODE_DB", ".") ])
+          "/a/b"
+        = "/a/b");
+  (let env_of pairs name = List.assoc_opt name pairs in
+   let p =
+     Global_paths.of_env
+       (env_of [ ("HOME", "/home/u"); ("OPENCODE_TEST_HOME", "/test") ])
+   in
+   check "D75 TEST_HOME overrides only reported home"
+     (p.home = "/test" && p.data = "/home/u/.local/share/opencode"
+      && p.config = "/home/u/.config/opencode");
+   let p =
+     Global_paths.of_env
+       (env_of [ ("HOME", "/home/u"); ("OPENCODE_TEST_HOME", "") ])
+   in
+   check "D75 empty TEST_HOME kept"
+     (p.home = "" && p.data = "/home/u/.local/share/opencode");
+   let pw = (Unix.getpwuid (Unix.getuid ())).Unix.pw_dir in
+   let p = Global_paths.of_env (env_of [ ("HOME", "") ]) in
+   check "D75 empty HOME falls back to passwd"
+     (p.home = pw
+      && p.cache
+         = Global_paths.join (Global_paths.join pw ".cache") "opencode");
+   let p =
+     Global_paths.of_env
+       (env_of
+          [
+            ("HOME", "/home/u");
+            ("XDG_DATA_HOME", "/x/data/");
+            ("XDG_CACHE_HOME", "");
+            ("XDG_STATE_HOME", "");
+            ("TMPDIR", "");
+            ("OPENCODE_CONFIG_DIR", "");
+          ])
+   in
+   check "D75 trailing slash and empty fallbacks"
+     (p.data = "/x/data/opencode" && p.cache = "/home/u/.cache/opencode"
+      && p.state = "/home/u/.local/state/opencode" && p.tmp = "/tmp/opencode"
+      && p.config = "/home/u/.config/opencode"
+      && p.bin = "/home/u/.cache/opencode/bin");
+   let p = Global_paths.of_env (env_of [ ("HOME", "/") ]) in
+   check "D75 root HOME"
+     (p.data = "/.local/share/opencode" && p.cache = "/.cache/opencode");
+   let p =
+     Global_paths.of_env
+       (env_of [ ("HOME", "/home/u"); ("XDG_DATA_HOME", "rel") ])
+   in
+   check "D75 relative XDG verbatim, db against cwd"
+     (p.data = "rel/opencode"
+      && p.db = Sys.getcwd () ^ "/rel/opencode/opencode.db");
+   check "D75 names order and get"
+     (Global_paths.names
+      = [ "db"; "home"; "data"; "config"; "cache"; "state"; "tmp"; "bin";
+          "log"; "repos" ]
+      && Global_paths.get p "data" = Some "rel/opencode"
+      && Global_paths.get p "nope" = None
+      && Global_paths.get p "Data" = None));
+  (let root = Filename.temp_file "d75-gp" "" in
+   Sys.remove root;
+   Unix.mkdir root 0o755;
+   let mk suffix : Global_paths.t =
+     {
+       home = root ^ suffix ^ "/home";
+       data = root ^ suffix ^ "/data";
+       cache = root ^ suffix ^ "/cache";
+       config = root ^ suffix ^ "/config";
+       state = root ^ suffix ^ "/state";
+       tmp = root ^ suffix ^ "/tmp";
+       bin = root ^ suffix ^ "/cache/bin";
+       log = root ^ suffix ^ "/data/log";
+       repos = root ^ suffix ^ "/data/repos";
+       db = root ^ suffix ^ "/data/opencode.db";
+     }
+   in
+   let p1 = mk "/a" in
+   Global_paths.ensure_dirs p1;
+   Global_paths.ensure_dirs p1;
+   check "D75 ensure_dirs exact set idempotent"
+     (List.for_all Sys.file_exists
+        [ p1.data; p1.config; p1.state; p1.tmp; p1.bin; p1.log; p1.repos ]
+      && not (Sys.file_exists p1.home));
+   let p2 = mk "/b" in
+   Global_paths.ensure_directories p2;
+   check "D75 ensure_directories exact set"
+     (List.for_all Sys.file_exists
+        [ p2.data; p2.config; p2.state; p2.tmp; p2.bin; p2.log; p2.repos ]);
+   Global_paths.mkdir_p "";
+   Global_paths.mkdir_p "/";
+   Global_paths.mkdir_p ".";
+   let f = root ^ "/afile" in
+   let oc = open_out f in
+   close_out oc;
+   Global_paths.mkdir_p f;
+   check "D75 mkdir_p no-ops" (Sys.file_exists f && not (Sys.is_directory f)));
+
+
   print_endline "test_serve_slice_a ok"
