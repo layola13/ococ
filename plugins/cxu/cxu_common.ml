@@ -261,7 +261,7 @@ let default_group ~name ~protocol ~keys =
       ("modelMapping", Json.Array []);
       ("advancedModelMapping", Json.Array []);
       ("statusCodeMapping", Json.Array []);
-      ("autoBan", Json.Bool false);
+      ("autoBan", Json.Bool true);
       ("contextWindow", num_int 0);
       ("commandBlacklistEnabled", Json.Bool true);
       ("commandBlacklist", Json.Array []);
@@ -428,11 +428,16 @@ let assign ~numeric ~bools ~lists ~strings json assignment =
         then Ok (set_field key Json.Null json)
         else
           match float_of_string_opt value with
+          | Some number when number < 0.0 ->
+              Error (key ^ ": must be >= 0")
+          | Some number
+            when (key = "priority" || key = "weight"
+                  || key = "requestLimit" || key = "contextWindow"
+                  || key = "streamMaxRetries")
+                 && number <> Float.floor number ->
+              Error (key ^ ": must be an integer")
           | Some number ->
-              let json_value =
-                num_float number
-              in
-              Ok (set_field key json_value json)
+              Ok (set_field key (num_float number) json)
           | None -> Error (key ^ ": not a number: " ^ value)
       else if List.mem key bools then
         match String.lowercase_ascii (String.trim value) with
@@ -442,16 +447,42 @@ let assign ~numeric ~bools ~lists ~strings json assignment =
             Ok (set_field key (Json.Bool false) json)
         | _ -> Error (key ^ ": not a boolean: " ^ value)
       else if List.mem key lists then
-        Ok (set_field key (strings_json (split_csv value)) json)
+        if
+          key = "keys"
+          && List.exists
+               (fun item ->
+                 let len = String.length item in
+                 len >= 7
+                 && String.sub item 4 3 = "...")
+               (split_csv value)
+        then
+          Error "keys: masked key text cannot be saved as a key"
+        else
+          Ok (set_field key (strings_json (split_csv value)) json)
       else if List.mem key strings then
         let value =
           if key = "responseProtocol" then
             normalize_protocol value
           else value
         in
-        Ok
-          (if value = "" then remove_field key json
-           else set_field key (Json.String value) json)
+        if
+          key = "apiKey" && String.length value >= 7
+          && String.sub value 4 3 = "..."
+        then Error "apiKey: masked key text cannot be saved"
+        else if
+          key = "baseUrl" && value <> ""
+          && not
+               (String.length value > 7
+                && (String.sub value 0 7 = "http://"
+                    || (String.length value > 8
+                        && String.sub value 0 8 = "https://")))
+        then Error "baseUrl: must start with http:// or https://"
+        else if key = "name" && String.trim value = "" then
+          Error "name: must not be empty"
+        else
+          Ok
+            (if value = "" then remove_field key json
+             else set_field key (Json.String value) json)
       else Error ("unknown field: " ^ key)
 
 let parse_pairs value =
@@ -2700,10 +2731,11 @@ let require_group provider name =
 
 let ( let* ) = Result.bind
 
-let exec name input =
+(* argv form: panel inputs (names/models/keys/paths with
+   spaces) must not be re-split on spaces *)
+let exec_args name args =
   try
     let store = load_store () in
-    let args = split_args input in
     match (name, args) with
     | "cxu-help", _ -> Ok help_lines
     | "cxu-list", _ ->
@@ -2729,7 +2761,15 @@ let exec name input =
                    ])
               (groups_of provider))
     | "cxu-add", provider_name :: base_url :: rest ->
-        if find_provider store provider_name <> None then
+        if
+          not
+            (String.length base_url > 7
+             && (String.sub base_url 0 7 = "http://"
+                 || (String.length base_url > 8
+                     && String.sub base_url 0 8 = "https://")))
+        then
+          Error "baseUrl must start with http:// or https://"
+        else if find_provider store provider_name <> None then
           Error ("provider already exists: " ^ provider_name)
         else
           let api_key, protocol =
@@ -3655,7 +3695,11 @@ let exec name input =
                      message)
              keys)
     | _ -> Error ("usage:\n" ^ String.concat "\n" help_lines)
-  with Failure message -> Error message
+  with
+  | Failure message -> Error message
+  | Sys_error message -> Error message
+
+let exec name input = exec_args name (split_args input)
 
 let command_names =
   [

@@ -232,15 +232,12 @@ let replay_add () =
           | None -> Ok []
           | Some index ->
               let protocol = List.nth Cxu_common.protocols index in
-              let input =
-                String.concat " "
-                  (name :: base_url
-                  ::
-                  (if api_key = "" then [ protocol ]
-                   else [ api_key; protocol ]))
-              in
               show_result "Relay created"
-                (Cxu_common.exec "cxu-add" input)))
+                (Cxu_common.exec_args "cxu-add"
+                   (name :: base_url
+                    ::
+                    if api_key = "" then [ protocol ]
+                    else [ api_key; protocol ]))))
 
 let replay_group_menu provider group =
   let pid = Cxu_common.provider_id provider in
@@ -299,9 +296,8 @@ let replay_group_menu provider group =
                 ()
             then
               show_result "Models"
-                (Cxu_common.exec "cxu-models"
-                   (Printf.sprintf "%s %s remove %s" pid gid
-                      (List.nth models i)))
+                (Cxu_common.exec_args "cxu-models"
+                   [ pid; gid; "remove"; List.nth models i ])
               |> ignore;
             loop ()
         | Some i when i = List.length models -> (
@@ -312,9 +308,8 @@ let replay_group_menu provider group =
             | None -> loop ()
             | Some model ->
                 show_result "Models"
-                  (Cxu_common.exec "cxu-models"
-                     (Printf.sprintf "%s %s add %s" pid gid
-                        model))
+                  (Cxu_common.exec_args "cxu-models"
+                     [ pid; gid; "add"; model ])
                 |> ignore;
                 loop ())
         | Some _ -> loop ())
@@ -373,9 +368,8 @@ let replay_group_menu provider group =
                 | None -> loop ()
                 | Some key ->
                     show_result "Keys"
-                      (Cxu_common.exec "cxu-keys"
-                         (Printf.sprintf "%s %s add %s" pid gid
-                            key))
+                      (Cxu_common.exec_args "cxu-keys"
+                         [ pid; gid; "add"; key ])
                     |> ignore;
                     loop ())
             | 1 -> (
@@ -441,9 +435,8 @@ let replay_group_menu provider group =
                | Some provider ->
                    Cxu_common.find_group provider gid)
              ~apply:(fun field value ->
-               Cxu_common.exec "cxu-group-set"
-                 (Printf.sprintf "%s %s %s=%s" pid gid field
-                    value)));
+               Cxu_common.exec_args "cxu-group-set"
+                 [ pid; gid; field ^ "=" ^ value ]));
         loop ()
     | Some 4 -> (
         (* model mapping: from -> to rules, panel list/add/remove *)
@@ -526,9 +519,8 @@ let replay_group_menu provider group =
             | None -> loop ()
             | Some command ->
                 show_result "Blacklist check"
-                  (Cxu_common.exec "cxu-blacklist"
-                     (Printf.sprintf "%s %s check %s" pid gid
-                        command))
+                  (Cxu_common.exec_args "cxu-blacklist"
+                     [ pid; gid; "check"; command ])
                 |> ignore;
                 loop ())
         | _ -> loop ())
@@ -540,8 +532,8 @@ let replay_group_menu provider group =
         | None -> loop ()
         | Some new_name ->
             show_result "Group cloned"
-              (Cxu_common.exec "cxu-group-clone"
-                 (Printf.sprintf "%s %s %s" pid gid new_name))
+              (Cxu_common.exec_args "cxu-group-clone"
+                 [ pid; gid; new_name ])
             |> ignore;
             loop ())
     | Some 7 ->
@@ -616,8 +608,8 @@ let replay_provider_menu provider =
                  | None -> loop ()
                  | Some group_name ->
                      show_result "Group added"
-                       (Cxu_common.exec "cxu-group-add"
-                          (Printf.sprintf "%s %s" pid group_name))
+                       (Cxu_common.exec_args "cxu-group-add"
+                          [ pid; group_name ])
                      |> ignore;
                      loop ())
              | 1 ->
@@ -630,9 +622,8 @@ let replay_provider_menu provider =
                         let store = Cxu_common.load_store () in
                         Cxu_common.find_provider store pid)
                       ~apply:(fun field value ->
-                        Cxu_common.exec "cxu-set"
-                          (Printf.sprintf "%s %s=%s" pid field
-                             value)));
+                        Cxu_common.exec_args "cxu-set"
+                          [ pid; field ^ "=" ^ value ]));
                  loop ()
              | 2 ->
                  show_result "Sync"
@@ -661,9 +652,8 @@ let replay_provider_menu provider =
                  | Some i ->
                      let gid, model = List.nth choices i in
                      show_result "Active model"
-                       (Cxu_common.exec "cxu-use"
-                          (Printf.sprintf "%s %s %s" pid gid
-                             model))
+                       (Cxu_common.exec_args "cxu-use"
+                          [ pid; gid; model ])
                      |> ignore;
                      loop ())
              | 4 ->
@@ -747,7 +737,7 @@ let replay_panel () =
             | None -> loop ()
             | Some path ->
                 show_result "Export"
-                  (Cxu_common.exec "cxu-export" path)
+                  (Cxu_common.exec_args "cxu-export" [ path ])
                 |> ignore;
                 loop ())
         | 5 -> (
@@ -757,7 +747,7 @@ let replay_panel () =
             | None -> loop ()
             | Some path ->
                 show_result "Import"
-                  (Cxu_common.exec "cxu-import" path)
+                  (Cxu_common.exec_args "cxu-import" [ path ])
                 |> ignore;
                 loop ())
         | 6 ->
