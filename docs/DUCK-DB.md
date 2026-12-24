@@ -5117,3 +5117,111 @@ phase59 0.0072/0.0143/0.0144，差异在噪声），
   未验；逐次 fsync 耐久口径差为已定性
   不降级项；稀疏散布 gap >1MiB 超稀疏与
   前两探针随机读未消（phase51 边界）。
+
+## 第六十一阶段（2026-12-24，FTS NEAR/^/列集/列组同序扩）
+
+自选二选一：A) FTS 同序合成扩；B) 虚拟表影子表
+导入扩。选 A：duck FTS 语法面尚缺 NEAR、^ 锚点、
+列集、列组四形（phase22 明记为显式错误），是
+FTS 同序合并门槛的直接缺口，且可全合成差分覆盖；
+影子表导入需解 FTS5 segment 格式、边际收益低。
+只合成数据，无 duck 格式变更（DUCKDB7），未动
+duck_db.ml（与 defgraph bench 副本逐字相同 cmp
+核实）。
+
+### 机制（lib/session_search.ml）
+
+- 解析：NEAR(a b, N) 组（默认距离 10，操作数为
+  词/前缀/短语，上限 16 个、距离上限 1000000，
+  超限显式错误——真 FTS5 对超大距离静默溢出返
+  空，明记为界）；^ 初始词锚点（词/前缀/短语，
+  列过滤后亦可，引号内 ^ 是普通分隔符，与 FTS5
+  一致，phase22 的显式错误改为同序）；列集
+  {title summary}:... 与列组 title:(...) /
+  {title summary}:(...)，组内再套列过滤与外层
+  取交集（亲核 title:(summary:x) 匹配空集）。
+  裸 NEAR 不跟 ( 是普通词 near（亲核），小写
+  near( 显式错误（FTS5 语法错误）。叶的列约束
+  由单列扩为列集，新增锚点标志；scan 与 index
+  两路共用区间模型（fts_leaf_intervals /
+  idx_leaf_intervals），锚点只留初始出现。
+- 计分（逐项亲核 sqlite3 3.45.1 FTS5 bm25）：
+  锚点叶 df/tf 只计初始出现；NEAR 操作数 df
+  为其自身 df，tf 只计参与某个距离内选集的
+  出现（同一出现可供多个操作数，NEAR(a a, 0)
+  单 a 即匹配、tf 双计）。距离定义亲核为
+  max start - min end - 1 <= N（极端区间之间
+  的词数，中间操作数的词计入；三操作数与
+  短语操作数、重叠区间均亲核）。参与判定以
+  最小 end 区间为锚做窗口检查，scan/index
+  同一函数 fts_near_participation。
+- 拒绝面：NEAR 空组/操作数内 OR/列过滤/^/
+  嵌套 NEAR、负/小数/超限距离、操作数超 16、
+  小写 near(、^(、^NEAR、空列集、未知列、列集
+  后缺冒号、空列组，均显式错误。sqlite app
+  dispatch 仍只认 AND/OR/NOT/引号/* 为 raw
+  MATCH，裸 NEAR/^/列集在 sqlite 侧走 plain
+  fallback——既有偏差不变，差分查询带 OR 等
+  标记走 raw；duck 侧无标记形另测集合与
+  scan/index 一致。
+
+### 差分验证（合成，20 会话语料）
+
+- 新增 test_duck_phase61 92/92 ok：36 条差分
+  查询（NEAR 距离 0/1/2/默认10/1000000、三
+  操作数、短语/前缀/同词操作数、列限定 NEAR、
+  AND/NOT 下 NEAR、near 作词、^ 词/短语/前缀/
+  列限定/列集、引号内 ^、列集、列组、嵌套交集
+  空集、重复列去重）会话序与每会话匹配序与
+  sqlite FTS5 逐字一致且非空，scan 路逐条同序；
+  4 条 duck-only 无标记形集合与 scan 一致；
+  16 类拒绝面显式错误。语料标题/消息长度垫开
+  避免同长同 tf 精确同分（同分时 sqlite 按
+  rowid、duck 按 updated，phase22 既有口径）。
+- phase22 原 6 条 unsupported（NEAR/裸 NEAR/^/
+  引号内 ^/列集/列组）转差分查询，计数不变
+  56/56。
+- 不声称 lion 合并门槛满足：仍缺虚拟表本体、
+  真实 opencode.db 全表导入/导出差分、FTS 真实
+  语料同序；本阶段只是 FTS 标准语法面补齐
+  NEAR/^/列集/列组并合成同序。
+
+defgraph 复测（REPORT phase61 节）：large/DAG
+文件逐字不变，meta 0.0086 / 全行批量
+0.0145 / 单查 0.0148s（6 轮首轮不计中位，
+phase60 0.0074/0.0144/0.0145，差异在噪声），
+校验和不变；DAG 闭包 full 冷约 0.0007、热约
+0.00020s，meta 冷约 0.0006、热约 0.00018s。
+无回归（本阶段未动读路径）。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase61 92/92 ok。
+- phase19-60 基线 1641 ok 全过，加 phase61
+  共 1733 ok/0 fail（逐个亲跑计数）。显式
+  sqlite 子集（OPENCODE_KV_BACKEND=sqlite）10/10。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足：原生读者
+  覆盖 rowid/WOR、UTF-8/UTF-16、WAL、
+  overflow、生成列 STORED、FLOAT（Text
+  格），存量导入已接线；原生写者现可导出
+  duck 快照为带声明类型、普通/唯一/部分/
+  表达式/DESC/COLLATE 序索引、WITHOUT ROWID
+  表（含 PK 键序）与 PK/FK/CHECK/NOT NULL/
+  DEFAULT/AUTOINCREMENT 约束的 sqlite 文件；
+  duck FTS 标准语法面现含短语/前缀/布尔/
+  列过滤/NEAR/^/列集/列组并合成同序。仍缺
+  虚拟表本体、真实 opencode.db 全表导入/
+  导出差分、FTS 真实语料同序、列级
+  COLLATE/UNIQUE、DEFERRABLE/MATCH FULL
+  等约束长尾、AST 外表达式函数。
+- sqlite3 CLI 子进程：存量导入已摘除；仍在
+  显式 --db sqlite、stray/legacy SQL 读者与
+  v1/next legacy 源，未动。
+- bear 真实图 sync/hash 复测、断电耐久
+  未验；逐次 fsync 耐久口径差为已定性
+  不降级项；稀疏散布 gap >1MiB 超稀疏与
+  前两探针随机读未消（phase51 边界）。

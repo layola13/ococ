@@ -428,6 +428,14 @@ let () =
       "title:migration OR user_text:database";
       "assistant_text:database OR assistant_text:summary";
       "title:dat* OR title:pars*";
+      (* phase 61 shapes, with an OR marker so the sqlite
+         dispatch runs them as raw MATCH *)
+      "NEAR(database migration) OR cooking";
+      "database NEAR migration OR cooking";
+      "^database OR cooking";
+      "\"^database migration\"";
+      "{title user_text}:database OR cooking";
+      "title:(database OR parser)";
       (* plain fallback unchanged on both backends *)
       "database migration";
       "database";
@@ -481,12 +489,6 @@ let () =
   (* unsupported / malformed shapes: explicit errors *)
   let unsupported =
     [
-      "NEAR(database migration)";
-      "database NEAR migration";
-      "^database";
-      "\"^database migration\"";
-      "{title user_text}:database";
-      "title:(database OR parser)";
       "NOT database";
       "database AND NOT migration";
       "unknowncol:database";

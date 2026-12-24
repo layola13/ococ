@@ -1594,7 +1594,7 @@ let token_matches token term =
       && stem_prefix (stem_prefix token)
          = stem_prefix (stem_prefix term))
 
-(* --- duck FTS query syntax (phase 22) ---
+(* --- duck FTS query syntax (phase 22, extended phase 61) ---
 
    A query carrying FTS syntax markers (quote, [*], parentheses,
    [col:] filter, uppercase AND/OR/NOT/NEAR, [^], [{...}]) is
@@ -1603,7 +1603,8 @@ let token_matches token term =
    to a raw MATCH (extended with parentheses/column filters,
    which the sqlite dispatch still treats as plain text -- a
    noted deviation).  Supported: quoted phrases (adjacent,
-   stemmed token match), [term*] prefix (the query term is
+   stemmed token match; a [^] inside the quotes is a separator,
+   as in FTS5), [term*] prefix (the query term is
    Porter-stemmed first, then prefix-matched against stemmed
    document tokens, as sqlite3 3.45 FTS5 does: [running*]
    matches run/runner, [runn*] only runner), AND/OR/binary NOT
@@ -1612,17 +1613,33 @@ let token_matches token term =
    are ordinary terms, as in FTS5), and column filters
    [title:]/[summary:]/[user_text:]/[assistant_text:] on a term,
    prefix or phrase.  A [*] inside a phrase is ignored by FTS5
-   (the token matches by exact stem), and so here.  Unsupported
-   shapes -- NEAR, [^] anchors, column sets [{a b}:], column
-   groups [title:(...)], unary NOT, unknown columns, stray
+   (the token matches by exact stem), and so here.
+   Phase 61 adds the remaining standard-syntax shapes, each
+   probed against sqlite3 3.45 FTS5: [NEAR(a b, N)] groups
+   (default distance 10; operands are terms, prefixes or
+   phrases, at most 16, distance at most 1000000 -- beyond
+   that an explicit error, where FTS5 silently overflows),
+   [^] initial-token anchors on a term, prefix or phrase
+   (also after a column filter), column sets
+   [{title summary}:...] and column groups [title:(...)] /
+   [{title summary}:(...)]; a column filter nested inside a
+   group intersects with the enclosing columns, as in FTS5.
+   A bare [NEAR] not followed by [(] is the ordinary term
+   "near", as in FTS5; lowercase [near(...)] is an explicit
+   error, matching the FTS5 syntax error.  Unsupported
+   shapes -- unary NOT, unknown columns, stray
    special characters, malformed syntax -- are explicit errors,
    never silently degraded to plain terms.  Scoring is the
    phase-20 bm25 per leaf (phrase/prefix/column-filtered leaves
-   get their own df/idf and occurrence tf, as FTS5 bm25 does);
-   a leaf contributes only through a satisfied subexpression
-   (a failed AND/NOT branch contributes nothing, duplicates
-   count per occurrence), matching FTS5 bm25 on the synthetic
-   differential corpus (test_duck_phase22). *)
+   get their own df/idf and occurrence tf, as FTS5 bm25 does;
+   an anchored leaf's df/tf count only initial occurrences;
+   a NEAR operand's df is its own, its tf only the occurrences
+   participating in a within-distance selection, probed
+   against FTS5); a leaf contributes only through a satisfied
+   subexpression (a failed AND/NOT branch contributes nothing,
+   duplicates count per occurrence), matching FTS5 bm25 on the
+   synthetic differential corpora (test_duck_phase22,
+   test_duck_phase61). *)
 
 type fts_leaf_kind =
   | Fts_term of string
@@ -1631,7 +1648,12 @@ type fts_leaf_kind =
 
 type fts_leaf = {
   fl_id : int;
-  fl_column : string option;
+  (* [None] is every column; [Some cols] a column filter, set
+     or group (possibly empty after intersection: matches
+     nothing, as in FTS5) *)
+  fl_columns : string list option;
+  (* [^] initial-token anchor (phase 61) *)
+  fl_anchor : bool;
   fl_kind : fts_leaf_kind;
 }
 
@@ -1640,6 +1662,8 @@ type fts_expr =
   | Fts_and of fts_expr * fts_expr
   | Fts_or of fts_expr * fts_expr
   | Fts_not of fts_expr * fts_expr
+  (* phase 61: NEAR group, distance and operand leaves *)
+  | Fts_near of int * fts_leaf list
 
 exception Fts_query_error of string
 
@@ -1731,25 +1755,56 @@ let parse_fts_query query =
     skip_ws ();
     pos := !pos + String.length word
   in
-  let make_leaf column kind =
+  (* the next non-whitespace character at or after [from] *)
+  let peek_after_ws from =
+    let j = ref from in
+    while
+      !j < n
+      && (query.[!j] = ' ' || query.[!j] = '\t'
+          || query.[!j] = '\n' || query.[!j] = '\r')
+    do
+      incr j
+    done;
+    if !j < n then Some query.[!j] else None
+  in
+  let make_leaf columns anchor kind =
     incr leaf_count;
     if !leaf_count > 128 then
       error "Invalid FTS query in duck search: too many terms (limit 128)";
-    { fl_id = !leaf_count; fl_column = column; fl_kind = kind }
+    {
+      fl_id = !leaf_count;
+      fl_columns = columns;
+      fl_anchor = anchor;
+      fl_kind = kind;
+    }
   in
-  let leaf_of_word column word prefix =
+  let leaf_of_word columns anchor word prefix =
     match scan_tokens word with
     | [] ->
         error "Invalid FTS query in duck search: empty term %S" word
     | [ token ] ->
-        make_leaf column
+        make_leaf columns anchor
           (if prefix then Fts_prefix token else Fts_term token)
     | tokens ->
         (* a bareword the tokenizer splits (alpha_beta) is a
            phrase in FTS5; a trailing [*] is ignored there *)
-        make_leaf column (Fts_phrase tokens)
+        make_leaf columns anchor (Fts_phrase tokens)
   in
-  let leaf_of_bare_word column word =
+  (* [pos] is just past [word]; consume a trailing prefix [*] *)
+  let read_prefix () =
+    match peek () with
+    | Some '*' ->
+        incr pos;
+        (match peek () with
+        | Some c when is_term_char c ->
+            error
+              "Unsupported FTS query syntax in duck search: \
+               prefix * must end the term"
+        | _ -> ());
+        true
+    | _ -> false
+  in
+  let leaf_of_bare_word columns anchor word =
     if word = "AND" || word = "OR" then
       error
         "Invalid FTS query in duck search: unexpected operator %s" word
@@ -1757,28 +1812,21 @@ let parse_fts_query query =
       error
         "Unsupported FTS query syntax in duck search: unary NOT \
          (NOT is a binary operator, as in FTS5)"
-    else if word = "NEAR" then
+    else if
+      String.lowercase_ascii word = "near"
+      && peek_after_ws !pos = Some '('
+    then
+      (* [NEAR(...)] is parsed by the caller; a lowercase or
+         mixed-case [near(] is an FTS5 syntax error *)
       error
-        "Unsupported FTS query syntax in duck search: NEAR is not \
-         supported"
-    else
-      let prefix =
-        match peek () with
-        | Some '*' ->
-            incr pos;
-            (match peek () with
-            | Some c when is_term_char c ->
-                error
-                  "Unsupported FTS query syntax in duck search: \
-                   prefix * must end the term"
-            | _ -> ());
-            true
-        | _ -> false
-      in
-      leaf_of_word column word prefix
+        "Unsupported FTS query syntax in duck search: NEAR must \
+         be uppercase"
+    else leaf_of_word columns anchor word (read_prefix ())
   in
-  let parse_phrase column =
-    (* [pos] is at the opening quote *)
+  let parse_phrase columns anchor =
+    (* [pos] is at the opening quote; a [^] inside the quotes
+       is an ordinary separator in FTS5, and [scan_tokens]
+       already treats it so *)
     incr pos;
     let start = !pos in
     let rec find_close i =
@@ -1800,99 +1848,150 @@ let parse_fts_query query =
           "Unsupported FTS query syntax in duck search: prefix * \
            after a phrase is not supported"
     | _ -> ());
-    if String.contains content '^' then
-      error
-        "Unsupported FTS query syntax in duck search: ^ anchors \
-         are not supported";
     match scan_tokens content with
     | [] -> error "Invalid FTS query in duck search: empty phrase"
-    | [ token ] -> make_leaf column (Fts_term token)
-    | tokens -> make_leaf column (Fts_phrase tokens)
+    | [ token ] -> make_leaf columns anchor (Fts_term token)
+    | tokens -> make_leaf columns anchor (Fts_phrase tokens)
   in
-  let parse_column_body column =
+  let check_column word =
+    let column = String.lowercase_ascii word in
+    if not (List.mem column fts_columns) then
+      error
+        "Invalid FTS query in duck search: no such column: \
+         %s (columns are title, summary, user_text, \
+         assistant_text)"
+        word;
+    column
+  in
+  (* a column filter inside a group intersects with the
+     enclosing columns (phase 61, probed: [title:(summary:x)]
+     matches nothing) *)
+  let intersect columns cols =
+    match columns with
+    | None -> Some cols
+    | Some enclosing ->
+        Some (List.filter (fun c -> List.mem c cols) enclosing)
+  in
+  (* [^] body: a term, prefix or phrase at the column start *)
+  let rec parse_anchor columns =
+    (* [pos] is at [^] *)
+    incr pos;
     skip_ws ();
     match peek () with
-    | Some '"' -> parse_phrase (Some column)
-    | Some '(' ->
-        error
-          "Unsupported FTS query syntax in duck search: column \
-           groups %s:(...) are not supported"
-          column
-    | Some '{' ->
-        error
-          "Unsupported FTS query syntax in duck search: column \
-           sets {...}: are not supported"
-    | Some '^' ->
-        error
-          "Unsupported FTS query syntax in duck search: ^ anchors \
-           are not supported"
+    | Some '"' -> Fts_leaf (parse_phrase columns true)
     | Some c when is_term_char c ->
-        leaf_of_bare_word (Some column) (read_word ())
+        let word = read_word () in
+        if word = "NEAR" && peek_after_ws !pos = Some '(' then
+          error
+            "Unsupported FTS query syntax in duck search: ^ \
+             cannot anchor a NEAR group"
+        else Fts_leaf (leaf_of_bare_word columns true word)
     | Some c ->
         error
           "Unsupported FTS query syntax in duck search: \
-           unexpected character '%c'"
+           unexpected character '%c' after ^"
           c
     | None ->
-        error
-          "Invalid FTS query in duck search: missing term after \
-           column filter %s:"
-          column
-  in
-  let rec parse_or depth =
-    let left = ref (parse_and depth) in
-    while peek_word () = Some "OR" do
-      consume_word "OR";
-      left := Fts_or (!left, parse_and depth)
-    done;
-    !left
-  and parse_and depth =
-    let left = ref (parse_not depth) in
+        error "Invalid FTS query in duck search: missing term after ^"
+  and parse_near columns =
+    (* [pos] is just past [NEAR]; the caller saw the [(] *)
+    skip_ws ();
+    incr pos;
+    let operands = ref [] in
+    let distance = ref 10 in
     let continue = ref true in
     while !continue do
-      match peek_word () with
-      | Some "AND" ->
-          consume_word "AND";
-          left := Fts_and (!left, parse_not depth)
-      | Some "OR" -> continue := false
-      | Some "NEAR" ->
-          error
-            "Unsupported FTS query syntax in duck search: NEAR is \
-             not supported"
-      | _ -> (
+      skip_ws ();
+      match peek () with
+      | Some ')' ->
+          if !operands = [] then
+            error
+              "Invalid FTS query in duck search: NEAR group is \
+               empty";
+          incr pos;
+          continue := false
+      | Some ',' ->
+          if !operands = [] then
+            error
+              "Invalid FTS query in duck search: NEAR distance \
+               before any term";
+          incr pos;
           skip_ws ();
-          match peek () with
-          | Some c when is_term_char c || c = '"' || c = '(' ->
-              (* implicit AND between adjacent primaries *)
-              left := Fts_and (!left, parse_not depth)
-          | Some '{' ->
+          let start = !pos in
+          while
+            !pos < n && query.[!pos] >= '0' && query.[!pos] <= '9'
+          do
+            incr pos
+          done;
+          if !pos = start then
+            error
+              "Invalid FTS query in duck search: NEAR distance \
+               must be a non-negative integer";
+          let digits = String.sub query start (!pos - start) in
+          if String.length digits > 7 then
+            error
+              "Unsupported FTS query syntax in duck search: \
+               NEAR distance over 1000000";
+          distance := int_of_string digits;
+          if !distance > 1000000 then
+            error
+              "Unsupported FTS query syntax in duck search: \
+               NEAR distance over 1000000";
+          skip_ws ();
+          (match peek () with
+          | Some ')' -> incr pos
+          | _ ->
               error
-                "Unsupported FTS query syntax in duck search: \
-                 column sets {...}: are not supported"
-          | Some '^' ->
-              error
-                "Unsupported FTS query syntax in duck search: ^ \
-                 anchors are not supported"
-          | _ -> continue := false)
+                "Invalid FTS query in duck search: expected ) \
+                 after NEAR distance");
+          continue := false
+      | Some '"' ->
+          operands := parse_phrase columns false :: !operands
+      | Some c when is_term_char c ->
+          let word = read_word () in
+          if List.mem word [ "AND"; "OR"; "NOT" ] then
+            error
+              "Invalid FTS query in duck search: operator %s \
+               inside NEAR group"
+              word
+          else if word = "NEAR" && peek_after_ws !pos = Some '('
+          then
+            error
+              "Unsupported FTS query syntax in duck search: \
+               nested NEAR group"
+          else if peek_after_ws !pos = Some ':' then
+            error
+              "Unsupported FTS query syntax in duck search: \
+               column filter inside NEAR group"
+          else
+            operands :=
+              leaf_of_bare_word columns false word :: !operands
+      | Some c ->
+          error
+            "Unsupported FTS query syntax in duck search: \
+             unexpected character '%c' in NEAR group"
+            c
+      | None ->
+          error
+            "Invalid FTS query in duck search: unterminated \
+             NEAR group"
     done;
-    !left
-  and parse_not depth =
-    let left = ref (parse_primary depth) in
-    while peek_word () = Some "NOT" do
-      consume_word "NOT";
-      left := Fts_not (!left, parse_primary depth)
-    done;
-    !left
-  and parse_primary depth =
-    if depth > 32 then
+    let operands = List.rev !operands in
+    if List.length operands > 16 then
       error
-        "Invalid FTS query in duck search: parentheses nested \
-         too deeply (limit 32)";
+        "Unsupported FTS query syntax in duck search: NEAR \
+         group over 16 terms";
+    Fts_near (!distance, operands)
+  (* body of a column filter / set: [columns] already
+     intersected with the enclosing context *)
+  and parse_column_body columns depth =
     skip_ws ();
     match peek () with
+    | Some '"' -> Fts_leaf (parse_phrase columns false)
+    | Some '^' -> parse_anchor columns
     | Some '(' ->
         incr pos;
-        let expr = parse_or (depth + 1) in
+        let expr = parse_or columns (depth + 1) in
         skip_ws ();
         (match peek () with
         | Some ')' -> incr pos
@@ -1901,32 +2000,137 @@ let parse_fts_query query =
               "Invalid FTS query in duck search: unbalanced \
                parentheses");
         expr
-    | Some '"' -> Fts_leaf (parse_phrase None)
-    | Some '{' ->
-        error
-          "Unsupported FTS query syntax in duck search: column \
-           sets {...}: are not supported"
-    | Some '^' ->
-        error
-          "Unsupported FTS query syntax in duck search: ^ anchors \
-           are not supported"
+    | Some '{' -> parse_column_set columns depth
     | Some c when is_term_char c ->
         let word = read_word () in
         let after_word = !pos in
         skip_ws ();
-        if peek () = Some ':' then (
-          let column = String.lowercase_ascii word in
-          if not (List.mem column fts_columns) then
-            error
-              "Invalid FTS query in duck search: no such column: \
-               %s (columns are title, summary, user_text, \
-               assistant_text)"
-              word;
+        if peek () = Some ':' then begin
+          let column = check_column word in
           incr pos;
-          Fts_leaf (parse_column_body column))
-        else (
+          parse_column_body (intersect columns [ column ]) depth
+        end
+        else if word = "NEAR" && peek () = Some '(' then
+          parse_near columns
+        else begin
           pos := after_word;
-          Fts_leaf (leaf_of_bare_word None word))
+          Fts_leaf (leaf_of_bare_word columns false word)
+        end
+    | Some c ->
+        error
+          "Unsupported FTS query syntax in duck search: \
+           unexpected character '%c'"
+          c
+    | None ->
+        error
+          "Invalid FTS query in duck search: missing term after \
+           column filter"
+  and parse_column_set columns depth =
+    (* [pos] is at [{] *)
+    incr pos;
+    let cols = ref [] in
+    let continue = ref true in
+    while !continue do
+      skip_ws ();
+      match peek () with
+      | Some '}' ->
+          if !cols = [] then
+            error
+              "Invalid FTS query in duck search: empty column set";
+          incr pos;
+          continue := false
+      | Some c when is_term_char c ->
+          let column = check_column (read_word ()) in
+          if not (List.mem column !cols) then
+            cols := !cols @ [ column ]
+      | Some c ->
+          error
+            "Unsupported FTS query syntax in duck search: \
+             unexpected character '%c' in column set"
+            c
+      | None ->
+          error
+            "Invalid FTS query in duck search: unterminated \
+             column set"
+    done;
+    skip_ws ();
+    (match peek () with
+    | Some ':' -> incr pos
+    | _ ->
+        error
+          "Invalid FTS query in duck search: column set must \
+           be followed by :");
+    parse_column_body (intersect columns !cols) depth
+  and parse_or columns depth =
+    let left = ref (parse_and columns depth) in
+    while peek_word () = Some "OR" do
+      consume_word "OR";
+      left := Fts_or (!left, parse_and columns depth)
+    done;
+    !left
+  and parse_and columns depth =
+    let left = ref (parse_not columns depth) in
+    let continue = ref true in
+    while !continue do
+      match peek_word () with
+      | Some "AND" ->
+          consume_word "AND";
+          left := Fts_and (!left, parse_not columns depth)
+      | Some "OR" -> continue := false
+      | _ -> (
+          skip_ws ();
+          match peek () with
+          | Some c
+            when is_term_char c || c = '"' || c = '(' || c = '{'
+                 || c = '^' ->
+              (* implicit AND between adjacent primaries *)
+              left := Fts_and (!left, parse_not columns depth)
+          | _ -> continue := false)
+    done;
+    !left
+  and parse_not columns depth =
+    let left = ref (parse_primary columns depth) in
+    while peek_word () = Some "NOT" do
+      consume_word "NOT";
+      left := Fts_not (!left, parse_primary columns depth)
+    done;
+    !left
+  and parse_primary columns depth =
+    if depth > 32 then
+      error
+        "Invalid FTS query in duck search: parentheses nested \
+         too deeply (limit 32)";
+    skip_ws ();
+    match peek () with
+    | Some '(' ->
+        incr pos;
+        let expr = parse_or columns (depth + 1) in
+        skip_ws ();
+        (match peek () with
+        | Some ')' -> incr pos
+        | _ ->
+            error
+              "Invalid FTS query in duck search: unbalanced \
+               parentheses");
+        expr
+    | Some '"' -> Fts_leaf (parse_phrase columns false)
+    | Some '{' -> parse_column_set columns depth
+    | Some '^' -> parse_anchor columns
+    | Some c when is_term_char c ->
+        let word = read_word () in
+        let after_word = !pos in
+        skip_ws ();
+        if peek () = Some ':' then begin
+          let column = check_column word in
+          incr pos;
+          parse_column_body (intersect columns [ column ]) depth
+        end
+        else if word = "NEAR" && peek () = Some '(' then
+          parse_near columns
+        else begin
+          pos := after_word;
+          Fts_leaf (leaf_of_bare_word columns false word)
+        end
     | Some c ->
         error
           "Unsupported FTS query syntax in duck search: \
@@ -1936,7 +2140,7 @@ let parse_fts_query query =
         error "Invalid FTS query in duck search: unexpected end of query"
   in
   try
-    let expr = parse_or 0 in
+    let expr = parse_or None 0 in
     skip_ws ();
     if !pos < n then
       error
@@ -1950,76 +2154,185 @@ let fts_leaves expr =
   let rec go acc = function
     | Fts_leaf leaf -> leaf :: acc
     | Fts_and (a, b) | Fts_or (a, b) | Fts_not (a, b) -> go (go acc a) b
+    | Fts_near (_, operands) ->
+        List.fold_left (fun acc leaf -> leaf :: acc) acc operands
   in
   List.rev (go [] expr)
 
-let fts_positive_terms expr =
+(* NEAR groups in an expression, keyed by first operand id *)
+let fts_nears expr =
   let rec go acc = function
-    | Fts_leaf leaf ->
-        let tokens =
-          match leaf.fl_kind with
-          | Fts_term token | Fts_prefix token -> [ token ]
-          | Fts_phrase tokens -> tokens
-        in
-        List.fold_left
-          (fun acc token ->
-            if List.mem token acc then acc else token :: acc)
-          acc tokens
+    | Fts_leaf _ -> acc
+    | Fts_and (a, b) | Fts_or (a, b) | Fts_not (a, b) -> go (go acc a) b
+    | Fts_near (distance, operands) -> (distance, operands) :: acc
+  in
+  go [] expr
+
+let fts_positive_terms expr =
+  let add_leaf acc leaf =
+    let tokens =
+      match leaf.fl_kind with
+      | Fts_term token | Fts_prefix token -> [ token ]
+      | Fts_phrase tokens -> tokens
+    in
+    List.fold_left
+      (fun acc token ->
+        if List.mem token acc then acc else token :: acc)
+      acc tokens
+  in
+  let rec go acc = function
+    | Fts_leaf leaf -> add_leaf acc leaf
     | Fts_and (a, b) | Fts_or (a, b) -> go (go acc a) b
     | Fts_not (a, _) -> go acc a
+    | Fts_near (_, operands) -> List.fold_left add_leaf acc operands
   in
   List.sort
     (fun a b -> compare (String.length b) (String.length a))
     (go [] expr)
 
-let fts_column_matches column doc_type =
-  match (column, doc_type) with
-  | None, _ -> true
-  | Some "title", "title" -> true
-  | Some "summary", "compaction" -> true
-  | Some "user_text", "user" -> true
-  | Some "assistant_text", "assistant" -> true
-  | _ -> false
+let fts_column_matches columns doc_type =
+  match columns with
+  | None -> true
+  | Some cols ->
+      let column =
+        match doc_type with
+        | "title" -> "title"
+        | "compaction" -> "summary"
+        | "user" -> "user_text"
+        | "assistant" -> "assistant_text"
+        | other -> other
+      in
+      List.mem column cols
 
-(* Occurrences of one leaf in one doc: term hits, prefix hits
-   (query term stemmed first, then prefix against stemmed doc
-   tokens), or adjacent phrase instances (overlapping counts). *)
-let fts_leaf_count leaf doc_type tokens =
-  if not (fts_column_matches leaf.fl_column doc_type) then 0
+(* Occurrence intervals [(start, end)] of one leaf in one doc:
+   term hits, prefix hits (query term stemmed first, then
+   prefix against stemmed doc tokens), or adjacent phrase
+   instances (overlapping counts); an anchored leaf keeps
+   only the initial occurrence.  Sorted by start. *)
+let fts_leaf_intervals leaf doc_type tokens =
+  if not (fts_column_matches leaf.fl_columns doc_type) then []
   else
-    match leaf.fl_kind with
-    | Fts_term term ->
-        List.fold_left
-          (fun n token -> if token_matches token term then n + 1 else n)
-          0 tokens
-    | Fts_prefix term ->
-        let base =
-          if ascii_alpha term then porter_stem term else term
-        in
-        List.fold_left
-          (fun n token ->
-            let stemmed =
-              if ascii_alpha token then porter_stem token else token
-            in
-            if
-              String.length stemmed >= String.length base
-              && String.sub stemmed 0 (String.length base) = base
-            then n + 1
-            else n)
-          0 tokens
-    | Fts_phrase phrase ->
-        let tokens = Array.of_list tokens in
-        let phrase = Array.of_list phrase in
-        let count = ref 0 in
-        for i = 0 to Array.length tokens - Array.length phrase do
-          let rec matches j =
-            j >= Array.length phrase
-            || (token_matches tokens.(i + j) phrase.(j)
-                && matches (j + 1))
+    let intervals =
+      match leaf.fl_kind with
+      | Fts_term term ->
+          List.filter_map
+            (fun (i, token) ->
+              if token_matches token term then Some (i, i) else None)
+            (List.mapi (fun i token -> (i, token)) tokens)
+      | Fts_prefix term ->
+          let base =
+            if ascii_alpha term then porter_stem term else term
           in
-          if matches 0 then incr count
-        done;
-        !count
+          List.filter_map
+            (fun (i, token) ->
+              let stemmed =
+                if ascii_alpha token then porter_stem token else token
+              in
+              if
+                String.length stemmed >= String.length base
+                && String.sub stemmed 0 (String.length base) = base
+              then Some (i, i)
+              else None)
+            (List.mapi (fun i token -> (i, token)) tokens)
+      | Fts_phrase phrase ->
+          let tokens = Array.of_list tokens in
+          let phrase = Array.of_list phrase in
+          let acc = ref [] in
+          for i = 0 to Array.length tokens - Array.length phrase do
+            let rec matches j =
+              j >= Array.length phrase
+              || (token_matches tokens.(i + j) phrase.(j)
+                  && matches (j + 1))
+            in
+            if matches 0 then
+              acc := (i, i + Array.length phrase - 1) :: !acc
+          done;
+          List.rev !acc
+    in
+    if leaf.fl_anchor then
+      List.filter (fun (start, _) -> start = 0) intervals
+    else intervals
+
+let fts_leaf_count leaf doc_type tokens =
+  List.length (fts_leaf_intervals leaf doc_type tokens)
+
+(* NEAR participation (phase 61, probed against FTS5): a
+   selection of one interval per operand (the same occurrence
+   may serve several operands) is within distance when
+   [max start - min end - 1 <= distance] -- tokens strictly
+   between the extreme intervals, intermediate operands'
+   tokens included.  An occurrence participates when some
+   within-distance selection includes it; FTS5 bm25 counts
+   exactly those occurrences as the operand's tf, with the
+   operand's own df.  Returns [(matched, participating tf per
+   operand)].
+
+   Algorithm: anchor on an interval [a] as the selection's
+   minimum-end interval; then every operand needs an interval
+   with [end >= a.end] and [start <= a.end + 1 + distance]
+   (per operand the interval length is fixed, so that is a
+   start range), and every interval in that range for its
+   operand participates through this anchor. *)
+let fts_near_participation distance operand_intervals =
+  let operands = Array.of_list operand_intervals in
+  let k = Array.length operands in
+  let starts =
+    Array.map
+      (fun intervals -> Array.of_list (List.map fst intervals))
+      operands
+  in
+  let lengths =
+    Array.map
+      (function
+        | (start, end_) :: _ -> end_ - start + 1
+        | [] -> 1)
+      operands
+  in
+  let participating =
+    Array.map (fun intervals -> Array.make (List.length intervals) false)
+      operands
+  in
+  (* first index in sorted [arr] with value >= [value] *)
+  let lower_bound arr value =
+    let lo = ref 0 and hi = ref (Array.length arr) in
+    while !lo < !hi do
+      let mid = (!lo + !hi) / 2 in
+      if arr.(mid) < value then lo := mid + 1 else hi := mid
+    done;
+    !lo
+  in
+  let matched = ref false in
+  Array.iteri
+    (fun _anchor_operand intervals ->
+      List.iter
+        (fun (_a_start, a_end) ->
+          let right = a_end + 1 + distance in
+          let ranges =
+            Array.mapi
+              (fun j _ ->
+                let lo = lower_bound starts.(j) (a_end - lengths.(j) + 1) in
+                let hi = lower_bound starts.(j) (right + 1) in
+                (lo, hi))
+              operands
+          in
+          if Array.for_all (fun (lo, hi) -> hi > lo) ranges then begin
+            matched := true;
+            Array.iteri
+              (fun j (lo, hi) ->
+                for i = lo to hi - 1 do
+                  participating.(j).(i) <- true
+                done)
+              ranges
+          end)
+        intervals)
+    operands;
+  ignore k;
+  ( !matched,
+    Array.to_list
+      (Array.map
+         (fun flags ->
+           Array.fold_left (fun n flag -> if flag then n + 1 else n) 0 flags)
+         participating) )
 
 type duck_doc = {
   dd_session : duck_session;
@@ -2768,20 +3081,27 @@ let idx_term_positions index term =
        ~default:[]);
   !acc
 
-let idx_counts_of_positions index column positions verify =
-  let counts = Hashtbl.create 64 in
+(* occurrence intervals per live doc for one leaf,
+   column-filtered and anchor-filtered, sorted by start;
+   [length] is the interval length (1, or the phrase length) *)
+let idx_intervals_of_positions index columns positions verify length =
+  let intervals = Hashtbl.create 64 in
   List.iter
     (fun (uid, pos) ->
       match Hashtbl.find_opt index.ix_docs uid with
       | Some doc
-        when fts_column_matches column doc.xd_type && verify doc pos ->
+        when fts_column_matches columns doc.xd_type && verify doc pos ->
           let current =
-            Option.value (Hashtbl.find_opt counts uid) ~default:0
+            Option.value (Hashtbl.find_opt intervals uid) ~default:[]
           in
-          Hashtbl.replace counts uid (current + 1)
+          Hashtbl.replace intervals uid ((pos, pos + length - 1) :: current)
       | _ -> ())
     positions;
-  counts
+  Hashtbl.filter_map_inplace
+    (fun _uid list ->
+      match List.sort compare list with [] -> None | sorted -> Some sorted)
+    intervals;
+  intervals
 
 let idx_prefix_positions index base =
   let _, present, greater = StringMap.split base index.ix_stem in
@@ -2812,49 +3132,62 @@ let idx_prefix_positions index base =
   StringMap.iter (fun _ positions -> acc := positions @ !acc) range;
   !acc
 
-(* tf per live doc for one leaf, column-filtered; df is the
-   size of the result, as in the scan's corpus-wide count. *)
-let idx_leaf_counts index (leaf : fts_leaf) =
-  match leaf.fl_kind with
-  | Fts_term term ->
-      idx_counts_of_positions index leaf.fl_column
-        (idx_term_positions index term)
-        (fun doc pos -> token_matches doc.xd_tokens.(pos) term)
-  | Fts_prefix term ->
-      let base = if ascii_alpha term then porter_stem term else term in
-      idx_counts_of_positions index leaf.fl_column
-        (idx_prefix_positions index base)
-        (fun _ _ -> true)
-  | Fts_phrase phrase ->
-      let phrase = Array.of_list phrase in
-      let buckets =
-        Array.map (idx_term_positions index) phrase
-      in
-      let anchor = ref 0 in
-      Array.iteri
-        (fun i positions ->
-          if List.length positions < List.length buckets.(!anchor)
-          then anchor := i)
-        buckets;
-      let anchor = !anchor in
-      idx_counts_of_positions index leaf.fl_column buckets.(anchor)
-        (fun doc pos ->
-          let start = pos - anchor in
-          start >= 0
-          && start + Array.length phrase <= Array.length doc.xd_tokens
-          &&
-          let rec matches j =
-            j >= Array.length phrase
-            || (token_matches doc.xd_tokens.(start + j) phrase.(j)
-                && matches (j + 1))
-          in
-          matches 0)
+(* occurrence intervals per live doc for one leaf; df is the
+   size of the result, tf the interval count, as in the
+   scan's corpus-wide count.  A phrase leaf's positions are
+   phrase starts (the anchor bucket position shifted). *)
+let idx_leaf_intervals index (leaf : fts_leaf) =
+  let intervals =
+    match leaf.fl_kind with
+    | Fts_term term ->
+        idx_intervals_of_positions index leaf.fl_columns
+          (idx_term_positions index term)
+          (fun doc pos ->
+            (not leaf.fl_anchor || pos = 0)
+            && token_matches doc.xd_tokens.(pos) term)
+          1
+    | Fts_prefix term ->
+        let base = if ascii_alpha term then porter_stem term else term in
+        idx_intervals_of_positions index leaf.fl_columns
+          (idx_prefix_positions index base)
+          (fun _ pos -> not leaf.fl_anchor || pos = 0)
+          1
+    | Fts_phrase phrase ->
+        let phrase = Array.of_list phrase in
+        let buckets = Array.map (idx_term_positions index) phrase in
+        let anchor = ref 0 in
+        Array.iteri
+          (fun i positions ->
+            if List.length positions < List.length buckets.(!anchor) then
+              anchor := i)
+          buckets;
+        let anchor = !anchor in
+        let starts =
+          List.map (fun (uid, pos) -> (uid, pos - anchor)) buckets.(anchor)
+        in
+        idx_intervals_of_positions index leaf.fl_columns starts
+          (fun doc start ->
+            start >= 0
+            && (not leaf.fl_anchor || start = 0)
+            && start + Array.length phrase <= Array.length doc.xd_tokens
+            &&
+            let rec matches j =
+              j >= Array.length phrase
+              || (token_matches doc.xd_tokens.(start + j) phrase.(j)
+                  && matches (j + 1))
+            in
+            matches 0)
+          (Array.length phrase)
+  in
+  intervals
 
 let fts_positive_leaf_ids expr =
   let rec go acc = function
     | Fts_leaf leaf -> leaf.fl_id :: acc
     | Fts_and (a, b) | Fts_or (a, b) -> go (go acc a) b
     | Fts_not (a, _) -> go acc a
+    | Fts_near (_, operands) ->
+        List.fold_left (fun acc leaf -> leaf.fl_id :: acc) acc operands
   in
   go [] expr
 
@@ -2951,6 +3284,7 @@ let search_sessions_duck_scan duck input expr terms snippet_terms limit =
                     (* phase 22: boolean match over leaves, bm25
                        summed through satisfied subexpressions *)
                     let leaves = fts_leaves expr in
+                    let nears = fts_nears expr in
                     let leaf_idf =
                       List.map
                         (fun leaf ->
@@ -2978,6 +3312,27 @@ let search_sessions_duck_scan duck input expr terms snippet_terms limit =
                                    fts_leaf_count leaf doc.dd_type
                                      tokens ))
                                leaves
+                           in
+                           (* phase 61: NEAR match and
+                              participating tf per group,
+                              keyed by first operand id *)
+                           let near_results =
+                             List.map
+                               (fun (distance, operands) ->
+                                 let matched, tfs =
+                                   fts_near_participation distance
+                                     (List.map
+                                        (fun leaf ->
+                                          fts_leaf_intervals leaf
+                                            doc.dd_type tokens)
+                                        operands)
+                                 in
+                                 ( (List.hd operands).fl_id,
+                                   matched,
+                                   List.map2
+                                     (fun leaf tf -> (leaf.fl_id, tf))
+                                     operands tfs ))
+                               nears
                            in
                            let rec eval = function
                              | Fts_leaf leaf ->
@@ -3009,6 +3364,25 @@ let search_sessions_duck_scan duck input expr terms snippet_terms limit =
                                    if matched_a && not matched_b then
                                      score_a
                                    else 0.0 )
+                             | Fts_near (_, operands) ->
+                                 let _, matched, tfs =
+                                   List.find
+                                     (fun (key, _, _) ->
+                                       key = (List.hd operands).fl_id)
+                                     near_results
+                                 in
+                                 ( matched,
+                                   if not matched then 0.0
+                                   else
+                                     List.fold_left
+                                       (fun acc (id, tf) ->
+                                         if tf = 0 then acc
+                                         else
+                                           acc
+                                           +. contribution doc len
+                                                (List.assoc id leaf_idf)
+                                                tf)
+                                       0.0 tfs )
                            in
                            let matched, score = eval expr in
                            if matched then Some (score, doc) else None)
@@ -3047,21 +3421,23 @@ let search_sessions_duck_index duck input expr terms snippet_terms limit =
             (fun i term ->
               {
                 fl_id = i + 1;
-                fl_column = None;
+                fl_columns = None;
+                fl_anchor = false;
                 fl_kind = Fts_term term;
               })
             terms
       | Some expr -> fts_leaves expr
     in
-    let leaf_counts =
+    let leaf_intervals =
       List.map
-        (fun leaf -> (leaf.fl_id, idx_leaf_counts index leaf))
+        (fun leaf -> (leaf.fl_id, idx_leaf_intervals index leaf))
         leaves
     in
     let leaf_idf =
       List.map
-        (fun (id, counts) -> (id, idf_of_df (Hashtbl.length counts)))
-        leaf_counts
+        (fun (id, intervals) ->
+          (id, idf_of_df (Hashtbl.length intervals)))
+        leaf_intervals
     in
     let positive_ids =
       match expr with
@@ -3071,18 +3447,46 @@ let search_sessions_duck_index duck input expr terms snippet_terms limit =
     let candidates = Hashtbl.create 64 in
     List.iter
       (fun id ->
-        match List.assoc_opt id leaf_counts with
-        | Some counts ->
+        match List.assoc_opt id leaf_intervals with
+        | Some intervals ->
             Hashtbl.iter
               (fun uid _ -> Hashtbl.replace candidates uid ())
-              counts
+              intervals
         | None -> ())
       positive_ids;
     let tf_of id uid =
-      match List.assoc_opt id leaf_counts with
-      | Some counts ->
-          Option.value (Hashtbl.find_opt counts uid) ~default:0
+      match List.assoc_opt id leaf_intervals with
+      | Some intervals ->
+          Option.value
+            (Option.map List.length (Hashtbl.find_opt intervals uid))
+            ~default:0
       | None -> 0
+    in
+    (* phase 61: NEAR match and participating tf per group
+       and doc, memoized by (first operand id, uid) *)
+    let near_memo = Hashtbl.create 64 in
+    let near_eval distance operands uid =
+      let key = ((List.hd operands).fl_id, uid) in
+      match Hashtbl.find_opt near_memo key with
+      | Some result -> result
+      | None ->
+          let matched, tfs =
+            fts_near_participation distance
+              (List.map
+                 (fun leaf ->
+                   match List.assoc_opt leaf.fl_id leaf_intervals with
+                   | Some intervals ->
+                       Option.value (Hashtbl.find_opt intervals uid)
+                         ~default:[]
+                   | None -> [])
+                 operands)
+          in
+          let result =
+            ( matched,
+              List.map2 (fun leaf tf -> (leaf.fl_id, tf)) operands tfs )
+          in
+          Hashtbl.replace near_memo key result;
+          result
     in
     let raw = ref [] in
     Hashtbl.iter
@@ -3138,6 +3542,22 @@ let search_sessions_duck_index duck input expr terms snippet_terms limit =
                                 if matched_a && not matched_b then
                                   score_a
                                 else 0.0 )
+                          | Fts_near (distance, operands) ->
+                              let matched, tfs =
+                                near_eval distance operands uid
+                              in
+                              ( matched,
+                                if not matched then 0.0
+                                else
+                                  List.fold_left
+                                    (fun acc (id, tf) ->
+                                      if tf = 0 then acc
+                                      else
+                                        acc
+                                        +. contribution doc
+                                             (List.assoc id leaf_idf)
+                                             tf)
+                                    0.0 tfs )
                         in
                         eval expr
                   in
