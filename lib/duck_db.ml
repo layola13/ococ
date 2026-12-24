@@ -6386,15 +6386,33 @@ let artifact_list db =
   | Ok rows -> rows
   | Error _ -> []
 
-let artifact_put db row =
-  p15_put db artifact_table (artifact_cells row) (function
+(* Phase 105: classified twins for the remaining p15
+   domain writes (artifact / automation / blob / blob_ref /
+   blob_v2 / blob_ref_v2 here, credential / env_secret
+   below) on the phase-94/104 classified cores.  Kind at
+   the raise site, historical message verbatim; the plain
+   forms are string wrappers, except [blob_v2_update],
+   whose plain form swallows its getter (corrupt / io /
+   no-table all read as "no such row", [Ok false]) and
+   keeps that exact shape -- its twin reads classified,
+   refuses, and writes nothing. *)
+let artifact_put_classified db row =
+  p15_put_classified db artifact_table (artifact_cells row) (function
     | Text id :: _ -> id = row.art_id
     | _ -> false)
 
-let artifact_delete db id =
-  p15_delete db artifact_table (function
+let artifact_put db row =
+  Result.map_error classified_error_to_string
+    (artifact_put_classified db row)
+
+let artifact_delete_classified db id =
+  p15_delete_classified db artifact_table (function
     | Text k :: _ -> k = id
     | _ -> false)
+
+let artifact_delete db id =
+  Result.map_error classified_error_to_string
+    (artifact_delete_classified db id)
 
 (* ---- automation ---- *)
 
@@ -6513,15 +6531,23 @@ let automation_list db =
   | Ok rows -> rows
   | Error _ -> []
 
-let automation_put db row =
-  p15_put db automation_table (automation_cells row) (function
+let automation_put_classified db row =
+  p15_put_classified db automation_table (automation_cells row) (function
     | Text id :: _ -> id = row.aut_id
     | _ -> false)
 
-let automation_delete db id =
-  p15_delete db automation_table (function
+let automation_put db row =
+  Result.map_error classified_error_to_string
+    (automation_put_classified db row)
+
+let automation_delete_classified db id =
+  p15_delete_classified db automation_table (function
     | Text k :: _ -> k = id
     | _ -> false)
+
+let automation_delete db id =
+  Result.map_error classified_error_to_string
+    (automation_delete_classified db id)
 
 (* ---- blob (legacy, data inline) ---- *)
 
@@ -6596,15 +6622,23 @@ let blob_list db =
   | Error _ -> []
 
 (* data over the 1MiB cell bound errors and keeps the old row *)
-let blob_put db row =
-  p15_put db blob_table (blob_cells row) (function
+let blob_put_classified db row =
+  p15_put_classified db blob_table (blob_cells row) (function
     | Text hash :: _ -> hash = row.blo_hash
     | _ -> false)
 
-let blob_delete db hash =
-  p15_delete db blob_table (function
+let blob_put db row =
+  Result.map_error classified_error_to_string
+    (blob_put_classified db row)
+
+let blob_delete_classified db hash =
+  p15_delete_classified db blob_table (function
     | Text k :: _ -> k = hash
     | _ -> false)
+
+let blob_delete db hash =
+  Result.map_error classified_error_to_string
+    (blob_delete_classified db hash)
 
 (* ---- blob_ref (legacy) ---- *)
 
@@ -6664,28 +6698,44 @@ let blob_ref_list_session db session_id =
   | Ok rows -> rows
   | Error _ -> []
 
-let blob_ref_put db row =
-  p15_put db blob_ref_table (blob_ref_cells row) (function
+let blob_ref_put_classified db row =
+  p15_put_classified db blob_ref_table (blob_ref_cells row) (function
     | [ Text s; Text m; Text h; _ ] ->
         s = row.bref_session_id && m = row.bref_message_id
         && h = row.bref_hash
     | _ -> false)
 
-let blob_ref_delete db session_id message_id hash =
-  p15_delete db blob_ref_table (function
+let blob_ref_put db row =
+  Result.map_error classified_error_to_string
+    (blob_ref_put_classified db row)
+
+let blob_ref_delete_classified db session_id message_id hash =
+  p15_delete_classified db blob_ref_table (function
     | [ Text s; Text m; Text h; _ ] ->
         s = session_id && m = message_id && h = hash
     | _ -> false)
 
-let blob_ref_delete_session db session_id =
-  delete_where db blob_ref_table (function
+let blob_ref_delete db session_id message_id hash =
+  Result.map_error classified_error_to_string
+    (blob_ref_delete_classified db session_id message_id hash)
+
+let blob_ref_delete_session_classified db session_id =
+  delete_where_classified db blob_ref_table (function
     | Text s :: _ -> s = session_id
     | _ -> false)
 
-let blob_ref_delete_hash db hash =
-  delete_where db blob_ref_table (function
+let blob_ref_delete_session db session_id =
+  Result.map_error classified_error_to_string
+    (blob_ref_delete_session_classified db session_id)
+
+let blob_ref_delete_hash_classified db hash =
+  delete_where_classified db blob_ref_table (function
     | [ _; _; Text h; _ ] -> h = hash
     | _ -> false)
+
+let blob_ref_delete_hash db hash =
+  Result.map_error classified_error_to_string
+    (blob_ref_delete_hash_classified db hash)
 
 (* ---- blob_v2 (catalog; bytes stay files) ---- *)
 
@@ -6772,18 +6822,48 @@ let blob_v2_list db =
   | Ok rows -> rows
   | Error _ -> []
 
-let blob_v2_insert db row =
-  p15_insert db blob_v2_table (blob_v2_cells row)
+let blob_v2_insert_classified db row =
+  p15_insert_classified db blob_v2_table (blob_v2_cells row)
     (function Text id :: _ -> id = row.bv2_id | _ -> false)
     ("blob_v2.id: " ^ row.bv2_id)
 
-let blob_v2_put db row =
-  p15_put db blob_v2_table (blob_v2_cells row) (function
+let blob_v2_insert db row =
+  Result.map_error classified_error_to_string
+    (blob_v2_insert_classified db row)
+
+let blob_v2_put_classified db row =
+  p15_put_classified db blob_v2_table (blob_v2_cells row) (function
     | Text id :: _ -> id = row.bv2_id
     | _ -> false)
 
+let blob_v2_put db row =
+  Result.map_error classified_error_to_string
+    (blob_v2_put_classified db row)
+
 (* blob_store update: name/metadata when given, time_updated
-   always; returns whether the row exists *)
+   always; returns whether the row exists.  Phase 105: the
+   classified twin reads through the classified getter and
+   refuses (writing nothing) where the plain form below
+   swallows the getter error as "no such row" ([Ok false]
+   on corrupt / io / no-table alike, historical shape
+   pinned by test). *)
+let blob_v2_update_classified db id ~name ~metadata ~updated =
+  match blob_v2_get_classified db id with
+  | Error _ as e -> e
+  | Ok None -> Ok false
+  | Ok (Some old) ->
+      let row =
+        { old with
+          bv2_name =
+            (match name with Some _ -> name | None -> old.bv2_name);
+          bv2_metadata =
+            (match metadata with
+             | Some _ -> metadata
+             | None -> old.bv2_metadata);
+          bv2_updated = updated }
+      in
+      Result.map (fun () -> true) (blob_v2_put_classified db row)
+
 let blob_v2_update db id ~name ~metadata ~updated =
   match blob_v2_get db id with
   | None -> Ok false
@@ -6800,10 +6880,14 @@ let blob_v2_update db id ~name ~metadata ~updated =
       in
       Result.map (fun () -> true) (blob_v2_put db row)
 
-let blob_v2_delete db id =
-  p15_delete db blob_v2_table (function
+let blob_v2_delete_classified db id =
+  p15_delete_classified db blob_v2_table (function
     | Text k :: _ -> k = id
     | _ -> false)
+
+let blob_v2_delete db id =
+  Result.map_error classified_error_to_string
+    (blob_v2_delete_classified db id)
 
 (* Covering-meta path does not read row bytes, so row
    corruption stays invisible there (phase-88
@@ -6918,28 +7002,44 @@ let blob_ref_v2_exists_blob db blob_id =
   | Ok v -> v
   | Error _ -> false
 
-let blob_ref_v2_put db row =
-  p15_put db blob_ref_v2_table (blob_ref_v2_cells row) (function
+let blob_ref_v2_put_classified db row =
+  p15_put_classified db blob_ref_v2_table (blob_ref_v2_cells row) (function
     | [ Text s; Text m; Text b; _ ] ->
         s = row.br2_session_id && m = row.br2_message_id
         && b = row.br2_blob_id
     | _ -> false)
 
-let blob_ref_v2_delete db session_id message_id blob_id =
-  p15_delete db blob_ref_v2_table (function
+let blob_ref_v2_put db row =
+  Result.map_error classified_error_to_string
+    (blob_ref_v2_put_classified db row)
+
+let blob_ref_v2_delete_classified db session_id message_id blob_id =
+  p15_delete_classified db blob_ref_v2_table (function
     | [ Text s; Text m; Text b; _ ] ->
         s = session_id && m = message_id && b = blob_id
     | _ -> false)
 
-let blob_ref_v2_delete_session db session_id =
-  delete_where db blob_ref_v2_table (function
+let blob_ref_v2_delete db session_id message_id blob_id =
+  Result.map_error classified_error_to_string
+    (blob_ref_v2_delete_classified db session_id message_id blob_id)
+
+let blob_ref_v2_delete_session_classified db session_id =
+  delete_where_classified db blob_ref_v2_table (function
     | Text s :: _ -> s = session_id
     | _ -> false)
 
-let blob_ref_v2_delete_blob db blob_id =
-  delete_where db blob_ref_v2_table (function
+let blob_ref_v2_delete_session db session_id =
+  Result.map_error classified_error_to_string
+    (blob_ref_v2_delete_session_classified db session_id)
+
+let blob_ref_v2_delete_blob_classified db blob_id =
+  delete_where_classified db blob_ref_v2_table (function
     | [ _; _; Text b; _ ] -> b = blob_id
     | _ -> false)
+
+let blob_ref_v2_delete_blob db blob_id =
+  Result.map_error classified_error_to_string
+    (blob_ref_v2_delete_blob_classified db blob_id)
 
 
 (* ---- codemode_repl family (phase 16) ---- *)
@@ -7733,18 +7833,26 @@ let credential_list_integration db integration_id =
   | Ok rows -> rows
   | Error _ -> []
 
-let credential_put db row =
-  p15_put db credential_table (credential_cells row)
+let credential_put_classified db row =
+  p15_put_classified db credential_table (credential_cells row)
     (fun cells ->
       match credential_row_of_cells cells with
       | Some r -> r.cr_id = row.cr_id
       | None -> false)
 
-let credential_delete db id =
-  p15_delete db credential_table (fun cells ->
+let credential_put db row =
+  Result.map_error classified_error_to_string
+    (credential_put_classified db row)
+
+let credential_delete_classified db id =
+  p15_delete_classified db credential_table (fun cells ->
       match credential_row_of_cells cells with
       | Some r -> r.cr_id = id
       | None -> false)
+
+let credential_delete db id =
+  Result.map_error classified_error_to_string
+    (credential_delete_classified db id)
 
 let env_secret_table = "env_secret"
 
@@ -7813,8 +7921,8 @@ let env_secret_get_key db scope_key name =
    position; a row with the same id under another key is also
    replaced (sqlite PK conflict would error; the dispatch
    layer pre-checks and reports instead). *)
-let env_secret_put db row =
-  p15_put db env_secret_table (env_secret_cells row)
+let env_secret_put_classified db row =
+  p15_put_classified db env_secret_table (env_secret_cells row)
     (fun cells ->
       match env_secret_row_of_cells cells with
       | Some r ->
@@ -7822,19 +7930,31 @@ let env_secret_put db row =
           || r.es_id = row.es_id
       | None -> false)
 
-let env_secret_delete db scope_key name =
-  p15_delete db env_secret_table (fun cells ->
+let env_secret_put db row =
+  Result.map_error classified_error_to_string
+    (env_secret_put_classified db row)
+
+let env_secret_delete_classified db scope_key name =
+  p15_delete_classified db env_secret_table (fun cells ->
       match env_secret_row_of_cells cells with
       | Some r -> r.es_scope_key = scope_key && r.es_name = name
       | None -> false)
 
+let env_secret_delete db scope_key name =
+  Result.map_error classified_error_to_string
+    (env_secret_delete_classified db scope_key name)
+
 (* FK CASCADE compensation: deleting a project drops its
    project-scoped secret rows when the caller asks. *)
-let env_secret_delete_project db project_id =
-  p15_delete db env_secret_table (fun cells ->
+let env_secret_delete_project_classified db project_id =
+  p15_delete_classified db env_secret_table (fun cells ->
       match env_secret_row_of_cells cells with
       | Some r -> r.es_project_id = Some project_id
       | None -> false)
+
+let env_secret_delete_project db project_id =
+  Result.map_error classified_error_to_string
+    (env_secret_delete_project_classified db project_id)
 
 (* FK parent-row checks (phase 20), kept as dispatch-layer
    early errors inside the shared duck lock.  Since phase 24
@@ -18201,11 +18321,19 @@ let artifact_list db =
 let artifact_list_classified db =
   with_db_lock db (fun () -> artifact_list_classified db)
 
+(* Phase 105: p15 domain-write classified twins take the
+   same per-db lock as their plain forms. *)
 let artifact_put db a1 =
   with_db_lock db (fun () -> artifact_put db a1)
 
+let artifact_put_classified db a1 =
+  with_db_lock db (fun () -> artifact_put_classified db a1)
+
 let artifact_delete db a1 =
   with_db_lock db (fun () -> artifact_delete db a1)
+
+let artifact_delete_classified db a1 =
+  with_db_lock db (fun () -> artifact_delete_classified db a1)
 
 let automation_init db =
   with_db_lock db (fun () -> automation_init db)
@@ -18231,8 +18359,14 @@ let automation_list_classified db =
 let automation_put db a1 =
   with_db_lock db (fun () -> automation_put db a1)
 
+let automation_put_classified db a1 =
+  with_db_lock db (fun () -> automation_put_classified db a1)
+
 let automation_delete db a1 =
   with_db_lock db (fun () -> automation_delete db a1)
+
+let automation_delete_classified db a1 =
+  with_db_lock db (fun () -> automation_delete_classified db a1)
 
 let blob_init db =
   with_db_lock db (fun () -> blob_init db)
@@ -18258,8 +18392,14 @@ let blob_list_classified db =
 let blob_put db a1 =
   with_db_lock db (fun () -> blob_put db a1)
 
+let blob_put_classified db a1 =
+  with_db_lock db (fun () -> blob_put_classified db a1)
+
 let blob_delete db a1 =
   with_db_lock db (fun () -> blob_delete db a1)
+
+let blob_delete_classified db a1 =
+  with_db_lock db (fun () -> blob_delete_classified db a1)
 
 let blob_ref_init db =
   with_db_lock db (fun () -> blob_ref_init db)
@@ -18279,14 +18419,26 @@ let blob_ref_list_session_classified db a1 =
 let blob_ref_put db a1 =
   with_db_lock db (fun () -> blob_ref_put db a1)
 
+let blob_ref_put_classified db a1 =
+  with_db_lock db (fun () -> blob_ref_put_classified db a1)
+
 let blob_ref_delete db a1 a2 a3 =
   with_db_lock db (fun () -> blob_ref_delete db a1 a2 a3)
+
+let blob_ref_delete_classified db a1 a2 a3 =
+  with_db_lock db (fun () -> blob_ref_delete_classified db a1 a2 a3)
 
 let blob_ref_delete_session db a1 =
   with_db_lock db (fun () -> blob_ref_delete_session db a1)
 
+let blob_ref_delete_session_classified db a1 =
+  with_db_lock db (fun () -> blob_ref_delete_session_classified db a1)
+
 let blob_ref_delete_hash db a1 =
   with_db_lock db (fun () -> blob_ref_delete_hash db a1)
+
+let blob_ref_delete_hash_classified db a1 =
+  with_db_lock db (fun () -> blob_ref_delete_hash_classified db a1)
 
 let blob_v2_init db =
   with_db_lock db (fun () -> blob_v2_init db)
@@ -18312,14 +18464,27 @@ let blob_v2_list_classified db =
 let blob_v2_insert db a1 =
   with_db_lock db (fun () -> blob_v2_insert db a1)
 
+let blob_v2_insert_classified db a1 =
+  with_db_lock db (fun () -> blob_v2_insert_classified db a1)
+
 let blob_v2_put db a1 =
   with_db_lock db (fun () -> blob_v2_put db a1)
+
+let blob_v2_put_classified db a1 =
+  with_db_lock db (fun () -> blob_v2_put_classified db a1)
 
 let blob_v2_update db a1 ~name ~metadata ~updated =
   with_db_lock db (fun () -> blob_v2_update db a1 ~name ~metadata ~updated)
 
+let blob_v2_update_classified db a1 ~name ~metadata ~updated =
+  with_db_lock db
+    (fun () -> blob_v2_update_classified db a1 ~name ~metadata ~updated)
+
 let blob_v2_delete db a1 =
   with_db_lock db (fun () -> blob_v2_delete db a1)
+
+let blob_v2_delete_classified db a1 =
+  with_db_lock db (fun () -> blob_v2_delete_classified db a1)
 
 let blob_v2_hash_exists db a1 =
   with_db_lock db (fun () -> blob_v2_hash_exists db a1)
@@ -18351,14 +18516,26 @@ let blob_ref_v2_exists_blob_classified db a1 =
 let blob_ref_v2_put db a1 =
   with_db_lock db (fun () -> blob_ref_v2_put db a1)
 
+let blob_ref_v2_put_classified db a1 =
+  with_db_lock db (fun () -> blob_ref_v2_put_classified db a1)
+
 let blob_ref_v2_delete db a1 a2 a3 =
   with_db_lock db (fun () -> blob_ref_v2_delete db a1 a2 a3)
+
+let blob_ref_v2_delete_classified db a1 a2 a3 =
+  with_db_lock db (fun () -> blob_ref_v2_delete_classified db a1 a2 a3)
 
 let blob_ref_v2_delete_session db a1 =
   with_db_lock db (fun () -> blob_ref_v2_delete_session db a1)
 
+let blob_ref_v2_delete_session_classified db a1 =
+  with_db_lock db (fun () -> blob_ref_v2_delete_session_classified db a1)
+
 let blob_ref_v2_delete_blob db a1 =
   with_db_lock db (fun () -> blob_ref_v2_delete_blob db a1)
+
+let blob_ref_v2_delete_blob_classified db a1 =
+  with_db_lock db (fun () -> blob_ref_v2_delete_blob_classified db a1)
 
 let codemode_repl_blob_init db =
   with_db_lock db (fun () -> codemode_repl_blob_init db)
@@ -18577,8 +18754,14 @@ let credential_list_integration_classified db a1 =
 let credential_put db a1 =
   with_db_lock db (fun () -> credential_put db a1)
 
+let credential_put_classified db a1 =
+  with_db_lock db (fun () -> credential_put_classified db a1)
+
 let credential_delete db a1 =
   with_db_lock db (fun () -> credential_delete db a1)
+
+let credential_delete_classified db a1 =
+  with_db_lock db (fun () -> credential_delete_classified db a1)
 
 let env_secret_init db =
   with_db_lock db (fun () -> env_secret_init db)
@@ -18598,11 +18781,20 @@ let env_secret_get_key_classified db a1 a2 =
 let env_secret_put db a1 =
   with_db_lock db (fun () -> env_secret_put db a1)
 
+let env_secret_put_classified db a1 =
+  with_db_lock db (fun () -> env_secret_put_classified db a1)
+
 let env_secret_delete db a1 a2 =
   with_db_lock db (fun () -> env_secret_delete db a1 a2)
 
+let env_secret_delete_classified db a1 a2 =
+  with_db_lock db (fun () -> env_secret_delete_classified db a1 a2)
+
 let env_secret_delete_project db a1 =
   with_db_lock db (fun () -> env_secret_delete_project db a1)
+
+let env_secret_delete_project_classified db a1 =
+  with_db_lock db (fun () -> env_secret_delete_project_classified db a1)
 
 let fk_project db a1 a2 =
   with_db_lock db (fun () -> fk_project db a1 a2)

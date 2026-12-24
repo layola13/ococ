@@ -10189,3 +10189,94 @@ No such file or directory`。调用方只能匹配英文
   类，无格式与覆盖面变化。候选尾巴余：p15 族
   域写表面与 sqlite_file 分类、增量压实、重复
   强制键双文档语义、doclist index 页性能。
+
+## 第一百零五阶段（2026-12-24，p15 族域写错误分类）
+
+选题理由：四个候选中边际最高。p15 族是域写分类
+（phase94–104）唯一剩下的表面：核心自
+phase94/104 起已 classified、只缺域双子，一次收
+完即域写分类闭合；且含一个吞错形
+blob_v2_update。sqlite_file 分类面仍大于本组、增
+量压实要动快照格式与崩溃恢复、重复强制键双文档
+phase81 已评面过大。只合成数据，未碰真实
+opencode.db。
+
+### 复现（修前，合成数据）
+
+八表（artifact/automation/blob/blob_ref/blob_v2/
+blob_ref_v2/credential/env_secret）各 200 行落盘：
+翻转 blob_v2 段 nam00042 行字节后 all 报 0 行、
+get 报 None，blob_v2_update 已有 id 报 Ok false
+——损坏与无此行不可区分、更新静默丢失；
+blob_v2_put/insert/delete 全报裸字符串 `corrupt
+db file: frame checksum mismatch`。无表时
+artifact_put 报裸 `no such table: artifact`、
+blob_v2_update 仍 Ok false。删基文件后
+artifact_put/credential_delete 报裸 `load: No
+such file or directory`、blob_v2_update 仍 Ok
+false。调用方只能匹配英文前缀区分损坏/io/无表，
+update 更无任何信号。
+
+### 机制（无格式变更，DUCKDB7）
+
+- 新增 classified 双子 23 个：artifact/automation/
+  blob/blob_ref/blob_v2/blob_ref_v2/credential/
+  env_secret 的全部 put/delete/insert/update 与
+  delete_session/delete_hash/delete_blob/
+  delete_project，kind 复用 phase71 的 error_kind
+  （不新增构造子）。corrupt=段校验失败，io=懒读
+  OS 拒绝，other=无表/单元格界/FK 拒绝/UNIQUE 重
+  复/基文件被替换。分类在失败产生处定，不事后解
+  析消息；消息与旧面逐字相同（测试逐形钉死，含
+  单元格界、FK 与 UNIQUE 三条）。
+- 吞错双子 blob_v2_update_classified 内部读改走
+  classified getter 且失败即拒绝、什么都不写：段
+  损坏/删基文件/无表不再报 Ok false。旧面行为逐
+  字不变（含吞错：旧 update 三形 Ok false 测试钉
+  死）——安全形是双子，调用方改线不在本阶段，不
+  静默重定义旧面。其余 22 个旧面改为双子的字符
+  串包装，消息逐字不变。
+- 新 db-first 入口按 phase84 规矩同步加 per-db
+  锁包装（23 个双子）。
+
+### 诚实界
+
+- 域写分类至此闭合；sqlite_file 的 MATCH/导入导
+  出错误仍未分类。本阶段只收 p15 族 23 个写入口。
+- 旧面 blob_v2_update 的吞错形状仍在，须调用方改
+  用双子才消除；本阶段不改旧面语义。
+- FK 父行存在性仍走 covering-meta（父段行损坏时
+  存在性照答，phase27/88 既有可见性口径不变），
+  本阶段未动。
+- 未在 bear 真实图上验证；真实 opencode.db 未
+  碰，只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase105 16/16 ok（23 双子成功
+  等价含 UNIQUE other 且消息=旧面、update 改名/
+  缺行 Ok false、delete_session/hash/blob/project
+  计数、23 写无表 other 且旧面形状不变含 update
+  Ok false、单元格界/FK other 且消息=旧面、八表
+  逐表段损坏双子拒绝零写而旧面裸字符串/update
+  吞错形钉死、删基文件 23 双子 io 且旧面 22 裸
+  io + update Ok false、基文件替换 23 双子
+  other、4 线程 classified artifact_put hammer
+  干净至 600 行）。修前同 fixture：update 三形吞
+  错 Ok false、其余裸字符串（见复现）。
+- phase19-104 基线 2719 逐个亲跑全过（phase77
+  计时序列内 17/18、单独复跑 18/18）；加
+  phase105 共 2735。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite）。TMPDIR 钉工作
+  区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满
+  足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百零四阶段清单不变；本阶段只补 p15 族
+  域写错误分类，无格式与覆盖面变化。候选尾巴
+  余：sqlite_file 分类、增量压实、重复强制键双
+  文档语义、doclist index 页性能。
