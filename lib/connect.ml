@@ -2502,6 +2502,319 @@ let cloudflare_key_form ~integration_id ~config_base_url ~config_account_id
         if resolved then None else Some [ account_field ]
     | _ -> None
 
+(* amazon-bedrock.ts / google-vertex.ts: the external methods'
+   forms offer what the local AWS / gcloud configuration already
+   names -- discovered profile / project / location options with
+   a count description, custom entry always allowed -- instead of
+   a bare text field claiming nothing was found. The pure pieces
+   below take file contents and the environment injected; the
+   integration-list normalize in cli.ml reads the real files
+   (AWS_CONFIG_FILE / AWS_SHARED_CREDENTIALS_FILE, the gcloud
+   configuration directory), as the plugins read them at load. *)
+
+let dedup_preserving values =
+  let rec go seen = function
+    | [] -> []
+    | value :: rest ->
+        if List.mem value seen then go seen rest
+        else value :: go (value :: seen) rest
+  in
+  go [] values
+
+(* JS ^ under the m flag: start of input or after a line
+   terminator. *)
+let js_line_start cps index =
+  index = 0 || List.mem cps.(index - 1) [ 10; 13; 0x2028; 0x2029 ]
+
+let string_of_cps cps start length =
+  let buffer = Buffer.create length in
+  for index = start to start + length - 1 do
+    Fuzzy.encode_cp buffer cps.(index)
+  done;
+  Buffer.contents buffer
+
+(* amazon-bedrock.ts section scan: /^\s*\[([^\]\r\n]+)\]/gm
+   captures, in order. The \s* may cross blank lines, so one
+   section can be captured from several line starts; the Set
+   dedup in aws_profiles absorbs that, as it absorbs repeats. *)
+let aws_sections content =
+  let cps = Array.of_list (Fuzzy.codepoints content) in
+  let count = Array.length cps in
+  let captures = ref [] in
+  for index = 0 to count - 1 do
+    if js_line_start cps index then begin
+      let cursor = ref index in
+      while !cursor < count && Fuzzy.is_js_whitespace cps.(!cursor) do
+        incr cursor
+      done;
+      if !cursor < count && cps.(!cursor) = Char.code '[' then begin
+        let start = !cursor + 1 in
+        let stop = ref start in
+        while
+          !stop < count
+          && cps.(!stop) <> Char.code ']'
+          && cps.(!stop) <> 10 && cps.(!stop) <> 13
+        do
+          incr stop
+        done;
+        if !stop < count && cps.(!stop) = Char.code ']' && !stop > start
+        then
+          captures :=
+            string_of_cps cps start (!stop - start) :: !captures
+      end
+    end
+  done;
+  List.rev !captures
+
+(* JS Array.prototype.toSorted() default order: UTF-16 code
+   units, so a supplementary character sorts by its high
+   surrogate, before BMP characters from U+E000 up. *)
+let utf16_compare a b =
+  let units text =
+    Fuzzy.codepoints text
+    |> List.concat_map (fun cp ->
+           if cp > 0xffff then
+             let value = cp - 0x10000 in
+             [ 0xd800 + (value lsr 10); 0xdc00 + (value land 0x3ff) ]
+           else [ cp ])
+  in
+  compare (units a) (units b)
+
+(* amazon-bedrock.ts profiles: the config file prefixes all but
+   "default" with "profile " (bare config sections are not
+   profiles), the credentials file uses bare names (a literal
+   "profile dev" section there stays that name); names are
+   trimmed, deduped across both files, empties dropped, sorted.
+   [config] / [credentials] are the file contents, None when
+   unreadable. *)
+let aws_profiles ~config ~credentials =
+  let from_config =
+    match config with
+    | None -> []
+    | Some content ->
+        List.filter_map
+          (fun raw ->
+            let section = Fuzzy.trim_js raw in
+            if section = "default" then Some section
+            else if String.starts_with ~prefix:"profile " section then
+              Some
+                (Fuzzy.trim_js
+                   (String.sub section 8 (String.length section - 8)))
+            else None)
+          (aws_sections content)
+  in
+  let from_credentials =
+    match credentials with
+    | None -> []
+    | Some content -> List.map Fuzzy.trim_js (aws_sections content)
+  in
+  dedup_preserving (from_config @ from_credentials)
+  |> List.filter (fun profile -> profile <> "")
+  |> List.sort utf16_compare
+
+let bedrock_profile_form profiles =
+  [
+    Auth_login.form_field ~required:true ~title:"AWS profile"
+      ~description:
+        (match profiles with
+         | [] -> "No profiles found in your AWS configuration."
+         | [ _ ] -> "Found 1 profile in your AWS configuration."
+         | _ ->
+             Printf.sprintf "Found %d profiles in your AWS configuration."
+               (List.length profiles))
+      ~min_length:1 ~pattern:"\\S" ~placeholder:"Profile name"
+      ~custom:true
+      ~options:(List.map (fun profile -> (profile, profile)) profiles)
+      ~has_options:true ~key:"profile" "string";
+  ]
+
+(* google-vertex.ts gcloud configuration scan:
+   /^<key>\s*=\s*(\S+)/gm values in order. The key must start a
+   line; the \s* runs may cross lines, so the value can land on
+   a later line than the key. *)
+let gcloud_ini_values key content =
+  let cps = Array.of_list (Fuzzy.codepoints content) in
+  let count = Array.length cps in
+  let key_cps = Fuzzy.codepoints key in
+  let values = ref [] in
+  let pos = ref 0 in
+  while !pos < count do
+    let matched_end =
+      if not (js_line_start cps !pos) then None
+      else
+        let cursor = ref !pos in
+        let key_ok =
+          List.for_all
+            (fun cp ->
+              if !cursor < count && cps.(!cursor) = cp then begin
+                incr cursor;
+                true
+              end
+              else false)
+            key_cps
+        in
+        if not key_ok then None
+        else begin
+          while !cursor < count && Fuzzy.is_js_whitespace cps.(!cursor) do
+            incr cursor
+          done;
+          if !cursor >= count || cps.(!cursor) <> Char.code '=' then None
+          else begin
+            incr cursor;
+            while !cursor < count && Fuzzy.is_js_whitespace cps.(!cursor)
+            do
+              incr cursor
+            done;
+            let start = !cursor in
+            while
+              !cursor < count && not (Fuzzy.is_js_whitespace cps.(!cursor))
+            do
+              incr cursor
+            done;
+            if !cursor = start then None
+            else Some (string_of_cps cps start (!cursor - start), !cursor)
+          end
+        end
+    in
+    match matched_end with
+    | Some (value, stop) ->
+        values := value :: !values;
+        pos := stop
+    | None -> incr pos
+  done;
+  List.rev !values
+
+(* google-vertex.ts resolveProject / resolveLocation: the
+   configured setting wins by ?? (a present non-string blocks
+   the environment and then fails the typeof check; null or
+   absent falls through), then the first environment name that
+   is set at all, even to "". *)
+let vertex_resolve config getenv names =
+  match config with
+  | Some (Json.String value) -> Some value
+  | Some Json.Null | None -> List.find_map getenv names
+  | Some _ -> None
+
+(* google-vertex.ts projects / locations: the resolved project,
+   each gcloud configuration's first project= (in configuration
+   order), then the ADC quota project, deduped with empties
+   dropped; locations lead with the resolved location (or
+   "global"), then global/us/eu and every region= in order,
+   deduped with no empty drop -- an empty resolved location
+   stays first and becomes the form default. *)
+let vertex_discovery ~config_project ~config_location ~getenv
+    ~config_contents ~adc_quota_project =
+  let project =
+    vertex_resolve config_project getenv
+      [ "GOOGLE_VERTEX_PROJECT"; "GOOGLE_CLOUD_PROJECT"; "GCP_PROJECT";
+        "GCLOUD_PROJECT" ]
+  in
+  let location =
+    vertex_resolve config_location getenv
+      [ "GOOGLE_VERTEX_LOCATION"; "GOOGLE_CLOUD_LOCATION";
+        "VERTEX_LOCATION" ]
+  in
+  let projects =
+    dedup_preserving
+      ((match project with Some value -> [ value ] | None -> [])
+      @ List.filter_map
+          (fun content ->
+            match gcloud_ini_values "project" content with
+            | first :: _ -> Some first
+            | [] -> None)
+          config_contents
+      @ match adc_quota_project with Some value -> [ value ] | None -> [])
+    |> List.filter (fun value -> value <> "")
+  in
+  let locations =
+    dedup_preserving
+      ((match location with Some value -> value | None -> "global")
+      :: "global" :: "us" :: "eu"
+      :: List.concat_map (gcloud_ini_values "region") config_contents)
+  in
+  (projects, locations)
+
+(* google-vertex.ts decodeADCFile: quota_project_id only when
+   the ADC file is a JSON object naming it as a string; any
+   other shape (including a non-string quota_project_id, which
+   fails the schema) reads as absent. *)
+let adc_quota_project = function
+  | None -> None
+  | Some content -> (
+      match Json.parse_strict content with
+      | Ok json -> (
+          match Json.find "quota_project_id" json with
+          | Some (Json.String value) -> Some value
+          | Some _ | None -> None)
+      | Error _ -> None)
+
+(* google-vertex.ts gcloud directory, same lookup as gcloud
+   itself: CLOUDSDK_CONFIG when set non-empty ("~" and "~/..."
+   resolve against home), else %APPDATA%\gcloud on Windows when
+   APPDATA is set non-empty, else ~/.config/gcloud. *)
+let gcloud_dir ~getenv ~home ~is_windows =
+  match getenv "CLOUDSDK_CONFIG" with
+  | Some "~" -> home
+  | Some value
+    when String.length value > 2 && String.sub value 0 2 = "~/" ->
+      Filename.concat home (String.sub value 2 (String.length value - 2))
+  | Some value when value <> "" -> value
+  | _ -> (
+      match (is_windows, getenv "APPDATA") with
+      | true, Some appdata when appdata <> "" ->
+          Filename.concat appdata "gcloud"
+      | _ -> Filename.concat (Filename.concat home ".config") "gcloud")
+
+(* google-vertex.ts configuration order: config_* entries only,
+   the active configuration first (active_config trimmed, empty
+   or unreadable meaning "default"), the rest localeCompare. *)
+let gcloud_config_names ~active_config ~names =
+  let active =
+    "config_"
+    ^
+    match active_config with
+    | Some content ->
+        let name = Fuzzy.trim_js content in
+        if name = "" then "default" else name
+    | None -> "default"
+  in
+  names
+  |> List.filter (String.starts_with ~prefix:"config_")
+  |> List.stable_sort (fun a b ->
+         compare (b = active) (a = active) |> fun order ->
+         if order <> 0 then order else Fuzzy.locale_compare a b)
+
+let vertex_adc_form ~projects ~locations =
+  let project_default =
+    match projects with
+    | first :: _ -> Some (Json.String first)
+    | [] -> None
+  in
+  let location_default =
+    match locations with first :: _ -> first | [] -> "global"
+  in
+  [
+    Auth_login.form_field ~required:true ~title:"Google Cloud project"
+      ~description:
+        (match projects with
+         | [] -> "No projects found in your gcloud configuration."
+         | [ _ ] -> "Found 1 project in your gcloud configuration."
+         | _ ->
+             Printf.sprintf "Found %d projects in your gcloud configuration."
+               (List.length projects))
+      ~min_length:1 ~pattern:"\\S" ~placeholder:"Project ID" ~custom:true
+      ~options:(List.map (fun project -> (project, project)) projects)
+      ~has_options:true ?default:project_default ~key:"project" "string";
+    Auth_login.form_field ~required:true ~title:"Location"
+      ~description:
+        "global serves the most models. Use us, eu, or a single region \
+         for data residency or regional quota."
+      ~min_length:1 ~pattern:"\\S" ~placeholder:"Location" ~custom:true
+      ~options:(List.map (fun location -> (location, location)) locations)
+      ~has_options:true ~default:(Json.String location_default)
+      ~key:"location" "string";
+  ]
+
 let builtin_integrations ~connections_of =
   let console =
     integration ~id:console_integration_id ~name:console_integration_name
