@@ -2130,7 +2130,9 @@ let stats_bar ~max_count ~count ~success =
     String.make success_cells '#'
     ^ String.make (cells - success_cells) 'x'
 
-(* [entries] is (name, count, success) per dimension value.
+(* RankLegend rank (#1, #2, ...) prefixes each row, in
+   sorted order; the folded (other) row ranks last.
+   [entries] is (name, count, success) per dimension value.
    Rows sort by count descending (name ascending on ties);
    past [stats_chart_max_rows] the tail folds into one
    "(other)" row so shares still add up to the total. *)
@@ -2170,10 +2172,10 @@ let stats_dimension_chart_lines ~title ~total entries =
       0 rows
   in
   title
-  :: List.map
-       (fun (name, count, success) ->
-         Printf.sprintf "  %-*s |%-*s| %d (%.1f%%)" name_width
-           name stats_chart_width
+  :: List.mapi
+       (fun rank (name, count, success) ->
+         Printf.sprintf "  #%d %-*s |%-*s| %d (%.1f%%)"
+           (rank + 1) name_width name stats_chart_width
            (stats_bar ~max_count ~count ~success)
            count
            (if total > 0 then
@@ -2240,10 +2242,11 @@ let stats_metric_chart_lines ~title ~format_value entries =
           '#'
     in
     title
-    :: List.map
-         (fun (name, value) ->
-           Printf.sprintf "  %-*s |%-*s| %s (%.1f%%)" name_width
-             name stats_chart_width (bar value)
+    :: List.mapi
+         (fun rank (name, value) ->
+           Printf.sprintf "  #%d %-*s |%-*s| %s (%.1f%%)"
+             (rank + 1) name_width name stats_chart_width
+             (bar value)
              (format_value value)
              (100.0 *. value /. total))
          rows
@@ -2332,9 +2335,11 @@ let stats_grouped_token_chart_lines ~title ~show_cached entries =
         stats_chart_width (bar fill value) value
     in
     title
-    :: List.concat_map
-         (fun (name, input, output, cached) ->
-           Printf.sprintf "  %s total %d (%.1f%%)" name
+    :: List.concat
+         (List.mapi
+            (fun rank (name, input, output, cached) ->
+              Printf.sprintf "  #%d %s total %d (%.1f%%)"
+                (rank + 1) name
              (input + output)
              (if grand > 0 then
                 100.0
@@ -2343,9 +2348,10 @@ let stats_grouped_token_chart_lines ~title ~show_cached entries =
               else 0.0)
            :: series "in" '#' input
            :: series "out" '=' output
-           :: (if show_cached then [ series "cached" '.' cached ]
-               else []))
-         rows
+              :: (if show_cached then
+                    [ series "cached" '.' cached ]
+                  else []))
+            rows)
 
 (* Shared bucket plan for the trend charts: bucket size is
    an hour when that fits the bucket cap, else a day, else

@@ -111,9 +111,9 @@ let () =
   check "dimension sorted desc with share"
     (lines
      = [ "t:";
-         "  a/g1 |" ^ String.make 24 '#' ^ String.make 6 'x'
+         "  #1 a/g1 |" ^ String.make 24 '#' ^ String.make 6 'x'
          ^ "| 10 (66.7%)";
-         "  b/g2 |" ^ String.make 15 'x'
+         "  #2 b/g2 |" ^ String.make 15 'x'
          ^ String.make 15 ' ' ^ "| 5 (33.3%)" ]);
   (* dimension tail folds into (other), shares still sum *)
   let many =
@@ -141,8 +141,8 @@ let () =
   check "metric sorted desc with share"
     (lines
      = [ "t:";
-         "  a/g1 |" ^ String.make 30 '#' ^ "| 750 (75.0%)";
-         "  b/g2 |" ^ String.make 10 '#' ^ String.make 20 ' '
+         "  #1 a/g1 |" ^ String.make 30 '#' ^ "| 750 (75.0%)";
+         "  #2 b/g2 |" ^ String.make 10 '#' ^ String.make 20 ' '
          ^ "| 250 (25.0%)" ]);
   (* grouped token bars: in/out/cached scaled to the
      largest single series value, total/share input+output *)
@@ -158,13 +158,13 @@ let () =
   check "grouped sorted desc, series scale + share"
     (lines
      = [ "t:";
-         "  a/g1 total 750 (75.0%)";
+         "  #1 a/g1 total 750 (75.0%)";
          "    in     |" ^ String.make 30 '#' ^ "| 600";
          "    out    |" ^ String.make 8 '=' ^ String.make 22 ' '
          ^ "| 150";
          "    cached |" ^ String.make 15 '.' ^ String.make 15 ' '
          ^ "| 300";
-         "  b/g2 total 250 (25.0%)";
+         "  #2 b/g2 total 250 (25.0%)";
          "    in     |" ^ String.make 10 '#' ^ String.make 20 ' '
          ^ "| 200";
          "    out    |" ^ String.make 3 '=' ^ String.make 27 ' '
