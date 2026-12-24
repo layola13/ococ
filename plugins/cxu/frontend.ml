@@ -17,32 +17,48 @@ let spinner_frame frame =
   spinner_frames.(((frame mod n) + n) mod n)
 
 (* Pane rectangles: (main x,y,w,h), (other x,y,w,h). The
-   separator column/row sits between them. *)
+   separator column/row sits between them. Every size is
+   clamped into the frame: on a tiny terminal panes shrink
+   to zero rather than going negative or past the edge,
+   and the two panes plus separator always sum to the
+   frame size. Minimum pane sizes (10 cols / 5 rows) only
+   apply when both panes can have them. *)
 let geometry ~width ~height ~direction ~ratio =
+  let width = max 0 width and height = max 0 height in
   let ratio = max 20 (min 80 ratio) in
+  let split_size total minimum =
+    let avail = max 0 (total - 1) in
+    let desired = avail * ratio / 100 in
+    let main =
+      if avail >= 2 * minimum then
+        max minimum (min (avail - minimum) desired)
+      else max 0 (min avail desired)
+    in
+    (main, avail - main)
+  in
   match direction with
   | "left" ->
-      let main_w = max 10 ((width - 1) * ratio / 100) in
-      let other_w = max 10 (width - 1 - main_w) in
-      ( (other_w + 1, 0, width - other_w - 1, height),
+      let main_w, other_w = split_size width 10 in
+      ( (other_w + 1, 0, main_w, height),
         (0, 0, other_w, height) )
   | "down" ->
-      let main_h = max 5 ((height - 1) * ratio / 100) in
-      ((0, 0, width, main_h), (0, main_h + 1, width, height - main_h - 1))
+      let main_h, other_h = split_size height 5 in
+      ((0, 0, width, main_h), (0, main_h + 1, width, other_h))
   | "up" ->
-      let main_h = max 5 ((height - 1) * ratio / 100) in
-      let other_h = max 5 (height - 1 - main_h) in
-      ( (0, other_h + 1, width, height - other_h - 1),
+      let main_h, other_h = split_size height 5 in
+      ( (0, other_h + 1, width, main_h),
         (0, 0, width, other_h) )
   | _ ->
       (* right *)
-      let main_w = max 10 ((width - 1) * ratio / 100) in
-      ((0, 0, main_w, height), (main_w + 1, 0, width - main_w - 1, height))
+      let main_w, other_w = split_size width 10 in
+      ((0, 0, main_w, height), (main_w + 1, 0, other_w, height))
 
 (* pad/truncate to exactly [width] cells (ANSI in main-pane
    lines passes through; width counts visible cells) *)
 let pad width line =
-  if fe_width line <= width then fe_pad width line
+  let width = max 0 width in
+  if width = 0 then ""
+  else if fe_width line <= width then fe_pad width line
   else begin
     let buf = Buffer.create (String.length line) in
     let used = ref 0 in
@@ -93,16 +109,92 @@ let wrap_line width line =
   else if line = "" then [ "" ]
   else fe_wrap width line
 
-let style ~enabled ?fg ?bg text =
+let style ~enabled ?fg ?bg ?(bold = false) text =
   if (not enabled) || text = "" then text
   else
     let params =
-      (match fg with Some fg -> [ "38;2;" ^ fg ] | None -> [])
+      (if bold then [ "1" ] else [])
+      @ (match fg with Some fg -> [ "38;2;" ^ fg ] | None -> [])
       @ match bg with Some bg -> [ "48;2;" ^ bg ] | None -> []
     in
     match params with
     | [] -> text
     | _ -> "\027[" ^ String.concat ";" params ^ "m" ^ text ^ "\027[0m"
+
+
+(* Header copy follows the shared cxu locale store
+   (docs/I18N.md): OPENCODE_LOCALE, else cxu-lang.json in
+   the config dir, aliases tc/zh-Hant/zh-HK -> zh-TW and
+   cn/zh-Hans/zh-CN -> zh, unsupported -> en. The renderer
+   binary does not link cxu_lang_common (build.sh), so the
+   few header strings live here. *)
+let locale () =
+  let normalize raw =
+    match String.lowercase_ascii (String.trim raw) with
+    | "tc" | "zh-hant" | "zh-hk" | "zh-tw" -> "zh-TW"
+    | "cn" | "zh-hans" | "zh-cn" | "zh" -> "zh"
+    | "en" | "ja" | "ko" | "vi" | "de" | "fr" | "es" | "pt" as
+      code ->
+        code
+    | other -> (
+        match String.index_opt other '-' with
+        | Some index -> (
+            match String.sub other 0 index with
+            | "en" | "ja" | "ko" | "vi" | "de" | "fr" | "es"
+            | "pt" as code ->
+                code
+            | _ -> "en")
+        | None -> "en")
+  in
+  match Sys.getenv_opt "OPENCODE_LOCALE" with
+  | Some raw when raw <> "" -> normalize raw
+  | _ -> (
+      let path =
+        match Sys.getenv_opt "CXU_LANG_STORE" with
+        | Some path when path <> "" -> path
+        | _ ->
+            Filename.concat (Split_common.config_dir ())
+              "cxu-lang.json"
+      in
+      try
+        let ic = open_in_bin path in
+        let text =
+          really_input_string ic (in_channel_length ic)
+        in
+        close_in ic;
+        match Json.parse text with
+        | Ok json -> (
+            match Json.find "locale" json with
+            | Some (Json.String raw) -> normalize raw
+            | _ -> "en")
+        | Error _ -> "en"
+      with _ -> "en")
+
+(* focus, maximize, restore, close, resize, bottom:
+   short verb forms of cxu's splitView.* strings, so the
+   hint fits beside a truncated title *)
+let header_strings = function
+  | "zh" -> ("聚焦", "最大化", "恢复", "关闭", "调整大小", "到底部")
+  | "zh-TW" -> ("聚焦", "最大化", "恢複", "關閉", "調整大小", "到底部")
+  | "ja" ->
+      ("フォーカス", "最大化", "復元", "閉じる", "リサイズ", "最下部")
+  | "ko" -> ("포커스", "최대화", "복원", "닫기", "크기 조정", "맨 아래")
+  | "vi" ->
+      ("tiêu điểm", "Phóng to", "Khôi phục", "Đóng",
+       "đổi kích thước", "xuống cuối")
+  | "de" ->
+      ( "Fokus", "Maximieren", "Wiederherstellen", "Schließen",
+        "Größe ändern", "ans Ende" )
+  | "fr" ->
+      ( "focus", "Agrandir", "Restaurer", "Fermer",
+        "redimensionner", "en bas" )
+  | "es" ->
+      ( "enfocar", "Maximizar", "Restaurar", "Cerrar",
+        "redimensionar", "al final" )
+  | "pt" ->
+      ( "foco", "Maximizar", "Restaurar", "Fechar",
+        "redimensionar", "ao fim" )
+  | _ -> ("focus", "Maximize", "Restore", "Close", "resize", "bottom")
 
 let other_lines json ~width ~height =
   let colors =
@@ -114,18 +206,83 @@ let other_lines json ~width ~height =
     else spinner_frame (fe_int "otherFrame" json)
   in
   let scroll = fe_int "scroll" json in
+  (* Focused/maximized: explicit frame fields win, else
+     the stored layout (only when it is on and its
+     direction matches this frame, so a stale layout from
+     a previous split cannot highlight this one). *)
+  let stored = Split_common.read_state () in
+  let stored_applies =
+    stored.Split_common.on
+    && stored.Split_common.direction
+       = fe_string "direction" json
+  in
+  let focused =
+    if Json.find "otherFocused" json <> None then
+      fe_bool "otherFocused" json
+    else if Json.find "focused" json <> None then
+      fe_bool "focused" json
+      || fe_string "focused" json = "other"
+    else stored_applies && stored.Split_common.focused = "other"
+  in
+  let maximized =
+    if Json.find "maximized" json <> None then
+      fe_bool "maximized" json
+    else stored_applies && stored.Split_common.maximized
+  in
+  let focus_s, maximize_s, restore_s, close_s, resize_s, bottom_s =
+    header_strings (locale ())
+  in
+  let hint =
+    if scroll > 0 then
+      Printf.sprintf "  ↑%d (alt+pgdn %s)" scroll bottom_s
+    else
+      Printf.sprintf "  (click/F6 %s · F8 %s · %s · alt+←→ %s)"
+        focus_s
+        (if maximized then restore_s else maximize_s)
+        close_s resize_s
+  in
+  let short_hint =
+    if scroll > 0 then hint
+    else
+      Printf.sprintf "  (F8 %s · %s)"
+        (if maximized then restore_s else maximize_s)
+        close_s
+  in
+  let prefix =
+    " "
+    ^ (if fe_bool "otherRunning" json then "\u{25cf} "
+       else "\u{25cb} ")
+  in
+  let suffix =
+    if fe_bool "otherRunning" json then "  " ^ spinner else ""
+  in
+  (* Title truncates with an ellipsis; the hint is kept
+     while it fits, shortened next, dropped last. *)
+  let header_text =
+    let title = fe_string "otherTitle" json in
+    let room hint =
+      width - fe_width prefix - fe_width suffix - fe_width hint
+    in
+    if room hint >= 1 then
+      prefix ^ fe_truncate (room hint) title ^ suffix ^ hint
+    else if room short_hint >= 1 then
+      prefix ^ fe_truncate (room short_hint) title ^ suffix
+      ^ short_hint
+    else
+      prefix
+      ^ fe_truncate
+          (max 0 (width - fe_width prefix - fe_width suffix))
+          title
+      ^ suffix
+  in
   let header =
-    style ~enabled ~fg:(fe_string "muted" colors)
+    style ~enabled ~bold:focused
+      ~fg:
+        (fe_string
+           (if focused then "base" else "muted")
+           colors)
       ~bg:(fe_string "raised" colors)
-      (pad width
-         (" "
-         ^ (if fe_bool "otherRunning" json then "\u{25cf} "
-            else "\u{25cb} ")
-         ^ fe_string "otherTitle" json
-         ^ (if fe_bool "otherRunning" json then "  " ^ spinner else "")
-         ^ if scroll > 0 then
-             Printf.sprintf "  ↑%d (alt+pgdn bottom)" scroll
-           else "  (click/F6 focus · F8 maximize · alt+←→ resize)"))
+      (pad width header_text)
   in
   let status_line =
     match Json.find "otherStatus" json with
@@ -162,9 +319,9 @@ let other_lines json ~width ~height =
 let render json =
   let width = max 1 (fe_int "width" json) in
   let height = max 1 (fe_int "height" json) in
+  let direction = fe_string "direction" json in
   let (mx, my, mw, mh), (ox, oy, ow, oh) =
-    geometry ~width ~height
-      ~direction:(fe_string "direction" json)
+    geometry ~width ~height ~direction
       ~ratio:(fe_int "ratio" json)
   in
   let main_lines = fe_strings "mainLines" json in
@@ -179,13 +336,14 @@ let render json =
   let nth lines i = Option.value (List.nth_opt lines i) ~default:"" in
   let lines =
     List.init height (fun y ->
-        if ow = width then
+        if direction = "up" || direction = "down" then
           (* horizontal split *)
           if y >= my && y < my + mh then pad width (nth main_lines (y - my))
           else if y >= oy && y < oy + oh then pad width (nth other (y - oy))
           else
             style ~enabled ~fg:(fe_string "border" colors)
-              (String.make width '-')
+              (String.concat ""
+                 (List.init width (fun _ -> "─")))
         else
           let left, right =
             if mx = 0 then (main_lines, other) else (other, main_lines)
