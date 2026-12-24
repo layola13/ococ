@@ -4764,15 +4764,39 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                     Option.value action.action_bind ~default:"" ))
                 request.actions
             in
-            Tui_dialog.create ~theme ~color_enabled ~size ~new_designs ~centered:request.centered
-              ~kind:Tui_dialog.Commands ~title:request.title
-              ~title_placeholder:
-                (Option.value request.placeholder ~default:(I18n.tr "Search"))
-              ~skip_filter:(request.search_fn <> None)
-              ~footer_actions
-              ?current:
-                (Option.map string_of_int request.current_index)
-              (select_items indices)
+            let dialog =
+              Tui_dialog.create ~theme ~color_enabled ~size ~new_designs ~centered:request.centered
+                ~kind:Tui_dialog.Commands ~title:request.title
+                ~title_placeholder:
+                  (Option.value request.placeholder ~default:(I18n.tr "Search"))
+                ~skip_filter:(request.search_fn <> None)
+                ~footer_actions
+                ?current:
+                  (Option.map string_of_int request.current_index)
+                (select_items indices)
+            in
+            (* preset search text (toggle loops keep the filter):
+               selection follows the current option into the
+               filtered list *)
+            (match request.filter with
+             | None | Some "" -> dialog
+             | Some filter ->
+                 let dialog = { dialog with Tui_dialog.filter } in
+                 let visible = Tui_dialog.visible_options dialog in
+                 let selected =
+                   match request.current_index with
+                   | None -> 0
+                   | Some current ->
+                       let rec find index = function
+                         | [] -> 0
+                         | (item : Tui_dialog.item) :: rest ->
+                             if item.value = string_of_int current
+                             then index
+                             else find (index + 1) rest
+                       in
+                       find 0 visible
+                 in
+                 { dialog with Tui_dialog.selected })
         | "alert" when new_designs ->
             (* DialogAlert new designs: footer primary ok/enter *)
             Tui_dialog.create ~theme ~color_enabled ~size ~new_designs
@@ -4916,7 +4940,15 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                 Json.Bool (dialog.selected = 1)
             | "prompt", Tui_dialog.Enter, _ -> Json.String dialog.filter
             | ("alert" | "show"), Tui_dialog.Enter, _ -> Json.Null
-            | _, (Tui_dialog.Escape | Tui_dialog.Ctrl_c), _ -> Json.Null
+            | _, (Tui_dialog.Escape | Tui_dialog.Ctrl_c), _ ->
+                if request.kind = "select" && request.return_filter
+                then
+                  Json.Object
+                    [
+                      ("index", Json.Null);
+                      ("filter", Json.String dialog.filter);
+                    ]
+                else Json.Null
             | _ ->
                 let dialog, action =
                   Tui_dialog.step_bound (!state).screens.keybinds
@@ -4954,6 +4986,16 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
         | _ -> ()
       and answer _dialog value =
         match request.kind with
+        | "select" when request.return_filter ->
+            Json.Object
+              [
+                ( "index",
+                  Json.Number
+                    (string_of_int
+                       (int_of_string_opt value
+                        |> Option.value ~default:0)) );
+                ("filter", Json.String _dialog.filter);
+              ]
         | "select" ->
             Json.Number
               (string_of_int

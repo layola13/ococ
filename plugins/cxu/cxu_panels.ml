@@ -188,56 +188,718 @@ let provider_fields =
   @ Cxu_common.provider_bool_fields
   @ Cxu_common.provider_list_fields
 
+(* ---------- Add relay: quick create / advanced wizard ----------
+   Original (SettingsDrawer new-channel dialogs): a chooser,
+   Quick create (connection form, models auto-fetched), and
+   Advanced setup in three steps -- 1 Connection (vendor
+   directory + instance name/base URL/API key/protocol, Next
+   fetches models and only advances on success), 2 Advanced
+   (group name/ratio/priority/weight/model mapping/status
+   mapping/remark), 3 Review (service provider, channel name,
+   base URL, group, fetched model count, protocol) then
+   Create relay. Esc goes back one step and every entered
+   value is kept in the draft. The vendor directory is the
+   configured providers merged into one list (cxu relays
+   merge into the existing provider; opencode-config
+   providers preset name/base/protocol) plus Custom manual
+   entry, until a template exec exists to source it from. *)
+
+type add_draft = {
+  mutable target_pid : string option;
+  mutable service_name : string;
+  mutable name : string;
+  mutable base_url : string;
+  mutable api_key : string;
+  mutable protocol : string;
+  mutable group_name : string;
+  mutable ratio : string;
+  mutable priority : string;
+  mutable weight : string;
+  mutable model_mapping : string;
+  mutable status_mapping : string;
+  mutable remark : string;
+  mutable models : string list;
+}
+
+let new_draft () =
+  {
+    target_pid = None;
+    service_name = "";
+    name = "";
+    base_url = "";
+    api_key = "";
+    protocol = "openai-response";
+    group_name = "default";
+    ratio = "1";
+    priority = "1";
+    weight = "0";
+    model_mapping = "";
+    status_mapping = "";
+    remark = "";
+    models = [];
+  }
+
+type vendor = {
+  vendor_label : string;
+  vendor_category : string;
+  vendor_description : string;
+  vendor_target : string option;
+  vendor_service : string;
+  vendor_name : string;
+  vendor_base_url : string;
+  vendor_api_key : string;
+  vendor_protocol : string;
+}
+
+let protocol_of_npm = function
+  | "@ai-sdk/openai" -> "openai-response"
+  | "@ai-sdk/anthropic" -> "anthropic"
+  | "@ai-sdk/google" -> "gemini"
+  | _ -> "openai"
+
+let vendor_directory () =
+  let store = Cxu_common.load_store () in
+  let cxu_vendors =
+    List.map
+      (fun provider ->
+        let pid = Cxu_common.provider_id provider in
+        let service =
+          match Cxu_common.get "serviceProvider" provider with
+          | Some service ->
+              Cxu_common.get_string_default "name" pid service
+          | None -> pid
+        in
+        let protocol =
+          match Cxu_common.groups_of provider with
+          | group :: _ ->
+              Cxu_common.get_string_default "responseProtocol"
+                "openai-response" group
+          | [] -> "openai-response"
+        in
+        {
+          vendor_label = service;
+          vendor_category = "Configured relays (merge)";
+          vendor_description =
+            pid ^ " · "
+            ^ Cxu_common.get_string_default "baseUrl" "" provider;
+          vendor_target = Some pid;
+          vendor_service = service;
+          vendor_name =
+            Cxu_common.get_string_default "name" pid provider;
+          vendor_base_url =
+            Cxu_common.get_string_default "baseUrl" "" provider;
+          vendor_api_key =
+            Cxu_common.get_string_default "apiKey" "" provider;
+          vendor_protocol = protocol;
+        })
+      (Cxu_common.active_providers store)
+  in
+  let config_vendors =
+    let path = Cxu_common.opencode_config_path () in
+    let providers =
+      if Sys.file_exists path then
+        match Json.parse (Cxu_common.read_file path) with
+        | Ok json -> (
+            match Cxu_common.get "provider" json with
+            | Some (Json.Object fields) -> fields
+            | _ -> [])
+        | Error _ -> []
+      else []
+    in
+    List.filter_map
+      (fun (id, entry) ->
+        if
+          String.length id >= 4 && String.sub id 0 4 = "cxu-"
+        then None
+        else
+          let options =
+            Option.value (Cxu_common.get "options" entry)
+              ~default:Json.Null
+          in
+          let base_url =
+            match Cxu_common.get_string "baseURL" options with
+            | Some url -> url
+            | None ->
+                Cxu_common.get_string_default "baseUrl" "" options
+          in
+          let label =
+            Cxu_common.get_string_default "name" id entry
+          in
+          Some
+            {
+              vendor_label = label;
+              vendor_category = "Configured in opencode";
+              vendor_description =
+                id ^ if base_url = "" then "" else " · " ^ base_url;
+              vendor_target = None;
+              vendor_service = label;
+              vendor_name = label;
+              vendor_base_url = base_url;
+              vendor_api_key = "";
+              vendor_protocol =
+                protocol_of_npm
+                  (Cxu_common.get_string_default "npm" "" entry);
+            })
+      providers
+  in
+  cxu_vendors @ config_vendors
+  @ [
+      {
+        vendor_label = "Custom provider";
+        vendor_category = "Manual";
+        vendor_description = "Enter service provider by hand";
+        vendor_target = None;
+        vendor_service = "";
+        vendor_name = "";
+        vendor_base_url = "";
+        vendor_api_key = "";
+        vendor_protocol = "openai-response";
+      };
+    ]
+
+let apply_vendor draft vendor =
+  draft.target_pid <- vendor.vendor_target;
+  draft.service_name <- vendor.vendor_service;
+  draft.name <- vendor.vendor_name;
+  draft.base_url <- vendor.vendor_base_url;
+  draft.api_key <- vendor.vendor_api_key;
+  draft.protocol <- vendor.vendor_protocol;
+  draft.models <- []
+
+(* one wizard field row: label, current display, edit action
+   returning the new value (None = Esc, keep old) *)
+type wizard_field = {
+  field_label : string;
+  field_display : string;
+  field_edit : unit -> string option;
+}
+
+let prompt_field ~title ?description ?placeholder ?(secret = false)
+    value =
+  dialog_prompt ~title ?description ?placeholder ~secret
+    ~value:(if secret then "" else value) ()
+
+let protocol_field draft =
+  {
+    field_label = "Response protocol";
+    field_display = draft.protocol;
+    field_edit =
+      (fun () ->
+        let current =
+          let rec go i = function
+            | [] -> None
+            | p :: _ when p = draft.protocol -> Some i
+            | _ :: rest -> go (i + 1) rest
+          in
+          go 0 Cxu_common.protocols
+        in
+        match
+          dialog_select ~title:"Response protocol" ?current
+            (List.map
+               (fun p ->
+                 opt
+                   ~description:
+                     (match p with
+                      | "openai-response" -> "OpenAI Responses"
+                      | "openai" -> "OpenAI Chat Completions"
+                      | "anthropic" -> "Anthropic Messages"
+                      | _ -> "Gemini Native")
+                   p)
+               Cxu_common.protocols)
+        with
+        | Some i -> Some (List.nth Cxu_common.protocols i)
+        | None -> None);
+  }
+
+(* field-list step: returns `Next / `Back (Esc or Back row);
+   edits write through [apply] immediately so Esc at any
+   point keeps every entered value *)
+let wizard_step ~title ~fields ~next_label ~apply =
+  let rec loop () =
+    let options =
+      List.map
+        (fun field ->
+          opt ~category:"Fields"
+            ~description:
+              (if field.field_display = "" then "(empty)"
+               else field.field_display)
+            field.field_label)
+        fields
+      @ [
+          opt ~category:"Actions" next_label;
+          opt ~category:"Actions" "Back";
+        ]
+    in
+    match dialog_select ~title options with
+    | None -> `Back
+    | Some i when i < List.length fields ->
+        let field = List.nth fields i in
+        (match field.field_edit () with
+         | Some value -> apply field.field_label value
+         | None -> ());
+        loop ()
+    | Some i when i = List.length fields -> `Next
+    | Some _ -> `Back
+  in
+  loop ()
+
+let valid_base_url url =
+  String.length url > 7
+  && (String.sub url 0 7 = "http://"
+      || (String.length url > 8
+          && String.sub url 0 8 = "https://"))
+
+let wizard_alert title message =
+  dialog_alert ~title ~message ()
+
+(* step 1 gate: name + base URL + API key required, then the
+   upstream model fetch must succeed before step 2 (the
+   original advanceAdvancedChannel); failure stays on
+   step 1 with the draft intact *)
+let fetch_gate draft =
+  if String.trim draft.name = "" then
+    Error "Enter a channel name before creating or saving."
+  else if not (valid_base_url (String.trim draft.base_url)) then
+    Error "Enter Base URL before fetching models"
+  else if String.trim draft.api_key = "" then
+    Error "Enter API Key before fetching models"
+  else
+    let provider =
+      Cxu_common.default_provider ~name:draft.name
+        ~provider_name:draft.service_name
+        ~base_url:(String.trim draft.base_url)
+        ~api_key:(String.trim draft.api_key)
+        ~protocol:draft.protocol
+    in
+    let group =
+      Cxu_common.default_group ~name:draft.group_name
+        ~protocol:draft.protocol
+        ~keys:[ String.trim draft.api_key ]
+    in
+    match Cxu_common.fetch_models provider group with
+    | Ok models when models <> [] ->
+        draft.models <- models;
+        Ok ()
+    | Ok _ -> Error "The upstream returned no models."
+    | Error message -> Error ("Failed to fetch models: " ^ message)
+
+let valid_mapping text =
+  String.trim text = ""
+  || List.for_all
+       (fun pair ->
+         match String.split_on_char ':' (String.trim pair) with
+         | [ from_; to_ ] ->
+             String.trim from_ <> "" && String.trim to_ <> ""
+         | _ -> false)
+       (String.split_on_char ',' text)
+
+let valid_status_mapping text =
+  String.trim text = ""
+  || List.for_all
+       (fun pair ->
+         match String.split_on_char ':' (String.trim pair) with
+         | [ from_; to_ ] ->
+             int_of_string_opt (String.trim from_) <> None
+             && int_of_string_opt (String.trim to_) <> None
+         | _ -> false)
+       (String.split_on_char ',' text)
+
+let advanced_settings_error draft =
+  let number text = float_of_string_opt (String.trim text) in
+  if String.trim draft.group_name = "" then
+    Some "Group name must not be empty"
+  else
+    match number draft.ratio with
+    | None -> Some "Group ratio must be a number >= 0"
+    | Some ratio when ratio < 0.0 ->
+        Some "Group ratio must be a number >= 0"
+    | Some _ -> (
+        match number draft.priority with
+        | Some p when p >= 0.0 && p = Float.floor p -> (
+            match number draft.weight with
+            | Some w when w >= 0.0 && w = Float.floor w ->
+                if not (valid_mapping draft.model_mapping) then
+                  Some
+                    "Model mapping must be from:to pairs separated                      by commas"
+                else if not (valid_status_mapping draft.status_mapping)
+                then
+                  Some
+                    "Status-code mapping must be code:code pairs                      separated by commas"
+                else None
+            | _ -> Some "Weight must be an integer >= 0")
+        | _ -> Some "Priority must be an integer >= 0")
+
+(* create from the review step: merge into the configured
+   provider when one was picked, else a new provider whose
+   first group carries the wizard parameters and the fetched
+   models (channelMode advanced, as the original) *)
+let create_advanced draft =
+  let group_name = String.trim draft.group_name in
+  let assignments =
+    [
+      "groupRatio=" ^ String.trim draft.ratio;
+      "priority=" ^ String.trim draft.priority;
+      "weight=" ^ String.trim draft.weight;
+      "responseProtocol=" ^ draft.protocol;
+    ]
+    @ (if String.trim draft.model_mapping = "" then []
+       else [ "modelMapping=" ^ String.trim draft.model_mapping ])
+    @ (if String.trim draft.status_mapping = "" then []
+       else
+         [ "statusCodeMapping=" ^ String.trim draft.status_mapping ])
+    @
+    if String.trim draft.remark = "" then []
+    else [ "remark=" ^ String.trim draft.remark ]
+  in
+  let set_models_keys pid gid =
+    let store = Cxu_common.load_store () in
+    match Cxu_common.find_provider store pid with
+    | None -> Error ("no such provider: " ^ pid)
+    | Some provider -> (
+        match Cxu_common.find_group provider gid with
+        | None -> Error ("no such group: " ^ gid)
+        | Some group ->
+            let group =
+              group
+              |> Cxu_common.set_field "models"
+                   (Cxu_common.strings_json draft.models)
+              |> Cxu_common.set_field "keys"
+                   (Cxu_common.strings_json
+                      [ String.trim draft.api_key ])
+            in
+            let provider =
+              Cxu_common.replace_group provider group
+            in
+            Cxu_common.save_store
+              (Cxu_common.replace_provider store provider);
+            Ok ())
+  in
+  let finish pid gid =
+    match
+      Cxu_common.exec_args "cxu-group-set" (pid :: gid :: assignments)
+    with
+    | Error _ as error -> error
+    | Ok _ -> (
+        match set_models_keys pid gid with
+        | Error _ as error -> error
+        | Ok () -> (
+            match Cxu_common.exec_args "cxu-sync" [] with
+            | Error _ as error -> error
+            | Ok lines ->
+                Ok
+                  (Printf.sprintf
+                     "cxu: created %s / %s (%d models, ratio %s,                      priority %s, weight %s)"
+                     pid gid
+                     (List.length draft.models)
+                     (String.trim draft.ratio)
+                     (String.trim draft.priority)
+                     (String.trim draft.weight)
+                   :: lines)))
+  in
+  match draft.target_pid with
+  | Some pid -> (
+      let store = Cxu_common.load_store () in
+      match Cxu_common.find_provider store pid with
+      | None -> Error ("no such provider: " ^ pid)
+      | Some provider
+        when Cxu_common.find_group provider group_name <> None ->
+          Error ("group already exists: " ^ group_name)
+      | Some _ -> (
+          match
+            Cxu_common.exec_args "cxu-group-add" [ pid; group_name ]
+          with
+          | Error _ as error -> error
+          | Ok _ -> (
+              match
+                Cxu_common.exec_args "cxu-set"
+                  [
+                    pid;
+                    "baseUrl=" ^ String.trim draft.base_url;
+                    "apiKey=" ^ String.trim draft.api_key;
+                  ]
+              with
+              | Error _ as error -> error
+              | Ok _ ->
+                  finish pid
+                    (Cxu_common.slug group_name))))
+  | None -> (
+      let store = Cxu_common.load_store () in
+      if Cxu_common.find_provider store draft.name <> None then
+        Error ("provider already exists: " ^ draft.name)
+      else
+        let provider =
+          Cxu_common.default_provider ~name:draft.name
+            ~provider_name:
+              (if String.trim draft.service_name = "" then
+                 draft.name
+               else draft.service_name)
+            ~base_url:(String.trim draft.base_url)
+            ~api_key:(String.trim draft.api_key)
+            ~protocol:draft.protocol
+        in
+        let group =
+          Cxu_common.default_group ~name:group_name
+            ~protocol:draft.protocol
+            ~keys:[ String.trim draft.api_key ]
+          |> Cxu_common.set_field "models"
+               (Cxu_common.strings_json draft.models)
+        in
+        let provider =
+          provider
+          |> Cxu_common.set_field "groups" (Json.Array [ group ])
+          |> Cxu_common.set_field "nativeModels"
+               (Cxu_common.strings_json draft.models)
+          |> Cxu_common.set_field "defaultModel"
+               (Json.String
+                  (match draft.models with
+                   | first :: _ -> first
+                   | [] -> ""))
+        in
+        Cxu_common.save_store
+          (Cxu_common.with_providers store
+             (Cxu_common.providers_of store @ [ provider ]));
+        finish
+          (Cxu_common.provider_id provider)
+          (Cxu_common.group_id group))
+
+let connection_fields draft =
+  [
+    {
+      field_label = "Instance name";
+      field_display = draft.name;
+      field_edit =
+        (fun () ->
+          prompt_field ~title:"Instance name"
+            ~description:
+              (match draft.target_pid with
+               | Some pid -> "Merging into configured relay " ^ pid
+               | None -> "Provider instance name")
+            ~placeholder:"myrelay" draft.name);
+    };
+    {
+      field_label = "Service provider";
+      field_display = draft.service_name;
+      field_edit =
+        (fun () ->
+          prompt_field ~title:"Service provider"
+            ~placeholder:"Custom provider" draft.service_name);
+    };
+    {
+      field_label = "Base URL";
+      field_display = draft.base_url;
+      field_edit =
+        (fun () ->
+          prompt_field ~title:"Base URL"
+            ~placeholder:"https://relay.example/v1" draft.base_url);
+    };
+    {
+      field_label = "API key";
+      field_display =
+        (if draft.api_key = "" then ""
+         else Cxu_common.mask_key draft.api_key);
+      field_edit =
+        (fun () ->
+          prompt_field ~title:"API key" ~secret:true
+            ~description:
+              "Stored in ~/.config/opencode/cxu.json (0600),                shown masked only. Empty submit keeps the                current key."
+            ~placeholder:"sk-..." draft.api_key
+          |> Option.map (fun entered ->
+                 if String.trim entered = "" then draft.api_key
+                 else String.trim entered));
+    };
+    protocol_field draft;
+  ]
+
+let apply_connection draft label value =
+  (match label with
+   | "Instance name" -> draft.name <- String.trim value
+   | "Service provider" -> draft.service_name <- String.trim value
+   | "Base URL" -> draft.base_url <- String.trim value
+   | "API key" -> draft.api_key <- value
+   | "Response protocol" -> draft.protocol <- value
+   | _ -> ());
+  (* connection changed: fetched models no longer prove the
+     gate, Next fetches again *)
+  draft.models <- []
+
+let group_fields_wizard draft =
+  let text_field label value placeholder =
+    {
+      field_label = label;
+      field_display = value;
+      field_edit =
+        (fun () ->
+          prompt_field ~title:label ~placeholder value);
+    }
+  in
+  [
+    text_field "Group name" draft.group_name "default";
+    text_field "Group ratio" draft.ratio "1";
+    text_field "Priority" draft.priority "1";
+    text_field "Weight" draft.weight "0";
+    text_field "Model mapping" draft.model_mapping
+      "from:to, from2:to2 (optional)";
+    text_field "Status-code mapping" draft.status_mapping
+      "429:503 (optional)";
+    text_field "Remark" draft.remark "optional";
+  ]
+
+let apply_group draft label value =
+  match label with
+  | "Group name" -> draft.group_name <- String.trim value
+  | "Group ratio" -> draft.ratio <- String.trim value
+  | "Priority" -> draft.priority <- String.trim value
+  | "Weight" -> draft.weight <- String.trim value
+  | "Model mapping" -> draft.model_mapping <- String.trim value
+  | "Status-code mapping" ->
+      draft.status_mapping <- String.trim value
+  | "Remark" -> draft.remark <- String.trim value
+  | _ -> ()
+
+let advanced_wizard draft =
+  let rec vendor_step () =
+    let vendors = vendor_directory () in
+    match
+      dialog_select ~title:"Advanced relay setup · Service providers"
+        ~placeholder:"Search providers"
+        (List.map
+           (fun vendor ->
+             opt ~category:vendor.vendor_category
+               ~description:vendor.vendor_description
+               vendor.vendor_label)
+           vendors
+        @ [ opt ~category:"Actions" "Back" ])
+    with
+    | None -> Ok []
+    | Some i when i < List.length vendors ->
+        apply_vendor draft (List.nth vendors i);
+        connection_step ()
+    | Some _ -> Ok []
+  and connection_step () =
+    match
+      wizard_step
+        ~title:"Advanced relay setup · Step 1 · Connection"
+        ~fields:(connection_fields draft) ~next_label:"Next"
+        ~apply:(apply_connection draft)
+    with
+    | `Back -> vendor_step ()
+    | `Next -> (
+        match fetch_gate draft with
+        | Error message ->
+            wizard_alert "Advanced relay setup" message;
+            connection_step ()
+        | Ok () -> group_step ())
+  and group_step () =
+    match
+      wizard_step ~title:"Advanced relay setup · Step 2 · Advanced"
+        ~fields:(group_fields_wizard draft) ~next_label:"Next"
+        ~apply:(apply_group draft)
+    with
+    | `Back -> connection_step ()
+    | `Next -> (
+        match advanced_settings_error draft with
+        | Some message ->
+            wizard_alert "Advanced relay setup" message;
+            group_step ()
+        | None -> review_step ())
+  and review_step () =
+    let rows =
+      [
+        ("Service provider", draft.service_name);
+        ("Channel name", draft.name);
+        ("Base URL", draft.base_url);
+        ("Group name", draft.group_name);
+        ( "Models",
+          Printf.sprintf "Fetched %d models"
+            (List.length draft.models) );
+        ("Response protocol", draft.protocol);
+        ("Group ratio", draft.ratio);
+        ("Priority", draft.priority);
+        ("Weight", draft.weight);
+        ("API key", Cxu_common.mask_key draft.api_key);
+      ]
+    in
+    match
+      dialog_select ~title:"Advanced relay setup · Step 3 · Review"
+        (List.map
+           (fun (label, value) ->
+             opt ~category:"Review" ~description:value label)
+           rows
+        @ [
+            opt ~category:"Actions" "Create relay";
+            opt ~category:"Actions" "Back";
+          ])
+    with
+    | None -> group_step ()
+    | Some i when i = List.length rows -> (
+        match create_advanced draft with
+        | Ok lines ->
+            dialog_alert ~title:"Relay created"
+              ~message:(String.concat "\n" lines) ();
+            Ok []
+        | Error message ->
+            wizard_alert "Create relay failed" message;
+            review_step ())
+    | Some i when i < List.length rows -> review_step ()
+    | Some _ -> group_step ()
+  in
+  vendor_step ()
+
+let quick_create draft =
+  let rec loop () =
+    match
+      wizard_step ~title:"Quick create"
+        ~fields:(connection_fields draft)
+        ~next_label:"Create relay"
+        ~apply:(apply_connection draft)
+    with
+    | `Back -> Ok []
+    | `Next ->
+        if String.trim draft.name = "" then begin
+          wizard_alert "Quick create"
+            "Enter a channel name before creating or saving.";
+          loop ()
+        end
+        else if not (valid_base_url (String.trim draft.base_url))
+        then begin
+          wizard_alert "Quick create"
+            "Enter Base URL before fetching models";
+          loop ()
+        end
+        else
+          let api_key = String.trim draft.api_key in
+          (match
+             Cxu_common.exec_args "cxu-add"
+               (draft.name :: String.trim draft.base_url
+                ::
+                if api_key = "" then [ draft.protocol ]
+                else [ api_key; draft.protocol ])
+           with
+           | Ok lines ->
+               dialog_alert ~title:"Relay created"
+                 ~message:(String.concat "\n" lines) ();
+               Ok []
+           | Error message ->
+               wizard_alert "Quick create failed" message;
+               loop ())
+  in
+  loop ()
+
 let replay_add () =
+  let draft = new_draft () in
   match
-    prompt_required ~title:"Add relay · name"
-      ~description:"Provider instance name (web UI: 名称)"
-      ~placeholder:"myrelay" ()
+    dialog_select ~title:"New relay channel"
+      [
+        opt ~description:"Name, base URL and key; models are                          fetched automatically"
+          "Quick create";
+        opt ~description:"Vendor, group ratio/priority/weight,                          mapping and review"
+          "Advanced setup";
+        opt "Back";
+      ]
   with
-  | None -> Ok []
-  | Some name -> (
-      match
-        prompt_required ~title:"Add relay · base URL"
-          ~description:"Upstream base URL (web UI: 接口地址)"
-          ~placeholder:"https://relay.example/v1" ()
-      with
-      | None -> Ok []
-      | Some base_url -> (
-          match
-            dialog_prompt ~secret:true
-              ~title:"Add relay · API key"
-              ~description:
-                "Stored in ~/.config/opencode/cxu.json (0600), \
-                 shown masked only. Empty = add keys later. \
-                 Esc cancels."
-              ~placeholder:"sk-..." ()
-          with
-          | None -> Ok []
-          | Some api_key ->
-          let api_key = String.trim api_key in
-          match
-            dialog_select ~title:"Add relay · protocol"
-              (List.map
-                 (fun p ->
-                   opt
-                     ~description:
-                       (match p with
-                        | "openai-response" -> "OpenAI Responses"
-                        | "openai" -> "OpenAI compatible"
-                        | "anthropic" -> "Anthropic Messages"
-                        | _ -> "Google Gemini")
-                     p)
-                 Cxu_common.protocols)
-          with
-          | None -> Ok []
-          | Some index ->
-              let protocol = List.nth Cxu_common.protocols index in
-              show_result "Relay created"
-                (Cxu_common.exec_args "cxu-add"
-                   (name :: base_url
-                    ::
-                    if api_key = "" then [ protocol ]
-                    else [ api_key; protocol ]))))
+  | Some 0 -> quick_create draft
+  | Some 1 -> advanced_wizard draft
+  | _ -> Ok []
 
 (* Web fetched-models panel: fetch, then toggle selection
    (search via dialog filter), apply only on confirm.
@@ -264,6 +926,11 @@ let fetch_models_panel pid gid =
                   List.filter
                     (fun model -> List.mem model current)
                     fetched;
+              (* toggle loop keeps the search filter and the
+                 selected row across reopens (SDK
+                 current/filter round-trip) *)
+              let filter = ref "" in
+              let current = ref None in
               let rec loop () =
                 let options =
                   List.map
@@ -287,13 +954,17 @@ let fetch_models_panel pid gid =
                       opt ~category:"Actions" "Cancel";
                     ]
                 in
-                match
-                  dialog_select
+                let choice, typed =
+                  dialog_select_full
                     ~title:"Fetch models · toggle selection"
-                    ~placeholder:"Search fetched models" options
-                with
+                    ~placeholder:"Search fetched models"
+                    ?current:!current ~filter:!filter options
+                in
+                filter := typed;
+                match choice with
                 | None -> Ok []
                 | Some i when i < List.length fetched ->
+                    current := Some i;
                     let model = List.nth fetched i in
                     selected :=
                       (if List.mem model !selected then
@@ -303,6 +974,7 @@ let fetch_models_panel pid gid =
                        else !selected @ [ model ]);
                     loop ()
                 | Some i -> (
+                    current := Some i;
                     match i - List.length fetched with
                     | 0 ->
                         selected := fetched;

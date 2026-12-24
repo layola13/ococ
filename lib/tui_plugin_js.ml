@@ -87,6 +87,8 @@ type dialog_request = {
   confirm_label : string option;
   cancel_label : string option;
   danger : bool; (* confirm defaults to Cancel unless false *)
+  filter : string option; (* select: preset search text *)
+  return_filter : bool; (* select: answer {index, filter} *)
   options : dialog_option list;
   current_index : int option;
   actions : dialog_action list;
@@ -318,6 +320,11 @@ let dialog_request_of_fields ?(size = "medium") ?(centered = false) fields =
       (match List.assoc_opt "danger" fields with
        | Some (Json.Bool b) -> b
        | _ -> true);
+    filter = string_field fields "filter";
+    return_filter =
+      (match List.assoc_opt "returnFilter" fields with
+       | Some (Json.Bool b) -> b
+       | _ -> false);
     current_index =
       (match List.assoc_opt "currentIndex" fields with
        | Some (Json.Number n) -> int_of_string_opt n

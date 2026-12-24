@@ -708,8 +708,12 @@ type dialog_option = {
 let dialog_option ?description ?category ?(disabled = false) title =
   { title; description; category; disabled }
 
-(* Returns selected index, None on esc/cancel. *)
-let dialog_select ~title ?placeholder ?current options =
+(* Returns (selected index, filter text): the filter the user
+   typed comes back so a toggle/reopen loop can keep the
+   search and the selection (dialog_select_full); the plain
+   dialog_select drops it. [filter] presets the search box,
+   [current] the initially selected option index. *)
+let dialog_select_full ~title ?placeholder ?current ?filter options =
   let fields =
     [
       ("kind", Json.String "select");
@@ -734,14 +738,27 @@ let dialog_select ~title ?placeholder ?current options =
     @ (match placeholder with
        | Some p -> [ ("placeholder", Json.String p) ]
        | None -> [])
-    @
-    match current with
-    | Some i -> [ ("currentIndex", Json.Number (string_of_int i)) ]
-    | None -> []
+    @ (match current with
+       | Some i -> [ ("currentIndex", Json.Number (string_of_int i)) ]
+       | None -> [])
+    @ (match filter with
+       | Some text -> [ ("filter", Json.String text) ]
+       | None -> [])
+    @ [ ("returnFilter", Json.Bool true) ]
   in
   match dialog_request fields with
-  | Json.Number n -> int_of_string_opt n
-  | _ -> None
+  | Json.Number n -> (int_of_string_opt n, Option.value filter ~default:"")
+  | Json.Object fields ->
+      ( (match List.assoc_opt "index" fields with
+         | Some (Json.Number n) -> int_of_string_opt n
+         | _ -> None),
+        Option.value (string_field "filter" (Json.Object fields))
+          ~default:"" )
+  | _ -> (None, Option.value filter ~default:"")
+
+(* Returns selected index, None on esc/cancel. *)
+let dialog_select ~title ?placeholder ?current ?filter options =
+  fst (dialog_select_full ~title ?placeholder ?current ?filter options)
 
 (* Returns entered text, None on esc/cancel. *)
 let dialog_prompt ~title ?description ?placeholder ?value
