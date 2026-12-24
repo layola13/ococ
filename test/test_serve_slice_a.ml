@@ -9912,4 +9912,149 @@ let () =
          <> AJ.Cancelled));
 
 
+  (* D95 (muse 91869 self-select, D94 rerun PASS): Ai_media_outcomes
+     pure remainder -- google BLOCKLIST/SPII and unspecified/unknown
+     finishes, no-candidate and partial-text search, compaction
+     checkpoint absence, chunk_bytes edges, is_sse_body prefixes,
+     image_edit/default-format/usage-retention/error-unknown, and
+     transcription duration fallback/last-done-wins. Existing pins:
+     ut_ai15 (8 google rows, collect-empty, checkpoint, chunk
+     equivalence), provider6/7/9 (STOP, collect wording, image and
+     transcription happy/incomplete). *)
+  (let module M = Ai_media_outcomes in
+   let obj fields = Json.Object fields in
+   let s f v = (f, Json.String v) in
+   let doc finish parts =
+     obj
+       [ ( "candidates",
+           Json.Array
+             [ obj
+                 ((match finish with
+                   | Some f -> [ s "finishReason" f ]
+                   | None -> [])
+                 @ [ ("content", obj [ ("parts", Json.Array parts) ]) ]) ] )
+       ]
+   in
+   let heard text =
+     obj [ ("audioTranscription", obj [ s "text" text ]) ]
+   in
+   let outcome modality body =
+     match M.google_media_outcome ~modality body with
+     | Ok () -> ("ok", None)
+     | Error o -> (o.M.reason, o.M.partial)
+   in
+   check "D95 google blocklist and spii are ContentFilter"
+     (outcome "speech" (doc (Some "BLOCKLIST") []) = ("ContentFilter", None)
+      && outcome "speech" (doc (Some "SPII") []) = ("ContentFilter", None));
+   check "D95 google unspecified ok unknown finish Provider"
+     (outcome "speech" (doc (Some "FINISH_REASON_UNSPECIFIED") [])
+      = ("ok", None)
+      && outcome "speech" (doc (Some "RECITATION") []) = ("Provider", None));
+   check "D95 google no candidates is Provider not ok"
+     (outcome "speech" (obj []) = ("Provider", None)
+      && outcome "speech" (obj [ ("candidates", Json.Array []) ])
+         = ("Provider", None)
+      && outcome "speech" Json.Null = ("Provider", None));
+   check "D95 google transcription partial searched across parts"
+     (outcome "transcription"
+        (doc (Some "MAX_TOKENS") [ obj []; heard "later" ])
+      = ("Incomplete", Some "later")
+      && outcome "transcription" (doc (Some "MAX_TOKENS") [ obj [] ])
+         = ("Incomplete", None));
+   check "D95 compaction checkpoint absence"
+     (M.compaction_checkpoint (obj [ ("output", Json.Array []) ]) = None
+      && M.compaction_checkpoint (obj []) = None
+      && M.compaction_checkpoint Json.Null = None
+      && M.replay_input ~checkpoint:(Json.String "c")
+           [ Json.String "a"; Json.String "b" ]
+         = [ Json.String "c"; Json.String "a"; Json.String "b" ]);
+   check "D95 chunk_bytes edges"
+     (M.chunk_bytes "abcdef" 2 = [ "ab"; "cd"; "ef" ]
+      && M.chunk_bytes "abc" 0 = [ "abc" ]
+      && M.chunk_bytes "abc" (-1) = [ "abc" ]
+      && M.chunk_bytes "" 3 = []);
+   check "D95 is_sse_body prefixes"
+     (M.is_sse_body "event: x\n\n" && M.is_sse_body ": ping\n\n"
+      && M.is_sse_body "retry: 1\ndata: {}\n\n"
+      && not (M.is_sse_body "") && not (M.is_sse_body "datax: {}"));
+   check "D95 collect finish present passes through"
+     (M.collect_media_response [ "delta"; "finish" ]
+      = Ok [ "delta"; "finish" ]
+      && (match M.collect_response ~modality:"transcription" [] with
+          | Error e ->
+              e.M.problem
+              = "The transcription stream completed without a finish event"
+              && e.M.retryable && e.M.reason = "Provider"
+          | Ok _ -> false));
+   let ev fields = obj fields in
+   check "D95 image_edit default png order and usage retained"
+     (match
+        M.collect_image_events ~route_name:"R"
+          [ ev
+              [ s "type" "image_edit.completed"; s "b64_json" "QQ==";
+                ("usage", obj [ ("total", Json.Number "9") ]) ];
+            ev
+              [ s "type" "image_generation.completed"; s "b64_json" "Qg==";
+                s "output_format" "jpeg" ] ]
+      with
+      | Ok c ->
+          c.M.images = [ ("QQ==", "png"); ("Qg==", "jpeg") ]
+          && c.M.usage = Some (obj [ ("total", Json.Number "9") ])
+      | Error _ -> false);
+   check "D95 image completed without b64 is incomplete"
+     (match
+        M.collect_image_events ~route_name:"R"
+          [ ev [ s "type" "image_generation.completed" ] ]
+      with
+      | Error e -> e.M.retryable && e.M.reason = "Provider"
+      | Ok _ -> false);
+   check "D95 image error without message unknown not retryable"
+     (match
+        M.collect_image_events ~route_name:"R"
+          [ ev [ s "type" "image_generation.completed"; s "b64_json" "QQ==" ];
+            ev [ s "type" "error" ] ]
+      with
+      | Error e ->
+          e.M.problem = "R stream failed: unknown error"
+          && not e.M.retryable
+      | Ok _ -> false);
+   check "D95 transcription duration fallback and defaults"
+     (match
+        M.collect_transcription_events ~route_name:"R"
+          [ ev
+              [ s "type" "transcript.text.done";
+                ("duration", Json.Number "2.5") ] ]
+      with
+      | Ok c ->
+          c.M.text = "" && c.M.language = None && c.M.duration = Some 2.5
+          && c.M.usage = None
+      | Error _ -> false);
+   check "D95 transcription last done wins wholesale"
+     (match
+        M.collect_transcription_events ~route_name:"R"
+          [ ev
+              [ s "type" "transcript.text.done"; s "text" "first";
+                ("durationSeconds", Json.Number "1");
+                ("duration", Json.Number "9") ];
+            ev
+              [ s "type" "transcript.text.done"; s "text" "second";
+                s "language" "ZH";
+                ("usage", obj [ ("total", Json.Number "3") ]) ] ]
+      with
+      | Ok c ->
+          c.M.text = "second" && c.M.language = Some "zh"
+          && c.M.duration = None
+          && c.M.usage = Some (obj [ ("total", Json.Number "3") ])
+      | Error _ -> false);
+   check "D95 transcription error unknown not retryable"
+     (match
+        M.collect_transcription_events ~route_name:"R"
+          [ ev [ s "type" "error"; ("error", obj []) ] ]
+      with
+      | Error e ->
+          e.M.problem = "R stream failed: unknown error"
+          && not e.M.retryable && e.M.reason = "Provider"
+      | Ok _ -> false));
+
+
   print_endline "test_serve_slice_a ok"
