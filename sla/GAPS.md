@@ -8084,3 +8084,35 @@ process segfaults case ~1364 (arena offset crosses
 2^31, 2100000000 same point), oracle 1-line
 discovery-probe clog ordering flake known; no
 default-basis PASS claim.
+
+AE12-S46 run --server poll multi-round deterministic
+subset (10 new cases, 1408 total): scripted https
+runremote-poll-* modes drive lib/cli.ml poll
+recursion past one round (two-round permission
+reject + form question cancel then idle succeeded;
+cross-round same perm/form id dedup via replied
+table, request log proves no second reply/delete;
+message 500 then retry; message non-array then
+retry; permission endpoint 500 skipped then idle;
+form endpoint 500 then idle; one round 2 permission
++ 2 form mixed kind, non-question form DELETE
+without ?message; three rounds no-idle x2 then idle
+failed; --auto two-round approve once x2; assistant
+text in intermediate round emitted only at idle).
+Oracle script queue consumes same-URL responses in
+order; delay 0.2 oracle-side only, not canonical;
+SLA cl_run_remote_poll rounds loop mirrors request
+log, no real sleep/network.
+Disclosed: signal interrupt, poll real timing/
+backoff, exact-boundary 10485760 success, non-root
+unreadable, fifo real read, worktree real git
+success, local attachment success turn, http
+real-socket health, unscripted real-network
+payloads, auth headers/password env on the wire,
+sock/blk special files unmodeled (POSTPARSE).
+Differential heap: SA_HEAP_BYTES=2000000000 split
+two processes (S42b ratified caliber); single
+process segfaults case ~1364 (arena offset crosses
+2^31, 2100000000 same point), oracle 1-line
+discovery-probe clog ordering flake known; no
+default-basis PASS claim.

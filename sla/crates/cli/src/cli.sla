@@ -4013,41 +4013,123 @@ fn cl_run_remote_create(st: &ClState, url: Str,
     return cl_s("");
 }
 
+fn cl_run_remote_perm_ask(st: &ClState, session_url: Str,
+                          options: &RcOptions, id: Str,
+                          action: Str, resources: Str) {
+    if !options.auto {
+        let e: Str = cl_char_str(27);
+        cl_eprint(st, cl_cat4(e, cl_s("[93m"),
+            cl_cat3(e, cl_s("[1m! "), e),
+            cl_cat4(cl_s("[0mpermission requested: "),
+                action, cl_cat3(cl_s(" ("), resources,
+                    cl_s(")")),
+                cl_s("; auto-rejecting\n"))));
+    };
+    let reply: Str = if options.auto {
+        cl_s("{\"decision\":\"once\"}")
+    } else {
+        cl_s("{\"decision\":\"reject\",\"message\":\"This non-interactive run cannot ask the user for permission, so the request was rejected. Continue without this action.\"}")
+    };
+    cl_api_http_log(st, cl_s("POST"),
+        cl_cat3(session_url, cl_cat3(cl_s("/permission/"),
+            id, cl_s("/reply")), cl_s("")), reply);
+}
+
+fn cl_run_remote_form_cancel(st: &ClState,
+                             session_url: Str, id: Str,
+                             question: bool) {
+    let suffix: Str = if question {
+        cl_s("?message=This non-interactive run cannot ask the user questions, so the question was cancelled. Continue without an answer; make reasonable assumptions and state them.")
+    } else {
+        cl_s("")
+    };
+    cl_api_http_log(st, cl_s("DELETE"),
+        cl_cat3(session_url,
+            cl_cat3(cl_s("/form/"), id, suffix),
+            cl_s("")), cl_s(""));
+}
+
+// AE12-S46 poll multi-round deterministic subset:
+// rounds mirror lib/cli.ml poll recursion (permission ->
+// form -> message per round, replied-id dedup across
+// rounds, message None/non-array retry, assistant text
+// emitted only at idle). Real delay/timing and signal
+// interrupt stay POSTPARSE (GAPS AE12-S46).
+fn cl_run_remote_poll_rounds(mode: Str) -> i64 {
+    if cl_eq(mode, cl_s("runremote-poll-three-failed")) {
+        return 3;
+    };
+    if cl_eq(mode, cl_s("runremote-poll-two-round"))
+        || cl_eq(mode, cl_s("runremote-poll-dedup"))
+        || cl_eq(mode, cl_s("runremote-poll-msg500"))
+        || cl_eq(mode, cl_s("runremote-poll-msgnonarray"))
+        || cl_eq(mode, cl_s("runremote-poll-auto"))
+        || cl_eq(mode, cl_s("runremote-poll-text-late")) {
+        return 2;
+    };
+    return 1;
+}
+
 fn cl_run_remote_poll(st: &ClState, url: Str,
                       options: &RcOptions, sid: Str,
                       mode: Str) -> ClFlow {
     let session_url: Str = cl_cat3(url,
         cl_s("/api/session/"), sid);
-    cl_api_http_log(st, cl_s("GET"),
-        cl_cat(session_url, cl_s("/permission")),
-        cl_s(""));
-    if cl_eq(mode, cl_s("runremote-permission")) {
-        if !options.auto {
-            let e: Str = cl_char_str(27);
-            cl_eprint(st, cl_cat4(e, cl_s("[93m"),
-                cl_cat3(e, cl_s("[1m! "), e),
-                cl_s("[0mpermission requested: bash (ls, pwd); auto-rejecting\n")));
-        };
-        let reply: Str = if options.auto {
-            cl_s("{\"decision\":\"once\"}")
-        } else {
-            cl_s("{\"decision\":\"reject\",\"message\":\"This non-interactive run cannot ask the user for permission, so the request was rejected. Continue without this action.\"}")
-        };
-        cl_api_http_log(st, cl_s("POST"),
-            cl_cat(session_url,
-                cl_s("/permission/perm1/reply")), reply);
-    };
-    cl_api_http_log(st, cl_s("GET"),
-        cl_cat(session_url, cl_s("/form")), cl_s(""));
-    if cl_eq(mode, cl_s("runremote-form")) {
-        cl_api_http_log(st, cl_s("DELETE"),
-            cl_cat(session_url, cl_s("/form/form1?message=This non-interactive run cannot ask the user questions, so the question was cancelled. Continue without an answer; make reasonable assumptions and state them.")),
+    let rounds: i64 = cl_run_remote_poll_rounds(mode);
+    let round: i64 = 1;
+    while round <= rounds {
+        cl_api_http_log(st, cl_s("GET"),
+            cl_cat(session_url, cl_s("/permission")),
             cl_s(""));
+        if cl_eq(mode, cl_s("runremote-permission"))
+            || (round == 1
+                && (cl_eq(mode,
+                        cl_s("runremote-poll-two-round"))
+                    || cl_eq(mode,
+                        cl_s("runremote-poll-dedup"))
+                    || cl_eq(mode,
+                        cl_s("runremote-poll-auto"))
+                    || cl_eq(mode,
+                        cl_s("runremote-poll-multi-ask")))) {
+            cl_run_remote_perm_ask(st, session_url,
+                options, cl_s("perm1"), cl_s("bash"),
+                cl_s("ls, pwd"));
+        };
+        if cl_eq(mode, cl_s("runremote-poll-multi-ask"))
+            || (round == 2
+                && cl_eq(mode,
+                    cl_s("runremote-poll-auto"))) {
+            cl_run_remote_perm_ask(st, session_url,
+                options, cl_s("perm2"), cl_s("read"),
+                cl_s("note.txt"));
+        };
+        cl_api_http_log(st, cl_s("GET"),
+            cl_cat(session_url, cl_s("/form")), cl_s(""));
+        if cl_eq(mode, cl_s("runremote-form"))
+            || (round == 1
+                && (cl_eq(mode,
+                        cl_s("runremote-poll-two-round"))
+                    || cl_eq(mode,
+                        cl_s("runremote-poll-dedup"))
+                    || cl_eq(mode,
+                        cl_s("runremote-poll-multi-ask")))) {
+            cl_run_remote_form_cancel(st, session_url,
+                cl_s("form1"), true);
+        };
+        if cl_eq(mode, cl_s("runremote-poll-multi-ask")) {
+            cl_run_remote_form_cancel(st, session_url,
+                cl_s("form2"), false);
+        };
+        cl_api_http_log(st, cl_s("GET"),
+            cl_cat(session_url,
+                cl_s("/message?limit=200&order=asc")),
+            cl_s(""));
+        round = round + 1;
     };
-    cl_api_http_log(st, cl_s("GET"),
-        cl_cat(session_url,
-            cl_s("/message?limit=200&order=asc")),
-        cl_s(""));
+    if cl_eq(mode, cl_s("runremote-poll-text-late"))
+        && options.format != 1 {
+        cl_println(st, cl_s("early text"));
+    };
     if options.format == 1 {
         cl_println(st, cl_cat4(
             cl_s("{\"type\":\"text\",\"timestamp\":"),
@@ -4059,7 +4141,9 @@ fn cl_run_remote_poll(st: &ClState, url: Str,
     } else {
         cl_println(st, cl_s("hi remote"));
     };
-    if cl_eq(mode, cl_s("runremote-idle-failed")) {
+    if cl_eq(mode, cl_s("runremote-idle-failed"))
+        || cl_eq(mode,
+            cl_s("runremote-poll-three-failed")) {
         return cl_run_remote_fail(st, options, true, sid,
             cl_s("boom idle"));
     };
@@ -4069,7 +4153,6 @@ fn cl_run_remote_poll(st: &ClState, url: Str,
     };
     return cl_flow_ok(0);
 }
-
 fn cl_run_remote_exec(st: &ClState, options: &RcOptions,
                       message: Str,
                       files_json: Str) -> ClFlow {

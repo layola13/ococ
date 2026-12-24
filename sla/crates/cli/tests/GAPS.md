@@ -714,3 +714,20 @@ real-socket/auth headers, unscripted real network
 unmodeled (POSTPARSE). Heap SA_HEAP_BYTES=2000000000
 split two processes; single-process ~case1364
 segfault disclosed, no default-basis PASS claim.
+
+AE12-S46 run --server poll multi-round deterministic
+subset (10 cases): two-round reject+cancel then idle,
+cross-round id dedup, message 500/non-array retry,
+permission/form endpoint 500 skip, multi-ask
+2+2 mixed kind, three-round idle failed, --auto
+two-round approve, intermediate assistant text at
+idle only (scripted runremote-poll-* queue, SLA
+rounds loop mirrors request log); signal interrupt,
+poll real timing, exact-boundary 10485760 success,
+non-root unreadable, fifo real read, real git
+worktree success, local attachment success turn,
+http real-socket/auth headers, unscripted real
+network, sock/blk special unmodeled (POSTPARSE).
+Heap SA_HEAP_BYTES=2000000000 split two processes;
+single-process ~case1364 segfault disclosed, no
+default-basis PASS claim.

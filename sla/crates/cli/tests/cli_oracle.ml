@@ -919,6 +919,43 @@ let run_case id =
                    add "POST" (base ^ "/api/session") 200
                      ("{\"data\":{\"id\":\"" ^ sid ^ "\"}}")
                  in
+                 (* AE12-S46 poll multi-round helpers *)
+                 let ses = base ^ "/api/session/ses_abc123" in
+                 let prompt () = add "POST" (ses ^ "/prompt") 200 "{}" in
+                 let perm_get code body =
+                   add "GET" (ses ^ "/permission") code body
+                 in
+                 let form_get code body =
+                   add "GET" (ses ^ "/form") code body
+                 in
+                 let msg_get code body =
+                   add "GET" (ses ^ "/message?limit=200&order=asc")
+                     code body
+                 in
+                 let perm1 =
+                   "[{\"id\":\"perm1\",\"action\":\"bash\","
+                   ^ "\"resources\":[\"ls\",\"pwd\"]}]"
+                 in
+                 let form1 =
+                   "[{\"id\":\"form1\",\"metadata\":"
+                   ^ "{\"kind\":\"question\"}}]"
+                 in
+                 let no_idle =
+                   "[{\"id\":\"%MSGID%\",\"type\":\"user\"}]"
+                 in
+                 let reply id =
+                   add "POST" (ses ^ "/permission/" ^ id ^ "/reply")
+                     200 "{}"
+                 in
+                 let cancel id =
+                   add "DELETE"
+                     (ses ^ "/form/" ^ id ^ "?message="
+                      ^ "This non-interactive run cannot ask the user "
+                      ^ "questions, so the question was cancelled. "
+                      ^ "Continue without an answer; make reasonable "
+                      ^ "assumptions and state them.")
+                     200 "{}"
+                 in
                  (match mode with
                   | "runremote-create" ->
                       create "ses_remote1"; drive "ses_remote1"
@@ -1023,6 +1060,97 @@ let run_case id =
                         (base
                          ^ "/api/session/ses_abc123/message?limit=200&order=asc")
                         200 (poll_body "succeeded" "")
+                  | "runremote-poll-two-round" ->
+                      prompt ();
+                      perm_get 200 perm1; reply "perm1";
+                      form_get 200 form1; cancel "form1";
+                      msg_get 200 no_idle;
+                      perm_get 200 "[]"; form_get 200 "[]";
+                      msg_get 200 (poll_body "succeeded" "")
+                  | "runremote-poll-dedup" ->
+                      prompt ();
+                      perm_get 200 perm1; reply "perm1";
+                      form_get 200 form1; cancel "form1";
+                      msg_get 200 no_idle;
+                      perm_get 200 perm1; form_get 200 form1;
+                      msg_get 200 (poll_body "succeeded" "")
+                  | "runremote-poll-msg500" ->
+                      prompt ();
+                      perm_get 200 "[]"; form_get 200 "[]";
+                      msg_get 500 "{\"message\":\"boom message\"}";
+                      perm_get 200 "[]"; form_get 200 "[]";
+                      msg_get 200 (poll_body "succeeded" "")
+                  | "runremote-poll-msgnonarray" ->
+                      prompt ();
+                      perm_get 200 "[]"; form_get 200 "[]";
+                      msg_get 200 "{\"data\":{\"x\":1}}";
+                      perm_get 200 "[]"; form_get 200 "[]";
+                      msg_get 200 (poll_body "succeeded" "")
+                  | "runremote-poll-perm500" ->
+                      prompt ();
+                      perm_get 500 "{\"message\":\"boom perm\"}";
+                      form_get 200 "[]";
+                      msg_get 200 (poll_body "succeeded" "")
+                  | "runremote-poll-form500" ->
+                      prompt ();
+                      perm_get 200 "[]";
+                      form_get 500 "{\"message\":\"boom form\"}";
+                      msg_get 200 (poll_body "succeeded" "")
+                  | "runremote-poll-multi-ask" ->
+                      prompt ();
+                      perm_get 200
+                        ("[{\"id\":\"perm1\",\"action\":\"bash\","
+                         ^ "\"resources\":[\"ls\",\"pwd\"]},"
+                         ^ "{\"id\":\"perm2\",\"action\":\"read\","
+                         ^ "\"resources\":[\"note.txt\"]}]");
+                      reply "perm1"; reply "perm2";
+                      form_get 200
+                        ("[{\"id\":\"form1\",\"metadata\":"
+                         ^ "{\"kind\":\"question\"}},"
+                         ^ "{\"id\":\"form2\",\"metadata\":"
+                         ^ "{\"kind\":\"elicitation\"}}]");
+                      cancel "form1";
+                      add "DELETE" (ses ^ "/form/form2") 200 "{}";
+                      msg_get 200 (poll_body "succeeded" "")
+                  | "runremote-poll-three-failed" ->
+                      prompt ();
+                      perm_get 200 "[]"; form_get 200 "[]";
+                      msg_get 200 no_idle;
+                      perm_get 200 "[]"; form_get 200 "[]";
+                      msg_get 200 no_idle;
+                      perm_get 200 "[]"; form_get 200 "[]";
+                      msg_get 200
+                        (poll_body "failed"
+                           ",\"error\":{\"message\":\"boom idle\"}")
+                  | "runremote-poll-auto" ->
+                      prompt ();
+                      perm_get 200 perm1; reply "perm1";
+                      form_get 200 "[]"; msg_get 200 no_idle;
+                      perm_get 200
+                        ("[{\"id\":\"perm2\",\"action\":\"read\","
+                         ^ "\"resources\":[\"note.txt\"]}]");
+                      reply "perm2";
+                      form_get 200 "[]";
+                      msg_get 200 (poll_body "succeeded" "")
+                  | "runremote-poll-text-late" ->
+                      prompt ();
+                      perm_get 200 "[]"; form_get 200 "[]";
+                      msg_get 200
+                        ("[{\"id\":\"%MSGID%\",\"type\":\"user\"},"
+                         ^ "{\"id\":\"msg_early1\",\"type\":\"assistant\","
+                         ^ "\"content\":[{\"type\":\"text\","
+                         ^ "\"text\":\"early text\"}]}]");
+                      perm_get 200 "[]"; form_get 200 "[]";
+                      msg_get 200
+                        ("[{\"id\":\"%MSGID%\",\"type\":\"user\"},"
+                         ^ "{\"id\":\"msg_early1\",\"type\":\"assistant\","
+                         ^ "\"content\":[{\"type\":\"text\","
+                         ^ "\"text\":\"early text\"}]},"
+                         ^ "{\"id\":\"msg_reply1\",\"type\":\"assistant\","
+                         ^ "\"content\":[{\"type\":\"text\","
+                         ^ "\"text\":\"hi remote\"}]},"
+                         ^ "{\"id\":\"msg_idle1\",\"type\":\"idle\","
+                         ^ "\"outcome\":\"succeeded\"}]")
                   | _ -> ())
              | _ -> drive_existing ())));
   Oracle_cases.detail_lines := [];
