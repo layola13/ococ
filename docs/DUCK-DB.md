@@ -14031,3 +14031,130 @@ mid 索引 3010 条全量重排序重编码，index_merged
   格式变化。候选尾巴余：格式级段共享（双目
   录槽，DUCKDB8 级变更）、目录 chunk 表整帧
   重写与合并门槛项。
+
+## 第一百四十四阶段（2026-12-25，增量压实第九子步：append-only 懒表压实不物化）
+
+选题理由：phase143 后候选尾巴余格式级段共享
+（双目录槽，DUCKDB8 级变更，一阶段安全闭合
+风险高）、目录 chunk 表整帧重写（目录本身
+随 chunk 表增长、边际次之）、变更表物化与合
+并门槛项（真实 opencode.db 本机为空壳不可做、
+FTS 无真实语料、断电不可真断、全量 runtest
+9 个上游错误归 main）。变更表物化边际最高：
+phase142/143 已复用前缀段、合并索引，但计划
+仍先把 append-only 表整表物化，冷进程往最大
+的表 append 新消息后每轮 journal 压实都付整
+表行 heap，正是懒加载要省的 RSS（本项目内存
+优先）。本阶段无格式变更（DUCKDB7），只合
+成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+fixture 四表（big 8000 行、mid 3000、plain
+2000 无索引、small 10，big/mid/small 带 id
+索引）。冷重开往 big append 10 行压实：修前
+partial 3,264,008B、index_merged 84,242B 均
+已生效，但 big 被整表物化，heap 61,440 →
+2,168,320 words（约 16.8MB 增长）；replay
+append、plain append、wide append、双索引、
+text 键 append 同病，逐行 append 每轮物化。
+新测试修前 18/30，红处全是物化/heap/lazy
+计数，正确性不变量（数据/lookup 完整、损坏
+段与损坏索引失败文件不动、prepend 与 packed
+界溢出回退）全绿。
+
+### 机制（lib/duck_db.ml，无格式变更）
+
+- 仍懒加载的 insert-only overlay 表（冷载
+  append 与 journal replay append 两形）可只
+  用 overlay 行建计划：前缀段帧携带、appended
+  行按 phase142 同上限分组、索引按 phase143
+  合并，表压实后仍懒加载于新 snapshot（前缀
+  段旧偏移、appended 段新偏移、overlay 折入、
+  前缀段解析缓存携带）。计划的行数组只含
+  appended 行（tp_base_rows 记前缀行数），段
+  形状、目录长、分配偏移与物化计划逐字相同，
+  文件形状、消息、sqlite 路径不变。
+- 资格两道：packed 决策须能不用前缀行尺寸
+  钉死——前缀段 payload 是 5B 头加每行 1–5B
+  长度 varint 与行体，前缀总长落在窄区间内，
+  区间整体落在 packed 阈值一侧且与基段 chunk
+  表一致才合格；段数须在碎片界内（canonical
+  段数的行上限下界 +8）。任一存疑照旧先物化。
+- 索引合并失败（prepend 无整块可拼、appended
+  键超 packed 界、新声明索引无旧帧等）在写时
+  才物化：overlay 与基文件尚完整、appended 段
+  已按计划落盘，以同一段布局建 canonical 全
+  量计划重建索引（前缀 span 由物化行尺寸定、
+  appended span/checksum 写时已记、前缀
+  checksum 从校验过的帧读回），结果即
+  phase142/143 压实，只是物化时机后移。stats
+  新增 cs_lazy_append_tables（未物化完成压实
+  的 append-only 表数；回退物化者不计）。
+
+### 读数（合成 fixture）
+
+- 冷 append big 10 行压实：lazy_append=1，
+  heap 61,440 → 61,440 words 零增长；reused
+  4,341,413B、rebuilt 332,919B、dead
+  118,479B、partial 3,264,008B、index_merged
+  84,242B 与修前逐字同数。第二轮 append、
+  replay append、plain 无索引 append
+  （partial 411,906B）、wide 'U' append
+  （partial 3,011,906B、index_merged
+  20,423B）、双索引 append、text 键 append、
+  交错 append、大 append 2000 行均 lazy 完成，
+  lookup/重载数据完整。
+- prepend append 与 packed 界溢出 append：
+  lazy_append=0、表物化、canonical 重建，数
+  据完整。同进程已物化 append 不变
+  （lazy_append=0、partial/index_merged 同
+  phase143）。逐行 append 12 轮：11 轮 lazy、
+  段数越碎片界一轮物化 regroup 后恢复 lazy。
+- append 后前缀段损坏与旧索引损坏：校验失
+  败、压实报错 frame checksum mismatch、文
+  件逐字不动、表仍懒加载带 overlay。
+
+### 诚实界
+
+- 只省冷载/replay 形态的物化 RSS 与计划期全
+  表扫描；已物化表压实不变，索引帧仍整帧重
+  写、目录 chunk 表仍整帧重写。packed 决策区
+  间跨阈值（平均行长贴近 1024B）时回退物化；
+  碎片界用行上限下界，canonical 分组由字节
+  上限主导的宽行表段数可能超界而回退物化
+  （正确性不变，只是无收益）。索引合并资格
+  不变：插入点靠前、模式翻转等仍整表重建索
+  引并连带物化。appended 行 checksum 在带索
+  引时恒记录（packed 保证扫描需要前缀行）。
+  未在 bear 真实图验证；真实 opencode.db 未
+  碰，只合成数据；不声称 lion 合并门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2，含
+  pty_daemon）。
+- 新增 test_duck_phase144 30/30 ok（冷 append
+  不物化 + heap 零增长 + stats 与修前同数、二
+  轮/replay/无索引/wide/双索引/text 键/交错/
+  大 append lazy、prepend 与 packed 界溢出回
+  退物化、已物化 append 不变、12 轮碎片
+  regroup 与恢复、损坏段/索引失败文件不动）。
+  修前同 fixture 18/30（见复现）。
+- phase19–143 基线 3385 逐个亲跑全过，含
+  phase144 合计 3415 ok/0 fail。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite，
+  第十九阶段清单）。TMPDIR 钉工作区临时目录
+  并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、无 reflink 文件系统
+  上的帧拷贝回退分支（本机内核拷贝成功）；
+  不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；本阶段收增
+  量压实第九子步（append-only 懒表压实不物
+  化），无格式变化。候选尾巴余：格式级段共
+  享（双目录槽，DUCKDB8 级变更）、目录
+  chunk 表整帧重写与合并门槛项。

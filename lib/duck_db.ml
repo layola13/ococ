@@ -590,6 +590,26 @@
    bytes.  No format change.  See docs/DUCK-DB.md
    phase 143.
 
+   Phase 144: incremental compaction, ninth substep.
+   The plan still materialized an append-only table
+   whole before reusing its prefix frames and merging
+   its indexes, so a cold process appending to the
+   largest table paid its full row heap on every
+   compaction -- the RSS the lazy load exists to
+   avoid.  A still-lazy insert-only-overlay table now
+   plans from the overlay rows alone when the packed
+   decision is pinned by the base segment lengths and
+   the segment count is within the fragmentation
+   bound: prefix frames carry, appended rows group as
+   before, indexes merge from their old frames, and
+   the table stays lazy over the new snapshot.  An
+   index that cannot merge (or any other doubt)
+   materializes at write time and rebuilds canonical,
+   exactly the phase 142/143 outcome.
+   [last_compaction_stats] reports how many tables
+   compacted without materializing.  No format
+   change.  See docs/DUCK-DB.md phase 144.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -923,7 +943,12 @@ type change = {
    payloads of such append-only tables (the index frame
    is still rewritten whole at its new offset, so these
    bytes stay inside [cs_rebuilt_bytes], not
-   [cs_reused_bytes]); 0 when no index merged. *)
+   [cs_reused_bytes]); 0 when no index merged.
+   Phase 144: [cs_lazy_append_tables] is how many
+   append-only tables compacted from their insert
+   overlay alone, without materializing the snapshot
+   rows (they stay lazy over the new snapshot); 0
+   when none qualified or every one fell back. *)
 type compaction_stats = {
   cs_reused_tables : int;
   cs_reused_bytes : int;
@@ -934,6 +959,9 @@ type compaction_stats = {
   cs_hole_punched_bytes : int;
   cs_partial_reused_bytes : int;
   cs_index_merged_bytes : int;
+  (* phase 144: append-only tables compacted without
+     materializing their snapshot rows *)
+  cs_lazy_append_tables : int;
 }
 
 type db = {
@@ -8963,6 +8991,15 @@ type table_plan = {
      offsets, the rest are appended-row segments built
      fresh, and the table's indexes are rebuilt *)
   tp_prefix_reuse : snap_segment array;
+  (* phase 144: rows before [tp_rows] that live only in
+     the prefix segment frames.  Nonzero only for a
+     still-lazy append-only table planned from its
+     insert overlay alone: [tp_rows]/[tp_sizes]/
+     [tp_meta_totals]/spans then cover just the
+     appended rows (row [tp_base_rows + k] is entry
+     [k]), while [tp_segments] first-row fields stay
+     global.  0 for every materialized plan *)
+  tp_base_rows : int;
 }
 
 (* Phase 142: per-table reuse decision for a preserving
@@ -9010,17 +9047,6 @@ type snapshot_plan = {
    historical contiguous layout right after the
    directory. *)
 let snapshot_plan_gen db ~reuse ~preserve_from =
-  List.iter
-    (fun t ->
-      match reuse t with
-      | Full_reuse _ -> ()
-      | No_reuse | Prefix_reuse _ -> (
-          (* a prefix table materializes like any changed
-             table: its indexes rebuild over all rows *)
-          match materialize_classified t with
-          | Ok () -> ()
-          | Error e -> raise (Classified_error e)))
-    db.tables;
   let indexes =
     List.filter_map
       (fun ki ->
@@ -9037,6 +9063,106 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
       (fun (_, tt, col) -> if tt == t then Some col else None)
       indexes
   in
+  (* phase 144: a still-lazy append-only table (insert-
+     only overlay over its base segments) can plan from
+     the overlay rows alone -- prefix frames carry,
+     appended rows group as in phase 142, indexes merge
+     as in phase 143 -- provided the canonical packed
+     decision is pinned without the prefix row sizes
+     and the segment count is within the fragmentation
+     bound.  The packed decision compares the average
+     compact row size against [packed_max_avg_row]; a
+     prefix segment payload is 5 header bytes plus, per
+     row, a 1-to-5-byte length varint and the row, so
+     the prefix total lies in a narrow interval and the
+     decision is pinned whenever the whole interval
+     lands on one side and agrees with the base
+     segments' chunk tables.  The fragmentation bound
+     uses the row-cap lower bound on the canonical
+     segment count; a table whose canonical grouping
+     is byte-capped far past that bound simply does
+     not qualify and materializes as before.  Returns
+     the base segments, their row count and the packed
+     decision; any doubt is [None] *)
+  let lazy_append t =
+    match reuse t with
+    | Prefix_reuse base_segments -> (
+        match t.snap with
+        | Some st
+          when t.rows = [] && Hashtbl.length t.ov_replaced = 0
+               && t.ov_inserted <> []
+               && st.st_segments == base_segments
+               && Array.length base_segments > 0 ->
+            let base_rows =
+              Array.fold_left
+                (fun acc seg -> acc + seg.seg_rows)
+                0 base_segments
+            in
+            let appended = List.length t.ov_inserted in
+            let n = base_rows + appended in
+            let indexed = index_cols_of t <> [] in
+            let packed_base = base_segments.(0).seg_chunks <> "" in
+            let packed =
+              if not indexed then
+                if packed_base then None else Some false
+              else begin
+                let payload =
+                  Array.fold_left
+                    (fun acc seg -> acc + seg.seg_len)
+                    0 base_segments
+                in
+                let header = 5 * Array.length base_segments in
+                let appended_total =
+                  List.fold_left
+                    (fun acc row ->
+                      acc
+                      + List.fold_left
+                          (fun a c -> a + cell_compact_size c)
+                          0 row)
+                    0 t.ov_inserted
+                in
+                let total_lb =
+                  max 0 (payload - header - (5 * base_rows))
+                  + appended_total
+                in
+                let total_ub =
+                  payload - header - base_rows + appended_total
+                in
+                if total_ub / n <= packed_max_avg_row then
+                  if packed_base then Some true else None
+                else if total_lb / n > packed_max_avg_row then
+                  if packed_base then None else Some false
+                else None
+              end
+            in
+            (match packed with
+             | Some packed
+               when base_rows > 0 && n = t.row_count
+                    && Array.length base_segments
+                       <= (n + segment_max_rows - 1)
+                          / segment_max_rows
+                          + 8 ->
+                 Some (base_segments, base_rows, packed)
+             | _ -> None)
+        | _ -> None)
+    | Full_reuse _ | No_reuse -> None
+  in
+  List.iter
+    (fun t ->
+      match reuse t with
+      | Full_reuse _ -> ()
+      | No_reuse | Prefix_reuse _ ->
+          if lazy_append t = None then
+            (* a prefix table materializes like any changed
+               table: its indexes rebuild over all rows.
+               Phase 144: a qualifying lazy append-only
+               table is the exception; if one of its
+               indexes cannot merge, the writer
+               materializes it then *)
+            match materialize_classified t with
+            | Ok () -> ()
+            | Error e -> raise (Classified_error e))
+    db.tables;
   let plans =
     List.map
       (fun t ->
@@ -9075,7 +9201,109 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
               tp_span_lens = [||];
               tp_span_checksums = Bytes.empty;
               tp_reuse = Some snap_segments;
-              tp_prefix_reuse = [||] }
+              tp_prefix_reuse = [||];
+              tp_base_rows = 0 }
+        | Prefix_reuse _ when lazy_append t <> None ->
+            (* phase 144: plan from the insert overlay
+               alone.  Appended rows group under the same
+               caps as phase 142's appended grouping, so
+               segment shapes, directory length and
+               allocation match the materialized plan;
+               only the prefix rows are absent.  Appended
+               checksums are always recorded when indexed
+               (the packed-guarantee scan needs the prefix
+               rows), so an index merge -- or the
+               materializing fallback -- has them *)
+            let base_segments, base_rows, packed =
+              match lazy_append t with
+              | Some x -> x
+              | None -> assert false
+            in
+            let rows = Array.of_list (List.rev t.ov_inserted) in
+            let appended = Array.length rows in
+            let sizes = Array.make appended 0 in
+            let meta_totals = Array.make appended 0 in
+            Array.iteri
+              (fun i row ->
+                let size = ref 0 in
+                let meta = ref 0 in
+                List.iter
+                  (fun c ->
+                    size := !size + cell_compact_size c;
+                    meta := !meta + cell_meta_compact_size c)
+                  row;
+                sizes.(i) <- !size;
+                meta_totals.(i) <- !meta)
+              rows;
+            let indexed = index_cols_of t <> [] in
+            let appended_segments = ref [] in
+            let start = ref 0 in
+            let count = ref 0 in
+            let len = ref 5 in
+            for i = 0 to appended - 1 do
+              let add = uvarint_len sizes.(i) + sizes.(i) in
+              if
+                !count > 0
+                && (!count >= segment_max_rows
+                    || !len + add > segment_max_bytes)
+              then begin
+                appended_segments :=
+                  (base_rows + !start, !count, !len)
+                  :: !appended_segments;
+                start := i;
+                count := 1;
+                len := 5 + add
+              end
+              else begin
+                incr count;
+                len := !len + add
+              end
+            done;
+            if !count > 0 then
+              appended_segments :=
+                (base_rows + !start, !count, !len)
+                :: !appended_segments;
+            let first = ref 0 in
+            let prefix_segments =
+              Array.map
+                (fun seg ->
+                  let entry = (!first, seg.seg_rows, seg.seg_len) in
+                  first := !first + seg.seg_rows;
+                  entry)
+                base_segments
+            in
+            let segments =
+              Array.append prefix_segments
+                (Array.of_list (List.rev !appended_segments))
+            in
+            { tp_table = t;
+              tp_rows = rows;
+              tp_sizes = sizes;
+              tp_meta_totals = meta_totals;
+              tp_segments = segments;
+              tp_seg_offsets =
+                Array.init (Array.length segments) (fun si ->
+                    if si < Array.length base_segments then
+                      base_segments.(si).seg_offset
+                    else 0);
+              tp_packed = packed;
+              tp_need_checksum = indexed;
+              tp_indexed = indexed;
+              tp_chunk_tables =
+                Array.init (Array.length segments) (fun si ->
+                    if si < Array.length base_segments then
+                      base_segments.(si).seg_chunks
+                    else "");
+              tp_span_offsets =
+                (if indexed then Array.make appended 0 else [||]);
+              tp_span_lens =
+                (if indexed then Array.copy sizes else [||]);
+              tp_span_checksums =
+                (if indexed then Bytes.create (8 * appended)
+                 else Bytes.empty);
+              tp_reuse = None;
+              tp_prefix_reuse = base_segments;
+              tp_base_rows = base_rows }
         | (No_reuse | Prefix_reuse _) as decision ->
         let n = List.length t.rows in
         let rows = Array.make n [] in
@@ -9299,7 +9527,8 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
               Bytes.create (8 * n)
             else Bytes.empty;
           tp_reuse = None;
-          tp_prefix_reuse = prefix_reuse })
+          tp_prefix_reuse = prefix_reuse;
+          tp_base_rows = 0 })
       db.tables
   in
   let chunk_table_len tp payload_len =
@@ -9448,7 +9677,9 @@ let build_segment_payload tp seg_idx =
   Bytes.set_int32_be buf 1 (Int32.of_int count);
   let pos = ref 5 in
   for k = 0 to count - 1 do
-    let i = first + k in
+    (* phase 144: segment first-row fields are global;
+       the row arrays start at [tp_base_rows] *)
+    let i = first + k - tp.tp_base_rows in
     let size = tp.tp_sizes.(i) in
     let start = write_uvarint_bytes buf !pos size in
     let p = ref start in
@@ -17198,15 +17429,21 @@ type merge_entry = {
 
 let merge_index_payload ki col n_cols tp old_payload base_rows =
   try
-    let n = Array.length tp.tp_rows in
+    (* phase 144: [tp_rows] may hold only the appended
+       rows of a lazy table ([tp_base_rows] = [base_rows]
+       then, 0 for a materialized plan); the row arrays
+       are indexed by [seq - tp_base_rows] either way *)
+    let n = tp.tp_base_rows + Array.length tp.tp_rows in
     let mode = if old_payload = "" then '\000' else old_payload.[0] in
     if
       base_rows <= 0 || base_rows >= n
       || (mode <> 'P' && mode <> 'U')
       || (mode = 'P') <> tp.tp_packed
-      || Array.length tp.tp_span_offsets <> n
-      || Array.length tp.tp_span_lens <> n
-      || (mode = 'U' && Bytes.length tp.tp_span_checksums <> 8 * n)
+      || Array.length tp.tp_span_offsets <> n - tp.tp_base_rows
+      || Array.length tp.tp_span_lens <> n - tp.tp_base_rows
+      || (mode = 'U'
+          && Bytes.length tp.tp_span_checksums
+             <> 8 * (n - tp.tp_base_rows))
     then raise Merge_fallback;
     let si, blocks_start =
       try parse_sorted_header old_payload ki (String.length old_payload)
@@ -17245,7 +17482,8 @@ let merge_index_payload ki col n_cols tp old_payload base_rows =
     let appended =
       Array.init (n - base_rows) (fun k ->
           let seq = base_rows + k in
-          let row = tp.tp_rows.(seq) in
+          let j = seq - tp.tp_base_rows in
+          let row = tp.tp_rows.(j) in
           let meta = Buffer.create 32 in
           List.iteri
             (fun j cell ->
@@ -17253,11 +17491,11 @@ let merge_index_payload ki col n_cols tp old_payload base_rows =
             row;
           ( seq,
             { me_key = List.nth row col;
-              me_offset = tp.tp_span_offsets.(seq);
-              me_len = tp.tp_span_lens.(seq);
+              me_offset = tp.tp_span_offsets.(j);
+              me_len = tp.tp_span_lens.(j);
               me_checksum =
                 (if mode = 'U' then
-                   Bytes.get_int64_be tp.tp_span_checksums (8 * seq)
+                   Bytes.get_int64_be tp.tp_span_checksums (8 * j)
                  else 0L);
               me_meta = Buffer.contents meta } ))
     in
@@ -18024,14 +18262,20 @@ let save_snapshot db path =
                        index needs per-row checksums, fill
                        them from the verified raw bytes
                        (span offsets were pinned by the
-                       plan's length check) *)
+                       plan's length check).  Phase 144: a
+                       lazy append plan has no prefix span
+                       arrays and needs no prefix checksums
+                       unless an index merge fails, so it
+                       never forces the read here *)
+                    let fill_checksums =
+                      tp.tp_need_checksum && tp.tp_base_rows = 0
+                    in
                     let raw =
-                      copy_frame_gen
-                        ~force_read:tp.tp_need_checksum
+                      copy_frame_gen ~force_read:fill_checksums
                         tp.tp_seg_offsets.(si) payload_len
                     in
                     (match raw with
-                     | Some raw when tp.tp_need_checksum ->
+                     | Some raw when fill_checksums ->
                          for k = 0 to seg_rows - 1 do
                            let i = first + k in
                            let rel =
@@ -18050,6 +18294,150 @@ let save_snapshot db path =
               tp.tp_segments)
           plan.pl_tables;
         assert (!pos = plan.pl_segments_end);
+        (* phase 144: a lazy append plan whose index
+           cannot merge materializes here -- the overlay
+           and the base file are still intact, the
+           appended segments are already written at their
+           planned offsets -- and rebuilds canonical from
+           a full plan over the same segment layout:
+           prefix spans from the materialized row sizes
+           (the phase 142 length pin), appended spans
+           and checksums recorded while writing, prefix
+           checksums read back from the verified prefix
+           frames when the canonical index needs them.
+           The outcome is the phase 142/143 compaction;
+           only its timing moved *)
+        let fallback_cache = ref None in
+        let materialized_plan tp =
+          match !fallback_cache with
+          | Some (cached_tp, full) when cached_tp == tp -> full
+          | _ ->
+              (match materialize_classified tp.tp_table with
+               | Ok () -> ()
+               | Error e -> raise (Classified_error e));
+              let t = tp.tp_table in
+              let n = t.row_count in
+              let rows = Array.make n [] in
+              let fill = ref (n - 1) in
+              List.iter
+                (fun row ->
+                  rows.(!fill) <- row;
+                  decr fill)
+                t.rows;
+              let sizes = Array.make n 0 in
+              let meta_totals = Array.make n 0 in
+              Array.iteri
+                (fun i row ->
+                  let size = ref 0 in
+                  let meta = ref 0 in
+                  List.iter
+                    (fun c ->
+                      size := !size + cell_compact_size c;
+                      meta := !meta + cell_meta_compact_size c)
+                    row;
+                  sizes.(i) <- !size;
+                  meta_totals.(i) <- !meta)
+                rows;
+              let span_offsets = Array.make n 0 in
+              let first = ref 0 in
+              Array.iter
+                (fun seg ->
+                  let pos = ref 5 in
+                  for k = 0 to seg.seg_rows - 1 do
+                    let i = !first + k in
+                    span_offsets.(i) <-
+                      seg.seg_offset + 4 + !pos
+                      + uvarint_len sizes.(i);
+                    pos := !pos + uvarint_len sizes.(i) + sizes.(i)
+                  done;
+                  first := !first + seg.seg_rows)
+                tp.tp_prefix_reuse;
+              Array.iteri
+                (fun k offset ->
+                  span_offsets.(tp.tp_base_rows + k) <- offset)
+                tp.tp_span_offsets;
+              let cols =
+                List.filter_map
+                  (fun (_, tp', col, _) ->
+                    if tp' == tp then Some col else None)
+                  plan.pl_indexes
+              in
+              let packed_guaranteed =
+                tp.tp_packed
+                && Array.for_all
+                     (fun i ->
+                       List.for_all
+                         (fun col ->
+                           let key = List.nth rows.(i) col in
+                           meta_totals.(i)
+                           - cell_meta_compact_size key
+                           + max 11 (cell_compact_size key)
+                           + 15
+                           <= 255)
+                         cols)
+                     (Array.init n (fun i -> i))
+              in
+              let need_checksum =
+                tp.tp_indexed && not packed_guaranteed
+              in
+              let span_checksums =
+                if not need_checksum then Bytes.empty
+                else begin
+                  let checksums = Bytes.create (8 * n) in
+                  Bytes.blit tp.tp_span_checksums 0 checksums
+                    (8 * tp.tp_base_rows)
+                    (Bytes.length tp.tp_span_checksums);
+                  let old_fd =
+                    match reuse_ctx with
+                    | Some (old_fd, _, _, _, _) -> old_fd
+                    | None -> assert false
+                  in
+                  let first = ref 0 in
+                  Array.iter
+                    (fun seg ->
+                      let raw =
+                        try
+                          verify_frame_at old_fd seg.seg_offset
+                            seg.seg_len
+                        with
+                        | Corrupt msg ->
+                            raise
+                              (Classified_error
+                                 (classified Corrupt_file
+                                    ("corrupt db file: " ^ msg)))
+                        | Unix.Unix_error (e, _, _) ->
+                            raise
+                              (Classified_error
+                                 (classified Io_error
+                                    ("load: "
+                                     ^ Unix.error_message e)))
+                      in
+                      for k = 0 to seg.seg_rows - 1 do
+                        let i = !first + k in
+                        Bytes.set_int64_be checksums (8 * i)
+                          (lane64_sub raw
+                             (span_offsets.(i) - seg.seg_offset)
+                             sizes.(i))
+                      done;
+                      first := !first + seg.seg_rows)
+                    tp.tp_prefix_reuse;
+                  checksums
+                end
+              in
+              let full =
+                { tp with
+                  tp_rows = rows;
+                  tp_sizes = sizes;
+                  tp_meta_totals = meta_totals;
+                  tp_span_offsets = span_offsets;
+                  tp_span_lens = Array.copy sizes;
+                  tp_span_checksums = span_checksums;
+                  tp_need_checksum = need_checksum;
+                  tp_base_rows = 0 }
+              in
+              fallback_cache := Some (tp, full);
+              full
+        in
         (* index payloads in declaration order; the cell-
            array rows of one table are shared by its
            consecutive indexes and dropped after *)
@@ -18118,6 +18506,14 @@ let save_snapshot db path =
                       !index_merged_bytes + spliced;
                     payload
                 | None ->
+                    (* phase 144: a lazy append plan with no
+                       merge materializes and rebuilds
+                       canonical; materialized plans are
+                       already whole *)
+                    let tp =
+                      if tp.tp_base_rows = 0 then tp
+                      else materialized_plan tp
+                    in
                     let rows =
                       match !rows_cache with
                       | Some (cached_tp, rows) when cached_tp == tp ->
@@ -18243,6 +18639,43 @@ let save_snapshot db path =
             tp.tp_table.snap <- Some { st with st_ino = db.base_ino }
         | _ -> ())
       plan.pl_tables;
+    (* phase 144: a lazy append table that never
+       materialized stays lazy over the new snapshot --
+       prefix segments at their old offsets, appended
+       segments where the plan wrote them, overlay
+       folded in.  The parsed-segment cache carries for
+       the prefix segments (payload-relative spans);
+       appended segments start unparsed.  A table that
+       fell back to materializing has [snap = None] and
+       takes the phase 137 layout below *)
+    List.iter
+      (fun tp ->
+        if tp.tp_base_rows > 0 then
+          match tp.tp_table.snap with
+          | Some st ->
+              tp.tp_table.snap <-
+                Some
+                  { st_path = path;
+                    st_ino = db.base_ino;
+                    st_format = 7;
+                    st_segments =
+                      Array.mapi
+                        (fun si (_, seg_rows, payload_len) ->
+                          { seg_offset = tp.tp_seg_offsets.(si);
+                            seg_len = payload_len;
+                            seg_rows;
+                            seg_chunks = tp.tp_chunk_tables.(si);
+                            seg_chunk_bytes })
+                        tp.tp_segments;
+                    st_cache =
+                      Array.init (Array.length tp.tp_segments)
+                        (fun si ->
+                          if si < Array.length st.st_cache then
+                            st.st_cache.(si)
+                          else None) };
+              tp.tp_table.ov_inserted <- []
+          | None -> ())
+      plan.pl_tables;
     (* phase 137: record every table's layout in the new
        snapshot (plan offsets; chunk tables filled while
        writing, or the reused directory's) so a later
@@ -18289,7 +18722,14 @@ let save_snapshot db path =
              else 0);
           cs_hole_punched_bytes = !hole_punched;
           cs_partial_reused_bytes = plan.pl_partial_reused_bytes;
-          cs_index_merged_bytes = !index_merged_bytes
+          cs_index_merged_bytes = !index_merged_bytes;
+          cs_lazy_append_tables =
+            List.fold_left
+              (fun acc tp ->
+                if tp.tp_base_rows > 0 && tp.tp_table.snap <> None
+                then acc + 1
+                else acc)
+              0 plan.pl_tables
         };
     (* phase 140: every frame in the new snapshot was
        freshly built, verified while reusing, or carried
