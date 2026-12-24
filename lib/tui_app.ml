@@ -4969,7 +4969,7 @@ let align_message state message_id top =
     top
 
 (* Shared Tui_message arguments for row geometry queries. *)
-let message_row_starts_of state =
+let message_row_starts_for state messages =
   let tui = tui state in
   Tui_message.message_row_starts ~color:tui.Tui.color_enabled
     ~theme:tui.Tui.theme
@@ -5001,7 +5001,10 @@ let message_row_starts_of state =
     ~diff_view:(diff_view_of_setting state)
     ~diff_wrap:(diff_wrap_of_setting state)
     ~terminal_width:(width state) ~width:(transcript_width_of state)
-    (fst (Tui_live.visible_history tui))
+    messages
+
+let message_row_starts_of state =
+  message_row_starts_for state (fst (Tui_live.visible_history (tui state)))
 
 let group_summary_rows_of state =
   let tui = tui state in
@@ -5310,7 +5313,7 @@ let collapse_stuck state =
    (pinAbove). Following the bottom stays there. [before] and
    [after] bracket the change; newly folded compactions are the
    foldable ones expanded before and folded after. *)
-let anchor_after_auto_fold ~before ~after =
+let anchor_after_auto_fold ~before ~after ?before_messages () =
   if not (away_from_bottom_of before) then after
   else
     if not (tui before).Tui.compaction_fold then after
@@ -5328,7 +5331,11 @@ let anchor_after_auto_fold ~before ~after =
       in
       begin
         let _, _, _, offset = transcript_geometry before in
-        let before_starts = message_row_starts_of before in
+        let before_starts =
+          match before_messages with
+          | Some messages -> message_row_starts_for before messages
+          | None -> message_row_starts_of before
+        in
         let after_starts = message_row_starts_of after in
         let start_of starts id =
           List.find_map
@@ -6514,7 +6521,7 @@ let switch_session state (session : Session.t) =
   if Session.id session = Session.id before_state.live.app.tui.Tui.session then
     (* same-session reload: a compaction that completed and
        folded under the reader anchors like the fold effect *)
-    anchor_after_auto_fold ~before:before_state ~after:result
+    anchor_after_auto_fold ~before:before_state ~after:result ()
   else
     (* the session route remounts on navigation: Find state
        does not carry across sessions; the tab's scroll anchor
@@ -12554,7 +12561,7 @@ and dispatch_command state command =
       in
       (* a verbosity drop folds summaries on its own: anchor
          like the fold effect *)
-      ( anchor_after_auto_fold ~before:state ~after,
+      ( anchor_after_auto_fold ~before:state ~after (),
         Setting_changed
           ("session.verbosity", Tui_dialogs.SString next) )
   | "session.compaction.toggle" ->
@@ -14298,7 +14305,10 @@ let tick ?now state =
        inside the summary; a reader below keeps theirs
        (pinAbove). Following the bottom stays there. The
        before geometry is reconstructed by holding the summary
-       open, since history already carries the completion. *)
+       open and restoring the running status, since history
+       already carries the completion: while it ran, rows.ts
+       held its row pending after the non-pending messages,
+       and completion settles it back into history position. *)
     let session = (tui state).Tui.session in
     (* idle with nothing tracked: no scan, state identity kept
        (the idle loop skips the frame on physical equality) *)
@@ -14324,7 +14334,12 @@ let tick ?now state =
       if running = state.running_compactions then state
       else { state with running_compactions = running }
     in
-    if completed_folded = [] || not (away_from_bottom_of state) then state
+    (* No away-from-bottom pre-gate here: after the fold the
+       reader's offset can sit past the shrunken maximum, which
+       reads as at-bottom; anchor_after_auto_fold judges away
+       on the before geometry, as the original fold effect
+       reads the pre-fold scroll state. *)
+    if completed_folded = [] then state
     else
       let before =
         List.fold_left
@@ -14333,7 +14348,26 @@ let tick ?now state =
               (Tui_message.compaction_key id) true)
           state completed_folded
       in
-      anchor_after_auto_fold ~before ~after:state
+      let before_messages =
+        fst (Tui_live.visible_history (tui state))
+        |> List.map (fun message ->
+               match message with
+               | Message.Compaction
+                   {
+                     base;
+                     reason;
+                     status = Message.Compaction_completed { summary; _ };
+                   }
+                 when List.mem base.id completed_folded ->
+                   Message.Compaction
+                     {
+                       base;
+                       reason;
+                       status = Message.Compaction_running { summary };
+                     }
+               | _ -> message)
+      in
+      anchor_after_auto_fold ~before ~after:state ~before_messages ()
   in
   (* split pane periodic refresh (stream events force it from
      merge_live; the tick covers tool-running silence, settle,

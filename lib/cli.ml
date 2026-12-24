@@ -21437,6 +21437,64 @@ let auth_integrations_of ~activated ~config ~entries ~catalog ~credentials :
         | None -> None)
     | None -> None
   in
+  (* amazon-bedrock.ts / google-vertex.ts read the local AWS /
+     gcloud configuration names at plugin load so the external
+     connect forms can offer them as options; unreadable files
+     read as absent (readFileStringSafe). *)
+  let read_opt path =
+    try
+      let channel = open_in_bin path in
+      let text = really_input_string channel (in_channel_length channel) in
+      close_in channel;
+      Some text
+    with _ -> None
+  in
+  let bedrock_profile_form () =
+    let home = (Platform.Paths.current ()).Platform.Paths.home in
+    let aws_file env_name name =
+      match Sys.getenv_opt env_name with
+      | Some path -> path
+      | None -> Filename.concat (Filename.concat home ".aws") name
+    in
+    Connect.bedrock_profile_form
+      (Connect.aws_profiles
+         ~config:(read_opt (aws_file "AWS_CONFIG_FILE" "config"))
+         ~credentials:
+           (read_opt (aws_file "AWS_SHARED_CREDENTIALS_FILE" "credentials")))
+  in
+  let vertex_adc_form () =
+    let home = (Platform.Paths.current ()).Platform.Paths.home in
+    let gcloud =
+      Connect.gcloud_dir ~getenv:Sys.getenv_opt ~home
+        ~is_windows:Platform.is_windows
+    in
+    let configurations = Filename.concat gcloud "configurations" in
+    let names =
+      try Array.to_list (Sys.readdir configurations) with _ -> []
+    in
+    let ordered =
+      Connect.gcloud_config_names
+        ~active_config:(read_opt (Filename.concat gcloud "active_config"))
+        ~names
+    in
+    let contents =
+      List.filter_map
+        (fun name -> read_opt (Filename.concat configurations name))
+        ordered
+    in
+    let projects, locations =
+      Connect.vertex_discovery
+        ~config_project:(configured_setting "google-vertex" "project")
+        ~config_location:(configured_setting "google-vertex" "location")
+        ~getenv:Sys.getenv_opt ~config_contents:contents
+        ~adc_quota_project:
+          (Connect.adc_quota_project
+             (read_opt
+                (Filename.concat gcloud
+                   "application_default_credentials.json")))
+    in
+    Connect.vertex_adc_form ~projects ~locations
+  in
   let normalize (row : Auth_login.integration) =
     let gateway_preset =
       Connect.gateway_base_url_preset ~integration_id:row.id
@@ -21492,57 +21550,21 @@ let auth_integrations_of ~activated ~config ~entries ~catalog ~credentials :
                 (Auth_login.Key_method
                    { key with label = Some "Bedrock API key" })
           | "amazon-bedrock", Auth_login.External_method ext ->
+              (* amazon-bedrock.ts: profile options discovered
+                 from the AWS config/credentials section names *)
               Some
                 (Auth_login.External_method
-                   {
-                     ext with
-                     form =
-                       Some
-                         [
-                           Auth_login.form_field ~required:true
-                             ~title:"AWS profile"
-                             ~description:
-                               "No profiles found in your AWS \
-                                configuration."
-                             ~min_length:1 ~pattern:"\\S"
-                             ~placeholder:"Profile name" ~custom:true
-                             ~key:"profile" "string";
-                         ];
-                   })
+                   { ext with form = Some (bedrock_profile_form ()) })
           | "google-vertex", Auth_login.External_method ext ->
+              (* google-vertex.ts: project/location options
+                 discovered from config, env and the gcloud
+                 configuration, defaults leading *)
               Some
                 (Auth_login.External_method
                    {
                      ext with
                      id = "google-adc";
-                     form =
-                       Some
-                         [
-                           Auth_login.form_field ~required:true
-                             ~title:"Google Cloud project"
-                             ~description:
-                               "No projects found in your gcloud \
-                                configuration."
-                             ~min_length:1 ~pattern:"\\S"
-                             ~placeholder:"Project ID" ~custom:true
-                             ~key:"project" "string";
-                           Auth_login.form_field ~required:true
-                             ~title:"Location"
-                             ~description:
-                               "global serves the most models. Use us, \
-                                eu, or a single region for data residency \
-                                or regional quota."
-                             ~min_length:1 ~pattern:"\\S"
-                             ~placeholder:"Location"
-                             ~default:(Json.String "global")
-                             ~options:
-                               [
-                                 ("global", "global");
-                                 ("us", "us");
-                                 ("eu", "eu");
-                               ]
-                             ~custom:true ~key:"location" "string";
-                         ];
+                     form = Some (vertex_adc_form ());
                    })
           | "claude-agent", Auth_login.External_method ext ->
               Some
