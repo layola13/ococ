@@ -552,136 +552,32 @@ let workspaces_empty_lines = function
   | Workspaces_loaded -> [ Lite_stub.Worktree.dialog_empty_none ]
 
 let workspaces_dialog ?theme ?color_enabled ?(load = Workspaces_loaded)
-    ?(session_route = true) ?(keybinds = []) ?(terminal_width = 80)
-    ~roots ~current_directory ~sessions ~project_id ~home ~to_delete
-    ~removing () =
-  (* dialogs/worktrees.rs: path titles cut from the left to the
-     xlarge dialog's content width at this terminal width *)
-  let title_width =
-    max 1
-      (min (max 0 (terminal_width - 2)) (Tui_dialog.dialog_width Xlarge)
-       - (2 * Tui_dialog.dialog_list_inset) - 4)
-  in
-  (* dialog-workspaces.tsx actions resolve through the
-     dialog.move_session.* keybind registry, not fixed keys *)
-  let shortcut name default =
-    match Tui_keybind.keys_for keybinds name with
-    | key :: _ -> key
-    | [] -> default
-  in
+    ?session_route:_ ?keybinds:_ ?terminal_width:_ ~roots ~current_directory
+    ~sessions ~project_id ~home ~to_delete ~removing () =
   let options =
-    Lite_stub.Worktree.dialog_options ~roots ~current_directory ~sessions ~project_id
-      ~home ~to_delete ~removing
-      ~delete_shortcut:(shortcut "dialog.move_session.delete" "ctrl+d")
+    Lite_stub.Worktree.dialog_options ~roots ~current_directory ~sessions
+      ~project_id ~home ~to_delete ~removing ~delete_shortcut:"ctrl+d"
   in
   let items =
-    options
-    |> List.map (fun (option : Lite_stub.Worktree.dialog_option) ->
-           let directory, subdirectory =
-             match option.value with
-             | Lite_stub.Worktree.Directory { directory; subdirectory } ->
-                 (directory, subdirectory)
-             | Lite_stub.Worktree.New _ -> (option.title, false)
-           in
-           (* dialogs/worktrees.rs: removing/deleting rows and
-              subdirectory rows carry title spans, which option_row
-              draws uncut in their own colors; the deleting row
-              also takes the destructive background *)
-           let theme = Option.value theme ~default:Tui_theme.default in
-           let title_spans, row_bg =
-             match option.title_view with
-             | Some view when option.removing ->
-                 ( Some [ (view, Some theme.Tui_theme.text_feedback_error.base) ],
-                   None )
-             | Some view ->
-                 ( Some
-                     [
-                       ( view,
-                         Some theme.Tui_theme.text_action_destructive.base );
-                     ],
-                   Some theme.Tui_theme.background_action_destructive.base )
-             | None -> (
-                 match option.title_suffix with
-                 | Some suffix ->
-                     let visible =
-                       Tui_dialog.truncate_left_chars title_width option.title
-                     in
-                     let visible_chars = Fuzzy.codepoints visible in
-                     let split =
-                       max 0
-                         (List.length visible_chars
-                         - List.length (Fuzzy.codepoints suffix))
-                     in
-                     let rec take count = function
-                       | [] -> []
-                       | _ when count <= 0 -> []
-                       | cp :: rest -> cp :: take (count - 1) rest
-                     in
-                     let rec drop count = function
-                       | [] -> []
-                       | rest when count <= 0 -> rest
-                       | _ :: rest -> drop (count - 1) rest
-                     in
-                     let encode codepoints =
-                       let buffer = Buffer.create 32 in
-                       List.iter (Fuzzy.encode_cp buffer) codepoints;
-                       Buffer.contents buffer
-                     in
-                     ( Some
-                         [
-                           (encode (take split visible_chars), None);
-                           ( encode (drop split visible_chars),
-                             Some theme.Tui_theme.text_muted );
-                         ],
-                       None )
-                 | None -> (None, None))
-           in
-           Tui_dialog.make_item
-             ~value:
-               (directory ^ if subdirectory then "\nsub" else "\nroot")
-             ~title:(Option.value option.title_view ~default:option.title)
-             ~category:option.category
-             ~current:(Some directory = current_directory)
-             ~title_width ~truncate_left:true ?title_spans ?row_bg ())
-  in
-  (* dialog-workspaces.tsx: default placeholder; actions
-     move(session route)/new/delete/refresh grouped
-     secondary(new,refresh) then primary(move,delete);
-     empty/noMatch views by load state *)
-  let secondary =
-    [
-      ("new", shortcut "dialog.move_session.new" "ctrl+a");
-      ("refresh", shortcut "dialog.move_session.refresh" "ctrl+r");
-    ]
-  in
-  let primary =
-    (if session_route then
-       [ ("move", shortcut "dialog.move_session.move" "ctrl+m") ]
-     else [])
-    @ [ ("delete", shortcut "dialog.move_session.delete" "ctrl+d") ]
-  in
-  (* dialogs/worktrees.rs show_error/locked: the locked error
-     view (no filter, no actions) shows only when a failed read
-     left nothing to display; a failed refresh keeps the list,
-     its filter and its actions. Loading and removing lock the
-     select (no move/submit/filter/action) but keep the filter
-     row and the footer actions. *)
-  let show_error =
-    match load with Workspaces_failed _ -> roots = [] | _ -> false
-  in
-  let locked =
-    show_error
-    || (match load with Workspaces_loading -> true | _ -> false)
-    || removing <> None
+    List.map
+      (fun (option : Lite_stub.Worktree.dialog_option) ->
+        let directory, subdirectory =
+          match option.value with
+          | Lite_stub.Worktree.Directory { directory; subdirectory } ->
+              (directory, subdirectory)
+          | Lite_stub.Worktree.New _ -> (option.title, false)
+        in
+        Tui_dialog.make_item
+          ~value:(directory ^ if subdirectory then "\nsub" else "\nroot")
+          ~title:option.title ~category:option.category
+          ~current:(Some directory = current_directory) ())
+      options
   in
   Tui_dialog.create ?theme ?color_enabled ~kind:Tui_dialog.Commands
     ~size:Tui_dialog.Xlarge ~flat:true ~title:Lite_stub.Worktree.dialog_title
-    ~title_placeholder:(I18n.tr "Search") ~locked
-    ~footer_actions:(if show_error then [] else secondary @ primary)
-    ~footer_secondary:(if show_error then 0 else List.length secondary)
+    ~title_placeholder:(I18n.tr "Search")
     ~empty_view:(String.concat "\n" (workspaces_empty_lines load))
-    ~no_match_view:"No worktrees found" ~render_filter:(not show_error)
-    items
+    ~no_match_view:"No worktrees found" items
 
 let workspace_decode value =
   match String.rindex_opt value '\n' with
