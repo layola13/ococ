@@ -5905,22 +5905,66 @@ let event_insert db row =
         Error ("UNIQUE constraint failed: event.id: " ^ row.ev_id)
       else insert db event_table (event_cells row)
 
-let event_delete db id =
+(* Phase 103: classified twins for the event /
+   session_asset writes.  Two plain writes swallow the
+   internal read failure and act on it: [event_insert]
+   probes through the swallowing [event_get], so a corrupt
+   segment reads as "no such id" and an existing id is
+   blind-inserted as a duplicate (the aggregate FK parent
+   read still stops the deleted-base shape, as a bare io
+   string); [session_asset_put] probes through the
+   swallowing [session_asset_get] and blind-inserts a
+   duplicate id instead of replacing, same shape.  The
+   other seven answer corrupt / io / no-table refusals as
+   indistinguishable bare strings.  The twins probe
+   through the classified getters and refuse on a failed
+   read, writing nothing; kind at the raise site,
+   historical message verbatim.  Plain forms keep their
+   exact historical behaviour, swallowing included; the
+   non-swallowing ones become the twins' string
+   wrappers. *)
+
+let event_insert_classified db row =
+  match check_cells_classified (event_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match event_get_classified db row.ev_id with
+      | Error _ as e -> e
+      | Ok (Some _) ->
+          Error
+            (classified Other_error
+               ("UNIQUE constraint failed: event.id: " ^ row.ev_id))
+      | Ok None -> insert_classified db event_table (event_cells row))
+
+let event_delete_classified db id =
   Result.map (fun n -> n > 0)
-    (delete_where db event_table (fun row ->
+    (delete_where_classified db event_table (fun row ->
          match event_row_of_cells row with
          | Some r -> r.ev_id = id
          | None -> false))
 
-let event_delete_aggregate db aggregate_id =
-  delete_where db event_table (fun row ->
+let event_delete db id =
+  Result.map_error classified_error_to_string
+    (event_delete_classified db id)
+
+let event_delete_aggregate_classified db aggregate_id =
+  delete_where_classified db event_table (fun row ->
       match event_row_of_cells row with
       | Some r -> r.ev_aggregate_id = aggregate_id
       | None -> false)
 
+let event_delete_aggregate db aggregate_id =
+  Result.map_error classified_error_to_string
+    (event_delete_aggregate_classified db aggregate_id)
+
 (* v1_migration duck path (phase 20): clear every event row,
    mirroring the sqlite batched DELETE FROM event. *)
-let event_delete_all db = delete_where db event_table (fun _ -> true)
+let event_delete_all_classified db =
+  delete_where_classified db event_table (fun _ -> true)
+
+let event_delete_all db =
+  Result.map_error classified_error_to_string
+    (event_delete_all_classified db)
 
 let session_asset_table = "session_asset"
 
@@ -6061,40 +6105,81 @@ let session_asset_put db row =
               insert db session_asset_table
                 (session_asset_cells row)))
 
-let session_asset_delete db id =
+(* Phase 103 twins (see the event note above). *)
+let session_asset_put_classified db row =
+  match check_cells_classified (session_asset_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db session_asset_table with
+      | None ->
+          Error
+            (classified Other_error
+               ("no such table: " ^ session_asset_table))
+      | Some t -> (
+          match session_asset_get_classified db row.sa_id with
+          | Error _ as e -> e
+          | Ok (Some _) ->
+              map_rows_journal_classified db t (fun cells ->
+                  match session_asset_row_of_cells cells with
+                  | Some r when r.sa_id = row.sa_id ->
+                      session_asset_cells row
+                  | _ -> cells)
+          | Ok None ->
+              insert_classified db session_asset_table
+                (session_asset_cells row)))
+
+let session_asset_delete_classified db id =
   Result.map (fun n -> n > 0)
-    (delete_where db session_asset_table (fun row ->
+    (delete_where_classified db session_asset_table (fun row ->
          match session_asset_row_of_cells row with
          | Some r -> r.sa_id = id
          | None -> false))
 
-let session_asset_delete_session db session_id =
-  delete_where db session_asset_table (fun row ->
+let session_asset_delete db id =
+  Result.map_error classified_error_to_string
+    (session_asset_delete_classified db id)
+
+let session_asset_delete_session_classified db session_id =
+  delete_where_classified db session_asset_table (fun row ->
       match session_asset_row_of_cells row with
       | Some r -> r.sa_session_id = session_id
       | None -> false)
 
-let session_asset_delete_message db message_id =
-  delete_where db session_asset_table (fun row ->
+let session_asset_delete_session db session_id =
+  Result.map_error classified_error_to_string
+    (session_asset_delete_session_classified db session_id)
+
+let session_asset_delete_message_classified db message_id =
+  delete_where_classified db session_asset_table (fun row ->
       match session_asset_row_of_cells row with
       | Some r -> r.sa_message_id = message_id
       | None -> false)
 
+let session_asset_delete_message db message_id =
+  Result.map_error classified_error_to_string
+    (session_asset_delete_message_classified db message_id)
+
 (* FK ON DELETE SET NULL compensation (phase 20): deleting a
    blob_v2 row nulls session_asset.blob_id instead of leaving
    it dangling.  Returns rows changed. *)
-let session_asset_clear_blob db blob_id =
+let session_asset_clear_blob_classified db blob_id =
   match find_table db session_asset_table with
-  | None -> Error ("no such table: " ^ session_asset_table)
+  | None ->
+      Error
+        (classified Other_error ("no such table: " ^ session_asset_table))
   | Some t ->
       let changed = ref 0 in
-      map_rows_journal db t (fun cells ->
+      map_rows_journal_classified db t (fun cells ->
           match session_asset_row_of_cells cells with
           | Some r when r.sa_blob_id = Some blob_id ->
               incr changed;
               session_asset_cells { r with sa_blob_id = None }
           | _ -> cells)
       |> Result.map (fun () -> !changed)
+
+let session_asset_clear_blob db blob_id =
+  Result.map_error classified_error_to_string
+    (session_asset_clear_blob_classified db blob_id)
 
 (* ---- artifact / automation / blob family (phase 15) ----
 
@@ -17875,14 +17960,28 @@ let event_list_aggregate_classified db a1 =
 let event_insert db a1 =
   with_db_lock db (fun () -> event_insert db a1)
 
+(* Phase 103: event/session_asset write classified twins
+   take the same per-db lock as their plain forms. *)
+let event_insert_classified db a1 =
+  with_db_lock db (fun () -> event_insert_classified db a1)
+
 let event_delete db a1 =
   with_db_lock db (fun () -> event_delete db a1)
+
+let event_delete_classified db a1 =
+  with_db_lock db (fun () -> event_delete_classified db a1)
 
 let event_delete_aggregate db a1 =
   with_db_lock db (fun () -> event_delete_aggregate db a1)
 
+let event_delete_aggregate_classified db a1 =
+  with_db_lock db (fun () -> event_delete_aggregate_classified db a1)
+
 let event_delete_all db =
   with_db_lock db (fun () -> event_delete_all db)
+
+let event_delete_all_classified db =
+  with_db_lock db (fun () -> event_delete_all_classified db)
 
 let session_asset_init db =
   with_db_lock db (fun () -> session_asset_init db)
@@ -17908,17 +18007,32 @@ let session_asset_list_session_classified db a1 =
 let session_asset_put db a1 =
   with_db_lock db (fun () -> session_asset_put db a1)
 
+let session_asset_put_classified db a1 =
+  with_db_lock db (fun () -> session_asset_put_classified db a1)
+
 let session_asset_delete db a1 =
   with_db_lock db (fun () -> session_asset_delete db a1)
+
+let session_asset_delete_classified db a1 =
+  with_db_lock db (fun () -> session_asset_delete_classified db a1)
 
 let session_asset_delete_session db a1 =
   with_db_lock db (fun () -> session_asset_delete_session db a1)
 
+let session_asset_delete_session_classified db a1 =
+  with_db_lock db (fun () -> session_asset_delete_session_classified db a1)
+
 let session_asset_delete_message db a1 =
   with_db_lock db (fun () -> session_asset_delete_message db a1)
 
+let session_asset_delete_message_classified db a1 =
+  with_db_lock db (fun () -> session_asset_delete_message_classified db a1)
+
 let session_asset_clear_blob db a1 =
   with_db_lock db (fun () -> session_asset_clear_blob db a1)
+
+let session_asset_clear_blob_classified db a1 =
+  with_db_lock db (fun () -> session_asset_clear_blob_classified db a1)
 
 let p15_init db a1 a2 =
   with_db_lock db (fun () -> p15_init db a1 a2)

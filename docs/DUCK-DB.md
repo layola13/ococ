@@ -9988,3 +9988,99 @@ insert_ignore 靠 FK 父读报裸
   覆盖面变化。候选尾巴余：其余域写与
   sqlite_file 分类、增量压实、重复强制键双
   文档语义、doclist index 页性能。
+
+## 第一百零三阶段（2026-12-24，event/session_asset 域写错误分类）
+
+选题理由：四个候选中边际最高。域写分类是
+phase94–102 诚实界点名的直接续作；本阶段收
+event/session_asset 两表九个写入口，其中两个内部
+吞 getter 错并据此动手：event_insert 经吞错
+event_get 探针，段损坏读成无此 id、已有 id 盲插
+重复；session_asset_put 经吞错 session_asset_get
+探针，段损坏盲插重复 id 而非替换。session_part
+组与 p15_insert 内容代价低一档（p15 域写已走
+classified 核心、无吞错探针）；sqlite_file 分类面
+仍大于本组、增量压实要动快照格式与崩溃恢复、重
+复强制键双文档 phase81 已评面过大。只合成数
+据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+两表各 200 行落盘（event 全挂 agg00001、data=
+evd%05d；session_asset 全挂 ses00001/blb00001、
+name=nam%05d）：翻转 evd00042 段行字节后 all 报
+0 行、get 报 None，event_insert 已有 id 报 Ok、
+200→201 盲插重复；delete/delete_aggregate/
+delete_all 全报裸字符串 `corrupt db file: frame
+checksum mismatch`。翻转 nam00042 后 all 报 0
+行、get 报 None，session_asset_put 已有 id 报
+Ok、200→201 盲插重复而非替换；delete/
+delete_session/delete_message/clear_blob 全报同
+裸字符串。无表九写全报裸 `no such table: ...`。
+删基文件后九写全报裸 `load: No such file or
+directory`——两吞错入口此处靠 FK 父读拦下未盲
+插，但调用方只能匹配英文前缀区分损坏/io/无表。
+
+### 机制（无格式变更，DUCKDB7）
+
+- 新增 classified 双子 9 个：
+  `event_insert/delete/delete_aggregate/delete_
+  all_classified`、`session_asset_put/delete/
+  delete_session/delete_message/clear_blob_
+  classified`，kind 复用 phase71 的 error_kind
+  （不新增构造子）。corrupt=段校验失败，io=懒读
+  OS 拒绝，other=无表/单元格界/FK 拒绝/UNIQUE
+  重复/基文件被替换。分类在失败产生处定，不事
+  后解析消息；消息与旧面逐字相同（测试逐形钉
+  死，含单元格界、FK 与 UNIQUE 三条）。
+- 两个吞错双子内部读改走 classified getter 且
+  失败即拒绝、什么都不写：event_insert 不再盲
+  插重复 id、session_asset_put 不再盲插重复 id
+  而非替换。旧面行为逐字不变（含吞错：旧两入
+  口段损坏盲插形测试钉死）——安全形是双子，调
+  用方改线不在本阶段，不静默重定义旧面。其余
+  七个旧面改为双子的字符串包装，消息逐字不
+  变。
+- 新 db-first 入口按 phase84 规矩同步加
+  per-db 锁包装（9 个双子）。
+
+### 诚实界
+
+- 其余域写入口（session_part_*、p15 域写等）与
+  sqlite_file 的 MATCH/导入导出错误仍未分类；
+  p15_insert 仍是字符串面。本阶段只收
+  event/session_asset 九个写入口。
+- 旧面两个吞错入口的危险形状仍在，须调用方改
+  用双子才消除；本阶段不改旧面语义。
+- 未在 bear 真实图上验证；真实
+  opencode.db 未碰，只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase103 14/14 ok（成功等价
+  含 event UNIQUE other 且消息=旧面、asset
+  put 替换保行数、clear_blob 计数 201→0、九
+  写无表 other 且旧面形状不变、单元格界/FK
+  other 且消息=旧面、两表段损坏双子拒绝零写
+  而旧面盲插形钉死、删基文件九双子 io 且旧
+  面九写裸 io、基文件替换 other、4 线程
+  classified event_insert hammer 干净至 600
+  行）。修前同 fixture：两吞错形盲插重复、其
+  余七写裸字符串（见复现）。
+- phase19-102 基线 2693 逐个亲跑全过
+  （phase77 计时序列内 17/18、单独复跑
+  18/18）；加 phase103 共 2707。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite）。
+  TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门
+  槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百零二阶段清单不变；本阶段只补
+  event/session_asset 域写错误分类，无格式与
+  覆盖面变化。候选尾巴余：其余域写与
+  sqlite_file 分类、增量压实、重复强制键双
+  文档语义、doclist index 页性能。
