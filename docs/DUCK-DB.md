@@ -6181,3 +6181,135 @@ sum=4,003,320）full 冷约 0.0007、热约
   fsync 耐久口径差为已定性不降级项；稀疏散布
   gap >1MiB 超稀疏与前两探针随机读未消（phase51
   边界）。
+
+## 第六十八阶段（2026-12-24，trigram 分词器同序 + prefix 索引 lead 字节修正）
+
+自选 B 的 trigram：它是还剩清单明记缺口，派生此前
+点名 skip、导出不产；FTS 真实语料形态同序扩只是扩
+验证既有排序。只合成数据，无 duck 格式变更
+（DUCKDB7），未动 duck_db.ml（与 defgraph bench
+副本逐字相同 cmp 核实）。
+
+### 机制（lib/sqlite_file.ml）
+
+- 写者规格新增 Wfts_trigram (case_sensitive,
+  remove_diacritics 0/1/2)，可叠 porter（逐个
+  trigram 词干，与 sqlite 同）。分词为折叠后字符流
+  的重叠 3 字符窗口，分隔符也算字符；大小写折叠
+  用 unicode61 rd0 表，remove_diacritics >= 1 时
+  组合记号从流中去掉、折叠用 rd2 表（样本字符
+  与真 sqlite 逐字核对：trigram rd1 与 unicode61
+  rd2 同表、与 rd1 不同）。无效 UTF-8 按 sqlite
+  Utf8Read/Utf8Write 模型：游离续字节自成一字、
+  前导字节吞全部续字节、结果 <0x80/代理/
+  FFFE/FFFF 变 U+FFFD、4 字节编码掩码有损重编码。
+- 派生解析 tokenize='trigram ...'：case_sensitive
+  0/1、remove_diacritics 0/1/2，重复参数后者胜
+  （同 sqlite 构造器）；case_sensitive 1 与
+  remove_diacritics >= 1 组合 sqlite 构造器拒绝，
+  派生点名 skip、手动规格点名拒绝，rd 越界同。
+  contentful/external/contentless（pretokenized）
+  三形、prefix、detail 三形、columnsize、UNINDEXED
+  均随既有机制产出。
+- prefix 索引 lead 字节修正（同源发现）：段词 lead
+  是索引序号（主索引 '0'、第 k 个 prefix 索引
+  chr(0x31+k-1)），不是 phase66 写的长度函数
+  chr(0x30+len-1)——只在 prefix='2 3' 时巧合；
+  prefix='1 2' 导出曾产 malformed inverted index
+  （MATCH 仍同、integrity-check 坏，差分逮住）。
+  修正后 contentless prefix='1' 也不再与主索引
+  合并，phase67 的降级前提撤销：该形现重建伪文本
+  并派生导出。旧测试随新语义更新、计数不变：
+  phase66 ft_trigram 派生导出（16 ok）、phase67
+  ft_trigram + ft_prefix1 派生导出（19 ok）。
+
+### 差分读数（Python sqlite3 3.45.1，合成 fixture）
+
+- phase68 fixture（10 张派生 trigram 表：默认+
+  prefix='1 2'+UNINDEXED+无效 UTF-8 blob 行、
+  case_sensitive 1、rd1、rd2、porter、detail
+  column+columnsize=0、detail none、external rd1、
+  contentless 无空格词、300 文档大表；另 1 张
+  contentless 带空格词降级形）：源/导出
+  integrity_check ok、FK 空，10 张 FTS
+  integrity-check 双过；fts5vocab instance 逐词
+  （词字节/doc/offset）全同（大表 15792 条）；
+  MATCH 62/62 rowid 同序且 bm25 同分（子串短语/
+  列过滤/列集/布尔/NEAR/^/中文/代码标点/
+  case_sensitive 大小写/rd 变音，加权 bm25 两组
+  同分）。导出副本 insert/update/delete/optimize
+  后 integrity 再过、MATCH 正确。
+- phase67 fixture 导出复核：7 张派生 FTS（含
+  ft_trigram、ft_prefix1）integrity-check 全过，
+  trigram/prefix1 MATCH 与源同分。
+
+### 诚实界
+
+- contentless trigram 文本含空格时索引词含空格、
+  无伪文本形，导入仍点名降级、影子普通导入
+  （不静默错读）；无空格词形才重建+派生导出。
+  伪文本非原文的 phase67 界不变。
+- 重复 prefix 长度（如 prefix='2 2'，sqlite 允许）
+  仍派生点名 skip、手动规格拒绝，未产。
+- rtree 等其他虚拟表本体、unicode61
+  categories/tokenchars/separators 仍未产（派生
+  点名 skip）。真实 opencode.db 未碰，只合成
+  fixture；FTS 真实语料同序未验；不声称 lion
+  合并门槛满足。
+
+defgraph 复测（REPORT phase68 节）：large/DAG
+文件逐字不变（109,996,075B / 3,198,824B，cmp
+核实），meta 0.0075 / 全行批量 0.0150 / 单查
+0.0146s（6 轮首轮不计中位，phase67
+0.0075/0.0150/0.0147，差异在噪声），校验和
+3,060,878 / batch100 297,151 不变；DAG 闭包
+（changed=24000，n=136，sum=4,003,320）full 冷
+约 0.0007、热约 0.00020s，meta 冷约 0.0006、热
+约 0.00017s。无回归（本阶段未动读路径）。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase68 17/17 ok（contentless
+  带空格词降级点名、伪文本 exact、派生规格
+  exact、往返快照、手动规格与两类点名拒绝）。
+- phase19-67 基线 1877 ok 全过，加 phase68 共
+  1894 ok/0 fail（逐个亲跑计数）。显式 sqlite
+  子集（OPENCODE_KV_BACKEND=sqlite）10/10。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足：原生读者覆盖
+  rowid/WOR、UTF-8/UTF-16、WAL、overflow、生成
+  列 STORED、FLOAT（Text 格）、contentful/
+  external-content 逻辑行重建与 contentless
+  索引伪文本重建（校验门、影子吞掉），存量
+  导入已接线；原生写者现可导出 duck 快照为
+  带声明类型、普通/唯一/部分/表达式/DESC/
+  COLLATE 序索引、WITHOUT ROWID 表（含 PK
+  键序）、PK/FK（含 MATCH FULL、DEFERRABLE
+  三形）/CHECK/NOT NULL/DEFAULT/AUTOINCREMENT
+  约束的 sqlite 文件，并产支持子集 FTS5
+  虚拟表本体 + 影子索引（contentful/external/
+  contentless 含 contentless_delete，porter/
+  unicode61/ascii/trigram、prefix、detail
+  三形、columnsize、UNINDEXED；真 sqlite
+  MATCH/bm25 同序同分合成差分已钉），写者
+  选项可由源库 schema 派生且镜像导入计划
+  （真实形态合成全表往返已差分，见本阶段
+  界）；duck FTS 标准语法面现含短语/前缀/
+  布尔/列过滤/NEAR/^/列集/列组并合成同序。
+  仍缺 rtree 等虚拟表本体、contentless
+  detail column/none 与 columnsize=0 重建、
+  contentless trigram 带空格词重建、unicode61
+  categories/tokenchars/separators 形、真实
+  opencode.db 本体差分、FTS 真实语料同序、列级
+  COLLATE/UNIQUE 原形、MATCH PARTIAL、AST 外
+  表达式函数。
+- sqlite3 CLI 子进程：存量导入已摘除；仍在显式
+  --db sqlite、stray/legacy SQL 读者与 v1/next
+  legacy 源，未动。
+- bear 真实图 sync/hash 复测、断电耐久未验；逐次
+  fsync 耐久口径差为已定性不降级项；稀疏散布
+  gap >1MiB 超稀疏与前两探针随机读未消（phase51
+  边界）。

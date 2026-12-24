@@ -1814,14 +1814,14 @@ let reconstruct_contentless img ti decl_columns options
                   List.exists
                     (fun part ->
                       match int_of_string_opt part with
-                      | Some len -> len <= 1 || len > 64
+                      | Some len -> len < 1 || len > 64
                       | None -> true)
                     parts
                 then
                   Some
                     ("prefix='" ^ value
-                     ^ "' not rebuilt (a length-1 prefix \
-                        index merges with the main index)")
+                     ^ "' not rebuilt (prefix length \
+                        outside 1..64)")
                 else None
           in
           match prefix_bad with
@@ -3537,16 +3537,22 @@ let no_write_table_constraints =
    verbatim, so porter stems are not stemmed again;
    the declaration still carries the tokenizer for
    the query side.  Tokenizers produced: unicode61
-   with remove_diacritics 0/1/2 and ascii, each
-   optionally porter-stemmed; prefix indexes, detail
+   with remove_diacritics 0/1/2, ascii and (phase 68)
+   trigram with case_sensitive 0/1 and
+   remove_diacritics 0/1/2 (case_sensitive 1 with
+   remove_diacritics >= 1 is refused, as sqlite's
+   tokenizer constructor refuses it), each optionally
+   porter-stemmed; prefix indexes, detail
    full/column/none and columnsize on/off are
-   produced.  Anything else (trigram, categories/
-   tokenchars/separators) is not produced: the
-   derivation skips it by name and a hand-written
-   spec cannot express it. *)
+   produced.  Anything else (categories/tokenchars/
+   separators) is not produced: the derivation skips
+   it by name and a hand-written spec cannot express
+   it. *)
 type write_fts5_tokenizer =
   | Wfts_unicode61 of int (* remove_diacritics 0/1/2 *)
   | Wfts_ascii
+  (* case_sensitive, remove_diacritics 0/1/2 *)
+  | Wfts_trigram of bool * int
 
 type write_fts5_detail =
   | Wfts_detail_full
@@ -5340,8 +5346,11 @@ and eval_arith _table op a b =
    The writer synthesizes one FTS5 segment (segid 1,
    level 0) from the logical rows: term entries sorted
    by term bytes ('0' ^ token for the main index,
-   chr (0x30 + prefix_length - 1) ^ prefix for a
-   prefix index), packed into segment leaves of about
+   chr (0x31 + position) ^ prefix for a prefix index
+   -- the lead byte is the index number, not the
+   prefix length; phase 68 corrected the phase-66
+   length-based lead, which only coincided for
+   prefix='2 3'), packed into segment leaves of about
    4050 bytes split between terms -- a single term's
    doclist is never split, so a very common term gets
    one oversized leaf, which sqlite reads, merges and
@@ -6264,6 +6273,74 @@ let fts_porter_stem word =
     Bytes.sub_string s 0 (!k + 1)
   end
 
+(* Trigram character decode (phase 68): sqlite's
+   sqlite3Utf8Read model, which the trigram tokenizer
+   uses -- a stray continuation byte is its own
+   character (its byte value), a lead byte consumes
+   every following continuation byte however many,
+   and a result below 0x80, a surrogate or
+   0xFFFE/0xFFFF becomes U+FFFD.  Encoding is
+   sqlite3Utf8Write, whose 4-byte form masks the
+   codepoint, so overlong and over-range sequences
+   re-encode lossily exactly as sqlite indexes them. *)
+let fts_trigram_decode s i =
+  let n = String.length s in
+  let b0 = Char.code s.[i] in
+  if b0 < 0xc0 then (b0, 1)
+  else begin
+    let init =
+      if b0 < 0xe0 then b0 - 0xc0
+      else if b0 < 0xf0 then b0 - 0xe0
+      else if b0 < 0xf8 then b0 - 0xf0
+      else 0
+    in
+    let cp = ref init in
+    let j = ref (i + 1) in
+    while
+      !j < n && Char.code s.[!j] land 0xc0 = 0x80
+    do
+      cp :=
+        ((!cp lsl 6) + (Char.code s.[!j] land 0x3f))
+        land 0xffffffff;
+      incr j
+    done;
+    let cp =
+      if
+        !cp < 0x80
+        || !cp land 0xfffff800 = 0xd800
+        || !cp land 0xfffffffe = 0xfffe
+      then 0xfffd
+      else !cp
+    in
+    (cp, !j - i)
+  end
+
+let fts_trigram_encode buf cp =
+  if cp < 0x80 then Buffer.add_char buf (Char.chr cp)
+  else if cp < 0x800 then begin
+    Buffer.add_char buf (Char.chr (0xc0 lor (cp lsr 6)));
+    Buffer.add_char buf
+      (Char.chr (0x80 lor (cp land 0x3f)))
+  end
+  else if cp < 0x10000 then begin
+    Buffer.add_char buf
+      (Char.chr (0xe0 lor (cp lsr 12)));
+    Buffer.add_char buf
+      (Char.chr (0x80 lor ((cp lsr 6) land 0x3f)));
+    Buffer.add_char buf
+      (Char.chr (0x80 lor (cp land 0x3f)))
+  end
+  else begin
+    Buffer.add_char buf
+      (Char.chr (0xf0 lor ((cp lsr 18) land 0x07)));
+    Buffer.add_char buf
+      (Char.chr (0x80 lor ((cp lsr 12) land 0x3f)));
+    Buffer.add_char buf
+      (Char.chr (0x80 lor ((cp lsr 6) land 0x3f)));
+    Buffer.add_char buf
+      (Char.chr (0x80 lor (cp land 0x3f)))
+  end
+
 (* Tokenize one indexed value's text form.  Returns
    tokens in order; positions are list indices. *)
 let fts_tokenize spec text =
@@ -6309,7 +6386,46 @@ let fts_tokenize spec text =
          else if fts_is_token_cp cp then
            fts_utf8_encode buf (fts_fold_cp rd cp)
          else flush ()
-       done);
+       done
+   | Wfts_trigram (case_sensitive, rd) ->
+       (* every character counts, separators included:
+          tokens are the overlapping 3-character
+          windows of the folded character stream.
+          Case folding is the unicode61 rd0 fold;
+          remove_diacritics >= 1 drops combining marks
+          from the stream and folds with the rd2 table
+          (both probed against sqlite 3.45.1).  Porter,
+          when set, stems each trigram token. *)
+       let n = String.length text in
+       let chars = ref [] in
+       let i = ref 0 in
+       while !i < n do
+         let cp, len = fts_trigram_decode text !i in
+         i := !i + len;
+         if rd >= 1 && fts_is_dropped_mark cp then ()
+         else begin
+           let cp =
+             if case_sensitive then cp
+             else if rd >= 1 then fts_fold_cp 2 cp
+             else fts_fold_cp 0 cp
+           in
+           let one = Buffer.create 4 in
+           fts_trigram_encode one cp;
+           chars := Buffer.contents one :: !chars
+         end
+       done;
+       let rec windows = function
+         | a :: (b :: c :: _ as rest) ->
+             let token = a ^ b ^ c in
+             tokens :=
+               (if spec.wf_porter then
+                  fts_porter_stem token
+                else token)
+               :: !tokens;
+             windows rest
+         | _ -> ()
+       in
+       windows (List.rev !chars));
   flush ();
   List.rev !tokens
 
@@ -6422,16 +6538,15 @@ let fts_build_segment spec docs =
           List.iteri
             (fun pos token ->
               add ("0" ^ token) rowid col pos;
-              List.iter
-                (fun prefix_len ->
+              List.iteri
+                (fun index prefix_len ->
                   match
                     fts_token_prefix token prefix_len
                   with
                   | Some prefix ->
                       add
                         (String.make 1
-                           (Char.chr
-                              (0x30 + prefix_len - 1))
+                           (Char.chr (0x31 + index))
                          ^ prefix)
                         rowid col pos
                   | None -> ())
@@ -6690,6 +6805,21 @@ let fts_create_sql name spec =
          Printf.sprintf "tokenize=%s"
            (fts_quote_literal
               ((if porter then "porter " else "") ^ "ascii"))
+         :: !options
+   | Wfts_trigram (case_sensitive, rd), porter ->
+       options :=
+         Printf.sprintf "tokenize=%s"
+           (fts_quote_literal
+              ((if porter then "porter " else "")
+               ^ "trigram"
+               ^ (if case_sensitive then
+                    " case_sensitive 1"
+                  else "")
+               ^
+               if rd > 0 then
+                 " remove_diacritics "
+                 ^ string_of_int rd
+               else ""))
          :: !options);
   if spec.wf_prefix <> [] then
     options :=
@@ -7417,6 +7547,21 @@ let write_sqlite_file_with_options db options path =
                 (Printf.sprintf
                    "sqlite export fts5 remove_diacritics \
                     %d for %s: only 0, 1 or 2"
+                   rd tname)
+          | Wfts_trigram (_, rd) when rd < 0 || rd > 2 ->
+              bad
+                (Printf.sprintf
+                   "sqlite export fts5 trigram \
+                    remove_diacritics %d for %s: only \
+                    0, 1 or 2"
+                   rd tname)
+          | Wfts_trigram (true, rd) when rd >= 1 ->
+              bad
+                (Printf.sprintf
+                   "sqlite export fts5 trigram \
+                    case_sensitive 1 with \
+                    remove_diacritics %d for %s: sqlite \
+                    refuses the combination"
                    rd tname)
           | _ -> ());
          List.iter
@@ -8795,8 +8940,9 @@ let write_sqlite_file db path =
    table the imported duck snapshot does not hold;
    phase 66 derives a writer FTS5 spec for the
    rebuilt table itself when its declaration is in
-   the produced subset -- unicode61/ascii tokenizers,
-   optional porter, prefix indexes, detail modes,
+   the produced subset -- unicode61/ascii/trigram
+   tokenizers, optional porter, prefix indexes,
+   detail modes,
    columnsize, UNINDEXED columns -- so it exports as
    a virtual table again with a synthesized index,
    and names the unsupported option otherwise, when
@@ -10042,17 +10188,20 @@ let dderive_index st entry tables =
 
 (* Phase 66: derive a writer FTS5 spec from a rebuilt
    virtual table's declaration.  Supported: unicode61
-   (remove_diacritics 0/1/2) and ascii tokenizers,
-   optionally porter-stemmed, prefix indexes,
-   detail full/column/none, columnsize 0/1, UNINDEXED
-   columns, contentful, external content and (phase
-   67) contentless with or without contentless_delete
-   -- the contentless spec is pretokenized, since the
-   imported logical rows hold indexed terms.  Anything
-   else (trigram, categories/tokenchars/separators,
-   unknown or duplicate options) is named in the skip
-   reason and the logical table exports as an
-   ordinary table, as before phase 66. *)
+   (remove_diacritics 0/1/2), ascii and (phase 68)
+   trigram (case_sensitive 0/1, remove_diacritics
+   0/1/2, not case_sensitive 1 with diacritics
+   removal) tokenizers, optionally porter-stemmed,
+   prefix indexes, detail full/column/none,
+   columnsize 0/1, UNINDEXED columns, contentful,
+   external content and (phase 67) contentless with or
+   without contentless_delete -- the contentless spec
+   is pretokenized, since the imported logical rows
+   hold indexed terms.  Anything else
+   (categories/tokenchars/separators, unknown or
+   duplicate options) is named in the skip reason and
+   the logical table exports as an ordinary table, as
+   before phase 66. *)
 let dderive_fts5_spec decl_columns options content =
   let unsupported reason = Error reason in
   let option_values name =
@@ -10142,6 +10291,42 @@ let dderive_fts5_spec decl_columns options content =
             in
             match words with
             | [ "ascii" ] -> Ok (Wfts_ascii, porter)
+            | "trigram" :: args -> (
+                (* repeated arguments: last wins, as in
+                   sqlite's constructor; case_sensitive 1
+                   with remove_diacritics >= 1 is refused
+                   there, so it skips by name here *)
+                let rec go cs rd = function
+                  | [] ->
+                      if cs && rd >= 1 then
+                        unsupported
+                          "tokenize trigram \
+                           case_sensitive 1 with \
+                           remove_diacritics"
+                      else
+                        Ok (Wfts_trigram (cs, rd), porter)
+                  | "case_sensitive" :: n :: rest -> (
+                      match n with
+                      | "0" -> go false rd rest
+                      | "1" -> go true rd rest
+                      | _ ->
+                          unsupported
+                            ("tokenize trigram \
+                              case_sensitive " ^ n))
+                  | "remove_diacritics" :: n :: rest -> (
+                      match int_of_string_opt n with
+                      | Some rd when rd >= 0 && rd <= 2 ->
+                          go cs rd rest
+                      | _ ->
+                          unsupported
+                            ("tokenize trigram \
+                              remove_diacritics " ^ n))
+                  | arg :: _ ->
+                      unsupported
+                        ("tokenize trigram argument "
+                         ^ arg)
+                in
+                go false 0 args)
             | "unicode61" :: args -> (
                 let rec go rd = function
                   | [] -> Ok (Wfts_unicode61 rd, porter)
