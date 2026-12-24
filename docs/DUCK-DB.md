@@ -8296,3 +8296,105 @@ materialize 的错误消息重包成 Corrupt
   查询错误分类，无格式与覆盖面变化。
   候选尾巴余：增量压实、重复强制键
   双文档语义、doclist index 页性能。
+
+## 第八十六阶段（2026-12-24，keyed 写/sync 路径错误分类）
+
+选题理由：四个候选中边际最高。keyed 写与
+sync/hash 分类是 phase85 诚实界点名的直接
+续作（双子模式成熟、无格式变更），且一并
+收 journal B/E 帧重放重包；增量压实要动
+快照格式与崩溃恢复、重复强制键双文档
+phase81 已评面过大、doclist index 页只是
+sqlite 侧寻道性能。只合成数据，未碰真实
+opencode.db。
+
+### 复现（修前，合成数据）
+
+defs 200 行带 id 索引：update_by_key 无表/
+无行、delete_many 重复键、sync_rows 重复
+候选、sync_hashes 无索引列、list_key_hashes
+无表全报裸字符串；update_by_key 后 save
+落 B 帧、翻转基段行字节再 load，报
+`corrupt db file: corrupt db file: segment
+chunk checksum mismatch`——双前缀。机制上
+journal B/E 重放把 keyed_batch 的错误消息
+重包成 Corrupt 异常，existing-hash 路径把
+index-cache 错误同样重包：corrupt 双前缀，
+io/other（如基文件被替换、形状拒绝）被
+误报 corrupt。
+
+### 机制（无格式变更，DUCKDB7）
+
+- 新增 classified 双子：`keyed_prepare_
+  classified`、`keyed_batch_classified`、
+  `update_many_by_key_classified`、
+  `update_by_key_classified`、
+  `delete_many_by_key_classified`、
+  `delete_by_key_classified`、
+  `sync_rows_gen_classified`、
+  `sync_rows_classified`、
+  `upsert_changed_rows_classified`、
+  `sync_hashes_classified`、
+  `list_key_hashes_classified`，kind 复用
+  phase71 的 error_kind（不新增构造子）。
+  corrupt=段/索引校验失败，io=懒读 OS
+  拒绝，other=无表/无列/无声明索引/重复
+  键/无行/列数不符/候选重复/单元格与 FK
+  拒绝/基文件被替换。分类在失败产生处定，
+  不事后解析消息；内部核改 classified
+  （keyed_prepare 用 index_entries_for_key_
+  classified、sync 小子集探针同、apply 步
+  用 keyed classified 双子、insert 拒绝归
+  other），字符串版一律包装、消息逐字
+  不变。
+- journal 重放 B/E 帧（replay hook 改
+  classified 返回）与 existing-hash 的
+  index-cache 构建改透传 kind：load 的双
+  前缀消除（单前缀，测试钉死），io/other
+  不再误报 corrupt。这是本阶段唯一旧消息
+  变化，仅限此前双前缀/误分类形。
+- 新 db-first 入口按 phase84 规矩同步加
+  per-db 锁包装（11 个 classified 入口）。
+
+### 诚实界
+
+- 域 getter（kv_get、session_* 等返回
+  option/字符串的既有面）、sqlite_file 的
+  MATCH/导入导出错误仍未分类；insert/
+  delete_where 等非 keyed 写入口仍是字符串
+  面（sync apply 内 insert 拒绝归 other，
+  但 insert 本身未加双子）。FK 检查与
+  cascade 拒绝归 other，未单独造 FK 形
+  测试（归类在产生处、消息不变）。
+- clean 流式 existing-hash 路径不验索引
+  块校验和（既有语义）：块损坏在该路径
+  仍不可见，overlay/cache 路径才报
+  corrupt；分类不改变可见性。
+- 未在 bear 真实图上验证；真实
+  opencode.db 未碰，只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase86 35/35 ok（成功
+  等价、无表/无列/无索引/无行/重复键/
+  列数不符/重复候选 other、段行与索引块
+  corrupt 单前缀、删基文件 io、基文件
+  替换 other、B/E 重放单前缀、4 线程
+  classified update hammer 干净；每形断言
+  kind 且 classified message 与字符串版
+  逐字相同）。修前同 fixture：双前缀 +
+  裸字符串（见复现）。
+- phase19-85 基线 2336 逐个亲跑全过
+  （phase77 序列内 18/18）；加 phase86
+  共 2371。显式 sqlite 子集 10/10。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion
+  合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第八十五阶段清单不变；本阶段只补
+  keyed 写/sync 错误分类，无格式与覆盖面
+  变化。候选尾巴余：增量压实、重复强制
+  键双文档语义、doclist index 页性能。

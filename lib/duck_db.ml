@@ -837,7 +837,12 @@ type error = string
    query paths ([select_all_classified],
    [lookup_by_classified] and twins,
    [prefetch_index_classified],
-   [materialize_table_classified]).
+   [materialize_table_classified]); phase 86 extends it
+   to the keyed write paths ([update_by_key_classified]
+   and twins, [keyed_batch_classified]) and the
+   change-detection paths ([sync_rows_classified],
+   [upsert_changed_rows_classified],
+   [sync_hashes_classified], [list_key_hashes_classified]).
    The string [error] results above stay exactly as they
    were; the [_classified] entry points (and
    Duck_backend's lock path) return
@@ -7208,9 +7213,11 @@ let keyed_batch_replay_hook :
      string ->
      string ->
      (cell * cell list option) list ->
-     (unit, string) result)
+     (unit, classified_error) result)
     ref =
-  ref (fun _ _ _ _ -> Error "keyed batch replay not installed")
+  ref
+    (fun _ _ _ _ ->
+      Error (classified Other_error "keyed batch replay not installed"))
 
 (* Replay one log op without journaling; impossible ops are
    corruption, not silently skipped.  Returns the number of
@@ -7335,9 +7342,13 @@ and apply_single_op db payload =
              let row = row_of t in
              (key, Some row))
        in
+       (* phase 86: pass the keyed classification through,
+          as phase 85 did for materialize: no double
+          "corrupt db file:" prefix, io/other not
+          misreported as corrupt *)
        (match !keyed_batch_replay_hook db name key_column entries with
         | Ok () -> ()
-        | Error msg -> raise (Corrupt msg))
+        | Error e -> raise (Classified_error e))
    | 'E' ->
        let name = get_str cur in
        let key_column = get_str cur in
@@ -7347,9 +7358,13 @@ and apply_single_op db payload =
        let entries =
          List.init n (fun _ -> (get_cell cur, None))
        in
+       (* phase 86: pass the keyed classification through,
+          as phase 85 did for materialize: no double
+          "corrupt db file:" prefix, io/other not
+          misreported as corrupt *)
        (match !keyed_batch_replay_hook db name key_column entries with
         | Ok () -> ()
-        | Error msg -> raise (Corrupt msg))
+        | Error e -> raise (Classified_error e))
    | _ -> raise (Corrupt "bad log record type"));
   if cur.pos <> String.length payload then
     raise (Corrupt "trailing bytes in log record");
@@ -11782,18 +11797,30 @@ type keyed_prepared = {
   kp_new : cell list option; (* None = delete *)
 }
 
-let keyed_prepare db table key_column ~validate_fk entries =
+(* Phase 86: keyed write-path classified errors, same
+   contract as phase 85 query paths: kind at the raise
+   site, historical message verbatim, string forms are
+   wrappers.  [Other_error] covers caller-shape refusals
+   (no table/column/index, duplicate key, no row / many
+   rows for a key, column-count mismatch, cell-bound and
+   FK refusals); corrupt/io come from the lazy index/row
+   reads underneath. *)
+let keyed_prepare_classified db table key_column ~validate_fk entries =
   match find_table db table with
-  | None -> Error ("no such table: " ^ table)
+  | None -> Error (classified Other_error ("no such table: " ^ table))
   | Some t -> (
       match column_index t.columns key_column with
-      | None -> Error ("no such column: " ^ table ^ "." ^ key_column)
+      | None ->
+          Error
+            (classified Other_error
+               ("no such column: " ^ table ^ "." ^ key_column))
       | Some col -> (
           match find_index db table key_column with
           | None ->
               Error
-                ("no declared index on " ^ table ^ "." ^ key_column
-                 ^ " (create_index first; keyed update never scans)")
+                (classified Other_error
+                   ("no declared index on " ^ table ^ "." ^ key_column
+                    ^ " (create_index first; keyed update never scans)"))
           | Some ki ->
               let seen = Hashtbl.create (max 16 (List.length entries * 2)) in
               let duplicate =
@@ -11807,7 +11834,9 @@ let keyed_prepare db table key_column ~validate_fk entries =
                   entries
               in
               if duplicate then
-                Error ("duplicate key in keyed batch on " ^ table)
+                Error
+                  (classified Other_error
+                     ("duplicate key in keyed batch on " ^ table))
               else
                 try
                   let prepared =
@@ -11815,10 +11844,11 @@ let keyed_prepare db table key_column ~validate_fk entries =
                       (fun (key, f) ->
                         let found =
                           match
-                            index_entries_for_key db ki t col key
+                            index_entries_for_key_classified db ki t
+                              col key
                           with
                           | Ok entries -> entries
-                          | Error msg -> raise (Failure msg)
+                          | Error e -> raise (Classified_error e)
                         in
                             let entry =
                               match found with
@@ -11886,14 +11916,26 @@ let keyed_prepare db table key_column ~validate_fk entries =
                             in
                             match checks with
                             | Ok () -> validate rest
-                            | Error _ as e -> e)
+                            | Error msg ->
+                                Error (classified Other_error msg))
                       in
                       validate prepared
                     with
-                    | Failure msg -> Error msg
-                    | Corrupt msg -> Error ("corrupt db file: " ^ msg)
+                    | Classified_error e -> Error e
+                    | Failure msg ->
+                        Error (classified Other_error msg)
+                    | Corrupt msg ->
+                        Error
+                          (classified Corrupt_file
+                             ("corrupt db file: " ^ msg))
                     | Unix.Unix_error (e, _, _) ->
-                        Error ("load: " ^ Unix.error_message e)))
+                        Error
+                          (classified Io_error
+                             ("load: " ^ Unix.error_message e))))
+
+let keyed_prepare db table key_column ~validate_fk entries =
+  Result.map_error classified_error_to_string
+    (keyed_prepare_classified db table key_column ~validate_fk entries)
 
 (* Maintain every present index cache of [t] for prepared
    changes: drop the entry carrying each identity under its
@@ -12055,15 +12097,18 @@ let keyed_apply db t col prepared =
    (key, None) for deletes.  [journal_it] is false on
    replay (no journal, no change feed, no FK re-check: the
    frame was validated when written). *)
-let keyed_batch db table key_column ~journal_it entries =
+let keyed_batch_classified db table key_column ~journal_it entries =
   match find_table db table with
-  | None -> Error ("no such table: " ^ table)
+  | None -> Error (classified Other_error ("no such table: " ^ table))
   | Some t -> (
       match column_index t.columns key_column with
-      | None -> Error ("no such column: " ^ table ^ "." ^ key_column)
+      | None ->
+          Error
+            (classified Other_error
+               ("no such column: " ^ table ^ "." ^ key_column))
       | Some col ->
           Result.bind
-            (keyed_prepare db table key_column
+            (keyed_prepare_classified db table key_column
                ~validate_fk:journal_it entries)
             (fun prepared ->
               let changed =
@@ -12113,24 +12158,44 @@ let keyed_batch db table key_column ~journal_it entries =
                   changed
               in
               if journal_it && removed <> [] then
-                Result.map
-                  (fun () -> List.length prepared)
-                  (fk_cascade db table t.columns removed)
+                match fk_cascade db table t.columns removed with
+                | Ok () -> Ok (List.length prepared)
+                | Error msg -> Error (classified Other_error msg)
               else Ok (List.length prepared)))
 
-let update_many_by_key db table key_column updates =
-  keyed_batch db table key_column ~journal_it:true
+let keyed_batch db table key_column ~journal_it entries =
+  Result.map_error classified_error_to_string
+    (keyed_batch_classified db table key_column ~journal_it entries)
+
+let update_many_by_key_classified db table key_column updates =
+  keyed_batch_classified db table key_column ~journal_it:true
     (List.map (fun (key, f) -> (key, Some f)) updates)
 
-let update_by_key db table key_column key f =
-  update_many_by_key db table key_column [ (key, f) ]
+let update_many_by_key db table key_column updates =
+  Result.map_error classified_error_to_string
+    (update_many_by_key_classified db table key_column updates)
 
-let delete_many_by_key db table key_column keys =
-  keyed_batch db table key_column ~journal_it:true
+let update_by_key_classified db table key_column key f =
+  update_many_by_key_classified db table key_column [ (key, f) ]
+
+let update_by_key db table key_column key f =
+  Result.map_error classified_error_to_string
+    (update_by_key_classified db table key_column key f)
+
+let delete_many_by_key_classified db table key_column keys =
+  keyed_batch_classified db table key_column ~journal_it:true
     (List.map (fun key -> (key, None)) keys)
 
+let delete_many_by_key db table key_column keys =
+  Result.map_error classified_error_to_string
+    (delete_many_by_key_classified db table key_column keys)
+
+let delete_by_key_classified db table key_column key =
+  delete_many_by_key_classified db table key_column [ key ]
+
 let delete_by_key db table key_column key =
-  delete_many_by_key db table key_column [ key ]
+  Result.map_error classified_error_to_string
+    (delete_by_key_classified db table key_column key)
 
 
 (* ---- change detection: hash-compare sync (phase 35) ----
@@ -12908,21 +12973,21 @@ let existing_key_hashes db ki t col =
                 t.ov_inserted;
               !acc
           | None -> (
-              match index_cache db ki t col with
+              match index_cache_classified db ki t col with
               | Ok cache ->
                   Hashtbl.fold
                     (fun key entry acc ->
                       (key, entry_hash db t col key entry) :: acc)
                     cache []
-              | Error msg -> raise (Corrupt msg)))
+              | Error e -> raise (Classified_error e)))
       | _ -> (
-          match index_cache db ki t col with
+          match index_cache_classified db ki t col with
           | Ok cache ->
               Hashtbl.fold
                 (fun key entry acc ->
                   (key, entry_hash db t col key entry) :: acc)
                 cache []
-          | Error msg -> raise (Corrupt msg)))
+          | Error e -> raise (Classified_error e)))
 
 (* Phase 42 merge-join change detection.  The phase-35
    form built two hash tables (candidates + existing),
@@ -12944,19 +13009,25 @@ let existing_key_hashes db ki t col =
    write, added/modified keys report in candidate
    order, deleted keys in key order, unchanged rows
    are never written. *)
-let sync_rows_gen db table key_column candidates ~full =
+(* Phase 86: change-detection classified errors, same
+   contract as the keyed paths above. *)
+let sync_rows_gen_classified db table key_column candidates ~full =
   match find_table db table with
-  | None -> Error ("no such table: " ^ table)
+  | None -> Error (classified Other_error ("no such table: " ^ table))
   | Some t -> (
       match column_index t.columns key_column with
-      | None -> Error ("no such column: " ^ table ^ "." ^ key_column)
+      | None ->
+          Error
+            (classified Other_error
+               ("no such column: " ^ table ^ "." ^ key_column))
       | Some col -> (
           match find_index db table key_column with
           | None ->
               Error
-                ("no declared index on " ^ table ^ "." ^ key_column
-                 ^ " (create_index first; change detection never \
-                    scans rows)")
+                (classified Other_error
+                   ("no declared index on " ^ table ^ "." ^ key_column
+                    ^ " (create_index first; change detection never \
+                       scans rows)"))
           | Some ki -> (
               (* validate candidates before any write *)
               let n_cols = List.length t.columns in
@@ -12971,7 +13042,12 @@ let sync_rows_gen db table key_column candidates ~full =
                 if i >= n_cand then Ok ()
                 else
                   let rec walk j = function
-                    | [] -> if j = n_cols then Ok () else Error "sync_rows: column count mismatch"
+                    | [] ->
+                        if j = n_cols then Ok ()
+                        else
+                          Error
+                            (classified Other_error
+                               "sync_rows: column count mismatch")
                     | cell :: rest ->
                         if j = col then keys.(i) <- cell;
                         if full && db.base_format >= 5 then
@@ -12981,9 +13057,10 @@ let sync_rows_gen db table key_column candidates ~full =
                         | Text s
                           when String.length s > max_cell_bytes ->
                             Error
-                              ("cell over "
-                               ^ string_of_int max_cell_bytes
-                               ^ " bytes")
+                              (classified Other_error
+                                 ("cell over "
+                                  ^ string_of_int max_cell_bytes
+                                  ^ " bytes"))
                         | _ -> walk (j + 1) rest
                   in
                   match walk 0 cand.(i) with
@@ -13275,7 +13352,8 @@ let sync_rows_gen db table key_column candidates ~full =
                              let oi = order.(i) in
                              let key = keys.(oi) in
                              match
-                               index_entries_for_key db ki t col key
+                               index_entries_for_key_classified db ki
+                                 t col key
                              with
                              | Ok entries ->
                                  if entries = [] then begin
@@ -13293,7 +13371,7 @@ let sync_rows_gen db table key_column candidates ~full =
                                        on_existing key (Some entry) 0L
                                          true)
                                      entries
-                             | Error msg -> raise (Corrupt msg)
+                             | Error e -> raise (Classified_error e)
                            done);
                     while !ci < n_cand do
                       let oi = order.(!ci) in
@@ -13315,16 +13393,16 @@ let sync_rows_gen db table key_column candidates ~full =
                         if deleted = [] then Ok ()
                         else
                           Result.map ignore
-                            (delete_many_by_key db table key_column
-                               deleted)
+                            (delete_many_by_key_classified db table
+                               key_column deleted)
                       in
                       Result.bind step_delete (fun () ->
                           let step_update =
                             if modified = [] then Ok ()
                             else
                               Result.map ignore
-                                (update_many_by_key db table
-                                   key_column
+                                (update_many_by_key_classified db
+                                   table key_column
                                    (List.map
                                       (fun (key, row) ->
                                         (key, fun _ -> row))
@@ -13333,9 +13411,13 @@ let sync_rows_gen db table key_column candidates ~full =
                           Result.bind step_update (fun () ->
                               let rec inserts = function
                                 | [] -> Ok ()
-                                | (_, row) :: rest ->
-                                    Result.bind (insert db table row)
-                                      (fun () -> inserts rest)
+                                | (_, row) :: rest -> (
+                                    match insert db table row with
+                                    | Ok () -> inserts rest
+                                    | Error msg ->
+                                        Error
+                                          (classified Other_error
+                                             msg))
                               in
                               inserts added))
                     in
@@ -13348,20 +13430,39 @@ let sync_rows_gen db table key_column candidates ~full =
                       (apply ())
                     end
                   with
-                  | Failure msg -> Error msg
-                  | Corrupt msg -> Error ("corrupt db file: " ^ msg)
+                  | Classified_error e -> Error e
+                  | Failure msg ->
+                      Error (classified Other_error msg)
+                  | Corrupt msg ->
+                      Error
+                        (classified Corrupt_file
+                           ("corrupt db file: " ^ msg))
                   | Unix.Unix_error (e, _, _) ->
-                      Error ("load: " ^ Unix.error_message e)))))
+                      Error
+                        (classified Io_error
+                           ("load: " ^ Unix.error_message e))))))
 
 (* Full desired set: rows absent from [candidates] are
    deleted.  See the section comment above. *)
+let sync_rows_gen db table key_column candidates ~full =
+  Result.map_error classified_error_to_string
+    (sync_rows_gen_classified db table key_column candidates ~full)
+
+let sync_rows_classified db table key_column candidates =
+  sync_rows_gen_classified db table key_column candidates ~full:true
+
 let sync_rows db table key_column candidates =
-  sync_rows_gen db table key_column candidates ~full:true
+  Result.map_error classified_error_to_string
+    (sync_rows_classified db table key_column candidates)
 
 (* Candidate subset: rows absent from [candidates] are
    left alone (never deleted). *)
+let upsert_changed_rows_classified db table key_column candidates =
+  sync_rows_gen_classified db table key_column candidates ~full:false
+
 let upsert_changed_rows db table key_column candidates =
-  sync_rows_gen db table key_column candidates ~full:false
+  Result.map_error classified_error_to_string
+    (upsert_changed_rows_classified db table key_column candidates)
 
 (* ---- phase 43 hash-only change detection ----
 
@@ -13547,19 +13648,23 @@ let existing_key_hash_arrays db ki t col =
       Array.sort (fun (a, _) (b, _) -> compare_cell a b) pairs;
       (Array.map fst pairs, Array.map snd pairs)
 
-let list_key_hashes db table key_column =
+let list_key_hashes_classified db table key_column =
   match find_table db table with
-  | None -> Error ("no such table: " ^ table)
+  | None -> Error (classified Other_error ("no such table: " ^ table))
   | Some t -> (
       match column_index t.columns key_column with
-      | None -> Error ("no such column: " ^ table ^ "." ^ key_column)
+      | None ->
+          Error
+            (classified Other_error
+               ("no such column: " ^ table ^ "." ^ key_column))
       | Some col -> (
           match find_index db table key_column with
           | None ->
               Error
-                ("no declared index on " ^ table ^ "." ^ key_column
-                 ^ " (create_index first; change detection never \
-                    scans rows)")
+                (classified Other_error
+                   ("no declared index on " ^ table ^ "." ^ key_column
+                    ^ " (create_index first; change detection never \
+                       scans rows)"))
           | Some ki -> (
               try
                 let keys, hashes =
@@ -13571,24 +13676,34 @@ let list_key_hashes db table key_column =
                         (fun k h -> (k, h))
                         keys hashes))
               with
-              | Failure msg -> Error msg
-              | Corrupt msg -> Error ("corrupt db file: " ^ msg)
+              | Classified_error e -> Error e
+              | Failure msg -> Error (classified Other_error msg)
+              | Corrupt msg ->
+                  Error
+                    (classified Corrupt_file
+                       ("corrupt db file: " ^ msg))
               | Unix.Unix_error (e, _, _) ->
-                  Error ("load: " ^ Unix.error_message e))))
+                  Error
+                    (classified Io_error
+                       ("load: " ^ Unix.error_message e)))))
 
-let sync_hashes db table key_column pairs =
+let sync_hashes_classified db table key_column pairs =
   match find_table db table with
-  | None -> Error ("no such table: " ^ table)
+  | None -> Error (classified Other_error ("no such table: " ^ table))
   | Some t -> (
       match column_index t.columns key_column with
-      | None -> Error ("no such column: " ^ table ^ "." ^ key_column)
+      | None ->
+          Error
+            (classified Other_error
+               ("no such column: " ^ table ^ "." ^ key_column))
       | Some col -> (
           match find_index db table key_column with
           | None ->
               Error
-                ("no declared index on " ^ table ^ "." ^ key_column
-                 ^ " (create_index first; change detection never \
-                    scans rows)")
+                (classified Other_error
+                   ("no declared index on " ^ table ^ "." ^ key_column
+                    ^ " (create_index first; change detection never \
+                       scans rows)"))
           | Some ki -> (
               try
                 let cand = Array.of_list pairs in
@@ -13689,10 +13804,24 @@ let sync_hashes db table key_column pairs =
                     deleted_keys = List.rev !deleted;
                     unchanged_count = !unchanged }
               with
-              | Failure msg -> Error msg
-              | Corrupt msg -> Error ("corrupt db file: " ^ msg)
+              | Classified_error e -> Error e
+              | Failure msg -> Error (classified Other_error msg)
+              | Corrupt msg ->
+                  Error
+                    (classified Corrupt_file
+                       ("corrupt db file: " ^ msg))
               | Unix.Unix_error (e, _, _) ->
-                  Error ("load: " ^ Unix.error_message e))))
+                  Error
+                    (classified Io_error
+                       ("load: " ^ Unix.error_message e)))))
+
+let list_key_hashes db table key_column =
+  Result.map_error classified_error_to_string
+    (list_key_hashes_classified db table key_column)
+
+let sync_hashes db table key_column pairs =
+  Result.map_error classified_error_to_string
+    (sync_hashes_classified db table key_column pairs)
 
 (* Phase 27 introspection: overlay entries (replaced /
    tombstoned snapshot rows + cold-inserted rows) currently
@@ -13707,7 +13836,7 @@ let () =
   keyed_batch_replay_hook :=
     fun db table key_column entries ->
       Result.map ignore
-        (keyed_batch db table key_column ~journal_it:false
+        (keyed_batch_classified db table key_column ~journal_it:false
            (List.map
               (fun (key, row) ->
                 ( key,
@@ -15650,6 +15779,9 @@ let lookup_many_by_classified db a1 a2 a3 =
 let keyed_prepare db a1 a2 ~validate_fk a4 =
   with_db_lock db (fun () -> keyed_prepare db a1 a2 ~validate_fk a4)
 
+let keyed_prepare_classified db a1 a2 ~validate_fk a4 =
+  with_db_lock db (fun () -> keyed_prepare_classified db a1 a2 ~validate_fk a4)
+
 let keyed_maintain_caches db a1 a2 =
   with_db_lock db (fun () -> keyed_maintain_caches db a1 a2)
 
@@ -15659,17 +15791,32 @@ let keyed_apply db a1 a2 a3 =
 let keyed_batch db a1 a2 ~journal_it a4 =
   with_db_lock db (fun () -> keyed_batch db a1 a2 ~journal_it a4)
 
+let keyed_batch_classified db a1 a2 ~journal_it a4 =
+  with_db_lock db (fun () -> keyed_batch_classified db a1 a2 ~journal_it a4)
+
 let update_many_by_key db a1 a2 a3 =
   with_db_lock db (fun () -> update_many_by_key db a1 a2 a3)
+
+let update_many_by_key_classified db a1 a2 a3 =
+  with_db_lock db (fun () -> update_many_by_key_classified db a1 a2 a3)
 
 let update_by_key db a1 a2 a3 a4 =
   with_db_lock db (fun () -> update_by_key db a1 a2 a3 a4)
 
+let update_by_key_classified db a1 a2 a3 a4 =
+  with_db_lock db (fun () -> update_by_key_classified db a1 a2 a3 a4)
+
 let delete_many_by_key db a1 a2 a3 =
   with_db_lock db (fun () -> delete_many_by_key db a1 a2 a3)
 
+let delete_many_by_key_classified db a1 a2 a3 =
+  with_db_lock db (fun () -> delete_many_by_key_classified db a1 a2 a3)
+
 let delete_by_key db a1 a2 a3 =
   with_db_lock db (fun () -> delete_by_key db a1 a2 a3)
+
+let delete_by_key_classified db a1 a2 a3 =
+  with_db_lock db (fun () -> delete_by_key_classified db a1 a2 a3)
 
 let row_hash_for db a1 =
   with_db_lock db (fun () -> row_hash_for db a1)
@@ -15704,11 +15851,20 @@ let existing_key_hashes db a1 a2 a3 =
 let sync_rows_gen db a1 a2 a3 ~full =
   with_db_lock db (fun () -> sync_rows_gen db a1 a2 a3 ~full)
 
+let sync_rows_gen_classified db a1 a2 a3 ~full =
+  with_db_lock db (fun () -> sync_rows_gen_classified db a1 a2 a3 ~full)
+
 let sync_rows db a1 a2 a3 =
   with_db_lock db (fun () -> sync_rows db a1 a2 a3)
 
+let sync_rows_classified db a1 a2 a3 =
+  with_db_lock db (fun () -> sync_rows_classified db a1 a2 a3)
+
 let upsert_changed_rows db a1 a2 a3 =
   with_db_lock db (fun () -> upsert_changed_rows db a1 a2 a3)
+
+let upsert_changed_rows_classified db a1 a2 a3 =
+  with_db_lock db (fun () -> upsert_changed_rows_classified db a1 a2 a3)
 
 let sync_row_hash db a1 =
   with_db_lock db (fun () -> sync_row_hash db a1)
@@ -15719,8 +15875,14 @@ let existing_key_hash_arrays db a1 a2 a3 =
 let list_key_hashes db a1 a2 =
   with_db_lock db (fun () -> list_key_hashes db a1 a2)
 
+let list_key_hashes_classified db a1 a2 =
+  with_db_lock db (fun () -> list_key_hashes_classified db a1 a2)
+
 let sync_hashes db a1 a2 a3 =
   with_db_lock db (fun () -> sync_hashes db a1 a2 a3)
+
+let sync_hashes_classified db a1 a2 a3 =
+  with_db_lock db (fun () -> sync_hashes_classified db a1 a2 a3)
 
 let table_overlay_count db a1 =
   with_db_lock db (fun () -> table_overlay_count db a1)
