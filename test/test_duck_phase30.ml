@@ -1240,19 +1240,20 @@ let () =
        (Sqlite_file.scan_table unsupported
           (find_table utables "ft")));
   let _udb, ureport = die (Sqlite_file.import_to_duck unsupported) in
-  (* phase 52: wr + FTS5 shadow ft_idx/ft_config
-     (WITHOUT ROWID) import; phase 53: fl (FLOAT)
-     imports as "%.17g" Text, counted; ft (virtual)
-     still skips with reason *)
+  (* phase 52: wr imports; phase 53: fl (FLOAT)
+     imports as "%.17g" Text, counted; phase 63: ft
+     is contentful FTS5, rebuilt from ft_content as
+     logical rows, its five shadow tables consumed
+     and reported, not imported separately *)
   check "import report imported tables"
     (ureport.ir_imported
-     = [ ("wr", 1); ("fl", 1); ("ok", 1); ("ft_data", 3);
-         ("ft_idx", 1); ("ft_content", 1);
-         ("ft_docsize", 1); ("ft_config", 1) ]
-     && ureport.ir_float_cells = 1);
+     = [ ("wr", 1); ("fl", 1); ("ok", 1); ("ft", 1) ]
+     && ureport.ir_float_cells = 1
+     && ureport.ir_shadow_tables
+        = [ "ft_data"; "ft_idx"; "ft_content";
+            "ft_docsize"; "ft_config" ]);
   check "import report skipped with reasons"
-    (ureport.ir_skipped
-     = [ ("ft", "virtual table (module fts5)") ]);
+    (ureport.ir_skipped = []);
   (* phase 52: UTF-16le reads, text decodes to UTF-8 *)
   let utf16 = fixture "utf16.db" utf16_hex in
   check "utf16 encoding reads"

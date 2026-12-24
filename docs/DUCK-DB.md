@@ -5336,3 +5336,120 @@ phase61 0.0086/0.0145/0.0148，差异在噪声），
   fsync 耐久口径差为已定性不降级项；稀疏散布
   gap >1MiB 超稀疏与前两探针随机读未消（phase51
   边界）。
+
+## 第六十三阶段（2026-12-24，虚拟表影子导入：FTS5 contentful 影子重建）
+
+phase62 选 B 时留下的 A：`import_to_duck` 此前把虚拟表
+按名 skip、影子表当普通表逐个导入（docs_data/docs_idx/
+docs_content/docs_docsize/docs_config 全进 duck，污染）。
+本阶段做影子感知导入。只合成数据，无 duck 格式变更
+（DUCKDB7），未动 duck_db.ml（与 defgraph bench 副本
+逐字相同 cmp 核实）。
+
+### 机制（lib/sqlite_file.ml）
+
+- FTS5 声明解析：`USING fts5(...)` 参数分两类——列定义
+  （列名，可带 UNINDEXED，sqlite 只认这一个列选项）与
+  name=value 选项（tokenize=/content=/content_rowid=/
+  prefix=/columnsize=/detail= 等）。裸列名 content/
+  tokenize（无 =）是列不是选项；引号列名（"full title"、
+  [body text]、`tag=x`）按引号解析，`tag=x` 不误作选项。
+  重复列、保留名 rowid/docid、未知列选项、空参、
+  重复 content= 一律判声明不可解析。
+- contentful 重建：无 content= 选项且存在
+  `<name>_content` 影子、其列形恰为 id（INTEGER
+  PRIMARY KEY 别名）+ c0..cN-1 与 N 个声明列对齐时，
+  从 _content 重建逻辑表导入 duck：表名=虚拟表名，
+  列名=声明列名（含 UNINDEXED 列），行按 id（=rowid）
+  序、值经 duck_cell_of_value 转换（FLOAT 照旧落
+  "%.17g" Text 并计 ir_float_cells，BLOB 字节原样，
+  NULL 原样，整数原样）；rowid 值本身不存（与普通表
+  导入同口径，只保序）。影子集（_data/_idx/_content/
+  _docsize/_config 中实际存在的，columnsize=0 时无
+  _docsize）不再逐个导入，记入报告新增字段
+  ir_shadow_tables（schema 序）；旧字段语义不变。
+  重建的是逻辑行、不是 FTS 索引本体：MATCH/bm25 状态
+  不带过来，duck 侧 FTS 仍走自有索引面。
+- 诚实界（跳过点名、影子不丢）：contentless
+  （content=''，无 _content，列值本就不存）、external
+  content（content=<表>，逻辑行在外表、外表本身照常
+  导入）、rtree 及其它 module、声明不可解析、
+  _content 缺失或列形/列数对不上——虚拟表按名 skip
+  并在 ir_skipped 写明原因，其影子表照常当普通表
+  导入（出现在 ir_imported，不进 ir_shadow_tables），
+  数据不静默丢弃，代价是这类影子仍占 duck 表。
+  普通用户表恰好叫 `<x>_content` 而无对应虚拟表时
+  照常导入、不误吞。虚拟表名与普通表重名在 sqlite
+  schema 内不可能共存；duck create_table 失败（界限
+  等）沿现有路径整导入报错，不静默错位。
+- 存量导入路径不动：sqlite_store.ml 经 with_tables
+  走，33 表内虚拟表仍整导入 Error 点名（phase53
+  语义）；本阶段只改 import_to_duck 通用导入，两者
+  共用的 scan_table_image 对虚拟表的拒绝未改。
+
+### 差分验证（合成，Python sqlite3 3.45.1）
+
+- 新增 test_duck_phase63 17/17 ok：主 fixture 混排
+  普通表 + contentful docs（title/body/tag UNINDEXED，
+  tokenize+prefix 选项，rowid 3/10/42/43 非连续，
+  NULL/整数 123/FLOAT 1.5/BLOB x'00ff10' 逐格对
+  `select rowid,* from docs` 真值）+ contentless cl +
+  external ext（源表 src 照常导入）+ rtree rt +
+  orphan_content 普通表 + 引号列名 "my docs"
+  （columnsize=0 无 _docsize）：导入 17 表 schema 序
+  精确、跳过 3 表原因点名（contentless/external/
+  rtree）、吞影子 9 表记 ir_shadow_tables、
+  ir_float_cells=3（plain 2.5 + docs 1.5 + my docs
+  2.25，跳过影子无 float 格）；小 fixture 纯
+  contentful 重建；同长 patch 声明三形（列数对不上、
+  重复列、不可解析）均 skip 点名且影子照常导入、
+  docs_content 行数可读。
+- 旧期望同步：phase30/52 的 ft 本就是 contentful
+  （fts5(content)，裸列名 content），新语义下重建为
+  ft 1 行、五影子进 ir_shadow_tables、skipped 相应
+  减少；两测试计数不变（24/24、34/34）。
+- 不声称 lion 合并门槛满足：仍缺虚拟表本体（重建
+  逻辑行不是 FTS 索引，contentless/external/rtree
+  本体未读）、真实 opencode.db 全表导入/导出差分、
+  FTS 真实语料同序。
+
+defgraph 复测（REPORT phase63 节）：large/DAG
+文件逐字不变，meta 0.0075 / 全行批量
+0.0159 / 单查 0.0144s（6 轮首轮不计中位，
+phase62 0.0075/0.0149/0.0151，差异在噪声），
+校验和不变；DAG 闭包 full 冷约 0.0007、热约
+0.00020s，meta 冷约 0.0006、热约 0.00017s。
+无回归（本阶段未动读路径）。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase63 17/17 ok。
+- phase19-62 基线 1761 ok 全过，加 phase63
+  共 1778 ok/0 fail（逐个亲跑计数）。显式
+  sqlite 子集（OPENCODE_KV_BACKEND=sqlite）10/10。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足：原生读者覆盖
+  rowid/WOR、UTF-8/UTF-16、WAL、overflow、生成
+  列 STORED、FLOAT（Text 格）、contentful FTS5
+  逻辑行影子重建，存量导入已接线；原生写者现可
+  导出 duck 快照为带声明类型、普通/唯一/部分/
+  表达式/DESC/COLLATE 序索引、WITHOUT ROWID 表
+  （含 PK 键序）与 PK/FK（含 MATCH FULL、
+  DEFERRABLE 三形）/CHECK/NOT NULL/DEFAULT/
+  AUTOINCREMENT 约束的 sqlite 文件；duck FTS 标准
+  语法面现含短语/前缀/布尔/列过滤/NEAR/^/列集/
+  列组并合成同序。仍缺虚拟表本体（contentless/
+  external/rtree 本体与 FTS 索引状态）、真实
+  opencode.db 全表导入/导出差分、FTS 真实语料同
+  序、列级 COLLATE/UNIQUE、MATCH PARTIAL、AST
+  外表达式函数。
+- sqlite3 CLI 子进程：存量导入已摘除；仍在显式
+  --db sqlite、stray/legacy SQL 读者与 v1/next
+  legacy 源，未动。
+- bear 真实图 sync/hash 复测、断电耐久未验；逐次
+  fsync 耐久口径差为已定性不降级项；稀疏散布
+  gap >1MiB 超稀疏与前两探针随机读未消（phase51
+  边界）。

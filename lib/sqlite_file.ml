@@ -25,9 +25,15 @@
    STORED generated columns (values are in the record).
 
    Not read (reported, never silently misread): virtual
-   tables (incl. FTS5 itself; the refusal names the
-   module, its shadow tables are ordinary tables and
-   do read), VIRTUAL generated
+   tables as virtual tables (the scan refusal names the
+   module; [import_to_duck] phase 63 rebuilds a
+   contentful FTS5 table's logical rows from its
+   <name>_content shadow and consumes the shadow set,
+   while contentless / external-content FTS5, rtree
+   and other modules skip by name with their shadow
+   tables imported as ordinary tables so no data is
+   silently dropped -- the rebuilt table is logical
+   rows, not an FTS index), VIRTUAL generated
    column values (filled NULL and flagged), expression
    defaults, index btrees (schema indexes are listed in
    the schema but not scanned; table scan is the read
@@ -101,6 +107,12 @@ type import_report = {
   ir_skipped : (string * string) list; (* table, reason *)
   (* FLOAT cells landed as "%.17g" Text (phase 53) *)
   ir_float_cells : int;
+  (* shadow tables consumed by a rebuilt contentful
+     FTS5 table (phase 63), in schema order: they are
+     not imported as separate duck tables.  Shadows of
+     a skipped virtual table are imported as ordinary
+     tables and appear in [ir_imported], not here. *)
+  ir_shadow_tables : string list;
 }
 
 exception Bad of string
@@ -1279,32 +1291,545 @@ let duck_cell_of_value = function
   | Blob s -> Duck_db.Text s
   | Float f -> Duck_db.Text (Printf.sprintf "%.17g" f)
 
+(* ---- FTS5 declaration parsing (phase 63) ----
+
+   CREATE VIRTUAL TABLE docs USING fts5(title, body,
+   tag UNINDEXED, tokenize='unicode61', prefix='2 3'):
+   arguments are column definitions (a name, optionally
+   followed by UNINDEXED -- the only column option
+   sqlite accepts) or name=value options (tokenize=,
+   content=, content_rowid=, prefix=, columnsize=,
+   detail=, ...).  A bare column named e.g. [content]
+   or [tokenize] with no [=] is a column.  Anything
+   else is unparseable and the caller skips the table
+   by name rather than guess. *)
+
+let is_ws c = c = ' ' || c = '\t' || c = '\n' || c = '\r'
+
+let skip_ws s i =
+  let n = String.length s in
+  let j = ref i in
+  while !j < n && is_ws s.[!j] do
+    incr j
+  done;
+  !j
+
+let is_ident_char c =
+  (c >= 'a' && c <= 'z')
+  || (c >= 'A' && c <= 'Z')
+  || (c >= '0' && c <= '9')
+  || c = '_' || c = '$' || Char.code c >= 0x80
+
+(* Quoted identifier at [i]: "..." / `...` / '...'
+   with the quote doubled to escape, or [...].
+   Returns the name and the offset just past it. *)
+let parse_quoted_at s i =
+  let n = String.length s in
+  if i >= n then None
+  else
+    match s.[i] with
+    | '"' | '`' | '\'' ->
+        let q = s.[i] in
+        let buf = Buffer.create 16 in
+        let j = ref (i + 1) in
+        let ok = ref false in
+        while !j < n && not !ok do
+          if s.[!j] = q then
+            if !j + 1 < n && s.[!j + 1] = q then begin
+              Buffer.add_char buf q;
+              j := !j + 2
+            end
+            else begin
+              ok := true;
+              incr j
+            end
+          else begin
+            Buffer.add_char buf s.[!j];
+            incr j
+          end
+        done;
+        if !ok then Some (Buffer.contents buf, !j)
+        else None
+    | '[' -> (
+        match String.index_from_opt s (i + 1) ']' with
+        | Some j ->
+            Some (String.sub s (i + 1) (j - i - 1), j + 1)
+        | None -> None)
+    | _ -> None
+
+(* Split an fts5 argument body at top-level commas,
+   respecting quoted identifiers/strings (with doubled
+   quote escapes) and parentheses. *)
+let split_fts5_args body =
+  let parts = ref [] in
+  let depth = ref 0 in
+  let start = ref 0 in
+  let i = ref 0 in
+  let n = String.length body in
+  while !i < n do
+    (match body.[!i] with
+     | '(' -> incr depth
+     | ')' -> decr depth
+     | '"' | '`' | '\'' ->
+         let q = body.[!i] in
+         incr i;
+         let closed = ref false in
+         while !i < n && not !closed do
+           if body.[!i] = q then
+             if !i + 1 < n && body.[!i + 1] = q then
+               i := !i + 2
+             else closed := true
+           else incr i
+         done
+     | '[' ->
+         while !i < n && body.[!i] <> ']' do
+           incr i
+         done
+     | ',' when !depth = 0 ->
+         parts :=
+           String.sub body !start (!i - !start) :: !parts;
+         start := !i + 1
+     | _ -> ());
+    incr i
+  done;
+  parts := String.sub body !start (n - !start) :: !parts;
+  List.rev !parts
+
+(* Unquote an option value: 'src' / "src" / src / '' *)
+let unquote_option_value v =
+  let v = trim v in
+  if v = "" then Some ""
+  else
+    match parse_quoted_at v 0 with
+    | Some (name, j) when trim (String.sub v j (String.length v - j)) = "" ->
+        Some name
+    | Some _ -> None
+    | None ->
+        if
+          String.for_all
+            (fun c -> is_ident_char c || c = '.' || c = '-')
+            v
+        then Some v
+        else None
+
+(* Parse the fts5(...) argument list of a CREATE
+   VIRTUAL TABLE statement into declared columns (in
+   order, UNINDEXED columns included) and options
+   (lowercased name, unquoted value). *)
+let parse_fts5_decl sql =
+  let n = String.length sql in
+  let low = lowercase sql in
+  let rec find_using i =
+    if i + 5 > n then None
+    else if
+      String.sub low i 5 = "using"
+      && (i = 0 || not (is_ident_char low.[i - 1]))
+      && (i + 5 >= n || not (is_ident_char low.[i + 5]))
+    then Some (i + 5)
+    else find_using (i + 1)
+  in
+  match find_using 0 with
+  | None -> Error "no USING clause"
+  | Some after_using -> (
+      let i = skip_ws sql after_using in
+      let module_end =
+        match parse_quoted_at sql i with
+        | Some (_, j) -> Some j
+        | None ->
+            let j = ref i in
+            while !j < n && is_ident_char sql.[!j] do
+              incr j
+            done;
+            if !j > i then Some !j else None
+      in
+      match module_end with
+      | None -> Error "no module name"
+      | Some j -> (
+          let open_ = skip_ws sql j in
+          if open_ >= n || sql.[open_] <> '(' then
+            Error "no module argument list"
+          else
+            (* matching close paren, quote-aware *)
+            let depth = ref 0 in
+            let k = ref open_ in
+            let close = ref None in
+            while !k < n && !close = None do
+              (match sql.[!k] with
+               | '(' -> incr depth
+               | ')' ->
+                   decr depth;
+                   if !depth = 0 then close := Some !k
+               | '"' | '`' | '\'' -> (
+                   match parse_quoted_at sql !k with
+                   | Some (_, past) -> k := past - 1
+                   | None -> k := n)
+               | '[' -> (
+                   match String.index_from_opt sql !k ']' with
+                   | Some past -> k := past
+                   | None -> k := n)
+               | _ -> ());
+              incr k
+            done;
+            match !close with
+            | None -> Error "unbalanced parentheses"
+            | Some close ->
+                let body =
+                  String.sub sql (open_ + 1)
+                    (close - open_ - 1)
+                in
+                let columns = ref [] in
+                let options = ref [] in
+                let error = ref None in
+                let fail msg =
+                  if !error = None then error := Some msg
+                in
+                List.iter
+                  (fun arg ->
+                    let arg = trim arg in
+                    if arg = "" then
+                      fail "empty argument"
+                    else
+                      match parse_quoted_at arg 0 with
+                      | Some (name, past) ->
+                          let rest =
+                            trim
+                              (String.sub arg past
+                                 (String.length arg - past))
+                          in
+                          if
+                            rest = ""
+                            || lowercase rest = "unindexed"
+                          then
+                            columns := name :: !columns
+                          else
+                            fail
+                              ("unrecognized column option: "
+                               ^ rest)
+                      | None ->
+                          let m = String.length arg in
+                          let j = ref 0 in
+                          while
+                            !j < m && is_ident_char arg.[!j]
+                          do
+                            incr j
+                          done;
+                          if
+                            !j = 0
+                            || (arg.[0] >= '0'
+                                && arg.[0] <= '9')
+                          then
+                            fail
+                              ("unparseable argument: "
+                               ^ arg)
+                          else
+                            let name =
+                              String.sub arg 0 !j
+                            in
+                            let rest_at = skip_ws arg !j in
+                            if
+                              rest_at < m
+                              && arg.[rest_at] = '='
+                            then
+                              let raw_value =
+                                String.sub arg (rest_at + 1)
+                                  (m - rest_at - 1)
+                              in
+                              match
+                                unquote_option_value
+                                  raw_value
+                              with
+                              | Some value ->
+                                  options :=
+                                    (lowercase name, value)
+                                    :: !options
+                              | None ->
+                                  fail
+                                    ("unparseable option \
+                                      value: " ^ arg)
+                            else
+                              let rest =
+                                trim
+                                  (String.sub arg !j (m - !j))
+                              in
+                              if
+                                rest = ""
+                                || lowercase rest
+                                   = "unindexed"
+                              then
+                                columns :=
+                                  name :: !columns
+                              else
+                                fail
+                                  ("unrecognized column \
+                                    option: " ^ rest))
+                  (split_fts5_args body);
+                match !error with
+                | Some msg -> Error msg
+                | None ->
+                    let columns = List.rev !columns in
+                    let options = List.rev !options in
+                    let lowered =
+                      List.map lowercase columns
+                    in
+                    if columns = [] then
+                      Error "no declared columns"
+                    else if
+                      List.length lowered
+                      <> List.length
+                           (List.sort_uniq compare lowered)
+                    then Error "duplicate column name"
+                    else if
+                      List.exists
+                        (fun c ->
+                          c = "rowid" || c = "docid")
+                        lowered
+                    then
+                      Error "reserved fts5 column name"
+                    else
+                      let content_opts =
+                        List.filter
+                          (fun (k, _) -> k = "content")
+                          options
+                      in
+                      if List.length content_opts > 1 then
+                        Error "duplicate content option"
+                      else Ok (columns, options)))
+
+(* Phase 63: shadow-aware import.  A contentful FTS5
+   table (no content= option, a <name>_content shadow
+   of shape id, c0..cN-1 matching the N declared
+   columns) is rebuilt as a duck table of its logical
+   rows -- declared column names, values from
+   _content in id (= rowid) order, rowid values
+   themselves not stored, like an ordinary table
+   import -- and its shadow set (_data/_idx/_content/
+   _docsize/_config, whichever exist) is consumed and
+   reported in [ir_shadow_tables] instead of polluting
+   duck as separate tables.  This rebuilds logical
+   rows, not the FTS index: no MATCH/bm25 state is
+   carried over.  Every other virtual table
+   (contentless or external-content FTS5, rtree, other
+   modules, unparseable declaration, _content shape
+   mismatch) skips by name with the reason, and its
+   shadow tables are imported as ordinary tables so
+   their data is not silently dropped.  An ordinary
+   table that merely ends in _content (no matching
+   virtual table) imports as usual.  The legacy stock
+   import in sqlite_store.ml goes through
+   [with_tables] and is untouched: a virtual table
+   among its 33 still fails that import by name. *)
 let import_to_duck path =
   with_image path (fun img ->
       let entries =
         schema_of_image img
         |> List.filter (fun e -> e.se_type = "table")
       in
+      let tis = List.map table_info_of_entry entries in
+      let find_ti name =
+        List.find_opt
+          (fun ti -> lowercase ti.ti_name = lowercase name)
+          tis
+      in
+      let shadow_suffixes =
+        [ "_data"; "_idx"; "_content"; "_docsize";
+          "_config" ]
+      in
+      (* plan per virtual table, keyed by lowercased
+         name: rebuild (columns, content shadow) or
+         skip with this reason *)
+      let plans = Hashtbl.create 8 in
+      let consumed = Hashtbl.create 16 in
+      List.iter
+        (fun ti ->
+          if ti.ti_virtual then begin
+            let module_name =
+              Option.value ti.ti_virtual_module
+                ~default:"unknown"
+            in
+            let skip reason =
+              Hashtbl.replace plans
+                (lowercase ti.ti_name) (Error reason)
+            in
+            if lowercase module_name <> "fts5" then
+              skip
+                ("virtual table (module " ^ module_name
+                 ^ ")")
+            else
+              match parse_fts5_decl ti.ti_sql with
+              | Error detail ->
+                  skip
+                    ("virtual table (module fts5): \
+                      unparseable declaration (" ^ detail
+                     ^ "); shadow tables imported as \
+                        ordinary tables")
+              | Ok (columns, options) -> (
+                  match List.assoc_opt "content" options with
+                  | Some "" ->
+                      skip
+                        "virtual table (module fts5): \
+                         contentless (content='') not \
+                         rebuilt; shadow tables imported \
+                         as ordinary tables"
+                  | Some ext_name ->
+                      skip
+                        ("virtual table (module fts5): \
+                          external content (content='"
+                         ^ ext_name
+                         ^ "') not rebuilt; shadow tables \
+                            imported as ordinary tables")
+                  | None -> (
+                      let content_name =
+                        ti.ti_name ^ "_content"
+                      in
+                      match find_ti content_name with
+                      | None ->
+                          skip
+                            ("virtual table (module \
+                              fts5): no " ^ content_name
+                             ^ " shadow table (not \
+                                contentful); shadow tables \
+                                imported as ordinary \
+                                tables")
+                      | Some content_ti ->
+                          let expected =
+                            "id"
+                            :: List.mapi
+                                 (fun i _ ->
+                                   "c" ^ string_of_int i)
+                                 columns
+                          in
+                          let actual =
+                            List.map lowercase
+                              content_ti.ti_columns
+                          in
+                          if
+                            content_ti.ti_virtual
+                            || content_ti.ti_without_rowid
+                            || actual <> expected
+                            || (match
+                                  content_ti.ti_rowid_alias
+                                with
+                                | Some alias ->
+                                    lowercase alias <> "id"
+                                | None -> true)
+                          then
+                            skip
+                              ("virtual table (module \
+                                fts5): " ^ content_name
+                               ^ " shape does not match "
+                               ^ string_of_int
+                                   (List.length columns)
+                               ^ " declared columns; shadow \
+                                  tables imported as \
+                                  ordinary tables")
+                          else
+                            let shadows =
+                              List.filter
+                                (fun other ->
+                                  (not other.ti_virtual)
+                                  && List.exists
+                                       (fun suffix ->
+                                         lowercase
+                                           other.ti_name
+                                         = lowercase
+                                             (ti.ti_name
+                                              ^ suffix))
+                                       shadow_suffixes)
+                                tis
+                            in
+                            if
+                              List.exists
+                                (fun other ->
+                                  Hashtbl.mem consumed
+                                    (lowercase
+                                       other.ti_name))
+                                shadows
+                            then
+                              skip
+                                "virtual table (module \
+                                 fts5): shadow tables \
+                                 already consumed by \
+                                 another rebuilt table"
+                            else begin
+                              List.iter
+                                (fun other ->
+                                  Hashtbl.replace consumed
+                                    (lowercase
+                                       other.ti_name)
+                                    ())
+                                shadows;
+                              Hashtbl.replace plans
+                                (lowercase ti.ti_name)
+                                (Ok (columns, content_ti))
+                            end))
+          end)
+        tis;
       let db = Duck_db.open_db () in
       let imported = ref [] in
       let skipped = ref [] in
       let float_cells = ref 0 in
+      let shadow_tables = ref [] in
+      let count_floats rows =
+        List.iter
+          (fun values ->
+            List.iter
+              (function
+                | Float _ -> incr float_cells
+                | _ -> ())
+              values)
+          rows
+      in
+      let create_and_import name columns duck_rows n_rows =
+        (match Duck_db.create_table db name columns with
+         | Ok () -> ()
+         | Error msg -> bad msg);
+        (match Duck_db.import_rows db name duck_rows with
+         | Ok () -> ()
+         | Error msg -> bad msg);
+        imported := (name, n_rows) :: !imported
+      in
       List.iter
-        (fun entry ->
-          let ti = table_info_of_entry entry in
-          if String.length ti.ti_name >= 7
-             && String.sub ti.ti_name 0 7 = "sqlite_"
+        (fun ti ->
+          if
+            String.length ti.ti_name >= 7
+            && String.sub ti.ti_name 0 7 = "sqlite_"
           then
             skipped :=
-              (ti.ti_name, "sqlite internal table") :: !skipped
-          else if ti.ti_virtual then
-            skipped :=
-              ( ti.ti_name,
-                "virtual table (module "
-                ^ Option.value ti.ti_virtual_module
-                    ~default:"unknown"
-                ^ ")" )
+              (ti.ti_name, "sqlite internal table")
               :: !skipped
+          else if Hashtbl.mem consumed (lowercase ti.ti_name)
+          then
+            shadow_tables := ti.ti_name :: !shadow_tables
+          else if ti.ti_virtual then
+            match
+              Hashtbl.find_opt plans (lowercase ti.ti_name)
+            with
+            | Some (Error reason) ->
+                skipped := (ti.ti_name, reason) :: !skipped
+            | Some (Ok (columns, content_ti)) ->
+                let rows = scan_table_image img content_ti in
+                let logical =
+                  List.map
+                    (fun (_, values) ->
+                      match values with
+                      | _id :: rest -> rest
+                      | [] -> [])
+                    rows
+                in
+                count_floats logical;
+                create_and_import ti.ti_name columns
+                  (List.map
+                     (List.map duck_cell_of_value)
+                     logical)
+                  (List.length logical)
+            | None ->
+                skipped :=
+                  ( ti.ti_name,
+                    "virtual table (module "
+                    ^ Option.value ti.ti_virtual_module
+                        ~default:"unknown"
+                    ^ ")" )
+                  :: !skipped
           else begin
             (* a WITHOUT ROWID table whose key order
                cannot be determined is skipped with the
@@ -1324,39 +1849,20 @@ let import_to_duck path =
             | Some rows ->
                 (* FLOAT cells land as "%.17g" Text
                    (phase 53), counted in the report *)
-                List.iter
-                  (fun (_, values) ->
-                    List.iter
-                      (function
-                        | Float _ -> incr float_cells
-                        | _ -> ())
-                      values)
-                  rows;
-                (match
-                   Duck_db.create_table db ti.ti_name
-                     ti.ti_columns
-                 with
-                 | Ok () -> ()
-                 | Error msg -> bad msg);
-                let duck_rows =
-                  List.map
-                    (fun (_, values) ->
-                      List.map duck_cell_of_value values)
-                    rows
-                in
-                (match
-                   Duck_db.import_rows db ti.ti_name duck_rows
-                 with
-                 | Ok () -> ()
-                 | Error msg -> bad msg);
-                imported :=
-                  (ti.ti_name, List.length rows) :: !imported
+                count_floats (List.map snd rows);
+                create_and_import ti.ti_name ti.ti_columns
+                  (List.map
+                     (fun (_, values) ->
+                       List.map duck_cell_of_value values)
+                     rows)
+                  (List.length rows)
           end)
-        entries;
+        tis;
       ( db,
         { ir_imported = List.rev !imported;
           ir_skipped = List.rev !skipped;
-          ir_float_cells = !float_cells } ))
+          ir_float_cells = !float_cells;
+          ir_shadow_tables = List.rev !shadow_tables } ))
 
 (* ---- SQL dump export (duck -> sqlite) ---- *)
 

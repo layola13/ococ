@@ -1417,20 +1417,24 @@ let () =
      with
      | Error msg -> contains msg "module rtree"
      | Ok _ -> false);
-  (* import: wor tables import (incl. FTS5 shadow
-     ft_idx/ft_config); phase 53: comp imports too, its
-     FLOAT cell lands as "%.17g" Text and is counted;
-     only the virtual tables skip, named *)
+  (* import: wor tables import; phase 53: comp imports
+     too, its FLOAT cell lands as "%.17g" Text and is
+     counted; phase 63: ft is contentful FTS5, rebuilt
+     from ft_content, shadows consumed and reported;
+     rt (rtree) skips named, its shadows import as
+     ordinary tables *)
   let db, report = die (Sqlite_file.import_to_duck wor) in
   check "wor import imported tables"
     (report.ir_imported
      = [ ("t", 300); ("big", 12); ("comp", 2); ("gen", 2);
          ("alt", 11); ("descpk", 3); ("quoted", 2);
          ("constraintpk", 2); ("empty_wr", 0);
-         ("ft_data", 3); ("ft_idx", 1); ("ft_content", 1);
-         ("ft_docsize", 1); ("ft_config", 1);
+         ("ft", 1);
          ("rt_rowid", 1); ("rt_node", 1); ("rt_parent", 0) ]
      && report.ir_float_cells = 1
+     && report.ir_shadow_tables
+        = [ "ft_data"; "ft_idx"; "ft_content";
+            "ft_docsize"; "ft_config" ]
      && (match Duck_db.select_all db "comp" with
          | Ok rows ->
              rows
@@ -1440,8 +1444,7 @@ let () =
          | Error _ -> false));
   check "wor import skipped virtual named"
     (report.ir_skipped
-     = [ ("ft", "virtual table (module fts5)");
-         ("rt", "virtual table (module rtree)") ]);
+     = [ ("rt", "virtual table (module rtree)") ]);
   check "wor imported t readable in duck"
     (match Duck_db.select_all db "t" with
      | Ok rows ->
