@@ -8110,4 +8110,131 @@ let () =
      | [ a ] -> a.Error_summary.type_ = "E"
      | _ -> false);
 
+
+  (* D77 (muse 91555, D76 PASS merged): Event_logger -- the five
+     listed updated events passing attach and two unlisted being
+     dropped were pinned before this face (test_ut_core7/13).
+     Pins the remainder: exact event_types order, is_logged
+     exact-match only, log_entry structure with data passthrough,
+     listen order, unsubscribe scope, attach filtering after
+     unsubscribe, and publish snapshot semantics. *)
+  check "D77 event_types exact order"
+    (Event_logger.event_types
+     = [
+         "agent.updated";
+         "provider.updated";
+         "model.updated";
+         "command.updated";
+         "config.updated";
+       ]);
+  check "D77 is_logged exact match only"
+    (Event_logger.is_logged "agent.updated"
+     && not (Event_logger.is_logged "Agent.updated")
+     && not (Event_logger.is_logged " agent.updated")
+     && not (Event_logger.is_logged "agent.updated ")
+     && not (Event_logger.is_logged "agent")
+     && not (Event_logger.is_logged "agent.updated.extra")
+     && not (Event_logger.is_logged ""));
+  check "D77 log_entry structure and data passthrough"
+    (let data =
+       Json.Object
+         [ ("id", Json.String "x"); ("n", Json.Number "3") ]
+     in
+     Event_logger.log_entry
+       { Event_logger.type_ = "model.updated"; data }
+     = Some
+         (Json.Array
+            [
+              Json.String "event";
+              Json.Object
+                [
+                  ( "event",
+                    Json.Object
+                      [
+                        ("type", Json.String "model.updated");
+                        ("data", data);
+                      ] );
+                ];
+            ]));
+  check "D77 log_entry unlisted is none"
+    (Event_logger.log_entry
+       { Event_logger.type_ = "mcp.status.changed"; data = Json.Null }
+     = None
+     && Event_logger.log_entry
+          { Event_logger.type_ = "Agent.updated"; data = Json.Null }
+        = None);
+  check "D77 listen order and verbatim event"
+    (let bus = Event_logger.create () in
+     let seen = ref [] in
+     let _u1 =
+       Event_logger.listen bus (fun e -> seen := ("a", e) :: !seen)
+     in
+     let _u2 =
+       Event_logger.listen bus (fun e -> seen := ("b", e) :: !seen)
+     in
+     let event =
+       {
+         Event_logger.type_ = "anything";
+         data = Json.Array [ Json.Bool true ];
+       }
+     in
+     Event_logger.publish bus event;
+     List.rev !seen = [ ("a", event); ("b", event) ]);
+  check "D77 unsubscribe scope and double unsubscribe"
+    (let bus = Event_logger.create () in
+     let hits = ref [] in
+     let listener tag _ = hits := tag :: !hits in
+     let shared = listener "shared" in
+     let u_shared1 = Event_logger.listen bus shared in
+     let _u_shared2 = Event_logger.listen bus shared in
+     let _u_other = Event_logger.listen bus (listener "other") in
+     u_shared1 ();
+     u_shared1 ();
+     Event_logger.publish bus
+       { Event_logger.type_ = "x"; data = Json.Null };
+     !hits = [ "other" ]);
+  check "D77 attach filters and unsubscribe stops logging"
+    (let bus = Event_logger.create () in
+     let logged = ref 0 in
+     let unsubscribe =
+       Event_logger.attach ~bus ~log:(fun _ -> incr logged)
+     in
+     let publish type_ =
+       Event_logger.publish bus
+         { Event_logger.type_; data = Json.Object [] }
+     in
+     publish "config.updated";
+     publish "session.updated";
+     unsubscribe ();
+     publish "config.updated";
+     !logged = 1);
+  check "D77 publish snapshot semantics"
+    (let bus = Event_logger.create () in
+     let hits = ref [] in
+     let u_second = ref (fun () -> ()) in
+     let added = ref false in
+     let _u_first =
+       Event_logger.listen bus (fun _ ->
+           hits := "first" :: !hits;
+           !u_second ();
+           if not !added then (
+             added := true;
+             let _u_late =
+               Event_logger.listen bus (fun _ ->
+                   hits := "late" :: !hits)
+             in
+             ()))
+     in
+     u_second :=
+       Event_logger.listen bus (fun _ -> hits := "second" :: !hits);
+     let event =
+       { Event_logger.type_ = "x"; data = Json.Null }
+     in
+     Event_logger.publish bus event;
+     let first_round = List.rev !hits in
+     hits := [];
+     Event_logger.publish bus event;
+     first_round = [ "first"; "second" ]
+     && List.rev !hits = [ "first"; "late" ]);
+
   print_endline "test_serve_slice_a ok"
