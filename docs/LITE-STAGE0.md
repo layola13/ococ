@@ -186,3 +186,81 @@ idle trim 路径）、test_catalog_bundle、test_rss 全过；
 stabcheck ALL PASS；真实 TUI iceman hi 回合 settle、无崩溃，
 但回 free-limit 提示（今日免费额度已尽），非真推理——
 真推理待额度恢复复验，阶段 1（catalog 外置）同形状已验通。
+
+## 10M 阶段 2：与正常对话无关全砍（2026-12-24 实测）
+
+用户令：保留对话+工具，其余无关移除，10M 目标。正常对话 =
+TUI + 会话 + 工具 + provider 直连 + catalog + /connect API key。
+手法同前：切保留侧引用、stub 到 lib/lite_stub.ml、缺失明说
+`opencode lite: ... is not included in this lite build`；
+gate/工具名/工具定义/工具描述/系统提示词零改动（system_prompt、
+tool_wire、tool_namespace 无 diff），只 stub handler 执行。
+原模块源码保留在 lib/ 供 test，靠链接器丢弃，逐组 nm 验证
+`camlOcaml_opencode_lib__<Module>__` 为 0。
+
+逐组 commit（基线 a4e1397f，idle ~14.15MiB）：
+
+1. cc3727ac machine/push：Machine/Machine_iroh/Machine_link/
+   Push_crypto/Push_sender/X25519 = 0。local copy 保留，
+   remote/machine.list 明说。
+2. cc07a5f7 mcp：Mcp/Mcp_remote/Mcp_wiring/Mcp_skill/
+   Mcp_resilience = 0。空 registry，handler 回
+   mcp_not_connected 原文；OAuth/PKCE helper 抽 lite_stub
+   （当时 /connect 真用，后随 oauth 组一并闲置）。
+3. e3582c72 mini+插件宿主：Mini/Mini_live/Mini_service/
+   Plugin/Plugin_wiring/Plugin_js/Plugin_ocaml/Plugin_sdk/
+   Plugin_transform/Frontend_plugin/Tui_plugin_js = 0；
+   Provider_plugins 保留（641 符号）。Mini_service
+   permission/form 段、Plugin_transform.State、Plugin
+   info/builtin_enabled 抽 lite_stub，hooks 永不触发。
+4. c313bf53 artifacts/automations 执行：handler 明说，
+   artifact_create 动态描述原文保留（Artifact_provider
+   因此保留）。
+5. ffcd5181 oauth/identity 执行：/connect API key 核心保留，
+   OAuth/command/identity sign-in 明说；已存 OAuth 凭据在
+   provider.auth 错误明说 lite 不含刷新、请用 API key 或
+   全功能版，不静默用过期 token。
+6. 51ab4fda server 实现：Server_gap/Server_handlers/
+   Server_events/Http_server/Server_sse/Server9/Server_auth/
+   Pty_socket = 0（oauth 组模块随之全 0）。serve/service
+   start/restart/status/stop 明说；事件 producer no-op；
+   Http 类型/小工具抽 lite_stub；Service client 侧保留
+   （--server 远程、url/connection 解析），Server_seed
+   核心种子保留（flags/commands/references/skills）。
+7. e35f9c4d codemode 执行引擎：Codemode_exec/
+   Codemode_ocaml/Codemode_agents_wire/Codemode_fetch = 0。
+   execute 定义/input_schema/registry_entries/catalog 生成
+   逐字抽到新模块 lib/codemode_catalog.ml（每轮进工具表与
+   系统提示词，形状零改动）；Codemode/Codemode_schema/
+   Codemode_path 保留；execute dispatch 明说 lite 不含。
+   未用 execute_denied 路径（会改工具形状）。
+8. 6ca308df run 进程内执行：standalone server 已砍，
+   run 改走与 TUI 同一 stream_turn（会话+工具保留）；
+   --server 仍走 run_remote 连全功能版。stabcheck ALL PASS
+   （echo/python-syntax/sleep5/curl-download/flood-200k/
+   daemon-writing，本地 mock）。
+9. d5c9bcae simulation/drive：Simulated_provider/Drive_ui/
+   Drive_manifest = 0。
+
+实测（nopie strip 20,561,384B，阶段 1 为 25,207,080B，
+-4.65MB；160×45 新 HOME 静置 15s，量 pane 主进程，三测）：
+
+- RSS 14,100/14,152/14,224 kB（~13.8MiB），PSS
+  12,848–12,924 kB（~12.6MiB），Anon ~6,120 kB。
+- 即九组全砍后 idle 表观仅比阶段 1 -~0.35MiB：被砍代码
+  多为 idle 不触碰的 text 页，收益主要在二进制体积与
+  descriptor 数；idle 大头仍是保留侧（Tui_app/cli 触碰页、
+  catalog/heap、frame descriptor 表）。离 10MiB 还差
+  ~3.8MiB，需保留侧瘦身（heap 懒加载、catalog、TUI/cli
+  工作集），砍无关模块这条路已基本走完。
+- 真实 TUI iceman hi：回合 settle、无崩溃，回 free-limit
+  提示（今日免费额度已尽），非真推理，如实标注。
+- 定向 test：test_ns_wire（含 artifact/automation/machine/
+  mcp lite 期望）通过；被砍模块的旧 test（server/oauth/
+  identity 等）未逐个改 lite 期望，源码保留供参考。
+
+剩余与取舍：Service client、Server_seed、Codemode/
+Codemode_schema/Codemode_path、Artifact_provider、
+Provider_plugins、usage_limits、Websocket 保留（保留侧
+真用或形状相关）；run --format json 渲染为最小实现
+（text delta 直出），与原版事件形状未 1:1，待补。
