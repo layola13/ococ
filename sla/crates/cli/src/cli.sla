@@ -4340,7 +4340,7 @@ fn cl_run_remote_exec(st: &ClState, options: &RcOptions,
     };
     let prompt_payload: Str = cl_cat3(
         cl_s("{\"id\":\"msg_00000000000000000000000000\",\"text\":"),
-        cl_quote(message),
+        cl_j_quote(message),
         cl_cat3(cl_s(",\"files\":"), files_json,
             cl_s(",\"delivery\":\"steer\"}")));
     cl_api_http_log(st, cl_s("POST"),

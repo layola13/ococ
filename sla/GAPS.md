@@ -8192,3 +8192,27 @@ process segfaults case ~1364 (arena offset crosses
 2^31, 2100000000 same point), oracle 1-line
 discovery-probe clog ordering flake known; no
 default-basis PASS claim.
+
+AE12-S50 attachment filename/mime edge residual
+deterministic subset (8 new cases, 1438 total):
+noext/.hidden/note. application/octet-stream,
+.png/pic.PNG image/png, pic.png.txt/note.TXT/
+"my note.txt" text inline, all code0 (binary
+content). Last-dot extension + lowercase matches
+oracle; native diff found prompt JSON text used
+OCaml-style cl_quote (raw octal \000 for NUL in
+inline attachment) instead of JSON escape
+\u0000: fixed to cl_j_quote in cli.sla. Disclosed: blk special (mknod
+EPERM), exact-boundary 10485760 success, non-root
+unreadable, fifo/sock real read/connect, worktree
+real git success, local attachment success turn,
+signal interrupt, poll real timing/backoff, http
+real-socket health, unscripted real-network
+payloads, auth headers/password env on the wire,
+service spawn (POSTPARSE).
+Differential heap: SA_HEAP_BYTES=2000000000 split
+two processes (S42b ratified caliber); single
+process segfaults case ~1364 (arena offset crosses
+2^31, 2100000000 same point), oracle 1-line
+discovery-probe clog ordering flake known; no
+default-basis PASS claim.

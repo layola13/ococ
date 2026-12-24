@@ -779,3 +779,18 @@ unscripted real network, service spawn unmodeled
 (POSTPARSE). Heap SA_HEAP_BYTES=2000000000 split
 two processes; single-process ~case1364 segfault
 disclosed, no default-basis PASS claim.
+
+AE12-S50 attachment filename/mime edge residual
+deterministic subset (8 cases): noext/.hidden/
+note. octet-stream, .png/pic.PNG image/png,
+pic.png.txt/note.TXT/space-name text inline,
+code0 (binary content). Prompt JSON NUL escape
+fixed cl_quote->cl_j_quote (\u0000). Blk special (mknod
+EPERM), exact-boundary 10485760 success, non-root
+unreadable, fifo/sock real read, worktree real
+git, local attachment success turn, signal, poll
+timing, http real-socket/auth headers, unscripted
+real network, service spawn unmodeled (POSTPARSE).
+Heap SA_HEAP_BYTES=2000000000 split two processes;
+single-process ~case1364 segfault disclosed, no
+default-basis PASS claim.
