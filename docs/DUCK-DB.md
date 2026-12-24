@@ -9203,3 +9203,110 @@ checksum mismatch`、无表报 `no such table: ...`、
   错误分类，无格式与覆盖面变化。候选尾巴余：
   其余域写与 sqlite_file 分类、增量压实、重复
   强制键双文档语义、doclist index 页性能。
+
+## 第九十六阶段（2026-12-24，instruction 域写错误分类）
+
+选题理由：四个候选中边际最高。域写分类是
+phase95 诚实界点名的直接续作；本阶段收
+instruction 三表（instruction_entry/
+instruction_state/instruction_blob，phase90
+getter 组）的九个写入口，其中六个内部吞
+getter 错且会据此动手：
+instruction_entry_copy_session 在 entry 表
+损坏/无表/基文件被删时静默拷 0 行报 Ok
+（fork seed 静默为空，数据丢失形），entry
+upsert/insert_ignore 对已有 (session_id,key)
+盲插重复行并重置 time_created，state
+save_current/insert_ignore 盲插重复 session
+行（epoch/initial 重置形），blob_put 盲插
+重复 hash 行。sqlite_file 分类面仍大于本
+组、增量压实要动快照格式与崩溃恢复、重复
+强制键双文档 phase81 已评面过大。只合成
+数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+三表各 200 行落盘（entry 全在 ses00001）：
+翻转 entry 段行字节后 list 报 0 行、
+copy_session 报 Ok ()、子会话 0 行；
+upsert/insert_ignore 已有键均报 Ok ()、行数
+200→201。state 段损坏时 save_current/
+insert_ignore 已有 session 均 Ok、200→201；
+blob 段损坏时 blob_put 已有 hash Ok、
+200→201。无表时 copy_session 仍 Ok ()，
+其余八个报裸字符串 `no such table: ...`；
+删基文件后 copy 仍 Ok 拷 0、blob_put 仍 Ok
+插重复 201，advance/delete 报裸字符串
+`corrupt db file: frame checksum mismatch`
+或 `load: No such file or directory`，调用
+方只能匹配英文前缀区分。
+
+### 机制（无格式变更，DUCKDB7）
+
+- 新增 classified 双子 9 个：
+  `instruction_entry_upsert/insert_ignore/
+  copy_session/delete_session_classified`、
+  `instruction_state_save_current/advance/
+  insert_ignore/delete_session_classified`、
+  `instruction_blob_put_classified`，kind 复用
+  phase71 的 error_kind（不新增构造子）。
+  corrupt=段校验失败，io=懒读 OS 拒绝，
+  other=无表/单元格界/FK 拒绝/基文件被替换。
+  分类在失败产生处定，不事后解析消息；消息
+  与旧面逐字相同（测试逐形钉死，含 entry/
+  blob 的 segment chunk 与 state 的 frame 两
+  种损坏消息）。
+- 六个吞错双子内部读改走 classified getter
+  且失败即拒绝、什么都不写：copy 不再静默
+  拷 0，upsert/insert_ignore/save_current/
+  blob_put 不再盲插重复行。旧面行为逐字不
+  变（含吞错：旧 copy 损坏/无表/删基仍 Ok
+  拷 0、旧 upsert 等仍 Ok 插重复，测试钉
+  死）——安全形是双子，调用方改线不在本
+  阶段，不静默重定义旧面。其余三个旧面
+  （entry/state delete_session、state
+  advance）改为双子的字符串包装，消息逐字
+  不变。
+- 新 db-first 入口按 phase84 规矩同步加
+  per-db 锁包装（9 个双子）。
+
+### 诚实界
+
+- 其余域写入口（session_v2_upsert/
+  artifact_put/account_*/control_account_*
+  等）与 sqlite_file 的 MATCH/导入导出错误
+  仍未分类；p15_insert 仍是字符串面。本阶
+  段只收 instruction 三表九个写入口。
+- 旧面六个吞错写入口的危险形状仍在，须调
+  用方改用双子才消除；本阶段不改旧面语义。
+- 未在 bear 真实图上验证；真实 opencode.db
+  未碰，只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase96 20/20 ok（成功等价
+  含 time_created/epoch/initial 保留与 copy
+  真拷 201 行、九写无表 other 且旧面形状不
+  变、FK/单元格界 other 且消息=旧面、三表
+  段损坏双子拒绝零写而旧面吞错形钉死、删
+  基文件 io、基文件替换 other、4 线程
+  classified entry_upsert+blob_put hammer
+  干净）。修前同 fixture：copy Ok 拷 0、
+  五个盲插 200→201（见复现）。
+- phase19-95 基线 2573 逐个亲跑全过（phase77
+  计时断言序列内 17/18、单独复跑 18/18）；
+  加 phase96 共 2593。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite）。TMPDIR 钉
+  工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门
+  槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第九十五阶段清单不变；本阶段只补
+  instruction 域写错误分类，无格式与覆盖面
+  变化。候选尾巴余：其余域写与 sqlite_file
+  分类、增量压实、重复强制键双文档语义、
+  doclist index 页性能。

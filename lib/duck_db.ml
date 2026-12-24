@@ -3880,6 +3880,63 @@ let instruction_entry_insert_ignore db row =
         insert db instruction_entry_table
           (instruction_entry_cells row)
 
+(* Phase 96: classified twins for the instruction domain
+   writes (instruction_entry / instruction_state /
+   instruction_blob).  Six of the plain writes swallow
+   their internal getter: on a corrupt entry table
+   [instruction_entry_copy_session] copies 0 rows and
+   reports [Ok] (fork seed silently empty), upsert /
+   insert_ignore insert a duplicate (session_id, key)
+   row (200 -> 201, time_created reset), state
+   save_current / insert_ignore duplicate the session
+   row (epoch/initial reset shape), and blob_put
+   duplicates the hash row.  The twins refuse on the
+   classified internal reads (kind at the raise site,
+   historical message verbatim) and write nothing.  The
+   plain forms keep their exact historical behaviour,
+   swallowing included -- the twins are the safe shape. *)
+let instruction_entry_upsert_classified db row =
+  match check_cells_classified (instruction_entry_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db instruction_entry_table with
+      | None ->
+          Error
+            (classified Other_error
+               ("no such table: " ^ instruction_entry_table))
+      | Some t -> (
+          match
+            instruction_entry_get_classified db row.ie_session_id
+              row.ie_key
+          with
+          | Error _ as e -> e
+          | Ok (Some old) ->
+              map_rows_journal_classified db t (fun cells ->
+                  match instruction_entry_row_of_cells cells with
+                  | Some r
+                    when r.ie_session_id = row.ie_session_id
+                         && r.ie_key = row.ie_key ->
+                      instruction_entry_cells
+                        { row with ie_created = old.ie_created }
+                  | _ -> cells)
+          | Ok None ->
+              insert_classified db instruction_entry_table
+                (instruction_entry_cells row)))
+
+let instruction_entry_insert_ignore_classified db row =
+  match check_cells_classified (instruction_entry_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match
+        instruction_entry_get_classified db row.ie_session_id
+          row.ie_key
+      with
+      | Error _ as e -> e
+      | Ok (Some _) -> Ok ()
+      | Ok None ->
+          insert_classified db instruction_entry_table
+            (instruction_entry_cells row))
+
 (* Fork seeding: INSERT OR IGNORE ... SELECT parent rows, with
    fresh created/updated stamps.  Every row is bound-checked
    before any row moves. *)
@@ -3908,11 +3965,47 @@ let instruction_entry_copy_session db ~parent_id ~child_id ~now_ms =
           | Ok () -> instruction_entry_insert_ignore db row)
         (Ok ()) rows
 
-let instruction_entry_delete_session db session_id =
-  delete_where db instruction_entry_table (fun row ->
+let instruction_entry_copy_session_classified db ~parent_id
+    ~child_id ~now_ms =
+  match instruction_entry_list_classified db parent_id with
+  | Error _ as e -> e
+  | Ok parent_rows ->
+      let rows =
+        List.map
+          (fun r ->
+            { r with ie_session_id = child_id; ie_created = now_ms;
+              ie_updated = now_ms })
+          parent_rows
+      in
+      let rec check = function
+        | [] -> Ok ()
+        | row :: rest -> (
+            match
+              check_cells_classified (instruction_entry_cells row)
+            with
+            | Error _ as e -> e
+            | Ok () -> check rest)
+      in
+      (match check rows with
+       | Error _ as e -> e
+       | Ok () ->
+           List.fold_left
+             (fun acc row ->
+               match acc with
+               | Error _ as e -> e
+               | Ok () ->
+                   instruction_entry_insert_ignore_classified db row)
+             (Ok ()) rows)
+
+let instruction_entry_delete_session_classified db session_id =
+  delete_where_classified db instruction_entry_table (fun row ->
       match instruction_entry_row_of_cells row with
       | Some r -> r.ie_session_id = session_id
       | None -> false)
+
+let instruction_entry_delete_session db session_id =
+  Result.map_error classified_error_to_string
+    (instruction_entry_delete_session_classified db session_id)
 
 (* ---- instruction_state (phase 12) ---- *)
 
@@ -4008,11 +4101,41 @@ let instruction_state_save_current db session_id current =
 
 (* advanceEpoch: epoch/through move, initial := current; no row
    is a no-op. *)
-let instruction_state_advance db session_id epoch_start =
+let instruction_state_save_current_classified db session_id current =
+  let row =
+    { is_session_id = session_id; is_epoch_start = 0;
+      is_through_seq = 0; is_initial = current; is_current = current }
+  in
+  match check_cells_classified (instruction_state_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db instruction_state_table with
+      | None ->
+          Error
+            (classified Other_error
+               ("no such table: " ^ instruction_state_table))
+      | Some t -> (
+          match instruction_state_get_classified db session_id with
+          | Error _ as e -> e
+          | Ok (Some _) ->
+              map_rows_journal_classified db t (fun cells ->
+                  match instruction_state_row_of_cells cells with
+                  | Some r when r.is_session_id = session_id ->
+                      instruction_state_cells
+                        { r with is_current = current }
+                  | _ -> cells)
+          | Ok None ->
+              insert_classified db instruction_state_table
+                (instruction_state_cells row)))
+
+let instruction_state_advance_classified db session_id epoch_start =
   match find_table db instruction_state_table with
-  | None -> Error ("no such table: " ^ instruction_state_table)
+  | None ->
+      Error
+        (classified Other_error
+           ("no such table: " ^ instruction_state_table))
   | Some t ->
-      map_rows_journal db t (fun cells ->
+      map_rows_journal_classified db t (fun cells ->
           match instruction_state_row_of_cells cells with
           | Some r when r.is_session_id = session_id ->
               instruction_state_cells
@@ -4020,7 +4143,10 @@ let instruction_state_advance db session_id epoch_start =
                   is_through_seq = epoch_start;
                   is_initial = r.is_current }
           | _ -> cells)
-      |> Result.map (fun () -> ())
+
+let instruction_state_advance db session_id epoch_start =
+  Result.map_error classified_error_to_string
+    (instruction_state_advance_classified db session_id epoch_start)
 
 let instruction_state_insert_ignore db row =
   match check_cells (instruction_state_cells row) with
@@ -4031,11 +4157,26 @@ let instruction_state_insert_ignore db row =
         insert db instruction_state_table
           (instruction_state_cells row)
 
-let instruction_state_delete_session db session_id =
-  delete_where db instruction_state_table (fun row ->
+let instruction_state_insert_ignore_classified db row =
+  match check_cells_classified (instruction_state_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match instruction_state_get_classified db row.is_session_id with
+      | Error _ as e -> e
+      | Ok (Some _) -> Ok ()
+      | Ok None ->
+          insert_classified db instruction_state_table
+            (instruction_state_cells row))
+
+let instruction_state_delete_session_classified db session_id =
+  delete_where_classified db instruction_state_table (fun row ->
       match instruction_state_row_of_cells row with
       | Some r -> r.is_session_id = session_id
       | None -> false)
+
+let instruction_state_delete_session db session_id =
+  Result.map_error classified_error_to_string
+    (instruction_state_delete_session_classified db session_id)
 
 (* ---- session_inbox (phase 12) ---- *)
 
@@ -4251,6 +4392,28 @@ let instruction_blob_put db row =
               |> Result.map (fun () -> ())
           | None ->
               insert db instruction_blob_table
+                (instruction_blob_cells row)))
+
+let instruction_blob_put_classified db row =
+  match check_cells_classified (instruction_blob_cells row) with
+  | Error _ as e -> e
+  | Ok () -> (
+      match find_table db instruction_blob_table with
+      | None ->
+          Error
+            (classified Other_error
+               ("no such table: " ^ instruction_blob_table))
+      | Some t -> (
+          match instruction_blob_get_classified db row.ib_hash with
+          | Error _ as e -> e
+          | Ok (Some _) ->
+              map_rows_journal_classified db t (fun cells ->
+                  match instruction_blob_row_of_cells cells with
+                  | Some r when r.ib_hash = row.ib_hash ->
+                      instruction_blob_cells row
+                  | _ -> cells)
+          | Ok None ->
+              insert_classified db instruction_blob_table
                 (instruction_blob_cells row)))
 
 (* ---- job (phase 13) ----
@@ -16362,14 +16525,33 @@ let instruction_entry_get_classified db a1 a2 =
 let instruction_entry_upsert db a1 =
   with_db_lock db (fun () -> instruction_entry_upsert db a1)
 
+(* Phase 96: instruction-write classified twins take the
+   same per-db lock as their plain forms. *)
+let instruction_entry_upsert_classified db a1 =
+  with_db_lock db (fun () -> instruction_entry_upsert_classified db a1)
+
 let instruction_entry_insert_ignore db a1 =
   with_db_lock db (fun () -> instruction_entry_insert_ignore db a1)
+
+let instruction_entry_insert_ignore_classified db a1 =
+  with_db_lock db (fun () ->
+      instruction_entry_insert_ignore_classified db a1)
 
 let instruction_entry_copy_session db ~parent_id ~child_id ~now_ms =
   with_db_lock db (fun () -> instruction_entry_copy_session db ~parent_id ~child_id ~now_ms)
 
+let instruction_entry_copy_session_classified db ~parent_id ~child_id
+    ~now_ms =
+  with_db_lock db (fun () ->
+      instruction_entry_copy_session_classified db ~parent_id
+        ~child_id ~now_ms)
+
 let instruction_entry_delete_session db a1 =
   with_db_lock db (fun () -> instruction_entry_delete_session db a1)
+
+let instruction_entry_delete_session_classified db a1 =
+  with_db_lock db (fun () ->
+      instruction_entry_delete_session_classified db a1)
 
 let instruction_state_init db =
   with_db_lock db (fun () -> instruction_state_init db)
@@ -16389,14 +16571,30 @@ let instruction_state_get_classified db a1 =
 let instruction_state_save_current db a1 a2 =
   with_db_lock db (fun () -> instruction_state_save_current db a1 a2)
 
+let instruction_state_save_current_classified db a1 a2 =
+  with_db_lock db (fun () ->
+      instruction_state_save_current_classified db a1 a2)
+
 let instruction_state_advance db a1 a2 =
   with_db_lock db (fun () -> instruction_state_advance db a1 a2)
+
+let instruction_state_advance_classified db a1 a2 =
+  with_db_lock db (fun () ->
+      instruction_state_advance_classified db a1 a2)
 
 let instruction_state_insert_ignore db a1 =
   with_db_lock db (fun () -> instruction_state_insert_ignore db a1)
 
+let instruction_state_insert_ignore_classified db a1 =
+  with_db_lock db (fun () ->
+      instruction_state_insert_ignore_classified db a1)
+
 let instruction_state_delete_session db a1 =
   with_db_lock db (fun () -> instruction_state_delete_session db a1)
+
+let instruction_state_delete_session_classified db a1 =
+  with_db_lock db (fun () ->
+      instruction_state_delete_session_classified db a1)
 
 let session_inbox_init db =
   with_db_lock db (fun () -> session_inbox_init db)
@@ -16451,6 +16649,9 @@ let instruction_blob_get_classified db a1 =
 
 let instruction_blob_put db a1 =
   with_db_lock db (fun () -> instruction_blob_put db a1)
+
+let instruction_blob_put_classified db a1 =
+  with_db_lock db (fun () -> instruction_blob_put_classified db a1)
 
 let job_init db =
   with_db_lock db (fun () -> job_init db)
