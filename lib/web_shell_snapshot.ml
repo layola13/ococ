@@ -7,7 +7,7 @@
 let raw_length = 10152
 
 let gzip_base64 =
-  String.concat ""
+  lazy (String.concat ""
     [
       "H4sIAAAAAAACA61a/1PquBb//f4V2e7MLs67QRBRdNU3tKh8EURQFO/ccUIbaCRtapMiuHv/93fSFr/cd/ftvg3jqG2a8zkn53vS";
       "Hv3kCVetIop8FfCTT0f6H+IknB1bNLSQVCtOj60JceezWCShh13BRXyIFiQuYLzYwe8eTWbYozT6jH6eEv2zZZ18QujIp8TTF3AZ";
@@ -44,4 +44,4 @@ let gzip_base64 =
       "S379CnW0vf7q62givFUK7nKgObZI+okPI5J6SJ895xkxFCFFUxANF6YkYHyF9WvwQ4zTsXxIy72FUum/lCvR8mtG8WV3t/Q1BZty";
       "8Yx95nk0RJPZj79P069l8+WGIn9BOhYJCilIpASiof7MB7XBrYb5K1iBIESzb7xIFBWPtl8JMxyPLdJvZPRbaGu90CmnS6T/6Jf4";
       "yMfewv9TmVCEo6V+YQtImf602k4+gR7T7/L+AyVNDiuoJwAA";
-    ]
+    ])

@@ -27,6 +27,7 @@ let request_of method_ path =
   | Error message -> failwith message
 
 let () =
+  Http_server.register_web_assets ~files:Web_bundle.files ~brotli:[];
   (* 1. static set *)
   let static = Server9.is_static_asset_path in
   check "plugins prefix" (static "plugins/foo.psbcpack");

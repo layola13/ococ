@@ -442,7 +442,6 @@ let load_persisted_hook : (state -> Sqlite_store.t -> unit) ref =
 let attach_db state db =
   state.db <- Some db;
   !load_persisted_hook state db;
-  Server_media.attach_db Server_media.default_state db;
   match state.registry with
   | Some registry -> Machine_link.attach_db registry db
   | None -> ()
@@ -13403,7 +13402,43 @@ let handler state (request : Http_server.request)
   let loc value = location_data_for state request value in
   let plain value = data value in
   let bare value = json value in
-  match Server_media.default_handler request route params with
+(*
+     Lite: generate/voice/space routes (server_media.ml) are cut;
+     answer explicitly instead of falling through to a generic
+     unknown-route response. *)
+  let lite_media_response =
+    let operation =
+      let prefix = "experimental." in
+      if
+        String.length route.operation > String.length prefix
+        && String.sub route.operation 0 (String.length prefix) = prefix
+      then
+        String.sub route.operation (String.length prefix)
+          (String.length route.operation - String.length prefix)
+      else route.operation
+    in
+    if
+      String.starts_with ~prefix:"generate." operation
+      || String.starts_with ~prefix:"voice." operation
+      || String.starts_with ~prefix:"space." operation
+    then
+      Some
+        (json ~status:501
+           (Json.Object
+              [
+                ( "error",
+                  Json.Object
+                    [
+                      ("type", Json.String "lite.unavailable");
+                      ( "message",
+                        Json.String
+                          (Lite_stub.unavailable
+                             "generate/voice/space operations") );
+                    ] );
+              ]))
+    else None
+  in
+  match lite_media_response with
   | Some _ as response -> response
   | None -> (
   match operation with

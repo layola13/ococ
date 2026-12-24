@@ -874,15 +874,9 @@ let allowed_methods path =
 (* GET /openapi.json: the HttpApi OpenAPI document (info verbatim
    from the original; paths from Protocol.routes with operationId
    and group tag, path params as {name}). *)
-let rec openapi_response () =
-  match Openapi.document_text () with
-  | Some text ->
-      {
-        status = 200;
-        headers = [ ("content-type", "application/json") ];
-        body = text;
-      }
-  | None -> openapi_generated_response ()
+(* Lite: the embedded OpenAPI snapshot is cut; the generated
+   paths-only document is served instead. *)
+let rec openapi_response () = openapi_generated_response ()
 
 and openapi_generated_response () =
   let convert_path path =
@@ -944,7 +938,9 @@ and openapi_generated_response () =
    brotli-compressed variants as embedded at build time. The
    default is the full bundle from web/; register_web_assets
    replaces it (tests, alternate bundles). *)
-let web_assets : (string * string) list ref = ref Web_bundle.files
+(* Lite: no embedded web bundle (web_bundle.ml is cut); only an
+   explicit OPENCODE_WEB_DIR / registered disk bundle can serve. *)
+let web_assets : (string * string) list ref = ref []
 let web_brotli_assets : (string * string) list ref = ref []
 
 let register_web_assets ~files ~brotli =
@@ -1232,11 +1228,17 @@ let web_ui_response request =
             headers = [ ("cache-control", "no-store") ];
             body = "";
           }
-      else Some { status = 404; headers = []; body = "" }
+      else
+        (* Lite: say so instead of the original's empty headless
+           404; the API routes keep working. *)
+        Some
+          {
+            status = 404;
+            headers = [ ("content-type", "text/plain; charset=utf-8") ];
+            body = Lite_stub.unavailable "the web UI" ^ "\n";
+          }
     else
     let shell =
-      Option.value (Openapi.web_shell_text ())
-        ~default:
           "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta \
            charset=\"utf-8\">\n<meta name=\"viewport\" \
            content=\"width=device-width, initial-scale=1\">\n<title>OpenCode</title>\n</head>\n<body>\n<div \

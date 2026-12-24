@@ -76,3 +76,64 @@ data dirty 压降 + heap 懒加载，逐项实测挤 3–4 MiB。每阶段提交
   anon heap 6.85MB、libc 1.35MB。下一刀候选：§4.2 砍模块
   （frametable/data）、heap 懒加载/压缩、openapi/web embed 懒化。
   --mem 16/32 实测 idle 反 +0.8MB，不用。
+
+## 阶段 2：砍 §4.2 易切五组（2026-12-24 实测）
+
+切掉 web / acp / generate / console / browser 五组（machine 未切，
+见下）。手法：原模块源码保留在 lib/ 供 test， 切断保留侧引用，
+链接器丢弃；调用点 stub 到新 lib/lite_stub.ml，缺失功能一律明说
+`opencode lite: ... is not included in this lite build`，不静默装死。
+
+- web：http_server 不再引 Web_bundle/Openapi（openapi_snapshot/
+  web_shell_snapshot 随之出二进制；未提交的 embed lazy 改动保留在
+  源码）。serve 仍在，API 照常；非 API 路径回 404 + lite 明说，
+  /openapi.json 回生成版 paths-only 文档；release 包不再带 web/，
+  OPENCODE_WEB_DIR 磁盘 bundle 仍可用。
+- acp：`opencode acp` 明说 lite 不含（--help/--version/--login
+  保留）；cli 的 acp hooks 变 never-installed seam，
+  runner_multistep 的 stop_reason 内联。
+- generate：generate_image/video/classify 工具定义与描述保留，
+  执行明说 lite 不含；serve 的 generate./voice./space. 路由回
+  501 lite.unavailable；video recovery 行留给全功能版续跑，
+  shell recovery 照常。
+- console：console_watch 工具定义/namespace 描述逐字保留、gate
+  永不开、执行明说；Console 配置发现保留（http_transport 移入
+  lite_stub），只砍 watch 连接与工具。
+- browser：44 个 operation 的 name/描述逐字复制进 lite_stub
+  （脚本校验与 browser_rpc.ml 一致），input/output schema 为
+  generic object stub，gate 永不开（无 attach 路径），
+  experimental.browser RPC 与工具执行明说 lite 不含；ACCESS
+  deny 规则保留，agent 侧 browser 工具照常隐藏。
+- 系统提示词/工具描述未改（system_prompt.ml、tool_wire.ml
+  零 diff）；browser/console 工具在全功能版无 attach/未 sync 时
+  本就不注册，lite 的模型侧形状与之相同。
+- machine 未切：耦合最深（server_gap 状态与 machine 路由、
+  tool_namespace_wire 的 machine fs 工具、cli machine 命令、
+  push_crypto/sender、pty），且五组已达标，按「能安全切的先切、
+  达标即提交」留待下一阶段评估。
+
+实测（nopile，160×45 新 HOME 静置 15s，量 pane 主进程）：
+
+- 砍前（含 embed lazy 改动）：strip 27,187,176B，
+  idle RSS 16,896/16,944 kB，PSS 15,612/15,621 kB。
+- 砍后：strip 25,202,600B（-1.98MB），包 tgz ~9.9MB，
+  idle RSS 15,784/15,804 kB（15.41/15.43 MiB），
+  PSS 14,443/14,497 kB。**16M 档达标（RSS 与 PSS 均 <16MiB）。**
+- nm 逐组验证缺席：Web_bundle/Openapi/Openapi_snapshot/
+  Web_shell_snapshot/Acp/Generate_ops/Generation/
+  Video_generation/Ai_media_jobs/Ai_media_outcomes/Server_media/
+  Ai_speech/Console_watch/Browser_* 六模块均为 0 符号；
+  Machine/Machine_iroh/Machine_link 仍在（未切）。
+- 验证：定向 test 全过（par213c/par215/par221、
+  runner_multistep、namespace、system_prompt、tool_loop、
+  par224/par225、http_server、server_gap、acp、generate_ops、
+  ns_wire、execute_tool、codemode_wire、server_handlers、
+  par28/par29/par79/par85b/par85d、catalog_bundle）；
+  test_model_tools 的 "question no host" 在砍前基线同样失败
+  （既有问题，非本次引入）。stabcheck ALL PASS。
+  真实 TUI iceman hi：回合 1.5s settle、无崩溃，但回的是
+  free-limit 提示（今日免费额度已尽），非真推理——真推理
+  待额度恢复后复验；阶段 1 同形状已验真推理通。
+- 行为抽查：`opencode acp` exit 1 + lite 明说；serve GET /
+  404 + lite 明说、/openapi.json 生成版文档、
+  POST /api/experimental/generate/text 回 lite.unavailable。

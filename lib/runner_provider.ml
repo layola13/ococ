@@ -1254,7 +1254,7 @@ let tool_schemas =
             bounded_integer
               "How long to watch from now, in minutes; the event \
                type's own default otherwise"
-              (Some 1) (Some Console_watch.max_minutes) );
+              (Some 1) (Some Lite_stub.console_max_minutes) );
           ( "unattended",
             boolean_schema
               "For a session whose job is to keep handling a \
@@ -1269,11 +1269,11 @@ let tool_schemas =
     ("console_watch_events", schema [] []);
   ]
   @ List.map
-      (fun (operation : Browser_rpc.operation) ->
+      (fun (name, _description) ->
         ( "browser_"
-          ^ String.map (fun c -> if c = '.' then '_' else c) operation.name,
-          operation.tool_input_schema ))
-      Browser_rpc.operations
+          ^ String.map (fun c -> if c = '.' then '_' else c) name,
+          Lite_stub.browser_stub_schema ))
+      Lite_stub.browser_operations
 
 (* Structured output schemas (tool/plugin/*.ts Output), feeding
    the Code Mode catalog signatures. Descriptions stripped in the
@@ -2042,11 +2042,11 @@ let tool_output_schemas =
         [ "types" ] );
   ]
   @ List.map
-      (fun (operation : Browser_rpc.operation) ->
+      (fun (name, _description) ->
         ( "browser_"
-          ^ String.map (fun c -> if c = '.' then '_' else c) operation.name,
-          operation.output_schema ))
-      Browser_rpc.operations
+          ^ String.map (fun c -> if c = '.' then '_' else c) name,
+          Lite_stub.browser_stub_schema ))
+      Lite_stub.browser_operations
 
 
 let direct_tool ?description ?(wait = false) ?(subagent_join = false)

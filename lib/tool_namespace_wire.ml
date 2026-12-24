@@ -2830,19 +2830,9 @@ let handler env path input : outcome =
       | "opencode.list_mcp_events" ->
           mcp env path input
       | _ when String.starts_with ~prefix:"browser." path ->
-          (match
-             Browser_tools.execute ~session_id:env.session_id
-               ~directory:env.directory ~path input
-           with
-           | Ok (content, output, metadata) ->
-               Ok (content, output, Some metadata)
-           | Error message -> Error message)
-      | _ when String.starts_with ~prefix:"console_watch." path -> (
-          match
-            Console_watch.execute ~session_id:env.session_id path input
-          with
-          | Ok (content, output) -> Ok (content, output, None)
-          | Error message -> Error message)
+          Error (Lite_stub.unavailable "browser tools")
+      | _ when String.starts_with ~prefix:"console_watch." path ->
+          Error (Lite_stub.unavailable "console_watch tools")
       | _ when String.starts_with ~prefix:"machine." path ->
           machine env path input
       | _ when String.starts_with ~prefix:"automation." path ->

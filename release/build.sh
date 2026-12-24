@@ -244,19 +244,18 @@ fi
 # generated from ./web by release/embed_web.ml), so serve opens a
 # complete UI even without the sibling directory; the shipped
 # web/ keeps the bundle inspectable/replaceable in the tarball.
+# lite-split-16M: the web UI is cut from the lite build (no
+# embedded bundle, no sibling web/ in the package); serve answers
+# non-API paths with an explicit lite message. A user-supplied
+# OPENCODE_WEB_DIR disk bundle still works at runtime.
 web_bundle=""
-if [ -n "${OPENCODE_WEB_DIR:-}" ] && [ -f "$OPENCODE_WEB_DIR/index.html" ]; then
-    web_bundle="$OPENCODE_WEB_DIR"
-elif [ -f "$ROOT/web/index.html" ]; then
-    web_bundle="$ROOT/web"
-fi
 if [ -n "$web_bundle" ]; then
     mkdir -p "$stage/package/bin/web"
     cp -R "$web_bundle"/. "$stage/package/bin/web/"
     rm -f "$stage/package/bin/web/README.md"
     echo "Including web UI bundle from $web_bundle"
 else
-    echo "Warning: no web/ bundle found (set OPENCODE_WEB_DIR or add ./web); serve will use the embedded UI only" >&2
+    echo "Lite build: no web UI bundle packaged"
 fi
 # Release binaries are stripped by default (user directive
 # 2026-12-20): dune's release profile still compiles with -g and

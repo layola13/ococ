@@ -26,6 +26,7 @@ let request_of method_ path =
   | Error message -> failwith message
 
 let () =
+  Http_server.register_web_assets ~files:Web_bundle.files ~brotli:[];
   let asset name =
     match List.assoc_opt name Web_bundle.files with
     | Some body -> body
