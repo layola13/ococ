@@ -6576,3 +6576,123 @@ batch100 297,151 不变；DAG 闭包
   fsync 耐久口径差为已定性不降级项；稀疏散布
   gap >1MiB 超稀疏与前两探针随机读未消（phase51
   边界）。
+
+## 第七十一阶段（2026-12-24，打开/保存错误类型可判别）
+
+bear 点名：打开/保存失败时调用方能以编程方式判别
+错误类别，不靠匹配英文错误字符串。只合成数据，
+未碰真实 opencode.db；无 duck 格式变更
+（DUCKDB7）。
+
+### 接口（lib/duck_db.ml、lib/duck_backend.ml）
+
+- 新增结构化类型 `Duck_db.error_kind`
+  （`Corrupt_file` / `Incomplete_tail` /
+  `Lock_timeout` / `Io_error` / `Unsupported_file` /
+  `Other_error`）与 `classified_error { kind; message }`，
+  稳定标签 `error_kind_to_string` 给
+  corrupt / incomplete-tail / lock-timeout / io /
+  unsupported / other。分类在失败产生处定，不事后
+  解析消息。
+- 新增 `load_classified` / `open_file_classified` /
+  `save_classified`；既有 `load` / `open_file` /
+  `save` 签名与错误消息逐字不变（包装分类版取
+  message），既有调用点零改动。唯一行为变化：
+  journal 帧编码越界（内存行超界）旧时以 `Corrupt`
+  异常逃出 `save`，现返回 `Other_error` 的 Error，
+  消息不变——调用方本就处理 save Error，且内存
+  越界不是文件损坏。短写（write 返回 0）旧时骑
+  `Corrupt` 异常，现独立 `Short_write` 归 io，
+  消息仍 "short write"。
+- 四类口径：
+  - corrupt：坏 magic、校验和不符、快照/目录/头
+    截断、完整但无效的 journal 尾帧（phase42：
+    不自动丢弃，文件不动）。懒段 materialize
+    失败在 save/迁移路径透传其源头分类
+    （corrupt 或 io），不猜。
+  - incomplete-tail：phase42 语义不变——不完整
+    尾帧（短帧头、或长度合理但 payload/trailer
+    未落地）不是错误，load 丢弃、次 save 截断。
+    因此没有打开/保存路径返回该 kind；成功
+    load 以 `Duck_db.tail_status db`
+    （`Clean_tail` /
+    `Incomplete_tail_dropped n`，n 为丢弃字节数，
+    另有 `incomplete_tail_dropped_bytes`）如实
+    报告。快照内部截断不是 incomplete-tail，
+    归 corrupt（测试钉死）。
+  - lock-timeout：旁车锁等待超
+    OPENCODE_KV_DUCK_LOCK_TIMEOUT_MS（phase37）。
+    直连 Duck_db 打开/保存不持锁，永不返回此
+    类；锁文件打不开/lockf 失败归 io，与超时
+    可判别。
+  - io：load 文件不存在、save 目录不存在/权限/
+    磁盘、短写、锁文件打不开等 OS 拒绝。
+    `open_file` 文件不存在仍是新建库（既有
+    语义），不是 io 错误；要判别不存在用
+    `load_classified`。
+  - 另两类诚实单列：unsupported（未来格式
+    magic/未来 schema 版本/未知列，文件完好但
+    本构建读不了）、other（内存编码越界、迁移
+    形状拒绝、init 失败等无法归类者；不误报
+    corrupt）。迁移/格式升级备份失败透传底层
+    kind，只加消息前缀。
+- Duck_backend：`state.broken` 保持字符串形；
+  新增 `Duck_backend.broken_error state`（broken
+  期间的分类形，含 with_duck 锁拒绝的瞬时
+  broken）与 `last_error state`（最近一次打开/
+  保存/锁分类失败，broken 清除后仍可查，如锁
+  超时拒绝一次操作、initial-load 锁回退；
+  persist/reload 成功清除）。stderr 文案不变。
+
+### 诚实界
+
+- 查询路径（lookup/materialize 对外字符串
+  Error 等）未分类，本阶段只覆盖打开/保存及
+  相关加载/持久化/锁路径。incomplete-tail
+  kind 目前无返回路径（见上），构造子保留使
+  标签集完整稳定。bear 真实图、断电耐久未验，
+  不声称 lion 合并门槛满足。
+
+defgraph 复测（REPORT phase71 节）：large/DAG
+文件逐字不变（109,996,075B / 3,198,824B，cmp
+核实），meta 0.0073 / 全行批量 0.0142 / 单查
+0.0145s（6 轮首轮不计中位，phase70
+0.0081/0.0148/0.0149，差异在噪声；全行批量
+一慢轮 0.0616 明记），校验和 3,060,878 /
+batch100 297,151 不变；DAG 闭包
+（changed=24000，n=136，sum=4,003,320）full 冷
+约 0.0007、热约 0.00020s，meta 冷约 0.0006、热
+约 0.00016s。无回归。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase71 31/31 ok：四类各真实
+  触发（合成坏 magic/完整无效尾/截断快照、
+  截断尾丢弃 2B 与 7B 两形、子进程锁占用
+  200ms 超时 + initial-load 锁回退、load 不
+  存在/save 目录不存在/load 目录/锁文件是
+  目录），断言 kind 与标签、文件不动、旧
+  字符串消息逐字不变、锁释放后恢复。
+- phase19-70 基线 2006 ok 全过，加 phase71 共
+  2037 ok/0 fail（逐个亲跑计数，TMPDIR 钉
+  工作区防 tmpfs 塞满）。显式 sqlite 子集
+  （OPENCODE_KV_BACKEND=sqlite，同第十九阶段
+  清单）10/10。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足，覆盖面同
+  第七十阶段（原生读者/写者、FTS 同序等），
+  本阶段未动。仍缺 geopoly 等其他虚拟表
+  本体、contentless detail/columnsize 变体、
+  trigram 带空格词、unicode61 选项形、真实
+  opencode.db 本体差分、列级 COLLATE/UNIQUE
+  原形、MATCH PARTIAL、AST 外表达式函数。
+- sqlite3 CLI 子进程：仍在显式 --db sqlite、
+  stray/legacy SQL 读者与 v1/next legacy 源，
+  未动。
+- bear 真实图 sync/hash 复测、断电耐久未验；
+  逐次 fsync 耐久口径差为已定性不降级项；
+  稀疏散布 gap >1MiB 超稀疏与前两探针随机
+  读未消（phase51 边界）。

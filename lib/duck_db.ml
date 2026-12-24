@@ -715,6 +715,9 @@ type db = {
   mutable base_len : int;
   mutable snapshot_len : int;
   mutable base_torn : bool;
+  (* phase 71: byte count of the torn journal tail load
+     dropped (0 when [base_torn] is false) *)
+  mutable base_torn_bytes : int;
   (* session_message index cache: id -> row cells, session_id ->
      max seq.  Built lazily, updated by append/insert, dropped by
      update/delete; without it append is a full scan and filling
@@ -792,6 +795,83 @@ type db = {
 
 type error = string
 
+(* Phase 71: discriminable open/save errors (bear's ask).
+   The string [error] results above stay exactly as they
+   were; [load_classified] / [open_file_classified] /
+   [save_classified] (and Duck_backend's lock path) return
+   the same message tagged with a stable [error_kind] so a
+   caller can branch programmatically instead of matching
+   English text.  Classification happens where the failure
+   is raised, never by parsing the message afterwards:
+
+   - [Corrupt_file]: the bytes on disk fail validation
+     (bad magic, checksum mismatch, truncated snapshot /
+     directory / header, a complete-but-invalid journal
+     tail frame -- phase 42: that is not auto-dropped).
+   - [Incomplete_tail]: a torn journal append past the
+     snapshot (short frame header, or a plausible length
+     whose payload/trailer never landed).  Per phase 42
+     this is NOT an error: the frame was never
+     fsync-acknowledged, load drops it and the next save
+     truncates it.  No load/save path returns this kind
+     today; a successful load reports it through
+     [tail_status] instead.  The constructor exists so
+     the label set is complete and stable if a future
+     strict mode ever refuses a torn tail.
+   - [Lock_timeout]: Duck_backend's sidecar advisory lock
+     wait exceeded OPENCODE_KV_DUCK_LOCK_TIMEOUT_MS
+     (phase 37).  Direct Duck_db load/save take no lock,
+     so they never return this kind.
+   - [Io_error]: the OS refused the operation (missing
+     file on [load], missing directory / permission /
+     full disk on save, short write, lock file cannot be
+     opened, ...).
+   - [Unsupported_file]: the file is intact but newer
+     than this build (future format magic or schema
+     version, unknown column from a newer schema).
+   - [Other_error]: anything that is honestly none of
+     the above (in-memory bound violations while
+     encoding a save, schema-migration shape refusals).
+     Unclassifiable failures land here, never in
+     [Corrupt_file]. *)
+type error_kind =
+  | Corrupt_file
+  | Incomplete_tail
+  | Lock_timeout
+  | Io_error
+  | Unsupported_file
+  | Other_error
+
+type classified_error = { kind : error_kind; message : string }
+
+let error_kind_to_string = function
+  | Corrupt_file -> "corrupt"
+  | Incomplete_tail -> "incomplete-tail"
+  | Lock_timeout -> "lock-timeout"
+  | Io_error -> "io"
+  | Unsupported_file -> "unsupported"
+  | Other_error -> "other"
+
+let classified_error_to_string (e : classified_error) = e.message
+
+let classified kind message = { kind; message }
+
+exception Classified_error of classified_error
+
+(* What load found past the snapshot end.  [Clean_tail]
+   also covers fresh / in-memory dbs and legacy formats
+   without a journal tail. *)
+type tail_status =
+  | Clean_tail
+  | Incomplete_tail_dropped of int (* dropped byte count *)
+
+let tail_status db =
+  if db.base_torn then Incomplete_tail_dropped db.base_torn_bytes
+  else Clean_tail
+
+let incomplete_tail_dropped_bytes db =
+  if db.base_torn then db.base_torn_bytes else 0
+
 let max_tables = 40
 let max_columns = 40
 let max_rows = 262144
@@ -820,7 +900,8 @@ let open_db () =
     compact_max_frames = default_compact_max_frames;
     compact_max_bytes = default_compact_max_bytes;
     base_path = None; base_len = 0;
-    snapshot_len = 0; base_torn = false; sm_index = None;
+    snapshot_len = 0; base_torn = false; base_torn_bytes = 0;
+    sm_index = None;
     change_seq = 0; changes = []; change_count = 0;
     changes_bytes = 0; changes_dropped_up_to = 0;
     fk_suspend_depth = 0; indexes = []; base_format = 0;
@@ -966,10 +1047,20 @@ let find_table db name = List.find_opt (fun t -> t.name = name) db.tables
    segment frames); the raw layer calls it through this hook,
    installed at the bottom of the file.  The default is the
    identity, correct for tables that were never lazy. *)
-let materialize_hook : (table -> (unit, string) result) ref =
+(* Phase 71: the hook returns classified errors (a lazy
+   segment can fail corrupt or io, and save/migration
+   must not guess which from the message); [materialize]
+   keeps the historical string result for existing
+   callers. *)
+let materialize_hook :
+    (table -> (unit, classified_error) result) ref =
   ref (fun _ -> Ok ())
 
-let materialize t = !materialize_hook t
+let materialize_classified t = !materialize_hook t
+
+let materialize t =
+  Result.map_error classified_error_to_string
+    (materialize_classified t)
 
 (* Keyed lookup lives in the persistence section (index
    segments); the FK layer calls it through this hook to
@@ -5980,9 +6071,9 @@ type snapshot_plan = {
 let snapshot_plan db =
   List.iter
     (fun t ->
-      match materialize t with
+      match materialize_classified t with
       | Ok () -> ()
-      | Error msg -> failwith msg)
+      | Error e -> raise (Classified_error e))
     db.tables;
   let indexes =
     List.filter_map
@@ -6630,6 +6721,12 @@ let batch_payload ops =
 exception Corrupt of string
 exception Unsupported of string
 
+(* Phase 71: a write that returns 0 is an io failure,
+   not file corruption; it used to ride [Corrupt] and
+   would have been misclassified.  Handlers keep the
+   historical "short write" message. *)
+exception Short_write
+
 (* Cursor over one payload / v1 body. *)
 type cursor = { data : string; mutable pos : int }
 
@@ -7176,6 +7273,7 @@ let deserialize_v2 data path =
   db.base_len <- !pos;
   db.snapshot_len <- !snapshot_len;
   db.base_torn <- !torn;
+  db.base_torn_bytes <- (if !torn then len - !pos else 0);
   db.base_format <- 2;
   db
 
@@ -7310,9 +7408,11 @@ let materialize_impl t =
             t.snap <- None;
             Ok ())
       with
-      | Corrupt msg -> Error ("corrupt db file: " ^ msg)
+      | Corrupt msg ->
+          Error (classified Corrupt_file ("corrupt db file: " ^ msg))
       | Unix.Unix_error (e, _, _) ->
-          Error ("load: " ^ Unix.error_message e))
+          Error
+            (classified Io_error ("load: " ^ Unix.error_message e)))
 
 let () = materialize_hook := materialize_impl
 
@@ -7511,6 +7611,7 @@ let deserialize_v34 format fd path file_size =
   db.base_len <- !pos;
   db.snapshot_len <- snapshot_end;
   db.base_torn <- !torn;
+  db.base_torn_bytes <- (if !torn then file_size - !pos else 0);
   db.base_format <- format;
   db
 
@@ -13312,7 +13413,7 @@ let write_all fd data =
     let n =
       Unix.write_substring fd data !written (String.length data - !written)
     in
-    if n = 0 then raise (Corrupt "short write");
+    if n = 0 then raise Short_write;
     written := !written + n
   done
 
@@ -13343,10 +13444,13 @@ let write_atomic path data =
   with
   | Unix.Unix_error (e, _, _) ->
       (try Unix.unlink tmp with Unix.Unix_error _ -> ());
-      Error (Unix.error_message e)
+      Error (classified Io_error (Unix.error_message e))
+  | Short_write ->
+      (try Unix.unlink tmp with Unix.Unix_error _ -> ());
+      Error (classified Io_error "short write")
   | Corrupt msg ->
       (try Unix.unlink tmp with Unix.Unix_error _ -> ());
-      Error msg
+      Error (classified Other_error msg)
 
 let save_snapshot db path =
   let tmp = path ^ ".tmp" in
@@ -13446,6 +13550,7 @@ let save_snapshot db path =
     db.base_len <- !snapshot_end;
     db.snapshot_len <- !snapshot_end;
     db.base_torn <- false;
+    db.base_torn_bytes <- 0;
     db.base_format <- 7;
     Hashtbl.clear db.chunk_cache;
     db.last_packed_seg <- None;
@@ -13490,17 +13595,28 @@ let save_snapshot db path =
   with
   | Unix.Unix_error (e, _, _) ->
       (try Unix.unlink tmp with Unix.Unix_error _ -> ());
-      Error ("save: " ^ Unix.error_message e)
-  | Corrupt msg ->
+      Error (classified Io_error ("save: " ^ Unix.error_message e))
+  | Short_write ->
       (try Unix.unlink tmp with Unix.Unix_error _ -> ());
-      Error ("save: " ^ msg)
+      Error (classified Io_error "save: short write")
+  | Classified_error e ->
+      (* lazy-segment materialize failure, already
+         classified corrupt/io at its source; message is
+         the historical bare materialize message *)
+      (try Unix.unlink tmp with Unix.Unix_error _ -> ());
+      Error e
+  | Corrupt msg ->
+      (* encode-time bound violations on in-memory rows:
+         not file corruption *)
+      (try Unix.unlink tmp with Unix.Unix_error _ -> ());
+      Error (classified Other_error ("save: " ^ msg))
   | Failure msg ->
       (try Unix.unlink tmp with Unix.Unix_error _ -> ());
-      Error msg
+      Error (classified Other_error msg)
 
 (* Append journaled ops to the base file.  Caller has verified
    the file still matches the base (or is torn past it). *)
-let save_append db path =
+let save_append_inner db path =
   (* Phase 36: the whole save is one frame (see
      [batch_payload]), so a torn append drops all of it.
      Only a batch payload over the record bound falls back
@@ -13537,10 +13653,24 @@ let save_append db path =
     clear_journal db;
     db.base_len <- db.base_len + String.length frames;
     db.base_torn <- false;
+    db.base_torn_bytes <- 0;
     Ok ()
   with
-  | Unix.Unix_error (e, _, _) -> Error ("save: " ^ Unix.error_message e)
-  | Corrupt msg -> Error ("save: " ^ msg)
+  | Unix.Unix_error (e, _, _) ->
+      Error (classified Io_error ("save: " ^ Unix.error_message e))
+  | Short_write -> Error (classified Io_error "save: short write")
+  | Corrupt msg -> Error (classified Other_error ("save: " ^ msg))
+
+(* Phase 71: frame encoding above runs before the inner
+   try; an encode bound violation there used to escape
+   [save] as a [Corrupt] exception.  It now returns the
+   same message as an [Other_error] result -- callers
+   already handle save [Error]s, and in-memory rows over
+   bound are not file corruption. *)
+let save_append db path =
+  try save_append_inner db path
+  with Corrupt msg ->
+    Error (classified Other_error ("save: " ^ msg))
 
 (* Phase 35 journal auto-compaction.  Accumulated journal
    = frames/bytes already appended past the snapshot in
@@ -13572,7 +13702,7 @@ let set_journal_compaction db ~max_frames ~max_bytes =
 let journal_compaction_thresholds db =
   (db.compact_max_frames, db.compact_max_bytes)
 
-let save db path =
+let save_classified db path =
   let appendable =
     (not db.journal_overflow) && db.base_path = Some path
     && db.base_format = 7
@@ -13610,16 +13740,19 @@ let save db path =
                 (fun () -> In_channel.input_all ic)
             in
             write_atomic backup bytes
-          with Sys_error msg -> Error msg
+          with Sys_error msg -> Error (classified Io_error msg)
       end
       else Ok ()
     in
     match backup_result with
     | Ok () -> save_snapshot db path
-    | Error msg ->
+    | Error e ->
         Error
-          ("save: format upgrade rollback copy failed: " ^ msg
-           ^ "; original file left untouched")
+          { e with
+            message =
+              "save: format upgrade rollback copy failed: "
+              ^ e.message ^ "; original file left untouched"
+          }
   end
   else begin
     let _total_ops, total_bytes = journal_stats db in
@@ -13650,6 +13783,11 @@ let save db path =
     then save_snapshot db path
     else save_append db path
   end
+
+(* Historical string-error save; message unchanged. *)
+let save db path =
+  Result.map_error classified_error_to_string
+    (save_classified db path)
 
 (* ---- schema migration (phase 21) ----
 
@@ -13733,8 +13871,10 @@ let reconcile_schema db =
         match find_table db name with
         | None ->
             if List.length db.tables >= max_tables then
-              Error ("migration over " ^ string_of_int max_tables
-                     ^ " tables adding " ^ name)
+              Error
+                (classified Other_error
+                   ("migration over " ^ string_of_int max_tables
+                    ^ " tables adding " ^ name))
             else begin
               db.tables <-
                 db.tables @ [ make_table name columns [] 0 None ];
@@ -13746,11 +13886,12 @@ let reconcile_schema db =
             in
             if extra <> [] then
               Error
-                ("table " ^ name ^ " has unknown column(s) "
-                 ^ String.concat ", " extra
-                 ^ "; refusing to drop data")
+                (classified Unsupported_file
+                   ("table " ^ name ^ " has unknown column(s) "
+                    ^ String.concat ", " extra
+                    ^ "; refusing to drop data"))
             else begin
-              match materialize t with
+              match materialize_classified t with
               | Error _ as e -> e
               | Ok () ->
               let index_of c =
@@ -13782,8 +13923,11 @@ let reconcile_schema db =
 let migration_step db from_version =
   match from_version with
   | 0 -> reconcile_schema db
-  | _ -> Error ("no migration step from schema version "
-                ^ string_of_int from_version)
+  | _ ->
+      Error
+        (classified Unsupported_file
+           ("no migration step from schema version "
+            ^ string_of_int from_version))
 
 let schema_version db = db.schema_version
 
@@ -13805,35 +13949,46 @@ let migrate_file db path original_bytes =
       Result.bind (migration_step db v) (fun () -> steps (v + 1))
   in
   match steps from_version with
-  | Error msg ->
+  | Error e ->
       Error
-        ("schema migration v" ^ string_of_int from_version ^ "->v"
-         ^ string_of_int current_schema_version ^ " failed: " ^ msg
-         ^ "; original file left untouched")
+        { e with
+          message =
+            "schema migration v" ^ string_of_int from_version
+            ^ "->v" ^ string_of_int current_schema_version
+            ^ " failed: " ^ e.message
+            ^ "; original file left untouched"
+        }
   | Ok () -> (
       db.schema_version <- current_schema_version;
       clear_journal db;
       let backup = path ^ ".bak-v" ^ string_of_int from_version in
       match write_atomic backup original_bytes with
-      | Error msg ->
+      | Error e ->
           Error
-            ("schema migration v" ^ string_of_int from_version
-             ^ "->v" ^ string_of_int current_schema_version
-             ^ " failed writing rollback copy " ^ backup ^ ": " ^ msg
-             ^ "; original file left untouched")
+            { e with
+              message =
+                "schema migration v" ^ string_of_int from_version
+                ^ "->v" ^ string_of_int current_schema_version
+                ^ " failed writing rollback copy " ^ backup ^ ": "
+                ^ e.message ^ "; original file left untouched"
+            }
       | Ok () -> (
           match save_snapshot db path with
           | Ok () -> Ok db
-          | Error msg ->
+          | Error e ->
               Error
-                ("schema migration v" ^ string_of_int from_version
-                 ^ "->v" ^ string_of_int current_schema_version
-                 ^ " failed: " ^ msg
-                 ^ "; original file left untouched, rollback copy at "
-                 ^ backup)))
+                { e with
+                  message =
+                    "schema migration v"
+                    ^ string_of_int from_version ^ "->v"
+                    ^ string_of_int current_schema_version
+                    ^ " failed: " ^ e.message
+                    ^ "; original file left untouched, rollback \
+                       copy at " ^ backup
+                }))
 
 
-let load path =
+let load_classified path =
   try
     let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
     let file_size = (Unix.fstat fd).Unix.st_size in
@@ -13889,10 +14044,12 @@ let load path =
         else if String.length data >= 6 && String.sub data 0 6 = "DUCKDB"
         then
           Error
-            ("unsupported duck file format "
-             ^ String.sub data 0 (min 8 (String.length data))
-             ^ "; file left untouched")
-        else Error "corrupt db file: bad magic"
+            (classified Unsupported_file
+               ("unsupported duck file format "
+                ^ String.sub data 0 (min 8 (String.length data))
+                ^ "; file left untouched"))
+        else
+          Error (classified Corrupt_file "corrupt db file: bad magic")
       in
       Result.bind loaded (fun db ->
           if db.schema_version < current_schema_version then
@@ -13900,16 +14057,30 @@ let load path =
           else Ok db)
     end
   with
-  | Corrupt msg -> Error ("corrupt db file: " ^ msg)
-  | Unsupported msg -> Error msg
-  | Sys_error msg -> Error ("load: " ^ msg)
-  | Unix.Unix_error (e, _, _) -> Error ("load: " ^ Unix.error_message e)
+  | Corrupt msg ->
+      Error (classified Corrupt_file ("corrupt db file: " ^ msg))
+  | Unsupported msg -> Error (classified Unsupported_file msg)
+  | Classified_error e -> Error e
+  | Sys_error msg -> Error (classified Io_error ("load: " ^ msg))
+  | Unix.Unix_error (e, _, _) ->
+      Error (classified Io_error ("load: " ^ Unix.error_message e))
+
+(* Historical string-error load; message unchanged. *)
+let load path =
+  Result.map_error classified_error_to_string (load_classified path)
 
 (* Open [path]: load if it exists, otherwise a fresh db with the kv
    table.  A corrupt existing file is an honest error, never a
-   silently emptied db. *)
-let open_file path =
-  if Sys.file_exists path then load path
+   silently emptied db.  A missing file is a fresh db, not an
+   [Io_error] -- that is [load_classified]'s contract. *)
+let open_file_classified path =
+  if Sys.file_exists path then load_classified path
   else
     let db = open_db () in
-    match kv_init db with Ok () -> Ok db | Error _ as e -> e
+    match kv_init db with
+    | Ok () -> Ok db
+    | Error msg -> Error (classified Other_error msg)
+
+let open_file path =
+  Result.map_error classified_error_to_string
+    (open_file_classified path)

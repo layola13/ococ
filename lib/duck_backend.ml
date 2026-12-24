@@ -72,6 +72,18 @@
    back to an unlocked load with known_stat unset, so
    reads may serve the last committed state while every
    locked operation still refuses until the lock frees.
+   Phase 71: open/save/lock failures are discriminable
+   without matching message text.  [state.broken] keeps
+   its historical string form; [broken_error state]
+   returns the same failure as a [Duck_db.classified_error]
+   (corrupt / lock-timeout / io / unsupported / other)
+   while the state is broken, and [last_error state]
+   keeps the most recent classified open/save/lock
+   failure after [broken] clears (e.g. a lock timeout
+   that refused one operation, or the initial-load lock
+   fallback below).  A torn journal tail is not a
+   failure (phase 42): it loads, drops, and is reported
+   by [Duck_db.tail_status state.duck].
    Direct Duck_db users
    bypassing this module get none of this: concurrent
    Duck_db.save from two processes on one file is
@@ -140,8 +152,18 @@ type state = {
   file : string option;
   mutex : Mutex.t;
   mutable broken : string option;
+  (* phase 71: classified form of [broken], kept in sync
+     at every assignment below; [last_classified_error]
+     is the most recent classified open/save/lock
+     failure even after [broken] clears *)
+  mutable broken_classified : Duck_db.classified_error option;
+  mutable last_classified_error : Duck_db.classified_error option;
   mutable known_stat : (int * int * float) option;
 }
+
+let broken_error state = state.broken_classified
+
+let last_error state = state.last_classified_error
 
 let stat_key path =
   match try Some (Unix.stat path) with Unix.Unix_error _ -> None with
@@ -227,8 +249,9 @@ let take_lock lock_path fd =
         Ok ()
       with Unix.Unix_error (e, _, _) ->
         Error
-          (Printf.sprintf "lock %s failed: %s" lock_path
-             (Unix.error_message e)))
+          (Duck_db.classified Duck_db.Io_error
+             (Printf.sprintf "lock %s failed: %s" lock_path
+                (Unix.error_message e))))
   | Some timeout_ms ->
       let deadline =
         Unix.gettimeofday () +. (float_of_int timeout_ms /. 1000.0)
@@ -245,9 +268,10 @@ let take_lock lock_path fd =
             let remaining = deadline -. Unix.gettimeofday () in
             if remaining <= 0.0 then
               Error
-                (Printf.sprintf
-                   "lock %s timed out after %d ms                     (OPENCODE_KV_DUCK_LOCK_TIMEOUT_MS)"
-                   lock_path timeout_ms)
+                (Duck_db.classified Duck_db.Lock_timeout
+                   (Printf.sprintf
+                      "lock %s timed out after %d ms                     (OPENCODE_KV_DUCK_LOCK_TIMEOUT_MS)"
+                      lock_path timeout_ms))
             else begin
               ignore
                 (Unix.select [] [] [] (min 0.005 remaining));
@@ -255,8 +279,9 @@ let take_lock lock_path fd =
             end
         | Error e ->
             Error
-              (Printf.sprintf "lock %s failed: %s" lock_path
-                 (Unix.error_message e))
+              (Duck_db.classified Duck_db.Io_error
+                 (Printf.sprintf "lock %s failed: %s" lock_path
+                    (Unix.error_message e)))
       in
       attempt ()
 
@@ -271,10 +296,11 @@ let with_file_lock path f =
     try Ok (Unix.openfile lock_path [ Unix.O_CREAT; Unix.O_RDWR ] 0o600)
     with Unix.Unix_error (e, _, _) ->
       Error
-        (Printf.sprintf "lock %s failed: %s" lock_path
-           (Unix.error_message e))
+        (Duck_db.classified Duck_db.Io_error
+           (Printf.sprintf "lock %s failed: %s" lock_path
+              (Unix.error_message e)))
   with
-  | Error msg -> Error msg
+  | Error e -> Error e
   | Ok fd ->
       Fun.protect
         ~finally:(fun () ->
@@ -282,42 +308,62 @@ let with_file_lock path f =
           Unix.close fd)
         (fun () ->
           match take_lock lock_path fd with
-          | Error msg -> Error msg
+          | Error e -> Error e
           | Ok () -> Ok (f ()))
+
+(* Phase 71: init_tables failures are in-memory schema
+   setup on an already-loaded db -- [Other_error], never
+   guessed corrupt/io from the message. *)
+let init_classified duck =
+  match init_tables duck with
+  | Ok duck -> Ok duck
+  | Error msg -> Error (Duck_db.classified Duck_db.Other_error msg)
+
+let load_and_init path =
+  Result.bind (Duck_db.open_file_classified path) init_classified
 
 let make_state label file =
   (* Phase 36: the initial load runs under the advisory
      lock, so known_stat always describes the bytes actually
      loaded.  If the lock cannot be taken the load still
      runs (reads may serve), but known_stat stays [None] so
-     the first locked operation reloads. *)
-  let loaded, known_stat =
+     the first locked operation reloads.  Phase 71: that
+     lock failure is kept in [last_classified_error] (kind
+     [Lock_timeout] or [Io_error]) even though the state
+     itself is not broken. *)
+  let loaded, known_stat, lock_error =
     match file with
-    | None -> (init_tables (Duck_db.open_db ()), None)
+    | None -> (init_classified (Duck_db.open_db ()), None, None)
     | Some path -> (
-        let load () =
-          ( Result.bind (Duck_db.open_file path) init_tables,
-            stat_key path )
-        in
+        let load () = (load_and_init path, stat_key path) in
         match with_file_lock path load with
-        | Ok result -> result
-        | Error _ ->
-            (Result.bind (Duck_db.open_file path) init_tables, None))
+        | Ok (result, stat) -> (result, stat, None)
+        | Error e -> (load_and_init path, None, Some e))
   in
   match loaded with
   | Ok duck ->
-      { duck; file; mutex = Mutex.create (); broken = None; known_stat }
-  | Error msg ->
+      {
+        duck;
+        file;
+        mutex = Mutex.create ();
+        broken = None;
+        broken_classified = None;
+        last_classified_error = lock_error;
+        known_stat;
+      }
+  | Error e ->
       Printf.eprintf
         "%s duck backend: %s; reads will miss and writes are \
          dropped (file left untouched)\n\
          %!"
-        label msg;
+        label e.Duck_db.message;
       {
         duck = Duck_db.open_db ();
         file;
         mutex = Mutex.create ();
-        broken = Some msg;
+        broken = Some e.Duck_db.message;
+        broken_classified = Some e;
+        last_classified_error = Some e;
         known_stat = None;
       }
 
@@ -354,28 +400,34 @@ let state_of label db_path token =
 let persist label state =
   match (state.file, state.broken) with
   | Some path, None -> (
-      match Duck_db.save state.duck path with
-      | Ok () -> state.known_stat <- stat_key path
-      | Error msg ->
-          Printf.eprintf "%s duck backend: persist failed: %s\n%!" label
-            msg)
+      match Duck_db.save_classified state.duck path with
+      | Ok () ->
+          state.known_stat <- stat_key path;
+          state.last_classified_error <- None
+      | Error e ->
+          state.last_classified_error <- Some e;
+          Printf.eprintf "%s duck backend: persist failed: %s\n%!"
+            label e.Duck_db.message)
   | _ -> ()
 
 let reload label state =
   match state.file with
   | Some path when state.broken = None
                    && stat_key path <> state.known_stat -> (
-      match Result.bind (Duck_db.open_file path) init_tables with
+      match load_and_init path with
       | Ok duck ->
           state.duck <- duck;
-          state.known_stat <- stat_key path
-      | Error msg ->
+          state.known_stat <- stat_key path;
+          state.last_classified_error <- None
+      | Error e ->
           Printf.eprintf
             "%s duck backend: %s; reads will miss and writes are \
              dropped (file left untouched)\n\
              %!"
-            label msg;
-          state.broken <- Some msg)
+            label e.Duck_db.message;
+          state.broken <- Some e.Duck_db.message;
+          state.broken_classified <- Some e;
+          state.last_classified_error <- Some e)
   | _ -> ()
 
 (* File-backed: hold the advisory lock and reload under it, so a
@@ -397,7 +449,7 @@ let with_duck label db_path token f =
                 f state)
           with
           | Ok result -> result
-          | Error msg ->
+          | Error e ->
               (* Phase 36: refuse rather than run unlocked --
                  a read-modify-write without the lock can
                  clobber another process's committed rows.
@@ -407,9 +459,17 @@ let with_duck label db_path token f =
                  so a transient lock failure does not brick
                  the process. *)
               Printf.eprintf
-                "%s duck backend: %s; operation refused\n%!" label msg;
+                "%s duck backend: %s; operation refused\n%!" label
+                e.Duck_db.message;
+              state.last_classified_error <- Some e;
               let saved_broken = state.broken in
-              if saved_broken = None then state.broken <- Some msg;
+              let saved_classified = state.broken_classified in
+              if saved_broken = None then begin
+                state.broken <- Some e.Duck_db.message;
+                state.broken_classified <- Some e
+              end;
               Fun.protect
-                ~finally:(fun () -> state.broken <- saved_broken)
+                ~finally:(fun () ->
+                  state.broken <- saved_broken;
+                  state.broken_classified <- saved_classified)
                 (fun () -> f state)))
