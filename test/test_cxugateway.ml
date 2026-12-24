@@ -166,6 +166,25 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(body[i:i+7]); self.wfile.flush()
         elif self.path.startswith('/nserr'):
             self.reply(500,b'{"type":"function_call","name":"alpha__read","error":"boom"}')
+        elif self.path.startswith('/truncsse'):
+            ev=json.dumps({'type':'response.function_call_arguments.delta','item_id':'f1','output_index':0,'delta':'{"path": "x'})
+            body=('data: '+ev+'\n\n').encode()
+            self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
+        elif self.path.startswith('/finsse'):
+            ev1=json.dumps({'type':'response.function_call_arguments.delta','item_id':'f1','output_index':0,'delta':'{}'})
+            ev2=json.dumps({'type':'response.function_call_arguments.done','item_id':'f1','output_index':0,'arguments':'{}'})
+            ev3=json.dumps({'type':'response.completed','response':{'output':[]}})
+            body=('data: '+ev1+'\n\ndata: '+ev2+'\n\ndata: '+ev3+'\n\n').encode()
+            self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
+        elif self.path.startswith('/truncchat'):
+            ev=json.dumps({'choices':[{'index':0,'delta':{'tool_calls':[{'index':0,'function':{'arguments':'{"path":'}}]},'finish_reason':None}]})
+            body=('data: '+ev+'\n\n').encode()
+            self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
+        elif self.path.startswith('/truncant'):
+            ev1=json.dumps({'type':'content_block_start','index':1,'content_block':{'type':'tool_use','id':'t1','name':'edit'}})
+            ev2=json.dumps({'type':'content_block_delta','index':1,'delta':{'type':'input_json_delta','partial_json':'{"path":'}})
+            body=('event: content_block_start\ndata: '+ev1+'\n\nevent: content_block_delta\ndata: '+ev2+'\n\n').encode()
+            self.send_response(200); self.send_header('Content-Type','text/event-stream'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
         elif self.path.startswith('/echo'):
             body=json.dumps({'path':self.path,'cookie':self.headers.get('Cookie'),'auth':self.headers.get('Authorization')}).encode()
             self.reply(200,body)
@@ -221,7 +240,7 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
   in
   let store =
     Printf.sprintf
-      {|{"providers":[{"id":"relay","name":"relay","baseUrl":"http://127.0.0.1:%d/good","apiKey":"sk-test","quotaUsd":null,"usedQuotaUsd":0,"modelRates":[{"model":"m1","inputUsdPerMillion":2,"cachedInputUsdPerMillion":0,"cacheWriteUsdPerMillion":0,"outputUsdPerMillion":2}],"groups":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]},{"id":"gemprov","name":"gemprov","baseUrl":"http://127.0.0.1:%d/gemnative/v1","apiKey":"sk-native","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"gemini-3-pro-image-preview","protocols":["geminiGenerateContent"],"defaultProtocol":"geminiGenerateContent"},"groups":[{"id":"gemnative","name":"gemnative","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"gemini","authType":"inherit","credentialMode":"group","keys":["sk-native"]}]},{"id":"oaiprov","name":"oaiprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"gemini-3-pro-image-preview","protocols":["openaiImages","openaiImageEdits"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oaiimg","name":"oaiimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]},{"id":"asyncprov","name":"asyncprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"nano_banana_2","protocols":["openaiImages"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oainano","name":"oainano","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["nano_banana_2"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]},{"id":"deepprov","name":"deepprov","baseUrl":"http://127.0.0.1:%d/asyncvid","apiKey":"sk-async","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"img-async-x","protocols":["deepkeyAsyncVideos"],"defaultProtocol":"deepkeyAsyncVideos"},"groups":[{"id":"deepimg","name":"deepimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["img-async-x"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-async"]}]}]}|}
+      {|{"providers":[{"id":"relay","name":"relay","baseUrl":"http://127.0.0.1:%d/good","apiKey":"sk-test","quotaUsd":null,"usedQuotaUsd":0,"modelRates":[{"model":"m1","inputUsdPerMillion":2,"cachedInputUsdPerMillion":0,"cacheWriteUsdPerMillion":0,"outputUsdPerMillion":2}],"groups":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]},{"id":"gemprov","name":"gemprov","baseUrl":"http://127.0.0.1:%d/gemnative/v1","apiKey":"sk-native","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"gemini-3-pro-image-preview","protocols":["geminiGenerateContent"],"defaultProtocol":"geminiGenerateContent"},"groups":[{"id":"gemnative","name":"gemnative","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"gemini","authType":"inherit","credentialMode":"group","keys":["sk-native"]}]},{"id":"oaiprov","name":"oaiprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"gemini-3-pro-image-preview","protocols":["openaiImages","openaiImageEdits"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oaiimg","name":"oaiimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["gemini-3-pro-image-preview"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]},{"id":"asyncprov","name":"asyncprov","baseUrl":"http://127.0.0.1:%d/echo","apiKey":"sk-oai","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":true,"defaultModel":"nano_banana_2","protocols":["openaiImages"],"defaultProtocol":"openaiImages"},"groups":[{"id":"oainano","name":"oainano","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["nano_banana_2"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-oai"]}]},{"id":"deepprov","name":"deepprov","baseUrl":"http://127.0.0.1:%d/asyncvid","apiKey":"sk-async","quotaUsd":null,"usedQuotaUsd":0,"image":{"generations":true,"edits":false,"defaultModel":"img-async-x","protocols":["deepkeyAsyncVideos"],"defaultProtocol":"deepkeyAsyncVideos"},"groups":[{"id":"deepimg","name":"deepimg","kind":"image","status":"enabled","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["img-async-x"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-async"]}]}]}|}
       upstream_port
       (group "main" "/bad"
          {|,"enableFallback":true,"fallbackGroupName":"good"|})
@@ -254,6 +273,10 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
       (group "bl2" "/good" {|,"networkAllowlist":[" * "]|})
       (group "bl3" "/good"
          {|,"networkAllowlist":["example.com/api/"]|})
+      (group "trunc1" "/truncsse" "")
+      (group "fin1" "/finsse" "")
+      (group "truncchat1" "/truncchat" "")
+      (group "truncant1" "/truncant" "")
       (Printf.sprintf
          {|{"id":"imggrp","name":"imggrp","kind":"image","status":"enabled","baseUrl":"http://127.0.0.1:%d/echo","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["img1"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-img"]}|}
          upstream_port)
@@ -939,6 +962,40 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
        (contains reply "\"name\":\"alpha__read\""
         && contains reply "sse-diff\\\"}"
         && contains reply "data: [DONE]");
+    (* incomplete tool-arguments stream detection: EOF
+       with arguments still open surfaces an explicit
+       error event; a completed stream stays clean *)
+    let reply = post_ns "trunc1" {|{"model":"m1","input":"hi"}|} in
+    check "truncated responses arguments error event"
+      (contains reply "incomplete_function_call_arguments"
+       && contains reply
+            "remote model stream ended before tool \
+             arguments were complete");
+    let reply = post_ns "fin1" {|{"model":"m1","input":"hi"}|} in
+    check "completed responses stream no error event"
+      (contains reply "response.completed"
+       && not
+            (contains reply
+               "incomplete_function_call_arguments"));
+    let reply =
+      post_chat_ns "truncchat1"
+        {|{"model":"m1","messages":[],"stream":true}|}
+    in
+    check "truncated chat tool arguments error event"
+      (contains reply "incomplete_function_call_arguments");
+    let reply =
+      curl
+        (Printf.sprintf
+           "-X POST -H 'Content-Type: application/json' \
+            --data-binary %s \
+            http://127.0.0.1:%d/cxu/relay/truncant1/v1/messages"
+           (Filename.quote
+              {|{"model":"m1","messages":[],"stream":true}|})
+           gateway_port)
+    in
+    check "truncated anthropic tool input error event"
+      (contains reply "incomplete_function_call_arguments"
+       && contains reply "\"type\":\"error\"");
      (* keys add trim/dedup/empty, list effective, remove sync *)
      let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
      check "keys add dedup trim" (contains reply "key pool now 3");

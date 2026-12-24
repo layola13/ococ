@@ -4593,6 +4593,173 @@ let normalize_custom_tool_sse_line compatibility line =
       else "data: " ^ normalized ^ suffix
   else line
 
+(* Incomplete tool-arguments stream detection
+   (classifyRemoteTurnError / incompleteToolArguments): a
+   stream that ends while tool arguments are still open
+   must surface an explicit error instead of closing
+   cleanly, so the client never executes a truncated
+   write and never replays the request automatically.
+   [open_items] holds one key per tool call whose argument
+   deltas started but never completed; [terminal] records
+   a formal completion event. *)
+let sse_data_payload line =
+  let len = String.length line in
+  let body =
+    if len > 0 && line.[len - 1] = '\r' then
+      String.sub line 0 (len - 1)
+    else line
+  in
+  if String.length body >= 5 && String.sub body 0 5 = "data:"
+  then
+    Some
+      (String.trim
+         (String.sub body 5 (String.length body - 5)))
+  else None
+
+let track_tool_stream_line open_items terminal line =
+  let add key =
+    if not (List.mem key !open_items) then
+      open_items := key :: !open_items
+  in
+  let remove key =
+    open_items :=
+      List.filter (fun item -> item <> key) !open_items
+  in
+  match sse_data_payload line with
+  | None | Some "" | Some "[DONE]" -> ()
+  | Some payload -> (
+      match Json.parse payload with
+      | Error _ -> ()
+      | Ok json -> (
+          let item_key prefix =
+            match get_string "item_id" json with
+            | Some id -> prefix ^ id
+            | None ->
+                prefix
+                ^ string_of_int
+                    (Option.value
+                       (get_int "output_index" json)
+                       ~default:0)
+          in
+          match get_string "type" json with
+          | Some
+              ( "response.function_call_arguments.delta"
+              | "response.custom_tool_call_input.delta" ) ->
+              add (item_key "responses:")
+          | Some
+              ( "response.function_call_arguments.done"
+              | "response.custom_tool_call_input.done" ) ->
+              remove (item_key "responses:")
+          | Some "response.output_item.done" -> (
+              match get "item" json with
+              | Some item
+                when get_string "type" item
+                     = Some "function_call"
+                     || get_string "type" item
+                        = Some "custom_tool_call" ->
+                  (match get_string "id" item with
+                   | Some id -> remove ("responses:" ^ id)
+                   | None -> ());
+                  remove
+                    ("responses:"
+                    ^ string_of_int
+                        (Option.value
+                           (get_int "output_index" json)
+                           ~default:0))
+              | _ -> ())
+          | Some
+              ( "response.completed" | "response.incomplete"
+              | "response.failed" ) ->
+              terminal := true;
+              open_items := []
+          | Some "error" -> terminal := true
+          | Some "content_block_start" -> (
+              match get "content_block" json with
+              | Some block
+                when get_string "type" block
+                     = Some "tool_use" ->
+                  add
+                    ("anthropic:"
+                    ^ string_of_int
+                        (Option.value
+                           (get_int "index" json)
+                           ~default:0))
+              | _ -> ())
+          | Some "content_block_delta" -> (
+              match get "delta" json with
+              | Some delta
+                when get_string "type" delta
+                     = Some "input_json_delta" ->
+                  add
+                    ("anthropic:"
+                    ^ string_of_int
+                        (Option.value
+                           (get_int "index" json)
+                           ~default:0))
+              | _ -> ())
+          | Some "content_block_stop" ->
+              remove
+                ("anthropic:"
+                ^ string_of_int
+                    (Option.value (get_int "index" json)
+                       ~default:0))
+          | Some "message_stop" -> terminal := true
+          | _ -> (
+              (* OpenAI chat chunks carry no top-level type:
+                 tool_calls deltas open an item, a non-null
+                 finish_reason completes the stream. *)
+              match get "choices" json with
+              | Some (Json.Array choices) ->
+                  List.iter
+                    (fun choice ->
+                      (match get "delta" choice with
+                       | Some delta -> (
+                           match get "tool_calls" delta with
+                           | Some (Json.Array (_ :: _)) ->
+                               add
+                                 ("chat:"
+                                 ^ string_of_int
+                                     (Option.value
+                                        (get_int "index"
+                                           choice)
+                                        ~default:0))
+                           | _ -> ())
+                       | None -> ());
+                      match get "finish_reason" choice with
+                      | Some (Json.String _) ->
+                          terminal := true;
+                          open_items := []
+                      | _ -> ())
+                    choices
+              | _ -> ())))
+
+let incomplete_tool_arguments_event inbound =
+  let message =
+    "incomplete_function_call_arguments: remote model \
+     stream ended before tool arguments were complete; \
+     the request was not replayed automatically"
+  in
+  if inbound = "anthropic" then
+    "event: error\ndata: "
+    ^ Json.to_string
+        (Json.Object
+           [ ("type", Json.String "error");
+             ( "error",
+               Json.Object
+                 [ ("type", Json.String "api_error");
+                   ("message", Json.String message) ] ) ])
+    ^ "\n\n"
+  else
+    "event: error\ndata: "
+    ^ Json.to_string
+        (Json.Object
+           [ ("type", Json.String "error");
+             ( "code",
+               Json.String
+                 "incomplete_function_call_arguments" );
+             ("message", Json.String message) ])
+    ^ "\n\n"
+
 let body_model body =
   match Json.parse body with
   | Ok json -> get_string_default "model" "" json
@@ -7983,6 +8150,37 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                                          ~default:""))
                                                    "text/event-stream"
                                             in
+                                            (* Any SSE success
+                                               stream is also
+                                               tracked for tool
+                                               arguments left
+                                               open at EOF
+                                               (incomplete
+                                               function-call
+                                               arguments); lines
+                                               still pass through
+                                               byte-exact outside
+                                               the Responses
+                                               normalization *)
+                                            let track_sse =
+                                              (not is_compact_route)
+                                              && status >= 200
+                                              && status < 300
+                                              && contains_sub
+                                                   (String.lowercase_ascii
+                                                      (Option.value
+                                                         (header_value
+                                                            up.headers
+                                                            "content-type")
+                                                         ~default:""))
+                                                   "text/event-stream"
+                                            in
+                                            let open_tool_items =
+                                              ref []
+                                            in
+                                            let stream_terminal =
+                                              ref false
+                                            in
                                             let pending = ref "" in
                                             let emit_text text =
                                               if text <> "" then begin
@@ -8022,7 +8220,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                                          - 524288)
                                                         524288)
                                                  end;
-                                                 if sse_unwrap then begin
+                                                 if track_sse then begin
                                                    pending :=
                                                      !pending
                                                      ^ Bytes.sub_string
@@ -8047,10 +8245,18 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                                                 !pending
                                                               - index
                                                               - 1);
+                                                         track_tool_stream_line
+                                                           open_tool_items
+                                                           stream_terminal
+                                                           line;
                                                          emit_text
-                                                           (normalize_custom_tool_sse_line
-                                                              tool_compatibility
-                                                              line
+                                                           ((if
+                                                               sse_unwrap
+                                                             then
+                                                               normalize_custom_tool_sse_line
+                                                                 tool_compatibility
+                                                                 line
+                                                             else line)
                                                            ^ "\n");
                                                          drain ()
                                                    in
@@ -8068,13 +8274,30 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                                done
                                              with End_of_file -> ());
                                             if
-                                              sse_unwrap
+                                              track_sse
                                               && !pending <> ""
+                                            then begin
+                                              track_tool_stream_line
+                                                open_tool_items
+                                                stream_terminal
+                                                !pending;
+                                              emit_text
+                                                (if sse_unwrap then
+                                                   normalize_custom_tool_sse_line
+                                                     tool_compatibility
+                                                     !pending
+                                                 else !pending)
+                                            end;
+                                            if
+                                              track_sse
+                                              && !open_tool_items
+                                                 <> []
+                                              && not
+                                                   !stream_terminal
                                             then
                                               emit_text
-                                                (normalize_custom_tool_sse_line
-                                                   tool_compatibility
-                                                   !pending);
+                                                (incomplete_tool_arguments_event
+                                                   inbound);
                                             close_upstream up;
                                             send_all sock "0\r\n\r\n";
                                             log_status := Some status;
