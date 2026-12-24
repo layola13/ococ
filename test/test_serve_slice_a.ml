@@ -3662,4 +3662,101 @@ let () =
     (decide_d34 state_d34 (failing_error "provider" "boom")
      = Some (10000, false));
 
+  (* ===== D35 refusal arms leave retry state untouched =====
+     Face: refusal arms untouched, policy-level, test-only,
+     no product change (muse 90082 approved; recon sent
+     90077). D31 pins cert refusal untouched. Source
+     retry_policy_decision: unreachable expiry returns None
+     before count/waited increment and without restamping
+     started; general>=10 returns None before general and
+     timeouts increment. Unpinned: cap refusal spending
+     timeouts (state invisible in drain legs), expiry
+     refusal spending unreachable_count or restamping
+     started, unreachable arm still served at general cap.
+     Legs call retry_policy_decision directly, jitter 1.0,
+     injected now, as D30-D34.
+     (D35-cap-refusal-untouched) provider x10 exact ->
+     provider None, timeout x4 None, ENOTFOUND (2000,T).
+     Falsifier: timeouts incremented before cap check ->
+     ENOTFOUND (2000,F) by the D34 gate.
+     (D35-expiry-refusal-untouched) ENOTFOUND t0 (2000,T);
+     t0+3600000 None; t0+3599999 (4000,T) count still 1;
+     t0+3600000 None again. Falsifier: count spent on
+     expiry refusal -> 8000; started restamped at expiry
+     -> second expiry probe Some (8000,T).
+     (D35-cap-after-expiry-order) ENOTFOUND t0 (2000,T),
+     provider x10 to cap, t0+3599999 ENOTFOUND (4000,T)
+     at cap; t0+3600000 ENOTFOUND None; provider None;
+     timeout None. Falsifier: cap checked before the
+     unreachable arm -> in-window ENOTFOUND None. *)
+  let decide_d35 state error =
+    match Session_runner.retry_policy_decision state error with
+    | Some d -> Some (d.Session_runner.delay_ms, d.Session_runner.retry)
+    | None -> None
+  in
+  let provider_d35 = failing_error "provider" "boom" in
+  let timeout_d35 = failing_error "timeout" "timed out" in
+  let unreachable_d35 = unreachable_error ~retryable:true "ENOTFOUND" in
+  let now_d35 = ref 1_000_000 in
+  let fresh_d35 () =
+    Session_runner.fresh_retry_state ~jitter:(fun () -> 1.0)
+      ~now_ms:(fun () -> !now_d35) ()
+  in
+  let to_cap_d35 state =
+    List.init 10 (fun _ -> decide_d35 state provider_d35)
+  in
+  let cap_delays_d35 =
+    [
+      Some (2000, true);
+      Some (4000, true);
+      Some (8000, true);
+      Some (10000, true);
+      Some (10000, true);
+      Some (10000, true);
+      Some (10000, true);
+      Some (10000, true);
+      Some (10000, true);
+      Some (10000, true);
+    ]
+  in
+  let state_d35 = fresh_d35 () in
+  check "D35-cap-refusal-untouched provider ten exact"
+    (to_cap_d35 state_d35 = cap_delays_d35);
+  check "D35-cap-refusal-untouched provider refused"
+    (decide_d35 state_d35 provider_d35 = None);
+  check "D35-cap-refusal-untouched timeouts refused"
+    (List.init 4 (fun _ -> decide_d35 state_d35 timeout_d35)
+     = [ None; None; None; None ]);
+  check "D35-cap-refusal-untouched unreachable still retries"
+    (decide_d35 state_d35 unreachable_d35 = Some (2000, true));
+  now_d35 := 1_000_000;
+  let state_d35 = fresh_d35 () in
+  check "D35-expiry-refusal-untouched first gap"
+    (decide_d35 state_d35 unreachable_d35 = Some (2000, true));
+  now_d35 := 1_000_000 + 3_600_000;
+  check "D35-expiry-refusal-untouched expiry refused"
+    (decide_d35 state_d35 unreachable_d35 = None);
+  now_d35 := 1_000_000 + 3_599_999;
+  check "D35-expiry-refusal-untouched count unspent"
+    (decide_d35 state_d35 unreachable_d35 = Some (4000, true));
+  now_d35 := 1_000_000 + 3_600_000;
+  check "D35-expiry-refusal-untouched started not restamped"
+    (decide_d35 state_d35 unreachable_d35 = None);
+  now_d35 := 1_000_000;
+  let state_d35 = fresh_d35 () in
+  check "D35-cap-after-expiry-order first gap"
+    (decide_d35 state_d35 unreachable_d35 = Some (2000, true));
+  check "D35-cap-after-expiry-order provider ten exact"
+    (to_cap_d35 state_d35 = cap_delays_d35);
+  now_d35 := 1_000_000 + 3_599_999;
+  check "D35-cap-after-expiry-order unreachable at cap"
+    (decide_d35 state_d35 unreachable_d35 = Some (4000, true));
+  now_d35 := 1_000_000 + 3_600_000;
+  check "D35-cap-after-expiry-order expiry refused"
+    (decide_d35 state_d35 unreachable_d35 = None);
+  check "D35-cap-after-expiry-order provider refused"
+    (decide_d35 state_d35 provider_d35 = None);
+  check "D35-cap-after-expiry-order timeout refused"
+    (decide_d35 state_d35 timeout_d35 = None);
+
   print_endline "test_serve_slice_a ok"
