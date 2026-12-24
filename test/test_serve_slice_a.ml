@@ -8651,4 +8651,147 @@ let () =
      = "boom"
      && Location_watcher_policy.current d81_p5 = [ "z" ]);
 
+  (* D82 (muse 91610, D81 PASS merged): Instruction_builtins --
+     local initial render and date-only update were pinned before
+     this face (test_ut_core10). Pins the remainder: environment
+     branches (no cwd, same-directory cwd, paired-machine cwd
+     leaving local facts out, other-directory cwd), git-no local
+     box, load key order with value/initial/changed forms,
+     render_initial empty/single joins, and render_update with
+     no previous, identical previous, environment-only change,
+     both changed in entry order, and duplicate previous keys
+     resolved by the first match. *)
+  let d82_local =
+    {
+      Instruction_builtins.directory = "/repo/pkg";
+      project_directory = "/repo";
+      git = false;
+      platform = "linux";
+      temporary = "/tmp/xhj";
+    }
+  in
+  let d82_local_box =
+    String.concat "\n"
+      [
+        "<env>";
+        "  Working directory: /repo/pkg";
+        "  Workspace root folder: /repo";
+        "  Is directory a git repo: no";
+        "  Platform: linux";
+        "  Prefer /tmp/xhj over generic system temporary directories \
+         such as /tmp; it is pre-created and approved for external \
+         access.";
+        "</env>";
+      ]
+  in
+  check "D82 environment none is local box git-no"
+    (Instruction_builtins.environment None d82_local = d82_local_box);
+  check "D82 environment same directory is local box"
+    (Instruction_builtins.environment
+       (Some { Instruction_builtins.path = "/repo/pkg"; machine = None })
+       d82_local
+     = d82_local_box);
+  check "D82 environment paired machine omits local facts"
+    (Instruction_builtins.environment
+       (Some
+          {
+            Instruction_builtins.path = "/srv/work";
+            machine = Some "box2";
+          })
+       d82_local
+     = String.concat "\n"
+         [
+           "<env>";
+           "  Working directory: /srv/work";
+           "  Machine: box2";
+           "  Commands and relative paths run on box2, not on this \
+            server.";
+           "</env>";
+         ]);
+  check "D82 environment other directory keeps platform temporary"
+    (Instruction_builtins.environment
+       (Some { Instruction_builtins.path = "/else"; machine = None })
+       d82_local
+     = String.concat "\n"
+         [
+           "<env>";
+           "  Working directory: /else";
+           "  Platform: linux";
+           "  Prefer /tmp/xhj over generic system temporary \
+            directories such as /tmp; it is pre-created and approved \
+            for external access.";
+           "</env>";
+         ]);
+  let d82_now = 1780488000. in
+  let d82_entries = Instruction_builtins.load ~now:d82_now d82_local in
+  let d82_date = Instruction_builtins.date_string d82_now in
+  check "D82 load keys values initials changed forms"
+    (List.map (fun e -> e.Instruction_builtins.key) d82_entries
+     = [ "core/date"; "core/environment" ]
+     && (List.nth d82_entries 0).Instruction_builtins.value = d82_date
+     && (List.nth d82_entries 0).Instruction_builtins.initial
+        = "Today's date: " ^ d82_date
+     && (List.nth d82_entries 0).Instruction_builtins.changed "X"
+        = "Today's date is now: X"
+     && (List.nth d82_entries 1).Instruction_builtins.value = d82_local_box
+     && (List.nth d82_entries 1).Instruction_builtins.changed "Y"
+        = "The environment you are running in is now:\nY");
+  check "D82 load cwd machine flows into environment value"
+    ((List.nth
+        (Instruction_builtins.load
+           ~cwd:
+             {
+               Instruction_builtins.path = "/srv/work";
+               machine = Some "box2";
+             }
+           ~now:d82_now d82_local)
+        1)
+       .Instruction_builtins.value
+     = Instruction_builtins.environment
+         (Some
+            {
+              Instruction_builtins.path = "/srv/work";
+              machine = Some "box2";
+            })
+         d82_local);
+  check "D82 render initial empty and single"
+    (Instruction_builtins.render_initial [] = ""
+     && Instruction_builtins.render_initial [ List.hd d82_entries ]
+        = "Today's date: " ^ d82_date);
+  check "D82 render update no previous both changed in order"
+    (Instruction_builtins.render_update ~previous:[] d82_entries
+     = ( true,
+         "Today's date is now: " ^ d82_date
+         ^ "\n\nThe environment you are running in is now:\n"
+         ^ d82_local_box ));
+  check "D82 render update identical previous unchanged"
+    (Instruction_builtins.render_update ~previous:d82_entries d82_entries
+     = (false, ""));
+  let d82_moved =
+    Instruction_builtins.load
+      ~cwd:{ Instruction_builtins.path = "/else"; machine = None }
+      ~now:d82_now d82_local
+  in
+  check "D82 render update environment only"
+    (Instruction_builtins.render_update ~previous:d82_entries d82_moved
+     = ( true,
+         "The environment you are running in is now:\n"
+         ^ (List.nth d82_moved 1).Instruction_builtins.value ));
+  let d82_dup_same_first =
+    List.hd d82_entries
+    :: { (List.hd d82_entries) with Instruction_builtins.value = "stale" }
+    :: List.tl d82_entries
+  in
+  let d82_dup_stale_first =
+    { (List.hd d82_entries) with Instruction_builtins.value = "stale" }
+    :: d82_entries
+  in
+  check "D82 render update duplicate previous first match wins"
+    (Instruction_builtins.render_update ~previous:d82_dup_same_first
+       d82_entries
+     = (false, "")
+     && Instruction_builtins.render_update ~previous:d82_dup_stale_first
+          d82_entries
+        = (true, "Today's date is now: " ^ d82_date));
+
   print_endline "test_serve_slice_a ok"
