@@ -9111,3 +9111,95 @@ such file or directory`，三类失败调用方只能
   变化。候选尾巴余：其余域写与 sqlite_file
   分类、增量压实、重复强制键双文档语义、
   doclist index 页性能。
+
+## 第九十五阶段（2026-12-24，身份域写错误分类）
+
+选题理由：四个候选中边际最高。域写分类是
+phase94 诚实界点名的直接续作；本阶段收身份三表
+kv/machine/account_state（phase87 getter 三件套）
+的十个写入口，其中 kv_set 内部吞两个 getter 错
+且会据此动手：kv 表损坏/基文件被删时读成「无此
+键」，对已有键静默插重复行并重置 time_created
+（静默覆盖形）；account_state_clear_active 把
+损坏/无表/不可读读成「非当前账号」Ok false。
+sqlite_file 分类面仍大于本组、增量压实要动快照
+格式与崩溃恢复、重复强制键双文档 phase81 已评
+面过大。只合成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+kv/machine 各 200 行、account_state 单行落盘：
+翻转 kv 段行字节后 kv_get 报 None，kv_set 已有
+键报 Ok ()、行数 200→201（重复键）；删基文件后
+kv_set 同样 Ok、201 行。account_state 段损坏、
+无表、删基文件三种情形 clear_active 全报
+Ok false，与真非当前账号不可区分。其余八个写
+入口损坏报裸字符串 `corrupt db file: frame
+checksum mismatch`、无表报 `no such table: ...`、
+删基文件报 `load: No such file or directory`，
+调用方只能匹配英文前缀区分。
+
+### 机制（无格式变更，DUCKDB7）
+
+- 新增 classified 双子 10 个：`kv_set/set_many/
+  delete/delete_many_classified`、`machine_insert_
+  ignore/set_key/delete_classified`、`account_state_
+  set/clear/clear_active_classified`，kind 复用
+  phase71 的 error_kind（不新增构造子）。corrupt=
+  段校验失败，io=懒读 OS 拒绝，other=无表/单元格
+  界/FK 拒绝/基文件被替换。分类在失败产生处定，
+  不事后解析消息；消息与旧面逐字相同（测试逐形
+  钉死），空批量 Ok ()/Ok 0 无表亦然、与旧面一致。
+- kv_set/clear_active 双子内部读改走 classified
+  getter 且失败即拒绝、什么都不写：kv_set 不再
+  盲插重复键（且删除步失败不再被吞后照插），
+  clear_active 不再把读失败报成 Ok false。旧面
+  行为逐字不变（含吞错：旧 kv_set 损坏时仍 Ok
+  插重复、旧 clear_active 仍 Ok false，测试钉死）
+  ——安全形是双子，调用方改线不在本阶段，不静默
+  重定义旧面。其余八个旧面改为双子的字符串包装，
+  消息逐字不变；kv_set_many 内部 apply 改走
+  kv_set_classified（预检已 materialize，成功路径
+  与旧面等价）。
+- 新 db-first 入口按 phase84 规矩同步加 per-db
+  锁包装（10 个双子）。
+
+### 诚实界
+
+- 其余域写入口（session_v2_upsert/artifact_put/
+  instruction_entry_*/account_*/control_account_*
+  等）与 sqlite_file 的 MATCH/导入导出错误仍未
+  分类；p15_insert 仍是字符串面。本阶段只收身份
+  三表十个写入口。
+- 旧面两个吞错写入口的危险形状仍在，须调用方
+  改用双子才消除；本阶段不改旧面语义。
+- 未在 bear 真实图上验证；真实 opencode.db
+  未碰，只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase95 16/16 ok（成功等价含
+  time_created 保留与 clear_active 真假、十写无表
+  other 且旧面形状不变、FK/单元格界 other 且消息=
+  旧面、三表段损坏双子拒绝零写而旧面吞错形钉死、
+  删基文件 io、基文件替换 other、4 线程
+  classified kv_set+machine_insert_ignore hammer
+  干净）。修前同 fixture：kv_set 损坏/删基均 Ok
+  200→201、clear_active 全 Ok false（见复现）。
+- phase19-94 基线 2557 逐个亲跑全过（phase77
+  计时断言首轮序列内 17/18、单独复跑 18/18，
+  分段重跑序列内全过）；加 phase95 共 2573。
+  显式 sqlite 子集 10/10（dune runtest 钉
+  OPENCODE_KV_BACKEND=sqlite 的十个测试）。/tmp
+  已满，本轮 TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛
+  满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第九十四阶段清单不变；本阶段只补身份域写
+  错误分类，无格式与覆盖面变化。候选尾巴余：
+  其余域写与 sqlite_file 分类、增量压实、重复
+  强制键双文档语义、doclist index 页性能。

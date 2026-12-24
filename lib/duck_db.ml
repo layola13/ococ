@@ -1986,6 +1986,50 @@ let kv_set db ~now_ms key value =
           insert db kv_table
             [ Text key; Text value; Int now_ms; Int now_ms ])
 
+(* Phase 95: classified twins for the identity writes
+   (kv / machine / account_state, the phase-87 getter
+   trio).  The plain [kv_set] above swallows both of its
+   internal reads: on a corrupt or deleted-base kv table
+   it reads "no such key" and inserts a duplicate row
+   for an existing key (200 -> 201 rows, time_created
+   reset), reporting [Ok].  The classified twin refuses
+   on the classified internal reads (kind at the raise
+   site, historical message verbatim) and writes
+   nothing; it also propagates a failed delete instead
+   of inserting over it.  The plain form keeps its exact
+   historical behaviour, swallowing included -- the twin
+   is the safe shape. *)
+let kv_set_classified db ~now_ms key value =
+  match check_cells_classified [ Text key; Text value ] with
+  | Error _ as e -> e
+  | Ok () -> (
+      match select_all_classified db kv_table with
+      | Error _ as e -> e
+      | Ok rows -> (
+          let existing_created =
+            List.find_map
+              (function
+                | [ Text k; _; Int created; _ ] when k = key ->
+                    Some created
+                | _ -> None)
+              rows
+          in
+          match kv_get_classified db key with
+          | Error _ as e -> e
+          | Ok (Some _) ->
+              let created =
+                Option.value existing_created ~default:now_ms
+              in
+              Result.bind
+                (delete_where_classified db kv_table (function
+                  | Text k :: _ -> k = key | _ -> false))
+                (fun _ ->
+                  insert_classified db kv_table
+                    [ Text key; Text value; Int created; Int now_ms ])
+          | Ok None ->
+              insert_classified db kv_table
+                [ Text key; Text value; Int now_ms; Int now_ms ]))
+
 (* Phase 49: explicit batch set.  The caller hands over the
    whole batch up front, so one [save] (one journal append,
    one fsync) persists it -- unlike sequential [kv_set]+save
@@ -2001,21 +2045,21 @@ let kv_set db ~now_ms key value =
    table is materialized by the pre-check (kv is small by
    design); a missing/corrupt kv table errors before any
    change, where sequential [kv_set] would error per call. *)
-let kv_set_many db ~now_ms pairs =
+let kv_set_many_classified db ~now_ms pairs =
   match pairs with
   | [] -> Ok ()
   | _ -> (
       let rec validate = function
         | [] -> Ok ()
         | (key, value) :: rest -> (
-            match check_cells [ Text key; Text value ] with
+            match check_cells_classified [ Text key; Text value ] with
             | Ok () -> validate rest
             | Error _ as e -> e)
       in
       match validate pairs with
       | Error _ as e -> e
       | Ok () -> (
-          match select_all db kv_table with
+          match select_all_classified db kv_table with
           | Error _ as e -> e
           | Ok rows ->
               let existing =
@@ -2033,21 +2077,33 @@ let kv_set_many db ~now_ms pairs =
               in
               if List.length rows + List.length new_keys > max_rows
               then
-                Error ("over " ^ string_of_int max_rows ^ " rows")
+                Error
+                  (classified Other_error
+                     ("over " ^ string_of_int max_rows ^ " rows"))
               else
-                (* pre-validated: each [kv_set] now succeeds;
-                   propagate defensively if that ever changes *)
+                (* pre-validated: each [kv_set_classified] now
+                   succeeds; propagate defensively if that ever
+                   changes *)
                 let rec apply = function
                   | [] -> Ok ()
                   | (key, value) :: rest -> (
-                      match kv_set db ~now_ms key value with
+                      match kv_set_classified db ~now_ms key value with
                       | Ok () -> apply rest
                       | Error _ as e -> e)
                 in
                 apply pairs))
 
+let kv_set_many db ~now_ms pairs =
+  Result.map_error classified_error_to_string
+    (kv_set_many_classified db ~now_ms pairs)
+
+let kv_delete_classified db key =
+  delete_where_classified db kv_table (function
+    | Text k :: _ -> k = key | _ -> false)
+
 let kv_delete db key =
-  delete_where db kv_table (function Text k :: _ -> k = key | _ -> false)
+  Result.map_error classified_error_to_string
+    (kv_delete_classified db key)
 
 (* Phase 50: explicit batch delete, mirror of [kv_set_many]
    (phase 49).  One [save] (one journal append, one fsync)
@@ -2058,21 +2114,25 @@ let kv_delete db key =
    only failure mode; deletes have no cell/capacity bound).
    An empty batch is [Ok 0] and touches nothing, even
    without a kv table.  Returns rows actually removed. *)
-let kv_delete_many db keys =
+let kv_delete_many_classified db keys =
   match keys with
   | [] -> Ok 0
   | _ -> (
-      match select_all db kv_table with
+      match select_all_classified db kv_table with
       | Error _ as e -> e
       | Ok _ ->
           let rec apply acc = function
             | [] -> Ok acc
             | key :: rest -> (
-                match kv_delete db key with
+                match kv_delete_classified db key with
                 | Ok n -> apply (acc + n) rest
                 | Error _ as e -> e)
           in
           apply 0 keys)
+
+let kv_delete_many db keys =
+  Result.map_error classified_error_to_string
+    (kv_delete_many_classified db keys)
 
 let kv_scan_prefix_classified db prefix =
   Result.map
@@ -2126,11 +2186,11 @@ let machine_init db =
   | Error _ as e -> e
 
 (* INSERT ... ON CONFLICT(id) DO NOTHING *)
-let machine_insert_ignore db ~now_ms id =
-  match check_cells [ Text id ] with
+let machine_insert_ignore_classified db ~now_ms id =
+  match check_cells_classified [ Text id ] with
   | Error _ as e -> e
   | Ok () -> (
-      match select_all db machine_table with
+      match select_all_classified db machine_table with
       | Error _ as e -> e
       | Ok rows ->
           if
@@ -2138,26 +2198,43 @@ let machine_insert_ignore db ~now_ms id =
               (function Text k :: _ -> k = id | _ -> false)
               rows
           then Ok ()
-          else insert db machine_table [ Text id; Null; Int now_ms ])
+          else
+            insert_classified db machine_table
+              [ Text id; Null; Int now_ms ])
+
+let machine_insert_ignore db ~now_ms id =
+  Result.map_error classified_error_to_string
+    (machine_insert_ignore_classified db ~now_ms id)
 
 (* UPDATE machine SET key = ? WHERE id = ? (no row: no-op, as SQL) *)
-let machine_set_key db id key =
-  match check_cells [ Text id; Text key ] with
+let machine_set_key_classified db id key =
+  match check_cells_classified [ Text id; Text key ] with
   | Error _ as e -> e
   | Ok () -> (
       match find_table db machine_table with
-      | None -> Error ("no such table: " ^ machine_table)
+      | None ->
+          Error
+            (classified Other_error
+               ("no such table: " ^ machine_table))
       | Some t ->
-          map_rows_journal db t
+          map_rows_journal_classified db t
             (function
               | [ Text k; _; created ] when k = id ->
                   [ Text k; Text key; created ]
               | row -> row)
           |> Result.map (fun () -> ()))
 
-let machine_delete db id =
-  delete_where db machine_table (function
+let machine_set_key db id key =
+  Result.map_error classified_error_to_string
+    (machine_set_key_classified db id key)
+
+let machine_delete_classified db id =
+  delete_where_classified db machine_table (function
     | Text k :: _ -> k = id | _ -> false)
+
+let machine_delete db id =
+  Result.map_error classified_error_to_string
+    (machine_delete_classified db id)
 
 (* (id, key option) rows in insertion order *)
 let machine_all_classified db =
@@ -2204,15 +2281,18 @@ let account_state_get db =
   | Ok v -> v
   | Error _ -> None
 
-let account_state_set db account org =
+let account_state_set_classified db account org =
   let cell = function Some s -> Text s | None -> Null in
-  match check_cells [ cell account; cell org ] with
+  match check_cells_classified [ cell account; cell org ] with
   | Error _ as e -> e
   | Ok () -> (
       match find_table db account_state_table with
-      | None -> Error ("no such table: " ^ account_state_table)
+      | None ->
+          Error
+            (classified Other_error
+               ("no such table: " ^ account_state_table))
       | Some t -> (
-          match materialize t with
+          match materialize_classified t with
           | Error _ as e -> e
           | Ok () ->
           let row = [ Int 1L; cell account; cell org ] in
@@ -2221,14 +2301,22 @@ let account_state_set db account org =
               (function Int 1L :: _ -> true | _ -> false)
               t.rows
           then begin
-            map_rows_journal db t
+            map_rows_journal_classified db t
               (function Int 1L :: _ -> row | r -> r)
             |> Result.map (fun () -> ())
           end
-          else insert db account_state_table row))
+          else insert_classified db account_state_table row))
+
+let account_state_set db account org =
+  Result.map_error classified_error_to_string
+    (account_state_set_classified db account org)
+
+let account_state_clear_classified db =
+  delete_where_classified db account_state_table (fun _ -> true)
 
 let account_state_clear db =
-  delete_where db account_state_table (fun _ -> true)
+  Result.map_error classified_error_to_string
+    (account_state_clear_classified db)
 
 (* FK ON DELETE SET NULL compensation (phase 20): deleting the
    active account nulls account_state.active_account_id (the
@@ -2238,6 +2326,19 @@ let account_state_clear_active db account_id =
   | Some (Some active, org) when active = account_id ->
       Result.map (fun () -> true) (account_state_set db None org)
   | _ -> Ok false
+
+(* Phase 95: the plain form above reads a corrupt /
+   missing / unreadable account_state table as "not the
+   active account" ([Ok false], indistinguishable from a
+   genuine mismatch); the classified twin refuses on the
+   classified read and writes nothing. *)
+let account_state_clear_active_classified db account_id =
+  match account_state_get_classified db with
+  | Error _ as e -> e
+  | Ok (Some (Some active, org)) when active = account_id ->
+      Result.map (fun () -> true)
+        (account_state_set_classified db None org)
+  | Ok _ -> Ok false
 
 (* ---- permission / event_sequence semantics (phase 5) ----
 
@@ -15872,14 +15973,28 @@ let kv_get_classified db a1 =
 let kv_set db ~now_ms a2 a3 =
   with_db_lock db (fun () -> kv_set db ~now_ms a2 a3)
 
+(* Phase 95: identity-write classified twins take the same
+   per-db lock as their plain forms. *)
+let kv_set_classified db ~now_ms a2 a3 =
+  with_db_lock db (fun () -> kv_set_classified db ~now_ms a2 a3)
+
 let kv_set_many db ~now_ms a2 =
   with_db_lock db (fun () -> kv_set_many db ~now_ms a2)
+
+let kv_set_many_classified db ~now_ms a2 =
+  with_db_lock db (fun () -> kv_set_many_classified db ~now_ms a2)
 
 let kv_delete db a1 =
   with_db_lock db (fun () -> kv_delete db a1)
 
+let kv_delete_classified db a1 =
+  with_db_lock db (fun () -> kv_delete_classified db a1)
+
 let kv_delete_many db a1 =
   with_db_lock db (fun () -> kv_delete_many db a1)
+
+let kv_delete_many_classified db a1 =
+  with_db_lock db (fun () -> kv_delete_many_classified db a1)
 
 let kv_scan_prefix db a1 =
   with_db_lock db (fun () -> kv_scan_prefix db a1)
@@ -15899,11 +16014,21 @@ let machine_init db =
 let machine_insert_ignore db ~now_ms a2 =
   with_db_lock db (fun () -> machine_insert_ignore db ~now_ms a2)
 
+let machine_insert_ignore_classified db ~now_ms a2 =
+  with_db_lock db (fun () ->
+      machine_insert_ignore_classified db ~now_ms a2)
+
 let machine_set_key db a1 a2 =
   with_db_lock db (fun () -> machine_set_key db a1 a2)
 
+let machine_set_key_classified db a1 a2 =
+  with_db_lock db (fun () -> machine_set_key_classified db a1 a2)
+
 let machine_delete db a1 =
   with_db_lock db (fun () -> machine_delete db a1)
+
+let machine_delete_classified db a1 =
+  with_db_lock db (fun () -> machine_delete_classified db a1)
 
 let machine_all db =
   with_db_lock db (fun () -> machine_all db)
@@ -15923,11 +16048,21 @@ let account_state_get_classified db =
 let account_state_set db a1 a2 =
   with_db_lock db (fun () -> account_state_set db a1 a2)
 
+let account_state_set_classified db a1 a2 =
+  with_db_lock db (fun () -> account_state_set_classified db a1 a2)
+
 let account_state_clear db =
   with_db_lock db (fun () -> account_state_clear db)
 
+let account_state_clear_classified db =
+  with_db_lock db (fun () -> account_state_clear_classified db)
+
 let account_state_clear_active db a1 =
   with_db_lock db (fun () -> account_state_clear_active db a1)
+
+let account_state_clear_active_classified db a1 =
+  with_db_lock db (fun () ->
+      account_state_clear_active_classified db a1)
 
 let permission_init db =
   with_db_lock db (fun () -> permission_init db)
