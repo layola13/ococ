@@ -13326,3 +13326,97 @@ id 索引）。冷重开物化 big/mid/plain 后只改 small
   压实第二子步（已物化未变表复用），无格式
   变化。候选尾巴余：增量压实后续子步（物理写
   放大消除、目录变长时部分复用）。
+
+## 第一百三十八阶段（2026-12-25，增量压实第三子步：目录变长部分复用）
+
+选题理由：phase136/137 后候选尾巴两件中，目录
+变长部分复用边际最高——往 packed（带索引）表
+append 使其目录 chunk 表按 8B/256B payload
+增长，OCOC 正常形态（追加消息、journal 压实）
+几乎每轮目录都变长、整轮回退全量重建，复用
+等于没落地；copy_file_range 只省物理写（校验
+仍须读字节），且须新增 C stub，排其后。本阶段
+无格式变更（DUCKDB7），只合成数据，未碰真实
+opencode.db。
+
+### 复现（修前，合成数据）
+
+fixture 四表（big 8000 行居首、mid 1000、small
+10、plain 2000，big/mid/small 带 id 索引，
+snapshot 4,108,429B，目录 108,963B）。冷重开
+往 mid append 100 行（目录长到 109,631B，
++668B）后压实：修前 reused_tables=0、rebuilt
+4,130,588B 全量重写，big 被迫物化；连续三轮
+append、物化后 append、新建表（目录条目增长）
+同样 0 复用。新测试修前 13/20，七处红全是
+目录增长下复用，正确性不变量全绿。
+
+### 机制（lib/duck_db.ml，无格式变更）
+
+- 连续（全量）snapshot 写在目录帧后预留 slack
+  稀疏洞：目录长度的四分之一、上限 64KiB，
+  目录 <8KiB 不预留（小库全量重建便宜、文件
+  保持紧凑）。帧偏移本就全由目录给出，旧
+  reader 读带 slack 文件不变；洞由 seek 跳过、
+  不占物理块。
+- preserving 复用界由「新目录不长于旧目录」
+  改为「新目录帧末端不超过首个复用帧（段/
+  索引）偏移」：增长可吃 slack，也可吃目录
+  后的死帧头空间；越界仍整轮回退全量，回退
+  写重新预留 slack。dead 字节回收阈、损坏帧
+  校验失败分类/措辞、临时文件丢弃、原文件
+  与 journal 不动、原子性（临时文件+fsync+
+  rename），全同 phase136/137。sqlite 路径
+  逐字不变。未用 slack 计入 preserving 轮
+  dead 读数（既有公式）。
+
+### 读数（合成 fixture）
+
+- append 100 行压实：reused_tables=3、reused
+  3,784,433B、rebuilt 587,731B、dead
+  241,572B，big 保持懒；连续三轮 append 与
+  物化后 append 均 3 表复用；新建表后 4 表
+  复用。
+- 一次 append 20000 行（目录增长远超 slack
+  27,240B）：诚实回退全量 reused=0、数据
+  完整；回退后新建表一轮 4 表复用（slack
+  已重预留）。tiny 库（目录 128B）文件
+  1,376B、无 slack。
+
+### 诚实界
+
+- slack 耗尽或 dead 字节先撞回收阈（>1MiB
+  且 >复用/4）仍整轮全量；slack 使 snapshot
+  逻辑长度多至多 64KiB（稀疏）。复用字节仍
+  读/校验/写临时文件，物理写放大未消
+  （copy_file_range/reflink 或格式级段共享
+  仍是后续子步）。未在 bear 真实图验证；
+  真实 opencode.db 未碰，只合成数据；不
+  声称 lion 合并门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2，含
+  pty_daemon）。
+- 新增 test_duck_phase138 20/20 ok（目录增长
+  复用 + big 保持懒、三轮增长、物化复用、
+  新建表、超 slack 回退与重预留、段损坏
+  失败原文件/journal 不动且不记 stats、
+  tiny 无 slack）。修前同 fixture 13/20
+  （见复现）。
+- phase19–137 基线 3257 逐个亲跑全过
+  （phase77 18/18，无偶发）；加 phase138
+  共 3277 ok/0 fail。显式 sqlite 子集
+  10/10（OPENCODE_KV_BACKEND=sqlite，
+  第十九阶段清单）。TMPDIR 钉工作区临时
+  目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并
+  门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；本阶段收增量
+  压实第三子步（目录变长部分复用），无格式
+  变化。候选尾巴余：增量压实后续子步（物理
+  写放大消除）。

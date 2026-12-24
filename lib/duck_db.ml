@@ -416,7 +416,8 @@
    rewrite.  Superseded frames become dead bytes inside
    the snapshot (sparse holes in the temp file); once
    dead bytes pass 1 MiB and a quarter of the reused
-   bytes, or the directory would grow, the rewrite falls
+   bytes, or the directory would grow past the head
+   space phase 138 reserves, the rewrite falls
    back to the old contiguous full rebuild, which
    reclaims them.  Atomicity is unchanged (temp file,
    fsync, rename); a corrupt reused frame fails the
@@ -444,6 +445,24 @@
    frames of materialized-but-unchanged tables too
    (their in-memory rows stay).  No format change.
    See docs/DUCK-DB.md phase 137.
+
+   Phase 138: incremental compaction, third substep.
+   Reuse required the new directory to fit the old
+   directory slot, but appending to a packed table grows
+   its directory chunk table (8 bytes per 256 payload
+   bytes), so ordinary append-then-compact fell back to
+   a full rebuild almost every time.  A contiguous
+   snapshot write now reserves directory slack -- a
+   sparse hole after the directory frame, sized a
+   quarter of the directory capped at 64 KiB, none for
+   small directories -- and a preserving rewrite may
+   grow the directory into that slack (or any dead head
+   space) up to the first reused frame; growth past it
+   still falls back to the full rebuild, which
+   re-reserves slack.  No format change: frame offsets
+   already come from the directory, so older readers
+   read slack files unchanged.  See docs/DUCK-DB.md
+   phase 138.
 
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
@@ -8772,6 +8791,12 @@ type snapshot_plan = {
   pl_header_frame : string;
   pl_dir_len : int;
   pl_dir_offset : int; (* frame offset of the directory *)
+  (* phase 138: sparse slack reserved after the
+     directory frame on a contiguous write, so a later
+     preserving rewrite can grow the directory into it;
+     0 on the preserving layout (slack there is whatever
+     head space the base file already has) *)
+  pl_dir_slack : int;
   pl_segments_end : int; (* offset where index frames begin *)
   (* phase 136: frame bytes copied verbatim (reused
      segment + index frames, trailers included) *)
@@ -8973,11 +8998,27 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
   in
   let header_frame = frame (header_payload db) in
   let dir_offset = String.length magic_v7 + String.length header_frame in
+  (* phase 138: reserve directory slack on a contiguous
+     write.  Directory growth between compactions is
+     dominated by packed chunk tables (8 bytes per 256
+     payload bytes appended to changed tables), so a
+     quarter of the directory -- capped at 64 KiB, and
+     none while the directory is small enough that a
+     full rebuild is cheap -- absorbs many append rounds
+     before the fallback re-reserves it.  The hole is
+     sparse (the writer seeks past it) and no reader
+     assumes frames start right after the directory. *)
+  let dir_slack =
+    match preserve_from with
+    | Some _ -> 0
+    | None ->
+        if dir_len < 8192 then 0 else min 65536 (dir_len / 4)
+  in
   let pos =
     ref
       (match preserve_from with
        | Some cursor -> cursor
-       | None -> dir_offset + 4 + dir_len + 8)
+       | None -> dir_offset + 4 + dir_len + 8 + dir_slack)
   in
   List.iter
     (fun tp ->
@@ -9026,6 +9067,7 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
     pl_header_frame = header_frame;
     pl_dir_len = dir_len;
     pl_dir_offset = dir_offset;
+    pl_dir_slack = dir_slack;
     pl_segments_end = !pos;
     pl_reused_bytes = reused_bytes }
 
@@ -16824,10 +16866,15 @@ let save_snapshot db path =
        fall back to the contiguous full rewrite when
        nothing is reusable, the directory would grow into
        the reused frames, or dead bytes from superseded
-       frames pass the reclaim threshold *)
+       frames pass the reclaim threshold.  Phase 138: the
+       directory may grow past its old slot into the
+       reserved slack (or dead head frames) as long as
+       its new end stays at or before the first reused
+       frame; growth past that still falls back, and the
+       fallback re-reserves slack *)
     let plan, dead_bytes =
       match reuse_ctx with
-      | Some (_, old_dir_len, reuse) ->
+      | Some (_, _old_dir_len, reuse) ->
           let plan =
             snapshot_plan_gen db ~reuse
               ~preserve_from:(Some db.snapshot_len)
@@ -16837,9 +16884,28 @@ let save_snapshot db path =
             - (4 + plan.pl_dir_len + 8)
             - plan.pl_reused_bytes
           in
+          let first_reused =
+            List.fold_left
+              (fun acc tp ->
+                match tp.tp_reuse with
+                | None -> acc
+                | Some segments ->
+                    Array.fold_left
+                      (fun a seg -> min a seg.seg_offset)
+                      acc segments)
+              (List.fold_left
+                 (fun acc (_, _, _, reuse_frame) ->
+                   match reuse_frame with
+                   | Some (offset, _) -> min acc offset
+                   | None -> acc)
+                 db.snapshot_len plan.pl_indexes)
+              plan.pl_tables
+          in
           if
             plan.pl_reused_bytes > 0
-            && plan.pl_dir_len <= old_dir_len && dead >= 0
+            && plan.pl_dir_offset + 4 + plan.pl_dir_len + 8
+               <= first_reused
+            && dead >= 0
             && not (dead > 1024 * 1024 && dead * 4 > plan.pl_reused_bytes)
           then (plan, dead)
           else (snapshot_plan db, 0)
@@ -16907,7 +16973,9 @@ let save_snapshot db path =
            right after the directory slot otherwise *)
         pos :=
           if preserving then db.snapshot_len
-          else plan.pl_dir_offset + 4 + plan.pl_dir_len + 8;
+          else
+            plan.pl_dir_offset + 4 + plan.pl_dir_len + 8
+            + plan.pl_dir_slack;
         List.iter
           (fun tp ->
             Array.iteri
