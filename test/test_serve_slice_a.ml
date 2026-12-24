@@ -5988,4 +5988,160 @@ let () =
             [ Message.ToolText { text = "a56" };
               Message.ToolText { text = "b56" } ]);
 
+  (* D57 (muse 91101, D56 rerun PASS merged): Message_json
+     tool_state and assistant_content codecs remainder -- all
+     status/type arms, optional field omission, compaction
+     encrypted-over-text precedence, decode error arms. *)
+  check "D57 tool_state streaming roundtrip"
+    (Message_json.tool_state_of_json
+       (Message_json.tool_state_to_json
+          (Message.Streaming { input = "in57" }))
+     = Ok (Message.Streaming { input = "in57" }));
+  let running57 =
+    Message.Running
+      { input = [ ("k57", Message.Int 57) ];
+        metadata = [ ("m57", Message.Bool true) ];
+        data = Some (Message.String "d57") }
+  in
+  check "D57 tool_state running roundtrip data"
+    (Message_json.tool_state_of_json
+       (Message_json.tool_state_to_json running57)
+     = Ok running57);
+  check "D57 tool_state running data omitted"
+    (Message_json.tool_state_to_json
+       (Message.Running
+          { input = []; metadata = []; data = None })
+     = Message.Object
+         [ ("status", Message.String "running");
+           ("input", Message.Object []);
+           ("metadata", Message.Object []) ]);
+  let completed57 =
+    Message.Completed
+      { input = [ ("k57", Message.String "v57") ];
+        content = [ Message.ToolText { text = "ok57" } ];
+        metadata = Some [ ("m57", Message.Int 1) ] }
+  in
+  check "D57 tool_state completed roundtrip"
+    (Message_json.tool_state_of_json
+       (Message_json.tool_state_to_json completed57)
+     = Ok completed57
+     && Message_json.tool_state_of_json
+          (Message_json.tool_state_to_json
+             (Message.Completed
+                { input = []; content = []; metadata = None }))
+        = Ok
+            (Message.Completed
+               { input = []; content = []; metadata = None }));
+  let error57 : Message.error =
+    { type_ = "x57"; message = "y57"; status = None;
+      retryAfterMs = None }
+  in
+  let terror57 =
+    Message.Error
+      { input = []; error = error57;
+        content = Some [ Message.ToolText { text = "e57" } ];
+        metadata = Some [] }
+  in
+  check "D57 tool_state error roundtrip optionals"
+    (Message_json.tool_state_of_json
+       (Message_json.tool_state_to_json terror57)
+     = Ok terror57
+     && Message_json.tool_state_of_json
+          (Message_json.tool_state_to_json
+             (Message.Error
+                { input = []; error = error57; content = None;
+                  metadata = None }))
+        = Ok
+            (Message.Error
+               { input = []; error = error57; content = None;
+                 metadata = None }));
+  check "D57 tool_state unknown/missing status error"
+    (Message_json.tool_state_of_json
+       (Message.Object [ ("status", Message.String "paused57") ])
+     = Error "unknown tool state status: paused57"
+     && Message_json.tool_state_of_json (Message.Object [])
+        = Error "missing field: status");
+  check "D57 assistant text roundtrip native"
+    (Message_json.assistant_content_of_json
+       (Message_json.assistant_content_to_json
+          (Message.Text
+             { text = "t57";
+               native = Some [ ("n57", Message.Int 57) ] }))
+     = Ok
+         (Message.Text
+            { text = "t57";
+              native = Some [ ("n57", Message.Int 57) ] })
+     && Message_json.assistant_content_to_json
+          (Message.Text { text = "t57"; native = None })
+        = Message.Object
+            [ ("type", Message.String "text");
+              ("text", Message.String "t57") ]);
+  let reasoning57 =
+    Message.Reasoning
+      { text = "r57"; native = None;
+        time_created = Some 57001L; time_completed = Some 57002L }
+  in
+  check "D57 assistant reasoning roundtrip time"
+    (Message_json.assistant_content_of_json
+       (Message_json.assistant_content_to_json reasoning57)
+     = Ok reasoning57);
+  check "D57 assistant reasoning no time omitted"
+    (Message_json.assistant_content_of_json
+       (Message_json.assistant_content_to_json
+          (Message.Reasoning
+             { text = "r57"; native = None; time_created = None;
+               time_completed = None }))
+     = Ok
+         (Message.Reasoning
+            { text = "r57"; native = None; time_created = None;
+              time_completed = None }));
+  check "D57 compaction encrypted wins over text"
+    (Message_json.assistant_content_to_json
+       (Message.Compaction_part
+          { provider = "p57"; id = Some "c57";
+            encrypted = Some "enc57"; text = Some "plain57" })
+     = Message.Object
+         [ ("type", Message.String "compaction");
+           ("provider", Message.String "p57");
+           ("id", Message.String "c57");
+           ("encrypted", Message.String "enc57") ]);
+  check "D57 compaction text null roundtrip"
+    (Message_json.assistant_content_of_json
+       (Message_json.assistant_content_to_json
+          (Message.Compaction_part
+             { provider = "p57"; id = None; encrypted = None;
+               text = None }))
+     = Ok
+         (Message.Compaction_part
+            { provider = "p57"; id = None; encrypted = None;
+              text = None }));
+  let tool57 =
+    Message.Tool
+      { id = "call57"; name = "bash57"; executed = Some true;
+        native = None; state = completed57;
+        time_created = 57003L; time_ran = Some 57004L;
+        time_completed = Some 57005L }
+  in
+  check "D57 assistant tool roundtrip"
+    (Message_json.assistant_content_of_json
+       (Message_json.assistant_content_to_json tool57)
+     = Ok tool57);
+  check "D57 assistant unknown type error"
+    (Message_json.assistant_content_of_json
+       (Message.Object [ ("type", Message.String "audio57") ])
+     = Error "unknown assistant content type: audio57");
+  check "D57 assistant tool bad executed error"
+    (Message_json.assistant_content_of_json
+       (Message.Object
+          [ ("type", Message.String "tool");
+            ("id", Message.String "call57");
+            ("name", Message.String "bash57");
+            ("executed", Message.String "yes57");
+            ( "state",
+              Message_json.tool_state_to_json
+                (Message.Streaming { input = "" }) );
+            ( "time",
+              Message.Object [ ("created", Message.Int 57003) ] ) ])
+     = Error "expected boolean");
+
   print_endline "test_serve_slice_a ok"
