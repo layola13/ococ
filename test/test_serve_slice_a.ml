@@ -8237,4 +8237,75 @@ let () =
      first_round = [ "first"; "second" ]
      && List.rev !hits = [ "first"; "late" ]);
 
+  (* D78 (muse 91572, D77 PASS merged): Pty_protocol -- basic
+     decode/meta/chunks were pinned before this face
+     (test_ut_core5/14). Pins the remainder: replay_chunk value,
+     meta_frame exact bytes at 0/negative/large cursor, chunks at
+     exact multiples with content order, Text passthrough without
+     validation, and the strict UTF-8 boundary table (overlong,
+     surrogate, past U+10FFFF, truncated, lone continuation). *)
+  check "D78 replay_chunk value" (Pty_protocol.replay_chunk = 65536);
+  check "D78 meta_frame exact bytes"
+    (Pty_protocol.meta_frame 0 = "\000{\"cursor\":0}"
+     && Pty_protocol.meta_frame (-1) = "\000{\"cursor\":-1}"
+     && Pty_protocol.meta_frame 123456789
+        = "\000{\"cursor\":123456789}");
+  check "D78 chunks exact multiple"
+    (let data = String.make (2 * Pty_protocol.replay_chunk) 'y' in
+     match Pty_protocol.chunks data with
+     | [ a; b ] ->
+         String.length a = Pty_protocol.replay_chunk
+         && String.length b = Pty_protocol.replay_chunk
+         && a ^ b = data
+     | _ -> false);
+  check "D78 chunks content order across boundary"
+    (let data =
+       String.make Pty_protocol.replay_chunk 'a' ^ "bc"
+     in
+     match Pty_protocol.chunks data with
+     | [ a; b ] ->
+         a = String.make Pty_protocol.replay_chunk 'a' && b = "bc"
+     | _ -> false);
+  check "D78 decode text not validated"
+    (Pty_protocol.decode_input (Pty_protocol.Text "\xff\xfe")
+     = Some "\xff\xfe"
+     && Pty_protocol.decode_input (Pty_protocol.Text "") = Some "");
+  check "D78 decode binary empty and multibyte"
+    (Pty_protocol.decode_input (Pty_protocol.Binary "") = Some ""
+     && Pty_protocol.decode_input
+          (Pty_protocol.Binary "\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80")
+        = Some "\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80");
+  check "D78 utf8 valid extremes"
+    (Pty_protocol.valid_utf8 ""
+     && Pty_protocol.valid_utf8 "\x7f"
+     && Pty_protocol.valid_utf8 "\xc2\x80"
+     && Pty_protocol.valid_utf8 "\xdf\xbf"
+     && Pty_protocol.valid_utf8 "\xe0\xa0\x80"
+     && Pty_protocol.valid_utf8 "\xed\x9f\xbf"
+     && Pty_protocol.valid_utf8 "\xee\x80\x80"
+     && Pty_protocol.valid_utf8 "\xef\xbf\xbf"
+     && Pty_protocol.valid_utf8 "\xf0\x90\x80\x80"
+     && Pty_protocol.valid_utf8 "\xf4\x8f\xbf\xbf");
+  check "D78 utf8 overlong rejected"
+    (not (Pty_protocol.valid_utf8 "\xc0\x80")
+     && not (Pty_protocol.valid_utf8 "\xc1\xbf")
+     && not (Pty_protocol.valid_utf8 "\xe0\x80\x80")
+     && not (Pty_protocol.valid_utf8 "\xe0\x9f\xbf")
+     && not (Pty_protocol.valid_utf8 "\xf0\x80\x80\x80")
+     && not (Pty_protocol.valid_utf8 "\xf0\x8f\xbf\xbf"));
+  check "D78 utf8 surrogate and past-max rejected"
+    (not (Pty_protocol.valid_utf8 "\xed\xa0\x80")
+     && not (Pty_protocol.valid_utf8 "\xed\xbf\xbf")
+     && not (Pty_protocol.valid_utf8 "\xf4\x90\x80\x80")
+     && not (Pty_protocol.valid_utf8 "\xf5\x80\x80\x80")
+     && not (Pty_protocol.valid_utf8 "\xfe"));
+  check "D78 utf8 truncated and lone continuation rejected"
+    (not (Pty_protocol.valid_utf8 "\x80")
+     && not (Pty_protocol.valid_utf8 "a\xbfb")
+     && not (Pty_protocol.valid_utf8 "\xc3")
+     && not (Pty_protocol.valid_utf8 "\xe2\x82")
+     && not (Pty_protocol.valid_utf8 "\xf0\x9f\x98")
+     && not (Pty_protocol.valid_utf8 "\xc3\x28")
+     && not (Pty_protocol.valid_utf8 "\xe2\x28\xac"));
+
   print_endline "test_serve_slice_a ok"
