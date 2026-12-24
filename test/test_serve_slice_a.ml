@@ -10057,4 +10057,86 @@ let () =
       | Ok _ -> false));
 
 
+
+  (* D96 (muse 91877 self-select, D95 rerun PASS): Mime pure
+     remainder -- extension/file media type, essence and
+     media_type_extension aliases, is_text UTF-8/control edges,
+     detect_media_type RIFF/FORM/ID3/AAC/Ogg/flac branches,
+     base64 validation/decode edges, is_textual suffixes.
+     Existing pins: ut_core2/core13 (detect containers, pdf-in-text,
+     essence happy, base64 happy, is_textual happy). *)
+  (let module M = Mime in
+   check "D96 extension_media_type case and misses"
+     (M.extension_media_type "a.PNG" = Some "image/png"
+      && M.extension_media_type ".md" = Some "text/markdown"
+      && M.extension_media_type "a.tar.gz" = None
+      && M.extension_media_type "noext" = None
+      && M.extension_media_type "a." = None
+      && M.extension_media_type "dir.x/file" = None);
+   check "D96 file_media_type sniff beats extension"
+     (M.file_media_type "\x89PNG\r\n\x1a\n" "a.txt" = Some "image/png"
+      && M.file_media_type "hello" "a.md" = Some "text/markdown"
+      && M.file_media_type "hello" "a.zzz" = None);
+   check "D96 media_type_extension aliases and first match"
+     (M.media_type_extension "audio/mp3" = Some "mp3"
+      && M.media_type_extension "Audio/X-WAV; codecs=1" = Some "wav"
+      && M.media_type_extension "image/jpeg" = Some "jpg"
+      && M.media_type_extension "image/heif" = Some "heif"
+      && M.media_type_extension "application/octet-stream" = None);
+   check "D96 essence trim lower and empty"
+     (M.essence "\t Text/HTML ; charset=utf-8" = "text/html"
+      && M.essence "" = "" && M.essence " ; x" = "");
+   check "D96 is_text empty nul truncated utf8"
+     (M.is_text "" && not (M.is_text "a\000b")
+      && M.is_text "abc\xe4\xb8" && not (M.is_text "abc\xe4x"));
+   check "D96 is_text overlong and surrogate rejected"
+     (not (M.is_text "\xc0\x80") && not (M.is_text "\xed\xa0\x80")
+      && M.is_text "\xe4\xb8\xad");
+   check "D96 is_text control ratio boundary"
+     (M.is_text "\x01\x01\x01abcdefg"
+      && not (M.is_text "\x01\x01\x01\x01abcdef"));
+   check "D96 detect_media_type riff form branches"
+     (M.detect_media_type "RIFF\x00\x00\x00\x00WAVE" = Some "audio/wav"
+      && M.detect_media_type "RIFF\x00\x00\x00\x00AVI "
+         = Some "video/x-msvideo"
+      && M.detect_media_type "RIFF\x00\x00\x00\x00XXXX" = None
+      && M.detect_media_type "FORM\x00\x00\x00\x00AIFC" = Some "audio/aiff");
+   check "D96 detect_media_type id3 version gate aac flac"
+     (M.detect_media_type "ID3\x03\x00" = Some "audio/mpeg"
+      && M.detect_media_type "ID3\x05\x00" = None
+      && M.detect_media_type "\xff\xf1\x00" = Some "audio/aac"
+      && M.detect_media_type "fLaC\x00" = Some "audio/flac");
+   check "D96 ogg theora is video plain ogg is audio"
+     (M.detect_media_type
+        ("OggS\000" ^ String.make 23 '\000' ^ "\x80theora")
+      = Some "video/ogg"
+      && M.detect_media_type "OggS\000rest" = Some "audio/ogg");
+   check "D96 gif8 short header not media but text"
+     (M.detect_media_type "GIF8" = Some "image/gif"
+      && M.detect_media "GIF8xx" = None
+      && M.detect "GIF8xx" = "text/plain");
+   check "D96 base64 validation padding edges"
+     (M.is_valid_base64 "QQ" && M.is_valid_base64 "QQQ"
+      && M.is_valid_base64 " QU JD "
+      && not (M.is_valid_base64 "Q===")
+      && not (M.is_valid_base64 "QQ==QQ")
+      && not (M.is_valid_base64 "===="));
+   check "D96 base64_decode padding and partial"
+     (M.base64_decode "QUJD" = "ABC" && M.base64_decode "QQ==" = "A"
+      && M.base64_decode "QUI=" = "AB"
+      && M.base64_decode "QUJDRA==" = "ABCD"
+      && M.base64_decode "QU" = "");
+   check "D96 detect_media_from_base64 jpeg whitespace short"
+     (M.detect_media_from_base64 "/9j/" = Some "image/jpeg"
+      && M.detect_media_from_base64 "iVBO Rw0KGgo=" = Some "image/png"
+      && M.detect_media_from_base64 "QQ==" = None);
+   check "D96 is_textual suffixes and audio_video roster"
+     (M.is_textual "application/javascript"
+      && M.is_textual "application/x-javascript"
+      && M.is_textual "+json" && not (M.is_textual "text")
+      && not (M.is_textual "application/octet-stream")
+      && List.length M.audio_video = 15
+      && List.mem "video/3gpp" M.audio_video
+      && not (List.mem "image/png" M.audio_video)));
+
   print_endline "test_serve_slice_a ok"
