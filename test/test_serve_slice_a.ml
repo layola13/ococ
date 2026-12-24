@@ -8308,4 +8308,127 @@ let () =
      && not (Pty_protocol.valid_utf8 "\xc3\x28")
      && not (Pty_protocol.valid_utf8 "\xe2\x28\xac"));
 
+  (* D79 (muse 91580, D78 PASS merged): Provider_options_v1 --
+     basic provider/compatible splits were pinned before this
+     face (test_ut_core5). Pins the remainder: non-object and
+     empty inputs, duplicate headers/body keys (first overlay
+     wins, every copy leaves settings), non-object overlays,
+     empty overlays staying Some [], header values filtered to
+     strings only with order kept, model identity, the exact
+     compatible_keys table, and case-sensitive compatible
+     classification with duplicates preserved. *)
+  check "D79 provider non-object empty"
+    (let r = Provider_options_v1.provider (Json.Array []) in
+     r.Provider_options_v1.settings = []
+     && r.Provider_options_v1.headers = None
+     && r.Provider_options_v1.body = None
+     && (Provider_options_v1.provider Json.Null).Provider_options_v1.settings
+        = []
+     && (Provider_options_v1.provider (Json.Object []))
+          .Provider_options_v1.headers
+        = None);
+  check "D79 provider duplicate overlays first wins"
+    (let r =
+       Provider_options_v1.provider
+         (Json.Object
+            [
+              ("headers", Json.Object [ ("a", Json.String "1") ]);
+              ("keep", Json.Bool true);
+              ("headers", Json.Object [ ("b", Json.String "2") ]);
+              ("body", Json.Object [ ("x", Json.Number "1") ]);
+              ("body", Json.Object [ ("y", Json.Number "2") ]);
+            ])
+     in
+     r.Provider_options_v1.settings = [ ("keep", Json.Bool true) ]
+     && r.Provider_options_v1.headers = Some [ ("a", "1") ]
+     && r.Provider_options_v1.body = Some [ ("x", Json.Number "1") ]);
+  check "D79 provider non-object overlays dropped"
+    (let r =
+       Provider_options_v1.provider
+         (Json.Object
+            [
+              ("headers", Json.String "nope");
+              ("body", Json.Array [ Json.Bool true ]);
+              ("keep", Json.Null);
+            ])
+     in
+     r.Provider_options_v1.settings = [ ("keep", Json.Null) ]
+     && r.Provider_options_v1.headers = None
+     && r.Provider_options_v1.body = None);
+  check "D79 provider empty overlays stay some"
+    (let r =
+       Provider_options_v1.provider
+         (Json.Object
+            [ ("headers", Json.Object []); ("body", Json.Object []) ])
+     in
+     r.Provider_options_v1.settings = []
+     && r.Provider_options_v1.headers = Some []
+     && r.Provider_options_v1.body = Some []);
+  check "D79 headers string-only order kept"
+    (let r =
+       Provider_options_v1.provider
+         (Json.Object
+            [
+              ( "headers",
+                Json.Object
+                  [
+                    ("z", Json.String "last-alpha");
+                    ("n", Json.Number "3");
+                    ("a", Json.String "");
+                    ("o", Json.Object []);
+                    ("z", Json.String "dup");
+                  ] );
+            ])
+     in
+     r.Provider_options_v1.headers
+     = Some [ ("z", "last-alpha"); ("a", ""); ("z", "dup") ]);
+  check "D79 model identity and is_record"
+    (Provider_options_v1.model (Json.Object [ ("a", Json.Bool true) ])
+     = Json.Object [ ("a", Json.Bool true) ]
+     && Provider_options_v1.model Json.Null = Json.Null
+     && Provider_options_v1.is_record (Json.Object [])
+     && not (Provider_options_v1.is_record (Json.Array []))
+     && not (Provider_options_v1.is_record (Json.String "x")));
+  check "D79 compatible_keys exact table"
+    (Provider_options_v1.compatible_keys
+     = [
+         "apiKey"; "baseURL"; "headers"; "body"; "extraBody";
+         "timeout"; "chunkTimeout"; "headerTimeout"; "disabled";
+         "reasoningEffort"; "textVerbosity"; "user";
+         "strictJsonSchema";
+       ]);
+  check "D79 compatible case-sensitive duplicates kept"
+    (let r =
+       Provider_options_v1.compatible_model
+         (Json.Object
+            [
+              ("Timeout", Json.Number "1");
+              ("timeout", Json.Number "2");
+              ("timeout", Json.Number "3");
+              ("custom", Json.Bool true);
+              ("custom", Json.Bool false);
+            ])
+     in
+     r.Provider_options_v1.compatible_settings
+     = [ ("timeout", Json.Number "2"); ("timeout", Json.Number "3") ]
+     && r.Provider_options_v1.compatible_body
+        = Some
+            [
+              ("Timeout", Json.Number "1");
+              ("custom", Json.Bool true);
+              ("custom", Json.Bool false);
+            ]);
+  check "D79 compatible non-object and all-known"
+    (let r = Provider_options_v1.compatible_model (Json.String "x") in
+     r.Provider_options_v1.compatible_settings = []
+     && r.Provider_options_v1.compatible_body = None
+     && (Provider_options_v1.compatible_model
+           (Json.Object
+              [
+                ("apiKey", Json.String "k");
+                ("strictJsonSchema", Json.Bool true);
+              ]))
+          .Provider_options_v1.compatible_body
+        = None);
+
   print_endline "test_serve_slice_a ok"
