@@ -3497,4 +3497,77 @@ let () =
   check "D32-cap unproposed none past general cap"
     (decide_d32 state_d32 unproposed_d32 = None);
 
+  (* ===== D33 exact jitter scaling =====
+     Face: exact jitter scaling at policy level, test-only,
+     no product change (muse 89983 approved; recon sent
+     89976). D28-D32 inject jitter 1.0; drain legs pin
+     only the in_jitter range x[0.8,1.2]. Exact ceil,
+     general no-recap, unreachable recap and
+     jitter-before-retry-after-max are unpinned exactly.
+     Source sr_retry_delay_ms (base 2000<<index, index>=3
+     base 10000, ceil(base*jitter), retry-after max after
+     jitter, bounded 900000), sr_unreachable_delay_ms
+     (base 2000<<count, count>=4 base 30000, ceil, recap
+     30000). Legs call retry_policy_decision directly
+     with injected jitter and fixed now_ms, as D30-D32.
+     (D33-general-no-recap) jitter 1.2 provider x4 ->
+     2400/4800/9600/12000. Falsifier: recap at 10000.
+     (D33-ceil-fraction) jitter 0.8001 provider -> 1601
+     (2000*0.8001=1600.2). Falsifier: trunc/floor 1600.
+     (D33-unreachable-recap) jitter 1.2 ENOTFOUND x5 ->
+     2400/4800/9600/19200/30000 (count 4: 36000 recap).
+     Falsifier: no recap 36000.
+     (D33-retry-after-vs-jitter) jitter 1.2 rate-limit
+     retry_after 2000 -> 2400; fresh retry_after 3000
+     -> 3000. Falsifier: jitter after max gives 3600
+     on the second leg. *)
+  let decide_d33 state error =
+    match Session_runner.retry_policy_decision state error with
+    | Some d -> Some (d.Session_runner.delay_ms, d.Session_runner.retry)
+    | None -> None
+  in
+  let fresh_d33 jitter =
+    Session_runner.fresh_retry_state ~jitter:(fun () -> jitter)
+      ~now_ms:(fun () -> 1_000_000) ()
+  in
+  let state_d33 = fresh_d33 1.2 in
+  check "D33-general-no-recap index zero"
+    (decide_d33 state_d33 (failing_error "provider" "boom")
+     = Some (2400, true));
+  check "D33-general-no-recap index one"
+    (decide_d33 state_d33 (failing_error "provider" "boom")
+     = Some (4800, true));
+  check "D33-general-no-recap index two"
+    (decide_d33 state_d33 (failing_error "provider" "boom")
+     = Some (9600, true));
+  check "D33-general-no-recap index three capped base"
+    (decide_d33 state_d33 (failing_error "provider" "boom")
+     = Some (12000, true));
+  let state_d33 = fresh_d33 0.8001 in
+  check "D33-ceil-fraction"
+    (decide_d33 state_d33 (failing_error "provider" "boom")
+     = Some (1601, true));
+  let state_d33 = fresh_d33 1.2 in
+  let unreachable_d33 =
+    unreachable_error ~retryable:true "ENOTFOUND"
+  in
+  check "D33-unreachable-recap count zero"
+    (decide_d33 state_d33 unreachable_d33 = Some (2400, true));
+  check "D33-unreachable-recap count one"
+    (decide_d33 state_d33 unreachable_d33 = Some (4800, true));
+  check "D33-unreachable-recap count two"
+    (decide_d33 state_d33 unreachable_d33 = Some (9600, true));
+  check "D33-unreachable-recap count three"
+    (decide_d33 state_d33 unreachable_d33 = Some (19200, true));
+  check "D33-unreachable-recap count four recapped"
+    (decide_d33 state_d33 unreachable_d33 = Some (30000, true));
+  let state_d33 = fresh_d33 1.2 in
+  check "D33-retry-after-vs-jitter below jittered"
+    (decide_d33 state_d33 (retry_after_error "rate-limit" 2_000)
+     = Some (2400, true));
+  let state_d33 = fresh_d33 1.2 in
+  check "D33-retry-after-vs-jitter above jittered"
+    (decide_d33 state_d33 (retry_after_error "rate-limit" 3_000)
+     = Some (3000, true));
+
   print_endline "test_serve_slice_a ok"
