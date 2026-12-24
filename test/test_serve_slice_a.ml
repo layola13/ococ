@@ -6951,4 +6951,59 @@ let () =
      && r1.Tool_model_policy.direct = []
      && r2.Tool_model_policy.direct = []);
 
+
+  (* D66 (muse 91335): Fuzzy_accents fold table -- zero direct
+     test references before this face. The table is consumed by
+     binary search in Fuzzy.remove_accents, so key order is a
+     load-bearing invariant, not cosmetics. *)
+  check "D66 fold table length and endpoints"
+    (Array.length Fuzzy_accents.fold = 611
+     && Fuzzy_accents.fold.(0) = (0xc0, "A")
+     && Fuzzy_accents.fold.(609) = (0x212a, "K")
+     && Fuzzy_accents.fold.(610) = (0x212b, "A"));
+  check "D66 fold keys strictly increasing for binary search"
+    (let ok = ref true in
+     for i = 0 to Array.length Fuzzy_accents.fold - 2 do
+       if fst Fuzzy_accents.fold.(i) >= fst Fuzzy_accents.fold.(i + 1)
+       then ok := false
+     done;
+     !ok);
+  check "D66 combining marks 0300-036f all present and dropped"
+    (let lookup cp =
+       Array.find_opt (fun (k, _) -> k = cp) Fuzzy_accents.fold
+     in
+     let ok = ref true in
+     for cp = 0x300 to 0x36f do
+       match lookup cp with
+       | Some (_, "") -> ()
+       | _ -> ok := false
+     done;
+     !ok
+     && Array.fold_left
+          (fun n (_, v) -> if v = "" then n + 1 else n)
+          0 Fuzzy_accents.fold
+        = 112);
+  check "D66 non-decomposing letters absent from fold"
+    (List.for_all
+       (fun cp ->
+         not (Array.exists (fun (k, _) -> k = cp) Fuzzy_accents.fold))
+       [ 0xc6; 0xd0; 0xd7; 0xd8; 0xde; 0xdf; 0xe6; 0xf0; 0xf7; 0xf8;
+         0xfe; 0x131; 0x152; 0x153; 0x141; 0x142; 0x370 ]);
+  check "D66 spot folds latin extended and vietnamese"
+    (let lookup cp =
+       Option.map snd
+         (Array.find_opt (fun (k, _) -> k = cp) Fuzzy_accents.fold)
+     in
+     lookup 0xc7 = Some "C" && lookup 0xd1 = Some "N"
+     && lookup 0xff = Some "y" && lookup 0x130 = Some "I"
+     && lookup 0x178 = Some "Y" && lookup 0x1edf = Some "o"
+     && lookup 0x1ee0 = Some "O" && lookup 0x1ef8 = Some "Y");
+  check "D66 escape folds keep the undecomposed letter"
+    (let lookup cp =
+       Option.map snd
+         (Array.find_opt (fun (k, _) -> k = cp) Fuzzy_accents.fold)
+     in
+     lookup 0x1e2 = Some "\u{c6}" && lookup 0x1e3 = Some "\u{e6}"
+     && lookup 0x1fe = Some "\u{d8}" && lookup 0x1ff = Some "\u{f8}");
+
   print_endline "test_serve_slice_a ok"
