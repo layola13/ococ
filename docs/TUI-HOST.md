@@ -5742,3 +5742,299 @@ tabhistwire (TH_SEGMENT) and concatenates
 in oracle order. Pty --script tabhistwire
 preset added. Mini Kit untouched; AJ2 not
 executed; nothing added to 25027.
+
+Leaderwire wiring landed (TUI99, parent
+f954eff28802 TUI98 tabhistwire, cumulative
+820): segment leaderwire, tui_bin +
+tui_host orchestration only, no lib module
+re-ported, no new extern, payload/root
+untouched. Delta: lib leader default is
+ctrl+x (tui_keybind.ml leader_default and
+the leader definition; config can override
+or disable it, unwired below) and arming
+it registers a timed pending layer
+(tui_app.ml arm_leader / leader_pending /
+leader_deadline, deadline = now +
+leader_timeout_ms / 1000 with the timeout
+default 2000 ms from tui_data.ml
+leader_timeout_of_config, invalid config
+values fall back to 2000): while pending,
+escape and backspace clear the sequence,
+a digit goes to the tab layer as
+Leader_digit (0 selects tab 10, sidebar
+nth_opt activate, out of range silent), w
+goes to the tab layer as Leader_w
+(session.tab.close: close_tab removes the
+active tab, the next active is the
+following tab else the previous else none,
+and record_closed removes any older entry
+for the id, appends id at its old index
+and drops the oldest excess over the cap
+of 25; active outside the tabs table is a
+silent no-op), any other key resolves
+through the command shortcut table and
+then the leader_commands registry (first
+definition order, <leader>q is
+session.queued_prompts while prompts are
+queued else app.exit only while the prompt
+is empty and a non-empty prompt swallows
+the key, <leader>i prefers
+prompt.images.view when the draft has
+attachments over session.media.view), a
+miss is consumed with pending cleared, and
+an expired pending (now >= deadline) falls
+through to normal handling for that key;
+but the hw layer had no pending state, so
+plain ctrl+x fell into the ctrl-continue
+route and the next key routed normally
+(leader digit inserted, leader w inserted),
+while the bin has no tabs or closed input.
+ThHw gains a leader switch, a
+leader_pending flag, a leader_deadline and
+a leader_now clock, default off/0 so every
+prior entry stays frozen and prior oracle
+lines stay byte-identical; the bin entry
+(now from the existing monotonic extern,
+the same clock scrollwire/toastwire use)
+and the leaderwire script (now|<ms>
+injection sets the leader clock) turn it
+on (legacy/alt/fnkey/x10/urxvt/altctrl/
+keypad/visual/acmove/ctrlshift/undo/
+graphe/wide/shiftab/ctrltab/alttab/
+unread/tabselect/reopen/tabhist stay 1).
+Leader on, plain byte 0x18 and kitty
+ESC[120;5u / ESC[88;5u (kind1 mods == 4
+exactly, code 88 or 120) arm pending with
+deadline leader_now + 2000, label
+leader-pending, never the ke ctrl route,
+ac complete or literal; ctrl+shift+x
+(mods 5), alt+x (mods 2) and alt+ctrl x
+(mods 6) keep their routes, and the
+decoder folds super into meta so super+x
+(wire 9) takes the meta route and does not
+arm, as disclosed below. While pending
+and unexpired the next key resolves in
+the leader layer and pending clears
+either way: escape (plain 0x1b or kind3
+mods 0, intercepted before the selection-
+key route as lib resolves the leader
+layer first) and backspace (plain 0x08 /
+0x7f or kind6 mods 0) label leader-clear
+with no ac hide, no delete and no
+selection clear; a plain digit (byte or
+kind1 mods 0) reuses the tabs table nth
+select, label session-tab-select:<id> or
+session-tab-empty when the table is empty
+or the digit is out of range; w closes
+the active tab, label
+session-tab-close:<id> with tabs_csv
+shrunk, tab_cur moved to the following
+else previous else empty tab and the
+closed stack updated by record_closed
+dedupe-append cap 25 (entries id@index,
+the same closed_csv reopenwire consumes,
+so leader w then ctrl+shift+t reopens at
+the old index), or session-tab-close-empty
+when the table is empty or the active tab
+is not in it, with the closed stack
+unchanged; return (plain CR/LF or kind4
+mods 0) labels leader-cmd:prompt.queue
+with no submit; plain arrows label
+leader-cmd:terminal.close (up),
+terminal.select (down), pane.focus.left
+and pane.focus.right; a known letter
+labels leader-cmd:<id> from the default
+<leader> table (a agent.list, b
+session.sidebar.toggle, c session.compact,
+e prompt.editor, f session.find, g
+session.timeline, i session.media.view, l
+session.list, m model.list, n session.new,
+o media.pip.expand, p media.pip.toggle, r
+session.redo, s opencode.status, t
+terminal.toggle, u session.undo, x
+session.export, y messages.copy, q
+app.exit only while the prompt text is
+empty) with no real dispatch, no dialog,
+no editor exec and no exit; every other
+key is a consumed miss, label
+leader-consume, including uppercase
+letters (lib text carries shift and
+key_equal normalizes to shift+<letter>,
+which no default leader binding matches,
+so leader W does not close), space, tab,
+ctrl letters (ctrl+x again does not
+re-arm, ctrl+p does not move ac, ctrl+c
+does not interrupt), alt letters, fnkeys
+and a non-ascii text unit consumed whole;
+either way no ac move, no complete, no
+refresh, no prompt-history recall, no
+literal insert, and ac visible/query/
+selected state is untouched; the visual
+goal clears as for any other key. Release
+events (kind14) keep the release-drop
+route and do not clear pending. Expiry is
+checked on the resolving key: leader_now
+>= deadline clears pending and that key
+falls through to its normal route (a digit
+inserts, w inserts, escape hides ac, ctrl+x
+re-arms with a fresh deadline); there is
+no timer paint or muted-border rendering
+while pending. The script tabs are the
+fixture tab-a,tab-b with unread tab-b,
+closed tab-c@1 and history
+tab-a,tab-c,tab-b idx 0, and the tabs|<csv>
+/ tab|<id> / unread|<csv> / closed|<csv> /
+hist|<csv> / histidx|<n> injections replace
+them alongside now|<ms>; the bin tabs and
+closed input stay empty until their
+session face wires, so bin leader digit
+and leader w are the empty-table no-op
+labels: no complete, no refresh, ac
+unchanged, no literal insert, and bin
+leader commands label only. Bracketed-
+paste state is never intercepted (plain
+ctrl+x and digit/w bytes inside paste stay
+literal, the decoder leader paste guard
+keeps kitty ESC[120;5u bytes plain literal
+inside paste where the kitty CSI path
+previously extracted them, other kitty
+forms inside paste keep the prior
+extraction, disclosed, and paste start/end
+do not clear a pending leader, so the
+first key after paste:end still resolves
+in the leader layer), a split CSI tail
+waits in pending while a lone ESC is a
+plain Escape immediately (alt split
+disclosed), plain chunks flush before the
+extracted key so arrival order is kept (an
+arm and its resolving byte in one plain
+chunk resolve in order), caps/SGR/paste/
+kitty/legacy/fnkey/x10/urxvt/alt/altctrl/
+keypad/shiftab/ctrltab/alttab/unread/
+tabselect/reopen/tabhist priority outside
+pending is unchanged, and line mode never
+paints, selects, or copies, as before. Not
+wired, disclosed per item: real dispatch
+of leader commands (labels only, no dialog
+open, no session switch/create, no editor
+exec, no sidebar/terminal/pane action, no
+app.exit), config override of the leader
+key and leader.timeout (ctrl+x and 2000 ms
+are fixed; leader false/none disabling and
+a custom leader key do not apply),
+leader_commands and command-shortcut real
+sources (the default <leader> table is
+baked in as labels; plugin/user commands
+with <leader> or ctrl+x shortcuts, the
+session.queued_prompts queued guard and
+the prompt.images.view attachment priority
+have no input here, so leader q is
+app.exit-or-swallow by prompt emptiness
+only and leader i is always
+session.media.view), session.quick_switch
+slots (leader digit is tab select, as the
+lib tab layer takes digits first), tabs/
+closed real source/persistence in the bin
+(empty until the session face wires) and
+tab close side effects beyond the table
+(history recording, unread mark-read,
+session teardown), dialog/modal leader
+(pending inside a dialog, dialog escape/
+backspace precedence), terminal-pane
+leader (ctrl+x t/up closes the pane, other
+keys forward with the ctrl+x prefix),
+agent.cycle.reverse (lib default none), ac
+reverse move, dialog shift-tab reverse
+step, agent color sync and paint agent
+name, agents real source in the bin, 1005
+utf8 mouse (byte ambiguity with X10, not
+enabled on enter), modifyOtherKeys
+ESC[27;mods;code~, CSI E center, CSI
+letter forms with a non-1 first field,
+private-marker CSI bodies, super+z and
+super+shift+z undo/redo and super+a
+Select_all (the decoder folds super into
+meta, so super+x takes the meta route and
+does not arm), legacy 0x1f ctrl+- byte on
+its own, alt split across reads, ESC+NUL
+plain verbatim, kitty meta+shift a/e
+select variants, pasted/mentions/files
+chip snapshot restore, drive-phase leader
+poll-consumed while a submit drive runs
+(pending is neither resolved nor cleared
+by drive-consumed keys), leader pending
+muted paint, full UAX #29 segmentation,
+word-step grapheme classes, transcript
+off-screen stitch + sidebar/tab clip,
+dialog/tab/scrollbar/transcript mouse
+targets beyond the toast box, edge
+autoscroll, host clipboard spawn (no spawn
+extern; OSC52 only), editor real-exec,
+system theme generation, save_setting
+write-back, dialog-theme-list, theme
+toggle/ac dispatch, oklch full migration
+and the full token set (subset only).
+Script injections disclosed per item:
+reply| raw decoder bytes (the leaderwire
+cases feed real plain/kitty bytes through
+th_decoder_feed, not ev| key injection,
+except the named ev| forms) plus now|<ms>
+leader clock and tabs|/tab|/unread|/
+closed|/hist|/histidx| table/current/stack/
+history injection and agents|/agent| and
+edit|<key>/cursor|<n> and resize|<cols>x
+<rows> and tdirs|/tfile|/tclear/tdisc and
+cfg|/tui|/envc|/mux|/speed|/accel|/show|/
+dismiss/activate/tick and tp| transport
+settle as tabhistwire. Caps/theme/paint/
+settle/mouse/selection/scroll/toast/
+manual/multiclick/themedisc/builtin/v2/
+wide/graphe/edit/undo/legacy/alt/
+ctrlshift/acmove/visual/fnkey/x10/urxvt/
+altctrl/keypad/shiftab/ctrltab/alttab/
+unread/tabselect/reopen/tabhist semantics
+unchanged: caps scheme recorded only,
+theme cli.json semantics, focus-in/resize
+invalidate, sync/truecolor disclosure,
+mouse status facts, enter 1003h + 1015h,
+selwire OSC52 copy, scrollwire speed/
+acceleration, toastwire queue/overlay,
+manualwire right/Ctrl+C copy + selection-
+key clear, multiclickwire word/line
+selection, themediscwire custom discovery,
+builtinwire 32 builtin v1 themes, v2wire
+opencode-classic + custom v2 paint subset,
+widewire display-width cells, graphewire
+grapheme paint/selection/multiclick/toast,
+editwire grapheme edit step/delete,
+undowire ctrl+-/ctrl+. undo/redo + ctrl+d
+Delete, legacywire legacy CSI/SS3 key
+decode, altwire alt/meta ESC-prefix decode,
+ctrlshiftwire ctrl+shift select/delete-line
++ ctrl letter lowercasing, acmovewire
+ctrl+p/n autocomplete move, visualwire
+visual-row home/end + shift+up/down select,
+fnkeywire F13-F20/linux/SS3 key decode,
+x10wire legacy X10 mouse decode, urxvt 1015
+mouse decode, altctrlwire ESC+ctrl/CR/LF/
+TAB/BS decode, keypadwire SS3 keypad
+operator/enter decode, shiftabwire
+shift-tab agent.cycle, ctrltabwire ctrl+tab
+session tab cycle, alttabwire alt+down/up
+session tab cycle, unreadwire
+alt+shift+down/up unread tab cycle,
+tabselectwire ctrl+digit session tab select,
+reopenwire ctrl+shift+t session tab reopen,
+tabhistwire ctrl+i session tab history
+forward. Validation is native only: oracle
+double-run (byte mirror) + dump-sa +
+build-asm (SA_NO_INLINE=1, --fn-size-error
+5000) + as/ld segmented run 0 diff;
+run-file disabled. The whole-harness native
+run exhausts the static 256 MiB heap arena,
+so the runner executes the prior segments
+plus leaderwire (TH_SEGMENT) and
+concatenates in oracle order. Pty --script
+leaderwire preset added. Mini Kit
+untouched; AJ2 not executed; nothing added
+to 25027.

@@ -566,6 +566,34 @@ fn main() -> i64 {
     // real source and history/tabs real
     // source/persistence stay unwired,
     // disclosed.
+    // Leaderwire (TUI99):
+    // hw.leader = 1 below -- the hw layer
+    // arms a pending leader on ctrl+x
+    // (plain byte 0x18 or kitty
+    // ESC[120;5u) for 2000 ms (lib leader
+    // default ctrl+x, leader_timeout_ms
+    // default 2000, clock from the
+    // existing monotonic extern): while
+    // pending, escape/backspace clear, a
+    // digit selects the nth tabs entry
+    // (0 is the tenth), w closes the
+    // active tab into the closed stack
+    // (record_closed cap 25), a known
+    // <leader><key> command labels only
+    // with no real dispatch, a miss is
+    // consumed, and expiry falls through
+    // to normal routing; the bin has no
+    // tabs/closed input yet, so digit/w
+    // are empty-table no-ops here: no
+    // complete, no refresh, ac unchanged,
+    // no literal insert. Plain routing
+    // outside pending is unchanged; paste
+    // bytes stay plain literal; line mode
+    // never paints. Real dispatch, config
+    // leader override, leader_commands
+    // real source and tabs/closed real
+    // source/persistence stay unwired,
+    // disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -594,6 +622,7 @@ fn main() -> i64 {
     hw.tabselect = 1;
     hw.reopen = 1;
     hw.tabhist = 1;
+    hw.leader = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);
@@ -622,6 +651,7 @@ fn main() -> i64 {
     dec.tabselect = 1;
     dec.reopen = 1;
     dec.tabhist = 1;
+    dec.leader = 1;
     hw.fuzzy = 1;
     // Visualrow (TUI64): first/last row facts computed
     // from the edit buffer + terminal width, not the
@@ -710,6 +740,10 @@ fn main() -> i64 {
                 // the existing monotonic extern.
                 mw.now_ms = (th_now_ns() / 1000000) as i64;
                 toast.now_ms = mw.now_ms;
+                // Leaderwire (TUI99): leader
+                // clock from the same existing
+                // monotonic extern.
+                hw.leader_now = mw.now_ms;
                 // Histwire wiring (TUI61) over keyedit
                 // (TUI60): submit enters history, up/down
                 // recall through gates, input/tab ac
