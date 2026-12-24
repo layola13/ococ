@@ -348,3 +348,91 @@ let models_output models =
   match lines with
   | [] -> ""
   | _ -> terminal_text (String.concat "\n" lines ^ "\n")
+
+(* serde_json::Value Display (commands/models.rs text(),
+   commands/auth.rs unknown form answers): a string as itself at
+   the top level is the caller's case; here every value reads as
+   its compact JSON, with numbers in serde spelling (a float
+   keeps its fraction: 1.0, 100.0 for 1e2, -0.0 signed; an integer
+   past i64/u64 reads as a float). *)
+let serde_value_text value =
+  let number_text raw =
+    let float_text () =
+      match float_of_string_opt raw with
+      | None -> raw
+      | Some number ->
+          let text =
+            if number = 0. && 1. /. number < 0. then "-0"
+            else Json.js_number_text number
+          in
+          let text =
+            match String.index_opt text 'e' with
+            | Some at
+              when at + 1 < String.length text && text.[at + 1] = '+' ->
+                String.sub text 0 (at + 1)
+                ^ String.sub text (at + 2) (String.length text - at - 2)
+            | _ -> text
+          in
+          if String.contains text '.' || String.contains text 'e' then text
+          else text ^ ".0"
+    in
+    if
+      String.contains raw '.' || String.contains raw 'e'
+      || String.contains raw 'E'
+    then float_text ()
+    else if raw = "-0" then "-0.0"
+    else if Int64.of_string_opt raw <> None then raw
+    else if
+      raw <> ""
+      && raw.[0] <> '-'
+      && (String.length raw < 20
+         || (String.length raw = 20 && raw <= "18446744073709551615"))
+    then raw
+    else float_text ()
+  in
+  let rec go = function
+    | Json.Null -> "null"
+    | Json.Bool value -> string_of_bool value
+    | Json.Number raw -> number_text raw
+    | Json.String _ as text -> Json.to_string text
+    | Json.Array items -> "[" ^ String.concat "," (List.map go items) ^ "]"
+    | Json.Object fields ->
+        "{"
+        ^ String.concat ","
+            (List.map
+               (fun (key, item) -> Json.to_string (Json.String key) ^ ":" ^ go item)
+               fields)
+        ^ "}"
+  in
+  go value
+
+(* commands/models.rs over a server's rows: every row prints as
+   "<providerID>/<id>" through text() -- a string as itself, a
+   missing or null field as "undefined", any other value as its
+   JSON text -- never dropped, however malformed the row (a
+   non-object row has neither field). A repeated key keeps its
+   last value, as serde/JSON.parse read it. Sorting, duplicates
+   and terminal_text are models_output's. *)
+let models_output_of_json rows =
+  let field row name =
+    match row with
+    | Json.Object fields ->
+        List.fold_left
+          (fun found (key, value) -> if key = name then Some value else found)
+          None fields
+    | _ -> None
+  in
+  let text row name =
+    match field row name with
+    | Some (Json.String value) -> value
+    | Some Json.Null | None -> "undefined"
+    | Some value -> serde_value_text value
+  in
+  let lines =
+    rows
+    |> List.map (fun row -> text row "providerID" ^ "/" ^ text row "id")
+    |> List.sort Fuzzy.locale_compare
+  in
+  match lines with
+  | [] -> ""
+  | _ -> terminal_text (String.concat "\n" lines ^ "\n")

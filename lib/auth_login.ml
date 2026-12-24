@@ -258,65 +258,15 @@ type answer = (string * Json.t) list
 
 (* cli commands/auth.rs active(): an array answer (a list of
    strings) includes the condition value read as text -- a string
-   as itself, a number in JS spelling (1.0 -> "1", 1e2 -> "100",
-   1e21 -> "1e+21"), a bool as "true"/"false", and an unknown
+   as itself, a number in serde spelling (1.0 stays "1.0", 1e2 ->
+   "100.0"), a bool as "true"/"false", and an unknown
    value (null, an object, an array from a newer server) as its
    compact JSON text, so "{}" and "null" are the spellings that
    match, never "[object Object]". A non-string item never
    matches. A scalar compares strictly, by type. The TUI form
    (Connect.form_field_active) reads an unknown value as ""
    instead, as dialogs/integration/form.rs when_string does. *)
-let unknown_when_text value =
-  let number_text raw =
-    let float_text () =
-      match float_of_string_opt raw with
-      | None -> raw
-      | Some number ->
-          (* serde keeps -0.0 signed; JS spelling drops the sign *)
-          let text =
-            if number = 0. && 1. /. number < 0. then "-0"
-            else Json.js_number_text number
-          in
-          let text =
-            match String.index_opt text 'e' with
-            | Some at
-              when at + 1 < String.length text && text.[at + 1] = '+' ->
-                String.sub text 0 (at + 1)
-                ^ String.sub text (at + 2) (String.length text - at - 2)
-            | _ -> text
-          in
-          if String.contains text '.' || String.contains text 'e' then text
-          else text ^ ".0"
-    in
-    if
-      String.contains raw '.' || String.contains raw 'e'
-      || String.contains raw 'E'
-    then float_text ()
-    else if raw = "-0" then "-0.0" (* serde reads -0 as f64 -0.0 *)
-    else if Int64.of_string_opt raw <> None then raw
-    else if
-      raw <> ""
-      && raw.[0] <> '-'
-      && (String.length raw < 20
-         || (String.length raw = 20 && raw <= "18446744073709551615"))
-    then raw
-    else float_text ()
-  in
-  let rec go = function
-    | Json.Null -> "null"
-    | Json.Bool value -> string_of_bool value
-    | Json.Number raw -> number_text raw
-    | Json.String _ as text -> Json.to_string text
-    | Json.Array items -> "[" ^ String.concat "," (List.map go items) ^ "]"
-    | Json.Object fields ->
-        "{"
-        ^ String.concat ","
-            (List.map
-               (fun (key, item) -> Json.to_string (Json.String key) ^ ":" ^ go item)
-               fields)
-        ^ "}"
-  in
-  go value
+let unknown_when_text = Auth_models.serde_value_text
 
 let field_active field answer =
   if field.field_type = "external" || field.when_ = [] then true
