@@ -34,7 +34,8 @@
    contentless FTS5, rtree and other modules skip by
    name with their shadow tables imported as ordinary
    tables so no data is silently dropped -- the rebuilt
-   table is logical rows, not an FTS index), VIRTUAL generated
+   table is logical rows, not an FTS index; the phase-66
+   writer re-synthesizes the index on export), VIRTUAL generated
    column values (filled NULL and flagged), expression
    defaults, index btrees (schema indexes are listed in
    the schema but not scanned; table scan is the read
@@ -1501,7 +1502,9 @@ let parse_fts5_decl sql =
                             rest = ""
                             || lowercase rest = "unindexed"
                           then
-                            columns := name :: !columns
+                            columns :=
+                              (name, lowercase rest = "unindexed")
+                              :: !columns
                           else
                             fail
                               ("unrecognized column option: "
@@ -1558,7 +1561,10 @@ let parse_fts5_decl sql =
                                    = "unindexed"
                               then
                                 columns :=
-                                  name :: !columns
+                                  ( name,
+                                    lowercase rest
+                                    = "unindexed" )
+                                  :: !columns
                               else
                                 fail
                                   ("unrecognized column \
@@ -1570,7 +1576,9 @@ let parse_fts5_decl sql =
                     let columns = List.rev !columns in
                     let options = List.rev !options in
                     let lowered =
-                      List.map lowercase columns
+                      List.map
+                        (fun (c, _) -> lowercase c)
+                        columns
                     in
                     if columns = [] then
                       Error "no declared columns"
@@ -1654,12 +1662,18 @@ let parse_fts5_decl sql =
    among its 33 still fails that import by name. *)
 
 type fts_rebuild =
-  | Fts_contentful of string list * table_info
-  (* declared columns, content table, declared-column
-     indices into the content table, content_rowid
-     column index (None = the content table's rowid) *)
+  (* declared columns (name, unindexed), declaration
+     options, _content shadow table *)
+  | Fts_contentful of
+      (string * bool) list * (string * string) list
+      * table_info
+  (* declared columns, options, content table,
+     declared-column indices into the content table,
+     content_rowid column index (None = the content
+     table's rowid) *)
   | Fts_external of
-      string list * table_info * int list * int option
+      (string * bool) list * (string * string) list
+      * table_info * int list * int option
 
 let contentful_shadow_suffixes =
   [ "_data"; "_idx"; "_content"; "_docsize"; "_config" ]
@@ -1719,7 +1733,8 @@ let plan_virtual_tables entries tis =
       Ok rebuild
     end
   in
-  let external_plan ti columns options ext_name =
+  let external_plan ti decl_columns options ext_name =
+    let columns = List.map fst decl_columns in
     let skip detail =
       Error
         ("virtual table (module fts5): external \
@@ -1811,8 +1826,9 @@ let plan_virtual_tables entries tis =
                           claim ti
                             external_shadow_suffixes
                             (Fts_external
-                               ( columns, content_ti,
-                                 indices, None ))
+                               ( decl_columns, options,
+                                 content_ti, indices,
+                                 None ))
                     | Some rowid_col ->
                         if generated rowid_col then
                           skip
@@ -1826,8 +1842,8 @@ let plan_virtual_tables entries tis =
                                claim ti
                                  external_shadow_suffixes
                                  (Fts_external
-                                    ( columns,
-                                      content_ti,
+                                    ( decl_columns,
+                                      options, content_ti,
                                       indices, Some i ))
                            | None ->
                                if
@@ -1840,7 +1856,8 @@ let plan_virtual_tables entries tis =
                                  claim ti
                                    external_shadow_suffixes
                                    (Fts_external
-                                      ( columns,
+                                      ( decl_columns,
+                                        options,
                                         content_ti,
                                         indices, None ))
                                else
@@ -1935,7 +1952,7 @@ let plan_virtual_tables entries tis =
                           claim ti
                             contentful_shadow_suffixes
                             (Fts_contentful
-                               (columns, content_ti))))
+                               (columns, options, content_ti))))
         in
         Hashtbl.replace plans (lowercase ti.ti_name) plan
       end)
@@ -1976,8 +1993,8 @@ let import_to_duck path =
             | Some
                 (Ok
                    (Fts_external
-                      ( _columns, content_ti, indices,
-                        rowid_index ))) ->
+                      ( _columns, _options, content_ti,
+                        indices, rowid_index ))) ->
                 let demote detail =
                   List.iter
                     (fun other ->
@@ -2097,19 +2114,22 @@ let import_to_duck path =
             | Some (Ok rebuild) ->
                 let columns, logical =
                   match rebuild with
-                  | Fts_contentful (columns, content_ti) ->
+                  | Fts_contentful
+                      (decl_columns, _options, content_ti)
+                    ->
                       let rows =
                         scan_table_image img content_ti
                       in
-                      ( columns,
+                      ( List.map fst decl_columns,
                         List.map
                           (fun (_, values) ->
                             match values with
                             | _id :: rest -> rest
                             | [] -> [])
                           rows )
-                  | Fts_external (columns, _, _, _) ->
-                      ( columns,
+                  | Fts_external (decl_columns, _, _, _, _)
+                    ->
+                      ( List.map fst decl_columns,
                         Option.value
                           (Hashtbl.find_opt external_rows
                              (lowercase ti.ti_name))
@@ -2740,6 +2760,55 @@ let no_write_table_constraints =
     wtc_foreign_keys = []; wtc_autoincrement = false;
     wtc_primary_key_order = [] }
 
+(* FTS5 virtual-table export (phase 66): a duck table
+   named in [wo_fts5] is written as a real FTS5 virtual
+   table -- CREATE VIRTUAL TABLE in sqlite_master
+   (rootpage 0) plus its shadow tables (_data/_idx/
+   _docsize/_config, and _content when contentful)
+   with a synthesized single-segment index, so a real
+   sqlite opening the file answers MATCH/bm25 and
+   passes the FTS5 integrity-check.  The duck table's
+   columns must be exactly the declared columns.
+   Contentful rows are renumbered 1..N in duck row
+   order (duck carries no rowids, the phase-63 bound).
+   External content (wf_content = Some (table,
+   rowid_column)) builds the index from the content
+   table's stored values instead, keyed by the
+   rowid column's integer values (None = the content
+   table's exported rowids 1..N in duck row order;
+   refused when the content table has an INTEGER
+   PRIMARY KEY alias, whose values are its rowids --
+   name that column instead).  Tokenizers produced:
+   unicode61 with remove_diacritics 0/1/2 and ascii,
+   each optionally porter-stemmed; prefix indexes,
+   detail full/column/none and columnsize on/off are
+   produced.  Anything else (trigram, categories/
+   tokenchars/separators, contentless) is not
+   produced: the derivation skips it by name and a
+   hand-written spec cannot express it. *)
+type write_fts5_tokenizer =
+  | Wfts_unicode61 of int (* remove_diacritics 0/1/2 *)
+  | Wfts_ascii
+
+type write_fts5_detail =
+  | Wfts_detail_full
+  | Wfts_detail_column
+  | Wfts_detail_none
+
+type write_fts5 = {
+  (* declared columns in order: (name, unindexed) *)
+  wf_columns : (string * bool) list;
+  wf_tokenizer : write_fts5_tokenizer;
+  wf_porter : bool;
+  (* prefix index lengths in characters; [] = none *)
+  wf_prefix : int list;
+  wf_detail : write_fts5_detail;
+  wf_columnsize : bool;
+  (* None = contentful; Some (content table,
+     content_rowid column) = external content *)
+  wf_content : (string * string option) option;
+}
+
 type write_options = {
   (* table -> (column, declared type) list *)
   wo_column_types : (string * (string * string) list) list;
@@ -2754,12 +2823,14 @@ type write_options = {
      a missing entry or [] means all ASC BINARY *)
   wo_without_rowid_order :
     (string * write_key_order list) list;
+  (* table -> FTS5 virtual-table spec (phase 66) *)
+  wo_fts5 : (string * write_fts5) list;
 }
 
 let no_write_options =
   { wo_column_types = []; wo_indexes = [];
     wo_without_rowid = []; wo_constraints = [];
-    wo_without_rowid_order = [] }
+    wo_without_rowid_order = []; wo_fts5 = [] }
 
 type write_report = {
   wr_tables : int;
@@ -2795,6 +2866,9 @@ type write_report = {
      FOREIGN KEY count inside [wr_constraints] *)
   wr_match_full_fks : int;
   wr_deferrable_fks : int;
+  (* FTS5 virtual tables produced (phase 66); their
+     shadow tables are included in [wr_tables] *)
+  wr_fts5_tables : int;
 }
 
 let write_page_size = 4096
@@ -4488,6 +4562,1459 @@ and eval_arith _table op a b =
              | `Div -> to_float x /. to_float y
              | `Mod -> 0.0))
 
+(* ---- FTS5 virtual-table export (phase 66) ----
+
+   The writer synthesizes one FTS5 segment (segid 1,
+   level 0) from the logical rows: term entries sorted
+   by term bytes ('0' ^ token for the main index,
+   chr (0x30 + prefix_length - 1) ^ prefix for a
+   prefix index), packed into segment leaves of about
+   4050 bytes split between terms -- a single term's
+   doclist is never split, so a very common term gets
+   one oversized leaf, which sqlite reads, merges and
+   integrity-checks fine (verified against 3.45.1 with
+   a 60KB leaf) even though sqlite itself would split
+   the doclist across leaves with interior pages.
+   Leaf format, structure/averages records, docsize
+   and _idx rows replicate the state sqlite reaches
+   after one insert transaction / one rebuild:
+   _data row 1 = averages (varint nDoc, then per
+   column varint total tokens; empty blob when no
+   documents), row 10 = structure (4-byte cookie 0,
+   varint nLevel, nSegment, nMerge = leaf count,
+   then per level varint 0, varint nSegmentInLevel,
+   per segment varint segid, 1, pgnoLast), segment
+   leaves at rowid (segid lsl 37) lor pgno, _idx
+   (segid, first term of leaf or '' for the first,
+   2 * pgno), _docsize sz = per-column token counts
+   as varints (UNINDEXED columns 0), _config
+   version = 4.  No documents with tokens means no
+   segment at all (structure nLevel 0), exactly the
+   empty-table state.  Automerge/usermerge config is
+   not carried: the exported table has sqlite's
+   defaults. *)
+
+(* signed sqlite varint (rowid deltas can be negative) *)
+let fts_varint_encode v =
+  let buf = Buffer.create 9 in
+  if v >= 0L && v < 0x0100000000000000L then begin
+    if v = 0L then Buffer.add_char buf '\000'
+    else begin
+      let groups = ref [] in
+      let x = ref v in
+      while !x > 0L do
+        groups :=
+          Int64.to_int (Int64.logand !x 0x7fL) :: !groups;
+        x := Int64.shift_right_logical !x 7
+      done;
+      let last = List.length !groups - 1 in
+      List.iteri
+        (fun i g ->
+          Buffer.add_char buf
+            (Char.chr (if i = last then g else g lor 0x80)))
+        !groups
+    end
+  end
+  else begin
+    (* 9-byte form: eight 7-bit groups, then the low
+       byte whole *)
+    let hi = Int64.shift_right_logical v 8 in
+    for k = 7 downto 0 do
+      Buffer.add_char buf
+        (Char.chr
+           (Int64.to_int
+              (Int64.logand
+                 (Int64.shift_right_logical hi (7 * k))
+                 0x7fL)
+            lor 0x80))
+    done;
+    Buffer.add_char buf
+      (Char.chr (Int64.to_int (Int64.logand v 0xffL)))
+  end;
+  Buffer.contents buf
+
+let fts_varint_len v = String.length (fts_varint_encode v)
+
+(* unicode61 classification and folding tables, derived
+   by differential probe against sqlite 3.45.1
+   fts5vocab (phase 66): every codepoint
+   0x20..0x2FFFF was indexed as q<cp>q under
+   remove_diacritics 0/1/2 and the resulting term
+   recorded.  Token ranges are where the codepoint
+   joins a token; fold runs map cp -> cp+delta over
+   [lo,hi].  Codepoints >= 0x30000 are token
+   characters except the tags/variation plane
+   0xE0000..0xE0FFF (probed); invalid 5/6-byte UTF-8
+   sequences are separators here where sqlite's
+   permissive decoder makes them token characters
+   (documented bound, valid UTF-8 unaffected). *)
+let fts_token_ranges =
+  [|
+    (0x30,0x39); (0x41,0x5a); (0x61,0x7a); (0xaa,0xaa); (0xb2,0xb3); (0xb5,0xb5);
+    (0xb9,0xba); (0xbc,0xbe); (0xc0,0xd6); (0xd8,0xf6); (0xf8,0x2c1); (0x2c6,0x2d1);
+    (0x2e0,0x2e4); (0x2ec,0x2ec); (0x2ee,0x2ee); (0x300,0x304); (0x306,0x30c); (0x30f,0x30f);
+    (0x311,0x311); (0x31b,0x31b); (0x323,0x328); (0x32d,0x32e); (0x330,0x331); (0x370,0x374);
+    (0x376,0x37d); (0x37f,0x383); (0x386,0x386); (0x388,0x3f5); (0x3f7,0x481); (0x48a,0x559);
+    (0x560,0x588); (0x58b,0x58e); (0x590,0x590); (0x5c8,0x5f2); (0x5f5,0x5ff); (0x605,0x605);
+    (0x61c,0x61d); (0x620,0x64a); (0x660,0x669); (0x66e,0x66f); (0x671,0x6d3); (0x6d5,0x6d5);
+    (0x6e5,0x6e6); (0x6ee,0x6fc); (0x6ff,0x6ff); (0x70e,0x70e); (0x710,0x710); (0x712,0x72f);
+    (0x74b,0x7a5); (0x7b1,0x7ea); (0x7f4,0x7f5); (0x7fa,0x815); (0x81a,0x81a); (0x824,0x824);
+    (0x828,0x828); (0x82e,0x82f); (0x83f,0x858); (0x85c,0x85d); (0x85f,0x8e3); (0x8ff,0x8ff);
+    (0x904,0x939); (0x93d,0x93d); (0x950,0x950); (0x958,0x961); (0x966,0x96f); (0x971,0x980);
+    (0x984,0x9bb); (0x9bd,0x9bd); (0x9c5,0x9c6); (0x9c9,0x9ca); (0x9ce,0x9d6); (0x9d8,0x9e1);
+    (0x9e4,0x9f1); (0x9f4,0x9f9); (0x9fc,0xa00); (0xa04,0xa3b); (0xa3d,0xa3d); (0xa43,0xa46);
+    (0xa49,0xa4a); (0xa4e,0xa50); (0xa52,0xa6f); (0xa72,0xa74); (0xa76,0xa80); (0xa84,0xabb);
+    (0xabd,0xabd); (0xac6,0xac6); (0xaca,0xaca); (0xace,0xae1); (0xae4,0xaef); (0xaf2,0xb00);
+    (0xb04,0xb3b); (0xb3d,0xb3d); (0xb45,0xb46); (0xb49,0xb4a); (0xb4e,0xb55); (0xb58,0xb61);
+    (0xb64,0xb6f); (0xb71,0xb81); (0xb83,0xbbd); (0xbc3,0xbc5); (0xbc9,0xbc9); (0xbce,0xbd6);
+    (0xbd8,0xbf2); (0xbfb,0xc00); (0xc04,0xc3d); (0xc45,0xc45); (0xc49,0xc49); (0xc4e,0xc54);
+    (0xc57,0xc61); (0xc64,0xc7e); (0xc80,0xc81); (0xc84,0xcbb); (0xcbd,0xcbd); (0xcc5,0xcc5);
+    (0xcc9,0xcc9); (0xcce,0xcd4); (0xcd7,0xce1); (0xce4,0xd01); (0xd04,0xd3d); (0xd45,0xd45);
+    (0xd49,0xd49); (0xd4e,0xd56); (0xd58,0xd61); (0xd64,0xd78); (0xd7a,0xd81); (0xd84,0xdc9);
+    (0xdcb,0xdce); (0xdd5,0xdd5); (0xdd7,0xdd7); (0xde0,0xdf1); (0xdf5,0xe30); (0xe32,0xe33);
+    (0xe3b,0xe3e); (0xe40,0xe46); (0xe50,0xe59); (0xe5c,0xeb0); (0xeb2,0xeb3); (0xeba,0xeba);
+    (0xebd,0xec7); (0xece,0xf00); (0xf20,0xf33); (0xf40,0xf70); (0xf88,0xf8c); (0xf98,0xf98);
+    (0xfbd,0xfbd); (0xfcd,0xfcd); (0xfdb,0x102a); (0x103f,0x1049); (0x1050,0x1055); (0x105a,0x105d);
+    (0x1061,0x1061); (0x1065,0x1066); (0x106e,0x1070); (0x1075,0x1081); (0x108e,0x108e); (0x1090,0x1099);
+    (0x10a0,0x10fa); (0x10fc,0x135c); (0x1369,0x138f); (0x139a,0x13ff); (0x1401,0x166c); (0x166f,0x167f);
+    (0x1681,0x169a); (0x169d,0x16ea); (0x16ee,0x1711); (0x1715,0x1731); (0x1737,0x1751); (0x1754,0x1771);
+    (0x1774,0x17b3); (0x17d7,0x17d7); (0x17dc,0x17dc); (0x17de,0x17ff); (0x180f,0x18a8); (0x18aa,0x191f);
+    (0x192c,0x192f); (0x193c,0x193f); (0x1941,0x1943); (0x1946,0x19af); (0x19c1,0x19c7); (0x19ca,0x19dd);
+    (0x1a00,0x1a16); (0x1a1c,0x1a1d); (0x1a20,0x1a54); (0x1a5f,0x1a5f); (0x1a7d,0x1a7e); (0x1a80,0x1a9f);
+    (0x1aa7,0x1aa7); (0x1aae,0x1aff); (0x1b05,0x1b33); (0x1b45,0x1b59); (0x1b7d,0x1b7f); (0x1b83,0x1ba0);
+    (0x1bae,0x1be5); (0x1bf4,0x1bfb); (0x1c00,0x1c23); (0x1c38,0x1c3a); (0x1c40,0x1c7d); (0x1c80,0x1cbf);
+    (0x1cc8,0x1ccf); (0x1ce9,0x1cec); (0x1cee,0x1cf1); (0x1cf5,0x1dbf); (0x1de7,0x1dfb); (0x1e00,0x1fbc);
+    (0x1fbe,0x1fbe); (0x1fc2,0x1fcc); (0x1fd0,0x1fdc); (0x1fe0,0x1fec); (0x1ff0,0x1ffc); (0x1fff,0x1fff);
+    (0x2065,0x2069); (0x2070,0x2079); (0x207f,0x2089); (0x208f,0x209f); (0x20ba,0x20cf); (0x20f1,0x20ff);
+    (0x2102,0x2102); (0x2107,0x2107); (0x210a,0x2113); (0x2115,0x2115); (0x2119,0x211d); (0x2124,0x2124);
+    (0x2126,0x2126); (0x2128,0x2128); (0x212a,0x212d); (0x212f,0x2139); (0x213c,0x213f); (0x2145,0x2149);
+    (0x214e,0x214e); (0x2150,0x218f); (0x23f4,0x23ff); (0x2427,0x243f); (0x244b,0x249b); (0x24ea,0x24ff);
+    (0x2700,0x2700); (0x2776,0x2793); (0x2b4d,0x2b4f); (0x2b5a,0x2ce4); (0x2ceb,0x2cee); (0x2cf2,0x2cf8);
+    (0x2cfd,0x2cfd); (0x2d00,0x2d6f); (0x2d71,0x2d7e); (0x2d80,0x2ddf); (0x2e2f,0x2e2f); (0x2e3c,0x2e7f);
+    (0x2e9a,0x2e9a); (0x2ef4,0x2eff); (0x2fd6,0x2fef); (0x2ffc,0x2fff); (0x3005,0x3007); (0x3021,0x3029);
+    (0x3031,0x3035); (0x3038,0x303c); (0x3040,0x3098); (0x309d,0x309f); (0x30a1,0x30fa); (0x30fc,0x318f);
+    (0x3192,0x3195); (0x31a0,0x31bf); (0x31e4,0x31ff); (0x321f,0x3229); (0x3248,0x324f); (0x3251,0x325f);
+    (0x3280,0x3289); (0x32b1,0x32bf); (0x32ff,0x32ff); (0x3400,0x4dbf); (0x4e00,0xa48f); (0xa4c7,0xa4fd);
+    (0xa500,0xa60c); (0xa610,0xa66e); (0xa67f,0xa69e); (0xa6a0,0xa6ef); (0xa6f8,0xa6ff); (0xa717,0xa71f);
+    (0xa722,0xa788); (0xa78b,0xa801); (0xa803,0xa805); (0xa807,0xa80a); (0xa80c,0xa822); (0xa82c,0xa835);
+    (0xa83a,0xa873); (0xa878,0xa87f); (0xa882,0xa8b3); (0xa8c5,0xa8cd); (0xa8d0,0xa8df); (0xa8f2,0xa8f7);
+    (0xa8fb,0xa925); (0xa930,0xa946); (0xa954,0xa95e); (0xa960,0xa97f); (0xa984,0xa9b2); (0xa9ce,0xa9dd);
+    (0xa9e0,0xaa28); (0xaa37,0xaa42); (0xaa44,0xaa4b); (0xaa4e,0xaa5b); (0xaa60,0xaa76); (0xaa7a,0xaa7a);
+    (0xaa7c,0xaaaf); (0xaab1,0xaab1); (0xaab5,0xaab6); (0xaab9,0xaabd); (0xaac0,0xaac0); (0xaac2,0xaadd);
+    (0xaae0,0xaaea); (0xaaf2,0xaaf4); (0xaaf7,0xabe2); (0xabee,0xd7ff); (0xe000,0xfb1d); (0xfb1f,0xfb28);
+    (0xfb2a,0xfbb1); (0xfbc2,0xfd3d); (0xfd40,0xfdfb); (0xfdfe,0xfdff); (0xfe1a,0xfe1f); (0xfe27,0xfe2f);
+    (0xfe53,0xfe53); (0xfe67,0xfe67); (0xfe6c,0xfefe); (0xff00,0xff00); (0xff10,0xff19); (0xff21,0xff3a);
+    (0xff41,0xff5a); (0xff66,0xffdf); (0xffe7,0xffe7); (0xffef,0xfff8); (0x10000,0x100ff); (0x10103,0x10136);
+    (0x10140,0x10178); (0x1018a,0x1018f); (0x1019c,0x101cf); (0x101fe,0x1039e); (0x103a0,0x103cf); (0x103d1,0x10856);
+    (0x10858,0x1091e); (0x10920,0x1093e); (0x10940,0x10a00); (0x10a04,0x10a04); (0x10a07,0x10a0b); (0x10a10,0x10a37);
+    (0x10a3b,0x10a3e); (0x10a40,0x10a4f); (0x10a59,0x10a7e); (0x10a80,0x10b38); (0x10b40,0x10fff); (0x11003,0x11037);
+    (0x1104e,0x1107f); (0x11083,0x110af); (0x110c2,0x110ff); (0x11103,0x11126); (0x11135,0x1113f); (0x11144,0x1117f);
+    (0x11183,0x111b2); (0x111c1,0x111c4); (0x111c9,0x116aa); (0x116b8,0x1246f); (0x12474,0x16f50); (0x16f7f,0x16f8e);
+    (0x16f93,0x1cfff); (0x1d0f6,0x1d0ff); (0x1d127,0x1d128); (0x1d1de,0x1d1ff); (0x1d246,0x1d2ff); (0x1d357,0x1d6c0);
+    (0x1d6c2,0x1d6da); (0x1d6dc,0x1d6fa); (0x1d6fc,0x1d714); (0x1d716,0x1d734); (0x1d736,0x1d74e); (0x1d750,0x1d76e);
+    (0x1d770,0x1d788); (0x1d78a,0x1d7a8); (0x1d7aa,0x1d7c2); (0x1d7c4,0x1eeef); (0x1eef2,0x1efff); (0x1f02c,0x1f02f);
+    (0x1f094,0x1f09f); (0x1f0af,0x1f0b0); (0x1f0bf,0x1f0c0); (0x1f0d0,0x1f0d0); (0x1f0e0,0x1f10f); (0x1f12f,0x1f12f);
+    (0x1f16c,0x1f16f); (0x1f19b,0x1f1e5); (0x1f203,0x1f20f); (0x1f23b,0x1f23f); (0x1f249,0x1f24f); (0x1f252,0x1f2ff);
+    (0x1f321,0x1f32f); (0x1f336,0x1f336); (0x1f37d,0x1f37f); (0x1f394,0x1f39f); (0x1f3c5,0x1f3c5); (0x1f3cb,0x1f3df);
+    (0x1f3f1,0x1f3ff); (0x1f43f,0x1f43f); (0x1f441,0x1f441); (0x1f4f8,0x1f4f8); (0x1f4fd,0x1f4ff); (0x1f53e,0x1f53f);
+    (0x1f544,0x1f54f); (0x1f568,0x1f5fa); (0x1f641,0x1f644); (0x1f650,0x1f67f); (0x1f6c6,0x1f6ff); (0x1f774,0x2ffff) |]
+let fts_dropped_marks =
+  [|
+    0x300; 0x301; 0x302; 0x303; 0x304; 0x306;
+    0x307; 0x308; 0x309; 0x30a; 0x30b; 0x30c;
+    0x30f; 0x311; 0x31b; 0x323; 0x324; 0x325;
+    0x326; 0x327; 0x328; 0x32d; 0x32e; 0x330;
+    0x331 |]
+let fts_fold_rd0 =
+  [|
+    (0x41,0x5a,32); (0xb5,0xb5,775); (0xc0,0xd6,32); (0xd8,0xde,32); (0x100,0x100,1); (0x102,0x102,1);
+    (0x104,0x104,1); (0x106,0x106,1); (0x108,0x108,1); (0x10a,0x10a,1); (0x10c,0x10c,1); (0x10e,0x10e,1);
+    (0x110,0x110,1); (0x112,0x112,1); (0x114,0x114,1); (0x116,0x116,1); (0x118,0x118,1); (0x11a,0x11a,1);
+    (0x11c,0x11c,1); (0x11e,0x11e,1); (0x120,0x120,1); (0x122,0x122,1); (0x124,0x124,1); (0x126,0x126,1);
+    (0x128,0x128,1); (0x12a,0x12a,1); (0x12c,0x12c,1); (0x12e,0x12e,1); (0x132,0x132,1); (0x134,0x134,1);
+    (0x136,0x136,1); (0x139,0x139,1); (0x13b,0x13b,1); (0x13d,0x13d,1); (0x13f,0x13f,1); (0x141,0x141,1);
+    (0x143,0x143,1); (0x145,0x145,1); (0x147,0x147,1); (0x14a,0x14a,1); (0x14c,0x14c,1); (0x14e,0x14e,1);
+    (0x150,0x150,1); (0x152,0x152,1); (0x154,0x154,1); (0x156,0x156,1); (0x158,0x158,1); (0x15a,0x15a,1);
+    (0x15c,0x15c,1); (0x15e,0x15e,1); (0x160,0x160,1); (0x162,0x162,1); (0x164,0x164,1); (0x166,0x166,1);
+    (0x168,0x168,1); (0x16a,0x16a,1); (0x16c,0x16c,1); (0x16e,0x16e,1); (0x170,0x170,1); (0x172,0x172,1);
+    (0x174,0x174,1); (0x176,0x176,1); (0x178,0x178,-121); (0x179,0x179,1); (0x17b,0x17b,1); (0x17d,0x17d,1);
+    (0x17f,0x17f,-268); (0x181,0x181,210); (0x182,0x182,1); (0x184,0x184,1); (0x186,0x186,206); (0x187,0x187,1);
+    (0x189,0x18a,205); (0x18b,0x18b,1); (0x18e,0x18e,79); (0x18f,0x18f,202); (0x190,0x190,203); (0x191,0x191,1);
+    (0x193,0x193,205); (0x194,0x194,207); (0x196,0x196,211); (0x197,0x197,209); (0x198,0x198,1); (0x19c,0x19c,211);
+    (0x19d,0x19d,213); (0x19f,0x19f,214); (0x1a0,0x1a0,1); (0x1a2,0x1a2,1); (0x1a4,0x1a4,1); (0x1a6,0x1a6,218);
+    (0x1a7,0x1a7,1); (0x1a9,0x1a9,218); (0x1ac,0x1ac,1); (0x1ae,0x1ae,218); (0x1af,0x1af,1); (0x1b1,0x1b2,217);
+    (0x1b3,0x1b3,1); (0x1b5,0x1b5,1); (0x1b7,0x1b7,219); (0x1b8,0x1b8,1); (0x1bc,0x1bc,1); (0x1c4,0x1c4,2);
+    (0x1c5,0x1c5,1); (0x1c7,0x1c7,2); (0x1c8,0x1c8,1); (0x1ca,0x1ca,2); (0x1cb,0x1cb,1); (0x1cd,0x1cd,1);
+    (0x1cf,0x1cf,1); (0x1d1,0x1d1,1); (0x1d3,0x1d3,1); (0x1d5,0x1d5,1); (0x1d7,0x1d7,1); (0x1d9,0x1d9,1);
+    (0x1db,0x1db,1); (0x1de,0x1de,1); (0x1e0,0x1e0,1); (0x1e2,0x1e2,1); (0x1e4,0x1e4,1); (0x1e6,0x1e6,1);
+    (0x1e8,0x1e8,1); (0x1ea,0x1ea,1); (0x1ec,0x1ec,1); (0x1ee,0x1ee,1); (0x1f1,0x1f1,2); (0x1f2,0x1f2,1);
+    (0x1f4,0x1f4,1); (0x1f6,0x1f6,-97); (0x1f7,0x1f7,-56); (0x1f8,0x1f8,1); (0x1fa,0x1fa,1); (0x1fc,0x1fc,1);
+    (0x1fe,0x1fe,1); (0x200,0x200,1); (0x202,0x202,1); (0x204,0x204,1); (0x206,0x206,1); (0x208,0x208,1);
+    (0x20a,0x20a,1); (0x20c,0x20c,1); (0x20e,0x20e,1); (0x210,0x210,1); (0x212,0x212,1); (0x214,0x214,1);
+    (0x216,0x216,1); (0x218,0x218,1); (0x21a,0x21a,1); (0x21c,0x21c,1); (0x21e,0x21e,1); (0x220,0x220,-130);
+    (0x222,0x222,1); (0x224,0x224,1); (0x226,0x226,1); (0x228,0x228,1); (0x22a,0x22a,1); (0x22c,0x22c,1);
+    (0x22e,0x22e,1); (0x230,0x230,1); (0x232,0x232,1); (0x23a,0x23a,10795); (0x23b,0x23b,1); (0x23d,0x23d,-163);
+    (0x23e,0x23e,10792); (0x241,0x241,1); (0x243,0x243,-195); (0x244,0x244,69); (0x245,0x245,71); (0x246,0x246,1);
+    (0x248,0x248,1); (0x24a,0x24a,1); (0x24c,0x24c,1); (0x24e,0x24e,1); (0x370,0x370,1); (0x372,0x372,1);
+    (0x376,0x376,1); (0x386,0x386,38); (0x388,0x38a,37); (0x38c,0x38c,64); (0x38e,0x38f,63); (0x391,0x3a1,32);
+    (0x3a3,0x3ab,32); (0x3c2,0x3c2,1); (0x3cf,0x3cf,8); (0x3d0,0x3d0,-30); (0x3d1,0x3d1,-25); (0x3d5,0x3d5,-15);
+    (0x3d6,0x3d6,-22); (0x3d8,0x3d8,1); (0x3da,0x3da,1); (0x3dc,0x3dc,1); (0x3de,0x3de,1); (0x3e0,0x3e0,1);
+    (0x3e2,0x3e2,1); (0x3e4,0x3e4,1); (0x3e6,0x3e6,1); (0x3e8,0x3e8,1); (0x3ea,0x3ea,1); (0x3ec,0x3ec,1);
+    (0x3ee,0x3ee,1); (0x3f0,0x3f0,-54); (0x3f1,0x3f1,-48); (0x3f4,0x3f4,-60); (0x3f5,0x3f5,-64); (0x3f7,0x3f7,1);
+    (0x3f9,0x3f9,-7); (0x3fa,0x3fa,1); (0x3fd,0x3ff,-130); (0x400,0x40f,80); (0x410,0x42f,32); (0x460,0x460,1);
+    (0x462,0x462,1); (0x464,0x464,1); (0x466,0x466,1); (0x468,0x468,1); (0x46a,0x46a,1); (0x46c,0x46c,1);
+    (0x46e,0x46e,1); (0x470,0x470,1); (0x472,0x472,1); (0x474,0x474,1); (0x476,0x476,1); (0x478,0x478,1);
+    (0x47a,0x47a,1); (0x47c,0x47c,1); (0x47e,0x47e,1); (0x480,0x480,1); (0x48a,0x48a,1); (0x48c,0x48c,1);
+    (0x48e,0x48e,1); (0x490,0x490,1); (0x492,0x492,1); (0x494,0x494,1); (0x496,0x496,1); (0x498,0x498,1);
+    (0x49a,0x49a,1); (0x49c,0x49c,1); (0x49e,0x49e,1); (0x4a0,0x4a0,1); (0x4a2,0x4a2,1); (0x4a4,0x4a4,1);
+    (0x4a6,0x4a6,1); (0x4a8,0x4a8,1); (0x4aa,0x4aa,1); (0x4ac,0x4ac,1); (0x4ae,0x4ae,1); (0x4b0,0x4b0,1);
+    (0x4b2,0x4b2,1); (0x4b4,0x4b4,1); (0x4b6,0x4b6,1); (0x4b8,0x4b8,1); (0x4ba,0x4ba,1); (0x4bc,0x4bc,1);
+    (0x4be,0x4be,1); (0x4c0,0x4c0,15); (0x4c1,0x4c1,1); (0x4c3,0x4c3,1); (0x4c5,0x4c5,1); (0x4c7,0x4c7,1);
+    (0x4c9,0x4c9,1); (0x4cb,0x4cb,1); (0x4cd,0x4cd,1); (0x4d0,0x4d0,1); (0x4d2,0x4d2,1); (0x4d4,0x4d4,1);
+    (0x4d6,0x4d6,1); (0x4d8,0x4d8,1); (0x4da,0x4da,1); (0x4dc,0x4dc,1); (0x4de,0x4de,1); (0x4e0,0x4e0,1);
+    (0x4e2,0x4e2,1); (0x4e4,0x4e4,1); (0x4e6,0x4e6,1); (0x4e8,0x4e8,1); (0x4ea,0x4ea,1); (0x4ec,0x4ec,1);
+    (0x4ee,0x4ee,1); (0x4f0,0x4f0,1); (0x4f2,0x4f2,1); (0x4f4,0x4f4,1); (0x4f6,0x4f6,1); (0x4f8,0x4f8,1);
+    (0x4fa,0x4fa,1); (0x4fc,0x4fc,1); (0x4fe,0x4fe,1); (0x500,0x500,1); (0x502,0x502,1); (0x504,0x504,1);
+    (0x506,0x506,1); (0x508,0x508,1); (0x50a,0x50a,1); (0x50c,0x50c,1); (0x50e,0x50e,1); (0x510,0x510,1);
+    (0x512,0x512,1); (0x514,0x514,1); (0x516,0x516,1); (0x518,0x518,1); (0x51a,0x51a,1); (0x51c,0x51c,1);
+    (0x51e,0x51e,1); (0x520,0x520,1); (0x522,0x522,1); (0x524,0x524,1); (0x526,0x526,1); (0x531,0x556,48);
+    (0x10a0,0x10c5,7264); (0x10c7,0x10c7,7264); (0x10cd,0x10cd,7264); (0x1e00,0x1e00,1); (0x1e02,0x1e02,1); (0x1e04,0x1e04,1);
+    (0x1e06,0x1e06,1); (0x1e08,0x1e08,1); (0x1e0a,0x1e0a,1); (0x1e0c,0x1e0c,1); (0x1e0e,0x1e0e,1); (0x1e10,0x1e10,1);
+    (0x1e12,0x1e12,1); (0x1e14,0x1e14,1); (0x1e16,0x1e16,1); (0x1e18,0x1e18,1); (0x1e1a,0x1e1a,1); (0x1e1c,0x1e1c,1);
+    (0x1e1e,0x1e1e,1); (0x1e20,0x1e20,1); (0x1e22,0x1e22,1); (0x1e24,0x1e24,1); (0x1e26,0x1e26,1); (0x1e28,0x1e28,1);
+    (0x1e2a,0x1e2a,1); (0x1e2c,0x1e2c,1); (0x1e2e,0x1e2e,1); (0x1e30,0x1e30,1); (0x1e32,0x1e32,1); (0x1e34,0x1e34,1);
+    (0x1e36,0x1e36,1); (0x1e38,0x1e38,1); (0x1e3a,0x1e3a,1); (0x1e3c,0x1e3c,1); (0x1e3e,0x1e3e,1); (0x1e40,0x1e40,1);
+    (0x1e42,0x1e42,1); (0x1e44,0x1e44,1); (0x1e46,0x1e46,1); (0x1e48,0x1e48,1); (0x1e4a,0x1e4a,1); (0x1e4c,0x1e4c,1);
+    (0x1e4e,0x1e4e,1); (0x1e50,0x1e50,1); (0x1e52,0x1e52,1); (0x1e54,0x1e54,1); (0x1e56,0x1e56,1); (0x1e58,0x1e58,1);
+    (0x1e5a,0x1e5a,1); (0x1e5c,0x1e5c,1); (0x1e5e,0x1e5e,1); (0x1e60,0x1e60,1); (0x1e62,0x1e62,1); (0x1e64,0x1e64,1);
+    (0x1e66,0x1e66,1); (0x1e68,0x1e68,1); (0x1e6a,0x1e6a,1); (0x1e6c,0x1e6c,1); (0x1e6e,0x1e6e,1); (0x1e70,0x1e70,1);
+    (0x1e72,0x1e72,1); (0x1e74,0x1e74,1); (0x1e76,0x1e76,1); (0x1e78,0x1e78,1); (0x1e7a,0x1e7a,1); (0x1e7c,0x1e7c,1);
+    (0x1e7e,0x1e7e,1); (0x1e80,0x1e80,1); (0x1e82,0x1e82,1); (0x1e84,0x1e84,1); (0x1e86,0x1e86,1); (0x1e88,0x1e88,1);
+    (0x1e8a,0x1e8a,1); (0x1e8c,0x1e8c,1); (0x1e8e,0x1e8e,1); (0x1e90,0x1e90,1); (0x1e92,0x1e92,1); (0x1e94,0x1e94,1);
+    (0x1e9b,0x1e9b,-58); (0x1e9e,0x1e9e,-7615); (0x1ea0,0x1ea0,1); (0x1ea2,0x1ea2,1); (0x1ea4,0x1ea4,1); (0x1ea6,0x1ea6,1);
+    (0x1ea8,0x1ea8,1); (0x1eaa,0x1eaa,1); (0x1eac,0x1eac,1); (0x1eae,0x1eae,1); (0x1eb0,0x1eb0,1); (0x1eb2,0x1eb2,1);
+    (0x1eb4,0x1eb4,1); (0x1eb6,0x1eb6,1); (0x1eb8,0x1eb8,1); (0x1eba,0x1eba,1); (0x1ebc,0x1ebc,1); (0x1ebe,0x1ebe,1);
+    (0x1ec0,0x1ec0,1); (0x1ec2,0x1ec2,1); (0x1ec4,0x1ec4,1); (0x1ec6,0x1ec6,1); (0x1ec8,0x1ec8,1); (0x1eca,0x1eca,1);
+    (0x1ecc,0x1ecc,1); (0x1ece,0x1ece,1); (0x1ed0,0x1ed0,1); (0x1ed2,0x1ed2,1); (0x1ed4,0x1ed4,1); (0x1ed6,0x1ed6,1);
+    (0x1ed8,0x1ed8,1); (0x1eda,0x1eda,1); (0x1edc,0x1edc,1); (0x1ede,0x1ede,1); (0x1ee0,0x1ee0,1); (0x1ee2,0x1ee2,1);
+    (0x1ee4,0x1ee4,1); (0x1ee6,0x1ee6,1); (0x1ee8,0x1ee8,1); (0x1eea,0x1eea,1); (0x1eec,0x1eec,1); (0x1eee,0x1eee,1);
+    (0x1ef0,0x1ef0,1); (0x1ef2,0x1ef2,1); (0x1ef4,0x1ef4,1); (0x1ef6,0x1ef6,1); (0x1ef8,0x1ef8,1); (0x1efa,0x1efa,1);
+    (0x1efc,0x1efc,1); (0x1efe,0x1efe,1); (0x1f08,0x1f0f,-8); (0x1f18,0x1f1d,-8); (0x1f28,0x1f2f,-8); (0x1f38,0x1f3f,-8);
+    (0x1f48,0x1f4d,-8); (0x1f59,0x1f59,-8); (0x1f5b,0x1f5b,-8); (0x1f5d,0x1f5d,-8); (0x1f5f,0x1f5f,-8); (0x1f68,0x1f6f,-8);
+    (0x1f88,0x1f8f,-8); (0x1f98,0x1f9f,-8); (0x1fa8,0x1faf,-8); (0x1fb8,0x1fb9,-8); (0x1fba,0x1fbb,-74); (0x1fbc,0x1fbc,-9);
+    (0x1fbe,0x1fbe,-7173); (0x1fc8,0x1fcb,-86); (0x1fcc,0x1fcc,-9); (0x1fd8,0x1fd9,-8); (0x1fda,0x1fdb,-100); (0x1fe8,0x1fe9,-8);
+    (0x1fea,0x1feb,-112); (0x1fec,0x1fec,-7); (0x1ff8,0x1ff9,-128); (0x1ffa,0x1ffb,-126); (0x1ffc,0x1ffc,-9); (0x2126,0x2126,-7517);
+    (0x212a,0x212a,-8383); (0x212b,0x212b,-8262); (0x2132,0x2132,28); (0x2160,0x216f,16); (0x2183,0x2183,1); (0x2c00,0x2c2e,48);
+    (0x2c60,0x2c60,1); (0x2c62,0x2c62,-10743); (0x2c63,0x2c63,-3814); (0x2c64,0x2c64,-10727); (0x2c67,0x2c67,1); (0x2c69,0x2c69,1);
+    (0x2c6b,0x2c6b,1); (0x2c6d,0x2c6d,-10780); (0x2c6e,0x2c6e,-10749); (0x2c6f,0x2c6f,-10783); (0x2c70,0x2c70,-10782); (0x2c72,0x2c72,1);
+    (0x2c75,0x2c75,1); (0x2c7e,0x2c7f,-10815); (0x2c80,0x2c80,1); (0x2c82,0x2c82,1); (0x2c84,0x2c84,1); (0x2c86,0x2c86,1);
+    (0x2c88,0x2c88,1); (0x2c8a,0x2c8a,1); (0x2c8c,0x2c8c,1); (0x2c8e,0x2c8e,1); (0x2c90,0x2c90,1); (0x2c92,0x2c92,1);
+    (0x2c94,0x2c94,1); (0x2c96,0x2c96,1); (0x2c98,0x2c98,1); (0x2c9a,0x2c9a,1); (0x2c9c,0x2c9c,1); (0x2c9e,0x2c9e,1);
+    (0x2ca0,0x2ca0,1); (0x2ca2,0x2ca2,1); (0x2ca4,0x2ca4,1); (0x2ca6,0x2ca6,1); (0x2ca8,0x2ca8,1); (0x2caa,0x2caa,1);
+    (0x2cac,0x2cac,1); (0x2cae,0x2cae,1); (0x2cb0,0x2cb0,1); (0x2cb2,0x2cb2,1); (0x2cb4,0x2cb4,1); (0x2cb6,0x2cb6,1);
+    (0x2cb8,0x2cb8,1); (0x2cba,0x2cba,1); (0x2cbc,0x2cbc,1); (0x2cbe,0x2cbe,1); (0x2cc0,0x2cc0,1); (0x2cc2,0x2cc2,1);
+    (0x2cc4,0x2cc4,1); (0x2cc6,0x2cc6,1); (0x2cc8,0x2cc8,1); (0x2cca,0x2cca,1); (0x2ccc,0x2ccc,1); (0x2cce,0x2cce,1);
+    (0x2cd0,0x2cd0,1); (0x2cd2,0x2cd2,1); (0x2cd4,0x2cd4,1); (0x2cd6,0x2cd6,1); (0x2cd8,0x2cd8,1); (0x2cda,0x2cda,1);
+    (0x2cdc,0x2cdc,1); (0x2cde,0x2cde,1); (0x2ce0,0x2ce0,1); (0x2ce2,0x2ce2,1); (0x2ceb,0x2ceb,1); (0x2ced,0x2ced,1);
+    (0x2cf2,0x2cf2,1); (0xa640,0xa640,1); (0xa642,0xa642,1); (0xa644,0xa644,1); (0xa646,0xa646,1); (0xa648,0xa648,1);
+    (0xa64a,0xa64a,1); (0xa64c,0xa64c,1); (0xa64e,0xa64e,1); (0xa650,0xa650,1); (0xa652,0xa652,1); (0xa654,0xa654,1);
+    (0xa656,0xa656,1); (0xa658,0xa658,1); (0xa65a,0xa65a,1); (0xa65c,0xa65c,1); (0xa65e,0xa65e,1); (0xa660,0xa660,1);
+    (0xa662,0xa662,1); (0xa664,0xa664,1); (0xa666,0xa666,1); (0xa668,0xa668,1); (0xa66a,0xa66a,1); (0xa66c,0xa66c,1);
+    (0xa680,0xa680,1); (0xa682,0xa682,1); (0xa684,0xa684,1); (0xa686,0xa686,1); (0xa688,0xa688,1); (0xa68a,0xa68a,1);
+    (0xa68c,0xa68c,1); (0xa68e,0xa68e,1); (0xa690,0xa690,1); (0xa692,0xa692,1); (0xa694,0xa694,1); (0xa696,0xa696,1);
+    (0xa722,0xa722,1); (0xa724,0xa724,1); (0xa726,0xa726,1); (0xa728,0xa728,1); (0xa72a,0xa72a,1); (0xa72c,0xa72c,1);
+    (0xa72e,0xa72e,1); (0xa732,0xa732,1); (0xa734,0xa734,1); (0xa736,0xa736,1); (0xa738,0xa738,1); (0xa73a,0xa73a,1);
+    (0xa73c,0xa73c,1); (0xa73e,0xa73e,1); (0xa740,0xa740,1); (0xa742,0xa742,1); (0xa744,0xa744,1); (0xa746,0xa746,1);
+    (0xa748,0xa748,1); (0xa74a,0xa74a,1); (0xa74c,0xa74c,1); (0xa74e,0xa74e,1); (0xa750,0xa750,1); (0xa752,0xa752,1);
+    (0xa754,0xa754,1); (0xa756,0xa756,1); (0xa758,0xa758,1); (0xa75a,0xa75a,1); (0xa75c,0xa75c,1); (0xa75e,0xa75e,1);
+    (0xa760,0xa760,1); (0xa762,0xa762,1); (0xa764,0xa764,1); (0xa766,0xa766,1); (0xa768,0xa768,1); (0xa76a,0xa76a,1);
+    (0xa76c,0xa76c,1); (0xa76e,0xa76e,1); (0xa779,0xa779,1); (0xa77b,0xa77b,1); (0xa77d,0xa77d,-35332); (0xa77e,0xa77e,1);
+    (0xa780,0xa780,1); (0xa782,0xa782,1); (0xa784,0xa784,1); (0xa786,0xa786,1); (0xa78b,0xa78b,1); (0xa78d,0xa78d,-42280);
+    (0xa790,0xa790,1); (0xa792,0xa792,1); (0xa7a0,0xa7a0,1); (0xa7a2,0xa7a2,1); (0xa7a4,0xa7a4,1); (0xa7a6,0xa7a6,1);
+    (0xa7a8,0xa7a8,1); (0xa7aa,0xa7aa,-42308); (0xff21,0xff3a,32); (0x10400,0x10427,40) |]
+let fts_fold_rd1 =
+  [|
+    (0x41,0x5a,32); (0xb5,0xb5,775); (0xc0,0xc0,-95); (0xc1,0xc1,-96); (0xc2,0xc2,-97); (0xc3,0xc3,-98);
+    (0xc4,0xc4,-99); (0xc5,0xc5,-100); (0xc6,0xc6,32); (0xc7,0xc7,-100); (0xc8,0xc8,-99); (0xc9,0xc9,-100);
+    (0xca,0xca,-101); (0xcb,0xcb,-102); (0xcc,0xcc,-99); (0xcd,0xcd,-100); (0xce,0xce,-101); (0xcf,0xcf,-102);
+    (0xd0,0xd0,32); (0xd1,0xd2,-99); (0xd3,0xd3,-100); (0xd4,0xd4,-101); (0xd5,0xd5,-102); (0xd6,0xd6,-103);
+    (0xd8,0xd8,32); (0xd9,0xd9,-100); (0xda,0xda,-101); (0xdb,0xdb,-102); (0xdc,0xdc,-103); (0xdd,0xdd,-100);
+    (0xde,0xde,32); (0xe0,0xe0,-127); (0xe1,0xe1,-128); (0xe2,0xe2,-129); (0xe3,0xe3,-130); (0xe4,0xe4,-131);
+    (0xe5,0xe5,-132); (0xe7,0xe7,-132); (0xe8,0xe8,-131); (0xe9,0xe9,-132); (0xea,0xea,-133); (0xeb,0xeb,-134);
+    (0xec,0xec,-131); (0xed,0xed,-132); (0xee,0xee,-133); (0xef,0xef,-134); (0xf1,0xf2,-131); (0xf3,0xf3,-132);
+    (0xf4,0xf4,-133); (0xf5,0xf5,-134); (0xf6,0xf6,-135); (0xf9,0xf9,-132); (0xfa,0xfa,-133); (0xfb,0xfb,-134);
+    (0xfc,0xfc,-135); (0xfd,0xfd,-132); (0xff,0xff,-134); (0x100,0x100,-159); (0x101,0x101,-160); (0x102,0x102,-161);
+    (0x103,0x103,-162); (0x104,0x104,-163); (0x105,0x105,-164); (0x106,0x106,-163); (0x107,0x107,-164); (0x108,0x108,-165);
+    (0x109,0x109,-166); (0x10a,0x10a,-167); (0x10b,0x10b,-168); (0x10c,0x10c,-169); (0x10d,0x10e,-170); (0x10f,0x10f,-171);
+    (0x110,0x110,1); (0x112,0x112,-173); (0x113,0x113,-174); (0x114,0x114,-175); (0x115,0x115,-176); (0x116,0x116,-177);
+    (0x117,0x117,-178); (0x118,0x118,-179); (0x119,0x119,-180); (0x11a,0x11a,-181); (0x11b,0x11b,-182); (0x11c,0x11c,-181);
+    (0x11d,0x11d,-182); (0x11e,0x11e,-183); (0x11f,0x11f,-184); (0x120,0x120,-185); (0x121,0x121,-186); (0x122,0x122,-187);
+    (0x123,0x124,-188); (0x125,0x125,-189); (0x126,0x126,1); (0x128,0x128,-191); (0x129,0x129,-192); (0x12a,0x12a,-193);
+    (0x12b,0x12b,-194); (0x12c,0x12c,-195); (0x12d,0x12d,-196); (0x12e,0x12e,-197); (0x12f,0x12f,-198); (0x130,0x130,-199);
+    (0x132,0x132,1); (0x134,0x134,-202); (0x135,0x136,-203); (0x137,0x137,-204); (0x139,0x139,-205); (0x13a,0x13a,-206);
+    (0x13b,0x13b,-207); (0x13c,0x13c,-208); (0x13d,0x13d,-209); (0x13e,0x13e,-210); (0x13f,0x13f,1); (0x141,0x141,1);
+    (0x143,0x143,-213); (0x144,0x144,-214); (0x145,0x145,-215); (0x146,0x146,-216); (0x147,0x147,-217); (0x148,0x148,-218);
+    (0x14a,0x14a,1); (0x14c,0x14c,-221); (0x14d,0x14d,-222); (0x14e,0x14e,-223); (0x14f,0x14f,-224); (0x150,0x150,-225);
+    (0x151,0x151,-226); (0x152,0x152,1); (0x154,0x154,-226); (0x155,0x155,-227); (0x156,0x156,-228); (0x157,0x157,-229);
+    (0x158,0x158,-230); (0x159,0x15a,-231); (0x15b,0x15b,-232); (0x15c,0x15c,-233); (0x15d,0x15d,-234); (0x15e,0x15e,-235);
+    (0x15f,0x15f,-236); (0x160,0x160,-237); (0x161,0x162,-238); (0x163,0x163,-239); (0x164,0x164,-240); (0x165,0x165,-241);
+    (0x166,0x166,1); (0x168,0x168,-243); (0x169,0x169,-244); (0x16a,0x16a,-245); (0x16b,0x16b,-246); (0x16c,0x16c,-247);
+    (0x16d,0x16d,-248); (0x16e,0x16e,-249); (0x16f,0x16f,-250); (0x170,0x170,-251); (0x171,0x171,-252); (0x172,0x172,-253);
+    (0x173,0x173,-254); (0x174,0x174,-253); (0x175,0x175,-254); (0x176,0x176,-253); (0x177,0x177,-254); (0x178,0x179,-255);
+    (0x17a,0x17a,-256); (0x17b,0x17b,-257); (0x17c,0x17c,-258); (0x17d,0x17d,-259); (0x17e,0x17e,-260); (0x17f,0x17f,-268);
+    (0x181,0x181,210); (0x182,0x182,1); (0x184,0x184,1); (0x186,0x186,206); (0x187,0x187,1); (0x189,0x18a,205);
+    (0x18b,0x18b,1); (0x18e,0x18e,79); (0x18f,0x18f,202); (0x190,0x190,203); (0x191,0x191,1); (0x193,0x193,205);
+    (0x194,0x194,207); (0x196,0x196,211); (0x197,0x197,209); (0x198,0x198,1); (0x19c,0x19c,211); (0x19d,0x19d,213);
+    (0x19f,0x19f,214); (0x1a0,0x1a0,-305); (0x1a1,0x1a1,-306); (0x1a2,0x1a2,1); (0x1a4,0x1a4,1); (0x1a6,0x1a6,218);
+    (0x1a7,0x1a7,1); (0x1a9,0x1a9,218); (0x1ac,0x1ac,1); (0x1ae,0x1ae,218); (0x1af,0x1af,-314); (0x1b0,0x1b0,-315);
+    (0x1b1,0x1b2,217); (0x1b3,0x1b3,1); (0x1b5,0x1b5,1); (0x1b7,0x1b7,219); (0x1b8,0x1b8,1); (0x1bc,0x1bc,1);
+    (0x1c4,0x1c4,2); (0x1c5,0x1c5,1); (0x1c7,0x1c7,2); (0x1c8,0x1c8,1); (0x1ca,0x1ca,2); (0x1cb,0x1cb,1);
+    (0x1cd,0x1cd,-364); (0x1ce,0x1ce,-365); (0x1cf,0x1cf,-358); (0x1d0,0x1d0,-359); (0x1d1,0x1d1,-354); (0x1d2,0x1d2,-355);
+    (0x1d3,0x1d3,-350); (0x1d4,0x1d4,-351); (0x1d5,0x1d5,1); (0x1d7,0x1d7,1); (0x1d9,0x1d9,1); (0x1db,0x1db,1);
+    (0x1de,0x1de,1); (0x1e0,0x1e0,1); (0x1e2,0x1e2,1); (0x1e4,0x1e4,1); (0x1e6,0x1e6,-383); (0x1e7,0x1e7,-384);
+    (0x1e8,0x1e8,-381); (0x1e9,0x1e9,-382); (0x1ea,0x1ea,-379); (0x1eb,0x1eb,-380); (0x1ec,0x1ec,1); (0x1ee,0x1ee,1);
+    (0x1f0,0x1f0,-390); (0x1f1,0x1f1,2); (0x1f2,0x1f2,1); (0x1f4,0x1f4,-397); (0x1f5,0x1f5,-398); (0x1f6,0x1f6,-97);
+    (0x1f7,0x1f7,-56); (0x1f8,0x1f8,-394); (0x1f9,0x1f9,-395); (0x1fa,0x1fa,1); (0x1fc,0x1fc,1); (0x1fe,0x1fe,1);
+    (0x200,0x200,-415); (0x201,0x201,-416); (0x202,0x202,-417); (0x203,0x203,-418); (0x204,0x204,-415); (0x205,0x205,-416);
+    (0x206,0x206,-417); (0x207,0x207,-418); (0x208,0x208,-415); (0x209,0x209,-416); (0x20a,0x20a,-417); (0x20b,0x20b,-418);
+    (0x20c,0x20c,-413); (0x20d,0x20d,-414); (0x20e,0x20e,-415); (0x20f,0x20f,-416); (0x210,0x210,-414); (0x211,0x211,-415);
+    (0x212,0x212,-416); (0x213,0x213,-417); (0x214,0x214,-415); (0x215,0x215,-416); (0x216,0x216,-417); (0x217,0x217,-418);
+    (0x218,0x218,-421); (0x219,0x21a,-422); (0x21b,0x21b,-423); (0x21c,0x21c,1); (0x21e,0x21e,-438); (0x21f,0x21f,-439);
+    (0x220,0x220,-130); (0x222,0x222,1); (0x224,0x224,1); (0x226,0x226,-453); (0x227,0x227,-454); (0x228,0x228,-451);
+    (0x229,0x229,-452); (0x22a,0x22a,1); (0x22c,0x22c,1); (0x22e,0x22e,-447); (0x22f,0x22f,-448); (0x230,0x230,1);
+    (0x232,0x232,-441); (0x233,0x233,-442); (0x23a,0x23a,10795); (0x23b,0x23b,1); (0x23d,0x23d,-163); (0x23e,0x23e,10792);
+    (0x241,0x241,1); (0x243,0x243,-195); (0x244,0x244,69); (0x245,0x245,71); (0x246,0x246,1); (0x248,0x248,1);
+    (0x24a,0x24a,1); (0x24c,0x24c,1); (0x24e,0x24e,1); (0x370,0x370,1); (0x372,0x372,1); (0x376,0x376,1);
+    (0x386,0x386,38); (0x388,0x38a,37); (0x38c,0x38c,64); (0x38e,0x38f,63); (0x391,0x3a1,32); (0x3a3,0x3ab,32);
+    (0x3c2,0x3c2,1); (0x3cf,0x3cf,8); (0x3d0,0x3d0,-30); (0x3d1,0x3d1,-25); (0x3d5,0x3d5,-15); (0x3d6,0x3d6,-22);
+    (0x3d8,0x3d8,1); (0x3da,0x3da,1); (0x3dc,0x3dc,1); (0x3de,0x3de,1); (0x3e0,0x3e0,1); (0x3e2,0x3e2,1);
+    (0x3e4,0x3e4,1); (0x3e6,0x3e6,1); (0x3e8,0x3e8,1); (0x3ea,0x3ea,1); (0x3ec,0x3ec,1); (0x3ee,0x3ee,1);
+    (0x3f0,0x3f0,-54); (0x3f1,0x3f1,-48); (0x3f4,0x3f4,-60); (0x3f5,0x3f5,-64); (0x3f7,0x3f7,1); (0x3f9,0x3f9,-7);
+    (0x3fa,0x3fa,1); (0x3fd,0x3ff,-130); (0x400,0x40f,80); (0x410,0x42f,32); (0x460,0x460,1); (0x462,0x462,1);
+    (0x464,0x464,1); (0x466,0x466,1); (0x468,0x468,1); (0x46a,0x46a,1); (0x46c,0x46c,1); (0x46e,0x46e,1);
+    (0x470,0x470,1); (0x472,0x472,1); (0x474,0x474,1); (0x476,0x476,1); (0x478,0x478,1); (0x47a,0x47a,1);
+    (0x47c,0x47c,1); (0x47e,0x47e,1); (0x480,0x480,1); (0x48a,0x48a,1); (0x48c,0x48c,1); (0x48e,0x48e,1);
+    (0x490,0x490,1); (0x492,0x492,1); (0x494,0x494,1); (0x496,0x496,1); (0x498,0x498,1); (0x49a,0x49a,1);
+    (0x49c,0x49c,1); (0x49e,0x49e,1); (0x4a0,0x4a0,1); (0x4a2,0x4a2,1); (0x4a4,0x4a4,1); (0x4a6,0x4a6,1);
+    (0x4a8,0x4a8,1); (0x4aa,0x4aa,1); (0x4ac,0x4ac,1); (0x4ae,0x4ae,1); (0x4b0,0x4b0,1); (0x4b2,0x4b2,1);
+    (0x4b4,0x4b4,1); (0x4b6,0x4b6,1); (0x4b8,0x4b8,1); (0x4ba,0x4ba,1); (0x4bc,0x4bc,1); (0x4be,0x4be,1);
+    (0x4c0,0x4c0,15); (0x4c1,0x4c1,1); (0x4c3,0x4c3,1); (0x4c5,0x4c5,1); (0x4c7,0x4c7,1); (0x4c9,0x4c9,1);
+    (0x4cb,0x4cb,1); (0x4cd,0x4cd,1); (0x4d0,0x4d0,1); (0x4d2,0x4d2,1); (0x4d4,0x4d4,1); (0x4d6,0x4d6,1);
+    (0x4d8,0x4d8,1); (0x4da,0x4da,1); (0x4dc,0x4dc,1); (0x4de,0x4de,1); (0x4e0,0x4e0,1); (0x4e2,0x4e2,1);
+    (0x4e4,0x4e4,1); (0x4e6,0x4e6,1); (0x4e8,0x4e8,1); (0x4ea,0x4ea,1); (0x4ec,0x4ec,1); (0x4ee,0x4ee,1);
+    (0x4f0,0x4f0,1); (0x4f2,0x4f2,1); (0x4f4,0x4f4,1); (0x4f6,0x4f6,1); (0x4f8,0x4f8,1); (0x4fa,0x4fa,1);
+    (0x4fc,0x4fc,1); (0x4fe,0x4fe,1); (0x500,0x500,1); (0x502,0x502,1); (0x504,0x504,1); (0x506,0x506,1);
+    (0x508,0x508,1); (0x50a,0x50a,1); (0x50c,0x50c,1); (0x50e,0x50e,1); (0x510,0x510,1); (0x512,0x512,1);
+    (0x514,0x514,1); (0x516,0x516,1); (0x518,0x518,1); (0x51a,0x51a,1); (0x51c,0x51c,1); (0x51e,0x51e,1);
+    (0x520,0x520,1); (0x522,0x522,1); (0x524,0x524,1); (0x526,0x526,1); (0x531,0x556,48); (0x10a0,0x10c5,7264);
+    (0x10c7,0x10c7,7264); (0x10cd,0x10cd,7264); (0x1e00,0x1e00,-7583); (0x1e01,0x1e02,-7584); (0x1e03,0x1e03,-7585); (0x1e04,0x1e04,-7586);
+    (0x1e05,0x1e05,-7587); (0x1e06,0x1e06,-7588); (0x1e07,0x1e07,-7589); (0x1e08,0x1e08,1); (0x1e0a,0x1e0a,-7590); (0x1e0b,0x1e0b,-7591);
+    (0x1e0c,0x1e0c,-7592); (0x1e0d,0x1e0d,-7593); (0x1e0e,0x1e0e,-7594); (0x1e0f,0x1e0f,-7595); (0x1e10,0x1e10,-7596); (0x1e11,0x1e11,-7597);
+    (0x1e12,0x1e12,-7598); (0x1e13,0x1e13,-7599); (0x1e14,0x1e14,1); (0x1e16,0x1e16,1); (0x1e18,0x1e18,-7603); (0x1e19,0x1e19,-7604);
+    (0x1e1a,0x1e1a,-7605); (0x1e1b,0x1e1b,-7606); (0x1e1c,0x1e1c,1); (0x1e1e,0x1e1e,-7608); (0x1e1f,0x1e20,-7609); (0x1e21,0x1e22,-7610);
+    (0x1e23,0x1e23,-7611); (0x1e24,0x1e24,-7612); (0x1e25,0x1e25,-7613); (0x1e26,0x1e26,-7614); (0x1e27,0x1e27,-7615); (0x1e28,0x1e28,-7616);
+    (0x1e29,0x1e29,-7617); (0x1e2a,0x1e2a,-7618); (0x1e2b,0x1e2c,-7619); (0x1e2d,0x1e2d,-7620); (0x1e2e,0x1e2e,1); (0x1e30,0x1e30,-7621);
+    (0x1e31,0x1e31,-7622); (0x1e32,0x1e32,-7623); (0x1e33,0x1e33,-7624); (0x1e34,0x1e34,-7625); (0x1e35,0x1e36,-7626); (0x1e37,0x1e37,-7627);
+    (0x1e38,0x1e38,1); (0x1e3a,0x1e3a,-7630); (0x1e3b,0x1e3b,-7631); (0x1e3c,0x1e3c,-7632); (0x1e3d,0x1e3e,-7633); (0x1e3f,0x1e3f,-7634);
+    (0x1e40,0x1e40,-7635); (0x1e41,0x1e41,-7636); (0x1e42,0x1e42,-7637); (0x1e43,0x1e44,-7638); (0x1e45,0x1e45,-7639); (0x1e46,0x1e46,-7640);
+    (0x1e47,0x1e47,-7641); (0x1e48,0x1e48,-7642); (0x1e49,0x1e49,-7643); (0x1e4a,0x1e4a,-7644); (0x1e4b,0x1e4b,-7645); (0x1e4c,0x1e4c,1);
+    (0x1e4e,0x1e4e,1); (0x1e50,0x1e50,1); (0x1e52,0x1e52,1); (0x1e54,0x1e54,-7652); (0x1e55,0x1e55,-7653); (0x1e56,0x1e56,-7654);
+    (0x1e57,0x1e57,-7655); (0x1e58,0x1e58,-7654); (0x1e59,0x1e59,-7655); (0x1e5a,0x1e5a,-7656); (0x1e5b,0x1e5b,-7657); (0x1e5c,0x1e5c,1);
+    (0x1e5e,0x1e5e,-7660); (0x1e5f,0x1e60,-7661); (0x1e61,0x1e61,-7662); (0x1e62,0x1e62,-7663); (0x1e63,0x1e63,-7664); (0x1e64,0x1e64,1);
+    (0x1e66,0x1e66,1); (0x1e68,0x1e68,1); (0x1e6a,0x1e6a,-7670); (0x1e6b,0x1e6b,-7671); (0x1e6c,0x1e6c,-7672); (0x1e6d,0x1e6d,-7673);
+    (0x1e6e,0x1e6e,-7674); (0x1e6f,0x1e6f,-7675); (0x1e70,0x1e70,-7676); (0x1e71,0x1e72,-7677); (0x1e73,0x1e73,-7678); (0x1e74,0x1e74,-7679);
+    (0x1e75,0x1e75,-7680); (0x1e76,0x1e76,-7681); (0x1e77,0x1e77,-7682); (0x1e78,0x1e78,1); (0x1e7a,0x1e7a,1); (0x1e7c,0x1e7c,-7686);
+    (0x1e7d,0x1e7d,-7687); (0x1e7e,0x1e7e,-7688); (0x1e7f,0x1e80,-7689); (0x1e81,0x1e81,-7690); (0x1e82,0x1e82,-7691); (0x1e83,0x1e83,-7692);
+    (0x1e84,0x1e84,-7693); (0x1e85,0x1e85,-7694); (0x1e86,0x1e86,-7695); (0x1e87,0x1e87,-7696); (0x1e88,0x1e88,-7697); (0x1e89,0x1e8a,-7698);
+    (0x1e8b,0x1e8b,-7699); (0x1e8c,0x1e8c,-7700); (0x1e8d,0x1e8e,-7701); (0x1e8f,0x1e90,-7702); (0x1e91,0x1e91,-7703); (0x1e92,0x1e92,-7704);
+    (0x1e93,0x1e93,-7705); (0x1e94,0x1e94,-7706); (0x1e95,0x1e95,-7707); (0x1e96,0x1e96,-7726); (0x1e97,0x1e97,-7715); (0x1e98,0x1e98,-7713);
+    (0x1e99,0x1e99,-7712); (0x1e9b,0x1e9b,-7720); (0x1e9e,0x1e9e,-7615); (0x1ea0,0x1ea0,-7743); (0x1ea1,0x1ea1,-7744); (0x1ea2,0x1ea2,-7745);
+    (0x1ea3,0x1ea3,-7746); (0x1ea4,0x1ea4,1); (0x1ea6,0x1ea6,1); (0x1ea8,0x1ea8,1); (0x1eaa,0x1eaa,1); (0x1eac,0x1eac,1);
+    (0x1eae,0x1eae,1); (0x1eb0,0x1eb0,1); (0x1eb2,0x1eb2,1); (0x1eb4,0x1eb4,1); (0x1eb6,0x1eb6,1); (0x1eb8,0x1eb8,-7763);
+    (0x1eb9,0x1eb9,-7764); (0x1eba,0x1eba,-7765); (0x1ebb,0x1ebb,-7766); (0x1ebc,0x1ebc,-7767); (0x1ebd,0x1ebd,-7768); (0x1ebe,0x1ebe,1);
+    (0x1ec0,0x1ec0,1); (0x1ec2,0x1ec2,1); (0x1ec4,0x1ec4,1); (0x1ec6,0x1ec6,1); (0x1ec8,0x1ec8,-7775); (0x1ec9,0x1ec9,-7776);
+    (0x1eca,0x1eca,-7777); (0x1ecb,0x1ecb,-7778); (0x1ecc,0x1ecc,-7773); (0x1ecd,0x1ecd,-7774); (0x1ece,0x1ece,-7775); (0x1ecf,0x1ecf,-7776);
+    (0x1ed0,0x1ed0,1); (0x1ed2,0x1ed2,1); (0x1ed4,0x1ed4,1); (0x1ed6,0x1ed6,1); (0x1ed8,0x1ed8,1); (0x1eda,0x1eda,1);
+    (0x1edc,0x1edc,1); (0x1ede,0x1ede,1); (0x1ee0,0x1ee0,1); (0x1ee2,0x1ee2,1); (0x1ee4,0x1ee4,-7791); (0x1ee5,0x1ee5,-7792);
+    (0x1ee6,0x1ee6,-7793); (0x1ee7,0x1ee7,-7794); (0x1ee8,0x1ee8,1); (0x1eea,0x1eea,1); (0x1eec,0x1eec,1); (0x1eee,0x1eee,1);
+    (0x1ef0,0x1ef0,1); (0x1ef2,0x1ef2,-7801); (0x1ef3,0x1ef3,-7802); (0x1ef4,0x1ef4,-7803); (0x1ef5,0x1ef5,-7804); (0x1ef6,0x1ef6,-7805);
+    (0x1ef7,0x1ef7,-7806); (0x1ef8,0x1ef8,-7807); (0x1ef9,0x1ef9,-7808); (0x1efa,0x1efa,1); (0x1efc,0x1efc,1); (0x1efe,0x1efe,1);
+    (0x1f08,0x1f0f,-8); (0x1f18,0x1f1d,-8); (0x1f28,0x1f2f,-8); (0x1f38,0x1f3f,-8); (0x1f48,0x1f4d,-8); (0x1f59,0x1f59,-8);
+    (0x1f5b,0x1f5b,-8); (0x1f5d,0x1f5d,-8); (0x1f5f,0x1f5f,-8); (0x1f68,0x1f6f,-8); (0x1f88,0x1f8f,-8); (0x1f98,0x1f9f,-8);
+    (0x1fa8,0x1faf,-8); (0x1fb8,0x1fb9,-8); (0x1fba,0x1fbb,-74); (0x1fbc,0x1fbc,-9); (0x1fbe,0x1fbe,-7173); (0x1fc8,0x1fcb,-86);
+    (0x1fcc,0x1fcc,-9); (0x1fd8,0x1fd9,-8); (0x1fda,0x1fdb,-100); (0x1fe8,0x1fe9,-8); (0x1fea,0x1feb,-112); (0x1fec,0x1fec,-7);
+    (0x1ff8,0x1ff9,-128); (0x1ffa,0x1ffb,-126); (0x1ffc,0x1ffc,-9); (0x2126,0x2126,-7517); (0x212a,0x212a,-8383); (0x212b,0x212b,-8394);
+    (0x2132,0x2132,28); (0x2160,0x216f,16); (0x2183,0x2183,1); (0x2c00,0x2c2e,48); (0x2c60,0x2c60,1); (0x2c62,0x2c62,-10743);
+    (0x2c63,0x2c63,-3814); (0x2c64,0x2c64,-10727); (0x2c67,0x2c67,1); (0x2c69,0x2c69,1); (0x2c6b,0x2c6b,1); (0x2c6d,0x2c6d,-10780);
+    (0x2c6e,0x2c6e,-10749); (0x2c6f,0x2c6f,-10783); (0x2c70,0x2c70,-10782); (0x2c72,0x2c72,1); (0x2c75,0x2c75,1); (0x2c7e,0x2c7f,-10815);
+    (0x2c80,0x2c80,1); (0x2c82,0x2c82,1); (0x2c84,0x2c84,1); (0x2c86,0x2c86,1); (0x2c88,0x2c88,1); (0x2c8a,0x2c8a,1);
+    (0x2c8c,0x2c8c,1); (0x2c8e,0x2c8e,1); (0x2c90,0x2c90,1); (0x2c92,0x2c92,1); (0x2c94,0x2c94,1); (0x2c96,0x2c96,1);
+    (0x2c98,0x2c98,1); (0x2c9a,0x2c9a,1); (0x2c9c,0x2c9c,1); (0x2c9e,0x2c9e,1); (0x2ca0,0x2ca0,1); (0x2ca2,0x2ca2,1);
+    (0x2ca4,0x2ca4,1); (0x2ca6,0x2ca6,1); (0x2ca8,0x2ca8,1); (0x2caa,0x2caa,1); (0x2cac,0x2cac,1); (0x2cae,0x2cae,1);
+    (0x2cb0,0x2cb0,1); (0x2cb2,0x2cb2,1); (0x2cb4,0x2cb4,1); (0x2cb6,0x2cb6,1); (0x2cb8,0x2cb8,1); (0x2cba,0x2cba,1);
+    (0x2cbc,0x2cbc,1); (0x2cbe,0x2cbe,1); (0x2cc0,0x2cc0,1); (0x2cc2,0x2cc2,1); (0x2cc4,0x2cc4,1); (0x2cc6,0x2cc6,1);
+    (0x2cc8,0x2cc8,1); (0x2cca,0x2cca,1); (0x2ccc,0x2ccc,1); (0x2cce,0x2cce,1); (0x2cd0,0x2cd0,1); (0x2cd2,0x2cd2,1);
+    (0x2cd4,0x2cd4,1); (0x2cd6,0x2cd6,1); (0x2cd8,0x2cd8,1); (0x2cda,0x2cda,1); (0x2cdc,0x2cdc,1); (0x2cde,0x2cde,1);
+    (0x2ce0,0x2ce0,1); (0x2ce2,0x2ce2,1); (0x2ceb,0x2ceb,1); (0x2ced,0x2ced,1); (0x2cf2,0x2cf2,1); (0xa640,0xa640,1);
+    (0xa642,0xa642,1); (0xa644,0xa644,1); (0xa646,0xa646,1); (0xa648,0xa648,1); (0xa64a,0xa64a,1); (0xa64c,0xa64c,1);
+    (0xa64e,0xa64e,1); (0xa650,0xa650,1); (0xa652,0xa652,1); (0xa654,0xa654,1); (0xa656,0xa656,1); (0xa658,0xa658,1);
+    (0xa65a,0xa65a,1); (0xa65c,0xa65c,1); (0xa65e,0xa65e,1); (0xa660,0xa660,1); (0xa662,0xa662,1); (0xa664,0xa664,1);
+    (0xa666,0xa666,1); (0xa668,0xa668,1); (0xa66a,0xa66a,1); (0xa66c,0xa66c,1); (0xa680,0xa680,1); (0xa682,0xa682,1);
+    (0xa684,0xa684,1); (0xa686,0xa686,1); (0xa688,0xa688,1); (0xa68a,0xa68a,1); (0xa68c,0xa68c,1); (0xa68e,0xa68e,1);
+    (0xa690,0xa690,1); (0xa692,0xa692,1); (0xa694,0xa694,1); (0xa696,0xa696,1); (0xa722,0xa722,1); (0xa724,0xa724,1);
+    (0xa726,0xa726,1); (0xa728,0xa728,1); (0xa72a,0xa72a,1); (0xa72c,0xa72c,1); (0xa72e,0xa72e,1); (0xa732,0xa732,1);
+    (0xa734,0xa734,1); (0xa736,0xa736,1); (0xa738,0xa738,1); (0xa73a,0xa73a,1); (0xa73c,0xa73c,1); (0xa73e,0xa73e,1);
+    (0xa740,0xa740,1); (0xa742,0xa742,1); (0xa744,0xa744,1); (0xa746,0xa746,1); (0xa748,0xa748,1); (0xa74a,0xa74a,1);
+    (0xa74c,0xa74c,1); (0xa74e,0xa74e,1); (0xa750,0xa750,1); (0xa752,0xa752,1); (0xa754,0xa754,1); (0xa756,0xa756,1);
+    (0xa758,0xa758,1); (0xa75a,0xa75a,1); (0xa75c,0xa75c,1); (0xa75e,0xa75e,1); (0xa760,0xa760,1); (0xa762,0xa762,1);
+    (0xa764,0xa764,1); (0xa766,0xa766,1); (0xa768,0xa768,1); (0xa76a,0xa76a,1); (0xa76c,0xa76c,1); (0xa76e,0xa76e,1);
+    (0xa779,0xa779,1); (0xa77b,0xa77b,1); (0xa77d,0xa77d,-35332); (0xa77e,0xa77e,1); (0xa780,0xa780,1); (0xa782,0xa782,1);
+    (0xa784,0xa784,1); (0xa786,0xa786,1); (0xa78b,0xa78b,1); (0xa78d,0xa78d,-42280); (0xa790,0xa790,1); (0xa792,0xa792,1);
+    (0xa7a0,0xa7a0,1); (0xa7a2,0xa7a2,1); (0xa7a4,0xa7a4,1); (0xa7a6,0xa7a6,1); (0xa7a8,0xa7a8,1); (0xa7aa,0xa7aa,-42308);
+    (0xff21,0xff3a,32); (0x10400,0x10427,40) |]
+let fts_fold_rd2 =
+  [|
+    (0x41,0x5a,32); (0xb5,0xb5,775); (0xc0,0xc0,-95); (0xc1,0xc1,-96); (0xc2,0xc2,-97); (0xc3,0xc3,-98);
+    (0xc4,0xc4,-99); (0xc5,0xc5,-100); (0xc6,0xc6,32); (0xc7,0xc7,-100); (0xc8,0xc8,-99); (0xc9,0xc9,-100);
+    (0xca,0xca,-101); (0xcb,0xcb,-102); (0xcc,0xcc,-99); (0xcd,0xcd,-100); (0xce,0xce,-101); (0xcf,0xcf,-102);
+    (0xd0,0xd0,32); (0xd1,0xd2,-99); (0xd3,0xd3,-100); (0xd4,0xd4,-101); (0xd5,0xd5,-102); (0xd6,0xd6,-103);
+    (0xd8,0xd8,32); (0xd9,0xd9,-100); (0xda,0xda,-101); (0xdb,0xdb,-102); (0xdc,0xdc,-103); (0xdd,0xdd,-100);
+    (0xde,0xde,32); (0xe0,0xe0,-127); (0xe1,0xe1,-128); (0xe2,0xe2,-129); (0xe3,0xe3,-130); (0xe4,0xe4,-131);
+    (0xe5,0xe5,-132); (0xe7,0xe7,-132); (0xe8,0xe8,-131); (0xe9,0xe9,-132); (0xea,0xea,-133); (0xeb,0xeb,-134);
+    (0xec,0xec,-131); (0xed,0xed,-132); (0xee,0xee,-133); (0xef,0xef,-134); (0xf1,0xf2,-131); (0xf3,0xf3,-132);
+    (0xf4,0xf4,-133); (0xf5,0xf5,-134); (0xf6,0xf6,-135); (0xf9,0xf9,-132); (0xfa,0xfa,-133); (0xfb,0xfb,-134);
+    (0xfc,0xfc,-135); (0xfd,0xfd,-132); (0xff,0xff,-134); (0x100,0x100,-159); (0x101,0x101,-160); (0x102,0x102,-161);
+    (0x103,0x103,-162); (0x104,0x104,-163); (0x105,0x105,-164); (0x106,0x106,-163); (0x107,0x107,-164); (0x108,0x108,-165);
+    (0x109,0x109,-166); (0x10a,0x10a,-167); (0x10b,0x10b,-168); (0x10c,0x10c,-169); (0x10d,0x10e,-170); (0x10f,0x10f,-171);
+    (0x110,0x110,1); (0x112,0x112,-173); (0x113,0x113,-174); (0x114,0x114,-175); (0x115,0x115,-176); (0x116,0x116,-177);
+    (0x117,0x117,-178); (0x118,0x118,-179); (0x119,0x119,-180); (0x11a,0x11a,-181); (0x11b,0x11b,-182); (0x11c,0x11c,-181);
+    (0x11d,0x11d,-182); (0x11e,0x11e,-183); (0x11f,0x11f,-184); (0x120,0x120,-185); (0x121,0x121,-186); (0x122,0x122,-187);
+    (0x123,0x124,-188); (0x125,0x125,-189); (0x126,0x126,1); (0x128,0x128,-191); (0x129,0x129,-192); (0x12a,0x12a,-193);
+    (0x12b,0x12b,-194); (0x12c,0x12c,-195); (0x12d,0x12d,-196); (0x12e,0x12e,-197); (0x12f,0x12f,-198); (0x130,0x130,-199);
+    (0x132,0x132,1); (0x134,0x134,-202); (0x135,0x136,-203); (0x137,0x137,-204); (0x139,0x139,-205); (0x13a,0x13a,-206);
+    (0x13b,0x13b,-207); (0x13c,0x13c,-208); (0x13d,0x13d,-209); (0x13e,0x13e,-210); (0x13f,0x13f,1); (0x141,0x141,1);
+    (0x143,0x143,-213); (0x144,0x144,-214); (0x145,0x145,-215); (0x146,0x146,-216); (0x147,0x147,-217); (0x148,0x148,-218);
+    (0x14a,0x14a,1); (0x14c,0x14c,-221); (0x14d,0x14d,-222); (0x14e,0x14e,-223); (0x14f,0x14f,-224); (0x150,0x150,-225);
+    (0x151,0x151,-226); (0x152,0x152,1); (0x154,0x154,-226); (0x155,0x155,-227); (0x156,0x156,-228); (0x157,0x157,-229);
+    (0x158,0x158,-230); (0x159,0x15a,-231); (0x15b,0x15b,-232); (0x15c,0x15c,-233); (0x15d,0x15d,-234); (0x15e,0x15e,-235);
+    (0x15f,0x15f,-236); (0x160,0x160,-237); (0x161,0x162,-238); (0x163,0x163,-239); (0x164,0x164,-240); (0x165,0x165,-241);
+    (0x166,0x166,1); (0x168,0x168,-243); (0x169,0x169,-244); (0x16a,0x16a,-245); (0x16b,0x16b,-246); (0x16c,0x16c,-247);
+    (0x16d,0x16d,-248); (0x16e,0x16e,-249); (0x16f,0x16f,-250); (0x170,0x170,-251); (0x171,0x171,-252); (0x172,0x172,-253);
+    (0x173,0x173,-254); (0x174,0x174,-253); (0x175,0x175,-254); (0x176,0x176,-253); (0x177,0x177,-254); (0x178,0x179,-255);
+    (0x17a,0x17a,-256); (0x17b,0x17b,-257); (0x17c,0x17c,-258); (0x17d,0x17d,-259); (0x17e,0x17e,-260); (0x17f,0x17f,-268);
+    (0x181,0x181,210); (0x182,0x182,1); (0x184,0x184,1); (0x186,0x186,206); (0x187,0x187,1); (0x189,0x18a,205);
+    (0x18b,0x18b,1); (0x18e,0x18e,79); (0x18f,0x18f,202); (0x190,0x190,203); (0x191,0x191,1); (0x193,0x193,205);
+    (0x194,0x194,207); (0x196,0x196,211); (0x197,0x197,209); (0x198,0x198,1); (0x19c,0x19c,211); (0x19d,0x19d,213);
+    (0x19f,0x19f,214); (0x1a0,0x1a0,-305); (0x1a1,0x1a1,-306); (0x1a2,0x1a2,1); (0x1a4,0x1a4,1); (0x1a6,0x1a6,218);
+    (0x1a7,0x1a7,1); (0x1a9,0x1a9,218); (0x1ac,0x1ac,1); (0x1ae,0x1ae,218); (0x1af,0x1af,-314); (0x1b0,0x1b0,-315);
+    (0x1b1,0x1b2,217); (0x1b3,0x1b3,1); (0x1b5,0x1b5,1); (0x1b7,0x1b7,219); (0x1b8,0x1b8,1); (0x1bc,0x1bc,1);
+    (0x1c4,0x1c4,2); (0x1c5,0x1c5,1); (0x1c7,0x1c7,2); (0x1c8,0x1c8,1); (0x1ca,0x1ca,2); (0x1cb,0x1cb,1);
+    (0x1cd,0x1cd,-364); (0x1ce,0x1ce,-365); (0x1cf,0x1cf,-358); (0x1d0,0x1d0,-359); (0x1d1,0x1d1,-354); (0x1d2,0x1d2,-355);
+    (0x1d3,0x1d3,-350); (0x1d4,0x1d4,-351); (0x1d5,0x1d5,-352); (0x1d6,0x1d6,-353); (0x1d7,0x1d7,-354); (0x1d8,0x1d8,-355);
+    (0x1d9,0x1d9,-356); (0x1da,0x1da,-357); (0x1db,0x1db,-358); (0x1dc,0x1dc,-359); (0x1de,0x1de,-381); (0x1df,0x1df,-382);
+    (0x1e0,0x1e0,1); (0x1e2,0x1e2,1); (0x1e4,0x1e4,1); (0x1e6,0x1e6,-383); (0x1e7,0x1e7,-384); (0x1e8,0x1e8,-381);
+    (0x1e9,0x1e9,-382); (0x1ea,0x1ea,-379); (0x1eb,0x1eb,-380); (0x1ec,0x1ec,-381); (0x1ed,0x1ed,-382); (0x1ee,0x1ee,1);
+    (0x1f0,0x1f0,-390); (0x1f1,0x1f1,2); (0x1f2,0x1f2,1); (0x1f4,0x1f4,-397); (0x1f5,0x1f5,-398); (0x1f6,0x1f6,-97);
+    (0x1f7,0x1f7,-56); (0x1f8,0x1f8,-394); (0x1f9,0x1f9,-395); (0x1fa,0x1fa,-409); (0x1fb,0x1fb,-410); (0x1fc,0x1fc,1);
+    (0x1fe,0x1fe,1); (0x200,0x200,-415); (0x201,0x201,-416); (0x202,0x202,-417); (0x203,0x203,-418); (0x204,0x204,-415);
+    (0x205,0x205,-416); (0x206,0x206,-417); (0x207,0x207,-418); (0x208,0x208,-415); (0x209,0x209,-416); (0x20a,0x20a,-417);
+    (0x20b,0x20b,-418); (0x20c,0x20c,-413); (0x20d,0x20d,-414); (0x20e,0x20e,-415); (0x20f,0x20f,-416); (0x210,0x210,-414);
+    (0x211,0x211,-415); (0x212,0x212,-416); (0x213,0x213,-417); (0x214,0x214,-415); (0x215,0x215,-416); (0x216,0x216,-417);
+    (0x217,0x217,-418); (0x218,0x218,-421); (0x219,0x21a,-422); (0x21b,0x21b,-423); (0x21c,0x21c,1); (0x21e,0x21e,-438);
+    (0x21f,0x21f,-439); (0x220,0x220,-130); (0x222,0x222,1); (0x224,0x224,1); (0x226,0x226,-453); (0x227,0x227,-454);
+    (0x228,0x228,-451); (0x229,0x229,-452); (0x22a,0x22a,-443); (0x22b,0x22b,-444); (0x22c,0x22c,-445); (0x22d,0x22d,-446);
+    (0x22e,0x22e,-447); (0x22f,0x22f,-448); (0x230,0x230,-449); (0x231,0x231,-450); (0x232,0x232,-441); (0x233,0x233,-442);
+    (0x23a,0x23a,10795); (0x23b,0x23b,1); (0x23d,0x23d,-163); (0x23e,0x23e,10792); (0x241,0x241,1); (0x243,0x243,-195);
+    (0x244,0x244,69); (0x245,0x245,71); (0x246,0x246,1); (0x248,0x248,1); (0x24a,0x24a,1); (0x24c,0x24c,1);
+    (0x24e,0x24e,1); (0x370,0x370,1); (0x372,0x372,1); (0x376,0x376,1); (0x386,0x386,38); (0x388,0x38a,37);
+    (0x38c,0x38c,64); (0x38e,0x38f,63); (0x391,0x3a1,32); (0x3a3,0x3ab,32); (0x3c2,0x3c2,1); (0x3cf,0x3cf,8);
+    (0x3d0,0x3d0,-30); (0x3d1,0x3d1,-25); (0x3d5,0x3d5,-15); (0x3d6,0x3d6,-22); (0x3d8,0x3d8,1); (0x3da,0x3da,1);
+    (0x3dc,0x3dc,1); (0x3de,0x3de,1); (0x3e0,0x3e0,1); (0x3e2,0x3e2,1); (0x3e4,0x3e4,1); (0x3e6,0x3e6,1);
+    (0x3e8,0x3e8,1); (0x3ea,0x3ea,1); (0x3ec,0x3ec,1); (0x3ee,0x3ee,1); (0x3f0,0x3f0,-54); (0x3f1,0x3f1,-48);
+    (0x3f4,0x3f4,-60); (0x3f5,0x3f5,-64); (0x3f7,0x3f7,1); (0x3f9,0x3f9,-7); (0x3fa,0x3fa,1); (0x3fd,0x3ff,-130);
+    (0x400,0x40f,80); (0x410,0x42f,32); (0x460,0x460,1); (0x462,0x462,1); (0x464,0x464,1); (0x466,0x466,1);
+    (0x468,0x468,1); (0x46a,0x46a,1); (0x46c,0x46c,1); (0x46e,0x46e,1); (0x470,0x470,1); (0x472,0x472,1);
+    (0x474,0x474,1); (0x476,0x476,1); (0x478,0x478,1); (0x47a,0x47a,1); (0x47c,0x47c,1); (0x47e,0x47e,1);
+    (0x480,0x480,1); (0x48a,0x48a,1); (0x48c,0x48c,1); (0x48e,0x48e,1); (0x490,0x490,1); (0x492,0x492,1);
+    (0x494,0x494,1); (0x496,0x496,1); (0x498,0x498,1); (0x49a,0x49a,1); (0x49c,0x49c,1); (0x49e,0x49e,1);
+    (0x4a0,0x4a0,1); (0x4a2,0x4a2,1); (0x4a4,0x4a4,1); (0x4a6,0x4a6,1); (0x4a8,0x4a8,1); (0x4aa,0x4aa,1);
+    (0x4ac,0x4ac,1); (0x4ae,0x4ae,1); (0x4b0,0x4b0,1); (0x4b2,0x4b2,1); (0x4b4,0x4b4,1); (0x4b6,0x4b6,1);
+    (0x4b8,0x4b8,1); (0x4ba,0x4ba,1); (0x4bc,0x4bc,1); (0x4be,0x4be,1); (0x4c0,0x4c0,15); (0x4c1,0x4c1,1);
+    (0x4c3,0x4c3,1); (0x4c5,0x4c5,1); (0x4c7,0x4c7,1); (0x4c9,0x4c9,1); (0x4cb,0x4cb,1); (0x4cd,0x4cd,1);
+    (0x4d0,0x4d0,1); (0x4d2,0x4d2,1); (0x4d4,0x4d4,1); (0x4d6,0x4d6,1); (0x4d8,0x4d8,1); (0x4da,0x4da,1);
+    (0x4dc,0x4dc,1); (0x4de,0x4de,1); (0x4e0,0x4e0,1); (0x4e2,0x4e2,1); (0x4e4,0x4e4,1); (0x4e6,0x4e6,1);
+    (0x4e8,0x4e8,1); (0x4ea,0x4ea,1); (0x4ec,0x4ec,1); (0x4ee,0x4ee,1); (0x4f0,0x4f0,1); (0x4f2,0x4f2,1);
+    (0x4f4,0x4f4,1); (0x4f6,0x4f6,1); (0x4f8,0x4f8,1); (0x4fa,0x4fa,1); (0x4fc,0x4fc,1); (0x4fe,0x4fe,1);
+    (0x500,0x500,1); (0x502,0x502,1); (0x504,0x504,1); (0x506,0x506,1); (0x508,0x508,1); (0x50a,0x50a,1);
+    (0x50c,0x50c,1); (0x50e,0x50e,1); (0x510,0x510,1); (0x512,0x512,1); (0x514,0x514,1); (0x516,0x516,1);
+    (0x518,0x518,1); (0x51a,0x51a,1); (0x51c,0x51c,1); (0x51e,0x51e,1); (0x520,0x520,1); (0x522,0x522,1);
+    (0x524,0x524,1); (0x526,0x526,1); (0x531,0x556,48); (0x10a0,0x10c5,7264); (0x10c7,0x10c7,7264); (0x10cd,0x10cd,7264);
+    (0x1e00,0x1e00,-7583); (0x1e01,0x1e02,-7584); (0x1e03,0x1e03,-7585); (0x1e04,0x1e04,-7586); (0x1e05,0x1e05,-7587); (0x1e06,0x1e06,-7588);
+    (0x1e07,0x1e08,-7589); (0x1e09,0x1e0a,-7590); (0x1e0b,0x1e0b,-7591); (0x1e0c,0x1e0c,-7592); (0x1e0d,0x1e0d,-7593); (0x1e0e,0x1e0e,-7594);
+    (0x1e0f,0x1e0f,-7595); (0x1e10,0x1e10,-7596); (0x1e11,0x1e11,-7597); (0x1e12,0x1e12,-7598); (0x1e13,0x1e14,-7599); (0x1e15,0x1e15,-7600);
+    (0x1e16,0x1e16,-7601); (0x1e17,0x1e17,-7602); (0x1e18,0x1e18,-7603); (0x1e19,0x1e19,-7604); (0x1e1a,0x1e1a,-7605); (0x1e1b,0x1e1b,-7606);
+    (0x1e1c,0x1e1c,-7607); (0x1e1d,0x1e1e,-7608); (0x1e1f,0x1e20,-7609); (0x1e21,0x1e22,-7610); (0x1e23,0x1e23,-7611); (0x1e24,0x1e24,-7612);
+    (0x1e25,0x1e25,-7613); (0x1e26,0x1e26,-7614); (0x1e27,0x1e27,-7615); (0x1e28,0x1e28,-7616); (0x1e29,0x1e29,-7617); (0x1e2a,0x1e2a,-7618);
+    (0x1e2b,0x1e2c,-7619); (0x1e2d,0x1e2d,-7620); (0x1e2e,0x1e2e,-7621); (0x1e2f,0x1e2f,-7622); (0x1e30,0x1e30,-7621); (0x1e31,0x1e31,-7622);
+    (0x1e32,0x1e32,-7623); (0x1e33,0x1e33,-7624); (0x1e34,0x1e34,-7625); (0x1e35,0x1e36,-7626); (0x1e37,0x1e37,-7627); (0x1e38,0x1e38,-7628);
+    (0x1e39,0x1e39,-7629); (0x1e3a,0x1e3a,-7630); (0x1e3b,0x1e3b,-7631); (0x1e3c,0x1e3c,-7632); (0x1e3d,0x1e3e,-7633); (0x1e3f,0x1e3f,-7634);
+    (0x1e40,0x1e40,-7635); (0x1e41,0x1e41,-7636); (0x1e42,0x1e42,-7637); (0x1e43,0x1e44,-7638); (0x1e45,0x1e45,-7639); (0x1e46,0x1e46,-7640);
+    (0x1e47,0x1e47,-7641); (0x1e48,0x1e48,-7642); (0x1e49,0x1e49,-7643); (0x1e4a,0x1e4a,-7644); (0x1e4b,0x1e4c,-7645); (0x1e4d,0x1e4d,-7646);
+    (0x1e4e,0x1e4e,-7647); (0x1e4f,0x1e4f,-7648); (0x1e50,0x1e50,-7649); (0x1e51,0x1e51,-7650); (0x1e52,0x1e52,-7651); (0x1e53,0x1e54,-7652);
+    (0x1e55,0x1e55,-7653); (0x1e56,0x1e56,-7654); (0x1e57,0x1e57,-7655); (0x1e58,0x1e58,-7654); (0x1e59,0x1e59,-7655); (0x1e5a,0x1e5a,-7656);
+    (0x1e5b,0x1e5b,-7657); (0x1e5c,0x1e5c,-7658); (0x1e5d,0x1e5d,-7659); (0x1e5e,0x1e5e,-7660); (0x1e5f,0x1e60,-7661); (0x1e61,0x1e61,-7662);
+    (0x1e62,0x1e62,-7663); (0x1e63,0x1e63,-7664); (0x1e64,0x1e64,-7665); (0x1e65,0x1e65,-7666); (0x1e66,0x1e66,-7667); (0x1e67,0x1e67,-7668);
+    (0x1e68,0x1e68,-7669); (0x1e69,0x1e6a,-7670); (0x1e6b,0x1e6b,-7671); (0x1e6c,0x1e6c,-7672); (0x1e6d,0x1e6d,-7673); (0x1e6e,0x1e6e,-7674);
+    (0x1e6f,0x1e6f,-7675); (0x1e70,0x1e70,-7676); (0x1e71,0x1e72,-7677); (0x1e73,0x1e73,-7678); (0x1e74,0x1e74,-7679); (0x1e75,0x1e75,-7680);
+    (0x1e76,0x1e76,-7681); (0x1e77,0x1e77,-7682); (0x1e78,0x1e78,-7683); (0x1e79,0x1e79,-7684); (0x1e7a,0x1e7a,-7685); (0x1e7b,0x1e7c,-7686);
+    (0x1e7d,0x1e7d,-7687); (0x1e7e,0x1e7e,-7688); (0x1e7f,0x1e80,-7689); (0x1e81,0x1e81,-7690); (0x1e82,0x1e82,-7691); (0x1e83,0x1e83,-7692);
+    (0x1e84,0x1e84,-7693); (0x1e85,0x1e85,-7694); (0x1e86,0x1e86,-7695); (0x1e87,0x1e87,-7696); (0x1e88,0x1e88,-7697); (0x1e89,0x1e8a,-7698);
+    (0x1e8b,0x1e8b,-7699); (0x1e8c,0x1e8c,-7700); (0x1e8d,0x1e8e,-7701); (0x1e8f,0x1e90,-7702); (0x1e91,0x1e91,-7703); (0x1e92,0x1e92,-7704);
+    (0x1e93,0x1e93,-7705); (0x1e94,0x1e94,-7706); (0x1e95,0x1e95,-7707); (0x1e96,0x1e96,-7726); (0x1e97,0x1e97,-7715); (0x1e98,0x1e98,-7713);
+    (0x1e99,0x1e99,-7712); (0x1e9b,0x1e9b,-7720); (0x1e9e,0x1e9e,-7615); (0x1ea0,0x1ea0,-7743); (0x1ea1,0x1ea1,-7744); (0x1ea2,0x1ea2,-7745);
+    (0x1ea3,0x1ea3,-7746); (0x1ea4,0x1ea4,-7747); (0x1ea5,0x1ea5,-7748); (0x1ea6,0x1ea6,-7749); (0x1ea7,0x1ea7,-7750); (0x1ea8,0x1ea8,-7751);
+    (0x1ea9,0x1ea9,-7752); (0x1eaa,0x1eaa,-7753); (0x1eab,0x1eab,-7754); (0x1eac,0x1eac,-7755); (0x1ead,0x1ead,-7756); (0x1eae,0x1eae,-7757);
+    (0x1eaf,0x1eaf,-7758); (0x1eb0,0x1eb0,-7759); (0x1eb1,0x1eb1,-7760); (0x1eb2,0x1eb2,-7761); (0x1eb3,0x1eb3,-7762); (0x1eb4,0x1eb4,-7763);
+    (0x1eb5,0x1eb5,-7764); (0x1eb6,0x1eb6,-7765); (0x1eb7,0x1eb7,-7766); (0x1eb8,0x1eb8,-7763); (0x1eb9,0x1eb9,-7764); (0x1eba,0x1eba,-7765);
+    (0x1ebb,0x1ebb,-7766); (0x1ebc,0x1ebc,-7767); (0x1ebd,0x1ebd,-7768); (0x1ebe,0x1ebe,-7769); (0x1ebf,0x1ebf,-7770); (0x1ec0,0x1ec0,-7771);
+    (0x1ec1,0x1ec1,-7772); (0x1ec2,0x1ec2,-7773); (0x1ec3,0x1ec3,-7774); (0x1ec4,0x1ec4,-7775); (0x1ec5,0x1ec5,-7776); (0x1ec6,0x1ec6,-7777);
+    (0x1ec7,0x1ec7,-7778); (0x1ec8,0x1ec8,-7775); (0x1ec9,0x1ec9,-7776); (0x1eca,0x1eca,-7777); (0x1ecb,0x1ecb,-7778); (0x1ecc,0x1ecc,-7773);
+    (0x1ecd,0x1ecd,-7774); (0x1ece,0x1ece,-7775); (0x1ecf,0x1ecf,-7776); (0x1ed0,0x1ed0,-7777); (0x1ed1,0x1ed1,-7778); (0x1ed2,0x1ed2,-7779);
+    (0x1ed3,0x1ed3,-7780); (0x1ed4,0x1ed4,-7781); (0x1ed5,0x1ed5,-7782); (0x1ed6,0x1ed6,-7783); (0x1ed7,0x1ed7,-7784); (0x1ed8,0x1ed8,-7785);
+    (0x1ed9,0x1ed9,-7786); (0x1eda,0x1eda,-7787); (0x1edb,0x1edb,-7788); (0x1edc,0x1edc,-7789); (0x1edd,0x1edd,-7790); (0x1ede,0x1ede,-7791);
+    (0x1edf,0x1edf,-7792); (0x1ee0,0x1ee0,-7793); (0x1ee1,0x1ee1,-7794); (0x1ee2,0x1ee2,-7795); (0x1ee3,0x1ee3,-7796); (0x1ee4,0x1ee4,-7791);
+    (0x1ee5,0x1ee5,-7792); (0x1ee6,0x1ee6,-7793); (0x1ee7,0x1ee7,-7794); (0x1ee8,0x1ee8,-7795); (0x1ee9,0x1ee9,-7796); (0x1eea,0x1eea,-7797);
+    (0x1eeb,0x1eeb,-7798); (0x1eec,0x1eec,-7799); (0x1eed,0x1eed,-7800); (0x1eee,0x1eee,-7801); (0x1eef,0x1eef,-7802); (0x1ef0,0x1ef0,-7803);
+    (0x1ef1,0x1ef1,-7804); (0x1ef2,0x1ef2,-7801); (0x1ef3,0x1ef3,-7802); (0x1ef4,0x1ef4,-7803); (0x1ef5,0x1ef5,-7804); (0x1ef6,0x1ef6,-7805);
+    (0x1ef7,0x1ef7,-7806); (0x1ef8,0x1ef8,-7807); (0x1ef9,0x1ef9,-7808); (0x1efa,0x1efa,1); (0x1efc,0x1efc,1); (0x1efe,0x1efe,1);
+    (0x1f08,0x1f0f,-8); (0x1f18,0x1f1d,-8); (0x1f28,0x1f2f,-8); (0x1f38,0x1f3f,-8); (0x1f48,0x1f4d,-8); (0x1f59,0x1f59,-8);
+    (0x1f5b,0x1f5b,-8); (0x1f5d,0x1f5d,-8); (0x1f5f,0x1f5f,-8); (0x1f68,0x1f6f,-8); (0x1f88,0x1f8f,-8); (0x1f98,0x1f9f,-8);
+    (0x1fa8,0x1faf,-8); (0x1fb8,0x1fb9,-8); (0x1fba,0x1fbb,-74); (0x1fbc,0x1fbc,-9); (0x1fbe,0x1fbe,-7173); (0x1fc8,0x1fcb,-86);
+    (0x1fcc,0x1fcc,-9); (0x1fd8,0x1fd9,-8); (0x1fda,0x1fdb,-100); (0x1fe8,0x1fe9,-8); (0x1fea,0x1feb,-112); (0x1fec,0x1fec,-7);
+    (0x1ff8,0x1ff9,-128); (0x1ffa,0x1ffb,-126); (0x1ffc,0x1ffc,-9); (0x2126,0x2126,-7517); (0x212a,0x212a,-8383); (0x212b,0x212b,-8394);
+    (0x2132,0x2132,28); (0x2160,0x216f,16); (0x2183,0x2183,1); (0x2c00,0x2c2e,48); (0x2c60,0x2c60,1); (0x2c62,0x2c62,-10743);
+    (0x2c63,0x2c63,-3814); (0x2c64,0x2c64,-10727); (0x2c67,0x2c67,1); (0x2c69,0x2c69,1); (0x2c6b,0x2c6b,1); (0x2c6d,0x2c6d,-10780);
+    (0x2c6e,0x2c6e,-10749); (0x2c6f,0x2c6f,-10783); (0x2c70,0x2c70,-10782); (0x2c72,0x2c72,1); (0x2c75,0x2c75,1); (0x2c7e,0x2c7f,-10815);
+    (0x2c80,0x2c80,1); (0x2c82,0x2c82,1); (0x2c84,0x2c84,1); (0x2c86,0x2c86,1); (0x2c88,0x2c88,1); (0x2c8a,0x2c8a,1);
+    (0x2c8c,0x2c8c,1); (0x2c8e,0x2c8e,1); (0x2c90,0x2c90,1); (0x2c92,0x2c92,1); (0x2c94,0x2c94,1); (0x2c96,0x2c96,1);
+    (0x2c98,0x2c98,1); (0x2c9a,0x2c9a,1); (0x2c9c,0x2c9c,1); (0x2c9e,0x2c9e,1); (0x2ca0,0x2ca0,1); (0x2ca2,0x2ca2,1);
+    (0x2ca4,0x2ca4,1); (0x2ca6,0x2ca6,1); (0x2ca8,0x2ca8,1); (0x2caa,0x2caa,1); (0x2cac,0x2cac,1); (0x2cae,0x2cae,1);
+    (0x2cb0,0x2cb0,1); (0x2cb2,0x2cb2,1); (0x2cb4,0x2cb4,1); (0x2cb6,0x2cb6,1); (0x2cb8,0x2cb8,1); (0x2cba,0x2cba,1);
+    (0x2cbc,0x2cbc,1); (0x2cbe,0x2cbe,1); (0x2cc0,0x2cc0,1); (0x2cc2,0x2cc2,1); (0x2cc4,0x2cc4,1); (0x2cc6,0x2cc6,1);
+    (0x2cc8,0x2cc8,1); (0x2cca,0x2cca,1); (0x2ccc,0x2ccc,1); (0x2cce,0x2cce,1); (0x2cd0,0x2cd0,1); (0x2cd2,0x2cd2,1);
+    (0x2cd4,0x2cd4,1); (0x2cd6,0x2cd6,1); (0x2cd8,0x2cd8,1); (0x2cda,0x2cda,1); (0x2cdc,0x2cdc,1); (0x2cde,0x2cde,1);
+    (0x2ce0,0x2ce0,1); (0x2ce2,0x2ce2,1); (0x2ceb,0x2ceb,1); (0x2ced,0x2ced,1); (0x2cf2,0x2cf2,1); (0xa640,0xa640,1);
+    (0xa642,0xa642,1); (0xa644,0xa644,1); (0xa646,0xa646,1); (0xa648,0xa648,1); (0xa64a,0xa64a,1); (0xa64c,0xa64c,1);
+    (0xa64e,0xa64e,1); (0xa650,0xa650,1); (0xa652,0xa652,1); (0xa654,0xa654,1); (0xa656,0xa656,1); (0xa658,0xa658,1);
+    (0xa65a,0xa65a,1); (0xa65c,0xa65c,1); (0xa65e,0xa65e,1); (0xa660,0xa660,1); (0xa662,0xa662,1); (0xa664,0xa664,1);
+    (0xa666,0xa666,1); (0xa668,0xa668,1); (0xa66a,0xa66a,1); (0xa66c,0xa66c,1); (0xa680,0xa680,1); (0xa682,0xa682,1);
+    (0xa684,0xa684,1); (0xa686,0xa686,1); (0xa688,0xa688,1); (0xa68a,0xa68a,1); (0xa68c,0xa68c,1); (0xa68e,0xa68e,1);
+    (0xa690,0xa690,1); (0xa692,0xa692,1); (0xa694,0xa694,1); (0xa696,0xa696,1); (0xa722,0xa722,1); (0xa724,0xa724,1);
+    (0xa726,0xa726,1); (0xa728,0xa728,1); (0xa72a,0xa72a,1); (0xa72c,0xa72c,1); (0xa72e,0xa72e,1); (0xa732,0xa732,1);
+    (0xa734,0xa734,1); (0xa736,0xa736,1); (0xa738,0xa738,1); (0xa73a,0xa73a,1); (0xa73c,0xa73c,1); (0xa73e,0xa73e,1);
+    (0xa740,0xa740,1); (0xa742,0xa742,1); (0xa744,0xa744,1); (0xa746,0xa746,1); (0xa748,0xa748,1); (0xa74a,0xa74a,1);
+    (0xa74c,0xa74c,1); (0xa74e,0xa74e,1); (0xa750,0xa750,1); (0xa752,0xa752,1); (0xa754,0xa754,1); (0xa756,0xa756,1);
+    (0xa758,0xa758,1); (0xa75a,0xa75a,1); (0xa75c,0xa75c,1); (0xa75e,0xa75e,1); (0xa760,0xa760,1); (0xa762,0xa762,1);
+    (0xa764,0xa764,1); (0xa766,0xa766,1); (0xa768,0xa768,1); (0xa76a,0xa76a,1); (0xa76c,0xa76c,1); (0xa76e,0xa76e,1);
+    (0xa779,0xa779,1); (0xa77b,0xa77b,1); (0xa77d,0xa77d,-35332); (0xa77e,0xa77e,1); (0xa780,0xa780,1); (0xa782,0xa782,1);
+    (0xa784,0xa784,1); (0xa786,0xa786,1); (0xa78b,0xa78b,1); (0xa78d,0xa78d,-42280); (0xa790,0xa790,1); (0xa792,0xa792,1);
+    (0xa7a0,0xa7a0,1); (0xa7a2,0xa7a2,1); (0xa7a4,0xa7a4,1); (0xa7a6,0xa7a6,1); (0xa7a8,0xa7a8,1); (0xa7aa,0xa7aa,-42308);
+    (0xff21,0xff3a,32); (0x10400,0x10427,40) |]
+
+let fts_in_ranges ranges cp =
+  let lo = ref 0 in
+  let hi = ref (Array.length ranges - 1) in
+  let found = ref false in
+  while !lo <= !hi && not !found do
+    let mid = (!lo + !hi) / 2 in
+    let a, b = ranges.(mid) in
+    if cp < a then hi := mid - 1
+    else if cp > b then lo := mid + 1
+    else found := true
+  done;
+  !found
+
+let fts_is_token_cp cp =
+  if cp >= 0x30000 then
+    not (cp >= 0xe0000 && cp <= 0xe0fff)
+  else fts_in_ranges fts_token_ranges cp
+
+let fts_fold_cp rd cp =
+  let runs =
+    match rd with
+    | 0 -> fts_fold_rd0
+    | 1 -> fts_fold_rd1
+    | _ -> fts_fold_rd2
+  in
+  let lo = ref 0 in
+  let hi = ref (Array.length runs - 1) in
+  let result = ref cp in
+  while !lo <= !hi do
+    let mid = (!lo + !hi) / 2 in
+    let a, b, delta = runs.(mid) in
+    if cp < a then hi := mid - 1
+    else if cp > b then lo := mid + 1
+    else begin
+      result := cp + delta;
+      lo := !hi + 1
+    end
+  done;
+  !result
+
+let fts_is_dropped_mark cp =
+  Array.exists (fun m -> m = cp) fts_dropped_marks
+
+(* UTF-8 decode at [i]: (codepoint, length), or
+   (-1, 1) for an invalid byte, which the tokenizer
+   treats as a separator and resynchronizes after --
+   sqlite's unicode61 behavior on invalid input,
+   including overlong forms and surrogates as
+   separators and 4-byte forms above U+10FFFF as
+   token characters. *)
+let fts_utf8_decode s i =
+  let n = String.length s in
+  let byte j = Char.code s.[j] in
+  let cont j = j < n && byte j land 0xc0 = 0x80 in
+  let b0 = byte i in
+  if b0 < 0x80 then (b0, 1)
+  else if b0 >= 0xc0 && b0 < 0xe0 && cont (i + 1) then
+    let cp = ((b0 land 0x1f) lsl 6) lor (byte (i + 1) land 0x3f) in
+    if cp >= 0x80 then (cp, 2) else (-1, 1)
+  else if
+    b0 >= 0xe0 && b0 < 0xf0 && cont (i + 1) && cont (i + 2)
+  then
+    let cp =
+      ((b0 land 0x0f) lsl 12)
+      lor ((byte (i + 1) land 0x3f) lsl 6)
+      lor (byte (i + 2) land 0x3f)
+    in
+    if cp >= 0x800 && not (cp >= 0xd800 && cp <= 0xdfff)
+    then (cp, 3)
+    else (-1, 1)
+  else if
+    b0 >= 0xf0 && b0 < 0xf8 && cont (i + 1) && cont (i + 2)
+    && cont (i + 3)
+  then
+    let cp =
+      ((b0 land 0x07) lsl 18)
+      lor ((byte (i + 1) land 0x3f) lsl 12)
+      lor ((byte (i + 2) land 0x3f) lsl 6)
+      lor (byte (i + 3) land 0x3f)
+    in
+    if cp >= 0x10000 then (cp, 4) else (-1, 1)
+  else (-1, 1)
+
+let fts_utf8_encode buf cp =
+  if cp < 0x80 then Buffer.add_char buf (Char.chr cp)
+  else if cp < 0x800 then begin
+    Buffer.add_char buf (Char.chr (0xc0 lor (cp lsr 6)));
+    Buffer.add_char buf
+      (Char.chr (0x80 lor (cp land 0x3f)))
+  end
+  else if cp < 0x10000 then begin
+    Buffer.add_char buf (Char.chr (0xe0 lor (cp lsr 12)));
+    Buffer.add_char buf
+      (Char.chr (0x80 lor ((cp lsr 6) land 0x3f)));
+    Buffer.add_char buf
+      (Char.chr (0x80 lor (cp land 0x3f)))
+  end
+  else begin
+    Buffer.add_char buf (Char.chr (0xf0 lor (cp lsr 18)));
+    Buffer.add_char buf
+      (Char.chr (0x80 lor ((cp lsr 12) land 0x3f)));
+    Buffer.add_char buf
+      (Char.chr (0x80 lor ((cp lsr 6) land 0x3f)));
+    Buffer.add_char buf
+      (Char.chr (0x80 lor (cp land 0x3f)))
+  end
+
+(* Porter stemmer, byte-wise as sqlite's fts5 porter
+   tokenizer applies it to the folded token: classic
+   Porter with the logi rule and sqlite's edge
+   behavior (sses/ies need a non-empty stem, bare
+   eed stems to e, yy counts as a double consonant).
+   Differentially exact against sqlite 3.45.1 on
+   1.14M generated words (phase 66).  Tokens of
+   length <= 2 are unchanged. *)
+let fts_porter_stem word =
+  let n = String.length word in
+  if n <= 2 then word
+  else begin
+    let s = Bytes.of_string word in
+    let k = ref (n - 1) in
+    let j = ref !k in
+    let rec cons i =
+      match Bytes.get s i with
+      | 'a' | 'e' | 'i' | 'o' | 'u' -> false
+      | 'y' -> i = 0 || not (cons (i - 1))
+      | _ -> true
+    in
+    let m_upto upto =
+      let count = ref 0 in
+      let i = ref 0 in
+      let rec skip_cons () =
+        if !i <= upto && cons !i then begin
+          incr i;
+          skip_cons ()
+        end
+      in
+      let rec skip_vowel () =
+        if !i <= upto && not (cons !i) then begin
+          incr i;
+          skip_vowel ()
+        end
+      in
+      skip_cons ();
+      let rec loop () =
+        if !i <= upto then begin
+          skip_vowel ();
+          if !i <= upto then begin
+            incr count;
+            skip_cons ();
+            loop ()
+          end
+        end
+      in
+      loop ();
+      !count
+    in
+    let vowel_in upto =
+      let rec go i =
+        i <= upto && ((not (cons i)) || go (i + 1))
+      in
+      go 0
+    in
+    let doublec upto =
+      upto >= 1
+      && Bytes.get s upto = Bytes.get s (upto - 1)
+      && (cons upto || Bytes.get s upto = 'y')
+    in
+    let cvc upto =
+      upto >= 2 && cons (upto - 2)
+      && not (cons (upto - 1))
+      && cons upto
+      &&
+      match Bytes.get s upto with
+      | 'w' | 'x' | 'y' -> false
+      | _ -> true
+    in
+    let ends suffix =
+      let l = String.length suffix in
+      if l > !k + 1 then false
+      else if
+        Bytes.sub_string s (!k - l + 1) l <> suffix
+      then false
+      else begin
+        j := !k - l;
+        true
+      end
+    in
+    let setto replacement =
+      let l = String.length replacement in
+      Bytes.blit_string replacement 0 s (!j + 1) l;
+      k := !j + l
+    in
+    (* step 1a *)
+    if Bytes.get s !k = 's' then begin
+      if ends "sses" && !j >= 0 then k := !k - 2
+      else if ends "ies" && !j >= 0 then setto "i"
+      else if Bytes.get s (!k - 1) <> 's' then decr k
+    end;
+    (* step 1b *)
+    if ends "eed" then begin
+      if !j < 0 then k := !k - 2
+      else if m_upto !j > 0 then decr k
+    end
+    else if (ends "ed" || ends "ing") && vowel_in !j then begin
+      k := !j;
+      if ends "at" then setto "ate"
+      else if ends "bl" then setto "ble"
+      else if ends "iz" then setto "ize"
+      else if doublec !k then begin
+        match Bytes.get s !k with
+        | 'l' | 's' | 'z' -> ()
+        | _ -> decr k
+      end
+      else if m_upto !k = 1 && cvc !k then begin
+        incr k;
+        Bytes.set s !k 'e'
+      end
+    end;
+    (* step 1c *)
+    if ends "y" && vowel_in !j then Bytes.set s !k 'i';
+    (* step 2 *)
+    (if !k >= 1 then
+       let r suffix replacement =
+         if ends suffix && m_upto !j > 0 then
+           setto replacement
+       in
+       match Bytes.get s (!k - 1) with
+       | 'a' ->
+           if ends "ational" then begin
+             if m_upto !j > 0 then setto "ate"
+           end
+           else r "tional" "tion"
+       | 'c' ->
+           if ends "enci" then begin
+             if m_upto !j > 0 then setto "ence"
+           end
+           else r "anci" "ance"
+       | 'e' -> r "izer" "ize"
+       | 'l' ->
+           if ends "bli" then begin
+             if m_upto !j > 0 then setto "ble"
+           end
+           else if ends "alli" then begin
+             if m_upto !j > 0 then setto "al"
+           end
+           else if ends "entli" then begin
+             if m_upto !j > 0 then setto "ent"
+           end
+           else if ends "eli" then begin
+             if m_upto !j > 0 then setto "e"
+           end
+           else r "ousli" "ous"
+       | 'o' ->
+           if ends "ization" then begin
+             if m_upto !j > 0 then setto "ize"
+           end
+           else if ends "ation" then begin
+             if m_upto !j > 0 then setto "ate"
+           end
+           else r "ator" "ate"
+       | 's' ->
+           if ends "alism" then begin
+             if m_upto !j > 0 then setto "al"
+           end
+           else if ends "iveness" then begin
+             if m_upto !j > 0 then setto "ive"
+           end
+           else if ends "fulness" then begin
+             if m_upto !j > 0 then setto "ful"
+           end
+           else r "ousness" "ous"
+       | 't' ->
+           if ends "aliti" then begin
+             if m_upto !j > 0 then setto "al"
+           end
+           else if ends "iviti" then begin
+             if m_upto !j > 0 then setto "ive"
+           end
+           else r "biliti" "ble"
+       | 'g' -> r "logi" "log"
+       | _ -> ());
+    (* step 3 *)
+    (let r suffix replacement =
+       if ends suffix && m_upto !j > 0 then
+         setto replacement
+     in
+     match Bytes.get s !k with
+     | 'e' ->
+         if ends "icate" then begin
+           if m_upto !j > 0 then setto "ic"
+         end
+         else if ends "ative" then begin
+           if m_upto !j > 0 then k := !j
+         end
+         else r "alize" "al"
+     | 'i' -> r "iciti" "ic"
+     | 'l' ->
+         if ends "ical" then begin
+           if m_upto !j > 0 then setto "ic"
+         end
+         else if ends "ful" && m_upto !j > 0 then
+           k := !j
+     | 's' ->
+         if ends "ness" && m_upto !j > 0 then k := !j
+     | _ -> ());
+    (* step 4 *)
+    (if !k >= 1 then
+       let r suffix =
+         if ends suffix && m_upto !j > 1 then k := !j
+       in
+       match Bytes.get s (!k - 1) with
+       | 'a' -> r "al"
+       | 'c' ->
+           if ends "ance" then begin
+             if m_upto !j > 1 then k := !j
+           end
+           else r "ence"
+       | 'e' -> r "er"
+       | 'i' -> r "ic"
+       | 'l' ->
+           if ends "able" then begin
+             if m_upto !j > 1 then k := !j
+           end
+           else r "ible"
+       | 'n' ->
+           if ends "ant" then begin
+             if m_upto !j > 1 then k := !j
+           end
+           else if ends "ement" then begin
+             if m_upto !j > 1 then k := !j
+           end
+           else if ends "ment" then begin
+             if m_upto !j > 1 then k := !j
+           end
+           else r "ent"
+       | 'o' ->
+           if
+             ends "ion" && !j >= 0
+             &&
+             (match Bytes.get s !j with
+              | 's' | 't' -> true
+              | _ -> false)
+           then begin
+             if m_upto !j > 1 then k := !j
+           end
+           else r "ou"
+       | 's' -> r "ism"
+       | 't' ->
+           if ends "ate" then begin
+             if m_upto !j > 1 then k := !j
+           end
+           else r "iti"
+       | 'u' -> r "ous"
+       | 'v' -> r "ive"
+       | 'z' -> r "ize"
+       | _ -> ());
+    (* step 5 *)
+    j := !k;
+    if Bytes.get s !k = 'e' then begin
+      let a = m_upto !k in
+      if a > 1 || (a = 1 && not (cvc (!k - 1))) then
+        decr k
+    end;
+    if
+      Bytes.get s !k = 'l' && doublec !k && m_upto !k > 1
+    then decr k;
+    Bytes.sub_string s 0 (!k + 1)
+  end
+
+(* Tokenize one indexed value's text form.  Returns
+   tokens in order; positions are list indices. *)
+let fts_tokenize spec text =
+  let tokens = ref [] in
+  let buf = Buffer.create 32 in
+  let flush () =
+    if Buffer.length buf > 0 then begin
+      let token = Buffer.contents buf in
+      Buffer.clear buf;
+      tokens :=
+        (if spec.wf_porter then fts_porter_stem token
+         else token)
+        :: !tokens
+    end
+  in
+  (match spec.wf_tokenizer with
+   | Wfts_ascii ->
+       String.iter
+         (fun c ->
+           let code = Char.code c in
+           if
+             (code >= 0x30 && code <= 0x39)
+             || (code >= 0x41 && code <= 0x5a)
+             || (code >= 0x61 && code <= 0x7a)
+             || code >= 0x80
+           then
+             Buffer.add_char buf
+               (if code >= 0x41 && code <= 0x5a then
+                  Char.chr (code + 32)
+                else c)
+           else flush ())
+         text
+   | Wfts_unicode61 rd ->
+       let n = String.length text in
+       let i = ref 0 in
+       while !i < n do
+         let cp, len = fts_utf8_decode text !i in
+         i := !i + len;
+         if cp < 0 then flush ()
+         else if rd >= 1 && fts_is_dropped_mark cp then
+           (* joins the token, emits nothing *)
+           ()
+         else if fts_is_token_cp cp then
+           fts_utf8_encode buf (fts_fold_cp rd cp)
+         else flush ()
+       done);
+  flush ();
+  List.rev !tokens
+
+(* character-length prefix of a token, [None] when the
+   token has fewer characters than the prefix length *)
+let fts_token_prefix token chars =
+  let n = String.length token in
+  let i = ref 0 in
+  let count = ref 0 in
+  while !i < n && !count < chars do
+    let _, len = fts_utf8_decode token !i in
+    i := !i + len;
+    incr count
+  done;
+  if !count < chars then None
+  else Some (String.sub token 0 !i)
+
+(* One document for the segment builder: rowid and
+   per-column token lists (UNINDEXED columns and NULL
+   values give []). *)
+type fts_doc = int64 * string list list
+
+(* Encode one term's doclist.  [postings] is
+   (rowid, column, position) in rowid/column/position
+   order. *)
+let fts_encode_doclist detail postings =
+  let buf = Buffer.create 64 in
+  let rec group_docs acc = function
+    | [] -> List.rev acc
+    | (rowid, col, pos) :: rest ->
+        let rec collect acc = function
+          | (r, c, p) :: rest when r = rowid ->
+              collect ((c, p) :: acc) rest
+          | rest -> (List.rev acc, rest)
+        in
+        let here, rest = collect [ (col, pos) ] rest in
+        group_docs ((rowid, here) :: acc) rest
+  in
+  let prev_rowid = ref 0L in
+  List.iter
+    (fun (rowid, col_positions) ->
+      Buffer.add_string buf
+        (fts_varint_encode (Int64.sub rowid !prev_rowid));
+      prev_rowid := rowid;
+      match detail with
+      | Wfts_detail_none -> ()
+      | Wfts_detail_column ->
+          let cols =
+            List.sort_uniq compare
+              (List.map fst col_positions)
+          in
+          let content = Buffer.create 8 in
+          List.iter
+            (fun col ->
+              Buffer.add_string content
+                (fts_varint_encode
+                   (Int64.of_int (col + 2))))
+            cols;
+          let content = Buffer.contents content in
+          Buffer.add_string buf
+            (fts_varint_encode
+               (Int64.of_int (2 * String.length content)));
+          Buffer.add_string buf content
+      | Wfts_detail_full ->
+          let content = Buffer.create 16 in
+          let cur_col = ref 0 in
+          let prev_pos = ref 0 in
+          List.iter
+            (fun (col, pos) ->
+              if col <> !cur_col then begin
+                Buffer.add_string content
+                  (fts_varint_encode 1L);
+                Buffer.add_string content
+                  (fts_varint_encode
+                     (Int64.of_int (col - !cur_col)));
+                cur_col := col;
+                prev_pos := 0
+              end;
+              Buffer.add_string content
+                (fts_varint_encode
+                   (Int64.of_int (pos - !prev_pos + 2)));
+              prev_pos := pos)
+            col_positions;
+          let content = Buffer.contents content in
+          Buffer.add_string buf
+            (fts_varint_encode
+               (Int64.of_int (2 * String.length content)));
+          Buffer.add_string buf content)
+    (group_docs [] postings);
+  Buffer.contents buf
+
+(* Build the segment leaves and _idx rows for [docs]
+   (sorted by rowid).  Returns (leaf blobs in pgno
+   order, (term, pgno) _idx rows).  Both empty when
+   no document has any token. *)
+let fts_build_segment spec docs =
+  let postings = Hashtbl.create 1024 in
+  let add term_key rowid col pos =
+    let existing =
+      Option.value (Hashtbl.find_opt postings term_key)
+        ~default:[]
+    in
+    Hashtbl.replace postings term_key
+      ((rowid, col, pos) :: existing)
+  in
+  List.iter
+    (fun (rowid, columns) ->
+      List.iteri
+        (fun col tokens ->
+          List.iteri
+            (fun pos token ->
+              add ("0" ^ token) rowid col pos;
+              List.iter
+                (fun prefix_len ->
+                  match
+                    fts_token_prefix token prefix_len
+                  with
+                  | Some prefix ->
+                      add
+                        (String.make 1
+                           (Char.chr
+                              (0x30 + prefix_len - 1))
+                         ^ prefix)
+                        rowid col pos
+                  | None -> ())
+                spec.wf_prefix)
+            tokens)
+        columns)
+    docs;
+  if Hashtbl.length postings = 0 then ([], [])
+  else begin
+    let terms =
+      Hashtbl.fold (fun term _ acc -> term :: acc) postings []
+      |> List.sort String.compare
+    in
+    let entries =
+      List.map
+        (fun term ->
+          let plist =
+            List.rev (Hashtbl.find postings term)
+          in
+          (term, fts_encode_doclist spec.wf_detail plist))
+        terms
+    in
+    (* pack entries into leaves; an entry is encoded
+       against the previous term in its leaf, the
+       first entry of a leaf carries its full term *)
+    let encode_entry prev_term term doclist =
+      let buf = Buffer.create (String.length doclist + 16) in
+      (match prev_term with
+       | None ->
+           Buffer.add_string buf
+             (fts_varint_encode
+                (Int64.of_int (String.length term)));
+           Buffer.add_string buf term
+       | Some prev ->
+           let limit =
+             min (String.length prev) (String.length term)
+           in
+           let common = ref 0 in
+           while
+             !common < limit
+             && prev.[!common] = term.[!common]
+           do
+             incr common
+           done;
+           Buffer.add_string buf
+             (fts_varint_encode (Int64.of_int !common));
+           Buffer.add_string buf
+             (fts_varint_encode
+                (Int64.of_int
+                   (String.length term - !common)));
+           Buffer.add_string buf
+             (String.sub term !common
+                (String.length term - !common)));
+      Buffer.add_string buf doclist;
+      Buffer.contents buf
+    in
+    let leaves = ref [] in
+    let idx_rows = ref [] in
+    let body = Buffer.create 4096 in
+    let offsets = ref [] in
+    let prev_term = ref None in
+    let first_term = ref "" in
+    let flush_leaf () =
+      if Buffer.length body > 0 then begin
+        let footer = Buffer.create 64 in
+        let prev_offset = ref 0 in
+        List.iter
+          (fun offset ->
+            Buffer.add_string footer
+              (fts_varint_encode
+                 (Int64.of_int (offset - !prev_offset)));
+            prev_offset := offset)
+          (List.rev !offsets);
+        let footer_offset = 4 + Buffer.length body in
+        let header = Bytes.create 4 in
+        Bytes.set header 0
+          (Char.chr ((footer_offset lsr 24) land 0xff));
+        Bytes.set header 1
+          (Char.chr ((footer_offset lsr 16) land 0xff));
+        Bytes.set header 2
+          (Char.chr ((footer_offset lsr 8) land 0xff));
+        Bytes.set header 3
+          (Char.chr (footer_offset land 0xff));
+        leaves :=
+          (Bytes.to_string header
+           ^ Buffer.contents body
+           ^ Buffer.contents footer)
+          :: !leaves;
+        idx_rows :=
+          ( !first_term,
+            2 * (List.length !leaves) )
+          :: !idx_rows;
+        Buffer.clear body;
+        offsets := [];
+        prev_term := None
+      end
+    in
+    List.iter
+      (fun (term, doclist) ->
+        let encoded = encode_entry !prev_term term doclist in
+        if
+          Buffer.length body > 0
+          && 4 + Buffer.length body + String.length encoded
+             + List.length !offsets + 8
+             > 4050
+        then begin
+          flush_leaf ();
+          let encoded = encode_entry None term doclist in
+          first_term := term;
+          offsets := [ 4 ];
+          Buffer.add_string body encoded;
+          prev_term := Some term
+        end
+        else begin
+          if Buffer.length body = 0 then
+            first_term :=
+              if !leaves = [] then "" else term;
+          offsets :=
+            (4 + Buffer.length body) :: !offsets;
+          Buffer.add_string body encoded;
+          prev_term := Some term
+        end)
+      entries;
+    flush_leaf ();
+    (List.rev !leaves, List.rev !idx_rows)
+  end
+
+let fts_averages_blob n_columns docs =
+  match docs with
+  | [] -> ""
+  | _ ->
+      let totals = Array.make n_columns 0 in
+      List.iter
+        (fun (_, columns) ->
+          List.iteri
+            (fun col tokens ->
+              totals.(col) <-
+                totals.(col) + List.length tokens)
+            columns)
+        docs;
+      let buf = Buffer.create 32 in
+      Buffer.add_string buf
+        (fts_varint_encode (Int64.of_int (List.length docs)));
+      Array.iter
+        (fun total ->
+          Buffer.add_string buf
+            (fts_varint_encode (Int64.of_int total)))
+        totals;
+      Buffer.contents buf
+
+let fts_structure_blob n_leaves =
+  if n_leaves = 0 then "\000\000\000\000\000\000\000"
+  else begin
+    let buf = Buffer.create 32 in
+    Buffer.add_string buf "\000\000\000\000";
+    let varint v =
+      Buffer.add_string buf
+        (fts_varint_encode (Int64.of_int v))
+    in
+    varint 1;
+    (* nLevel *)
+    varint 1;
+    (* nSegment *)
+    varint n_leaves;
+    (* nMerge: pages in level 0, as after one insert
+       transaction under default automerge *)
+    varint 0;
+    (* level field *)
+    varint 1;
+    (* segments in level *)
+    varint 1;
+    (* segid *)
+    varint 1;
+    varint n_leaves;
+    (* pgnoLast *)
+    Buffer.contents buf
+  end
+
+let fts_docsize_blob columns =
+  let buf = Buffer.create 16 in
+  List.iter
+    (fun tokens ->
+      Buffer.add_string buf
+        (fts_varint_encode
+           (Int64.of_int (List.length tokens))))
+    columns;
+  Buffer.contents buf
+
+let fts_quote_literal s =
+  "'" ^ String.concat "''" (String.split_on_char '\'' s)
+  ^ "'"
+
+(* CREATE VIRTUAL TABLE text for the spec, canonical
+   form (not the source declaration's exact text):
+   non-default options only, in sqlite's usual order *)
+let fts_create_sql name spec =
+  let column_defs =
+    List.map
+      (fun (cname, unindexed) ->
+        quote_ident cname
+        ^ if unindexed then " UNINDEXED" else "")
+      spec.wf_columns
+  in
+  let options = ref [] in
+  (match spec.wf_content with
+   | Some (content_table, rowid_column) ->
+       options :=
+         ("content=" ^ fts_quote_literal content_table)
+         :: !options;
+       (match rowid_column with
+        | Some cname ->
+            options :=
+              ("content_rowid=" ^ fts_quote_literal cname)
+              :: !options
+        | None -> ())
+   | None -> ());
+  (match (spec.wf_tokenizer, spec.wf_porter) with
+   | Wfts_unicode61 1, false -> ()
+   | Wfts_unicode61 rd, porter ->
+       options :=
+         Printf.sprintf "tokenize=%s"
+           (fts_quote_literal
+              ((if porter then "porter " else "")
+               ^ "unicode61 remove_diacritics "
+               ^ string_of_int rd))
+         :: !options
+   | Wfts_ascii, porter ->
+       options :=
+         Printf.sprintf "tokenize=%s"
+           (fts_quote_literal
+              ((if porter then "porter " else "") ^ "ascii"))
+         :: !options);
+  if spec.wf_prefix <> [] then
+    options :=
+      Printf.sprintf "prefix=%s"
+        (fts_quote_literal
+           (String.concat " "
+              (List.map string_of_int spec.wf_prefix)))
+      :: !options;
+  (match spec.wf_detail with
+   | Wfts_detail_full -> ()
+   | Wfts_detail_column ->
+       options := "detail=column" :: !options
+   | Wfts_detail_none ->
+       options := "detail=none" :: !options);
+  if not spec.wf_columnsize then
+    options := "columnsize=0" :: !options;
+  Printf.sprintf "CREATE VIRTUAL TABLE %s USING fts5(%s)"
+    (quote_ident name)
+    (String.concat ", "
+       (column_defs @ List.rev !options))
+
+(* Emit one FTS5 virtual table and its shadows.
+   [docs] is sorted by rowid; [content_rows] is
+   [Some rows] for a contentful table (stored values
+   per document, parallel to [docs]) and [None] for
+   external content.  [add_schema_row] and [ps] are
+   the writer's.  Returns the shadow table count. *)
+let fts_emit ps add_schema_row name spec docs content_rows =
+  let n_columns = List.length spec.wf_columns in
+  let leaves, idx_rows = fts_build_segment spec docs in
+  add_schema_row "table" name name 0
+    (Some (fts_create_sql name spec));
+  let shadow suffix sql payloads build =
+    let rootpage = build ps payloads in
+    add_schema_row "table" (name ^ suffix) (name ^ suffix)
+      rootpage (Some sql)
+  in
+  let shadow_name suffix =
+    fts_quote_literal (name ^ suffix)
+  in
+  (* _data *)
+  let data_rows =
+    (1L, record_of_values
+           [ WNull;
+             WBlob (fts_averages_blob n_columns docs) ])
+    :: (10L, record_of_values
+               [ WNull;
+                 WBlob
+                   (fts_structure_blob
+                      (List.length leaves)) ])
+    :: List.mapi
+         (fun i leaf ->
+           ( Int64.add
+               (Int64.shift_left 1L 37)
+               (Int64.of_int (i + 1)),
+             record_of_values [ WNull; WBlob leaf ] ))
+         leaves
+  in
+  shadow "_data"
+    (Printf.sprintf
+       "CREATE TABLE %s(id INTEGER PRIMARY KEY, block BLOB)"
+       (shadow_name "_data"))
+    data_rows
+    (fun ps rows -> build_btree ps ~root:None rows);
+  (* _idx: WITHOUT ROWID, key (segid, term, pgno),
+     record is the key alone, term stored as blob *)
+  shadow "_idx"
+    (Printf.sprintf
+       "CREATE TABLE %s(segid, term, pgno, PRIMARY KEY(segid, term)) WITHOUT ROWID"
+       (shadow_name "_idx"))
+    (List.map
+       (fun (term, pgno) ->
+         record_of_values
+           [ WInt 1L; WBlob term;
+             WInt (Int64.of_int pgno) ])
+       idx_rows)
+    build_index_btree;
+  let shadow_count = ref 2 in
+  (* _content, contentful only *)
+  (match content_rows with
+   | Some rows ->
+       incr shadow_count;
+       let columns_sql =
+         String.concat ", "
+           (List.mapi
+              (fun i _ -> "c" ^ string_of_int i)
+              spec.wf_columns)
+       in
+       shadow "_content"
+         (Printf.sprintf
+            "CREATE TABLE %s(id INTEGER PRIMARY KEY, %s)"
+            (shadow_name "_content") columns_sql)
+         (List.map2
+            (fun (rowid, _) values ->
+              (rowid, record_of_values (WNull :: values)))
+            docs rows)
+         (fun ps rows -> build_btree ps ~root:None rows)
+   | None -> ());
+  (* _docsize, unless columnsize=0 *)
+  if spec.wf_columnsize then begin
+    incr shadow_count;
+    shadow "_docsize"
+      (Printf.sprintf
+         "CREATE TABLE %s(id INTEGER PRIMARY KEY, sz BLOB)"
+         (shadow_name "_docsize"))
+      (List.map
+         (fun (rowid, columns) ->
+           ( rowid,
+             record_of_values
+               [ WNull; WBlob (fts_docsize_blob columns) ]
+           ))
+         docs)
+      (fun ps rows -> build_btree ps ~root:None rows)
+  end;
+  (* _config *)
+  incr shadow_count;
+  shadow "_config"
+    (Printf.sprintf
+       "CREATE TABLE %s(k PRIMARY KEY, v) WITHOUT ROWID"
+       (shadow_name "_config"))
+    [ record_of_values [ WText "version"; WInt 4L ] ]
+    build_index_btree;
+  !shadow_count
+
+
 let write_sqlite_file_with_options db options path =
   let check_name kind name =
     if name = "" then bad ("empty " ^ kind ^ " name in sqlite export");
@@ -5039,8 +6566,342 @@ let write_sqlite_file_with_options db options path =
                | None -> WNull) ] )
         :: !schema_rows
     in
+    (* FTS5 specs (phase 66): validate up front, then
+       emit in duck table order in the loop below *)
+    let fts_shadow_tables = ref 0 in
+    let fts_spec_of name =
+      List.assoc_opt name options.wo_fts5
+    in
+    (let seen = ref [] in
+     let shadow_names = ref [] in
+     List.iter
+       (fun (tname, spec) ->
+         if not (List.mem tname table_names) then
+           bad
+             ("sqlite export fts5 spec for unknown table: "
+              ^ tname);
+         if List.mem (lowercase tname) !seen then
+           bad
+             ("sqlite export duplicate fts5 spec for table: "
+              ^ tname);
+         seen := lowercase tname :: !seen;
+         if spec.wf_columns = [] then
+           bad
+             ("sqlite export fts5 table with no columns: "
+              ^ tname);
+         if
+           List.map fst spec.wf_columns <> columns_of tname
+         then
+           bad
+             (Printf.sprintf
+                "sqlite export fts5 columns for %s do not \
+                 match the duck table columns"
+                tname);
+         (match spec.wf_tokenizer with
+          | Wfts_unicode61 rd when rd < 0 || rd > 2 ->
+              bad
+                (Printf.sprintf
+                   "sqlite export fts5 remove_diacritics \
+                    %d for %s: only 0, 1 or 2"
+                   rd tname)
+          | _ -> ());
+         List.iter
+           (fun prefix_len ->
+             if prefix_len < 1 || prefix_len > 64 then
+               bad
+                 (Printf.sprintf
+                    "sqlite export fts5 prefix length %d \
+                     for %s: only 1..64"
+                    prefix_len tname))
+           spec.wf_prefix;
+         if
+           List.length (List.sort_uniq compare spec.wf_prefix)
+           <> List.length spec.wf_prefix
+         then
+           bad
+             ("sqlite export fts5 duplicate prefix length \
+               for " ^ tname);
+         let conflict what =
+           bad
+             (Printf.sprintf
+                "sqlite export %s for fts5 table %s: a \
+                 virtual table takes no %s"
+                what tname what)
+         in
+         if List.mem_assoc tname options.wo_column_types
+         then conflict "declared types";
+         if List.mem_assoc tname options.wo_without_rowid
+         then conflict "WITHOUT ROWID key";
+         if
+           List.mem_assoc tname
+             options.wo_without_rowid_order
+         then conflict "WITHOUT ROWID key order";
+         if List.mem_assoc tname options.wo_constraints
+         then conflict "constraints";
+         if
+           List.exists
+             (fun ix -> ix.wi_table = tname)
+             options.wo_indexes
+         then conflict "indexes";
+         let suffixes =
+           [ "_data"; "_idx"; "_config" ]
+           @ (if spec.wf_content = None then [ "_content" ]
+              else [])
+           @ if spec.wf_columnsize then [ "_docsize" ]
+             else []
+         in
+         List.iter
+           (fun suffix ->
+             let shadow = tname ^ suffix in
+             if
+               List.exists
+                 (fun other ->
+                   lowercase other = lowercase shadow)
+                 table_names
+               || List.mem (lowercase shadow) !shadow_names
+               || List.exists
+                    (fun ix ->
+                      lowercase ix.wi_name
+                      = lowercase shadow)
+                    options.wo_indexes
+             then
+               bad
+                 (Printf.sprintf
+                    "sqlite export fts5 shadow table %s \
+                     collides with an existing table or \
+                     index name"
+                    shadow);
+             shadow_names :=
+               lowercase shadow :: !shadow_names)
+           suffixes;
+         match spec.wf_content with
+         | None -> ()
+         | Some (content_table, rowid_column) ->
+             if not (List.mem content_table table_names)
+             then
+               bad
+                 (Printf.sprintf
+                    "sqlite export fts5 content table %s \
+                     for %s is not in the duck snapshot"
+                    content_table tname);
+             if lowercase content_table = lowercase tname
+             then
+               bad
+                 ("sqlite export fts5 content table names \
+                   the virtual table itself: " ^ tname);
+             if fts_spec_of content_table <> None then
+               bad
+                 (Printf.sprintf
+                    "sqlite export fts5 content table %s \
+                     for %s is itself an fts5 table"
+                    content_table tname);
+             let content_columns =
+               columns_of content_table
+             in
+             List.iter
+               (fun (cname, _) ->
+                 if
+                   not
+                     (List.exists
+                        (fun c ->
+                          lowercase c = lowercase cname)
+                        content_columns)
+                 then
+                   bad
+                     (Printf.sprintf
+                        "sqlite export fts5 column %s.%s \
+                         not in content table %s"
+                        tname cname content_table))
+               spec.wf_columns;
+             (match rowid_column with
+              | Some cname ->
+                  if
+                    not
+                      (List.exists
+                         (fun c ->
+                           lowercase c = lowercase cname)
+                         content_columns)
+                  then
+                    bad
+                      (Printf.sprintf
+                         "sqlite export fts5 \
+                          content_rowid column %s not in \
+                          content table %s"
+                         cname content_table)
+              | None ->
+                  (* exported rowids are 1..N unless the
+                     content table has an INTEGER PRIMARY
+                     KEY alias, whose values are its
+                     rowids; name that column instead *)
+                  let decls =
+                    Option.value
+                      (List.assoc_opt content_table
+                         options.wo_column_types)
+                      ~default:[]
+                  in
+                  (match
+                     (constraints_of content_table)
+                       .wtc_primary_key
+                   with
+                   | [ cname ] -> (
+                       match List.assoc_opt cname decls with
+                       | Some decl
+                         when String.uppercase_ascii decl
+                              = "INTEGER" ->
+                           bad
+                             (Printf.sprintf
+                                "sqlite export fts5 table \
+                                 %s: content table %s has \
+                                 INTEGER PRIMARY KEY %s, \
+                                 name it as content_rowid"
+                                tname content_table cname)
+                       | _ -> ())
+                   | _ -> ())))
+       options.wo_fts5);
+    let emit_fts_table name spec =
+      check_name "table" name;
+      if
+        String.length name >= 7
+        && lowercase (String.sub name 0 7) = "sqlite_"
+      then
+        bad
+          ("sqlite export refuses reserved table name: "
+           ^ name);
+      List.iter
+        (fun (cname, _) -> check_name "column" cname)
+        spec.wf_columns;
+      let rows_of tname =
+        match Duck_db.select_all db tname with
+        | Ok rows -> rows
+        | Error msg -> bad msg
+      in
+      let tokenize_value unindexed value =
+        if unindexed then []
+        else
+          match value with
+          | WNull -> []
+          | WInt i -> fts_tokenize spec (Int64.to_string i)
+          | WFloat f ->
+              fts_tokenize spec (sqlite_float_text f)
+          | WText s | WBlob s -> fts_tokenize spec s
+      in
+      let docs, content_rows =
+        match spec.wf_content with
+        | None ->
+            let rows = rows_of name in
+            let docs =
+              List.mapi
+                (fun i cells ->
+                  ( Int64.of_int (i + 1),
+                    List.map2
+                      (fun (_, unindexed) cell ->
+                        tokenize_value unindexed
+                          (value_of_cell (ref 0) cell))
+                      spec.wf_columns cells ))
+                rows
+            in
+            let content_rows =
+              List.map
+                (List.map (value_of_cell blob_cells))
+                rows
+            in
+            (docs, Some content_rows)
+        | Some (content_table, rowid_column) ->
+            let content_columns =
+              columns_of content_table
+            in
+            let col_index cname =
+              let rec go i = function
+                | [] ->
+                    bad
+                      ("sqlite export fts5 column vanished: "
+                       ^ cname)
+                | c :: _
+                  when lowercase c = lowercase cname ->
+                    i
+                | _ :: rest -> go (i + 1) rest
+              in
+              go 0 content_columns
+            in
+            let decls =
+              Option.value
+                (List.assoc_opt content_table
+                   options.wo_column_types)
+                ~default:[]
+            in
+            let rows = rows_of content_table in
+            let docs =
+              List.mapi
+                (fun i cells ->
+                  let rowid =
+                    match rowid_column with
+                    | None -> Int64.of_int (i + 1)
+                    | Some cname -> (
+                        match
+                          List.nth cells (col_index cname)
+                        with
+                        | Duck_db.Int k -> k
+                        | _ ->
+                            bad
+                              (Printf.sprintf
+                                 "sqlite export fts5 table \
+                                  %s: content_rowid %s.%s \
+                                  holds a non-integer \
+                                  value"
+                                 name content_table cname))
+                  in
+                  let columns =
+                    List.map
+                      (fun (cname, unindexed) ->
+                        let cell =
+                          List.nth cells (col_index cname)
+                        in
+                        (* tokenize the stored value, as
+                           sqlite's rebuild does: column
+                           affinity first *)
+                        let stored, _converted =
+                          apply_affinity
+                            (affinity_of_decl
+                               (List.assoc_opt cname decls))
+                            (value_of_cell (ref 0) cell)
+                        in
+                        tokenize_value unindexed stored)
+                      spec.wf_columns
+                  in
+                  (rowid, columns))
+                rows
+            in
+            let sorted =
+              List.sort
+                (fun (a, _) (b, _) -> Int64.compare a b)
+                docs
+            in
+            let rec check_unique = function
+              | (a, _) :: ((b, _) :: _ as rest) ->
+                  if a = b then
+                    bad
+                      (Printf.sprintf
+                         "sqlite export fts5 table %s: \
+                          duplicate content_rowid value \
+                          %Ld"
+                         name a);
+                  check_unique rest
+              | _ -> ()
+            in
+            check_unique sorted;
+            (sorted, None)
+      in
+      total_rows := !total_rows + List.length docs;
+      fts_shadow_tables :=
+        !fts_shadow_tables
+        + fts_emit ps add_schema_row name spec docs
+            content_rows
+    in
     List.iter
       (fun name ->
+        match fts_spec_of name with
+        | Some spec -> emit_fts_table name spec
+        | None -> begin
         check_name "table" name;
         if String.length name >= 7
            && lowercase (String.sub name 0 7) = "sqlite_"
@@ -5736,7 +7597,8 @@ let write_sqlite_file_with_options db options path =
               add_schema_row "index" ix.wi_name name index_root
                 (Some index_sql)
             end)
-          options.wo_indexes)
+          options.wo_indexes
+        end)
       table_names;
     (* sqlite_sequence (phase 58): one shared table for
        every AUTOINCREMENT table, produced when any table
@@ -5953,7 +7815,8 @@ let write_sqlite_file_with_options db options path =
        (try Unix.unlink tmp with Unix.Unix_error _ -> ());
        raise e);
     Ok
-      { wr_tables = List.length table_names;
+      { wr_tables =
+          List.length table_names + !fts_shadow_tables;
         wr_rows = !total_rows;
         wr_pages = n_pages;
         wr_blob_cells = !blob_cells;
@@ -6035,7 +7898,8 @@ let write_sqlite_file_with_options db options path =
                        fk.wfk_deferrable
                        <> Wfk_not_deferrable)
                      tc.wtc_foreign_keys))
-            0 options.wo_constraints }
+            0 options.wo_constraints;
+        wr_fts5_tables = List.length options.wo_fts5 }
   with
   | Bad msg -> Error msg
   | Sys_error msg -> Error msg
@@ -6071,18 +7935,24 @@ let write_sqlite_file db path =
    created them and are not listed.
 
    Honest bounds, named in [sor_skipped] rather than
-   silently dropped: virtual tables, views and
-   triggers (the writer produces none of them; a
-   skipped virtual table's shadow tables are ordinary
-   tables and derive as such, while a rebuilt
-   contentful/external FTS5 table's shadow tables are
-   consumed by the import plan -- phase 65 shares
+   silently dropped: virtual tables the writer does
+   not produce, views and triggers (a skipped virtual
+   table's shadow tables are ordinary tables and
+   derive as such, while a rebuilt contentful/
+   external FTS5 table's shadow tables are consumed
+   by the import plan -- phase 65 shares
    [plan_virtual_tables] with [import_to_duck] -- and
    derive nothing, so the derived options never name a
-   table the imported duck snapshot does not hold; the
-   rebuilt logical table itself derives no options and
-   exports as an ordinary table, its virtual shape not
-   restored.  Derivation is schema-level: an external
+   table the imported duck snapshot does not hold;
+   phase 66 derives a writer FTS5 spec for the
+   rebuilt table itself when its declaration is in
+   the produced subset -- unicode61/ascii tokenizers,
+   optional porter, prefix indexes, detail modes,
+   columnsize, UNINDEXED columns -- so it exports as
+   a virtual table again with a synthesized index,
+   and names the unsupported option otherwise, when
+   the logical table exports as an ordinary table as
+   before.  Derivation is schema-level: an external
    plan [import_to_duck] later demotes over
    non-integer content_rowid values keeps its shadows
    as ordinary duck tables, which then export plain,
@@ -6112,6 +7982,8 @@ type schema_options_report = {
   sor_checks : int;
   sor_converted_uniques : string list;
   sor_skipped : (string * string) list; (* object, reason *)
+  (* FTS5 virtual tables derived for export (phase 66) *)
+  sor_fts5_tables : int;
 }
 
 type dtok =
@@ -6804,6 +8676,7 @@ type dstate = {
   mutable ds_converted : string list;
   mutable ds_skipped : (string * string) list;
   mutable ds_index_names : string list;
+  mutable ds_fts5 : (string * write_fts5) list;
 }
 
 let dskip st object_ reason =
@@ -7318,6 +9191,156 @@ let dderive_index st entry tables =
           :: st.ds_indexes
       end
 
+(* Phase 66: derive a writer FTS5 spec from a rebuilt
+   virtual table's declaration.  Supported: unicode61
+   (remove_diacritics 0/1/2) and ascii tokenizers,
+   optionally porter-stemmed, prefix indexes,
+   detail full/column/none, columnsize 0/1, UNINDEXED
+   columns, contentful and external content.  Anything
+   else (trigram, categories/tokenchars/separators,
+   contentless_delete, unknown or duplicate options)
+   is named in the skip reason and the logical table
+   exports as an ordinary table, as before phase 66. *)
+let dderive_fts5_spec decl_columns options content =
+  let unsupported reason = Error reason in
+  let option_values name =
+    List.filter_map
+      (fun (k, v) -> if k = name then Some v else None)
+      options
+  in
+  let known =
+    [ "content"; "content_rowid"; "tokenize"; "prefix";
+      "detail"; "columnsize" ]
+  in
+  match
+    List.find_opt
+      (fun (k, _) -> not (List.mem k known))
+      options
+  with
+  | Some (k, _) -> unsupported ("option " ^ k)
+  | None -> (
+      let single name =
+        match option_values name with
+        | [] -> Ok None
+        | [ v ] -> Ok (Some v)
+        | _ -> Error ("duplicate option " ^ name)
+      in
+      let ( let* ) = Result.bind in
+      let* tokenize = single "tokenize" in
+      let* prefix = single "prefix" in
+      let* detail = single "detail" in
+      let* columnsize = single "columnsize" in
+      (* split a tokenize value into words, keeping
+         quoted segments whole *)
+      let split_words value =
+        let n = String.length value in
+        let words = ref [] in
+        let i = ref 0 in
+        while !i < n do
+          while !i < n && is_ws value.[!i] do
+            incr i
+          done;
+          if !i < n then begin
+            let start = !i in
+            (match value.[!i] with
+             | ('\'' | '"') as q ->
+                 incr i;
+                 while !i < n && value.[!i] <> q do
+                   incr i
+                 done;
+                 if !i < n then incr i
+             | _ ->
+                 while
+                   !i < n && not (is_ws value.[!i])
+                 do
+                   incr i
+                 done);
+            words :=
+              String.sub value start (!i - start) :: !words
+          end
+        done;
+        List.rev !words
+      in
+      let parse_tokenizer = function
+        | None -> Ok (Wfts_unicode61 1, false)
+        | Some value -> (
+            let words =
+              List.map lowercase (split_words value)
+            in
+            let porter, words =
+              match words with
+              | "porter" :: rest -> (true, rest)
+              | _ -> (false, words)
+            in
+            match words with
+            | [ "ascii" ] -> Ok (Wfts_ascii, porter)
+            | "unicode61" :: args -> (
+                let rec go rd = function
+                  | [] -> Ok (Wfts_unicode61 rd, porter)
+                  | "remove_diacritics" :: n :: rest -> (
+                      match int_of_string_opt n with
+                      | Some rd when rd >= 0 && rd <= 2 ->
+                          go rd rest
+                      | _ ->
+                          unsupported
+                            ("tokenize remove_diacritics "
+                             ^ n))
+                  | arg :: _ ->
+                      unsupported ("tokenize argument " ^ arg)
+                in
+                go 1 args)
+            | name :: _ ->
+                unsupported ("tokenizer " ^ name)
+            | [] -> unsupported "empty tokenize option")
+      in
+      let* tokenizer, porter = parse_tokenizer tokenize in
+      let* prefix_lengths =
+        match prefix with
+        | None -> Ok []
+        | Some value ->
+            let parts =
+              List.filter
+                (fun s -> s <> "")
+                (String.split_on_char ' ' value)
+            in
+            let rec go acc = function
+              | [] -> Ok (List.rev acc)
+              | part :: rest -> (
+                  match int_of_string_opt part with
+                  | Some len when len >= 1 && len <= 64 ->
+                      if List.mem len acc then
+                        unsupported
+                          ("duplicate prefix length " ^ part)
+                      else go (len :: acc) rest
+                  | _ ->
+                      unsupported ("prefix length " ^ part))
+            in
+            go [] parts
+      in
+      let* detail =
+        match detail with
+        | None | Some "full" -> Ok Wfts_detail_full
+        | Some "column" -> Ok Wfts_detail_column
+        | Some "none" -> Ok Wfts_detail_none
+        | Some other -> unsupported ("detail=" ^ other)
+      in
+      let* columnsize =
+        match columnsize with
+        | None | Some "1" -> Ok true
+        | Some "0" -> Ok false
+        | Some other ->
+            unsupported ("columnsize=" ^ other)
+      in
+      Ok
+        { wf_columns = decl_columns;
+          wf_tokenizer = tokenizer;
+          wf_porter = porter;
+          wf_prefix = prefix_lengths;
+          wf_detail = detail;
+          wf_columnsize = columnsize;
+          wf_content = content })
+
+
 let write_options_of_sqlite_file path =
   with_image path (fun img ->
       let entries = schema_of_image img in
@@ -7325,7 +9348,8 @@ let write_options_of_sqlite_file path =
         { ds_types = []; ds_indexes = []; ds_wor = [];
           ds_wor_order = []; ds_constraints = [];
           ds_tables = []; ds_converted = [];
-          ds_skipped = []; ds_index_names = [] }
+          ds_skipped = []; ds_index_names = [];
+          ds_fts5 = [] }
       in
       (* index names first, so converted-unique naming
          cannot collide with a declared index *)
@@ -7374,23 +9398,122 @@ let write_options_of_sqlite_file path =
                   "fts5 shadow table consumed by \
                    rebuilt virtual table, not derived"
               else if ti.ti_virtual then
-                dskip st ti.ti_name
-                  (match
-                     Hashtbl.find_opt plans
-                       (lowercase ti.ti_name)
-                   with
-                   | Some (Ok _) ->
-                       "virtual table (module fts5) not \
-                        derived; logical rows import as \
-                        ordinary table, shadow tables \
-                        consumed not derived"
-                   | _ ->
-                       "virtual table (module "
-                       ^ Option.value
-                           ti.ti_virtual_module
-                           ~default:"unknown"
-                       ^ ") not derived; shadow tables \
-                          derive as ordinary tables")
+                (match
+                   Hashtbl.find_opt plans
+                     (lowercase ti.ti_name)
+                 with
+                 | Some (Ok rebuild) ->
+                     (* phase 66: a rebuilt FTS5 table
+                        derives a writer spec and exports
+                        as a virtual table again, unless
+                        its declaration uses an option the
+                        writer does not produce *)
+                     let decl_columns, decl_options, content =
+                       match rebuild with
+                       | Fts_contentful
+                           (decl_columns, decl_options, _) ->
+                           (decl_columns, decl_options, None)
+                       | Fts_external
+                           ( decl_columns, decl_options,
+                             content_ti, _indices,
+                             rowid_index ) ->
+                           let rowid_column =
+                             match rowid_index with
+                             | Some i ->
+                                 Some
+                                   (List.nth
+                                      content_ti.ti_columns
+                                      i)
+                             | None ->
+                                 (* default rowid: name the
+                                    INTEGER PRIMARY KEY alias
+                                    when there is one, its
+                                    values are the rowids *)
+                                 content_ti.ti_rowid_alias
+                           in
+                           ( decl_columns, decl_options,
+                             Some
+                               ( content_ti.ti_name,
+                                 rowid_column ) )
+                     in
+                     (* row-level mirror of the import
+                        demotion: duplicate or
+                        non-integer content_rowid values
+                        have no faithful virtual-table
+                        export (sqlite merges duplicate
+                        keys into one index document), so
+                        the spec is skipped by name and
+                        the logical table exports plain *)
+                     let row_problem =
+                       match rebuild with
+                       | Fts_contentful _ -> None
+                       | Fts_external
+                           ( _, _, content_ti, _,
+                             Some rowid_index ) -> (
+                           try
+                             let rows =
+                               scan_table_image img
+                                 content_ti
+                             in
+                             let keys =
+                               List.map
+                                 (fun (_, values) ->
+                                   match
+                                     List.nth_opt values
+                                       rowid_index
+                                   with
+                                   | Some (Int k) -> Some k
+                                   | _ -> None)
+                                 rows
+                             in
+                             if List.mem None keys then
+                               Some
+                                 "non-integer                                   content_rowid values"
+                             else
+                               let sorted =
+                                 List.sort compare
+                                   (List.filter_map
+                                      (fun k -> k)
+                                      keys)
+                               in
+                               let rec dup = function
+                                 | a :: (b :: _ as rest) ->
+                                     a = b || dup rest
+                                 | _ -> false
+                               in
+                               if dup sorted then
+                                 Some
+                                   "duplicate                                     content_rowid values"
+                               else None
+                           with Bad _ ->
+                             Some
+                               "content table not                                 readable")
+                       | Fts_external _ -> None
+                     in
+                     (match
+                        ( row_problem,
+                          dderive_fts5_spec decl_columns
+                            decl_options content )
+                      with
+                      | None, Ok spec ->
+                          st.ds_fts5 <-
+                            (ti.ti_name, spec) :: st.ds_fts5
+                      | Some reason, _ | _, Error reason ->
+                          dskip st ti.ti_name
+                            ("virtual table (module fts5) \
+                              not derived: " ^ reason
+                             ^ "; logical rows import as \
+                                ordinary table, shadow \
+                                tables consumed not \
+                                derived"))
+                 | _ ->
+                     dskip st ti.ti_name
+                       ("virtual table (module "
+                        ^ Option.value
+                            ti.ti_virtual_module
+                            ~default:"unknown"
+                        ^ ") not derived; shadow tables \
+                           derive as ordinary tables"))
               else
                 (try
                    dderive_table st ti;
@@ -7448,7 +9571,8 @@ let write_options_of_sqlite_file path =
           wo_without_rowid = List.rev st.ds_wor;
           wo_constraints = constraints;
           wo_without_rowid_order =
-            List.rev st.ds_wor_order }
+            List.rev st.ds_wor_order;
+          wo_fts5 = List.rev st.ds_fts5 }
       in
       let report =
         { sor_tables = List.length tables;
@@ -7473,6 +9597,7 @@ let write_options_of_sqlite_file path =
               0 constraints;
           sor_converted_uniques =
             List.rev st.ds_converted;
-          sor_skipped = List.rev st.ds_skipped }
+          sor_skipped = List.rev st.ds_skipped;
+          sor_fts5_tables = List.length st.ds_fts5 }
       in
       (options, report))

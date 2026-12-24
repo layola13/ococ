@@ -245,9 +245,10 @@ let () =
   check "derivation converted unique named"
     (sor.S.sor_converted_uniques
      = [ "session_search_document(source_id)" ]);
-  check "derivation skipped = virtual + shadows + triggers"
-    (List.map fst sor.S.sor_skipped
-     = [ "session_search"; "session_search_data";
+  check "derivation skipped = shadows + triggers (fts5 derived)"
+    (sor.S.sor_fts5_tables = 1
+     && List.map fst sor.S.sor_skipped
+     = [ "session_search_data";
          "session_search_idx"; "session_search_docsize";
          "session_search_config";
          "session_search_document_insert";
@@ -313,8 +314,9 @@ let () =
     wr.S.wr_indexes wr.S.wr_affinity_conversions
     wr.S.wr_without_rowid wr.S.wr_constraints
     wr.S.wr_partial_indexes;
-  check "export tables=35 indexes=39 partial=5 wor=0"
-    (wr.S.wr_tables = 35 && wr.S.wr_indexes = 39
+  check "export tables=39 (35+4 shadows) indexes=39 partial=5 wor=0 fts5=1"
+    (wr.S.wr_tables = 39 && wr.S.wr_indexes = 39
+     && wr.S.wr_fts5_tables = 1
      && wr.S.wr_partial_indexes = 5
      && wr.S.wr_without_rowid = 0
      && wr.S.wr_rows = 64);
@@ -341,11 +343,15 @@ let () =
   let _options2, sor2 =
     die (S.write_options_of_sqlite_file exported)
   in
-  check "exported schema derives clean (no skip/convert)"
-    (sor2.S.sor_tables = 35 && sor2.S.sor_indexes = 39
+  check "exported schema derives clean (fts5 + shadows consumed)"
+    (sor2.S.sor_tables = 34 && sor2.S.sor_indexes = 39
+     && sor2.S.sor_fts5_tables = 1
      && sor2.S.sor_foreign_keys = 21
      && sor2.S.sor_converted_uniques = []
-     && sor2.S.sor_skipped = []);
+     && List.map fst sor2.S.sor_skipped
+        = [ "session_search_data"; "session_search_idx";
+            "session_search_docsize";
+            "session_search_config" ]);
   (* ---- small fixture: derivation edges ---- *)
   let small = Filename.concat dir "small.db" in
   let small_exported = Filename.concat dir "small_exported.db" in

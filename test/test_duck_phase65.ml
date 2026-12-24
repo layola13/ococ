@@ -321,33 +321,34 @@ let () =
      && sor.S.sor_unique_indexes = 2
      && sor.S.sor_partial_indexes = 0
      && sor.S.sor_foreign_keys = 0
-     && sor.S.sor_checks = 0);
+     && sor.S.sor_checks = 0
+     && sor.S.sor_fts5_tables = 7);
   check "derivation converted uniques named"
     (sor.S.sor_converted_uniques
      = [ "docs_src(source_id)";
          "session_search_document(source_id)" ]);
   check "derivation skipped names exact"
     (List.map fst sor.S.sor_skipped
-     = [ "ft_ext"; "ft_ext_data"; "ft_ext_idx";
+     = [ "ft_ext_data"; "ft_ext_idx";
          "ft_ext_docsize"; "ft_ext_config";
-         "ft_ext_insert"; "ft_ext_delete"; "ft_ext2";
+         "ft_ext_insert"; "ft_ext_delete";
          "ft_ext2_data"; "ft_ext2_idx";
          "ft_ext2_docsize"; "ft_ext2_config";
-         "ft_default"; "ft_default_data";
+         "ft_default_data";
          "ft_default_idx"; "ft_default_docsize";
          "ft_default_config"; "ft_dup"; "ft_dup_data";
          "ft_dup_idx"; "ft_dup_docsize";
-         "ft_dup_config"; "ft_wor"; "ft_wor_data";
+         "ft_dup_config"; "ft_wor_data";
          "ft_wor_idx"; "ft_wor_docsize";
-         "ft_wor_config"; "ft_case"; "ft_case_data";
+         "ft_wor_config"; "ft_case_data";
          "ft_case_idx"; "ft_case_docsize";
-         "ft_case_config"; "ft_stale";
+         "ft_case_config";
          "ft_stale_data"; "ft_stale_idx";
          "ft_stale_docsize"; "ft_stale_config";
-         "session_search"; "ft_patch";
+         "session_search";
          "ft_patch_data"; "ft_patch_idx";
          "ft_patch_docsize"; "ft_patch_config" ]);
-  check "options name no consumed shadow or rebuilt table"
+  check "options name no consumed shadow; fts5 names rebuilt"
     (let named =
        List.map fst options.S.wo_column_types
        @ List.map fst options.S.wo_constraints
@@ -358,7 +359,10 @@ let () =
        (expected_shadow_tables
         @ [ "ft_ext"; "ft_ext2"; "ft_default"; "ft_dup";
             "ft_wor"; "ft_case"; "ft_stale";
-            "ft_patch" ]));
+            "ft_patch" ])
+     && List.map fst options.S.wo_fts5
+        = [ "ft_ext"; "ft_ext2"; "ft_default"; "ft_wor";
+            "ft_case"; "ft_stale"; "ft_patch" ]);
   (* ---- export + re-import ---- *)
   let wr =
     die
@@ -372,16 +376,17 @@ let () =
     wr.S.wr_blob_cells wr.S.wr_indexes
     wr.S.wr_affinity_conversions wr.S.wr_without_rowid
     wr.S.wr_constraints;
-  check "export tables=21 indexes=2 wor=3"
-    (wr.S.wr_tables = 21 && wr.S.wr_indexes = 2
-     && wr.S.wr_without_rowid = 3);
+  check "export tables=49 (21+7x4 shadows) indexes=2 wor=3 fts5=7"
+    (wr.S.wr_tables = 49 && wr.S.wr_indexes = 2
+     && wr.S.wr_without_rowid = 3
+     && wr.S.wr_fts5_tables = 7);
   let duck2, report2 =
     die (S.import_to_duck exported)
   in
-  check "re-import 21 ordinary tables, nothing skipped"
+  check "re-import 21 tables, 28 shadows consumed, nothing skipped"
     (List.length report2.S.ir_imported = 21
      && report2.S.ir_skipped = []
-     && report2.S.ir_shadow_tables = []);
+     && List.length report2.S.ir_shadow_tables = 28);
   check "duck snapshots equal cell for cell"
     (snapshots_equal duck duck2
        (List.map fst expected_imported));
@@ -389,9 +394,10 @@ let () =
     die (S.write_options_of_sqlite_file exported)
   in
   check "exported schema derives clean"
-    (sor2.S.sor_tables = 21 && sor2.S.sor_indexes = 2
+    (sor2.S.sor_tables = 14 && sor2.S.sor_indexes = 2
+     && sor2.S.sor_fts5_tables = 7
      && sor2.S.sor_converted_uniques = []
-     && sor2.S.sor_skipped = []);
+     && List.length sor2.S.sor_skipped = 28);
   (* ---- unrebuildable external shapes ---- *)
   let bad_fixture name seed_fn =
     let path = Filename.concat dir name in

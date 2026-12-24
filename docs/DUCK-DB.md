@@ -5762,3 +5762,244 @@ defgraph 复测（REPORT phase65 节）：large/DAG
   fsync 耐久口径差为已定性不降级项；稀疏散布
   gap >1MiB 超稀疏与前两探针随机读未消（phase51
   边界）。
+
+## 第六十六阶段（2026-12-24，FTS5 虚拟表导出重建：合成段 + porter/unicode61）
+
+自选 (A) 虚拟表导出重建 FTS：phase65 把
+external-content 逻辑行重建进 duck、派生镜像
+导入计划，但导出仍是逻辑行普通表，真 sqlite
+打开无 MATCH，虚拟表导出重建是还剩清单里
+明记的缺口；(B) 真实语料形态同序扩只是扩
+验证既有 duck FTS 排序，边际低。(A) 有强合成
+oracle：真 sqlite FTS5 integrity-check 本身
+逐词校验分词与索引，MATCH/bm25 同序同分、
+导出后 insert/delete/optimize、再导入往返
+都可钉死。旗舰形 session_search 是
+`tokenize='porter unicode61 remove_diacritics 2'`
+external-content，故 porter + unicode61 一并
+落地。只合成数据，无 duck 格式变更
+（DUCKDB7），未动 duck_db.ml（与 defgraph
+bench 副本逐字相同 cmp 核实）。
+
+### 机制（lib/sqlite_file.ml）
+
+- 写者新选项 `wo_fts5`：每表规格含声明列
+  （含 UNINDEXED 标记）、分词器
+  （unicode61 remove_diacritics 0/1/2 或
+  ascii）、porter 开关、prefix 长度集、
+  detail full/column/none、columnsize 开关、
+  可选 external content（content 表 +
+  可选 content_rowid 列）。导出按 sqlite
+  顺序产虚拟表行（rootpage 0，
+  CREATE VIRTUAL TABLE ... USING fts5）+
+  影子 _data/_idx/（contentful 才有
+  _content）/（columnsize=0 时无
+  _docsize）/_config（version=4），影子
+  计入 wr_tables，wr_fts5_tables 单记。
+- 索引为单个合成段（segid 1、level 0）：
+  _data 行 1 averages（文档数 + 每列总词数，
+  UNINDEXED 计 0，零文档为空 blob）、行 10
+  structure（cookie 0、单段、nMerge=叶数；
+  无词形为 cookie + 三个零 varint）、段叶
+  行 (1<<37)|pgno、_idx 行 (1, 首词, 2*pgno)
+  （首叶首词为空 blob，词为 BLOB 存储类）。
+  叶内词条前缀压缩（首词全词、后续公共
+  前缀长 + 后缀），主词 '0'^token、前缀索引
+  词 chr(0x30+len-1)^prefix（字符长、词干
+  后取）；doclist 为带符号 varint rowid
+  差分（负/巨 rowid 可），detail=full 带
+  位置表（列内差分+2、值 1 切列）、column
+  只记出现列、none 只记 rowid；_docsize
+  每列词数 varint（含 UNINDEXED/NULL 的
+  0）。无词文档仍有 docsize 与 averages、
+  无段无 _idx。叶在词条间约 4050B 打包、
+  永不拆单个词的 doclist：手造 60,013B
+  单叶（20,000 文档共词）真 sqlite
+  integrity-check/MATCH/短语/bm25/insert/
+  delete/optimize 全过，故不实现 sqlite 的
+  doclist 拆分与段内页。
+- 分词器：unicode61 分类/折叠表由逐码点
+  探针（0x20..0x2FFFF 经 fts5vocab，
+  rd 0/1/2 三档）生成内嵌（408 词字符
+  区间、rd>=1 丢 25 个组合标记、折叠
+  run rd0 628/rd1 824/rd2 872，皆单码点
+  (lo,hi,delta) 压缩）；>=0x30000 为词
+  字符除标签/变体平面 0xE0000..0xE0FFF
+  （边界探针）。无效 UTF-8：无效字节/过长
+  形/代理为分隔符并按字节重同步，
+  >U+10FFFF 的四字节形为词字符（同
+  sqlite）；诚实界：无效 5/6 字节序列我方
+  为分隔符、sqlite 宽容解码为词字符，
+  合法 UTF-8 不受影响。ascii：ASCII 字母
+  数字与 >=0x80 字节为词字节，大写折小写，
+  下划线分隔。
+- porter 按字节实现对齐 sqlite FTS5 porter
+  （经典 Porter + logi->log、sses/ies 须
+  非空词干、裸 eed->e、yy 计双辅音、长
+  <=2 不变、非 ASCII/数字字节作辅音）；
+  对 sqlite 3.45.1 差分 1,143,669 个生成
+  词 0 不符。
+- contentful 导出：逻辑行重编号 1..N，
+  _content 存 duck 格（无效 UTF-8 Text 存
+  BLOB），Int 格按十进制文本分词、NULL 与
+  UNINDEXED 无词。external 导出：索引取
+  content 表真值（非逻辑行漂移），声明值
+  先过 content 列亲和再按存储值文本形
+  分词（同 sqlite rebuild），float 用既有
+  sqlite_float_text；显式 content_rowid
+  原样保留（含负/巨），默认 rowid 跟随
+  导出 content rowid 1..N；content 列
+  大小写不敏感查找。
+- 写者前置校验点名拒绝：未知/重复 FTS 表、
+  零列、规格列与 duck 逻辑列不 exact 匹配、
+  remove_diacritics 越界、prefix 越界/重复、
+  FTS 表带声明类型/WITHOUT ROWID/约束/
+  索引、影子名与 duck 表/其他影子/索引名
+  碰撞、external content 表缺失/为自身/
+  为另一 FTS 表、声明列或 content_rowid
+  列不在 content 表、content 表有 INTEGER
+  PRIMARY KEY 别名却用默认 rowid（须点名
+  该列）、显式 content_rowid 重复或非整数。
+- schema 派生 `dderive_fts5_spec` 产
+  wo_fts5（sor_fts5_tables 记数）：支持
+  unicode61 rd0/1/2 与 ascii、可选 porter、
+  prefix 1..64、detail 三形、columnsize
+  0/1、UNINDEXED、contentful 与 external；
+  trigram、unicode61 categories/tokenchars/
+  separators 参数、未知/重复选项、坏
+  prefix/detail/columnsize/tokenizer 点名
+  skip 规格（逻辑行普通导出，不静默丢）；
+  contentless 维持导入 skip、不派生；
+  external 默认 rowid 派生时点名 content
+  表 INTEGER PRIMARY KEY 别名；行级检查
+  镜像导入降级：显式 content_rowid 重复/
+  非整数只 skip 该 FTS 规格点名（phase65
+  ft_dup 形），逻辑行普通导出。consumed
+  影子仍不派生、sor_skipped 点名；点名
+  FTS 表的索引/FK 仍不按普通对象派生。
+
+### 差分读数（Python sqlite3 3.45.1，合成 fixture）
+
+- phase64 fixture 导出：源/导出
+  integrity_check ok、foreign_key_check
+  空、FTS integrity-check 双过；11 条
+  MATCH（duck/database/compiler/AND/列
+  过滤/短语/前缀/OR/queries/running/
+  store OR stores）rowid 与 bm25 分全同，
+  加权 bm25 (3.0,2.0,1.5,1.0) 全同；
+  session_search rootpage 0 + 四影子
+  sqlite 形 SQL。
+- phase65 fixture 导出：integrity ok、FK
+  空，7 张派生 FTS integrity-check 全过，
+  ft_ext/ft_ext2/ft_patch/ft_wor 抽测
+  MATCH/bm25 与源全同；两处预期诚实界
+  差异：ft_default 默认 rowid 重编号
+  （源 10、导出 2）、ft_stale 陈旧索引
+  源 MATCH 空、导出按 content 真值重建
+  命中 rowid 2。
+- phase66 fixture（12 张派生 FTS：porter
+  rd2 + UNINDEXED + prefix 2 3、detail
+  none/column + columnsize=0、ascii、rd0、
+  空表、无词表、external 显式/默认/负巨
+  rowid、3000 文档共词、200 文档多脚本
+  语料（英/法/德/波兰/中文/希腊/西里尔/
+  越南/日/韩/希伯来/阿拉伯/泰/天城文/
+  代码形/emoji））：导出 integrity ok、
+  FK 空、12 张 FTS integrity-check 全过
+  （含语料表，分词精确性 oracle）；
+  MATCH/bm25 同序同分 69/69（48 条跨
+  形 + 21 条语料，含短语/前缀/NEAR/列
+  过滤/中文/变音折叠），加权 bm25 两组
+  全同；导出副本 insert/delete/optimize
+  后 integrity 再过，共词计数 3000 不变。
+- 往返：导出再导入表集相同、影子吞掉、
+  duck 快照逐格相等除 ft_compact 影子
+  blob 格（已知 Text 字节界）；导出 schema
+  再派生得同一 FTS 集。
+
+### 诚实界
+
+- 只产支持子集：contentful/external FTS5；
+  unicode61 rd0/1/2 或 ascii；可选 porter；
+  prefix 索引；detail 三形；columnsize
+  开关；UNINDEXED。不产 contentless 本体、
+  rtree/其他虚拟表、trigram、unicode61
+  categories/tokenchars/separators、
+  contentless_delete、未知选项——派生点名
+  skip 规格，逻辑/影子数据不静默丢。
+- contentful rowid 重编号 1..N；external
+  默认 content rowid 跟随导出 content
+  rowid；显式 content_rowid 原样保留。
+  重复/非整数显式 content_rowid：写者
+  拒绝、派生 skip 规格普通导出，不复现
+  sqlite 重复合并为一文档的索引语义。
+- automerge/usermerge/crisismerge 配置
+  不携带：导出 config 只有 version=4、
+  cookie 0、默认合并行为。
+- 单合成段、共词 doclist 不拆、无段内页；
+  超大叶在 sqlite 3.45.1 验过可读/可合并/
+  integrity 干净，但影子字节布局与 sqlite
+  自身拆分布局不同（非逐字节相同）。
+- unicode 表源自 sqlite 3.45.1 探针；
+  冷僻码点在其他 sqlite Unicode 表版本下
+  可能不同。无效 5/6 字节 UTF-8 序列
+  分歧如上。
+- 真实 opencode.db 未碰，只合成 fixture；
+  FTS 真实语料同序未验；不声称 lion
+  合并门槛满足。
+
+defgraph 复测（REPORT phase66 节）：large/DAG
+文件逐字不变（109,996,075B / 3,198,824B，
+cmp 核实），meta 0.0074 / 全行批量 0.0163 /
+单查 0.0169s（6 轮首轮不计中位，phase65
+0.0073/0.0143/0.0140，差异在噪声），校验和
+3,060,878 / batch100 297,151 不变；DAG
+闭包（changed=24000，n=136，
+sum=4,003,320）full 冷约 0.0007、热约
+0.00020s，meta 冷约 0.0005、热约
+0.00016s。无回归（本阶段未动读路径）。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase66 16/16 ok（派生
+  规格 exact、支持/不支持形、导出影子
+  计数、往返快照、手工规格、五类点名
+  拒绝）。
+- phase19-65 基线 1841 ok 全过，加 phase66
+  共 1857 ok/0 fail（逐个亲跑计数）。显式
+  sqlite 子集（OPENCODE_KV_BACKEND=sqlite）
+  10/10。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足：原生读者覆盖
+  rowid/WOR、UTF-8/UTF-16、WAL、overflow、生成
+  列 STORED、FLOAT（Text 格）、contentful 与
+  external-content FTS5 逻辑行重建（影子吞掉），
+  存量导入已接线；原生写者现可导出 duck 快照
+  为带声明类型、普通/唯一/部分/表达式/DESC/
+  COLLATE 序索引、WITHOUT ROWID 表（含 PK 键
+  序）、PK/FK（含 MATCH FULL、DEFERRABLE
+  三形）/CHECK/NOT NULL/DEFAULT/AUTOINCREMENT
+  约束的 sqlite 文件，并产支持子集 FTS5 虚拟
+  表本体 + 影子索引（contentful/external，
+  porter/unicode61/ascii、prefix、detail
+  三形、columnsize、UNINDEXED；真 sqlite
+  MATCH/bm25 同序同分合成差分已钉），写者选项
+  可由源库 schema 派生且镜像导入计划（真实
+  形态合成全表往返已差分，见本阶段界）；duck
+  FTS 标准语法面现含短语/前缀/布尔/列过滤/
+  NEAR/^/列集/列组并合成同序。仍缺 contentless/
+  rtree 等虚拟表本体、trigram 与 unicode61
+  categories/tokenchars/separators 形、真实
+  opencode.db 本体差分、FTS 真实语料同序、列级
+  COLLATE/UNIQUE 原形、MATCH PARTIAL、AST 外
+  表达式函数。
+- sqlite3 CLI 子进程：存量导入已摘除；仍在显式
+  --db sqlite、stray/legacy SQL 读者与 v1/next
+  legacy 源，未动。
+- bear 真实图 sync/hash 复测、断电耐久未验；逐次
+  fsync 耐久口径差为已定性不降级项；稀疏散布
+  gap >1MiB 超稀疏与前两探针随机读未消（phase51
+  边界）。

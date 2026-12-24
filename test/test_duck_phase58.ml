@@ -454,6 +454,7 @@ let () =
                      [ "a"; "b"; "e"; "n"; "big" ];
                  wo_without_rowid = [ ("w", [ "a"; "b" ]) ];
                  wo_without_rowid_order = [];
+                 wo_fts5 = [];
                  wo_indexes =
                    [ idx "t_ux" "t" [ "a" ] true
                        ~where:
