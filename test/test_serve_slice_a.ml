@@ -9479,4 +9479,64 @@ let () =
    check "D89 clearing one leaves other begun"
      (not (HS.active a) && HS.active b));
 
+
+  (* D90 (muse 91763): Keyed_mutex -- same-key serialization,
+     different-key independence and cancel_waiter interrupting a
+     waiter without dropping the holder were pinned before
+     (test_ut_core11). Pins the remainder, all single-threaded
+     and deterministic: fresh size, with_lock value, exception
+     release and re-entry, release of an unknown key, cancel of
+     an unknown key / non-waiter, direct acquire/release size
+     accounting, two keys held at once, instance independence,
+     and nested different-key with_lock. *)
+  (let module KM = Keyed_mutex in
+   let m = KM.make () in
+   check "D90 fresh size 0" (KM.size m = 0);
+   check "D90 with_lock returns value"
+     (KM.with_lock m "a" (fun () -> 42) = 42);
+   check "D90 size 0 after with_lock" (KM.size m = 0);
+   let raised =
+     try
+       ignore (KM.with_lock m "a" (fun () -> failwith "boom"));
+       false
+     with Failure msg -> msg = "boom"
+   in
+   check "D90 with_lock exception propagates" raised;
+   check "D90 size 0 after exception" (KM.size m = 0);
+   check "D90 re-enter same key after exception"
+     (KM.with_lock m "a" (fun () -> "again") = "again");
+   KM.release m "never-held";
+   check "D90 release unknown key is no-op" (KM.size m = 0);
+   check "D90 cancel unknown key false"
+     (not (KM.cancel_waiter m "never-held" 999999));
+   KM.acquire m "held";
+   check "D90 size 1 while held" (KM.size m = 1);
+   check "D90 cancel non-waiter false"
+     (not (KM.cancel_waiter m "held" 999999));
+   check "D90 holder intact after failed cancel" (KM.size m = 1);
+   KM.acquire m "other";
+   check "D90 two keys held size 2" (KM.size m = 2);
+   KM.release m "held";
+   check "D90 size 1 after one release" (KM.size m = 1);
+   KM.release m "other";
+   check "D90 size 0 after both released" (KM.size m = 0);
+   KM.acquire m "held";
+   KM.release m "held";
+   check "D90 sequential reacquire after release" (KM.size m = 0);
+   let m2 = KM.make () in
+   KM.acquire m "same";
+   KM.acquire m2 "same";
+   check "D90 instances independent same key"
+     (KM.size m = 1 && KM.size m2 = 1);
+   KM.release m "same";
+   check "D90 releasing one instance leaves other"
+     (KM.size m = 0 && KM.size m2 = 1);
+   KM.release m2 "same";
+   let nested =
+     KM.with_lock m "outer" (fun () ->
+         KM.with_lock m "inner" (fun () -> KM.size m))
+   in
+   check "D90 nested different keys size 2 inside" (nested = 2);
+   check "D90 size 0 after nested" (KM.size m = 0));
+
   print_endline "test_serve_slice_a ok"
