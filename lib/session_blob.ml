@@ -26,7 +26,7 @@ let hash_of_ref uri =
     if is_hash hash then Some hash else None
   else None
 
-let hash_of_bytes bytes = Provider_bedrock.sha256_hex bytes
+let hash_of_bytes bytes = Lite_stub.sha256_hex bytes
 
 let mkdir_p dir =
   let rec go path =

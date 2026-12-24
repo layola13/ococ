@@ -299,7 +299,7 @@ type context = {
   ends_turn_tool : string option;
   (* Formatter service for this location; [None] is the original's
      unconfigured registry (no formatters run). *)
-  formatter : Formatter.t option;
+  formatter : Lite_stub.Formatter.t option;
   (* True for calls made inside an execute script (context.codemode);
      structured_output refuses those. *)
   codemode : bool;
@@ -526,7 +526,7 @@ let make_context ~cwd ?location ?project_directory ~session_id ?message_id ?(pol
 
 let format_file context path =
   match context.formatter with
-  | Some formatter -> Formatter.file formatter path
+  | Some formatter -> Lite_stub.Formatter.file formatter path
   | None -> false
 
 (* ---------- calls and settlement ---------- *)

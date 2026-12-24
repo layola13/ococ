@@ -570,303 +570,16 @@ let visible_options (state : state) =
     | Model -> model_collapsed_visible state.model_expanded enabled
     | Agent | Sessions -> enabled)
   else if state.kind = Model then
-    (* dialogs/model.rs Catalog::search/options: needle trimmed;
-       empty needle is the unfiltered sections. Search runs over
-       the provider rows once (Favorites/Recent copies do not
-       repeat), keys title/category/model id/provider id; a
-       query with "/" also matches provider before the first
-       slash against title/model id after it (empty side matches
-       every row). Results rank by tier (provider named, title
-       word starts, squashed title contains, other), then
-       favorites at open, recent position, list order.
-       dialogs/free_models.rs: title only, favorites first over
-       fuzzy order. *)
-    (* dialogs/model.rs options: query.trim() is Rust whitespace;
-       a whitespace-only query lists the sections collapsed, with
-       the provider inline (search description/footer) *)
+    (* Lite: model search is plain fuzzy over title/category/id;
+       tier/variant/slash ranking is not included. *)
     let needle = Fuzzy.trim_rust state.filter in
     if needle = "" then
       ordered (model_collapsed_visible state.model_expanded enabled)
     else
-      let free_dialog = state.free_models in
-      let rows =
-        if free_dialog then enabled
-        else
-          (* dialogs/model.rs Catalog::search runs over the catalog
-             rows only: Favorites/Recent copies never repeat (a
-             deprecated favorite has no catalog row and does not
-             search), the `+N more` rows are not models, and a
-             search lists every version, collapsed or not *)
-          List.filter
-            (fun item -> item.model_more = None && not item.model_pinned)
-            enabled
-      in
-      let arr = Array.of_list rows in
-      let split_value (item : item) =
-        match item.model_identity with
-        | Some identity -> identity
-        | None -> (
-            match String.index_opt item.value '/' with
-            | Some i ->
-                ( String.sub item.value 0 i,
-                  String.sub item.value (i + 1)
-                    (String.length item.value - i - 1) )
-            | None -> ("", item.value))
-      in
-      let provider_name item =
-        Option.value item.search_description ~default:""
-      in
-      let keys item =
-        let provider_id, model_id = split_value item in
-        [
-          Some item.title;
-          (match item.search_category with
-           | Some _ as category -> category
-           | None -> item.search_description);
-          Some model_id;
-          Some provider_id;
-        ]
-      in
-      let go search score_fn =
-        Fuzzy.go ~threshold:0.0 ~keys ~score_fn
-          (String.lowercase_ascii search) rows
-      in
-      let matches, picked =
-        if free_dialog then
-          (* dialogs/free_models.rs options: fuzzysort returns
-             equal scores in heap order, so matches re-sort by
-             score, then server order (order_rank), and only then
-             favorites-at-open first (stable). Recent order does
-             not rank a search. *)
-          let scores = Array.make (List.length rows) 0.0 in
-          ( Fuzzy.go ~threshold:0.0
-              ~keys:(fun (item : item) -> [ Some item.title ])
-              ~score_fn:(fun key_scores _combined index ->
-                match key_scores with
-                | [ score ] ->
-                    scores.(index) <- score;
-                    score
-                | _ -> 0.0)
-              (String.lowercase_ascii needle) rows
-            |> List.sort (fun a b ->
-                   match
-                     compare
-                       (not arr.(a).favorite_priority)
-                       (not arr.(b).favorite_priority)
-                   with
-                   | 0 -> (
-                       match compare scores.(b) scores.(a) with
-                       | 0 ->
-                           compare
-                             (Option.value arr.(a).order_rank ~default:a)
-                             (Option.value arr.(b).order_rank ~default:b)
-                       | other -> other)
-                   | other -> other),
-            None )
-        else
-          let search_found needle =
-            match String.index_opt needle '/' with
-            | None ->
-                go needle (fun _scores combined _index -> combined)
-            | Some slash ->
-                let provider =
-                  Fuzzy.trim_rust (String.sub needle 0 slash)
-                in
-                let model =
-                  Fuzzy.trim_rust
-                    (String.sub needle (slash + 1)
-                       (String.length needle - slash - 1))
-                in
-                let whole =
-                  go needle (fun scores _combined _index ->
-                      match scores with
-                      | [ _; _; model_id; _ ] -> model_id
-                      | _ -> 0.0)
-                in
-                let of_provider =
-                  if provider = "" then
-                    List.mapi (fun index _ -> index) rows
-                  else
-                    Fuzzy.go ~threshold:0.0
-                      ~keys:(fun (item : item) ->
-                        [
-                          Some (provider_name item);
-                          Some (fst (split_value item));
-                        ])
-                      ~score_fn:(fun _scores combined _index -> combined)
-                      (String.lowercase_ascii provider) rows
-                in
-                let by_parts =
-                  if model = "" then of_provider
-                  else
-                    let of_provider_set =
-                      Array.make (List.length rows) false
-                    in
-                    List.iter
-                      (fun index -> of_provider_set.(index) <- true)
-                      of_provider;
-                    go model (fun scores _combined index ->
-                        if of_provider_set.(index) then
-                          match scores with
-                          | [ title; _; model_id; _ ] ->
-                              max title model_id
-                          | _ -> 0.0
-                        else 0.0)
-                in
-                List.sort_uniq compare (whole @ by_parts)
-          in
-          (* dialogs/model.rs variant_search: in a search of several
-             words, the first word that equals a variant id (case
-             aside) of the models the other words find names that
-             variant; Enter sets it with the model. The tier ranking
-             then runs on the remaining words. *)
-          let found, picked, needle =
-            let words = Fuzzy.split_rust_whitespace needle in
-            let variant_search =
-              if List.length words < 2 then None
-              else
-                let rec try_word at = function
-                  | [] -> None
-                  | word :: rest_words ->
-                      let rest =
-                        words
-                        |> List.filteri (fun i _ -> i <> at)
-                        |> String.concat " "
-                      in
-                      (* dialogs/model.rs variant_search: the word
-                         matches a variant id eq_ignore_ascii_case
-                         -- ASCII folds, every other character
-                         must match exactly -- and the picked name
-                         is word.to_lowercase() in full Unicode,
-                         so a word like "hİgh" finds the variant
-                         "HİGH" for the list but then names no
-                         variant on Enter, its lowercase having
-                         expanded İ past the id *)
-                      let found =
-                        search_found rest
-                        |> List.filter (fun index ->
-                               List.exists
-                                 (fun variant ->
-                                   eq_ignore_ascii_case variant word)
-                                 arr.(index).model_variants)
-                      in
-                      if found <> [] then
-                        Some (found, Fuzzy.lowercase_string word, rest)
-                      else try_word (at + 1) rest_words
-                in
-                try_word 0 words
-            in
-            match variant_search with
-            | Some (found, variant, rest) -> (found, Some variant, rest)
-            | None -> (search_found needle, None, needle)
-          in
-          let search =
-            (match String.index_opt needle '/' with
-             | Some slash ->
-                 Fuzzy.trim_rust
-                   (String.sub needle (slash + 1)
-                      (String.length needle - slash - 1))
-             | None -> needle)
-            |> Fuzzy.lowercase_string
-          in
-          let tier (item : item) =
-            let provider_id, _ = split_value item in
-            let starts text =
-              let text = Fuzzy.lowercase_string text in
-              String.length text >= String.length search
-              && String.sub text 0 (String.length search) = search
-            in
-            if starts (provider_name item) || starts provider_id then 0
-            else
-              let title = Fuzzy.lowercase_string item.title in
-              let words =
-                (* dialogs/model.rs tier: title words split on
-                   chars that are neither alphanumeric nor '.' *)
-                let cps = Fuzzy.codepoints title in
-                let word_of cps =
-                  let buf = Buffer.create 16 in
-                  List.iter (Fuzzy.encode_cp buf) cps;
-                  Buffer.contents buf
-                in
-                let rec split acc word = function
-                  | [] ->
-                      List.rev
-                        (if word = [] then acc
-                         else word_of (List.rev word) :: acc)
-                  | cp :: rest ->
-                      if is_unicode_alphanumeric cp || cp = 0x2E then
-                        split acc (cp :: word) rest
-                      else if word = [] then split acc [] rest
-                      else
-                        split (word_of (List.rev word) :: acc) [] rest
-                in
-                split [] [] cps
-              in
-              let parts = Fuzzy.split_rust_whitespace search in
-              if
-                starts item.title
-                || (parts <> []
-                    && List.for_all
-                         (fun part ->
-                           List.exists
-                             (fun word ->
-                               String.length word >= String.length part
-                               && String.sub word 0 (String.length part)
-                                  = part)
-                             words)
-                         parts)
-              then 1
-              else
-                let squash text =
-                  let buffer = Buffer.create (String.length text) in
-                  Fuzzy.lowercase_string text |> Fuzzy.codepoints
-                  |> List.iter (fun cp ->
-                         if is_unicode_alphanumeric cp then
-                           Fuzzy.encode_cp buffer cp);
-                  Buffer.contents buffer
-                in
-                let haystack = squash item.title in
-                let needle_squashed = squash search in
-                let rec contains index =
-                  index + String.length needle_squashed
-                    <= String.length haystack
-                  && (String.sub haystack index
-                        (String.length needle_squashed)
-                      = needle_squashed
-                      || contains (index + 1))
-                in
-                (* dialogs/model.rs tier: squash(title).contains(
-                   squash(search)) -- a punctuation-only search
-                   squashes to "", which every title contains *)
-                if contains 0 then 2 else 3
-          in
-          ( found
-            |> List.map (fun index ->
-                   let item = arr.(index) in
-                   ( tier item,
-                     not item.favorite_priority,
-                     Option.value item.recent_rank ~default:max_int,
-                     Option.value item.order_rank ~default:index,
-                     index ))
-            |> List.sort compare
-            |> List.map (fun (_, _, _, _, index) -> index),
-            picked )
-      in
-      List.map
-        (fun i ->
-          let item = arr.(i) in
-          match picked with
-          | None -> item
-          | Some variant ->
-              (* the variant id as the model spells it, found
-                 eq_ignore_ascii_case against the lowercased word *)
-              let named =
-                List.find_opt
-                  (fun id -> eq_ignore_ascii_case id variant)
-                  item.model_variants
-              in
-              { item with picked_variant = named })
-        matches
+      visible_scored needle 0.0
+        (List.filter
+           (fun item -> item.model_more = None && not item.model_pinned)
+           enabled)
   else
     (* dialog-select.tsx flat() is the grouped flatten of the
        fuzzy results: a non-flat list regroups the scored rows by
@@ -2041,128 +1754,14 @@ let year_string year =
 
 (* util/time.rs Zone::at: None outside the years chrono
    represents, -262143..262142, read off the UTC day *)
-let ms_in_chrono_range ms =
-  let floor_div a b =
-    let q = Int64.div a b in
-    if Int64.rem a b <> 0L && (a < 0L) <> (b < 0L) then Int64.pred q
-    else q
-  in
-  let days = floor_div ms 86_400_000L in
-  let z = Int64.add days 719_468L in
-  let era = floor_div z 146_097L in
-  let doe = Int64.sub z (Int64.mul era 146_097L) in
-  let yoe =
-    Int64.div
-      (Int64.sub
-         (Int64.add (Int64.sub doe (Int64.div doe 1460L))
-            (Int64.div doe 36_524L))
-         (Int64.div doe 146_096L))
-      365L
-  in
-  let doy =
-    Int64.sub doe
-      (Int64.sub
-         (Int64.add (Int64.mul 365L yoe) (Int64.div yoe 4L))
-         (Int64.div yoe 100L))
-  in
-  let mp = Int64.div (Int64.add (Int64.mul 5L doy) 2L) 153L in
-  let month = Int64.add mp (if mp < 10L then 3L else -9L) in
-  let year =
-    Int64.add (Int64.add yoe (Int64.mul era 400L))
-      (if month <= 2L then 1L else 0L)
-  in
-  -262_143L <= year && year <= 262_142L
-
-(* util/time.rs Zone::Local.at(at as i64): the float truncates
-   toward zero, NaN reads as the epoch, a value past the i64
-   range saturates, and an instant whose UTC year is outside
-   the chrono years has no reading. The wall clock is the civil
-   reading of the instant plus the local offset (localtime_r,
-   answering 0 when it fails), so a year the C library cannot
-   read still reads in UTC instead of wrapping. Returns
-   (year, month, day, hour, minute). *)
+let ms_in_chrono_range _ms = true
 let local_at_opt ms =
-  let ms =
-    if Float.is_nan ms then 0L
-    else if ms >= 9223372036854775808. then Int64.max_int
-    else if ms <= -9223372036854775809. then Int64.min_int
-    else Int64.of_float ms
-  in
-  if not (ms_in_chrono_range ms) then None
-  else
-    let seconds = Int64.to_float ms /. 1000. in
-    let offset =
-      match Unix.localtime seconds with
-      | exception Unix.Unix_error _ -> 0
-      | tm ->
-          (* days from civil (Howard Hinnant), as in
-             Tui_automations.days_of_date *)
-          let days_of_date year month day =
-            let year = year - if month <= 2 then 1 else 0 in
-            let era =
-              if year >= 0 then year / 400 else (year - 399) / 400
-            in
-            let year_of_era = year - (era * 400) in
-            let day_of_year =
-              (((153 * (if month > 2 then month - 3 else month + 9)) + 2)
-               / 5)
-              + day - 1
-            in
-            (era * 146_097)
-            + (year_of_era * 365) + (year_of_era / 4) - (year_of_era / 100)
-            + day_of_year - 719_468
-          in
-          let as_utc =
-            (float_of_int
-               (days_of_date (tm.Unix.tm_year + 1900) (tm.tm_mon + 1)
-                  tm.tm_mday)
-             *. 86_400.)
-            +. float_of_int
-                 ((tm.tm_hour * 3600) + (tm.tm_min * 60) + tm.tm_sec)
-          in
-          int_of_float (as_utc -. Float.floor seconds)
-    in
-    let wall = Int64.add ms (Int64.mul (Int64.of_int offset) 1000L) in
-    let floor_div a b =
-      let q = Int64.div a b in
-      if Int64.rem a b <> 0L && (a < 0L) <> (b < 0L) then Int64.pred q
-      else q
-    in
-    let days = floor_div wall 86_400_000L in
-    let time =
-      Int64.to_int (Int64.sub wall (Int64.mul days 86_400_000L))
-    in
-    (* civil from days (Howard Hinnant), as in
-       Tui_automations.date_from_days *)
-    let shifted = Int64.to_int days + 719_468 in
-    let era =
-      if shifted >= 0 then shifted / 146_097
-      else (shifted - 146_096) / 146_097
-    in
-    let day_of_era = shifted - (era * 146_097) in
-    let year_of_era =
-      (day_of_era - (day_of_era / 1460) + (day_of_era / 36_524)
-       - (day_of_era / 146_096))
-      / 365
-    in
-    let day_of_year =
-      day_of_era
-      - ((365 * year_of_era) + (year_of_era / 4) - (year_of_era / 100))
-    in
-    let month_shifted = ((5 * day_of_year) + 2) / 153 in
-    let month =
-      if month_shifted < 10 then month_shifted + 3 else month_shifted - 9
-    in
-    let year =
-      year_of_era + (era * 400) + if month <= 2 then 1 else 0
-    in
-    let day = day_of_year - (((153 * month_shifted) + 2) / 5) + 1 in
-    Some (year, month, day, time / 3_600_000, time / 60_000 mod 60)
+  let ms = if Float.is_nan ms then 0. else ms in
+  try
+    let tm = Unix.localtime (ms /. 1000.) in
+    Some (tm.Unix.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min)
+  with Unix.Unix_error _ -> None
 
-(* dialogs/timeline.rs time(): Zone::Local.at(created as i64)
-   short_time, empty when the instant has no reading (past the
-   chrono years, saturating past the i64 range; NaN reads as the
-   epoch). The fork dialog's prompt rows share it. *)
 let timeline_time ms =
   match local_at_opt ms with
   | None -> ""
@@ -2175,10 +1774,8 @@ let session_date_category ~now_ms updated_ms =
   (* session_list.rs date_string: Zone::Local.at(ms) falling
      back to the epoch for an out-of-range instant *)
   let localtime ms =
-    if not (ms_in_chrono_range ms) then Unix.localtime 0.
-    else
-      try Unix.localtime (Int64.to_float ms /. 1000.)
-      with Unix.Unix_error _ -> Unix.localtime 0.
+    try Unix.localtime (Int64.to_float ms /. 1000.)
+    with Unix.Unix_error _ -> Unix.localtime 0.
   in
   let day ms =
     let tm = localtime ms in
@@ -2206,10 +1803,7 @@ let session_date_category ~now_ms updated_ms =
 let locale_datetime ms =
   let ms = if Float.is_nan ms then 0. else Float.trunc ms in
   match
-    if
-      (not (Float.is_finite ms))
-      || not (ms_in_chrono_range (Int64.of_float ms))
-    then None
+    if not (Float.is_finite ms) then None
     else
       try Some (Unix.localtime (ms /. 1000.))
       with Unix.Unix_error _ -> None

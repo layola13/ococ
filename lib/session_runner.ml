@@ -263,7 +263,7 @@ type t = {
   sleep_ms : int -> unit;
   on_event : event -> unit;
   ask : Permission.request -> Permission.reply * string option;
-  formatter : Formatter.t option;
+  formatter : Lite_stub.Formatter.t option;
   tool_output : Tool_output.t option;
   shell_select : Platform.Shell.t option;
   tool_hooks : (session_id:string -> agent:Agent.info -> tool_hooks) option;

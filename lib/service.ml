@@ -372,7 +372,7 @@ let storage_key paths ~channel ~server =
           String.sub url 0 (strip (String.length url)))
          = address ->
       None
-  | _ -> Some (Provider_bedrock.sha256_hex address)
+  | _ -> Some (Lite_stub.sha256_hex address)
 
 (* --- service configuration (ServiceConfig.Info) --- *)
 

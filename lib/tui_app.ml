@@ -7,7 +7,7 @@
    - Tui_dialog: command palette and model/agent/session select
      dialogs (component/command-palette and dialog components);
      the theme list
-     (dialog-theme-list) is built here from Tui_themes.
+     (dialog-theme-list) is built here from Lite_stub.Themes.
    - Tui_sidebar: session sidebar, vertical session tabs and the
      composer tabs (routes/session/sidebar, session-tabs, composer).
    - Tui_themes: theme registry/resolution; applying a theme fans
@@ -182,12 +182,23 @@ type scroll_anchor = {
    automation (detail replaces the list in the same frame) *)
 type automations_view = {
   av_directory : string;
-  av_list : Tui_automations.list_state;
+  av_list : Lite_stub.Automations.list_state;
   av_open : string option;
   av_scroll : int;
 }
 
 type automation_action = Automation_toggle | Automation_run | Automation_delete
+
+type automation_detail = {
+  title : string;
+  title_prefix : string;
+  lines : (string * Tui_theme.color option) list list;
+  footer_actions : (string * string) list;
+  footer_secondary : int;
+  whole : (string * string option * string * string option * bool) option;
+  session : string option;
+  failed : bool;
+}
 
 type state = {
   live : Tui_live.state;
@@ -251,7 +262,7 @@ type state = {
   session_to_delete : string option;
   rename_target : string option;
   integrations : Connect.integration list;
-  themes : Tui_themes.registry;
+  themes : Lite_stub.Themes.registry;
   theme_name : string;
   theme_mode : Tui_theme.mode;
   theme_error : string option;
@@ -656,7 +667,7 @@ type state = {
   (* prompt/move.tsx destination: a worktree selection staged
      on the home route (selecting New there only stages it; the
      worktree is created by the next submit, getDirectory) *)
-  move_destination : Worktree.selection option;
+  move_destination : Lite_stub.Worktree.selection option;
   (* prompt/move.tsx progress: "Creating worktree" /
      "Creating session" / "Submitting prompt" while a staged
      or immediate selection is being created *)
@@ -683,7 +694,7 @@ type state = {
    composer history before the entry was appended, since the
    original records history only after getDirectory succeeds. *)
 type staged_submit = {
-  staged_selection : Worktree.selection;
+  staged_selection : Lite_stub.Worktree.selection;
   staged_entry : Tui_input.history_entry;
   staged_history_before : Tui_input.history_entry list;
   staged_delivery : [ `Steer | `Queue ];
@@ -742,7 +753,7 @@ type action =
   | Secret_remove of string (* name *)
   | Open_selected of Tui_screens.open_target
   | Open_new_worktree of string * string option (* project id, name *)
-  | Workspace_selected of Worktree.selection
+  | Workspace_selected of Lite_stub.Worktree.selection
   | Workspace_staged_submit of staged_submit
       (* prompt/index.tsx submitInner getDirectory: the home
          submit first creates the staged destination, then the
@@ -1062,7 +1073,7 @@ let height state = state.live.app.height
 (* prompt/move.tsx creatingDots + component/prompt/index.tsx
    footer progress: ".".repeat(creatingDots), 3 for the first
    second of creating, then 1, 2, 3, ... ((dots % 3) + 1 on a
-   1000ms interval; Worktree.creating_dots_next). No start
+   1000ms interval; Lite_stub.Worktree.creating_dots_next). No start
    recorded (a progress row restored without one) reads as the
    initial 3. *)
 let move_progress_dots ~now since =
@@ -3405,13 +3416,13 @@ let theme_fallback state name message =
   }
 
 let set_theme state name =
-  let name = Tui_themes.alias_name state.themes name in
-  if not (Tui_themes.has_theme state.themes name) then
+  let name = Lite_stub.Themes.alias_name state.themes name in
+  if not (Lite_stub.Themes.has_theme state.themes name) then
     ( { state with theme_error = Some ("Theme not found: " ^ name) },
       Continue )
   else
     match
-      Tui_themes.resolve ~new_designs:(new_designs state) state.themes name
+      Lite_stub.Themes.resolve ~new_designs:(new_designs state) state.themes name
         state.theme_mode
     with
     | Ok theme ->
@@ -3425,13 +3436,13 @@ let set_theme state name =
 let set_theme_mode state mode =
   let state = { state with theme_mode = mode } in
   match
-    Tui_themes.resolve ~new_designs:(new_designs state) state.themes
+    Lite_stub.Themes.resolve ~new_designs:(new_designs state) state.themes
       state.theme_name mode
   with
   | Ok theme ->
       ({ (apply_theme_to_state state theme) with theme_error = None }, Continue)
   | Error message ->
-      if Tui_themes.has_theme state.themes state.theme_name then
+      if Lite_stub.Themes.has_theme state.themes state.theme_name then
         (theme_fallback state state.theme_name message, Continue)
       else ({ state with theme_error = Some message }, Continue)
 
@@ -3464,7 +3475,7 @@ let create ?(width = 80) ?(height = 24) ?sidebar ?tabs ?composer
     ?(mcp_servers = []) ?(plugin_failed = 0) ?(skills = Tui_dialogs.Loaded [])
     ?(settings_stored = fun _ -> None) ?(usage_lines = []) ?usage_view
     ?(debug_entries = []) ?(screens = Tui_screens.default_data)
-    ?(themes = Tui_themes.empty_registry)
+    ?(themes = Lite_stub.Themes.empty_registry)
     ?(theme_name = "opencode") ?(theme_mode = Tui_theme.Dark)
     ?(layout = Tui_sidebar.empty_layout) tui =
   let width, height = Tui_util.clamp_terminal_size width height in
@@ -6708,267 +6719,8 @@ let split_pick_apply state chosen_id =
    re-splitting only changes direction (and refreshes the
    pane). {"split":"close"} closes, {"split":"focus"} swaps
    panes. *)
-let rec apply_layout_request state (request : Json.t) =
-  let field name =
-    match request with
-    | Json.Object fields -> (
-        match List.assoc_opt name fields with
-        | Some (Json.String value) -> Some value
-        | _ -> None)
-    | _ -> None
-  in
-  let split_value = field "split" in
-  let renderer_path = field "frontendRenderer" in
-  match split_value with
-  | Some ("close" | "separate" | "close-other") ->
-      ({ state with split = None; split_pick = None }, Continue)
-  | Some "close-live" -> (
-      (* cxu Close pane on the focused pane: the other session
-         takes the whole frame *)
-      match state.split with
-      | None -> (state, Continue)
-      | Some pane ->
-          ( { state with split = None; split_pick = None },
-            Activate_session pane.other_id ))
-  | Some ("maximize" | "restore" as action) -> (
-      match state.split with
-      | None -> (state, Continue)
-      | Some pane ->
-          ( {
-              state with
-              split =
-                Some { pane with maximized = action = "maximize" };
-            },
-            Continue ))
-  | Some (("close-left" | "close-right") as action) -> (
-      (* cxu closeSplitSide: Close Left/Right View keeps the
-         other side and focuses it. [split_dir] names the
-         other pane's side, so closing the side the other
-         pane sits on keeps the live session, closing the
-         live side activates the other session. cxu disables
-         these for a rows layout (no two-pane splitView), so
-         a vertical split is a no-op here too. *)
-      match state.split with
-      | None -> (state, Continue)
-      | Some pane -> (
-          match pane.split_dir with
-          | Split_up | Split_down -> (state, Continue)
-          | Split_left | Split_right ->
-              let other_is_left = pane.split_dir = Split_left in
-              let close_other =
-                (action = "close-left") = other_is_left
-              in
-              if close_other then
-                ( { state with split = None; split_pick = None },
-                  Continue )
-              else
-                ( { state with split = None; split_pick = None },
-                  Activate_session pane.other_id )))
-  | Some (("preset-columns" | "preset-rows") as action) -> (
-      (* cxu applyWorkspacePreset columns/rows with count 2:
-         the active session first (left/top, focused), the
-         peer is running-first then most recent; sizes reset
-         to equal and maximized clears (createWorkspaceLayout).
-         Already split: keep both sessions, just re-lay-out
-         with the live session first. *)
-      let split_dir =
-        if action = "preset-columns" then Split_right else Split_down
-      in
-      match state.split with
-      | Some pane ->
-          ( split_refresh ~force:true
-              {
-                state with
-                split =
-                  Some
-                    {
-                      pane with
-                      split_dir;
-                      ratio = 50;
-                      maximized = false;
-                      renderer_path =
-                        (match renderer_path with
-                         | Some _ as path -> path
-                         | None -> pane.renderer_path);
-                    };
-              },
-            Continue )
-      | None -> (
-          let live_id = Session.id (tui state).Tui.session in
-          let running (entry : Tui_dialog.session_entry) =
-            drive_running entry.id || split_foreign_running entry.id
-          in
-          let peer =
-            state.sessions
-            |> List.filter
-                 (fun (entry : Tui_dialog.session_entry) ->
-                   entry.parent_id = None && not entry.archived
-                   && entry.id <> live_id)
-            |> List.sort
-                 (fun (a : Tui_dialog.session_entry)
-                      (b : Tui_dialog.session_entry) ->
-                   let by_running = compare (running b) (running a) in
-                   if by_running <> 0 then by_running
-                   else
-                     let by_updated =
-                       Int64.compare b.updated_ms a.updated_ms
-                     in
-                     if by_updated <> 0 then by_updated
-                     else String.compare b.id a.id)
-            |> (function head :: _ -> Some head | [] -> None)
-          in
-          match peer with
-          | None -> (state, Continue)
-          | Some entry ->
-              let pane =
-                {
-                  split_dir;
-                  other_id = entry.id;
-                  other_title = entry.title;
-                  other_lines = [];
-                  other_running = running entry;
-                  other_status = None;
-                  other_frame = 0;
-                  other_refreshed_at = 0.;
-                  other_reloaded_at = 0.;
-                  ratio = 50;
-                  scroll = 0;
-                  renderer_path;
-                  maximized = false;
-                }
-              in
-              ( split_refresh ~force:true
-                  { state with split = Some pane },
-                Continue )))
-  | Some "reverse" -> (
-      (* cxu Reverse Views: the two panes swap sides *)
-      match state.split with
-      | None -> (state, Continue)
-      | Some pane ->
-          let split_dir =
-            match pane.split_dir with
-            | Split_left -> Split_right
-            | Split_right -> Split_left
-            | Split_up -> Split_down
-            | Split_down -> Split_up
-          in
-          ({ state with split = Some { pane with split_dir } }, Continue))
-  | Some
-      (("pick-left" | "pick-right" | "pick-up" | "pick-down" | "pick")
-       as action) ->
-      (* cxu right-click flow: direction first, then the
-         Search conversations picker chooses the session.
-         The layout request may carry the right-clicked tab's
-         session id as the base pane. *)
-      let direction =
-        match action with
-        | "pick-left" -> Split_left
-        | "pick-up" -> Split_up
-        | "pick-down" -> Split_down
-        | _ -> Split_right
-      in
-      let base_id =
-        match field "session" with
-        | Some id when id <> "" -> id
-        | _ -> Session.id (tui state).Tui.session
-      in
-      ( !split_pick_open_hook
-          {
-            state with
-            split_pick = Some (direction, base_id, renderer_path);
-          },
-        Continue )
-  | Some "toggle" -> (
-      match state.split with
-      | Some _ -> ({ state with split = None }, Continue)
-      | None ->
-          apply_layout_request state
-            (Json.Object
-               ([ ("split", Json.String "right") ]
-               @
-               match renderer_path with
-               | Some path -> [ ("frontendRenderer", Json.String path) ]
-               | None -> [])))
-  | Some "focus" -> split_focus_other state
-  | Some ("resize-grow" | "resize-shrink" as action) -> (
-      match state.split with
-      | None -> (state, Continue)
-      | Some pane ->
-          let delta = if action = "resize-grow" then 5 else -5 in
-          ( {
-              state with
-              split =
-                Some
-                  {
-                    pane with
-                    ratio = max 20 (min 80 (pane.ratio + delta));
-                  };
-            },
-            Continue ))
-  | Some ("scroll-up" | "scroll-down" | "scroll-bottom" as action) -> (
-      match state.split with
-      | None -> (state, Continue)
-      | Some pane ->
-          let scroll =
-            match action with
-            | "scroll-up" ->
-                min (max 0 (List.length pane.other_lines - 1))
-                  (pane.scroll + 5)
-            | "scroll-down" -> max 0 (pane.scroll - 5)
-            | _ -> 0
-          in
-          ({ state with split = Some { pane with scroll } }, Continue))
-  | Some direction -> (
-      let dir =
-        match direction with
-        | "left" -> Some Split_left
-        | "right" -> Some Split_right
-        | "up" -> Some Split_up
-        | "down" -> Some Split_down
-        | _ -> None
-      in
-      match dir with
-      | None -> (state, Continue)
-      | Some split_dir -> (
-          match state.split with
-          | Some pane ->
-              ( split_refresh ~force:true
-                  {
-                    state with
-                    split =
-                      Some
-                        {
-                          pane with
-                          split_dir;
-                          renderer_path =
-                            (match renderer_path with
-                             | Some _ as path -> path
-                             | None -> pane.renderer_path);
-                        };
-                  },
-                Continue )
-          | None ->
-              let current = (tui state).Tui.session in
-              let pane =
-                split_pane_of state ~split_dir ~session:current
-                  ~live:(Some state.live) ~now:(Unix.gettimeofday ())
-              in
-              let fresh =
-                Session.create_new ~projectID:current.Session.projectID
-                  ~location:current.Session.location ()
-              in
-              let state = switch_session state fresh in
-              ( {
-                  state with
-                  split = Some { pane with renderer_path };
-                },
-                Continue )))
-  | None -> (state, Continue)
+let apply_layout_request state (_request : Json.t) = (state, Continue)
 
-(* Generic layout-renderer frame client: one cached renderer
-   process per path, and the last geometry it requested (so a
-   steady frame costs one request; a size/direction/ratio
-   change probes once with no main lines). *)
 let layout_renderer_cache : (string * Lite_stub.Frontend_plugin.t) option ref =
   ref None
 
@@ -7545,40 +7297,32 @@ let automations_view_of state =
   | None ->
       {
         av_directory = (tui state).Tui.directory;
-        av_list = Tui_automations.empty_list_state;
+        av_list = Lite_stub.Automations.empty_list_state;
         av_open = None;
         av_scroll = 0;
       }
 
-let automations_list_dialog state view ?selected ?focus () =
+let automations_list_dialog state _view ?selected:_ ?focus:_ () =
   let tui = tui state in
-  Tui_automations.list_dialog ~theme:tui.Tui.theme
-    ~color_enabled:tui.Tui.color_enabled ~terminal_width:(width state)
-    ~now:(automations_now ()) ~zone:Tui_automations.Local
-    ~directory:view.av_directory ~selected ~focus view.av_list
+  Tui_dialog.create ~theme:tui.Tui.theme
+    ~color_enabled:tui.Tui.color_enabled ~kind:Tui_dialog.Commands
+    ~title:"Automations" ~title_placeholder:"Search automations"
+    ~search_in_title:true ~flat:true
+    ~size:(if width state >= 120 then Tui_dialog.Xlarge else Tui_dialog.Large)
+    ~empty_view:(Lite_stub.unavailable "automations")
+    ~no_match_view:(Lite_stub.unavailable "automations") []
 
-let automation_detail_of state view row =
-  let tui = tui state in
-  Tui_automations.detail
-    ~spinner:
-      (Tui_dialog.spinner_glyph ~frame:state.live.frame
-         ~animations:state.sidebar.animations)
-    ~theme:tui.Tui.theme ~terminal_width:(width state)
-    ~terminal_height:(height state) ~now:(automations_now ())
-    ~zone:Tui_automations.Local ~directory:view.av_directory
-    ~home:state.screens.home
-    ~running:(List.mem row.Tui_automations.id view.av_list.running_ids || row.running)
-    ~armed:(view.av_list.armed = Some row.id)
-    ~refused:
-      (match view.av_list.refused with
-       | Some (id, refused) when id = row.id -> Some refused
-       | _ -> None)
-    ~session_title:(fun id ->
-      List.find_opt
-        (fun (entry : Tui_dialog.session_entry) -> entry.id = id)
-        state.sessions
-      |> Option.map (fun (entry : Tui_dialog.session_entry) -> entry.title))
-    row
+let automation_detail_of _state _view (row : Lite_stub.Automations.row) =
+  {
+    title = row.name;
+    title_prefix = "";
+    lines = [ [ (Lite_stub.unavailable "automations", None) ] ];
+    footer_actions = [];
+    footer_secondary = 0;
+    whole = None;
+    session = None;
+    failed = false;
+  }
 
 let open_dialog ?model_favorites_at_open ?model_recent_at_open state kind =
   (* DialogSessionList mounts fresh: toDelete starts unset, an
@@ -7752,15 +7496,15 @@ let open_dialog ?model_favorites_at_open ?model_recent_at_open state kind =
           state.screens.stash_entries
     | Themes ->
         let options =
-          Tui_themes.theme_list state.themes
+          Lite_stub.Themes.theme_list state.themes
           |> List.map (fun name ->
                  Tui_dialog.make_item ~value:name ~title:name
                    ~current:(name = state.theme_name) ())
         in
         Tui_dialog.create ~theme ~color_enabled ~current:state.theme_name
           ~new_designs:(new_designs state)
-          ~kind:Tui_dialog.Commands ~title:Tui_themes.theme_list_title
-          ~title_placeholder:Tui_themes.theme_list_placeholder
+          ~kind:Tui_dialog.Commands ~title:Lite_stub.Themes.theme_list_title
+          ~title_placeholder:Lite_stub.Themes.theme_list_placeholder
           ~search_in_title:true options
     | Usage_select -> (
         match state.usage_view with
@@ -7901,8 +7645,19 @@ let open_dialog ?model_favorites_at_open ?model_recent_at_open state kind =
           Option.value state.working_directory_path
             ~default:tui.Tui.directory
         in
-        Tui_automations.working_directory_dialog ~theme ~color_enabled
-          ~directory ~exists:(Sys.file_exists directory) ()
+        Tui_dialog.create ~theme ~color_enabled
+          ~kind:Tui_dialog.Commands ~title:"Working directory"
+          ~title_placeholder:"Search" ~render_filter:false ~flat:true
+          [
+            Tui_dialog.make_item ~value:"location.copy"
+              ~title:"Copy path" ~description:directory ();
+            Tui_dialog.make_item ~value:"location.open"
+              ~title:"Reveal folder"
+              ~description:"in system file manager" ();
+            Tui_dialog.make_item ~value:"session.move"
+              ~title:"Workspaces"
+              ~description:"to another working directory" ();
+          ]
     | Split_pick ->
         (* cxu splitView search menu: Search conversations over
            the full history catalog, candidates exclude every
@@ -8852,15 +8607,15 @@ let open_panel state kind =
     | Worktree_name ->
         (* dialog-worktree-name.tsx *)
         Tui_dialogs.make_panel ~theme ~color_enabled
-          ~title:Worktree.name_dialog_title
+          ~title:Lite_stub.Worktree.name_dialog_title
           ~footer_actions:
             [
-              ( Worktree.name_dialog_generate_title
+              ( Lite_stub.Worktree.name_dialog_generate_title
                   ~new_designs:(new_designs state),
                 "tab" );
               ("submit", "enter");
             ]
-          [ (if state.rename_text = "" then Worktree.name_dialog_placeholder
+          [ (if state.rename_text = "" then Lite_stub.Worktree.name_dialog_placeholder
              else state.rename_text) ]
     | Goal_panel -> (
         match state.goal_view with
@@ -8886,13 +8641,13 @@ let open_panel state kind =
         let view = automations_view_of state in
         match
           Option.bind view.av_open
-            (Tui_automations.row_by_id view.av_list)
+            (Lite_stub.Automations.row_by_id view.av_list)
         with
         | Some row ->
             let detail = automation_detail_of state view row in
             Tui_dialogs.make_panel ~theme ~color_enabled
               ~title:detail.title ~title_prefix:detail.title_prefix
-              ~size:(Tui_automations.dialog_size (width state))
+              ~size:(if width state >= 120 then Tui_dialog.Xlarge else Tui_dialog.Large)
               ~footer_actions:detail.footer_actions
               ~footer_secondary:detail.footer_secondary
               ~footer_action_colors:
@@ -9500,7 +9255,7 @@ let set_automations_result state result creatable =
   | Some view ->
       let list =
         {
-          (Tui_automations.arrived view.av_list result) with
+          (Lite_stub.Automations.arrived view.av_list result) with
           creatable;
         }
       in
@@ -9513,7 +9268,7 @@ let set_automations_result state result creatable =
            | Some (Automation_detail, _) -> (
                match view.av_open with
                | Some id
-                 when Tui_automations.row_by_id list id = None ->
+                 when Lite_stub.Automations.row_by_id list id = None ->
                    automations_back state
                | _ -> open_panel state Automation_detail)
            | _ -> state))
@@ -9532,12 +9287,12 @@ let set_automation_acted state id info error =
               match (info, error) with
               | Some row, None ->
                   List.map
-                    (fun (existing : Tui_automations.row) ->
+                    (fun (existing : Lite_stub.Automations.row) ->
                       if existing.id = id then row else existing)
                     rows
               | None, None ->
                   List.filter
-                    (fun (existing : Tui_automations.row) ->
+                    (fun (existing : Lite_stub.Automations.row) ->
                       existing.id <> id)
                     rows
               | _ -> rows
@@ -9554,7 +9309,7 @@ let set_automation_acted state id info error =
             List.filter (fun running -> running <> id) list.running_ids;
           refused =
             Option.map
-              (fun error -> (id, Tui_automations.first_line error))
+              (fun error -> (id, Lite_stub.Automations.first_line error))
               error;
         }
       in
@@ -11011,299 +10766,15 @@ let mentioned_videos ~directory text =
 
 (* model.ts collectSessionMedia over galleryMessages: rich only,
    queued and reverted-away messages hidden *)
-let session_gallery state =
-  if not (rich_media state) then []
-  else
-    let session = (tui state).Tui.session in
-    let directory = session.Session.location.directory in
-    let queued_ids = List.map (fun p -> p.pending_id) state.queued in
-    let revert_id =
-      Option.map (fun r -> r.Session.messageID) session.Session.revert
-    in
-    Session.history session
-    |> List.filter (fun message ->
-           (not (List.mem (Message.id message) queued_ids))
-           && (match revert_id with
-               | None -> true
-               | Some revert -> Message.id message < revert))
-    |> List.concat_map (function
-         | Message.User { base; files = Some files; _ } ->
-             (* deduplicateVisibleImages + item(): other kinds out *)
-             let seen = ref [] in
-             files
-             |> List.mapi (fun index file -> (index, file))
-             |> List.filter_map (fun (index, file) ->
-                    match file with
-                    | Message.Object fields -> (
-                        let mime =
-                          Option.value (json_string fields "mime") ~default:""
-                        in
-                        let name = json_string fields "name" in
-                        let mention = json_mention fields in
-                        let uri_field = json_string fields "uri" in
-                        let data_field = json_string fields "data" in
-                        (* "uri" in file ? file.uri : a data: URI of
-                           file.data (undefined when neither) *)
-                        let uri =
-                          match uri_field with
-                          | Some uri -> uri
-                          | None ->
-                              "data:" ^ mime ^ ";base64,"
-                              ^ Option.value data_field ~default:"undefined"
-                        in
-                        let source =
-                          match List.assoc_opt "source" fields with
-                          | Some (Message.Object source)
-                            when json_string source "type" = Some "uri" -> (
-                              match json_string source "uri" with
-                              | Some uri
-                                when starts_with "file:"
-                                       (String.lowercase_ascii uri) ->
-                                  Some uri
-                              | _ -> None)
-                          | _ -> None
-                        in
-                        let source_type =
-                          match List.assoc_opt "source" fields with
-                          | Some (Message.Object source) ->
-                              json_string source "type"
-                          | _ -> None
-                        in
-                        let duplicate =
-                          (* deduplicateVisibleImages: same mime,
-                             name, description and mention text,
-                             same payload (uri or raw data) once;
-                             an empty mention text does not dedup *)
-                          starts_with "image/" mime
-                          && source_type = Some "inline"
-                          && (match mention with
-                              | Some text -> text <> ""
-                              | None -> false)
-                          &&
-                          let key =
-                            ( mime,
-                              name,
-                              json_string fields "description",
-                              mention,
-                              (match uri_field with
-                               | Some uri -> uri
-                               | None ->
-                                   Option.value data_field
-                                     ~default:"undefined") )
-                          in
-                          if List.mem key !seen then true
-                          else begin
-                            seen := key :: !seen;
-                            false
-                          end
-                        in
-                        if duplicate then None
-                        else
-                          let kind =
-                            Tui_screens.media_kind_of ~mime ?name ()
-                          in
-                          if kind = Tui_screens.Media_other then None
-                          else
-                            Some
-                              (Tui_screens.media_make
-                                 ~id:
-                                   (Printf.sprintf "%s:file:%d" base.id index)
-                                 ~kind ~mime ?name ?source ?mention uri))
-                    | _ -> None)
-         | Message.Assistant { base; content; time_completed; _ } ->
-             let named = ref [] in
-             let text_index = ref (-1) in
-             content
-             |> List.concat_map (function
-                  | Message.Text { text; _ } ->
-                      incr text_index;
-                      if time_completed = None then []
-                      else
-                        mentioned_videos ~directory text
-                        |> List.mapi (fun index (file, mime) ->
-                               (index, file, mime))
-                        |> List.filter_map (fun (index, file, mime) ->
-                               (* a file the reply names again keeps
-                                  its first tile; the name is taken
-                                  before the existence check *)
-                               if List.mem file !named then None
-                               else begin
-                                 named := file :: !named;
-                                 if not (Sys.file_exists file) then None
-                                 else
-                                   Some
-                                     (Tui_screens.media_make
-                                        ~id:
-                                          (Printf.sprintf "%s:text:%d:%d"
-                                             base.id !text_index index)
-                                        ~kind:Tui_screens.Media_video ~mime
-                                        ~name:
-                                          (Tui_screens.media_basename file)
-                                        (Tui_screens.media_file_url file))
-                               end)
-                  | Message.Tool { id; state = tool_state; _ } ->
-                      (* toolDisplayContent: completed and error
-                         states carry content; an emptied data:
-                         uri (payload dropped) is skipped *)
-                      let contents =
-                        match tool_state with
-                        | Message.Completed { content; _ } -> content
-                        | Message.Error { content = Some content; _ } ->
-                            content
-                        | _ -> []
-                      in
-                      contents
-                      |> List.mapi (fun index content -> (index, content))
-                      |> List.filter_map (function
-                           | index, Message.ToolFile { uri; mime; name }
-                             when (starts_with "data:" uri
-                                  && not (Filename.check_suffix uri ","))
-                                  || Tui_screens.media_hash_of_uri uri <> None
-                               ->
-                               let kind =
-                                 Tui_screens.media_kind_of ~mime ?name ()
-                               in
-                               if kind = Tui_screens.Media_other then None
-                               else
-                                 Some
-                                   (Tui_screens.media_make
-                                      ~id:
-                                        (Printf.sprintf "%s:tool:%s:%d"
-                                           base.id id index)
-                                      ~kind ~mime ?name ?mention:name uri)
-                           | _ -> None)
-                  | _ -> [])
-         | Message.Synthetic { base; text; _ } ->
-             (* finished image-generation notice: "Saved image:
-                <abs path> (<model>)." *)
-             let metadata = base.metadata in
-             let field key =
-               Option.bind metadata (fun fields ->
-                   match List.assoc_opt key fields with
-                   | Some (Message.String value) -> Some value
-                   | _ -> None)
-             in
-             if
-               field "source" <> Some "experimental_image_generate"
-               || field "state" <> Some "completed"
-             then []
-             else
-               (* /Saved image: (.+) \([^()\r\n]+\)\./, greedy:
-                  the last " (<model>)." on the line ends the path,
-                  which must be a POSIX or Windows absolute path *)
-               let prefix = "Saved image: " in
-               let saved_image_file =
-                 let n = String.length text in
-                 let rec occurrence i =
-                   if i + String.length prefix > n then None
-                   else if String.sub text i (String.length prefix) <> prefix
-                   then occurrence (i + 1)
-                   else
-                     let start = i + String.length prefix in
-                     let line_end =
-                       let rec go j =
-                         if j >= n || text.[j] = '\n' || text.[j] = '\r'
-                         then j
-                         else go (j + 1)
-                       in
-                       go start
-                     in
-                     (* candidate " (" splits, longest path first *)
-                     let rec split j =
-                       if j <= start then occurrence (i + 1)
-                       else if
-                         text.[j] = ' ' && j + 1 < line_end
-                         && text.[j + 1] = '('
-                       then
-                         let rec close k =
-                           if k >= line_end then None
-                           else if text.[k] = ')' then Some k
-                           else if text.[k] = '(' then None
-                           else close (k + 1)
-                         in
-                         match close (j + 2) with
-                         | Some k
-                           when k > j + 2 && k + 1 < n && text.[k + 1] = '.' ->
-                             Some (String.sub text start (j - start))
-                         | _ -> split (j - 1)
-                       else split (j - 1)
-                     in
-                     split (line_end - 1)
-                 in
-                 occurrence 0
-               in
-               (match saved_image_file with
-                | Some file
-                  when (String.length file >= 1 && file.[0] = '/')
-                       || (String.length file >= 3
-                          && ((file.[0] >= 'a' && file.[0] <= 'z')
-                             || (file.[0] >= 'A' && file.[0] <= 'Z'))
-                          && file.[1] = ':'
-                          && (file.[2] = '\\' || file.[2] = '/')) ->
-                    [
-                      Tui_screens.media_make
-                        ~id:(base.id ^ ":generated")
-                        ~kind:Tui_screens.Media_image
-                        ~mime:
-                          (Option.value
-                             (Tui_screens.media_mime_of_name file)
-                             ~default:"image/png")
-                        ~name:(Tui_screens.media_basename file)
-                        (Tui_screens.media_file_url file);
-                    ]
-                | _ -> [])
-         | _ -> [])
+let session_gallery _state : Tui_screens.media_item list = []
 
-let () =
-  session_gallery_nonempty_hook :=
-    fun state -> session_gallery state <> []
+let open_media_viewer state _items _index ?playing:_ ?position:_ ?muted:_
+    ?volume:_ ?loop:_ () =
+  ( show_toast state
+      (Tui_screens.toast_error (Lite_stub.unavailable "the media viewer")),
+    Continue )
 
-let open_media_viewer state items index ?(playing = true) ?(position = 0.)
-    ?(muted = false) ?(volume = 1.) ?(loop = false) () =
-  match items with
-  | [] -> (state, Continue)
-  | _ ->
-      (* dialog.clear() before openViewer; the pip keeps playing
-         underneath in the original and pauses while covered *)
-      ( open_panel
-          {
-            (close_dialog state) with
-            media_items = items;
-            media_viewer = true;
-            media_info = false;
-            media_keys = false;
-            media_keys_scroll = 0;
-            media_osd = None;
-            media_playing = playing;
-            media_position = position;
-            media_duration = 0.;
-            media_muted = muted;
-            media_volume = volume;
-            media_loop = loop;
-            media_zoom = 1.;
-            image_index =
-              Tui_screens.image_clamp_index ~count:(List.length items) index;
-            image_failed = false;
-          }
-          Image_preview,
-        Continue )
-
-let open_prompt_images state =
-  if rich_media state then open_media_viewer state (draft_media state) 0 ()
-  else
-    match draft_images state with
-    | [] -> (state, Continue)
-    | images ->
-        ( open_panel
-            {
-              state with
-              screens = { state.screens with images };
-              media_viewer = false;
-              image_index = 0;
-              image_failed = false;
-            }
-            Image_preview,
-          Continue )
+let open_prompt_images state = open_media_viewer state [] 0 ()
 
 let open_session_media state =
   let items, index = Tui_screens.media_viewer_items (session_gallery state) in
@@ -11311,48 +10782,10 @@ let open_session_media state =
 
 (* viewer.tsx pip(): only a playable video moves to pip,
    carrying time/playing/muted/volume/loop *)
-let media_to_pip state =
-  match List.nth_opt state.media_items state.image_index with
-  | Some item when Tui_screens.media_is_playable item ->
-      ( {
-          (close_dialog state) with
-          media_viewer = false;
-          pip_item = Some item;
-          pip_playing = state.media_playing;
-          pip_position = state.media_position;
-          pip_duration = state.media_duration;
-          pip_muted = state.media_muted;
-          pip_volume = state.media_volume;
-          pip_loop = state.media_loop;
-          pip_moved = None;
-        },
-        Continue )
-  | _ -> (state, Continue)
+let media_to_pip state = (state, Continue)
 
-(* pip.tsx expand(): closePip + openViewer([item], 0, playback) *)
-let pip_expand state =
-  match state.pip_item with
-  | None -> (state, Continue)
-  | Some item ->
-      let state = { state with pip_item = None } in
-      open_media_viewer state [ item ] 0 ~playing:state.pip_playing
-        ~position:state.pip_position ~muted:state.pip_muted
-        ~volume:state.pip_volume ~loop:state.pip_loop ()
+let pip_expand state = (state, Continue)
 
-(* local.tsx model.cycle / cycleFavorite: walk the recent /
-   favorite preference order, wrapping; unknown current starts
-   at an end. The recent cycle alone needs a current selection
-   first (local.tsx cycle: `if (!current) return`;
-   dialogs/local.rs cycle likewise), while cycleFavorite picks
-   an end with no selection at all.
-   local.rs cycle/cycle_favorite walk the decoded preference
-   list itself, filtered to catalog-valid models: decode keeps
-   duplicate entries, so a model listed twice in model.json
-   occupies two cycle positions (forward from it lands on its
-   own second copy), and the current position is its first
-   occurrence. The entry ranks cannot carry that, so the
-   decoded lists stand in when present; a hand-built state
-   without them falls back to the ranks. *)
 let cycle_model state ~favorite direction =
   if (not favorite) && (tui state).Tui.model = "" then (state, Continue)
   else
@@ -11993,7 +11426,7 @@ and dispatch_command state command =
         let input = Tui_input.reset_composer state.input in
         ( {
             (sync_input { state with input }) with
-            move_progress = Some Worktree.move_progress_creating_worktree;
+            move_progress = Some Lite_stub.Worktree.move_progress_creating_worktree;
             move_progress_since = Some (Unix.gettimeofday ());
           },
           Workspace_staged_submit
@@ -12172,7 +11605,7 @@ and dispatch_command state command =
       let view =
         {
           av_directory = directory;
-          av_list = Tui_automations.empty_list_state;
+          av_list = Lite_stub.Automations.empty_list_state;
           av_open = None;
           av_scroll = 0;
         }
@@ -12322,7 +11755,7 @@ and dispatch_command state command =
       in
       (* themes.setMode returns false when the theme does not
          support the requested mode (single-mode documents) *)
-      if Tui_themes.supports_mode state.themes state.theme_name next then
+      if Lite_stub.Themes.supports_mode state.themes state.theme_name next then
         (* context/theme.tsx setMode pins and persists
            config theme.mode (pin persist=true), like lock *)
         let state, _action = toggle_theme_mode state in
@@ -12699,217 +12132,7 @@ and dispatch_slash state name =
    preserveSelection); the caller persists via Setting_changed.
    Local stored view updates immediately so the footer re-renders
    with the new value before the save settles. *)
-let change_setting state dialog direction =
-  match Tui_dialog.selected_option dialog with
-  | None -> (state, Continue)
-  | Some item -> (
-      match int_of_string_opt item.Tui_dialog.value with
-      | Some index
-        when index >= 0 && index < List.length Tui_dialogs.settings ->
-          let setting = List.nth Tui_dialogs.settings index in
-          if
-            setting.Tui_dialogs.opens_picker && direction = 0
-            && new_designs state
-          then
-            (* dialog-config.tsx: picker only in new designs;
-               legacy enter cycles. Picker close returns to
-               Settings current=theme.name. *)
-            ( open_dialog
-                {
-                  state with
-                  themes_return_settings = true;
-                  settings_current = Some "theme.name";
-                }
-                Themes,
-              Setting_open_picker (Tui_dialogs.setting_id setting) )
-          else
-            let theme_names =
-              if Tui_dialogs.setting_id setting = "theme.name" then
-                Some (Tui_themes.theme_list state.themes)
-              else None
-            in
-            (* value(): theme.name cycles from themes.selected *)
-            let stored =
-              if Tui_dialogs.setting_id setting = "theme.name" then
-                Some (Tui_dialogs.SString state.theme_name)
-              else state.settings_stored setting
-            in
-            (match
-               Tui_dialogs.setting_change ?theme_names
-                 ~rich_media:(rich_media state) stored setting
-                 (if direction = 0 then 1 else direction)
-             with
-             | None -> (state, Continue)
-             | Some next ->
-                 let previous = state.settings_stored in
-                 let settings_stored candidate =
-                   if
-                     Tui_dialogs.setting_id candidate
-                     = Tui_dialogs.setting_id setting
-                   then Some next
-                   else previous candidate
-                 in
-                 let state = { state with settings_stored } in
-                 let state =
-                   match (Tui_dialogs.setting_id setting, next) with
-                   | "theme.name", Tui_dialogs.SString value ->
-                       (* config theme.name effect applies live;
-                          persistence rides Setting_changed *)
-                       fst (set_theme state value)
-                   | "theme.mode", Tui_dialogs.SString "dark" ->
-                       fst (set_theme_mode state Tui_theme.Dark)
-                   | "theme.mode", Tui_dialogs.SString "light" ->
-                       fst (set_theme_mode state Tui_theme.Light)
-                   | "animations", Tui_dialogs.SBool value ->
-                       apply_animations state value
-                   | "session.tps", Tui_dialogs.SBool value ->
-                       let app = state.live.app in
-                       let tui = { app.tui with Tui.tps_show = value } in
-                       {
-                         state with
-                         screens =
-                           { state.screens with session_tps = value };
-                         live =
-                           { state.live with app = { app with tui } };
-                       }
-                   | "session.thinking", Tui_dialogs.SString value ->
-                       let show = value = "show" in
-                       let app = state.live.app in
-                       let tui =
-                         { app.tui with Tui.thinking_show = show }
-                       in
-                       {
-                         state with
-                         screens =
-                           {
-                             state.screens with
-                             session_thinking_show = show;
-                           };
-                         live =
-                           { state.live with app = { app with tui } };
-                       }
-                   | "session.grouping", Tui_dialogs.SString value ->
-                       let auto = value <> "none" in
-                       let app = state.live.app in
-                       let tui =
-                         { app.tui with Tui.session_grouping_auto = auto }
-                       in
-                       {
-                         state with
-                         screens =
-                           {
-                             state.screens with
-                             session_grouping_auto = auto;
-                           };
-                         live =
-                           { state.live with app = { app with tui } };
-                       }
-                   | "session.verbosity", Tui_dialogs.SString value ->
-                       let app = state.live.app in
-                       let tui = { app.tui with Tui.session_verbosity = value } in
-                       {
-                         state with
-                         screens =
-                           {
-                             state.screens with
-                             session_verbosity = value;
-                           };
-                         live =
-                           {
-                             state.live with
-                             app = { app with tui };
-                             expanded_reasoning_groups =
-                               retranslate_group_choices
-                                 ~high:(verbosity_high value)
-                                 state.live.expanded_reasoning_groups;
-                           };
-                       }
-                   | "session.markdown", Tui_dialogs.SString value ->
-                       let source = value = "source" in
-                       let app = state.live.app in
-                       let tui =
-                         { app.tui with Tui.session_markdown_source = source }
-                       in
-                       {
-                         state with
-                         screens =
-                           {
-                             state.screens with
-                             session_markdown_source = source;
-                           };
-                         live =
-                           { state.live with app = { app with tui } };
-                       }
-                   | "session.sidebar", Tui_dialogs.SString _ ->
-                       (* frame/mod.rs follow_sidebar_setting: a
-                          change of the config is the user's latest
-                          word; the toggle's layout value stops
-                          overriding it (the caller clears it in
-                          layout.json on Setting_changed) and the
-                          explicit open closes with it *)
-                       {
-                         state with
-                         layout_sidebar = None;
-                         sidebar = { state.sidebar with open_ = false };
-                       }
-                   | "tabs.scope", Tui_dialogs.SString scope ->
-                       let directory = (tui state).Tui.directory in
-                       let stored =
-                         Tui_sidebar.load_stored_tabs ~scope ~directory ()
-                       in
-                       let session = (tui state).Tui.session in
-                       let session_id = Session.id session in
-                       let tabs =
-                         if
-                           List.exists
-                             (fun (tab : Tui_sidebar.tab) ->
-                               tab.session_id = session_id)
-                             stored
-                         then stored
-                         else
-                           stored
-                           @ [
-                               Tui_sidebar.make_tab
-                                 ?title:session.Session.title session_id;
-                             ]
-                       in
-                       {
-                         state with
-                         tabs =
-                           {
-                             state.tabs with
-                             Tui_sidebar.tabs;
-                             active = session_id;
-                           };
-                       }
-                   | _ -> state
-                 in
-                 let tui = tui state in
-                 let fresh =
-                   Tui_dialogs.config_dialog ~theme:tui.Tui.theme
-                     ~color_enabled:tui.Tui.color_enabled
-                     ~new_designs:(new_designs state)
-                     ~rich_media:(rich_media state)
-                     ~theme_name:state.theme_name
-                     ~selected_id:(Tui_dialogs.setting_id setting)
-                     ~stored:settings_stored ()
-                 in
-                 let dialog =
-                   {
-                     fresh with
-                     Tui_dialog.filter = dialog.Tui_dialog.filter;
-                     selected = dialog.Tui_dialog.selected;
-                     navigated = dialog.Tui_dialog.navigated;
-                     scroll_offset = dialog.Tui_dialog.scroll_offset;
-                     scroll_reveal = dialog.Tui_dialog.scroll_reveal;
-                     scroll_center = dialog.Tui_dialog.scroll_center;
-                   }
-                 in
-                 ( { state with dialog = Some (Settings, dialog) },
-                   Setting_changed (Tui_dialogs.setting_id setting, next) ))
-      | _ -> (state, Continue))
-
-(* --- connect subviews (dialog-integration.tsx) --- *)
+let change_setting state _dialog _direction = (state, Continue)
 
 let connect_integration state id =
   List.find_opt (fun item -> item.Connect.id = id) state.integrations
@@ -16500,7 +15723,7 @@ and step_input_inner state key =
         let selection = Option.get state.move_destination in
         ( {
             (drop_appended state) with
-            move_progress = Some Worktree.move_progress_creating_worktree;
+            move_progress = Some Lite_stub.Worktree.move_progress_creating_worktree;
             move_progress_since = Some (Unix.gettimeofday ());
           },
           Workspace_staged_submit
@@ -16640,7 +15863,7 @@ let staged_submit_start state staged =
       else
         {
           state with
-          move_progress = Some Worktree.move_progress_submitting;
+          move_progress = Some Lite_stub.Worktree.move_progress_submitting;
         }
 
 let complete_staged_submit state staged =
@@ -16652,7 +15875,7 @@ let complete_staged_submit state staged =
 let fail_staged_submit state staged message =
   show_toast
     (staged_submit_restore state staged)
-    (Tui_screens.toast_make ~title:Worktree.move_error_create_title
+    (Tui_screens.toast_make ~title:Lite_stub.Worktree.move_error_create_title
        ~variant:Tui_screens.Toast_error message)
 
 (* --- connect subview key handling --- *)
@@ -20153,7 +19376,7 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
                     ^ styled ?color state ~fg:theme.text_muted dots )
             | None -> (
                 match state.move_destination with
-                | Some (Worktree.New _) ->
+                | Some (Lite_stub.Worktree.New _) ->
                     Some
                       ( "   (new worktree)",
                         "   "
@@ -20776,20 +19999,7 @@ let diff_visible_files state =
    diffs (2.6.1 #72027 class). Keyed by physical identity of the
    file list plus the visible/reviewed selections and the
    render parameters (width/view/theme). *)
-let diff_body_cache :
-    (Tui_feature.diff_file list * int list * string list * int * string
-     * bool * Tui_theme.t
-     * (string list * (int * int) list * (int * int * int) list))
-    option
-    ref =
-  ref None
 
-(* diff-viewer.tsx body: per visible file a header row, then
-   PatchDiff (line numbers, added/removed/context backgrounds,
-   split only for modified files when the patch pane is at
-   least MIN_SPLIT_WIDTH=100, unified for added/deleted). *)
-(* viewer.rs compact(): docked, or narrower than the full
-   layout; the docked view width is the right pane's *)
 let diff_is_compact ~width:w state =
   diff_docked_at ~width:(width state) state
   || Tui_feature.diff_compact w
@@ -20799,172 +20009,8 @@ let diff_view_width state =
     right_pane_width_at ~width:(width state) state
   else width state
 
-let diff_body ~width state =
-  let files = state.screens.diff_files in
-  let visible = diff_visible_files state in
-  let reviewed = state.diff_reviewed in
-  let tui = tui state in
-  match !diff_body_cache with
-  | Some
-      ( cached_files,
-        cached_visible,
-        cached_reviewed,
-        cached_width,
-        cached_view,
-        cached_color,
-        cached_theme,
-        body )
-    when cached_files == files && cached_visible = visible
-         && cached_reviewed = reviewed && cached_width = width
-         && cached_view
-            = state.diff_view ^ "/" ^ diff_wrap_setting state ^ "/"
-              ^ state.screens.diff_source ^ "/"
-              ^ string_of_int (height state) ^ "/"
-              ^ String.concat ","
-                  (List.map
-                     (fun (name, preview) ->
-                       name ^ ":"
-                       ^
-                       match preview with
-                       | Tui_feature.Diff_preview_ready (w, h) ->
-                           Printf.sprintf "%dx%d" w h
-                       | Diff_preview_loading -> "loading"
-                       | Diff_preview_failed -> "failed"
-                       | Diff_preview_undecodable -> "undecodable")
-                     state.diff_previews)
-         && cached_color = tui.Tui.color_enabled
-         && cached_theme == tui.Tui.theme ->
-      body
-  | _ ->
-      let show_tree =
-        Tui_feature.show_file_tree state.diff_tree (List.length files)
-        && not (diff_is_compact ~width state)
-      in
-      let pane =
-        max 1
-          (if diff_is_compact ~width state then width
-           else Tui_feature.diff_patch_pane_width ~width ~tree:show_tree)
-      in
-      let lines = ref [] in
-      let line_count = ref 0 in
-      let file_anchors = ref [] in
-      let hunk_anchors = ref [] in
-      let push line =
-        lines := line :: !lines;
-        incr line_count
-      in
-      List.iter
-        (fun file_index ->
-          match List.nth_opt files file_index with
-          | None -> ()
-          | Some file ->
-              file_anchors := (file_index, !line_count) :: !file_anchors;
-              let is_reviewed = List.mem file.file reviewed in
-              push
-                (Tui_feature.diff_heading_line
-                   ~width:
-                     (width
-                     - if show_tree then
-                         Tui_feature.diff_file_tree_width width
-                       else 0)
-                   ~compact:(diff_is_compact ~width state)
-                   ~reviewed:is_reviewed file);
-              let view =
-                if file.status <> "modified" then Tui_message.Unified
-                else if state.diff_view = "split" && pane >= 100 then
-                  Tui_message.Split
-                else Tui_message.Unified
-              in
-              (* reviewed files collapse to the header card;
-                 committed-image / patch-less files show the
-                 fallback line; neither has hunk anchors *)
-              let fallback =
-                if is_reviewed then Some ""
-                else
-                  Tui_feature.diff_file_fallback
-                    ~mode:state.screens.diff_source file
-              in
-              let rendered, plain =
-                match fallback with
-                | Some "" -> ([], [])
-                | Some text -> ([ text ], [ text ])
-                | None
-                  when Tui_feature.diff_previewed
-                         ~mode:state.screens.diff_source file ->
-                    let lines =
-                      Tui_feature.diff_image_body_lines
-                        ~terminal_height:(height state)
-                        (List.assoc_opt file.file state.diff_previews)
-                    in
-                    (lines, lines)
-                | None ->
-                    ( Tui_message.diff_lines ~color:tui.Tui.color_enabled
-                        ~theme:tui.Tui.theme ~view
-                        ~wrap:(diff_wrap_of_setting state) ~width:pane
-                        file.patch,
-                      Tui_message.diff_lines ~color:false ~view
-                        ~wrap:(diff_wrap_of_setting state) ~width:pane
-                        file.patch )
-              in
-              let hunk_index = ref 0 in
-              List.iter2
-                (fun styled plain_line ->
-                  if
-                    String.length plain_line >= 4
-                    && String.sub plain_line 0 4 = " @@ "
-                  then begin
-                    hunk_anchors :=
-                      (file_index, !hunk_index, !line_count)
-                      :: !hunk_anchors;
-                    incr hunk_index
-                  end;
-                  push styled)
-                rendered plain;
-              push "")
-        visible;
-      let body =
-        (List.rev !lines, List.rev !file_anchors, List.rev !hunk_anchors)
-      in
-      (* Retain only bounded bodies: a huge diff (generated
-         files) otherwise pins tens of MB for the whole session
-         after the panel closes. Past 8MB recompute per open. *)
-      let body_lines, _, _ = body in
-      let body_bytes =
-        List.fold_left
-          (fun acc line -> acc + String.length line + 32)
-          0 body_lines
-      in
-      diff_body_cache :=
-        (if body_bytes <= 8 * 1024 * 1024 then
-           Some
-             ( files,
-               visible,
-               reviewed,
-               width,
-               state.diff_view ^ "/" ^ diff_wrap_setting state ^ "/"
-               ^ state.screens.diff_source ^ "/"
-               ^ string_of_int (height state) ^ "/"
-               ^ String.concat ","
-                   (List.map
-                      (fun (name, preview) ->
-                        name ^ ":"
-                        ^
-                        match preview with
-                        | Tui_feature.Diff_preview_ready (w, h) ->
-                            Printf.sprintf "%dx%d" w h
-                        | Diff_preview_loading -> "loading"
-                        | Diff_preview_failed -> "failed"
-                        | Diff_preview_undecodable -> "undecodable")
-                      state.diff_previews),
-               tui.Tui.color_enabled,
-               tui.Tui.theme,
-               body )
-         else None);
-      body
+let diff_body ~width:_ _state = ([], [], [])
 
-(* diff-viewer-file-tree.tsx scrollSelectedIntoView: selecting a
-   file scrolls the tree window to its row (the help footer row
-   is not a tree row) *)
 let reveal_diff_tree state =
   match state.diff_selected with
   | None -> state
@@ -21153,259 +20199,13 @@ let diff_help_lines ~width ~height state =
   @ List.init (max 0 (height - List.length lines)) (fun _ ->
         pad_line width "")
 
-let diff_panel_lines ~width ~height state =
-  let files = state.screens.diff_files in
-  if state.diff_help then diff_help_lines ~width ~height state
-  else
-    let mode = state.screens.diff_source in
-    let detail = state.screens.diff_source_detail in
-    let loading = state.screens.diff_loading in
-    let docked = diff_docked_at ~width:state.live.app.width state in
-    let compact = diff_is_compact ~width state in
-    let header_rows = if docked then 2 else 1 in
-    let show_tree =
-      (not compact)
-      && Tui_feature.show_file_tree state.diff_tree (List.length files)
-    in
-    let reviewed_count =
-      List.length
-        (List.filter
-           (fun (f : Tui_feature.diff_file) ->
-             List.mem f.file state.diff_reviewed)
-           files)
-    in
-    let count =
-      Printf.sprintf "%d/%d" reviewed_count (List.length files)
-    in
-    (* diff-viewer.tsx HelpShortcut / view.rs header+footer: the
-       help affordance only renders while diff.help is bound *)
-    let help_key =
-      match Tui_keybind.keys_for state.screens.keybinds "diff.help" with
-      | key :: _ -> Some key
-      | [] -> None
-    in
-    (* source header: label + detail left, reviewed/total right;
-       with the file tree it sits over the tree column instead.
-       PaddingRight is compact 1, full 2, and 0 while the "?"
-       help cell takes the header's last cell. *)
-    let header_for header_width =
-      let left =
-        "  "
-        ^ Tui_feature.diff_source_label mode
-        ^ (match
-             Tui_feature.diff_source_detail ~loading ~mode ~detail
-           with
-           | Some detail -> " · " ^ detail
-           | None -> "")
-      in
-      let right =
-        if show_tree then count ^ "  "
-        else if compact then count ^ " "
-        else if help_key <> None then count ^ " ?"
-        else count ^ "  "
-      in
-      let gap =
-        max 1
-          (header_width - Tui.text_width left - Tui.text_width right)
-      in
-      pad_line header_width (left ^ String.make gap ' ' ^ right)
-    in
-    (* compact footer (view.rs footer): docked leaves to the
-       prompt under a half-block rule, fullscreen closes; help
-       see-all right *)
-    let footer =
-      if not compact then []
-      else
-        let first id =
-          match Tui_keybind.keys_for state.screens.keybinds id with
-          | key :: _ -> key
-          | [] -> ""
-        in
-        let left =
-          if docked then
-            "  " ^ first "pane.focus.left" ^ " focus prompt"
-          else "  " ^ first "diff.close" ^ " close"
-        in
-        let right =
-          match help_key with
-          | Some key -> key ^ " see all "
-          | None -> ""
-        in
-        let gap =
-          max 1 (width - Tui.text_width left - Tui.text_width right)
-        in
-        (if docked then
-           [ String.concat "" (List.init width (fun _ -> "▀")) ]
-         else [])
-        @ [
-            pad_line width
-              (if right = "" then left
-               else left ^ String.make gap ' ' ^ right);
-          ]
-    in
-    let body_state =
-      Tui_feature.diff_body_state ~loading ~mode ~detail
-        ~file_count:(List.length files)
-    in
-    match Tui_feature.diff_body_state_text body_state with
-    | Some text ->
-        (* loading/error/unavailable/empty (diff-viewer.tsx body
-           switch / view.rs message): padding 2 with paddingTop
-           compact 1 / full 2 under the source header, which the
-           file tree replaces; compact footer pinned at bottom *)
-        let head =
-          if show_tree then []
-          else
-            List.init (header_rows - 1) (fun _ -> pad_line width "")
-            @ [ header_for width ]
-        in
-        let top_pad = if compact then 1 else 2 in
-        let lines =
-          head
-          @ List.init top_pad (fun _ -> pad_line width "")
-          @ ("  " ^ text)
-            :: List.init
-                 (max 0
-                    (height - List.length head - top_pad - 1
-                   - List.length footer))
-                 (fun _ -> pad_line width "")
-        in
-        List.map (pad_line width) lines @ footer
-    | None ->
-        let tree_width =
-          if show_tree then Tui_feature.diff_file_tree_width width else 0
-        in
-        let body, _, _ = diff_body ~width state in
-        let view_height =
-          max 1 (height - header_rows - List.length footer)
-        in
-        (* diff-viewer-file-tree.tsx rows: rails indent, marker,
-           truncated name, status char at the right edge. The
-           pane keeps a top-edge row, the source header one row
-           down, a blank margin row, then the scroll rows, with
-           the help footer above the bottom padding row; the row
-           window follows diff_tree_scroll *)
-        let tree_rows =
-          if not show_tree then []
-          else
-            let tree = Tui_feature.build_file_tree files in
-            Tui_feature.flatten_file_tree ~expanded:state.diff_expanded
-              tree
-        in
-        let tree_help_key =
-          match
-            Tui_keybind.keys_for state.screens.keybinds "diff.help"
-          with
-          | key :: _ -> key
-          | [] -> ""
-        in
-        let tree_visible =
-          Tui_feature.diff_tree_visible_rows ~height
-            ~help:(tree_help_key <> "")
-        in
-        let tree_scroll =
-          max 0
-            (min state.diff_tree_scroll
-               (max 0 (List.length tree_rows - tree_visible)))
-        in
-        let tree_lines =
-          tree_rows
-          |> List.filteri (fun i _ ->
-                 i >= tree_scroll && i < tree_scroll + tree_visible)
-          |> List.map (fun (row : Tui_feature.tree_row) ->
-                 let content_width = max 0 (tree_width - 4 - 1 - 1) in
-                 let indent =
-                   String.concat ""
-                     (List.init
-                        (max 0
-                           (min row.row_depth
-                              ((content_width - 3) / 2)))
-                        (fun _ -> "│ "))
-                 in
-                 let marker =
-                   match row.row_kind with
-                   | `Directory ->
-                       if List.mem row.row_id state.diff_expanded then
-                         "▾ "
-                       else "▸ "
-                   | `File -> "≡ "
-                 in
-                 let name_width =
-                   content_width - Tui.text_width indent
-                   - Tui.text_width marker
-                 in
-                 let name =
-                   match row.row_kind with
-                   | `Directory ->
-                       Tui_feature.truncate_directory_chain row.row_name
-                         name_width
-                   | `File ->
-                       Tui_feature.truncate_file_path row.row_name
-                         name_width
-                 in
-                 let reviewed =
-                   match row.row_file_index with
-                   | Some index -> (
-                       match List.nth_opt files index with
-                       | Some file ->
-                           List.mem file.file state.diff_reviewed
-                       | None -> false)
-                   | None -> false
-                 in
-                 let status =
-                   Tui_feature.tree_row_status files row ~reviewed
-                 in
-                 let left = "  " ^ indent ^ marker ^ name in
-                 let gap =
-                   max 1
-                     (tree_width - 2 - Tui.text_width left
-                      - Tui.text_width status)
-                 in
-                 left ^ String.make gap ' ' ^ status ^ "  ")
-        in
-        let tree_help =
-          if tree_help_key = "" then ""
-          else "  " ^ tree_help_key ^ " help"
-        in
-        let max_scroll = max 0 (List.length body - view_height) in
-        let scroll = max 0 (min state.diff_scroll max_scroll) in
-        let body_window =
-          body
-          |> List.filteri (fun i _ ->
-                 i >= scroll && i < scroll + view_height)
-        in
-        let body_width = width - tree_width in
-        if show_tree then
-          (* tree pane geometry (diff-viewer-file-tree.tsx): row
-             0 top edge, row 1 source header beside the first
-             card row, row 2 blank margin, scroll rows from
-             row 3, help three rows above the bottom edge *)
-          List.init height (fun row ->
-              let tree_part =
-                if row = 1 then header_for tree_width
-                else if row >= 3 && row < 3 + tree_visible then
-                  Option.value
-                    (List.nth_opt tree_lines (row - 3))
-                    ~default:""
-                else if tree_help <> "" && row = height - 3 then
-                  tree_help
-                else ""
-              in
-              pad_line tree_width tree_part
-              ^ pad_line body_width
-                  (if row = 0 then ""
-                   else
-                     Option.value
-                       (List.nth_opt body_window (row - 1))
-                       ~default:""))
-        else
-          List.init (header_rows - 1) (fun _ -> pad_line width "")
-          @ header_for width
-            :: List.init view_height (fun i ->
-                 pad_line body_width
-                   (Option.value (List.nth_opt body_window i)
-                      ~default:""))
-          @ footer
+let diff_panel_lines ~width ~height _state =
+  List.init (max 0 height) (fun i ->
+    if i = 0 then
+      let text = Lite_stub.unavailable "the diff viewer" in
+      if String.length text >= width then String.sub text 0 width
+      else text ^ String.make (width - String.length text) ' '
+    else String.make width ' ')
 
 let plugins_panel_lines ~width ~height state =
   match state.plugin_detail with
@@ -21502,29 +20302,16 @@ let plugins_panel_lines ~width ~height state =
             pad_line width "")
 
 let stats_panel_lines ~width ~height state =
+  ignore state;
   let lines =
-    match state.screens.stats_input with
-    | Some stats ->
-        let logo_lines =
-          List.mapi
-            (fun index _ ->
-              Tui.logo_line ~color:false ~width (tui state) index)
-            Tui.logo_left
-        in
-        Tui_feature.stats_poster_lines ~terminal_width:width
-          ~terminal_height:height ~logo_lines stats
-    | None ->
-        if state.screens.stats_lines <> [] then state.screens.stats_lines
-        else if state.usage_lines <> [] then state.usage_lines
-        else [ "opencode / stats"; ""; "Gathering your stats…" ]
+    [
+      "opencode / stats";
+      "";
+      Lite_stub.unavailable "the stats poster";
+    ]
   in
-  let max_scroll = max 0 (List.length lines - height) in
-  let scroll = max 0 (min state.screen_scroll max_scroll) in
-  let window =
-    List.filteri (fun i _ -> i >= scroll && i < scroll + height) lines
-  in
-  List.map (pad_line width) window
-  @ List.init (max 0 (height - List.length window)) (fun _ ->
+  List.map (pad_line width) lines
+  @ List.init (max 0 (height - List.length lines)) (fun _ ->
         pad_line width "")
 
 let terminal_panel_lines ~width ~height state =
@@ -22820,216 +21607,8 @@ type diff_mouse_hit =
   | Diff_help_close
   | Diff_noop
 
-let diff_mouse_hit state kind x y =
-  if not (diff_panel_open state) || state.dialog <> None then None
-  else
-    let w = width state and h = height state in
-    let docked = diff_docked_at ~width:w state in
-    let layout = layout_of ~width:w state in
-    let pane_x =
-      if docked then layout.tabs_width + layout.content_width else 0
-    in
-    let pane_w = diff_view_width state in
-    let strip = if docked && layout.tabs_horizontal then 1 else 0 in
-    let header_rows = if docked then 2 else 1 in
-    let compact = diff_is_compact ~width:pane_w state in
-    let footer_rows = if not compact then 0 else if docked then 2 else 1 in
-    let view_height = max 1 (h - strip - header_rows - footer_rows) in
-    let body_y = strip + header_rows in
-    let files = state.screens.diff_files in
-    let show_tree =
-      (not compact)
-      && Tui_feature.show_file_tree state.diff_tree (List.length files)
-    in
-    let tree_w =
-      if show_tree then Tui_feature.diff_file_tree_width pane_w else 0
-    in
-    let tree_rows =
-      if not show_tree then []
-      else
-        Tui_feature.flatten_file_tree ~expanded:state.diff_expanded
-          (Tui_feature.build_file_tree files)
-    in
-    (* tree pane rows sit below its top edge, header and margin
-       rows (diff_panel_lines geometry) *)
-    let tree_help_bound =
-      Tui_keybind.keys_for state.screens.keybinds "diff.help" <> []
-    in
-    let tree_visible =
-      Tui_feature.diff_tree_visible_rows ~height:(h - strip)
-        ~help:tree_help_bound
-    in
-    let tree_scroll =
-      max 0
-        (min state.diff_tree_scroll
-           (max 0 (List.length tree_rows - tree_visible)))
-    in
-    let body, file_anchors, _ = diff_body ~width:pane_w state in
-    let max_scroll = max 0 (List.length body - view_height) in
-    let scroll = max 0 (min state.diff_scroll max_scroll) in
-    let plain_click =
-      kind = `Release
-      &&
-      match state.mouse_press with
-      | Some (px, py) -> abs (x - px) <= 2 && abs (y - py) <= 1
-      | None -> false
-    in
-    let in_pane = x >= pane_x && x < pane_x + pane_w in
-    let count_width =
-      let reviewed =
-        List.length
-          (List.filter
-             (fun (f : Tui_feature.diff_file) ->
-               List.mem f.file state.diff_reviewed)
-             files)
-      in
-      String.length
-        (Printf.sprintf "%d/%d" reviewed (List.length files))
-    in
-    match state.diff_menu with
-    | Some (_, menu_x, menu_y) -> (
-        (* the menu overlay takes mouse-down/up; the wheel does
-           not dismiss it or scroll the patches behind it *)
-        match kind with
-        | `Press (`Scroll _) -> Some Diff_noop
-        | _ ->
-            let menu_w = min 19 w in
-            let left = max 0 (min menu_x (max 0 (w - menu_w))) in
-            let top = max 0 (min menu_y (max 0 (h - 1))) in
-            if x >= left && x < left + menu_w && y = top then
-              Some Diff_menu_row
-            else Some Diff_menu_outside)
-    | None -> (
-        match kind with
-        | `Press (`Scroll _) when in_pane ->
-            if state.diff_help then Some Diff_help_wheel
-            else if y < body_y || y >= body_y + view_height then
-              (* header/footer are not scrollboxes *)
-              Some Diff_noop
-            else if x < pane_x + tree_w then
-              (* only the tree scroll rows take the wheel, not
-                 its header, margin or help footer rows *)
-              if y >= strip + 3 && y < strip + 3 + tree_visible then
-                Some Diff_tree_wheel
-              else Some Diff_noop
-            else Some Diff_wheel
-        | `Press `Right when in_pane && y >= body_y
-                             && y < body_y + view_height
-                             && not state.diff_help -> (
-            let row = y - body_y in
-            if x < pane_x + tree_w then
-              let row = y - strip - 3 in
-              if row < 0 || row >= tree_visible then None
-              else
-                match List.nth_opt tree_rows (tree_scroll + row) with
-                | Some tree_row -> (
-                    match tree_row.Tui_feature.row_file_index with
-                    | Some index -> Some (Diff_heading index)
-                    | None -> None)
-                | None -> None
-            else
-              let line = scroll + row in
-              List.find_map
-                (fun (index, anchor) ->
-                  if anchor = line then Some (Diff_heading index)
-                  else None)
-                file_anchors)
-        | `Release when plain_click && in_pane -> (
-            if state.diff_help then Some Diff_help_close
-            else if
-              y
-              = strip
-                + (if show_tree then 1 else header_rows - 1)
-            then
-              (* source switch fills the header left of the count
-                 (and the help "?" when there is no tree/footer);
-                 with the tree the header sits one row down,
-                 below the pane's top edge *)
-              if show_tree then
-                if x < pane_x + tree_w - count_width - 3 then
-                  Some Diff_header_source
-                else None
-              else if
-                (not compact)
-                && Tui_keybind.keys_for state.screens.keybinds
-                     "diff.help"
-                   <> []
-                && x >= pane_x + pane_w - 1
-              then Some Diff_header_help
-              else if
-                x
-                < pane_x + pane_w - count_width
-                  - (if compact then 2 else 4)
-              then Some Diff_header_source
-              else None
-            else if compact && y = h - 1 then
-              (* compact footer: focus prompt / close left, help
-                 "see all" right *)
-              let help_width =
-                match
-                  Tui_keybind.keys_for state.screens.keybinds
-                    "diff.help"
-                with
-                | key :: _ -> Some (String.length key + 9)
-                | [] -> None
-              in
-              (match help_width with
-               | Some help_width
-                 when x >= pane_x + pane_w - help_width ->
-                   Some Diff_header_help
-               | _ -> Some Diff_footer_left)
-            else if y < body_y || y >= body_y + view_height then None
-            else
-              let row = y - body_y in
-              if x < pane_x + tree_w then
-                if tree_help_bound && y = h - 3 then
-                  Some Diff_header_help
-                else
-                  let row = y - strip - 3 in
-                  if row < 0 || row >= tree_visible then None
-                  else
-                    match
-                      List.nth_opt tree_rows (tree_scroll + row)
-                    with
-                  | Some tree_row -> (
-                      match tree_row.Tui_feature.row_file_index with
-                      | Some index -> Some (Diff_tree_file index)
-                      | None -> Some (Diff_tree_dir tree_row.row_id))
-                  | None -> None
-              else
-                let line = scroll + row in
-                let image_h =
-                  Tui_feature.diff_image_height ~terminal_height:h
-                in
-                List.find_map
-                  (fun (index, anchor) ->
-                    match List.nth_opt files index with
-                    | Some file
-                      when Tui_feature.diff_previewed
-                             ~mode:state.screens.diff_source file
-                           && (not
-                                 (List.mem file.file
-                                    state.diff_reviewed))
-                           && (match
-                                 List.assoc_opt file.file
-                                   state.diff_previews
-                               with
-                               | Some
-                                   (Tui_feature.Diff_preview_ready _)
-                                 -> true
-                               | _ -> false)
-                           && line >= anchor + 3
-                           && line <= anchor + 3 + image_h + 1 ->
-                        Some (Diff_image index)
-                    | _ -> None)
-                  file_anchors)
-        | _ -> None)
+let diff_mouse_hit _state _kind _x _y : diff_mouse_hit option = None
 
-(* Prompt textarea / autocomplete mouse geometry
-   (component/prompt/index.tsx textarea + autocomplete.tsx
-   absolute popup above the prompt box). The origin formulas
-   mirror cursor_of_state's prompt branch so click mapping and
-   the painted cursor cannot drift apart. *)
 type prompt_mouse_geom = {
   pm_text_x : int;
   pm_text_y : int;
@@ -28250,10 +26829,10 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                          destination (the footer shows "(new
                          worktree)") and the next submit creates
                          it; in a session it creates at once *)
-                      let slug = Worktree.slugify state.rename_text in
+                      let slug = Lite_stub.Worktree.slugify state.rename_text in
                       let selection =
-                        Worktree.New
-                          (if slug = "" then Worktree.slug_create ()
+                        Lite_stub.Worktree.New
+                          (if slug = "" then Lite_stub.Worktree.slug_create ()
                            else slug)
                       in
                       let state =
@@ -28267,7 +26846,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                         ( {
                             state with
                             move_progress =
-                              Some Worktree.move_progress_creating_worktree;
+                              Some Lite_stub.Worktree.move_progress_creating_worktree;
                             move_progress_since =
                               Some (Unix.gettimeofday ());
                           },
@@ -28319,7 +26898,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                 | Tui_dialog.Tab when panel_kind = Worktree_name ->
                     (* dialog.worktree.generate (tab): fill a
                        random slug *)
-                    let slug = Worktree.slug_create () in
+                    let slug = Lite_stub.Worktree.slug_create () in
                     ( open_panel
                         {
                           state with
@@ -28514,12 +27093,12 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                 let view = automations_view_of state in
                 match
                   Option.bind view.av_open
-                    (Tui_automations.row_by_id view.av_list)
+                    (Lite_stub.Automations.row_by_id view.av_list)
                 with
                 | None -> (automations_back state, Continue)
                 | Some row -> (
                     let detail = automation_detail_of state view row in
-                    let offered = Tui_automations.offered row in
+                    let offered = Lite_stub.Automations.offered row in
                     let running =
                       List.mem row.id view.av_list.running_ids
                       || row.running
@@ -28529,7 +27108,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                     | Tui_dialog.Ctrl_c -> (close_dialog state, Continue)
                     | Tui_dialog.Char "f" when detail.failed ->
                         ( draft_home state
-                            (Tui_automations.fix_prompt row),
+                            (Lite_stub.Automations.fix_prompt row),
                           Continue )
                     | Tui_dialog.Char "v" -> (
                         match detail.whole with
@@ -28542,9 +27121,9 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                                 execute_output = output;
                                 execute_status =
                                   fst
-                                    (Tui_automations.last_line row
+                                    (Lite_stub.Automations.last_line row
                                        (automations_now ())
-                                       Tui_automations.Local);
+                                       Lite_stub.Automations.Local);
                                 execute_failed = failed;
                                 execute_completed = true;
                               }
@@ -30403,12 +28982,12 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                 | None -> (state, Continue)
                 | Some selection -> (
                     match
-                      Worktree.dialog_remove_step
+                      Lite_stub.Worktree.dialog_remove_step
                         ~roots:state.screens.workspace_roots
                         ~to_delete:state.workspace_to_delete
                         ~removing:state.workspace_removing selection
                     with
-                    | Worktree.Arm_confirmation directory ->
+                    | Lite_stub.Worktree.Arm_confirmation directory ->
                         ( reopen_dialog
                             {
                               state with
@@ -30416,7 +28995,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                             }
                             Workspaces,
                           Continue )
-                    | Worktree.Remove_now { directory; force = _ } ->
+                    | Lite_stub.Worktree.Remove_now { directory; force = _ } ->
                         ( reopen_dialog
                             {
                               state with
@@ -30425,7 +29004,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                             }
                             Workspaces,
                           Workspace_delete directory )
-                    | Worktree.Ignore -> (state, Continue))))
+                    | Lite_stub.Worktree.Ignore -> (state, Continue))))
         | Some (Workspaces, dialog)
           when (not dialog.Tui_dialog.locked)
                && bound state "dialog.move_session.new" event ->
@@ -30448,7 +29027,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
             | Some item -> (
                 match Tui_screens.workspace_decode item.Tui_dialog.value with
                 | Some
-                    (Worktree.Directory { directory; subdirectory = _ }) ->
+                    (Lite_stub.Worktree.Directory { directory; subdirectory = _ }) ->
                     (close_dialog state, Workspace_move directory)
                 | _ -> (state, Continue))
             | None -> (state, Continue))
@@ -30464,7 +29043,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                ctrl+r run now, ctrl+d delete (arm, then confirm) *)
             let view = automations_view_of state in
             if Tui_notty.is_ctrl 'a' event then
-              if Tui_automations.creatable view.av_list then
+              if Lite_stub.Automations.creatable view.av_list then
                 (draft_home state "/automation ", Continue)
               else (state, Continue)
             else
@@ -30472,10 +29051,10 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
               | None -> (state, Continue)
               | Some item -> (
                   let id = item.Tui_dialog.value in
-                  match Tui_automations.row_by_id view.av_list id with
+                  match Lite_stub.Automations.row_by_id view.av_list id with
                   | None -> (state, Continue)
                   | Some row ->
-                      let offered = Tui_automations.offered row in
+                      let offered = Lite_stub.Automations.offered row in
                       if Tui_notty.is_ctrl 'r' event then
                         if offered.run then
                           automation_act state id Automation_run
@@ -31504,8 +30083,8 @@ let image_of_state state =
   | Some (Worktree_name, _) ->
       Tui_pixel.prompt_image ~base:(base ())
         ~new_designs:(new_designs state) ~theme ~width ~height
-        ~title:Worktree.name_dialog_title
-        ~placeholder:Worktree.name_dialog_placeholder
+        ~title:Lite_stub.Worktree.name_dialog_title
+        ~placeholder:Lite_stub.Worktree.name_dialog_placeholder
         ~value:state.rename_text ~cursor:state.rename_cursor ()
   | Some (Open_new_worktree, _) ->
       let project_name =

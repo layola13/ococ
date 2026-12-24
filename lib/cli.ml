@@ -1822,7 +1822,7 @@ let parse_spec ?(server_flags = true) ?arity ~command ~value_flags ~bool_flags
                  (List.map (Printf.sprintf "%S") choices)))
      | "--url", value
        when command = "opencode pair" && value <> ""
-            && (match Service.parse_server_url value with
+            && (match Lite_stub.Service.parse_server_url value with
                 | Ok _ -> false
                 | Error _ -> true) ->
          add_validation "--url"
@@ -2313,7 +2313,7 @@ type context = {
      lazily through hooks below, their env/generate live further
      down this file), plugin transform commands/default model and
      the loaded plugin host. *)
-  formatter : Formatter.t;
+  formatter : Lite_stub.Formatter.t;
   identity_service : unit option ref;
   goal : Goal_wire.t option ref;
   mutable plugin_commands : (string * string option) list;
@@ -3031,35 +3031,30 @@ let discovery_poll state =
 (* Copilot discovery snapshot for Auto routing (github-copilot.ts
    discovered.current): root/token/remotes/tiers from the last
    successful /models + /meta pass. *)
-(* Claude Agent login status (claude/status.ts), refreshed by
-   the catalog discovery pass; integration.ts maps it to the
-   connection needs_auth problem. *)
-let claude_agent_status : Claude_agent.status ref =
-  ref Claude_agent.Checking
-
+(* Lite: the Claude Agent provider is not included in this lite
+   build; its connection (if a credential was saved by the full
+   build) reports that explicitly instead of a login status. *)
 let claude_agent_connection_status id connections =
-  if id <> Claude_agent.provider_id then connections
+  if id <> "claude-agent" then connections
   else
-    match Claude_agent.status_problem !claude_agent_status with
-    | None -> connections
-    | Some (message, url) ->
-        List.map
-          (function
-            | Auth_models.Credential_connection connection ->
-                Auth_models.Credential_connection
-                  {
-                    connection with
-                    status = Some { Auth_models.message; url };
-                  }
-            | other -> other)
-          connections
-
-let copilot_discovered :
-    (string * string * Subscription_models.Copilot.remote list
-     * string list option)
-    option
-    ref =
-  ref None
+    List.map
+      (function
+        | Auth_models.Credential_connection connection ->
+            Auth_models.Credential_connection
+              {
+                connection with
+                status =
+                  Some
+                    {
+                      Auth_models.message =
+                        Lite_stub.unavailable
+                          "the Claude Agent provider (use an Anthropic \
+                           API key, or the full build)";
+                      url = Some "https://code.claude.com/docs/en/setup";
+                    };
+              }
+        | other -> other)
+      connections
 
 let load_context ?(defer_plugins = false) ?(defer_catalog = false)
     ?(tolerate_config_defect = false) () =
@@ -3614,456 +3609,24 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
               | _ -> (catalog, failed)))
         (catalog, []) configured
   in
-  (* Subscription discovery (github-copilot/digitalocean/litellm/
-     google-ai-plan/gitlab/console): live model lists replace or
-     extend the static catalog for connected accounts. *)
+  (* Lite: subscription model discovery (github-copilot/
+     digitalocean/litellm/google-ai-plan/gitlab) is not included;
+     catalog models remain. Console discovery below is retained. *)
   let credential_for integration_id =
     Credential.all credentials
     |> List.find_opt (fun (e : Credential.entry) ->
            e.integration_id = integration_id)
   in
-  let metadata_string metadata name =
-    Option.bind metadata (List.assoc_opt name)
-    |> Option.fold ~none:None ~some:Json.as_string
-  in
-  let replace_snapshot catalog (updated : Models_catalog.snapshot) =
-    if
-      List.exists
-        (fun (s : Models_catalog.snapshot) -> s.provider.id = updated.provider.id)
-        catalog
-    then
-      List.map
-        (fun (s : Models_catalog.snapshot) ->
-          if s.provider.id = updated.provider.id then updated else s)
-        catalog
-    else catalog @ [ updated ]
-  in
-  let find_snapshot catalog id =
-    List.find_opt
-      (fun (s : Models_catalog.snapshot) -> s.provider.id = id)
-      catalog
-  in
-  let discover_copilot catalog =
-    match find_snapshot catalog "github-copilot" with
-    | None -> (catalog, [])
-    | Some snapshot ->
-        let token, metadata =
-          match credential_for "github-copilot" with
-          | Some { value = Credential.OAuth { refresh; metadata; _ }; _ } ->
-              (Some refresh, metadata)
-          | Some { value = Credential.Key { key; metadata }; _ } ->
-              (Some key, metadata)
-          | _ ->
-              ( Sys.getenv_opt "COPILOT_GITHUB_TOKEN",
-                None )
-        in
-        (match token with
-         | None | Some "" -> (catalog, [])
-         | Some token ->
-             let enterprise = metadata_string metadata "enterpriseUrl" in
-             let user_url =
-               (match enterprise with
-                | Some domain -> "https://api." ^ domain
-                | None -> "https://api.github.com")
-               ^ "/copilot_internal/user"
-             in
-             let endpoint =
-               discovery_http ~method_:"GET" ~url:user_url
-                 ~headers:
-                   [
-                     ("accept", "application/json");
-                     ("authorization", "Bearer " ^ token);
-                     ("user-agent", user_agent ());
-                     ( "x-github-api-version",
-                       Subscription_models.Copilot.user_api_version );
-                   ]
-                 ~body:None
-               |> (fun result ->
-                    match result with
-                    | Some json -> (
-                        match Json.find "endpoints" json with
-                        | Some e ->
-                            Option.bind (Json.find "api" e) Json.as_string
-                        | None -> None)
-                    | None -> None)
-             in
-             let root =
-               match endpoint with
-               | Some url when url <> "" ->
-                   Provider_plugins.strip_trailing_slashes url
-               | _ -> (
-                   match metadata_string metadata "apiEndpoint" with
-                   | Some url when url <> "" -> url
-                   | _ -> (
-                       match enterprise with
-                       | Some domain -> "https://copilot-api." ^ domain
-                       | None -> "https://api.githubcopilot.com"))
-             in
-             let headers =
-               Option.value snapshot.provider.headers ~default:[]
-               @ [
-                   ("authorization", "Bearer " ^ token);
-                   ("user-agent", user_agent ());
-                   ( "x-github-api-version",
-                     Subscription_models.Copilot.api_version );
-                 ]
-             in
-             let models_json =
-               discovery_http ~method_:"GET" ~url:(root ^ "/models")
-                 ~headers ~body:None
-             in
-             let known_tiers =
-               match
-                 discovery_http ~method_:"GET" ~url:(root ^ "/meta")
-                   ~headers ~body:None
-               with
-               | Some json ->
-                   Some (Subscription_models.Copilot.decode_tiers json)
-               | None -> None
-             in
-             let tiers =
-               Option.value known_tiers
-                 ~default:Subscription_models.Copilot.standard_tiers
-             in
-             (* A failed list keeps the previous overlay (the
-                routed catalog below is only the no-previous
-                fallback, github-copilot.ts transform); a
-                successful empty list clears it. *)
-             match models_json with
-             | Some json -> (
-                 let remotes =
-                   Subscription_models.Copilot.decode_models json
-                 in
-                 if remotes = [] then (catalog, [])
-                 else begin
-                   copilot_discovered :=
-                     Some (root, token, remotes, known_tiers);
-                   ( replace_snapshot catalog
-                       {
-                         snapshot with
-                         models =
-                           Subscription_models.Copilot.derive ~root
-                             remotes snapshot.models tiers;
-                       },
-                     [] )
-                 end)
-             | None ->
-                 ( replace_snapshot catalog
-                     {
-                       snapshot with
-                       models =
-                         List.map
-                           (Subscription_models.Copilot.route_catalog
-                              ~root)
-                           snapshot.models;
-                     },
-                   [ "github-copilot" ] ))
-  in
-  let discover_digitalocean catalog =
-    match (find_snapshot catalog "digitalocean", credential_for "digitalocean") with
-    | Some snapshot, Some { value = Credential.OAuth { access; expires; method_id = "browser"; _ }; _ }
-      when expires = 0 || float_of_int expires > Unix.gettimeofday () *. 1000. ->
-        (match
-           discovery_http ~method_:"GET"
-             ~url:"https://api.digitalocean.com/v2/gen-ai/models/routers"
-             ~headers:
-               [
-                 ("accept", "application/json");
-                 ("authorization", "Bearer " ^ access);
-                 ("user-agent", user_agent ());
-               ]
-             ~body:None
-         with
-         | None -> (catalog, [ "digitalocean" ])
-         | Some json ->
-             let routers = Subscription_models.digitalocean_models json in
-             let existing =
-               List.filter
-                 (fun (m : Models_catalog.model_info) ->
-                   not
-                     (List.exists
-                        (fun (r : Models_catalog.model_info) -> r.id = m.id)
-                        routers))
-                 snapshot.models
-             in
-             ( replace_snapshot catalog
-                 { snapshot with models = existing @ routers },
-               [] ))
-    | _ -> (catalog, [])
-  in
-  let discover_litellm catalog =
-    match find_snapshot catalog "litellm" with
-    | None -> (catalog, [])
-    | Some snapshot ->
-        let credential = credential_for "litellm" in
-        let metadata =
-          match credential with
-          | Some { value = Credential.OAuth { metadata; _ }; _ } -> metadata
-          | Some { value = Credential.Key { metadata; _ }; _ } -> metadata
-          | _ -> None
-        in
-        let configured_base =
-          Option.bind snapshot.provider.settings
-            (Models_catalog.field_string "baseURL")
-        in
-        let root =
-          [ configured_base; metadata_string metadata "baseURL";
-            Sys.getenv_opt "LITELLM_BASE_URL";
-            Sys.getenv_opt "LITELLM_PROXY_URL" ]
-          |> List.find_map (fun v ->
-                 Option.bind v (fun url ->
-                     let url =
-                       Provider_plugins.strip_trailing_slashes (String.trim url)
-                     in
-                     if url = "" then None
-                     else if Provider_plugins.ends_with ~suffix:"/v1" url then
-                       Some (String.sub url 0 (String.length url - 3))
-                     else Some url))
-        in
-        (match root with
-         | None -> (catalog, [])
-         | Some root ->
-             let api_key =
-               match credential with
-               | Some { value = Credential.Key { key; _ }; _ } -> Some key
-               | Some { value = Credential.OAuth { access; _ }; _ } ->
-                   Some access
-               | _ ->
-                   Option.fold
-                     ~none:(Sys.getenv_opt "LITELLM_PROXY_API_KEY")
-                     ~some:(fun k -> Some k)
-                     (Sys.getenv_opt "LITELLM_API_KEY")
-             in
-             let headers =
-               ("accept", "application/json")
-               :: ("user-agent", user_agent ())
-               :: (match api_key with
-                   | Some key -> [ ("authorization", "Bearer " ^ key) ]
-                   | None -> [])
-               @ Option.value snapshot.provider.headers ~default:[]
-             in
-             (* None: both endpoints failed, keep the previous
-                overlay. Some []: the proxy listed nothing,
-                clear it (litellm.ts transform). *)
-             let discovered =
-               match
-                 discovery_http ~method_:"GET" ~url:(root ^ "/v1/model/info")
-                   ~headers ~body:None
-               with
-               | Some json ->
-                   let items = Subscription_models.Litellm.decode_info json in
-                   if items = [] then
-                     match
-                       discovery_http ~method_:"GET"
-                         ~url:(root ^ "/v1/models") ~headers ~body:None
-                     with
-                     | Some listed ->
-                         Some
-                           (Subscription_models.Litellm.decode_listed
-                              listed)
-                     | None -> Some []
-                   else Some items
-               | None -> (
-                   match
-                     discovery_http ~method_:"GET" ~url:(root ^ "/v1/models")
-                       ~headers ~body:None
-                   with
-                   | Some listed ->
-                       Some
-                         (Subscription_models.Litellm.decode_listed listed)
-                   | None -> None)
-             in
-             match discovered with
-             | None -> (catalog, [ "litellm" ])
-             | Some [] -> (catalog, [])
-             | Some discovered ->
-               let configured =
-                 Option.value config.providers ~default:[]
-                 |> List.assoc_opt "litellm"
-                 |> Option.fold ~none:[] ~some:(fun (p : Config.provider) ->
-                        Option.value p.models ~default:[] |> List.map fst)
-               in
-               ( replace_snapshot catalog
-                   {
-                     snapshot with
-                     provider =
-                       {
-                         snapshot.provider with
-                         name = "LiteLLM";
-                       activation = Models_catalog.Enabled;
-                       package = "@opencode/ai/providers/openai-compatible";
-                       settings =
-                         Some
-                           (Subscription_models.merge_settings
-                              snapshot.provider.settings
-                              [
-                                ("baseURL", Json.String (root ^ "/v1"));
-                                ("provider", Json.String "litellm");
-                              ]);
-                     };
-                   models =
-                     Subscription_models.Litellm.apply ~configured
-                       snapshot.models discovered;
-                 },
-                 [] ))
-  in
-  let discover_google_plan catalog =
-    match find_snapshot catalog "google" with
-    | None -> catalog
-    | Some google ->
-        replace_snapshot catalog
-          (Subscription_models.google_plan_snapshot google)
-  in
-  (* GitLab workflow discovery (gitlab.ts load): stored logins only,
-     instance pinned by OAuth metadata, project from the origin
-     remote, aiChatAvailableModels for its root namespace. Failure
-     keeps the previous overlay (failed list). *)
-  let discover_gitlab catalog =
-    match find_snapshot catalog "gitlab" with
-    | None -> (catalog, [])
-    | Some snapshot -> (
-        let credential = credential_for "gitlab" in
-        let auth, credential_instance =
-          match credential with
-          | Some { value = Credential.OAuth { access; metadata; _ }; _ } ->
-              ( Some (`Oauth access),
-                metadata_string metadata "instanceUrl" )
-          | Some { value = Credential.Key { key; _ }; _ } ->
-              (Some (`Key key), None)
-          | _ -> (None, None)
-        in
-        match auth with
-        | None -> (catalog, [])
-        | Some auth ->
-            let provider_instance =
-              Option.bind snapshot.provider.settings
-                (Models_catalog.field_string "instanceUrl")
-            in
-            let instance =
-              Subscription_models.Gitlab_discovery.instance_url
-                ~credential_instance ~provider_instance
-                ~env_instance:(Sys.getenv_opt "GITLAB_INSTANCE_URL")
-            in
-            let headers =
-              Subscription_models.Gitlab_discovery.headers auth
-              @ [ ("accept", "application/json");
-                  ("user-agent", user_agent ()) ]
-            in
-            let encode_path path =
-              let buffer = Buffer.create (String.length path * 3) in
-              String.iter
-                (fun ch ->
-                  match ch with
-                  | 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '-' | '_' | '.'
-                  | '~' ->
-                      Buffer.add_char buffer ch
-                  | ch ->
-                      Buffer.add_string buffer
-                        (Printf.sprintf "%%%02X" (Char.code ch)))
-                path;
-              Buffer.contents buffer
-            in
-            let root_namespace =
-              match Project_id.origin_normalized start with
-              | None -> None
-              | Some normalized -> (
-                  match String.index_opt normalized '/' with
-                  | None -> None
-                  | Some slash ->
-                      let path =
-                        String.sub normalized (slash + 1)
-                          (String.length normalized - slash - 1)
-                      in
-                      let path =
-                        if
-                          String.length path > 4
-                          && String.sub path (String.length path - 4) 4
-                             = ".git"
-                        then String.sub path 0 (String.length path - 4)
-                        else path
-                      in
-                      match
-                        discovery_http ~method_:"GET"
-                          ~url:
-                            (instance ^ "/api/v4/projects/"
-                            ^ encode_path path)
-                          ~headers ~body:None
-                      with
-                      | None -> None
-                      | Some project -> (
-                          (* Root namespace is the first segment of
-                             the project's full path. *)
-                          let full_path =
-                            Option.bind (Json.find "path_with_namespace" project)
-                              Json.as_string
-                          in
-                          match full_path with
-                          | None -> None
-                          | Some full_path -> (
-                              let root_segment =
-                                match String.index_opt full_path '/' with
-                                | Some i -> String.sub full_path 0 i
-                                | None -> full_path
-                              in
-                              match
-                                discovery_http ~method_:"GET"
-                                  ~url:
-                                    (instance ^ "/api/v4/groups/"
-                                    ^ encode_path root_segment)
-                                  ~headers ~body:None
-                              with
-                              | None -> None
-                              | Some group -> (
-                                  match Json.find "id" group with
-                                  | Some (Json.Number id) ->
-                                      Some ("gid://gitlab/Group/" ^ id)
-                                  | _ -> None))))
-            in
-            (match root_namespace with
-             | None -> (catalog, [ "gitlab" ])
-             | Some root_namespace -> (
-                 let body =
-                   Json.Object
-                     [
-                       ( "query",
-                         Json.String
-                           Subscription_models.Gitlab_discovery.query );
-                       ( "variables",
-                         Json.Object
-                           [
-                             ( "rootNamespaceId",
-                               Json.String root_namespace );
-                           ] );
-                     ]
-                 in
-                 match
-                   discovery_http ~method_:"POST"
-                     ~url:(instance ^ "/api/graphql")
-                     ~headers:
-                       (("content-type", "application/json") :: headers)
-                     ~body:(Some (Json.to_string body))
-                 with
-                 | None -> (catalog, [ "gitlab" ])
-                 | Some json ->
-                     let discovered =
-                       Subscription_models.Gitlab_discovery.decode json
-                     in
-                     if discovered = [] then (catalog, [])
-                     else
-                       ( replace_snapshot catalog
-                           {
-                             snapshot with
-                             models =
-                               Subscription_models.gitlab_apply
-                                 snapshot.models discovered;
-                           },
-                         [] ))))
-  in
-  (* Watching starts when the console_watches flag is on and the
-     Console's config says the workspace has event watches, and
-     stops when either no longer holds (opencode.ts publish +
-     syncWatches). Headers resolve on every use, so a refreshed
-     token is the one sent. *)
+  let discover_copilot catalog = (catalog, []) in
+
+  let discover_digitalocean catalog = (catalog, []) in
+
+  let discover_litellm catalog = (catalog, []) in
+
+  let discover_google_plan catalog = catalog in
+
+  let discover_gitlab catalog = (catalog, []) in
+
   (* Lite: console watches cut; syncing is a no-op and the
      console_watch tools stay gated off. *)
   let sync_console_watches ~connection_id:_ ~server:_ ~metadata:_
@@ -4280,66 +3843,6 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
      snapshots. google-ai-plan is a pure catalog transform and
      well-known documents have their own reload/poll, so both
      stay inline in [discover_models]. *)
-  (* Claude Agent catalog (provider.ts + claude/status.ts): the
-     saved model list injects at once; when connected, a probe
-     (never sends a message) refreshes models and login status.
-     Remote environments skip the plugin in the original; this
-     process is always local. *)
-  let discover_claude catalog =
-    let storage =
-      Claude_agent.file_storage
-        (Filename.concat paths.state "plugin-storage.json")
-    in
-    let saved, saved_price_source =
-      Claude_agent.catalog_load_full storage
-    in
-    let catalog =
-      Claude_agent.inject_catalog ?price_source:saved_price_source catalog
-        saved
-    in
-    let connected =
-      Credential.list credentials Claude_agent.provider_id <> []
-    in
-    if not connected then (catalog, [])
-    else
-      let snapshot =
-        List.find_opt
-          (fun (snap : Models_catalog.snapshot) ->
-            snap.provider.id = Claude_agent.provider_id)
-          catalog
-      in
-      let connection =
-        match snapshot with
-        | Some snapshot ->
-            Claude_agent_proc.connection_env Sys.getenv_opt
-              ~settings:snapshot.provider.settings
-              ~headers:snapshot.provider.headers
-              ~body:snapshot.provider.body
-        | None -> []
-      in
-      let status =
-        Claude_agent.refresh_status ~getenv:Sys.getenv_opt
-          ~directory:start ~connection
-      in
-      claude_agent_status := status;
-      (match status with
-       | Claude_agent.Ready { probe; _ } ->
-           let models =
-             Claude_agent.catalog_from_probe probe.models saved
-           in
-           let base_url =
-             match List.assoc_opt "ANTHROPIC_BASE_URL" connection with
-             | Some _ as url -> url
-             | None -> Sys.getenv_opt "ANTHROPIC_BASE_URL"
-           in
-           let price_source =
-             Claude_agent.price_source_of_account probe.account base_url
-           in
-           Claude_agent.catalog_save_full storage ?price_source models;
-           ( Claude_agent.inject_catalog ?price_source catalog models,
-             [] )
-       | _ -> (catalog, []))
-  in
   let discover_pass base =
     let catalog, failed = discover_local base in
     let catalog, failed' = discover_gateway catalog in
@@ -4347,7 +3850,6 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
     let catalog, failed''' = discover_digitalocean catalog in
     let catalog, failed'''' = discover_litellm catalog in
     let catalog, failed''''' = discover_gitlab catalog in
-    let catalog, _failed_claude = discover_claude catalog in
     let catalog = discover_console catalog in
     let notify_key =
       match !console_entry with
@@ -4498,14 +4000,7 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
     let started = Unix.gettimeofday () in
     let overlaid = discover_models overlaid in
     Tui_wiring.timing_log "catalog.discovery" started;
-    (* Claude Agent provider + saved models are present before
-       the first discovery poll lands (provider.ts register). *)
-    let saved, price_source =
-      Claude_agent.catalog_load_full
-        (Claude_agent.file_storage
-           (Filename.concat paths.state "plugin-storage.json"))
-    in
-    Claude_agent.inject_catalog ?price_source overlaid saved
+    overlaid
   in
   (* Lite: only usable providers are decoded (free + configured
      + connected + env-keyed), as --mem 32 did. The full catalog
@@ -6207,7 +5702,7 @@ let () =
    tool handler reaches it through this hook, filled at module
    load before any command runs. *)
 let worktree_wiring_hook :
-    (context -> directory:string -> Worktree_wire.wiring * Worktree.project)
+    (context -> directory:string -> Lite_stub.Worktree_wire.wiring * Lite_stub.Worktree.project)
     option
     ref =
   ref None
@@ -6662,7 +6157,8 @@ let form_ask_deep deep ~session_id ~title ~metadata ~fields ?form_id
                 (Form_cancelled
                    (match Json.find "kind" metadata with
                    | Some (Json.String "question") ->
-                       Some Form_elicitation.unshown_question_message
+                       Some
+                         "The question couldn't be shown to the user in this client. Continue without an answer: make reasonable assumptions and state them, or ask the user in your reply if you can't proceed."
                    | _ -> cancel_message)))
       | None -> (
           (* Attached TUI presenter (FormPrompt): the form renders
@@ -7311,19 +6807,10 @@ let websearch_service ctx =
     | Some _ -> true
     | None -> Sys.getenv_opt "OPENCODE_API_KEY" <> None
   in
-  (* Claude Agent web search is offered only while its
-     integration is connected (claude-agent/websearch.ts); the
-     selection reload on credential switch is the service cache
-     below, rebuilt per context. *)
-  let claude_connected =
-    Credential.active_entry ctx.credentials Claude_agent.provider_id <> None
-  in
   let providers =
     let all =
       Tool_hooks.Websearch.providers
       @ (if hosted then [ Tool_hooks.Websearch.hosted_provider ] else [])
-      @ (if claude_connected then [ Tool_hooks.Websearch.claude_provider ]
-         else [])
     in
     (* config/plugin/policy.ts: websearch.use / integration.use deny
        removes the provider (every builtin shares its integration). *)
@@ -7339,61 +6826,10 @@ let websearch_service ctx =
   Tool_hooks.Websearch.make_service ~configured ~kv_get ~kv_set ~kv_remove
     ~providers
     ~execute:(fun provider ~query ->
-      if provider.id = Claude_agent.provider_id then
-        (* Searches go through the same connection as chats, on
-           the account folder chats used last when it is still in
-           the configured pool. *)
-        let snapshot =
-          List.find_opt
-            (fun (snap : Models_catalog.snapshot) ->
-              snap.provider.id = Claude_agent.provider_id)
-            ctx.catalog
-        in
-        let settings =
-          Option.bind snapshot (fun snap -> snap.provider.settings)
-        in
-        let connection =
-          match snapshot with
-          | Some snapshot ->
-              Claude_agent_proc.connection_env Sys.getenv_opt
-                ~settings:snapshot.provider.settings
-                ~headers:snapshot.provider.headers
-                ~body:snapshot.provider.body
-          | None -> []
-        in
-        let storage = Claude_agent.default_storage () in
-        let last =
-          match storage.get Claude_agent.accounts_last_key with
-          | Some (Json.String dir) -> Some dir
-          | _ -> None
-        in
-        let dirs =
-          Claude_agent_proc.config_dirs Sys.getenv_opt
-            (Option.bind settings (Json.find "configDir"))
-        in
-        let connection =
-          match last with
-          | Some dir when List.mem dir dirs ->
-              ("CLAUDE_CONFIG_DIR", dir)
-              :: List.remove_assoc "CLAUDE_CONFIG_DIR" connection
-          | _ -> connection
-        in
-        (try
-           Ok
-             (List.map
-                (fun (hit : Claude_agent.search_result) ->
-                  {
-                    Tool_web.Websearch.url = hit.url;
-                    title = Some hit.title;
-                    content = hit.content;
-                    published = None;
-                  })
-                (Claude_agent.web_search ~getenv:Sys.getenv_opt ~connection
-                   ~query))
-         with Claude_agent.Failure failure ->
-           Error
-             (Tool_hooks.Websearch.execute_error
-                ?status:failure.status failure.message))
+      if provider.id = "claude-agent" then
+        Error
+          (Tool_hooks.Websearch.execute_error
+             (Lite_stub.unavailable "Claude Agent web search"))
       else
         Tool_hooks.Websearch.execute_provider_credential websearch_transport
           ~user_agent:
@@ -8488,26 +7924,12 @@ let namespace_handler_of ctx ~session ~run_child =
               let wiring, project =
                 wiring ctx ~directory:(session_directory session)
               in
-              (wiring.Worktree_wire.service, project)
+              (wiring.Lite_stub.Worktree_wire.service, project)
           | None ->
-              let service =
-                {
-                  Worktree.store = Worktree.store_create ();
-                  local = true;
-                  load_settings =
-                    (fun _ ->
-                      Error
-                        (Worktree.Operation
-                           {
-                             message = "Worktrees require a local environment";
-                             force_required = None;
-                           }));
-                  on_updated = (fun _ -> ());
-                }
-              in
+              let service = () in
               ( service,
                 {
-                  Worktree.id = session.Session.projectID;
+                  Lite_stub.Worktree.id = session.Session.projectID;
                   worktree = session_directory session;
                   start_command = None;
                 } ));
@@ -8643,17 +8065,17 @@ let () =
    both without waking the owner. *)
 let sweep_shell_recovery ctx =
   let db = Option.map Store_wiring.db ctx.wired in
-  Job_recovery.attach db;
-  Job_recovery.sweep_shell ~db
+  Lite_stub.Job_recovery.attach db;
+  Lite_stub.Job_recovery.sweep_shell ~db
     {
-      Job_recovery.shell_session_exists =
+      Lite_stub.Job_recovery.shell_session_exists =
         (fun session_id -> Session_store.get ctx.store session_id <> None);
       reattach =
         (fun record ->
-          let recovery = record.Job_recovery.shell_recovery in
+          let recovery = record.Lite_stub.Job_recovery.shell_recovery in
           match
-            Background_jobs.find recovery.Job_recovery.shell_session_id
-              recovery.Job_recovery.shell_id
+            Background_jobs.find recovery.Lite_stub.Job_recovery.shell_session_id
+              recovery.Lite_stub.Job_recovery.shell_id
           with
           | Some job when job.Background_jobs.backgrounded ->
               (* Already watched in this process. *)
@@ -8661,12 +8083,12 @@ let sweep_shell_recovery ctx =
           | _ -> false);
       deliver_shell =
         (fun record ~state ~body ->
-          let recovery = record.Job_recovery.shell_recovery in
-          let session_id = recovery.Job_recovery.shell_session_id in
+          let recovery = record.Lite_stub.Job_recovery.shell_recovery in
+          let session_id = recovery.Lite_stub.Job_recovery.shell_session_id in
           match Session_store.get ctx.store session_id with
           | None -> `Session_gone
           | Some session ->
-              let notice_id = record.Job_recovery.shell_notification_id in
+              let notice_id = record.Lite_stub.Job_recovery.shell_notification_id in
               let already =
                 match Session_deep.find_inbox ctx.deep notice_id with
                 | Some item ->
@@ -8684,11 +8106,11 @@ let sweep_shell_recovery ctx =
               (match already with
                | (`Delivered | `Conflict) as outcome -> outcome
                | `Fresh ->
-                   let command = recovery.Job_recovery.command in
+                   let command = recovery.Lite_stub.Job_recovery.command in
                    let text =
                      Printf.sprintf
                        "<background-result kind=\"shell\" id=\"%s\" state=\"%s\" command=\"%s\">\n%s\n</background-result>"
-                       recovery.Job_recovery.shell_id state command body
+                       recovery.Lite_stub.Job_recovery.shell_id state command body
                    in
                    ignore
                      (Session_deep.admit ctx.deep ~session_id
@@ -8704,10 +8126,10 @@ let sweep_shell_recovery ctx =
                                      ("source", Json.String "shell");
                                      ( "shellID",
                                        Json.String
-                                         recovery.Job_recovery.shell_id );
+                                         recovery.Lite_stub.Job_recovery.shell_id );
                                      ( "jobID",
                                        Json.String
-                                         recovery.Job_recovery.shell_id );
+                                         recovery.Lite_stub.Job_recovery.shell_id );
                                      ("state", Json.String state);
                                    ] );
                              ])
@@ -9342,132 +8764,10 @@ let retry_hook_decision ctx ~session_id ~agent_id ~model ~attempt ~error
    replaced by the router's pick for this session, cached until the
    session token nears expiry, compaction, a tier change or an
    account change. Without discovery the model is left alone. *)
-let resolve_copilot_auto ctx ~session (model : Message.model_ref) =
-  if model.providerID <> "github-copilot" || model.id <> "auto" then
-    Ok model
-  else
-    match !copilot_discovered with
-    | None -> Ok model
-    | Some (root, token, remotes, known_tiers) -> (
-        let tier =
-          match model.variant with
-          | None | Some "default" -> None
-          | Some variant -> Some variant
-        in
-        match
-          Subscription_models.Copilot_auto.tier_error ~tier ~known_tiers
-        with
-        | Some error -> Error error
-        | None ->
-            let now_ms = Unix.gettimeofday () *. 1000. in
-            let cached =
-              Subscription_models.Copilot_auto.get session.Session.id
-            in
-            let usable =
-              Option.bind cached
-                (Subscription_models.Copilot_auto.usable ~now_ms
-                   ~account:token ~tier)
-            in
-            let route_result =
-              match usable with
-              | Some route when not route.reroute -> Ok route
-              | _ ->
-                  let last_user =
-                    Session.history session
-                    |> List.rev
-                    |> List.find_map (function
-                         | Message.User _ as message -> Some message
-                         | _ -> None)
-                  in
-                  let prompt =
-                    Option.fold last_user ~none:"" ~some:Message.text_of
-                  in
-                  let has_image =
-                    match last_user with
-                    | Some (Message.User user) ->
-                        Option.value user.files ~default:[]
-                        |> List.exists (fun file ->
-                               match file with
-                               | Message.Object fields -> (
-                                   match List.assoc_opt "mime" fields with
-                                   | Some (Message.String mime) ->
-                                       String.length mime >= 6
-                                       && String.sub mime 0 6 = "image/"
-                                   | _ -> false)
-                               | _ -> false)
-                    | _ -> false
-                  in
-                  let body =
-                    Subscription_models.Copilot_auto.request_body ~prompt
-                      ~has_image ~tier
-                  in
-                  let headers =
-                    [
-                      ("authorization", "Bearer " ^ token);
-                      ("user-agent", user_agent ());
-                      ( "x-github-api-version",
-                        Subscription_models.Copilot.api_version );
-                      ("content-type", "application/json");
-                    ]
-                  in
-                  let picked =
-                    let curl_argv _config =
-                      [ "curl"; "-fsSL"; "--max-time"; "5"; "-X"; "POST" ]
-                      @ List.concat_map
-                          (fun (name, value) ->
-                            [ "-H"; name ^ ": " ^ value ])
-                          headers
-                      @ [ "--data-binary"; Json.to_string body; root ^ "/auto" ]
-                    in
-                    match
-                      Http_engine.request ~method_:"POST"
-                        ~url:(root ^ "/auto") ~headers
-                        ~body:(Some (Json.to_string body)) ~redirects:0
-                        ~curl_argv
-                        ~deadline:(Unix.gettimeofday () +. 5.0)
-                        ()
-                    with
-                    | Error _ -> None
-                    | Ok collected -> (
-                        let text =
-                          match collected.engine with
-                          | Sqrequest.Curl -> collected.raw
-                          | Sqrequest.Sqrequest _ -> (
-                              match Http_engine.split_head collected.raw with
-                              | Some (code, _headers, body)
-                                when code >= 200 && code < 300 ->
-                                  body
-                              | _ -> "")
-                        in
-                        match collected.status with
-                        | Unix.WEXITED 0 -> (
-                            match Json.parse text with
-                            | Ok json ->
-                                Subscription_models.Copilot_auto
-                                .decode_picked json
-                            | Error _ -> None)
-                        | _ -> None)
-                  in
-                  Subscription_models.Copilot_auto.decide ~now_ms
-                    ~account:token ~tier ~previous:usable ~picked
-                    ~available:
-                      (List.map
-                         (fun (r : Subscription_models.Copilot.remote) -> r.id)
-                         remotes)
-                    ~remotes
-            in
-            match route_result with
-            | Error _ as error -> error
-            | Ok route ->
-                Subscription_models.Copilot_auto.put ~now_ms
-                  session.Session.id route;
-                ignore ctx;
-                Ok
-                  {
-                    Message.id = route.model;
-                    providerID = "github-copilot";
-                    variant = None;
-                  })
+let resolve_copilot_auto _ctx ~session:_ (model : Message.model_ref) =
+  (* Lite: subscription model discovery / Copilot Auto routing is
+     not included; the selected model is left unchanged. *)
+  Ok model
 
 let rec stream_turn ?ask ?on_retry ?(settle_final = false) ctx ~session
     ~agent_id ~model ~emit =
@@ -10619,16 +9919,12 @@ None
         ~session
         ~agent_id ~model ~emit
   | Error error ->
-      Claude_agent.idle session.Session.id;
       stash_turn_error session.Session.id error.Session_runner.error;
       Error error.Session_runner.error.message
   | Ok _ ->
       (* Claude Agent: execution ended, arm the idle retire timer
          for a parked process; a finished subagent retires now
          (index.ts experimental.idle; background check omitted). *)
-      Claude_agent.idle session.Session.id;
-      if session.Session.parentID <> None then
-        Claude_agent.retire session.Session.id;
       (* Step boundary: consume a compaction control admitted
          during the step before going idle. *)
       Option.iter
@@ -11163,7 +10459,6 @@ let () =
   subagent_updated_hook := Some publish_job_updated
 
 let compact_session_now ctx session_id =
-  Subscription_models.Copilot_auto.mark_reroute session_id;
   ignore
     (Cli_wire.compact_admission ~deep:ctx.deep ~store:ctx.store
        ~session_id);
@@ -11176,7 +10471,6 @@ let compact_session_now ctx session_id =
    screen; admit first, busy turns drain at the steer boundary,
    idle wake runs off the UI thread so queued -> running shows. *)
 let compact_session_tui ctx session_id =
-  Subscription_models.Copilot_auto.mark_reroute session_id;
   ignore
     (Cli_wire.compact_admission ~deep:ctx.deep ~store:ctx.store
        ~session_id);
@@ -11396,7 +10690,7 @@ let worktree_wiring ctx ~directory =
   let paths = Platform.Paths.current () in
   let project_id = project_id_of directory in
   let checkout =
-    match Worktree.git_discover directory with
+    match Lite_stub.Worktree.git_discover directory with
     | Some (top, _) -> top
     | None -> directory
   in
@@ -11441,13 +10735,13 @@ let worktree_wiring ctx ~directory =
         ignore
           (Sqlite_store.upsert_project db ~id:project_id
              ~worktree:checkout ());
-        Worktree_wire.make_sqlite ~db ~data_dir:paths.data ~resolve_project
-          ?config:(Worktree_wire.config_of ctx.config) ()
+        Lite_stub.Worktree_wire.make_sqlite ~db ~data_dir:paths.data ~resolve_project
+          ?config:(Lite_stub.Worktree_wire.config_of ctx.config) ()
     | None ->
-        Worktree_wire.make ~data_dir:paths.data ~resolve_project
-          ?config:(Worktree_wire.config_of ctx.config) ()
+        Lite_stub.Worktree_wire.make ~data_dir:paths.data ~resolve_project
+          ?config:(Lite_stub.Worktree_wire.config_of ctx.config) ()
   in
-  Worktree_wire.seed_root wiring project;
+  Lite_stub.Worktree_wire.seed_root wiring project;
   (wiring, project)
 
 let () = worktree_wiring_hook := Some worktree_wiring
@@ -11471,7 +10765,7 @@ let workspace_wiring_for_session ctx (session : Session.t) =
               && Sys.is_directory session.Session.location.directory
             then
               match
-                Worktree.git_discover session.Session.location.directory
+                Lite_stub.Worktree.git_discover session.Session.location.directory
               with
               | Some (top, _) -> top
               | None -> session.Session.location.directory
@@ -11503,15 +10797,15 @@ let workspace_wiring_for_session ctx (session : Session.t) =
         ignore
           (Sqlite_store.upsert_project db ~id:session.Session.projectID
              ~worktree:checkout ());
-        Worktree_wire.make_sqlite ~db ~data_dir:paths.data
+        Lite_stub.Worktree_wire.make_sqlite ~db ~data_dir:paths.data
           ~resolve_project
-          ?config:(Worktree_wire.config_of ctx.config) ()
+          ?config:(Lite_stub.Worktree_wire.config_of ctx.config) ()
     | None ->
-        Worktree_wire.make ~data_dir:paths.data ~resolve_project
-          ?config:(Worktree_wire.config_of ctx.config) ()
+        Lite_stub.Worktree_wire.make ~data_dir:paths.data ~resolve_project
+          ?config:(Lite_stub.Worktree_wire.config_of ctx.config) ()
   in
   if Sys.file_exists checkout && Sys.is_directory checkout then
-    Worktree_wire.seed_root wiring project;
+    Lite_stub.Worktree_wire.seed_root wiring project;
   (wiring, project)
 
 (* session.move (handlers/session.ts move): idle or
@@ -11608,1099 +10902,8 @@ let self_executable () =
    step_start / text / reasoning / tool_use / step_finish). *)
 let run_signal_exit = ref 0
 
-let run_remote ~endpoint ~(options : Run_cmd.options) ~sink ~directory ~piped =
-  let base =
-    let url = endpoint.Service.url in
-    if String.length url > 0 && url.[String.length url - 1] = '/' then
-      String.sub url 0 (String.length url - 1)
-    else url
-  in
-  let headers =
-    Service.auth_headers endpoint
-    @ [ ("content-type", "application/json");
-        ("x-opencode-directory", directory) ]
-  in
-  let request ~method_ path body =
-    let curl_argv _config =
-      [ "curl"; "-sS"; "-i"; "--max-time"; "30"; "-X"; method_ ]
-      @ List.concat_map
-          (fun (name, value) -> [ "-H"; name ^ ": " ^ value ])
-          headers
-      @ (match body with
-         | Some _ -> [ "--data-binary"; "@-" ]
-         | None -> [])
-      @ [ base ^ path ]
-    in
-    match
-      Http_engine.request ~method_ ~url:(base ^ path) ~headers ~body
-        ~redirects:0 ~curl_argv
-        ~deadline:(Unix.gettimeofday () +. 30.0)
-        ()
-    with
-    | Error message ->
-        Debug_log.logf "run_remote %s %s error: %s" method_ path message;
-        None
-    | Ok collected -> (
-        Debug_log.logf "run_remote %s %s raw_bytes=%d status=%d stderr=%s"
-          method_ path (String.length collected.raw)
-          (Http_engine.exit_code collected.status) collected.stderr;
-        Debug_log.logf "run_remote raw=%S"
-          (String.sub collected.raw 0
-             (min 400 (String.length collected.raw)));
-        match Http_engine.split_head collected.raw with
-        | Some (code, _headers, text) -> Some (code, text)
-        | None -> None)
-  in
-  let json_request ~method_ path body =
-    match request ~method_ path body with
-    | Some (code, text) when code >= 200 && code < 300 ->
-        if String.trim text = "" then Some Json.Null
-        else (match Json.parse text with Ok json -> Some json | Error _ -> None)
-    | _ -> None
-  in
-  let data_of json =
-    match Json.find "data" json with Some data -> data | None -> json
-  in
-  let error_message_of text =
-    match Json.parse text with
-    | Ok json -> (
-        let find_message value =
-          match Json.find "message" value with
-          | Some (Json.String message) -> Some message
-          | _ -> None
-        in
-        match find_message (data_of json) with
-        | Some message -> message
-        | None -> (
-            match find_message json with
-            | Some message -> message
-            | None -> text))
-    | Error _ -> text
-  in
-  (* A mutating call whose failure message must surface (session
-     create/update, switchAgent/switchModel, fork). *)
-  let call ~method_ path body =
-    match request ~method_ path body with
-    | Some (code, text) when code >= 200 && code < 300 ->
-        if String.trim text = "" then Ok Json.Null
-        else (
-          match Json.parse text with
-          | Ok json -> Ok (data_of json)
-          | Error _ -> Ok Json.Null)
-    | Some (_, text) -> Error (error_message_of text)
-    | None -> Error "request failed"
-  in
-  let fail ?session_id ?error message =
-    Run_cmd.report_error ~sink ~format:options.Run_cmd.format ?session_id
-      ?error message;
-    1
-  in
-  let string_field name json =
-    match Json.find name json with
-    | Some (Json.String value) -> Some value
-    | _ -> None
-  in
-  match Run_cmd.prepare_message options piped with
-  | Error message -> fail message
-  | Ok message -> (
-      match Run_cmd.prepare_files ~directory options.Run_cmd.files with
-      | Error message -> fail message
-      | Ok file_parts ->
-          let prompt_text =
-            String.concat "\n\n"
-              (message
-              :: List.filter_map
-                   (function
-                     | Run_cmd.Text_file text -> Some text
-                     | Run_cmd.Attachment _ -> None)
-                   file_parts)
-          in
-          let files =
-            List.filter_map
-              (function
-                | Run_cmd.Attachment { uri; name } ->
-                    Some
-                      (Json.Object
-                         [ ("uri", Json.String uri);
-                           ("name", Json.String name) ])
-                | Run_cmd.Text_file _ -> None)
-              file_parts
-          in
-          let model_result =
-            match options.Run_cmd.model with
-            | None | Some "" -> Ok None
-            | Some value -> (
-                match Model_ref.parse value with
-                | Ok ref -> Ok (Some ref)
-                | Error message -> Error message)
-          in
-          match model_result with
-          | Error message -> fail message
-          | Ok model_ref ->
-          let model_json =
-            match model_ref with
-            | None -> None
-            | Some ref ->
-                Some
-                  (Json.Object
-                     ([ ("providerID", Json.String ref.Model_ref.provider_id);
-                        ("id", Json.String ref.Model_ref.model_id) ]
-                     @
-                     match ref.Model_ref.variant with
-                     | Some variant -> [ ("variant", Json.String variant) ]
-                     | None -> []))
-          in
-          (* session-target.ts resolveSessionTarget: --session
-             resumes or creates with that id, --continue takes
-             the newest root non-archived session in this
-             directory, --fork copies the resolved session. *)
-          let create_session ?id () =
-            let payload =
-              Json.Object
-                ((match id with
-                  | Some id -> [ ("id", Json.String id) ]
-                  | None -> [])
-                @ [ ("location",
-                     Json.Object
-                       [ ("directory", Json.String directory) ]) ]
-                @ (match options.Run_cmd.agent with
-                   | Some agent -> [ ("agent", Json.String agent) ]
-                   | None -> [])
-                @ (match model_json with
-                   | Some model -> [ ("model", model) ]
-                   | None -> []))
-            in
-            match
-              call ~method_:"POST" "/api/session"
-                (Some (Json.to_string payload))
-            with
-            | Ok json -> (
-                match string_field "id" json with
-                | Some id -> Ok (id, false)
-                | None -> Error "Session not found")
-            | Error message -> Error message
-          in
-          let get_session id =
-            match json_request ~method_:"GET" ("/api/session/" ^ id) None with
-            | Some json -> Some (data_of json)
-            | None -> None
-          in
-          let fork_session id =
-            match
-              call ~method_:"POST" ("/api/session/" ^ id ^ "/fork")
-                (Some "{}")
-            with
-            | Ok json -> (
-                match string_field "id" json with
-                | Some forked -> Ok (forked, true)
-                | None -> Error "Session not found")
-            | Error _ -> Error "Session not found"
-          in
-          let target_result =
-            match options.Run_cmd.session with
-            | Some session_id
-              when String.length session_id < 3
-                   || String.sub session_id 0 3 <> "ses" ->
-                Error
-                  (Printf.sprintf
-                     "Expected a string starting with \"ses\"\n  at \
-                      [\"%s\"]"
-                     (if session_id = "" then "id" else "sessionID"))
-            | Some session_id -> (
-                match get_session session_id with
-                | Some _ ->
-                    if options.Run_cmd.fork then fork_session session_id
-                    else Ok (session_id, true)
-                | None ->
-                    if options.Run_cmd.fork then Error "Session not found"
-                    else create_session ~id:session_id ())
-            | None ->
-                if options.Run_cmd.continue_ then
-                  let latest =
-                    match
-                      json_request ~method_:"GET"
-                        "/api/session?limit=50&order=desc" None
-                    with
-                    | Some json -> (
-                        match data_of json with
-                        | Json.Array sessions ->
-                            List.find_map
-                              (fun session ->
-                                let root =
-                                  match Json.find "parentID" session with
-                                  | None | Some Json.Null -> true
-                                  | _ -> false
-                                in
-                                let archived =
-                                  match Json.find "time" session with
-                                  | Some time ->
-                                      Json.find "archived" time <> None
-                                      && Json.find "archived" time
-                                         <> Some Json.Null
-                                  | None -> false
-                                in
-                                let here =
-                                  match Json.find "location" session with
-                                  | Some location ->
-                                      string_field "directory" location
-                                      = Some directory
-                                  | None -> false
-                                in
-                                if root && not archived && here then
-                                  string_field "id" session
-                                else None)
-                              sessions
-                        | _ -> None)
-                    | None -> None
-                  in
-                  match latest with
-                  | Some id ->
-                      if options.Run_cmd.fork then fork_session id
-                      else Ok (id, true)
-                  | None -> create_session ()
-                else create_session ()
-          in
-          match target_result with
-          | Error message -> fail message
-          | Ok (session_id, resume) ->
-              (* run.ts: title only for a fresh session (empty
-                 --title falls back to the message head), archived
-                 for a fresh session or a fork, before the prompt. *)
-              let title =
-                Run_cmd.title_update options ~resume ~message
-              in
-              let archived =
-                Run_cmd.archived_update options ~resume
-              in
-              let updated =
-                if title = None && not archived then Ok ()
-                else
-                  let payload =
-                    Json.Object
-                      ((match title with
-                        | Some title -> [ ("title", Json.String title) ]
-                        | None -> [])
-                      @ if archived then [ ("archived", Json.Bool true) ]
-                        else [])
-                  in
-                  match
-                    call ~method_:"PATCH" ("/api/session/" ^ session_id)
-                      (Some (Json.to_string payload))
-                  with
-                  | Ok _ -> Ok ()
-                  | Error message -> Error message
-              in
-              match updated with
-              | Error message -> fail ~session_id message
-              | Ok () ->
-              let message_id = Message.create_id () in
-              let payload =
-                Json.Object
-                  [ ("id", Json.String message_id);
-                    ("text", Json.String prompt_text);
-                    ("files", Json.Array files);
-                    ("delivery", Json.String "steer") ]
-              in
-              (* noninteractive.ts lifecycle: switchAgent, then
-                 switchModel, then admit the prompt. *)
-              let switch path body =
-                match call ~method_:"POST" path (Some (Json.to_string body)) with
-                | Ok _ -> Ok ()
-                | Error message -> Error message
-              in
-              let switched =
-                match options.Run_cmd.agent with
-                | Some agent ->
-                    switch
-                      ("/api/session/" ^ session_id ^ "/agent")
-                      (Json.Object [ ("agent", Json.String agent) ])
-                | None -> Ok ()
-              in
-              let switched =
-                match (switched, model_json) with
-                | Ok (), Some model ->
-                    switch
-                      ("/api/session/" ^ session_id ^ "/model")
-                      (Json.Object [ ("model", model) ])
-                | result, _ -> result
-              in
-              (match switched with
-               | Error message -> fail ~session_id message
-               | Ok () -> (
-              match
-                 json_request ~method_:"POST"
-                   ("/api/session/" ^ session_id ^ "/prompt")
-                   (Some (Json.to_string payload))
-               with
-               | None -> fail ~session_id "Prompt was not promoted"
-               | Some admission ->
-                   (* noninteractive.ts: jobs this prompt started are
-                      those started at/after the admission time;
-                      older ones belong to someone else. *)
-                   let since_ms =
-                     let admitted =
-                       match
-                         Option.bind
-                           (Json.find "time" (data_of admission))
-                           (Json.find "created")
-                       with
-                       | Some (Json.Number text) ->
-                           float_of_string_opt text
-                       | _ -> None
-                     in
-                     Option.value admitted
-                       ~default:(Unix.gettimeofday () *. 1000.)
-                   in
-                   let replied = Hashtbl.create 8 in
-                   let rendered = Hashtbl.create 8 in
-                   let emit type_ timestamp data =
-                     match options.Run_cmd.format with
-                     | Run_cmd.Default -> false
-                     | Run_cmd.Json ->
-                         sink.Run_cmd.stdout
-                           (Run_cmd.json_line
-                              (("type", Json.String type_)
-                              :: ("timestamp", Json.Number timestamp)
-                              :: ("sessionID", Json.String session_id)
-                              :: data));
-                         true
-                   in
-                   let number_text = function
-                     | Some (Json.Number text) -> text
-                     | _ -> Int64.to_string (Message.now_ms ())
-                   in
-                   let part_id message_id suffix =
-                     let base =
-                       if
-                         String.length message_id > 4
-                         && String.sub message_id 0 4 = "msg_"
-                       then
-                         String.sub message_id 4
-                           (String.length message_id - 4)
-                       else message_id
-                     in
-                     "prt_" ^ base ^ "_" ^ suffix
-                   in
-                   (* noninteractive.ts renderer.reconcile over one
-                      settled assistant message. *)
-                   let render_message m =
-                     let mid =
-                       Option.value (string_field "id" m) ~default:""
-                     in
-                     if mid = "" || Hashtbl.mem rendered mid then ()
-                     else begin
-                       Hashtbl.replace rendered mid ();
-                       let time = Json.find "time" m in
-                       let created =
-                         number_text
-                           (Option.bind time (Json.find "created"))
-                       in
-                       let completed =
-                         match Option.bind time (Json.find "completed") with
-                         | Some _ as value -> number_text value
-                         | None -> created
-                       in
-                       let snapshot_field key =
-                         match Json.find "snapshot" m with
-                         | Some snapshot -> (
-                             match Json.find key snapshot with
-                             | Some value -> [ ("snapshot", value) ]
-                             | None -> [])
-                         | None -> []
-                       in
-                       let step_start =
-                         Json.Object
-                           ([ ("id",
-                               Json.String (part_id mid "step-start"));
-                              ("sessionID", Json.String session_id);
-                              ("messageID", Json.String mid);
-                              ("type", Json.String "step-start") ]
-                           @ snapshot_field "start")
-                       in
-                       if not (emit "step_start" created [ ("part", step_start) ])
-                       then begin
-                         let agent =
-                           Option.value (string_field "agent" m)
-                             ~default:
-                               (Option.value options.Run_cmd.agent
-                                  ~default:"build")
-                         in
-                         let model =
-                           match Json.find "model" m with
-                           | Some model ->
-                               Option.value (string_field "id" model)
-                                 ~default:""
-                           | None -> (
-                               match model_ref with
-                               | Some ref -> ref.Model_ref.model_id
-                               | None -> "")
-                         in
-                         sink.Run_cmd.stderr
-                           ("\n> " ^ agent ^ " · " ^ model ^ "\n\n")
-                       end;
-                       let ordinals = Hashtbl.create 4 in
-                       let next_ordinal kind =
-                         let n =
-                           Option.value (Hashtbl.find_opt ordinals kind)
-                             ~default:0
-                         in
-                         Hashtbl.replace ordinals kind (n + 1);
-                         n
-                       in
-                       let render_text kind item =
-                         if kind = "reasoning" && not options.Run_cmd.thinking
-                         then ()
-                         else
-                           let text =
-                             Option.value (string_field "text" item)
-                               ~default:""
-                           in
-                           let ordinal = next_ordinal kind in
-                           if text = "" then ()
-                           else
-                             let part =
-                               Json.Object
-                                 ([ ("id",
-                                     Json.String
-                                       (part_id mid
-                                          (kind ^ "-"
-                                          ^ string_of_int ordinal)));
-                                    ("sessionID", Json.String session_id);
-                                    ("messageID", Json.String mid);
-                                    ("type", Json.String kind);
-                                    ("text", Json.String text) ]
-                                 @ (if kind = "reasoning" then
-                                      [ ("metadata",
-                                         Option.value
-                                           (Json.find "native" item)
-                                           ~default:Json.Null) ]
-                                    else [])
-                                 @ [ ("time",
-                                      Json.Object
-                                        [ ("start", Json.Number created);
-                                          ("end", Json.Number completed) ]) ])
-                             in
-                             if emit kind completed [ ("part", part) ] then ()
-                             else
-                               let trimmed = String.trim text in
-                               if trimmed <> "" then
-                                 let line =
-                                   if kind = "text" then trimmed
-                                   else "Thinking: " ^ trimmed
-                                 in
-                                 if not sink.Run_cmd.is_tty then
-                                   sink.Run_cmd.stdout (line ^ "\n")
-                                 else
-                                   sink.Run_cmd.stderr
-                                     ("\n"
-                                     ^ (if kind = "text" then line
-                                        else
-                                          Run_cmd.text_dim ^ "\x1b[3m" ^ line
-                                          ^ "\x1b[0m" ^ Run_cmd.text_normal)
-                                     ^ "\n\n")
-                       in
-                       let render_tool item =
-                         let tool_id =
-                           Option.value (string_field "id" item) ~default:""
-                         in
-                         let name =
-                           Option.value (string_field "name" item)
-                             ~default:"tool"
-                         in
-                         let state =
-                           Option.value (Json.find "state" item)
-                             ~default:Json.Null
-                         in
-                         let status = string_field "status" state in
-                         if status = Some "streaming" || status = Some "running"
-                         then ()
-                         else
-                           let input =
-                             Option.value (Json.find "input" state)
-                               ~default:(Json.Object [])
-                           in
-                           let content =
-                             Option.value (Json.find "content" state)
-                               ~default:(Json.Array [])
-                           in
-                           let output =
-                             match content with
-                             | Json.Array parts ->
-                                 String.concat "\n"
-                                   (List.filter_map
-                                      (fun part ->
-                                        if
-                                          string_field "type" part
-                                          = Some "text"
-                                        then string_field "text" part
-                                        else None)
-                                      parts)
-                             | _ -> ""
-                           in
-                           let tool_time = Json.find "time" item in
-                           let start =
-                             match
-                               Option.bind tool_time (Json.find "ran")
-                             with
-                             | Some _ as value -> number_text value
-                             | None ->
-                                 number_text
-                                   (Option.bind tool_time
-                                      (Json.find "created"))
-                           in
-                           let finish =
-                             match
-                               Option.bind tool_time (Json.find "completed")
-                             with
-                             | Some _ as value -> number_text value
-                             | None -> completed
-                           in
-                           let time_json =
-                             Json.Object
-                               [ ("start", Json.Number start);
-                                 ("end", Json.Number finish) ]
-                           in
-                           let metadata =
-                             Json.Object
-                               [ ("metadata",
-                                  Option.value (Json.find "metadata" state)
-                                    ~default:Json.Null);
-                                 ("content", content) ]
-                           in
-                           let error_message =
-                             match Json.find "error" state with
-                             | Some error -> string_field "message" error
-                             | None -> None
-                           in
-                           let state_json =
-                             if status = Some "error" then
-                               Json.Object
-                                 [ ("status", Json.String "error");
-                                   ("input", input);
-                                   ("error",
-                                    Json.String
-                                      (Option.value error_message
-                                         ~default:""));
-                                   ("metadata", metadata);
-                                   ("time", time_json) ]
-                             else
-                               Json.Object
-                                 [ ("status", Json.String "completed");
-                                   ("input", input);
-                                   ("output", Json.String output);
-                                   ("title", Json.String name);
-                                   ("metadata", metadata);
-                                   ("time", time_json) ]
-                           in
-                           let part =
-                             Json.Object
-                               [ ("partID",
-                                  Json.String
-                                    (part_id mid ("tool-" ^ tool_id)));
-                                 ("sessionID", Json.String session_id);
-                                 ("messageID", Json.String mid);
-                                 ("type", Json.String "tool");
-                                 ("id", Json.String tool_id);
-                                 ("tool", Json.String name);
-                                 ("state", state_json) ]
-                           in
-                           if emit "tool_use" finish [ ("part", part) ] then ()
-                           else
-                             match (status, error_message) with
-                             | Some "error", Some message ->
-                                 sink.Run_cmd.stderr
-                                   (Run_cmd.text_normal ^ "✗ "
-                                   ^ Run_cmd.text_normal ^ name
-                                   ^ " failed\n");
-                                 Run_cmd.report_error ~sink
-                                   ~format:Run_cmd.Default message
-                             | _ ->
-                                 if name = "bash" || name = "shell" then begin
-                                   let command =
-                                     Option.value
-                                       (string_field "command" input)
-                                       ~default:""
-                                   in
-                                   sink.Run_cmd.stderr
-                                     ("\n" ^ Run_cmd.text_normal ^ "$ "
-                                     ^ Run_cmd.text_normal ^ command ^ "\n");
-                                   if String.trim output <> "" then
-                                     sink.Run_cmd.stderr (output ^ "\n");
-                                   sink.Run_cmd.stderr "\n"
-                                 end
-                                 else
-                                   sink.Run_cmd.stderr
-                                     (Run_cmd.text_normal ^ "⚙ "
-                                     ^ Run_cmd.text_normal ^ name ^ " "
-                                     ^ Json.to_string input ^ "\n")
-                       in
-                       (match Json.find "content" m with
-                        | Some (Json.Array parts) ->
-                            List.iter
-                              (fun item ->
-                                match string_field "type" item with
-                                | Some "text" -> render_text "text" item
-                                | Some "reasoning" ->
-                                    render_text "reasoning" item
-                                | Some "tool" -> render_tool item
-                                | _ -> ())
-                              parts
-                        | _ -> ());
-                       match
-                         (string_field "finish" m, Json.find "tokens" m)
-                       with
-                       | Some finish, Some tokens ->
-                           let part =
-                             Json.Object
-                               ([ ("id",
-                                   Json.String (part_id mid "step-finish"));
-                                  ("sessionID", Json.String session_id);
-                                  ("messageID", Json.String mid);
-                                  ("type", Json.String "step-finish");
-                                  ("reason", Json.String finish) ]
-                               @ snapshot_field "end"
-                               @ [ ("cost",
-                                    Option.value (Json.find "cost" m)
-                                      ~default:(Json.Number "0"));
-                                   ("tokens", tokens) ])
-                           in
-                           ignore
-                             (emit "step_finish" completed
-                                [ ("part", part) ])
-                       | _ -> ()
-                     end
-                   in
-                   (* noninteractive.ts background(): the jobs this
-                      prompt started, excluding persistent shells
-                      (they outlive the task on purpose; waiting on
-                      one would keep the run open forever), or a
-                      queued/running wake in a tracked session.
-                      Only tracked sessions wake the wait: an older
-                      child may itself be waiting for this run to
-                      exit, and other sessions on a shared server
-                      are left alone. *)
-                   let job_sessions = Hashtbl.create 8 in
-                   Hashtbl.replace job_sessions session_id ();
-                   let waited = ref false in
-                   let shown = ref 0 in
-                   let list_jobs () =
-                     match
-                       json_request ~method_:"GET"
-                         ("/api/experimental/job?sessionID=" ^ session_id
-                        ^ "&descendants=true")
-                         None
-                     with
-                     | Some json -> (
-                         match data_of json with
-                         | Json.Array jobs -> jobs
-                         | _ -> [])
-                     | None -> []
-                   in
-                   let job_started job =
-                     match
-                       Option.bind (Json.find "time" job)
-                         (Json.find "started")
-                     with
-                     | Some (Json.Number text) ->
-                         Option.value (float_of_string_opt text)
-                           ~default:0.
-                     | _ -> 0.
-                   in
-                   let persistent_shell job =
-                     string_field "kind" job = Some "shell"
-                     && Json.find "persistent" job = Some (Json.Bool true)
-                   in
-                   (* Persistent shells outlive the turn by design;
-                      stop this run's remaining ones before the
-                      process exits, quiet so no cancellation
-                      notice wakes the session (finally in the
-                      original, every exit path). *)
-                   let stop_persistent_shells () =
-                     list_jobs ()
-                     |> List.filter (fun job ->
-                            job_started job >= since_ms
-                            && persistent_shell job)
-                     |> List.iter (fun job ->
-                            match string_field "id" job with
-                            | Some id ->
-                                ignore
-                                  (request ~method_:"POST"
-                                     ("/api/experimental/job/" ^ id
-                                    ^ "/cancel?quiet=true")
-                                     (Some "{}"))
-                            | None -> ())
-                   in
-                   let finish code =
-                     stop_persistent_shells ();
-                     code
-                   in
-                   let background_pending () =
-                     let running =
-                       list_jobs ()
-                       |> List.filter (fun job ->
-                              job_started job >= since_ms
-                              && string_field "status" job
-                                 = Some "running"
-                              && not (persistent_shell job))
-                     in
-                     List.iter
-                       (fun job ->
-                         Option.iter
-                           (fun id -> Hashtbl.replace job_sessions id ())
-                           (string_field "sessionID" job);
-                         if string_field "kind" job = Some "subagent"
-                         then
-                           Option.iter
-                             (fun id ->
-                               Hashtbl.replace job_sessions id ())
-                             (string_field "childSessionID" job))
-                       running;
-                     if running <> [] then `Jobs running
-                     else
-                       let inbox_pending =
-                         Hashtbl.fold
-                           (fun id () acc ->
-                             acc
-                             ||
-                             match
-                               json_request ~method_:"GET"
-                                 ("/api/session/" ^ id ^ "/inbox") None
-                             with
-                             | Some json -> (
-                                 match data_of json with
-                                 | Json.Array (_ :: _) -> true
-                                 | _ -> false)
-                             | None -> false)
-                           job_sessions false
-                       in
-                       if inbox_pending then `Wake
-                       else
-                         match
-                           json_request ~method_:"GET"
-                             "/api/session/active" None
-                         with
-                         | Some json -> (
-                             match data_of json with
-                             | Json.Object fields
-                               when List.exists
-                                      (fun (id, _) ->
-                                        Hashtbl.mem job_sessions id)
-                                      fields ->
-                                 `Wake
-                             | _ -> `Done)
-                         | None -> `Done
-                   in
-                   let rec poll () =
-                     if !run_signal_exit <> 0 then begin
-                       ignore
-                         (request ~method_:"POST"
-                            ("/api/session/" ^ session_id ^ "/interrupt")
-                            (Some "{}"));
-                       finish !run_signal_exit
-                     end
-                     else begin
-                       (* permission asks: auto once / reject+warning *)
-                       (match
-                          json_request ~method_:"GET"
-                            ("/api/session/" ^ session_id ^ "/permission")
-                            None
-                        with
-                        | Some json -> (
-                            match data_of json with
-                            | Json.Array asks ->
-                                List.iter
-                                  (fun ask ->
-                                    match Json.find "id" ask with
-                                    | Some (Json.String id)
-                                      when not (Hashtbl.mem replied id) ->
-                                        Hashtbl.replace replied id ();
-                                        let required =
-                                          match Json.find "metadata" ask with
-                                          | Some metadata ->
-                                              Json.find "required" metadata
-                                              = Some (Json.Bool true)
-                                          | None -> false
-                                        in
-                                        let approve =
-                                          options.Run_cmd.auto && not required
-                                        in
-                                        if not approve then begin
-                                          let action =
-                                            match Json.find "action" ask with
-                                            | Some (Json.String a) -> a
-                                            | _ -> ""
-                                          in
-                                          let resources =
-                                            match Json.find "resources" ask with
-                                            | Some (Json.Array items) ->
-                                                String.concat ", "
-                                                  (List.filter_map
-                                                     Json.as_string items)
-                                            | _ -> ""
-                                          in
-                                          sink.Run_cmd.stderr
-                                            ("\x1b[93m\x1b[1m! \x1b[0mpermission \
-                                              requested: "
-                                            ^ action ^ " (" ^ resources
-                                            ^ "); auto-rejecting\n")
-                                        end;
-                                        ignore
-                                          (request ~method_:"POST"
-                                             ("/api/session/" ^ session_id
-                                             ^ "/permission/" ^ id ^ "/reply")
-                                             (Some
-                                                (Json.to_string
-                                                   (Json.Object
-                                                      ([ ("decision",
-                                                           Json.String
-                                                             (if approve
-                                                              then "once"
-                                                              else "reject")) ]
-                                                      @
-                                                      if approve then []
-                                                      else
-                                                        [ ("message",
-                                                           Json.String
-                                                             Permission
-                                                             .permission_rejected_feedback)
-                                                        ])))))
-                                    | _ -> ())
-                                  asks
-                            | _ -> ())
-                        | None -> ());
-                       (* question forms: cancel with feedback *)
-                       (match
-                          json_request ~method_:"GET"
-                            ("/api/session/" ^ session_id ^ "/form") None
-                        with
-                        | Some json -> (
-                            match data_of json with
-                            | Json.Array forms ->
-                                List.iter
-                                  (fun form ->
-                                    match Json.find "id" form with
-                                    | Some (Json.String id)
-                                      when not (Hashtbl.mem replied id) ->
-                                        Hashtbl.replace replied id ();
-                                        let question =
-                                          match Json.find "metadata" form with
-                                          | Some metadata ->
-                                              Json.find "kind" metadata
-                                              = Some (Json.String "question")
-                                          | None -> false
-                                        in
-                                        ignore
-                                          (request ~method_:"DELETE"
-                                             ("/api/session/" ^ session_id
-                                             ^ "/form/" ^ id
-                                             ^ if question then
-                                                 "?message="
-                                                 ^ question_cancelled_feedback
-                                               else "")
-                                             None)
-                                    | _ -> ())
-                                  forms
-                            | _ -> ())
-                        | None -> ());
-                       match
-                         json_request ~method_:"GET"
-                           ("/api/session/" ^ session_id
-                           ^ "/message?limit=200&order=asc")
-                           None
-                       with
-                       | Some json -> (
-                           match data_of json with
-                           | Json.Array messages ->
-                               let after =
-                                 let rec go seen = function
-                                   | [] -> []
-                                   | m :: rest ->
-                                       if seen then m :: go true rest
-                                       else if
-                                         Json.find "id" m
-                                         = Some (Json.String message_id)
-                                       then go true rest
-                                       else go false rest
-                                 in
-                                 go false messages
-                               in
-                               let idles =
-                                 List.filter
-                                   (fun m ->
-                                     Json.find "type" m
-                                     = Some (Json.String "idle"))
-                                   after
-                               in
-                               let idle =
-                                 match idles with
-                                 | first :: _ -> Some first
-                                 | [] -> None
-                               in
-                               (* Settled steps render as they land;
-                                  the idle marker reconciles the rest. *)
-                               List.iter
-                                 (fun m ->
-                                   if
-                                     Json.find "type" m
-                                     = Some (Json.String "assistant")
-                                     && (idle <> None
-                                        || string_field "finish" m <> None)
-                                   then render_message m)
-                                 after;
-                               (match idle with
-                                | None ->
-                                    Thread.delay 0.2;
-                                    poll ()
-                                | Some _ -> (
-                                    match background_pending () with
-                                    | `Jobs running ->
-                                        waited := true;
-                                        if List.length running <> !shown
-                                        then begin
-                                          shown := List.length running;
-                                          let jobs =
-                                            Json.Array
-                                              (List.map
-                                                 (fun job ->
-                                                   Json.Object
-                                                     (List.filter_map
-                                                        (fun name ->
-                                                          Option.map
-                                                            (fun value ->
-                                                              ( name,
-                                                                Json.String
-                                                                  value ))
-                                                            (string_field
-                                                               name job))
-                                                        [ "id"; "kind";
-                                                          "title" ]))
-                                                 running)
-                                          in
-                                          if
-                                            not
-                                              (emit "background_wait"
-                                                 (Int64.to_string
-                                                    (Message.now_ms ()))
-                                                 [ ("jobs", jobs) ])
-                                          then
-                                            sink.Run_cmd.stdout
-                                              (Run_cmd.text_dim
-                                              ^ Printf.sprintf
-                                                  "waiting for %d \
-                                                   background job%s"
-                                                  (List.length running)
-                                                  (if
-                                                     List.length running
-                                                     = 1
-                                                   then ""
-                                                   else "s")
-                                              ^ Run_cmd.text_normal
-                                              ^ "\n")
-                                        end;
-                                        Thread.delay 0.2;
-                                        poll ()
-                                    | `Wake ->
-                                        waited := true;
-                                        Thread.delay 0.2;
-                                        poll ()
-                                    | `Done ->
-                                        (* finalError: the first idle
-                                           closes this prompt's turn;
-                                           later ones count only as
-                                           replies woken by this
-                                           prompt's background jobs. *)
-                                        let turns =
-                                          if !waited then idles
-                                          else
-                                            match idles with
-                                            | first :: _ -> [ first ]
-                                            | [] -> []
-                                        in
-                                        let outcome_of idle =
-                                          match Json.find "outcome" idle with
-                                          | Some (Json.String o) -> o
-                                          | _ -> "succeeded"
-                                        in
-                                        let idle =
-                                          match
-                                            List.find_opt
-                                              (fun idle ->
-                                                outcome_of idle
-                                                <> "succeeded")
-                                              turns
-                                          with
-                                          | Some idle -> idle
-                                          | None -> List.hd turns
-                                        in
-                                        let outcome = outcome_of idle in
-                                        if outcome = "succeeded" then
-                                          finish 0
-                                        else begin
-                                      let error_json = Json.find "error" idle in
-                                      let message =
-                                        match error_json with
-                                        | Some error -> (
-                                            match
-                                              string_field "message" error
-                                            with
-                                            | Some m -> m
-                                            | None -> "Session " ^ outcome)
-                                        | None -> "Session " ^ outcome
-                                      in
-                                      let error =
-                                        match error_json with
-                                        | Some error ->
-                                            Some
-                                              {
-                                                Message.type_ =
-                                                  Option.value
-                                                    (string_field "type" error)
-                                                    ~default:"unknown";
-                                                message;
-                                                status =
-                                                  (match
-                                                     Json.find "status" error
-                                                   with
-                                                   | Some (Json.Number text) ->
-                                                       int_of_string_opt text
-                                                   | _ -> None);
-                                                retryAfterMs =
-                                                  (match
-                                                     Json.find "retryAfterMs"
-                                                       error
-                                                   with
-                                                   | Some (Json.Number text) ->
-                                                       int_of_string_opt text
-                                                   | _ -> None);
-                                                response_body =
-                                                  (match
-                                                     Json.find "response"
-                                                       error
-                                                   with
-                                                   | Some response ->
-                                                       string_field "body"
-                                                         response
-                                                   | None -> None);
-                                              }
-                                        | None -> None
-                                      in
-                                      finish
-                                        (fail ~session_id ?error message)
-                                        end))
-                           | _ ->
-                               Thread.delay 0.2;
-                               poll ())
-                       | None ->
-                           Thread.delay 0.2;
-                           poll ()
-                     end
-                   in
-                   poll ())))
-
-
-(* Lite: run executes in-process (the standalone server is not
-   included); --server still talks to a full build's server through
-   run_remote. Dialogue + tools are the retained core. *)
+(* Lite: run executes in-process; remote --server execution is
+   not included. Dialogue + tools are the retained core. *)
 let run_local ~(options : Run_cmd.options) ~(sink : Run_cmd.sink) ~directory ~piped =
   let fail message =
     Run_cmd.report_error ~sink ~format:options.Run_cmd.format message;
@@ -12946,13 +11149,13 @@ let run_command args =
                   | Run_cmd.Named name -> Some name
                 in
                 match
-                  Worktree_wire.create_location wiring ~project ~directory
+                  Lite_stub.Worktree_wire.create_location wiring ~project ~directory
                     ?name ()
                 with
                 | Ok location ->
-                    prerr_endline (Worktree_wire.run_line location.root);
-                    Ok location.directory
-                | Error error -> Error (Worktree.error_message error)
+                    prerr_endline (Lite_stub.Worktree_wire.run_line location.Lite_stub.Worktree_wire.root);
+                    Ok location.Lite_stub.Worktree_wire.directory
+                | Error error -> Error (Lite_stub.Worktree.error_message error)
               in
               close_context ctx;
               result)
@@ -12973,30 +11176,12 @@ let run_command args =
           | Ok directory ->
               if options.Run_cmd.server = None then
                 run_local ~options ~sink ~directory ~piped
-              else (
-                match
-                  Service.resolve_connection
-                    ?server:
-                      (Option.map
-                         (fun url ->
-                           match Service.infer_server_url url with
-                           | Ok inferred -> inferred
-                           | Error _ -> url)
-                         options.Run_cmd.server)
-                    ~standalone:false ~autostart:false ~mismatch:`Ignore
-                    ~version
-                    ~standalone_command:[ self_executable (); "serve" ]
-                    ~command:[ self_executable (); "serve"; "--service" ]
-                    (Platform.Paths.current ()) ()
-                with
-                | Error message ->
-                    Run_cmd.report_error ~sink
-                      ~format:options.Run_cmd.format message;
-                    1
-                | Ok connection ->
-                    run_remote
-                      ~endpoint:(Service.connection_endpoint connection)
-                      ~options ~sink ~directory ~piped)
+              else begin
+                Run_cmd.report_error ~sink ~format:options.Run_cmd.format
+                  (Lite_stub.unavailable
+                     "remote server connections (--server/attach/service)");
+                1
+              end
         in
         restore_signals ();
         if !run_signal_exit <> 0 then !run_signal_exit else outcome
@@ -13114,203 +11299,19 @@ let refresh_connected ctx =
       Free_models.prepare ~getenv:Sys.getenv_opt ~connected:false
         ctx.catalog
 
-(* ServerConnection.resolve failure shape (services/server-connection.ts
-   connectError + Cause.pretty), shared by api/reload handlers;
-   chunk/definition frames differ per handler file. *)
-let server_connection_error ?(handler_frames = true) ~handler ~chunk
-    ~resolve_at ~definition_at message =
-  let frames =
-    Printf.sprintf
-      "\n    at cli.server-connection.resolve (/$bunfs/root/%s:%s)\n    at cli.server-connection.resolve (definition) (/$bunfs/root/chunk-11a2388v.js:2:471)"
-      chunk resolve_at
-    ^
-    if handler_frames then
-      Printf.sprintf
-        "\n    at cli.%s (/$bunfs/root/chunk-q3t3fa98.js:7:24446)\n    at cli.%s (definition) (/$bunfs/root/%s:%s)"
-        handler handler chunk definition_at
-    else ""
-  in
-  if message = "--server and --standalone cannot be combined" then
-    Handler_pretty
-      ( Fail,
-        "Error: " ^ message
-        ^ "\n    at <anonymous> (/$bunfs/root/chunk-11a2388v.js:2:651)"
-        ^ frames )
-  else if String.starts_with ~prefix:"Could not reach server at " message then
-    let detail =
-      "ECONNREFUSED: Unable to connect. Is the computer able to access the url?"
-    in
-    Handler_pretty
-      ( Fail,
-        "Error: "
-        ^ (if
-             String.length message >= String.length detail
-             && String.sub message
-                  (String.length message - String.length detail)
-                  (String.length detail)
-                = detail
-           then message
-           else message ^ ": " ^ detail)
-        ^ frames
-        ^ " {\n  [cause]: ClientError: Transport: " ^ detail
-        ^ "\n      at <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1067)\n      at async <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1315) {\n    [cause]: TypeError: "
-        ^ detail
-        ^ "\n        at async <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1031)\n        at async <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1315)\n  }\n}" )
-  else
-    (* health/unauthorized/version classes (401 included): the
-       resolve message carries the client reason after the colon
-       and the encoded cause after \x00 (service.ml). *)
-    let headline, cause =
-      match String.index_opt message '\x00' with
-      | Some i ->
-          ( String.sub message 0 i,
-            Some
-              (String.sub message (i + 1)
-                 (String.length message - i - 1)) )
-      | None -> (message, None)
-    in
-    let cause_text =
-      match cause with
-      | Some encoded -> (
-          match String.split_on_char '\x01' encoded with
-          | [ text; status ] ->
-              (* UnexpectedStatus *)
-              "ClientError: "
-              ^ String.sub text 13 (String.length text - 13)
-              ^ "\n      at <anonymous> \
-                 (/$bunfs/root/chunk-yskkk1tv.js:2:1215) {\n    \
-                 [cause]: Error: {\"status\":" ^ status ^ "}\n  }"
-          | _ ->
-              if encoded = "ClientError: UnsupportedContentType" then
-                encoded
-                ^ "\n      at v \
-                   (/$bunfs/root/chunk-yskkk1tv.js:13:41698)\n      \
-                   at async <anonymous> \
-                   (/$bunfs/root/chunk-yskkk1tv.js:2:1164)"
-              else
-                encoded
-                ^ "\n      at k \
-                   (/$bunfs/root/chunk-yskkk1tv.js:13:41998)\n      \
-                   at <anonymous> \
-                   (/$bunfs/root/chunk-yskkk1tv.js:2:1156)")
-      | None ->
-          let reason =
-            match String.index_opt headline ':' with
-            | Some i when String.starts_with ~prefix:"Server at " headline
-              ->
-                String.sub headline (i + 1)
-                  (String.length headline - i - 1)
-                |> String.trim
-            | _ -> headline
-          in
-          "ClientError: " ^ reason
-          ^ "\n      at <anonymous> \
-             (/$bunfs/root/chunk-yskkk1tv.js:2:1067)\n      at async \
-             <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1315)"
-    in
-    Handler_pretty
-      (Fail, "Error: " ^ headline ^ frames ^ " {\n  [cause]: " ^ cause_text ^ "\n}")
-
-
-(* Explicit --server for one-shot commands (models/session/auth/
-   stats/mcp/plugin): resolve the connection like the original
-   handlers (server-connection.ts) and talk to its HTTP API
-   instead of silently reading local state. [None] means no
-   explicit --server: the local path runs as before. *)
-let explicit_server_endpoint parsed =
+(* Lite: explicit --server is not included. [Ok None] means no
+   explicit server was requested and the local path runs. *)
+let explicit_server_endpoint parsed : (unit, string) result =
   match value_of parsed "--server" with
-  | None -> Ok None
-  | Some url -> (
+  | None -> Ok ()
+  | Some _ ->
       if has_bool parsed "--standalone" then
         Error "--server and --standalone cannot be combined"
       else
-        match
-          Service.resolve_connection (Platform.Paths.current ())
-            ~server:
-              (match Service.infer_server_url url with
-               | Ok inferred -> inferred
-               | Error _ -> url)
-            ~standalone:false ~autostart:false ~mismatch:`Ignore ~version ()
-        with
-        | Ok connection -> Ok (Some (Service.connection_endpoint connection))
-        | Error message -> Error message)
+        Error
+          (Lite_stub.unavailable
+             "remote server connections (--server/attach/service)")
 
-let remote_request endpoint ~method_ path body =
-  let base =
-    let url = endpoint.Service.url in
-    if String.length url > 0 && url.[String.length url - 1] = '/' then
-      String.sub url 0 (String.length url - 1)
-    else url
-  in
-  let headers =
-    Service.auth_headers endpoint
-    @ [ ("content-type", "application/json");
-        ("x-opencode-directory", Sys.getcwd ()) ]
-  in
-  let curl_argv _config =
-    [ "curl"; "-sS"; "-i"; "--max-time"; "30"; "-X"; method_ ]
-    @ List.concat_map
-        (fun (name, value) -> [ "-H"; name ^ ": " ^ value ])
-        headers
-    @ (match body with Some _ -> [ "--data-binary"; "@-" ] | None -> [])
-    @ [ base ^ path ]
-  in
-  match
-    Http_engine.request ~method_ ~url:(base ^ path) ~headers ~body
-      ~redirects:0 ~curl_argv
-      ~deadline:(Unix.gettimeofday () +. 30.0)
-      ()
-  with
-  | Error _ -> None
-  | Ok collected -> (
-      match Http_engine.split_head collected.raw with
-      | Some (code, _headers, text) -> Some (code, text)
-      | None -> None)
-
-let remote_data endpoint ~method_ path body =
-  match remote_request endpoint ~method_ path body with
-  | Some (code, text) when code >= 200 && code < 300 -> (
-      if String.trim text = "" then Ok Json.Null
-      else
-        match Json.parse text with
-        | Ok json ->
-            Ok (match Json.find "data" json with Some data -> data | None -> json)
-        | Error _ -> Error "Invalid response from server")
-  | Some (code, text) -> (
-      match Json.parse text with
-      | Ok json -> (
-          match Json.find "message" json with
-          | Some (Json.String message) -> Error message
-          | _ -> Error (Printf.sprintf "HTTP %d" code))
-      | Error _ -> Error (Printf.sprintf "HTTP %d" code))
-  | None -> Error "Could not reach server"
-
-let remote_location_query () =
-  let encode value =
-    let buf = Buffer.create (String.length value) in
-    String.iter
-      (fun c ->
-        match c with
-        | 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '-' | '_' | '.' | '~' ->
-            Buffer.add_char buf c
-        | c -> Printf.bprintf buf "%%%02X" (Char.code c))
-      value;
-    Buffer.contents buf
-  in
-  "directory=" ^ encode (Sys.getcwd ())
-
-let remote_string json name =
-  match Json.find name json with Some (Json.String v) -> Some v | _ -> None
-
-let remote_int json name =
-  match Json.find name json with
-  | Some (Json.Number raw) -> int_of_string_opt raw
-  | _ -> None
-
-(* dialogs/automations/mod.rs client calls, in-process against
-   the same handler the HTTP server mounts: list for the active
-   directory, pause/resume/run/delete by id. Run executes inline
-   server-side, so callers run these on a thread. *)
 let automation_request ~automations_enabled:_ _operation ?query:_ ?params:_
     () =
   Error (Lite_stub.unavailable "automations")
@@ -13397,7 +11398,7 @@ let generate_for_session ctx ~session_id ~prompt ~payload =
                    ]))
 
 
-let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
+let root_tui ~auto ~directory ~prompt ~session_id ~continue_ =
   (* Permission mode (permission.ts): --auto/--yolo wins, else
      cli.json session.permissions ("prompt" | "autoaccept").
      A ref so a plugin permission-mode request can switch it
@@ -13432,9 +11433,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
   (* Local frontend: run the video recovery sweep the managed
      service boot would have run. A remote --server TUI leaves
      the rows to that server. *)
-  (match server_endpoint with
-   | None -> start_video_recovery ctx
-   | Some _ -> ());
+  start_video_recovery ctx;
   (* plugin/context.tsx: external TUI plugins activate
      asynchronously after the first frame (plugin loading never
      blocks startup); the startup refresh below lands their
@@ -13443,44 +11442,6 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
    | Some start ->
        start ctx ~paths:(Platform.Paths.current ()) ~directory
    | None -> ());
-  (* root --server: the TUI reads the remote server's sessions
-     (directory-scoped) and drives prompts over its API, like
-     the original root handler connected to that server. Seed
-     remote session rows into the local store so tabs/session
-     list render them; the transport below submits remotely. *)
-  (match server_endpoint with
-   | None -> ()
-   | Some endpoint -> (
-       match
-         remote_data endpoint ~method_:"GET"
-           ("/api/session?limit=100&order=desc&" ^ remote_location_query ())
-           None
-       with
-       | Ok (Json.Array rows) ->
-           List.iter
-             (fun row ->
-               match remote_string row "id" with
-               | Some id when Session_store.get ctx.store id = None ->
-                   let time name =
-                     match Json.find "time" row with
-                     | Some t -> (
-                         match Json.find name t with
-                         | Some (Json.Number raw) -> Int64.of_string_opt raw
-                         | _ -> None)
-                     | None -> None
-                   in
-                   ignore
-                     (Session_store.put ctx.store
-                        (Session.create
-                           ~projectID:
-                             (Option.value (remote_string row "projectID")
-                                ~default:"global")
-                           ?title:(remote_string row "title")
-                           ?time_created:(time "created")
-                           ?time_updated:(time "updated") id))
-               | _ -> ())
-             rows
-       | _ -> ()));
   (* Startup resolving (handlers/default.ts + app.tsx): an explicit
      --session wins over --continue; a missing --session id is the
      newSessionID the first created session takes (not created up
@@ -13687,179 +11648,6 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
       else ask request
     in
     Tui_live.set_structured_error None;
-    match server_endpoint with
-    | Some endpoint ->
-        (* Remote drive: admit the prompt on the server session
-           (creating it with the local id when new), then poll
-           its messages and emit assistant text as it lands. *)
-        let session_id = session.Session.id in
-        let ensure_remote () =
-          match
-            remote_request endpoint ~method_:"GET"
-              ("/api/session/" ^ session_id) None
-          with
-          | Some (200, _) -> Ok ()
-          | _ ->
-              let payload =
-                Json.Object
-                  ([ ("id", Json.String session_id);
-                     ( "location",
-                       Json.Object
-                         [ ("directory", Json.String directory) ] );
-                     ("agent", Json.String agent_id) ]
-                   @
-                   if model.Message.id <> "" then
-                     [ ( "model",
-                         Json.Object
-                           ([ ("providerID", Json.String model.providerID);
-                              ("id", Json.String model.id) ]
-                            @
-                            match model.variant with
-                            | Some variant ->
-                                [ ("variant", Json.String variant) ]
-                            | None -> []) ) ]
-                   else [])
-              in
-              (match
-                 remote_request endpoint ~method_:"POST" "/api/session"
-                   (Some (Json.to_string payload))
-               with
-               | Some (code, _) when code >= 200 && code < 300 -> Ok ()
-               | Some (code, _) ->
-                   Error (Printf.sprintf "HTTP %d" code)
-               | None -> Error "Could not reach server")
-        in
-        (match ensure_remote () with
-         | Error message -> Error message
-         | Ok () ->
-             let message_id = Message.create_id () in
-             let payload =
-               Json.Object
-                 [ ("id", Json.String message_id);
-                   ("text", Json.String request.prompt);
-                   ("delivery", Json.String "steer") ]
-             in
-             (match
-                remote_request endpoint ~method_:"POST"
-                  ("/api/session/" ^ session_id ^ "/prompt")
-                  (Some (Json.to_string payload))
-              with
-              | Some (code, _) when code >= 200 && code < 300 ->
-                  emit (Turn.Step_start { index = 1 });
-                  let emitted = Hashtbl.create 8 in
-                  let deadline = Unix.gettimeofday () +. 600. in
-                  let rec poll () =
-                    if Unix.gettimeofday () > deadline then
-                      Error "Timed out waiting for the remote session"
-                    else
-                      match
-                        remote_data endpoint ~method_:"GET"
-                          ("/api/session/" ^ session_id
-                           ^ "/message?limit=200&order=asc")
-                          None
-                      with
-                      | Ok (Json.Array messages) ->
-                          let after =
-                            let rec go seen = function
-                              | [] -> []
-                              | m :: rest ->
-                                  if seen then m :: go true rest
-                                  else if
-                                    Json.find "id" m
-                                    = Some (Json.String message_id)
-                                  then go true rest
-                                  else go false rest
-                            in
-                            go false messages
-                          in
-                          List.iter
-                            (fun m ->
-                              if
-                                Json.find "type" m
-                                = Some (Json.String "assistant")
-                              then
-                                match
-                                  (remote_string m "id", Json.find "content" m)
-                                with
-                                | Some mid, Some (Json.Array parts) ->
-                                    let text =
-                                      String.concat ""
-                                        (List.filter_map
-                                           (fun part ->
-                                             match
-                                               ( Json.find "type" part,
-                                                 Json.find "text" part )
-                                             with
-                                             | Some (Json.String "text"),
-                                               Some (Json.String text) ->
-                                                 Some text
-                                             | _ -> None)
-                                           parts)
-                                    in
-                                    let already =
-                                      Option.value
-                                        (Hashtbl.find_opt emitted mid)
-                                        ~default:0
-                                    in
-                                    if String.length text > already then begin
-                                      if already = 0 then
-                                        emit
-                                          (Turn.Text_start
-                                             { id = mid; native = None });
-                                      emit
-                                        (Turn.Text_delta
-                                           {
-                                             id = mid;
-                                             text =
-                                               String.sub text already
-                                                 (String.length text - already);
-                                             native = None;
-                                           });
-                                      Hashtbl.replace emitted mid
-                                        (String.length text)
-                                    end
-                                | _ -> ())
-                            after;
-                          (match
-                             List.find_opt
-                               (fun m ->
-                                 Json.find "type" m
-                                 = Some (Json.String "idle"))
-                               after
-                           with
-                           | None ->
-                               Thread.delay 0.2;
-                               poll ()
-                           | Some idle ->
-                               Hashtbl.iter
-                                 (fun mid _ ->
-                                   emit
-                                     (Turn.Text_end
-                                        { id = mid; text = None; native = None }))
-                                 emitted;
-                               let outcome =
-                                 Option.value (remote_string idle "outcome")
-                                   ~default:"succeeded"
-                               in
-                               if outcome = "succeeded" then Ok ()
-                               else
-                                 let message =
-                                   match Json.find "error" idle with
-                                   | Some error ->
-                                       Option.value
-                                         (remote_string error "message")
-                                         ~default:("Session " ^ outcome)
-                                   | None -> "Session " ^ outcome
-                                 in
-                                 Error message)
-                      | _ ->
-                          Thread.delay 0.2;
-                          poll ()
-                  in
-                  poll ()
-              | Some (code, _) -> Error (Printf.sprintf "HTTP %d" code)
-              | None -> Error "Could not reach server"))
-    | None ->
     ensure_catalog ctx;
     match
       stream_turn ~ask ctx ~session ~agent_id ~model ~emit
@@ -13883,7 +11671,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
   let usage_loading = ref false in
   let usage_loaded_at = ref 0. in
   let usage_service =
-    Usage_limits.make_service
+    Lite_stub.Usage_limits.make_service
       ~credential:(fun () ->
         (* usage-limits.ts get(): integrations.connection.active +
            resolve, so an expiring Console OAuth token refreshes
@@ -13899,7 +11687,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                   (Lite_stub.unavailable
                      "OAuth credentials (use an API key, or the full build)")
             | value -> Ok (Some value)))
-      ~http:Usage_limits.engine_http
+      ~http:Lite_stub.Usage_limits.engine_http
       ~refresh:Provider_refresh.request
       ~now_ms:(fun () -> int_of_float (Unix.gettimeofday () *. 1000.))
   in
@@ -13914,9 +11702,9 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
         (Thread.create
            (fun () ->
              (try
-                match Usage_limits.get usage_service with
+                match Lite_stub.Usage_limits.get usage_service with
                 | Ok (Some info) ->
-                    usage_cache := Some (Usage_limits.info_to_json info);
+                    usage_cache := Some (Lite_stub.Usage_limits.info_to_json info);
                     usage_loaded_at := Unix.gettimeofday ()
                 | Ok None ->
                     usage_cache := Some Json.Null;
@@ -13932,7 +11720,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
     !usage_cache
   in
   let console_signed_in () =
-    Usage_limits.signed_in
+    Lite_stub.Usage_limits.signed_in
       (Option.map
          (fun (entry : Credential.entry) -> entry.value)
          (Credential.active_entry ctx.credentials "opencode"))
@@ -13946,10 +11734,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
       store = ctx.store;
       deep = Some ctx.deep;
       current_session_id = Some session.id;
-      server_urls =
-        (match server_endpoint with
-         | Some endpoint -> [ endpoint.Service.url ]
-         | None -> Tui_data.server_urls ~port:0xc0de ());
+      server_urls = Tui_data.server_urls ~port:0xc0de ();
       signed_in = console_signed_in ();
       fetch_limits;
       project_info =
@@ -14277,14 +12062,14 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
            {
              screens with
              Tui_screens.workspace_roots =
-               Worktree.list wiring.Worktree_wire.service project;
+               Lite_stub.Worktree.list wiring.Lite_stub.Worktree_wire.service project;
              workspace_sessions =
                Session_store.list ctx.store
                  ~project_id:!current_session.Session.projectID
                  ~limit:200 ()
                |> List.map (fun (sess : Session.t) ->
                       {
-                        Worktree.session_id = sess.Session.id;
+                        Lite_stub.Worktree.session_id = sess.Session.id;
                         parent_id = sess.Session.parentID;
                         project_id = sess.Session.projectID;
                         directory = sess.Session.location.directory;
@@ -14648,9 +12433,6 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
               (match result with
                | Ok () ->
                    Goal_wire.notify_deleted session_id;
-                   Claude_agent.remove ~getenv:Sys.getenv_opt
-                     ~storage:(Claude_agent.default_storage ())
-                     session_id;
                    Tui_wiring.save_pinned
                      (List.filter
                         (fun pinned -> pinned <> session_id)
@@ -14787,7 +12569,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                        with
                        | Ok (Some (Json.Array items)) ->
                            Ok
-                             (List.map Tui_automations.row_of_json
+                             (List.map Lite_stub.Automations.row_of_json
                                 items)
                        | Ok _ -> Ok []
                        | Error message -> Error message
@@ -14815,7 +12597,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                      done_
                        (match result with
                         | Ok data ->
-                            ( Option.map Tui_automations.row_of_json
+                            ( Option.map Lite_stub.Automations.row_of_json
                                 data,
                               None )
                         | Error message -> (None, Some message)))
@@ -14871,9 +12653,9 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                 workspace_wiring_for_session ctx !current_session
               in
               ignore
-                (Worktree.remove wiring.Worktree_wire.service project
+                (Lite_stub.Worktree.remove wiring.Lite_stub.Worktree_wire.service project
                    {
-                     Worktree.project_id =
+                     Lite_stub.Worktree.project_id =
                        !current_session.Session.projectID;
                      directory;
                      force = false;
@@ -14884,7 +12666,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                 workspace_wiring_for_session ctx !current_session
               in
               ignore
-                (Worktree.refresh wiring.Worktree_wire.service project));
+                (Lite_stub.Worktree.refresh wiring.Lite_stub.Worktree_wire.service project));
           on_open_new_worktree =
             (fun project_id name ->
               (* dialog-open.tsx onConfirm: worktree.create then
@@ -14912,22 +12694,22 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                       ~id:project_id ~worktree:checkout
                   in
                   (match
-                     Worktree.create wiring.Worktree_wire.service project
+                     Lite_stub.Worktree.create wiring.Lite_stub.Worktree_wire.service project
                        {
-                         Worktree.project_id;
+                         Lite_stub.Worktree.project_id;
                          from = Some checkout;
                          branch = None;
                          directory = None;
                          name;
                        }
                    with
-                   | Error error -> Error (Worktree.error_message error)
+                   | Error error -> Error (Lite_stub.Worktree.error_message error)
                    | Ok created ->
                        let fresh =
                          Session.create_new ~projectID:project_id
                            ~location:
                              {
-                               Session.directory = created.Worktree.directory;
+                               Session.directory = created.Lite_stub.Worktree.directory;
                                workspaceID = None;
                              }
                            ()
@@ -14941,18 +12723,18 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
               let session = !current_session in
               let directory_result =
                 match selection with
-                | Worktree.Directory { directory; _ } -> Ok directory
-                | Worktree.New name ->
+                | Lite_stub.Worktree.Directory { directory; _ } -> Ok directory
+                | Lite_stub.Worktree.New name ->
                     let wiring, project =
                       workspace_wiring_for_session ctx session
                     in
                     (match
-                       Worktree.create wiring.Worktree_wire.service
+                       Lite_stub.Worktree.create wiring.Lite_stub.Worktree_wire.service
                          project
                          {
-                           Worktree.project_id =
+                           Lite_stub.Worktree.project_id =
                              session.Session.projectID;
-                           from = Some project.Worktree.worktree;
+                           from = Some project.Lite_stub.Worktree.worktree;
                            branch = None;
                            directory = None;
                            name =
@@ -14960,9 +12742,9 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                               else Some (String.trim name));
                          }
                      with
-                     | Ok created -> Ok created.Worktree.directory
+                     | Ok created -> Ok created.Lite_stub.Worktree.directory
                      | Error error ->
-                         Error (Worktree.error_message error))
+                         Error (Lite_stub.Worktree.error_message error))
               in
               match directory_result with
               | Error _ as e -> e
@@ -16387,57 +14169,7 @@ let auth_list_command args =
             in
             (match explicit_server_endpoint parsed with
             | Error message -> prerr_endline message; 1
-            | Ok (Some endpoint) -> (
-                match remote_data endpoint ~method_:"GET" "/api/integration" None with
-                | Error message -> prerr_endline message; 1
-                | Ok (Json.Array rows) ->
-                    let integrations =
-                      List.filter_map
-                        (fun row ->
-                          match (remote_string row "id", remote_string row "name") with
-                          | Some id, Some name ->
-                              let connections =
-                                match Json.find "connections" row with
-                                | Some (Json.Array conns) ->
-                                    List.filter_map
-                                      (fun conn ->
-                                        match remote_string conn "type" with
-                                        | Some "credential" -> (
-                                            match
-                                              ( remote_string conn "id",
-                                                remote_string conn "label",
-                                                remote_string conn "method" )
-                                            with
-                                            | Some cid, Some label, Some meth ->
-                                                Some
-                                                  (Auth_models.Credential_connection
-                                                     {
-                                                       id = cid;
-                                                       label;
-                                                       method_name = meth;
-                                                       status = None;
-                                                       identity = None;
-                                                     })
-                                            | _ -> None)
-                                        | Some "env" -> (
-                                            match remote_string conn "name" with
-                                            | Some name ->
-                                                Some
-                                                  (Auth_models.Env_connection
-                                                     { name; status = None })
-                                            | None -> None)
-                                        | _ -> None)
-                                      conns
-                                | _ -> []
-                              in
-                              Some { Auth_models.id; name; connections }
-                          | _ -> None)
-                        rows
-                    in
-                    print_string (Auth_models.auth_list_output ~format integrations);
-                    0
-                | Ok _ -> prerr_endline "Invalid response from server"; 1)
-            | Ok None ->
+            | Ok () ->
             let ctx = load_context () in
             print_string
               (Auth_models.auth_list_output ~format (integrations ctx));
@@ -16480,21 +14212,8 @@ let models_command args =
             (unexpected_positionals parsed.positionals)
         else
           match explicit_server_endpoint parsed with
-          | Error message ->
-              raise
-                (server_connection_error ~handler:"models"
-                   ~chunk:"chunk-bkn7n8f0.js" ~resolve_at:"2:1046"
-                   ~definition_at:"2:1005" message)
-          | Ok (Some endpoint) -> (
-              match remote_data endpoint ~method_:"GET" "/api/model" None with
-              | Error message -> prerr_endline message; 1
-              | Ok (Json.Array rows) ->
-                  (* commands/models.rs text(): a malformed row
-                     still prints, as undefined/JSON fields *)
-                  print_string (Auth_models.models_output_of_json rows);
-                  0
-              | Ok _ -> prerr_endline "Invalid response from server"; 1)
-          | Ok None -> begin
+          | Error message -> prerr_endline message; 1
+          | Ok () -> begin
           let ctx = load_context () in
           let available =
             Free_models.available_catalog ~getenv:Sys.getenv_opt
@@ -16561,63 +14280,7 @@ let session_list_command args =
             require_positionals ~help:session_list_help ~max:0 parsed;
             (match explicit_server_endpoint parsed with
              | Error message -> prerr_endline message; 1
-             | Ok (Some endpoint) -> (
-                 let limit = Option.value max_count ~default:100 in
-                 match
-                   remote_data endpoint ~method_:"GET"
-                     (Printf.sprintf "/api/session?limit=%d&order=desc&%s" limit
-                       (remote_location_query ()))
-                     None
-                 with
-                 | Error message -> prerr_endline message; 1
-                 | Ok (Json.Array rows) ->
-                     let directory = Sys.getcwd () in
-                     let entries =
-                       List.filter_map
-                         (fun row ->
-                           match remote_string row "id" with
-                           | None -> None
-                           | Some id ->
-                               let time name =
-                                 match Json.find "time" row with
-                                 | Some t -> (
-                                     match Json.find name t with
-                                     | Some (Json.Number raw) ->
-                                         Int64.of_string_opt raw
-                                     | _ -> None)
-                                 | None -> None
-                               in
-                               let session =
-                                 Session.create
-                                   ~projectID:
-                                     (Option.value
-                                        (remote_string row "projectID")
-                                        ~default:"global")
-                                   ?title:(remote_string row "title")
-                                   ?time_created:(time "created")
-                                   ?time_updated:(time "updated") id
-                               in
-                               Some
-                                 {
-                                   Session_cmd.session;
-                                   project_id =
-                                     Option.value
-                                       (remote_string row "projectID")
-                                       ~default:"global";
-                                   directory =
-                                     (match Json.find "location" row with
-                                      | Some loc ->
-                                          Option.value
-                                            (remote_string loc "directory")
-                                            ~default:directory
-                                      | None -> directory);
-                                 })
-                         rows
-                     in
-                     print_string (Session_cmd.list_output format entries);
-                     0
-                 | Ok _ -> prerr_endline "Invalid response from server"; 1)
-             | Ok None ->
+             | Ok () ->
             let ctx = load_context () in
             let directory = Sys.getcwd () in
             print_string
@@ -16665,22 +14328,7 @@ let session_delete_command args =
             else
             match explicit_server_endpoint parsed with
             | Error message -> prerr_endline message; 1
-            | Ok (Some endpoint) -> (
-                match
-                  remote_request endpoint ~method_:"DELETE"
-                    ("/api/session/" ^ session_id) None
-                with
-                | Some (code, _) when code >= 200 && code < 300 ->
-                    Printf.printf "Session %s deleted\n" session_id;
-                    0
-                | Some (404, _) ->
-                    prerr_endline ("Session not found: " ^ session_id);
-                    1
-                | Some (code, _) ->
-                    prerr_endline (Printf.sprintf "HTTP %d" code);
-                    1
-                | None -> prerr_endline "Could not reach server"; 1)
-            | Ok None ->
+            | Ok () ->
             let ctx = load_context () in
             let result = Session_cmd.delete ctx.store session_id in
             (match result with
@@ -16840,19 +14488,6 @@ let session_export_command args =
     | Ok parsed -> (
         require_positionals ~help:session_export_help ~max:1 parsed;
         let sanitize = has_bool parsed "--sanitize" in
-        let export_remote endpoint session_id =
-          let path =
-            "/api/experimental/session/" ^ session_id ^ "/export"
-            ^ if sanitize then "?sanitize=true" else ""
-          in
-          match remote_data endpoint ~method_:"GET" path None with
-          | Ok data ->
-              print_string (Json.to_string_pretty data ^ "\n");
-              0
-          | Error message ->
-              prerr_endline message;
-              1
-        in
         let export_local session_id =
           let ctx = load_context () in
           let directory = Sys.getcwd () in
@@ -16882,8 +14517,7 @@ let session_export_command args =
               | Error message ->
                   prerr_endline message;
                   1
-              | Ok (Some endpoint) -> export_remote endpoint session_id
-              | Ok None -> export_local session_id)
+              | Ok () -> export_local session_id)
         | [] ->
             if not (Unix.isatty Unix.stdin && Unix.isatty Unix.stderr) then begin
               (* an explicit --server still resolves first, like
@@ -16901,70 +14535,33 @@ let session_export_command args =
               | Error message ->
                   prerr_endline message;
                   1
-              | Ok endpoint ->
+              | Ok () ->
                   let sessions =
-                    match endpoint with
-                    | Some endpoint -> (
-                        match
-                          remote_data endpoint ~method_:"GET"
-                            (Printf.sprintf
-                               "/api/session?limit=%d&order=desc&parentID=null&%s"
-                               Session_cmd.export_picker_limit
-                               (remote_location_query ()))
-                            None
-                        with
-                        | Ok (Json.Array rows) ->
-                            List.filter_map
-                              (fun row ->
-                                match remote_string row "id" with
-                                | None -> None
-                                | Some id ->
-                                    let updated =
-                                      match Json.find "time" row with
-                                      | Some t -> (
-                                          match Json.find "updated" t with
-                                          | Some (Json.Number raw) ->
-                                              Option.value
-                                                (Int64.of_string_opt raw)
-                                                ~default:0L
-                                          | _ -> 0L)
-                                      | None -> 0L
-                                    in
-                                    Some
-                                      ( id,
-                                        Session_cmd.export_picker_label ~id
-                                          (remote_string row "title"),
-                                        updated ))
-                              rows
-                        | _ -> [])
-                    | None ->
-                        let ctx = load_context () in
-                        let listed =
-                          Session_store.list ctx.store
-                            ~parent:Session_store.Root
-                            ~directory:(Sys.getcwd ())
-                            ~limit:Session_cmd.export_picker_limit ()
-                        in
-                        let sessions =
-                          List.map
-                            (fun session ->
-                              ( session.Session.id,
-                                Session_cmd.export_picker_label
-                                  ~id:session.Session.id
-                                  session.Session.title,
-                                session.Session.time_updated ))
-                            listed
-                        in
-                        close_context ctx;
-                        sessions
+                    let ctx = load_context () in
+                    let listed =
+                      Session_store.list ctx.store
+                        ~parent:Session_store.Root
+                        ~directory:(Sys.getcwd ())
+                        ~limit:Session_cmd.export_picker_limit ()
+                    in
+                    let sessions =
+                      List.map
+                        (fun session ->
+                          ( session.Session.id,
+                            Session_cmd.export_picker_label
+                              ~id:session.Session.id
+                              session.Session.title,
+                            session.Session.time_updated ))
+                        listed
+                    in
+                    close_context ctx;
+                    sessions
                   in
                   match export_picker sessions with
                   | `Empty -> 0
                   | `Cancelled -> 130
                   | `Selected session_id -> (
-                      match endpoint with
-                      | Some endpoint -> export_remote endpoint session_id
-                      | None -> export_local session_id)))
+                      export_local session_id)))
 
 let read_file path =
   let channel = open_in_bin path in
@@ -17006,7 +14603,7 @@ let session_import_command args =
                 && (String.sub file 0 7 = "http://"
                    || String.sub file 0 8 = "https://")
               then
-                match Credential_chain.http ~meth:"GET" file with
+                match wellknown_http.Wellknown.get ~url:file ~headers:[] with
                 | Ok (status, body) when status >= 200 && status < 300 ->
                     Ok body
                 | Ok (status, _) ->
@@ -17099,325 +14696,9 @@ let acp_command args =
         else if has_bool parsed "--login" then auth_login_command []
         else error_exit acp_help (Lite_stub.unavailable "the ACP server")
 
-let stats_of_store store options range : Stats_debug.stats =
-  let in_range ms =
-    let ms = Int64.to_float ms in
-    ms < range.Stats_debug.to_ms
-    && (match range.from_ms with None -> true | Some from -> ms >= from)
-  in
-  let sessions =
-    Session_store.list store ~limit:100000 ()
-    |> List.filter (fun (s : Session.t) -> in_range s.time_created)
-  in
-  let prompts = ref 0 and steps = ref 0 in
-  let tokens = ref Stats_debug.zero_tokens in
-  let cost = ref 0. in
-  let models = Hashtbl.create 16 in
-  let tools = Hashtbl.create 16 in
-  let activity = Hashtbl.create 64 in
-  let add_tokens (t : Message.tokens) =
-    let cur = !tokens in
-    tokens :=
-      {
-        Stats_debug.input = cur.input +. t.input;
-        output = cur.output +. t.output;
-        reasoning = cur.reasoning +. t.reasoning;
-        cache_read = cur.cache_read +. t.cache_read;
-        cache_write = cur.cache_write +. t.cache_write;
-      }
-  in
-  List.iter
-    (fun (listed : Session.t) ->
-      (* listed may be metadata; scan history uncached, one
-         session at a time, without pinning it in the store *)
-      let session =
-        Option.value
-          (Session_store.load_uncached store listed.Session.id)
-          ~default:listed
-      in
-      List.iter
-        (fun message ->
-          if in_range (Message.time_created message) then
-            match message with
-            | Message.User _ -> incr prompts
-            | Message.Assistant m ->
-                incr steps;
-                let day =
-                  let lt =
-                    Unix.localtime
-                      (Int64.to_float m.base.time_created /. 1000.)
-                  in
-                  Printf.sprintf "%04d-%02d-%02d" (lt.tm_year + 1900)
-                    (lt.tm_mon + 1) lt.tm_mday
-                in
-                Hashtbl.replace activity day
-                  (1 + Option.value (Hashtbl.find_opt activity day) ~default:0);
-                (match m.tokens with Some t -> add_tokens t | None -> ());
-                let mcost = Option.value m.cost ~default:0. in
-                cost := !cost +. mcost;
-                let key =
-                  (m.model.providerID, m.model.id, m.model.variant)
-                in
-                let usage =
-                  Option.value (Hashtbl.find_opt models key)
-                    ~default:
-                      {
-                        Stats_debug.provider_id = m.model.providerID;
-                        model_id = m.model.id;
-                        variant = m.model.variant;
-                        steps = 0;
-                        tokens = Stats_debug.zero_tokens;
-                        cost = 0.;
-                      }
-                in
-                let mtokens =
-                  match m.tokens with
-                  | None -> usage.tokens
-                  | Some t ->
-                      {
-                        Stats_debug.input = usage.tokens.input +. t.input;
-                        output = usage.tokens.output +. t.output;
-                        reasoning = usage.tokens.reasoning +. t.reasoning;
-                        cache_read =
-                          usage.tokens.cache_read +. t.cache_read;
-                        cache_write =
-                          usage.tokens.cache_write +. t.cache_write;
-                      }
-                in
-                Hashtbl.replace models key
-                  {
-                    usage with
-                    steps = usage.steps + 1;
-                    tokens = mtokens;
-                    cost = usage.cost +. mcost;
-                  };
-                List.iter
-                  (function
-                    | Message.Tool { name; state; _ } ->
-                        let usage =
-                          Option.value (Hashtbl.find_opt tools name)
-                            ~default:
-                              {
-                                Stats_debug.name;
-                                calls = 0;
-                                succeeded = 0;
-                                failed = 0;
-                                unfinished = 0;
-                                duration_p50 = None;
-                              }
-                        in
-                        let usage =
-                          match state with
-                          | Message.Completed _ ->
-                              {
-                                usage with
-                                calls = usage.calls + 1;
-                                succeeded = usage.succeeded + 1;
-                              }
-                          | Message.Error _ ->
-                              {
-                                usage with
-                                calls = usage.calls + 1;
-                                failed = usage.failed + 1;
-                              }
-                          | Message.Streaming _ | Message.Running _ ->
-                              {
-                                usage with
-                                calls = usage.calls + 1;
-                                unfinished = usage.unfinished + 1;
-                              }
-                        in
-                        Hashtbl.replace tools name usage
-                    | Message.Text _ | Message.Reasoning _ | Message.Compaction_part _ -> ())
-                  m.content
-            | _ -> ())
-        (Session.history session))
-    sessions;
-  let tool_list =
-    Hashtbl.fold (fun _ usage acc -> usage :: acc) tools []
-    |> List.sort (fun a b -> compare b.Stats_debug.calls a.calls)
-  in
-  let totals =
-    List.fold_left
-      (fun acc (u : Stats_debug.tool_usage) ->
-        {
-          Stats_debug.t_calls = acc.Stats_debug.t_calls + u.calls;
-          t_succeeded = acc.t_succeeded + u.succeeded;
-          t_failed = acc.t_failed + u.failed;
-          t_unfinished = acc.t_unfinished + u.unfinished;
-        })
-      {
-        Stats_debug.t_calls = 0;
-        t_succeeded = 0;
-        t_failed = 0;
-        t_unfinished = 0;
-      }
-      tool_list
-  in
-  let activity_list =
-    Hashtbl.fold
-      (fun date steps acc -> { Stats_debug.date; steps } :: acc)
-      activity []
-    |> List.sort (fun a b -> String.compare a.Stats_debug.date b.date)
-  in
-  let streak =
-    let today =
-      let lt = Unix.localtime (Unix.gettimeofday ()) in
-      Stats_debug.days_from_civil (lt.tm_year + 1900) (lt.tm_mon + 1)
-        lt.tm_mday
-    in
-    let active =
-      List.map
-        (fun (a : Stats_debug.activity) ->
-          match String.split_on_char '-' a.date with
-          | [ y; m; d ] ->
-              Stats_debug.days_from_civil (int_of_string y) (int_of_string m)
-                (int_of_string d)
-          | _ -> -1)
-        activity_list
-    in
-    let rec go day count =
-      if List.mem day active then go (day - 1) (count + 1) else count
-    in
-    if List.mem today active then go today 0 else go (today - 1) 0
-  in
-  {
-    Stats_debug.range_from_ms =
-      Option.value range.from_ms ~default:0.;
-    range_to_ms = range.to_ms;
-    sessions =
-      List.length
-        (List.filter
-           (fun (s : Session.t) -> s.parentID = None)
-           sessions);
-    subagents =
-      List.length
-        (List.filter
-           (fun (s : Session.t) -> s.parentID <> None)
-           sessions);
-    prompts = !prompts;
-    steps = !steps;
-    tokens = !tokens;
-    cost = !cost;
-    tools =
-      (match Stats_debug.requested_tool_mode options with
-       | Stats_debug.Mode_none -> Stats_debug.Tools_none
-       | Mode_summary -> Tools_summary totals
-       | Mode_detail -> Tools_detail (totals, tool_list));
-    active_days = List.length activity_list;
-    streak;
-    activity = activity_list;
-    models =
-      Hashtbl.fold (fun _ usage acc -> usage :: acc) models []
-      |> List.sort
-           (fun (a : Stats_debug.model_usage) (b : Stats_debug.model_usage) ->
-             compare b.steps a.steps);
-  }
-
-let stats_command args =
-  if has_help args then begin
-    print_string stats_help;
-    0
-  end
-  else if has_version args then print_version ()
-  else
-    match
-      parse_spec ~command:"opencode stats"
-        ~value_flags:
-          [
-            ("--days", "--days"); ("--year", "--year");
-            ("--project", "--project"); ("--limit", "--limit");
-          ]
-        ~bool_flags:[ "--all"; "--models"; "--tools"; "--cost"; "--full"; "--json" ]
-        args
-    with
-    | Error message -> error_exit stats_help message
-    | Ok parsed -> (
-        let int_flag name =
-          match value_of parsed name with
-          | None -> Ok None
-          | Some text -> Result.map Option.some (parse_int_flag name text)
-        in
-        match (int_flag "--days", int_flag "--year", int_flag "--limit") with
-        | Error message, _, _ | _, Error message, _ | _, _, Error message ->
-            error_exit stats_help message
-        | Ok days, Ok year, Ok limit -> (
-            let options =
-              {
-                Stats_debug.days;
-                year;
-                all = has_bool parsed "--all";
-                project = value_of parsed "--project";
-                models = has_bool parsed "--models";
-                tools = has_bool parsed "--tools";
-                cost = has_bool parsed "--cost";
-                full = has_bool parsed "--full";
-                limit = Option.value limit ~default:5;
-                json = has_bool parsed "--json";
-              }
-            in
-            match Stats_debug.validate_stats_options options with
-            | Error message ->
-                (* handlers/stats.ts catches its own failure: bare
-                   message on stderr, exitCode 1, no failed log. *)
-                prerr_endline message;
-                1
-            | Ok options ->
-                require_positionals ~help:stats_help ~max:0 parsed;
-                let now_ms = Unix.gettimeofday () *. 1000. in
-                let range = Stats_debug.stats_range ~now_ms options in
-                let remote_stats =
-                  match explicit_server_endpoint parsed with
-                  | Error message -> `Error message
-                  | Ok None -> `Local
-                  | Ok (Some endpoint) ->
-                      let tools_mode =
-                        if options.tools || options.full then "detail"
-                        else "summary"
-                      in
-                      let path =
-                        Printf.sprintf
-                          "/api/experimental/session/stats?tools=%s&to=%.0f%s"
-                          tools_mode range.to_ms
-                          (match range.from_ms with
-                           | Some from_ms -> Printf.sprintf "&from=%.0f" from_ms
-                           | None -> "")
-                      in
-                      (match remote_data endpoint ~method_:"GET" path None with
-                       | Ok data -> `Remote (Stats_debug.stats_of_json data)
-                       | Error message -> `Error message)
-                in
-                match remote_stats with
-                | `Error message -> prerr_endline message; 1
-                | (`Local | `Remote _) as source ->
-                let ctx =
-                  match source with `Local -> Some (load_context ()) | _ -> None
-                in
-                let stats =
-                  match (source, ctx) with
-                  | `Remote stats, _ -> stats
-                  | _, Some ctx -> stats_of_store ctx.store options range
-                  | _ -> assert false
-                in
-                let width =
-                  match Sys.getenv_opt "COLUMNS" with
-                  | Some text ->
-                      Option.value (int_of_string_opt text) ~default:80
-                  | None -> 80
-                in
-                let color =
-                  Unix.isatty Unix.stdout && Sys.getenv_opt "NO_COLOR" = None
-                in
-                print_endline
-                  (Stats_debug.stats_output stats options ~label:range.label
-                     ~color ~width ~colorfgbg:(Sys.getenv_opt "COLORFGBG"));
-                Option.iter close_context ctx;
-                0))
-
-(* --- service / serve --- *)
-
-let service_command_line () =
-  [ self_executable (); "serve"; "--service" ]
+let stats_command _args =
+  prerr_endline (Lite_stub.unavailable "the stats command");
+  1
 
 let service_simple_command name description action args =
   if has_help args then begin
@@ -17439,44 +14720,6 @@ let service_simple_command name description action args =
             (unexpected_positionals parsed.positionals)
         else action ()
 
-let service_error_frames operation =
-  match operation with
-  | "get" ->
-      [ "at w (/$bunfs/root/chunk-f5xmjx72.js:2:3621)";
-        "at <anonymous> (/$bunfs/root/chunk-f5xmjx72.js:3:781)";
-        "at cli.service-config.get (/$bunfs/root/chunk-sedvnsaa.js:2:904)";
-        "at cli.service-config.get (definition) \
-         (/$bunfs/root/chunk-f5xmjx72.js:3:618)";
-        "at cli.service.get (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-        "at cli.service.get (definition) \
-         (/$bunfs/root/chunk-sedvnsaa.js:2:840)" ]
-  | "set" ->
-      [ "at w (/$bunfs/root/chunk-f5xmjx72.js:2:3621)";
-        "at <anonymous> (/$bunfs/root/chunk-f5xmjx72.js:3:1342)";
-        "at cli.service-config.set (/$bunfs/root/chunk-et713jd9.js:2:911)";
-        "at cli.service-config.set (definition) \
-         (/$bunfs/root/chunk-f5xmjx72.js:3:1291)";
-        "at cli.service.set (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-        "at cli.service.set (definition) \
-         (/$bunfs/root/chunk-et713jd9.js:2:819)" ]
-  | _ ->
-      [ "at w (/$bunfs/root/chunk-f5xmjx72.js:2:3621)";
-        "at <anonymous> (/$bunfs/root/chunk-f5xmjx72.js:3:2693)";
-        "at cli.service-config.unset (/$bunfs/root/chunk-8r7yc2z4.js:2:861)";
-        "at cli.service-config.unset (definition) \
-         (/$bunfs/root/chunk-f5xmjx72.js:3:2642)";
-        "at cli.service.unset (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-        "at cli.service.unset (definition) \
-         (/$bunfs/root/chunk-8r7yc2z4.js:2:817)" ]
-
-let service_result = function
-  | Ok endpoint ->
-      print_endline endpoint.Service.url;
-      0
-  | Error message ->
-      prerr_endline message;
-      1
-
 let service_get_command args =
   if has_help args then begin
     print_string service_get_help;
@@ -17491,21 +14734,8 @@ let service_get_command args =
     | Error message -> error_exit service_get_help message
     | Ok parsed -> (
         require_positionals ~help:service_get_help ~max:2 parsed;
-        let key, name =
-          match parsed.positionals with
-          | [] -> (None, None)
-          | [ key ] -> (Some key, None)
-          | key :: name :: _ -> (Some key, Some name)
-        in
-        match
-          Service.service_get (Platform.Paths.current ()) ?key ?name ()
-        with
-        | Ok output ->
-            print_endline output;
-            0
-        | Error message ->
-            raise (handler_die message (service_error_frames "get")))
-
+        prerr_endline (Lite_stub.unavailable "the background service");
+        1)
 let service_set_command args =
   if has_help args then begin
     print_string service_set_help;
@@ -17524,19 +14754,9 @@ let service_set_command args =
         | [] -> error_exit service_set_help "Missing required argument: key"
         | [ _ ] ->
             error_exit service_set_help "Missing required argument: value"
-        | key :: value :: rest -> (
-            let nested_value =
-              match rest with [] -> None | v :: _ -> Some v
-            in
-            match
-              Service.service_set (Platform.Paths.current ())
-                ~stop_service:(fun () -> Service.stop ()) ~key ~value
-                ?nested_value ()
-            with
-            | Ok () -> 0
-            | Error message ->
-                raise (handler_die message (service_error_frames "set"))))
-
+        | _key :: _value :: _rest ->
+            prerr_endline (Lite_stub.unavailable "the background service");
+            1)
 let service_unset_command args =
   if has_help args then begin
     print_string service_unset_help;
@@ -17553,17 +14773,9 @@ let service_unset_command args =
         require_positionals ~help:service_unset_help ~max:2 parsed;
         match parsed.positionals with
         | [] -> error_exit service_unset_help "Missing required argument: key"
-        | key :: rest -> (
-            let name = match rest with [] -> None | n :: _ -> Some n in
-            match
-              Service.service_unset (Platform.Paths.current ())
-                ~stop_service:(fun () -> Service.stop ()) ~key ?name ()
-            with
-            | Ok () -> 0
-            | Error message ->
-                raise
-                  (handler_die message (service_error_frames "unset"))))
-
+        | _key :: _rest ->
+            prerr_endline (Lite_stub.unavailable "the background service");
+            1)
 let service_command args =
   parent_dispatch ~help:service_help ~command:"opencode service"
     ~subs:
@@ -17598,7 +14810,7 @@ let service_command args =
       ]
     args
 
-(* Serve lifecycle identical to Service.run_serve (registration,
+(* Serve lifecycle identical to Lite_stub.Service.run_serve (registration,
    password, listening line), but the accept loop is
    Server_events.serve_fd so event.subscribe streams stay open and
    observe mutations published by the wrapped handlers. The
@@ -18943,202 +16155,9 @@ let plugin_command args =
 
 (* --- debug --- *)
 
-let debug_paths_command args =
-  if has_help args then begin
-    print_string debug_paths_help;
-    0
-  end
-  else if has_version args then print_version ()
-  else
-    match
-      parse_spec ~command:"opencode debug paths" ~value_flags:[]
-        ~bool_flags:[] args
-    with
-    | Error message -> error_exit debug_paths_help message
-    | Ok parsed ->
-        let paths = Platform.Paths.current () in
-        (match parsed.positionals with
-         | [] ->
-             List.iter
-               (fun (key, value) -> Printf.printf "%-10s %s\n" key value)
-               (Platform.Paths.entries paths);
-             0
-         | name :: extras -> (
-             match Platform.Paths.get paths name with
-             | Some value ->
-                 if extras <> [] then
-                   error_exit debug_paths_help
-                     (unexpected_positionals extras)
-                 else begin
-                   print_endline value;
-                   0
-                 end
-             | None ->
-                 error_exit debug_paths_help
-                   (Printf.sprintf
-                      "Invalid value for argument <name>: \"%s\". Expected: \"db\" | \"home\" | \"data\" | \"config\" | \"cache\" | \"state\" | \"tmp\" | \"bin\" | \"log\" | \"repos\""
-                      name)))
-
-let debug_agents_command args =
-  if has_help args then begin
-    print_string debug_agents_help;
-    0
-  end
-  else if has_version args then print_version ()
-  else
-    match
-      parse_spec ~command:"opencode debug agents" ~value_flags:[]
-        ~bool_flags:[] args
-    with
-    | Error message -> error_exit debug_agents_help message
-    | Ok parsed ->
-        require_positionals ~help:debug_agents_help ~max:0 parsed;
-        let ctx = load_context () in
-        let registry = ctx.agents in
-        print_endline
-          (Stats_debug.debug_agents_output
-             (Agent.list registry
-              |> List.sort (fun (a : Agent.info) (b : Agent.info) ->
-                     String.compare a.id b.id)
-              |> List.map server_agent_json));
-        close_context ctx;
-        0
-
-let config_entry_json = function
-  | Config_load.Document { path; info } ->
-      Json.Object
-        ([ ("type", Json.String "document") ]
-        @ (match path with
-           | Some path -> [ ("path", Json.String path) ]
-           | None -> [])
-        @ [ ("info", Config.info_to_json info) ])
-  | Config_load.Directory path ->
-      Json.Object
-        [ ("type", Json.String "directory"); ("path", Json.String path) ]
-  | Config_load.Integration { info; _ } ->
-      Json.Object
-        [ ("type", Json.String "document");
-          ("info", Config.info_to_json info) ]
-  | Config_load.Wellknown { info; _ } ->
-      Json.Object
-        [ ("type", Json.String "document");
-          ("info", Config.info_to_json info) ]
-
-let debug_config_command args =
-  if has_help args then begin
-    print_string debug_config_help;
-    0
-  end
-  else if has_version args then print_version ()
-  else
-    match
-      parse_spec ~command:"opencode debug config" ~value_flags:[]
-        ~bool_flags:[] args
-    with
-    | Error message -> error_exit debug_config_help message
-    | Ok parsed ->
-        require_positionals ~help:debug_config_help ~max:0 parsed;
-        let ctx = load_context () in
-        print_endline
-          (Stats_debug.debug_config_output
-             (Json.Array (List.map config_entry_json ctx.config_entries)));
-        close_context ctx;
-        0
-
-let debug_heap_dump_command args =
-  if has_help args then begin
-    print_string debug_heap_dump_help;
-    0
-  end
-  else if has_version args then print_version ()
-  else
-    match
-      parse_spec ~server_flags:false ~command:"opencode debug heap-dump"
-        ~value_flags:
-          [ ("--directory", "--directory"); ("--server", "--server") ]
-        ~bool_flags:[] args
-    with
-    | Error message -> error_exit debug_heap_dump_help message
-    | Ok parsed -> (
-        require_positionals ~help:debug_heap_dump_help ~max:0 parsed;
-        match
-          (match value_of parsed "--server" with
-           | Some url -> Some { Service.url; password = None }
-           | None -> Service.discover ())
-        with
-        | None ->
-            prerr_endline Stats_debug.heap_dump_no_server_error;
-            1
-        | Some endpoint ->
-            let directory =
-              Stats_debug.heap_dump_directory ~cwd:(Sys.getcwd ())
-                (value_of parsed "--directory")
-            in
-            let base =
-              let url = endpoint.Service.url in
-              if String.length url > 0 && url.[String.length url - 1] = '/'
-              then String.sub url 0 (String.length url - 1)
-              else url
-            in
-            let url =
-              base ^ "/api/debug/heap-dump"
-              ^ (match directory with
-                 | Some dir ->
-                     "?directory=" ^ Credential_chain.url_encode dir
-                 | None -> "")
-            in
-            (match
-               Credential_chain.http ~meth:"POST"
-                 ~headers:(Service.auth_headers endpoint) url
-             with
-             | Ok (404, _) ->
-                 prerr_endline
-                   (Stats_debug.heap_dump_unsupported_error endpoint.url);
-                 1
-             | Ok (status, body) when status >= 200 && status < 300 -> (
-                 match Json.parse body with
-                 | Ok json -> (
-                     match Json.find "path" json with
-                     | Some (Json.String path) ->
-                         if
-                           Stats_debug.heap_dump_directory_ignored ~directory
-                             ~snapshot_path:path
-                         then
-                           prerr_endline
-                             Stats_debug.heap_dump_ignored_directory_warning;
-                         print_endline path;
-                         0
-                     | _ ->
-                         prerr_endline body;
-                         1)
-                 | Error _ ->
-                     prerr_endline body;
-                     1)
-             | Ok (_, body) ->
-                 let message =
-                   match Json.parse body with
-                   | Ok json -> (
-                       match Json.find "message" json with
-                       | Some (Json.String message) -> message
-                       | _ -> body)
-                   | Error _ -> body
-                 in
-                 prerr_endline message;
-                 1
-             | Error message ->
-                 prerr_endline message;
-                 1))
-
-let debug_command args =
-  parent_dispatch ~help:debug_help ~command:"opencode debug"
-    ~subs:
-      [
-        ("paths", debug_paths_help, debug_paths_command);
-        ("agents", debug_agents_help, debug_agents_command);
-        ("config", debug_config_help, debug_config_command);
-        ("heap-dump", debug_heap_dump_help, debug_heap_dump_command);
-      ]
-    args
+let debug_command _args =
+  prerr_endline (Lite_stub.unavailable "the debug command");
+  1
 
 (* --- upgrade / uninstall / api / reload / pair ---
    Real execution aligned with packages/cli/src/commands/handlers/
@@ -19287,958 +16306,21 @@ let contains_sub haystack needle =
 
 (* updater.ts install detection: executable identity, installed
    package manifest, formula/winget paths, Volta/mise ownership. *)
-type install_info = {
-  executable : string;
-  installed_package : string option;
-  installed_formula : string option;
-  installed_winget : bool;
-  owner : (string * string) option; (* name, command prefix *)
-  npm : string;
-  npm_prefix_args : string list;
-}
+let upgrade_command _args =
+  prerr_endline
+    (Lite_stub.unavailable
+       "self-upgrade (download the lite build from the release page)");
+  1
 
-let install_info (paths : Platform.Paths.t) =
-  let executable = realpath Sys.executable_name in
-  let package_dir = Filename.dirname (Filename.dirname executable) in
-  let installed_package =
-    match read_file_opt (Filename.concat package_dir "package.json") with
-    | Some text -> (
-        match Json.parse text with
-        | Ok json -> (
-            match Json.find "name" json with
-            | Some (Json.String name)
-              when List.mem name
-                     [ "@opencode/cli"; "@opencode-ai/cli";
-                       "@opencode/cli-node"; "@opencode-ai/cli-node" ] -> (
-                match Json.find "bin" json with
-                | Some (Json.Object fields) ->
-                    if
-                      List.exists
-                        (function
-                          | _, Json.String bin ->
-                              realpath (Filename.concat package_dir bin)
-                              = executable
-                          | _ -> false)
-                        fields
-                    then Some name
-                    else None
-                | _ -> None)
-            | _ -> None)
-        | Error _ -> None)
-    | None -> None
-  in
-  let installed_formula =
-    List.find_opt
-      (fun name -> contains_sub executable ("/Cellar/" ^ name ^ "/"))
-      [ "opencode"; "opencode-beta"; "opencode-v2" ]
-  in
-  let lower = String.lowercase_ascii executable in
-  let installed_winget =
-    contains_sub lower "/winget/packages/anomaly.opencode_"
-  in
-  let owner =
-    match installed_package with
-    | None -> None
-    | Some _ ->
-        if contains_sub executable "/tools/image/packages/" then
-          Some ("Volta", "volta install ")
-        else if contains_sub executable "/installs/npm-" then
-          Some ("mise", "mise use -g npm:")
-        else None
-  in
-  let npm_prefix =
-    match installed_package with
-    | Some package when owner = None ->
-        let suffix = "/lib/node_modules/" ^ package in
-        if
-          String.length package_dir > String.length suffix
-          && String.sub package_dir
-               (String.length package_dir - String.length suffix)
-               (String.length suffix)
-             = suffix
-        then
-          Some
-            (String.sub package_dir 0
-               (String.length package_dir - String.length suffix))
-        else None
-    | _ -> None
-  in
-  let npm =
-    match npm_prefix with
-    | Some prefix ->
-        let candidate = Filename.concat (Filename.concat prefix "bin") "npm" in
-        if file_exists candidate then candidate else "npm"
-    | None -> "npm"
-  in
-  ignore paths;
-  {
-    executable;
-    installed_package;
-    installed_formula;
-    installed_winget;
-    owner;
-    npm;
-    npm_prefix_args =
-      (match npm_prefix with Some prefix -> [ "--prefix"; prefix ] | None -> []);
-  }
-
-let detect_method paths info =
-  let curl_path =
-    Filename.concat
-      (Filename.concat (Filename.concat paths.Platform.Paths.home ".opencode") "bin")
-      "opencode"
-  in
-  if info.executable = realpath curl_path then Some Stats_debug.Curl
-  else if info.installed_formula <> None then Some Stats_debug.Brew
-  else if info.installed_winget then Some Stats_debug.Winget
-  else
-    match info.installed_package with
-    | None -> None
-    | Some _ when info.owner <> None -> None
-    | Some package ->
-        let checks =
-          [
-            ( Stats_debug.Npm,
-              [ info.npm; "list"; "-g"; "--depth=0" ] @ info.npm_prefix_args
-              @ [ package ] );
-            (Stats_debug.Pnpm, [ "pnpm"; "list"; "-g"; "--depth=0"; package ]);
-            (Stats_debug.Bun, [ "bun"; "pm"; "ls"; "-g" ]);
-            (Stats_debug.Yarn, [ "yarn"; "global"; "list" ]);
-            (Stats_debug.Vp, [ "vp"; "list"; "-g"; "--json"; package ]);
-          ]
-        in
-        let parts =
-          String.split_on_char '/' (String.lowercase_ascii info.executable)
-          |> List.map (fun part ->
-                 if String.length part > 0 && part.[0] = '.' then
-                   String.sub part 1 (String.length part - 1)
-                 else part)
-        in
-        let checks =
-          List.stable_sort
-            (fun (a, _) (b, _) ->
-              compare
-                (List.mem (Stats_debug.method_name b) parts)
-                (List.mem (Stats_debug.method_name a) parts))
-            checks
-        in
-        List.find_map
-          (fun (method_, command) ->
-            match run_capture ~timeout_s:30 command with
-            | Some (_, stdout, _) ->
-                let found =
-                  if method_ = Stats_debug.Vp then
-                    match Json.parse stdout with
-                    | Ok (Json.Array items) ->
-                        List.exists
-                          (fun item ->
-                            Json.find "name" item = Some (Json.String package))
-                          items
-                    | _ -> false
-                  else contains_sub stdout package
-                in
-                if found then Some method_ else None
-            | None -> None)
-          checks
-
-(* HTTP via Http_engine (sqrequest, curl fallback): status, body.
-   Headers never carry secrets in argv beyond the service password
-   the original also sends as a header; body goes through stdin. *)
-let http_request ~method_ ~url ~headers ~body =
-  let curl_argv _config =
-    let header_args =
-      List.concat_map (fun (name, value) -> [ "-H"; name ^ ": " ^ value ]) headers
-    in
-    let header_args =
-      match body with
-      | Some body ->
-          header_args
-          @ [ "-H"; "content-length: " ^ string_of_int (String.length body);
-              "-H"; "expect:" ]
-      | None -> header_args @ bodyless_length_args method_
-    in
-    [ "curl"; "-sS"; "-i"; "--max-time"; "30"; "-X"; method_ ] @ header_args
-    @ (match body with Some _ -> [ "--data-binary"; "@-" ] | None -> [])
-    @ [ url ]
-  in
-  try
-    match
-      Http_engine.request ~method_ ~url ~headers ~body ~redirects:0
-        ~curl_argv
-        ~deadline:(Unix.gettimeofday () +. 30.0)
-        ()
-    with
-    | Error _ -> None
-    | Ok collected ->
-        let raw = collected.raw in
-        let status = collected.status in
-    match status with
-    | Unix.WEXITED 0 -> (
-        (* Skip intermediate header blocks (proxy CONNECT, 1xx). *)
-        let rec parse raw =
-          match String.index_opt raw '\n' with
-          | None -> None
-          | Some line_end -> (
-              let line = String.trim (String.sub raw 0 line_end) in
-              match String.split_on_char ' ' line with
-              | _version :: code :: rest -> (
-                  match int_of_string_opt code with
-                  | Some status -> (
-                      let header_end =
-                        let rec find i =
-                          if i + 4 <= String.length raw
-                             && String.sub raw i 4 = "\r\n\r\n" then Some (i + 4)
-                          else if i + 2 <= String.length raw
-                                  && String.sub raw i 2 = "\n\n" then
-                            Some (i + 2)
-                          else if i < String.length raw then find (i + 1)
-                          else None
-                        in
-                        find 0
-                      in
-                      match header_end with
-                      | Some start ->
-                          let body =
-                            String.sub raw start (String.length raw - start)
-                          in
-                          if
-                            (status >= 100 && status < 200)
-                            || contains_sub line "Connection established"
-                          then parse body
-                          else
-                            Some
-                              ( status,
-                                String.concat " " rest,
-                                body )
-                      | None -> Some (status, String.concat " " rest, ""))
-                  | None -> None)
-              | _ -> None)
-        in
-        parse raw)
-    | _ -> None
-  with Unix.Unix_error _ -> None
-
-let endpoint_headers (endpoint : Service.endpoint) =
-  Service.auth_headers endpoint
-
-let resolve_endpoint parsed =
-  let paths = Platform.Paths.current () in
-  match
-    Service.resolve_connection ?server:(value_of parsed "--server")
-      ~standalone:(has_bool parsed "--standalone") ~mismatch:`Ignore
-      ~version
-      ~standalone_command:[ self_executable (); "serve" ]
-      ~command:[ self_executable (); "serve"; "--service" ]
-      paths ()
-  with
-  | Ok connection -> Ok (Service.connection_endpoint connection)
-  | Error message -> Error message
-
-let release_info method_ info =
-  let brew_core =
-    method_ = Stats_debug.Brew && info.installed_formula = Some "opencode"
-  in
-  let url =
-    Stats_debug.release_url ~channel:app_channel ~artifact:"cli"
-      ~method_:(Some method_) ~current:version ~brew_core
-  in
-  match http_request ~method_:"GET" ~url ~headers:[] ~body:None with
-  | None ->
-      Error
-        {
-          Stats_debug.title = "Could not check for OpenCode updates";
-          detail = "The update service could not be reached.";
-          command = None;
-          retry = "Check your network, then run opencode upgrade again.";
-        }
-  | Some (status, _, _) when status < 200 || status >= 300 ->
-      Error
-        {
-          Stats_debug.title = "Could not check for OpenCode updates";
-          detail =
-            Printf.sprintf "The update service returned HTTP %d." status;
-          command = None;
-          retry = "Try again in a few minutes.";
-        }
-  | Some (_, _, body) -> (
-      match Json.parse body with
-      | Ok json ->
-          let version_field =
-            if brew_core then
-              match Json.find "versions" json with
-              | Some versions -> Json.find "stable" versions
-              | None -> None
-            else Json.find "version" json
-          in
-          let package_field =
-            if brew_core then Some (Json.String "opencode")
-            else
-              match Json.find "metadata" json with
-              | Some metadata -> Json.find "package" metadata
-              | None -> None
-          in
-          (match (version_field, package_field) with
-           | Some (Json.String version), Some (Json.String package) ->
-               Ok (package, version)
-           | _ ->
-               Error
-                 {
-                   Stats_debug.title =
-                     "Could not read the OpenCode update information";
-                   detail =
-                     "The update service returned incomplete release information.";
-                   command = None;
-                   retry = "Try again in a few minutes.";
-                 })
-      | Error _ ->
-          Error
-            {
-              Stats_debug.title =
-                "Could not read the OpenCode update information";
-              detail = "The update service returned invalid release information.";
-              command = None;
-              retry = "Try again in a few minutes.";
-            })
-
-(* services/updater.ts apply(version): detect the installation
-   method, upgrade to the target version with it, and fail with
-   the dialog wording when no method can be detected. Installed
-   into Tui_wiring for the update dialog's Install action. *)
-let update_apply version =
-  let paths = Platform.Paths.current () in
-  let info = install_info paths in
-  let target_version = Stats_debug.normalize_version version in
-  match detect_method paths info with
-  | None -> (
-      match info.owner with
-      | Some (owner_name, owner_command) -> (
-          match release_info Stats_debug.Npm info with
-          | Error error ->
-              Error (Stats_debug.format_upgrade_error ~width:80 error)
-          | Ok (package, _) ->
-              Error
-                (Stats_debug.managed_message
-                   (Stats_debug.managed_error ~owner_name ~owner_command
-                      ~target:(package ^ "@" ^ target_version))))
-      | None ->
-          Error Stats_debug.could_not_detect_method_check_message)
-  | Some method_ -> (
-      let package =
-        match method_ with
-        | Stats_debug.Winget -> Ok Stats_debug.winget_package
-        | Stats_debug.Brew when info.installed_formula = Some "opencode" ->
-            Ok "opencode"
-        | _ -> (
-            match release_info method_ info with
-            | Ok (package, _) -> Ok package
-            | Error error -> Error error)
-      in
-      match package with
-      | Error error ->
-          Error (Stats_debug.format_upgrade_error ~width:80 error)
-      | Ok package -> (
-          match
-            Stats_debug.upgrade_migration_error ~method_ ~package
-              ~version:target_version
-              ~installed_package:info.installed_package
-          with
-          | Some message -> Error message
-          | None ->
-              let cache_dir =
-                Filename.concat paths.Platform.Paths.cache
-                  ("update-" ^ string_of_int (Unix.getpid ()))
-              in
-              (try Unix.mkdir cache_dir 0o755 with _ -> ());
-              let installer = Filename.concat cache_dir "install" in
-              let commands =
-                Stats_debug.upgrade_commands ~method_
-                  ~version:target_version ~package
-                  ~installed_package:info.installed_package
-                  ~artifact:"cli" ~npm:info.npm
-                  ~npm_prefix_args:info.npm_prefix_args ~bash:"bash"
-                  ~installer ~cache_dir
-              in
-              let rec run = function
-                | [] -> Ok ()
-                | (command : Stats_debug.upgrade_command) :: rest -> (
-                    match run_capture ~timeout_s:300 command.command with
-                    | Some (0, _, _) -> run rest
-                    | Some (code, stdout, stderr) ->
-                        Error
-                          (Stats_debug.result_detail ~code ~stdout
-                             ~stderr)
-                    | None ->
-                        Error
-                          ("Failed to update with "
-                          ^ Stats_debug.method_name method_))
-              in
-              run commands))
-
-let () = Tui_wiring.update_apply_hook := Some update_apply
-
-let upgrade_command args =
-  match
-    parse_command ~help:upgrade_help ~command:"opencode upgrade"
-      ~server_flags:false
-      ~value_flags:[ ("--method", "--method"); ("-m", "--method") ]
-      ~bool_flags:[] args
-  with
-  | Error code -> code
-  | Ok parsed -> (
-      match value_of parsed "--method" with
-      | Some value when Stats_debug.method_of_string value = None ->
-          error_exit upgrade_help
-            (Printf.sprintf
-               "Invalid value for flag --method: %S. Expected: \"curl\" | \"npm\" | \"pnpm\" | \"bun\" | \"yarn\" | \"vp\" | \"brew\" | \"winget\""
-               value)
-      | _ ->
-          require_positionals ~help:upgrade_help ~max:1 parsed;
-          clack_intro "Upgrade";
-          let paths = Platform.Paths.current () in
-          let info = install_info paths in
-          let requested =
-            Option.bind (value_of parsed "--method")
-              Stats_debug.method_of_string
-          in
-          let target = List.nth_opt parsed.positionals 0 in
-          match
-            match requested with
-            | Some _ -> requested
-            | None -> detect_method paths info
-          with
-          | None -> (
-              match info.owner with
-              | Some (owner_name, owner_command) -> (
-                  match release_info Stats_debug.Npm info with
-                  | Error error ->
-                      clack_fail
-                        (Stats_debug.format_upgrade_error ~width:80 error)
-                  | Ok (package, latest) ->
-                      let version =
-                        match target with
-                        | Some target -> Stats_debug.normalize_version target
-                        | None -> latest
-                      in
-                      let error =
-                        Stats_debug.managed_error ~owner_name ~owner_command
-                          ~target:(package ^ "@" ^ version)
-                      in
-                      clack_fail
-                        (Stats_debug.format_upgrade_error ~width:80 error))
-              | None ->
-                  clack_fail Stats_debug.could_not_detect_method_error)
-          | Some method_ ->
-              clack_info
-                ("Using method: " ^ Stats_debug.method_name method_);
-              let latest =
-                match target with
-                | Some target -> Ok target
-                | None -> (
-                    match release_info method_ info with
-                    | Ok (_, latest) -> Ok latest
-                    | Error error -> Error error)
-              in
-              (match latest with
-               | Error error ->
-                   clack_fail
-                     (Stats_debug.format_upgrade_error ~width:80 error)
-               | Ok target ->
-                   let target_version = Stats_debug.normalize_version target in
-                   if target_version = version then begin
-                     clack_warn
-                       (Printf.sprintf
-                          "OpenCode upgrade skipped: %s is already installed"
-                          target_version);
-                     clack_outro "Done";
-                     0
-                   end
-                   else if
-                     Stats_debug.parse_release_version target = None
-                   then clack_fail ("Invalid version: " ^ target)
-                   else begin
-                     clack_info
-                       (Printf.sprintf "From %s → %s" version target_version);
-                     let package =
-                       match method_ with
-                       | Stats_debug.Winget -> Ok Stats_debug.winget_package
-                       | Stats_debug.Brew
-                         when info.installed_formula = Some "opencode" ->
-                           Ok "opencode"
-                       | _ -> (
-                           match release_info method_ info with
-                           | Ok (package, _) -> Ok package
-                           | Error error -> Error error)
-                     in
-                     match package with
-                     | Error error ->
-                         clack_log "◇" "Upgrade failed";
-                         clack_fail
-                           (Stats_debug.format_upgrade_error ~width:80 error)
-                     | Ok package -> (
-                         match
-                           Stats_debug.upgrade_migration_error ~method_
-                             ~package ~version:target_version
-                             ~installed_package:info.installed_package
-                         with
-                         | Some message -> clack_fail message
-                         | None ->
-                             let cache_dir =
-                               Filename.concat paths.Platform.Paths.cache
-                                 ("update-" ^ string_of_int (Unix.getpid ()))
-                             in
-                             (try Unix.mkdir cache_dir 0o755 with _ -> ());
-                             let installer =
-                               Filename.concat cache_dir "install"
-                             in
-                             let commands =
-                               Stats_debug.upgrade_commands ~method_
-                                 ~version:target_version ~package
-                                 ~installed_package:info.installed_package
-                                 ~artifact:"cli" ~npm:info.npm
-                                 ~npm_prefix_args:info.npm_prefix_args
-                                 ~bash:"bash" ~installer ~cache_dir
-                             in
-                             clack_log "◇" "Upgrading...";
-                             let rec run = function
-                               | [] -> Ok ()
-                               | (command : Stats_debug.upgrade_command)
-                                 :: rest -> (
-                                   match
-                                     run_capture ~timeout_s:300
-                                       command.command
-                                   with
-                                   | Some (0, _, _) -> run rest
-                                   | Some (code, stdout, stderr) ->
-                                       Error
-                                         {
-                                           Stats_debug.title =
-                                             Option.value command.title
-                                               ~default:
-                                                 (Stats_debug.install_name
-                                                    method_
-                                                 ^ " could not install OpenCode");
-                                           detail =
-                                             Stats_debug.result_detail ~code
-                                               ~stdout ~stderr;
-                                           command =
-                                             Some
-                                               (String.concat " "
-                                                  command.display_command);
-                                           retry =
-                                             Option.value command.retry
-                                               ~default:
-                                                 "Fix the issue above, then run opencode upgrade again.";
-                                         }
-                                   | None ->
-                                       Error
-                                         {
-                                           Stats_debug.title =
-                                             Option.value command.title
-                                               ~default:
-                                                 (Stats_debug.install_name
-                                                    method_
-                                                 ^ " could not install OpenCode");
-                                           detail =
-                                             "Failed to update with "
-                                             ^ Stats_debug.method_name method_;
-                                           command =
-                                             Some
-                                               (String.concat " "
-                                                  command.display_command);
-                                           retry =
-                                             Option.value command.retry
-                                               ~default:
-                                                 "Fix the issue above, then run opencode upgrade again.";
-                                         })
-                             in
-                             (match run commands with
-                              | Ok () ->
-                                  clack_log "◇" "Upgrade complete";
-                                  clack_outro "Done";
-                                  0
-                              | Error error ->
-                                  clack_log "◇" "Upgrade failed";
-                                  clack_fail
-                                    (Stats_debug.format_upgrade_error
-                                       ~width:80 error)))
-                   end))
-
-let remove_tree path =
-  let rec go path =
-    match Unix.lstat path with
-    | { Unix.st_kind = Unix.S_DIR; _ } ->
-        Array.iter
-          (fun name -> go (Filename.concat path name))
-          (Sys.readdir path);
-        Unix.rmdir path
-    | _ -> Unix.unlink path
-    | exception Unix.Unix_error (Unix.ENOENT, _, _) -> ()
-  in
-  go path
-
-let uninstall_command args =
-  match
-    parse_command ~help:uninstall_help ~command:"opencode uninstall"
-      ~server_flags:false ~value_flags:[]
-      ~bool_flags:[ "--dry-run"; "--force"; "-f" ] args
-  with
-  | Error code -> code
-  | Ok parsed ->
-      require_positionals ~help:uninstall_help ~max:0 parsed;
-      clack_intro "Uninstall OpenCode";
-      let paths = Platform.Paths.current () in
-      let info = install_info paths in
-      let method_ = detect_method paths info in
-      let removal =
-        Option.bind method_ (fun method_ ->
-            Stats_debug.removal_command ~npm:info.npm
-              ~npm_prefix_args:info.npm_prefix_args
-              ~package:info.installed_package method_)
-      in
-      let services =
-        if file_exists paths.Platform.Paths.state then
-          Sys.readdir paths.Platform.Paths.state |> Array.to_list
-          |> List.filter Stats_debug.is_service_registration
-        else []
-      in
-      let shell_files =
-        if method_ <> Some Stats_debug.Curl then []
-        else
-          let bin = Filename.dirname info.executable in
-          let others =
-            try
-              Sys.readdir bin |> Array.to_list
-              |> List.exists (fun name -> name <> Filename.basename info.executable)
-            with Sys_error _ -> false
-          in
-          if others then []
-          else
-            let shell =
-              match Sys.getenv_opt "SHELL" with
-              | Some shell -> Filename.basename shell
-              | None -> "bash"
-            in
-            Stats_debug.shell_config_candidates
-              ~home:paths.Platform.Paths.home
-              ~xdg_config:
-                (match Sys.getenv_opt "XDG_CONFIG_HOME" with
-                 | Some value when value <> "" -> value
-                 | _ -> Filename.concat paths.Platform.Paths.home ".config")
-              ~zdotdir:
-                (match Sys.getenv_opt "ZDOTDIR" with
-                 | Some value when value <> "" -> value
-                 | _ -> paths.Platform.Paths.home)
-              ~shell
-            |> List.filter (fun file ->
-                   match read_file_opt file with
-                   | Some content ->
-                       Stats_debug.clean_shell_config content <> content
-                   | None -> false)
-      in
-      clack_info
-        ("Installation method: "
-        ^ match method_ with
-          | Some method_ -> Stats_debug.method_name method_
-          | None -> "unknown");
-      clack_message
-        "The following global files will be removed (shared by OpenCode versions and channels):";
-      if file_exists paths.Platform.Paths.cache then
-        clack_info ("  Cache: " ^ paths.Platform.Paths.cache);
-      List.iter
-        (fun name ->
-          clack_info
-            ("  Stop background service and persistent terminals: "
-            ^ Filename.concat paths.Platform.Paths.state name))
-        services;
-      List.iter (fun file -> clack_info ("  Shell PATH: " ^ file)) shell_files;
-      (match removal with
-       | Some command -> clack_info ("  Package: " ^ String.concat " " command)
-       | None -> ());
-      if method_ = Some Stats_debug.Curl then
-        clack_info ("  Binary (manual removal): " ^ info.executable);
-      if method_ = None then
-        clack_warn
-          "Could not detect the installation method. Remove the installation manually after cleanup.";
-      if has_bool parsed "--dry-run" then begin
-        clack_warn "Dry run - no changes made";
-        clack_outro "Done";
-        0
-      end
-      else
-        let confirmed =
-          if has_bool parsed "--force" || has_bool parsed "-f" then Ok true
-          else if not (Unix.isatty Unix.stdin && Unix.isatty Unix.stdout) then
-            Error Stats_debug.uninstall_noninteractive_error
-          else begin
-            Printf.printf "◆  %s (y/N) %!"
-              Stats_debug.uninstall_confirm_message;
-            match read_line () with
-            | answer ->
-                Ok
-                  (List.mem
-                     (String.lowercase_ascii (String.trim answer))
-                     [ "y"; "yes" ])
-            | exception End_of_file -> Ok false
-          end
-        in
-        (match confirmed with
-         | Error message -> clack_fail message
-         | Ok false ->
-             clack_outro "Cancelled";
-             0
-         | Ok true ->
-             let errors = ref [] in
-             if services <> [] then begin
-               clack_spinner_start ();
-               List.iter
-                 (fun name ->
-                   ignore
-                     (Service.stop
-                        ~file:(Filename.concat paths.Platform.Paths.state name)
-                        ()))
-                 services;
-               clack_spinner_stop "Background services stopped"
-             end;
-             clack_spinner_start ();
-             (try
-                remove_tree paths.Platform.Paths.cache;
-                clack_spinner_stop "Removed Cache"
-              with Unix.Unix_error (error, _, _) ->
-                clack_spinner_stop "Failed to remove Cache";
-                errors :=
-                  ("Cache: " ^ Unix.error_message error) :: !errors);
-             List.iter
-               (fun file ->
-                 match read_file_opt file with
-                 | Some content -> (
-                     try
-                       let oc = open_out_bin file in
-                       output_string oc
-                         (Stats_debug.clean_shell_config content);
-                       close_out oc
-                     with Sys_error message ->
-                       errors :=
-                         Printf.sprintf "Shell config %s: %s" file message
-                         :: !errors)
-                 | None -> ())
-               shell_files;
-             (match removal with
-              | Some command ->
-                  clack_spinner_start ();
-                  (match run_capture ~timeout_s:300 command with
-                   | Some (0, _, _) -> clack_spinner_stop "Package removed"
-                   | Some (code, stdout, stderr) ->
-                       clack_spinner_stop
-                         "Package manager uninstall failed";
-                       errors :=
-                         Stats_debug.result_detail ~code ~stdout ~stderr
-                         :: !errors;
-                       clack_warn
-                         ("Run manually: " ^ String.concat " " command)
-                   | None ->
-                       clack_spinner_stop
-                         "Package manager uninstall failed";
-                       errors :=
-                         ("Failed to run " ^ String.concat " " command)
-                         :: !errors;
-                       clack_warn
-                         ("Run manually: " ^ String.concat " " command))
-              | None -> ());
-             if method_ = Some Stats_debug.Curl then
-               List.iter clack_info
-                 (Stats_debug.uninstall_binary_removal_lines info.executable);
-             match List.rev !errors with
-             | [] ->
-                 clack_outro "Done";
-                 0
-             | errors -> clack_fail (String.concat "\n" errors))
-
-(* Streaming variant of http_request for `api`: writes each chunk to
-   stdout as it arrives (handlers/api.ts writeBody), so streaming
-   responses such as /api/event show up before they end; stops when
-   stdout closes. Returns (status, status_text) or None when the
-   server cannot be reached. No overall timeout, like fetch. *)
-let http_stream ~method_ ~url ~headers ~body =
-  let curl_argv _config =
-    let header_args =
-      List.concat_map (fun (name, value) -> [ "-H"; name ^ ": " ^ value ]) headers
-    in
-    let header_args =
-      match body with
-      | Some body ->
-          header_args
-          @ [ "-H"; "content-length: " ^ string_of_int (String.length body);
-              "-H"; "expect:" ]
-      | None -> header_args @ bodyless_length_args method_
-    in
-    [ "curl"; "-sS"; "-i"; "-N"; "-X"; method_ ] @ header_args
-    @ (match body with Some _ -> [ "--data-binary"; "@-" ] | None -> [])
-    @ [ url ]
-  in
-  try
-    let spawned =
-      match
-        Http_engine.spawn ~method_ ~url ~headers ~body ~redirects:0
-          ~curl_argv ()
-      with
-      | Ok spawned -> spawned
-      | Error message ->
-          raise (Unix.Unix_error (Unix.ENOENT, "create_process", message))
-    in
-    let pid = spawned.pid in
-    let stdout_r = spawned.out in
-    let writer = spawned.writer in
-    let chunk = Bytes.create 16384 in
-    let pending = Buffer.create 4096 in
-    let status = ref None in
-    let last = ref None in
-    let output_closed = ref false in
-    let write_out text =
-      if text <> "" && not !output_closed then
-        try
-          let rec write_all offset =
-            if offset < String.length text then
-              let written =
-                Unix.write_substring Unix.stdout text offset
-                  (String.length text - offset)
-              in
-              write_all (offset + written)
-          in
-          write_all 0;
-          last := Some text.[String.length text - 1]
-        with Unix.Unix_error (Unix.EPIPE, _, _) ->
-          output_closed := true;
-          (try Platform.Process.kill pid Platform.Process.Term with _ -> ())
-    in
-    (* Consume header blocks (skipping proxy CONNECT and 1xx) from
-       [pending]; once the final block is consumed, flush the rest. *)
-    let rec consume_headers () =
-      let raw = Buffer.contents pending in
-      let header_end =
-        let rec find i =
-          if i + 4 <= String.length raw && String.sub raw i 4 = "\r\n\r\n"
-          then Some (i + 4)
-          else if i + 2 <= String.length raw && String.sub raw i 2 = "\n\n"
-          then Some (i + 2)
-          else if i < String.length raw then find (i + 1)
-          else None
-        in
-        find 0
-      in
-      match header_end with
-      | None -> ()
-      | Some start -> (
-          let line =
-            match String.index_opt raw '\n' with
-            | Some line_end -> String.trim (String.sub raw 0 line_end)
-            | None -> String.trim raw
-          in
-          match String.split_on_char ' ' line with
-          | _version :: code :: rest -> (
-              match int_of_string_opt code with
-              | Some code ->
-                  Buffer.clear pending;
-                  Buffer.add_string pending
-                    (String.sub raw start (String.length raw - start));
-                  if
-                    (code >= 100 && code < 200)
-                    || contains_sub line "Connection established"
-                  then consume_headers ()
-                  else begin
-                    status := Some (code, String.concat " " rest);
-                    write_out (Buffer.contents pending);
-                    Buffer.clear pending
-                  end
-              | None -> ())
-          | _ -> ())
-    in
-    let rec loop () =
-      match Unix.read stdout_r chunk 0 (Bytes.length chunk) with
-      | 0 -> ()
-      | n ->
-          if !status = None then begin
-            Buffer.add_subbytes pending chunk 0 n;
-            consume_headers ()
-          end
-          else write_out (Bytes.sub_string chunk 0 n);
-          if not !output_closed then loop ()
-      | exception Unix.Unix_error (Unix.EINTR, _, _) -> loop ()
-    in
-    (try Sys.set_signal Sys.sigpipe Sys.Signal_ignore with Invalid_argument _ -> ());
-    loop ();
-    Thread.join writer;
-    Unix.close spawned.err_fd;
-    Unix.close stdout_r;
-    let _, process_status = Unix.waitpid [] pid in
-    match (!status, process_status) with
-    | Some (code, text), _ ->
-        (match !last with
-         | Some last when last <> '\n' && not !output_closed ->
-             write_out "\n"
-         | _ -> ());
-        Some (code, text)
-    | None, _ -> None
-  with Unix.Unix_error _ -> None
-
-let url_hostname url =
-  match Service.parse_http_url url with
-  | Some (host, _, _) -> Some host
-  | None -> None
-
-(* services/service-urls.ts isLoopback *)
-let is_loopback hostname =
-  let normalized =
-    if String.length hostname > 0
-       && hostname.[String.length hostname - 1] = '.'
-    then String.sub hostname 0 (String.length hostname - 1)
-    else hostname
-  in
-  normalized = "localhost"
-  || (String.length normalized > 10
-      && String.sub normalized (String.length normalized - 10) 10
-         = ".localhost")
-  || normalized = "::1" || normalized = "[::1]"
-  || (String.length normalized > 4
-      && String.sub normalized 0 4 = "127."
-      && String.for_all
-           (fun c -> (c >= '0' && c <= '9') || c = '.')
-           normalized)
-
-(* services/remote-tunnel.ts hostname: the OpenTunnel identity is
-   persisted under the XDG data directory once the certificate is
-   ready, so this is None until then. *)
-let tunnel_hostname paths route =
-  let file =
-    Filename.concat
-      (Filename.concat
-         (Filename.concat (Filename.dirname paths.Platform.Paths.data)
-            "opentunnel")
-         "default")
-      "tunnel.json"
-  in
-  match read_file_opt file with
-  | None -> None
-  | Some contents -> (
-      match Json.parse contents with
-      | Ok json -> (
-          match Json.find "hostname" json with
-          | Some (Json.String hostname) -> Some (route ^ "." ^ hostname)
-          | _ -> None)
-      | Error _ -> None)
+let uninstall_command _args =
+  prerr_endline
+    (Lite_stub.unavailable
+       "self-uninstall (remove the lite binary and its data \
+        directories manually)");
+  1
 
 let api_methods =
   [ "delete"; "get"; "head"; "options"; "patch"; "post"; "put" ]
-
-let percent_encode value =
-  let buf = Buffer.create (String.length value) in
-  String.iter
-    (fun c ->
-      match c with
-      | 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '-' | '_' | '.' | '~' ->
-          Buffer.add_char buf c
-      | c -> Printf.bprintf buf "%%%02X" (Char.code c))
-    value;
-  Buffer.contents buf
 
 let api_command args =
   match
@@ -20254,10 +16336,8 @@ let api_command args =
   | Ok parsed -> (
       match parsed.positionals with
       | [] -> error_exit api_help "Missing required argument: operation | method path"
-      | _ -> (
+      | _ ->
           require_positionals ~help:api_help ~max:2 parsed;
-          (* handlers/api.ts: header shape and the operation/method
-             shape are handler failures (Effect.fail + stack). *)
           List.iter
             (fun (name, value) ->
               if name = "--header" then
@@ -20267,12 +16347,7 @@ let api_command args =
                     raise
                       (handler_fail
                          ("Invalid header, expected name:value: " ^ value)
-                         [ "at <anonymous> \
-                            (/$bunfs/root/chunk-x7nj3rpb.js:2:1246)";
-                           "at cli.api \
-                            (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-                           "at cli.api (definition) \
-                            (/$bunfs/root/chunk-x7nj3rpb.js:2:1026)" ]))
+                         [ "at cli.api (/$bunfs/root/chunk-q3t3fa98.js:7:24446)" ]))
             parsed.values;
           (match parsed.positionals with
            | [ _ ] -> ()
@@ -20283,250 +16358,11 @@ let api_command args =
                raise
                  (handler_fail
                     "Expected an operation name or an HTTP method and path"
-                    [ "at y (/$bunfs/root/chunk-x7nj3rpb.js:2:2410)";
-                      "at <anonymous> \
-                       (/$bunfs/root/chunk-x7nj3rpb.js:2:1130)";
-                      "at cli.api \
-                       (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-                      "at cli.api (definition) \
-                       (/$bunfs/root/chunk-x7nj3rpb.js:2:1026)" ]));
-          match resolve_endpoint parsed with
-          | Error message ->
-              raise
-                (server_connection_error ~handler:"api"
-                   ~chunk:"chunk-x7nj3rpb.js" ~resolve_at:"2:1066"
-                   ~definition_at:"2:1026" message)
-          | Ok endpoint ->
-              let params =
-                parsed.values
-                |> List.filter_map (fun (name, value) ->
-                       if name <> "--param" then None
-                       else
-                         match String.index_opt value '=' with
-                         | Some i ->
-                             Some
-                               ( String.sub value 0 i,
-                                 String.sub value (i + 1)
-                                   (String.length value - i - 1) )
-                         | None -> Some (value, ""))
-              in
-              let request =
-                match parsed.positionals with
-                | [ method_; path ]
-                  when List.mem (String.lowercase_ascii method_) api_methods
-                       && String.length path > 0 && path.[0] = '/' ->
-                    Ok (String.uppercase_ascii method_, path)
-                | [ operation ] -> (
-                    match
-                      http_request ~method_:"GET"
-                        ~url:(endpoint.Service.url ^ "/openapi.json")
-                        ~headers:(endpoint_headers endpoint) ~body:None
-                    with
-                    | Some (status, _, _) when status < 200 || status >= 300 ->
-                        Error
-                          (Printf.sprintf
-                             "Failed to load OpenAPI document: HTTP %d" status)
-                    | Some (_, _, body) -> (
-                        match Json.parse body with
-                        | Ok json -> (
-                            let found = ref None in
-                            (match Json.find "paths" json with
-                             | Some (Json.Object paths) ->
-                                 List.iter
-                                   (fun (path, operations) ->
-                                     match operations with
-                                     | Json.Object operations ->
-                                         List.iter
-                                           (fun (method_, op) ->
-                                             if
-                                               !found = None
-                                               && List.mem method_ api_methods
-                                               && Json.find "operationId" op
-                                                  = Some (Json.String operation)
-                                             then
-                                               found :=
-                                                 Some
-                                                   ( String.uppercase_ascii
-                                                       method_,
-                                                     path ))
-                                           operations
-                                     | _ -> ())
-                                   paths
-                             | _ -> ());
-                            match !found with
-                            | None ->
-                                Error ("Operation not found: " ^ operation)
-                            | Some (method_, path) ->
-                                let used = ref [] in
-                                let missing = ref None in
-                                let buf = Buffer.create (String.length path) in
-                                let rec go i =
-                                  if i < String.length path then
-                                    if path.[i] = '{' then
-                                      match String.index_from_opt path i '}' with
-                                      | Some j ->
-                                          let name =
-                                            String.sub path (i + 1)
-                                              (j - i - 1)
-                                          in
-                                          (match List.assoc_opt name params with
-                                           | Some value ->
-                                               used := name :: !used;
-                                               Buffer.add_string buf
-                                                 (percent_encode value)
-                                           | None -> missing := Some name);
-                                          go (j + 1)
-                                      | None ->
-                                          Buffer.add_char buf path.[i];
-                                          go (i + 1)
-                                    else begin
-                                      Buffer.add_char buf path.[i];
-                                      go (i + 1)
-                                    end
-                                in
-                                go 0;
-                                (match !missing with
-                                 | Some name ->
-                                     Error ("Missing path parameter: " ^ name)
-                                 | None ->
-                                     let query =
-                                       params
-                                       |> List.filter (fun (name, _) ->
-                                              not (List.mem name !used))
-                                       |> List.map (fun (name, value) ->
-                                              percent_encode name ^ "="
-                                              ^ percent_encode value)
-                                       |> String.concat "&"
-                                     in
-                                     Ok
-                                       ( method_,
-                                         Buffer.contents buf
-                                         ^ if query = "" then ""
-                                           else "?" ^ query )))
-                        | Error e ->
-                            Error (Json.syntax_error_string body e))
-                    | None ->
-                        Error
-                          ("Could not reach server at " ^ endpoint.Service.url))
-                | _ ->
-                    Error
-                      "Expected an operation name or an HTTP method and path"
-              in
-              (match request with
-               | Error message ->
-                   (* handlers/api.ts runs the request in
-                      Effect.tryPromise: failures surface as
-                      UnknownError with the original as [cause]. *)
-                   let cause_frames =
-                     if String.starts_with ~prefix:"Operation not found: " message
-                     then
-                       [ "at g (/$bunfs/root/chunk-x7nj3rpb.js:2:2172)";
-                         "at <anonymous> (/$bunfs/root/chunk-x7nj3rpb.js:2:2645)" ]
-                     else if
-                       String.starts_with ~prefix:"Missing path parameter: "
-                         message
-                     then
-                       [ "at <anonymous> (/$bunfs/root/chunk-x7nj3rpb.js:2:2775)";
-                         "at replaceAll (unknown)";
-                         "at O (/$bunfs/root/chunk-x7nj3rpb.js:2:2715)";
-                         "at g (/$bunfs/root/chunk-x7nj3rpb.js:2:2154)";
-                         "at <anonymous> (/$bunfs/root/chunk-x7nj3rpb.js:2:2645)" ]
-                     else if
-                       String.starts_with
-                         ~prefix:"Failed to load OpenAPI document: HTTP "
-                         message
-                     then
-                       [ "at <anonymous> (/$bunfs/root/chunk-x7nj3rpb.js:2:2583)" ]
-                     else if
-                       String.starts_with ~prefix:"SyntaxError: " message
-                     then
-                       [ "at <parse> (:0)"; "at json (unknown)";
-                         "at <anonymous> (/$bunfs/root/chunk-x7nj3rpb.js:2:2658)" ]
-                     else if
-                       String.starts_with ~prefix:"Could not reach server at "
-                         message
-                     then
-                       [ "at async <anonymous> (/$bunfs/root/chunk-x7nj3rpb.js:2:2540)" ]
-                     else
-                       [ "at <anonymous> (/$bunfs/root/chunk-x7nj3rpb.js:2:2645)" ]
-                   in
-                   let cause_head =
-                     if String.starts_with ~prefix:"SyntaxError: " message
-                     then message
-                     else if
-                       String.starts_with ~prefix:"Could not reach server at "
-                         message
-                     then
-                       "TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?"
-                     else "Error: " ^ message
-                   in
-                   raise
-                     (Handler_pretty
-                        ( Fail,
-                          "UnknownError: An error occurred in Effect.tryPromise\n"
-                          ^ "    at <anonymous> (/$bunfs/root/chunk-ezvg65an.js:24:6451)\n"
-                          ^ "    at cli.api (/$bunfs/root/chunk-q3t3fa98.js:7:24446)\n"
-                          ^ "    at cli.api (definition) (/$bunfs/root/chunk-x7nj3rpb.js:2:1026) {\n"
-                          ^ "  [cause]: " ^ cause_head ^ "\n"
-                          ^ String.concat "\n"
-                              (List.map (fun f -> "      " ^ f) cause_frames)
-                          ^ "\n}" ))
-               | Ok (method_, path) ->
-                   let headers = ref (endpoint_headers endpoint) in
-                   let invalid = ref None in
-                   List.iter
-                     (fun (name, value) ->
-                       if name = "--header" then
-                         match String.index_opt value ':' with
-                         | Some i when i >= 1 ->
-                             headers :=
-                               ( String.trim (String.sub value 0 i),
-                                 String.trim
-                                   (String.sub value (i + 1)
-                                      (String.length value - i - 1)) )
-                               :: List.remove_assoc
-                                    (String.trim (String.sub value 0 i))
-                                    !headers
-                         | _ ->
-                             invalid :=
-                               Some
-                                 ("Invalid header, expected name:value: "
-                                 ^ value))
-                     parsed.values;
-                   (match !invalid with
-                    | Some message ->
-                        Printf.eprintf "Error: %s\n%!" message;
-                        1
-                    | None ->
-                        let body = value_of parsed "--data" in
-                        let headers =
-                          if
-                            body <> None
-                            && not
-                                 (List.exists
-                                    (fun (name, _) ->
-                                      String.lowercase_ascii name
-                                      = "content-type")
-                                    !headers)
-                          then ("content-type", "application/json") :: !headers
-                          else !headers
-                        in
-                        (match
-                           http_stream ~method_
-                             ~url:(endpoint.Service.url ^ path) ~headers ~body
-                         with
-                         | None ->
-                             raise
-                               (Handler_pretty
-                                  ( Fail,
-                                    "UnknownError: An error occurred in Effect.tryPromise\n    at <anonymous> (/$bunfs/root/chunk-ezvg65an.js:24:6451)\n    at cli.api (/$bunfs/root/chunk-q3t3fa98.js:7:24446)\n    at cli.api (definition) (/$bunfs/root/chunk-x7nj3rpb.js:2:1026) {\n  [cause]: TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?\n      at async <anonymous> (/$bunfs/root/chunk-x7nj3rpb.js:2:1240)\n}" ))
-                         | Some (status, status_text) ->
-                             if status < 200 || status >= 300 then begin
-                               Printf.eprintf "HTTP %d %s\n%!" status
-                                 status_text;
-                               1
-                             end
-                             else 0)))))
+                    [ "at cli.api (/$bunfs/root/chunk-q3t3fa98.js:7:24446)" ]));
+          prerr_endline
+            (Lite_stub.unavailable
+               "remote server connections (--server/attach/service)");
+          1)
 
 let reload_command args =
   match
@@ -20534,37 +16370,12 @@ let reload_command args =
       ~value_flags:[] ~bool_flags:[] args
   with
   | Error code -> code
-  | Ok parsed -> (
+  | Ok parsed ->
       require_positionals ~help:reload_help ~max:0 parsed;
-      match resolve_endpoint parsed with
-      | Error message ->
-          raise
-            (server_connection_error ~handler:"reload"
-               ~chunk:"chunk-zx5wawdv.js" ~resolve_at:"2:999"
-               ~definition_at:"2:958" message)
-      | Ok endpoint -> (
-          match
-            http_request ~method_:"POST"
-              ~url:(endpoint.Service.url ^ "/api/location/reload")
-              ~headers:(endpoint_headers endpoint) ~body:None
-          with
-          | Some (204, _, _) ->
-              print_endline "Configuration reloaded";
-              0
-          | Some (status, _, _) ->
-              (* client.location.reload: non-204 is ClientError
-                 UnexpectedStatus with {status} cause. *)
-              raise
-                (Handler_pretty
-                   ( Fail,
-                     Printf.sprintf
-                       "ClientError: UnexpectedStatus: %d\n    at <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1215)\n    at cli.reload (/$bunfs/root/chunk-q3t3fa98.js:7:24446)\n    at cli.reload (definition) (/$bunfs/root/chunk-zx5wawdv.js:2:958) {\n  [cause]: Error: {\"status\":%d}\n}"
-                       status status ))
-          | None ->
-              raise
-                (Handler_pretty
-                   ( Fail,
-                     "ClientError: Transport: ECONNREFUSED: Unable to connect. Is the computer able to access the url?\n    at <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1067)\n    at cli.reload (/$bunfs/root/chunk-q3t3fa98.js:7:24446)\n    at cli.reload (definition) (/$bunfs/root/chunk-zx5wawdv.js:2:958) {\n  [cause]: TypeError: ECONNREFUSED: Unable to connect. Is the computer able to access the url?\n      at async <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1031)\n}" ))))
+      prerr_endline
+        (Lite_stub.unavailable
+           "remote server connections (--server/attach/service)");
+      1
 
 let pair_command args =
   match
@@ -20583,7 +16394,7 @@ let pair_command args =
                     server URL without credentials, query parameters, or \
                     a fragment"))
        | Some url -> (
-           match Service.parse_server_url url with
+           match Lite_stub.Service.parse_server_url url with
            | Ok _ -> ()
            | Error _ ->
                raise
@@ -20596,283 +16407,14 @@ let pair_command args =
                           url))))
        | None -> ());
       require_positionals ~help:pair_help ~max:0 parsed;
-      let paths = Platform.Paths.current () in
-      let config =
-        match Service.read_config paths () with
-        | Ok config -> config
-        | Error _ -> Service.empty_config
-      in
-      let remote = has_bool parsed "--remote" in
-      let url = value_of parsed "--url" in
-      if config.Service.disabled = Some true then
-        raise
-          (handler_fail
-             "Pairing requires the background service; run `opencode \
-              service unset disabled` first"
-             [ "at <anonymous> (/$bunfs/root/chunk-92shg3re.js:2:1070)";
-               "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-               "at cli.pair (definition) \
-                (/$bunfs/root/chunk-92shg3re.js:2:988)" ])
-      else if remote && url <> None then
+      if has_bool parsed "--remote" && value_of parsed "--url" <> None then
         raise
           (handler_fail "--remote cannot be combined with --url"
-             [ "at <anonymous> (/$bunfs/root/chunk-92shg3re.js:2:1203)";
-               "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-               "at cli.pair (definition) \
-                (/$bunfs/root/chunk-92shg3re.js:2:988)" ])
-      else
-        let consent =
-          if (not remote) || config.Service.remote_route <> None then Ok true
-          else if config.Service.remote_accepted then Ok true
-          else
-            let yes = has_bool parsed "--yes" || has_bool parsed "-y" in
-            if (not yes) && not (Unix.isatty Unix.stdin && Unix.isatty Unix.stdout)
-            then begin
-              Printf.eprintf
-                "This will expose your OpenCode server to the internet.\nTraffic is end-to-end encrypted, and access requires your server password.\nTo pair locally instead, run `opencode pair` without the --remote flag.\nRun interactively or pass --yes to continue.\n%!";
-              Error 1
-            end
-            else begin
-              clack_warn
-                "This will expose your OpenCode server to the internet.\nTraffic is end-to-end encrypted, and access requires your server password.\nTo pair locally instead, run `opencode pair` without the --remote flag.";
-              if yes then Ok true
-              else begin
-                Printf.printf "◆  Expose your server to the internet? (Y/n) %!";
-                match read_line () with
-                | answer ->
-                    let answer =
-                      String.lowercase_ascii (String.trim answer)
-                    in
-                    if List.mem answer [ ""; "y"; "yes" ] then Ok true
-                    else begin
-                      clack_info
-                        "Remote access was not enabled. To pair locally, run `opencode pair`.";
-                      Ok false
-                    end
-                | exception End_of_file -> Ok false
-              end
-            end
-        in
-        (match consent with
-         | Error code -> code
-         | Ok false -> 0
-         | Ok true ->
-             if remote && config.Service.remote_route = None then
-               ignore
-                 (Service.service_set paths ~key:"remote" ~value:"true" ());
-             (match
-                Service.ensure ~version
-                  ~command:[ self_executable (); "serve"; "--service" ]
-                  ()
-              with
-              | Error message ->
-                  raise (handler_fail message [ "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-               "at cli.pair (definition) \
-                (/$bunfs/root/chunk-92shg3re.js:2:988)" ])
-              | Ok endpoint -> (
-                  (* pairingURLs / remoteURL (handlers/pair.ts): remote
-                     waits up to 3 minutes, retrying every second, for
-                     the tunnel URL whose hostname matches the route. *)
-                  let server_info_urls () =
-                    match
-                      http_request ~method_:"GET"
-                        ~url:(endpoint.Service.url ^ "/api/info")
-                        ~headers:(endpoint_headers endpoint) ~body:None
-                    with
-                    | Some (status, _, body)
-                      when status >= 200 && status < 300 -> (
-                        match Json.parse body with
-                        | Ok json -> (
-                            match Json.find "urls" json with
-                            | Some (Json.Array items) ->
-                                List.filter_map
-                                  (function
-                                    | Json.String url -> Some url | _ -> None)
-                                  items
-                            | _ -> [])
-                        | Error _ -> [])
-                    | _ -> []
-                  in
-                  let urls =
-                    if remote then
-                      let deadline = Unix.gettimeofday () +. 180.0 in
-                      let rec wait () =
-                        let route =
-                          match Service.read_config paths () with
-                          | Ok config -> config.Service.remote_route
-                          | Error _ -> None
-                        in
-                        let hostname =
-                          match route with
-                          | Some route -> tunnel_hostname paths route
-                          | None -> None
-                        in
-                        let found =
-                          List.find_opt
-                            (fun candidate ->
-                              hostname <> None
-                              && url_hostname candidate = hostname)
-                            (server_info_urls ())
-                        in
-                        match found with
-                        | Some url -> Ok [ url ]
-                        | None ->
-                            if Unix.gettimeofday () >= deadline then
-                              Error
-                                "Timed out waiting for the remote tunnel; \
-                                 run `opencode pair --remote` again to \
-                                 retry.\nBehind an HTTP proxy, give the \
-                                 background service its address with \
-                                 `opencode service set env HTTPS_PROXY \
-                                 <url>` (and `NO_PROXY` for hosts to reach \
-                                 directly)."
-                            else begin
-                              Unix.sleepf 1.0;
-                              wait ()
-                            end
-                      in
-                      wait ()
-                    else
-                      match url with
-                      | Some url -> Ok [ url ]
-                      | None -> Ok (server_info_urls ())
-                  in
-                  match urls with
-                  | Error message ->
-                      raise (handler_fail message [ "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-               "at cli.pair (definition) \
-                (/$bunfs/root/chunk-92shg3re.js:2:988)" ])
-                  | Ok urls -> (
-                      match
-                        http_request ~method_:"POST"
-                          ~url:(endpoint.Service.url ^ "/api/pair")
-                          ~headers:(endpoint_headers endpoint) ~body:None
-                      with
-                      | Some (status, _, body)
-                        when status >= 200 && status < 300 -> (
-                          match Json.parse body with
-                          | Ok json -> (
-                              match
-                                ( Json.find "code" json,
-                                  Json.find "expires_in" json )
-                              with
-                              | Some (Json.String code), expires ->
-                                  let expires_in =
-                                    match expires with
-                                    | Some (Json.Number n) ->
-                                        int_of_float (float_of_string n)
-                                    | _ -> 0
-                                  in
-                                  let links =
-                                    List.map
-                                      (fun url ->
-                                        let base =
-                                          if
-                                            String.length url > 0
-                                            && url.[String.length url - 1]
-                                               = '/'
-                                          then
-                                            String.sub url 0
-                                              (String.length url - 1)
-                                          else url
-                                        in
-                                        base ^ "/auth/connect/" ^ code)
-                                      urls
-                                  in
-                                  Printf.printf
-                                    "\n  Open a link to connect. Links work once and expire in %d minutes.\n\n"
-                                    (int_of_float
-                                       (Float.round
-                                          (float_of_int expires_in /. 60.0)));
-                                  (match links with
-                                   | [] -> print_endline "  (no server URLs)"
-                                   | links ->
-                                       List.iter
-                                         (fun link ->
-                                           print_endline ("  " ^ link))
-                                         links);
-                                  (* Loopback URLs are useless to the
-                                     scanning device, so the QR code only
-                                     carries reachable addresses. *)
-                                  let remote_urls =
-                                    List.filter
-                                      (fun candidate ->
-                                        match url_hostname candidate with
-                                        | Some hostname ->
-                                            not (is_loopback hostname)
-                                        | None -> false)
-                                      urls
-                                  in
-                                  (match remote_urls with
-                                   | [] -> ()
-                                   | _ ->
-                                       let payload =
-                                         Json.to_string
-                                           (Json.Object
-                                              [
-                                                ("code", Json.String code);
-                                                ( "urls",
-                                                  Json.Array
-                                                    (List.map
-                                                       (fun url ->
-                                                         Json.String url)
-                                                       remote_urls) );
-                                              ])
-                                       in
-                                       print_newline ();
-                                       String.split_on_char '\n'
-                                         (Qr.render_unicode_compact ~border:2
-                                            payload)
-                                       |> List.iter (fun line ->
-                                              print_endline ("  " ^ line)));
-                                  print_newline ();
-                                  flush stdout;
-                                  if remote || url <> None then 0
-                                  else
-                                    let host_port =
-                                      match Service.parse_http_url endpoint.Service.url with
-                                      | Some (host, port, _) -> Some (host, port)
-                                      | None -> None
-                                    in
-                                    (match host_port with
-                                     | Some (host, port)
-                                       when List.mem host
-                                              [ "localhost"; "127.0.0.1"; "::1" ] ->
-                                         Printf.eprintf
-                                           "  Over SSH? Forward the port, then open the link on your machine:\n  ssh -L %d:%s:%d <host>\n  If port %d is busy locally, forward another port and use it in the link.\n\n  To connect from other devices, run `opencode service set hostname 0.0.0.0`.\n\n%!"
-                                           port host port port;
-                                         0
-                                     | _ -> 0)
-                              | _ ->
-                                  raise
-                                    (handler_fail
-                                       "Pairing response did not include a code"
-                                       [ "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-               "at cli.pair (definition) \
-                (/$bunfs/root/chunk-92shg3re.js:2:988)" ]))
-                          | Error _ ->
-                              raise
-                                (handler_fail
-                                   "Pairing response was not valid JSON"
-                                   [ "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-               "at cli.pair (definition) \
-                (/$bunfs/root/chunk-92shg3re.js:2:988)" ]))
-                      | Some (status, status_text, _) ->
-                          raise
-                            (handler_fail
-                               (Printf.sprintf "HTTP %d %s" status
-                                  status_text)
-                               [ "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-               "at cli.pair (definition) \
-                (/$bunfs/root/chunk-92shg3re.js:2:988)" ])
-                      | None ->
-                          raise
-                            (handler_fail
-                               ("Could not reach server at "
-                               ^ endpoint.Service.url)
-                               [ "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
-               "at cli.pair (definition) \
-                (/$bunfs/root/chunk-92shg3re.js:2:988)" ])))))
+             [ "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)" ])
+      else begin
+        prerr_endline (Lite_stub.unavailable "pairing / the background service");
+        1
+      end
 
 (* --- machine execution (handlers/machine/*.ts) --- *)
 
@@ -20896,7 +16438,7 @@ let machine_parse ~help ~command ~value_flags ~bool_flags ~max_positionals
     | Ok parsed -> (
         match value_of parsed "--server" with
         | Some value -> (
-            match Service.infer_server_url value with
+            match Lite_stub.Service.infer_server_url value with
             | Error _ ->
                 Error
                   (invalid "--server" value
@@ -20924,7 +16466,7 @@ let machine_parse ~help ~command ~value_flags ~bool_flags ~max_positionals
                            HTTP(S) server URL without credentials, query \
                            parameters, or a fragment")
                  | Some value -> (
-                     match Service.parse_server_url value with
+                     match Lite_stub.Service.parse_server_url value with
                      | Error _ ->
                          Error
                            (invalid "--url" value
@@ -21201,53 +16743,18 @@ let root_command args =
           (* --server connects (and fails) before the session
              schema check and the TUI, like the original root
              handler; the TUI then reads/drives that server. *)
-          let server_endpoint =
-          (match value_of parsed "--server" with
-           | None -> None
-           | Some url ->
-               if has_bool parsed "--standalone" then
-                 raise
-                   (server_connection_error ~handler_frames:false
-                      ~handler:"root" ~chunk:"chunk-2j4be997.js"
-                      ~resolve_at:"3:6726" ~definition_at:"2:471"
-                      "--server and --standalone cannot be combined")
-               else
-                 match
-                   Service.resolve_connection
-                     (Platform.Paths.current ())
-                     ~server:
-                       (match Service.infer_server_url url with
-                        | Ok inferred -> inferred
-                        | Error _ -> url)
-                     ~standalone:false ~mismatch:`Ignore
-                     ~version ()
-                 with
-                 | Ok connection ->
-                     Some (Service.connection_endpoint connection)
-                 | Error message ->
-                     raise
-                       (server_connection_error ~handler_frames:false
-                          ~handler:"root" ~chunk:"chunk-2j4be997.js"
-                          ~resolve_at:"3:6726" ~definition_at:"2:471"
-                          message))
-          in
-          (* default.ts storageKey: explicit --server TUI storage
-             (tabs/terminals) is per-server unless it names the
-             registered service. Channel follows
-             OPENCODE_TUI_CHANNEL. *)
           (match value_of parsed "--server" with
            | None -> ()
-           | Some url ->
-               let channel =
-                 Option.value (Sys.getenv_opt "OPENCODE_TUI_CHANNEL")
-                   ~default:app_channel
-               in
-               Tui_sidebar.set_server_storage_key
-                 (Service.storage_key (Platform.Paths.current ()) ~channel
-                    ~server:
-                      (match Service.infer_server_url url with
-                       | Ok inferred -> inferred
-                       | Error _ -> url)));
+           | Some _ ->
+               if has_bool parsed "--standalone" then
+                 prerr_endline
+                   "Error: --server and --standalone cannot be combined"
+               else
+                 prerr_endline
+                   (Lite_stub.unavailable
+                      "remote server connections (--server/attach/service)"));
+          if value_of parsed "--server" <> None then 1
+          else
           match session_error with
           | Some message ->
               prerr_endline message;
@@ -21272,8 +16779,7 @@ let root_command args =
                  keep the exact previous path. *)
               let line_home_prompt =
                 if
-                  server_endpoint = None
-                  && value_of parsed "--session" = None
+value_of parsed "--session" = None
                   && value_of parsed "--prompt" = None
                   && not continue_
                   && Unix.isatty Unix.stdin
@@ -21288,12 +16794,12 @@ let root_command args =
               (match line_home_prompt with
                | `Quit -> 0
                | `Direct ->
-                   root_tui ~server_endpoint ~auto ~directory
+                   root_tui ~auto ~directory
                      ~prompt:(value_of parsed "--prompt")
                      ~session_id:(value_of parsed "--session")
                      ~continue_
                | `Prompt text ->
-                   root_tui ~server_endpoint ~auto ~directory
+                   root_tui ~auto ~directory
                      ~prompt:(Some text) ~session_id:None
                      ~continue_:false)
         in
@@ -22501,29 +18007,24 @@ let dispatch_with_precheck dispatch args =
    flag): stripped from argv before dispatch, like --mem. Help /
    version / completions never trigger the proxy flow. *)
 let proxy_prepare argv =
+  (* Lite: --proxy is not included in this lite build (proxy rules
+     belong to the sqrequest plugin in the full build). *)
   match Array.to_list argv with
   | [] -> Ok argv
-  | a0 :: args -> (
-      match Proxy_flag.extract args with
-      | Error _ as e -> e
-      | Ok (args, None) -> Ok (Array.of_list (a0 :: args))
-      | Ok (args, Some mode) ->
-          let rec informational = function
-            | [] | "--" :: _ -> false
-            | arg :: _
-              when List.mem arg
-                     [ "--help"; "-h"; "--version"; "-v";
-                       "--completions" ]
-                   || (String.length arg > 14
-                       && String.sub arg 0 14 = "--completions=") ->
-                true
-            | _ :: rest -> informational rest
-          in
-          if informational args then Ok (Array.of_list (a0 :: args))
-          else
-            match Proxy_flag.apply mode with
-            | Ok () -> Ok (Array.of_list (a0 :: args))
-            | Error _ as e -> e)
+  | _a0 :: args ->
+      let rec before_dashdash = function
+        | [] | "--" :: _ -> []
+        | arg :: rest -> arg :: before_dashdash rest
+      in
+      let args = before_dashdash args in
+      if
+        List.exists
+          (fun arg ->
+            arg = "--proxy"
+            || (String.length arg > 8 && String.sub arg 0 8 = "--proxy="))
+          args
+      then Error (Lite_stub.unavailable "--proxy")
+      else Ok argv
 
 let rec run argv =
   Printexc.record_backtrace true;

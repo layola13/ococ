@@ -51,7 +51,7 @@ let unread_ms = 24 * 60 * 60 * 1000
 
 (* A short, one-way stand-in for a secret in a cache key. *)
 let fingerprint secret =
-  String.sub (Provider_bedrock.sha256_hex secret) 0 16
+  String.sub (Lite_stub.sha256_hex secret) 0 16
 
 (* The failure shapes SharedCache.transient counts: network errors,
    timeouts and HTTP 408, 429, 500, 502, 503 or 504. Anything else

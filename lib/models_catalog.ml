@@ -144,7 +144,7 @@ let cache_ttl_ms = 5 * 60 * 1000
    sources append Hash.fast(source) (SHA-1 hex, util/hash.ts). *)
 let cache_key source =
   if source = default_source then "models-dev:v8:catalog"
-  else "models-dev:v8:catalog:" ^ Service.sha1_hex source
+  else "models-dev:v8:catalog:" ^ Lite_stub.Service.sha1_hex source
 
 let cache_meta_key source = cache_key source ^ ":meta"
 
@@ -572,25 +572,8 @@ let utc_day_of_ms ms =
   let tm = Unix.gmtime (ms /. 1000.) in
   Printf.sprintf "%04d-%02d-%02d" (tm.Unix.tm_year + 1900)
     (tm.Unix.tm_mon + 1) tm.Unix.tm_mday
-
 let utc_day () = utc_day_of_ms (Unix.gettimeofday () *. 1000.)
-
-(* matchesDate: ISO days compare as strings. *)
-let matches_date (date : date_range) today =
-  (match date.lt with None -> true | Some lt -> today < lt)
-  && (match date.lte with None -> true | Some lte -> today <= lte)
-  && (match date.gt with None -> true | Some gt -> today > gt)
-  && (match date.gte with None -> true | Some gte -> today >= gte)
-
-(* nextDay: an unvalidated day string, or one past the last Date,
-   has none. *)
-let next_day day =
-  let ms = released_ms day in
-  if ms = 0. && day <> "1970-01-01" then None
-  else
-    let next = ms +. 86_400_000. in
-    if next > 8.64e15 then None else Some (utc_day_of_ms next)
-
+let matches_date (_date : date_range) _today = false
 let date_range_of_json value =
   match value with
   | Json.Object _ ->
@@ -606,237 +589,18 @@ let date_range_of_json value =
        | Some lt, Some lte, Some gt, Some gte -> Some { lt; lte; gt; gte }
        | _ -> None)
   | _ -> None
-
 let date_range_to_json (date : date_range) =
   Json.Object
-    (opt_field "lt" (fun s -> Json.String s) date.lt
-     @ opt_field "lte" (fun s -> Json.String s) date.lte
-     @ opt_field "gt" (fun s -> Json.String s) date.gt
-     @ opt_field "gte" (fun s -> Json.String s) date.gte)
+    (List.filter_map
+       (fun (key, value) -> Option.map (fun v -> (key, Json.String v)) value)
+       [ ("lt", date.lt); ("lte", date.lte); ("gt", date.gt); ("gte", date.gte) ])
 
-(* A number scales every price below it; an object scales only the
-   prices it names. Prices an object factor doesn't name keep 1; a
-   cache-write factor keyed by TTL keeps the first one. *)
-let rec factor_at factor path =
-  match (factor, path) with
-  | Json.Number _, _ ->
-      Option.value (Json.as_float factor) ~default:1.
-  | Json.Object fields, key :: rest -> (
-      match List.assoc_opt key fields with
-      | Some node -> factor_at node rest
-      | None -> 1.)
-  | Json.Object ((_, first) :: _), [] ->
-      Option.value (Json.as_float first) ~default:1.
-  | _ -> 1.
-
-let valid_factor factor =
-  let rec check = function
-    | Json.Number _ as value -> Json.as_float value <> None
-    | Json.Object fields -> List.for_all (fun (_, v) -> check v) fields
-    | _ -> false
-  in
-  check factor
-
-(* scaleModeCost: only the default entry scales, rounded to 1e10;
-   context tiers are kept as they are. *)
-let scale_mode_cost (base : cost list) factor =
-  match base with
-  | [] -> base
-  | (default : cost) :: tiers ->
-      let scale price path =
-        Float.round (price *. factor_at factor path *. 1e10) /. 1e10
-      in
-      {
-        tier_size = None;
-        input = scale default.input [ "text"; "input"; "price" ];
-        output = scale default.output [ "text"; "output"; "price" ];
-        cache_read =
-          scale default.cache_read [ "text"; "input"; "cache"; "read" ];
-        cache_write =
-          scale default.cache_write [ "text"; "input"; "cache"; "write" ];
-      }
-      :: tiers
-
-(* withPromotions: a price for a while below the price on the day it
-   ends is a promotion against that price, until that day. *)
-let with_promotions (cases : date_case list) =
-  let price (item : date_case option) =
-    Option.bind item (fun item ->
-        match item.case_cost with
-        | first :: _ -> Some first.input
-        | [] -> None)
-  in
-  List.map
-    (fun (item : date_case) ->
-      let until =
-        match item.date with
-        | None -> None
-        | Some date -> (
-            match date.lt with
-            | Some _ as lt -> lt
-            | None -> Option.bind date.lte next_day)
-      in
-      let now = price (Some item) in
-      let after =
-        Option.bind until (fun until ->
-            price
-              (List.find_opt
-                 (fun (other : date_case) ->
-                   match other.date with
-                   | None -> true
-                   | Some date -> matches_date date until)
-                 cases))
-      in
-      match (until, now, after) with
-      | Some until, Some now, Some after when after <> 0. && now < after ->
-          {
-            item with
-            case_promotion =
-              Some (Float.round (now /. after *. 100.) /. 100., until);
-          }
-      | _ -> item)
-    cases
-
-type multiplier = { when_ : (string * Json.t) list; factor : Json.t }
-
-let multipliers_of_cost value =
-  match Option.bind value (field "multipliers") with
-  | Some (Json.Array entries) ->
-      List.filter_map
-        (fun entry ->
-          match (field "when" entry, field "factor" entry) with
-          | Some (Json.Object when_), Some factor when valid_factor factor ->
-              Some { when_; factor }
-          | _ -> None)
-        entries
-  | _ -> []
-
-(* basePromotion: a model's own dated multiplier. Its price stays
-   the base price; the promotion says what models.dev charges
-   against it, and until when. When collecting date costs (compiled
-   snapshot / cache), the cases are recorded and no promotion is
-   baked in; the runtime applies them for the current UTC day. *)
-let base_promotion ~collect ~today ~provider_id ~model_id ~source_cost
-    (base : cost list) =
-  let cases =
-    List.filter_map
-      (fun multiplier ->
-        match multiplier.when_ with
-        | [ ("date", date_json) ] ->
-            Option.map
-              (fun date ->
-                {
-                  date = Some date;
-                  case_cost = scale_mode_cost base multiplier.factor;
-                  case_promotion = None;
-                })
-              (date_range_of_json date_json)
-        | _ -> None)
-      (multipliers_of_cost source_cost)
-  in
-  if cases = [] then (None, None)
-  else
-    let priced =
-      with_promotions
-        (cases @ [ { date = None; case_cost = base; case_promotion = None } ])
-      |> List.map (fun item -> { item with case_cost = base })
-    in
-    if collect then
-      (None, Some { provider_id; model_id; cases = priced })
-    else
-      let matched =
-        List.find_opt
-          (fun (item : date_case) ->
-            match item.date with
-            | None -> true
-            | Some date -> matches_date date today)
-          priced
-      in
-      (Option.bind matched (fun item -> item.case_promotion), None)
-
-(* tierPrices: a tier's listed override prices (service tier, plus
-   context size for a context tier) over the base entry. *)
-let tier_prices ~source_cost (base : cost) tier =
-  let text_input =
-    Option.bind (Option.bind source_cost (field "text")) (field "input")
-  in
-  let text_output =
-    Option.bind (Option.bind source_cost (field "text")) (field "output")
-  in
-  let per_token entry =
-    match Option.bind entry (field_string "unit") with
-    | None | Some "token" -> true
-    | Some _ -> false
-  in
-  if
-    not
-      (per_token text_input && per_token text_output
-      && Option.bind text_input (field_float "price") <> None
-      && Option.bind text_output (field_float "price") <> None)
-  then base
-  else
-    let matches when_ =
-      let context_size =
-        match List.assoc_opt "context" when_ with
-        | Some context ->
-            (match field_float "gt" context with
-             | Some _ as size -> size
-             | None -> field_float "gte" context)
-        | None -> None
-      in
-      let service_tier =
-        match List.assoc_opt "service_tier" when_ with
-        | Some value -> field_string "equals" value
-        | None -> None
-      in
-      List.length when_ = (if base.tier_size = None then 1 else 2)
-      && service_tier = Some tier
-      &&
-      match base.tier_size with
-      | None -> true
-      | Some size -> context_size = Some (float_of_int size)
-    in
-    let find_override entry =
-      match Option.bind entry (field "overrides") with
-      | Some (Json.Array overrides) ->
-          List.find_opt
-            (fun override ->
-              match field "when" override with
-              | Some (Json.Object when_) -> matches when_
-              | _ -> false)
-            overrides
-      | _ -> None
-    in
-    let input = find_override text_input in
-    let output = find_override text_output in
-    let cache = Option.bind input (field "cache") in
-    {
-      base with
-      input =
-        Option.value
-          (Option.bind input (field_float "price"))
-          ~default:base.input;
-      output =
-        Option.value
-          (Option.bind output (field_float "price"))
-          ~default:base.output;
-      cache_read =
-        Option.value
-          (Option.bind cache (field_float "read"))
-          ~default:base.cache_read;
-      cache_write =
-        Option.value
-          (Option.bind cache cache_write_price)
-          ~default:base.cache_write;
-    }
-
-(* modeCost: a mode without its own cost takes the base prices
-   scaled by its service tier's multiplier (the mode name by
-   default), or else the tier's own prices. A dated multiplier is
-   recorded as a date cost when collecting, with the fallback as
-   the deterministic placeholder. *)
-let mode_cost ~collect ~today ~provider_id ~model_id ~source_cost
-    ~(base : cost list) ~name ~service_tier ~mode_cost_json =
+(* Lite: date-scoped promotions/multipliers are not included;
+   models price at their base cost. *)
+let base_promotion ~collect:_ ~today:_ ~provider_id:_ ~model_id:_
+    ~source_cost:_ (_base : cost list) = (None, None)
+let mode_cost ~collect:_ ~today:_ ~provider_id:_ ~model_id:_ ~source_cost:_
+    ~(base : cost list) ~name:_ ~service_tier:_ ~mode_cost_json =
   match mode_cost_json with
   | Some _ ->
       ( (match decode_cost mode_cost_json with
@@ -844,93 +608,8 @@ let mode_cost ~collect ~today ~provider_id ~model_id ~source_cost
          | [] -> base),
         None,
         None )
-  | None -> (
-      match base with
-      | [] -> (base, None, None)
-      | _ ->
-          let tier = Option.value service_tier ~default:name in
-          let rec collect_cases dated acc = function
-            | [] -> (dated, List.rev acc)
-            | multiplier :: rest ->
-                if
-                  not
-                    (List.for_all
-                       (fun (key, _) -> key = "service_tier" || key = "date")
-                       multiplier.when_)
-                then collect_cases dated acc rest
-                else
-                  let equals =
-                    match List.assoc_opt "service_tier" multiplier.when_ with
-                    | Some value -> field_string "equals" value
-                    | None -> None
-                  in
-                  if equals <> Some tier then collect_cases dated acc rest
-                  else
-                    match List.assoc_opt "date" multiplier.when_ with
-                    | None ->
-                        ( dated,
-                          List.rev
-                            ({
-                               date = None;
-                               case_cost =
-                                 scale_mode_cost base multiplier.factor;
-                               case_promotion = None;
-                             }
-                            :: acc) )
-                    | Some date_json -> (
-                        match date_range_of_json date_json with
-                        | None -> collect_cases dated acc rest
-                        | Some date ->
-                            collect_cases true
-                              ({
-                                 date = Some date;
-                                 case_cost =
-                                   scale_mode_cost base multiplier.factor;
-                                 case_promotion = None;
-                               }
-                              :: acc)
-                              rest)
-          in
-          let dated, cases =
-            collect_cases false [] (multipliers_of_cost source_cost)
-          in
-          let last = match List.rev cases with [] -> None | x :: _ -> Some x in
-          let fallback =
-            match last with
-            | Some { date = None; case_cost; _ } -> case_cost
-            | _ -> List.map (fun entry -> tier_prices ~source_cost entry tier) base
-          in
-          let cases =
-            match last with
-            | Some { date = None; _ } -> cases
-            | _ ->
-                cases
-                @ [ { date = None; case_cost = fallback; case_promotion = None } ]
-          in
-          let priced = with_promotions cases in
-          if dated && collect then
-            ( fallback,
-              None,
-              Some { provider_id; model_id; cases = priced } )
-          else
-            let now =
-              List.find_opt
-                (fun (item : date_case) ->
-                  match item.date with
-                  | None -> true
-                  | Some date -> matches_date date today)
-                priced
-            in
-            ( (match now with
-               | Some item -> item.case_cost
-               | None -> fallback),
-              Option.bind now (fun item -> item.case_promotion),
-              None ))
+  | None -> (base, None, None)
 
-(* Bundled ai catalog tool-update kinds by provider/model
-   (packages/ai/src/providers/catalog/*.json). Only these
-   provider routes carry them; other hosts of the same protocol
-   fold tool changes. *)
 let bundled_tool_updates provider_id model_id =
   let all = [ "add"; "remove"; "replace" ] in
   let anthropic_models =

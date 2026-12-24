@@ -1,7 +1,7 @@
 (* cli/src/shutdown-deadline.ts: bounds signal-initiated
    teardown. The constants come from the client service module
    (packages/client/src/service.ts shutdownDeadline /
-   shutdownLogFlush, here Service.shutdown_deadline_ms /
+   shutdownLogFlush, here Lite_stub.Service.shutdown_deadline_ms /
    shutdown_log_flush_ms -- the same values the service stop
    poll derives its attempts from), never re-declared here.
 
@@ -23,8 +23,8 @@
    original's Teardown.pending(), for which this build tracks
    no layer finalizers, so it reports the empty case verbatim. *)
 
-let deadline_ms = Service.shutdown_deadline_ms
-let log_flush_ms = Service.shutdown_log_flush_ms
+let deadline_ms = Lite_stub.Service.shutdown_deadline_ms
+let log_flush_ms = Lite_stub.Service.shutdown_log_flush_ms
 
 (* effect Duration.format for the deadline values this reports. *)
 let format_duration ms =

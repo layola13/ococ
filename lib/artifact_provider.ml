@@ -182,7 +182,7 @@ let workspace_of credential =
             | Credential.Key { key; _ } ->
                 Some
                   ("key-"
-                  ^ String.sub (Provider_bedrock.sha256_hex key) 0 12)
+                  ^ String.sub (Lite_stub.sha256_hex key) 0 12)
             | _ -> (
                 match List.assoc_opt "accountID" metadata with
                 | Some (Json.String account_id) ->
@@ -268,7 +268,7 @@ let console_publish transport ~slug ~replace ~wakes_session input =
     let files =
       List.map
         (fun (path, bytes) ->
-          (path, bytes, Provider_bedrock.sha256_hex bytes))
+          (path, bytes, Lite_stub.sha256_hex bytes))
         input.assets
     in
     let prepare_body =

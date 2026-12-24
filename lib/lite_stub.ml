@@ -23,6 +23,140 @@ let unavailable feature =
     "opencode lite: %s is not included in this lite build. Use      the full opencode build for this feature."
     feature
 
+(* SHA-256 (verbatim from provider_bedrock.ml): retained code
+   hashes blobs/attachments with it; extracting it here lets the
+   Bedrock adapter module drop out of the lite binary. *)
+let sha256_raw text =
+  let k =
+    [|
+      0x428a2f98l; 0x71374491l; 0xb5c0fbcfl; 0xe9b5dba5l; 0x3956c25bl;
+      0x59f111f1l; 0x923f82a4l; 0xab1c5ed5l; 0xd807aa98l; 0x12835b01l;
+      0x243185bel; 0x550c7dc3l; 0x72be5d74l; 0x80deb1fel; 0x9bdc06a7l;
+      0xc19bf174l; 0xe49b69c1l; 0xefbe4786l; 0x0fc19dc6l; 0x240ca1ccl;
+      0x2de92c6fl; 0x4a7484aal; 0x5cb0a9dcl; 0x76f988dal; 0x983e5152l;
+      0xa831c66dl; 0xb00327c8l; 0xbf597fc7l; 0xc6e00bf3l; 0xd5a79147l;
+      0x06ca6351l; 0x14292967l; 0x27b70a85l; 0x2e1b2138l; 0x4d2c6dfcl;
+      0x53380d13l; 0x650a7354l; 0x766a0abbl; 0x81c2c92el; 0x92722c85l;
+      0xa2bfe8a1l; 0xa81a664bl; 0xc24b8b70l; 0xc76c51a3l; 0xd192e819l;
+      0xd6990624l; 0xf40e3585l; 0x106aa070l; 0x19a4c116l; 0x1e376c08l;
+      0x2748774cl; 0x34b0bcb5l; 0x391c0cb3l; 0x4ed8aa4al; 0x5b9cca4fl;
+      0x682e6ff3l; 0x748f82eel; 0x78a5636fl; 0x84c87814l; 0x8cc70208l;
+      0x90befffal; 0xa4506cebl; 0xbef9a3f7l; 0xc67178f2l;
+    |]
+  in
+  let h =
+    [|
+      0x6a09e667l; 0xbb67ae85l; 0x3c6ef372l; 0xa54ff53al; 0x510e527fl;
+      0x9b05688cl; 0x1f83d9abl; 0x5be0cd19l;
+    |]
+  in
+  let rotr x n =
+    Int32.logor (Int32.shift_right_logical x n) (Int32.shift_left x (32 - n))
+  in
+  let length = String.length text in
+  let padded_length = ((length + 9 + 63) / 64) * 64 in
+  let padded = Bytes.make padded_length '\000' in
+  Bytes.blit_string text 0 padded 0 length;
+  Bytes.set padded length '\128';
+  let bit_length = Int64.mul (Int64.of_int length) 8L in
+  for i = 0 to 7 do
+    Bytes.set padded
+      (padded_length - 1 - i)
+      (Char.chr
+         (Int64.to_int
+            (Int64.logand (Int64.shift_right_logical bit_length (i * 8)) 0xffL)))
+  done;
+  let w = Array.make 64 0l in
+  for block = 0 to padded_length / 64 - 1 do
+    for i = 0 to 15 do
+      let o = (block * 64) + (i * 4) in
+      w.(i) <-
+        Int32.logor
+          (Int32.shift_left (Int32.of_int (Char.code (Bytes.get padded o))) 24)
+          (Int32.logor
+             (Int32.shift_left
+                (Int32.of_int (Char.code (Bytes.get padded (o + 1))))
+                16)
+             (Int32.logor
+                (Int32.shift_left
+                   (Int32.of_int (Char.code (Bytes.get padded (o + 2))))
+                   8)
+                (Int32.of_int (Char.code (Bytes.get padded (o + 3))))))
+    done;
+    for i = 16 to 63 do
+      let s0 =
+        Int32.logxor (rotr w.(i - 15) 7)
+          (Int32.logxor (rotr w.(i - 15) 18)
+             (Int32.shift_right_logical w.(i - 15) 3))
+      in
+      let s1 =
+        Int32.logxor (rotr w.(i - 2) 17)
+          (Int32.logxor (rotr w.(i - 2) 19)
+             (Int32.shift_right_logical w.(i - 2) 10))
+      in
+      w.(i) <-
+        Int32.add
+          (Int32.add w.(i - 16) s0)
+          (Int32.add w.(i - 7) s1)
+    done;
+    let a = ref h.(0) and b = ref h.(1) and c = ref h.(2) and d = ref h.(3) in
+    let e = ref h.(4) and f = ref h.(5) and g = ref h.(6) and hh = ref h.(7) in
+    for i = 0 to 63 do
+      let s1 = Int32.logxor (rotr !e 6) (Int32.logxor (rotr !e 11) (rotr !e 25)) in
+      let ch =
+        Int32.logxor (Int32.logand !e !f)
+          (Int32.logand (Int32.lognot !e) !g)
+      in
+      let t1 =
+        Int32.add !hh
+          (Int32.add s1 (Int32.add ch (Int32.add k.(i) w.(i))))
+      in
+      let s0 = Int32.logxor (rotr !a 2) (Int32.logxor (rotr !a 13) (rotr !a 22)) in
+      let maj =
+        Int32.logxor (Int32.logand !a !b)
+          (Int32.logxor (Int32.logand !a !c) (Int32.logand !b !c))
+      in
+      let t2 = Int32.add s0 maj in
+      hh := !g;
+      g := !f;
+      f := !e;
+      e := Int32.add !d t1;
+      d := !c;
+      c := !b;
+      b := !a;
+      a := Int32.add t1 t2
+    done;
+    h.(0) <- Int32.add h.(0) !a;
+    h.(1) <- Int32.add h.(1) !b;
+    h.(2) <- Int32.add h.(2) !c;
+    h.(3) <- Int32.add h.(3) !d;
+    h.(4) <- Int32.add h.(4) !e;
+    h.(5) <- Int32.add h.(5) !f;
+    h.(6) <- Int32.add h.(6) !g;
+    h.(7) <- Int32.add h.(7) !hh
+  done;
+  let out = Bytes.create 32 in
+  Array.iteri
+    (fun i word ->
+      for j = 0 to 3 do
+        Bytes.set out
+          ((i * 4) + j)
+          (Char.chr
+             (Int32.to_int
+                (Int32.logand
+                   (Int32.shift_right_logical word ((3 - j) * 8))
+                   0xffl)))
+      done)
+    h;
+  Bytes.to_string out
+
+let hex_of_raw raw =
+  let buf = Buffer.create (String.length raw * 2) in
+  String.iter (fun c -> Printf.bprintf buf "%02x" (Char.code c)) raw;
+  Buffer.contents buf
+
+let sha256_hex text = hex_of_raw (sha256_raw text)
+
 (* --- console_watch constants (verbatim from console_watch.ml) --- *)
 
 let console_header = "x-opencode-event-watches"
@@ -3221,3 +3355,749 @@ let codemode_agent_marker (session : Session.t) =
              | _ -> false) ->
       Some fields
   | _ -> None
+
+(* --- Service / Usage_limits lite stubs ---
+
+   The background service / remote-server client and Console usage
+   limits are not included in this lite build. Retained code calls
+   these minimal shapes instead: resolving a remote connection,
+   ensuring the service, or reading/writing service config fails
+   loudly with [unavailable]; usage limits report no info. Pure
+   helpers retained code still needs (sha1 cache key, uuid, URL
+   parsing, auth header) are copied from service.ml. *)
+module Service = struct
+  type endpoint = { url : string; password : string option }
+
+  type config = {
+    disabled : bool option;
+    remote_route : string option;
+    remote_accepted : bool;
+  }
+
+  let empty_config =
+    { disabled = None; remote_route = None; remote_accepted = false }
+
+  let read_config _paths ?channel:_ () = Ok empty_config
+
+  let shutdown_deadline_ms = 10_000
+  let shutdown_log_flush_ms = 1_500
+
+let random_bytes n = Bytes.to_string (Platform.Process.random_bytes n)
+
+let random_uuid () =
+  let bytes = Bytes.of_string (random_bytes 16) in
+  Bytes.set bytes 6
+    (Char.chr ((Char.code (Bytes.get bytes 6) land 0x0f) lor 0x40));
+  Bytes.set bytes 8
+    (Char.chr ((Char.code (Bytes.get bytes 8) land 0x3f) lor 0x80));
+  let hex i = Printf.sprintf "%02x" (Char.code (Bytes.get bytes i)) in
+  String.concat ""
+    [
+      hex 0; hex 1; hex 2; hex 3; "-"; hex 4; hex 5; "-"; hex 6; hex 7; "-";
+      hex 8; hex 9; "-"; hex 10; hex 11; hex 12; hex 13; hex 14; hex 15;
+    ]
+
+(* SHA-1, for Hash.fast in packages/util/src/hash.ts (channel port and
+   legacy registration filename). *)
+let sha1_hex input =
+  let len = String.length input in
+  let bitlen = Int64.mul (Int64.of_int len) 8L in
+  let padded_len = ((len + 9 + 63) / 64) * 64 in
+  let msg = Bytes.make padded_len '\000' in
+  Bytes.blit_string input 0 msg 0 len;
+  Bytes.set msg len '\128';
+  for i = 0 to 7 do
+    Bytes.set msg (padded_len - 1 - i)
+      (Char.chr
+         (Int64.to_int (Int64.shift_right_logical bitlen (8 * i)) land 0xff))
+  done;
+  let ( <<< ) x n =
+    Int32.logor (Int32.shift_left x n) (Int32.shift_right_logical x (32 - n))
+  in
+  let h =
+    [|
+      0x67452301l; 0xEFCDAB89l; 0x98BADCFEl; 0x10325476l; 0xC3D2E1F0l;
+    |]
+  in
+  let w = Array.make 80 0l in
+  for chunk = 0 to padded_len / 64 - 1 do
+    for i = 0 to 15 do
+      let o = (chunk * 64) + (i * 4) in
+      w.(i) <-
+        Int32.logor
+          (Int32.shift_left (Int32.of_int (Char.code (Bytes.get msg o))) 24)
+          (Int32.logor
+             (Int32.shift_left
+                (Int32.of_int (Char.code (Bytes.get msg (o + 1))))
+                16)
+             (Int32.logor
+                (Int32.shift_left
+                   (Int32.of_int (Char.code (Bytes.get msg (o + 2))))
+                   8)
+                (Int32.of_int (Char.code (Bytes.get msg (o + 3))))))
+    done;
+    for i = 16 to 79 do
+      w.(i) <-
+        (Int32.logxor w.(i - 3)
+           (Int32.logxor w.(i - 8) (Int32.logxor w.(i - 14) w.(i - 16))))
+        <<< 1
+    done;
+    let a = ref h.(0) and b = ref h.(1) and c = ref h.(2) in
+    let d = ref h.(3) and e = ref h.(4) in
+    for i = 0 to 79 do
+      let f, k =
+        if i < 20 then
+          ( Int32.logor
+              (Int32.logand !b !c)
+              (Int32.logand (Int32.lognot !b) !d),
+            0x5A827999l )
+        else if i < 40 then
+          (Int32.logxor !b (Int32.logxor !c !d), 0x6ED9EBA1l)
+        else if i < 60 then
+          ( Int32.logor (Int32.logand !b !c)
+              (Int32.logor (Int32.logand !b !d) (Int32.logand !c !d)),
+            0x8F1BBCDCl )
+        else (Int32.logxor !b (Int32.logxor !c !d), 0xCA62C1D6l)
+      in
+      let temp =
+        Int32.add
+          (Int32.add
+             (Int32.add (!a <<< 5) f)
+             (Int32.add !e k))
+          w.(i)
+      in
+      e := !d;
+      d := !c;
+      c := !b <<< 30;
+      b := !a;
+      a := temp
+    done;
+    h.(0) <- Int32.add h.(0) !a;
+    h.(1) <- Int32.add h.(1) !b;
+    h.(2) <- Int32.add h.(2) !c;
+    h.(3) <- Int32.add h.(3) !d;
+    h.(4) <- Int32.add h.(4) !e
+  done;
+  let buf = Buffer.create 40 in
+  Array.iter (fun x -> Printf.bprintf buf "%08lx" x) h;
+  Buffer.contents buf
+
+  let base64_encode text =
+    let alphabet =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    in
+    let buf = Buffer.create ((String.length text + 2) / 3 * 4) in
+    let rec go i =
+      if i < String.length text then begin
+        let a = Char.code text.[i] in
+        let b =
+          if i + 1 < String.length text then Char.code text.[i + 1] else 0
+        in
+        let c =
+          if i + 2 < String.length text then Char.code text.[i + 2] else 0
+        in
+        Buffer.add_char buf alphabet.[a lsr 2];
+        Buffer.add_char buf alphabet.[((a land 3) lsl 4) lor (b lsr 4)];
+        Buffer.add_char buf
+          (if i + 1 < String.length text then
+             alphabet.[((b land 15) lsl 2) lor (c lsr 6)]
+           else '=');
+        Buffer.add_char buf
+          (if i + 2 < String.length text then alphabet.[c land 63] else '=');
+        go (i + 3)
+      end
+    in
+    go 0;
+    Buffer.contents buf
+
+  let auth_headers endpoint =
+    match endpoint.password with
+    | None -> []
+    | Some password ->
+        [ ("authorization", "Basic " ^ base64_encode ("opencode:" ^ password)) ]
+
+  let parse_http_url url =
+    if not (String.starts_with ~prefix:"http://" url) then None
+    else
+      let rest = String.sub url 7 (String.length url - 7) in
+      let authority, path =
+        match String.index_opt rest '/' with
+        | Some i ->
+            (String.sub rest 0 i, String.sub rest i (String.length rest - i))
+        | None -> (rest, "")
+      in
+      match String.rindex_opt authority ':' with
+      | Some i -> (
+          match
+            int_of_string_opt
+              (String.sub authority (i + 1)
+                 (String.length authority - i - 1))
+          with
+          | Some port -> Some (String.sub authority 0 i, port, path)
+          | None -> None)
+      | None -> Some (authority, 80, path)
+
+  let parse_server_url value =
+    let scheme_end =
+      if String.starts_with ~prefix:"http://" value then Some 7
+      else if String.starts_with ~prefix:"https://" value then Some 8
+      else None
+    in
+    match scheme_end with
+    | None -> Error "expected an HTTP(S) server URL"
+    | Some n ->
+        let rest = String.sub value n (String.length value - n) in
+        let authority =
+          match String.index_opt rest '/' with
+          | Some i -> String.sub rest 0 i
+          | None -> rest
+        in
+        if
+          authority = "" || String.contains authority '@'
+          || String.contains value '?' || String.contains value '#'
+        then Error "expected an HTTP(S) server URL"
+        else Ok value
+
+  let infer_server_url value =
+    if String.contains value ' ' || value = "" then
+      Error "expected an http(s) server URL or host"
+    else if
+      String.starts_with ~prefix:"http://" value
+      || String.starts_with ~prefix:"https://" value
+    then parse_server_url value
+    else Ok ("https://" ^ value)
+
+  type connection = endpoint
+
+  let connection_endpoint connection = connection
+
+  let resolve_connection ?env:_ ?server ?standalone ?autostart:_ ?mismatch:_
+      ?version:_ ?file:_ ?command:_ ?standalone_command:_ _paths () =
+    if server <> None && standalone = Some true then
+      Error "--server and --standalone cannot be combined"
+    else
+      Error
+        (unavailable
+           "remote server connections (--server/attach/service)")
+
+  let ensure ?file:_ ?version:_ ?command:_ ?env:_ ?on_start:_ ?timing:_ () =
+    Error (unavailable "the background service")
+
+  let stop ?file:_ ?timing:_ () = ()
+
+  let service_get _paths ?channel:_ ?key:_ ?name:_ () =
+    Error (unavailable "the background service")
+
+  let service_set _paths ?channel:_ ?stop_service:_ ~key:_ ~value:_
+      ?nested_value:_ () =
+    Error (unavailable "the background service")
+
+  let service_unset _paths ?channel:_ ?stop_service:_ ~key:_ ?name:_ () =
+    Error (unavailable "the background service")
+
+  let connection_urls value ?requested_hostname:_ ~interfaces:_ () = [ value ]
+
+  let storage_key _paths ~channel:_ ~server =
+    Some ("server:" ^ sha1_hex server)
+end
+
+module Usage_limits = struct
+  type meter = { percent : float; limited : bool; resets_at : int }
+
+  type go = { rolling : meter; weekly : meter; monthly : meter }
+
+  type budget_model = {
+    provider_id : string;
+    model_id : string;
+    name : string;
+    spent : float option;
+  }
+
+  type budget = {
+    id : string;
+    limit : float;
+    spent : float;
+    scope : string;
+    per : string;
+    coverage : string;
+    models : budget_model list;
+    vendors : string list;
+    input_price_at_least : float option;
+    picked : bool;
+    shared : bool;
+    resets_at : int;
+  }
+
+  type info = {
+    workspace_id : string;
+    workspace_name : string option;
+    usage_url : string;
+    go : go option;
+    budgets : budget list;
+  }
+
+  type http = {
+    get :
+      url:string ->
+      headers:(string * string) list ->
+      (int * string, string) result;
+  }
+
+  type service = unit
+
+  let engine_http =
+    { get = (fun ~url:_ ~headers:_ -> Error (unavailable "usage limits")) }
+
+  let make_service ~credential:_ ~http:_ ~refresh:_ ~now_ms:_ = ()
+
+  let get () : (info option, string) result = Ok None
+
+  let signed_in value = value <> None
+
+  let info_to_json _info = Json.Null
+
+  let info_of_json _json : info option = None
+end
+
+(* Automations are not included in this lite build. Retained TUI
+   state keeps only the row identity/status shape; the list dialog
+   says so explicitly and no action is offered. *)
+module Automations = struct
+  type zone = Local | Fixed of int
+  type status = Active | Paused | Done | Unknown_status
+
+  type row = { id : string; name : string; status : status; running : bool }
+
+  type list_state = {
+    rows : (row list, string) result option;
+    order : string list;
+    creatable : bool;
+    busy : string list;
+    running_ids : string list;
+    armed : string option;
+    refused : (string * string) option;
+  }
+
+  let empty_list_state =
+    {
+      rows = None;
+      order = [];
+      creatable = false;
+      busy = [];
+      running_ids = [];
+      armed = None;
+      refused = None;
+    }
+
+  let arrived state result =
+    let order =
+      match result with
+      | Ok rows -> List.map (fun row -> row.id) rows
+      | Error _ -> state.order
+    in
+    { state with rows = Some result; order; creatable = false }
+
+  let row_by_id state id =
+    match state.rows with
+    | Some (Ok rows) -> List.find_opt (fun row -> row.id = id) rows
+    | _ -> None
+
+  let creatable _state = false
+
+  type offered = { pause : bool; resume : bool; run : bool; delete : bool }
+
+  let offered _row =
+    { pause = false; resume = false; run = false; delete = false }
+
+  let first_line text =
+    match String.index_opt text '\n' with
+    | Some index -> String.sub text 0 index
+    | None -> text
+
+  let fix_prompt _row = unavailable "automations"
+  let last_line _row _now _zone = (unavailable "automations", ())
+
+  let row_of_json json =
+    let string_field name =
+      Option.bind (Json.find name json) Json.as_string
+      |> Option.value ~default:""
+    in
+    {
+      id = string_field "id";
+      name = string_field "name";
+      status =
+        (match string_field "status" with
+         | "active" -> Active
+         | "paused" -> Paused
+         | "done" -> Done
+         | _ -> Unknown_status);
+      running =
+        (match Json.find "running" json with
+         | Some (Json.Bool value) -> value
+         | _ -> false);
+    }
+end
+
+(* Lite keeps only the built-in opencode theme (light/dark).
+   Custom/builtin theme documents and discovery are not included;
+   selecting another theme fails explicitly instead of silently
+   pretending it applied. *)
+module Themes = struct
+  type registry = unit
+
+  let empty_registry = ()
+  let alias_name () name = if name = "opencode2" then "opencode" else name
+
+  let has_theme () name =
+    match alias_name () name with "opencode" | "opencode-classic" -> true | _ -> false
+
+  let theme_list () = [ "opencode" ]
+  let theme_list_title = "Themes"
+  let theme_list_placeholder = "Search themes"
+  let supports_mode () name _mode = has_theme () name
+  let register_custom_theme () _name _document = ()
+  let discover_registry ~config:_ ~cwd:_ = ((), true)
+
+  let resolve ?new_designs:_ () name mode =
+    if has_theme () name then Ok (Tui_theme.opencode mode)
+    else
+      Error
+        ("Theme not found: " ^ name ^ " (" ^ unavailable "custom themes" ^ ")")
+
+  let ansi_to_rgba code =
+    if code < 16 then
+      Tui_theme.of_hex
+        (List.nth
+           [
+             "#000000"; "#800000"; "#008000"; "#808000"; "#000080"; "#800080";
+             "#008080"; "#c0c0c0"; "#808080"; "#ff0000"; "#00ff00"; "#ffff00";
+             "#0000ff"; "#ff00ff"; "#00ffff"; "#ffffff";
+           ]
+           (max 0 code))
+    else if code < 232 then
+      let index = code - 16 in
+      let value part = if part = 0 then 0 else (part * 40) + 55 in
+      Tui_theme.rgb (value (index / 36)) (value (index / 6 mod 6))
+        (value (index mod 6))
+    else if code < 256 then
+      let gray = ((code - 232) * 10) + 8 in
+      Tui_theme.rgb gray gray gray
+    else Tui_theme.rgb 0 0 0
+end
+
+(* Lite: formatter execution is not included. Edit/write/patch keep
+   their tool definitions and results; files are left unformatted. *)
+module Formatter = struct
+  type t = unit
+  let of_config ~directory:_ _config = ()
+  let file () ?local:_ _path = false
+end
+
+(* Lite: snapshot capture/diff/restore is not included. Session
+   revert still stages message state, but file snapshots are not
+   captured or restored; diff lists are empty. *)
+module Snapshot = struct
+  type t = unit
+  let create ~directory:_ ~project_directory:_ ~data:_ ~project_id:_
+      ~vcs_git:_ ?local:_ () = ()
+  let reload () = ()
+  let transform () _editor = ()
+  let capture () : string option = None
+  let diff () ~from:_ ~to_:_ ?context:_ ?paths:_ () = Ok []
+  let restore () _files = Error (unavailable "snapshot restore")
+end
+
+(* Lite: background shell restart recovery is not included. Shell
+   jobs still run and notify in-process; recovery rows keep their
+   stored shape for a full build, but lite does not sweep them. *)
+module Job_recovery = struct
+  type shell_recovery = {
+    shell_session_id : string;
+    shell_id : string;
+    command : string;
+    persistent : bool;
+  }
+
+  type shell_record = {
+    shell_notification_id : string;
+    shell_recovery : shell_recovery;
+  }
+
+  type shell_sweep_ops = {
+    shell_session_exists : string -> bool;
+    reattach : shell_record -> bool;
+    deliver_shell :
+      shell_record ->
+      state:string ->
+      body:string ->
+      [ `Delivered | `Session_gone | `Conflict | `Failed ];
+  }
+
+  let attach _db = ()
+  let sweep_shell ~db:_ _ops = ()
+  let shell_notification_id _shell_id : string option = None
+
+  let shell_recovery_json (recovery : shell_recovery) =
+    Json.Object
+      ([
+         ("kind", Json.String "shell");
+         ("sessionID", Json.String recovery.shell_session_id);
+         ("shellID", Json.String recovery.shell_id);
+         ("command", Json.String recovery.command);
+       ]
+      @ if recovery.persistent then [ ("persistent", Json.Bool true) ] else [])
+end
+
+(* Lite: worktree create/remove/refresh is not included. The
+   workspaces dialog can still show the current checkout roots the
+   caller supplies and move a session to an existing directory;
+   creating a new worktree fails explicitly. git_run is retained
+   verbatim in behavior because TUI git status uses it. *)
+module Worktree = struct
+  type create_input = {
+    project_id : string;
+    from : string option;
+    branch : string option;
+    directory : string option;
+    name : string option;
+  }
+
+  type remove_input = { project_id : string; directory : string; force : bool }
+  type info = { directory : string }
+  type directory_entry = { directory : string; strategy : string option }
+  type session_binding = {
+    session_id : string;
+    parent_id : string option;
+    project_id : string;
+    directory : string;
+    workspace_id : string option;
+    subpath : string option;
+  }
+
+  type error =
+    | Project_not_found of string
+    | Directory_unavailable of string
+    | Invalid_directory of string
+    | Strategy_unavailable of string
+    | Operation of { message : string; force_required : bool option }
+
+  let error_message = function
+    | Project_not_found project_id -> "Project not found: " ^ project_id
+    | Directory_unavailable directory ->
+        "Worktree directory unavailable: " ^ directory
+    | Invalid_directory directory -> "Invalid worktree directory: " ^ directory
+    | Strategy_unavailable strategy ->
+        "Worktree strategy unavailable: " ^ strategy
+    | Operation { message; _ } -> message
+
+  let error_force_required = function
+    | Operation { force_required; _ } -> force_required
+    | _ -> None
+
+  let lite_error () =
+    Operation { message = unavailable "worktrees"; force_required = None }
+
+  type store = unit
+  type service = unit
+  type project = { id : string; worktree : string; start_command : string option }
+
+  let store_create () = ()
+  let list () _project : directory_entry list = []
+  let create () _project _input = Error (lite_error ())
+  let remove () _project _input = Error (lite_error ())
+  let refresh () _project = Error (lite_error ())
+
+  let info_to_json (info : info) =
+    Json.Object [ ("directory", Json.String info.directory) ]
+
+  let list_to_json entries =
+    Json.Array
+      (List.map
+         (fun (entry : directory_entry) ->
+           Json.Object
+             ([ ("directory", Json.String entry.directory) ]
+             @ match entry.strategy with
+               | Some strategy -> [ ("strategy", Json.String strategy) ]
+               | None -> []))
+         entries)
+
+  let git_run ~cwd args =
+    let argv = Array.of_list ("git" :: "-C" :: cwd :: args) in
+    try
+      let out_r, out_w = Unix.pipe ~cloexec:true () in
+      let err_r, err_w = Unix.pipe ~cloexec:true () in
+      let pid =
+        Platform.Process.create_process_env argv.(0) argv
+          (Unix.environment ()) Unix.stdin out_w err_w
+      in
+      Unix.close out_w;
+      Unix.close err_w;
+      let read_all fd =
+        let buffer = Buffer.create 4096 in
+        let chunk = Bytes.create 4096 in
+        let rec loop () =
+          match Unix.read fd chunk 0 (Bytes.length chunk) with
+          | 0 -> ()
+          | n ->
+              Buffer.add_subbytes buffer chunk 0 n;
+              loop ()
+        in
+        (try loop () with _ -> ());
+        Unix.close fd;
+        Buffer.contents buffer
+      in
+      let stderr_ref = ref "" in
+      let err_thread =
+        Thread.create (fun () -> stderr_ref := read_all err_r) ()
+      in
+      let stdout = read_all out_r in
+      Thread.join err_thread;
+      let exit_code =
+        match Unix.waitpid [] pid with
+        | _, Unix.WEXITED code -> code
+        | _, _ -> 1
+        | exception Unix.Unix_error (Unix.ECHILD, _, _) -> 0
+      in
+      (exit_code, stdout, !stderr_ref)
+    with Unix.Unix_error _ -> (127, "", "")
+
+  let git_discover directory =
+    let code, stdout, _ =
+      git_run ~cwd:directory
+        [ "rev-parse"; "--show-toplevel"; "--git-common-dir" ]
+    in
+    if code <> 0 then None
+    else
+      match String.split_on_char '\n' (String.trim stdout) with
+      | top :: common :: _ ->
+          let common =
+            if String.length common > 0 && common.[0] = '/' then common
+            else Filename.concat directory common
+          in
+          Some (String.trim top, common)
+      | _ -> None
+
+  type selection =
+    | Directory of { directory : string; subdirectory : bool }
+    | New of string
+
+  type dialog_option = {
+    title : string;
+    title_view : string option;
+    title_suffix : string option;
+    deleting : bool;
+    removing : bool;
+    value : selection;
+    category : string;
+  }
+
+  let dialog_title = "Worktrees"
+  let dialog_empty_loading = "Loading worktrees…"
+  let dialog_empty_none = unavailable "worktrees"
+  let dialog_no_match = "No worktrees found"
+  let dialog_error_title = "Could not load worktrees"
+  let dialog_error_hint = unavailable "worktrees"
+
+  let abbreviate_home ~home path =
+    if home = "" then path
+    else if path = home then "~"
+    else if
+      String.length path > String.length home
+      && String.sub path 0 (String.length home) = home
+      && path.[String.length home] = '/'
+    then
+      "~/"
+      ^ String.sub path (String.length home + 1)
+          (String.length path - String.length home - 1)
+    else path
+
+  let dialog_options ~(roots : directory_entry list) ~current_directory
+      ~(sessions : session_binding list) ~project_id:_ ~home ~to_delete
+      ~removing ~delete_shortcut:_ =
+    ignore sessions;
+    List.map
+      (fun (root : directory_entry) ->
+        {
+          title = abbreviate_home ~home root.directory;
+          title_view =
+            (if removing = Some root.directory then
+               Some ("Deleting " ^ root.directory)
+             else if to_delete = Some root.directory then
+               Some "Press ctrl+d again to confirm"
+             else None);
+          title_suffix = None;
+          deleting = to_delete = Some root.directory;
+          removing = removing = Some root.directory;
+          value = Directory { directory = root.directory; subdirectory = false };
+          category =
+            (if current_directory = Some root.directory then "Current"
+             else "Other");
+        })
+      roots
+
+  type remove_step =
+    | Arm_confirmation of string
+    | Remove_now of { directory : string; force : bool }
+    | Ignore
+
+  let dialog_remove_step ~roots:_ ~to_delete:_ ~removing:_ _selection = Ignore
+  let name_dialog_title = "Name worktree"
+  let name_dialog_placeholder = "Worktree name"
+  let name_dialog_generate_title ~new_designs =
+    if new_designs then "generate name" else "generate one"
+
+  let move_progress_creating_worktree = "Creating worktree"
+  let move_progress_creating_session = "Creating session"
+  let move_progress_submitting = "Submitting prompt"
+  let creating_dots_next dots = if dots >= 3 then 0 else dots + 1
+  let move_error_create_title = unavailable "worktrees"
+
+  let slugify input =
+    let buffer = Buffer.create (String.length input) in
+    let last_dash = ref true in
+    String.iter
+      (fun c ->
+        let c = Char.lowercase_ascii c in
+        if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') then begin
+          Buffer.add_char buffer c;
+          last_dash := false
+        end
+        else if not !last_dash then begin
+          Buffer.add_char buffer '-';
+          last_dash := true
+        end)
+      input;
+    let slug = Buffer.contents buffer in
+    if slug <> "" && slug.[String.length slug - 1] = '-' then
+      String.sub slug 0 (String.length slug - 1)
+    else slug
+
+  let slug_create () =
+    "worktree-" ^ string_of_int (int_of_float (Unix.gettimeofday ()) mod 100000)
+end
+
+module Worktree_wire = struct
+  type wiring = {
+    service : Worktree.service;
+    resolve_project : string -> Worktree.project option;
+  }
+
+  type location = { root : string; directory : string }
+
+  let config_of (config : Config.t) = List.assoc_opt "worktree" config.extra
+
+  let make ~data_dir:_ ~resolve_project ?config:_ ?plugins:_ ?local:_
+      ?on_updated:_ ?store:_ () =
+    { service = (); resolve_project }
+
+  let make_sqlite ~db:_ ~data_dir ~resolve_project ?config ?plugins ?local
+      ?on_updated () =
+    make ~data_dir ~resolve_project ?config ?plugins ?local ?on_updated ()
+
+  let seed_root _wiring _project = ()
+
+  let create_location _wiring ~project:_ ~directory:_ ?name:_ () =
+    Error (Worktree.lite_error ())
+
+  let run_line root = "\x1b[90mworktree " ^ root ^ "\x1b[0m"
+end

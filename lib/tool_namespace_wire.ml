@@ -32,7 +32,7 @@ type env = {
   (* jobs.cancelSession + sessions.interrupt for one session; the
      recursive child walk lives in [handler]. *)
   interrupt_session : string -> unit;
-  worktree : unit -> Worktree.service * Worktree.project;
+  worktree : unit -> Lite_stub.Worktree.service * Lite_stub.Worktree.project;
   mcp : unit -> Lite_stub.Mcp_wiring.t;
 }
 
@@ -265,23 +265,23 @@ let worktree_create env input =
   let name = Option.value (string_field input "name") ~default:"" in
   let service, project = env.worktree () in
   match
-    Worktree.create service project
-      { Worktree.project_id = project.id; name = Some (String.trim name); branch = None; from = None; directory = None }
+    Lite_stub.Worktree.create service project
+      { Lite_stub.Worktree.project_id = project.id; name = Some (String.trim name); branch = None; from = None; directory = None }
   with
   | Ok info ->
       ok
-        ~output:(message_of_json (Worktree.info_to_json info))
+        ~output:(message_of_json (Lite_stub.Worktree.info_to_json info))
         (Tool_namespace.worktree_created_content info.directory)
-  | Error _ -> fail (Printf.sprintf "Unable to create worktree %s" name)
+  | Error _ -> fail (Lite_stub.unavailable "worktrees")
 
 let worktree_list env =
   let service, project = env.worktree () in
-  match Worktree.refresh service project with
-  | Error _ -> fail "Unable to list worktrees"
+  match Lite_stub.Worktree.refresh service project with
+  | Error _ -> fail (Lite_stub.unavailable "worktrees")
   | Ok () ->
       output_only
         (Json.Object
-           [ ("worktrees", Worktree.list_to_json (Worktree.list service project)) ])
+           [ ("worktrees", Lite_stub.Worktree.list_to_json (Lite_stub.Worktree.list service project)) ])
 
 let worktree_remove env input =
   let directory = Option.value (string_field input "directory") ~default:"" in
@@ -289,8 +289,8 @@ let worktree_remove env input =
   let service, project = env.worktree () in
   let absolute = resolve_path ~base:env.directory directory in
   match
-    Worktree.remove service project
-      { Worktree.project_id = project.id; directory = absolute; force }
+    Lite_stub.Worktree.remove service project
+      { Lite_stub.Worktree.project_id = project.id; directory = absolute; force }
   with
   | Ok () ->
       ok
@@ -304,10 +304,10 @@ let worktree_remove env input =
   | Error error ->
       let kind, strategy =
         match error with
-        | Worktree.Directory_unavailable _ -> (`Directory_unavailable, None)
-        | Worktree.Invalid_directory _ -> (`Invalid_directory, None)
-        | Worktree.Strategy_unavailable id -> (`Strategy_unavailable, Some id)
-        | _ when Worktree.error_force_required error = Some true ->
+        | Lite_stub.Worktree.Directory_unavailable _ -> (`Directory_unavailable, None)
+        | Lite_stub.Worktree.Invalid_directory _ -> (`Invalid_directory, None)
+        | Lite_stub.Worktree.Strategy_unavailable id -> (`Strategy_unavailable, Some id)
+        | _ when Lite_stub.Worktree.error_force_required error = Some true ->
             (`Force_required, None)
         | _ -> (`Other, None)
       in
@@ -519,29 +519,10 @@ let snippet text terms =
    if needed. Without a database the in-memory scan below answers. *)
 let search_db : Sqlite_store.t option ref = ref None
 
-let session_search_fts env input =
-  match !search_db with
-  | None -> None
-  | Some db -> (
-      match Session_search.build_all db with
-      | Error message -> Some (fail message)
-      | Ok () -> (
-          let scope_all = string_field input "scope" = Some "all" in
-          match
-            Session_search.search db
-              {
-                Session_search.query = string_field input "query";
-                project_id =
-                  (if scope_all then None else Some env.project_id);
-                session_id = string_field input "sessionID";
-                directory = string_field input "directory";
-                subagents = bool_field input "subagents";
-                limit = int_field input "limit";
-                offset = int_field input "offset";
-              }
-          with
-          | Ok output -> Some (output_only output)
-          | Error message -> Some (fail message)))
+let session_search_fts _env _input =
+  (* Lite: the FTS5 session-search index is not included; the
+     in-memory scan below answers with the same output shape. *)
+  None
 
 (* SessionSearch over the in-memory store when no database is wired:
    same output shape, ranking by matching messages then recency. *)

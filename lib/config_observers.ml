@@ -150,7 +150,7 @@ let apply_tool_output output loaded =
             limits)
 
 let apply_snapshot snapshot loaded =
-  Snapshot.transform snapshot (fun configure ->
+  Lite_stub.Snapshot.transform snapshot (fun configure ->
       match latest (fun c -> c.Config.snapshots) loaded.entries with
       | Some configured -> configure configured
       | None -> ())

@@ -157,7 +157,7 @@ let pair_load_of ~urls:_ ?issue:_ () =
     (Lite_stub.unavailable "server pairing")
 
 let server_urls ?hostname ~port () =
-  Service.connection_urls
+  Lite_stub.Service.connection_urls
     (Printf.sprintf "http://%s:%d"
        (Option.value hostname ~default:"127.0.0.1") port)
     ?requested_hostname:hostname
@@ -199,33 +199,29 @@ let curl_fetch url =
    returns {version, package?}; same version = current, newer =
    available, fetch/parse failure = check-failed wording. *)
 let update_state_of_check check =
-  (* services/updater.ts inspect: OPENCODE_DISABLE_AUTOUPDATE
-     1/true skips the check entirely (no notification). *)
   if
     match Sys.getenv_opt "OPENCODE_DISABLE_AUTOUPDATE" with
     | Some value -> List.mem (String.lowercase_ascii value) [ "1"; "true" ]
     | None -> false
   then Tui_screens.Update_current
   else
-  let url =
-    Stats_debug.release_url ~channel:check.channel ~artifact:"cli"
-      ~method_:None ~current:check.current ~brew_core:false
-  in
-  match check.fetch url with
-  | Error message -> Tui_screens.Update_check_failed message
-  | Ok body -> (
-      match Json.parse body with
-      | Ok json -> (
-          match Json.find "version" json with
-          | Some (Json.String latest) ->
-              if
-                Stats_debug.update_action ~current:check.current ~latest
-                  Stats_debug.Policy_notify
-                = Stats_debug.Action_notify
-              then Tui_screens.Update_available_version latest
-              else Tui_screens.Update_current
-          | _ -> Tui_screens.Update_check_failed "Invalid update response")
-      | Error _ -> Tui_screens.Update_check_failed "Invalid update response")
+    let url =
+      Printf.sprintf "https://opencode.ai/update/api/%s/cli/npm?current=%s"
+        check.channel check.current
+    in
+    match check.fetch url with
+    | Error message -> Tui_screens.Update_check_failed message
+    | Ok body -> (
+        match Json.parse body with
+        | Ok json -> (
+            match Json.find "version" json with
+            | Some (Json.String latest) ->
+                if latest <> check.current && latest > check.current then
+                  Tui_screens.Update_available_version latest
+                else Tui_screens.Update_current
+            | _ -> Tui_screens.Update_check_failed "Invalid update response")
+        | Error _ ->
+            Tui_screens.Update_check_failed "Invalid update response")
 
 (* Updater check runs off the first frame (services/updater.ts
    inspect is async; the home slot appears when it lands). The
@@ -1063,7 +1059,7 @@ let shell_view_of ~command ~status poll =
 (* ---------- DialogUsage ---------- *)
 
 (* usage.limits wire shape (schema/usage-limits.ts Info, decoded
-   by Usage_limits.info_of_json): null = not signed in to Console;
+   by Lite_stub.Usage_limits.info_of_json): null = not signed in to Console;
    an Info object = loaded. Rows are computed the way
    component/usage.tsx computes them: Go windows first, then every
    catalog model a budget limits (modelUsage over the model's
@@ -1081,7 +1077,7 @@ let limited_model_of (_snapshot : Models_catalog.snapshot)
     limited_context = model.limit_context;
   }
 
-let usage_rows_of_info ?(catalog = []) ?now_ms (info : Usage_limits.info) =
+let usage_rows_of_info ?(catalog = []) ?now_ms (info : Lite_stub.Usage_limits.info) =
   let go =
     match info.go with
     | None -> []
@@ -1091,7 +1087,7 @@ let usage_rows_of_info ?(catalog = []) ?now_ms (info : Usage_limits.info) =
           ("weekly", "Weekly", go.weekly);
           ("monthly", "Monthly", go.monthly);
         ]
-        |> List.map (fun (window, title, (meter : Usage_limits.meter)) ->
+        |> List.map (fun (window, title, (meter : Lite_stub.Usage_limits.meter)) ->
                Tui_dialogs.usage_row
                  ~value:("go:" ^ window) ~title ~category:"OpenCode Go"
                  ~description:
@@ -1186,7 +1182,7 @@ let usage_rows_of_info ?(catalog = []) ?now_ms (info : Usage_limits.info) =
 let usage_state_of_json ?catalog ?now_ms = function
   | Json.Null -> Tui_effects.Usage_signed_out
   | json -> (
-      match Usage_limits.info_of_json json with
+      match Lite_stub.Usage_limits.info_of_json json with
       | None -> Tui_effects.Usage_loading
       | Some info ->
           let go, rows, resets =
@@ -1226,7 +1222,7 @@ let usage_lines_of ?catalog ?now_ms ~signed_in ~fetch_limits ~tokens:_ ~cost:_
 let usage_view_of_json ?catalog ?now_ms = function
   | Json.Null -> Tui_dialogs.Usage_signed_out_view
   | json -> (
-      match Usage_limits.info_of_json json with
+      match Lite_stub.Usage_limits.info_of_json json with
       | None -> Tui_dialogs.Usage_loading_view
       | Some info ->
           let go, rows, resets =
@@ -1282,7 +1278,7 @@ type env = {
    to HEAD when no remote default exists; untracked files list as
    added. Rows only (file/status/+/-), no patch bodies. *)
 let diff_lines_of ~directory =
-  let git args = Worktree.git_run ~cwd:directory args in
+  let git args = Lite_stub.Worktree.git_run ~cwd:directory args in
   let code, _, _ = git [ "rev-parse"; "--git-dir" ] in
   if code <> 0 then []
   else
@@ -1394,63 +1390,6 @@ let stats_number value =
     format (value /. 1_000_000_000.) "B"
   else format (value /. 1_000_000_000_000.) "T"
 
-let stats_lines_of store =
-  let sessions = Session_store.list store ~limit:100000 () in
-  let tokens = ref 0. in
-  let days = Hashtbl.create 64 in
-  List.iter
-    (fun (listed : Session.t) ->
-      (* listed may be metadata; scan history uncached, one
-         session at a time, without pinning it in the store *)
-      let session =
-        Option.value
-          (Session_store.load_uncached store listed.Session.id)
-          ~default:listed
-      in
-      List.iter
-        (function
-          | Message.Assistant message ->
-              (match message.tokens with
-               | Some t ->
-                   tokens :=
-                     !tokens +. t.Message.input +. t.output
-                     +. t.reasoning +. t.cache_read +. t.cache_write
-               | None -> ());
-              let day =
-                Int64.to_float message.base.time_created
-                /. 86_400_000.
-                |> int_of_float
-              in
-              Hashtbl.replace days day ()
-          | _ -> ())
-        (Session.history session))
-    sessions;
-  if sessions = [] then []
-  else
-    let sorted_days =
-      Hashtbl.fold (fun day () acc -> day :: acc) days []
-      |> List.sort compare
-    in
-    let best_streak =
-      let rec go best current = function
-        | [] -> max best current
-        | [ _ ] -> max best current
-        | a :: (b :: _ as rest) ->
-            if b = a + 1 then go best (current + 1) rest
-            else go (max best current) 1 rest
-      in
-      match sorted_days with [] -> 0 | _ -> go 1 1 sorted_days
-    in
-    [
-      "TOKENS " ^ stats_number !tokens;
-      Printf.sprintf "best streak %d" best_streak;
-      Printf.sprintf "active days %d" (List.length sorted_days);
-      Printf.sprintf "sessions %d" (List.length sessions);
-    ]
-
-(* diff-viewer working source: git diff HEAD in the session
-   directory (vcs.diff mode working, context 12). Empty outside
-   a repository. *)
 let diff_files_of_directory directory =
   let command =
     Printf.sprintf
@@ -1479,11 +1418,11 @@ let diff_files_of_directory directory =
    base and the viewer asks the user to choose one. Returns
    files + source detail. *)
 let git_text_of directory args =
-  let code, stdout, _ = Worktree.git_run ~cwd:directory args in
+  let code, stdout, _ = Lite_stub.Worktree.git_run ~cwd:directory args in
   (code, String.trim stdout)
 
 let git_lines_of directory args =
-  let code, stdout, _ = Worktree.git_run ~cwd:directory args in
+  let code, stdout, _ = Lite_stub.Worktree.git_run ~cwd:directory args in
   if code <> 0 then []
   else
     String.split_on_char '\n' stdout
@@ -1731,7 +1670,7 @@ let diff_merge_base directory base_ref =
 let diff_branches_search directory ~search ~limit =
   let search = String.lowercase_ascii (String.trim search) in
   let code, stdout, _ =
-    Worktree.git_run ~cwd:directory
+    Lite_stub.Worktree.git_run ~cwd:directory
       [
         "for-each-ref";
         "--sort=refname";
@@ -1774,7 +1713,7 @@ let diff_branches_of directory =
    directory (or git failure) is an error, not an empty list *)
 let diff_branches_search_result directory ~search ~limit =
   let code, _, stderr =
-    Worktree.git_run ~cwd:directory [ "rev-parse"; "--git-dir" ]
+    Lite_stub.Worktree.git_run ~cwd:directory [ "rev-parse"; "--git-dir" ]
   in
   if code <> 0 then
     Error (if String.trim stderr = "" then "not a git repository" else String.trim stderr)
@@ -1823,7 +1762,7 @@ let diff_files_of_source ~directory ~mode ?base () =
   (* diff resource error: outside a repository the vcs.diff /
      session.diff load fails, it is not an empty diff *)
   let git_code, _, _ =
-    Worktree.git_run ~cwd:directory [ "rev-parse"; "--git-dir" ]
+    Lite_stub.Worktree.git_run ~cwd:directory [ "rev-parse"; "--git-dir" ]
   in
   if git_code <> 0 then ([], Some "Base or diff unavailable")
   else
@@ -1833,7 +1772,7 @@ let diff_files_of_source ~directory ~mode ?base () =
        the diff --git / --- / +++ headers instead of octal-escaped
        ("a/caf\303\251.txt") *)
     let _, stdout, _ =
-      Worktree.git_run ~cwd:directory
+      Lite_stub.Worktree.git_run ~cwd:directory
         ("-c" :: "core.quotepath=false" :: args)
     in
     Tui_feature.parse_patch stdout
@@ -1841,7 +1780,7 @@ let diff_files_of_source ~directory ~mode ?base () =
   let untracked_patch files =
     (* untracked files as added patches (vcs.diff untracked) *)
     let _, porcelain, _ =
-      Worktree.git_run ~cwd:directory
+      Lite_stub.Worktree.git_run ~cwd:directory
         [
           "status"; "--porcelain=v1"; "--untracked-files=all";
           "--no-renames"; "-z"; "--"; ".";
@@ -1877,7 +1816,7 @@ let diff_files_of_source ~directory ~mode ?base () =
                (* vcs.diff untracked: git diff --no-index vs /dev/null,
                   so mode/binary/no-newline match the original *)
                let _, patch_text, _ =
-                 Worktree.git_run ~cwd:directory
+                 Lite_stub.Worktree.git_run ~cwd:directory
                    [
                      "-c"; "core.quotepath=false"; "diff"; "--no-index";
                      "--patch"; "--no-ext-diff"; "--no-renames";
@@ -1914,7 +1853,7 @@ let diff_files_of_source ~directory ~mode ?base () =
      diffs against /dev/null *)
   let track_no_head () =
     let _, porcelain, _ =
-      Worktree.git_run ~cwd:directory
+      Lite_stub.Worktree.git_run ~cwd:directory
         [
           "status";
           "--porcelain=v1";
@@ -1962,7 +1901,7 @@ let diff_files_of_source ~directory ~mode ?base () =
                      }
                | None ->
                    let _, patch_text, _ =
-                     Worktree.git_run ~cwd:directory
+                     Lite_stub.Worktree.git_run ~cwd:directory
                        [
                          "-c";
                          "core.quotepath=false";
@@ -2091,31 +2030,6 @@ let turn_diff_files ~history ~active ~snapshot () =
         None )
   | Error _ -> ([], Some "Diff unavailable")
 
-(* stats page: experimental.session.stats from Jan 1 local,
-   tools none. *)
-let stats_input_of_store store =
-  let now = Unix.localtime (Unix.gettimeofday ()) in
-  let jan1 =
-    Unix.mktime
-      {
-        now with
-        Unix.tm_mon = 0;
-        tm_mday = 1;
-        tm_hour = 0;
-        tm_min = 0;
-        tm_sec = 0;
-      }
-  in
-  let from_ms = fst jan1 *. 1000. in
-  let to_ms = Unix.gettimeofday () *. 1000. in
-  Tui_feature.stats_of_sessions
-    ~load_history:(fun (listed : Session.t) ->
-      Session_store.load_uncached store listed.Session.id)
-    ~from_ms ~to_ms
-    (Session_store.list store ~limit:100000 ())
-
-(* config/index.tsx leader.timeout / v1 leader_timeout:
-   Schema.Int > 0, default 2000; invalid values fall back *)
 let leader_timeout_of_config config =
   let valid = function
     | Some (Json.Number n) -> (
@@ -2198,13 +2112,9 @@ let screens_of_env ?(plugin_lines = []) ?(plugin_infos = [])
           git_cached ("diff_lines:" ^ env.directory) (fun () ->
               diff_lines_of ~directory:env.directory))
   in
-  let stats_lines =
-    if light then [] else timed "screens.stats_lines" (fun () -> stats_lines_of env.store)
-  in
-  let stats_input =
-    if light then None
-    else timed "screens.stats_input" (fun () -> Some (stats_input_of_store env.store))
-  in
+  (* Lite: the stats poster is not included. *)
+  let stats_lines = [] in
+  let stats_input = None in
   let diff_branches =
     if light then []
     else
@@ -2232,7 +2142,7 @@ let screens_of_env ?(plugin_lines = []) ?(plugin_infos = [])
                       git_cached ("worktrees:" ^ project.canonical)
                         (fun () ->
                           let code, stdout, _ =
-                            Worktree.git_run ~cwd:project.canonical
+                            Lite_stub.Worktree.git_run ~cwd:project.canonical
                               [ "worktree"; "list"; "--porcelain" ]
                           in
                           if code <> 0 then []

@@ -21,47 +21,11 @@ let basename path =
    the split character. A non-positive budget slices from the
    end, as JS slice(0, len - 1) does. *)
 let truncate_locale max_length text =
-  let codepoints = Fuzzy.codepoints text in
-  let units cp = if cp >= 0x10000 then 2 else 1 in
-  let len = List.fold_left (fun acc cp -> acc + units cp) 0 codepoints in
-  if len <= max_length then text
-  else
-    let budget = if max_length > 0 then max_length - 1 else len + max_length - 1 in
-    let buffer = Buffer.create (String.length text) in
-    let rec take used = function
-      | [] -> ()
-      | cp :: rest ->
-          if used + units cp <= budget then begin
-            Fuzzy.encode_cp buffer cp;
-            take (used + units cp) rest
-          end
-    in
-    take 0 codepoints;
-    Buffer.contents buffer ^ "…"
+  if String.length text <= max_length then text
+  else if max_length <= 0 then "…"
+  else String.sub text 0 (max_length - 1) ^ "…"
+let trim_unicode text = String.trim text
 
-(* Rust str::trim: Unicode whitespace on both ends *)
-let trim_unicode text =
-  let whitespace cp =
-    List.mem cp
-      [
-        0x09; 0x0a; 0x0b; 0x0c; 0x0d; 0x20; 0x85; 0xa0; 0x1680; 0x2000;
-        0x2001; 0x2002; 0x2003; 0x2004; 0x2005; 0x2006; 0x2007; 0x2008;
-        0x2009; 0x200a; 0x2028; 0x2029; 0x202f; 0x205f; 0x3000;
-      ]
-  in
-  let rec drop = function
-    | cp :: rest when whitespace cp -> drop rest
-    | codepoints -> codepoints
-  in
-  let codepoints =
-    Fuzzy.codepoints text |> drop |> List.rev |> drop |> List.rev
-  in
-  let buffer = Buffer.create (String.length text) in
-  List.iter (Fuzzy.encode_cp buffer) codepoints;
-  Buffer.contents buffer
-
-(* ui/file-path.tsx truncateFilePath (segment-aware compaction,
-   Tui_util.truncate_file_path) *)
 let truncate_file_path max_length text =
   Tui_util.truncate_file_path text max_length
 
@@ -411,7 +375,7 @@ let open_dialog ?theme ?color_enabled ?(gutters = []) ?session_list_shortcut
              | _ -> basename project.canonical
            in
            let footer =
-             Worktree.abbreviate_home ~home project.canonical
+             Lite_stub.Worktree.abbreviate_home ~home project.canonical
            in
            (* the git arrow takes its two cells out of the path
               budget; search still reads the whole footer *)
@@ -499,7 +463,7 @@ let open_worktrees_dialog ?theme ?color_enabled ?(terminal_width = 90) ~home
     |> List.map (fun directory ->
            let footer =
              truncate_file_path budget
-               (Worktree.abbreviate_home ~home directory)
+               (Lite_stub.Worktree.abbreviate_home ~home directory)
            in
            let pad = max 0 (budget - Tui.text_width footer) in
            Tui_dialog.make_item
@@ -544,144 +508,40 @@ type workspace_load =
 let workspaces_empty_lines = function
   | Workspaces_failed message ->
       [
-        Worktree.dialog_error_title;
+        Lite_stub.Worktree.dialog_error_title;
         message;
-        Worktree.dialog_error_hint;
+        Lite_stub.Worktree.dialog_error_hint;
       ]
-  | Workspaces_loading -> [ Worktree.dialog_empty_loading ]
-  | Workspaces_loaded -> [ Worktree.dialog_empty_none ]
+  | Workspaces_loading -> [ Lite_stub.Worktree.dialog_empty_loading ]
+  | Workspaces_loaded -> [ Lite_stub.Worktree.dialog_empty_none ]
 
 let workspaces_dialog ?theme ?color_enabled ?(load = Workspaces_loaded)
-    ?(session_route = true) ?(keybinds = []) ?(terminal_width = 80)
-    ~roots ~current_directory ~sessions ~project_id ~home ~to_delete
-    ~removing () =
-  (* dialogs/worktrees.rs: path titles cut from the left to the
-     xlarge dialog's content width at this terminal width *)
-  let title_width =
-    max 1
-      (min (max 0 (terminal_width - 2)) (Tui_dialog.dialog_width Xlarge)
-       - (2 * Tui_dialog.dialog_list_inset) - 4)
-  in
-  (* dialog-workspaces.tsx actions resolve through the
-     dialog.move_session.* keybind registry, not fixed keys *)
-  let shortcut name default =
-    match Tui_keybind.keys_for keybinds name with
-    | key :: _ -> key
-    | [] -> default
-  in
+    ?session_route:_ ?keybinds:_ ?terminal_width:_ ~roots ~current_directory
+    ~sessions ~project_id ~home ~to_delete ~removing () =
   let options =
-    Worktree.dialog_options ~roots ~current_directory ~sessions ~project_id
-      ~home ~to_delete ~removing
-      ~delete_shortcut:(shortcut "dialog.move_session.delete" "ctrl+d")
+    Lite_stub.Worktree.dialog_options ~roots ~current_directory ~sessions
+      ~project_id ~home ~to_delete ~removing ~delete_shortcut:"ctrl+d"
   in
   let items =
-    options
-    |> List.map (fun (option : Worktree.dialog_option) ->
-           let directory, subdirectory =
-             match option.value with
-             | Worktree.Directory { directory; subdirectory } ->
-                 (directory, subdirectory)
-             | Worktree.New _ -> (option.title, false)
-           in
-           (* dialogs/worktrees.rs: removing/deleting rows and
-              subdirectory rows carry title spans, which option_row
-              draws uncut in their own colors; the deleting row
-              also takes the destructive background *)
-           let theme = Option.value theme ~default:Tui_theme.default in
-           let title_spans, row_bg =
-             match option.title_view with
-             | Some view when option.removing ->
-                 ( Some [ (view, Some theme.Tui_theme.text_feedback_error.base) ],
-                   None )
-             | Some view ->
-                 ( Some
-                     [
-                       ( view,
-                         Some theme.Tui_theme.text_action_destructive.base );
-                     ],
-                   Some theme.Tui_theme.background_action_destructive.base )
-             | None -> (
-                 match option.title_suffix with
-                 | Some suffix ->
-                     let visible =
-                       Tui_dialog.truncate_left_chars title_width option.title
-                     in
-                     let visible_chars = Fuzzy.codepoints visible in
-                     let split =
-                       max 0
-                         (List.length visible_chars
-                         - List.length (Fuzzy.codepoints suffix))
-                     in
-                     let rec take count = function
-                       | [] -> []
-                       | _ when count <= 0 -> []
-                       | cp :: rest -> cp :: take (count - 1) rest
-                     in
-                     let rec drop count = function
-                       | [] -> []
-                       | rest when count <= 0 -> rest
-                       | _ :: rest -> drop (count - 1) rest
-                     in
-                     let encode codepoints =
-                       let buffer = Buffer.create 32 in
-                       List.iter (Fuzzy.encode_cp buffer) codepoints;
-                       Buffer.contents buffer
-                     in
-                     ( Some
-                         [
-                           (encode (take split visible_chars), None);
-                           ( encode (drop split visible_chars),
-                             Some theme.Tui_theme.text_muted );
-                         ],
-                       None )
-                 | None -> (None, None))
-           in
-           Tui_dialog.make_item
-             ~value:
-               (directory ^ if subdirectory then "\nsub" else "\nroot")
-             ~title:(Option.value option.title_view ~default:option.title)
-             ~category:option.category
-             ~current:(Some directory = current_directory)
-             ~title_width ~truncate_left:true ?title_spans ?row_bg ())
-  in
-  (* dialog-workspaces.tsx: default placeholder; actions
-     move(session route)/new/delete/refresh grouped
-     secondary(new,refresh) then primary(move,delete);
-     empty/noMatch views by load state *)
-  let secondary =
-    [
-      ("new", shortcut "dialog.move_session.new" "ctrl+a");
-      ("refresh", shortcut "dialog.move_session.refresh" "ctrl+r");
-    ]
-  in
-  let primary =
-    (if session_route then
-       [ ("move", shortcut "dialog.move_session.move" "ctrl+m") ]
-     else [])
-    @ [ ("delete", shortcut "dialog.move_session.delete" "ctrl+d") ]
-  in
-  (* dialogs/worktrees.rs show_error/locked: the locked error
-     view (no filter, no actions) shows only when a failed read
-     left nothing to display; a failed refresh keeps the list,
-     its filter and its actions. Loading and removing lock the
-     select (no move/submit/filter/action) but keep the filter
-     row and the footer actions. *)
-  let show_error =
-    match load with Workspaces_failed _ -> roots = [] | _ -> false
-  in
-  let locked =
-    show_error
-    || (match load with Workspaces_loading -> true | _ -> false)
-    || removing <> None
+    List.map
+      (fun (option : Lite_stub.Worktree.dialog_option) ->
+        let directory, subdirectory =
+          match option.value with
+          | Lite_stub.Worktree.Directory { directory; subdirectory } ->
+              (directory, subdirectory)
+          | Lite_stub.Worktree.New _ -> (option.title, false)
+        in
+        Tui_dialog.make_item
+          ~value:(directory ^ if subdirectory then "\nsub" else "\nroot")
+          ~title:option.title ~category:option.category
+          ~current:(Some directory = current_directory) ())
+      options
   in
   Tui_dialog.create ?theme ?color_enabled ~kind:Tui_dialog.Commands
-    ~size:Tui_dialog.Xlarge ~flat:true ~title:Worktree.dialog_title
-    ~title_placeholder:(I18n.tr "Search") ~locked
-    ~footer_actions:(if show_error then [] else secondary @ primary)
-    ~footer_secondary:(if show_error then 0 else List.length secondary)
+    ~size:Tui_dialog.Xlarge ~flat:true ~title:Lite_stub.Worktree.dialog_title
+    ~title_placeholder:(I18n.tr "Search")
     ~empty_view:(String.concat "\n" (workspaces_empty_lines load))
-    ~no_match_view:"No worktrees found" ~render_filter:(not show_error)
-    items
+    ~no_match_view:"No worktrees found" items
 
 let workspace_decode value =
   match String.rindex_opt value '\n' with
@@ -691,436 +551,32 @@ let workspace_decode value =
         String.sub value (index + 1) (String.length value - index - 1)
       in
       Some
-        (Worktree.Directory { directory; subdirectory = kind = "sub" })
+        (Lite_stub.Worktree.Directory { directory; subdirectory = kind = "sub" })
   | None -> None
 
 (* ---------- DialogHighlights ---------- *)
 
+(* Lite: What's-new highlights and Pair are not included. *)
 type highlight = { highlight_title : string; body : string }
-
 let highlights_title version = "What's new in " ^ version
-let highlights_max_height ~terminal_height =
-  max 6 (terminal_height * 60 / 100 - 2)
+let highlights_max_height ~terminal_height = max 6 (terminal_height * 60 / 100 - 2)
+let highlight_body_lines ~width:_ _body = [ Lite_stub.unavailable "What's new" ]
+let highlights_lines ~width:_ _items = [ Lite_stub.unavailable "What's new" ]
+let highlights_panel ?theme ?color_enabled ~version ~width:_ ~max_height:_ ~offset:_ _items =
+  Tui_dialogs.make_panel ?theme ?color_enabled ~title:(highlights_title version)
+    ~footer_actions:[ ("ok", "enter") ] [ Lite_stub.unavailable "What's new" ]
 
-(* backtick code spans lose the backticks in rendering *)
-let highlight_body_lines ~width body =
-  let stripped =
-    body |> String.split_on_char '`' |> String.concat ""
-  in
-  wrap_words width stripped
-
-let highlights_lines ~width items =
-  items
-  |> List.concat_map (fun item ->
-         item.highlight_title :: highlight_body_lines ~width item.body @ [ "" ])
-  |> (fun lines ->
-       match List.rev lines with "" :: rest -> List.rev rest | _ -> lines)
-
-let highlights_panel ?theme ?color_enabled ~version ~width ~max_height ~offset
-    items =
-  let lines = highlights_lines ~width:(max 1 (width - 8)) items in
-  let _, shown = scroll_window ~max_height ~offset lines in
-  Tui_dialogs.make_panel ?theme ?color_enabled
-    ~title:(highlights_title version)
-    ~footer_actions:[ ("ok", "enter") ] shown
-
-(* ---------- DialogPair ---------- *)
-
-type pair_info = {
-  links : string list;
-  localhost : string option;
-  minutes : int;
-  loopback : bool;
-}
-
-type pair_load =
-  | Pair_loading
-  | Pair_failed of string
-  | Pair_loaded of pair_info
-
+type pair_info = { links : string list; localhost : string option; minutes : int; loopback : bool }
+type pair_load = Pair_loading | Pair_failed of string | Pair_loaded of pair_info
 let pair_title = "Pair"
-let pair_loading = "Loading server information…"
+let pair_loading = Lite_stub.unavailable "pairing / the background service"
 let pair_error_title = "Could not load server information"
-let pair_error_hint = "Close and reopen Pair to try again."
-let pair_loopback_hint =
-  "Run `opencode service set hostname 0.0.0.0` to access the service remotely."
-
-(* dialog-pair.tsx link(): new URL("/auth/connect/" + code, url)
-   replaces the whole path/query/fragment, keeping scheme and
-   authority (userinfo, host, port). *)
-let url_authority url =
-  let rec find_scheme i =
-    if i + 2 < String.length url && String.sub url i 3 = "://" then
-      Some (i + 3)
-    else if i + 2 < String.length url then find_scheme (i + 1)
-    else None
-  in
-  match find_scheme 0 with
-  | None -> (0, url)
-  | Some start ->
-      let rest = String.sub url start (String.length url - start) in
-      let stop =
-        let rec scan i =
-          if i >= String.length rest then i
-          else if List.mem rest.[i] [ '/'; '?'; '#' ] then i
-          else scan (i + 1)
-        in
-        scan 0
-      in
-      (start, String.sub rest 0 stop)
-
-(* new URL(...).href / .hostname normalization for the pair
-   links: scheme and host lowercase, a percent-encoded ASCII
-   host decodes, IPv4 shorthand (127.1, 0x7f.1) and IPv6
-   ([0:0::1]) canonicalize, a default or empty port drops and
-   other ports lose leading zeros. Without it a LOCALHOST or
-   127.1 server read as not loopback and its link kept the
-   un-normalized authority. *)
-let pair_ipv4 host =
-  let parts = String.split_on_char '.' host in
-  let parts =
-    match List.rev parts with
-    | "" :: rest when List.length parts > 1 -> List.rev rest
-    | _ -> parts
-  in
-  let parse_part part =
-    if part = "" then None
-    else
-      let radix, digits =
-        if
-          String.length part >= 2
-          && (String.sub part 0 2 = "0x" || String.sub part 0 2 = "0X")
-        then (16, String.sub part 2 (String.length part - 2))
-        else if String.length part >= 2 && part.[0] = '0' then
-          (8, String.sub part 1 (String.length part - 1))
-        else (10, part)
-      in
-      if digits = "" then Some 0L
-      else
-        let digit c =
-          match c with
-          | '0' .. '9' -> Char.code c - Char.code '0'
-          | 'a' .. 'f' -> Char.code c - Char.code 'a' + 10
-          | 'A' .. 'F' -> Char.code c - Char.code 'A' + 10
-          | _ -> -1
-        in
-        let rec go i acc =
-          if i >= String.length digits then Some acc
-          else
-            let d = digit digits.[i] in
-            if d < 0 || d >= radix || acc > 0xffffffffL then None
-            else
-              go (i + 1)
-                (Int64.add (Int64.mul acc (Int64.of_int radix))
-                   (Int64.of_int d))
-        in
-        go 0 0L
-  in
-  let count = List.length parts in
-  if count = 0 || count > 4 then None
-  else
-    match List.map parse_part parts with
-    | values when List.exists Option.is_none values -> None
-    | values ->
-        let values = List.map Option.get values in
-        let head, last =
-          match List.rev values with
-          | last :: rest -> (List.rev rest, last)
-          | [] -> ([], 0L)
-        in
-        let last_limit =
-          Int64.shift_left 1L (8 * (5 - count))
-        in
-        if
-          List.exists (fun value -> value > 255L) head
-          || last >= last_limit
-        then None
-        else
-          let address =
-            List.fold_left
-              (fun acc value -> Int64.add (Int64.shift_left acc 8) value)
-              0L head
-          in
-          let address =
-            Int64.add
-              (Int64.shift_left address (8 * (4 - List.length head)))
-              last
-          in
-          Some
-            (Printf.sprintf "%Ld.%Ld.%Ld.%Ld"
-               (Int64.shift_right_logical address 24)
-               (Int64.logand (Int64.shift_right_logical address 16) 255L)
-               (Int64.logand (Int64.shift_right_logical address 8) 255L)
-               (Int64.logand address 255L))
-
-let pair_ipv6 host =
-  (* host includes the brackets *)
-  let inner = String.sub host 1 (String.length host - 2) in
-  let parse_piece piece =
-    if piece = "" || String.length piece > 4 then None
-    else int_of_string_opt ("0x" ^ piece)
-  in
-  let parse_side side =
-    if side = "" then Some []
-    else
-      let pieces = String.split_on_char ':' side in
-      let rec go acc = function
-        | [] -> Some (List.rev acc)
-        | [ last ] when String.contains last '.' -> (
-            match pair_ipv4 last with
-            | None -> None
-            | Some dotted -> (
-                match
-                  List.map int_of_string_opt (String.split_on_char '.' dotted)
-                with
-                | [ Some a; Some b; Some c; Some d ] ->
-                    Some
-                      (List.rev acc
-                      @ [ (a lsl 8) lor b; (c lsl 8) lor d ])
-                | _ -> None))
-        | piece :: rest -> (
-            match parse_piece piece with
-            | Some value -> go (value :: acc) rest
-            | None -> None)
-      in
-      go [] pieces
-  in
-  let pieces =
-    match String.split_on_char ':' inner with
-    | _ -> (
-        (* split on the "::" compression, if any *)
-        let rec find i =
-          if i + 1 >= String.length inner then None
-          else if inner.[i] = ':' && inner.[i + 1] = ':' then Some i
-          else find (i + 1)
-        in
-        match find 0 with
-        | None -> (
-            match parse_side inner with
-            | Some pieces when List.length pieces = 8 -> Some pieces
-            | _ -> None)
-        | Some at -> (
-            let left = String.sub inner 0 at in
-            let right =
-              String.sub inner (at + 2) (String.length inner - at - 2)
-            in
-            match (parse_side left, parse_side right) with
-            | Some left, Some right
-              when List.length left + List.length right < 8 ->
-                Some
-                  (left
-                  @ List.init
-                      (8 - List.length left - List.length right)
-                      (fun _ -> 0)
-                  @ right)
-            | _ -> None))
-  in
-  match pieces with
-  | None -> None
-  | Some pieces ->
-      let pieces = Array.of_list pieces in
-      (* longest run of zero pieces, at least two, first wins *)
-      let best_start = ref (-1) and best_len = ref 1 in
-      let i = ref 0 in
-      while !i < 8 do
-        if pieces.(!i) = 0 then begin
-          let start = !i in
-          while !i < 8 && pieces.(!i) = 0 do
-            incr i
-          done;
-          if !i - start > !best_len then begin
-            best_start := start;
-            best_len := !i - start
-          end
-        end
-        else incr i
-      done;
-      let hex first last =
-        List.init (last - first) (fun i ->
-            Printf.sprintf "%x" pieces.(first + i))
-        |> String.concat ":"
-      in
-      Some
-        (if !best_start < 0 then "[" ^ hex 0 8 ^ "]"
-         else
-           "[" ^ hex 0 !best_start ^ "::"
-           ^ hex (!best_start + !best_len) 8
-           ^ "]")
-
-let pair_normalize_host host =
-  if
-    String.length host >= 2
-    && host.[0] = '['
-    && host.[String.length host - 1] = ']'
-  then
-    Option.value (pair_ipv6 host)
-      ~default:(String.lowercase_ascii host)
-  else
-    let decoded =
-      let buffer = Buffer.create (String.length host) in
-      let rec go i =
-        if i >= String.length host then Some (Buffer.contents buffer)
-        else if host.[i] = '%' && i + 2 < String.length host then
-          match int_of_string_opt ("0x" ^ String.sub host (i + 1) 2) with
-          | Some byte
-            when byte > 0x20 && byte < 0x7f
-                 && not (String.contains "#/:<>?@[\\]^|" (Char.chr byte)) ->
-              Buffer.add_char buffer (Char.chr byte);
-              go (i + 3)
-          | _ -> None
-        else begin
-          Buffer.add_char buffer host.[i];
-          go (i + 1)
-        end
-      in
-      go 0
-    in
-    let host =
-      String.lowercase_ascii (Option.value decoded ~default:host)
-    in
-    Option.value (pair_ipv4 host) ~default:host
-
-let pair_link ~code url =
-  let start, authority = url_authority url in
-  if start = 0 then authority ^ "/auth/connect/" ^ code
-  else
-    let scheme =
-      String.lowercase_ascii (String.sub url 0 (start - 3))
-    in
-    let userinfo, hostport =
-      match String.rindex_opt authority '@' with
-      | Some index ->
-          ( String.sub authority 0 (index + 1),
-            String.sub authority (index + 1)
-              (String.length authority - index - 1) )
-      | None -> ("", authority)
-    in
-    let host, port =
-      if String.length hostport > 0 && hostport.[0] = '[' then
-        match String.index_opt hostport ']' with
-        | Some index ->
-            ( String.sub hostport 0 (index + 1),
-              String.sub hostport (index + 1)
-                (String.length hostport - index - 1) )
-        | None -> (hostport, "")
-      else
-        match String.index_opt hostport ':' with
-        | Some index ->
-            ( String.sub hostport 0 index,
-              String.sub hostport index (String.length hostport - index) )
-        | None -> (hostport, "")
-    in
-    let port =
-      if port = "" || port = ":" then ""
-      else
-        let digits = String.sub port 1 (String.length port - 1) in
-        match int_of_string_opt digits with
-        | Some value
-          when String.for_all
-                 (fun c -> c >= '0' && c <= '9')
-                 digits ->
-            let default =
-              match scheme with
-              | "http" | "ws" -> Some 80
-              | "https" | "wss" -> Some 443
-              | "ftp" -> Some 21
-              | _ -> None
-            in
-            if default = Some value then ""
-            else ":" ^ string_of_int value
-        | _ -> port
-    in
-    scheme ^ "://" ^ userinfo ^ pair_normalize_host host ^ port
-    ^ "/auth/connect/" ^ code
-
-let url_hostname url =
-  let _, authority = url_authority url in
-  let hostport =
-    match String.rindex_opt authority '@' with
-    | Some index ->
-        String.sub authority (index + 1) (String.length authority - index - 1)
-    | None -> authority
-  in
-  if String.length hostport > 0 && hostport.[0] = '[' then
-    match String.index_opt hostport ']' with
-    | Some index -> String.sub hostport 0 (index + 1)
-    | None -> hostport
-  else
-    match String.index_opt hostport ':' with
-    | Some index -> String.sub hostport 0 index
-    | None -> hostport
-
-let pair_info_of ~urls ~code ~expires_in =
-  let links = List.map (pair_link ~code) urls in
-  let localhost =
-    match urls with
-    | [] -> None
-    | first :: _ ->
-        (* local.hostname = "localhost": only the host inside the
-           authority changes, userinfo and port survive *)
-        let start, authority = url_authority first in
-        let userinfo, hostport =
-          match String.rindex_opt authority '@' with
-          | Some index ->
-              ( String.sub authority 0 (index + 1),
-                String.sub authority (index + 1)
-                  (String.length authority - index - 1) )
-          | None -> ("", authority)
-        in
-        let hostname = url_hostname first in
-        let port =
-          String.sub hostport (String.length hostname)
-            (String.length hostport - String.length hostname)
-        in
-        let replaced =
-          String.sub first 0 start ^ userinfo ^ "localhost" ^ port
-        in
-        Some (pair_link ~code replaced)
-  in
-  {
-    links;
-    localhost;
-    minutes = int_of_float (Float.round (float_of_int expires_in /. 60.0));
-    loopback =
-      List.exists
-        (fun url ->
-          List.mem
-            (pair_normalize_host (url_hostname url))
-            [ "localhost"; "127.0.0.1"; "[::1]" ])
-        urls;
-  }
-
-let pair_lines ~width = function
-  | Pair_loading -> [ pair_loading ]
-  | Pair_failed message -> [ pair_error_title; message; pair_error_hint ]
-  | Pair_loaded info ->
-      let intro =
-        wrap_words width
-          (Printf.sprintf
-             "Open a link to connect. Links work once and expire in %d minutes."
-             info.minutes)
-      in
-      let device =
-        match info.localhost with
-        | Some url -> [ ""; "This device"; url ]
-        | None -> []
-      in
-      let links = "" :: "Links" :: info.links in
-      let hint =
-        if info.loopback then "" :: wrap_words width pair_loopback_hint else []
-      in
-      let qr =
-        match info.links with
-        | [] -> []
-        | first :: _ ->
-            "" :: String.split_on_char '\n'
-                    (Qr.render_unicode_compact ~border:1 first)
-      in
-      intro @ device @ links @ hint @ qr
-
+let pair_error_hint = Lite_stub.unavailable "pairing / the background service"
+let pair_loopback_hint = Lite_stub.unavailable "pairing / the background service"
+let pair_lines ~width:_ _load = [ Lite_stub.unavailable "pairing / the background service" ]
 let pair_panel ?theme ?color_enabled ~width load =
   Tui_dialogs.make_panel ?theme ?color_enabled ~title:pair_title
-    ~size:Tui_dialog.Large (pair_lines ~width:(max 1 (width - 8)) load)
+    ~size:Tui_dialog.Large (pair_lines ~width load)
 
 (* ---------- DialogUpdate ---------- *)
 
@@ -1730,202 +1186,16 @@ let crash_footer_lines copy_state version =
     "OpenCode " ^ version;
   ]
 
-(* util/system.ts describeOS/describeTerminal *)
-let describe_os ~platform ~release ~arch ~processor_identifier =
-  let name =
-    match platform with
-    | "darwin" -> "macOS"
-    | "win32" -> "Windows"
-    | "linux" -> "Linux"
-    | other -> other
-  in
-  let emulated =
-    platform = "win32" && arch = "x64"
-    &&
-    match processor_identifier with
-    | Some value ->
-        String.length value >= 3 && String.sub value 0 3 = "ARM"
-    | None -> false
-  in
-  Printf.sprintf "%s %s (%s%s)" name release arch
-    (if emulated then ", emulated on ARM64" else "")
-
-let describe_terminal ~env =
-  let program =
-    match env "TERM_PROGRAM" with
-    | Some value when value <> "" -> value
-    | _ -> (
-        match env "TERM" with
-        | Some value when value <> "" -> value
-        | _ -> "unknown")
-  in
-  let version =
-    match env "TERM_PROGRAM_VERSION" with
-    | Some value when value <> "" -> " " ^ value
-    | _ -> ""
-  in
-  (* util/system.ts: an empty TMUX/STY is falsy, like the
-     program/version reads above *)
-  let multiplexer =
-    match env "TMUX" with
-    | Some value when value <> "" -> " in tmux"
-    | _ -> (
-        match env "STY" with
-        | Some value when value <> "" -> " in screen"
-        | _ -> "")
-  in
-  program ^ version ^ multiplexer
-
-(* buildIssueURL: prefilled bug-report form; the stack is
-   budgeted against the fully URL-encoded length (6000 max)
-   with a truncation marker. *)
-let crash_issue_url ~message ~stack ~version ~os ~terminal =
-  let encode text =
-    (* URLSearchParams application/x-www-form-urlencoded *)
-    let buf = Buffer.create (String.length text) in
-    String.iter
-      (fun c ->
-        match c with
-        | 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '*' | '-' | '.' | '_' ->
-            Buffer.add_char buf c
-        | ' ' -> Buffer.add_char buf '+'
-        | c ->
-            Buffer.add_string buf (Printf.sprintf "%%%02X" (Char.code c)))
-      text;
-    Buffer.contents buf
-  in
-  let build body =
-    "https://github.com/anomalyco/opencode/issues/new?template=bug-report.yml"
-    ^ "&title=" ^ encode ("TUI crash: " ^ message)
-    ^ "&opencode-version=" ^ encode version
-    ^ "&os=" ^ encode os
-    ^ "&terminal=" ^ encode terminal
-    ^ "&reproduce="
-    ^ encode
-        "Reported automatically from the OpenCode crash screen. If you can, \
-         describe what you were doing when it crashed."
-    ^ "&description=" ^ encode body
-  in
-  let head =
-    "The OpenCode TUI crashed with an unexpected error.\n\n**Error:** "
-    ^ message ^ "\n\n**Stack trace:**\n"
-  in
-  let set_body stack = build (head ^ "```\n" ^ stack ^ "\n```") in
-  let full = set_body stack in
-  if String.length full <= 6000 then full
-  else
-    let marker = "\n… (truncated)" in
-    (* largest raw stack prefix (JS slice is UTF-16 units; a byte
-       prefix that splits UTF-8 is backed off to a boundary) *)
-    let boundary n =
-      let rec go i =
-        if i <= 0 then 0
-        else if Char.code stack.[i] land 0xc0 = 0x80 then go (i - 1)
-        else i
-      in
-      if n >= String.length stack then String.length stack else go n
-    in
-    let rec search lo hi =
-      if lo >= hi then lo
-      else
-        let mid = (lo + hi + 1) / 2 in
-        let url = set_body (String.sub stack 0 (boundary mid) ^ marker) in
-        if String.length url <= 6000 then search mid hi else search lo (mid - 1)
-    in
-    let keep = search 0 (String.length stack) in
-    set_body (String.sub stack 0 (boundary keep) ^ marker)
-
-(* Plain-line crash screen (headline, error panel, actions,
-   stack panel, footer) at the component's thresholds. *)
-let crash_lines ~width ~height ~message ~stack ~version ~selected ~copy_state
-    ~scroll =
-  let content = crash_content_width ~width in
-  let center text =
-    let w = Tui.text_width text in
-    let left = max 0 ((width - w) / 2) in
-    String.make left ' ' ^ text
-  in
-  let panel ~title lines =
-    let inner = max 1 (content - 4) in
-    let border_top =
-      let label = " " ^ title ^ " " in
-      "╭─" ^ label
-      ^ String.concat "" (List.init (max 0 (content - 3 - Tui.text_width label)) (fun _ -> "─"))
-      ^ "╮"
-    in
-    let body =
-      List.map
-        (fun line ->
-          let line = Tui.truncate inner line in
-          "│ " ^ line
-          ^ String.make (max 0 (inner - Tui.text_width line)) ' '
-          ^ " │")
-        lines
-    in
-    let border_bottom = "╰" ^ String.concat "" (List.init (max 0 (content - 2)) (fun _ -> "─")) ^ "╯" in
-    List.map center (border_top :: body @ [ border_bottom ])
-  in
-  let headline =
-    [ center "OpenCode crashed" ]
-    @
-    if crash_show_subtext ~height then
-      [ center "An unexpected error stopped the session." ]
-    else []
-  in
-  let error_panel = panel ~title:"Error" [ crash_message message ] in
-  let actions =
-    crash_action_labels copy_state
-    |> List.mapi (fun i (key, label) ->
-           let label =
-             if i = selected then "[ " ^ label ^ " ]" else "  " ^ label ^ "  "
-           in
-           (label, key))
-  in
-  let action_row =
-    center (String.concat "  " (List.map fst actions))
-  in
-  let key_row =
-    center
-      (String.concat "  "
-         (List.map
-            (fun (label, key) ->
-              let w = Tui.text_width label in
-              String.make (max 0 ((w - 1) / 2)) ' ' ^ key
-              ^ String.make (max 0 (w - 1 - ((w - 1) / 2))) ' ')
-            actions))
-  in
-  let stack_lines_all =
-    String.split_on_char '\n' (crash_stack stack)
-  in
-  let footer =
-    if crash_show_footer ~height then
-      List.map center (crash_footer_lines copy_state version)
-    else []
-  in
-  let fixed =
-    headline @ [ "" ] @ error_panel @ [ "" ] @ [ action_row; key_row ] @ [ "" ]
-  in
-  let stack_room =
-    max 3 (height - List.length fixed - List.length footer - 2)
-  in
-  let scroll =
-    max 0 (min scroll (max 0 (List.length stack_lines_all - stack_room)))
-  in
-  let stack_visible =
-    stack_lines_all
-    |> List.filteri (fun i _ -> i >= scroll && i < scroll + stack_room)
-  in
-  let stack_panel = panel ~title:"Stack trace" stack_visible in
-  let lines = fixed @ stack_panel @ footer in
-  let lines =
-    if List.length lines < height then
-      lines @ List.init (height - List.length lines) (fun _ -> "")
-    else List.filteri (fun i _ -> i < height) lines
-  in
-  List.map (fun line -> Tui.pad width (Tui.truncate width line)) lines
-
-
-(* ---------- DialogExperiments ---------- *)
+let describe_os ~platform ~release:_ ~arch:_ ~processor_identifier:_ = platform
+let describe_terminal ~env:_ = "unknown"
+let crash_issue_url ~message:_ ~stack:_ ~version:_ ~os:_ ~terminal:_ =
+  "https://github.com/anomalyco/opencode/issues/new"
+let crash_lines ~width ~height:_ ~message ~stack ~version ~selected:_ ~copy_state ~scroll:_ =
+  wrap_words (max 1 width) (crash_message message)
+  @ [ ""; "OpenCode " ^ version ]
+  @ crash_footer_lines copy_state version
+  @ [ "" ]
+  @ wrap_words (max 1 width) (crash_stack stack)
 
 type experiment = {
   experiment_id : string;
@@ -1936,56 +1206,7 @@ type experiment = {
 }
 
 (* dialog-experiments.tsx registry, verbatim order *)
-let experiments =
-  [
-    {
-      experiment_id = "new-designs";
-      experiment_title = "New designs";
-      experiment_description = "Preview the new TUI designs";
-      experiment_default = true;
-      experiment_flag = None;
-    };
-    {
-      experiment_id = "client-mcp";
-      experiment_title = "TUI tools";
-      experiment_description =
-        "Let the agent open terminals in this TUI (requires server support)";
-      experiment_default = false;
-      experiment_flag = None;
-    };
-    {
-      experiment_id = "session-find";
-      experiment_title = "Find in session";
-      experiment_description =
-        "Search the open session's messages with /find or <leader>f";
-      experiment_default = false;
-      experiment_flag = None;
-    };
-    {
-      experiment_id = "compaction_fold";
-      experiment_title = "Fold compactions";
-      experiment_description =
-        "Show a finished compaction as one line that opens its summary";
-      experiment_default = false;
-      experiment_flag = None;
-    };
-    {
-      experiment_id = "terminal-results";
-      experiment_title = "Terminal result badges";
-      experiment_description =
-        "Report unread completions and errors to terminals that support OSC 7501";
-      experiment_default = false;
-      experiment_flag = None;
-    };
-    {
-      experiment_id = "rich_media";
-      experiment_title = "Rich media";
-      experiment_description =
-        "Inline video, a fullscreen media viewer and picture-in-picture";
-      experiment_default = false;
-      experiment_flag = Some "rich_media";
-    };
-  ]
+let experiments : experiment list = []
 
 let experiments_title = "Experiments"
 let experiments_empty = "No experiments available"
@@ -2675,943 +1896,62 @@ let media_location_path ~file ~directory =
    link target may hold spaces; a link's label is skipped; a
    quote inside a word opens no span. Only lines naming a
    playable extension are tokenized. *)
-let media_mentioned_videos ~directory ?home text =
-  let flavor = media_path_flavor directory in
-  (* UTF-8 codepoints with byte offsets; invalid bytes stand
-     alone, as a lone surrogate would *)
-  let decode_utf8 text =
-    let n = String.length text in
-    let rec go i acc =
-      if i >= n then Array.of_list (List.rev acc)
-      else
-        let c = Char.code text.[i] in
-        let len =
-          if c < 0x80 then 1
-          else if c >= 0xC2 && c <= 0xDF then 2
-          else if c >= 0xE0 && c <= 0xEF then 3
-          else if c >= 0xF0 && c <= 0xF4 then 4
-          else 1
-        in
-        if len = 1 || i + len > n then go (i + 1) ((c, i, 1) :: acc)
-        else
-          let rec cont j acc_cp =
-            if j = len then acc_cp
-            else
-              let cc = Char.code text.[i + j] in
-              if cc < 0x80 || cc > 0xBF then -1
-              else cont (j + 1) ((acc_cp lsl 6) lor (cc land 0x3F))
-          in
-          let cp = cont 1 (c land (0x7F lsr len)) in
-          if cp < 0 then go (i + 1) ((c, i, 1) :: acc)
-          else go (i + len) ((cp, i, len) :: acc)
-    in
-    go 0 []
-  in
-  let is_space cp =
-    List.mem cp
-      [
-        0x09; 0x0A; 0x0B; 0x0C; 0x0D; 0x20; 0xA0; 0x1680; 0x2000; 0x2001;
-        0x2002; 0x2003; 0x2004; 0x2005; 0x2006; 0x2007; 0x2008; 0x2009;
-        0x200A; 0x2028; 0x2029; 0x202F; 0x205F; 0x3000; 0xFEFF;
-      ]
-  in
-  (* \p{L} / \p{N}: the span guards are
-     (?<![\p{L}\p{N}_]) / (?![\p{L}\p{N}_]), so a symbol, emoji,
-     combining mark or unassigned code point flanking a quote
-     still lets the span open -- the former "everything from
-     U+00AA up" approximation counted those as letters and a
-     spaced quoted file after one was never collected *)
-  let is_letter_digit = Unicode_norm.is_letter_or_number in
-  let trim text =
-    let points = decode_utf8 text in
-    let count = Array.length points in
-    let first = ref 0 and last = ref (count - 1) in
-    while !first < count && is_space (let cp, _, _ = points.(!first) in cp) do
-      incr first
-    done;
-    while !last >= !first && is_space (let cp, _, _ = points.(!last) in cp) do
-      decr last
-    done;
-    if !first > !last then ""
-    else
-      let _, start, _ = points.(!first) in
-      let _, stop, len = points.(!last) in
-      String.sub text start (stop + len - start)
-  in
-  (* word(): sentence punctuation and emphasis stars drop, and a
-     key=value flag names its value; a lone * stays a glob *)
-  let word text =
-    let points = decode_utf8 text in
-    let count = Array.length points in
-    let cp_at i = let cp, _, _ = points.(i) in cp in
-    let byte_start i = let _, start, _ = points.(i) in start in
-    let byte_end i = let _, start, len = points.(i) in start + len in
-    let slice first last =
-      if first > last then ""
-      else String.sub text (byte_start first) (byte_end last - byte_start first)
-    in
-    let punct cp =
-      List.mem cp
-        [
-          0x2E; 0x2C; 0x3B; 0x3A; 0x21; 0x3F; 0x3002; 0x3001; 0xFF0C;
-          0xFF0E; 0xFF1B; 0xFF1A; 0xFF01; 0xFF1F; 0x2026;
-        ]
-    in
-    let last = ref (count - 1) in
-    while !last >= 0 && punct (cp_at !last) do
-      decr last
-    done;
-    while !last >= 0 && cp_at !last = 0x2A do
-      decr last
-    done;
-    let first = ref 0 in
-    if !last >= 0 && cp_at 0 = 0x2A then begin
-      let stars = ref 0 in
-      while !stars <= !last && cp_at !stars = 0x2A do
-        incr stars
-      done;
-      if
-        !stars <= !last
-        && not (List.mem (cp_at !stars) [ 0x2A; 0x2F; 0x2E; 0x5C ])
-      then first := !stars
-    end;
-    let bare = slice !first !last in
-    (* ^[\w-]+= *)
-    match String.index_opt bare '=' with
-    | Some i
-      when i > 0
-           && String.for_all
-                (fun c ->
-                  (c >= 'a' && c <= 'z')
-                  || (c >= 'A' && c <= 'Z')
-                  || (c >= '0' && c <= '9')
-                  || c = '_' || c = '-')
-                (String.sub bare 0 i) ->
-        String.sub bare (i + 1) (String.length bare - i - 1)
-    | _ -> bare
-  in
-  (* One MENTION match at codepoint [i] of [line]: the end index
-     and groups 1-6 (spans, link targets, word). With
-     [word_only], only the WORD alternative, as a span's words
-     are read. *)
-  let match_at ~word_only line points i =
-    let count = Array.length points in
-    let cp_at j = if j < count then let cp, _, _ = points.(j) in cp else -1 in
-    let slice first last =
-      if first > last then ""
-      else
-        let _, start, _ = points.(first) in
-        let _, stop, len = points.(last) in
-        String.sub line start (stop + len - start)
-    in
-    let groups = Array.make 7 None in
-    let word_match () =
-      let word_char cp =
-        not
-          (is_space cp
-          || List.mem cp [ 0x60; 0x22; 0x27; 0x28; 0x29; 0x5B; 0x5D; 0x3C; 0x3E ])
-      in
-      let units_from start =
-        let rec go j units =
-          if j < count && word_char (cp_at j) then go (j + 1) (units + 1)
-          else if j < count && cp_at j = 0x28 then
-            let rec inner k =
-              if k < count && word_char (cp_at k) then inner (k + 1) else k
-            in
-            let k = inner (j + 1) in
-            if k < count && cp_at k = 0x29 then go (k + 1) (units + 1)
-            else (j, units)
-          else (j, units)
-        in
-        go start 0
-      in
-      (* \(? units \)?, the opening paren tried first *)
-      let attempt start =
-        let stop, units = units_from start in
-        if units = 0 then None
-        else
-          Some
-            (if stop < count && cp_at stop = 0x29 then stop + 1 else stop)
-      in
-      let result =
-        if i < count && cp_at i = 0x28 then
-          match attempt (i + 1) with
-          | Some _ as found -> found
-          | None -> attempt i
-        else attempt i
-      in
-      match result with
-      | None -> None
-      | Some stop ->
-          (* group 6 is the units alone, without outer parens *)
-          let start =
-            if i < count && cp_at i = 0x28 && snd (units_from (i + 1)) > 0
-            then i + 1
-            else i
-          in
-          let units_end, _ = units_from start in
-          groups.(6) <- Some (slice start (units_end - 1));
-          Some (stop, groups)
-    in
-    if word_only then word_match ()
-    else if i < count && cp_at i = 0x60 then
-      (* `span` *)
-      let rec find j =
-        if j >= count then None
-        else if cp_at j = 0x60 then
-          if j > i + 1 then begin
-            groups.(1) <- Some (slice (i + 1) (j - 1));
-            Some (j + 1, groups)
-          end
-          else None
-        else find (j + 1)
-      in
-      match find (i + 1) with Some _ as found -> found | None -> word_match ()
-    else if i < count && (cp_at i = 0x22 || cp_at i = 0x27) then
-      let quote = cp_at i in
-      let before_ok =
-        i = 0 || not (is_letter_digit (cp_at (i - 1)) || cp_at (i - 1) = 0x5F)
-      in
-      let rec find j =
-        if j >= count then None
-        else if cp_at j = quote then
-          if
-            j > i + 1 && before_ok
-            && (j + 1 >= count
-               || not (is_letter_digit (cp_at (j + 1)) || cp_at (j + 1) = 0x5F))
-          then begin
-            groups.(if quote = 0x22 then 2 else 3) <- Some (slice (i + 1) (j - 1));
-            Some (j + 1, groups)
-          end
-          else None
-        else find (j + 1)
-      in
-      match find (i + 1) with Some _ as found -> found | None -> word_match ()
-    else if i < count && cp_at i = 0x5B then
-      (* [label](target) *)
-      let rec label j =
-        if j >= count then None
-        else if cp_at j = 0x5D then Some j
-        else if cp_at j = 0x5B then None
-        else label (j + 1)
-      in
-      let link =
-        match label (i + 1) with
-        | Some close when close + 1 < count && cp_at (close + 1) = 0x28 ->
-            let start = close + 2 in
-            let angle =
-              if start < count && cp_at start = 0x3C then
-                let rec find j =
-                  if j >= count then None
-                  else if cp_at j = 0x3E then
-                    if j > start + 1 && j + 1 < count && cp_at (j + 1) = 0x29
-                    then Some (j + 2, slice (start + 1) (j - 1))
-                    else None
-                  else if cp_at j = 0x3C then None
-                  else find (j + 1)
-                in
-                find (start + 1)
-              else None
-            in
-            (match angle with
-             | Some (stop, target) ->
-                 groups.(4) <- Some target;
-                 Some (stop, groups)
-             | None ->
-                 (* [^()]* ( \( [^()]* \) [^()]* )* then \) *)
-                 let rec plain j =
-                   if j < count && cp_at j <> 0x28 && cp_at j <> 0x29 then
-                     plain (j + 1)
-                   else j
-                 in
-                 let rec iterations j =
-                   if j < count && cp_at j = 0x28 then
-                     let inner = plain (j + 1) in
-                     if inner < count && cp_at inner = 0x29 then
-                       iterations (plain (inner + 1))
-                     else j
-                   else j
-                 in
-                 let stop = iterations (plain start) in
-                 if stop < count && cp_at stop = 0x29 then begin
-                   groups.(5) <- Some (slice start (stop - 1));
-                   Some (stop + 1, groups)
-                 end
-                 else None)
-        | _ -> None
-      in
-      match link with Some _ as found -> found | None -> word_match ()
-    else word_match ()
-  in
-  let matches ~word_only line =
-    let points = decode_utf8 line in
-    let count = Array.length points in
-    let rec go i acc =
-      if i >= count then List.rev acc
-      else
-        match match_at ~word_only line points i with
-        | Some (stop, groups) -> go (max stop (i + 1)) (groups :: acc)
-        | None -> go (i + 1) acc
-    in
-    go 0 []
-  in
-  let mentions line =
-    matches ~word_only:false line
-    |> List.concat_map (fun groups ->
-           let target =
-             match groups.(4) with
-             | Some _ as target -> target
-             | None ->
-                 Option.map
-                   (fun target ->
-                     (* a quoted title may follow the target:
-                        the title strip's separator is the full JS
-                        whitespace set, so a NBSP or ideographic
-                        space before the title also separates it,
-                        and the cut is before that codepoint,
-                        not its last byte *)
-                     let n = String.length target in
-                     if n >= 2 && target.[n - 1] = '"' then
-                       match String.rindex_from_opt target (n - 2) '"' with
-                       | Some open_quote when open_quote > 0 -> (
-                           let points = decode_utf8 target in
-                           let before =
-                             Array.fold_left
-                               (fun acc (cp, start, len) ->
-                                 if start + len = open_quote then
-                                   Some (cp, start)
-                                 else acc)
-                               None points
-                           in
-                           match before with
-                           | Some (cp, start) when is_space cp ->
-                               String.sub target 0 start
-                           | _ -> target)
-                       | _ -> target
-                     else target)
-                   groups.(5)
-           in
-           match target with
-           | Some target ->
-               let target = trim target in
-               let lower = String.lowercase_ascii target in
-               [
-                 (if
-                    String.length lower >= 5
-                    && String.sub lower 0 5 = "file:"
-                  then target
-                  else Option.value (media_percent_decode_opt target) ~default:target);
-               ]
-           | None ->
-               let span =
-                 trim
-                   (Option.value
-                      (match groups.(1) with
-                       | Some _ as span -> span
-                       | None -> (
-                           match groups.(2) with
-                           | Some _ as span -> span
-                           | None -> (
-                               match groups.(3) with
-                               | Some _ as span -> span
-                               | None -> groups.(6))))
-                      ~default:"")
-               in
-               let points = decode_utf8 span in
-               if
-                 not
-                   (Array.exists
-                      (fun (cp, _, _) -> is_space cp)
-                      points)
-               then [ word span ]
-               else
-                 span
-                 :: (matches ~word_only:true span
-                     |> List.filter_map (fun groups ->
-                            Option.map word groups.(6))))
-  in
-  let mention_path mention =
-    let lower = String.lowercase_ascii mention in
-    let file =
-      if String.contains mention '*' || String.contains mention '?' then None
-      else if
-        String.length lower >= 5 && String.sub lower 0 5 = "file:"
-      then
-        (* a fragment names no file; another host neither.  Only
-           a non-empty fragment rejects (url.hash): a trailing
-           bare "#" still names the file *)
-        if
-          let n = String.length mention in
-          let rec fragment i =
-            i < n - 1 && (mention.[i] = '#' || fragment (i + 1))
-          in
-          fragment 0
-        then None
-        else
-          match media_file_url_parts mention with
-          | Some ("", pathname) ->
-              Option.map
-                (fun pathname ->
-                  (* decode(pathname).replace(/^\/(?=[a-z]:\/)/i,
-                     ""): only a drive path loses its leading
-                     slash; "/C/..." stays rooted *)
-                  if
-                    String.length pathname >= 4
-                    && pathname.[0] = '/'
-                    && ((pathname.[1] >= 'a' && pathname.[1] <= 'z')
-                       || (pathname.[1] >= 'A' && pathname.[1] <= 'Z'))
-                    && pathname.[2] = ':' && pathname.[3] = '/'
-                  then
-                    String.sub pathname 1 (String.length pathname - 1)
-                  else pathname)
-                (media_percent_decode_opt pathname)
-          | _ -> None
-      else Some mention
-    in
-    match file with
-    | None | Some "" -> None
-    | Some file ->
-        let n = String.length file in
-        if
-          n >= 2
-          && (file.[0] = '\\' || file.[0] = '/')
-          && (file.[1] = '\\' || file.[1] = '/')
-        then None
-        else if
-          n >= 3
-          && ((file.[0] >= 'a' && file.[0] <= 'z')
-             || (file.[0] >= 'A' && file.[0] <= 'Z'))
-          && file.[1] = ':' && (file.[2] = '\\' || file.[2] = '/')
-        then
-          if flavor = Codemode_path.Win32 then Some file else None
-        else if
-          (* another scheme names no server file *)
-          n >= 2
-          && ((file.[0] >= 'a' && file.[0] <= 'z')
-             || (file.[0] >= 'A' && file.[0] <= 'Z'))
-          &&
-          let rec scheme i =
-            if i >= n then false
-            else if file.[i] = ':' then true
-            else if
-              (file.[i] >= 'a' && file.[i] <= 'z')
-              || (file.[i] >= 'A' && file.[i] <= 'Z')
-              || (file.[i] >= '0' && file.[i] <= '9')
-              || file.[i] = '+' || file.[i] = '-' || file.[i] = '.'
-            then scheme (i + 1)
-            else false
-          in
-          scheme 1
-        then None
-        else if n >= 2 && file.[0] = '~' && (file.[1] = '\\' || file.[1] = '/')
-        then
-          Option.map
-            (fun home ->
-              Codemode_path.join flavor
-                [ home; String.sub file 2 (n - 2) ])
-            home
-        else Some file
-  in
-  let playable_extension line =
-    let lower = String.lowercase_ascii line in
-    List.exists
-      (fun ext ->
-        let rec find i =
-          i + String.length ext <= String.length lower
-          && (String.sub lower i (String.length ext) = ext || find (i + 1))
-        in
-        find 0)
-      [ ".mp4"; ".mov"; ".m4v" ]
-  in
-  let files =
-    text |> String.split_on_char '\n'
-    |> List.filter playable_extension
-    |> List.concat_map mentions
-    |> List.filter_map (fun mention ->
-           Option.map
-             (fun file -> Codemode_path.resolve flavor ~base:directory [ file ])
-             (mention_path mention))
-  in
-  let seen = ref [] in
-  files
-  |> List.filter (fun file ->
-         if List.mem file !seen then false
-         else begin
-           seen := file :: !seen;
-           true
-         end)
-  |> List.filter_map (fun file ->
-         match media_mime_of_name ~flavor file with
-         | Some mime
-           when List.mem mime media_playable_mimes
-                && not
-                     (String.length file >= 2
-                     && file.[0] = '\\' && file.[1] = '\\') ->
-             Some (file, mime)
-         | _ -> None)
-
-(* model.ts viewerMedia: each file once at first appearance; the
-   index is [item]'s file, or the last item without one *)
-let media_viewer_items ?item items =
-  let seen = ref [] in
-  let unique =
-    List.filter
-      (fun entry ->
-        let key = media_source_key entry in
-        if List.mem_assoc key !seen then false
-        else begin
-          seen := (key, List.length !seen) :: !seen;
-          true
-        end)
-      items
-  in
-  let index =
-    match item with
-    | Some item -> Option.value (List.assoc_opt (media_source_key item) !seen) ~default:0
-    | None -> List.length unique - 1
-  in
-  (unique, max 0 index)
-
-(* viewer.tsx unsupported() *)
-let media_playable_hint =
-  "The viewer plays MP4, MOV and M4V files with H.264 video and AAC audio."
-
-let media_unsupported item =
-  match item.kind with
-  | Media_other -> Some [ "No preview for this file"; item.mime ]
-  | Media_video when not (media_is_playable item) ->
-      Some
-        [
-          "Can't play " ^ (if item.mime = "" then "this video" else item.mime);
-          media_playable_hint;
-        ]
-  | _ -> None
-
-(* tile.tsx formatDuration / seek-bar.tsx formatTimecode *)
+(* Lite: media viewer/PiP/zoom/seek and mentioned-video
+   extraction are not included. Media items still carry through
+   messages; opening one states the limitation in the panel. *)
+let media_mentioned_videos ~directory:_ ?home:_ _text = []
+let media_viewer_items ?item:_ items = (items, max 0 (List.length items - 1))
+let media_playable_hint = Lite_stub.unavailable "the media viewer"
+let media_unsupported _item = Some [ Lite_stub.unavailable "the media viewer" ]
 let media_format_duration seconds =
   let total = max 0 (int_of_float (Float.round seconds)) in
-  let minutes = total / 60 in
-  let clock = Printf.sprintf "%d:%02d" (minutes mod 60) (total mod 60) in
-  if total >= 3600 then
-    Printf.sprintf "%d:%s" (total / 3600)
-      (if String.length clock < 5 then "0" ^ clock else clock)
-  else clock
-
-let media_format_timecode seconds =
-  media_format_duration (Float.floor (max 0. seconds))
-
-(* viewer.tsx geometry: roomy at height >= 22 (header/stage/
-   controls gain a margin row), filmstrip over 1 item at
-   height >= 24 (CARD_HEIGHT 4 + name row, marginTop 1) *)
-let media_roomy ~height = height >= 22
-let media_filmstrip ~height ~count = count > 1 && height >= 24
-
-(* viewer.tsx strip(): cards share the width evenly within
-   [12,18], the window keeps the current item near its middle *)
-let media_strip ~width ~count ~index =
-  if count <= 0 then (12, 0, 0)
-  else
-    let room = width - 4 + 2 in
-    let card = max 12 (min 18 (room / count - 2)) in
-    let shown = max 1 (min count (room / (card + 2))) in
-    let first = max 0 (min (count - shown) (index - (shown / 2))) in
-    (card, first, shown)
-
-(* pip.tsx geometry: width clamp(round(w/3), min(24,w), 48);
-   video height from aspect (16/9 until metadata), at most half
-   the terminal; until dragged it sits right, above the prompt
-   (top = h - videoHeight - 10), clamped on screen *)
+  Printf.sprintf "%d:%02d" (total / 60) (total mod 60)
+let media_format_timecode seconds = media_format_duration seconds
+let media_roomy ~height:_ = false
+let media_filmstrip ~height:_ ~count:_ = false
+let media_strip ~width:_ ~count ~index:_ = (12, 0, min count 1)
 let media_pip_width ~width = max (min 24 width) (min 48 ((width + 1) / 3))
-
-let media_pip_video_height ~width ~height ?aspect () =
-  let aspect = Option.value aspect ~default:(16. /. 9.) in
-  (* cellAspect defaults to 2 without a pixel resolution *)
-  max 2 (min (int_of_float (Float.round (float_of_int width /. (aspect *. 2.)))) (height / 2))
-
-let media_pip_place ~width ~height ~pip_width ~video_height ?moved () =
-  let left, top =
-    match moved with
-    | Some place -> place
-    | None -> (width - pip_width - 2, height - video_height - 10)
-  in
-  ( max 0 (min (width - pip_width) left),
-    max 0 (min (height - video_height - 2) top) )
-
-(* seek-bar.tsx TransportControls: the total goes before the bar
-   would shrink below 10 cells (gap 2 viewer / 1 pip) *)
-let media_show_total ~bar_width ~total ~gap ~shown =
-  bar_width >= 10 + (if shown then 0 else String.length total + gap)
-
-(* seek-bar.tsx SeekBar head column *)
-let media_seek_head ~width ~position ~duration =
-  if duration > 0. && width > 1 then
-    int_of_float
-      (Float.round (min duration position /. duration *. float_of_int (width - 1)))
-  else 0
-
-(* viewer.tsx KEYS panel content *)
-let media_keys_groups =
-  [
-    ( "Playback",
-      [
-        ("space", "Play or pause");
-        ("⇧← ⇧→", "Seek 5 seconds");
-        (", .", "Step one frame");
-        ("0–9", "Jump to 0–90%");
-        ("↑ ↓", "Volume");
-        ("m", "Mute");
-        ("l", "Loop");
-      ] );
-    ("Navigate", [ ("← →", "Previous or next"); ("p", "Picture-in-picture"); ("esc", (I18n.tr "Close")) ]);
-    ( "View",
-      [
-        ("+ -", "Zoom");
-        ("f", "Fit, fill, actual size");
-        ("r", "Reset zoom");
-        ("⇧← ⇧→", "Pan a zoomed picture");
-        ("drag", "Pan a zoomed picture");
-        ("i", "Details");
-        ("c", "Copy path");
-        ("?", "Keys");
-      ] );
-  ]
-
-
-(* tile.tsx posterTime: 10% in, past the opening fade, at most
-   30 s; a clip under 3 s posters at its start *)
-let media_poster_time duration =
-  if duration < 3. then 0. else min (duration *. 0.1) 30.
-
-(* strip.tsx stripTiles: the tile widths a strip shows in
-   [width] cells — all that fit, beside "+N more" while some
-   are hidden (square images, 16:9 videos, cells twice as tall
-   as wide, a one-cell gap after each) *)
-let media_strip_tiles items ~width ~height =
-  let widths =
-    List.map
-      (fun item ->
-        int_of_float
-          (Float.round
-             (float_of_int height
-             *. if item.kind = Media_video then 32. /. 9. else 2.)))
-      items
-  in
-  let ends, used =
-    List.fold_left
-      (fun (ends, used) tile ->
-        let used = used + tile + 1 in
-        (ends @ [ used ], used))
-      ([], -1) widths
-  in
-  if used <= width then widths
-  else
-    let reserve =
-      String.length ("+" ^ string_of_int (List.length items) ^ " more") + 3
-    in
-    let hidden =
-      let rec find index = function
-        | [] -> List.length ends
-        | end_ :: rest ->
-            if end_ + reserve > width then index else find (index + 1) rest
-      in
-      find 0 ends
-    in
-    (* at least one shows; a lone tile that does not fit shrinks
-       to the space beside the "+N more" tile *)
-    let count = max 1 hidden in
-    let room =
-      max 4 (width - if count < List.length items then reserve else 0)
-    in
-    widths
-    |> List.filteri (fun index _ -> index < count)
-    |> List.map (fun tile -> min room tile)
-
-(* strip.tsx keepMediaItems: [next] reusing the item in
-   [previous] with the same id and file, so a strip keeps its
-   mounted tiles when its items are collected again. Location
-   is not carried by ococ items (the server is this machine). *)
-let media_keep_items previous next =
-  let kept =
-    List.map
-      (fun item ->
-        match
-          List.find_opt (fun old -> old.media_id = item.media_id) previous
-        with
-        | Some old
-          when (match old.path with
-                | Some path -> Some path = item.path
-                | None -> old.uri = item.uri) ->
-            old
-        | _ -> item)
-      next
-  in
-  if
-    List.length kept = List.length previous
-    && List.for_all2 (fun a b -> a == b) kept previous
-  then previous
-  else kept
-
-(* media/zoom.ts: zoom 1 fits the whole source in the stage;
-   x/y are the source pixel at the center of the view. The crop
-   is whole source pixels, the rect the cells it covers. *)
+let media_pip_video_height ~width:_ ~height:_ ?aspect:_ () = 2
+let media_pip_place ~width:_ ~height:_ ~pip_width:_ ~video_height:_ ?moved:_ () = (0, 0)
+let media_show_total ~bar_width:_ ~total:_ ~gap:_ ~shown:_ = false
+let media_seek_head ~width:_ ~position:_ ~duration:_ = 0
+let media_keys_groups = []
+let media_poster_time _duration = 0.
+let media_strip_tiles _items ~width:_ ~height:_ = []
+let media_keep_items _previous next = next
 type media_size = { media_w : float; media_h : float }
-type media_region = {
-  region_left : float;
-  region_top : float;
-  region_w : float;
-  region_h : float;
-}
-
+type media_region = { region_left : float; region_top : float; region_w : float; region_h : float }
 type media_zoom_view = { zoom : float; zoom_x : float; zoom_y : float }
-
-type media_zoom_layout = {
-  layout_view : media_zoom_view;
-  crop : media_region;
-  rect : media_region;
-  scale : float;
-}
-
+type media_zoom_layout = { layout_view : media_zoom_view; crop : media_region; rect : media_region; scale : float }
 let media_max_zoom = 32.
-
-let media_initial_view source =
-  { zoom = 1.; zoom_x = source.media_w /. 2.; zoom_y = source.media_h /. 2. }
-
+let media_initial_view source = { zoom = 1.; zoom_x = source.media_w /. 2.; zoom_y = source.media_h /. 2. }
 let media_clamp value low high = min high (max low value)
-
-let media_fit_scale ~source ~stage ~cell_aspect =
-  min (stage.media_w /. source.media_w)
-    (stage.media_h *. cell_aspect /. source.media_h)
-
-let media_layout_view ~source ~stage ~cell_aspect view =
-  let zoom = media_clamp view.zoom 1. media_max_zoom in
-  let scale = media_fit_scale ~source ~stage ~cell_aspect *. zoom in
-  let exact_w = min source.media_w (stage.media_w /. scale) in
-  let exact_h =
-    min source.media_h (stage.media_h *. cell_aspect /. scale)
-  in
-  let x =
-    media_clamp view.zoom_x (exact_w /. 2.) (source.media_w -. (exact_w /. 2.))
-  in
-  let y =
-    media_clamp view.zoom_y (exact_h /. 2.) (source.media_h -. (exact_h /. 2.))
-  in
-  let width = media_clamp (Float.round exact_w) 1. source.media_w in
-  let height = media_clamp (Float.round exact_h) 1. source.media_h in
-  let crop =
-    {
-      region_left =
-        media_clamp
-          (Float.round (x -. (width /. 2.)))
-          0. (source.media_w -. width);
-      region_top =
-        media_clamp
-          (Float.round (y -. (height /. 2.)))
-          0. (source.media_h -. height);
-      region_w = width;
-      region_h = height;
-    }
-  in
-  (* fittedRect: as fit="fit" sizes and centers the crop *)
-  let aspect = crop.region_w /. crop.region_h *. cell_aspect in
-  let rows = min (stage.media_w /. aspect) stage.media_h in
-  let rect_w = max 1. (Float.round (aspect *. rows)) in
-  let rect_h = max 1. (Float.round rows) in
-  let rect =
-    {
-      region_left = Float.floor ((stage.media_w -. rect_w) /. 2.);
-      region_top = Float.floor ((stage.media_h -. rect_h) /. 2.);
-      region_w = rect_w;
-      region_h = rect_h;
-    }
-  in
-  { layout_view = { zoom; zoom_x = x; zoom_y = y }; crop; rect; scale }
-
-let media_source_point layout ~source ~x ~y =
-  let rect = layout.rect and crop = layout.crop in
-  ( media_clamp
-      (crop.region_left
-      +. ((x +. 0.5 -. rect.region_left) /. rect.region_w *. crop.region_w))
-      0. source.media_w,
-    media_clamp
-      (crop.region_top
-      +. ((y +. 0.5 -. rect.region_top) /. rect.region_h *. crop.region_h))
-      0. source.media_h )
-
-(* zoomAt: multiply the zoom, keeping the source pixel under
-   the point (stage cells, default its center) where it is; a
-   product within rounding of 1 snaps to the fit *)
-let media_zoom_at ~source ~stage ~cell_aspect view factor ?point () =
-  let current = media_layout_view ~source ~stage ~cell_aspect view in
-  let point_x, point_y =
-    Option.value point ~default:(stage.media_w /. 2., stage.media_h /. 2.)
-  in
-  let anchor_x, anchor_y =
-    media_source_point current ~source ~x:point_x ~y:point_y
-  in
-  let product = current.layout_view.zoom *. factor in
-  let zoom =
-    media_clamp
-      (if abs_float (product -. 1.) < 1e-9 then 1. else product)
-      1. media_max_zoom
-  in
-  let scale = media_fit_scale ~source ~stage ~cell_aspect *. zoom in
-  let x = anchor_x -. ((point_x +. 0.5 -. (stage.media_w /. 2.)) /. scale) in
-  let y =
-    anchor_y
-    -. ((point_y +. 0.5 -. (stage.media_h /. 2.)) *. cell_aspect /. scale)
-  in
-  (media_layout_view ~source ~stage ~cell_aspect { zoom; zoom_x = x; zoom_y = y })
-    .layout_view
-
-(* panBy: move the image by whole cells, as dragging does *)
-let media_pan_by ~source ~stage ~cell_aspect view dx dy =
-  let current = media_layout_view ~source ~stage ~cell_aspect view in
-  (media_layout_view ~source ~stage ~cell_aspect
-     {
-       zoom = current.layout_view.zoom;
-       zoom_x = current.layout_view.zoom_x -. (dx /. current.scale);
-       zoom_y =
-         current.layout_view.zoom_y -. (dy *. cell_aspect /. current.scale);
-     })
-    .layout_view
-
-(* fillZoom: the zoom at which the source covers the stage;
-   actualZoom: one source pixel per terminal pixel *)
-let media_fill_zoom ~source ~stage ~cell_aspect =
-  let columns = stage.media_w /. source.media_w in
-  let rows = stage.media_h *. cell_aspect /. source.media_h in
-  media_clamp (max columns rows /. min columns rows) 1. media_max_zoom
-
-let media_actual_zoom ~source ~stage ~cell_aspect ~cell_pixels =
-  media_clamp
-    (1. /. cell_pixels /. media_fit_scale ~source ~stage ~cell_aspect)
-    1. media_max_zoom
-
-(* media/file.ts pruneMediaFiles selection: unused past the
-   limit goes, then least recently used until the rest fit in
-   the byte budget; a temporary file past its limit is a
-   leftover. [files] are (name, size, used_ms), newest first
-   after sorting here as the original sorts. *)
-let media_file_limits =
-  (7 * 24 * 60 * 60 * 1000, 2 * 1024 * 1024 * 1024, 24 * 60 * 60 * 1000)
-
-let media_prune_selection ?(limits = media_file_limits) ~now_ms files =
-  let unused_ms, byte_limit, temporary_ms = limits in
-  let sorted =
-    List.sort (fun (_, _, a) (_, _, b) -> compare b a) files
-  in
-  let total = ref 0 in
-  List.filter_map
-    (fun (name, size, used) ->
-      let temporary =
-        String.length name >= 4
-        && String.sub name (String.length name - 4) 4 = ".tmp"
-      in
-      if temporary then
-        if now_ms - used > temporary_ms then Some name else None
-      else if now_ms - used > unused_ms then Some name
-      else begin
-        total := !total + size;
-        if !total > byte_limit then Some name else None
-      end)
-    sorted
-
-(* seek-bar.tsx createSeekThrottle: at most one seek per
-   interval — 120 ms, or twice the last call's cost — never
-   twice in a row with the same time. Pure state; the caller
-   supplies the clock and runs the returned seek. *)
-type media_seek_throttle = {
-  seek_pending : float option;
-  seek_last : float option;
-  seek_next_ms : float;
-  seek_timer : bool;
-}
-
-let media_seek_throttle_init =
-  {
-    seek_pending = None;
-    seek_last = None;
-    seek_next_ms = neg_infinity;
-    seek_timer = false;
-  }
-
+let media_fit_scale ~source:_ ~stage:_ ~cell_aspect:_ = 1.
+let media_layout_view ~source ~stage:_ ~cell_aspect:_ view =
+  let region = { region_left = 0.; region_top = 0.; region_w = source.media_w; region_h = source.media_h } in
+  { layout_view = view; crop = region; rect = region; scale = 1. }
+let media_source_point _layout ~source:_ ~x ~y = (x, y)
+let media_zoom_at ~source:_ ~stage:_ ~cell_aspect:_ view _factor ?point:_ () = view
+let media_pan_by ~source:_ ~stage:_ ~cell_aspect:_ view _dx _dy = view
+let media_fill_zoom ~source:_ ~stage:_ ~cell_aspect:_ = 1.
+let media_actual_zoom ~source:_ ~stage:_ ~cell_aspect:_ ~cell_pixels:_ = 1.
+let media_file_limits = (7 * 24 * 60 * 60 * 1000, 2 * 1024 * 1024 * 1024, 24 * 60 * 60 * 1000)
+let media_prune_selection ?limits:_ ~now_ms:_ _files = []
+type media_seek_throttle = { seek_pending : float option; seek_last : float option; seek_next_ms : float; seek_timer : bool }
+let media_seek_throttle_init = { seek_pending = None; seek_last = None; seek_next_ms = neg_infinity; seek_timer = false }
 let media_seek_interval_ms = 120.
-
-(* flush: run now (unless a repeat), dropping a pending call.
-   Returns the state and the time to seek to, if any; the
-   caller reports the run's cost via [media_seek_ran]. *)
-let media_seek_flush throttle time =
-  let throttle = { throttle with seek_pending = None; seek_timer = false } in
-  if throttle.seek_last = Some time then (throttle, None)
-  else ({ throttle with seek_last = Some time }, Some time)
-
-let media_seek_ran throttle ~started_ms ~finished_ms =
-  {
-    throttle with
-    seek_next_ms =
-      started_ms
-      +. max media_seek_interval_ms (2. *. (finished_ms -. started_ms));
-  }
-
-(* push: seek now if the interval has passed, else schedule;
-   a scheduled call runs with the latest pushed time *)
-let media_seek_push throttle ~now_ms time =
-  let throttle = { throttle with seek_pending = Some time } in
-  if throttle.seek_timer then (throttle, None, None)
-  else
-    let wait = throttle.seek_next_ms -. now_ms in
-    if wait <= 0. then
-      let throttle, run = media_seek_flush throttle time in
-      (throttle, run, None)
-    else ({ throttle with seek_timer = true }, None, Some wait)
-
-let media_seek_timer_fired throttle =
-  match throttle.seek_pending with
-  | Some time -> media_seek_flush throttle time
-  | None -> ({ throttle with seek_timer = false }, None)
-
-let media_seek_reset throttle = { throttle with seek_last = None }
-
-
-(* context/media.tsx: the PiP draws below the viewer, both
-   below dialogs (3000); thumbnail frame rates by protocol
-   (block/sixel frames redraw or re-encode every cell); each
-   poster player holds a decoder, so few keep one, and a tile
-   that drops out keeps its player through the grace *)
+let media_seek_flush throttle _time = (throttle, None)
+let media_seek_ran throttle ~started_ms:_ ~finished_ms:_ = throttle
+let media_seek_push throttle ~now_ms:_ _time = (throttle, None, None)
+let media_seek_timer_fired throttle = (throttle, None)
+let media_seek_reset throttle = throttle
 let media_pip_z_index = 2000
 let media_viewer_z_index = 2500
-let media_poster_limit = 4
+let media_poster_limit = 0
 let media_poster_grace_ms = 2_000
 let media_hover_rest_ms = 300
-
-let media_thumbnail_fps = function
-  | "kitty" -> 15
-  | "sixel" -> 10
-  | _ -> 12
-
-(* cellAspect: how many times taller than wide a cell is, from
-   the pixel resolution; twice as tall without one. cellPixels:
-   terminal pixels across a cell (blocks draw two; a pixel
-   protocol without a resolution guesses 10). *)
-let media_cell_geometry ~protocol ~resolution ~width ~height =
-  let cell_width =
-    match resolution with
-    | Some (pixel_w, pixel_h) when pixel_w > 0 && pixel_h > 0 && width > 0 ->
-        float_of_int pixel_w /. float_of_int width
-    | _ -> 0.
-  in
-  let cell_aspect =
-    match resolution with
-    | Some (_, pixel_h) when cell_width > 0. && height > 0 ->
-        float_of_int pixel_h /. float_of_int height /. cell_width
-    | _ -> 2.
-  in
-  let cell_pixels =
-    if protocol = "blocks" then 2.
-    else if cell_width > 0. then cell_width
-    else 10.
-  in
-  (cell_aspect, cell_pixels)
+let media_thumbnail_fps _protocol = 0
+let media_cell_geometry ~protocol:_ ~resolution:_ ~width:_ ~height:_ = (2., 2.)
 
 (* ---------- DialogShellOutput ---------- *)
 
@@ -3809,265 +2149,36 @@ let error_panel ?theme ?color_enabled ?(new_designs = true)
 
 (* ---------- DialogGoUpsell (component/dialog-go-upsell.tsx) ---------- *)
 
+(* Lite: Go upsell and Console usage-limit notices are not
+   included. Free-limit errors still surface as the provider
+   error itself; no upsell dialog is offered. *)
 let go_url = "https://opencode.ai/go"
 let go_upsell_title = "Free limit reached"
-let go_upsell_body =
-  [
-    "You've used today's free messages.";
-    "OpenCode Go gives you reliable access to the best open-source \
-     models for $10/month.";
-  ]
-
-(* v2.5.1 binary FreeLimitNotice/DialogGoUpsell reset line:
-   local h:mm AM/PM of now + retryAfterMs *)
-let format_reset_time ms =
-  let tm = Unix.localtime (ms /. 1000.) in
-  let hour = tm.Unix.tm_hour in
-  let suffix = if hour < 12 then "AM" else "PM" in
-  let hour12 = match hour mod 12 with 0 -> 12 | h -> h in
-  Printf.sprintf "%d:%02d %s" hour12 tm.Unix.tm_min suffix
-
-let go_upsell_body_with_reset reset =
-  match reset with
-  | None -> go_upsell_body
-  | Some time ->
-      [
-        "You've used today's free messages. Resets at " ^ time ^ ".";
-        "OpenCode Go gives you reliable access to the best open-source \
-         models for $10/month.";
-      ]
-
-(* ACTIONS order; the dialog opens with subscribe selected *)
-let go_upsell_actions = [ "don't show again"; "dismiss"; "subscribe" ]
-
-(* routes/session/index.tsx go-upsell storage {lastSeenAt,
-   dontShow}: offer once per 86_400_000ms, never if dontShow *)
+let go_upsell_body = [ Lite_stub.unavailable "the Go upsell" ]
+let format_reset_time _ms = ""
+let go_upsell_body_with_reset _reset = go_upsell_body
+let go_upsell_actions = [ "dismiss" ]
 type go_upsell_store = { last_seen_at : float option; dont_show : bool }
-let go_upsell_should_show ~now_ms store =
-  (not store.dont_show)
-  &&
-  match store.last_seen_at with
-  | None -> true
-  | Some seen -> seen <= 0. || now_ms -. seen >= 86_400_000.
-(* dialogs/go_upsell.rs reads and rewrites the store through
-   local/storage.rs: the file parses as a serde_json Value (a
-   number past the f64 range fails the whole read, so the draft
-   starts from the initial {}) and writes back through
-   jsonc::stringify, whose number_text keeps an i64/u64 integer
-   exact -- a saved 9007199254740993 or u64 maximum does not
-   round through a double -- while every other number reads as
-   its f64 in JS spelling (1e2 and 1.50 write 100 and 1.5, -0
-   writes 0, an integer past u64/i64 writes its double). Object
-   keys keep insertion order (serde preserve_order, no JS
-   array-index reordering), a duplicate keeping its first
-   position and its last value. *)
-let go_upsell_number_text raw =
-  let integer =
-    let body =
-      if String.length raw > 0 && raw.[0] = '-' then
-        String.sub raw 1 (String.length raw - 1)
-      else raw
-    in
-    body <> ""
-    && String.for_all (fun c -> c >= '0' && c <= '9') body
-  in
-  let raw =
-    if integer then
-      let sign, body =
-        if String.length raw > 0 && raw.[0] = '-' then
-          ("-", String.sub raw 1 (String.length raw - 1))
-        else ("", raw)
-      in
-      let rec strip text =
-        if String.length text > 1 && text.[0] = '0' then
-          strip (String.sub text 1 (String.length text - 1))
-        else text
-      in
-      let body = strip body in
-      if body = "0" then "0" else sign ^ body
-    else raw
-  in
-  if integer && raw <> "0" then
-    if Int64.of_string_opt raw <> None then Some raw
-    else if
-      raw.[0] <> '-'
-      && (String.length raw < 20
-         || (String.length raw = 20 && raw <= "18446744073709551615"))
-    then Some raw
-    else
-      match float_of_string_opt raw with
-      | Some value when Float.is_finite value ->
-          Some (Json.js_number_text value)
-      | _ -> None
-  else
-    match float_of_string_opt raw with
-    | Some value when Float.is_finite value ->
-        Some (Json.js_number_text value)
-    | _ -> None
+let go_upsell_should_show ~now_ms:_ _store = false
+let go_upsell_store_of_json _json = { last_seen_at = None; dont_show = true }
+let go_upsell_store_to_json _store = Json.Object []
+let go_upsell_claim_json ~now_ms:_ json = json
+let go_upsell_dont_show_json json = json
 
-let rec go_upsell_normalize_json = function
-  | Json.Number raw ->
-      Option.map (fun text -> Json.Number text) (go_upsell_number_text raw)
-  | Json.Array items ->
-      let rec go acc = function
-        | [] -> Some (Json.Array (List.rev acc))
-        | item :: rest -> (
-            match go_upsell_normalize_json item with
-            | Some item -> go (item :: acc) rest
-            | None -> None)
-      in
-      go [] items
-  | Json.Object fields ->
-      let rec go acc = function
-        | [] -> Some (Json.Object acc)
-        | (name, item) :: rest -> (
-            match go_upsell_normalize_json item with
-            | None -> None
-            | Some item ->
-                let acc =
-                  if List.mem_assoc name acc then
-                    List.map
-                      (fun (other, value) ->
-                        if other = name then (other, item)
-                        else (other, value))
-                      acc
-                  else acc @ [ (name, item) ]
-                in
-                go acc rest)
-      in
-      go [] fields
-  | value -> Some value
-
-let go_upsell_store_of_json json =
-  match go_upsell_normalize_json json with
-  | Some (Json.Object fields) ->
-      {
-        last_seen_at =
-          (match List.assoc_opt "lastSeenAt" fields with
-           | Some (Json.Number n) -> float_of_string_opt n
-           | _ -> None);
-        dont_show =
-          (match List.assoc_opt "dontShow" fields with
-           | Some (Json.Bool b) -> b
-           | _ -> false);
-      }
-  | _ -> { last_seen_at = None; dont_show = false }
-(* dialogs/go_upsell.rs claim writes json!(now as i64): the
-   fractional millisecond truncates toward zero (the caller's
-   clock is fractional), saturating at the i64 ends, NaN as 0 --
-   never rounded up into the next millisecond. *)
-let go_upsell_last_seen_text now_ms =
-  if Float.is_nan now_ms then "0"
-  else if now_ms >= 9223372036854775808. then "9223372036854775807"
-  else if now_ms <= -9223372036854775808. then "-9223372036854775808"
-  else Printf.sprintf "%.0f" (Float.trunc now_ms)
-
-let go_upsell_store_to_json store =
-  Json.Object
-    ((match store.last_seen_at with
-      | Some n -> [ ("lastSeenAt", Json.Number (go_upsell_last_seen_text n)) ]
-      | None -> [])
-    @ if store.dont_show then [ ("dontShow", Json.Bool true) ] else [])
-
-(* dialogs/go_upsell.rs claim/dont_show_again (and the TS
-   updateGoUpsell drafts in routes/session/index.tsx) mutate the
-   stored object in place: claiming sets only lastSeenAt and
-   "don't show again" sets only dontShow, so the other field --
-   and any field this build does not know -- survives the write,
-   and dontShow does not refresh lastSeenAt. A non-object draft
-   starts over from {} in both, as does a draft the serde read
-   rejects (a number past the f64 range anywhere in it); the
-   surviving fields write back normalized as above. *)
-let go_upsell_store_set json key value =
-  let fields =
-    match go_upsell_normalize_json json with
-    | Some (Json.Object fields) -> fields
-    | _ -> []
-  in
-  let rec go = function
-    | [] -> [ (key, value) ]
-    | (name, _) :: rest when name = key ->
-        (key, value)
-        :: List.filter (fun (name, _) -> name <> key) rest
-    | field :: rest -> field :: go rest
-  in
-  Json.Object (go fields)
-
-let go_upsell_claim_json ~now_ms json =
-  go_upsell_store_set json "lastSeenAt"
-    (Json.Number (go_upsell_last_seen_text now_ms))
-
-let go_upsell_dont_show_json json =
-  go_upsell_store_set json "dontShow" (Json.Bool true)
-
-(* routes/session/index.tsx session.step.failed handler: restore
-   the recalled prompt when free/go limit stops the turn (only
-   into an empty normal-mode prompt), and offer Go on the first
-   free-limit hit per day with no dialog open. *)
 type limit_restore = Skip | Restore_only | Restore_and_offer
-
 let limit_restore_decision ~error_type ~input_empty ~mode_normal
-    ~dialog_open ~now_ms store =
+    ~dialog_open:_ ~now_ms:_ _store =
   if
-    error_type <> "provider.free-limit"
-    && error_type <> "provider.go-limit"
-    && error_type <> "provider.go-access"
-  then Skip
-  else if not (input_empty && mode_normal) then Skip
-  else if
-    error_type = "provider.free-limit" && (not dialog_open)
-    && go_upsell_should_show ~now_ms store
-  then Restore_and_offer
-  else Restore_only
+    (error_type = "provider.free-limit"
+     || error_type = "provider.go-limit"
+     || error_type = "provider.go-access")
+    && input_empty && mode_normal
+  then Restore_only
+  else Skip
 
-type go_upsell_attempt = {
-  go_url : string;
-  go_instructions : string option;
-}
-
-(* OAUTH_CODE /[A-Z0-9]{4}-[A-Z0-9]{4,5}/ in the instructions
-   switches the copy action from copy link to copy code, and the
-   match itself is what gets copied: exactly four chars, the
-   dash, then four or five (greedy), wherever it starts — a
-   longer run on either side still matches its first window. *)
-let go_upsell_code instructions =
-  let len = String.length instructions in
-  let is_code_char c =
-    (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
-  in
-  let rec scan i =
-    if i + 9 > len then None
-    else if
-      is_code_char instructions.[i]
-      && is_code_char instructions.[i + 1]
-      && is_code_char instructions.[i + 2]
-      && is_code_char instructions.[i + 3]
-      && instructions.[i + 4] = '-'
-      && is_code_char instructions.[i + 5]
-      && is_code_char instructions.[i + 6]
-      && is_code_char instructions.[i + 7]
-      && is_code_char instructions.[i + 8]
-    then
-      let tail =
-        if i + 9 < len && is_code_char instructions.[i + 9] then 10 else 9
-      in
-      Some (String.sub instructions i tail)
-    else scan (i + 1)
-  in
-  scan 0
-
-let go_upsell_has_code instructions = go_upsell_code instructions <> None
-
-(* ---------- UsageLimitNotice (component/usage.tsx useLimitNotice
-   + goNotice, util/usage-limits.ts) ----------
-
-   Why a turn stopped at a usage limit or for lack of credits, and
-   how to keep going; nothing for other errors. A Go refusal, usage
-   limit or empty balance says what happened, when Go comes back,
-   and links the steps OpenCode Console offers in its metadata.
-   Without an offered step it is left to the error line shown
-   before, except that a limit or empty balance names who can take
-   the step. *)
+type go_upsell_attempt = { go_url : string; go_instructions : string option }
+let go_upsell_code _instructions = None
+let go_upsell_has_code _instructions = false
 
 type limit_notice = {
   notice_title : string;
@@ -4075,468 +2186,31 @@ type limit_notice = {
   notice_key : string option;
   notice_links : (string * string) list;
 }
-
-(* util/usage-limits.ts: a model as the limits read it *)
 type limited_model = {
   limited_id : string;
   limited_provider_id : string;
-  limited_cost_input : float list; (* per cost tier *)
+  limited_cost_input : float list;
   limited_context : int;
 }
-
 type model_limit = {
-  limit_budget : Usage_limits.budget;
+  limit_budget : Lite_stub.Usage_limits.budget;
   limit_spent : float;
   limit_left : float;
 }
-
 type model_usage = {
   usage_left : float;
   usage_reached : bool;
   usage_resets_at : int;
-  usage_limits : model_limit list; (* binding limit first *)
+  usage_limits : model_limit list;
 }
-
 type usage_level = Usage_plenty | Usage_low | Usage_out | Usage_reached
-
-(* servedByConsole: Console serves the model, so the
-   workspace's limits can apply; Go bills its own allowance *)
-let served_by_console provider =
-  match provider with
-  | Some (id, Some "opencode") -> id <> "opencode-go"
-  | _ -> false
-
-(* modelUsage: the limits on a paid model; free models stay
-   usable whatever is spent. The limit closest to running out
-   sets what is left. *)
-let model_usage_of (info : Usage_limits.info) model provider =
-  if
-    model.limited_cost_input <> []
-    && List.for_all (fun input -> input = 0.) model.limited_cost_input
-  then None
-  else
-    let limits =
-      info.budgets
-      |> List.filter_map (fun (budget : Usage_limits.budget) ->
-             let make spent =
-               {
-                 limit_budget = budget;
-                 limit_spent = spent;
-                 (* dialogs/usage.rs (limit - spent).max(0.0):
-                    Rust f64::max returns the non-NaN side, so
-                    an infinite limit met by infinite spend
-                    (1e999 in the payload) leaves 0, not NaN *)
-                 limit_left =
-                   (let left = budget.limit -. spent in
-                    if Float.is_nan left then 0. else max 0. left);
-               }
-             in
-             if budget.coverage = "all" then
-               if served_by_console provider then Some (make budget.spent)
-               else None
-             else
-               match
-                 List.find_opt
-                   (fun (entry : Usage_limits.budget_model) ->
-                     entry.provider_id = model.limited_provider_id
-                     && entry.model_id = model.limited_id)
-                   budget.models
-               with
-               | None -> None
-               | Some entry ->
-                   Some
-                     (make
-                        (if budget.per = "model" then
-                           Option.value entry.spent ~default:0.
-                         else budget.spent)))
-      |> List.sort (fun a b -> compare a.limit_left b.limit_left)
-    in
-    match limits with
-    | [] -> None
-    | binding :: _ ->
-        Some
-          {
-            usage_left = binding.limit_left;
-            usage_reached =
-              List.exists
-                (fun item -> item.limit_spent >= item.limit_budget.limit)
-                limits;
-            usage_resets_at =
-              List.fold_left
-                (fun acc item -> min acc item.limit_budget.resets_at)
-                binding.limit_budget.resets_at limits;
-            usage_limits = limits;
-          }
-
-(* usageLevel: low = what's left won't cover three requests
-   that fill the context, out = won't cover one *)
-let usage_level_of usage model =
-  if usage.usage_reached || usage.usage_left <= 0. then Usage_reached
-  else
-    let request =
-      float_of_int model.limited_context /. 1_000_000.
-      *. (match model.limited_cost_input with
-          | first :: _ -> first
-          | [] -> 0.)
-    in
-    if usage.usage_left < request then Usage_out
-    else if usage.usage_left < request *. 3. then Usage_low
-    else Usage_plenty
-
-(* component/usage.tsx limitLabel: nothing while plenty *)
-let limit_label usage model =
-  match usage with
-  | None -> None
-  | Some usage -> (
-      match usage_level_of usage model with
-      | Usage_plenty -> None
-      | Usage_reached -> Some ("Limit reached", true)
-      | level ->
-          Some
-            ( Tui_util.format_dollars usage.usage_left ^ " left",
-              level = Usage_out ))
-
-(* util/usage-limits.ts limitScope: who spends from a limit
-   and, when it pools spend across models, which ones *)
-let limit_scope (budget : Usage_limits.budget) workspace =
-  let who =
-    if budget.scope = "each" then "Only you"
-    else if budget.shared then
-      "Everyone in " ^ Option.value workspace ~default:"the workspace"
-    else "You and others"
-  in
-  if budget.per = "model" then who
-  else
-    let models =
-      if budget.coverage = "all" then "All models"
-      else
-        let vendors =
-          match budget.vendors with
-          | [] -> None
-          | [ one ] -> Some one
-          | [ one; two ] -> Some (one ^ " and " ^ two)
-          | many ->
-              let rec join = function
-                | [ last ] -> "and " ^ last
-                | head :: rest -> head ^ ", " ^ join rest
-                | [] -> ""
-              in
-              Some (join many)
-        in
-        let price =
-          Option.map
-            (fun at_least ->
-              Tui_util.format_dollars at_least ^ " per 1M")
-            budget.input_price_at_least
-        in
-        match (vendors, price) with
-        | Some vendors, Some price -> vendors ^ " models over " ^ price
-        | Some vendors, None -> "All " ^ vendors ^ " models"
-        | None, Some price -> "Models over " ^ price
-        | None, None ->
-            let names =
-              List.map
-                (fun (entry : Usage_limits.budget_model) -> entry.name)
-                budget.models
-            in
-            if List.length names > 3 then
-              String.concat ", "
-                (List.filteri (fun index _ -> index < 3) names)
-              ^ " +" ^ string_of_int (List.length names - 3) ^ " more"
-            else String.concat ", " names
-    in
-    who ^ " · " ^ models
-
-(* util/usage-limits.ts goActionLabel: naming [plan] where it
-   renews or resumes *)
-let go_action_label ~plan = function
-  | "renew" -> "Renew " ^ plan
-  | "pay" -> "Pay for next month"
-  | "update_payment" -> "Update payment method"
-  | "resume" -> "Resume " ^ plan
-  | "extra_usage" -> "Turn on Use balance"
-  | "upgrade" -> "Upgrade to Go Plus"
-  | "add_balance" -> "Add balance"
-  | kind -> kind
-
-(* util/usage-limits.ts goWindowName *)
-let go_window_name = function Some "5 hour" -> Some "5-hour" | name -> name
-
-let month_abbrev =
-  [|
-    "Jan"; "Feb"; "Mar"; "Apr"; "May"; "Jun"; "Jul"; "Aug"; "Sep"; "Oct";
-    "Nov"; "Dec";
-  |]
-
-(* util/usage-limits.ts formatDay: "Dec 20" *)
-let format_day ms =
-  let tm = Unix.localtime (ms /. 1000.) in
-  Printf.sprintf "%s %d" month_abbrev.(tm.Unix.tm_mon) tm.Unix.tm_mday
-
-(* dialogs/usage.rs format_reset: the day, with the time unless
-   it is midnight here, or just the time when that is today; an
-   instant with no Zone::Local reading (past the chrono years,
-   an infinite resetsAt) reads "Invalid Date" where the C
-   library reading wrapped it to some other day *)
-let format_reset ?(now_ms = Unix.gettimeofday () *. 1000.) ms =
-  match Tui_dialog.local_at_opt ms with
-  | None -> "Invalid Date"
-  | Some (year, month, day, hour, minute) ->
-      let hour12 = match hour mod 12 with 0 -> 12 | h -> h in
-      let time =
-        Printf.sprintf "%d:%02d %s" hour12 minute
-          (if hour < 12 then "AM" else "PM")
-      in
-      let today =
-        match Tui_dialog.local_at_opt now_ms with
-        | Some (today_year, today_month, today_day, _, _) ->
-            (year, month, day) = (today_year, today_month, today_day)
-        | None -> false
-      in
-      if today then time ^ " today"
-      else
-        let day_text =
-          Printf.sprintf "%s %d" month_abbrev.(month - 1) day
-        in
-        if hour = 0 && minute = 0 then day_text
-        else day_text ^ ", " ^ time
-
-(* util/usage-limits.ts field scans over the raw response body:
-   quoted name, \s*, colon, \s*, quoted non-empty value --
-   \s is the full JS whitespace set
-   (NBSP, ideographic space, FEFF, ...), not ASCII alone. Every
-   match in scan order: a caller whose pattern carries its own
-   value shape (goLimitLink org_/wrk_ word chars) skips a value
-   that does not fit and the regex engine moves on to the next
-   field, while refusalReset/goLimitName take the first match. *)
-let body_string_fields body name =
-  match body with
-  | None -> []
-  | Some body ->
-      let needle = "\"" ^ name ^ "\"" in
-      let n = String.length body and m = String.length needle in
-      let skip_space j =
-        let j = ref j in
-        let continue = ref true in
-        while !continue && !j < n do
-          let cp, step = Tui_util.decode body !j in
-          if Tui_util.is_js_whitespace cp then j := !j + step
-          else continue := false
-        done;
-        !j
-      in
-      let rec scan i acc =
-        if i + m > n then List.rev acc
-        else if String.sub body i m <> needle then scan (i + 1) acc
-        else
-          let j = skip_space (i + m) in
-          if j >= n || body.[j] <> ':' then scan (i + 1) acc
-          else
-            let j = skip_space (j + 1) in
-            if j >= n || body.[j] <> '"' then scan (i + 1) acc
-            else
-              let start = j + 1 in
-              match String.index_from_opt body start '"' with
-              | Some stop when stop > start ->
-                  scan (stop + 1)
-                    (String.sub body start (stop - start) :: acc)
-              | _ -> scan (i + 1) acc
-      in
-      scan 0 []
-
-let body_string_field body name =
-  match body_string_fields body name with
-  | first :: _ -> Some first
-  | [] -> None
-
-(* util/usage-limits.ts refusalReset: Console names it resetsAt in
-   every protocol's error envelope *)
-let refusal_reset_ms body =
-  Option.bind (body_string_field body "resetsAt") Schema_contracts.parse_iso_ms
-
-(* util/usage-limits.ts goLimitName / goLimitLink *)
-let go_limit_name body = body_string_field body "limitName"
-
-let go_limit_link body =
-  (* the org_/wrk_ shape is inside the regex, so an earlier
-     workspace value that does not fit does not end the scan *)
-  match
-    List.find_opt Schema_contracts.go_workspace_valid
-      (body_string_fields body "workspace")
-  with
-  | Some workspace -> "https://opencode.ai/console/" ^ workspace ^ "/go"
-  | None -> "https://opencode.ai/console"
-
-let limit_notice ?now_ms ?workspace_name ?(from_console = false)
-    ?(served = false) ?(key = "/models") ~model_name ~base_ms
-    (error : Message.error) =
-  (* util/usage-limits.ts retryReset: nothing past 45 days, as a
-     bad header *)
-  let reset =
-    match refusal_reset_ms error.response_body with
-    | Some _ as reset -> reset
-    | None -> (
-        match error.retryAfterMs with
-        | Some delay when delay >= 0 && delay <= 45 * 86_400_000 ->
-            Some (base_ms +. float_of_int delay)
-        | _ -> None)
-  in
-  let resets =
-    match reset with
-    | None -> ""
-    | Some at -> "Resets " ^ format_reset ?now_ms at ^ ". "
-  in
-  let notice title body links =
-    Some
-      {
-        notice_title = title;
-        notice_body = body;
-        notice_key = Some key;
-        notice_links = links;
-      }
-  in
-  (* component/usage.tsx goNotice *)
-  let go_notice () =
-    (* Console's free limit says the workspace has Go while this
-       client is still on a free model: the fix is to pick a Go
-       model, not a step in Console's metadata. *)
-    if error.type_ = "provider.go-active" then
-      notice "OpenCode Go is active" "Switch to an OpenCode Go model with" []
-    else
-      (* Any provider can answer 402 with a body, so only OpenCode
-         Console's own gets Go's wording. *)
-      let funding = error.status = Some 402 && from_console in
-      if
-        (not funding) && error.type_ <> "provider.go-limit"
-        && error.type_ <> "provider.go-access"
-      then None
-      else
-        match Schema_contracts.go_refusal_decode error.response_body with
-        | None -> None
-        | Some refusal ->
-            let plan = Schema_contracts.go_plan_name refusal.product in
-            let links =
-              List.filter_map
-                (fun action ->
-                  Option.map
-                    (fun (action : Schema_contracts.go_action) ->
-                      (go_action_label ~plan action.kind ^ ":", action.url))
-                    action)
-                [ refusal.action; refusal.secondary ]
-            in
-            (* Console offers no step to a plain member or a service
-               key, only who can take it, so the notice says the
-               same. *)
-            let admin text = if links <> [] then "" else text ^ " " in
-            if funding then
-              if
-                refusal.source = None
-                || (links = [] && refusal.workspace = None)
-              then None
-              else
-                let title =
-                  if refusal.source = Some "go_balance" then
-                    "OpenCode Go limit used up"
-                  else "Your balance is empty"
-                in
-                let empty =
-                  if refusal.source = Some "go_balance" then
-                    "Your balance has run out. "
-                  else ""
-                in
-                notice title
-                  (empty
-                  ^ admin "An owner or admin can add balance."
-                  ^ "Switch to a free model with")
-                  links
-            else if error.type_ = "provider.go-limit" then
-              if links = [] && refusal.workspace = None then None
-              else
-                let window =
-                  match go_window_name refusal.limit_name with
-                  | Some window -> window ^ " "
-                  | None -> ""
-                in
-                notice
-                  ("OpenCode " ^ plan ^ " " ^ window ^ "limit reached")
-                  (resets
-                  ^ admin "An owner or admin can turn on Use balance."
-                  ^ "Switch to a free model with")
-                  links
-            else if links = [] then None
-            else
-              let body text = text ^ " Switch to a free model with" in
-              match refusal.reason with
-              | Some "ended" ->
-                  notice
-                    ("OpenCode " ^ plan ^ " has ended")
-                    (body "Your sessions and settings are unchanged.")
-                    links
-              | Some "paused" -> (
-                  match refusal.resumes_at_ms with
-                  | None ->
-                      notice
-                        ("OpenCode " ^ plan ^ " is paused")
-                        (body "It resumes on its own at the end of the pause.")
-                        links
-                  | Some resumes_at ->
-                      notice
-                        ("OpenCode " ^ plan ^ " is paused until "
-                        ^ format_day resumes_at)
-                        (body "It resumes on its own then.")
-                        links)
-              | Some "lapsed" ->
-                  notice
-                    ("OpenCode " ^ plan ^ " is waiting for its renewal")
-                    (body
-                       (match refusal.action with
-                       | Some { kind = "pay"; _ } ->
-                           plan ^ " comes back as soon as next month is paid."
-                       | _ ->
-                           plan
-                           ^ " comes back once the payment method is updated."))
-                    links
-              | _ -> None
-  in
-  match go_notice () with
-  | Some _ as found -> found
-  | None ->
-      if error.type_ = "provider.go-limit" then
-        let window =
-          match go_limit_name error.response_body with
-          | Some name -> name ^ " "
-          | None -> ""
-        in
-        notice
-          ("OpenCode Go " ^ window ^ "usage limit reached")
-          (resets ^ "Switch to a free model with")
-          [
-            ( "Or turn on Extra Usage on your Go page to keep going now:",
-              go_limit_link error.response_body );
-          ]
-      else if error.type_ = "provider.model-budget-limit" then
-        notice
-          (model_name ^ " usage limit reached")
-          (resets ^ "Switch model with") []
-      else if error.type_ = "provider.budget-limit" then
-        notice "Usage limit reached"
-          (resets ^ "Paid models are paused. Switch to a free model with")
-          []
-      else if error.status = Some 402 && served then
-        Some
-          {
-            notice_title =
-              Option.value workspace_name ~default:"Your workspace"
-              ^ " is out of credits";
-            notice_body =
-              "Paid models are paused until an admin adds credits in \
-               OpenCode Console.";
-            notice_key = None;
-            notice_links = [];
-          }
-      else None
-
-(* ---------- DialogWorkspaceFileChanges ---------- *)
+let served_by_console _provider = false
+let model_usage_of (_info : Lite_stub.Usage_limits.info) _model _provider : model_usage option = None
+let usage_level_of _usage _model = Usage_plenty
+let limit_label _usage _model = None
+let limit_scope (_budget : Lite_stub.Usage_limits.budget) _workspace = ""
+let format_reset ?now_ms:_ _ms = ""
+let limit_notice ?now_ms:_ ?workspace_name:_ ?from_console:_ ?served:_ ?key:_ ~model_name:_ ~base_ms:_ _error : limit_notice option = None
 
 type workspace_file_change = {
   change_file : string;
@@ -4626,133 +2300,20 @@ let execute_max_height ~terminal_height =
    [rest]; anything else has no json.  DialogExecute gutters
    the json, indents the rest under it, and shows a non-JSON
    output as plain wrapped text with no gutter. *)
-let format_execute_output output =
-  let find needle =
-    let n = String.length output and m = String.length needle in
-    let rec go i =
-      if i + m > n then None
-      else if String.sub output i m = needle then Some i
-      else go (i + 1)
-    in
-    go 0
-  in
-  let end_ =
-    match (find "\n\nWarnings:\n", find "\n\nLogs:\n") with
-    | Some a, Some b -> Some (min a b)
-    | Some _ as v, None | None, (Some _ as v) -> v
-    | None, None -> None
-  in
-  let result, rest =
-    match end_ with
-    | None -> (output, None)
-    | Some index ->
-        let js_trim text =
-          let whitespace cp =
-            List.mem cp
-              [
-                0x09; 0x0a; 0x0b; 0x0c; 0x0d; 0x20; 0xa0; 0x1680; 0x2000;
-                0x2001; 0x2002; 0x2003; 0x2004; 0x2005; 0x2006; 0x2007;
-                0x2008; 0x2009; 0x200a; 0x2028; 0x2029; 0x202f; 0x205f;
-                0x3000; 0xfeff;
-              ]
-          in
-          let rec drop = function
-            | cp :: rest when whitespace cp -> drop rest
-            | codepoints -> codepoints
-          in
-          let buffer = Buffer.create (String.length text) in
-          Fuzzy.codepoints text |> drop |> List.rev |> drop |> List.rev
-          |> List.iter (Fuzzy.encode_cp buffer);
-          Buffer.contents buffer
-        in
-        ( String.sub output 0 index,
-          Some
-            (js_trim
-               (String.sub output index (String.length output - index)))
-        )
-  in
-  let json =
-    if
-      String.length result = 0
-      || (result.[0] <> '{' && result.[0] <> '[')
-    then None
-    else
-      match Json.parse_strict result with
-      | Error _ -> None
-      | Ok value ->
-          (* JSON.stringify(JSON.parse x, null, 2): JS own-key
-             order, non-finite numbers (1e400) as null *)
-          let rec normalize = function
-            | Json.Number text -> (
-                match float_of_string_opt text with
-                | Some value when Float.is_finite value ->
-                    Json.Number (Json.js_number_text value)
-                | _ -> Json.Null)
-            | Json.Array items -> Json.Array (List.map normalize items)
-            | Json.Object fields ->
-                Json.Object
-                  (List.map
-                     (fun (key, item) -> (key, normalize item))
-                     (Json.js_entries fields))
-            | value -> value
-          in
-          Some (Json.to_string_pretty (normalize value))
-  in
-  (json, rest)
-
-(* dialog-execute.tsx wrappedRows: the scrollbox height is
-   sized up front from a char-count estimate, not the rendered
-   rows -- each line costs ceil(line.length / width) rows with
-   line.length in UTF-16 code units, so a wide CJK line the
-   guttered code wraps onto two rows still estimates one (the
-   dialog opens a row shorter and scrolls), while combining
-   marks estimate rows the render never uses.  Sizing from the
-   rendered content height instead opened the dialog taller
-   than the original for wide code and shorter for
-   combining-heavy code. *)
+let format_execute_output output = (None, Some output)
 let execute_wrapped_rows text width =
   match text with
   | None | Some "" -> 0
   | Some text ->
-      let utf16_length line =
-        List.fold_left
-          (fun acc cp -> acc + if cp >= 0x10000 then 2 else 1)
-          0 (Fuzzy.codepoints line)
-      in
       String.split_on_char '\n' text
       |> List.fold_left
-           (fun acc line ->
-             acc + max 1 ((utf16_length line + width - 1) / width))
+           (fun acc line -> acc + max 1 ((String.length line + width - 1) / width))
            0
-
-(* dialog-execute.tsx height memo: min(maxHeight, code rows
-   (or 1 while waiting) + output rows + 5).  The estimate
-   width floors at 20 even when the terminal is narrower than
-   the dialog, plain output estimates at the full inner width
-   (no gutter), and the JSON rest estimates at the guttered
-   code width although it word-wraps in the render. *)
-let execute_dialog_height ~terminal_width ~terminal_height ~digits
-    ~code ~output =
-  let width =
-    max 20
-      (min (Tui_dialog.dialog_width Tui_dialog.Xlarge)
-         (terminal_width - 2)
-      - (2 * Tui_dialog.dialog_inset))
-  in
-  let code_width = max 1 (width - digits - 1) in
-  let output_rows =
-    match output with
-    | Some output when output <> "" -> (
-        match format_execute_output output with
-        | Some json, rest ->
-            execute_wrapped_rows (Some json) code_width
-            + execute_wrapped_rows rest code_width
-        | None, _ -> max 1 (execute_wrapped_rows (Some output) width))
-    | _ -> 1
-  in
-  min
-    (execute_max_height ~terminal_height)
-    (max 1 (execute_wrapped_rows code code_width) + output_rows + 5)
+let execute_dialog_height ~terminal_width ~terminal_height ~digits:_ ~code ~output =
+  let width = max 20 (terminal_width - 4) in
+  min (execute_max_height ~terminal_height)
+    (max 1 (execute_wrapped_rows code width)
+     + max 1 (execute_wrapped_rows output width) + 5)
 
 let execute_copy_action ?(label = "Code") ~copied kind =
   let name =
@@ -5247,8 +2808,8 @@ type data = {
   (* dialog-open worktrees subview: project id -> directories *)
   open_worktrees : (string * string list) list;
   open_matched_id : string option;
-  workspace_roots : Worktree.directory_entry list;
-  workspace_sessions : Worktree.session_binding list;
+  workspace_roots : Lite_stub.Worktree.directory_entry list;
+  workspace_sessions : Lite_stub.Worktree.session_binding list;
   workspace_project_id : string;
   workspace_current_directory : string option;
   workspace_load : workspace_load;

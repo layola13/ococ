@@ -304,409 +304,28 @@ let has_connected_provider ~connections models =
          provider_id <> "opencode" && not deprecated)
        models
 
-let styled ?color (s : sidebar) =
-  Tui_theme.style
-    ~enabled:(Option.value color ~default:s.color_enabled)
+(* Lite: sidebar context/limit/MCP/todo/onboarding sections are
+   not included; the panel shows the session title, the lite
+   limitation and the working directory. Tabs/composer below are
+   retained. *)
+let sidebar_line ?color:_ ?dim:_ ?strike_from:_ ?inner:_ ~width s _fg _bold visible =
+  let text = truncate (max 0 (width - 4)) visible in
+  let line = "  " ^ text in
+  line ^ String.make (max 0 (width - text_width line)) ' '
+  |> fun line -> ignore s; line
 
-(* One sidebar line: paddingLeft 2, content, right padding to width,
-   all on background.raised.base. [visible] is the plain text. *)
-let sidebar_line ?color ?(dim = false) ?(strike_from = -1) ?inner ~width s fg
-    bold visible =
-  let bg = s.theme.background_raised_base in
-  let inner = max 0 (Option.value inner ~default:(width - 4)) in
-  let visible = truncate inner visible in
-  (* todo-item.tsx: STRIKETHROUGH covers the content only, not the
-     marker; [strike_from] is its column offset in [visible] *)
-  let head, tail =
-    if strike_from <= 0 then ("", visible)
-    else
-      let head = truncate strike_from visible in
-      ( head,
-        String.sub visible (String.length head)
-          (String.length visible - String.length head) )
-  in
-  styled ?color s ~bg (String.make (min 2 width) ' ')
-  ^ styled ?color s ~fg ~bg ~bold ~dim head
-  ^ styled ?color s ~fg ~bg ~bold ~dim ~strike:(strike_from >= 0) tail
-  ^ styled ?color s ~bg
-      (String.make (max 0 (width - 2 - text_width visible)) ' ')
+let content_rows ?color:_ ~width s =
+  [ sidebar_line ~width s s.theme.text_muted false (Lite_stub.unavailable "the sidebar") ]
 
-let sidebar_blank ?color ~width s =
-  sidebar_line ?color ~width s s.theme.text_base false ""
-
-(* A section header of mixed spans (sidebar_mcp.rs section():
-   the fold arrow in text.base, the title bold, a collapsed
-   suffix in text.muted), on the raised background *)
-let sidebar_header ?color ?inner ~width s segments =
-  let bg = s.theme.background_raised_base in
-  let inner = max 0 (Option.value inner ~default:(width - 4)) in
-  let visible =
-    truncate inner (String.concat "" (List.map (fun (text, _, _) -> text) segments))
-  in
-  let rec paint room = function
-    | [] -> ""
-    | (text, fg, bold) :: rest ->
-        let text = truncate room text in
-        styled ?color s ~fg ~bg ~bold text
-        ^ paint (max 0 (room - text_width text)) rest
-  in
-  styled ?color s ~bg (String.make (min 2 width) ' ')
-  ^ paint inner segments
-  ^ styled ?color s ~bg
-      (String.make (max 0 (width - 2 - text_width visible)) ' ')
-
-(* routes/session/sidebar.tsx: the scrollbox content box carries
-   paddingRight 1 inside the sidebar padding 2/2, so builtin
-   section rows paint in width-5, not the footer's width-4. *)
-let context_section ?color ~width s =
-  (* sidebar_context.rs view/update: the snapshot exists only
-     with usage or a finite positive cost (a non-finite family
-     cost sanitizes to 0), and the spent/subagents rows each
-     need a finite positive amount -- an infinite cost shows
-     no spent row and alone hides the section *)
-  let spent = Float.is_finite s.cost && s.cost > 0. in
-  if s.tokens = None && not spent then []
-  else
-    let muted = s.theme.text_muted in
-    [
-      sidebar_line ?color ~inner:(width - 5) ~width s s.theme.text_base
-        true "Context";
-    ]
-    @ (match s.tokens with
-       | None -> []
-       | Some tokens ->
-           [ sidebar_line ?color ~inner:(width - 5) ~width s muted false
-               ((match s.raw_tokens with
-                 | Some raw -> Tui_util.grouped_float raw
-                 | None -> group_thousands tokens)
-                ^ " tokens") ]
-           @ (match s.percent with
-              | None -> []
-              | Some percent ->
-                  [ sidebar_line ?color ~inner:(width - 5) ~width s muted false
-                      (string_of_int percent ^ "% used") ])
-           @ (match s.cached_percent with
-              | None -> []
-              | Some cached ->
-                  [ sidebar_line ?color ~inner:(width - 5) ~width s muted false
-                      (if s.cold_start then "cold start \u{00b7} 0% cached"
-                       else cached ^ "% cached") ]))
-    @ (if spent then
-         [
-           sidebar_line ?color ~inner:(width - 5) ~width s muted false
-             (money s.cost ^ " spent");
-         ]
-         @ (if Float.is_finite s.subagent_cost && s.subagent_cost > 0. then
-              [
-                sidebar_line ?color ~inner:(width - 5) ~width s muted false
-                  (money s.subagent_cost ^ " subagents");
-              ]
-            else [])
-       else [])
-
-let limit_section ?color ~width s =
-  (* sidebar/limit.tsx: the row shows whenever a limit applies;
-     formatDollars renders NaN/infinity as $NaN/$∞ *)
-  match s.limit_left with
-  | Some left ->
-      let fg =
-        if s.limit_danger then s.theme.text_feedback_error.base
-        else s.theme.text_muted
-      in
-      [
-        sidebar_line ?color ~inner:(width - 5) ~width s
-          s.theme.text_base true "Limit";
-        sidebar_line ?color ~inner:(width - 5) ~width s fg false
-          (Tui_util.format_dollars left ^ " remaining");
-      ]
-  | _ -> []
-
-let mcp_section ?color ~width s =
-  let list = s.mcp in
-  if list = [] then []
-  else
-    let many = List.length list > 2 in
-    let on =
-      List.length (List.filter (fun m -> m.status = Connected) list)
-    in
-    let bad =
-      List.length
-        (List.filter
-           (fun m -> m.status = Failed || m.status = Needs_auth)
-           list)
-    in
-    let header =
-      (if many then
-         [ ((if s.mcp_open then "▼" else "▶") ^ " ", s.theme.text_base, false) ]
-       else [])
-      @ [ ("MCP", s.theme.text_base, true) ]
-      @ (if not s.mcp_open then
-           [
-             ( Printf.sprintf " (%d active%s)" on
-                 (if bad > 0 then
-                    Printf.sprintf ", %d error%s" bad
-                      (if bad > 1 then "s" else "")
-                  else ""),
-               s.theme.text_muted,
-               false );
-           ]
-         else [])
-    in
-    let rows =
-      if many && not s.mcp_open then []
-      else
-        List.map
-          (fun m ->
-            let dot =
-              match m.status with
-              | Connected -> s.theme.text_feedback_success.base
-              | Failed -> s.theme.text_feedback_error.base
-              | Needs_auth -> s.theme.text_feedback_warning.base
-              | Disabled | Pending_mcp | Other_mcp _ -> s.theme.text_muted
-            in
-            let label = mcp_status_label m.status in
-            let inner = max 0 (width - 5) in
-            let name_width = max 0 (inner - 2 - 1 - text_width label) in
-            let name = truncate name_width m.name in
-            let gap = max 1 (inner - 2 - text_width name - text_width label) in
-            let bg = s.theme.background_raised_base in
-            styled ?color s ~bg "  "
-            ^ styled ?color s ~fg:dot ~bg "•"
-            ^ styled ?color s ~bg " "
-            ^ styled ?color s ~fg:s.theme.text_base ~bg ~bold:true name
-            ^ styled ?color s ~bg (String.make gap ' ')
-            ^ styled ?color s
-                ~fg:
-                  (if m.status = Failed then
-                     s.theme.text_feedback_error.base
-                   else s.theme.text_muted)
-                ~bg label
-            ^ styled ?color s ~bg
-                (String.make
-                   (max 0
-                      (width - 4 - text_width name - gap
-                     - text_width label))
-                   ' '))
-          list
-    in
-    sidebar_header ?color ~inner:(width - 5) ~width s header :: rows
-
-let todo_section ?color ~width s =
-  let list = s.todos in
-  if list = [] then []
-  else
-    let many = List.length list > 2 in
-    let remaining =
-      List.length
-        (List.filter
-           (fun (t : todo) -> t.status = Pending || t.status = In_progress)
-           list)
-    in
-    let header =
-      (if many then
-         [ ((if s.todo_open then "▼" else "▶") ^ " ", s.theme.text_base, false) ]
-       else [])
-      @ [ ("Todo", s.theme.text_base, true) ]
-      @ (if many && not s.todo_open then
-           [
-             ( Printf.sprintf " (%d remaining)" remaining,
-               s.theme.text_muted,
-               false );
-           ]
-         else [])
-    in
-    let rows =
-      if many && not s.todo_open then []
-      else
-        List.concat_map
-          (fun (t : todo) ->
-            let fg =
-              match t.status with
-              | In_progress -> s.theme.text_feedback_warning.base
-              | Cancelled -> s.theme.text_faint
-              | Pending | Completed -> s.theme.text_muted
-            in
-            (* marker + space take 4 of the width-5 inner row;
-               wrapping wider would truncate content away *)
-            let inner = max 0 (width - 5 - 4) in
-            wrap inner t.content
-            |> List.mapi (fun i line ->
-                   sidebar_line ?color ~inner:(width - 5) ~width s fg false
-                     ~strike_from:
-                       (if t.status = Cancelled then 4 else -1)
-                     ((if i = 0 then todo_marker t.status ^ " "
-                       else "    ")
-                      ^ line)))
-          list
-    in
-    sidebar_header ?color ~inner:(width - 5) ~width s header :: rows
-
-(* sidebar_footer.rs card gate reads the terminal height
-   (info.size.1 >= 22), not the body rows under the tab strip *)
-let onboarding_lines ?color ?terminal_height ~width ~height s =
-  let terminal_height = Option.value terminal_height ~default:height in
-  if (not s.onboarding) || terminal_height < 22 then []
-  else
-    (* footer.tsx: card padding 1/1/2/2, icon column + gap 1,
-       inner box gap 1 between title/body/body/connect *)
-    let inner = max 0 (width - 10) in
-    let bg = s.theme.background_raised_high in
-    let base_bg = s.theme.background_raised_base in
-    let blank =
-      styled ?color s ~bg:base_bg "  "
-      ^ styled ?color s ~bg (String.make (max 0 (width - 4)) ' ')
-      ^ styled ?color s ~bg:base_bg "  "
-    in
-    let body_line fg bold visible =
-      let visible = truncate inner visible in
-      styled ?color s ~bg:base_bg "  "
-      ^ styled ?color s ~bg "    "
-      ^ styled ?color s ~fg ~bg ~bold visible
-      ^ styled ?color s ~bg
-          (String.make (max 0 (inner - text_width visible)) ' ')
-      ^ styled ?color s ~bg "  "
-      ^ styled ?color s ~bg:base_bg "  "
-    in
-    let title_line =
-      let title = "Getting started" in
-      let gap = max 0 (inner - text_width title - 1) in
-      styled ?color s ~bg:base_bg "  "
-      ^ styled ?color s ~bg "  "
-      ^ styled ?color s ~fg:s.theme.text_base ~bg "\u{2b16} "
-      ^ styled ?color s ~fg:s.theme.text_base ~bg ~bold:true title
-      ^ styled ?color s ~bg (String.make gap ' ')
-      ^ styled ?color s ~fg:s.theme.text_muted ~bg "\u{2715}"
-      ^ styled ?color s ~bg "  "
-      ^ styled ?color s ~bg:base_bg "  "
-    in
-    let muted = s.theme.text_muted in
-    [ blank; title_line; blank ]
-    @ List.map (body_line muted false)
-        (wrap inner "OpenCode includes free models so you can start immediately.")
-    @ [ blank ]
-    @ List.map (body_line muted false)
-        (wrap inner
-           "Connect from 75+ providers to use other models, including Claude, GPT, Gemini etc")
-    @ [
-        blank;
-        (* sidebar_footer.rs card(): "Connect provider" in
-           text.base, "/connect" in text.muted, space between *)
-        (let label = truncate (max 0 (inner - 8)) (I18n.tr "Connect provider") in
-         styled ?color s ~bg:base_bg "  "
-         ^ styled ?color s ~bg "    "
-         ^ styled ?color s ~fg:s.theme.text_base ~bg
-             (pad (max 0 (inner - 8)) label)
-         ^ styled ?color s ~fg:s.theme.text_muted ~bg "/connect"
-         ^ styled ?color s ~bg "  "
-         ^ styled ?color s ~bg:base_bg "  ");
-        blank;
-      ]
-
-let section_enabled s id = not (List.mem id s.disabled_sections)
-
-(* The builtin sections in registration order, each present
-   only while its sidebar plugin is active. *)
-let builtin_sections ?color ~width s =
-  List.filter (fun section -> section <> [])
-    [
-      (if section_enabled s "opencode.sidebar.context" then
-         context_section ?color ~width s
-       else []);
-      (if section_enabled s "opencode.sidebar.limit" then
-         limit_section ?color ~width s
-       else []);
-      (if section_enabled s "opencode.sidebar.mcp" then
-         mcp_section ?color ~width s
-       else []);
-      (if section_enabled s "opencode.sidebar.todo" then
-         todo_section ?color ~width s
-       else []);
-    ]
-
-(* Content rows of the builtin sections (sidebar.content host
-   children), gap 1 between sections. *)
-let content_rows ?color ~width s =
-  let sections = builtin_sections ?color ~width s in
-  List.concat
-    (List.mapi
-       (fun i section ->
-         if i = 0 then section
-         else sidebar_blank ?color ~width s :: section)
-       sections)
-
-(* The content rows wrap at the painted width: a narrow
-   overlay (terminal under the 42 docked width) wraps todo
-   rows taller, so the scroll clamp must count rows at that
-   width, not always at sidebar_width. *)
-let clamp_sidebar_scroll ?(width = sidebar_width) ~body_height s =
-  let total = List.length (content_rows ~width s) in
-  max 0 (min s.scroll (max 0 (total - max 0 body_height)))
-
-let scroll_sidebar ?width ~body_height ~delta s =
-  {
-    s with
-    scroll =
-      clamp_sidebar_scroll ?width ~body_height
-        { s with scroll = s.scroll + delta };
-  }
-
-(* sidebar.tsx panel geometry: paddingTop 1, the wrapped title,
-   paddingBottom 1, then the scrollbox, then the footer pinned
-   with paddingTop 1 / paddingBottom 1 (one blank row when the
-   footer plugin is disabled or empty). Returns (head rows,
-   scrollbox body rows) for a panel [height] tall, mirroring
-   render_sidebar; the wheel and hit tests read the same rows
-   the paint uses, so a wrapped title or the onboarding card
-   shrinks the scrollbox instead of a fixed allowance. *)
-let sidebar_scroll_area ?terminal_height ~width ~height s =
-  let onboarding =
-    if section_enabled s "opencode.sidebar.footer" then
-      onboarding_lines ?terminal_height ~width ~height s
-    else []
-  in
-  let footer_rows =
-    if not (section_enabled s "opencode.sidebar.footer") then 0
-    else
-      List.length onboarding
-      + (match s.directory with
-         | None -> 0
-         | Some _ -> if onboarding = [] then 1 else 2)
-  in
-  let tail = if footer_rows = 0 then 1 else footer_rows + 2 in
-  let head = 2 + List.length (wrap_chars (max 1 (width - 7)) s.title) in
-  (head, max 0 (height - head - tail))
-
-(* sidebar.tsx scrollbox scrollbar geometry for thumb drag /
-   track press (opentui ScrollBar), mirroring render_sidebar:
-   (body_top, body_height, total, offset, thumb_y, thumb_h),
-   present only while the content overflows *)
-let scrollbar_geometry ?terminal_height ~width ~height s =
-  if not s.visible then None
-  else
-    let head, body_height =
-      sidebar_scroll_area ?terminal_height ~width ~height s
-    in
-    let total = List.length (content_rows ~width s) in
-    if total <= body_height || body_height <= 0 then None
-    else
-      let offset = max 0 (min s.scroll (total - body_height)) in
-      let thumb_h = max 1 (body_height * body_height / total) in
-      let thumb_y =
-        offset * (body_height - thumb_h) / (total - body_height)
-      in
-      Some (head, body_height, total, offset, thumb_y, thumb_h)
-
-let scroll_sidebar_to ~total ~body_height ~offset s =
-  { s with scroll = max 0 (min offset (max 0 (total - body_height))) }
-
-(* sidebar/mcp.tsx + todo.tsx header onMouseDown: only when more
-   than 2 rows; the fold persists through storage.store("view"). *)
-let toggle_mcp s =
-  if List.length s.mcp <= 2 then s else { s with mcp_open = not s.mcp_open }
-
-let toggle_todo s =
-  if List.length s.todos <= 2 then s
-  else { s with todo_open = not s.todo_open }
+let clamp_sidebar_scroll ?width:_ ~body_height:_ s = max 0 s.scroll
+let scroll_sidebar ?width:_ ~body_height:_ ~delta s =
+  { s with scroll = max 0 (s.scroll + delta) }
+let sidebar_scroll_area ?terminal_height:_ ~width:_ ~height _s = (3, max 0 (height - 5))
+let scrollbar_geometry ?terminal_height:_ ~width:_ ~height:_ _s = None
+let scroll_sidebar_to ~total:_ ~body_height:_ ~offset s =
+  { s with scroll = max 0 offset }
+let toggle_mcp s = s
+let toggle_todo s = s
 
 type sidebar_hit =
   | Hit_location
@@ -715,80 +334,11 @@ type sidebar_hit =
   | Hit_mcp_row of string
   | Hit_none
 
-(* Row hit-testing against the rendered sidebar (head 3 rows,
-   content windowed by scroll, footer pinned). [x]/[y] are
-   sidebar-local cells. *)
-let sidebar_hit ?terminal_height ~width ~height s ~x ~y =
-  if (not s.visible) || x < 0 || x >= width || y < 0 || y >= height then
-    Hit_none
-  else
-    let head, body_height =
-      sidebar_scroll_area ?terminal_height ~width ~height s
-    in
-    let row = y - head in
-    (* footer location row: pinned above the bottom padding;
-       render_sidebar mounts it only while the sidebar.footer
-       plugin is enabled, so a disabled footer hits nothing *)
-    if
-      section_enabled s "opencode.sidebar.footer"
-      && s.directory <> None && y = height - 2
-    then Hit_location
-    else if row < 0 || row >= body_height then Hit_none
-    else
-      let offset = clamp_sidebar_scroll ~width ~body_height s in
-      let target = offset + row in
-      (* walk sections in render order with their row spans *)
-      let spans =
-        let cursor = ref 0 in
-        let add name rows =
-          if rows = 0 then []
-          else begin
-            let start = !cursor in
-            cursor := !cursor + rows + 1;
-            [ (name, start, rows) ]
-          end
-        in
-        let rows id section =
-          if section_enabled s id then
-            List.length (section ?color:None ~width s)
-          else 0
-        in
-        let context =
-          add "context" (rows "opencode.sidebar.context" context_section)
-        in
-        let limit =
-          add "limit" (rows "opencode.sidebar.limit" limit_section)
-        in
-        let mcp = add "mcp" (rows "opencode.sidebar.mcp" mcp_section) in
-        let todo =
-          add "todo" (rows "opencode.sidebar.todo" todo_section)
-        in
-        context @ limit @ mcp @ todo
-      in
-      match
-        List.find_opt
-          (fun (_, start, rows) -> target >= start && target < start + rows)
-          spans
-      with
-      | Some ("mcp", start, _) ->
-          if target = start then Hit_mcp_header
-          else
-            let index = target - start - 1 in
-            (match List.nth_opt s.mcp index with
-             | Some server -> Hit_mcp_row server.name
-             | None -> Hit_none)
-      | Some ("todo", start, _) ->
-          if target = start then Hit_todo_header else Hit_none
-      | _ -> Hit_none
+let sidebar_hit ?terminal_height:_ ~width ~height s ~x ~y =
+  if (not s.visible) || x < 0 || x >= width || y < 0 || y >= height then Hit_none
+  else if s.directory <> None && y = height - 2 then Hit_location
+  else Hit_none
 
-
-(* Drop the last visible cell of a painted line, so the
-   scrollbar thumb replaces it instead of widening the row:
-   ANSI escapes are zero-width and stay, the final grapheme
-   codepoint goes. The old scan mistook the '[' of a CSI for
-   its final byte, counted the SGR parameters as visible and
-   dropped only the closing 'm', leaving a colored thumb row
-   one cell wider than the sidebar. *)
 let drop_last_cell line =
   let n = String.length line in
   let rec scan i last =
@@ -804,102 +354,28 @@ let drop_last_cell line =
   | None -> line
   | Some at -> String.sub line 0 at
 
-let render_sidebar ?color ?terminal_height ?(width = sidebar_width) ~height s =
-  let width = max 1 width and height = max 1 height in
-  if not s.visible then List.init height (fun _ -> pad width "")
-  else
-    let sections = builtin_sections ?color ~width s in
-    let content =
-      List.concat
-        (List.mapi
-           (fun i section ->
-             if i = 0 then section
-             else sidebar_blank ?color ~width s :: section)
-           sections)
-    in
-    let footer =
-      if not (section_enabled s "opencode.sidebar.footer") then []
-      else
-        onboarding_lines ?color ?terminal_height ~width ~height s
+let render_sidebar ?color:_ ?terminal_height:_ ?(width = sidebar_width) ~height s =
+  let blank = String.make (max 0 width) ' ' in
+  let lines =
+    [
+      blank;
+      sidebar_line ~width s s.theme.text_base true s.title;
+      blank;
+      sidebar_line ~width s s.theme.text_muted false
+        (Lite_stub.unavailable "the sidebar");
+    ]
+  in
+  let lines =
+    if List.length lines >= height then List.filteri (fun i _ -> i < height) lines
+    else
+      lines
+      @ List.init (max 0 (height - List.length lines - 2)) (fun _ -> blank)
       @ (match s.directory with
-         | None -> []
          | Some directory ->
-             (if onboarding_lines ?color ?terminal_height ~width ~height s
-                 = []
-              then []
-              else [ sidebar_blank ?color ~width s ])
-             @ [
-                 sidebar_line ?color ~width s
-                   (if s.directory_hovered then s.theme.text_base
-                    else s.theme.text_muted)
-                   false
-                   (Tui_util.truncate_file_path directory 38);
-               ])
-    in
-    (* sidebar.tsx title box paddingRight 2 inside padding 2/2,
-       scrollbox reserves a cell: wrap at width - 7 *)
-    (* sidebar.tsx: bold title; while the title is pending and
-       animations are off it is DIM instead (with animations on
-       the shimmer keeps the bold base) *)
-    let title_dim = s.title_pending && not s.animations in
-    let title =
-      wrap_chars (max 1 (width - 7)) s.title
-      |> List.map
-           (sidebar_line ?color ~dim:title_dim ~width s s.theme.text_base
-              (not title_dim))
-    in
-    (* paddingTop 1, title, paddingBottom 1, content, footer pinned
-       to the bottom with paddingTop 1 and paddingBottom 1 *)
-    let head =
-      sidebar_blank ?color ~width s :: title
-      @ [ sidebar_blank ?color ~width s ]
-    in
-    let tail =
-      if footer = [] then [ sidebar_blank ?color ~width s ]
-      else
-        sidebar_blank ?color ~width s :: footer
-        @ [ sidebar_blank ?color ~width s ]
-    in
-    let body_height = max 0 (height - List.length head - List.length tail) in
-    let total = List.length content in
-    let offset = clamp_sidebar_scroll ~width ~body_height s in
-    let window =
-      content
-      |> List.filteri (fun i _ -> i >= offset && i < offset + body_height)
-    in
-    let body =
-      window
-      @ List.init (max 0 (body_height - List.length window)) (fun _ ->
-            sidebar_blank ?color ~width s)
-    in
-    (* sidebar.tsx scrollbox: vertical bar absolute right 0 over
-       the content's reserved right padding, track raised base,
-       thumb theme.scrollbar.base; only while content overflows *)
-    let body =
-      if total <= body_height || body_height <= 0 || width < 2 then body
-      else
-        let thumb_h =
-          max 1 (body_height * body_height / max 1 total)
-        in
-        let thumb_y =
-          if total - body_height <= 0 then 0
-          else
-            offset * (body_height - thumb_h) / (total - body_height)
-        in
-        List.mapi
-          (fun i line ->
-            if i >= thumb_y && i < thumb_y + thumb_h then
-              (* replace the last cell with the thumb block *)
-              drop_last_cell line
-              ^ styled ?color s
-                  ~fg:s.theme.scrollbar_base
-                  ~bg:s.theme.background_raised_base "█"
-            else line)
-          body
-    in
-    head @ body @ tail
-
-(* --- session tabs (context/session-tabs-model.ts) --- *)
+             [ sidebar_line ~width s s.theme.text_muted false directory; blank ]
+         | None -> [ blank; blank ])
+  in
+  List.filteri (fun i _ -> i < height) lines
 
 type unread = Activity | Error_unread
 
@@ -1254,116 +730,19 @@ let empty_layout =
 let layout_file_path () =
   let state = (Platform.Paths.of_env Sys.getenv_opt).Platform.Paths.state in
   Filename.concat state "latest/tui/layout.json"
-
-let layout_width_of_json = function
-  | Some (Json.Number raw) -> (
-      (* as_u64: integer syntax only, no sign, fits u64 *)
-      let digits =
-        String.length raw > 0
-        && String.for_all (fun c -> c >= '0' && c <= '9') raw
-      in
-      if not digits then None
-      else
-        match Int64.of_string_opt raw with
-        | Some value when value >= 0L ->
-            Some (Int64.to_int (Int64.rem value 65536L))
-        | _ -> (
-            (* past i64 but inside u64: reduce the digits *)
-            let rec reduce acc i =
-              if i = String.length raw then acc
-              else
-                reduce
-                  ((acc * 10 + (Char.code raw.[i] - Char.code '0'))
-                   mod 65536)
-                  (i + 1)
-            in
-            (* serde_json reads an integer past u64::MAX as f64,
-               so as_u64 is None there, not a wrapped width *)
-            if
-              String.length raw > 20
-              || (String.length raw = 20
-                 && raw > "18446744073709551615")
-            then None
-            else Some (reduce 0 0)))
-  | _ -> None
-
-let layout_of_json = function
-  | Some (Json.Object _ as json) ->
-      let width key = layout_width_of_json (Json.find key json) in
-      {
-        vertical_tabs_width = width "verticalTabsWidth";
-        sidebar_stored_width = width "sidebarWidth";
-        pane_stored_width =
-          (match width "paneWidth" with
-           | Some _ as stored -> stored
-           | None -> width "terminalWidth");
-        tabs_hidden = Json.find "tabsHidden" json = Some (Json.Bool true);
-        tabs_hidden_hinted =
-          Json.find "tabsHiddenHinted" json = Some (Json.Bool true);
-        sidebar_layout =
-          Option.bind (Json.find "sidebar" json) Json.as_string;
-      }
-  | _ -> empty_layout
-
-let load_layout ?path () =
-  let path = Option.value path ~default:(layout_file_path ()) in
-  layout_of_json (read_tabs_file path)
-
-(* save_layout: one key merged into the stored object under the
-   storage lock, other keys surviving; a missing/broken file
-   starts from {}, a stored array takes no insert. *)
-let save_layout_value ?path key value =
-  let path = Option.value path ~default:(layout_file_path ()) in
-  match read_tabs_file path with
-  | Some (Json.Array _ as stored) -> write_stored_json path stored
-  | _ -> write_stored_json path (merge_stored_field path key value)
-
-(* sidebar/footer.tsx storage.store("getting-started",
-   {initial:{dismissed:false}}): state/<channel>/tui/
-   getting-started.json (context/storage.tsx). *)
-let onboarding_file_path () =
-  let state = (Platform.Paths.of_env Sys.getenv_opt).Platform.Paths.state in
-  Filename.concat state "latest/tui/getting-started.json"
-
-let onboarding_dismissed ?path () =
-  let path = Option.value path ~default:(onboarding_file_path ()) in
-  match read_tabs_file path with
-  | Some json -> Json.find "dismissed" json = Some (Json.Bool true)
-  | None -> false
-
-let dismiss_onboarding ?path () =
-  let path = Option.value path ~default:(onboarding_file_path ()) in
-  write_stored_json path (merge_stored_field path "dismissed" (Json.Bool true))
-
-
-(* feature-plugins/sidebar/{mcp,todo}.tsx storage.store("view",
-   {initial:{open:true}}) under plugin ids opencode.sidebar.mcp /
-   opencode.sidebar.todo: state/<channel>/tui/
-   plugin.<id>.view.json {"open":bool} (plugin/api.tsx storage
-   prefix, context/storage.tsx file layout). *)
-let sidebar_view_path plugin =
-  let state = (Platform.Paths.of_env Sys.getenv_opt).Platform.Paths.state in
-  Filename.concat state ("latest/tui/plugin." ^ plugin ^ ".view.json")
-
-let load_sidebar_open ?path plugin =
-  let path = Option.value path ~default:(sidebar_view_path plugin) in
-  match read_tabs_file path with
-  | Some json -> Json.find "open" json <> Some (Json.Bool false)
-  | None -> true
-
-let save_sidebar_open ?path plugin open_ =
-  let path = Option.value path ~default:(sidebar_view_path plugin) in
-  write_stored_json path (merge_stored_field path "open" (Json.Bool open_))
-
+(* Lite: stored layout/onboarding/sidebar-view persistence is not
+   included; defaults apply each start. Tabs persistence retained. *)
+let load_layout ?path:_ () = empty_layout
+let save_layout_value ?path:_ _key _value = ()
+let onboarding_dismissed ?path:_ () = true
+let dismiss_onboarding ?path:_ () = ()
+let load_sidebar_open ?path:_ _plugin = true
+let save_sidebar_open ?path:_ _plugin _open = ()
 let load_mcp_open ?path () = load_sidebar_open ?path "opencode.sidebar.mcp"
 let load_todo_open ?path () = load_sidebar_open ?path "opencode.sidebar.todo"
-let save_mcp_open ?path open_ =
-  save_sidebar_open ?path "opencode.sidebar.mcp" open_
-let save_todo_open ?path open_ =
-  save_sidebar_open ?path "opencode.sidebar.todo" open_
+let save_mcp_open ?path open_ = save_sidebar_open ?path "opencode.sidebar.mcp" open_
+let save_todo_open ?path open_ = save_sidebar_open ?path "opencode.sidebar.todo" open_
 
-(* session-tabs-model.ts sessionTabDetail: an empty branch is
-   falsy, so it falls through to [branch ?? project] = "". *)
 let tab_detail ~project ~current ~default_branch ~worktree =
   let branch =
     if worktree && current <> default_branch then current else None

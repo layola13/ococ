@@ -107,7 +107,7 @@ let unavailable id cause =
 (* BlobStore.stage: make sure the bytes are on disk under their
    hash, without adding a blob row. *)
 let stage dir bytes =
-  let hash = Provider_bedrock.sha256_hex bytes in
+  let hash = Lite_stub.sha256_hex bytes in
   try
     mkdir_p dir;
     let target = path dir hash in
@@ -274,7 +274,7 @@ let write db dir ?session_id ?name ?mime bytes =
   try
     mkdir_p dir;
     write_part part bytes;
-    let hash = Provider_bedrock.sha256_hex bytes in
+    let hash = Lite_stub.sha256_hex bytes in
     let head =
       String.sub bytes 0 (min 64 (String.length bytes))
     in

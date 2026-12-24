@@ -103,7 +103,7 @@ let attr_of_sgr_state ?default_bg state =
 
 let sgr_apply current params =
   let ansi_color n =
-    let c = Tui_themes.ansi_to_rgba (clamp_channel n) in
+    let c = Lite_stub.Themes.ansi_to_rgba (clamp_channel n) in
     Notty.A.rgb_888 ~r:c.Tui_theme.r ~g:c.g ~b:c.b
   in
   let rgb r g b =

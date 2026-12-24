@@ -156,7 +156,7 @@ let record_id id =
          id
   in
   if valid then id
-  else "ses_" ^ String.sub (Provider_bedrock.sha256_hex id) 0 16
+  else "ses_" ^ String.sub (Lite_stub.sha256_hex id) 0 16
 
 let record_of ?id (session : pending) =
   let title = clip session.pending_title 192 in

@@ -183,7 +183,7 @@ let turn ~history ~active ~snapshot ?from ?to_ ?context () =
                    | Some service ->
                        let to_ =
                          if running then
-                           match Snapshot.capture service with
+                           match Lite_stub.Snapshot.capture service with
                            | Some _ as captured -> captured
                            | None -> recorded
                          else recorded
@@ -192,7 +192,7 @@ let turn ~history ~active ~snapshot ?from ?to_ ?context () =
                         | None -> Ok []
                         | Some to_ -> (
                             match
-                              Snapshot.diff service ~from ~to_
+                              Lite_stub.Snapshot.diff service ~from ~to_
                                 ~context:
                                   (Option.value context ~default:1_000_000)
                                 ()

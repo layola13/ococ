@@ -692,7 +692,7 @@ let hash_file path =
         end
       in
       loop ();
-      Provider_bedrock.sha256_hex (Buffer.contents buf))
+      Lite_stub.sha256_hex (Buffer.contents buf))
 
 let copy_file from_path to_path =
   let ic = open_in_bin from_path in

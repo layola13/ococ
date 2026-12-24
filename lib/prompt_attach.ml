@@ -1148,95 +1148,17 @@ type clipboard_read =
 let clipboard_read_error = function
   | Clipboard_timed_out -> Some "Clipboard read timed out"
   | Clipboard_unsupported ->
-      Some "Clipboard read is not supported on this system"
+      Some (Lite_stub.unavailable "clipboard paste")
   | Clipboard_limit_exceeded ->
       Some
         "Clipboard content exceeded configured read or image conversion limits"
   | Clipboard_content _ | Clipboard_empty -> None
 
-let read_clipboard_result () =
-  let powershell_text =
-    ( "powershell.exe",
-      [|
-        "powershell.exe"; "-NoProfile"; "-Command";
-        "Get-Clipboard -Raw";
-      |] )
-  in
-  let image_cmds =
-    [
-      ("wl-paste", [| "wl-paste"; "--type"; "image/png" |]);
-      ("xclip", [| "xclip"; "-selection"; "clipboard"; "-t"; "image/png"; "-o" |]);
-      ("xsel", [| "xsel"; "--clipboard"; "--output" |]);
-      ("pngpaste", [| "pngpaste"; "-" |]);
-    ]
-  in
-  let text_cmds =
-    [
-      ("wl-paste", [| "wl-paste"; "--no-newline" |]);
-      ("xclip", [| "xclip"; "-selection"; "clipboard"; "-o" |]);
-      ("xsel", [| "xsel"; "--clipboard"; "--output" |]);
-      ("pbpaste", [| "pbpaste" |]);
-      powershell_text;
-    ]
-  in
-  let any_tool = ref false in
-  let timed_out = ref false in
-  let limited = ref false in
-  let rec try_image = function
-    | [] -> None
-    | (name, argv) :: rest ->
-        if not (which name) then try_image rest
-        else begin
-          any_tool := true;
-          match run_capture_outcome argv with
-          | Capture_ok data -> (
-              match image_mime_of_bytes data with
-              | Some mime -> Some (Image (mime, base64 data))
-              | None -> try_image rest)
-          | Capture_timeout ->
-              timed_out := true;
-              try_image rest
-          | Capture_limit ->
-              limited := true;
-              try_image rest
-          | Capture_failed -> try_image rest
-        end
-  in
-  match try_image image_cmds with
-  | Some content -> Clipboard_content content
-  | None ->
-      let rec try_text = function
-        | [] -> None
-        | (name, argv) :: rest ->
-            if not (which name) then try_text rest
-            else begin
-              any_tool := true;
-              match run_capture_outcome argv with
-              | Capture_ok data when data <> "" -> Some (Text data)
-              | Capture_ok _ -> try_text rest
-              | Capture_timeout ->
-                  timed_out := true;
-                  try_text rest
-              | Capture_limit ->
-                  limited := true;
-                  try_text rest
-              | Capture_failed -> try_text rest
-            end
-      in
-      (match try_text text_cmds with
-       | Some content -> Clipboard_content content
-       | None ->
-           if !limited then Clipboard_limit_exceeded
-           else if !timed_out then Clipboard_timed_out
-           else if not !any_tool then Clipboard_unsupported
-           else Clipboard_empty)
+(* Lite: clipboard image/text paste via external tools is not
+   included; pasting file paths as text still attaches files. *)
+let read_clipboard_result () = Clipboard_unsupported
 
-let read_clipboard () =
-  match read_clipboard_result () with
-  | Clipboard_content content -> Some content
-  | _ -> None
-
-(* --- prompt-history.jsonl (prompt/history.tsx) --- *)
+let read_clipboard () = None
 
 let history_path state_dir = Filename.concat state_dir "prompt-history.jsonl"
 
@@ -1311,7 +1233,7 @@ let write_kept_media directory mime data =
   let bytes = Mime.base64_decode data in
   let file =
     Filename.concat directory
-      (Provider_bedrock.sha256_hex bytes ^ kept_extension mime)
+      (Lite_stub.sha256_hex bytes ^ kept_extension mime)
   in
   if Sys.file_exists file then begin
     touch file;
@@ -2645,362 +2567,25 @@ let write_history path entries =
    caps at 1000 and rewrites the retained lines. The ranking
    factor score*(1+frecency) reads obj.path, which only the
    reference aliases carry among non-file options. *)
+(* Lite: file frecency ranking is not included. *)
 type frecency_entry = {
   frecency_path : string;
   frequency : float;
   last_open : float;
-  (* the line as read, when it was not written by updateFrecency:
-     the provider rewrites JSON.stringify(entry) verbatim, so a
-     non-string path or non-number frequency/lastOpen survives
-     the rewrite in its original shape *)
   frecency_raw : Json.t option;
 }
-
 let max_frecency_entries = 1000
 let frecency_path state_dir = Filename.concat state_dir "frecency.jsonl"
+let load_frecency _state_dir : frecency_entry list = []
+let frecency_score _entries ~now_ms:_ _path = 0.
+let record_frecency ?now_ms _state_dir ~cwd:_ path =
+  {
+    frecency_path = path;
+    frequency = 1.;
+    last_open = Option.value now_ms ~default:0.;
+    frecency_raw = None;
+  }
 
-(* JS String(value) for a JSON value: an array joins with ","
-   (null elements empty, nested arrays joining recursively --
-   String([[1,2],3]) is "1,2,3", String([[null]]) is ""), an
-   object is "[object Object]". *)
-let rec js_string_of_json = function
-  | Json.String text -> text
-  | Json.Null -> "null"
-  | Json.Bool flag -> if flag then "true" else "false"
-  | Json.Number raw ->
-      Json.js_number_text
-        (Option.value (float_of_string_opt raw) ~default:Float.nan)
-  | Json.Array items ->
-      items
-      |> List.map (function
-           | Json.Null -> ""
-           | item -> js_string_of_json item)
-      |> String.concat ","
-  | Json.Object _ -> "[object Object]"
-
-(* JS Number(string): blank is 0, Infinity keeps its sign, an
-   unsigned 0x/0b/0o literal parses in its radix, and the decimal
-   grammar has no underscores or hex-float exponent -- so
-   "0b101" is 5 while "1_000" and "0x1p4" are NaN, where
-   float_of_string would read them the other way round. *)
-let js_number_of_string text =
-  let text = Tui_input.trim_unicode text in
-  let n = String.length text in
-  if text = "" then 0.
-  else if text = "Infinity" || text = "+Infinity" then Float.infinity
-  else if text = "-Infinity" then Float.neg_infinity
-  else if
-    n > 2 && text.[0] = '0'
-    && (text.[1] = 'x' || text.[1] = 'X' || text.[1] = 'b'
-       || text.[1] = 'B' || text.[1] = 'o' || text.[1] = 'O')
-  then
-    let radix =
-      match text.[1] with
-      | 'x' | 'X' -> 16
-      | 'b' | 'B' -> 2
-      | _ -> 8
-    in
-    let digit c =
-      if c >= '0' && c <= '9' then Char.code c - Char.code '0'
-      else if c >= 'a' && c <= 'f' then Char.code c - Char.code 'a' + 10
-      else if c >= 'A' && c <= 'F' then Char.code c - Char.code 'A' + 10
-      else radix
-    in
-    let rec go i acc =
-      if i >= n then acc
-      else
-        let d = digit text.[i] in
-        if d >= radix then Float.nan
-        else go (i + 1) ((acc *. float_of_int radix) +. float_of_int d)
-    in
-    go 2 0.
-  else
-    let i = ref 0 in
-    let digit_at () = !i < n && text.[!i] >= '0' && text.[!i] <= '9' in
-    let digits () =
-      let start = !i in
-      while digit_at () do
-        incr i
-      done;
-      !i > start
-    in
-    if !i < n && (text.[!i] = '+' || text.[!i] = '-') then incr i;
-    let whole = digits () in
-    let fraction =
-      if !i < n && text.[!i] = '.' then begin
-        incr i;
-        digits ()
-      end
-      else false
-    in
-    let exponent =
-      if !i < n && (text.[!i] = 'e' || text.[!i] = 'E') then begin
-        incr i;
-        if !i < n && (text.[!i] = '+' || text.[!i] = '-') then incr i;
-        digits ()
-      end
-      else true
-    in
-    if (whole || fraction) && exponent && !i = n then
-      Option.value (float_of_string_opt text) ~default:Float.nan
-    else Float.nan
-
-(* JS Number(value) for a JSON value: null/bool coerce, a string
-   parses, an array joins then parses, an object is NaN, a
-   missing field is undefined -> NaN. *)
-let js_number_of_json = function
-  | None -> Float.nan
-  | Some Json.Null -> 0.
-  | Some (Json.Bool flag) -> if flag then 1. else 0.
-  | Some (Json.Number raw) ->
-      Option.value (float_of_string_opt raw) ~default:Float.nan
-  | Some (Json.String text) -> js_number_of_string text
-  | Some (Json.Array _ as value) ->
-      js_number_of_string (js_string_of_json value)
-  | Some (Json.Object _) -> Float.nan
-
-(* result[entry.path]: the property key String(entry.path), with
-   a missing path (or a scalar line) keying "undefined" *)
-let frecency_key_of_json json =
-  match Json.find "path" json with
-  | None -> "undefined"
-  | Some value -> js_string_of_json value
-
-let parse_frecency text =
-  let lines =
-    String.split_on_char '\n' text |> List.filter (fun line -> line <> "")
-  in
-  let parsed =
-    List.filter_map
-      (fun line ->
-        match Json.parse line with Ok json -> Some json | Error _ -> None)
-      lines
-  in
-  (* a null line throws in the reduce (entry.path), so the whole
-     load fails: the store stays empty and the file is not
-     rewritten, however many valid lines surround it *)
-  if List.mem Json.Null parsed then []
-  else
-    let latest =
-      parsed
-      |> List.filter_map (fun json ->
-             let key = frecency_key_of_json json in
-             (* result["__proto__"] = entry sets the prototype,
-                never an own property: Object.values omits it *)
-             if key = "__proto__" then None
-             else
-               Some
-                 {
-                   frecency_path = key;
-                   frequency =
-                     js_number_of_json (Json.find "frequency" json);
-                   last_open =
-                     js_number_of_json (Json.find "lastOpen" json);
-                   frecency_raw = Some json;
-                 })
-      |> List.fold_left
-           (fun acc entry ->
-             (* latest per path wins; first-seen order is kept,
-                except integer-like keys, which Object.values
-                orders first, ascending *)
-             if
-               List.exists
-                 (fun e -> e.frecency_path = entry.frecency_path)
-                 acc
-             then
-               List.map
-                 (fun e ->
-                   if e.frecency_path = entry.frecency_path then entry
-                   else e)
-                 acc
-             else acc @ [ entry ])
-           []
-    in
-    let array_index key =
-      match int_of_string_opt key with
-      | Some value
-        when value >= 0 && value < 4294967295
-             && string_of_int value = key ->
-          Some value
-      | _ -> None
-    in
-    let ordered =
-      let indexed, rest =
-        List.partition
-          (fun entry -> array_index entry.frecency_path <> None)
-          latest
-      in
-      List.stable_sort
-        (fun a b ->
-          compare
-            (Option.get (array_index a.frecency_path))
-            (Option.get (array_index b.frecency_path)))
-        indexed
-      @ rest
-    in
-    ordered
-    |> List.stable_sort (fun a b ->
-           (* (a, b) => b.lastOpen - a.lastOpen; a NaN comparator
-              result counts as 0, keeping the prior order *)
-           let diff = b.last_open -. a.last_open in
-           if Float.is_nan diff then 0
-           else if diff > 0. then 1
-           else if diff < 0. then -1
-           else 0)
-    |> List.filteri (fun i _ -> i < max_frecency_entries)
-
-let frecency_entry_json entry =
-  match entry.frecency_raw with
-  | Some raw -> raw
-  | None ->
-      let number value =
-        if Float.is_finite value then
-          Json.Number (Json.js_number_text value)
-        else Json.Null
-      in
-      Json.Object
-        [
-          ("path", Json.String entry.frecency_path);
-          ("frequency", number entry.frequency);
-          ("lastOpen", number entry.last_open);
-        ]
-
-let write_frecency state_dir entries =
-  try
-    let oc = open_out (frecency_path state_dir) in
-    List.iter
-      (fun entry ->
-        output_string oc (Json.to_string (frecency_entry_json entry));
-        output_char oc '\n')
-      entries;
-    close_out oc
-  with _ -> ()
-
-let read_frecency state_dir =
-  let text =
-    try
-      let ic = open_in (frecency_path state_dir) in
-      let data = really_input_string ic (in_channel_length ic) in
-      close_in ic;
-      data
-    with _ -> ""
-  in
-  parse_frecency text
-
-(* FrecencyProvider onMount: load, then rewrite retained lines *)
-let load_frecency state_dir =
-  let entries = read_frecency state_dir in
-  if entries <> [] then write_frecency state_dir entries;
-  entries
-
-(* calculateFrecency: frequency decayed by age in days *)
-let frecency_score entries ~now_ms path =
-  match
-    List.find_opt (fun entry -> entry.frecency_path = path) entries
-  with
-  | None -> 0.
-  | Some entry ->
-      entry.frequency /. (1. +. ((now_ms -. entry.last_open) /. 86400000.))
-
-(* updateFrecency: resolve against the launch cwd, bump the
-   count, append the line; past 1000 distinct paths the file is
-   rewritten with the 1000 most recent. *)
-let record_frecency ?now_ms state_dir ~cwd path =
-  let now_ms =
-    Option.value now_ms ~default:(Unix.gettimeofday () *. 1000.)
-  in
-  let absolute =
-    let joined =
-      if Filename.is_relative path then Filename.concat cwd path else path
-    in
-    Tui_input.normalize_posix_path joined
-  in
-  let entries = read_frecency state_dir in
-  let existing =
-    List.find_opt (fun entry -> entry.frecency_path = absolute) entries
-  in
-  (* (store.data[path]?.frequency || 0) + 1: a truthy string or
-     array frequency concatenates ("2" + 1 = "21"), a falsy one
-     (0, "", null, missing) counts from 0 *)
-  let frequency, frequency_raw =
-    match existing with
-    | None -> (1., None)
-    | Some entry -> (
-        match Option.bind entry.frecency_raw (Json.find "frequency") with
-        | Some (Json.String text) when text <> "" ->
-            let joined = text ^ "1" in
-            ( js_number_of_json (Some (Json.String joined)),
-              Some (Json.String joined) )
-        | Some (Json.Array _ as raw) ->
-            let joined =
-              frecency_key_of_json
-                (Json.Object [ ("path", raw) ])
-              ^ "1"
-            in
-            ( js_number_of_json (Some (Json.String joined)),
-              Some (Json.String joined) )
-        | Some (Json.Object _) ->
-            ( Float.nan,
-              Some (Json.String "[object Object]1") )
-        | _ ->
-            let base =
-              if entry.frequency = 0. || Float.is_nan entry.frequency
-              then 0.
-              else entry.frequency
-            in
-            (base +. 1., None))
-  in
-  let entry =
-    {
-      frecency_path = absolute;
-      frequency;
-      last_open = now_ms;
-      frecency_raw =
-        Option.map
-          (fun frequency ->
-            Json.Object
-              [
-                ("path", Json.String absolute);
-                ("frequency", frequency);
-                ( "lastOpen",
-                  if Float.is_finite now_ms then
-                    Json.Number (Json.js_number_text now_ms)
-                  else Json.Null );
-              ])
-          frequency_raw;
-    }
-  in
-  (try
-     let oc =
-       open_out_gen [ Open_append; Open_creat; Open_text ] 0o644
-         (frecency_path state_dir)
-     in
-     output_string oc (Json.to_string (frecency_entry_json entry));
-     output_char oc '\n';
-     close_out oc
-   with _ -> ());
-  (* the store keeps first-seen key order: an existing path
-     stays in place, a new one appends *)
-  let entries =
-    if existing = None then entries @ [ entry ]
-    else
-      List.map
-        (fun e -> if e.frecency_path = absolute then entry else e)
-        entries
-  in
-  if List.length entries > max_frecency_entries then
-    write_frecency state_dir
-      (entries
-      |> List.stable_sort (fun a b ->
-             let diff = b.last_open -. a.last_open in
-             if Float.is_nan diff then 0
-             else if diff > 0. then 1
-             else if diff < 0. then -1
-             else 0)
-      |> List.filteri (fun i _ -> i < max_frecency_entries));
-  entry
-
-(* Load + self-heal: rewrite valid retained entries, enforcing cap *)
 let load_history state_dir =
   let path = history_path state_dir in
   let text =

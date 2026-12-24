@@ -28,30 +28,22 @@
    unsupported-package wording instead of being silently sent to
    the wrong wire protocol. *)
 
-type route =
-  | Claude_agent
-  | Openai_chat
-  | Anthropic_messages
-  | Mistral_chat
-  | Cohere_chat
-  | Alibaba_chat
-  | Alibaba_messages
+(* Lite: only the OpenAI Chat Completions and Anthropic Messages
+   wire protocols are compiled in (they cover the free models and
+   every OpenAI/Anthropic-compatible provider). The Claude Agent,
+   Mistral, Cohere and Alibaba native adapters are not included in
+   this lite build; their packages resolve to no route and the
+   caller reports that explicitly. *)
+type route = Openai_chat | Anthropic_messages
 
 let route_to_string = function
-  | Claude_agent -> Claude_agent.package
   | Openai_chat -> Provider_openai.adapter
   | Anthropic_messages -> Provider_anthropic.adapter
-  | Mistral_chat -> Provider_mistral.adapter
-  | Cohere_chat -> Provider_cohere.adapter
-  | Alibaba_chat -> Provider_alibaba.chat_adapter
-  | Alibaba_messages -> Provider_alibaba.messages_adapter
 
 (* model-request.ts unsupportedParts api name per route. *)
 let route_api_name = function
-  | Claude_agent -> "messages"
-  | Openai_chat | Mistral_chat | Cohere_chat | Alibaba_chat ->
-      "chat-completions"
-  | Anthropic_messages | Alibaba_messages -> "messages"
+  | Openai_chat -> "chat-completions"
+  | Anthropic_messages -> "messages"
 
 type auth_source =
   | Stored_credential of string
@@ -153,11 +145,7 @@ type config = {
      interactions routes only. *)
   verbatim_system : bool;
   native_safety : (string * string) list option;
-  (* Claude Agent: the session directory the local `claude`
-     process runs in, and its plugin storage (catalog models +
-     session records). *)
   directory : string;
-  claude_storage : Claude_agent.storage option;
 }
 
 (* ---------- tool definitions ---------- *)
@@ -2321,7 +2309,7 @@ let create ~catalog ~credentials ?(getenv = Provider_env.getenv)
     ?(catalog_mode = Codemode.plain_mode) ?(catalog_image = true)
     ?(catalog_video = true) ?catalog_artifact_description ?catalog_state ?on_catalog_state
     ?catalog_state_on_change ?(request_kind = "primary") ?output_cap
-    ?(verbatim_system = false) ?native_safety ?directory ?claude_storage () =
+    ?(verbatim_system = false) ?native_safety ?directory () =
   {
     catalog;
     credentials;
@@ -2380,7 +2368,6 @@ let create ~catalog ~credentials ?(getenv = Provider_env.getenv)
     verbatim_system;
     native_safety;
     directory = Option.value directory ~default:(Sys.getcwd ());
-    claude_storage;
   }
 
 (* ---------- errors ---------- *)
@@ -2657,37 +2644,8 @@ let error_of_transport (error : Provider_transport.error) =
 (* google-ai-plan http.response hook: quota/limit/eligibility
    answers are rewritten before classification (402 shown once,
    burst 429 keeps Retry-After and retries). *)
-let error_of_transport_for provider_id (error : Provider_transport.error) =
-  if provider_id <> "google-ai-plan" then error_of_transport error
-  else
-    match (error.status, error.body) with
-    | Some status, Some body -> (
-        let retry_after_header =
-          List.find_map
-            (fun (name, value) ->
-              if String.lowercase_ascii name = "retry-after" then
-                float_of_string_opt (String.trim value)
-              else None)
-            error.headers
-        in
-        match
-          Subscription_models.Google_quota.rewrite_error ~status ~body
-            ~retry_after_header
-        with
-        | Some (429, message, retry_after_s) ->
-            make_provider_error ~retryable:true
-              ~type_:"provider.rate-limit" ~message ~status:429
-              ?retry_after_ms:
-                (Option.map
-                   (fun seconds -> int_of_float (seconds *. 1000.))
-                   retry_after_s)
-              ~body ?http:error.http ?delivery:error.delivery ()
-        | Some (status, message, _) ->
-            make_provider_error ~retryable:false ~type_:"provider.quota"
-              ~message ~status ~body ?http:error.http
-              ?delivery:error.delivery ()
-        | None -> error_of_transport error)
-    | _ -> error_of_transport error
+let error_of_transport_for _provider_id (error : Provider_transport.error) =
+  error_of_transport error
 
 (* ---------- JSON helpers ---------- *)
 
@@ -3034,24 +2992,6 @@ let route_of_package package =
     ]
   in
   if
-    package = Claude_agent.package
-    || package = "aisdk:" ^ Claude_agent.package
-  then Some Claude_agent
-  else if
-    package = "@opencode/ai/providers/mistral"
-    || package = "aisdk:@ai-sdk/mistral" || package = "@ai-sdk/mistral"
-  then Some Mistral_chat
-  else if
-    package = "@opencode/ai/providers/cohere"
-    || package = "aisdk:@ai-sdk/cohere" || package = "@ai-sdk/cohere"
-  then Some Cohere_chat
-  else if
-    package = "@opencode/ai/providers/alibaba"
-    || package = "@opencode/ai/providers/alibaba/chat"
-  then Some Alibaba_chat
-  else if package = "@opencode/ai/providers/alibaba/messages" then
-    Some Alibaba_messages
-  else if
     List.mem package anthropic_packages
     || ends_with "/messages" package
        && starts_with "@opencode/ai/providers/" package
@@ -3134,10 +3074,7 @@ let join_url ?provider_id route base_url =
     if ends_with path base then base else base ^ path
   in
   match route with
-  | Claude_agent -> base
-  | Openai_chat | Alibaba_chat -> append Provider_openai.path
-  | Mistral_chat -> append Provider_mistral.path
-  | Cohere_chat -> append Provider_cohere.path
+  | Openai_chat -> append Provider_openai.path
   | Anthropic_messages ->
       (* anthropic-messages.ts endpoint: provider "anthropic" gets
          /messages?beta=true, every other provider plain /messages. *)
@@ -3149,20 +3086,15 @@ let join_url ?provider_id route base_url =
       if ends_with Provider_anthropic.path base then base ^ (if provider_id = Some "anthropic" then "?beta=true" else "")
       else if base = "https://api.anthropic.com" then base ^ "/v1" ^ path
       else base ^ path
-  | Alibaba_messages -> append Provider_anthropic.path
 
 let default_base_url route package provider_id =
   match route with
-  | Claude_agent -> Some ""
   | Anthropic_messages -> Some Provider_anthropic.default_base_url
-  | Mistral_chat -> Some Provider_mistral.default_base_url
-  | Cohere_chat -> Some Provider_cohere.default_base_url
-  | Alibaba_chat | Alibaba_messages -> None
   | Openai_chat ->
       if package = "@opencode/ai/providers/cohere/chat" then
-        Some Provider_cohere.compatibility_base_url
+        Some "https://api.cohere.ai/compatibility/v1"
       else if package = "@opencode/ai/providers/meta/chat" then
-        Some Provider_meta.default_base_url
+        Some "https://api.meta.ai/v1"
       else if
         package = "@opencode/ai/providers/openai/chat"
         || provider_id = "openai"
@@ -3327,20 +3259,6 @@ let identity_apply _config snapshot headers =
            ())
 
 let resolve_auth config snapshot model route settings =
-  (* Claude Agent auth is the local `claude auth login`
-     subscription state (external claude-login); settings
-     apiKey/authToken/baseURL/headers/body become child env in
-     Claude_agent_proc.connection_env, never HTTP auth. Login is
-     checked when the process opens. *)
-  if route = Claude_agent then
-    Ok
-      ( Provider_transport.No_auth,
-        Keyless,
-        Option.map
-          (fun (entry : Credential.entry) -> entry.id)
-          (Credential.active_entry config.credentials
-             (integration_id snapshot)) )
-  else
   let provider = snapshot.Models_catalog.provider in
   let credential =
     Credential.active_entry config.credentials (integration_id snapshot)
@@ -3572,8 +3490,13 @@ let resolve config (request : Session_runner.request) =
               | None ->
                   Error
                     (no_route
-                       (Printf.sprintf "Unsupported package for %s/%s: %s"
-                          model.provider_id model.id package))
+                       (Printf.sprintf
+                          "Unsupported package for %s/%s: %s. %s"
+                          model.provider_id model.id package
+                          (Lite_stub.unavailable
+                             "this provider's native protocol (use an \
+                              OpenAI/Anthropic-compatible provider, or \
+                              the full build)")))
               | Some route ->
                   let settings =
                     merge_json_options
@@ -3586,24 +3509,6 @@ let resolve config (request : Session_runner.request) =
                   in
                   let base_url =
                     match route with
-                    | Claude_agent -> Ok ""
-                    | Alibaba_chat | Alibaba_messages -> (
-                        (* providers/alibaba.ts placement: an explicit
-                           baseURL replaces every API base; otherwise
-                           region (+ workspaceID) selects the host. *)
-                        match
-                          Provider_alibaba.resolve_placement
-                            ?region:(json_string_field "region" settings)
-                            ?workspace_id:
-                              (json_string_field "workspaceID" settings)
-                            ?base_url:(json_string_field "baseURL" settings)
-                            ()
-                        with
-                        | Ok placement ->
-                            Ok
-                              (Provider_alibaba.base_url_of placement
-                                 (route_api_name route))
-                        | Error error -> Error (no_route error.message))
                     | _ -> (
                         match
                           first_some
@@ -3704,8 +3609,7 @@ let resolve config (request : Session_runner.request) =
                                    headers
                                  @ [
                                      ( "user-agent",
-                                       Subscription_models.Google_quota
-                                       .user_agent config.app_version );
+                                       "opencode/" ^ config.app_version );
                                    ]
                              | "openai" -> (
                                  match openai_oauth_method config with
@@ -3781,16 +3685,7 @@ let resolve config (request : Session_runner.request) =
                                    add "X-Interaction-Id" request.session_id
                                      headers
                                  in
-                                 (* model.request hook: Auto session
-                                    token only for the picked model. *)
-                                 (match
-                                    Subscription_models.Copilot_auto
-                                    .session_token_header request.session_id
-                                      model.model_id
-                                  with
-                                  | Some (name, value) ->
-                                      set name value headers
-                                  | None -> headers)
+                                 headers
                              | _ -> headers
                            in
                            match identity_apply config snapshot headers with
@@ -4478,253 +4373,6 @@ let anthropic_messages ?paths ?(keep_effort_markers = false)
 
 (* Native message lowering for Mistral/Cohere/Alibaba, sharing the
    canonical user parts (AttachmentPaths included). *)
-let canonical_user_parts ?paths (message : Message.t) =
-  match user_parts ?paths message with
-  | Some parts -> parts
-  | None ->
-      let text = user_text message in
-      if text = "" then [] else [ Ai_core.Content_part.Text text ]
-
-let mistral_messages ?paths (request : Session_runner.request) =
-  List.concat_map
-    (function
-      | Message.User _ as message ->
-          let parts = canonical_user_parts ?paths message in
-          if parts = [] then []
-          else [ Provider_mistral.user_of_canonical parts ]
-      | Message.Synthetic { text; _ } ->
-          [ Provider_mistral.User [ Provider_mistral.Text text ] ]
-      | (Message.LocationSwitched _ | Message.Skill _ | Message.Shell _) as message ->
-          (match Message.llm_user_text message with
-           | Some text -> [ Provider_mistral.User [ Provider_mistral.Text text ] ]
-           | None -> [])
-      | Message.System { text; _ } -> [ Provider_mistral.System text ]
-      | Message.Assistant { content; _ } ->
-          reject_compaction ~route:"Mistral Chat" content;
-          let text, reasoning, _signature, calls, _results =
-            assistant_parts content
-          in
-          let parts =
-            (match reasoning with
-             | Some reasoning ->
-                 [
-                   Provider_mistral.AReasoning
-                     { text = reasoning; native_thinking = None };
-                 ]
-             | None -> [])
-            @ (if text = "" then [] else [ Provider_mistral.AText text ])
-            @ List.map
-                (fun call -> Provider_mistral.ATool_call call)
-                calls
-          in
-          let assistant =
-            if parts = [] then [] else [ Provider_mistral.Assistant parts ]
-          in
-          let results =
-            tool_result_details content
-            |> List.filter (fun result -> not result.executed)
-            |> List.map (fun result ->
-                   {
-                     Provider_mistral.id = result.id;
-                     name = result.name;
-                     result =
-                       `Content
-                         (List.map
-                            (function
-                              | Message.ToolText { text } ->
-                                  Provider_mistral.CText text
-                              | Message.ToolFile { uri; mime; name } ->
-                                  Provider_mistral.CFile { mime; uri; name })
-                            (if result.content = [] then
-                               [ Message.ToolText { text = result.text } ]
-                             else result.content));
-                   })
-          in
-          assistant
-          @
-          if results = [] then []
-          else [ Provider_mistral.Tool_results results ]
-      | Message.AgentSelected _ | Message.ModelSelected _ | Message.Idle _
-      | Message.Compaction _ ->
-          [])
-    (Compaction.window_history request.history)
-
-let cohere_messages ?paths (request : Session_runner.request) =
-  List.concat_map
-    (function
-      | Message.User _ as message ->
-          let parts = canonical_user_parts ?paths message in
-          if parts = [] then []
-          else [ Provider_cohere.user_of_canonical parts ]
-      | Message.Synthetic { text; _ } ->
-          [ Provider_cohere.User [ Provider_cohere.Text text ] ]
-      | (Message.LocationSwitched _ | Message.Skill _ | Message.Shell _) as message ->
-          (match Message.llm_user_text message with
-           | Some text -> [ Provider_cohere.User [ Provider_cohere.Text text ] ]
-           | None -> [])
-      | Message.System { text; _ } -> [ Provider_cohere.System_update text ]
-      | Message.Assistant { content; _ } ->
-          reject_compaction ~route:"Cohere Chat" content;
-          let text, reasoning, _signature, calls, _results =
-            assistant_parts content
-          in
-          let parts =
-            (match reasoning with
-             | Some reasoning -> [ Provider_cohere.Thinking reasoning ]
-             | None -> [])
-            @ (if text = "" then [] else [ Provider_cohere.Text text ])
-            @ List.map
-                (fun (call : Provider_openai.tool_call) ->
-                  Provider_cohere.Tool_call
-                    { id = call.id; name = call.name; input = call.input })
-                calls
-          in
-          let assistant =
-            if parts = [] then [] else [ Provider_cohere.Assistant parts ]
-          in
-          let results =
-            tool_result_details content
-            |> List.filter (fun result -> not result.executed)
-            |> List.map (fun result ->
-                   Provider_cohere.Tool_result
-                     {
-                       id = result.id;
-                       name = result.name;
-                       result =
-                         (if
-                            List.exists
-                              (function
-                                | Message.ToolFile _ -> true | _ -> false)
-                              result.content
-                          then
-                            Provider_cohere.Content_result
-                              (List.map
-                                 (function
-                                   | Message.ToolText { text } ->
-                                       Provider_cohere.Tool_text text
-                                   | Message.ToolFile { uri; mime; _ } ->
-                                       Provider_cohere.Tool_file
-                                         { mime; uri })
-                                 result.content)
-                          else Provider_cohere.Text_result result.text);
-                     })
-          in
-          assistant @ results
-      | Message.AgentSelected _ | Message.ModelSelected _ | Message.Idle _
-      | Message.Compaction _ ->
-          [])
-    (Compaction.window_history request.history)
-
-let alibaba_chat_messages ?paths (request : Session_runner.request) =
-  let system =
-    List.filter (fun text -> text <> "") request.system
-    |> List.map (fun text -> Provider_alibaba.Chat_system text)
-  in
-  let history =
-    List.concat_map
-      (function
-        | Message.User _ as message -> (
-            match user_parts ?paths message with
-            | Some parts -> [ Provider_alibaba.Chat_user_content parts ]
-            | None ->
-                let text = user_text message in
-                if text = "" then [] else [ Provider_alibaba.Chat_user text ])
-        | Message.Synthetic { text; _ } ->
-            [ Provider_alibaba.Chat_user text ]
-        | (Message.LocationSwitched _ | Message.Skill _ | Message.Shell _) as message ->
-            (match Message.llm_user_text message with
-             | Some text -> [ Provider_alibaba.Chat_user text ]
-             | None -> [])
-        | Message.System { text; _ } ->
-            [ Provider_alibaba.Chat_system_update text ]
-        | Message.Assistant { content; _ } ->
-            reject_compaction ~route:"OpenAI Chat" content;
-            let text, reasoning, _signature, calls, results =
-              assistant_parts content
-            in
-            let assistant =
-              if text = "" && reasoning = None && calls = [] then []
-              else
-                [
-                  Provider_alibaba.Chat_assistant
-                    { text; reasoning; tool_calls = calls };
-                ]
-            in
-            assistant
-            @ List.map
-                (fun (id, content, _is_error, parts) ->
-                  match parts with
-                  | Some parts ->
-                      Provider_alibaba.Chat_tool_result_content
-                        { id; content = parts }
-                  | None ->
-                      Provider_alibaba.Chat_tool_result { id; content })
-                results
-        | Message.AgentSelected _ | Message.ModelSelected _ | Message.Idle _
-        | Message.Compaction _ ->
-            [])
-      (Compaction.window_history request.history)
-  in
-  system @ history
-
-let alibaba_messages_messages ?paths (request : Session_runner.request) =
-  List.concat_map
-    (function
-      | Message.User _ as message -> (
-          match user_parts ?paths message with
-          | Some parts ->
-              [ Provider_alibaba.Messages_user_content parts ]
-          | None ->
-              let text = user_text message in
-              if text = "" then []
-              else [ Provider_alibaba.Messages_user text ])
-      | Message.Synthetic { text; _ } ->
-          [ Provider_alibaba.Messages_user text ]
-        | (Message.LocationSwitched _ | Message.Skill _ | Message.Shell _) as message ->
-            (match Message.llm_user_text message with
-             | Some text -> [ Provider_alibaba.Messages_user text ]
-             | None -> [])
-      | Message.System { text; _ } ->
-          [ Provider_alibaba.Messages_system_update text ]
-      | Message.Assistant { content; _ } ->
-          let text, thinking, signature, calls, results =
-            assistant_parts content
-          in
-          let reasoning =
-            match thinking with
-            | Some thinking ->
-                [ { Provider_alibaba.text = thinking; signature } ]
-            | None -> []
-          in
-          let assistant =
-            if text = "" && reasoning = [] && calls = [] then []
-            else
-              [
-                Provider_alibaba.Messages_assistant
-                  { text; reasoning; tool_calls = calls };
-              ]
-          in
-          List.map
-            (fun (provider, _id, _encrypted, text) ->
-              Provider_alibaba.Messages_assistant_compaction
-                { provider; text })
-            (compaction_parts content)
-          @ assistant
-          @ List.map
-              (fun (id, content, is_error, parts) ->
-                match parts with
-                | Some parts ->
-                    Provider_alibaba.Messages_tool_result_content
-                      { id; content = parts; is_error }
-                | None ->
-                    Provider_alibaba.Messages_tool_result
-                      { id; content; is_error })
-              results
-      | Message.AgentSelected _ | Message.ModelSelected _ | Message.Idle _
-      | Message.Compaction _ ->
-          [])
-    (Compaction.window_history request.history)
-
 (* History System messages are chronological updates lowered in
    place (native/wrapped), never hoisted into top-level system. *)
 let anthropic_system (request : Session_runner.request) =
@@ -5260,18 +4908,6 @@ let native_json settings overlay keys =
        keys)
 
 let native_keys_of_route = function
-  | Mistral_chat -> Provider_mistral.native_keys
-  | Cohere_chat -> Provider_cohere.native_keys
-  | Alibaba_chat ->
-      [
-        "reasoningEffort"; "enableThinking"; "thinkingBudget";
-        "preserveThinking"; "clearThinking"; "thinking"; "toolStream";
-        "parallelToolCalls"; "repetitionPenalty"; "responseFormat";
-        "enableSearch"; "searchOptions"; "region"; "workspaceID";
-      ]
-  | Alibaba_messages ->
-      [ "effort"; "thinking"; "region"; "workspaceID" ]
-  | Claude_agent -> []
   | Anthropic_messages ->
       [
         "thinking"; "contextManagement"; "context_management"; "metadata";
@@ -5288,14 +4924,6 @@ let body_or_fail = function
 let prepare_inner config (request : Session_runner.request) =
   match resolve config request with
   | Error _ as error -> error
-  | Ok resolved when resolved.route = Claude_agent ->
-      (* No HTTP request exists for Claude Agent; the transport
-         request is a placeholder and [stream] dispatches to the
-         local process instead. *)
-      Ok
-        ( resolved,
-          Provider_transport.make_request ~url:"" ~body:""
-            ~timeouts:resolved.timeouts ~curl_path:config.curl_path () )
   | Ok resolved ->
       let request = optimize_system config request resolved.model in
       (* model-request.ts prepare: unsupportedParts, then
@@ -5587,178 +5215,14 @@ let prepare_inner config (request : Session_runner.request) =
               }
             in
             Provider_anthropic.body provider_request
-        | Mistral_chat ->
-            let native =
-              native_json settings overlay Provider_mistral.native_keys
-            in
-            let field name = Provider_openai.field name native in
-            let options =
-              {
-                Provider_mistral.safe_prompt =
-                  (match field "safePrompt" with
-                   | Some (Message.Bool value) -> Some value
-                   | _ -> None);
-                document_image_limit =
-                  Provider_openai.float_field "documentImageLimit" native;
-                document_page_limit =
-                  Provider_openai.float_field "documentPageLimit" native;
-                parallel_tool_calls =
-                  (match field "parallelToolCalls" with
-                   | Some (Message.Bool value) -> Some value
-                   | _ -> None);
-                reasoning_effort =
-                  Provider_openai.string_field "reasoningEffort" native;
-                prompt_mode_reasoning =
-                  field "promptMode" = Some (Message.String "reasoning");
-                prompt_cache_key =
-                  Provider_openai.string_field "promptCacheKey" native;
-              }
-            in
-            let provider_request =
-              {
-                (Provider_mistral.default_request
-                   ~provider:resolved.model.provider_id
-                   ~model:resolved.model.model_id
-                   (mistral_messages ?paths request))
-                with
-                Provider_mistral.system =
-                  List.filter (fun text -> text <> "") request.system;
-                tools;
-                max_tokens;
-                temperature;
-                top_p = generation_float [ "topP"; "top_p" ] settings overlay;
-                frequency_penalty =
-                  generation_float
-                    [ "frequencyPenalty"; "frequency_penalty" ]
-                    settings overlay;
-                presence_penalty =
-                  generation_float
-                    [ "presencePenalty"; "presence_penalty" ]
-                    settings overlay;
-                seed = generation_int [ "seed" ] settings overlay;
-                stop = generation_stop settings overlay;
-                (* mistral-chat.ts: options.promptCacheKey, else the
-                   request affinity unclamped, unless affinity is
-                   explicitly false or caching is off. *)
-                affinity = Some (request_affinity config request);
-                cache_none = cache_none_of settings;
-                cache_affinity =
-                  prompt_cache_affinity
-                    ~provider_id:resolved.model.provider_id
-                    ~package:resolved.package ~settings;
-                options;
-              }
-            in
-            body_or_fail (Provider_mistral.body provider_request)
-        | Cohere_chat ->
-            let native =
-              native_json settings overlay Provider_cohere.native_keys
-            in
-            let thinking =
-              match Provider_openai.field "thinking" native with
-              | Some (Message.Object fields) ->
-                  Some
-                    {
-                      Provider_cohere.thinking_type =
-                        Provider_openai.string_field "type"
-                          (Message.Object fields);
-                      token_budget =
-                        Provider_openai.int_field "tokenBudget"
-                          (Message.Object fields);
-                    }
-              | _ -> None
-            in
-            let provider_request =
-              {
-                (Provider_cohere.default_request
-                   ~provider:resolved.model.provider_id
-                   ~model:resolved.model.model_id
-                   (cohere_messages ?paths request))
-                with
-                Provider_cohere.system =
-                  List.filter (fun text -> text <> "") request.system;
-                tools =
-                  List.map
-                    (fun (tool : Provider_openai.tool) ->
-                      Provider_cohere.tool ~name:tool.name
-                        ~description:tool.description tool.input_schema)
-                    tools;
-                max_tokens;
-                temperature;
-                top_p = generation_float [ "topP"; "top_p" ] settings overlay;
-                top_k = generation_int [ "topK"; "top_k" ] settings overlay;
-                frequency_penalty =
-                  generation_float
-                    [ "frequencyPenalty"; "frequency_penalty" ]
-                    settings overlay;
-                presence_penalty =
-                  generation_float
-                    [ "presencePenalty"; "presence_penalty" ]
-                    settings overlay;
-                seed = generation_int [ "seed" ] settings overlay;
-                stop = generation_stop settings overlay;
-                thinking;
-              }
-            in
-            body_or_fail (Provider_cohere.body provider_request)
-        | Alibaba_chat ->
-            let provider_request =
-              {
-                (Provider_alibaba.default_chat_request
-                   ~model:resolved.model.model_id
-                   (alibaba_chat_messages ?paths request))
-                with
-                Provider_alibaba.tools;
-                max_tokens;
-                temperature;
-                top_p = generation_float [ "topP"; "top_p" ] settings overlay;
-                top_k = generation_int [ "topK"; "top_k" ] settings overlay;
-                native =
-                  native_json settings overlay
-                    (native_keys_of_route Alibaba_chat);
-                cache = cache_policy_of_settings settings;
-                cache_explicit = cache_explicit_of_settings settings;
-                freeform_formats =
-                  Option.value resolved.model.capabilities.tools_freeform
-                    ~default:[];
-              }
-            in
-            body_or_fail (Provider_alibaba.chat_body provider_request)
-        | Claude_agent ->
-            (* Unreachable: prepare bypasses HTTP for Claude Agent. *)
-            Message.Object []
-        | Alibaba_messages ->
-            let provider_request =
-              {
-                (Provider_alibaba.default_messages_request
-                   ~model:resolved.model.model_id
-                   (alibaba_messages_messages ?paths request))
-                with
-                Provider_alibaba.system = anthropic_system request;
-                tools;
-                max_tokens;
-                temperature;
-                top_p = generation_float [ "topP"; "top_p" ] settings overlay;
-                top_k = generation_int [ "topK"; "top_k" ] settings overlay;
-                native =
-                  native_json settings overlay
-                    (native_keys_of_route Alibaba_messages);
-                cache = cache_policy_of_settings settings;
-                cache_explicit = cache_explicit_of_settings settings;
-              }
-            in
-            body_or_fail (Provider_alibaba.messages_body provider_request)
       in
       let body =
         Provider3_wire.append_hosted Provider3_wire.Tools_array body
           (Provider3_wire.validate_hosted
              ~kind:
                (match resolved.route with
-                | Anthropic_messages | Alibaba_messages ->
-                    Provider3_wire.Hosted_anthropic
-                | Mistral_chat -> Provider3_wire.Hosted_mistral
-                | Cohere_chat -> Provider3_wire.Hosted_cohere
-                | Openai_chat | Alibaba_chat | Claude_agent -> Provider3_wire.Hosted_chat)
+                | Anthropic_messages -> Provider3_wire.Hosted_anthropic
+                | Openai_chat -> Provider3_wire.Hosted_chat)
              ~model_id:resolved.model.model_id
              ?sanitizer:(Provider3_wire.sanitizer_of_settings settings)
              (Provider3_wire.hosted_declarations settings overlay))
@@ -5783,7 +5247,7 @@ let prepare_inner config (request : Session_runner.request) =
         merge_header_options
           [
             (match resolved.route with
-             | Anthropic_messages | Alibaba_messages ->
+             | Anthropic_messages ->
                  Some
                    [
                      ("anthropic-version", "2023-06-01");
@@ -5800,9 +5264,7 @@ let prepare_inner config (request : Session_runner.request) =
                               resolved.headers)
                          body );
                    ]
-             | Openai_chat | Mistral_chat | Cohere_chat | Alibaba_chat
-                | Claude_agent ->
-                 None);
+             | Openai_chat -> None);
             Some resolved.headers;
             Some (session_headers config request);
             (* xai.ts: OpenAIChat api adds x-grok-conv-id from
@@ -5838,128 +5300,6 @@ let prepare config request =
     Error
       (make_provider_error ~type_:"provider.invalid-request" ~message ())
 
-(* Claude Agent dispatch: no HTTP prepare/transport. The request
-   kind header (x-opencode-claude-agent-kind) and session header
-   (x-opencode-session-id) of the original become fields here:
-   primary runs on the session's parked process with tools and
-   the claude_code preset system; compaction/generate are
-   throwaway branches forked from the session's transcript with
-   tools and the same preset; title and other utility kinds run
-   tool-less with opencode's own system prompt. A primary call
-   on a forked session snapshots its parent; the configDir pool
-   rotates accounts on a limit refusal.
-   Streaming only, as the original's doGenerate throws. *)
-let stream_claude_agent ?on_event config (request : Session_runner.request)
-    resolved =
-  let events = ref [] in
-  let emit event =
-    events := event :: !events;
-    config.on_event event;
-    Option.iter (fun callback -> callback event) on_event
-  in
-  let kind = config.request_kind in
-  let primary = kind = "primary" in
-  let branch = kind = "generate" || kind = "compaction" in
-  let tools =
-    if (primary || branch) && resolved.model.capabilities.tools then
-      List.map
-        (fun (tool : Provider_openai.tool) ->
-          {
-            Claude_agent_proc.name = tool.name;
-            description = tool.description;
-            input_schema = json_of_message_json tool.input_schema;
-          })
-        config.tools
-    else []
-  in
-  let system =
-    if primary || branch then
-      Claude_agent.primary_system ~role:request.agent.Agent.system
-        ~instructions:
-          (Claude_agent.instructions_of_system_parts request.system)
-    else Claude_agent.utility_system request.system
-  in
-  let effort =
-    match resolved.variant with
-    | Some variant when List.mem variant.id Claude_agent.efforts ->
-        Some variant.id
-    | _ -> json_string_field "effort" resolved.settings
-  in
-  let max_output_tokens =
-    match
-      first_some
-        [
-          json_int_field "maxTokens" resolved.settings;
-          json_int_field "maxOutputTokens" resolved.settings;
-        ]
-    with
-    | Some tokens when tokens > 0 -> Some tokens
-    | _ -> None
-  in
-  let connection =
-    Claude_agent_proc.connection_env config.getenv
-      ~settings:resolved.settings ~headers:(Some resolved.headers)
-      ~body:resolved.body_overlay
-  in
-  let storage =
-    match config.claude_storage with
-    | Some storage -> storage
-    | None -> Claude_agent.default_storage ()
-  in
-  try
-    Claude_agent.run
-      {
-        Claude_agent.session_id =
-          (if primary then Some request.session_id else None);
-        source_id =
-          (if primary then config.fork_session_id
-           else if branch then Some request.session_id
-           else None);
-        config_dirs =
-          Claude_agent_proc.config_dirs config.getenv
-            (match resolved.settings with
-             | Some settings -> Json.find "configDir" settings
-             | None -> None);
-        watch = None;
-        model = resolved.model.model_id;
-        effort = Claude_agent.parse_effort effort;
-        max_output_tokens;
-        connection;
-        system;
-        prompt =
-          Claude_agent.prompt_of_history
-            ?paths:(config.attachment_paths request.history)
-            request.history;
-        tools;
-        emit;
-        directory = config.directory;
-        getenv = config.getenv;
-        storage;
-      };
-    Ok (List.rev !events)
-  with
-  | Claude_agent.Failure failure ->
-      let type_ =
-        if failure.limited then "provider.quota"
-        else if
-          Provider_openai.contains_ci failure.message "not logged in"
-          || Provider_openai.contains_ci failure.message
-               "Install Claude Code"
-        then "provider.auth"
-        else
-          match failure.status with
-          | Some status when status >= 500 -> "provider.internal"
-          | Some 429 -> "provider.rate-limit"
-          | _ -> "provider.unknown"
-      in
-      Error
-        (make_provider_error ~retryable:false ~type_
-           ~message:failure.message ?status:failure.status
-           ?retry_after_ms:failure.retry_after_ms ?body:failure.body ())
-  | Failure message ->
-      Error
-        (make_provider_error ~type_:"provider.invalid-request" ~message ())
-
 let stream ?on_event ?(include_raw = false) ?prepared config request =
   (* runner/{llm,step}.ts recoverMedia: a MediaLimit /
      PayloadTooLarge failure before any output records the learned
@@ -5973,39 +5313,12 @@ let stream ?on_event ?(include_raw = false) ?prepared config request =
       | _ -> prepare config request
     with
     | Error _ as error -> error
-    | Ok (resolved, _)
-      when resolved.route = Claude_agent ->
-        stream_claude_agent ?on_event config request resolved
     | Ok (resolved, transport_request) ->
         let events = ref [] in
         let emit event =
           events := event :: !events;
           config.on_event event;
           Option.iter (fun callback -> callback event) on_event
-        in
-        let stream_parser ~include_done ~create ~step ~finish =
-          let parser = create () in
-          let on_payload payload =
-            match step parser payload with
-            | Ok events -> List.iter emit events
-            | Error error ->
-                raise (Provider_transport.Provider_error error)
-          in
-          try
-            match
-              Provider_transport.send_sse ~include_done
-                transport_request ~on_payload
-            with
-            | Error error -> Error error
-            | Ok info -> (
-                match finish parser with
-                | Ok events ->
-                    List.iter emit events;
-                    Ok info
-                | Error error ->
-                    Error (Provider_transport.of_provider_error error))
-          with Provider_transport.Provider_error error ->
-            Error (Provider_transport.of_provider_error error)
         in
         let custom_tools =
           Provider_openai.custom_tools config.tools
@@ -6024,30 +5337,6 @@ let stream ?on_event ?(include_raw = false) ?prepared config request =
           | Anthropic_messages ->
               Provider_transport.stream_anthropic ~include_raw
                 transport_request ~on_event:emit
-          | Mistral_chat ->
-              stream_parser ~include_done:true
-                ~create:(fun () ->
-                  Provider_mistral.create_parser ~include_raw ())
-                ~step:Provider_mistral.step
-                ~finish:Provider_mistral.finish_events
-          | Cohere_chat ->
-              stream_parser ~include_done:false
-                ~create:(fun () ->
-                  Provider_cohere.create_parser ~include_raw ())
-                ~step:Provider_cohere.step
-                ~finish:Provider_cohere.finish_events
-          | Alibaba_chat ->
-              Provider_transport.stream_openai ~metadata_key:"alibaba"
-                ~include_raw ~custom_tools transport_request ~on_event:emit
-          | Alibaba_messages ->
-              Provider_transport.stream_anthropic ~metadata_key:"alibaba"
-                ~include_raw transport_request ~on_event:emit
-          | Claude_agent ->
-              (* Unreachable: dispatched above. *)
-              Error
-                (Provider_transport.make_error ~problem:"unknown"
-                   ~message:"Claude Agent models only support streaming"
-                   ())
         in
         (match result with
          | Ok _ -> Ok (List.rev !events)

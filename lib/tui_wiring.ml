@@ -69,7 +69,7 @@ type data = {
   session_tabs_enabled : bool;
   candidates : Tui_input.candidates;
   commands : Tui_dialog.command list;
-  themes : Tui_themes.registry;
+  themes : Lite_stub.Themes.registry;
   theme_name : string;
   theme_mode : Tui_theme.mode;
   screens : Tui_screens.data;
@@ -108,7 +108,7 @@ let empty_data =
     session_tabs_enabled = true;
     candidates = Tui_input.no_candidates;
     commands = Tui_dialog.default_commands;
-    themes = Tui_themes.empty_registry;
+    themes = Lite_stub.Themes.empty_registry;
     theme_name = "opencode";
     theme_mode = Tui_theme.Dark;
     screens = Tui_screens.default_data;
@@ -1335,7 +1335,7 @@ let data_of ?commands ?(plugin_commands = []) ?(server_commands = [])
     match themes with
     | Some themes -> (themes, true)
     | None ->
-        Tui_themes.discover_registry
+        Lite_stub.Themes.discover_registry
           ~config:(Platform.Paths.current ()).config ~cwd:directory
   in
   let theme_name =
@@ -1533,7 +1533,7 @@ let create_state ?width ?height ?agent ?model ?provider ?variant
   in
   let theme =
     match
-      Tui_themes.resolve
+      Lite_stub.Themes.resolve
         ~new_designs:
           (List.assoc_opt "new-designs" data.screens.experiments_config
           <> Some false)
@@ -2157,7 +2157,7 @@ type hooks = {
   on_workspace_move :
     Tui_app.state ->
     [ `Select | `Move ] ->
-    Worktree.selection ->
+    Lite_stub.Worktree.selection ->
     (Session.t, string) result;
   (* prompt/index.tsx session.cd: move the session (or the home
      location) to the typed directory; Ok session is switched
@@ -2245,12 +2245,12 @@ type hooks = {
      server-side and can block) *)
   on_automations_fetch :
     string ->
-    ((Tui_automations.row list, string) result * bool -> unit) ->
+    ((Lite_stub.Automations.row list, string) result * bool -> unit) ->
     unit;
   on_automation_action :
     string ->
     [ `Pause | `Resume | `Run | `Delete ] ->
-    (Tui_automations.row option * string option -> unit) ->
+    (Lite_stub.Automations.row option * string option -> unit) ->
     unit;
 }
 
@@ -2378,40 +2378,53 @@ let hooks_of_env (env : Tui_data.env) =
   {
     default_hooks with
     on_migration_status =
-      (let cached_db = ref None in
-       fun () ->
-        (* experimental.migration.v1.status over the real database;
-           a missing db is completed, sqlite contention while the
-           migration fork writes is the transient 503 case. The
-           store is opened once and reused across polls. *)
+      (fun () ->
+        (* Lite: v1->v2 migration is not included in this lite
+           build. A legacy v1 "session" table without a completed
+           migration marker reports that explicitly instead of
+           silently pretending the data migrated. *)
         let db_path = env.paths.db in
         if db_path = ":memory:" || not (Sys.file_exists db_path) then
           `Status Tui_screens.Migration_completed
         else
-          let opened =
-            match !cached_db with
-            | Some db -> Ok db
-            | None -> (
-                match Sqlite_store.open_store ~schema:false db_path with
-                | Ok db ->
-                    cached_db := Some db;
-                    Ok db
-                | Error _ as error -> error)
-          in
-          match opened with
+          match Sqlite_store.open_store ~schema:false db_path with
           | Error error -> `Transient (Sqlite_store.error_to_string error)
-          | Ok db -> (
-              match V1_migration.status db with
-              | Ok status ->
-                  if status = V1_migration.Completed then begin
-                    Sqlite_store.close db;
-                    cached_db := None
-                  end;
-                  `Status
-                    (Tui_screens.migration_status_of_json
-                       (V1_migration.status_to_json status))
-              | Error error ->
-                  `Transient (Sqlite_store.error_to_string error)));
+          | Ok db ->
+              let has_table name =
+                match
+                  Sqlite_store.query_one db [ "name" ]
+                    ("FROM sqlite_master WHERE type = 'table' AND name = "
+                    ^ Sqlite_store.sql_text name)
+                with
+                | Ok (Some _) -> true
+                | _ -> false
+              in
+              let legacy = has_table "session" in
+              let completed =
+                if not legacy then true
+                else if not (has_table "kv") then false
+                else
+                  match
+                    Sqlite_store.query_one db [ "value" ]
+                      ("FROM kv WHERE key = "
+                      ^ Sqlite_store.sql_text "migration.v1-v2")
+                  with
+                  | Ok (Some [ Some text ]) -> (
+                      match Json.parse text with
+                      | Ok value ->
+                          Json.find "phase" value
+                          = Some (Json.String "completed")
+                      | Error _ -> false)
+                  | _ -> false
+              in
+              Sqlite_store.close db;
+              if completed then `Status Tui_screens.Migration_completed
+              else
+                `Status
+                  (Tui_screens.Migration_error
+                     (Lite_stub.unavailable
+                        "v1 data migration (run the full build once to \
+                         migrate, then lite can use the same database)")));
     on_session_delete =
       (fun id ->
         match Session_store.remove env.store id with
@@ -2701,7 +2714,7 @@ let hooks_of_env (env : Tui_data.env) =
         in
         if env.deep = None then
           Session_deep.attach_snapshot deep
-          (Snapshot.create ~directory:env.directory
+          (Lite_stub.Snapshot.create ~directory:env.directory
              ~project_directory:env.directory
              ~data:(Platform.Paths.current ()).data
              ~project_id:(Project_id.resolve env.directory)
@@ -2725,7 +2738,7 @@ let hooks_of_env (env : Tui_data.env) =
           in
           if env.deep = None then
             Session_deep.attach_snapshot deep
-              (Snapshot.create ~directory:env.directory
+              (Lite_stub.Snapshot.create ~directory:env.directory
                  ~project_directory:env.directory
                  ~data:(Platform.Paths.current ()).data
                  ~project_id:(Project_id.resolve env.directory)
@@ -4052,13 +4065,13 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
        ticks like mcp_toggles *)
     let automations_mutex = Mutex.create () in
     let automations_fetches :
-        ((Tui_automations.row list, string) result * bool) option ref
+        ((Lite_stub.Automations.row list, string) result * bool) option ref
         list ref =
       ref []
     in
     let automations_actions :
         (string
-        * (Tui_automations.row option * string option) option ref)
+        * (Lite_stub.Automations.row option * string option) option ref)
         list ref =
       ref []
     in
@@ -5407,7 +5420,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                             Some !state.Tui_app.theme_name;
                         state :=
                           Tui_app.set_themes !state
-                            (Tui_themes.register_custom_theme
+                            (Lite_stub.Themes.register_custom_theme
                                !state.Tui_app.themes name document);
                         let next, _ = Tui_app.set_theme !state name in
                         state := next
@@ -5952,8 +5965,8 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
               | Error message ->
                   let title =
                     match selection with
-                    | Worktree.New _ -> "Creating workspace failed"
-                    | Worktree.Directory _ -> "Failed to move session"
+                    | Lite_stub.Worktree.New _ -> "Creating workspace failed"
+                    | Lite_stub.Worktree.Directory _ -> "Failed to move session"
                   in
                   state :=
                     Tui_app.show_toast
@@ -5986,7 +5999,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                     {
                       !state with
                       Tui_app.move_progress =
-                        Some Worktree.move_progress_creating_session;
+                        Some Lite_stub.Worktree.move_progress_creating_session;
                     };
                   draw ~force:true ();
                   (* move.tsx startSubmit: shell/ordinary entries
@@ -6013,7 +6026,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
          | Workspace_move directory ->
              (match
                 hooks.on_workspace_move !state `Move
-                  (Worktree.Directory
+                  (Lite_stub.Worktree.Directory
                      { directory; subdirectory = false })
               with
               | Ok session ->
@@ -6062,11 +6075,11 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                    match (!state).Tui_app.automations with
                    | Some view -> (
                        match
-                         Tui_automations.row_by_id view.av_list id
+                         Lite_stub.Automations.row_by_id view.av_list id
                        with
                        | Some row
-                         when row.Tui_automations.status
-                              = Tui_automations.Paused ->
+                         when row.Lite_stub.Automations.status
+                              = Lite_stub.Automations.Paused ->
                            `Resume
                        | _ -> `Pause)
                    | None -> `Pause)
@@ -6333,7 +6346,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                   let path =
                     Filename.concat dir
                       (Printf.sprintf "session-%s.%s"
-                         (Service.random_uuid ()) ext)
+                         (Lite_stub.Service.random_uuid ()) ext)
                   in
                   (* writeExport: mkdir(dirname, recursive) first *)
                   let rec mkdir_p path =

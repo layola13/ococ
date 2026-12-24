@@ -834,7 +834,7 @@ module Claude_agent = struct
       let keep = min (String.length sanitized) (limit - 11) in
       String.sub sanitized 0 keep
       ^ "_"
-      ^ String.sub (Provider_bedrock.sha256_hex name) 0 10
+      ^ String.sub (Lite_stub.sha256_hex name) 0 10
 
   (* Undefined for a tool we did not offer: Claude Code answers
      those calls itself, without our hooks or server. *)
