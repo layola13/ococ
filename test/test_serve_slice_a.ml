@@ -5047,4 +5047,111 @@ let () =
     (Session_runner.truncate_title emoji49
      = Message.truncate_title emoji49);
 
+  (* D50 (muse 90610): Message empty-response guard remainder.
+     content_visibly_empty / empty_response_continuation /
+     tools_interrupted_error / trailing_empty_assistants shared
+     by drain runner and live serve loop; pin exact legs. *)
+  let text50 text : Message.assistant_content =
+    Message.Text { text; native = None }
+  in
+  let reasoning50 text : Message.assistant_content =
+    Message.Reasoning
+      { text; native = None; time_created = None; time_completed = None }
+  in
+  let tool50 : Message.assistant_content =
+    Message.Tool
+      {
+        id = "call50";
+        name = "read";
+        executed = None;
+        native = None;
+        state =
+          Message.Completed
+            {
+              input = [];
+              content = [ Message.ToolText { text = "ok" } ];
+              metadata = None;
+            };
+        time_created = 1L;
+        time_ran = None;
+        time_completed = None;
+      }
+  in
+  let compaction50 : Message.assistant_content =
+    Message.Compaction_part
+      { provider = "p"; id = None; encrypted = None; text = Some "sum" }
+  in
+  check "D50 visibly empty none" (Message.content_visibly_empty []);
+  check "D50 visibly empty whitespace"
+    (Message.content_visibly_empty [ text50 " \t\n\r " ]);
+  check "D50 visibly empty text"
+    (not (Message.content_visibly_empty [ text50 " x " ]));
+  check "D50 visibly empty reasoning"
+    (Message.content_visibly_empty [ reasoning50 "thinking" ]);
+  check "D50 visibly empty tool compaction"
+    (not (Message.content_visibly_empty [ tool50 ])
+     && not (Message.content_visibly_empty [ compaction50 ]));
+  check "D50 visibly empty mixed"
+    (Message.content_visibly_empty
+       [ reasoning50 "why"; text50 "  " ]
+     && not
+          (Message.content_visibly_empty
+             [ reasoning50 "why"; text50 "answer" ]));
+  check "D50 visibly empty vt ff visible"
+    (not (Message.content_visibly_empty [ text50 "\011\012" ]));
+  check "D50 continuation exact"
+    (Message.empty_response_continuation
+     = "Your last response was empty. Do not apologize or recap. \
+        Provide the response now.");
+  check "D50 interrupted error exact"
+    (Message.tools_interrupted_error.Message.type_ = "aborted"
+     && Message.tools_interrupted_error.Message.message
+        = "Tool execution interrupted"
+     && Message.tools_interrupted_error.Message.status = None
+     && Message.tools_interrupted_error.Message.retryAfterMs = None);
+  let model50 : Message.model_ref =
+    { id = "m50"; providerID = "p50"; variant = None }
+  in
+  let empty_asst50 ?finish ?error () =
+    Message.assistant ~agent:"build" ~model:model50 ?finish ?error
+      [ text50 "  " ]
+  in
+  let stop50 = empty_asst50 ~finish:"stop" () in
+  check "D50 trailing none"
+    (Message.trailing_empty_assistants [] = 0);
+  check "D50 trailing one two"
+    (Message.trailing_empty_assistants [ stop50 ] = 1
+     && Message.trailing_empty_assistants [ stop50; stop50 ] = 2);
+  check "D50 trailing synthetic skipped"
+    (Message.trailing_empty_assistants
+       [ stop50; Message.synthetic "cont"; stop50 ]
+     = 2);
+  check "D50 trailing user breaks"
+    (Message.trailing_empty_assistants
+       [ stop50; Message.user "hi"; stop50 ]
+     = 1);
+  check "D50 trailing nonempty breaks"
+    (Message.trailing_empty_assistants
+       [
+         stop50;
+         Message.assistant_text ~finish:"stop" ~agent:"build"
+           ~model:model50 "answer";
+       ]
+     = 0);
+  check "D50 trailing error breaks"
+    (Message.trailing_empty_assistants
+       [
+         empty_asst50 ~finish:"stop"
+           ~error:Message.tools_interrupted_error ();
+       ]
+     = 0);
+  check "D50 trailing finish legs"
+    (Message.trailing_empty_assistants [ empty_asst50 () ] = 0
+     && Message.trailing_empty_assistants
+          [ empty_asst50 ~finish:"length" () ]
+        = 0
+     && Message.trailing_empty_assistants
+          [ empty_asst50 ~finish:"tool-calls" () ]
+        = 1);
+
   print_endline "test_serve_slice_a ok"
