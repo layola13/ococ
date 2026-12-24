@@ -239,6 +239,90 @@ let replay_add () =
                     if api_key = "" then [ protocol ]
                     else [ api_key; protocol ]))))
 
+(* Web fetched-models panel: fetch, then toggle selection
+   (search via dialog filter), apply only on confirm.
+   Empty group defaults to all selected, otherwise the
+   current models stay selected. *)
+let fetch_models_panel pid gid =
+  let store = Cxu_common.load_store () in
+  match Cxu_common.find_provider store pid with
+  | None -> show_result "Fetch models" (Error "no provider")
+  | Some provider -> (
+      match Cxu_common.find_group provider gid with
+      | None -> show_result "Fetch models" (Error "no group")
+      | Some group -> (
+          match Cxu_common.fetch_models provider group with
+          | Error message ->
+              show_result "Fetch models" (Error message)
+          | Ok fetched ->
+              let current =
+                Cxu_common.get_strings "models" group
+              in
+              let selected = ref fetched in
+              if current <> [] then
+                selected :=
+                  List.filter
+                    (fun model -> List.mem model current)
+                    fetched;
+              let rec loop () =
+                let options =
+                  List.map
+                    (fun model ->
+                      opt ~category:"Fetched models"
+                        ~description:
+                          (if List.mem model !selected then
+                             "selected"
+                           else "not selected")
+                        ((if List.mem model !selected then
+                            "✓ "
+                          else "  ")
+                         ^ model))
+                    fetched
+                  @ [
+                      opt ~category:"Actions" "Select all";
+                      opt ~category:"Actions" "Select none";
+                      opt ~category:"Actions"
+                        (Printf.sprintf "Apply (%d selected)"
+                           (List.length !selected));
+                      opt ~category:"Actions" "Cancel";
+                    ]
+                in
+                match
+                  dialog_select
+                    ~title:"Fetch models · toggle selection"
+                    ~placeholder:"Search fetched models" options
+                with
+                | None -> Ok []
+                | Some i when i < List.length fetched ->
+                    let model = List.nth fetched i in
+                    selected :=
+                      (if List.mem model !selected then
+                         List.filter
+                           (fun item -> item <> model)
+                           !selected
+                       else !selected @ [ model ]);
+                    loop ()
+                | Some i -> (
+                    match i - List.length fetched with
+                    | 0 ->
+                        selected := fetched;
+                        loop ()
+                    | 1 ->
+                        selected := [];
+                        loop ()
+                    | 2 ->
+                        show_result "Fetch models"
+                          (Cxu_common.exec_args "cxu-group-set"
+                             [
+                               pid;
+                               gid;
+                               "models="
+                               ^ String.concat "," !selected;
+                             ])
+                    | _ -> Ok [])
+              in
+              loop ()))
+
 let replay_group_menu provider group =
   let pid = Cxu_common.provider_id provider in
   let gid = Cxu_common.group_id group in
@@ -417,10 +501,7 @@ let replay_group_menu provider group =
             | _ -> loop ())
         | None -> loop ())
     | Some 2 ->
-        show_result "Fetch models"
-          (Cxu_common.exec "cxu-fetch"
-             (Printf.sprintf "%s %s" pid gid))
-        |> ignore;
+        ignore (fetch_models_panel pid gid);
         loop ()
     | Some 3 ->
         ignore
