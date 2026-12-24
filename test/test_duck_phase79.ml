@@ -30,9 +30,9 @@
    too.  Without [column_types] the old as-stored
    tokenization remains (the caller must pass the
    derived types, as the export caller does), and a
-   non-integer content_rowid cell still refuses by
-   name on both sides even though sqlite coerces
-   ('7' -> 7, 'x' -> 0; probe in docs phase 79).
+   non-integer content_rowid cell refused by name on
+   both sides even though sqlite coerces ('7' -> 7,
+   'x' -> 0; phase 80 mirrors the coercion).
    Synthetic fixture only; never touches a real
    opencode.db.  Expected orders are sqlite3 3.45.1
    bm25 orders on the same rows (Python sqlite3
@@ -64,7 +64,7 @@ let temp_dir label =
   (try Unix.mkdir dir 0o700 with Unix.Unix_error _ -> ());
   dir
 
-let contains s needle =
+let _contains s needle =
   let n = String.length s and m = String.length needle in
   let rec go i =
     i + m <= n && (String.sub s i m = needle || go (i + 1))
@@ -359,8 +359,10 @@ let () =
              ~column_types:options2.S.wo_column_types
              "123"))
      = [ 1L ]);
-  (* content_rowid bound: non-integer cell refuses by
-     name in MATCH and export (sqlite would coerce) *)
+  (* content_rowid: phase 79 refused a non-integer
+     cell by name in MATCH and export; phase 80
+     coerces it as sqlite does (Text '7' under an
+     INTEGER declaration is rowid 7) *)
   let bad = Duck_db.open_db () in
   die (Duck_db.create_table bad "src" [ "id"; "a" ]);
   die (Duck_db.create_table bad "ft_bad" [ "a" ]);
@@ -378,16 +380,16 @@ let () =
       wf_pretokenized = false;
       wf_averages = None }
   in
-  check "non-integer content_rowid MATCH refused named"
+  check "non-integer content_rowid MATCH coerces (p80)"
     (match
        S.fts_match_query bad "ft_bad" bad_spec
          ~column_types:
            [ ("src", [ ("id", "INTEGER"); ("a", "TEXT") ]) ]
          "hello"
      with
-     | Error msg -> contains msg "non-integer"
-     | Ok _ -> false);
-  check "non-integer content_rowid export refused named"
+     | Ok [ h ] -> h.S.fm_rowid = 7L
+     | _ -> false);
+  check "non-integer content_rowid export coerces (p80)"
     (match
        S.write_sqlite_file_with_options bad
          { S.no_write_options with
@@ -396,7 +398,7 @@ let () =
            wo_fts5 = [ ("ft_bad", bad_spec) ] }
          (Filename.concat dir "bad.db")
      with
-     | Error msg -> contains msg "non-integer"
-     | Ok _ -> false);
+     | Ok wr -> wr.S.wr_fts5_tables = 1
+     | Error _ -> false);
   Printf.printf "%d/%d ok\n%!" (!total - !failures) !total;
   if !failures > 0 then exit 1

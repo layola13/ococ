@@ -7585,3 +7585,143 @@ duck_db.ml。
 - sqlite3 CLI 子进程：仍在显式 --db
   sqlite、stray/legacy SQL 读者与
   v1/next legacy 源，未动。
+
+## 第八十阶段（2026-12-24，external FTS5 content_rowid 亲和+强制转换镜像）
+
+选题 C（content_rowid 亲和镜像）：第七十九
+阶段诚实界明记 content_rowid 非整数 cell 在
+MATCH 与导出点名拒绝、sqlite 会强制转换；
+第六十五阶段导入侧整表降级、派生侧跳过，
+是四面一致的现成真不一致，且可在一个阶段
+内合成差分钉死。候选 A（压实）第七十七
+阶段刚做，B（contentless detail column/none
+与 columnsize=0 重建）面更大、留后。只合成
+数据，无 duck 格式变更（DUCKDB7），未动
+duck_db.ml。
+
+### sqlite 真语义（Python sqlite3 3.45.1 探针）
+
+rebuild 时 content_rowid 存值按
+sqlite3_value_int64 强制转换，不是拒绝，
+也不是算术 CAST：NULL→0；REAL 向零截断
+并钳制 int64（±Inf 钳制、3.9→3、-2.9→-2、
+1e20→9223372036854775807）；TEXT/BLOB 按
+整数前缀解析（前导空白、可选符号、只读
+数字、首个非数字即停：'1e2'→1、'7.0'→7、
+'0x10'/'x'/''→0、' 12 '→12、'+8'→8、
+blob b'11'→11），溢出钳制 int64 上下界。
+列亲和在存储时先行：'1e2' 入 INTEGER/
+REAL 列存 100/100.0、索引 rowid 100；入
+TEXT/BLOB 列仍是文本、rowid 1。重复强制
+键 sqlite 不合并也不拒绝：两文档同 rowid
+并存（averages N 计两份、docsize 后写胜、
+跨对 AND 命中、短语不命中、bm25 文档长
+取 docsize 后写值），触发器路径
+INSERT INTO ft(rowid,...) 对 'x'/3.9 反而
+报 datatype mismatch——那是 FTS 写入路径，
+非 duck 现有面。
+
+### 机制（lib/sqlite_file.ml）
+
+- 新 `fts_rowid_of_value`/`fts_rowid_of_text`/
+  `fts_rowid_of_write_value`：上述强制转换
+  一处实现，四面共用。
+- 导入：逻辑行按强制键排序（稳定），非
+  整数键不再整表降级；内容表不可读仍点名
+  降级。重复强制键逻辑行照留（同重复
+  整数键，第六十五阶段口径）。
+- 派生：非整数键照常派生 external spec；
+  只有重复强制键仍点名跳过（逻辑表普通
+  导出）。
+- duck MATCH 与导出写者：content_rowid
+  cell 先过声明亲和（column_types/
+  wo_column_types，大小写不敏感查表，同
+  第七十九阶段索引列），再强制转换；导出
+  索引与导出内容表 rebuild 结果一致。
+  重复强制键两面点名拒绝（duplicate
+  content_rowid value N）。
+- 旧期望随语义更新、计数不变：
+  test_duck_phase65 badkey 改为重建、
+  phase66 非整数导出改为成功、phase79
+  两项拒绝改为强制转换成功。
+
+### 差分读数（Python sqlite3 3.45.1，合成 fixture）
+
+- fixture 四张内容表（id 声明 BLOB/TEXT/
+  INTEGER/REAL 各一，含 NULL、'1e2'、'x'、
+  3.9、-2.9、' 12 '、'+8'、''、blob、
+  ±溢出文本）+ 四张 external ft，37 条
+  MATCH：导入 duck、导出文件、fixture
+  三方 rowid 序全同，bm25 逐项差最大
+  4.4e-16；两文件 integrity_check ok、
+  四表 FTS5 integrity-check 均过；导出
+  再导入无跳过、37 条同序。手工预亲和
+  路径（INTEGER 声明 '1e2'/'x'/'3.9'/
+  ' 12 '）MATCH rowid 100/0/3/12，导出
+  文件 sqlite MATCH 同值、integrity 过。
+- 导出内容表 typeof 与 fixture 不逐格同
+  处均为既有表示界（float cell 以文本
+  '3.8999…' 落 duck 再导出、blob b'11'
+  变文本 '11'、INTEGER 列 blob b'9' 经
+  亲和变整数 9），强制 rowid 与 MATCH
+  不受影响；非本阶段新界。
+
+### 诚实界
+
+- 重复强制键（及重复整数键）MATCH/导出
+  点名拒绝、派生点名跳过，不模拟 sqlite
+  双文档同 rowid 的 docsize 后写胜语义；
+  导入逻辑行照留。
+- 不传 column_types 时 MATCH 不知亲和、
+  按 cell 原样强制（INTEGER 列 '1e2' 得
+  1 而非 100），测试固化此界；传派生
+  类型才与 sqlite 同序（同第七十九阶段
+  索引列口径）。
+- sqlite 无 MATCH 的 SELECT rowid,* FROM
+  ft 全表扫描对非整数键另有丢行行为
+  （探针：BLOB 声明文本键全丢、TEXT 声明
+  部分丢），duck 无此 SQL 面、逻辑行按
+  内容真值全留，不声称镜像该扫描。
+  真实 opencode.db 未碰，只合成 fixture；
+  不声称 lion 合并门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase80 14/14 ok（四亲和
+  fixture 导入/派生/37 查询/导出/再导入、
+  手工预亲和、TEXT 声明、无 column_types
+  界、重复强制键 MATCH/导出拒绝/导入留行/
+  派生跳过）。
+- phase19-79 基线 2217 + phase80 共
+  2231：逐个亲跑序列内 2230/2231，唯一
+  红是 phase77 计时断言（worst bulk save
+  0.078s vs 压实 0.128s，负载抖动；
+  duck_db.ml 未动），单独复跑两次 18/18
+  （worst 0.031/0.039s）。显式 sqlite
+  子集 10/10。
+- defgraph 无回归抽查：本阶段未触及
+  duck_db.ml（git diff 仅 sqlite_file.ml
+  与测试/docs），不跑 defgraph。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、geopoly（本机无
+  模块）、重复强制键双文档语义（点名
+  拒绝）、SELECT 全表扫描丢行行为；
+  不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足。原生
+  读者/写者覆盖面同第七十九阶段，另
+  external content_rowid 现按声明亲和+
+  sqlite 强制转换镜像（四亲和 37 查询
+  差分全同），重复强制键点名拒绝。仍缺
+  geopoly 等虚拟表本体（rtree 已产，
+  geopoly 本机无模块不可差分）、
+  contentless detail column/none 与
+  columnsize=0 重建、真实 opencode.db
+  本体差分、列级 COLLATE/UNIQUE 原形、
+  MATCH PARTIAL、AST 外表达式函数。
+- sqlite3 CLI 子进程：仍在显式 --db
+  sqlite、stray/legacy SQL 读者与
+  v1/next legacy 源，未动。

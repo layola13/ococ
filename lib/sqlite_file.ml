@@ -77,6 +77,81 @@ type value =
   | Text of string
   | Blob of string
 
+(* The rowid an external-content FTS5 index assigns a
+   content row (phase 80): sqlite's rebuild coerces the
+   stored content_rowid value with sqlite3_value_int64
+   semantics, it does not refuse non-integers (probed
+   against sqlite 3.45.1, docs phase 80).  NULL is 0; a
+   REAL truncates toward zero and clamps to the int64
+   range (infinities clamp, NaN -- stored as NULL --
+   is 0); TEXT and BLOB parse as an integer prefix:
+   leading whitespace, an optional sign, then digits
+   only, stopping at the first non-digit ('1e2' is 1,
+   '7.0' is 7, '0x10' and 'x' and '' are 0), overflow
+   clamping to the int64 range.  This is not the
+   arithmetic cast (parse_numeric_prefix): no fraction
+   or exponent is read.  Column affinity applies
+   before this coercion, at storage time: callers
+   holding a pre-affinity duck cell apply the declared
+   affinity first, as for the indexed columns
+   (phase 79). *)
+let fts_rowid_of_text s =
+  let n = String.length s in
+  let is_space c =
+    c = ' ' || c = '\t' || c = '\n' || c = '\r'
+    || c = '\x0b' || c = '\x0c'
+  in
+  let i = ref 0 in
+  while !i < n && is_space s.[!i] do incr i done;
+  let neg =
+    if !i < n && (s.[!i] = '+' || s.[!i] = '-') then begin
+      let neg = s.[!i] = '-' in
+      incr i;
+      neg
+    end
+    else false
+  in
+  let start = !i in
+  while !i < n && s.[!i] >= '0' && s.[!i] <= '9' do
+    incr i
+  done;
+  if !i = start then 0L
+  else begin
+    let digits = String.sub s start (!i - start) in
+    let rec strip j =
+      if j < String.length digits && digits.[j] = '0'
+      then strip (j + 1)
+      else j
+    in
+    let digits =
+      let j = strip 0 in
+      String.sub digits j (String.length digits - j)
+    in
+    if digits = "" then 0L
+    else
+      let limit =
+        if neg then "9223372036854775808"
+        else "9223372036854775807"
+      in
+      if
+        String.length digits > String.length limit
+        || (String.length digits = String.length limit
+            && digits > limit)
+      then if neg then Int64.min_int else Int64.max_int
+      else
+        Int64.of_string ((if neg then "-" else "") ^ digits)
+  end
+
+let fts_rowid_of_value = function
+  | Null -> 0L
+  | Int k -> k
+  | Float f ->
+      if Float.is_nan f then 0L
+      else if f >= 9223372036854775808.0 then Int64.max_int
+      else if f < -9223372036854775808.0 then Int64.min_int
+      else Int64.of_float f
+  | Text s | Blob s -> fts_rowid_of_text s
+
 type table_info = {
   ti_name : string;
   ti_rootpage : int;
@@ -3034,11 +3109,13 @@ let reconstruct_contentless img ti decl_columns options
 (* Plan per virtual table, keyed by lowercased name:
    rebuild or skip with this reason; plus the set of
    shadow table names (lowercased) the rebuilds
-   consume.  [import_to_duck] additionally validates
-   external content_rowid values row by row and can
-   demote a plan there; contentless plans are already
-   validation-gated here (phase 67), so the derivation
-   mirrors the import exactly. *)
+   consume.  [import_to_duck] additionally scans the
+   external content table row by row (coerced
+   content_rowid keys, phase 80) and can demote a
+   plan there when the content table is unreadable;
+   contentless plans are already validation-gated
+   here (phase 67), so the derivation mirrors the
+   import exactly. *)
 let plan_virtual_tables img entries tis =
   let view_names =
     List.filter_map
@@ -3357,17 +3434,21 @@ let import_to_duck path =
         plan_virtual_tables img entries tis
       in
       (* Phase 65 row-level validation of external
-         plans: sqlite's own select drops content rows
-         whose content_rowid value is NULL or text and
-         truncates a float one, so a key that is not an
-         integer has no faithful logical-row form here;
-         demote such a plan to a named skip (shadows
-         back to ordinary import) rather than guess.
-         Logical rows are cached in content_rowid
-         order, stable for duplicate keys (sqlite keeps
-         duplicate-key rows).  A content table this
-         reader cannot scan demotes the same way; its
-         own ordinary import then skips by name too. *)
+         plans, phase 80 coercion: the stored
+         content_rowid value coerces to the index rowid
+         as sqlite's rebuild coerces it (NULL/text/blob
+         by integer-prefix parse, float truncated and
+         clamped; fts_rowid_of_value), so every content
+         row has a logical-row key.  Logical rows are
+         cached in coerced content_rowid order, stable
+         for duplicate keys (sqlite keeps duplicate-key
+         rows; the derived export spec and duck MATCH
+         refuse duplicates by name, as the index
+         documents then share a rowid).  A content
+         table this reader cannot scan demotes to a
+         named skip (shadows back to ordinary import);
+         its own ordinary import then skips by name
+         too. *)
       let external_rows = Hashtbl.create 8 in
       List.iter
         (fun ti ->
@@ -3414,13 +3495,12 @@ let import_to_duck path =
                        (fun (rowid, values) ->
                          let key =
                            match rowid_index with
-                           | None -> Some rowid
-                           | Some i -> (
-                               match
-                                 List.nth_opt values i
-                               with
-                               | Some (Int k) -> Some k
-                               | _ -> None)
+                           | None -> rowid
+                           | Some i ->
+                               fts_rowid_of_value
+                                 (Option.value
+                                    (List.nth_opt values i)
+                                    ~default:Null)
                          in
                          ( key,
                            List.map
@@ -3431,24 +3511,13 @@ let import_to_duck path =
                              indices ))
                        rows
                    in
-                   if
-                     List.exists
-                       (fun (key, _) -> key = None)
-                       keyed
-                   then
-                     demote
-                       "content_rowid values are not \
-                        all integers, not rebuilt"
-                   else
-                     Hashtbl.replace external_rows
-                       (lowercase ti.ti_name)
-                       (keyed
-                        |> List.stable_sort
-                             (fun (a, _) (b, _) ->
-                               Int64.compare
-                                 (Option.get a)
-                                 (Option.get b))
-                        |> List.map snd)
+                   Hashtbl.replace external_rows
+                     (lowercase ti.ti_name)
+                     (keyed
+                      |> List.stable_sort
+                           (fun (a, _) (b, _) ->
+                             Int64.compare a b)
+                      |> List.map snd)
                  with Bad msg ->
                    demote
                      ("content table not readable ("
@@ -4702,6 +4771,14 @@ let apply_affinity aff value =
             && f < 9223372036854775808.0
           then (WInt (Int64.of_float f), true)
           else (WFloat (if f = 0.0 then 0.0 else f), true))
+
+(* external FTS5 index rowid of one post-affinity
+   stored content_rowid value (phase 80) *)
+let fts_rowid_of_write_value = function
+  | WNull -> 0L
+  | WInt k -> k
+  | WFloat f -> fts_rowid_of_value (Float f)
+  | WText s | WBlob s -> fts_rowid_of_text s
 
 (* sqlite record comparison for index keys: NULL <
    numeric (INTEGER and REAL compared by value) < TEXT
@@ -8319,10 +8396,20 @@ let fts_tokenize spec text =
    declaration may spell TITLE over a content
    column Title.  Without [column_types] external
    documents tokenize the duck cells as stored.
-   A non-integer content_rowid cell refuses by
-   name even under an INTEGER declared type
-   (sqlite coerces '7' to 7 and 'x' to 0; the
-   export writer refuses the same way). *)
+   The content_rowid cell coerces to the index rowid
+   as sqlite's rebuild coerces the stored value
+   (phase 80): the column's declared affinity first
+   (when [column_types] names it), then
+   sqlite3_value_int64 semantics -- NULL 0, REAL
+   truncated and clamped, TEXT/BLOB integer-prefix
+   parse ('1e2' is 1 under BLOB affinity, 100 under
+   INTEGER/REAL affinity where storage already
+   converted it).  Without [column_types] no affinity
+   is known and the cell coerces as stored.  Two
+   documents coercing to one rowid refuse by name:
+   sqlite keeps both index documents under that
+   rowid (docsize last-wins, AND across the pair
+   matches), which this engine does not model. *)
 type fts_match_hit = { fm_rowid : int64; fm_bm25 : float }
 
 type fts_match_leaf_kind =
@@ -8443,16 +8530,18 @@ let fts_match_query db name spec ?weights
                 let rowid =
                   match rowid_column with
                   | None -> Int64.of_int (i + 1)
-                  | Some cname -> (
-                      match
-                        List.nth cells (col_index cname)
-                      with
-                      | Duck_db.Int k -> k
-                      | _ ->
-                          error
-                            "fts5: content_rowid %s.%s holds \
-                             a non-integer value"
-                            content_table cname)
+                  | Some cname ->
+                      (* affinity first, then the
+                         rebuild coercion (phase 80) *)
+                      let stored, _converted =
+                        apply_affinity
+                          (affinity_of_decl
+                             (assoc_ci cname decls))
+                          (value_of_cell (ref 0)
+                             (List.nth cells
+                                (col_index cname)))
+                      in
+                      fts_rowid_of_write_value stored
                 in
                 ( rowid,
                   List.map
@@ -11341,19 +11430,23 @@ let write_sqlite_file_with_options db options path =
                   let rowid =
                     match rowid_column with
                     | None -> Int64.of_int (i + 1)
-                    | Some cname -> (
-                        match
-                          List.nth cells (col_index cname)
-                        with
-                        | Duck_db.Int k -> k
-                        | _ ->
-                            bad
-                              (Printf.sprintf
-                                 "sqlite export fts5 table \
-                                  %s: content_rowid %s.%s \
-                                  holds a non-integer \
-                                  value"
-                                 name content_table cname))
+                    | Some cname ->
+                        (* affinity first (the exported
+                           content row stores that value),
+                           then the rebuild coercion, so
+                           the exported index matches what
+                           sqlite rebuild would build over
+                           the exported content table
+                           (phase 80) *)
+                        let stored, _converted =
+                          apply_affinity
+                            (affinity_of_decl
+                               (assoc_ci cname decls))
+                            (value_of_cell (ref 0)
+                               (List.nth cells
+                                  (col_index cname)))
+                        in
+                        fts_rowid_of_write_value stored
                   in
                   let columns =
                     List.map
@@ -12462,8 +12555,8 @@ let write_sqlite_file db path =
    and names the unsupported option otherwise, when
    the logical table exports as an ordinary table as
    before.  Derivation is schema-level: an external
-   plan [import_to_duck] later demotes over
-   non-integer content_rowid values keeps its shadows
+   plan [import_to_duck] later demotes over an
+   unreadable content table keeps its shadows
    as ordinary duck tables, which then export plain,
    without derived types or constraints), sqlite-internal tables
    (sqlite_sequence is recreated by AUTOINCREMENT),
@@ -14162,14 +14255,17 @@ let write_options_of_sqlite_file path =
                            (* handled above *)
                            assert false
                      in
-                     (* row-level mirror of the import
-                        demotion: duplicate or
-                        non-integer content_rowid values
-                        have no faithful virtual-table
-                        export (sqlite merges duplicate
-                        keys into one index document), so
-                        the spec is skipped by name and
-                        the logical table exports plain *)
+                     (* row-level check: non-integer
+                        content_rowid values coerce as
+                        sqlite's rebuild coerces them
+                        (phase 80) and derive fine, but
+                        duplicate coerced keys have no
+                        faithful virtual-table export
+                        (sqlite keeps both index
+                        documents under one rowid,
+                        docsize last-wins), so the spec
+                        is skipped by name and the
+                        logical table exports plain *)
                      let row_problem =
                        match rebuild with
                        | Fts_contentful _
@@ -14187,33 +14283,25 @@ let write_options_of_sqlite_file path =
                              let keys =
                                List.map
                                  (fun (_, values) ->
-                                   match
-                                     List.nth_opt values
-                                       rowid_index
-                                   with
-                                   | Some (Int k) -> Some k
-                                   | _ -> None)
+                                   fts_rowid_of_value
+                                     (Option.value
+                                        (List.nth_opt values
+                                           rowid_index)
+                                        ~default:Null))
                                  rows
                              in
-                             if List.mem None keys then
+                             let sorted =
+                               List.sort Int64.compare keys
+                             in
+                             let rec dup = function
+                               | a :: (b :: _ as rest) ->
+                                   a = b || dup rest
+                               | _ -> false
+                             in
+                             if dup sorted then
                                Some
-                                 "non-integer                                   content_rowid values"
-                             else
-                               let sorted =
-                                 List.sort compare
-                                   (List.filter_map
-                                      (fun k -> k)
-                                      keys)
-                               in
-                               let rec dup = function
-                                 | a :: (b :: _ as rest) ->
-                                     a = b || dup rest
-                                 | _ -> false
-                               in
-                               if dup sorted then
-                                 Some
-                                   "duplicate                                     content_rowid values"
-                               else None
+                                 "duplicate content_rowid values"
+                             else None
                            with Bad _ ->
                              Some
                                "content table not                                 readable")

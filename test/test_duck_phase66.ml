@@ -11,7 +11,8 @@
    prefix indexes, detail full/column/none,
    columnsize on/off, UNINDEXED columns).  Unsupported
    declarations (categories, contentless,
-   duplicate/non-integer content_rowid values) skip;
+   duplicate content_rowid values; non-integer
+   values coerced since phase 80) skip;
    trigram derives since phase 68
    the spec by name and the logical table exports as
    an ordinary table, as before.  Contentful rowids
@@ -327,22 +328,24 @@ let () =
                       S.Wfts_external ("src", Some "k") } ) ] }
           d)
        "duplicate content_rowid value 5");
-  check "external non-integer rowid refuses named"
+  (* phase 80: a non-integer content_rowid coerces as
+     sqlite's rebuild coerces it ('x' is rowid 0), so
+     the export succeeds instead of refusing *)
+  check "external non-integer rowid coerces (phase 80)"
     (let d = Duck_db.open_db () in
      die (Duck_db.create_table d "ft" [ "a" ]);
      die (Duck_db.create_table d "src" [ "k"; "a" ]);
      die
        (Duck_db.import_rows d "src"
           [ [ Duck_db.Text "x"; Duck_db.Text "hello" ] ]);
-     contains
-       (refusal "nonint"
-          { S.no_write_options with
-            wo_fts5 =
-              [ ( "ft",
-                  { docs_spec with
-                    wf_content =
-                      S.Wfts_external ("src", Some "k") } ) ] }
-          d)
-       "non-integer");
+     refusal "nonint"
+       { S.no_write_options with
+         wo_fts5 =
+           [ ( "ft",
+               { docs_spec with
+                 wf_content =
+                   S.Wfts_external ("src", Some "k") } ) ] }
+       d
+     = "");
   Printf.printf "%d/%d ok\n%!" (!total - !failures) !total;
   if !failures > 0 then exit 1

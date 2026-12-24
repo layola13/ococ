@@ -20,8 +20,9 @@
    own-shadow content, missing declared or
    content_rowid column, WITHOUT ROWID content with
    no content_rowid, VIRTUAL generated declared
-   column, non-integer content_rowid values,
-   duplicate content_rowid option).  The phase-64
+   column, duplicate content_rowid option;
+   non-integer content_rowid values skipped here
+   until phase 80 coerced them as sqlite does).  The phase-64
    schema derivation mirrors the same import plan:
    consumed shadows derive nothing, so derived
    write_options never name a table the imported duck
@@ -432,24 +433,30 @@ let () =
      && Duck_db.table_columns bduck1 "ft_missing" = None
      && Duck_db.table_columns bduck1 "ft_view" = None);
   let bduck2, breport2 = bad_fixture "bad2.db" seed_bad2 in
+  (* phase 80: non-integer content_rowid values coerce
+     as sqlite's rebuild coerces them (NULL and 'abc'
+     both 0), so ft_badkey rebuilds its logical rows
+     instead of skipping; duplicate coerced keys stay
+     stable, as duplicate integer keys do *)
   check "bad2 skipped named with reasons"
     (List.map fst breport2.S.ir_skipped
-     = [ "ft_badkey"; "ft_gen"; "ft_ownshadow";
-         "ft_internal" ]
+     = [ "ft_gen"; "ft_ownshadow"; "ft_internal" ]
      && (let reason name =
            List.assoc name breport2.S.ir_skipped
          in
-         contains (reason "ft_badkey") "not all integers"
-         && contains (reason "ft_gen") "VIRTUAL generated"
+         contains (reason "ft_gen") "VIRTUAL generated"
          && contains (reason "ft_ownshadow") "own shadow"
          && contains (reason "ft_internal")
               "sqlite internal"));
   check "bad2 shadows ordinary, virtual tables absent"
-    (breport2.S.ir_shadow_tables = []
-     && Duck_db.table_row_count bduck2 "ft_badkey_data"
-        = 4
+    (breport2.S.ir_shadow_tables
+     = shadows_of "ft_badkey"
+     && Duck_db.table_columns bduck2 "ft_badkey_data"
+        = None
      && Duck_db.table_row_count bduck2 "ft_gen_data" = 2
-     && Duck_db.table_columns bduck2 "ft_badkey" = None
+     && die (Duck_db.select_all bduck2 "ft_badkey")
+        = [ [ Duck_db.Text "x" ]; [ Text "y" ];
+            [ Text "z" ] ]
      && Duck_db.table_columns bduck2 "ft_gen" = None
      && die (Duck_db.select_all bduck2 "badkey_src")
         = [ [ Duck_db.Null; Text "x" ];
