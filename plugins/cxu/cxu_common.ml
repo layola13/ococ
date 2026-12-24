@@ -241,6 +241,10 @@ let normalize_protocol = function
   | "google" -> "gemini"
   | other -> other
 
+let group_protocol group =
+  normalize_protocol
+    (get_string_default "responseProtocol" "openai-response" group)
+
 let default_group ~name ~protocol ~keys =
   Json.Object
     [
@@ -1343,6 +1347,9 @@ let sync store =
                    (fun group ->
                      group_enabled group
                      && not (group_is_image group)
+                     (* auto entry speaks openai chat only:
+                        other-protocol groups cannot serve it *)
+                     && group_protocol group = "openai"
                      && get_strings "models" group <> [])
                    (groups_of provider)
                in
@@ -1700,7 +1707,7 @@ let resolve_mapping store provider group model =
       in
       (match (target_provider, target_group) with
        | Some target_provider, Some target_group ->
-           (target_provider, target_group, target_model)
+           (target_provider, target_group, target_model, true)
        | _ ->
            (* trashed/disabled/image/missing target: the whole
               advanced rule is ignored, plain mapping applies *)
@@ -1715,7 +1722,10 @@ let resolve_mapping store provider group model =
                    rules
              | _ -> None
            in
-           (provider, group, Option.value mapped ~default:model))
+           ( provider,
+             group,
+             Option.value mapped ~default:model,
+             false ))
   | None ->
       let mapped =
         match get "modelMapping" group with
@@ -1728,7 +1738,7 @@ let resolve_mapping store provider group model =
               rules
         | _ -> None
       in
-      (provider, group, Option.value mapped ~default:model)
+      (provider, group, Option.value mapped ~default:model, false)
 
 (* Ordered key attempts for one request. Polling advances
    the persisted cursor once per request; the attempt list
@@ -2366,6 +2376,67 @@ let blacklist_inspect group command =
               else None)
             (get_strings "commandBlacklist" group)
 
+(* preferredProtocols (relayCatalog.ts): claude/gemini-named
+   groups prefer their native protocol, else responses first *)
+let preferred_protocols group_name endpoints =
+  let lower = String.lowercase_ascii group_name in
+  let priority =
+    if contains_sub lower "claude" then
+      [ "anthropic"; "openai-response"; "openai"; "gemini" ]
+    else if contains_sub lower "gemini" then
+      [ "gemini"; "openai-response"; "openai"; "anthropic" ]
+    else [ "openai-response"; "openai"; "anthropic"; "gemini" ]
+  in
+  List.filter (fun protocol -> List.mem protocol endpoints) priority
+
+let catalog_model provider model =
+  match get "capabilityCatalog" provider with
+  | Some catalog -> (
+      match get "data" catalog with
+      | Some (Json.Array models) ->
+          List.find_opt
+            (fun entry ->
+              get_string "model_name" entry = Some model)
+            models
+      | _ -> None)
+  | None -> None
+
+(* resolveModelProtocol: model_auto picks from the catalog
+   model's supported_endpoint_types (falling back to the
+   group's), fixed mode is the group protocol *)
+let effective_protocol provider group model =
+  if
+    get_string_default "responseProtocolMode" "fixed" group
+    <> "model_auto"
+  then group_protocol group
+  else
+    let supported =
+      match catalog_model provider model with
+      | Some entry ->
+          get_strings "supported_endpoint_types" entry
+      | None -> get_strings "supportedEndpointTypes" group
+    in
+    match
+      preferred_protocols
+        (get_string_default "catalogGroupName"
+           (get_string_default "name" "" group)
+           group)
+        supported
+    with
+    | first :: _ -> first
+    | [] -> group_protocol group
+
+(* inbound wire protocol from the request path; None when the
+   path carries no protocol signal (fall back to group) *)
+let inbound_protocol rest =
+  let path = "/" ^ String.concat "/" rest in
+  if contains_sub path "/messages" then Some "anthropic"
+  else if contains_sub path "generateContent" then Some "gemini"
+  else if contains_sub path "/responses" then
+    Some "openai-response"
+  else if contains_sub path "/chat/completions" then Some "openai"
+  else None
+
 let forward_request sock ~meth ~path ~query ~headers ~body =
   let started = Unix.gettimeofday () in
   let segments =
@@ -2410,7 +2481,8 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                  List.filter
                    (fun group ->
                      group_enabled group
-                     && not (group_is_image group))
+                     && not (group_is_image group)
+                     && group_protocol group = "openai")
                    (groups_of provider)
                in
                let matching =
@@ -2520,9 +2592,62 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                     send_json sock 429
                       (error_body "cxu: request limit reached")
                   else begin
-                    let provider, group, upstream_model =
+                    let source_provider, source_group =
+                      (provider, group)
+                    in
+                    let provider, group, upstream_model,
+                        advanced_used =
                       resolve_mapping store provider group model
                     in
+                    let inbound =
+                      Option.value (inbound_protocol rest)
+                        ~default:(group_protocol source_group)
+                    in
+                    let target_protocol =
+                      effective_protocol provider group
+                        upstream_model
+                    in
+                    if
+                      advanced_used
+                      && target_protocol <> inbound
+                    then
+                      send_json sock 400
+                        (error_body
+                           (Printf.sprintf
+                              "cxu: advanced mapping target                                protocol %s does not match                                inbound protocol %s (model %s ->                                %s/%s); refusing to forward                                across protocols"
+                              target_protocol inbound model
+                              (provider_id provider)
+                              (group_id group)))
+                    else if
+                      get_string_default "responseProtocolMode"
+                        "fixed" group
+                      = "model_auto"
+                      && target_protocol <> inbound
+                    then
+                      send_json sock 400
+                        (error_body
+                           (Printf.sprintf
+                              "cxu: model %s resolves to                                protocol %s under model_auto,                                not inbound protocol %s"
+                              upstream_model target_protocol
+                              inbound))
+                    else if
+                      (match
+                         catalog_model provider upstream_model
+                       with
+                       | Some entry ->
+                           not
+                             (List.mem inbound
+                                (get_strings
+                                   "supported_endpoint_types"
+                                   entry))
+                       | None -> false)
+                    then
+                      send_json sock 400
+                        (error_body
+                           (Printf.sprintf
+                              "cxu: model %s does not support                                group protocol %s"
+                              upstream_model inbound))
+                    else begin
                     let body =
                       if upstream_model <> model && model <> ""
                       then rewrite_model body upstream_model
@@ -2783,6 +2908,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                end)
                     in
                     try_keys attempts
+                    end
                   end
                 in
                 dispatch [] provider group))
