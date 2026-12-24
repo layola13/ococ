@@ -13660,3 +13660,123 @@ reused_tables=3、reused 3,979,066B，但
   余：格式级段共享（双目录槽，DUCKDB8 级
   变更）、dead 字节 hole punching 与合并门
   槛项。
+
+## 第一百四十一阶段（2026-12-25，增量压实第六子步：dead 字节 hole punching）
+
+选题理由：phase140 后候选尾巴余格式级段共享
+（双目录槽，DUCKDB8 级变更，一阶段安全闭合
+风险高）、dead 字节 hole punching 与合并门槛
+项（真实 opencode.db 本机为空壳不可做、FTS
+无真实语料、断电不可真断、全量 runtest 9 个
+上游错误归 main）。hole punching 是 phase139
+明示的诚实界：内核拷贝把 dead 帧一并带入
+临时文件，reflink 文件系统上 dead extent 共享
+进新文件、物理空间待下次全量重建才回收，无
+reflink 时 dead 字节被物理写一遍（帧拷贝时
+是稀疏洞）。本阶段无格式变更（DUCKDB7），
+只合成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+fixture 同 phase138–140 形（big 8000 行居首、
+mid 1000、small 10、plain 2000，snapshot
+4,135,673B）。改 plain 一行压实：修前
+reused_tables=3、reused 3,587,527B、dead
+439,146B，dead plain 段字节原样留在新文件
+（旧行 marker 在文件中共 2 份：dead 段 + 新
+段）；第二轮 dead 累计 851,258B 同病，冷载
+与目录变长两轮 dead 439,146 / 653,478B 亦然。
+两轮后文件逻辑 4,960,103B、物理块
+4,935,680B（st_blocks×512），dead 空间一
+字节未回收。新测试修前首版 15/20（其中
+一处红是测试自身基线取法问题，见下），四处
+红全是 dead 字节未清零，正确性不变量（复用、
+数据/lookup 完整、损坏帧失败原文件/journal
+不动、全量回退、tiny）全绿。
+
+### 机制（lib/duck_db.ml + lib/duck_stubs.c，无格式变更）
+
+- 内核拷贝成功的 preserving 压实，在全部帧
+  写毕、校验毕、截断至 snapshot_end 后、
+  fsync 前，对临时文件的 dead 区间打洞
+  （新 C stub，fallocate FALLOC_FL_PUNCH_HOLE
+  |KEEP_SIZE）：dead 区间 = 新目录末端至旧
+  snapshot 末端之间、无复用帧（段/索引）覆盖
+  的间隙，≥4KiB 才打（更小的间隙打洞只会
+  CoW 共享边块、回收为零）。目录从不指向
+  dead 区间；共享 extent 是 CoW，打洞只动
+  临时文件、基 inode 不动（硬链亲核：snapshot
+  前缀逐字不变、dead marker 仍在基文件）。
+- 任一打洞失败（文件系统不支持、非 Linux）：
+  best-effort 保留 dead 字节，语义同 phase139，
+  压实照常成功。帧拷贝回退与全量重写本就留
+  稀疏洞，不打洞。损坏帧校验在打洞之前失败，
+  分类/措辞、临时文件丢弃、原文件与 journal
+  不动、原子性（临时文件+fsync+rename）全同
+  phase136。stats 新增 cs_hole_punched_bytes
+  （本轮成功打洞的 dead 区间字节，含本已是
+  洞的区间；回退/全量/不支持时为 0）。sqlite
+  路径逐字不变。
+
+### 读数（合成 fixture）
+
+- 改 plain 压实：hole_punched=439,146B
+  （=dead），旧行 marker 只剩 1 份（新段）；
+  第二轮 hole_punched=851,258B（=dead）、
+  冷载轮 439,146B、目录变长轮 653,478B，
+  均等于 dead。两轮后文件逻辑 4,960,103B、
+  物理块 4,120,576B（st_blocks×512），修前
+  同形 4,935,680B，回收约 815KB（≈两轮
+  dead 851,258B 减边块粒度损耗）。
+- 基 inode 硬链 snapshot 前缀压实前后逐字
+  不变（compact 先 append journal 帧至基
+  inode 是 phase136 既有行为，前缀不变）；
+  数据/lookup 完整，big 冷载保持懒；段损坏
+  失败原文件/journal 不动且不记 stats；
+  超 slack 全量回退与 tiny hole_punched=0。
+
+### 诚实界
+
+- 打洞回收以块为粒度：区间边部的部分块只
+  清零不释放，<4KiB 间隙不打；cs_hole_
+  punched_bytes 计的是成功打洞的区间字节
+  （含本已是洞者，如上轮打过的区间与未用
+  slack），不是实测释放的物理字节。dead
+  回收阈（>1MiB 且 >复用/4 回退全量）不变：
+  打洞后逻辑 dead 仍占 snapshot 长度、后续
+  内核拷贝仍遍历该区间（洞的拷贝便宜但非
+  零），阈值仍界定逻辑膨胀。不支持打洞的
+  文件系统上行为同 phase139。未在 bear 真实
+  图验证；真实 opencode.db 未碰，只合成
+  数据；不声称 lion 合并门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2，含
+  pty_daemon）。
+- 新增 test_duck_phase141 20/20 ok（改 plain/
+  第二轮/冷载/目录变长四轮 hole_punched=dead
+  且 dead 字节清零、基 inode 前缀不变、数据
+  /lookup 完整、big 保持懒、段损坏失败原文件
+  /journal 不动、全量回退与 tiny
+  hole_punched=0）。修前首版同 fixture 15/20
+  （见复现；一处红为测试基线取法、已修正
+  断言为前缀不变）。
+- phase19–140 基线 3320 逐个亲跑全过
+  （phase77 计时偶发序列内 17/18，单独复跑
+  18/18）；加 phase141 共 3340 ok/0 fail。
+  显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite，第十九阶段
+  清单）。TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、不支持打洞文件系统
+  上的 best-effort 分支（本机 btrfs 打洞
+  成功，该分支即 phase139 行为）；不声称
+  lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；本阶段收增
+  量压实第六子步（dead 字节 hole punching），
+  无格式变化。候选尾巴余：格式级段共享
+  （双目录槽，DUCKDB8 级变更）与合并门槛项。

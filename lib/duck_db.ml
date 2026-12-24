@@ -518,6 +518,31 @@
    share of the reused bytes.  No format change.
    See docs/DUCK-DB.md phase 140.
 
+   Phase 141: incremental compaction, sixth substep.
+   The phase-139 kernel copy carried the dead frames
+   inside the snapshot range along with the reused
+   ones: on reflink filesystems their extents are
+   shared into the new file and the physical space
+   comes back only at the next full rebuild, and
+   where there is no reflink the dead bytes are
+   physically written where the phase-136 frame copy
+   left sparse holes.  After every frame of a
+   kernel-copied preserving rewrite is written and
+   verified, the dead ranges of the temp file -- the
+   gaps between the new directory end and the old
+   snapshot end that no reused frame covers, 4 KiB
+   and up -- are hole-punched (fallocate
+   PUNCH_HOLE|KEEP_SIZE, [duck_stubs.c]) before the
+   fsync+rename: the directory never points into a
+   dead range, shared extents are copy-on-write so
+   the base inode is untouched, and any punch failure
+   keeps the dead bytes exactly as phase 139.  The
+   frame-copy fallback and full rewrites already
+   leave holes and punch nothing.
+   [last_compaction_stats] reports the dead range
+   bytes punched.  No format change.  See
+   docs/DUCK-DB.md phase 141.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -833,7 +858,14 @@ type change = {
    read was skipped under a matching base-file stat
    fingerprint -- all of them when the kernel copy
    carried the frames and the fingerprint matched,
-   0 otherwise. *)
+   0 otherwise.  Phase 141: [cs_hole_punched_bytes]
+   is the dead range bytes hole-punched in the temp
+   file of a kernel-copied preserving rewrite (gaps
+   of 4 KiB and up between the new directory end and
+   the old snapshot end that no reused frame covers,
+   already-hole ranges included); 0 on the frame-copy
+   fallback, on full rewrites, and where the
+   filesystem cannot punch. *)
 type compaction_stats = {
   cs_reused_tables : int;
   cs_reused_bytes : int;
@@ -841,6 +873,7 @@ type compaction_stats = {
   cs_dead_bytes : int;
   cs_kernel_copied_bytes : int;
   cs_verify_skipped_bytes : int;
+  cs_hole_punched_bytes : int;
 }
 
 type db = {
@@ -16722,6 +16755,13 @@ let kernel_copy_snapshot old_fd fd len =
   in
   go 0
 
+(* Phase 141: hole-punch [len] bytes at [offset] in
+   [fd] (fallocate PUNCH_HOLE|KEEP_SIZE); false on any
+   failure, the caller keeps the dead bytes.  See
+   lib/duck_stubs.c. *)
+external punch_hole : Unix.file_descr -> int -> int -> bool
+  = "ocaml_duck_punch_hole"
+
 let write_all fd data =
   let written = ref 0 in
   while !written < String.length data do
@@ -17091,6 +17131,7 @@ let save_snapshot db path =
     let snapshot_end = ref 0 in
     let kernel_copied = ref false in
     let verify_skipped = ref false in
+    let hole_punched = ref 0 in
     let index_segments = ref [] in
     Fun.protect
       ~finally:(fun () -> Unix.close fd)
@@ -17260,6 +17301,61 @@ let save_snapshot db path =
            as a safeguard so the renamed file ends there
            exactly as the frame-copy path's does *)
         if !kernel_copied then Unix.ftruncate fd !snapshot_end;
+        (* phase 141: the kernel copy also carried the
+           dead frames inside the old snapshot range;
+           punch holes over the dead ranges of the temp
+           file now that every frame is written and
+           verified -- the gaps from the new directory
+           end to the old snapshot end that no reused
+           frame covers.  The directory never points
+           into a gap, shared extents are copy-on-write
+           so the base inode is untouched, and a failed
+           punch (unsupported filesystem, non-Linux)
+           keeps the dead bytes exactly as phase 139.
+           Gaps under 4 KiB are skipped: punching them
+           would copy-on-write a shared edge block to
+           reclaim nothing.  The frame-copy fallback
+           and full rewrites already leave holes *)
+        if !kernel_copied then begin
+          let intervals =
+            List.sort compare
+              (List.concat_map
+                 (fun tp ->
+                   match tp.tp_reuse with
+                   | None -> []
+                   | Some _ ->
+                       Array.to_list
+                         (Array.mapi
+                            (fun si (_, _, payload_len) ->
+                              ( tp.tp_seg_offsets.(si),
+                                tp.tp_seg_offsets.(si) + 4
+                                + payload_len + 8 ))
+                            tp.tp_segments))
+                 plan.pl_tables
+              @ List.filter_map
+                  (fun (_, _, _, reuse_frame) ->
+                    match reuse_frame with
+                    | Some (offset, len) ->
+                        Some (offset, offset + 4 + len + 8)
+                    | None -> None)
+                  plan.pl_indexes)
+          in
+          let cursor =
+            ref (plan.pl_dir_offset + 4 + plan.pl_dir_len + 8)
+          in
+          let punch_gap upto =
+            if upto - !cursor >= 4096
+               && punch_hole fd !cursor (upto - !cursor)
+            then hole_punched := !hole_punched + (upto - !cursor)
+          in
+          List.iter
+            (fun (start, stop) ->
+              if start > !cursor then punch_gap start;
+              if stop > !cursor then cursor := stop)
+            intervals;
+          if db.snapshot_len > !cursor then
+            punch_gap db.snapshot_len
+        end;
         Unix.fsync fd);
     Unix.rename tmp_name path;
     fsync_dir path;
@@ -17335,7 +17431,8 @@ let save_snapshot db path =
           cs_kernel_copied_bytes =
             (if !kernel_copied then plan.pl_reused_bytes else 0);
           cs_verify_skipped_bytes =
-            (if !verify_skipped then plan.pl_reused_bytes else 0)
+            (if !verify_skipped then plan.pl_reused_bytes else 0);
+          cs_hole_punched_bytes = !hole_punched
         };
     (* phase 140: every frame in the new snapshot was
        freshly built, verified while reusing, or carried

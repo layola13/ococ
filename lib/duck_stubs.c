@@ -46,3 +46,47 @@ CAMLprim value ocaml_duck_copy_range(value src, value dst,
   CAMLreturn(Val_long(-1));
 #endif
 }
+
+/* Phase 141: punch a hole over a dead range of the
+   preserving-compaction temp file.  The phase-139
+   kernel copy carried the whole snapshot range, dead
+   frames included: on reflink filesystems their
+   extents are shared with the base and the physical
+   space comes back only at the next full rebuild,
+   and where there is no reflink the dead bytes were
+   physically written where the phase-136 frame copy
+   left sparse holes.  fallocate(PUNCH_HOLE|KEEP_SIZE)
+   deallocates the full blocks inside the range and
+   zeroes the partial edge blocks, in this file only:
+   shared extents are copy-on-write, so the base inode
+   is untouched.  The caller punches only ranges the
+   new directory does not point into, after every
+   frame is written and verified and before the
+   fsync+rename.  Returns 1 on success, 0 on any
+   failure -- unsupported filesystem, non-Linux -- and
+   the caller keeps the dead bytes exactly as phase
+   139, so no error is ever masked. */
+#if defined(__linux__)
+#include <fcntl.h>
+#include <linux/falloc.h>
+#endif
+
+CAMLprim value ocaml_duck_punch_hole(value fd, value offset,
+                                     value len) {
+  CAMLparam3(fd, offset, len);
+#if defined(__linux__)
+  int d = Int_val(fd);
+  loff_t off = (loff_t)Long_val(offset);
+  loff_t n = (loff_t)Long_val(len);
+  caml_enter_blocking_section();
+  int rc = fallocate(d, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE,
+                     off, n);
+  caml_leave_blocking_section();
+  CAMLreturn(Val_bool(rc == 0));
+#else
+  (void)fd;
+  (void)offset;
+  (void)len;
+  CAMLreturn(Val_bool(0));
+#endif
+}
