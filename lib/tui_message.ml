@@ -13104,10 +13104,19 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
        (a permission-denied generic tool, a completed row whose
        headline input is empty), and an exploration group spins
        while not completed (some tool part has no
-       time.completed).  message_static treats the chunk as
-       settled, so without the frame in params the cache froze
-       the glyph at its first frame.  Only chunks carrying such
-       a tool pay the per-frame re-render. *)
+       time.completed).  A reasoning group (thinking hidden)
+       spins the same way while not completed: build_nodes
+       completes it only when a later row closes it or every
+       thought carries time.completed, so a settled assistant
+       (message time.completed set, no closing row after the
+       group) whose reasoning part has no time.completed keeps
+       the Thinking spinner.  message_static treats both chunks
+       as settled, so without the frame in params the cache
+       froze the glyph at its first frame.  Only chunks carrying
+       such a part pay the per-frame re-render; a reasoning
+       group already closed by a later row does not spin, but
+       conservatively carrying the frame there only re-renders
+       that one chunk. *)
     let spin_part =
       if not ctx.rc_animations then ""
       else
@@ -13182,6 +13191,10 @@ let message_chunks_lazy ?color ?theme ?thinking ?(tps = true)
                                    Message.tool_state_status state
                                    <> "completed"
                                | _ -> false))
+                   | Message.Reasoning { text; time_completed; _ } ->
+                       ctx.rc_thinking = Hide
+                       && time_completed = None
+                       && reasoning_content text <> ""
                    | _ -> false)
                  content ->
             "|spin:" ^ string_of_int ctx.rc_frame
