@@ -181,3 +181,7 @@
      其余平台 CI 报 idle 实测（bench/lite_idle.py /
      windows pipe 口径），档位名是源码裁剪档，不保证
      各平台 idle 同数。Android 真机 lite 未验。
+     CI idle 实测（2026-12-24 首跑）：darwin-arm64
+     lite16 median 22.75MiB、lite10 17.48MiB（ps rss，
+     PIE 保留，档位名不等于 mac idle）；linux/win/android
+     lite 腿 gate 全绿，数字见各 run log。
