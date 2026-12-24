@@ -288,7 +288,25 @@ let go_panel_open state =
 let go_fail t state message =
   t.go_pending <- None;
   t.go_waiting <- false;
-  toast_error (Tui_app.close_dialog state) message
+  (* Lite builds cut OAuth sign-in (lite10) or the console
+     device flow may be absent: subscribe already opened the Go
+     page in the browser (wiring), so this is guidance, not an
+     error -- an error toast on dialog close reads as a crash
+     (user bug 2026-12-24, Windows lite16/10). *)
+  let contains needle =
+    let nlen = String.length needle and hlen = String.length message in
+    let rec go i =
+      i + nlen <= hlen
+      && (String.sub message i nlen = needle || go (i + 1))
+    in
+    go 0
+  in
+  if contains "not included in this lite" then
+    toast (Tui_app.close_dialog state) Tui_screens.Toast_info
+      "OpenCode Go opened in your browser. This lite build \
+       signs in with an API key: use /connect, or the full \
+       build for OAuth sign-in."
+  else toast_error (Tui_app.close_dialog state) message
 
 let go_sync t state ~announce ~invalid =
   let state = refresh t state in
