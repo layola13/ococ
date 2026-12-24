@@ -8794,4 +8794,84 @@ let () =
           d82_entries
         = (true, "Today's date is now: " ^ d82_date));
 
+
+  (* D83 (muse 91624, D82 PASS merged): Npm_config -- scoped
+     registry, boolean, key[] list and registry slash forms were
+     pinned before this face (test_ut_core3/13). Pins the
+     remainder: missing file, comments and blanks, bare keys,
+     false/null/trimmed/empty/equals-in-value parsing, camelCase
+     edges, duplicate replacement order, scalar/array overwrite
+     both ways, scoped keys staying verbatim, and registry
+     fallback/strip-one-slash edges. *)
+  (let root = Filename.temp_file "d83-npm" "" in
+   Sys.remove root;
+   Unix.mkdir root 0o755;
+   let write content =
+     let oc = open_out (Filename.concat root ".npmrc") in
+     output_string oc content;
+     close_out oc
+   in
+   check "D83 missing npmrc is empty with default registry"
+     (Npm_config.load root = []
+      && Npm_config.registry root = "https://registry.npmjs.org");
+   write
+     "# comment\n; semicolon comment\n\n  \nbare-flag\n\
+      ignore-scripts = false \nempty=\nquoted=null\n\
+      token=abc=def=ghi\n  padded-key  =  spaced value  \n";
+   check "D83 comments blanks bare and value forms"
+     (Npm_config.load root
+      = [
+          ("bareFlag", Json.Bool true);
+          ("ignoreScripts", Json.Bool false);
+          ("empty", Json.String "");
+          ("quoted", Json.Null);
+          ("token", Json.String "abc=def=ghi");
+          ("paddedKey", Json.String "spaced value");
+        ]);
+   write "-lead=1\ntrail-=2\na--b=3\nx-1y=4\nUPPER-case=5\n";
+   check "D83 camelCase hyphen edges"
+     (Npm_config.load root
+      = [
+          ("Lead", Json.String "1");
+          ("trail", Json.String "2");
+          ("aB", Json.String "3");
+          ("x1y", Json.String "4");
+          ("UPPERCase", Json.String "5");
+        ]);
+   write "first=1\nsecond=2\nfirst=3\n";
+   check "D83 duplicate replaces and moves last"
+     (Npm_config.load root
+      = [ ("second", Json.String "2"); ("first", Json.String "3") ]);
+   write "omit=scalar\nomit[]=dev\nomit[]=true\n";
+   check "D83 list after scalar starts fresh array"
+     (Npm_config.load root
+      = [
+          ( "omit",
+            Json.Array [ Json.String "dev"; Json.Bool true ] );
+        ]);
+   write "omit[]=dev\nomit=scalar\n";
+   check "D83 scalar after list replaces array"
+     (Npm_config.load root = [ ("omit", Json.String "scalar") ]);
+   write "@acme:registry=https://npm.acme.test/\nfoo-bar:baz=qux\n";
+   check "D83 scoped keys verbatim no camelCase"
+     (Npm_config.load root
+      = [
+          ("@acme:registry", Json.String "https://npm.acme.test/");
+          ("foo-bar:baz", Json.String "qux");
+        ]);
+   write "registry=true\n";
+   check "D83 non-string registry falls back to default"
+     (Npm_config.registry root = "https://registry.npmjs.org");
+   write "registry=https://example.test//\n";
+   check "D83 registry strips exactly one trailing slash"
+     (Npm_config.registry root = "https://example.test/");
+   write "registry=/\n";
+   check "D83 registry lone slash strips to empty"
+     (Npm_config.registry root = "");
+   write "registry=\n";
+   check "D83 registry empty stays empty"
+     (Npm_config.registry root = "");
+   Sys.remove (Filename.concat root ".npmrc");
+   Unix.rmdir root);
+
   print_endline "test_serve_slice_a ok"
