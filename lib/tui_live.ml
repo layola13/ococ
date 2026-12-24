@@ -1958,7 +1958,13 @@ let transcript_body_window ?color ?copied_id ?diff_view ?diff_wrap ?(pending_lin
             ~thinking:(if tui.thinking_show then Tui_message.Show else Hide)
       ~verbosity:(verbosity_of_tui tui) ~grouping:(grouping_of_tui tui)
       ~markdown:(markdown_of_tui tui)
-            ~frame:state.frame ?diff_view ?diff_wrap ?hovered_key ?find ?subagent_costs
+            (* braille spinners step on the original's 80ms
+               interval (component/spinner.tsx), the tick is
+               40ms: frame/2, as transcript_lines/total -- the
+               raw tick spun the painted body at twice the
+               original speed and alternated the spinning
+               chunks' cache params against the geometry call *)
+            ~frame:(state.frame / 2) ?diff_view ?diff_wrap ?hovered_key ?find ?subagent_costs
             ?model_names ?subagent_running
             ~pending_tools:(pending_permission_tools state)
             ?directory:(match directory with Some _ as v -> v | None -> Some tui.directory) ?terminal_width ~width message
@@ -1982,7 +1988,8 @@ let transcript_body_window ?color ?copied_id ?diff_view ?diff_wrap ?(pending_lin
       ~expanded_groups:state.expanded_reasoning_groups
       ~compaction_fold:tui.compaction_fold ?hovered_key ?find ?subagent_costs
       ?model_names ?subagent_running
-      ~pending_tools:(pending_permission_tools state) ~frame:state.frame
+      ~pending_tools:(pending_permission_tools state)
+      ~frame:(state.frame / 2)
       ~copy_icons:true ?copied_id ?diff_view ?diff_wrap
       (* must match transcript_total's directory: the render
          cache params carry dir (tool paths render relative to

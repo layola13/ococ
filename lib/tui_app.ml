@@ -4968,7 +4968,12 @@ let align_message state message_id top =
     { state with navigation_message = Some message_id; navigation_slack = slack }
     top
 
-(* Shared Tui_message arguments for row geometry queries. *)
+(* Shared Tui_message arguments for row geometry queries. The
+   frame is the braille-spinner frame (tick/2, 80ms), the same
+   input the body window and transcript_total pass: a spinning
+   chunk carries it in its cache params, so a geometry query
+   on the raw tick would alternate that chunk's entry against
+   the painted body every frame. *)
 let message_row_starts_for state messages =
   let tui = tui state in
   Tui_message.message_row_starts ~color:tui.Tui.color_enabled
@@ -4997,7 +5002,7 @@ let message_row_starts_for state messages =
     ~subagent_running:(subagent_running_of state)
     ~pending_tools:(Tui_live.pending_permission_tools state.live)
         ~directory:tui.Tui.directory
-    ~frame:state.live.frame
+    ~frame:(state.live.frame / 2)
     ~diff_view:(diff_view_of_setting state)
     ~diff_wrap:(diff_wrap_of_setting state)
     ~terminal_width:(width state) ~width:(transcript_width_of state)
@@ -5034,7 +5039,7 @@ let group_summary_rows_of state =
     ~pending_tools:(Tui_live.pending_permission_tools state.live)
         ~directory:tui.Tui.directory
     ~copy_icons:true
-    ~frame:state.live.frame
+    ~frame:(state.live.frame / 2)
     ~diff_view:(diff_view_of_setting state)
     ~diff_wrap:(diff_wrap_of_setting state)
     ~terminal_width:(width state) ~width:(transcript_width_of state)
@@ -5068,7 +5073,7 @@ let group_summary_spans_of state =
     ~pending_tools:(Tui_live.pending_permission_tools state.live)
         ~directory:tui.Tui.directory
     ~copy_icons:true
-    ~frame:state.live.frame
+    ~frame:(state.live.frame / 2)
     ~diff_view:(diff_view_of_setting state)
     ~diff_wrap:(diff_wrap_of_setting state)
     ~terminal_width:(width state) ~width:(transcript_width_of state)
@@ -5123,7 +5128,7 @@ let timeline_anchors_of state =
     ~pending_tools:(Tui_live.pending_permission_tools state.live)
         ~directory:tui.Tui.directory
     ~copy_icons:true
-    ~frame:state.live.frame
+    ~frame:(state.live.frame / 2)
     ~diff_view:(diff_view_of_setting state)
     ~diff_wrap:(diff_wrap_of_setting state)
     ~terminal_width:(width state) ~width:(transcript_width_of state)
@@ -20620,6 +20625,11 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
         | Some span, _first :: rest when body_height > 0 ->
             let header =
               Tui_live.transcript_body_window ?color
+                (* same hovered/copied inputs as the body above:
+                   without them this re-render alternates the
+                   hovered chunk's cache params against it *)
+                ?hovered_key:state.transcript_hovered
+                ?copied_id:(Option.map fst state.copy_icon_copied)
                 ~diff_view:(diff_view_of_setting state)
                 ~diff_wrap:(diff_wrap_of_setting state)
                 ?find:(find_view_of state)
@@ -22620,7 +22630,7 @@ let copy_icon_hit state ~x ~y =
               ~pending_tools:
                 (Tui_live.pending_permission_tools state.live)
         ~directory:tui.Tui.directory
-              ~frame:state.live.frame
+              ~frame:(state.live.frame / 2)
               ~diff_view:(diff_view_of_setting state)
               ~diff_wrap:(diff_wrap_of_setting state)
               ~terminal_width:(width state) ~width:(transcript_inner_width state)
