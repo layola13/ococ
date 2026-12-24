@@ -89,6 +89,7 @@ let relay_commands =
     "unsync"; "use"; "remove"; "restore"; "purge"; "stats";
     "stats-reset"; "export"; "export-keys"; "import";
     "gateway"; "models"; "catalog"; "blacklist"; "console";
+    "templates"; "test"; "export-backup"; "import-backup";
     "help";
   ]
 

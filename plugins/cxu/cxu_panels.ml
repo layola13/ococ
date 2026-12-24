@@ -379,7 +379,38 @@ let vendor_directory () =
             })
       providers
   in
-  cxu_vendors @ config_vendors
+  let template_vendors =
+    match Cxu_common.exec_args "cxu-templates" [] with
+    | Error _ -> []
+    | Ok lines ->
+        List.filter_map
+          (fun line ->
+            match String.split_on_char '\t' line with
+            | id :: label :: kind :: base_url :: _station :: _catalog
+              :: _ ->
+                if id = "custom" then None
+                else
+                  Some
+                    {
+                      vendor_label = label;
+                      vendor_category = "Vendor templates";
+                      vendor_description =
+                        id
+                        ^ if base_url = "" then ""
+                          else " \xc2\xb7 " ^ base_url;
+                      vendor_target = None;
+                      vendor_service = label;
+                      vendor_name = label;
+                      vendor_base_url = base_url;
+                      vendor_api_key = "";
+                      vendor_protocol =
+                        (if kind = "openai" then "openai"
+                         else "openai-response");
+                    }
+            | _ -> None)
+          lines
+  in
+  cxu_vendors @ template_vendors @ config_vendors
   @ [
       {
         vendor_label = tr "settings.relay.customProvider" "Custom provider";
@@ -2455,12 +2486,16 @@ let explorer_panel () =
                  | None -> browse rel
                  | Some query -> (
                      match
-                       Explorer_common.search ~hidden:!hidden query
+                       Explorer_common.search_with_status ~hidden:!hidden query
                      with
                      | Error message ->
                          dialog_alert ~title:"Search" ~message ();
                          browse rel
-                     | Ok hits -> (
+                     | Ok (hits, note) -> (
+                         (match note with
+                          | Some n ->
+                              dialog_alert ~title:"Search" ~message:n ()
+                          | None -> ());
                          match
                            dialog_select ~title:"Search results"
                              (List.map
@@ -2487,11 +2522,14 @@ let explorer_panel () =
              | 4 -> browse rel
              | 5 when paste_offset = 1 -> (
                  match !clipboard with
-                 | Some (source, _) ->
-                     show_result "Paste"
-                       (result_of
-                          (Explorer_common.copy_into source rel))
-                     |> ignore;
+                 | Some (source, cut) ->
+                     Explorer_common.set_clipboard source ~cut;
+                     (match Explorer_common.paste_into rel with
+                      | Ok _ as ok ->
+                          clipboard := None;
+                          show_result "Paste" (result_of ok) |> ignore
+                      | Error _ as err ->
+                          show_result "Paste" (result_of err) |> ignore);
                      browse rel
                  | None -> browse rel)
              | _ ->

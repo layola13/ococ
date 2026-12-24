@@ -100,7 +100,7 @@ let () =
   check "sakura listed" (contains out "Sakura Pink");
   check "preview dots" (contains out "#d46b7a");
   check "not installed marker"
-    (contains out "[not installed by default]");
+    (contains out "[not installed]");
   let out = cli "install all" in
   check "install all" (contains out "installed 19");
   (* host discovery + resolve every theme, both modes *)
@@ -129,6 +129,10 @@ let () =
   check "cli keybinds preserved" (contains cli_json "leader");
   let out = cli "list" in
   check "current marker" (contains out "✓ Sakura Pink (Current)");
+  check "apply keeps terminal cli" (contains out "CLI default");
+  let out = cli "mode web" in
+  check "mode web" (contains out "Follow WEB");
+  let out = cli "list" in
   check "follow web" (contains out "Follow WEB");
   (* dark theme mode *)
   let out = cli "codex-dark" in
@@ -140,9 +144,9 @@ let () =
   check "restore previous" (contains out "cxu-sakura-pink");
   (* terminal mode toggle *)
   let out = cli "mode web" in
-  check "mode web reapplies" (contains out "Codex Dark");
+  check "mode web decoupled" (contains out "Follow WEB");
   let out = cli "mode cli" in
-  check "mode cli restores" (contains out "CLI default");
+  check "mode cli decoupled" (contains out "CLI default");
   let out = cli "status" in
   check "status pack" (contains out "themes in pack: 19");
   (* unknown theme errors *)
@@ -163,38 +167,38 @@ let () =
   check "import custom" (contains out "imported user-defined theme My Neon");
   check "custom file installed"
     (Sys.file_exists
-       (Filename.concat config_dir "themes/cxu-my-neon.json"));
+       (Filename.concat config_dir "themes/cxu-user-my-neon-import.json"));
   let doc =
-    read_file (Filename.concat config_dir "themes/cxu-my-neon.json")
+    read_file (Filename.concat config_dir "themes/cxu-user-my-neon-import.json")
   in
   check "custom primary in document" (contains doc "#FF00AA");
-  let out = cli "use my-neon" in
+  let out = cli "use user-my-neon-import" in
   check "apply custom" (contains out "My Neon");
   let out = cli "list" in
   check "custom listed current"
     (contains out "✓ My Neon (Current)");
   let export_path = Filename.concat home "exported.json" in
   let out = cli ("export my-neon " ^ Filename.quote export_path) in
-  check "export custom" (contains out "exported my-neon");
+  check "export custom" (contains out "exported user-my-neon-import");
   check "export roundtrip"
-    (contains (read_file export_path) "\"my-neon\"");
+    (contains (read_file export_path) "\"user-my-neon-import\"");
   let out = cli "delete codex-dark" in
   check "builtin delete rejected"
     (contains out "builtin themes cannot be deleted");
-  let out = cli "delete my-neon" in
+  let out = cli "delete user-my-neon-import" in
   check "delete custom" (contains out "deleted user-defined theme");
   check "custom file removed"
     (not
        (Sys.file_exists
-          (Filename.concat config_dir "themes/cxu-my-neon.json")));
-  let out = cli "use my-neon" in
+          (Filename.concat config_dir "themes/cxu-user-my-neon-import.json")));
+  let out = cli "use user-my-neon-import" in
   check "deleted custom unknown" (contains out "unknown cxu theme");
   (* builtin id collision on import is rejected *)
   write_file custom_path
     "{\"id\":\"codex-dark\",\"name\":\"Fake\",\"dark\":true,\"preview\":{\"primary\":\"#111111\",\"secondary\":\"#222222\",\"background\":\"#000000\"}}\n";
   let out = cli ("import " ^ Filename.quote custom_path) in
-  check "builtin collision rejected"
-    (contains out "collides with a builtin");
+  check "builtin collision regenerated"
+    (contains out "imported user-defined theme Fake");
   (* tui protocol: ready + dispatch carries theme request *)
   let input =
     Filename.concat home "tui-input.txt"
@@ -220,5 +224,5 @@ let () =
          (Filename.quote (Filename.concat plugin "server"))
          (Filename.quote input))
   in
-  check "server load" (contains out "cxu-theme");
+  check "server load" (contains out "\"cxu\"");
   print_endline "test_cxuthemeplugin ok"
