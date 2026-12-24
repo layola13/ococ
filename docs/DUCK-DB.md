@@ -9775,3 +9775,113 @@ directory` 拒绝，调用方只能匹配英文前缀
   化。候选尾巴余：其余域写与 sqlite_file
   分类、增量压实、重复强制键双文档语义、
   doclist index 页性能。
+
+## 第一百零一阶段（2026-12-24，permission/event_sequence 域写错误分类）
+
+选题理由：四个候选中边际最高。域写分类是
+phase94–100 诚实界点名的直接续作；本阶段收
+permission/event_sequence 两表八个写入口——
+phase91 getter 组的写面（permission 是已授
+权面，event_sequence 是 seq/owner claim 同
+步面），其中 event_sequence_release 内部吞
+getter 错、把读失败报 Ok false，claim/
+append/upsert 同样经吞错 getter 探针、只靠
+put 先物化才没重置 seq/抢 claim。session_
+inbox/job/event/session_asset/session_part
+组内容代价低一档、p15 域写已走 classified
+核心无吞错；sqlite_file 分类面仍大于本组、
+增量压实要动快照格式与崩溃恢复、重复强制
+键双文档 phase81 已评面过大。只合成数据，
+未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+两表各 200 行落盘（permission 全挂
+prj00001，event_sequence seq=i、owner=
+own%05d）：翻转 permres00042 段行字节后
+list 报 0 行，insert_ignore 已有 id、update、
+delete 全报裸字符串 `corrupt db file: frame
+checksum mismatch`。翻转 own00042 后 get
+报 None，release 已有 owner 报 Ok false（与
+真非我方 claim 不可区分），claim 外人、
+append、upsert only_raise、put 全报同裸字
+符串——append 的外人 owner 拒绝与损坏同
+形。无表时 release 报 Ok false，其余七写
+报裸字符串 `no such table: ...`。删基文件
+后 release 仍 Ok false，其余报裸字符串
+`load: No such file or directory`，调用方
+只能匹配英文前缀区分。
+
+### 机制（无格式变更，DUCKDB7）
+
+- 新增 classified 双子 8 个：
+  `permission_insert_ignore/update/delete_
+  classified`、`event_sequence_put/claim/
+  release/append/upsert_classified`，kind
+  复用 phase71 的 error_kind（不新增构造
+  子）。corrupt=段校验失败，io=懒读 OS 拒
+  绝，other=无表/单元格界/FK 拒绝/行界/基
+  文件被替换/append 外人 owner。分类在失败
+  产生处定，不事后解析消息；消息与旧面逐
+  字相同（测试逐形钉死，含单元格界、FK 与
+  owned-by 三条）。
+- 四个 read-modify-write 双子（claim/
+  release/append/upsert）内部读改走
+  classified getter 且失败即拒绝、什么都不
+  写：release 不再把损坏/无表/删基报 Ok
+  false（无表亦 other 拒绝，与旧面形状不
+  同、测试钉死），claim/append/upsert 不再
+  经吞错探针。旧面行为逐字不变（含吞错：
+  旧 release 三形仍 Ok false，测试钉死）—
+  —安全形是双子，调用方改线不在本阶段，
+  不静默重定义旧面。其余四个旧面
+  （permission 三写、event_sequence_put）
+  改为双子的字符串包装，消息逐字不变。
+- 新 db-first 入口按 phase84 规矩同步加
+  per-db 锁包装（8 个双子）。
+
+### 诚实界
+
+- 其余域写入口（session_inbox_*、job_*、
+  event_*、session_asset_*、session_part_*、
+  p15 域写等）与 sqlite_file 的 MATCH/导
+  入导出错误仍未分类；p15_insert 仍是字符
+  串面。本阶段只收 permission/
+  event_sequence 八个写入口。
+- 旧面 event_sequence_release 的吞错形状
+  仍在，须调用方改用双子才消除；本阶段不
+  改旧面语义。
+- 未在 bear 真实图上验证；真实
+  opencode.db 未碰，只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase101 14/14 ok（成功
+  等价含 insert_ignore 保旧行、update 保
+  created、claim 四形、append 外人 owner
+  other 且消息=旧面、release 真/假、upsert
+  only_raise 三形、八写无表 other 且旧面
+  形状不变、单元格界/FK other 且消息=旧
+  面、两表段损坏双子拒绝零写而旧面吞错形
+  钉死、删基文件八双子 io、基文件替换
+  other、4 线程 classified append 同
+  aggregate hammer 干净且 seq 串行化至
+  399）。修前同 fixture：release 三形 Ok
+  false、其余七写裸字符串（见复现）。
+- phase19-100 基线 2665 逐个亲跑全过
+  （phase77 本轮亦过，未见计时抖动）；
+  加 phase101 共 2679。显式 sqlite 子集
+  10/10（OPENCODE_KV_BACKEND=sqlite）。
+  TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并
+  门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百阶段清单不变；本阶段只补
+  permission/event_sequence 域写错误分类，
+  无格式与覆盖面变化。候选尾巴余：其余域
+  写与 sqlite_file 分类、增量压实、重复强
+  制键双文档语义、doclist index 页性能。

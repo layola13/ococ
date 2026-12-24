@@ -2408,33 +2408,58 @@ let permission_list db project_id =
   | Ok rows -> rows
   | Error _ -> []
 
+(* Phase 101: classified twins for the permission /
+   event_sequence writes (the write side of the phase-91
+   getter group).  Seven plain writes answer corrupt / io /
+   no-table refusals as indistinguishable bare strings;
+   event_sequence_release goes further and swallows the
+   read failure into [Ok false] -- a corrupt segment, a
+   missing table and a deleted base all read as "not our
+   claim", so a caller cannot tell a released claim from an
+   unreadable one.  claim/append/upsert probe through the
+   swallowing getter too, and are only stopped from
+   resetting seq / stealing the claim by [event_sequence_put]
+   materializing the table first, again as a bare string
+   (append's foreign-owner refusal is the same shape).
+   The twins probe through the classified getter and refuse
+   on a failed read, writing nothing; kind at the raise
+   site, historical message verbatim.  Plain forms keep
+   their exact historical behaviour, swallowing included;
+   the non-swallowing ones become the twins' string
+   wrappers. *)
+
 (* INSERT OR IGNORE: existing id is a no-op *)
-let permission_insert_ignore db row =
+let permission_insert_ignore_classified db row =
   match
-    check_cells
+    check_cells_classified
       [ Text row.p_id; Text row.p_project_id; Text row.p_action;
         Text row.p_resource ]
   with
   | Error _ as e -> e
   | Ok () -> (
-      match select_all db permission_table with
+      match select_all_classified db permission_table with
       | Error _ as e -> e
       | Ok rows ->
           if List.exists (function Text k :: _ -> k = row.p_id | _ -> false) rows
           then Ok ()
           else
-            insert db permission_table
+            insert_classified db permission_table
               [ Text row.p_id; Text row.p_project_id; Text row.p_action;
                 Text row.p_resource; Int row.p_created; Int row.p_updated ])
 
-let permission_update db ~id ~action ~resource ~now_ms =
-  match check_cells [ Text action; Text resource ] with
+let permission_insert_ignore db row =
+  Result.map_error classified_error_to_string
+    (permission_insert_ignore_classified db row)
+
+let permission_update_classified db ~id ~action ~resource ~now_ms =
+  match check_cells_classified [ Text action; Text resource ] with
   | Error _ as e -> e
   | Ok () -> (
       match find_table db permission_table with
-      | None -> Error ("no such table: " ^ permission_table)
+      | None ->
+          Error (classified Other_error ("no such table: " ^ permission_table))
       | Some t ->
-          map_rows_journal db t
+          map_rows_journal_classified db t
             (function
               | [ Text k; project; _; _; created; _ ] when k = id ->
                   [ Text k; project; Text action; Text resource; created;
@@ -2442,9 +2467,17 @@ let permission_update db ~id ~action ~resource ~now_ms =
               | row -> row)
           |> Result.map (fun () -> ()))
 
-let permission_delete db id =
-  delete_where db permission_table (function
+let permission_update db ~id ~action ~resource ~now_ms =
+  Result.map_error classified_error_to_string
+    (permission_update_classified db ~id ~action ~resource ~now_ms)
+
+let permission_delete_classified db id =
+  delete_where_classified db permission_table (function
     | Text k :: _ -> k = id | _ -> false)
+
+let permission_delete db id =
+  Result.map_error classified_error_to_string
+    (permission_delete_classified db id)
 
 let event_sequence_table = "event_sequence"
 let event_sequence_columns = [ "aggregate_id"; "seq"; "owner_id" ]
@@ -2480,11 +2513,13 @@ let event_sequence_get db aggregate_id =
   | Ok v -> v
   | Error _ -> None
 
-let event_sequence_put db aggregate_id seq owner =
+let event_sequence_put_classified db aggregate_id seq owner =
   match find_table db event_sequence_table with
-  | None -> Error ("no such table: " ^ event_sequence_table)
+  | None ->
+      Error
+        (classified Other_error ("no such table: " ^ event_sequence_table))
   | Some t -> (
-      match materialize t with
+      match materialize_classified t with
       | Error _ as e -> e
       | Ok () ->
       let row =
@@ -2496,11 +2531,15 @@ let event_sequence_put db aggregate_id seq owner =
           (function Text k :: _ -> k = aggregate_id | _ -> false)
           t.rows
       then begin
-        map_rows_journal db t
+        map_rows_journal_classified db t
           (function Text k :: _ when k = aggregate_id -> row | r -> r)
         |> Result.map (fun () -> ())
       end
-      else insert db event_sequence_table row)
+      else insert_classified db event_sequence_table row)
+
+let event_sequence_put db aggregate_id seq owner =
+  Result.map_error classified_error_to_string
+    (event_sequence_put_classified db aggregate_id seq owner)
 
 (* Atomic owner claim: succeeds iff unclaimed, ownerless, or
    already ours.  Caller holds the backend lock. *)
@@ -2556,6 +2595,68 @@ let event_sequence_upsert db aggregate_id seq ~only_raise =
     | _ -> seq
   in
   event_sequence_put db aggregate_id seq' None
+
+(* Phase 101 twins for the four read-modify-writes above:
+   same decisions, but the probe is the classified getter,
+   so a failed read refuses (writing nothing) instead of
+   reading as unclaimed / seq-reset / not-ours.  Append's
+   foreign-owner refusal is [Other_error] with the
+   historical message, now distinguishable from corrupt. *)
+let event_sequence_claim_classified db aggregate_id owner =
+  match check_cells_classified [ Text aggregate_id; Text owner ] with
+  | Error _ as e -> e
+  | Ok () -> (
+      match event_sequence_get_classified db aggregate_id with
+      | Error _ as e -> e
+      | Ok None ->
+          Result.map (fun () -> true)
+            (event_sequence_put_classified db aggregate_id (-1) (Some owner))
+      | Ok (Some (seq, None)) ->
+          Result.map (fun () -> true)
+            (event_sequence_put_classified db aggregate_id seq (Some owner))
+      | Ok (Some (_, Some current)) -> Ok (current = owner))
+
+let event_sequence_release_classified db aggregate_id owner =
+  match event_sequence_get_classified db aggregate_id with
+  | Error _ as e -> e
+  | Ok (Some (seq, Some current)) when current = owner ->
+      Result.map (fun () -> true)
+        (event_sequence_put_classified db aggregate_id seq None)
+  | Ok _ -> Ok false
+
+let event_sequence_append_classified db aggregate_id owner =
+  match
+    check_cells_classified
+      (Text aggregate_id
+       :: (match owner with Some s -> [ Text s ] | None -> []))
+  with
+  | Error _ as e -> e
+  | Ok () -> (
+      match event_sequence_get_classified db aggregate_id with
+      | Error _ as e -> e
+      | Ok None ->
+          Result.map (fun () -> 0)
+            (event_sequence_put_classified db aggregate_id 0 owner)
+      | Ok (Some (_, Some current))
+        when owner <> None && owner <> Some current ->
+          Error
+            (classified Other_error ("event_sequence owned by " ^ current))
+      | Ok (Some (seq, current)) ->
+          let next = seq + 1 in
+          let owner' = match owner with Some _ -> owner | None -> current in
+          Result.map (fun () -> next)
+            (event_sequence_put_classified db aggregate_id next owner'))
+
+let event_sequence_upsert_classified db aggregate_id seq ~only_raise =
+  match event_sequence_get_classified db aggregate_id with
+  | Error _ as e -> e
+  | Ok current ->
+      let seq' =
+        match current with
+        | Some (cur, _) when only_raise -> max cur seq
+        | _ -> seq
+      in
+      event_sequence_put_classified db aggregate_id seq' None
 
 (* ---- session_message semantics (phase 6) ----
 
@@ -16934,11 +17035,21 @@ let permission_list_classified db a1 =
 let permission_insert_ignore db a1 =
   with_db_lock db (fun () -> permission_insert_ignore db a1)
 
+let permission_insert_ignore_classified db a1 =
+  with_db_lock db (fun () -> permission_insert_ignore_classified db a1)
+
 let permission_update db ~id ~action ~resource ~now_ms =
   with_db_lock db (fun () -> permission_update db ~id ~action ~resource ~now_ms)
 
+let permission_update_classified db ~id ~action ~resource ~now_ms =
+  with_db_lock db (fun () ->
+      permission_update_classified db ~id ~action ~resource ~now_ms)
+
 let permission_delete db a1 =
   with_db_lock db (fun () -> permission_delete db a1)
+
+let permission_delete_classified db a1 =
+  with_db_lock db (fun () -> permission_delete_classified db a1)
 
 let event_sequence_init db =
   with_db_lock db (fun () -> event_sequence_init db)
@@ -16952,17 +17063,32 @@ let event_sequence_get_classified db a1 =
 let event_sequence_put db a1 a2 a3 =
   with_db_lock db (fun () -> event_sequence_put db a1 a2 a3)
 
+let event_sequence_put_classified db a1 a2 a3 =
+  with_db_lock db (fun () -> event_sequence_put_classified db a1 a2 a3)
+
 let event_sequence_claim db a1 a2 =
   with_db_lock db (fun () -> event_sequence_claim db a1 a2)
+
+let event_sequence_claim_classified db a1 a2 =
+  with_db_lock db (fun () -> event_sequence_claim_classified db a1 a2)
 
 let event_sequence_release db a1 a2 =
   with_db_lock db (fun () -> event_sequence_release db a1 a2)
 
+let event_sequence_release_classified db a1 a2 =
+  with_db_lock db (fun () -> event_sequence_release_classified db a1 a2)
+
 let event_sequence_append db a1 a2 =
   with_db_lock db (fun () -> event_sequence_append db a1 a2)
 
+let event_sequence_append_classified db a1 a2 =
+  with_db_lock db (fun () -> event_sequence_append_classified db a1 a2)
+
 let event_sequence_upsert db a1 a2 ~only_raise =
   with_db_lock db (fun () -> event_sequence_upsert db a1 a2 ~only_raise)
+
+let event_sequence_upsert_classified db a1 a2 ~only_raise =
+  with_db_lock db (fun () -> event_sequence_upsert_classified db a1 a2 ~only_raise)
 
 let session_message_init db =
   with_db_lock db (fun () -> session_message_init db)
