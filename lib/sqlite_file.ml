@@ -8253,6 +8253,821 @@ let fts_tokenize spec text =
   flush ();
   List.rev !tokens
 
+(* Duck-side MATCH (phase 78): query a duck table
+   under an FTS5 spec (typically the spec
+   [write_options_of_sqlite_file] derived for an
+   imported table) with sqlite FTS5 semantics.
+   Documents and query leaves are tokenized by the
+   same [fts_tokenize] the export writer uses, so a
+   unicode61 categories/tokenchars/separators spec
+   (phase 75) classifies, folds
+   (remove_diacritics), case-folds and porter-stems
+   in duck exactly as sqlite does in the exported
+   file; before this phase the only duck FTS was
+   session_search's fixed porter unicode61
+   remove_diacritics 2 scan, which ordered 31 of
+   89 synthetic categories/tokenchars/separators
+   queries differently from sqlite.  Query syntax
+   is the FTS5 standard-syntax subset session_search
+   parses (term/prefix/phrase with last-token
+   prefix, AND/OR/binary NOT, implicit AND, NEAR,
+   [^] anchor, column filters/sets/groups),
+   generalized to the spec's columns: a bareword or
+   quoted phrase is tokenized by the spec, zero
+   tokens is a leaf matching nothing (sqlite:
+   MATCH '123' under categories 'L*' is empty, not
+   an error), several tokens a phrase.  Scoring is
+   FTS5 bm25: per-leaf df/idf (floored at 1e-6),
+   column weights inside tf saturation
+   (k1 = 1.2, b = 0.75), document length over all
+   indexed columns, corpus N/average length from
+   the carried averages blob when the spec has one
+   (contentless dead versions keep counting, as in
+   sqlite) and from the live documents otherwise.
+   detail=column/none refuse phrase/NEAR (and
+   detail=none column filters) with sqlite's error
+   wording.  Rowids mirror the export writer:
+   contentful/contentless rows are 1..N in duck row
+   order (an imported table's original rowid gaps
+   are not retained in duck), external rows take
+   the content_rowid column (or 1..N).  External
+   documents tokenize the duck cells as stored;
+   the export writer's column-affinity conversion
+   is not mirrored here. *)
+type fts_match_hit = { fm_rowid : int64; fm_bm25 : float }
+
+type fts_match_leaf_kind =
+  | Fm_term of string
+  | Fm_prefix of string
+  | Fm_phrase of string list * bool (* last token is a prefix *)
+  | Fm_empty
+
+type fts_match_leaf = {
+  fm_id : int;
+  fm_columns : int list option;
+  fm_anchor : bool;
+  fm_kind : fts_match_leaf_kind;
+}
+
+type fts_match_expr =
+  | Fm_leaf of fts_match_leaf
+  | Fm_and of fts_match_expr * fts_match_expr
+  | Fm_or of fts_match_expr * fts_match_expr
+  | Fm_not of fts_match_expr * fts_match_expr
+  | Fm_near of int * fts_match_leaf list
+
+exception Fts_match_error of string
+
+let fts_match_query db name spec ?weights query =
+  let error fmt =
+    Printf.ksprintf
+      (fun message -> raise (Fts_match_error message))
+      fmt
+  in
+  try
+    let n_columns = List.length spec.wf_columns in
+    let weights =
+      match weights with
+      | None -> Array.make n_columns 1.0
+      | Some ws ->
+          if List.length ws <> n_columns then
+            error
+              "fts5: bm25 weights for %s: %d weights for \
+               %d columns"
+              name (List.length ws) n_columns;
+          Array.of_list ws
+    in
+    (* ---- documents, mirroring emit_fts_table ---- *)
+    let rows_of tname =
+      match Duck_db.select_all db tname with
+      | Ok rows -> rows
+      | Error msg -> error "%s" msg
+    in
+    let tokenize_value unindexed cell =
+      if unindexed then []
+      else if spec.wf_pretokenized then
+        match value_of_cell (ref 0) cell with
+        | WNull -> []
+        | WInt i -> [ Int64.to_string i ]
+        | WFloat f -> [ sqlite_float_text f ]
+        | WText s | WBlob s ->
+            List.filter
+              (fun token -> token <> "")
+              (String.split_on_char ' ' s)
+      else
+        match value_of_cell (ref 0) cell with
+        | WNull -> []
+        | WInt i -> fts_tokenize spec (Int64.to_string i)
+        | WFloat f -> fts_tokenize spec (sqlite_float_text f)
+        | WText s | WBlob s -> fts_tokenize spec s
+    in
+    let docs =
+      match spec.wf_content with
+      | Wfts_contentful | Wfts_contentless _ ->
+          List.mapi
+            (fun i cells ->
+              if List.length cells <> n_columns then
+                error
+                  "fts5: duck table %s row %d has %d cells \
+                   for %d spec columns"
+                  name (i + 1) (List.length cells) n_columns;
+              ( Int64.of_int (i + 1),
+                List.map2
+                  (fun (_, unindexed) cell ->
+                    tokenize_value unindexed cell)
+                  spec.wf_columns cells ))
+            (rows_of name)
+      | Wfts_external (content_table, rowid_column) ->
+          let content_columns =
+            match Duck_db.table_columns db content_table with
+            | Some columns -> columns
+            | None -> error "no such table: %s" content_table
+          in
+          let col_index cname =
+            let rec go i = function
+              | [] ->
+                  error
+                    "fts5: column %s not in content table %s"
+                    cname content_table
+              | c :: _
+                when lowercase c = lowercase cname ->
+                  i
+              | _ :: rest -> go (i + 1) rest
+            in
+            go 0 content_columns
+          in
+          let docs =
+            List.mapi
+              (fun i cells ->
+                let rowid =
+                  match rowid_column with
+                  | None -> Int64.of_int (i + 1)
+                  | Some cname -> (
+                      match
+                        List.nth cells (col_index cname)
+                      with
+                      | Duck_db.Int k -> k
+                      | _ ->
+                          error
+                            "fts5: content_rowid %s.%s holds \
+                             a non-integer value"
+                            content_table cname)
+                in
+                ( rowid,
+                  List.map
+                    (fun (cname, unindexed) ->
+                      tokenize_value unindexed
+                        (List.nth cells (col_index cname)))
+                    spec.wf_columns ))
+              (rows_of content_table)
+          in
+          let sorted =
+            List.sort
+              (fun (a, _) (b, _) -> Int64.compare a b)
+              docs
+          in
+          let rec check_unique = function
+            | (a, _) :: ((b, _) :: _ as rest) ->
+                if a = b then
+                  error
+                    "fts5: duplicate content_rowid value %Ld"
+                    a;
+                check_unique rest
+            | _ -> ()
+          in
+          check_unique sorted;
+          sorted
+    in
+    (* ---- query parsing ---- *)
+    let n = String.length query in
+    let pos = ref 0 in
+    let leaf_count = ref 0 in
+    let peek () = if !pos < n then Some query.[!pos] else None in
+    let skip_ws () =
+      while
+        !pos < n
+        && (query.[!pos] = ' ' || query.[!pos] = '\t'
+           || query.[!pos] = '\n' || query.[!pos] = '\r')
+      do
+        incr pos
+      done
+    in
+    let is_term_char c =
+      (c >= 'a' && c <= 'z')
+      || (c >= 'A' && c <= 'Z')
+      || (c >= '0' && c <= '9')
+      || c = '_' || Char.code c >= 128
+    in
+    let read_word () =
+      let start = !pos in
+      while !pos < n && is_term_char query.[!pos] do
+        incr pos
+      done;
+      String.sub query start (!pos - start)
+    in
+    let peek_word () =
+      skip_ws ();
+      if !pos < n && is_term_char query.[!pos] then
+        let j = ref !pos in
+        while !j < n && is_term_char query.[!j] do
+          incr j
+        done;
+        Some (String.sub query !pos (!j - !pos))
+      else None
+    in
+    let peek_after_ws from =
+      let j = ref from in
+      while
+        !j < n
+        && (query.[!j] = ' ' || query.[!j] = '\t'
+           || query.[!j] = '\n' || query.[!j] = '\r')
+      do
+        incr j
+      done;
+      if !j < n then Some query.[!j] else None
+    in
+    let check_detail_phrase () =
+      if spec.wf_detail <> Wfts_detail_full then
+        error "fts5: phrase queries are not supported \
+               (detail!=full)"
+    in
+    let make_leaf columns anchor text prefix =
+      incr leaf_count;
+      if !leaf_count > 128 then
+        error "fts5: too many terms in MATCH query (limit 128)";
+      let kind =
+        match fts_tokenize spec text with
+        | [] -> Fm_empty
+        | [ token ] ->
+            if prefix then Fm_prefix token else Fm_term token
+        | tokens ->
+            check_detail_phrase ();
+            Fm_phrase (tokens, prefix)
+      in
+      if anchor then check_detail_phrase ();
+      { fm_id = !leaf_count; fm_columns = columns;
+        fm_anchor = anchor; fm_kind = kind }
+    in
+    let read_prefix () =
+      match peek () with
+      | Some '*' ->
+          incr pos;
+          (match peek () with
+           | Some c when is_term_char c ->
+               error "fts5: syntax error near \"*\""
+           | _ -> ());
+          true
+      | _ -> false
+    in
+    let leaf_of_bare columns anchor word =
+      if word = "AND" || word = "OR" then
+        error "fts5: syntax error near \"%s\"" word
+      else if word = "NOT" then
+        error "fts5: syntax error near \"NOT\""
+      else if
+        lowercase word = "near"
+        && peek_after_ws !pos = Some '('
+      then error "fts5: syntax error near \"NEAR\""
+      else make_leaf columns anchor word (read_prefix ())
+    in
+    let parse_phrase columns anchor =
+      incr pos;
+      let buf = Buffer.create 32 in
+      let rec scan () =
+        if !pos >= n then
+          error "fts5: unterminated string in MATCH query"
+        else if query.[!pos] = '"' then
+          (* [""] inside a phrase is an escaped quote when
+             more phrase text follows *)
+          if
+            !pos + 2 < n
+            && query.[!pos + 1] = '"'
+            && not
+                 (List.mem query.[!pos + 2]
+                    [ ' '; '\t'; '\n'; '\r'; ')'; ','; ':' ])
+          then begin
+            Buffer.add_char buf '"';
+            pos := !pos + 2;
+            scan ()
+          end
+          else incr pos
+        else begin
+          Buffer.add_char buf query.[!pos];
+          incr pos;
+          scan ()
+        end
+      in
+      scan ();
+      make_leaf columns anchor (Buffer.contents buf)
+        (read_prefix ())
+    in
+    let check_column word =
+      if spec.wf_detail = Wfts_detail_none then
+        error "fts5: column queries are not supported \
+               (detail=none)";
+      let rec go i = function
+        | [] -> error "no such column: %s" word
+        | (cname, _) :: _
+          when lowercase cname = lowercase word ->
+            i
+        | _ :: rest -> go (i + 1) rest
+      in
+      go 0 spec.wf_columns
+    in
+    let intersect columns cols =
+      match columns with
+      | None -> Some cols
+      | Some enclosing ->
+          Some (List.filter (fun c -> List.mem c cols) enclosing)
+    in
+    let rec parse_anchor columns =
+      incr pos;
+      skip_ws ();
+      match peek () with
+      | Some '"' -> Fm_leaf (parse_phrase columns true)
+      | Some c when is_term_char c ->
+          Fm_leaf (leaf_of_bare columns true (read_word ()))
+      | _ -> error "fts5: syntax error near \"^\""
+    and parse_near columns =
+      if spec.wf_detail <> Wfts_detail_full then
+        error "fts5: NEAR queries are not supported \
+               (detail!=full)";
+      skip_ws ();
+      incr pos;
+      let operands = ref [] in
+      let distance = ref 10 in
+      let continue = ref true in
+      while !continue do
+        skip_ws ();
+        match peek () with
+        | Some ')' ->
+            if !operands = [] then
+              error "fts5: syntax error near \")\"";
+            incr pos;
+            continue := false
+        | Some ',' ->
+            if !operands = [] then
+              error "fts5: syntax error near \",\"";
+            incr pos;
+            skip_ws ();
+            let start = !pos in
+            while
+              !pos < n
+              && query.[!pos] >= '0' && query.[!pos] <= '9'
+            do
+              incr pos
+            done;
+            if !pos = start then
+              error "fts5: syntax error in NEAR distance";
+            let digits = String.sub query start (!pos - start) in
+            if String.length digits > 7 then
+              error "fts5: NEAR distance over 1000000";
+            distance := int_of_string digits;
+            if !distance > 1000000 then
+              error "fts5: NEAR distance over 1000000";
+            skip_ws ();
+            (match peek () with
+             | Some ')' -> incr pos
+             | _ -> error "fts5: syntax error in NEAR group");
+            continue := false
+        | Some '"' ->
+            operands := parse_phrase columns false :: !operands
+        | Some '^' ->
+            error "fts5: syntax error near \"^\" in NEAR group"
+        | Some c when is_term_char c ->
+            let word = read_word () in
+            if List.mem word [ "AND"; "OR"; "NOT" ] then
+              error "fts5: syntax error near \"%s\"" word
+            else if
+              word = "NEAR" && peek_after_ws !pos = Some '('
+            then error "fts5: syntax error near \"NEAR\""
+            else if peek_after_ws !pos = Some ':' then
+              error "fts5: syntax error near \":\" in NEAR group"
+            else
+              operands :=
+                leaf_of_bare columns false word :: !operands
+        | _ -> error "fts5: syntax error in NEAR group"
+      done;
+      let operands =
+        List.filter
+          (fun leaf -> leaf.fm_kind <> Fm_empty)
+          (List.rev !operands)
+      in
+      if List.length operands > 16 then
+        error "fts5: NEAR group over 16 terms";
+      Fm_near (!distance, operands)
+    and parse_column_body columns depth =
+      skip_ws ();
+      match peek () with
+      | Some '"' -> Fm_leaf (parse_phrase columns false)
+      | Some '^' -> parse_anchor columns
+      | Some '(' ->
+          incr pos;
+          let expr = parse_or columns (depth + 1) in
+          skip_ws ();
+          (match peek () with
+           | Some ')' -> incr pos
+           | _ -> error "fts5: syntax error, unbalanced \
+                         parentheses");
+          expr
+      | Some '{' -> parse_column_set columns depth
+      | Some c when is_term_char c ->
+          let word = read_word () in
+          let after_word = !pos in
+          skip_ws ();
+          if peek () = Some ':' then begin
+            let column = check_column word in
+            incr pos;
+            parse_column_body
+              (intersect columns [ column ]) depth
+          end
+          else if word = "NEAR" && peek () = Some '(' then
+            parse_near columns
+          else begin
+            pos := after_word;
+            Fm_leaf (leaf_of_bare columns false word)
+          end
+      | _ ->
+          error "fts5: syntax error after column filter"
+    and parse_column_set columns depth =
+      if spec.wf_detail = Wfts_detail_none then
+        error "fts5: column queries are not supported \
+               (detail=none)";
+      incr pos;
+      let cols = ref [] in
+      let continue = ref true in
+      while !continue do
+        skip_ws ();
+        match peek () with
+        | Some '}' ->
+            if !cols = [] then
+              error "fts5: syntax error near \"}\"";
+            incr pos;
+            continue := false
+        | Some c when is_term_char c ->
+            let column = check_column (read_word ()) in
+            if not (List.mem column !cols) then
+              cols := !cols @ [ column ]
+        | _ -> error "fts5: syntax error in column set"
+      done;
+      skip_ws ();
+      (match peek () with
+       | Some ':' -> incr pos
+       | _ -> error "fts5: syntax error, column set must \
+                     be followed by \":\"");
+      parse_column_body (intersect columns !cols) depth
+    and parse_or columns depth =
+      let left = ref (parse_and columns depth) in
+      while peek_word () = Some "OR" do
+        skip_ws ();
+        pos := !pos + 2;
+        left := Fm_or (!left, parse_and columns depth)
+      done;
+      !left
+    and parse_and columns depth =
+      let left = ref (parse_not columns depth) in
+      let continue = ref true in
+      while !continue do
+        match peek_word () with
+        | Some "AND" ->
+            skip_ws ();
+            pos := !pos + 3;
+            left := Fm_and (!left, parse_not columns depth)
+        | Some "OR" -> continue := false
+        | _ -> (
+            skip_ws ();
+            match peek () with
+            | Some c
+              when is_term_char c || c = '"' || c = '('
+                   || c = '{' || c = '^' ->
+                left :=
+                  Fm_and (!left, parse_not columns depth)
+            | _ -> continue := false)
+      done;
+      !left
+    and parse_not columns depth =
+      let left = ref (parse_primary columns depth) in
+      while peek_word () = Some "NOT" do
+        skip_ws ();
+        pos := !pos + 3;
+        left := Fm_not (!left, parse_primary columns depth)
+      done;
+      !left
+    and parse_primary columns depth =
+      if depth > 32 then
+        error "fts5: parentheses nested too deeply";
+      skip_ws ();
+      match peek () with
+      | Some '(' ->
+          incr pos;
+          let expr = parse_or columns (depth + 1) in
+          skip_ws ();
+          (match peek () with
+           | Some ')' -> incr pos
+           | _ -> error "fts5: syntax error, unbalanced \
+                         parentheses");
+          expr
+      | Some '"' -> Fm_leaf (parse_phrase columns false)
+      | Some '{' -> parse_column_set columns depth
+      | Some '^' -> parse_anchor columns
+      | Some c when is_term_char c ->
+          let word = read_word () in
+          let after_word = !pos in
+          skip_ws ();
+          if peek () = Some ':' then begin
+            let column = check_column word in
+            incr pos;
+            parse_column_body
+              (intersect columns [ column ]) depth
+          end
+          else if word = "NEAR" && peek () = Some '(' then
+            parse_near columns
+          else begin
+            pos := after_word;
+            Fm_leaf (leaf_of_bare columns false word)
+          end
+      | Some c -> error "fts5: syntax error near \"%c\"" c
+      | None -> error "fts5: syntax error, empty MATCH query"
+    in
+    let expr = parse_or None 0 in
+    skip_ws ();
+    if !pos < n then
+      error "fts5: syntax error near \"%c\"" query.[!pos];
+    (* ---- scoring ---- *)
+    let doc_len (_, columns) =
+      List.fold_left
+        (fun acc tokens -> acc + List.length tokens)
+        0 columns
+    in
+    let total_docs, avg_len =
+      match spec.wf_averages with
+      | Some blob when blob <> "" -> (
+          try
+            let n_docs, p = varint blob 0 in
+            let rec totals i p acc =
+              if i = n_columns then (acc, p)
+              else
+                let total, p = varint blob p in
+                totals (i + 1) p (Int64.add acc total)
+            in
+            let total_tokens, _ = totals 0 p 0L in
+            if n_docs <= 0L then
+              error "fts5: bad averages blob for %s" name;
+            ( Int64.to_float n_docs,
+              Int64.to_float total_tokens
+              /. Int64.to_float n_docs )
+          with Bad _ ->
+            error "fts5: bad averages blob for %s" name)
+      | _ ->
+          let total = List.length docs in
+          ( float_of_int total,
+            if total = 0 then 0.0
+            else
+              float_of_int
+                (List.fold_left
+                   (fun acc doc -> acc + doc_len doc)
+                   0 docs)
+              /. float_of_int total )
+    in
+    let avg_len = if avg_len <= 0.0 then 1.0 else avg_len in
+    let is_prefix prefix token =
+      String.length token >= String.length prefix
+      && String.sub token 0 (String.length prefix) = prefix
+    in
+    (* occurrence intervals of one leaf in one column *)
+    let leaf_intervals leaf col tokens =
+      let col_ok =
+        match leaf.fm_columns with
+        | None -> true
+        | Some cols -> List.mem col cols
+      in
+      if not col_ok then []
+      else
+        let intervals =
+          match leaf.fm_kind with
+          | Fm_empty -> []
+          | Fm_term term ->
+              List.filter_map
+                (fun (i, token) ->
+                  if token = term then Some (i, i) else None)
+                (List.mapi (fun i token -> (i, token)) tokens)
+          | Fm_prefix prefix ->
+              List.filter_map
+                (fun (i, token) ->
+                  if is_prefix prefix token then Some (i, i)
+                  else None)
+                (List.mapi (fun i token -> (i, token)) tokens)
+          | Fm_phrase (phrase, last_prefix) ->
+              let tokens = Array.of_list tokens in
+              let phrase = Array.of_list phrase in
+              let plen = Array.length phrase in
+              let acc = ref [] in
+              for i = 0 to Array.length tokens - plen do
+                let rec matches j =
+                  j >= plen
+                  || ((if j = plen - 1 && last_prefix then
+                         is_prefix phrase.(j) tokens.(i + j)
+                       else tokens.(i + j) = phrase.(j))
+                      && matches (j + 1))
+                in
+                if matches 0 then
+                  acc := (i, i + plen - 1) :: !acc
+              done;
+              List.rev !acc
+        in
+        if leaf.fm_anchor then
+          List.filter (fun (start, _) -> start = 0) intervals
+        else intervals
+    in
+    (* (unweighted count, weighted tf) of a leaf in a doc *)
+    let leaf_tf leaf (_, columns) =
+      List.fold_left
+        (fun (count, tfw) (col, tokens) ->
+          let here =
+            List.length (leaf_intervals leaf col tokens)
+          in
+          (count + here, tfw +. weights.(col) *. float_of_int here))
+        (0, 0.0)
+        (List.mapi (fun col tokens -> (col, tokens)) columns)
+    in
+    let leaves =
+      let rec go acc = function
+        | Fm_leaf leaf -> leaf :: acc
+        | Fm_and (a, b) | Fm_or (a, b) | Fm_not (a, b) ->
+            go (go acc a) b
+        | Fm_near (_, operands) ->
+            List.fold_left (fun acc leaf -> leaf :: acc) acc
+              operands
+      in
+      List.rev (go [] expr)
+    in
+    let leaf_idf =
+      List.map
+        (fun leaf ->
+          let df =
+            List.fold_left
+              (fun acc doc ->
+                if fst (leaf_tf leaf doc) > 0 then acc + 1
+                else acc)
+              0 docs
+          in
+          let df = float_of_int df in
+          ( leaf.fm_id,
+            max 1e-6
+              (log
+                 ((total_docs -. df +. 0.5) /. (df +. 0.5))) ))
+        leaves
+    in
+    let contribution doc leaf tfw =
+      if tfw = 0.0 then 0.0
+      else
+        let len = max 1 (doc_len doc) in
+        List.assoc leaf.fm_id leaf_idf *. tfw *. 2.2
+        /. (tfw
+           +. 1.2
+              *. (0.25
+                 +. 0.75 *. float_of_int len /. avg_len))
+    in
+    (* NEAR participation, as session_search phase 61:
+       an occurrence participates when some selection of
+       one interval per operand (same column) has
+       max start - min end - 1 <= distance *)
+    let near_participation distance operand_intervals =
+      let operands = Array.of_list operand_intervals in
+      let starts =
+        Array.map
+          (fun intervals ->
+            Array.of_list (List.map fst intervals))
+          operands
+      in
+      let lengths =
+        Array.map
+          (function
+            | (start, end_) :: _ -> end_ - start + 1
+            | [] -> 1)
+          operands
+      in
+      let participating =
+        Array.map
+          (fun intervals ->
+            Array.make (List.length intervals) false)
+          operands
+      in
+      let lower_bound arr value =
+        let lo = ref 0 and hi = ref (Array.length arr) in
+        while !lo < !hi do
+          let mid = (!lo + !hi) / 2 in
+          if arr.(mid) < value then lo := mid + 1
+          else hi := mid
+        done;
+        !lo
+      in
+      let matched = ref false in
+      Array.iter
+        (fun intervals ->
+          List.iter
+            (fun (_, a_end) ->
+              let right = a_end + 1 + distance in
+              let ranges =
+                Array.mapi
+                  (fun j _ ->
+                    let lo =
+                      lower_bound starts.(j)
+                        (a_end - lengths.(j) + 1)
+                    in
+                    let hi = lower_bound starts.(j) (right + 1) in
+                    (lo, hi))
+                  operands
+              in
+              if Array.for_all (fun (lo, hi) -> hi > lo) ranges
+              then begin
+                matched := true;
+                Array.iteri
+                  (fun j (lo, hi) ->
+                    for i = lo to hi - 1 do
+                      participating.(j).(i) <- true
+                    done)
+                  ranges
+              end)
+            intervals)
+        operands;
+      ( !matched,
+        Array.to_list
+          (Array.map
+             (fun flags ->
+               Array.fold_left
+                 (fun acc flag -> if flag then acc + 1 else acc)
+                 0 flags)
+             participating) )
+    in
+    let rec eval doc = function
+      | Fm_leaf leaf ->
+          let count, tfw = leaf_tf leaf doc in
+          (count > 0, contribution doc leaf tfw)
+      | Fm_and (a, b) ->
+          let matched_a, score_a = eval doc a in
+          let matched_b, score_b = eval doc b in
+          ( matched_a && matched_b,
+            if matched_a && matched_b then score_a +. score_b
+            else 0.0 )
+      | Fm_or (a, b) ->
+          let matched_a, score_a = eval doc a in
+          let matched_b, score_b = eval doc b in
+          (matched_a || matched_b, score_a +. score_b)
+      | Fm_not (a, b) ->
+          let matched_a, score_a = eval doc a in
+          let matched_b, _ = eval doc b in
+          ( matched_a && not matched_b,
+            if matched_a && not matched_b then score_a else 0.0 )
+      | Fm_near (_, []) -> (false, 0.0)
+      | Fm_near (distance, operands) ->
+          let matched = ref false in
+          let tfws = Array.make (List.length operands) 0.0 in
+          List.iteri
+            (fun col tokens ->
+              let col_matched, counts =
+                near_participation distance
+                  (List.map
+                     (fun leaf -> leaf_intervals leaf col tokens)
+                     operands)
+              in
+              if col_matched then matched := true;
+              List.iteri
+                (fun j count ->
+                  tfws.(j) <-
+                    tfws.(j)
+                    +. weights.(col) *. float_of_int count)
+                counts)
+            (snd doc);
+          ( !matched,
+            if not !matched then 0.0
+            else
+              List.fold_left
+                (fun acc (j, leaf) ->
+                  acc +. contribution doc leaf tfws.(j))
+                0.0
+                (List.mapi (fun j leaf -> (j, leaf)) operands) )
+    in
+    let hits =
+      List.filter_map
+        (fun doc ->
+          let matched, score = eval doc expr in
+          if matched then
+            Some { fm_rowid = fst doc; fm_bm25 = -.score }
+          else None)
+        docs
+    in
+    Ok
+      (List.sort
+         (fun a b ->
+           match compare a.fm_bm25 b.fm_bm25 with
+           | 0 -> Int64.compare a.fm_rowid b.fm_rowid
+           | order -> order)
+         hits)
+  with
+  | Fts_match_error msg -> Error msg
+  | Bad msg -> Error msg
+
 (* character-length prefix of a token, [None] when the
    token has fewer characters than the prefix length *)
 let fts_token_prefix token chars =

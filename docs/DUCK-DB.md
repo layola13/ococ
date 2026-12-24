@@ -7072,6 +7072,8 @@ duck_db.ml。
   categories/tokenchars 表在 duck 内 MATCH 仍走
   既有 duck FTS 语义，不声称与 sqlite 同序；
   本阶段同序只在导出文件经真 sqlite 查询时成立。
+  （第七十八阶段已消除：duck 内 MATCH 按派生
+  spec 分词同序。）
 - categories 值含换行/回车、override 含引号/
   NUL 点名 skip/拒绝，不镜像。无效 UTF-8 字节
   恒分隔符（第六十六阶段既有界）。
@@ -7205,7 +7207,8 @@ duck_db.ml。
   走顺序扫续叶，正确性差分已钉、性能未测。
 - duck 侧 session_search 分词与 MATCH 语义
   未动；同序只在导出文件经真 sqlite 查询与
-  导入重建逻辑行时成立。真实 opencode.db
+  导入重建逻辑行时成立。（第七十八阶段已
+  消除 duck 内 MATCH 同序项。）真实 opencode.db
   未碰，只合成 fixture；不声称 lion 合并
   门槛满足。
 
@@ -7328,3 +7331,128 @@ journal 清零、文件由 105,513,292B 压回
 - 同第七十六阶段，未动。sqlite3 CLI 子进程
   仍在显式 --db sqlite、stray/legacy SQL
   读者与 v1/next legacy 源。
+
+## 第七十八阶段（2026-12-24，duck 侧 MATCH 按规格分词同序）
+
+收第七十五/七十六阶段诚实界：导入的
+categories/tokenchars/separators 表在 duck 内
+MATCH 此前仍走 session_search 固定 porter
+unicode61 remove_diacritics 2 分词，不与 sqlite
+同序。合成复现（14 张表：categories
+'L*'/'Lu Ll'/''/'N*'/'XX'/'Mn L*'、tokenchars
+'_-.'/'_'、separators 'aA'/'_'、porter+tokenchars、
+remove_diacritics 0/1/2 交互、external、
+contentless，89 条 MATCH）：旧 duck 分词
+（session_search scan_tokens + porter 匹配、同
+bm25 公式）58 条与 sqlite 同序、31 条不同序
+（命中集或序不同，如 tokenchars 下 foo_bar
+序反、categories 'L*' 下 abc123 序反、
+separators 'aA' 下 b/n 无命中、porter+tokenchars
+下 running 多命中 running_dogs 文档）。只合成
+数据，无 duck 格式变更（DUCKDB7），未动
+duck_db.ml 与 session_search 本体（其规格本就
+无 categories/tokenchars/separators）。
+
+### 机制（lib/sqlite_file.ml）
+
+- 新增 `Sqlite_file.fts_match_query duck name spec
+  ?weights query`：spec 取派生规格
+  （write_options_of_sqlite_file 的 wo_fts5）或
+  手动规格，返回 (rowid, bm25) 按 bm25 升序、
+  同分 rowid 升序。文档与查询叶共用导出写者
+  的 `fts_tokenize`（第七十五阶段探针钉死的
+  类别表/规格解析，不另造一套）：categories
+  分类、tokenchars/separators 精确码点覆盖
+  后组胜、remove_diacritics 折叠、大小写折叠、
+  porter 在分词后词干化（前缀叶先词干查询词
+  再对词干化文档词做前缀，同 sqlite 亲核），
+  含 Mn 空词、未收录码点、重复参数后胜。
+- 查询语法为 session_search 已解析的 FTS5
+  标准语法子集推广到 spec 列：词/前缀/短语
+  （末词前缀 `"foo bar"*`）、AND/OR/二元 NOT/
+  隐式 AND、NEAR（参与式 tf、同列）、`^`
+  锚点、列过滤/列集/列组（嵌套取交，列名
+  大小写不敏感）。裸词与引号短语按 spec 分词：
+  零词叶匹配空集而非报错（categories 'L*' 下
+  MATCH '123' 为空、NEAR 内零词操作数忽略，
+  均 sqlite 亲核），多词成短语（separators 下
+  banana 即 "b n n" 短语）。未知列点名
+  `no such column: X`；detail=column/none 的
+  短语/NEAR（及 detail=none 列过滤）按 sqlite
+  原文拒绝。
+- bm25 同 FTS5：逐叶 df/idf（下限 1e-6）、
+  列权重进 tf 饱和（k1=1.2、b=0.75，权重
+  参数个数须等于列数、UNINDEXED 列权重不
+  影响同 sqlite 亲核）、文档长为全部索引列
+  词数、语料 N/平均长在 spec 带 averages
+  blob 时取 blob（contentless 死版本继续计数，
+  同 sqlite）、否则取活文档。文档构建镜像
+  导出写者（UNINDEXED 不索引、contentless
+  pretokenized 伪文本逐词、external 取内容表
+  与 content_rowid）。
+
+### 差分读数（Python sqlite3 3.45.1，合成 fixture）
+
+- 复现集 89 条 MATCH：修前旧 duck 分词 58/89
+  同序；修后 duck 内 MATCH 89/89 与 sqlite
+  rowid 同序、bm25 逐项差最大 2.2e-16。
+  另加 38 条语法边角（NEAR 距离 0/1/5、列集/
+  列组/嵌套、锚点短语、短语末词前缀、布尔
+  组合、Mn 空词短语）：合计 127/127 同序、
+  bm25 差最大仍 2.2e-16。fixture
+  integrity_check ok。
+
+### 诚实界
+
+- 第七十五/七十六阶段「duck 内 MATCH 不声称
+  与 sqlite 同序」已消除（限本 API 按派生/
+  手动 spec 查询）；session_search 本体仍是
+  其固定规格的会话搜索，不读导入表的 spec。
+- rowid 镜像导出写者：contentful/contentless
+  按 duck 行序 1..N（导入时原 rowid 间隙在
+  duck 内不保留），external 取 content_rowid
+  列或 1..N；与源库原 rowid 逐一对照只在
+  间隙不存在或 external 时成立，序本身不受
+  影响。external 文档按 duck 单元格原样分词，
+  导出写者的列亲和转换未镜像。
+- 查询语法界同 session_search 子集：裸词字符
+  集外字符（如 tokenchars '-' 须引号短语，
+  同 sqlite）、`AND NOT` 等非法形报错（措辞
+  可能与 sqlite 不同）、叶数/NEAR 操作数/
+  距离上限点名拒绝。无效 UTF-8 恒分隔符
+  （第六十六阶段既有界）。真实 opencode.db
+  未碰，只合成 fixture；不声称 lion 合并
+  门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase78 29/29 ok（14 表
+  89 查询逐表 sqlite 序、额外 38 语法查询、
+  bm25 权重与长度拒绝、列集/列组/嵌套交、
+  短语末词前缀、零词叶布尔/NEAR、未知列、
+  detail=column/none 拒绝、carried averages、
+  ascii/trigram 手动规格、未知表）。
+- phase19-77 基线 2176 ok 全过，加 phase78
+  共 2205 ok/0 fail（逐个亲跑计数）。显式
+  sqlite 子集（OPENCODE_KV_BACKEND=sqlite，
+  同第二十七阶段 10 个清单）10/10。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、geopoly（本机无
+  模块）；不声称 lion 合并门槛满足。defgraph
+  未抽查（duck_db.ml 未动，git diff 名单核实）。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足。原生读者/
+  写者覆盖面同第七十六阶段，另 duck 内 MATCH
+  现按派生 spec 分词与 bm25 同序同分（合成
+  差分 127/127）。仍缺 geopoly 等虚拟表本体
+  （rtree 已产，geopoly 本机无模块不可差分）、
+  contentless detail column/none 与
+  columnsize=0 重建、真实 opencode.db 本体
+  差分、列级 COLLATE/UNIQUE 原形、MATCH
+  PARTIAL、AST 外表达式函数。
+- sqlite3 CLI 子进程：仍在显式 --db sqlite、
+  stray/legacy SQL 读者与 v1/next legacy 源，
+  未动。
