@@ -321,3 +321,4 @@
   S194 mini bool replay trailing-space value dispatch segment coverage (zero production increment).
   S195 mini bool tab-padded value dispatch segment coverage (zero production increment).
   S196 mini bool replay tab-padded value dispatch segment coverage (zero production increment).
+  S197 mini bool trailing-tab value dispatch segment coverage (zero production increment).
