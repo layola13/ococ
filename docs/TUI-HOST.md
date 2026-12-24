@@ -3221,3 +3221,138 @@ executes the prior segments plus legacywire
 Pty --script legacywire preset added. Mini Kit
 untouched; AJ2 not executed; nothing added to
 25027.
+
+Altwire wiring landed (TUI83, parent
+fccf7e49c68b TUI82 legacywire, cumulative 620):
+segment altwire, tui_bin + tui_host
+orchestration only, no lib module re-ported,
+payload/root untouched. Delta: legacywire left
+alt/meta ESC+char plain verbatim, so ESC b/f/d/
+a/e reached the edit buffer as a plain Escape
+plus the literal char and meta word/visual-line
+ops were kitty CSI-u only (lib tui_notty.ml
+decoder_feed extracts kitty forms before notty
+and feeds everything else to Notty.Unescape,
+which decodes ESC+printable/utf8 as a meta key,
+ESC ESC in one read as one meta-escape -- the
+double-esc interrupt needs two independent
+presses -- and ESC+DEL as meta-backspace; lib
+tui_app.ml input_key_of_event maps meta b/f/d/
+a/e and meta+shift select variants, other meta
+is Other; lib tui_input.ml Visual_line_home/end
+and Select_visual_*). ThDecoder gains an alt
+switch and ThKe gains an alt switch, both
+default off so every prior entry stays frozen
+and prior oracle lines stay byte-identical; the
+bin entry and the altwire script turn both on
+(legacy/undo/graphe/wide stay 1). Alt on,
+outside bracketed paste: ESC+printable (32..126)
+enqueues key:1 with meta, uppercase carrying
+shift as well; ESC+utf8 enqueues key:2 with
+meta (a truncated utf8 tail waits in decoder
+pending like a split CSI, invalid/overlong/
+surrogate sequences stay plain); ESC ESC in the
+same read enqueues one key:3 meta-escape, which
+ke answers meta-continue with no Escape step
+(shell mode and autocomplete stay, as lib
+Escape is mods=[] only); ESC+DEL enqueues key:6
+meta, reaching Delete_word_backward. The plain
+chunk flushes first, so plain and key events
+keep arrival order with no reordering.
+Bracketed-paste state is tracked in the decoder
+(legacywire) and alt bytes inside paste are not
+intercepted: they stay in the plain chunk and
+insert literally, including an ESC split across
+reads inside paste. Caps/mouse/paste priority
+in th_decoder_feed is unchanged: caps replies
+first, then SGR mouse/hover, then paste
+start/end, then kitty, then legacy CSI/SS3,
+then alt; focus-in/resize invalidate, caps
+scheme recorded only, mouse status facts and
+enter 1003h are as before. ke meta handling is
+completed under the alt switch: the ascii letter
+is lowercased as lib, meta+shift a/e/f/b select
+visual-line-home/end and word forward/backward
+(uppercase ESC A/E/F/B and kitty lowercase with
+shift both reach them), meta a/e are visual-line
+home/end, meta b/f/d keep word forward/backward
+and delete-word-forward, and every other meta
+printable/utf8/escape is meta-continue with no
+insert. Visual-line home/end move to the
+logical line start/end: ThEdit carries no wrap
+width, so the visual row equals the logical line
+(exact when the prompt is unwrapped). Line mode
+never paints, selects, or copies, as before, and
+the line-mode entry returns before the decoder
+is created. Not wired, disclosed per item:
+visual wrap-row home/end for a wrapped prompt
+(no wrap width in ThEdit; logical-line fallback
+above), alt split across reads (a lone ESC at
+the end of a read is a plain Escape immediately
+and the next read's char inserts plain; only a
+truncated utf8 tail after ESC is held in
+pending), ESC+ctrl-char / ESC+CR / ESC+LF /
+ESC+TAB meta-enter/meta-tab forms and ESC+BS
+(0x08) meta-backspace (all stay plain Escape +
+the control byte; ESC+DEL is wired),
+modifyOtherKeys ESC[27;mods;code~, linux-console
+ESC[[A..E F1-F5, X10 mouse ESC[M + three bytes
+(SGR mouse only), rxvt SS3 lowercase ctrl arrows
+and SS3 keypad finals, CSI letter forms with a
+non-1 first field (ESC[5A, ESC[;5D), F13-F20
+tildes 25~..34~, CSI E (center), private-marker
+CSI bodies (? < > = $), kitty CSI-u and caps/
+mouse extraction inside bracketed paste
+(pre-existing decoder priority, as lib
+decoder_feed), ev|paste:start script injection
+does not set decoder paste state (real 200~
+bytes do), shift-tab routes through the plain
+tab arm with no reverse ac move (existing kind5
+handling), super+z / ctrl+shift+d Delete_line /
+legacy 0x1f byte (undowire disclosure),
+pasted/mentions/files chip snapshot restore,
+drive-phase alt keys poll-consumed while a
+submit drive runs, full UAX #29 segmentation
+(same host subset as graphewire/editwire/
+undowire), word-step grapheme classes,
+transcript off-screen stitch + sidebar/tab
+clip, dialog/tab/scrollbar/transcript mouse
+targets beyond the toast box, edge autoscroll,
+host clipboard spawn (no spawn extern; OSC52
+only), editor real-exec, system theme
+generation, save_setting write-back,
+dialog-theme-list, theme toggle/ac dispatch,
+oklch full migration and the full token set
+(subset only). Script injections disclosed per
+item: reply| raw decoder bytes (the alt cases
+feed real ESC-prefix bytes through
+th_decoder_feed, not ev| key injection) plus
+edit|<key>/cursor|<n>, tdirs|/tfile|/tclear/
+tdisc and cfg|/tui|/envc|/mux|/speed|/accel|/
+now|/show|/dismiss/activate/tick and tp|
+transport settle as legacywire. Caps/theme/
+paint/settle/mouse/selection/scroll/toast/
+manual/multiclick/themedisc/builtin/v2/wide/
+graphe/edit/undo/legacy semantics unchanged:
+theme cli.json semantics, sync/truecolor
+disclosure, selwire OSC52 copy, scrollwire
+speed/acceleration, toastwire queue/overlay,
+manualwire right/Ctrl+C copy + selection-key
+clear, multiclickwire word/line selection,
+themediscwire custom discovery, builtinwire 32
+builtin v1 themes, v2wire opencode-classic +
+custom v2 paint subset, widewire display-width
+cells, graphewire grapheme paint/selection/
+multiclick/toast, editwire grapheme edit
+step/delete, undowire ctrl+-/ctrl+. undo/redo +
+ctrl+d Delete, legacywire legacy CSI/SS3 key
+decode. Validation is native only: oracle
+double-run (byte mirror) + dump-sa + build-asm
+(SA_NO_INLINE=1, --fn-size-error 5000) + as/ld
+segmented run 0 diff; run-file disabled. The
+whole-harness native run exhausts the static
+256 MiB heap arena, so the runner executes the
+prior segments plus altwire (TH_SEGMENT) and
+concatenates in oracle order. Pty --script
+altwire preset added. Mini Kit untouched; AJ2
+not executed; nothing added to 25027.

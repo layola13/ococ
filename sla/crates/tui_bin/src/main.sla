@@ -36,7 +36,8 @@
 // editwire grapheme edit step/delete, TUI81
 // undowire ctrl+-/ctrl+. undo/redo + ctrl+d
 // Delete, TUI82 legacywire legacy CSI/SS3
-// key decode).
+// key decode, TUI83 altwire alt/meta ESC
+// prefix decode).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -238,8 +239,22 @@ fn main() -> i64 {
     // stay plain literal; caps/mouse/paste
     // priority unchanged. Unmapped forms
     // (modifyOtherKeys, linux ESC[[A, X10
-    // mouse, alt+char, rxvt SS3 lowercase)
-    // stay plain verbatim, disclosed.
+    // mouse, rxvt SS3 lowercase) stay plain
+    // verbatim, disclosed. Altwire (TUI83):
+    // dec.alt = 1 + hw.ke.alt = 1 below --
+    // ESC+printable/utf8 decode as meta key
+    // events (uppercase carries shift), ESC
+    // ESC in one read is one meta-escape (ke
+    // meta-continue, no Escape step), ESC+DEL
+    // is meta-backspace; plain flushed first
+    // (arrival order); bracketed-paste bytes
+    // stay plain literal; caps/mouse/paste/
+    // kitty/legacy priority unchanged. ke
+    // meta a/e visual home/end + meta+shift
+    // select (A/E/F/B), other meta
+    // meta-continue; visual row is the
+    // logical line (ThEdit has no wrap
+    // width), disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -256,6 +271,7 @@ fn main() -> i64 {
     pw.graphe = 1;
     hw.ke.edit.graphe = 1;
     hw.ke.undo = 1;
+    hw.ke.alt = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);
@@ -272,6 +288,7 @@ fn main() -> i64 {
     let inp: ThInput = th_input_open();
     let dec: ThDecoder = th_decoder_new();
     dec.legacy = 1;
+    dec.alt = 1;
     hw.fuzzy = 1;
     // Visualrow (TUI64): first/last row facts computed
     // from the edit buffer + terminal width, not the
