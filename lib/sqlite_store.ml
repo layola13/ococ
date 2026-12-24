@@ -6429,19 +6429,38 @@ let credential_active_duck_row rows integration_id =
   | row :: _ -> Some row
   | [] -> None
 
+(* phase 118: classified twins throughout the family; a
+   corrupt segment is an Error plus a stderr line, never a
+   silent Ok [] / Ok None / Ok false. *)
+let credential_read_error label (e : Duck_db.classified_error) =
+  Printf.eprintf "credential duck backend: %s failed: %s\n%!" label
+    e.Duck_db.message;
+  Error (Sqlite_error e.Duck_db.message)
+
+let credential_write_error label (e : Duck_db.classified_error) =
+  Printf.eprintf "credential duck backend: %s failed: %s\n%!" label
+    e.Duck_db.message;
+  Error (Invalid e.Duck_db.message)
+
 let credential_duck_read store f =
   credential_with_duck store (fun state ->
       if state.broken <> None then
         Error (Sqlite_error "credential duck backend broken")
-      else f (Duck_db.credential_all state.duck))
+      else
+        match Duck_db.credential_all_classified state.duck with
+        | Ok rows -> f rows
+        | Error e -> credential_read_error "list" e)
 
 (* phase 42: keyed credential reads (by id / integration)
    instead of materializing the whole table per lookup *)
-let credential_duck_read_rows store rows_of f =
+let credential_duck_read_rows store label rows_of f =
   credential_with_duck store (fun state ->
       if state.broken <> None then
         Error (Sqlite_error "credential duck backend broken")
-      else f (rows_of state.duck))
+      else
+        match rows_of state.duck with
+        | Ok rows -> f rows
+        | Error e -> credential_read_error label e)
 
 let credential_duck_write store f =
   credential_with_duck store (fun state ->
@@ -6458,9 +6477,21 @@ let credential_duck_write store f =
    locked section, so a rejected write leaves the in-memory
    state (and the file) exactly as it was. *)
 let credential_check_row row =
-  match Duck_db.check_cells (Duck_db.credential_cells row) with
+  match
+    Duck_db.check_cells_classified (Duck_db.credential_cells row)
+  with
   | Ok () -> Ok ()
-  | Error msg -> Error (Invalid msg)
+  | Error e -> Error (Invalid e.Duck_db.message)
+
+let credential_all_duck duck =
+  match Duck_db.credential_all_classified duck with
+  | Ok rows -> Ok rows
+  | Error e -> credential_write_error "list" e
+
+let credential_put_duck duck row =
+  match Duck_db.credential_put_classified duck row with
+  | Ok () -> Ok ()
+  | Error e -> credential_write_error "put" e
 
 let credential_all store =
   if Duck_backend.enabled () then
@@ -6469,15 +6500,17 @@ let credential_all store =
 
 let credential_list store integration_id =
   if Duck_backend.enabled () then
-    credential_duck_read_rows store
-      (fun duck -> Duck_db.credential_list_integration duck integration_id)
+    credential_duck_read_rows store "list"
+      (fun duck ->
+        Duck_db.credential_list_integration_classified duck
+          integration_id)
       credential_rows_duck
   else credential_list_sqlite store integration_id
 
 let credential_get store id =
   if Duck_backend.enabled () then
-    credential_duck_read_rows store
-      (fun duck -> Duck_db.credential_get duck id)
+    credential_duck_read_rows store "get"
+      (fun duck -> Duck_db.credential_get_classified duck id)
       (function
         | None -> Ok None
         | Some row -> credential_entry_of_duck row)
@@ -6485,8 +6518,10 @@ let credential_get store id =
 
 let credential_active store integration_id =
   if Duck_backend.enabled () then
-    credential_duck_read_rows store
-      (fun duck -> Duck_db.credential_list_integration duck integration_id)
+    credential_duck_read_rows store "active"
+      (fun duck ->
+        Duck_db.credential_list_integration_classified duck
+          integration_id)
       (fun rows ->
         match credential_active_duck_row rows integration_id with
         | None -> Ok None
@@ -6501,7 +6536,7 @@ let credential_create store ?id ?label ?activate ~integration_id value =
     let id = Option.value id ~default:(Credential.create_id ()) in
     let now = now_ms () in
     credential_duck_write store (fun duck ->
-        let rows = Duck_db.credential_all duck in
+        let* rows = credential_all_duck duck in
         if
           List.exists
             (fun (r : Duck_db.credential_row) -> r.cr_id = id)
@@ -6547,20 +6582,17 @@ let credential_create store ?id ?label ?activate ~integration_id value =
             List.fold_left
               (fun acc r ->
                 Result.bind acc (fun () ->
-                    match Duck_db.credential_put duck r with
-                    | Ok () -> Ok ()
-                    | Error msg -> Error (Invalid msg)))
+                    credential_put_duck duck r))
               (Ok ()) updates
           in
-          match Duck_db.credential_put duck row with
-          | Ok () -> Ok entry
-          | Error msg -> Error (Invalid msg))
+          Result.map (fun () -> entry)
+            (credential_put_duck duck row))
 
 let credential_activate store id =
   if not (Duck_backend.enabled ()) then credential_activate_sqlite store id
   else
     credential_duck_write store (fun duck ->
-        let rows = Duck_db.credential_all duck in
+        let* rows = credential_all_duck duck in
         match
           List.find_opt
             (fun (r : Duck_db.credential_row) -> r.cr_id = id)
@@ -6592,9 +6624,7 @@ let credential_activate store id =
                       (List.fold_left
                          (fun acc r ->
                            Result.bind acc (fun () ->
-                               match Duck_db.credential_put duck r with
-                               | Ok () -> Ok ()
-                               | Error msg -> Error (Invalid msg)))
+                               credential_put_duck duck r))
                          (Ok ()) updates))))
 
 let credential_update store id ?label ?value () =
@@ -6602,9 +6632,10 @@ let credential_update store id ?label ?value () =
     credential_update_sqlite store id ?label ?value ()
   else
     credential_duck_write store (fun duck ->
-        match Duck_db.credential_get duck id with
-        | None -> Ok false
-        | Some row ->
+        match Duck_db.credential_get_classified duck id with
+        | Error e -> credential_write_error "get" e
+        | Ok None -> Ok false
+        | Ok (Some row) ->
             if row.cr_integration_id = None then Ok false
             else if label = None && value = None then Ok true
             else if label = Some row.cr_label && value = None then
@@ -6621,15 +6652,14 @@ let credential_update store id ?label ?value () =
                   cr_updated = now_ms () }
               in
               let* () = credential_check_row row' in
-              match Duck_db.credential_put duck row' with
-              | Ok () -> Ok true
-              | Error msg -> Error (Invalid msg))
+              Result.map (fun () -> true)
+                (credential_put_duck duck row'))
 
 let credential_remove store id =
   if not (Duck_backend.enabled ()) then credential_remove_sqlite store id
   else
     credential_duck_write store (fun duck ->
-        let rows = Duck_db.credential_all duck in
+        let* rows = credential_all_duck duck in
         match
           List.find_opt
             (fun (r : Duck_db.credential_row) -> r.cr_id = id)
@@ -6646,16 +6676,17 @@ let credential_remove store id =
                   | Some cur -> cur.cr_id = id
                   | None -> false)
             in
-            match Duck_db.credential_delete duck id with
-            | Error msg -> Error (Invalid msg)
+            match Duck_db.credential_delete_classified duck id with
+            | Error e -> credential_write_error "delete" e
             | Ok _ ->
                 if not was_active then Ok true
                 else
                   let integration_id =
                     Option.get row.cr_integration_id
                   in
+                  let* after = credential_all_duck duck in
                   let replacement =
-                    Duck_db.credential_all duck
+                    after
                     |> List.filter
                          (fun (r : Duck_db.credential_row) ->
                            r.cr_integration_id = Some integration_id)
@@ -6685,16 +6716,14 @@ let credential_remove store id =
                                        else 0L)
                                 }
                             else None)
-                          (Duck_db.credential_all duck)
+                          after
                       in
                       Result.map
                         (fun () -> true)
                         (List.fold_left
                            (fun acc r ->
                              Result.bind acc (fun () ->
-                                 match Duck_db.credential_put duck r with
-                                 | Ok () -> Ok ()
-                                 | Error msg -> Error (Invalid msg)))
+                                 credential_put_duck duck r))
                            (Ok ()) updates)))
 
 (* --- transaction ---------------------------------------------------------- *)

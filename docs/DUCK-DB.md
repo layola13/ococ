@@ -11398,3 +11398,91 @@ put/delete/claim/append/upsert 修前已拒绝、零写。修前
   machine_link/session_search/v1_migration 等其余
   plain 调用方、增量压实、重复强制键双文档语义、
   doclist index 页性能。
+
+## 第一百一十八阶段（2026-12-24，credential 调用方改线）
+
+选题理由：phase117 后 grep lib/ 全面核对 plain 吞错面：
+account/job/event/workspace/project_directory 等 store
+核实确无 OCaml 调用方，但 sqlite_store 内联 credential
+族有真实调用方遍布（cli auth、server_gap credential
+路由、migrations、store_wiring）且仍走 plain 面。
+classified 双子早已备好，但调用方从未改线：
+credential_all/list 把损坏段静默读成 Ok []（全部
+credential 消失且无痕），get/active 静默读成 Ok None
+（active credential 被遗忘），读改写探针同样吞错：
+create 的重复 id/current-active 探针见 []、update/
+activate/remove 静默答 Ok false（误报不存在）。写面
+修前只靠 put/delete 物化兜底才没盲插。space（server_
+media）、machine_link、session_search、v1_migration
+等 plain 调用方边际次之（静默读为主、无误报 false
+的读改写面）。增量压实动快照格式与崩溃恢复、重复强
+制键双文档面过大、doclist index 页只是性能。只合成
+数据（credential 全假值），未碰真实 opencode.db/
+真实密钥。
+
+### 复现（修前，合成数据）
+
+200 行 credential（同一 integration、cred00200
+active、假值）的 duck 文件，翻转 credlabel00042 一
+字节后：all/list 静默 Ok []、get/active 静默 Ok
+None、update/activate/remove 静默 Ok false（stderr
+均无声）；create 已有/新 id 修前靠 put 物化拒绝、零
+写。修前新测试 7/12，五处危险形全红。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/sqlite_store.ml credential 族全部 duck 调用改
+  classified 双子：all/list/get/active 读、
+  create/activate/remove 的 all 探针（含 remove 删后
+  二次读）、update 的 get 探针、put/delete、
+  check_cells，无一处再走 plain 吞错面。
+- 形状不变：API 本是 result 型，损坏读现回 Error
+  (Sqlite_error 分类消息)（与 broken 后端、sqlite
+  路径一致）并 stderr 报分类失败，不再 Ok []/Ok
+  None；写探针/put/delete 失败回 Error (Invalid
+  消息) 且消息逐字不变（classified message 与旧字
+  符串包装相同，含 credential already exists 逐
+  字），不再 Ok false 误报；broken 后端历史消息不
+  变。sqlite 路径逐字不变。
+
+### 诚实界
+
+- 只改 credential 一族调用方；project_directory/
+  workspace 接线点（无 OCaml 调用方）、其余 fk_project
+  探针（project_directory/session_v2 写面）、space/
+  machine_link/session_search/v1_migration、sqlite_
+  store 其余内联面（session_v2/session_message 等）
+  仍走旧面，须逐族改线才消除。
+- 写拒绝后须修复损坏重试；单行写只查 keyed 读：损
+  坏 chunk 之外的行写入仍可成功（journal 追加），
+  同既有 classified 双子口径（本族 all 探针为整表
+  读，create/activate/remove 实际整段校验）。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase118 12/12 ok（干净 duck
+  all 200 排序/list/get/active/缺失、create 重复 id
+  消息逐字与新 active 顶替、activate/update/remove
+  晋升；损坏 all/list/get/active Error 且 stderr 报
+  失败、create 已有/新与 update/activate/remove 拒
+  绝零写；显式 sqlite 语义不变）。修前同 fixture
+  7/12（见复现）。
+- phase19–117 基线 2975 逐个亲跑全过（phase77 本轮
+  序列内亦过）；加 phase118 共 2987。显式 sqlite 子
+  集 10/10（OPENCODE_KV_BACKEND=sqlite，第十九阶段
+  清单）；test_server_gap 亦过。TMPDIR 钉工作区临时
+  目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百一十七阶段清单不变；本阶段只改
+  credential 调用方改线，无格式与覆盖面变化。候选
+  尾巴余：project_directory/workspace 接线点、其余
+  fk_project 探针、space/machine_link/session_search/
+  v1_migration 等其余 plain 调用方、增量压实、重复
+  强制键双文档语义、doclist index 页性能。
