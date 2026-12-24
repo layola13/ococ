@@ -11,10 +11,20 @@ jobs:
         include:
           - os: macos-15
             artifact: special-opencode-fast-darwin-arm64
+            nopie: ''
           - os: ubuntu-24.04-arm
             artifact: special-opencode-fast-linux-arm64
+            nopie: ''
           - os: ubuntu-22.04
             artifact: special-opencode-fast-linux-x64
+            nopie: ''
+          # Extra linux-x64 no-pie variant (never replaces the
+          # PIE default): -no-pie drops .rela.dyn and keeps .data
+          # pages clean, TUI idle ~13MiB vs ~21MiB PIE, at the
+          # cost of ASLR.  Same gate, same runner.
+          - os: ubuntu-22.04
+            artifact: special-opencode-fast-linux-x64-nopie
+            nopie: '1'
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -36,6 +46,7 @@ jobs:
       - name: Build (release, size-trimmed)
         env:
           OCC_NO_EXPORT_DYNAMIC: ${{ runner.os == 'Linux' && '1' || '' }}
+          OCC_NO_PIE: ${{ matrix.nopie }}
           OCC_DEAD_STRIP: ${{ runner.os == 'macOS' && '1' || '' }}
         run: opam exec -- dune build --profile release bin/main.exe sqrequest/sqrequest.exe test/test_platform.exe test/test_spawn.exe test/test_win_tui.exe test/test_sqfind.exe
       - run: ./_build/default/bin/main.exe --version
@@ -48,6 +59,8 @@ jobs:
       # them; sqrequest discovery and (on macOS) bundled-dep
       # discovery search the executable directory.
       - name: Stage
+        env:
+          OCC_NO_PIE: ${{ matrix.nopie }}
         run: |
           mkdir -p stage
           cp _build/default/bin/main.exe stage/opencode-fast
@@ -71,6 +84,14 @@ jobs:
             # Export-dynamic regression guard (0.1.77/0.1.188):
             # shipped ~250 lines, broken ~40k. Fail, do not ship.
             if [ "$dynsym_lines" -gt 1000 ]; then echo "dynsym export regression"; exit 1; fi
+            # ELF type must match the variant (nopie=EXEC,
+            # default PIE=DYN) for both binaries.
+            want=DYN; [ -n "$OCC_NO_PIE" ] && want=EXEC
+            for b in stage/opencode-fast stage/sqrequest; do
+              got=$(readelf -h "$b" | sed -n 's/.*Type:[[:space:]]*\([A-Z]*\).*/\1/p')
+              echo "ELF type $b: $got (want $want)"
+              [ "$got" = "$want" ] || { echo "ELF type mismatch"; exit 1; }
+            done
           fi
           ls -la stage
           uname -a

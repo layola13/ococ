@@ -141,5 +141,15 @@
      checksums.txt 与 .debug 分离，CI artifact 缺失已补
      （.tar.gz.sha256 + Linux debuginfo artifact）。签名/
      attestation 仍未做（需证书/发布渠道决策）。
-  6. PIE 重定位膨胀（既定取舍）：保留 PIE/ASLR；非 PIE 省
-     ~4.7MB 的 OCC_NO_PIE 开关已存在，默认不启用。
+  6. PIE 重定位膨胀（既定取舍）：默认保留 PIE/ASLR。另加
+     linux-x64 no-pie 变体资产（不替换默认）：release/build.sh
+     --no-pie 产出 opencode-linux-x64-nopie.tar.gz，CI
+     macos.yml 同 runner 加一条 leg 同 gate，ELF 类型断言
+     （nopie=EXEC / 默认=DYN，双二进制）。实测同代码同机
+     （160x45、全新 HOME、静置 15-30s）：PIE idle RSS
+     24.4-24.7MiB、no-pie 17.1-18.8MiB（约 -6~7）；--help
+     峰值 38.3 -> 32.4MiB；strip 后 37.7 -> 29.9MB、tar.gz
+     13.0 -> 11.4MB。注意绝对 idle 数随机器/HOME/回收压力
+     浮动数 MiB（对方机报 PIE 21.2 / no-pie 13.3，差值
+     7.9 与我方一致）；我方口径下 no-pie 单开关达不到
+     16MiB。代价：失去 ASLR。Android 必须 PIE，不做变体。
