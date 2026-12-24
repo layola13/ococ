@@ -10,6 +10,21 @@ open Plugin_sdk
 let opt ?description ?category title =
   dialog_option ?description ?category title
 
+(* Panel copy i18n (r33a): existing cxu locale-pack keys via
+   Cxu_lang_common.t; a missing key returns the key itself,
+   so fall back to the English source string. Strings with
+   no pack key stay English (listed in the round report). *)
+let tr key fallback =
+  let text = Cxu_lang_common.t key in
+  if text = key then fallback else text
+
+let trv key values fallback =
+  let text = Cxu_lang_common.t ~values key in
+  if text = key then fallback else text
+
+let back_label () = tr "settings.back" "Back"
+let actions_category () = tr "settings.members.actions" "Actions"
+
 (* Errors must be visible in-panel: returning Error here was
    swallowed by every [|> ignore] call site, making failures
    look like success. Alert and settle Ok. *)
@@ -345,7 +360,7 @@ let vendor_directory () =
   cxu_vendors @ config_vendors
   @ [
       {
-        vendor_label = "Custom provider";
+        vendor_label = tr "settings.relay.customProvider" "Custom provider";
         vendor_category = "Manual";
         vendor_description = "Enter service provider by hand";
         vendor_target = None;
@@ -414,6 +429,30 @@ let protocol_field draft =
 (* field-list step: returns `Next / `Back (Esc or Back row);
    edits write through [apply] immediately so Esc at any
    point keeps every entered value *)
+(* display translation for wizard field labels; the label
+   itself stays the English apply key *)
+let field_label_text = function
+  | "Instance name" -> tr "settings.relay.instanceName" "Instance name"
+  | "Service provider" ->
+      tr "settings.relay.serviceProvider" "Service provider"
+  | "Base URL" -> tr "settings.relay.baseUrl" "Base URL"
+  | "API key" -> tr "settings.relay.apiKey" "API Key"
+  | "Response protocol" ->
+      tr "settings.relay.responseProtocol" "Response protocol"
+  | "Group name" -> tr "settings.relay.groupName" "Group Name / ID"
+  | "Group ratio" -> tr "settings.relay.groupRatio" "Group Ratio"
+  | "Priority" -> tr "settings.relay.priority" "Priority"
+  | "Weight" -> tr "settings.relay.weight" "Weight"
+  | "Model mapping" ->
+      tr "settings.relay.groupModelMapping" "Model mapping"
+  | "Status-code mapping" ->
+      tr "settings.relay.groupStatusCodeMapping"
+        "Status-code mapping"
+  | "Remark" -> tr "settings.relay.remark" "Remark"
+  | "Channel name" -> tr "settings.relay.channelName" "Channel name"
+  | "Models" -> tr "settings.relay.models" "Models"
+  | other -> other
+
 let wizard_step ~title ~fields ~next_label ~apply =
   let rec loop () =
     let options =
@@ -423,11 +462,11 @@ let wizard_step ~title ~fields ~next_label ~apply =
             ~description:
               (if field.field_display = "" then "(empty)"
                else field.field_display)
-            field.field_label)
+            (field_label_text field.field_label))
         fields
       @ [
-          opt ~category:"Actions" next_label;
-          opt ~category:"Actions" "Back";
+          opt ~category:(actions_category ()) next_label;
+          opt ~category:(actions_category ()) (back_label ());
         ]
     in
     match dialog_select ~title options with
@@ -760,15 +799,15 @@ let advanced_wizard draft =
   let rec vendor_step () =
     let vendors = vendor_directory () in
     match
-      dialog_select ~title:"Advanced relay setup · Service providers"
-        ~placeholder:"Search providers"
+      dialog_select ~title:(tr "settings.relay.advancedCreate" "Advanced setup" ^ " · " ^ tr "settings.relay.vendorDirectory" "Service providers")
+        ~placeholder:(tr "settings.relay.vendorSearch" "Search providers")
         (List.map
            (fun vendor ->
              opt ~category:vendor.vendor_category
                ~description:vendor.vendor_description
                vendor.vendor_label)
            vendors
-        @ [ opt ~category:"Actions" "Back" ])
+        @ [ opt ~category:(actions_category ()) (back_label ()) ])
     with
     | None -> Ok []
     | Some i when i < List.length vendors ->
@@ -778,8 +817,8 @@ let advanced_wizard draft =
   and connection_step () =
     match
       wizard_step
-        ~title:"Advanced relay setup · Step 1 · Connection"
-        ~fields:(connection_fields draft) ~next_label:"Next"
+        ~title:(trv "settings.relay.advancedWizardTitle" [ ("step", "1") ] "Advanced relay setup · Step 1" ^ " · " ^ tr "settings.relay.advancedStep1" "Connection")
+        ~fields:(connection_fields draft) ~next_label:(tr "settings.relay.next" "Next")
         ~apply:(apply_connection draft)
     with
     | `Back -> vendor_step ()
@@ -791,8 +830,8 @@ let advanced_wizard draft =
         | Ok () -> group_step ())
   and group_step () =
     match
-      wizard_step ~title:"Advanced relay setup · Step 2 · Advanced"
-        ~fields:(group_fields_wizard draft) ~next_label:"Next"
+      wizard_step ~title:(trv "settings.relay.advancedWizardTitle" [ ("step", "2") ] "Advanced relay setup · Step 2" ^ " · " ^ tr "settings.relay.advancedStep2" "Advanced")
+        ~fields:(group_fields_wizard draft) ~next_label:(tr "settings.relay.next" "Next")
         ~apply:(apply_group draft)
     with
     | `Back -> connection_step ()
@@ -810,8 +849,10 @@ let advanced_wizard draft =
         ("Base URL", draft.base_url);
         ("Group name", draft.group_name);
         ( "Models",
-          Printf.sprintf "Fetched %d models"
-            (List.length draft.models) );
+          trv "settings.relay.fetchModelsSuccess"
+            [ ("count", string_of_int (List.length draft.models)) ]
+            (Printf.sprintf "Fetched %d models"
+               (List.length draft.models)) );
         ("Response protocol", draft.protocol);
         ("Group ratio", draft.ratio);
         ("Priority", draft.priority);
@@ -820,14 +861,15 @@ let advanced_wizard draft =
       ]
     in
     match
-      dialog_select ~title:"Advanced relay setup · Step 3 · Review"
+      dialog_select ~title:(trv "settings.relay.advancedWizardTitle" [ ("step", "3") ] "Advanced relay setup · Step 3" ^ " · " ^ tr "settings.relay.advancedStep3" "Review")
         (List.map
            (fun (label, value) ->
-             opt ~category:"Review" ~description:value label)
+             opt ~category:"Review" ~description:value
+               (field_label_text label))
            rows
         @ [
-            opt ~category:"Actions" "Create relay";
-            opt ~category:"Actions" "Back";
+            opt ~category:(actions_category ()) (tr "settings.relay.createChannel" "Create relay");
+            opt ~category:(actions_category ()) (back_label ());
           ])
     with
     | None -> group_step ()
@@ -848,9 +890,9 @@ let advanced_wizard draft =
 let quick_create draft =
   let rec loop () =
     match
-      wizard_step ~title:"Quick create"
+      wizard_step ~title:(tr "settings.relay.quickCreate" "Quick create")
         ~fields:(connection_fields draft)
-        ~next_label:"Create relay"
+        ~next_label:(tr "settings.relay.createChannel" "Create relay")
         ~apply:(apply_connection draft)
     with
     | `Back -> Ok []
@@ -888,13 +930,13 @@ let quick_create draft =
 let replay_add () =
   let draft = new_draft () in
   match
-    dialog_select ~title:"New relay channel"
+    dialog_select ~title:(tr "settings.relay.newChannelModeTitle" "New relay channel")
       [
-        opt ~description:"Name, base URL and key; models are                          fetched automatically"
-          "Quick create";
-        opt ~description:"Vendor, group ratio/priority/weight,                          mapping and review"
-          "Advanced setup";
-        opt "Back";
+        opt ~description:(tr "settings.relay.quickCreateDescription" "Enter the essentials; models are fetched automatically and saved into the default group.")
+          (tr "settings.relay.quickCreate" "Quick create");
+        opt ~description:(tr "settings.relay.advancedCreateDescription" "Configure groups, mappings, catalogs, quotas, image capabilities, and fallback rules.")
+          (tr "settings.relay.advancedCreate" "Advanced setup");
+        opt (back_label ());
       ]
   with
   | Some 0 -> quick_create draft
@@ -935,7 +977,7 @@ let fetch_models_panel pid gid =
                 let options =
                   List.map
                     (fun model ->
-                      opt ~category:"Fetched models"
+                      opt ~category:(tr "settings.relay.fetchedModels" "Fetched models")
                         ~description:
                           (if List.mem model !selected then
                              "selected"
@@ -946,18 +988,17 @@ let fetch_models_panel pid gid =
                          ^ model))
                     fetched
                   @ [
-                      opt ~category:"Actions" "Select all";
-                      opt ~category:"Actions" "Select none";
-                      opt ~category:"Actions"
-                        (Printf.sprintf "Apply (%d selected)"
-                           (List.length !selected));
-                      opt ~category:"Actions" "Cancel";
+                      opt ~category:(actions_category ()) (tr "settings.relay.selectAll" "Select all");
+                      opt ~category:(actions_category ()) (tr "settings.relay.deselectAll" "Select none");
+                      opt ~category:(actions_category ())
+                        (tr "settings.relay.confirmSelection" "Apply selection" ^ Printf.sprintf " (%d)" (List.length !selected));
+                      opt ~category:(actions_category ()) (tr "settings.cancel" "Cancel");
                     ]
                 in
                 let choice, typed =
                   dialog_select_full
-                    ~title:"Fetch models · toggle selection"
-                    ~placeholder:"Search fetched models"
+                    ~title:(tr "settings.relay.fetchModels" "Fetch models")
+                    ~placeholder:(tr "settings.relay.fetchedModelsSearch" "Search fetched models")
                     ?current:!current ~filter:!filter options
                 in
                 filter := typed;
@@ -1018,7 +1059,7 @@ let replay_group_menu provider group =
             ~description:
               (Printf.sprintf "%d models: %s" (List.length models)
                  (String.concat ", " models))
-            "Models";
+            (tr "settings.relay.models" "Models");
           opt
             ~description:
               (Printf.sprintf "%d keys · mode %s · %s"
@@ -1028,21 +1069,21 @@ let replay_group_menu provider group =
                  (String.concat ", "
                     (List.map Cxu_common.mask_key keys)))
             "Key rotation pool";
-          opt "Fetch models from upstream";
+          opt (tr "settings.relay.fetchModels" "Fetch models");
           opt "Edit group fields";
-          opt "Model mapping";
-          opt "Command blacklist";
+          opt (tr "settings.relay.groupModelMapping" "Model mapping");
+          opt (tr "settings.relay.commandBlacklist" "Dangerous command blacklist");
           opt "Clone group";
-          opt "Remove group";
-          opt "Back";
+          opt (trv "settings.relay.deleteGroup" [ ("name", gid) ] "Remove group");
+          opt (back_label ());
         ]
     with
     | None | Some 8 -> Ok []
     | Some 0 -> (
         match
-          dialog_select ~title:"Models"
+          dialog_select ~title:(tr "settings.relay.models" "Models")
             (List.map opt models
-            @ [ opt "＋ Add model…"; opt "Back" ])
+            @ [ opt "＋ Add model…"; opt (back_label ()) ])
         with
         | None -> loop ()
         | Some i when i < List.length models ->
@@ -1089,12 +1130,12 @@ let replay_group_menu provider group =
                     "polling" group)
                  (List.length keys))
             (key_options
-            @ [ opt ~category:"Actions" "＋ Add key…";
-                opt ~category:"Actions" "Key mode…";
-                opt ~category:"Actions" "Next key (rotate)";
-                opt ~category:"Actions" "Test all keys";
-                opt ~category:"Actions" "Clear pool";
-                opt ~category:"Actions" "Back" ])
+            @ [ opt ~category:(actions_category ()) "＋ Add key…";
+                opt ~category:(actions_category ()) (tr "settings.relay.groupKeyMode" "Key mode" ^ "…");
+                opt ~category:(actions_category ()) "Next key (rotate)";
+                opt ~category:(actions_category ()) "Test all keys";
+                opt ~category:(actions_category ()) "Clear pool";
+                opt ~category:(actions_category ()) (back_label ()) ])
         with
         | Some i when i < List.length keys ->
             if
@@ -1130,12 +1171,12 @@ let replay_group_menu provider group =
                     loop ())
             | 1 -> (
                 match
-                  dialog_select ~title:"Key mode"
+                  dialog_select ~title:(tr "settings.relay.groupKeyMode" "Key mode")
                     [ opt ~description:"rotate per request"
-                        "polling";
+                        (tr "settings.relay.groupKeyModePolling" "Polling");
                       opt ~description:"random per request"
-                        "random";
-                      opt ~description:"first key only" "single" ]
+                        (tr "settings.relay.groupKeyModeRandom" "Random");
+                      opt ~description:"first key only" (tr "settings.relay.groupKeyModeSingle" "Single key") ]
                 with
                 | None -> loop ()
                 | Some mode ->
@@ -1216,12 +1257,12 @@ let replay_group_menu provider group =
                      rules)))
         in
         match
-          dialog_select ~title:"Model mapping"
+          dialog_select ~title:(tr "settings.relay.groupModelMapping" "Model mapping")
             (List.map
                (fun (a, b) ->
                  opt ~description:("→ " ^ b) a)
                rules
-            @ [ opt "＋ Add mapping…"; opt "Back" ])
+            @ [ opt "＋ Add mapping…"; opt (back_label ()) ])
         with
         | Some i when i < List.length rules ->
             if
@@ -1256,8 +1297,8 @@ let replay_group_menu provider group =
         | _ -> loop ())
     | Some 5 -> (
         match
-          dialog_select ~title:"Command blacklist"
-            [ opt "Rules"; opt "Check a command…"; opt "Back" ]
+          dialog_select ~title:(tr "settings.relay.commandBlacklist" "Dangerous command blacklist")
+            [ opt "Rules"; opt "Check a command…"; opt (back_label ()) ]
         with
         | Some 0 ->
             show_result "Blacklist rules"
@@ -1314,7 +1355,7 @@ let replay_provider_menu provider =
         let group_options =
           List.map
             (fun group ->
-              opt ~category:"Groups"
+              opt ~category:(tr "settings.relay.groups" "Relay Groups")
                 ~description:
                   (Printf.sprintf "%s · %d models · %d keys"
                      (Cxu_common.get_string_default
@@ -1328,13 +1369,13 @@ let replay_provider_menu provider =
         in
         let actions =
           [
-            opt ~category:"Provider" "Add group";
-            opt ~category:"Provider" "Edit provider fields";
-            opt ~category:"Provider" "Sync to opencode config";
-            opt ~category:"Provider" "Use a model from this relay";
-            opt ~category:"Provider" "Import catalog (new-api)";
-            opt ~category:"Provider" "Remove provider";
-            opt ~category:"Provider" "Back";
+            opt ~category:(tr "settings.relay.provider" "Provider") (tr "settings.relay.addGroup" "Add Group");
+            opt ~category:(tr "settings.relay.provider" "Provider") (trv "settings.relay.editProvider" [ ("name", pid) ] "Edit provider fields");
+            opt ~category:(tr "settings.relay.provider" "Provider") "Sync to opencode config";
+            opt ~category:(tr "settings.relay.provider" "Provider") "Use a model from this relay";
+            opt ~category:(tr "settings.relay.provider" "Provider") (tr "settings.relay.importCatalog" "Import capability catalog");
+            opt ~category:(tr "settings.relay.provider" "Provider") (trv "settings.relay.deleteProvider" [ ("name", pid) ] "Remove provider");
+            opt ~category:(tr "settings.relay.provider" "Provider") (back_label ());
           ]
         in
         (match
@@ -1434,7 +1475,7 @@ let replay_panel () =
     let provider_options =
       List.map
         (fun provider ->
-          opt ~category:"Relays"
+          opt ~category:(tr "settings.permissions.relays" "Relays")
             ~description:
               (Printf.sprintf "%s · %d groups"
                  (Cxu_common.get_string_default "baseUrl" ""
@@ -1445,19 +1486,19 @@ let replay_panel () =
     in
     let actions =
       [
-        opt ~category:"Actions" "＋ Add relay";
-        opt ~category:"Actions" "Sync all to opencode config";
-        opt ~category:"Actions" "Gateway…";
-        opt ~category:"Actions" "Request stats…";
-        opt ~category:"Actions" "Trash…";
-        opt ~category:"Actions" "Export profile…";
-        opt ~category:"Actions" "Import profile…";
-        opt ~category:"Actions" "Remove synced cxu-* entries";
+        opt ~category:(actions_category ()) ("＋ " ^ tr "settings.relay.addChannel" "Add channel");
+        opt ~category:(actions_category ()) "Sync all to opencode config";
+        opt ~category:(actions_category ()) (tr "settings.nav.gateway" "Gateway Stats" ^ "…");
+        opt ~category:(actions_category ()) "Request stats…";
+        opt ~category:(actions_category ()) "Trash…";
+        opt ~category:(actions_category ()) (tr "settings.profile.export" "Export profile" ^ "…");
+        opt ~category:(actions_category ()) (tr "settings.profile.import" "Import profile" ^ "…");
+        opt ~category:(actions_category ()) "Remove synced cxu-* entries";
       ]
     in
     match
-      dialog_select ~title:"cxu replay · 中转站"
-        ~placeholder:"Search relays"
+      dialog_select ~title:("cxu replay · " ^ tr "settings.nav.relay" "Relay")
+        ~placeholder:(tr "topbar.relay.searchPlaceholder" "Search relays or groups...")
         (provider_options @ actions)
     with
     | None -> Ok []
@@ -1476,11 +1517,11 @@ let replay_panel () =
             loop ()
         | 2 -> (
             match
-              dialog_select ~title:"Gateway"
+              dialog_select ~title:(tr "settings.nav.gateway" "Gateway Stats")
                 [
-                  opt "Status"; opt "Start"; opt "Stop";
+                  opt (tr "chat.status" "Status"); opt "Start"; opt "Stop";
                   opt "Enable (on)"; opt "Disable (off)";
-                  opt "Back";
+                  opt (back_label ());
                 ]
             with
             | Some i when i < 5 ->
@@ -1494,7 +1535,7 @@ let replay_panel () =
         | 3 -> (
             match
               dialog_select ~title:"Request stats"
-                [ opt "Show stats"; opt "Reset stats…"; opt "Back" ]
+                [ opt "Show stats"; opt "Reset stats…"; opt (back_label ()) ]
             with
             | Some 0 ->
                 show_result "Stats"
@@ -1524,7 +1565,7 @@ let replay_panel () =
                      opt ~category:"Trashed relays"
                        (Cxu_common.provider_id provider))
                    trashed
-                 @ [ opt "Back" ])
+                 @ [ opt (back_label ()) ])
             with
             | Some i when i < List.length trashed -> (
                 let pid =
@@ -1533,7 +1574,7 @@ let replay_panel () =
                 match
                   dialog_select ~title:pid
                     [ opt "Restore"; opt "Delete forever…";
-                      opt "Back" ]
+                      opt (back_label ()) ]
                 with
                 | Some 0 ->
                     show_result "Trash"
@@ -1564,7 +1605,7 @@ let replay_panel () =
                   opt
                     ~description:"relay-config.v1, includes                                   secrets"
                     "Export WITH keys…";
-                  opt "Back";
+                  opt (back_label ());
                 ]
             with
             | Some kind when kind < 2 -> (
@@ -1670,15 +1711,15 @@ let git_panel () =
       in
       let actions =
         [
-          opt ~category:"Actions" "Commit staged…";
-          opt ~category:"Actions" "Stage all";
-          opt ~category:"Actions" "Unstage all";
-          opt ~category:"Actions" "Branches…";
-          opt ~category:"Actions" "History";
-          opt ~category:"Actions" "Stash…";
-          opt ~category:"Actions" "Fetch";
-          opt ~category:"Actions" "Pull (ff-only)";
-          opt ~category:"Actions" "Push";
+          opt ~category:(actions_category ()) "Commit staged…";
+          opt ~category:(actions_category ()) "Stage all";
+          opt ~category:(actions_category ()) "Unstage all";
+          opt ~category:(actions_category ()) "Branches…";
+          opt ~category:(actions_category ()) (tr "settings.codex.segment.history" "History");
+          opt ~category:(actions_category ()) "Stash…";
+          opt ~category:(actions_category ()) "Fetch";
+          opt ~category:(actions_category ()) "Pull (ff-only)";
+          opt ~category:(actions_category ()) "Push";
         ]
       in
       match
@@ -1699,7 +1740,7 @@ let git_panel () =
               opt (if staged_row then "Unstage" else "Stage") ]
             @ (if staged_row then []
                else [ opt "Discard changes" ])
-            @ [ opt "Back" ]
+            @ [ opt (back_label ()) ]
           in
           match dialog_select ~title:e.path menu with
           | Some 0 ->
@@ -1785,7 +1826,7 @@ let git_panel () =
               match
                 dialog_select ~title:"Commit"
                   [ opt "Commit staged…"; opt "Amend last commit…";
-                    opt "Back" ]
+                    opt (back_label ()) ]
               with
               | Some amend_index when amend_index < 2 -> (
                   let amend = amend_index = 1 in
@@ -1861,8 +1902,8 @@ let git_panel () =
                          ((if b.current then "● " else "  ")
                          ^ b.name))
                      branches
-                  @ [ opt ~category:"Actions" "＋ Create branch…";
-                      opt ~category:"Actions" "Back" ])
+                  @ [ opt ~category:(actions_category ()) "＋ Create branch…";
+                      opt ~category:(actions_category ()) (back_label ()) ])
               with
               | Some i when i < List.length branches -> (
                   let b = List.nth branches i in
@@ -1871,7 +1912,7 @@ let git_panel () =
                      else [ opt "Checkout" ])
                     @ (if b.current || b.remote then []
                        else [ opt "Delete"; opt "Force delete" ])
-                    @ [ opt "Back" ]
+                    @ [ opt (back_label ()) ]
                   in
                   match dialog_select ~title:b.name menu with
                   | Some 0 when not (b.current || b.remote) ->
@@ -1925,11 +1966,11 @@ let git_panel () =
                   (Cxu_git_common.cwd ()) 80
               with
               | Error message ->
-                  dialog_alert ~title:"History" ~message ();
+                  dialog_alert ~title:(tr "settings.codex.segment.history" "History") ~message ();
                   loop ()
               | Ok commits -> (
                   match
-                    dialog_select ~title:"History"
+                    dialog_select ~title:(tr "settings.codex.segment.history" "History")
                       ~placeholder:"Search commits"
                       (List.map
                          (fun (c : Cxu_git_common.commit) ->
@@ -1941,7 +1982,7 @@ let git_panel () =
                                      c.timestamp))
                              c.subject)
                          commits
-                      @ [ opt "Back" ])
+                      @ [ opt (back_label ()) ])
                   with
                   | Some i when i < List.length commits ->
                       let c = List.nth commits i in
@@ -1975,17 +2016,17 @@ let git_panel () =
                        opt ~category:"Stash entries"
                          ~description:e.subject e.ref_)
                      entries
-                  @ [ opt ~category:"Actions" "Push…";
-                      opt ~category:"Actions"
+                  @ [ opt ~category:(actions_category ()) "Push…";
+                      opt ~category:(actions_category ())
                         "Push incl. untracked…";
-                      opt ~category:"Actions" "Back" ])
+                      opt ~category:(actions_category ()) (back_label ()) ])
               with
               | Some i when i < List.length entries -> (
                   let e = List.nth entries i in
                   match
                     dialog_select ~title:e.ref_
                       [ opt "Apply"; opt "Pop"; opt "Drop";
-                        opt "Back" ]
+                        opt (back_label ()) ]
                   with
                   | Some action when action < 3 ->
                       let verb =
@@ -2059,7 +2100,7 @@ let git_panel () =
                 dialog_select ~title:"Push"
                   [ opt "Push";
                     opt "Push and set upstream (-u origin HEAD)";
-                    opt "Back" ]
+                    opt (back_label ()) ]
               with
               | Some 0 ->
                   show_result "Push"
@@ -2105,16 +2146,16 @@ let explorer_panel () =
               !lines
           in
           let actions =
-            [ opt ~category:"Actions" "＋ Insert line at end…";
-              opt ~category:"Actions"
-                (if !dirty then "Save (unsaved changes)"
-                 else "Save");
-              opt ~category:"Actions" "Close" ]
+            [ opt ~category:(actions_category ()) "＋ Insert line at end…";
+              opt ~category:(actions_category ())
+                (if !dirty then tr "settings.workspace.files.save" "Save" ^ " (" ^ tr "settings.workspace.files.unsavedChanges" "Unsaved changes" ^ ")"
+                 else tr "settings.workspace.files.save" "Save");
+              opt ~category:(actions_category ()) (tr "settings.close" "Close") ]
           in
           match
             dialog_select
               ~title:
-                (rel ^ if !dirty then " · unsaved" else " · saved")
+                (rel ^ " · " ^ if !dirty then tr "settings.workspace.files.unsavedChanges" "Unsaved changes" else tr "settings.workspace.files.saved" "Saved")
               ~placeholder:"Search lines" (numbered @ actions)
           with
           | None ->
@@ -2134,7 +2175,7 @@ let explorer_panel () =
                   ~title:
                     (Printf.sprintf "%s:%d" rel (i + 1))
                   [ opt "Edit line…"; opt "Insert line after…";
-                    opt "Delete line"; opt "Back" ]
+                    opt "Delete line"; opt (back_label ()) ]
               with
               | Some 0 -> (
                   match
@@ -2185,7 +2226,7 @@ let explorer_panel () =
                   | Ok () ->
                       dirty := false;
                       dialog_alert ~title:rel
-                        ~message:"Saved" ();
+                        ~message:(tr "settings.workspace.files.saved" "Saved") ();
                       loop ()
                   | Error message ->
                       dialog_alert ~title:"Save failed" ~message ();
@@ -2204,9 +2245,9 @@ let explorer_panel () =
   and entry_menu rel (e : Explorer_common.entry) =
     let menu =
       (if e.is_dir then [ opt "Open folder" ]
-       else [ opt "Open (preview)"; opt "Edit" ])
-      @ [ opt "Rename…"; opt "Copy"; opt "Move to…";
-          opt "Delete"; opt "Back" ]
+       else [ opt "Open (preview)"; opt (tr "settings.theme.edit" "Edit") ])
+      @ [ opt (tr "history.rename" "Rename" ^ "…"); opt (tr "splitView.copy" "Copy"); opt "Move to…";
+          opt (tr "history.delete" "Delete"); opt (back_label ()) ]
     in
     let base = if e.is_dir then 1 else 2 in
     match dialog_select ~title:e.rel menu with
@@ -2269,30 +2310,30 @@ let explorer_panel () =
           List.map
             (fun (e : Explorer_common.entry) ->
               opt
-                ~category:(if rel = "" then "Workspace" else rel)
+                ~category:(if rel = "" then tr "settings.nav.workspace" "Workspace" else rel)
                 ~description:(if e.is_dir then "folder" else "file")
                 ((if e.is_dir then "▸ " else "  ") ^ e.name))
             entries
         in
         let actions =
-          [ opt ~category:"Actions" "＋ New file…";
-            opt ~category:"Actions" "＋ New folder…";
-            opt ~category:"Actions" "Search…";
-            opt ~category:"Actions"
+          [ opt ~category:(actions_category ()) "＋ New file…";
+            opt ~category:(actions_category ()) "＋ New folder…";
+            opt ~category:(actions_category ()) (tr "settings.codex.segment.search" "Search" ^ "…");
+            opt ~category:(actions_category ())
               (if !hidden then "Hide hidden files"
                else "Show hidden files");
-            opt ~category:"Actions" "Refresh" ]
+            opt ~category:(actions_category ()) (tr "app.refresh" "Refresh") ]
           @ (match !clipboard with
              | Some (source, _) ->
-                 [ opt ~category:"Actions"
-                     ("Paste " ^ source ^ " here") ]
+                 [ opt ~category:(actions_category ())
+                     (tr "splitView.paste" "Paste" ^ " " ^ source) ]
              | None -> [])
-          @ [ opt ~category:"Actions" "Up" ]
+          @ [ opt ~category:(actions_category ()) "Up" ]
         in
         (match
            dialog_select
              ~title:
-               ("cxu explorer · "
+               ("cxu " ^ tr "settings.workspace.files.explorer" "File explorer" ^ " · "
                ^ if rel = "" then Explorer_common.root () else rel)
              ~placeholder:"Search files" (entry_options @ actions)
          with
@@ -2348,7 +2389,7 @@ let explorer_panel () =
                                        else "file")
                                     e.rel)
                                 hits
-                             @ [ opt "Back" ])
+                             @ [ opt (back_label ()) ])
                          with
                          | Some i when i < List.length hits ->
                              let hit = List.nth hits i in
@@ -2396,19 +2437,19 @@ let theme_panel () =
           opt ~category:t.source ~description:t.description
             t.name)
         themes
-      @ [ opt ~category:"Actions" "Show palette…";
-          opt ~category:"Actions" "System theme (dark/light)";
-          opt ~category:"Actions" "Mode: cli / web…";
-          opt ~category:"Actions" "Import themes…";
-          opt ~category:"Actions" "Export themes…";
-          opt ~category:"Actions" "Delete custom theme…";
-          opt ~category:"Actions" "Restore previous theme";
-          opt ~category:"Actions" "Install theme files";
-          opt ~category:"Actions" "Remove installed theme files";
-          opt ~category:"Actions" "Theme status" ]
+      @ [ opt ~category:(actions_category ()) "Show palette…";
+          opt ~category:(actions_category ()) "System theme (dark/light)";
+          opt ~category:(actions_category ()) "Mode: cli / web…";
+          opt ~category:(actions_category ()) (tr "settings.theme.importTheme" "Import theme" ^ "…");
+          opt ~category:(actions_category ()) "Export themes…";
+          opt ~category:(actions_category ()) "Delete custom theme…";
+          opt ~category:(actions_category ()) "Restore previous theme";
+          opt ~category:(actions_category ()) (tr "settings.theme.install" "Install");
+          opt ~category:(actions_category ()) (tr "settings.theme.remove" "Remove");
+          opt ~category:(actions_category ()) "Theme status" ]
     in
     match
-      dialog_select ~title:"cxu theme"
+      dialog_select ~title:("cxu " ^ tr "settings.appearance.theme" "Theme")
         ~placeholder:"Search themes" options
     with
     | None -> Ok []
@@ -2526,7 +2567,7 @@ let lang_panel () =
       (fun (code, label) ->
         opt
           ~description:
-            (code ^ if code = current then " · current" else "")
+            (code ^ if code = current then " · " ^ tr "settings.relay.active" "Active" else "")
           label)
       Cxu_lang_common.locale_options
   in
@@ -2539,7 +2580,7 @@ let lang_panel () =
     go 0 Cxu_lang_common.locale_options
   in
   match
-    dialog_select ~title:"cxu lang · UI language" ?current:current_index
+    dialog_select ~title:("cxu lang · " ^ tr "app.language" "Language") ?current:current_index
       options
   with
   | None -> Ok []
@@ -2567,32 +2608,37 @@ let split_layout value =
                   "frontend") );
          ])
 
-let split_actions =
+let split_actions () =
   [
-    ("Split right · choose conversation", "pick-right");
-    ("Split left · choose conversation", "pick-left");
-    ("Split up · choose conversation", "pick-up");
-    ("Split down · choose conversation", "pick-down");
+    (tr "splitView.splitRight" "Split right"
+     ^ " · choose conversation", "pick-right");
+    (tr "splitView.splitLeft" "Split left"
+     ^ " · choose conversation", "pick-left");
+    (tr "splitView.splitUp" "Split up" ^ " · choose conversation",
+     "pick-up");
+    (tr "splitView.splitDown" "Split down"
+     ^ " · choose conversation", "pick-down");
     ("Toggle split", "toggle");
     ("Focus other pane", "focus");
-    ("Maximize pane", "maximize");
-    ("Restore pane", "restore");
-    ("Reverse views", "reverse");
-    ("Two columns", "preset-columns");
-    ("Two rows", "preset-rows");
+    (tr "splitView.maximizePane" "Maximize pane", "maximize");
+    (tr "splitView.restorePane" "Restore pane", "restore");
+    (tr "splitView.reverse" "Reverse Views", "reverse");
+    (tr "splitView.presetColumns" "Two columns", "preset-columns");
+    (tr "splitView.presetRows" "Two rows", "preset-rows");
     ("Grow main pane", "resize-grow");
     ("Shrink main pane", "resize-shrink");
-    ("Close pane", "close-live");
-    ("Separate view (close split)", "close");
+    (tr "splitView.closePane" "Close pane", "close-live");
+    (tr "splitView.separate" "Separate View" ^ " (close split)",
+     "close");
   ]
 
 let splitview_panel () =
   match
     dialog_select ~title:"cxu splitview"
-      (List.map (fun (label, _) -> opt label) split_actions)
+      (List.map (fun (label, _) -> opt label) (split_actions ()))
   with
   | None -> Ok []
   | Some index ->
-      let label, value = List.nth split_actions index in
+      let label, value = List.nth (split_actions ()) index in
       split_layout value;
       Ok [ label ]
