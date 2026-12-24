@@ -72,6 +72,47 @@ let mentions text =
   in
   scan 0 []
 
+(* A mention starting exactly at [i] in [text] (the lookbehind
+   reads the preceding byte of the whole text, so a renderer
+   tokenizing left to right can stop a plain run here). *)
+let mention_at text i =
+  let n = String.length text in
+  let id_at j =
+    j + 30 <= n
+    && String.sub text j 4 = "ses_"
+    && String.for_all is_alnum (String.sub text (j + 4) 26)
+    && (j + 30 = n
+        || not
+             (let c = text.[j + 30] in
+              is_word c || c = '/' || c = '-'))
+  in
+  let before_ok =
+    i = 0
+    || not
+         (let c = text.[i - 1] in
+          is_word c || c = '/' || c = ':' || c = '@' || c = '-')
+  in
+  if not before_ok then None
+  else if
+    i + 39 <= n && String.sub text i 9 = "@session:" && id_at (i + 9)
+  then
+    Some
+      {
+        id = String.sub text (i + 9) 30;
+        text = String.sub text i 39;
+        start = i;
+        end_ = i + 39;
+      }
+  else if id_at i then
+    Some
+      {
+        id = String.sub text i 30;
+        text = String.sub text i 30;
+        start = i;
+        end_ = i + 30;
+      }
+  else None
+
 let parse_mention text =
   match mentions text with
   | m :: _ when m.text = text -> Some m.id

@@ -8,10 +8,11 @@
    (tui_dialog/tui_screens) but no sessionMentions scan and no
    markdown session-link split, so a ses_ id in prose never
    became a titled, clickable link. Leg 1 lands the pure scan /
-   parse / label / segment split; wiring into the markdown
-   renderer (inline hook filter ses_, markup.link.url +
-   underline, plain-click navigate clearing dialogs, label
-   change re-render) is the next leg. *)
+   parse / label / segment split; leg 2 wires it into the
+   markdown renderer (inline hook filter ses_, markup.link.url
+   + underline, table/link/code/fence exclusions, label-change
+   re-render scoped to mentioning chunks, deduped sync queue,
+   plain-click target resolution clearing dialogs). *)
 
 open Ocaml_opencode_lib
 
@@ -133,4 +134,195 @@ let () =
        ~is_link:false ~is_code:false ~label_of:(fun _ -> None) id
      = [ Session_mention.Plain id ]);
   check "no mention plain" (segments "hello" = [ Session_mention.Plain "hello" ]);
+
+  (* --- leg 2: renderer wiring --- *)
+  let contains haystack needle =
+    let h = String.length haystack and n = String.length needle in
+    let rec go i =
+      i + n <= h && (String.sub haystack i n = needle || go (i + 1))
+    in
+    n = 0 || go 0
+  in
+  let md ?(mode = Tui_message.Rendered) ?(color = false) text =
+    Tui_message.markdown_lines ~color ~mode ~session_label:label_of
+      ~width:80 text
+    |> String.concat "\n"
+  in
+  check "prose mention renders @label"
+    (md ("See " ^ id ^ " now") = "See @Fix the bug now");
+  check "mention form renders @label"
+    (md ("See @session:" ^ id ^ " now") = "See @Fix the bug now");
+  check "source mode shows raw mention as link text"
+    (md ~mode:Tui_message.Source ("See " ^ id ^ " now")
+     = "See " ^ id ^ " now");
+  check "heading mention links"
+    (md ("# About " ^ id) = "About @Fix the bug");
+  check "heading source keeps markers, mention raw"
+    (md ~mode:Tui_message.Source ("# About " ^ id)
+     = "# About " ^ id);
+  check "emphasis mention links"
+    (md ("**" ^ id ^ "**") = "@Fix the bug");
+  check "emphasis source mention raw inside markers"
+    (md ~mode:Tui_message.Source ("**" ^ id ^ "**")
+     = "**" ^ id ^ "**");
+  check "list mention links"
+    (contains (md ("- see " ^ id)) "@Fix the bug");
+  check "quote mention links"
+    (contains (md ("> see " ^ id)) "@Fix the bug");
+  (* table cells return spans unchanged *)
+  let table =
+    md ("| A |\n| --- |\n| " ^ id ^ " |")
+  in
+  check "table cell stays plain id"
+    (contains table id && not (contains table "@Fix the bug"));
+  (* an existing link span stays a link, label not rewritten *)
+  let linked = md ("[" ^ id ^ "](https://example.com)") in
+  check "link span unchanged"
+    (contains linked id && not (contains linked "@Fix the bug"));
+  check "code span exact links"
+    (md ("`" ^ id ^ "`") = "`@Fix the bug`");
+  check "code command stays copyable"
+    (md ("`opencode --session " ^ id ^ "`")
+     = "opencode --session " ^ id);
+  check "fenced code never links"
+    (let fenced = md ("```\n" ^ id ^ "\n```") in
+     contains fenced id && not (contains fenced "@Fix the bug"));
+  check "unlabelled mention stays plain"
+    (Tui_message.markdown_lines ~color:false
+       ~session_label:(fun _ -> None) ~width:80 ("See " ^ id)
+     = [ "See " ^ id ]);
+  check "no resolver stays plain"
+    (Tui_message.markdown_lines ~color:false ~width:80 ("See " ^ id)
+     = [ "See " ^ id ]);
+  (* markup.link.url fg + underline on the link segment *)
+  let link_color = Tui_theme.default.Tui_theme.markdown.link in
+  let colored = md ~color:true ("See " ^ id ^ " now") in
+  check "link segment underlined with link fg"
+    (contains colored
+       (Printf.sprintf "\027[4;38;2;%d;%d;%dm@Fix the bug"
+          link_color.Tui_theme.r link_color.g link_color.b));
+  (* label change re-renders only through the chunk cache key:
+     plain while unknown, @label once it lands, new title after *)
+  let model : Message.model_ref =
+    { providerID = "prov719"; id = "mod719"; variant = None }
+  in
+  let message =
+    Message.assistant ~id:"msg_par719" ~agent:"build" ~model
+      ~time_created:1000L ~time_completed:3000L ~finish:"stop"
+      [ Message.Text { text = "See " ^ id ^ " now"; native = None } ]
+  in
+  let label = ref None in
+  let render () =
+    Tui_message.render_messages ~color:false ~width:80
+      ~session_label:(fun target ->
+        if target = id then !label else None)
+      [ message ]
+    |> String.concat "\n"
+  in
+  check "unknown label renders plain id" (contains (render ()) id);
+  label := Some "Fix the bug";
+  check "landed label re-renders @label"
+    (contains (render ()) "@Fix the bug");
+  let miss = !Tui_message.dbg_miss in
+  ignore (render ());
+  check "same label cache-hits" (!Tui_message.dbg_miss = miss);
+  label := Some "Renamed session";
+  check "changed label re-renders"
+    (contains (render ()) "@Renamed session");
+  (* click target resolution, wrapped link on both row segments *)
+  let wrapped =
+    Message.assistant ~id:"msg_par719_wrap" ~agent:"build" ~model
+      ~time_created:1000L ~time_completed:3000L ~finish:"stop"
+      [
+        Message.Text
+          { text = "See " ^ id ^ " now please"; native = None };
+      ]
+  in
+  let at ~row ~col =
+    Tui_message.session_link_at ~width:16 ~message_id:"msg_par719_wrap"
+      ~row ~col ~session_label:label_of [ wrapped ]
+  in
+  let plain_lines =
+    Tui_message.message_lines ~color:false ~width:16
+      ~session_label:label_of wrapped
+  in
+  check "wrapped label splits rows"
+    (List.length plain_lines >= 2
+     && contains (List.nth plain_lines 0) "@Fix"
+     && contains (List.nth plain_lines 1) "bug");
+  check "click on first segment resolves" (at ~row:0 ~col:7 = Some id);
+  check "click on wrapped segment resolves" (at ~row:1 ~col:4 = Some id);
+  check "click off link resolves nothing" (at ~row:0 ~col:3 = None);
+  check "click past link resolves nothing" (at ~row:1 ~col:10 = None);
+  (* labelOf: current/archived plain, unknown queues one sync,
+     missing never re-queues, known paints displayLabel *)
+  let current_id = "ses_current0000000000000000aa" in
+  let archived_id = "ses_archived0000000000000000a" in
+  let known_id = id in
+  let session =
+    Session.create
+      ~location:{ Session.directory = "/tmp"; workspaceID = None }
+      current_id
+  in
+  let tui =
+    Tui.create ~model:"m" ~provider:"p" ~directory:"/tmp"
+      ~color_enabled:false session
+  in
+  let entry ~id ~title ?(archived = false) () =
+    Tui_dialog.make_session_entry ~id ~title ~archived ()
+  in
+  let state =
+    Tui_app.create ~width:80 ~height:24
+      ~sessions:
+        [
+          entry ~id:current_id ~title:"Current" ();
+          entry ~id:archived_id ~title:"Old" ~archived:true ();
+          entry ~id:known_id ~title:"Fix the bug" ();
+        ]
+      tui
+  in
+  let label_of_state = Tui_app.session_link_label_of state in
+  check "current session plain" (label_of_state current_id = None);
+  check "archived session plain" (label_of_state archived_id = None);
+  check "known session labelled"
+    (label_of_state known_id = Some "Fix the bug");
+  let unknown_id = "ses_unknown00000000000000000a" in
+  check "unknown plain for now" (label_of_state unknown_id = None);
+  check "unknown queued once"
+    (!(state.Tui_app.session_link_queue) = [ unknown_id ]);
+  ignore (label_of_state unknown_id);
+  check "unknown not re-queued"
+    (!(state.Tui_app.session_link_queue) = [ unknown_id ]);
+  let state =
+    Tui_app.apply_session_link_sync
+      { state with Tui_app.session_link_inflight = [ unknown_id ] }
+      [ (unknown_id, None) ]
+  in
+  state.Tui_app.session_link_queue := [];
+  check "missing stays plain"
+    (Tui_app.session_link_label_of state unknown_id = None);
+  check "missing never re-queues"
+    (!(state.Tui_app.session_link_queue) = []);
+  let state =
+    Tui_app.apply_session_link_sync state
+      [ (unknown_id, Some (entry ~id:unknown_id ~title:"Landed" ())) ]
+  in
+  check "synced session labelled"
+    (Tui_app.session_link_label_of state unknown_id = Some "Landed");
+  (* onMouseUp decision: plain click clears dialogs + navigates *)
+  check "plain click navigates clearing dialogs"
+    (Tui_app.session_link_click ~plain_click:true ~dialog_open:true
+       (Some id)
+     = Some (true, id));
+  check "plain click without dialog navigates"
+    (Tui_app.session_link_click ~plain_click:true ~dialog_open:false
+       (Some id)
+     = Some (false, id));
+  check "non-plain click does nothing"
+    (Tui_app.session_link_click ~plain_click:false ~dialog_open:true
+       (Some id)
+     = None);
+  check "click off link does nothing"
+    (Tui_app.session_link_click ~plain_click:true ~dialog_open:true None
+     = None);
   print_endline "par719 ok"

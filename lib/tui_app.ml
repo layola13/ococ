@@ -357,6 +357,15 @@ type state = {
     * [ `Loading | `Found of Tui_dialog.session_entry | `Missing ])
     option;
   palette_lookup_pending : bool;
+  (* session-link.ts labelOf sync: entries loaded for mentioned
+     ids the session list misses (None = missing, stays plain),
+     ids with a sync in flight, and the queue render fills for
+     the wiring loop to sync (data.session.sync)
+     (sync dedupes in-flight and finished loads). The queue is
+     a ref because rendering is pure and state copies share it. *)
+  session_link_known : (string * Tui_dialog.session_entry option) list;
+  session_link_inflight : string list;
+  session_link_queue : string list ref;
   (* util/scroll.ts: fractional wheel remainder + acceleration
      burst (last tick epoch, consecutive rapid ticks) *)
   scroll_remainder : float;
@@ -3623,6 +3632,9 @@ let create ?(width = 80) ?(height = 24) ?sidebar ?tabs ?composer
       session_search_due = None;
       palette_lookup = None;
       palette_lookup_pending = false;
+      session_link_known = [];
+      session_link_inflight = [];
+      session_link_queue = ref [];
       scroll_remainder = 0.;
       scroll_burst = None;
       go_selected = "subscribe";
@@ -4337,6 +4349,82 @@ let session_entry_of state id =
     (fun (entry : Tui_dialog.session_entry) -> entry.id = id)
     state.sessions
 
+(* session-link.ts labelOf: the current session and archived
+   sessions stay plain IDs; a session the local list (or a
+   finished sync) knows paints @displayLabel; an unknown id
+   queues one deduped sync (data.session.sync: in-flight and
+   finished loads, missing included, never re-queue) and stays
+   plain until it lands. *)
+let session_link_label_of state : Tui_message.session_label =
+  let current = Session.id (tui state).Tui.session in
+  fun id ->
+    if id = current then None
+    else
+      let entry =
+        match
+          List.find_opt
+            (fun (entry : Tui_dialog.session_entry) -> entry.id = id)
+            state.sessions
+        with
+        | Some _ as found -> found
+        | None -> (
+            match List.assoc_opt id state.session_link_known with
+            | Some entry -> entry
+            | None ->
+                if
+                  (not (List.mem id state.session_link_inflight))
+                  && not (List.mem id !(state.session_link_queue))
+                then
+                  state.session_link_queue :=
+                    id :: !(state.session_link_queue);
+                None)
+      in
+      match entry with
+      | Some entry when not entry.archived ->
+          Some
+            (Session_mention.display_label
+               ~title:
+                 (if entry.title = "" then None else Some entry.title)
+               ~parent_id:
+                 (match entry.parent_id with
+                  | Some parent -> parent <> ""
+                  | None -> false))
+      | _ -> None
+
+(* A session-link sync landed: record hit/missing (a miss stays
+   plain and never re-syncs), clear the in-flight mark. The
+   label fingerprint in the render caches re-renders exactly
+   the chunks mentioning the id. *)
+let apply_session_link_sync state results =
+  let known =
+    List.fold_left
+      (fun acc (id, entry) ->
+        ( id,
+          match entry with
+          | Some (entry : Tui_dialog.session_entry) when entry.id = id ->
+              Some entry
+          | _ -> None )
+        :: List.remove_assoc id acc)
+      state.session_link_known results
+  in
+  let inflight =
+    List.filter
+      (fun id -> not (List.mem_assoc id results))
+      state.session_link_inflight
+  in
+  { state with session_link_known = known; session_link_inflight = inflight }
+
+(* session-link.ts onMouseUp decision: a plain click on a link
+   target clears any dialog stack, then navigates. [dialog_open]
+   covers the dialog/panel stack the original's dialog.clear()
+   empties; the transcript itself is only clickable with none
+   open, the btw panel is the reachable dialog case. *)
+let session_link_click ~plain_click ~dialog_open target =
+  match (plain_click, target) with
+  | true, Some session_id -> Some (dialog_open, session_id)
+  | _ -> None
+
+
 (* Is [id] the viewed session or below it (subagents::subtree:
    the viewed session and everything under it, any depth)? *)
 let in_viewed_subtree state id =
@@ -4814,7 +4902,7 @@ let find_matches_of state =
           if not part.markdown then None
           else
             Tui_message.find_shown_count ~theme:tui.Tui.theme
-              ~mode:
+              ~session_label:(session_link_label_of state) ~mode:
                 (if tui.Tui.session_markdown_source then
                    Tui_message.Source
                  else Tui_message.Rendered)
@@ -4908,7 +4996,7 @@ let transcript_geometry state =
         ~model_names:(model_names_of state)
         ~subagent_running:(subagent_running_of state)
         ~directory:(tui state).Tui.directory
-        ~terminal_width:state.live.app.width ~width ~height:(height state) state.live
+        ~terminal_width:state.live.app.width ~session_label:(session_link_label_of state) ~width ~height:(height state) state.live
   in
   let strip = if (layout state).tabs_horizontal then 1 else 0 in
   let view =
@@ -5019,7 +5107,7 @@ let message_row_starts_for state messages =
     ~frame:(state.live.frame / 2)
     ~diff_view:(diff_view_of_setting state)
     ~diff_wrap:(diff_wrap_of_setting state)
-    ~terminal_width:(width state) ~width:(transcript_width_of state)
+    ~terminal_width:(width state) ~session_label:(session_link_label_of state) ~width:(transcript_width_of state)
     messages
 
 let message_row_starts_of state =
@@ -5077,7 +5165,7 @@ let group_summary_rows_of state =
     ~frame:(state.live.frame / 2)
     ~diff_view:(diff_view_of_setting state)
     ~diff_wrap:(diff_wrap_of_setting state)
-    ~terminal_width:(width state) ~width:(transcript_width_of state)
+    ~terminal_width:(width state) ~session_label:(session_link_label_of state) ~width:(transcript_width_of state)
     (fst (Tui_live.visible_history tui))
 
 let group_summary_spans_of state =
@@ -5111,7 +5199,7 @@ let group_summary_spans_of state =
     ~frame:(state.live.frame / 2)
     ~diff_view:(diff_view_of_setting state)
     ~diff_wrap:(diff_wrap_of_setting state)
-    ~terminal_width:(width state) ~width:(transcript_width_of state)
+    ~terminal_width:(width state) ~session_label:(session_link_label_of state) ~width:(transcript_width_of state)
     (fst (Tui_live.visible_history tui))
 
 (* grouping.rs Stuck + list.rs update_stuck: the top-level open
@@ -5166,7 +5254,7 @@ let timeline_anchors_of state =
     ~frame:(state.live.frame / 2)
     ~diff_view:(diff_view_of_setting state)
     ~diff_wrap:(diff_wrap_of_setting state)
-    ~terminal_width:(width state) ~width:(transcript_width_of state)
+    ~terminal_width:(width state) ~session_label:(session_link_label_of state) ~width:(transcript_width_of state)
     (fst (Tui_live.visible_history tui))
 
 let compaction_expanded_of state message_id =
@@ -5605,7 +5693,8 @@ let center_find_match state (m : Tui_find.match_) =
             (match Option.bind ordinal (List.nth_opt texts) with
              | Some text ->
                  Tui_message.text_part_lines ~color:false
-                   ~theme:tui.Tui.theme ~mode ~width text
+                   ~theme:tui.Tui.theme ~mode
+                   ~session_label:(session_link_label_of state) ~width text
              | None -> [])
         | Message.User _ ->
             Tui_message.user_lines ~color:false ~theme:tui.Tui.theme
@@ -5624,6 +5713,7 @@ let center_find_match state (m : Tui_find.match_) =
             :: Tui_message.indent3
                  (Tui_message.markdown_lines ~color:false
                     ~theme:tui.Tui.theme ~mode
+                    ~session_label:(session_link_label_of state)
                     ~width:(max 1 (width - 3))
                     (String.trim summary))
         | _ -> []
@@ -9758,7 +9848,7 @@ let transcript_metrics state =
         ~model_names:(model_names_of state)
         ~subagent_running:(subagent_running_of state)
         ~directory:(tui state).Tui.directory
-        ~terminal_width:state.live.app.width ~width ~height state.live
+        ~terminal_width:state.live.app.width ~session_label:(session_link_label_of state) ~width ~height state.live
   in
   let strip = if (layout state).tabs_horizontal then 1 else 0 in
   let view =
@@ -9773,6 +9863,71 @@ let transcript_metrics state =
     | Some offset -> max 0 (min offset max_offset)
   in
   (total, view, max_offset, offset)
+
+(* session-link.ts targetAt over the transcript: map the click
+   cell to its history chunk, then resolve the marked link
+   range inside that chunk (same render arguments as the body,
+   so rows/cols line up). *)
+let session_link_target_at state ~x ~y =
+  let w = width state in
+  let layout = layout_of ~width:w state in
+  let strip = if layout.tabs_horizontal then 1 else 0 in
+  let _, view, _, offset = transcript_metrics state in
+  if
+    x < layout.tabs_width
+    || x >= layout.tabs_width + layout.content_width
+    || y < strip || y >= strip + view
+  then None
+  else
+    let history_row = offset + (y - strip) - 1 in
+    match
+      List.find_opt
+        (fun (_, start, height) ->
+          history_row >= start && history_row < start + height)
+        (message_row_starts_of state)
+    with
+    | None -> None
+    | Some (message_id, start, _) ->
+        let tui = tui state in
+        Tui_message.session_link_at ~theme:tui.Tui.theme
+          ~agent_colors:tui.Tui.agent_colors
+          ~session_agent:
+            (Option.value tui.Tui.session.agent ~default:"build")
+          ~new_designs:tui.Tui.new_designs
+          ?model_name:
+            (if tui.Tui.model_label <> "" then Some tui.Tui.model_label
+             else None)
+          ~thinking:(if tui.Tui.thinking_show then Tui_message.Show else Hide)
+          ~tps:tui.Tui.tps_show
+          ~turn_tokens:
+            (Tui_message.turn_tokens_of_string tui.Tui.debug_turn_tokens)
+          ~verbosity:
+            (Tui_message.verbosity_of_string tui.Tui.session_verbosity)
+          ~grouping:
+            (if tui.Tui.session_grouping_auto then Tui_message.Grouping_auto
+             else Tui_message.Grouping_none)
+          ~markdown:
+            (if tui.Tui.session_markdown_source then Tui_message.Source
+             else Tui_message.Rendered)
+          ~expanded_groups:state.live.expanded_reasoning_groups
+          ~compaction_fold:tui.Tui.compaction_fold
+          ?find:(find_view_of state)
+          ~subagent_costs:(subagent_costs_of state)
+          ~model_names:(model_names_of state)
+          ~subagent_running:(subagent_running_of state)
+          ~pending_tools:(Tui_live.pending_permission_tools state.live)
+          ~directory:tui.Tui.directory ~copy_icons:true
+          ?hovered_key:state.transcript_hovered
+          ?copied_id:(Option.map fst state.copy_icon_copied)
+          ~frame:(state.live.frame / 2)
+          ~diff_view:(diff_view_of_setting state)
+          ~diff_wrap:(diff_wrap_of_setting state)
+          ~terminal_width:w
+          ~session_label:(session_link_label_of state)
+          ~width:(transcript_width_of state) ~message_id
+          ~row:(history_row - start)
+          ~col:(x - layout.tabs_width - narrow_pad w)
+          (fst (Tui_live.visible_history tui))
 
 let set_transcript_offset state offset =
   let _, _, max_offset, _ = transcript_metrics state in
@@ -20672,7 +20827,7 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
           ~model_names:(model_names_of state)
           ~subagent_running:(subagent_running_of state)
         ~directory:(tui state).Tui.directory
-          ~terminal_width:state.live.app.width ~width ~height:body_height ~offset:state.transcript_offset
+          ~terminal_width:state.live.app.width ~session_label:(session_link_label_of state) ~width ~height:body_height ~offset:state.transcript_offset
           state.live
       in
       (* grouping.rs Stuck: while an open group's/compaction's
@@ -20697,7 +20852,7 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
                 ~model_names:(model_names_of state)
                 ~subagent_running:(subagent_running_of state)
         ~directory:(tui state).Tui.directory
-                ~terminal_width:state.live.app.width ~width ~height:1
+                ~terminal_width:state.live.app.width ~session_label:(session_link_label_of state) ~width ~height:1
                 ~offset:(Some (span.span_offset + 1))
                 state.live
               |> (function line :: _ -> line | [] -> "")
@@ -22695,7 +22850,7 @@ let copy_icon_hit state ~x ~y =
               ~frame:(state.live.frame / 2)
               ~diff_view:(diff_view_of_setting state)
               ~diff_wrap:(diff_wrap_of_setting state)
-              ~terminal_width:(width state) ~width:(transcript_inner_width state)
+              ~terminal_width:(width state) ~session_label:(session_link_label_of state) ~width:(transcript_inner_width state)
               (Session.history tui.Tui.session)
           in
           match
@@ -24941,6 +25096,29 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
           }
         else state
       in
+      (* session-link.ts onMouseUp: plainClick (press+release
+         same cell, no modifiers, no selection) on a session
+         link stopPropagation, clears any dialog stack and
+         navigates; it wins over the user-message/URL clicks
+         below. The transcript is only reachable with no dialog
+         or panel open here. *)
+      let session_link_hit =
+        let exact_plain =
+          kind = `Release && press_cell = Some (x, y)
+          && state.text_selection = None
+          && not
+               (List.exists
+                  (fun m -> m = `Ctrl || m = `Meta || m = `Shift)
+                  mods)
+        in
+        if
+          exact_plain && state.dialog = None && state.panel = None
+          && state.connect_view = None && not (is_home state)
+        then
+          session_link_click ~plain_click:exact_plain ~dialog_open:false
+            (session_link_target_at state ~x ~y)
+        else None
+      in
       (* routes/session UserMessage onMouseUp: a plain click on a
          user message body opens DialogMessage (steer rows keep
          their Pending steer dialog above; a click on a link or
@@ -25021,7 +25199,13 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
           (render_lines ~color:false ~width:w ~height:h state)
           label ~x ~y
       in
-      if
+      if session_link_hit <> None then
+        match session_link_hit with
+        | Some (clear_dialogs, session_id) ->
+            ( (if clear_dialogs then close_dialog state else state),
+              Activate_session session_id )
+        | None -> (state, Continue)
+      else if
         (* sidebar.rs overlay on_mouse: a click on the scrim,
            outside the panel, closes any sidebar shown over the
            transcript -- a floated one with no layout state
