@@ -11531,8 +11531,9 @@ let open_media_viewer state items index ?(playing = true) ?(position = 0.)
           Image_preview,
         Continue )
 
-let open_prompt_images state =
-  if rich_media state then open_media_viewer state (draft_media state) 0 ()
+let open_prompt_images_at state index =
+  if rich_media state then
+    open_media_viewer state (draft_media state) index ()
   else
     match draft_images state with
     | [] -> (state, Continue)
@@ -11542,11 +11543,136 @@ let open_prompt_images state =
               state with
               screens = { state.screens with images };
               media_viewer = false;
-              image_index = 0;
+              image_index =
+                Tui_screens.image_clamp_index
+                  ~count:(List.length images) index;
               image_failed = false;
             }
             Image_preview,
           Continue )
+
+let open_prompt_images state = open_prompt_images_at state 0
+
+(* prompt/attach.rs Previews: the draft's media strip above the
+   textarea, inside the prompt box. Height is
+   clamp(terminal_height / 4, 4, 8) plus one padding row under
+   the tiles. Legacy shows the first three data:image tiles
+   (width height * 2, gap 1) beside a width-8 "+N more" tile,
+   and only when prompt.image_preview is explicitly on
+   (unwrap_or(false)); rich media shows draftMedia tiles sized
+   by stripTiles beside a "+N more" tile of label width + 2,
+   unless prompt.image_preview is explicitly off
+   (!= Some(false)). A tile click opens the viewer/preview at
+   that index; "+N more" opens the first hidden item. *)
+type draft_strip_tile = {
+  strip_x : int;
+  strip_width : int;
+  strip_index : int;
+  strip_more : string option;
+}
+
+type draft_strip = {
+  strip_height : int;
+  strip_tiles : draft_strip_tile list;
+}
+
+let draft_strip_height ~terminal_height =
+  max 4 (min 8 (terminal_height / 4))
+
+let draft_strip_enabled state =
+  let stored =
+    match
+      List.find_opt
+        (fun (setting : Tui_dialogs.setting) ->
+          setting.path = [ "prompt"; "image_preview" ])
+        Tui_dialogs.settings
+    with
+    | Some setting -> (
+        match state.settings_stored setting with
+        | Some (Tui_dialogs.SBool value) -> Some value
+        | _ -> None)
+    | None -> None
+  in
+  if rich_media state then stored <> Some false else stored = Some true
+
+let draft_strip state ~width ~terminal_height =
+  if state.input.files = [] || width <= 0 || not (draft_strip_enabled state)
+  then None
+  else
+    let height = draft_strip_height ~terminal_height in
+    let tiles_of widths count total more_width =
+      let tiles, x =
+        List.fold_left
+          (fun (tiles, x) (index, tile_width) ->
+            ( {
+                strip_x = x;
+                strip_width = tile_width;
+                strip_index = index;
+                strip_more = None;
+              }
+              :: tiles,
+              x + tile_width + 1 ))
+          ([], 0)
+          (List.mapi (fun index tile_width -> (index, tile_width)) widths)
+      in
+      let tiles = List.rev tiles in
+      if count >= total then tiles
+      else
+        tiles
+        @ [
+            {
+              strip_x = x;
+              strip_width = more_width;
+              strip_index = count;
+              strip_more =
+                Some (Printf.sprintf "+%d more" (total - count));
+            };
+          ]
+    in
+    if rich_media state then
+      let items = draft_media state in
+      match items with
+      | [] -> None
+      | _ ->
+          let widths =
+            Tui_screens.media_strip_tiles items ~width ~height
+          in
+          let count = List.length widths in
+          let total = List.length items in
+          let more_width =
+            String.length (Printf.sprintf "+%d more" (total - count)) + 2
+          in
+          Some
+            {
+              strip_height = height;
+              strip_tiles = tiles_of widths count total more_width;
+            }
+    else
+      let images = draft_images state in
+      match images with
+      | [] -> None
+      | _ ->
+          let total = List.length images in
+          let count = min 3 total in
+          let more_width = if total > count then 8 else 0 in
+          let gaps = count - 1 + if total > count then 1 else 0 in
+          let tile_width =
+            min (height * 2)
+              (max 1 ((width - gaps - more_width) / count))
+          in
+          Some
+            {
+              strip_height = height;
+              strip_tiles =
+                tiles_of
+                  (List.init count (fun _ -> tile_width))
+                  count total more_width;
+            }
+
+let draft_strip_rows state ~width ~terminal_height =
+  match draft_strip state ~width ~terminal_height with
+  | Some strip -> strip.strip_height + 1
+  | None -> 0
 
 let open_session_media state =
   let items, index = Tui_screens.media_viewer_items (session_gallery state) in
@@ -19049,10 +19175,50 @@ let prompt_lines ?color ~width ~height:_height state =
   let metadata_visible =
     Tui.truncate inner (Tui.metadata_layout_text metadata_layout)
   in
+  (* prompt/attach.rs Previews: draft media tiles above the
+     textarea; the text layer reserves the rows and paints the
+     "+N more" label, the pixel overlay draws the tiles *)
+  let strip_lines =
+    match
+      draft_strip state ~width:inner
+        ~terminal_height:state.live.app.height
+    with
+    | None -> []
+    | Some strip ->
+        List.init (strip.strip_height + 1) (fun row ->
+            if row = strip.strip_height then line "" ""
+            else
+              let cells = Bytes.make inner ' ' in
+              if row = strip.strip_height / 2 then
+                List.iter
+                  (fun tile ->
+                    match tile.strip_more with
+                    | None -> ()
+                    | Some label ->
+                        let label =
+                          Tui.truncate tile.strip_width label
+                        in
+                        let start =
+                          tile.strip_x
+                          + max 0
+                              ((tile.strip_width
+                                - Tui.text_width label)
+                               / 2)
+                        in
+                        String.iteri
+                          (fun i c ->
+                            if start + i < inner then
+                              Bytes.set cells (start + i) c)
+                          label)
+                  strip.strip_tiles;
+              let visible = Bytes.to_string cells in
+              line visible
+                (styled ?color state ~fg:theme.text_muted ~bg visible))
+  in
   (* component/prompt: textarea padding rows above/below the input;
      placeholder shows only while the input is empty, typing replaces
      it (textarea placeholder semantics) *)
-  reply_card_lines @ (line "" "" :: text_lines)
+  reply_card_lines @ strip_lines @ (line "" "" :: text_lines)
   @ [
       line "" "";
       line metadata_visible
@@ -23381,6 +23547,13 @@ let prompt_mouse_geometry state =
             else [ "" ]))
     in
     let app_shift = if home then 0 else -app_rows in
+    let strip_rows =
+      if state.find_open && not home then 0
+      else
+        draft_strip_rows state
+          ~width:(max 0 (prompt_width - 1 - (2 * padding)))
+          ~terminal_height:(height state)
+    in
     let row, excess =
       if home then
         let logo =
@@ -23414,7 +23587,7 @@ let prompt_mouse_geometry state =
               - 1)
         in
         let block =
-          logo + 2 + update_rows + composer + shown + 4
+          logo + 2 + update_rows + composer + shown + 4 + strip_rows
           + footer_rows
           + (if state.reply_target <> None then 2 else 0)
         in
@@ -23438,14 +23611,14 @@ let prompt_mouse_geometry state =
         in
         ( strip + top + logo + 2 + update_rows + composer
           + (if state.reply_target <> None then 2 else 0)
-          + 1 + visible_index,
+          + strip_rows + 1 + visible_index,
           max 0 (total - body_height) )
       else
         let composer_top =
           List.length (slot_compose state "session.composer.top" [])
         in
         let bottom =
-          composer_top + composer + shown + 4 + footer_rows + 1
+          composer_top + composer + shown + 4 + strip_rows + footer_rows + 1
         in
         ( height state - 5 - footer_rows
           - (shown - 1 - visible_index),
@@ -23462,7 +23635,8 @@ let prompt_mouse_geometry state =
         pm_text_y = text_y;
         pm_box_x = text_x - 1 - padding;
         pm_box_y =
-          text_y - 1 - (if state.reply_target <> None then 2 else 0);
+          text_y - 1 - strip_rows
+          - (if state.reply_target <> None then 2 else 0);
         pm_width = prompt_width;
         pm_visual = visual;
       }
@@ -23496,6 +23670,42 @@ let prompt_offset_at geom state x y =
 
 (* Autocomplete popup row under a cell: option index, mirroring
    autocomplete_lines' window (offset + reveal). *)
+(* prompt/attach.rs Previews tiles: halfblock pictures over the
+   rows prompt_lines reserved; a tile whose picture cannot be
+   decoded stays blank in the text layer (legacy "No preview"
+   is the dialog footer text, not painted here) *)
+let draft_strip_geometry state =
+  match prompt_mouse_geometry state with
+  | None -> None
+  | Some geom ->
+      let padding = narrow_pad (width state) in
+      let inner = max 0 (geom.pm_width - 1 - (2 * padding)) in
+      (match
+         draft_strip state ~width:inner ~terminal_height:(height state)
+       with
+      | None -> None
+      | Some strip ->
+          Some
+            ( geom.pm_box_x + 1 + padding,
+              geom.pm_box_y
+              + (if state.reply_target <> None then 2 else 0),
+              strip ))
+
+let draft_strip_hit state x y =
+  match draft_strip_geometry state with
+  | None -> None
+  | Some (x0, y0, strip) ->
+      if y < y0 || y >= y0 + strip.strip_height then None
+      else
+        List.find_map
+          (fun tile ->
+            if
+              x >= x0 + tile.strip_x
+              && x < x0 + tile.strip_x + tile.strip_width
+            then Some tile.strip_index
+            else None)
+          strip.strip_tiles
+
 let autocomplete_mouse_row state x y =
   match (state.input.autocomplete, prompt_mouse_geometry state) with
   | Some ac, Some geom when ac.options <> [] ->
@@ -24209,6 +24419,13 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                 in
                 (autocomplete_move_to state selected, Continue))
        | _ -> (state, Continue))
+  | `Mouse (`Release, (x, y), _)
+    when draft_strip_hit state x y <> None ->
+      (* prompt/attach.rs: tile click (mouse up) opens the
+         viewer/preview at that index; "+N more" opens the
+         first hidden item *)
+      open_prompt_images_at state
+        (Option.get (draft_strip_hit state x y))
   | `Mouse ((`Press `Left | `Drag | `Release) as kind, (x, y), _)
     when (match kind with
           | `Press `Left ->
@@ -31683,6 +31900,42 @@ let diff_image_overlay state base =
         | _ -> base)
       base file_anchors
 
+let draft_strip_overlay state base =
+  match draft_strip_geometry state with
+  | None -> base
+  | Some (x0, y0, strip) ->
+      let theme = (tui state).Tui.theme in
+      let rich = rich_media state in
+      let items = if rich then draft_media state else [] in
+      let images = if rich then [] else draft_images state in
+      List.fold_left
+        (fun base tile ->
+          if tile.strip_more <> None then base
+          else
+            let image =
+              if rich then
+                match List.nth_opt items tile.strip_index with
+                | Some item ->
+                    Tui_pixel.image_of_item ~theme
+                      ~width:tile.strip_width
+                      ~height:strip.strip_height item
+                | None -> None
+              else
+                match List.nth_opt images tile.strip_index with
+                | Some item ->
+                    Tui_pixel.image_of_uri ~theme
+                      ~width:tile.strip_width
+                      ~height:strip.strip_height
+                      item.Tui_screens.uri
+                | None -> None
+            in
+            match image with
+            | Some image ->
+                Tui_pixel.overlay ~x:(x0 + tile.strip_x) ~y:y0 image
+                  base
+            | None -> base)
+        base strip.strip_tiles
+
 let image_of_state state =
   let width = width state and height = height state in
   let theme = (tui state).Tui.theme in
@@ -31971,6 +32224,7 @@ let image_of_state state =
                 in
                 Tui_pixel.overlay ~x ~y pip base
           in
+          let base = draft_strip_overlay state base in
           Tui_pixel.overlay_toast_image ~hovered:state.toast_hovered
             ~theme ~width ~height state.toast_queue base))
 
@@ -32243,6 +32497,13 @@ let cursor_of_state state =
        bottom-anchored prompt moves up by their rows; the home
        block already centers inside the reduced body height *)
     let app_shift = if home then 0 else -app_rows in
+    let strip_rows =
+      if state.find_open && not home then 0
+      else
+        draft_strip_rows state
+          ~width:(max 0 (prompt_width - 1 - (2 * padding)))
+          ~terminal_height:(height state)
+    in
     let row, excess =
       if home then
         let logo =
@@ -32276,7 +32537,7 @@ let cursor_of_state state =
         (* block: logo + 2 gap + update + composer + prompt
            (pad + shown + pad + metadata + border) + footer *)
         let block =
-          logo + 2 + update_rows + composer + shown + 4 + footer_rows
+          logo + 2 + update_rows + composer + shown + 4 + strip_rows + footer_rows
           + (if state.reply_target <> None then 2 else 0)
         in
         (* same footer row count as content_lines_inner: the
@@ -32297,14 +32558,14 @@ let cursor_of_state state =
         in
         ( strip + top + logo + 2 + update_rows + composer
           + (if state.reply_target <> None then 2 else 0)
-          + 1 + visible_index,
+          + strip_rows + 1 + visible_index,
           max 0 (total - body_height) )
       else
         let composer_top =
           List.length (slot_compose state "session.composer.top" [])
         in
         let bottom =
-          composer_top + composer + shown + 4 + footer_rows + 1
+          composer_top + composer + shown + 4 + strip_rows + footer_rows + 1
         in
         (* rows below the cursor text row: remaining text rows,
            pad, metadata, bottom border, footer, trailing pad.
