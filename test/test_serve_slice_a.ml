@@ -9603,4 +9603,91 @@ let () =
    check "D91 truncate max zero"
      (DL.truncate ~max:0 "a" = "...[truncated]"));
 
+  (* D92 (muse 91824 self-select): Tool_updates fold_tools /
+     tool_names pure remainder -- neither had test references
+     (define/namespace/entry_name/flatten/withdrawn are pinned
+     in test_ut_ai7/ai11). Pins removal-first, in-place replace,
+     append order, later-addition-wins, namespace name matching,
+     and flattened tool_names. *)
+  (let module TU = Tool_updates in
+   let def name desc = TU.define name desc (Json.Object []) in
+   let names entries = List.map TU.entry_name entries in
+   let desc_of entries name =
+     List.find_map
+       (function
+         | TU.Definition d when d.TU.name = name -> Some d.TU.description
+         | _ -> None)
+       entries
+   in
+   check "D92 fold empty" (TU.fold_tools [] [] [] = []);
+   check "D92 fold add to empty order"
+     (names (TU.fold_tools [] [ def "a" "1"; def "b" "2" ] [])
+      = [ "a"; "b" ]);
+   check "D92 fold remove existing"
+     (names
+        (TU.fold_tools [ def "a" "1"; def "b" "2" ] [] [ "a" ])
+      = [ "b" ]);
+   check "D92 fold remove unknown no-op"
+     (names (TU.fold_tools [ def "a" "1" ] [] [ "zzz" ]) = [ "a" ]);
+   check "D92 fold remove all"
+     (TU.fold_tools [ def "a" "1"; def "b" "2" ] [] [ "b"; "a" ] = []);
+   let replaced =
+     TU.fold_tools
+       [ def "a" "old"; def "b" "keep" ]
+       [ def "a" "new" ] []
+   in
+   check "D92 fold replace in place position"
+     (names replaced = [ "a"; "b" ]);
+   check "D92 fold replace in place description"
+     (desc_of replaced "a" = Some "new"
+      && desc_of replaced "b" = Some "keep");
+   check "D92 fold append new after kept"
+     (names (TU.fold_tools [ def "a" "1" ] [ def "c" "3" ] [])
+      = [ "a"; "c" ]);
+   let later =
+     TU.fold_tools [] [ def "a" "first"; def "a" "second" ] []
+   in
+   check "D92 fold later addition wins single entry"
+     (names later = [ "a" ] && desc_of later "a" = Some "second");
+   check "D92 fold removal first then re-add appends"
+     (names
+        (TU.fold_tools
+           [ def "a" "old"; def "b" "keep" ]
+           [ def "a" "new" ] [ "a" ])
+      = [ "b"; "a" ]);
+   check "D92 fold remove namespace by name"
+     (names
+        (TU.fold_tools
+           [ TU.namespace "crm" [ def "lookup" "x" ]; def "b" "2" ]
+           [] [ "crm" ])
+      = [ "b" ]);
+   check "D92 fold definition replaces namespace same name"
+     (names
+        (TU.fold_tools
+           [ TU.namespace "crm" [ def "lookup" "x" ] ]
+           [ def "crm" "flat" ] [])
+      = [ "crm" ]
+      && desc_of
+           (TU.fold_tools
+              [ TU.namespace "crm" [ def "lookup" "x" ] ]
+              [ def "crm" "flat" ] [])
+           "crm"
+         = Some "flat");
+   check "D92 tool_names empty" (TU.tool_names [] = []);
+   check "D92 tool_names flat order"
+     (TU.tool_names [ def "a" "1"; def "b" "2" ] = [ "a"; "b" ]);
+   check "D92 tool_names namespace joins"
+     (TU.tool_names
+        [ TU.namespace "crm" [ def "lookup" "x"; def "edit" "y" ];
+          def "b" "2" ]
+      = [ "crm_lookup"; "crm_edit"; "b" ]);
+   check "D92 tool_names nested namespace joins"
+     (TU.tool_names
+        [ TU.namespace "a" [ TU.namespace "b" [ def "c" "x" ] ] ]
+      = [ "a_b_c" ]);
+   check "D92 tool_names duplicate keeps first position"
+     (TU.tool_names [ def "a" "1"; def "b" "2"; def "a" "3" ]
+      = [ "a"; "b" ]));
+
+
   print_endline "test_serve_slice_a ok"
