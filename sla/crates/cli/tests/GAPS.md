@@ -731,3 +731,18 @@ network, sock/blk special unmodeled (POSTPARSE).
 Heap SA_HEAP_BYTES=2000000000 split two processes;
 single-process ~case1364 segfault disclosed, no
 default-basis PASS claim.
+
+AE12-S47 sock/devzero special attachment
+deterministic subset (6 cases): sock direct/
+via link/png/second-file (OPENCODE_CLI_SOCKS
+bind seeding, kind=3) + /dev/zero direct/via
+link, all code1 Cannot attach special file.
+Blk special, exact-boundary 10485760 success,
+non-root unreadable, fifo/sock real read,
+worktree real git, local attachment success
+turn, signal, poll timing, http real-socket/
+auth headers, unscripted real network
+unmodeled (POSTPARSE). Heap SA_HEAP_BYTES=
+2000000000 split two processes; single-process
+~case1364 segfault disclosed, no default-basis
+PASS claim.

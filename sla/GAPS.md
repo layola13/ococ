@@ -8116,3 +8116,27 @@ process segfaults case ~1364 (arena offset crosses
 2^31, 2100000000 same point), oracle 1-line
 discovery-probe clog ordering flake known; no
 default-basis PASS claim.
+
+AE12-S47 sock/devzero special attachment
+deterministic subset (6 new cases, 1414 total):
+run-remote-file-sock/link-sock/sock-png/
+sock-second (oracle OPENCODE_CLI_SOCKS binds a
+unix socket in fixture, fs_dump s-line never
+reads, SLA virtual kind=3 mirror, as S44 fifo)
++ devzero/link-devzero (/dev/zero chr absolute,
+as S43 devnull); all code1 Cannot attach
+directory/special/>10MiB before any read.
+Disclosed: blk special (no /dev/loop device),
+exact-boundary 10485760 success, non-root
+unreadable, fifo/sock real read/connect,
+worktree real git success, local attachment
+success turn, signal interrupt, poll real
+timing/backoff, http real-socket health,
+unscripted real-network payloads, auth
+headers/password env on the wire (POSTPARSE).
+Differential heap: SA_HEAP_BYTES=2000000000 split
+two processes (S42b ratified caliber); single
+process segfaults case ~1364 (arena offset crosses
+2^31, 2100000000 same point), oracle 1-line
+discovery-probe clog ordering flake known; no
+default-basis PASS claim.

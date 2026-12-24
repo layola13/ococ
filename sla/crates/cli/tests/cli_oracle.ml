@@ -1270,6 +1270,19 @@ let setup_case id =
                Unix.close fd
            | _ -> ())
          (String.split_on_char ',' spec));
+  (* AE12-S47: unix-socket seeding via case env key; SLA
+     harness seeds virtual kind=3 (special, never read). *)
+  (match List.assoc_opt "OPENCODE_CLI_SOCKS" setup.Oracle_cases.env with
+   | None -> ()
+   | Some spec ->
+       List.iter
+         (fun path ->
+           let abs = Filename.concat fix_root path in
+           mkdir_p (Filename.dirname abs);
+           let fd = Unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in
+           Unix.bind fd (Unix.ADDR_UNIX abs);
+           Unix.close fd)
+         (String.split_on_char ',' spec));
   write_file (Filename.concat io_root "stdin") setup.Oracle_cases.stdin;
   write_file (Filename.concat io_root "result") "";
   let base_env =
