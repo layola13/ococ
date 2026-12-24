@@ -12307,3 +12307,106 @@ Error（stderr 无声）且文件已被 persist 改写（消息
   account_state/project_directory/workspace 等接
   线点、增量压实、重复强制键双文档语义、doclist
   index 页性能。
+
+## 第一百二十八阶段（2026-12-25，catch_up 同步族调用方改线）
+
+选题理由：phase127 后 grep lib/ 核 plain 吞错面与
+真实调用方，save_session 三路径（fast/slow/full，
+千行量级）须单独分族、一次改完回归面过大；增量压
+实动格式与崩溃恢复、风险高，重复强制键面过大，
+doclist index 只是性能。边际最高是 save_session/
+catch_up 同步族中可独立收口的 catch_up 一半：
+catch_up_session_assets 有真实调用方（server_gap
+asset follow），其读面 duck_decoded_messages 直走
+plain session_message_list/session_part_list_session，
+before/after 直走 plain session_asset_list_session，
+写面 ignore 掉 session_asset_delete(_session) 结果、
+put 直走 plain session_asset_put、行构建走 plain
+duck_asset_rows；list_session_assets 内联读面同为
+plain（revert 探针走 plain session_message_seq_of）。
+损坏 message/part 段被读成零消息、catch_up 静默回
+空 diff 且水位照常推进语义被掩盖；损坏 asset 段被
+读成无资产、list 回 Ok []、删除结果被忽略后照样
+persist 部分重索引；损坏 blob_v2 段资产行 blob
+链接被静默丢弃。只合成数据，未碰真实
+opencode.db。
+
+### 复现（修前，合成数据）
+
+200 行 session_message + 200 行 session_part +
+200 行 blob_v2 + 200 行 session_asset，逐表翻转一
+字节（msgval00042/partval00042/assetval00042）后：
+catch_up 三处均静默 Ok 空 diff（stderr 无声），
+list_session_assets 静默 Ok []，
+session_unchecked_message_ids 静默 []。修前新测试
+5/10，干净、损坏 blob_v2 文本形与 sqlite 全过、
+损坏五处全红。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/sqlite_store.ml 新增 duck_session_assets_
+  classified 与 duck_decoded_messages_classified：
+  session_asset_list_session_classified、
+  session_message_list_classified、
+  session_part_list_session_classified，失败 stderr
+  报失败（<family> duck backend: <op> failed: ...）
+  并回 Error；plain 包装保留历史 list 形（broken
+  后端空表、unchecked ids 空表但不再无声）。
+- list_session_assets 的 asset 面与 revert 探针改
+  classified（session_message_get_classified，损坏
+  message 段不再静默解除 revert 隐藏）；catch_up 的
+  before/decoded/after 全走 classified，任一失败回
+  Error、零写、水位不推进，可重试。
+- catch_up 写面前 preflight session_asset 全表
+  （blob_v2 仅当 prepared draft 带 hash、真会碰表
+  时），delete/delete_session/put 与行构建改
+  classified 双子（session_asset_delete(_session)/
+  put_classified、duck_asset_rows_classified）；
+  caller-shape 拒绝（Other_error）保留历史静默
+  Invalid 措辞，broken 后端历史默认不变，纯文本
+  catch_up 不碰 blob_v2、历史 Ok 形不变。sqlite
+  路径逐字不变。
+
+### 诚实界
+
+- 只改 catch_up 同步族与其内联 asset 读面；
+  save_session 三路径（fast/slow/full，含其 asset
+  删除/put 与 plain duck_asset_rows/duck_insert_
+  parts）、event/job/account_state/project_
+  directory/workspace 等接线点（无 OCaml 调用方）
+  仍走旧面，须逐族改线才消除。
+- catch_up 内 session_unchecked_message_ids 复读与
+  duck_asset_prepare 的 preserved 扫描仍是 shape-
+  bound 读（失败 stderr 有声、空形不变），竞态下
+  preflight 后写面仍失败时不 persist，但内存态已
+  删/put 的行可能被后续 persist 带出。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase128 10/10 ok（干净 duck
+  list 200、catch_up removed 200 后 list 空、二次
+  catch_up 空 diff；损坏 session_message/
+  session_part/session_asset 三段 catch_up 均 Error
+  且 stderr 报失败、文件零写；损坏 asset 时 list
+  Error；损坏 message 时 unchecked [] 加 stderr；
+  损坏 blob_v2 时纯文本 catch_up 仍 Ok removed
+  200；显式 sqlite create/append 图片/catch_up/list
+  语义不变）。修前同 fixture 5/10（见复现）。
+- phase19–127 基线 3101 逐个亲跑全过；加 phase128
+  共 3111。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite，第十九阶段清单）。
+  TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百二十七阶段清单不变；本阶段只改 catch_up
+  同步族调用方改线，无格式与覆盖面变化。候选尾巴
+  余：save_session 三路径同步族、event/job/
+  account_state/project_directory/workspace 等接
+  线点、增量压实、重复强制键双文档语义、doclist
+  index 页性能。
