@@ -398,7 +398,7 @@ let command_names =
     ("cxu-lang", "UI language: list or switch (/cxu-lang zh)");
     ("cxu-lang-list", "List UI languages");
     ("cxu-lang-status", "Current UI language and pack coverage");
-    ("cxu-lang-t", "Translate a cxu i18n key (/cxu-lang-t app.language)");
+    ("cxu-lang-t", "Translate a cxu i18n key (/cxu-lang app.language)");
     ("cxu-lang-help", "cxu-lang help");
   ]
 
@@ -443,15 +443,15 @@ let help_lines () =
   [
     "/cxu-lang [code|label]  "
     ^ ui current "choose";
-    "/cxu-lang-list | /cxu-lang-status";
-    "/cxu-lang-t <key> [name=value ...]";
+    "/cxu-lang | /cxu-lang";
+    "/cxu-lang <key> [name=value ...]";
     "codes: "
     ^ String.concat " "
         (List.map fst locale_options);
     ui current "note";
   ]
 
-(* name=value pairs for /cxu-lang-t: a value may contain
+(* name=value pairs for /cxu-lang: a value may contain
    spaces (cxu t() values are arbitrary strings, e.g.
    provider=Deep Key); it runs until the next " name="
    pair or end of input. *)
@@ -504,7 +504,7 @@ let exec name input =
   | "cxu-lang-help" -> Ok (help_lines ())
   | "cxu-lang-t" -> (
       match split_words input with
-      | [] -> Error "usage: /cxu-lang-t <key> [name=value ...]"
+      | [] -> Error "usage: /cxu-lang <key> [name=value ...]"
       | key :: _ ->
           let rest =
             let start = String.length key in

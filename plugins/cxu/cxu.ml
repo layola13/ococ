@@ -1,7 +1,11 @@
-(* cxu standalone CLI: same commands as /cxu-* slash,
-   for terminal use and testing.
-   Usage: cxu add <name> <baseUrl> [apiKey] [protocol]
-          cxu list | show <provider> | sync | ... *)
+(* cxu standalone CLI for terminal use, scripting and
+   testing. The TUI surface is the panel slash commands
+   (/cxu-replay /cxu-git /cxu-explorer /cxu-theme /cxu-lang
+   /cxu-splitview); this CLI keeps subcommands:
+   cxu add <name> <baseUrl> [apiKey] [protocol]
+   cxu list | show <provider> | sync | ...
+   cxu theme list|use <id>|install|restore|mode|status|...
+   cxu lang [code] | cxu git ... | cxu explorer ... *)
 let () =
   let argv = Array.to_list Sys.argv in
   match argv with
@@ -28,6 +32,37 @@ let () =
         | _ -> "/"
       in
       Cxu_console.watch ~interval ~count ~path
+  | _ :: (("theme" | "lang" | "git" | "explorer") as area) :: rest ->
+      let exec, prefix =
+        match area with
+        | "theme" -> (Cxu_theme_common.exec, "cxu-theme")
+        | "lang" -> (Cxu_lang_common.exec, "cxu-lang")
+        | "git" -> (Cxu_git_common.exec, "cxu-git")
+        | _ -> (Explorer_common.exec, "cxu-explorer")
+      in
+      let name, args =
+        match rest with
+        | [] -> (prefix, "")
+        | sub :: args
+          when List.mem sub
+                 [
+                   "list"; "show"; "use"; "install"; "remove";
+                   "restore"; "mode"; "status"; "system";
+                   "import"; "export"; "delete"; "help"; "t";
+                   "changes"; "history"; "branches"; "stash";
+                   "diff"; "stage"; "unstage"; "commit"; "fetch";
+                   "pull"; "push"; "checkout"; "tree"; "search";
+                   "open"; "new-file"; "new-folder"; "rename";
+                   "delete"; "copy"; "move";
+                 ] ->
+            (prefix ^ "-" ^ sub, String.concat " " args)
+        | _ -> (prefix, String.concat " " rest)
+      in
+      (match exec name args with
+       | Ok lines -> List.iter print_endline lines
+       | Error message ->
+           prerr_endline message;
+           exit 1)
   | _ :: command :: rest ->
       let name =
         if

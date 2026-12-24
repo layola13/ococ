@@ -1,9 +1,18 @@
-(* cxu server part: /cxu-* commands for serve/API callers.
-   No hooks: cxu never touches the system prompt or tool
-   surface (free-model prompt shape stays untouched). It
-   only manages the relay store and syncs custom provider
-   entries into the opencode config. *)
+(* cxu server part: same five panel commands. Panels need the
+   TUI dialog surface, so serve/API callers get a pointer to
+   the slash command instead of a fake result. No hooks: cxu
+   never touches the system prompt or tool surface. *)
 open Plugin_sdk
+
+let panel_names =
+  [
+    ("cxu-replay", "Relay panel (open /cxu-replay in the TUI)");
+    ("cxu-git", "Git panel (open /cxu-git in the TUI)");
+    ("cxu-explorer", "Explorer panel (open /cxu-explorer in the TUI)");
+    ("cxu-theme", "Theme panel (open /cxu-theme in the TUI)");
+    ("cxu-lang", "Language panel (open /cxu-lang in the TUI)");
+    ("cxu-splitview", "Split panel (open /cxu-splitview in the TUI)");
+  ]
 
 let () =
   serve_server
@@ -16,15 +25,10 @@ let () =
               name;
               description = Some description;
               run =
-                (fun invocation ->
-                  let input =
-                    match Json.find "input" invocation with
-                    | Some (Json.String input) -> input
-                    | _ -> ""
-                  in
-                  match Cxu_common.exec name input with
-                  | Ok _lines -> Ok ()
-                  | Error message -> Error message);
+                (fun _ ->
+                  Error
+                    ("cxu is a TUI panel plugin: run /" ^ name
+                   ^ " in the TUI"));
             })
-          Cxu_common.command_names;
+          panel_names;
     }

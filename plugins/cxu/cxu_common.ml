@@ -782,7 +782,7 @@ let fetch_models provider group =
    limits, quota and priority/weight group routing take
    effect per request, not only at sync time. Real keys
    stay in cxu.json; the opencode config only carries a
-   placeholder. Disable with /cxu-gateway off (direct
+   placeholder. Disable with /cxu-replay off (direct
    baseURL + sync-time key pick, the v1 behaviour). *)
 
 let gateway_state_path () =
@@ -835,7 +835,7 @@ let http_get_local port path =
 let gateway_alive () =
   match gateway_port () with
   | Some port ->
-      let reply = http_get_local port "/cxu-health" in
+      let reply = http_get_local port "/cxu-replay" in
       if String.length reply >= 12
          && String.sub reply 9 3 = "200"
       then Some port
@@ -1018,7 +1018,7 @@ let sync store =
                 if models = [] then
                   warnings :=
                     (entry_id provider group
-                   ^ ": no models yet (run /cxu-fetch "
+                   ^ ": no models yet (run /cxu-replay "
                    ^ provider_id provider ^ " " ^ group_id group
                    ^ ")")
                     :: !warnings
@@ -1805,7 +1805,7 @@ let fallback_target store provider group =
 
 (* ---- command blacklist (codex-react-ui commandBlacklist.ts) ----
    The gateway cannot intercept tool execution (no hooks, by
-   design), so the policy is exposed as /cxu-blacklist check
+   design), so the policy is exposed as /cxu-replay check
    with the same builtin rules, custom fragments and network
    allowlist semantics; group fields drive it. *)
 
@@ -2517,7 +2517,7 @@ let handle_connection sock =
                        (String.length target - index - 1) )
                | None -> (target, "")
              in
-             if path = "/cxu-health" then
+             if path = "/cxu-replay" then
                send_all sock
                  "HTTP/1.1 200 OK\r\nContent-Type: \
                   application/json\r\nContent-Length: \
@@ -2655,28 +2655,28 @@ let split_args input =
 let help_lines =
   [
     "cxu relay provider connector:";
-    "/cxu-add <name> <baseUrl> [apiKey] [protocol]  quick \
+    "/cxu-replay <name> <baseUrl> [apiKey] [protocol]  quick \
      create (default group, auto-fetch models, sync)";
-    "/cxu-list | /cxu-show <provider>";
-    "/cxu-set <provider> key=value...";
-    "/cxu-group-add <provider> <group> [key=value...]";
-    "/cxu-group-set <provider> <group> key=value...";
-    "/cxu-group-remove <provider> <group>";
-    "/cxu-keys <provider> <group> add <key>... | list | clear";
-    "/cxu-fetch <provider> [group]  fetch upstream model list";
-    "/cxu-sync | /cxu-unsync  write/remove cxu-* providers in \
+    "/cxu-replay | /cxu-replay <provider>";
+    "/cxu-replay <provider> key=value...";
+    "/cxu-replay <provider> <group> [key=value...]";
+    "/cxu-replay <provider> <group> key=value...";
+    "/cxu-replay <provider> <group>";
+    "/cxu-replay <provider> <group> add <key>... | list | clear";
+    "/cxu-replay <provider> [group]  fetch upstream model list";
+    "/cxu-replay | /cxu-replay  write/remove cxu-* providers in \
      opencode config";
-    "/cxu-use <provider> <group> <model>";
-    "/cxu-remove <provider>";
-    "/cxu-export <path> | /cxu-import <path>";
-    "/cxu-gateway [status|start|stop|on|off]  loopback      gateway: per-request key rotation/mapping/limits";
-    "/cxu-models <provider> <group> add|remove <model>...      | move <model> <group>";
-    "/cxu-catalog <provider> [url]  import new-api catalog:      one model group per usable_group";
-    "/cxu-group-clone <provider> <group> <newGroup>";
-    "/cxu-keys <provider> <group> remove <n|masked>... |      rotate | test";
-    "/cxu-stats [n]  request log summary (gateway)";
-    "/cxu-blacklist <provider> <group> check <command...> | rules";
-    "/cxu-console [path] [json] [refresh] [fps=N]  system \
+    "/cxu-replay <provider> <group> <model>";
+    "/cxu-replay <provider>";
+    "/cxu-replay <path> | /cxu-replay <path>";
+    "/cxu-replay [status|start|stop|on|off]  loopback      gateway: per-request key rotation/mapping/limits";
+    "/cxu-replay <provider> <group> add|remove <model>...      | move <model> <group>";
+    "/cxu-replay <provider> [url]  import new-api catalog:      one model group per usable_group";
+    "/cxu-replay <provider> <group> <newGroup>";
+    "/cxu-replay <provider> <group> remove <n|masked>... |      rotate | test";
+    "/cxu-replay [n]  request log summary (gateway)";
+    "/cxu-replay <provider> <group> check <command...> | rules";
+    "/cxu-replay [path] [json] [refresh] [fps=N]  system \
      monitor: CPU/GPU/APP/RAM/Disk/FPS (15s cache)";
     "group fields: ratio weight priority quota context \
      protocol protocol_mode credential auth baseUrl endpoint \
@@ -2709,7 +2709,7 @@ let exec name input =
     | "cxu-list", _ ->
         let providers = providers_of store in
         if providers = [] then
-          Ok [ "cxu: no providers yet, /cxu-add <name> <baseUrl> [apiKey]" ]
+          Ok [ "cxu: no providers yet, /cxu-replay <name> <baseUrl> [apiKey]" ]
         else
           Ok (List.concat_map provider_lines providers)
     | "cxu-show", [ provider_name ] ->
@@ -2923,7 +2923,7 @@ let exec name input =
               Result.map
                 (fun group -> [ group ])
                 (require_group provider group_name)
-          | _ -> Error "usage: /cxu-fetch <provider> [group]"
+          | _ -> Error "usage: /cxu-replay <provider> [group]"
         in
         let* groups = groups in
         let provider = ref provider in
@@ -3109,7 +3109,7 @@ let exec name input =
                ^ " (config re-synced)")
               :: warnings)
         | _ ->
-            Error "usage: /cxu-gateway [status|start|stop|on|off]")
+            Error "usage: /cxu-replay [status|start|stop|on|off]")
     | "cxu-models", provider_name :: group_name :: action :: models
       when models <> [] -> (
         let* provider = require_provider store provider_name in
@@ -3185,11 +3185,11 @@ let exec name input =
                   :: warnings)
             | _ ->
                 Error
-                  "usage: /cxu-models <provider> <group> move \
+                  "usage: /cxu-replay <provider> <group> move \
                    <model> <targetGroup>")
         | _ ->
             Error
-              "usage: /cxu-models <provider> <group> \
+              "usage: /cxu-replay <provider> <group> \
                add|remove <model>... | move <model> <group>")
     | "cxu-group-clone", [ provider_name; group_name; new_name ] ->
         let* provider = require_provider store provider_name in
@@ -3477,7 +3477,7 @@ let exec name input =
         let command = String.concat " " command_parts in
         if command = "" then
           Error
-            "usage: /cxu-blacklist <provider> <group> check \
+            "usage: /cxu-replay <provider> <group> check \
              <command...>"
         else
           Ok

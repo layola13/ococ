@@ -66,14 +66,14 @@ let () =
     in
     go (Sys.getcwd ()) 6
   in
-  let plugin = Filename.concat repo "plugins/cxu-theme" in
-  if not (Sys.file_exists (Filename.concat plugin "cxu-theme")) then
+  let plugin = Filename.concat repo "plugins/cxu" in
+  if not (Sys.file_exists (Filename.concat plugin "cxu")) then
     ignore
       (Sys.command
          (Printf.sprintf "cd %s && ./build.sh >/dev/null 2>&1"
             (Filename.quote plugin)));
   check "plugin built"
-    (Sys.file_exists (Filename.concat plugin "cxu-theme"));
+    (Sys.file_exists (Filename.concat plugin "cxu"));
   let home = Filename.temp_file "cxu-theme-home" "" in
   Sys.remove home;
   Unix.mkdir home 0o755;
@@ -87,8 +87,8 @@ let () =
   let env = Printf.sprintf "HOME=%s" (Filename.quote home) in
   let cli args =
     run_capture
-      (Printf.sprintf "%s %s %s 2>&1" env
-         (Filename.quote (Filename.concat plugin "cxu-theme"))
+      (Printf.sprintf "%s %s theme %s 2>&1" env
+         (Filename.quote (Filename.concat plugin "cxu"))
          args)
   in
   let out = cli "list" in
@@ -200,7 +200,7 @@ let () =
     Filename.concat home "tui-input.txt"
   in
   write_file input
-    "{\"type\":\"dispatch\",\"id\":\"cxu-theme\",\"input\":\"developer-leaf\"}\n";
+    "{\"type\":\"dispatch\",\"id\":\"cxu-theme\"}\n{\"type\":\"dialog_result\",\"seq\":1,\"value\":10}\n";
   let out =
     run_capture
       (Printf.sprintf "%s %s < %s 2>&1" env

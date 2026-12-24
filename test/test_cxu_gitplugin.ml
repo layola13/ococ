@@ -1,7 +1,7 @@
 (* cxu-git plugin: status parsing, labels, confirm gates,
    path safety. Standalone compile (not registered in
    test/dune yet — integration adds test_cxu_gitplugin):
-   ocamlopt unix.cmxa plugins/cxu-git/cxu_git_common.ml
+   ocamlopt unix.cmxa plugins/cxu/cxu_git_common.ml
      test/test_cxu_gitplugin.ml -o /tmp/test_cxu_gitplugin *)
 module G = Cxu_git_common
 

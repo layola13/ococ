@@ -668,6 +668,126 @@ let default_tui_command ~key =
     run_mode = (fun _ -> None);
   }
 
+(* ---------- TUI dialog helpers (ui.dialog) ----------
+   A native TUI plugin command may open real in-TUI dialogs
+   while it runs: emit a {"type":"dialog",...} line, the host
+   presents select/prompt/confirm/alert over the session and
+   answers {"type":"dialog_result","seq":n,"value":...}.
+   Esc/cancel answers null. This is the panel surface: one
+   slash command drives a whole form/menu flow inside the TUI,
+   no exit/re-enter, no help-text-only commands. *)
+let dialog_seq = ref 0
+
+let dialog_request fields =
+  incr dialog_seq;
+  let seq = !dialog_seq in
+  emit
+    (Json.Object
+       (("type", Json.String "dialog")
+        :: ("seq", Json.Number (string_of_int seq))
+        :: fields));
+  let rec await () =
+    match input_line stdin with
+    | exception End_of_file -> Json.Null
+    | line -> (
+        match Json.parse line with
+        | Ok json
+          when string_field "type" json = Some "dialog_result" ->
+            Option.value (Json.find "value" json) ~default:Json.Null
+        | _ -> await ())
+  in
+  await ()
+
+type dialog_option = {
+  title : string;
+  description : string option;
+  category : string option;
+  disabled : bool;
+}
+
+let dialog_option ?description ?category ?(disabled = false) title =
+  { title; description; category; disabled }
+
+(* Returns selected index, None on esc/cancel. *)
+let dialog_select ~title ?placeholder ?current options =
+  let fields =
+    [
+      ("kind", Json.String "select");
+      ("title", Json.String title);
+      ( "options",
+        Json.Array
+          (List.map
+             (fun (o : dialog_option) ->
+               Json.Object
+                 (("title", Json.String o.title)
+                  :: (match o.description with
+                      | Some d -> [ ("description", Json.String d) ]
+                      | None -> [])
+                  @ (match o.category with
+                     | Some c -> [ ("category", Json.String c) ]
+                     | None -> [])
+                  @
+                  if o.disabled then [ ("disabled", Json.Bool true) ]
+                  else []))
+             options) );
+    ]
+    @ (match placeholder with
+       | Some p -> [ ("placeholder", Json.String p) ]
+       | None -> [])
+    @
+    match current with
+    | Some i -> [ ("currentIndex", Json.Number (string_of_int i)) ]
+    | None -> []
+  in
+  match dialog_request fields with
+  | Json.Number n -> int_of_string_opt n
+  | _ -> None
+
+(* Returns entered text, None on esc/cancel. *)
+let dialog_prompt ~title ?description ?placeholder ?value () =
+  let fields =
+    [ ("kind", Json.String "prompt"); ("title", Json.String title) ]
+    @ (match description with
+       | Some d -> [ ("description", Json.String d) ]
+       | None -> [])
+    @ (match placeholder with
+       | Some p -> [ ("placeholder", Json.String p) ]
+       | None -> [])
+    @
+    match value with
+    | Some v -> [ ("value", Json.String v) ]
+    | None -> []
+  in
+  match dialog_request fields with
+  | Json.String s -> Some s
+  | _ -> None
+
+let dialog_confirm ~title ?message ?confirm_label ?cancel_label () =
+  let fields =
+    [ ("kind", Json.String "confirm"); ("title", Json.String title) ]
+    @ (match message with
+       | Some m -> [ ("message", Json.String m) ]
+       | None -> [])
+    @ (match confirm_label with
+       | Some l -> [ ("confirmLabel", Json.String l) ]
+       | None -> [])
+    @
+    match cancel_label with
+    | Some l -> [ ("cancelLabel", Json.String l) ]
+    | None -> []
+  in
+  match dialog_request fields with Json.Bool b -> b | _ -> false
+
+let dialog_alert ~title ?message () =
+  let fields =
+    [ ("kind", Json.String "alert"); ("title", Json.String title) ]
+    @
+    match message with
+    | Some m -> [ ("message", Json.String m) ]
+    | None -> []
+  in
+  ignore (dialog_request fields)
+
 type tui_plugin = {
   id : string;
   commands : tui_command list;

@@ -938,18 +938,18 @@ let status_lines () =
 let help_lines =
   [
     "/cxu-theme [id]        list themes, or apply one";
-    "/cxu-theme-list        quick theme switcher list";
-    "/cxu-theme-show <id>   palette details";
-    "/cxu-theme-use <id>    apply (same as /cxu-theme <id>)";
-    "/cxu-theme-install [id|all]  write themes/cxu-*.json";
-    "/cxu-theme-remove [id|all]   delete installed theme files";
-    "/cxu-theme-restore     back to previous / CLI default";
-    "/cxu-theme-mode cli|web  terminal: CLI default / Follow WEB";
-    "/cxu-theme-status      current theme + terminal mode";
-    "/cxu-theme-system [dark|light]  system mode: official-black / official-light";
-    "/cxu-theme-import <path>  import user-defined ThemePlugin JSON";
-    "/cxu-theme-export <id|all> <path>  export ThemePlugin JSON";
-    "/cxu-theme-delete <id>  delete a user-defined theme";
+    "/cxu-theme        quick theme switcher list";
+    "/cxu-theme <id>   palette details";
+    "/cxu-theme <id>    apply (same as /cxu-theme <id>)";
+    "/cxu-theme [id|all]  write themes/cxu-*.json";
+    "/cxu-theme [id|all]   delete installed theme files";
+    "/cxu-theme     back to previous / CLI default";
+    "/cxu-theme cli|web  terminal: CLI default / Follow WEB";
+    "/cxu-theme      current theme + terminal mode";
+    "/cxu-theme [dark|light]  system mode: official-black / official-light";
+    "/cxu-theme <path>  import user-defined ThemePlugin JSON";
+    "/cxu-theme <id|all> <path>  export ThemePlugin JSON";
+    "/cxu-theme <id>  delete a user-defined theme";
     "ids: "
     ^ String.concat ", "
         (List.map (fun t -> t.id) (all_themes ()));
@@ -975,14 +975,14 @@ let command_names =
 
 let with_theme input f =
   let input = String.trim input in
-  if input = "" then Error "usage: /cxu-theme <id> (see /cxu-theme-list)"
+  if input = "" then Error "usage: /cxu-theme <id> (see /cxu-theme)"
   else
     match find_theme input with
     | Some theme -> Ok (f theme)
     | None ->
         Error
           (Printf.sprintf
-             "unknown cxu theme %S (see /cxu-theme-list)" input)
+             "unknown cxu theme %S (see /cxu-theme)" input)
 
 (* theme-provider.tsx useResolvedThemeMode: "system" ->
    official-black when dark is preferred, else
@@ -1100,7 +1100,7 @@ let exec name input =
   | "cxu-theme-import" -> (
       match split_words input with
       | [ path ] -> import_themes path
-      | _ -> Error "usage: /cxu-theme-import <path>")
+      | _ -> Error "usage: /cxu-theme <path>")
   | "cxu-theme-export" -> (
       match split_words input with
       | [ "all"; path ] ->
@@ -1122,7 +1122,7 @@ let exec name input =
                    (plugin_json_of_theme theme)
                 ^ "\n");
               [ Printf.sprintf "exported %s to %s" theme.id path ])
-      | _ -> Error "usage: /cxu-theme-export <id|all> <path>")
+      | _ -> Error "usage: /cxu-theme <id|all> <path>")
   | "cxu-theme-delete" ->
       let store = load_store () in
       (match
@@ -1201,7 +1201,7 @@ let exec name input =
           | None ->
               Error
                 "no cxu theme selected yet: /cxu-theme <id> first")
-      | _ -> Error "usage: /cxu-theme-mode cli|web")
+      | _ -> Error "usage: /cxu-theme cli|web")
   | "cxu-theme-status" -> Ok (status_lines ())
   | "cxu-theme-help" -> Ok help_lines
   | _ -> Error ("unknown cxu-theme command: " ^ name)

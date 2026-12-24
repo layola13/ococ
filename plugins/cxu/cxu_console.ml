@@ -1,4 +1,4 @@
-(* cxu system monitor: /cxu-console.
+(* cxu system monitor: /cxu-replay.
 
    Semantics copied from codex-react-ui (freehand)
    SystemMetricsTopBarBadge + server getSystemMetrics /

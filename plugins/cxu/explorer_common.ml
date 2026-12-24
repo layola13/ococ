@@ -409,15 +409,15 @@ let help_text =
     [
       "cxu-explorer — workspace file tree, search and editor (cxu semantics)";
       "/cxu-explorer [path]        open the explorer frontend";
-      "/cxu-explorer-tree [path] [--hidden]";
-      "/cxu-explorer-search <query> [--hidden]   (max 100, path substring)";
-      "/cxu-explorer-open <path>   show file with line numbers";
-      "/cxu-explorer-new-file <path>";
-      "/cxu-explorer-new-folder <path>";
-      "/cxu-explorer-rename <path> <new-name>";
-      "/cxu-explorer-delete <path> --yes   (cannot be undone)";
-      "/cxu-explorer-copy <path> <dest-dir>";
-      "/cxu-explorer-move <path> <dest-dir>";
+      "/cxu-explorer [path] [--hidden]";
+      "/cxu-explorer <query> [--hidden]   (max 100, path substring)";
+      "/cxu-explorer <path>   show file with line numbers";
+      "/cxu-explorer <path>";
+      "/cxu-explorer <path>";
+      "/cxu-explorer <path> <new-name>";
+      "/cxu-explorer <path> --yes   (cannot be undone)";
+      "/cxu-explorer <path> <dest-dir>";
+      "/cxu-explorer <path> <dest-dir>";
       "frontend keys: ctrl+e explorer keys on/off; j/k move; enter";
       "expand/open; h collapse; / search; . hidden; n new file;";
       "N new folder; F2 rename; D delete (confirm); y copy; p paste;";
@@ -468,7 +468,7 @@ let exec name input =
   | "cxu-explorer-search" ->
       let hidden, args = pop_hidden args in
       let query = String.concat " " args in
-      if String.trim query = "" then Error "usage: /cxu-explorer-search <query>"
+      if String.trim query = "" then Error "usage: /cxu-explorer <query>"
       else
         (match search ~hidden query with
          | Error _ as error -> error
@@ -482,7 +482,7 @@ let exec name input =
                   results))
   | "cxu-explorer-open" -> (
       match args with
-      | [] -> Error "usage: /cxu-explorer-open <path>"
+      | [] -> Error "usage: /cxu-explorer <path>"
       | path :: _ ->
           with_rel path (fun rel ->
               match read_file rel with
@@ -498,7 +498,7 @@ let exec name input =
                           (List.filteri (fun i _ -> i < 200) lines))))
   | "cxu-explorer-new-file" -> (
       match args with
-      | [] -> Error "usage: /cxu-explorer-new-file <path>"
+      | [] -> Error "usage: /cxu-explorer <path>"
       | path :: _ ->
           with_rel (parent_rel path) (fun parent ->
               match create_file parent (base_name path) with
@@ -506,7 +506,7 @@ let exec name input =
               | Error _ as error -> error))
   | "cxu-explorer-new-folder" -> (
       match args with
-      | [] -> Error "usage: /cxu-explorer-new-folder <path>"
+      | [] -> Error "usage: /cxu-explorer <path>"
       | path :: _ ->
           with_rel (parent_rel path) (fun parent ->
               match create_folder parent (base_name path) with
@@ -519,7 +519,7 @@ let exec name input =
               match rename_path rel new_name with
               | Ok destination -> Ok [ "renamed to " ^ destination ]
               | Error _ as error -> error)
-      | _ -> Error "usage: /cxu-explorer-rename <path> <new-name>")
+      | _ -> Error "usage: /cxu-explorer <path> <new-name>")
   | "cxu-explorer-delete" -> (
       match args with
       | [ path; "--yes" ] ->
@@ -531,7 +531,7 @@ let exec name input =
           Error
             (Printf.sprintf
                "Delete %s? This cannot be undone. Re-run with --yes." path)
-      | _ -> Error "usage: /cxu-explorer-delete <path> --yes")
+      | _ -> Error "usage: /cxu-explorer <path> --yes")
   | "cxu-explorer-copy" -> (
       match args with
       | [ path; destination ] ->
@@ -540,7 +540,7 @@ let exec name input =
                   match copy_into rel destination_rel with
                   | Ok copied -> Ok [ "copied to " ^ copied ]
                   | Error _ as error -> error))
-      | _ -> Error "usage: /cxu-explorer-copy <path> <dest-dir>")
+      | _ -> Error "usage: /cxu-explorer <path> <dest-dir>")
   | "cxu-explorer-move" -> (
       match args with
       | [ path; destination ] ->
@@ -549,6 +549,6 @@ let exec name input =
                   match move_into rel destination_rel with
                   | Ok moved -> Ok [ "moved to " ^ moved ]
                   | Error _ as error -> error))
-      | _ -> Error "usage: /cxu-explorer-move <path> <dest-dir>")
+      | _ -> Error "usage: /cxu-explorer <path> <dest-dir>")
   | "cxu-explorer-help" -> Ok [ help_text ]
   | _ -> Error ("unknown explorer command: " ^ name)

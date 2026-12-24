@@ -364,7 +364,7 @@ let changes_lines status =
        else [])
     @ [
         "Stage all · Unstage all · Fetch · Pull · Push";
-        "/cxu-git-stage <path> · /cxu-git-commit <message> [--amend]";
+        "/cxu-git <path> · /cxu-git <message> [--amend]";
       ]
 
 (* ---- diff / show (readDiff / readCommit) ---- *)
@@ -737,24 +737,24 @@ let help_lines =
   [
     "cxu-git — Git panel (Changes / History / Branches / Stash)";
     "/cxu-git                  open panel (Changes)";
-    "/cxu-git-changes          staged + changes, branch chip";
-    "/cxu-git-history [limit]  commits (default 80)";
-    "/cxu-git-branches         local + remote branches";
-    "/cxu-git-stash            stash entries";
-    "/cxu-git-diff [path] [--staged]";
-    "/cxu-git-diff-remote    diff <upstream>...HEAD";
-    "/cxu-git-show <sha>       commit diff";
-    "/cxu-git-stage <path...>  /cxu-git-unstage <path...>";
-    "/cxu-git-stage-all        /cxu-git-unstage-all";
-    "/cxu-git-discard <path> confirm";
-    "/cxu-git-commit <message> [--amend]";
-    "/cxu-git-fetch            /cxu-git-pull  /cxu-git-push [-u]";
-    "/cxu-git-checkout <branch>";
-    "/cxu-git-branch-create <name>";
-    "/cxu-git-branch-delete <name> [--force] confirm";
-    "/cxu-git-stash-push [-u] [message]";
-    "/cxu-git-stash-apply [index]  /cxu-git-stash-pop [index]";
-    "/cxu-git-stash-drop [index] confirm";
+    "/cxu-git          staged + changes, branch chip";
+    "/cxu-git [limit]  commits (default 80)";
+    "/cxu-git         local + remote branches";
+    "/cxu-git            stash entries";
+    "/cxu-git [path] [--staged]";
+    "/cxu-git    diff <upstream>...HEAD";
+    "/cxu-git <sha>       commit diff";
+    "/cxu-git <path...>  /cxu-git <path...>";
+    "/cxu-git        /cxu-git";
+    "/cxu-git <path> confirm";
+    "/cxu-git <message> [--amend]";
+    "/cxu-git            /cxu-git  /cxu-git [-u]";
+    "/cxu-git <branch>";
+    "/cxu-git <name>";
+    "/cxu-git <name> [--force] confirm";
+    "/cxu-git [-u] [message]";
+    "/cxu-git [index]  /cxu-git [index]";
+    "/cxu-git [index] confirm";
   ]
 
 let command_names =
@@ -892,7 +892,7 @@ let exec name input =
           Error
             (Printf.sprintf
                "Discard changes in %s? This cannot be undone. \
-                Re-run with: /cxu-git-discard %s confirm"
+                Re-run with: /cxu-git %s confirm"
                path path)
       | _ -> Error "At least one path is required")
   | "cxu-git-commit" ->
@@ -989,7 +989,7 @@ let exec name input =
           Error
             (Printf.sprintf
                "Delete branch %s? Re-run with: \
-                /cxu-git-branch-delete %s confirm"
+                /cxu-git %s confirm"
                branch branch)
       | Some branch -> (
           match check_branch branch with
@@ -1067,7 +1067,7 @@ let exec name input =
         Error
           (Printf.sprintf
              "Drop stash@{%d}? This cannot be undone. Re-run with: \
-              /cxu-git-stash-drop %d confirm"
+              /cxu-git %d confirm"
              index index)
       else
         (match

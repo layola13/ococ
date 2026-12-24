@@ -67,7 +67,7 @@ Protocol → package: `openai-response` → `@ai-sdk/openai`,
 `openai` → `@ai-sdk/openai-compatible`, `anthropic` →
 `@ai-sdk/anthropic`, `gemini` → `@ai-sdk/google`. Only
 `cxu-*` entries are touched; the rest of your config is
-preserved. `/cxu-unsync` removes all `cxu-*` entries.
+preserved. `/cxu-replay` removes all `cxu-*` entries.
 Restart opencode-fast (or start a new session) after sync
 for `/model` to pick the entries up.
 
@@ -75,7 +75,7 @@ for `/model` to pick the entries up.
 
 By default sync points each entry at a loopback gateway
 run by this plugin (`cxu gateway-serve`, auto-started on
-sync, state in `~/.config/opencode/cxu-gateway.json`), so
+sync, state in `~/.config/opencode/cxu-replay.json`), so
 the group details take effect **per request**:
 
 - **multi-key rotation**: `polling` advances the persisted
@@ -92,7 +92,7 @@ the group details take effect **per request**:
   priority bucket first, weighted-random inside it,
   restricted to groups containing the requested model
 - every request logged (masked key) to
-  `~/.config/opencode/cxu-requests.jsonl`; `/cxu-stats`
+  `~/.config/opencode/cxu-replay.jsonl`; `/cxu-replay`
 - **fallback routing**: `enableFallback` +
   `fallbackGroupName` (same provider) and/or
   `fallbackChannelId` (another provider): a final
@@ -111,7 +111,7 @@ the group details take effect **per request**:
   recorded, gateway answers 503) until re-enabled with
   `status=enabled`; 429/5xx never ban. Manually disabled
   groups are refused the same way
-- **command blacklist policy** (`/cxu-blacklist <provider>
+- **command blacklist policy** (`/cxu-replay <provider>
   <group> check <command...>` / `rules`): the
   codex-react-ui builtin rules (file/git/disk/database
   destructive, external HTTP, Windows special reads, SSH
@@ -124,8 +124,8 @@ the group details take effect **per request**:
   hooks by design), so this is the checkable policy
   surface driven by the group fields
 
-`/cxu-gateway off` restores direct baseURLs with
-sync-time key picking. `/cxu-gateway status|start|stop`
+`/cxu-replay off` restores direct baseURLs with
+sync-time key picking. `/cxu-replay status|start|stop`
 manages the process. Streaming (SSE) is passed through
 chunked.
 
@@ -149,38 +149,38 @@ instead. From source: `cd plugins/cxu && ./build.sh`.
 
 ## Activate / use
 
-Restart opencode-fast, then (all namespaced `/cxu-*`):
+Restart opencode-fast. The plugin surface is six panel
+slash commands, each opening a real in-TUI panel (select /
+prompt / confirm dialogs over the session; esc backs out).
+There are no per-action commands:
 
 ```
-/cxu-add myrelay https://relay.example/v1 sk-... openai-response
-/cxu-list
-/cxu-show myrelay
-/cxu-group-add myrelay vip ratio=0.8 weight=10 quota=50 context=1000000
-/cxu-group-set myrelay vip protocol=anthropic credential=group keyMode=polling
-/cxu-keys myrelay vip add sk-a sk-b sk-c
-/cxu-keys myrelay vip list
-/cxu-fetch myrelay vip
-/cxu-use myrelay vip some-model
-/cxu-sync
-/cxu-remove myrelay
-/cxu-export ~/cxu-profile.json
-/cxu-import ~/cxu-profile.json
-/cxu-catalog myrelay            # new-api /api/pricing -> model groups
-/cxu-models myrelay vip add m1 m2
-/cxu-models myrelay vip move m2 default
-/cxu-group-clone myrelay vip vip2
-/cxu-keys myrelay vip remove 2  # by index or masked key
-/cxu-keys myrelay vip rotate    # advance + show next key
-/cxu-keys myrelay vip test      # probe every key
-/cxu-gateway status
-/cxu-stats 20
-/cxu-blacklist myrelay vip check rm -rf /tmp/x
-/cxu-blacklist myrelay vip rules
-/cxu-console                   # system monitor panel
-/cxu-help
+/cxu-replay    Relay （中转站） panel: add/edit/remove providers,
+               groups, key rotation pool, models, protocol,
+               sync, gateway, stats -- all inside the panel
+/cxu-git       Git panel: changes, diff, stage/unstage, commit,
+               branches, history, stash, fetch/pull/push
+/cxu-explorer  File explorer panel: browse, open, new,
+               rename, delete, search
+/cxu-theme     Theme panel: pick/apply/restore themes
+/cxu-lang      UI language panel
+/cxu-splitview Split view panel (also tab right-click menu)
 ```
 
-## System monitor (`/cxu-console`)
+Add-relay mirrors the web UI quick create: name -> base URL
+-> API key -> protocol, models fetched automatically into
+the default group, then synced. Group/provider detail fields
+(ratio, priority, weight, keyMode, quota, remark, ...) are
+edited from the panel's edit-fields prompt with the web UI
+field names. Export/import use the
+`codex-react-ui.profile.v1` shape, so profiles move
+between cxu and codex-react-ui (standalone CLI below).
+
+The standalone CLI keeps subcommands for scripting:
+`cxu add ...`, `cxu list`, `cxu group-set ...`
+(env `CXU_STORE` and `OPENCODE_CONFIG` override locations).
+
+## System monitor (standalone `cxu console`)
 
 Copied from codex-react-ui's `SystemMetricsTopBarBadge`
 (top-bar badge + hover panel) and its server
@@ -220,8 +220,8 @@ Copied from codex-react-ui's `SystemMetricsTopBarBadge`
   line only when swap exists. Disk is `df -Pk <path>`
   (default `/`, pass a path for another mount).
 - Metrics cache 15s (the badge poll interval);
-  `/cxu-console refresh` forces a sample,
-  `/cxu-console json` emits the cxu `SystemMetrics`
+  `/cxu-replay refresh` forces a sample,
+  `/cxu-replay json` emits the cxu `SystemMetrics`
   JSON shape (plus `gpu`/`fps` extras),
   `cxu console watch [interval] [count] [path]` prints
   the badge line repeatedly (default every 15s).
@@ -257,7 +257,7 @@ Still stored/round-tripped only: image-group generation
 endpoints, and check-in toggles. Command-blacklist
 enforcement at tool-execution time is not possible from a
 no-hooks plugin; the policy itself is fully implemented
-and checkable via `/cxu-blacklist`. Usage cost uses the
+and checkable via `/cxu-replay`. Usage cost uses the
 new-api 500k-token dollar unit with group/tier ratios
 (there is no per-model ratio in the store). Everything
 else above takes effect through the local gateway. Catalog import merges like the
