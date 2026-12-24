@@ -1986,9 +1986,20 @@ let command_login client integration method_id =
           | None -> 0
         in
         if end_index > !printed then (
+          (* auth.rs completed_lines: the slice is trimmed with
+             Rust str::trim (Unicode White_Space -- NBSP, U+2003,
+             U+0085 and VT go, U+FEFF stays), and a printed offset
+             a replaced status text put inside a character reads
+             as no output (message.get(..) is None), while the
+             offset still advances past the completed lines *)
           let output =
-            String.trim
-              (String.sub message !printed (end_index - !printed))
+            if
+              !printed > 0
+              && Char.code message.[!printed] land 0xC0 = 0x80
+            then ""
+            else
+              Fuzzy.trim_rust
+                (String.sub message !printed (end_index - !printed))
           in
           printed := end_index;
           if output <> "" then client.emit (Log_message output))
