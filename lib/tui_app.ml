@@ -6284,7 +6284,11 @@ let switch_session state (session : Session.t) =
   in
   (* takeDraft consumes the entry on restore; the history list is
      the provider's live one, not the save-time copy. A same-session
-     navigation remounts nothing, so the live composer is kept. *)
+     navigation remounts nothing, so the live composer is kept.
+     onMount runs takeDraft unconditionally and only applies a
+     saved prompt with non-empty text, so an empty-text entry (an
+     off-tab append or a redo clear that left only chips) is
+     discarded by the visit, not kept for a later append. *)
   let input, tab_drafts =
     if same_session then (state.input, tab_drafts)
     else
@@ -6300,6 +6304,11 @@ let switch_session state (session : Session.t) =
             (* onMount takeDraft + restoreExtmarksFromPrompt *)
             files = restore_prompt_files draft.Tui_input.files;
           },
+          List.filter
+            (fun (id, _) -> id <> Session.id session)
+            tab_drafts )
+    | Some _ when Session.id session <> outgoing ->
+        ( Tui_input.fresh state.input,
           List.filter
             (fun (id, _) -> id <> Session.id session)
             tab_drafts )
