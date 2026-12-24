@@ -8398,3 +8398,89 @@ io/other（如基文件被替换、形状拒绝）被
   keyed 写/sync 错误分类，无格式与覆盖面
   变化。候选尾巴余：增量压实、重复强制
   键双文档语义、doclist index 页性能。
+
+## 第八十七阶段（2026-12-24，通用写/身份 getter 错误分类）
+
+选题理由：四个候选中边际最高。域 getter/sqlite_file
+分类是 phase85/86 诚实界点名的直接续作；其中身份
+getter（kv/machine/account_state）把损坏/IO 吞成
+None/[]、与缺失不可区分，比裸字符串更危险，先收
+这一组加通用非 keyed 写（create_table/insert/
+delete_where，phase86 诚实界点名），通用 Duck_db
+入口分类至此收口。增量压实要动快照格式与崩溃
+恢复、重复强制键双文档 phase81 已评面过大、
+doclist index 页只是 sqlite 侧寻道性能。只合成
+数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+kv 200 行 + machine/account_state 各一行落盘：
+段行字节翻转后 kv_get 报 None、与缺失键同形，
+kv_rows/kv_scan_prefix 报 0 行；删基文件后 kv_get
+None、machine_all 0 行、account_state_get None；
+无 kv 表 kv_get 亦 None。delete_where 损坏报裸
+字符串 `corrupt db file: frame checksum mismatch`，
+insert 无表/create_table 已存在同为裸字符串。
+调用方无法区分文件损坏、OS 拒绝、形状拒绝与
+真缺失。
+
+### 机制（无格式变更，DUCKDB7）
+
+- 新增 classified 双子：`create_table_classified`、
+  `insert_classified`、`delete_where_classified`、
+  `kv_get_classified`、`kv_scan_prefix_classified`、
+  `kv_rows_classified`、`machine_all_classified`、
+  `account_state_get_classified`，kind 复用 phase71
+  的 error_kind（不新增构造子）。corrupt=段校验
+  失败，io=懒读 OS 拒绝，other=无表/已存在/界/
+  列数不符/FK 拒绝/基文件被替换；kv_get 缺失键
+  是 Ok None、与错误严格分开。分类在失败产生处
+  定，不事后解析消息；FK 检查/cascade 与
+  check_cells 同步改 classified 核（懒读父/子表
+  的 corrupt/io 不再压成字符串），新增 classified
+  keyed hook 双子（同 phase42 门控）。字符串/
+  option/list 版一律包装、消息与吞错行为逐字
+  不变。
+- 新 db-first 入口按 phase84 规矩同步加 per-db
+  锁包装（8 个 classified 入口）。
+
+### 诚实界
+
+- 其余域 getter（session_*/project_*/account_* 等
+  返回 option/list 的既有面）与 sqlite_file 的
+  MATCH/导入导出错误仍未分类；域写入口
+  （kv_set/session_v2_upsert 等）仍是字符串面，
+  其内部 insert/delete_where 拒绝消息不变但 kind
+  未透传。fk_check_parent_key（map_rows_journal
+  更新路径）未改 classified。
+- insert 本身不 materialize 目标表（overlay 语义
+  不变）：目标段损坏在 insert 面仍不可见、后续
+  读/删才报 corrupt；分类不改变可见性。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase87 29/29 ok（成功等价、
+  缺失键 Ok None、已存在/名界/无表/列数/FK
+  other、无表 getter other 且旧面仍吞、段行
+  corrupt、删基文件 io、基文件替换 other、
+  4 线程 classified kv_get+insert hammer 干净；
+  每形断言 kind 且 classified message 与字符串版
+  逐字相同）。修前同 fixture：吞错同形 + 裸
+  字符串（见复现）。
+- phase19-86 基线 2371 逐个亲跑全过（phase77
+  序列内 18/18）；加 phase87 共 2400。显式
+  sqlite 子集 10/10。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛
+  满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第八十六阶段清单不变；本阶段只补通用写与
+  身份 getter 错误分类，无格式与覆盖面变化。
+  候选尾巴余：其余域 getter/sqlite_file 分类、
+  增量压实、重复强制键双文档语义、doclist
+  index 页性能。

@@ -1220,6 +1220,25 @@ let keyed_rows_opt db table column key =
 let keyed_meta_opt db table column key =
   !keyed_meta_hook db table column key
 
+(* Phase 87: classified twins of the two hooks above, for
+   the generic-write and identity-getter classified
+   entries.  Same gating; [None] keeps the same meaning.
+   Installed at the bottom of the file. *)
+let keyed_lookup_classified_hook :
+    (db -> string -> string -> cell ->
+     (cell list list, classified_error) result option)
+    ref =
+  ref (fun _ _ _ _ -> None)
+
+let keyed_rows_classified_hook :
+    (db -> string -> string -> cell ->
+     (cell list list, classified_error) result option)
+    ref =
+  ref (fun _ _ _ _ -> None)
+
+let keyed_rows_classified_opt db table column key =
+  !keyed_rows_classified_hook db table column key
+
 (* First parseable row for [key] through the gated keyed
    path, else [scan] (the pre-phase-42 full-table filter,
    which also defines the answer when no fast path is
@@ -1422,12 +1441,20 @@ let with_fk_suspended db f =
       db.fk_suspend_depth <- db.fk_suspend_depth - 1)
     f
 
-let fk_error table column parent =
+(* Phase 87: FK refusal is a caller-shape [Other_error];
+   a lazy parent/child read behind the check keeps its
+   corrupt/io kind instead of flattening to a string. *)
+let fk_error_classified table column parent =
   Error
-    (Printf.sprintf "FOREIGN KEY constraint failed: %s.%s -> %s" table
-       column parent)
+    (classified Other_error
+       (Printf.sprintf "FOREIGN KEY constraint failed: %s.%s -> %s"
+          table column parent))
 
-let fk_parent_exists db fk value =
+let fk_error table column parent =
+  Result.map_error classified_error_to_string
+    (fk_error_classified table column parent)
+
+let fk_parent_exists_classified db fk value =
   match find_table db fk.fk_parent with
   | None -> Ok false
   | Some parent -> (
@@ -1437,7 +1464,8 @@ let fk_parent_exists db fk value =
           (* phase 27: a declared index on the parent key
              answers without materializing a cold parent *)
           match
-            !keyed_lookup_hook db fk.fk_parent fk.fk_parent_column value
+            !keyed_lookup_classified_hook db fk.fk_parent
+              fk.fk_parent_column value
           with
           | Some result -> Result.map (fun rows -> rows <> []) result
           | None ->
@@ -1449,12 +1477,16 @@ let fk_parent_exists db fk value =
                   List.exists
                     (fun row -> List.nth_opt row i = Some value)
                     parent.rows)
-                (materialize parent)))
+                (materialize_classified parent)))
+
+let fk_parent_exists db fk value =
+  Result.map_error classified_error_to_string
+    (fk_parent_exists_classified db fk value)
 
 (* Parent-row check for one child row being inserted ([old]
    absent) or updated ([old] present: only changed FK cells
    are checked). *)
-let fk_check_row db table columns ?old row =
+let fk_check_row_classified db table columns ?old row =
   if fk_suspended db then Ok ()
   else
     List.fold_left
@@ -1476,12 +1508,18 @@ let fk_check_row db table columns ?old row =
                     match value with
                     | None | Some Null -> Ok ()
                     | Some v ->
-                        Result.bind (fk_parent_exists db fk v)
+                        Result.bind
+                          (fk_parent_exists_classified db fk v)
                           (fun exists ->
                             if exists then Ok ()
                             else
-                              fk_error table fk.fk_column fk.fk_parent)))
+                              fk_error_classified table fk.fk_column
+                                fk.fk_parent)))
       (Ok ()) fk_registry
+
+let fk_check_row db table columns ?old row =
+  Result.map_error classified_error_to_string
+    (fk_check_row_classified db table columns ?old row)
 
 (* ON UPDATE NO ACTION: a parent key change is rejected while
    child rows reference the old key. *)
@@ -1581,15 +1619,15 @@ let map_rows_journal db t f =
 (* ON DELETE CASCADE / SET NULL for [removed] parent rows,
    recursively.  Idempotent: rows a dispatch compensation
    already removed or nulled are simply not found again. *)
-let rec fk_cascade db parent_name parent_columns removed =
+let rec fk_cascade_classified db parent_name parent_columns removed =
   if removed = [] || fk_suspended db then Ok ()
   else
     List.fold_left
       (fun acc fk ->
-        Result.bind acc (fun () -> fk_cascade_one db parent_name parent_columns removed fk))
+        Result.bind acc (fun () -> fk_cascade_one_classified db parent_name parent_columns removed fk))
       (Ok ()) fk_registry
 
-and fk_cascade_one db parent_name parent_columns removed fk =
+and fk_cascade_one_classified db parent_name parent_columns removed fk =
   if fk.fk_parent = parent_name then
     match
       ( column_index parent_columns fk.fk_parent_column,
@@ -1599,7 +1637,7 @@ and fk_cascade_one db parent_name parent_columns removed fk =
         match column_index child.columns fk.fk_column with
         | None -> Ok ()
         | Some ci ->
-            Result.bind (materialize child) (fun () ->
+            Result.bind (materialize_classified child) (fun () ->
             let keys =
               List.filter_map
                 (fun row ->
@@ -1633,7 +1671,7 @@ and fk_cascade_one db parent_name parent_columns removed fk =
                         journal db (JDelete (child.name, row))
                           (cells_bytes row + 32))
                       gone;
-                    fk_cascade db child.name child.columns gone
+                    fk_cascade_classified db child.name child.columns gone
                   end
               | Fk_set_null ->
                   let pairs =
@@ -1654,45 +1692,78 @@ and fk_cascade_one db parent_name parent_columns removed fk =
     | _ -> Ok ()
   else Ok ()
 
-let create_table db name columns =
+let fk_cascade db parent_name parent_columns removed =
+  Result.map_error classified_error_to_string
+    (fk_cascade_classified db parent_name parent_columns removed)
+
+let fk_cascade_one db parent_name parent_columns removed fk =
+  Result.map_error classified_error_to_string
+    (fk_cascade_one_classified db parent_name parent_columns removed
+       fk)
+
+(* Phase 87: generic non-keyed write classified entries.
+   Shape/bound/FK refusals are [Other_error]; a lazy
+   parent/child read behind insert/delete keeps its
+   corrupt/io kind.  String forms are wrappers returning
+   the historical message byte-identically. *)
+let create_table_classified db name columns =
   if String.length name > max_name_bytes then
-    Error ("table name over " ^ string_of_int max_name_bytes ^ " bytes")
+    Error
+      (classified Other_error
+         ("table name over " ^ string_of_int max_name_bytes ^ " bytes"))
   else if List.length columns > max_columns then
-    Error ("over " ^ string_of_int max_columns ^ " columns")
-  else if find_table db name <> None then Error ("table exists: " ^ name)
+    Error
+      (classified Other_error
+         ("over " ^ string_of_int max_columns ^ " columns"))
+  else if find_table db name <> None then
+    Error (classified Other_error ("table exists: " ^ name))
   else if List.length db.tables >= max_tables then
-    Error ("over " ^ string_of_int max_tables ^ " tables")
+    Error
+      (classified Other_error
+         ("over " ^ string_of_int max_tables ^ " tables"))
   else begin
     db.tables <- db.tables @ [ make_table name columns [] 0 None ];
     journal db (JCreate (name, columns)) 64;
     Ok ()
   end
 
-let check_cells cells =
+let create_table db name columns =
+  Result.map_error classified_error_to_string
+    (create_table_classified db name columns)
+
+let check_cells_classified cells =
   let rec go = function
     | [] -> Ok ()
     | Text s :: _ when String.length s > max_cell_bytes ->
-        Error ("cell over " ^ string_of_int max_cell_bytes ^ " bytes")
+        Error
+          (classified Other_error
+             ("cell over " ^ string_of_int max_cell_bytes ^ " bytes"))
     | _ :: rest -> go rest
   in
   go cells
+
+let check_cells cells =
+  Result.map_error classified_error_to_string
+    (check_cells_classified cells)
 
 (* Insert one row.  Phase 27: on a still-lazy table the row
    goes to the overlay's inserted list -- no materialization
    (an FK parent check may still materialize the *parent*
    table when it has no declared index on its key). *)
-let insert db name cells =
+let insert_classified db name cells =
   match find_table db name with
-  | None -> Error ("no such table: " ^ name)
+  | None -> Error (classified Other_error ("no such table: " ^ name))
   | Some t ->
       if List.length cells <> List.length t.columns then
-        Error "column count mismatch"
+        Error (classified Other_error "column count mismatch")
       else if t.row_count >= max_rows then
-        Error ("over " ^ string_of_int max_rows ^ " rows")
+        Error
+          (classified Other_error
+             ("over " ^ string_of_int max_rows ^ " rows"))
       else
         match
-          Result.bind (check_cells cells) (fun () ->
-              fk_check_row db name t.columns cells)
+          Result.bind (check_cells_classified cells) (fun () ->
+              fk_check_row_classified db name t.columns cells)
         with
         | Error _ as e -> e
         | Ok () ->
@@ -1724,6 +1795,10 @@ let insert db name cells =
                | _ -> ());
             journal db (JInsert (name, cells)) (cells_bytes cells + 32);
             Ok ()
+
+let insert db name cells =
+  Result.map_error classified_error_to_string
+    (insert_classified db name cells)
 
 (* Phase 85: query-path classified errors.  [Other_error]
    covers caller-shape refusals (no such table/column,
@@ -1757,11 +1832,11 @@ let table_materialized db name =
 (* Delete matching rows; FK ON DELETE actions run on the
    removed rows (see [fk_cascade]).  The count is rows removed
    from [name] itself, not cascaded child rows. *)
-let delete_where db name pred =
+let delete_where_classified db name pred =
   match find_table db name with
-  | None -> Error ("no such table: " ^ name)
+  | None -> Error (classified Other_error ("no such table: " ^ name))
   | Some t -> (
-      match materialize t with
+      match materialize_classified t with
       | Error _ as e -> e
       | Ok () ->
           let removed, kept = List.partition pred t.rows in
@@ -1779,7 +1854,11 @@ let delete_where db name pred =
             removed;
           Result.map
             (fun () -> List.length removed)
-            (fk_cascade db name t.columns removed))
+            (fk_cascade_classified db name t.columns removed))
+
+let delete_where db name pred =
+  Result.map_error classified_error_to_string
+    (delete_where_classified db name pred)
 
 (* ---- kv semantics on top (lib/kv.ml shape) ---- *)
 
@@ -1792,20 +1871,26 @@ let kv_init db =
   | Error _ when find_table db kv_table <> None -> Ok ()
   | Error _ as e -> e
 
-let kv_get db key =
+(* Phase 87: identity getters classified.  The historical
+   forms swallow every failure as missing/empty, so a
+   corrupt or unreadable kv/machine/account_state table
+   is indistinguishable from no data; the classified
+   twins surface the kind (corrupt/io/other, incl. no
+   such table) and the historical forms keep swallowing
+   exactly as before. *)
+let kv_get_classified db key =
   let find rows =
     List.find_map
       (function
         | [ Text k; Text v; _; _ ] when k = key -> Some v | _ -> None)
       rows
   in
-  match keyed_rows_opt db kv_table "key" (Text key) with
-  | Some (Ok rows) -> find rows
-  | Some (Error _) -> None
-  | None -> (
-      match select_all db kv_table with
-      | Error _ -> None
-      | Ok rows -> find rows)
+  match keyed_rows_classified_opt db kv_table "key" (Text key) with
+  | Some result -> Result.map find result
+  | None -> Result.map find (select_all_classified db kv_table)
+
+let kv_get db key =
+  match kv_get_classified db key with Ok v -> v | Error _ -> None
 
 let kv_set db ~now_ms key value =
   (* validate first: a rejected replace must not lose the old row.
@@ -1928,10 +2013,9 @@ let kv_delete_many db keys =
           in
           apply 0 keys)
 
-let kv_scan_prefix db prefix =
-  match select_all db kv_table with
-  | Error _ -> []
-  | Ok rows ->
+let kv_scan_prefix_classified db prefix =
+  Result.map
+    (fun rows ->
       rows
       |> List.filter_map (function
            | [ Text k; Text v; _; _ ]
@@ -1939,19 +2023,28 @@ let kv_scan_prefix db prefix =
                   && String.sub k 0 (String.length prefix) = prefix ->
                Some (k, v)
            | _ -> None)
-      |> List.sort (fun (a, _) (b, _) -> String.compare a b)
+      |> List.sort (fun (a, _) (b, _) -> String.compare a b))
+    (select_all_classified db kv_table)
+
+let kv_scan_prefix db prefix =
+  match kv_scan_prefix_classified db prefix with
+  | Ok rows -> rows
+  | Error _ -> []
 
 (* All kv rows with timestamps (phase 19, mcp prune). *)
-let kv_rows db =
-  match select_all db kv_table with
-  | Error _ -> []
-  | Ok rows ->
+let kv_rows_classified db =
+  Result.map
+    (fun rows ->
       List.filter_map
         (function
           | [ Text k; Text v; Int created; Int updated ] ->
               Some (k, v, created, updated)
           | _ -> None)
-        rows
+        rows)
+    (select_all_classified db kv_table)
+
+let kv_rows db =
+  match kv_rows_classified db with Ok rows -> rows | Error _ -> []
 
 (* ---- machine / account_state semantics (phase 4) ----
 
@@ -2006,16 +2099,21 @@ let machine_delete db id =
     | Text k :: _ -> k = id | _ -> false)
 
 (* (id, key option) rows in insertion order *)
-let machine_all db =
-  match select_all db machine_table with
-  | Error _ -> []
-  | Ok rows ->
+let machine_all_classified db =
+  Result.map
+    (fun rows ->
       List.filter_map
         (function
           | [ Text id; Null; _ ] -> Some (id, None)
           | [ Text id; Text key; _ ] -> Some (id, Some key)
           | _ -> None)
-        rows
+        rows)
+    (select_all_classified db machine_table)
+
+let machine_all db =
+  match machine_all_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
 
 let account_state_table = "account_state"
 
@@ -2028,17 +2126,22 @@ let account_state_init db =
   | Error _ when find_table db account_state_table <> None -> Ok ()
   | Error _ as e -> e
 
-let account_state_get db =
-  match select_all db account_state_table with
-  | Error _ -> None
-  | Ok rows ->
+let account_state_get_classified db =
+  Result.map
+    (fun rows ->
       List.find_map
         (function
           | [ Int 1L; account; org ] ->
               let text = function Text s -> Some s | _ -> None in
               Some (text account, text org)
           | _ -> None)
-        rows
+        rows)
+    (select_all_classified db account_state_table)
+
+let account_state_get db =
+  match account_state_get_classified db with
+  | Ok v -> v
+  | Error _ -> None
 
 let account_state_set db account org =
   let cell = function Some s -> Text s | None -> Null in
@@ -13880,6 +13983,22 @@ let () =
         Some (lookup_meta_by db table column key)
       else None
 
+(* Phase 87: classified hook installs, same gating as
+   their string twins. *)
+let () =
+  keyed_lookup_classified_hook :=
+    fun db table column key ->
+      match find_index db table column with
+      | None -> None
+      | Some _ -> Some (lookup_by_classified db table column key)
+
+let () =
+  keyed_rows_classified_hook :=
+    fun db table column key ->
+      if keyed_fast_ready db table column then
+        Some (lookup_by_classified db table column key)
+      else None
+
 let write_all fd data =
   let written = ref 0 in
   while !written < String.length data do
@@ -14832,8 +14951,16 @@ let fk_cascade_one db a1 a2 a3 a4 =
 let create_table db a1 a2 =
   with_db_lock db (fun () -> create_table db a1 a2)
 
+(* Phase 87: classified generic-write / identity-getter
+   entries take the same per-db lock as their twins. *)
+let create_table_classified db a1 a2 =
+  with_db_lock db (fun () -> create_table_classified db a1 a2)
+
 let insert db a1 a2 =
   with_db_lock db (fun () -> insert db a1 a2)
+
+let insert_classified db a1 a2 =
+  with_db_lock db (fun () -> insert_classified db a1 a2)
 
 let select_all db a1 =
   with_db_lock db (fun () -> select_all db a1)
@@ -14852,11 +14979,17 @@ let table_materialized db a1 =
 let delete_where db a1 a2 =
   with_db_lock db (fun () -> delete_where db a1 a2)
 
+let delete_where_classified db a1 a2 =
+  with_db_lock db (fun () -> delete_where_classified db a1 a2)
+
 let kv_init db =
   with_db_lock db (fun () -> kv_init db)
 
 let kv_get db a1 =
   with_db_lock db (fun () -> kv_get db a1)
+
+let kv_get_classified db a1 =
+  with_db_lock db (fun () -> kv_get_classified db a1)
 
 let kv_set db ~now_ms a2 a3 =
   with_db_lock db (fun () -> kv_set db ~now_ms a2 a3)
@@ -14873,8 +15006,14 @@ let kv_delete_many db a1 =
 let kv_scan_prefix db a1 =
   with_db_lock db (fun () -> kv_scan_prefix db a1)
 
+let kv_scan_prefix_classified db a1 =
+  with_db_lock db (fun () -> kv_scan_prefix_classified db a1)
+
 let kv_rows db =
   with_db_lock db (fun () -> kv_rows db)
+
+let kv_rows_classified db =
+  with_db_lock db (fun () -> kv_rows_classified db)
 
 let machine_init db =
   with_db_lock db (fun () -> machine_init db)
@@ -14891,11 +15030,17 @@ let machine_delete db a1 =
 let machine_all db =
   with_db_lock db (fun () -> machine_all db)
 
+let machine_all_classified db =
+  with_db_lock db (fun () -> machine_all_classified db)
+
 let account_state_init db =
   with_db_lock db (fun () -> account_state_init db)
 
 let account_state_get db =
   with_db_lock db (fun () -> account_state_get db)
+
+let account_state_get_classified db =
+  with_db_lock db (fun () -> account_state_get_classified db)
 
 let account_state_set db a1 a2 =
   with_db_lock db (fun () -> account_state_set db a1 a2)
