@@ -86,9 +86,14 @@
    by [Duck_db.tail_status state.duck].
    Direct Duck_db users
    bypassing this module get none of this: concurrent
-   Duck_db.save from two processes on one file is
-   unsupported (same-base appends overwrite, snapshot saves
-   share one temp path). *)
+   Duck_db.save from two processes on one file is still
+   unsupported (last writer wins, updates are lost), but
+   since phase 82 it cannot corrupt the file: snapshot
+   temps are unique per writer, and a journal append
+   re-verifies inode/size on the opened fd and takes a
+   non-blocking lock on the data file, refusing with the
+   journal retained instead of writing into a replaced
+   snapshot or interleaving frames. *)
 
 type backend = Sqlite | Duck
 

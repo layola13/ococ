@@ -255,18 +255,22 @@ let () =
   check "blocked-backup original untouched, no tmp left"
     (read_file pathb = original
      && not (Sys.file_exists (pathb ^ ".bak-v0.tmp")));
-  (* snapshot temp blocked by a directory *)
+  (* phase 82: snapshot temps are unique per writer, so a
+     directory squatting on the legacy fixed [<path>.tmp]
+     no longer blocks (or is clobbered by) a snapshot *)
   let paths = Filename.concat dir "blocked_snap.duck" in
   write_file paths original;
   Unix.mkdir (paths ^ ".tmp") 0o700;
   (match Duck_db.load paths with
+   | Ok _ ->
+       check "legacy .tmp directory does not block migration" true
    | Error msg ->
-       check "blocked snapshot fails migration explicitly"
-         (contains msg "original file left untouched")
-   | Ok _ -> check "blocked snapshot fails migration" false);
-  check "blocked-snapshot original untouched, rollback copy kept"
-    (read_file paths = original
-     && read_file (paths ^ ".bak-v0") = original);
+       check
+         ("legacy .tmp directory does not block migration: " ^ msg)
+         false);
+  check "migration kept rollback copy, legacy .tmp untouched"
+    (read_file (paths ^ ".bak-v0") = original
+     && Sys.is_directory (paths ^ ".tmp"));
   (* ---- 8) fresh file is stamped current, no backup ---- *)
   let pathn = Filename.concat dir "fresh.duck" in
   let dbn =

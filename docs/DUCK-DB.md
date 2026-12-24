@@ -7858,3 +7858,119 @@ contentless columnsize=0 detail=full 以
 - sqlite3 CLI 子进程：仍在显式 --db
   sqlite、stray/legacy SQL 读者与
   v1/next legacy 源，未动。
+
+## 第八十二阶段（2026-12-24，并发写损坏复现与修复：唯一快照 temp + append 守卫）
+
+bear 报 duck corruption 两次复现，文件
+248-282MB、index checksum 损坏，细节未回。
+本阶段先合成大文件压力复现、再修。
+
+### 复现（合成 270MB，defs/edges/sections 三表）
+
+- 合成形态：defs 40000 行×约 2KB、edges
+  80000 行×约 1KB、sections 30000 行×约
+  3KB，三表各一索引，文件 270321366 字节
+  （bear 区间内）。单进程：反复 save、journal
+  追加 3000 帧、idle/explicit compact、churn
+  200 轮，每轮重开全表计数 + 40000 个 def
+  键逐个 index probe，全干净。kill -9：
+  compact 中途 8 次、append 中途 8 次，文件
+  每轮完整（compact 只留孤儿 temp，append
+  已确认帧全在、tail clean）。
+- 双进程并发 compact（两进程各插入 2000
+  行不同内容、栅栏同步后同时 compact 一次）：
+  10 轮里 3 轮文件损坏，报错
+  `corrupt db file: index row checksum
+  mismatch`，与 bear 症状一致；每轮一进程
+  `save: No such file or directory`。双进程
+  churn（append+idle compact 交错）与
+  append+compact 并发亦见同类 ENOENT 与
+  输家后续 save 的 `frame length mismatch`。
+
+### 根因
+
+`save_snapshot` 所有写者共用固定 temp 路径
+`<path>.tmp`：两个并发快照在同一 temp 里
+交错写 segment/index，先完成者把混合 temp
+rename 成正式文件，后完成者继续往已成正式
+文件里写自己的偏移、最后 rename 因 temp
+已被移走报 ENOENT——留下的正式文件是两份
+快照的混合体，index 与行对不上、checksum
+损坏。文件越大快照写得越久、交错窗口越大，
+与 bear 只在大文件上复现吻合。次生路径同族：
+journal append 按路径重开文件写 `base_len`
+偏移，并发 compact 在 stat 检查与 open 之间
+rename 换文件时，journal 帧会写进新快照的
+segment/index 区；懒加载表在文件被换后首次
+打开按旧偏移读新文件，报假损坏甚至静默读
+错行再覆盖。
+
+### 修复（无格式变更，DUCKDB7）
+
+- 快照 temp 唯一化：`<path>.tmp.<pid>.<计数>.
+  <时间>` + O_EXCL 创建（write_atomic 同
+  改）；每个写者 rename 自己的完整快照，
+  kill -9 孤儿 temp 不再被下个写者截断复用。
+  rename 后 best-effort fsync 父目录。
+- journal append 守卫：open 后 fstat 核对
+  inode（load/save 时记录 base_ino）与大小，
+  不符报 `base file changed under us …
+  journal retained, reload and retry` 不写；
+  再对数据文件 F_TLOCK 非阻塞加锁（后端锁
+  的是 `<path>.lock`、永不锁数据文件，支持
+  路径不自冲突），并发直连 append 冲突报
+  `concurrent writer holds the base file`、
+  journal 保留可重试，不再同偏移交错帧。
+- 懒加载打开守卫：snap_table 记录 st_ino，
+  materialize 与 base_fd 首次打开核对 inode，
+  文件已被并发 rename 换掉时报 `base file
+  replaced under us … reload and retry`，
+  不按旧偏移读新文件。
+- index checksum 定位：directory/block/row
+  三处 mismatch 错误带表名.列名或 block
+  偏移、段/行字节数、期望与实际 checksum
+  （hex），损坏报告可定位到段。
+- 语义变化：phase21 旧期望「`.tmp` 被目录
+  堵住则快照失败」随唯一 temp 失效，测试改
+  为 legacy `.tmp` 目录不阻塞迁移、且不被
+  动。并发直连 Duck_db 写仍不支持（后
+  rename 者胜、更新会丢，Duck_backend 锁仍
+  是支持的多进程路径）——只是不再损坏文件。
+
+### 压力读数（修复后同场景重跑）
+
+- 双进程并发 compact 10/10 文件完整、两
+  进程均成功（后胜者行在、defs 40000 全在、
+  index probe 全过、无 temp 残留）；修复前
+  3/10 损坏。
+- 双进程 churn 3 轮、append+compact 1 轮：
+  文件每轮完整；输家 save 明确报
+  `base file changed under us` / `replaced
+  under us` 并保留 journal，不再假损坏。
+- 单进程与 kill -9 读数同复现节（修复前
+  已干净，修复后未回归，phase82 测试内含
+  5 轮 kill-compact）。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase82 24/24 ok（并发
+  compact 3 轮、legacy .tmp 不阻塞、stale
+  写者明确拒绝且替换文件完整、append 锁
+  冲突拒绝+journal 保留重试恰落一次、
+  kill -9 compact 5 轮、index row checksum
+  错误定位）。phase21 更新语义后 31/31。
+- phase19-81 基线 + phase82 逐个亲跑计数
+  见提交说明；显式 sqlite 子集 10/10。
+- 未验证：bear 真实文件/真实并发形态（细节
+  未回，根因按合成复现与症状吻合判定）、
+  断电耐久（目录 fsync 已加、未做断电
+  试验）、真实 opencode.db 本体差分；不声称
+  lion 合并门槛满足。并发直连写丢更新仍是
+  已知不支持语义，bear 若确有双进程同文件
+  需求应走 Duck_backend 锁或串行化。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第八十一阶段清单不变；本阶段只修并发
+  写损坏与错误定位，无格式与覆盖面变化。

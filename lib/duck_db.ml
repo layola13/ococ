@@ -438,6 +438,11 @@ type snap_segment = {
 
 type snap_table = {
   st_path : string;
+  (* phase 82: inode of the file these segment offsets
+     describe; a lazy open that finds a different inode
+     at [st_path] is looking at a concurrent writer's
+     replacement and must refuse, not read stale offsets *)
+  st_ino : int option;
   st_format : int; (* 3 = MD5 frame trailers, 4/5 = lane64;
                         5 rows are compact 'S' segments *)
   st_segments : snap_segment array;
@@ -713,6 +718,14 @@ type db = {
   mutable compact_max_bytes : int;
   mutable base_path : string option;
   mutable base_len : int;
+  (* phase 82: inode of the base file as loaded / last
+     saved, so a journal append can tell "the file I
+     loaded" from a same-size replacement another writer
+     renamed over it and refuse instead of writing a
+     journal frame into the replacement's snapshot
+     region (index checksum corruption).  [None] for a
+     fresh db that has never touched disk. *)
+  mutable base_ino : int option;
   mutable snapshot_len : int;
   mutable base_torn : bool;
   (* phase 71: byte count of the torn journal tail load
@@ -900,7 +913,7 @@ let open_db () =
     table_mutations = Hashtbl.create 16;
     compact_max_frames = default_compact_max_frames;
     compact_max_bytes = default_compact_max_bytes;
-    base_path = None; base_len = 0;
+    base_path = None; base_len = 0; base_ino = None;
     snapshot_len = 0; base_torn = false; base_torn_bytes = 0;
     sm_index = None;
     change_seq = 0; changes = []; change_count = 0;
@@ -913,6 +926,11 @@ let open_db () =
     seg_cache = Hashtbl.create 64; seg_cache_bytes = 0;
     sync_hash_cache = Hashtbl.create 16;
     read_buf = Bytes.empty }
+
+let stat_ino path =
+  match try Some (Unix.stat path) with Unix.Unix_error _ -> None with
+  | Some st -> Some st.Unix.st_ino
+  | None -> None
 
 let cells_bytes cells =
   List.fold_left
@@ -7287,6 +7305,7 @@ let deserialize_v2 data path =
   if !first then raise (Corrupt "missing snapshot record");
   db.base_path <- Some path;
   db.base_len <- !pos;
+  db.base_ino <- stat_ino path;
   db.snapshot_len <- !snapshot_len;
   db.base_torn <- !torn;
   db.base_torn_bytes <- (if !torn then len - !pos else 0);
@@ -7380,6 +7399,19 @@ let materialize_impl t =
   | Some st -> (
       try
         let fd = Unix.openfile st.st_path [ Unix.O_RDONLY ] 0 in
+        (match st.st_ino with
+         | Some ino ->
+             let found = (Unix.fstat fd).Unix.st_ino in
+             if found <> ino then begin
+               Unix.close fd;
+               raise
+                 (Classified_error
+                    (classified Other_error
+                       (Printf.sprintf
+                          "base file replaced under us                            (expected inode %d, found %d);                            reload and retry"
+                          ino found)))
+             end
+         | None -> ());
         Fun.protect
           ~finally:(fun () -> Unix.close fd)
           (fun () ->
@@ -7424,6 +7456,7 @@ let materialize_impl t =
             t.snap <- None;
             Ok ())
       with
+      | Classified_error e -> Error e
       | Corrupt msg ->
           Error (classified Corrupt_file ("corrupt db file: " ^ msg))
       | Unix.Unix_error (e, _, _) ->
@@ -7528,7 +7561,8 @@ let deserialize_v34 format fd path file_size =
           raise (Corrupt "directory row count mismatch");
         make_table name columns [] row_count
           (Some
-             { st_path = path; st_format = format;
+             { st_path = path; st_ino = stat_ino path;
+               st_format = format;
                st_segments = segments;
                st_cache = Array.make n_segs None }))
   in
@@ -7625,6 +7659,7 @@ let deserialize_v34 format fd path file_size =
   done;
   db.base_path <- Some path;
   db.base_len <- !pos;
+  db.base_ino <- stat_ino path;
   db.snapshot_len <- snapshot_end;
   db.base_torn <- !torn;
   db.base_torn_bytes <- (if !torn then file_size - !pos else 0);
@@ -7709,6 +7744,25 @@ let base_fd db path =
   | Some (p, fd) when p = path -> fd
   | _ ->
       let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
+      (* Phase 82: a cached fd keeps reading the inode this
+         db loaded even after a concurrent rename, which is
+         correct; but a first open after such a rename would
+         read the replacement file at this db's snapshot
+         offsets and report phantom corruption (or worse,
+         silently wrong rows).  Refuse explicitly instead. *)
+      (match db.base_ino with
+       | Some ino when db.base_path = Some path ->
+           let found = (Unix.fstat fd).Unix.st_ino in
+           if found <> ino then begin
+             Unix.close fd;
+             raise
+               (Classified_error
+                  (classified Other_error
+                     (Printf.sprintf
+                        "base file replaced under us (expected                          inode %d, found %d); reload and retry"
+                        ino found)))
+           end
+       | _ -> ());
       db.snap_fd <- Some (path, fd);
       fd
 
@@ -7828,6 +7882,19 @@ let read_span_adapt a fd offset buf span_len =
    entries.  Nothing is parsed for keys that are not
    asked about. *)
 
+(* Phase 82: index checksum failures carry their location
+   (table/column or block offset, expected vs actual) so a
+   corrupt file report identifies which segment is bad
+   instead of a bare "checksum mismatch". *)
+let hex_of_string s =
+  let buf = Buffer.create (2 * String.length s) in
+  String.iter
+    (fun c -> Buffer.add_string buf (Printf.sprintf "%02x" (Char.code c)))
+    s;
+  Buffer.contents buf
+
+let hex_of_int64 v = Printf.sprintf "%016Lx" v
+
 (* Parse header + block directory from [data] (either the
    whole payload or exactly its header+directory prefix);
    [total_len] is the full payload length for bounds. *)
@@ -7875,11 +7942,16 @@ let parse_sorted_header data ki total_len =
   let dir_bytes =
     String.sub data (header_prefix_len + 16) dir_len
   in
-  if
-    Digest.string
-      (String.sub data 0 header_prefix_len ^ dir_bytes)
-    <> dir_md5
-  then raise (Corrupt "index directory checksum mismatch");
+  let dir_actual =
+    Digest.string (String.sub data 0 header_prefix_len ^ dir_bytes)
+  in
+  if dir_actual <> dir_md5 then
+    raise
+      (Corrupt
+         (Printf.sprintf
+            "index directory checksum mismatch on %s.%s              (segment payload %d bytes, expected %s, actual %s)"
+            ki.ki_table ki.ki_column total_len
+            (hex_of_string dir_md5) (hex_of_string dir_actual)));
   cur.pos <- header_prefix_len + 16;
   let prev_last = ref None in
   let blocks =
@@ -7972,19 +8044,32 @@ let sorted_descriptor db ki path offset len =
    first touch, exactly like a block read on demand). *)
 let verify_block_view si blk view =
   if not view.bv_verified then begin
-    let checksum_ok =
+    let actual_hex, checksum_ok =
       if si.si_lane then
-        lane64_sub view.bv_data view.bv_start view.bv_len
-        = String.get_int64_be blk.blk_checksum 0
+        let actual =
+          lane64_sub view.bv_data view.bv_start view.bv_len
+        in
+        ( hex_of_int64 actual,
+          actual = String.get_int64_be blk.blk_checksum 0 )
       else if si.si_covering then
-        fnv1a64_sub view.bv_data view.bv_start view.bv_len
-        = String.get_int64_be blk.blk_checksum 0
+        let actual =
+          fnv1a64_sub view.bv_data view.bv_start view.bv_len
+        in
+        ( hex_of_int64 actual,
+          actual = String.get_int64_be blk.blk_checksum 0 )
       else
-        Digest.substring view.bv_data view.bv_start view.bv_len
-        = blk.blk_checksum
+        let actual =
+          Digest.substring view.bv_data view.bv_start view.bv_len
+        in
+        (hex_of_string actual, actual = blk.blk_checksum)
     in
     if not checksum_ok then
-      raise (Corrupt "index block checksum mismatch");
+      raise
+        (Corrupt
+           (Printf.sprintf
+              "index block checksum mismatch at block offset                %d (block %d bytes, expected %s, actual %s)"
+              blk.blk_offset blk.blk_len
+              (hex_of_string blk.blk_checksum) actual_hex));
     view.bv_verified <- true
   end
 
@@ -10040,20 +10125,31 @@ let rec row_key_matches row col key =
       else row_key_matches rest (col - 1) key
 
 let parse_snap_row_at ~compact t col key data pos len checksum =
-  let checksum_ok =
+  let expected_hex, actual_hex, checksum_ok =
     match checksum with
     | Md5_prefix pre ->
-        String.sub (Digest.substring data pos len) 0 4 = pre
-    | Fnv64 expected -> fnv1a64_sub data pos len = expected
-    | Lane64 expected -> lane64_sub data pos len = expected
+        let actual =
+          String.sub (Digest.substring data pos len) 0 4
+        in
+        (hex_of_string pre, hex_of_string actual, actual = pre)
+    | Fnv64 expected ->
+        let actual = fnv1a64_sub data pos len in
+        (hex_of_int64 expected, hex_of_int64 actual, actual = expected)
+    | Lane64 expected ->
+        let actual = lane64_sub data pos len in
+        (hex_of_int64 expected, hex_of_int64 actual, actual = expected)
     | Chunk64 ->
         (* phase 38: the fetcher verified the covering
            segment chunk(s) in full before handing the
            row bytes here *)
-        true
+        ("", "", true)
   in
   if not checksum_ok then
-    raise (Corrupt "index row checksum mismatch");
+    raise
+      (Corrupt
+         (Printf.sprintf
+            "index row checksum mismatch on table %s column              %d (row %d bytes, expected %s, actual %s)"
+            t.name col len expected_hex actual_hex));
   let row =
     parse_cells_go ~compact data (pos + len) t.n_columns pos
   in
@@ -13438,43 +13534,105 @@ let clear_journal db =
   db.journal_bytes <- 0;
   db.journal_overflow <- false
 
+(* Phase 82: snapshot temp files are unique per writer
+   (pid + counter + time, O_EXCL).  The historical fixed
+   [<path>.tmp] was shared by every concurrent snapshot
+   writer: two compactions of a ~270 MB file interleaved
+   their segment/index writes in one temp, the first to
+   finish renamed the mixed temp over the live file, and
+   the second kept writing its own offsets into the now
+   live file before its rename failed ENOENT -- leaving
+   a file whose index row checksum mismatches (bear's
+   corruption, reproduced 3/10 concurrent-compact
+   trials).  With a unique temp each writer renames its
+   own complete snapshot atomically; concurrent direct
+   writers can still lose each other's updates (last
+   rename wins, still unsupported -- Duck_backend's lock
+   is the supported multi-process path), but neither can
+   leave a torn or mixed file.  A temp orphaned by
+   kill -9 is likewise harmless: the next save picks a
+   fresh name instead of truncating a stranger's temp. *)
+let tmp_counter = ref 0
+
+let open_unique_tmp path =
+  let rec attempt n =
+    if n <= 0 then
+      raise (Unix.Unix_error (Unix.EEXIST, "open_unique_tmp", path));
+    incr tmp_counter;
+    let tmp =
+      Printf.sprintf "%s.tmp.%d.%d.%d" path (Unix.getpid ())
+        !tmp_counter
+        (int_of_float (Unix.gettimeofday () *. 1e6) land 0xffffff)
+    in
+    match
+      try
+        Ok
+          (Unix.openfile tmp
+             [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL ] 0o600)
+      with Unix.Unix_error (Unix.EEXIST, _, _) -> Error ()
+    with
+    | Ok fd -> (tmp, fd)
+    | Error () -> attempt (n - 1)
+  in
+  attempt 100
+
+(* Best-effort fsync of the containing directory after a
+   rename, so the rename itself is durable, not just the
+   file bytes (phase 82). *)
+let fsync_dir path =
+  try
+    let fd = Unix.openfile (Filename.dirname path) [ Unix.O_RDONLY ] 0 in
+    Fun.protect
+      ~finally:(fun () -> Unix.close fd)
+      (fun () -> Unix.fsync fd)
+  with Unix.Unix_error _ -> ()
+
 (* Atomic snapshot rewrite (also the compaction and migration
    path). *)
-(* Atomic whole-file write (temp in same directory, fsync,
-   rename, 0600); on failure the temp is removed and any
-   existing file at [path] is untouched. *)
+(* Atomic whole-file write (unique temp in same directory,
+   fsync, rename, 0600); on failure the temp is removed and
+   any existing file at [path] is untouched. *)
 let write_atomic path data =
-  let tmp = path ^ ".tmp" in
+  let tmp = ref None in
+  let unlink_tmp () =
+    match !tmp with
+    | Some t -> (try Unix.unlink t with Unix.Unix_error _ -> ())
+    | None -> ()
+  in
   try
-    let fd =
-      Unix.openfile tmp [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ] 0o600
-    in
+    let tmp_name, fd = open_unique_tmp path in
+    tmp := Some tmp_name;
     Fun.protect
       ~finally:(fun () -> Unix.close fd)
       (fun () ->
         write_all fd data;
         Unix.fsync fd);
-    Unix.rename tmp path;
+    Unix.rename tmp_name path;
+    fsync_dir path;
     (try Unix.chmod path 0o600 with Unix.Unix_error _ -> ());
     Ok ()
   with
   | Unix.Unix_error (e, _, _) ->
-      (try Unix.unlink tmp with Unix.Unix_error _ -> ());
+      unlink_tmp ();
       Error (classified Io_error (Unix.error_message e))
   | Short_write ->
-      (try Unix.unlink tmp with Unix.Unix_error _ -> ());
+      unlink_tmp ();
       Error (classified Io_error "short write")
   | Corrupt msg ->
-      (try Unix.unlink tmp with Unix.Unix_error _ -> ());
+      unlink_tmp ();
       Error (classified Other_error msg)
 
 let save_snapshot db path =
-  let tmp = path ^ ".tmp" in
+  let tmp = ref None in
+  let unlink_tmp () =
+    match !tmp with
+    | Some t -> (try Unix.unlink t with Unix.Unix_error _ -> ())
+    | None -> ()
+  in
   try
     let plan = snapshot_plan db in
-    let fd =
-      Unix.openfile tmp [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ] 0o600
-    in
+    let tmp_name, fd = open_unique_tmp path in
+    tmp := Some tmp_name;
     let snapshot_end = ref 0 in
     let index_segments = ref [] in
     Fun.protect
@@ -13548,7 +13706,8 @@ let save_snapshot db path =
         write_frame
           (directory_payload plan !snapshot_end index_offsets);
         Unix.fsync fd);
-    Unix.rename tmp path;
+    Unix.rename tmp_name path;
+    fsync_dir path;
     (try Unix.chmod path 0o600 with Unix.Unix_error _ -> ());
     clear_journal db;
     db.journal_base_frames <- 0;
@@ -13564,6 +13723,7 @@ let save_snapshot db path =
     List.iter (fun t -> t.snap_stale <- false) db.tables;
     db.base_path <- Some path;
     db.base_len <- !snapshot_end;
+    db.base_ino <- stat_ino path;
     db.snapshot_len <- !snapshot_end;
     db.base_torn <- false;
     db.base_torn_bytes <- 0;
@@ -13610,24 +13770,24 @@ let save_snapshot db path =
     Ok ()
   with
   | Unix.Unix_error (e, _, _) ->
-      (try Unix.unlink tmp with Unix.Unix_error _ -> ());
+      unlink_tmp ();
       Error (classified Io_error ("save: " ^ Unix.error_message e))
   | Short_write ->
-      (try Unix.unlink tmp with Unix.Unix_error _ -> ());
+      unlink_tmp ();
       Error (classified Io_error "save: short write")
   | Classified_error e ->
       (* lazy-segment materialize failure, already
          classified corrupt/io at its source; message is
          the historical bare materialize message *)
-      (try Unix.unlink tmp with Unix.Unix_error _ -> ());
+      unlink_tmp ();
       Error e
   | Corrupt msg ->
       (* encode-time bound violations on in-memory rows:
          not file corruption *)
-      (try Unix.unlink tmp with Unix.Unix_error _ -> ());
+      unlink_tmp ();
       Error (classified Other_error ("save: " ^ msg))
   | Failure msg ->
-      (try Unix.unlink tmp with Unix.Unix_error _ -> ());
+      unlink_tmp ();
       Error (classified Other_error msg)
 
 (* Append journaled ops to the base file.  Caller has verified
@@ -13655,22 +13815,79 @@ let save_append_inner db path =
   in
   try
     let fd = Unix.openfile path [ Unix.O_WRONLY ] 0o600 in
-    Fun.protect
-      ~finally:(fun () -> Unix.close fd)
-      (fun () ->
-        if db.base_torn then Unix.ftruncate fd db.base_len;
-        ignore (Unix.lseek fd db.base_len Unix.SEEK_SET);
-        write_all fd frames;
-        Unix.fsync fd);
-    db.journal_base_frames <-
-      db.journal_base_frames + List.length db.journal;
-    db.journal_base_real_frames <-
-      db.journal_base_real_frames + frame_count;
-    clear_journal db;
-    db.base_len <- db.base_len + String.length frames;
-    db.base_torn <- false;
-    db.base_torn_bytes <- 0;
-    Ok ()
+    (* Phase 82: re-verify the opened file is still the
+       base this db loaded (inode + size) before writing
+       at [base_len].  [appendable_base]'s stat-by-path
+       check and this open are not atomic: a concurrent
+       compaction renaming a fresh snapshot over [path]
+       between them used to make this append land inside
+       the new snapshot's segment/index region, corrupting
+       its index checksum.  Checking the fd closes that
+       window -- a rename after the check only orphans
+       this fd, the write lands in the old inode and the
+       live file stays whole.  The non-blocking lockf on
+       the data file (Duck_backend locks [<path>.lock],
+       never this file, so the supported path cannot
+       self-conflict) likewise turns a concurrent direct
+       append at the same offset -- interleaved frames,
+       same corruption class -- into an explicit error
+       with the journal retained for reload/retry. *)
+    let guard =
+      let st = Unix.fstat fd in
+      if
+        (match db.base_ino with
+         | Some ino -> st.Unix.st_ino <> ino
+         | None -> false)
+        || not
+             (st.Unix.st_size = db.base_len
+             || (db.base_torn && st.Unix.st_size > db.base_len))
+      then
+        Error
+          (classified Other_error
+             (Printf.sprintf
+                "save: base file changed under us (expected                  inode %s size %d, found inode %d size %d);                  journal retained, reload and retry"
+                (match db.base_ino with
+                 | Some ino -> string_of_int ino
+                 | None -> "?")
+                db.base_len st.Unix.st_ino st.Unix.st_size))
+      else
+        match
+          try
+            Unix.lockf fd Unix.F_TLOCK 0;
+            Ok ()
+          with Unix.Unix_error (e, _, _) -> Error e
+        with
+        | Ok () -> Ok ()
+        | Error (Unix.EAGAIN | Unix.EACCES) ->
+            Error
+              (classified Other_error
+                 "save: concurrent writer holds the base file;                   journal retained, reload and retry")
+        | Error e ->
+            Error
+              (classified Io_error
+                 ("save: lock: " ^ Unix.error_message e))
+    in
+    match guard with
+    | Error _ as e ->
+        Unix.close fd;
+        e
+    | Ok () ->
+        Fun.protect
+          ~finally:(fun () -> Unix.close fd)
+          (fun () ->
+            if db.base_torn then Unix.ftruncate fd db.base_len;
+            ignore (Unix.lseek fd db.base_len Unix.SEEK_SET);
+            write_all fd frames;
+            Unix.fsync fd);
+        db.journal_base_frames <-
+          db.journal_base_frames + List.length db.journal;
+        db.journal_base_real_frames <-
+          db.journal_base_real_frames + frame_count;
+        clear_journal db;
+        db.base_len <- db.base_len + String.length frames;
+        db.base_torn <- false;
+        db.base_torn_bytes <- 0;
+        Ok ()
   with
   | Unix.Unix_error (e, _, _) ->
       Error (classified Io_error ("save: " ^ Unix.error_message e))
@@ -13771,8 +13988,11 @@ let appendable_base db path =
   &&
   match try Some (Unix.stat path) with Unix.Unix_error _ -> None with
   | Some st ->
-      st.Unix.st_size = db.base_len
-      || (db.base_torn && st.Unix.st_size > db.base_len)
+      (match db.base_ino with
+       | Some ino -> st.Unix.st_ino = ino
+       | None -> true)
+      && (st.Unix.st_size = db.base_len
+         || (db.base_torn && st.Unix.st_size > db.base_len))
   | None -> false
 
 let save_classified db path =
