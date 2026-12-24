@@ -12808,6 +12808,153 @@ let run_remote ~endpoint ~(options : Run_cmd.options) ~sink ~directory ~piped =
                    poll ())))
 
 
+(* Lite: run executes in-process (the standalone server is not
+   included); --server still talks to a full build's server through
+   run_remote. Dialogue + tools are the retained core. *)
+let run_local ~(options : Run_cmd.options) ~(sink : Run_cmd.sink) ~directory ~piped =
+  let fail message =
+    Run_cmd.report_error ~sink ~format:options.Run_cmd.format message;
+    1
+  in
+  match Run_cmd.prepare_message options piped with
+  | Error message -> fail message
+  | Ok message -> (
+      match Run_cmd.prepare_files ~directory options.Run_cmd.files with
+      | Error message -> fail message
+      | Ok file_parts -> (
+          let text =
+            String.concat "\n\n"
+              (message
+              :: List.filter_map
+                   (function
+                     | Run_cmd.Text_file text -> Some text
+                     | Run_cmd.Attachment _ -> None)
+                   file_parts)
+          in
+          let files =
+            List.filter_map
+              (function
+                | Run_cmd.Attachment { uri; name } ->
+                    Some
+                      (Json.Object
+                         [ ("uri", Json.String uri);
+                           ("name", Json.String name) ])
+                | Run_cmd.Text_file _ -> None)
+              file_parts
+          in
+          let model_result =
+            match options.Run_cmd.model with
+            | None | Some "" -> Ok None
+            | Some value -> (
+                match Model_ref.parse value with
+                | Ok ref -> Ok (Some ref)
+                | Error message -> Error message)
+          in
+          match model_result with
+          | Error message -> fail message
+          | Ok model_ref ->
+              let previous = Sys.getcwd () in
+              (try Sys.chdir directory with _ -> ());
+              let ctx = load_context () in
+              let model =
+                match model_ref with
+                | Some ref ->
+                    {
+                      Message.id = ref.Model_ref.model_id;
+                      providerID = ref.Model_ref.provider_id;
+                      variant = ref.Model_ref.variant;
+                    }
+                | None ->
+                    Option.value (default_model_ref ctx)
+                      ~default:empty_model_ref
+              in
+              let agent_id =
+                Option.value options.Run_cmd.agent
+                  ~default:(default_agent_id ctx)
+              in
+              let session_result =
+                match options.Run_cmd.session with
+                | Some session_id -> (
+                    match Session_store.get ctx.store session_id with
+                    | Some session -> Ok session
+                    | None ->
+                        if options.Run_cmd.fork then
+                          Error "Session not found"
+                        else
+                          Session_store.create ctx.store ~id:session_id
+                            ~agent:agent_id ~model
+                            ~location:
+                              { Session.directory; workspaceID = None }
+                            ()
+                          |> Result.map_error (fun _ ->
+                                 "Session not found"))
+                | None ->
+                    if options.Run_cmd.continue_ then
+                      match
+                        Session_store.list ctx.store ~directory
+                          ~limit:50 ()
+                        |> List.find_opt (fun (session : Session.t) ->
+                               session.parentID = None
+                               && session.time_archived = None)
+                      with
+                      | Some session -> Ok session
+                      | None ->
+                          Session_store.create ctx.store ~agent:agent_id
+                            ~model
+                            ~location:
+                              { Session.directory; workspaceID = None }
+                            ()
+                          |> Result.map_error (fun _ ->
+                                 "Session create failed")
+                    else
+                      Session_store.create ctx.store ~agent:agent_id ~model
+                        ~location:{ Session.directory; workspaceID = None }
+                        ()
+                      |> Result.map_error (fun _ ->
+                             "Session create failed")
+              in
+              let outcome =
+                match session_result with
+                | Error message -> fail message
+                | Ok session ->
+                    let payload =
+                      Json.Object
+                        ([ ("text", Json.String text) ]
+                        @
+                        if files = [] then []
+                        else [ ("files", Json.Array files) ])
+                    in
+                    ignore
+                      (Session_deep.admit ctx.deep
+                         ~session_id:session.id
+                         ~id:(Message.create_id ()) ~kind:"user" ~payload
+                         ~delivery:"steer"
+                         ~admitted_after:(Session.count session));
+                    begin                        let ask request =
+                          Permission.noninteractive_reply
+                            ~auto:options.Run_cmd.auto request
+                        in
+                        let emit event =
+                          match event with
+                          | Turn.Text_delta { text; _ } ->
+                              sink.stdout text
+                          | _ -> ()
+                        in
+                        ensure_catalog ctx;
+                        (match
+                           stream_turn ~ask ctx ~session ~agent_id ~model
+                             ~emit
+                         with
+                        | Ok () ->
+                            sink.stdout "\n";
+                            0
+                        | Error message -> fail message)
+                    end
+              in
+              close_context ctx;
+              (try Sys.chdir previous with _ -> ());
+              outcome))
+
 let run_command args =
   if has_help args then begin
     print_string run_help;
@@ -12933,38 +13080,33 @@ let run_command args =
               Run_cmd.report_error ~sink ~format:options.Run_cmd.format
                 message;
               1
-          | Ok directory -> (
-              match
-                Service.resolve_connection
-                  ?server:
-                    (Option.map
-                       (fun url ->
-                         match Service.infer_server_url url with
-                         | Ok inferred -> inferred
-                         | Error _ -> url)
-                       options.Run_cmd.server)
-                  ~standalone:options.Run_cmd.standalone
-                  ~autostart:false ~mismatch:`Ignore ~version
-                  ~standalone_command:[ self_executable (); "serve" ]
-                  ~command:[ self_executable (); "serve"; "--service" ]
-                  (Platform.Paths.current ()) ()
-              with
-              | Error message ->
-                  Debug_log.logf "run resolve_connection error: %s" message;
-                  Run_cmd.report_error ~sink
-                    ~format:options.Run_cmd.format message;
-                  1
-              | Ok connection ->
-                  let code =
+          | Ok directory ->
+              if options.Run_cmd.server = None then
+                run_local ~options ~sink ~directory ~piped
+              else (
+                match
+                  Service.resolve_connection
+                    ?server:
+                      (Option.map
+                         (fun url ->
+                           match Service.infer_server_url url with
+                           | Ok inferred -> inferred
+                           | Error _ -> url)
+                         options.Run_cmd.server)
+                    ~standalone:false ~autostart:false ~mismatch:`Ignore
+                    ~version
+                    ~standalone_command:[ self_executable (); "serve" ]
+                    ~command:[ self_executable (); "serve"; "--service" ]
+                    (Platform.Paths.current ()) ()
+                with
+                | Error message ->
+                    Run_cmd.report_error ~sink
+                      ~format:options.Run_cmd.format message;
+                    1
+                | Ok connection ->
                     run_remote
                       ~endpoint:(Service.connection_endpoint connection)
-                      ~options ~sink ~directory ~piped
-                  in
-                  (match connection with
-                   | Service.Standalone_conn standalone ->
-                       Service.stop_standalone standalone
-                   | Service.Explicit _ | Service.Managed _ -> ());
-                  code)
+                      ~options ~sink ~directory ~piped)
         in
         restore_signals ();
         if !run_signal_exit <> 0 then !run_signal_exit else outcome
