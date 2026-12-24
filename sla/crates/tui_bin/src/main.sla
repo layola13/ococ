@@ -43,7 +43,8 @@
              // TUI86 visualwire visual-row home/end +
              // shift+up/down select, TUI87 fnkeywire
              // F13-F20/linux/SS3 key decode, TUI88
-             // x10wire legacy X10 mouse decode).
+             // x10wire legacy X10 mouse decode,
+             // TUI89 urxvt mouse decode + 1015h).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -347,8 +348,29 @@ fn main() -> i64 {
     // literal; caps/SGR/paste/kitty/legacy/
     // fnkey/alt priority unchanged; line mode
     // never paints. X10 coordinates cap at
-    // 223 (protocol), 1015 urxvt / 1005 utf8
-    // mouse stay plain verbatim, disclosed.
+    // 223 (protocol), 1005 utf8 mouse stays
+    // plain verbatim, disclosed. Urxvt
+    // (TUI89): dec.urxvt = 1 and fx.urxvt = 1
+    // below -- enter appends 1015h (notty
+    // parity, order approximated: appended
+    // after the kitty push, disclosed; prior
+    // enter frozen, restore already clears
+    // 1015l) and ESC[Cb;Cx;CyM (Cb=button+32
+    // decimal, Cx/Cy 1-based) decodes through
+    // th_urxvt_mouse + th_mouse_from_button
+    // into the same mouse:/hover: queue as
+    // SGR/X10 (press/release/drag/hover/
+    // wheel+mods), plain flushed first
+    // (arrival order); strict three-field
+    // decimal body only (empty field/private
+    // marker/colon/>3 fields/Cb<32/Cx/Cy<1/
+    // field over 1000000 stays plain
+    // verbatim); bracketed-paste bytes stay
+    // plain literal; caps/SGR/paste/kitty/
+    // legacy/fnkey/x10/alt priority
+    // unchanged; line mode never paints.
+    // 1005 utf8 mouse stays plain verbatim
+    // (byte ambiguity with X10), disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -380,6 +402,7 @@ fn main() -> i64 {
     };
     let session: ThSession = th_session_new();
     let fx: ThFx = th_fx_new();
+    fx.urxvt = 1;
     let enter_mask: i64 = th_session_event(&session, 0, 0);
     th_fx_exec(&fx, enter_mask, sa_io_stdin());
     let inp: ThInput = th_input_open();
@@ -388,6 +411,7 @@ fn main() -> i64 {
     dec.alt = 1;
     dec.fnkey = 1;
     dec.x10 = 1;
+    dec.urxvt = 1;
     hw.fuzzy = 1;
     // Visualrow (TUI64): first/last row facts computed
     // from the edit buffer + terminal width, not the

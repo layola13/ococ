@@ -4054,3 +4054,161 @@ executes the prior segments plus x10wire
 Pty --script x10wire preset added. Mini Kit
 untouched; AJ2 not executed; nothing added to
 25027.
+
+Urxvt wiring landed (TUI89, parent
+deac12355e79 TUI88 x10wire, cumulative 620):
+segment urxvt, tui_bin + tui_host
+orchestration only, no lib module re-ported, no
+new extern, payload/root untouched. Delta: lib
+notty enables 1015 urxvt mouse (the restore
+sequence already clears 1005/1015,
+tui_notty.ml:1200-1211) and Notty.Unescape
+produces Mouse events for the urxvt form, but
+host enter sent only 1000/1006/1003 and
+th_decoder_feed extracted only SGR mouse (CSI
+<button;x;y M/m) and legacy X10 (ESC[M + three
+bytes), so an urxvt report ESC[Cb;Cx;CyM
+(Cb=button+32 decimal, Cx/Cy 1-based) fell into
+the plain chunk verbatim and the bin inserted
+the bytes as text; a terminal answering in
+urxvt form (1015 negotiated, or rxvt-unicode
+defaults) broke mouse, wheel and selection.
+The downstream mouse:/hover: consumers
+(mousewire status, selwire selection,
+scrollwire wheel, toastwire hover, manualwire,
+multiclickwire) already exist. ThDecoder gains
+an urxvt switch, default off so every prior
+entry stays frozen and prior oracle lines stay
+byte-identical; the bin entry and the urxvt
+script turn it on (legacy/alt/fnkey/x10/visual/
+acmove/ctrlshift/undo/graphe/wide stay 1).
+Urxvt on, ESC[Cb;Cx;CyM with a strict
+three-field decimal body decodes through
+th_urxvt_mouse + th_mouse_from_button (button
+bits low2/shift/meta/ctrl/motion/wheel/extra,
+release = low2 3 with no motion/wheel, 0-based
+coords out) into the same mouse:<kind>:
+<button>:<x>:<y>:<mods> and hover:<x>,<y> queue
+as SGR/X10, including trailing-hover
+coalescing, so press/release/drag/hover/
+wheel+mods all reach the existing consumers
+unchanged. Coordinate basis disclosed: Cx/Cy
+are 1-based on the wire (Cx-1/Cy-1 out, the
+notty/xterm 1015 basis); strictness disclosed:
+exactly three nonempty all-digit fields, each
+<= 1000000 (overflow cap, leading zeros
+accepted), Cb >= 32 and Cx/Cy >= 1, final M
+only (urxvt has no final-m release form);
+empty fields, private markers (? > = $ and the
+SGR '<' form, which still routes to SGR
+first), colon subfields, >3 or <3 fields,
+embedded spaces and over-cap fields all stay
+plain verbatim. Plain chunks flush before every
+extracted event so arrival order is kept; a
+split urxvt tail waits in pending like any
+split CSI and completes on the next read;
+bracketed-paste state is never intercepted
+(pasted urxvt bytes insert literally), caps/
+SGR/paste/kitty/legacy/fnkey/x10/alt priority
+is unchanged (the urxvt attempt runs after
+caps, SGR mouse, paste markers, the kitty
+parser, the legacy CSI mapping, the fnkey
+attempt and the X10 attempt), and line mode
+never paints, selects, or copies, as before.
+Enter: the new bin entry sets fx.urxvt so enter
+appends 1015h after the kitty push
+(th_enter_sequence_urxvt; notty parity, order
+approximated and disclosed -- notty's own
+enable order inside Term.create is not
+reproduced byte-for-byte, and 1005 is not
+enabled); prior entries keep th_enter_sequence
+byte-identical and restore already clears
+1015l. Not wired, disclosed per item: 1005
+utf8 mouse (coordinate bytes are utf8-encoded
+and ambiguous against the X10 three-byte form
+once 1015/SGR are negotiated; not enabled on
+enter), modifyOtherKeys ESC[27;mods;code~,
+CSI E center (notty has no Center key type,
+semantics uncertain), CSI letter forms with a
+non-1 first field (ESC[5A, ESC[;5D),
+private-marker CSI bodies (? < > = $), SS3
+keypad operators m/l/n/o/j/k and keypad enter M
+(digits p-y only), shift-tab agent.cycle /
+autocomplete reverse move (existing kind5 tab
+arm, no reverse ac move), super+z and
+super+shift+z undo/redo and super+a Select_all
+(the decoder folds super/hyper/meta into the
+meta bit, so super+a is meta Visual_line_home,
+super+shift+a Select_visual_line_home, and
+super+z meta-continue), legacy 0x1f ctrl+- byte
+(ctrl-continue; kitty CSI-u 45;5u/46;5u/100;5u
+wired), alt split across reads (a lone ESC at
+the end of a read is a plain Escape immediately
+and the next read's char inserts plain; only a
+truncated utf8 tail after ESC is held in
+pending), ESC+ctrl-char / ESC+CR / ESC+LF /
+ESC+TAB meta-enter/meta-tab forms and ESC+BS
+(0x08) meta-backspace (plain Escape + the
+control byte; ESC+DEL is wired), kitty
+meta+shift a/e select variants (the decoder
+drops the shift bit for non-ctrl ascii CSI-u,
+mods & 6, so 97;4u/65;4u arrive as meta a/e
+home/end without selection; the ESC A/E form
+carries shift and selects), pasted/mentions/
+files chip snapshot restore (text+cursor only),
+drive-phase urxvt mouse poll-consumed while a
+submit drive runs, full UAX #29 segmentation
+(same host subset as
+graphewire/editwire/undowire), word-step
+grapheme classes, transcript off-screen stitch
++ sidebar/tab clip, dialog/tab/scrollbar/
+transcript mouse targets beyond the toast box,
+edge autoscroll, host clipboard spawn (no spawn
+extern; OSC52 only), editor real-exec, system
+theme generation, save_setting write-back,
+dialog-theme-list, theme toggle/ac dispatch,
+oklch full migration and the full token set
+(subset only). Script injections disclosed per
+item: reply| raw decoder bytes (the urxvt cases
+feed real ESC[Cb;Cx;CyM reports through
+th_decoder_feed, not ev| mouse injection, except
+the named ev| form) plus edit|<key>/cursor|<n>
+and resize|<cols>x<rows> and tdirs|/tfile|/
+tclear/tdisc and cfg|/tui|/envc|/mux|/speed|/
+accel|/now|/show|/dismiss/activate/tick and tp|
+transport settle as x10wire. Caps/theme/paint/
+settle/mouse/selection/scroll/toast/manual/
+multiclick/themedisc/builtin/v2/wide/graphe/
+edit/undo/legacy/alt/ctrlshift/acmove/visual/
+fnkey/x10 semantics unchanged: caps scheme
+recorded only, theme cli.json semantics,
+focus-in/resize invalidate, sync/truecolor
+disclosure, mouse status facts, enter 1003h,
+selwire OSC52 copy, scrollwire
+speed/acceleration, toastwire queue/overlay,
+manualwire right/Ctrl+C copy + selection-key
+clear, multiclickwire word/line selection,
+themediscwire custom discovery, builtinwire 32
+builtin v1 themes, v2wire opencode-classic +
+custom v2 paint subset, widewire display-width
+cells, graphewire grapheme
+paint/selection/multiclick/toast, editwire
+grapheme edit step/delete, undowire
+ctrl+-/ctrl+. undo/redo + ctrl+d Delete,
+legacywire legacy CSI/SS3 key decode, altwire
+alt/meta ESC-prefix decode, ctrlshiftwire
+ctrl+shift select/delete-line + ctrl letter
+lowercasing, acmovewire ctrl+p/n autocomplete
+move, visualwire visual-row home/end +
+shift+up/down select, fnkeywire F13-F20/linux/
+SS3 key decode, x10wire legacy X10 mouse
+decode. Validation is native only: oracle
+double-run (byte mirror) + dump-sa + build-asm
+(SA_NO_INLINE=1, --fn-size-error 5000) + as/ld
+segmented run 0 diff; run-file disabled. The
+whole-harness native run exhausts the static
+256 MiB heap arena, so the runner executes the
+prior segments plus urxvt (TH_SEGMENT) and
+concatenates in oracle order. Pty --script
+urxvt preset added. Mini Kit untouched; AJ2 not
+executed; nothing added to 25027.
