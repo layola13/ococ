@@ -4550,4 +4550,86 @@ let () =
     (Session_runner.reach_to_string Session_runner.Input_reach
      = "input");
 
+  (* D44 (muse 90351): Session_runner kind classification,
+     inbox lookup, hooks default remainder. User/Synthetic are
+     prompts, Compaction/Move controls, exact complements;
+     find_inbox is by id alone across sessions (admit conflict
+     detection depends on it); no_tool_hooks grants no host
+     service and no codemode. *)
+  let plan_d44 kind =
+    { Session_runner.plan_id = "d44"; kind;
+      delivery = Session_runner.Steer }
+  in
+  check "D44 user is prompt"
+    (Session_runner.is_prompt (plan_d44 Session_runner.User));
+  check "D44 synthetic is prompt"
+    (Session_runner.is_prompt (plan_d44 Session_runner.Synthetic));
+  check "D44 compaction is control"
+    (Session_runner.is_control
+       (plan_d44 Session_runner.Compaction));
+  check "D44 move is control"
+    (Session_runner.is_control (plan_d44 Session_runner.Move));
+  List.iter
+    (fun kind ->
+      check "D44 prompt/control exact complements"
+        (Session_runner.is_prompt (plan_d44 kind)
+         <> Session_runner.is_control (plan_d44 kind)))
+    [ Session_runner.User; Session_runner.Synthetic;
+      Session_runner.Compaction; Session_runner.Move ];
+  let store44, runner44, _requests44 =
+    make_runner (fun _ -> Ok (text_turn "d44"))
+  in
+  let session44 = new_session store44 in
+  let sid44 = Session.id session44 in
+  let other44 = new_session store44 in
+  let other_sid44 = Session.id other44 in
+  check "D44 find_inbox empty none"
+    (Session_runner.find_inbox runner44 "msg_d44_a" = None);
+  check "D44 admit a"
+    (match
+       Session_runner.admit runner44 ~session_id:sid44
+         ~id:"msg_d44_a" "hello d44"
+     with
+     | Ok _ -> true
+     | Error _ -> false);
+  check "D44 find_inbox hit same item"
+    (match Session_runner.find_inbox runner44 "msg_d44_a" with
+     | Some item ->
+         item.Session_runner.id = "msg_d44_a"
+         && item.Session_runner.session_id = sid44
+         && item.Session_runner.text = "hello d44"
+     | None -> false);
+  check "D44 find_inbox unknown none"
+    (Session_runner.find_inbox runner44 "msg_d44_missing" = None);
+  check "D44 admit other"
+    (match
+       Session_runner.admit runner44 ~session_id:other_sid44
+         ~id:"msg_d44_other" "other d44"
+     with
+     | Ok _ -> true
+     | Error _ -> false);
+  check "D44 find_inbox by id alone cross-session"
+    (match Session_runner.find_inbox runner44 "msg_d44_other" with
+     | Some item -> item.Session_runner.session_id = other_sid44
+     | None -> false);
+  let hooks44 = Session_runner.no_tool_hooks in
+  check "D44 no_tool_hooks all handlers none"
+    (hooks44.Session_runner.question_ask = None
+     && hooks44.Session_runner.subagent_handler = None
+     && hooks44.Session_runner.websearch_handler = None
+     && hooks44.Session_runner.skill_resolve = None
+     && hooks44.Session_runner.instruction_discover = None
+     && hooks44.Session_runner.wait_handler = None
+     && hooks44.Session_runner.cancel_handler = None
+     && hooks44.Session_runner.env_secret_handler = None
+     && hooks44.Session_runner.shell_env = None
+     && hooks44.Session_runner.redactor = None
+     && hooks44.Session_runner.namespace_handler = None
+     && hooks44.Session_runner.media_handler = None
+     && hooks44.Session_runner.cd_handler = None
+     && hooks44.Session_runner.classify_handler = None
+     && hooks44.Session_runner.todo_enabled = None);
+  check "D44 no_tool_hooks full_codemode false"
+    (not hooks44.Session_runner.full_codemode);
+
   print_endline "test_serve_slice_a ok"
