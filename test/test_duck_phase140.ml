@@ -215,7 +215,10 @@ let () =
     (match D.last_compaction_stats db with
      | Some s ->
          s.D.cs_verify_skipped_bytes
-         = s.D.cs_kernel_copied_bytes
+         <= s.D.cs_kernel_copied_bytes
+         && s.D.cs_verify_skipped_bytes
+            >= s.D.cs_kernel_copied_bytes
+               - s.D.cs_partial_reused_bytes
          && read_far_below_reused s delta
      | None -> false);
   (* journal appends between compactions refresh the
@@ -232,7 +235,10 @@ let () =
      | Some s ->
          s.D.cs_reused_tables = 3
          && s.D.cs_verify_skipped_bytes
-            = s.D.cs_kernel_copied_bytes
+            <= s.D.cs_kernel_copied_bytes
+            && s.D.cs_verify_skipped_bytes
+               >= s.D.cs_kernel_copied_bytes
+                  - s.D.cs_partial_reused_bytes
          && read_far_below_reused s delta
      | None -> false);
   (* materialized big (phase 137 layout) skips too *)
@@ -247,7 +253,10 @@ let () =
      | Some s ->
          s.D.cs_reused_tables = 3
          && s.D.cs_verify_skipped_bytes
-            = s.D.cs_kernel_copied_bytes
+            <= s.D.cs_kernel_copied_bytes
+            && s.D.cs_verify_skipped_bytes
+               >= s.D.cs_kernel_copied_bytes
+                  - s.D.cs_partial_reused_bytes
          && read_far_below_reused s delta
      | None -> false);
   check "materialized big rows intact"
@@ -267,7 +276,10 @@ let () =
      | Some s ->
          s.D.cs_reused_tables = 3
          && s.D.cs_verify_skipped_bytes
-            = s.D.cs_kernel_copied_bytes
+            <= s.D.cs_kernel_copied_bytes
+            && s.D.cs_verify_skipped_bytes
+               >= s.D.cs_kernel_copied_bytes
+                  - s.D.cs_partial_reused_bytes
          && read_far_below_reused s delta
      | None -> false);
   let db2 = die (D.load path) in
@@ -314,7 +326,10 @@ let () =
      | Some s ->
          s.D.cs_reused_tables = 3
          && s.D.cs_verify_skipped_bytes
-            = s.D.cs_kernel_copied_bytes
+            <= s.D.cs_kernel_copied_bytes
+            && s.D.cs_verify_skipped_bytes
+               >= s.D.cs_kernel_copied_bytes
+                  - s.D.cs_partial_reused_bytes
          && read_far_below_reused s delta
      | None -> false);
   (* corrupt reused segment after the fingerprint is

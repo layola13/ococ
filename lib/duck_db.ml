@@ -543,6 +543,32 @@
    bytes punched.  No format change.  See
    docs/DUCK-DB.md phase 141.
 
+   Phase 142: incremental compaction, seventh substep.
+   A table that only grew by appends since the base
+   snapshot -- new messages landing in the largest
+   table, the normal OCOC shape -- still had every
+   segment re-encoded and rewritten, although its base
+   segments are a byte-identical prefix of the new
+   table.  The recorded base layout now survives pure
+   inserts (live, journal replay, and materializing an
+   insert-only overlay; every other mutation site
+   still clears it), and a preserving rewrite reuses
+   those prefix segment frames verbatim at their old
+   offsets, writes only the appended rows as new
+   segment(s) past the old snapshot end, and rebuilds
+   the table's indexes, whose entries cover the new
+   rows too.  Kernel copy, fingerprint verify-skip
+   (except prefix segments whose per-row index
+   checksums must be read back) and hole punching
+   apply unchanged; the packed/unpacked decision must
+   match the base segments, segment payload lengths
+   must match the prefix row sizes, and repeated
+   append rounds regroup whole once the segment count
+   drifts more than eight past the canonical grouping,
+   bounding fragmentation.  [last_compaction_stats]
+   reports the prefix-reused segment bytes.  No format
+   change.  See docs/DUCK-DB.md phase 142.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -865,7 +891,12 @@ type change = {
    the old snapshot end that no reused frame covers,
    already-hole ranges included); 0 on the frame-copy
    fallback, on full rewrites, and where the
-   filesystem cannot punch. *)
+   filesystem cannot punch.  Phase 142:
+   [cs_partial_reused_bytes] is the share of the reused
+   bytes that are prefix segment frames of tables that
+   only grew by appends since the base snapshot (their
+   indexes are rebuilt, so they do not count in
+   [cs_reused_tables]); 0 when no table qualified. *)
 type compaction_stats = {
   cs_reused_tables : int;
   cs_reused_bytes : int;
@@ -874,6 +905,7 @@ type compaction_stats = {
   cs_kernel_copied_bytes : int;
   cs_verify_skipped_bytes : int;
   cs_hole_punched_bytes : int;
+  cs_partial_reused_bytes : int;
 }
 
 type db = {
@@ -2039,8 +2071,14 @@ let insert_classified db name cells =
              | Some _ -> t.ov_inserted <- cells :: t.ov_inserted
              | None ->
                  t.rows <- cells :: t.rows;
-                 t.snap_stale <- true;
-                 t.base_layout <- None);
+                 t.snap_stale <- true
+                 (* phase 142: a pure append keeps the
+                    base layout -- the snapshot rows are
+                    still a byte-identical prefix, so
+                    compaction can reuse their segment
+                    frames; the stale flag already records
+                    that the persisted index no longer
+                    describes the table *));
             t.row_count <- t.row_count + 1;
             index_note_insert db t cells;
             (* phase 47: keep a built session_message index
@@ -8890,7 +8928,23 @@ type table_plan = {
      snapshot, never materialized); [tp_rows]/spans are
      then empty and the segment plan is the directory's *)
   tp_reuse : snap_segment array option;
+  (* phase 142: base segment frames reused as a prefix
+     of an append-only table (empty when none); the
+     first [Array.length tp_prefix_reuse] entries of
+     [tp_segments] are those frames at their old
+     offsets, the rest are appended-row segments built
+     fresh, and the table's indexes are rebuilt *)
+  tp_prefix_reuse : snap_segment array;
 }
+
+(* Phase 142: per-table reuse decision for a preserving
+   snapshot rewrite -- whole-table frame reuse (phase
+   136), prefix segment reuse for an append-only table,
+   or a whole rebuild. *)
+type reuse_decision =
+  | No_reuse
+  | Full_reuse of snap_segment array
+  | Prefix_reuse of snap_segment array
 
 type snapshot_plan = {
   pl_tables : table_plan list;
@@ -8910,24 +8964,34 @@ type snapshot_plan = {
   pl_dir_slack : int;
   pl_segments_end : int; (* offset where index frames begin *)
   (* phase 136: frame bytes copied verbatim (reused
-     segment + index frames, trailers included) *)
+     segment + index frames, trailers included);
+     phase 142 includes prefix segment frames of
+     append-only tables *)
   pl_reused_bytes : int;
+  (* phase 142: the prefix segment share of
+     [pl_reused_bytes] *)
+  pl_partial_reused_bytes : int;
 }
 
 (* [reuse t] decides per table whether its base-snapshot
-   segment frames are copied verbatim (phase 136; the
-   caller checks eligibility).  [preserve_from] is the
-   append cursor for changed tables' segment frames in
-   that layout (the old snapshot end); [None] is the
+   segment frames are copied verbatim (phase 136 whole
+   table, phase 142 append-only prefix; the caller
+   checks eligibility).  [preserve_from] is the append
+   cursor for changed tables' segment frames in that
+   layout (the old snapshot end); [None] is the
    historical contiguous layout right after the
    directory. *)
 let snapshot_plan_gen db ~reuse ~preserve_from =
   List.iter
     (fun t ->
-      if reuse t = None then
-        match materialize_classified t with
-        | Ok () -> ()
-        | Error e -> raise (Classified_error e))
+      match reuse t with
+      | Full_reuse _ -> ()
+      | No_reuse | Prefix_reuse _ -> (
+          (* a prefix table materializes like any changed
+             table: its indexes rebuild over all rows *)
+          match materialize_classified t with
+          | Ok () -> ()
+          | Error e -> raise (Classified_error e)))
     db.tables;
   let indexes =
     List.filter_map
@@ -8949,7 +9013,7 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
     List.map
       (fun t ->
         match reuse t with
-        | Some snap_segments ->
+        | Full_reuse snap_segments ->
             let cols = index_cols_of t in
             let indexed = cols <> [] in
             let first = ref 0 in
@@ -8982,8 +9046,9 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
               tp_span_offsets = [||];
               tp_span_lens = [||];
               tp_span_checksums = Bytes.empty;
-              tp_reuse = Some snap_segments }
-        | None ->
+              tp_reuse = Some snap_segments;
+              tp_prefix_reuse = [||] }
+        | (No_reuse | Prefix_reuse _) as decision ->
         let n = List.length t.rows in
         let rows = Array.make n [] in
         let fill = ref (n - 1) in
@@ -9057,25 +9122,156 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
         done;
         if !count > 0 then
           segments := (!start, !count, !len) :: !segments;
-        let segments = Array.of_list (List.rev !segments) in
+        let canonical = Array.of_list (List.rev !segments) in
+        (* phase 142: an append-only table keeps its base
+           segment frames as a prefix and groups only the
+           appended rows into new segments, provided the
+           packed decision still matches the base
+           segments (their chunk tables are carried in
+           the directory), every base segment's payload
+           length matches the prefix row sizes exactly
+           (the rows really are the snapshot prefix), and
+           the segment count has not drifted more than
+           eight past the canonical grouping (repeated
+           one-row append rounds regroup whole instead of
+           fragmenting without bound).  Any doubt keeps
+           the canonical whole-table plan *)
+        let prefix =
+          match decision with
+          | Prefix_reuse base_segments
+            when Array.length base_segments > 0
+                 && Array.length base_segments
+                    <= Array.length canonical + 8
+                 && packed
+                    = (base_segments.(0).seg_chunks <> "") ->
+              let base_rows =
+                Array.fold_left
+                  (fun acc seg -> acc + seg.seg_rows)
+                  0 base_segments
+              in
+              if base_rows <= 0 || base_rows >= n then None
+              else begin
+                let first = ref 0 in
+                let lengths_ok =
+                  Array.for_all
+                    (fun seg ->
+                      let len = ref 5 in
+                      for k = 0 to seg.seg_rows - 1 do
+                        let i = !first + k in
+                        len :=
+                          !len + uvarint_len sizes.(i) + sizes.(i)
+                      done;
+                      first := !first + seg.seg_rows;
+                      !len = seg.seg_len)
+                    base_segments
+                in
+                if not lengths_ok then None
+                else begin
+                  (* group only the appended rows, same caps *)
+                  let appended = ref [] in
+                  let start = ref base_rows in
+                  let count = ref 0 in
+                  let len = ref 5 in
+                  for i = base_rows to n - 1 do
+                    let add = uvarint_len sizes.(i) + sizes.(i) in
+                    if
+                      !count > 0
+                      && (!count >= segment_max_rows
+                          || !len + add > segment_max_bytes)
+                    then begin
+                      appended :=
+                        (!start, !count, !len) :: !appended;
+                      start := i;
+                      count := 1;
+                      len := 5 + add
+                    end
+                    else begin
+                      incr count;
+                      len := !len + add
+                    end
+                  done;
+                  if !count > 0 then
+                    appended :=
+                      (!start, !count, !len) :: !appended;
+                  let first = ref 0 in
+                  let prefix_segments =
+                    Array.map
+                      (fun seg ->
+                        let entry =
+                          (!first, seg.seg_rows, seg.seg_len)
+                        in
+                        first := !first + seg.seg_rows;
+                        entry)
+                      base_segments
+                  in
+                  Some
+                    ( base_segments,
+                      Array.append prefix_segments
+                        (Array.of_list (List.rev !appended)) )
+                end
+              end
+          | _ -> None
+        in
+        let segments, prefix_reuse, seg_offsets, chunk_tables =
+          match prefix with
+          | Some (base_segments, segments) ->
+              ( segments,
+                base_segments,
+                Array.init (Array.length segments) (fun si ->
+                    if si < Array.length base_segments then
+                      base_segments.(si).seg_offset
+                    else 0),
+                Array.init (Array.length segments) (fun si ->
+                    if si < Array.length base_segments then
+                      base_segments.(si).seg_chunks
+                    else "") )
+          | None ->
+              ( canonical,
+                [||],
+                Array.make (Array.length canonical) 0,
+                Array.make (Array.length canonical) "" )
+        in
+        let span_offsets =
+          if indexed then Array.make n 0 else [||]
+        in
+        (* phase 142: prefix rows keep their old absolute
+           offsets; the row layout inside a reused
+           segment is determined by the row sizes, which
+           the length check above just pinned.  Per-row
+           checksums, when the index build needs them,
+           are filled from the reused bytes at write
+           time *)
+        Array.iteri
+          (fun si seg ->
+            if indexed then begin
+              let first, seg_rows, _ = segments.(si) in
+              let pos = ref 5 in
+              for k = 0 to seg_rows - 1 do
+                let i = first + k in
+                span_offsets.(i) <-
+                  seg.seg_offset + 4 + !pos + uvarint_len sizes.(i);
+                pos := !pos + uvarint_len sizes.(i) + sizes.(i)
+              done
+            end)
+          prefix_reuse;
         { tp_table = t;
           tp_rows = rows;
           tp_sizes = sizes;
           tp_meta_totals = meta_totals;
           tp_segments = segments;
-          tp_seg_offsets = Array.make (Array.length segments) 0;
+          tp_seg_offsets = seg_offsets;
           tp_packed = packed;
           tp_need_checksum = indexed && not packed_guaranteed;
           tp_indexed = indexed;
-          tp_chunk_tables =
-            Array.make (Array.length segments) "";
-          tp_span_offsets = if indexed then Array.make n 0 else [||];
+          tp_chunk_tables = chunk_tables;
+          tp_span_offsets = span_offsets;
           tp_span_lens = if indexed then Array.copy sizes else [||];
           tp_span_checksums =
             if indexed && not packed_guaranteed then
               Bytes.create (8 * n)
             else Bytes.empty;
-          tp_reuse = None })
+          tp_reuse = None;
+          tp_prefix_reuse = prefix_reuse })
       db.tables
   in
   let chunk_table_len tp payload_len =
@@ -9118,12 +9314,30 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
      full rebuild is cheap -- absorbs many append rounds
      before the fallback re-reserves it.  The hole is
      sparse (the writer seeks past it) and no reader
-     assumes frames start right after the directory. *)
+     assumes frames start right after the directory.
+     Phase 142: a small directory over large unpacked
+     segments (no chunk tables to inflate it) still
+     reserves a page -- an append round grows the
+     directory by a segment entry, and without slack
+     that growth alone would block prefix reuse and
+     force the full rebuild the slack exists to avoid;
+     a genuinely tiny snapshot keeps no slack *)
   let dir_slack =
     match preserve_from with
     | Some _ -> 0
     | None ->
-        if dir_len < 8192 then 0 else min 65536 (dir_len / 4)
+        if dir_len >= 8192 then min 65536 (dir_len / 4)
+        else begin
+          let segment_bytes =
+            List.fold_left
+              (fun acc tp ->
+                Array.fold_left
+                  (fun a (_, _, payload_len) -> a + payload_len)
+                  acc tp.tp_segments)
+              0 plans
+          in
+          if segment_bytes >= 1024 * 1024 then 4096 else 0
+        end
   in
   let pos =
     ref
@@ -9136,8 +9350,12 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
       if tp.tp_reuse = None then
         Array.iteri
           (fun si (_, _, payload_len) ->
-            tp.tp_seg_offsets.(si) <- !pos;
-            pos := !pos + 4 + payload_len + 8)
+            (* phase 142: prefix segments keep their old
+               offsets; only appended segments allocate *)
+            if si >= Array.length tp.tp_prefix_reuse then begin
+              tp.tp_seg_offsets.(si) <- !pos;
+              pos := !pos + 4 + payload_len + 8
+            end)
           tp.tp_segments)
     plans;
   let plan_of t =
@@ -9155,17 +9373,21 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
         (ki, tp, col, reuse_frame))
       indexes
   in
+  let segment_bytes segments =
+    Array.fold_left (fun a seg -> a + 4 + seg.seg_len + 8) 0 segments
+  in
+  let partial_reused_bytes =
+    List.fold_left
+      (fun acc tp -> acc + segment_bytes tp.tp_prefix_reuse)
+      0 plans
+  in
   let reused_bytes =
     List.fold_left
       (fun acc tp ->
         match tp.tp_reuse with
         | None -> acc
-        | Some segments ->
-            acc
-            + Array.fold_left
-                (fun a seg -> a + 4 + seg.seg_len + 8)
-                0 segments)
-      0 plans
+        | Some segments -> acc + segment_bytes segments)
+      partial_reused_bytes plans
     + List.fold_left
         (fun acc (_, _, _, reuse_frame) ->
           match reuse_frame with
@@ -9180,10 +9402,11 @@ let snapshot_plan_gen db ~reuse ~preserve_from =
     pl_dir_offset = dir_offset;
     pl_dir_slack = dir_slack;
     pl_segments_end = !pos;
-    pl_reused_bytes = reused_bytes }
+    pl_reused_bytes = reused_bytes;
+    pl_partial_reused_bytes = partial_reused_bytes }
 
 let snapshot_plan db =
-  snapshot_plan_gen db ~reuse:(fun _ -> None) ~preserve_from:None
+  snapshot_plan_gen db ~reuse:(fun _ -> No_reuse) ~preserve_from:None
 
 (* Build one segment payload exact-size in place (phase
    34 form), recording absolute row spans and checksums
@@ -10093,7 +10316,8 @@ and apply_single_op db payload =
         | None ->
             invalidate_indexes db t.name;
             t.snap_stale <- true;
-            t.base_layout <- None;
+            (* phase 142: replayed append keeps the base
+               layout as a prefix, as live insert does *)
             t.rows <- row :: t.rows);
        t.row_count <- t.row_count + 1;
        index_note_insert db t row
@@ -10415,11 +10639,14 @@ let materialize_impl t =
               raise (Corrupt "table row count mismatch");
             (* phase 137: an unchanged materialization
                keeps the snapshot layout (cache stripped)
-               so compaction can reuse the frames; a
-               folded overlay means the rows differ from
-               the snapshot, so no layout is kept *)
+               so compaction can reuse the frames.
+               Phase 142: an insert-only overlay keeps it
+               too -- the snapshot rows are still a
+               prefix of the folded rows; a replaced or
+               deleted snapshot row breaks the prefix,
+               so no layout is kept then *)
             t.base_layout <-
-              (if overlay_nonempty t then None
+              (if Hashtbl.length t.ov_replaced > 0 then None
                else Some { st with st_cache = [||] });
             if overlay_nonempty t then t.snap_stale <- true;
             Hashtbl.clear t.ov_replaced;
@@ -16912,17 +17139,28 @@ let record_verified_base db path =
    the rewrite takes the historical full path, whose
    materialize guards then produce exactly the errors
    they always did (replaced base, corrupt segment).
-   A table is eligible only when nothing since the base
-   snapshot can have changed its logical rows: still
-   lazy with empty overlay, or materialized with a
-   recorded [base_layout] (phase 137; cleared at every
-   row-mutation site, in-memory row count re-checked),
-   not stale, no pending journal op naming it, segment
-   row counts matching, every declared index carrying
-   a persisted frame inside the snapshot, segment
-   frames inside the snapshot past the old directory,
-   and chunk tables either all absent (unpacked) or
-   all exactly the DUCKDB7 sub-chunk tables (packed). *)
+   A table is eligible for whole-table reuse only when
+   nothing since the base snapshot can have changed its
+   logical rows: still lazy with empty overlay, or
+   materialized with a recorded [base_layout] (phase
+   137; cleared at every row-mutation site, in-memory
+   row count re-checked), not stale, no pending journal
+   op naming it, segment row counts matching, every
+   declared index carrying a persisted frame inside
+   the snapshot, segment frames inside the snapshot
+   past the old directory, and chunk tables either all
+   absent (unpacked) or all exactly the DUCKDB7
+   sub-chunk tables (packed).  Phase 142: a table that
+   only grew by appends -- insert-only lazy overlay, or
+   materialized with a base layout that pure inserts
+   kept (every other mutation still clears it) and
+   more rows than the snapshot, no pending journal op
+   but inserts -- is eligible for prefix segment reuse
+   instead; its indexes rebuild, so no persisted index
+   frame is required and the stale flag (set by the
+   appends themselves) does not disqualify it.  The
+   plan re-checks packed match, prefix payload lengths
+   and the fragmentation bound before reusing. *)
 let reuse_candidates db path =
   if
     db.base_format <> 7 || db.base_path <> Some path
@@ -16965,8 +17203,15 @@ let reuse_candidates db path =
           let old_dir_end = dir_offset + 4 + old_dir_len + 8 in
           if old_dir_end > db.snapshot_len then raise Exit;
           let touched = Hashtbl.create 16 in
+          let touched_noninsert = Hashtbl.create 16 in
           List.iter
-            (fun op -> Hashtbl.replace touched (journal_op_table op) ())
+            (fun op ->
+              Hashtbl.replace touched (journal_op_table op) ();
+              match op with
+              | JInsert _ -> ()
+              | _ ->
+                  Hashtbl.replace touched_noninsert
+                    (journal_op_table op) ())
             db.journal;
           let frame_inside offset len =
             offset >= old_dir_end && len >= 1
@@ -16974,30 +17219,32 @@ let reuse_candidates db path =
             && offset + 4 + len + 8 <= db.snapshot_len
           in
           let reuse t =
-            let layout =
+            let layout, append_only =
               match t.snap with
-              | Some st when t.rows = [] -> Some st
+              | Some st when t.rows = [] ->
+                  ( Some st,
+                    Hashtbl.length t.ov_replaced = 0
+                    && t.ov_inserted <> [] && not t.snap_stale )
               | None -> (
                   match t.base_layout with
                   | Some st
-                    when List.length t.rows = t.row_count ->
-                      Some st
-                  | _ -> None)
-              | Some _ -> None
+                    when List.length t.rows = t.row_count
+                         && not (overlay_nonempty t) ->
+                      (Some st, true)
+                  | _ -> (None, false))
+              | Some _ -> (None, false)
             in
             match layout with
             | Some st
               when st.st_path = path && st.st_format = 7
-                   && st.st_ino = Some ino && not t.snap_stale
-                   && not (overlay_nonempty t)
-                   && not (Hashtbl.mem touched t.name) ->
+                   && st.st_ino = Some ino ->
                 let segments = st.st_segments in
-                let rows_ok =
+                let base_rows =
                   Array.fold_left
                     (fun acc seg -> acc + seg.seg_rows)
                     0 segments
-                  = t.row_count
                 in
+                let rows_ok = base_rows = t.row_count in
                 let segments_ok =
                   Array.for_all
                     (fun seg ->
@@ -17034,10 +17281,18 @@ let reuse_candidates db path =
                 in
                 if
                   rows_ok && segments_ok && packed_consistent
-                  && indexes_ok
-                then Some segments
-                else None
-            | _ -> None
+                  && indexes_ok && not t.snap_stale
+                  && not (overlay_nonempty t)
+                  && not (Hashtbl.mem touched t.name)
+                then Full_reuse segments
+                else if
+                  append_only && segments_ok && packed_consistent
+                  && Array.length segments > 0 && base_rows > 0
+                  && base_rows < t.row_count
+                  && not (Hashtbl.mem touched_noninsert t.name)
+                then Prefix_reuse segments
+                else No_reuse
+            | _ -> No_reuse
           in
           (* phase 140: the verification read of reused
              frames may be skipped only while the base
@@ -17101,6 +17356,11 @@ let save_snapshot db path =
           let first_reused =
             List.fold_left
               (fun acc tp ->
+                let acc =
+                  Array.fold_left
+                    (fun a seg -> min a seg.seg_offset)
+                    acc tp.tp_prefix_reuse
+                in
                 match tp.tp_reuse with
                 | None -> acc
                 | Some segments ->
@@ -17131,6 +17391,11 @@ let save_snapshot db path =
     let snapshot_end = ref 0 in
     let kernel_copied = ref false in
     let verify_skipped = ref false in
+    (* phase 142: reused frame bytes read back despite a
+       matching fingerprint, to fill per-row index
+       checksums of prefix segments; subtracted from
+       the verify-skipped share *)
+    let verify_read_bytes = ref 0 in
     let hole_punched = ref 0 in
     let index_segments = ref [] in
     Fun.protect
@@ -17204,9 +17469,20 @@ let save_snapshot db path =
           | None -> false
         in
         verify_skipped := skip_verify;
-        let copy_frame offset len =
-          if skip_verify then ()
+        (* [force_read] (phase 142) reads and verifies the
+           frame even under a matching fingerprint and
+           returns its raw bytes: prefix segments of a
+           table whose rebuilt index carries per-row
+           checksums need those bytes, since a row
+           checksum cannot be derived from the chunk
+           table.  The read is charged against the
+           verify-skipped share *)
+        let copy_frame_gen ~force_read offset len =
+          if skip_verify && not force_read then None
           else begin
+            if skip_verify then
+              verify_read_bytes :=
+                !verify_read_bytes + 4 + len + 8;
             let old_fd =
               match reuse_ctx with
               | Some (old_fd, _, _, _) -> old_fd
@@ -17228,8 +17504,12 @@ let save_snapshot db path =
             if not !kernel_copied then begin
               ignore (Unix.lseek fd offset Unix.SEEK_SET);
               write_all fd raw
-            end
+            end;
+            Some raw
           end
+        in
+        let copy_frame offset len =
+          ignore (copy_frame_gen ~force_read:false offset len)
         in
         write_all fd magic_v7;
         write_all fd plan.pl_header_frame;
@@ -17245,10 +17525,37 @@ let save_snapshot db path =
         List.iter
           (fun tp ->
             Array.iteri
-              (fun si (_, _, payload_len) ->
+              (fun si (first, seg_rows, payload_len) ->
                 match tp.tp_reuse with
                 | Some _ ->
                     copy_frame tp.tp_seg_offsets.(si) payload_len
+                | None
+                  when si < Array.length tp.tp_prefix_reuse ->
+                    (* phase 142: prefix segment frame stays
+                       at its old offset; when the rebuilt
+                       index needs per-row checksums, fill
+                       them from the verified raw bytes
+                       (span offsets were pinned by the
+                       plan's length check) *)
+                    let raw =
+                      copy_frame_gen
+                        ~force_read:tp.tp_need_checksum
+                        tp.tp_seg_offsets.(si) payload_len
+                    in
+                    (match raw with
+                     | Some raw when tp.tp_need_checksum ->
+                         for k = 0 to seg_rows - 1 do
+                           let i = first + k in
+                           let rel =
+                             tp.tp_span_offsets.(i)
+                             - tp.tp_seg_offsets.(si)
+                           in
+                           Bytes.set_int64_be
+                             tp.tp_span_checksums (8 * i)
+                             (lane64_sub raw rel
+                                tp.tp_span_lens.(i))
+                         done
+                     | _ -> ())
                 | None ->
                     assert (!pos = tp.tp_seg_offsets.(si));
                     write_frame (build_segment_payload tp si))
@@ -17321,16 +17628,20 @@ let save_snapshot db path =
             List.sort compare
               (List.concat_map
                  (fun tp ->
-                   match tp.tp_reuse with
-                   | None -> []
-                   | Some _ ->
-                       Array.to_list
-                         (Array.mapi
-                            (fun si (_, _, payload_len) ->
-                              ( tp.tp_seg_offsets.(si),
-                                tp.tp_seg_offsets.(si) + 4
-                                + payload_len + 8 ))
-                            tp.tp_segments))
+                   (* reused frames inside the old snapshot:
+                      whole-table segments, or the prefix
+                      segments of an append-only table
+                      (phase 142) *)
+                   let reused_segments =
+                     match tp.tp_reuse with
+                     | Some _ -> Array.length tp.tp_segments
+                     | None -> Array.length tp.tp_prefix_reuse
+                   in
+                   List.init reused_segments (fun si ->
+                       let _, _, payload_len = tp.tp_segments.(si) in
+                       ( tp.tp_seg_offsets.(si),
+                         tp.tp_seg_offsets.(si) + 4 + payload_len
+                         + 8 )))
                  plan.pl_tables
               @ List.filter_map
                   (fun (_, _, _, reuse_frame) ->
@@ -17431,8 +17742,11 @@ let save_snapshot db path =
           cs_kernel_copied_bytes =
             (if !kernel_copied then plan.pl_reused_bytes else 0);
           cs_verify_skipped_bytes =
-            (if !verify_skipped then plan.pl_reused_bytes else 0);
-          cs_hole_punched_bytes = !hole_punched
+            (if !verify_skipped then
+               plan.pl_reused_bytes - !verify_read_bytes
+             else 0);
+          cs_hole_punched_bytes = !hole_punched;
+          cs_partial_reused_bytes = plan.pl_partial_reused_bytes
         };
     (* phase 140: every frame in the new snapshot was
        freshly built, verified while reusing, or carried

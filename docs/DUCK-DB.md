@@ -13780,3 +13780,134 @@ reused_tables=3、reused 3,587,527B、dead
   量压实第六子步（dead 字节 hole punching），
   无格式变化。候选尾巴余：格式级段共享
   （双目录槽，DUCKDB8 级变更）与合并门槛项。
+
+## 第一百四十二阶段（2026-12-25，增量压实第七子步：append-only 变更表前缀段复用）
+
+选题理由：phase141 后候选尾巴余格式级段共享
+（双目录槽，DUCKDB8 级变更，一阶段安全闭合
+风险高）与合并门槛项（真实 opencode.db 本机
+为空壳不可做、FTS 无真实语料、断电不可真断、
+全量 runtest 9 个上游错误归 main）。增量压实
+内尚有一件边际更高且可安全闭合：phase136–141
+只复用未触表，而 OCOC 正常形态是新消息 append
+进最大的表——该表基段是新表逐字前缀，却每轮
+压实全段重编码重写。本阶段无格式变更
+（DUCKDB7），只合成数据，未碰真实
+opencode.db。
+
+### 复现（修前，合成数据）
+
+fixture 四表（big 8000 行、mid 3000、small 10、
+plain 2000，big/mid/small 带 id 索引，snapshot
+4,581,968B）。往 mid append 10 行压实：修前
+reused_tables=3、reused 3,784,436B、rebuilt
+1,444,816B、dead 675,540B——mid 三段约 618KB
+原样重写、旧段转 dead；第二轮 append 甚至撞
+dead 回收阈整轮全量回退（reused=0、rebuilt
+4,586,430B）。冷载/replay append、无索引表
+append 同病；wide 表（1500 行×2000B、带索引）
+append 修前整轮全量（reused=0）。append 后
+盘上 mid 段改坏一字节，修前凭内存行静默重写
+成功、损坏被掩盖。新测试修前 11/22，红处全
+是前缀未复用与损坏掩盖，正确性不变量全绿。
+
+### 机制（lib/duck_db.ml，无格式变更）
+
+- base_layout 不再被纯 insert 清除：live insert、
+  journal 重放 I、物化 insert-only overlay 三处
+  保留布局（snapshot 行仍是逐字前缀）；delete/
+  replace/keyed/raw_map/FK cascade/reconcile 等
+  其余变异点照旧清除。复用决策三态：整表复用
+  （phase136 口径逐字不变）、前缀复用、整表
+  重建。前缀资格：insert-only 懒 overlay，或
+  物化表布局在且行数多于 snapshot、待 journal
+  对该表只有 insert、段帧在 snapshot 内、chunk
+  表一致。
+- 计划期再核：packed/unpacked 决策须与基段一致
+  （chunk 表随目录携带）、每基段 payload 长须
+  与前缀行尺寸逐段合账、段数不得超 canonical
+  分组 +8（逐行 append 轮次到界整表 regroup，
+  界定碎片化）；任一存疑回 canonical 整表计划。
+  前缀段保旧偏移（内核拷贝/指纹跳校验/打洞
+  全同 phase139–141），append 行按原段上限新
+  分段追加到旧 snapshot 末端之后，索引整表
+  重建（条目含新行）；前缀行 span 偏移由行
+  尺寸定死，索引需逐行 checksum 时（unpacked
+  或 packed 不保证）读回校验过的前缀段字节
+  填充，该读量从 verify_skipped 份额扣除。
+- 小目录大 unpacked 段（无 chunk 表撑目录）
+  的连续写补预留一页目录 slack：append 轮次
+  目录长一个段条目，无 slack 时仅此增长就挡
+  住前缀复用逼全量；真 tiny 库仍无 slack。
+  stats 新增 cs_partial_reused_bytes（复用字节
+  中的前缀段份额；cs_reused_tables 仍只计整表
+  复用，cs_reused_bytes 含前缀段）。sqlite 路径
+  逐字不变。旧期望随语义更新、计数不变：
+  phase137 plain insert 改前缀复用断言，phase140
+  verify_skipped 改「kernel 减 partial 至 kernel」
+  区间，phase141 的 plain 变异改删行（append
+  自本阶段起前缀复用、不再产生 dead 段）。
+
+### 读数（合成 fixture）
+
+- mid append 10 行压实（insert 尚在待 journal）：
+  partial 617,923B、reused 4,402,359B、rebuilt
+  208,988B、dead 57,589B（旧 mid 索引+未用
+  slack），文件增长 29,379B（修前约 769KB）；
+  第二轮 partial 620,000B、rebuilt 236,381B
+  不再全量回退。冷载与 replay append 同
+  partial、big 保持懒；plain append partial
+  411,906B、rebuilt 152,623B。
+- append 后 update 既有行：partial=0、rebuilt
+  1,444,816B 整表重建，数据完整。逐行 append
+  16 轮 partial 序列 617,923…619,707、0（第
+  10 轮 regroup）、619,983…621,098，碎片有界
+  且 regroup 后恢复。wide append partial
+  3,011,906B、reused_tables=1、rebuilt
+  74,827B、verify_skipped 2,237B（仅 small；
+  wide 前缀段为填逐行 checksum 读回），重载
+  lookup 旧/新行全对。append 后段损坏：指纹
+  不符回退校验并失败，文件与 journal 不动。
+
+### 诚实界
+
+- 变更表仍物化、索引仍整表重建（排序/编码）、
+  目录 chunk 表仍整帧重写：省的是段编码、段
+  物理写与 chunk 表重算，不是索引与 RSS；索引
+  增量合并未做。packed 决策翻转、段数超
+  canonical+8、非 append 变异、待 journal 含
+  非 insert op 时整表重建。逐行 append 每轮多
+  一段、目录多一条目，靠 regroup 界定。需逐
+  行 checksum 的前缀段每轮读回（页缓存），
+  verify_skipped 已如实扣除。未在 bear 真实图
+  验证；真实 opencode.db 未碰，只合成数据；
+  不声称 lion 合并门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2，含
+  pty_daemon）。
+- 新增 test_duck_phase142 22/22 ok（同进程/
+  二轮/冷载/replay append 前缀复用、append+
+  update 整表重建、无索引 append、段损坏失败
+  文件不动、16 轮碎片 regroup 与恢复、wide
+  checksum 填充 lookup）。修前同 fixture
+  11/22（见复现）。
+- phase19–141 基线 3340 逐个亲跑全过（首轮
+  序列 phase77 计时偶发一处红，单独复跑
+  18/18，次轮全序列 3362 ok/0 fail 含
+  phase142）。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite，第十九阶段
+  清单）。TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、无 reflink 文件系统
+  上的帧拷贝回退分支（本机内核拷贝成功）；
+  不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；本阶段收增
+  量压实第七子步（append-only 变更表前缀段
+  复用），无格式变化。候选尾巴余：格式级
+  段共享（双目录槽，DUCKDB8 级变更）、变更
+  表索引增量合并与合并门槛项。

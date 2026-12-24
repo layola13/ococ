@@ -192,18 +192,21 @@ let () =
   check "mid mutation survives compaction"
     (List.nth (die (D.select_all db3 "mid")) 7
      = [ D.Int 7L; D.Text (body "midnew" 7 200) ]);
-  (* insert into a materialized table also disqualifies
-     (plain has no index/chunk table, so the directory
-     length is unchanged and no fallback masks this) *)
+  (* insert into a materialized table: since phase 142
+     the base segments are reused as a prefix (plain
+     has no index to rebuild), so the table does not
+     count as wholly reused but its segment bytes are
+     not rewritten either *)
   die (D.insert db "plain"
          [ D.Int 9000L; D.Text (body "plain" 9000 200) ]);
   die (D.save db path);
   die (D.compact db path);
-  (* small/big/mid reused, plain rebuilt *)
-  check "inserted-into materialized table not reused"
+  (* small/big/mid wholly reused, plain prefix reused *)
+  check "inserted-into materialized table prefix reused"
     (match stats db with
      | Some s -> s.D.cs_reused_tables = 3
-                  && s.D.cs_rebuilt_bytes > 900_000
+                  && s.D.cs_partial_reused_bytes > 300_000
+                  && s.D.cs_rebuilt_bytes < 900_000
      | None -> false);
   let db4 = die (D.load path) in
   check "plain insert survives compaction"

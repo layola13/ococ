@@ -125,12 +125,15 @@ let build path =
   db
 
 (* mutating plain (2000 rows, no index) supersedes its
-   ~400 KiB segment: that frame is the dead range *)
+   ~400 KiB segment: that frame is the dead range.
+   Since phase 142 a pure append would prefix-reuse the
+   segment instead, so the mutation deletes a row *)
 let touch_plain db i =
-  die
-    (D.insert db "plain"
-       [ D.Int (Int64.of_int (9000 + i));
-         D.Text (body "plain" (9000 + i) 200) ])
+  ignore
+    (die
+       (D.delete_where db "plain" (function
+         | [ D.Int j; _ ] -> j = Int64.of_int (1 + i)
+         | _ -> false)))
 
 let corrupt_big path =
   let data = Bytes.of_string (file_bytes path) in
@@ -173,10 +176,10 @@ let () =
          && s.D.cs_hole_punched_bytes <= s.D.cs_dead_bytes
      | None -> false);
   (* the superseded plain frame reads back as zeros:
-     exactly one copy of an old plain row marker (the
-     live re-encoded segment) remains in the file *)
+     the deleted row's marker, present only in the dead
+     frame, is gone from the file *)
   check "dead plain bytes zeroed"
-    (count_occurrences (file_bytes path) "plain-000001-" = 1);
+    (count_occurrences (file_bytes path) "plain-000001-" = 0);
   (* compaction appends the pending journal frame to
      the base inode before the rename (phase 136
      behaviour); the snapshot prefix -- dead frame
@@ -188,13 +191,19 @@ let () =
      String.length now >= String.length orig_bytes
      && String.sub now 0 (String.length orig_bytes)
         = orig_bytes
-     && count_occurrences now "plain-000001-" = 1);
+     (* the dead marker still sits in the base snapshot
+        prefix; the appended journal frame past it also
+        carries the deleted row, so count the prefix *)
+     && count_occurrences
+          (String.sub now 0 (String.length orig_bytes))
+          "plain-000001-"
+        = 1);
   let db2 = die (D.load path) in
   check "data intact after punching"
     (List.length (die (D.select_all db2 "big")) = 8000
      && List.length (die (D.select_all db2 "mid")) = 1000
      && List.length (die (D.select_all db2 "small")) = 10
-     && List.length (die (D.select_all db2 "plain")) = 2001);
+     && List.length (die (D.select_all db2 "plain")) = 1999);
   (match die (D.lookup_by db2 "big" "id" (D.Int 4242L)) with
    | [ [ D.Int 4242L; D.Text s ] ] ->
        check "reused row lookup" (s = body "big" 4242 400)
@@ -213,7 +222,7 @@ let () =
          && s.D.cs_hole_punched_bytes <= s.D.cs_dead_bytes
      | None -> false);
   check "second round dead bytes zeroed"
-    (count_occurrences (file_bytes path) "plain-000001-" = 1);
+    (count_occurrences (file_bytes path) "plain-000001-" = 0);
   (* cold load: lazy reuse, verification runs, dead
      ranges still punched, big stays lazy *)
   let cpath = Filename.concat dir "cold.duck" in
@@ -232,9 +241,10 @@ let () =
   check "big stayed lazy through cold compaction"
     (not (D.table_materialized cdb "big"));
   check "cold dead bytes zeroed"
-    (count_occurrences (file_bytes cpath) "plain-000001-" = 1);
-  (* directory growth into slack (phase 138): mid is
-     rebuilt, its old segment+index are dead *)
+    (count_occurrences (file_bytes cpath) "plain-000001-" = 0);
+  (* directory growth into slack (phase 138): mid
+     appends (prefix-reused since phase 142), its old
+     index frame is dead *)
   for i = 1000 to 1099 do
     die
       (D.insert cdb "mid"
@@ -249,7 +259,7 @@ let () =
          && s.D.cs_hole_punched_bytes > s.D.cs_dead_bytes / 2
          && s.D.cs_hole_punched_bytes <= s.D.cs_dead_bytes
      | None -> false);
-  check "dead mid bytes zeroed"
+  check "live mid prefix bytes kept once"
     (count_occurrences (file_bytes cpath) "mid-000001-" = 1);
   (* corrupt reused segment: verification fails before
      any punching/rename, file and journal untouched *)
