@@ -3570,4 +3570,96 @@ let () =
     (decide_d33 state_d33 (retry_after_error "rate-limit" 3_000)
      = Some (3000, true));
 
+  (* ===== D34 timeouts=4 gate across arms =====
+     Face: timeouts=4 gate across arms, policy-level,
+     test-only, no product change (muse 90046 continue
+     D34; recon sent 90043). D28 pins gate-at-three in
+     drain (timeouts=4 unreachable there: the fourth
+     timeout settles first); par20 pins timeout x4 retry
+     flags [T,T,T,F] only. Unpinned: exact delays,
+     provider after timeouts=4, unreachable count
+     spending while retry=false, non-retryable timeout
+     spending timeouts. Source retry_policy_decision:
+     general arm general+1, timeouts+1 iff
+     type_="timeout" (retryable or not), retry =
+     retryable && timeouts<=3; unreachable arm count+1
+     and waited+=delay before retry = timeouts<=3.
+     Legs call retry_policy_decision directly with
+     jitter 1.0 and fixed now_ms, as D30-D33.
+     (D34-general-poisoned) timeout x4 ->
+     (2000,T)(4000,T)(8000,T)(10000,F); provider ->
+     (10000,F) general index 4. Falsifier: gate only
+     on timeout type gives provider T.
+     (D34-unreachable-spends) timeout x4, then
+     ENOTFOUND x2 -> (2000,F)(4000,F). Falsifier: not
+     incrementing count when retry=false gives second
+     2000; gate missing gives T.
+     (D34-unproposed-timeout-spends) non-retryable
+     timeout x3 -> (2000,F)(4000,F)(8000,F), provider
+     -> (10000,T) timeouts=3; fresh non-retryable
+     timeout x4 -> provider (10000,F). Falsifier: only
+     retryable timeouts increment gives T on last leg. *)
+  let decide_d34 state error =
+    match Session_runner.retry_policy_decision state error with
+    | Some d -> Some (d.Session_runner.delay_ms, d.Session_runner.retry)
+    | None -> None
+  in
+  let fresh_d34 () =
+    Session_runner.fresh_retry_state ~jitter:(fun () -> 1.0)
+      ~now_ms:(fun () -> 1_000_000) ()
+  in
+  let timeout_d34 = failing_error "timeout" "timed out" in
+  let unproposed_timeout_d34 =
+    Session_runner.provider_error ~retryable:false
+      {
+        Message.type_ = "timeout";
+        message = "timed out";
+        status = None;
+        retryAfterMs = None;
+      }
+  in
+  let state_d34 = fresh_d34 () in
+  check "D34-general-poisoned timeout one"
+    (decide_d34 state_d34 timeout_d34 = Some (2000, true));
+  check "D34-general-poisoned timeout two"
+    (decide_d34 state_d34 timeout_d34 = Some (4000, true));
+  check "D34-general-poisoned timeout three"
+    (decide_d34 state_d34 timeout_d34 = Some (8000, true));
+  check "D34-general-poisoned timeout four gate"
+    (decide_d34 state_d34 timeout_d34 = Some (10000, false));
+  check "D34-general-poisoned provider after gate"
+    (decide_d34 state_d34 (failing_error "provider" "boom")
+     = Some (10000, false));
+  let state_d34 = fresh_d34 () in
+  for _ = 1 to 4 do
+    ignore (decide_d34 state_d34 timeout_d34)
+  done;
+  let unreachable_d34 =
+    unreachable_error ~retryable:true "ENOTFOUND"
+  in
+  check "D34-unreachable-spends first gap gate"
+    (decide_d34 state_d34 unreachable_d34 = Some (2000, false));
+  check "D34-unreachable-spends second gap count spent"
+    (decide_d34 state_d34 unreachable_d34 = Some (4000, false));
+  let state_d34 = fresh_d34 () in
+  check "D34-unproposed-timeout-spends one"
+    (decide_d34 state_d34 unproposed_timeout_d34
+     = Some (2000, false));
+  check "D34-unproposed-timeout-spends two"
+    (decide_d34 state_d34 unproposed_timeout_d34
+     = Some (4000, false));
+  check "D34-unproposed-timeout-spends three"
+    (decide_d34 state_d34 unproposed_timeout_d34
+     = Some (8000, false));
+  check "D34-unproposed-timeout-spends provider at three"
+    (decide_d34 state_d34 (failing_error "provider" "boom")
+     = Some (10000, true));
+  let state_d34 = fresh_d34 () in
+  for _ = 1 to 4 do
+    ignore (decide_d34 state_d34 unproposed_timeout_d34)
+  done;
+  check "D34-unproposed-timeout-spends provider past gate"
+    (decide_d34 state_d34 (failing_error "provider" "boom")
+     = Some (10000, false));
+
   print_endline "test_serve_slice_a ok"
