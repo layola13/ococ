@@ -3267,4 +3267,69 @@ let () =
   check "D29-dotted-after-three idle succeeded"
     (idle_outcome session = ("succeeded", None));
 
+  (* ===== D30 unreachable window expiry =====
+     Face: the one-hour unreachable window edge,
+     policy-level, test-only, no product change
+     (muse 89882 approved; recon sent 89877).
+     retry_policy_decision stamps unreachable_started_ms
+     on the first proposed unreachable failure and
+     returns None once now - started >=
+     unreachable_window_ms (3600000). D14 pins gaps
+     inside the window, D26 count persistence; no test
+     drove the clock to the edge, and the drain harness
+     cannot (sleeps recorded, not slept). Legs call
+     retry_policy_decision directly with injected
+     now_ms and jitter 1.0, so delays are exact.
+     (D30-expiry-boundary) ENOTFOUND at t0 ->
+     Some {2000, true}; t0+3599999 -> Some {4000,
+     true}; t0+3600000 -> None. Falsifier: > instead
+     of >=, or a refreshed start, retries at the
+     exact hour.
+     (D30-start-not-refreshed) ENOTFOUND at t0,
+     t0+1800000 -> Some {4000, true}, then
+     t0+3600000 -> None. Falsifier: restamping on
+     each unreachable failure keeps the window open.
+     (D30-general-survives-expiry) after expiry, a
+     retryable provider failure -> Some {2000, true}
+     (general index 0, unreachable spent none).
+     Falsifier: expiry poisoning the whole state, or
+     unreachable spending general allowance. *)
+  let decide_d30 state error =
+    match Session_runner.retry_policy_decision state error with
+    | Some d -> Some (d.Session_runner.delay_ms, d.Session_runner.retry)
+    | None -> None
+  in
+  let unreachable_d30 =
+    unreachable_error ~retryable:true "ENOTFOUND"
+  in
+  let now_d30 = ref 1_000_000 in
+  let state_d30 =
+    Session_runner.fresh_retry_state ~jitter:(fun () -> 1.0)
+      ~now_ms:(fun () -> !now_d30) ()
+  in
+  check "D30-expiry-boundary first gap"
+    (decide_d30 state_d30 unreachable_d30 = Some (2000, true));
+  now_d30 := 1_000_000 + 3_599_999;
+  check "D30-expiry-boundary inside window"
+    (decide_d30 state_d30 unreachable_d30 = Some (4000, true));
+  now_d30 := 1_000_000 + 3_600_000;
+  check "D30-expiry-boundary exact hour none"
+    (decide_d30 state_d30 unreachable_d30 = None);
+  check "D30-general-survives-expiry"
+    (decide_d30 state_d30 (failing_error "provider" "boom")
+     = Some (2000, true));
+  let now_d30 = ref 5_000_000 in
+  let state_d30 =
+    Session_runner.fresh_retry_state ~jitter:(fun () -> 1.0)
+      ~now_ms:(fun () -> !now_d30) ()
+  in
+  check "D30-start-not-refreshed first gap"
+    (decide_d30 state_d30 unreachable_d30 = Some (2000, true));
+  now_d30 := 5_000_000 + 1_800_000;
+  check "D30-start-not-refreshed half hour"
+    (decide_d30 state_d30 unreachable_d30 = Some (4000, true));
+  now_d30 := 5_000_000 + 3_600_000;
+  check "D30-start-not-refreshed exact hour none"
+    (decide_d30 state_d30 unreachable_d30 = None);
+
   print_endline "test_serve_slice_a ok"
