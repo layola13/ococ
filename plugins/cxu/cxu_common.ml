@@ -3319,7 +3319,10 @@ let exec_args name args =
            only in the explicit relay-config export below *)
         let strip provider =
           let provider =
-            set_field "apiKey" (Json.String "") provider
+            provider
+            |> set_field "apiKey" (Json.String "")
+            |> set_field "apiKeyStorage" (Json.String "none")
+            |> remove_field "apiKeyPreview"
           in
           set_field "groups"
             (Json.Array
@@ -3353,7 +3356,7 @@ let exec_args name args =
         let bundle =
           Json.Object
             [
-              ("schema", Json.String "relay-config.v1");
+              ("schema", Json.String "codex-react-ui.relay-config.v1");
               ("includesSecrets", Json.Bool true);
               ("exportedAt", num_int (now_ms ()));
               ("providers", Json.Array (providers_of store));
@@ -3368,59 +3371,235 @@ let exec_args name args =
               (List.length (providers_of store))
               path;
           ]
-    | "cxu-import", [ path ] ->
+    | "cxu-export-backup", [ path ] ->
+        (* relay-backup.v1: full providers + providerSecrets
+           split out (providerStore exportRelayBackup) *)
+        let secrets =
+          List.filter_map
+            (fun provider ->
+              let key = get_string_default "apiKey" "" provider in
+              if String.trim key = "" then None
+              else
+                Some
+                  (Json.Object
+                     [
+                       ( "providerId",
+                         Json.String (provider_id provider) );
+                       ("apiKey", Json.String key);
+                     ]))
+            (providers_of store)
+        in
+        let bundle =
+          Json.Object
+            [
+              ( "schema",
+                Json.String "codex-react-ui.relay-backup.v1" );
+              ("includesSecrets", Json.Bool true);
+              ("exportedAt", num_int (now_ms ()));
+              ("providers", Json.Array (providers_of store));
+              ("providerSecrets", Json.Array secrets);
+            ]
+        in
+        write_file ~perm:0o600 path
+          (Json.to_string_pretty bundle ^ "\n");
+        Ok
+          [
+            Printf.sprintf
+              "cxu: exported backup of %d providers WITH KEYS                to %s - keep this file secret"
+              (List.length (providers_of store))
+              path;
+          ]
+    | ("cxu-import" | "cxu-import-backup"), [ path ] ->
         if not (Sys.file_exists path) then
           Error ("no such file: " ^ path)
         else
           let* json =
             match Json.parse (read_file path) with
             | Ok json -> Ok json
-            | Error error ->
-                Error (Json.error_to_string error)
+            | Error error -> Error (Json.error_to_string error)
           in
-          let imported =
+          (* three schemas only (providerStore importProfile /
+             importRelayConfig / importRelayBackup) *)
+          let schema = get_string_default "schema" "" json in
+          let* kind =
+            match schema with
+            | "codex-react-ui.profile.v1" ->
+                if name = "cxu-import-backup" then
+                  Error "Unsupported relay backup schema"
+                else Ok `Profile
+            | "codex-react-ui.relay-config.v1" ->
+                if name = "cxu-import-backup" then
+                  Error "Unsupported relay backup schema"
+                else if get_bool "includesSecrets" json <> Some true
+                then
+                  Error
+                    "Relay config bundle must declare                      includesSecrets=true"
+                else Ok `Relay_config
+            | "codex-react-ui.relay-backup.v1" ->
+                if get_bool "includesSecrets" json <> Some true
+                then
+                  Error
+                    "Relay backup must declare                      includesSecrets=true"
+                else Ok `Backup
+            | _ ->
+                Error
+                  (if name = "cxu-import-backup" then
+                     "Unsupported relay backup schema"
+                   else "Unsupported import schema: " ^ schema)
+          in
+          let* imported =
             match get "providers" json with
-            | Some (Json.Array items) -> items
-            | _ -> []
+            | Some (Json.Array items) -> Ok items
+            | _ ->
+                Error
+                  (match kind with
+                   | `Profile -> "UI profile is missing providers"
+                   | `Relay_config ->
+                       "Relay config is missing providers"
+                   | `Backup -> "Relay backup is missing providers")
           in
-          if imported = [] then
-            Error "no providers in import file"
-          else
-            let merged =
-              List.fold_left
-                (fun acc provider ->
-                  let provider =
-                    if provider_id provider = "" then
-                      set_field "id"
-                        (Json.String
-                           (slug
-                              (get_string_default "name"
-                                 "provider" provider)))
-                        provider
-                    else provider
-                  in
-                  if
-                    List.exists
-                      (fun item ->
-                        provider_id item = provider_id provider)
-                      acc
-                  then
-                    List.map
-                      (fun item ->
-                        if provider_id item = provider_id provider
-                        then provider
-                        else item)
-                      acc
-                  else acc @ [ provider ])
-                (providers_of store) imported
-            in
-            let store = with_providers store merged in
-            save_store store;
-            let* _entries, warnings = sync store in
-            Ok
-              ((Printf.sprintf "cxu: imported %d providers"
-                  (List.length imported))
-              :: warnings)
+          let* imported =
+            List.fold_left
+              (fun acc provider ->
+                let* acc = acc in
+                match provider with
+                | Json.Object _ ->
+                    let provider =
+                      if provider_id provider = "" then
+                        set_field "id"
+                          (Json.String
+                             (slug
+                                (get_string_default "name"
+                                   "Imported provider" provider)))
+                          provider
+                      else provider
+                    in
+                    if
+                      match get "groups" provider with
+                      | None | Some (Json.Array _) -> false
+                      | Some _ -> true
+                    then Error "Invalid provider config: groups"
+                    else Ok (acc @ [ provider ])
+                | _ -> Error "Invalid provider config")
+              (Ok []) imported
+          in
+          (* profile import preserves local secrets: profile
+             files carry no keys, so an existing provider's
+             apiKey and each matching group's key pool survive *)
+          let preserve_local provider =
+            match kind with
+            | `Relay_config | `Backup -> provider
+            | `Profile -> (
+                match
+                  List.find_opt
+                    (fun item ->
+                      provider_id item = provider_id provider)
+                    (providers_of store)
+                with
+                | None -> provider
+                | Some existing ->
+                    let provider =
+                      if
+                        get_string_default "apiKey" "" provider
+                        = ""
+                      then
+                        set_field "apiKey"
+                          (Json.String
+                             (get_string_default "apiKey" ""
+                                existing))
+                          provider
+                      else provider
+                    in
+                    let provider =
+                      match get_int "createdAt" provider with
+                      | Some _ -> provider
+                      | None -> (
+                          match get "createdAt" existing with
+                          | Some value ->
+                              set_field "createdAt" value provider
+                          | None -> provider)
+                    in
+                    set_field "groups"
+                      (Json.Array
+                         (List.map
+                            (fun group ->
+                              if get_strings "keys" group <> []
+                              then group
+                              else
+                                match
+                                  List.find_opt
+                                    (fun item ->
+                                      group_id item = group_id group
+                                      || get_string_default "name"
+                                           "" item
+                                         = get_string_default
+                                             "name" "" group)
+                                    (groups_of existing)
+                                with
+                                | Some old ->
+                                    set_field "keys"
+                                      (strings_json
+                                         (get_strings "keys" old))
+                                      group
+                                | None -> group)
+                            (groups_of provider)))
+                      provider)
+          in
+          let imported = List.map preserve_local imported in
+          let merged =
+            List.fold_left
+              (fun acc provider ->
+                let provider =
+                  set_field "updatedAt" (num_int (now_ms ()))
+                    provider
+                in
+                if
+                  List.exists
+                    (fun item ->
+                      provider_id item = provider_id provider)
+                    acc
+                then
+                  List.map
+                    (fun item ->
+                      if provider_id item = provider_id provider
+                      then provider
+                      else item)
+                    acc
+                else acc @ [ provider ])
+              (providers_of store) imported
+          in
+          (* backup providerSecrets re-apply after providers *)
+          let merged =
+            match (kind, get "providerSecrets" json) with
+            | `Backup, Some (Json.Array secrets) ->
+                List.fold_left
+                  (fun acc secret ->
+                    let pid =
+                      get_string_default "providerId" "" secret
+                    in
+                    let key =
+                      String.trim
+                        (get_string_default "apiKey" "" secret)
+                    in
+                    if pid = "" || key = "" then acc
+                    else
+                      List.map
+                        (fun provider ->
+                          if provider_id provider = pid then
+                            set_field "apiKey" (Json.String key)
+                              provider
+                          else provider)
+                        acc)
+                  merged secrets
+            | _ -> merged
+          in
+          let store = with_providers store merged in
+          save_store store;
+          let* _entries, warnings = sync store in
+          Ok
+            ((Printf.sprintf "cxu: imported %d providers (%s)"
+                (List.length imported) schema)
+            :: warnings)
     | "cxu-gateway", args -> (
         match args with
         | [] | [ "status" ] ->
@@ -4075,7 +4254,9 @@ let command_names =
     ("cxu-stats-reset", "Reset gateway request statistics");
     ("cxu-export", "Export providers profile JSON (no keys)");
     ("cxu-export-keys", "Export relay config WITH keys (secret)");
-    ("cxu-import", "Import providers profile JSON");
+    ("cxu-import", "Import profile/relay-config/backup JSON");
+    ("cxu-export-backup", "Export relay backup WITH keys (secret)");
+    ("cxu-import-backup", "Import relay backup JSON");
     ("cxu-gateway", "Loopback gateway status/start/stop/on/off");
     ("cxu-models", "Add/remove/move models in a group");
     ("cxu-catalog", "Import new-api catalog as model groups");
