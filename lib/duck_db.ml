@@ -401,6 +401,36 @@
    prove cold (>= 1ms); warm fetches keep today's
    span plan exactly.  See docs/DUCK-DB.md phase 51.
 
+   Phase 136: incremental compaction, first substep.
+   A snapshot rewrite (journal compaction) whose base is
+   the current DUCKDB7 file now reuses the segment and
+   index frames of tables untouched since that snapshot
+   verbatim -- checksum-verified while copying, kept at
+   their old offsets so index row offsets stay valid --
+   instead of materializing every table, re-encoding
+   every segment and rebuilding every index when the
+   journal only touched one small table.  Changed tables'
+   frames append past the old snapshot end; the directory
+   already points at arbitrary frame offsets, so no
+   format change, and reused tables stay lazy after the
+   rewrite.  Superseded frames become dead bytes inside
+   the snapshot (sparse holes in the temp file); once
+   dead bytes pass 1 MiB and a quarter of the reused
+   bytes, or the directory would grow, the rewrite falls
+   back to the old contiguous full rebuild, which
+   reclaims them.  Atomicity is unchanged (temp file,
+   fsync, rename); a corrupt reused frame fails the
+   compaction with the same classified message
+   materializing it raised, leaving file and journal
+   untouched.  [last_compaction_stats] reports the
+   reused/rebuilt/dead split of the last successful
+   snapshot rewrite.  Honest bound: reused bytes are
+   still read, verified and written to the temp file --
+   what is saved is materialization (RSS), re-encoding
+   and index rebuild, not the physical write; live
+   (already materialized) unchanged tables are not yet
+   reused.  See docs/DUCK-DB.md phase 136.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -685,6 +715,20 @@ type change = {
   ch_new : cell list option;
 }
 
+(* Phase 136: split of the last successful snapshot
+   rewrite (compaction): frames copied verbatim from the
+   base snapshot for untouched tables vs everything else
+   written (header, directory, changed tables' segment
+   and index frames), plus dead bytes left inside the
+   snapshot by superseded frames (0 on a contiguous
+   full rewrite). *)
+type compaction_stats = {
+  cs_reused_tables : int;
+  cs_reused_bytes : int;
+  cs_rebuilt_bytes : int;
+  cs_dead_bytes : int;
+}
+
 type db = {
   mutable tables : table list;
   mutable schema_version : int;
@@ -828,6 +872,9 @@ type db = {
   mutable lock_owner : int option;
   mutable lock_depth : int;
   mutable lock_pid : int;
+  (* phase 136: last successful snapshot rewrite split;
+     [None] until this db value rewrites a snapshot *)
+  mutable last_compaction : compaction_stats option;
 }
 
 type error = string
@@ -961,7 +1008,8 @@ let open_db () =
     sync_hash_cache = Hashtbl.create 16;
     read_buf = Bytes.empty;
     lock_mutex = Mutex.create (); lock_owner = None;
-    lock_depth = 0; lock_pid = Unix.getpid () }
+    lock_depth = 0; lock_pid = Unix.getpid ();
+    last_compaction = None }
 
 (* Phase 84: run [f] under [db]'s recursive lock.  One db
    value may be shared by threads of one process: every
@@ -8675,23 +8723,44 @@ type table_plan = {
   tp_span_offsets : int array;
   tp_span_lens : int array;
   tp_span_checksums : Bytes.t;
+  (* phase 136: [Some segments] when this table's segment
+     frames are copied verbatim from the base snapshot at
+     their old offsets (table untouched since that
+     snapshot, never materialized); [tp_rows]/spans are
+     then empty and the segment plan is the directory's *)
+  tp_reuse : snap_segment array option;
 }
 
 type snapshot_plan = {
   pl_tables : table_plan list;
-  pl_indexes : (key_index * table_plan * int) list;
+  (* per index: declaration, table plan, key column, and
+     phase 136 the base frame (offset, payload length) to
+     copy verbatim when the table is reused *)
+  pl_indexes :
+    (key_index * table_plan * int * (int * int) option) list;
   pl_header_frame : string;
   pl_dir_len : int;
   pl_dir_offset : int; (* frame offset of the directory *)
   pl_segments_end : int; (* offset where index frames begin *)
+  (* phase 136: frame bytes copied verbatim (reused
+     segment + index frames, trailers included) *)
+  pl_reused_bytes : int;
 }
 
-let snapshot_plan db =
+(* [reuse t] decides per table whether its base-snapshot
+   segment frames are copied verbatim (phase 136; the
+   caller checks eligibility).  [preserve_from] is the
+   append cursor for changed tables' segment frames in
+   that layout (the old snapshot end); [None] is the
+   historical contiguous layout right after the
+   directory. *)
+let snapshot_plan_gen db ~reuse ~preserve_from =
   List.iter
     (fun t ->
-      match materialize_classified t with
-      | Ok () -> ()
-      | Error e -> raise (Classified_error e))
+      if reuse t = None then
+        match materialize_classified t with
+        | Ok () -> ()
+        | Error e -> raise (Classified_error e))
     db.tables;
   let indexes =
     List.filter_map
@@ -8712,6 +8781,42 @@ let snapshot_plan db =
   let plans =
     List.map
       (fun t ->
+        match reuse t with
+        | Some snap_segments ->
+            let cols = index_cols_of t in
+            let indexed = cols <> [] in
+            let first = ref 0 in
+            let segments =
+              Array.map
+                (fun seg ->
+                  let entry = (!first, seg.seg_rows, seg.seg_len) in
+                  first := !first + seg.seg_rows;
+                  entry)
+                snap_segments
+            in
+            { tp_table = t;
+              tp_rows = [||];
+              tp_sizes = [||];
+              tp_meta_totals = [||];
+              tp_segments = segments;
+              tp_seg_offsets =
+                Array.map (fun seg -> seg.seg_offset) snap_segments;
+              (* packed iff the base directory carries chunk
+                 tables (empty table: the historical
+                 indexed decision, no chunk bytes either
+                 way) *)
+              tp_packed =
+                if Array.length snap_segments = 0 then indexed
+                else snap_segments.(0).seg_chunks <> "";
+              tp_need_checksum = false;
+              tp_indexed = indexed;
+              tp_chunk_tables =
+                Array.map (fun seg -> seg.seg_chunks) snap_segments;
+              tp_span_offsets = [||];
+              tp_span_lens = [||];
+              tp_span_checksums = Bytes.empty;
+              tp_reuse = Some snap_segments }
+        | None ->
         let n = List.length t.rows in
         let rows = Array.make n [] in
         let fill = ref (n - 1) in
@@ -8802,7 +8907,8 @@ let snapshot_plan db =
           tp_span_checksums =
             if indexed && not packed_guaranteed then
               Bytes.create (8 * n)
-            else Bytes.empty })
+            else Bytes.empty;
+          tp_reuse = None })
       db.tables
   in
   let chunk_table_len tp payload_len =
@@ -8836,25 +8942,64 @@ let snapshot_plan db =
   in
   let header_frame = frame (header_payload db) in
   let dir_offset = String.length magic_v7 + String.length header_frame in
-  let pos = ref (dir_offset + 4 + dir_len + 8) in
+  let pos =
+    ref
+      (match preserve_from with
+       | Some cursor -> cursor
+       | None -> dir_offset + 4 + dir_len + 8)
+  in
   List.iter
     (fun tp ->
-      Array.iteri
-        (fun si (_, _, payload_len) ->
-          tp.tp_seg_offsets.(si) <- !pos;
-          pos := !pos + 4 + payload_len + 8)
-        tp.tp_segments)
+      if tp.tp_reuse = None then
+        Array.iteri
+          (fun si (_, _, payload_len) ->
+            tp.tp_seg_offsets.(si) <- !pos;
+            pos := !pos + 4 + payload_len + 8)
+          tp.tp_segments)
     plans;
   let plan_of t =
     List.find (fun tp -> tp.tp_table == t) plans
   in
+  let pl_indexes =
+    List.map
+      (fun (ki, t, col) ->
+        let tp = plan_of t in
+        let reuse_frame =
+          match tp.tp_reuse with
+          | Some _ -> ki.ki_snap
+          | None -> None
+        in
+        (ki, tp, col, reuse_frame))
+      indexes
+  in
+  let reused_bytes =
+    List.fold_left
+      (fun acc tp ->
+        match tp.tp_reuse with
+        | None -> acc
+        | Some segments ->
+            acc
+            + Array.fold_left
+                (fun a seg -> a + 4 + seg.seg_len + 8)
+                0 segments)
+      0 plans
+    + List.fold_left
+        (fun acc (_, _, _, reuse_frame) ->
+          match reuse_frame with
+          | Some (_, len) -> acc + 4 + len + 8
+          | None -> acc)
+        0 pl_indexes
+  in
   { pl_tables = plans;
-    pl_indexes =
-      List.map (fun (ki, t, col) -> (ki, plan_of t, col)) indexes;
+    pl_indexes;
     pl_header_frame = header_frame;
     pl_dir_len = dir_len;
     pl_dir_offset = dir_offset;
-    pl_segments_end = !pos }
+    pl_segments_end = !pos;
+    pl_reused_bytes = reused_bytes }
+
+let snapshot_plan db =
+  snapshot_plan_gen db ~reuse:(fun _ -> None) ~preserve_from:None
 
 (* Build one segment payload exact-size in place (phase
    34 form), recording absolute row spans and checksums
@@ -8925,7 +9070,7 @@ let directory_payload plan snapshot_end index_offsets =
     plan.pl_tables;
   put_u32 buf (List.length plan.pl_indexes);
   List.iter2
-    (fun (ki, _, _) (offset, len) ->
+    (fun (ki, _, _, _) (offset, len) ->
       put_str buf ki.ki_table;
       put_str buf ki.ki_column;
       put_u64 buf offset;
@@ -16474,6 +16619,136 @@ let write_atomic path data =
       unlink_tmp ();
       Error (classified Other_error msg)
 
+(* Phase 136 reuse candidates for a snapshot rewrite of
+   the base file itself: verify the file on disk is still
+   the base this db loaded (inode, size, magic, header
+   and directory frame checksums, directory snapshot end)
+   and return a per-table eligibility predicate plus the
+   old directory length.  Any doubt returns [None] and
+   the rewrite takes the historical full path, whose
+   materialize guards then produce exactly the errors
+   they always did (replaced base, corrupt segment).
+   A table is eligible only when nothing since the base
+   snapshot can have changed its logical rows: still
+   lazy with empty overlay, not stale, no pending
+   journal op naming it, segment row counts matching,
+   every declared index carrying a persisted frame
+   inside the snapshot, segment frames inside the
+   snapshot past the old directory, and chunk tables
+   either all absent (unpacked) or all exactly the
+   DUCKDB7 sub-chunk tables (packed). *)
+let reuse_candidates db path =
+  if
+    db.base_format <> 7 || db.base_path <> Some path
+    || db.snapshot_len <= 0
+  then None
+  else
+    match db.base_ino with
+    | None -> None
+    | Some ino -> (
+        let fd_ref = ref None in
+        try
+          let fd = Unix.openfile path [ Unix.O_RDONLY ] 0 in
+          fd_ref := Some fd;
+          let st = Unix.fstat fd in
+          if
+            st.Unix.st_ino <> ino
+            || not
+                 (st.Unix.st_size = db.base_len
+                 || (db.base_torn && st.Unix.st_size > db.base_len))
+          then raise Exit;
+          if read_exact_at fd 0 (String.length magic_v7) <> magic_v7
+          then raise Exit;
+          let dir_offset = String.length magic_v7 + 4 + 5 + 8 in
+          let header = read_frame_at 7 fd (String.length magic_v7) 5 in
+          if
+            header.[0] <> 'H'
+            || u32_of_string header 1 <> db.schema_version
+          then raise Exit;
+          let old_dir_len =
+            u32_of_string (read_exact_at fd dir_offset 4) 0
+          in
+          if old_dir_len < 1 || old_dir_len > max_record_bytes then
+            raise Exit;
+          let directory = read_frame_at 7 fd dir_offset old_dir_len in
+          if
+            directory.[0] <> 'G'
+            || String.get_int64_be directory 1
+               <> Int64.of_int db.snapshot_len
+          then raise Exit;
+          let old_dir_end = dir_offset + 4 + old_dir_len + 8 in
+          if old_dir_end > db.snapshot_len then raise Exit;
+          let touched = Hashtbl.create 16 in
+          List.iter
+            (fun op -> Hashtbl.replace touched (journal_op_table op) ())
+            db.journal;
+          let frame_inside offset len =
+            offset >= old_dir_end && len >= 1
+            && len <= max_record_bytes
+            && offset + 4 + len + 8 <= db.snapshot_len
+          in
+          let reuse t =
+            match t.snap with
+            | Some st
+              when st.st_path = path && st.st_format = 7
+                   && st.st_ino = Some ino && not t.snap_stale
+                   && t.rows = [] && not (overlay_nonempty t)
+                   && not (Hashtbl.mem touched t.name) ->
+                let segments = st.st_segments in
+                let rows_ok =
+                  Array.fold_left
+                    (fun acc seg -> acc + seg.seg_rows)
+                    0 segments
+                  = t.row_count
+                in
+                let segments_ok =
+                  Array.for_all
+                    (fun seg ->
+                      frame_inside seg.seg_offset seg.seg_len
+                      && (seg.seg_chunks = ""
+                         || (seg.seg_chunk_bytes = seg_chunk_bytes
+                            && String.length seg.seg_chunks
+                               = ((seg.seg_len + seg_chunk_bytes - 1)
+                                  / seg_chunk_bytes)
+                                 * 8)))
+                    segments
+                in
+                let packed_flags =
+                  Array.map (fun seg -> seg.seg_chunks <> "") segments
+                in
+                let packed_consistent =
+                  Array.length packed_flags = 0
+                  || Array.for_all
+                       (fun f -> f = packed_flags.(0))
+                       packed_flags
+                in
+                let indexes_ok =
+                  List.for_all
+                    (fun ki ->
+                      ki.ki_table <> t.name
+                      ||
+                      match ki.ki_snap with
+                      | Some (offset, len) ->
+                          frame_inside offset len
+                          && column_index t.columns ki.ki_column
+                             <> None
+                      | None -> false)
+                    db.indexes
+                in
+                if
+                  rows_ok && segments_ok && packed_consistent
+                  && indexes_ok
+                then Some segments
+                else None
+            | _ -> None
+          in
+          Some (fd, old_dir_len, reuse)
+        with _ ->
+          (match !fd_ref with
+           | Some fd -> (try Unix.close fd with Unix.Unix_error _ -> ())
+           | None -> ());
+          None)
+
 let save_snapshot db path =
   let tmp = ref None in
   let unlink_tmp () =
@@ -16481,8 +16756,40 @@ let save_snapshot db path =
     | Some t -> (try Unix.unlink t with Unix.Unix_error _ -> ())
     | None -> ()
   in
+  let reuse_ctx = reuse_candidates db path in
+  let close_old () =
+    match reuse_ctx with
+    | Some (fd, _, _) ->
+        (try Unix.close fd with Unix.Unix_error _ -> ())
+    | None -> ()
+  in
   try
-    let plan = snapshot_plan db in
+    (* phase 136: try the offset-preserving reuse layout;
+       fall back to the contiguous full rewrite when
+       nothing is reusable, the directory would grow into
+       the reused frames, or dead bytes from superseded
+       frames pass the reclaim threshold *)
+    let plan, dead_bytes =
+      match reuse_ctx with
+      | Some (_, old_dir_len, reuse) ->
+          let plan =
+            snapshot_plan_gen db ~reuse
+              ~preserve_from:(Some db.snapshot_len)
+          in
+          let dead =
+            db.snapshot_len - plan.pl_dir_offset
+            - (4 + plan.pl_dir_len + 8)
+            - plan.pl_reused_bytes
+          in
+          if
+            plan.pl_reused_bytes > 0
+            && plan.pl_dir_len <= old_dir_len && dead >= 0
+            && not (dead > 1024 * 1024 && dead * 4 > plan.pl_reused_bytes)
+          then (plan, dead)
+          else (snapshot_plan db, 0)
+      | None -> (snapshot_plan db, 0)
+    in
+    let preserving = plan.pl_reused_bytes > 0 in
     let tmp_name, fd = open_unique_tmp path in
     tmp := Some tmp_name;
     let snapshot_end = ref 0 in
@@ -16498,28 +16805,63 @@ let save_snapshot db path =
            temp file, removed by the handler below. *)
         let pos = ref 0 in
         let len_buf = Bytes.create 4 in
-        let write_frame payload =
+        let write_frame_at offset payload =
+          ignore (Unix.lseek fd offset Unix.SEEK_SET);
           Bytes.set_int32_be len_buf 0
             (Int32.of_int (String.length payload));
           write_all fd (Bytes.unsafe_to_string len_buf);
           write_all fd payload;
-          write_all fd (lane64_bytes payload);
+          write_all fd (lane64_bytes payload)
+        in
+        let write_frame payload =
+          write_frame_at !pos payload;
           pos := !pos + 4 + String.length payload + 8
+        in
+        (* phase 136: copy a base frame verbatim at its old
+           offset, verifying its checksum first; a corrupt
+           reused frame fails with the same classified
+           message materializing it raised, and the temp
+           file is discarded by the handler below *)
+        let copy_frame offset len =
+          let old_fd =
+            match reuse_ctx with
+            | Some (old_fd, _, _) -> old_fd
+            | None -> assert false
+          in
+          let payload =
+            try read_frame_at 7 old_fd offset len with
+            | Corrupt msg ->
+                raise
+                  (Classified_error
+                     (classified Corrupt_file
+                        ("corrupt db file: " ^ msg)))
+            | Unix.Unix_error (e, _, _) ->
+                raise
+                  (Classified_error
+                     (classified Io_error
+                        ("load: " ^ Unix.error_message e)))
+          in
+          write_frame_at offset payload
         in
         write_all fd magic_v7;
         write_all fd plan.pl_header_frame;
-        pos := plan.pl_dir_offset;
-        ignore
-          (Unix.lseek fd
-             (plan.pl_dir_offset + 4 + plan.pl_dir_len + 8)
-             Unix.SEEK_SET);
-        pos := plan.pl_dir_offset + 4 + plan.pl_dir_len + 8;
+        (* append cursor: past the old snapshot in the
+           preserving layout (reused frames keep their
+           offsets, superseded frames stay as dead holes),
+           right after the directory slot otherwise *)
+        pos :=
+          if preserving then db.snapshot_len
+          else plan.pl_dir_offset + 4 + plan.pl_dir_len + 8;
         List.iter
           (fun tp ->
             Array.iteri
-              (fun si _ ->
-                assert (!pos = tp.tp_seg_offsets.(si));
-                write_frame (build_segment_payload tp si))
+              (fun si (_, _, payload_len) ->
+                match tp.tp_reuse with
+                | Some _ ->
+                    copy_frame tp.tp_seg_offsets.(si) payload_len
+                | None ->
+                    assert (!pos = tp.tp_seg_offsets.(si));
+                    write_frame (build_segment_payload tp si))
               tp.tp_segments)
           plan.pl_tables;
         assert (!pos = plan.pl_segments_end);
@@ -16529,7 +16871,13 @@ let save_snapshot db path =
         let rows_cache = ref None in
         let index_offsets =
           List.map
-            (fun (ki, tp, col) ->
+            (fun (ki, tp, col, reuse_frame) ->
+              match reuse_frame with
+              | Some (offset, len) ->
+                  copy_frame offset len;
+                  index_segments := (ki, (offset, len)) :: !index_segments;
+                  (offset, len)
+              | None ->
               let rows =
                 match !rows_cache with
                 | Some (cached_tp, rows) when cached_tp == tp ->
@@ -16554,8 +16902,7 @@ let save_snapshot db path =
             plan.pl_indexes
         in
         snapshot_end := !pos;
-        ignore (Unix.lseek fd plan.pl_dir_offset Unix.SEEK_SET);
-        write_frame
+        write_frame_at plan.pl_dir_offset
           (directory_payload plan !snapshot_end index_offsets);
         Unix.fsync fd);
     Unix.rename tmp_name path;
@@ -16580,6 +16927,28 @@ let save_snapshot db path =
     db.base_torn <- false;
     db.base_torn_bytes <- 0;
     db.base_format <- 7;
+    (* phase 136: reused tables stay lazy; their segment
+       offsets are unchanged, only the inode moved.  The
+       parsed-segment cache spans are payload-relative
+       and stay valid *)
+    List.iter
+      (fun tp ->
+        match (tp.tp_reuse, tp.tp_table.snap) with
+        | Some _, Some st ->
+            tp.tp_table.snap <- Some { st with st_ino = db.base_ino }
+        | _ -> ())
+      plan.pl_tables;
+    db.last_compaction <-
+      Some
+        { cs_reused_tables =
+            List.fold_left
+              (fun acc tp ->
+                if tp.tp_reuse = None then acc else acc + 1)
+              0 plan.pl_tables;
+          cs_reused_bytes = plan.pl_reused_bytes;
+          cs_rebuilt_bytes = !snapshot_end - plan.pl_reused_bytes;
+          cs_dead_bytes = dead_bytes };
+    close_old ();
     Hashtbl.clear db.chunk_cache;
     db.last_packed_seg <- None;
     db.chunk_arena <- [];
@@ -16623,23 +16992,28 @@ let save_snapshot db path =
   with
   | Unix.Unix_error (e, _, _) ->
       unlink_tmp ();
+      close_old ();
       Error (classified Io_error ("save: " ^ Unix.error_message e))
   | Short_write ->
       unlink_tmp ();
+      close_old ();
       Error (classified Io_error "save: short write")
   | Classified_error e ->
       (* lazy-segment materialize failure, already
          classified corrupt/io at its source; message is
          the historical bare materialize message *)
       unlink_tmp ();
+      close_old ();
       Error e
   | Corrupt msg ->
       (* encode-time bound violations on in-memory rows:
          not file corruption *)
       unlink_tmp ();
+      close_old ();
       Error (classified Other_error ("save: " ^ msg))
   | Failure msg ->
       unlink_tmp ();
+      close_old ();
       Error (classified Other_error msg)
 
 (* Append journaled ops to the base file.  Caller has verified
@@ -16821,6 +17195,10 @@ let compaction_due db =
    a soft threshold and compaction is owed at the next
    idle save / explicit [compact] / hard-bound save *)
 let compaction_pending db = compaction_due db
+
+(* phase 136: reused/rebuilt/dead split of the last
+   successful snapshot rewrite on this db value *)
+let last_compaction_stats db = db.last_compaction
 
 let set_journal_compaction db ~max_frames ~max_bytes =
   if max_frames < 1 || max_bytes < 1 then
@@ -19113,6 +19491,9 @@ let compaction_due db =
 
 let compaction_pending db =
   with_db_lock db (fun () -> compaction_pending db)
+
+let last_compaction_stats db =
+  with_db_lock db (fun () -> last_compaction_stats db)
 
 let set_journal_compaction db ~max_frames ~max_bytes =
   with_db_lock db (fun () -> set_journal_compaction db ~max_frames ~max_bytes)
