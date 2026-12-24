@@ -2154,6 +2154,34 @@ let put_session_sqlite store ?location (session : Session.t) =
 let duck_with_v2 (store : t) f =
   Duck_backend.with_duck "session_v2" store.path store.duck_token f
 
+(* phase 119: classified twins throughout the session_v2
+   family; a corrupt segment is an Error (or the historical
+   plain-shape default) plus a stderr line, never a silent
+   Ok None / Ok [] / Ok false. *)
+let session_v2_read_error label (e : Duck_db.classified_error) =
+  Printf.eprintf "session_v2 duck backend: %s failed: %s\n%!" label
+    e.Duck_db.message;
+  Error (Sqlite_error e.Duck_db.message)
+
+(* caller-shape refusals (FK, column count) keep their
+   historical silent Error; only classified storage
+   failures (corrupt/io/...) report to stderr *)
+let session_v2_write_error label (e : Duck_db.classified_error) =
+  if e.Duck_db.kind <> Duck_db.Other_error then
+    Printf.eprintf "session_v2 duck backend: %s failed: %s\n%!" label
+      e.Duck_db.message;
+  Error (Invalid e.Duck_db.message)
+
+(* classified FK parent check: a corrupt project table
+   reports its corruption, a truly missing project keeps
+   the historical FK message verbatim *)
+let session_v2_fk_project_classified duck id =
+  match Duck_db.project_get_classified duck id with
+  | Ok (Some _) -> Ok ()
+  | Ok None ->
+      Duck_db.fk_error_classified "session_v2" "project_id" "project"
+  | Error _ as e -> e
+
 let cell_text_opt = function
   | None -> Duck_db.Null
   | Some v -> Duck_db.Text v
@@ -2260,13 +2288,16 @@ let put_session_duck_gen ~persist store ?location (session : Session.t) =
   duck_with_v2 store (fun state ->
       if state.broken <> None then Error (Invalid "duck backend broken")
       else
-        match Duck_db.session_v2_get state.duck session.Session.id with
-        | None when location = None ->
+        match
+          Duck_db.session_v2_get_classified state.duck session.Session.id
+        with
+        | Error e -> session_v2_write_error "get" e
+        | Ok None when location = None ->
             Error
               (Invalid
                  "session_location is required to insert a new session row \
                   (project_id, directory, slug, version are NOT NULL)")
-        | existing ->
+        | Ok existing ->
             let base =
               match existing with
               | Some row -> row
@@ -2300,18 +2331,18 @@ let put_session_duck_gen ~persist store ?location (session : Session.t) =
             let fk =
               match location with
               | Some loc ->
-                  Duck_db.fk_project state.duck "session_v2"
+                  session_v2_fk_project_classified state.duck
                     loc.project_id
               | None -> Ok ()
             in
             match
               Result.bind fk (fun () ->
-                  Duck_db.session_v2_upsert state.duck row)
+                  Duck_db.session_v2_upsert_classified state.duck row)
             with
             | Ok () ->
                 if persist then Duck_backend.persist "session_v2" state;
                 Ok session
-            | Error msg -> Error (Invalid msg))
+            | Error e -> session_v2_write_error "put" e)
 
 let put_session_duck store ?location session =
   put_session_duck_gen ~persist:true store ?location session
@@ -2732,8 +2763,15 @@ let list_session_assets (store : t) session_id =
            if state.broken <> None then []
            else
              let revert_seq =
-               match Duck_db.session_v2_get state.duck session_id with
-               | Some cells -> (
+               match
+                 Duck_db.session_v2_get_classified state.duck session_id
+               with
+               | Error e ->
+                   Printf.eprintf
+                     "session_v2 duck backend: get failed: %s\n%!"
+                     e.Duck_db.message;
+                   None
+               | Ok (Some cells) -> (
                    match List.nth_opt cells 23 with
                    | Some (Duck_db.Text revert) -> (
                        match Json.parse revert with
@@ -2745,7 +2783,7 @@ let list_session_assets (store : t) session_id =
                            | _ -> None)
                        | _ -> None)
                    | _ -> None)
-               | None -> None
+               | Ok None -> None
              in
              Duck_db.session_asset_list_session state.duck session_id
              |> List.filter (fun (r : Duck_db.session_asset_row) ->
@@ -3062,8 +3100,15 @@ let duck_session_location (store : t) session_id =
   duck_with store (fun state ->
       if state.broken <> None then (Sys.getcwd (), None)
       else
-        match Duck_db.session_v2_get state.duck session_id with
-        | Some cells -> (
+        match
+          Duck_db.session_v2_get_classified state.duck session_id
+        with
+        | Error e ->
+            Printf.eprintf
+              "session_v2 duck backend: get failed: %s\n%!"
+              e.Duck_db.message;
+            (Sys.getcwd (), None)
+        | Ok (Some cells) -> (
             let text i =
               match List.nth_opt cells i with
               | Some (Duck_db.Text v) -> Some v
@@ -3072,7 +3117,7 @@ let duck_session_location (store : t) session_id =
             match text 7 with
             | Some directory -> (directory, text 2)
             | None -> (Sys.getcwd (), None))
-        | None -> (Sys.getcwd (), None))
+        | Ok None -> (Sys.getcwd (), None))
 
 (* Phase 45: batch form for save_session initial/changed
    writes.  The per-message form took the duck file lock
@@ -3312,9 +3357,16 @@ let append_message store session_id message =
               | Ok seq -> (
                   match duck_insert_parts state.duck part_rows with
                   | Ok () ->
-                      ignore
-                        (Duck_db.session_v2_touch state.duck
-                           session_id (now_ms ()));
+                      (match
+                         Duck_db.session_v2_touch_classified state.duck
+                           session_id (now_ms ())
+                       with
+                       | Ok _ -> ()
+                       | Error e ->
+                           Printf.eprintf
+                             "session_v2 duck backend: touch failed: \
+                              %s\n%!"
+                             e.Duck_db.message);
                       Duck_backend.persist "session_message" state;
                       Ok seq
                   | Error msg ->
@@ -5459,8 +5511,13 @@ let list_sessions_sqlite store ?(order = Session_store.Desc)
    [session_of_row] already decodes. *)
 let duck_session_row (store : t) session_id =
   duck_with_v2 store (fun state ->
-      if state.broken <> None then None
-      else Duck_db.session_v2_get state.duck session_id)
+      if state.broken <> None then Ok None
+      else
+        match
+          Duck_db.session_v2_get_classified state.duck session_id
+        with
+        | Ok row -> Ok row
+        | Error e -> session_v2_read_error "get" e)
 
 let cells_to_row cells =
   List.map
@@ -5482,8 +5539,9 @@ let get_session store session_id =
           else Some (duck_stamp_of_state state))
     in
     match duck_session_row store session_id with
-    | None -> Ok None
-    | Some cells ->
+    | Error _ as e -> e
+    | Ok None -> Ok None
+    | Ok (Some cells) ->
         let* session = session_of_row (cells_to_row cells) in
         let* history =
           messages store session_id ~order:Session_store.Asc ()
@@ -5508,8 +5566,9 @@ let get_session_metadata store session_id =
     get_session_metadata_sqlite store session_id
   else
     match duck_session_row store session_id with
-    | None -> Ok None
-    | Some cells ->
+    | Error _ as e -> e
+    | Ok None -> Ok None
+    | Ok (Some cells) ->
         let* session = session_of_row (cells_to_row cells) in
         Ok (Some session)
 
@@ -5562,23 +5621,28 @@ let list_sessions store ?(order = Session_store.Desc)
     list_sessions_sqlite store ~order ~parent ?search ?directory
       ?project_id ?archived ~limit ()
   else
-    let rows =
+    let* rows =
       duck_with_v2 store (fun state ->
-          if state.broken <> None then []
+          if state.broken <> None then Ok []
           else
             (* phase 42: a parent/project-scoped list probes
                that key's rows instead of materializing every
                session; [keep] below re-checks every filter
                on the subset, so semantics are unchanged.
-               Unscoped/search lists are genuine full scans. *)
+               Unscoped/search lists are genuine full scans.
+               Phase 119: a failed probe/scan is a classified
+               Error, never a silent empty list. *)
             let keyed column value =
               match
-                Duck_db.keyed_rows_opt state.duck "session_v2" column
+                Duck_db.keyed_rows_classified_opt state.duck
+                  "session_v2" column
                   (Duck_db.Text value)
               with
               | Some (Ok rows) ->
-                  Some (List.filter (fun r -> List.length r = 37) rows)
-              | Some (Error _) -> Some []
+                  Some
+                    (Ok (List.filter (fun r -> List.length r = 37) rows))
+              | Some (Error e) ->
+                  Some (session_v2_read_error "list" e)
               | None -> None
             in
             match
@@ -5590,7 +5654,12 @@ let list_sessions store ?(order = Session_store.Desc)
                    | None -> None))
             with
             | Some rows -> rows
-            | None -> Duck_db.session_v2_all state.duck)
+            | None -> (
+                match
+                  Duck_db.session_v2_all_classified state.duck
+                with
+                | Ok rows -> Ok rows
+                | Error e -> session_v2_read_error "list" e))
     in
     let cell row i = List.nth row i in
     let text row i =
@@ -5664,9 +5733,12 @@ let session_v2_update_columns (store : t) session_id updates =
         if state.broken <> None then
           Error (Invalid "session_v2 duck backend broken")
         else
-          match Duck_db.session_v2_get state.duck session_id with
-          | None -> Ok false
-          | Some cells ->
+          match
+            Duck_db.session_v2_get_classified state.duck session_id
+          with
+          | Error e -> session_v2_write_error "get" e
+          | Ok None -> Ok false
+          | Ok (Some cells) ->
               let cells' =
                 List.mapi
                   (fun i cell ->
@@ -5677,11 +5749,13 @@ let session_v2_update_columns (store : t) session_id updates =
                     | Some (Some value) -> Duck_db.Text value)
                   cells
               in
-              match Duck_db.session_v2_upsert state.duck cells' with
+              match
+                Duck_db.session_v2_upsert_classified state.duck cells'
+              with
               | Ok () ->
                   Duck_backend.persist "session_v2" state;
                   Ok true
-              | Error msg -> Error (Invalid msg))
+              | Error e -> session_v2_write_error "put" e)
   else
     let sets =
       updates
@@ -5704,8 +5778,15 @@ let session_v2_location_rows (store : t) =
     duck_with_v2 store (fun state ->
         if state.broken <> None then []
         else
-          Duck_db.session_v2_all state.duck
-          |> List.map (fun cells ->
+          match Duck_db.session_v2_all_classified state.duck with
+          | Error e ->
+              Printf.eprintf
+                "session_v2 duck backend: list failed: %s\n%!"
+                e.Duck_db.message;
+              []
+          | Ok rows ->
+              rows
+              |> List.map (fun cells ->
                  let row = cells_to_row cells in
                  List.map
                    (fun i -> List.nth_opt row i |> Option.join)
@@ -7588,12 +7669,19 @@ let session_environment_ready (store : t) session_id =
       (fun state ->
         if state.broken <> None then true
         else
-          match Duck_db.session_v2_get state.duck session_id with
-          | Some cells -> (
+          match
+            Duck_db.session_v2_get_classified state.duck session_id
+          with
+          | Error e ->
+              Printf.eprintf
+                "session_v2 duck backend: get failed: %s\n%!"
+                e.Duck_db.message;
+              true
+          | Ok (Some cells) -> (
               match List.nth_opt cells 2 with
               | Some (Duck_db.Text _) -> false
               | _ -> true)
-          | None -> true)
+          | Ok None -> true)
   else
     match
       query_one store [ "workspace_id" ]
@@ -7915,7 +8003,14 @@ type stats_duck_session = {
 }
 
 let stats_duck_sessions duck session_ids =
-  let rows = Duck_db.session_v2_all duck in
+  let rows =
+    match Duck_db.session_v2_all_classified duck with
+    | Ok rows -> rows
+    | Error e ->
+        Printf.eprintf "session_v2 duck backend: list failed: %s\n%!"
+          e.Duck_db.message;
+        []
+  in
   let text cells i =
     match List.nth_opt cells i with
     | Some (Duck_db.Text v) -> Some v

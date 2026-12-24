@@ -11486,3 +11486,96 @@ None、update/activate/remove 静默 Ok false（stderr
   fk_project 探针、space/machine_link/session_search/
   v1_migration 等其余 plain 调用方、增量压实、重复
   强制键双文档语义、doclist index 页性能。
+
+## 第一百一十九阶段（2026-12-24，session_v2 调用方改线）
+
+选题理由：phase118 后 grep lib/ 核 plain 吞错面，边际
+最高是 sqlite_store 内联 session_v2 族——核心会话面、
+真实调用方遍布，classified 双子 phase99 已备好但调用
+方从未改线：get_session/get_session_metadata 把损坏
+段静默读成 Ok None（会话被遗忘、create_session 随之
+在其上重建），list_sessions 静默 Ok []（全部会话消
+失，parent/project keyed 探针同样吞错），
+session_v2_update_columns 静默 Ok false（误报不存
+在），put_session 存在探针见 None 后或误报
+session_location 必填、或带 location 盲插重复 id 行
+（其 fk_project 探针把 project 段损坏误报成 project
+不存在）；location_rows/environment_ready/stats 扫
+描/asset revert 探针/session location/append touch
+等 plain 形状读同样无声吞错。space/machine_link/
+session_search/v1_migration 静默读为主、无核心写面，
+边际次之。只合成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+200 行 session_v2（同一 project、title sestitleNNNNN）
+的 duck 文件，翻转 sestitle00042 一字节后：get/
+metadata 静默 Ok None、list（无作用域与 project 作
+用域）静默 Ok []、location_rows 静默 []、put 已有/
+新 id 与 update_columns 静默误报（stderr 均无声）。
+修前新测试 5/12，七处损坏形全红。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/sqlite_store.ml session_v2 族全部 duck 调用改
+  classified 双子：put_session 的 get 探针/fk_project
+  探针/upsert、list_session_assets 的 revert 探针、
+  duck_session_location、append 的 touch、
+  duck_session_row（get/metadata）、list_sessions
+  （keyed 探针改 keyed_rows_classified_opt、全扫改
+  all_classified）、session_v2_update_columns、
+  session_v2_location_rows、session_environment_
+  ready、stats_duck_sessions，无一处再走 plain 面。
+- 形状不变：result 型 API 损坏读回 Error（Sqlite_
+  error 分类消息）并 stderr 报分类失败，不再 Ok
+  None/Ok []；写探针/upsert 失败回 Error（Invalid
+  消息）逐字不变（含 FK 消息逐字），不再 Ok false
+  误报、不盲插重复行，拒绝零写；plain 形状
+  （location_rows/environment_ready/stats/location/
+  revert 探针/touch）保留历史默认值、只加 stderr
+  分类失败行；FK/列数等 caller-shape 拒绝保持历史
+  静默 Error（只分类存储失败报 stderr）；broken 后
+  端历史行为不变。sqlite 路径逐字不变。
+
+### 诚实界
+
+- 只改 sqlite_store 内 session_v2 一族调用方；
+  session_search/v1_migration 的 session_v2 plain 调
+  用、session_message/session_part/session_asset 内
+  联面、space/machine_link、project_directory/
+  workspace 接线点（无 OCaml 调用方）仍走旧面，须逐
+  族改线才消除。
+- 写拒绝后须修复损坏重试；keyed 读只查所涉 chunk：
+  损坏 chunk 之外的行写入仍可成功（journal 追加），
+  同既有 classified 双子口径。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase119 12/12 ok（干净 duck get/
+  metadata/缺失、list 无作用域与 project 作用域顺
+  序、put 新/已有与 update_columns true/false、FK
+  消息逐字；损坏 get/metadata/list/project-list
+  Error 且 stderr 报失败、location_rows [] 但 stderr
+  报失败、put 已有/新与 update_columns 拒绝零写；
+  显式 sqlite 语义不变）。修前同 fixture 5/12（见复
+  现）。
+- phase19–118 基线 2987 逐个亲跑全过（phase77 计时
+  偶发红、单独复跑 18/18，第二轮序列内亦过）；加
+  phase119 共 2999。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite，第十九阶段清单）。
+  TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百一十八阶段清单不变；本阶段只改
+  session_v2 调用方改线，无格式与覆盖面变化。候选
+  尾巴余：session_search/v1_migration 的 session_v2
+  plain 调用、session_message/session_part/
+  session_asset 内联面、space/machine_link、
+  project_directory/workspace 接线点、增量压实、重
+  复强制键双文档语义、doclist index 页性能。
