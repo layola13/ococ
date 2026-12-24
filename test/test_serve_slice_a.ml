@@ -7216,4 +7216,88 @@ let () =
       && ok "return;" Message.Null
       && ok "const z = 1;" Message.Null));
 
+
+  (* D69 (muse 91474): Shell_cleanup -- one direct test call before
+     this face (expired-across-projects in test_ut_core8). Pins the
+     remainder: output-file pattern edges, strict retention
+     boundary, running-process file protection, the terminate
+     matrix (stale/gone/fresh, exited_at fallback), and no-op
+     shapes (missing root, non-project entries, named subdirs). *)
+  (let module SC = Shell_cleanup in
+   let now = 1_800_000_000. in
+   let cutoff = now -. SC.retention_seconds in
+   check "D69 retention is seven days"
+     (SC.directory = "shell" && SC.retention_seconds = 604_800.);
+   check "D69 output file pattern accepts"
+     (SC.is_output_file "sh_0123456789ab.out"
+      && SC.is_output_file "sh_0123456789abXYZ.out"
+      && SC.is_output_file "sh_ffffffffffff.out");
+   check "D69 output file pattern rejects"
+     (not (SC.is_output_file "sh_0123456789a.out")
+      && not (SC.is_output_file "sh_0123456789AB.out")
+      && not (SC.is_output_file "sh_0123456789ag.out")
+      && not (SC.is_output_file "sh_0123456789ab.out.bak")
+      && not (SC.is_output_file "sh_0123456789ab")
+      && not (SC.is_output_file "xh_0123456789ab.out"));
+   let root =
+     Filename.concat (Filename.get_temp_dir_name ())
+       (Printf.sprintf "ocaml-d69-%d-%d" (Unix.getpid ())
+          (Random.int 1_000_000))
+   in
+   let write path mtime =
+     Tool_output.ensure_dir (Filename.dirname path);
+     Tool_output.write_file path "x";
+     Unix.utimes path now mtime;
+     path
+   in
+   let proj = Filename.concat root "shell/proj" in
+   let at name = Filename.concat proj name in
+   let boundary = write (at "sh_aaaaaaaaaaaa.out") cutoff in
+   let just_old = write (at "sh_bbbbbbbbbbbb.out") (cutoff -. 1.) in
+   let running_file = write (at "sh_cccccccccccc.out") (cutoff -. 100.) in
+   let fresh_file = write (at "sh_dddddddddddd.out") now in
+   let stale_file = write (at "sh_eeeeeeeeeeee.out") now in
+   let started_file = write (at "sh_ffffffffffff.out") now in
+   let loose =
+     write
+       (Filename.concat root "shell/sh_999999999999.out")
+       (cutoff -. 100.)
+   in
+   Tool_output.ensure_dir (at "sh_111111111111.out");
+   let terminated = ref [] in
+   let proc id output_path running started_at exited_at : SC.process =
+     { id; output_path; running; started_at; exited_at }
+   in
+   SC.cleanup ~data_dir:root ~now
+     ~processes:
+       [
+         proc "run" running_file true (cutoff -. 100.) None;
+         proc "stale" stale_file false (cutoff -. 200.)
+           (Some (cutoff -. 1.));
+         proc "gone" (at "sh_222222222222.out") false now (Some now);
+         proc "fresh" fresh_file false now (Some now);
+         proc "started" started_file false (cutoff -. 1.) None;
+         proc "run-gone" (at "sh_333333333333.out") true
+           (cutoff -. 100.) None;
+       ]
+     ~terminate:(fun id -> terminated := id :: !terminated)
+     ();
+   check "D69 strict boundary kept just-old removed"
+     (Sys.file_exists boundary && not (Sys.file_exists just_old));
+   check "D69 running file protected fresh kept"
+     (Sys.file_exists running_file && Sys.file_exists fresh_file);
+   check "D69 loose file and named subdir untouched"
+     (Sys.file_exists loose
+      && Sys.file_exists (at "sh_111111111111.out"));
+   check "D69 terminate stale gone and started-fallback only"
+     (List.sort compare !terminated = [ "gone"; "stale"; "started" ]);
+   let direct_old = write (at "anything.txt") (cutoff -. 5.) in
+   let direct_fresh = write (at "keep.txt") now in
+   SC.cleanup_files ~now
+     [ direct_old; direct_fresh; at "missing.txt" ];
+   check "D69 cleanup_files direct and missing ignored"
+     (not (Sys.file_exists direct_old) && Sys.file_exists direct_fresh);
+   SC.cleanup ~data_dir:(Filename.concat root "nope") ~now ();
+   check "D69 missing data dir is a no-op" true);
+
   print_endline "test_serve_slice_a ok"
