@@ -3483,3 +3483,131 @@ prior segments plus ctrlshiftwire (TH_SEGMENT)
 and concatenates in oracle order. Pty --script
 ctrlshiftwire preset added. Mini Kit untouched;
 AJ2 not executed; nothing added to 25027.
+
+Acmovewire wiring landed (TUI85, parent
+8348d576e1e6 TUI84 ctrlshiftwire, cumulative
+620): segment acmovewire, tui_bin + tui_host
+orchestration only, no lib module re-ported, no
+new extern, payload/root untouched. Delta: lib
+tui_app.ml maps ctrl+p/n to Ctrl_p/Ctrl_n and
+lib tui_input.ml moves the autocomplete
+selection with wrap (autocomplete_move -1/+1)
+when ac is visible and keeps Continue when
+hidden, but the bin hw path never intercepted
+them: plain bytes 16/14 fell to ctrl-continue
+in the ke plain path and kitty ctrl p/n fell
+through th_ke_key to ctrl-continue (ctrlshift
+lowercasing routed p/n to the plain ctrl path,
+which has no p/n arm), so the ac selection
+could only move with the up/down arrows. ThHw
+gains an acmove switch, default off so every
+prior entry stays frozen and prior oracle lines
+stay byte-identical; the bin entry and the
+acmovewire script turn it on
+(ctrlshift/alt/legacy/undo/graphe/wide stay 1).
+Acmove on, the hw layer intercepts plain
+ctrl+p/n bytes (16/14, per unit inside a plain
+payload so arrival order and the ac state at
+that unit apply) and kitty key ctrl p/n
+(ctrl+shift uppercase code 80/78 and
+lowercase code with the shift bit both reach
+the same dispatch, meta alongside ctrl still
+dispatches the ctrl route first, as lib
+input_key_of_event). Ac visible: th_ac_move
+wraps the selection (selected +/- 1 modulo the
+option count, single-option and zero-option
+lists stay put) reusing the ac-up/ac-down
+labels, with no refresh, so the selection
+persists across moves and query/options stay
+untouched; the next edit unit refreshes and
+resets the selection exactly as before. Ac
+hidden: the ctrl-continue label and state are
+unchanged, no history recall (up/down arrows
+keep history), no edit or selection change.
+Paste state stays literal: pasted payloads
+delegate whole before the plain-unit loop, so
+16/14 and kitty p/n bytes inside bracketed
+paste insert verbatim. Line mode never paints,
+selects, or copies, as before, and the
+line-mode entry returns before the decoder is
+created. Not wired, disclosed per item:
+shift-tab agent.cycle / autocomplete reverse
+move (existing kind5 tab arm, no reverse ac
+move), super+z and super+shift+z undo/redo and
+super+a Select_all (the decoder folds
+super/hyper/meta into the meta bit, so they are
+indistinguishable from alt: super+p/n are
+meta-continue and do not move ac, super+z is
+meta-continue, super+a is meta
+Visual_line_home, not Select_all), legacy 0x1f
+ctrl+- byte (ctrl-continue; kitty CSI-u
+45;5u/46;5u/100;5u wired), modifyOtherKeys
+ESC[27;mods;code~, linux-console ESC[[A..E
+F1-F5, X10 mouse ESC[M + three bytes (SGR mouse
+only), rxvt SS3 lowercase ctrl arrows and SS3
+keypad finals, F13-F20 tildes 25~..34~, CSI E
+(center), CSI letter forms with a non-1 first
+field (ESC[5A, ESC[;5D), private-marker CSI
+bodies (? < > = $), alt split across reads (a
+lone ESC at the end of a read is a plain Escape
+immediately and the next read's char inserts
+plain; only a truncated utf8 tail after ESC is
+held in pending), ESC+ctrl-char / ESC+CR /
+ESC+LF / ESC+TAB meta-enter/meta-tab forms and
+ESC+BS (0x08) meta-backspace (plain Escape +
+the control byte; ESC+DEL is wired), visual
+wrap-row home/end for a wrapped prompt (no wrap
+width in ThEdit; logical-line fallback),
+pasted/mentions/files chip snapshot restore
+(text+cursor only), drive-phase ctrl+p/n keys
+poll-consumed while a submit drive runs, full
+UAX #29 segmentation (same host subset as
+graphewire/editwire/undowire), word-step
+grapheme classes, transcript off-screen stitch
++ sidebar/tab clip, dialog/tab/scrollbar/
+transcript mouse targets beyond the toast box,
+edge autoscroll, host clipboard spawn (no spawn
+extern; OSC52 only), editor real-exec, system
+theme generation, save_setting write-back,
+dialog-theme-list, theme toggle/ac dispatch,
+oklch full migration and the full token set
+(subset only). Script injections disclosed per
+item: reply| raw decoder bytes (the acmove
+cases feed real plain 16/14 bytes and kitty
+CSI-u bytes through th_decoder_feed, not ev|
+key injection, except the named ev|
+lowercase/uppercase+shift forms) plus
+edit|<key>/cursor|<n>, tdirs|/tfile|/tclear/
+tdisc and cfg|/tui|/envc|/mux|/speed|/accel|/
+now|/show|/dismiss/activate/tick and tp|
+transport settle as ctrlshiftwire.
+Caps/theme/paint/settle/mouse/selection/scroll/
+toast/manual/multiclick/themedisc/builtin/v2/
+wide/graphe/edit/undo/legacy/alt/ctrlshift
+semantics unchanged: caps scheme recorded
+only, theme cli.json semantics, focus-in/resize
+invalidate, sync/truecolor disclosure, mouse
+status facts, enter 1003h, selwire OSC52 copy,
+scrollwire speed/acceleration, toastwire
+queue/overlay, manualwire right/Ctrl+C copy +
+selection-key clear, multiclickwire word/line
+selection, themediscwire custom discovery,
+builtinwire 32 builtin v1 themes, v2wire
+opencode-classic + custom v2 paint subset,
+widewire display-width cells, graphewire
+grapheme paint/selection/multiclick/toast,
+editwire grapheme edit step/delete, undowire
+ctrl+-/ctrl+. undo/redo + ctrl+d Delete,
+legacywire legacy CSI/SS3 key decode, altwire
+alt/meta ESC-prefix decode, ctrlshiftwire
+ctrl+shift select/delete-line + ctrl letter
+lowercasing. Validation is native only: oracle
+double-run (byte mirror) + dump-sa + build-asm
+(SA_NO_INLINE=1, --fn-size-error 5000) + as/ld
+segmented run 0 diff; run-file disabled. The
+whole-harness native run exhausts the static
+256 MiB heap arena, so the runner executes the
+prior segments plus acmovewire (TH_SEGMENT) and
+concatenates in oracle order. Pty --script
+acmovewire preset added. Mini Kit untouched;
+AJ2 not executed; nothing added to 25027.

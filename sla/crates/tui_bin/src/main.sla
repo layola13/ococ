@@ -38,7 +38,8 @@
 // Delete, TUI82 legacywire legacy CSI/SS3
 // key decode, TUI83 altwire alt/meta ESC
 // prefix decode, TUI84 ctrlshiftwire
-// ctrl+shift select/delete-line).
+// ctrl+shift select/delete-line, TUI85
+// acmovewire ctrl+p/n autocomplete move).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -271,6 +272,22 @@ fn main() -> i64 {
     // mode never paints. Super folds to meta
     // in the decoder, so super+z /
     // super+shift+z / super+a Select_all stay
+    // unwired, disclosed. Acmovewire
+    // (TUI85): hw.acmove = 1 below -- the hw
+    // layer intercepts plain ctrl+p/n bytes
+    // (16/14) and kitty key ctrl p/n
+    // (ctrl+shift uppercase code and
+    // lowercase+shift same route, meta
+    // alongside still ctrl first, lib
+    // tui_app.ml Ctrl_p/Ctrl_n); ac visible
+    // th_ac_move wraps (lib tui_input.ml
+    // autocomplete_move -1/+1) reusing the
+    // ac-up/ac-down labels with no refresh,
+    // ac hidden keeps the ctrl-continue state
+    // unchanged (lib Continue, no history
+    // recall); paste state stays literal;
+    // line mode never paints. Shift-tab
+    // agent.cycle / ac reverse move stays
     // unwired, disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
@@ -290,6 +307,7 @@ fn main() -> i64 {
     hw.ke.undo = 1;
     hw.ke.alt = 1;
     hw.ke.ctrlshift = 1;
+    hw.acmove = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);
