@@ -1730,7 +1730,12 @@ let git_panel () =
     let status =
       Cxu_git_common.read_status (Cxu_git_common.cwd ())
     in
-    if not status.is_repository then
+    if status.error <> None then
+      (* git missing / corrupt repo / dubious ownership: show
+         the real error, never "not a repository" or clean *)
+      show_result "cxu git"
+        (Error (Option.value status.error ~default:"git failed"))
+    else if not status.is_repository then
       show_result "cxu git"
         (Error "The selected workspace is not a Git repository")
     else
@@ -1774,7 +1779,7 @@ let git_panel () =
                    (if staged_row then "staged"
                     else if e.untracked then "untracked"
                     else "modified"))
-              e.path)
+              (Cxu_git_common.entry_title e))
           rows
       in
       let actions =
@@ -1788,7 +1793,15 @@ let git_panel () =
           opt ~category:(actions_category ()) "Fetch";
           opt ~category:(actions_category ()) "Pull (ff-only)";
           opt ~category:(actions_category ()) "Push";
+          opt ~category:(actions_category ()) (tr "app.refresh" "Refresh");
         ]
+      in
+      let empty_offset = if rows = [] then 1 else 0 in
+      let entry_options =
+        (if rows = [] then
+           [ opt ~category:"Changes (0)" "No working tree changes" ]
+         else [])
+        @ entry_options
       in
       match
         dialog_select
@@ -1810,11 +1823,15 @@ let git_panel () =
                else [ opt "Discard changes" ])
             @ [ opt (back_label ()) ]
           in
-          match dialog_select ~title:e.path menu with
+          match
+            dialog_select ~title:(Cxu_git_common.entry_title e) menu
+          with
           | Some 0 ->
-              show_result ("Diff · " ^ e.path)
+              show_result
+                ("Diff · " ^ Cxu_git_common.entry_title e)
                 (match
-                   Cxu_git_common.read_diff dir (Some e.path)
+                   Cxu_git_common.read_diff_paths dir
+                     (Cxu_git_common.entry_paths e)
                      staged_row
                  with
                  | Ok patch ->
@@ -1827,11 +1844,12 @@ let git_panel () =
           | Some 1 ->
               show_result "Git"
                 (match
-                   Cxu_git_common.mutate_paths dir
-                     (if staged_row then
-                        [ "restore"; "--staged"; "--" ]
-                      else [ "add"; "--" ])
-                     [ e.path ]
+                   if staged_row then
+                     Cxu_git_common.unstage_paths dir
+                       (Cxu_git_common.entry_paths e)
+                   else
+                     Cxu_git_common.mutate_paths dir [ "add"; "--" ]
+                       (Cxu_git_common.entry_paths e)
                  with
                  | Ok result ->
                      Ok (Cxu_git_common.status_result result)
@@ -1849,45 +1867,13 @@ let git_panel () =
                   ()
               then
                 show_result "Git"
-                  (if e.untracked then
-                     match
-                       ( Cxu_git_common.repo_root dir,
-                         Cxu_git_common.normalize_relative e.path )
-                     with
-                     | Ok root, Ok relative ->
-                         let target =
-                           Filename.concat root relative
-                         in
-                         (try
-                            if
-                              (Unix.lstat target).Unix.st_kind
-                              = Unix.S_DIR
-                            then
-                              ignore
-                                (Sys.command
-                                   (Printf.sprintf "rm -rf -- %s"
-                                      (Filename.quote target)))
-                            else Sys.remove target
-                          with _ -> ());
-                         Ok
-                           (Cxu_git_common.changes_lines
-                              (Cxu_git_common.read_status dir))
-                     | Error _ as error, _ -> error
-                     | _, (Error _ as error) -> error
-                   else
-                     match
-                       Cxu_git_common.mutate_paths dir
-                         [ "restore"; "--worktree"; "--" ]
-                         [ e.path ]
-                     with
-                     | Ok result ->
-                         Ok (Cxu_git_common.status_result result)
-                     | Error _ as error -> error)
+                  (Cxu_git_common.discard_path dir e.path)
                 |> ignore;
               loop ()
           | _ -> loop ())
       | Some index -> (
-          match index - List.length entries with
+          match index - List.length entries - empty_offset with
+          | -1 -> loop ()
           | 0 -> (
               (* web: message + Amend checkbox; disabled with
                  nothing staged unless amend *)
@@ -1950,15 +1936,20 @@ let git_panel () =
                  there returns to the git panel. *)
               let dir = Cxu_git_common.cwd () in
               let rec branches_loop () =
-                let branches =
-                  match Cxu_git_common.read_branches dir with
-                  | Ok (_, branches) -> branches
-                  | Error _ -> []
-                in
+                match Cxu_git_common.read_branches dir with
+                | Error message ->
+                    dialog_alert ~title:"Branches" ~message ();
+                    loop ()
+                | Ok (_, branches) -> (
+                let empty_offset = if branches = [] then 1 else 0 in
                 match
                   dialog_select ~title:"Branches"
                     ~placeholder:"Search branches"
-                    (List.map
+                    ((if branches = [] then
+                        [ opt ~category:"Local"
+                            "No branches yet (no commits)" ]
+                      else [])
+                    @ List.map
                        (fun (b : Cxu_git_common.branch) ->
                          opt
                            ~category:
@@ -2020,7 +2011,10 @@ let git_panel () =
                           |> ignore;
                         branches_loop ()
                     | _ -> branches_loop ())
-                | Some i when i = List.length branches -> (
+                | Some i when i < List.length branches + empty_offset ->
+                    branches_loop ()
+                | Some i
+                  when i = List.length branches + empty_offset -> (
                     match
                       prompt_required ~title:"New branch name" ()
                     with
@@ -2031,7 +2025,7 @@ let git_panel () =
                              [ branch ])
                         |> ignore;
                         branches_loop ())
-                | _ -> loop ()
+                | _ -> loop ())
               in
               branches_loop ()
           | 4 ->
@@ -2056,7 +2050,10 @@ let git_panel () =
                           (tr "settings.codex.segment.history"
                              "History")
                         ~placeholder:"Search commits"
-                        (List.map
+                        ((if commits = [] then
+                            [ opt "No commits yet" ]
+                          else [])
+                        @ List.map
                            (fun (c : Cxu_git_common.commit) ->
                              opt
                                ~description:
@@ -2093,14 +2090,19 @@ let git_panel () =
                  list. *)
               let dir = Cxu_git_common.cwd () in
               let rec stash_loop () =
-                let entries =
-                  match Cxu_git_common.read_stash dir with
-                  | Ok entries -> entries
-                  | Error _ -> []
-                in
+                match Cxu_git_common.read_stash dir with
+                | Error message ->
+                    dialog_alert ~title:"Stash" ~message ();
+                    loop ()
+                | Ok entries -> (
+                let empty_offset = if entries = [] then 1 else 0 in
                 match
                   dialog_select ~title:"Stash"
-                    (List.map
+                    ((if entries = [] then
+                        [ opt ~category:"Stash entries"
+                            "No stash entries" ]
+                      else [])
+                    @ List.map
                        (fun (e : Cxu_git_common.stash_entry) ->
                          opt ~category:"Stash entries"
                            ~description:e.subject e.ref_)
@@ -2147,9 +2149,12 @@ let git_panel () =
                           |> ignore;
                         stash_loop ()
                     | _ -> stash_loop ())
-                | Some i when i < List.length entries + 2 -> (
+                | Some i when i < List.length entries + empty_offset ->
+                    stash_loop ()
+                | Some i
+                  when i < List.length entries + empty_offset + 2 -> (
                     let include_untracked =
-                      i = List.length entries + 1
+                      i = List.length entries + empty_offset + 1
                     in
                     match
                       dialog_prompt ~title:"Stash message"
@@ -2175,7 +2180,7 @@ let git_panel () =
                            | Error _ as error -> error)
                         |> ignore;
                         stash_loop ())
-                | _ -> loop ()
+                | _ -> loop ())
               in
               stash_loop ()
           | 6 ->
@@ -2188,6 +2193,7 @@ let git_panel () =
                 (git_exec_args "cxu-git-pull" [])
               |> ignore;
               loop ()
+          | 9 -> loop ()
           | 8 -> (
               match
                 dialog_select ~title:"Push"
@@ -2212,9 +2218,12 @@ let git_panel () =
 
 (* ---------- /cxu-explorer: file panel ---------- *)
 
+(* Hidden-files toggle survives the panel closing (module
+   state, like the clipboard in Explorer_common). *)
+let explorer_hidden = ref false
+
 let explorer_panel () =
-  let hidden = ref false in
-  let clipboard : (string * bool) option ref = ref None in
+  let hidden = explorer_hidden in
   let result_of = function
     | Ok rel -> Ok [ rel ]
     | Error _ as error -> error
@@ -2223,142 +2232,196 @@ let explorer_panel () =
     match Explorer_common.read_file rel with
     | Error message -> dialog_alert ~title:rel ~message ()
     | Ok content ->
-        let lines =
-          ref
-            (if content = "" then []
-             else String.split_on_char '\n' content)
+        let initial_lines =
+          if content = "" then []
+          else String.split_on_char '\n' content
         in
-        let dirty = ref false in
-        let rec loop () =
-          let numbered =
-            List.mapi
-              (fun i line ->
-                opt ~category:"Lines"
-                  ~description:(string_of_int (i + 1))
-                  (if line = "" then " " else line))
-              !lines
-          in
-          let actions =
-            [ opt ~category:(actions_category ()) "＋ Insert line at end…";
-              opt ~category:(actions_category ())
-                (if !dirty then tr "settings.workspace.files.save" "Save" ^ " (" ^ tr "settings.workspace.files.unsavedChanges" "Unsaved changes" ^ ")"
-                 else tr "settings.workspace.files.save" "Save");
-              opt ~category:(actions_category ()) (tr "settings.close" "Close") ]
-          in
-          match
-            dialog_select
-              ~title:
-                (rel ^ " · " ^ if !dirty then tr "settings.workspace.files.unsavedChanges" "Unsaved changes" else tr "settings.workspace.files.saved" "Saved")
-              ~placeholder:"Search lines" (numbered @ actions)
-          with
-          | None ->
-              (* Esc on a dirty buffer must not silently drop
-                 edits: confirm (Cancel default) first *)
+        (* a single gigantic line (minified JSON) cannot be
+           edited line-wise; refuse with the reason instead of
+           flooding the dialog *)
+        let longest =
+          List.fold_left
+            (fun acc line -> max acc (String.length line))
+            0 initial_lines
+        in
+        if longest > 10000 then
+          dialog_alert ~title:rel
+            ~message:
+              (Printf.sprintf
+                 "Line too long to edit here (%d chars, limit \
+                  10000). Use Open (preview) to inspect it."
+                 longest)
+            ()
+        else
+          let lines = ref initial_lines in
+          let original = ref content in
+          let page = ref 0 in
+          let page_size = 200 in
+          (* dirty is a content comparison: editing back to the
+             original text is clean again *)
+          let dirty () = String.concat "\n" !lines <> !original in
+          let rec loop () =
+            let total = List.length !lines in
+            let pages = max 1 ((total + page_size - 1) / page_size) in
+            if !page >= pages then page := pages - 1;
+            if !page < 0 then page := 0;
+            let start = !page * page_size in
+            let page_lines =
+              List.filteri
+                (fun i _ -> i >= start && i < start + page_size)
+                !lines
+            in
+            let numbered =
+              List.mapi
+                (fun j line ->
+                  opt ~category:"Lines"
+                    ~description:(string_of_int (start + j + 1))
+                    (if line = "" then " " else line))
+                page_lines
+            in
+            let actions =
+              [ opt ~category:(actions_category ()) "＋ Insert line at end…";
+                opt ~category:(actions_category ())
+                  (if dirty () then
+                     tr "settings.workspace.files.save" "Save" ^ " ("
+                     ^ tr "settings.workspace.files.unsavedChanges"
+                         "Unsaved changes"
+                     ^ ")"
+                   else tr "settings.workspace.files.save" "Save") ]
+              @ (if pages > 1 then
+                   [ opt ~category:(actions_category ())
+                       (Printf.sprintf "Next page (%d/%d)" (!page + 1)
+                          pages);
+                     opt ~category:(actions_category ())
+                       (Printf.sprintf "Previous page (%d/%d)"
+                          (!page + 1) pages) ]
+                 else [])
+              @ [ opt ~category:(actions_category ())
+                    (tr "settings.close" "Close") ]
+            in
+            let close () =
               if
-                (not !dirty)
+                (not (dirty ()))
                 || dialog_confirm ~danger:true ~title:"Close"
-                     ~message:
-                       "Unsaved changes. Close without saving?"
+                     ~message:"Unsaved changes. Close without saving?"
                      ()
               then ()
               else loop ()
-          | Some i when i < List.length !lines -> (
-              match
-                dialog_select
-                  ~title:
-                    (Printf.sprintf "%s:%d" rel (i + 1))
-                  [ opt "Edit line…"; opt "Insert line after…";
-                    opt "Delete line"; opt (back_label ()) ]
-              with
-              | Some 0 -> (
-                  match
-                    dialog_prompt ~title:"Edit line"
-                      ~value:(List.nth !lines i) ()
-                  with
-                  | None -> loop ()
-                  | Some text ->
-                      lines :=
-                        List.mapi
-                          (fun j line -> if j = i then text else line)
-                          !lines;
-                      dirty := true;
-                      loop ())
-              | Some 1 -> (
-                  match dialog_prompt ~title:"Insert line" () with
-                  | None -> loop ()
-                  | Some text ->
-                      lines :=
-                        List.concat
-                          (List.mapi
-                             (fun j line ->
-                               if j = i then [ line; text ]
-                               else [ line ])
-                             !lines);
-                      dirty := true;
-                      loop ())
-              | Some 2 ->
-                  lines :=
-                    List.filteri (fun j _ -> j <> i) !lines;
-                  dirty := true;
-                  loop ()
-              | _ -> loop ())
-          | Some i -> (
-              match i - List.length !lines with
-              | 0 -> (
-                  match dialog_prompt ~title:"Insert line" () with
-                  | None -> loop ()
-                  | Some text ->
-                      lines := !lines @ [ text ];
-                      dirty := true;
-                      loop ())
-              | 1 -> (
-                  match
-                    Explorer_common.write_file rel
-                      (String.concat "\n" !lines)
-                  with
-                  | Ok () ->
-                      dirty := false;
+            in
+            match
+              dialog_select
+                ~title:
+                  (Printf.sprintf "%s · %s · %d lines · %s%s" rel
+                     (if dirty () then
+                        tr "settings.workspace.files.unsavedChanges"
+                          "Unsaved changes"
+                      else tr "settings.workspace.files.saved" "Saved")
+                     total
+                     (Explorer_common.language_of_path rel)
+                     (if pages > 1 then
+                        Printf.sprintf " · page %d/%d" (!page + 1) pages
+                      else ""))
+                ~placeholder:"Search lines" (numbered @ actions)
+            with
+            | None -> close ()
+            | Some i when i < List.length page_lines -> (
+                let i = start + i in
+                match
+                  dialog_select
+                    ~title:(Printf.sprintf "%s:%d" rel (i + 1))
+                    [ opt "Edit line…"; opt "Insert line after…";
+                      opt "Delete line"; opt (back_label ()) ]
+                with
+                | Some 0 -> (
+                    match
+                      dialog_prompt ~title:"Edit line"
+                        ~value:(List.nth !lines i) ()
+                    with
+                    | None -> loop ()
+                    | Some text ->
+                        lines :=
+                          List.mapi
+                            (fun j line -> if j = i then text else line)
+                            !lines;
+                        loop ())
+                | Some 1 -> (
+                    match dialog_prompt ~title:"Insert line" () with
+                    | None -> loop ()
+                    | Some text ->
+                        lines :=
+                          List.concat
+                            (List.mapi
+                               (fun j line ->
+                                 if j = i then [ line; text ]
+                                 else [ line ])
+                               !lines);
+                        loop ())
+                | Some 2 ->
+                    lines := List.filteri (fun j _ -> j <> i) !lines;
+                    loop ()
+                | _ -> loop ())
+            | Some i -> (
+                let action = i - List.length page_lines in
+                let paging = if pages > 1 then 2 else 0 in
+                match action with
+                | 0 -> (
+                    match dialog_prompt ~title:"Insert line" () with
+                    | None -> loop ()
+                    | Some text ->
+                        lines := !lines @ [ text ];
+                        page :=
+                          max 0
+                            ((List.length !lines - 1) / page_size);
+                        loop ())
+                | 1 ->
+                    if not (dirty ()) then begin
+                      (* clean Save is a no-op: never rewrite the
+                         file (mtime/watchers stay untouched) *)
                       dialog_alert ~title:rel
-                        ~message:(tr "settings.workspace.files.saved" "Saved") ();
+                        ~message:
+                          (tr "settings.workspace.files.saved" "Saved"
+                          ^ " (no changes)")
+                        ();
                       loop ()
-                  | Error message ->
-                      dialog_alert ~title:"Save failed" ~message ();
-                      loop ())
-              | _ ->
-                  if
-                    (not !dirty)
-                    || dialog_confirm ~danger:true ~title:"Close"
-                         ~message:
-                           "Unsaved changes. Close without saving?"
-                         ()
-                  then ()
-                  else loop ())
-        in
-        loop ()
+                    end
+                    else
+                      let content = String.concat "\n" !lines in
+                      (match Explorer_common.write_file rel content with
+                       | Ok () ->
+                           original := content;
+                           dialog_alert ~title:rel
+                             ~message:
+                               (tr "settings.workspace.files.saved"
+                                  "Saved")
+                             ();
+                           loop ()
+                       | Error message ->
+                           dialog_alert ~title:"Save failed" ~message ();
+                           loop ())
+                | 2 when paging = 2 ->
+                    page := min (pages - 1) (!page + 1);
+                    loop ()
+                | 3 when paging = 2 ->
+                    page := max 0 (!page - 1);
+                    loop ()
+                | _ -> close ())
+          in
+          loop ()
   and entry_menu rel (e : Explorer_common.entry) =
     let menu =
       (if e.is_dir then [ opt "Open folder" ]
        else [ opt "Open (preview)"; opt (tr "settings.theme.edit" "Edit") ])
-      @ [ opt (tr "history.rename" "Rename" ^ "…"); opt (tr "splitView.copy" "Copy"); opt "Move to…";
+      @ [ opt (tr "history.rename" "Rename" ^ "…");
+          opt (tr "splitView.copy" "Copy"); opt "Cut"; opt "Move to…";
           opt (tr "history.delete" "Delete"); opt (back_label ()) ]
     in
     let base = if e.is_dir then 1 else 2 in
     match dialog_select ~title:e.rel menu with
     | Some 0 when e.is_dir -> browse e.rel
     | Some 0 ->
-        show_result e.rel
-          (match Explorer_common.read_file e.rel with
-           | Error _ as error -> error
-           | Ok content ->
-               let lines = String.split_on_char '\n' content in
-               Ok
-                 ((Printf.sprintf "%s · Saved · %d lines · %s"
-                     e.rel (List.length lines)
-                     (Explorer_common.language_of_path e.rel))
-                  :: List.mapi
-                       (fun i line ->
-                         Printf.sprintf "%4d %s" (i + 1) line)
-                       (List.filteri (fun i _ -> i < 200) lines)))
+        (* preview is exactly preview_lines: truncation note
+           and binary hint included, never an error dialog *)
+        show_result e.rel (Explorer_common.preview_lines e.rel)
         |> ignore;
         browse rel
     | Some 1 when not e.is_dir ->
@@ -2373,30 +2436,38 @@ let explorer_panel () =
             |> ignore;
             browse rel)
     | Some i when i = base + 1 ->
-        clipboard := Some (e.rel, false);
+        Explorer_common.set_clipboard e.rel ~cut:false;
         dialog_alert ~title:"Copy"
-          ~message:
-            ("Copied " ^ e.rel ^ ". Paste inside a folder.") ();
+          ~message:("Copied " ^ e.rel ^ ". Paste inside a folder.")
+          ();
         browse rel
-    | Some i when i = base + 2 -> (
+    | Some i when i = base + 2 ->
+        Explorer_common.set_clipboard e.rel ~cut:true;
+        dialog_alert ~title:"Cut"
+          ~message:("Cut " ^ e.rel ^ ". Paste inside a folder.") ();
+        browse rel
+    | Some i when i = base + 3 -> (
         match
           dialog_prompt ~title:"Move to folder"
-            ~description:"Destination directory (empty = root)"
+            ~description:
+              "Destination directory, relative to the workspace \
+               root (empty = root). It must already exist."
             ~value:rel ()
         with
         | None -> browse rel
         | Some dest ->
+            (* move_into resolves the destination against the
+               root: ../outside is refused, never escaped *)
             show_result "Move"
               (result_of
-                 (Explorer_common.move_into e.rel
-                    (String.trim dest)))
+                 (Explorer_common.move_into e.rel (String.trim dest)))
             |> ignore;
             browse rel)
-    | Some i when i = base + 3 ->
+    | Some i when i = base + 4 ->
         if
           dialog_confirm ~title:"Delete"
-            ~message:
-              ("Delete " ^ e.rel ^ "? This cannot be undone.") ()
+            ~message:("Delete " ^ e.rel ^ "? This cannot be undone.")
+            ()
         then
           show_result "Delete"
             (result_of
@@ -2408,67 +2479,83 @@ let explorer_panel () =
     | _ -> browse rel
   and browse rel =
     match Explorer_common.list_dir ~hidden:!hidden rel with
-    | Error message -> Error message
+    | Error message ->
+        dialog_alert ~title:"Explorer" ~message ();
+        if rel = "" then Ok []
+        else browse (Explorer_common.parent_rel rel)
     | Ok entries ->
+        let clipboard = Explorer_common.clipboard_contents () in
         let entry_options =
-          List.map
-            (fun (e : Explorer_common.entry) ->
-              opt
-                ~category:(if rel = "" then tr "settings.nav.workspace" "Workspace" else rel)
-                ~description:(if e.is_dir then "folder" else "file")
-                ((if e.is_dir then "▸ " else "  ") ^ e.name))
-            entries
+          (if entries = [] then
+             [ opt ~category:"Workspace" "This folder is empty." ]
+           else [])
+          @ List.map
+              (fun (e : Explorer_common.entry) ->
+                opt
+                  ~category:
+                    (if rel = "" then
+                       tr "settings.nav.workspace" "Workspace"
+                     else rel)
+                  ~description:
+                    ((if e.is_dir then "folder" else "file")
+                    ^ if e.symlink then " · symlink" else "")
+                  ((if e.is_dir then "▸ " else "  ") ^ e.name))
+              entries
         in
+        let empty_offset = if entries = [] then 1 else 0 in
         let actions =
           [ opt ~category:(actions_category ()) "＋ New file…";
             opt ~category:(actions_category ()) "＋ New folder…";
-            opt ~category:(actions_category ()) (tr "settings.codex.segment.search" "Search" ^ "…");
+            opt ~category:(actions_category ())
+              (tr "settings.codex.segment.search" "Search" ^ "…");
             opt ~category:(actions_category ())
               (if !hidden then "Hide hidden files"
                else "Show hidden files");
             opt ~category:(actions_category ()) (tr "app.refresh" "Refresh") ]
-          @ (match !clipboard with
-             | Some (source, _) ->
+          @ (match clipboard with
+             | Some (source, cut) ->
                  [ opt ~category:(actions_category ())
-                     (tr "splitView.paste" "Paste" ^ " " ^ source) ]
+                     (tr "splitView.paste" "Paste" ^ " " ^ source
+                     ^ if cut then " (cut)" else "");
+                   opt ~category:(actions_category ()) "Clear clipboard" ]
              | None -> [])
           @ [ opt ~category:(actions_category ()) "Up" ]
         in
         (match
            dialog_select
              ~title:
-               ("cxu " ^ tr "settings.workspace.files.explorer" "File explorer" ^ " · "
+               ("cxu " ^ tr "settings.workspace.files.explorer"
+                  "File explorer"
+               ^ " · "
                ^ if rel = "" then Explorer_common.root () else rel)
              ~placeholder:"Search files" (entry_options @ actions)
          with
          | None ->
              (* Esc = Up: parent folder, exit only at root *)
              if rel = "" then Ok []
-             else
-               let parent =
-                 match String.rindex_opt rel '/' with
-                 | Some i -> String.sub rel 0 i
-                 | None -> ""
-               in
-               browse parent
-         | Some index when index < List.length entries ->
-             entry_menu rel (List.nth entries index)
+             else browse (Explorer_common.parent_rel rel)
+         | Some index when index < List.length entries + empty_offset ->
+             if entries = [] then browse rel
+             else entry_menu rel (List.nth entries index)
          | Some index -> (
-             let action = index - List.length entries in
+             let action =
+               index - List.length entries - empty_offset
+             in
              let paste_offset =
-               match !clipboard with Some _ -> 1 | None -> 0
+               match clipboard with Some _ -> 2 | None -> 0
              in
              match action with
              | 0 -> (
                  (* web: new file here, in the current folder,
-                    then open it *)
+                    then open it; a nested name lands in its
+                    parent folder afterwards *)
                  match prompt_required ~title:"New file name" () with
                  | None -> browse rel
                  | Some name -> (
                      match Explorer_common.create_file rel name with
                      | Ok created ->
                          edit_file created;
-                         browse rel
+                         browse (Explorer_common.parent_rel created)
                      | Error message ->
                          dialog_alert ~title:"New file" ~message ();
                          browse rel))
@@ -2486,7 +2573,8 @@ let explorer_panel () =
                  | None -> browse rel
                  | Some query -> (
                      match
-                       Explorer_common.search_with_status ~hidden:!hidden query
+                       Explorer_common.search_with_status
+                         ~hidden:!hidden query
                      with
                      | Error message ->
                          dialog_alert ~title:"Search" ~message ();
@@ -2498,49 +2586,63 @@ let explorer_panel () =
                           | None -> ());
                          match
                            dialog_select ~title:"Search results"
-                             (List.map
-                                (fun (e : Explorer_common.entry) ->
-                                  opt
-                                    ~description:
-                                      (if e.is_dir then "folder"
-                                       else "file")
-                                    e.rel)
-                                hits
+                             ((if hits = [] then
+                                 [ opt
+                                     ("No matching files for: " ^ query) ]
+                               else [])
+                             @ List.map
+                                 (fun (e : Explorer_common.entry) ->
+                                   opt
+                                     ~description:
+                                       ((if e.is_dir then "folder"
+                                         else "file")
+                                       ^ if e.symlink then " · symlink"
+                                         else "")
+                                     e.rel)
+                                 hits
                              @ [ opt (back_label ()) ])
                          with
                          | Some i when i < List.length hits ->
                              let hit = List.nth hits i in
                              if hit.is_dir then browse hit.rel
-                             else begin
-                               edit_file hit.rel;
-                               browse rel
-                             end
+                             else
+                               (* opening from search goes through
+                                  the same preview as the tree *)
+                               (match
+                                  dialog_select ~title:hit.rel
+                                    [ opt "Open (preview)";
+                                      opt (tr "settings.theme.edit" "Edit");
+                                      opt (back_label ()) ]
+                                with
+                                | Some 0 ->
+                                    show_result hit.rel
+                                      (Explorer_common.preview_lines
+                                         hit.rel)
+                                    |> ignore;
+                                    browse rel
+                                | Some 1 ->
+                                    edit_file hit.rel;
+                                    browse rel
+                                | _ -> browse rel)
                          | _ -> browse rel)))
              | 3 ->
                  hidden := not !hidden;
                  browse rel
              | 4 -> browse rel
-             | 5 when paste_offset = 1 -> (
-                 match !clipboard with
-                 | Some (source, cut) ->
-                     Explorer_common.set_clipboard source ~cut;
-                     (match Explorer_common.paste_into rel with
-                      | Ok _ as ok ->
-                          clipboard := None;
-                          show_result "Paste" (result_of ok) |> ignore
-                      | Error _ as err ->
-                          show_result "Paste" (result_of err) |> ignore);
+             | 5 when paste_offset = 2 -> (
+                 match Explorer_common.paste_into rel with
+                 | Ok _ as ok ->
+                     show_result "Paste" (result_of ok) |> ignore;
                      browse rel
-                 | None -> browse rel)
+                 | Error _ as err ->
+                     show_result "Paste" (result_of err) |> ignore;
+                     browse rel)
+             | 6 when paste_offset = 2 ->
+                 Explorer_common.clear_clipboard ();
+                 browse rel
              | _ ->
                  if rel = "" then Ok []
-                 else
-                   let parent =
-                     match String.rindex_opt rel '/' with
-                     | Some i -> String.sub rel 0 i
-                     | None -> ""
-                   in
-                   browse parent))
+                 else browse (Explorer_common.parent_rel rel)))
   in
   browse ""
 
