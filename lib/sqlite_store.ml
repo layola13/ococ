@@ -2912,6 +2912,27 @@ let session_message_write_error family label
       label e.Duck_db.message;
   Error (Invalid e.Duck_db.message)
 
+(* phase 127: asset/blob_ref second-phase preflight.
+   append/update/delete persist their message+part phase
+   before the asset/blob_ref phase runs, so a corrupt
+   blob_v2 / blob_ref_v2 / session_asset segment must
+   refuse the whole write before any mutation, never a
+   blind duplicate catalog row, a dropped blob link, or
+   a persisted partial cascade.  Caller holds the duck
+   lock; broken-backend handling stays with the caller. *)
+let duck_second_phase_preflight duck label =
+  match Duck_db.blob_v2_all_classified duck with
+  | Error e -> session_message_write_error "blob_v2" label e
+  | Ok _ -> (
+      match Duck_db.blob_ref_v2_all_classified duck with
+      | Error e ->
+          session_message_write_error "blob_ref_v2" label e
+      | Ok _ -> (
+          match Duck_db.session_asset_all_classified duck with
+          | Error e ->
+              session_message_write_error "session_asset" label e
+          | Ok _ -> Ok ()))
+
 let duck_insert_parts_classified duck rows =
   List.fold_left
     (fun acc row ->
@@ -3035,8 +3056,22 @@ let duck_release_refs duck pred =
                         e.Duck_db.message)
               released
 
-(* blob_refs_sql mirror for one stored message. *)
+(* blob_refs_sql mirror for one stored message.
+   Phase 127: classified twins -- a corrupt blob_v2
+   segment is not "no existing blob" (no blind duplicate
+   catalog row), a corrupt blob_ref_v2 segment is not
+   "not referenced", and storage failures log to stderr;
+   caller-shape refusals (Other_error) keep the
+   historical silent Error message shape. *)
 let duck_blob_refs (store : t) duck session_id seq stored blobs =
+  let classified family = function
+    | Ok v -> Ok v
+    | Error (e : Duck_db.classified_error) ->
+        if e.kind <> Duck_db.Other_error then
+          Printf.eprintf "%s duck backend: blob refs failed: %s\n%!"
+            family e.message;
+        Error e.message
+  in
   let now = now_ms () in
   Session_blob.refs_of stored
   |> List.fold_left
@@ -3055,23 +3090,35 @@ let duck_blob_refs (store : t) duck session_id seq stored blobs =
                    in
                    (try (Unix.stat path).Unix.st_size with _ -> 0)
              in
-             let existing =
-               Duck_db.blob_v2_all duck
-               |> List.filter
-                    (fun (b : Duck_db.blob_v2_row) ->
-                      b.bv2_session_id = Some session_id
-                      && b.bv2_hash = hash)
-               |> List.sort
-                    (fun (a : Duck_db.blob_v2_row) b ->
-                      match Int64.compare a.bv2_created b.bv2_created with
-                      | 0 -> String.compare a.bv2_id b.bv2_id
-                      | n -> n)
+             let* existing =
+               classified "blob_v2"
+                 (Duck_db.blob_v2_all_classified duck)
+               |> Result.map (fun rows ->
+                      rows
+                      |> List.filter
+                           (fun (b : Duck_db.blob_v2_row) ->
+                             b.bv2_session_id = Some session_id
+                             && b.bv2_hash = hash)
+                      |> List.sort
+                           (fun (a : Duck_db.blob_v2_row) b ->
+                             match
+                               Int64.compare a.bv2_created
+                                 b.bv2_created
+                             with
+                             | 0 -> String.compare a.bv2_id b.bv2_id
+                             | n -> n))
              in
-             let referenced =
-               List.filter
-                 (fun (b : Duck_db.blob_v2_row) ->
-                   Duck_db.blob_ref_v2_exists_blob duck b.bv2_id)
-                 existing
+             let* referenced =
+               List.fold_left
+                 (fun acc (b : Duck_db.blob_v2_row) ->
+                   Result.bind acc (fun kept ->
+                       classified "blob_ref_v2"
+                         (Duck_db.blob_ref_v2_exists_blob_classified
+                            duck b.bv2_id)
+                       |> Result.map (fun exists ->
+                              if exists then b :: kept else kept)))
+                 (Ok []) existing
+               |> Result.map List.rev
              in
              let blob_id_result =
                match referenced with
@@ -3085,7 +3132,8 @@ let duck_blob_refs (store : t) duck session_id seq stored blobs =
                        in
                        Result.map
                          (fun () -> id)
-                         (Duck_db.blob_v2_insert duck
+                         (classified "blob_v2"
+                            (Duck_db.blob_v2_insert_classified duck
                             { Duck_db.bv2_id = id;
                               bv2_session_id = Some session_id;
                               bv2_hash = hash; bv2_mime = mime;
@@ -3094,14 +3142,15 @@ let duck_blob_refs (store : t) duck session_id seq stored blobs =
                               bv2_height = None;
                               bv2_duration_ms = None;
                               bv2_metadata = None; bv2_created = now;
-                              bv2_updated = now }))
+                              bv2_updated = now })))
              in
              Result.bind blob_id_result (fun blob_id ->
-                 Duck_db.blob_ref_v2_put duck
-                   { Duck_db.br2_session_id = session_id;
-                     br2_message_id = Message.id stored;
-                     br2_blob_id = blob_id;
-                     br2_seq = Int64.of_int seq })))
+                 classified "blob_ref_v2"
+                   (Duck_db.blob_ref_v2_put_classified duck
+                      { Duck_db.br2_session_id = session_id;
+                        br2_message_id = Message.id stored;
+                        br2_blob_id = blob_id;
+                        br2_seq = Int64.of_int seq }))))
        (Ok ())
 
 (* asset_rows_sql mirror, split so the (potentially slow) file
@@ -3180,13 +3229,27 @@ let duck_asset_prepare_batch (store : t) session_id messages =
     duck_with store (fun state ->
         let tbl = Hashtbl.create 64 in
         if state.broken = None then
-          List.iter
-            (fun (r : Duck_db.session_asset_row) ->
-              if
-                r.sa_path <> None && Hashtbl.mem wanted r.sa_id
-                && not (Hashtbl.mem tbl r.sa_id)
-              then Hashtbl.add tbl r.sa_id r)
-            (Duck_db.session_asset_all state.duck);
+          (* phase 127: classified read; a failure keeps
+             the empty-preserved shape but is no longer
+             silent (the second-phase preflight refuses
+             the write before this can lose a row) *)
+          begin
+            match
+            Duck_db.session_asset_all_classified state.duck
+          with
+          | Error e ->
+              Printf.eprintf
+                "session_asset duck backend: preserved rows                  failed: %s\n%!"
+                e.Duck_db.message
+          | Ok rows ->
+              List.iter
+                (fun (r : Duck_db.session_asset_row) ->
+                  if
+                    r.sa_path <> None && Hashtbl.mem wanted r.sa_id
+                    && not (Hashtbl.mem tbl r.sa_id)
+                  then Hashtbl.add tbl r.sa_id r)
+                rows
+          end;
         tbl)
   in
   List.map
@@ -3223,27 +3286,41 @@ let duck_asset_prepare (store : t) session_id message =
   | [ prepared ] -> prepared
   | _ -> assert false
 
-let duck_asset_rows duck session_id seq message prepared =
+(* Phase 127: the blob lookup is a result so the
+   classified twin can refuse instead of writing asset
+   rows with the blob link silently dropped on a corrupt
+   blob_v2 segment; the plain wrapper keeps the
+   historical rows for the save/catch_up callers. *)
+let duck_asset_rows_gen blob_all session_id seq message prepared =
   let keys = Hashtbl.create 8 in
   let blob_for hash =
-    Duck_db.blob_v2_all duck
-    |> List.filter
-         (fun (b : Duck_db.blob_v2_row) ->
-           b.bv2_session_id = Some session_id && b.bv2_hash = hash)
-    |> List.sort
-         (fun (a : Duck_db.blob_v2_row) b ->
-           match Int64.compare a.bv2_created b.bv2_created with
-           | 0 -> String.compare a.bv2_id b.bv2_id
-           | n -> n)
-    |> function
-    | b :: _ -> Some b
-    | [] -> None
+    Result.map
+      (fun rows ->
+        rows
+        |> List.filter
+             (fun (b : Duck_db.blob_v2_row) ->
+               b.bv2_session_id = Some session_id
+               && b.bv2_hash = hash)
+        |> List.sort
+             (fun (a : Duck_db.blob_v2_row) b ->
+               match Int64.compare a.bv2_created b.bv2_created with
+               | 0 -> String.compare a.bv2_id b.bv2_id
+               | n -> n)
+        |> function
+        | b :: _ -> Some b
+        | [] -> None)
+      (blob_all ())
   in
   prepared.dap_items
-  |> List.filter_map (fun (draft, file, preserved) ->
+  |> List.fold_left
+       (fun acc (draft, file, preserved) ->
+         Result.bind acc (fun rows ->
+             match
+               (fun (draft, file, preserved) ->
          match (file, preserved) with
-         | None, Some preserved -> Some preserved
-         | None, None when draft.Session_asset.hash = None -> None
+         | None, Some preserved -> Ok (Some preserved)
+         | None, None when draft.Session_asset.hash = None ->
+             Ok None
          | _ ->
              let file = Option.value file ~default:None in
              let key =
@@ -3255,8 +3332,8 @@ let duck_asset_rows duck session_id seq message prepared =
                | None, None -> None
              in
              (match key with
-              | None -> None
-              | Some key when Hashtbl.mem keys key -> None
+              | None -> Ok None
+              | Some key when Hashtbl.mem keys key -> Ok None
               | Some key ->
                   Hashtbl.add keys key ();
                   let name =
@@ -3269,8 +3346,10 @@ let duck_asset_rows duck session_id seq message prepared =
                           (fun (path, _) -> asset_basename path)
                           file
                   in
-                  let blob =
-                    Option.bind draft.hash blob_for
+                  let* blob =
+                    match draft.hash with
+                    | None -> Ok None
+                    | Some hash -> blob_for hash
                   in
                   let bytes =
                     match blob with
@@ -3283,8 +3362,9 @@ let duck_asset_rows duck session_id seq message prepared =
                               (fun (_, size) -> Int64.of_int size)
                               file)
                   in
-                  Some
-                    { Duck_db.sa_id =
+                  Ok
+                    (Some
+                       { Duck_db.sa_id =
                         Message.id message ^ ":" ^ draft.slot;
                       sa_session_id = session_id;
                       sa_message_id = Message.id message;
@@ -3310,7 +3390,27 @@ let duck_asset_rows duck session_id seq message prepared =
                         Option.bind blob (fun b -> b.bv2_duration_ms);
                       sa_text = draft.text;
                       sa_created = Message.time_created message;
-                      sa_updated = Message.time_created message }))
+                      sa_updated = Message.time_created message })))
+               (draft, file, preserved)
+             with
+             | Ok None -> Ok rows
+             | Ok (Some row) -> Ok (rows @ [ row ])
+             | Error _ as e -> e))
+       (Ok [])
+
+let duck_asset_rows duck session_id seq message prepared =
+  match
+    duck_asset_rows_gen
+      (fun () -> Ok (Duck_db.blob_v2_all duck))
+      session_id seq message prepared
+  with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let duck_asset_rows_classified duck session_id seq message prepared =
+  duck_asset_rows_gen
+    (fun () -> Duck_db.blob_v2_all_classified duck)
+    session_id seq message prepared
 
 (* One locked maintenance pass for a stored message: blob refs
    then asset rows (sqlite script order), persisted once. *)
@@ -3322,20 +3422,32 @@ let duck_message_indexes (store : t) session_id seq stored blobs
         match duck_blob_refs store state.duck session_id seq stored blobs with
         | Error msg -> Error (Invalid msg)
         | Ok () -> (
-            let rows =
-              duck_asset_rows state.duck session_id seq stored prepared
-            in
             match
-              List.fold_left
-                (fun acc row ->
-                  Result.bind acc (fun () ->
-                      Duck_db.session_asset_put state.duck row))
-                (Ok ()) rows
+              duck_asset_rows_classified state.duck session_id seq
+                stored prepared
             with
-            | Ok () ->
-                Duck_backend.persist "session_asset" state;
-                Ok ()
-            | Error msg -> Error (Invalid msg)))
+            | Error e ->
+                session_message_write_error "blob_v2"
+                  "append_message" e
+            | Ok rows -> (
+                match
+                  List.fold_left
+                    (fun acc row ->
+                      Result.bind acc (fun () ->
+                          match
+                            Duck_db.session_asset_put_classified
+                              state.duck row
+                          with
+                          | Ok () -> Ok ()
+                          | Error e ->
+                              session_message_write_error
+                                "session_asset" "append_message" e))
+                    (Ok ()) rows
+                with
+                | Ok () ->
+                    Duck_backend.persist "session_asset" state;
+                    Ok ()
+                | Error _ as e -> e)))
 
 let append_message store session_id message =
   if not (Duck_backend.enabled ()) then
@@ -3345,6 +3457,24 @@ let append_message store session_id message =
     if not present then Error (Not_found session_id)
     else
       let* stored, blobs = externalize_for_store store message in
+      (* phase 127: prepare + preflight the asset/blob_ref
+         second phase before the message row is allocated
+         and persisted, but only when that phase will
+         touch its tables (blob refs or asset drafts); a
+         text-only append keeps its historical shape *)
+      let prepared = duck_asset_prepare store session_id stored in
+      let* () =
+        if
+          Session_blob.refs_of stored = []
+          && prepared.dap_items = []
+        then Ok ()
+        else
+          duck_with store (fun state ->
+              if state.broken <> None then Ok ()
+              else
+                duck_second_phase_preflight state.duck
+                  "append_message")
+      in
       let data, parts = message_data_sql stored in
       let created = Message.time_created stored in
       let part_rows =
@@ -3435,7 +3565,6 @@ let append_message store session_id message =
       (* phase 19: blob_ref/asset indexes on duck rows, not the
          sqlite scripts; session_v2 touch already ran in the
          allocation lock above *)
-      let prepared = duck_asset_prepare store session_id stored in
       let* () =
         duck_message_indexes store session_id seq stored blobs prepared
       in
@@ -4200,7 +4329,17 @@ let update_message store session_id message =
             | Error e ->
                 session_message_write_error "session_message"
                   "update_message" e
-            | Ok row -> Ok row)
+            | Ok None -> Ok None
+            | Ok (Some row) -> (
+                (* phase 127: update always rebuilds the
+                   asset/blob_ref index, so preflight those
+                   tables before any mutation *)
+                match
+                  duck_second_phase_preflight state.duck
+                    "update_message"
+                with
+                | Ok () -> Ok (Some row)
+                | Error _ as e -> e))
     in
     match existing with
     | Error _ as e -> e
@@ -4273,35 +4412,53 @@ let update_message store session_id message =
           duck_with store (fun state ->
               if state.broken <> None then
                 Error (Invalid "duck backend broken")
-              else begin
-                ignore
-                  (Duck_db.session_asset_delete_message state.duck
-                     (Message.id message));
-                duck_release_refs state.duck
-                  (fun (r : Duck_db.blob_ref_v2_row) ->
-                    r.br2_message_id = Message.id message);
+              else
                 match
-                  duck_blob_refs store state.duck session_id row.sm_seq
-                    stored blobs
+                  Duck_db.session_asset_delete_message_classified
+                    state.duck (Message.id message)
                 with
-                | Error msg -> Error (Invalid msg)
-                | Ok () -> (
-                    let rows =
-                      duck_asset_rows state.duck session_id row.sm_seq
-                        stored prepared
-                    in
+                | Error e ->
+                    session_message_write_error "session_asset"
+                      "update_message" e
+                | Ok _ -> (
+                    duck_release_refs state.duck
+                      (fun (r : Duck_db.blob_ref_v2_row) ->
+                        r.br2_message_id = Message.id message);
                     match
-                      List.fold_left
-                        (fun acc r ->
-                          Result.bind acc (fun () ->
-                              Duck_db.session_asset_put state.duck r))
-                        (Ok ()) rows
+                      duck_blob_refs store state.duck session_id
+                        row.sm_seq stored blobs
                     with
-                    | Ok () ->
-                        Duck_backend.persist "session_asset" state;
-                        Ok ()
-                    | Error msg -> Error (Invalid msg))
-              end)
+                    | Error msg -> Error (Invalid msg)
+                    | Ok () -> (
+                        match
+                          duck_asset_rows_classified state.duck
+                            session_id row.sm_seq stored prepared
+                        with
+                        | Error e ->
+                            session_message_write_error "blob_v2"
+                              "update_message" e
+                        | Ok rows -> (
+                            match
+                              List.fold_left
+                                (fun acc r ->
+                                  Result.bind acc (fun () ->
+                                      match
+                                        Duck_db
+                                        .session_asset_put_classified
+                                          state.duck r
+                                      with
+                                      | Ok () -> Ok ()
+                                      | Error e ->
+                                          session_message_write_error
+                                            "session_asset"
+                                            "update_message" e))
+                                (Ok ()) rows
+                            with
+                            | Ok () ->
+                                Duck_backend.persist
+                                  "session_asset" state;
+                                Ok ()
+                            | Error _ as e -> e))))
         in
         release_blob_files store old_hashes;
         Ok true
@@ -4320,7 +4477,17 @@ let delete_message store message_id =
             | Error e ->
                 session_message_write_error "session_message"
                   "delete_message" e
-            | Ok row -> Ok row)
+            | Ok None -> Ok None
+            | Ok (Some row) -> (
+                (* phase 127: delete always runs the
+                   asset/blob_ref cascade, so preflight
+                   those tables before any mutation *)
+                match
+                  duck_second_phase_preflight state.duck
+                    "delete_message"
+                with
+                | Ok () -> Ok (Some row)
+                | Error _ as e -> e))
     in
     match existing with
     | Error _ as e -> e
@@ -4373,9 +4540,19 @@ let delete_message store message_id =
         let* _changed = deleted in
         duck_with store (fun state ->
             if state.broken = None then begin
-              ignore
-                (Duck_db.session_asset_delete_message state.duck
-                   message_id);
+              (match
+                 Duck_db.session_asset_delete_message_classified
+                   state.duck message_id
+               with
+               | Ok _ -> ()
+               | Error e ->
+                   (* preflighted above; the message row is
+                      already deleted and persisted, so keep
+                      the Ok true shape and log loudly *)
+                   if e.Duck_db.kind <> Duck_db.Other_error then
+                     Printf.eprintf
+                       "session_asset duck backend:                        delete_message failed: %s\n%!"
+                       e.Duck_db.message);
               duck_release_refs state.duck
                 (fun (r : Duck_db.blob_ref_v2_row) ->
                   r.br2_message_id = message_id);

@@ -12195,3 +12195,115 @@ false；翻转 partval00042 一字节后：append/update
   session_asset 内联面、event/job/account_state/
   project_directory/workspace 等接线点、增量压实、
   重复强制键双文档语义、doclist index 页性能。
+
+## 第一百二十七阶段（2026-12-25，asset/blob_ref 第二相调用方改线）
+
+选题理由：phase126 后 grep lib/ 核 plain 吞错面，
+event/job/account_state/project_directory/workspace/
+session_part_store/session_asset_store 无 OCaml 调用
+方（只有接线点），mcp_resilience prune 损坏时只是
+漏删过期 kv、边际低；save_session/catch_up 是更大
+的同步族须单独分族；增量压实动格式与崩溃恢复风
+险高，重复强制键面过大，doclist index 只是性能。
+边际最高是 phase126 点名的 update/delete 的
+asset/blob_ref 第二相（append 同享）：三写都先
+persist message+part 相、再跑第二相，第二相仍直
+走 plain duck_blob_refs（blob_v2_all/
+blob_ref_v2_exists_blob/blob_v2_insert/
+blob_ref_v2_put）、duck_asset_rows 的 plain
+blob_v2_all、ignore 的 session_asset_delete_message
+与 plain session_asset_put：损坏 blob_v2 段被读成
+无既有 blob 而盲插重复目录行、损坏 blob_ref_v2
+段被读成未引用、损坏 session_asset 段删除结果被
+忽略后照样 persist 部分级联。只合成数据，未碰真
+实 opencode.db。
+
+### 复现（修前，合成数据）
+
+200 行 session_message + 200 行 blob_v2 +
+200 行 blob_ref_v2 + 200 行 session_asset，逐表翻
+转一字节（bv2val00042/refmsg00042/assetval00042）
+后：损坏 blob_v2/blob_ref_v2 时 append 图片静默
+Error（stderr 无声）且文件已被 persist 改写（消息
+相已落盘）、update/delete 静默 Ok true 且文件改
+写（部分级联）；损坏 session_asset 时 append 图片
+静默 Ok 200 且文件改写、update/delete Ok true 且
+文件改写。修前新测试 5/14，干净、纯文本 append
+与 sqlite 全过、损坏九处全红。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/sqlite_store.ml 新增 duck_second_phase_
+  preflight：append（仅当有 blob refs 或 asset
+  drafts、第二相真会碰表时，prepare 前移）、
+  update/delete（恒重建/级联该索引，存在性检查
+  同锁内）在任何变更前 classified 预检 blob_v2/
+  blob_ref_v2/session_asset 三表；纯文本 append
+  不碰第二相表、历史 Ok 形不变。
+- 共享助手改 classified 双子：duck_blob_refs
+  （blob_v2_all/blob_ref_v2_exists_blob/
+  blob_v2_insert/blob_ref_v2_put_classified，
+  save_session 调用方同享）、duck_asset_rows_
+  classified（blob 查找为 result，plain 包装保留
+  save/catch_up 历史行形）、duck_asset_prepare_
+  batch 的 preserved 扫描 classified（失败 stderr
+  有声、空 preserved 形不变）、duck_message_
+  indexes 与 update 第二相的 session_asset_
+  delete_message/put classified，delete 第二相
+  delete classified 失败 stderr 有声但保持 Ok
+  true 形（消息行已删并 persist）。
+- 形状不变：result/seq/bool 形、missing 的 Ok
+  false、broken 后端历史默认逐字不变；classified
+  存储失败 stderr 报失败（blob_v2/blob_ref_v2/
+  session_asset duck backend: <op> failed: ...）
+  并回 Error (Invalid msg)、零写不 persist；
+  caller-shape 拒绝（Other_error）保留历史静默
+  Invalid 措辞。sqlite 路径逐字不变。
+
+### 诚实界
+
+- 只改 append/update/delete 的 asset/blob_ref 第
+  二相一族；save_session/catch_up 同步族（其
+  asset 删除/put 与 catch_up 读面仍走旧面，共享
+  的 duck_blob_refs 已 classified）、session_asset
+  内联读面（list_session_assets/duck_session_
+  assets）、event/job/account_state/
+  project_directory/workspace 等接线点（无 OCaml
+  调用方）仍走旧面，须逐族改线才消除。
+- append 图片在 preflight 前已 externalize 暂存
+  blob 文件（内容寻址、幂等），零写指 duck 文件；
+  preflight 后第二相仍失败（竞态）时消息相已
+  persist，update 回 Error、delete 保持 Ok true
+  只加 stderr。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase127 14/14 ok（干净 duck
+  append 图片 seq 200/get、update true、update/
+  delete missing false、delete true 后 get None；
+  损坏 blob_v2/blob_ref_v2/session_asset 三段各
+  append 图片/update/delete 均 Error 且 stderr 报
+  失败、文件零写；损坏 session_asset 时纯文本
+  append 仍 Ok 200；显式 sqlite create/append 图
+  片/update/delete 语义不变）。修前同 fixture
+  5/14（见复现）。
+- phase19–126 基线 3087 逐个亲跑全过（phase77
+  计时偶发 17/18，单独复跑 18/18）；加 phase127
+  共 3101。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite，第十九阶段清单）。
+  TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百二十六阶段清单不变；本阶段只改
+  asset/blob_ref 第二相调用方改线，无格式与覆盖
+  面变化。候选尾巴余：save_session/catch_up 同步
+  族、session_asset 内联读面、event/job/
+  account_state/project_directory/workspace 等接
+  线点、增量压实、重复强制键双文档语义、doclist
+  index 页性能。
