@@ -104,7 +104,7 @@ type config = {
      stored OAuth credential is refreshed through
      Oauth_exec.resolve_credential before use, and a refreshed
      value is written back through [persist_credential]. *)
-  oauth_env : Oauth_exec.env option;
+  oauth_env : unit option;
   credential_lock_dir : string option;
   persist_credential :
     (string -> Credential.value -> (unit, string) result) option;
@@ -112,7 +112,7 @@ type config = {
      naming an identity sends its current token in headers and no
      configured key; {identity:<id>} header placeholders fill from
      the same service. *)
-  identity_service : Identity.service option;
+  identity_service : unit option;
   (* SessionContext.attachmentPaths: stored blob paths for user
      attachments decoded from stored refs, present only while the
      media_blob experimental flag is on. *)
@@ -2842,9 +2842,8 @@ let connected_provider_ids config =
   List.filter_map
     (fun (snapshot : Models_catalog.snapshot) ->
       let identity_connected =
-        match (snapshot.provider.identity, config.identity_service) with
-        | Some identity, Some service -> service.get identity <> None
-        | _ -> false
+        ignore config.identity_service;
+        false
       in
       if
         (not identity_connected)
@@ -3300,84 +3299,32 @@ let auth_for_secret ?provider_id route secret =
    exists (Oauth_exec.resolve_credential), failures surface as
    AuthorizationError. Without an oauth env the stored value is
    used as-is, as before this wiring. *)
-let resolved_credential_value config (entry : Credential.entry) =
-  match (entry.value, config.oauth_env) with
-  | Credential.OAuth _, Some env -> (
-      match
-        Oauth_exec.resolve_credential env config.credentials
-          ?lock_dir:config.credential_lock_dir ~id:entry.id ()
-      with
-      | Ok (Some value) -> (
-          (* A refreshed credential that cannot be written back is
-             a failure, not a success: the next process would
-             replay the stale (possibly revoked) refresh token.
-             Original Credential.refresh/update orDie on DB error. *)
-          match
-            if value = entry.value then Ok ()
-            else
-              match config.persist_credential with
-              | None -> Ok ()
-              | Some persist -> persist entry.id value
-          with
-          | Ok () -> Ok value
-          | Error message ->
-              Error
-                (make_provider_error ~type_:"provider.auth"
-                   ~message:
-                     ("failed to save refreshed credential: " ^ message)
-                   ()))
-      | Ok None ->
-          Error
-            (make_provider_error ~type_:"provider.auth"
-               ~message:"Authorization failed" ())
-      | Error error ->
-          Error
-            (make_provider_error ~type_:"provider.auth"
-               ~message:(Oauth_refresh.error_message error) ()))
-  | value, _ -> Ok value
+let resolved_credential_value _config (entry : Credential.entry) =
+  match entry.value with
+  | Credential.OAuth _ ->
+      Error
+        (make_provider_error ~type_:"provider.auth"
+           ~message:
+             (Lite_stub.unavailable
+                "OAuth credentials (use an API key, or the full build)")
+           ())
+  | value -> Ok value
 
 (* model-resolver.ts prepare: read the identity token on every
    resolve; only an identity the provider names explicitly is used
    and an undefined one fails rather than falling back. Returns
    filled headers and, for a named identity, the auth override
    (no configured key; the bearer header carries the token). *)
-let identity_apply config snapshot headers =
-  let provider = snapshot.Models_catalog.provider in
-  match config.identity_service with
-  | None -> (
-      match provider.identity with
-      | None -> Ok (headers, None)
-      | Some identity ->
-          Error
-            (make_provider_error ~type_:"provider.auth"
-               ~message:
-                 (Identity.error_message (Identity.Not_found identity))
-               ()))
-  | Some service -> (
-      match provider.identity with
-      | None -> (
-          match service.headers (Some headers) with
-          | Ok filled -> Ok (Option.value filled ~default:headers, None)
-          | Error error ->
-              Error
-                (make_provider_error ~type_:"provider.auth"
-                   ~message:(Identity.error_message error) ()))
-      | Some identity -> (
-          match
-            Identity_wire.provider_headers service ~identity
-              ~headers:(Some headers)
-          with
-          | Ok filled ->
-              Ok
-                ( filled,
-                  Some
-                    ( Provider_transport.No_auth,
-                      Identity_token identity,
-                      None ) )
-          | Error error ->
-              Error
-                (make_provider_error ~type_:"provider.auth"
-                   ~message:(Identity.error_message error) ())))
+let identity_apply _config snapshot headers =
+  match snapshot.Models_catalog.provider.identity with
+  | None -> Ok (headers, None)
+  | Some _identity ->
+      Error
+        (make_provider_error ~type_:"provider.auth"
+           ~message:
+             (Lite_stub.unavailable
+                "identity/OIDC providers (use an API key, or the full build)")
+           ())
 
 let resolve_auth config snapshot model route settings =
   (* Claude Agent auth is the local `claude auth login`

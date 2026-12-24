@@ -9,38 +9,6 @@
    the original binary: --version stays opencode v2.6.6). *)
 let app_channel, version = Cli_wire.release_identity ()
 
-(* The real OAuth refresh transport for MCP registries: one form
-   POST through Mcp_remote.http_request, carrying the request's
-   extra headers (the server's configured headers when the
-   token endpoint shares its origin, computed by the wiring). *)
-let mcp_refresh_send (request : Oauth_refresh.token_request) =
-  (* Lite: generic form POST over Http_engine (was
-     Mcp_remote.http_request); retained OAuth refresh paths use it. *)
-  let curl_argv _config =
-    [
-      "curl"; "-sS"; "-i"; "--max-time"; "30"; "-X"; "POST";
-      "--data-binary"; "@-"; request.url;
-    ]
-  in
-  match
-    Http_engine.request ~method_:"POST" ~url:request.url
-      ~headers:
-        (("Content-Type", request.content_type)
-        :: ("Accept", "application/json")
-        :: request.headers)
-      ~body:(Some request.body) ~redirects:0 ~curl_argv
-      ~deadline:(Unix.gettimeofday () +. 30.0)
-      ()
-  with
-  | Error message -> Error message
-  | Ok collected -> (
-      match collected.status with
-      | Unix.WEXITED 0 -> (
-          match Http_engine.split_head collected.raw with
-          | Some (status, _headers, body) -> Ok (status, body)
-          | None -> Error "OAuth refresh request failed")
-      | _ -> Error "OAuth refresh request failed")
-
 let global_flags =
   String.concat "\n"
     [
@@ -2346,7 +2314,7 @@ type context = {
      down this file), plugin transform commands/default model and
      the loaded plugin host. *)
   formatter : Formatter.t;
-  identity_service : Identity.service option ref;
+  identity_service : unit option ref;
   goal : Goal_wire.t option ref;
   mutable plugin_commands : (string * string option) list;
   mutable plugin_default_model : Model_ref.t option;
@@ -5183,13 +5151,12 @@ let default_model_ref ctx : Message.model_ref option =
 (* The Oauth_exec env builder lives with the auth section below;
    runner_config (above it) reaches it through this hook, filled
    at module load before any command runs. *)
-let oauth_env_hook : (context -> Oauth_exec.env) option ref = ref None
+let oauth_env_hook : (context -> unit) option ref = ref None
 
 (* Identity service / goal plugin builders live with the auth and
    turn sections below; load_context callers reach them through
    these hooks, filled at module load before any command runs. *)
-let identity_service_hook : (context -> Identity.service) option ref =
-  ref None
+let identity_service_hook : (context -> unit) option ref = ref None
 
 let goal_hook : (context -> Goal_wire.t) option ref = ref None
 
@@ -5284,16 +5251,7 @@ let tui_plugin_dispatch_hook :
     ref =
   ref None
 
-let identity_service_of ctx =
-  match !(ctx.identity_service) with
-  | Some service -> Some service
-  | None -> (
-      match !identity_service_hook with
-      | None -> None
-      | Some build ->
-          let service = build ctx in
-          ctx.identity_service := Some service;
-          Some service)
+let identity_service_of _ctx = None
 
 let goal_of ctx =
   (* config "-opencode.goal" (plugin supervisor remove) disables
@@ -8754,7 +8712,7 @@ let namespace_handler_of ctx ~session ~run_child =
           | Some registry -> registry
           | None ->
               let registry =
-                Lite_stub.Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
+                Lite_stub.Mcp_wiring.of_config
                   ~directory:(session_directory session) ~version
                   ~managed:
                     (Managed_policy.statements_of_entries ctx.config_entries)
@@ -8764,9 +8722,7 @@ let namespace_handler_of ctx ~session ~run_child =
                   ?workspace_id:None (* local location: workspaceID undefined *)
                   ~credentials:ctx.credentials
                   ?identity_service:(identity_service_of ctx)
-                  ~identities:
-                    (Identity_wire.configured
-                       (Cli_wire.entries_configs ctx.config_entries))
+                  ~identities:[]
                   ctx.config
               in
               ignore (Lite_stub.Mcp_wiring.connect_all registry);
@@ -9469,53 +9425,11 @@ let retry_hook_decision ctx ~session_id ~agent_id ~model ~attempt ~error
         Some entry
     | _ -> None
   in
-  let force_refresh integration_id method_id ~fatal =
-    match (!oauth_env_hook, active_oauth integration_id method_id) with
-    | Some build, Some entry -> (
-        let rejected =
-          match entry.Credential.value with
-          | Credential.OAuth { access; _ } -> Some access
-          | _ -> None
-        in
-        (* Stale check: another process/turn may already have
-           refreshed past the rejected token. *)
-        match Credential.get ctx.credentials entry.id with
-        | Some current
-          when (match current.Credential.value with
-                | Credential.OAuth { access; _ } -> Some access <> rejected
-                | _ -> false) ->
-            true
-        | _ -> (
-            match
-              Oauth_exec.refresh_impl (build ctx) ~integration_id
-                entry.Credential.value
-            with
-            | Some (Ok value) -> (
-                (* Persist before touching the in-memory copy: a
-                   failed write must not report a refreshed
-                   credential the database does not hold. *)
-                match ctx.wired with
-                | Some wired -> (
-                    match
-                      Store_wiring.credential_update wired entry.id ~value ()
-                    with
-                    | Ok _ ->
-                        ignore
-                          (Credential.update ctx.credentials entry.id ~value
-                             ());
-                        true
-                    | Error error ->
-                        if fatal then
-                          raise (Retry_refresh_failed (Store_wiring.error_to_string error))
-                        else false)
-                | None ->
-                    ignore
-                      (Credential.update ctx.credentials entry.id ~value ());
-                    true)
-            | Some (Error message) ->
-                if fatal then raise (Retry_refresh_failed message) else false
-            | None -> false))
-    | _ -> false
+  let force_refresh _integration_id _method_id ~fatal:_ =
+    (* lite: OAuth refresh is not included; the stored OAuth
+       credential fails in resolved_credential_value with the lite
+       message before any request is sent. *)
+    false
   in
   let provider_id = model.Message.providerID in
   let retry, delay_ms =
@@ -12474,9 +12388,7 @@ let integrations ctx =
       Auth_models.integration_of_store ~store:ctx.credentials ~id ~name
         ~env_names:(provider_env_names ctx id) ~getenv:Sys.getenv_opt
         ~shared:
-          (Identity_wire.shared_groups
-             ~entries:(Cli_wire.entries_configs ctx.config_entries)
-             ~provider_id:id)
+          []
         ())
     ids
 
@@ -14947,31 +14859,12 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
         match Credential.active_entry ctx.credentials "opencode" with
         | None -> Ok None
         | Some entry -> (
-            match (!oauth_env_hook, entry.value) with
-            | Some build, Credential.OAuth _ -> (
-                let state_dir = (Platform.Paths.current ()).state in
-                (try Unix.mkdir state_dir 0o700 with _ -> ());
-                match
-                  Oauth_exec.resolve_credential (build ctx) ctx.credentials
-                    ~lock_dir:state_dir ~id:entry.id ()
-                with
-                | Ok (Some value) ->
-                    if value = entry.value then Ok (Some value)
-                    else (
-                      match ctx.wired with
-                      | Some wired -> (
-                          match
-                            Store_wiring.credential_update wired entry.id
-                              ~value ()
-                          with
-                          | Ok _ -> Ok (Some value)
-                          | Error error ->
-                              Error (Store_wiring.error_to_string error))
-                      | None -> Ok (Some value))
-                | Ok None -> Ok None
-                | Error error ->
-                    Error (Oauth_refresh.error_message error))
-            | _ -> Ok (Some entry.value)))
+            match entry.value with
+            | Credential.OAuth _ ->
+                Error
+                  (Lite_stub.unavailable
+                     "OAuth credentials (use an API key, or the full build)")
+            | value -> Ok (Some value)))
       ~http:Usage_limits.engine_http
       ~refresh:Provider_refresh.request
       ~now_ms:(fun () -> int_of_float (Unix.gettimeofday () *. 1000.))
@@ -15058,16 +14951,14 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
       | Some registry -> registry
       | None ->
           let registry =
-            Lite_stub.Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
+            Lite_stub.Mcp_wiring.of_config
               ~directory ~version
               ~managed:(Managed_policy.statements_of_entries ctx.config_entries)
               ~apps:(flag_enabled ctx "mcp_apps") ~form_state:ctx.deep
               ?kv_db:(Option.map Store_wiring.db ctx.wired)
               ?workspace_id:None ~credentials:ctx.credentials
               ?identity_service:(identity_service_of ctx)
-              ~identities:
-                (Identity_wire.configured
-                   (Cli_wire.entries_configs ctx.config_entries))
+              ~identities:[]
               ctx.config
           in
           mcp_registry_cache := Some registry;
@@ -16276,9 +16167,7 @@ let auth_connections ctx id =
     (Auth_models.connections ~store:ctx.credentials ~integration_id:id
     ~env_names:(provider_env_names ctx id) ~getenv:Sys.getenv_opt
     ~shared:
-      (Identity_wire.shared_groups
-             ~entries:(Cli_wire.entries_configs ctx.config_entries)
-         ~provider_id:id)
+      []
     ())
 
 (* integration.list equivalent: built-in console/plan/plugin
@@ -16330,10 +16219,8 @@ let auth_integrations_of ~activated ~config ~entries ~catalog ~credentials :
   let connections id =
     claude_agent_connection_status id
       (Auth_models.connections ~store:credentials ~integration_id:id
-      ~env_names:(env_names id) ~getenv:Sys.getenv_opt
-      ~shared:(Identity_wire.shared_groups
-        ~entries:(Cli_wire.entries_configs entries) ~provider_id:id)
-      ())
+         ~env_names:(env_names id) ~getenv:Sys.getenv_opt ~shared:[]
+         ())
   in
   let catalog_name id =
     List.find_map
@@ -16859,15 +16746,6 @@ let auth_credential_remove ctx id =
      delete from SQLite, and only then from the in-memory store:
      a failed database delete must not leave the credential gone
      in memory but present (and resurrecting) on disk. *)
-  (match (!oauth_env_hook, Credential.get ctx.credentials id) with
-   | Some build, Some entry -> (
-       match entry.Credential.value with
-       | Credential.OAuth _ as value ->
-           ignore
-             (Oauth_exec.revoke_impl (build ctx)
-                ~integration_id:entry.integration_id value)
-       | _ -> ())
-   | _ -> ());
   match ctx.wired with
   | Some wired -> (
       match Store_wiring.credential_remove wired id with
@@ -16959,243 +16837,14 @@ let bodyless_length_args method_ =
   | "POST" | "PUT" | "PATCH" -> [ "-H"; "content-length: 0" ]
   | _ -> []
 
-(* Body-only JSON over Http_engine: curl argv has no -i, so on the
-   sqrequest engine the head is split off here; status handling
-   matches the old curl shape (any HTTP status with a JSON body
-   parses, transport failure is "request failed"). *)
-let auth_http_body ~method_ ~url ~headers ~body ~curl_argv =
-  match
-    Http_engine.request ~method_ ~url ~headers ~body ~redirects:0
-      ~curl_argv
-      ~deadline:(Unix.gettimeofday () +. 30.0)
-      ()
-  with
-  | Error _ -> Error "request failed"
-  | Ok collected -> (
-      let text =
-        match collected.engine with
-        | Sqrequest.Curl -> collected.raw
-        | Sqrequest.Sqrequest _ -> (
-            match Http_engine.split_head collected.raw with
-            | Some (_status, _headers, body) -> body
-            | None -> "")
-      in
-      match collected.status with
-      | Unix.WEXITED 0 -> (
-          match Json.parse text with
-          | Ok json -> Ok json
-          | Error _ -> Error text)
-      | _ -> Error (if text = "" then "request failed" else text))
-
-(* provider/opencode.ts send(): acceptJson + schemaBodyJson, and
-   every Console request carries App.useragent via mapRequest.
-   The replica sent neither accept nor User-Agent on the device
-   flow, so the request shape differed from the original. *)
-let auth_http_json ~url ~body ~headers =
-  let headers =
-    ("accept", "application/json")
-    :: ("content-type", "application/json")
-    :: ("user-agent", user_agent ())
-    :: headers
-  in
-  let curl_argv _config =
-    [ "curl"; "-sS"; "--max-time"; "30"; "-X"; "POST"; url ]
-    @ List.concat_map (fun (k, v) -> [ "-H"; k ^ ": " ^ v ]) headers
-    @ [ "--data-binary"; "@-" ]
-  in
-  auth_http_body ~method_:"POST" ~url ~headers
-    ~body:(Some (Json.to_string body)) ~curl_argv
-
-let auth_http_get_json ~url ~headers =
-  let headers =
-    ("accept", "application/json")
-    :: ("user-agent", user_agent ())
-    :: headers
-  in
-  let curl_argv _config =
-    [ "curl"; "-sS"; "--max-time"; "30"; url ]
-    @ List.concat_map (fun (k, v) -> [ "-H"; k ^ ": " ^ v ]) headers
-  in
-  auth_http_body ~method_:"GET" ~url ~headers ~body:None ~curl_argv
-
-(* Oauth_exec transport: the shared Http_engine transport in
-   Oauth_exec (status/headers/body, no redirect following --
-   LiteLLM posts must not replay codes). *)
-let oauth_transport = Oauth_exec.curl_transport
-
-let oauth_storage_path () =
-  Filename.concat (Platform.Paths.current ()).state "plugin-storage.json"
-
-let oauth_storage_load () =
-  match
-    (let ic = open_in_bin (oauth_storage_path ()) in
-     let text = really_input_string ic (in_channel_length ic) in
-     close_in ic;
-     Json.parse text)
-  with
-  | Ok (Json.Object fields) -> fields
-  | _ -> []
-  | exception _ -> []
-
-let oauth_env ctx : Oauth_exec.env =
-    {
-      Oauth_exec.transport = oauth_transport;
-      user_agent = user_agent ();
-      now_ms = (fun () -> int_of_float (Unix.gettimeofday () *. 1000.));
-      sleep_ms = (fun ms -> Unix.sleepf (float_of_int ms /. 1000.));
-      getenv = Sys.getenv_opt;
-      save =
-        (fun ~integration_id ~label value ->
-          auth_credential_create ctx ?label ~integration_id value);
-      storage_get =
-        (fun key -> List.assoc_opt key (oauth_storage_load ()));
-      storage_set =
-        (fun key value ->
-          let fields =
-            (key, value)
-            :: List.remove_assoc key (oauth_storage_load ())
-          in
-          let path = oauth_storage_path () in
-          (try Unix.mkdir (Filename.dirname path) 0o700 with _ -> ());
-          (* Atomic replace via pid-unique tmp: a direct truncate
-             write torn by a crash or a concurrent process reads
-             back as empty storage and loses every oauth entry. *)
-          let tmp =
-            Printf.sprintf "%s.%d.tmp" path (Unix.getpid ())
-          in
-          let fd =
-            Unix.openfile tmp
-              [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ]
-              0o600
-          in
-          Fun.protect
-            ~finally:(fun () -> Unix.close fd)
-            (fun () ->
-              let oc = Unix.out_channel_of_descr fd in
-              output_string oc (Json.to_string (Json.Object fields));
-              flush oc);
-          Unix.rename tmp path);
-      active_credential =
-        (fun integration_id ->
-          Credential.all ctx.credentials
-          |> List.filter (fun (entry : Credential.entry) ->
-                 entry.integration_id = integration_id && entry.active)
-          |> (function
-               | entry :: _ -> Some entry.Credential.value
-               | [] -> None));
-      command_of =
-        (fun ~integration_id ~method_id ->
-          auth_integrations ctx
-          |> List.find_opt (fun item -> item.Auth_login.id = integration_id)
-          |> fun found ->
-          Option.bind found (fun item ->
-                 List.find_map
-                   (function
-                     | Auth_login.Command_method { id; command; _ }
-                       when id = method_id ->
-                         Some command
-                     | _ -> None)
-                   item.Auth_login.methods));
-      litellm_base_url =
-        (match List.assoc_opt "litellm" (configured_providers ctx) with
-         | Some provider -> (
-             match provider.Config.settings with
-             | Some settings -> (
-                 match Json.find "baseURL" settings with
-                 | Some (Json.String url) -> Some url
-                 | _ -> None)
-             | None -> None)
-         | None -> None);
-    }
-
-let oauth_executor ctx = Oauth_exec.create (oauth_env ctx)
-
-let () = oauth_env_hook := Some oauth_env
-
-(* Identity token service over the same transport/clock; renewed
-   credentials persist under the identity integration. *)
-let build_identity_service ctx =
-  Cli_wire.identity_service ~env:(oauth_env ctx)
-    ~entries:ctx.config_entries ~credentials:ctx.credentials
-    ~save:(fun ~integration_id value ->
-      auth_credential_create ctx ~integration_id value)
-
-let () = identity_service_hook := Some build_identity_service
-
-(* Identity sign-in attempt (identity/oidc.ts authorize): loopback
-   callback or pasted redirect, settled credential stored under
-   the identity integration. *)
-let identity_attempt :
-    (string * string * Oauth_exec.authorization) option ref =
-  ref None
-
-let identity_oauth_connect ctx ~integration_id:_ ~method_id =
-  let prefix = "identity:" in
-  if
-    String.length method_id <= String.length prefix
-    || String.sub method_id 0 (String.length prefix) <> prefix
-  then None
-  else
-    let identity_id =
-      String.sub method_id (String.length prefix)
-        (String.length method_id - String.length prefix)
-    in
-    let entries = Cli_wire.entries_configs ctx.config_entries in
-    match List.assoc_opt identity_id (Identity_wire.configured entries) with
-    | Some (Identity.Oidc identity) -> (
-        match
-          Identity.authorize (oauth_env ctx) ~id:identity_id ~identity
-        with
-        | Error message -> Some (Error message)
-        | Ok authorization ->
-            let attempt_id =
-              "con_" ^ Message.Identifier.ascending ()
-            in
-            identity_attempt :=
-              Some (attempt_id, identity_id, authorization);
-            let now = int_of_float (Unix.gettimeofday () *. 1000.) in
-            Some
-              (Ok
-                 {
-                   Auth_login.attempt_id;
-                   url = authorization.url;
-                   instructions = authorization.instructions;
-                   mode = "auto";
-                   paste = authorization.paste;
-                   notice = authorization.notice;
-                   created_ms = now;
-                   expires_ms =
-                     Option.value authorization.expires_at
-                       ~default:(now + 10 * 60 * 1000);
-                 }))
-    | _ -> None
-
-let identity_oauth_status ctx ~attempt_id =
-  match !identity_attempt with
-  | Some (id, identity_id, authorization) when id = attempt_id -> (
-      match authorization.poll () with
-      | None -> Some (Ok Auth_login.Pending)
-      | Some (Oauth_exec.Failed message) ->
-          identity_attempt := None;
-          Some (Ok (Auth_login.Failed message))
-      | Some (Oauth_exec.Settled (label, value)) ->
-          identity_attempt := None;
-          Some
-            (match
-               auth_credential_create ctx ?label
-                 ~integration_id:(Identity.integration_id identity_id)
-                 value
-             with
-             | Ok () -> Ok Auth_login.Complete
-             | Error message -> Ok (Auth_login.Failed message)))
-  | _ -> None
+(* lite: OAuth/command/identity sign-in is not included; the
+   /connect API-key path below is the retained core. *)
+let lite_oauth_error () =
+  Error
+    (Lite_stub.unavailable
+       "OAuth sign-in (use an API key, or the full build)")
 
 let auth_client ctx : Auth_login.client =
-  let device = ref None in
-  let executor = oauth_executor ctx in
-  let json_string json key =
-    Option.bind (Json.find key json) Json.as_string
-  in
   {
     Auth_login.load_integrations = (fun () -> Ok (auth_integrations ctx));
     wellknown_add =
@@ -17226,226 +16875,24 @@ let auth_client ctx : Auth_login.client =
         auth_credential_create ctx ~integration_id
           (Credential.External { method_id; metadata }));
     oauth_connect =
-      (fun ~integration_id ~method_id ~answer ~label ->
-        if
-          integration_id = Connect.console_integration_id
-          && method_id = Connect.console_method_id
-        then
-          let server =
-            match answer with
-            | Some fields -> (
-                match List.assoc_opt "server" fields with
-                | Some (Json.String value) -> value
-                | _ -> Connect.console_default_server)
-            | None -> Connect.console_default_server
-          in
-          match Connect.normalize_server server with
-          | Error _ as error -> error
-          | Ok server -> (
-              let url, body = Connect.console_device_code_request ~server in
-              match auth_http_json ~url ~body ~headers:[] with
-              | Error _ as error -> error
-              | Ok json -> (
-                  match
-                    ( json_string json "device_code",
-                      json_string json "user_code",
-                      json_string json "verification_uri_complete" )
-                  with
-                  | Some device_code, Some user_code, Some verification ->
-                      let interval_ms =
-                        Option.value
-                          (Option.bind (Json.find "interval" json)
-                             Json.as_int)
-                          ~default:5
-                        * 1000
-                      in
-                      let expires_ms =
-                        int_of_float (Unix.gettimeofday () *. 1000.)
-                        + (Option.value
-                             (Option.bind (Json.find "expires_in" json)
-                                Json.as_int)
-                             ~default:900
-                          * 1000)
-                      in
-                      device :=
-                        Some (server, device_code, ref interval_ms, ref 0);
-                      (match
-                         Connect.console_verification_url ~server
-                           verification
-                       with
-                       | Error _ as error -> error
-                       | Ok url ->
-                           Ok
-                             {
-                               Auth_login.attempt_id =
-                                 "con_" ^ Message.Identifier.ascending ();
-                               url;
-                               instructions =
-                                 Connect.console_instructions user_code;
-                               mode = "auto";
-                               paste = false;
-                               notice = None;
-                               created_ms =
-                                 int_of_float (Unix.gettimeofday () *. 1000.);
-                               expires_ms;
-                             })
-                  | _ -> Error "Device authorization failed"))
-        else
-          match identity_oauth_connect ctx ~integration_id ~method_id with
-          | Some result -> result
-          | None ->
-              executor.Oauth_exec.oauth_connect ~integration_id ~method_id
-                ~answer ~label);
+      (fun ~integration_id:_ ~method_id:_ ~answer:_ ~label:_ ->
+        lite_oauth_error ());
     oauth_status =
-      (fun ~integration_id ~attempt_id ->
-        match identity_oauth_status ctx ~attempt_id with
-        | Some result -> result
-        | None -> (
-            match !device with
-        | None -> executor.Oauth_exec.oauth_status ~integration_id ~attempt_id
-        | Some (server, device_code, interval, next_poll_ms) -> (
-            (* Never sleep here: the TUI wiring loop calls this on
-               its idle tick, and sleeping the device interval
-               (5s+) froze mouse/key handling in the dialog --
-               link/button clicks and ESC appeared dead. Gate by
-               time instead and report Pending until due. *)
-            let now_ms = int_of_float (Unix.gettimeofday () *. 1000.) in
-            if now_ms < !next_poll_ms then Ok Auth_login.Pending
-            else (
-              next_poll_ms := now_ms + !interval;
-            let url, body =
-              Connect.console_device_token_request ~server ~device_code
-            in
-            match auth_http_json ~url ~body ~headers:[] with
-            | Error message -> Ok (Auth_login.Failed message)
-            | Ok json -> (
-                match json_string json "error" with
-                | Some error -> (
-                    match Connect.device_poll_step (`Error error) with
-                    | Connect.Device_pending -> Ok Auth_login.Pending
-                    | Connect.Device_slow_down ->
-                        interval :=
-                          Connect.device_next_interval_ms
-                            ~interval_ms:!interval Connect.Device_slow_down;
-                        next_poll_ms := now_ms + !interval;
-                        Ok Auth_login.Pending
-                    | Connect.Device_failed message ->
-                        Ok (Auth_login.Failed message)
-                    | Connect.Device_token -> Ok Auth_login.Pending)
-                | None -> (
-                    match
-                      ( json_string json "access_token",
-                        json_string json "refresh_token" )
-                    with
-                    | Some access, Some refresh ->
-                        let expires =
-                          int_of_float (Unix.gettimeofday () *. 1000.)
-                          + (Option.value
-                               (Option.bind (Json.find "expires_in" json)
-                                  Json.as_int)
-                               ~default:0
-                            * 1000)
-                        in
-                        (* credential(): user + orgs, org choice,
-                           account/email/org metadata + label *)
-                        let headers =
-                          [ ("authorization", "Bearer " ^ access) ]
-                        in
-                        (* credential(): user + orgs concurrent
-                           (Effect.all concurrency 2), not serial *)
-                        let user_slot = ref None in
-                        let user_thread =
-                          Thread.create
-                            (fun () ->
-                              user_slot :=
-                                Some
-                                  (auth_http_get_json
-                                     ~url:(Connect.console_user_url ~server)
-                                     ~headers))
-                            ()
-                        in
-                        let orgs_json =
-                          auth_http_get_json
-                            ~url:(Connect.console_orgs_url ~server)
-                            ~headers
-                        in
-                        Thread.join user_thread;
-                        let user =
-                          Option.value !user_slot
-                            ~default:(Error "request failed")
-                        in
-                        let orgs =
-                          match orgs_json with
-                          | Ok (Json.Array items) ->
-                              List.filter_map
-                                (fun item ->
-                                  match
-                                    ( json_string item "id",
-                                      json_string item "name" )
-                                  with
-                                  | Some id, Some name -> Some (id, name)
-                                  | _ -> None)
-                                items
-                          | _ -> []
-                        in
-                        let account_id, email =
-                          match user with
-                          | Ok json ->
-                              ( Option.value (json_string json "id")
-                                  ~default:"",
-                                Option.value (json_string json "email")
-                                  ~default:"" )
-                          | Error _ -> ("", "")
-                        in
-                        let metadata =
-                          match
-                            Connect.console_choose_org
-                              ~org_id:(json_string json "org_id") orgs
-                          with
-                          | Ok org ->
-                              Connect.console_credential_metadata ~server
-                                ~account_id ~email ~org
-                          | Error _ ->
-                              [ ("server", Json.String server) ]
-                        in
-                        (match
-                           auth_credential_create ctx
-                             ?label:(Connect.console_label metadata)
-                             ~integration_id:Connect.console_integration_id
-                             (Credential.OAuth
-                                {
-                                  method_id = Connect.console_method_id;
-                                  refresh;
-                                  access;
-                                  expires;
-                                  metadata = Some metadata;
-                                })
-                         with
-                         | Ok () -> Ok Auth_login.Complete
-                         | Error message -> Ok (Auth_login.Failed message))
-                    | _ -> Ok Auth_login.Pending))))));
+      (fun ~integration_id:_ ~attempt_id:_ -> lite_oauth_error ());
     oauth_complete =
-      (fun ~integration_id ~attempt_id ~code ->
-        match !identity_attempt with
-        | Some (id, _, authorization) when id = attempt_id -> (
-            match authorization.submit with
-            | Some submit -> submit code
-            | None -> Error "This sign-in does not accept a pasted code")
-        | _ ->
-            executor.Oauth_exec.oauth_complete ~integration_id ~attempt_id
-              ~code);
-    oauth_cancel =
-      (fun ~integration_id ~attempt_id ->
-        device := None;
-        (match !identity_attempt with
-         | Some (id, _, authorization) when id = attempt_id ->
-             authorization.cancel ();
-             identity_attempt := None
-         | _ -> ());
-        executor.Oauth_exec.oauth_cancel ~integration_id ~attempt_id);
-    command_connect = executor.Oauth_exec.command_connect;
-    command_status = executor.Oauth_exec.command_status;
-    command_cancel = executor.Oauth_exec.command_cancel;
+      (fun ~integration_id:_ ~attempt_id:_ ~code:_ -> lite_oauth_error ());
+    oauth_cancel = (fun ~integration_id:_ ~attempt_id:_ -> ());
+    command_connect =
+      (fun ~integration_id:_ ~method_id:_ ->
+        Error
+          (Lite_stub.unavailable
+             "command sign-in (use an API key, or the full build)"));
+    command_status =
+      (fun ~integration_id:_ ~attempt_id:_ ->
+        Error
+          (Lite_stub.unavailable
+             "command sign-in (use an API key, or the full build)"));
+    command_cancel = (fun ~integration_id:_ ~attempt_id:_ -> ());
     select_integration =
       (fun choices ->
         auth_prompt_select "Select integration"
@@ -19720,7 +19167,7 @@ let seed_server_lists ctx (paths : Platform.Paths.t) directory =
   Server_gap.set_skill_provider Server_gap.default_state (fun directory ->
       Server_seed.skills (skills_of ~directory ctx));
   let mcp_registry =
-    Lite_stub.Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
+    Lite_stub.Mcp_wiring.of_config
       ~directory ~version
       ~managed:(Managed_policy.statements_of_entries ctx.config_entries)
       ~apps:(flag_enabled ctx "mcp_apps") ~form_state:ctx.deep
@@ -19728,9 +19175,7 @@ let seed_server_lists ctx (paths : Platform.Paths.t) directory =
       ?workspace_id:None (* local location: workspaceID undefined *)
       ~credentials:ctx.credentials
       ?identity_service:(identity_service_of ctx)
-      ~identities:
-        (Identity_wire.configured
-           (Cli_wire.entries_configs ctx.config_entries))
+      ~identities:[]
       ctx.config
   in
   (* Location load connects MCP servers; failures are statuses,
@@ -19765,22 +19210,20 @@ let seed_server_lists ctx (paths : Platform.Paths.t) directory =
             in
             let entries = insert_remote_entries loaded.Config_load.entries in
             let registry =
-              Lite_stub.Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
+              Lite_stub.Mcp_wiring.of_config
                 ~directory:requested ~version
                 ~managed:(Managed_policy.statements_of_entries entries)
                 ~apps:(flag_enabled ctx "mcp_apps") ~form_state:ctx.deep
                 ?kv_db:(Option.map Store_wiring.db ctx.wired)
                 ?workspace_id:None ~credentials:ctx.credentials
                 ?identity_service:(identity_service_of ctx)
-                ~identities:
-                  (Identity_wire.configured
-                     (Cli_wire.entries_configs entries))
+                ~identities:[]
                 loaded.Config_load.config
             in
             ignore (Lite_stub.Mcp_wiring.connect_all registry);
             registry
           with _ ->
-            Lite_stub.Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
+            Lite_stub.Mcp_wiring.of_config
               ~directory:requested ~version
               ~apps:(flag_enabled ctx "mcp_apps") ~form_state:ctx.deep
               ?kv_db:(Option.map Store_wiring.db ctx.wired)
@@ -20394,7 +19837,7 @@ let () =
               (match !namespace_mcp_registry with
                | Some registry -> registry
                | None ->
-                   Lite_stub.Mcp_wiring.of_config ~refresh_send:mcp_refresh_send
+                   Lite_stub.Mcp_wiring.of_config
                      ~directory ~version
                      ~managed:
                        (Managed_policy.statements_of_entries
@@ -20404,9 +19847,7 @@ let () =
                      ?workspace_id:None
                      ~credentials:ctx.credentials
                      ?identity_service:(identity_service_of ctx)
-                     ~identities:
-                       (Identity_wire.configured
-                          (Cli_wire.entries_configs ctx.config_entries))
+                     ~identities:[]
                      ctx.config)
             ~session_id ~name ~text
             ~payload:(Json.Object [ ("delivery", Json.String "steer") ])

@@ -55,30 +55,10 @@ let compact_admission ~deep ~store ~session_id =
   | Session_deep.Compaction_session_not_found ->
       None
 
-(* ---------- identity service (core/src/identity.ts) ---------- *)
-
-(* Latest saved credential value for an integration (credentials.list
-   order, last wins), the shape Identity.create_service reads. *)
-let latest_credential_value credentials integration_id =
-  match Credential.list credentials integration_id with
-  | [] -> None
-  | rows -> Some (List.nth rows (List.length rows - 1)).Credential.value
-
-(* Identity token service fed from config entries; [save] persists a
-   renewed/invalidated credential under its integration id. *)
-let identity_service ~env ~entries ~credentials ~save =
-  Identity_wire.service env ~entries:(entries_configs entries)
-    ~credentials:(latest_credential_value credentials)
-    ~save
-
-(* /connect registration: identity sign-ins onto the integration
-   list (config/plugin/identity.ts + integration offered). *)
-let connect_integrations ~entries ~credentials integrations =
-  Identity_wire.register_connect ~entries:(entries_configs entries)
-    ~required:(flag_enabled entries "identity_status")
-    ~credentials:(latest_credential_value credentials)
-    ~credential_entries:(Credential.list credentials)
-    integrations
+(* lite: identity/OIDC sign-in is not included; /connect keeps the
+   API-key path and integrations pass through unregistered. *)
+let connect_integrations ~entries:_ ~credentials:_ integrations =
+  integrations
 
 let auth_integrations ~entries ~credentials integrations =
   connect_integrations ~entries ~credentials
