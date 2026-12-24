@@ -12708,3 +12708,75 @@ Some 零/[]、instruction_at 静默 Some 陈旧基线
   project_directory/workspace 等接线点、
   mcp_resilience prune plain 面、增量压实、重复
   强制键双文档语义、doclist index 页性能。
+
+## 第一百三十二阶段（2026-12-25，mcp_resilience prune 调用方改线）
+
+选题理由：phase131 诚实界点名的 mcp_resilience prune
+kv plain 面是边际最高的一件——本轮 grep 全仓 plain 面
+调用点核实：event/job/account_state/project_directory/
+workspace/session_asset/session_part/account 等接线点
+只有测试调用方、无 OCaml 调用方，Sqlite_store.exists
+的 workspace 分支与 Sqlite_file.dump_sql 的 select_all
+同样无真实调用方；唯有 Mcp_resilience.prune 经
+mcp_wiring 每池一次真实调用，损坏 kv 段时 plain
+kv_rows 答 []、prune 静默不剪过期 saved tool
+listings 且无任何 stderr 痕迹，plain kv_delete 失败
+被 ignore 后仍 persist。增量压实（动格式与崩溃恢复）、
+重复强制键双文档（面过大）、doclist index 页（纯
+性能）均排后。只合成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+200 行过期 mcp/tools/kNNNNN（marker kvval00042，带
+updated 戳但 time_updated 超 30 天 TTL）+ fresh 带戳、
+recent unstamped、recent 非 JSON、future unstamped、
+old 非前缀行各一：干净 prune 谓词全对；翻转 kv 段
+一字节后 prune 两次均静默无 stderr、零写（过期行
+永远剪不掉且无痕）。修前新测试 8/10，干净与 sqlite
+全过，损坏两处全红。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/mcp_resilience.ml prune 的 duck 分支改
+  kv_rows_classified 读、kv_delete_many_classified
+  一次删（顺序删语义与逐条 kv_delete 相同、一次
+  persist 不变）；存储失败 stderr 报分类失败行
+  （kv duck backend: prune failed: ...）并拒绝零写，
+  不再静默不剪、也不再删失败仍 persist。
+- 谓词、broken 后端历史静默、sqlite 路径逐字不变；
+  无 caller-shape 拒绝面（prune 无 Other_error 形）。
+
+### 诚实界
+
+- 只改 prune 一处真实调用方；event/job/account_state/
+  project_directory/workspace/session_asset/
+  session_part/account 等无 OCaml 调用方接线点、
+  exists workspace 分支、dump_sql select_all 仍走
+  旧面，须有真实调用方时逐族改线才消除。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2，含 pty_daemon）。
+- 新增 test_duck_phase132 10/10 ok（干净 prune 静默、
+  剪过期/unstamped/非 JSON、留 fresh/future/非前缀、
+  二次 prune 静默 no-op；损坏 kv 段 prune 两次
+  stderr 分类失败行+零写、直载仍 Corrupt_file；
+  显式 sqlite prune 不变）。修前同 fixture 8/10
+  （见复现）。
+- phase19–131 基线 3147 逐个亲跑全过（phase77 本轮
+  过）；加 phase132 共 3157。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite，第十九阶段清单）。
+  TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十一阶段清单不变；本阶段只改
+  mcp_resilience prune 调用方改线，无格式与覆盖面
+  变化。候选尾巴余：event/job/account_state/
+  project_directory/workspace 等无调用方接线点、
+  增量压实、重复强制键双文档语义、doclist index
+  页性能。
