@@ -5552,4 +5552,128 @@ let () =
     ((Message.error_of_message "freeusagelimiterror53").type_
      = "unknown");
 
+  (* D54 (muse 90983 self-select): identifier shape/order, base
+     defaults, base_of/id/time_created across variants, and
+     constructor optional-field defaults. Random suffix is pinned
+     by length/charset only, never by value. *)
+  let is_hex54 c =
+    (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
+  in
+  let is_b62_54 c =
+    (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z')
+    || (c >= 'a' && c <= 'z')
+  in
+  let shape54 s =
+    String.length s = 26
+    && String.for_all is_hex54 (String.sub s 0 12)
+    && String.for_all is_b62_54 (String.sub s 12 14)
+  in
+  let asc54a = Message.Identifier.ascending () in
+  let asc54b = Message.Identifier.ascending () in
+  check "D54 ascending shape" (shape54 asc54a && shape54 asc54b);
+  check "D54 ascending prefix non-decreasing"
+    (String.sub asc54a 0 12 <= String.sub asc54b 0 12);
+  let desc54a = Message.Identifier.descending () in
+  let desc54b = Message.Identifier.descending () in
+  check "D54 descending shape" (shape54 desc54a && shape54 desc54b);
+  check "D54 descending prefix non-increasing"
+    (String.sub desc54a 0 12 >= String.sub desc54b 0 12);
+  let mid54 = Message.create_id () in
+  check "D54 create_id prefix and shape"
+    (String.length mid54 = 30 && String.sub mid54 0 4 = "msg_"
+     && shape54 (String.sub mid54 4 26));
+  let sid54 = Message.create_session_id () in
+  check "D54 create_session_id prefix and shape"
+    (String.length sid54 = 30 && String.sub sid54 0 4 = "ses_"
+     && shape54 (String.sub sid54 4 26));
+  let before54 = Message.now_ms () in
+  let base54 = Message.base () in
+  let after54 = Message.now_ms () in
+  check "D54 base default id"
+    (String.sub base54.id 0 4 = "msg_" && base54.metadata = None);
+  check "D54 base default time in window"
+    (base54.time_created >= before54 && base54.time_created <= after54);
+  let base54x =
+    Message.base ~id:"msg_fixed54"
+      ~metadata:[ ("k54", Message.Int 54) ] ~time_created:54000L ()
+  in
+  check "D54 base explicit fields"
+    (base54x.id = "msg_fixed54" && base54x.time_created = 54000L
+     && base54x.metadata = Some [ ("k54", Message.Int 54) ]);
+  let user54 =
+    Message.user ~id:"msg_u54" ~time_created:54111L "hello54"
+  in
+  check "D54 user defaults"
+    (match user54 with
+     | Message.User m ->
+         m.text = "hello54" && m.files = None && m.agents = None
+         && m.skills = None && m.base.metadata = None
+     | _ -> false);
+  check "D54 id/time_created user"
+    (Message.id user54 = "msg_u54"
+     && Message.time_created user54 = 54111L
+     && (Message.base_of user54).id = "msg_u54");
+  let model54 : Message.model_ref =
+    { id = "m54"; providerID = "p54"; variant = None }
+  in
+  let variants54 =
+    [
+      Message.system "sys54";
+      Message.synthetic "syn54";
+      Message.model_selected model54;
+      Message.idle "completed";
+      Message.skill ~skill:"sk54" ~name:"n54" "body54";
+      Message.location_switched
+        { Message.directory = "/tmp54"; workspaceID = None };
+      Message.shell ~shellID:"sh54" ~command:"true54"
+        ~status:"running" ();
+      Message.assistant_text ~agent:"a54" ~model:model54 "hi54";
+    ]
+  in
+  check "D54 base_of all variants msg id"
+    (List.for_all
+       (fun m ->
+         String.sub (Message.id m) 0 4 = "msg_"
+         && (Message.base_of m).time_created > 0L)
+       variants54);
+  check "D54 system/synthetic defaults"
+    (match (Message.system "s54", Message.synthetic "y54") with
+     | Message.System a, Message.Synthetic b ->
+         a.description = None && b.description = None
+         && a.text = "s54" && b.text = "y54"
+     | _ -> false);
+  check "D54 model_selected previous default"
+    (match Message.model_selected model54 with
+     | Message.ModelSelected m -> m.previous = None && m.model = model54
+     | _ -> false);
+  check "D54 idle error default"
+    (match Message.idle "failed" with
+     | Message.Idle m -> m.outcome = "failed" && m.error = None
+     | _ -> false);
+  check "D54 location defaults"
+    (match
+       Message.location_switched
+         { Message.directory = "/d54"; workspaceID = Some "w54" }
+     with
+     | Message.LocationSwitched m ->
+         m.projectID = None && m.subpath = None && m.previous = None
+         && m.location.workspaceID = Some "w54"
+     | _ -> false);
+  check "D54 shell defaults"
+    (match
+       Message.shell ~id:"msg_sh54" ~time_created:54222L
+         ~shellID:"sh54" ~command:"ls54" ~status:"exited" ()
+     with
+     | Message.Shell m ->
+         m.exit = None && m.output = None && m.time_completed = None
+         && Message.id (Message.Shell m) = "msg_sh54"
+     | _ -> false);
+  check "D54 assistant_text defaults"
+    (match Message.assistant_text ~agent:"a54" ~model:model54 "t54" with
+     | Message.Assistant m ->
+         m.credentialID = None && m.finish = None && m.cost = None
+         && m.tokens = None && m.error = None && m.retry = None
+         && m.content = [ Message.Text { text = "t54"; native = None } ]
+     | _ -> false);
+
   print_endline "test_serve_slice_a ok"
