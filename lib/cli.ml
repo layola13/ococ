@@ -8650,8 +8650,6 @@ let artifact_description_of ctx =
 let namespace_handler_of ctx ~session ~run_child =
   Tool_namespace_wire.search_db :=
     Option.map Store_wiring.db ctx.wired;
-  Tool_namespace_wire.artifact_record_db :=
-    Option.map Store_wiring.db ctx.wired;
   Tool_namespace_wire.depth_limit := subagent_depth_limit ctx;
   Tool_namespace_wire.on_title_changed := Some notify_title_changed;
   let env : Tool_namespace_wire.env =
@@ -8750,7 +8748,6 @@ let namespace_handler_of ctx ~session ~run_child =
                   worktree = session_directory session;
                   start_command = None;
                 } ));
-      server_state = Server_gap.default_state;
       mcp =
         (fun () ->
           match !namespace_mcp_registry with

@@ -168,7 +168,6 @@ let () =
         (fun () ->
           ( worktree_service,
             { Worktree.id = "proj"; worktree = tmp; start_command = None } ));
-      server_state = Server_gap.make_state ~directory:tmp ~project_id:"proj" ();
       mcp =
         (fun () ->
           Lite_stub.Mcp_wiring.of_config ~directory:tmp ~version:"test"
@@ -318,90 +317,21 @@ let () =
           (call "opencode.worktree_remove" (obj [ ("directory", str sub) ])))
        "it is not a worktree of this project");
 
-  (* artifact create/read/update/delete over server collections *)
-  let artifact =
-    call "opencode.artifact_create"
-      (obj
-         [
-           ("title", str "Demo");
-           ( "files",
-             obj [ ("index.html", str "<h1>hi</h1>") ] );
-         ])
-  in
-  check "artifact published"
-    (contains (content_of artifact) "Published Demo (art_");
-  let artifact_id =
-    match output_of artifact with
-    | Message.Object fields -> (
-        match List.assoc_opt "id" fields with
-        | Some (Message.String id) -> id
-        | _ -> failwith "artifact id")
-    | _ -> failwith "artifact output"
-  in
-  check "artifact read"
+  (* lite: artifact/automation execution unavailable, description
+     wording retained *)
+  check "artifact lite"
     (contains
-       (content_of
-          (call "opencode.artifact_read" (obj [ ("id", str artifact_id) ])))
-       ("Demo (" ^ artifact_id));
-  check "artifact update"
-    (contains
-       (content_of
-          (call "opencode.artifact_update"
-             (obj
-                [
-                  ("id", str artifact_id);
-                  ("files", obj [ ("index.html", str "<h1>bye</h1>") ]);
-                ])))
-       "Updated Demo");
-  check "artifact delete"
-    (content_of
-       (call "opencode.artifact_delete" (obj [ ("id", str artifact_id) ]))
-    = "Deleted " ^ artifact_id);
+       (error_of
+          (call "opencode.artifact_create"
+             (obj [ ("title", str "Demo") ])))
+       "opencode lite: artifacts is not included");
   check "artifact description dynamic"
     (contains (Tool_namespace_wire.artifact_create_description ())
        "Default provider (local [static; local])");
-
-  (* automation create/list/pause/resume/delete *)
-  let automation =
-    call "automation.create"
-      (obj
-         [
-           ("name", str "Ping");
-           ( "trigger",
-             obj [ ("type", str "every"); ("every", str "1h") ] );
-           ( "action",
-             obj
-               [
-                 ("type", str "shell");
-                 ("command", str "echo hi");
-               ] );
-         ])
-  in
-  check "automation created" (contains (content_of automation) "Created:");
-  let automation_id =
-    match output_of automation with
-    | Message.Object fields -> (
-        match List.assoc_opt "id" fields with
-        | Some (Message.String id) -> id
-        | _ -> failwith "automation id")
-    | _ -> failwith "automation output"
-  in
-  check "automation list"
-    (contains (content_of (call "automation.list" (obj []))) "Ping");
-  check "automation pause"
+  check "automation lite"
     (contains
-       (content_of
-          (call "automation.pause" (obj [ ("id", str automation_id) ])))
-       "Paused:");
-  check "automation resume"
-    (contains
-       (content_of
-          (call "automation.resume" (obj [ ("id", str automation_id) ])))
-       "Resumed:");
-  check "automation delete"
-    (content_of
-       (call "automation.delete" (obj [ ("id", str automation_id) ]))
-    = "Deleted automation " ^ automation_id ^ ".");
+       (error_of (call "automation.list" (obj [])))
+       "opencode lite: automations is not included");
 
   (* lite: machine list/unforward unavailable, transfer
      validation + local side retained *)
