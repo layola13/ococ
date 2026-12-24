@@ -5410,4 +5410,146 @@ let () =
     (kept52.message = "m52" && kept52.status = Some 429
      && kept52.retryAfterMs = Some 5);
 
+
+  (* D53 (muse 90980 self-select): display/search text and
+     llm user-role notice text remainder, plus bare-message
+     error classification. text_of feeds search/display;
+     llm_user_text feeds provider history for location/skill/
+     shell notices. Pin every variant leg. *)
+  let model53 : Message.model_ref =
+    { providerID = "p53"; id = "m53"; variant = None }
+  in
+  check "D53 text_of user"
+    (Message.text_of (Message.user "u53") = "u53");
+  check "D53 text_of system"
+    (Message.text_of (Message.system "s53") = "s53");
+  check "D53 text_of synthetic"
+    (Message.text_of (Message.synthetic "y53") = "y53");
+  check "D53 text_of skill"
+    (Message.text_of
+       (Message.skill ~skill:"sk53" ~name:"Skill53" "skill text53")
+     = "skill text53");
+  let assistant53 =
+    Message.assistant ~agent:"a53" ~model:model53
+      [
+        Message.Text { text = "one53"; native = None };
+        Message.Reasoning
+          {
+            text = "hidden53";
+            native = None;
+            time_created = None;
+            time_completed = None;
+          };
+        Message.Compaction_part
+          {
+            provider = "p53";
+            id = Some "c53";
+            encrypted = None;
+            text = Some "sum53";
+          };
+        Message.Text { text = "-two53"; native = None };
+      ]
+  in
+  check "D53 text_of assistant joins text only"
+    (Message.text_of assistant53 = "one53-two53");
+  check "D53 text_of assistant empty"
+    (Message.text_of
+       (Message.assistant ~agent:"a53" ~model:model53 [])
+     = "");
+  check "D53 text_of idle empty"
+    (Message.text_of (Message.idle "completed") = "");
+  check "D53 text_of model empty"
+    (Message.text_of (Message.model_selected model53) = "");
+  let location53 : Message.location_ref =
+    { directory = "/work53"; workspaceID = None }
+  in
+  check "D53 text_of location empty"
+    (Message.text_of (Message.location_switched location53) = "");
+  let shell53 =
+    Message.shell ~shellID:"sh53" ~command:"echo hi53"
+      ~status:"exited" ~exit:0.
+      ~output:
+        {
+          Message.output = "hi53\n";
+          cursor = 5;
+          size = 5;
+          truncated = false;
+        }
+      ()
+  in
+  check "D53 text_of shell empty" (Message.text_of shell53 = "");
+  check "D53 llm location"
+    (Message.llm_user_text (Message.location_switched location53)
+     = Some "The working directory has been changed to /work53.");
+  check "D53 llm skill"
+    (Message.llm_user_text
+       (Message.skill ~skill:"sk53" ~name:"Skill53" "skill text53")
+     = Some "skill text53");
+  check "D53 llm shell foreground"
+    (Message.llm_user_text shell53
+     = Some
+         "The following shell command was executed by the user:\n\n\
+          Command:\necho hi53\n\nOutput:\nhi53\n");
+  let shell53_no_output =
+    Message.shell ~shellID:"sh53b" ~command:"true53"
+      ~status:"exited" ~exit:0. ()
+  in
+  check "D53 llm shell no output"
+    (Message.llm_user_text shell53_no_output
+     = Some
+         "The following shell command was executed by the user:\n\n\
+          Command:\ntrue53\n\nOutput:\n");
+  let shell53_background =
+    Message.shell
+      ~metadata:[ ("background", Message.Bool true) ]
+      ~shellID:"sh53c" ~command:"sleep53" ~status:"running" ()
+  in
+  check "D53 llm shell background none"
+    (Message.llm_user_text shell53_background = None);
+  let shell53_bg_false =
+    Message.shell
+      ~metadata:[ ("background", Message.Bool false) ]
+      ~shellID:"sh53d" ~command:"pwd53" ~status:"exited" ~exit:0.
+      ~output:
+        {
+          Message.output = "/work53\n";
+          cursor = 8;
+          size = 8;
+          truncated = false;
+        }
+      ()
+  in
+  check "D53 llm shell background false foreground"
+    (match Message.llm_user_text shell53_bg_false with
+     | Some text -> contains text "pwd53" && contains text "/work53"
+     | None -> false);
+  check "D53 llm user none"
+    (Message.llm_user_text (Message.user "u53") = None);
+  check "D53 llm system none"
+    (Message.llm_user_text (Message.system "s53") = None);
+  check "D53 llm synthetic none"
+    (Message.llm_user_text (Message.synthetic "y53") = None);
+  check "D53 llm assistant none"
+    (Message.llm_user_text assistant53 = None);
+  check "D53 llm idle none"
+    (Message.llm_user_text (Message.idle "completed") = None);
+  check "D53 llm model none"
+    (Message.llm_user_text (Message.model_selected model53) = None);
+  let free53 = Message.error_of_message "429 FreeUsageLimitError: x53" in
+  check "D53 error free-limit class"
+    (free53.type_ = "provider.free-limit"
+     && free53.message = "429 FreeUsageLimitError: x53"
+     && free53.status = None && free53.retryAfterMs = None);
+  check "D53 error free usage wording"
+    ((Message.error_of_message "Free usage limit reached for today53")
+       .type_
+     = "provider.free-limit");
+  check "D53 error unknown"
+    ((Message.error_of_message "boom53").type_ = "unknown");
+  check "D53 error empty unknown"
+    ((Message.error_of_message "").type_ = "unknown");
+  check "D53 error case sensitive"
+    ((Message.error_of_message "freeusagelimiterror53").type_
+     = "unknown");
+
   print_endline "test_serve_slice_a ok"
