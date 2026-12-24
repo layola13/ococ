@@ -619,6 +619,32 @@ fn main() -> i64 {
     // paints. Model variants real source,
     // variant.list dialog and preference
     // persistence stay unwired, disclosed.
+    // Modelcyclewire (TUI101):
+    // hw.modelcycle = 1 below -- the hw
+    // layer intercepts kind13 code2 mods0
+    // (f2: SS3 ESC O Q, CSI 1;1Q / 12~,
+    // kitty ESC[57365u) as
+    // model.cycle_recent and mods1
+    // (shift+f2: CSI 1;2Q / 12;2~, kitty
+    // ESC[57365;2u) as the reverse (lib
+    // tui_keybind.ml:128-129, tui_app.ml
+    // cycle_model ~favorite:false:
+    // recent_rank order, wrapping, current
+    // outside the ranked table starts at
+    // the first entry forward / the last
+    // reverse), instead of the
+    // key-continue route; the bin has no
+    // models input yet, so the table is
+    // empty and f2/shift+f2 is a no-op
+    // here: no complete, no refresh, ac
+    // unchanged, no literal insert. Ctrl/
+    // alt f2 and f1/f3 keep their routes;
+    // leader pending f2 is leader-consume;
+    // paste bytes stay plain literal; line
+    // mode never paints. Models real
+    // source, recent_rank persistence,
+    // model.favorite and model.list dialog
+    // stay unwired, disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -649,6 +675,7 @@ fn main() -> i64 {
     hw.tabhist = 1;
     hw.leader = 1;
     hw.variant = 1;
+    hw.modelcycle = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);
@@ -679,6 +706,7 @@ fn main() -> i64 {
     dec.tabhist = 1;
     dec.leader = 1;
     dec.variant = 1;
+    dec.modelcycle = 1;
     hw.fuzzy = 1;
     // Visualrow (TUI64): first/last row facts computed
     // from the edit buffer + terminal width, not the

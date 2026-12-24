@@ -6255,3 +6255,240 @@ concatenates in oracle order. Pty --script
 variantwire preset added. Mini Kit
 untouched; AJ2 not executed; nothing added
 to 25027.
+
+Modelcyclewire wiring landed (TUI101,
+parent 745a8f0782f0 TUI100 variantwire,
+cumulative 840): segment modelcyclewire,
+tui_bin + tui_host orchestration only, no
+lib module re-ported, no new extern,
+payload/root untouched. Delta: lib binds
+f2 to model.cycle_recent and shift+f2 to
+model.cycle_recent_reverse
+(tui_keybind.ml:128-129; tui_app.ml
+cycle_model ~favorite:false, local.tsx
+model.cycle: the ranked table is the
+model entries carrying a recent_rank,
+sorted by rank; direction +1 / -1 wraps
+around the table, a current provider/
+model outside the ranked table starts at
+the first entry going forward and at the
+last entry going reverse, an empty ranked
+table is silent Continue with no toast,
+and a successful cycle closes the dialog
+and emits Model_selected provider/model
+with the per-model variants and the
+resolved variant preference), and the key
+dispatch reaches model.cycle_recent /
+reverse after variant.cycle and before
+model.cycle_favorite; but kind13 code2
+(f2: SS3 ESC O Q, CSI 1;1Q / 12~ tilde,
+kitty ESC[57365u; shift+f2: CSI 1;2Q /
+12;2~ tilde, kitty ESC[57365;2u; the
+colon event forms ESC[57365;1:1u press /
+;2:2 repeat decode the same, ;1:3 release
+drops) had no hw intercept and fell into
+the key-continue route, while the bin has
+no models input. ThHw gains a modelcycle
+switch, a models_csv recent table and a
+model_cur current (empty string is
+outside the table), default off/empty so
+every prior entry stays frozen and prior
+oracle lines stay byte-identical; the
+bin entry and the modelcyclewire script
+turn it on (legacy/alt/fnkey/x10/urxvt/
+altctrl/keypad/visual/acmove/ctrlshift/
+undo/graphe/wide/shiftab/ctrltab/alttab/
+unread/tabselect/reopen/tabhist/leader/
+variant stay 1). Modelcycle on, the hw
+layer intercepts kind13 code2 with mods
+0 exactly (forward) or mods 1 exactly
+(reverse) and cycles over the recent
+table: label model-cycle:<id> with
+model_cur advanced to that entry (the
+last entry wraps forward to the first,
+the first wraps reverse to the last, a
+current outside the table including the
+empty current goes to the first entry
+forward / the last entry reverse); either
+way no key-continue route, no ac move,
+no complete, no refresh, no prompt-
+history recall, no literal insert, and ac
+visible/query/selected state is
+untouched; the visual goal clears as for
+any other key. The script models are the
+fixture model-a,model-b,model-c in
+recent_rank order with current empty (the
+forward cycle runs model-a, model-b,
+model-c, model-a; reverse from empty
+runs model-c, model-b, model-a,
+model-c), and the models|<csv> /
+model|<id> script injections replace the
+table (recent_rank order, empty csv
+clears it, the bin shape) and the current
+(empty is outside the table); the bin
+models input stays empty until its model
+face wires, so bin f2/shift+f2 is the
+empty-table no-op label model-cycle-
+empty: no complete, no refresh, ac
+unchanged, no literal insert. Ctrl f2
+(mods 4, CSI 1;5Q), alt f2 (mods 2, CSI
+1;3Q), ctrl+shift f2 (mods 5), alt+shift
+f2 (mods 3) and f1/f3 (kind13 code 1/3,
+plain and shift) keep their existing
+key-continue routes unchanged; the
+decoder folds super into meta, so super+
+f2 (wire 9) takes the alt route and does
+not cycle, as disclosed below. Leader
+pending resolves first: f2, shift+f2 and
+kitty f2 while the leader layer is
+pending and unexpired are leader-consume
+with no cycle, leader m (plain m after
+ctrl+x) stays the model.list command
+label, and an expired leader falls
+through so f2/shift+f2 cycle normally.
+Bracketed-paste state is never
+intercepted for f2/shift+f2 (SS3 and
+legacy CSI bytes inside paste stay
+literal and the decoder modelcycle paste
+guard keeps kitty ESC[57365u /
+ESC[57365;2u and CSI 1;2Q bytes plain
+literal inside paste, where the kitty
+CSI path previously extracted them; other
+kitty forms inside paste keep the prior
+extraction, disclosed), a split SS3/CSI
+tail waits in pending while a lone ESC is
+a plain Escape immediately (alt split
+disclosed), plain chunks flush before the
+extracted key so arrival order is kept,
+caps/SGR/paste/kitty/legacy/fnkey/x10/
+urxvt/alt/altctrl/keypad/shiftab/ctrltab/
+alttab/unread/tabselect/reopen/tabhist/
+leader/variant priority outside the f2
+intercept is unchanged, and line mode
+never paints, selects, or copies, as
+before. Not wired, disclosed per item:
+models real source in the bin (empty
+until the model/provider face wires the
+model entries with their provider/model
+ids, names and labels), recent_rank
+persistence and ordering (the table order
+is taken as injected; no preference store
+is read, no recent_rank is written back
+on cycle, and the current provider/model
+has no input here), model.cycle_favorite
+and model.cycle_favorite_reverse (lib
+default none; favorite_rank table, the
+empty-favorite toast and its preference
+sync stay unwired), model.list dialog
+(leader m label only; the /models dialog
+open/select sync is a dialog face),
+provider switching side effects (the
+cycled model does not switch provider/
+model labels, per-model variants or the
+resolved variant preference, no
+Model_selected action leaves the hw
+layer, and dialog close on cycle has no
+dialog here), dialog/modal f2/shift+f2,
+model variants real source in the bin
+(empty until the model face), variant.list
+dialog, variant preference persistence,
+agent.cycle.reverse (lib default none),
+ac reverse move, dialog shift-tab reverse
+step, agent color sync and paint agent
+name, agents real source in the bin,
+dialog/modal ctrl+t, 1005 utf8 mouse
+(byte ambiguity with X10, not enabled on
+enter), modifyOtherKeys ESC[27;mods;
+code~, CSI E center, CSI letter forms
+with a non-1 first field, private-marker
+CSI bodies, super+z and super+shift+z
+undo/redo and super+a Select_all (the
+decoder folds super into meta, so super+
+f2 takes the alt route and super+t the
+meta route, neither cycles), legacy 0x1f
+ctrl+- byte on its own, alt split across
+reads, ESC+NUL plain verbatim, kitty
+meta+shift a/e select variants, pasted/
+mentions/files chip snapshot restore,
+drive-phase model cycle poll-consumed
+while a submit drive runs, full UAX #29
+segmentation, word-step grapheme classes,
+transcript off-screen stitch + sidebar/
+tab clip, dialog/tab/scrollbar/transcript
+mouse targets beyond the toast box, edge
+autoscroll, host clipboard spawn (no spawn
+extern; OSC52 only), editor real-exec,
+system theme generation, save_setting
+write-back, dialog-theme-list, theme
+toggle/ac dispatch, oklch full migration
+and the full token set (subset only).
+Script injections disclosed per item:
+reply| raw decoder bytes (the
+modelcyclewire cases feed real SS3/CSI/
+kitty bytes through th_decoder_feed, not
+ev| key injection, except the named ev|
+forms) plus models|/model| table/current
+injection and variants|/variant| and
+now|<ms> leader clock and tabs|/tab|/
+unread|/closed|/hist|/histidx| table/
+current/stack/history injection and
+agents|/agent| and edit|<key>/cursor|<n>
+and resize|<cols>x<rows> and tdirs|/tfile|/
+tclear/tdisc and cfg|/tui|/envc|/mux|/
+speed|/accel|/show|/dismiss/activate/tick
+and tp| transport settle as variantwire.
+Caps/theme/paint/settle/mouse/selection/
+scroll/toast/manual/multiclick/themedisc/
+builtin/v2/wide/graphe/edit/undo/legacy/
+alt/ctrlshift/acmove/visual/fnkey/x10/
+urxvt/altctrl/keypad/shiftab/ctrltab/
+alttab/unread/tabselect/reopen/tabhist/
+leader/variant semantics unchanged: caps
+scheme recorded only, theme cli.json
+semantics, focus-in/resize invalidate,
+sync/truecolor disclosure, mouse status
+facts, enter 1003h + 1015h, selwire OSC52
+copy, scrollwire speed/acceleration,
+toastwire queue/overlay, manualwire
+right/Ctrl+C copy + selection-key clear,
+multiclickwire word/line selection,
+themediscwire custom discovery,
+builtinwire 32 builtin v1 themes, v2wire
+opencode-classic + custom v2 paint
+subset, widewire display-width cells,
+graphewire grapheme paint/selection/
+multiclick/toast, editwire grapheme edit
+step/delete, undowire ctrl+-/ctrl+.
+undo/redo + ctrl+d Delete, legacywire
+legacy CSI/SS3 key decode, altwire
+alt/meta ESC-prefix decode, ctrlshiftwire
+ctrl+shift select/delete-line + ctrl
+letter lowercasing, acmovewire ctrl+p/n
+autocomplete move, visualwire visual-row
+home/end + shift+up/down select, fnkeywire
+F13-F20/linux/SS3 key decode, x10wire
+legacy X10 mouse decode, urxvt 1015 mouse
+decode, altctrlwire ESC+ctrl/CR/LF/TAB/BS
+decode, keypadwire SS3 keypad operator/
+enter decode, shiftabwire shift-tab
+agent.cycle, ctrltabwire ctrl+tab session
+tab cycle, alttabwire alt+down/up session
+tab cycle, unreadwire alt+shift+down/up
+unread tab cycle, tabselectwire ctrl+digit
+session tab select, reopenwire ctrl+shift+t
+session tab reopen, tabhistwire ctrl+i
+session tab history forward, leaderwire
+ctrl+x leader pending layer, variantwire
+ctrl+t variant.cycle. Validation is native
+only: oracle double-run (byte mirror) +
+dump-sa + build-asm (SA_NO_INLINE=1,
+--fn-size-error 5000) + as/ld segmented
+run 0 diff; run-file disabled. The
+whole-harness native run exhausts the
+static 256 MiB heap arena, so the runner
+executes the prior segments plus
+modelcyclewire (TH_SEGMENT) and
+concatenates in oracle order. Pty --script
+modelcyclewire preset added. Mini Kit
+untouched; AJ2 not executed; nothing added
+to 25027.

@@ -130,7 +130,7 @@ def main():
     ap.add_argument("--keys", default=None,
                     help="hex keys; overrides --script")
     ap.add_argument("--script", default="basic",
-                    choices=("basic", "paste", "mouse", "kitty", "leader", "edit", "history", "autocomplete", "dialog", "theme", "sidebar", "visual", "loop", "entry", "main", "root", "envhooks", "workspace", "parent", "helpver", "modelsstats", "serveupgrade", "uninstallapi", "removalhttp", "authsession", "parents", "credential", "http", "store", "toolns", "fileaccess", "providererror", "goal", "decision", "managedpolicy", "usagekv", "fsutil", "mimeshell", "unigitfm", "logwatch", "pxcache", "fuzzydbg", "evmp", "loccmd", "fmtfs", "oauthpkg", "livecfg", "provcfg", "cfgauth", "discws", "refcache", "ximgturn", "toolreq", "driveloop", "keyedit", "histwire", "fuzzywire", "argvwire", "optwire", "visualrow", "settlewire", "paintwire", "capsreply", "themewire", "mousewire", "selwire", "scrollwire", "toastwire", "manualwire", "multiclickwire", "themediscwire", "builtinwire", "v2wire", "widewire", "graphewire", "editwire", "undowire", "legacywire", "altwire", "ctrlshiftwire", "acmovewire", "visualwire", "fnkeywire", "x10wire", "urxvt", "altctrlwire", "keypadwire", "shiftabwire", "ctrltabwire", "alttabwire", "unreadwire", "tabselectwire", "reopenwire", "tabhistwire", "leaderwire", "variantwire"),
+                    choices=("basic", "paste", "mouse", "kitty", "leader", "edit", "history", "autocomplete", "dialog", "theme", "sidebar", "visual", "loop", "entry", "main", "root", "envhooks", "workspace", "parent", "helpver", "modelsstats", "serveupgrade", "uninstallapi", "removalhttp", "authsession", "parents", "credential", "http", "store", "toolns", "fileaccess", "providererror", "goal", "decision", "managedpolicy", "usagekv", "fsutil", "mimeshell", "unigitfm", "logwatch", "pxcache", "fuzzydbg", "evmp", "loccmd", "fmtfs", "oauthpkg", "livecfg", "provcfg", "cfgauth", "discws", "refcache", "ximgturn", "toolreq", "driveloop", "keyedit", "histwire", "fuzzywire", "argvwire", "optwire", "visualrow", "settlewire", "paintwire", "capsreply", "themewire", "mousewire", "selwire", "scrollwire", "toastwire", "manualwire", "multiclickwire", "themediscwire", "builtinwire", "v2wire", "widewire", "graphewire", "editwire", "undowire", "legacywire", "altwire", "ctrlshiftwire", "acmovewire", "visualwire", "fnkeywire", "x10wire", "urxvt", "altctrlwire", "keypadwire", "shiftabwire", "ctrltabwire", "alttabwire", "unreadwire", "tabselectwire", "reopenwire", "tabhistwire", "leaderwire", "variantwire", "modelcyclewire"),
                     help="named key script for orig capture/compare: "
                          "basic=hi CR !ls ESC Ctrl-C, paste=bracketed "
                          "paste with newline, mouse=SGR press/drag/"
@@ -337,6 +337,8 @@ def main():
             b"/\x18n\t\x182hi\x18w\x03"),
         "variantwire": (
             b"/\x14\t\x14hi\x14\x03"),
+        "modelcyclewire": (
+            b"/\x1bOQ\t\x1b[1;2Qhi\x1bOQ\x03"),
     }
     keys = bytes.fromhex(a.keys) if a.keys else scripts[a.script]
     wait_for = a.wait_for.encode()
