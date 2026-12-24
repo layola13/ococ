@@ -125,7 +125,7 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
   in
   let store =
     Printf.sprintf
-      {|{"providers":[{"id":"relay","name":"relay","baseUrl":"http://127.0.0.1:%d/good","apiKey":"sk-test","quotaUsd":null,"usedQuotaUsd":0,"modelRates":[{"model":"m1","inputUsdPerMillion":2,"cachedInputUsdPerMillion":0,"cacheWriteUsdPerMillion":0,"outputUsdPerMillion":2}],"groups":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]}]}|}
+      {|{"providers":[{"id":"relay","name":"relay","baseUrl":"http://127.0.0.1:%d/good","apiKey":"sk-test","quotaUsd":null,"usedQuotaUsd":0,"modelRates":[{"model":"m1","inputUsdPerMillion":2,"cachedInputUsdPerMillion":0,"cacheWriteUsdPerMillion":0,"outputUsdPerMillion":2}],"groups":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]}]}|}
       upstream_port
       (group "main" "/bad"
          {|,"enableFallback":true,"fallbackGroupName":"good"|})
@@ -150,6 +150,9 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
       (group "bl2" "/good" {|,"networkAllowlist":[" * "]|})
       (group "bl3" "/good"
          {|,"networkAllowlist":["example.com/api/"]|})
+      (Printf.sprintf
+         {|{"id":"imggrp","name":"imggrp","kind":"image","status":"enabled","baseUrl":"http://127.0.0.1:%d/echo","groupRatio":1,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["img1"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-img"]}|}
+         upstream_port)
   in
   let store_path = Filename.concat config "cxu.json" in
   write_file store_path store;
@@ -348,6 +351,64 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
             gateway_port)
      in
      check "v2 normalized" (contains reply "\"prompt_tokens\"");
+     (* image group: generations/edits served through the
+        gateway with the group key, chat still refused,
+        /models lists image models, auto image route picks
+        the image group, auto chat models exclude it *)
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/imggrp/v1/images/generations"
+            (Filename.quote {|{"model":"img1","prompt":"cat"}|})
+            gateway_port)
+     in
+     check "image generations forwarded"
+       (contains reply "/echo/v1/images/generations");
+     check "image generations group key"
+       (contains reply "Bearer sk-img");
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/imggrp/v1/images/edits"
+            (Filename.quote {|{"model":"img1","prompt":"cat"}|})
+            gateway_port)
+     in
+     check "image edits forwarded"
+       (contains reply "/echo/v1/images/edits");
+     check "image group chat refused"
+       (contains (post "imggrp") "does not serve chat");
+     let reply =
+       curl
+         (Printf.sprintf
+            "http://127.0.0.1:%d/cxu/relay/imggrp/v1/models"
+            gateway_port)
+     in
+     check "image group models listed"
+       (contains reply "\"id\":\"img1\"");
+     let reply =
+       curl
+         (Printf.sprintf
+            "http://127.0.0.1:%d/cxu/relay/auto/v1/models"
+            gateway_port)
+     in
+     check "auto chat models exclude image group"
+       (not (contains reply "\"id\":\"img1\""));
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/auto/v1/images/generations"
+            (Filename.quote {|{"model":"img1","prompt":"cat"}|})
+            gateway_port)
+     in
+     check "auto image route picks image group"
+       (contains reply "/echo/v1/images/generations"
+        && contains reply "Bearer sk-img");
      (* header/query leak guards *)
      let reply =
        curl

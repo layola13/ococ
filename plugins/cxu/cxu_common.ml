@@ -5550,6 +5550,10 @@ let inbound_protocol rest =
   else if contains_sub path "/responses" then
     Some "openai-response"
   else if contains_sub path "/chat/completions" then Some "openai"
+  else if
+    contains_sub path "/images/generations"
+    || contains_sub path "/images/edits"
+  then Some "openai"
   else None
 
 let percent_decode text =
@@ -5750,6 +5754,15 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                     || Filename.check_suffix rest_path suffix)
                   route_suffixes
               in
+              (* image endpoints are served by image groups
+                 (kind=image / image capabilities) through the
+                 same rotation/quota/mapping dispatch; chat
+                 routes to an image group stay refused *)
+              let is_image_route =
+                Filename.check_suffix rest_path
+                  "/images/generations"
+                || Filename.check_suffix rest_path "/images/edits"
+              in
               if is_models && meth <> "GET" && meth <> "HEAD" then begin
                 log_status := Some 405;
                 send_all sock
@@ -5805,12 +5818,6 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                           match get_string "banReason" group with
                           | Some reason -> " (" ^ reason ^ ")"
                           | None -> ""))
-                | [ group ]
-                  when group_name <> "auto" && group_is_image group
-                  ->
-                    reply 400
-                      (error_body
-                         "cxu: image group does not serve chat")
                 | groups ->
                     let models =
                       List.concat_map sync_models groups
@@ -5855,12 +5862,27 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                 let group_opt =
                   if group_name = "auto" then begin
                     let enabled =
-                      List.filter
-                        (fun group ->
-                          group_enabled group
-                          && not (group_is_image group)
-                          && group_protocol group = "openai")
-                        (groups_of provider)
+                      (* image routes auto-pick image groups;
+                         with none configured, keep the text
+                         pool so existing image-model-on-text
+                         setups keep working *)
+                      let image_groups =
+                        if is_image_route then
+                          List.filter
+                            (fun group ->
+                              group_enabled group
+                              && group_is_image group)
+                            (groups_of provider)
+                        else []
+                      in
+                      if image_groups <> [] then image_groups
+                      else
+                        List.filter
+                          (fun group ->
+                            group_enabled group
+                            && not (group_is_image group)
+                            && group_protocol group = "openai")
+                          (groups_of provider)
                     in
                     let matching =
                       List.filter
@@ -5958,7 +5980,9 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                             dispatch visited fb_provider fb_group
                         | _ -> reply status body
                       in
-                      if group_is_image group then
+                      if
+                        group_is_image group && not is_image_route
+                      then
                         gate_error 400
                           (error_body
                              "cxu: image group does not serve chat")
@@ -6004,7 +6028,10 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                             entry_id provider group
                             = entry_id source_provider source_group
                           then None
-                          else if group_is_image group then
+                          else if
+                            group_is_image group
+                            && not is_image_route
+                          then
                             Some
                               ( 400,
                                 error_body
@@ -6040,7 +6067,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                             gate_error status body
                         | None ->
                         if
-                          advanced_used
+                          advanced_used && not is_image_route
                           && target_protocol <> inbound
                         then
                           reply 400
@@ -6055,9 +6082,10 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                   (provider_id provider)
                                   (group_id group)))
                         else if
-                          get_string_default
-                            "responseProtocolMode" "fixed" group
-                          = "model_auto"
+                          (not is_image_route)
+                          && get_string_default
+                               "responseProtocolMode" "fixed" group
+                             = "model_auto"
                           && target_protocol <> inbound
                         then
                           reply 400
@@ -6073,11 +6101,24 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                              catalog_model provider upstream_model
                            with
                            | Some entry ->
-                               not
-                                 (List.mem inbound
-                                    (get_strings
-                                       "supported_endpoint_types"
-                                       entry))
+                               let supported =
+                                 get_strings
+                                   "supported_endpoint_types" entry
+                               in
+                               if is_image_route then
+                                 (* catalog image models list
+                                    openaiImages/openaiImageEdits
+                                    instead of a chat protocol *)
+                                 supported <> []
+                                 && not
+                                      (List.mem "openaiImages"
+                                         supported
+                                      || List.mem
+                                           "openaiImageEdits"
+                                           supported
+                                      || List.mem inbound supported)
+                               else
+                                 not (List.mem inbound supported)
                            | None -> false)
                         then
                           reply 400

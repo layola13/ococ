@@ -253,8 +253,16 @@ stored relay definitions/keys.
 
 ## Known limits
 
-Still stored/round-tripped only: image-group generation
-endpoints, and check-in toggles. Command-blacklist
+Image groups serve `POST /v1/images/generations` and
+`/v1/images/edits` through the gateway (same key rotation,
+quota, mapping and fallback dispatch as chat; chat routes
+to an image group are refused, `/models` lists its models,
+and the `auto` entry picks image groups on image routes).
+The reference UI's Gemini/async-video image protocol
+translation and result normalization are not ported: the
+OpenAI-shaped request/response pass through as-is.
+Check-in toggles are stored/round-tripped only, matching
+the reference (it records them without executing). Command-blacklist
 enforcement at tool-execution time is not possible from a
 no-hooks plugin; the policy itself is fully implemented
 and checkable via `/cxu-replay`. Usage cost uses the
