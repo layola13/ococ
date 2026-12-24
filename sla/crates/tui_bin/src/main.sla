@@ -495,6 +495,29 @@ fn main() -> i64 {
     // source/persistence and dialog
     // alt+shift arrows stay unwired,
     // disclosed.
+    // Tabselectwire (TUI96):
+    // hw.tabselect = 1 below -- the hw
+    // layer intercepts kind1 mods==4 digit
+    // (ctrl+1..ctrl+0: kitty ESC[49;5u ..
+    // ESC[48;5u) as session.tab.select.1-10
+    // (lib tui_keybind.ml, 0 is the tenth,
+    // sidebar nth_opt activate, out of
+    // range silent), activating the nth
+    // entry of the tabs table instead of
+    // the ke ctrl route; the bin has no
+    // session tabs input yet, so the table
+    // is empty and ctrl+digit is a no-op
+    // here: no complete, no refresh, ac
+    // unchanged, no literal insert. Plain
+    // digit, alt digit, leader digit,
+    // ctrl+shift digit and alt+ctrl digit
+    // keep their routes; paste bytes stay
+    // plain literal; line mode never
+    // paints. Leader digit/quick_switch,
+    // ctrl+i, ctrl+shift+t, leader+w, tab
+    // close/reopen/history and tabs real
+    // source/persistence stay unwired,
+    // disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -520,6 +543,7 @@ fn main() -> i64 {
     hw.ctrltab = 1;
     hw.alttab = 1;
     hw.unread = 1;
+    hw.tabselect = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);
@@ -545,6 +569,7 @@ fn main() -> i64 {
     dec.keypad = 1;
     dec.alttab = 1;
     dec.unread = 1;
+    dec.tabselect = 1;
     hw.fuzzy = 1;
     // Visualrow (TUI64): first/last row facts computed
     // from the edit buffer + terminal width, not the

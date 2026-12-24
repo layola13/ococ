@@ -5159,3 +5159,179 @@ unreadwire (TH_SEGMENT) and concatenates
 in oracle order. Pty --script unreadwire
 preset added. Mini Kit untouched; AJ2 not
 executed; nothing added to 25027.
+
+Tabselectwire wiring landed (TUI96, parent
+f66e2486b1e0 TUI95 unreadwire, cumulative
+790): segment tabselectwire, tui_bin +
+tui_host orchestration only, no lib module
+re-ported, no new extern, payload/root
+untouched. Delta: lib binds ctrl+1 ..
+ctrl+9 and ctrl+0 to session.tab.select.1
+.. select.10 (tui_keybind.ml:113-122;
+tab_key_of_event Leader_digit with digit
+0 mapped to 10, sidebar nth_opt activate,
+an out-of-range index is a silent no-op),
+and the decoder already produced kind1
+digit mods4 for kitty ESC[49;5u ..
+ESC[48;5u (the colon event form
+ESC[50;5:1u / :2 repeat decodes the same,
+:3 release drops), but the hw layer had
+no intercept, so ctrl+digit fell into the
+ke ctrl route, while the bin has no
+session tabs input. ThHw gains a
+tabselect switch, default off so every
+prior entry stays frozen and prior oracle
+lines stay byte-identical; the bin entry
+and the tabselectwire script turn it on
+(legacy/alt/fnkey/x10/urxvt/altctrl/
+keypad/visual/acmove/ctrlshift/undo/
+graphe/wide/shiftab/ctrltab/alttab/unread
+stay 1). Tabselect on, the hw layer
+intercepts kind1 with mods == 4 exactly
+and code 48..57 and activates the nth
+entry of the tabs table (n = digit, 0 is
+the tenth): label session-tab-select:<id>
+with tab_cur updated, or
+session-tab-empty when the table is empty
+or n is out of range; either way no ke
+ctrl route, no ac move, no complete, no
+refresh, no history recall, no literal
+insert, and ac visible/query/selected
+state is untouched; the visual goal
+clears as for any other key. The script
+table is the fixture tabs tab-a,tab-b
+(ctrl+1 / ctrl+2 select, ctrl+3..ctrl+0
+are out of range) with unread tab-b, and
+the tabs|<csv> / tab|<id> / unread|<csv>
+script injections replace the tables /
+current id (empty csv clears a table, the
+bin shape); the bin tabs input stays
+empty until its session face wires, so
+bin ctrl+digit is the empty-table no-op:
+no complete, no refresh, ac unchanged,
+no literal insert. Plain digit (mods 0,
+text insert), alt digit (mods 2, meta
+route), leader digit (plain digit after
+ctrl+x, leader resolution), ctrl+shift
+digit (mods 5) and alt+ctrl digit (mods
+6, meta+ctrl route) keep their existing
+routes unchanged; super+ctrl digit folds
+into meta in the decoder (wire 13) and
+therefore takes the alt+ctrl route, as
+disclosed below. Bracketed-paste state is
+never intercepted for ctrl+digit (the
+decoder tabselect paste guard keeps kitty
+ctrl+digit bytes plain literal inside
+paste, where the kitty CSI path
+previously extracted them; other kitty
+forms inside paste keep the prior
+extraction, disclosed), a split CSI tail
+waits in pending while a lone ESC is a
+plain Escape immediately (alt split
+disclosed), plain chunks flush before the
+extracted key so arrival order is kept,
+caps/SGR/paste/kitty/legacy/fnkey/x10/
+urxvt/alt/altctrl/keypad/shiftab/ctrltab/
+alttab/unread priority is unchanged, and
+line mode never paints, selects, or
+copies, as before. Not wired, disclosed
+per item: leader digit / quick_switch
+face, ctrl+i tab face, ctrl+shift+t tab
+face, leader+w tab close, tab close/
+reopen/history faces, tabs real source/
+persistence in the bin (empty until the
+session face wires), unread real source/
+persistence and mark-read on activate,
+dialog/modal ctrl+digit and dialog alt
+arrows and dialog ctrl+tab, diff-context
+alt-arrow navigation, agent.cycle.reverse
+(lib default none), ac reverse move,
+dialog shift-tab reverse step, agent
+color sync and paint agent name, agents
+real source in the bin, 1005 utf8 mouse
+(byte ambiguity with X10, not enabled on
+enter), modifyOtherKeys ESC[27;mods;code~,
+CSI E center, CSI letter forms with a
+non-1 first field, private-marker CSI
+bodies, super+z and super+shift+z
+undo/redo and super+a Select_all (the
+decoder folds super into meta, so
+super+ctrl digit takes the alt+ctrl
+route), legacy 0x1f ctrl+- byte on its
+own, alt split across reads, ESC+NUL
+plain verbatim, kitty meta+shift a/e
+select variants, pasted/mentions/files
+chip snapshot restore, drive-phase
+tabselect poll-consumed while a submit
+drive runs, full UAX #29 segmentation,
+word-step grapheme classes, transcript
+off-screen stitch + sidebar/tab clip,
+dialog/tab/scrollbar/transcript mouse
+targets beyond the toast box, edge
+autoscroll, host clipboard spawn (no spawn
+extern; OSC52 only), editor real-exec,
+system theme generation, save_setting
+write-back, dialog-theme-list, theme
+toggle/ac dispatch, oklch full migration
+and the full token set (subset only).
+Script injections disclosed per item:
+reply| raw decoder bytes (the
+tabselectwire cases feed real kitty bytes
+through th_decoder_feed, not ev| key
+injection, except the named ev| forms)
+plus tabs|/tab|/unread| table/current
+injection and agents|/agent| and
+edit|<key>/cursor|<n> and
+resize|<cols>x<rows> and tdirs|/tfile|/
+tclear/tdisc and cfg|/tui|/envc|/mux|/
+speed|/accel|/now|/show|/dismiss/
+activate/tick and tp| transport settle as
+unreadwire. Caps/theme/paint/settle/mouse/
+selection/scroll/toast/manual/multiclick/
+themedisc/builtin/v2/wide/graphe/edit/
+undo/legacy/alt/ctrlshift/acmove/visual/
+fnkey/x10/urxvt/altctrl/keypad/shiftab/
+ctrltab/alttab/unread semantics unchanged:
+caps scheme recorded only, theme cli.json
+semantics, focus-in/resize invalidate,
+sync/truecolor disclosure, mouse status
+facts, enter 1003h + 1015h, selwire OSC52
+copy, scrollwire speed/acceleration,
+toastwire queue/overlay, manualwire
+right/Ctrl+C copy + selection-key clear,
+multiclickwire word/line selection,
+themediscwire custom discovery,
+builtinwire 32 builtin v1 themes, v2wire
+opencode-classic + custom v2 paint subset,
+widewire display-width cells, graphewire
+grapheme paint/selection/multiclick/toast,
+editwire grapheme edit step/delete,
+undowire ctrl+-/ctrl+. undo/redo + ctrl+d
+Delete, legacywire legacy CSI/SS3 key
+decode, altwire alt/meta ESC-prefix
+decode, ctrlshiftwire ctrl+shift
+select/delete-line + ctrl letter
+lowercasing, acmovewire ctrl+p/n
+autocomplete move, visualwire visual-row
+home/end + shift+up/down select, fnkeywire
+F13-F20/linux/SS3 key decode, x10wire
+legacy X10 mouse decode, urxvt 1015 mouse
+decode, altctrlwire ESC+ctrl/CR/LF/TAB/BS
+decode, keypadwire SS3 keypad operator/
+enter decode, shiftabwire shift-tab
+agent.cycle, ctrltabwire ctrl+tab session
+tab cycle, alttabwire alt+down/up session
+tab cycle, unreadwire alt+shift+down/up
+unread tab cycle. Validation is native
+only: oracle double-run (byte mirror) +
+dump-sa + build-asm (SA_NO_INLINE=1,
+--fn-size-error 5000) + as/ld segmented
+run 0 diff; run-file disabled. The
+whole-harness native run exhausts the
+static 256 MiB heap arena, so the runner
+executes the prior segments plus
+tabselectwire (TH_SEGMENT) and
+concatenates in oracle order. Pty
+--script tabselectwire preset added. Mini
+Kit untouched; AJ2 not executed; nothing
+added to 25027.
