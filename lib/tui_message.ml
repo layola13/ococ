@@ -13814,13 +13814,13 @@ let message_chunks ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
    copy glyph back to its message with this. *)
 let assistant_footer_rows ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
-    ?model_name ?duration ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width
+    ?model_name ?duration ?copied_id ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width
     messages =
   let chunks =
     message_chunks_lazy ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
       ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
-      ?model_name ?duration ~copy_icons:true ?diff_view ?diff_wrap ?verbosity
-      ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
+      ?model_name ?duration ~copy_icons:true ?copied_id ?diff_view ?diff_wrap ?verbosity
+      ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
   in
   (* chunk_height = lines + 1 separator, so the last line of a
      non-empty chunk is at start + height - 2; no lines needed *)
@@ -13846,13 +13846,13 @@ let assistant_footer_rows ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_re
 let message_row_starts ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
     ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
-    ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs
+    ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs
     ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages =
   let chunks =
     message_chunks_lazy ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
       ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs
       ?model_name ?duration ?copy_icons ?copied_id ?diff_view ?diff_wrap
-      ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs
+      ?verbosity ?grouping ?compaction_fold ?hovered_key ?find ?subagent_costs
       ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
   in
   let _, rows =

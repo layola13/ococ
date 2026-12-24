@@ -5004,8 +5004,15 @@ let message_row_starts_for state messages =
         ~directory:tui.Tui.directory
     (* same copy-icons variant as the painted body: the footer
        wraps on the icon at narrow widths, so row starts counted
-       without it drift from the body rows they index *)
+       without it drift from the body rows they index; same
+       hovered/copied inputs too -- the hover digest rides the
+       chunk params under the body's cache key, so a geometry
+       query without it evicted the hovered chunk's entry and
+       the body re-rendered it, every frame the pointer rested
+       on a raised panel *)
     ~copy_icons:true
+    ?hovered_key:state.transcript_hovered
+    ?copied_id:(Option.map fst state.copy_icon_copied)
     ~frame:(state.live.frame / 2)
     ~diff_view:(diff_view_of_setting state)
     ~diff_wrap:(diff_wrap_of_setting state)
@@ -7558,7 +7565,7 @@ let automation_detail_of state view row =
   let tui = tui state in
   Tui_automations.detail
     ~spinner:
-      (Tui_dialog.spinner_glyph ~frame:state.live.frame
+      (Tui_dialog.spinner_glyph ~frame:(state.live.frame / 2)
          ~animations:state.sidebar.animations)
     ~theme:tui.Tui.theme ~terminal_width:(width state)
     ~terminal_height:(height state) ~now:(automations_now ())
@@ -20066,7 +20073,7 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
               let glyph =
                 List.nth Tui_sidebar.tab_spinner_frames
                   (if animations_enabled state then
-                     ((state.live.frame
+                     (((state.live.frame / 2)
                        mod List.length Tui_sidebar.tab_spinner_frames)
                       + List.length Tui_sidebar.tab_spinner_frames)
                      mod List.length Tui_sidebar.tab_spinner_frames
@@ -21633,7 +21640,7 @@ let render_lines_base ?color ~width ~height state =
       let tabs_lines =
         if layout.tabs_width = 0 then List.init body_height (fun _ -> "")
         else
-          Tui_sidebar.render_tabs ?color ~frame:state.live.frame
+          Tui_sidebar.render_tabs ?color ~frame:(state.live.frame / 2)
             ~animations:(animations_enabled state)
             ~numbers:(tabs_numbers state)
             ~marquee_offset:state.tab_marquee_offset
@@ -21765,7 +21772,7 @@ let render_lines_base ?color ~width ~height state =
         if strip = 1 then
           Tui_sidebar.render_tabs_horizontal ?color
             ?hold:(tab_close_hold_at ~width state)
-            ~frame:state.live.frame
+            ~frame:(state.live.frame / 2)
             ~animations:(animations_enabled state)
             ~numbers:(tabs_numbers state)
             ~previous_start:state.tab_window_start
@@ -22680,6 +22687,8 @@ let copy_icon_hit state ~x ~y =
               ~pending_tools:
                 (Tui_live.pending_permission_tools state.live)
         ~directory:tui.Tui.directory
+              ?hovered_key:state.transcript_hovered
+              ?copied_id:(Option.map fst state.copy_icon_copied)
               ~frame:(state.live.frame / 2)
               ~diff_view:(diff_view_of_setting state)
               ~diff_wrap:(diff_wrap_of_setting state)
@@ -31593,7 +31602,7 @@ let image_of_state state =
           base_lines state
       | Some (_, dialog) ->
           Tui_pixel.select_image ~new_designs:(new_designs state)
-            ~frame:state.live.frame
+            ~frame:(int_of_float (Unix.gettimeofday () /. 0.08))
             ~animations:state.sidebar.animations ~base:
               (dim_base_lines
                  {
