@@ -73,7 +73,7 @@ let () =
   (* GC policy configure is idempotent and sets the policy *)
   Gc_policy.configure ();
   let ctl = Gc.get () in
-  check "gc space_overhead 40" (ctl.Gc.space_overhead = 40);
+  check "gc space_overhead 15" (ctl.Gc.space_overhead = 15);
   check "gc max_overhead emergency brake" (ctl.Gc.max_overhead = 1000);
   Gc_policy.idle_tick ~idle_for:0.0;
   check "idle loop registered" (Gc_policy.has_idle_loop ());

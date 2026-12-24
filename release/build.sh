@@ -9,6 +9,7 @@ OUT_DIR="$ROOT/dist"
 VERSION="${VERSION:-}"
 REQUESTED_TARGET=""
 NO_PIE=""
+MEM_TIER=""
 
 usage() {
     cat <<EOF
@@ -24,6 +25,19 @@ Options:
                             RSS ~13MiB vs ~21MiB PIE; loses ASLR).
                             Default remains PIE; this is an extra
                             variant, never a replacement.
+        --mem <16|10>       Lite build tier (Linux x64 only, implies
+                            -no-pie): exports the lite-split-<tier>M
+                            branch tree (modules cut at the source
+                            level, catalog.bin beside the binary)
+                            and builds it, producing
+                            opencode-linux-x64-lite<tier>m.tar.gz.
+                            --mem 16: web/acp/generate/console/
+                            browser cut, idle <16MiB. --mem 10:
+                            dialogue+tools only, idle <10MiB.
+                            The default build is unchanged; a
+                            runtime --mem flag on the full build
+                            only tightens GC/cache tiers and does
+                            not cut modules.
         --list-targets      List the 12 release targets and exit
 EOF
 }
@@ -35,6 +49,8 @@ while [[ $# -gt 0 ]]; do
         --out) OUT_DIR="${2:?--out requires a directory argument}"; shift 2 ;;
         --target) REQUESTED_TARGET="${2:?--target requires a target argument}"; shift 2 ;;
         --no-pie) NO_PIE=1; shift ;;
+        --mem) MEM_TIER="${2:?--mem requires a tier argument (16 or 10)}"; shift 2 ;;
+        --mem=*) MEM_TIER="${1#--mem=}"; shift ;;
         --list-targets)
             # build.ts allTargets order; triple is the OCaml cross plan.
             cat <<'TARGETS'
@@ -63,6 +79,92 @@ VERSION="${VERSION#v}"
 if [ -z "$VERSION" ]; then
     echo "Error: could not determine version" >&2
     exit 1
+fi
+
+# Lite tiers (--mem 16 / --mem 10, user 2026-12-24): the lite
+# variants cut modules at the source level (severed references in
+# retained files, stubs in lib/lite_stub.ml, catalog externalized
+# to catalog.bin), which a runtime flag on the full build cannot
+# do -- a conditional branch would keep the full modules linked.
+# So the lite source lives on the lite-split-<tier>M branches,
+# kept merged up to main, and this entry point exports that tree
+# and builds it with its own build.sh.  The default build below
+# is untouched.  Linux x64 only: that is the only platform the
+# lite idle-RSS numbers were measured on, and -no-pie (implied)
+# is part of how the tiers fit.
+if [ -n "$MEM_TIER" ]; then
+    case "$MEM_TIER" in
+        16|10) ;;
+        *) echo "Error: --mem tier must be 16 or 10 (got '$MEM_TIER')" >&2; exit 1 ;;
+    esac
+    if [ "$(uname -s)" != "Linux" ] || [ "$(uname -m)" != "x86_64" ]; then
+        echo "Error: --mem lite tiers are linux-x64 only (host is $(uname -s)/$(uname -m))" >&2
+        exit 1
+    fi
+    if [ -n "$REQUESTED_TARGET" ] && [ "$REQUESTED_TARGET" != "linux-x64" ]; then
+        echo "Error: --mem lite tiers build linux-x64 only (target is $REQUESTED_TARGET)" >&2
+        exit 1
+    fi
+    lite_branch="lite-split-${MEM_TIER}M"
+    git -C "$ROOT" fetch origin "$lite_branch" 2>/dev/null || true
+    lite_ref=""
+    lite_local=""
+    lite_remote=""
+    if git -C "$ROOT" rev-parse --verify --quiet "$lite_branch^{commit}" >/dev/null; then
+        lite_local="$lite_branch"
+    fi
+    if git -C "$ROOT" rev-parse --verify --quiet "origin/$lite_branch^{commit}" >/dev/null; then
+        lite_remote="origin/$lite_branch"
+    fi
+    # Local and remote refs can differ (e.g. the local branch is
+    # checked out in a worktree with uncommitted work while the
+    # merge was pushed from a detached worktree).  Build the
+    # descendant; divergence is a loud error, never a silent
+    # stale-tree build.
+    if [ -n "$lite_local" ] && [ -n "$lite_remote" ]; then
+        if git -C "$ROOT" merge-base --is-ancestor "$lite_local" "$lite_remote"; then
+            lite_ref="$lite_remote"
+        elif git -C "$ROOT" merge-base --is-ancestor "$lite_remote" "$lite_local"; then
+            lite_ref="$lite_local"
+        else
+            echo "Error: $lite_branch and origin/$lite_branch have diverged; reconcile before building lite" >&2
+            exit 1
+        fi
+    else
+        lite_ref="${lite_local:-$lite_remote}"
+    fi
+    if [ -z "$lite_ref" ]; then
+        echo "Error: lite branch $lite_branch not found locally or on origin" >&2
+        exit 1
+    fi
+    lite_sha=$(git -C "$ROOT" rev-parse --short "$lite_ref")
+    echo "Lite tier --mem $MEM_TIER: building $lite_ref ($lite_sha)"
+    case "$OUT_DIR" in
+        /*) ;;
+        *) OUT_DIR="$PWD/$OUT_DIR" ;;
+    esac
+    mkdir -p "$OUT_DIR"
+    # Exported tree + _build is far bigger than a small tmpfs
+    # /tmp (assembler dies mid-file), and staging inside the repo
+    # makes dune pick the parent project root; stage in ~/.cache.
+    mkdir -p "$HOME/.cache"
+    lite_tmp=$(mktemp -d "$HOME/.cache/opencode-lite-build-${MEM_TIER}m-XXXXXX")
+    trap 'rm -rf "$lite_tmp"' EXIT
+    mkdir -p "$lite_tmp/tree" "$lite_tmp/dist"
+    git -C "$ROOT" archive "$lite_ref" | tar -x -C "$lite_tmp/tree"
+    # The exported tree's own build.sh packages catalog.bin and
+    # asserts ELF type; --no-pie is part of the lite shape.
+    (cd "$lite_tmp/tree" && bash release/build.sh --no-pie \
+        --version "$VERSION" --out "$lite_tmp/dist")
+    lite_archive="opencode-linux-x64-lite${MEM_TIER}m.tar.gz"
+    cp "$lite_tmp/dist/opencode-linux-x64-nopie.tar.gz" "$OUT_DIR/$lite_archive"
+    echo "Built $OUT_DIR/$lite_archive"
+    echo "Target: linux-x64-lite${MEM_TIER}m  Version: $VERSION  Source: $lite_ref ($lite_sha)"
+    ls -lh "$OUT_DIR/$lite_archive"
+    if command -v sha256sum >/dev/null 2>&1; then
+        (cd "$OUT_DIR" && sha256sum "$lite_archive")
+    fi
+    exit 0
 fi
 
 # Target naming mirrors the original installer: <os>-<arch> with
