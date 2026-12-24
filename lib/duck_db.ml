@@ -3073,19 +3073,38 @@ let workspace_row_of_cells = function
           ws_created_at = created; ws_last_used_at = last_used }
   | _ -> None
 
-let workspace_all db =
-  match select_all db workspace_table with
-  | Error _ -> []
-  | Ok rows -> List.filter_map workspace_row_of_cells rows
+(* Phase 89: classified twins for the structure/identity
+   domain getters (workspace / project_directory / worktree /
+   space / credential / env_secret), same pattern as phase
+   88: kind at the raise site, historical forms swallow
+   exactly as before, missing rows stay [Ok None] / [Ok []].
+   A corrupt credential/env_secret table no longer reads as
+   "no such credential". *)
+let workspace_all_classified db =
+  Result.map
+    (List.filter_map workspace_row_of_cells)
+    (select_all_classified db workspace_table)
 
-let workspace_get db id =
-  keyed_first db workspace_table "id" (Text id)
+let workspace_all db =
+  match workspace_all_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let workspace_get_classified db id =
+  keyed_first_classified db workspace_table "id" (Text id)
     (fun cells ->
       match workspace_row_of_cells cells with
       | Some r when r.ws_id = id -> Some r
       | _ -> None)
     (fun () ->
-      List.find_opt (fun r -> r.ws_id = id) (workspace_all db))
+      Result.map
+        (List.find_opt (fun r -> r.ws_id = id))
+        (workspace_all_classified db))
+
+let workspace_get db id =
+  match workspace_get_classified db id with
+  | Ok v -> v
+  | Error _ -> None
 
 (* Insert or replace by id, preserving row position; created_at
    of an existing row is kept (only provider/binding/last_used
@@ -3164,29 +3183,57 @@ let project_directory_row_of_cells = function
           pd_created = created }
   | _ -> None
 
+let project_directory_all_classified db =
+  Result.map
+    (List.filter_map project_directory_row_of_cells)
+    (select_all_classified db project_directory_table)
+
 let project_directory_all db =
-  match select_all db project_directory_table with
+  match project_directory_all_classified db with
+  | Ok rows -> rows
   | Error _ -> []
-  | Ok rows -> List.filter_map project_directory_row_of_cells rows
 
 (* time_created DESC, directory ASC (same order as worktree list) *)
-let project_directory_list db project_id =
-  keyed_list db project_directory_table "project_id" (Text project_id) project_directory_row_of_cells
-    (fun () -> project_directory_all db)
-  |> List.filter (fun r -> r.pd_project_id = project_id)
-  |> List.sort (fun a b ->
-         match Int64.compare b.pd_created a.pd_created with
-         | 0 -> String.compare a.pd_directory b.pd_directory
-         | n -> n)
+let project_directory_list_classified db project_id =
+  Result.map
+    (fun rows ->
+      rows
+      |> List.filter (fun r -> r.pd_project_id = project_id)
+      |> List.sort (fun a b ->
+             match Int64.compare b.pd_created a.pd_created with
+             | 0 -> String.compare a.pd_directory b.pd_directory
+             | n -> n))
+    (keyed_list_classified db project_directory_table "project_id"
+       (Text project_id) project_directory_row_of_cells
+       (fun () -> project_directory_all_classified db))
 
-let project_directory_get db project_id directory =
-  keyed_first db project_directory_table "project_id" (Text project_id)
+let project_directory_list db project_id =
+  match project_directory_list_classified db project_id with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let project_directory_get_classified db project_id directory =
+  keyed_first_classified db project_directory_table "project_id"
+    (Text project_id)
     (fun cells ->
       match project_directory_row_of_cells cells with
-      | Some r when r.pd_project_id = project_id && r.pd_directory = directory -> Some r
+      | Some r
+        when r.pd_project_id = project_id
+             && r.pd_directory = directory ->
+          Some r
       | _ -> None)
     (fun () ->
-      List.find_opt (fun r -> r.pd_project_id = project_id && r.pd_directory = directory) (project_directory_all db))
+      Result.map
+        (List.find_opt
+           (fun r ->
+             r.pd_project_id = project_id
+             && r.pd_directory = directory))
+        (project_directory_all_classified db))
+
+let project_directory_get db project_id directory =
+  match project_directory_get_classified db project_id directory with
+  | Ok v -> v
+  | Error _ -> None
 
 (* Insert, or on PK conflict update type+strategy only
    (time_created keeps the first write). *)
@@ -3268,29 +3315,57 @@ let worktree_row_of_cells = function
           wt_created = created }
   | _ -> None
 
+let worktree_all_classified db =
+  Result.map
+    (List.filter_map worktree_row_of_cells)
+    (select_all_classified db worktree_table)
+
 let worktree_all db =
-  match select_all db worktree_table with
+  match worktree_all_classified db with
+  | Ok rows -> rows
   | Error _ -> []
-  | Ok rows -> List.filter_map worktree_row_of_cells rows
 
 (* ops.list order: time_created DESC, directory ASC *)
-let worktree_list db project_id =
-  keyed_list db worktree_table "project_id" (Text project_id) worktree_row_of_cells
-    (fun () -> worktree_all db)
-  |> List.filter (fun r -> r.wt_project_id = project_id)
-  |> List.sort (fun a b ->
-         match Int64.compare b.wt_created a.wt_created with
-         | 0 -> String.compare a.wt_directory b.wt_directory
-         | n -> n)
+let worktree_list_classified db project_id =
+  Result.map
+    (fun rows ->
+      rows
+      |> List.filter (fun r -> r.wt_project_id = project_id)
+      |> List.sort (fun a b ->
+             match Int64.compare b.wt_created a.wt_created with
+             | 0 -> String.compare a.wt_directory b.wt_directory
+             | n -> n))
+    (keyed_list_classified db worktree_table "project_id"
+       (Text project_id) worktree_row_of_cells
+       (fun () -> worktree_all_classified db))
 
-let worktree_find db project_id directory =
-  keyed_first db worktree_table "project_id" (Text project_id)
+let worktree_list db project_id =
+  match worktree_list_classified db project_id with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let worktree_find_classified db project_id directory =
+  keyed_first_classified db worktree_table "project_id"
+    (Text project_id)
     (fun cells ->
       match worktree_row_of_cells cells with
-      | Some r when r.wt_project_id = project_id && r.wt_directory = directory -> Some r
+      | Some r
+        when r.wt_project_id = project_id
+             && r.wt_directory = directory ->
+          Some r
       | _ -> None)
     (fun () ->
-      List.find_opt (fun r -> r.wt_project_id = project_id && r.wt_directory = directory) (worktree_all db))
+      Result.map
+        (List.find_opt
+           (fun r ->
+             r.wt_project_id = project_id
+             && r.wt_directory = directory))
+        (worktree_all_classified db))
+
+let worktree_find db project_id directory =
+  match worktree_find_classified db project_id directory with
+  | Ok v -> v
+  | Error _ -> None
 
 (* ops.create: insert; on conflict update strategy only
    (time_created kept).  Without [replace] the update lands
@@ -3370,33 +3445,62 @@ let space_row_of_cells = function
           sp_revision = revision }
   | _ -> None
 
-let space_all db =
-  match select_all db space_table with
-  | Error _ -> []
-  | Ok rows -> List.filter_map space_row_of_cells rows
+let space_all_classified db =
+  Result.map
+    (List.filter_map space_row_of_cells)
+    (select_all_classified db space_table)
 
-let space_get db space key =
-  keyed_first db space_table "key" (Text key)
+let space_all db =
+  match space_all_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let space_get_classified db space key =
+  keyed_first_classified db space_table "key" (Text key)
     (fun cells ->
       match space_row_of_cells cells with
       | Some r when r.sp_space = space && r.sp_key = key -> Some r
       | _ -> None)
     (fun () ->
-      List.find_opt (fun r -> r.sp_space = space && r.sp_key = key) (space_all db))
+      Result.map
+        (List.find_opt (fun r -> r.sp_space = space && r.sp_key = key))
+        (space_all_classified db))
+
+let space_get db space key =
+  match space_get_classified db space key with
+  | Ok v -> v
+  | Error _ -> None
 
 (* Meta rows (space = ""), insertion order. *)
+let space_meta_rows_classified db =
+  keyed_list_classified db space_table "space" (Text "")
+    space_row_of_cells
+    (fun () ->
+      Result.map
+        (List.filter (fun r -> r.sp_space = ""))
+        (space_all_classified db))
+
 let space_meta_rows db =
-  keyed_list db space_table "space" (Text "") space_row_of_cells
-    (fun () -> List.filter (fun r -> r.sp_space = "") (space_all db))
+  match space_meta_rows_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
 
 (* Data rows (space <> ""), ORDER BY space, revision. *)
+let space_data_rows_classified db =
+  Result.map
+    (fun rows ->
+      rows
+      |> List.filter (fun r -> r.sp_space <> "")
+      |> List.sort (fun a b ->
+             match String.compare a.sp_space b.sp_space with
+             | 0 -> Int64.compare a.sp_revision b.sp_revision
+             | n -> n))
+    (space_all_classified db)
+
 let space_data_rows db =
-  space_all db
-  |> List.filter (fun r -> r.sp_space <> "")
-  |> List.sort (fun a b ->
-         match String.compare a.sp_space b.sp_space with
-         | 0 -> Int64.compare a.sp_revision b.sp_revision
-         | n -> n)
+  match space_data_rows_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
 
 (* ON CONFLICT(space, key) DO UPDATE SET value, revision;
    row position preserved. *)
@@ -4666,10 +4770,17 @@ let p15_init db table columns =
   | Error _ when find_table db table <> None -> Ok ()
   | Error _ as e -> e
 
+(* Phase 89: classified core for the p15 family getters
+   (credential / env_secret here; other p15 domains keep
+   the historical swallowing form until their own twins). *)
+let p15_all_classified db table of_cells =
+  Result.map (List.filter_map of_cells)
+    (select_all_classified db table)
+
 let p15_all db table of_cells =
-  match select_all db table with
+  match p15_all_classified db table of_cells with
+  | Ok rows -> rows
   | Error _ -> []
-  | Ok rows -> List.filter_map of_cells rows
 
 (* INSERT OR REPLACE by key predicate on cells; validate first
    so a rejected replace keeps the old row. *)
@@ -5665,29 +5776,47 @@ let credential_row_of_cells = function
           cr_updated = updated }
   | _ -> None
 
-let credential_all db =
-  p15_all db credential_table credential_row_of_cells
+let credential_all_classified db =
+  p15_all_classified db credential_table credential_row_of_cells
 
-let credential_get db id =
-  keyed_first db credential_table "id" (Text id)
+let credential_all db =
+  match credential_all_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let credential_get_classified db id =
+  keyed_first_classified db credential_table "id" (Text id)
     (fun cells ->
       match credential_row_of_cells cells with
       | Some r when r.cr_id = id -> Some r
       | _ -> None)
     (fun () ->
-      List.find_opt (fun r -> r.cr_id = id) (credential_all db))
+      Result.map
+        (List.find_opt (fun r -> r.cr_id = id))
+        (credential_all_classified db))
+
+let credential_get db id =
+  match credential_get_classified db id with
+  | Ok v -> v
+  | Error _ -> None
 
 (* INSERT OR REPLACE by id, preserving row position. *)
 (* phase 42: rows of one integration through the gated
    keyed path (domain credential list/active), insertion
    order; scan fallback as the other getters *)
-let credential_list_integration db integration_id =
-  keyed_list db credential_table "integration_id" (Text integration_id)
-    credential_row_of_cells
+let credential_list_integration_classified db integration_id =
+  keyed_list_classified db credential_table "integration_id"
+    (Text integration_id) credential_row_of_cells
     (fun () ->
-      List.filter
-        (fun r -> r.cr_integration_id = Some integration_id)
-        (credential_all db))
+      Result.map
+        (List.filter
+           (fun r -> r.cr_integration_id = Some integration_id))
+        (credential_all_classified db))
+
+let credential_list_integration db integration_id =
+  match credential_list_integration_classified db integration_id with
+  | Ok rows -> rows
+  | Error _ -> []
 
 let credential_put db row =
   p15_put db credential_table (credential_cells row)
@@ -5736,17 +5865,34 @@ let env_secret_row_of_cells = function
           es_created = created; es_updated = updated }
   | _ -> None
 
-let env_secret_all db =
-  p15_all db env_secret_table env_secret_row_of_cells
+let env_secret_all_classified db =
+  p15_all_classified db env_secret_table env_secret_row_of_cells
 
-let env_secret_get_key db scope_key name =
-  keyed_first db env_secret_table "scope_key" (Text scope_key)
+let env_secret_all db =
+  match env_secret_all_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let env_secret_get_key_classified db scope_key name =
+  keyed_first_classified db env_secret_table "scope_key"
+    (Text scope_key)
     (fun cells ->
       match env_secret_row_of_cells cells with
-      | Some r when r.es_scope_key = scope_key && r.es_name = name -> Some r
+      | Some r
+        when r.es_scope_key = scope_key && r.es_name = name ->
+          Some r
       | _ -> None)
     (fun () ->
-      List.find_opt (fun r -> r.es_scope_key = scope_key && r.es_name = name) (env_secret_all db))
+      Result.map
+        (List.find_opt
+           (fun r ->
+             r.es_scope_key = scope_key && r.es_name = name))
+        (env_secret_all_classified db))
+
+let env_secret_get_key db scope_key name =
+  match env_secret_get_key_classified db scope_key name with
+  | Ok v -> v
+  | Error _ -> None
 
 (* Replace by the unique (scope_key, name) key, preserving row
    position; a row with the same id under another key is also
@@ -15405,8 +15551,14 @@ let workspace_init db =
 let workspace_all db =
   with_db_lock db (fun () -> workspace_all db)
 
+let workspace_all_classified db =
+  with_db_lock db (fun () -> workspace_all_classified db)
+
 let workspace_get db a1 =
   with_db_lock db (fun () -> workspace_get db a1)
+
+let workspace_get_classified db a1 =
+  with_db_lock db (fun () -> workspace_get_classified db a1)
 
 let workspace_upsert db a1 =
   with_db_lock db (fun () -> workspace_upsert db a1)
@@ -15423,11 +15575,20 @@ let project_directory_init db =
 let project_directory_all db =
   with_db_lock db (fun () -> project_directory_all db)
 
+let project_directory_all_classified db =
+  with_db_lock db (fun () -> project_directory_all_classified db)
+
 let project_directory_list db a1 =
   with_db_lock db (fun () -> project_directory_list db a1)
 
+let project_directory_list_classified db a1 =
+  with_db_lock db (fun () -> project_directory_list_classified db a1)
+
 let project_directory_get db a1 a2 =
   with_db_lock db (fun () -> project_directory_get db a1 a2)
+
+let project_directory_get_classified db a1 a2 =
+  with_db_lock db (fun () -> project_directory_get_classified db a1 a2)
 
 let project_directory_upsert db a1 =
   with_db_lock db (fun () -> project_directory_upsert db a1)
@@ -15444,11 +15605,20 @@ let worktree_init db =
 let worktree_all db =
   with_db_lock db (fun () -> worktree_all db)
 
+let worktree_all_classified db =
+  with_db_lock db (fun () -> worktree_all_classified db)
+
 let worktree_list db a1 =
   with_db_lock db (fun () -> worktree_list db a1)
 
+let worktree_list_classified db a1 =
+  with_db_lock db (fun () -> worktree_list_classified db a1)
+
 let worktree_find db a1 a2 =
   with_db_lock db (fun () -> worktree_find db a1 a2)
+
+let worktree_find_classified db a1 a2 =
+  with_db_lock db (fun () -> worktree_find_classified db a1 a2)
 
 let worktree_create db ~project_id ~directory ~strategy ~replace ~now_ms =
   with_db_lock db (fun () -> worktree_create db ~project_id ~directory ~strategy ~replace ~now_ms)
@@ -15462,14 +15632,26 @@ let space_init db =
 let space_all db =
   with_db_lock db (fun () -> space_all db)
 
+let space_all_classified db =
+  with_db_lock db (fun () -> space_all_classified db)
+
 let space_get db a1 a2 =
   with_db_lock db (fun () -> space_get db a1 a2)
+
+let space_get_classified db a1 a2 =
+  with_db_lock db (fun () -> space_get_classified db a1 a2)
 
 let space_meta_rows db =
   with_db_lock db (fun () -> space_meta_rows db)
 
+let space_meta_rows_classified db =
+  with_db_lock db (fun () -> space_meta_rows_classified db)
+
 let space_data_rows db =
   with_db_lock db (fun () -> space_data_rows db)
+
+let space_data_rows_classified db =
+  with_db_lock db (fun () -> space_data_rows_classified db)
 
 let space_upsert db a1 =
   with_db_lock db (fun () -> space_upsert db a1)
@@ -15717,6 +15899,9 @@ let p15_init db a1 a2 =
 let p15_all db a1 a2 =
   with_db_lock db (fun () -> p15_all db a1 a2)
 
+let p15_all_classified db a1 a2 =
+  with_db_lock db (fun () -> p15_all_classified db a1 a2)
+
 let p15_put db a1 a2 a3 =
   with_db_lock db (fun () -> p15_put db a1 a2 a3)
 
@@ -15960,11 +16145,20 @@ let credential_init db =
 let credential_all db =
   with_db_lock db (fun () -> credential_all db)
 
+let credential_all_classified db =
+  with_db_lock db (fun () -> credential_all_classified db)
+
 let credential_get db a1 =
   with_db_lock db (fun () -> credential_get db a1)
 
+let credential_get_classified db a1 =
+  with_db_lock db (fun () -> credential_get_classified db a1)
+
 let credential_list_integration db a1 =
   with_db_lock db (fun () -> credential_list_integration db a1)
+
+let credential_list_integration_classified db a1 =
+  with_db_lock db (fun () -> credential_list_integration_classified db a1)
 
 let credential_put db a1 =
   with_db_lock db (fun () -> credential_put db a1)
@@ -15978,8 +16172,14 @@ let env_secret_init db =
 let env_secret_all db =
   with_db_lock db (fun () -> env_secret_all db)
 
+let env_secret_all_classified db =
+  with_db_lock db (fun () -> env_secret_all_classified db)
+
 let env_secret_get_key db a1 a2 =
   with_db_lock db (fun () -> env_secret_get_key db a1 a2)
+
+let env_secret_get_key_classified db a1 a2 =
+  with_db_lock db (fun () -> env_secret_get_key_classified db a1 a2)
 
 let env_secret_put db a1 =
   with_db_lock db (fun () -> env_secret_put db a1)

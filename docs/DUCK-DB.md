@@ -8578,3 +8578,88 @@ None、account_list 0 行、session_v2_exists false。
   余：其余域 getter/域写与 sqlite_file 分类、
   增量压实、重复强制键双文档语义、doclist index
   页性能。
+
+## 第八十九阶段（2026-12-24，结构/身份二线域 getter 错误分类）
+
+选题理由：四个候选中边际最高。域 getter 分类是
+phase85-88 诚实界点名的直接续作；本阶段收结构/身份
+二线六域，其中 credential/env_secret 把损坏吞成
+「无此凭据」最危险——调用方可能据此重新登录并覆盖
+存量凭据。增量压实要动快照格式与崩溃恢复、重复强制
+键双文档 phase81 已评面过大、sqlite_file 分类面仍
+大于本组。只合成数据（凭据/密钥值为合成串），未碰
+真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+六表各 200 行落盘：workspace 段行字节翻转后
+workspace_get 报 None、workspace_all 报 0 行
+（select_all 同期报 `corrupt db file: frame checksum
+mismatch`）；删基文件后 credential_get None、
+env_secret_all 0 行、space_get None、worktree_list
+0 行；无表 workspace_get None、credential_all 0 行、
+project_directory_list 0 行。调用方无法区分文件
+损坏、OS 拒绝、形状拒绝与真缺失。
+
+### 机制（无格式变更，DUCKDB7）
+
+- 新增 classified 双子 17 个：`workspace_all/get_
+  classified`、`project_directory_all/list/get_
+  classified`、`worktree_all/list/find_classified`、
+  `space_all/get/meta_rows/data_rows_classified`、
+  `credential_all/get/list_integration_classified`、
+  `env_secret_all/get_key_classified`，kind 复用
+  phase71 的 error_kind（不新增构造子）。corrupt=段/
+  索引校验失败，io=懒读 OS 拒绝，other=无表/基文件
+  被替换；缺失行是 Ok None/[]、与错误严格分开。
+  分类在失败产生处定，不事后解析消息；option/list
+  版一律包装、吞错行为逐字不变。
+- 内部核同步 classified：新增 `p15_all_classified`
+  （credential/env_secret 的 all 经它；其余 p15 域
+  仍走历史吞错形 p15_all，待各自双子），get/list
+  复用 phase88 的 keyed_first_classified/
+  keyed_list_classified，排序/过滤在 Result.map 内
+  与旧面同序。
+- 新 db-first 入口按 phase84 规矩同步加 per-db 锁
+  包装（17 个双子 + p15_all_classified 核）。
+
+### 诚实界
+
+- 其余域 getter（instruction_*/session_inbox/job/
+  event/session_asset/artifact/automation/blob*/
+  codemode_*/session_part/permission/event_sequence
+  等）与 sqlite_file 的 MATCH/导入导出错误仍未
+  分类；域写入口（workspace_upsert/credential_put/
+  env_secret_put 等）仍是字符串面，其内部 getter
+  吞错语义不变。
+- space_meta_rows 经 space="" 键控路径只读 meta 行：
+  data 行损坏在 meta 面不可见（既有键控可见性，
+  本阶段未单独钉此面；测试以 meta 行自身损坏钉
+  corrupt 面），反之亦然。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase89 28/28 ok（成功等价、缺失
+  Ok None/[]、无表 other 且旧面仍吞、六表段行
+  corrupt 含 space meta 独立损坏、删基文件 io、
+  基文件替换 other、4 线程 classified
+  credential_get+space_get hammer 干净）。修前同
+  fixture：吞错同形（见复现）。
+- phase19-88 基线 2436 逐个亲跑全过（phase77 首轮
+  序列内计时红 17/18，单独复跑 18/18，计数轮
+  序列内亦全过）；加 phase89 共 2464。显式 sqlite
+  子集 10/10。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛
+  满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第八十八阶段清单不变；本阶段只补结构/身份
+  二线域 getter 错误分类，无格式与覆盖面变化。
+  候选尾巴余：其余域 getter/域写与 sqlite_file
+  分类、增量压实、重复强制键双文档语义、doclist
+  index 页性能。
