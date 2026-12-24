@@ -39,7 +39,9 @@ FREELIMIT = {}
 ANSI = re.compile(r'\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\x1b.')
 ERROR_MARKERS = ('not included in this lite', 'Could not open',
                  'Failed to', 'Sys_error', 'Fatal error',
-                 'Unix.Unix_error', 'Invalid_argument', 'Not_found')
+                 'Unix.Unix_error', 'Invalid_argument', 'Not_found',
+                 'request failed', 'Device authorization failed',
+                 'Authentication expired')
 
 
 def check(name, ok, detail=""):
@@ -255,7 +257,7 @@ def tui_posix(exe, cwd, env):
         pump(3)
     tail = ANSI.sub('', screen[offset:].decode(errors='replace'))
     FREELIMIT.update(dialog=dialog, tail=tail)
-    print('FREELIMIT dialog=%s tail=%r' % (dialog, tail[-2000:]),
+    print(('FREELIMIT dialog=%s tail=%r' % (dialog, tail[-2000:])).encode('ascii','backslashreplace').decode(),
           flush=True)
     try:
         os.write(master, b'\x03')
@@ -508,7 +510,7 @@ def tui_windows(exe, cwd, env):
         tail = ANSI.sub('', bytes(screen[offset:]).decode(
             errors='replace'))
     FREELIMIT.update(dialog=dialog, tail=tail)
-    print('FREELIMIT dialog=%s tail=%r' % (dialog, tail[-2000:]),
+    print(('FREELIMIT dialog=%s tail=%r' % (dialog, tail[-2000:])).encode('ascii','backslashreplace').decode(),
           flush=True)
     for _ in range(2):
         k32.WriteFile(in_write, b'\x03', 1, ctypes.byref(written), None)
