@@ -1,4 +1,4 @@
-(* cxu panels: the whole cxu plugin surface is five slash
+(* cxu panels: the whole cxu plugin surface is six slash
    commands, each opening a real in-TUI panel flow (host
    ui.dialog select/prompt/confirm over the session). No
    per-action slash commands, no exit/re-enter, no help-text
@@ -10,14 +10,22 @@ open Plugin_sdk
 let opt ?description ?category title =
   dialog_option ?description ?category title
 
+(* Errors must be visible in-panel: returning Error here was
+   swallowed by every [|> ignore] call site, making failures
+   look like success. Alert and settle Ok. *)
 let show_result title = function
   | Ok lines ->
       dialog_alert ~title ~message:(String.concat "\n" lines) ();
       Ok []
-  | Error message -> Error message
+  | Error message ->
+      dialog_alert ~title:(title ^ " failed") ~message ();
+      Ok []
 
-let prompt_required ~title ?description ?placeholder ?value () =
-  match dialog_prompt ~title ?description ?placeholder ?value () with
+let prompt_required ~title ?description ?placeholder ?value
+    ?(secret = false) () =
+  match
+    dialog_prompt ~title ?description ?placeholder ?value ~secret ()
+  with
   | Some text when String.trim text <> "" -> Some (String.trim text)
   | _ -> None
 
@@ -49,6 +57,12 @@ let field_value_text json field =
 let enum_options = function
   | "status" -> Some [ "enabled"; "disabled" ]
   | "kind" -> Some [ "text"; "image" ]
+  | "providerKind" ->
+      Some
+        [
+          "chatgpt"; "openai"; "responsesRelay"; "ollama";
+          "lmstudio"; "bedrock";
+        ]
   | "keyMode" -> Some [ "polling"; "random"; "single" ]
   | "responseProtocol" -> Some Cxu_common.protocols
   | "responseProtocolMode" -> Some [ "fixed"; "model_auto" ]
@@ -63,13 +77,14 @@ let enum_options = function
           "none";
         ]
   | "credentialMode" -> Some [ "group"; "provider" ]
-  | "promptCacheRouting" -> Some [ "auto"; "off"; "on" ]
+  | "promptCacheRouting" -> Some [ "auto"; "enabled"; "disabled" ]
   | "channelMode" -> Some [ "fast"; "advanced" ]
   | "stationType" ->
       Some [ "third_party"; "rich"; "charity"; "official" ]
   | _ -> None
 
-let edit_fields_panel ~title ~fields ~bools ~get_json ~apply =
+let edit_fields_panel ~title ~fields ~bools ~provider
+    ~get_json ~apply =
   let rec loop () =
     let json = get_json () in
     match json with
@@ -88,35 +103,71 @@ let edit_fields_panel ~title ~fields ~bools ~get_json ~apply =
         | Some index -> (
             let field = List.nth fields index in
             let current = field_value_text json field in
+            let enum_field =
+              if field = "kind" && provider then "providerKind"
+              else field
+            in
+            let index_of value choices =
+              let rec go i = function
+                | [] -> None
+                | choice :: rest ->
+                    if choice = value then Some i
+                    else go (i + 1) rest
+              in
+              go 0 choices
+            in
             let value =
               if List.mem field bools then
                 match
                   dialog_select ~title:field
+                    ?current:
+                      (index_of current [ "true"; "false" ])
                     [ opt "true"; opt "false" ]
                 with
                 | Some 0 -> Some "true"
                 | Some 1 -> Some "false"
                 | _ -> None
               else
-                match enum_options field with
+                match enum_options enum_field with
                 | Some choices -> (
                     match
                       dialog_select ~title:field
+                        ?current:(index_of current choices)
                         (List.map opt choices)
                     with
                     | Some i -> Some (List.nth choices i)
                     | None -> None)
                 | None ->
+                    (* secret fields: never prefill (masked text
+                       would be written back as a real key);
+                       empty submit keeps the current value *)
                     dialog_prompt ~title:field
-                      ~description:("current: " ^ current)
+                      ~secret:(field = "apiKey" || field = "keys")
+                      ~description:
+                        (if field = "apiKey" || field = "keys"
+                         then
+                           "current: " ^ current
+                           ^ " (masked; empty = keep, type to                               replace)"
+                         else "current: " ^ current)
                       ~value:
                         (if current = "(empty)" then ""
-                         else if field = "apiKey" then ""
+                         else if field = "apiKey" || field = "keys"
+                         then ""
                          else current)
                       ()
+                    |> Option.map (fun entered ->
+                           if
+                             (field = "apiKey" || field = "keys")
+                             && String.trim entered = ""
+                           then current (* marker: keep *)
+                           else entered)
             in
             match value with
             | None -> loop ()
+            | Some value
+              when (field = "apiKey" || field = "keys")
+                   && value = current ->
+                loop ()
             | Some value ->
                 (match apply field value with
                  | Ok _ -> ()
@@ -152,14 +203,18 @@ let replay_add () =
       with
       | None -> Ok []
       | Some base_url -> (
-          let api_key =
-            dialog_prompt ~title:"Add relay · API key"
+          match
+            dialog_prompt ~secret:true
+              ~title:"Add relay · API key"
               ~description:
                 "Stored in ~/.config/opencode/cxu.json (0600), \
-                 shown masked only. Empty = add keys later."
+                 shown masked only. Empty = add keys later. \
+                 Esc cancels."
               ~placeholder:"sk-..." ()
-            |> Option.value ~default:"" |> String.trim
-          in
+          with
+          | None -> Ok []
+          | Some api_key ->
+          let api_key = String.trim api_key in
           match
             dialog_select ~title:"Add relay · protocol"
               (List.map
@@ -309,7 +364,7 @@ let replay_group_menu provider group =
             match i - List.length keys with
             | 0 -> (
                 match
-                  prompt_required
+                  prompt_required ~secret:true
                     ~title:"Add key to rotation pool"
                     ~description:
                       "One key; polling rotates per request,                        single key is used as-is"
@@ -375,7 +430,7 @@ let replay_group_menu provider group =
         loop ()
     | Some 3 ->
         ignore
-          (edit_fields_panel
+          (edit_fields_panel ~provider:false
              ~title:(Printf.sprintf "Edit group %s / %s" pid gid)
              ~fields:group_fields
              ~bools:Cxu_common.group_bool_fields
@@ -567,7 +622,7 @@ let replay_provider_menu provider =
                      loop ())
              | 1 ->
                  ignore
-                   (edit_fields_panel
+                   (edit_fields_panel ~provider:true
                       ~title:("Edit provider " ^ pid)
                       ~fields:provider_fields
                       ~bools:Cxu_common.provider_bool_fields

@@ -744,7 +744,8 @@ let dialog_select ~title ?placeholder ?current options =
   | _ -> None
 
 (* Returns entered text, None on esc/cancel. *)
-let dialog_prompt ~title ?description ?placeholder ?value () =
+let dialog_prompt ~title ?description ?placeholder ?value
+    ?(secret = false) () =
   let fields =
     [ ("kind", Json.String "prompt"); ("title", Json.String title) ]
     @ (match description with
@@ -753,6 +754,7 @@ let dialog_prompt ~title ?description ?placeholder ?value () =
     @ (match placeholder with
        | Some p -> [ ("placeholder", Json.String p) ]
        | None -> [])
+    @ (if secret then [ ("secret", Json.Bool true) ] else [])
     @
     match value with
     | Some v -> [ ("value", Json.String v) ]

@@ -210,6 +210,7 @@ type state = {
   description : string option; (* muted line under the title *)
   search_in_title : bool;
   render_filter : bool;
+  mask_filter : bool; (* secret prompt: render bullets only *)
   locked : bool; (* ui/select.rs locked: no move/submit/filter/action *)
   empty_view : string option; (* replaces "No items available" *)
   no_match_view : string option; (* replaces "No results found" *)
@@ -311,6 +312,7 @@ let create ?(flat = false) ?(filter_threshold = 0.0) ?current
     ?empty_view ?no_match_view ?(empty_error = false) ?(skip_filter = false)
     ?(focus_current = true) ?focus_target ?(preserve_selection = false)
     ?(section_navigation = false) ?(locked = false)
+    ?(mask_filter = false)
     ?(buttons = []) ?footer_text ?(hide_list = false) ?(centered = false)
     ?(fit = false) ?(clipped_description_detail = false)
     ?(new_designs = true) ?(model_expanded = []) ?(free_models = false)
@@ -367,6 +369,7 @@ let create ?(flat = false) ?(filter_threshold = 0.0) ?current
     description;
     search_in_title;
     render_filter;
+    mask_filter;
     locked;
     empty_view;
     no_match_view;
@@ -3887,7 +3890,10 @@ let render_lines ?color ?(frame = 0) ?(animations = true) ~width ~height
   in
   (* header: search input in place of the title, esc at the right *)
   let search_visible =
-    if state.filter = "" then state.title_placeholder else state.filter
+    if state.filter = "" then state.title_placeholder
+    else if state.mask_filter then
+      String.make (String.length state.filter) '*'
+    else state.filter
   in
   let search_fg =
     if state.filter = "" then theme.text_muted else theme.text_base
@@ -4360,6 +4366,8 @@ let render_lines ?color ?(frame = 0) ?(animations = true) ~width ~height
           dialog_line [];
           inset_line
             (if state.filter = "" then state.title_placeholder
+             else if state.mask_filter then
+               String.make (String.length state.filter) '*'
              else state.filter)
             (if state.filter = "" then theme.text_muted
              else theme.text_base)

@@ -4740,6 +4740,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                    (Option.value request.placeholder
                       ~default:"Enter text")
                  ?description:request.description ~hide_list:true
+                 ~mask_filter:request.secret
                  ~buttons:[ (I18n.tr "Submit") ] [])
               with
               Tui_dialog.filter = Option.value request.value ~default:"";

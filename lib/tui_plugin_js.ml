@@ -83,6 +83,7 @@ type dialog_request = {
   description : string option;
   placeholder : string option;
   value : string option;
+  secret : bool;
   confirm_label : string option;
   cancel_label : string option;
   options : dialog_option list;
@@ -306,6 +307,10 @@ let dialog_request_of_fields ?(size = "medium") ?(centered = false) fields =
     description = string_field fields "description";
     placeholder = string_field fields "placeholder";
     value = string_field fields "value";
+    secret =
+      (match List.assoc_opt "secret" fields with
+       | Some (Json.Bool b) -> b
+       | _ -> false);
     confirm_label = string_field fields "confirmLabel";
     cancel_label = string_field fields "cancelLabel";
     current_index =
