@@ -9809,4 +9809,107 @@ let () =
      (MP.integration_denied [ stmt "*" ] store "openai"
       && not (MP.integration_denied [] store "openai")));
 
+  (* D94 (muse 91863 self-select, D93 rerun PASS): Ai_job_outcomes
+     status/failure classification remainder -- only xai warming_up
+     Invalid_output was pinned (test_ut_ai15). Pins unknown-state
+     Invalid_output (never Running), failure-code classification
+     with Provider default, result_failure/unfinished_message,
+     and the xAI/MiniMax/queued-image/AssemblyAI status tables. *)
+  (let module AJ = Ai_job_outcomes in
+   let obj fields = Json.Object fields in
+   let s f v = (f, Json.String v) in
+   check "D94 state_of known and unknown"
+     (AJ.state_of AJ.xai_video_status_table "done" = "completed"
+      && AJ.state_of AJ.xai_video_status_table "warming_up" = "unknown");
+   check "D94 failure_of classified and Provider default"
+     (AJ.failure_of AJ.xai_video_failure_table (Some "permission_denied")
+      = "Authentication"
+      && AJ.failure_of AJ.xai_video_failure_table (Some "bogus") = "Provider"
+      && AJ.failure_of AJ.xai_video_failure_table None = "Provider");
+   check "D94 status unknown raw is Invalid_output not Running"
+     (match
+        AJ.status ~name:"Job" ~table:AJ.xai_video_status_table
+          ~raw:"warming_up" ~failed_tag:"Provider"
+      with
+      | AJ.Invalid_output msg ->
+          msg = "Job reported an unknown job status: \"warming_up\""
+      | _ -> false);
+   check "D94 status unmapped table value is Invalid_output"
+     (match
+        AJ.status ~name:"Job" ~table:[ ("x", "paused") ] ~raw:"x"
+          ~failed_tag:"Provider"
+      with
+      | AJ.Invalid_output msg ->
+          msg = "Job reported an unknown job status"
+      | _ -> false);
+   check "D94 result_failure mapping"
+     (AJ.result_failure (AJ.Failed "RateLimit") = "RateLimit"
+      && AJ.result_failure (AJ.Invalid_output "m") = "InvalidOutput"
+      && AJ.result_failure AJ.Running = "JobIncomplete"
+      && AJ.result_failure AJ.Cancelled = "JobIncomplete"
+      && AJ.result_failure AJ.Expired = "JobIncomplete"
+      && AJ.result_failure AJ.Completed = "Completed");
+   check "D94 unfinished_message wording"
+     (AJ.unfinished_message ~name:"Video" ~id:"j1" AJ.Running
+      = "Video generation j1 has not finished; await it before reading the result"
+      && AJ.unfinished_message ~name:"Video" ~id:"j1" AJ.Cancelled
+         = "Video generation j1 was cancelled"
+      && AJ.unfinished_message ~name:"Video" ~id:"j1" AJ.Expired
+         = "Video generation j1 expired");
+   check "D94 xai running aliases and canceled spelling"
+     (AJ.xai_video_status (obj [ s "status" "in_progress" ]) = AJ.Running
+      && AJ.xai_video_status (obj [ s "status" "canceled" ]) = AJ.Cancelled
+      && AJ.xai_video_status (obj [ s "status" "done" ]) = AJ.Completed
+      && AJ.xai_video_status (obj [ s "status" "expired" ]) = AJ.Expired);
+   check "D94 xai failed classification from error code"
+     (AJ.xai_video_status
+        (obj
+           [ s "status" "failed";
+             ("error", obj [ s "code" "imagine:content-moderated" ]) ])
+      = AJ.Failed "ContentFilter"
+      && AJ.xai_video_status (obj [ s "status" "failed" ])
+         = AJ.Failed "Provider");
+   check "D94 xai missing or typed status invalid"
+     (AJ.xai_video_status (obj [])
+      = AJ.Invalid_output "xAI Video returned an invalid response"
+      && AJ.xai_video_status (obj [ ("status", Json.Number "3") ])
+         = AJ.Invalid_output "xAI Video returned an invalid response"
+      && AJ.xai_video_status Json.Null
+         = AJ.Invalid_output "xAI Video returned an invalid response");
+   check "D94 minimax nested task succeeded and numeric code"
+     (AJ.minimax_video_status
+        (obj [ ("task", obj [ s "status" "succeeded" ]) ])
+      = AJ.Completed
+      && AJ.minimax_video_status
+           (obj
+              [ s "status" "failed";
+                ("error", obj [ ("code", Json.Number "1002") ]) ])
+         = AJ.Failed "RateLimit");
+   check "D94 minimax string code and missing status"
+     (AJ.minimax_video_status
+        (obj
+           [ ("task",
+              obj
+                [ s "status" "failed";
+                  ("error", obj [ s "code" "2013" ]) ]) ])
+      = AJ.Failed "InvalidRequest"
+      && AJ.minimax_video_status (obj [ ("task", obj []) ])
+         = AJ.Invalid_output "MiniMax Video returned an invalid response");
+   check "D94 queued image table"
+     (AJ.queued_image_status (obj [ s "status" "pending" ]) = AJ.Running
+      && AJ.queued_image_status (obj [ s "status" "done" ]) = AJ.Completed
+      && AJ.queued_image_status (obj [ s "status" "failed" ])
+         = AJ.Failed "Provider"
+      && AJ.queued_image_status (obj [])
+         = AJ.Invalid_output "Queued Image returned an invalid response");
+   check "D94 assemblyai error is failed Provider"
+     (AJ.assemblyai_status (obj [ s "status" "queued" ]) = AJ.Running
+      && AJ.assemblyai_status (obj [ s "status" "processing" ]) = AJ.Running
+      && AJ.assemblyai_status (obj [ s "status" "completed" ]) = AJ.Completed
+      && AJ.assemblyai_status (obj [ s "status" "error" ])
+         = AJ.Failed "Provider"
+      && AJ.assemblyai_status (obj [ s "status" "cancelled" ])
+         <> AJ.Cancelled));
+
+
   print_endline "test_serve_slice_a ok"
