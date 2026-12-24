@@ -154,6 +154,27 @@ let () =
          | _ -> []
        in
        check "en pack readable" (List.length en_keys > 2000);
+       (* zh / zh-TW packs cover every en key (the other
+          packs match the reference's own gaps and fall
+          back per key; these two are complete) *)
+       List.iter
+         (fun code ->
+           let keys =
+             match
+               Json.parse
+                 (read
+                    (Filename.concat root
+                       ("plugins/cxu/locales/" ^ code ^ ".json")))
+             with
+             | Ok (Json.Object fields) -> List.map fst fields
+             | _ -> []
+           in
+           List.iter
+             (fun key ->
+               check (code ^ " pack covers en key: " ^ key)
+                 (List.mem key keys))
+             en_keys)
+         [ "zh"; "zh-TW" ];
        let keys_of_source text =
          let keys = ref [] in
          let len = String.length text in

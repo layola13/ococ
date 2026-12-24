@@ -2495,5 +2495,18 @@
   "cxu.command.theme": "主题面板",
   "cxu.command.lang": "界面语言面板",
   "cxu.command.splitview": "分屏视图面板",
-  "cxu.command.split": "把当前会话分成两个窗格"
+  "cxu.command.split": "把当前会话分成两个窗格",
+  "settings.codex.option.minimal": "极简",
+  "app.cliSwitcherKiloSection": "Kilo CLI",
+  "app.cliSwitcherKiloWithVersion": "Kilo CLI {version}，点击切换版本",
+  "app.cliSwitcherKiroSection": "Kiro CLI",
+  "app.cliSwitcherKiroWithVersion": "Kiro CLI {version}，点击切换版本",
+  "app.cliSwitcherCopilotSection": "GitHub Copilot CLI",
+  "app.cliSwitcherCopilotWithVersion": "GitHub Copilot CLI {version}，点击切换版本",
+  "history.backendKilo": "Kilo",
+  "history.backendKiro": "Kiro",
+  "history.backendCopilot": "GitHub Copilot",
+  "cliBackend.kilo": "Kilo",
+  "cliBackend.kiro": "Kiro",
+  "cliBackend.copilot": "GitHub Copilot"
 }
