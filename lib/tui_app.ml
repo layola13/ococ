@@ -378,6 +378,11 @@ type state = {
   (* btw.tsx pending: in-flight /btw generates; the footer
      status slot shows the /btw spinner while > 0 *)
   btw_pending : int;
+  (* context/editor.ts store + prompt dismissed key: the editor
+     selection attached to the composer (transport fills it,
+     prompt.editor_context.clear dismisses it, the prompt footer
+     file slot labels it) *)
+  editor_context : Editor_context.store;
   goal_view : Tui_screens.goal_view option;
   execute_view : Tui_screens.execute_view option;
   execute_copied : Tui_screens.execute_copy option;
@@ -2306,6 +2311,25 @@ let setting_bool_of state path default =
       | _ -> default)
   | None -> default
 
+(* component/prompt/index.tsx fileContextEnabled:
+   config.prompt.editor ?? true *)
+let editor_context_enabled state =
+  setting_bool_of state [ "prompt"; "editor" ] true
+
+(* prompt/index.tsx editorContext(): the selection the composer
+   currently carries (config gate + dismissed key applied) *)
+let editor_context_visible state =
+  Editor_context.visible_selection state.editor_context
+    ~enabled:(editor_context_enabled state)
+
+(* context/editor.ts setSelection, the transport's entry point *)
+let set_editor_selection state selection =
+  {
+    state with
+    editor_context =
+      Editor_context.set_selection state.editor_context selection;
+  }
+
 (* sidebar.rs wanted()/layout(): a floated sidebar overlays at
    any width; a plugin panel (the diff viewer included) takes
    its place and it shows nothing, while a terminal pane
@@ -3634,6 +3658,7 @@ let create ?(width = 80) ?(height = 24) ?sidebar ?tabs ?composer
       btw_answer = "";
       btw_copied = false;
       btw_pending = 0;
+      editor_context = Editor_context.empty_store;
       goal_view = None;
       execute_view = None;
       execute_copied = None;
@@ -7315,6 +7340,7 @@ let palette_dialog_of state ?(filter = "") ?remote_session
     ~tabs_hidden:(rail_hidden state)
     ~rich_media:(state.screens.experiments_flag_enabled "rich_media")
     ~has_image_attachments:(palette_has_media_attachments state)
+    ~has_editor_context:(editor_context_visible state <> None)
     ~has_prompt_text:(state.input.Tui_input.text <> "")
     ~has_stash:(state.screens.stash_entries <> [])
     ~has_revert:(tui.Tui.session.Session.revert <> None)
@@ -12514,6 +12540,16 @@ and dispatch_command state command =
   | "agent.cycle.reverse" -> cycle_agent_dir state (-1)
   | "prompt.editor" ->
       (state, Open_editor (Tui_input.expanded_text state.input))
+  | "prompt.editor_context.clear" ->
+      (* prompt/index.tsx: dismissEditorContext + dialog.clear *)
+      ( close_dialog
+          {
+            state with
+            editor_context =
+              Editor_context.dismiss state.editor_context
+                ~enabled:(editor_context_enabled state);
+          },
+        Continue )
   | "app.toggle.diffwrap" ->
       (* app.tsx app.toggle.diffwrap: flip config diffs.wrap
          word<->none, persist, clear dialog *)
@@ -20252,7 +20288,29 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
              [ btw_inline;
                slot_compose_inline state "prompt.footer.status" [] ])
       in
-      let file_inline = slot_compose_inline state "prompt.footer.file" [] in
+      let file_inline =
+        match slot_compose_inline state "prompt.footer.file" [] with
+        | "" -> (
+            (* prompt/index.tsx prompt.footer.file default: the
+               editor file label, accent while pending, muted
+               once sent, middle-truncated to the width budget *)
+            match
+              Editor_context.label_display state.editor_context
+                ~enabled:(editor_context_enabled state)
+            with
+            | None -> ""
+            | Some (label, label_state) ->
+                let theme = (tui state).Tui.theme in
+                let fg =
+                  if label_state = Editor_context.Pending then
+                    Tui_theme.hue_get theme.hue.accent 500
+                  else theme.text_muted
+                in
+                styled ?color state ~fg
+                  (Tui_util.truncate_middle label
+                     (Editor_context.label_max_width terminal_width)))
+        | slot_inline -> slot_inline
+      in
       let inline =
         String.concat "  "
           (List.filter (fun text -> text <> "")

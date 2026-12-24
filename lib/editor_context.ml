@@ -4,11 +4,11 @@
    file labels, the hidden system-update text admitted before the
    user prompt, label state, env port resolution, and JSON decoding
    of selection_changed params (both the ranges form and the legacy
-   single-range form). Transport (websocket MCP client to
-   CLAUDE_CODE_SSE_PORT / OPENCODE_EDITOR_SSE_PORT, Zed polling),
-   composer label rendering, dismiss/clear wiring and submit-time
-   admission are NOT wired yet; this module is the pinned probe the
-   wiring lands on. *)
+   single-range form), plus the store state machine the TUI wires
+   (selection / selectionSent / dismissed key, dismiss/clear, the
+   composer footer label). Transport (websocket MCP client to
+   CLAUDE_CODE_SSE_PORT / OPENCODE_EDITOR_SSE_PORT, Zed polling)
+   and submit-time admission are NOT wired yet. *)
 
 type position = { line : int; character : int }
 
@@ -181,3 +181,78 @@ let selection_of_json json =
           match range_of_json json with
           | Some range -> Some { file_path; source; ranges = [ range ] }
           | None -> None))
+
+(* --- store state machine (context/editor.ts store +
+   component/prompt/index.tsx dismissedEditorSelectionKey) --- *)
+
+type store = {
+  selection : selection option;
+  selection_sent : bool;
+  dismissed_key : string option;
+}
+
+let empty_store = { selection = None; selection_sent = false; dismissed_key = None }
+
+(* editor.ts setSelection: a changed selection key resets
+   selectionSent; re-delivering the same selection keeps it. *)
+let set_selection store selection =
+  let changed =
+    selection_key selection <> selection_key store.selection
+  in
+  {
+    store with
+    selection;
+    selection_sent = (if changed then false else store.selection_sent);
+  }
+
+(* editor.ts clearSelection (the Zed poll keys it also resets are
+   transport state, not store state). *)
+let clear_selection store = set_selection store None
+
+(* prompt/index.tsx editorContext memo: config.prompt.editor off
+   hides the context, and a dismissed selection key stays hidden
+   until a different selection arrives. *)
+let visible_selection store ~enabled =
+  if not enabled then None
+  else
+    match store.selection with
+    | None -> None
+    | Some selection ->
+        if store.dismissed_key = Some (selection_key (Some selection))
+        then None
+        else Some selection
+
+(* prompt/index.tsx dismissEditorContext: remember the visible
+   selection's key ("" when none is visible), then clear. *)
+let dismiss store ~enabled =
+  let dismissed_key = selection_key (visible_selection store ~enabled) in
+  clear_selection { store with dismissed_key = Some dismissed_key }
+
+(* editor.ts markSelectionSent: no-op without a selection. *)
+let mark_selection_sent store =
+  if store.selection = None then store
+  else { store with selection_sent = true }
+
+(* editor.ts labelState reads the raw store selection, not the
+   dismissed/config-filtered one. *)
+let store_label_state store =
+  label_state ~selection:store.selection ~sent:store.selection_sent
+
+(* prompt/index.tsx editorFileLabelDisplay budget:
+   max(12, min(48, floor(terminal width / 3))). *)
+let label_max_width terminal_width =
+  max 12 (min 48 (terminal_width / 3))
+
+(* prompt/index.tsx prompt.footer.file default content: shown
+   only while labelState is not "none", text is the visible
+   selection's file label (undefined when dismissed or the
+   config gate is off, which hides it), pending paints accent,
+   sent paints muted -- the caller truncates to label_max_width
+   and styles by the returned state. *)
+let label_display store ~enabled =
+  if store_label_state store = None_state then None
+  else
+    match visible_selection store ~enabled with
+    | None -> None
+    | Some selection ->
+        Some (file_label selection, store_label_state store)
