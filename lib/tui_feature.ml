@@ -1142,32 +1142,32 @@ let visible_plugin_entries ~show_internal entries =
       show_internal || not entry.internal || entry.status = "failed")
     entries
 
-(* Entries from Plugin.info inventory (plugins.tsx): a package
+(* Entries from Lite_stub.Plugin.info inventory (plugins.tsx): a package
    with a TUI part gets a TUI row (external list), a package with
    a server part (or failed) gets a Server row; both parts = both
    rows, as the original TUI registry and plugin.list are separate
    inventories over the same packages. *)
-let plugin_entries_of_infos (infos : Plugin.info list) =
+let plugin_entries_of_infos (infos : Lite_stub.Plugin.info list) =
   infos
-  |> List.concat_map (fun (info : Plugin.info) ->
+  |> List.concat_map (fun (info : Lite_stub.Plugin.info) ->
          let target, version, outdated, updating, package_target, local =
            match info.source with
-           | Plugin.Package { target; version; outdated; updating } ->
+           | Lite_stub.Plugin.Package { target; version; outdated; updating } ->
                (target, version, outdated, updating, Some target, false)
-           | Plugin.Local path -> (path, None, false, false, None, true)
-           | Plugin.Builtin -> ("builtin", None, false, false, None, false)
-           | Plugin.Sdk -> ("sdk", None, false, false, None, false)
+           | Lite_stub.Plugin.Local path -> (path, None, false, false, None, true)
+           | Lite_stub.Plugin.Builtin -> ("builtin", None, false, false, None, false)
+           | Lite_stub.Plugin.Sdk -> ("sdk", None, false, false, None, false)
          in
          let status, error, error_ref =
            match info.state with
-           | Plugin.Active -> ("active", None, None)
-           | Plugin.Failed { error; ref_ } -> ("failed", Some error, ref_)
+           | Lite_stub.Plugin.Active -> ("active", None, None)
+           | Lite_stub.Plugin.Failed { error; ref_ } -> ("failed", Some error, ref_)
          in
          let base =
            {
              key = "";
              runtime = `Server;
-             internal = info.source = Plugin.Builtin;
+             internal = info.source = Lite_stub.Plugin.Builtin;
              id = info.id;
              target;
              status;

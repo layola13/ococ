@@ -84,7 +84,7 @@ type data = {
   model_variants : (string * string list) list;
   context_limits : (string * int) list;
   cache_support : (string * bool) list;
-  plugin_commands : Tui_plugin_js.command list;
+  plugin_commands : Lite_stub.Tui_plugin_js.command list;
   workspace_name : string option;
   (* default model (provider, id) once the catalog has landed;
      fills an empty first-frame selection on refresh *)
@@ -917,7 +917,7 @@ let candidates_of ?(files = true) ?(skills = []) ?(references = [])
              server_commands)
         ~plugin:
           (List.filter_map
-             (fun (c : Tui_plugin_js.command) ->
+             (fun (c : Lite_stub.Tui_plugin_js.command) ->
                match (c.id, c.slash_name) with
                | Some id, Some name ->
                    Some
@@ -1265,7 +1265,7 @@ let sidebar_of ?context_limit ?(context_limits = [])
 let palette_commands plugin_commands =
   Tui_dialog.default_commands
   @ List.map
-      (fun (c : Tui_plugin_js.command) ->
+      (fun (c : Lite_stub.Tui_plugin_js.command) ->
         (* inline commands (bind only, no id) dispatch by key;
            palette commands require an id in the original *)
         let id = Option.value c.id ~default:("plugin.command:" ^ c.key) in
@@ -1503,7 +1503,7 @@ let onboarding_of data =
 
 let plugin_menu_items_of data =
   List.filter_map
-    (fun (c : Tui_plugin_js.command) ->
+    (fun (c : Lite_stub.Tui_plugin_js.command) ->
       match (c.context_menu, c.id) with
       | Some title, Some id -> Some (title, id)
       | _ -> None)
@@ -2183,10 +2183,10 @@ type hooks = {
   (* external TUI plugin keymap command dispatch: id -> input ->
      toast messages shown by the host run *)
   on_plugin_command :
-    (Tui_plugin_js.dialog_request -> Json.t) ->
+    (Lite_stub.Tui_plugin_js.dialog_request -> Json.t) ->
     string ->
     string option ->
-    Tui_plugin_js.toast list * Json.t option * Json.t option
+    Lite_stub.Tui_plugin_js.toast list * Json.t option * Json.t option
     * string option * string option;
   (* toasts, theme request, layout request, mode request,
      permission-mode request ("prompt" | "autoaccept") *)
@@ -2196,8 +2196,8 @@ type hooks = {
   (* slot re-render with the real panel-host input; returns
      fresh claim texts + focus/close/toggle events *)
   on_plugin_slots :
-    Tui_plugin_js.slot_input ->
-    (string * string * string) list * Tui_plugin_js.panel_event list;
+    Lite_stub.Tui_plugin_js.slot_input ->
+    (string * string * string) list * Lite_stub.Tui_plugin_js.panel_event list;
   (* diff-viewer source switch: files + source detail *)
   on_diff_source :
     Tui_app.state -> string -> Tui_feature.diff_file list * string option;
@@ -2221,8 +2221,8 @@ type hooks = {
   on_startup_data : unit -> data option;
   (* setup-time ui.dialog requests queued by plugin hosts *)
   on_plugin_pending_dialogs :
-    (Tui_plugin_js.dialog_request -> Json.t) ->
-    bool * Tui_plugin_js.toast list;
+    (Lite_stub.Tui_plugin_js.dialog_request -> Json.t) ->
+    bool * Lite_stub.Tui_plugin_js.toast list;
   (* mid-turn prompt admission (steer/queue) into the session
      inbox, and delivery change / cancel *)
   (* turn settled (final assistant message in session): host
@@ -4250,7 +4250,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
           match action with
           | Tui_app.Permission_reply reply ->
               state := Tui_app.set_permission_owner !state None;
-              (reply.Mini_service.decision, reply.Mini_service.message)
+              (reply.Lite_stub.Mini_service.decision, reply.Lite_stub.Mini_service.message)
           | Tui_app.Submit text ->
               state := Tui_app.queue_submitted !state text;
               wait ()
@@ -4572,7 +4572,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
        variant defaults to info, duration to 5000; with a
        sessionID whose family is not open, the title defaults
        to the session title and the toast offers Open. *)
-    let show_plugin_toast (toast : Tui_plugin_js.toast) =
+    let show_plugin_toast (toast : Lite_stub.Tui_plugin_js.toast) =
       let variant =
         match toast.variant with
         | Some "success" -> Tui_screens.Toast_success
@@ -4630,7 +4630,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
        original DialogAlert/DialogConfirm/DialogPrompt/
        DialogSelect semantics, blocking on keys until answered;
        show is queued by the host and presented here too *)
-    let plugin_dialog_answer (request : Tui_plugin_js.dialog_request) =
+    let plugin_dialog_answer (request : Lite_stub.Tui_plugin_js.dialog_request) =
       let theme = (!state).live.app.tui.Tui.theme in
       let color_enabled = (!state).live.app.tui.Tui.color_enabled in
       let size =
@@ -4708,7 +4708,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
             in
             let footer_actions =
               List.map
-                (fun (action : Tui_plugin_js.dialog_action) ->
+                (fun (action : Lite_stub.Tui_plugin_js.dialog_action) ->
                   ( action.action_title,
                     Option.value action.action_bind ~default:"" ))
                 request.actions
@@ -4830,7 +4830,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                       match acc with
                       | Some _ -> acc
                       | None ->
-                          let action : Tui_plugin_js.dialog_action =
+                          let action : Lite_stub.Tui_plugin_js.dialog_action =
                             action
                           in
                           (match action.action_bind with

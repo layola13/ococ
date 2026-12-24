@@ -1,6 +1,6 @@
 (* LocationWatcherPolicy (core/src/filesystem/
    location-watcher-policy.ts, read as plain text), over
-   Plugin_transform.State: transforms add ignore patterns, observers
+   Lite_stub.Plugin_transform.State: transforms add ignore patterns, observers
    are notified with the current policy read per listener -- a
    reentrant transform inside an earlier listener reaches later
    ones with the latest value. Batched registrations/disposals are
@@ -9,17 +9,17 @@
 type editor = { add : string list -> unit; list : unit -> string list }
 
 type t = {
-  state : (string list ref, editor) Plugin_transform.State.t;
+  state : (string list ref, editor) Lite_stub.Plugin_transform.State.t;
   listeners : (string list -> unit) list ref;
 }
 
-let current policy = !(Plugin_transform.State.get policy.state)
+let current policy = !(Lite_stub.Plugin_transform.State.get policy.state)
 
 let create () =
   let listeners = ref [] in
   let self = ref None in
   let state =
-    Plugin_transform.State.create ~name:"location-watcher-policy"
+    Lite_stub.Plugin_transform.State.create ~name:"location-watcher-policy"
       ~initial:(fun () -> ref [])
       ~editor:(fun ignore ->
         {
@@ -41,9 +41,9 @@ let create () =
   policy
 
 let transform policy update =
-  Plugin_transform.State.transform policy.state update
+  Lite_stub.Plugin_transform.State.transform policy.state update
 
-let reload policy = Plugin_transform.State.reload policy.state
+let reload policy = Lite_stub.Plugin_transform.State.reload policy.state
 
 (* observe returns its dispose, the Scope finalizer of the
    original. *)

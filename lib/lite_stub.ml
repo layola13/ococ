@@ -1244,3 +1244,1787 @@ let parse_arguments input =
 
 
 end
+
+(* --- mini + plugin host cut (lite 10M stage 2): mini frontend
+   and the plugin host are not in lite. Extracted below, verbatim:
+   Mini_service permission/form/footer segment (main TUI shares
+   it), Plugin entry/operation/info/builtin-enabled semantics
+   (goal toggle + plugin inventory shape), Plugin_transform.State
+   (reference/location-watcher state container). Everything else
+   is an empty stub: hooks never fire, no plugin loads, configured
+   plugins are announced once by Cli_wire.load_plugins. *)
+
+module Mini_service = struct
+  let trim = Form_present.rust_trim
+  let lower = String.lowercase_ascii
+
+  let take_last limit list =
+    let length = List.length list in
+    if length <= limit then list
+    else List.filteri (fun i _ -> i >= length - limit) list
+
+type delivery = Queue | Steer
+
+let delivery_to_string = function Queue -> "queue" | Steer -> "steer"
+
+type queued_prompt = {
+  message_id : string;
+  text : string;
+  delivery : delivery;
+  admitted_at : int64;
+  files : Tui_input.file_chip list;
+  mentions : Tui_input.mention list;
+}
+
+let pending_label queued =
+  match queued with
+  | [] -> None
+  | _ -> Some (Printf.sprintf "%d pending" (List.length queued))
+
+type queued_action = Steer_prompt | Queue_prompt | Cancel_prompt
+
+let queued_action queued action message_id =
+  match action with
+  | Cancel_prompt ->
+      List.filter (fun item -> item.message_id <> message_id) queued
+  | Steer_prompt | Queue_prompt ->
+      let delivery = if action = Steer_prompt then Steer else Queue in
+      List.map
+        (fun item ->
+          if item.message_id = message_id then { item with delivery }
+          else item)
+        queued
+
+let undo_queued_shell_status =
+  "leave shell mode before undoing a queued prompt"
+
+(* ---------- permission footer (permission.shared.ts) ---------- *)
+
+type permission_stage = Permission | Always | Reject_stage
+
+type permission_option =
+  | Once
+  | Always_option
+  | Reject_option
+  | Confirm
+  | Cancel
+  | View_option
+
+type permission_state = {
+  request_id : string;
+  session_id : string;
+  stage : permission_stage;
+  selected : permission_option;
+  message : string;
+  submitting : bool;
+  can_always : bool;
+}
+
+let permission_create (request : Permission.request) =
+  {
+    request_id = request.id;
+    session_id = request.session_id;
+    stage = Permission;
+    selected = Once;
+    message = "";
+    submitting = false;
+    can_always =
+      (match request.save with Some (_ :: _) -> true | _ -> false);
+  }
+
+let permission_options = function
+  | Permission -> [ Once; Always_option; Reject_option ]
+  | Always -> [ Confirm; Cancel ]
+  | Reject_stage -> []
+
+(* footer.permission.tsx: Always only when save is non-empty. *)
+let permission_options_of_state state =
+  match state.stage with
+  | Permission ->
+      Once
+      :: ((if state.can_always then [ Always_option ] else [])
+         @ [ Reject_option ])
+  | Always -> [ Confirm; Cancel ]
+  | Reject_stage -> []
+
+(* util/permission.ts permissionOptionLabel *)
+let permission_label = function
+  | Once -> "Allow once"
+  | Always_option -> "Always allow"
+  | Reject_option -> "Reject"
+  | Confirm -> "Confirm"
+  | Cancel -> "Cancel"
+  | View_option -> "View"
+
+(* util/permission.ts permissionAlwaysLines *)
+let permission_always_lines ~action ~save =
+  match save with
+  | [ "*" ] ->
+      [ Printf.sprintf "This will always allow %s for this project." action ]
+  | _ ->
+      "This will always allow the following patterns for this project."
+      :: List.map (fun item -> "- " ^ item) save
+
+let permission_shift state dir =
+  let options = permission_options_of_state state in
+  match options with
+  | [] -> state
+  | _ ->
+      let rec index i = function
+        | [] -> 0
+        | option :: _ when option = state.selected -> i
+        | _ :: rest -> index (i + 1) rest
+      in
+      let len = List.length options in
+      let next = List.nth options ((index 0 options + dir + len) mod len) in
+      { state with selected = next }
+
+type permission_reply = {
+  session_id : string;
+  request_id : string;
+  decision : Permission.reply;
+  message : string option;
+}
+
+let make_reply (state : permission_state) decision message =
+  {
+    session_id = state.session_id;
+    request_id = state.request_id;
+    decision;
+    message =
+      (match message with
+       | Some text when trim text <> "" -> Some (trim text)
+       | _ -> None);
+  }
+
+(* permissionRun: always/reject first move to their confirm stages. *)
+let permission_run state option =
+  if state.submitting then (state, None)
+  else
+    match state.stage with
+    | Permission -> (
+        match option with
+        | Always_option ->
+            ({ state with stage = Always; selected = Confirm }, None)
+        | Reject_option ->
+            ({ state with stage = Reject_stage; selected = Reject_option }, None)
+        | View_option -> (state, None)
+        | _ -> (state, Some (make_reply state Permission.Once None)))
+    | Always -> (
+        match option with
+        | Cancel ->
+            ({ state with stage = Permission; selected = Always_option }, None)
+        | _ -> (state, Some (make_reply state Permission.Always None)))
+    | Reject_stage -> (state, None)
+
+let permission_reject state =
+  if state.submitting then None
+  else Some (make_reply state Permission.Reject (Some state.message))
+
+let permission_cancel state =
+  { state with stage = Permission; selected = Reject_option }
+
+let permission_escape state =
+  match state.stage with
+  | Always -> { state with stage = Permission; selected = Always_option }
+  | _ -> { state with stage = Reject_stage; selected = Reject_option }
+
+(* ---------- form footer (form.shared.ts + util/form.ts) ---------- *)
+
+type form_value =
+  | Str of string
+  | Num of float
+  | Bool of bool
+  | Str_list of string list
+
+type form_field_type =
+  | F_string
+  | F_number
+  | F_integer
+  | F_boolean
+  | F_multiselect
+  | F_external
+  | F_unknown of string
+
+type form_option = { value : string; label : string; description : string option }
+
+type form_field = {
+  key : string;
+  title : string option;
+  field_type : form_field_type;
+  required : bool;
+  default : form_value option;
+  options : form_option list option;
+  custom : bool;
+  placeholder : string option;
+  min_length : int option;
+  max_length : int option;
+  pattern : string option;
+  format : string option; (* email|uri|date|date-time *)
+  minimum : float option;
+  maximum : float option;
+  min_items : int option;
+  max_items : int option;
+  url : string option;
+  conditional : bool;
+}
+
+let form_field ?title ?(required = false) ?default ?options ?(custom = false)
+    ?placeholder ?min_length ?max_length ?pattern ?format ?minimum ?maximum
+    ?min_items ?max_items ?url ?(conditional = false) ~key field_type =
+  {
+    key;
+    title;
+    field_type;
+    required;
+    default;
+    options;
+    custom;
+    placeholder;
+    min_length;
+    max_length;
+    pattern;
+    format;
+    minimum;
+    maximum;
+    min_items;
+    max_items;
+    url;
+    conditional;
+  }
+
+type form = { id : string; session_id : string; fields : form_field list }
+
+let form_label field =
+  match field.title with
+  | Some title -> title
+  | None -> (
+      match (field.field_type, field.url) with
+      | F_external, Some url -> url
+      | _ -> field.key)
+
+let form_textual = function
+  | None -> false
+  | Some field -> (
+      match field.field_type with
+      | F_number | F_integer -> true
+      | F_string -> field.options = None
+      | _ -> false)
+
+let form_custom = function
+  | None -> false
+  | Some field -> (
+      match field.field_type with
+      | F_string when field.options <> None -> field.custom
+      | F_multiselect -> field.custom
+      | _ -> false)
+
+type form_row = { value : form_value; label : string; description : string option }
+
+let form_rows = function
+  | None -> []
+  | Some field -> (
+      match field.field_type with
+      | F_boolean ->
+          [
+            { value = Bool true; label = "Yes"; description = None };
+            { value = Bool false; label = "No"; description = None };
+          ]
+      | F_string | F_multiselect -> (
+          match field.options with
+          | None -> []
+          | Some options ->
+              List.map
+                (fun (option : form_option) ->
+                  {
+                    value = Str option.value;
+                    label = option.label;
+                    description = option.description;
+                  })
+                options)
+      | _ -> [])
+
+let form_selected field value =
+  match (field, value) with
+  | None, _ | _, None | _, Some (Str_list _) -> 0
+  | Some field, Some value ->
+      let rows = form_rows (Some field) in
+      let rec find i = function
+        | [] -> None
+        | row :: _ when row.value = value -> Some i
+        | _ :: rest -> find (i + 1) rest
+      in
+      (match find 0 rows with
+       | Some index -> index
+       | None -> (
+           match value with
+           | Str _ when form_custom (Some field) -> List.length rows
+           | _ -> 0))
+
+type form_state = {
+  form_id : string;
+  field : int;
+  answers : (string * form_value) list;
+  custom_text : (string * string) list;
+  selected : int;
+  editing : bool;
+  external_ready : string list;
+  submitting : bool;
+  error : string;
+}
+
+let assoc_set key value list =
+  (key, value) :: List.filter (fun (k, _) -> k <> key) list
+
+(* Object.fromEntries (formInitialValues, formAnswer): a
+   repeated field key keeps its first position and takes the
+   last value, and integer-like keys order numerically before
+   string keys. *)
+let form_from_entries entries =
+  Model_preference.js_order
+    (List.fold_left
+       (fun acc (key, value) ->
+         if List.mem_assoc key acc then
+           List.map
+             (fun (other, existing) ->
+               if other = key then (other, value) else (other, existing))
+             acc
+         else acc @ [ (key, value) ])
+       [] entries)
+
+let form_create (form : form) =
+  let answers =
+    form_from_entries
+      (List.filter_map
+         (fun field ->
+           (* ui/form.rs initial_values: external and unknown
+              fields carry no initial answer *)
+           if
+             field.field_type = F_external
+             || (match field.field_type with F_unknown _ -> true | _ -> false)
+           then None
+           else
+             match field.default with
+             | Some value -> Some (field.key, value)
+             | None -> None)
+         form.fields)
+  in
+  let custom_text =
+    form_from_entries
+      (List.filter_map
+         (fun field ->
+           match
+             (field.field_type, field.options, field.custom, field.default)
+           with
+           | F_string, Some options, true, Some (Str value)
+             when not
+                    (List.exists
+                       (fun (o : form_option) -> o.value = value)
+                       options) ->
+               Some (field.key, value)
+           | _ -> None)
+         form.fields)
+  in
+  let first = match form.fields with field :: _ -> Some field | [] -> None in
+  {
+    form_id = form.id;
+    field = 0;
+    answers;
+    custom_text;
+    selected =
+      form_selected first
+        (match first with
+         | Some field -> List.assoc_opt field.key answers
+         | None -> None);
+    editing = form_textual first;
+    external_ready = [];
+    submitting = false;
+    error = "";
+  }
+
+let form_sync state form =
+  if state.form_id = form.id then state else form_create form
+
+(* formUnsupported: exact mini wording. *)
+let form_unsupported (form : form) =
+  if form.fields = [] then Some "This form has no supported fields."
+  else
+    List.find_map
+      (fun field ->
+        (* mini footers/form.rs unsupported: per field, unknown
+           type first, then when, then a string pattern *)
+        match field.field_type with
+        | F_unknown "" -> Some "This form uses an unknown field."
+        | F_unknown name ->
+            Some (Printf.sprintf "Field type %s is not supported in Mini yet." name)
+        | _ ->
+            if field.conditional then
+              Some "Conditional forms are not supported in Mini yet."
+            else if field.field_type = F_string && field.pattern <> None then
+              Some "Pattern-constrained forms are not supported in Mini yet."
+            else None)
+      form.fields
+
+let form_current form state =
+  if state.field < 0 then None else List.nth_opt form.fields state.field
+let form_confirm form state = state.field >= List.length form.fields
+
+let form_single form =
+  match form.fields with
+  | [ field ] -> (
+      match field.field_type with
+      | F_boolean | F_number | F_integer | F_external | F_string -> true
+      | _ -> false)
+  | _ -> false
+
+let form_placeholder = function
+  | Some field when field.field_type = F_string ->
+      Option.value field.placeholder ~default:"Type your answer"
+  | _ -> "Enter a number"
+
+let form_move state form dir =
+  let field = form_current form state in
+  let total =
+    List.length (form_rows field) + if form_custom field then 1 else 0
+  in
+  if total = 0 then state
+  else
+    {
+      state with
+      selected = ((state.selected + dir) mod total + total) mod total;
+      error = "";
+    }
+
+let form_set_field state form index =
+  let bounded = max 0 (min (List.length form.fields) index) in
+  let field = List.nth_opt form.fields bounded in
+  {
+    state with
+    field = bounded;
+    selected =
+      form_selected field
+        (match field with
+         | Some field -> List.assoc_opt field.key state.answers
+         | None -> None);
+    editing = form_textual field;
+    error = "";
+  }
+
+let toggle_multiselect current value =
+  let values = match current with Some (Str_list values) -> values | _ -> [] in
+  (* util/form.ts formToggleMultiselect: toSpliced(index, 1)
+     removes the first occurrence only, so a duplicated default
+     keeps its other copy *)
+  let rec remove_first = function
+    | [] -> []
+    | v :: rest -> if v = value then rest else v :: remove_first rest
+  in
+  if List.mem value values then remove_first values else values @ [ value ]
+
+(* util/form.ts formSetMultiselectCustom: replace the previous
+   custom value (first occurrence only; an empty/absent previous
+   removes nothing) with [next], never duplicating it; an empty
+   [next] just removes the previous custom value. *)
+let set_multiselect_custom current previous next =
+  let values = match current with Some (Str_list values) -> values | _ -> [] in
+  let rec remove_first target = function
+    | [] -> []
+    | v :: rest -> if v = target then rest else v :: remove_first target rest
+  in
+  let values =
+    match previous with
+    | Some previous when previous <> "" -> remove_first previous values
+    | _ -> values
+  in
+  if next <> "" && not (List.mem next values) then values @ [ next ]
+  else values
+
+let form_pick state form =
+  match form_current form state with
+  | None -> state
+  | Some field
+    when field.field_type = F_external || form_textual (Some field) ->
+      state
+  | Some field ->
+      let rows = form_rows (Some field) in
+      if state.selected = List.length rows && form_custom (Some field) then
+        { state with editing = true; error = "" }
+      else
+        (match
+           (if state.selected < 0 then None
+            else List.nth_opt rows state.selected)
+         with
+         | None -> state
+         | Some row -> (
+             match field.field_type with
+             | F_multiselect ->
+                 let value =
+                   match row.value with Str value -> value | _ -> ""
+                 in
+                 {
+                   state with
+                   answers =
+                     assoc_set field.key
+                       (Str_list
+                          (toggle_multiselect
+                             (List.assoc_opt field.key state.answers)
+                             value))
+                       state.answers;
+                   error = "";
+                 }
+             | _ ->
+                 let next =
+                   {
+                     state with
+                     answers = assoc_set field.key row.value state.answers;
+                     error = "";
+                   }
+                 in
+                 form_set_field next form
+                   (if form_single form then state.field else state.field + 1)))
+
+(* util/form.ts formValidateValue, wording and check order
+   verbatim, over the full constraint set (mini re-exports it
+   from form.shared.ts, so the mini footer validates exactly
+   like the session form). *)
+let form_validate_value field value =
+  match value with
+  | None -> if field.required then Some "Answer required" else None
+  | Some value ->
+      if field.required && (value = Str "" || value = Str_list []) then
+        Some
+          (if field.field_type = F_multiselect then
+             "Select at least one option"
+           else "Answer required")
+      else
+        (match (field.field_type, value) with
+         | F_string, Str text ->
+             if
+               match field.min_length with
+               | Some min -> Auth_login.utf16_length text < min
+               | None -> false
+             then
+               Some
+                 (Printf.sprintf "Must be at least %d characters"
+                    (Option.get field.min_length))
+             else if
+               match field.max_length with
+               | Some max -> Auth_login.utf16_length text > max
+               | None -> false
+             then
+               Some
+                 (Printf.sprintf "Must be at most %d characters"
+                    (Option.get field.max_length))
+             else if
+               match field.pattern with
+               | Some pattern ->
+                   Auth_login.form_pattern_match pattern text <> Some true
+               | None -> false
+             then
+               let pattern = Option.get field.pattern in
+               Some
+                 (match Auth_login.form_pattern_match pattern text with
+                  | None -> "Invalid pattern: " ^ pattern
+                  | _ -> "Must match pattern: " ^ pattern)
+             else if
+               field.format = Some "email"
+               && not (Auth_login.valid_email text)
+             then Some "Expected an email address"
+             else if
+               field.format = Some "uri"
+               && Auth_login.form_url_error text <> None
+             then Auth_login.form_url_error text
+             else if
+               field.format = Some "date"
+               && not (Auth_login.valid_date text)
+             then Some "Expected a date (YYYY-MM-DD)"
+             else if
+               field.format = Some "date-time"
+               && not (Auth_login.form_valid_date_time text)
+             then Some "Expected a date and time"
+             else if
+               (* field.options is truthy even when empty, so an
+                  empty option list rejects every answer *)
+               match field.options with
+               | Some options when not field.custom ->
+                   not
+                     (List.exists
+                        (fun (o : form_option) -> o.value = text)
+                        options)
+               | _ -> false
+             then Some "Select an available option"
+             else None
+         | F_string, _ -> Some "Expected text"
+         | (F_number | F_integer), Num number ->
+             if not (Float.is_finite number) then Some "Expected a number"
+             else if
+               field.field_type = F_integer
+               && not (Float.is_integer number)
+             then Some "Expected an integer"
+             else if
+               match field.minimum with
+               | Some minimum -> number < minimum
+               | None -> false
+             then
+               Some
+                 ("Must be at least "
+                 ^ Json.js_number_text (Option.get field.minimum))
+             else if
+               match field.maximum with
+               | Some maximum -> number > maximum
+               | None -> false
+             then
+               Some
+                 ("Must be at most "
+                 ^ Json.js_number_text (Option.get field.maximum))
+             else None
+         | (F_number | F_integer), _ -> Some "Expected a number"
+         | F_boolean, Bool _ -> None
+         | F_boolean, _ -> Some "Expected yes or no"
+         | F_multiselect, Str_list values ->
+             if
+               match field.min_items with
+               | Some min -> List.length values < min
+               | None -> false
+             then
+               Some
+                 (Printf.sprintf "Select at least %d"
+                    (Option.get field.min_items))
+             else if
+               match field.max_items with
+               | Some max -> List.length values > max
+               | None -> false
+             then
+               Some
+                 (Printf.sprintf "Select at most %d"
+                    (Option.get field.max_items))
+             else if
+               (not field.custom)
+               && (match field.options with
+                   | Some options ->
+                       List.exists
+                         (fun item ->
+                           not
+                             (List.exists
+                                (fun (o : form_option) -> o.value = item)
+                                options))
+                         values
+                   | None -> false)
+             then Some "Select only available options"
+             else None
+         | F_multiselect, _ -> Some "Expected selections"
+         | _ -> None)
+
+let form_validate form state =
+  match form_unsupported form with
+  | Some _ as unsupported -> unsupported
+  | None ->
+      List.find_map
+        (fun field ->
+          if field.field_type = F_external then
+            if List.assoc_opt field.key state.answers = Some (Bool true) then
+              None
+            else Some ("Acknowledge " ^ form_label field)
+          else
+            match
+              form_validate_value field (List.assoc_opt field.key state.answers)
+            with
+            | Some invalid -> Some (form_label field ^ ": " ^ invalid)
+            | None -> None)
+        form.fields
+
+let form_answer form state =
+  if form_validate form state <> None then None
+  else
+    Some
+      (form_from_entries
+         (List.filter_map
+            (fun field ->
+              match List.assoc_opt field.key state.answers with
+              | Some value -> Some (field.key, value)
+              | None -> None)
+            form.fields))
+
+type form_reply = {
+  session_id : string;
+  form_id : string;
+  answer : (string * form_value) list;
+}
+
+let form_reply form state =
+  match form_answer form state with
+  | None -> None
+  | Some answer ->
+      Some { session_id = form.session_id; form_id = form.id; answer }
+
+let form_commit_input state form text =
+  match form_current form state with
+  | None -> state
+  | Some field
+    when field.field_type = F_external || field.field_type = F_boolean ->
+      state
+  | Some field ->
+      (* cli-rs mini footers/form.rs commit: Rust str::trim, and a
+         number parse failure is NaN (validated to "Expected a
+         number"), never a cleared answer *)
+      let input = Form_present.rust_trim text in
+      if field.field_type = F_multiselect then
+        (* form.shared.ts formCommitInput: custom text replaces
+           the previous custom entry (formSetMultiselectCustom),
+           it does not toggle it *)
+        let values =
+          set_multiselect_custom
+            (List.assoc_opt field.key state.answers)
+            (List.assoc_opt field.key state.custom_text)
+            input
+        in
+        (match form_validate_value field (Some (Str_list values)) with
+         | Some invalid -> { state with error = invalid; submitting = false }
+         | None ->
+             {
+               state with
+               answers = assoc_set field.key (Str_list values) state.answers;
+               custom_text = assoc_set field.key input state.custom_text;
+               editing = false;
+               error = "";
+             })
+      else
+        let value =
+          if input = "" then None
+          else
+            match field.field_type with
+            | F_number | F_integer ->
+                Some
+                  (Num
+                     (Option.value (Form_present.parse_rust_float input)
+                        ~default:Float.nan))
+            | _ -> Some (Str input)
+        in
+        (match form_validate_value field value with
+         | Some invalid -> { state with error = invalid; submitting = false }
+         | None ->
+             {
+               state with
+               answers =
+                 (match value with
+                  | Some value -> assoc_set field.key value state.answers
+                  | None ->
+                      List.filter (fun (k, _) -> k <> field.key) state.answers);
+               custom_text = assoc_set field.key input state.custom_text;
+               editing = false;
+               error = "";
+             })
+
+let form_acknowledge state form =
+  match form_current form state with
+  | Some field
+    when field.field_type = F_external
+         && List.mem field.key state.external_ready ->
+      let next =
+        {
+          state with
+          answers = assoc_set field.key (Bool true) state.answers;
+          error = "";
+        }
+      in
+      form_set_field next form
+        (if form_single form then state.field else state.field + 1)
+  | _ -> state
+
+(* session-data.ts pickBlockerView / blockerStatus: permission wins
+   over form, both replace the prompt footer. *)
+type footer_view =
+  | Prompt_view
+  | Permission_view of permission_state
+  | Form_view of form_state
+
+let pick_blocker_view ?permission ?form () =
+  match (permission, form) with
+  | Some state, _ -> Permission_view state
+  | None, Some state -> Form_view state
+  | None, None -> Prompt_view
+
+let blocker_status = function
+  | Permission_view _ -> "awaiting permission"
+  | Form_view _ -> "awaiting form"
+  | Prompt_view -> ""
+
+(* ---------- model / agent / variant menus ---------- *)
+
+
+end
+
+module Plugin = struct
+type entry =
+  | Spec of string
+  | Entry of { package : string; options : (string * Json.t) list }
+
+let entry_target = function Spec s -> s | Entry e -> e.package
+
+let decode_entry (value : Json.t) : (entry, string) result =
+  match value with
+  | Json.String s -> Ok (Spec s)
+  | Json.Object fields -> (
+      match List.assoc_opt "package" fields with
+      | Some (Json.String package) -> (
+          match List.assoc_opt "options" fields with
+          | None -> Ok (Entry { package; options = [] })
+          | Some (Json.Object options) -> Ok (Entry { package; options })
+          | Some _ -> Error "options must be an object")
+      | _ -> Error "package must be a string")
+  | _ -> Error "plugin entry must be a string or an object"
+
+(* Invalid entries are dropped with a diagnostic, matching how config
+   decoding treats invalid fields elsewhere; valid ones keep order. *)
+let decode_entries (values : Json.t list) : entry list * string list =
+  let entries, diagnostics =
+    List.fold_left
+      (fun (entries, diagnostics) value ->
+        match decode_entry value with
+        | Ok entry -> (entry :: entries, diagnostics)
+        | Error message -> (entries, message :: diagnostics))
+      ([], []) values
+  in
+  (List.rev entries, List.rev diagnostics)
+
+let entries_of_config (config : Config.t) : entry list * string list =
+  match config.Config.plugins with
+  | None -> ([], [])
+  | Some values -> decode_entries values
+
+let entry_to_json = function
+  | Spec s -> Json.String s
+  | Entry { package; options } ->
+      Json.Object
+        (("package", Json.String package)
+        :: (if options = [] then [] else [ ("options", Json.Object options) ]))
+
+(* --- operations (core/config/plugin/source.ts parse) --- *)
+
+type operation =
+  | Add of { target : string; options : (string * Json.t) list }
+  | Remove of string
+
+let operation_of_entry (entry : entry) : (operation, string) result =
+  match entry with
+  | Entry { package; options } -> Ok (Add { target = package; options })
+  | Spec s ->
+      if not (String.starts_with ~prefix:"-" s) then
+        Ok (Add { target = s; options = [] })
+      else if String.length s = 1 then
+        Error "Plugin remove operation requires a target"
+      else Ok (Remove (String.sub s 1 (String.length s - 1)))
+
+(* "./" and "../" resolve against the directory holding the config
+   document; "file://" unwraps to a path; anything else (package
+   specifiers, absolute paths) passes through unchanged. *)
+let resolve_target ~config_directory target =
+  if String.starts_with ~prefix:"file://" target then
+    String.sub target 7 (String.length target - 7)
+  else if
+    String.starts_with ~prefix:"./" target
+    || String.starts_with ~prefix:"../" target
+  then Filename.concat config_directory target
+  else target
+
+let operation_resolved ~config_directory = function
+  | Remove _ as op -> op
+  | Add { target; options } ->
+      Add { target = resolve_target ~config_directory target; options }
+
+(* Discovered operations first, configured last, so explicit config
+   can remove auto-discovered plugins. A Remove drops earlier Adds
+   with the same target; a later Add re-adds it. *)
+let apply_operations (operations : operation list) : operation list =
+  let kept =
+    List.fold_left
+      (fun kept operation ->
+        match operation with
+        | Add _ -> operation :: kept
+        | Remove target ->
+            List.filter
+              (function
+                | Add { target = t; _ } -> t <> target | Remove _ -> true)
+              kept)
+      [] operations
+  in
+  List.rev kept
+
+(* Entries that never name a loadable plugin in list/inventory:
+   remove operations, "*", "<prefix>.*" wildcards and builtin
+   "opencode.*" ids are skipped (cli plugin list/inventory). *)
+let is_skipped_target target =
+  String.starts_with ~prefix:"-" target
+  || target = "*"
+  || String.ends_with ~suffix:".*" target
+  || String.starts_with ~prefix:"opencode." target
+
+(* --- discovery (core/plugin/source-directory.ts) --- *)
+
+type source =
+  | Builtin
+  | Package of {
+      target : string;
+      version : string option;
+      outdated : bool;
+      updating : bool;
+    }
+  | Local of string
+  | Sdk
+
+type features = { server : bool; tui : bool; rpc : bool; gui : bool }
+
+let no_features = { server = false; tui = false; rpc = false; gui = false }
+
+type state = Active | Failed of { error : string; ref_ : string option }
+
+type info = {
+  id : string option;
+  source : source;
+  features : features;
+  state : state;
+}
+
+let source_to_json = function
+  | Builtin -> Json.Object [ ("type", Json.String "builtin") ]
+  | Sdk -> Json.Object [ ("type", Json.String "sdk") ]
+  | Local path ->
+      Json.Object [ ("type", Json.String "local"); ("path", Json.String path) ]
+  | Package { target; version; outdated; updating } ->
+      Json.Object
+        ([ ("type", Json.String "package"); ("target", Json.String target) ]
+        @ (match version with
+          | Some version -> [ ("version", Json.String version) ]
+          | None -> [])
+        @ (if outdated then [ ("outdated", Json.Bool true) ] else [])
+        @ if updating then [ ("updating", Json.Bool true) ] else [])
+
+let features_to_json features =
+  Json.Object
+    (List.filter_map
+       (fun (name, present) ->
+         if present then Some (name, Json.Bool true) else None)
+       [
+         ("server", features.server);
+         ("tui", features.tui);
+         ("rpc", features.rpc);
+         ("gui", features.gui);
+       ])
+
+let state_to_json = function
+  | Active -> Json.Object [ ("status", Json.String "active") ]
+  | Failed { error; ref_ } ->
+      Json.Object
+        ([ ("status", Json.String "failed"); ("error", Json.String error) ]
+        @ match ref_ with
+          | Some ref_ -> [ ("ref", Json.String ref_) ]
+          | None -> [])
+
+let info_to_json info =
+  Json.Object
+    ((match info.id with
+     | Some id -> [ ("id", Json.String id) ]
+     | None -> [])
+    @ [
+        ("source", source_to_json info.source);
+        ("features", features_to_json info.features);
+        ("state", state_to_json info.state);
+      ])
+
+(* core/plugin/internal.ts pre/post builtin plugins, in activation
+   order; package plugins activate between the two lists. *)
+let builtin_pre_ids =
+  [
+    "opencode.tool.input.repair";
+    "opencode.config.worktree";
+    "opencode.config.mcp";
+    "opencode.mcp.codemode.defaults";
+    "opencode.wellknown";
+    "opencode.vcs.git";
+    "opencode.agent";
+    "opencode.fork-notice";
+    "opencode.home-memory";
+    "opencode.plan";
+    "opencode.command";
+    "opencode.goal";
+    "opencode.skill";
+    "opencode.vcs.hg";
+    "opencode.models.dev";
+    "opencode.provider.amazon.bedrock";
+    "opencode.provider.azure";
+    "opencode.provider.cerebras";
+    "opencode.provider.chatgpt";
+    "opencode.provider.cloudflare.ai.gateway";
+    "opencode.provider.cloudflare.workers.ai";
+    "opencode.provider.databricks";
+    "opencode.provider.digitalocean";
+    "opencode.provider.github.copilot";
+    "opencode.provider.gitlab";
+    "opencode.provider.google-ai-plan";
+    "opencode.provider.google.vertex";
+    "opencode.provider.kilo";
+    "opencode.provider.litellm";
+    "opencode.provider.llmgateway";
+    "opencode.provider.lmstudio";
+    "opencode.provider.modal";
+    "opencode.provider.neon";
+    "opencode.provider.nvidia";
+    "opencode.provider.ollama";
+    "opencode.provider.opencode";
+    "opencode.provider.snowflake.cortex";
+    "opencode.provider.openai";
+    "opencode.provider.openai-context-caps";
+    "opencode.provider.openrouter";
+    "opencode.provider.poe";
+    "opencode.provider.prompt-cache-key";
+    "opencode.provider.sap.ai.core";
+    "opencode.provider.vllm";
+    "opencode.provider.xai";
+    "opencode.provider.zenmux";
+    "opencode.provider.claude-agent";
+    "opencode.websearch.exa";
+    "opencode.websearch.firecrawl";
+    "opencode.websearch.parallel";
+    "opencode.websearch.tavily";
+    "opencode.websearch.tinyfish";
+    "opencode.tool.patch";
+    "opencode.prompt.openai";
+    "opencode.prompt.anthropic";
+    "opencode.prompt.arcee";
+    "opencode.prompt.meta";
+    "opencode.prompt.verbosity";
+    "opencode.prompt.identity";
+    "opencode.tool.edit";
+    "opencode.tool.env-secret";
+    "opencode.tool.glob";
+    "opencode.tool.grep";
+    "opencode.tool.image-generate";
+    "opencode.tool.video-generate";
+    "opencode.tool.classify";
+    "opencode.tools";
+    "opencode.tools.mcp-events";
+    "opencode.tools.mcp-resources";
+    "opencode.tool.question";
+    "opencode.tool.read";
+    "opencode.tool.artifact";
+    "opencode.tool.automation";
+    "opencode.tool.cancel";
+    "opencode.tool.cd";
+    "opencode.tool.machine";
+    "opencode.tool.session-interrupt";
+    "opencode.tool.session-search";
+    "opencode.tool.shell";
+    "opencode.tool.skill";
+    "opencode.tool.subagent";
+    "opencode.tool.codemode-agents";
+    "opencode.tool.todo";
+    "opencode.tool.webfetch";
+    "opencode.tool.websearch";
+    "opencode.tool.write";
+    "opencode.warming";
+  ]
+let builtin_post_ids =
+  [
+    "opencode.config.instruction";
+    "opencode.config.reference";
+    "opencode.config.agent";
+    "opencode.browser";
+    "opencode.config.command";
+    "opencode.config.compaction";
+    "opencode.config.formatter";
+    "opencode.config.image";
+    "opencode.config.location-watcher";
+    "opencode.config.shell";
+    "opencode.config.session-search";
+    "opencode.config.snapshot";
+    "opencode.config.tool-output";
+    "opencode.config.compatibility";
+    "opencode.config.skill";
+    "opencode.mcp.skill";
+    "opencode.config.identity";
+    "opencode.config.provider";
+    "opencode.provider.dynamic";
+    "opencode.config.websearch";
+    "opencode.config.policy";
+  ]
+
+let builtin_ids = builtin_pre_ids @ builtin_post_ids
+
+(* Guarded builtins cannot be removed by -target operations. *)
+let guarded_builtin_ids =
+  [ "opencode.provider.opencode"; "opencode.config.policy" ]
+
+let builtin_info id =
+  {
+    id = Some id;
+    source = Builtin;
+    features = { no_features with server = true };
+    state = Active;
+  }
+
+(* supervisor.ts remove matching: exact id, "<prefix>.*" wildcard,
+   or "*" for all (guarded builtins survive). *)
+let remove_matches target id =
+  if List.mem id guarded_builtin_ids then false
+  else if target = "*" then true
+  else if String.ends_with ~suffix:".*" target then
+    let prefix = String.sub target 0 (String.length target - 1) in
+    String.starts_with ~prefix id
+  else target = id
+
+let builtin_infos ~removes =
+  let kept ids =
+    List.filter
+      (fun id ->
+        not (List.exists (fun target -> remove_matches target id) removes))
+      ids
+  in
+  (List.map builtin_info (kept builtin_pre_ids),
+   List.map builtin_info (kept builtin_post_ids))
+
+(* supervisor.ts sequential evaluation: operations apply in
+   order, a later Add of the id (exact, "<prefix>.*" or "*")
+   re-enables a removed builtin; guarded builtins stay enabled. *)
+let builtin_enabled operations id =
+  if List.mem id guarded_builtin_ids then true
+  else
+    List.fold_left
+      (fun enabled operation ->
+        match operation with
+        | Remove target ->
+            if remove_matches target id then false else enabled
+        | Add { target; _ } ->
+            if remove_matches target id then true else enabled)
+      true operations
+
+(* Ids ococ shipped for built-in TUI plugins before the table was
+   aligned with the original; a config entry naming the old
+   spelling still toggles the plugin it meant. *)
+let legacy_tui_plugin_id = function
+  | "opencode.diff" -> Some "opencode.diffs"
+  | "opencode.home" -> Some "opencode.home.footer"
+  | _ -> None
+
+let tui_target_matches target id =
+  remove_matches target id
+  ||
+  match legacy_tui_plugin_id target with
+  | Some current -> current = id
+  | None -> false
+
+(* tui plugin/context.tsx reconcile: cli config entries fold in
+   order over desired plugins; "-target" disables matching ids
+   (exact/"<prefix>.*"/"*"), a later add of the id re-enables. *)
+let tui_enabled_of_targets targets id =
+  List.fold_left
+    (fun enabled target ->
+      if String.starts_with ~prefix:"-" target then
+        let name = String.sub target 1 (String.length target - 1) in
+        if tui_target_matches name id then false else enabled
+      else if tui_target_matches target id then true
+      else enabled)
+    true targets
+
+let builtin_enabled_of_config (config : Config.t) id =
+  let entries, _ = entries_of_config config in
+  let operations =
+    List.filter_map
+      (fun entry ->
+        match operation_of_entry entry with
+        | Ok operation -> Some operation
+        | Error _ -> None)
+      entries
+  in
+  builtin_enabled operations id
+
+let builtin_infos_of_operations operations =
+  let kept ids =
+    List.filter (fun id -> builtin_enabled operations id) ids
+  in
+  (List.map builtin_info (kept builtin_pre_ids),
+   List.map builtin_info (kept builtin_post_ids))
+
+let updated_event_type = "plugin.updated"
+
+(* --- load diagnostics (core/plugin/module.ts) --- *)
+
+  let failed_state error = Failed { error; ref_ = None }
+  let format_list _infos _extra = ""
+end
+
+module Plugin_transform = struct
+module State = struct
+  type failure = { state : string; cause : exn }
+
+  type group = {
+    mutable failed : bool;
+    mutable registrations : grouped_registration list;
+    report : failure -> (unit -> unit) -> unit;
+  }
+
+  and grouped_registration = {
+    remove : unit -> bool;
+    notify : unit -> unit;
+    (* The owning State, for per-domain notification dedupe: each
+       registration has its own notify closure. *)
+    owner : Obj.t;
+  }
+
+  let group report = { failed = false; registrations = []; report }
+
+  let group_failed group = group.failed
+
+  let disable group failure =
+    if not group.failed then begin
+      group.failed <- true;
+      let notifications = ref [] in
+      List.iter
+        (fun registration ->
+          ignore (registration.remove ());
+          if
+            not
+              (List.exists
+                 (fun (owner, _) -> owner == registration.owner)
+                 !notifications)
+          then
+            notifications :=
+              (registration.owner, registration.notify) :: !notifications)
+        group.registrations;
+      group.report failure (fun () ->
+          List.iter (fun (_, notify) -> notify ()) (List.rev !notifications))
+    end
+
+  type batch = {
+    mutable active : bool;
+    shutdown : bool;
+    mutable notifications : (unit -> unit) list;
+  }
+
+  let current_batch : batch option ref = ref None
+  let current_group : group option ref = ref None
+
+  let with_group group run =
+    let previous = !current_group in
+    current_group := Some group;
+    Fun.protect ~finally:(fun () -> current_group := previous) run
+
+  let run_batch shutdown run =
+    match !current_batch with
+    | Some batch when batch.active && not shutdown -> run ()
+    | _ ->
+        let batch = { active = true; shutdown; notifications = [] } in
+        let previous = !current_batch in
+        current_batch := Some batch;
+        let exit =
+          Fun.protect
+            ~finally:(fun () -> current_batch := previous)
+            (fun () ->
+              match run () with
+              | value -> Ok value
+              | exception cause -> Error cause)
+        in
+        batch.active <- false;
+        let first_error = ref None in
+        List.iter
+          (fun notify ->
+            match notify () with
+            | () -> ()
+            | exception cause ->
+                if !first_error = None then first_error := Some cause)
+          (List.rev batch.notifications);
+        (match (exit, !first_error) with
+        | Error cause, _ -> raise cause
+        | Ok _, Some cause -> raise cause
+        | Ok value, None -> value)
+
+  let batch run = run_batch false run
+  let shutdown run = run_batch true run
+
+  (* State.changes: notify only when the serialized projection
+     differs from the last notified value; first always runs. *)
+  let changes project notify =
+    let published = ref None in
+    fun state ->
+      let next = Json.to_string (project state) in
+      if !published <> Some next then begin
+        published := Some next;
+        notify state
+      end
+
+  type ('state, 'editor) t = {
+    name : string;
+    initial : unit -> 'state;
+    editor : 'state -> 'editor;
+    notify_state : ('state -> unit) option;
+    mutable value : 'state;
+    mutable transforms : transform list;
+    mutable dirty : bool;
+    mutable closed : bool;
+    mutable version : int;
+    mutable notify_thunk : (unit -> unit) option;
+  }
+
+  and transform = {
+    run : Obj.t -> unit;
+    transform_group : group option;
+  }
+
+  let create ?(name = "anonymous") ~initial ~editor ?notify () =
+    {
+      name;
+      initial;
+      editor;
+      notify_state = notify;
+      value = initial ();
+      transforms = [];
+      dirty = false;
+      closed = false;
+      version = 0;
+      notify_thunk = None;
+    }
+
+  let invalidate state =
+    state.dirty <- true;
+    state.version <- state.version + 1
+
+  let revision state = state.version
+
+  let rec get state =
+    if state.closed || not state.dirty then state.value
+    else begin
+      let started = state.version in
+      let next = state.initial () in
+      let editor = state.editor next in
+      let rec apply = function
+        | [] -> ()
+        | transform :: rest ->
+            (match transform.run (Obj.repr editor) with
+            | () -> ()
+            | exception cause -> (
+                match transform.transform_group with
+                | None -> raise cause
+                | Some group ->
+                    disable group { state = state.name; cause }));
+            if state.version = started then apply rest
+      in
+      apply state.transforms;
+      if state.version <> started then get state
+      else begin
+        state.value <- next;
+        state.dirty <- false;
+        state.value
+      end
+    end
+
+  (* One stable notify thunk per State, so a batch holds it once. *)
+  let notify_thunk state =
+    match state.notify_thunk with
+    | Some thunk -> thunk
+    | None ->
+        let thunk =
+          match state.notify_state with
+          | None -> fun () -> ()
+          | Some notify -> fun () -> if not state.closed then notify (get state)
+        in
+        state.notify_thunk <- Some thunk;
+        thunk
+
+  let changed state =
+    if not state.closed then begin
+      invalidate state;
+      match !current_batch with
+      | Some batch when batch.active ->
+          if batch.shutdown then state.closed <- true
+          else begin
+            let notify = notify_thunk state in
+            if not (List.exists (fun n -> n == notify) batch.notifications)
+            then batch.notifications <- notify :: batch.notifications
+          end
+      | _ -> notify_thunk state ()
+    end
+
+  let transform state update =
+    let group = !current_group in
+    match group with
+    | Some group when group.failed -> fun () -> ()
+    | _ ->
+        let entry =
+          {
+            run = (fun editor -> update (Obj.obj editor));
+            transform_group = group;
+          }
+        in
+        let registration_ref = ref None in
+        let registration =
+          {
+            remove =
+              (fun () ->
+                if List.exists (fun t -> t == entry) state.transforms then begin
+                  state.transforms <-
+                    List.filter (fun t -> t != entry) state.transforms;
+                  (match group with
+                  | Some group ->
+                      group.registrations <-
+                        List.filter
+                          (fun r -> Some r != !registration_ref)
+                          group.registrations
+                  | None -> ());
+                  invalidate state;
+                  true
+                end
+                else false);
+            notify = (fun () -> changed state);
+            owner = Obj.repr state;
+          }
+        in
+        registration_ref := Some registration;
+        state.transforms <- state.transforms @ [ entry ];
+        (match group with
+        | Some group -> group.registrations <- registration :: group.registrations
+        | None -> ());
+        changed state;
+        fun () -> if registration.remove () then changed state
+
+  let reload state = changed state
+end
+
+  type registry = unit
+
+  let registry_skills _registry : (string * Json.t) list = []
+end
+
+module Plugin_wiring = struct
+  type t = { registry : Plugin_transform.registry }
+
+  let shutdown _wiring = ()
+  let infos _wiring : Plugin.info list = []
+  let has_hook_point _wiring ~domain:_ ~name:_ = false
+
+  let trigger ?timeout_ms:_ ?provider_id:_ _wiring ~domain:_ ~name:_ event =
+    Ok event
+
+  let step_messages _edited : Message.t list = []
+  let artifact_providers _wiring = []
+  let artifact_default _wiring : string option = None
+  let on_artifact_reload _listener = ()
+  let host_for_rpc _wiring ~rpc_id:_ : unit option = None
+end
+
+module Tui_plugin_js = struct
+type command = {
+  key : string;
+  id : string option;
+  title : string option;
+  description : string option;
+  group : string option;
+  slash_name : string option;
+  slash_aliases : string list;
+  slash_arguments : bool;
+  context_menu : string option;
+  bind : string option;
+  bind_disabled : bool; (* bind: false *)
+  palette : bool;
+  suggested : bool;
+  enabled : bool;
+  (* keymap layer fields (KeymapLayer): mode defaults to base,
+     global opts out, priority resolves conflicts, target limits
+     to a focused renderable *)
+  layer_mode : string;
+  layer_priority : int;
+  layer_enabled : bool;
+  layer_target : string option;
+  layer_target_active : bool;
+}
+
+(* KeymapLayer.bindings: configured bindings for these command
+   IDs are active in the layer *)
+type layer_binding = {
+  binding_id : string;
+  binding_mode : string;
+  binding_priority : int;
+  binding_enabled : bool;
+  binding_target_active : bool;
+}
+
+(* ui.toast.show options (plugin/tui/context.ts ToastOptions):
+   variant defaults to info and duration to 5000 in the host
+   (ui/toast.tsx); sessionID drives the title-default + Open
+   action adaptation in plugin/api.tsx. *)
+type toast = {
+  title : string option;
+  message : string;
+  variant : string option;
+  duration_ms : int option;
+  session_id : string option;
+}
+
+(* ui.dialog request from the plugin: confirm/prompt/select/alert
+   block the plugin until the TUI answers (dialog_result). *)
+type dialog_option = {
+  option_title : string;
+  option_description : string option;
+  option_footer : string option;
+  option_category : string option;
+  option_disabled : bool;
+}
+
+type dialog_action = {
+  action_bind : string option;
+  action_title : string;
+  action_side : string option;
+  action_selection : string; (* "required" | "none" *)
+}
+
+type dialog_request = {
+  kind : string;
+  title : string;
+  message : string option;
+  description : string option;
+  placeholder : string option;
+  value : string option;
+  confirm_label : string option;
+  cancel_label : string option;
+  options : dialog_option list;
+  current_index : int option;
+  actions : dialog_action list;
+  size : string; (* dialog.set size, medium default *)
+  centered : bool;
+  (* DialogSelectOptions.search round-trip to the plugin; None
+     keeps the built-in fuzzy filter *)
+  mutable search_fn : (string -> int list option) option;
+  (* DialogSelectAction onTrigger round-trip: action index,
+     selected option index *)
+  mutable action_fn : (int -> int option -> unit) option;
+  (* ui.dialog.clear/set arriving while the dialog is open
+     (dialog.tsx clear/setCentered/setSize are live): polled by
+     the presenting loop; Clear resolves the dialog undefined *)
+  mutable clear_poll :
+    unit -> [ `None | `Clear | `Set of string * bool ];
+}
+
+(* panel-host.tsx Slot input + focus/close/toggleFullscreen
+   callbacks surfacing as events for the wiring loop. *)
+type slot_input = {
+  session_id : string;
+  name : string;
+  width : int;
+  presentation : string;
+  focused : bool;
+}
+
+type panel_event = Panel_focus | Panel_close | Panel_toggle of string
+
+let default_slot_input =
+  {
+    session_id = "";
+    name = "";
+    width = 80;
+    presentation = "panel";
+    focused = false;
+  }
+
+type loaded = {
+  plugin_id : string;
+  entry : string;
+  mutable commands : command list;
+  mutable bindings : layer_binding list;
+  mutable modes : string list;
+  (* ui.dialog requests raised during setup, answered by the
+     TUI after startup instead of blocking activation *)
+  mutable pending_dialogs : (int * dialog_request) list;
+  mutable dialog_size : string;
+  mutable dialog_centered : bool;
+  mutable panel_state : (string * string) option; (* name, presentation *)
+  mutable panel_events : panel_event list;
+  mutable pending_theme : Json.t option;
+  mutable pending_layout : Json.t option;
+  mutable pending_mode : string option;
+  mutable pending_permission : string option;
+  mutable toasts : toast list; (* setup toasts, drained once by the host *)
+  slots : string list; (* "placement:path" claims *)
+  mutable slot_texts : (string * string * string) list;
+  pages : string list;
+  oc : out_channel;
+  ic : in_channel;
+  inbuf : string ref;
+  pending_lines : string list ref;
+  pid : int;
+  mutable alive : bool;
+}
+
+
+  let load ?version:_ _entry : (loaded, string) result =
+    Error (unavailable "TUI plugins")
+end
+
+module Frontend_plugin = struct
+type t = {
+  name : string;
+  exit_slashes : string list;
+  keys : string list;
+  session_id : string option;
+  global_session : bool;
+  title : string option;
+  (* renderer draws question/permission blocker footers itself *)
+  blockers : bool;
+  mutex : Mutex.t;
+  oc : out_channel;
+  ic : in_channel;
+  pid : int;
+  mutable alive : bool;
+  mutable modal : bool;
+  mutable sent_settled : int;
+  mutable sent_width : int;
+}
+
+type frame = {
+  settled : string list;
+  live : string list;
+  footer : string list;
+  cursor_row : int;
+  cursor_col : int;
+  (* generic renderer request riding the frame, e.g.
+     "load-older-history" (see Plugin_sdk.fe_frame_action) *)
+  action : string option;
+}
+
+
+  let spawn _path : t option = None
+  let discover ~name:_ : (string * t) option = None
+  let close _renderer = ()
+  let capability _renderer _kind _fields : (string * Json.t) list option =
+    None
+end
+
+(* mini_live.ml shell runner, borrowed by retained session.shell. *)
+type shell_result = { output : string; exit_code : int }
+
+let run_shell_command ~directory ?(register_kill = fun _ -> ())
+    ?output_path command =
+  let out_r, out_w = Unix.pipe ~cloexec:true () in
+  let err_r, err_w = Unix.pipe ~cloexec:true () in
+  (* Windows resolves like the shell tool (shell/select.ts):
+     pwsh, then powershell (-NoLogo -NoProfile -NonInteractive
+     -Command), then gitbash, COMSPEC/cmd.exe last.  Unix keeps
+     the historical /bin/sh -c exactly. *)
+  let shell, argv =
+    if Platform.is_windows then
+      let shell = Platform.Shell.environment ~compatible_only:true () in
+      (shell, Array.of_list (shell :: Platform.Shell.args shell command))
+    else ("/bin/sh", [| "/bin/sh"; "-c"; command |])
+  in
+  let devnull = Unix.openfile Platform.Process.devnull_path [ Unix.O_RDONLY ] 0 in
+  (* The old fork child reported a chdir failure on stderr and
+     ran the command anyway; Spawn ~cwd_optional keeps the
+     run-anyway half and this parent-side access check keeps
+     the message half (prepended to the stderr text below). *)
+  let chdir_message =
+    match Unix.access directory [ Unix.X_OK ] with
+    | () -> ""
+    | exception Unix.Unix_error (error, _, _) ->
+        Unix.error_message error ^ "\n"
+  in
+  match
+    Platform.Process.spawn ~setsid:true ~cwd:directory ~cwd_optional:true
+      ~prog:shell ~argv
+      ~stdin:devnull ~stdout:out_w ~stderr:err_w ()
+  with
+  | exception Unix.Unix_error (error, _, _) ->
+      (* Windows CreateProcess failure folds into the Unix
+         child-exit-127 shape, message on the output. *)
+      Unix.close devnull;
+      Unix.close out_w;
+      Unix.close err_w;
+      Unix.close out_r;
+      Unix.close err_r;
+      {
+        output = chdir_message ^ Unix.error_message error ^ "\n";
+        exit_code = 127;
+      }
+  | pid ->
+      Unix.close devnull;
+      Unix.close out_w;
+      Unix.close err_w;
+      let killed = ref false in
+      register_kill (fun () ->
+          if not !killed then begin
+            killed := true;
+            Platform.Process.kill_tree pid Platform.Process.Term;
+            ignore
+              (Thread.create
+                 (fun () ->
+                   Thread.delay 1.0;
+                   Platform.Process.kill_tree pid Platform.Process.Kill)
+                 ())
+          end);
+      (* Live tee: the TUI ShellMessage polls this file by
+         shell ID while the command runs (ShellDisplay
+         shell.output); the settled output below is unchanged. *)
+      let tee =
+        match output_path with
+        | Some path -> (
+            try
+              Some
+                ( open_out_gen
+                    [ Open_wronly; Open_creat; Open_trunc; Open_binary ]
+                    0o600 path,
+                  Mutex.create () )
+            with _ -> None)
+        | None -> None
+      in
+      let read_all fd =
+        let buf = Buffer.create 4096 in
+        let chunk = Bytes.create 4096 in
+        let rec go () =
+          match Unix.read fd chunk 0 (Bytes.length chunk) with
+          | 0 -> ()
+          | got ->
+              Buffer.add_subbytes buf chunk 0 got;
+              (match tee with
+               | Some (channel, mutex) ->
+                   Mutex.lock mutex;
+                   (try
+                      output channel chunk 0 got;
+                      flush channel
+                    with _ -> ());
+                   Mutex.unlock mutex
+               | None -> ());
+              go ()
+          | exception Unix.Unix_error (Unix.EINTR, _, _) -> go ()
+        in
+        go ();
+        Unix.close fd;
+        Buffer.contents buf
+      in
+      let out_text = ref "" and err_text = ref "" in
+      let out_thread =
+        Thread.create (fun () -> out_text := read_all out_r) ()
+      in
+      let err_thread =
+        Thread.create (fun () -> err_text := read_all err_r) ()
+      in
+      let rec wait () =
+        match Unix.waitpid [] pid with
+        | _, Unix.WEXITED code -> code
+        | _, Unix.WSIGNALED signal -> 128 + signal
+        | _, Unix.WSTOPPED signal -> 128 + signal
+        | exception Unix.Unix_error (Unix.EINTR, _, _) -> wait ()
+      in
+      let exit_code = wait () in
+      Thread.join out_thread;
+      Thread.join err_thread;
+      (match tee with
+       | Some (channel, _) -> (try close_out channel with _ -> ())
+       | None -> ());
+      { output = !out_text ^ chdir_message ^ !err_text; exit_code }
+
+(* --- async engine ---
+   The turn (model stream or shell) runs on its own thread; the
+   main thread keeps reading keys, so the footer stays editable
+   while a turn runs: typing, steer/queue admits, esc interrupt,
+   permission/form replies. Shared state is one immutable [state]
+   swapped under a mutex; every swap bumps [seq] and reports
+   (seq, snapshot) to [on_frame] outside the lock, so paint can
+   drop out-of-order frames. Permission/form asks block the turn
+   thread on a condition until the main thread's footer reply. *)
+

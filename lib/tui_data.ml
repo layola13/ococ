@@ -2361,7 +2361,7 @@ let screens_of_env ?(plugin_lines = []) ?(plugin_infos = [])
           replacement; a schema-invalid env document was dropped
           whole at decode, plugins included. *)
        let targets = targets_of config in
-       let enabled id = Plugin.tui_enabled_of_targets targets id in
+       let enabled id = Lite_stub.Plugin.tui_enabled_of_targets targets id in
        Tui_feature.sort_plugin_entries
          (Tui_feature.builtin_plugin_entries
             ~active:

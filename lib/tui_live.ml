@@ -66,7 +66,7 @@ type phase = Idle | Running
 
 type permission_footer = {
   request : Permission.request;
-  footer : Mini_service.permission_state;
+  footer : Lite_stub.Mini_service.permission_state;
   expanded : bool;
   (* routes/session/permission.rs: [child] is whether the
      *requesting* session has a parent (its rejection asks for a
@@ -114,7 +114,7 @@ type action =
   | Submit of string
   | Command of string
   | Interrupt
-  | Permission_reply of Mini_service.permission_reply
+  | Permission_reply of Lite_stub.Mini_service.permission_reply
   | Permission_view of string
 
 let create ?width ?height tui =
@@ -375,7 +375,7 @@ let request_permission state (request : Permission.request) =
       Some
         {
           request;
-          footer = Mini_service.permission_create request;
+          footer = Lite_stub.Mini_service.permission_create request;
           expanded = false;
           (* permission.tsx session()?.parentID: empty is falsy,
              so reject replies at once instead of asking why *)
@@ -609,27 +609,27 @@ let permission_options_of ?(show_view = false)
     match request.save with
     | Some (_ :: _) ->
         [
-          Mini_service.Once;
-          Mini_service.Always_option;
-          Mini_service.Reject_option;
+          Lite_stub.Mini_service.Once;
+          Lite_stub.Mini_service.Always_option;
+          Lite_stub.Mini_service.Reject_option;
         ]
-    | _ -> [ Mini_service.Once; Mini_service.Reject_option ]
+    | _ -> [ Lite_stub.Mini_service.Once; Lite_stub.Mini_service.Reject_option ]
   in
   (* permission.rs choices(): a request from below the viewed
      session ends with View, which jumps to the asker and leaves
      the request pending *)
-  if show_view then base @ [ Mini_service.View_option ] else base
+  if show_view then base @ [ Lite_stub.Mini_service.View_option ] else base
 
 (* permission.shared.ts permissionOptions: the always stage is a
    final confirmation (Confirm/Cancel) before granting permanent
    access; selecting Always + enter lands here, it does not reply. *)
 let permission_options_for ?(show_view = false)
-    (footer : Mini_service.permission_state)
+    (footer : Lite_stub.Mini_service.permission_state)
     (request : Permission.request) =
   match footer.stage with
-  | Mini_service.Always -> [ Mini_service.Confirm; Mini_service.Cancel ]
-  | Mini_service.Reject_stage -> []
-  | Mini_service.Permission -> permission_options_of ~show_view request
+  | Lite_stub.Mini_service.Always -> [ Lite_stub.Mini_service.Confirm; Lite_stub.Mini_service.Cancel ]
+  | Lite_stub.Mini_service.Reject_stage -> []
+  | Lite_stub.Mini_service.Permission -> permission_options_of ~show_view request
 
 let permission_edit_diff (request : Permission.request) =
   (* metadata.files[0].patch/diff (request.files), else patchText *)
@@ -695,20 +695,20 @@ let permission_stacked ?(fullscreen_key = Some "ctrl+f") ~width state =
   match state.permission with
   | None -> false
   | Some { request; footer; expanded; show_view; _ } ->
-      if footer.stage = Mini_service.Reject_stage then width < 80
+      if footer.stage = Lite_stub.Mini_service.Reject_stage then width < 80
       else
         let options = permission_options_for ~show_view footer request in
         let choices_w =
           List.fold_left
             (fun acc option ->
-              acc + Tui.text_width (Mini_service.permission_label option) + 2)
+              acc + Tui.text_width (Lite_stub.Mini_service.permission_label option) + 2)
             0 options
           + max 0 (List.length options - 1)
         in
         let hints =
           permission_hint_pairs ~fullscreen_key ~expanded
             ~choices:(List.length options)
-            ~always_stage:(footer.stage = Mini_service.Always) ()
+            ~always_stage:(footer.stage = Lite_stub.Mini_service.Always) ()
         in
         let hints_w =
           List.fold_left
@@ -760,8 +760,8 @@ let permission_lines ?color ?(diff_view = "auto")
         permission_presentation ~base:state.app.tui.Tui.directory
           ?home:(Sys.getenv_opt "HOME") request
       in
-      let reject = footer.stage = Mini_service.Reject_stage in
-      let always_stage = footer.stage = Mini_service.Always in
+      let reject = footer.stage = Lite_stub.Mini_service.Reject_stage in
+      let always_stage = footer.stage = Lite_stub.Mini_service.Always in
       let header =
         if reject then
           [
@@ -837,9 +837,9 @@ let permission_lines ?color ?(diff_view = "auto")
       in
       let body =
         if reject then []
-        else if always_stage || footer.selected = Mini_service.Always_option then
+        else if always_stage || footer.selected = Lite_stub.Mini_service.Always_option then
           let always =
-            Mini_service.permission_always_lines ~action:request.action
+            Lite_stub.Mini_service.permission_always_lines ~action:request.action
               ~save:(Option.value request.save ~default:[])
           in
           (* permission.rs lines_view: column gap=1 between
@@ -1270,7 +1270,7 @@ let permission_lines ?color ?(diff_view = "auto")
             List.fold_left
               (fun acc option ->
                 acc
-                + Tui.text_width (Mini_service.permission_label option)
+                + Tui.text_width (Lite_stub.Mini_service.permission_label option)
                 + 2)
               0 options
             + max 0 (List.length options - 1)
@@ -1290,7 +1290,7 @@ let permission_lines ?color ?(diff_view = "auto")
             List.concat
               (List.mapi
                  (fun i option ->
-                   let label = Mini_service.permission_label option in
+                   let label = Lite_stub.Mini_service.permission_label option in
                    let selected = option = footer.selected in
                    let bg =
                      if selected then
@@ -1348,8 +1348,8 @@ let permission_lines ?color ?(diff_view = "auto")
         (* only the edit diff/patch body is a scrollbox upstream;
            other bodies clip at the top *)
         let scrollable =
-          request.action = "edit" && footer.stage <> Mini_service.Always
-          && footer.selected <> Mini_service.Always_option
+          request.action = "edit" && footer.stage <> Lite_stub.Mini_service.Always
+          && footer.selected <> Lite_stub.Mini_service.Always_option
         in
         let total = List.length body in
         let offset =
@@ -1407,14 +1407,14 @@ let permission_option_at ~width state x =
   match state.permission with
   | None -> None
   | Some { request; footer; show_view; _ } ->
-      if footer.stage = Mini_service.Reject_stage then None
+      if footer.stage = Lite_stub.Mini_service.Reject_stage then None
       else
         let options = permission_options_for ~show_view footer request in
         let rec go pos = function
           | [] -> None
           | option :: rest ->
               let w =
-                Tui.text_width (Mini_service.permission_label option) + 2
+                Tui.text_width (Lite_stub.Mini_service.permission_label option) + 2
               in
               if x >= pos && x < pos + w then Some option
               else go (pos + w + 1) rest
@@ -1428,7 +1428,7 @@ let permission_option_at ~width state x =
 let permission_reject_hint_at ?(fullscreen_key = Some "ctrl+f") ~width state x =
   match state.permission with
   | Some { footer; _ }
-    when footer.stage = Mini_service.Reject_stage ->
+    when footer.stage = Lite_stub.Mini_service.Reject_stage ->
       let start =
         if permission_stacked ~fullscreen_key ~width state then 3
         else width - 3 - Tui.text_width "enter confirm  esc cancel"
@@ -1444,7 +1444,7 @@ let permission_reject_hint_at ?(fullscreen_key = Some "ctrl+f") ~width state x =
 let permission_paste state text =
   match state.permission with
   | Some ({ footer; _ } as pending)
-    when footer.stage = Mini_service.Reject_stage ->
+    when footer.stage = Lite_stub.Mini_service.Reject_stage ->
       {
         state with
         permission =
@@ -1492,10 +1492,10 @@ let rec step_permission state event =
           Permission_reply
             (* permission.tsx reply: the reject message goes
                out untrimmed (message || undefined); the trim
-               in Mini_service.make_reply is mini-only
+               in Lite_stub.Mini_service.make_reply is mini-only
                (mini/permission.shared.ts permissionReply) *)
             {
-              Mini_service.session_id = footer.session_id;
+              Lite_stub.Mini_service.session_id = footer.session_id;
               request_id = footer.request_id;
               decision;
               message;
@@ -1508,34 +1508,34 @@ let rec step_permission state event =
       let child = pending.child in
       let select option =
         match (footer.stage, option) with
-        | Mini_service.Always, Mini_service.Confirm ->
+        | Lite_stub.Mini_service.Always, Lite_stub.Mini_service.Confirm ->
             reply Permission.Always None
-        | Mini_service.Always, Mini_service.Cancel ->
+        | Lite_stub.Mini_service.Always, Lite_stub.Mini_service.Cancel ->
             ( with_footer
                 {
                   footer with
-                  stage = Mini_service.Permission;
-                  selected = Mini_service.Always_option;
+                  stage = Lite_stub.Mini_service.Permission;
+                  selected = Lite_stub.Mini_service.Always_option;
                 },
               Continue )
-        | _, Mini_service.Once -> reply Permission.Once None
-        | _, Mini_service.Always_option ->
+        | _, Lite_stub.Mini_service.Once -> reply Permission.Once None
+        | _, Lite_stub.Mini_service.Always_option ->
             (* routes/session/permission.tsx onSelect: Always
                replies immediately in the main TUI; the
                Confirm/Cancel stage is mini-only
                (mini/permission.shared.ts). The always lines are
                previewed while the option is highlighted. *)
             reply Permission.Always None
-        | _, Mini_service.View_option ->
+        | _, Lite_stub.Mini_service.View_option ->
             (* jump to the asker, leaving the request pending *)
             (state, Permission_view pending.request.session_id)
-        | _, Mini_service.Reject_option ->
+        | _, Lite_stub.Mini_service.Reject_option ->
             if child then
               ( with_footer
                   {
                     footer with
-                    stage = Mini_service.Reject_stage;
-                    selected = Mini_service.Reject_option;
+                    stage = Lite_stub.Mini_service.Reject_stage;
+                    selected = Lite_stub.Mini_service.Reject_option;
                   },
                 Continue )
             else reply Permission.Reject None
@@ -1545,12 +1545,12 @@ let rec step_permission state event =
         ( with_footer
             {
               footer with
-              stage = Mini_service.Permission;
-              selected = Mini_service.Always_option;
+              stage = Lite_stub.Mini_service.Permission;
+              selected = Lite_stub.Mini_service.Always_option;
             },
           Continue )
       in
-      if footer.stage = Mini_service.Reject_stage then
+      if footer.stage = Lite_stub.Mini_service.Reject_stage then
         if Tui_notty.is_ctrl 'c' event || Tui_notty.is_ctrl 'd' event then
           (* RejectPrompt app.exit: ctrl+c with text clears it;
              ctrl+d, or ctrl+c on an empty message, cancels back *)
@@ -1567,8 +1567,8 @@ let rec step_permission state event =
                       footer =
                         {
                           footer with
-                          stage = Mini_service.Permission;
-                          selected = Mini_service.Once;
+                          stage = Lite_stub.Mini_service.Permission;
+                          selected = Lite_stub.Mini_service.Once;
                           message = "";
                         };
                     };
@@ -1590,8 +1590,8 @@ let rec step_permission state event =
                         footer =
                           {
                             footer with
-                            stage = Mini_service.Permission;
-                            selected = Mini_service.Once;
+                            stage = Lite_stub.Mini_service.Permission;
+                            selected = Lite_stub.Mini_service.Once;
                             message = "";
                           };
                       };
@@ -1618,8 +1618,8 @@ let rec step_permission state event =
         if expanded then
           ({ state with permission = Some { pending with expanded = false } },
            Continue)
-        else if footer.stage = Mini_service.Always then cancel_always ()
-        else select Mini_service.Reject_option
+        else if footer.stage = Lite_stub.Mini_service.Always then cancel_always ()
+        else select Lite_stub.Mini_service.Reject_option
       else
         match event with
         | `Key (`Escape, _) ->
@@ -1628,8 +1628,8 @@ let rec step_permission state event =
                   permission = Some { pending with expanded = false }
                 },
                 Continue )
-            else if footer.stage = Mini_service.Always then cancel_always ()
-            else select Mini_service.Reject_option
+            else if footer.stage = Lite_stub.Mini_service.Always then cancel_always ()
+            else select Lite_stub.Mini_service.Reject_option
         | `Key (`Arrow `Left, _) ->
             ( with_footer
                 (let options =

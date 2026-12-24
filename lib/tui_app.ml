@@ -697,7 +697,7 @@ type action =
   | Command of string
   | Interrupt
   | Background
-  | Permission_reply of Mini_service.permission_reply
+  | Permission_reply of Lite_stub.Mini_service.permission_reply
   | Activate_session of string
   | Palette_session_lookup of string
   | Model_selected of string
@@ -3833,7 +3833,7 @@ let set_candidates state candidates = { state with candidates }
 let builtin_disabled state id =
   List.mem id state.plugin_disabled
   || List.exists
-       (fun disabled -> Plugin.legacy_tui_plugin_id disabled = Some id)
+       (fun disabled -> Lite_stub.Plugin.legacy_tui_plugin_id disabled = Some id)
        state.plugin_disabled
 
 let diff_plugin_disabled state = builtin_disabled state "opencode.diffs"
@@ -4475,11 +4475,11 @@ let enrich_permission state =
       let footer =
         if
           (not show_view)
-          && pending.Tui_live.footer.selected = Mini_service.View_option
+          && pending.Tui_live.footer.selected = Lite_stub.Mini_service.View_option
         then
           {
             pending.Tui_live.footer with
-            Mini_service.selected = Mini_service.Once;
+            Lite_stub.Mini_service.selected = Lite_stub.Mini_service.Once;
           }
         else pending.Tui_live.footer
       in
@@ -6969,7 +6969,7 @@ let rec apply_layout_request state (request : Json.t) =
    process per path, and the last geometry it requested (so a
    steady frame costs one request; a size/direction/ratio
    change probes once with no main lines). *)
-let layout_renderer_cache : (string * Frontend_plugin.t) option ref =
+let layout_renderer_cache : (string * Lite_stub.Frontend_plugin.t) option ref =
   ref None
 
 let layout_geometry_cache :
@@ -6981,10 +6981,10 @@ let layout_geometry_cache :
 let layout_renderer path =
   match !layout_renderer_cache with
   | Some (cached_path, renderer)
-    when cached_path = path && renderer.Frontend_plugin.alive ->
+    when cached_path = path && renderer.Lite_stub.Frontend_plugin.alive ->
       Some renderer
   | _ -> (
-      match Frontend_plugin.spawn path with
+      match Lite_stub.Frontend_plugin.spawn path with
       | Some renderer ->
           layout_renderer_cache := Some (path, renderer);
           Some renderer
@@ -18943,7 +18943,7 @@ let app_slot_lines state = slot_compose state "app" []
    input therefore reports the pane width while a panel is
    open and the full terminal width otherwise -- never the
    sidebar width, which misplaced middle/right claims. *)
-let plugin_slot_input state : Tui_plugin_js.slot_input =
+let plugin_slot_input state : Lite_stub.Tui_plugin_js.slot_input =
   let name, presentation =
     match state.screens.plugin_panel with
     | Some (_, name, _) ->
@@ -18954,7 +18954,7 @@ let plugin_slot_input state : Tui_plugin_js.slot_input =
     | None -> ("", "panel")
   in
   {
-    Tui_plugin_js.session_id = (tui state).Tui.session.Session.id;
+    Lite_stub.Tui_plugin_js.session_id = (tui state).Tui.session.Session.id;
     name;
     width =
       (match state.screens.plugin_panel with
@@ -18976,17 +18976,17 @@ let apply_plugin_slots state texts events =
   List.fold_left
     (fun state event ->
       match event with
-      | Tui_plugin_js.Panel_focus ->
+      | Lite_stub.Tui_plugin_js.Panel_focus ->
           if state.screens.plugin_panel <> None then
             { state with plugin_panel_focused = true }
           else state
-      | Tui_plugin_js.Panel_close ->
+      | Lite_stub.Tui_plugin_js.Panel_close ->
           {
             state with
             screens = { state.screens with plugin_panel = None };
             plugin_panel_focused = false;
           }
-      | Tui_plugin_js.Panel_toggle presentation -> (
+      | Lite_stub.Tui_plugin_js.Panel_toggle presentation -> (
           (* context/panel.tsx toggleFullscreen: no-op when the
              frame cannot split *)
           let rail =
@@ -22061,7 +22061,7 @@ let render_split ?color ~width ~height state pane =
             Printf.sprintf "%d;%d;%d" color.r color.g color.b
           in
           let request main_lines =
-            Frontend_plugin.capability renderer "layout"
+            Lite_stub.Frontend_plugin.capability renderer "layout"
               [
                 ("width", Json.Number (string_of_int width));
                 ("height", Json.Number (string_of_int height));
@@ -28067,8 +28067,8 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
         let rejecting =
           match state.live.Tui_live.permission with
           | Some pending ->
-              pending.Tui_live.footer.Mini_service.stage
-              = Mini_service.Reject_stage
+              pending.Tui_live.footer.Lite_stub.Mini_service.stage
+              = Lite_stub.Mini_service.Reject_stage
           | None -> false
         in
         let leader_commands =

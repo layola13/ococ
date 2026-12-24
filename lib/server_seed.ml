@@ -339,7 +339,7 @@ let commands_with ?(plugin_commands = []) ~entries ~mcp_prompts (config : Config
       ((builtin_commands
         |> List.filter (fun (name, _) ->
                (name <> "goal"
-                || Plugin.builtin_enabled_of_config config "opencode.goal")
+                || Lite_stub.Plugin.builtin_enabled_of_config config "opencode.goal")
                && (name <> "automation"
                    || config.Config.automations <> Some false)))
       @ mcp_commands)
@@ -549,9 +549,9 @@ let mcp_servers statuses =
            @ opt_string "title" server.title
            @ opt_string "integrationID" integration_id))
 
-(* --- plugin.list (Plugin.Info) --- *)
+(* --- plugin.list (Lite_stub.Plugin.Info) --- *)
 
-let plugins infos = List.map Plugin.info_to_json infos
+let plugins infos = List.map Lite_stub.Plugin.info_to_json infos
 
 (* --- integration.list (Integration.Info) --- *)
 
@@ -975,7 +975,7 @@ type input = {
   channel : string;
   skills : Instructions.skill list;
   mcp_statuses : (Lite_stub.Mcp.server_status * string option) list;
-  plugin_infos : Plugin.info list;
+  plugin_infos : Lite_stub.Plugin.info list;
   integrations : Auth_login.integration list;
   permission_saved : (string * string) list;
   permission_requests : Json.t list;
