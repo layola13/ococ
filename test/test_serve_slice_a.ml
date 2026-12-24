@@ -9240,4 +9240,102 @@ let () =
      (contains failed.text "(no output)\n\nExit code: 3"
       && contains failed.text "state=\"completed\""));
 
+
+  (* D87 (muse 91705, D86 PASS): Config_model -- short/explicit happy
+     paths and three rejects were pinned before (test_ut_core9/14).
+     Pins the remainder: validator tables, short-form edges (no
+     variant, model slashes, hash placement, empties) with error
+     wording, explicit-object edges (extra keys, variant types,
+     missing/non-string fields, reserved chars), and non-object
+     inputs. *)
+  (let module CM = Config_model in
+   let sel p m v : CM.selection =
+     { provider_id = p; model = m; variant = v }
+   in
+   check "D87 valid_provider_id table"
+     (CM.valid_provider_id "openai"
+      && not (CM.valid_provider_id "")
+      && not (CM.valid_provider_id "a/b")
+      && not (CM.valid_provider_id "a#b"));
+   check "D87 valid_model and variant id tables"
+     (CM.valid_model_id "openai/gpt-5"
+      && not (CM.valid_model_id "")
+      && not (CM.valid_model_id "gpt-5#high")
+      && CM.valid_variant_id "high"
+      && not (CM.valid_variant_id "")
+      && not (CM.valid_variant_id "a#b"));
+   check "D87 decode_short no variant"
+     (CM.decode_short "openai/gpt-5" = Ok (sel "openai" "gpt-5" None));
+   check "D87 decode_short model slashes preserved"
+     (CM.decode_short "openrouter/openai/gpt-5#high"
+      = Ok (sel "openrouter" "openai/gpt-5" (Some "high")));
+   check "D87 decode_short rejects with input in message"
+     (CM.decode_short "gpt-5" = Error "Invalid model selection: gpt-5"
+      && CM.decode_short "/gpt-5" = Error "Invalid model selection: /gpt-5"
+      && CM.decode_short "openai/" = Error "Invalid model selection: openai/"
+      && CM.decode_short "openai/#high"
+         = Error "Invalid model selection: openai/#high"
+      && CM.decode_short "openai/gpt-5#"
+         = Error "Invalid model selection: openai/gpt-5#"
+      && CM.decode_short "openai/gpt-5#a#b"
+         = Error "Invalid model selection: openai/gpt-5#a#b"
+      && CM.decode_short "a#b/gpt-5"
+         = Error "Invalid model selection: a#b/gpt-5"
+      && CM.decode_short "" = Error "Invalid model selection: ");
+   check "D87 decode string delegates to short"
+     (CM.decode (Json.String "openai/gpt-5")
+      = Ok (sel "openai" "gpt-5" None));
+   let obj fields = CM.decode (Json.Object fields) in
+   let base =
+     [ ("providerID", Json.String "anthropic");
+       ("model", Json.String "claude-sonnet") ]
+   in
+   check "D87 decode object no variant"
+     (obj base = Ok (sel "anthropic" "claude-sonnet" None));
+   check "D87 decode object extra keys ignored model slash ok"
+     (obj
+        [ ("providerID", Json.String "openrouter");
+          ("model", Json.String "openai/gpt-5");
+          ("variant", Json.String "high");
+          ("extra", Json.Number "1") ]
+      = Ok (sel "openrouter" "openai/gpt-5" (Some "high")));
+   check "D87 decode object variant type and value rejects"
+     (obj (base @ [ ("variant", Json.Null) ])
+      = Error "Invalid model selection"
+      && obj (base @ [ ("variant", Json.Number "1") ])
+         = Error "Invalid model selection"
+      && obj (base @ [ ("variant", Json.String "") ])
+         = Error "Invalid model selection"
+      && obj (base @ [ ("variant", Json.String "a#b") ])
+         = Error "Invalid model selection");
+   check "D87 decode object missing and non-string fields"
+     (obj [ ("model", Json.String "m") ] = Error "Invalid model selection"
+      && obj [ ("providerID", Json.String "p") ]
+         = Error "Invalid model selection"
+      && obj
+           [ ("providerID", Json.Number "1"); ("model", Json.String "m") ]
+         = Error "Invalid model selection"
+      && obj
+           [ ("providerID", Json.String "p"); ("model", Json.Bool true) ]
+         = Error "Invalid model selection"
+      && obj [] = Error "Invalid model selection");
+   check "D87 decode object reserved and empty ids"
+     (obj [ ("providerID", Json.String ""); ("model", Json.String "m") ]
+      = Error "Invalid model selection"
+      && obj [ ("providerID", Json.String "a/b"); ("model", Json.String "m") ]
+         = Error "Invalid model selection"
+      && obj [ ("providerID", Json.String "a#b"); ("model", Json.String "m") ]
+         = Error "Invalid model selection"
+      && obj [ ("providerID", Json.String "p"); ("model", Json.String "") ]
+         = Error "Invalid model selection"
+      && obj
+           [ ("providerID", Json.String "p");
+             ("model", Json.String "m#v") ]
+         = Error "Invalid model selection");
+   check "D87 decode non-object non-string rejects"
+     (CM.decode Json.Null = Error "Invalid model selection"
+      && CM.decode (Json.Bool true) = Error "Invalid model selection"
+      && CM.decode (Json.Number "1") = Error "Invalid model selection"
+      && CM.decode (Json.Array []) = Error "Invalid model selection"));
+
   print_endline "test_serve_slice_a ok"
