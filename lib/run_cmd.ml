@@ -791,27 +791,54 @@ let fork_session ?db store (source : Session.t) =
                }
        | [] -> ());
       Session.touch session;
-      (match (db, List.rev history) with
-      | Some db, last :: _ ->
+      (match db with
+      | Some db ->
+          (* Phase 74: seed the child's instruction entries +
+             epoch/initial state like Session_deep.fork
+             (projector projectFork); this path only ported
+             repl.fork before, so the child's first catalog
+             save wrote a fresh baseline and the parent's
+             epoch/initial fidelity was lost.  The child row
+             must exist first or the seed is FK-dropped
+             (phase 73): ensure it (with the copied history,
+             the settle write just earlier), then seed, then
+             repl-fork.  An empty history seeds with
+             copied_seq -1, as Session_deep.fork does. *)
+          Session_deep.ensure_child_row db session
+            { Session_deep.directory = source.location.directory;
+              workspace_id = source.location.workspaceID;
+              project_id = source.projectID;
+              subpath = source.subpath };
           let copied_seq =
-            match Sqlite_store.message_seq db source.Session.id (Message.id last) with
-            | Some seq -> seq
-            | None -> List.length history - 1
+            match List.rev history with
+            | last :: _ -> (
+                match
+                  Sqlite_store.message_seq db source.Session.id
+                    (Message.id last)
+                with
+                | Some seq -> seq
+                | None -> List.length history - 1)
+            | [] -> -1
           in
-          Session_deep.repl_fork db ~source_id:source.Session.id
-            ~target_id:session.Session.id ~through_seq:(Some copied_seq)
-      | _ -> ());
+          Sqlite_store.instruction_fork_seed db
+            ~parent_id:source.Session.id ~child_id:session.Session.id
+            ~copied_seq;
+          if copied_seq >= 0 then
+            Session_deep.repl_fork db ~source_id:source.Session.id
+              ~target_id:session.Session.id
+              ~through_seq:(Some copied_seq)
+      | None -> ());
       session
   | Error _ -> source
 
-let resolve_target store (options : options) ~directory ~explicit_model =
+let resolve_target ?db store (options : options) ~directory ~explicit_model =
   let selected, forked_from =
     match options.session with
     | Some session_id -> (
         match Session_store.get store session_id with
         | Some session ->
             if options.fork then
-              (Some (fork_session store session), Some session_id)
+              (Some (fork_session ?db store session), Some session_id)
             else (Some session, None)
         | None -> (None, None))
     | None ->
@@ -831,7 +858,7 @@ let resolve_target store (options : options) ~directory ~explicit_model =
                   ~default:listed
               in
               if options.fork then
-                (Some (fork_session store session), Some session.Session.id)
+                (Some (fork_session ?db store session), Some session.Session.id)
               else (Some session, None)
           | [] -> (None, None)
         else (None, None)
@@ -1032,7 +1059,7 @@ let failed_outcome (options : options) =
     worktree = options.worktree;
   }
 
-let execute ~store ~transport ~sink ?piped ?(directory = Sys.getcwd ())
+let execute ~store ~transport ~sink ?db ?piped ?(directory = Sys.getcwd ())
     ?(now = Message.now_ms) ?(validate_agent = fun _ -> Ok ())
     (options : options) =
   let fail ?session_id message =
@@ -1091,7 +1118,7 @@ let execute ~store ~transport ~sink ?piped ?(directory = Sys.getcwd ())
                   with
                   | Error message -> fail message
                   | Ok () -> (
-                  match resolve_target store options ~directory ~explicit_model with
+                  match resolve_target ?db store options ~directory ~explicit_model with
                   | Error message -> fail message
                   | Ok target ->
                       let session = target.session in

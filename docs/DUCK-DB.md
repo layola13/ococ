@@ -6890,3 +6890,85 @@ phase72 残留收口 + 用户要求核对 duck 与 sqlite 内容一样
 - sqlite3 CLI 子进程：仍在显式 --db sqlite、
   stray/legacy SQL 读者与 v1/next legacy 源，
   未动。
+
+## 第七十四阶段（2026-12-24，run/ACP fork instruction seed 补齐）
+
+phase73 残留收口。只合成数据，未跑模型、未联网、未碰
+真实 opencode.db；无 duck 格式变更（DUCKDB7），
+duck_db.ml 未动。
+
+### 语义判定：缺口，非有意语义
+
+- instruction_fork_seed 的 lib 调用点此前只有一个：
+  Session_deep.fork（lib/session_deep.ml，projector 路径，
+  server_handlers / tui_wiring 走它）。run
+  （Run_cmd.fork_session）与 ACP（Acp.fork_session）两条
+  路径复制 settled history、记 fork boundary、调
+  Session_deep.repl_fork——其头注明说 repl.fork 是为
+  「不走 Session_deep.fork 的 fork 路径（run/mini、
+  ACP）」补的 projector 语义——唯独 instruction seed
+  没补。
+- sqlite 原语义即 seed 本身：instruction_fork_seed 双
+  后端共用（lib/sqlite_store.ml，头注 projector.ts
+  projectFork：fork 继承 parent 的 instruction entries
+  与 state），test_provider8/9 钉 epoch kept/rebased
+  期望；无任何既有测试把 run/ACP 无 seed 钉为有意。
+  后果：child 无 entries、无 epoch/initial，首轮
+  catalog 保存（phase72 ensure）落的是当前基线，
+  parent 经复制历史的 epoch/initial 保真丢失。
+- 合成复现双后端亲核：修前 test_duck_phase74
+  6/26 ok、20 项红（run child 行/entries/state/epoch/
+  复制消息/空历史全缺，ACP 行在但 seed 全缺）。
+
+### 修法
+
+- ACP：server.persist 已先落 child 行，其后补
+  instruction_fork_seed（copied_seq 同 repl 口径），
+  再 repl_fork；空历史 copied_seq -1 照
+  Session_deep.fork 一样 seed（entries + 新基线
+  epoch 0）。
+- run/mini：child 只在内存，先 ensure child 行再 seed
+  再 repl_fork，顺序照 phase73。ensure 核心抽为
+  Session_deep.ensure_child_row（db 显式版，
+  ensure_forked_row 改为其包装），location 取 source
+  的 directory/workspaceID/projectID/subpath。不删
+  FK、不造孤儿行；ensure 失败退回旧丢弃行为并由
+  seed 路径报错。
+- run 主路径此前根本拿不到 db：Run_cmd.resolve_target
+  内部 fork 不带 db、execute 无 db 参数。resolve_target
+  / execute 新增可选 ?db 穿线，cli run 传
+  Store_wiring.db；mini 路径 cli 本已传 db。无 db
+  调用方（既有测试）行为不变。
+- 行为变化明记：run/mini fork 的 child（含复制消息）
+  自 fork 时起即落盘、出现在 session 列表，不再等
+  首轮 settle，与 phase73 Session_deep.fork 的既定
+  口径一致；ACP 本已 persist，无此变化。source
+  projectID 为 global 时 ensure 的 project_id 取
+  global（upsert 先建行），settle 的 put_session 仍可
+  覆盖为 store location 的 project。
+
+### 测试
+
+- lib + bin/main.exe 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase74 34/34 ok：run fork 双后端
+  各 12 项（父行材料、child 行/entries/state/epoch/
+  复制消息、空历史 seed、resolve_target 穿线）、
+  ACP fork 双后端各 5 项。
+- phase19-73 基线 2094 ok 全过（逐个亲跑计数，TMPDIR
+  钉工作区），加 phase74 共 2128 ok/0 fail。显式
+  sqlite 子集（OPENCODE_KV_BACKEND=sqlite，同第二十
+  七阶段 10 个清单）10/10。触及面
+  test_acp/test_run_cmd/test_instructions 亦过。
+- 未验证：真实二进制 fork 复验（不跑模型口径）、
+  bear 真实图、断电耐久、真实 opencode.db 本体
+  差分；不声称 lion 合并门槛满足。defgraph 未抽查
+  （duck_db.ml 未动）。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足，覆盖面同
+  第七十一阶段，本阶段未动。fork 三条路径
+  （deep/run+mini/ACP）instruction seed 至此齐。
+- sqlite3 CLI 子进程：仍在显式 --db sqlite、
+  stray/legacy SQL 读者与 v1/next legacy 源，
+  未动。

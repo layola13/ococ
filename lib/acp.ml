@@ -2809,20 +2809,35 @@ let fork_session server params =
            | [] -> ());
           Session.touch forked;
           server.persist forked;
-          (match (server.db, List.rev history) with
-          | Some db, last :: _ ->
+          (match server.db with
+          | Some db ->
+              (* Phase 74: seed instruction entries +
+                 epoch/initial like Session_deep.fork
+                 (projector projectFork); this path only
+                 ported repl.fork before.  persist above
+                 already landed the child row, so the seed
+                 is not FK-dropped (phase 73).  An empty
+                 history seeds with copied_seq -1, as
+                 Session_deep.fork does. *)
               let copied_seq =
-                match
-                  Sqlite_store.message_seq db parent.Session.id
-                    (Message.id last)
-                with
-                | Some seq -> seq
-                | None -> List.length history - 1
+                match List.rev history with
+                | last :: _ -> (
+                    match
+                      Sqlite_store.message_seq db parent.Session.id
+                        (Message.id last)
+                    with
+                    | Some seq -> seq
+                    | None -> List.length history - 1)
+                | [] -> -1
               in
-              Session_deep.repl_fork db ~source_id:parent.Session.id
-                ~target_id:forked.Session.id
-                ~through_seq:(Some copied_seq)
-          | _ -> ());
+              Sqlite_store.instruction_fork_seed db
+                ~parent_id:parent.Session.id ~child_id:forked.Session.id
+                ~copied_seq;
+              if copied_seq >= 0 then
+                Session_deep.repl_fork db ~source_id:parent.Session.id
+                  ~target_id:forked.Session.id
+                  ~through_seq:(Some copied_seq)
+          | None -> ());
           (* attach loads the catalog for the forked session's
              location; a failure leaves the fork in the store,
              as in the original. *)

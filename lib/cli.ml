@@ -13224,7 +13224,8 @@ let run_command args =
               }
           | Ok directory ->
               Run_cmd.execute ~store:ctx.store
-                ~transport:(run_transport ctx) ~sink ?piped ~directory
+                ~transport:(run_transport ctx) ~sink
+                ?db:(Option.map Store_wiring.db ctx.wired) ?piped ~directory
                 ~validate_agent:(fun agent ->
                   match Agent.get ctx.agents agent with
                   | Some _ -> Ok ()

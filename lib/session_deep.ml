@@ -203,28 +203,32 @@ let persist_revert state session_id revert =
    write the first settle would do, just earlier) before any
    fork/seed write.  No FK is removed and no orphan row is
    fabricated; a failed ensure leaves the old dropped-seed
-   behaviour, reported by the seed path itself. *)
+   behaviour, reported by the seed path itself.  Phase 74:
+   the db-explicit core is shared with Run_cmd.fork_session,
+   whose child likewise exists only in memory. *)
+let ensure_child_row db (forked : Session.t) (location : location) =
+  match Sqlite_store.exists db "session_v2" forked.Session.id with
+  | Ok true -> ()
+  | Ok false ->
+      ignore
+        (Sqlite_store.upsert_project db ~id:location.project_id
+           ~worktree:location.directory ());
+      ignore
+        (Sqlite_store.save_session db
+           ~location:
+             { Sqlite_store.project_id = location.project_id;
+               directory = location.directory;
+               slug = Filename.basename location.directory;
+               version = "2.5.1";
+               workspace_id = location.workspace_id;
+               path = location.subpath }
+           forked)
+  | Error _ -> ()
+
 let ensure_forked_row state (forked : Session.t) (location : location) =
   match !(state.db) with
   | None -> ()
-  | Some db -> (
-      match Sqlite_store.exists db "session_v2" forked.Session.id with
-      | Ok true -> ()
-      | Ok false ->
-          ignore
-            (Sqlite_store.upsert_project db ~id:location.project_id
-               ~worktree:location.directory ());
-          ignore
-            (Sqlite_store.save_session db
-               ~location:
-                 { Sqlite_store.project_id = location.project_id;
-                   directory = location.directory;
-                   slug = Filename.basename location.directory;
-                   version = "2.5.1";
-                   workspace_id = location.workspace_id;
-                   path = location.subpath }
-               forked)
-      | Error _ -> ())
+  | Some db -> ensure_child_row db forked location
 
 let persist_fork state session_id (parent_id, boundary_type, boundary_id) =
   match !(state.db) with
