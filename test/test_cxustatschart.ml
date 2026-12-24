@@ -421,6 +421,71 @@ let () =
     (not (contains text "tokens by")
      && not (contains text "cost by")
      && not (contains text "requests+cost"));
+  (* range filters: RangeTabs rolling windows + analytics
+     local start/end dates *)
+  check "range days exact"
+    (Cxu_common.stats_range_days "all" = Some 365
+     && Cxu_common.stats_range_days "month" = Some 30
+     && Cxu_common.stats_range_days "week" = Some 7
+     && Cxu_common.stats_range_days "day" = Some 1
+     && Cxu_common.stats_range_days "year" = None);
+  let day = Cxu_common.stats_day_ms in
+  let start_ms =
+    Cxu_common.stats_parse_day_ms ~end_of_day:false "2026-01-02"
+  in
+  let end_ms =
+    Cxu_common.stats_parse_day_ms ~end_of_day:true "2026-01-02"
+  in
+  check "parse day inclusive span"
+    (match (start_ms, end_ms) with
+     | Some s, Some e -> e -. s = day -. 1.0
+     | _ -> false);
+  check "parse day rejects invalid"
+    (Cxu_common.stats_parse_day_ms ~end_of_day:false "2026-02-30"
+     = None
+     && Cxu_common.stats_parse_day_ms ~end_of_day:false "2026/01/02"
+        = None
+     && Cxu_common.stats_parse_day_ms ~end_of_day:false "2026-1-2"
+        = None);
+  let now = 1_800_000_000_000.0 in
+  let s, e =
+    Cxu_common.stats_analytics_bounds ~now_ms:now ~start_date:None
+      ~end_date:None
+  in
+  check "analytics default 29d..now"
+    (s = now -. (29.0 *. day) && e = now);
+  let s, e =
+    Cxu_common.stats_analytics_bounds ~now_ms:now
+      ~start_date:(Some "2026-01-10") ~end_date:(Some "2026-01-02")
+  in
+  check "analytics reversed bounds swap"
+    (match
+       ( Cxu_common.stats_parse_day_ms ~end_of_day:true "2026-01-02",
+         Cxu_common.stats_parse_day_ms ~end_of_day:false "2026-01-10"
+       )
+     with
+     | Some lo, Some hi -> s = lo && e = hi
+     | _ -> false);
+  let s, e =
+    Cxu_common.stats_analytics_bounds ~now_ms:now
+      ~start_date:(Some "2020-01-01") ~end_date:(Some "2026-01-02")
+  in
+  check "analytics span capped 366d"
+    (e -. s = 366.0 *. day);
+  let at_entry at =
+    Json.Object [ ("at", Json.Number (string_of_float at)) ]
+  in
+  check "entry in bounds inclusive, missing excluded"
+    (Cxu_common.stats_entry_in_bounds ~start_ms:100.0 ~end_ms:200.0
+       (at_entry 100.0)
+     && Cxu_common.stats_entry_in_bounds ~start_ms:100.0
+          ~end_ms:200.0 (at_entry 200.0)
+     && not
+          (Cxu_common.stats_entry_in_bounds ~start_ms:100.0
+             ~end_ms:200.0 (at_entry 99.0))
+     && not
+          (Cxu_common.stats_entry_in_bounds ~start_ms:100.0
+             ~end_ms:200.0 (Json.Object [])));
   print_endline "probe ok"
 |};
   let stage = Filename.concat home "stage" in
@@ -518,4 +583,50 @@ let () =
      && contains out "requests+cost by model (# requests, o cost):"
      && contains out
           "axis: requests 0..1, cost $0.0000..$0.7500");
+  (* range filters over relative timestamps *)
+  let now_ms = int_of_float (Unix.gettimeofday () *. 1000.0) in
+  let day_ms = 86_400_000 in
+  write_file stats
+    (String.concat "\n"
+       [ line now_ms "a" "g1" "m1" 200;
+         line (now_ms - (3 * day_ms)) "b" "g2" "m2" 200;
+         line (now_ms - (40 * day_ms)) "c" "g3" "m3" 200;
+         "{\"provider\":\"d\",\"group\":\"g4\",\"model\":\"m4\",\
+          \"status\":200,\"ms\":1}" ]
+     ^ "\n");
+  let out, ok = cli "stats day" in
+  check ("stats range day: " ^ out)
+    (ok && contains out "1 total (range day, last 1d)"
+     && contains out "a/g1: 1 requests"
+     && not (contains out "b/g2:")
+     && contains out
+          "(1 requests without timestamp excluded by range)");
+  let out, ok = cli "stats week" in
+  check ("stats range week: " ^ out)
+    (ok && contains out "2 total (range week, last 7d)"
+     && contains out "b/g2: 1 requests"
+     && not (contains out "c/g3:"));
+  let out, ok = cli "stats all" in
+  check ("stats range all is 365d: " ^ out)
+    (ok && contains out "3 total (range all, last 365d)"
+     && contains out "c/g3: 1 requests");
+  let today =
+    let tm = Unix.localtime (Unix.gettimeofday ()) in
+    Printf.sprintf "%04d-%02d-%02d" (tm.Unix.tm_year + 1900)
+      (tm.Unix.tm_mon + 1) tm.Unix.tm_mday
+  in
+  let out, ok =
+    cli (Printf.sprintf "stats --from %s --to %s" today today)
+  in
+  check ("stats analytics today: " ^ out)
+    (ok && contains out "1 total" && contains out "a/g1: 1 requests"
+     && not (contains out "b/g2:"));
+  let out, ok = cli "stats bogus 2>&1" in
+  check "stats bad range rejected" (not ok && contains out "usage");
+  let out, ok = cli "stats week --from 2026-01-01 2>&1" in
+  check "stats range+dates rejected"
+    (not ok && contains out "cannot be combined");
+  let out, ok = cli "stats" in
+  check "stats unfiltered unchanged"
+    (ok && contains out "4 total" && contains out "d/g4: 1 requests");
   print_endline "test_cxustatschart ok"

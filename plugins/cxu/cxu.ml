@@ -42,7 +42,9 @@ let help_lines =
     "  cxu test <provider> [group] [model]   probe a relay";
     "  cxu export-backup <path>   relay backup WITH keys";
     "  cxu import-backup <path>   restore a relay backup";
-    "  cxu stats [n] | cxu stats-reset";
+    "  cxu stats [n] [all|month|week|day]";
+    "        [--from YYYY-MM-DD] [--to YYYY-MM-DD]";
+    "  cxu stats-reset";
     "  cxu blacklist <provider> <group> check <command...>|rules";
     "  cxu console [path] [json] [refresh] [fps=N]";
     "  cxu console watch [interval] [count] [path]";

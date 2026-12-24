@@ -2125,6 +2125,101 @@ let stats_format_money n =
   else if Float.abs n >= 1.0 then Printf.sprintf "$%.2f" n
   else Printf.sprintf "$%.4f" n
 
+(* Reference range filters. RangeTabs keys map to rolling
+   day windows (GatewayCharts RANGE_DAYS: all 365, month
+   30, week 7, day 1) and the backend keeps
+   created_at >= now - days, no upper bound; "all" is a
+   365-day window, not unbounded. Analytics start/end
+   dates are local YYYY-MM-DD, end inclusive
+   (parseAnalyticsRange: defaults now-29d..now, reversed
+   bounds swap, span capped at 366 days). *)
+let stats_day_ms = 86_400_000.0
+
+let stats_range_days = function
+  | "all" -> Some 365
+  | "month" -> Some 30
+  | "week" -> Some 7
+  | "day" -> Some 1
+  | _ -> None
+
+let stats_parse_day_ms ~end_of_day text =
+  let digit i =
+    let c = text.[i] in
+    c >= '0' && c <= '9'
+  in
+  if
+    String.length text <> 10
+    || text.[4] <> '-' || text.[7] <> '-'
+    || not
+         (digit 0 && digit 1 && digit 2 && digit 3 && digit 5
+         && digit 6 && digit 8 && digit 9)
+  then None
+  else
+    let year = int_of_string (String.sub text 0 4) in
+    let month = int_of_string (String.sub text 5 2) in
+    let day = int_of_string (String.sub text 8 2) in
+    let tm =
+      {
+        Unix.tm_sec = (if end_of_day then 59 else 0);
+        tm_min = (if end_of_day then 59 else 0);
+        tm_hour = (if end_of_day then 23 else 0);
+        tm_mday = day;
+        tm_mon = month - 1;
+        tm_year = year - 1900;
+        tm_wday = 0;
+        tm_yday = 0;
+        tm_isdst = false;
+      }
+    in
+    let seconds, normalized = Unix.mktime tm in
+    (* mktime normalizes impossible dates (Feb 30 rolls
+       into March); the reference Date parse rejects or
+       shifts them, so require an exact round trip. *)
+    if
+      normalized.Unix.tm_year = year - 1900
+      && normalized.Unix.tm_mon = month - 1
+      && normalized.Unix.tm_mday = day
+    then
+      Some
+        (seconds *. 1000.0 +. if end_of_day then 999.0 else 0.0)
+    else None
+
+(* Bounds for an explicit start/end date filter, following
+   parseAnalyticsRange defaults/swap/cap. Unparseable
+   dates fall back to the defaults, as in the reference. *)
+let stats_analytics_bounds ~now_ms ~start_date ~end_date =
+  let end_ms =
+    match end_date with
+    | Some text -> (
+        match stats_parse_day_ms ~end_of_day:true text with
+        | Some ms -> ms
+        | None -> now_ms)
+    | None -> now_ms
+  in
+  let start_ms =
+    match start_date with
+    | Some text -> (
+        match stats_parse_day_ms ~end_of_day:false text with
+        | Some ms -> ms
+        | None -> now_ms -. (29.0 *. stats_day_ms))
+    | None -> now_ms -. (29.0 *. stats_day_ms)
+  in
+  let start_ms, end_ms =
+    if start_ms > end_ms then (end_ms, start_ms)
+    else (start_ms, end_ms)
+  in
+  let start_ms =
+    if end_ms -. start_ms > 366.0 *. stats_day_ms then
+      end_ms -. (366.0 *. stats_day_ms)
+    else start_ms
+  in
+  (start_ms, end_ms)
+
+let stats_entry_in_bounds ~start_ms ~end_ms json =
+  match get_float "at" json with
+  | Some at -> at >= start_ms && at <= end_ms
+  | None -> false
+
 let stats_bar ~max_count ~count ~success =
   if count <= 0 || max_count <= 0 then ""
   else
@@ -9459,20 +9554,83 @@ let exec_args name args =
                  relay_provider_templates)
         | _ -> Error "usage: cxu-templates [json|<id>]")
     | "cxu-console", rest -> Cxu_console.exec rest
-    | "cxu-stats", rest ->
-        let limit =
-          match rest with
-          | [ count ] ->
-              Option.value (int_of_string_opt count) ~default:20
-          | _ -> 20
+    | "cxu-stats", rest -> (
+        (* [n] recent count, a RangeTabs key
+           (all|month|week|day rolling window), or
+           analytics --from/--to local dates; range key
+           and dates are separate reference views, not
+           combined. No filter keeps the whole log. *)
+        let rec parse limit range start_date end_date = function
+          | [] -> Ok (limit, range, start_date, end_date)
+          | "--from" :: date :: rest ->
+              parse limit range (Some date) end_date rest
+          | "--to" :: date :: rest ->
+              parse limit range start_date (Some date) rest
+          | token :: rest -> (
+              match stats_range_days token with
+              | Some _ -> parse limit (Some token) start_date end_date rest
+              | None -> (
+                  match int_of_string_opt token with
+                  | Some count ->
+                      parse count range start_date end_date rest
+                  | None ->
+                      Error
+                        "usage: cxu stats [n] \
+                         [all|month|week|day] [--from \
+                         YYYY-MM-DD] [--to YYYY-MM-DD]"))
+        in
+        match parse 20 None None None rest with
+        | Error _ as error -> error
+        | Ok (_, Some _, Some _, _)
+        | Ok (_, Some _, _, Some _) ->
+            Error
+              "usage: cxu stats range key and --from/--to \
+               cannot be combined"
+        | Ok (limit, range, start_date, end_date) ->
+        let bounds, range_label =
+          let now = float_of_int (now_ms ()) in
+          match (range, start_date, end_date) with
+          | Some key, _, _ ->
+              let days =
+                Option.value (stats_range_days key) ~default:365
+              in
+              ( Some
+                  (now -. (float_of_int days *. stats_day_ms),
+                   Float.infinity),
+                Printf.sprintf " (range %s, last %dd)" key days )
+          | None, None, None -> (None, "")
+          | None, _, _ ->
+              ( Some
+                  (stats_analytics_bounds ~now_ms:now ~start_date
+                     ~end_date),
+                Printf.sprintf " (%s..%s)"
+                  (Option.value start_date ~default:"")
+                  (Option.value end_date ~default:"") )
         in
         let path = stats_path () in
         if not (Sys.file_exists path) then
           Ok [ "cxu: no requests logged yet" ]
         else
-          let lines =
+          let all_lines =
             read_file path |> String.split_on_char '\n'
             |> List.filter (fun line -> String.trim line <> "")
+          in
+          let lines, excluded =
+            match bounds with
+            | None -> (all_lines, 0)
+            | Some (start_ms, end_ms) ->
+                List.fold_right
+                  (fun line (kept, excluded) ->
+                    match Json.parse line with
+                    | Ok json
+                      when stats_entry_in_bounds ~start_ms ~end_ms
+                             json ->
+                        (line :: kept, excluded)
+                    | Ok json
+                      when get_float "at" json = None ->
+                        (kept, excluded + 1)
+                    | _ -> (kept, excluded))
+                  all_lines ([], 0)
           in
           let total = List.length lines in
           let by_group = Hashtbl.create 16 in
@@ -9571,10 +9729,19 @@ let exec_args name args =
                    | Error _ -> line)
           in
           Ok
-            ((Printf.sprintf "cxu requests: %d total" total)
-            :: summary
+            ((Printf.sprintf "cxu requests: %d total%s" total
+                range_label)
+            :: (if excluded > 0 then
+                  [
+                    Printf.sprintf
+                      "(%d requests without timestamp excluded \
+                       by range)"
+                      excluded;
+                  ]
+                else [])
+            @ summary
             @ stats_chart_lines (List.rev !entries)
-            @ ("recent:" :: recent))
+            @ ("recent:" :: recent)))
     | "cxu-stats-reset", _ ->
         let path = stats_path () in
         if Sys.file_exists path then Sys.remove path;
