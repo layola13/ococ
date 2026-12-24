@@ -56,6 +56,11 @@ def patch_cli(src):
         'int_of_float (Unix.gettimeofday () *. 1000.) lxor Unix.getpid ()',
         'Int64.to_int (Cliscript.tick ()) lxor 4242')
     src = src.replace('~euid:(Unix.geteuid ())', '~euid:1000')
+    # AE12-S20: stats_command now_ms via scripted tick
+    # (harness-only; SLA side cl_tick, disclosed in GAPS)
+    src = src.replace(
+        'let now_ms = Unix.gettimeofday () *. 1000. in',
+        'let now_ms = Int64.to_float (Cliscript.tick ()) in')
     return src
 
 def assemble():
@@ -120,7 +125,7 @@ def compile_all():
     # link if oracle driver present
     if os.path.exists(os.path.join(WORK, 'cli_oracle.ml')):
         cmos = [f[:-3] + '.cmo' for f in order]
-        r = subprocess.run([OCAMLC, '-thread', '-I', WORK, '-o', 'oracle',
+        r = subprocess.run([OCAMLC, '-thread', '-use-runtime', os.path.join(TC, 'bin/ocamlrun'), '-I', WORK, '-o', 'oracle',
                             'unix.cma', 'threads.cma', 'str.cma'] + cmos,
                            cwd=WORK, capture_output=True, text=True, env=ENV)
         if r.returncode != 0:

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# cli differential runner (whole native, SA bear-bin-bce7ff5).
+# cli differential runner (whole+object native; local bear-sa,
+# bce7ff5 rerun is the serial queue's). AE12-S1a: root non-tty
+# cases, oracle double-run byte-identical, heap 1900000000.
 # Oracle: real lib/cli.ml + 242-module closure with 8 effect stubs
 # (tests/oracle_src/) and deterministic clock/rand patches
 # (tests/build_oracle.py). Driver forks+execs per case with exact
@@ -12,11 +14,16 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
 WORK="${EVIDENCE:-$SCRIPT_DIR/.work-cli}"
 mkdir -p "$WORK"
-TEST_SLA="${TEST_SLA:-$HOME/workspace/goals/goal/hidden_files/sla-frontend-03c8688/_build/default/test/test_sla.exe}"
-SA="${SA:-$HOME/workspace/goals/goal/hidden_files/bear-bin-bce7ff5/_build/default/bin/main.exe}"
-export SA_STD_PATH="${SA_STD_PATH:-$HOME/workspace/goals/goal/hidden_files/hark-3heads-20261216/sci-local}"
+SIBLING="$(dirname "$REPO")"
+TEST_SLA="${TEST_SLA:-$SIBLING/sla-frontend/_build/default/test/test_sla.exe}"
+SA="${SA:-$SIBLING/bear-sa/_build/default/bin/main.exe}"
+if [ -z "${SA_STD_PATH:-}" ] && [ -d "$SIBLING/sci-std" ]; then export SA_STD_PATH="$SIBLING/sci-std"; fi
 export SA_MAX_SOURCE_BYTES=200000000
-OCAMLRUN="${OCAMLRUN:-$HOME/workspace/toolchain-ocaml-4.14.1/root/usr/bin/ocamlrun}"
+OCAMLRUN="${OCAMLRUN:-$SIBLING/toolchain-ocaml-4.14.1/root/usr/bin/ocamlrun}"
+if [ -d "$SIBLING/toolchain-ocaml-4.14.1/root/usr/lib/ocaml" ]; then
+  export OCAMLLIB="${OCAMLLIB:-$SIBLING/toolchain-ocaml-4.14.1/root/usr/lib/ocaml}"
+  export CAML_LD_LIBRARY_PATH="${CAML_LD_LIBRARY_PATH:-$OCAMLLIB/stublibs:$OCAMLLIB}"
+fi
 t0=$(date +%s); step() { echo "[$(date +%T)] $1 (elapsed $(( $(date +%s) - t0 ))s)"; }
 
 step "oracle build"
@@ -25,9 +32,13 @@ AK2_EV="$WORK" timeout 280 python3 "$SCRIPT_DIR/build_oracle.py" > "$WORK/oracle
 tail -2 "$WORK/oracle_build.log"
 
 step "oracle run"
-timeout 280 "$OCAMLRUN" "$WORK/oracle-work/oracle" > "$WORK/oracle.txt" 2> "$WORK/oracle_err.log" \
+timeout 600 "$OCAMLRUN" "$WORK/oracle-work/oracle" > "$WORK/oracle.txt" 2> "$WORK/oracle_err.log" \
   || { echo "ORACLE RUN FAILED"; tail -5 "$WORK/oracle_err.log"; exit 1; }
 step "oracle lines: $(wc -l < "$WORK/oracle.txt")"
+timeout 600 "$OCAMLRUN" "$WORK/oracle-work/oracle" > "$WORK/oracle2.txt" 2> "$WORK/oracle_err2.log" \
+  || { echo "ORACLE RUN2 FAILED"; tail -5 "$WORK/oracle_err2.log"; exit 1; }
+cmp "$WORK/oracle.txt" "$WORK/oracle2.txt" || { echo "ORACLE DOUBLE-RUN DIFF"; exit 1; }
+step "oracle double-run byte-identical"
 
 step "dump-sa"
 timeout 120 "$TEST_SLA" --dump-sa "$SCRIPT_DIR/cli_harness.sla" > "$WORK/unit.sa" 2> "$WORK/dump.err" \
@@ -36,7 +47,7 @@ timeout 120 "$TEST_SLA" --dump-sa "$SCRIPT_DIR/cli_harness.sla" > "$WORK/unit.sa
 step "build-asm whole"
 timeout 280 "$SA" build-asm "$WORK/unit.sa" -o "$WORK/unit.s" 2> "$WORK/build.err" \
   || { echo "BUILD FAILED"; tail -10 "$WORK/build.err"; exit 1; }
-sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 1000000000/' "$WORK/unit.s"
+sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 1900000000/' "$WORK/unit.s"
 timeout 280 as -o "$WORK/unit.o" "$WORK/unit.s" && ld -o "$WORK/unit.bin" "$WORK/unit.o" \
   || { echo "LINK FAILED"; exit 1; }
 
@@ -45,10 +56,44 @@ step "sla run"
   || { echo "SLA RUN FAILED"; tail -5 "$WORK/sla_err.log"; exit 1; }
 step "sla lines: $(wc -l < "$WORK/sla.txt")"
 
-if diff -u "$WORK/oracle.txt" "$WORK/sla.txt" > "$WORK/diff.txt"; then
-  echo "PASS cli: $(wc -l < "$WORK/oracle.txt") lines"
+step "build-asm object"
+python3 - "$WORK/unit.sa" "$WORK/runtime.sa" <<'PYEOF'
+import re, sys
+lines = open(sys.argv[1]).read().splitlines()
+sig = "i64"
+for line in lines:
+    m = re.match(r"@fn main\(\) -> (\S+)", line)
+    if m: sig = m.group(1)
+externs, seen = [], set()
+for line in lines:
+    if line.startswith("@extern "):
+        name = line.split("(")[0]
+        if name not in seen:
+            seen.add(name); externs.append(line)
+open(sys.argv[2], "w").write("// generated: runtime externs + main real signature\n"
+    + f"@extern main() -> {sig}\n" + "\n".join(externs) + "\n")
+PYEOF
+timeout 600 "$SA" build-asm "$WORK/runtime.sa" --runtime -o "$WORK/runtime.s" 2> "$WORK/runtime.err" \
+  || { echo "RUNTIME BUILD FAILED"; tail -10 "$WORK/runtime.err"; exit 1; }
+sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 1900000000/' "$WORK/runtime.s"
+timeout 600 "$SA" build-asm "$WORK/unit.sa" --object -o "$WORK/unit_object.s" 2> "$WORK/build_object.err" \
+  || { echo "OBJECT BUILD FAILED"; tail -10 "$WORK/build_object.err"; exit 1; }
+sed -i 's/.equ SA_HEAP_BYTES, 268435456/.equ SA_HEAP_BYTES, 1900000000/' "$WORK/unit_object.s"
+timeout 280 as -o "$WORK/runtime.o" "$WORK/runtime.s" && timeout 280 as -o "$WORK/unit_object.o" "$WORK/unit_object.s" && ld -o "$WORK/unit_object.bin" "$WORK/unit_object.o" "$WORK/runtime.o" \
+  || { echo "OBJECT LINK FAILED"; exit 1; }
+step "sla run object"
+(ulimit -s unlimited; timeout 280 "$WORK/unit_object.bin" > "$WORK/sla_object.txt" 2> "$WORK/sla_object_err.log") \
+  || { echo "SLA OBJECT RUN FAILED"; tail -5 "$WORK/sla_object_err.log"; exit 1; }
+grep -h "fn-size\|fn_size\|peak" "$WORK/build.err" "$WORK/build_object.err" > "$WORK/fn_size.txt" || true
+cat "$WORK/fn_size.txt"
+
+ok=1
+diff -u "$WORK/oracle.txt" "$WORK/sla.txt" > "$WORK/diff.txt" || ok=0
+diff -u "$WORK/oracle.txt" "$WORK/sla_object.txt" > "$WORK/diff_object.txt" || ok=0
+if [ "$ok" = 1 ]; then
+  echo "PASS cli: $(wc -l < "$WORK/oracle.txt") lines whole+object 0 diff" | tee "$WORK/verdict.txt"
 else
-  echo "FAIL cli: $(grep -c '^[+-]' "$WORK/diff.txt") diff lines"
+  echo "FAIL cli whole diff lines: $(grep -c '^[+-]' "$WORK/diff.txt") object diff lines: $(grep -c '^[+-]' "$WORK/diff_object.txt")" | tee "$WORK/verdict.txt"
   head -80 "$WORK/diff.txt"
   exit 1
 fi

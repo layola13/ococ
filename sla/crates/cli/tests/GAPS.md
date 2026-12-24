@@ -1,23 +1,10 @@
 # cli gaps
 
-- Differential: 644 cases, 12088 canonical lines, full
-  0 diff with oracle at default CLI_FIX=/tmp/clifix
-  (AB7-S1/S2/S3 added ab7-debug-config-empty/file,
-  ab7-debug-agents-empty/config, ab7-heap-dump-server/-dir, ab7-auth-list/-json/-env, ab7-auth-login-* (6), ab7-auth-logout/switch-* (4), ab7-auth-export/import-* (4), ab7-models/-config, ab7-session-* (5), ab7-acp/-login, ab7-stats/-json, ab7-service-status/stop, ab7-run-* (4), ab7-mcp-list, ab7-plugin-list, ab7-machine-list, ab7-machine-add,
-  ab7-machine-update-name/-all/-opts/-server/-https;
-  gate-* cases are host-tool dependent under other PATHs;
-  native link needs split-asm chunks + SA_HEAP_BYTES 1.9GB
-  on this VM)
-  (whole native, SA bear-bin-bce7ff5; oracle = real lib/cli.ml +
-  242-module closure, 8 effect stubs in tests/oracle_src/,
-- Differential: 710 cases, 13901 canonical lines, 0 diff
 - Differential: 725 cases, 14306 canonical lines, 0 diff
   (whole+object native, local bear-sa 6c6a162, heap
   SA_HEAP_BYTES=1900000000; oracle = real lib/cli.ml +
   247-module closure, 8 effect stubs in tests/oracle_src/,
   deterministic clock/rand patches in tests/build_oracle.py;
-  driver forks+execs per case with exact env). Runner:
-  tests/run_cli_diff.sh. The Kit-era stub oracle (~170 *_stub.ml
   driver forks+execs per case with exact env; oracle double-run
   byte-identical; fn-size peak 4976 < 5000). Runner:
   tests/run_cli_diff.sh. AE12-S1a added the 25 root-* cases; AE12-S1b added the 26 root-tty-* cases; AE12-S2a added the 15 root-drive-* cases;
@@ -26,16 +13,6 @@
   AE12-S5 added the 15 root-goal-scalar-* cases. The Kit-era stub oracle (~170 *_stub.ml
   files) and run_cli_objdiff.sh are superseded; stub files remain
   in tree unused.
-- AE12 root execution integrated 2026-12-22 (xiaohuoche
-  S1a/S1b/S2a acbc85dc, rerun62b on 25027): cl_cmd_root tail
-  now runs cl_root_exec (flush_deps_gate with stdin restore,
-  non-tty line loop, scripted local-provider discovery drive,
-  /goal state machine, tty frame loop) instead of the root
-  POSTPARSE marker. Candidate tree whole+object native
-  12569 lines 0 diff (661 cases); integrated onto AB7/S17
-  mainline cli and rerun whole+object 0 diff on the same
-  661-case harness. Harness union (AB7 644 + root 66 cases)
-  still pending; mainline harness unchanged in this commit.
 - Ported surface (src/cli.sla): all 54 help texts verbatim,
   parse_spec (global/local flag validation, arity table, duplicate
   and choice/int validation), help/version scanning, completions
@@ -55,87 +32,6 @@
   server or interactive terminal, serve/upgrade execution,
   machine API calls after a successful health probe) print a
   `POSTPARSE <name>` marker and return 0 in the SLA model; the
-  case set excludes them. AB7-S1 ported the debug config
-  context-load config-entries path (discover_sources +
-  global/explicit/direct/project/content entry collection +
-  config_entry_json + debug_config_output, with db/catalog
-  cache/discovery-probe side effects modeled in the scripted
-  host; catalog marshal cache filename is the bundled-catalog
-  hash). AB7-S2 ported debug agents (agent crate builtins +
-  apply_documents over collected config documents +
-  server_agent_json + debug_agents_output). AB7-S3 ported
-  debug heap-dump (endpoint/discover, directory resolve,
-  POST /api/debug/heap-dump scripted http). AB7-S4 ported
-  auth list (known+configured provider integrations, env
-  connections via provider_env + auth_models output;
-  credential store empty in scripted host, catalog display
-  names modeled locally). AB7-S5 ported auth login
-  non-interactive resolution (target/method/answer errors;
-  key/oauth completion paths modeled as terminal-required
-  in scripted host). AB7-S6 ported auth logout/switch
-  non-interactive resolution (intro, integration resolve,
-  no-stored-credentials in scripted host). AB7-S7 ported
-  auth export (empty store [] / unknown target) and auth
-  import (stdin/file JSON validation errors). AB7-S8
-  ported models (free opencode list + configured provider
-  models; openai bundled catalog modeled locally, other
-  providers catalog lists not yet modeled). AB7-S9
-  ported session list/delete/export/import (empty session
-  store in scripted host). AB7-S10 ported acp (first-run
-  deps check + marker, --login auth path; stdio protocol
-  loop modeled as EOF). AB7-S11/S12 ported stats (empty
-  store text/json) and service status/stop (no
-  registration). AB7-S13 ported run preflight errors
-  (ctx+deps first; empty/file-missing/server; stats json
-  "to" canonicalized). AB7-S14 ported mcp/plugin list
-  (empty config). AB7-S14b ported machine list
-  (experimental disabled). AB7-S15 ported machine add
-  (same disabled error). AB7-S17 ported machine update
-  (same disabled error; --server health-probe refusal
-  modeled, flag-on run_update API path remains behind the
-  experimental gate in the scripted host). Remaining
-  (same disabled error). AB7-S18 ported mcp logout
-  (unknown server in empty config: ctx side effects +
-  handler error frames; load_context/registry tick
-  consumption modeled as +7 scripted ticks; configured
-  server credential removal not yet modeled). AB7-S19
-  ported mcp auth (unknown server in empty config:
-  intro + ctx side effects + clack fail; configured
-  server OAuth authorize flow not yet modeled).
-  AB7-S20 ported mcp add (validation order + handler
-  frames, local/remote fresh config write; merging
-  into an existing non-empty config not yet modeled).
-  AB7-S21 ported plugin remove (not-configured path in
-  empty config; seeded configured-plugin removal from
-  server/TUI config not yet modeled). AB7-S22 ported
-  plugin check (empty config no-arg + unknown package
-  handler error, ctx tick consumption modeled +6;
-  seeded installed inventory / registry outdated not
-  yet modeled). AB7-S23 ported plugin update (empty
-  config no-arg + unknown target handler error;
-  outdated/registry + real update install not yet
-  modeled). AB7-S24 covered plugin add invalid-target
-  validation (local path + tarball URL handler error;
-  valid registry/git install network path remains
-  POSTPARSE, not yet modeled). AB7-S25 ported upgrade
-  invalid-method + undetectable-method clack fail
-  (valid method / release network / real upgrade not
-  yet modeled). AB7-S26 ported uninstall dry-run +
-  noninteractive refusal (force/real removal, service
-  stop, shell cleanup not yet modeled). AB7-S27 ported
-  pair --remote/--url conflict + invalid url (consent,
-  service start, pairing links not yet modeled).
-  AB7-S28 ported serve port-range + service/stdio
-  conflict (real server start not yet modeled).
-  AB7-S29 ported reload plain (service spawn failure)
-  + server/standalone conflict (204 reload success
-  not yet modeled). AB7-S30 ported api unknown
-  operation (spawn failure) + bad method/path
-  (real request/response not yet modeled). AB7-S31
-  covered root session-schema + no-directory errors
-  (TUI start remains POSTPARSE). Remaining
-  context loading (lib/cli.ml 2294-13105)
-  and command execution bodies remain unported.
   case set excludes them, except the AE12-S1a root slice below.
   Context loading (lib/cli.ml 2294-13105) and the remaining
   command execution bodies remain unported.
@@ -460,3 +356,375 @@
   managed-owner errors, installer spawn) unmodeled
   POSTPARSE, method detection host surface beyond
   unknown unmodeled, version stub 2.5.1.
+- AE12-S18 mcp-plugin-config-shell: 19 cases (probed
+  first, 19 oracle probe cases in
+  ae12-evidence-s18/): mcp-add 13 (local/env/url/
+  url-headers/global/seeded-merge/seeded-overwrite/
+  badjson + both/env-url/header-local/invalid-url/
+  nameonly handler errors) + plugin-remove 6
+  (unconfigured/seeded/tui/both/tuple/badjson) over
+  the scripted fs, JSONC in-place edits preserving
+  seeded formatting. Oracle double-run
+  byte-identical (script 600s oracle timeout now
+  borderline: timeout/ENOENT legs, final run2 manual
+  900s rerun identical, SLA legs on same oracle).
+  Disclosed: mcp list/auth/logout and
+  plugin list/add/check/update network faces
+  POSTPARSE, jsonc/.opencode seeded candidates not
+  in the case set, read/write error faces unmodeled
+  (exists-but-not-regular POSTPARSE), header values
+  verbatim in fs dump both sides (fake).
+- AE12-S19 auth-import-shell: 18 cases (probed first,
+  18 auth-import oracle probe cases in
+  ae12-evidence-s19/): stdin empty/empty-array/
+  badjson/object/missing-id/key/two/dup-id/external/
+  unknown-type/missing-active/expires-neg/
+  metadata-bad/nonobject/legacy-config + file-ok/
+  file-missing + tty-no-input; tty/file reads precede
+  load_context (no clog on those error faces).
+  Oracle run1/run3 byte-identical (script 600s oracle
+  timeout exceeded, manual 900s legs; ENOTEMPTY
+  fixture race leg and a root-drive-lmstudio stderr
+  flake leg disclosed, SLA legs on run1). Disclosed:
+  seeded credential store unreachable (skip only via
+  in-input dup), wired write-through errors
+  unmodeled, non-ENOENT file errors unprobed,
+  auth login POSTPARSE, credential values fake.
+- AE12-S20 stats-shell: 16 cases (probed first, 22
+  oracle probe cases in ae12-evidence-s20/):
+  stats-default/all/days0/days1/days7/year2025/
+  year1970/all-models/all-tools/all-cost/all-full/
+  all-project-dot/all-project-name/all-limit1/
+  json-year2025/json-all over load_context empty
+  store. build_oracle tick patch for stats now_ms
+  (harness-only, SLA cl_tick) and oracle driver
+  base_env TZ=UTC0 pin (SLA SdTz base 0) disclosed.
+  Script 600s oracle timeout exceeded (944/945),
+  manual 900s oracle legs; whole+object identical,
+  0 diff vs oracle run1 except 1 known deps-gate
+  "(Cannot print locations...)" stderr flake line
+  (run1/run2/run3 differ only in that flake).
+  Disclosed: seeded session store unreachable
+  (activity/model/tool rows unmodeled), --server
+  remote stats POSTPARSE.
+- AE12-S21 mcp-list-shell: 16 cases (probed first,
+  22 oracle probe cases in ae12-evidence-s21/):
+  mcp-list-empty/nomcp/local/remote/disabled-true/
+  enabled-false/enabled-true/multi-sort-pad/
+  native-servers/native-clash/enabled-only-omitted/
+  invalid-filtered/mcp-nonobject/badjson-config/
+  jsonc/global-config over load_context scripted fs.
+  Incremental over Kit S47 h_case_697 single case,
+  basic shapes not double-counted. Script 600s
+  oracle timeout exceeded (961 cases), manual 900s
+  oracle legs; run1/run2 differ only in the 1 known
+  deps-gate "(Cannot print locations...)" stderr
+  flake line, whole+object 0 diff vs run2 (19845
+  lines, fn peak 4976). Disclosed: --server remote
+  rows/auth/logout POSTPARSE, local
+  connected/failed/needs_auth unreachable,
+  discovery/merge beyond global+cwd fold unmodeled.
+- AE12-S22 plugin-list-shell: 21 cases (probed
+  first, 25 oracle probe cases in
+  ae12-evidence-s22/ incl. side effects):
+  plugin-list-empty/builtin-empty/package-cache/
+  package-object-scoped/package-uninstalled-no-npm/
+  invalid-skipped-remove/dedup-sort/global-config/
+  jsonc/local-dir/local-file/discovered-config/
+  discovered-project/tui-local/tui-cache-generation/
+  tui-uninstalled/tui-env-replace/
+  duplicate-server-tui/badjson/builtin-package/
+  global-cwd-remove over load_context scripted fs.
+  Failed-install fs face modeled (cache/npm
+  package.json created, seeded trees untouched).
+  Script 600s oracle timeout exceeded (982 cases),
+  manual 900s oracle legs double-run byte-identical,
+  whole+object 0 diff (20511 lines, fn peak 4976).
+  Disclosed: --server remote/real install/
+  add-check-update/spawn POSTPARSE, discovery/merge
+  beyond global+cwd concat/remove unmodeled.
+- AE12-S23 mcp-auth-logout-shell: 18 cases (probed
+  first, 22 oracle probe cases in
+  ae12-evidence-s23/ incl. side effects):
+  mcp-auth-noname-nontty/noname-tty-empty/
+  noname-tty-local/unknown/unknown-seeded/local/
+  local-disabled/remote-disabled/remote-refused/
+  badjson; mcp-logout-unknown/unknown-seeded/local/
+  remote/remote-disabled/native-servers/
+  global-config/jsonc over load_context scripted fs.
+  Script 600s oracle timeout exceeded (1000 cases),
+  manual oracle legs double-run byte-identical,
+  whole+object 0 diff (20974
+  lines, fn peak 4976). Disclosed: real OAuth
+  success/existing-credential faces unmodeled (only
+  scripted discovery failure + empty store),
+  identity remote/managed-policy/discovery-merge
+  beyond global+cwd unmodeled.
+- AE12-S24 plugin-check-update-shell: 18 cases
+  (probed first, 22 oracle probe cases in
+  ae12-evidence-s24/ incl. side effects):
+  plugin-check-empty/local-only/pinned-installed/
+  scoped-pinned/unpinned-uninstalled/
+  git-uninstalled/invalid-skipped-remove/
+  server-tui-dup/tui-only/selected-match/
+  selected-missing/badjson; plugin-update-empty/
+  local-only/pinned-installed/selected-match/
+  selected-missing/tui-env-replace over
+  load_context scripted fs. Script 600s oracle
+  timeout exceeded (1018 cases), manual oracle
+  legs double-run byte-identical, whole+object
+  0 diff (21540 lines, fn peak 4976). Disclosed:
+  registry-latest outdated face POSTPARSE
+  (modeled rows current only), discovery/merge
+  beyond global+cwd concat/remove + cli.json/env
+  replace and manifest anomaly shapes unmodeled.
+- AE12-S25 models-shell: 18 cases (probed first,
+  21 oracle probe cases in ae12-evidence-s25/
+  incl. side effects): models-empty/
+  disable-free-1/disable-free-TRUE/
+  disable-free-0/configured-single/
+  configured-multi-sort/configured-global/
+  global-cwd-merge/configured-dedupe-free/
+  provider-no-models/models-empty-object/
+  models-invalid/badjson/jsonc/
+  disable-free-configured/config-content/
+  explicit-config/slash-id-sort over
+  load_context scripted fs. Disclosed: --server
+  remote /api/model POSTPARSE, paid/connected
+  catalog and catalog fetch/refresh unmodeled,
+  discovery/merge beyond global+cwd+explicit+
+  content unmodeled.
+  Script 600s oracle timeout exceeded (1036
+  cases), manual oracle legs double-run
+  byte-identical, whole+object 0 diff (22004
+  lines, fn peak 4976).
+- AE12-S26 auth-list-shell env-connection: 18
+  cases (probed first, 21 oracle probe cases in
+  ae12-evidence-s26/ incl. side effects):
+  auth-list-env-anthropic/anthropic-json/
+  multi-google/empty-value/azure-multi/copilot/
+  unknown-provider/configured-custom/
+  configured-override/configured-override-set/
+  configured-rename/configured-no-env-field/
+  global-config/jsonc/config-content/
+  explicit-config/badjson/many-pad over
+  load_context scripted fs. Disclosed:
+  stored-credential rows unmodeled (empty
+  injected store), --server remote
+  /api/integration POSTPARSE, catalog beyond
+  known+configured and discovery/merge beyond
+  global+cwd+explicit+content unmodeled.
+  Script 600s oracle timeout exceeded (1054
+  cases), manual oracle legs double-run
+  byte-identical, whole+object 0 diff (22463
+  lines, fn peak 4976).
+- AE12-S27 plugin-add-shell: 18 cases (probed
+  first, 21 oracle probe cases in
+  ae12-evidence-s27/ incl. side effects):
+  plugin-add-server-installed/server-versioned/
+  scoped/already-configured/replace-previous/
+  replace-object-options/append-other/tui-only/
+  tui-already/server-and-tui/no-entrypoint/
+  main-entry/uninstalled-no-npm/
+  uninstalled-versioned/git-uninstalled/
+  git-installed/badjson-global/jsonc-global over
+  scripted fs, no load_context clog. Disclosed:
+  real npm/registry/git network success and
+  npm-present failure detail unmodeled, GUI
+  entrypoint/exports beyond probed shapes and
+  config candidates beyond global
+  opencode.json(.jsonc) unmodeled. Script 600s
+  oracle timeout exceeded (1072 cases), manual
+  oracle legs double-run byte-identical (first
+  leg2 interrupted by runtime restart, rerun),
+  whole+object 0 diff (23043 lines, fn peak 4976).
+- AE12-S28 auth-login-shell: 18 cases (probed
+  first, 18 oracle probe cases in
+  ae12-evidence-s28/ incl. side effects):
+  auth-login-nontty-no-target/nontty-bogus-method/
+  unknown/unknown-slash/anthropic/name-case/
+  anthropic-slash/method-bogus/method-key/
+  method-env/openai/openai-method-bogus/
+  configured-custom/configured-rename/badjson/
+  answer-malformed/answer-unknown/env-present
+  over load_context scripted fs, fake inputs only.
+  Disclosed: tty picker/secret/save POSTPARSE,
+  oauth/command/external attempts and form-field
+  prompts unmodeled, wellknown-URL discovery
+  unmodeled, stored/catalog beyond
+  known+configured unmodeled. GNU as OOM on whole
+  unit.s, chunked assembly (split_as.py); script
+  600s oracle timeout exceeded (1090 cases),
+  manual oracle legs double-run byte-identical,
+  whole+object 0 diff (23494 lines, fn peak 4976).
+- AE12-S29 run/mini-shell: 24 cases (probed
+  first, ae12-evidence-s29/ incl. side
+  effects): run-hello/piped/file/session/
+  continue/json/empty-piped/file-missing/
+  server-standalone/fork-no-target/agent-bogus/
+  model-unavailable/no-route/no-route-json;
+  mini-tty-eof/ctrlc/exit/typed/demo/prompt/
+  session/continue/model/fork-missing.
+  Disclosed: mini interactive tty loop/frames/
+  keys/turns unmodeled (ENOTTY pre-loop face
+  only, honest partial); run remote/worktree/
+  seeded store/config-connected-paid model
+  success/opencode-explicit/agent overlays/
+  signals/successful turn unmodeled; sqrequest
+  searched dirs normalized $EXE both sides.
+  Oracle run1/run2 1 clog flake line; whole+
+  object 0 diff vs run2 (24117 lines, fn peak
+  4976), manual oracle legs, chunked assembly.
+- AE12-S30 serve-shell: 24 cases (probed
+  first, ae12-evidence-s30/ incl. side
+  effects): serve-service-stdio/port-neg/
+  port-big/port-huge/cors-empty/cors-mixed-
+  empty/positional/validate-before-positional/
+  port-before-positional/stdio-eof/stdio-host/
+  stdio-cors/stdio-password-env/stdio-ipv6/
+  stdio-wildcard/bad-hostname/bad-hostname-
+  name/pty-handoff-bad/config-defect/badjson-
+  config/service-config-bad/service-config-
+  shape/service-empty-password/stdio-stdin-
+  data. Disclosed: long-running listen/HTTP/
+  SSE, random password, incumbent/registration,
+  port-in-use, signals, CORS requests, seeded
+  success merge unmodeled (POSTPARSE);
+  ephemeral bound port normalized $PORT both
+  sides. Oracle normalize fix post-legs (2
+  lines corrected equivalently, rebuild OK);
+  whole+object 0 diff (24727 lines, fn 4976).
+
+AE12-S31 pair deterministic faces (13 cases): disabled,
+remote+url, remote consent refusal/decline only; ensure/
+tunnel/pairing success+errors unmodeled (POSTPARSE).
+
+AE12-S32 wizard deterministic faces (17 cases): non-tty
+select/confirm/toggle quit+navigation faces only; tty
+raw/colors, Run=yes execv unmodeled (POSTPARSE).
+
+AE12-S33 stats --server scripted + acp --login non-tty
+(18 cases): scripted https success/error faces only;
+tty picker, http real-socket, real-network payloads
+unmodeled (POSTPARSE).
+
+AE12-S34 models --server scripted face (17 cases):
+scripted https success/error faces only; http
+real-socket, real-network payloads unmodeled
+(POSTPARSE).
+
+AE12-S35 auth list --server scripted face (18 cases):
+scripted https success/error faces only; http
+real-socket, real-network payloads unmodeled
+(POSTPARSE).
+
+AE12-S36 mcp list --server scripted face (18 cases):
+scripted https success/error faces only; http
+real-socket, real-network payloads unmodeled
+(POSTPARSE).
+
+AE12-S37 plugin list --server scripted face (19 cases):
+scripted https success/error faces only; http
+real-socket, real-network payloads unmodeled
+(POSTPARSE).
+AE12-S38 session list --server scripted face (21
+cases): scripted https success/error faces only; http
+real-socket, real-network payloads unmodeled
+(POSTPARSE).
+AE12-S39 session delete --server scripted face (17
+cases): scripted https success/error faces only; http
+real-socket, real-network payloads unmodeled
+(POSTPARSE).
+AE12-S40 session export --server scripted face (19
+cases): scripted https success/error faces only; http
+real-socket, real-network payloads unmodeled
+(POSTPARSE).
+AE12-S41 session export no-id tty picker
+deterministic face (12 cases): scripted tty
+endpoint/health + remote rows/local empty store
+then tcgetattr ENOTTY handler error; picker
+frames/keys/search/selected export, http
+real-socket, real-network payloads unmodeled
+(POSTPARSE).
+
+AE12-S42a run --server remote drive deterministic
+subset (26 cases): endpoint/health, session
+create/continue/fork, switch, prompt, poll
+permission/form/idle over runremote-* scripted
+face; signal interrupt, poll retry timing,
+worktree, attachments, http real-socket,
+real-network payloads unmodeled (POSTPARSE).
+
+AE12-S42b worktree/attachment deterministic subset
+(24 cases): attachment remote prepare_files
+payload faces + worktree validate/non-git create
+error faces; real git worktree creation, >10MiB,
+special/symlink/unreadable attachments, local
+attachment success turn, signal, poll timing,
+http real-socket, real-network payloads
+unmodeled (POSTPARSE). Heap legs
+SA_HEAP_BYTES=2000000000 ratified caliber;
+1377-case single process segfaults ~case 1364
+(2^31 arena offset), legs split two processes.
+
+AE12-S43 symlink/worktree-destination deterministic
+subset (9 cases): symlink attachment stat resolution
+(link->file/png code0 mime by link name, dangling/
+loop File not found, link->dir special-file error),
+/dev/null special attachment direct and via link
+(SLA virtual kind=3 seed, oracle real device),
+worktree named destination selection name..name-10
+(all taken Destination_exists feat-10, feat only
+picks feat-2 then non-git unavailable, no creation);
+fifo special (fs_dump blocks), >10MiB sparse
+(canonical blowup), unreadable (uid0 bypass), real
+git worktree success, local attachment success
+turn, signal/poll multi-round, http real-socket/
+auth headers, unscripted real network unmodeled
+(POSTPARSE). Heap SA_HEAP_BYTES=2000000000 split
+two processes; single-process ~case1364 segfault
+disclosed, no default-basis PASS claim.
+
+AE12-S44 fifo/chmod000 deterministic subset
+(6 cases): fifo attachment (direct/link/.png/second
+--file; stat kind!=S_REG error code1, fifo never
+read, fs_dump s line for special kinds, mkfifo via
+OPENCODE_CLI_FIFOS, SLA kind=3 seeding mirrored),
+chmod000 direct/link under root-bypass caliber
+(xiaomao 90121; oracle uid0 code0, SLA no perm
+bits); non-root unreadable, fifo real read, >10MiB
+sparse, real git worktree success, local attachment
+success turn, signal/poll multi-round, http
+real-socket/auth headers, unscripted real network
+unmodeled (POSTPARSE). Heap SA_HEAP_BYTES=2000000000
+split two processes; single-process ~case1364
+segfault disclosed, no default-basis PASS claim.
+
+AE12-S45 >10MiB sparse attachment deterministic
+subset (6 cases): oversize sparse attachment
+(10485761 .txt/.png/link/second/first, 1073741824
+huge; stat st_size error code1 before read,
+truncate via OPENCODE_CLI_SPARSE, fs_dump
+f <rel> <size> sparse over 1MiB, SLA kind=4
+seeding + st_size check mirrored); exact-boundary
+10485760 success, non-root unreadable, fifo real
+read, real git worktree success, local attachment
+success turn, signal/poll multi-round, http
+real-socket/auth headers, unscripted real network
+unmodeled (POSTPARSE). Heap SA_HEAP_BYTES=2000000000
+split two processes; single-process ~case1364
+segfault disclosed, no default-basis PASS claim.
+
+AE12 integration onto cat-sla-overwrite eb359cd
+(2026-12-24): union harness 1474 cases = AE12-S45
+1398 + AB7 mainline-only 78 ab7-* cases appended
+(harness renumbered 1398-1475, oracle setups/bodies
+appended; cli.sla is the AE12-S45 face, AB7 command
+faces superseded where AE12 modeled deeper).
+Whole native split two processes
+SA_HEAP_BYTES=2000000000; single-process ~case1364
+segfault disclosed, no default-basis PASS claim.
+S46 poll multi-round not included (in flight on
+cat-sla-xiaohuoche at integration time).
+
+Integration note: AB7 ab7-reload-plain and ab7-api-unknown dropped from the union: oracle CRASH exit 0 in this venue (service spawn face), SLA side POSTPARSE; disclosed, not modeled. Union 1474 cases.

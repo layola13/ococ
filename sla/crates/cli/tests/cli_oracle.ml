@@ -30,7 +30,8 @@ let io_root = fix_root ^ "-io"
 
 let esc s = Printf.sprintf "%S" s
 
-let normalize_ts_gen needle s =
+let normalize_ts s =
+  let needle = "\"timestamp\":" in
   let nl = String.length needle in
   let buf = Buffer.create (String.length s) in
   let i = ref 0 in
@@ -46,10 +47,6 @@ let normalize_ts_gen needle s =
     end
   done;
   Buffer.contents buf
-
-let normalize_ts s =
-  normalize_ts_gen "\"from\": "
-    (normalize_ts_gen "\"to\": " (normalize_ts_gen "\"timestamp\":" s))
 
 let normalize_debug s =
   let needle = "opencode-debug-" in
@@ -172,10 +169,77 @@ let normalize_svc_rows s =
     |> String.concat "\n"
   end
 
+(* AE12-S29: sqrequest searched exe-dir paths are venue
+   dependent; collapse the list to $EXE on both sides. *)
+let normalize_sqrequest s =
+  let needle = " Searched: " in
+  let tail = ". Also searched PATH" in
+  let find sub start =
+    let nl = String.length sub and ll = String.length s in
+    let rec go i =
+      if i + nl > ll then None
+      else if String.sub s i nl = sub then Some i
+      else go (i + 1)
+    in go start
+  in
+  match find needle 0 with
+  | None -> s
+  | Some i ->
+      (match find tail (i + String.length needle) with
+       | None -> s
+       | Some j ->
+           String.sub s 0 (i + String.length needle) ^ "$EXE"
+           ^ String.sub s j (String.length s - j))
+
+(* AE12-S30: serve --stdio --port 0 prints the ephemeral bound
+   port in {"url":"http://HOST:PORT"}; canonical output reduces
+   it to $PORT on both sides (disclosed). *)
+let normalize_serve_url s =
+  let needle = "{\"url\":\"http://" in
+  let find sub start =
+    let nl = String.length sub and ll = String.length s in
+    let rec go i =
+      if i + nl > ll then None
+      else if String.sub s i nl = sub then Some i
+      else go (i + 1)
+    in go start
+  in
+  match find needle 0 with
+  | None -> s
+  | Some i when i > 0 && s.[i - 1] <> '\n' -> s
+  | Some i ->
+      let start = i + String.length needle in
+      (* port colon: after ']' for [::1], else first colon
+         followed by digits (host has no colon otherwise) *)
+      let rec colon j =
+        if j >= String.length s then None
+        else if s.[j] = ']' && j + 2 < String.length s
+                && s.[j + 1] = ':'
+                && s.[j + 2] >= '0' && s.[j + 2] <= '9'
+        then Some (j + 1)
+        else if s.[j] = ':' && j + 1 < String.length s
+                && s.[j + 1] >= '0' && s.[j + 1] <= '9'
+                && (j = start || s.[j - 1] <> ':')
+        then Some j
+        else colon (j + 1)
+      in
+      (match colon start with
+       | None -> s
+       | Some j ->
+           let rec digits k =
+             if k < String.length s && s.[k] >= '0' && s.[k] <= '9'
+             then digits (k + 1) else k
+           in
+           let k = digits (j + 1) in
+           if k + 1 < String.length s && s.[k] = '"' && s.[k + 1] = '}'
+           then String.sub s 0 (j + 1) ^ "$PORT"
+                ^ String.sub s k (String.length s - k)
+           else s)
+
 let normalize s =
   let s =
-    normalize_svc_rows
-      (normalize_ids (strip_thread_report (normalize_debug (normalize_ts s))))
+    normalize_serve_url (normalize_sqrequest (normalize_svc_rows
+      (normalize_ids (strip_thread_report (normalize_debug (normalize_ts s))))))
   in
   let fl = String.length fix_root in
   let buf = Buffer.create (String.length s) in
@@ -346,12 +410,17 @@ let rec mkdir_p path =
   end
 
 let rec rm_rf path =
-  if Sys.file_exists path then
-    match (Unix.lstat path).Unix.st_kind with
-    | Unix.S_DIR ->
-        Array.iter (fun name -> rm_rf (Filename.concat path name)) (Sys.readdir path);
-        Unix.rmdir path
-    | _ -> Unix.unlink path
+  (* AE12-S43: lstat-based existence so dangling/loop
+     symlinks are unlinked (Sys.file_exists follows
+     links and left them, breaking rmdir). *)
+  match (try Some (Unix.lstat path) with Unix.Unix_error _ -> None) with
+  | None -> ()
+  | Some st ->
+      (match st.Unix.st_kind with
+       | Unix.S_DIR ->
+           Array.iter (fun name -> rm_rf (Filename.concat path name)) (Sys.readdir path);
+           Unix.rmdir path
+       | _ -> Unix.unlink path)
 
 let fs_dump () =
   let lines = ref [] in
@@ -370,6 +439,11 @@ let fs_dump () =
         List.iter (fun n -> walk (if rel = "" then n else rel ^ "/" ^ n)) names
     | Unix.S_LNK ->
         lines := ("l " ^ rel ^ " -> " ^ normalize (Unix.readlink abs)) :: !lines
+    | Unix.S_FIFO | Unix.S_SOCK | Unix.S_CHR | Unix.S_BLK ->
+        (* AE12-S44: special files are never read (fifo read
+           blocks); dump a bare special line, mirrored by the
+           SLA harness kind=3 line. *)
+        lines := ("s " ^ rel) :: !lines
     | _ ->
         let is_db =
           Filename.check_suffix rel ".db" || Filename.check_suffix rel ".db-wal"
@@ -386,22 +460,17 @@ let fs_dump () =
           && String.sub base 0 15 = "opencode-debug-"
           && Filename.check_suffix base ".log"
         in
-        let is_service_stderr =
-          String.length base > 17
-          && String.sub base 0 17 = "opencode-service-"
-          && Filename.check_suffix base ".stderr"
-        in
         let rel =
           if is_debug_log then
             Filename.concat (Filename.dirname rel) "opencode-debug-TS.log"
-          else if is_service_stderr then
-            Filename.concat (Filename.dirname rel) "opencode-service-X.stderr"
           else rel
         in
         (* AE12-S1a: bundled-catalog background decode artifacts
-           + sqlite wal/shm sidecars are timing artifacts;
-           dropped on both sides (disclosed in tests/GAPS.md). *)
+           (gzip subprocess temp files + decoded marshal cache);
+           presence depends on thread timing vs process exit, so
+           the fs dump drops them on both sides (disclosed). *)
         let is_catalog_artifact =
+          let base = Filename.basename rel in
           (String.length base > 14
            && String.sub base 0 14 = "catalog-fetch-"
            && Filename.check_suffix base ".tmp")
@@ -409,11 +478,23 @@ let fs_dump () =
               && String.sub base 0 16 = "catalog-decoded-"
               && Filename.check_suffix base ".marshal")
         in
+        (* AE12-S1a: sqlite wal/shm sidecars are checkpoint-
+           timing artifacts (present only when close raced the
+           dump); dropped on both sides, disclosed. *)
         let is_db_sidecar =
           Filename.check_suffix rel ".db-wal"
           || Filename.check_suffix rel ".db-shm"
         in
         if is_catalog_artifact || is_db_sidecar then ()
+        else if (Unix.lstat abs).Unix.st_size > 1048576 then
+          (* AE12-S45: sparse/large regular files dump size
+             only, never content (existing f-lines max 1550B,
+             threshold perturbs no old case); mirrored by the
+             SLA harness kind=4 line. *)
+          lines :=
+            Printf.sprintf "f %s %d sparse" rel
+              (Unix.lstat abs).Unix.st_size
+            :: !lines
         else if is_db then lines := ("f " ^ rel ^ " db") :: !lines
         else if is_cache then lines := ("f " ^ rel ^ " cache") :: !lines
         else if is_debug_log then lines := ("f " ^ rel ^ " debuglog") :: !lines
@@ -527,6 +608,16 @@ let run_case id =
             if mode = "seed-rows-continue" then
               add "GET" seed_url 200
                 "[{\"id\":\"ses_seed0000000000000000000001\",\"title\":\"Seed\",\"time\":{\"created\":1700000000000,\"updated\":1700000000000}}]"
+            else if
+              (String.length mode >= 8 && String.sub mode 0 8 = "session-")
+              || (String.length mode >= 14
+                  && String.sub mode 0 14 = "sesexp-picker-")
+            then
+              (* AE12-S38: session list --server scripts its own
+                 /api/session response; the seed script on the
+                 same limit=100 URL would shadow it (first
+                 match wins), so skip the seed for session-*. *)
+              ()
             else add "GET" seed_url 200 "[]";
             (match mode with
              | "exit" -> ()
@@ -619,6 +710,320 @@ let run_case id =
                  add "GET" (base ^ "/api/experimental/machine") 403 "{\"_tag\":\"ForbiddenError\",\"message\":\"disabled\"}"
              | "machine-unexpected" ->
                  add "GET" (base ^ "/api/experimental/machine") 200 "{\"data\":{}}"
+             | "models-ok" ->
+                 add "GET" (base ^ "/api/model") 200
+                   "{\"data\":[{\"providerID\":\"zeta\",\"id\":\"b-model\"},{\"providerID\":\"acme\",\"id\":\"m1\"},{\"providerID\":\"zeta\",\"id\":\"b-model\"},{\"id\":\"no-provider\"},{\"providerID\":\"acme\"},{\"providerID\":7,\"id\":\"bad-type\"},{\"providerID\":\"acme\",\"id\":\"a-model\"},\"junk\",42]}"
+             | "models-array" ->
+                 add "GET" (base ^ "/api/model") 200
+                   "[{\"providerID\":\"openai\",\"id\":\"gpt-x\"},{\"providerID\":\"anthropic\",\"id\":\"claude-y\"}]"
+             | "models-sort" ->
+                 add "GET" (base ^ "/api/model") 200
+                   "[{\"providerID\":\"acme\",\"id\":\"a/b\"},{\"providerID\":\"acme\",\"id\":\"a-b\"},{\"providerID\":\"acme\",\"id\":\"A1\"},{\"providerID\":\"Acme\",\"id\":\"z9\"}]"
+             | "models-empty-array" ->
+                 add "GET" (base ^ "/api/model") 200 "[]"
+             | "models-empty-body" ->
+                 add "GET" (base ^ "/api/model") 200 ""
+             | "models-object" ->
+                 add "GET" (base ^ "/api/model") 200 "{\"x\":1}"
+             | "models-data-object" ->
+                 add "GET" (base ^ "/api/model") 200 "{\"data\":{}}"
+             | "models-500" ->
+                 add "GET" (base ^ "/api/model") 500
+                   "{\"message\":\"boom models\"}"
+             | "models-500-nomsg" ->
+                 add "GET" (base ^ "/api/model") 500 "{}"
+             | "models-badjson" ->
+                 add "GET" (base ^ "/api/model") 200 "not json"
+             | "auth-ok" ->
+                 add "GET" (base ^ "/api/integration") 200
+                   "{\"data\":[{\"id\":\"zeta\",\"name\":\"Zeta Long Name\",\"connections\":[{\"type\":\"credential\",\"id\":\"cred1\",\"label\":\"Work Key\",\"method\":\"key\"},{\"type\":\"env\",\"name\":\"ZETA_KEY\"},{\"type\":\"credential\",\"id\":\"credX\",\"label\":\"No Method\"},{\"type\":\"env\"},{\"type\":\"oauth\",\"name\":\"x\"},\"junk\"]},{\"id\":\"acme\",\"name\":\"Acme\",\"connections\":[{\"type\":\"env\",\"name\":\"ACME_KEY\"},{\"type\":\"credential\",\"id\":\"cred2\",\"label\":\"Personal\",\"method\":\"oauth\"}]},{\"id\":\"noconn\",\"name\":\"No Conn\",\"connections\":[]},{\"id\":\"noname\",\"connections\":[{\"type\":\"env\",\"name\":\"X_KEY\"}]},{\"id\":7,\"name\":\"Bad Id\",\"connections\":[{\"type\":\"env\",\"name\":\"Y_KEY\"}]},\"junk\",42,{\"id\":\"acme\",\"name\":\"Acme\",\"connections\":[{\"type\":\"env\",\"name\":\"ACME_KEY\"}]},{\"id\":\"badconn\",\"name\":\"Bad Conn\",\"connections\":\"nope\"},{\"id\":\"emptyconn\",\"name\":\"Empty Conn\",\"connections\":[{\"type\":\"env\"}]}]}"
+             | "auth-array" ->
+                 add "GET" (base ^ "/api/integration") 200
+                   "[{\"id\":\"openai\",\"name\":\"OpenAI\",\"connections\":[{\"type\":\"env\",\"name\":\"OPENAI_API_KEY\"}]},{\"id\":\"anthropic\",\"name\":\"Anthropic\",\"connections\":[{\"type\":\"credential\",\"id\":\"credA\",\"label\":\"Main\",\"method\":\"key\"}]}]"
+             | "auth-empty-array" ->
+                 add "GET" (base ^ "/api/integration") 200 "[]"
+             | "auth-empty-body" ->
+                 add "GET" (base ^ "/api/integration") 200 ""
+             | "auth-object" ->
+                 add "GET" (base ^ "/api/integration") 200 "{\"x\":1}"
+             | "auth-data-object" ->
+                 add "GET" (base ^ "/api/integration") 200 "{\"data\":{}}"
+             | "auth-500" ->
+                 add "GET" (base ^ "/api/integration") 500
+                   "{\"message\":\"boom auth\"}"
+             | "auth-500-nomsg" ->
+                 add "GET" (base ^ "/api/integration") 500 "{}"
+             | "auth-badjson" ->
+                 add "GET" (base ^ "/api/integration") 200 "not json"
+             | "mcp-ok" ->
+                 add "GET" (base ^ "/api/mcp") 200 "{\"data\":[{\"name\":\"zeta\",\"title\":\"Zeta\",\"status\":{\"status\":\"connected\"}},{\"name\":\"acme\",\"status\":{\"status\":\"failed\",\"error\":\"boom conn\"}},{\"name\":\"authy\",\"status\":{\"status\":\"needs_auth\",\"error\":\"login first\"}},{\"name\":\"off\",\"status\":{\"status\":\"disabled\"}},{\"name\":\"pend\",\"status\":{\"status\":\"weird\"}},{\"name\":\"strconn\",\"status\":\"connected\"},{\"name\":\"strdis\",\"status\":\"disabled\"},{\"name\":\"strfail\",\"status\":\"failed\"},{\"name\":\"noerr\",\"status\":{\"status\":\"failed\"}},{\"name\":\"nostat\"},{\"name\":7,\"status\":\"connected\"},{\"status\":\"connected\"},\"junk\",42,{\"name\":\"acme\",\"status\":{\"status\":\"connected\"}}]}"
+             | "mcp-array" ->
+                 add "GET" (base ^ "/api/mcp") 200 "[{\"name\":\"openai\",\"status\":\"connected\"},{\"name\":\"anthropic\",\"status\":{\"status\":\"needs_auth\"}}]"
+             | "mcp-empty-array" ->
+                 add "GET" (base ^ "/api/mcp") 200 "[]"
+             | "mcp-empty-body" ->
+                 add "GET" (base ^ "/api/mcp") 200 ""
+             | "mcp-object" ->
+                 add "GET" (base ^ "/api/mcp") 200 "{\"x\":1}"
+             | "mcp-data-object" ->
+                 add "GET" (base ^ "/api/mcp") 200 "{\"data\":{}}"
+             | "mcp-500" ->
+                 add "GET" (base ^ "/api/mcp") 500 "{\"message\":\"boom mcp\"}"
+             | "mcp-500-nomsg" ->
+                 add "GET" (base ^ "/api/mcp") 500 "{}"
+             | "mcp-badjson" ->
+                 add "GET" (base ^ "/api/mcp") 200 "not json"
+             | "plugin-ok" ->
+                 add "GET" (base ^ "/api/plugin") 200 "{\"data\":[{\"id\":\"zeta\",\"source\":{\"type\":\"package\",\"target\":\"zeta-pkg\",\"version\":\"1.2.3\"}},{\"id\":\"acme\",\"source\":{\"type\":\"local\",\"path\":\"/opt/acme\"}},{\"id\":\"sdkplug\",\"source\":{\"type\":\"sdk\"}},{\"id\":\"core\",\"source\":{\"type\":\"builtin\"}},{\"id\":\"weird\",\"source\":{\"type\":\"mystery\"}},{\"id\":\"nosrc\"},{\"id\":\"strsrc\",\"source\":\"package\"},{\"source\":{\"type\":\"package\",\"target\":\"noid-pkg\"}},{\"id\":7,\"source\":{\"type\":\"local\",\"path\":\"/opt/badid\"}},{\"id\":\"noversion\",\"source\":{\"type\":\"package\",\"target\":\"nv-pkg\"}},{\"id\":\"notarget\",\"source\":{\"type\":\"package\",\"version\":\"2.0.0\"}},{\"id\":\"nopath\",\"source\":{\"type\":\"local\"}},{\"id\":\"hexver\",\"source\":{\"type\":\"package\",\"target\":\"hex-pkg\",\"version\":\"0123456789abcdef0123456789abcdef01234567\"}},\"junk\",42,{\"id\":\"acme\",\"source\":{\"type\":\"local\",\"path\":\"/opt/acme\"}}]}"
+             | "plugin-array" ->
+                 add "GET" (base ^ "/api/plugin") 200 "[{\"id\":\"openai\",\"source\":{\"type\":\"package\",\"target\":\"openai-pkg\",\"version\":\"3.0.0\"}},{\"id\":\"anthropic\",\"source\":{\"type\":\"sdk\"}}]"
+             | "plugin-empty-array" ->
+                 add "GET" (base ^ "/api/plugin") 200 "[]"
+             | "plugin-empty-body" ->
+                 add "GET" (base ^ "/api/plugin") 200 ""
+             | "plugin-object" ->
+                 add "GET" (base ^ "/api/plugin") 200 "{\"x\":1}"
+             | "plugin-data-object" ->
+                 add "GET" (base ^ "/api/plugin") 200 "{\"data\":{}}"
+             | "plugin-500" ->
+                 add "GET" (base ^ "/api/plugin") 500 "{\"message\":\"boom plugin\"}"
+             | "plugin-500-nomsg" ->
+                 add "GET" (base ^ "/api/plugin") 500 "{}"
+             | "plugin-badjson" ->
+                 add "GET" (base ^ "/api/plugin") 200 "not json"
+             | "session-ok" ->
+                 add "GET" seed_url 200
+                   "{\"data\":[{\"id\":\"ses_zeta\",\"title\":\"Zeta\\tTitle\\nLine\\rEnd\",\"projectID\":\"proj1\",\"location\":{\"directory\":\"/work/zeta\"},\"time\":{\"created\":1700000000000,\"updated\":1700003600000}},{\"id\":\"ses_acme\",\"time\":{\"created\":0,\"updated\":43200000}},{\"id\":\"ses_notime\",\"title\":\"No Time\"},{\"id\":\"ses_partial\",\"title\":\"Partial\",\"time\":{\"created\":86400000}},{\"id\":\"ses_badtime\",\"title\":\"Bad Time\",\"time\":{\"created\":\"x\",\"updated\":1.5}},{\"title\":\"noid\"},{\"id\":7},\"junk\",42,{\"id\":\"ses_acme\",\"title\":\"Dup\",\"projectID\":7,\"location\":\"x\",\"time\":{\"created\":1704067200000,\"updated\":1704067200000}},{\"id\":\"ses_locbad\",\"title\":\"\",\"location\":{\"directory\":7},\"time\":{\"created\":1704153600000,\"updated\":1704153600000}}]}"
+             | "session-array" ->
+                 add "GET" seed_url 200
+                   "[{\"id\":\"ses_openai\",\"title\":\"OpenAI\",\"time\":{\"created\":1700000000000,\"updated\":1700000000000}},{\"id\":\"ses_anthropic\",\"title\":\"Anthropic\",\"projectID\":\"proj2\",\"location\":{\"directory\":\"/work/anthropic\"},\"time\":{\"created\":1699900000000,\"updated\":1699990000000}}]"
+             | "session-empty-array" -> add "GET" seed_url 200 "[]"
+             | "session-empty-body" -> add "GET" seed_url 200 ""
+             | "session-object" -> add "GET" seed_url 200 "{\"x\":1}"
+             | "session-data-object" ->
+                 add "GET" seed_url 200 "{\"data\":{}}"
+             | "session-500" ->
+                 add "GET" seed_url 500 "{\"message\":\"boom session\"}"
+             | "session-500-nomsg" -> add "GET" seed_url 500 "{}"
+             | "session-badjson" -> add "GET" seed_url 200 "not json"
+             | "session-unscripted" -> ()
+             | "session-limit5" ->
+                 add "GET"
+                   (base
+                    ^ "/api/session?limit=5&order=desc&directory="
+                    ^ "%2Ftmp%2Fclifix%2Fcwd")
+                   200
+                   "[{\"id\":\"ses_five\",\"title\":\"Five\",\"time\":{\"created\":1700000000000,\"updated\":1700000000000}}]"
+             | "sesdel-ok204" ->
+                 add "DELETE" (base ^ "/api/session/ses_abc123") 204 ""
+             | "sesdel-ok200" ->
+                 add "DELETE" (base ^ "/api/session/ses_abc123") 200 "{}"
+             | "sesdel-404" ->
+                 add "DELETE" (base ^ "/api/session/ses_abc123") 404
+                   "{\"message\":\"gone\"}"
+             | "sesdel-500" ->
+                 add "DELETE" (base ^ "/api/session/ses_abc123") 500
+                   "{\"message\":\"boom delete\"}"
+             | "sesdel-500-nomsg" ->
+                 add "DELETE" (base ^ "/api/session/ses_abc123") 500 "{}"
+             | "sesdel-unscripted" -> ()
+             | "sesexp-ok" ->
+                 add "GET"
+                   (base ^ "/api/experimental/session/ses_abc123/export")
+                   200
+                   "{\"data\":{\"info\":{\"id\":\"ses_abc123\",\"title\":\"Export Title\",\"projectID\":\"proj1\",\"directory\":\"/work/x\",\"time\":{\"created\":1700000000000,\"updated\":1700003600000}},\"messages\":[{\"info\":{\"id\":\"msg_1\",\"role\":\"user\"},\"parts\":[{\"type\":\"text\",\"text\":\"hello\"}]},{\"info\":{\"id\":\"msg_2\",\"role\":\"assistant\"},\"parts\":[{\"type\":\"text\",\"text\":\"hi there\"}]}]}}"
+             | "sesexp-bare" ->
+                 add "GET"
+                   (base ^ "/api/experimental/session/ses_abc123/export")
+                   200
+                   "{\"info\":{\"id\":\"ses_abc123\",\"title\":\"Bare\",\"cost\":1.25,\"archived\":false,\"parentID\":null},\"messages\":[],\"extra\":{\"nested\":[1,2.5,\"three\",true,null]}}"
+             | "sesexp-sanitize" ->
+                 add "GET"
+                   (base
+                    ^ "/api/experimental/session/ses_abc123/export?sanitize=true")
+                   200
+                   "{\"data\":{\"info\":{\"id\":\"ses_abc123\",\"title\":\"[sanitized]\"},\"messages\":[]}}"
+             | "sesexp-array" ->
+                 add "GET"
+                   (base ^ "/api/experimental/session/ses_abc123/export")
+                   200 "[1,\"two\",{\"x\":true}]"
+             | "sesexp-empty-body" ->
+                 add "GET"
+                   (base ^ "/api/experimental/session/ses_abc123/export")
+                   200 ""
+             | "sesexp-404" ->
+                 add "GET"
+                   (base ^ "/api/experimental/session/ses_abc123/export")
+                   404 "{\"message\":\"gone export\"}"
+             | "sesexp-500" ->
+                 add "GET"
+                   (base ^ "/api/experimental/session/ses_abc123/export")
+                   500 "{\"message\":\"boom export\"}"
+             | "sesexp-500-nomsg" ->
+                 add "GET"
+                   (base ^ "/api/experimental/session/ses_abc123/export")
+                   500 "{}"
+             | "sesexp-badjson" ->
+                 add "GET"
+                   (base ^ "/api/experimental/session/ses_abc123/export")
+                   200 "not json"
+             | "sesexp-unscripted" -> ()
+             | "sesexp-picker-rows" ->
+                 add "GET" seed_url 200
+                   "{\"data\":[{\"id\":\"ses_zeta\",\"title\":\"Zeta\",\"time\":{\"created\":1700000000000,\"updated\":1700003600000}},{\"id\":\"ses_acme\",\"time\":{\"created\":0,\"updated\":43200000}},{\"title\":\"noid\"},{\"id\":7},\"junk\"]}"
+             | "sesexp-picker-empty" -> add "GET" seed_url 200 "[]"
+             | "sesexp-picker-500" ->
+                 add "GET" seed_url 500 "{\"message\":\"boom picker\"}"
+             | "sesexp-picker-badjson" ->
+                 add "GET" seed_url 200 "not json"
+             | "stats-ok" ->
+                 add "GET" (base ^ "/api/experimental/session/stats?tools=summary&to=1700000002001&from=1672531200000") 200
+                   "{\"data\":{\"range\":{\"from\":1672531200000,\"to\":1700000002001},\"sessions\":12,\"subagents\":3,\"prompts\":40,\"steps\":123,\"tokens\":{\"input\":100000,\"output\":20000,\"reasoning\":5000,\"cache\":{\"read\":30000,\"write\":4000}},\"cost\":1.25,\"tools\":{\"mode\":\"summary\",\"totals\":{\"calls\":50,\"succeeded\":45,\"failed\":3,\"unfinished\":2}},\"activeDays\":20,\"streak\":5,\"activity\":[{\"date\":\"2023-11-13\",\"steps\":10},{\"date\":\"2023-11-14\",\"steps\":25}],\"models\":[{\"model\":{\"id\":\"gpt-x\",\"providerID\":\"openai\",\"variant\":\"high\"},\"steps\":80,\"tokens\":{\"input\":60000,\"output\":12000,\"reasoning\":3000,\"cache\":{\"read\":20000,\"write\":2500}},\"cost\":0.75},{\"model\":{\"id\":\"claude-y\",\"providerID\":\"anthropic\"},\"steps\":43,\"tokens\":{\"input\":40000,\"output\":8000,\"reasoning\":2000,\"cache\":{\"read\":10000,\"write\":1500}},\"cost\":0.5}]}}"
+             | "stats-detail" ->
+                 add "GET" (base ^ "/api/experimental/session/stats?tools=detail&to=1700000002001&from=1672531200000") 200
+                   "{\"range\":{\"from\":1672531200000,\"to\":1700000002001},\"sessions\":12,\"subagents\":3,\"prompts\":40,\"steps\":123,\"tokens\":{\"input\":100000,\"output\":20000,\"reasoning\":5000,\"cache\":{\"read\":30000,\"write\":4000}},\"cost\":1.25,\"tools\":{\"mode\":\"detail\",\"totals\":{\"calls\":50,\"succeeded\":45,\"failed\":3,\"unfinished\":2},\"usage\":[{\"name\":\"bash\",\"calls\":30,\"succeeded\":27,\"failed\":2,\"unfinished\":1,\"durationP50\":12.5},{\"name\":\"read\",\"calls\":20,\"succeeded\":18,\"failed\":1,\"unfinished\":1}]},\"activeDays\":20,\"streak\":5,\"activity\":[{\"date\":\"2023-11-13\",\"steps\":10},{\"date\":\"2023-11-14\",\"steps\":25}],\"models\":[{\"model\":{\"id\":\"gpt-x\",\"providerID\":\"openai\",\"variant\":\"high\"},\"steps\":80,\"tokens\":{\"input\":60000,\"output\":12000,\"reasoning\":3000,\"cache\":{\"read\":20000,\"write\":2500}},\"cost\":0.75}]}"
+             | "stats-500" ->
+                 add "GET" (base ^ "/api/experimental/session/stats?tools=summary&to=1700000002001&from=1672531200000") 500
+                   "{\"message\":\"boom stats\"}"
+             | "stats-500-nomsg" ->
+                 add "GET" (base ^ "/api/experimental/session/stats?tools=summary&to=1700000002001&from=1672531200000") 500 "{}"
+             | "stats-badjson" ->
+                 add "GET" (base ^ "/api/experimental/session/stats?tools=summary&to=1700000002001&from=1672531200000") 200 "not json"
+             | "stats-empty" ->
+                 add "GET" (base ^ "/api/experimental/session/stats?tools=summary&to=1700000002001&from=1672531200000") 200 ""
+             | mode when String.length mode >= 10
+                         && String.sub mode 0 10 = "runremote-" ->
+                 (* AE12-S42a: run --server scripted drive.
+                    Session ids are fixed script ids; poll
+                    bodies carry %MSGID%. *)
+                 let poll_body outcome extra =
+                   "[{\"id\":\"%MSGID%\",\"type\":\"user\"},"
+                   ^ "{\"id\":\"msg_reply1\",\"type\":\"assistant\","
+                   ^ "\"content\":[{\"type\":\"text\",\"text\":\"hi remote\"}]},"
+                   ^ "{\"id\":\"msg_idle1\",\"type\":\"idle\",\"outcome\":\""
+                   ^ outcome ^ "\"" ^ extra ^ "}]"
+                 in
+                 let drive sid =
+                   add "POST" (base ^ "/api/session/" ^ sid ^ "/prompt")
+                     200 "{}";
+                   add "GET" (base ^ "/api/session/" ^ sid ^ "/permission")
+                     200 "[]";
+                   add "GET" (base ^ "/api/session/" ^ sid ^ "/form")
+                     200 "[]";
+                   add "GET"
+                     (base ^ "/api/session/" ^ sid
+                      ^ "/message?limit=200&order=asc")
+                     200 (poll_body "succeeded" "")
+                 in
+                 let create sid =
+                   add "POST" (base ^ "/api/session") 200
+                     ("{\"data\":{\"id\":\"" ^ sid ^ "\"}}")
+                 in
+                 (match mode with
+                  | "runremote-create" ->
+                      create "ses_remote1"; drive "ses_remote1"
+                  | "runremote-create-switch" ->
+                      create "ses_remote1";
+                      add "POST" (base ^ "/api/session/ses_remote1/agent")
+                        200 "{}";
+                      add "POST" (base ^ "/api/session/ses_remote1/model")
+                        200 "{}";
+                      drive "ses_remote1"
+                  | "runremote-existing" -> drive "ses_abc123"
+                  | "runremote-continue" ->
+                      add "GET" (base ^ "/api/session?limit=50&order=desc")
+                        200 "[{\"id\":\"ses_cont1\"},{\"id\":\"ses_cont2\"}]";
+                      drive "ses_cont1"
+                  | "runremote-continue-empty" ->
+                      add "GET" (base ^ "/api/session?limit=50&order=desc")
+                        200 "[]";
+                      create "ses_remote1"; drive "ses_remote1"
+                  | "runremote-fork" ->
+                      add "POST" (base ^ "/api/session/ses_abc123/fork")
+                        200 "{\"data\":{\"id\":\"ses_forked1\"}}";
+                      drive "ses_forked1"
+                  | "runremote-fork-500" ->
+                      add "POST" (base ^ "/api/session/ses_abc123/fork")
+                        500 "{\"message\":\"boom fork\"}"
+                  | "runremote-create-500" ->
+                      add "POST" (base ^ "/api/session") 500
+                        "{\"message\":\"boom create\"}"
+                  | "runremote-create-noid" ->
+                      add "POST" (base ^ "/api/session") 200 "{}"
+                  | "runremote-prompt-500" ->
+                      add "POST" (base ^ "/api/session/ses_abc123/prompt")
+                        500 "{\"message\":\"boom prompt\"}"
+                  | "runremote-switch-agent-500" ->
+                      add "POST" (base ^ "/api/session/ses_abc123/agent")
+                        500 "{\"message\":\"boom agent\"}"
+                  | "runremote-switch-model-500" ->
+                      add "POST" (base ^ "/api/session/ses_abc123/model")
+                        500 "{\"data\":{\"message\":\"boom model\"}}"
+                  | "runremote-idle-failed" ->
+                      add "POST" (base ^ "/api/session/ses_abc123/prompt")
+                        200 "{}";
+                      add "GET"
+                        (base ^ "/api/session/ses_abc123/permission")
+                        200 "[]";
+                      add "GET" (base ^ "/api/session/ses_abc123/form")
+                        200 "[]";
+                      add "GET"
+                        (base
+                         ^ "/api/session/ses_abc123/message?limit=200&order=asc")
+                        200
+                        (poll_body "failed"
+                           ",\"error\":{\"message\":\"boom idle\"}")
+                  | "runremote-idle-cancelled" ->
+                      add "POST" (base ^ "/api/session/ses_abc123/prompt")
+                        200 "{}";
+                      add "GET"
+                        (base ^ "/api/session/ses_abc123/permission")
+                        200 "[]";
+                      add "GET" (base ^ "/api/session/ses_abc123/form")
+                        200 "[]";
+                      add "GET"
+                        (base
+                         ^ "/api/session/ses_abc123/message?limit=200&order=asc")
+                        200 (poll_body "cancelled" "")
+                  | "runremote-permission" ->
+                      add "POST" (base ^ "/api/session/ses_abc123/prompt")
+                        200 "{}";
+                      add "GET"
+                        (base ^ "/api/session/ses_abc123/permission")
+                        200
+                        "[{\"id\":\"perm1\",\"action\":\"bash\",\"resources\":[\"ls\",\"pwd\"]}]";
+                      add "POST"
+                        (base
+                         ^ "/api/session/ses_abc123/permission/perm1/reply")
+                        200 "{}";
+                      add "GET" (base ^ "/api/session/ses_abc123/form")
+                        200 "[]";
+                      add "GET"
+                        (base
+                         ^ "/api/session/ses_abc123/message?limit=200&order=asc")
+                        200 (poll_body "succeeded" "")
+                  | "runremote-form" ->
+                      add "POST" (base ^ "/api/session/ses_abc123/prompt")
+                        200 "{}";
+                      add "GET"
+                        (base ^ "/api/session/ses_abc123/permission")
+                        200 "[]";
+                      add "GET" (base ^ "/api/session/ses_abc123/form")
+                        200
+                        "[{\"id\":\"form1\",\"metadata\":{\"kind\":\"question\"}}]";
+                      add "DELETE"
+                        (base
+                         ^ "/api/session/ses_abc123/form/form1?message="
+                         ^ "This non-interactive run cannot ask the user "
+                         ^ "questions, so the question was cancelled. "
+                         ^ "Continue without an answer; make reasonable "
+                         ^ "assumptions and state them.")
+                        200 "{}";
+                      add "GET"
+                        (base
+                         ^ "/api/session/ses_abc123/message?limit=200&order=asc")
+                        200 (poll_body "succeeded" "")
+                  | _ -> ())
              | _ -> drive_existing ())));
   Oracle_cases.detail_lines := [];
   let cwd = Filename.concat fix_root setup.Oracle_cases.cwd_sub in
@@ -696,10 +1101,54 @@ let setup_case id =
       mkdir_p (Filename.dirname abs);
       Unix.symlink target abs)
     setup.Oracle_cases.links;
+  (* AE12-S44: fifo/chmod seeding via case env keys (no setup
+     record change); SLA harness seeds virtual kind=3 for fifos
+     and models no perm bits for chmods (uid0 bypass). *)
+  (match List.assoc_opt "OPENCODE_CLI_FIFOS" setup.Oracle_cases.env with
+   | None -> ()
+   | Some spec ->
+       List.iter
+         (fun path ->
+           let abs = Filename.concat fix_root path in
+           mkdir_p (Filename.dirname abs);
+           Unix.mkfifo abs 0o644)
+         (String.split_on_char ',' spec));
+  (match List.assoc_opt "OPENCODE_CLI_CHMODS" setup.Oracle_cases.env with
+   | None -> ()
+   | Some spec ->
+       List.iter
+         (fun item ->
+           match String.split_on_char ':' item with
+           | [ path; mode ] ->
+               Unix.chmod (Filename.concat fix_root path)
+                 (int_of_string mode)
+           | _ -> ())
+         (String.split_on_char ',' spec));
+  (* AE12-S45: sparse seeding via case env key; SLA harness
+     seeds virtual kind=4 with the same size. *)
+  (match List.assoc_opt "OPENCODE_CLI_SPARSE" setup.Oracle_cases.env with
+   | None -> ()
+   | Some spec ->
+       List.iter
+         (fun item ->
+           match String.split_on_char ':' item with
+           | [ path; size ] ->
+               let abs = Filename.concat fix_root path in
+               mkdir_p (Filename.dirname abs);
+               let fd =
+                 Unix.openfile abs [ Unix.O_CREAT; Unix.O_WRONLY ] 0o644
+               in
+               Unix.ftruncate fd (int_of_string size);
+               Unix.close fd
+           | _ -> ())
+         (String.split_on_char ',' spec));
   write_file (Filename.concat io_root "stdin") setup.Oracle_cases.stdin;
   write_file (Filename.concat io_root "result") "";
   let base_env =
-    [ ("PATH", "/usr/bin:/bin");
+    [ (* AE12-S20: pin TZ so stats localtime faces are
+         deterministic; SLA side injects SdTz base offset 0 *)
+      ("TZ", "UTC0");
+      ("PATH", "/usr/bin:/bin");
       ("HOME", Filename.concat fix_root "home");
       ("TMPDIR", Filename.concat fix_root "tmp") ]
   in
@@ -707,6 +1156,17 @@ let setup_case id =
     List.fold_left
       (fun acc (k, v) -> (k, v) :: List.remove_assoc k acc)
       base_env setup.Oracle_cases.env
+  in
+  (* runtime library path pass-through so the bytecode child
+     can load dllunix when ocamlrun comes from a non-system
+     toolchain; not part of the case env surface *)
+  let env =
+    List.fold_left
+      (fun acc k ->
+        match Sys.getenv_opt k with
+        | Some v -> (k, v) :: acc
+        | None -> acc)
+      env [ "CAML_LD_LIBRARY_PATH"; "OCAMLLIB" ]
   in
   let env =
     ("CLI_CASE", id) :: ("CLI_RESULT", Filename.concat io_root "result")

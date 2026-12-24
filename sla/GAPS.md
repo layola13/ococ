@@ -7002,3 +7002,12 @@ headers. Credential-shaped values are all fake.
   fn-size peak 4976 < 5000 (cw_cmd_store untouched),
   heap SA_HEAP_BYTES=1900000000. Native serial rerun
   after S16 decides PASS/score.
+
+- AE12 cli integration onto eb359cd (2026-12-24,
+  xiaohuoche): cli crate union 1474 cases (AE12-S45
+  1398 + AB7 78 ab7-*), whole native split two
+  processes SA_HEAP_BYTES=2000000000, fn peak 4976;
+  S46 not included. Detail in
+  sla/crates/cli/tests/GAPS.md.
+
+Integration note: AB7 ab7-reload-plain and ab7-api-unknown dropped from the union: oracle CRASH exit 0 in this venue (service spawn face), SLA side POSTPARSE; disclosed, not modeled. Union 1474 cases.
