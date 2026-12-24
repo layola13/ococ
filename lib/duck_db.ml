@@ -832,10 +832,15 @@ type db = {
 
 type error = string
 
-(* Phase 71: discriminable open/save errors (bear's ask).
+(* Phase 71: discriminable open/save errors (bear's ask);
+   phase 85 extends the same contract to the generic
+   query paths ([select_all_classified],
+   [lookup_by_classified] and twins,
+   [prefetch_index_classified],
+   [materialize_table_classified]).
    The string [error] results above stay exactly as they
-   were; [load_classified] / [open_file_classified] /
-   [save_classified] (and Duck_backend's lock path) return
+   were; the [_classified] entry points (and
+   Duck_backend's lock path) return
    the same message tagged with a stable [error_kind] so a
    caller can branch programmatically instead of matching
    English text.  Classification happens where the failure
@@ -1715,10 +1720,26 @@ let insert db name cells =
             journal db (JInsert (name, cells)) (cells_bytes cells + 32);
             Ok ()
 
-let select_all db name =
+(* Phase 85: query-path classified errors.  [Other_error]
+   covers caller-shape refusals (no such table/column,
+   no declared index, base file replaced under us);
+   corrupt/io keep their phase-71 meanings and messages.
+   The string forms below are wrappers returning the
+   historical message byte-identically. *)
+let select_all_classified db name =
   match find_table db name with
-  | None -> Error ("no such table: " ^ name)
-  | Some t -> Result.map (fun () -> List.rev t.rows) (materialize t)
+  | None -> Error (classified Other_error ("no such table: " ^ name))
+  | Some t ->
+      Result.map (fun () -> List.rev t.rows) (materialize_classified t)
+
+let select_all db name =
+  Result.map_error classified_error_to_string
+    (select_all_classified db name)
+
+let materialize_table_classified db name =
+  match find_table db name with
+  | None -> Error (classified Other_error ("no such table: " ^ name))
+  | Some t -> materialize_classified t
 
 (* Phase 25 introspection: is [name]'s row data in memory
    (false = still lazy segments on disk)?  Unknown table
@@ -6852,6 +6873,21 @@ exception Unsupported of string
    historical "short write" message. *)
 exception Short_write
 
+(* Phase 85: run a lazy-read query body, classifying at
+   the raise site: segment/index validation failures are
+   [Corrupt_file], OS refusals on the lazy read are
+   [Io_error], an already-classified failure (materialize)
+   passes through with its own kind.  Messages are the
+   historical query messages verbatim. *)
+let with_query_classified f =
+  try Ok (f ())
+  with
+  | Classified_error e -> Error e
+  | Corrupt msg ->
+      Error (classified Corrupt_file ("corrupt db file: " ^ msg))
+  | Unix.Unix_error (e, _, _) ->
+      Error (classified Io_error ("load: " ^ Unix.error_message e))
+
 (* Cursor over one payload / v1 body. *)
 type cursor = { data : string; mutable pos : int }
 
@@ -7259,9 +7295,13 @@ and apply_single_op db payload =
        index_note_insert db t row
    | 'D' ->
        let t = table (get_str cur) in
-       (match materialize t with
+       (* Phase 85: pass the materialize classification
+          through; re-raising its message as [Corrupt]
+          double-prefixed corrupt messages and
+          misclassified io/other as corrupt on load. *)
+       (match materialize_classified t with
         | Ok () -> ()
-        | Error msg -> raise (Corrupt msg));
+        | Error e -> raise (Classified_error e));
        invalidate_indexes db t.name;
        let row = row_of t in
        let rec drop = function
@@ -7272,9 +7312,9 @@ and apply_single_op db payload =
        t.row_count <- t.row_count - 1
    | 'R' ->
        let t = table (get_str cur) in
-       (match materialize t with
+       (match materialize_classified t with
         | Ok () -> ()
-        | Error msg -> raise (Corrupt msg));
+        | Error e -> raise (Classified_error e));
        invalidate_indexes db t.name;
        let old_row = row_of t in
        let new_row = row_of t in
@@ -9315,7 +9355,7 @@ let sorted_probe ~want_meta db path frame_offset si key =
    their new key cell, tombstones dropped, cold-inserted
    rows appended), and a [snap_stale] table never trusts
    the persisted segment. *)
-let index_cache db ki t col =
+let index_cache_classified db ki t col =
   match ki.ki_cache with
   | Some cache -> Ok cache
   | None -> (
@@ -9334,9 +9374,9 @@ let index_cache db ki t col =
           | None -> add key entry
         in
         if t.snap_stale && t.snap <> None then
-          (match materialize t with
+          (match materialize_classified t with
            | Ok () -> ()
-           | Error msg -> raise (Corrupt msg));
+           | Error e -> raise (Classified_error e));
         (match (ki.ki_snap, db.base_path) with
          | Some (offset, len), Some path when not t.snap_stale ->
              let fd = base_fd db path in
@@ -9704,9 +9744,15 @@ let index_cache db ki t col =
         ki.ki_cache <- Some cache;
         Ok cache
       with
-      | Corrupt msg -> Error ("corrupt db file: " ^ msg)
+      | Classified_error e -> Error e
+      | Corrupt msg ->
+          Error (classified Corrupt_file ("corrupt db file: " ^ msg))
       | Unix.Unix_error (e, _, _) ->
-          Error ("load: " ^ Unix.error_message e))
+          Error (classified Io_error ("load: " ^ Unix.error_message e)))
+
+let index_cache db ki t col =
+  Result.map_error classified_error_to_string
+    (index_cache_classified db ki t col)
 
 
 (* Phase 35: merge the overlay into probed snapshot
@@ -9883,12 +9929,13 @@ let index_blocks_cached db table column =
    the per-block path as before); [Error] only for an
    undeclared index or a corrupt directory.  Lookup
    semantics are unchanged with or without it. *)
-let prefetch_index db table column =
+let prefetch_index_classified db table column =
   match find_index db table column with
   | None ->
       Error
-        ("no declared index on " ^ table ^ "." ^ column
-         ^ " (create_index first)")
+        (classified Other_error
+           ("no declared index on " ^ table ^ "." ^ column
+            ^ " (create_index first)"))
   | Some ki -> (
       match (ki.ki_snap, db.base_path, find_table db table) with
       | Some (offset, len), Some path, Some t
@@ -9909,10 +9956,19 @@ let prefetch_index db table column =
                   Ok (Hashtbl.length si.si_block_cache)
                 else Ok (Hashtbl.length si.si_block_cache)
           with
-          | Corrupt msg -> Error ("corrupt db file: " ^ msg)
+          | Classified_error e -> Error e
+          | Corrupt msg ->
+              Error
+                (classified Corrupt_file ("corrupt db file: " ^ msg))
           | Unix.Unix_error (e, _, _) ->
-              Error ("load: " ^ Unix.error_message e))
+              Error
+                (classified Io_error
+                   ("load: " ^ Unix.error_message e)))
       | _ -> Ok 0)
+
+let prefetch_index db table column =
+  Result.map_error classified_error_to_string
+    (prefetch_index_classified db table column)
 
 (* Entries for one [key], insertion order.  Phase 28: a
    clean snapshot (no overlay, segment not stale) with a
@@ -9930,7 +9986,7 @@ let prefetch_index db table column =
    served them ([Some] non-key cells from a 'Z' segment);
    the hash-cache path carries no metadata ([None]) and
    metadata callers fall back to the row itself. *)
-let index_entries_meta_for_key ~want_meta db ki t col key =
+let index_entries_meta_for_key_classified ~want_meta db ki t col key =
   match ki.ki_cache with
   | Some cache ->
       Ok
@@ -9944,7 +10000,7 @@ let index_entries_meta_for_key ~want_meta db ki t col key =
             List.map
               (fun entry -> (entry, None))
               (List.rev (Hashtbl.find_all cache key)))
-          (index_cache db ki t col)
+          (index_cache_classified db ki t col)
       in
       match (ki.ki_snap, db.base_path) with
       | Some (offset, len), Some path when not t.snap_stale -> (
@@ -9964,15 +10020,29 @@ let index_entries_meta_for_key ~want_meta db ki t col key =
                      probed)
             | None -> from_cache ()
           with
-          | Corrupt msg -> Error ("corrupt db file: " ^ msg)
+          | Classified_error e -> Error e
+          | Corrupt msg ->
+              Error
+                (classified Corrupt_file ("corrupt db file: " ^ msg))
           | Unix.Unix_error (e, _, _) ->
-              Error ("load: " ^ Unix.error_message e))
+              Error
+                (classified Io_error
+                   ("load: " ^ Unix.error_message e)))
       | _ -> from_cache ())
 
-let index_entries_for_key db ki t col key =
+let index_entries_meta_for_key ~want_meta db ki t col key =
+  Result.map_error classified_error_to_string
+    (index_entries_meta_for_key_classified ~want_meta db ki t col key)
+
+let index_entries_for_key_classified db ki t col key =
   Result.map
     (List.map fst)
-    (index_entries_meta_for_key ~want_meta:false db ki t col key)
+    (index_entries_meta_for_key_classified ~want_meta:false db ki t
+       col key)
+
+let index_entries_for_key db ki t col key =
+  Result.map_error classified_error_to_string
+    (index_entries_for_key_classified db ki t col key)
 
 (* Phase 31 batch probe over a clean sorted segment: keys
    are grouped by candidate index block, each needed block
@@ -10040,7 +10110,7 @@ let batch_buckets si keys_arr =
   done;
   (assign, order, block_starts)
 
-let batch_index_entries ~want_meta db ki t col keys_arr =
+let batch_index_entries_classified ~want_meta db ki t col keys_arr =
   match (ki.ki_cache, ki.ki_snap, db.base_path) with
   | None, Some (offset, len), Some path when not t.snap_stale -> (
       try
@@ -10094,10 +10164,22 @@ let batch_index_entries ~want_meta db ki t col keys_arr =
             end;
             Some (Ok results)
       with
-      | Corrupt msg -> Some (Error ("corrupt db file: " ^ msg))
+      | Classified_error e -> Some (Error e)
+      | Corrupt msg ->
+          Some
+            (Error
+               (classified Corrupt_file ("corrupt db file: " ^ msg)))
       | Unix.Unix_error (e, _, _) ->
-          Some (Error ("load: " ^ Unix.error_message e)))
+          Some
+            (Error
+               (classified Io_error
+                  ("load: " ^ Unix.error_message e))))
   | _ -> None
+
+let batch_index_entries ~want_meta db ki t col keys_arr =
+  Option.map
+    (Result.map_error classified_error_to_string)
+    (batch_index_entries_classified ~want_meta db ki t col keys_arr)
 
 
 (* Phase 41 fused batch probe: same applicability and
@@ -10112,7 +10194,7 @@ let batch_index_entries ~want_meta db ki t col keys_arr =
    returns [None] and the caller takes the general path
    with identical semantics.  A corrupt block anywhere a
    key reaches fails the whole batch. *)
-let batch_probe_emit db ki t keys_arr emit =
+let batch_probe_emit_classified db ki t keys_arr emit =
   match (ki.ki_cache, ki.ki_snap, db.base_path) with
   | None, Some (offset, len), Some path
     when (not t.snap_stale) && not (overlay_nonempty t) -> (
@@ -10155,10 +10237,22 @@ let batch_probe_emit db ki t keys_arr emit =
             done;
             Some (Ok ())
       with
-      | Corrupt msg -> Some (Error ("corrupt db file: " ^ msg))
+      | Classified_error e -> Some (Error e)
+      | Corrupt msg ->
+          Some
+            (Error
+               (classified Corrupt_file ("corrupt db file: " ^ msg)))
       | Unix.Unix_error (e, _, _) ->
-          Some (Error ("load: " ^ Unix.error_message e)))
+          Some
+            (Error
+               (classified Io_error
+                  ("load: " ^ Unix.error_message e))))
   | _ -> None
+
+let batch_probe_emit db ki t keys_arr emit =
+  Option.map
+    (Result.map_error classified_error_to_string)
+    (batch_probe_emit_classified db ki t keys_arr emit)
 
 
 (* Verify a fetched snapshot row against the index
@@ -10982,42 +11076,39 @@ let lookup_by_sorted_fast db t col ki key =
           end)
       | _ -> None)
 
-let lookup_by db table column key =
+let lookup_by_classified db table column key =
   match find_table db table with
-  | None -> Error ("no such table: " ^ table)
+  | None -> Error (classified Other_error ("no such table: " ^ table))
   | Some t -> (
       match column_index t.columns column with
-      | None -> Error ("no such column: " ^ table ^ "." ^ column)
+      | None ->
+          Error
+            (classified Other_error
+               ("no such column: " ^ table ^ "." ^ column))
       | Some col -> (
           match find_index db table column with
           | None ->
               Result.map
                 (List.filter (fun row ->
                      List.nth_opt row col = Some key))
-                (select_all db table)
+                (select_all_classified db table)
           | Some ki -> (
               match
-                (try Ok (lookup_by_sorted_fast db t col ki key)
-                 with
-                 | Corrupt msg ->
-                     Error ("corrupt db file: " ^ msg)
-                 | Unix.Unix_error (e, _, _) ->
-                     Error ("load: " ^ Unix.error_message e))
+                with_query_classified (fun () ->
+                    lookup_by_sorted_fast db t col ki key)
               with
               | Error _ as e -> e
               | Ok (Some rows) -> Ok rows
               | Ok None ->
                   Result.bind
-                    (index_entries_for_key db ki t col key)
+                    (index_entries_for_key_classified db ki t col key)
                     (fun entries ->
-                      try
-                        Ok (rows_of_entries db t col key entries)
-                      with
-                      | Corrupt msg ->
-                          Error ("corrupt db file: " ^ msg)
-                      | Unix.Unix_error (e, _, _) ->
-                          Error
-                            ("load: " ^ Unix.error_message e)))))
+                      with_query_classified (fun () ->
+                          rows_of_entries db t col key entries)))))
+
+let lookup_by db table column key =
+  Result.map_error classified_error_to_string
+    (lookup_by_classified db table column key)
 
 (* ---- covering metadata + batch lookup (phase 29) ----
 
@@ -11096,7 +11187,7 @@ let row_meta_of_entry db t col key (entry, meta) =
         meta_row_len = row_serialized_len db row;
         meta_cells = List.map meta_of_cell row }
 
-let lookup_meta_entries db t table col ki key =
+let lookup_meta_entries_classified db t table col ki key =
   match ki with
   | None ->
       Result.map
@@ -11110,27 +11201,35 @@ let lookup_meta_entries db t table col ki key =
                     meta_cells = List.map meta_of_cell row }
               else None)
             rows)
-        (select_all db table)
+        (select_all_classified db table)
   | Some ki ->
       Result.bind
-        (index_entries_meta_for_key ~want_meta:true db ki t col key)
+        (index_entries_meta_for_key_classified ~want_meta:true db ki t
+           col key)
         (fun entries ->
-          try
-            Ok (List.map (row_meta_of_entry db t col key) entries)
-          with
-          | Corrupt msg -> Error ("corrupt db file: " ^ msg)
-          | Unix.Unix_error (e, _, _) ->
-              Error ("load: " ^ Unix.error_message e))
+          with_query_classified (fun () ->
+              List.map (row_meta_of_entry db t col key) entries))
 
-let lookup_meta_by db table column key =
+let lookup_meta_entries db t table col ki key =
+  Result.map_error classified_error_to_string
+    (lookup_meta_entries_classified db t table col ki key)
+
+let lookup_meta_by_classified db table column key =
   match find_table db table with
-  | None -> Error ("no such table: " ^ table)
+  | None -> Error (classified Other_error ("no such table: " ^ table))
   | Some t -> (
       match column_index t.columns column with
-      | None -> Error ("no such column: " ^ table ^ "." ^ column)
+      | None ->
+          Error
+            (classified Other_error
+               ("no such column: " ^ table ^ "." ^ column))
       | Some col ->
-          lookup_meta_entries db t table col
+          lookup_meta_entries_classified db t table col
             (find_index db table column) key)
+
+let lookup_meta_by db table column key =
+  Result.map_error classified_error_to_string
+    (lookup_meta_by_classified db table column key)
 
 (* Phase 41: forward-recursive entry->row/meta maps at
    top level; the [List.map (f db t col key)] forms
@@ -11234,47 +11333,45 @@ let fetch_order offs count =
   end;
   order
 
-let lookup_many_meta_by db table column keys =
+let lookup_many_meta_by_classified db table column keys =
   match find_table db table with
-  | None -> Error ("no such table: " ^ table)
+  | None -> Error (classified Other_error ("no such table: " ^ table))
   | Some t -> (
       match column_index t.columns column with
-      | None -> Error ("no such column: " ^ table ^ "." ^ column)
+      | None ->
+          Error
+            (classified Other_error
+               ("no such column: " ^ table ^ "." ^ column))
       | Some col ->
           let ki = find_index db table column in
           match ki with
           | Some ki -> (
               let keys_arr = Array.of_list keys in
               match
-                batch_index_entries ~want_meta:true db ki t col
-                  keys_arr
+                batch_index_entries_classified ~want_meta:true db ki t
+                  col keys_arr
               with
               | Some (Error _ as e) -> e
-              | Some (Ok per_key) -> (
-                  try
-                    (* phase 41: direct loop, no [Array.map2]
-                       or per-key partial-application closure *)
-                    let out =
-                      Array.make (Array.length per_key) []
-                    in
-                    for ki = 0 to Array.length per_key - 1 do
-                      out.(ki) <-
-                        row_metas_of_entries db t col
-                          keys_arr.(ki) per_key.(ki)
-                    done;
-                    Ok (Array.to_list out)
-                  with
-                  | Corrupt msg ->
-                      Error ("corrupt db file: " ^ msg)
-                  | Unix.Unix_error (e, _, _) ->
-                      Error ("load: " ^ Unix.error_message e))
+              | Some (Ok per_key) ->
+                  with_query_classified (fun () ->
+                      (* phase 41: direct loop, no [Array.map2]
+                         or per-key partial-application closure *)
+                      let out =
+                        Array.make (Array.length per_key) []
+                      in
+                      for ki = 0 to Array.length per_key - 1 do
+                        out.(ki) <-
+                          row_metas_of_entries db t col
+                            keys_arr.(ki) per_key.(ki)
+                      done;
+                      Array.to_list out)
               | None ->
                   let rec go acc = function
                     | [] -> Ok (List.rev acc)
                     | key :: rest -> (
                         match
-                          lookup_meta_entries db t table col
-                            (Some ki) key
+                          lookup_meta_entries_classified db t table
+                            col (Some ki) key
                         with
                         | Ok metas -> go (metas :: acc) rest
                         | Error _ as e -> e)
@@ -11285,12 +11382,17 @@ let lookup_many_meta_by db table column keys =
                 | [] -> Ok (List.rev acc)
                 | key :: rest -> (
                     match
-                      lookup_meta_entries db t table col None key
+                      lookup_meta_entries_classified db t table col
+                        None key
                     with
                     | Ok metas -> go (metas :: acc) rest
                     | Error _ as e -> e)
               in
               go [] keys)
+
+let lookup_many_meta_by db table column keys =
+  Result.map_error classified_error_to_string
+    (lookup_many_meta_by_classified db table column keys)
 
 (* Phase 41: span-coalesced snapshot-row fetch at top
    level (the closure form allocated an environment per
@@ -11396,12 +11498,15 @@ let batch_fetch_buf_push buf ki ei offset len checksum =
     buf.fb_checks.(i) <- checksum;
   buf.fb_len <- i + 1
 
-let lookup_many_by db table column keys =
+let lookup_many_by_classified db table column keys =
   match find_table db table with
-  | None -> Error ("no such table: " ^ table)
+  | None -> Error (classified Other_error ("no such table: " ^ table))
   | Some t -> (
       match column_index t.columns column with
-      | None -> Error ("no such column: " ^ table ^ "." ^ column)
+      | None ->
+          Error
+            (classified Other_error
+               ("no such column: " ^ table ^ "." ^ column))
       | Some col -> (
           match find_index db table column with
           | None ->
@@ -11414,7 +11519,7 @@ let lookup_many_by db table column keys =
                           List.nth_opt row col = Some key)
                         rows)
                     keys)
-                (select_all db table)
+                (select_all_classified db table)
           | Some ki -> (
               (* Phase 41 parallel-array batch pipeline.
                  The phase-40 form still built, per key, a
@@ -11553,7 +11658,7 @@ let lookup_many_by db table column keys =
                       checksum
               in
               try
-                match batch_probe_emit db ki t keys_arr emit with
+                match batch_probe_emit_classified db ki t keys_arr emit with
                 | Some (Error _ as e) -> e
                 | Some (Ok ()) ->
                     let results, multi_slots, any_multi, store =
@@ -11567,8 +11672,8 @@ let lookup_many_by db table column keys =
                        live/overlay rows store directly *)
                     let per_key_result =
                       match
-                        batch_index_entries ~want_meta:false db
-                          ki t col keys_arr
+                        batch_index_entries_classified
+                          ~want_meta:false db ki t col keys_arr
                       with
                       | Some (Ok per_key) -> Ok per_key
                       | Some (Error _ as e) -> e
@@ -11579,7 +11684,7 @@ let lookup_many_by db table column keys =
                                   (Array.of_list (List.rev acc))
                             | key :: rest -> (
                                 match
-                                  index_entries_meta_for_key
+                                  index_entries_meta_for_key_classified
                                     ~want_meta:false db ki t col
                                     key
                                 with
@@ -11623,10 +11728,19 @@ let lookup_many_by db table column keys =
                         finish results multi_slots any_multi
                           store)
               with
+              | Classified_error e -> Error e
               | Corrupt msg ->
-                  Error ("corrupt db file: " ^ msg)
+                  Error
+                    (classified Corrupt_file
+                       ("corrupt db file: " ^ msg))
               | Unix.Unix_error (e, _, _) ->
-                  Error ("load: " ^ Unix.error_message e))))
+                  Error
+                    (classified Io_error
+                       ("load: " ^ Unix.error_message e)))))
+
+let lookup_many_by db table column keys =
+  Result.map_error classified_error_to_string
+    (lookup_many_by_classified db table column keys)
 
 (* ---- keyed cold update / delete (phase 27) ----
 
@@ -14595,6 +14709,14 @@ let insert db a1 a2 =
 let select_all db a1 =
   with_db_lock db (fun () -> select_all db a1)
 
+(* Phase 85: classified query entries take the same
+   per-db lock as their string twins. *)
+let select_all_classified db a1 =
+  with_db_lock db (fun () -> select_all_classified db a1)
+
+let materialize_table_classified db a1 =
+  with_db_lock db (fun () -> materialize_table_classified db a1)
+
 let table_materialized db a1 =
   with_db_lock db (fun () -> table_materialized db a1)
 
@@ -15420,6 +15542,9 @@ let block_view_for_probe db a1 a2 a3 a4 =
 let index_cache db a1 a2 a3 =
   with_db_lock db (fun () -> index_cache db a1 a2 a3)
 
+let index_cache_classified db a1 a2 a3 =
+  with_db_lock db (fun () -> index_cache_classified db a1 a2 a3)
+
 let index_cache_built db a1 a2 =
   with_db_lock db (fun () -> index_cache_built db a1 a2)
 
@@ -15429,11 +15554,20 @@ let index_blocks_cached db a1 a2 =
 let prefetch_index db a1 a2 =
   with_db_lock db (fun () -> prefetch_index db a1 a2)
 
+let prefetch_index_classified db a1 a2 =
+  with_db_lock db (fun () -> prefetch_index_classified db a1 a2)
+
 let index_entries_for_key db a1 a2 a3 a4 =
   with_db_lock db (fun () -> index_entries_for_key db a1 a2 a3 a4)
 
+let index_entries_for_key_classified db a1 a2 a3 a4 =
+  with_db_lock db (fun () -> index_entries_for_key_classified db a1 a2 a3 a4)
+
 let batch_probe_emit db a1 a2 a3 a4 =
   with_db_lock db (fun () -> batch_probe_emit db a1 a2 a3 a4)
+
+let batch_probe_emit_classified db a1 a2 a3 a4 =
+  with_db_lock db (fun () -> batch_probe_emit_classified db a1 a2 a3 a4)
 
 let snap_fd_for db a1 =
   with_db_lock db (fun () -> snap_fd_for db a1)
@@ -15474,6 +15608,9 @@ let lookup_by_sorted_fast db a1 a2 a3 a4 =
 let lookup_by db a1 a2 a3 =
   with_db_lock db (fun () -> lookup_by db a1 a2 a3)
 
+let lookup_by_classified db a1 a2 a3 =
+  with_db_lock db (fun () -> lookup_by_classified db a1 a2 a3)
+
 let row_serialized_len db a1 =
   with_db_lock db (fun () -> row_serialized_len db a1)
 
@@ -15483,8 +15620,14 @@ let row_meta_of_entry db a1 a2 a3 a4 =
 let lookup_meta_entries db a1 a2 a3 a4 a5 =
   with_db_lock db (fun () -> lookup_meta_entries db a1 a2 a3 a4 a5)
 
+let lookup_meta_entries_classified db a1 a2 a3 a4 a5 =
+  with_db_lock db (fun () -> lookup_meta_entries_classified db a1 a2 a3 a4 a5)
+
 let lookup_meta_by db a1 a2 a3 =
   with_db_lock db (fun () -> lookup_meta_by db a1 a2 a3)
+
+let lookup_meta_by_classified db a1 a2 a3 =
+  with_db_lock db (fun () -> lookup_meta_by_classified db a1 a2 a3)
 
 let row_metas_of_entries db a1 a2 a3 a4 =
   with_db_lock db (fun () -> row_metas_of_entries db a1 a2 a3 a4)
@@ -15492,11 +15635,17 @@ let row_metas_of_entries db a1 a2 a3 a4 =
 let lookup_many_meta_by db a1 a2 a3 =
   with_db_lock db (fun () -> lookup_many_meta_by db a1 a2 a3)
 
+let lookup_many_meta_by_classified db a1 a2 a3 =
+  with_db_lock db (fun () -> lookup_many_meta_by_classified db a1 a2 a3)
+
 let fetch_snap_batch db a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 =
   with_db_lock db (fun () -> fetch_snap_batch db a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14)
 
 let lookup_many_by db a1 a2 a3 =
   with_db_lock db (fun () -> lookup_many_by db a1 a2 a3)
+
+let lookup_many_by_classified db a1 a2 a3 =
+  with_db_lock db (fun () -> lookup_many_by_classified db a1 a2 a3)
 
 let keyed_prepare db a1 a2 ~validate_fk a4 =
   with_db_lock db (fun () -> keyed_prepare db a1 a2 ~validate_fk a4)

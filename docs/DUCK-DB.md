@@ -8197,3 +8197,102 @@ base_len 等共享状态交错写。kv_set 同键
   Duck_backend 锁、fork 读侧 phase83、
   直连并发写不损坏但丢更新（phase82
   界）、同进程线程 phase84。
+
+## 第八十五阶段（2026-12-24，查询路径错误分类）
+
+选题理由：四个候选中边际最高。增量压实要动
+快照格式与崩溃恢复、重复强制键双文档
+phase81 已评面过大、doclist index 页只是
+sqlite 侧寻道性能；查询错误分类是 phase71
+明记的诚实界（「查询路径未分类，只覆盖
+打开/保存」），无格式变更、bear 直连
+Duck_db 的 lookup/select 正是受众。只合成
+数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+defs 200 行带 id 索引：段行字节翻转后
+load 本身因 journal D 帧重放 materialize
+失败，报 `corrupt db file: corrupt db
+file: frame checksum mismatch`——双前缀；
+懒加载后删基文件，select_all/lookup_by
+报裸字符串 `load: No such file or
+directory`；无表/无列报 `no such ...`。
+三类失败全是字符串，调用方只能匹配英文
+前缀区分文件损坏、OS 拒绝与调用形状
+拒绝。且重放/index-cache 两处把
+materialize 的错误消息重包成 Corrupt
+异常：corrupt 双前缀，io/other（如基文件
+被替换）则被误报 corrupt。
+
+### 机制（无格式变更，DUCKDB7）
+
+- 新增 classified 双子：`select_all_
+  classified`、`lookup_by_classified`、
+  `lookup_meta_by_classified`、
+  `lookup_many_by_classified`、
+  `lookup_many_meta_by_classified`、
+  `prefetch_index_classified`、
+  `materialize_table_classified`，kind 复用
+  phase71 的 error_kind（不新增构造子，
+  标签集不变）。corrupt=段/索引校验失败，
+  io=懒读 OS 拒绝，other=无表/无列/无
+  声明索引/基文件被替换。分类在失败产生
+  处定（with_query_classified 收
+  Corrupt/Unix_error/Classified_error），
+  不事后解析消息；内部 entries/batch/
+  index-cache 路径同步改 classified 核，
+  字符串版一律改为包装、消息逐字不变。
+- journal 重放 D/R 帧与 index-cache 构建
+  改透传 materialize_classified 的 kind：
+  load 的双前缀消除（单
+  `corrupt db file: frame checksum
+  mismatch`，测试钉死逐字），io/other
+  不再误报 corrupt。这是本阶段唯一旧
+  消息变化，仅限此前双前缀/误分类形。
+- 新 db-first 入口按 phase84 规矩同步加
+  per-db 锁包装（~want_meta 标签打头的
+  entries/batch 核与既有同形不包装，
+  恒在入口临界区内调用）。
+
+### 诚实界
+
+- 域 getter（kv_get、session_* 等返回
+  option/字符串的既有面）、keyed 写路径、
+  sync/hash 路径（仍以 Corrupt 异常上抛）、
+  sqlite_file 的 MATCH/导入导出错误未
+  分类；本阶段只覆盖通用查询入口。
+  journal B/E 帧的 keyed_batch 重放错误
+  仍经字符串钩子重包 Corrupt（写路径
+  形状拒绝与损坏同报，待 keyed 路径
+  分类时一并收）。
+- covering meta 查询不读行字节：行损坏
+  在 meta 面仍不可见（phase29 既有语义），
+  分类不改变可见性。
+- 未在 bear 真实图上验证；真实
+  opencode.db 未碰，只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase85 32/32 ok（成功
+  等价、无表/无列/无索引 other、段行/
+  索引块/索引目录 corrupt、删基文件 io、
+  基文件替换 other、重放单前缀逐字、
+  4 线程 classified lookup hammer 干净；
+  每形断言 kind 且 classified message 与
+  字符串版逐字相同）。修前同 fixture：
+  双前缀 + 三类裸字符串（见复现）。
+- phase19-84 基线 2304 逐个亲跑全过
+  （phase77 序列内 18/18）；加 phase85
+  共 2336。显式 sqlite 子集 10/10。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion
+  合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第八十四阶段清单不变；本阶段只补
+  查询错误分类，无格式与覆盖面变化。
+  候选尾巴余：增量压实、重复强制键
+  双文档语义、doclist index 页性能。
