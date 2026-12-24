@@ -171,6 +171,18 @@ let providers_of store =
   | Some (Json.Array items) -> items
   | _ -> []
 
+(* web soft-delete: trashedAt hides the relay from list and
+   sync until restored or purged *)
+let provider_trashed provider =
+  match get "trashedAt" provider with
+  | Some Json.Null | None -> false
+  | Some _ -> true
+
+let active_providers store =
+  List.filter
+    (fun provider -> not (provider_trashed provider))
+    (providers_of store)
+
 let with_providers store providers =
   set_field "providers" (Json.Array providers) store
 
@@ -1243,7 +1255,7 @@ let sync store =
                        ] )
                    :: !entries
                end)
-             (providers_of !store)
+             (active_providers !store)
        | None -> ());
       let config =
         set_field "provider"
@@ -2821,7 +2833,7 @@ let exec_args name args =
     match (name, args) with
     | "cxu-help", _ -> Ok help_lines
     | "cxu-list", _ ->
-        let providers = providers_of store in
+        let providers = active_providers store in
         if providers = [] then
           Ok [ "cxu: no providers yet, /cxu-replay <name> <baseUrl> [apiKey]" ]
         else
@@ -2908,6 +2920,31 @@ let exec_args name args =
               @ warnings)
     | "cxu-remove", [ provider_name ] ->
         let* provider = require_provider store provider_name in
+        let provider =
+          set_field "trashedAt" (num_int (now_ms ())) provider
+        in
+        let store = replace_provider store provider in
+        save_store store;
+        let* entries, _warnings = sync store in
+        Ok
+          [
+            "cxu: moved " ^ provider_id provider
+            ^ " to trash (restore from the panel Trash), synced "
+            ^ string_of_int (List.length entries) ^ " entries";
+          ]
+    | "cxu-restore", [ provider_name ] ->
+        let* provider = require_provider store provider_name in
+        let provider = remove_field "trashedAt" provider in
+        let store = replace_provider store provider in
+        save_store store;
+        let* entries, warnings = sync store in
+        Ok
+          (("cxu: restored " ^ provider_id provider
+            ^ ", synced " ^ string_of_int (List.length entries)
+            ^ " entries")
+           :: warnings)
+    | "cxu-purge", [ provider_name ] ->
+        let* provider = require_provider store provider_name in
         let store =
           with_providers store
             (List.filter
@@ -2916,13 +2953,8 @@ let exec_args name args =
                (providers_of store))
         in
         save_store store;
-        let* entries, _warnings = sync store in
-        Ok
-          [
-            "cxu: removed " ^ provider_id provider
-            ^ ", synced " ^ string_of_int (List.length entries)
-            ^ " entries";
-          ]
+        let* _entries, _warnings = sync store in
+        Ok [ "cxu: permanently deleted " ^ provider_id provider ]
     | "cxu-set", provider_name :: assignments
       when assignments <> [] ->
         let* provider = require_provider store provider_name in
@@ -3254,10 +3286,16 @@ let exec_args name args =
                  | None -> Ok [ "cxu gateway not running" ])
              | None -> Ok [ "cxu gateway not running" ])
         | [ ("on" | "off") as toggle ] ->
+            let gateway =
+              match get "gateway" store with
+              | Some (Json.Object _ as json) -> json
+              | _ -> Json.Object []
+            in
             let store =
               set_field "gateway"
-                (Json.Object
-                   [ ("enabled", Json.Bool (toggle = "on")) ])
+                (set_field "enabled"
+                   (Json.Bool (toggle = "on"))
+                   gateway)
                 store
             in
             save_store store;
@@ -3708,9 +3746,10 @@ let exec_args name args =
                     ^ "/"
                     ^ get_string_default "group" "?" json
                   in
-                  let count, errors, ms =
+                  let count, errors, ms, in_tok, out_tok, cost =
                     Hashtbl.find_opt by_group key
-                    |> Option.value ~default:(0, 0, 0)
+                    |> Option.value
+                         ~default:(0, 0, 0, 0, 0, 0.0)
                   in
                   Hashtbl.replace by_group key
                     ( count + 1,
@@ -3724,16 +3763,35 @@ let exec_args name args =
                          else 0),
                       ms
                       + Option.value (get_int "ms" json)
-                          ~default:0 )
+                          ~default:0,
+                      in_tok
+                      + Option.value
+                          (get_int "inputTokens" json)
+                          ~default:0,
+                      out_tok
+                      + Option.value
+                          (get_int "outputTokens" json)
+                          ~default:0,
+                      cost
+                      +. Option.value (get_float "costUsd" json)
+                          ~default:0.0 )
               | Error _ -> ())
             lines;
           let summary =
             Hashtbl.fold
-              (fun key (count, errors, ms) acc ->
-                Printf.sprintf "%s: %d requests, %d errors, \
-                                avg %dms"
-                  key count errors
+              (fun key (count, errors, ms, in_tok, out_tok, cost)
+                   acc ->
+                Printf.sprintf
+                  "%s: %d requests, %.1f%% success, avg %dms, \
+                   tokens %d in / %d out, cost $%.4f"
+                  key count
+                  (if count = 0 then 100.0
+                   else
+                     100.0
+                     *. float_of_int (count - errors)
+                     /. float_of_int count)
                   (if count = 0 then 0 else ms / count)
+                  in_tok out_tok cost
                 :: acc)
               by_group []
             |> List.sort String.compare
@@ -3760,6 +3818,10 @@ let exec_args name args =
           Ok
             ((Printf.sprintf "cxu requests: %d total" total)
             :: summary @ ("recent:" :: recent))
+    | "cxu-stats-reset", _ ->
+        let path = stats_path () in
+        if Sys.file_exists path then Sys.remove path;
+        Ok [ "cxu: request stats reset" ]
     | "cxu-keys", [ provider_name; group_name; "rotate" ] ->
         let* provider = require_provider store provider_name in
         let* group = require_group provider group_name in
@@ -3840,7 +3902,10 @@ let command_names =
     ("cxu-sync", "Sync cxu-* providers into opencode config");
     ("cxu-unsync", "Remove cxu-* providers from opencode config");
     ("cxu-use", "Set active model to provider/group/model");
-    ("cxu-remove", "Remove a relay provider");
+    ("cxu-remove", "Move a relay provider to trash");
+    ("cxu-restore", "Restore a trashed relay provider");
+    ("cxu-purge", "Permanently delete a relay provider");
+    ("cxu-stats-reset", "Reset gateway request statistics");
     ("cxu-export", "Export providers profile JSON (no keys)");
     ("cxu-export-keys", "Export relay config WITH keys (secret)");
     ("cxu-import", "Import providers profile JSON");

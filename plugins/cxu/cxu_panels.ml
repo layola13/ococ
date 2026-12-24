@@ -677,7 +677,7 @@ let replay_provider_menu provider =
 let replay_panel () =
   let rec loop () =
     let store = Cxu_common.load_store () in
-    let providers = Cxu_common.providers_of store in
+    let providers = Cxu_common.active_providers store in
     let provider_options =
       List.map
         (fun provider ->
@@ -694,8 +694,9 @@ let replay_panel () =
       [
         opt ~category:"Actions" "＋ Add relay";
         opt ~category:"Actions" "Sync all to opencode config";
-        opt ~category:"Actions" "Gateway status";
-        opt ~category:"Actions" "Request stats";
+        opt ~category:"Actions" "Gateway…";
+        opt ~category:"Actions" "Request stats…";
+        opt ~category:"Actions" "Trash…";
         opt ~category:"Actions" "Export profile…";
         opt ~category:"Actions" "Import profile…";
         opt ~category:"Actions" "Remove synced cxu-* entries";
@@ -720,16 +721,87 @@ let replay_panel () =
             show_result "Sync" (Cxu_common.exec "cxu-sync" "")
             |> ignore;
             loop ()
-        | 2 ->
-            show_result "Gateway"
-              (Cxu_common.exec "cxu-gateway" "status")
-            |> ignore;
-            loop ()
-        | 3 ->
-            show_result "Stats" (Cxu_common.exec "cxu-stats" "")
-            |> ignore;
-            loop ()
+        | 2 -> (
+            match
+              dialog_select ~title:"Gateway"
+                [
+                  opt "Status"; opt "Start"; opt "Stop";
+                  opt "Enable (on)"; opt "Disable (off)";
+                  opt "Back";
+                ]
+            with
+            | Some i when i < 5 ->
+                show_result "Gateway"
+                  (Cxu_common.exec_args "cxu-gateway"
+                     [ [| "status"; "start"; "stop"; "on"; "off" |]
+                         .(i) ])
+                |> ignore;
+                loop ()
+            | _ -> loop ())
+        | 3 -> (
+            match
+              dialog_select ~title:"Request stats"
+                [ opt "Show stats"; opt "Reset stats…"; opt "Back" ]
+            with
+            | Some 0 ->
+                show_result "Stats"
+                  (Cxu_common.exec "cxu-stats" "")
+                |> ignore;
+                loop ()
+            | Some 1 ->
+                if
+                  dialog_confirm ~title:"Reset stats"
+                    ~message:"Delete the request log?" ()
+                then
+                  show_result "Stats"
+                    (Cxu_common.exec "cxu-stats-reset" "")
+                  |> ignore;
+                loop ()
+            | _ -> loop ())
         | 4 -> (
+            let trashed =
+              List.filter Cxu_common.provider_trashed
+                (Cxu_common.providers_of
+                   (Cxu_common.load_store ()))
+            in
+            match
+              dialog_select ~title:"Trash"
+                (List.map
+                   (fun provider ->
+                     opt ~category:"Trashed relays"
+                       (Cxu_common.provider_id provider))
+                   trashed
+                 @ [ opt "Back" ])
+            with
+            | Some i when i < List.length trashed -> (
+                let pid =
+                  Cxu_common.provider_id (List.nth trashed i)
+                in
+                match
+                  dialog_select ~title:pid
+                    [ opt "Restore"; opt "Delete forever…";
+                      opt "Back" ]
+                with
+                | Some 0 ->
+                    show_result "Trash"
+                      (Cxu_common.exec_args "cxu-restore" [ pid ])
+                    |> ignore;
+                    loop ()
+                | Some 1 ->
+                    if
+                      dialog_confirm ~title:"Delete forever"
+                        ~message:
+                          ("Permanently delete " ^ pid
+                           ^ "? This cannot be undone.")
+                        ()
+                    then
+                      show_result "Trash"
+                        (Cxu_common.exec_args "cxu-purge" [ pid ])
+                      |> ignore;
+                    loop ()
+                | _ -> loop ())
+            | _ -> loop ())
+        | 5 -> (
             match
               dialog_select ~title:"Export"
                 [
@@ -764,7 +836,7 @@ let replay_panel () =
                       |> ignore;
                     loop ())
             | _ -> loop ())
-        | 5 -> (
+        | 6 -> (
             match
               prompt_required ~title:"Import profile from" ()
             with
@@ -774,7 +846,7 @@ let replay_panel () =
                   (Cxu_common.exec_args "cxu-import" [ path ])
                 |> ignore;
                 loop ())
-        | 6 ->
+        | 7 ->
             if
               dialog_confirm ~title:"Unsync"
                 ~message:
