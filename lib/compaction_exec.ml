@@ -1109,7 +1109,7 @@ let collect_subagents t session_id =
              (not
                 (String.length child.Session.id >= 8
                 && String.sub child.Session.id 0 8 = "ses_aut_")
-             && Codemode_agents_wire.marker_of child = None)
+             && Lite_stub.codemode_agent_marker child = None)
              || List.mem child.Session.id delegated)
       |> List.map (fun child ->
              let title =

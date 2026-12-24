@@ -3208,3 +3208,16 @@ let write_all fd s =
 
 end
 
+
+
+(* Extracted from codemode_agents_wire.ml: structured-agent child
+   marker detection (compaction child filtering). *)
+let codemode_agent_marker (session : Session.t) =
+  match Option.bind session.metadata (List.assoc_opt "codemodeAgent") with
+  | Some (Json.Object fields)
+    when List.assoc_opt "childID" fields = Some (Json.String session.id)
+         && (match List.assoc_opt "structured" fields with
+             | Some (Json.Bool _) -> true
+             | _ -> false) ->
+      Some fields
+  | _ -> None

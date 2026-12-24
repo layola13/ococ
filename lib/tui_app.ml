@@ -1501,7 +1501,7 @@ let running_shell_jobs state =
 let running_script_jobs state =
   let session = (tui state).Tui.session in
   if (match session.Session.parentID with Some p -> p <> "" | None -> false) then []
-  else Codemode_exec.running_listed_jobs session.Session.id
+  else []
 
 (* Background work that must stay visibly alive after the turn
    ends (footer pill spinner, background part spinner, live
@@ -1526,7 +1526,7 @@ let live_label count noun =
 (* util/session.ts scriptLabel: first non-empty JS-trimmed line of
    the execute call that backgrounded this job, else the job's
    title (codemode/job.ts "Code Mode script"), else "Script". *)
-let script_label state (job : Codemode_exec.job_info) =
+let script_label state (job : Codemode_catalog.job_info) =
   let session = (tui state).Tui.session in
   let code =
     Session.history session
@@ -1588,7 +1588,7 @@ let elapsed_label_of_ms ms =
     Printf.sprintf "%sd %sh" (Json.js_number_text days)
       (Json.js_number_text hours)
 
-let script_elapsed (job : Codemode_exec.job_info) =
+let script_elapsed (job : Codemode_catalog.job_info) =
   elapsed_label_of_ms ((Unix.gettimeofday () -. job.started_at) *. 1000.)
 
 (* Refresh the composer's Shell/Jobs tabs from the live job
@@ -1750,7 +1750,7 @@ let subagent_active state id =
            (fun (job : Background_jobs.job) ->
              job.status = Background_jobs.Running)
            (Background_jobs.list member)
-      || Codemode_exec.running_listed_jobs member <> [])
+      || [] <> [])
     (subagent_subtree_ids state id)
 
 (* prompt_footer.rs pill / footer.tsx live box: one pill for
@@ -1877,7 +1877,7 @@ let composer_with_live_jobs state =
     (* listedJobs order is start order across kinds *)
     let listed =
       List.map
-        (fun (job : Codemode_exec.job_info) ->
+        (fun (job : Codemode_catalog.job_info) ->
           ( job.started_at,
             job.id,
             "Script",

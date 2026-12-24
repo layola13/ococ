@@ -6300,48 +6300,18 @@ let system_parts_for ?directory ?session ctx agent =
 let empty_model_ref : Message.model_ref =
   { id = ""; providerID = ""; variant = None }
 
-let codemode_hosts : (string, Codemode_exec.host) Hashtbl.t =
-  Hashtbl.create 8
-
-(* codemode/warmup.ts: once per process, background, full Code
-   Mode only, failures ignored. *)
-let codemode_warmup_started = ref false
-
-(* repl.ts forget: session projector (fork/revert) drops warm
-   bindings in every cached codemode host. *)
+(* lite: Code Mode script execution is not included; the execute
+   tool definition and catalog stay byte-identical, dispatch fails
+   with the lite message. *)
 let () =
-  Session_deep.repl_forget_hook :=
-    fun session_id ->
-      Hashtbl.iter
-        (fun _ host -> Codemode_exec.repl_forget host ~session_id)
-        codemode_hosts
-;
-  Session_deep.repl_cancel_hook := Codemode_exec.cancel_session_jobs
-
-(* Inner-tool context of each cached codemode host, so each turn
-   can adopt its surface ask + saved approvals into the host
-   (execute-script tools ask through the same surface as direct
-   tools, not the default reject of the spawning turn). *)
-let codemode_contexts : (string, Tool_loop.context) Hashtbl.t =
-  Hashtbl.create 8
-
-let codemode_asks :
-    (string,
-     (Permission.request -> Permission.reply * string option) ref)
-    Hashtbl.t =
-  Hashtbl.create 8
-
-(* projector session delete: repl.releaseSession warm side. *)
-let () =
-  Sqlite_store.repl_release_hook :=
-    fun session_id ->
-      Codemode_exec.cancel_session_jobs session_id;
-      Hashtbl.iter
-        (fun _ host -> Codemode_exec.repl_forget host ~session_id)
-        codemode_hosts;
-      Hashtbl.remove codemode_hosts session_id;
-      Hashtbl.remove codemode_contexts session_id;
-      Hashtbl.remove codemode_asks session_id
+  Session_deep.repl_forget_hook := (fun _session_id -> ());
+  Session_deep.repl_cancel_hook := (fun _session_id -> ());
+  Sqlite_store.repl_release_hook := (fun _session_id -> ());
+  Tool_loop.execute_hook :=
+    Some
+      (fun _context call ->
+        Tool_loop.failed call "tool.execution"
+          (Lite_stub.unavailable "the execute (Code Mode) tool"))
 
 (* worktree_wiring lives with the run command below; the namespace
    tool handler reaches it through this hook, filled at module
@@ -7852,18 +7822,7 @@ let instruction_discover_of ctx ~session =
 (* ---------- wait / cancel ---------- *)
 
 let wait_jobs_of _ctx ~session =
-  let codemode =
-    Codemode_exec.job_snapshots session.Session.id
-    |> List.map (fun (job : Codemode_exec.job_snapshot) ->
-           Tool_hooks.Wait.job ~id:job.id ~session_id:session.Session.id
-             ~kind:"codemode" ~status:job.status
-             ~started_ms:(int_of_float (job.started_at *. 1000.))
-             ?completed_ms:
-               (Option.map
-                  (fun at -> int_of_float (at *. 1000.))
-                  job.completed_at)
-             ())
-  in
+  let codemode = [] in
   let subagents =
     with_subagent_jobs (fun () ->
         Hashtbl.fold
@@ -7944,7 +7903,7 @@ let wait_handler_of ctx ~session =
             let settled =
               List.exists
                 (fun id ->
-                  match Codemode_exec.job_status id with
+                  match None with
                   | Some status -> status <> "running"
                   | None -> (
                       match Background_jobs.find session.Session.id id with
@@ -7986,29 +7945,10 @@ let wait_handler_of ctx ~session =
                        output_length = Some (String.length job.body);
                      }
                | _ -> None))
-        @ (claimable
-        |> List.filter_map (fun id ->
-               Codemode_exec.job_snapshots session.Session.id
-               |> List.find_opt (fun (job : Codemode_exec.job_snapshot) ->
-                      job.id = id && job.status <> "running")
-               |> Option.map (fun (job : Codemode_exec.job_snapshot) ->
-                      {
-                        Tool_hooks.Wait.id = job.id;
-                        status = job.status;
-                        duration_ms =
-                          Option.map
-                            (fun completed ->
-                              max 0
-                                (int_of_float
-                                   ((completed -. job.started_at) *. 1000.)))
-                            job.completed_at;
-                        body = job.body;
-                        output_length = None;
-                      })))
+        @ []
       in
       List.iter
         (fun (entry : Tool_hooks.Wait.finished) ->
-          ignore (Codemode_exec.claim_job entry.id);
           match Background_jobs.find session.Session.id entry.id with
           | Some job -> Background_jobs.claim job
           | None -> ())
@@ -8047,16 +7987,8 @@ let wait_handler_of ctx ~session =
 let cancel_handler_of ctx ~session =
   fun ids ->
     let outcome id =
-      let codemode =
-        Codemode_exec.job_snapshots session.Session.id
-        |> List.find_opt (fun (job : Codemode_exec.job_snapshot) ->
-               job.id = id && job.status = "running")
-      in
-      match codemode with
-      | Some _ ->
-          if Codemode_exec.cancel_job ~quiet:true id then
-            Tool_hooks.Cancel.Cancelled
-          else Tool_hooks.Cancel.Finished
+      match None with
+      | Some _ -> Tool_hooks.Cancel.Finished
       | None -> (
           match Background_jobs.cancel ~quiet:true session.Session.id id with
           | Background_jobs.Cancelled_now -> Tool_hooks.Cancel.Cancelled
@@ -8644,11 +8576,6 @@ let namespace_handler_of ctx ~session ~run_child =
             | None -> ());
       interrupt_session =
         (fun session_id ->
-          List.iter
-            (fun (job : Codemode_exec.job_snapshot) ->
-              if job.status = "running" then
-                ignore (Codemode_exec.cancel_job ~quiet:true job.id))
-            (Codemode_exec.job_snapshots session_id);
           let cancelled_job =
             with_subagent_jobs (fun () ->
                 match Hashtbl.find_opt subagent_jobs session_id with
@@ -9927,49 +9854,9 @@ and wake_session_ids ctx ?current_session_id ~inbox_ids session_id =
 (* Code Mode execute host for this session: real agent()/llm() over
    child sessions (Codemode_agents_wire) and background-job notice
    delivery into the session, resuming it for another turn. *)
-and ensure_codemode ?ask ?saved ctx (session : Session.t) ~agent_id
-    ~(model : Message.model_ref) ~emit =
-  let ask_fn =
-    Option.value ask
-      ~default:(fun request ->
-        Permission.noninteractive_reply ~auto:false request)
-  in
-  let ask_ref =
-    match Hashtbl.find_opt codemode_asks session.id with
-    | Some existing ->
-        existing := ask_fn;
-        existing
-    | None ->
-        let created = ref ask_fn in
-        Hashtbl.replace codemode_asks session.id created;
-        created
-  in
-  (match Hashtbl.find_opt codemode_contexts session.id with
-   | Some context ->
-       context.Tool_loop.ask <- ask_fn;
-       (match saved with
-        | Some saved ->
-            context.Tool_loop.saved <- saved;
-            context.Tool_loop.permission_scope <-
-              Some (project_id_of (session_directory session))
-        | None -> ())
-   | None -> ());
-  Codemode_exec.set_notice_handler
-    (fun ~session_id ~job_id ~status ~output ~error ->
-      ignore
-        (Codemode_agents_wire.deliver_notice ~store:ctx.store
-           ~persist:(persist_session ctx)
-           ~resume:(fun resumed ->
-             ignore
-               (stream_turn ~settle_final:true ctx ~session:resumed
-                  ~agent_id:
-                    (Option.value resumed.Session.agent
-                       ~default:(default_agent_id ctx))
-                  ~model:
-                    (Option.value resumed.Session.model
-                       ~default:empty_model_ref)
-                  ~emit:(fun _ -> ())))
-           ~session_id ~job_id ~status ?output ?error ()));
+and ensure_codemode ?ask:_ ?saved:_ ctx (session : Session.t)
+    ~agent_id:_ ~(model : Message.model_ref) ~emit:_ =
+  ignore model;
   let flags =
     Server_seed.resolve_flags ~channel:app_channel ctx.config_entries
   in
@@ -9986,435 +9873,9 @@ and ensure_codemode ?ask ?saved ctx (session : Session.t) ~agent_id
       subagent = session.parentID <> None;
     }
   in
-  (* wait-guidance.ts: wait offered with full codemode + codemode_wait
-     and without subagent_join. *)
   let wait =
     mode.full && flag "codemode_wait" && not (flag "subagent_join")
   in
-  if mode.full && not !codemode_warmup_started then begin
-    codemode_warmup_started := true;
-    ignore (Thread.create Codemode_exec.warmup ())
-  end;
-  (* tool.ts snapshot: hidden (model policy) and whole-tool
-     permission-denied tools never enter the Code Mode inventory, so
-     the runtime catalog/search cannot offer them. Rebuilt every
-     turn: a browser attaching/detaching (or any gate/permission
-     change) refreshes the cached host's inventory, matching the
-     catalog text the runner rebuilds per request. *)
-  let codemode_entries () =
-    let policy = policy_of (agent_info ctx agent_id) session in
-    let gates = namespace_gates ~session_id:session.Session.id ctx in
-    Codemode_exec.registry_entries ~mode
-      ~input_schemas:Runner_provider.tool_schemas
-      ~output_schemas:Runner_provider.tool_output_schemas
-      ~subagent_join:(flag_of ctx "subagent_join")
-      ~codemode_shell_timeout:(flag_of ctx "codemode_shell_timeout")
-      ~shell_name:
-        (Platform.Shell.name
-           (Platform.Shell.resolve_service ctx.config_wire.Config_wire.shell
-              Platform.Shell.Compat))
-      ~gates
-      ?artifact_description:
-        (if gates.Tool_namespace.artifacts then
-           Some (artifact_description_of ctx)
-         else None)
-      ~image:(media_available ctx "image")
-      ~video:(media_available ctx "video")
-      ~machines:(flag_of ctx "machines")
-      ~decision:(media_models ctx "decision" <> [])
-      ~hidden:
-        (Codemode.model_tools_hidden
-           ?model:
-             (if model.Message.id = "" then None
-              else
-                match
-                  Models_catalog.find_model ctx.catalog model.providerID
-                    model.id
-                with
-                | Some info -> Some (info.id, info.model_id)
-                | None -> Some (model.id, model.id))
-           ~websearch:(websearch_available ctx)
-           ~full_codemode:mode.full ())
-      ~denied_actions:
-        (List.filter
-           (Permission.is_action_denied policy)
-           (List.map
-              (fun (d : Tool_loop.definition) -> d.permission_action)
-              Tool_loop.registry))
-      ()
-  in
-  (match Hashtbl.find_opt codemode_hosts session.id with
-  | Some host -> Codemode_exec.set_entries host (codemode_entries ())
-  | None -> ());
-  if not (Hashtbl.mem codemode_hosts session.id) then (
-    let generate ~model ~system ~prompt ~output =
-      let model =
-        match model with
-        | Some model -> model
-        | None ->
-            Option.value (default_model_ref ctx) ~default:empty_model_ref
-      in
-      let prompt =
-        match output with
-        | None -> prompt
-        | Some (output : Codemode_exec.output_schema) ->
-            prompt
-            ^ "\n\nAnswer with only a JSON value matching this schema:\n"
-            ^ Json.to_string
-                (Codemode_agents_wire.json_of_message output.json)
-      in
-      let text = Buffer.create 256 in
-      let request : Session_runner.request =
-        {
-          session_id = session.id;
-          agent = agent_info ctx agent_id;
-          model;
-          step = 1;
-          attempt = 1;
-          last_step = false;
-          system =
-            (match system with Some system -> [ system ] | None -> []);
-          history = [ Message.user prompt ];
-        }
-      in
-      match
-        Runner_routing.stream
-          ~on_event:(function
-            | Turn.Text_delta { text = delta; _ } ->
-                Buffer.add_string text delta
-            | _ -> ())
-          (runner_config ~session ~tools:[] ~kind:"generate" ctx)
-          request
-      with
-      | Error error ->
-          Error
-            (Codemode_exec.call_error
-               ~limit:
-                 (Codemode_agents_wire.is_limit
-                    error.Session_runner.error.type_)
-               error.Session_runner.error.message)
-      | Ok _ ->
-          let text = Buffer.contents text in
-          if output = None then Ok (Message.String text)
-          else
-            match Json.parse text with
-            | Ok parsed ->
-                let rec convert = function
-                  | Json.Null -> Message.Null
-                  | Json.Bool b -> Message.Bool b
-                  | Json.Number raw -> (
-                      match int_of_string_opt raw with
-                      | Some n -> Message.Int n
-                      | None -> Message.Float (float_of_string raw))
-                  | Json.String s -> Message.String s
-                  | Json.Array items ->
-                      Message.Array (List.map convert items)
-                  | Json.Object fields ->
-                      Message.Object
-                        (List.map (fun (k, v) -> (k, convert v)) fields)
-                in
-                Ok (convert parsed)
-            | Error _ -> Ok (Message.String text)
-    in
-    let env : Codemode_agents_wire.env =
-      {
-        store = ctx.store;
-        agents = ctx.agents;
-        catalog = ctx.catalog;
-        parent_id = session.id;
-        depth_limit = subagent_depth_limit ctx;
-        authorize =
-          (fun agent ->
-            let info = agent_info ctx agent_id in
-            authorize_subagent
-              ~policy:(policy_of info session)
-              ~managed_fn:(fun () ->
-                Managed_policy.statements_of_entries ctx.config_entries)
-              ~session_id:session.id
-              ~scope:(project_id_of (session_directory session))
-              ~ask:(fun request -> !ask_ref request)
-              ?saved
-              ~on_save:(permission_saved_persist ctx session)
-              {
-                Tool_task.action = "subagent";
-                resources = [ agent ];
-                save = Some [ agent ];
-              });
-        run_turn =
-          (fun child ->
-            match
-              stream_turn ~ask:(fun request -> !ask_ref request) ctx
-                ~session:child
-                ~agent_id:
-                  (Option.value child.Session.agent ~default:"general")
-                ~model:
-                  (Option.value child.Session.model
-                     ~default:empty_model_ref)
-                ~emit
-            with
-            | Ok () -> Ok ()
-            | Error message ->
-                Error
-                  (Codemode_exec.call_error
-                     ~limit:(Codemode_agents_wire.is_limit message)
-                     message));
-        generate;
-        persist = persist_session ctx;
-        stop = (fun _ -> ());
-      }
-    in
-    let hooks =
-      tool_hooks_of ctx ~session ~agent:(agent_info ctx agent_id) ~emit
-        ~run_child:(fun child ->
-          stream_turn ~ask:(fun request -> !ask_ref request)
-            ~settle_final:true ctx ~session:child
-            ~agent_id:
-              (Option.value child.Session.agent ~default:"general")
-            ~model:
-              (Option.value child.Session.model ~default:empty_model_ref)
-            ~emit:(fun _ -> ()))
-        ~ask:(fun request -> !ask_ref request) ?saved
-        ~on_save:(permission_saved_persist ctx session) ()
-    in
-    let context =
-      Tool_loop.make_context ~cwd:(session_cwd_directory session)
-        ~location:(session_directory session)
-        ~project_directory:
-          (System_prompt.project_directory (session_directory session))
-        ~subagent_join:(flag_of ctx "subagent_join")
-        ~codemode_shell_timeout:(flag_of ctx "codemode_shell_timeout")
-        ~wait_offered:wait
-        ~session_id:session.id
-        ~permission_scope:(project_id_of (session_directory session))
-        ~policy:(policy_of (agent_info ctx agent_id) session)
-        ~managed_fn:(fun () ->
-          Managed_policy.statements_of_entries ctx.config_entries)
-        ~ask:ask_fn ?saved
-        ~formatter:ctx.formatter ?question_ask:hooks.question_ask
-        ?subagent_handler:hooks.subagent_handler
-        ?websearch_handler:hooks.websearch_handler
-        ?skill_resolve:hooks.skill_resolve
-        ?instruction_discover:hooks.instruction_discover
-        ?wait_handler:hooks.wait_handler ?cancel_handler:hooks.cancel_handler
-        ?env_secret_handler:hooks.env_secret_handler
-        ?shell_env:hooks.shell_env ?redactor:hooks.redactor
-        ?namespace_handler:hooks.namespace_handler
-        ?media_handler:hooks.media_handler
-        ?cd_handler:hooks.cd_handler
-        ?classify_handler:hooks.classify_handler
-        ~todo_enabled:(flag_of ctx "todo")
-        ~full_codemode:(flag_of ctx "full_codemode")
-        ~tool_output:ctx.config_wire.Config_wire.tool_output
-        ~shell_select:ctx.config_wire.Config_wire.shell ~agent_id
-        ~home:(Platform.Paths.current ()).home
-        ~simulated_tools:
-          (simulated_permission_list (snd (simulated_tools_snapshot ())))
-        ?simulated_handler:
-          (simulated_dynamic_handler ~session_id:session.id ~agent_id
-             ~message_id:"" ~progress:(fun _ -> ()))
-        ()
-    in
-    let handler =
-      Codemode_exec.registry_handler
-        ?agents:
-          (if mode.agents then Some (Codemode_agents_wire.handler env)
-           else None)
-        context
-    in
-    (* fetch.ts fetchOpencode: the in-process API, gated by the
-       opencode_api flag (disabled message otherwise), with
-       x-opencode-directory injected for the session directory. *)
-    let codemode_api (request : Codemode_exec.api_request) =
-      let flags =
-        Server_seed.resolve_flags ~channel:app_channel ctx.config_entries
-      in
-      let enabled =
-        match List.assoc_opt "opencode_api" flags with
-        | Some state -> state.Server_seed.enabled
-        | None -> false
-      in
-      if not enabled then
-        Error
-          (Codemode_exec.diagnostic "ExecutionFailure"
-             Codemode.api_disabled_message)
-      else begin
-        ignore (session_directory session, request);
-        Error
-          (Codemode_exec.diagnostic "ExecutionFailure"
-             (Lite_stub.unavailable "the in-process server API"))
-      end
-    in
-    let host =
-      Codemode_exec.spawn ~api:codemode_api ~entries:(codemode_entries ())
-        ~handler ()
-    in
-    (* Durable agent()/shell phases and plugin execute hooks enter
-       the execute path (codemode/tool.ts Host wiring): agent only
-       under codemode_agents, shell over a session registry in the
-       data shell directory, hooks from the plugin wiring when one
-       is loaded. *)
-    Codemode_exec.set_directory host (session_directory session);
-    (match ctx.wired with
-     | Some wired ->
-         Codemode_exec.set_repl_db host (Store_wiring.db wired)
-           ~agents:mode.agents
-     | None -> ());
-    if mode.agents then
-      Codemode_exec.set_agent_durable host
-        (Codemode_agents_wire.agent_durable env);
-    let shell_registry =
-      Shell_registry.make
-        ~output_dir:
-          (Filename.concat
-             (Filename.concat (Platform.Paths.current ()).data
-                Shell_registry.directory_name)
-             (let project = project_id_of (session_directory session) in
-              if project = "" then "global" else project))
-        ~directory:(session_directory session) ()
-    in
-    Codemode_exec.register_shell_durable host
-      (Codemode_exec.shell_durable_phases ~registry:shell_registry
-         ~authorize:(fun (request : Tool_bash.permission_request) ->
-           match
-             Tool_loop.authorize_with_metadata context
-               (Tool_loop.call ~id:"execute" ~name:"shell" Message.Null)
-               ~action:request.action ~resources:request.resources
-               ~metadata:request.metadata ~save:request.save ()
-           with
-           | true -> Ok ()
-           | false -> Error ("Permission denied: " ^ request.action)
-           | exception Tool_loop.Blocked_call blocked ->
-               Error (Permission.blocked_message blocked)
-           | exception Tool_loop.Corrected_call feedback -> Error feedback
-           | exception Tool_loop.Declined_call ->
-               Error Permission.permission_rejected_feedback)
-         ~cwd:(session_cwd_directory session) ~session_id:session.id
-         ~codemode_timeout:(flag_of ctx "codemode_shell_timeout")
-         ~subagent_join:(flag_of ctx "subagent_join")
-         ~shell:
-           (Platform.Shell.resolve_service ctx.config_wire.Config_wire.shell
-              Platform.Shell.Compat)
-         ~max_lines:
-           ctx.config_wire.Config_wire.tool_output.Tool_output.limits
-             .max_lines
-         ~max_bytes:
-           (min
-              ctx.config_wire.Config_wire.tool_output.Tool_output.limits
-                .max_bytes (64 * 1024 * 1024))
-         ~extra_env:
-           (if flag_of ctx "env_secrets" then
-              env_secret_resolved ~session ctx
-            else [])
-         ());
-    Codemode_exec.set_fetch_permission host
-      ~authorize:(fun ~url ~save ->
-        match
-          Tool_loop.authorize context
-            (Tool_loop.call ~id:"execute" ~name:"webfetch" Message.Null)
-            ~action:"webfetch" ~resources:[ url ] ~save:(Some save)
-        with
-        | true -> Ok ()
-        | false -> Error ("Permission denied: webfetch")
-        | exception Tool_loop.Blocked_call blocked ->
-            Error (Permission.blocked_message blocked)
-        | exception Tool_loop.Corrected_call feedback ->
-            Error ("The user rejected fetching " ^ url ^ ": " ^ feedback)
-        | exception Tool_loop.Declined_call ->
-            Error Permission.permission_rejected_feedback)
-      ~assert_not_denied:(fun ~url ~redirected_from:_ ->
-        let request =
-          Permission.make_request ~session_id:session.id ~action:"webfetch"
-            ~resources:[ url ] ?scope:context.Tool_loop.permission_scope ()
-        in
-        match
-          Permission.decide ?unattended:context.Tool_loop.unattended
-            ~managed:(context.Tool_loop.managed ())
-            ~policy:context.Tool_loop.policy
-            ~saved:!(context.Tool_loop.saved) request
-        with
-        | Permission.Denied blocked ->
-            Error (Permission.blocked_message blocked)
-        | Permission.Allowed | Permission.Asking _ -> Ok ())
-      ~api_authorize:(fun ~url ~method_ ~path ->
-        (* fetch.ts fetchOpencode: shell rules for the equivalent
-           `opencode api` command, saving what shell saves. *)
-        match
-          Tool_loop.authorize context
-            (Tool_loop.call ~id:"execute" ~name:"shell" Message.Null)
-            ~action:"shell"
-            ~resources:
-              [
-                "opencode api " ^ String.lowercase_ascii method_ ^ " " ^ path;
-              ]
-            ~save:(Some [ "opencode *" ])
-        with
-        | true -> Ok ()
-        | false -> Error "Permission denied: shell"
-        | exception Tool_loop.Blocked_call blocked ->
-            Error (Permission.blocked_message blocked)
-        | exception Tool_loop.Corrected_call feedback ->
-            Error ("The user rejected fetching " ^ url ^ ": " ^ feedback)
-        | exception Tool_loop.Declined_call ->
-            Error Permission.permission_rejected_feedback)
-      ();
-    (* bun.ts: Bun.file/Bun.write/Glob through FileAccess +
-       permission, as the file tools ask. *)
-    Codemode_exec.set_file_authorize host (fun ~action ~path ->
-        let cwd = session_directory session in
-        let access : File_access.context =
-          {
-            directory = cwd;
-            (* Same internal boundary as the file tools: the cwd
-               or the project worktree, not the cwd alone. *)
-            project_directory = System_prompt.project_directory cwd;
-            home = (Platform.Paths.current ()).home;
-            environment_id = "local";
-            type_following =
-              (fun absolute ->
-                try
-                  match (Unix.stat absolute).Unix.st_kind with
-                  | Unix.S_DIR -> Some File_access.Directory
-                  | _ -> Some File_access.File
-                with _ -> None);
-            exists = Sys.file_exists;
-            ready = true;
-          }
-        in
-        let target = File_access.resolve access path in
-        let ask ~action ~resources ~save =
-          match
-            Tool_loop.authorize context
-              (Tool_loop.call ~id:"execute"
-                 ~name:(if action = "edit" then "write" else "read")
-                 Message.Null)
-              ~action ~resources ~save
-          with
-          | true -> Ok ()
-          | false -> Error ("Permission denied: " ^ action)
-          | exception Tool_loop.Blocked_call blocked ->
-              Error (Permission.blocked_message blocked)
-          | exception Tool_loop.Corrected_call feedback -> Error feedback
-          | exception Tool_loop.Declined_call ->
-              Error Permission.permission_rejected_feedback
-        in
-        match File_access.external_directory_request [ target ] with
-        | Some (ext_action, resources, save) -> (
-            match ask ~action:ext_action ~resources ~save with
-            | Error _ as error -> error
-            | Ok () ->
-                ask ~action ~resources:[ target.resource ]
-                  ~save:(Some [ File_access.always target ]))
-        | None ->
-            ask ~action ~resources:[ target.resource ]
-              ~save:(Some [ File_access.always target ]));
-    (match ctx.plugin_wiring with
-     | Some wiring ->
-         ignore wiring;
-         Codemode_exec.set_hooks host Codemode_exec.no_hooks
-     | None -> ());
-    Hashtbl.replace codemode_hosts session.id host;
-    Hashtbl.replace codemode_contexts session.id context;
-    Codemode_exec.register ~session_id:session.id ~mode host);
   (mode, wait)
 
 and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
@@ -10503,11 +9964,7 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
               (fun (d : Tool_loop.definition) -> d.permission_action)
               Tool_loop.registry))
       ?structured_schema:
-        (if mode.agents then
-           Option.map
-             (fun (output : Codemode_exec.output_schema) -> output.json)
-             (Codemode_agents_wire.expected_output session)
-         else None)
+None
       ~gates:(namespace_gates ~session_id:session.Session.id ctx)
       ~artifact_description:
         (artifact_description_of ctx)
@@ -10543,13 +10000,6 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
   (* tool.ts DirectOffers: the unlisted-tool resolver may reach a
      registry tool outside the execute inventory only while this
      request offers it direct. *)
-  (match Hashtbl.find_opt codemode_hosts session.Session.id with
-   | Some host ->
-       Codemode_exec.set_offered host
-         (List.map
-            (fun (tool : Provider_openai.tool) -> tool.name)
-            tools)
-   | None -> ());
   (* History is loaded fresh at every step (advanceToStep), not
      snapshotted at turn start: messages admitted mid-turn (steer
      prompt, background-child notice, goal synthetic, a landed
@@ -10562,32 +10012,6 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
     (* runner/llm.ts loadContext: mode.repl + needsEmptyNotice +
        repl.isEmpty publishes the repl-reset synthetic once and
        reloads history with it. *)
-    (if mode.Codemode.repl then
-       let history = Session.history session in
-       if Codemode_exec.needs_empty_notice history then
-         let empty =
-           match
-             ( Hashtbl.find_opt codemode_hosts session.Session.id,
-               ctx.wired )
-           with
-           | Some host, Some wired ->
-               Codemode_exec.repl_is_empty host (Store_wiring.db wired)
-                 ~session_id:session.Session.id
-           | Some host, None ->
-               (* No database: warm bindings are the whole state. *)
-               Codemode_exec.bindings host ~session_id:session.Session.id
-               = []
-           | None, _ -> true
-         in
-         if empty then begin
-           ignore
-             (Session.add_message session
-                (Message.synthetic
-                   ~metadata:[ ("notice", Message.String "repl-reset") ]
-                   ~description:"Code Mode REPL reset"
-                   Codemode_exec.empty_notice));
-           persist_session ctx session
-         end);
     (* Window first, then the goal reminder: inserting the
        reminder into the full history put it before the
        compaction checkpoint, where the downstream window
@@ -10752,7 +10176,7 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
              history
              @ [
                  Message.assistant_text ~agent:agent_id ~model
-                   (match Codemode_agents_wire.expected_output session with
+                   (match None with
                     | Some _ ->
                         "This is your last step: only structured_output \
                          will run. Call structured_output now with your \
@@ -11027,9 +10451,7 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
                  ~retryable:(turn.finish.reason = Turn.Unknown)
                  error)
         | Ok turn ->
-            let structured =
-              Codemode_agents_wire.expected_output session
-            in
+            let structured : unit option = None in
             (* session.tool.progress: publish to the surface and
                keep the last metadata per call, so a failure
                settles with the progress snapshot merged under its
@@ -11107,9 +10529,10 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
                   (Option.map (fun _ -> "structured_output") structured)
                 ?structured_output:
                   (Option.map
-                     (fun _ ->
-                       Codemode_agents_wire.structured_output_handler
-                         session)
+                     (fun _ _input ->
+                       Error
+                         (Lite_stub.unavailable
+                            "structured_output (Code Mode agents)"))
                      structured)
                 ()
             in
@@ -11373,22 +10796,7 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
                           }
                       else None)
              in
-             let codemode =
-               Codemode_exec.all_job_snapshots ()
-               |> List.filter_map
-                    (fun (job : Codemode_exec.job_snapshot) ->
-                      if
-                        job.session_id = session.Session.id
-                        && job.status = "running"
-                      then
-                        Some
-                          {
-                            Goal.kind = Goal.Codemode;
-                            session_id = session.Session.id;
-                            command = "";
-                          }
-                      else None)
-             in
+             let codemode = [] in
              jobs @ codemode @ children
            in
            let inbox_before =
@@ -11800,14 +11208,7 @@ and build_compaction_executor ctx =
            subagent jobs, as OutstandingItem shapes. *)
         running_background =
           (fun () ->
-            let codemode =
-              Codemode_exec.all_running_jobs ()
-              |> List.map (fun (job : Codemode_exec.job_info) ->
-                     Message.Object
-                       [ ("kind", Message.String "codemode");
-                         ("sessionID", Message.String job.session_id);
-                         ("jobID", Message.String job.id) ])
-            in
+            let codemode = [] in
             let media_shell =
               Background_jobs.all_running ()
               |> List.map (fun (job : Background_jobs.job) ->
@@ -11869,7 +11270,6 @@ let publish_job_updated _info = ()
 let () =
   Background_jobs.updated_hook :=
     Some (fun _job -> ());
-  Codemode_exec.set_updated_handler (fun _event -> ());
   subagent_updated_hook := Some publish_job_updated
 
 let compact_session_now ctx session_id =

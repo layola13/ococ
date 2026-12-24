@@ -2094,13 +2094,13 @@ let execute_tool ?(mode = Codemode.plain_mode) ?(wait = false)
     ?(codemode_shell_timeout = false) ?shell_name ?(local = true)
     ?(local_id = true) () : Provider_openai.tool =
   let entries =
-    Codemode_exec.registry_entries ~mode ~input_schemas:tool_schemas
+    Codemode_catalog.registry_entries ~mode ~input_schemas:tool_schemas
       ~output_schemas:tool_output_schemas ~gates ?artifact_description
       ~image ~video ~machines ~decision ~hidden ~denied_actions
       ~extra_entries ~subagent_join ~codemode_shell_timeout ?shell_name
       ~local ~local_id ()
   in
-  let definition = Codemode_exec.definition ~mode ~wait ~entries () in
+  let definition = Codemode_catalog.definition ~mode ~wait ~entries () in
   if mode = Codemode.plain_mode && not wait then
     match
       List.find_opt (fun (name, _, _) -> name = "execute") Tool_wire.overrides
@@ -2118,7 +2118,7 @@ let execute_tool ?(mode = Codemode.plain_mode) ?(wait = false)
         {
           Provider_openai.name = definition.name;
           description = definition.description;
-          input_schema = Codemode_exec.input_schema ~mode ();
+          input_schema = Codemode_catalog.input_schema ~mode ();
           async_ = None;
           native = None;
           freeform = None;
@@ -2127,7 +2127,7 @@ let execute_tool ?(mode = Codemode.plain_mode) ?(wait = false)
     {
       Provider_openai.name = definition.name;
       description = definition.description;
-      input_schema = Codemode_exec.input_schema ~mode ();
+      input_schema = Codemode_catalog.input_schema ~mode ();
       async_ = None;
       native = None;
       freeform = None;
@@ -2163,7 +2163,7 @@ let structured_output_tool schema : Provider_openai.tool =
 (* Simulated codemode entries from the latest model_tools call:
    the system-prompt catalog renders from the same inventory, so
    a Drive-registered tool is discoverable inside execute. *)
-let simulated_catalog_entries : Codemode_exec.tool_entry list ref = ref []
+let simulated_catalog_entries : Codemode_catalog.tool_entry list ref = ref []
 
 (* Hidden / whole-tool-denied names from the latest model_tools
    call, for the same catalog render: tool.ts snapshot drops them
@@ -2267,7 +2267,7 @@ let model_tools ?(mode = Codemode.plain_mode) ?(wait = false)
         simulated_direct
   in
   let simulated_entries =
-    Codemode_exec.entries_of_schemas
+    Codemode_catalog.entries_of_schemas
       (List.map
          (fun (_, description, input_schema, output_schema, _, _,
                catalog_path) ->
@@ -5045,7 +5045,7 @@ let optimize_system config (request : Session_runner.request)
                namespace_description = [];
              }
             :: List.filter_map
-                 (fun (entry : Codemode_exec.tool_entry) ->
+                 (fun (entry : Codemode_catalog.tool_entry) ->
                    if
                      List.mem entry.path
                        [
@@ -5121,7 +5121,7 @@ let optimize_system config (request : Session_runner.request)
           if List.mem "execute" tools && config.catalog_state <> None then
             let state = Option.get config.catalog_state in
             let entries =
-              Codemode_exec.registry_entries ~mode:config.catalog_mode
+              Codemode_catalog.registry_entries ~mode:config.catalog_mode
                 ~input_schemas:tool_schemas
                 ~output_schemas:(catalog_output_schemas @ tool_output_schemas)
                 ~gates:config.catalog_gates
@@ -5134,7 +5134,7 @@ let optimize_system config (request : Session_runner.request)
                 ~local:(fst !catalog_local) ~local_id:(snd !catalog_local)
                 ()
             in
-            let inventory = Codemode_exec.catalog_inventory entries in
+            let inventory = Codemode_catalog.catalog_inventory entries in
             let source = Codemode.instructions_source (Some inventory) in
             let observed = Instructions.read_sources [ source ] in
             let previous_hashes =
@@ -5197,7 +5197,7 @@ let optimize_system config (request : Session_runner.request)
             if text = "" then [] else [ text ]
           else if List.mem "execute" tools then
             let entries =
-              Codemode_exec.registry_entries ~mode:config.catalog_mode
+              Codemode_catalog.registry_entries ~mode:config.catalog_mode
                 ~input_schemas:tool_schemas
                 ~output_schemas:(catalog_output_schemas @ tool_output_schemas)
                 ~gates:config.catalog_gates

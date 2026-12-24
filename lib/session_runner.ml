@@ -941,9 +941,7 @@ let drain runner ~session_id ?(reach_queue = true) () =
                         append_idle runner session "failed" (Some error);
                         finish (Failed error)
                     | Ok turn ->
-                        let structured =
-                          Codemode_agents_wire.expected_output session
-                        in
+                        let structured : unit option = None in
                         let hooks =
                           match runner.tool_hooks with
                           | Some build -> build ~session_id ~agent
@@ -987,9 +985,10 @@ let drain runner ~session_id ?(reach_queue = true) () =
                                  structured)
                             ?structured_output:
                               (Option.map
-                                 (fun _ ->
-                                   Codemode_agents_wire
-                                   .structured_output_handler session)
+                                 (fun _ _input ->
+                                   Error
+                                     (Lite_stub.unavailable
+                                        "structured_output (Code Mode agents)"))
                                  structured)
                             ()
                         in

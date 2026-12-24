@@ -3913,7 +3913,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                   Background_jobs.list id
                   |> List.exists (fun (job : Background_jobs.job) ->
                          job.status = Background_jobs.Running)
-                  || Codemode_exec.running_jobs id <> []
+                  
                 in
                 {
                   Tui_program_status.status_id = id;
@@ -5937,13 +5937,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                                 ignore
                                   (Background_jobs.cancel_any ~quiet:false
                                      job.id))
-                            (Background_jobs.list member);
-                          List.iter
-                            (fun (job : Codemode_exec.job_info) ->
-                              ignore
-                                (Codemode_exec.cancel_job ~quiet:false
-                                   job.id))
-                            (Codemode_exec.running_jobs member))
+                            (Background_jobs.list member))
                         (Tui_app.subagent_subtree_ids !state id)
                   | Tui_sidebar.Shell ->
                       ignore (Background_jobs.cancel_any ~quiet:false id)
@@ -5952,8 +5946,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                          covers codemode and media jobs alike; a
                          user cancel is not quiet, the cancelled
                          notice still arrives *)
-                      if not (Codemode_exec.cancel_job ~quiet:false id) then
-                        ignore (Background_jobs.cancel_any ~quiet:false id)
+                      ignore (Background_jobs.cancel_any ~quiet:false id)
                   | Tui_sidebar.Terminals -> ())
               | None -> ());
              true
