@@ -9427,4 +9427,56 @@ let () =
          = Error "Invalid model reference: "));
 
 
+  (* D89 (muse 91726, D88 PASS): Handoff_signal -- custom-ttl
+     begin/active/expire/clear, ttl_ms and refused wording were
+     pinned before (test_ut_core5/test_cli_wire2). Pins the
+     remainder: default ttl is the full 120s window, zero/negative
+     ttl never activates, re-begin re-arms from the later clock,
+     clock regression keeps a begun signal active, clear is
+     idempotent, and instances are independent. *)
+  (let module HS = Handoff_signal in
+   let now = ref 5_000 in
+   let clock () = !now in
+   let h = HS.make ~now:clock () in
+   check "D89 default ttl inactive before begin" (not (HS.active h));
+   HS.begin_ h;
+   now := 5_000 + 119_999;
+   check "D89 default ttl active at 120s minus 1ms" (HS.active h);
+   now := 5_000 + 120_000;
+   check "D89 default ttl expires at exactly 120s" (not (HS.active h));
+   let zero = HS.make ~ttl_ms:0 ~now:clock () in
+   HS.begin_ zero;
+   check "D89 zero ttl never active" (not (HS.active zero));
+   let neg = HS.make ~ttl_ms:(-1) ~now:clock () in
+   HS.begin_ neg;
+   check "D89 negative ttl never active" (not (HS.active neg));
+   now := 10_000;
+   let rearm = HS.make ~ttl_ms:1_000 ~now:clock () in
+   HS.begin_ rearm;
+   now := 10_900;
+   HS.begin_ rearm;
+   now := 11_500;
+   check "D89 re-begin re-arms past first expiry" (HS.active rearm);
+   now := 11_900;
+   check "D89 re-armed expiry is exact" (not (HS.active rearm));
+   now := 20_000;
+   let regress = HS.make ~ttl_ms:1_000 ~now:clock () in
+   HS.begin_ regress;
+   now := 0;
+   check "D89 clock regression keeps begun signal active"
+     (HS.active regress);
+   HS.clear regress;
+   HS.clear regress;
+   check "D89 clear idempotent" (not (HS.active regress));
+   now := 30_000;
+   let a = HS.make ~ttl_ms:1_000 ~now:clock () in
+   let b = HS.make ~ttl_ms:1_000 ~now:clock () in
+   HS.begin_ a;
+   check "D89 instances independent"
+     (HS.active a && not (HS.active b));
+   HS.clear a;
+   HS.begin_ b;
+   check "D89 clearing one leaves other begun"
+     (not (HS.active a) && HS.active b));
+
   print_endline "test_serve_slice_a ok"
