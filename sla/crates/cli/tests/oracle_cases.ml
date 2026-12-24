@@ -958,6 +958,9 @@ let setups : (string * setup) list = [
 
   ("ab7-mini-fork-t", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("ab7-mini-continue-f", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+
+  ("ab7-mini-fork-TRUE", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("ab7-mini-continue-FALSE", { env = []; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -4699,5 +4702,11 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("ab7-mini-continue-f", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["mini"; "--continue=f"]))
+  );
+  ("ab7-mini-fork-TRUE", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--fork=TRUE"]))
+  );
+  ("ab7-mini-continue-FALSE", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["mini"; "--continue=FALSE"]))
   );
 ]

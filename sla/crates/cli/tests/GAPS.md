@@ -295,3 +295,4 @@
   S168 mini bool y/n dispatch segment coverage (zero production increment on mainline).
   S169 mini bool replay y/n dispatch segment coverage (zero production increment on mainline).
   S170 mini bool t/f dispatch segment coverage (zero production increment on mainline).
+  S171 mini bool uppercase TRUE/FALSE dispatch segment coverage (zero production increment on mainline).
