@@ -266,17 +266,18 @@ let idle_tick ~idle_for =
     then compact_now ()
     else if now -. !last_trim_at >= 10. then begin
       (* Trim-only between compactions: background startup work
-         (discovery/MCP/update polls) faults clean .data pages
-         back in after the idle compaction (~+1.5 MiB by t=15 s
-         measured); hand the clean ones back every 10 s of idle
-         without a stop-the-world compaction. Text is excluded:
-         the idle tick path refaults its whole working set
-         within a second, so trimming it only buys fault churn
-         (measured); the gain is in clean data pages. Runs on
-         the TUI thread with the runtime lock held, same as
-         compact_now's trims. *)
+         (full build_data, update fetch, discovery polls) faults
+         clean text/data pages back in after the idle compaction;
+         hand the clean ones back every 10 s of idle without a
+         stop-the-world compaction. Text included (lite stage3):
+         the tick working set refaults within a second, but the
+         one-off startup pages (skills/git/workspace scans) do
+         not, and they otherwise stay resident until the next
+         growth-triggered compaction. Runs on the TUI thread
+         with the runtime lock held, same as compact_now. *)
       last_trim_at := now;
       ignore (malloc_trim ());
+      ignore (trim_file_text ());
       ignore (trim_file_data ())
     end
   end
