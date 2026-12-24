@@ -872,6 +872,139 @@ let run_case id =
                  add "GET" (base ^ "/api/experimental/session/stats?tools=summary&to=1700000002001&from=1672531200000") 200 "not json"
              | "stats-empty" ->
                  add "GET" (base ^ "/api/experimental/session/stats?tools=summary&to=1700000002001&from=1672531200000") 200 ""
+             | mode when String.length mode >= 10
+                         && String.sub mode 0 10 = "runremote-" ->
+                 (* AE12-S42a: run --server scripted drive.
+                    Session ids are fixed script ids; poll
+                    bodies carry %MSGID%. *)
+                 let poll_body outcome extra =
+                   "[{\"id\":\"%MSGID%\",\"type\":\"user\"},"
+                   ^ "{\"id\":\"msg_reply1\",\"type\":\"assistant\","
+                   ^ "\"content\":[{\"type\":\"text\",\"text\":\"hi remote\"}]},"
+                   ^ "{\"id\":\"msg_idle1\",\"type\":\"idle\",\"outcome\":\""
+                   ^ outcome ^ "\"" ^ extra ^ "}]"
+                 in
+                 let drive sid =
+                   add "POST" (base ^ "/api/session/" ^ sid ^ "/prompt")
+                     200 "{}";
+                   add "GET" (base ^ "/api/session/" ^ sid ^ "/permission")
+                     200 "[]";
+                   add "GET" (base ^ "/api/session/" ^ sid ^ "/form")
+                     200 "[]";
+                   add "GET"
+                     (base ^ "/api/session/" ^ sid
+                      ^ "/message?limit=200&order=asc")
+                     200 (poll_body "succeeded" "")
+                 in
+                 let create sid =
+                   add "POST" (base ^ "/api/session") 200
+                     ("{\"data\":{\"id\":\"" ^ sid ^ "\"}}")
+                 in
+                 (match mode with
+                  | "runremote-create" ->
+                      create "ses_remote1"; drive "ses_remote1"
+                  | "runremote-create-switch" ->
+                      create "ses_remote1";
+                      add "POST" (base ^ "/api/session/ses_remote1/agent")
+                        200 "{}";
+                      add "POST" (base ^ "/api/session/ses_remote1/model")
+                        200 "{}";
+                      drive "ses_remote1"
+                  | "runremote-existing" -> drive "ses_abc123"
+                  | "runremote-continue" ->
+                      add "GET" (base ^ "/api/session?limit=50&order=desc")
+                        200 "[{\"id\":\"ses_cont1\"},{\"id\":\"ses_cont2\"}]";
+                      drive "ses_cont1"
+                  | "runremote-continue-empty" ->
+                      add "GET" (base ^ "/api/session?limit=50&order=desc")
+                        200 "[]";
+                      create "ses_remote1"; drive "ses_remote1"
+                  | "runremote-fork" ->
+                      add "POST" (base ^ "/api/session/ses_abc123/fork")
+                        200 "{\"data\":{\"id\":\"ses_forked1\"}}";
+                      drive "ses_forked1"
+                  | "runremote-fork-500" ->
+                      add "POST" (base ^ "/api/session/ses_abc123/fork")
+                        500 "{\"message\":\"boom fork\"}"
+                  | "runremote-create-500" ->
+                      add "POST" (base ^ "/api/session") 500
+                        "{\"message\":\"boom create\"}"
+                  | "runremote-create-noid" ->
+                      add "POST" (base ^ "/api/session") 200 "{}"
+                  | "runremote-prompt-500" ->
+                      add "POST" (base ^ "/api/session/ses_abc123/prompt")
+                        500 "{\"message\":\"boom prompt\"}"
+                  | "runremote-switch-agent-500" ->
+                      add "POST" (base ^ "/api/session/ses_abc123/agent")
+                        500 "{\"message\":\"boom agent\"}"
+                  | "runremote-switch-model-500" ->
+                      add "POST" (base ^ "/api/session/ses_abc123/model")
+                        500 "{\"data\":{\"message\":\"boom model\"}}"
+                  | "runremote-idle-failed" ->
+                      add "POST" (base ^ "/api/session/ses_abc123/prompt")
+                        200 "{}";
+                      add "GET"
+                        (base ^ "/api/session/ses_abc123/permission")
+                        200 "[]";
+                      add "GET" (base ^ "/api/session/ses_abc123/form")
+                        200 "[]";
+                      add "GET"
+                        (base
+                         ^ "/api/session/ses_abc123/message?limit=200&order=asc")
+                        200
+                        (poll_body "failed"
+                           ",\"error\":{\"message\":\"boom idle\"}")
+                  | "runremote-idle-cancelled" ->
+                      add "POST" (base ^ "/api/session/ses_abc123/prompt")
+                        200 "{}";
+                      add "GET"
+                        (base ^ "/api/session/ses_abc123/permission")
+                        200 "[]";
+                      add "GET" (base ^ "/api/session/ses_abc123/form")
+                        200 "[]";
+                      add "GET"
+                        (base
+                         ^ "/api/session/ses_abc123/message?limit=200&order=asc")
+                        200 (poll_body "cancelled" "")
+                  | "runremote-permission" ->
+                      add "POST" (base ^ "/api/session/ses_abc123/prompt")
+                        200 "{}";
+                      add "GET"
+                        (base ^ "/api/session/ses_abc123/permission")
+                        200
+                        "[{\"id\":\"perm1\",\"action\":\"bash\",\"resources\":[\"ls\",\"pwd\"]}]";
+                      add "POST"
+                        (base
+                         ^ "/api/session/ses_abc123/permission/perm1/reply")
+                        200 "{}";
+                      add "GET" (base ^ "/api/session/ses_abc123/form")
+                        200 "[]";
+                      add "GET"
+                        (base
+                         ^ "/api/session/ses_abc123/message?limit=200&order=asc")
+                        200 (poll_body "succeeded" "")
+                  | "runremote-form" ->
+                      add "POST" (base ^ "/api/session/ses_abc123/prompt")
+                        200 "{}";
+                      add "GET"
+                        (base ^ "/api/session/ses_abc123/permission")
+                        200 "[]";
+                      add "GET" (base ^ "/api/session/ses_abc123/form")
+                        200
+                        "[{\"id\":\"form1\",\"metadata\":{\"kind\":\"question\"}}]";
+                      add "DELETE"
+                        (base
+                         ^ "/api/session/ses_abc123/form/form1?message="
+                         ^ "This non-interactive run cannot ask the user "
+                         ^ "questions, so the question was cancelled. "
+                         ^ "Continue without an answer; make reasonable "
+                         ^ "assumptions and state them.")
+                        200 "{}";
+                      add "GET"
+                        (base
+                         ^ "/api/session/ses_abc123/message?limit=200&order=asc")
+                        200 (poll_body "succeeded" "")
+                  | _ -> ())
              | _ -> drive_existing ())));
   Oracle_cases.detail_lines := [];
   let cwd = Filename.concat fix_root setup.Oracle_cases.cwd_sub in

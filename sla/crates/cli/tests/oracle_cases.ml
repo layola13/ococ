@@ -1341,6 +1341,32 @@ let setups : (string * setup) list = [
   ("session-export-picker-health-noversion", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1"); ("OPENCODE_CLI_REMOTE", "health-noversion")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("session-export-picker-health-401", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1"); ("OPENCODE_CLI_REMOTE", "health-401")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("session-export-picker-eqform", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_TTY", "1"); ("OPENCODE_CLI_REMOTE", "sesexp-picker-rows")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-create", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-create-json", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-create-switch", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create-switch")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-existing", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-existing")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-continue", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-continue")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-continue-empty", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-continue-empty")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-fork", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-fork")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-fork-500", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-fork-500")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-create-500", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create-500")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-create-noid", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create-noid")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-prompt-500", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-prompt-500")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-switch-agent-500", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-switch-agent-500")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-switch-model-500", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-switch-model-500")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-idle-failed", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-idle-failed")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-idle-cancelled", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-idle-cancelled")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-permission-reject", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-permission")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-permission-auto", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-permission")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-form-question", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-form")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-standalone", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "exit")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-badurl", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "exit")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-noenv", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-health-noversion", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "health-noversion")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-health-401", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "health-401")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-eqform", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-model-invalid", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-trailing-slash", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -6237,5 +6263,83 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("session-export-picker-eqform", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["session"; "export"; "--server=https://remote.test:4096"]))
+  );
+  ("run-remote-create", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-create-json", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--format"; "json"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-create-switch", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--agent"; "build"; "--model"; "acme/m1#fast"; "--title"; "My Title"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-existing", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--session"; "ses_abc123"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-continue", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--continue"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-continue-empty", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--continue"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-fork", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--session"; "ses_abc123"; "--fork"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-fork-500", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--session"; "ses_abc123"; "--fork"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-create-500", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-create-noid", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-prompt-500", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--session"; "ses_abc123"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-switch-agent-500", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--session"; "ses_abc123"; "--agent"; "build"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-switch-model-500", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--session"; "ses_abc123"; "--model"; "acme/m1"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-idle-failed", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--session"; "ses_abc123"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-idle-cancelled", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--session"; "ses_abc123"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-permission-reject", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--session"; "ses_abc123"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-permission-auto", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--auto"; "--session"; "ses_abc123"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-form-question", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--session"; "ses_abc123"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-standalone", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "--standalone"; "hello"]))
+  );
+  ("run-remote-badurl", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "notaurl"; "hello"]))
+  );
+  ("run-remote-noenv", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-health-noversion", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-health-401", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-eqform", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server=https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-model-invalid", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--model"; "badformat"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-trailing-slash", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--server"; "https://remote.test:4096/"; "hello"]))
   );
 ]

@@ -646,3 +646,11 @@ then tcgetattr ENOTTY handler error; picker
 frames/keys/search/selected export, http
 real-socket, real-network payloads unmodeled
 (POSTPARSE).
+
+AE12-S42a run --server remote drive deterministic
+subset (26 cases): endpoint/health, session
+create/continue/fork, switch, prompt, poll
+permission/form/idle over runremote-* scripted
+face; signal interrupt, poll retry timing,
+worktree, attachments, http real-socket,
+real-network payloads unmodeled (POSTPARSE).

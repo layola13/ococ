@@ -7942,3 +7942,30 @@ real-socket health, unscripted real-network
 payloads, auth headers/password env on the wire
 unmodeled (POSTPARSE); run remote remains an
 uncleared face.
+
+AE12-S42a run --server remote drive deterministic
+subset (26 new cases, 1353 total): run_remote over
+OPENCODE_CLI_REMOTE runremote-* scripted https face;
+endpoint/health resolution errors via report_error
+(standalone combo validates before deps gate,
+badurl/noenv infer health failure, health
+noversion/401), model ref parse error, session
+create (location/agent/model/title payload) /
+--session direct / --continue limit=50 first row
+and empty-list create fallback / --fork success and
+failure (Session not found), agent/model switch
+success and 500 message, prompt admit and 500
+(Prompt was not promoted), one poll round:
+permission ask auto-reject warning + reject reply /
+--auto once reply, form question cancel DELETE,
+message idle succeeded assistant text (text and
+--format json), idle failed/cancelled errors.
+Disclosed: signal interrupt, poll retry timing and
+multi-round poll, worktree creation, attachment
+file parts, http real-socket health, unscripted
+real-network payloads, auth headers/password env
+on the wire unmodeled (POSTPARSE).
+Differential heap: 1353 cases in one native process
+exhaust the 1900000000 SA_HEAP arena (fatal at case
+~1336); whole/object legs patch SA_HEAP_BYTES to
+2000000000 for S42a (2.2e9 exceeds i32 immediate).

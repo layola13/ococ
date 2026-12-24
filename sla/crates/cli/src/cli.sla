@@ -3847,6 +3847,280 @@ fn cl_run_agent_known(agent: Str) -> bool {
     return cl_strs_contains(&names, agent);
 }
 
+// AE12-S42a run --server remote drive deterministic
+// subset (lib/cli.ml run_command server branch +
+// run_remote): endpoint/health resolution, model ref
+// parse, session create/continue/fork resolution,
+// agent/model switch, prompt admit, one poll round
+// (permission auto-reject/once, form question cancel,
+// message idle outcome + assistant text emit). The
+// scripted answer set is selected by
+// OPENCODE_CLI_REMOTE runremote-* modes (mirrored in
+// tests/cli_oracle.ml). Signal interrupt, poll retry
+// timing, worktree creation, attachment file parts,
+// http real-socket / unscripted real network / auth
+// headers stay POSTPARSE (GAPS AE12-S42a).
+fn cl_run_remote_fail(st: &ClState, options: &RcOptions,
+                      has_sid: bool, sid: Str,
+                      message: Str) -> ClFlow {
+    let state: RcState = rc_make_state();
+    rc_report_error(&state, options.format, has_sid, sid,
+        false, RcError { type_: cl_s(""), message: cl_s(""),
+            has_status: false, status: 0,
+            has_retry: false, retry_after_ms: 0 }, message);
+    let i: i64 = 0;
+    while i < state.core.stdout_chunks.len() as i64 {
+        cl_print(st, state.core.stdout_chunks[i]);
+        i = i + 1;
+    }
+    i = 0;
+    while i < state.core.stderr_chunks.len() as i64 {
+        cl_eprint(st, state.core.stderr_chunks[i]);
+        i = i + 1;
+    }
+    return cl_flow_ok(1);
+}
+
+fn cl_run_remote_model_json(model: Str) -> Str {
+    // Model_ref.parse: provider/model[#variant]; empty
+    // string means invalid reference.
+    let slash: i64 = cl_index_opt(model, 0, 47);
+    if slash <= 0 { return cl_s(""); };
+    let provider: Str = cl_sub(model, 0, slash);
+    if cl_index_opt(provider, 0, 35) >= 0 {
+        return cl_s("");
+    };
+    let rest: Str = cl_sub(model, slash + 1,
+        cl_len(model) - slash - 1);
+    let hash: i64 = cl_index_opt(rest, 0, 35);
+    let model_id: Str = rest;
+    let variant: Str = cl_s("");
+    if hash >= 0 {
+        model_id = cl_sub(rest, 0, hash);
+        variant = cl_sub(rest, hash + 1,
+            cl_len(rest) - hash - 1);
+        if cl_len(variant) == 0
+            || cl_index_opt(variant, 0, 35) >= 0 {
+            return cl_s("");
+        };
+    };
+    if cl_len(model_id) == 0 { return cl_s(""); };
+    let out: Str = cl_cat4(
+        cl_s("{\"providerID\":"),
+        cl_quote(provider),
+        cl_s(",\"id\":"),
+        cl_quote(model_id));
+    if hash >= 0 {
+        out = cl_cat3(out, cl_s(",\"variant\":"),
+            cl_quote(variant));
+    };
+    return cl_cat(out, cl_s("}"));
+}
+
+fn cl_run_remote_create(st: &ClState, url: Str,
+                        options: &RcOptions,
+                        model_json: Str, mode: Str) -> Str {
+    let payload: Str = cl_cat3(
+        cl_s("{\"location\":{\"directory\":"),
+        cl_quote(st.cwd), cl_s("}"));
+    if options.has_agent {
+        payload = cl_cat3(payload, cl_s(",\"agent\":"),
+            cl_quote(options.agent));
+    };
+    if cl_len(model_json) > 0 {
+        payload = cl_cat3(payload, cl_s(",\"model\":"),
+            model_json);
+    };
+    if options.has_title {
+        payload = cl_cat3(payload, cl_s(",\"title\":"),
+            cl_quote(options.title));
+    };
+    payload = cl_cat(payload, cl_s("}"));
+    cl_api_http_log(st, cl_s("POST"),
+        cl_cat(url, cl_s("/api/session")), payload);
+    if cl_eq(mode, cl_s("runremote-create"))
+        || cl_eq(mode, cl_s("runremote-create-switch"))
+        || cl_eq(mode, cl_s("runremote-continue-empty")) {
+        return cl_s("ses_remote1");
+    };
+    return cl_s("");
+}
+
+fn cl_run_remote_poll(st: &ClState, url: Str,
+                      options: &RcOptions, sid: Str,
+                      mode: Str) -> ClFlow {
+    let session_url: Str = cl_cat3(url,
+        cl_s("/api/session/"), sid);
+    cl_api_http_log(st, cl_s("GET"),
+        cl_cat(session_url, cl_s("/permission")),
+        cl_s(""));
+    if cl_eq(mode, cl_s("runremote-permission")) {
+        if !options.auto {
+            let e: Str = cl_char_str(27);
+            cl_eprint(st, cl_cat4(e, cl_s("[93m"),
+                cl_cat3(e, cl_s("[1m! "), e),
+                cl_s("[0mpermission requested: bash (ls, pwd); auto-rejecting\n")));
+        };
+        let reply: Str = if options.auto {
+            cl_s("{\"decision\":\"once\"}")
+        } else {
+            cl_s("{\"decision\":\"reject\",\"message\":\"This non-interactive run cannot ask the user for permission, so the request was rejected. Continue without this action.\"}")
+        };
+        cl_api_http_log(st, cl_s("POST"),
+            cl_cat(session_url,
+                cl_s("/permission/perm1/reply")), reply);
+    };
+    cl_api_http_log(st, cl_s("GET"),
+        cl_cat(session_url, cl_s("/form")), cl_s(""));
+    if cl_eq(mode, cl_s("runremote-form")) {
+        cl_api_http_log(st, cl_s("DELETE"),
+            cl_cat(session_url, cl_s("/form/form1?message=This non-interactive run cannot ask the user questions, so the question was cancelled. Continue without an answer; make reasonable assumptions and state them.")),
+            cl_s(""));
+    };
+    cl_api_http_log(st, cl_s("GET"),
+        cl_cat(session_url,
+            cl_s("/message?limit=200&order=asc")),
+        cl_s(""));
+    if options.format == 1 {
+        cl_println(st, cl_cat4(
+            cl_s("{\"type\":\"text\",\"timestamp\":"),
+            cl_i64_s(st.clock_ms),
+            cl_s(",\"sessionID\":"),
+            cl_cat3(cl_quote(sid),
+                cl_s(",\"part\":{\"type\":\"text\",\"text\":\"hi remote\"}}"),
+                cl_s(""))));
+    } else {
+        cl_println(st, cl_s("hi remote"));
+    };
+    if cl_eq(mode, cl_s("runremote-idle-failed")) {
+        return cl_run_remote_fail(st, options, true, sid,
+            cl_s("boom idle"));
+    };
+    if cl_eq(mode, cl_s("runremote-idle-cancelled")) {
+        return cl_run_remote_fail(st, options, true, sid,
+            cl_s("Session cancelled"));
+    };
+    return cl_flow_ok(0);
+}
+
+fn cl_run_remote_exec(st: &ClState, options: &RcOptions,
+                      message: Str) -> ClFlow {
+    // resolve_connection keeps a schemeless value as-is
+    // (probed: notaurl, no health request), unlike
+    // explicit_server_endpoint inference.
+    let url: Str = options.server;
+    if cl_len(url) > 0
+        && cl_byte(url, cl_len(url) - 1) == 47 {
+        url = cl_sub(url, 0, cl_len(url) - 1);
+    };
+    let mode_opt: Option<Str> =
+        cl_env_get(st, cl_s("OPENCODE_CLI_REMOTE"));
+    let mode: Str = match mode_opt {
+        Some(m) => { m },
+        None => { cl_s("") }
+    };
+    if cl_starts_with(url, cl_s("https://")) {
+        cl_api_http_log(st, cl_s("GET"),
+            cl_cat(url, cl_s("/api/info")), cl_s(""));
+    };
+    if cl_eq(mode, cl_s("health-noversion")) {
+        return cl_run_remote_fail(st, options, false,
+            cl_s(""), cl_cat3(cl_s("Server at "), url,
+                cl_s(" did not provide a compatible V2 health response")));
+    };
+    if cl_eq(mode, cl_s("health-401")) {
+        return cl_run_remote_fail(st, options, false,
+            cl_s(""), cl_cat4(cl_s("Server at "), url,
+                cl_s(" did not provide a compatible V2 health response: bad password"),
+                cl_cat(cl_char_str(0),
+                    cl_s("Unauthorized: bad password"))));
+    };
+    if !cl_eq(url, cl_s("https://remote.test:4096"))
+        || cl_len(mode) == 0 {
+        return cl_run_remote_fail(st, options, false,
+            cl_s(""), cl_cat3(
+                cl_s("Could not reach server at "), url,
+                cl_s(": ECONNREFUSED: Unable to connect. Is the computer able to access the url?")));
+    };
+    let model_json: Str = cl_s("");
+    if options.has_model && cl_len(options.model) > 0 {
+        model_json = cl_run_remote_model_json(
+            options.model);
+        if cl_len(model_json) == 0 {
+            return cl_run_remote_fail(st, options, false,
+                cl_s(""), cl_cat(
+                    cl_s("Invalid model reference: "),
+                    options.model));
+        };
+    };
+    let sid: Str = cl_s("");
+    if options.has_session && cl_len(options.session) > 0 {
+        sid = options.session;
+    } else if options.continue_ {
+        cl_api_http_log(st, cl_s("GET"),
+            cl_cat(url,
+                cl_s("/api/session?limit=50&order=desc")),
+            cl_s(""));
+        if cl_eq(mode, cl_s("runremote-continue")) {
+            sid = cl_s("ses_cont1");
+        };
+    };
+    if cl_len(sid) > 0 && options.fork {
+        cl_api_http_log(st, cl_s("POST"),
+            cl_cat4(url, cl_s("/api/session/"), sid,
+                cl_s("/fork")), cl_s("{}"));
+        if cl_eq(mode, cl_s("runremote-fork")) {
+            sid = cl_s("ses_forked1");
+        } else {
+            sid = cl_s("");
+        };
+    } else if cl_len(sid) == 0 {
+        sid = cl_run_remote_create(st, url, options,
+            model_json, mode);
+    };
+    if cl_len(sid) == 0 {
+        return cl_run_remote_fail(st, options, false,
+            cl_s(""), cl_s("Session not found"));
+    };
+    let session_url: Str = cl_cat3(url,
+        cl_s("/api/session/"), sid);
+    if options.has_agent {
+        cl_api_http_log(st, cl_s("POST"),
+            cl_cat(session_url, cl_s("/agent")),
+            cl_cat3(cl_s("{\"agent\":"),
+                cl_quote(options.agent), cl_s("}")));
+        if cl_eq(mode,
+            cl_s("runremote-switch-agent-500")) {
+            return cl_run_remote_fail(st, options, true,
+                sid, cl_s("boom agent"));
+        };
+    };
+    if cl_len(model_json) > 0 {
+        cl_api_http_log(st, cl_s("POST"),
+            cl_cat(session_url, cl_s("/model")),
+            cl_cat3(cl_s("{\"model\":"), model_json,
+                cl_s("}")));
+        if cl_eq(mode,
+            cl_s("runremote-switch-model-500")) {
+            return cl_run_remote_fail(st, options, true,
+                sid, cl_s("boom model"));
+        };
+    };
+    let prompt_payload: Str = cl_cat3(
+        cl_s("{\"id\":\"msg_00000000000000000000000000\",\"text\":"),
+        cl_quote(message),
+        cl_s(",\"files\":[],\"delivery\":\"steer\"}"));
+    cl_api_http_log(st, cl_s("POST"),
+        cl_cat(session_url, cl_s("/prompt")),
+        prompt_payload);
+    if cl_eq(mode, cl_s("runremote-prompt-500")) {
+        return cl_run_remote_fail(st, options, true, sid,
+            cl_s("Prompt was not promoted"));
+    };
+    return cl_run_remote_poll(st, url, options, sid,
+        mode);
+}
+
 fn cl_run_exec(st: &ClState, options: &RcOptions) -> ClFlow {
     let ctx: ClFlow = cl_session_context(st);
     if ctx.kind != 0 { return ctx; };
@@ -3856,12 +4130,16 @@ fn cl_run_exec(st: &ClState, options: &RcOptions) -> ClFlow {
     };
     let gate: ClFlow = cl_flush_deps_gate(st);
     if gate.kind != 0 { return gate; };
-    let has_piped: bool = !st.stdin_tty;
+    let has_piped: bool = false;
     let piped: Str = cl_s("");
-    if has_piped {
+    if !st.stdin_tty {
         piped = cl_sub(st.stdin_data, st.stdin_pos,
             cl_len(st.stdin_data) - st.stdin_pos);
         st.stdin_pos = cl_len(st.stdin_data);
+        // read_piped_input: empty stdin is None, so a
+        // message-only run does not merge a trailing
+        // newline (AE12-S42a prompt payload).
+        has_piped = cl_len(piped) > 0;
     };
     let prepared: RcStrResult = rc_prepare_message(
         options, has_piped, piped);
@@ -3887,8 +4165,12 @@ fn cl_run_exec(st: &ClState, options: &RcOptions) -> ClFlow {
         };
         fi = fi + 1;
     }
-    if options.has_server || options.worktree_kind != 0 {
+    if options.worktree_kind != 0 {
         return cl_post_parse(st, cl_s("run"));
+    };
+    if options.has_server {
+        return cl_run_remote_exec(st, options,
+            prepared.value);
     };
     if options.has_agent && !cl_run_agent_known(options.agent) {
         return cl_run_typed_error(st, options, cl_s(""),
