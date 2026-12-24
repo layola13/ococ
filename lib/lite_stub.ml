@@ -3784,3 +3784,320 @@ module Themes = struct
       Tui_theme.rgb gray gray gray
     else Tui_theme.rgb 0 0 0
 end
+
+(* Lite: formatter execution is not included. Edit/write/patch keep
+   their tool definitions and results; files are left unformatted. *)
+module Formatter = struct
+  type t = unit
+  let of_config ~directory:_ _config = ()
+  let file () ?local:_ _path = false
+end
+
+(* Lite: snapshot capture/diff/restore is not included. Session
+   revert still stages message state, but file snapshots are not
+   captured or restored; diff lists are empty. *)
+module Snapshot = struct
+  type t = unit
+  let create ~directory:_ ~project_directory:_ ~data:_ ~project_id:_
+      ~vcs_git:_ ?local:_ () = ()
+  let reload () = ()
+  let transform () _editor = ()
+  let capture () : string option = None
+  let diff () ~from:_ ~to_:_ ?context:_ ?paths:_ () = Ok []
+  let restore () _files = Error (unavailable "snapshot restore")
+end
+
+(* Lite: background shell restart recovery is not included. Shell
+   jobs still run and notify in-process; recovery rows keep their
+   stored shape for a full build, but lite does not sweep them. *)
+module Job_recovery = struct
+  type shell_recovery = {
+    shell_session_id : string;
+    shell_id : string;
+    command : string;
+    persistent : bool;
+  }
+
+  type shell_record = {
+    shell_notification_id : string;
+    shell_recovery : shell_recovery;
+  }
+
+  type shell_sweep_ops = {
+    shell_session_exists : string -> bool;
+    reattach : shell_record -> bool;
+    deliver_shell :
+      shell_record ->
+      state:string ->
+      body:string ->
+      [ `Delivered | `Session_gone | `Conflict | `Failed ];
+  }
+
+  let attach _db = ()
+  let sweep_shell ~db:_ _ops = ()
+  let shell_notification_id _shell_id : string option = None
+
+  let shell_recovery_json (recovery : shell_recovery) =
+    Json.Object
+      ([
+         ("kind", Json.String "shell");
+         ("sessionID", Json.String recovery.shell_session_id);
+         ("shellID", Json.String recovery.shell_id);
+         ("command", Json.String recovery.command);
+       ]
+      @ if recovery.persistent then [ ("persistent", Json.Bool true) ] else [])
+end
+
+(* Lite: worktree create/remove/refresh is not included. The
+   workspaces dialog can still show the current checkout roots the
+   caller supplies and move a session to an existing directory;
+   creating a new worktree fails explicitly. git_run is retained
+   verbatim in behavior because TUI git status uses it. *)
+module Worktree = struct
+  type create_input = {
+    project_id : string;
+    from : string option;
+    branch : string option;
+    directory : string option;
+    name : string option;
+  }
+
+  type remove_input = { project_id : string; directory : string; force : bool }
+  type info = { directory : string }
+  type directory_entry = { directory : string; strategy : string option }
+  type session_binding = {
+    session_id : string;
+    parent_id : string option;
+    project_id : string;
+    directory : string;
+    workspace_id : string option;
+    subpath : string option;
+  }
+
+  type error =
+    | Project_not_found of string
+    | Directory_unavailable of string
+    | Invalid_directory of string
+    | Strategy_unavailable of string
+    | Operation of { message : string; force_required : bool option }
+
+  let error_message = function
+    | Project_not_found project_id -> "Project not found: " ^ project_id
+    | Directory_unavailable directory ->
+        "Worktree directory unavailable: " ^ directory
+    | Invalid_directory directory -> "Invalid worktree directory: " ^ directory
+    | Strategy_unavailable strategy ->
+        "Worktree strategy unavailable: " ^ strategy
+    | Operation { message; _ } -> message
+
+  let error_force_required = function
+    | Operation { force_required; _ } -> force_required
+    | _ -> None
+
+  let lite_error () =
+    Operation { message = unavailable "worktrees"; force_required = None }
+
+  type store = unit
+  type service = unit
+  type project = { id : string; worktree : string; start_command : string option }
+
+  let store_create () = ()
+  let list () _project : directory_entry list = []
+  let create () _project _input = Error (lite_error ())
+  let remove () _project _input = Error (lite_error ())
+  let refresh () _project = Error (lite_error ())
+
+  let info_to_json (info : info) =
+    Json.Object [ ("directory", Json.String info.directory) ]
+
+  let list_to_json entries =
+    Json.Array
+      (List.map
+         (fun (entry : directory_entry) ->
+           Json.Object
+             ([ ("directory", Json.String entry.directory) ]
+             @ match entry.strategy with
+               | Some strategy -> [ ("strategy", Json.String strategy) ]
+               | None -> []))
+         entries)
+
+  let git_run ~cwd args =
+    let argv = Array.of_list ("git" :: "-C" :: cwd :: args) in
+    try
+      let out_r, out_w = Unix.pipe ~cloexec:true () in
+      let err_r, err_w = Unix.pipe ~cloexec:true () in
+      let pid =
+        Platform.Process.create_process_env argv.(0) argv
+          (Unix.environment ()) Unix.stdin out_w err_w
+      in
+      Unix.close out_w;
+      Unix.close err_w;
+      let read_all fd =
+        let buffer = Buffer.create 4096 in
+        let chunk = Bytes.create 4096 in
+        let rec loop () =
+          match Unix.read fd chunk 0 (Bytes.length chunk) with
+          | 0 -> ()
+          | n ->
+              Buffer.add_subbytes buffer chunk 0 n;
+              loop ()
+        in
+        (try loop () with _ -> ());
+        Unix.close fd;
+        Buffer.contents buffer
+      in
+      let stderr_ref = ref "" in
+      let err_thread =
+        Thread.create (fun () -> stderr_ref := read_all err_r) ()
+      in
+      let stdout = read_all out_r in
+      Thread.join err_thread;
+      let exit_code =
+        match Unix.waitpid [] pid with
+        | _, Unix.WEXITED code -> code
+        | _, _ -> 1
+        | exception Unix.Unix_error (Unix.ECHILD, _, _) -> 0
+      in
+      (exit_code, stdout, !stderr_ref)
+    with Unix.Unix_error _ -> (127, "", "")
+
+  let git_discover directory =
+    let code, stdout, _ =
+      git_run ~cwd:directory
+        [ "rev-parse"; "--show-toplevel"; "--git-common-dir" ]
+    in
+    if code <> 0 then None
+    else
+      match String.split_on_char '\n' (String.trim stdout) with
+      | top :: common :: _ ->
+          let common =
+            if String.length common > 0 && common.[0] = '/' then common
+            else Filename.concat directory common
+          in
+          Some (String.trim top, common)
+      | _ -> None
+
+  type selection =
+    | Directory of { directory : string; subdirectory : bool }
+    | New of string
+
+  type dialog_option = {
+    title : string;
+    title_view : string option;
+    title_suffix : string option;
+    deleting : bool;
+    removing : bool;
+    value : selection;
+    category : string;
+  }
+
+  let dialog_title = "Worktrees"
+  let dialog_empty_loading = "Loading worktrees…"
+  let dialog_empty_none = unavailable "worktrees"
+  let dialog_no_match = "No worktrees found"
+  let dialog_error_title = "Could not load worktrees"
+  let dialog_error_hint = unavailable "worktrees"
+
+  let abbreviate_home ~home path =
+    if home = "" then path
+    else if path = home then "~"
+    else if
+      String.length path > String.length home
+      && String.sub path 0 (String.length home) = home
+      && path.[String.length home] = '/'
+    then
+      "~/"
+      ^ String.sub path (String.length home + 1)
+          (String.length path - String.length home - 1)
+    else path
+
+  let dialog_options ~(roots : directory_entry list) ~current_directory
+      ~(sessions : session_binding list) ~project_id:_ ~home ~to_delete
+      ~removing ~delete_shortcut:_ =
+    ignore sessions;
+    List.map
+      (fun (root : directory_entry) ->
+        {
+          title = abbreviate_home ~home root.directory;
+          title_view =
+            (if removing = Some root.directory then
+               Some ("Deleting " ^ root.directory)
+             else if to_delete = Some root.directory then
+               Some "Press ctrl+d again to confirm"
+             else None);
+          title_suffix = None;
+          deleting = to_delete = Some root.directory;
+          removing = removing = Some root.directory;
+          value = Directory { directory = root.directory; subdirectory = false };
+          category =
+            (if current_directory = Some root.directory then "Current"
+             else "Other");
+        })
+      roots
+
+  type remove_step =
+    | Arm_confirmation of string
+    | Remove_now of { directory : string; force : bool }
+    | Ignore
+
+  let dialog_remove_step ~roots:_ ~to_delete:_ ~removing:_ _selection = Ignore
+  let name_dialog_title = "Name worktree"
+  let name_dialog_placeholder = "Worktree name"
+  let name_dialog_generate_title ~new_designs =
+    if new_designs then "generate name" else "generate one"
+
+  let move_progress_creating_worktree = "Creating worktree"
+  let move_progress_creating_session = "Creating session"
+  let move_progress_submitting = "Submitting prompt"
+  let creating_dots_next dots = if dots >= 3 then 0 else dots + 1
+  let move_error_create_title = unavailable "worktrees"
+
+  let slugify input =
+    let buffer = Buffer.create (String.length input) in
+    let last_dash = ref true in
+    String.iter
+      (fun c ->
+        let c = Char.lowercase_ascii c in
+        if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') then begin
+          Buffer.add_char buffer c;
+          last_dash := false
+        end
+        else if not !last_dash then begin
+          Buffer.add_char buffer '-';
+          last_dash := true
+        end)
+      input;
+    let slug = Buffer.contents buffer in
+    if slug <> "" && slug.[String.length slug - 1] = '-' then
+      String.sub slug 0 (String.length slug - 1)
+    else slug
+
+  let slug_create () =
+    "worktree-" ^ string_of_int (int_of_float (Unix.gettimeofday ()) mod 100000)
+end
+
+module Worktree_wire = struct
+  type wiring = {
+    service : Worktree.service;
+    resolve_project : string -> Worktree.project option;
+  }
+
+  type location = { root : string; directory : string }
+
+  let config_of (config : Config.t) = List.assoc_opt "worktree" config.extra
+
+  let make ~data_dir:_ ~resolve_project ?config:_ ?plugins:_ ?local:_
+      ?on_updated:_ ?store:_ () =
+    { service = (); resolve_project }
+
+  let make_sqlite ~db:_ ~data_dir ~resolve_project ?config ?plugins ?local
+      ?on_updated () =
+    make ~data_dir ~resolve_project ?config ?plugins ?local ?on_updated ()
+
+  let seed_root _wiring _project = ()
+
+  let create_location _wiring ~project:_ ~directory:_ ?name:_ () =
+    Error (Worktree.lite_error ())
+
+  let run_line root = "\x1b[90mworktree " ^ root ^ "\x1b[0m"
+end

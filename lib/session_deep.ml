@@ -63,7 +63,7 @@ type state = {
   forks : (string, string * string * string) Hashtbl.t;
   reverts : (string, revert) Hashtbl.t;
   active : (string, bool) Hashtbl.t;
-  snapshot : Snapshot.t option ref;
+  snapshot : Lite_stub.Snapshot.t option ref;
   inbox_mutex : Mutex.t;
 }
 
@@ -1014,7 +1014,7 @@ let stage_revert state store ~session_id ~message_id ?(files = true) () =
               | Some { Session.snapshot = Some _ as staged; _ } -> staged
               | _ -> (
                   match snapshot_service with
-                  | Some service -> Snapshot.capture service
+                  | Some service -> Lite_stub.Snapshot.capture service
                   | None -> None)
             in
             let restore =
@@ -1037,17 +1037,17 @@ let stage_revert state store ~session_id ~message_id ?(files = true) () =
             in
             (match snapshot_service with
             | Some service when restore <> [] ->
-                ignore (Snapshot.restore service restore)
+                ignore (Lite_stub.Snapshot.restore service restore)
             | _ -> ());
             let paths = if files then List.map fst plan else [] in
             let files_json =
               match (snapshot_service, original) with
               | Some service, Some original -> (
                   let current =
-                    Option.value (Snapshot.capture service) ~default:original
+                    Option.value (Lite_stub.Snapshot.capture service) ~default:original
                   in
                   match
-                    Snapshot.diff service ~from:original ~to_:current
+                    Lite_stub.Snapshot.diff service ~from:original ~to_:current
                       ~paths ()
                   with
                   | Ok diffs ->
@@ -1105,7 +1105,7 @@ let clear_revert state store ~session_id =
                           | Some (Json.String path) -> Some (path, original)
                           | _ -> None)
                  in
-                 if files <> [] then ignore (Snapshot.restore service files)
+                 if files <> [] then ignore (Lite_stub.Snapshot.restore service files)
              | None -> ())
          | None -> ())
      | _ -> ());

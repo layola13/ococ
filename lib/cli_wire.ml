@@ -68,7 +68,7 @@ let auth_integrations ~entries ~credentials integrations =
 (* ---------- formatter feed (formatter.ts service) ---------- *)
 
 let formatter_of_config ~directory config =
-  Formatter.of_config ~directory config
+  Lite_stub.Formatter.of_config ~directory config
 
 (* Session runner with the location formatter fed in, so
    edit/write/patch format after writing (FileWrite.commit). *)
@@ -468,7 +468,7 @@ let string_field name value =
 
 (* ---------- worktree start command (project row commands.start) ---------- *)
 
-let worktree_project ~db ~id ~worktree : Worktree.project =
+let worktree_project ~db ~id ~worktree : Lite_stub.Worktree.project =
   let start_command =
     match db with
     | None -> None
@@ -483,7 +483,7 @@ let worktree_project ~db ~id ~worktree : Worktree.project =
             | Error _ -> None)
         | _ -> None)
   in
-  { Worktree.id; worktree; start_command }
+  { Lite_stub.Worktree.id; worktree; start_command }
 
 (* ---------- experimental.machine_relays (handlers/machine.ts) ---------- *)
 

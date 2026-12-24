@@ -411,7 +411,7 @@ let open_dialog ?theme ?color_enabled ?(gutters = []) ?session_list_shortcut
              | _ -> basename project.canonical
            in
            let footer =
-             Worktree.abbreviate_home ~home project.canonical
+             Lite_stub.Worktree.abbreviate_home ~home project.canonical
            in
            (* the git arrow takes its two cells out of the path
               budget; search still reads the whole footer *)
@@ -499,7 +499,7 @@ let open_worktrees_dialog ?theme ?color_enabled ?(terminal_width = 90) ~home
     |> List.map (fun directory ->
            let footer =
              truncate_file_path budget
-               (Worktree.abbreviate_home ~home directory)
+               (Lite_stub.Worktree.abbreviate_home ~home directory)
            in
            let pad = max 0 (budget - Tui.text_width footer) in
            Tui_dialog.make_item
@@ -544,12 +544,12 @@ type workspace_load =
 let workspaces_empty_lines = function
   | Workspaces_failed message ->
       [
-        Worktree.dialog_error_title;
+        Lite_stub.Worktree.dialog_error_title;
         message;
-        Worktree.dialog_error_hint;
+        Lite_stub.Worktree.dialog_error_hint;
       ]
-  | Workspaces_loading -> [ Worktree.dialog_empty_loading ]
-  | Workspaces_loaded -> [ Worktree.dialog_empty_none ]
+  | Workspaces_loading -> [ Lite_stub.Worktree.dialog_empty_loading ]
+  | Workspaces_loaded -> [ Lite_stub.Worktree.dialog_empty_none ]
 
 let workspaces_dialog ?theme ?color_enabled ?(load = Workspaces_loaded)
     ?(session_route = true) ?(keybinds = []) ?(terminal_width = 80)
@@ -570,18 +570,18 @@ let workspaces_dialog ?theme ?color_enabled ?(load = Workspaces_loaded)
     | [] -> default
   in
   let options =
-    Worktree.dialog_options ~roots ~current_directory ~sessions ~project_id
+    Lite_stub.Worktree.dialog_options ~roots ~current_directory ~sessions ~project_id
       ~home ~to_delete ~removing
       ~delete_shortcut:(shortcut "dialog.move_session.delete" "ctrl+d")
   in
   let items =
     options
-    |> List.map (fun (option : Worktree.dialog_option) ->
+    |> List.map (fun (option : Lite_stub.Worktree.dialog_option) ->
            let directory, subdirectory =
              match option.value with
-             | Worktree.Directory { directory; subdirectory } ->
+             | Lite_stub.Worktree.Directory { directory; subdirectory } ->
                  (directory, subdirectory)
-             | Worktree.New _ -> (option.title, false)
+             | Lite_stub.Worktree.New _ -> (option.title, false)
            in
            (* dialogs/worktrees.rs: removing/deleting rows and
               subdirectory rows carry title spans, which option_row
@@ -675,7 +675,7 @@ let workspaces_dialog ?theme ?color_enabled ?(load = Workspaces_loaded)
     || removing <> None
   in
   Tui_dialog.create ?theme ?color_enabled ~kind:Tui_dialog.Commands
-    ~size:Tui_dialog.Xlarge ~flat:true ~title:Worktree.dialog_title
+    ~size:Tui_dialog.Xlarge ~flat:true ~title:Lite_stub.Worktree.dialog_title
     ~title_placeholder:(I18n.tr "Search") ~locked
     ~footer_actions:(if show_error then [] else secondary @ primary)
     ~footer_secondary:(if show_error then 0 else List.length secondary)
@@ -691,7 +691,7 @@ let workspace_decode value =
         String.sub value (index + 1) (String.length value - index - 1)
       in
       Some
-        (Worktree.Directory { directory; subdirectory = kind = "sub" })
+        (Lite_stub.Worktree.Directory { directory; subdirectory = kind = "sub" })
   | None -> None
 
 (* ---------- DialogHighlights ---------- *)
@@ -5248,8 +5248,8 @@ type data = {
   (* dialog-open worktrees subview: project id -> directories *)
   open_worktrees : (string * string list) list;
   open_matched_id : string option;
-  workspace_roots : Worktree.directory_entry list;
-  workspace_sessions : Worktree.session_binding list;
+  workspace_roots : Lite_stub.Worktree.directory_entry list;
+  workspace_sessions : Lite_stub.Worktree.session_binding list;
   workspace_project_id : string;
   workspace_current_directory : string option;
   workspace_load : workspace_load;

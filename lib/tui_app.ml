@@ -667,7 +667,7 @@ type state = {
   (* prompt/move.tsx destination: a worktree selection staged
      on the home route (selecting New there only stages it; the
      worktree is created by the next submit, getDirectory) *)
-  move_destination : Worktree.selection option;
+  move_destination : Lite_stub.Worktree.selection option;
   (* prompt/move.tsx progress: "Creating worktree" /
      "Creating session" / "Submitting prompt" while a staged
      or immediate selection is being created *)
@@ -694,7 +694,7 @@ type state = {
    composer history before the entry was appended, since the
    original records history only after getDirectory succeeds. *)
 type staged_submit = {
-  staged_selection : Worktree.selection;
+  staged_selection : Lite_stub.Worktree.selection;
   staged_entry : Tui_input.history_entry;
   staged_history_before : Tui_input.history_entry list;
   staged_delivery : [ `Steer | `Queue ];
@@ -753,7 +753,7 @@ type action =
   | Secret_remove of string (* name *)
   | Open_selected of Tui_screens.open_target
   | Open_new_worktree of string * string option (* project id, name *)
-  | Workspace_selected of Worktree.selection
+  | Workspace_selected of Lite_stub.Worktree.selection
   | Workspace_staged_submit of staged_submit
       (* prompt/index.tsx submitInner getDirectory: the home
          submit first creates the staged destination, then the
@@ -1073,7 +1073,7 @@ let height state = state.live.app.height
 (* prompt/move.tsx creatingDots + component/prompt/index.tsx
    footer progress: ".".repeat(creatingDots), 3 for the first
    second of creating, then 1, 2, 3, ... ((dots % 3) + 1 on a
-   1000ms interval; Worktree.creating_dots_next). No start
+   1000ms interval; Lite_stub.Worktree.creating_dots_next). No start
    recorded (a progress row restored without one) reads as the
    initial 3. *)
 let move_progress_dots ~now since =
@@ -8866,15 +8866,15 @@ let open_panel state kind =
     | Worktree_name ->
         (* dialog-worktree-name.tsx *)
         Tui_dialogs.make_panel ~theme ~color_enabled
-          ~title:Worktree.name_dialog_title
+          ~title:Lite_stub.Worktree.name_dialog_title
           ~footer_actions:
             [
-              ( Worktree.name_dialog_generate_title
+              ( Lite_stub.Worktree.name_dialog_generate_title
                   ~new_designs:(new_designs state),
                 "tab" );
               ("submit", "enter");
             ]
-          [ (if state.rename_text = "" then Worktree.name_dialog_placeholder
+          [ (if state.rename_text = "" then Lite_stub.Worktree.name_dialog_placeholder
              else state.rename_text) ]
     | Goal_panel -> (
         match state.goal_view with
@@ -12007,7 +12007,7 @@ and dispatch_command state command =
         let input = Tui_input.reset_composer state.input in
         ( {
             (sync_input { state with input }) with
-            move_progress = Some Worktree.move_progress_creating_worktree;
+            move_progress = Some Lite_stub.Worktree.move_progress_creating_worktree;
             move_progress_since = Some (Unix.gettimeofday ());
           },
           Workspace_staged_submit
@@ -16514,7 +16514,7 @@ and step_input_inner state key =
         let selection = Option.get state.move_destination in
         ( {
             (drop_appended state) with
-            move_progress = Some Worktree.move_progress_creating_worktree;
+            move_progress = Some Lite_stub.Worktree.move_progress_creating_worktree;
             move_progress_since = Some (Unix.gettimeofday ());
           },
           Workspace_staged_submit
@@ -16654,7 +16654,7 @@ let staged_submit_start state staged =
       else
         {
           state with
-          move_progress = Some Worktree.move_progress_submitting;
+          move_progress = Some Lite_stub.Worktree.move_progress_submitting;
         }
 
 let complete_staged_submit state staged =
@@ -16666,7 +16666,7 @@ let complete_staged_submit state staged =
 let fail_staged_submit state staged message =
   show_toast
     (staged_submit_restore state staged)
-    (Tui_screens.toast_make ~title:Worktree.move_error_create_title
+    (Tui_screens.toast_make ~title:Lite_stub.Worktree.move_error_create_title
        ~variant:Tui_screens.Toast_error message)
 
 (* --- connect subview key handling --- *)
@@ -20167,7 +20167,7 @@ let content_lines_inner ?color ?terminal_width ?terminal_height ~width
                     ^ styled ?color state ~fg:theme.text_muted dots )
             | None -> (
                 match state.move_destination with
-                | Some (Worktree.New _) ->
+                | Some (Lite_stub.Worktree.New _) ->
                     Some
                       ( "   (new worktree)",
                         "   "
@@ -28251,10 +28251,10 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                          destination (the footer shows "(new
                          worktree)") and the next submit creates
                          it; in a session it creates at once *)
-                      let slug = Worktree.slugify state.rename_text in
+                      let slug = Lite_stub.Worktree.slugify state.rename_text in
                       let selection =
-                        Worktree.New
-                          (if slug = "" then Worktree.slug_create ()
+                        Lite_stub.Worktree.New
+                          (if slug = "" then Lite_stub.Worktree.slug_create ()
                            else slug)
                       in
                       let state =
@@ -28268,7 +28268,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                         ( {
                             state with
                             move_progress =
-                              Some Worktree.move_progress_creating_worktree;
+                              Some Lite_stub.Worktree.move_progress_creating_worktree;
                             move_progress_since =
                               Some (Unix.gettimeofday ());
                           },
@@ -28320,7 +28320,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                 | Tui_dialog.Tab when panel_kind = Worktree_name ->
                     (* dialog.worktree.generate (tab): fill a
                        random slug *)
-                    let slug = Worktree.slug_create () in
+                    let slug = Lite_stub.Worktree.slug_create () in
                     ( open_panel
                         {
                           state with
@@ -30404,12 +30404,12 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                 | None -> (state, Continue)
                 | Some selection -> (
                     match
-                      Worktree.dialog_remove_step
+                      Lite_stub.Worktree.dialog_remove_step
                         ~roots:state.screens.workspace_roots
                         ~to_delete:state.workspace_to_delete
                         ~removing:state.workspace_removing selection
                     with
-                    | Worktree.Arm_confirmation directory ->
+                    | Lite_stub.Worktree.Arm_confirmation directory ->
                         ( reopen_dialog
                             {
                               state with
@@ -30417,7 +30417,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                             }
                             Workspaces,
                           Continue )
-                    | Worktree.Remove_now { directory; force = _ } ->
+                    | Lite_stub.Worktree.Remove_now { directory; force = _ } ->
                         ( reopen_dialog
                             {
                               state with
@@ -30426,7 +30426,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
                             }
                             Workspaces,
                           Workspace_delete directory )
-                    | Worktree.Ignore -> (state, Continue))))
+                    | Lite_stub.Worktree.Ignore -> (state, Continue))))
         | Some (Workspaces, dialog)
           when (not dialog.Tui_dialog.locked)
                && bound state "dialog.move_session.new" event ->
@@ -30449,7 +30449,7 @@ let rec step_term_event ?(now = Unix.gettimeofday ()) ?(hover = false)
             | Some item -> (
                 match Tui_screens.workspace_decode item.Tui_dialog.value with
                 | Some
-                    (Worktree.Directory { directory; subdirectory = _ }) ->
+                    (Lite_stub.Worktree.Directory { directory; subdirectory = _ }) ->
                     (close_dialog state, Workspace_move directory)
                 | _ -> (state, Continue))
             | None -> (state, Continue))
@@ -31505,8 +31505,8 @@ let image_of_state state =
   | Some (Worktree_name, _) ->
       Tui_pixel.prompt_image ~base:(base ())
         ~new_designs:(new_designs state) ~theme ~width ~height
-        ~title:Worktree.name_dialog_title
-        ~placeholder:Worktree.name_dialog_placeholder
+        ~title:Lite_stub.Worktree.name_dialog_title
+        ~placeholder:Lite_stub.Worktree.name_dialog_placeholder
         ~value:state.rename_text ~cursor:state.rename_cursor ()
   | Some (Open_new_worktree, _) ->
       let project_name =

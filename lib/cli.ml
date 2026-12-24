@@ -2313,7 +2313,7 @@ type context = {
      lazily through hooks below, their env/generate live further
      down this file), plugin transform commands/default model and
      the loaded plugin host. *)
-  formatter : Formatter.t;
+  formatter : Lite_stub.Formatter.t;
   identity_service : unit option ref;
   goal : Goal_wire.t option ref;
   mutable plugin_commands : (string * string option) list;
@@ -5694,7 +5694,7 @@ let () =
    tool handler reaches it through this hook, filled at module
    load before any command runs. *)
 let worktree_wiring_hook :
-    (context -> directory:string -> Worktree_wire.wiring * Worktree.project)
+    (context -> directory:string -> Lite_stub.Worktree_wire.wiring * Lite_stub.Worktree.project)
     option
     ref =
   ref None
@@ -7916,26 +7916,12 @@ let namespace_handler_of ctx ~session ~run_child =
               let wiring, project =
                 wiring ctx ~directory:(session_directory session)
               in
-              (wiring.Worktree_wire.service, project)
+              (wiring.Lite_stub.Worktree_wire.service, project)
           | None ->
-              let service =
-                {
-                  Worktree.store = Worktree.store_create ();
-                  local = true;
-                  load_settings =
-                    (fun _ ->
-                      Error
-                        (Worktree.Operation
-                           {
-                             message = "Worktrees require a local environment";
-                             force_required = None;
-                           }));
-                  on_updated = (fun _ -> ());
-                }
-              in
+              let service = () in
               ( service,
                 {
-                  Worktree.id = session.Session.projectID;
+                  Lite_stub.Worktree.id = session.Session.projectID;
                   worktree = session_directory session;
                   start_command = None;
                 } ));
@@ -8071,17 +8057,17 @@ let () =
    both without waking the owner. *)
 let sweep_shell_recovery ctx =
   let db = Option.map Store_wiring.db ctx.wired in
-  Job_recovery.attach db;
-  Job_recovery.sweep_shell ~db
+  Lite_stub.Job_recovery.attach db;
+  Lite_stub.Job_recovery.sweep_shell ~db
     {
-      Job_recovery.shell_session_exists =
+      Lite_stub.Job_recovery.shell_session_exists =
         (fun session_id -> Session_store.get ctx.store session_id <> None);
       reattach =
         (fun record ->
-          let recovery = record.Job_recovery.shell_recovery in
+          let recovery = record.Lite_stub.Job_recovery.shell_recovery in
           match
-            Background_jobs.find recovery.Job_recovery.shell_session_id
-              recovery.Job_recovery.shell_id
+            Background_jobs.find recovery.Lite_stub.Job_recovery.shell_session_id
+              recovery.Lite_stub.Job_recovery.shell_id
           with
           | Some job when job.Background_jobs.backgrounded ->
               (* Already watched in this process. *)
@@ -8089,12 +8075,12 @@ let sweep_shell_recovery ctx =
           | _ -> false);
       deliver_shell =
         (fun record ~state ~body ->
-          let recovery = record.Job_recovery.shell_recovery in
-          let session_id = recovery.Job_recovery.shell_session_id in
+          let recovery = record.Lite_stub.Job_recovery.shell_recovery in
+          let session_id = recovery.Lite_stub.Job_recovery.shell_session_id in
           match Session_store.get ctx.store session_id with
           | None -> `Session_gone
           | Some session ->
-              let notice_id = record.Job_recovery.shell_notification_id in
+              let notice_id = record.Lite_stub.Job_recovery.shell_notification_id in
               let already =
                 match Session_deep.find_inbox ctx.deep notice_id with
                 | Some item ->
@@ -8112,11 +8098,11 @@ let sweep_shell_recovery ctx =
               (match already with
                | (`Delivered | `Conflict) as outcome -> outcome
                | `Fresh ->
-                   let command = recovery.Job_recovery.command in
+                   let command = recovery.Lite_stub.Job_recovery.command in
                    let text =
                      Printf.sprintf
                        "<background-result kind=\"shell\" id=\"%s\" state=\"%s\" command=\"%s\">\n%s\n</background-result>"
-                       recovery.Job_recovery.shell_id state command body
+                       recovery.Lite_stub.Job_recovery.shell_id state command body
                    in
                    ignore
                      (Session_deep.admit ctx.deep ~session_id
@@ -8132,10 +8118,10 @@ let sweep_shell_recovery ctx =
                                      ("source", Json.String "shell");
                                      ( "shellID",
                                        Json.String
-                                         recovery.Job_recovery.shell_id );
+                                         recovery.Lite_stub.Job_recovery.shell_id );
                                      ( "jobID",
                                        Json.String
-                                         recovery.Job_recovery.shell_id );
+                                         recovery.Lite_stub.Job_recovery.shell_id );
                                      ("state", Json.String state);
                                    ] );
                              ])
@@ -10696,7 +10682,7 @@ let worktree_wiring ctx ~directory =
   let paths = Platform.Paths.current () in
   let project_id = project_id_of directory in
   let checkout =
-    match Worktree.git_discover directory with
+    match Lite_stub.Worktree.git_discover directory with
     | Some (top, _) -> top
     | None -> directory
   in
@@ -10741,13 +10727,13 @@ let worktree_wiring ctx ~directory =
         ignore
           (Sqlite_store.upsert_project db ~id:project_id
              ~worktree:checkout ());
-        Worktree_wire.make_sqlite ~db ~data_dir:paths.data ~resolve_project
-          ?config:(Worktree_wire.config_of ctx.config) ()
+        Lite_stub.Worktree_wire.make_sqlite ~db ~data_dir:paths.data ~resolve_project
+          ?config:(Lite_stub.Worktree_wire.config_of ctx.config) ()
     | None ->
-        Worktree_wire.make ~data_dir:paths.data ~resolve_project
-          ?config:(Worktree_wire.config_of ctx.config) ()
+        Lite_stub.Worktree_wire.make ~data_dir:paths.data ~resolve_project
+          ?config:(Lite_stub.Worktree_wire.config_of ctx.config) ()
   in
-  Worktree_wire.seed_root wiring project;
+  Lite_stub.Worktree_wire.seed_root wiring project;
   (wiring, project)
 
 let () = worktree_wiring_hook := Some worktree_wiring
@@ -10771,7 +10757,7 @@ let workspace_wiring_for_session ctx (session : Session.t) =
               && Sys.is_directory session.Session.location.directory
             then
               match
-                Worktree.git_discover session.Session.location.directory
+                Lite_stub.Worktree.git_discover session.Session.location.directory
               with
               | Some (top, _) -> top
               | None -> session.Session.location.directory
@@ -10803,15 +10789,15 @@ let workspace_wiring_for_session ctx (session : Session.t) =
         ignore
           (Sqlite_store.upsert_project db ~id:session.Session.projectID
              ~worktree:checkout ());
-        Worktree_wire.make_sqlite ~db ~data_dir:paths.data
+        Lite_stub.Worktree_wire.make_sqlite ~db ~data_dir:paths.data
           ~resolve_project
-          ?config:(Worktree_wire.config_of ctx.config) ()
+          ?config:(Lite_stub.Worktree_wire.config_of ctx.config) ()
     | None ->
-        Worktree_wire.make ~data_dir:paths.data ~resolve_project
-          ?config:(Worktree_wire.config_of ctx.config) ()
+        Lite_stub.Worktree_wire.make ~data_dir:paths.data ~resolve_project
+          ?config:(Lite_stub.Worktree_wire.config_of ctx.config) ()
   in
   if Sys.file_exists checkout && Sys.is_directory checkout then
-    Worktree_wire.seed_root wiring project;
+    Lite_stub.Worktree_wire.seed_root wiring project;
   (wiring, project)
 
 (* session.move (handlers/session.ts move): idle or
@@ -11155,13 +11141,13 @@ let run_command args =
                   | Run_cmd.Named name -> Some name
                 in
                 match
-                  Worktree_wire.create_location wiring ~project ~directory
+                  Lite_stub.Worktree_wire.create_location wiring ~project ~directory
                     ?name ()
                 with
                 | Ok location ->
-                    prerr_endline (Worktree_wire.run_line location.root);
-                    Ok location.directory
-                | Error error -> Error (Worktree.error_message error)
+                    prerr_endline (Lite_stub.Worktree_wire.run_line location.Lite_stub.Worktree_wire.root);
+                    Ok location.Lite_stub.Worktree_wire.directory
+                | Error error -> Error (Lite_stub.Worktree.error_message error)
               in
               close_context ctx;
               result)
@@ -12068,14 +12054,14 @@ let root_tui ~auto ~directory ~prompt ~session_id ~continue_ =
            {
              screens with
              Tui_screens.workspace_roots =
-               Worktree.list wiring.Worktree_wire.service project;
+               Lite_stub.Worktree.list wiring.Lite_stub.Worktree_wire.service project;
              workspace_sessions =
                Session_store.list ctx.store
                  ~project_id:!current_session.Session.projectID
                  ~limit:200 ()
                |> List.map (fun (sess : Session.t) ->
                       {
-                        Worktree.session_id = sess.Session.id;
+                        Lite_stub.Worktree.session_id = sess.Session.id;
                         parent_id = sess.Session.parentID;
                         project_id = sess.Session.projectID;
                         directory = sess.Session.location.directory;
@@ -12659,9 +12645,9 @@ let root_tui ~auto ~directory ~prompt ~session_id ~continue_ =
                 workspace_wiring_for_session ctx !current_session
               in
               ignore
-                (Worktree.remove wiring.Worktree_wire.service project
+                (Lite_stub.Worktree.remove wiring.Lite_stub.Worktree_wire.service project
                    {
-                     Worktree.project_id =
+                     Lite_stub.Worktree.project_id =
                        !current_session.Session.projectID;
                      directory;
                      force = false;
@@ -12672,7 +12658,7 @@ let root_tui ~auto ~directory ~prompt ~session_id ~continue_ =
                 workspace_wiring_for_session ctx !current_session
               in
               ignore
-                (Worktree.refresh wiring.Worktree_wire.service project));
+                (Lite_stub.Worktree.refresh wiring.Lite_stub.Worktree_wire.service project));
           on_open_new_worktree =
             (fun project_id name ->
               (* dialog-open.tsx onConfirm: worktree.create then
@@ -12700,22 +12686,22 @@ let root_tui ~auto ~directory ~prompt ~session_id ~continue_ =
                       ~id:project_id ~worktree:checkout
                   in
                   (match
-                     Worktree.create wiring.Worktree_wire.service project
+                     Lite_stub.Worktree.create wiring.Lite_stub.Worktree_wire.service project
                        {
-                         Worktree.project_id;
+                         Lite_stub.Worktree.project_id;
                          from = Some checkout;
                          branch = None;
                          directory = None;
                          name;
                        }
                    with
-                   | Error error -> Error (Worktree.error_message error)
+                   | Error error -> Error (Lite_stub.Worktree.error_message error)
                    | Ok created ->
                        let fresh =
                          Session.create_new ~projectID:project_id
                            ~location:
                              {
-                               Session.directory = created.Worktree.directory;
+                               Session.directory = created.Lite_stub.Worktree.directory;
                                workspaceID = None;
                              }
                            ()
@@ -12729,18 +12715,18 @@ let root_tui ~auto ~directory ~prompt ~session_id ~continue_ =
               let session = !current_session in
               let directory_result =
                 match selection with
-                | Worktree.Directory { directory; _ } -> Ok directory
-                | Worktree.New name ->
+                | Lite_stub.Worktree.Directory { directory; _ } -> Ok directory
+                | Lite_stub.Worktree.New name ->
                     let wiring, project =
                       workspace_wiring_for_session ctx session
                     in
                     (match
-                       Worktree.create wiring.Worktree_wire.service
+                       Lite_stub.Worktree.create wiring.Lite_stub.Worktree_wire.service
                          project
                          {
-                           Worktree.project_id =
+                           Lite_stub.Worktree.project_id =
                              session.Session.projectID;
-                           from = Some project.Worktree.worktree;
+                           from = Some project.Lite_stub.Worktree.worktree;
                            branch = None;
                            directory = None;
                            name =
@@ -12748,9 +12734,9 @@ let root_tui ~auto ~directory ~prompt ~session_id ~continue_ =
                               else Some (String.trim name));
                          }
                      with
-                     | Ok created -> Ok created.Worktree.directory
+                     | Ok created -> Ok created.Lite_stub.Worktree.directory
                      | Error error ->
-                         Error (Worktree.error_message error))
+                         Error (Lite_stub.Worktree.error_message error))
               in
               match directory_result with
               | Error _ as e -> e

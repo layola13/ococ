@@ -992,12 +992,12 @@ let execute ~authorize ~cwd ?session_id ?(extra_env = []) ?shell
                       ~backgrounded
                       ?notification_id:
                         (if backgrounded then
-                           Job_recovery.shell_notification_id shell_id
+                           Lite_stub.Job_recovery.shell_notification_id shell_id
                          else None)
                       ~recovery:
-                        (Job_recovery.shell_recovery_json
+                        (Lite_stub.Job_recovery.shell_recovery_json
                            {
-                             Job_recovery.shell_session_id = session_id;
+                             Lite_stub.Job_recovery.shell_session_id = session_id;
                              shell_id;
                              command = input.command;
                              persistent;

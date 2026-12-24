@@ -2157,7 +2157,7 @@ type hooks = {
   on_workspace_move :
     Tui_app.state ->
     [ `Select | `Move ] ->
-    Worktree.selection ->
+    Lite_stub.Worktree.selection ->
     (Session.t, string) result;
   (* prompt/index.tsx session.cd: move the session (or the home
      location) to the typed directory; Ok session is switched
@@ -2714,7 +2714,7 @@ let hooks_of_env (env : Tui_data.env) =
         in
         if env.deep = None then
           Session_deep.attach_snapshot deep
-          (Snapshot.create ~directory:env.directory
+          (Lite_stub.Snapshot.create ~directory:env.directory
              ~project_directory:env.directory
              ~data:(Platform.Paths.current ()).data
              ~project_id:(Project_id.resolve env.directory)
@@ -2738,7 +2738,7 @@ let hooks_of_env (env : Tui_data.env) =
           in
           if env.deep = None then
             Session_deep.attach_snapshot deep
-              (Snapshot.create ~directory:env.directory
+              (Lite_stub.Snapshot.create ~directory:env.directory
                  ~project_directory:env.directory
                  ~data:(Platform.Paths.current ()).data
                  ~project_id:(Project_id.resolve env.directory)
@@ -5939,8 +5939,8 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
               | Error message ->
                   let title =
                     match selection with
-                    | Worktree.New _ -> "Creating workspace failed"
-                    | Worktree.Directory _ -> "Failed to move session"
+                    | Lite_stub.Worktree.New _ -> "Creating workspace failed"
+                    | Lite_stub.Worktree.Directory _ -> "Failed to move session"
                   in
                   state :=
                     Tui_app.show_toast
@@ -5973,7 +5973,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                     {
                       !state with
                       Tui_app.move_progress =
-                        Some Worktree.move_progress_creating_session;
+                        Some Lite_stub.Worktree.move_progress_creating_session;
                     };
                   draw ~force:true ();
                   (* move.tsx startSubmit: shell/ordinary entries
@@ -6000,7 +6000,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
          | Workspace_move directory ->
              (match
                 hooks.on_workspace_move !state `Move
-                  (Worktree.Directory
+                  (Lite_stub.Worktree.Directory
                      { directory; subdirectory = false })
               with
               | Ok session ->

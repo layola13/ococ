@@ -1278,7 +1278,7 @@ type env = {
    to HEAD when no remote default exists; untracked files list as
    added. Rows only (file/status/+/-), no patch bodies. *)
 let diff_lines_of ~directory =
-  let git args = Worktree.git_run ~cwd:directory args in
+  let git args = Lite_stub.Worktree.git_run ~cwd:directory args in
   let code, _, _ = git [ "rev-parse"; "--git-dir" ] in
   if code <> 0 then []
   else
@@ -1418,11 +1418,11 @@ let diff_files_of_directory directory =
    base and the viewer asks the user to choose one. Returns
    files + source detail. *)
 let git_text_of directory args =
-  let code, stdout, _ = Worktree.git_run ~cwd:directory args in
+  let code, stdout, _ = Lite_stub.Worktree.git_run ~cwd:directory args in
   (code, String.trim stdout)
 
 let git_lines_of directory args =
-  let code, stdout, _ = Worktree.git_run ~cwd:directory args in
+  let code, stdout, _ = Lite_stub.Worktree.git_run ~cwd:directory args in
   if code <> 0 then []
   else
     String.split_on_char '\n' stdout
@@ -1670,7 +1670,7 @@ let diff_merge_base directory base_ref =
 let diff_branches_search directory ~search ~limit =
   let search = String.lowercase_ascii (String.trim search) in
   let code, stdout, _ =
-    Worktree.git_run ~cwd:directory
+    Lite_stub.Worktree.git_run ~cwd:directory
       [
         "for-each-ref";
         "--sort=refname";
@@ -1713,7 +1713,7 @@ let diff_branches_of directory =
    directory (or git failure) is an error, not an empty list *)
 let diff_branches_search_result directory ~search ~limit =
   let code, _, stderr =
-    Worktree.git_run ~cwd:directory [ "rev-parse"; "--git-dir" ]
+    Lite_stub.Worktree.git_run ~cwd:directory [ "rev-parse"; "--git-dir" ]
   in
   if code <> 0 then
     Error (if String.trim stderr = "" then "not a git repository" else String.trim stderr)
@@ -1762,7 +1762,7 @@ let diff_files_of_source ~directory ~mode ?base () =
   (* diff resource error: outside a repository the vcs.diff /
      session.diff load fails, it is not an empty diff *)
   let git_code, _, _ =
-    Worktree.git_run ~cwd:directory [ "rev-parse"; "--git-dir" ]
+    Lite_stub.Worktree.git_run ~cwd:directory [ "rev-parse"; "--git-dir" ]
   in
   if git_code <> 0 then ([], Some "Base or diff unavailable")
   else
@@ -1772,7 +1772,7 @@ let diff_files_of_source ~directory ~mode ?base () =
        the diff --git / --- / +++ headers instead of octal-escaped
        ("a/caf\303\251.txt") *)
     let _, stdout, _ =
-      Worktree.git_run ~cwd:directory
+      Lite_stub.Worktree.git_run ~cwd:directory
         ("-c" :: "core.quotepath=false" :: args)
     in
     Tui_feature.parse_patch stdout
@@ -1780,7 +1780,7 @@ let diff_files_of_source ~directory ~mode ?base () =
   let untracked_patch files =
     (* untracked files as added patches (vcs.diff untracked) *)
     let _, porcelain, _ =
-      Worktree.git_run ~cwd:directory
+      Lite_stub.Worktree.git_run ~cwd:directory
         [
           "status"; "--porcelain=v1"; "--untracked-files=all";
           "--no-renames"; "-z"; "--"; ".";
@@ -1816,7 +1816,7 @@ let diff_files_of_source ~directory ~mode ?base () =
                (* vcs.diff untracked: git diff --no-index vs /dev/null,
                   so mode/binary/no-newline match the original *)
                let _, patch_text, _ =
-                 Worktree.git_run ~cwd:directory
+                 Lite_stub.Worktree.git_run ~cwd:directory
                    [
                      "-c"; "core.quotepath=false"; "diff"; "--no-index";
                      "--patch"; "--no-ext-diff"; "--no-renames";
@@ -1853,7 +1853,7 @@ let diff_files_of_source ~directory ~mode ?base () =
      diffs against /dev/null *)
   let track_no_head () =
     let _, porcelain, _ =
-      Worktree.git_run ~cwd:directory
+      Lite_stub.Worktree.git_run ~cwd:directory
         [
           "status";
           "--porcelain=v1";
@@ -1901,7 +1901,7 @@ let diff_files_of_source ~directory ~mode ?base () =
                      }
                | None ->
                    let _, patch_text, _ =
-                     Worktree.git_run ~cwd:directory
+                     Lite_stub.Worktree.git_run ~cwd:directory
                        [
                          "-c";
                          "core.quotepath=false";
@@ -2142,7 +2142,7 @@ let screens_of_env ?(plugin_lines = []) ?(plugin_infos = [])
                       git_cached ("worktrees:" ^ project.canonical)
                         (fun () ->
                           let code, stdout, _ =
-                            Worktree.git_run ~cwd:project.canonical
+                            Lite_stub.Worktree.git_run ~cwd:project.canonical
                               [ "worktree"; "list"; "--porcelain" ]
                           in
                           if code <> 0 then []

@@ -11,7 +11,7 @@ type t = {
   shell : Platform.Shell.t;
   websearch : Config_observers.websearch;
   tool_output : Tool_output.t;
-  snapshot : Snapshot.t;
+  snapshot : Lite_stub.Snapshot.t;
   image_limits : Config_observers.image_limits;
   compaction : Config_observers.compaction_settings;
   watcher_ignore : string list ref;
@@ -38,7 +38,7 @@ let create ~paths ~directory ~project_id ~entries =
   let websearch = Config_observers.websearch_create () in
   let tool_output = Tool_output.create ~data:paths.Platform.Paths.data () in
   let snapshot =
-    Snapshot.create ~directory ~project_directory:directory
+    Lite_stub.Snapshot.create ~directory ~project_directory:directory
       ~data:paths.Platform.Paths.data ~project_id
       ~vcs_git:(System_prompt.is_git_directory directory)
       ()
@@ -111,7 +111,7 @@ let reload t entries =
   Platform.Shell.reload t.shell;
   Config_observers.websearch_reload t.websearch;
   Tool_output.reload t.tool_output;
-  Snapshot.reload t.snapshot;
+  Lite_stub.Snapshot.reload t.snapshot;
   Config_observers.apply_image t.image_limits t.loaded;
   Config_observers.apply_compaction t.compaction t.loaded;
   Config_observers.apply_location_watcher
