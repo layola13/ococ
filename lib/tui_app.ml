@@ -16514,6 +16514,31 @@ let step_input state key =
   in
   ({ state with prompt_scroll }, action)
 
+(* routes/home.tsx + routes/session/index.tsx startup effects:
+   the --prompt auto-submit waits for a current agent and model
+   and for the composer to still hold the exact startup text,
+   then fires exactly once through the composer's own submit
+   (PromptRef.submit -> submitInner).  It is not a bare
+   submit_prompt: the composer clears, history records the
+   entry, and the exit-word / blank / argument-slash /
+   model-unavailable arms all run as a typed Enter would.
+   [None] keeps waiting; [Some] is the one attempt, including
+   the submitInner refusals that return without sending (an
+   open autocomplete, a form or permission disabling the
+   prompt), after which the original never retries. *)
+let startup_auto_submit state text =
+  let tui = tui state in
+  if
+    tui.Tui.agent = "" || tui.Tui.model = ""
+    || state.input.Tui_input.text <> text
+  then None
+  else if
+    state.input.Tui_input.autocomplete <> None
+    || visible_form state <> None
+    || awaiting_visible_permission state
+  then Some (state, Continue)
+  else Some (step_input state Tui_input.Enter)
+
 (* prompt/move.tsx finishSubmit + submitInner restore: both
    outcomes clear the destination and progress and put the
    entry back in the composer (cursor at the end, history as

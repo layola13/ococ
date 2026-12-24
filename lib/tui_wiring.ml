@@ -6733,10 +6733,11 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
         | entries -> state := Tui_app.apply_stash_entries !state entries
         | exception Failure message ->
             Logging.error ("stash load failed: " ^ message));
-       (* startup prompt auto-submit, once: waits for a selected
-          model (catalogReady/model.current in the original) and
-          fires only while the composer still holds the exact
-          startup text *)
+       (* startup prompt auto-submit, once: waits for a current
+          agent and model (catalogReady/model.current in the
+          original) and fires only while the composer still holds
+          the exact startup text, through the composer's own
+          submit (Tui_app.startup_auto_submit) *)
        let startup_prompt_pending =
          ref
            (match initial_prompt with
@@ -6777,20 +6778,20 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
            | exception _ -> ()
          end;
          (match !startup_prompt_pending with
-          | Some text
-            when (Tui_app.tui !state).Tui.model <> ""
-                 && !state.Tui_app.input.Tui_input.text = text ->
-              startup_prompt_pending := None;
-              let next, action = Tui_app.submit_prompt !state text in
-              state := next;
-              (match action with
-               | Tui_app.Submit prompt ->
-                   draw ~force:true ();
-                   drive prompt;
-                   refresh ()
-               | _ -> ());
-              draw ~force:true ()
-          | _ -> ());
+          | Some text -> (
+              match Tui_app.startup_auto_submit !state text with
+              | None -> ()
+              | Some (next, action) ->
+                  startup_prompt_pending := None;
+                  state := next;
+                  (match action with
+                   | Tui_app.Submit prompt ->
+                       draw ~force:true ();
+                       drive prompt;
+                       refresh ()
+                   | action -> ignore (execute_action ~idle:true action));
+                  draw ~force:true ())
+          | None -> ());
          (match !idle_action_queue with
           | [] -> ()
           | queued ->
