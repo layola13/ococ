@@ -264,3 +264,82 @@ Codemode_schema/Codemode_path、Artifact_provider、
 Provider_plugins、usage_limits、Websocket 保留（保留侧
 真用或形状相关）；run --format json 渲染为最小实现
 （text delta 直出），与原版事件形状未 1:1，待补。
+
+## 10M 阶段 3：保留侧瘦身（2026-12-24 实测）
+
+基线 198d5f41（idle RSS ~13.8MiB 记录值；本机同口径复测
+13,716–13,828kB，160×45 新 HOME、iceman 配置、静置 15s，
+btrfs 上量 pane 主进程）。逐项 commit、逐项实测：
+
+1. `-compact` 编译（722fee97，OCC_LITE_COMPACT，build.sh lite
+   默认开，dev/test 不开）：strip 20,561,384 → 18,800,904B；
+   idle RSS → 13,292–13,300kB（-~0.47MiB，常驻 text）。
+2. 嵌入 runtime param（d27a6042）：4.14 ocamlopt 无
+   -runtime-param，改 mem_stubs.c constructor 在 caml_startup
+   前 setenv OCAMLRUNPARAM h=16384（用户 h= 优先，
+   OPENCODE_NO_LITE_RUNTIME_PARAM=1 可关）。A/B 同二进制
+   RSS 13,184/13,260 → 12,684–12,720kB，anon -~0.5MiB。
+   minor heap 512→256KB（efaf712e，full/128 档）：anon
+   -~290kB，RSS → 12,540–12,640kB。space_overhead 15→8 +
+   major_heap_increment 固定小 chunk 实测无收益反 +~0.15MiB，
+   已回退不提交。
+   frame 表 load 0.90 实验（01f760c5）：116,763 descriptor →
+   131,072 桶 anon -972kB，但 avg probe 113 逐个 deref 散布在
+   4.5MiB frametable 的 descriptor，GC 栈扫描把 ~1.8MiB
+   .data 文件页 fault 进 idle 工作集，net RSS +~0.9MiB、
+   models +25% CPU。保持 load ≤0.65；保留 hash 序插入
+   （max probe 1171→623）、worst-probe abort、
+   OCC_FRAME_SHRINK_DEBUG=1 诊断行。
+3. 延后 startup 重活（8e644067 + 9d0716a3）：full build_data
+   （skills/references/git/workspace/update fetch）等 4s idle
+   窗口（catalog 请求或 60s 上限结束等待，对话框 refresh
+   按需全量构建）；update fetch 不再由 light 首帧构建触发；
+   无 TUI 插件 hook 时跳过重复 light push；idle trim-only
+   增加 clean text 页。anon 5,352–5,364 → 5,220–5,248kB；
+   RSS 与 10s trim 周期相位相关（9.3–12.6MiB 采样，持续
+   工作集 ~12.3–12.6MiB，trim 瞬间值下一帧 refault 不计）。
+   sqlite/session 预载保留（home 屏 sessions 列表要用，
+   子进程不计主进程口径）。
+4. catalog（afc6c4ab）：lite 默认 snapshot_filter（只解码
+   free/已配置/已连接/env-key provider，原 --mem 32 行为）；
+   fetch 对象解码拷贝与 pre-plugin catalog_base 派生后释放；
+   /connect 长尾仍由 known_provider_ids+已配置+凭据列出
+   （未连接名称回退为 id），连接落到解码集外 provider 时
+   refresh_connected 展开全量 catalog，同会话模型出现。
+   实测打开 /model 后关对话框 +12s idle：RSS 19,216 →
+   13,024kB，anon 11,880 → 5,432kB。fresh idle 不变；
+   models 只列 free 集；/connect 长尾在。
+5. Tui_app/cli home 工作集：常驻 text 3.34MiB 归因
+   Tui_app 960kB、Tui_wiring 168kB、Cli 148kB、
+   Tui_screens 104kB（pagemap+nm）；data 常驻 3.11MiB 弥散。
+   主题/i18n/completions 本已懒加载；对话框/设置代码与
+   home 渲染同模块混页，trim 已回收 one-off 页。再挤需
+   Tui_app 按屏拆分（大重构）或行式 home。
+6. 剩余模块再扫：202 个 lib 模块进二进制、足迹 12.54MiB。
+   大头均为对话/工具/provider/connect 本体；无关候选
+   Tui_automations 69KiB（执行已 lite-unavailable，但与
+   Tui_app 对话框逻辑 35 处耦合）、Stats_debug 69KiB、
+   V1_migration 91KiB、Claude_agent 136KiB、provider 长尾
+   ~264KiB（砍伤 /connect 与对应 provider）。单砍 idle
+   收益 <50kB、风险不成比例，本阶段不砍，清单留此。
+
+阶段 3 出口实测（nopie strip 18,805,960B，idle 15s 三测）：
+RSS 12,436/12,456/12,508kB（~12.18MiB），PSS ~11,185kB
+（~10.92MiB），anon ~5,247kB。相对阶段 2 记录 13.8MiB
+-~1.6MiB；离 10MiB 还差 ~2.2MiB RSS（PSS 差 ~0.9MiB）。
+构成：text 工作集 3.34 + data 常驻 3.11（脏页 1.05）+
+frame 表 2.07 + heap/minor ~1.5 + libc 等共享 ~1.7 RSS
+（PSS ~0.38）MiB。下一步判断：保留侧常规瘦身已近地板；
+凑满 10MiB 需三选一或组合——musl 静态（RSS 估 -0.6~0.9，
+PSS 仅 -0.1，构建体系大改）、Tui_app 按屏拆分+descriptor
+砍到 ≤85k 使 frame 表降 1MiB 且不重蹈 probe fault
+（需净砍 ~31k descriptor，非小改）、或行式/mini home
+（阶段 0 判定 10M 本就是 mini-core 临界）。
+
+验证：定向 test 全过（lite_frame/catalog_bundle/rss/
+lowmem2/ns_wire/system_prompt/models_catalog/catalog_fetch）；
+stabcheck ALL PASS（本地 mock 工具轮次）；真实 TUI iceman
+hi 回合已受理但 sqrequest 子进程 >60s 不退、无回复——
+阶段 2 基线二进制同 HOME 同操作完全相同，判网关侧挂起
+而非阶段 3 回归（非 free-limit 回复、非真推理，如实标注，
+待网关恢复复验）。系统提示词/工具定义/描述零改动。
