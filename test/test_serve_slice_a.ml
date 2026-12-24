@@ -9539,4 +9539,68 @@ let () =
    check "D90 nested different keys size 2 inside" (nested = 2);
    check "D90 size 0 after nested" (KM.size m = 0));
 
+  (* D91 (muse 91805 self-select): Debug_log pure remainder --
+     args_enabled / redact / truncate had no test references.
+     Pins only deterministic pure functions; global state, env
+     and filesystem legs (init/enabled/path) are not touched. *)
+  (let module DL = Debug_log in
+   check "D91 args empty false" (not (DL.args_enabled []));
+   check "D91 args space debug"
+     (DL.args_enabled [ "--log-level"; "debug" ]);
+   check "D91 args space DEBUG upper"
+     (DL.args_enabled [ "--log-level"; "DEBUG" ]);
+   check "D91 args eq all" (DL.args_enabled [ "--log-level=all" ]);
+   check "D91 args eq trace" (DL.args_enabled [ "--log-level=trace" ]);
+   check "D91 args space info false"
+     (not (DL.args_enabled [ "--log-level"; "info" ]));
+   check "D91 args bare flag false"
+     (not (DL.args_enabled [ "--log-level" ]));
+   check "D91 args eq empty false"
+     (not (DL.args_enabled [ "--log-level=" ]));
+   check "D91 args eq debugx false"
+     (not (DL.args_enabled [ "--log-level=debugx" ]));
+   check "D91 args later position"
+     (DL.args_enabled [ "serve"; "--log-level"; "all" ]);
+   check "D91 args first occurrence decides"
+     (not
+        (DL.args_enabled
+           [ "--log-level"; "info"; "--log-level"; "debug" ]));
+   check "D91 redact plain unchanged"
+     (DL.redact "hello world" = "hello world");
+   check "D91 redact empty" (DL.redact "" = "");
+   check "D91 redact bearer"
+     (DL.redact "Bearer abc123 rest" = "Bearer [redacted] rest");
+   check "D91 redact sk dash"
+     (DL.redact "sk-abc123 rest" = "sk-[redacted] rest");
+   check "D91 redact ghp" (DL.redact "ghp_abc123" = "ghp_[redacted]");
+   check "D91 redact akia case preserved"
+     (DL.redact "AKIA1234XYZ" = "AKIA[redacted]");
+   check "D91 redact token eq"
+     (DL.redact "token=abc123" = "token=[redacted]");
+   check "D91 redact api_key colon"
+     (DL.redact "api_key: xyz789" = "api_key: [redacted]");
+   check "D91 redact access_token spaced eq"
+     (DL.redact "access_token = abc.def"
+      = "access_token = [redacted]");
+   check "D91 redact stops at comma"
+     (DL.redact "token: abc, next" = "token: [redacted], next");
+   check "D91 redact bare key no value"
+     (DL.redact "password" = "password");
+   check "D91 redact key separators only"
+     (DL.redact "secret: " = "secret: ");
+   check "D91 truncate short unchanged"
+     (DL.truncate "abc" = "abc");
+   check "D91 truncate empty" (DL.truncate "" = "");
+   check "D91 truncate at default max unchanged"
+     (DL.truncate (String.make 500 'a') = String.make 500 'a');
+   check "D91 truncate over default max"
+     (DL.truncate (String.make 501 'a')
+      = String.make 500 'a' ^ "...[truncated]");
+   check "D91 truncate custom max at limit"
+     (DL.truncate ~max:3 "abc" = "abc");
+   check "D91 truncate custom max over"
+     (DL.truncate ~max:3 "abcdef" = "abc...[truncated]");
+   check "D91 truncate max zero"
+     (DL.truncate ~max:0 "a" = "...[truncated]"));
+
   print_endline "test_serve_slice_a ok"
