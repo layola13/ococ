@@ -261,6 +261,7 @@ CAMLprim value ocaml_opencode_trim_file_data(value unit) {
 
 #ifdef OCC_FRAME_SHRINK
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -268,6 +269,15 @@ CAMLprim value ocaml_opencode_trim_file_data(value unit) {
 typedef struct {
   uintptr_t retaddr;
 } occ_frame_descr;
+
+static uintptr_t occ_frame_sort_mask;
+static int occ_frame_descr_cmp(const void *a, const void *b) {
+  uintptr_t ha = ((*(occ_frame_descr *const *)a)->retaddr >> 3) &
+                 occ_frame_sort_mask;
+  uintptr_t hb = ((*(occ_frame_descr *const *)b)->retaddr >> 3) &
+                 occ_frame_sort_mask;
+  return (ha > hb) - (ha < hb);
+}
 
 extern occ_frame_descr **caml_frame_descriptors
     __attribute__((weak));
@@ -277,6 +287,10 @@ extern uintptr_t caml_frame_descriptors_mask __attribute__((weak));
 CAMLprim value ocaml_opencode_shrink_frame_descriptors(value unit) {
   (void)unit;
 #ifdef OCC_FRAME_SHRINK
+  /* OCC_FRAME_SHRINK_DEBUG=1: one stderr line with the table
+     geometry / abort reason (the shrink is otherwise silent). */
+  int dbg = getenv("OCC_FRAME_SHRINK_DEBUG") != NULL &&
+            strcmp(getenv("OCC_FRAME_SHRINK_DEBUG"), "1") == 0;
   if (&caml_frame_descriptors == NULL ||
       &caml_frame_descriptors_mask == NULL)
     return Val_long(0);
@@ -297,7 +311,20 @@ CAMLprim value ocaml_opencode_shrink_frame_descriptors(value unit) {
     count++;
   }
   if (count == 0) return Val_long(0);
-  /* smallest power of two with load <= 0.65 */
+  if (dbg)
+    fprintf(stderr, "frame_shrink: count=%lu old=%lu\n",
+            (unsigned long)count, (unsigned long)old_size);
+  /* Smallest power of two with load <= 0.65. Stage3 tried 0.90
+     (116,763 descriptors -> 131,072 buckets = 1 MiB, anon
+     -972kB measured) and it backfired: hash clustering makes
+     the average successful probe 113 buckets, every probe
+     dereferences a descriptor scattered across the 4.5 MiB of
+     frametables in .data, so GC stack scans faulted ~1.8 MiB
+     of frametable file pages into the idle working set --
+     net RSS +~0.9 MiB, and `opencode models` ran ~25% slower.
+     Do not raise this without re-measuring both. The verify
+     pass bounds the worst probe: pathological clustering
+     aborts the shrink. */
   uintptr_t new_size = 1024;
   while (count * 20 > new_size * 13) new_size <<= 1;
   if (new_size >= old_size) return Val_long(0);
@@ -306,16 +333,32 @@ CAMLprim value ocaml_opencode_shrink_frame_descriptors(value unit) {
   occ_frame_descr **tab = calloc(new_size, sizeof(void *));
   if (tab == NULL) return Val_long(0);
   uintptr_t new_mask = new_size - 1;
-  for (uintptr_t i = 0; i < old_size; i++) {
-    occ_frame_descr *d = old[i];
-    if (d == NULL) continue;
+  /* Insert in hash order: at load ~0.89 the occupied set is the
+     same whatever the order, but which descriptor sits where in
+     a cluster is not -- hash-order insertion puts each entry as
+     close to its hash bucket as the cluster allows (measured
+     max probe 1171 -> 623 at load 0.89; average is invariant). */
+  occ_frame_descr **sorted = malloc(count * sizeof(void *));
+  if (sorted == NULL) {
+    free(tab);
+    return Val_long(0);
+  }
+  uintptr_t n = 0;
+  for (uintptr_t i = 0; i < old_size; i++)
+    if (old[i] != NULL) sorted[n++] = old[i];
+  occ_frame_sort_mask = new_mask;
+  qsort(sorted, count, sizeof(void *), occ_frame_descr_cmp);
+  for (uintptr_t i = 0; i < count; i++) {
+    occ_frame_descr *d = sorted[i];
     uintptr_t h = (d->retaddr >> 3) & new_mask;
     while (tab[h] != NULL) h = (h + 1) & new_mask;
     tab[h] = d;
   }
+  free(sorted);
   /* Verify with the runtime's lookup rule (probe from the hash
      until the retaddr matches or an empty bucket ends the chain)
      that every descriptor is still findable before swapping. */
+  uintptr_t probe_total = 0, probe_max = 0, probe_over256 = 0;
   for (uintptr_t i = 0; i < old_size; i++) {
     occ_frame_descr *d = old[i];
     if (d == NULL) continue;
@@ -325,11 +368,27 @@ CAMLprim value ocaml_opencode_shrink_frame_descriptors(value unit) {
       h = (h + 1) & new_mask;
       if (++probes > new_size) break;
     }
-    if (tab[h] == NULL || tab[h]->retaddr != d->retaddr) {
+    probe_total += probes;
+    if (probes > probe_max) probe_max = probes;
+    if (probes > 256) probe_over256++;
+    if (tab[h] == NULL || tab[h]->retaddr != d->retaddr ||
+        probes > 4096) {
+      if (dbg)
+        fprintf(stderr,
+                "frame_shrink: abort verify new=%lu probes=%lu\n",
+                (unsigned long)new_size, (unsigned long)probes);
       free(tab);
       return Val_long(0);
     }
   }
+  if (dbg)
+    fprintf(stderr,
+            "frame_shrink: %lu -> %lu buckets, saved %lu, "
+            "probe avg=%.1f max=%lu over256=%lu\n",
+            (unsigned long)old_size, (unsigned long)new_size,
+            (unsigned long)saved,
+            count ? (double)probe_total / (double)count : 0.0,
+            (unsigned long)probe_max, (unsigned long)probe_over256);
   caml_frame_descriptors = tab;
   caml_frame_descriptors_mask = new_mask;
   free(old);
