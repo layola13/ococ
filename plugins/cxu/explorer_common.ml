@@ -171,30 +171,56 @@ let contains_substring haystack needle =
     go 0
 
 (* cxu: searchResults over loaded entries, path includes query,
-   hidden filtered, compareEntries sort, slice 100. *)
-let search ~hidden query =
+   hidden filtered, compareEntries sort, slice 100. The .git
+   directory is never walked (its internals are not workspace
+   files and would swamp the result cap). Truncation (result
+   cap or walk cap) is reported as a note, never silent. *)
+let search_with_status ~hidden query =
   let query = String.trim query in
-  if query = "" then Ok []
+  if query = "" then Ok ([], None)
   else
     let results = ref [] in
     let visited = ref 0 in
+    let walk_capped = ref false in
     let rec walk rel =
-      if !visited < 20000 then
+      if !visited >= 20000 then walk_capped := true
+      else
         match list_dir ~hidden rel with
         | Error _ -> ()
         | Ok entries ->
             List.iter
               (fun entry ->
-                incr visited;
-                if contains_substring entry.rel query then
-                  results := entry :: !results;
-                if entry.is_dir then walk entry.rel)
+                if entry.name = ".git" then ()
+                else begin
+                  incr visited;
+                  if contains_substring entry.rel query then
+                    results := entry :: !results;
+                  if entry.is_dir then walk entry.rel
+                end)
               entries
     in
     walk "";
-    Ok
-      (!results |> List.sort compare_entries
-      |> List.filteri (fun i _ -> i < 100))
+    let sorted = List.sort compare_entries !results in
+    let total = List.length sorted in
+    let note =
+      if total > 100 then
+        Some
+          (Printf.sprintf
+             "... search truncated: showing first 100 of %d matches \
+              (refine the query)"
+             total)
+      else if !walk_capped then
+        Some
+          "... search truncated: workspace walk limit reached \
+           (refine the query)"
+      else None
+    in
+    Ok (List.filteri (fun i _ -> i < 100) sorted, note)
+
+let search ~hidden query =
+  match search_with_status ~hidden query with
+  | Ok (results, _) -> Ok results
+  | Error _ as error -> error
 
 let language_of_path path =
   let extension =
@@ -222,30 +248,99 @@ let language_of_path path =
   | "ml" | "mli" -> "OCaml"
   | _ -> "Plain Text"
 
-let max_file_bytes = 1024 * 1024
+let max_file_bytes = 8 * 1024 * 1024
 
-let read_file rel =
+(* Internal read distinguishing binary content, so the editor
+   path can refuse it while the preview path shows a hint line
+   instead of an error. *)
+let read_file_raw rel =
   let abs = abs_of_rel rel in
   try
-    let stat = Unix.stat abs in
-    if stat.Unix.st_kind = Unix.S_DIR then Error ("is a directory: " ^ rel)
-    else if stat.Unix.st_size > max_file_bytes then
-      Error
-        (Printf.sprintf "file too large to edit (%d bytes, limit %d): %s"
-           stat.Unix.st_size max_file_bytes rel)
-    else
-      let channel = open_in_bin abs in
-      let content =
-        Fun.protect
-          ~finally:(fun () -> close_in_noerr channel)
-          (fun () -> really_input_string channel stat.Unix.st_size)
-      in
-      if String.contains content '\000' then
-        Error ("binary file, not editable: " ^ rel)
-      else Ok content
+    let lstat = Unix.lstat abs in
+    let stat =
+      if lstat.Unix.st_kind = Unix.S_LNK then Unix.stat abs else lstat
+    in
+    match stat.Unix.st_kind with
+    | Unix.S_DIR -> Error (`Message ("is a directory: " ^ rel))
+    | Unix.S_REG ->
+        if stat.Unix.st_size > max_file_bytes then
+          Error
+            (`Message
+               (Printf.sprintf
+                  "file too large to edit (%d bytes, limit %d): %s"
+                  stat.Unix.st_size max_file_bytes rel))
+        else
+          let channel = open_in_bin abs in
+          let content =
+            Fun.protect
+              ~finally:(fun () -> close_in_noerr channel)
+              (fun () ->
+                (* read to EOF in chunks: the file may shrink or
+                   grow after stat, and the cap is enforced on
+                   bytes actually read *)
+                let buffer = Buffer.create 65536 in
+                let chunk = Bytes.create 65536 in
+                let rec loop () =
+                  let count = input channel chunk 0 (Bytes.length chunk) in
+                  if count = 0 then Buffer.contents buffer
+                  else begin
+                    Buffer.add_subbytes buffer chunk 0 count;
+                    if Buffer.length buffer > max_file_bytes then
+                      raise
+                        (Failure
+                           (Printf.sprintf
+                              "file too large to edit (over %d bytes): %s"
+                              max_file_bytes rel));
+                    loop ()
+                  end
+                in
+                loop ())
+          in
+          if String.contains content '\000' then
+            Error (`Binary stat.Unix.st_size)
+          else Ok content
+    | Unix.S_FIFO ->
+        Error (`Message ("not a regular file (FIFO): " ^ rel))
+    | _ -> Error (`Message ("not a regular file: " ^ rel))
   with
-  | Sys_error message -> Error message
-  | Unix.Unix_error (error, _, _) -> Error (Unix.error_message error)
+  | Failure message -> Error (`Message message)
+  | Sys_error message -> Error (`Message message)
+  | Unix.Unix_error (error, _, _) -> Error (`Message (Unix.error_message error))
+
+let read_file rel =
+  match read_file_raw rel with
+  | Ok content -> Ok content
+  | Error (`Binary _) -> Error ("binary file, not editable: " ^ rel)
+  | Error (`Message message) -> Error message
+
+(* Preview lines for cxu-explorer-open: binary content is a
+   hint line, not an error; output is capped at 200 lines with
+   an explicit truncation line. *)
+let preview_lines rel =
+  match read_file_raw rel with
+  | Error (`Binary size) ->
+      Ok
+        [
+          Printf.sprintf "%s · Binary file (%d bytes) — preview not shown"
+            rel size;
+        ]
+  | Error (`Message message) -> Error message
+  | Ok content ->
+      let lines = String.split_on_char '\n' content in
+      let total = List.length lines in
+      Ok
+        ((Printf.sprintf "%s · Saved · %d lines · %s" rel total
+            (language_of_path rel))
+         :: List.mapi
+              (fun i line -> Printf.sprintf "%4d %s" (i + 1) line)
+              (List.filteri (fun i _ -> i < 200) lines)
+         @
+         if total > 200 then
+           [
+             Printf.sprintf
+               "... truncated: showing first 200 of %d lines" total;
+           ]
+         else [])
 
 (* Follow a symlink chain to the file a save must actually
    write: renaming a temp over a symlink would replace the link
@@ -422,13 +517,17 @@ let rename_path rel new_name =
               if Sys.file_exists (abs_of_rel destination) then
                 Error ("already exists: " ^ destination)
               else
-                try
-                  Unix.rename (abs_of_rel rel) (abs_of_rel destination);
-                  Ok destination
-                with Unix.Unix_error (error, _, _) ->
-                  Error (Unix.error_message error)
+                (* nested new names (a/b/c) create parent dirs *)
+                match mkdir_p (Filename.dirname (abs_of_rel destination)) with
+                | Error _ as error -> error
+                | Ok () -> (
+                    try
+                      Unix.rename (abs_of_rel rel) (abs_of_rel destination);
+                      Ok destination
+                    with Unix.Unix_error (error, _, _) ->
+                      Error (Unix.error_message error))
 
-let rec copy_abs source destination =
+let copy_abs source destination =
   if
     destination = source
     || (String.length destination > String.length source
@@ -438,40 +537,89 @@ let rec copy_abs source destination =
       (Printf.sprintf "cannot copy %s into itself or its subtree (%s)" source
          destination)
   else
-  try
-    if Sys.is_directory source then begin
-      match mkdir_p destination with
-      | Error _ as error -> error
-      | Ok () ->
-          let result = ref (Ok ()) in
-          Array.iter
-            (fun name ->
-              match !result with
-              | Error _ -> ()
+    let copy_file source destination perm =
+      (* O_EXCL: never write through a pre-planted destination
+         symlink; chunked so large files are not loaded whole *)
+      match
+        Unix.openfile destination
+          [ Unix.O_WRONLY; Unix.O_CREAT; Unix.O_EXCL ]
+          0o600
+      with
+      | exception Unix.Unix_error (error, _, _) ->
+          Error (Unix.error_message error)
+      | out_fd -> (
+          try
+            let channel = open_in_bin source in
+            Fun.protect
+              ~finally:(fun () -> close_in_noerr channel)
+              (fun () ->
+                let out = Unix.out_channel_of_descr out_fd in
+                Fun.protect
+                  ~finally:(fun () -> close_out_noerr out)
+                  (fun () ->
+                    let chunk = Bytes.create 65536 in
+                    let rec loop () =
+                      let count =
+                        input channel chunk 0 (Bytes.length chunk)
+                      in
+                      if count > 0 then begin
+                        output out chunk 0 count;
+                        loop ()
+                      end
+                    in
+                    loop ()));
+            Unix.chmod destination perm;
+            Ok ()
+          with
+          | Sys_error message ->
+              (try Sys.remove destination with Sys_error _ -> ());
+              Error message
+          | Unix.Unix_error (error, _, _) ->
+              (try Sys.remove destination with Sys_error _ -> ());
+              Error (Unix.error_message error))
+    in
+    let rec go visited source destination =
+      try
+        let lstat = Unix.lstat source in
+        let stat =
+          if lstat.Unix.st_kind = Unix.S_LNK then Unix.stat source
+          else lstat
+        in
+        match stat.Unix.st_kind with
+        | Unix.S_DIR ->
+            let real = Unix.realpath source in
+            if List.mem real visited then
+              Error ("symlink cycle while copying: " ^ source)
+            else (
+              match mkdir_p destination with
+              | Error _ as error -> error
               | Ok () ->
-                  result :=
-                    copy_abs (Filename.concat source name)
-                      (Filename.concat destination name))
-            (Sys.readdir source);
-          !result
-    end
-    else
-      let channel = open_in_bin source in
-      let content =
-        Fun.protect
-          ~finally:(fun () -> close_in_noerr channel)
-          (fun () ->
-            let size = in_channel_length channel in
-            really_input_string channel size)
-      in
-      let out = open_out_bin destination in
-      Fun.protect
-        ~finally:(fun () -> close_out_noerr out)
-        (fun () -> output_string out content);
-      Ok ()
-  with
-  | Sys_error message -> Error message
-  | Unix.Unix_error (error, _, _) -> Error (Unix.error_message error)
+                  let result = ref (Ok ()) in
+                  Array.iter
+                    (fun name ->
+                      match !result with
+                      | Error _ -> ()
+                      | Ok () ->
+                          result :=
+                            go (real :: visited)
+                              (Filename.concat source name)
+                              (Filename.concat destination name))
+                    (Sys.readdir source);
+                  (match !result with
+                   | Ok () ->
+                       (try Unix.chmod destination stat.Unix.st_perm
+                        with Unix.Unix_error _ -> ())
+                   | Error _ -> ());
+                  !result)
+        | Unix.S_REG -> copy_file source destination stat.Unix.st_perm
+        | Unix.S_FIFO -> Error ("not a regular file (FIFO): " ^ source)
+        | _ -> Error ("not a regular file: " ^ source)
+      with
+      | Sys_error message -> Error message
+      | Unix.Unix_error (error, _, _) ->
+          Error (Unix.error_message error)
+    in
+    go [] source destination
 
 (* cxu copy/paste: destination is the target directory; the copy
    keeps the source base name. *)
@@ -515,20 +663,47 @@ let move_into rel destination_dir_rel =
                 with Unix.Unix_error (error, _, _) ->
                   Error (Unix.error_message error))
 
+(* Clipboard for copy/cut + paste. A successful paste clears
+   the clipboard (pasting twice must not silently duplicate);
+   a failed paste keeps it so the user can retry elsewhere. *)
+let clipboard : (string * bool) option ref = ref None
+
+let set_clipboard rel ~cut = clipboard := Some (rel, cut)
+
+let clear_clipboard () = clipboard := None
+
+let clipboard_contents () = !clipboard
+
+let paste_into destination_dir_rel =
+  match !clipboard with
+  | None -> Error "clipboard is empty: copy or cut a file first"
+  | Some (source, cut) -> (
+      let result =
+        if cut then move_into source destination_dir_rel
+        else copy_into source destination_dir_rel
+      in
+      match result with
+      | Ok destination ->
+          clipboard := None;
+          Ok destination
+      | Error _ as error -> error)
+
 let help_text =
   String.concat "\n"
     [
       "cxu-explorer — workspace file tree, search and editor (cxu semantics)";
-      "/cxu-explorer [path]        open the explorer frontend";
-      "/cxu-explorer [path] [--hidden]";
-      "/cxu-explorer <query> [--hidden]   (max 100, path substring)";
-      "/cxu-explorer <path>   show file with line numbers";
-      "/cxu-explorer <path>";
-      "/cxu-explorer <path>";
-      "/cxu-explorer <path> <new-name>";
-      "/cxu-explorer <path> --yes   (cannot be undone)";
-      "/cxu-explorer <path> <dest-dir>";
-      "/cxu-explorer <path> <dest-dir>";
+      "/cxu-explorer [path] [--hidden]   open the explorer frontend";
+      "/cxu-explorer-tree [path] [--hidden]   file tree";
+      "/cxu-explorer-search <query> [--hidden]   search by path (max 100)";
+      "/cxu-explorer-open <path>   preview file with line numbers (200 max)";
+      "/cxu-explorer-new-file <path>   create file (parent dirs created)";
+      "/cxu-explorer-new-folder <path>   create folder";
+      "/cxu-explorer-rename <path> <new-name>   rename (nested names ok)";
+      "/cxu-explorer-delete <path> --yes   delete (cannot be undone)";
+      "/cxu-explorer-copy <path> <dest-dir>   copy into directory";
+      "/cxu-explorer-move <path> <dest-dir>   move into directory";
+      "/cxu-explorer-paste [dest-dir]   paste clipboard here (clears it)";
+      "/cxu-explorer-help   this help";
       "frontend keys: ctrl+e explorer keys on/off; j/k move; enter";
       "expand/open; h collapse; / search; . hidden; n new file;";
       "N new folder; F2 rename; D delete (confirm); y copy; p paste;";
@@ -549,6 +724,7 @@ let command_names =
     ("cxu-explorer-delete", "Delete (cannot be undone)");
     ("cxu-explorer-copy", "Copy into directory");
     ("cxu-explorer-move", "Move into directory");
+    ("cxu-explorer-paste", "Paste clipboard into directory");
     ("cxu-explorer-help", "Explorer help");
   ]
 
@@ -556,9 +732,33 @@ let split_args input =
   String.split_on_char ' ' (String.trim input)
   |> List.filter (fun part -> part <> "")
 
-let pop_hidden args =
-  ( List.mem "--hidden" args,
-    List.filter (fun arg -> arg <> "--hidden") args )
+(* Single-path commands take the whole input as the path, so
+   paths containing spaces are never truncated to their first
+   word; only known flag tokens are peeled off the ends. *)
+let strip_token input token =
+  let input = String.trim input in
+  let has_prefix prefix =
+    String.length input > String.length prefix
+    && String.sub input 0 (String.length prefix) = prefix
+  in
+  let has_suffix suffix =
+    String.length input > String.length suffix
+    && String.sub input
+         (String.length input - String.length suffix)
+         (String.length suffix)
+       = suffix
+  in
+  if input = token then ("", true)
+  else if has_prefix (token ^ " ") then
+    (String.trim
+       (String.sub input (String.length token + 1)
+          (String.length input - String.length token - 1)),
+     true)
+  else if has_suffix (" " ^ token) then
+    (String.trim
+       (String.sub input 0 (String.length input - String.length token - 1)),
+     true)
+  else (input, false)
 
 let with_rel path f =
   match resolve_rel path with
@@ -566,63 +766,48 @@ let with_rel path f =
   | Ok rel -> f rel
 
 let exec name input =
+  let input = String.trim input in
   let args = split_args input in
   match name with
   | "cxu-explorer" | "cxu-explorer-tree" ->
-      let hidden, args = pop_hidden args in
-      let path = match args with path :: _ -> path | [] -> "" in
+      let path, hidden = strip_token input "--hidden" in
       with_rel path (fun rel ->
           Ok
             (("Explorer · " ^ root ()
               ^ if hidden then " · Hidden on" else "")
              :: tree_lines ~hidden ~max_depth:3 rel))
   | "cxu-explorer-search" ->
-      let hidden, args = pop_hidden args in
-      let query = String.concat " " args in
-      if String.trim query = "" then Error "usage: /cxu-explorer <query>"
+      let query, hidden = strip_token input "--hidden" in
+      if query = "" then Error "usage: /cxu-explorer-search <query>"
       else
-        (match search ~hidden query with
+        (match search_with_status ~hidden query with
          | Error _ as error -> error
-         | Ok [] -> Ok [ "No matching loaded files." ]
-         | Ok results ->
+         | Ok ([], _) -> Ok [ "No matching loaded files." ]
+         | Ok (results, note) ->
              Ok
                (List.map
                   (fun entry ->
                     (if entry.is_dir then "▸ " else "  ") ^ entry.rel
                     ^ if entry.is_dir then "/" else "")
-                  results))
-  | "cxu-explorer-open" -> (
-      match args with
-      | [] -> Error "usage: /cxu-explorer <path>"
-      | path :: _ ->
-          with_rel path (fun rel ->
-              match read_file rel with
-              | Error _ as error -> error
-              | Ok content ->
-                  let lines = String.split_on_char '\n' content in
-                  Ok
-                    ((Printf.sprintf "%s · Saved · %d lines · %s" rel
-                        (List.length lines) (language_of_path rel))
-                     :: List.mapi
-                          (fun i line ->
-                            Printf.sprintf "%4d %s" (i + 1) line)
-                          (List.filteri (fun i _ -> i < 200) lines))))
-  | "cxu-explorer-new-file" -> (
-      match args with
-      | [] -> Error "usage: /cxu-explorer <path>"
-      | path :: _ ->
-          with_rel (parent_rel path) (fun parent ->
-              match create_file parent (base_name path) with
-              | Ok rel -> Ok [ "created file " ^ rel ]
-              | Error _ as error -> error))
-  | "cxu-explorer-new-folder" -> (
-      match args with
-      | [] -> Error "usage: /cxu-explorer <path>"
-      | path :: _ ->
-          with_rel (parent_rel path) (fun parent ->
-              match create_folder parent (base_name path) with
-              | Ok rel -> Ok [ "created folder " ^ rel ]
-              | Error _ as error -> error))
+                  results
+                @ (match note with Some note -> [ note ] | None -> [])))
+  | "cxu-explorer-open" ->
+      if input = "" then Error "usage: /cxu-explorer-open <path>"
+      else with_rel input (fun rel -> preview_lines rel)
+  | "cxu-explorer-new-file" ->
+      if input = "" then Error "usage: /cxu-explorer-new-file <path>"
+      else
+        with_rel (parent_rel input) (fun parent ->
+            match create_file parent (base_name input) with
+            | Ok rel -> Ok [ "created file " ^ rel ]
+            | Error _ as error -> error)
+  | "cxu-explorer-new-folder" ->
+      if input = "" then Error "usage: /cxu-explorer-new-folder <path>"
+      else
+        with_rel (parent_rel input) (fun parent ->
+            match create_folder parent (base_name input) with
+            | Ok rel -> Ok [ "created folder " ^ rel ]
+            | Error _ as error -> error)
   | "cxu-explorer-rename" -> (
       match args with
       | [ path; new_name ] ->
@@ -630,19 +815,19 @@ let exec name input =
               match rename_path rel new_name with
               | Ok destination -> Ok [ "renamed to " ^ destination ]
               | Error _ as error -> error)
-      | _ -> Error "usage: /cxu-explorer <path> <new-name>")
-  | "cxu-explorer-delete" -> (
-      match args with
-      | [ path; "--yes" ] ->
-          with_rel path (fun rel ->
-              match delete_path rel with
-              | Ok () -> Ok [ "deleted " ^ rel ]
-              | Error _ as error -> error)
-      | [ path ] ->
-          Error
-            (Printf.sprintf
-               "Delete %s? This cannot be undone. Re-run with --yes." path)
-      | _ -> Error "usage: /cxu-explorer <path> --yes")
+      | _ -> Error "usage: /cxu-explorer-rename <path> <new-name>")
+  | "cxu-explorer-delete" ->
+      let path, confirmed = strip_token input "--yes" in
+      if path = "" then Error "usage: /cxu-explorer-delete <path> --yes"
+      else if not confirmed then
+        Error
+          (Printf.sprintf
+             "Delete %s? This cannot be undone. Re-run with --yes." path)
+      else
+        with_rel path (fun rel ->
+            match delete_path rel with
+            | Ok () -> Ok [ "deleted " ^ rel ]
+            | Error _ as error -> error)
   | "cxu-explorer-copy" -> (
       match args with
       | [ path; destination ] ->
@@ -651,7 +836,7 @@ let exec name input =
                   match copy_into rel destination_rel with
                   | Ok copied -> Ok [ "copied to " ^ copied ]
                   | Error _ as error -> error))
-      | _ -> Error "usage: /cxu-explorer <path> <dest-dir>")
+      | _ -> Error "usage: /cxu-explorer-copy <path> <dest-dir>")
   | "cxu-explorer-move" -> (
       match args with
       | [ path; destination ] ->
@@ -660,6 +845,11 @@ let exec name input =
                   match move_into rel destination_rel with
                   | Ok moved -> Ok [ "moved to " ^ moved ]
                   | Error _ as error -> error))
-      | _ -> Error "usage: /cxu-explorer <path> <dest-dir>")
+      | _ -> Error "usage: /cxu-explorer-move <path> <dest-dir>")
+  | "cxu-explorer-paste" ->
+      with_rel input (fun destination_rel ->
+          match paste_into destination_rel with
+          | Ok pasted -> Ok [ "pasted to " ^ pasted ]
+          | Error _ as error -> error)
   | "cxu-explorer-help" -> Ok [ help_text ]
   | _ -> Error ("unknown explorer command: " ^ name)
