@@ -8663,3 +8663,85 @@ project_directory_list 0 行。调用方无法区分文件
   候选尾巴余：其余域 getter/域写与 sqlite_file
   分类、增量压实、重复强制键双文档语义、doclist
   index 页性能。
+
+## 第九十阶段（2026-12-24，指令/收件箱/任务/事件域 getter 错误分类）
+
+选题理由：四个候选中边际最高。域 getter 分类是
+phase85-89 诚实界点名的直接续作；本阶段收指令/
+收件箱/任务/事件六表，其中 instruction_entry 把损坏
+吞成「无指令」会静默改变模型行为、session_inbox 吞成
+「无排队消息」丢用户消息、job 吞成「无此任务」有
+重跑风险、event 吞成「无事件」破重放一致性。增量
+压实要动快照格式与崩溃恢复、重复强制键双文档
+phase81 已评面过大、sqlite_file 分类面仍大于本组。
+只合成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+六表各 200 行落盘：instruction_entry 段行字节翻转后
+instruction_entry_get 报 None、all/list 报 0 行
+（select_all 同期报 `corrupt db file: frame checksum
+mismatch`）；删基文件后 instruction_state_get None、
+session_inbox_all 0 行、instruction_blob_get None、
+job_all 0 行、event_get None；无表
+instruction_entry_get None、session_inbox_list 0 行、
+job_get None、event_list_aggregate 0 行。调用方无法
+区分文件损坏、OS 拒绝、形状拒绝与真缺失。
+
+### 机制（无格式变更，DUCKDB7）
+
+- 新增 classified 双子 16 个：`instruction_entry_all/
+  list/get_classified`、`instruction_state_all/get_
+  classified`、`session_inbox_all/list/get_classified`、
+  `instruction_blob_all/get_classified`、`job_all/get/
+  list_session_classified`、`event_all/get/list_
+  aggregate_classified`，kind 复用 phase71 的
+  error_kind（不新增构造子）。corrupt=段/索引校验
+  失败，io=懒读 OS 拒绝，other=无表/基文件被替换；
+  缺失行是 Ok None/[]、与错误严格分开。分类在失败
+  产生处定，不事后解析消息；option/list 版一律包装、
+  吞错行为逐字不变。排序/过滤（inbox enqueued_seq、
+  job created+notification_id、event seq+id）在
+  Result.map 内与旧面同序。
+- get/list 复用 phase88 的 keyed_first_classified/
+  keyed_list_classified，all 走 select_all_classified，
+  无新内部核。
+- 新 db-first 入口按 phase84 规矩同步加 per-db 锁
+  包装（16 个双子）。
+
+### 诚实界
+
+- 其余域 getter（session_asset/artifact/automation/
+  blob*/codemode_*/session_part/permission/
+  event_sequence 等）与 sqlite_file 的 MATCH/导入
+  导出错误仍未分类；域写入口（instruction_entry_
+  upsert/job_insert/event_insert 等）仍是字符串面，
+  其内部 getter 吞错语义不变。
+- event_sequence_get 仍是 option 面（event 域的
+  seq/owner 读未随本阶段分类），与 event_* 双子
+  并用时须知此界。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase90 25/25 ok（成功等价、缺失
+  Ok None/[]、无表 other 且旧面仍吞、六表段行
+  corrupt、删基文件 io、基文件替换 other、4 线程
+  classified instruction_entry_get+event_get hammer
+  干净）。修前同 fixture：吞错同形（见复现）。
+- phase19-89 基线 2464 逐个亲跑全过（phase77 序列
+  内 18/18）；加 phase90 共 2489。显式 sqlite 子集
+  10/10。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛
+  满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第八十九阶段清单不变；本阶段只补指令/收件箱/
+  任务/事件域 getter 错误分类，无格式与覆盖面变化。
+  候选尾巴余：其余域 getter/域写与 sqlite_file
+  分类、增量压实、重复强制键双文档语义、doclist
+  index 页性能。

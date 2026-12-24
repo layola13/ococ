@@ -3655,27 +3655,55 @@ let instruction_entry_row_of_cells = function
           ie_updated = updated }
   | _ -> None
 
+(* Phase 90: classified twins for the instruction / inbox /
+   job / event domain getters, same pattern as phase 88/89:
+   kind at the raise site, historical forms swallow exactly
+   as before, missing rows stay [Ok None] / [Ok []].  A
+   corrupt instruction table no longer reads as "no
+   instructions", a corrupt inbox as "no queued messages",
+   a corrupt job table as "no such job" (re-run risk), a
+   corrupt event log as "no events" (replay divergence). *)
+let instruction_entry_all_classified db =
+  Result.map
+    (List.filter_map instruction_entry_row_of_cells)
+    (select_all_classified db instruction_entry_table)
+
 let instruction_entry_all db =
-  match select_all db instruction_entry_table with
+  match instruction_entry_all_classified db with
+  | Ok rows -> rows
   | Error _ -> []
-  | Ok rows -> List.filter_map instruction_entry_row_of_cells rows
+
+let instruction_entry_list_classified db session_id =
+  keyed_list_classified db instruction_entry_table "session_id"
+    (Text session_id) instruction_entry_row_of_cells
+    (fun () ->
+      Result.map
+        (List.filter (fun r -> r.ie_session_id = session_id))
+        (instruction_entry_all_classified db))
 
 let instruction_entry_list db session_id =
-  keyed_list db instruction_entry_table "session_id" (Text session_id)
-    instruction_entry_row_of_cells
-    (fun () ->
-      List.filter
-        (fun r -> r.ie_session_id = session_id)
-        (instruction_entry_all db))
+  match instruction_entry_list_classified db session_id with
+  | Ok rows -> rows
+  | Error _ -> []
 
-let instruction_entry_get db session_id key =
-  keyed_first db instruction_entry_table "session_id" (Text session_id)
+let instruction_entry_get_classified db session_id key =
+  keyed_first_classified db instruction_entry_table "session_id"
+    (Text session_id)
     (fun cells ->
       match instruction_entry_row_of_cells cells with
-      | Some r when r.ie_session_id = session_id && r.ie_key = key -> Some r
+      | Some r when r.ie_session_id = session_id && r.ie_key = key ->
+          Some r
       | _ -> None)
     (fun () ->
-      List.find_opt (fun r -> r.ie_session_id = session_id && r.ie_key = key) (instruction_entry_all db))
+      Result.map
+        (List.find_opt
+           (fun r -> r.ie_session_id = session_id && r.ie_key = key))
+        (instruction_entry_all_classified db))
+
+let instruction_entry_get db session_id key =
+  match instruction_entry_get_classified db session_id key with
+  | Ok v -> v
+  | Error _ -> None
 
 (* ON CONFLICT(session_id, key) DO UPDATE SET value, removed,
    time_updated (time_created keeps the first write). *)
@@ -3786,19 +3814,32 @@ let instruction_state_row_of_cells = function
           is_initial = initial; is_current = current }
   | _ -> None
 
-let instruction_state_all db =
-  match select_all db instruction_state_table with
-  | Error _ -> []
-  | Ok rows -> List.filter_map instruction_state_row_of_cells rows
+let instruction_state_all_classified db =
+  Result.map
+    (List.filter_map instruction_state_row_of_cells)
+    (select_all_classified db instruction_state_table)
 
-let instruction_state_get db session_id =
-  keyed_first db instruction_state_table "session_id" (Text session_id)
+let instruction_state_all db =
+  match instruction_state_all_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let instruction_state_get_classified db session_id =
+  keyed_first_classified db instruction_state_table "session_id"
+    (Text session_id)
     (fun cells ->
       match instruction_state_row_of_cells cells with
       | Some r when r.is_session_id = session_id -> Some r
       | _ -> None)
     (fun () ->
-      List.find_opt (fun r -> r.is_session_id = session_id) (instruction_state_all db))
+      Result.map
+        (List.find_opt (fun r -> r.is_session_id = session_id))
+        (instruction_state_all_classified db))
+
+let instruction_state_get db session_id =
+  match instruction_state_get_classified db session_id with
+  | Ok v -> v
+  | Error _ -> None
 
 (* instruction_values_save upsert: first insert seeds epoch 0 and
    initial = current; conflict updates current_values only. *)
@@ -3898,26 +3939,44 @@ let session_inbox_row_of_cells = function
           si_created = created }
   | _ -> None
 
+let session_inbox_all_classified db =
+  Result.map
+    (List.filter_map session_inbox_row_of_cells)
+    (select_all_classified db session_inbox_table)
+
 let session_inbox_all db =
-  match select_all db session_inbox_table with
+  match session_inbox_all_classified db with
+  | Ok rows -> rows
   | Error _ -> []
-  | Ok rows -> List.filter_map session_inbox_row_of_cells rows
 
 (* attach_db load order: ORDER BY enqueued_seq ASC (insertion
    order breaks ties, as the stable sort keeps it). *)
-let session_inbox_list db =
-  List.stable_sort
-    (fun a b -> compare a.si_enqueued_seq b.si_enqueued_seq)
-    (session_inbox_all db)
+let session_inbox_list_classified db =
+  Result.map
+    (List.stable_sort
+       (fun a b -> compare a.si_enqueued_seq b.si_enqueued_seq))
+    (session_inbox_all_classified db)
 
-let session_inbox_get db id =
-  keyed_first db session_inbox_table "id" (Text id)
+let session_inbox_list db =
+  match session_inbox_list_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let session_inbox_get_classified db id =
+  keyed_first_classified db session_inbox_table "id" (Text id)
     (fun cells ->
       match session_inbox_row_of_cells cells with
       | Some r when r.si_id = id -> Some r
       | _ -> None)
     (fun () ->
-      List.find_opt (fun r -> r.si_id = id) (session_inbox_all db))
+      Result.map
+        (List.find_opt (fun r -> r.si_id = id))
+        (session_inbox_all_classified db))
+
+let session_inbox_get db id =
+  match session_inbox_get_classified db id with
+  | Ok v -> v
+  | Error _ -> None
 
 (* INSERT OR IGNORE: the PK and the unique
    (session_id, enqueued_seq) index both ignore on conflict. *)
@@ -4004,19 +4063,31 @@ let instruction_blob_row_of_cells = function
             (match value with Text s -> Some s | _ -> None) }
   | _ -> None
 
-let instruction_blob_all db =
-  match select_all db instruction_blob_table with
-  | Error _ -> []
-  | Ok rows -> List.filter_map instruction_blob_row_of_cells rows
+let instruction_blob_all_classified db =
+  Result.map
+    (List.filter_map instruction_blob_row_of_cells)
+    (select_all_classified db instruction_blob_table)
 
-let instruction_blob_get db hash =
-  keyed_first db instruction_blob_table "hash" (Text hash)
+let instruction_blob_all db =
+  match instruction_blob_all_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let instruction_blob_get_classified db hash =
+  keyed_first_classified db instruction_blob_table "hash" (Text hash)
     (fun cells ->
       match instruction_blob_row_of_cells cells with
       | Some r when r.ib_hash = hash -> Some r
       | _ -> None)
     (fun () ->
-      List.find_opt (fun r -> r.ib_hash = hash) (instruction_blob_all db))
+      Result.map
+        (List.find_opt (fun r -> r.ib_hash = hash))
+        (instruction_blob_all_classified db))
+
+let instruction_blob_get db hash =
+  match instruction_blob_get_classified db hash with
+  | Ok v -> v
+  | Error _ -> None
 
 (* INSERT OR REPLACE INTO instruction_blob (hash, value): the
    whole row is replaced (value may become NULL).  Row position
@@ -4102,33 +4173,55 @@ let job_row_of_cells = function
           jb_updated = updated }
   | _ -> None
 
-let job_all db =
-  match select_all db job_table with
-  | Error _ -> []
-  | Ok rows -> List.filter_map job_row_of_cells rows
+let job_all_classified db =
+  Result.map (List.filter_map job_row_of_cells)
+    (select_all_classified db job_table)
 
-let job_get db notification_id =
-  keyed_first db job_table "notification_id" (Text notification_id)
+let job_all db =
+  match job_all_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let job_get_classified db notification_id =
+  keyed_first_classified db job_table "notification_id"
+    (Text notification_id)
     (fun cells ->
       match job_row_of_cells cells with
       | Some r when r.jb_notification_id = notification_id -> Some r
       | _ -> None)
     (fun () ->
-      List.find_opt (fun r -> r.jb_notification_id = notification_id) (job_all db))
+      Result.map
+        (List.find_opt
+           (fun r -> r.jb_notification_id = notification_id))
+        (job_all_classified db))
+
+let job_get db notification_id =
+  match job_get_classified db notification_id with
+  | Ok v -> v
+  | Error _ -> None
 
 (* No existing caller defines a list order (background jobs are
    in-memory only); the wiring point defines time_created ASC,
    notification_id ASC, same ORDER BY on the sqlite path. *)
+let job_list_session_classified db session_id =
+  Result.map
+    (fun rows ->
+      rows
+      |> List.filter (fun r -> r.jb_session_id = session_id)
+      |> List.sort (fun a b ->
+             match Int64.compare a.jb_created b.jb_created with
+             | 0 ->
+                 String.compare a.jb_notification_id
+                   b.jb_notification_id
+             | n -> n))
+    (keyed_list_classified db job_table "session_id" (Text session_id)
+       job_row_of_cells
+       (fun () -> job_all_classified db))
+
 let job_list_session db session_id =
-  keyed_list db job_table "session_id" (Text session_id) job_row_of_cells
-    (fun () -> job_all db)
-  |> List.filter (fun r -> r.jb_session_id = session_id)
-  |> List.sort (fun a b ->
-         match Int64.compare a.jb_created b.jb_created with
-         | 0 ->
-             String.compare a.jb_notification_id
-               b.jb_notification_id
-         | n -> n)
+  match job_list_session_classified db session_id with
+  | Ok rows -> rows
+  | Error _ -> []
 
 (* Plain INSERT: a duplicate notification_id is an honest
    error, like sqlite's UNIQUE constraint failure. *)
@@ -4533,28 +4626,48 @@ let event_row_of_cells = function
           ev_created = created; ev_type = type_; ev_data = data }
   | _ -> None
 
-let event_all db =
-  match select_all db event_table with
-  | Error _ -> []
-  | Ok rows -> List.filter_map event_row_of_cells rows
+let event_all_classified db =
+  Result.map (List.filter_map event_row_of_cells)
+    (select_all_classified db event_table)
 
-let event_get db id =
-  keyed_first db event_table "id" (Text id)
+let event_all db =
+  match event_all_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let event_get_classified db id =
+  keyed_first_classified db event_table "id" (Text id)
     (fun cells ->
       match event_row_of_cells cells with
       | Some r when r.ev_id = id -> Some r
       | _ -> None)
     (fun () ->
-      List.find_opt (fun r -> r.ev_id = id) (event_all db))
+      Result.map
+        (List.find_opt (fun r -> r.ev_id = id))
+        (event_all_classified db))
+
+let event_get db id =
+  match event_get_classified db id with
+  | Ok v -> v
+  | Error _ -> None
+
+let event_list_aggregate_classified db aggregate_id =
+  Result.map
+    (fun rows ->
+      rows
+      |> List.filter (fun r -> r.ev_aggregate_id = aggregate_id)
+      |> List.sort (fun a b ->
+             match Int64.compare a.ev_seq b.ev_seq with
+             | 0 -> String.compare a.ev_id b.ev_id
+             | n -> n))
+    (keyed_list_classified db event_table "aggregate_id"
+       (Text aggregate_id) event_row_of_cells
+       (fun () -> event_all_classified db))
 
 let event_list_aggregate db aggregate_id =
-  keyed_list db event_table "aggregate_id" (Text aggregate_id) event_row_of_cells
-    (fun () -> event_all db)
-  |> List.filter (fun r -> r.ev_aggregate_id = aggregate_id)
-  |> List.sort (fun a b ->
-         match Int64.compare a.ev_seq b.ev_seq with
-         | 0 -> String.compare a.ev_id b.ev_id
-         | n -> n)
+  match event_list_aggregate_classified db aggregate_id with
+  | Ok rows -> rows
+  | Error _ -> []
 
 let event_insert db row =
   match check_cells (event_cells row) with
@@ -15674,11 +15787,20 @@ let instruction_entry_init db =
 let instruction_entry_all db =
   with_db_lock db (fun () -> instruction_entry_all db)
 
+let instruction_entry_all_classified db =
+  with_db_lock db (fun () -> instruction_entry_all_classified db)
+
 let instruction_entry_list db a1 =
   with_db_lock db (fun () -> instruction_entry_list db a1)
 
+let instruction_entry_list_classified db a1 =
+  with_db_lock db (fun () -> instruction_entry_list_classified db a1)
+
 let instruction_entry_get db a1 a2 =
   with_db_lock db (fun () -> instruction_entry_get db a1 a2)
+
+let instruction_entry_get_classified db a1 a2 =
+  with_db_lock db (fun () -> instruction_entry_get_classified db a1 a2)
 
 let instruction_entry_upsert db a1 =
   with_db_lock db (fun () -> instruction_entry_upsert db a1)
@@ -15698,8 +15820,14 @@ let instruction_state_init db =
 let instruction_state_all db =
   with_db_lock db (fun () -> instruction_state_all db)
 
+let instruction_state_all_classified db =
+  with_db_lock db (fun () -> instruction_state_all_classified db)
+
 let instruction_state_get db a1 =
   with_db_lock db (fun () -> instruction_state_get db a1)
+
+let instruction_state_get_classified db a1 =
+  with_db_lock db (fun () -> instruction_state_get_classified db a1)
 
 let instruction_state_save_current db a1 a2 =
   with_db_lock db (fun () -> instruction_state_save_current db a1 a2)
@@ -15719,11 +15847,20 @@ let session_inbox_init db =
 let session_inbox_all db =
   with_db_lock db (fun () -> session_inbox_all db)
 
+let session_inbox_all_classified db =
+  with_db_lock db (fun () -> session_inbox_all_classified db)
+
 let session_inbox_list db =
   with_db_lock db (fun () -> session_inbox_list db)
 
+let session_inbox_list_classified db =
+  with_db_lock db (fun () -> session_inbox_list_classified db)
+
 let session_inbox_get db a1 =
   with_db_lock db (fun () -> session_inbox_get db a1)
+
+let session_inbox_get_classified db a1 =
+  with_db_lock db (fun () -> session_inbox_get_classified db a1)
 
 let session_inbox_insert_ignore db a1 =
   with_db_lock db (fun () -> session_inbox_insert_ignore db a1)
@@ -15746,8 +15883,14 @@ let instruction_blob_init db =
 let instruction_blob_all db =
   with_db_lock db (fun () -> instruction_blob_all db)
 
+let instruction_blob_all_classified db =
+  with_db_lock db (fun () -> instruction_blob_all_classified db)
+
 let instruction_blob_get db a1 =
   with_db_lock db (fun () -> instruction_blob_get db a1)
+
+let instruction_blob_get_classified db a1 =
+  with_db_lock db (fun () -> instruction_blob_get_classified db a1)
 
 let instruction_blob_put db a1 =
   with_db_lock db (fun () -> instruction_blob_put db a1)
@@ -15758,11 +15901,20 @@ let job_init db =
 let job_all db =
   with_db_lock db (fun () -> job_all db)
 
+let job_all_classified db =
+  with_db_lock db (fun () -> job_all_classified db)
+
 let job_get db a1 =
   with_db_lock db (fun () -> job_get db a1)
 
+let job_get_classified db a1 =
+  with_db_lock db (fun () -> job_get_classified db a1)
+
 let job_list_session db a1 =
   with_db_lock db (fun () -> job_list_session db a1)
+
+let job_list_session_classified db a1 =
+  with_db_lock db (fun () -> job_list_session_classified db a1)
 
 let job_insert db a1 =
   with_db_lock db (fun () -> job_insert db a1)
@@ -15848,11 +16000,20 @@ let event_init db =
 let event_all db =
   with_db_lock db (fun () -> event_all db)
 
+let event_all_classified db =
+  with_db_lock db (fun () -> event_all_classified db)
+
 let event_get db a1 =
   with_db_lock db (fun () -> event_get db a1)
 
+let event_get_classified db a1 =
+  with_db_lock db (fun () -> event_get_classified db a1)
+
 let event_list_aggregate db a1 =
   with_db_lock db (fun () -> event_list_aggregate db a1)
+
+let event_list_aggregate_classified db a1 =
+  with_db_lock db (fun () -> event_list_aggregate_classified db a1)
 
 let event_insert db a1 =
   with_db_lock db (fun () -> event_insert db a1)
