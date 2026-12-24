@@ -303,3 +303,4 @@
   S176 mini bool replay uppercase Y/N dispatch segment coverage (zero production increment).
   S177 mini bool uppercase T/F dispatch segment coverage (zero production increment).
   S178 mini bool replay uppercase T/F dispatch segment coverage (zero production increment).
+  S179 mini bool uppercase YES/NO dispatch segment coverage (zero production increment).
