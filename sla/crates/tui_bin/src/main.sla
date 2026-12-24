@@ -33,7 +33,9 @@
 // TUI78 widewire display-width paint/selection/
 // multiclick, TUI79 graphewire grapheme-cluster
 // paint/selection/multiclick/toast, TUI80
-// editwire grapheme edit step/delete).
+// editwire grapheme edit step/delete, TUI81
+// undowire ctrl+-/ctrl+. undo/redo + ctrl+d
+// Delete).
 fn main() -> i64 {
     let face: ThHostFace = th_probe_real(
         th_env_or(th_getenv(th_s("COLUMNS")), th_s("")),
@@ -213,6 +215,17 @@ fn main() -> i64 {
     // segmentation, mid-cluster snap as lib),
     // anchor/undo byte offsets, word movement
     // unchanged; same UAX29 subset disclosure.
+    // Undowire (TUI81): hw.ke.undo = 1 below --
+    // ctrl+- Undo / ctrl+. Redo dispatch (lib
+    // input_key_of_event order), successful
+    // undo/redo hide ac and never refresh it,
+    // ctrl+d is Delete (grapheme/selection)
+    // except empty normal mode, which keeps
+    // app.exit; empty shell mode Delete no-op.
+    // Snapshot text+cursor only; super+z,
+    // ctrl+shift+d Delete_line and legacy 0x1f
+    // unwired disclosed; line mode never
+    // paints.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -228,6 +241,7 @@ fn main() -> i64 {
     pw.wide = 1;
     pw.graphe = 1;
     hw.ke.edit.graphe = 1;
+    hw.ke.undo = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);

@@ -2306,6 +2306,7 @@ fn h_visual_screens() {
             h_widewire();
             h_graphewire();
             h_editwire();
+            h_undowire();
         },
     }
 }
@@ -14473,6 +14474,10 @@ fn h_segment(seg: Str) -> bool {
                 h_editwire();
                 return true;
             };
+            if th_eq(seg, th_s("undowire")) {
+                h_undowire();
+                return true;
+            };
     return false;
 }
 
@@ -16588,4 +16593,125 @@ fn h_editwire_6() {
     h_line("editwire.exact_fit_bs", th_edit_script(th_s("type|👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧👨‍👩‍👧;ev|key:6:0:0")));
     h_line("editwire.shell_select_bs", th_edit_script(th_s("type|!👨‍👩‍👧🇨🇳;ev|key:9:3:1;ev|key:6:0:0")));
     h_line("editwire.cjk_left_bs", th_edit_script(th_s("type|你好👨‍👩‍👧;ev|key:9:3:0;ev|key:9:3:0;ev|key:6:0:0")));
+}
+fn h_undowire() {
+    h_undowire_0();
+    h_undowire_1();
+    h_undowire_2();
+    h_undowire_3();
+    h_undowire_4();
+    h_undowire_5();
+    h_undowire_6();
+}
+fn h_undowire_0() {
+    h_line("undowire.undo_one_char", th_undo_script(th_s("type|a;ev|key:1:45:4")));
+    h_line("undowire.undo_redo_char", th_undo_script(th_s("type|a;ev|key:1:45:4;ev|key:1:46:4")));
+    h_line("undowire.undo_steps", th_undo_script(th_s("type|abc;ev|key:1:45:4;ev|key:1:45:4;ev|key:1:45:4")));
+    h_line("undowire.undo_redo_steps", th_undo_script(th_s("type|abc;ev|key:1:45:4;ev|key:1:45:4;ev|key:1:46:4;ev|key:1:46:4")));
+    h_line("undowire.undo_empty", th_undo_script(th_s("ev|key:1:45:4")));
+    h_line("undowire.redo_empty", th_undo_script(th_s("ev|key:1:46:4")));
+    h_line("undowire.undo_redo_empty_both", th_undo_script(th_s("ev|key:1:45:4;ev|key:1:46:4;ev|key:1:45:4")));
+    h_line("undowire.undo_past_start", th_undo_script(th_s("type|ab;ev|key:1:45:4;ev|key:1:45:4;ev|key:1:45:4;ev|key:1:45:4")));
+    h_line("undowire.redo_past_end", th_undo_script(th_s("type|ab;ev|key:1:45:4;ev|key:1:45:4;ev|key:1:46:4;ev|key:1:46:4;ev|key:1:46:4")));
+    h_line("undowire.redo_cleared_by_insert", th_undo_script(th_s("type|ab;ev|key:1:45:4;type|X;ev|key:1:46:4")));
+    h_line("undowire.redo_cleared_by_bs", th_undo_script(th_s("type|ab;ev|key:1:45:4;ev|key:6:0:0;ev|key:1:46:4")));
+    h_line("undowire.undo_after_bs", th_undo_script(th_s("type|abc;ev|key:6:0:0;ev|key:1:45:4;ev|key:1:46:4")));
+    h_line("undowire.undo_after_del", th_undo_script(th_s("type|abc;ev|key:11:0:0;ev|key:8:0:0;ev|key:1:45:4;ev|key:1:46:4")));
+    h_line("undowire.undo_cursor_restore_mid", th_undo_script(th_s("type|hello;ev|key:9:3:0;ev|key:9:3:0;type|X;ev|key:1:45:4;ev|key:1:46:4")));
+    h_line("undowire.undo_anchor_cleared", th_undo_script(th_s("type|abcd;ev|key:9:3:1;ev|key:9:3:1;ev|key:6:0:0;ev|key:1:45:4")));
+    h_line("undowire.undo_select_replace", th_undo_script(th_s("type|abcd;ev|key:9:3:1;ev|key:9:3:1;type|XY;ev|key:1:45:4;ev|key:1:46:4")));
+}
+fn h_undowire_1() {
+    h_line("undowire.undo_word_delete_back", th_undo_script(th_s("type|hello world;reply|\\x17;ev|key:1:45:4")));
+    h_line("undowire.undo_kill_to_end", th_undo_script(th_s("type|hello;ev|key:11:0:0;reply|\\x0b;ev|key:1:45:4")));
+    h_line("undowire.undo_kill_to_start", th_undo_script(th_s("type|hello;reply|\\x15;ev|key:1:45:4;ev|key:1:46:4")));
+    h_line("undowire.undo_paste_run", th_undo_script(th_s("ev|paste:start;type|pasted text;ev|paste:end;ev|key:1:45:4;ev|key:1:46:4")));
+    h_line("undowire.undo_paste_newline", th_undo_script(th_s("ev|paste:start;type|a\\nb;ev|paste:end;ev|key:1:45:4")));
+    h_line("undowire.undo_shell_text", th_undo_script(th_s("type|!ls -la;ev|key:1:45:4;ev|key:1:45:4;ev|key:1:46:4")));
+    h_line("undowire.undo_shell_empty_stays", th_undo_script(th_s("type|!x;ev|key:6:0:0;ev|key:1:45:4")));
+    h_line("undowire.undo_grapheme_bs", th_undo_script(th_s("type|👨‍👩‍👧🇨🇳;ev|key:6:0:0;ev|key:1:45:4;ev|key:1:46:4")));
+    h_line("undowire.undo_grapheme_insert_steps", th_undo_script(th_s("type|👨‍👩‍👧;ev|key:1:45:4;ev|key:1:46:4")));
+    h_line("undowire.undo_combining", th_undo_script(th_s("type|é❤️;ev|key:6:0:0;ev|key:1:45:4")));
+    h_line("undowire.undo_long_chain", th_undo_script(th_s("type|abcdefghij;ev|key:1:45:4;ev|key:1:45:4;ev|key:1:45:4;ev|key:1:45:4;ev|key:1:45:4;ev|key:1:46:4;ev|key:1:46:4")));
+    h_line("undowire.undo_then_type_new_branch", th_undo_script(th_s("type|abc;ev|key:1:45:4;ev|key:1:45:4;type|Z;ev|key:1:45:4;ev|key:1:46:4")));
+    h_line("undowire.reply_kitty_undo_redo", th_undo_script(th_s("type|ab;reply|\\x1b[45\\;5u;reply|\\x1b[46\\;5u")));
+    h_line("undowire.reply_kitty_ctrld", th_undo_script(th_s("type|ab;ev|key:11:0:0;reply|\\x1b[100\\;5u")));
+    h_line("undowire.undo_ctrl_shift", th_undo_script(th_s("type|ab;ev|key:1:45:5;ev|key:1:46:5")));
+    h_line("undowire.undo_ctrl_meta", th_undo_script(th_s("type|ab;ev|key:1:45:6;ev|key:1:46:4")));
+}
+fn h_undowire_2() {
+    h_line("undowire.plain_minus_dot_insert", th_undo_script(th_s("type|a-b.c;ev|key:1:45:4")));
+    h_line("undowire.meta_minus_dot_continue", th_undo_script(th_s("type|ab;ev|key:1:45:2;ev|key:1:46:2")));
+    h_line("undowire.super_z_unwired", th_undo_script(th_s("type|ab;ev|key:1:122:2")));
+    h_line("undowire.reply_super_z_unwired", th_undo_script(th_s("type|ab;reply|\\x1b[122\\;9u")));
+    h_line("undowire.legacy_us_undo_unwired", th_undo_script(th_s("type|ab;reply|\\x1f")));
+    h_line("undowire.ctrl_underscore_continue", th_undo_script(th_s("type|ab;ev|key:1:95:4")));
+    h_line("undowire.ctrl_shift_d_unwired", th_undo_script(th_s("type|ab;ev|key:11:0:0;ev|key:1:100:5")));
+    h_line("undowire.reply_ctrl_shift_d_unwired", th_undo_script(th_s("type|ab;ev|key:11:0:0;reply|\\x1b[100\\;6u")));
+    h_line("undowire.meta_d_word_forward_kept", th_undo_script(th_s("type|hello world;ev|key:11:0:0;ev|key:1:100:2;ev|key:1:45:4")));
+    h_line("undowire.ctrld_delete_char", th_undo_script(th_s("type|abc;ev|key:11:0:0;ev|key:1:100:4;ev|key:1:100:4")));
+    h_line("undowire.ctrld_at_end_noop", th_undo_script(th_s("type|abc;ev|key:1:100:4")));
+    h_line("undowire.ctrld_grapheme", th_undo_script(th_s("type|👨‍👩‍👧🇨🇳;ev|key:11:0:0;ev|key:1:100:4;ev|key:1:100:4")));
+    h_line("undowire.ctrld_selection", th_undo_script(th_s("type|abcd;ev|key:9:3:1;ev|key:9:3:1;ev|key:1:100:4")));
+    h_line("undowire.ctrld_undo_redo", th_undo_script(th_s("type|abc;ev|key:11:0:0;ev|key:1:100:4;ev|key:1:45:4;ev|key:1:46:4")));
+    h_line("undowire.ctrld_empty_normal_exit", th_undo_script(th_s("ev|key:1:100:4")));
+    h_line("undowire.ctrld_plain_eot_delete", th_undo_script(th_s("type|abc;ev|key:11:0:0;type|\\x04;type|\\x04")));
+}
+fn h_undowire_3() {
+    h_line("undowire.ctrld_plain_eot_empty_exit", th_undo_script(th_s("type|\\x04")));
+    h_line("undowire.ctrld_reply_eot_delete", th_undo_script(th_s("type|abc;ev|key:11:0:0;reply|\\x04")));
+    h_line("undowire.ctrld_reply_eot_empty_exit", th_undo_script(th_s("reply|\\x04")));
+    h_line("undowire.ctrld_empty_shell_noop", th_undo_script(th_s("type|!;ev|key:1:100:4;type|x")));
+    h_line("undowire.ctrld_shell_text_delete", th_undo_script(th_s("type|!ls;ev|key:11:0:0;ev|key:1:100:4;ev|key:1:45:4")));
+    h_line("undowire.ctrld_after_undo_to_empty_exit", th_undo_script(th_s("type|a;ev|key:1:45:4;ev|key:1:100:4")));
+    h_line("undowire.ctrld_after_bs_to_empty_exit", th_undo_script(th_s("type|a;ev|key:6:0:0;ev|key:1:100:4")));
+    h_line("undowire.ctrld_mid_payload", th_undo_script(th_s("type|ab;ev|key:11:0:0;type|\\x04x")));
+    h_line("undowire.eot_empty_stops_payload", th_undo_script(th_s("type|\\x04abc")));
+    h_line("undowire.ctrld_then_undo_empty", th_undo_script(th_s("type|ab;ev|key:11:0:0;ev|key:1:100:4;ev|key:1:100:4;ev|key:1:45:4;ev|key:1:45:4;ev|key:1:45:4")));
+    h_line("undowire.exit_then_type", th_undo_script(th_s("ev|key:1:100:4;type|ab;ev|key:1:45:4")));
+    h_line("undowire.ac_undo_hides", th_undo_script(th_s("type|/he;ev|key:1:45:4")));
+    h_line("undowire.ac_redo_hides", th_undo_script(th_s("type|/he;ev|key:1:45:4;ev|key:1:45:4;ev|key:1:45:4;ev|key:1:46:4")));
+    h_line("undowire.ac_redo_empty_keeps", th_undo_script(th_s("type|/he;ev|key:1:46:4")));
+    h_line("undowire.ac_undo_empty_keeps", th_undo_script(th_s("type|/he;edit|Undo;edit|Undo;edit|Undo;ev|key:1:45:4")));
+    h_line("undowire.ac_undo_then_type_reopens", th_undo_script(th_s("type|/he;ev|key:1:45:4;type|x")));
+}
+fn h_undowire_4() {
+    h_line("undowire.ac_ctrld_slash_refresh_hides", th_undo_script(th_s("type|/he;ev|key:11:0:0;ev|key:1:100:4")));
+    h_line("undowire.ac_ctrld_char_refresh_keeps", th_undo_script(th_s("type|/he;ev|key:9:3:0;ev|key:1:100:4")));
+    h_line("undowire.ac_esc_then_undo", th_undo_script(th_s("type|/he;reply|\\x1b;ev|key:1:45:4")));
+    h_line("undowire.ac_undo_full_clear", th_undo_script(th_s("type|/help;ev|key:1:45:4;ev|key:1:45:4;ev|key:1:45:4;ev|key:1:45:4;ev|key:1:45:4")));
+    h_line("undowire.drag_then_undo", th_undo_script(th_s("type|👨‍👩‍👧🇨🇳1️⃣ hi;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<32\\;8\\;6M;reply|\\x1b[<0\\;8\\;6m;ev|key:1:45:4")));
+    h_line("undowire.toast_then_undo", th_undo_script(th_s("show|0,5000,0,,0,,hello toast;type|ab;ev|key:1:45:4")));
+    h_line("undowire.scroll_then_undo", th_undo_script(th_s("type|ab;reply|\\x1b[<65\\;10\\;3M;ev|key:1:45:4;paint")));
+    h_line("undowire.resize_narrow_undo", th_undo_script(th_s("type|hello world;resize|12x6;ev|key:1:45:4")));
+    h_line("undowire.line_mode_undo", th_undo_script(th_s("line|on;type|ab;ev|key:1:45:4;ev|key:1:46:4;line|off;paint")));
+    h_line("undowire.line_mode_ctrld", th_undo_script(th_s("line|on;type|ab;ev|key:11:0:0;ev|key:1:100:4;line|off;paint")));
+    h_line("undowire.submit_drive_undo_consume", th_undo_script(th_s("submit|hi;ev|key:1:45:4;ev|key:1:100:4;tp|ok")));
+    h_line("undowire.submit_settle_then_undo", th_undo_script(th_s("submit|hi;tp|ok;type|ab;ev|key:1:45:4")));
+    h_line("undowire.theme_builtin_undo", th_undo_script(th_s("cfg|{\"theme\":{\"name\":\"ayu\"}};load;type|ab;ev|key:1:45:4")));
+    h_line("undowire.theme_light_ctrld", th_undo_script(th_s("cfg|{\"theme\":{\"mode\":\"light\"}};load;type|ab;ev|key:11:0:0;ev|key:1:100:4")));
+    h_line("undowire.manual_copy_then_undo", th_undo_script(th_s("cfg|{\"terminal\":{\"copy\":\"manual\"}};load;type|👨‍👩‍👧🇨🇳1️⃣ hi;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<32\\;8\\;6M;reply|\\x1b[<0\\;8\\;6m;reply|\\x1b[<2\\;5\\;1M;ev|key:1:45:4")));
+    h_line("undowire.multiclick_then_undo", th_undo_script(th_s("type|hello world;reply|\\x1b[<0\\;4\\;6M;reply|\\x1b[<0\\;4\\;6m;reply|\\x1b[<0\\;4\\;6M;reply|\\x1b[<0\\;4\\;6m;ev|key:1:45:4")));
+}
+fn h_undowire_5() {
+    h_line("undowire.focus_then_undo", th_undo_script(th_s("type|ab;reply|\\x1b[I;ev|key:1:45:4;paint")));
+    h_line("undowire.hover_then_ctrld", th_undo_script(th_s("type|ab;reply|\\x1b[<35\\;5\\;6M;ev|key:11:0:0;ev|key:1:100:4")));
+    h_line("undowire.mux_drag_undo", th_undo_script(th_s("mux|1,0;type|👨‍👩‍👧🇨🇳1️⃣ hi;reply|\\x1b[<0\\;3\\;6M;reply|\\x1b[<32\\;8\\;6M;reply|\\x1b[<0\\;8\\;6m;ev|key:1:45:4")));
+    h_line("undowire.unknown_theme_undo", th_undo_script(th_s("cfg|{\"theme\":{\"name\":\"nosuch\"}};load;type|ab;ev|key:1:45:4")));
+    h_line("undowire.reload_same_ctrld", th_undo_script(th_s("cfg|{\"theme\":{\"name\":\"ayu\"}};load;type|ab;load;ev|key:11:0:0;ev|key:1:100:4")));
+    h_line("undowire.edit_direct_undo_kept", th_undo_script(th_s("type|ab;edit|Undo;edit|Redo")));
+    h_line("undowire.cursor_mid_undo", th_undo_script(th_s("type|👨‍👩‍👧;cursor|4;ev|key:6:0:0;ev|key:1:45:4")));
+    h_line("undowire.ctrl_c_clear_then_undo", th_undo_script(th_s("type|abc;reply|\\x03;ev|key:1:45:4")));
+    h_line("undowire.ctrl_a_e_then_ctrld", th_undo_script(th_s("type|abc;reply|\\x01;ev|key:1:100:4;reply|\\x05;ev|key:1:45:4")));
+    h_line("undowire.alt_b_f_then_undo", th_undo_script(th_s("type|hello world;ev|key:1:98:2;ev|key:1:102:2;ev|key:1:45:4")));
+    h_line("undowire.select_all_ctrld_undo", th_undo_script(th_s("type|abcd;edit|Select_all;ev|key:1:100:4;ev|key:1:45:4")));
+    h_line("undowire.undo_after_home_end_moves", th_undo_script(th_s("type|abc;ev|key:11:0:0;ev|key:12:0:0;ev|key:9:3:0;ev|key:1:45:4;ev|key:1:46:4")));
+    h_line("undowire.paste_then_ctrld", th_undo_script(th_s("ev|paste:start;type|xyz;ev|paste:end;ev|key:11:0:0;ev|key:1:100:4;ev|key:1:45:4")));
+    h_line("undowire.shell_bs_exit_mode_undo", th_undo_script(th_s("type|!x;ev|key:6:0:0;ev|key:6:0:0;ev|key:1:45:4;ev|key:1:46:4")));
+    h_line("undowire.undo_redo_interleave", th_undo_script(th_s("type|abcd;ev|key:1:45:4;ev|key:1:46:4;ev|key:1:45:4;ev|key:1:45:4;ev|key:1:46:4;type|Z;ev|key:1:45:4")));
+    h_line("undowire.ctrld_keycap_skin", th_undo_script(th_s("type|1️⃣❤️;ev|key:11:0:0;ev|key:1:100:4;ev|key:1:100:4;ev|key:1:45:4")));
+}
+fn h_undowire_6() {
+    h_line("undowire.undo_cjk", th_undo_script(th_s("type|你好;ev|key:1:45:4;ev|key:1:46:4")));
+    h_line("undowire.long_undo_redo", th_undo_script(th_s("type|xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx;ev|key:1:45:4;ev|key:1:45:4;ev|key:1:46:4")));
 }

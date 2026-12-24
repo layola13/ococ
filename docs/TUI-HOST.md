@@ -2994,3 +2994,108 @@ prior segments plus editwire (TH_SEGMENT) and
 concatenates in oracle order. Pty --script
 editwire preset added. Mini Kit untouched; AJ2
 not executed; nothing added to 25027.
+
+Undowire wiring landed (TUI81, parent
+653eaa15 TUI80 editwire, cumulative 620):
+segment undowire, tui_bin + tui_host
+orchestration only, no lib module re-ported,
+payload/root untouched. Delta: th_input_key
+already mapped ctrl+-/ctrl+. to Undo/Redo and
+th_edit_step already restored text+cursor
+snapshots, but the bin key path never reached
+them: th_ke_key dropped ctrl non-letters as
+ctrl-continue, th_ke_ctrl had no letter==4 arm,
+and plain EOT exited unconditionally, so
+undo/redo and ctrl+d Delete were unreachable.
+ThKe gains an undo switch, default off so every
+prior entry stays frozen and prior oracle lines
+stay byte-identical; the bin entry and the
+undowire script turn it on (edit.graphe stays
+1). Undo on, kind1 ctrl code 45/46 dispatch
+Undo/Redo before the ctrl letters (lib
+tui_app.ml input_key_of_event order; shift/meta
+alongside ctrl still dispatch, as lib checks
+only has-Ctrl), with labels undo/redo on a
+successful restore and undo-empty/redo-empty on
+an empty stack (lib tui_input.ml: empty stack
+leaves state unchanged). A successful undo/redo
+hides ac in th_hw_after_label and neither
+refreshes ac (lib autocomplete = None on
+restore; step_with_candidates refresh list
+excludes Undo/Redo), while an empty-stack
+undo/redo keeps ac exactly as it was. Ctrl+d,
+as a key event or plain EOT byte, is the Delete
+arm (grapheme cluster / selection delete as
+editwire, ac refresh as Delete) except on an
+empty normal-mode prompt, where app.exit claims
+it first and exit is kept (lib comment at the
+ctrl+d arm); empty shell mode is a Delete
+no-op, not exit, and a mid-payload EOT deletes
+and continues the payload. Anchor clears on
+restore and undo/redo depths move between the
+stacks exactly as the snapshot step already
+did; redo clears on the next replace. Line mode
+never paints, selects, or copies, as before.
+Not wired, disclosed per item: super+z /
+super+shift+z undo/redo (decoder folds super
+into meta, meta+z stays meta-continue),
+ctrl+shift+d Delete_line (kept ctrl-continue,
+not Delete), legacy 0x1f byte for ctrl+-
+(stays ctrl-continue; kitty CSI-u 45;5u /
+46;5u / 100;5u are the wired forms), pasted /
+mentions / files chip snapshot restore
+(snapshot carries text+cursor only, chips are
+not restored or adjusted on undo/redo),
+drive-phase undo/redo/ctrl+d (poll-consumed
+while a submit drive runs, as other edit keys),
+full UAX #29 segmentation (same host subset as
+graphewire/editwire: no Hangul-jamo,
+SpacingMark, Prepend, Indic-virama conjunct,
+tag-sequence or full Extend tables; ZWJ joins
+any next codepoint where lib GB11 joins
+pictographic only; th_cp_width subset ranges),
+word-step grapheme classes, legacy CSI
+arrow/delete/home/end forms (decoder extracts
+kitty CSI 1;mods letter / CSI-u only; legacy
+ESC[D / ESC[3~ stay plain verbatim for the
+unwired Unescape filter, pre-existing),
+transcript off-screen stitch + sidebar/tab
+clip, dialog/tab/scrollbar/transcript mouse
+targets beyond the toast box, edge autoscroll,
+host clipboard spawn (no spawn extern; OSC52
+only), editor real-exec, system theme
+generation, save_setting write-back,
+dialog-theme-list, theme toggle/ac dispatch,
+oklch full migration and the full token set
+(subset only). Script injections disclosed per
+item: edit|<key> and cursor|<n> as editwire
+(edit|Undo bypasses the hw ac-hide, it is a
+direct step injection) plus tdirs|/tfile|/
+tclear/tdisc and reply|/ev|/cfg|/tui|/envc|/
+mux|/speed|/accel|/now|/show|/dismiss/
+activate/tick as graphewire. Caps/theme/paint/
+settle/mouse/selection/scroll/toast/manual/
+multiclick/themedisc/builtin/v2/wide/graphe/
+edit semantics unchanged: caps scheme recorded
+only, theme cli.json semantics, focus-in/resize
+invalidate, sync/truecolor disclosure, mouse
+status facts, enter 1003h, selwire OSC52 copy,
+scrollwire speed/acceleration, toastwire
+queue/overlay, manualwire right/Ctrl+C copy +
+selection-key clear, multiclickwire word/line
+selection, themediscwire custom discovery,
+builtinwire 32 builtin v1 themes, v2wire
+opencode-classic + custom v2 paint subset,
+widewire display-width cells, graphewire
+grapheme paint/selection/multiclick/toast,
+editwire grapheme edit step/delete. Validation
+is native only: oracle double-run (byte mirror)
++ dump-sa + build-asm (SA_NO_INLINE=1,
+--fn-size-error 5000) + as/ld segmented run 0
+diff; run-file disabled. The whole-harness
+native run exhausts the static 256 MiB heap
+arena, so the runner executes the prior
+segments plus undowire (TH_SEGMENT) and
+concatenates in oracle order. Pty --script
+undowire preset added. Mini Kit untouched; AJ2
+not executed; nothing added to 25027.
