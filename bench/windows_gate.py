@@ -680,11 +680,15 @@ def main():
         code, out = run_case(
             exe, ['run', '--model', 'opencode/iceman-free', 'hi'],
             proj, env, 120)
-        ok = (code == 0 and not CRASH.search(out)
-              and bool(out.strip())
-              and not re.search(r'^Error:', out, re.M))
         # A reply or the free-limit message both prove transport;
         # an empty output, a crash shape, or a timeout do not.
+        # Quota exhausted settles as Error: Free usage limit
+        # reached with exit 1 (measured 2026-12-24) -- that is
+        # the limit message, not a transport failure.
+        limit = 'Free usage limit reached' in out
+        ok = (not CRASH.search(out) and bool(out.strip())
+              and (limit or (code == 0
+                             and not re.search(r'^Error:', out, re.M))))
         check('free-hi', ok, f'exit={code}')
         print(out[-12000:])
 

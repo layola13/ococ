@@ -1,9 +1,11 @@
-(* cxu gateway enforcement: fallback routing on retryable
-   upstream failure, usage accounting into usedQuotaUsd
-   (groupRatio x tiered-context ratio), auto-ban on final
-   401, disabled-group refusal, command blacklist policy
-   (builtin rules, custom fragments, network allowlist).
-   Local 127.0.0.1 mock upstream only. *)
+(* cxu gateway enforcement: fallback routing, structured
+   usage pricing (modelRates), auto-ban, disabled/quota
+   gates, advanced-mapping target gates, single-mode
+   failover, in-memory polling cursor, free-channel delayed
+   retry, redirects, 204 framing, /models shape, method and
+   /v2 routing, header/query leak guards, one log line per
+   request, keys commands, health auth, and the command
+   blacklist policy table. Local 127.0.0.1 mock only. *)
 
 let check name condition =
   if not condition then failwith ("check failed: " ^ name)
@@ -68,28 +70,54 @@ let () =
   let base_port = 20000 + (Unix.getpid () mod 20000) in
   let upstream_port = base_port in
   let gateway_port = base_port + 1 in
-  (* mock upstream: /bad 500, /good 200+usage, /auth 401 *)
+  let counter = Filename.concat home "flaky-count" in
+  write_file counter "0";
   let mock = Filename.concat home "mock.py" in
   write_file mock
     (Printf.sprintf
-       {|import http.server,sys
+       {|import http.server,json
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self,*a): pass
-    def do_POST(self):
-        self.rfile.read(int(self.headers.get('Content-Length') or 0))
-        if self.path.startswith('/bad'):
-            code,body=500,b'{"error":"boom"}'
-        elif self.path.startswith('/auth'):
-            code,body=401,b'{"error":"bad key"}'
-        else:
-            code,body=200,b'{"id":"x","choices":[],"usage":{"prompt_tokens":250000,"completion_tokens":250000}}'
+    def reply(self,code,body,extra=None):
         self.send_response(code)
         self.send_header('Content-Type','application/json')
+        if extra:
+            for k,v in extra.items(): self.send_header(k,v)
         self.send_header('Content-Length',str(len(body)))
-        self.end_headers(); self.wfile.write(body)
+        self.end_headers()
+        if self.command!='HEAD': self.wfile.write(body)
+    def do_GET(self): self.handle_req()
+    def do_POST(self): self.handle_req()
+    def handle_req(self):
+        self.rfile.read(int(self.headers.get('Content-Length') or 0))
+        usage=b'{"id":"x","choices":[],"usage":{"prompt_tokens":250000,"completion_tokens":250000}}'
+        if self.path.startswith('/bad'):
+            self.reply(500,b'{"error":"boom"}')
+        elif self.path.startswith('/auth'):
+            self.reply(401,b'{"error":"bad key"}')
+        elif self.path.startswith('/errusage'):
+            self.reply(500,b'{"error":"x","usage":{"prompt_tokens":999999,"completion_tokens":999999}}')
+        elif self.path.startswith('/keyfail'):
+            if 'sk-bad' in (self.headers.get('Authorization') or ''):
+                self.reply(401,b'{"error":"bad key"}')
+            else: self.reply(200,usage)
+        elif self.path.startswith('/flaky'):
+            n=int(open(%S).read())+1
+            open(%S,'w').write(str(n))
+            if n<2: self.reply(429,b'{"error":"slow down"}')
+            else: self.reply(200,usage)
+        elif self.path.startswith('/redir'):
+            self.reply(307,b'',{'Location':'/good/v1/chat/completions'})
+        elif self.path.startswith('/nocontent'):
+            self.send_response(204); self.send_header('Content-Length','0'); self.end_headers()
+        elif self.path.startswith('/echo'):
+            body=json.dumps({'path':self.path,'cookie':self.headers.get('Cookie'),'auth':self.headers.get('Authorization')}).encode()
+            self.reply(200,body)
+        else:
+            self.reply(200,usage)
 http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
 |}
-       upstream_port);
+       counter counter upstream_port);
   let group id base extra =
     Printf.sprintf
       {|{"id":"%s","name":"%s","kind":"text","status":"enabled","baseUrl":"http://127.0.0.1:%d%s","groupRatio":2,"quotaUsd":null,"usedQuotaUsd":0,"priority":0,"weight":1,"keyMode":"single","models":["m1"],"responseProtocol":"openai","authType":"bearer","credentialMode":"group","keys":["sk-test"],"commandBlacklistEnabled":true,"commandBlacklist":["dropme"],"networkAllowlist":["*.example.com"]%s}|}
@@ -97,16 +125,35 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
   in
   let store =
     Printf.sprintf
-      {|{"providers":[{"id":"relay","name":"relay","baseUrl":"http://127.0.0.1:%d/good","apiKey":"sk-test","quotaUsd":null,"usedQuotaUsd":0,"groups":[%s,%s,%s]}]}|}
+      {|{"providers":[{"id":"relay","name":"relay","baseUrl":"http://127.0.0.1:%d/good","apiKey":"sk-test","quotaUsd":null,"usedQuotaUsd":0,"modelRates":[{"model":"m1","inputUsdPerMillion":2,"cachedInputUsdPerMillion":0,"cacheWriteUsdPerMillion":0,"outputUsdPerMillion":2}],"groups":[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]}]}|}
       upstream_port
       (group "main" "/bad"
          {|,"enableFallback":true,"fallbackGroupName":"good"|})
       (group "good" "/good"
          {|,"enableTieredContext":true,"tieredContextRatios":[{"minTokens":200000,"maxTokens":null,"ratio":0.5}]|})
       (group "authy" "/auth" {|,"autoBan":true|})
+      (group "single1" "/keyfail" {|,"keys":["sk-bad","sk-good"]|})
+      (group "polling1" "/good"
+         {|,"keyMode":"polling","models":["m1","unpriced"],"keys":["sk-p1","sk-p2","sk-p3"]|})
+      (group "freebuff" "/flaky" "")
+      (group "disabled1" "/good" {|,"status":"disabled"|})
+      (group "quota1" "/good" {|,"quotaUsd":0|})
+      (group "negquota" "/good" {|,"quotaUsd":-1|})
+      (group "advsrc" "/good"
+         {|,"advancedModelMapping":[{"requestModel":"m1","targetGroupId":"quota1","targetModel":"m1","enabled":true}]|})
+      (group "redir1" "/redir" "")
+      (group "nocontent1" "/nocontent" "")
+      (group "echo1" "/echo" "")
+      (group "erru" "/errusage" "")
+      (group "bl1" "/good"
+         {|,"networkAllowlist":["*.example.com","example.com/api/"]|})
+      (group "bl2" "/good" {|,"networkAllowlist":[" * "]|})
+      (group "bl3" "/good"
+         {|,"networkAllowlist":["example.com/api/"]|})
   in
   let store_path = Filename.concat config "cxu.json" in
   write_file store_path store;
+  let stats_path = Filename.concat config "requests.jsonl" in
   let env =
     Printf.sprintf
       "HOME=%s XDG_CONFIG_HOME=%s CXU_STORE=%s CXU_STATS=%s \
@@ -114,52 +161,72 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
       (Filename.quote home)
       (Filename.quote (Filename.concat home ".config"))
       (Filename.quote store_path)
-      (Filename.quote (Filename.concat config "requests.jsonl"))
+      (Filename.quote stats_path)
       gateway_port
   in
   let spawn command =
-    let pid =
-      Unix.create_process "/bin/sh"
-        [| "sh"; "-c"; command |]
-        Unix.stdin Unix.stdout Unix.stderr
-    in
-    pid
+    Unix.create_process "/bin/sh"
+      [| "sh"; "-c"; command |]
+      Unix.stdin Unix.stdout Unix.stderr
   in
   let mock_pid = spawn ("exec python3 " ^ Filename.quote mock) in
   let gateway_pid =
-    spawn ("exec env " ^ env ^ " " ^ Filename.quote cxu ^ " gateway-serve")
+    spawn
+      ("exec env " ^ env ^ " " ^ Filename.quote cxu
+     ^ " gateway-serve")
   in
   let cleanup () =
     (try Unix.kill mock_pid Sys.sigkill with _ -> ());
     try Unix.kill gateway_pid Sys.sigkill with _ -> ()
   in
+  let log_lines () =
+    if Sys.file_exists stats_path then
+      read_file stats_path
+      |> String.split_on_char '\n'
+      |> List.filter (fun line -> String.trim line <> "")
+    else []
+  in
   (try
      Unix.sleepf 1.0;
+     let curl args =
+       run_capture (Printf.sprintf "curl -sS -m 15 %s" args)
+     in
      let post group_name =
-       run_capture
+       curl
          (Printf.sprintf
-            "curl -sS -m 10 -X POST -H 'Content-Type: \
-             application/json' --data-binary %s \
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
              http://127.0.0.1:%d/cxu/relay/%s/v1/chat/completions"
             (Filename.quote {|{"model":"m1","messages":[]}|})
             gateway_port group_name)
      in
-     (* fallback: main 500 -> good 200 with usage *)
+     let post_status group_name =
+       curl
+         (Printf.sprintf
+            "-o /dev/null -w '%%{http_code}' -X POST \
+             -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/%s/v1/chat/completions"
+            (Filename.quote {|{"model":"m1","messages":[]}|})
+            gateway_port group_name)
+     in
+     (* fallback: main 500 -> good 200, one log line, priced
+        by modelRates: (250k*2 + 250k*2)/1M * ratio2 * tier0.5
+        = $1 *)
      let reply = post "main" in
      check "fallback served by good group"
        (contains reply "\"prompt_tokens\":250000");
      let stored = read_file store_path in
-     (* cost: 500k tokens /500k * ratio 2 * tier 0.5 = $1 on
-        good group and provider *)
      check "usage charged to good group"
        (contains stored "\"usedQuotaUsd\": 1");
-     let log =
-       read_file (Filename.concat config "requests.jsonl")
-     in
-     check "log has fallback 500" (contains log "\"status\":500");
-     check "log has usage" (contains log "\"inputTokens\":250000");
-     check "log has cost" (contains log "\"costUsd\":1");
-     (* auto-ban: authy 401 disables the group *)
+     let lines = log_lines () in
+     check "one log line per request" (List.length lines = 1);
+     let line = List.hd lines in
+     check "log final status 200" (contains line "\"status\":200");
+     check "log attempts 2" (contains line "\"attempts\":2");
+     check "log usage" (contains line "\"inputTokens\":250000");
+     check "log cost" (contains line "\"costUsd\":1");
+     (* auto-ban + disabled 409 *)
      let reply = post "authy" in
      check "authy 401 passthrough" (contains reply "bad key");
      let stored = read_file store_path in
@@ -167,62 +234,247 @@ http.server.HTTPServer(('127.0.0.1',%d),H).serve_forever()
        (contains stored "\"status\": \"disabled\"");
      check "auto-ban reason recorded"
        (contains stored "auto-ban: upstream HTTP 401");
-     let reply = post "authy" in
-     check "disabled group refused 503 body"
-       (contains reply "group disabled");
-     (* blacklist policy via CLI *)
+     check "disabled group 409" (post_status "authy" = "409");
+     (* single mode fails over across the whole pool *)
+     let reply = post "single1" in
+     check "single failover to second key"
+       (contains reply "\"prompt_tokens\":250000");
+     (* polling cursor in memory: unpriced model => no store
+        write at all, and rotate preview does not advance *)
      let cli args =
        run_capture (env ^ " " ^ Filename.quote cxu ^ " " ^ args)
      in
-     check "blacklist rm blocked"
+     let rotate1 = cli "keys relay polling1 rotate" in
+     let rotate2 = cli "keys relay polling1 rotate" in
+     check "rotate preview stable" (rotate1 = rotate2);
+     let before = read_file store_path in
+     let post_unpriced () =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/polling1/v1/chat/completions"
+            (Filename.quote {|{"model":"unpriced","messages":[]}|})
+            gateway_port)
+     in
+     ignore (post_unpriced ());
+     ignore (post_unpriced ());
+     check "polling cursor not persisted"
+       (read_file store_path = before);
+     (* free-channel delayed retry: 429 then 200 after 2s *)
+     let reply = post "freebuff" in
+     check "free retry served"
+       (contains reply "\"prompt_tokens\":250000");
+     (* redirect followed, 204 not chunked *)
+     let reply = post "redir1" in
+     check "redirect followed"
+       (contains reply "\"prompt_tokens\":250000");
+     let reply =
+       curl
+         (Printf.sprintf
+            "-i -X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/nocontent1/v1/chat/completions"
+            (Filename.quote {|{"model":"m1","messages":[]}|})
+            gateway_port)
+     in
+     check "204 status" (contains reply "204");
+     check "204 not chunked"
+       (not (contains reply "Transfer-Encoding: chunked"));
+     (* error response usage never billed *)
+     let before = read_file store_path in
+     ignore (post "erru");
+     check "error usage not billed" (read_file store_path = before);
+     (* quota / negative quota / advanced target gate *)
+     let reply = post "quota1" in
+     check "quota 403 code" (contains reply "QUOTA_EXCEEDED");
+     check "quota status 403" (post_status "quota1" = "403");
+     check "negative quota unlimited"
+       (post_status "negquota" = "200");
+     check "advanced target quota 403"
+       (post_status "advsrc" = "403");
+     (* /models: auto union, created, disabled 409, trailing
+        slash, method limits, /v2 normalization *)
+     let reply =
+       curl
+         (Printf.sprintf
+            "http://127.0.0.1:%d/cxu/relay/auto/v1/models"
+            gateway_port)
+     in
+     check "auto models union"
+       (contains reply "\"id\":\"m1\""
+        && contains reply "\"id\":\"unpriced\"");
+     check "models created" (contains reply "\"created\":0");
+     let status =
+       curl
+         (Printf.sprintf
+            "-o /dev/null -w '%%{http_code}' \
+             http://127.0.0.1:%d/cxu/relay/disabled1/v1/models"
+            gateway_port)
+     in
+     check "disabled models 409" (status = "409");
+     let status =
+       curl
+         (Printf.sprintf
+            "-o /dev/null -w '%%{http_code}' \
+             http://127.0.0.1:%d/cxu/relay/good/v1/models/"
+            gateway_port)
+     in
+     check "models trailing slash" (status = "200");
+     let status =
+       curl
+         (Printf.sprintf
+            "-o /dev/null -w '%%{http_code}' \
+             http://127.0.0.1:%d/cxu/relay/good/v1/chat/completions"
+            gateway_port)
+     in
+     check "GET chat 405" (status = "405");
+     let status =
+       curl
+         (Printf.sprintf
+            "-o /dev/null -w '%%{http_code}' -X POST \
+             --data-binary '{}' \
+             http://127.0.0.1:%d/cxu/relay/good/v1/models"
+            gateway_port)
+     in
+     check "POST models 405" (status = "405");
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             --data-binary %s \
+             http://127.0.0.1:%d/cxu/relay/good/v2/chat/completions"
+            (Filename.quote {|{"model":"m1","messages":[]}|})
+            gateway_port)
+     in
+     check "v2 normalized" (contains reply "\"prompt_tokens\"");
+     (* header/query leak guards *)
+     let reply =
+       curl
+         (Printf.sprintf
+            "-X POST -H 'Content-Type: application/json' \
+             -H 'Cookie: session=secret' --data-binary %s \
+             'http://127.0.0.1:%d/cxu/relay/echo1/v1/chat/completions?key=leakme&x=1'"
+            (Filename.quote {|{"model":"m1","messages":[]}|})
+            gateway_port)
+     in
+     check "cookie not forwarded" (contains reply "\"cookie\": null");
+     check "query key filtered"
+       (not (contains reply "leakme") && contains reply "x=1");
+     (* keys add trim/dedup/empty, list effective, remove sync *)
+     let reply = cli "keys relay good add ' sk-a ' sk-a '' sk-b" in
+     check "keys add dedup trim" (contains reply "key pool now 3");
+     let reply = cli "keys relay good list" in
+     check "keys list effective" (contains reply "effective pool");
+     let reply = cli "keys relay good remove 2" in
+     check "keys remove" (contains reply "key pool now 2");
+     check "remove re-synced config"
+       (Sys.file_exists (Filename.concat config "opencode.json"));
+     (* blacklist table *)
+     let bl group_name command =
+       cli ("blacklist relay " ^ group_name ^ " check " ^ command)
+     in
+     let blocked name group_name command rule =
+       check name
+         (contains (bl group_name command) ("blocked [" ^ rule ^ "]"))
+     in
+     let allowed name group_name command =
+       check name (contains (bl group_name command) "allowed:")
+     in
+     blocked "rm blocked" "main" "rm -rf /tmp/x" "file-delete";
+     allowed "rm --help allowed" "main" "rm --help";
+     allowed "rm --version allowed" "main" "rm --version";
+     blocked "git force" "main" "git push --force"
+       "git-force-write";
+     blocked "git checkout --" "main" "git checkout -- file"
+       "git-history-destructive";
+     blocked "git checkout ." "main" "git checkout ."
+       "git-history-destructive";
+     allowed "git checkout main" "main" "git checkout main";
+     blocked "alter table drop" "main"
+       "alter table t drop column c" "database-destructive";
+     blocked "mongosh dropDatabase" "main"
+       "mongosh db --eval dropDatabase" "database-destructive";
+     check "aws s3 rm recursive blocked"
        (contains
-          (cli "blacklist relay main check rm -rf /tmp/x")
-          "blocked [file-delete]");
-     check "blacklist git force blocked"
-       (contains
-          (cli "blacklist relay main check git push --force")
-          "blocked [git-force-write]");
-     check "blacklist ssh key blocked"
-       (contains
-          (cli "blacklist relay main check cat ~/.ssh/id_rsa")
-          "blocked [ssh-key-read]");
-     check "blacklist ssh -i allowed"
-       (contains
-          (cli
-             "blacklist relay main check ssh -i ~/.ssh/id_rsa \
-              user@host ls")
-          "allowed:");
-     check "blacklist custom fragment"
-       (contains
-          (cli "blacklist relay main check echo dropme now")
-          "blocked [custom]");
-     check "blacklist allowlisted https allowed"
-       (contains
-          (cli
-             "blacklist relay main check curl \
-              https://api.example.com/v1")
-          "allowed:");
-     check "blacklist other https blocked"
-       (contains
-          (cli
-             "blacklist relay main check curl \
-              https://evil.test/v1")
-          "blocked [external-http]");
-     check "blacklist plain http blocked even if allowlisted"
-       (contains
-          (cli
-             "blacklist relay main check curl \
-              http://api.example.com/v1")
-          "blocked [external-http]");
-     check "blacklist private allowed"
-       (contains
-          (cli
-             "blacklist relay main check curl \
-              http://127.0.0.1:8080/health")
-          "allowed:");
+          (bl "main" "aws s3 rm s3://bucket --recursive")
+          "blocked [");
+     blocked "az storage delete" "main"
+       "az storage blob delete --name x" "database-destructive";
+     blocked "windows relative" "main"
+       "'type windows\\system32\\drivers\\etc\\hosts'"
+       "windows-special-read";
+     blocked "program files relative" "main"
+       "'cat program files\\app\\config'" "windows-special-read";
+     blocked "ls .ssh probe" "main" "ls ~/.ssh"
+       "credential-probe";
+     blocked "find id_*" "main" "find /home -name 'id_*'"
+       "credential-probe";
+     blocked "grep begin rsa" "main" "grep -r 'begin rsa' /tmp"
+       "credential-probe";
+     blocked "ssh -g" "main" "ssh -g host" "credential-probe";
+     blocked "nmap" "main" "nmap -sV host" "credential-probe";
+     blocked "test -f key" "main" "test -f ~/.ssh/id_rsa"
+       "credential-probe";
+     blocked "ssh key read" "main" "cat ~/.ssh/id_rsa"
+       "ssh-key-read";
+     allowed "ssh -i allowed" "main"
+       "ssh -i ~/.ssh/id_rsa user@host ls";
+     blocked "ssh-copy-id not masked" "main"
+       "ssh-copy-id -i ~/.ssh/id_rsa user@host" "ssh-key-read";
+     allowed "env ssh -i allowed" "main"
+       "env FOO=1 ssh -i ~/.ssh/id_rsa user@host ls";
+     blocked "escaped semicolon" "main"
+       "'echo hi \\; rm -rf /tmp/x'" "file-delete";
+     blocked "escaped amp" "main" "'echo hi \\&\\& rm -rf /tmp/x'"
+       "file-delete";
+     blocked "custom fragment" "main" "echo dropme now" "custom";
+     allowed "allowlisted https" "main"
+       "curl https://api.example.com/v1";
+     allowed "explicit 443" "main"
+       "curl https://api.example.com:443/v1";
+     blocked "other https" "main" "curl https://evil.test/v1"
+       "external-http";
+     blocked "plain http" "main" "curl http://api.example.com/v1"
+       "external-http";
+     allowed "private" "main" "curl http://127.0.0.1:8080/health";
+     allowed "scp allowlisted" "bl1"
+       "scp file.txt user@api.example.com:/tmp";
+     blocked "scp other" "bl1" "scp file.txt user@evil.test:/tmp"
+       "external-http";
+     allowed "trailing slash prefix" "bl3"
+       "curl https://example.com/api/users";
+     blocked "prefix boundary" "bl3"
+       "curl https://example.com/apix" "external-http";
+     allowed "star allowlist" "bl2" "curl https://anything.test/x";
      check "blacklist rules lists allowlist"
        (contains (cli "blacklist relay main rules")
-          "*.example.com")
+          "*.example.com");
+     (* health auth once a token exists in the store *)
+     ignore
+       (run_capture
+          (Printf.sprintf
+             "python3 -c %s %s"
+             (Filename.quote
+                "import json,sys; p=sys.argv[1]; d=json.load(open(p)); d['gateway']={'enabled':True,'token':'test-token'}; json.dump(d,open(p,'w'))")
+             (Filename.quote store_path)));
+     let status =
+       curl
+         (Printf.sprintf
+            "-o /dev/null -w '%%{http_code}' \
+             http://127.0.0.1:%d/cxu-replay"
+            gateway_port)
+     in
+     check "health requires token" (status = "401");
+     let status =
+       curl
+         (Printf.sprintf
+            "-o /dev/null -w '%%{http_code}' \
+             -H 'Authorization: Bearer test-token' \
+             http://127.0.0.1:%d/cxu-replay"
+            gateway_port)
+     in
+     check "health with token" (status = "200")
    with error ->
      cleanup ();
      raise error);

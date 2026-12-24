@@ -54,14 +54,78 @@ let read_file path =
   close_in ic;
   Buffer.contents buf
 
+(* System random source (gateway token, tmp names); falls
+   back to time+pid mixing only if /dev/urandom is absent. *)
+let secure_random_hex bytes =
+  let buf = Bytes.create bytes in
+  let filled =
+    try
+      let fd = Unix.openfile "/dev/urandom" [ Unix.O_RDONLY ] 0 in
+      let rec fill offset =
+        if offset < bytes then begin
+          let got = Unix.read fd buf offset (bytes - offset) in
+          if got = 0 then raise End_of_file;
+          fill (offset + got)
+        end
+      in
+      Fun.protect
+        ~finally:(fun () -> Unix.close fd)
+        (fun () -> fill 0);
+      true
+    with Unix.Unix_error _ | End_of_file -> false
+  in
+  if not filled then begin
+    Random.self_init ();
+    for i = 0 to bytes - 1 do
+      Bytes.set buf i (Char.chr (Random.int 256))
+    done
+  end;
+  let hex = Buffer.create (bytes * 2) in
+  Bytes.iter
+    (fun c -> Buffer.add_string hex (Printf.sprintf "%02x" (Char.code c)))
+    buf;
+  Buffer.contents hex
+
 let write_file ~perm path text =
   mkdir_p (Filename.dirname path);
-  let tmp = path ^ ".tmp" in
-  let oc = open_out_gen [ Open_wronly; Open_creat; Open_trunc ] perm tmp in
-  output_string oc text;
-  close_out oc;
-  Unix.rename tmp path;
+<<<<<<< HEAD
+  (* random O_EXCL temp in the target directory: a fixed
+     [path ^ ".tmp"] name is symlink-plantable and races
+     concurrent writers (export/store/config all share this) *)
+  let tmp, oc =
+    Filename.open_temp_file ~mode:[ Open_wronly ]
+      ~temp_dir:(Filename.dirname path) ".cxu-" ".tmp"
+  in
+  (try
+     Unix.chmod tmp perm;
+     output_string oc text;
+     close_out oc;
+     Unix.rename tmp path
+   with error ->
+     (try close_out oc with Sys_error _ -> ());
+     (try Sys.remove tmp with Sys_error _ -> ());
+     raise error);
   (try Unix.chmod path perm with Unix.Unix_error _ -> ())
+=======
+  (* unique tmp per writer: concurrent writers must not
+     truncate each other's tmp and rename a torn file *)
+  let tmp =
+    Printf.sprintf "%s.tmp.%d.%s" path (Unix.getpid ())
+      (secure_random_hex 6)
+  in
+  Fun.protect
+    ~finally:(fun () ->
+      try Sys.remove tmp with Sys_error _ -> ())
+    (fun () ->
+      let oc =
+        open_out_gen [ Open_wronly; Open_creat; Open_excl ] perm tmp
+      in
+      Fun.protect
+        ~finally:(fun () -> close_out_noerr oc)
+        (fun () -> output_string oc text);
+      Unix.rename tmp path;
+      try Unix.chmod path perm with Unix.Unix_error _ -> ())
+>>>>>>> cxu100-b
 
 (* ---- JSON field helpers ---- *)
 
@@ -155,6 +219,33 @@ let mask_key key =
   else
     String.sub key 0 4 ^ "..." ^ String.sub key (len - 4) 4
 
+(* Polling cursors live in memory only (reference
+   relayKeyCursors Map): persisting them rewrote the whole
+   store on every request and lost concurrent updates. *)
+let key_cursors : (string, int) Hashtbl.t = Hashtbl.create 16
+let key_cursors_mutex = Mutex.create ()
+
+let cursor_start cursor_key count ~advance =
+  if count <= 0 then 0
+  else begin
+    Mutex.lock key_cursors_mutex;
+    let current =
+      Option.value (Hashtbl.find_opt key_cursors cursor_key)
+        ~default:0
+    in
+    let start = ((current mod count) + count) mod count in
+    if advance then
+      Hashtbl.replace key_cursors cursor_key ((start + 1) mod count);
+    Mutex.unlock key_cursors_mutex;
+    start
+  end
+
+let random_index count =
+  if count <= 1 then 0
+  else
+    let hex = secure_random_hex 4 in
+    (int_of_string ("0x" ^ hex) land max_int) mod count
+
 (* ---- store ---- *)
 
 let empty_store =
@@ -178,6 +269,31 @@ let load_store () =
 let save_store store =
   write_file ~perm:0o600 (store_path ())
     (Json.to_string_pretty store ^ "\n")
+
+(* Cross-process store lock: gateway usage/auto-ban updates
+   reload-modify-save under an flock so concurrent requests
+   (and CLI writes that take the same lock) cannot lose
+   each other's increments or rename over a torn store. *)
+let with_store_lock f =
+  mkdir_p (Filename.dirname (store_path ()));
+  let fd =
+    Unix.openfile (store_path () ^ ".lock")
+      [ Unix.O_WRONLY; Unix.O_CREAT ] 0o600
+  in
+  Fun.protect
+    ~finally:(fun () ->
+      (try Unix.lockf fd Unix.F_ULOCK 0 with Unix.Unix_error _ -> ());
+      Unix.close fd)
+    (fun () ->
+      Unix.lockf fd Unix.F_LOCK 0;
+      f ())
+
+let update_store f =
+  with_store_lock (fun () ->
+      let store = load_store () in
+      match f store with
+      | Some store -> save_store store
+      | None -> ())
 
 let providers_of store =
   match get "providers" store with
@@ -203,12 +319,21 @@ let provider_id provider =
   get_string_default "id" "" provider
 
 let find_provider store name =
-  let wanted = slug name in
-  List.find_opt
-    (fun provider ->
-      provider_id provider = wanted
-      || get_string_default "name" "" provider = name)
-    (providers_of store)
+  (* exact id first: catalog:/custom ids are not slugs, and
+     slug(name) must never shadow a different exact id *)
+  match
+    List.find_opt
+      (fun provider -> provider_id provider = name)
+      (providers_of store)
+  with
+  | Some _ as found -> found
+  | None ->
+      let wanted = slug name in
+      List.find_opt
+        (fun provider ->
+          provider_id provider = wanted
+          || get_string_default "name" "" provider = name)
+        (providers_of store)
 
 let groups_of provider =
   match get "groups" provider with
@@ -218,12 +343,19 @@ let groups_of provider =
 let group_id group = get_string_default "id" "" group
 
 let find_group provider name =
-  let wanted = slug name in
-  List.find_opt
-    (fun group ->
-      group_id group = wanted
-      || get_string_default "name" "" group = name)
-    (groups_of provider)
+  match
+    List.find_opt
+      (fun group -> group_id group = name)
+      (groups_of provider)
+  with
+  | Some _ as found -> found
+  | None ->
+      let wanted = slug name in
+      List.find_opt
+        (fun group ->
+          group_id group = wanted
+          || get_string_default "name" "" group = name)
+        (groups_of provider)
 
 let replace_provider store provider =
   with_providers store
@@ -275,7 +407,7 @@ let default_group ~name ~protocol ~keys =
       ("groupRatio", num_float 1.0);
       ("quotaUsd", Json.Null);
       ("usedQuotaUsd", num_float 0.0);
-      ("priority", num_int 0);
+      ("priority", num_int 1);
       ("weight", num_int 0);
       ("keyMode", Json.String "polling");
       ("models", Json.Array []);
@@ -328,8 +460,9 @@ let default_provider ~name ~provider_name ~base_url ~api_key
           ] );
       ("quotaUsd", Json.Null);
       ("usedQuotaUsd", num_float 0.0);
+      ("streamMaxRetries", num_int 5);
       ("stationType", Json.String "third_party");
-      ("enableCheckin", Json.Bool false);
+      ("enableCheckin", Json.Bool true);
       ("remindCheckin", Json.Bool true);
       ("createdAt", num_int now);
       ("updatedAt", num_int now);
@@ -341,7 +474,6 @@ let group_numeric_fields =
   [
     "groupRatio";
     "quotaUsd";
-    "usedQuotaUsd";
     "priority";
     "weight";
     "requestLimit";
@@ -389,11 +521,10 @@ let group_string_fields =
     "fallbackGroupName";
   ]
 
-let provider_numeric_fields =
-  [ "quotaUsd"; "usedQuotaUsd"; "streamMaxRetries" ]
+let provider_numeric_fields = [ "quotaUsd"; "streamMaxRetries" ]
 
 let provider_bool_fields = [ "enableCheckin"; "remindCheckin" ]
-let provider_list_fields = [ "nativeModels" ]
+let provider_list_fields = []
 
 let provider_string_fields =
   [
@@ -401,7 +532,6 @@ let provider_string_fields =
     "kind";
     "baseUrl";
     "apiKey";
-    "defaultModel";
     "channelMode";
     "stationType";
     "remark";
@@ -457,7 +587,7 @@ let assign ~numeric ~bools ~lists ~strings json assignment =
         then Ok (set_field key Json.Null json)
         else
           match float_of_string_opt value with
-          | Some number when number < 0.0 ->
+          | Some number when number < 0.0 && key <> "quotaUsd" ->
               Error (key ^ ": must be >= 0")
           | Some number
             when (key = "priority" || key = "weight"
@@ -465,6 +595,17 @@ let assign ~numeric ~bools ~lists ~strings json assignment =
                   || key = "streamMaxRetries")
                  && number <> Float.floor number ->
               Error (key ^ ": must be an integer")
+          | Some number when key = "streamMaxRetries" ->
+              (* clampRetryCount: 5..100 *)
+              Ok
+                (set_field key
+                   (num_int
+                      (max 5 (min 100 (int_of_float number))))
+                   json)
+          | Some number
+            when key = "contextWindow" && number < 1024.0 ->
+              (* web save: contextWindow < 1024 is dropped *)
+              Ok (remove_field key json)
           | Some number ->
               Ok (set_field key (num_float number) json)
           | None -> Error (key ^ ": not a number: " ^ value)
@@ -487,7 +628,17 @@ let assign ~numeric ~bools ~lists ~strings json assignment =
         then
           Error "keys: masked key text cannot be saved as a key"
         else
-          Ok (set_field key (strings_json (split_csv value)) json)
+          Ok
+            (set_field key
+               (strings_json
+                  (if key = "keys" then
+                     (List.fold_left
+                        (fun acc item ->
+                          if List.mem item acc then acc
+                          else acc @ [ item ])
+                        [] (split_csv value))
+                   else split_csv value))
+               json)
       else if List.mem key strings then
         let value =
           if key = "responseProtocol" then
@@ -506,6 +657,16 @@ let assign ~numeric ~bools ~lists ~strings json assignment =
                     || (String.length value > 8
                         && String.sub value 0 8 = "https://")))
         then Error "baseUrl: must start with http:// or https://"
+        else if
+          key = "capabilityCatalogUrl" && value <> ""
+          && not
+               (String.length value > 7
+                && (String.sub value 0 7 = "http://"
+                    || (String.length value > 8
+                        && String.sub value 0 8 = "https://")))
+        then
+          Error
+            "capabilityCatalogUrl: must start with http:// or              https://"
         else if key = "name" && String.trim value = "" then
           Error "name: must not be empty"
         else if
@@ -552,12 +713,263 @@ let assign ~numeric ~bools ~lists ~strings json assignment =
              else set_field key (Json.String value) json)
       else Error ("unknown field: " ^ key)
 
-let parse_pairs value =
-  split_csv value
-  |> List.filter_map (fun pair ->
-         match String.split_on_char ':' pair with
-         | [ a; b ] -> Some (String.trim a, String.trim b)
-         | _ -> None)
+(* Mapping text (web format): entries split by comma/newline,
+   [from=to] / [fromCode=toCode]. The legacy colon form is
+   still read ([from:to]) but a model name containing a colon
+   (llama3.1:8b) must use [=]; malformed entries are an
+   error, never silently dropped. *)
+let mapping_entries value =
+  value
+  |> String.map (fun c -> if c = '\n' || c = '\r' then ',' else c)
+  |> split_csv
+
+let parse_model_mapping_text value =
+  List.fold_left
+    (fun acc entry ->
+      match acc with
+      | Error _ -> acc
+      | Ok pairs -> (
+          let split_at index =
+            ( String.trim (String.sub entry 0 index),
+              String.trim
+                (String.sub entry (index + 1)
+                   (String.length entry - index - 1)) )
+          in
+          match String.index_opt entry '=' with
+          | Some index ->
+              let from_, to_ = split_at index in
+              if from_ = "" || to_ = "" || String.contains to_ '='
+              then
+                Error
+                  ("modelMapping: expected from=to, got: " ^ entry)
+              else Ok (pairs @ [ (from_, to_) ])
+          | None -> (
+              match String.split_on_char ':' entry with
+              | [ from_; to_ ]
+                when String.trim from_ <> ""
+                     && String.trim to_ <> "" ->
+                  Ok
+                    (pairs
+                    @ [ (String.trim from_, String.trim to_) ])
+              | _ ->
+                  Error
+                    ("modelMapping: expected from=to (use = when                      a model name contains ':'), got: "
+                    ^ entry))))
+    (Ok []) (mapping_entries value)
+
+let parse_status_mapping_text value =
+  List.fold_left
+    (fun acc entry ->
+      match acc with
+      | Error _ -> acc
+      | Ok pairs -> (
+          let parts =
+            match String.index_opt entry '=' with
+            | Some index ->
+                Some
+                  ( String.trim (String.sub entry 0 index),
+                    String.trim
+                      (String.sub entry (index + 1)
+                         (String.length entry - index - 1)) )
+            | None -> (
+                match String.split_on_char ':' entry with
+                | [ from_; to_ ] ->
+                    Some (String.trim from_, String.trim to_)
+                | _ -> None)
+          in
+          match parts with
+          | Some (from_, to_) -> (
+              match
+                (int_of_string_opt from_, int_of_string_opt to_)
+              with
+              | Some from_, Some to_
+                when from_ >= 200 && from_ <= 599 && to_ >= 200
+                     && to_ <= 599 ->
+                  Ok (pairs @ [ (from_, to_) ])
+              | _ ->
+                  Error
+                    ("statusCodeMapping: codes must be integers                      200-599, got: "
+                    ^ entry))
+          | None ->
+              Error
+                ("statusCodeMapping: expected from=to, got: "
+                ^ entry)))
+    (Ok []) (mapping_entries value)
+
+let model_mapping_json pairs =
+  Json.Array
+    (List.map
+       (fun (from_, to_) ->
+         Json.Object
+           [
+             ("from", Json.String from_);
+             ("to", Json.String to_);
+           ])
+       pairs)
+
+let status_mapping_json pairs =
+  Json.Array
+    (List.map
+       (fun (from_, to_) ->
+         Json.Object
+           [ ("from", num_int from_); ("to", num_int to_) ])
+       pairs)
+
+(* advanced mapping text: req>provider/group:model or
+   req>model; the target model may itself contain ':'.
+   Existing rules keep their enabled flag (a disabled rule
+   must not silently re-enable on panel save). *)
+let parse_advanced_mapping_text ?(existing = []) value =
+  List.fold_left
+    (fun acc entry ->
+      match acc with
+      | Error _ -> acc
+      | Ok rules -> (
+          match String.split_on_char '>' entry with
+          | [ request; target ]
+            when String.trim request <> ""
+                 && String.trim target <> "" ->
+              let request = String.trim request in
+              let target = String.trim target in
+              let enabled =
+                match
+                  List.find_opt
+                    (fun rule ->
+                      get_string "requestModel" rule
+                      = Some request)
+                    existing
+                with
+                | Some rule ->
+                    get_bool "enabled" rule <> Some false
+                | None -> true
+              in
+              let base =
+                [
+                  ("requestModel", Json.String request);
+                  ("enabled", Json.Bool enabled);
+                ]
+              in
+              let rule =
+                match String.index_opt target '/' with
+                | Some slash -> (
+                    let where =
+                      String.sub target 0 slash
+                    in
+                    let rest =
+                      String.sub target (slash + 1)
+                        (String.length target - slash - 1)
+                    in
+                    match String.index_opt rest ':' with
+                    | Some colon
+                      when String.trim where <> ""
+                           && colon > 0 ->
+                        let group_name =
+                          String.trim
+                            (String.sub rest 0 colon)
+                        in
+                        let target_model =
+                          String.trim
+                            (String.sub rest (colon + 1)
+                               (String.length rest - colon - 1))
+                        in
+                        if group_name = "" || target_model = ""
+                        then None
+                        else
+                          Some
+                            (Json.Object
+                               (base
+                               @ [
+                                   ( "targetProviderId",
+                                     Json.String
+                                       (String.trim where) );
+                                   ( "targetGroupId",
+                                     Json.String group_name );
+                                   ( "targetModel",
+                                     Json.String target_model );
+                                 ]))
+                    | _ -> None)
+                | None ->
+                    Some
+                      (Json.Object
+                         (base
+                         @ [
+                             ("targetModel", Json.String target);
+                           ]))
+              in
+              (match rule with
+               | Some rule -> Ok (rules @ [ rule ])
+               | None ->
+                   Error
+                     ("advancedModelMapping: expected                       req>provider/group:model or req>model,                       got: "
+                     ^ entry))
+          | _ ->
+              Error
+                ("advancedModelMapping: expected                  req>provider/group:model or req>model, got: "
+                ^ entry)))
+    (Ok []) (mapping_entries value)
+
+
+(* modelRates=model:input/cached/cacheWrite/output[/multiplier]
+   entries separated by ';' (tokenPricing.ts rates) *)
+let parse_model_rates value =
+  if String.trim value = "" then Ok (Json.Array [])
+  else
+    let entries = String.split_on_char ';' value in
+    let parsed =
+      List.map
+        (fun entry ->
+          match String.split_on_char ':' (String.trim entry) with
+          | [ model; rates ] -> (
+              let numbers =
+                String.split_on_char '/' rates
+                |> List.map (fun part ->
+                       float_of_string_opt (String.trim part))
+              in
+              match numbers with
+              | [ Some input; Some cached; Some write; Some output ]
+                ->
+                  Ok
+                    (Json.Object
+                       [
+                         ("model", Json.String (String.trim model));
+                         ("inputUsdPerMillion", num_float input);
+                         ( "cachedInputUsdPerMillion",
+                           num_float cached );
+                         ("cacheWriteUsdPerMillion", num_float write);
+                         ("outputUsdPerMillion", num_float output);
+                       ])
+              | [ Some input; Some cached; Some write; Some output;
+                  Some multiplier ] ->
+                  Ok
+                    (Json.Object
+                       [
+                         ("model", Json.String (String.trim model));
+                         ("inputUsdPerMillion", num_float input);
+                         ( "cachedInputUsdPerMillion",
+                           num_float cached );
+                         ("cacheWriteUsdPerMillion", num_float write);
+                         ("outputUsdPerMillion", num_float output);
+                         ("multiplier", num_float multiplier);
+                       ])
+              | _ -> Error entry)
+          | _ -> Error entry)
+        entries
+    in
+    match
+      List.find_map
+        (function Error entry -> Some entry | Ok _ -> None)
+        parsed
+    with
+    | Some entry ->
+        Error
+          ("modelRates: invalid entry " ^ entry
+           ^ " (expected               model:input/cached/cacheWrite/output[/multiplier])")
+    | None ->
+        Ok
+          (Json.Array
+             (List.filter_map
+                (function Ok rate -> Some rate | Error _ -> None)
+                parsed))
 
 let assign_group group assignment =
   match String.index_opt assignment '=' with
@@ -604,140 +1016,173 @@ let assign_group group assignment =
       then
         Error
           "keys: a key is required (set authType=none for a            keyless group)"
+      else if key = "modelRates" then
+        Result.map (fun rates -> set_field key rates group)
+          (parse_model_rates value)
       else if key = "modelMapping" then
-        Ok
-          (set_field key
-             (Json.Array
-                (List.map
-                   (fun (from_, to_) ->
-                     Json.Object
-                       [
-                         ("from", Json.String from_);
-                         ("to", Json.String to_);
-                       ])
-                   (parse_pairs value)))
-             group)
+        Result.map
+          (fun pairs ->
+            set_field key (model_mapping_json pairs) group)
+          (parse_model_mapping_text value)
       else if key = "statusCodeMapping" then
-        Ok
-          (set_field key
-             (Json.Array
-                (List.filter_map
-                   (fun (from_, to_) ->
-                     match
-                       (int_of_string_opt from_, int_of_string_opt to_)
-                     with
-                     | Some from_, Some to_ ->
-                         Some
-                           (Json.Object
-                              [
-                                ("from", num_int from_);
-                                ("to", num_int to_);
-                              ])
-                     | _ -> None)
-                   (parse_pairs value)))
-             group)
+<<<<<<< HEAD
+        Result.map
+          (fun pairs ->
+            set_field key (status_mapping_json pairs) group)
+          (parse_status_mapping_text value)
+=======
+        (* every entry must be from:to with both codes in
+           200..599; malformed entries are an error, never
+           silently dropped *)
+        let entries =
+          if String.trim value = "" then []
+          else String.split_on_char ',' value
+        in
+        let parsed =
+          List.map
+            (fun entry ->
+              match String.split_on_char ':' (String.trim entry) with
+              | [ from_; to_ ] -> (
+                  match
+                    ( int_of_string_opt (String.trim from_),
+                      int_of_string_opt (String.trim to_) )
+                  with
+                  | Some from_, Some to_
+                    when from_ >= 200 && from_ <= 599 && to_ >= 200
+                         && to_ <= 599 ->
+                      Ok (from_, to_)
+                  | _ -> Error entry)
+              | _ -> Error entry)
+            entries
+        in
+        (match
+           List.find_map
+             (function Error entry -> Some entry | Ok _ -> None)
+             parsed
+         with
+         | Some entry ->
+             Error
+               ("statusCodeMapping: invalid entry " ^ entry
+                ^ " (expected from:to, both 200-599)")
+         | None ->
+             Ok
+               (set_field key
+                  (Json.Array
+                     (List.filter_map
+                        (function
+                          | Ok (from_, to_) ->
+                              Some
+                                (Json.Object
+                                   [
+                                     ("from", num_int from_);
+                                     ("to", num_int to_);
+                                   ])
+                          | Error _ -> None)
+                        parsed))
+                  group))
+>>>>>>> cxu100-b
       else if key = "advancedModelMapping" then
-        (* req>provider/group:model,req2>model *)
-        Ok
-          (set_field key
-             (Json.Array
-                (List.filter_map
-                   (fun rule ->
-                     match String.split_on_char '>' rule with
-                     | [ request; target ] -> (
-                         match String.split_on_char ':' target with
-                         | [ target_model ] ->
-                             Some
-                               (Json.Object
-                                  [
-                                    ( "requestModel",
-                                      Json.String
-                                        (String.trim request) );
-                                    ( "targetModel",
-                                      Json.String
-                                        (String.trim target_model)
-                                    );
-                                    ("enabled", Json.Bool true);
-                                  ])
-                         | [ where; target_model ] -> (
-                             match
-                               String.split_on_char '/' where
-                             with
-                             | [ provider; group_name ] ->
-                                 Some
-                                   (Json.Object
-                                      [
-                                        ( "requestModel",
-                                          Json.String
-                                            (String.trim request)
-                                        );
-                                        ( "targetProviderId",
-                                          Json.String
-                                            (String.trim provider)
-                                        );
-                                        ( "targetGroupId",
-                                          Json.String
-                                            (String.trim group_name)
-                                        );
-                                        ( "targetModel",
-                                          Json.String
-                                            (String.trim target_model)
-                                        );
-                                        ("enabled", Json.Bool true);
-                                      ])
-                             | _ -> None)
-                         | _ -> None)
-                     | _ -> None)
-                   (split_csv value)))
-             group)
+        let existing =
+          match get "advancedModelMapping" group with
+          | Some (Json.Array rules) -> rules
+          | _ -> []
+        in
+        Result.map
+          (fun rules -> set_field key (Json.Array rules) group)
+          (parse_advanced_mapping_text ~existing value)
       else if key = "tieredContextRatios" then
-        (* min-max:ratio,...  max empty = infinity *)
-        Ok
-          (set_field key
-             (Json.Array
-                (List.filter_map
-                   (fun tier ->
-                     match String.split_on_char ':' tier with
-                     | [ range; ratio ] -> (
-                         match String.split_on_char '-' range with
-                         | [ min_tokens; max_tokens ] -> (
-                             match
-                               ( int_of_string_opt
-                                   (String.trim min_tokens),
-                                 float_of_string_opt
-                                   (String.trim ratio) )
-                             with
-                             | Some min_tokens, Some ratio ->
-                                 Some
-                                   (Json.Object
-                                      [
-                                        ( "minTokens",
-                                          num_int min_tokens );
-                                        ( "maxTokens",
-                                          match
-                                            int_of_string_opt
-                                              (String.trim
-                                                 max_tokens)
-                                          with
-                                          | Some max_tokens ->
-                                              num_int max_tokens
-                                          | None -> Json.Null );
-                                        ("ratio", num_float ratio);
-                                      ])
-                             | _ -> None)
-                         | _ -> None)
-                     | _ -> None)
-                   (split_csv value)))
-             group)
+        (* min-max=ratio,... (legacy min-max:ratio read too);
+           max empty = infinity; malformed = error *)
+        List.fold_left
+          (fun acc tier ->
+            match acc with
+            | Error _ -> acc
+            | Ok tiers -> (
+                let range, ratio =
+                  match String.index_opt tier '=' with
+                  | Some index ->
+                      ( String.sub tier 0 index,
+                        String.sub tier (index + 1)
+                          (String.length tier - index - 1) )
+                  | None -> (
+                      match String.rindex_opt tier ':' with
+                      | Some index ->
+                          ( String.sub tier 0 index,
+                            String.sub tier (index + 1)
+                              (String.length tier - index - 1)
+                          )
+                      | None -> (tier, ""))
+                in
+                match String.split_on_char '-' (String.trim range) with
+                | [ min_tokens; max_tokens ] -> (
+                    match
+                      ( int_of_string_opt (String.trim min_tokens),
+                        float_of_string_opt (String.trim ratio) )
+                    with
+                    | Some min_tokens, Some ratio
+                      when min_tokens >= 0 && ratio >= 0.0 ->
+                        let max_tokens =
+                          String.trim max_tokens
+                        in
+                        if
+                          max_tokens <> ""
+                          && int_of_string_opt max_tokens = None
+                        then
+                          Error
+                            ("tieredContextRatios: bad maxTokens                              in: "
+                            ^ tier)
+                        else
+                          Ok
+                            (tiers
+                            @ [
+                                Json.Object
+                                  [
+                                    ( "minTokens",
+                                      num_int min_tokens );
+                                    ( "maxTokens",
+                                      match
+                                        int_of_string_opt
+                                          max_tokens
+                                      with
+                                      | Some max_tokens ->
+                                          num_int max_tokens
+                                      | None -> Json.Null );
+                                    ("ratio", num_float ratio);
+                                  ];
+                              ])
+                    | _ ->
+                        Error
+                          ("tieredContextRatios: expected                            min-max=ratio, got: "
+                          ^ tier))
+                | _ ->
+                    Error
+                      ("tieredContextRatios: expected                        min-max=ratio, got: "
+                      ^ tier)))
+          (Ok []) (mapping_entries value)
+        |> Result.map (fun tiers ->
+               set_field key (Json.Array tiers) group)
       else
         assign ~numeric:group_numeric_fields
           ~bools:group_bool_fields ~lists:group_list_fields
           ~strings:group_string_fields group assignment
 
 let assign_provider provider assignment =
-  assign ~numeric:provider_numeric_fields
-    ~bools:provider_bool_fields ~lists:provider_list_fields
-    ~strings:provider_string_fields provider assignment
+  match String.index_opt assignment '=' with
+  | Some index
+    when field_alias
+           (String.trim (String.sub assignment 0 index))
+         = "modelRates" ->
+      let value =
+        String.sub assignment (index + 1)
+          (String.length assignment - index - 1)
+      in
+      Result.map
+        (fun rates -> set_field "modelRates" rates provider)
+        (parse_model_rates value)
+  | _ ->
+      assign ~numeric:provider_numeric_fields
+        ~bools:provider_bool_fields ~lists:provider_list_fields
+        ~strings:provider_string_fields provider assignment
 
 let assign_all assign_one json assignments =
   List.fold_left
@@ -856,6 +1301,163 @@ let dedup_strings values =
       else acc @ [ value ])
     [] values
 
+(* parseQuickManualModelsText: comma / fullwidth comma /
+   enumeration comma / whitespace separated, deduped *)
+let parse_manual_models text =
+  let buf = Buffer.create (String.length text) in
+  let rec go i =
+    if i < String.length text then begin
+      let c = text.[i] in
+      if c = ',' || c = ' ' || c = '\t' || c = '\n' || c = '\r'
+      then begin
+        Buffer.add_char buf ',';
+        go (i + 1)
+      end
+      else if
+        (* U+FF0C fullwidth comma / U+3001 enumeration comma *)
+        i + 2 < String.length text
+        && Char.code c = 0xEF
+        && Char.code text.[i + 1] = 0xBC
+        && Char.code text.[i + 2] = 0x8C
+      then begin
+        Buffer.add_char buf ',';
+        go (i + 3)
+      end
+      else if
+        i + 2 < String.length text
+        && Char.code c = 0xE3
+        && Char.code text.[i + 1] = 0x80
+        && Char.code text.[i + 2] = 0x81
+      then begin
+        Buffer.add_char buf ',';
+        go (i + 3)
+      end
+      else begin
+        Buffer.add_char buf c;
+        go (i + 1)
+      end
+    end
+  in
+  go 0;
+  dedup_strings (split_csv (Buffer.contents buf))
+
+(* isLikelyImageModel / filterModelsForGroup (web) *)
+let is_likely_image_model model =
+  let lower = String.lowercase_ascii (String.trim model) in
+  let word_bounded needle =
+    let n = String.length needle and h = String.length lower in
+    let is_word c =
+      (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c = '_'
+    in
+    let rec go i =
+      i + n <= h
+      && ((String.sub lower i n = needle
+           && (i = 0 || not (is_word lower.[i - 1]))
+           && (i + n = h || not (is_word lower.[i + n])))
+          || go (i + 1))
+    in
+    go 0
+  in
+  List.exists word_bounded
+    [
+      "image"; "img"; "nano-banana"; "nano_banana"; "flux";
+      "midjourney"; "mj"; "dall-e"; "dall_e"; "stable-diffusion";
+      "stable_diffusion"; "sdxl"; "hidream"; "ideogram";
+      "recraft"; "imagen"; "seedream"; "kolors"; "kling";
+      "jimeng";
+    ]
+  || List.mem lower
+       [
+         "gpt-image-2-1k"; "gpt-image-2-2k"; "gpt-image-2-4k";
+         "gpt-image-2-async"; "gemini-3-pro-image-preview";
+         "gemini-3.1-flash-image-preview"; "nano_banana_2";
+         "nano_banana_pro";
+       ]
+
+let filter_models_for_kind kind models =
+  let wants_image = kind = "image" in
+  dedup_strings models
+  |> List.filter (fun model ->
+         is_likely_image_model model = wants_image)
+
+(* fetched-models toggle (axonhub semantics): selected
+   already-in-group models are removed, selected new models
+   are added, unselected current models are kept *)
+let toggle_fetched_models ~kind ~current ~selected =
+  let current = filter_models_for_kind kind current in
+  let selected = filter_models_for_kind kind selected in
+  let kept =
+    List.filter (fun model -> not (List.mem model selected)) current
+  in
+  let added =
+    List.filter (fun model -> not (List.mem model current)) selected
+  in
+  filter_models_for_kind kind (kept @ added)
+
+(* curl config-file escaping: backslash first, then quote;
+   CR/LF can never appear inside a quoted config value *)
+let curl_config_escape text =
+  let buf = Buffer.create (String.length text + 8) in
+  String.iter
+    (fun c ->
+      match c with
+      | '\\' -> Buffer.add_string buf "\\\\"
+      | '"' -> Buffer.add_string buf "\\\""
+      | '\n' -> Buffer.add_string buf "\\n"
+      | '\r' -> Buffer.add_string buf "\\r"
+      | c -> Buffer.add_char buf c)
+    text;
+  Buffer.contents buf
+
+(* /v<digits> as a whole path segment (v2.example.com and
+   /v2beta do not count as versioned) *)
+let has_version_segment text =
+  let lower = String.lowercase_ascii text in
+  let len = String.length lower in
+  let rec go i =
+    if i + 2 >= len then false
+    else if
+      lower.[i] = '/' && lower.[i + 1] = 'v'
+      && lower.[i + 2] >= '0' && lower.[i + 2] <= '9'
+    then
+      let rec digits j =
+        if j < len && lower.[j] >= '0' && lower.[j] <= '9' then
+          digits (j + 1)
+        else j
+      in
+      let stop = digits (i + 2) in
+      stop = len || lower.[stop] = '/' || go (i + 1)
+    else go (i + 1)
+  in
+  go 0
+
+let url_decode_segment text =
+  let buf = Buffer.create (String.length text) in
+  let hex c =
+    if c >= '0' && c <= '9' then Char.code c - Char.code '0'
+    else if c >= 'a' && c <= 'f' then Char.code c - Char.code 'a' + 10
+    else if c >= 'A' && c <= 'F' then Char.code c - Char.code 'A' + 10
+    else -1
+  in
+  let rec go i =
+    if i < String.length text then begin
+      if
+        text.[i] = '%' && i + 2 < String.length text
+        && hex text.[i + 1] >= 0 && hex text.[i + 2] >= 0
+      then begin
+        Buffer.add_char buf
+          (Char.chr (hex text.[i + 1] * 16 + hex text.[i + 2]));
+        go (i + 3)
+      end
+      else begin
+        Buffer.add_char buf text.[i];
+        go (i + 1)
+      end
+    end
+  in
+  go 0;
+  Buffer.contents buf
+
 let group_keys provider group =
   let keys = dedup_strings (get_strings "keys" group) in
   match get_string_default "credentialMode" "group" group with
@@ -877,7 +1479,8 @@ let is_free_group provider group =
   get_string_default "authType" "inherit" group = "none"
   || List.mem (group_id group)
        [ "opencode-free"; "opencode"; "cline-free"; "kilocode";
-         "d2api" ]
+         "d2api"; "freebuff" ]
+  || provider_id provider = "freebuff"
   || List.exists
        (fun needle ->
          let n = String.length needle in
@@ -887,8 +1490,275 @@ let is_free_group provider group =
          in
          go 0)
        
-       [ "opencode.ai"; "kilo.ai"; "cline.bot"; "freebuff" ]
+       [ "opencode.ai"; "kilo.ai"; "cline.bot"; "freebuff";
+         "codebuff.com" ]
   || provider_id provider = "opencode-free"
+
+(* ---- local cline / freebuff tokens ----
+   Reference resolveLocalClineToken /
+   resolveLocalFreebuffCredentials: a keyless cline-free or
+   freebuff group borrows the token the official client
+   already stored on this machine. Without one the gateway
+   must say so explicitly instead of forwarding keyless and
+   surfacing a bare upstream 401. *)
+let contains_sub haystack needle =
+  let n = String.length needle and h = String.length haystack in
+  let rec go i =
+    i + n <= h && (String.sub haystack i n = needle || go (i + 1))
+  in
+  n = 0 || go 0
+
+let is_cline_group provider group =
+  group_id group = "cline-free"
+  || contains_sub (group_base_url provider group) "api.cline.bot"
+
+let is_freebuff_group provider group =
+  group_id group = "freebuff" || provider_id provider = "freebuff"
+  || contains_sub (group_base_url provider group) "codebuff.com"
+
+let home_path parts =
+  List.fold_left Filename.concat (Sys.getenv "HOME") parts
+
+let read_json_file path =
+  if not (Sys.file_exists path) then None
+  else
+    match Json.parse (read_file path) with
+    | Ok json -> Some json
+    | Error _ -> None
+
+let format_cline_token token =
+  let token = String.trim token in
+  if token = "" then ""
+  else if
+    String.length token >= 7 && String.sub token 0 7 = "workos:"
+  then token
+  else "workos:" ^ token
+
+let cline_token_cache : (string * float) option ref = ref None
+
+let local_cline_token () =
+  match Sys.getenv_opt "CLINE_API_KEY" with
+  | Some token when String.trim token <> "" ->
+      Some (format_cline_token token)
+  | _ -> (
+      let now = Unix.gettimeofday () *. 1000.0 in
+      match !cline_token_cache with
+      | Some (token, expires_at) when expires_at -. now > 300000.0 ->
+          Some token
+      | _ -> (
+          let path =
+            match Sys.getenv_opt "CLINE_SETTINGS_PATH" with
+            | Some path when String.trim path <> "" ->
+                String.trim path
+            | _ ->
+                home_path
+                  [ ".cline"; "data"; "settings"; "providers.json" ]
+          in
+          match read_json_file path with
+          | None -> Option.map fst !cline_token_cache
+          | Some json -> (
+              let auth =
+                match get "providers" json with
+                | Some providers -> (
+                    match get "cline" providers with
+                    | Some cline -> (
+                        match get "settings" cline with
+                        | Some settings -> get "auth" settings
+                        | None -> None)
+                    | None -> None)
+                | None -> None
+              in
+              match auth with
+              | None -> Option.map fst !cline_token_cache
+              | Some auth ->
+                  let access =
+                    String.trim
+                      (get_string_default "accessToken" "" auth)
+                  in
+                  let refresh =
+                    String.trim
+                      (get_string_default "refreshToken" "" auth)
+                  in
+                  let expires_at =
+                    Option.value (get_float "expiresAt" auth)
+                      ~default:0.0
+                  in
+                  if
+                    refresh <> ""
+                    && expires_at > 0.0
+                    && expires_at -. now < 300000.0
+                  then begin
+                    (* refresh via curl config on stdin; the
+                       refreshed token is cached in memory
+                       only, the cline settings file is not
+                       rewritten *)
+                    let body =
+                      Json.to_string
+                        (Json.Object
+                           [
+                             ("refreshToken", Json.String refresh);
+                             ( "grantType",
+                               Json.String "refresh_token" );
+                           ])
+                    in
+                    let result =
+                      try
+                        let config_path, config_oc =
+                          Filename.open_temp_file
+                            ~mode:[ Open_wronly ] "cxu-curl" ".conf"
+                        in
+                        Unix.chmod config_path 0o600;
+                        output_string config_oc
+                          "header = \"Content-Type: application/json\"\n";
+                        output_string config_oc
+                          "header = \"User-Agent: Cline/4.1.16\"\n";
+                        output_string config_oc
+                          "header = \"X-CLIENT-TYPE: vscode\"\n";
+                        output_string config_oc
+                          "header = \"X-CLIENT-VERSION: 4.1.16\"\n";
+                        output_string config_oc
+                          "header = \"X-CORE-VERSION: 4.1.16\"\n";
+                        output_string config_oc
+                          "url = \"https://api.cline.bot/api/v1/auth/refresh\"\n";
+                        close_out config_oc;
+                        let ic, oc, ec =
+                          Unix.open_process_args_full "curl"
+                            [|
+                              "curl"; "-s"; "-m"; "10"; "-K";
+                              config_path; "--data-binary"; "@-";
+                            |]
+                            (Unix.environment ())
+                        in
+                        Fun.protect
+                          ~finally:(fun () ->
+                            ignore
+                              (Unix.close_process_full
+                                 (ic, oc, ec));
+                            try Sys.remove config_path
+                            with Sys_error _ -> ())
+                          (fun () ->
+                            output_string oc body;
+                            close_out oc;
+                            let buf = Buffer.create 1024 in
+                            (try
+                               while true do
+                                 Buffer.add_channel buf ic 4096
+                               done
+                             with End_of_file -> ());
+                            Buffer.contents buf)
+                      with Unix.Unix_error _ | Sys_error _ -> ""
+                    in
+                    match Json.parse result with
+                    | Ok json ->
+                        let data =
+                          match get "data" json with
+                          | Some (Json.Object _ as data) -> data
+                          | _ -> json
+                        in
+                        let fresh =
+                          String.trim
+                            (get_string_default "accessToken" ""
+                               data)
+                        in
+                        if fresh <> "" then begin
+                          let token = format_cline_token fresh in
+                          let expires_at =
+                            match get_float "expiresAt" data with
+                            | Some value when value > 0.0 -> value
+                            | _ -> now +. 3600000.0
+                          in
+                          cline_token_cache :=
+                            Some (token, expires_at);
+                          Some token
+                        end
+                        else if access <> "" then
+                          Some (format_cline_token access)
+                        else None
+                    | Error _ ->
+                        if access <> "" then
+                          Some (format_cline_token access)
+                        else None
+                  end
+                  else if access <> "" then begin
+                    let token = format_cline_token access in
+                    cline_token_cache := Some (token, expires_at);
+                    Some token
+                  end
+                  else None)))
+
+let local_freebuff_token () =
+  let from_env name =
+    match Sys.getenv_opt name with
+    | Some token when String.trim token <> "" ->
+        Some (String.trim token)
+    | _ -> None
+  in
+  match from_env "FREEBUFF_API_KEY" with
+  | Some _ as token -> token
+  | None -> (
+      match from_env "CODEBUFF_API_KEY" with
+      | Some _ as token -> token
+      | None -> (
+          let path =
+            match Sys.getenv_opt "FREEBUFF_CREDENTIALS_PATH" with
+            | Some path when String.trim path <> "" ->
+                String.trim path
+            | _ -> (
+                match Sys.getenv_opt "MANICODE_CREDENTIALS_PATH" with
+                | Some path when String.trim path <> "" ->
+                    String.trim path
+                | _ ->
+                    home_path
+                      [ ".config"; "manicode"; "credentials.json" ])
+          in
+          match read_json_file path with
+          | Some json -> (
+              match get "default" json with
+              | Some entry ->
+                  let token =
+                    String.trim
+                      (get_string_default "authToken" "" entry)
+                  in
+                  if token = "" then None else Some token
+              | None -> None)
+          | None -> None))
+
+(* Effective credential pool: configured keys, else the
+   local cline/freebuff token. [local_token_missing] names
+   the explicit error when such a group has neither. *)
+let effective_keys provider group =
+  let raw = dedup_strings (get_strings "keys" group) in
+  if
+    get_string_default "credentialMode" "group" group = "provider"
+  then group_keys provider group
+  else if raw <> [] then raw
+  else if is_cline_group provider group then
+    (* local token before the provider-key fallback
+       (resolveGroupApiKeys) *)
+    match local_cline_token () with
+    | Some token -> [ token ]
+    | None -> group_keys provider group
+  else if is_freebuff_group provider group then
+    match local_freebuff_token () with
+    | Some token -> [ token ]
+    | None -> group_keys provider group
+  else group_keys provider group
+
+let local_token_missing provider group =
+  if effective_keys provider group <> [] then None
+  else if is_cline_group provider group then
+    match local_cline_token () with
+    | Some _ -> None
+    | None ->
+        Some
+          "cxu: no local Cline token found            (~/.cline/data/settings/providers.json or            CLINE_API_KEY); log in with Cline or add a key to            the group"
+  else if is_freebuff_group provider group then
+    match local_freebuff_token () with
+    | Some _ -> None
+    | None ->
+        Some
+          "cxu: no local Freebuff token found            (~/.config/manicode/credentials.json or            FREEBUFF_API_KEY); log in with Freebuff or add a            key to the group"
+  else None
 
 let shell_quote text =
   "'" ^ String.concat "'\\''" (String.split_on_char '\'' text) ^ "'"
@@ -958,19 +1828,7 @@ let prepare_models_endpoint protocol raw_base =
       in
       trimmed ^ "/api/paas/v4/models"
   else if raw then base ^ "/models"
-  else if
-    contains "/v1/"
-    || Filename.check_suffix base "/v1"
-    ||
-    let rec versioned i =
-      (* /v<digits> segment *)
-      i + 2 < String.length lower
-      && (lower.[i] = '/' && lower.[i + 1] = 'v'
-          && lower.[i + 2] >= '0' && lower.[i + 2] <= '9'
-          || versioned (i + 1))
-    in
-    versioned 0
-  then base ^ "/models"
+  else if has_version_segment base then base ^ "/models"
   else base ^ "/v1/models"
 
 (* parseModelDescriptors + modelCapabilities: reasoning
@@ -1061,7 +1919,7 @@ let fetch_models_full provider group =
     let protocol = group_protocol group in
     let url = prepare_models_endpoint protocol base in
     let key =
-      match group_keys provider group with
+      match effective_keys provider group with
       | first :: _ -> first
       | [] -> ""
     in
@@ -1070,8 +1928,15 @@ let fetch_models_full provider group =
     in
     let headers, url =
       if key = "" || auth_type = "none" then ([], url)
+      else if
+        auth_type = "google_query_key" && protocol = "gemini"
+      then ([], url ^ "?key=" ^ uri_encode_component key)
       else if auth_type = "google_query_key" then
-        ([], url ^ "?key=" ^ key)
+<<<<<<< HEAD
+        ([], url ^ "?key=" ^ uri_encode_component key)
+=======
+        ([ "x-goog-api-key: " ^ key ], url)
+>>>>>>> cxu100-b
       else
         let bearer = [ "Authorization: Bearer " ^ key ] in
         if
@@ -1095,14 +1960,17 @@ let fetch_models_full provider group =
     let ic, oc, _ec =
       Unix.open_process_args_full "curl"
         [|
-          "curl"; "-sS"; "-m"; "12"; "-K"; "-"; "-w";
+<<<<<<< HEAD
+          "curl"; "-sS"; "-L"; "--max-filesize"; "10485760";
+          "-m"; "12"; "-K"; "-"; "-w";
+=======
+          "curl"; "-s"; "-m"; "12"; "-K"; "-"; "-w";
+>>>>>>> cxu100-b
           "\nCXU_HTTP_STATUS:%{http_code}";
         |]
         (Unix.environment ())
     in
-    let config_escape text =
-      String.concat "\\\"" (String.split_on_char '"' text)
-    in
+    let config_escape = curl_config_escape in
     output_string oc
       ("header = \"Accept: application/json\"\n"
        ^ "header = \"User-Agent: claude-cli/1.0.0 (external, cli)\"\n"
@@ -1260,6 +2128,8 @@ let stats_path () =
   | Some path when path <> "" -> path
   | _ -> Filename.concat (config_dir ()) "cxu-requests.jsonl"
 
+let suppress_gateway_start = ref false
+
 let gateway_enabled store =
   match get "gateway" store with
   | Some gateway -> get_bool "enabled" gateway <> Some false
@@ -1279,13 +2149,7 @@ let ensure_gateway_token store =
   match gateway_token store with
   | Some token when token <> "" -> (store, token)
   | _ ->
-      Random.self_init ();
-      let token =
-        Printf.sprintf "cxu-%08x%08x%08x"
-          (Random.int 0x3fffffff) (Random.int 0x3fffffff)
-          (int_of_float (Unix.gettimeofday () *. 1000.0)
-           land 0x3fffffff)
-      in
+      let token = "cxu-" ^ secure_random_hex 24 in
       let gateway =
         match get "gateway" store with
         | Some (Json.Object _ as json) -> json
@@ -1315,9 +2179,17 @@ let http_get_local port path =
     Unix.setsockopt_float sock Unix.SO_RCVTIMEO 2.0;
     Unix.connect sock
       (Unix.ADDR_INET (Unix.inet_addr_of_string "127.0.0.1", port));
+    let auth =
+      match
+        try gateway_token (load_store ()) with Failure _ -> None
+      with
+      | Some token when token <> "" ->
+          "Authorization: Bearer " ^ token ^ "\r\n"
+      | _ -> ""
+    in
     let request =
-      "GET " ^ path
-      ^ " HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+      "GET " ^ path ^ " HTTP/1.1\r\nHost: 127.0.0.1\r\n" ^ auth
+      ^ "Connection: close\r\n\r\n"
     in
     ignore (Unix.write sock (Bytes.of_string request) 0
               (String.length request));
@@ -1391,8 +2263,16 @@ let npm_of_protocol = function
   | "gemini" -> "@ai-sdk/google"
   | _ -> "@ai-sdk/openai-compatible"
 
+(* Length-prefixed so provider "a-b"/group "c" and provider
+   "a"/group "b-c" cannot collide on one config entry. *)
 let entry_id provider group =
-  "cxu-" ^ provider_id provider ^ "-" ^ group_id group
+  let provider = provider_id provider in
+  Printf.sprintf "cxu-%d-%s-%s" (String.length provider) provider
+    (group_id group)
+
+let auto_entry_id provider =
+  let provider = provider_id provider in
+  Printf.sprintf "cxu-auto-%d-%s" (String.length provider) provider
 
 let pick_key store provider group =
   let keys = group_keys provider group in
@@ -1403,32 +2283,13 @@ let pick_key store provider group =
       match get_string_default "keyMode" "polling" group with
       | "single" -> (store, List.hd keys)
       | "random" ->
-          Random.self_init ();
-          (store, List.nth keys (Random.int (List.length keys)))
+          (store, List.nth keys (random_index (List.length keys)))
       | _ ->
-          let cursor_key = entry_id provider group in
-          let cursors =
-            match get "cursors" store with
-            | Some (Json.Object fields) -> fields
-            | _ -> []
+          let start =
+            cursor_start (entry_id provider group)
+              (List.length keys) ~advance:true
           in
-          let cursor =
-            match List.assoc_opt cursor_key cursors with
-            | Some (Json.Number text) ->
-                Option.value (int_of_string_opt text) ~default:0
-            | _ -> 0
-          in
-          let key = List.nth keys (cursor mod List.length keys) in
-          let store =
-            set_field "cursors"
-              (Json.Object
-                 ((cursor_key, num_int (cursor + 1))
-                 :: List.filter
-                      (fun (name, _) -> name <> cursor_key)
-                      cursors))
-              store
-          in
-          (store, key))
+          (store, List.nth keys start))
 
 let model_entry group model =
   let mapping =
@@ -1442,20 +2303,66 @@ let model_entry group model =
           rules
     | _ -> None
   in
-  let context = get_int "contextWindow" group in
+  let caps =
+    match get "modelCapabilities" group with
+    | Some caps -> (
+        match get model caps with
+        | Some (Json.Object _ as json) -> Some json
+        | _ -> None)
+    | None -> None
+  in
+  let cap_int field =
+    Option.bind caps (fun caps ->
+        match get_int field caps with
+        | Some value when value > 0 -> Some value
+        | _ -> None)
+  in
+  let context =
+    match get_int "contextWindow" group with
+    | Some value when value >= 1024 -> Some value
+    | _ -> cap_int "contextWindow"
+  in
+  let output = cap_int "maxOutputTokens" in
+  let efforts =
+    match caps with
+    | Some caps -> get_strings "reasoningEfforts" caps
+    | None -> []
+  in
   Json.Object
     ((match mapping with
       | Some upstream -> [ ("id", Json.String upstream) ]
       | None -> [])
     @ [ ("name", Json.String model) ]
+    @ (match (context, output) with
+       | None, None -> []
+       | _ ->
+           [
+             ( "limit",
+               Json.Object
+                 ((match context with
+                   | Some value -> [ ("context", num_int value) ]
+                   | None -> [])
+                 @
+                 match output with
+                 | Some value -> [ ("output", num_int value) ]
+                 | None -> []) );
+           ])
     @
-    match context with
-    | Some context when context > 0 ->
-        [
-          ( "limit",
-            Json.Object [ ("context", num_int context) ] );
-        ]
-    | _ -> [])
+    if efforts = [] then []
+    else
+      [
+        ( "variants",
+          Json.Object
+            (List.map
+               (fun effort ->
+                 ( effort,
+                   Json.Object
+                     [
+                       ( "reasoningEffort",
+                         Json.String effort );
+                     ] ))
+               efforts) );
+      ])
 
 (* sync model list: group models plus mapping from/to and
    enabled advanced requestModels, so mapped names are
@@ -1504,7 +2411,16 @@ let sync store =
       let existing =
         match get "provider" config with
         | Some (Json.Object fields) -> fields
-        | _ -> []
+        | Some _ -> []
+        | None -> []
+      in
+      let provider_field_error =
+        match get "provider" config with
+        | Some (Json.Object _) | None -> None
+        | Some _ ->
+            Some
+              (path
+             ^ ": provider must be a JSON object (refusing to                discard it)")
       in
       let kept =
         List.filter
@@ -1518,7 +2434,8 @@ let sync store =
       let entries = ref [] in
       let warnings = ref [] in
       let gateway =
-        if gateway_enabled !store then
+        if gateway_enabled !store && not !suppress_gateway_start
+        then
           match ensure_gateway () with
           | Ok port -> Some port
           | Error message ->
@@ -1545,7 +2462,7 @@ let sync store =
               then begin
                 let models = sync_models group in
                 if
-                  group_keys provider group = []
+                  effective_keys provider group = []
                   && get_string_default "authType" "inherit"
                        group
                      <> "none"
@@ -1578,7 +2495,9 @@ let sync store =
                     | Some port ->
                         Printf.sprintf
                           "http://127.0.0.1:%d/cxu/%s/%s" port
-                          (provider_id provider) (group_id group)
+                          (uri_encode_component
+                             (provider_id provider))
+                          (uri_encode_component (group_id group))
                     | None ->
                         (* direct sync: override is the
                            complete endpoint path template;
@@ -1722,7 +2641,7 @@ let sync store =
                    |> List.sort_uniq String.compare
                  in
                  entries :=
-                   ( "cxu-" ^ provider_id provider ^ "-auto",
+                   ( auto_entry_id provider,
                      Json.Object
                        [
                          ( "npm",
@@ -1739,7 +2658,9 @@ let sync store =
                                  Json.String
                                    (Printf.sprintf
                                       "http://127.0.0.1:%d/cxu/%s/auto"
-                                      port (provider_id provider))
+                                      port
+                                      (uri_encode_component
+                                         (provider_id provider)))
                                );
                                ( "apiKey",
                                  Json.String gateway_key );
@@ -1760,42 +2681,84 @@ let sync store =
                end)
              (active_providers !store)
        | None -> ());
-      let config =
-        set_field "provider"
-          (Json.Object (kept @ List.rev !entries))
-          config
+      let entry_ids = List.map fst !entries in
+      let collision =
+        List.find_opt
+          (fun id ->
+            List.length (List.filter (fun other -> other = id) entry_ids)
+            > 1)
+          entry_ids
       in
-      write_file ~perm:0o600 path
-        (Json.to_string_pretty config ^ "\n");
-      save_store !store;
-      Ok
-        ( List.map fst (List.rev !entries),
-          List.rev !warnings )
+      match (provider_field_error, collision) with
+      | Some message, _ -> Error message
+      | _, Some id ->
+          Error
+            ("cxu sync: provider entry id collision: " ^ id
+           ^ " (rename a provider/group; ids like a-b/c and              a/b-c, or a group named auto, collide)")
+      | None, None ->
+          let config =
+            set_field "provider"
+              (Json.Object (kept @ List.rev !entries))
+              config
+          in
+          (* drop a dangling cxu-* active-model reference *)
+          let config =
+            match get_string "model" config with
+            | Some model
+              when String.length model > 4
+                   && String.sub model 0 4 = "cxu-" -> (
+                match String.index_opt model '/' with
+                | Some slash ->
+                    let entry = String.sub model 0 slash in
+                    if List.mem entry entry_ids then config
+                    else remove_field "model" config
+                | None -> config)
+            | _ -> config
+          in
+          write_file ~perm:0o600 path
+            (Json.to_string_pretty config ^ "\n");
+          save_store !store;
+          Ok (List.rev entry_ids, List.rev !warnings)
 
 let unsync () =
   let path = opencode_config_path () in
   if not (Sys.file_exists path) then Ok []
   else
     match Json.parse (read_file path) with
-    | Ok config ->
-        let existing =
-          match get "provider" config with
-          | Some (Json.Object fields) -> fields
-          | _ -> []
-        in
-        let removed, kept =
-          List.partition
-            (fun (name, _) ->
-              String.length name >= 4
-              && String.sub name 0 4 = "cxu-")
-            existing
-        in
-        let config =
-          set_field "provider" (Json.Object kept) config
-        in
-        write_file ~perm:0o600 path
-          (Json.to_string_pretty config ^ "\n");
-        Ok (List.map fst removed)
+    | Ok (Json.Object _ as config) -> (
+        match get "provider" config with
+        | Some (Json.Object _) | None ->
+            let existing =
+              match get "provider" config with
+              | Some (Json.Object fields) -> fields
+              | _ -> []
+            in
+            let removed, kept =
+              List.partition
+                (fun (name, _) ->
+                  String.length name >= 4
+                  && String.sub name 0 4 = "cxu-")
+                existing
+            in
+            let config =
+              set_field "provider" (Json.Object kept) config
+            in
+            let config =
+              match get_string "model" config with
+              | Some model
+                when String.length model > 4
+                     && String.sub model 0 4 = "cxu-" ->
+                  remove_field "model" config
+              | _ -> config
+            in
+            write_file ~perm:0o600 path
+              (Json.to_string_pretty config ^ "\n");
+            Ok (List.map fst removed)
+        | Some _ ->
+            Error
+              (path
+             ^ ": provider must be a JSON object (refusing to                discard it)"))
+    | Ok _ -> Error (path ^ " is not a JSON object")
     | Error error ->
         Error
           (path ^ " parse failed: " ^ Json.error_to_string error)
@@ -1806,13 +2769,29 @@ let gateway_mutex = Mutex.create ()
 let rate_windows : (string, float list) Hashtbl.t =
   Hashtbl.create 16
 
-let log_request ?usage provider group model key status started =
+(* Normalized token usage (tokenUsage.ts): input is
+   inclusive of cache read/write, output inclusive of
+   reasoning. *)
+type token_usage = {
+  input_tokens : int;
+  cached_input_tokens : int;
+  cache_write_input_tokens : int;
+  output_tokens : int;
+  reasoning_output_tokens : int;
+}
+
+(* One line per client request (not per attempt): the final
+   status is the upstream status before statusCodeMapping,
+   [ms] is the measured wall time of the whole request.
+   Rotates to <path>.1 past CXU_STATS_MAX_BYTES (5MB). *)
+let log_request ~provider_id ~group_id ~model ~key ~status ~started
+    ~ratio ~attempts ?usage ?cost () =
   let entry =
     Json.Object
       ([
          ("at", num_int (now_ms ()));
-         ("provider", Json.String (provider_id provider));
-         ("group", Json.String (group_id group));
+         ("provider", Json.String provider_id);
+         ("group", Json.String group_id);
          ("model", Json.String model);
          ("key", Json.String (mask_key key));
          ("status", num_int status);
@@ -1820,32 +2799,52 @@ let log_request ?usage provider group model key status started =
            num_int
              (int_of_float
                 ((Unix.gettimeofday () -. started) *. 1000.)) );
-         ( "ratio",
-           num_float
-             (Option.value (get_float "groupRatio" group)
-                ~default:1.0) );
+         ("ratio", num_float ratio);
+         ("attempts", num_int attempts);
        ]
+      @ (match usage with
+         | Some usage ->
+             [
+               ("inputTokens", num_int usage.input_tokens);
+               ( "cachedInputTokens",
+                 num_int usage.cached_input_tokens );
+               ( "cacheWriteInputTokens",
+                 num_int usage.cache_write_input_tokens );
+               ("outputTokens", num_int usage.output_tokens);
+             ]
+         | None -> [])
       @
-      match usage with
-      | Some (input_tokens, output_tokens, cost_usd) ->
-          [
-            ("inputTokens", num_int input_tokens);
-            ("outputTokens", num_int output_tokens);
-            ("costUsd", num_float cost_usd);
-          ]
+      match cost with
+      | Some cost -> [ ("costUsd", num_float cost) ]
       | None -> [])
   in
   Mutex.lock gateway_mutex;
-  (try
-     let oc =
-       open_out_gen
-         [ Open_wronly; Open_creat; Open_append ]
-         0o600 (stats_path ())
-     in
-     output_string oc (Json.to_string entry ^ "\n");
-     close_out oc
-   with Sys_error _ -> ());
-  Mutex.unlock gateway_mutex
+  Fun.protect
+    ~finally:(fun () -> Mutex.unlock gateway_mutex)
+    (fun () ->
+      try
+        let path = stats_path () in
+        let limit =
+          match Sys.getenv_opt "CXU_STATS_MAX_BYTES" with
+          | Some text ->
+              Option.value (int_of_string_opt text)
+                ~default:5000000
+          | None -> 5000000
+        in
+        (try
+           let size = (Unix.stat path).Unix.st_size in
+           if limit > 0 && size >= limit then
+             Unix.rename path (path ^ ".1")
+         with Unix.Unix_error _ -> ());
+        let oc =
+          open_out_gen
+            [ Open_wronly; Open_creat; Open_append ]
+            0o600 path
+        in
+        Fun.protect
+          ~finally:(fun () -> close_out_noerr oc)
+          (fun () -> output_string oc (Json.to_string entry ^ "\n"))
+      with Sys_error _ | Unix.Unix_error _ -> ())
 
 let read_until sock marker =
   let buf = Buffer.create 8192 in
@@ -1968,6 +2967,20 @@ let error_body message =
              ] );
        ])
 
+let error_body_code message code =
+  Json.to_string
+    (Json.Object
+       [
+         ( "error",
+           Json.Object
+             [
+               ("message", Json.String message);
+               ("type", Json.String "cxu_gateway_error");
+               ("code", Json.String code);
+             ] );
+         ("code", Json.String code);
+       ])
+
 let header_value headers name =
   List.find_map
     (fun (key, value) ->
@@ -1988,19 +3001,53 @@ let parse_headers lines =
       | None -> None)
     lines
 
+let dedup_headers headers =
+  List.fold_left
+    (fun acc (name, value) ->
+      List.filter
+        (fun (other, _) ->
+          String.lowercase_ascii other
+          <> String.lowercase_ascii name)
+        acc
+      @ [ (name, value) ])
+    [] headers
+
 (* upstreamHeaders auth (relayProtocolGateway.ts): bearer
    for bearer/inherit/openai protocols; anthropic and
    google add their native header ON TOP of Authorization
-   (dual headers), authType=none sends nothing *)
+   (dual headers), authType=none sends nothing. The google
+   query key is gemini-only and URL-encoded; other
+   protocols fall back to the x-goog-api-key header.
+   Cline/freebuff local tokens carry their client identity
+   headers even when authType=none (the token only exists
+   because the local client logged in). *)
 let auth_headers provider group key =
   let protocol = group_protocol group in
   let auth_type =
     get_string_default "authType" "inherit" group
   in
+<<<<<<< HEAD
   ignore provider;
   if key = "" || auth_type = "none" then ([], None)
-  else if auth_type = "google_query_key" then ([], Some key)
+  else if auth_type = "google_query_key" then
+    ([], Some (uri_encode_component key))
+=======
+  if key = "" then ([], None)
+  else if is_freebuff_group provider group then
+    ( [
+        ("Authorization", "Bearer " ^ key);
+        ("x-codebuff-api-key", key);
+      ],
+      None )
+  else if auth_type = "none" then ([], None)
+  else if auth_type = "google_query_key" && protocol = "gemini"
+  then ([], Some key)
+>>>>>>> cxu100-b
   else
+    let key =
+      if is_cline_group provider group then format_cline_token key
+      else key
+    in
     let bearer = [ ("Authorization", "Bearer " ^ key) ] in
     let headers =
       if
@@ -2025,6 +3072,7 @@ let auth_headers provider group key =
     let headers =
       if
         auth_type = "google_api_key"
+        || auth_type = "google_query_key"
         || (auth_type = "inherit" && protocol = "gemini")
       then
         headers
@@ -2034,19 +3082,23 @@ let auth_headers provider group key =
           ]
       else headers
     in
-    (* dedup header names, last wins *)
     let headers =
-      List.fold_left
-        (fun acc (name, value) ->
-          List.filter
-            (fun (other, _) ->
-              String.lowercase_ascii other
-              <> String.lowercase_ascii name)
-            acc
-          @ [ (name, value) ])
-        [] headers
+      if is_cline_group provider group then
+        headers
+        @ [
+            ("User-Agent", "Cline/4.1.16");
+            ("HTTP-Referer", "https://cline.bot");
+            ("X-Title", "Cline");
+            ("X-CLIENT-TYPE", "vscode");
+            ("X-CLIENT-VERSION", "4.1.16");
+            ("X-CORE-VERSION", "4.1.16");
+            ( "X-PLATFORM",
+              if Sys.os_type = "Win32" then "win32" else "linux" );
+            ("X-IS-MULTIROOT", "false");
+          ]
+      else headers
     in
-    (headers, None)
+    (dedup_headers headers, None)
 
 let rewrite_model body upstream_model =
   match Json.parse body with
@@ -2206,58 +3258,47 @@ let resolve_mapping store provider group model =
   in
   loop 0 [] provider group model false
 
-(* Ordered key attempts for one request. Polling advances
-   the persisted cursor once per request; the attempt list
-   starts there so a 401/403/429 rotates to the next key. *)
-let key_attempts provider group =
-  let keys = group_keys provider group in
+(* Ordered key attempts for one request (orderedRelayKeys):
+   polling advances the in-memory cursor once per request,
+   random starts anywhere, single starts at 0; every mode
+   returns the whole pool so a rejected key fails over to
+   the next. [advance=false] is a preview (rotate command)
+   and must not move the cursor. *)
+let key_attempts ?(advance = true) provider group =
+  let keys = effective_keys provider group in
   match keys with
   | [] -> []
   | [ only ] -> [ only ]
-  | _ -> (
-      match get_string_default "keyMode" "polling" group with
-      | "single" -> [ List.hd keys ]
-      | "random" ->
-          Random.self_init ();
-          let start = Random.int (List.length keys) in
-          List.init (List.length keys) (fun i ->
-              List.nth keys ((start + i) mod List.length keys))
-      | _ ->
-          Mutex.lock gateway_mutex;
-          let store = load_store () in
-          let cursor_key = entry_id provider group in
-          let cursors =
-            match get "cursors" store with
-            | Some (Json.Object fields) -> fields
-            | _ -> []
-          in
-          let cursor =
-            match List.assoc_opt cursor_key cursors with
-            | Some (Json.Number text) ->
-                Option.value (int_of_string_opt text) ~default:0
-            | _ -> 0
-          in
-          let store =
-            set_field "cursors"
-              (Json.Object
-                 ((cursor_key, num_int (cursor + 1))
-                 :: List.filter
-                      (fun (name, _) -> name <> cursor_key)
-                      cursors))
-              store
-          in
-          save_store store;
-          Mutex.unlock gateway_mutex;
-          List.init (List.length keys) (fun i ->
-              List.nth keys
-                ((cursor + i) mod List.length keys)))
+  | _ ->
+      let start =
+        match get_string_default "keyMode" "polling" group with
+        | "single" -> 0
+        | "random" ->
+            if advance then random_index (List.length keys) else 0
+        | _ ->
+            cursor_start (entry_id provider group)
+              (List.length keys) ~advance
+      in
+      List.init (List.length keys) (fun i ->
+          List.nth keys ((start + i) mod List.length keys))
 
-let rate_limited provider group =
+(* Request limit window: peek at the gate, consume only
+   once the request is actually dispatched upstream, so a
+   request rejected by later validation (protocol, mapping,
+   missing credential) does not burn the window. *)
+let rate_window provider group =
   match
     ( get_int "requestLimit" group,
       get_int "requestIntervalSeconds" group )
   with
   | Some limit, Some interval when limit > 0 && interval > 0 ->
+      Some (limit, interval)
+  | _ -> None
+
+let rate_would_limit provider group =
+  match rate_window provider group with
+  | None -> false
+  | Some (limit, interval) ->
       let key = entry_id provider group in
       let now = Unix.gettimeofday () in
       Mutex.lock gateway_mutex;
@@ -2266,32 +3307,92 @@ let rate_limited provider group =
         |> Option.value ~default:[]
         |> List.filter (fun at -> now -. at < float_of_int interval)
       in
-      let limited = List.length recent >= limit in
-      if not limited then
-        Hashtbl.replace rate_windows key (now :: recent);
+      Hashtbl.replace rate_windows key recent;
       Mutex.unlock gateway_mutex;
-      limited
-  | _ -> false
+      List.length recent >= limit
 
+let rate_consume provider group =
+  match rate_window provider group with
+  | None -> ()
+  | Some (_, interval) ->
+      let key = entry_id provider group in
+      let now = Unix.gettimeofday () in
+      Mutex.lock gateway_mutex;
+      let recent =
+        Hashtbl.find_opt rate_windows key
+        |> Option.value ~default:[]
+        |> List.filter (fun at -> now -. at < float_of_int interval)
+      in
+      Hashtbl.replace rate_windows key (now :: recent);
+      Mutex.unlock gateway_mutex
+
+(* quotaExceeded: a negative (or absent) quota is unlimited *)
 let quota_exceeded json =
   match get_float "quotaUsd" json with
-  | Some quota ->
+  | Some quota when quota >= 0.0 ->
       Option.value (get_float "usedQuotaUsd" json) ~default:0.0
       >= quota
-  | None -> false
+  | _ -> false
 
+(* One upstream attempt via curl -i -L. Headers must arrive
+   within 30s (RELAY_UPSTREAM_HEADERS_TIMEOUT_MS); the body
+   stream itself has no total deadline. The caller owns
+   [close_upstream], which closes every channel, reaps the
+   curl child (no zombies/fd leaks) and removes the 0600
+   config file on every path. *)
+type upstream = {
+  status : int;
+  headers : (string * string) list;
+  ic : in_channel;
+  oc : out_channel;
+  pid : int;
+  config_path : string;
+  body_path : string option;
+  mutable leftover : string;
+  mutable closed : bool;
+}
+
+let close_upstream up =
+  if not up.closed then begin
+    up.closed <- true;
+    (try close_in_noerr up.ic with Sys_error _ -> ());
+    (try close_out_noerr up.oc with Sys_error _ -> ());
+    (try Unix.kill up.pid Sys.sigterm with Unix.Unix_error _ -> ());
+    (try ignore (Unix.waitpid [] up.pid)
+     with Unix.Unix_error _ -> ());
+    (try Sys.remove up.config_path with Sys_error _ -> ());
+    match up.body_path with
+    | Some path -> (try Sys.remove path with Sys_error _ -> ())
+    | None -> ()
+  end
+
+let read_upstream up buf offset length =
+  let pending = String.length up.leftover in
+  if pending > 0 then begin
+    let count = min pending length in
+    Bytes.blit_string up.leftover 0 buf offset count;
+    up.leftover <-
+      String.sub up.leftover count (pending - count);
+    count
+  end
+  else input up.ic buf offset length
+
+exception Upstream_error of string
+
+<<<<<<< HEAD
 (* One upstream attempt via curl -i; returns status,
    response headers, and a body reader channel. *)
-let upstream_attempt ~meth ~url ~headers ~body =
+let upstream_attempt ~timeout ~meth ~url ~headers ~body =
   (* auth headers + url via a 0600 curl config file, never
      argv (ps-visible); deleted once curl has read it *)
+=======
+let upstream_attempt ~meth ~url ~headers ~body =
+>>>>>>> cxu100-b
   let config_path, config_oc =
     Filename.open_temp_file ~mode:[ Open_wronly ] "cxu-curl" ".conf"
   in
   Unix.chmod config_path 0o600;
-  let config_escape text =
-    String.concat "\\\"" (String.split_on_char '"' text)
-  in
+  let config_escape = curl_config_escape in
   output_string config_oc
     (String.concat ""
        (List.map
@@ -2301,9 +3402,10 @@ let upstream_attempt ~meth ~url ~headers ~body =
           headers)
      ^ "url = \"" ^ config_escape url ^ "\"\n");
   close_out config_oc;
+<<<<<<< HEAD
   let args =
-    [ "curl"; "-sS"; "-N"; "-i"; "-m"; "600"; "-X"; meth;
-      "-K"; config_path ]
+    [ "curl"; "-sS"; "-L"; "-N"; "-i"; "-m";
+      string_of_int timeout; "-X"; meth; "-K"; config_path ]
     @ (if body = "" then [] else [ "--data-binary"; "@-" ])
   in
   let ic, oc, _ec =
@@ -2378,26 +3480,435 @@ let max_token_field keys text =
           scan (i + nlen) acc
         end
         else scan (i + 1) acc
+=======
+  let body_path =
+    if body = "" || meth = "HEAD" || meth = "GET" then None
+    else begin
+      let path, oc =
+        Filename.open_temp_file ~mode:[ Open_wronly ] "cxu-body"
+          ".bin"
+>>>>>>> cxu100-b
       in
-      scan 0 acc)
-    0 keys
-
-let usage_of_body text =
-  let input =
-    max_token_field
-      [ "prompt_tokens"; "input_tokens"; "promptTokenCount" ]
+      Unix.chmod path 0o600;
+      output_string oc body;
+      close_out oc;
+      Some path
+    end
+  in
+  let args =
+    [ "curl"; "-s"; "-N"; "-i"; "-L"; "--max-redirs"; "20";
+      "--connect-timeout"; "30" ]
+    @ (if meth = "HEAD" then [ "--head" ] else [ "-X"; meth ])
+    @ [ "-K"; config_path ]
+    @ (match body_path with
+       | Some path -> [ "--data-binary"; "@" ^ path ]
+       | None -> [])
+  in
+  let stdin_rd, stdin_wr = Unix.pipe () in
+  let stdout_rd, stdout_wr = Unix.pipe () in
+  let devnull =
+    Unix.openfile "/dev/null" [ Unix.O_WRONLY ] 0
+  in
+  let pid =
+    try
+      Unix.create_process "curl" (Array.of_list args) stdin_rd
+        stdout_wr devnull
+    with error ->
+      Unix.close stdin_rd;
+      Unix.close stdin_wr;
+      Unix.close stdout_rd;
+      Unix.close stdout_wr;
+      Unix.close devnull;
+      (try Sys.remove config_path with Sys_error _ -> ());
+      (match body_path with
+       | Some path -> (try Sys.remove path with Sys_error _ -> ())
+       | None -> ());
+      raise error
+  in
+  Unix.close stdin_rd;
+  Unix.close stdout_wr;
+  Unix.close devnull;
+  let ic = Unix.in_channel_of_descr stdout_rd in
+  let oc = Unix.out_channel_of_descr stdin_wr in
+  let up =
+    {
+      status = 0;
+      headers = [];
+      ic;
+      oc;
+      pid;
+      config_path;
+      body_path;
+      leftover = "";
+      closed = false;
+    }
+  in
+  try
+    close_out oc;
+    (* buffered header reader with a 30s deadline *)
+    let deadline = Unix.gettimeofday () +. 30.0 in
+    let pending = ref "" in
+    let fill () =
+      let remaining = deadline -. Unix.gettimeofday () in
+      if remaining <= 0.0 then
+        raise (Upstream_error "upstream headers timed out after 30s");
+      let ready, _, _ =
+        Unix.select [ stdout_rd ] [] [] remaining
+      in
+      if ready = [] then
+        raise (Upstream_error "upstream headers timed out after 30s");
+      let chunk = Bytes.create 16384 in
+      let got = Unix.read stdout_rd chunk 0 16384 in
+      if got = 0 then raise End_of_file;
+      pending := !pending ^ Bytes.sub_string chunk 0 got
+    in
+    let read_line () =
+      let rec go () =
+        match String.index_opt !pending '\n' with
+        | Some index ->
+            let line = String.sub !pending 0 index in
+            pending :=
+              String.sub !pending (index + 1)
+                (String.length !pending - index - 1);
+            String.trim line
+        | None ->
+            fill ();
+            go ()
+      in
+      go ()
+    in
+    let read_exact count =
+      while String.length !pending < count do
+        fill ()
+      done;
+      let text = String.sub !pending 0 count in
+      pending :=
+        String.sub !pending count (String.length !pending - count);
       text
+    in
+    let skip_body headers =
+      let transfer =
+        Option.value (header_value headers "transfer-encoding")
+          ~default:""
+        |> String.lowercase_ascii
+      in
+      if contains_sub transfer "chunked" then begin
+        let rec chunks () =
+          let size_text = read_line () in
+          let size =
+            int_of_string_opt
+              ("0x"
+              ^ (match String.split_on_char ';' size_text with
+                 | first :: _ -> String.trim first
+                 | [] -> "0"))
+            |> Option.value ~default:0
+          in
+          if size > 0 then begin
+            ignore (read_exact (size + 2));
+            chunks ()
+          end
+          else begin
+            (* trailer lines until blank *)
+            let rec trailer () =
+              if read_line () <> "" then trailer ()
+            in
+            trailer ()
+          end
+        in
+        chunks ()
+      end
+      else
+        match header_value headers "content-length" with
+        | Some value ->
+            let count =
+              Option.value (int_of_string_opt (String.trim value))
+                ~default:0
+            in
+            if count > 0 then ignore (read_exact count)
+        | None -> ()
+    in
+    let rec read_block last_redirect =
+      let status_line =
+        try read_line ()
+        with End_of_file -> (
+          match last_redirect with
+          | Some (status, headers) ->
+              (* curl did not follow (no Location/max-redirs):
+                 the redirect itself is the response *)
+              raise
+                (Upstream_error
+                   (Printf.sprintf "redirect:%d:%s" status
+                      (String.concat "\n"
+                         (List.map
+                            (fun (name, value) ->
+                              name ^ ": " ^ value)
+                            headers))))
+          | None -> raise End_of_file)
+      in
+      let rec read_headers acc =
+        let line = read_line () in
+        if line = "" then List.rev acc
+        else read_headers (line :: acc)
+      in
+      let header_lines = read_headers [] in
+      let status =
+        match String.split_on_char ' ' (String.trim status_line) with
+        | _ :: code :: _ ->
+            Option.value (int_of_string_opt code) ~default:502
+        | _ -> 502
+      in
+      let headers = parse_headers header_lines in
+      if status >= 100 && status < 200 && status <> 101 then
+        read_block last_redirect
+      else if
+        List.mem status [ 301; 302; 303; 307; 308 ]
+        && header_value headers "location" <> None
+      then begin
+        if meth <> "HEAD" then skip_body headers;
+        read_block (Some (status, headers))
+      end
+      else (status, headers)
+    in
+    let status, response_headers =
+      try read_block None
+      with Upstream_error message
+        when String.length message > 9
+             && String.sub message 0 9 = "redirect:" ->
+          let rest =
+            String.sub message 9 (String.length message - 9)
+          in
+          (match String.index_opt rest ':' with
+           | Some index ->
+               let status =
+                 Option.value
+                   (int_of_string_opt (String.sub rest 0 index))
+                   ~default:502
+               in
+               let lines =
+                 String.split_on_char '\n'
+                   (String.sub rest (index + 1)
+                      (String.length rest - index - 1))
+               in
+               (status, parse_headers lines)
+           | None -> raise (Upstream_error message))
+    in
+    { up with status; headers = response_headers; leftover = !pending }
+  with error ->
+    (try Unix.kill pid Sys.sigterm with Unix.Unix_error _ -> ());
+    close_upstream up;
+    raise error
+
+(* ---- usage accounting / pricing / auto-ban ---- *)
+
+(* Structured usage parsing (tokenUsage.ts
+   normalizeTokenUsage): only real usage objects count, so
+   token counts quoted inside message text cannot inflate
+   billing the way substring scanning did. *)
+let usage_int json fields =
+  List.find_map
+    (fun field ->
+      match get_float field json with
+      | Some value when value >= 0.0 -> Some (int_of_float value)
+      | _ -> None)
+    fields
+  |> Option.value ~default:0
+
+let normalize_usage usage =
+  let details name =
+    match get name usage with
+    | Some (Json.Object _ as json) -> json
+    | _ -> Json.Object []
+  in
+  let prompt_details =
+    let first = details "prompt_tokens_details" in
+    if fields_of first <> [] then first
+    else details "input_tokens_details"
+  in
+  let completion_details =
+    let first = details "completion_tokens_details" in
+    if fields_of first <> [] then first
+    else details "output_tokens_details"
+  in
+  let has field = get field usage <> None in
+  let responses_shape =
+    (has "input_tokens_details" || has "output_tokens_details")
+    && not (has "cache_read_input_tokens")
+    && not (has "cache_creation_input_tokens")
+  in
+  let source =
+    if responses_shape then "openai"
+    else if
+      has "cache_read_input_tokens"
+      || has "cache_creation_input_tokens" || has "input_tokens"
+    then "anthropic"
+    else if has "promptTokenCount" || has "cachedContentTokenCount"
+    then "gemini"
+    else "openai"
+  in
+  let input =
+    usage_int usage
+      [ "inputTokens"; "input_tokens"; "prompt_tokens";
+        "promptTokenCount" ]
+  in
+  let cached =
+    let direct =
+      usage_int usage
+        [ "cachedInputTokens"; "cached_input_tokens";
+          "cache_read_input_tokens"; "cached_tokens";
+          "cachedContentTokenCount" ]
+    in
+    if direct > 0 then direct
+    else usage_int prompt_details [ "cached_tokens" ]
+  in
+  let cache_write =
+    let direct =
+      usage_int usage
+        [ "cacheWriteInputTokens"; "cache_write_input_tokens";
+          "cache_creation_input_tokens"; "cache_write_tokens" ]
+    in
+    if direct > 0 then direct
+    else usage_int prompt_details [ "cache_write_tokens" ]
   in
   let output =
-    max_token_field
-      [
-        "completion_tokens";
-        "output_tokens";
-        "candidatesTokenCount";
-      ]
-      text
+    usage_int usage
+      [ "outputTokens"; "output_tokens"; "completion_tokens";
+        "candidatesTokenCount" ]
   in
-  if input = 0 && output = 0 then None else Some (input, output)
+  let reasoning =
+    let direct =
+      usage_int usage
+        [ "reasoningOutputTokens"; "reasoning_output_tokens";
+          "reasoning_tokens"; "reasoningTokenCount" ]
+    in
+    if direct > 0 then direct
+    else
+      usage_int completion_details
+        [ "reasoning_tokens"; "reasoningTokenCount" ]
+  in
+  if
+    input = 0 && cached = 0 && cache_write = 0 && output = 0
+    && reasoning = 0
+  then None
+  else
+    let raw_total =
+      match
+        usage_int usage [ "totalTokens"; "total_tokens" ]
+      with
+      | 0 -> None
+      | total -> Some total
+    in
+    let reasoning_included =
+      (source = "anthropic" && reasoning = 0)
+      || get_bool "reasoningIncludedInOutput" usage = Some true
+    in
+    let inclusive_input =
+      if source = "openai" || source = "gemini" then
+        max input (cached + cache_write)
+      else
+        match raw_total with
+        | Some total when cached + cache_write > 0 ->
+            let exclusive = input + cached + cache_write in
+            let inclusive = max input (cached + cache_write) in
+            let output_hyp =
+              if reasoning_included then max output reasoning
+              else output + reasoning
+            in
+            if
+              abs (total - (inclusive + output_hyp)) + 1
+              < abs (total - (exclusive + output_hyp))
+            then inclusive
+            else exclusive
+        | _ -> input + cached + cache_write
+    in
+    let inclusive_output =
+      if
+        reasoning_included || source = "openai"
+        || source = "gemini"
+      then max output reasoning
+      else output + reasoning
+    in
+    Some
+      {
+        input_tokens = inclusive_input;
+        cached_input_tokens = cached;
+        cache_write_input_tokens = cache_write;
+        output_tokens = inclusive_output;
+        reasoning_output_tokens = reasoning;
+      }
+
+let usage_candidates json =
+  let from obj =
+    List.filter_map
+      (fun field ->
+        match get field obj with
+        | Some (Json.Object _ as usage) -> Some usage
+        | _ -> None)
+      [ "usage"; "usageMetadata" ]
+  in
+  from json
+  @ (match get "message" json with
+     | Some message -> from message
+     | None -> [])
+  @
+  match get "response" json with
+  | Some response -> from response
+  | None -> []
+
+(* Final usage from a JSON body or an SSE stream. Anthropic
+   splits input (message_start) and output (message_delta),
+   so candidates merge by per-field max. *)
+let usage_of_body text =
+  let jsons =
+    let whole =
+      match Json.parse text with Ok json -> [ json ] | Error _ -> []
+    in
+    let sse =
+      String.split_on_char '\n' text
+      |> List.filter_map (fun line ->
+             let line = String.trim line in
+             if
+               String.length line > 5
+               && String.sub line 0 5 = "data:"
+             then
+               let payload =
+                 String.trim
+                   (String.sub line 5 (String.length line - 5))
+               in
+               if payload = "[DONE]" then None
+               else
+                 match Json.parse payload with
+                 | Ok json -> Some json
+                 | Error _ -> None
+             else None)
+    in
+    whole @ sse
+  in
+  let usages =
+    List.concat_map usage_candidates jsons
+    |> List.filter_map normalize_usage
+  in
+  match usages with
+  | [] -> None
+  | first :: rest ->
+      Some
+        (List.fold_left
+           (fun acc usage ->
+             {
+               input_tokens =
+                 max acc.input_tokens usage.input_tokens;
+               cached_input_tokens =
+                 max acc.cached_input_tokens
+                   usage.cached_input_tokens;
+               cache_write_input_tokens =
+                 max acc.cache_write_input_tokens
+                   usage.cache_write_input_tokens;
+               output_tokens =
+                 max acc.output_tokens usage.output_tokens;
+               reasoning_output_tokens =
+                 max acc.reasoning_output_tokens
+                   usage.reasoning_output_tokens;
+             })
+           first rest)
 
 (* Tiered context: ratio of the tier whose [minTokens,
    maxTokens] window contains the input size (max null =
@@ -2424,66 +3935,175 @@ let tier_ratio group input_tokens =
         |> Option.value ~default:1.0
     | _ -> 1.0
 
-(* new-api quota unit: 500k tokens = $1 at ratio 1. Cost is
-   tokens/500k * groupRatio * tierRatio (no per-model ratio
-   in the cxu store), accumulated into usedQuotaUsd on both
-   the group and its provider so the quota check above
-   actually trips. Returns the charged cost. *)
-let record_usage provider group input_tokens output_tokens =
-  let ratio =
-    Option.value (get_float "groupRatio" group) ~default:1.0
-  in
-  let cost =
-    float_of_int (input_tokens + output_tokens)
-    /. 500000.0 *. ratio *. tier_ratio group input_tokens
-  in
-  if cost > 0.0 then begin
-    Mutex.lock gateway_mutex;
-    (try
-       let store = load_store () in
-       (match find_provider store (provider_id provider) with
-        | Some current_provider -> (
-            match find_group current_provider (group_id group) with
-            | Some current_group ->
-                let add json =
-                  set_field "usedQuotaUsd"
-                    (num_float
-                       (Option.value
-                          (get_float "usedQuotaUsd" json)
-                          ~default:0.0
-                       +. cost))
-                    json
-                in
-                let provider =
-                  add
-                    (replace_group current_provider
-                       (add current_group))
-                in
-                save_store (replace_provider store provider)
-            | None -> ())
-        | None -> ())
-     with _ -> ());
-    Mutex.unlock gateway_mutex
-  end;
-  cost
+(* Pricing (tokenPricing.ts): provider modelRates over the
+   default table, cache read/write priced separately, group
+   ratio and tier ratio as multipliers. No rate for the
+   model = no cost and no quota accumulation; never an
+   invented per-token formula. *)
+let default_model_rates =
+  [
+    ("gpt-5.5", 5.0, 0.5, 5.0, 30.0);
+    ("gpt-5.4", 2.5, 0.25, 2.5, 15.0);
+    ("gpt-5.6-sol", 5.0, 0.5, 5.0, 30.0);
+  ]
 
-(* autoBan (new-api channel semantics): a final 401/403 after
-   the whole key pool failed disables the group until the
-   user re-enables it (status=enabled); reason + time are
-   recorded on the group. Transient 429/5xx never bans. *)
+let price_usage provider group model usage =
+  let rates =
+    let from json =
+      match get "modelRates" json with
+      | Some (Json.Array rates) -> rates
+      | _ -> []
+    in
+    let provider_rates = from provider in
+    if provider_rates <> [] then provider_rates else from group
+  in
+  let base_model, _ = split_context_variant (String.trim model) in
+  let find_rate rates name =
+    List.find_opt
+      (fun rate -> get_string "model" rate = Some name)
+      rates
+  in
+  let primary =
+    match find_rate rates (String.trim model) with
+    | Some _ as found -> found
+    | None -> find_rate rates base_model
+  in
+  let fallback =
+    List.find_opt
+      (fun (name, _, _, _, _) ->
+        name = String.trim model || name = base_model)
+      default_model_rates
+  in
+  let field name =
+    match primary with
+    | Some rate -> get_float name rate
+    | None -> None
+  in
+  let fallback_field index =
+    match fallback with
+    | Some (_, input, cached, write, output) ->
+        Some
+          (match index with
+           | 0 -> input
+           | 1 -> cached
+           | 2 -> write
+           | _ -> output)
+    | None -> None
+  in
+  let input_rate =
+    match field "inputUsdPerMillion" with
+    | Some _ as value -> value
+    | None -> fallback_field 0
+  in
+  let output_rate =
+    match field "outputUsdPerMillion" with
+    | Some _ as value -> value
+    | None -> fallback_field 3
+  in
+  match (input_rate, output_rate) with
+  | Some input_rate, Some output_rate ->
+      let cached_rate =
+        match field "cachedInputUsdPerMillion" with
+        | Some value -> value
+        | None ->
+            Option.value (fallback_field 1) ~default:input_rate
+      in
+      let write_rate =
+        match field "cacheWriteUsdPerMillion" with
+        | Some value -> value
+        | None ->
+            Option.value (fallback_field 2) ~default:input_rate
+      in
+      let model_multiplier =
+        Option.value (field "multiplier") ~default:1.0
+      in
+      let multiplier name =
+        Option.value (field name) ~default:model_multiplier
+      in
+      let group_ratio =
+        match get_float "groupRatio" group with
+        | Some ratio when ratio >= 0.0 -> ratio
+        | _ -> 1.0
+      in
+      let cached = max 0 usage.cached_input_tokens in
+      let cache_write = max 0 usage.cache_write_input_tokens in
+      let cache_sum = cached + cache_write in
+      let uncached =
+        if usage.input_tokens >= cache_sum then
+          usage.input_tokens - cache_sum
+        else max 0 usage.input_tokens
+      in
+      let tier = tier_ratio group usage.input_tokens in
+      let part tokens rate mult =
+        float_of_int tokens *. rate /. 1000000.0 *. mult
+        *. group_ratio *. tier
+      in
+      Some
+        (part uncached input_rate (multiplier "inputMultiplier")
+        +. part cached cached_rate
+             (multiplier "cacheReadMultiplier")
+        +. part cache_write write_rate
+             (multiplier "cacheWriteMultiplier")
+        +. part usage.output_tokens output_rate
+             (multiplier "outputMultiplier"))
+  | _ -> None
+
+(* Charge a successful request's usage into usedQuotaUsd on
+   group and provider, incrementally under the store lock.
+   Returns the priced cost, or None when the model has no
+   rate (quota untouched). *)
+let record_usage provider group model usage =
+  match price_usage provider group model usage with
+  | None -> None
+  | Some cost ->
+      if cost > 0.0 then
+        update_store (fun store ->
+            match find_provider store (provider_id provider) with
+            | Some current_provider -> (
+                match
+                  find_group current_provider (group_id group)
+                with
+                | Some current_group ->
+                    let add json =
+                      set_field "usedQuotaUsd"
+                        (num_float
+                           (Option.value
+                              (get_float "usedQuotaUsd" json)
+                              ~default:0.0
+                           +. cost))
+                        json
+                    in
+                    Some
+                      (replace_provider store
+                         (add
+                            (replace_group current_provider
+                               (add current_group))))
+                | None -> None)
+            | None -> None);
+      Some cost
+
+(* autoBan (new-api channel semantics): a final 401/403
+   after the whole key pool failed disables the group until
+   the user re-enables it. Free/keyless groups are exempt:
+   a 403 from a free tier is not a dead credential and must
+   not permanently disable the group. *)
 let auto_ban provider group status =
   if
     get_bool "autoBan" group = Some true
     && List.mem status [ 401; 403 ]
     && get_string_default "status" "enabled" group = "enabled"
-  then begin
-    Mutex.lock gateway_mutex;
-    (try
-       let store = load_store () in
-       (match find_provider store (provider_id provider) with
+    && get_string_default "authType" "inherit" group <> "none"
+    && not (is_free_group provider group)
+    && effective_keys provider group <> []
+  then
+    update_store (fun store ->
+        match find_provider store (provider_id provider) with
         | Some current_provider -> (
             match find_group current_provider (group_id group) with
-            | Some current_group ->
+            | Some current_group
+              when get_string_default "status" "enabled"
+                     current_group
+                   = "enabled" ->
                 let banned =
                   current_group
                   |> set_field "status" (Json.String "disabled")
@@ -2491,17 +4111,15 @@ let auto_ban provider group status =
                   |> set_field "banReason"
                        (Json.String
                           (Printf.sprintf
-                             "auto-ban: upstream HTTP %d for all keys"
+                             "auto-ban: upstream HTTP %d for all \
+                              keys"
                              status))
                 in
-                save_store
+                Some
                   (replace_provider store
                      (replace_group current_provider banned))
-            | None -> ())
-        | None -> ())
-     with _ -> ());
-    Mutex.unlock gateway_mutex
-  end
+            | _ -> None)
+        | None -> None)
 
 (* Fallback target: enableFallback + fallbackGroupName (same
    provider, by id or name) and/or fallbackChannelId (another
@@ -2550,12 +4168,39 @@ let fallback_target store provider group =
    with the same builtin rules, custom fragments and network
    allowlist semantics; group fields drive it. *)
 
+(* Builtin rules ported from commandBlacklist.ts
+   BUILTIN_RULES. Str regexps have no lookahead: the
+   rm --help/--version exemption and the .pub/ path guard
+   are applied as post-checks in [blacklist_inspect]. *)
+let ssh_key_names =
+  "\\bid_\\(rsa\\|dsa\\|ecdsa\\|ed25519\\|ed448\\|xmss\\)\\(_sk\\)?\\b\
+   \\|\\bauthorized_keys2?\\b\\|\\bknown_hosts2?\\b\
+   \\|\\bssh_host_[a-z0-9_]*key\\b\
+   \\|\\.\\(pub\\|pem\\|ppk\\)\\([^/]\\|$\\)\
+   \\|-----begin[a-z ]*private key"
+
+let ssh_secret_path =
+  "\\([\\\\/]\\.ssh\\b\\|\\.ssh[\\\\/]\\|" ^ ssh_key_names ^ "\\)"
+
+let ssh_secret_loose = "\\(\\.ssh\\b\\|" ^ ssh_key_names ^ "\\)"
+
+let probe_verbs =
+  "ls\\|dir\\|vdir\\|ll\\|stat\\|file\\|wc\\|du\\|tree\\|find\\|fd\
+   \\|locate\\|readlink\\|realpath\\|test\\|attrib\\|icacls\
+   \\|takeown\\|get-childitem\\|gci\\|get-item\\|gi\
+   \\|get-itemproperty\\|test-path\\|resolve-path\\|get-acl\
+   \\|select-string\\|sls\\|findstr\\|where\\|whereis\\|which\
+   \\|compgen"
+
 let blacklist_rules =
   [
     ( "file-delete",
       "file or directory deletion",
       "file-delete",
-      "\\(^\\|[ \t;&|]\\)\\(sudo[ \t]+\\|doas[ \t]+\\|command[ \t]+\\|env\\([ \t]+[^ \t=]+=[^ \t]+\\)*[ \t]+\\)*\\(rm\\|rmdir\\|unlink\\|shred\\|del\\|erase\\|rd\\|remove-item\\|ri\\)\\b" );
+      "\\(^\\|[ \t;&|]\\)\\(sudo[ \t]+\\|doas[ \t]+\\|command[ \t]+\
+       \\|env\\([ \t]+[^ \t=]+=[^ \t]+\\)*[ \t]+\\)*\
+       \\(rm\\|rmdir\\|unlink\\|shred\\|del\\|erase\\|rd\
+       \\|remove-item\\|ri\\)\\b" );
     ( "find-delete",
       "find -delete",
       "file-delete",
@@ -2563,15 +4208,26 @@ let blacklist_rules =
     ( "git-branch-delete",
       "git branch deletion",
       "git-destructive",
-      "\\bgit[ \t]+branch\\b[^;&|]*\\(^\\|[ \t]\\)\\(-d\\|-D\\|--delete\\)\\b" );
+      "\\bgit[ \t]+branch\\b[^;&|]*\\(^\\|[ \t]\\)\
+       \\(-d\\|-D\\|--delete\\)\\b" );
     ( "git-remote-delete",
       "git remote or remote-ref deletion",
       "git-destructive",
-      "\\bgit[ \t]+\\(push\\b[^;&|]*\\(--delete\\|-d\\b\\|[ \t]:[^ \t;&|]+\\)\\|remote[ \t]+\\(remove\\|rm\\|prune\\)\\b\\|update-ref\\b[^;&|]*[ \t]-d\\b\\|symbolic-ref\\b[^;&|]*--delete\\b\\)" );
+      "\\bgit[ \t]+\\(push\\b[^;&|]*\\(--delete\\|-d\\b\
+       \\|[ \t]:[^ \t;&|]+\\)\\|remote[ \t]+\\(remove\\|rm\\|prune\\)\\b\
+       \\|update-ref\\b[^;&|]*[ \t]-d\\b\
+       \\|symbolic-ref\\b[^;&|]*--delete\\b\\)" );
     ( "git-history-destructive",
       "destructive Git history operation",
       "git-destructive",
-      "\\bgit[ \t]+\\(reset\\b[^;&|]*--hard\\b\\|clean\\b\\|restore\\b\\|rebase\\b\\|filter-\\(branch\\|repo\\)\\b\\|reflog[ \t]+\\(delete\\|expire\\)\\b\\|tag\\b[^;&|]*\\(^\\|[ \t]\\)-d\\b\\|worktree[ \t]+remove\\b\\|gc\\b[^;&|]*--prune\\b\\|stash[ \t]+\\(drop\\|clear\\)\\b\\|prune\\b\\|notes[ \t]+remove\\b\\|replace[ \t]+-d\\b\\)" );
+      "\\bgit[ \t]+\\(reset\\b[^;&|]*--hard\\b\\|clean\\b\
+       \\|checkout\\b[^;&|]*\\([ \t]--[ \t]\\|[ \t]\\.[ \t]*$\\)\
+       \\|restore\\b\\|rebase\\b\\|filter-\\(branch\\|repo\\)\\b\
+       \\|reflog[ \t]+\\(delete\\|expire\\)\\b\
+       \\|tag\\b[^;&|]*\\(^\\|[ \t]\\)-d\\b\
+       \\|worktree[ \t]+remove\\b\\|gc\\b[^;&|]*--prune\\b\
+       \\|stash[ \t]+\\(drop\\|clear\\)\\b\\|prune\\b\
+       \\|notes[ \t]+remove\\b\\|replace[ \t]+-d\\b\\)" );
     ( "git-force-write",
       "forced Git remote update",
       "git-destructive",
@@ -2579,72 +4235,142 @@ let blacklist_rules =
     ( "disk-format",
       "disk or volume formatting",
       "disk-destructive",
-      "\\(^\\|[ \t;&|]\\)\\(format\\(\\.com\\)?\\|mkfs\\(\\.[a-z0-9-]+\\)?\\|diskpart\\|clear-disk\\|format-volume\\)\\b\\|\\bdd\\b[^;&|]*\\bif[ \t]*=" );
+      "\\(^\\|[ \t;&|]\\)\\(format\\(\\.com\\)?\
+       \\|mkfs\\(\\.[a-z0-9-]+\\)?\\|diskpart\\|clear-disk\
+       \\|format-volume\\)\\b\\|\\bdd\\b[^;&|]*\\bif[ \t]*=" );
     ( "database-destructive",
       "database or persistent-volume deletion",
       "database-destructive",
-      "\\b\\(drop[ \t]+\\(database\\|schema\\|table\\|index\\|view\\)\\|truncate[ \t]+\\(table\\b\\|[a-z0-9_]\\)\\|delete[ \t]+from[ \t]+[a-z0-9_]\\|redis-cli\\b[^;&|]*\\bflush\\(all\\|db\\)\\b\\|docker[ \t]+\\(volume\\|system\\)[ \t]+\\(rm\\|prune\\)\\b\\|kubectl[ \t]+delete\\b\\)" );
+      "\\b\\(drop[ \t]+\\(database\\|schema\\|table\\|index\\|view\\)\
+       \\|truncate[ \t]+\\(table\\b\\|[a-z0-9_]\\)\
+       \\|delete[ \t]+from[ \t]+[a-z0-9_]\
+       \\|alter[ \t]+table\\b[^;&|]*\\bdrop\\b\
+       \\|redis-cli\\b[^;&|]*\\bflush\\(all\\|db\\)\\b\
+       \\|\\(mongosh\\|mongo\\)\\b[^;&|]*\\bdropdatabase\\b\
+       \\|docker[ \t]+\\(volume\\|system\\)[ \t]+\\(rm\\|prune\\)\\b\
+       \\|kubectl[ \t]+delete\\b\
+       \\|aws[ \t]+s3[ \t]+rm\\b[^;&|]*--recursive\\b\
+       \\|az[ \t]+storage[ \t]+.*\\bdelete\\b\\)" );
     ( "external-http",
       "non-search third-party HTTP request",
       "network-external",
-      "\\b\\(curl\\|wget\\|http\\|httpie\\)\\b[^;&|]*\\(https?://\\|\\$[{]?[a-z_][a-z0-9_-]*[}]?\\b\\)\\|\\b\\(invoke-webrequest\\|invoke-restmethod\\|start-bitstransfer\\)\\b\\|\\b\\(python\\|python3\\)\\b[^;&|]*\\(requests?\\.\\(get\\|post\\|put\\|patch\\|delete\\)\\|urllib\\)\\b\\|\\bnode\\b[^;&|]*\\(fetch[ \t]*(\\|axios\\.\\(get\\|post\\|put\\|patch\\|delete\\)\\)\\|\\bgit[ \t]+clone[ \t]+https?://\\|\\b\\(scp\\|sftp\\|rsync\\)\\b[^;&|]*\\b\\([a-z0-9._-]+@\\)?[a-z0-9.-]+:\\(/\\|[^ \t;&|]+\\)\\|\\brclone[ \t]+\\(copy\\|sync\\|move\\)\\b" );
+      "\\b\\(curl\\|wget\\|http\\|httpie\\)\\b[^;&|]*\
+       \\(https?://\\|\\$[{]?[a-z_][a-z0-9_-]*[}]?\\b\\)\
+       \\|\\b\\(invoke-webrequest\\|invoke-restmethod\
+       \\|start-bitstransfer\\)\\b\
+       \\|\\b\\(python\\|python3\\)\\b[^;&|]*\
+       \\(requests?\\.\\(get\\|post\\|put\\|patch\\|delete\\)\
+       \\|urllib\\(\\.request\\)?\\)\\b\
+       \\|\\bnode\\b[^;&|]*\\(fetch[ \t]*(\\|axios\\.\
+       \\(get\\|post\\|put\\|patch\\|delete\\)\\)\
+       \\|\\bgit[ \t]+clone[ \t]+https?://\
+       \\|\\b\\(scp\\|sftp\\|rsync\\)\\b[^;&|]*\\b\
+       \\([a-z0-9._-]+@\\)?[a-z0-9.-]+:\\(/\\|[^ \t;&|]+\\)\
+       \\|\\brclone[ \t]+\\(copy\\|sync\\|move\\)\\b" );
     ( "windows-special-read",
       "reading a protected Windows system directory",
       "restricted-read",
-      "[a-z]:[\\\\/]+\\(windows\\|program[ _-]?files\\|programdata\\|system[ \t]+volume[ \t]+information\\)\\([\\\\/]\\|$\\)\\|[a-z]:[\\\\/]+users[\\\\/]+[^\\\\/ \t]+[\\\\/]appdata\\([\\\\/]\\|$\\)" );
+      "[a-z]:[\\\\/]+\\(windows\\|program[ _-]?files\
+       \\([ \t]*(x86)\\)?\\|programdata\\|\\$recycle\\.bin\
+       \\|system[ \t]+volume[ \t]+information\\)\\([\\\\/]\\|$\\)\
+       \\|[\\\\/]?\\(windows\\|program[ _-]?files\\|programdata\
+       \\|\\$recycle\\.bin\\|system[ \t]+volume[ \t]+information\\)\
+       \\([\\\\/]\\|$\\)\
+       \\|[a-z]:[\\\\/]+users[\\\\/]+[^\\\\/ \t]+[\\\\/]appdata\
+       \\([\\\\/]\\|$\\)" );
     ( "credential-probe",
       "probing for SSH credentials or scanning hosts",
       "restricted-probe",
-      "\\b\\(ls\\|dir\\|stat\\|file\\|tree\\|find\\|fd\\|locate\\|readlink\\|realpath\\|test\\|get-childitem\\|gci\\|get-item\\|test-path\\|where\\|whereis\\|which\\)\\b[^;&|]*\\(\\.ssh\\b\\|id_\\(rsa\\|dsa\\|ecdsa\\|ed25519\\)\\b\\|authorized_keys\\b\\|known_hosts\\b\\)\\|\\b\\(grep\\|rg\\|ag\\|findstr\\)\\b[^;&|]*\\(private key\\|begin openssh\\|ssh-rsa\\|ssh-ed25519\\)\\|\\bssh-keyscan\\b\\|\\b\\(nmap\\|masscan\\|zmap\\|rustscan\\|naabu\\|hping3?\\|arp-scan\\|fping\\|nbtscan\\|test-netconnection\\)\\b\\|\\b\\(nc\\|ncat\\|netcat\\)\\b[^;&|]*[ \t]-[a-z]*z[a-z]*\\b" );
+      "\\(\\b\\(" ^ probe_verbs
+      ^ "\\)\\b\\|\\[[ \t]*-[a-z][a-z]?[ \t]\\)[^;&|]*"
+      ^ ssh_secret_loose
+      ^ "\\|\\bfind\\b[^;&|]*[ \t]-\\(i?name\\|i?path\\|i?regex\
+         \\|i?wholename\\)[ \t]+[\"']?[^;&|]*\
+         \\(id_[a-z*?]\\|\\.\\(pub\\|pem\\|ppk\\)\\|\\.ssh\\)\
+         \\|\\b\\(grep\\|rg\\|ag\\|select-string\\|findstr\\)\\b\
+         [^;&|]*\\(private key\\|begin openssh\\|begin rsa\
+         \\|ssh-rsa\\|ssh-ed25519\\)\
+         \\|\\bssh-keyscan\\b\\|\\bssh\\b[^;&|]*[ \t]-g\\b\
+         \\|\\b\\(nmap\\|masscan\\|zmap\\|zgrab\\|rustscan\\|naabu\
+         \\|nping\\|hping3?\\|arp-scan\\|arping\\|netdiscover\
+         \\|fping\\|nbtscan\\|portqry\\|test-netconnection\\)\\b\
+         \\|\\b\\(nc\\|ncat\\|netcat\\)\\b[^;&|]*[ \t]-[a-z]*z[a-z]*\\b" );
     ( "ssh-key-read",
       "reading, copying or exporting SSH key material",
       "restricted-read",
-      "[\\\\/]\\.ssh\\b\\|\\.ssh[\\\\/]\\|\\bid_\\(rsa\\|dsa\\|ecdsa\\|ed25519\\|ed448\\|xmss\\)\\(_sk\\)?\\b\\|\\bauthorized_keys2?\\b\\|\\bknown_hosts2?\\b\\|\\bssh_host_[a-z0-9_]*key\\b\\|\\.\\(pub\\|pem\\|ppk\\)\\b\\|-----begin[a-z ]*private key\\|\\bssh-add\\b[^;&|]*[ \t]-[lle]\\b" );
+      ssh_secret_path ^ "\\|\\bssh-add\\b[^;&|]*[ \t]-[lle]\\b" );
   ]
 
+(* normalizeCommand: control chars to space, shell-escaped
+   separators \; \& \| become real separators, whitespace
+   collapsed, lowercased *)
 let normalize_command command =
   let buf = Buffer.create (String.length command) in
   let last_space = ref true in
-  String.iter
-    (fun c ->
-      let c =
-        if c = '\000' || c = '\r' || c = '\n' || c = '\t' then ' '
-        else Char.lowercase_ascii c
-      in
-      if c = ' ' then begin
-        if not !last_space then Buffer.add_char buf ' ';
-        last_space := true
+  let emit c =
+    if c = ' ' then begin
+      if not !last_space then Buffer.add_char buf ' ';
+      last_space := true
+    end
+    else begin
+      Buffer.add_char buf c;
+      last_space := false
+    end
+  in
+  let len = String.length command in
+  let rec go i =
+    if i < len then begin
+      let c = command.[i] in
+      if c = '\\' && i + 1 < len
+         && List.mem command.[i + 1] [ ';'; '&'; '|' ]
+      then begin
+        emit command.[i + 1];
+        go (i + 2)
       end
       else begin
-        Buffer.add_char buf c;
-        last_space := false
-      end)
-    command;
+        let c =
+          if c = '\000' || c = '\r' || c = '\n' || c = '\t'
+          then ' '
+          else Char.lowercase_ascii c
+        in
+        emit c;
+        go (i + 1)
+      end
+    end
+  in
+  go 0;
   String.trim (Buffer.contents buf)
 
-let contains_sub haystack needle =
-  let n = String.length needle and h = String.length haystack in
-  let rec go i =
-    i + n <= h && (String.sub haystack i n = needle || go (i + 1))
-  in
-  n = 0 || go 0
+let split_segments command =
+  command
+  |> Str.global_replace (Str.regexp "&&\\|||") ";"
+  |> String.split_on_char ';'
+  |> List.concat_map (String.split_on_char '|')
+  |> List.concat_map (String.split_on_char '&')
+  |> List.map String.trim
+  |> List.filter (fun segment -> segment <> "")
 
-(* ssh -i <key> / IdentityFile= masks for connection tools. *)
+(* ssh -i <key> / IdentityFile= masks for connection tools.
+   ssh-copy-id / ssh-keygen / ssh-add / ssh-keyscan are NOT
+   connection tools: the tool name must not be followed by
+   [-a-z0-9_], so their identity arguments stay visible. *)
 let mask_connection_identity command =
   let connection =
     Str.regexp
-      "^[ \t]*\\(sudo[ \t]+\\|doas[ \t]+\\)*\\(ssh\\|scp\\|sftp\\|rsync\\|git\\)\\b"
+      "^[ \t]*\\(sudo[ \t]+\\|doas[ \t]+\\|command[ \t]+\
+       \\|env\\([ \t]+[^ \t=]+=[^ \t]+\\)*[ \t]+\\)*\
+       \\(ssh\\|scp\\|sftp\\|rsync\\|git\\)\\([^a-z0-9_-]\\|$\\)"
   in
   let identity_arg =
-    Str.regexp "\\(^\\|[ \t]\\)-i[ \t]+\\(\"[^\"]*\"\\|'[^']*'\\|[^ \t]+\\)"
+    Str.regexp
+      "\\(^\\|[ \t]\\)-i[ \t]+\\(\"[^\"]*\"\\|'[^']*'\\|[^ \t]+\\)"
   in
   let identity_file =
     Str.regexp
-      "\\(^\\|[\"' \t]\\)\\(-o[ \t]+\\)?identityfile[ \t=]+\\(\"[^\"]*\"\\|'[^']*'\\|[^ \t\"']+\\)"
+      "\\(^\\|[\"' \t]\\)\\(-o[ \t]+\\)?identityfile[ \t=]+\
+       \\(\"[^\"]*\"\\|'[^']*'\\|[^ \t\"']+\\)"
   in
-  command
-  |> Str.global_replace (Str.regexp "&&\\|||\\||") ";"
-  |> String.split_on_char ';'
+  split_segments command
   |> List.map (fun segment ->
          if Str.string_match connection segment 0 then
            segment
@@ -2655,6 +4381,13 @@ let mask_connection_identity command =
 
 let is_private_host host =
   let host = String.lowercase_ascii (String.trim host) in
+  let host =
+    if
+      String.length host >= 2 && host.[0] = '['
+      && host.[String.length host - 1] = ']'
+    then String.sub host 1 (String.length host - 2)
+    else host
+  in
   if
     List.mem host [ "localhost"; "localhost.localdomain"; "::1" ]
   then true
@@ -2663,7 +4396,9 @@ let is_private_host host =
       String.split_on_char '.' host
       |> List.map int_of_string_opt
     with
-    | [ Some a; Some b; Some _; Some _ ] ->
+    | [ Some a; Some b; Some c; Some d ]
+      when a >= 0 && a <= 255 && b >= 0 && b <= 255 && c >= 0
+           && c <= 255 && d >= 0 && d <= 255 ->
         a = 10 || a = 127
         || (a = 172 && b >= 16 && b <= 31)
         || (a = 192 && b = 168)
@@ -2675,26 +4410,31 @@ let is_private_host host =
         in
         starts "fc" || starts "fd" || starts "fe80:"
 
-(* (protocol, host, port, path) for every URL in the command *)
+(* (protocol, host, port, path) targets: URLs plus
+   scp/sftp/rsync host targets (extractNetworkTargets).
+   An explicit default port (:443 https / :80 http) is the
+   default endpoint, not a custom port. *)
 let network_targets command =
-  let url_re =
-    Str.regexp "https?://[^ \t'\"`;&|)]+"
+  let normalize_port protocol port =
+    match (protocol, port) with
+    | Some "https", Some "443" -> None
+    | Some "http", Some "80" -> None
+    | _ -> port
   in
-  let rec collect pos acc =
+  let url_re = Str.regexp "https?://[^ \t'\"`;&|)]+" in
+  let rec collect_urls pos acc =
     match
       try Some (Str.search_forward url_re command pos)
       with Not_found -> None
     with
     | None -> List.rev acc
-    | Some start ->
+    | Some _ ->
         let raw = Str.matched_string command in
         let rest = Str.match_end () in
         let parsed =
           match String.index_opt raw ':' with
-          | Some colon -> (
-              let protocol =
-                String.sub raw 0 colon
-              in
+          | Some colon ->
+              let protocol = String.sub raw 0 colon in
               let after =
                 String.sub raw (colon + 3)
                   (String.length raw - colon - 3)
@@ -2717,29 +4457,146 @@ let network_targets command =
                       (String.length authority - at - 1)
                 | None -> authority
               in
-              match String.rindex_opt authority ':' with
-              | Some p ->
-                  Some
-                    ( protocol,
-                      String.sub authority 0 p,
-                      Some
-                        (String.sub authority (p + 1)
-                           (String.length authority - p - 1)),
-                      path )
-              | None -> Some (protocol, authority, None, path))
+              let host, port =
+                if
+                  String.length authority > 0
+                  && authority.[0] = '['
+                then
+                  match String.index_opt authority ']' with
+                  | Some close ->
+                      let host =
+                        String.sub authority 1 (close - 1)
+                      in
+                      let port =
+                        if
+                          close + 1 < String.length authority
+                          && authority.[close + 1] = ':'
+                        then
+                          Some
+                            (String.sub authority (close + 2)
+                               (String.length authority - close
+                                - 2))
+                        else None
+                      in
+                      (host, port)
+                  | None -> (authority, None)
+                else
+                  match String.rindex_opt authority ':' with
+                  | Some p ->
+                      ( String.sub authority 0 p,
+                        Some
+                          (String.sub authority (p + 1)
+                             (String.length authority - p - 1)) )
+                  | None -> (authority, None)
+              in
+              if host = "" then None
+              else
+                Some
+                  ( Some protocol,
+                    String.lowercase_ascii host,
+                    normalize_port (Some protocol) port,
+                    Some path )
           | None -> None
         in
-        collect rest
+        collect_urls rest
           (match parsed with
            | Some target -> target :: acc
            | None -> acc)
   in
-  collect 0 []
+  let url_targets = collect_urls 0 [] in
+  let host_of_token token =
+    (* [user@]host:path or [user@]host/path *)
+    let token =
+      let len = String.length token in
+      let rec strip i =
+        if
+          i > 0
+          && List.mem token.[i - 1] [ '"'; '\''; ','; ')' ]
+        then strip (i - 1)
+        else i
+      in
+      String.sub token 0 (strip len)
+    in
+    if token = "" || token.[0] = '-' || token.[0] = '/'
+       || token.[0] = '.'
+    then None
+    else
+      let user, rest =
+        match String.index_opt token '@' with
+        | Some at ->
+            ( true,
+              String.sub token (at + 1)
+                (String.length token - at - 1) )
+        | None -> (false, token)
+      in
+      let host_end =
+        let colon = String.index_opt rest ':' in
+        let slash = String.index_opt rest '/' in
+        match (colon, slash) with
+        | Some c, Some s -> Some (min c s)
+        | Some c, None -> Some c
+        | None, Some s -> Some s
+        | None, None -> None
+      in
+      match host_end with
+      | None -> None
+      | Some index ->
+          let host = String.sub rest 0 index in
+          let separator = rest.[index] in
+          let valid_host =
+            host <> ""
+            && String.for_all
+                 (fun c ->
+                   (c >= 'a' && c <= 'z')
+                   || (c >= '0' && c <= '9')
+                   || c = '.' || c = '-')
+                 host
+            && host.[0] <> '.' && host.[0] <> '-'
+          in
+          if not valid_host then None
+          else if separator = '/' && not user
+                  && not (String.contains host '.')
+          then None
+          else Some (String.lowercase_ascii host)
+  in
+  let scp_targets =
+    split_segments command
+    |> List.concat_map (fun segment ->
+           let tokens =
+             String.split_on_char ' ' segment
+             |> List.filter (fun token -> token <> "")
+           in
+           let rec drop_prefix = function
+             | ("sudo" | "doas" | "command") :: rest ->
+                 drop_prefix rest
+             | "env" :: rest ->
+                 drop_prefix
+                   (List.filter
+                      (fun token ->
+                        not (String.contains token '='))
+                      rest)
+             | tokens -> tokens
+           in
+           match drop_prefix tokens with
+           | ("scp" | "sftp" | "rsync") :: args ->
+               List.filter_map host_of_token args
+               |> List.map (fun host -> (None, host, None, None))
+           | _ -> [])
+  in
+  url_targets
+  @ List.filter
+      (fun (_, host, _, _) ->
+        not
+          (List.exists
+             (fun (_, other, _, _) -> other = host)
+             url_targets))
+      scp_targets
 
 let allowlist_matches (protocol, host, port, path) allowed =
+  let allowed = String.lowercase_ascii (String.trim allowed) in
   if allowed = "*" then true
+  else if allowed = "" then false
   else
-    let allowed = String.lowercase_ascii (String.trim allowed) in
     let with_scheme =
       if contains_sub allowed "://" then allowed
       else "https://" ^ allowed
@@ -2764,10 +4621,25 @@ let allowlist_matches (protocol, host, port, path) allowed =
                    = "." ^ base)
           else host = allowed_host
         in
+        let prefix =
+          match prefix with
+          | None | Some "/" -> ""
+          | Some prefix ->
+              if
+                String.length prefix > 1
+                && prefix.[String.length prefix - 1] = '/'
+              then String.sub prefix 0 (String.length prefix - 1)
+              else prefix
+        in
+        let path = Option.value path ~default:"/" in
         host_matches
-        && protocol = allowed_protocol
+        && (match (protocol, allowed_protocol) with
+            | None, _ -> true
+            | Some protocol, Some allowed_protocol ->
+                protocol = allowed_protocol
+            | _ -> false)
         && (allowed_port = None || allowed_port = port)
-        && (prefix = "/" || path = prefix
+        && (prefix = "" || path = prefix
             || (String.length path > String.length prefix
                 && String.sub path 0 (String.length prefix + 1)
                    = prefix ^ "/"))
@@ -2777,16 +4649,38 @@ let network_command_allowed group command =
   if get_bool "commandBlacklistEnabled" group = Some false then
     true
   else
+    let allowlist =
+      get_strings "networkAllowlist" group
+      |> List.map (fun value ->
+             String.lowercase_ascii (String.trim value))
+      |> List.filter (fun value -> value <> "")
+      |> List.filteri (fun index _ -> index < 256)
+    in
     let targets = network_targets command in
     targets <> []
     && List.for_all
          (fun ((protocol, host, port, _) as target) ->
            if is_private_host host then true
-           else if protocol <> "https" || port <> None then false
-           else
-             List.exists (allowlist_matches target)
-               (get_strings "networkAllowlist" group))
+           else if
+             (match protocol with
+              | Some protocol -> protocol <> "https"
+              | None -> false)
+             || port <> None
+           then false
+           else List.exists (allowlist_matches target) allowlist)
          targets
+
+(* rm --help / rm --version as the first argument is a help
+   invocation, not a deletion (reference negative lookahead) *)
+let help_invocation segment =
+  let pattern =
+    Str.regexp
+      "^[ \t]*\\(sudo[ \t]+\\|doas[ \t]+\\|command[ \t]+\
+       \\|env\\([ \t]+[^ \t=]+=[^ \t]+\\)*[ \t]+\\)*\
+       \\(rm\\|rmdir\\|unlink\\|shred\\|del\\|erase\\|rd\
+       \\|remove-item\\|ri\\)[ \t]+--?\\(help\\|version\\)\\b"
+  in
+  Str.string_match pattern segment 0
 
 (* Returns (ruleId, rule, category) of the first match. *)
 let blacklist_inspect group command =
@@ -2796,24 +4690,32 @@ let blacklist_inspect group command =
     let normalized = normalize_command command in
     if normalized = "" then None
     else
-      let masked = lazy (mask_connection_identity normalized) in
+      let segments = split_segments normalized in
+      let masked_segments =
+        lazy (split_segments (mask_connection_identity normalized))
+      in
       let builtin =
         List.find_map
           (fun (rule_id, rule, category, pattern) ->
-            let target =
+            let targets =
               if
                 rule_id = "credential-probe"
                 || rule_id = "ssh-key-read"
-              then Lazy.force masked
-              else normalized
+              then Lazy.force masked_segments
+              else segments
             in
+            let regexp = Str.regexp pattern in
             let matched =
-              try
-                ignore
-                  (Str.search_forward (Str.regexp pattern) target
-                     0);
-                true
-              with Not_found -> false
+              List.exists
+                (fun segment ->
+                  (try
+                     ignore (Str.search_forward regexp segment 0);
+                     true
+                   with Not_found -> false)
+                  && not
+                       (rule_id = "file-delete"
+                        && help_invocation segment))
+                targets
             in
             if not matched then None
             else if
@@ -2903,354 +4805,344 @@ let inbound_protocol rest =
   else if contains_sub path "/chat/completions" then Some "openai"
   else None
 
+let percent_decode text =
+  let buf = Buffer.create (String.length text) in
+  let len = String.length text in
+  let rec go i =
+    if i < len then begin
+      if
+        text.[i] = '%' && i + 2 < len
+        && (match
+              int_of_string_opt
+                ("0x" ^ String.sub text (i + 1) 2)
+            with
+            | Some code ->
+                Buffer.add_char buf (Char.chr code);
+                true
+            | None -> false)
+      then go (i + 3)
+      else begin
+        Buffer.add_char buf text.[i];
+        go (i + 1)
+      end
+    end
+  in
+  go 0;
+  Buffer.contents buf
+
+let encode_path_segment text =
+  let buf = Buffer.create (String.length text) in
+  String.iter
+    (fun c ->
+      if
+        (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+        || (c >= '0' && c <= '9')
+        || List.mem c
+             [ '-'; '_'; '.'; '~'; ':'; '@'; '!'; '$'; '&'; '\'';
+               '('; ')'; '*'; '+'; ','; ';'; '=' ]
+      then Buffer.add_char buf c
+      else Buffer.add_string buf (Printf.sprintf "%%%02X" (Char.code c)))
+    text;
+  Buffer.contents buf
+
+(* Inbound query is rebuilt without credential parameters:
+   a client ?key=... must never leak upstream or collide
+   with the gateway's own google query key. *)
+let filter_query query =
+  if query = "" then ""
+  else
+    String.split_on_char '&' query
+    |> List.filter (fun pair ->
+           let name =
+             match String.index_opt pair '=' with
+             | Some index -> String.sub pair 0 index
+             | None -> pair
+           in
+           not
+             (List.mem
+                (String.lowercase_ascii (percent_decode name))
+                [ "key"; "api_key"; "apikey"; "api-key";
+                  "access_token"; "token"; "auth"; "password";
+                  "secret" ]))
+    |> String.concat "&"
+
+(* Inbound headers are rebuilt from a whitelist: Cookie and
+   other client credentials never pass through. Auth headers
+   are appended after and win the dedup. *)
+let inbound_pass_headers headers =
+  let allowed =
+    [ "content-type"; "accept"; "user-agent"; "anthropic-beta";
+      "openai-beta"; "x-session-affinity"; "x-session-id";
+      "x-parent-session-id"; "http-referer"; "x-title" ]
+  in
+  List.filter
+    (fun (name, _) ->
+      List.mem (String.lowercase_ascii name) allowed)
+    headers
+
+(* relayResponseHeaders whitelist *)
+let response_pass_headers headers =
+  let allowed =
+    [ "content-type"; "cache-control"; "retry-after";
+      "retry-after-ms"; "x-request-id"; "request-id";
+      "openai-processing-ms"; "x-ratelimit-limit-requests";
+      "x-ratelimit-limit-tokens"; "x-ratelimit-remaining-requests";
+      "x-ratelimit-remaining-tokens"; "x-ratelimit-reset-requests";
+      "x-ratelimit-reset-tokens" ]
+  in
+  List.filter
+    (fun (name, _) ->
+      let lower = String.lowercase_ascii name in
+      List.mem lower allowed
+      || (String.length lower > 20
+          && String.sub lower 0 20 = "anthropic-ratelimit-"))
+    headers
+
+(* Free-channel delayed retry (executeWithFreeChannelRetry):
+   429/502/503/504, delays [2,5,10]s, Retry-After capped
+   at 10s. *)
+let free_retry_delay headers retry_index =
+  let capped seconds =
+    min 10.0 (max 0.0 seconds)
+  in
+  match header_value headers "retry-after" with
+  | Some value -> (
+      match float_of_string_opt (String.trim value) with
+      | Some seconds when seconds > 0.0 -> capped seconds
+      | _ -> (
+          match header_value headers "retry-after-ms" with
+          | Some value -> (
+              match float_of_string_opt (String.trim value) with
+              | Some ms when ms > 0.0 -> capped (ms /. 1000.0)
+              | _ ->
+                  [| 2.0; 5.0; 10.0 |].(min retry_index 2))
+          | None -> [| 2.0; 5.0; 10.0 |].(min retry_index 2)))
+  | None -> (
+      match header_value headers "retry-after-ms" with
+      | Some value -> (
+          match float_of_string_opt (String.trim value) with
+          | Some ms when ms > 0.0 -> capped (ms /. 1000.0)
+          | _ -> [| 2.0; 5.0; 10.0 |].(min retry_index 2))
+      | None -> [| 2.0; 5.0; 10.0 |].(min retry_index 2))
+
 let forward_request sock ~meth ~path ~query ~headers ~body =
   let started = Unix.gettimeofday () in
+  let model = body_model body in
+  (* final outcome for the single request-log line *)
+  let log_provider = ref "" in
+  let log_group = ref "" in
+  let log_key = ref "" in
+  let log_status = ref None in
+  let log_ratio = ref 1.0 in
+  let log_usage = ref None in
+  let log_cost = ref None in
+  let attempts = ref 0 in
+  let reply status body =
+    log_status := Some status;
+    send_json sock status body
+  in
   let segments =
     String.split_on_char '/' path
     |> List.filter (fun part -> part <> "")
+<<<<<<< HEAD
+    |> List.map url_decode_segment
+=======
+    |> List.map percent_decode
+>>>>>>> cxu100-b
   in
-  match segments with
-  | "cxu" :: provider_name :: group_name :: rest ->
-      let store = load_store () in
-      let authorized =
-        match gateway_token store with
-        | None | Some "" -> true
-        | Some token ->
-            (* exact match only: Bearer <token> or the raw
-               token in x-api-key / x-goog-api-key *)
-            List.exists
-              (fun (name, value) ->
-                let name = String.lowercase_ascii name in
-                let value = String.trim value in
-                (name = "authorization"
-                 && value = "Bearer " ^ token)
-                || ((name = "x-api-key"
-                     || name = "x-goog-api-key")
-                    && value = token))
-              headers
-      in
-      if not authorized then
-        send_json sock 401
-          (error_body "cxu: gateway token required (run sync)")
-      else
-      (match find_provider store provider_name with
-       | None ->
-           send_json sock 404
-             (error_body ("cxu: no provider " ^ provider_name))
-       | Some provider when provider_trashed provider ->
-           send_json sock 404
-             (error_body
-                ("cxu: provider in trash: " ^ provider_name))
-       | Some provider ->
-           let model = body_model body in
-           let group_opt =
-             if group_name = "auto" then begin
-               let enabled =
-                 List.filter
-                   (fun group ->
-                     group_enabled group
-                     && not (group_is_image group)
-                     && group_protocol group = "openai")
-                   (groups_of provider)
-               in
-               let matching =
-                 List.filter
-                   (fun group ->
-                     model = ""
-                     || List.mem model
-                          (get_strings "models" group))
-                   enabled
-               in
-               let pool =
-                 if matching = [] then enabled else matching
-               in
-               match pool with
-               | [] -> None
-               | _ ->
-                   let top_priority =
-                     List.fold_left
-                       (fun acc group ->
-                         max acc
-                           (Option.value
-                              (get_int "priority" group)
-                              ~default:0))
-                       min_int pool
-                   in
-                   let bucket =
-                     List.filter
-                       (fun group ->
-                         Option.value (get_int "priority" group)
-                           ~default:0
-                         = top_priority)
-                       pool
-                   in
-                   let total_weight =
-                     List.fold_left
-                       (fun acc group ->
-                         acc
-                         + max 1
-                             (Option.value
-                                (get_int "weight" group)
-                                ~default:0))
-                       0 bucket
-                   in
-                   Random.self_init ();
-                   let pick = Random.int total_weight in
-                   let rec choose acc = function
-                     | [] -> List.hd bucket
-                     | group :: tail ->
-                         let weight =
-                           max 1
-                             (Option.value
-                                (get_int "weight" group)
-                                ~default:0)
-                         in
-                         if pick < acc + weight then group
-                         else choose (acc + weight) tail
-                   in
-                   Some (choose 0 bucket)
-             end
-             else find_group provider group_name
-           in
-           (match group_opt with
-            | None ->
-                send_json sock 404
+  (match segments with
+   | "cxu" :: provider_name :: group_name :: rest ->
+       log_provider := provider_name;
+       log_group := group_name;
+       let store = load_store () in
+       let authorized =
+         match gateway_token store with
+         | None | Some "" -> true
+         | Some token ->
+             List.exists
+               (fun (name, value) ->
+                 let name = String.lowercase_ascii name in
+                 let value = String.trim value in
+                 (name = "authorization"
+                  && value = "Bearer " ^ token)
+                 || ((name = "x-api-key"
+                      || name = "x-goog-api-key")
+                     && value = token))
+               headers
+       in
+       if not authorized then
+         reply 401
+           (error_body "cxu: gateway token required (run sync)")
+       else
+         (match find_provider store provider_name with
+          | None ->
+              reply 404
+                (error_body ("cxu: no provider " ^ provider_name))
+          | Some provider when provider_trashed provider ->
+              reply 404
+                (error_body
+                   ("cxu: provider in trash: " ^ provider_name))
+          | Some provider ->
+              let rest =
+                (* /v2/... normalizes to /v1/... *)
+                match rest with
+                | "v2" :: tail -> "v1" :: tail
+                | rest -> rest
+              in
+              let rest_path = "/" ^ String.concat "/" rest in
+              let is_models =
+                rest_path = "/v1/models" || rest_path = "/models"
+              in
+              let route_suffixes =
+                [ "/chat/completions"; "/responses";
+                  "/responses/compact"; "/messages";
+                  ":generateContent"; ":streamGenerateContent";
+                  "/embeddings"; "/images/generations";
+                  "/images/edits" ]
+              in
+              let is_route =
+                List.exists
+                  (fun suffix ->
+                    rest_path = suffix
+                    || Filename.check_suffix rest_path suffix)
+                  route_suffixes
+              in
+              if is_models && meth <> "GET" && meth <> "HEAD" then begin
+                log_status := Some 405;
+                send_all sock
+                  "HTTP/1.1 405 Method Not Allowed\r\nAllow: \
+                   GET, HEAD\r\nContent-Type: \
+                   application/json\r\nContent-Length: 0\r\n\
+                   Connection: close\r\n\r\n"
+              end
+              else if is_route && meth <> "POST" then begin
+                log_status := Some 405;
+                send_all sock
+                  "HTTP/1.1 405 Method Not Allowed\r\nAllow: \
+                   POST\r\nContent-Type: \
+                   application/json\r\nContent-Length: 0\r\n\
+                   Connection: close\r\n\r\n"
+              end
+              else if (not is_models) && not is_route then
+                reply 404
                   (error_body
-                     ("cxu: no group " ^ group_name))
-            | Some group ->
-                let rest_path =
-                  "/" ^ String.concat "/" rest
+                     ("cxu gateway: route not allowed: " ^ meth
+                      ^ " " ^ rest_path))
+              else if is_models then begin
+                (* local model list, no upstream spend *)
+                let groups =
+                  if group_name = "auto" then
+                    List.filter
+                      (fun group ->
+                        group_enabled group
+                        && not (group_is_image group)
+                        && group_protocol group = "openai")
+                      (groups_of provider)
+                  else
+                    match find_group provider group_name with
+                    | Some group -> [ group ]
+                    | None -> []
                 in
-                if
-                  meth = "GET"
-                  && (rest_path = "/v1/models"
-                      || rest_path = "/models")
-                then
-                  (* local model list, no upstream spend *)
-                  send_json sock 200
-                    (Json.to_string
-                       (Json.Object
-                          [
-                            ("object", Json.String "list");
-                            ( "data",
-                              Json.Array
-                                (List.map
-                                   (fun model ->
-                                     Json.Object
-                                       [
-                                         ( "id",
-                                           Json.String model );
-                                         ( "object",
-                                           Json.String "model" );
-                                         ( "owned_by",
-                                           Json.String
-                                             (provider_id
-                                                provider) );
-                                       ])
-                                   (sync_models group)) );
-                          ]))
-                else if
-                  not
-                    (List.exists
-                       (fun suffix ->
-                         rest_path = suffix
-                         || Filename.check_suffix rest_path
-                              suffix)
-                       [
-                         "/chat/completions";
-                         "/responses";
-                         "/responses/compact";
-                         "/messages";
-                         ":generateContent";
-                         ":streamGenerateContent";
-                         "/embeddings";
-                         "/images/generations";
-                         "/images/edits";
-                       ])
-                then
-                  send_json sock 404
-                    (error_body
-                       ("cxu gateway: route not allowed: "
-                        ^ meth ^ " " ^ rest_path))
-                else
-                (* One dispatch = quota/rate gate, mapping,
-                   key rotation, streaming reply. A retryable
-                   final failure (429/5xx after the key pool,
-                   or a transport error) re-dispatches to the
-                   group's fallback target when configured;
-                   visited entries cannot repeat, so fallback
-                   chains terminate. *)
-                (* total failover budget across keys and the
-                   fallback chain: 300s (RELAY_FAILOVER_BUDGET_MS)
-                   and a hard attempt cap *)
-                let attempts_left = ref 16 in
-                let budget_exhausted () =
-                  !attempts_left <= 0
-                  || Unix.gettimeofday () -. started >= 300.0
-                in
-                let rec dispatch visited provider group =
-                  let visited =
-                    entry_id provider group :: visited
-                  in
-                  let fallback () =
-                    match fallback_target store provider group with
-                    | Some (fb_provider, fb_group)
-                      when not
-                             (List.mem
-                                (entry_id fb_provider fb_group)
-                                visited) ->
-                        Some (fb_provider, fb_group)
-                    | _ -> None
-                  in
-                  if group_is_image group then
-                    send_json sock 400
-                      (error_body
-                         "cxu: image group does not serve chat")
-                  else if not (group_enabled group) then
-                    send_json sock 503
+                match groups with
+                | [] ->
+                    if group_name = "auto" then
+                      reply 404
+                        (error_body
+                           "cxu: no enabled openai group for auto")
+                    else
+                      reply 404
+                        (error_body ("cxu: no group " ^ group_name))
+                | [ group ]
+                  when group_name <> "auto"
+                       && not (group_enabled group) ->
+                    reply 409
                       (error_body
                          ("cxu: group disabled"
-                         ^
-                         match get_string "banReason" group with
-                         | Some reason -> " (" ^ reason ^ ")"
-                         | None -> ""))
-                  else if
-                    quota_exceeded provider || quota_exceeded group
-                  then
-                    send_json sock 429
-                      (error_body "cxu: quota exceeded")
-                  else if rate_limited provider group then
-                    send_json sock 429
-                      (error_body "cxu: request limit reached")
-                  else begin
-                    let source_provider, source_group =
-                      (provider, group)
+                          ^
+                          match get_string "banReason" group with
+                          | Some reason -> " (" ^ reason ^ ")"
+                          | None -> ""))
+                | [ group ]
+                  when group_name <> "auto" && group_is_image group
+                  ->
+                    reply 400
+                      (error_body
+                         "cxu: image group does not serve chat")
+                | groups ->
+                    let models =
+                      List.concat_map sync_models groups
+                      |> List.map (fun model ->
+                             fst (split_context_variant model))
+                      |> dedup_strings
+                      |> List.sort String.compare
                     in
-                    let provider, group, upstream_model,
-                        advanced_used =
-                      resolve_mapping store provider group model
-                    in
-                    let inbound =
-                      Option.value (inbound_protocol rest)
-                        ~default:(group_protocol source_group)
-                    in
-                    let target_protocol =
-                      effective_protocol provider group
-                        upstream_model
-                    in
-                    if
-                      advanced_used
-                      && target_protocol <> inbound
-                    then
-                      send_json sock 400
-                        (error_body
-                           (Printf.sprintf
-                              "cxu: advanced mapping target                                protocol %s does not match                                inbound protocol %s (model %s ->                                %s/%s); refusing to forward                                across protocols"
-                              target_protocol inbound model
-                              (provider_id provider)
-                              (group_id group)))
-                    else if
-                      get_string_default "responseProtocolMode"
-                        "fixed" group
-                      = "model_auto"
-                      && target_protocol <> inbound
-                    then
-                      send_json sock 400
-                        (error_body
-                           (Printf.sprintf
-                              "cxu: model %s resolves to                                protocol %s under model_auto,                                not inbound protocol %s"
-                              upstream_model target_protocol
-                              inbound))
-                    else if
-                      (match
-                         catalog_model provider upstream_model
-                       with
-                       | Some entry ->
-                           not
-                             (List.mem inbound
-                                (get_strings
-                                   "supported_endpoint_types"
-                                   entry))
-                       | None -> false)
-                    then
-                      send_json sock 400
-                        (error_body
-                           (Printf.sprintf
-                              "cxu: model %s does not support                                group protocol %s"
-                              upstream_model inbound))
-                    else begin
                     let body =
-                      if upstream_model <> model && model <> ""
-                      then rewrite_model body upstream_model
-                      else body
+                      Json.to_string
+                        (Json.Object
+                           [
+                             ("object", Json.String "list");
+                             ( "data",
+                               Json.Array
+                                 (List.map
+                                    (fun model ->
+                                      Json.Object
+                                        [
+                                          ("id", Json.String model);
+                                          ( "object",
+                                            Json.String "model" );
+                                          ("created", num_int 0);
+                                          ( "owned_by",
+                                            Json.String
+                                              (provider_id provider) );
+                                        ])
+                                    models) );
+                           ])
                     in
-                    let rest_path =
-                      "/" ^ String.concat "/" rest
-                    in
-                    let base = group_base_url provider group in
-                    let rest_path =
-                      if
-                        Filename.check_suffix base "/v1"
-                        && String.length rest_path >= 4
-                        && String.sub rest_path 0 4 = "/v1/"
-                      then
-                        String.sub rest_path 3
-                          (String.length rest_path - 3)
-                      else rest_path
-                    in
-                    let url =
-                      (match
-                         get_string "endpointPathOverride" group
-                       with
-                       | Some override when override <> "" ->
-                           (* complete path template: replaces
-                              rest_path entirely, {model}
-                              expands to the upstream model *)
-                           join_relay_endpoint base
-                             (expand_endpoint_template override
-                                upstream_model)
-                       | _ -> base ^ rest_path)
-                      ^ (if query = "" then "" else "?" ^ query)
-                    in
-                    let pass_headers =
+                    log_status := Some 200;
+                    if meth = "HEAD" then
+                      send_all sock
+                        (Printf.sprintf
+                           "HTTP/1.1 200 OK\r\nContent-Type: \
+                            application/json\r\nContent-Length: \
+                            %d\r\nConnection: close\r\n\r\n"
+                           (String.length body))
+                    else send_json sock 200 body
+              end
+              else begin
+                let group_opt =
+                  if group_name = "auto" then begin
+                    let enabled =
                       List.filter
-                        (fun (name, _) ->
-                          let lower =
-                            String.lowercase_ascii name
-                          in
-                          not
-                            (List.mem lower
-                               [
-                                 "host";
-                                 "authorization";
-                                 "x-api-key";
-                                 "x-goog-api-key";
-                                 "content-length";
-                                 "connection";
-                                 "accept-encoding";
-                               ]))
-                        headers
+                        (fun group ->
+                          group_enabled group
+                          && not (group_is_image group)
+                          && group_protocol group = "openai")
+                        (groups_of provider)
                     in
-                    let pass_headers =
-                      if
-                        get_bool "claudeCodeHeadersEnabled" group
-                        = Some true
-                        && group_protocol group = "anthropic"
-                      then
-                        let beta =
-                          match
-                            header_value pass_headers
-                              "anthropic-beta"
-                          with
-                          | Some existing
-                            when not
-                                   (contains_sub existing
-                                      "claude-code-20250219") ->
-                              existing
-                              ^ ",claude-code-20250219"
-                          | Some existing -> existing
-                          | None -> "claude-code-20250219"
+                    let matching =
+                      List.filter
+                        (fun group ->
+                          model = ""
+                          || List.mem model
+                               (get_strings "models" group))
+                        enabled
+                    in
+                    let pool =
+                      if matching = [] then enabled else matching
+                    in
+                    match pool with
+                    | [] -> None
+                    | _ ->
+                        let top_priority =
+                          List.fold_left
+                            (fun acc group ->
+                              max acc
+                                (Option.value
+                                   (get_int "priority" group)
+                                   ~default:0))
+                            min_int pool
                         in
+<<<<<<< HEAD
                         [
                           ( "User-Agent",
                             "claude-cli/"
@@ -3315,7 +5207,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                           (match
                              try
                                Ok
-                                 (upstream_attempt ~meth ~url
+                                 (upstream_attempt ~timeout:600 ~meth ~url
                                     ~headers:
                                       (pass_headers @ auth)
                                     ~body)
@@ -3485,11 +5377,621 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                     in
                     try_keys attempts
                     end
+=======
+                        let bucket =
+                          List.filter
+                            (fun group ->
+                              Option.value
+                                (get_int "priority" group)
+                                ~default:0
+                              = top_priority)
+                            pool
+                        in
+                        let total_weight =
+                          List.fold_left
+                            (fun acc group ->
+                              acc
+                              + max 1
+                                  (Option.value
+                                     (get_int "weight" group)
+                                     ~default:0))
+                            0 bucket
+                        in
+                        let pick = random_index total_weight in
+                        let rec choose acc = function
+                          | [] -> List.hd bucket
+                          | group :: tail ->
+                              let weight =
+                                max 1
+                                  (Option.value
+                                     (get_int "weight" group)
+                                     ~default:0)
+                              in
+                              if pick < acc + weight then group
+                              else choose (acc + weight) tail
+                        in
+                        Some (choose 0 bucket)
+>>>>>>> cxu100-b
                   end
+                  else find_group provider group_name
                 in
-                dispatch [] provider group))
-  | _ ->
-      send_json sock 404 (error_body "cxu gateway: bad path")
+                match group_opt with
+                | None ->
+                    reply 404
+                      (error_body ("cxu: no group " ^ group_name))
+                | Some group ->
+                    (* total failover budget across keys and the
+                       fallback chain: 300s
+                       (RELAY_FAILOVER_BUDGET_MS); no attempt
+                       count cap *)
+                    let budget_exhausted () =
+                      Unix.gettimeofday () -. started >= 300.0
+                    in
+                    let rec dispatch visited provider group =
+                      let visited =
+                        entry_id provider group :: visited
+                      in
+                      let fallback () =
+                        match
+                          fallback_target store provider group
+                        with
+                        | Some (fb_provider, fb_group)
+                          when not
+                                 (List.mem
+                                    (entry_id fb_provider fb_group)
+                                    visited) ->
+                            Some (fb_provider, fb_group)
+                        | _ -> None
+                      in
+                      let gate_error status body =
+                        (* fallback also covers source-group
+                           quota/disabled/rate/image gates *)
+                        match fallback () with
+                        | Some (fb_provider, fb_group)
+                          when not (budget_exhausted ()) ->
+                            dispatch visited fb_provider fb_group
+                        | _ -> reply status body
+                      in
+                      if group_is_image group then
+                        gate_error 400
+                          (error_body
+                             "cxu: image group does not serve chat")
+                      else if not (group_enabled group) then
+                        gate_error 409
+                          (error_body
+                             ("cxu: group disabled"
+                              ^
+                              match get_string "banReason" group with
+                              | Some reason -> " (" ^ reason ^ ")"
+                              | None -> ""))
+                      else if
+                        quota_exceeded provider
+                        || quota_exceeded group
+                      then
+                        gate_error 403
+                          (error_body_code "cxu: quota exceeded"
+                             "QUOTA_EXCEEDED")
+                      else if rate_would_limit provider group then
+                        gate_error 429
+                          (error_body
+                             "cxu: request limit reached")
+                      else begin
+                        let source_provider, source_group =
+                          (provider, group)
+                        in
+                        let provider, group, upstream_model,
+                            advanced_used =
+                          resolve_mapping store provider group model
+                        in
+                        let inbound =
+                          Option.value (inbound_protocol rest)
+                            ~default:(group_protocol source_group)
+                        in
+                        let target_protocol =
+                          effective_protocol provider group
+                            upstream_model
+                        in
+                        (* advanced mapping target re-checked
+                           against every gate the source passed *)
+                        let target_gate =
+                          if
+                            entry_id provider group
+                            = entry_id source_provider source_group
+                          then None
+                          else if group_is_image group then
+                            Some
+                              ( 400,
+                                error_body
+                                  "cxu: advanced mapping target \
+                                   is an image group" )
+                          else if not (group_enabled group) then
+                            Some
+                              ( 409,
+                                error_body
+                                  "cxu: advanced mapping target \
+                                   group disabled" )
+                          else if
+                            quota_exceeded provider
+                            || quota_exceeded group
+                          then
+                            Some
+                              ( 403,
+                                error_body_code
+                                  "cxu: advanced mapping target \
+                                   quota exceeded"
+                                  "QUOTA_EXCEEDED" )
+                          else if rate_would_limit provider group
+                          then
+                            Some
+                              ( 429,
+                                error_body
+                                  "cxu: advanced mapping target \
+                                   request limit reached" )
+                          else None
+                        in
+                        match target_gate with
+                        | Some (status, body) ->
+                            gate_error status body
+                        | None ->
+                        if
+                          advanced_used
+                          && target_protocol <> inbound
+                        then
+                          reply 400
+                            (error_body
+                               (Printf.sprintf
+                                  "cxu: advanced mapping target \
+                                   protocol %s does not match \
+                                   inbound protocol %s (model %s \
+                                   -> %s/%s); refusing to forward \
+                                   across protocols"
+                                  target_protocol inbound model
+                                  (provider_id provider)
+                                  (group_id group)))
+                        else if
+                          get_string_default
+                            "responseProtocolMode" "fixed" group
+                          = "model_auto"
+                          && target_protocol <> inbound
+                        then
+                          reply 400
+                            (error_body
+                               (Printf.sprintf
+                                  "cxu: model %s resolves to \
+                                   protocol %s under model_auto, \
+                                   not inbound protocol %s"
+                                  upstream_model target_protocol
+                                  inbound))
+                        else if
+                          (match
+                             catalog_model provider upstream_model
+                           with
+                           | Some entry ->
+                               not
+                                 (List.mem inbound
+                                    (get_strings
+                                       "supported_endpoint_types"
+                                       entry))
+                           | None -> false)
+                        then
+                          reply 400
+                            (error_body
+                               (Printf.sprintf
+                                  "cxu: model %s does not support \
+                                   group protocol %s"
+                                  upstream_model inbound))
+                        else begin
+                          let body =
+                            if
+                              upstream_model <> model && model <> ""
+                            then rewrite_model body upstream_model
+                            else body
+                          in
+                          let base = group_base_url provider group in
+                          let rest_path =
+                            let path =
+                              "/"
+                              ^ String.concat "/"
+                                  (List.map encode_path_segment
+                                     rest)
+                            in
+                            if
+                              Filename.check_suffix base "/v1"
+                              && String.length path >= 4
+                              && String.sub path 0 4 = "/v1/"
+                            then
+                              String.sub path 3
+                                (String.length path - 3)
+                            else path
+                          in
+                          let query = filter_query query in
+                          let url =
+                            (match
+                               get_string "endpointPathOverride"
+                                 group
+                             with
+                             | Some override when override <> "" ->
+                                 join_relay_endpoint base
+                                   (expand_endpoint_template override
+                                      upstream_model)
+                             | _ -> base ^ rest_path)
+                            ^ (if query = "" then ""
+                               else "?" ^ query)
+                          in
+                          let pass_headers =
+                            inbound_pass_headers headers
+                          in
+                          let pass_headers =
+                            if
+                              get_bool "claudeCodeHeadersEnabled"
+                                group
+                              = Some true
+                              && group_protocol group = "anthropic"
+                            then
+                              let beta =
+                                match
+                                  header_value pass_headers
+                                    "anthropic-beta"
+                                with
+                                | Some existing
+                                  when not
+                                         (contains_sub existing
+                                            "claude-code-20250219") ->
+                                    existing
+                                    ^ ",claude-code-20250219"
+                                | Some existing -> existing
+                                | None -> "claude-code-20250219"
+                              in
+                              [
+                                ( "User-Agent",
+                                  "claude-cli/"
+                                  ^ get_string_default
+                                      "claudeCodeVersion" "2.1.223"
+                                      group
+                                  ^ " (external, cli)" );
+                                ("X-App", "cli");
+                                ("Anthropic-Beta", beta);
+                              ]
+                              @ List.filter
+                                  (fun (name, _) ->
+                                    not
+                                      (List.mem
+                                         (String.lowercase_ascii
+                                            name)
+                                         [ "user-agent"; "x-app";
+                                           "anthropic-beta" ]))
+                                  pass_headers
+                            else pass_headers
+                          in
+                          let attempts_list =
+                            match key_attempts provider group with
+                            | [] -> (
+                                match
+                                  local_token_missing provider group
+                                with
+                                | Some _ -> []
+                                | None ->
+                                    if is_free_group provider group
+                                    then [ "" ]
+                                    else [])
+                            | attempts -> attempts
+                          in
+                          if attempts_list = [] then
+                            reply 400
+                              (error_body
+                                 (match
+                                    local_token_missing provider
+                                      group
+                                  with
+                                  | Some message -> message
+                                  | None ->
+                                      Printf.sprintf
+                                        "cxu: Relay provider and \
+                                         group have no upstream \
+                                         credential (%s/%s); add a \
+                                         key or set authType=none"
+                                        (provider_id provider)
+                                        (group_id group)))
+                          else begin
+                            (* dispatched: now the rate window
+                               is consumed, on the final target *)
+                            rate_consume provider group;
+                            log_provider := provider_id provider;
+                            log_group := group_id group;
+                            log_ratio :=
+                              Option.value
+                                (get_float "groupRatio" group)
+                                ~default:1.0;
+                            let is_free =
+                              is_free_group provider group
+                            in
+                            let rec try_keys free_retries = function
+                              | [] ->
+                                  reply 502
+                                    (error_body
+                                       "cxu: all keys failed \
+                                        upstream")
+                              | key :: remaining ->
+                                  if budget_exhausted () then
+                                    reply 502
+                                      (error_body
+                                         "cxu: Relay key failover \
+                                          budget exhausted")
+                                  else begin
+                                    incr attempts;
+                                    log_key := key;
+                                    let auth, query_key =
+                                      auth_headers provider group key
+                                    in
+                                    let url =
+                                      match query_key with
+                                      | Some query_key ->
+                                          url
+                                          ^ (if String.contains url '?'
+                                             then "&key="
+                                             else "?key=")
+                                          ^ uri_encode_component
+                                              query_key
+                                      | None -> url
+                                    in
+                                    match
+                                      try
+                                        Ok
+                                          (upstream_attempt ~meth
+                                             ~url
+                                             ~headers:
+                                               (dedup_headers
+                                                  (pass_headers
+                                                   @ auth))
+                                             ~body)
+                                      with
+                                      | End_of_file ->
+                                          Error "upstream closed"
+                                      | Upstream_error message ->
+                                          Error message
+                                      | Unix.Unix_error
+                                          (error, _, _) ->
+                                          Error
+                                            (Unix.error_message
+                                               error)
+                                    with
+                                    | Error message ->
+                                        if remaining <> [] then
+                                          try_keys 0 remaining
+                                        else begin
+                                          match fallback () with
+                                          | Some
+                                              (fb_provider, fb_group)
+                                            when not
+                                                   (budget_exhausted
+                                                      ()) ->
+                                              dispatch visited
+                                                fb_provider fb_group
+                                          | _ ->
+                                              reply 502
+                                                (error_body
+                                                   ("cxu upstream: "
+                                                    ^ message))
+                                        end
+                                    | Ok up ->
+                                        let status = up.status in
+                                        if
+                                          is_free
+                                          && List.mem status
+                                               [ 429; 502; 503; 504 ]
+                                          && free_retries < 3
+                                          && not (budget_exhausted ())
+                                        then begin
+                                          let delay =
+                                            free_retry_delay
+                                              up.headers free_retries
+                                          in
+                                          close_upstream up;
+                                          Unix.sleepf delay;
+                                          try_keys (free_retries + 1)
+                                            (key :: remaining)
+                                        end
+                                        else if
+                                          status >= 400
+                                          && remaining <> []
+                                          && not (budget_exhausted ())
+                                        then begin
+                                          close_upstream up;
+                                          try_keys 0 remaining
+                                        end
+                                        else if
+                                          status >= 400
+                                          && fallback () <> None
+                                          && not (budget_exhausted ())
+                                        then begin
+                                          close_upstream up;
+                                          auto_ban provider group
+                                            status;
+                                          match fallback () with
+                                          | Some
+                                              (fb_provider, fb_group)
+                                            ->
+                                              dispatch visited
+                                                fb_provider fb_group
+                                          | None -> ()
+                                        end
+                                        else begin
+                                          auto_ban provider group
+                                            status;
+                                          let mapped_status =
+                                            match
+                                              get "statusCodeMapping"
+                                                group
+                                            with
+                                            | Some (Json.Array rules)
+                                              ->
+                                                List.find_map
+                                                  (fun rule ->
+                                                    if
+                                                      get_int "from" rule
+                                                      = Some status
+                                                    then
+                                                      match
+                                                        get_int "to"
+                                                          rule
+                                                      with
+                                                      | Some to_
+                                                        when to_ >= 200
+                                                             && to_
+                                                                <= 599
+                                                        ->
+                                                          Some to_
+                                                      | _ -> None
+                                                    else None)
+                                                  rules
+                                                |> Option.value
+                                                     ~default:status
+                                            | _ -> status
+                                          in
+                                          let out_headers =
+                                            response_pass_headers
+                                              up.headers
+                                          in
+                                          let header_text =
+                                            String.concat ""
+                                              (List.map
+                                                 (fun (name, value) ->
+                                                   name ^ ": " ^ value
+                                                   ^ "\r\n")
+                                                 out_headers)
+                                          in
+                                          let no_body =
+                                            meth = "HEAD"
+                                            || mapped_status = 204
+                                            || mapped_status = 304
+                                            || (mapped_status >= 100
+                                                && mapped_status < 200)
+                                          in
+                                          if no_body then begin
+                                            let framing =
+                                              if meth = "HEAD" then
+                                                match
+                                                  header_value
+                                                    up.headers
+                                                    "content-length"
+                                                with
+                                                | Some length ->
+                                                    "Content-Length: "
+                                                    ^ String.trim
+                                                        length
+                                                    ^ "\r\n"
+                                                | None -> ""
+                                              else if mapped_status = 204
+                                              then
+                                                "Content-Length: 0\r\n"
+                                              else ""
+                                            in
+                                            send_all sock
+                                              (Printf.sprintf
+                                                 "HTTP/1.1 %d \
+                                                  Status\r\n%s%s\
+                                                  Connection: \
+                                                  close\r\n\r\n"
+                                                 mapped_status
+                                                 header_text framing);
+                                            close_upstream up;
+                                            log_status := Some status
+                                          end
+                                          else begin
+                                            send_all sock
+                                              (Printf.sprintf
+                                                 "HTTP/1.1 %d \
+                                                  Status\r\n%s\
+                                                  Transfer-Encoding: \
+                                                  chunked\r\n\
+                                                  Connection: \
+                                                  close\r\n\r\n"
+                                                 mapped_status
+                                                 header_text);
+                                            let tail =
+                                              Buffer.create 8192
+                                            in
+                                            let chunk =
+                                              Bytes.create 16384
+                                            in
+                                            (try
+                                               while true do
+                                                 let count =
+                                                   read_upstream up
+                                                     chunk 0 16384
+                                                 in
+                                                 if count = 0 then
+                                                   raise End_of_file;
+                                                 Buffer.add_subbytes
+                                                   tail chunk 0 count;
+                                                 if
+                                                   Buffer.length tail
+                                                   > 1048576
+                                                 then begin
+                                                   let text =
+                                                     Buffer.contents
+                                                       tail
+                                                   in
+                                                   Buffer.clear tail;
+                                                   Buffer.add_string
+                                                     tail
+                                                     (String.sub text
+                                                        (String.length
+                                                           text
+                                                         - 524288)
+                                                        524288)
+                                                 end;
+                                                 send_all sock
+                                                   (Printf.sprintf
+                                                      "%x\r\n" count);
+                                                 ignore
+                                                   (Unix.write sock
+                                                      chunk 0 count);
+                                                 send_all sock "\r\n"
+                                               done
+                                             with End_of_file -> ());
+                                            close_upstream up;
+                                            send_all sock "0\r\n\r\n";
+                                            log_status := Some status;
+                                            (* error responses are
+                                               never billed *)
+                                            if
+                                              status >= 200
+                                              && status < 300
+                                            then begin
+                                              match
+                                                usage_of_body
+                                                  (Buffer.contents
+                                                     tail)
+                                              with
+                                              | Some usage ->
+                                                  log_usage :=
+                                                    Some usage;
+                                                  log_cost :=
+                                                    record_usage
+                                                      provider group
+                                                      upstream_model
+                                                      usage
+                                              | None -> ()
+                                            end
+                                          end
+                                        end
+                                  end
+                            in
+                            try_keys 0 attempts_list
+                          end
+                        end
+                      end
+                    in
+                    dispatch [] provider group
+              end)
+   | _ -> reply 404 (error_body "cxu gateway: bad path"));
+  match !log_status with
+  | Some status ->
+      log_request ~provider_id:!log_provider ~group_id:!log_group
+        ~model ~key:!log_key ~status ~started ~ratio:!log_ratio
+        ~attempts:!attempts ?usage:!log_usage ?cost:!log_cost ()
+  | None -> ()
 
 let handle_connection sock =
   try
@@ -3511,16 +6013,41 @@ let handle_connection sock =
                        (String.length target - index - 1) )
                | None -> (target, "")
              in
-             if path = "/cxu-replay" then
-               send_all sock
-                 "HTTP/1.1 200 OK\r\nContent-Type: \
-                  application/json\r\nContent-Length: \
-                  11\r\nConnection: close\r\n\r\n{\"ok\":true}"
-             else begin
-               let headers =
-                 parse_headers
-                   (List.map String.trim header_lines)
+             let headers =
+               parse_headers (List.map String.trim header_lines)
+             in
+             if path = "/cxu-replay" then begin
+               (* health is authenticated like every other
+                  route when a gateway token exists *)
+               let authorized =
+                 match
+                   try gateway_token (load_store ())
+                   with Failure _ -> None
+                 with
+                 | None | Some "" -> true
+                 | Some token ->
+                     List.exists
+                       (fun (name, value) ->
+                         let name = String.lowercase_ascii name in
+                         let value = String.trim value in
+                         (name = "authorization"
+                          && value = "Bearer " ^ token)
+                         || ((name = "x-api-key"
+                              || name = "x-goog-api-key")
+                             && value = token))
+                       headers
                in
+               if authorized then
+                 send_all sock
+                   "HTTP/1.1 200 OK\r\nContent-Type: \
+                    application/json\r\nContent-Length: \
+                    11\r\nConnection: close\r\n\r\n{\"ok\":true}"
+               else
+                 send_json sock 401
+                   (error_body
+                      "cxu: gateway token required (run sync)")
+             end
+             else begin
                let body =
                  match header_value headers "transfer-encoding" with
                  | Some value
@@ -3649,7 +6176,7 @@ let split_args input =
 let help_lines =
   [
     "cxu relay provider connector:";
-    "/cxu-replay <name> <baseUrl> [apiKey] [protocol]  quick \
+    "/cxu-replay <name> <baseUrl> <apiKey> [protocol]  quick \
      create (default group, auto-fetch models, sync)";
     "/cxu-replay | /cxu-replay <provider>";
     "/cxu-replay <provider> key=value...";
@@ -3679,8 +6206,18 @@ let help_lines =
      claudeCodeHeadersEnabled models keys ...";
   ]
 
+let require_provider_any store name =
+  match find_provider store name with
+  | Some provider -> Ok provider
+  | None -> Error ("no such provider: " ^ name)
+
+(* default: trashed providers refuse every operation;
+   restore/purge opt into [require_provider_any] and check
+   the trashed state themselves *)
 let require_provider store name =
   match find_provider store name with
+  | Some provider when provider_trashed provider ->
+      Error ("provider is in trash: " ^ name)
   | Some provider -> Ok provider
   | None -> Error ("no such provider: " ^ name)
 
@@ -3722,6 +6259,13 @@ let test_group provider group model_opt =
               | Ok (first :: _) -> first
               | _ -> default_model))
     in
+    (* mapping resolution: plain + advanced chains decide the
+       real target provider/group/model/protocol/base *)
+    let provider, group, model, _advanced =
+      resolve_mapping (load_store ()) provider group model
+    in
+    let protocol = group_protocol group in
+    let base = group_base_url provider group in
     let strip_hash text =
       let text = strip_trailing_slash text in
       if Filename.check_suffix text "#" then
@@ -3730,17 +6274,8 @@ let test_group provider group model_opt =
       else text
     in
     let versioned text =
-      Filename.check_suffix text "/v1"
-      || Filename.check_suffix text "/v1beta"
-      ||
-      let lower = String.lowercase_ascii text in
-      let rec go i =
-        i + 2 < String.length lower
-        && (lower.[i] = '/' && lower.[i + 1] = 'v'
-            && lower.[i + 2] >= '0' && lower.[i + 2] <= '9'
-            || go (i + 1))
-      in
-      go 0
+      Filename.check_suffix text "/v1beta"
+      || has_version_segment text
     in
     let override = get_string "endpointPathOverride" group in
     let endpoint, body, label =
@@ -3846,19 +6381,44 @@ let test_group provider group model_opt =
                  ]),
             "Responses" )
     in
+<<<<<<< HEAD
+    let keys = group_keys provider group in
+    if
+      keys = []
+=======
     let key =
-      match group_keys provider group with
+      match effective_keys provider group with
       | first :: _ -> first
       | [] -> ""
     in
-    if
+    if key = "" && local_token_missing provider group <> None then
+      Error
+        (Option.value (local_token_missing provider group)
+           ~default:"no local token")
+    else if
       key = ""
+>>>>>>> cxu100-b
       && get_string_default "authType" "inherit" group <> "none"
       && not (is_free_group provider group)
     then
       Error
         "Relay provider and group have no upstream credential"
     else
+<<<<<<< HEAD
+      let attempts = if keys = [] then [ "" ] else keys in
+      let rec try_keys = function
+        | [] -> Error (label ^ " test failed: all keys failed")
+        | key :: remaining -> (
+            let auth, query_key = auth_headers provider group key in
+            let endpoint =
+              match query_key with
+              | Some query_key ->
+                  endpoint
+                  ^ (if String.contains endpoint '?' then "&key="
+                     else "?key=")
+                  ^ query_key
+              | None -> endpoint
+=======
       let auth, query_key = auth_headers provider group key in
       let endpoint =
         match query_key with
@@ -3866,7 +6426,7 @@ let test_group provider group model_opt =
             endpoint
             ^ (if String.contains endpoint '?' then "&key="
                else "?key=")
-            ^ query_key
+            ^ uri_encode_component query_key
         | None -> endpoint
       in
       let headers =
@@ -3884,21 +6444,26 @@ let test_group provider group model_opt =
                ~body)
         with
         | End_of_file -> Error "upstream closed"
+        | Upstream_error message -> Error message
         | Unix.Unix_error (error, _, _) ->
             Error (Unix.error_message error)
       with
       | Error message ->
           Error
             (Printf.sprintf "%s test failed: %s" label message)
-      | Ok (status, _response_headers, ic) ->
+      | Ok up ->
+          let status = up.status in
           let text =
             let buf = Buffer.create 4096 in
+            let chunk = Bytes.create 4096 in
             (try
                while true do
-                 Buffer.add_channel buf ic 4096
+                 let count = read_upstream up chunk 0 4096 in
+                 if count = 0 then raise End_of_file;
+                 Buffer.add_subbytes buf chunk 0 count
                done
              with End_of_file -> ());
-            (try close_in ic with Sys_error _ -> ());
+            close_upstream up;
             Buffer.contents buf
           in
           let elapsed_ms =
@@ -3938,20 +6503,115 @@ let test_group provider group model_opt =
                   in
                   find_text json
               | Error _ -> None
+>>>>>>> cxu100-b
             in
-            (match content with
-             | None ->
-                 Error
-                   (label
-                    ^ " test returned no assistant content")
-             | Some content ->
-                 Ok
-                   (Printf.sprintf
-                      "ok %dms %s/%s %s model %s: %s" elapsed_ms
-                      (provider_id provider) (group_id group)
-                      label model
-                      (String.sub content 0
-                         (min 120 (String.length content)))))
+            let headers =
+              [
+                ("Accept", "application/json");
+                ("Content-Type", "application/json");
+                ("User-Agent", "claude-cli/1.0.0 (external, cli)");
+              ]
+              @ auth
+            in
+            let attempt =
+              (match
+                (try
+                   Ok
+                     (upstream_attempt ~timeout:60 ~meth:"POST"
+                        ~url:endpoint ~headers ~body)
+                 with
+                 | End_of_file -> Error "upstream closed"
+                 | Unix.Unix_error (error, _, _) ->
+                     Error (Unix.error_message error))
+              with
+              | Error message ->
+                  Error
+                    (Printf.sprintf "%s test failed: %s" label
+                       message)
+              | Ok (status, _response_headers, ic) ->
+                  let text =
+                    let buf = Buffer.create 4096 in
+                    (try
+                       while true do
+                         Buffer.add_channel buf ic 4096
+                       done
+                     with End_of_file -> ());
+                    (try close_in ic with Sys_error _ -> ());
+                    Buffer.contents buf
+                  in
+                  let elapsed_ms =
+                    int_of_float
+                      ((Unix.gettimeofday () -. started) *. 1000.)
+                  in
+                  if status < 200 || status >= 300 then
+                    Error
+                      (Printf.sprintf
+                         "%s test failed: HTTP %d - %s" label
+                         status
+                         (String.sub text 0
+                            (min 240 (String.length text))))
+                  else
+                    let content =
+                      match Json.parse text with
+                      | Ok json ->
+                          let rec find_text json =
+                            match json with
+                            | Json.Object fields ->
+                                List.find_map
+                                  (fun (name, value) ->
+                                    match (name, value) with
+                                    | ( "text" | "output_text"
+                                      | "content" ),
+                                      Json.String value
+                                      when String.trim value <> ""
+                                      ->
+                                        Some (String.trim value)
+                                    | _, Json.Array items ->
+                                        List.find_map find_text
+                                          items
+                                    | _, Json.Object _ ->
+                                        find_text value
+                                    | _ -> None)
+                                  fields
+                            | Json.Array items ->
+                                List.find_map find_text items
+                            | _ -> None
+                          in
+                          find_text json
+                      | Error _ -> None
+                    in
+                    (match content with
+                     | None ->
+                         Error
+                           (label
+                          ^ " test returned no assistant content")
+                     | Some content
+                       when not
+                              (contains_sub
+                                 (String.lowercase_ascii content)
+                                 "pong") ->
+                         Error
+                           (label
+                          ^ " test reply did not contain pong: "
+                          ^ String.sub content 0
+                              (min 120 (String.length content)))
+                     | Some content ->
+                         Ok
+                           (Printf.sprintf
+                              "ok %dms %s/%s %s model %s: %s"
+                              elapsed_ms (provider_id provider)
+                              (group_id group) label model
+                              (String.sub content 0
+                                 (min 120
+                                    (String.length content))))))
+            in
+            match attempt with
+            | Ok _ as ok -> ok
+            | Error _ as error ->
+                if remaining = [] then error
+                else try_keys remaining)
+      in
+      try_keys attempts
 
 (* RELAY_PROVIDER_TEMPLATES verbatim (SettingsDrawer.tsx
    2073-2420): id, label, kind, apiFormat, baseUrl,
@@ -4039,6 +6699,347 @@ let template_json (id, label, kind, api_format, base_url,
               ] );
         ])
 
+(* RELAY_PROVIDER_TEMPLATE_PRIORITY: the only 8 templates
+   visible in Add Channel, in this order *)
+let visible_template_ids =
+  [
+    "openai"; "anthropic"; "gemini"; "xai"; "deepseek";
+    "deepkey"; "linuxdo"; "custom";
+  ]
+
+let visible_relay_templates =
+  List.filter_map
+    (fun id ->
+      List.find_opt
+        (fun (tid, _, _, _, _, _, _, _) -> tid = id)
+        relay_provider_templates)
+    visible_template_ids
+
+let template_by_id id =
+  List.find_opt
+    (fun (tid, _, _, _, _, _, _, _) -> tid = id)
+    relay_provider_templates
+
+(* unique group name/id: default, default-2, default-3, ...
+   (checks both display name and id/slug) *)
+let unique_group_name provider desired =
+  let taken name =
+    List.exists
+      (fun group ->
+        get_string_default "name" "" group = name
+        || group_id group = name
+        || group_id group = slug name)
+      (groups_of provider)
+  in
+  if not (taken desired) then desired
+  else
+    let rec go n =
+      let candidate = desired ^ "-" ^ string_of_int n in
+      if taken candidate then go (n + 1) else candidate
+    in
+    go 2
+
+let unique_provider_id store desired =
+  let taken id =
+    List.exists
+      (fun provider -> provider_id provider = id)
+      (providers_of store)
+  in
+  if not (taken desired) then desired
+  else
+    let rec go n =
+      let candidate = desired ^ "-" ^ string_of_int n in
+      if taken candidate then go (n + 1) else candidate
+    in
+    go 2
+
+(* Single-transaction relay creation (quick + advanced +
+   merge): assemble the whole provider/group in memory, one
+   save_store, one sync. Merge preserves the existing
+   provider's baseUrl/apiKey/serviceProvider/defaultModel;
+   a differing draft baseUrl lands on the new group;
+   nativeModels union; group name/id increment on collision.
+   A same-name provider (active or trashed) merges instead
+   of erroring; merging into trash restores it. *)
+let create_relay ?target_pid ~service_id ~service_name ~name
+    ~base_url ~api_key ~protocol ~group_name ~ratio ~priority
+    ~weight ~model_mapping ~status_mapping ~remark ~models
+    ~capabilities () =
+  let name = String.trim name in
+  let base_url = strip_trailing_slash (String.trim base_url) in
+  let api_key = String.trim api_key in
+  if name = "" then Error "Enter a channel name before creating or saving."
+  else if
+    not
+      (String.length base_url > 7
+       && (String.sub base_url 0 7 = "http://"
+           || (String.length base_url > 8
+               && String.sub base_url 0 8 = "https://")))
+  then Error "Enter Base URL before fetching models"
+  else if api_key = "" then Error "Enter API Key before fetching models"
+  else if models = [] then Error "The upstream returned no models."
+  else
+    let models = filter_models_for_kind "text" models in
+    if models = [] then
+      Error "The upstream returned no text models."
+    else
+    let store = load_store () in
+    let existing =
+      match target_pid with
+      | Some pid -> find_provider store pid
+      | None -> find_provider store name
+    in
+    match (target_pid, existing) with
+    | Some pid, None -> Error ("no such provider: " ^ pid)
+    | _, existing ->
+        let group_name =
+          match existing with
+          | Some provider -> unique_group_name provider group_name
+          | None -> group_name
+        in
+        let group =
+          default_group ~name:group_name ~protocol
+            ~keys:[ api_key ]
+          |> set_field "models" (strings_json models)
+          |> set_field "modelCapabilities" capabilities
+          |> set_field "groupRatio" (num_float ratio)
+          |> set_field "priority" (num_int priority)
+          |> set_field "weight" (num_int weight)
+          |> set_field "modelMapping"
+               (model_mapping_json model_mapping)
+          |> set_field "statusCodeMapping"
+               (status_mapping_json status_mapping)
+        in
+        let group =
+          if String.trim remark = "" then group
+          else set_field "remark" (Json.String (String.trim remark)) group
+        in
+        let provider, merged =
+          match existing with
+          | Some provider ->
+              let group =
+                if
+                  strip_trailing_slash
+                    (get_string_default "baseUrl" "" provider)
+                  <> base_url
+                then
+                  set_field "baseUrl" (Json.String base_url) group
+                else group
+              in
+              let native =
+                dedup_strings
+                  (get_strings "nativeModels" provider @ models)
+              in
+              let provider =
+                provider
+                |> remove_field "trashedAt"
+                |> set_field "groups"
+                     (Json.Array (groups_of provider @ [ group ]))
+                |> set_field "nativeModels" (strings_json native)
+                |> set_field "channelMode"
+                     (Json.String "advanced")
+                |> set_field "updatedAt" (num_int (now_ms ()))
+              in
+              let provider =
+                match get_string "defaultModel" provider with
+                | Some model when String.trim model <> "" ->
+                    provider
+                | _ -> (
+                    match models with
+                    | first :: _ ->
+                        set_field "defaultModel"
+                          (Json.String first) provider
+                    | [] -> provider)
+              in
+              (provider, true)
+          | None ->
+              let service_name =
+                if String.trim service_name = "" then name
+                else String.trim service_name
+              in
+              let service_id =
+                if String.trim service_id = "" then
+                  slug service_name
+                else String.trim service_id
+              in
+              let provider =
+                default_provider ~name
+                  ~provider_name:service_name ~base_url ~api_key
+                  ~protocol
+              in
+              let provider =
+                provider
+                |> set_field "id"
+                     (Json.String
+                        (unique_provider_id store (slug name)))
+                |> set_field "serviceProvider"
+                     (Json.Object
+                        [
+                          ("id", Json.String service_id);
+                          ("name", Json.String service_name);
+                        ])
+                |> set_field "groups" (Json.Array [ group ])
+                |> set_field "nativeModels"
+                     (strings_json models)
+                |> set_field "defaultModel"
+                     (Json.String
+                        (match models with
+                         | first :: _ -> first
+                         | [] -> ""))
+                |> set_field "stationType"
+                     (Json.String
+                        (template_station_type service_id))
+              in
+              (provider, false)
+        in
+        let store =
+          if merged then replace_provider store provider
+          else
+            with_providers store (providers_of store @ [ provider ])
+        in
+        (* preflight entry-id collisions before persisting, so
+           a failed create leaves no partial state to retry *)
+        let ids =
+          List.concat_map
+            (fun provider ->
+              if provider_trashed provider then []
+              else
+                (let auto_groups =
+                   List.filter
+                     (fun group ->
+                       group_enabled group
+                       && not (group_is_image group)
+                       && group_protocol group = "openai"
+                       && get_strings "models" group <> [])
+                     (groups_of provider)
+                 in
+                 if List.length auto_groups >= 2 then
+                   [ "cxu-" ^ provider_id provider ^ "-auto" ]
+                 else [])
+                @ List.filter_map
+                  (fun group ->
+                    if
+                      group_enabled group
+                      && not (group_is_image group)
+                      && sync_models group <> []
+                    then Some (entry_id provider group)
+                    else None)
+                  (groups_of provider))
+            (providers_of store)
+        in
+        match
+          List.find_opt
+            (fun id ->
+              List.length
+                (List.filter (fun other -> other = id) ids)
+              > 1)
+            ids
+        with
+        | Some id ->
+            Error
+              ("cxu sync: provider entry id collision: " ^ id)
+        | None -> (
+            save_store store;
+            match sync store with
+            | Error message ->
+                Error
+                  (Printf.sprintf
+                     "cxu: created %s / %s but sync failed: %s"
+                     (provider_id provider) (group_id group)
+                     message)
+            | Ok (_entries, warnings) ->
+                Ok
+                  ( provider_id provider,
+                    group_id group,
+                    Printf.sprintf
+                      "cxu: %s %s / %s (%d models)"
+                      (if merged then "merged into" else "created")
+                      (provider_id provider) (group_id group)
+                      (List.length models)
+                    :: warnings ))
+
+(* fetched-models panel apply: toggle semantics + kind
+   filter + capabilities merge, one save + sync *)
+let apply_fetched_models pid gid ~selected ~capabilities =
+  let store = load_store () in
+  match require_provider store pid with
+  | Error _ as error -> error
+  | Ok provider -> (
+      match require_group provider gid with
+      | Error _ as error -> error
+      | Ok group ->
+          if selected = [] then
+            Error "Select at least one fetched model to apply"
+          else
+            let kind =
+              get_string_default "kind" "text" group
+            in
+            let next =
+              toggle_fetched_models ~kind
+                ~current:(get_strings "models" group) ~selected
+            in
+            let merged_caps =
+              let old =
+                match get "modelCapabilities" group with
+                | Some (Json.Object fields) -> fields
+                | _ -> []
+              in
+              let fresh =
+                match capabilities with
+                | Json.Object fields -> fields
+                | _ -> []
+              in
+              Json.Object
+                (fresh
+                @ List.filter
+                    (fun (model, _) ->
+                      List.mem model next
+                      && not (List.mem_assoc model fresh))
+                    old)
+            in
+            let group =
+              group
+              |> set_field "models" (strings_json next)
+              |> set_field "modelCapabilities" merged_caps
+            in
+            let provider = replace_group provider group in
+            let store = replace_provider store provider in
+            save_store store;
+            (match sync store with
+             | Error message ->
+                 Error
+                   ("cxu: models updated but sync failed: "
+                   ^ message)
+             | Ok (_entries, warnings) ->
+                 Ok
+                   (Printf.sprintf "cxu: %s/%s now %d models" pid
+                      gid (List.length next)
+                   :: warnings)))
+
+(* panel mapping save: write the JSON array directly, never
+   round-trip rules through a comma/colon string (model names
+   may contain both) *)
+let set_group_field_json pid gid field value =
+  let store = load_store () in
+  match require_provider store pid with
+  | Error _ as error -> error
+  | Ok provider -> (
+      match require_group provider gid with
+      | Error _ as error -> error
+      | Ok group ->
+          let group = set_field field value group in
+          let provider = replace_group provider group in
+          let store = replace_provider store provider in
+          save_store store;
+          (match sync store with
+           | Error message ->
+               Error ("cxu: saved but sync failed: " ^ message)
+           | Ok (_entries, warnings) ->
+               Ok
+                 (Printf.sprintf "cxu: %s/%s %s updated" pid gid
+                    field
+                 :: warnings)))
+
 let exec_args name args =
   try
     let store = load_store () in
@@ -4075,11 +7076,33 @@ let exec_args name args =
                      && String.sub base_url 0 8 = "https://")))
         then
           Error "baseUrl must start with http:// or https://"
-        else if find_provider store provider_name <> None then
-          Error ("provider already exists: " ^ provider_name)
         else
+          (* rest: [apiKey] [protocol] [models=a,b] [service=id]
+             [serviceName=name]; apiKey is required *)
+          let options, positional =
+            List.partition
+              (fun arg ->
+                String.contains arg '='
+                && (let key =
+                      String.sub arg 0 (String.index arg '=')
+                    in
+                    List.mem key
+                      [ "models"; "service"; "serviceName" ]))
+              rest
+          in
+          let option key =
+            List.find_map
+              (fun arg ->
+                let index = String.index arg '=' in
+                if String.sub arg 0 index = key then
+                  Some
+                    (String.sub arg (index + 1)
+                       (String.length arg - index - 1))
+                else None)
+              options
+          in
           let api_key, protocol =
-            match rest with
+            match positional with
             | [] -> ("", "openai-response")
             | [ key ] ->
                 if List.mem (normalize_protocol key) protocols
@@ -4088,50 +7111,58 @@ let exec_args name args =
             | key :: protocol :: _ ->
                 (key, normalize_protocol protocol)
           in
-          if not (List.mem protocol protocols) then
+          if String.trim api_key = "" then
+            Error "apiKey is required for quick create"
+          else if not (List.mem protocol protocols) then
             Error
               ("unknown protocol: " ^ protocol ^ " ("
               ^ String.concat "|" protocols ^ ")")
           else
-            let provider =
-              default_provider ~name:provider_name
-                ~provider_name ~base_url ~api_key ~protocol
+            let service_id =
+              Option.value (option "service") ~default:""
             in
-            let store =
-              with_providers store
-                (providers_of store @ [ provider ])
+            let service_name =
+              match option "serviceName" with
+              | Some name -> name
+              | None -> (
+                  match template_by_id service_id with
+                  | Some (_, label, _, _, _, _, _, _) -> label
+                  | None -> provider_name)
             in
-            save_store store;
-            (* quick create: fetch models into default group *)
-            let group = List.hd (groups_of provider) in
-            let fetch_note, store =
-              match fetch_models_full provider group with
-              | Ok (models, capabilities) ->
-                  let group =
-                    group
-                    |> set_field "models" (strings_json models)
-                    |> set_field "modelCapabilities" capabilities
+            let fetched =
+              match option "models" with
+              | Some text ->
+                  let models = parse_manual_models text in
+                  if models = [] then
+                    Error "manual models must not be empty"
+                  else Ok (models, Json.Object [])
+              | None ->
+                  let probe_provider =
+                    default_provider ~name:provider_name
+                      ~provider_name:service_name ~base_url
+                      ~api_key ~protocol
                   in
-                  let provider = replace_group provider group in
-                  let store = replace_provider store provider in
-                  save_store store;
-                  ( Printf.sprintf "fetched %d models"
-                      (List.length models),
-                    store )
-              | Error message ->
-                  ("model fetch skipped: " ^ message, store)
+                  let probe_group =
+                    default_group ~name:"default" ~protocol
+                      ~keys:[ api_key ]
+                  in
+                  (* fetch failure: nothing is persisted *)
+                  fetch_models_full probe_provider probe_group
             in
-            let* entries, warnings = sync store in
-            Ok
-              ([
-                 Printf.sprintf
-                   "cxu: created %s (default group, %s, %s)"
-                   (provider_id provider) protocol fetch_note;
-                 "synced: "
-                 ^ (if entries = [] then "(none)"
-                    else String.concat ", " entries);
-               ]
-              @ warnings)
+            (match fetched with
+             | Error message ->
+                 Error ("model fetch failed, not created: " ^ message)
+             | Ok (models, capabilities) -> (
+                 match
+                   create_relay ~service_id ~service_name
+                     ~name:provider_name ~base_url ~api_key
+                     ~protocol ~group_name:"default" ~ratio:1.0
+                     ~priority:1 ~weight:0 ~model_mapping:[]
+                     ~status_mapping:[] ~remark:"" ~models
+                     ~capabilities ()
+                 with
+                 | Error _ as error -> error
+                 | Ok (_pid, _gid, lines) -> Ok lines))
     | "cxu-remove", [ provider_name ] ->
         let* provider = require_provider store provider_name in
         let provider =
@@ -4147,31 +7178,67 @@ let exec_args name args =
             ^ string_of_int (List.length entries) ^ " entries";
           ]
     | "cxu-restore", [ provider_name ] ->
-        let* provider = require_provider store provider_name in
-        let provider = remove_field "trashedAt" provider in
-        let store = replace_provider store provider in
-        save_store store;
-        let* entries, warnings = sync store in
-        Ok
-          (("cxu: restored " ^ provider_id provider
-            ^ ", synced " ^ string_of_int (List.length entries)
-            ^ " entries")
-           :: warnings)
+        let* provider = require_provider_any store provider_name in
+        if not (provider_trashed provider) then
+          Error ("provider is not in trash: " ^ provider_name)
+        else
+          let provider = remove_field "trashedAt" provider in
+          let store = replace_provider store provider in
+          save_store store;
+          let* entries, warnings = sync store in
+          Ok
+            (("cxu: restored " ^ provider_id provider
+              ^ ", synced " ^ string_of_int (List.length entries)
+              ^ " entries")
+             :: warnings)
     | "cxu-purge", [ provider_name ] ->
-        let* provider = require_provider store provider_name in
-        let store =
-          with_providers store
-            (List.filter
-               (fun item ->
-                 provider_id item <> provider_id provider)
-               (providers_of store))
-        in
-        save_store store;
-        let* _entries, _warnings = sync store in
-        Ok [ "cxu: permanently deleted " ^ provider_id provider ]
+        let* provider = require_provider_any store provider_name in
+        if not (provider_trashed provider) then
+          Error
+            ("purge only applies to trashed providers (remove              to trash first): "
+            ^ provider_name)
+        else
+          let store =
+            with_providers store
+              (List.filter
+                 (fun item ->
+                   provider_id item <> provider_id provider)
+                 (providers_of store))
+          in
+          save_store store;
+          let* _entries, _warnings = sync store in
+          Ok [ "cxu: permanently deleted " ^ provider_id provider ]
     | "cxu-set", provider_name :: assignments
       when assignments <> [] ->
         let* provider = require_provider store provider_name in
+        let* () =
+          match
+            List.find_map
+              (fun assignment ->
+                match String.index_opt assignment '=' with
+                | Some index
+                  when field_alias
+                         (String.trim
+                            (String.sub assignment 0 index))
+                       = "name" ->
+                    Some
+                      (String.trim
+                         (String.sub assignment (index + 1)
+                            (String.length assignment - index - 1)))
+                | _ -> None)
+              assignments
+          with
+          | Some new_name
+            when List.exists
+                   (fun other ->
+                     provider_id other <> provider_id provider
+                     && (get_string_default "name" "" other
+                         = new_name
+                         || provider_id other = slug new_name))
+                   (providers_of store) ->
+              Error ("provider already exists: " ^ new_name)
+          | _ -> Ok ()
+        in
         let* provider =
           assign_all assign_provider provider assignments
         in
@@ -4197,8 +7264,21 @@ let exec_args name args =
           in
           let group =
             default_group ~name:group_name ~protocol ~keys:[]
+            |> set_field "priority"
+                 (num_int (List.length (groups_of provider) + 1))
           in
           let* group = assign_all assign_group group assignments in
+          let* () =
+            if
+              group_keys provider group = []
+              && get_string_default "authType" "inherit" group
+                 <> "none"
+              && not (is_free_group provider group)
+            then
+              Error
+                "group-add: a key is required (keys=... or                  provider apiKey; authType=none exempts)"
+            else Ok ()
+          in
           let provider =
             set_field "groups"
               (Json.Array (groups_of provider @ [ group ]))
@@ -4254,6 +7334,9 @@ let exec_args name args =
     | "cxu-group-remove", [ provider_name; group_name ] ->
         let* provider = require_provider store provider_name in
         let* group = require_group provider group_name in
+        if List.length (groups_of provider) <= 1 then
+          Error "cannot remove the last group of a provider"
+        else
         let provider =
           set_field "groups"
             (Json.Array
@@ -4272,12 +7355,24 @@ let exec_args name args =
       when keys <> [] ->
         let* provider = require_provider store provider_name in
         let* group = require_group provider group_name in
-        let existing = get_strings "keys" group in
+        let existing = dedup_strings (get_strings "keys" group) in
+        let incoming = dedup_strings keys in
+        let* () =
+          if
+            List.exists
+              (fun key ->
+                String.length key >= 7
+                && String.sub key 4 3 = "...")
+              incoming
+          then
+            Error "keys: masked key text cannot be saved as a key"
+          else Ok ()
+        in
         let merged =
           existing
           @ List.filter
               (fun key -> not (List.mem key existing))
-              keys
+              incoming
         in
         let group =
           set_field "keys" (strings_json merged) group
@@ -4296,11 +7391,20 @@ let exec_args name args =
         let* group = require_group provider group_name in
         Ok
           [
-            Printf.sprintf "%s/%s keys (%s): %s"
+            Printf.sprintf "%s/%s keys (%s, effective pool): %s%s"
               (provider_id provider) (group_id group)
               (get_string_default "keyMode" "polling" group)
               (String.concat ", "
-                 (List.map mask_key (get_strings "keys" group)));
+                 (List.map mask_key
+                    (effective_keys provider group)))
+              (match local_token_missing provider group with
+               | Some message -> " (" ^ message ^ ")"
+               | None ->
+                   if
+                     get_strings "keys" group = []
+                     && effective_keys provider group <> []
+                   then " (local token)"
+                   else "");
           ]
     | "cxu-keys", [ provider_name; group_name; "clear" ] ->
         let* provider = require_provider store provider_name in
@@ -4320,12 +7424,22 @@ let exec_args name args =
         let provider = replace_group provider group in
         let store = replace_provider store provider in
         save_store store;
-        Ok [ "cxu: key pool cleared" ]
+        let* _entries, warnings = sync store in
+        Ok ("cxu: key pool cleared" :: warnings)
     | "cxu-fetch", provider_name :: rest ->
         let* provider = require_provider store provider_name in
         let groups =
           match rest with
-          | [] -> Ok (groups_of provider)
+          | [] ->
+              (* default: enabled text groups only; disabled,
+                 image and catalog-managed groups are untouched *)
+              Ok
+                (List.filter
+                   (fun group ->
+                     group_enabled group
+                     && not (group_is_image group)
+                     && get_bool "catalogManaged" group <> Some true)
+                   (groups_of provider))
           | [ group_name ] ->
               Result.map
                 (fun group -> [ group ])
@@ -4333,28 +7447,60 @@ let exec_args name args =
           | _ -> Error "usage: /cxu-replay <provider> [group]"
         in
         let* groups = groups in
+        if groups = [] then
+          Error "cxu-fetch: no enabled text groups to fetch"
+        else
         let provider = ref provider in
         let lines = ref [] in
         let successes = ref 0 in
         let failures = ref [] in
-        (* all-group fetch: partial success is kept, failures
-           are reported per group instead of discarding *)
         List.iter
           (fun group ->
             match fetch_models_full !provider group with
             | Ok (models, capabilities) ->
-                incr successes;
-                let group =
-                  group
-                  |> set_field "models" (strings_json models)
-                  |> set_field "modelCapabilities" capabilities
+                let kind =
+                  get_string_default "kind" "text" group
                 in
-                provider := replace_group !provider group;
-                lines :=
-                  Printf.sprintf "%s/%s: %d models"
-                    (provider_id !provider) (group_id group)
-                    (List.length models)
-                  :: !lines
+                let models = filter_models_for_kind kind models in
+                if models = [] then
+                  failures :=
+                    Printf.sprintf
+                      "%s/%s: no %s models in upstream list"
+                      (provider_id !provider) (group_id group) kind
+                    :: !failures
+                else begin
+                  incr successes;
+                  let merged_caps =
+                    let old =
+                      match get "modelCapabilities" group with
+                      | Some (Json.Object fields) -> fields
+                      | _ -> []
+                    in
+                    let fresh =
+                      match capabilities with
+                      | Json.Object fields -> fields
+                      | _ -> []
+                    in
+                    Json.Object
+                      (fresh
+                      @ List.filter
+                          (fun (model, _) ->
+                            List.mem model models
+                            && not (List.mem_assoc model fresh))
+                          old)
+                  in
+                  let group =
+                    group
+                    |> set_field "models" (strings_json models)
+                    |> set_field "modelCapabilities" merged_caps
+                  in
+                  provider := replace_group !provider group;
+                  lines :=
+                    Printf.sprintf "%s/%s: %d models"
+                      (provider_id !provider) (group_id group)
+                      (List.length models)
+                    :: !lines
+                end
             | Error message ->
                 failures :=
                   Printf.sprintf "%s/%s: %s"
@@ -4560,86 +7706,207 @@ let exec_args name args =
                 let* acc = acc in
                 match provider with
                 | Json.Object _ ->
-                    let provider =
-                      if provider_id provider = "" then
-                        set_field "id"
-                          (Json.String
-                             (slug
-                                (get_string_default "name"
-                                   "Imported provider" provider)))
-                          provider
-                      else provider
-                    in
                     if
                       match get "groups" provider with
                       | None | Some (Json.Array _) -> false
                       | Some _ -> true
                     then Error "Invalid provider config: groups"
-                    else Ok (acc @ [ provider ])
+                    else if
+                      List.exists
+                        (fun group ->
+                          match group with
+                          | Json.Object _ -> false
+                          | _ -> true)
+                        (groups_of provider)
+                    then Error "Invalid provider config: groups"
+                    else
+                      (* normalization: trim identity fields,
+                         dedupe models/keys/nativeModels,
+                         default + uniquify group id/name,
+                         clamp retries, drop tiny context *)
+                      let trim_field field json =
+                        match get_string field json with
+                        | Some value ->
+                            set_field field
+                              (Json.String (String.trim value))
+                              json
+                        | None -> json
+                      in
+                      let provider =
+                        provider
+                        |> trim_field "name" |> trim_field "baseUrl"
+                        |> trim_field "apiKey"
+                        |> trim_field "defaultModel"
+                      in
+                      let provider =
+                        if provider_id provider = "" then
+                          set_field "id"
+                            (Json.String
+                               (slug
+                                  (get_string_default "name"
+                                     "Imported provider" provider)))
+                            provider
+                        else provider
+                      in
+                      let provider =
+                        set_field "nativeModels"
+                          (strings_json
+                             (dedup_strings
+                                (get_strings "nativeModels"
+                                   provider)))
+                          provider
+                      in
+                      let provider =
+                        match get_int "streamMaxRetries" provider with
+                        | Some value ->
+                            set_field "streamMaxRetries"
+                              (num_int (max 5 (min 100 value)))
+                              provider
+                        | None -> provider
+                      in
+                      let groups =
+                        let seen = ref [] in
+                        List.mapi
+                          (fun index group ->
+                            let group =
+                              group |> trim_field "name"
+                              |> trim_field "baseUrl"
+                            in
+                            let name =
+                              let name =
+                                get_string_default "name" "" group
+                              in
+                              if name = "" then
+                                "group_"
+                                ^ string_of_int (index + 1)
+                              else name
+                            in
+                            let name =
+                              let rec uniq candidate n =
+                                if List.mem candidate !seen then
+                                  uniq
+                                    (name ^ "-"
+                                    ^ string_of_int n)
+                                    (n + 1)
+                                else candidate
+                              in
+                              uniq name 2
+                            in
+                            seen := name :: !seen;
+                            let group =
+                              set_field "name" (Json.String name)
+                                group
+                            in
+                            let group =
+                              if group_id group = "" then
+                                set_field "id"
+                                  (Json.String (slug name)) group
+                              else group
+                            in
+                            let group =
+                              group
+                              |> set_field "models"
+                                   (strings_json
+                                      (dedup_strings
+                                         (get_strings "models"
+                                            group)))
+                              |> set_field "keys"
+                                   (strings_json
+                                      (dedup_strings
+                                         (get_strings "keys"
+                                            group)))
+                            in
+                            match get_int "contextWindow" group with
+                            | Some value when value < 1024 ->
+                                remove_field "contextWindow" group
+                            | _ -> group)
+                          (groups_of provider)
+                      in
+                      let provider =
+                        set_field "groups" (Json.Array groups)
+                          provider
+                      in
+                      (* duplicate provider ids in one file:
+                         last wins, never two entries *)
+                      let acc =
+                        List.filter
+                          (fun item ->
+                            provider_id item <> provider_id provider)
+                          acc
+                      in
+                      Ok (acc @ [ provider ])
                 | _ -> Error "Invalid provider config")
               (Ok []) imported
           in
-          (* profile import preserves local secrets: profile
-             files carry no keys, so an existing provider's
-             apiKey and each matching group's key pool survive *)
+          (* profile files carry no keys: strip any that are
+             present, then preserve local secrets only for the
+             same provider id AND same baseUrl (never by name,
+             which could cross-wire keys), group keys only for
+             the exact group id *)
           let preserve_local provider =
             match kind with
             | `Relay_config | `Backup -> provider
-            | `Profile -> (
-                match
-                  List.find_opt
-                    (fun item ->
-                      provider_id item = provider_id provider)
-                    (providers_of store)
-                with
-                | None -> provider
-                | Some existing ->
-                    let provider =
-                      if
-                        get_string_default "apiKey" "" provider
-                        = ""
-                      then
-                        set_field "apiKey"
-                          (Json.String
-                             (get_string_default "apiKey" ""
-                                existing))
-                          provider
-                      else provider
-                    in
-                    let provider =
-                      match get_int "createdAt" provider with
-                      | Some _ -> provider
-                      | None -> (
-                          match get "createdAt" existing with
-                          | Some value ->
-                              set_field "createdAt" value provider
-                          | None -> provider)
-                    in
-                    set_field "groups"
-                      (Json.Array
-                         (List.map
-                            (fun group ->
-                              if get_strings "keys" group <> []
-                              then group
-                              else
-                                match
-                                  List.find_opt
-                                    (fun item ->
-                                      group_id item = group_id group
-                                      || get_string_default "name"
-                                           "" item
-                                         = get_string_default
-                                             "name" "" group)
-                                    (groups_of existing)
-                                with
-                                | Some old ->
-                                    set_field "keys"
-                                      (strings_json
-                                         (get_strings "keys" old))
-                                      group
-                                | None -> group)
-                            (groups_of provider)))
-                      provider)
+            | `Profile ->
+                let provider =
+                  provider
+                  |> set_field "apiKey" (Json.String "")
+                  |> set_field "groups"
+                       (Json.Array
+                          (List.map
+                             (fun group ->
+                               set_field "keys" (Json.Array [])
+                                 group)
+                             (groups_of provider)))
+                in
+                (match
+                   List.find_opt
+                     (fun item ->
+                       provider_id item = provider_id provider
+                       && strip_trailing_slash
+                            (get_string_default "baseUrl" ""
+                               item)
+                          = strip_trailing_slash
+                              (get_string_default "baseUrl" ""
+                                 provider))
+                     (providers_of store)
+                 with
+                 | None -> provider
+                 | Some existing ->
+                     let provider =
+                       set_field "apiKey"
+                         (Json.String
+                            (get_string_default "apiKey" ""
+                               existing))
+                         provider
+                     in
+                     let provider =
+                       match get_int "createdAt" provider with
+                       | Some _ -> provider
+                       | None -> (
+                           match get "createdAt" existing with
+                           | Some value ->
+                               set_field "createdAt" value provider
+                           | None -> provider)
+                     in
+                     set_field "groups"
+                       (Json.Array
+                          (List.map
+                             (fun group ->
+                               match
+                                 List.find_opt
+                                   (fun item ->
+                                     group_id item
+                                     = group_id group)
+                                   (groups_of existing)
+                               with
+                               | Some old ->
+                                   set_field "keys"
+                                     (strings_json
+                                        (get_strings "keys" old))
+                                     group
+                               | None -> group)
+                             (groups_of provider)))
+                       provider)
           in
           let imported = List.map preserve_local imported in
           let merged =
@@ -4691,11 +7958,18 @@ let exec_args name args =
           in
           let store = with_providers store merged in
           save_store store;
-          let* _entries, warnings = sync store in
-          Ok
-            ((Printf.sprintf "cxu: imported %d providers (%s)"
-                (List.length imported) schema)
-            :: warnings)
+          (match sync store with
+           | Error message ->
+               Error
+                 (Printf.sprintf
+                    "cxu: imported %d providers (%s) but sync                      failed: %s"
+                    (List.length imported) schema message)
+           | Ok (_entries, warnings) ->
+               Ok
+                 ((Printf.sprintf
+                     "cxu: imported %d providers (%s)"
+                     (List.length imported) schema)
+                 :: warnings))
     | "cxu-gateway", args -> (
         match args with
         | [] | [ "status" ] ->
@@ -4717,16 +7991,69 @@ let exec_args name args =
               ((Printf.sprintf
                   "cxu gateway running on 127.0.0.1:%d" port)
               :: warnings)
-        | [ "stop" ] ->
-            (match gateway_state () with
-             | Some state -> (
-                 match get_int "pid" state with
-                 | Some pid ->
-                     (try Unix.kill pid Sys.sigterm
-                      with Unix.Unix_error _ -> ());
-                     Ok [ "cxu gateway stopped" ]
-                 | None -> Ok [ "cxu gateway not running" ])
-             | None -> Ok [ "cxu gateway not running" ])
+        | [ "stop" ] -> (
+            match gateway_state () with
+            | Some state -> (
+                match get_int "pid" state with
+                | Some pid ->
+                    (* never kill a recycled pid: verify the
+                       process really is our gateway-serve *)
+                    let verified =
+                      let cmdline_path =
+                        Printf.sprintf "/proc/%d/cmdline" pid
+                      in
+                      if Sys.file_exists cmdline_path then
+                        contains_sub (read_file cmdline_path)
+                          "gateway-serve"
+                      else
+                        (* no /proc: trust a live health reply
+                           on the recorded port *)
+                        match get_int "port" state with
+                        | Some port -> gateway_alive () = Some port
+                        | None -> false
+                    in
+                    if not verified then begin
+                      (try Sys.remove (gateway_state_path ())
+                       with Sys_error _ -> ());
+                      suppress_gateway_start := true;
+                      let result =
+                        Fun.protect
+                          ~finally:(fun () ->
+                            suppress_gateway_start := false)
+                          (fun () -> sync store)
+                      in
+                      let* _entries, warnings = result in
+                      Ok
+                        (Printf.sprintf
+                           "cxu gateway: stale state for pid %d                             removed without killing it (not a                             gateway-serve process); config                             re-synced direct"
+                           pid
+                         :: warnings)
+                    end
+                    else begin
+                      (try Unix.kill pid Sys.sigterm
+                       with Unix.Unix_error _ -> ());
+                      (* clear state only if it still names
+                         this pid *)
+                      (match gateway_state () with
+                       | Some current
+                         when get_int "pid" current = Some pid ->
+                           (try Sys.remove (gateway_state_path ())
+                            with Sys_error _ -> ())
+                       | _ -> ());
+                      suppress_gateway_start := true;
+                      let result =
+                        Fun.protect
+                          ~finally:(fun () ->
+                            suppress_gateway_start := false)
+                          (fun () -> sync store)
+                      in
+                      let* _entries, warnings = result in
+                      Ok
+                        ("cxu gateway stopped; config re-synced                           direct (run gateway start to restart)"
+                         :: warnings)
+                    end
+                | None -> Ok [ "cxu gateway not running" ])
+            | None -> Ok [ "cxu gateway not running" ])
         | [ ("on" | "off") as toggle ] ->
             let gateway =
               match get "gateway" store with
@@ -4861,6 +8188,32 @@ let exec_args name args =
            counts/changes, merge|replace import; the full
            capabilityCatalog is stored on the provider *)
         let* provider = require_provider store provider_name in
+        let* () =
+          let modes =
+            List.filter
+              (fun arg -> arg = "merge" || arg = "replace")
+              rest
+          in
+          let urls =
+            List.filter
+              (fun arg ->
+                not
+                  (List.mem arg
+                     [ "preview"; "merge"; "replace" ]))
+              rest
+          in
+          if List.length modes > 1 then
+            Error "cxu-catalog: choose only one of merge|replace"
+          else if
+            List.length
+              (List.filter (fun arg -> arg = "preview") rest)
+            > 1
+          then Error "cxu-catalog: preview given twice"
+          else if List.length urls > 1 then
+            Error
+              "usage: cxu-catalog <provider> [url] [preview]                [merge|replace]"
+          else Ok ()
+        in
         let preview = List.mem "preview" rest in
         let mode =
           if List.mem "replace" rest then "replace" else "merge"
@@ -4870,6 +8223,9 @@ let exec_args name args =
             (fun arg ->
               not (List.mem arg [ "preview"; "merge"; "replace" ]))
             rest
+        in
+        let explicit_url =
+          match rest with [ _ ] -> true | _ -> false
         in
         let base = get_string_default "baseUrl" "" provider in
         let origin =
@@ -4890,17 +8246,33 @@ let exec_args name args =
               | Some url when url <> "" -> url
               | _ -> origin ^ "/api/pricing")
         in
+        let* () =
+          if
+            String.length url > 7
+            && (String.sub url 0 7 = "http://"
+                || (String.length url > 8
+                    && String.sub url 0 8 = "https://"))
+          then Ok ()
+          else
+            Error
+              "catalog URL must start with http:// or https://"
+        in
         let ic, oc, _ec =
           Unix.open_process_args_full "curl"
             [|
-              "curl"; "-sS"; "-m"; "15"; "-K"; "-"; "-w";
+<<<<<<< HEAD
+              "curl"; "-sS"; "-L"; "--max-filesize"; "2097152";
+              "-m"; "15"; "-K"; "-"; "-w";
+              "
+CXU_HTTP_STATUS:%{http_code}";
+=======
+              "curl"; "-s"; "-m"; "15"; "-K"; "-"; "-w";
               "\nCXU_HTTP_STATUS:%{http_code}";
+>>>>>>> cxu100-b
             |]
             (Unix.environment ())
         in
-        let config_escape text =
-          String.concat "\\\"" (String.split_on_char '"' text)
-        in
+        let config_escape = curl_config_escape in
         (* catalog is public: never send Authorization *)
         output_string oc
           ("header = \"Accept: application/json\"\n"
@@ -5440,14 +8812,18 @@ let exec_args name args =
                            | None -> fresh
                          in
                          let existing =
+                           (* only catalog-managed groups are
+                              replaced; a manual same-name group
+                              is never hijacked *)
                            List.find_opt
                              (fun group ->
-                               get_string "catalogGroupName"
-                                 group
-                               = Some group_name
-                               || get_string_default "name" ""
-                                    group
-                                  = group_name)
+                               get_bool "catalogManaged" group
+                               = Some true
+                               && (get_string "catalogGroupName"
+                                     group
+                                   = Some group_name
+                                   || group_id group
+                                      = "catalog:" ^ group_name))
                              (groups_of provider)
                          in
                          match existing with
@@ -5480,27 +8856,63 @@ let exec_args name args =
                                  "fallbackGroupName";
                                  "enableTieredContext";
                                  "tieredContextRatios"; "baseUrl";
-                                 "authType";
+                                 "authType"; "responseProtocol";
+                                 "responseProtocolMode"; "image";
+                                 "capabilities"; "autoBan";
+                                 "claudeCodeHeadersEnabled";
+                                 "claudeCodeVersion";
+                                 "promptCacheRouting";
+                                 "commandBlacklistEnabled";
+                                 "commandBlacklist";
+                                 "networkAllowlist";
                                ])
                        group_names
                    in
                    let existing_groups = groups_of provider in
                    let incoming_names = group_names in
+                   let catalog_existing name =
+                     List.find_opt
+                       (fun group ->
+                         get_bool "catalogManaged" group
+                         = Some true
+                         && (get_string "catalogGroupName" group
+                             = Some name
+                             || group_id group
+                                = "catalog:" ^ name))
+                       existing_groups
+                   in
                    let add_count =
                      List.length
                        (List.filter
                           (fun name ->
-                            not
-                              (List.exists
-                                 (fun group ->
-                                   get_string
-                                     "catalogGroupName" group
-                                   = Some name
-                                   || get_string_default "name"
-                                        "" group
-                                      = name)
-                                 existing_groups))
+                            catalog_existing name = None)
                           incoming_names)
+                   in
+                   let unchanged_count =
+                     List.length
+                       (List.filter
+                          (fun group ->
+                            match
+                              catalog_existing
+                                (get_string_default "name" ""
+                                   group)
+                            with
+                            | None -> false
+                            | Some old ->
+                                get_strings "models" old
+                                = get_strings "models" group
+                                && get_float "groupRatio" old
+                                   = get_float "groupRatio" group
+                                && get_string_default "kind" ""
+                                     old
+                                   = get_string_default "kind"
+                                       "" group
+                                && get_strings
+                                     "supportedEndpointTypes" old
+                                   = get_strings
+                                       "supportedEndpointTypes"
+                                       group)
+                          imported)
                    in
                    let remove_count =
                      List.length
@@ -5521,6 +8933,7 @@ let exec_args name args =
                    in
                    let update_count =
                      List.length incoming_names - add_count
+                     - unchanged_count
                    in
                    if preview then
                      Ok
@@ -5529,13 +8942,14 @@ let exec_args name args =
                            "cxu catalog preview %s: %d models, \
                             %d groups, %d vendors, %d endpoints; \
                             add %d update %d remove %d unchanged \
-                            0 (%s)"
+                            %d (%s)"
                            (provider_id provider)
                            (List.length models)
                            (List.length imported)
                            (List.length vendors)
                            (List.length endpoints_obj) add_count
                            update_count remove_count
+                           unchanged_count
                            (String.concat ", " group_names);
                        ]
                        @ List.map
@@ -5545,22 +8959,23 @@ let exec_args name args =
                      let kept =
                        List.filter
                          (fun group ->
-                           let name =
-                             Option.value
-                               (get_string "catalogGroupName"
-                                  group)
-                               ~default:
-                                 (get_string_default "name" ""
+                           if
+                             get_bool "catalogManaged" group
+                             <> Some true
+                           then true
+                           else
+                             let name =
+                               Option.value
+                                 (get_string "catalogGroupName"
                                     group)
-                           in
-                           if List.mem name incoming_names then
-                             false
-                           else if
-                             mode = "replace"
-                             && get_bool "catalogManaged" group
-                                = Some true
-                           then false
-                           else true)
+                                 ~default:
+                                   (get_string_default "name" ""
+                                      group)
+                             in
+                             if List.mem name incoming_names then
+                               false
+                             else if mode = "replace" then false
+                             else true)
                          existing_groups
                      in
                      let provider =
@@ -5569,10 +8984,27 @@ let exec_args name args =
                             (Json.Array (kept @ imported))
                        |> set_field "capabilityCatalog"
                             normalized_catalog
-                       |> set_field "capabilityCatalogUrl"
-                            (Json.String url)
+                       |> set_field "nativeModels"
+                            (strings_json
+                               (dedup_strings
+                                  (get_strings "nativeModels"
+                                     provider
+                                  @ List.filter_map
+                                      (fun model ->
+                                        get_string "model_name"
+                                          model)
+                                      models)))
+                       |> set_field "channelMode"
+                            (Json.String "advanced")
                        |> set_field "updatedAt"
                             (num_int (now_ms ()))
+                     in
+                     (* a one-time explicit URL is not persisted *)
+                     let provider =
+                       if explicit_url then provider
+                       else
+                         set_field "capabilityCatalogUrl"
+                           (Json.String url) provider
                      in
                      let store = replace_provider store provider in
                      save_store store;
@@ -5665,16 +9097,21 @@ let exec_args name args =
         if targets = [] then
           Error "cxu-test: no enabled text groups"
         else
-          Ok
-            (List.map
-               (fun (group, model) ->
-                 match test_group provider group model with
-                 | Ok line -> line
-                 | Error message ->
-                     Printf.sprintf "FAIL %s/%s %s"
-                       (provider_id provider) (group_id group)
-                       message)
-               targets)
+          let results =
+            List.map
+              (fun (group, model) ->
+                match test_group provider group model with
+                | Ok line -> (true, line)
+                | Error message ->
+                    ( false,
+                      Printf.sprintf "FAIL %s/%s %s"
+                        (provider_id provider) (group_id group)
+                        message ))
+              targets
+          in
+          if List.exists fst results then
+            Ok (List.map snd results)
+          else Error (String.concat "\n" (List.map snd results))
     | "cxu-templates", rest -> (
         match rest with
         | [ "json" ] ->
@@ -5732,21 +9169,23 @@ let exec_args name args =
                     ^ "/"
                     ^ get_string_default "group" "?" json
                   in
-                  let count, errors, ms, in_tok, out_tok, cost =
+                  let count, errors, ms, in_tok, out_tok, cost,
+                      client_errors, server_errors =
                     Hashtbl.find_opt by_group key
                     |> Option.value
-                         ~default:(0, 0, 0, 0, 0, 0.0)
+                         ~default:(0, 0, 0, 0, 0, 0.0, 0, 0)
+                  in
+                  let status =
+                    Option.value (get_int "status" json)
+                      ~default:0
                   in
                   Hashtbl.replace by_group key
                     ( count + 1,
                       errors
-                      + (if
-                           Option.value
-                             (get_int "status" json)
-                             ~default:0
-                           >= 400
-                         then 1
-                         else 0),
+                      + (if status >= 200 && status < 300 then 0
+                         else 1),
+                      (* graded below: 4xx client / 5xx+ server;
+                         success rate counts 2xx only *)
                       ms
                       + Option.value (get_int "ms" json)
                           ~default:0,
@@ -5760,22 +9199,32 @@ let exec_args name args =
                           ~default:0,
                       cost
                       +. Option.value (get_float "costUsd" json)
-                          ~default:0.0 )
+                          ~default:0.0,
+                      client_errors
+                      + (if status >= 400 && status < 500 then 1
+                         else 0),
+                      server_errors
+                      + (if status >= 500 || status = 0 then 1
+                         else 0) )
               | Error _ -> ())
             lines;
           let summary =
             Hashtbl.fold
-              (fun key (count, errors, ms, in_tok, out_tok, cost)
+              (fun key
+                   ( count, errors, ms, in_tok, out_tok, cost,
+                     client_errors, server_errors )
                    acc ->
                 Printf.sprintf
-                  "%s: %d requests, %.1f%% success, avg %dms, \
-                   tokens %d in / %d out, cost $%.4f"
+                  "%s: %d requests, %.1f%% success (2xx), %d \
+                   client errors (4xx), %d server errors (5xx), \
+                   avg %dms, tokens %d in / %d out, cost $%.4f"
                   key count
                   (if count = 0 then 100.0
                    else
                      100.0
                      *. float_of_int (count - errors)
                      /. float_of_int count)
+                  client_errors server_errors
                   (if count = 0 then 0 else ms / count)
                   in_tok out_tok cost
                 :: acc)
@@ -5811,20 +9260,24 @@ let exec_args name args =
     | "cxu-keys", [ provider_name; group_name; "rotate" ] ->
         let* provider = require_provider store provider_name in
         let* group = require_group provider group_name in
-        let attempts = key_attempts provider group in
+        (* preview only: rotate must not advance the cursor *)
+        let attempts = key_attempts ~advance:false provider group in
         if attempts = [] then
           Error
-            "cxu: no keys in pool (key required;              authType=none exempts)"
+            (match local_token_missing provider group with
+             | Some message -> message
+             | None ->
+                 "cxu: no keys in pool (key required;                   authType=none exempts)")
         else
           Ok
             [
               Printf.sprintf
                 "cxu: %s/%s next key %s (%s, %d in pool)"
-              (provider_id provider) (group_id group)
-              (mask_key (List.hd attempts))
-              (get_string_default "keyMode" "polling" group)
-              (List.length (group_keys provider group));
-          ]
+                (provider_id provider) (group_id group)
+                (mask_key (List.hd attempts))
+                (get_string_default "keyMode" "polling" group)
+                (List.length (effective_keys provider group));
+            ]
     | "cxu-keys", provider_name :: group_name :: "remove" :: targets
       when targets <> [] ->
         let* provider = require_provider store provider_name in
@@ -5840,37 +9293,43 @@ let exec_args name args =
             keys
         in
         let group =
-          set_field "keys" (strings_json kept) group
+          set_field "keys" (strings_json (dedup_strings kept)) group
         in
         let provider = replace_group provider group in
         let store = replace_provider store provider in
         save_store store;
+        let* _entries, warnings = sync store in
         Ok
-          [
-            Printf.sprintf "cxu: %s/%s key pool now %d keys"
-              (provider_id provider) (group_id group)
-              (List.length kept);
-          ]
+          (Printf.sprintf "cxu: %s/%s key pool now %d keys"
+             (provider_id provider) (group_id group)
+             (List.length (dedup_strings kept))
+           :: warnings)
     | "cxu-keys", [ provider_name; group_name; "test" ] ->
         let* provider = require_provider store provider_name in
         let* group = require_group provider group_name in
         let keys = group_keys provider group in
-        Ok
-          (List.map
-             (fun key ->
-               let probe =
-                 set_field "keys" (strings_json [ key ]) group
-                 |> set_field "credentialMode"
-                      (Json.String "group")
-               in
-               match fetch_models provider probe with
-               | Ok models ->
-                   Printf.sprintf "%s ok (%d models)"
-                     (mask_key key) (List.length models)
-               | Error message ->
-                   Printf.sprintf "%s FAIL (%s)" (mask_key key)
-                     message)
-             keys)
+        if keys = [] then Error "cxu: no keys in pool to test"
+        else
+          (* real pong per key (not /models, which many relays
+             answer for invalid keys) *)
+          let results =
+            List.map
+              (fun key ->
+                let probe =
+                  set_field "keys" (strings_json [ key ]) group
+                  |> set_field "credentialMode"
+                       (Json.String "group")
+                in
+                match test_group provider probe None with
+                | Ok line ->
+                    (true, mask_key key ^ " ok (pong) " ^ line)
+                | Error message ->
+                    (false, mask_key key ^ " FAIL (" ^ message ^ ")"))
+              keys
+          in
+          if List.exists fst results then
+            Ok (List.map snd results)
+          else Error (String.concat "\n" (List.map snd results))
     | _ -> Error ("usage:\n" ^ String.concat "\n" help_lines)
   with
   | Failure message -> Error message
@@ -5880,7 +9339,7 @@ let exec name input = exec_args name (split_args input)
 
 let command_names =
   [
-    ("cxu-add", "Quick create relay provider (name baseUrl [apiKey] [protocol])");
+    ("cxu-add", "Quick create relay provider (name baseUrl apiKey [protocol] [models=a,b] [service=id])");
     ("cxu-list", "List relay providers and groups");
     ("cxu-show", "Show one relay provider");
     ("cxu-set", "Set provider fields key=value");

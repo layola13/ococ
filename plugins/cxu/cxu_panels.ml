@@ -72,6 +72,15 @@ let prompt_required ~title ?description ?placeholder ?value
    its current value; enums/bools picked, others prompted.
    No key=value shorthand, no hidden fields. *)
 let field_value_text json field =
+  let json =
+    match String.split_on_char '.' field with
+    | [ parent; child ] -> (
+        match Json.find parent json with
+        | Some nested -> (nested, child)
+        | None -> (Json.Null, child))
+    | _ -> (json, field)
+  in
+  let json, field = json in
   match Json.find field json with
   | None | Some Json.Null -> "(empty)"
   | Some (Json.String value) ->
@@ -80,15 +89,89 @@ let field_value_text json field =
       else value
   | Some (Json.Bool b) -> string_of_bool b
   | Some (Json.Number n) -> n
-  | Some (Json.Array items) ->
-      let strings =
-        List.filter_map
-          (function Json.String s -> Some s | _ -> None)
-          items
-      in
-      if field = "keys" then
-        String.concat ", " (List.map Cxu_common.mask_key strings)
-      else String.concat ", " strings
+  | Some (Json.Array items) -> (
+      match field with
+      | "modelMapping" ->
+          String.concat ", "
+            (List.filter_map
+               (fun item ->
+                 match
+                   ( Cxu_common.get_string "from" item,
+                     Cxu_common.get_string "to" item )
+                 with
+                 | Some from_, Some to_ -> Some (from_ ^ "=" ^ to_)
+                 | _ -> None)
+               items)
+      | "statusCodeMapping" ->
+          String.concat ", "
+            (List.filter_map
+               (fun item ->
+                 match
+                   ( Cxu_common.get_int "from" item,
+                     Cxu_common.get_int "to" item )
+                 with
+                 | Some from_, Some to_ ->
+                     Some
+                       (string_of_int from_ ^ "="
+                       ^ string_of_int to_)
+                 | _ -> None)
+               items)
+      | "advancedModelMapping" ->
+          String.concat ", "
+            (List.filter_map
+               (fun item ->
+                 match
+                   Cxu_common.get_string "requestModel" item
+                 with
+                 | None -> None
+                 | Some request ->
+                     let target =
+                       Cxu_common.get_string_default
+                         "targetModel" "" item
+                     in
+                     let where =
+                       match
+                         ( Cxu_common.get_string
+                             "targetProviderId" item,
+                           Cxu_common.get_string "targetGroupId"
+                             item )
+                       with
+                       | Some provider, Some group ->
+                           provider ^ "/" ^ group ^ ":"
+                       | _ -> ""
+                     in
+                     Some (request ^ ">" ^ where ^ target))
+               items)
+      | "tieredContextRatios" ->
+          String.concat ", "
+            (List.filter_map
+               (fun item ->
+                 match
+                   ( Cxu_common.get_int "minTokens" item,
+                     Cxu_common.get_float "ratio" item )
+                 with
+                 | Some min_tokens, Some ratio ->
+                     Some
+                       (Printf.sprintf "%d-%s=%g" min_tokens
+                          (match
+                             Cxu_common.get_int "maxTokens" item
+                           with
+                           | Some max_tokens ->
+                               string_of_int max_tokens
+                           | None -> "")
+                          ratio)
+                 | _ -> None)
+               items)
+      | _ ->
+          let strings =
+            List.filter_map
+              (function Json.String s -> Some s | _ -> None)
+              items
+          in
+          if field = "keys" then
+            String.concat ", "
+              (List.map Cxu_common.mask_key strings)
+          else String.concat ", " strings)
   | Some other -> Json.to_string other
 
 let enum_options = function
@@ -121,7 +204,7 @@ let enum_options = function
   | _ -> None
 
 let edit_fields_panel ~title ~fields ~bools ~provider
-    ~get_json ~apply =
+    ~readonly ~get_json ~apply =
   let rec loop () =
     let json = get_json () in
     match json with
@@ -132,10 +215,29 @@ let edit_fields_panel ~title ~fields ~bools ~provider
             (fun field ->
               opt ~description:(field_value_text json field) field)
             fields
+          @ List.map
+              (fun field ->
+                opt ~category:"Read-only (derived)"
+                  ~description:(field_value_text json field)
+                  field)
+              readonly
           @ [ opt "Done" ]
         in
         match dialog_select ~title options with
         | None -> Ok []
+        | Some index
+          when index >= List.length fields
+               && index < List.length fields + List.length readonly
+          ->
+            dialog_alert
+              ~title:(List.nth readonly (index - List.length fields))
+              ~message:
+                (field_value_text json
+                   (List.nth readonly
+                      (index - List.length fields))
+                ^ "\n(derived, read-only)")
+              ();
+            loop ()
         | Some index when index >= List.length fields -> Ok []
         | Some index -> (
             let field = List.nth fields index in
@@ -218,12 +320,30 @@ let edit_fields_panel ~title ~fields ~bools ~provider
 let group_fields =
   Cxu_common.group_string_fields @ Cxu_common.group_numeric_fields
   @ Cxu_common.group_bool_fields @ Cxu_common.group_list_fields
+  @ [
+      "modelMapping";
+      "statusCodeMapping";
+      "advancedModelMapping";
+      "tieredContextRatios";
+      "capabilities.text";
+      "capabilities.imageGeneration";
+      "capabilities.imageEdits";
+      "image.generations";
+      "image.edits";
+      "image.defaultModel";
+      "image.defaultProtocol";
+    ]
+
+let group_readonly_fields = [ "usedQuotaUsd" ]
 
 let provider_fields =
   Cxu_common.provider_string_fields
   @ Cxu_common.provider_numeric_fields
   @ Cxu_common.provider_bool_fields
   @ Cxu_common.provider_list_fields
+
+let provider_readonly_fields =
+  [ "nativeModels"; "defaultModel"; "usedQuotaUsd" ]
 
 (* ---------- Add relay: quick create / advanced wizard ----------
    Original (SettingsDrawer new-channel dialogs): a chooser,
@@ -243,6 +363,7 @@ let provider_fields =
 
 type add_draft = {
   mutable target_pid : string option;
+  mutable service_id : string;
   mutable service_name : string;
   mutable name : string;
   mutable base_url : string;
@@ -256,14 +377,18 @@ type add_draft = {
   mutable status_mapping : string;
   mutable remark : string;
   mutable models : string list;
+  mutable capabilities : Json.t;
+  mutable manual_models : bool;
+  mutable manual_models_text : string;
 }
 
 let new_draft () =
   {
     target_pid = None;
-    service_name = "";
-    name = "";
-    base_url = "";
+    service_id = "openai";
+    service_name = "OpenAI";
+    name = "OpenAI 1";
+    base_url = "https://api.openai.com/v1";
     api_key = "";
     protocol = "openai-response";
     group_name = "default";
@@ -274,6 +399,9 @@ let new_draft () =
     status_mapping = "";
     remark = "";
     models = [];
+    capabilities = Json.Object [];
+    manual_models = false;
+    manual_models_text = "";
   }
 
 type vendor = {
@@ -281,161 +409,93 @@ type vendor = {
   vendor_category : string;
   vendor_description : string;
   vendor_target : string option;
+  vendor_target_name : string option;
+  vendor_service_id : string;
   vendor_service : string;
-  vendor_name : string;
   vendor_base_url : string;
-  vendor_api_key : string;
   vendor_protocol : string;
 }
 
-let protocol_of_npm = function
-  | "@ai-sdk/openai" -> "openai-response"
-  | "@ai-sdk/anthropic" -> "anthropic"
-  | "@ai-sdk/google" -> "gemini"
-  | _ -> "openai"
-
+(* Vendor directory (web buildAdvancedRelayDirectory): exactly
+   the 8 visible templates in priority order; a configured
+   provider with the same serviceProvider id becomes that
+   row's merge target; custom never merges. No opencode-config
+   providers, no other templates. *)
 let vendor_directory () =
   let store = Cxu_common.load_store () in
-  let cxu_vendors =
-    List.map
-      (fun provider ->
-        let pid = Cxu_common.provider_id provider in
-        let service =
-          match Cxu_common.get "serviceProvider" provider with
-          | Some service ->
-              Cxu_common.get_string_default "name" pid service
-          | None -> pid
-        in
-        let protocol =
-          match Cxu_common.groups_of provider with
-          | group :: _ ->
-              Cxu_common.get_string_default "responseProtocol"
-                "openai-response" group
-          | [] -> "openai-response"
-        in
-        {
-          vendor_label = service;
-          vendor_category = "Configured relays (merge)";
-          vendor_description =
-            pid ^ " · "
-            ^ Cxu_common.get_string_default "baseUrl" "" provider;
-          vendor_target = Some pid;
-          vendor_service = service;
-          vendor_name =
-            Cxu_common.get_string_default "name" pid provider;
-          vendor_base_url =
-            Cxu_common.get_string_default "baseUrl" "" provider;
-          vendor_api_key =
-            Cxu_common.get_string_default "apiKey" "" provider;
-          vendor_protocol = protocol;
-        })
-      (Cxu_common.active_providers store)
-  in
-  let config_vendors =
-    let path = Cxu_common.opencode_config_path () in
-    let providers =
-      if Sys.file_exists path then
-        match Json.parse (Cxu_common.read_file path) with
-        | Ok json -> (
-            match Cxu_common.get "provider" json with
-            | Some (Json.Object fields) -> fields
-            | _ -> [])
-        | Error _ -> []
-      else []
-    in
-    List.filter_map
-      (fun (id, entry) ->
-        if
-          String.length id >= 4 && String.sub id 0 4 = "cxu-"
-        then None
+  let providers = Cxu_common.active_providers store in
+  List.map
+    (fun (id, label, kind, _api_format, base_url, _native,
+          _catalog, _image) ->
+      let target =
+        if id = "custom" then None
         else
-          let options =
-            Option.value (Cxu_common.get "options" entry)
-              ~default:Json.Null
-          in
-          let base_url =
-            match Cxu_common.get_string "baseURL" options with
-            | Some url -> url
-            | None ->
-                Cxu_common.get_string_default "baseUrl" "" options
-          in
-          let label =
-            Cxu_common.get_string_default "name" id entry
-          in
-          Some
-            {
-              vendor_label = label;
-              vendor_category = "Configured in opencode";
-              vendor_description =
-                id ^ if base_url = "" then "" else " · " ^ base_url;
-              vendor_target = None;
-              vendor_service = label;
-              vendor_name = label;
-              vendor_base_url = base_url;
-              vendor_api_key = "";
-              vendor_protocol =
-                protocol_of_npm
-                  (Cxu_common.get_string_default "npm" "" entry);
-            })
-      providers
-  in
-  let template_vendors =
-    match Cxu_common.exec_args "cxu-templates" [] with
-    | Error _ -> []
-    | Ok lines ->
-        List.filter_map
-          (fun line ->
-            match String.split_on_char '\t' line with
-            | id :: label :: kind :: base_url :: _station :: _catalog
-              :: _ ->
-                if id = "custom" then None
-                else
-                  Some
-                    {
-                      vendor_label = label;
-                      vendor_category = "Vendor templates";
-                      vendor_description =
-                        id
-                        ^ if base_url = "" then ""
-                          else " \xc2\xb7 " ^ base_url;
-                      vendor_target = None;
-                      vendor_service = label;
-                      vendor_name = label;
-                      vendor_base_url = base_url;
-                      vendor_api_key = "";
-                      vendor_protocol =
-                        (if kind = "openai" then "openai"
-                         else "openai-response");
-                    }
-            | _ -> None)
-          lines
-  in
-  cxu_vendors @ template_vendors @ config_vendors
-  @ [
+          List.find_opt
+            (fun provider ->
+              match Cxu_common.get "serviceProvider" provider with
+              | Some service ->
+                  let service_id =
+                    Cxu_common.get_string_default "id" "" service
+                  in
+                  service_id = id
+                  || service_id = Cxu_common.slug label
+              | None -> false)
+            providers
+      in
+      let label =
+        if id = "custom" then
+          tr "settings.relay.customProvider" "Custom provider"
+        else label
+      in
       {
-        vendor_label = tr "settings.relay.customProvider" "Custom provider";
-        vendor_category = "Manual";
-        vendor_description = "Enter service provider by hand";
-        vendor_target = None;
-        vendor_service = "";
-        vendor_name = "";
-        vendor_base_url = "";
-        vendor_api_key = "";
-        vendor_protocol = "openai-response";
-      };
-    ]
+        vendor_label = label;
+        vendor_category = "Service providers";
+        vendor_description =
+          (match target with
+           | Some provider ->
+               "merge into "
+               ^ Cxu_common.provider_id provider
+               ^ " · "
+               ^ Cxu_common.get_string_default "baseUrl" ""
+                   provider
+           | None -> id ^ if base_url = "" then "" else " · " ^ base_url);
+        vendor_target =
+          Option.map Cxu_common.provider_id target;
+        vendor_target_name =
+          Option.map
+            (fun provider ->
+              Cxu_common.get_string_default "name"
+                (Cxu_common.provider_id provider) provider)
+            target;
+        vendor_service_id = id;
+        vendor_service = label;
+        vendor_base_url =
+          (match target with
+           | Some provider ->
+               Cxu_common.get_string_default "baseUrl" base_url
+                 provider
+           | None -> base_url);
+        vendor_protocol =
+          (if kind = "openai" then "openai"
+           else "openai-response");
+      })
+    Cxu_common.visible_relay_templates
 
 let apply_vendor draft vendor =
   draft.target_pid <- vendor.vendor_target;
+  draft.service_id <- vendor.vendor_service_id;
   draft.service_name <- vendor.vendor_service;
-  draft.name <- vendor.vendor_name;
-  draft.base_url <- vendor.vendor_base_url;
-  draft.api_key <- vendor.vendor_api_key;
+  draft.name <-
+    (match vendor.vendor_target_name with
+     | Some name -> name
+     | None -> vendor.vendor_label ^ " 1");
+  if vendor.vendor_base_url <> "" then
+    draft.base_url <- vendor.vendor_base_url;
+  (* never wipe a typed key, never prefill a stored key *)
   draft.protocol <- vendor.vendor_protocol;
-  draft.models <- []
+  draft.models <- [];
+  draft.capabilities <- Json.Object []
 
-(* one wizard field row: label, current display, edit action
-   returning the new value (None = Esc, keep old) *)
 type wizard_field = {
   field_label : string;
   field_display : string;
@@ -479,11 +539,6 @@ let protocol_field draft =
         | None -> None);
   }
 
-(* field-list step: returns `Next / `Back (Esc or Back row);
-   edits write through [apply] immediately so Esc at any
-   point keeps every entered value *)
-(* display translation for wizard field labels; the label
-   itself stays the English apply key *)
 let field_label_text = function
   | "Instance name" -> tr "settings.relay.instanceName" "Instance name"
   | "Service provider" ->
@@ -544,10 +599,6 @@ let valid_base_url url =
 let wizard_alert title message =
   dialog_alert ~title ~message ()
 
-(* step 1 gate: name + base URL + API key required, then the
-   upstream model fetch must succeed before step 2 (the
-   original advanceAdvancedChannel); failure stays on
-   step 1 with the draft intact *)
 let fetch_gate draft =
   if String.trim draft.name = "" then
     Error "Enter a channel name before creating or saving."
@@ -568,33 +619,23 @@ let fetch_gate draft =
         ~protocol:draft.protocol
         ~keys:[ String.trim draft.api_key ]
     in
-    match Cxu_common.fetch_models provider group with
-    | Ok models when models <> [] ->
+    match Cxu_common.fetch_models_full provider group with
+    | Ok (models, capabilities) when models <> [] ->
         draft.models <- models;
+        draft.capabilities <- capabilities;
         Ok ()
     | Ok _ -> Error "The upstream returned no models."
     | Error message -> Error ("Failed to fetch models: " ^ message)
 
 let valid_mapping text =
-  String.trim text = ""
-  || List.for_all
-       (fun pair ->
-         match String.split_on_char ':' (String.trim pair) with
-         | [ from_; to_ ] ->
-             String.trim from_ <> "" && String.trim to_ <> ""
-         | _ -> false)
-       (String.split_on_char ',' text)
+  match Cxu_common.parse_model_mapping_text text with
+  | Ok _ -> true
+  | Error _ -> false
 
 let valid_status_mapping text =
-  String.trim text = ""
-  || List.for_all
-       (fun pair ->
-         match String.split_on_char ':' (String.trim pair) with
-         | [ from_; to_ ] ->
-             int_of_string_opt (String.trim from_) <> None
-             && int_of_string_opt (String.trim to_) <> None
-         | _ -> false)
-       (String.split_on_char ',' text)
+  match Cxu_common.parse_status_mapping_text text with
+  | Ok _ -> true
+  | Error _ -> false
 
 let advanced_settings_error draft =
   let number text = float_of_string_opt (String.trim text) in
@@ -612,169 +653,80 @@ let advanced_settings_error draft =
             | Some w when w >= 0.0 && w = Float.floor w ->
                 if not (valid_mapping draft.model_mapping) then
                   Some
-                    "Model mapping must be from:to pairs separated                      by commas"
+                    "Model mapping must be from=to pairs separated by commas"
                 else if not (valid_status_mapping draft.status_mapping)
                 then
                   Some
-                    "Status-code mapping must be code:code pairs                      separated by commas"
+                    "Status-code mapping must be code=code pairs (200-599) separated by commas"
                 else None
             | _ -> Some "Weight must be an integer >= 0")
         | _ -> Some "Priority must be an integer >= 0")
 
-(* create from the review step: merge into the configured
-   provider when one was picked, else a new provider whose
-   first group carries the wizard parameters and the fetched
-   models (channelMode advanced, as the original) *)
+(* one in-memory transaction in Cxu_common.create_relay:
+   merge preserves provider fields, group increments, one
+   save + one sync; retry after failure cannot half-apply *)
+let create_from_draft draft ~group_name ~ratio ~priority ~weight
+    ~model_mapping ~status_mapping ~remark =
+  match
+    ( Cxu_common.parse_model_mapping_text model_mapping,
+      Cxu_common.parse_status_mapping_text status_mapping )
+  with
+  | Error message, _ | _, Error message -> Error message
+  | Ok model_mapping, Ok status_mapping -> (
+      match
+        Cxu_common.create_relay ?target_pid:draft.target_pid
+          ~service_id:draft.service_id
+          ~service_name:draft.service_name ~name:draft.name
+          ~base_url:draft.base_url ~api_key:draft.api_key
+          ~protocol:draft.protocol ~group_name ~ratio ~priority
+          ~weight ~model_mapping ~status_mapping ~remark
+          ~models:draft.models ~capabilities:draft.capabilities ()
+      with
+      | Error _ as error -> error
+      | Ok (_pid, _gid, lines) -> Ok lines)
+
 let create_advanced draft =
-  let group_name = String.trim draft.group_name in
-  let assignments =
-    [
-      "groupRatio=" ^ String.trim draft.ratio;
-      "priority=" ^ String.trim draft.priority;
-      "weight=" ^ String.trim draft.weight;
-      "responseProtocol=" ^ draft.protocol;
-    ]
-    @ (if String.trim draft.model_mapping = "" then []
-       else [ "modelMapping=" ^ String.trim draft.model_mapping ])
-    @ (if String.trim draft.status_mapping = "" then []
-       else
-         [ "statusCodeMapping=" ^ String.trim draft.status_mapping ])
-    @
-    if String.trim draft.remark = "" then []
-    else [ "remark=" ^ String.trim draft.remark ]
-  in
-  let set_models_keys pid gid =
-    let store = Cxu_common.load_store () in
-    match Cxu_common.find_provider store pid with
-    | None -> Error ("no such provider: " ^ pid)
-    | Some provider -> (
-        match Cxu_common.find_group provider gid with
-        | None -> Error ("no such group: " ^ gid)
-        | Some group ->
-            let group =
-              group
-              |> Cxu_common.set_field "models"
-                   (Cxu_common.strings_json draft.models)
-              |> Cxu_common.set_field "keys"
-                   (Cxu_common.strings_json
-                      [ String.trim draft.api_key ])
-            in
-            let provider =
-              Cxu_common.replace_group provider group
-            in
-            Cxu_common.save_store
-              (Cxu_common.replace_provider store provider);
-            Ok ())
-  in
-  let finish pid gid =
-    match
-      Cxu_common.exec_args "cxu-group-set" (pid :: gid :: assignments)
-    with
-    | Error _ as error -> error
-    | Ok _ -> (
-        match set_models_keys pid gid with
-        | Error _ as error -> error
-        | Ok () -> (
-            match Cxu_common.exec_args "cxu-sync" [] with
-            | Error _ as error -> error
-            | Ok lines ->
-                Ok
-                  (Printf.sprintf
-                     "cxu: created %s / %s (%d models, ratio %s,                      priority %s, weight %s)"
-                     pid gid
-                     (List.length draft.models)
-                     (String.trim draft.ratio)
-                     (String.trim draft.priority)
-                     (String.trim draft.weight)
-                   :: lines)))
-  in
-  match draft.target_pid with
-  | Some pid -> (
-      let store = Cxu_common.load_store () in
-      match Cxu_common.find_provider store pid with
-      | None -> Error ("no such provider: " ^ pid)
-      | Some provider
-        when Cxu_common.find_group provider group_name <> None ->
-          Error ("group already exists: " ^ group_name)
-      | Some _ -> (
-          match
-            Cxu_common.exec_args "cxu-group-add" [ pid; group_name ]
-          with
-          | Error _ as error -> error
-          | Ok _ -> (
-              match
-                Cxu_common.exec_args "cxu-set"
-                  [
-                    pid;
-                    "baseUrl=" ^ String.trim draft.base_url;
-                    "apiKey=" ^ String.trim draft.api_key;
-                  ]
-              with
-              | Error _ as error -> error
-              | Ok _ ->
-                  finish pid
-                    (Cxu_common.slug group_name))))
-  | None -> (
-      let store = Cxu_common.load_store () in
-      if Cxu_common.find_provider store draft.name <> None then
-        Error ("provider already exists: " ^ draft.name)
-      else
-        let provider =
-          Cxu_common.default_provider ~name:draft.name
-            ~provider_name:
-              (if String.trim draft.service_name = "" then
-                 draft.name
-               else draft.service_name)
-            ~base_url:(String.trim draft.base_url)
-            ~api_key:(String.trim draft.api_key)
-            ~protocol:draft.protocol
-        in
-        let group =
-          Cxu_common.default_group ~name:group_name
-            ~protocol:draft.protocol
-            ~keys:[ String.trim draft.api_key ]
-          |> Cxu_common.set_field "models"
-               (Cxu_common.strings_json draft.models)
-        in
-        let provider =
-          provider
-          |> Cxu_common.set_field "groups" (Json.Array [ group ])
-          |> Cxu_common.set_field "nativeModels"
-               (Cxu_common.strings_json draft.models)
-          |> Cxu_common.set_field "defaultModel"
-               (Json.String
-                  (match draft.models with
-                   | first :: _ -> first
-                   | [] -> ""))
-        in
-        Cxu_common.save_store
-          (Cxu_common.with_providers store
-             (Cxu_common.providers_of store @ [ provider ]));
-        finish
-          (Cxu_common.provider_id provider)
-          (Cxu_common.group_id group))
+  create_from_draft draft
+    ~group_name:(String.trim draft.group_name)
+    ~ratio:
+      (Option.value
+         (float_of_string_opt (String.trim draft.ratio))
+         ~default:1.0)
+    ~priority:
+      (Option.value
+         (int_of_string_opt (String.trim draft.priority))
+         ~default:1)
+    ~weight:
+      (Option.value
+         (int_of_string_opt (String.trim draft.weight))
+         ~default:0)
+    ~model_mapping:draft.model_mapping
+    ~status_mapping:draft.status_mapping ~remark:draft.remark
 
 let connection_fields draft =
+  let merging = draft.target_pid <> None in
   [
     {
       field_label = "Instance name";
-      field_display = draft.name;
+      field_display =
+        draft.name ^ if merging then " (merge, read-only)" else "";
       field_edit =
         (fun () ->
-          prompt_field ~title:"Instance name"
-            ~description:
-              (match draft.target_pid with
-               | Some pid -> "Merging into configured relay " ^ pid
-               | None -> "Provider instance name")
-            ~placeholder:"myrelay" draft.name);
+          if merging then Some draft.name
+          else
+            prompt_field ~title:"Instance name"
+              ~description:"Provider instance name"
+              ~placeholder:"myrelay" draft.name);
     };
     {
       field_label = "Service provider";
       field_display = draft.service_name;
       field_edit =
         (fun () ->
-          prompt_field ~title:"Service provider"
-            ~placeholder:"Custom provider" draft.service_name);
+          if draft.service_id = "custom" then
+            prompt_field ~title:"Service provider"
+              ~placeholder:"Custom provider" draft.service_name
+          else Some draft.service_name);
     };
     {
       field_label = "Base URL";
@@ -793,7 +745,7 @@ let connection_fields draft =
         (fun () ->
           prompt_field ~title:"API key" ~secret:true
             ~description:
-              "Stored in ~/.config/opencode/cxu.json (0600),                shown masked only. Empty submit keeps the                current key."
+              "Stored in ~/.config/opencode/cxu.json (0600), shown masked only. Empty submit keeps the current key."
             ~placeholder:"sk-..." draft.api_key
           |> Option.map (fun entered ->
                  if String.trim entered = "" then draft.api_key
@@ -803,16 +755,38 @@ let connection_fields draft =
   ]
 
 let apply_connection draft label value =
-  (match label with
-   | "Instance name" -> draft.name <- String.trim value
-   | "Service provider" -> draft.service_name <- String.trim value
-   | "Base URL" -> draft.base_url <- String.trim value
-   | "API key" -> draft.api_key <- value
-   | "Response protocol" -> draft.protocol <- value
-   | _ -> ());
-  (* connection changed: fetched models no longer prove the
-     gate, Next fetches again *)
-  draft.models <- []
+  let changed =
+    match label with
+    | "Instance name" ->
+        let value = String.trim value in
+        let changed = value <> draft.name in
+        if draft.target_pid = None then draft.name <- value;
+        changed && draft.target_pid = None
+    | "Service provider" ->
+        let value = String.trim value in
+        let changed = value <> draft.service_name in
+        if draft.service_id = "custom" then
+          draft.service_name <- value;
+        changed && draft.service_id = "custom"
+    | "Base URL" ->
+        let value = String.trim value in
+        let changed = value <> draft.base_url in
+        draft.base_url <- value;
+        changed
+    | "API key" ->
+        let changed = value <> draft.api_key in
+        draft.api_key <- value;
+        changed
+    | "Response protocol" ->
+        let changed = value <> draft.protocol in
+        draft.protocol <- value;
+        changed
+    | _ -> false
+  in
+  if changed then begin
+    draft.models <- [];
+    draft.capabilities <- Json.Object []
+  end
 
 let group_fields_wizard draft =
   let text_field label value placeholder =
@@ -830,9 +804,9 @@ let group_fields_wizard draft =
     text_field "Priority" draft.priority "1";
     text_field "Weight" draft.weight "0";
     text_field "Model mapping" draft.model_mapping
-      "from:to, from2:to2 (optional)";
+      "from=to, from2=to2 (optional)";
     text_field "Status-code mapping" draft.status_mapping
-      "429:503 (optional)";
+      "429=503 (optional)";
     text_field "Remark" draft.remark "optional";
   ]
 
@@ -848,25 +822,33 @@ let apply_group draft label value =
   | "Remark" -> draft.remark <- String.trim value
   | _ -> ()
 
+let vendor_step ~title draft next =
+  let vendors = vendor_directory () in
+  match
+    dialog_select ~title
+      ~placeholder:(tr "settings.relay.vendorSearch" "Search providers")
+      (List.map
+         (fun vendor ->
+           opt ~category:vendor.vendor_category
+             ~description:vendor.vendor_description
+             vendor.vendor_label)
+         vendors
+      @ [ opt ~category:(actions_category ()) (back_label ()) ])
+  with
+  | None -> `Back
+  | Some i when i < List.length vendors ->
+      apply_vendor draft (List.nth vendors i);
+      next ()
+  | Some _ -> `Back
+
 let advanced_wizard draft =
-  let rec vendor_step () =
-    let vendors = vendor_directory () in
-    match
-      dialog_select ~title:(tr "settings.relay.advancedCreate" "Advanced setup" ^ " · " ^ tr "settings.relay.vendorDirectory" "Service providers")
-        ~placeholder:(tr "settings.relay.vendorSearch" "Search providers")
-        (List.map
-           (fun vendor ->
-             opt ~category:vendor.vendor_category
-               ~description:vendor.vendor_description
-               vendor.vendor_label)
-           vendors
-        @ [ opt ~category:(actions_category ()) (back_label ()) ])
-    with
-    | None -> Ok []
-    | Some i when i < List.length vendors ->
-        apply_vendor draft (List.nth vendors i);
-        connection_step ()
-    | Some _ -> Ok []
+  let rec vendor () =
+    vendor_step
+      ~title:
+        (tr "settings.relay.advancedCreate" "Advanced setup"
+        ^ " · "
+        ^ tr "settings.relay.vendorDirectory" "Service providers")
+      draft connection_step
   and connection_step () =
     match
       wizard_step
@@ -874,7 +856,7 @@ let advanced_wizard draft =
         ~fields:(connection_fields draft) ~next_label:(tr "settings.relay.next" "Next")
         ~apply:(apply_connection draft)
     with
-    | `Back -> vendor_step ()
+    | `Back -> vendor ()
     | `Next -> (
         match fetch_gate draft with
         | Error message ->
@@ -931,24 +913,79 @@ let advanced_wizard draft =
         | Ok lines ->
             dialog_alert ~title:"Relay created"
               ~message:(String.concat "\n" lines) ();
-            Ok []
+            `Done
         | Error message ->
             wizard_alert "Create relay failed" message;
             review_step ())
     | Some i when i < List.length rows -> review_step ()
     | Some _ -> group_step ()
   in
-  vendor_step ()
+  vendor ()
 
 let quick_create draft =
-  let rec loop () =
+  let rec vendor () =
+    vendor_step
+      ~title:
+        (tr "settings.relay.quickCreate" "Quick create"
+        ^ " · "
+        ^ tr "settings.relay.vendorDirectory" "Service providers")
+      draft loop
+  and loop () =
+    let fields =
+      connection_fields draft
+      @ [
+          {
+            field_label = "Manual models";
+            field_display =
+              (if draft.manual_models then "on" else "off")
+              ^ if draft.manual_models_text = "" then ""
+                else ": " ^ draft.manual_models_text;
+            field_edit =
+              (fun () ->
+                match
+                  dialog_select ~title:"Manual models"
+                    [
+                      opt ~description:"fetch models automatically"
+                        "Off (auto-fetch)";
+                      opt
+                        ~description:
+                          "type model ids instead of fetching"
+                        "On (manual)";
+                    ]
+                with
+                | Some 0 -> Some "off"
+                | Some 1 -> (
+                    match
+                      prompt_field ~title:"Manual models"
+                        ~description:
+                          "comma / space / 、 separated model ids"
+                        ~placeholder:"model-a, model-b"
+                        draft.manual_models_text
+                    with
+                    | Some text -> Some ("on:" ^ text)
+                    | None -> None)
+                | _ -> None);
+          };
+        ]
+    in
     match
       wizard_step ~title:(tr "settings.relay.quickCreate" "Quick create")
-        ~fields:(connection_fields draft)
+        ~fields
         ~next_label:(tr "settings.relay.createChannel" "Create relay")
-        ~apply:(apply_connection draft)
+        ~apply:(fun label value ->
+          if label = "Manual models" then
+            if value = "off" then draft.manual_models <- false
+            else if
+              String.length value > 3
+              && String.sub value 0 3 = "on:"
+            then begin
+              draft.manual_models <- true;
+              draft.manual_models_text <-
+                String.sub value 3 (String.length value - 3)
+            end
+          else apply_connection draft label value)
     with
-    | `Back -> Ok []
+    | `Back -> vendor ()
     | `Next ->
         if String.trim draft.name = "" then begin
           wizard_alert "Quick create"
@@ -961,45 +998,79 @@ let quick_create draft =
             "Enter Base URL before fetching models";
           loop ()
         end
+        else if String.trim draft.api_key = "" then begin
+          wizard_alert "Quick create"
+            "Enter API Key before fetching models";
+          loop ()
+        end
         else
-          let api_key = String.trim draft.api_key in
-          (match
-             Cxu_common.exec_args "cxu-add"
-               (draft.name :: String.trim draft.base_url
-                ::
-                if api_key = "" then [ draft.protocol ]
-                else [ api_key; draft.protocol ])
-           with
-           | Ok lines ->
-               dialog_alert ~title:"Relay created"
-                 ~message:(String.concat "\n" lines) ();
-               Ok []
+          let ready =
+            if draft.manual_models then
+              let models =
+                Cxu_common.parse_manual_models
+                  draft.manual_models_text
+              in
+              if models = [] then
+                Error "Enter at least one manual model"
+              else begin
+                draft.models <- models;
+                draft.capabilities <- Json.Object [];
+                Ok ()
+              end
+            else fetch_gate draft
+          in
+          (match ready with
            | Error message ->
                wizard_alert "Quick create failed" message;
-               loop ())
+               loop ()
+           | Ok () -> (
+               match
+                 create_from_draft draft ~group_name:"default"
+                   ~ratio:1.0 ~priority:1 ~weight:0
+                   ~model_mapping:"" ~status_mapping:""
+                   ~remark:""
+               with
+               | Ok lines ->
+                   dialog_alert ~title:"Relay created"
+                     ~message:(String.concat "\n" lines) ();
+                   `Done
+               | Error message ->
+                   wizard_alert "Quick create failed" message;
+                   loop ()))
   in
-  loop ()
+  vendor ()
 
+(* chooser loop: Back from quick/advanced returns here with
+   the same draft, so entered values survive mode switches *)
 let replay_add () =
   let draft = new_draft () in
-  match
-    dialog_select ~title:(tr "settings.relay.newChannelModeTitle" "New relay channel")
-      [
-        opt ~description:(tr "settings.relay.quickCreateDescription" "Enter the essentials; models are fetched automatically and saved into the default group.")
-          (tr "settings.relay.quickCreate" "Quick create");
-        opt ~description:(tr "settings.relay.advancedCreateDescription" "Configure groups, mappings, catalogs, quotas, image capabilities, and fallback rules.")
-          (tr "settings.relay.advancedCreate" "Advanced setup");
-        opt (back_label ());
-      ]
-  with
-  | Some 0 -> quick_create draft
-  | Some 1 -> advanced_wizard draft
-  | _ -> Ok []
+  let rec chooser () =
+    match
+      dialog_select ~title:(tr "settings.relay.newChannelModeTitle" "New relay channel")
+        [
+          opt ~description:(tr "settings.relay.quickCreateDescription" "Enter the essentials; models are fetched automatically and saved into the default group.")
+            (tr "settings.relay.quickCreate" "Quick create");
+          opt ~description:(tr "settings.relay.advancedCreateDescription" "Configure groups, mappings, catalogs, quotas, image capabilities, and fallback rules.")
+            (tr "settings.relay.advancedCreate" "Advanced setup");
+          opt (back_label ());
+        ]
+    with
+    | Some 0 -> (
+        match quick_create draft with
+        | `Done -> Ok []
+        | `Back -> chooser ())
+    | Some 1 -> (
+        match advanced_wizard draft with
+        | `Done -> Ok []
+        | `Back -> chooser ())
+    | _ -> Ok []
+  in
+  chooser ()
 
-(* Web fetched-models panel: fetch, then toggle selection
-   (search via dialog filter), apply only on confirm.
-   Empty group defaults to all selected, otherwise the
-   current models stay selected. *)
+(* Fetched-models toggle panel (axonhub semantics): existing
+   models start unselected; applying removes selected∩existing,
+   adds selected−existing, keeps unselected. Empty group starts
+   all-selected. Kind-filtered; Select all = filtered set. *)
 let fetch_models_panel pid gid =
   let store = Cxu_common.load_store () in
   match Cxu_common.find_provider store pid with
@@ -1008,33 +1079,55 @@ let fetch_models_panel pid gid =
       match Cxu_common.find_group provider gid with
       | None -> show_result "Fetch models" (Error "no group")
       | Some group -> (
-          match Cxu_common.fetch_models provider group with
+          match Cxu_common.fetch_models_full provider group with
           | Error message ->
               show_result "Fetch models" (Error message)
-          | Ok fetched ->
+          | Ok (fetched_all, capabilities) ->
+              let kind =
+                Cxu_common.get_string_default "kind" "text" group
+              in
+              let fetched =
+                Cxu_common.filter_models_for_kind kind fetched_all
+              in
               let current =
                 Cxu_common.get_strings "models" group
               in
-              let selected = ref fetched in
-              if current <> [] then
-                selected :=
-                  List.filter
-                    (fun model -> List.mem model current)
-                    fetched;
-              (* toggle loop keeps the search filter and the
-                 selected row across reopens (SDK
-                 current/filter round-trip) *)
+              let selected =
+                ref (if current = [] then fetched else [])
+              in
               let filter = ref "" in
-              let current = ref None in
+              let current_row = ref None in
+              let filtered () =
+                let needle =
+                  String.lowercase_ascii (String.trim !filter)
+                in
+                if needle = "" then fetched
+                else
+                  List.filter
+                    (fun model ->
+                      let lower = String.lowercase_ascii model in
+                      let n = String.length needle in
+                      let rec go i =
+                        i + n <= String.length lower
+                        && (String.sub lower i n = needle
+                            || go (i + 1))
+                      in
+                      go 0)
+                    fetched
+              in
               let rec loop () =
                 let options =
                   List.map
                     (fun model ->
+                      let in_group = List.mem model current in
                       opt ~category:(tr "settings.relay.fetchedModels" "Fetched models")
                         ~description:
-                          (if List.mem model !selected then
-                             "selected"
-                           else "not selected")
+                          ((if in_group then
+                              "in group · select to remove"
+                            else "not in group · select to add")
+                           ^ if List.mem model !selected then
+                               " · selected"
+                             else "")
                         ((if List.mem model !selected then
                             "✓ "
                           else "  ")
@@ -1044,7 +1137,7 @@ let fetch_models_panel pid gid =
                       opt ~category:(actions_category ()) (tr "settings.relay.selectAll" "Select all");
                       opt ~category:(actions_category ()) (tr "settings.relay.deselectAll" "Select none");
                       opt ~category:(actions_category ())
-                        (tr "settings.relay.confirmSelection" "Apply selection" ^ Printf.sprintf " (%d)" (List.length !selected));
+                        (tr "settings.relay.confirmSelection" "Apply selection" ^ Printf.sprintf " (%d)%s" (List.length !selected) (if !selected = [] then " (disabled)" else ""));
                       opt ~category:(actions_category ()) (tr "settings.cancel" "Cancel");
                     ]
                 in
@@ -1052,13 +1145,13 @@ let fetch_models_panel pid gid =
                   dialog_select_full
                     ~title:(tr "settings.relay.fetchModels" "Fetch models")
                     ~placeholder:(tr "settings.relay.fetchedModelsSearch" "Search fetched models")
-                    ?current:!current ~filter:!filter options
+                    ?current:!current_row ~filter:!filter options
                 in
                 filter := typed;
                 match choice with
                 | None -> Ok []
                 | Some i when i < List.length fetched ->
-                    current := Some i;
+                    current_row := Some i;
                     let model = List.nth fetched i in
                     selected :=
                       (if List.mem model !selected then
@@ -1068,23 +1161,25 @@ let fetch_models_panel pid gid =
                        else !selected @ [ model ]);
                     loop ()
                 | Some i -> (
-                    current := Some i;
+                    current_row := Some i;
                     match i - List.length fetched with
                     | 0 ->
-                        selected := fetched;
+                        selected := filtered ();
                         loop ()
                     | 1 ->
                         selected := [];
                         loop ()
                     | 2 ->
-                        show_result "Fetch models"
-                          (Cxu_common.exec_args "cxu-group-set"
-                             [
-                               pid;
-                               gid;
-                               "models="
-                               ^ String.concat "," !selected;
-                             ])
+                        if !selected = [] then begin
+                          wizard_alert "Fetch models"
+                            "Select at least one model: selected in-group models are removed, selected new models are added.";
+                          loop ()
+                        end
+                        else
+                          show_result "Fetch models"
+                            (Cxu_common.apply_fetched_models pid
+                               gid ~selected:!selected
+                               ~capabilities)
                     | _ -> Ok [])
               in
               loop ()))
@@ -1126,12 +1221,13 @@ let replay_group_menu provider group =
           opt "Edit group fields";
           opt (tr "settings.relay.groupModelMapping" "Model mapping");
           opt (tr "settings.relay.commandBlacklist" "Dangerous command blacklist");
+          opt "Test channel";
           opt "Clone group";
           opt (trv "settings.relay.deleteGroup" [ ("name", gid) ] "Remove group");
           opt (back_label ());
         ]
     with
-    | None | Some 8 -> Ok []
+    | None | Some 9 -> Ok []
     | Some 0 -> (
         match
           dialog_select ~title:(tr "settings.relay.models" "Models")
@@ -1283,7 +1379,16 @@ let replay_group_menu provider group =
           (edit_fields_panel ~provider:false
              ~title:(Printf.sprintf "Edit group %s / %s" pid gid)
              ~fields:group_fields
-             ~bools:Cxu_common.group_bool_fields
+             ~readonly:group_readonly_fields
+             ~bools:
+               (Cxu_common.group_bool_fields
+               @ [
+                   "capabilities.text";
+                   "capabilities.imageGeneration";
+                   "capabilities.imageEdits";
+                   "image.generations";
+                   "image.edits";
+                 ])
              ~get_json:(fun () ->
                let store = Cxu_common.load_store () in
                match Cxu_common.find_provider store pid with
@@ -1311,14 +1416,8 @@ let replay_group_menu provider group =
           | _ -> []
         in
         let save rules =
-          Cxu_common.exec_args "cxu-group-set"
-            [
-              pid;
-              gid;
-              "modelMapping="
-              ^ String.concat ","
-                  (List.map (fun (a, b) -> a ^ ":" ^ b) rules);
-            ]
+          Cxu_common.set_group_field_json pid gid "modelMapping"
+            (Cxu_common.model_mapping_json rules)
         in
         match
           dialog_select ~title:(tr "settings.relay.groupModelMapping" "Model mapping")
@@ -1381,7 +1480,12 @@ let replay_group_menu provider group =
                 |> ignore;
                 loop ())
         | _ -> loop ())
-    | Some 6 -> (
+    | Some 6 ->
+        show_result "Test channel"
+          (Cxu_common.exec_args "cxu-test" [ pid; gid ])
+        |> ignore;
+        loop ()
+    | Some 7 -> (
         match
           prompt_required ~title:"Clone group as"
             ~placeholder:(gid ^ "-copy") ()
@@ -1393,7 +1497,7 @@ let replay_group_menu provider group =
                  [ pid; gid; new_name ])
             |> ignore;
             loop ())
-    | Some 7 ->
+    | Some 8 ->
         if
           dialog_confirm ~title:"Remove group"
             ~message:(Printf.sprintf "Remove %s / %s?" pid gid)
@@ -1436,6 +1540,7 @@ let replay_provider_menu provider =
             opt ~category:(tr "settings.relay.provider" "Provider") "Sync to opencode config";
             opt ~category:(tr "settings.relay.provider" "Provider") "Use a model from this relay";
             opt ~category:(tr "settings.relay.provider" "Provider") (tr "settings.relay.importCatalog" "Import capability catalog");
+            opt ~category:(tr "settings.relay.provider" "Provider") "Test channel";
             opt ~category:(tr "settings.relay.provider" "Provider") (trv "settings.relay.deleteProvider" [ ("name", pid) ] "Remove provider");
             opt ~category:(tr "settings.relay.provider" "Provider") (back_label ());
           ]
@@ -1457,22 +1562,50 @@ let replay_provider_menu provider =
          | Some index -> (
              match index - List.length groups with
              | 0 -> (
+                 let default_name =
+                   Cxu_common.unique_group_name provider
+                     ("group_"
+                     ^ string_of_int (List.length groups + 1))
+                 in
                  match
-                   prompt_required ~title:"Add group · name"
-                     ~placeholder:"default" ()
+                   dialog_prompt ~title:"Add group · name"
+                     ~value:default_name ()
                  with
                  | None -> loop ()
-                 | Some group_name ->
-                     show_result "Group added"
-                       (Cxu_common.exec_args "cxu-group-add"
-                          [ pid; group_name ])
-                     |> ignore;
-                     loop ())
+                 | Some group_name
+                   when String.trim group_name = "" -> loop ()
+                 | Some group_name -> (
+                     let group_name = String.trim group_name in
+                     let provider_key =
+                       Cxu_common.get_string_default "apiKey" ""
+                         provider
+                     in
+                     match
+                       if provider_key <> "" then
+                         Some ""
+                       else
+                         prompt_required ~secret:true
+                           ~title:"Add group · API key"
+                           ~description:
+                             "Required before the group is saved"
+                           ~placeholder:"sk-..." ()
+                     with
+                     | None -> loop ()
+                     | Some key ->
+                         show_result "Group added"
+                           (Cxu_common.exec_args "cxu-group-add"
+                              ([ pid; group_name ]
+                              @
+                              if key = "" then []
+                              else [ "keys=" ^ key ]))
+                         |> ignore;
+                         loop ()))
              | 1 ->
                  ignore
                    (edit_fields_panel ~provider:true
                       ~title:("Edit provider " ^ pid)
                       ~fields:provider_fields
+                      ~readonly:provider_readonly_fields
                       ~bools:Cxu_common.provider_bool_fields
                       ~get_json:(fun () ->
                         let store = Cxu_common.load_store () in
@@ -1512,12 +1645,77 @@ let replay_provider_menu provider =
                           [ pid; gid; model ])
                      |> ignore;
                      loop ())
-             | 4 ->
-                 show_result "Catalog"
-                   (Cxu_common.exec_args "cxu-catalog" [ pid ])
+             | 4 -> (
+                 let run_catalog url_args =
+                   match
+                     Cxu_common.exec_args "cxu-catalog"
+                       ([ pid ] @ url_args @ [ "preview" ])
+                   with
+                   | Error message ->
+                       wizard_alert "Catalog preview failed"
+                         message;
+                       loop ()
+                   | Ok lines -> (
+                       match
+                         dialog_select
+                           ~title:"Catalog preview"
+                           [
+                             opt
+                               ~description:
+                                 (String.concat "\n" lines)
+                               "Import (merge)";
+                             opt
+                               ~description:
+                                 "drop catalog groups missing                                  from the catalog"
+                               "Import (replace)";
+                             opt (back_label ());
+                           ]
+                       with
+                       | Some 0 ->
+                           show_result "Catalog"
+                             (Cxu_common.exec_args "cxu-catalog"
+                                ([ pid ] @ url_args @ [ "merge" ]))
+                           |> ignore;
+                           loop ()
+                       | Some 1 ->
+                           show_result "Catalog"
+                             (Cxu_common.exec_args "cxu-catalog"
+                                ([ pid ] @ url_args
+                                @ [ "replace" ]))
+                           |> ignore;
+                           loop ()
+                       | _ -> loop ())
+                 in
+                 match
+                   dialog_select ~title:"Import capability catalog"
+                     [
+                       opt
+                         ~description:
+                           "provider catalog URL / origin                              /api/pricing, preview first"
+                         "Preview catalog";
+                       opt
+                         ~description:
+                           "one-time URL (not saved), preview                              first"
+                         "Preview from URL…";
+                       opt (back_label ());
+                     ]
+                 with
+                 | Some 0 -> run_catalog []
+                 | Some 1 -> (
+                     match
+                       prompt_required ~title:"Catalog URL"
+                         ~placeholder:"https://relay.example/api/pricing"
+                         ()
+                     with
+                     | None -> loop ()
+                     | Some url -> run_catalog [ url ])
+                 | _ -> loop ())
+             | 5 ->
+                 show_result "Test channel"
+                   (Cxu_common.exec_args "cxu-test" [ pid ])
                  |> ignore;
                  loop ()
-             | 5 ->
+             | 6 ->
                  if
                    dialog_confirm ~title:"Remove provider"
                      ~message:("Remove relay " ^ pid ^ "?")
@@ -1625,11 +1823,26 @@ let replay_panel () =
               in
               match
                 dialog_select ~title:"Trash"
-                  (List.map
-                     (fun provider ->
-                       opt ~category:"Trashed relays"
-                         (Cxu_common.provider_id provider))
-                     trashed
+                  ((if trashed = [] then
+                      [
+                        opt ~category:"Trashed relays"
+                          ~description:"nothing to restore or                            purge"
+                          "(trash is empty)";
+                      ]
+                    else
+                      List.map
+                        (fun provider ->
+                          opt ~category:"Trashed relays"
+                            ~description:
+                              (Cxu_common.get_string_default
+                                 "name"
+                                 (Cxu_common.provider_id provider)
+                                 provider
+                              ^ " · "
+                              ^ Cxu_common.get_string_default
+                                  "baseUrl" "" provider)
+                            (Cxu_common.provider_id provider))
+                        trashed)
                    @ [ opt (back_label ()) ])
               with
               | Some i when i < List.length trashed -> (
