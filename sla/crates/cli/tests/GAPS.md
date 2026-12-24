@@ -684,3 +684,18 @@ auth headers, unscripted real network unmodeled
 (POSTPARSE). Heap SA_HEAP_BYTES=2000000000 split
 two processes; single-process ~case1364 segfault
 disclosed, no default-basis PASS claim.
+
+AE12-S44 fifo/chmod000 deterministic subset
+(6 cases): fifo attachment (direct/link/.png/second
+--file; stat kind!=S_REG error code1, fifo never
+read, fs_dump s line for special kinds, mkfifo via
+OPENCODE_CLI_FIFOS, SLA kind=3 seeding mirrored),
+chmod000 direct/link under root-bypass caliber
+(xiaomao 90121; oracle uid0 code0, SLA no perm
+bits); non-root unreadable, fifo real read, >10MiB
+sparse, real git worktree success, local attachment
+success turn, signal/poll multi-round, http
+real-socket/auth headers, unscripted real network
+unmodeled (POSTPARSE). Heap SA_HEAP_BYTES=2000000000
+split two processes; single-process ~case1364
+segfault disclosed, no default-basis PASS claim.

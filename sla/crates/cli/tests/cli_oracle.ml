@@ -439,6 +439,11 @@ let fs_dump () =
         List.iter (fun n -> walk (if rel = "" then n else rel ^ "/" ^ n)) names
     | Unix.S_LNK ->
         lines := ("l " ^ rel ^ " -> " ^ normalize (Unix.readlink abs)) :: !lines
+    | Unix.S_FIFO | Unix.S_SOCK | Unix.S_CHR | Unix.S_BLK ->
+        (* AE12-S44: special files are never read (fifo read
+           blocks); dump a bare special line, mirrored by the
+           SLA harness kind=3 line. *)
+        lines := ("s " ^ rel) :: !lines
     | _ ->
         let is_db =
           Filename.check_suffix rel ".db" || Filename.check_suffix rel ".db-wal"
@@ -1087,6 +1092,29 @@ let setup_case id =
       mkdir_p (Filename.dirname abs);
       Unix.symlink target abs)
     setup.Oracle_cases.links;
+  (* AE12-S44: fifo/chmod seeding via case env keys (no setup
+     record change); SLA harness seeds virtual kind=3 for fifos
+     and models no perm bits for chmods (uid0 bypass). *)
+  (match List.assoc_opt "OPENCODE_CLI_FIFOS" setup.Oracle_cases.env with
+   | None -> ()
+   | Some spec ->
+       List.iter
+         (fun path ->
+           let abs = Filename.concat fix_root path in
+           mkdir_p (Filename.dirname abs);
+           Unix.mkfifo abs 0o644)
+         (String.split_on_char ',' spec));
+  (match List.assoc_opt "OPENCODE_CLI_CHMODS" setup.Oracle_cases.env with
+   | None -> ()
+   | Some spec ->
+       List.iter
+         (fun item ->
+           match String.split_on_char ':' item with
+           | [ path; mode ] ->
+               Unix.chmod (Filename.concat fix_root path)
+                 (int_of_string mode)
+           | _ -> ())
+         (String.split_on_char ',' spec));
   write_file (Filename.concat io_root "stdin") setup.Oracle_cases.stdin;
   write_file (Filename.concat io_root "result") "";
   let base_env =

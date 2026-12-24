@@ -1400,6 +1400,12 @@ let setups : (string * setup) list = [
   ("run-remote-file-link-devnull", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = [("cwd/note.txt", "/dev/null")]; stdin = ""; cwd_sub = "cwd" });
   ("run-worktree-dest-exists", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/share/opencode/worktree/036ceb/feat"; "home/.local/share/opencode/worktree/036ceb/feat-2"; "home/.local/share/opencode/worktree/036ceb/feat-3"; "home/.local/share/opencode/worktree/036ceb/feat-4"; "home/.local/share/opencode/worktree/036ceb/feat-5"; "home/.local/share/opencode/worktree/036ceb/feat-6"; "home/.local/share/opencode/worktree/036ceb/feat-7"; "home/.local/share/opencode/worktree/036ceb/feat-8"; "home/.local/share/opencode/worktree/036ceb/feat-9"; "home/.local/share/opencode/worktree/036ceb/feat-10"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
   ("run-worktree-dest-feat-only", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1")]; dirs = ["cwd"; "home"; "tmp"; "home/.local/share/opencode/worktree/036ceb/feat"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-file-fifo", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("OPENCODE_CLI_FIFOS", "cwd/pipe.txt")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-file-link-fifo", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("OPENCODE_CLI_FIFOS", "cwd/pipe.txt")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = [("cwd/note.txt", "pipe.txt")]; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-file-fifo-png", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("OPENCODE_CLI_FIFOS", "cwd/pic.png")]; dirs = ["cwd"; "home"; "tmp"]; files = []; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-file-fifo-second", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("OPENCODE_CLI_FIFOS", "cwd/pipe.txt")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/real.txt", "note body\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-file-chmod000", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("OPENCODE_CLI_CHMODS", "cwd/secret.txt:0")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/secret.txt", "secret body\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-file-link-chmod000", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create"); ("OPENCODE_CLI_CHMODS", "cwd/secret.txt:0")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/secret.txt", "secret body\n")]; links = [("cwd/note.txt", "secret.txt")]; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -6473,5 +6479,23 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("run-worktree-dest-feat-only", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["run"; "--worktree=feat"; "hello"]))
+  );
+  ("run-remote-file-fifo", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--file"; "pipe.txt"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-file-link-fifo", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--file"; "note.txt"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-file-fifo-png", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--file"; "pic.png"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-file-fifo-second", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--file"; "real.txt"; "--file"; "pipe.txt"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-file-chmod000", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--file"; "secret.txt"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-file-link-chmod000", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--file"; "note.txt"; "--server"; "https://remote.test:4096"; "hello"]))
   );
 ]

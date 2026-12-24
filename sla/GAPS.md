@@ -8029,3 +8029,31 @@ process segfaults case ~1364 (arena offset crosses
 2^31, 2100000000 same point), oracle 1-line
 discovery-probe clog ordering flake known; no
 default-basis PASS claim.
+
+AE12-S44 fifo/chmod000 deterministic subset
+(6 new cases, 1392 total): fifo attachment faces
+(direct, via link, .png name, second --file after a
+regular file; prepare_files stat kind!=S_REG error
+code1 without reading the fifo, oracle fs_dump emits
+bare s line for FIFO/SOCK/CHR/BLK never reading,
+setup mkfifo via OPENCODE_CLI_FIFOS env key, SLA
+virtual kind=3 seeding + s dump line mirrored),
+chmod000 attachment direct and via link modeled
+under the root-bypass environment caliber ratified
+xiaomao 90121 (oracle uid0 opens past mode bits
+code0, SLA virtual fs has no perm bits; same-machine
+same-privilege original behavior is the reference).
+Disclosed: non-root unreadable face (a non-root
+rerun machine would see oracle File not found),
+fifo real read, >10MiB sparse, worktree real git
+success, local attachment success turn, signal
+interrupt, poll retry/multi-round, http real-socket
+health, unscripted real-network payloads, auth
+headers/password env on the wire unmodeled
+(POSTPARSE).
+Differential heap: SA_HEAP_BYTES=2000000000 split
+two processes (S42b ratified caliber); single
+process segfaults case ~1364 (arena offset crosses
+2^31, 2100000000 same point), oracle 1-line
+discovery-probe clog ordering flake known; no
+default-basis PASS claim.
