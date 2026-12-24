@@ -4909,4 +4909,93 @@ let () =
   check "D47 session_not_found empty id"
     (Session_runner.session_not_found "" = "Session not found: ");
 
+
+  (* D48 (muse 90548): Session_runner maybe_generate_title /
+     unreachable_delay_ms / interrupted remainder. Title only
+     for root exact-fallback sessions with a provider; delay
+     exponential capped and re-capped after jitter; unknown
+     session never interrupted. *)
+  let store48 = Session_store.create_store () in
+  let events48 = ref [] in
+  let calls48 = ref 0 in
+  let raw48 = ref (Some "  D48 Title  ") in
+  let runner48 =
+    Session_runner.create ~store:store48
+      ~agents:(Agent.registry_of [ Agent.default_info "build" ])
+      ~cwd:(make_dir ())
+      ~provider:(fun _ -> Ok (text_turn "d48"))
+      ~title_provider:(fun _ -> incr calls48; !raw48)
+      ~sleep_ms:(fun _ -> ())
+      ~on_event:(fun event -> events48 := event :: !events48)
+      ()
+  in
+  let session48 = new_session store48 in
+  Session_runner.maybe_generate_title runner48 session48 "hello";
+  check "D48 title trimmed set"
+    (session48.Session.title = Some "D48 Title" && !calls48 = 1);
+  check "D48 title event once"
+    (match !events48 with
+     | [ Session_runner.Title_generated { session_id; title } ] ->
+         session_id = Session.id session48 && title = "D48 Title"
+     | _ -> false);
+  let session48b = new_session store48 in
+  raw48 := None;
+  Session_runner.maybe_generate_title runner48 session48b "hello";
+  check "D48 title provider none skip"
+    (session48b.Session.title = None && List.length !events48 = 1);
+  let session48c = new_session store48 in
+  raw48 := Some "   ";
+  Session_runner.maybe_generate_title runner48 session48c "hello";
+  check "D48 title whitespace skip"
+    (session48c.Session.title = None && List.length !events48 = 1);
+  let child48 =
+    match
+      Session_store.create store48 ~parentID:(Session.id session48) ()
+    with
+    | Ok session -> session
+    | Error _ -> failwith "test_serve_slice_a: D48 child create"
+  in
+  raw48 := Some "Child Title";
+  let calls_before48 = !calls48 in
+  Session_runner.maybe_generate_title runner48 child48 "hello";
+  check "D48 title child skip uncalled"
+    (child48.Session.title = None && !calls48 = calls_before48
+     && List.length !events48 = 1);
+  let titled48 = new_session store48 in
+  titled48.Session.title <- Some "Real Title";
+  Session_runner.maybe_generate_title runner48 titled48 "hello";
+  check "D48 title real title skip uncalled"
+    (titled48.Session.title = Some "Real Title"
+     && !calls48 = calls_before48 && List.length !events48 = 1);
+  let runner48_no_provider =
+    Session_runner.create ~store:store48
+      ~agents:(Agent.registry_of [ Agent.default_info "build" ])
+      ~cwd:(make_dir ())
+      ~provider:(fun _ -> Ok (text_turn "d48"))
+      ~sleep_ms:(fun _ -> ())
+      ~on_event:(fun event -> events48 := event :: !events48)
+      ()
+  in
+  let session48d = new_session store48 in
+  Session_runner.maybe_generate_title runner48_no_provider session48d
+    "hello";
+  check "D48 title no provider skip"
+    (session48d.Session.title = None && List.length !events48 = 1);
+  let delay48 jitter count =
+    Session_runner.unreachable_delay_ms ~jitter:(fun () -> jitter) count
+  in
+  check "D48 delay exponential"
+    (List.map (delay48 1.0) [ 0; 1; 2; 3 ]
+     = [ 2000; 4000; 8000; 16000 ]);
+  check "D48 delay cap"
+    (delay48 1.0 4 = 30000 && delay48 1.0 100 = 30000);
+  check "D48 delay jitter recap" (delay48 1.2 4 = 30000);
+  check "D48 delay jitter ceil" (delay48 1.0001 0 = 2001);
+  check "D48 interrupted unknown false"
+    (not (Session_runner.interrupted runner48 "ses_d48_unknown"));
+  check "D48 interrupt unknown no phantom"
+    (not (Session_runner.interrupt runner48 "ses_d48_unknown")
+     && not (Session_runner.interrupted runner48 "ses_d48_unknown")
+     && not (Session_runner.is_active runner48 "ses_d48_unknown"));
+
   print_endline "test_serve_slice_a ok"
