@@ -8408,16 +8408,32 @@ let instruction_at store session_id seq =
           }
       else
         (* notices live in session_message: duck rows under
-           --db duck (phase 6), sqlite rows otherwise *)
+           --db duck (phase 6), sqlite rows otherwise.
+           Phase 131: classified read; a corrupt
+           session_message segment is None (fork seed
+           takes its fresh-baseline path), not a silent
+           empty notice list answering the stale epoch
+           baseline.  Broken backend keeps its historical
+           empty-list shape. *)
         let notice_rows =
           if Duck_backend.enabled () then
-            Some
-              (duck_with store (fun state ->
-                   if state.broken <> None then []
-                   else
-                     Duck_db.session_message_list state.duck
-                       session_id ~type_:"system" ()
-                     |> List.filter (fun r ->
+            duck_with store (fun state ->
+                if state.broken <> None then Some []
+                else
+                  match
+                    Duck_db.session_message_list_classified
+                      state.duck session_id ~type_:"system" ()
+                  with
+                  | Error e ->
+                      Printf.eprintf
+                        "session_message duck backend: \
+                         instruction_at failed: %s\n%!"
+                        e.Duck_db.message;
+                      None
+                  | Ok rows ->
+                      Some
+                        (rows
+                        |> List.filter (fun r ->
                             r.Duck_db.sm_seq >= epoch
                             && r.sm_seq <= seq)
                      |> List.filter_map (fun r ->
@@ -9117,13 +9133,24 @@ let stats_clamped json path =
   max 0. (Option.value (stats_json_number json path) ~default:0.)
 
 (* (session, message row, parsed data) in scope, assistant or
-   user as requested by [types]. *)
+   user as requested by [types].  Phase 131: classified
+   scan; a corrupt session_message segment is None (the
+   stats caller falls back to its memory loop), not a
+   silent empty scan answering Some zeros. *)
 let stats_duck_messages duck sessions ~from_ms ~to_ms ~types =
   let by_id =
     List.map (fun s -> (s.sds_id, s)) sessions
   in
-  Duck_db.session_message_all duck
-  |> List.filter_map (fun (r : Duck_db.session_message_row) ->
+  match Duck_db.session_message_all_classified duck with
+  | Error e ->
+      Printf.eprintf
+        "session_message duck backend: stats failed: %s\n%!"
+        e.Duck_db.message;
+      None
+  | Ok rows ->
+      Some
+        (rows
+        |> List.filter_map (fun (r : Duck_db.session_message_row) ->
          match List.assoc_opt r.sm_session_id by_id with
          | None -> None
          | Some session ->
@@ -9137,7 +9164,7 @@ let stats_duck_messages duck sessions ~from_ms ~to_ms ~types =
                match Json.parse r.sm_data with
                | Ok json -> Some (session, r, json)
                | Error _ -> Some (session, r, Json.Null)
-             else None)
+             else None))
 
 let stats_duck_read (store : t) f =
   Duck_backend.with_duck "stats" store.path store.duck_token
@@ -9152,11 +9179,13 @@ let stats_main_usage (store : t) ~session_ids ~from_ms ~to_ms =
     stats_duck_read store (fun duck ->
         match stats_duck_sessions duck session_ids with
         | None -> None
-        | Some sessions ->
-            let messages =
+        | Some sessions -> (
+            match
               stats_duck_messages duck sessions ~from_ms ~to_ms
                 ~types:[ "user"; "assistant" ]
-            in
+            with
+            | None -> None
+            | Some messages ->
             (* SQL counts DISTINCT sessions joined to an
                in-scope message, not every requested session *)
             let count_sessions pred =
@@ -9209,7 +9238,7 @@ let stats_main_usage (store : t) ~session_ids ~from_ms ~to_ms =
                         Option.value
                           (stats_json_number json [ "cost" ])
                           ~default:0.
-                      else 0.) })
+                      else 0.) }))
 
 let stats_activity (store : t) ~session_ids ~from_ms ~to_ms ~day_expr =
   if not (Duck_backend.enabled ()) then
@@ -9228,10 +9257,15 @@ let stats_activity (store : t) ~session_ids ~from_ms ~to_ms ~day_expr =
     stats_duck_read store (fun duck ->
         match stats_duck_sessions duck session_ids with
         | None -> None
-        | Some sessions ->
+        | Some sessions -> (
+            match
+              stats_duck_messages duck sessions ~from_ms ~to_ms
+                ~types:[ "assistant" ]
+            with
+            | None -> None
+            | Some messages ->
             let counts = Hashtbl.create 16 in
-            stats_duck_messages duck sessions ~from_ms ~to_ms
-              ~types:[ "assistant" ]
+            messages
             |> List.iter (fun (_, r, _) ->
                    let tm =
                      Unix.gmtime
@@ -9248,7 +9282,7 @@ let stats_activity (store : t) ~session_ids ~from_ms ~to_ms ~day_expr =
                          ~default:0));
             Some
               (Hashtbl.fold (fun day n acc -> (day, n) :: acc) counts []
-              |> List.sort (fun (a, _) (b, _) -> String.compare a b)))
+              |> List.sort (fun (a, _) (b, _) -> String.compare a b))))
 
 let stats_models (store : t) ~session_ids ~from_ms ~to_ms =
   if not (Duck_backend.enabled ()) then
@@ -9257,10 +9291,15 @@ let stats_models (store : t) ~session_ids ~from_ms ~to_ms =
     stats_duck_read store (fun duck ->
         match stats_duck_sessions duck session_ids with
         | None -> None
-        | Some sessions ->
+        | Some sessions -> (
+            match
+              stats_duck_messages duck sessions ~from_ms ~to_ms
+                ~types:[ "assistant" ]
+            with
+            | None -> None
+            | Some messages ->
             let groups = Hashtbl.create 16 in
-            stats_duck_messages duck sessions ~from_ms ~to_ms
-              ~types:[ "assistant" ]
+            messages
             |> List.iter (fun (_, _, json) ->
                    let provider =
                      Option.value
@@ -9319,7 +9358,7 @@ let stats_models (store : t) ~session_ids ~from_ms ~to_ms =
                                 (stats_json_number json [ "cost" ])
                                 ~default:0. }
                    end);
-            Some (Hashtbl.fold (fun _ v acc -> v :: acc) groups []))
+            Some (Hashtbl.fold (fun _ v acc -> v :: acc) groups [])))
 
 let stats_tools (store : t) ~session_ids ~from_ms ~to_ms =
   if not (Duck_backend.enabled ()) then
@@ -9328,11 +9367,13 @@ let stats_tools (store : t) ~session_ids ~from_ms ~to_ms =
     stats_duck_read store (fun duck ->
         match stats_duck_sessions duck session_ids with
         | None -> None
-        | Some sessions ->
-            let messages =
+        | Some sessions -> (
+            match
               stats_duck_messages duck sessions ~from_ms ~to_ms
                 ~types:[ "assistant" ]
-            in
+            with
+            | None -> None
+            | Some messages ->
             let message_ids =
               List.map (fun (_, r, _) -> r.Duck_db.sm_id) messages
             in
@@ -9359,8 +9400,16 @@ let stats_tools (store : t) ~session_ids ~from_ms ~to_ms =
               in
               (name, status, duration)
             in
+            match Duck_db.session_part_all_classified duck with
+            | Error e ->
+                Printf.eprintf
+                  "session_part duck backend: stats_tools \
+                   failed: %s\n%!"
+                  e.Duck_db.message;
+                None
+            | Ok part_rows ->
             let from_parts =
-              Duck_db.session_part_all duck
+              part_rows
               |> List.filter
                    (fun (part : Duck_db.session_part_row) ->
                      part.sp_type = "tool"
@@ -9421,7 +9470,7 @@ let stats_tools (store : t) ~session_ids ~from_ms ~to_ms =
                    { v with
                      tool_durations = List.rev v.tool_durations }
                    :: acc)
-                 groups []))
+                 groups [])))
 
 let stats_compaction_usage (store : t) ~session_ids ~from_ms ~to_ms =
   if not (Duck_backend.enabled ()) then

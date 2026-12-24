@@ -12625,3 +12625,86 @@ owner、干净 Sqlite_store append 与 sqlite 全过，
   workspace 等接线点、stats 其余 plain 扫描、
   instruction_at plain 读、增量压实、重复强制键
   双文档语义、doclist index 页性能。
+
+## 第一百三十一阶段（2026-12-25，stats/instruction_at 调用方改线）
+
+选题理由：phase130 诚实界点名的剩余 plain 扫描是
+边际最高的一族：stats_main_usage/stats_activity/
+stats_models 经 plain session_message_all、
+stats_tools 另经 plain session_part_all 扫描（真实
+调用方 server_handlers stats），损坏段静默答 Some
+零用量/Some []、绕过调用方内存回退；instruction_at
+经 plain session_message_list 读 instruction
+notices，损坏 session_message 段静默丢 notices 答
+陈旧 epoch 基线，instruction_fork_seed 把陈旧基线
+落盘进子会话。event/job/account_state/
+project_directory/workspace 等无调用方接线点、
+增量压实、重复强制键双文档、doclist index 性能
+均排后。只合成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+200 行 session_message（ses00131：100 assistant 带
+tokens/cost/model、99 user、seq5 system notice 带
+delta k=h1，marker msgval00042）+ 200 行
+session_part tool（partval00042）+ instruction_state
+epoch0/through10/initial k=h0/current k=h1 + 子会话
+ses00132：干净 stats 四面与 instruction_at/fork
+seed 全对；翻转 message 段一字节后 stats 四面静默
+Some 零/[]、instruction_at 静默 Some 陈旧基线
+（at_current=k=h0）、fork seed 把陈旧基线落盘子会话；
+翻转 part 段一字节后 stats_tools 静默 Some 缺工具。
+修前新测试 6/13，干净与 sqlite 全过，其余七处全红。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/sqlite_store.ml stats_duck_messages 改
+  session_message_all_classified，存储失败 stderr
+  报分类失败行（session_message duck backend:
+  stats failed: ...）并返 None，stats_main/activity/
+  models/tools 四面透传 None 走调用方内存回退，
+  不再 Some 零用量；stats_tools 的 part 扫描改
+  session_part_all_classified，同形 None+stderr。
+- instruction_at 的 notice 读改
+  session_message_list_classified，存储失败 stderr
+  报失败并返 None，fork seed 走既有 fresh-baseline
+  None 路径（epoch=copied+1、initial=current），
+  不再落盘陈旧基线；broken 后端历史空表形状不变，
+  sqlite 路径逐字不变。
+
+### 诚实界
+
+- 只改 stats 其余 plain 扫描与 instruction_at
+  plain 读；event_store/job/account_state/
+  project_directory/workspace/session_asset/
+  session_part 等无 OCaml 调用方接线点仍走旧面，
+  mcp_resilience prune 的 kv_rows/kv_delete plain
+  面（损坏时静默不剪）未动，须逐族改线才消除。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase131 13/13 ok（干净 stats
+  四面计数、instruction_at delta、fork seed 继承；
+  损坏 message 段 stats 四面 None+stderr+零写、
+  instruction_at None+stderr、fork seed fresh
+  baseline；损坏 part 段 stats_tools None+stderr+
+  零写、stats_main 不受影响；显式 sqlite 不变）。
+  修前同 fixture 6/13（见复现）。
+- phase19–130 基线 3134 逐个亲跑全过（phase77
+  本轮 18/18）；加 phase131 共 3147。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite，第十九
+  阶段清单）。TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十阶段清单不变；本阶段只改 stats/
+  instruction_at 调用方改线，无格式与覆盖面变化。
+  候选尾巴余：event/job/account_state/
+  project_directory/workspace 等接线点、
+  mcp_resilience prune plain 面、增量压实、重复
+  强制键双文档语义、doclist index 页性能。
