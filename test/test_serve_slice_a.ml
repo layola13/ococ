@@ -4062,4 +4062,108 @@ let () =
       cert_err_d38 ~code:"UNKNOWN_C" "tls handshake failed";
     ];
 
+  (* ===== D39 not_run remainder =====
+     Face: not_run remainder semantics, policy-level,
+     test-only, no product change (muse 90217 approved;
+     recon sent 90215). Source not_run: x-should-retry
+     decides outright only when http status >= 400 and
+     value exactly true/false; else rate-limit spellings
+     always, internal spellings only status 503/529,
+     network spellings only delivery not-sent or code
+     in [ECONNREFUSED; ENOTFOUND; EAI_AGAIN].
+     Pinned earlier: par66 core matrix, par66fix
+     provider.transport + ECONNREFUSED.
+     Unpinned: hint gate boundary, non-exact values,
+     duplicate first-wins, header-name case,
+     provider.rate-limit, 529 arms, internal None/502,
+     ENOTFOUND/EAI_AGAIN, excluded codes, delivery
+     values, not-sent beating excluded code.
+     Falsifier: any check flips = gate/spelling/code
+     dropped or assoc order changed. *)
+  let err_d39 ?code ?delivery ?http ?status type_ =
+    Session_runner.provider_error ?code ?delivery ?http
+      ~retryable:true
+      { Message.type_; message = "m"; status; retryAfterMs = None }
+  in
+  let http_d39 status headers : Provider_error.http_context =
+    { url = "https://api.example/v1"; status; headers }
+  in
+  let hint_d39 status value =
+    http_d39 status [ ("x-should-retry", value) ]
+  in
+  check "D39-hint 399 ignored"
+    (Session_runner.not_run
+       (err_d39 ~http:(hint_d39 399 "false") "rate-limit"));
+  check "D39-hint 400 decides"
+    (not
+       (Session_runner.not_run
+          (err_d39 ~http:(hint_d39 400 "false") "rate-limit")));
+  List.iter
+    (fun value ->
+      check ("D39-hint nonexact " ^ value)
+        (not
+           (Session_runner.not_run
+              (err_d39 ~http:(hint_d39 400 value) "auth"))))
+    [ "TRUE"; "1"; "" ];
+  check "D39-hint dup false-first"
+    (not
+       (Session_runner.not_run
+          (err_d39
+             ~http:
+               (http_d39 400
+                  [ ("x-should-retry", "false");
+                    ("x-should-retry", "true") ])
+             "auth")));
+  check "D39-hint dup true-first"
+    (Session_runner.not_run
+       (err_d39
+          ~http:
+            (http_d39 400
+               [ ("x-should-retry", "true");
+                 ("x-should-retry", "false") ])
+          "auth"));
+  check "D39-hint name case-sensitive"
+    (not
+       (Session_runner.not_run
+          (err_d39
+             ~http:(http_d39 400 [ ("X-Should-Retry", "true") ])
+             "auth")));
+  check "D39-spelling provider.rate-limit"
+    (Session_runner.not_run (err_d39 "provider.rate-limit"));
+  check "D39-internal 529"
+    (Session_runner.not_run (err_d39 ~status:529 "internal"));
+  check "D39-provider.internal 529"
+    (Session_runner.not_run
+       (err_d39 ~status:529 "provider.internal"));
+  check "D39-provider.internal 503"
+    (Session_runner.not_run
+       (err_d39 ~status:503 "provider.internal"));
+  check "D39-internal status none"
+    (not (Session_runner.not_run (err_d39 "internal")));
+  check "D39-internal 502"
+    (not (Session_runner.not_run (err_d39 ~status:502 "internal")));
+  List.iter
+    (fun code ->
+      check ("D39-network code " ^ code)
+        (Session_runner.not_run (err_d39 ~code "network")))
+    [ "ENOTFOUND"; "EAI_AGAIN" ];
+  List.iter
+    (fun code ->
+      check ("D39-network excluded " ^ code)
+        (not (Session_runner.not_run (err_d39 ~code "network"))))
+    [ "ENETDOWN"; "EHOSTUNREACH"; "ECONNRESET" ];
+  List.iter
+    (fun delivery ->
+      check ("D39-delivery " ^ delivery)
+        (not
+           (Session_runner.not_run
+              (err_d39 ~delivery "network"))))
+    [ "sent"; "unknown" ];
+  check "D39-not-sent beats excluded code"
+    (Session_runner.not_run
+       (err_d39 ~delivery:"not-sent" ~code:"ENETUNREACH" "network"));
+  check "D39-provider.transport EAI_AGAIN"
+    (Session_runner.not_run
+       (err_d39 ~code:"EAI_AGAIN" "provider.transport"));
+
   print_endline "test_serve_slice_a ok"
