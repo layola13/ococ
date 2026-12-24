@@ -6723,4 +6723,134 @@ let () =
      && r.Ai_llm_request.model_options
         = Some (Json.Object [ ("o", Json.Number "2") ]));
 
+  (* D64 (muse 91285, D63 rerun PASS merged): Verbosity remainder
+     -- zero direct test coverage. Pin package gating, model-id
+     normalization, supports_verbosity boundaries, and the
+     textVerbosity precedence in default. *)
+  check "D64 openai_model_id direct packages lowercase any id"
+    (Verbosity.openai_model_id
+       ~package:"@opencode/ai/providers/openai" ~model_id:"GPT-5.2"
+     = Some "gpt-5.2"
+     && Verbosity.openai_model_id
+          ~package:"@opencode/ai/providers/azure/responses"
+          ~model_id:"Custom-1"
+        = Some "custom-1"
+     && Verbosity.openai_model_id
+          ~package:"@opencode/ai/providers/openai/responses" ~model_id:""
+        = Some "");
+  check "D64 openai_model_id bedrock mantle strips openai prefix only"
+    (Verbosity.openai_model_id
+       ~package:"@opencode/ai/providers/amazon-bedrock/mantle/responses"
+       ~model_id:"OpenAI.GPT-5"
+     = Some "gpt-5"
+     && Verbosity.openai_model_id
+          ~package:"@opencode/ai/providers/amazon-bedrock/mantle/responses"
+          ~model_id:"anthropic.claude"
+        = None
+     && Verbosity.openai_model_id
+          ~package:"@opencode/ai/providers/amazon-bedrock"
+          ~model_id:"openai.gpt-5"
+        = None);
+  check "D64 openai_model_id gateways strip openai slash only"
+    (Verbosity.openai_model_id
+       ~package:"@opencode/ai/providers/vercel-ai-gateway"
+       ~model_id:"openai/gpt-5-mini"
+     = Some "gpt-5-mini"
+     && Verbosity.openai_model_id
+          ~package:"@opencode/ai/providers/cloudflare-ai-gateway"
+          ~model_id:"anthropic/claude"
+        = None
+     && Verbosity.openai_model_id ~package:"aisdk:@ai-sdk/gateway"
+          ~model_id:"openai/gpt-6"
+        = Some "gpt-6"
+     && Verbosity.openai_model_id ~package:"aisdk:@ai-sdk/openai"
+          ~model_id:"gpt-5"
+        = None);
+  check "D64 supports gpt-6 wins over chat and image"
+    (Verbosity.supports_verbosity "gpt-6"
+     && Verbosity.supports_verbosity "gpt-6-chat"
+     && Verbosity.supports_verbosity "prefix-gpt-6-image"
+     && not (Verbosity.supports_verbosity "gpt-5-chat")
+     && not (Verbosity.supports_verbosity "gpt-5.2-image"));
+  check "D64 supports gpt-5 minors 1 to 6 with boundary after"
+    (Verbosity.supports_verbosity "gpt-5.1"
+     && Verbosity.supports_verbosity "gpt-5.6-preview"
+     && Verbosity.supports_verbosity "gpt-5.2:2026"
+     && Verbosity.supports_verbosity "gpt-5.3."
+     && not (Verbosity.supports_verbosity "gpt-5.0")
+     && not (Verbosity.supports_verbosity "gpt-5.7")
+     && not (Verbosity.supports_verbosity "gpt-5.10"));
+  check "D64 supports bare mini nano gpt-5 exact forms"
+    (Verbosity.supports_verbosity "gpt-5"
+     && Verbosity.supports_verbosity "gpt-5-mini"
+     && Verbosity.supports_verbosity "gpt-5-nano-2026"
+     && Verbosity.supports_verbosity "gpt-5-mini:fast"
+     && not (Verbosity.supports_verbosity "gpt-5-pro")
+     && not (Verbosity.supports_verbosity "gpt-5-minix")
+     && not (Verbosity.supports_verbosity "gpt-5:2026"));
+  check "D64 supports boundary before slash dot start only"
+    (Verbosity.supports_verbosity "foo/gpt-5"
+     && Verbosity.supports_verbosity "foo.gpt-5.2"
+     && Verbosity.supports_verbosity "xgpt-5/gpt-5"
+     && not (Verbosity.supports_verbosity "xgpt-5")
+     && not (Verbosity.supports_verbosity "foo-gpt-5")
+     && not (Verbosity.supports_verbosity "gpt-4o")
+     && not (Verbosity.supports_verbosity ""));
+  check "D64 has_text_verbosity null counts present non-object absent"
+    (Verbosity.has_text_verbosity None = false
+     && Verbosity.has_text_verbosity
+          (Some (Json.Object [ ("textVerbosity", Json.Null) ]))
+     && Verbosity.has_text_verbosity
+          (Some (Json.Object [ ("textVerbosity", Json.String "high") ]))
+     && not
+          (Verbosity.has_text_verbosity
+             (Some (Json.Object [ ("verbosity", Json.String "low") ])))
+     && not (Verbosity.has_text_verbosity (Some (Json.String "x"))));
+  check "D64 default low for known model nothing set"
+    (Verbosity.default ~package:"@opencode/ai/providers/openai"
+       ~model_id:"gpt-5.2" ~options:None ~settings:None
+       ~variant_settings:None
+     = Some "low"
+     && Verbosity.default
+          ~package:"@opencode/ai/providers/vercel-ai-gateway"
+          ~model_id:"openai/gpt-5" ~options:(Some (Json.Object []))
+          ~settings:(Some (Json.Object [ ("temperature", Json.Number "1") ]))
+          ~variant_settings:None
+        = Some "low");
+  check "D64 default suppressed by options settings variant in turn"
+    (let pkg = "@opencode/ai/providers/openai" in
+     let set = Some (Json.Object [ ("textVerbosity", Json.Null) ]) in
+     Verbosity.default ~package:pkg ~model_id:"gpt-5" ~options:set
+       ~settings:None ~variant_settings:None
+     = None
+     && Verbosity.default ~package:pkg ~model_id:"gpt-5" ~options:None
+          ~settings:set ~variant_settings:None
+        = None
+     && Verbosity.default ~package:pkg ~model_id:"gpt-5" ~options:None
+          ~settings:None ~variant_settings:set
+        = None);
+  check "D64 default none for unknown package or unsupported model"
+    (Verbosity.default ~package:"@opencode/ai/providers/anthropic"
+       ~model_id:"gpt-5" ~options:None ~settings:None
+       ~variant_settings:None
+     = None
+     && Verbosity.default ~package:"@opencode/ai/providers/openai"
+          ~model_id:"gpt-5.7" ~options:None ~settings:None
+          ~variant_settings:None
+        = None
+     && Verbosity.default ~package:"@opencode/ai/providers/openai"
+          ~model_id:"o3" ~options:None ~settings:None
+          ~variant_settings:None
+        = None);
+  check "D64 default case-insensitive id through gateway and bedrock"
+    (Verbosity.default
+       ~package:"@opencode/ai/providers/amazon-bedrock/mantle/responses"
+       ~model_id:"OPENAI.GPT-5.4" ~options:None ~settings:None
+       ~variant_settings:None
+     = Some "low"
+     && Verbosity.default ~package:"aisdk:@ai-sdk/gateway"
+          ~model_id:"OpenAI/GPT-6" ~options:None ~settings:None
+          ~variant_settings:None
+        = Some "low");
+
   print_endline "test_serve_slice_a ok"
