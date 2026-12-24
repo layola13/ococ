@@ -3759,4 +3759,89 @@ let () =
   check "D35-cap-after-expiry-order timeout refused"
     (decide_d35 state_d35 timeout_d35 = None);
 
+  (* ===== D36 unreachable window anchoring under clock movement =====
+     Face: window anchoring, policy-level, test-only, no
+     product change (muse 90103 approved; recon sent
+     90099). Source retry_policy_decision:
+     unreachable_started_ms is stamped only on entering
+     the retryable-unreachable arm when None; expiry is
+     now-started>=3600000, signed subtraction, no clamp,
+     abs or restamp; the general arm never touches
+     started. D30 pins the expiry boundary and start not
+     refreshed forward; D35 pins refusal arms untouched.
+     Unpinned: general failures before the first proposed
+     unreachable, clock regression inside the window.
+     Legs call retry_policy_decision directly, jitter 1.0,
+     injected now, as D30-D35.
+     (D36-general-first-anchor) provider t0 (2000,T),
+     timeout t0 (4000,T), ENOTFOUND t0+3600000 (2000,T),
+     t0+7199999 (4000,T), t0+7200000 None. Falsifier:
+     window stamped at creation or first general failure
+     -> ENOTFOUND at t0+3600000 expires None.
+     (D36-clock-regression-inside) ENOTFOUND t0 (2000,T);
+     t0-3600000 ENOTFOUND (4000,T), negative elapsed
+     neither expires nor restamps; t0+3599999 (8000,T)
+     count two; t0+3600000 None. Falsifier: abs(elapsed)
+     expiry -> second leg None; restamp to regressed now
+     -> third leg None (elapsed 7199999).
+     (D36-anchor-earlier-than-prior) provider t0+7200000
+     (2000,T); ENOTFOUND t0 (2000,T), anchor is the
+     first-proposed instant even when earlier than prior
+     failures; t0+3599999 (4000,T); t0+3600000 None.
+     Falsifier: anchor clamped to latest seen time ->
+     second and third legs None. *)
+  let decide_d36 state error =
+    match Session_runner.retry_policy_decision state error with
+    | Some d -> Some (d.Session_runner.delay_ms, d.Session_runner.retry)
+    | None -> None
+  in
+  let provider_d36 = failing_error "provider" "boom" in
+  let timeout_d36 = failing_error "timeout" "timed out" in
+  let unreachable_d36 = unreachable_error ~retryable:true "ENOTFOUND" in
+  let now_d36 = ref 1_000_000 in
+  let fresh_d36 () =
+    Session_runner.fresh_retry_state ~jitter:(fun () -> 1.0)
+      ~now_ms:(fun () -> !now_d36) ()
+  in
+  let state_d36 = fresh_d36 () in
+  check "D36-general-first-anchor provider first"
+    (decide_d36 state_d36 provider_d36 = Some (2000, true));
+  check "D36-general-first-anchor timeout second"
+    (decide_d36 state_d36 timeout_d36 = Some (4000, true));
+  now_d36 := 1_000_000 + 3_600_000;
+  check "D36-general-first-anchor window starts at first unreachable"
+    (decide_d36 state_d36 unreachable_d36 = Some (2000, true));
+  now_d36 := 1_000_000 + 7_199_999;
+  check "D36-general-first-anchor inside window"
+    (decide_d36 state_d36 unreachable_d36 = Some (4000, true));
+  now_d36 := 1_000_000 + 7_200_000;
+  check "D36-general-first-anchor expiry from anchor"
+    (decide_d36 state_d36 unreachable_d36 = None);
+  now_d36 := 1_000_000;
+  let state_d36 = fresh_d36 () in
+  check "D36-clock-regression-inside first gap"
+    (decide_d36 state_d36 unreachable_d36 = Some (2000, true));
+  now_d36 := 1_000_000 - 3_600_000;
+  check "D36-clock-regression-inside negative elapsed retries"
+    (decide_d36 state_d36 unreachable_d36 = Some (4000, true));
+  now_d36 := 1_000_000 + 3_599_999;
+  check "D36-clock-regression-inside anchor not restamped"
+    (decide_d36 state_d36 unreachable_d36 = Some (8000, true));
+  now_d36 := 1_000_000 + 3_600_000;
+  check "D36-clock-regression-inside expiry"
+    (decide_d36 state_d36 unreachable_d36 = None);
+  now_d36 := 1_000_000 + 7_200_000;
+  let state_d36 = fresh_d36 () in
+  check "D36-anchor-earlier-than-prior provider late"
+    (decide_d36 state_d36 provider_d36 = Some (2000, true));
+  now_d36 := 1_000_000;
+  check "D36-anchor-earlier-than-prior anchor at first unreachable"
+    (decide_d36 state_d36 unreachable_d36 = Some (2000, true));
+  now_d36 := 1_000_000 + 3_599_999;
+  check "D36-anchor-earlier-than-prior inside window"
+    (decide_d36 state_d36 unreachable_d36 = Some (4000, true));
+  now_d36 := 1_000_000 + 3_600_000;
+  check "D36-anchor-earlier-than-prior expiry"
+    (decide_d36 state_d36 unreachable_d36 = None);
+
   print_endline "test_serve_slice_a ok"
