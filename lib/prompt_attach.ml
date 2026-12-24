@@ -1311,7 +1311,7 @@ let write_kept_media directory mime data =
   let bytes = Mime.base64_decode data in
   let file =
     Filename.concat directory
-      (Provider_bedrock.sha256_hex bytes ^ kept_extension mime)
+      (Lite_stub.sha256_hex bytes ^ kept_extension mime)
   in
   if Sys.file_exists file then begin
     touch file;

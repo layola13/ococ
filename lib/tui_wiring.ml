@@ -6320,7 +6320,7 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                   let path =
                     Filename.concat dir
                       (Printf.sprintf "session-%s.%s"
-                         (Service.random_uuid ()) ext)
+                         (Lite_stub.Service.random_uuid ()) ext)
                   in
                   (* writeExport: mkdir(dirname, recursive) first *)
                   let rec mkdir_p path =

@@ -1822,7 +1822,7 @@ let parse_spec ?(server_flags = true) ?arity ~command ~value_flags ~bool_flags
                  (List.map (Printf.sprintf "%S") choices)))
      | "--url", value
        when command = "opencode pair" && value <> ""
-            && (match Service.parse_server_url value with
+            && (match Lite_stub.Service.parse_server_url value with
                 | Ok _ -> false
                 | Error _ -> true) ->
          add_validation "--url"
@@ -3056,13 +3056,6 @@ let claude_agent_connection_status id connections =
         | other -> other)
       connections
 
-let copilot_discovered :
-    (string * string * Subscription_models.Copilot.remote list
-     * string list option)
-    option
-    ref =
-  ref None
-
 let load_context ?(defer_plugins = false) ?(defer_catalog = false)
     ?(tolerate_config_defect = false) () =
   let paths = Platform.Paths.current () in
@@ -3616,456 +3609,24 @@ let load_context ?(defer_plugins = false) ?(defer_catalog = false)
               | _ -> (catalog, failed)))
         (catalog, []) configured
   in
-  (* Subscription discovery (github-copilot/digitalocean/litellm/
-     google-ai-plan/gitlab/console): live model lists replace or
-     extend the static catalog for connected accounts. *)
+  (* Lite: subscription model discovery (github-copilot/
+     digitalocean/litellm/google-ai-plan/gitlab) is not included;
+     catalog models remain. Console discovery below is retained. *)
   let credential_for integration_id =
     Credential.all credentials
     |> List.find_opt (fun (e : Credential.entry) ->
            e.integration_id = integration_id)
   in
-  let metadata_string metadata name =
-    Option.bind metadata (List.assoc_opt name)
-    |> Option.fold ~none:None ~some:Json.as_string
-  in
-  let replace_snapshot catalog (updated : Models_catalog.snapshot) =
-    if
-      List.exists
-        (fun (s : Models_catalog.snapshot) -> s.provider.id = updated.provider.id)
-        catalog
-    then
-      List.map
-        (fun (s : Models_catalog.snapshot) ->
-          if s.provider.id = updated.provider.id then updated else s)
-        catalog
-    else catalog @ [ updated ]
-  in
-  let find_snapshot catalog id =
-    List.find_opt
-      (fun (s : Models_catalog.snapshot) -> s.provider.id = id)
-      catalog
-  in
-  let discover_copilot catalog =
-    match find_snapshot catalog "github-copilot" with
-    | None -> (catalog, [])
-    | Some snapshot ->
-        let token, metadata =
-          match credential_for "github-copilot" with
-          | Some { value = Credential.OAuth { refresh; metadata; _ }; _ } ->
-              (Some refresh, metadata)
-          | Some { value = Credential.Key { key; metadata }; _ } ->
-              (Some key, metadata)
-          | _ ->
-              ( Sys.getenv_opt "COPILOT_GITHUB_TOKEN",
-                None )
-        in
-        (match token with
-         | None | Some "" -> (catalog, [])
-         | Some token ->
-             let enterprise = metadata_string metadata "enterpriseUrl" in
-             let user_url =
-               (match enterprise with
-                | Some domain -> "https://api." ^ domain
-                | None -> "https://api.github.com")
-               ^ "/copilot_internal/user"
-             in
-             let endpoint =
-               discovery_http ~method_:"GET" ~url:user_url
-                 ~headers:
-                   [
-                     ("accept", "application/json");
-                     ("authorization", "Bearer " ^ token);
-                     ("user-agent", user_agent ());
-                     ( "x-github-api-version",
-                       Subscription_models.Copilot.user_api_version );
-                   ]
-                 ~body:None
-               |> (fun result ->
-                    match result with
-                    | Some json -> (
-                        match Json.find "endpoints" json with
-                        | Some e ->
-                            Option.bind (Json.find "api" e) Json.as_string
-                        | None -> None)
-                    | None -> None)
-             in
-             let root =
-               match endpoint with
-               | Some url when url <> "" ->
-                   Provider_plugins.strip_trailing_slashes url
-               | _ -> (
-                   match metadata_string metadata "apiEndpoint" with
-                   | Some url when url <> "" -> url
-                   | _ -> (
-                       match enterprise with
-                       | Some domain -> "https://copilot-api." ^ domain
-                       | None -> "https://api.githubcopilot.com"))
-             in
-             let headers =
-               Option.value snapshot.provider.headers ~default:[]
-               @ [
-                   ("authorization", "Bearer " ^ token);
-                   ("user-agent", user_agent ());
-                   ( "x-github-api-version",
-                     Subscription_models.Copilot.api_version );
-                 ]
-             in
-             let models_json =
-               discovery_http ~method_:"GET" ~url:(root ^ "/models")
-                 ~headers ~body:None
-             in
-             let known_tiers =
-               match
-                 discovery_http ~method_:"GET" ~url:(root ^ "/meta")
-                   ~headers ~body:None
-               with
-               | Some json ->
-                   Some (Subscription_models.Copilot.decode_tiers json)
-               | None -> None
-             in
-             let tiers =
-               Option.value known_tiers
-                 ~default:Subscription_models.Copilot.standard_tiers
-             in
-             (* A failed list keeps the previous overlay (the
-                routed catalog below is only the no-previous
-                fallback, github-copilot.ts transform); a
-                successful empty list clears it. *)
-             match models_json with
-             | Some json -> (
-                 let remotes =
-                   Subscription_models.Copilot.decode_models json
-                 in
-                 if remotes = [] then (catalog, [])
-                 else begin
-                   copilot_discovered :=
-                     Some (root, token, remotes, known_tiers);
-                   ( replace_snapshot catalog
-                       {
-                         snapshot with
-                         models =
-                           Subscription_models.Copilot.derive ~root
-                             remotes snapshot.models tiers;
-                       },
-                     [] )
-                 end)
-             | None ->
-                 ( replace_snapshot catalog
-                     {
-                       snapshot with
-                       models =
-                         List.map
-                           (Subscription_models.Copilot.route_catalog
-                              ~root)
-                           snapshot.models;
-                     },
-                   [ "github-copilot" ] ))
-  in
-  let discover_digitalocean catalog =
-    match (find_snapshot catalog "digitalocean", credential_for "digitalocean") with
-    | Some snapshot, Some { value = Credential.OAuth { access; expires; method_id = "browser"; _ }; _ }
-      when expires = 0 || float_of_int expires > Unix.gettimeofday () *. 1000. ->
-        (match
-           discovery_http ~method_:"GET"
-             ~url:"https://api.digitalocean.com/v2/gen-ai/models/routers"
-             ~headers:
-               [
-                 ("accept", "application/json");
-                 ("authorization", "Bearer " ^ access);
-                 ("user-agent", user_agent ());
-               ]
-             ~body:None
-         with
-         | None -> (catalog, [ "digitalocean" ])
-         | Some json ->
-             let routers = Subscription_models.digitalocean_models json in
-             let existing =
-               List.filter
-                 (fun (m : Models_catalog.model_info) ->
-                   not
-                     (List.exists
-                        (fun (r : Models_catalog.model_info) -> r.id = m.id)
-                        routers))
-                 snapshot.models
-             in
-             ( replace_snapshot catalog
-                 { snapshot with models = existing @ routers },
-               [] ))
-    | _ -> (catalog, [])
-  in
-  let discover_litellm catalog =
-    match find_snapshot catalog "litellm" with
-    | None -> (catalog, [])
-    | Some snapshot ->
-        let credential = credential_for "litellm" in
-        let metadata =
-          match credential with
-          | Some { value = Credential.OAuth { metadata; _ }; _ } -> metadata
-          | Some { value = Credential.Key { metadata; _ }; _ } -> metadata
-          | _ -> None
-        in
-        let configured_base =
-          Option.bind snapshot.provider.settings
-            (Models_catalog.field_string "baseURL")
-        in
-        let root =
-          [ configured_base; metadata_string metadata "baseURL";
-            Sys.getenv_opt "LITELLM_BASE_URL";
-            Sys.getenv_opt "LITELLM_PROXY_URL" ]
-          |> List.find_map (fun v ->
-                 Option.bind v (fun url ->
-                     let url =
-                       Provider_plugins.strip_trailing_slashes (String.trim url)
-                     in
-                     if url = "" then None
-                     else if Provider_plugins.ends_with ~suffix:"/v1" url then
-                       Some (String.sub url 0 (String.length url - 3))
-                     else Some url))
-        in
-        (match root with
-         | None -> (catalog, [])
-         | Some root ->
-             let api_key =
-               match credential with
-               | Some { value = Credential.Key { key; _ }; _ } -> Some key
-               | Some { value = Credential.OAuth { access; _ }; _ } ->
-                   Some access
-               | _ ->
-                   Option.fold
-                     ~none:(Sys.getenv_opt "LITELLM_PROXY_API_KEY")
-                     ~some:(fun k -> Some k)
-                     (Sys.getenv_opt "LITELLM_API_KEY")
-             in
-             let headers =
-               ("accept", "application/json")
-               :: ("user-agent", user_agent ())
-               :: (match api_key with
-                   | Some key -> [ ("authorization", "Bearer " ^ key) ]
-                   | None -> [])
-               @ Option.value snapshot.provider.headers ~default:[]
-             in
-             (* None: both endpoints failed, keep the previous
-                overlay. Some []: the proxy listed nothing,
-                clear it (litellm.ts transform). *)
-             let discovered =
-               match
-                 discovery_http ~method_:"GET" ~url:(root ^ "/v1/model/info")
-                   ~headers ~body:None
-               with
-               | Some json ->
-                   let items = Subscription_models.Litellm.decode_info json in
-                   if items = [] then
-                     match
-                       discovery_http ~method_:"GET"
-                         ~url:(root ^ "/v1/models") ~headers ~body:None
-                     with
-                     | Some listed ->
-                         Some
-                           (Subscription_models.Litellm.decode_listed
-                              listed)
-                     | None -> Some []
-                   else Some items
-               | None -> (
-                   match
-                     discovery_http ~method_:"GET" ~url:(root ^ "/v1/models")
-                       ~headers ~body:None
-                   with
-                   | Some listed ->
-                       Some
-                         (Subscription_models.Litellm.decode_listed listed)
-                   | None -> None)
-             in
-             match discovered with
-             | None -> (catalog, [ "litellm" ])
-             | Some [] -> (catalog, [])
-             | Some discovered ->
-               let configured =
-                 Option.value config.providers ~default:[]
-                 |> List.assoc_opt "litellm"
-                 |> Option.fold ~none:[] ~some:(fun (p : Config.provider) ->
-                        Option.value p.models ~default:[] |> List.map fst)
-               in
-               ( replace_snapshot catalog
-                   {
-                     snapshot with
-                     provider =
-                       {
-                         snapshot.provider with
-                         name = "LiteLLM";
-                       activation = Models_catalog.Enabled;
-                       package = "@opencode/ai/providers/openai-compatible";
-                       settings =
-                         Some
-                           (Subscription_models.merge_settings
-                              snapshot.provider.settings
-                              [
-                                ("baseURL", Json.String (root ^ "/v1"));
-                                ("provider", Json.String "litellm");
-                              ]);
-                     };
-                   models =
-                     Subscription_models.Litellm.apply ~configured
-                       snapshot.models discovered;
-                 },
-                 [] ))
-  in
-  let discover_google_plan catalog =
-    match find_snapshot catalog "google" with
-    | None -> catalog
-    | Some google ->
-        replace_snapshot catalog
-          (Subscription_models.google_plan_snapshot google)
-  in
-  (* GitLab workflow discovery (gitlab.ts load): stored logins only,
-     instance pinned by OAuth metadata, project from the origin
-     remote, aiChatAvailableModels for its root namespace. Failure
-     keeps the previous overlay (failed list). *)
-  let discover_gitlab catalog =
-    match find_snapshot catalog "gitlab" with
-    | None -> (catalog, [])
-    | Some snapshot -> (
-        let credential = credential_for "gitlab" in
-        let auth, credential_instance =
-          match credential with
-          | Some { value = Credential.OAuth { access; metadata; _ }; _ } ->
-              ( Some (`Oauth access),
-                metadata_string metadata "instanceUrl" )
-          | Some { value = Credential.Key { key; _ }; _ } ->
-              (Some (`Key key), None)
-          | _ -> (None, None)
-        in
-        match auth with
-        | None -> (catalog, [])
-        | Some auth ->
-            let provider_instance =
-              Option.bind snapshot.provider.settings
-                (Models_catalog.field_string "instanceUrl")
-            in
-            let instance =
-              Subscription_models.Gitlab_discovery.instance_url
-                ~credential_instance ~provider_instance
-                ~env_instance:(Sys.getenv_opt "GITLAB_INSTANCE_URL")
-            in
-            let headers =
-              Subscription_models.Gitlab_discovery.headers auth
-              @ [ ("accept", "application/json");
-                  ("user-agent", user_agent ()) ]
-            in
-            let encode_path path =
-              let buffer = Buffer.create (String.length path * 3) in
-              String.iter
-                (fun ch ->
-                  match ch with
-                  | 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '-' | '_' | '.'
-                  | '~' ->
-                      Buffer.add_char buffer ch
-                  | ch ->
-                      Buffer.add_string buffer
-                        (Printf.sprintf "%%%02X" (Char.code ch)))
-                path;
-              Buffer.contents buffer
-            in
-            let root_namespace =
-              match Project_id.origin_normalized start with
-              | None -> None
-              | Some normalized -> (
-                  match String.index_opt normalized '/' with
-                  | None -> None
-                  | Some slash ->
-                      let path =
-                        String.sub normalized (slash + 1)
-                          (String.length normalized - slash - 1)
-                      in
-                      let path =
-                        if
-                          String.length path > 4
-                          && String.sub path (String.length path - 4) 4
-                             = ".git"
-                        then String.sub path 0 (String.length path - 4)
-                        else path
-                      in
-                      match
-                        discovery_http ~method_:"GET"
-                          ~url:
-                            (instance ^ "/api/v4/projects/"
-                            ^ encode_path path)
-                          ~headers ~body:None
-                      with
-                      | None -> None
-                      | Some project -> (
-                          (* Root namespace is the first segment of
-                             the project's full path. *)
-                          let full_path =
-                            Option.bind (Json.find "path_with_namespace" project)
-                              Json.as_string
-                          in
-                          match full_path with
-                          | None -> None
-                          | Some full_path -> (
-                              let root_segment =
-                                match String.index_opt full_path '/' with
-                                | Some i -> String.sub full_path 0 i
-                                | None -> full_path
-                              in
-                              match
-                                discovery_http ~method_:"GET"
-                                  ~url:
-                                    (instance ^ "/api/v4/groups/"
-                                    ^ encode_path root_segment)
-                                  ~headers ~body:None
-                              with
-                              | None -> None
-                              | Some group -> (
-                                  match Json.find "id" group with
-                                  | Some (Json.Number id) ->
-                                      Some ("gid://gitlab/Group/" ^ id)
-                                  | _ -> None))))
-            in
-            (match root_namespace with
-             | None -> (catalog, [ "gitlab" ])
-             | Some root_namespace -> (
-                 let body =
-                   Json.Object
-                     [
-                       ( "query",
-                         Json.String
-                           Subscription_models.Gitlab_discovery.query );
-                       ( "variables",
-                         Json.Object
-                           [
-                             ( "rootNamespaceId",
-                               Json.String root_namespace );
-                           ] );
-                     ]
-                 in
-                 match
-                   discovery_http ~method_:"POST"
-                     ~url:(instance ^ "/api/graphql")
-                     ~headers:
-                       (("content-type", "application/json") :: headers)
-                     ~body:(Some (Json.to_string body))
-                 with
-                 | None -> (catalog, [ "gitlab" ])
-                 | Some json ->
-                     let discovered =
-                       Subscription_models.Gitlab_discovery.decode json
-                     in
-                     if discovered = [] then (catalog, [])
-                     else
-                       ( replace_snapshot catalog
-                           {
-                             snapshot with
-                             models =
-                               Subscription_models.gitlab_apply
-                                 snapshot.models discovered;
-                           },
-                         [] ))))
-  in
-  (* Watching starts when the console_watches flag is on and the
-     Console's config says the workspace has event watches, and
-     stops when either no longer holds (opencode.ts publish +
-     syncWatches). Headers resolve on every use, so a refreshed
-     token is the one sent. *)
+  let discover_copilot catalog = (catalog, []) in
+
+  let discover_digitalocean catalog = (catalog, []) in
+
+  let discover_litellm catalog = (catalog, []) in
+
+  let discover_google_plan catalog = catalog in
+
+  let discover_gitlab catalog = (catalog, []) in
+
   (* Lite: console watches cut; syncing is a no-op and the
      console_watch tools stay gated off. *)
   let sync_console_watches ~connection_id:_ ~server:_ ~metadata:_
@@ -9209,132 +8770,10 @@ let retry_hook_decision ctx ~session_id ~agent_id ~model ~attempt ~error
    replaced by the router's pick for this session, cached until the
    session token nears expiry, compaction, a tier change or an
    account change. Without discovery the model is left alone. *)
-let resolve_copilot_auto ctx ~session (model : Message.model_ref) =
-  if model.providerID <> "github-copilot" || model.id <> "auto" then
-    Ok model
-  else
-    match !copilot_discovered with
-    | None -> Ok model
-    | Some (root, token, remotes, known_tiers) -> (
-        let tier =
-          match model.variant with
-          | None | Some "default" -> None
-          | Some variant -> Some variant
-        in
-        match
-          Subscription_models.Copilot_auto.tier_error ~tier ~known_tiers
-        with
-        | Some error -> Error error
-        | None ->
-            let now_ms = Unix.gettimeofday () *. 1000. in
-            let cached =
-              Subscription_models.Copilot_auto.get session.Session.id
-            in
-            let usable =
-              Option.bind cached
-                (Subscription_models.Copilot_auto.usable ~now_ms
-                   ~account:token ~tier)
-            in
-            let route_result =
-              match usable with
-              | Some route when not route.reroute -> Ok route
-              | _ ->
-                  let last_user =
-                    Session.history session
-                    |> List.rev
-                    |> List.find_map (function
-                         | Message.User _ as message -> Some message
-                         | _ -> None)
-                  in
-                  let prompt =
-                    Option.fold last_user ~none:"" ~some:Message.text_of
-                  in
-                  let has_image =
-                    match last_user with
-                    | Some (Message.User user) ->
-                        Option.value user.files ~default:[]
-                        |> List.exists (fun file ->
-                               match file with
-                               | Message.Object fields -> (
-                                   match List.assoc_opt "mime" fields with
-                                   | Some (Message.String mime) ->
-                                       String.length mime >= 6
-                                       && String.sub mime 0 6 = "image/"
-                                   | _ -> false)
-                               | _ -> false)
-                    | _ -> false
-                  in
-                  let body =
-                    Subscription_models.Copilot_auto.request_body ~prompt
-                      ~has_image ~tier
-                  in
-                  let headers =
-                    [
-                      ("authorization", "Bearer " ^ token);
-                      ("user-agent", user_agent ());
-                      ( "x-github-api-version",
-                        Subscription_models.Copilot.api_version );
-                      ("content-type", "application/json");
-                    ]
-                  in
-                  let picked =
-                    let curl_argv _config =
-                      [ "curl"; "-fsSL"; "--max-time"; "5"; "-X"; "POST" ]
-                      @ List.concat_map
-                          (fun (name, value) ->
-                            [ "-H"; name ^ ": " ^ value ])
-                          headers
-                      @ [ "--data-binary"; Json.to_string body; root ^ "/auto" ]
-                    in
-                    match
-                      Http_engine.request ~method_:"POST"
-                        ~url:(root ^ "/auto") ~headers
-                        ~body:(Some (Json.to_string body)) ~redirects:0
-                        ~curl_argv
-                        ~deadline:(Unix.gettimeofday () +. 5.0)
-                        ()
-                    with
-                    | Error _ -> None
-                    | Ok collected -> (
-                        let text =
-                          match collected.engine with
-                          | Sqrequest.Curl -> collected.raw
-                          | Sqrequest.Sqrequest _ -> (
-                              match Http_engine.split_head collected.raw with
-                              | Some (code, _headers, body)
-                                when code >= 200 && code < 300 ->
-                                  body
-                              | _ -> "")
-                        in
-                        match collected.status with
-                        | Unix.WEXITED 0 -> (
-                            match Json.parse text with
-                            | Ok json ->
-                                Subscription_models.Copilot_auto
-                                .decode_picked json
-                            | Error _ -> None)
-                        | _ -> None)
-                  in
-                  Subscription_models.Copilot_auto.decide ~now_ms
-                    ~account:token ~tier ~previous:usable ~picked
-                    ~available:
-                      (List.map
-                         (fun (r : Subscription_models.Copilot.remote) -> r.id)
-                         remotes)
-                    ~remotes
-            in
-            match route_result with
-            | Error _ as error -> error
-            | Ok route ->
-                Subscription_models.Copilot_auto.put ~now_ms
-                  session.Session.id route;
-                ignore ctx;
-                Ok
-                  {
-                    Message.id = route.model;
-                    providerID = "github-copilot";
-                    variant = None;
-                  })
+let resolve_copilot_auto _ctx ~session:_ (model : Message.model_ref) =
+  (* Lite: subscription model discovery / Copilot Auto routing is
+     not included; the selected model is left unchanged. *)
+  Ok model
 
 let rec stream_turn ?ask ?on_retry ?(settle_final = false) ctx ~session
     ~agent_id ~model ~emit =
@@ -11026,7 +10465,6 @@ let () =
   subagent_updated_hook := Some publish_job_updated
 
 let compact_session_now ctx session_id =
-  Subscription_models.Copilot_auto.mark_reroute session_id;
   ignore
     (Cli_wire.compact_admission ~deep:ctx.deep ~store:ctx.store
        ~session_id);
@@ -11039,7 +10477,6 @@ let compact_session_now ctx session_id =
    screen; admit first, busy turns drain at the steer boundary,
    idle wake runs off the UI thread so queued -> running shows. *)
 let compact_session_tui ctx session_id =
-  Subscription_models.Copilot_auto.mark_reroute session_id;
   ignore
     (Cli_wire.compact_admission ~deep:ctx.deep ~store:ctx.store
        ~session_id);
@@ -11473,13 +10910,13 @@ let run_signal_exit = ref 0
 
 let run_remote ~endpoint ~(options : Run_cmd.options) ~sink ~directory ~piped =
   let base =
-    let url = endpoint.Service.url in
+    let url = endpoint.Lite_stub.Service.url in
     if String.length url > 0 && url.[String.length url - 1] = '/' then
       String.sub url 0 (String.length url - 1)
     else url
   in
   let headers =
-    Service.auth_headers endpoint
+    Lite_stub.Service.auth_headers endpoint
     @ [ ("content-type", "application/json");
         ("x-opencode-directory", directory) ]
   in
@@ -12838,11 +12275,11 @@ let run_command args =
                 run_local ~options ~sink ~directory ~piped
               else (
                 match
-                  Service.resolve_connection
+                  Lite_stub.Service.resolve_connection
                     ?server:
                       (Option.map
                          (fun url ->
-                           match Service.infer_server_url url with
+                           match Lite_stub.Service.infer_server_url url with
                            | Ok inferred -> inferred
                            | Error _ -> url)
                          options.Run_cmd.server)
@@ -12858,7 +12295,7 @@ let run_command args =
                     1
                 | Ok connection ->
                     run_remote
-                      ~endpoint:(Service.connection_endpoint connection)
+                      ~endpoint:(Lite_stub.Service.connection_endpoint connection)
                       ~options ~sink ~directory ~piped)
         in
         restore_signals ();
@@ -13088,25 +12525,25 @@ let explicit_server_endpoint parsed =
         Error "--server and --standalone cannot be combined"
       else
         match
-          Service.resolve_connection (Platform.Paths.current ())
+          Lite_stub.Service.resolve_connection (Platform.Paths.current ())
             ~server:
-              (match Service.infer_server_url url with
+              (match Lite_stub.Service.infer_server_url url with
                | Ok inferred -> inferred
                | Error _ -> url)
             ~standalone:false ~autostart:false ~mismatch:`Ignore ~version ()
         with
-        | Ok connection -> Ok (Some (Service.connection_endpoint connection))
+        | Ok connection -> Ok (Some (Lite_stub.Service.connection_endpoint connection))
         | Error message -> Error message)
 
 let remote_request endpoint ~method_ path body =
   let base =
-    let url = endpoint.Service.url in
+    let url = endpoint.Lite_stub.Service.url in
     if String.length url > 0 && url.[String.length url - 1] = '/' then
       String.sub url 0 (String.length url - 1)
     else url
   in
   let headers =
-    Service.auth_headers endpoint
+    Lite_stub.Service.auth_headers endpoint
     @ [ ("content-type", "application/json");
         ("x-opencode-directory", Sys.getcwd ()) ]
   in
@@ -13746,7 +13183,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
   let usage_loading = ref false in
   let usage_loaded_at = ref 0. in
   let usage_service =
-    Usage_limits.make_service
+    Lite_stub.Usage_limits.make_service
       ~credential:(fun () ->
         (* usage-limits.ts get(): integrations.connection.active +
            resolve, so an expiring Console OAuth token refreshes
@@ -13762,7 +13199,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                   (Lite_stub.unavailable
                      "OAuth credentials (use an API key, or the full build)")
             | value -> Ok (Some value)))
-      ~http:Usage_limits.engine_http
+      ~http:Lite_stub.Usage_limits.engine_http
       ~refresh:Provider_refresh.request
       ~now_ms:(fun () -> int_of_float (Unix.gettimeofday () *. 1000.))
   in
@@ -13777,9 +13214,9 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
         (Thread.create
            (fun () ->
              (try
-                match Usage_limits.get usage_service with
+                match Lite_stub.Usage_limits.get usage_service with
                 | Ok (Some info) ->
-                    usage_cache := Some (Usage_limits.info_to_json info);
+                    usage_cache := Some (Lite_stub.Usage_limits.info_to_json info);
                     usage_loaded_at := Unix.gettimeofday ()
                 | Ok None ->
                     usage_cache := Some Json.Null;
@@ -13795,7 +13232,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
     !usage_cache
   in
   let console_signed_in () =
-    Usage_limits.signed_in
+    Lite_stub.Usage_limits.signed_in
       (Option.map
          (fun (entry : Credential.entry) -> entry.value)
          (Credential.active_entry ctx.credentials "opencode"))
@@ -13811,7 +13248,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
       current_session_id = Some session.id;
       server_urls =
         (match server_endpoint with
-         | Some endpoint -> [ endpoint.Service.url ]
+         | Some endpoint -> [ endpoint.Lite_stub.Service.url ]
          | None -> Tui_data.server_urls ~port:0xc0de ());
       signed_in = console_signed_in ();
       fetch_limits;
@@ -16866,7 +16303,7 @@ let session_import_command args =
                 && (String.sub file 0 7 = "http://"
                    || String.sub file 0 8 = "https://")
               then
-                match Credential_chain.http ~meth:"GET" file with
+                match wellknown_http.Wellknown.get ~url:file ~headers:[] with
                 | Ok (status, body) when status >= 200 && status < 300 ->
                     Ok body
                 | Ok (status, _) ->
@@ -17018,7 +16455,7 @@ let service_error_frames operation =
 
 let service_result = function
   | Ok endpoint ->
-      print_endline endpoint.Service.url;
+      print_endline endpoint.Lite_stub.Service.url;
       0
   | Error message ->
       prerr_endline message;
@@ -17045,7 +16482,7 @@ let service_get_command args =
           | key :: name :: _ -> (Some key, Some name)
         in
         match
-          Service.service_get (Platform.Paths.current ()) ?key ?name ()
+          Lite_stub.Service.service_get (Platform.Paths.current ()) ?key ?name ()
         with
         | Ok output ->
             print_endline output;
@@ -17076,8 +16513,8 @@ let service_set_command args =
               match rest with [] -> None | v :: _ -> Some v
             in
             match
-              Service.service_set (Platform.Paths.current ())
-                ~stop_service:(fun () -> Service.stop ()) ~key ~value
+              Lite_stub.Service.service_set (Platform.Paths.current ())
+                ~stop_service:(fun () -> Lite_stub.Service.stop ()) ~key ~value
                 ?nested_value ()
             with
             | Ok () -> 0
@@ -17103,8 +16540,8 @@ let service_unset_command args =
         | key :: rest -> (
             let name = match rest with [] -> None | n :: _ -> Some n in
             match
-              Service.service_unset (Platform.Paths.current ())
-                ~stop_service:(fun () -> Service.stop ()) ~key ?name ()
+              Lite_stub.Service.service_unset (Platform.Paths.current ())
+                ~stop_service:(fun () -> Lite_stub.Service.stop ()) ~key ?name ()
             with
             | Ok () -> 0
             | Error message ->
@@ -17145,7 +16582,7 @@ let service_command args =
       ]
     args
 
-(* Serve lifecycle identical to Service.run_serve (registration,
+(* Serve lifecycle identical to Lite_stub.Service.run_serve (registration,
    password, listening line), but the accept loop is
    Server_events.serve_fd so event.subscribe streams stay open and
    observe mutations published by the wrapped handlers. The
@@ -18728,20 +18165,20 @@ let http_request ~method_ ~url ~headers ~body =
     | _ -> None
   with Unix.Unix_error _ -> None
 
-let endpoint_headers (endpoint : Service.endpoint) =
-  Service.auth_headers endpoint
+let endpoint_headers (endpoint : Lite_stub.Service.endpoint) =
+  Lite_stub.Service.auth_headers endpoint
 
 let resolve_endpoint parsed =
   let paths = Platform.Paths.current () in
   match
-    Service.resolve_connection ?server:(value_of parsed "--server")
+    Lite_stub.Service.resolve_connection ?server:(value_of parsed "--server")
       ~standalone:(has_bool parsed "--standalone") ~mismatch:`Ignore
       ~version
       ~standalone_command:[ self_executable (); "serve" ]
       ~command:[ self_executable (); "serve"; "--service" ]
       paths ()
   with
-  | Ok connection -> Ok (Service.connection_endpoint connection)
+  | Ok connection -> Ok (Lite_stub.Service.connection_endpoint connection)
   | Error message -> Error message
 
 
@@ -18868,7 +18305,7 @@ let http_stream ~method_ ~url ~headers ~body =
   with Unix.Unix_error _ -> None
 
 let url_hostname url =
-  match Service.parse_http_url url with
+  match Lite_stub.Service.parse_http_url url with
   | Some (host, _, _) -> Some host
   | None -> None
 
@@ -19007,7 +18444,7 @@ let api_command args =
                 | [ operation ] -> (
                     match
                       http_request ~method_:"GET"
-                        ~url:(endpoint.Service.url ^ "/openapi.json")
+                        ~url:(endpoint.Lite_stub.Service.url ^ "/openapi.json")
                         ~headers:(endpoint_headers endpoint) ~body:None
                     with
                     | Some (status, _, _) when status < 200 || status >= 300 ->
@@ -19095,7 +18532,7 @@ let api_command args =
                             Error (Json.syntax_error_string body e))
                     | None ->
                         Error
-                          ("Could not reach server at " ^ endpoint.Service.url))
+                          ("Could not reach server at " ^ endpoint.Lite_stub.Service.url))
                 | _ ->
                     Error
                       "Expected an operation name or an HTTP method and path"
@@ -19201,7 +18638,7 @@ let api_command args =
                         in
                         (match
                            http_stream ~method_
-                             ~url:(endpoint.Service.url ^ path) ~headers ~body
+                             ~url:(endpoint.Lite_stub.Service.url ^ path) ~headers ~body
                          with
                          | None ->
                              raise
@@ -19233,7 +18670,7 @@ let reload_command args =
       | Ok endpoint -> (
           match
             http_request ~method_:"POST"
-              ~url:(endpoint.Service.url ^ "/api/location/reload")
+              ~url:(endpoint.Lite_stub.Service.url ^ "/api/location/reload")
               ~headers:(endpoint_headers endpoint) ~body:None
           with
           | Some (204, _, _) ->
@@ -19271,7 +18708,7 @@ let pair_command args =
                     server URL without credentials, query parameters, or \
                     a fragment"))
        | Some url -> (
-           match Service.parse_server_url url with
+           match Lite_stub.Service.parse_server_url url with
            | Ok _ -> ()
            | Error _ ->
                raise
@@ -19286,13 +18723,13 @@ let pair_command args =
       require_positionals ~help:pair_help ~max:0 parsed;
       let paths = Platform.Paths.current () in
       let config =
-        match Service.read_config paths () with
+        match Lite_stub.Service.read_config paths () with
         | Ok config -> config
-        | Error _ -> Service.empty_config
+        | Error _ -> Lite_stub.Service.empty_config
       in
       let remote = has_bool parsed "--remote" in
       let url = value_of parsed "--url" in
-      if config.Service.disabled = Some true then
+      if config.Lite_stub.Service.disabled = Some true then
         raise
           (handler_fail
              "Pairing requires the background service; run `opencode \
@@ -19310,8 +18747,8 @@ let pair_command args =
                 (/$bunfs/root/chunk-92shg3re.js:2:988)" ])
       else
         let consent =
-          if (not remote) || config.Service.remote_route <> None then Ok true
-          else if config.Service.remote_accepted then Ok true
+          if (not remote) || config.Lite_stub.Service.remote_route <> None then Ok true
+          else if config.Lite_stub.Service.remote_accepted then Ok true
           else
             let yes = has_bool parsed "--yes" || has_bool parsed "-y" in
             if (not yes) && not (Unix.isatty Unix.stdin && Unix.isatty Unix.stdout)
@@ -19345,11 +18782,11 @@ let pair_command args =
          | Error code -> code
          | Ok false -> 0
          | Ok true ->
-             if remote && config.Service.remote_route = None then
+             if remote && config.Lite_stub.Service.remote_route = None then
                ignore
-                 (Service.service_set paths ~key:"remote" ~value:"true" ());
+                 (Lite_stub.Service.service_set paths ~key:"remote" ~value:"true" ());
              (match
-                Service.ensure ~version
+                Lite_stub.Service.ensure ~version
                   ~command:[ self_executable (); "serve"; "--service" ]
                   ()
               with
@@ -19364,7 +18801,7 @@ let pair_command args =
                   let server_info_urls () =
                     match
                       http_request ~method_:"GET"
-                        ~url:(endpoint.Service.url ^ "/api/info")
+                        ~url:(endpoint.Lite_stub.Service.url ^ "/api/info")
                         ~headers:(endpoint_headers endpoint) ~body:None
                     with
                     | Some (status, _, body)
@@ -19386,8 +18823,8 @@ let pair_command args =
                       let deadline = Unix.gettimeofday () +. 180.0 in
                       let rec wait () =
                         let route =
-                          match Service.read_config paths () with
-                          | Ok config -> config.Service.remote_route
+                          match Lite_stub.Service.read_config paths () with
+                          | Ok config -> config.Lite_stub.Service.remote_route
                           | Error _ -> None
                         in
                         let hostname =
@@ -19433,7 +18870,7 @@ let pair_command args =
                   | Ok urls -> (
                       match
                         http_request ~method_:"POST"
-                          ~url:(endpoint.Service.url ^ "/api/pair")
+                          ~url:(endpoint.Lite_stub.Service.url ^ "/api/pair")
                           ~headers:(endpoint_headers endpoint) ~body:None
                       with
                       | Some (status, _, body)
@@ -19494,7 +18931,7 @@ let pair_command args =
                                   (match remote_urls with
                                    | [] -> ()
                                    | _ ->
-                                       let payload =
+                                       let _payload =
                                          Json.to_string
                                            (Json.Object
                                               [
@@ -19519,7 +18956,7 @@ let pair_command args =
                                   if remote || url <> None then 0
                                   else
                                     let host_port =
-                                      match Service.parse_http_url endpoint.Service.url with
+                                      match Lite_stub.Service.parse_http_url endpoint.Lite_stub.Service.url with
                                       | Some (host, port, _) -> Some (host, port)
                                       | None -> None
                                     in
@@ -19558,7 +18995,7 @@ let pair_command args =
                           raise
                             (handler_fail
                                ("Could not reach server at "
-                               ^ endpoint.Service.url)
+                               ^ endpoint.Lite_stub.Service.url)
                                [ "at cli.pair (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
                "at cli.pair (definition) \
                 (/$bunfs/root/chunk-92shg3re.js:2:988)" ])))))
@@ -19585,7 +19022,7 @@ let machine_parse ~help ~command ~value_flags ~bool_flags ~max_positionals
     | Ok parsed -> (
         match value_of parsed "--server" with
         | Some value -> (
-            match Service.infer_server_url value with
+            match Lite_stub.Service.infer_server_url value with
             | Error _ ->
                 Error
                   (invalid "--server" value
@@ -19613,7 +19050,7 @@ let machine_parse ~help ~command ~value_flags ~bool_flags ~max_positionals
                            HTTP(S) server URL without credentials, query \
                            parameters, or a fragment")
                  | Some value -> (
-                     match Service.parse_server_url value with
+                     match Lite_stub.Service.parse_server_url value with
                      | Error _ ->
                          Error
                            (invalid "--url" value
@@ -19902,17 +19339,17 @@ let root_command args =
                       "--server and --standalone cannot be combined")
                else
                  match
-                   Service.resolve_connection
+                   Lite_stub.Service.resolve_connection
                      (Platform.Paths.current ())
                      ~server:
-                       (match Service.infer_server_url url with
+                       (match Lite_stub.Service.infer_server_url url with
                         | Ok inferred -> inferred
                         | Error _ -> url)
                      ~standalone:false ~mismatch:`Ignore
                      ~version ()
                  with
                  | Ok connection ->
-                     Some (Service.connection_endpoint connection)
+                     Some (Lite_stub.Service.connection_endpoint connection)
                  | Error message ->
                      raise
                        (server_connection_error ~handler_frames:false
@@ -19932,9 +19369,9 @@ let root_command args =
                    ~default:app_channel
                in
                Tui_sidebar.set_server_storage_key
-                 (Service.storage_key (Platform.Paths.current ()) ~channel
+                 (Lite_stub.Service.storage_key (Platform.Paths.current ()) ~channel
                     ~server:
-                      (match Service.infer_server_url url with
+                      (match Lite_stub.Service.infer_server_url url with
                        | Ok inferred -> inferred
                        | Error _ -> url)));
           match session_error with

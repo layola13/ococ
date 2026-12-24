@@ -2644,37 +2644,8 @@ let error_of_transport (error : Provider_transport.error) =
 (* google-ai-plan http.response hook: quota/limit/eligibility
    answers are rewritten before classification (402 shown once,
    burst 429 keeps Retry-After and retries). *)
-let error_of_transport_for provider_id (error : Provider_transport.error) =
-  if provider_id <> "google-ai-plan" then error_of_transport error
-  else
-    match (error.status, error.body) with
-    | Some status, Some body -> (
-        let retry_after_header =
-          List.find_map
-            (fun (name, value) ->
-              if String.lowercase_ascii name = "retry-after" then
-                float_of_string_opt (String.trim value)
-              else None)
-            error.headers
-        in
-        match
-          Subscription_models.Google_quota.rewrite_error ~status ~body
-            ~retry_after_header
-        with
-        | Some (429, message, retry_after_s) ->
-            make_provider_error ~retryable:true
-              ~type_:"provider.rate-limit" ~message ~status:429
-              ?retry_after_ms:
-                (Option.map
-                   (fun seconds -> int_of_float (seconds *. 1000.))
-                   retry_after_s)
-              ~body ?http:error.http ?delivery:error.delivery ()
-        | Some (status, message, _) ->
-            make_provider_error ~retryable:false ~type_:"provider.quota"
-              ~message ~status ~body ?http:error.http
-              ?delivery:error.delivery ()
-        | None -> error_of_transport error)
-    | _ -> error_of_transport error
+let error_of_transport_for _provider_id (error : Provider_transport.error) =
+  error_of_transport error
 
 (* ---------- JSON helpers ---------- *)
 
@@ -3638,8 +3609,7 @@ let resolve config (request : Session_runner.request) =
                                    headers
                                  @ [
                                      ( "user-agent",
-                                       Subscription_models.Google_quota
-                                       .user_agent config.app_version );
+                                       "opencode/" ^ config.app_version );
                                    ]
                              | "openai" -> (
                                  match openai_oauth_method config with
@@ -3715,16 +3685,7 @@ let resolve config (request : Session_runner.request) =
                                    add "X-Interaction-Id" request.session_id
                                      headers
                                  in
-                                 (* model.request hook: Auto session
-                                    token only for the picked model. *)
-                                 (match
-                                    Subscription_models.Copilot_auto
-                                    .session_token_header request.session_id
-                                      model.model_id
-                                  with
-                                  | Some (name, value) ->
-                                      set name value headers
-                                  | None -> headers)
+                                 headers
                              | _ -> headers
                            in
                            match identity_apply config snapshot headers with

@@ -157,7 +157,7 @@ let pair_load_of ~urls:_ ?issue:_ () =
     (Lite_stub.unavailable "server pairing")
 
 let server_urls ?hostname ~port () =
-  Service.connection_urls
+  Lite_stub.Service.connection_urls
     (Printf.sprintf "http://%s:%d"
        (Option.value hostname ~default:"127.0.0.1") port)
     ?requested_hostname:hostname
@@ -1059,7 +1059,7 @@ let shell_view_of ~command ~status poll =
 (* ---------- DialogUsage ---------- *)
 
 (* usage.limits wire shape (schema/usage-limits.ts Info, decoded
-   by Usage_limits.info_of_json): null = not signed in to Console;
+   by Lite_stub.Usage_limits.info_of_json): null = not signed in to Console;
    an Info object = loaded. Rows are computed the way
    component/usage.tsx computes them: Go windows first, then every
    catalog model a budget limits (modelUsage over the model's
@@ -1077,7 +1077,7 @@ let limited_model_of (_snapshot : Models_catalog.snapshot)
     limited_context = model.limit_context;
   }
 
-let usage_rows_of_info ?(catalog = []) ?now_ms (info : Usage_limits.info) =
+let usage_rows_of_info ?(catalog = []) ?now_ms (info : Lite_stub.Usage_limits.info) =
   let go =
     match info.go with
     | None -> []
@@ -1087,7 +1087,7 @@ let usage_rows_of_info ?(catalog = []) ?now_ms (info : Usage_limits.info) =
           ("weekly", "Weekly", go.weekly);
           ("monthly", "Monthly", go.monthly);
         ]
-        |> List.map (fun (window, title, (meter : Usage_limits.meter)) ->
+        |> List.map (fun (window, title, (meter : Lite_stub.Usage_limits.meter)) ->
                Tui_dialogs.usage_row
                  ~value:("go:" ^ window) ~title ~category:"OpenCode Go"
                  ~description:
@@ -1182,7 +1182,7 @@ let usage_rows_of_info ?(catalog = []) ?now_ms (info : Usage_limits.info) =
 let usage_state_of_json ?catalog ?now_ms = function
   | Json.Null -> Tui_effects.Usage_signed_out
   | json -> (
-      match Usage_limits.info_of_json json with
+      match Lite_stub.Usage_limits.info_of_json json with
       | None -> Tui_effects.Usage_loading
       | Some info ->
           let go, rows, resets =
@@ -1222,7 +1222,7 @@ let usage_lines_of ?catalog ?now_ms ~signed_in ~fetch_limits ~tokens:_ ~cost:_
 let usage_view_of_json ?catalog ?now_ms = function
   | Json.Null -> Tui_dialogs.Usage_signed_out_view
   | json -> (
-      match Usage_limits.info_of_json json with
+      match Lite_stub.Usage_limits.info_of_json json with
       | None -> Tui_dialogs.Usage_loading_view
       | Some info ->
           let go, rows, resets =

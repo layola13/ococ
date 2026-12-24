@@ -3171,7 +3171,7 @@ let rec canonical_json = function
   | value -> Json.to_string value
 
 let instruction_hash value =
-  Provider_bedrock.sha256_hex (canonical_json value)
+  Lite_stub.sha256_hex (canonical_json value)
 
 type admission = {
   delta : (string * [ `Hash of string | `Removed ]) list;

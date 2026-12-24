@@ -603,7 +603,7 @@ let pair_content_image ~theme ~terminal_width ~width info =
   let qr =
     match info.links with
     | [] -> blank ~width:0 ~height:0
-    | first :: _ ->
+    | _ :: _ ->
         Lite_stub.unavailable "QR code rendering (use the link above)"
         |> String.split_on_char '\n'
         |> List.map (fun line ->

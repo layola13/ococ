@@ -299,7 +299,7 @@ let base64_decode s =
   in
   loop 0 0 0
 
-let sha256_hex = Provider_bedrock.sha256_hex
+let sha256_hex = Lite_stub.sha256_hex
 
 let json_string fields key =
   match List.assoc_opt key fields with

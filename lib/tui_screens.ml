@@ -4086,7 +4086,7 @@ type limited_model = {
 }
 
 type model_limit = {
-  limit_budget : Usage_limits.budget;
+  limit_budget : Lite_stub.Usage_limits.budget;
   limit_spent : float;
   limit_left : float;
 }
@@ -4110,7 +4110,7 @@ let served_by_console provider =
 (* modelUsage: the limits on a paid model; free models stay
    usable whatever is spent. The limit closest to running out
    sets what is left. *)
-let model_usage_of (info : Usage_limits.info) model provider =
+let model_usage_of (info : Lite_stub.Usage_limits.info) model provider =
   if
     model.limited_cost_input <> []
     && List.for_all (fun input -> input = 0.) model.limited_cost_input
@@ -4118,7 +4118,7 @@ let model_usage_of (info : Usage_limits.info) model provider =
   else
     let limits =
       info.budgets
-      |> List.filter_map (fun (budget : Usage_limits.budget) ->
+      |> List.filter_map (fun (budget : Lite_stub.Usage_limits.budget) ->
              let make spent =
                {
                  limit_budget = budget;
@@ -4138,7 +4138,7 @@ let model_usage_of (info : Usage_limits.info) model provider =
              else
                match
                  List.find_opt
-                   (fun (entry : Usage_limits.budget_model) ->
+                   (fun (entry : Lite_stub.Usage_limits.budget_model) ->
                      entry.provider_id = model.limited_provider_id
                      && entry.model_id = model.limited_id)
                    budget.models
@@ -4199,7 +4199,7 @@ let limit_label usage model =
 
 (* util/usage-limits.ts limitScope: who spends from a limit
    and, when it pools spend across models, which ones *)
-let limit_scope (budget : Usage_limits.budget) workspace =
+let limit_scope (budget : Lite_stub.Usage_limits.budget) workspace =
   let who =
     if budget.scope = "each" then "Only you"
     else if budget.shared then
@@ -4237,7 +4237,7 @@ let limit_scope (budget : Usage_limits.budget) workspace =
         | None, None ->
             let names =
               List.map
-                (fun (entry : Usage_limits.budget_model) -> entry.name)
+                (fun (entry : Lite_stub.Usage_limits.budget_model) -> entry.name)
                 budget.models
             in
             if List.length names > 3 then

@@ -1065,7 +1065,7 @@ module Pdf = struct
   (* The AES-256 password hash for the empty password: plain
      SHA-256 at revision 5, algorithm 2.B of ISO 32000-2 at 6. *)
   let hardened salt revision =
-    let key = ref (Provider_bedrock.sha256_raw salt) in
+    let key = ref (Lite_stub.sha256_raw salt) in
     if revision = 5 then !key
     else begin
       let last = ref 0 in
@@ -1088,7 +1088,7 @@ module Pdf = struct
         done;
         key :=
           (match !sum mod 3 with
-          | 0 -> Provider_bedrock.sha256_raw encrypted
+          | 0 -> Lite_stub.sha256_raw encrypted
           | 1 -> sha384 encrypted
           | _ -> sha512 encrypted);
         last := Char.code encrypted.[String.length encrypted - 1];
