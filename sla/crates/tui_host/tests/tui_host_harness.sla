@@ -2322,6 +2322,7 @@ fn h_visual_screens() {
             h_alttabwire();
             h_unreadwire();
             h_tabselectwire();
+            h_reopenwire();
         },
     }
 }
@@ -14553,6 +14554,10 @@ fn h_segment(seg: Str) -> bool {
                 h_tabselectwire();
                 return true;
             };
+            if th_eq(seg, th_s("reopenwire")) {
+                h_reopenwire();
+                return true;
+            };
     return false;
 }
 
@@ -18667,4 +18672,117 @@ fn h_tabselectwire_5() {
     h_line("tabselectwire.toast_dismiss_then_select", th_tabselect_script(th_s("show|0,0,1,info,3000,-,hello toast;dismiss;reply|\\x1b[50\\;5u;type|X")));
     h_line("tabselectwire.long_mixed", th_tabselect_script(th_s("tabs|alpha,beta,gamma;type|/;reply|\\x1b[51\\;5u;reply|\\x1b[B;reply|\\x1b[49\\;5u;reply|\\x09;reply|\\x1b[Z;reply|\\x1bOk;reply|\\x1b[9\\;5u;type|X;reply|\\x1b[50\\;5u")));
     h_line("tabselectwire.long_mixed_text", th_tabselect_script(th_s("type|hello world;reply|\\x1b[50\\;5u;type|again;reply|\\x1b[49\\;5u;reply|\\x1b\\x01;type|X;reply|\\x1b\\x05;reply|\\x1b[50\\;5u;type|Y")));
+}
+fn h_reopenwire() {
+    h_reopenwire_0();
+    h_reopenwire_1();
+    h_reopenwire_2();
+    h_reopenwire_3();
+    h_reopenwire_4();
+    h_reopenwire_5();
+}
+fn h_reopenwire_0() {
+    h_line("reopenwire.fixture_reopen", th_reopen_script(th_s("reply|\\x1b[116\\;6u")));
+    h_line("reopenwire.fixture_reopen_upper", th_reopen_script(th_s("reply|\\x1b[84\\;6u")));
+    h_line("reopenwire.fixture_reopen_twice", th_reopen_script(th_s("reply|\\x1b[116\\;6u;reply|\\x1b[116\\;6u;type|X")));
+    h_line("reopenwire.fixture_reopen_then_type", th_reopen_script(th_s("reply|\\x1b[116\\;6u;type|X")));
+    h_line("reopenwire.fixture_cur_b_reopen", th_reopen_script(th_s("tab|tab-b;reply|\\x1b[116\\;6u")));
+    h_line("reopenwire.fixture_cur_ghost_reopen", th_reopen_script(th_s("tab|ghost;reply|\\x1b[116\\;6u")));
+    h_line("reopenwire.colon_event_forms", th_reopen_script(th_s("reply|\\x1b[116\\;6:1u;reply|\\x1b[116\\;6:2u;type|X")));
+    h_line("reopenwire.release_dropped", th_reopen_script(th_s("reply|\\x1b[116\\;6:3u;reply|\\x1b[116\\;6u")));
+    h_line("reopenwire.ev_reopen_forms", th_reopen_script(th_s("ev|key:1:116:5;type|X")));
+    h_line("reopenwire.ev_reopen_upper", th_reopen_script(th_s("ev|key:1:84:5;type|X")));
+    h_line("reopenwire.reopen_after_type", th_reopen_script(th_s("type|hi;reply|\\x1b[116\\;6u;type|X")));
+    h_line("reopenwire.reopen_cursor_mid", th_reopen_script(th_s("type|hello;cursor|2;reply|\\x1b[116\\;6u;type|X")));
+    h_line("reopenwire.reopen_shell", th_reopen_script(th_s("type|!ls;reply|\\x1b[116\\;6u;type|X")));
+    h_line("reopenwire.reopen_then_submit", th_reopen_script(th_s("type|hi;reply|\\x1b[116\\;6u;reply|\\x0d")));
+    h_line("reopenwire.reopen_selection", th_reopen_script(th_s("type|hello world;reply|\\x1b[1\\;2D;reply|\\x1b[116\\;6u;type|X")));
+    h_line("reopenwire.stack_reverse_order", th_reopen_script(th_s("closed|tab-c@0,tab-d@2;reply|\\x1b[116\\;6u;reply|\\x1b[116\\;6u;reply|\\x1b[116\\;6u")));
+}
+fn h_reopenwire_1() {
+    h_line("reopenwire.stack_skip_open_top", th_reopen_script(th_s("closed|tab-c@1,tab-a@0;reply|\\x1b[116\\;6u;reply|\\x1b[116\\;6u")));
+    h_line("reopenwire.stack_skip_open_middle", th_reopen_script(th_s("closed|tab-c@0,tab-b@1,tab-d@2;reply|\\x1b[116\\;6u;reply|\\x1b[116\\;6u")));
+    h_line("reopenwire.stack_all_open_silent", th_reopen_script(th_s("closed|tab-a@0,tab-b@1;reply|\\x1b[116\\;6u;reply|\\x1b[116\\;6u;type|X")));
+    h_line("reopenwire.stack_empty", th_reopen_script(th_s("closed|;reply|\\x1b[116\\;6u;type|X")));
+    h_line("reopenwire.stack_empty_ac", th_reopen_script(th_s("closed|;type|/;reply|\\x1b[116\\;6u;reply|\\x09")));
+    h_line("reopenwire.reopen_into_empty_tabs", th_reopen_script(th_s("tabs|;closed|tab-c@0;reply|\\x1b[116\\;6u;reply|\\x1b[116\\;6u")));
+    h_line("reopenwire.index_clamp_big", th_reopen_script(th_s("closed|tab-c@99;reply|\\x1b[116\\;6u")));
+    h_line("reopenwire.index_zero", th_reopen_script(th_s("closed|tab-c@0;reply|\\x1b[116\\;6u")));
+    h_line("reopenwire.index_end", th_reopen_script(th_s("closed|tab-c@2;reply|\\x1b[116\\;6u")));
+    h_line("reopenwire.index_negative_clamp", th_reopen_script(th_s("closed|tab-c@-1;reply|\\x1b[116\\;6u")));
+    h_line("reopenwire.entry_no_index_append", th_reopen_script(th_s("closed|tab-c;reply|\\x1b[116\\;6u")));
+    h_line("reopenwire.three_tabs_insert_mid", th_reopen_script(th_s("tabs|alpha,beta,gamma;closed|delta@2;reply|\\x1b[116\\;6u;reply|\\x1b[50\\;5u")));
+    h_line("reopenwire.closed_replace_mid", th_reopen_script(th_s("reply|\\x1b[116\\;6u;closed|tab-d@0,tab-e@3;reply|\\x1b[116\\;6u;reply|\\x1b[116\\;6u")));
+    h_line("reopenwire.closed_clear_mid", th_reopen_script(th_s("closed|;reply|\\x1b[116\\;6u;closed|tab-c@1;reply|\\x1b[116\\;6u")));
+    h_line("reopenwire.tabs_replace_then_reopen", th_reopen_script(th_s("tabs|alpha,beta;reply|\\x1b[116\\;6u")));
+    h_line("reopenwire.reopen_unread_table_kept", th_reopen_script(th_s("unread|tab-a;reply|\\x1b[116\\;6u;reply|\\x1b[1\\;4B")));
+}
+fn h_reopenwire_2() {
+    h_line("reopenwire.ac_visible_reopen", th_reopen_script(th_s("type|/;reply|\\x1b[116\\;6u")));
+    h_line("reopenwire.ac_visible_reopen_then_tab", th_reopen_script(th_s("type|/;reply|\\x1b[116\\;6u;reply|\\x09")));
+    h_line("reopenwire.ac_he_reopen", th_reopen_script(th_s("type|/he;reply|\\x1b[116\\;6u")));
+    h_line("reopenwire.ac_he_reopen_then_enter", th_reopen_script(th_s("type|/he;reply|\\x1b[116\\;6u;reply|\\x0d")));
+    h_line("reopenwire.ac_reopen_after_move", th_reopen_script(th_s("type|/;reply|\\x1b[B;reply|\\x1b[116\\;6u;reply|\\x09")));
+    h_line("reopenwire.ac_hidden_no_refresh", th_reopen_script(th_s("type|/he;reply|\\x1b;reply|\\x1b[116\\;6u;type|X")));
+    h_line("reopenwire.hist_reopen_no_recall", th_reopen_script(th_s("submit|hi;reply|\\x1b[116\\;6u;type|X")));
+    h_line("reopenwire.hist_plain_up_after_reopen", th_reopen_script(th_s("submit|hi;reply|\\x1b[116\\;6u;reply|\\x1b[A;type|X")));
+    h_line("reopenwire.plain_t", th_reopen_script(th_s("type|t;type|X")));
+    h_line("reopenwire.plain_t_ac", th_reopen_script(th_s("type|/he;type|t")));
+    h_line("reopenwire.shift_T", th_reopen_script(th_s("type|T;type|X")));
+    h_line("reopenwire.shift_T_kitty", th_reopen_script(th_s("type|hi;reply|\\x1b[84\\;2u;type|X")));
+    h_line("reopenwire.ctrl_t_kitty", th_reopen_script(th_s("type|hello world;reply|\\x1b[116\\;5u;type|X")));
+    h_line("reopenwire.ctrl_t_legacy", th_reopen_script(th_s("type|hello world;reply|\\x14;type|X")));
+    h_line("reopenwire.ctrl_t_ac", th_reopen_script(th_s("type|/;reply|\\x1b[116\\;5u;reply|\\x09")));
+    h_line("reopenwire.alt_t_esc", th_reopen_script(th_s("type|hello world;reply|\\x1bt;type|X")));
+}
+fn h_reopenwire_3() {
+    h_line("reopenwire.alt_t_kitty", th_reopen_script(th_s("type|hello world;reply|\\x1b[116\\;3u;type|X")));
+    h_line("reopenwire.altctrl_t", th_reopen_script(th_s("type|hello world;reply|\\x1b[116\\;7u;type|X")));
+    h_line("reopenwire.altctrl_t_ac", th_reopen_script(th_s("type|/;reply|\\x1b[116\\;7u;reply|\\x09")));
+    h_line("reopenwire.ctrlshift_other_letter", th_reopen_script(th_s("type|hello world;reply|\\x1b[97\\;6u;type|X")));
+    h_line("reopenwire.super_shift_t_folded", th_reopen_script(th_s("type|hello world;reply|\\x1b[116\\;10u;type|X")));
+    h_line("reopenwire.super_ctrlshift_t_folded", th_reopen_script(th_s("type|hello world;reply|\\x1b[116\\;14u;type|X")));
+    h_line("reopenwire.leader_t", th_reopen_script(th_s("reply|\\x18;type|t;type|X")));
+    h_line("reopenwire.leader_then_reopen", th_reopen_script(th_s("reply|\\x18;reply|\\x1b[116\\;6u;type|X")));
+    h_line("reopenwire.ctrl_p_acmove_kept", th_reopen_script(th_s("type|/;reply|\\x1b[B;reply|\\x10;reply|\\x09")));
+    h_line("reopenwire.reopen_then_select", th_reopen_script(th_s("reply|\\x1b[116\\;6u;reply|\\x1b[49\\;5u;reply|\\x1b[50\\;5u")));
+    h_line("reopenwire.select_then_reopen", th_reopen_script(th_s("reply|\\x1b[50\\;5u;reply|\\x1b[116\\;6u;reply|\\x1b[49\\;5u")));
+    h_line("reopenwire.reopen_then_unread", th_reopen_script(th_s("reply|\\x1b[116\\;6u;reply|\\x1b[1\\;4B;reply|\\x1b[1\\;4A")));
+    h_line("reopenwire.unread_then_reopen", th_reopen_script(th_s("reply|\\x1b[1\\;4B;reply|\\x1b[116\\;6u")));
+    h_line("reopenwire.reopen_then_alt_tab", th_reopen_script(th_s("reply|\\x1b[116\\;6u;reply|\\x1b[1\\;3B")));
+    h_line("reopenwire.reopen_then_ctrl_tab", th_reopen_script(th_s("reply|\\x1b[116\\;6u;reply|\\x1b[9\\;5u")));
+    h_line("reopenwire.reopen_then_shift_tab", th_reopen_script(th_s("reply|\\x1b[116\\;6u;reply|\\x1b[Z")));
+}
+fn h_reopenwire_4() {
+    h_line("reopenwire.tab_complete_then_reopen", th_reopen_script(th_s("type|/;reply|\\x09;reply|\\x1b[116\\;6u")));
+    h_line("reopenwire.plain_around_reopen", th_reopen_script(th_s("reply|ab\\x1b[116\\;6ucd")));
+    h_line("reopenwire.two_reopen_one_reply", th_reopen_script(th_s("reply|\\x1b[116\\;6u\\x1b[116\\;6u")));
+    h_line("reopenwire.type_reopen_type_one_reply", th_reopen_script(th_s("reply|hi\\x1b[116\\;6uX")));
+    h_line("reopenwire.split_csi_reopen", th_reopen_script(th_s("type|hi;reply|\\x1b[116\\;6;reply|u;type|X")));
+    h_line("reopenwire.split_esc_then_bracket", th_reopen_script(th_s("type|hi;reply|\\x1b;reply|[116\\;6u;type|X")));
+    h_line("reopenwire.reopen_then_alt_bs", th_reopen_script(th_s("type|hello world;reply|\\x1b[116\\;6u;reply|\\x1b\\x08;type|X")));
+    h_line("reopenwire.paste_reopen_literal", th_reopen_script(th_s("reply|\\x1b[200~;reply|\\x1b[116\\;6u;reply|\\x1b[201~;type|X")));
+    h_line("reopenwire.paste_reopen_upper_literal", th_reopen_script(th_s("reply|\\x1b[200~;reply|ab;reply|\\x1b[84\\;6u;reply|\\x1b[201~;type|X")));
+    h_line("reopenwire.paste_then_reopen", th_reopen_script(th_s("reply|\\x1b[200~;reply|ab;reply|\\x1b[201~;reply|\\x1b[116\\;6u")));
+    h_line("reopenwire.reopen_then_paste", th_reopen_script(th_s("reply|\\x1b[116\\;6u;reply|\\x1b[200~;reply|\\x1b[116\\;6u;reply|\\x1b[201~;type|X")));
+    h_line("reopenwire.paste_ctrl_digit_literal_kept", th_reopen_script(th_s("reply|\\x1b[200~;reply|\\x1b[50\\;5u;reply|\\x1b[201~;reply|\\x1b[116\\;6u")));
+    h_line("reopenwire.reopen_then_keypad", th_reopen_script(th_s("reply|\\x1b[116\\;6u;reply|\\x1bOk;type|X")));
+    h_line("reopenwire.keypad_then_reopen", th_reopen_script(th_s("type|1;reply|\\x1bOk;reply|\\x1b[116\\;6u;type|X")));
+    h_line("reopenwire.reopen_then_urxvt", th_reopen_script(th_s("reply|\\x1b[116\\;6u;reply|\\x1b[32\\;10\\;5M;type|X")));
+    h_line("reopenwire.reopen_then_fnkey", th_reopen_script(th_s("reply|\\x1b[116\\;6u;reply|\\x1b[25~;type|X")));
+}
+fn h_reopenwire_5() {
+    h_line("reopenwire.reopen_then_alt_b", th_reopen_script(th_s("type|hello world;reply|\\x1b[116\\;6u;reply|\\x1bb;type|X")));
+    h_line("reopenwire.reopen_then_caps_focus", th_reopen_script(th_s("reply|\\x1b[116\\;6u;reply|\\x1b[I;reply|\\x1b[O;type|X")));
+    h_line("reopenwire.reopen_acmove", th_reopen_script(th_s("type|/;reply|\\x0e;reply|\\x1b[116\\;6u;reply|\\x10;reply|\\x09")));
+    h_line("reopenwire.reopen_visual_goal", th_reopen_script(th_s("type|hello world;reply|\\x1b[1\\;2A;reply|\\x1b[116\\;6u;type|X")));
+    h_line("reopenwire.ev_reopen_closed_injected", th_reopen_script(th_s("closed|alpha@0;ev|key:1:116:5")));
+    h_line("reopenwire.line_reopen", th_reopen_script(th_s("line|on;type|hi;reply|\\x1b[116\\;6u;line|off;type|X")));
+    h_line("reopenwire.line_reopen_ac", th_reopen_script(th_s("line|on;type|/;reply|\\x1b[116\\;6u;line|off;type|X")));
+    h_line("reopenwire.resize_then_reopen", th_reopen_script(th_s("type|hi;resize|60x10;reply|\\x1b[116\\;6u;type|X")));
+    h_line("reopenwire.drive_reopen_consumed", th_reopen_script(th_s("submit|hi;reply|\\x1b[116\\;6u;tp|ok")));
+    h_line("reopenwire.drive_reopen_then_tp", th_reopen_script(th_s("submit|hi;reply|\\x1b[116\\;6u;tp|ok;reply|\\x1b[116\\;6u")));
+    h_line("reopenwire.toast_dismiss_then_reopen", th_reopen_script(th_s("show|0,0,1,info,3000,-,hello toast;dismiss;reply|\\x1b[116\\;6u;type|X")));
+    h_line("reopenwire.long_mixed", th_reopen_script(th_s("closed|tab-c@1,tab-d@3;type|/;reply|\\x1b[116\\;6u;reply|\\x1b[B;reply|\\x1b[49\\;5u;reply|\\x09;reply|\\x1b[Z;reply|\\x1bOk;reply|\\x1b[9\\;5u;type|X;reply|\\x1b[116\\;6u")));
+    h_line("reopenwire.long_mixed_text", th_reopen_script(th_s("type|hello world;reply|\\x1b[116\\;6u;type|again;reply|\\x1b[50\\;5u;reply|\\x1b\\x01;type|X;reply|\\x1b\\x05;reply|\\x1b[116\\;6u;type|Y")));
 }

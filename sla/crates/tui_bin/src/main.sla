@@ -518,6 +518,29 @@ fn main() -> i64 {
     // close/reopen/history and tabs real
     // source/persistence stay unwired,
     // disclosed.
+    // Reopenwire (TUI97):
+    // hw.reopen = 1 below -- the hw layer
+    // intercepts kind1 mods==5 code 84/116
+    // (ctrl+shift+t: kitty ESC[116;6u /
+    // ESC[84;6u) as session.tab.reopen (lib
+    // tui_keybind.ml, closed stack reverse
+    // pop skipping already-open entries,
+    // insert at old index, activate, empty
+    // stack silent), instead of the
+    // ctrlshift lowercase route; the bin
+    // has no closed-tab or session tabs
+    // input yet, so the stack is empty and
+    // ctrl+shift+t is a no-op here: no
+    // complete, no refresh, ac unchanged,
+    // no literal insert. Plain t, ctrl+t,
+    // alt+t, shift T and alt+ctrl t keep
+    // their routes; paste bytes stay plain
+    // literal; line mode never paints.
+    // Leader+w close, ctrl+i, leader
+    // digit/quick_switch, tab close/history
+    // real sources and closed stack/tabs
+    // real source/persistence stay
+    // unwired, disclosed.
     let line_flag: i64 = 0;
     if th_line_mode(face) { line_flag = 1; };
     let cw: ThCw = th_cw_env(line_flag);
@@ -544,6 +567,7 @@ fn main() -> i64 {
     hw.alttab = 1;
     hw.unread = 1;
     hw.tabselect = 1;
+    hw.reopen = 1;
     th_tw_apply_pw(&tw, &pw);
     let td: ThTd = th_td_new();
     th_td_load_real(&td, &tw, &pw);
@@ -570,6 +594,7 @@ fn main() -> i64 {
     dec.alttab = 1;
     dec.unread = 1;
     dec.tabselect = 1;
+    dec.reopen = 1;
     hw.fuzzy = 1;
     // Visualrow (TUI64): first/last row facts computed
     // from the edit buffer + terminal width, not the
