@@ -6313,3 +6313,152 @@ defgraph 复测（REPORT phase68 节）：large/DAG
   fsync 耐久口径差为已定性不降级项；稀疏散布
   gap >1MiB 超稀疏与前两探针随机读未消（phase51
   边界）。
+
+## 第六十九阶段（2026-12-24，rtree/rtree_i32 影子重建导入 + 虚拟表导出）
+
+自选 B 的 rtree：它是还剩清单明记缺口，此前点名
+skip、影子普通导入、导出不产；FTS 真实语料形态
+同序扩只是扩验证既有排序。只合成数据，无 duck
+格式变更（DUCKDB7），未动 duck_db.ml（与
+defgraph bench 副本逐字相同 cmp 核实）。
+
+### 机制（lib/sqlite_file.ml）
+
+- 导入重建：解析 USING rtree/rtree_i32 声明
+  （id 列 + 1..5 维坐标列对 + 尾随 +辅助列；
+  列名后类型/约束词 sqlite 全忽略，只读列名），
+  从 _node/_rowid/_parent 影子重建逻辑行（id、
+  存储坐标、辅助值，id 序），吞掉三影子。
+  节点 blob 为 2 字节 depth（仅根节点有意义：
+  树高-1，非根恒 0 且 sqlite 忽略该字段——
+  2000 行大表亲核，内部节点 depth 全 0）+ 2
+  字节 cell 数 + cell（8 字节大端 id + 每维
+  float32/int32 min/max 对），零填充至节点尺寸
+  min(4+51*cell, 可用页-64)（页尺寸 512..65536
+  × 1..5 维逐格探针钉死公式；512 页 1 维
+  fixture 节点 448B 导入亲核）。校验门
+  （rtreecheck 条件）：影子形状、blob 尺寸、
+  父/rowid 映射与树遍历逐项相符、无孤儿/重复
+  节点与 id、每 cell min<=max、无 NaN 坐标
+  （sqlite 答 NULL，无忠实逻辑形）、内部包围盒
+  包含子节点全部 cell。任一不符点名降级、影子
+  普通导入，不静默错读。float 坐标为 Float 格、
+  落 duck 为 %.17g Text 并计数（phase53 口径），
+  rtree_i32 坐标为 Int 格；辅助值原样（float
+  辅助同样 %.17g Text 计数）。
+- 写者规格 wo_rtree（write_rtree = 声明形）：
+  duck 表写成真 rtree/rtree_i32 虚拟表 + 三影子，
+  合成平衡树（扇出 51、叶按第一维 min 序填充、
+  广度优先编号、根 depth=树高-1、非根 0）。
+  坐标转换同 sqlite insert：NULL/非数值文本为
+  0、数值文本按前缀解析；float 坐标 float32
+  向外舍入（最近 float32 落在 double 内侧时先
+  按 1-/+2^-23 即 FLT_EPSILON 向外缩放再 cast，
+  6000 随机值模型逐字吻合后实现）；rtree_i32
+  向零截断后 32 位回绕。转换后 min>max 点名
+  拒绝（同 sqlite rtree 约束）；id 须整数且唯一，
+  非整数点名拒绝（sqlite 对非整数 id 转换怪异，
+  不仿）。与 fts5 规格/声明类型/WOR/约束/索引
+  冲突、影子名碰撞、列不符、坐标列非 1..5 维对
+  均点名拒绝。派生：重建的 rtree 表派生写者规格
+  （sor_rtree_tables），导出再成虚拟表；降级表
+  影子照常普通派生。旧测试随新语义更新、计数
+  不变：phase52/63 的 rt 现重建（影子吞掉、
+  float 计数含坐标），phase55-59/62 记录字面量
+  补 wo_rtree=[]。
+
+### 差分读数（Python sqlite3 3.45.1，合成 fixture）
+
+- phase69 fixture（6 张派生 rtree：2 维+双辅助
+  含 0.1/NULL/文本坐标/inf/blob 与 float 辅助、
+  空 1 维、5 维、rtree_i32 含回绕/截断、引号列名
+  +GEOMETRY 辅助、2000 行 2 维大表；另 1 张声明
+  字节 patch 成不可解析形的降级表）：导出
+  integrity_check ok、FK 空，6 张 rtreecheck
+  源/导出双过；逻辑行逐行全同（rt2 float 辅助
+  导出为 Text '1.5'，phase53 界，数值等）；范围
+  查询 8 组 id 集逐字同（rtbig 两组 126/571 行）。
+  导出副本 insert/update/delete 后 6 张
+  rtreecheck 再过、integrity ok、查询正确。
+- 坐标转换差分：手动规格 2000 行确定性伪随机
+  float 坐标（x0=x1，量级 1e-6..1e6）与 2000 行
+  rtree_i32 坐标（跨 32 位回绕界），导出坐标与
+  真 sqlite insert 同值逐字全同。
+
+### 诚实界
+
+- 树形与无 ORDER BY 查询序是写者自己的（平衡
+  树、第一维序），不复刻源树形状/序；逻辑行与
+  范围查询结果集同。坐标文本 "inf"/"-inf" 读作
+  无穷（导入 %.17g 往返所需，sqlite insert 该
+  文本得 0，此为明记偏离）；"-0" 保符号。
+- geopoly 等其他虚拟表本体（本机 sqlite 无
+  geopoly 模块）、unicode61
+  categories/tokenchars/separators 仍未产（派生
+  点名 skip）。保留字节非零页的节点尺寸公式
+  按可用页推、未 fixture 亲核。真实
+  opencode.db 未碰，只合成 fixture；FTS 真实
+  语料同序未验；不声称 lion 合并门槛满足。
+
+defgraph 复测（REPORT phase69 节）：large/DAG
+文件逐字不变（109,996,075B / 3,198,824B，cmp
+核实），meta 0.0073 / 全行批量 0.0144 / 单查
+0.0143s（6 轮首轮不计中位，phase68
+0.0075/0.0150/0.0146，差异在噪声；全行批量有
+一轮 0.0860 慢轮明记），校验和 3,060,878 /
+batch100 297,151 不变；DAG 闭包
+（changed=24000，n=136，sum=4,003,320）full 冷
+约 0.0007、热约 0.00020s，meta 冷约 0.0006、热
+约 0.00017s。无回归（本阶段未动读路径）。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase69 20/20 ok（降级点名、
+  逻辑行 exact、派生规格 exact、往返快照、
+  手动规格坐标转换、随机转换导出、五类点名
+  拒绝）。
+- phase19-68 基线 1894 ok 全过，加 phase69 共
+  1914 ok/0 fail（逐个亲跑计数）。显式 sqlite
+  子集（OPENCODE_KV_BACKEND=sqlite）10/10。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足：原生读者覆盖
+  rowid/WOR、UTF-8/UTF-16、WAL、overflow、生成
+  列 STORED、FLOAT（Text 格）、contentful/
+  external-content 逻辑行重建、contentless
+  索引伪文本重建与 rtree/rtree_i32 影子重建
+  （校验门、影子吞掉），存量导入已接线；原生
+  写者现可导出 duck 快照为带声明类型、普通/
+  唯一/部分/表达式/DESC/COLLATE 序索引、
+  WITHOUT ROWID 表（含 PK 键序）、PK/FK（含
+  MATCH FULL、DEFERRABLE 三形）/CHECK/NOT
+  NULL/DEFAULT/AUTOINCREMENT 约束的 sqlite
+  文件，并产支持子集 FTS5 虚拟表本体 + 影子
+  索引（contentful/external/contentless 含
+  contentless_delete，porter/unicode61/ascii/
+  trigram、prefix、detail 三形、columnsize、
+  UNINDEXED；真 sqlite MATCH/bm25 同序同分
+  合成差分已钉）与 rtree/rtree_i32 虚拟表本体
+  + 影子（1..5 维、辅助列、float32 向外舍入/
+  int32 回绕同 sqlite insert；真 sqlite 范围
+  查询/rtreecheck 合成差分已钉），写者选项可由
+  源库 schema 派生且镜像导入计划（真实形态
+  合成全表往返已差分，见本阶段界）；duck FTS
+  标准语法面现含短语/前缀/布尔/列过滤/NEAR/
+  ^/列集/列组并合成同序。仍缺 geopoly 等其他
+  虚拟表本体、contentless detail column/none
+  与 columnsize=0 重建、contentless trigram
+  带空格词重建、unicode61
+  categories/tokenchars/separators 形、真实
+  opencode.db 本体差分、FTS 真实语料同序、列级
+  COLLATE/UNIQUE 原形、MATCH PARTIAL、AST 外
+  表达式函数。
+- sqlite3 CLI 子进程：存量导入已摘除；仍在显式
+  --db sqlite、stray/legacy SQL 读者与 v1/next
+  legacy 源，未动。
+- bear 真实图 sync/hash 复测、断电耐久未验；逐次
+  fsync 耐久口径差为已定性不降级项；稀疏散布
+  gap >1MiB 超稀疏与前两探针随机读未消（phase51
+  边界）。

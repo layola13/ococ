@@ -409,7 +409,7 @@ let () =
            wo_indexes = [ idx "par_code" "par" [ "code" ] true ];
            wo_without_rowid = [ ("worp", [ "id" ]) ];
            wo_without_rowid_order = [];
-           wo_fts5 = [];
+           wo_fts5 = []; wo_rtree = [];
            wo_constraints =
              [ ("par", tc ~pk:[ "id" ] ());
                ( "ch",

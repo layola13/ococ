@@ -4,10 +4,12 @@
    column names incl. UNINDEXED, id order), its shadow
    set is consumed and reported in ir_shadow_tables
    instead of importing as separate tables, and every
-   other virtual table (rtree,
-   unparseable declaration, _content shape mismatch)
-   skips by name with its shadow tables imported as
-   ordinary tables so no data is silently dropped.
+   other virtual table (unparseable declaration,
+   _content shape mismatch) skips by name with its
+   shadow tables imported as ordinary tables so no
+   data is silently dropped.  Phase 69: the rtree
+   table in this fixture now rebuilds from its
+   _node/_rowid/_parent shadows too.
    Rebuilt rows are logical rows, not an FTS index
    (no MATCH/bm25 state).  Phase 65: the external-
    content table in this fixture now rebuilds from
@@ -744,24 +746,23 @@ let () =
     (report.ir_imported
      = [ ("plain", 2); ("docs", 4); ("notes", 2);
          ("cl", 2); ("src", 2); ("ext", 2);
-         ("rt_rowid", 2);
-         ("rt_node", 1); ("rt_parent", 0);
+         ("rt", 2);
          ("orphan_content", 2); ("my docs", 2) ]);
   check "skipped virtual tables named with reasons"
-    (report.ir_skipped
-     = [ ("rt", "virtual table (module rtree)") ]);
+    (report.ir_skipped = []);
   check "consumed shadow tables reported in schema order"
     (report.ir_shadow_tables
      = [ "docs_data"; "docs_idx"; "docs_content";
          "docs_docsize"; "docs_config"; "cl_data";
          "cl_idx"; "cl_docsize"; "cl_config"; "ext_data";
          "ext_idx"; "ext_docsize"; "ext_config";
+         "rt_rowid"; "rt_node"; "rt_parent";
          "my docs_data"; "my docs_idx";
          "my docs_content"; "my docs_config" ]);
   check "float cells counted once per logical/ordinary cell"
-    (* plain 2.5 + docs tag 1.5 + my docs body 2.25;
-       skipped shadows hold no float cells *)
-    (report.ir_float_cells = 3);
+    (* plain 2.5 + docs tag 1.5 + my docs body 2.25
+       + rt 2 rows x 4 coordinates *)
+    (report.ir_float_cells = 11);
   check "docs columns are the declared names incl UNINDEXED"
     (Duck_db.table_columns db "docs"
      = Some [ "title"; "body"; "tag" ]);
@@ -811,12 +812,13 @@ let () =
      && die (Duck_db.select_all db "cl")
         = [ [ Duck_db.Text "alpha"; Text "beta" ];
             [ Text "gamma"; Null ] ]);
-  check "skipped shadows imported as ordinary tables"
+  check "rebuilt rtree shadows consumed, rows logical"
     (Duck_db.table_columns db "cl_data" = None
      && Duck_db.table_columns db "ext_data" = None
-     && Duck_db.table_row_count db "rt_node" = 1
-     && Duck_db.table_columns db "rt_rowid"
-        = Some [ "rowid"; "nodeno" ]);
+     && Duck_db.table_columns db "rt_node" = None
+     && Duck_db.table_columns db "rt"
+        = Some [ "id"; "x0"; "x1"; "y0"; "y1" ]
+     && Duck_db.table_row_count db "rt" = 2);
   check "rebuilt shadow tables are not duck tables"
     (Duck_db.table_columns db "docs_content" = None
      && Duck_db.table_columns db "docs_data" = None

@@ -61,7 +61,7 @@ let idx name table columns unique =
 let wor table pk =
   { Sqlite_file.no_write_options with
     wo_without_rowid = [ (table, pk) ]; wo_constraints = [];
-      wo_without_rowid_order = []; wo_fts5 = [] }
+      wo_without_rowid_order = []; wo_fts5 = []; wo_rtree = [] }
 
 let () =
   let dir = temp_dir "duck56" in
@@ -87,7 +87,7 @@ let () =
           idx "w_bc" "w" [ "b"; "c" ] false;
           idx "w_ca" "w" [ "c"; "a" ] true ];
       wo_without_rowid = [ ("w", [ "b"; "a" ]) ]; wo_constraints = [];
-      wo_without_rowid_order = []; wo_fts5 = [] }
+      wo_without_rowid_order = []; wo_fts5 = []; wo_rtree = [] }
   in
   let path = Filename.concat dir "w.db" in
   let report =
@@ -284,7 +284,7 @@ let () =
             wo_indexes = [ idx "big_body" "big" [ "body" ] true ];
             wo_without_rowid =
               [ ("big", [ "id" ]); ("ov", [ "id" ]) ]; wo_constraints = [];
-      wo_without_rowid_order = []; wo_fts5 = [] }
+      wo_without_rowid_order = []; wo_fts5 = []; wo_rtree = [] }
           pb));
   let _, big_rows = scan pb "big" in
   check "20000-row without-rowid scan in key order"
@@ -370,7 +370,7 @@ let () =
         [ ("t", [ ("a", "INTEGER") ]) ];
       wo_indexes = [];
       wo_without_rowid = [ ("t", [ "a" ]) ]; wo_constraints = [];
-      wo_without_rowid_order = []; wo_fts5 = [] }
+      wo_without_rowid_order = []; wo_fts5 = []; wo_rtree = [] }
     "r9.db";
   refuse "duplicate key int/real equality refused"
     (simple_db
@@ -380,7 +380,7 @@ let () =
         [ ("t", [ ("a", "NUMERIC") ]) ];
       wo_indexes = [];
       wo_without_rowid = [ ("t", [ "a" ]) ]; wo_constraints = [];
-      wo_without_rowid_order = []; wo_fts5 = [] }
+      wo_without_rowid_order = []; wo_fts5 = []; wo_rtree = [] }
     "r10.db";
   (* ---- differential export for Python sqlite3 ---- *)
   (match Sys.getenv_opt "DUCK56_DIFF_OUT" with
@@ -443,7 +443,7 @@ let () =
                    [ ("w", [ "b"; "a" ]); ("w2", [ "id" ]);
                      ("empty_w", [ "id" ]);
                      ("big", [ "id" ]); ("ov", [ "id" ]) ]; wo_constraints = [];
-      wo_without_rowid_order = []; wo_fts5 = [] }
+      wo_without_rowid_order = []; wo_fts5 = []; wo_rtree = [] }
                out)));
   Printf.printf "%d ok, %d fail\n" (!total - !failures)
     !failures;

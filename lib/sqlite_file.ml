@@ -31,11 +31,15 @@
    <name>_content shadow and phase 65 rebuilds an
    external-content FTS5 table's logical rows from its
    content table, both consuming the shadow set, while
-   contentless FTS5, rtree and other modules skip by
+   contentless FTS5 and other modules skip by
    name with their shadow tables imported as ordinary
    tables so no data is silently dropped -- the rebuilt
    table is logical rows, not an FTS index; the phase-66
-   writer re-synthesizes the index on export), VIRTUAL generated
+   writer re-synthesizes the index on export; phase 69
+   likewise rebuilds an rtree/rtree_i32 table's logical
+   rows from its _node/_rowid/_parent shadows under a
+   structural validation gate, and the writer
+   re-synthesizes a balanced rtree on export), VIRTUAL generated
    column values (filled NULL and flagged), expression
    defaults, index btrees (schema indexes are listed in
    the schema but not scanned; table scan is the read
@@ -1614,6 +1618,579 @@ let parse_fts5_decl sql =
                           "duplicate content_rowid option"
                       else Ok (columns, options)))
 
+(* ---- rtree declaration parsing + shadow rebuild
+   (phase 69) ----
+
+   CREATE VIRTUAL TABLE rt USING rtree(id, x0, x1,
+   y0, y1, +label): the first argument names the id
+   column, then 1..5 dimension pairs of coordinate
+   columns, then auxiliary columns marked with a
+   leading [+]; any argument may carry type/constraint
+   words sqlite ignores (the stored types are fixed:
+   id INT, coordinates REAL, or INT for rtree_i32,
+   auxiliary columns untyped).  The shadows are
+   <name>_rowid (rowid INTEGER PRIMARY KEY, nodeno,
+   a0.. for the auxiliary values), <name>_node
+   (nodeno INTEGER PRIMARY KEY, data) and
+   <name>_parent (nodeno INTEGER PRIMARY KEY,
+   parentnode).  A node blob is a 2-byte depth
+   (meaningful only on the root, nodeno 1: the tree
+   height minus one; every other node stores 0 and
+   sqlite ignores the field there), a 2-byte cell
+   count, then cells of an
+   8-byte big-endian id (the rowid in a leaf, the
+   child nodeno in an interior node) and, per
+   dimension, a big-endian float32 min/max pair (or
+   int32 pair for rtree_i32), zero-padded to the node
+   size sqlite derives from the page size:
+   min(4 + 51 * cell_size, usable_page - 64).
+   Coordinates are already float32-rounded by sqlite
+   on insert (outward, see the writer), so the
+   logical row carries the stored value exactly:
+   a Float cell, which lands in duck as "%.17g" Text
+   and is counted like any float cell (phase 53);
+   rtree_i32 coordinates are Int cells.  Rows come
+   back in id order; the tree shape itself is not
+   carried, the writer re-synthesizes a balanced one.
+
+   The rebuild is validation-gated, like the
+   contentless FTS5 one: shadow shapes, node blob
+   sizes, parent/rowid mappings
+   matching the tree walk exactly, no orphan or
+   duplicate nodes/ids, every cell min <= max, no
+   NaN coordinate (sqlite answers NULL for one, which
+   has no faithful logical form here) and interior
+   bounding boxes containing their children (the
+   rtreecheck conditions).  Anything else demotes to
+   a named skip and the shadows import as ordinary
+   tables, so no data is silently dropped or
+   misread. *)
+
+type rtree_decl = {
+  rt_i32 : bool;
+  rt_id_column : string;
+  (* coordinate columns, min/max pairs, 2..10 *)
+  rt_coord_columns : string list;
+  rt_aux_columns : string list;
+}
+
+let rtree_columns decl =
+  decl.rt_id_column :: decl.rt_coord_columns
+  @ decl.rt_aux_columns
+
+let rtree_shadow_suffixes =
+  [ "_rowid"; "_node"; "_parent" ]
+
+(* argument body of USING <module>(...), quote-aware *)
+let virtual_table_args sql =
+  let n = String.length sql in
+  let low = lowercase sql in
+  let rec find_using i =
+    if i + 5 > n then None
+    else if
+      String.sub low i 5 = "using"
+      && (i = 0 || not (is_ident_char low.[i - 1]))
+      && (i + 5 >= n || not (is_ident_char low.[i + 5]))
+    then Some (i + 5)
+    else find_using (i + 1)
+  in
+  match find_using 0 with
+  | None -> Error "no USING clause"
+  | Some after_using -> (
+      let i = skip_ws sql after_using in
+      let module_end =
+        match parse_quoted_at sql i with
+        | Some (_, j) -> Some j
+        | None ->
+            let j = ref i in
+            while !j < n && is_ident_char sql.[!j] do
+              incr j
+            done;
+            if !j > i then Some !j else None
+      in
+      match module_end with
+      | None -> Error "no module name"
+      | Some j -> (
+          let open_ = skip_ws sql j in
+          if open_ >= n || sql.[open_] <> '(' then
+            Error "no module argument list"
+          else
+            let depth = ref 0 in
+            let k = ref open_ in
+            let close = ref None in
+            while !k < n && !close = None do
+              (match sql.[!k] with
+               | '(' -> incr depth
+               | ')' ->
+                   decr depth;
+                   if !depth = 0 then close := Some !k
+               | '"' | '`' | '\'' -> (
+                   match parse_quoted_at sql !k with
+                   | Some (_, past) -> k := past - 1
+                   | None -> k := n)
+               | '[' -> (
+                   match String.index_from_opt sql !k ']'
+                   with
+                   | Some past -> k := past
+                   | None -> k := n)
+               | _ -> ());
+              incr k
+            done;
+            match !close with
+            | None -> Error "unbalanced parentheses"
+            | Some close ->
+                Ok
+                  (split_fts5_args
+                     (String.sub sql (open_ + 1)
+                        (close - open_ - 1)))))
+
+let parse_rtree_decl ~i32 sql =
+  match virtual_table_args sql with
+  | Error detail -> Error detail
+  | Ok args ->
+      let parse_arg arg =
+        let arg = trim arg in
+        if arg = "" then Error "empty argument"
+        else
+          let aux, arg =
+            if arg.[0] = '+' then
+              (true, String.sub arg 1 (String.length arg - 1))
+            else (false, arg)
+          in
+          let name_rest =
+            match parse_quoted_at arg 0 with
+            | Some (name, past) ->
+                Some
+                  ( name,
+                    String.sub arg past
+                      (String.length arg - past) )
+            | None ->
+                let m = String.length arg in
+                let j = ref 0 in
+                while !j < m && is_ident_char arg.[!j] do
+                  incr j
+                done;
+                if
+                  !j = 0
+                  || (arg.[0] >= '0' && arg.[0] <= '9')
+                then None
+                else
+                  Some
+                    ( String.sub arg 0 !j,
+                      String.sub arg !j (m - !j) )
+          in
+          match name_rest with
+          | None -> Error ("unparseable argument: " ^ arg)
+          | Some (name, _rest) ->
+              (* type/constraint words after the name are
+                 ignored by sqlite entirely (types are
+                 fixed, CHECK/DEFAULT/NOT NULL on a
+                 virtual-table column are not enforced),
+                 so only the name is read *)
+              if name = "" then Error "empty column name"
+              else Ok (aux, name)
+      in
+      let rec collect acc = function
+        | [] -> Ok (List.rev acc)
+        | arg :: rest -> (
+            match parse_arg arg with
+            | Error detail -> Error detail
+            | Ok parsed -> collect (parsed :: acc) rest)
+      in
+      (match collect [] args with
+       | Error detail -> Error detail
+       | Ok parsed -> (
+           let names = List.map snd parsed in
+           let lowered = List.map lowercase names in
+           let aux_flags = List.map fst parsed in
+           let n_aux =
+             List.length
+               (List.filter (fun aux -> aux) aux_flags)
+           in
+           let aux_trailing =
+             let rec go seen_aux = function
+               | [] -> true
+               | true :: rest -> go true rest
+               | false :: rest ->
+                   (not seen_aux) && go false rest
+             in
+             go false aux_flags
+           in
+           let n_plain = List.length parsed - n_aux in
+           if List.length parsed < 3 then
+             Error "too few columns for an rtree table"
+           else if not aux_trailing then
+             Error "auxiliary columns must be last"
+           else if (match aux_flags with
+                    | true :: _ -> true
+                    | _ -> false)
+           then Error "auxiliary id column"
+           else if n_plain mod 2 = 0 then
+             Error "wrong number of columns for an rtree table"
+           else if n_plain > 11 then
+             Error "too many dimensions for an rtree table"
+           else if
+             List.length lowered
+             <> List.length
+                  (List.sort_uniq compare lowered)
+           then Error "duplicate column name"
+           else
+             let plain =
+               List.filter_map
+                 (fun (aux, name) ->
+                   if aux then None else Some name)
+                 parsed
+             in
+             let aux_columns =
+               List.filter_map
+                 (fun (aux, name) ->
+                   if aux then Some name else None)
+                 parsed
+             in
+             match plain with
+             | id_column :: coord_columns ->
+                 Ok
+                   { rt_i32 = i32;
+                     rt_id_column = id_column;
+                     rt_coord_columns = coord_columns;
+                     rt_aux_columns = aux_columns }
+             | [] -> Error "no declared columns"))
+
+(* node blob size sqlite derives from the page size *)
+let rtree_node_size ~page_size ~reserved dims =
+  let cell_size = 8 + (8 * dims) in
+  min (4 + (51 * cell_size)) (page_size - reserved - 64)
+
+let reconstruct_rtree img ti decl find_ti =
+  let module_name =
+    if decl.rt_i32 then "rtree_i32" else "rtree"
+  in
+  let skip detail =
+    Error
+      ("virtual table (module " ^ module_name ^ "): "
+       ^ detail
+       ^ "; shadow tables imported as ordinary tables")
+  in
+  let dims = List.length decl.rt_coord_columns / 2 in
+  let shadow suffix expected_columns alias =
+    match find_ti (ti.ti_name ^ suffix) with
+    | None -> Error ("no " ^ ti.ti_name ^ suffix
+                     ^ " shadow table, not rebuilt")
+    | Some shadow_ti ->
+        if
+          shadow_ti.ti_virtual
+          || shadow_ti.ti_without_rowid
+          || List.map lowercase shadow_ti.ti_columns
+             <> expected_columns
+          || (match shadow_ti.ti_rowid_alias with
+              | Some a -> lowercase a <> alias
+              | None -> true)
+        then
+          Error
+            (ti.ti_name ^ suffix
+             ^ " shape does not match the declaration, \
+                not rebuilt")
+        else
+          try Ok (scan_table_image img shadow_ti)
+          with Bad msg ->
+            Error
+              (ti.ti_name ^ suffix ^ " not readable ("
+               ^ msg ^ "), not rebuilt")
+  in
+  let ( let* ) = Result.bind in
+  let aux_shadow_columns =
+    "rowid" :: "nodeno"
+    :: List.mapi
+         (fun i _ -> "a" ^ string_of_int i)
+         decl.rt_aux_columns
+  in
+  let* node_rows =
+    match shadow "_node" [ "nodeno"; "data" ] "nodeno" with
+    | Ok rows -> Ok rows
+    | Error detail -> skip detail
+  in
+  let* rowid_rows =
+    match shadow "_rowid" aux_shadow_columns "rowid" with
+    | Ok rows -> Ok rows
+    | Error detail -> skip detail
+  in
+  let* parent_rows =
+    match
+      shadow "_parent" [ "nodeno"; "parentnode" ] "nodeno"
+    with
+    | Ok rows -> Ok rows
+    | Error detail -> skip detail
+  in
+  (* decode node blobs *)
+  let cell_size = 8 + (8 * dims) in
+  let node_size =
+    rtree_node_size ~page_size:img.page_size
+      ~reserved:img.reserved dims
+  in
+  let be64 s pos =
+    let acc = ref 0L in
+    for k = 0 to 7 do
+      acc :=
+        Int64.logor
+          (Int64.shift_left !acc 8)
+          (Int64.of_int (Char.code s.[pos + k]))
+    done;
+    !acc
+  in
+  let be32 s pos =
+    let acc = ref 0l in
+    for k = 0 to 3 do
+      acc :=
+        Int32.logor
+          (Int32.shift_left !acc 8)
+          (Int32.of_int (Char.code s.[pos + k]))
+    done;
+    !acc
+  in
+  (* cell: id, coordinate values, numeric coordinates
+     for bounding-box checks (int32 is exact in a
+     double) *)
+  let decode_node nodeno data =
+    if String.length data <> node_size then
+      Error
+        (Printf.sprintf
+           "node %Ld blob is %d bytes, expected %d, \
+            not rebuilt"
+           nodeno (String.length data) node_size)
+    else
+      let depth = u16be data 0 in
+      let n_cells = u16be data 2 in
+      if 4 + (n_cells * cell_size) > node_size then
+        Error
+          (Printf.sprintf
+             "node %Ld holds %d cells over capacity, \
+              not rebuilt"
+             nodeno n_cells)
+      else
+        let cells =
+          List.init n_cells (fun i ->
+              let pos = 4 + (i * cell_size) in
+              let id = be64 data pos in
+              let coords =
+                List.init (2 * dims) (fun k ->
+                    let bits = be32 data (pos + 8 + (4 * k)) in
+                    if decl.rt_i32 then
+                      ( Int (Int64.of_int32 bits),
+                        Int32.to_float bits )
+                    else
+                      let f = Int32.float_of_bits bits in
+                      (Float f, f))
+              in
+              (id, List.map fst coords, List.map snd coords))
+        in
+        Ok (depth, cells)
+  in
+  let nodes = Hashtbl.create 64 in
+  let rec collect_nodes = function
+    | [] -> Ok ()
+    | (nodeno, values) :: rest -> (
+        match values with
+        | [ _; (Blob data | Text data) ] -> (
+            match decode_node nodeno data with
+            | Error detail -> Error detail
+            | Ok node ->
+                Hashtbl.replace nodes nodeno node;
+                collect_nodes rest)
+        | _ ->
+            Error
+              (Printf.sprintf
+                 "node %Ld data is not a blob, not rebuilt"
+                 nodeno))
+  in
+  let* () =
+    match collect_nodes node_rows with
+    | Ok () -> Ok ()
+    | Error detail -> skip detail
+  in
+  (* _rowid mapping: id -> (nodeno, auxiliary values) *)
+  let rowid_map = Hashtbl.create 64 in
+  let rec collect_rowids = function
+    | [] -> Ok ()
+    | (rowid, values) :: rest -> (
+        match values with
+        | _ :: Int nodeno :: aux ->
+            Hashtbl.replace rowid_map rowid (nodeno, aux);
+            collect_rowids rest
+        | _ ->
+            Error
+              (Printf.sprintf
+                 "_rowid row %Ld has no integer nodeno, \
+                  not rebuilt"
+                 rowid))
+  in
+  let* () =
+    match collect_rowids rowid_rows with
+    | Ok () -> Ok ()
+    | Error detail -> skip detail
+  in
+  let parent_map = Hashtbl.create 64 in
+  let rec collect_parents = function
+    | [] -> Ok ()
+    | (nodeno, values) :: rest -> (
+        match values with
+        | [ _; Int parent ] ->
+            Hashtbl.replace parent_map nodeno parent;
+            collect_parents rest
+        | _ ->
+            Error
+              (Printf.sprintf
+                 "_parent row %Ld has no integer \
+                  parentnode, not rebuilt"
+                 nodeno))
+  in
+  let* () =
+    match collect_parents parent_rows with
+    | Ok () -> Ok ()
+    | Error detail -> skip detail
+  in
+  (* walk the tree from the root (nodeno 1), checking
+     the rtreecheck conditions as we go *)
+  let visited = Hashtbl.create 64 in
+  let expected_parents = Hashtbl.create 64 in
+  let leaf_rows = ref [] in
+  let cell_ok (_id, _values, numeric) =
+    let rec go = function
+      | lo :: hi :: rest ->
+          (not (Float.is_nan lo))
+          && (not (Float.is_nan hi))
+          && lo <= hi && go rest
+      | _ -> true
+    in
+    go numeric
+  in
+  let rec walk nodeno remaining =
+    if Hashtbl.mem visited nodeno then
+      Error
+        (Printf.sprintf
+           "node %Ld reached twice, not rebuilt" nodeno)
+    else
+      match Hashtbl.find_opt nodes nodeno with
+      | None ->
+          Error
+            (Printf.sprintf
+               "node %Ld missing, not rebuilt" nodeno)
+      | Some (_depth, cells) ->
+          if not (List.for_all cell_ok cells) then
+            Error
+              (Printf.sprintf
+                 "node %Ld holds a NaN or inverted \
+                  coordinate pair, not rebuilt"
+                 nodeno)
+          else begin
+            Hashtbl.replace visited nodeno ();
+            if remaining = 0 then begin
+              List.iter
+                (fun (id, values, _numeric) ->
+                  leaf_rows :=
+                    (id, nodeno, values) :: !leaf_rows)
+                cells;
+              Ok ()
+            end
+            else
+              let rec go = function
+                | [] -> Ok ()
+                | (child, _values, numeric) :: rest -> (
+                    Hashtbl.replace expected_parents child
+                      nodeno;
+                    match walk child (remaining - 1) with
+                    | Error detail -> Error detail
+                    | Ok () ->
+                        (* the interior cell's box must
+                           contain every cell of the
+                           child node *)
+                        let _child_depth, child_cells =
+                          Hashtbl.find nodes child
+                        in
+                        let contained =
+                          List.for_all
+                            (fun (_cid, _cv, child_numeric) ->
+                              let rec dims_ok i =
+                                i >= dims
+                                || (List.nth numeric (2 * i)
+                                    <= List.nth child_numeric
+                                         (2 * i)
+                                    && List.nth child_numeric
+                                         ((2 * i) + 1)
+                                       <= List.nth numeric
+                                            ((2 * i) + 1)
+                                    && dims_ok (i + 1))
+                              in
+                              dims_ok 0)
+                            child_cells
+                        in
+                        if contained then go rest
+                        else
+                          Error
+                            (Printf.sprintf
+                               "node %Ld box does not \
+                                contain child node %Ld, \
+                                not rebuilt"
+                               nodeno child))
+              in
+              go cells
+          end
+  in
+  let root_depth =
+    match Hashtbl.find_opt nodes 1L with
+    | None -> None
+    | Some (depth, _cells) -> Some depth
+  in
+  let* () =
+    match root_depth with
+    | None -> skip "root node 1 missing, not rebuilt"
+    | Some depth -> (
+        match walk 1L depth with
+        | Ok () -> Ok ()
+        | Error detail -> skip detail)
+  in
+  if Hashtbl.length visited <> Hashtbl.length nodes then
+    skip "orphan node rows, not rebuilt"
+  else if
+    Hashtbl.length expected_parents
+    <> Hashtbl.length parent_map
+    || Hashtbl.fold
+         (fun child parent bad ->
+           bad
+           || Hashtbl.find_opt parent_map child
+              <> Some parent)
+         expected_parents false
+  then
+    skip "_parent mapping does not match the tree, not rebuilt"
+  else
+    let ids = List.map (fun (id, _, _) -> id) !leaf_rows in
+    let sorted_ids = List.sort Int64.compare ids in
+    let rec has_dup = function
+      | a :: (b :: _ as rest) -> a = b || has_dup rest
+      | _ -> false
+    in
+    if has_dup sorted_ids then
+      skip "duplicate id in leaf cells, not rebuilt"
+    else if
+      List.length ids <> Hashtbl.length rowid_map
+      || List.exists
+           (fun (id, nodeno, _values) ->
+             match Hashtbl.find_opt rowid_map id with
+             | Some (mapped, _aux) -> mapped <> nodeno
+             | None -> true)
+           !leaf_rows
+    then
+      skip "_rowid mapping does not match the leaves, not rebuilt"
+    else
+      Ok
+        (!leaf_rows
+         |> List.sort (fun (a, _, _) (b, _, _) ->
+                Int64.compare a b)
+         |> List.map (fun (id, _nodeno, values) ->
+                let _mapped, aux =
+                  Hashtbl.find rowid_map id
+                in
+                Int id :: values @ aux))
+
 (* Phases 63/65: shadow-aware import planning, shared
    by [import_to_duck] and the phase-64 schema
    derivation so both agree on which shadow tables a
@@ -1656,8 +2233,13 @@ let parse_fts5_decl sql =
    MATCH/bm25 state is carried over, and a stale index
    (content rows inserted without the layout triggers)
    rebuilds to the content truth, not to what MATCH
-   would have answered.  Every other virtual table
-   (rtree, other
+   would have answered.  Phase 69: an rtree/rtree_i32
+   table is rebuilt the same way from its
+   _node/_rowid/_parent shadows under the structural
+   validation gate above, consuming the three shadows;
+   logical rows are id, stored coordinates and
+   auxiliary values in id order.  Every other virtual
+   table (other
    modules, unparseable declaration, _content shape
    mismatch, external content that is missing, a view,
    virtual, sqlite-internal, its own shadow, missing a
@@ -1693,6 +2275,9 @@ type fts_rebuild =
   | Fts_contentless of
       (string * bool) list * (string * string) list
       * bool * value list list * string
+  (* declaration, reconstructed logical rows in id
+     order (phase 69; validation already passed) *)
+  | Rtree_rebuild of rtree_decl * value list list
 
 let contentful_shadow_suffixes =
   [ "_data"; "_idx"; "_content"; "_docsize"; "_config" ]
@@ -2460,8 +3045,12 @@ let plan_virtual_tables img entries tis =
         shadows
     then
       Error
-        "virtual table (module fts5): shadow tables \
-         already consumed by another rebuilt table"
+        ("virtual table (module "
+         ^ Option.value ti.ti_virtual_module
+             ~default:"unknown"
+         ^ "): shadow tables already consumed by \
+            another rebuilt table; shadow tables \
+            imported as ordinary tables")
     else begin
       List.iter
         (fun other ->
@@ -2615,7 +3204,31 @@ let plan_virtual_tables img entries tis =
             ~default:"unknown"
         in
         let plan =
-          if lowercase module_name <> "fts5" then
+          if
+            lowercase module_name = "rtree"
+            || lowercase module_name = "rtree_i32"
+          then
+            match
+              parse_rtree_decl
+                ~i32:(lowercase module_name = "rtree_i32")
+                ti.ti_sql
+            with
+            | Error detail ->
+                Error
+                  ("virtual table (module " ^ module_name
+                   ^ "): unparseable declaration ("
+                   ^ detail
+                   ^ "); shadow tables imported as \
+                      ordinary tables")
+            | Ok decl -> (
+                match
+                  reconstruct_rtree img ti decl find_ti
+                with
+                | Ok rows ->
+                    claim ti rtree_shadow_suffixes
+                      (Rtree_rebuild (decl, rows))
+                | Error reason -> Error reason)
+          else if lowercase module_name <> "fts5" then
             Error
               ("virtual table (module " ^ module_name
                ^ ")")
@@ -2881,6 +3494,8 @@ let import_to_duck path =
                   | Fts_contentless
                       (decl_columns, _, _, rows, _) ->
                       (List.map fst decl_columns, rows)
+                  | Rtree_rebuild (decl, rows) ->
+                      (rtree_columns decl, rows)
                 in
                 count_floats logical;
                 create_and_import ti.ti_name columns
@@ -3588,6 +4203,36 @@ type write_fts5 = {
   wf_averages : string option;
 }
 
+(* Rtree virtual-table export (phase 69): a duck table
+   named in [wo_rtree] is written as a real
+   rtree/rtree_i32 virtual table -- CREATE VIRTUAL
+   TABLE in sqlite_master (rootpage 0) plus its
+   _rowid/_node/_parent shadows holding a synthesized
+   balanced tree (fanout 51, the node capacity at the
+   writer's 4096 page size), so a real sqlite opening
+   the file answers range queries, passes rtreecheck
+   and integrity_check, and accepts further
+   insert/update/delete.  The duck table's columns
+   must be exactly the declared columns.  The id cell
+   must be an integer and unique (sqlite converts a
+   non-integer id oddly; the writer refuses by name
+   instead).  Coordinate cells convert as sqlite's
+   insert does: NULL and non-numeric text are 0,
+   numeric text parses by prefix; a float coordinate
+   is stored float32 with sqlite's outward rounding
+   (when the nearest float32 lies inward of the
+   double, the value is first scaled by
+   1 -/+ 2^-23 -- FLT_EPSILON -- away from the
+   interior, then cast), an rtree_i32 coordinate is
+   truncated toward zero and wrapped to 32 bits.
+   A converted min > max refuses by name, as sqlite's
+   rtree constraint does.  Auxiliary cells are stored
+   as-is in _rowid (a float auxiliary value imported
+   as "%.17g" Text exports as Text, the phase-53
+   bound).  Tree shape and query result order are
+   the writer's own, not the source tree's. *)
+type write_rtree = rtree_decl
+
 type write_options = {
   (* table -> (column, declared type) list *)
   wo_column_types : (string * (string * string) list) list;
@@ -3604,12 +4249,15 @@ type write_options = {
     (string * write_key_order list) list;
   (* table -> FTS5 virtual-table spec (phase 66) *)
   wo_fts5 : (string * write_fts5) list;
+  (* table -> rtree virtual-table spec (phase 69) *)
+  wo_rtree : (string * write_rtree) list;
 }
 
 let no_write_options =
   { wo_column_types = []; wo_indexes = [];
     wo_without_rowid = []; wo_constraints = [];
-    wo_without_rowid_order = []; wo_fts5 = [] }
+    wo_without_rowid_order = []; wo_fts5 = [];
+    wo_rtree = [] }
 
 type write_report = {
   wr_tables : int;
@@ -3648,6 +4296,9 @@ type write_report = {
   (* FTS5 virtual tables produced (phase 66); their
      shadow tables are included in [wr_tables] *)
   wr_fts5_tables : int;
+  (* rtree virtual tables produced (phase 69); their
+     shadow tables are included in [wr_tables] *)
+  wr_rtree_tables : int;
 }
 
 let write_page_size = 4096
@@ -6959,6 +7610,349 @@ let fts_emit ps add_schema_row name spec docs content_rows =
   !shadow_count
 
 
+(* ---- rtree virtual-table export (phase 69) ---- *)
+
+(* sqlite's float coordinate conversion: nearest
+   float32, unless that lies inward of the double, in
+   which case the double is scaled outward by
+   FLT_EPSILON (2^-23) first and then cast.  NaN
+   arrives as 0 (sqlite3_value_double of a NaN real),
+   infinities and subnormals follow the cast. *)
+let rtree_float_coord ~is_min value =
+  let value = if Float.is_nan value then 0.0 else value in
+  let nearest =
+    Int32.float_of_bits (Int32.bits_of_float value)
+  in
+  let inward =
+    if is_min then nearest > value else nearest < value
+  in
+  if not inward then nearest
+  else
+    let eps = 1.1920928955078125e-07 (* 2^-23 *) in
+    let scaled =
+      if is_min then value -. (Float.abs value *. eps)
+      else value +. (Float.abs value *. eps)
+    in
+    Int32.float_of_bits (Int32.bits_of_float scaled)
+
+(* sqlite's rtree_i32 coordinate conversion:
+   sqlite3_value_int (truncate toward zero, saturate
+   to int64) then wrap to 32 bits *)
+let rtree_i32_coord_of_float value =
+  let value = if Float.is_nan value then 0.0 else value in
+  let as_int64 =
+    if value >= 9223372036854775808.0 then Int64.max_int
+    else if value < -9223372036854775808.0 then
+      Int64.min_int
+    else Int64.of_float value
+  in
+  Int64.of_int32 (Int64.to_int32 as_int64)
+
+(* one coordinate cell as a double, sqlite insert
+   conversion: NULL 0, numeric text by prefix.  The
+   one departure: the exact texts "inf"/"-inf" read
+   as infinities, because that is how an imported
+   infinite coordinate lands in duck ("%.17g" Text,
+   phase 53) and the round trip must keep it; sqlite
+   inserting that text would store 0. *)
+let rtree_coord_double = function
+  | Duck_db.Null -> 0.0
+  | Duck_db.Int i -> Int64.to_float i
+  | Duck_db.Text "inf" -> Float.infinity
+  | Duck_db.Text "-inf" -> Float.neg_infinity
+  | Duck_db.Text ("-0" | "-0.0") -> -0.0
+  | Duck_db.Text s -> (
+      match parse_numeric_prefix s with
+      | `Int i -> Int64.to_float i
+      | `Float f -> f)
+
+let rtree_coord_i32 = function
+  | Duck_db.Null -> 0L
+  | Duck_db.Int i -> Int64.of_int32 (Int64.to_int32 i)
+  | Duck_db.Text s -> (
+      match parse_numeric_prefix s with
+      | `Int i -> Int64.of_int32 (Int64.to_int32 i)
+      | `Float f -> rtree_i32_coord_of_float f)
+
+let rtree_create_sql name decl =
+  let column_defs =
+    quote_ident decl.rt_id_column
+    :: List.map quote_ident decl.rt_coord_columns
+    @ List.map
+        (fun cname -> "+" ^ quote_ident cname)
+        decl.rt_aux_columns
+  in
+  Printf.sprintf "CREATE VIRTUAL TABLE %s USING %s(%s)"
+    (quote_ident name)
+    (if decl.rt_i32 then "rtree_i32" else "rtree")
+    (String.concat ", " column_defs)
+
+(* Emit one rtree virtual table and its shadows.
+   [entries] is (id, coordinate values, numeric
+   coordinates, auxiliary write values) per row, ids
+   unique and every min <= max already checked by the
+   caller.  Leaves are filled in first-dimension-min
+   order for locality; levels group evenly at fanout
+   51; nodes are numbered breadth-first from the root
+   (nodeno 1).  Returns the shadow table count (3). *)
+type rtree_node = {
+  rn_depth : int;
+  rn_cells : (int64 * value list * float list) list;
+  rn_children : rtree_node list;
+}
+
+let rtree_emit ps add_schema_row name decl entries =
+  let dims = List.length decl.rt_coord_columns / 2 in
+  let cell_size = 8 + (8 * dims) in
+  let node_size = 4 + (51 * cell_size) in
+  (* tree node: depth, cells (id, values, numeric),
+     child nodes in cell order (leaves: []) *)
+  let build_level level =
+    (* level: (cells, children) groups already chunked
+       to at most 51 cells each; returns the nodes *)
+    List.map
+      (fun (cells, children) ->
+        let depth =
+          match children with
+          | [] -> 0
+          | child :: _ -> child.rn_depth + 1
+        in
+        { rn_depth = depth; rn_cells = cells;
+          rn_children = children })
+      level
+  in
+  let chunk_evenly items =
+    let n = List.length items in
+    if n = 0 then [ [] ]
+    else
+      let groups = (n + 50) / 51 in
+      let base = n / groups in
+      let extra = n mod groups in
+      let rec go i rest =
+        if i >= groups then []
+        else
+          let size = base + if i < extra then 1 else 0 in
+          let rec take k acc rest =
+            if k = 0 then (List.rev acc, rest)
+            else
+              match rest with
+              | [] -> (List.rev acc, [])
+              | x :: xs -> take (k - 1) (x :: acc) xs
+          in
+          let group, rest = take size [] rest in
+          group :: go (i + 1) rest
+      in
+      go 0 items
+  in
+  let bbox_of cells =
+    List.init (2 * dims) (fun k ->
+        let values =
+          List.map (fun (_, _, numeric) -> List.nth numeric k)
+            cells
+        in
+        if k mod 2 = 0 then
+          List.fold_left min Float.infinity values
+        else List.fold_left max Float.neg_infinity values)
+  in
+  let sorted =
+    List.sort
+      (fun (id_a, _, numeric_a, _) (id_b, _, numeric_b, _) ->
+        match
+          Float.compare (List.hd numeric_a)
+            (List.hd numeric_b)
+        with
+        | 0 -> Int64.compare id_a id_b
+        | c -> c)
+      entries
+  in
+  let leaf_cells =
+    List.map
+      (fun (id, values, numeric, _aux) ->
+        (id, values, numeric))
+      sorted
+  in
+  let rec build nodes =
+    (* nodes: one level, left to right; group into
+       parents until a single root remains *)
+    match nodes with
+    | [ root ] -> root
+    | _ ->
+        let parents =
+          chunk_evenly nodes
+          |> List.map (fun children ->
+                 let cells =
+                   List.map
+                     (fun child ->
+                       (* placeholder id, replaced by the
+                          child nodeno at numbering *)
+                       (0L, [], bbox_of child.rn_cells))
+                     children
+                 in
+                 (cells, children))
+          |> build_level
+        in
+        build parents
+  in
+  let root =
+    build
+      (build_level
+         (List.map
+            (fun cells -> (cells, []))
+            (chunk_evenly leaf_cells)))
+  in
+  (* breadth-first numbering from the root *)
+  let node_rows = ref [] in
+  let parent_rows = ref [] in
+  let leaf_of_id = Hashtbl.create 64 in
+  let next_nodeno = ref 1L in
+  let queue = Queue.create () in
+  Queue.add (1L, root) queue;
+  next_nodeno := 2L;
+  while not (Queue.is_empty queue) do
+    let nodeno, node = Queue.take queue in
+    let depth = node.rn_depth in
+    let cells = node.rn_cells in
+    let children = node.rn_children in
+    let child_nodenos =
+      List.map
+        (fun child ->
+          let child_nodeno = !next_nodeno in
+          next_nodeno := Int64.succ child_nodeno;
+          parent_rows :=
+            (child_nodeno, nodeno) :: !parent_rows;
+          Queue.add (child_nodeno, child) queue;
+          child_nodeno)
+        children
+    in
+    let cells =
+      match children with
+      | [] ->
+          List.iter
+            (fun (id, _, _) ->
+              Hashtbl.replace leaf_of_id id nodeno)
+            cells;
+          cells
+      | _ ->
+          List.map2
+            (fun child_nodeno (_, values, numeric) ->
+              (child_nodeno, values, numeric))
+            child_nodenos cells
+    in
+    node_rows := (nodeno, depth, cells) :: !node_rows
+  done;
+  let node_blob depth cells =
+    let buf = Buffer.create node_size in
+    let put16 v =
+      Buffer.add_char buf (Char.chr ((v lsr 8) land 0xff));
+      Buffer.add_char buf (Char.chr (v land 0xff))
+    in
+    let put32 bits =
+      for k = 3 downto 0 do
+        Buffer.add_char buf
+          (Char.chr
+             (Int32.to_int
+                (Int32.logand
+                   (Int32.shift_right_logical bits (8 * k))
+                   0xffl)))
+      done
+    in
+    put16 depth;
+    put16 (List.length cells);
+    List.iter
+      (fun (id, values, numeric) ->
+        for k = 7 downto 0 do
+          Buffer.add_char buf
+            (Char.chr
+               (Int64.to_int
+                  (Int64.logand
+                     (Int64.shift_right_logical id (8 * k))
+                     0xffL)))
+        done;
+        (* interior cells carry no stored values; their
+           box is the numeric bbox, already float32- or
+           int32-exact from the leaves *)
+        let coords =
+          match values with
+          | [] ->
+              List.map
+                (fun f ->
+                  if decl.rt_i32 then Int (Int64.of_float f)
+                  else Float f)
+                numeric
+          | _ -> values
+        in
+        List.iter
+          (function
+            | Float f -> put32 (Int32.bits_of_float f)
+            | Int i -> put32 (Int64.to_int32 i)
+            | _ -> put32 0l)
+          coords)
+      cells;
+    let blob = Buffer.contents buf in
+    blob ^ String.make (node_size - String.length blob) '\000'
+  in
+  add_schema_row "table" name name 0
+    (Some (rtree_create_sql name decl));
+  let shadow suffix sql rows =
+    let rootpage =
+      build_btree ps ~root:None rows
+    in
+    add_schema_row "table" (name ^ suffix) (name ^ suffix)
+      rootpage (Some sql)
+  in
+  let shadow_name suffix =
+    fts_quote_literal (name ^ suffix)
+  in
+  (* _rowid, in id order *)
+  let rowid_rows =
+    entries
+    |> List.sort (fun (a, _, _, _) (b, _, _, _) ->
+           Int64.compare a b)
+    |> List.map (fun (id, _values, _numeric, aux) ->
+           ( id,
+             record_of_values
+               (WNull
+                :: WInt (Hashtbl.find leaf_of_id id)
+                :: aux) ))
+  in
+  shadow "_rowid"
+    (Printf.sprintf
+       "CREATE TABLE %s(rowid INTEGER PRIMARY KEY,nodeno%s)"
+       (shadow_name "_rowid")
+       (String.concat ""
+          (List.mapi
+             (fun i _ -> ",a" ^ string_of_int i)
+             decl.rt_aux_columns)))
+    rowid_rows;
+  (* _node, in nodeno order *)
+  shadow "_node"
+    (Printf.sprintf
+       "CREATE TABLE %s(nodeno INTEGER PRIMARY KEY,data)"
+       (shadow_name "_node"))
+    (!node_rows
+     |> List.sort (fun (a, _, _) (b, _, _) ->
+            Int64.compare a b)
+     |> List.map (fun (nodeno, depth, cells) ->
+            ( nodeno,
+              record_of_values
+                [ WNull;
+                  WBlob
+                    (node_blob
+                       (if nodeno = 1L then depth else 0)
+                       cells) ] )));
+  (* _parent, in nodeno order *)
+  shadow "_parent"
+    (Printf.sprintf
+       "CREATE TABLE %s(nodeno INTEGER PRIMARY KEY,parentnode)"
+       (shadow_name "_parent"))
+    (!parent_rows
+     |> List.sort (fun (a, _) (b, _) ->
+            Int64.compare a b)
+     |> List.map (fun (nodeno, parent) ->
+            ( nodeno,
+              record_of_values [ WNull; WInt parent ] )));
+  3
+
 let write_sqlite_file_with_options db options path =
   let check_name kind name =
     if name = "" then bad ("empty " ^ kind ^ " name in sqlite export");
@@ -7516,8 +8510,12 @@ let write_sqlite_file_with_options db options path =
     let fts_spec_of name =
       List.assoc_opt name options.wo_fts5
     in
+    let rtree_shadow_tables = ref 0 in
+    let rtree_spec_of name =
+      List.assoc_opt name options.wo_rtree
+    in
+    let shadow_names = ref [] in
     (let seen = ref [] in
-     let shadow_names = ref [] in
      List.iter
        (fun (tname, spec) ->
          if not (List.mem tname table_names) then
@@ -7675,6 +8673,12 @@ let write_sqlite_file_with_options db options path =
                     "sqlite export fts5 content table %s \
                      for %s is itself an fts5 table"
                     content_table tname);
+             if rtree_spec_of content_table <> None then
+               bad
+                 (Printf.sprintf
+                    "sqlite export fts5 content table %s \
+                     for %s is itself an rtree table"
+                    content_table tname);
              let content_columns =
                columns_of content_table
              in
@@ -7738,6 +8742,190 @@ let write_sqlite_file_with_options db options path =
                        | _ -> ())
                    | _ -> ())))
        options.wo_fts5);
+    (* rtree specs (phase 69): validate up front, then
+       emit in duck table order in the loop below *)
+    (let seen = ref [] in
+     List.iter
+       (fun (tname, decl) ->
+         if not (List.mem tname table_names) then
+           bad
+             ("sqlite export rtree spec for unknown \
+               table: " ^ tname);
+         if List.mem (lowercase tname) !seen then
+           bad
+             ("sqlite export duplicate rtree spec for \
+               table: " ^ tname);
+         seen := lowercase tname :: !seen;
+         if fts_spec_of tname <> None then
+           bad
+             ("sqlite export table " ^ tname
+              ^ " has both an fts5 and an rtree spec");
+         let n_coords =
+           List.length decl.rt_coord_columns
+         in
+         if n_coords < 2 || n_coords > 10
+            || n_coords mod 2 <> 0
+         then
+           bad
+             (Printf.sprintf
+                "sqlite export rtree table %s has %d \
+                 coordinate columns: only 1..5 dimension \
+                 pairs"
+                tname n_coords);
+         if rtree_columns decl <> columns_of tname then
+           bad
+             (Printf.sprintf
+                "sqlite export rtree columns for %s do \
+                 not match the duck table columns"
+                tname);
+         let lowered =
+           List.map lowercase (rtree_columns decl)
+         in
+         if
+           List.length (List.sort_uniq compare lowered)
+           <> List.length lowered
+         then
+           bad
+             ("sqlite export rtree duplicate column \
+               name in " ^ tname);
+         let conflict what =
+           bad
+             (Printf.sprintf
+                "sqlite export %s for rtree table %s: a \
+                 virtual table takes no %s"
+                what tname what)
+         in
+         if List.mem_assoc tname options.wo_column_types
+         then conflict "declared types";
+         if List.mem_assoc tname options.wo_without_rowid
+         then conflict "WITHOUT ROWID key";
+         if
+           List.mem_assoc tname
+             options.wo_without_rowid_order
+         then conflict "WITHOUT ROWID key order";
+         if List.mem_assoc tname options.wo_constraints
+         then conflict "constraints";
+         if
+           List.exists
+             (fun ix -> ix.wi_table = tname)
+             options.wo_indexes
+         then conflict "indexes";
+         List.iter
+           (fun suffix ->
+             let shadow = tname ^ suffix in
+             if
+               List.exists
+                 (fun other ->
+                   lowercase other = lowercase shadow)
+                 table_names
+               || List.mem (lowercase shadow) !shadow_names
+               || List.exists
+                    (fun ix ->
+                      lowercase ix.wi_name
+                      = lowercase shadow)
+                    options.wo_indexes
+             then
+               bad
+                 (Printf.sprintf
+                    "sqlite export rtree shadow table %s \
+                     collides with an existing table or \
+                     index name"
+                    shadow);
+             shadow_names :=
+               lowercase shadow :: !shadow_names)
+           rtree_shadow_suffixes)
+       options.wo_rtree);
+    let emit_rtree_table name decl =
+      check_name "table" name;
+      if
+        String.length name >= 7
+        && lowercase (String.sub name 0 7) = "sqlite_"
+      then
+        bad
+          ("sqlite export refuses reserved table name: "
+           ^ name);
+      List.iter (check_name "column") (rtree_columns decl);
+      let rows =
+        match Duck_db.select_all db name with
+        | Ok rows -> rows
+        | Error msg -> bad msg
+      in
+      let n_coords = List.length decl.rt_coord_columns in
+      let seen_ids = Hashtbl.create 64 in
+      let entries =
+        List.map
+          (fun cells ->
+            let id =
+              match List.hd cells with
+              | Duck_db.Int i -> i
+              | _ ->
+                  bad
+                    (Printf.sprintf
+                       "sqlite export rtree table %s: id \
+                        column %s holds a non-integer \
+                        value"
+                       name decl.rt_id_column)
+            in
+            if Hashtbl.mem seen_ids id then
+              bad
+                (Printf.sprintf
+                   "sqlite export rtree table %s: \
+                    duplicate id %Ld"
+                   name id);
+            Hashtbl.replace seen_ids id ();
+            let coord_cells =
+              List.filteri
+                (fun i _ -> i >= 1 && i <= n_coords)
+                cells
+            in
+            let aux_cells =
+              List.filteri (fun i _ -> i > n_coords) cells
+            in
+            let values, numeric =
+              if decl.rt_i32 then
+                let coords =
+                  List.map rtree_coord_i32 coord_cells
+                in
+                ( List.map (fun i -> Int i) coords,
+                  List.map Int64.to_float coords )
+              else
+                let coords =
+                  List.mapi
+                    (fun k cell ->
+                      rtree_float_coord
+                        ~is_min:(k mod 2 = 0)
+                        (rtree_coord_double cell))
+                    coord_cells
+                in
+                ( List.map (fun f -> Float f) coords,
+                  coords )
+            in
+            let rec check_pairs k = function
+              | lo :: hi :: rest ->
+                  if lo > hi then
+                    bad
+                      (Printf.sprintf
+                         "sqlite export rtree table %s: \
+                          constraint failed: %s.(%s<=%s)"
+                         name name
+                         (List.nth decl.rt_coord_columns
+                            (2 * k))
+                         (List.nth decl.rt_coord_columns
+                            ((2 * k) + 1)));
+                  check_pairs (k + 1) rest
+              | _ -> ()
+            in
+            check_pairs 0 numeric;
+            ( id, values, numeric,
+              List.map (value_of_cell blob_cells)
+                aux_cells ))
+          rows
+      in
+      total_rows := !total_rows + List.length entries;
+      rtree_shadow_tables :=
+        !rtree_shadow_tables
+        + rtree_emit ps add_schema_row name decl entries
+    in
     let emit_fts_table name spec =
       check_name "table" name;
       if
@@ -7893,9 +9081,10 @@ let write_sqlite_file_with_options db options path =
     in
     List.iter
       (fun name ->
-        match fts_spec_of name with
-        | Some spec -> emit_fts_table name spec
-        | None -> begin
+        match (fts_spec_of name, rtree_spec_of name) with
+        | Some spec, _ -> emit_fts_table name spec
+        | None, Some decl -> emit_rtree_table name decl
+        | None, None -> begin
         check_name "table" name;
         if String.length name >= 7
            && lowercase (String.sub name 0 7) = "sqlite_"
@@ -8810,7 +9999,8 @@ let write_sqlite_file_with_options db options path =
        raise e);
     Ok
       { wr_tables =
-          List.length table_names + !fts_shadow_tables;
+          List.length table_names + !fts_shadow_tables
+          + !rtree_shadow_tables;
         wr_rows = !total_rows;
         wr_pages = n_pages;
         wr_blob_cells = !blob_cells;
@@ -8893,7 +10083,8 @@ let write_sqlite_file_with_options db options path =
                        <> Wfk_not_deferrable)
                      tc.wtc_foreign_keys))
             0 options.wo_constraints;
-        wr_fts5_tables = List.length options.wo_fts5 }
+        wr_fts5_tables = List.length options.wo_fts5;
+        wr_rtree_tables = List.length options.wo_rtree }
   with
   | Bad msg -> Error msg
   | Sys_error msg -> Error msg
@@ -8979,6 +10170,8 @@ type schema_options_report = {
   sor_skipped : (string * string) list; (* object, reason *)
   (* FTS5 virtual tables derived for export (phase 66) *)
   sor_fts5_tables : int;
+  (* rtree virtual tables derived for export (phase 69) *)
+  sor_rtree_tables : int;
 }
 
 type dtok =
@@ -9672,6 +10865,7 @@ type dstate = {
   mutable ds_skipped : (string * string) list;
   mutable ds_index_names : string list;
   mutable ds_fts5 : (string * write_fts5) list;
+  mutable ds_rtree : (string * write_rtree) list;
 }
 
 let dskip st object_ reason =
@@ -10407,7 +11601,7 @@ let write_options_of_sqlite_file path =
           ds_wor_order = []; ds_constraints = [];
           ds_tables = []; ds_converted = [];
           ds_skipped = []; ds_index_names = [];
-          ds_fts5 = [] }
+          ds_fts5 = []; ds_rtree = [] }
       in
       (* index names first, so converted-unique naming
          cannot collide with a declared index *)
@@ -10453,13 +11647,19 @@ let write_options_of_sqlite_file path =
                   (lowercase ti.ti_name)
               then
                 dskip st ti.ti_name
-                  "fts5 shadow table consumed by \
-                   rebuilt virtual table, not derived"
+                  "virtual-table shadow table consumed \
+                   by rebuilt virtual table, not derived"
               else if ti.ti_virtual then
                 (match
                    Hashtbl.find_opt plans
                      (lowercase ti.ti_name)
                  with
+                 | Some (Ok (Rtree_rebuild (decl, _rows))) ->
+                     (* phase 69: a rebuilt rtree table
+                        derives a writer spec and exports
+                        as a virtual table again *)
+                     st.ds_rtree <-
+                       (ti.ti_name, decl) :: st.ds_rtree
                  | Some (Ok rebuild) ->
                      (* phase 66: a rebuilt FTS5 table
                         derives a writer spec and exports
@@ -10500,6 +11700,9 @@ let write_options_of_sqlite_file path =
                              Wfts_external
                                ( content_ti.ti_name,
                                  rowid_column ) )
+                       | Rtree_rebuild _ ->
+                           (* handled above *)
+                           assert false
                      in
                      (* row-level mirror of the import
                         demotion: duplicate or
@@ -10512,7 +11715,8 @@ let write_options_of_sqlite_file path =
                      let row_problem =
                        match rebuild with
                        | Fts_contentful _
-                       | Fts_contentless _ ->
+                       | Fts_contentless _
+                       | Rtree_rebuild _ ->
                            None
                        | Fts_external
                            ( _, _, content_ti, _,
@@ -10648,7 +11852,8 @@ let write_options_of_sqlite_file path =
           wo_constraints = constraints;
           wo_without_rowid_order =
             List.rev st.ds_wor_order;
-          wo_fts5 = List.rev st.ds_fts5 }
+          wo_fts5 = List.rev st.ds_fts5;
+          wo_rtree = List.rev st.ds_rtree }
       in
       let report =
         { sor_tables = List.length tables;
@@ -10674,6 +11879,7 @@ let write_options_of_sqlite_file path =
           sor_converted_uniques =
             List.rev st.ds_converted;
           sor_skipped = List.rev st.ds_skipped;
-          sor_fts5_tables = List.length st.ds_fts5 }
+          sor_fts5_tables = List.length st.ds_fts5;
+          sor_rtree_tables = List.length st.ds_rtree }
       in
       (options, report))

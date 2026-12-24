@@ -475,7 +475,7 @@ let () =
                  wo_without_rowid = [ ("w", [ "a" ]) ];
                  wo_without_rowid_order =
                    [ ("w", [ nocase_desc ]) ];
-                 wo_fts5 = [];
+                 wo_fts5 = []; wo_rtree = [];
                  wo_indexes =
                    [ idx "t_nc" "t" [ "x" ] true
                        ~order:[ nocase ];
