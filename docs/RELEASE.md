@@ -141,5 +141,10 @@
      checksums.txt 与 .debug 分离，CI artifact 缺失已补
      （.tar.gz.sha256 + Linux debuginfo artifact）。签名/
      attestation 仍未做（需证书/发布渠道决策）。
-  6. PIE 重定位膨胀（既定取舍）：保留 PIE/ASLR；非 PIE 省
-     ~4.7MB 的 OCC_NO_PIE 开关已存在，默认不启用。
+  6. PIE 重定位膨胀（分支试验，未进 main）：main 保留 PIE/ASLR。
+     分支 linux-x64-nopie 仅 Linux x64 发版启用 OCC_NO_PIE=1
+     （主二进制+sqrequest，build.sh 与 CI ubuntu-22.04 leg；
+     arm64/macOS/Windows/Android 不变，Android 必须 PIE）。
+     实测 idle 13.3 MiB（提议者机器）/ 19.8 MiB（lion 机器），
+     机器相关、不保证 ≤16 MiB；代价 x64 失 ASLR。合并前须用户
+     决定替换默认还是额外发 nopie 变体包。

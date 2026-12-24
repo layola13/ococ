@@ -39,7 +39,8 @@
  (targets link_flags.sexp)
  (deps link_flags.ml (env_var OCC_STATIC) (env_var OCC_CC_WRAPPER)
   (env_var OCC_EXCLUDE_ALL_SYMBOLS) (env_var OCC_DEAD_STRIP)
-  (env_var OCC_NO_EXPORT_DYNAMIC) (env_var OCC_TERMUX))
+  (env_var OCC_NO_EXPORT_DYNAMIC) (env_var OCC_TERMUX)
+  (env_var OCC_NO_PIE))
  (action
   (with-stdout-to
    link_flags.sexp

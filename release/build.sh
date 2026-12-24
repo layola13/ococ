@@ -105,14 +105,24 @@ if [ "$os" = "linux" ]; then
     # by default: ~46k dynamic symbols plus their relocations cost
     # ~7.7MB and startup time. The app never uses Dynlink (plugins
     # are out-of-process), so link without exported symbols for
-    # release builds, keeping PIE/ASLR (non-PIE would save ~4.7MB
-    # more; revisit when mature). GNU-ld specific, hence
-    # linux-only. The flag goes through bin/link_flags.ml via this
-    # env var: a dune workspace (env (release (link_flags ...)))
-    # is overridden by the executable's own (link_flags (:include
-    # ...)) and silently stopped applying in 0.1.77, growing the
-    # stripped asset from ~22MB to ~30.5MB.
-    OCC_NO_EXPORT_DYNAMIC=1 dune build --profile release bin/main.exe sqrequest/sqrequest.exe
+    # release builds. GNU-ld specific, hence linux-only. The flag
+    # goes through bin/link_flags.ml via this env var: a dune
+    # workspace (env (release (link_flags ...))) is overridden by
+    # the executable's own (link_flags (:include ...)) and silently
+    # stopped applying in 0.1.77, growing the stripped asset from
+    # ~22MB to ~30.5MB.
+    # Branch linux-x64-nopie: Linux x64 additionally links non-PIE
+    # (OCC_NO_PIE=1, both binaries): no .rela.dyn, .data stays clean
+    # and reclaimable; idle RSS measured 13.3 MiB on the proposer's
+    # machine / 19.8 MiB on lion's (machine-dependent, not a
+    # guaranteed <=16 MiB). Cost: no ASLR on this target. arm64 and
+    # every other platform keep PIE; Android must (bionic rejects
+    # ET_EXEC). Main keeps PIE until replace-vs-variant is decided.
+    if [ "$arch" = "x64" ]; then
+        OCC_NO_EXPORT_DYNAMIC=1 OCC_NO_PIE=1 dune build --profile release bin/main.exe sqrequest/sqrequest.exe
+    else
+        OCC_NO_EXPORT_DYNAMIC=1 dune build --profile release bin/main.exe sqrequest/sqrequest.exe
+    fi
 else
     dune build --profile release bin/main.exe sqrequest/sqrequest.exe
 fi

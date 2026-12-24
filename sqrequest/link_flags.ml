@@ -34,6 +34,11 @@ let () =
         | _ -> false
       in
       let flags = ref [] in
+      (* OCC_NO_PIE mirrors bin/link_flags.ml (Linux x64 release
+         branch linux-x64-nopie); the OCC_STATIC branch above
+         already returned, and Termux/bionic rejects ET_EXEC. *)
+      if enabled "OCC_NO_PIE" && not (enabled "OCC_TERMUX") then
+        flags := "-ccopt -no-pie" :: !flags;
       if enabled "OCC_EXCLUDE_ALL_SYMBOLS" then
         flags := "-ccopt -- -ccopt -Wl,--exclude-all-symbols" :: !flags;
       if enabled "OCC_DEAD_STRIP" then

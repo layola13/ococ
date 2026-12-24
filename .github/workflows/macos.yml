@@ -36,6 +36,10 @@ jobs:
       - name: Build (release, size-trimmed)
         env:
           OCC_NO_EXPORT_DYNAMIC: ${{ runner.os == 'Linux' && '1' || '' }}
+          # Branch linux-x64-nopie: non-PIE only on the linux-x64
+          # leg; arm64/macOS keep PIE (Android must, bionic
+          # rejects ET_EXEC). Cost on x64: no ASLR.
+          OCC_NO_PIE: ${{ matrix.os == 'ubuntu-22.04' && '1' || '' }}
           OCC_DEAD_STRIP: ${{ runner.os == 'macOS' && '1' || '' }}
         run: opam exec -- dune build --profile release bin/main.exe sqrequest/sqrequest.exe test/test_platform.exe test/test_spawn.exe test/test_win_tui.exe test/test_sqfind.exe
       - run: ./_build/default/bin/main.exe --version

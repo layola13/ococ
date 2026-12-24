@@ -1,8 +1,12 @@
 (* Link flags for bin/main.exe, selected by environment:
    - OCC_NO_PIE=1 links occ as a position-dependent executable: no
      7 MB .rela.dyn to apply at exec, no ~8 MB of .data dirtied by
-     relocation (static OCaml data is full of pointers). Low-memory
-     release builds; the default stays PIE.
+     relocation (static OCaml data is full of pointers). Tradeoff:
+     no ASLR. Branch linux-x64-nopie enables it for the Linux x64
+     release only (release/build.sh + CI ubuntu-22.04 leg); main
+     keeps PIE until the user decides replace-vs-variant. Measured
+     idle benefit is machine-dependent (13.3 MiB on the proposer's
+     machine, 19.8 MiB on lion's; not a guaranteed <=16 MiB).
    - OCC_NO_EXPORT_DYNAMIC=1 (set by release/build.sh on Linux)
      links without exported symbols: ocamlopt's default -Wl,-E
      exports ~46k dynamic symbols, costing ~7.7 MB of
@@ -21,7 +25,11 @@ let enabled name =
 
 let () =
   let flags = ref [] in
-  if enabled "OCC_NO_PIE" then flags := "-ccopt -no-pie" :: !flags;
+  (* Never combine with OCC_STATIC/OCC_TERMUX: Android bionic
+     rejects ET_EXEC and static-pie already fixes the shape. *)
+  if enabled "OCC_NO_PIE" && not (enabled "OCC_STATIC")
+     && not (enabled "OCC_TERMUX")
+  then flags := "-ccopt -no-pie" :: !flags;
   (* OCC_STATIC=1: musl-static arm64 formal Android build
      (Alpine CI).  Play Termux cannot execve files in the app
      data directory (SELinux W^X, targetSdk >= 29); termux-exec
