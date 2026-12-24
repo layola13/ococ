@@ -17,14 +17,12 @@
    Import now keys logical rows by the coerced value,
    derivation derives the spec, and MATCH/export apply
    affinity then coercion.  The honest bound that
-   remains is duplicate coerced keys: sqlite keeps
-   both index documents under one rowid (docsize
-   last-wins, AND across the pair matches, phrase
-   does not), which this engine does not model, so
-   MATCH/export refuse duplicates by name and
-   derivation skips the spec by name; import still
-   keeps the logical rows, stable, as for duplicate
-   integer keys (phase 65).  Without [column_types]
+   Duplicate coerced keys were the named bound
+   until phase 135: sqlite keeps both index
+   documents under one rowid, and MATCH/export/
+   derivation now model that (see phase 135);
+   import keeps the logical rows, stable, as for
+   duplicate integer keys (phase 65).  Without [column_types]
    MATCH knows no affinity and coerces the cell as
    stored (the phase-79 bound, now for the rowid
    column too).  Synthetic fixture only; never
@@ -58,13 +56,6 @@ let temp_dir label =
   in
   (try Unix.mkdir dir 0o700 with Unix.Unix_error _ -> ());
   dir
-
-let contains s needle =
-  let n = String.length s and m = String.length needle in
-  let rec go i =
-    i + m <= n && (String.sub s i m = needle || go (i + 1))
-  in
-  m = 0 || go 0
 
 let open_sqlite path =
   Duck_backend.set_backend (Some Duck_backend.Sqlite);
@@ -381,7 +372,8 @@ let () =
                        ("body", "TEXT") ]) ]
                 "beta"))
         = [ 1L ]);
-  (* duplicate coerced keys: the named bound *)
+  (* duplicate coerced keys: both documents stay
+     (phase 135) *)
   let dup = Duck_db.open_db () in
   die (Duck_db.create_table dup "src" [ "id"; "body" ]);
   die (Duck_db.create_table dup "ft" [ "body" ]);
@@ -390,14 +382,24 @@ let () =
        [ [ Duck_db.Null; t "alpha common" ];
          [ t "x"; t "beta common" ];
          [ Duck_db.Int 2L; t "gamma common" ] ]);
-  check "duplicate coerced MATCH refused named"
-    (match
-       S.fts_match_query dup "ft" manual_spec
-         ~column_types:manual_types "alpha"
-     with
-     | Error msg -> contains msg "duplicate content_rowid"
-     | Ok _ -> false);
-  check "duplicate coerced export refused named"
+  check "duplicate coerced MATCH both documents"
+    (rowids_of
+       (die
+          (S.fts_match_query dup "ft" manual_spec
+             ~column_types:manual_types "alpha"))
+     = [ 0L ]
+     && rowids_of
+          (die
+             (S.fts_match_query dup "ft" manual_spec
+                ~column_types:manual_types "beta"))
+        = [ 0L ]
+     && rowids_of
+          (die
+             (S.fts_match_query dup "ft" manual_spec
+                ~column_types:manual_types
+                "alpha AND beta"))
+        = [ 0L ]);
+  check "duplicate coerced export succeeds"
     (match
        S.write_sqlite_file_with_options dup
          { S.no_write_options with
@@ -405,10 +407,10 @@ let () =
            wo_fts5 = [ ("ft", manual_spec) ] }
          (Filename.concat dir "dup.db")
      with
-     | Error msg -> contains msg "duplicate content_rowid"
-     | Ok _ -> false);
+     | Ok wr -> wr.S.wr_fts5_tables = 1
+     | Error _ -> false);
   (* the same shape in a sqlite file: import keeps the
-     logical rows (stable), derivation skips by name *)
+     logical rows (stable), derivation derives *)
   let dup_fixture = Filename.concat dir "dup_fixture.db" in
   let ddb = open_sqlite dup_fixture in
   exec_ok ddb
@@ -424,14 +426,14 @@ let () =
     (dreport.S.ir_skipped = []
      && die (Duck_db.select_all dduck "ft_badkey")
         = [ [ t "x" ]; [ t "y" ]; [ t "z" ] ]);
-  let _doptions, dsor =
+  let doptions, dsor =
     die (S.write_options_of_sqlite_file dup_fixture)
   in
-  check "duplicate coerced derivation skips named"
-    (List.exists
-       (fun (name, reason) ->
-         name = "ft_badkey"
-         && contains reason "duplicate content_rowid")
-       dsor.S.sor_skipped);
+  check "duplicate coerced derivation derives"
+    (List.mem_assoc "ft_badkey" doptions.S.wo_fts5
+     && not
+          (List.exists
+             (fun (name, _) -> name = "ft_badkey")
+             dsor.S.sor_skipped));
   Printf.printf "%d/%d ok\n%!" (!total - !failures) !total;
   if !failures > 0 then exit 1

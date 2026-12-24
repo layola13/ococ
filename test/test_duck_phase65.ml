@@ -320,7 +320,7 @@ let () =
      && sor.S.sor_partial_indexes = 0
      && sor.S.sor_foreign_keys = 0
      && sor.S.sor_checks = 0
-     && sor.S.sor_fts5_tables = 8);
+     && sor.S.sor_fts5_tables = 9);
   check "derivation converted uniques named"
     (sor.S.sor_converted_uniques
      = [ "docs_src(source_id)";
@@ -334,7 +334,7 @@ let () =
          "ft_ext2_docsize"; "ft_ext2_config";
          "ft_default_data";
          "ft_default_idx"; "ft_default_docsize";
-         "ft_default_config"; "ft_dup"; "ft_dup_data";
+         "ft_default_config"; "ft_dup_data";
          "ft_dup_idx"; "ft_dup_docsize";
          "ft_dup_config"; "ft_wor_data";
          "ft_wor_idx"; "ft_wor_docsize";
@@ -361,7 +361,8 @@ let () =
             "ft_wor"; "ft_case"; "ft_stale";
             "session_search"; "ft_patch" ])
      && List.map fst options.S.wo_fts5
-        = [ "ft_ext"; "ft_ext2"; "ft_default"; "ft_wor";
+        = [ "ft_ext"; "ft_ext2"; "ft_default"; "ft_dup";
+            "ft_wor";
             "ft_case"; "ft_stale"; "session_search";
             "ft_patch" ]);
   (* ---- export + re-import ---- *)
@@ -377,17 +378,17 @@ let () =
     wr.S.wr_blob_cells wr.S.wr_indexes
     wr.S.wr_affinity_conversions wr.S.wr_without_rowid
     wr.S.wr_constraints;
-  check "export tables=50 (18+8x4 shadows) indexes=2 wor=1 fts5=8"
-    (wr.S.wr_tables = 50 && wr.S.wr_indexes = 2
+  check "export tables=54 (18+9x4 shadows) indexes=2 wor=1 fts5=9"
+    (wr.S.wr_tables = 54 && wr.S.wr_indexes = 2
      && wr.S.wr_without_rowid = 1
-     && wr.S.wr_fts5_tables = 8);
+     && wr.S.wr_fts5_tables = 9);
   let duck2, report2 =
     die (S.import_to_duck exported)
   in
-  check "re-import 18 tables, 32 shadows consumed, nothing skipped"
+  check "re-import 18 tables, 36 shadows consumed, nothing skipped"
     (List.length report2.S.ir_imported = 18
      && report2.S.ir_skipped = []
-     && List.length report2.S.ir_shadow_tables = 32);
+     && List.length report2.S.ir_shadow_tables = 36);
   check "duck snapshots equal cell for cell"
     (snapshots_equal duck duck2
        (List.map fst expected_imported));
@@ -395,10 +396,10 @@ let () =
     die (S.write_options_of_sqlite_file exported)
   in
   check "exported schema derives clean"
-    (sor2.S.sor_tables = 10 && sor2.S.sor_indexes = 2
-     && sor2.S.sor_fts5_tables = 8
+    (sor2.S.sor_tables = 9 && sor2.S.sor_indexes = 2
+     && sor2.S.sor_fts5_tables = 9
      && sor2.S.sor_converted_uniques = []
-     && List.length sor2.S.sor_skipped = 32);
+     && List.length sor2.S.sor_skipped = 36);
   (* ---- unrebuildable external shapes ---- *)
   let bad_fixture name seed_fn =
     let path = Filename.concat dir name in

@@ -10,9 +10,9 @@
    0/1/2 and ascii tokenizers, optional porter,
    prefix indexes, detail full/column/none,
    columnsize on/off, UNINDEXED columns).  Unsupported
-   declarations (categories, contentless,
-   duplicate content_rowid values; non-integer
-   values coerced since phase 80) skip;
+   declarations (categories, contentless;
+   non-integer values coerced since phase 80,
+   duplicate values kept since phase 135) skip;
    trigram derives since phase 68
    the spec by name and the logical table exports as
    an ordinary table, as before.  Contentful rowids
@@ -310,7 +310,9 @@ let () =
                     wf_columns = [ ("b", false) ] } ) ] }
           (manual_duck ()))
        "do not match the duck table columns");
-  check "external duplicate rowid refuses named"
+  (* phase 135: duplicate rowids keep both index
+     documents, export succeeds *)
+  check "external duplicate rowid exports (phase 135)"
     (let d = Duck_db.open_db () in
      die (Duck_db.create_table d "ft" [ "a" ]);
      die (Duck_db.create_table d "src" [ "k"; "a" ]);
@@ -318,16 +320,15 @@ let () =
        (Duck_db.import_rows d "src"
           [ [ Duck_db.Int 5L; Duck_db.Text "hello" ];
             [ Duck_db.Int 5L; Duck_db.Text "hello" ] ]);
-     contains
-       (refusal "dup"
-          { S.no_write_options with
-            wo_fts5 =
-              [ ( "ft",
-                  { docs_spec with
-                    wf_content =
-                      S.Wfts_external ("src", Some "k") } ) ] }
-          d)
-       "duplicate content_rowid value 5");
+     refusal "dup"
+       { S.no_write_options with
+         wo_fts5 =
+           [ ( "ft",
+               { docs_spec with
+                 wf_content =
+                   S.Wfts_external ("src", Some "k") } ) ] }
+       d
+     = "");
   (* phase 80: a non-integer content_rowid coerces as
      sqlite's rebuild coerces it ('x' is rowid 0), so
      the export succeeds instead of refusing *)

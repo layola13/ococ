@@ -13002,3 +13002,128 @@ index 页，_idx pgno 恒偶数，sqlite 在导出文件
   FTS5 导出 doclist index 页，无格式与覆盖
   面变化。候选尾巴余：增量压实、重复强制
   键双文档语义。
+
+## 第一百三十五阶段（2026-12-25，重复强制键双文档语义）
+
+选题理由：phase134 后候选尾巴余增量压实与重复
+强制键双文档两件。增量压实要动 snapshot_plan
+全表物化与段/索引重建（索引段含绝对行偏移，
+前缀尺寸一变即须重建，崩溃恢复面大），一阶段
+安全闭合风险高；重复强制键虽须同改 duck
+MATCH、导出写者与派生三面，但三面共用同一
+合并模型、且有真 sqlite 差分钉死，本阶段闭合。
+只合成数据，未碰真实 opencode.db。
+
+### sqlite 真语义（Python sqlite3 3.45.1 探针）
+
+- external content_rowid 强制后同 rowid 的两
+  （或多）文档并存：逐词后写胜——最后含该词
+  的文档（内容扫描序）整份位置表（全列）胜出，
+  只在早文档出现的词保留。故 AND/列过滤跨对
+  命中、短语按合并位置判（alpha zzz / zzz
+  beta 同 rowid 7："alpha beta" 命中、
+  "alpha zzz" 不命中、"zzz beta" 命中），
+  NEAR/锚点同理；词在两文档都出现时 tf 与
+  位置只算后文档。averages N 与总量计每份
+  文档，_docsize 后文档胜（空后文档长 0、
+  bm25 长度不垫 1），df 只计 rowid 一次。
+- prefix 叶：无适用 prefix 索引时各词位置
+  并集（同位置塌缩，apple apple + apricot
+  ap* tf=2）；有长度不小于查询前缀的 prefix
+  索引时用最小适用长度的 prefix 词自身后写
+  胜 postings 并集（prefix='2' ap*/a* tf=1、
+  app* 仍并集 tf=2；phrase 末词 prefix 同规）。
+- bm25 需读内容行时（detail=column/none 的
+  tf、columnsize=0 的长度）sqlite 按
+  content_rowid 等值（列亲和下比较：TEXT 列
+  比十进制文本、数值/BLOB 列比整数）查内容
+  表，首个匹配行供 tf/长度——只在另一文档的
+  词 tf=0（bm25 -0.0）；无匹配行（'7x'/'7y'
+  双文档、乃至单个 '7x' 强制键）bm25 报
+  database disk image is malformed，rowid-only
+  查询与 detail=full+columnsize=1 不读内容、
+  正常。detail=column 的 df 仍按索引计。
+
+### 机制（lib/sqlite_file.ml，无 duck 格式变更）
+
+- duck MATCH：文档按 rowid 稳定排序后合并为
+  伪文档——逐词与逐 prefix 索引词的后写胜
+  位置表、内容查找行（首个亲和等值匹配）、
+  后文档 _docsize 长；匹配/df 走索引位置，
+  detail!=full 的 tf 走查找行 token，cs0 长度
+  走查找行，命中且无查找行时报 malformed
+  （Other_error、消息逐字 sqlite）。averages
+  仍计全部文档。无 column_types 时亲和未知、
+  按 BLOB 等值查找（phase79 界延续）。
+- 导出写者：external 文档不再拒绝重复键；
+  段构建 postings 带文档序、doclist 逐词只留
+  后文档 postings（prefix 词同），_docsize
+  逐 rowid 只写后文档，averages 计全部。
+- 派生：重复强制键不再点名跳过，spec 照常
+  派生（内容表不可读仍点名跳过）；导入本就
+  留逻辑行、稳定序不变。DUCKDB7 不变，
+  duck_db.ml 未动，sqlite 路径逐字不变。
+- 旧期望随语义更新、计数不变：phase65
+  ft_dup 改派生（fts5 8→9、导出表 50→54、
+  影子 32→36），phase66 重复导出改成功，
+  phase80 重复 MATCH/导出/派生改双文档成功。
+
+### 差分读数（Python sqlite3 3.45.1，合成 fixture）
+
+- phase135 fixture 四张 FTS（full、detail=
+  column、prefix='2'、detail=none+cs0，同
+  重复键内容表）导出文件与 sqlite 自建
+  fixture（full + detail=column）12 条 MATCH
+  （词/短语/AND/NOT/NEAR/prefix/列过滤/OR）
+  rowid 与 bm25 逐项全同，派生再导出同样
+  全同；三文件 integrity_check ok、FK 空、
+  FTS5 integrity-check 全过。副本四表
+  optimize 后读数不变；删首文档（delete
+  命令）后 alpha/red 只剩 rowid 8、beta/blue
+  仍在 7、zzz 消失，插入新文档后 MATCH 与
+  integrity 正常。detail=none+cs0 无查找行
+  在导出文件上同样 malformed。
+- duck MATCH 精确 bm25 钉死：双文档词/短语、
+  common 后写 tf、prefix 并集与索引两形、
+  detail=column 查找 tf（含 -0.0）、cs0 查找
+  长度、空后文档长 0、三重复。
+
+### 诚实界
+
+- 只做 external 重复强制键（及同机制的单个
+  强制键内容查找）；contentful/contentless
+  rowid 本就唯一。文档序以 duck 行序/内容
+  扫描序为准，导入稳定序保之；手工乱序的
+  duck 行按行序后写胜。无 column_types 时
+  查找亲和按 BLOB，TEXT 列 '7' 会误报
+  malformed（既有界）。highlight/snippet
+  duck 无此面。增量压实仍未做。真实
+  opencode.db 未碰，只合成数据；不声称
+  lion 合并门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2，含
+  pty_daemon）。
+- 新增 test_duck_phase135 22/22 ok（双文档
+  MATCH 精确 bm25/短语/AND/NOT/NEAR、common
+  后写、prefix 并集与索引、detail=column
+  查找 tf、无查找 malformed 三形、cs0 查找
+  长度、空后文档、三重复、导出四表/docsize/
+  averages/再导入/派生、fixture 导入/派生/
+  派生导出再导入）。修前同 fixture 2/22。
+- phase19–134 基线 3186 逐个亲跑全过
+  （phase77 本轮序列内 18/18）；
+  加 phase135 共 3208 ok/0 fail。显式 sqlite
+  子集 10/10（OPENCODE_KV_BACKEND=sqlite，
+  第十九阶段清单）。TMPDIR 钉工作区临时
+  目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并
+  门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十四阶段清单不变；本阶段收
+  重复强制键双文档语义，无格式变化。候选
+  尾巴余：增量压实。

@@ -8823,10 +8823,22 @@ let fts_tokenize spec text =
    INTEGER/REAL affinity where storage already
    converted it).  Without [column_types] no affinity
    is known and the cell coerces as stored.  Two
-   documents coercing to one rowid refuse by name:
-   sqlite keeps both index documents under that
-   rowid (docsize last-wins, AND across the pair
-   matches), which this engine does not model. *)
+   documents coercing to one rowid both stay in
+   the index (phase 135, probed 3.45.1): per term
+   the last document containing it wins its
+   position list whole, terms only in earlier
+   documents stay, averages count every document,
+   _docsize and bm25 length are last-document,
+   df counts the rowid once.  A prefix leaf unions
+   its terms' positions unless a configured prefix
+   index at least as long as the query prefix
+   applies, whose own last-wins postings union.
+   When bm25 needs the content row (detail=column
+   or none tf, columnsize=0 length) sqlite looks
+   it up by content_rowid equality under the column
+   affinity -- first match supplies tf/length, no
+   match is "database disk image is malformed",
+   for a lone coerced key too. *)
 type fts_match_hit = { fm_rowid : int64; fm_bm25 : float }
 
 type fts_match_leaf_kind =
@@ -8915,7 +8927,8 @@ let fts_match_query_classified db name spec ?weights
                   (fun (_, unindexed) cell ->
                     tokenize_value unindexed
                       (value_of_cell (ref 0) cell))
-                  spec.wf_columns cells ))
+                  spec.wf_columns cells,
+                None ))
             (rows_of name)
       | Wfts_external (content_table, rowid_column) ->
           let content_columns =
@@ -8949,21 +8962,29 @@ let fts_match_query_classified db name spec ?weights
           let docs =
             List.mapi
               (fun i cells ->
-                let rowid =
+                let rowid, key =
                   match rowid_column with
-                  | None -> Int64.of_int (i + 1)
+                  | None ->
+                      let rowid = Int64.of_int (i + 1) in
+                      (rowid, Some (WInt rowid, Aff_blob))
                   | Some cname ->
                       (* affinity first, then the
-                         rebuild coercion (phase 80) *)
+                         rebuild coercion (phase 80);
+                         the stored value and affinity
+                         also key the bm25 content
+                         lookup (phase 135) *)
+                      let affinity =
+                        affinity_of_decl
+                          (assoc_ci cname decls)
+                      in
                       let stored, _converted =
-                        apply_affinity
-                          (affinity_of_decl
-                             (assoc_ci cname decls))
+                        apply_affinity affinity
                           (value_of_cell (ref 0)
                              (List.nth cells
                                 (col_index cname)))
                       in
-                      fts_rowid_of_write_value stored
+                      ( fts_rowid_of_write_value stored,
+                        Some (stored, affinity) )
                 in
                 ( rowid,
                   List.map
@@ -8982,25 +9003,17 @@ let fts_match_query_classified db name spec ?weights
                           (value_of_cell (ref 0) cell)
                       in
                       tokenize_value unindexed stored)
-                    spec.wf_columns ))
+                    spec.wf_columns,
+                  key ))
               (rows_of content_table)
           in
-          let sorted =
-            List.sort
-              (fun (a, _) (b, _) -> Int64.compare a b)
-              docs
-          in
-          let rec check_unique = function
-            | (a, _) :: ((b, _) :: _ as rest) ->
-                if a = b then
-                  error
-                    "fts5: duplicate content_rowid value %Ld"
-                    a;
-                check_unique rest
-            | _ -> ()
-          in
-          check_unique sorted;
-          sorted
+          (* stable: documents sharing a coerced rowid
+             keep content scan order, which decides
+             per-term last-wins (phase 135) *)
+          List.sort
+            (fun (a, _, _) (b, _, _) ->
+              Int64.compare a b)
+            docs
     in
     (* ---- query parsing ---- *)
     let n = String.length query in
@@ -9358,11 +9371,14 @@ let fts_match_query_classified db name spec ?weights
     if !pos < n then
       error "fts5: syntax error near \"%c\"" query.[!pos];
     (* ---- scoring ---- *)
-    let doc_len (_, columns) =
+    let columns_len columns =
       List.fold_left
         (fun acc tokens -> acc + List.length tokens)
         0 columns
     in
+    let doc_len (_, columns, _) = columns_len columns in
+    (* averages count every document, duplicates
+       included (phase 135) *)
     let total_docs, avg_len =
       match spec.wf_averages with
       | Some blob when blob <> "" -> (
@@ -9398,8 +9414,217 @@ let fts_match_query_classified db name spec ?weights
       String.length token >= String.length prefix
       && String.sub token 0 (String.length prefix) = prefix
     in
-    (* occurrence intervals of one leaf in one column *)
-    let leaf_intervals leaf col tokens =
+    let char_len token =
+      let n = String.length token in
+      let rec go i count =
+        if i >= n then count
+        else
+          let _, len = fts_utf8_decode token i in
+          go (i + len) (count + 1)
+      in
+      go 0 0
+    in
+    let token_prefix token chars =
+      let n = String.length token in
+      let rec go i count =
+        if count = chars then Some (String.sub token 0 i)
+        else if i >= n then None
+        else
+          let _, len = fts_utf8_decode token i in
+          go (i + len) (count + 1)
+      in
+      go 0 0
+    in
+    (* Merged pseudo-documents (phase 135): documents
+       sharing a rowid (external duplicates; every
+       other shape is unique) merge per term -- the
+       last document containing a term wins its
+       (column, position) list whole, likewise per
+       configured prefix-index term.  The tuple is
+       (rowid, term positions, prefix positions,
+       content-lookup columns, _docsize length of
+       the last document).  The lookup columns are
+       the first document whose stored content_rowid
+       equals the rowid under the column affinity
+       (TEXT affinity compares against the decimal
+       text, numeric/blob against the integer), or
+       the document itself for contentful/contentless
+       and the default content rowid. *)
+    let merged_docs =
+      let rec groups acc = function
+        | [] -> List.rev acc
+        | ((rowid, _, _) :: _) as docs ->
+            let rec collect acc = function
+              | ((r, _, _) as doc) :: rest when r = rowid ->
+                  collect (doc :: acc) rest
+              | rest -> (List.rev acc, rest)
+            in
+            let group, rest = collect [] docs in
+            groups (group :: acc) rest
+      in
+      List.map
+        (fun group ->
+          let rowid = match group with
+            | (r, _, _) :: _ -> r
+            | [] -> assert false
+          in
+          let terms = Hashtbl.create 64 in
+          let prefixes = Hashtbl.create 16 in
+          List.iter
+            (fun (_, columns, _) ->
+              let doc_terms = Hashtbl.create 64 in
+              let doc_prefixes = Hashtbl.create 16 in
+              let add table key value =
+                let existing =
+                  Option.value (Hashtbl.find_opt table key)
+                    ~default:[]
+                in
+                Hashtbl.replace table key (value :: existing)
+              in
+              List.iteri
+                (fun col tokens ->
+                  List.iteri
+                    (fun pos token ->
+                      add doc_terms token (col, pos);
+                      List.iter
+                        (fun len ->
+                          match token_prefix token len with
+                          | Some prefix ->
+                              add doc_prefixes (len, prefix)
+                                (col, pos)
+                          | None -> ())
+                        spec.wf_prefix)
+                    tokens)
+                columns;
+              Hashtbl.iter
+                (fun key positions ->
+                  Hashtbl.replace terms key
+                    (List.rev positions))
+                doc_terms;
+              Hashtbl.iter
+                (fun key positions ->
+                  Hashtbl.replace prefixes key
+                    (List.rev positions))
+                doc_prefixes)
+            group;
+          let lookup =
+            List.find_map
+              (fun (_, columns, key) ->
+                match key with
+                | None -> Some columns
+                | Some (stored, affinity) ->
+                    let target =
+                      match affinity with
+                      | Aff_text ->
+                          WText (Int64.to_string rowid)
+                      | Aff_integer | Aff_real
+                      | Aff_numeric | Aff_blob ->
+                          WInt rowid
+                    in
+                    if compare_write_value stored target = 0
+                    then Some columns
+                    else None)
+              group
+          in
+          let last_len =
+            match List.rev group with
+            | last :: _ -> doc_len last
+            | [] -> 0
+          in
+          (rowid, terms, prefixes, lookup, last_len))
+        (groups [] docs)
+    in
+    (* occurrence intervals of one leaf in one column
+       of a merged document, index positions *)
+    let leaf_intervals leaf col (_, terms, prefixes, _, _) =
+      let col_ok =
+        match leaf.fm_columns with
+        | None -> true
+        | Some cols -> List.mem col cols
+      in
+      if not col_ok then []
+      else
+        let in_col positions =
+          List.filter_map
+            (fun (c, pos) ->
+              if c = col then Some pos else None)
+            positions
+        in
+        let term_positions term =
+          match Hashtbl.find_opt terms term with
+          | Some positions -> in_col positions
+          | None -> []
+        in
+        let prefix_positions prefix =
+          let qlen = char_len prefix in
+          let applicable =
+            List.filter (fun len -> len >= qlen)
+              spec.wf_prefix
+            |> List.sort compare
+            |> (function [] -> None | len :: _ -> Some len)
+          in
+          let all =
+            match applicable with
+            | Some len ->
+                Hashtbl.fold
+                  (fun (l, p) positions acc ->
+                    if l = len && is_prefix prefix p then
+                      positions @ acc
+                    else acc)
+                  prefixes []
+            | None ->
+                Hashtbl.fold
+                  (fun term positions acc ->
+                    if is_prefix prefix term then
+                      positions @ acc
+                    else acc)
+                  terms []
+          in
+          List.sort_uniq compare (in_col all)
+        in
+        let intervals =
+          match leaf.fm_kind with
+          | Fm_empty -> []
+          | Fm_term term ->
+              List.map (fun pos -> (pos, pos))
+                (term_positions term)
+          | Fm_prefix prefix ->
+              List.map (fun pos -> (pos, pos))
+                (prefix_positions prefix)
+          | Fm_phrase (phrase, last_prefix) ->
+              let plen = List.length phrase in
+              let sets =
+                List.mapi
+                  (fun j token ->
+                    if j = plen - 1 && last_prefix then
+                      prefix_positions token
+                    else term_positions token)
+                  phrase
+              in
+              (match sets with
+               | [] -> []
+               | first :: _ ->
+                   List.filter_map
+                     (fun start ->
+                       let rec matches j = function
+                         | [] -> true
+                         | set :: rest ->
+                             List.mem (start + j) set
+                             && matches (j + 1) rest
+                       in
+                       if matches 0 sets then
+                         Some (start, start + plen - 1)
+                       else None)
+                     first)
+        in
+        if leaf.fm_anchor then
+          List.filter (fun (start, _) -> start = 0) intervals
+        else intervals
+    in
+    (* occurrence intervals in one column of plain
+       token lists: the content-lookup document,
+       whose tf sqlite counts for detail=column/none *)
+    let leaf_intervals_tokens leaf col tokens =
       let col_ok =
         match leaf.fm_columns with
         | None -> true
@@ -9443,16 +9668,56 @@ let fts_match_query_classified db name spec ?weights
           List.filter (fun (start, _) -> start = 0) intervals
         else intervals
     in
-    (* (unweighted count, weighted tf) of a leaf in a doc *)
-    let leaf_tf leaf (_, columns) =
-      List.fold_left
-        (fun (count, tfw) (col, tokens) ->
-          let here =
-            List.length (leaf_intervals leaf col tokens)
-          in
-          (count + here, tfw +. weights.(col) *. float_of_int here))
-        (0, 0.0)
-        (List.mapi (fun col tokens -> (col, tokens)) columns)
+    let contentless =
+      match spec.wf_content with
+      | Wfts_contentless _ -> true
+      | Wfts_contentful | Wfts_external _ -> false
+    in
+    (* bm25 reads the content row for detail=column/
+       none tf and for columnsize=0 length (external
+       and contentful; contentless never) *)
+    let needs_content =
+      (not contentless)
+      && (spec.wf_detail <> Wfts_detail_full
+          || not spec.wf_columnsize)
+    in
+    (* (index count, weighted tf) of a leaf in a
+       merged document: matching and df are index
+       truth, tf is content truth when sqlite reads
+       the content row for it *)
+    let leaf_tf leaf ((_, _, _, lookup, _) as merged) =
+      let count, tfw =
+        List.fold_left
+          (fun (count, tfw) col ->
+            let here =
+              List.length (leaf_intervals leaf col merged)
+            in
+            ( count + here,
+              tfw +. weights.(col) *. float_of_int here ))
+          (0, 0.0)
+          (List.init n_columns (fun col -> col))
+      in
+      if contentless || spec.wf_detail = Wfts_detail_full
+      then (count, tfw)
+      else
+        (match lookup with
+         | None -> (count, 0.0)
+         | Some columns ->
+             let tfw =
+               List.fold_left
+                 (fun tfw (col, tokens) ->
+                   let here =
+                     List.length
+                       (leaf_intervals_tokens leaf col tokens)
+                   in
+                   tfw
+                   +. weights.(col) *. float_of_int here)
+                 0.0
+                 (List.mapi
+                    (fun col tokens -> (col, tokens))
+                    columns)
+             in
+             (count, tfw))
     in
     let leaves =
       let rec go acc = function
@@ -9473,7 +9738,7 @@ let fts_match_query_classified db name spec ?weights
               (fun acc doc ->
                 if fst (leaf_tf leaf doc) > 0 then acc + 1
                 else acc)
-              0 docs
+              0 merged_docs
           in
           let df = float_of_int df in
           ( leaf.fm_id,
@@ -9482,12 +9747,7 @@ let fts_match_query_classified db name spec ?weights
                  ((total_docs -. df +. 0.5) /. (df +. 0.5))) ))
         leaves
     in
-    let contentless =
-      match spec.wf_content with
-      | Wfts_contentless _ -> true
-      | Wfts_contentful | Wfts_external _ -> false
-    in
-    let contribution doc leaf tfw =
+    let contribution (_, _, _, lookup, last_len) leaf tfw =
       if tfw = 0.0 then 0.0
       else if contentless
               && spec.wf_detail <> Wfts_detail_full
@@ -9499,7 +9759,16 @@ let fts_match_query_classified db name spec ?weights
                (List.filter
                   (fun (_, unindexed) -> not unindexed)
                   spec.wf_columns)
-          else max 1 (doc_len doc)
+          else if not spec.wf_columnsize then
+            (* length of the content-lookup row; a
+               missing row errors at the hit below *)
+            (* no floor at 1: a duplicate pair whose
+               last (or lookup) document is empty
+               scores with length 0, as sqlite does *)
+            (match lookup with
+             | Some columns -> columns_len columns
+             | None -> last_len)
+          else last_len
         in
         List.assoc leaf.fm_id leaf_idf *. tfw *. 2.2
         /. (tfw
@@ -9602,12 +9871,13 @@ let fts_match_query_classified db name spec ?weights
       | Fm_near (distance, operands) ->
           let matched = ref false in
           let tfws = Array.make (List.length operands) 0.0 in
-          List.iteri
-            (fun col tokens ->
+          List.iter
+            (fun col ->
               let col_matched, counts =
                 near_participation distance
                   (List.map
-                     (fun leaf -> leaf_intervals leaf col tokens)
+                     (fun leaf ->
+                       leaf_intervals leaf col doc)
                      operands)
               in
               if col_matched then matched := true;
@@ -9617,7 +9887,7 @@ let fts_match_query_classified db name spec ?weights
                     tfws.(j)
                     +. weights.(col) *. float_of_int count)
                 counts)
-            (snd doc);
+            (List.init n_columns (fun col -> col));
           ( !matched,
             if not !matched then 0.0
             else
@@ -9629,12 +9899,18 @@ let fts_match_query_classified db name spec ?weights
     in
     let hits =
       List.filter_map
-        (fun doc ->
+        (fun ((rowid, _, _, lookup, _) as doc) ->
           let matched, score = eval doc expr in
-          if matched then
-            Some { fm_rowid = fst doc; fm_bm25 = -.score }
+          if matched then begin
+            (* bm25() on a hit whose content row does
+               not look up is sqlite's malformed error
+               (phase 135) *)
+            if needs_content && lookup = None then
+              error "database disk image is malformed";
+            Some { fm_rowid = rowid; fm_bm25 = -.score }
+          end
           else None)
-        docs
+        merged_docs
     in
     Ok
       (List.sort
@@ -9679,18 +9955,35 @@ type fts_doc = int64 * string list list
    lets the leaf packer split a large doclist
    across leaves: the first entry of a fresh chunk
    carries its absolute rowid, later entries carry
-   deltas.  [postings] is (rowid, column, position)
-   in rowid/column/position order. *)
+   deltas.  [postings] is (rowid, document index,
+   column, position) in rowid/document/column/
+   position order.  Documents sharing a rowid
+   (external duplicates, phase 135) keep only the
+   last document's postings for this term, as
+   sqlite's segment merge does. *)
 let fts_doclist_entries detail postings =
   let rec group_docs acc = function
     | [] -> List.rev acc
-    | (rowid, col, pos) :: rest ->
+    | (rowid, _, _, _) :: _ as postings ->
         let rec collect acc = function
-          | (r, c, p) :: rest when r = rowid ->
-              collect ((c, p) :: acc) rest
+          | ((r, _, _, _) as posting) :: rest
+            when r = rowid ->
+              collect (posting :: acc) rest
           | rest -> (List.rev acc, rest)
         in
-        let here, rest = collect [ (col, pos) ] rest in
+        let here, rest = collect [] postings in
+        let last_doc =
+          match List.rev here with
+          | (_, doc, _, _) :: _ -> doc
+          | [] -> assert false
+        in
+        let here =
+          List.filter_map
+            (fun (_, doc, col, pos) ->
+              if doc = last_doc then Some (col, pos)
+              else None)
+            here
+        in
         group_docs ((rowid, here) :: acc) rest
   in
   List.map
@@ -9770,21 +10063,21 @@ let fts_encode_doclist doc_entries =
    All empty when no document has any token. *)
 let fts_build_segment spec docs =
   let postings = Hashtbl.create 1024 in
-  let add term_key rowid col pos =
+  let add term_key rowid doc col pos =
     let existing =
       Option.value (Hashtbl.find_opt postings term_key)
         ~default:[]
     in
     Hashtbl.replace postings term_key
-      ((rowid, col, pos) :: existing)
+      ((rowid, doc, col, pos) :: existing)
   in
-  List.iter
-    (fun (rowid, columns) ->
+  List.iteri
+    (fun doc (rowid, columns) ->
       List.iteri
         (fun col tokens ->
           List.iteri
             (fun pos token ->
-              add ("0" ^ token) rowid col pos;
+              add ("0" ^ token) rowid doc col pos;
               List.iteri
                 (fun index prefix_len ->
                   match
@@ -9795,7 +10088,7 @@ let fts_build_segment spec docs =
                         (String.make 1
                            (Char.chr (0x31 + index))
                          ^ prefix)
-                        rowid col pos
+                        rowid doc col pos
                   | None -> ())
                 spec.wf_prefix)
             tokens)
@@ -10522,15 +10815,31 @@ let fts_emit ps add_schema_row name spec docs content_rows =
          (shadow_name "_docsize")
          (if delete_flag then ", origin INTEGER"
           else ""))
-      (List.map
-         (fun (rowid, columns) ->
-           ( rowid,
-             record_of_values
-               ([ WNull;
-                  WBlob (fts_docsize_blob columns) ]
-                @ if delete_flag then [ WInt 1L ]
-                  else []) ))
-         docs)
+      (* one _docsize row per rowid, last document
+         wins (external duplicates, phase 135);
+         averages above still count every document *)
+      (let rec dedup acc = function
+         | [] -> List.rev acc
+         | (rowid, _) :: _ as docs ->
+             let rec last found = function
+               | ((r, _) as doc) :: rest when r = rowid ->
+                   last doc rest
+               | rest -> (found, rest)
+             in
+             let (rowid, columns), rest =
+               last (List.hd docs) docs
+             in
+             dedup
+               (( rowid,
+                  record_of_values
+                    ([ WNull;
+                       WBlob (fts_docsize_blob columns) ]
+                     @ if delete_flag then [ WInt 1L ]
+                       else []) )
+                :: acc)
+               rest
+       in
+       dedup [] docs)
       (fun ps rows -> build_btree ps ~root:None rows)
   end;
   (* _config *)
@@ -12039,25 +12348,13 @@ let write_sqlite_file_with_options_classified_core db options path =
                   (rowid, columns))
                 rows
             in
-            let sorted =
-              List.sort
+            (* stable sort: documents sharing a coerced
+               rowid keep duck row order and both stay
+               in the index (phase 135) *)
+            ( List.sort
                 (fun (a, _) (b, _) -> Int64.compare a b)
-                docs
-            in
-            let rec check_unique = function
-              | (a, _) :: ((b, _) :: _ as rest) ->
-                  if a = b then
-                    bad
-                      (Printf.sprintf
-                         "sqlite export fts5 table %s: \
-                          duplicate content_rowid value \
-                          %Ld"
-                         name a);
-                  check_unique rest
-              | _ -> ()
-            in
-            check_unique sorted;
-            (sorted, None)
+                docs,
+              None )
       in
       total_rows := !total_rows + List.length docs;
       fts_shadow_tables :=
@@ -14848,14 +15145,11 @@ let write_options_of_sqlite_file_classified path =
                      (* row-level check: non-integer
                         content_rowid values coerce as
                         sqlite's rebuild coerces them
-                        (phase 80) and derive fine, but
-                        duplicate coerced keys have no
-                        faithful virtual-table export
-                        (sqlite keeps both index
-                        documents under one rowid,
-                        docsize last-wins), so the spec
-                        is skipped by name and the
-                        logical table exports plain *)
+                        (phase 80) and duplicate coerced
+                        keys keep both index documents
+                        under one rowid (phase 135), so
+                        both derive; only an unreadable
+                        content table skips the spec *)
                      let row_problem =
                        match rebuild with
                        | Fts_contentful _
@@ -14863,38 +15157,15 @@ let write_options_of_sqlite_file_classified path =
                        | Rtree_rebuild _ ->
                            None
                        | Fts_external
-                           ( _, _, content_ti, _,
-                             Some rowid_index ) -> (
+                           (_, _, content_ti, _, Some _) -> (
                            try
-                             let rows =
-                               scan_table_image img
-                                 content_ti
-                             in
-                             let keys =
-                               List.map
-                                 (fun (_, values) ->
-                                   fts_rowid_of_value
-                                     (Option.value
-                                        (List.nth_opt values
-                                           rowid_index)
-                                        ~default:Null))
-                                 rows
-                             in
-                             let sorted =
-                               List.sort Int64.compare keys
-                             in
-                             let rec dup = function
-                               | a :: (b :: _ as rest) ->
-                                   a = b || dup rest
-                               | _ -> false
-                             in
-                             if dup sorted then
-                               Some
-                                 "duplicate content_rowid values"
-                             else None
+                             ignore
+                               (scan_table_image img
+                                  content_ti);
+                             None
                            with Bad _ ->
                              Some
-                               "content table not                                 readable")
+                               "content table not readable")
                        | Fts_external _ -> None
                      in
                      (match
