@@ -86,6 +86,7 @@ type dialog_request = {
   secret : bool;
   confirm_label : string option;
   cancel_label : string option;
+  danger : bool; (* confirm defaults to Cancel unless false *)
   options : dialog_option list;
   current_index : int option;
   actions : dialog_action list;
@@ -313,6 +314,10 @@ let dialog_request_of_fields ?(size = "medium") ?(centered = false) fields =
        | _ -> false);
     confirm_label = string_field fields "confirmLabel";
     cancel_label = string_field fields "cancelLabel";
+    danger =
+      (match List.assoc_opt "danger" fields with
+       | Some (Json.Bool b) -> b
+       | _ -> true);
     current_index =
       (match List.assoc_opt "currentIndex" fields with
        | Some (Json.Number n) -> int_of_string_opt n

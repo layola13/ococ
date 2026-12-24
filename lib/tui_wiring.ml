@@ -4712,7 +4712,9 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
         match request.kind with
         | "confirm" ->
             (* DialogConfirm: buttons [cancel, confirm] titlecased,
-               confirm active, message muted *)
+               message muted. Cancel is active by default (danger
+               confirm): Enter never destroys by reflex; only an
+               explicit danger=false makes Confirm active. *)
             {
               (Tui_dialog.create ~theme ~color_enabled ~size ~new_designs ~centered:request.centered
                  ~kind:Tui_dialog.Commands ~title:request.title
@@ -4728,7 +4730,8 @@ let rec run ?agent ?model ?provider ?variant ?directory ?color_enabled
                    ]
                  [])
               with
-              Tui_dialog.selected = 1;
+              Tui_dialog.selected =
+                (if request.danger then 0 else 1);
             }
         | "prompt" ->
             (* DialogPrompt: description, textarea placeholder

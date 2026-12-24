@@ -1445,7 +1445,17 @@ let explorer_panel () =
                 (rel ^ if !dirty then " · unsaved" else " · saved")
               ~placeholder:"Search lines" (numbered @ actions)
           with
-          | None -> ()
+          | None ->
+              (* Esc on a dirty buffer must not silently drop
+                 edits: confirm (Cancel default) first *)
+              if
+                (not !dirty)
+                || dialog_confirm ~danger:true ~title:"Close"
+                     ~message:
+                       "Unsaved changes. Close without saving?"
+                     ()
+              then ()
+              else loop ()
           | Some i when i < List.length !lines -> (
               match
                 dialog_select
@@ -1511,7 +1521,7 @@ let explorer_panel () =
               | _ ->
                   if
                     (not !dirty)
-                    || dialog_confirm ~title:"Close"
+                    || dialog_confirm ~danger:true ~title:"Close"
                          ~message:
                            "Unsaved changes. Close without saving?"
                          ()

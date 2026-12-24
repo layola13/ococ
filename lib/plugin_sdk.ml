@@ -764,9 +764,17 @@ let dialog_prompt ~title ?description ?placeholder ?value
   | Json.String s -> Some s
   | _ -> None
 
-let dialog_confirm ~title ?message ?confirm_label ?cancel_label () =
+(* Confirm defaults to Cancel (danger): Enter must never
+   destroy by reflex. Pass ~danger:false only for a benign
+   proceed/cancel choice where Confirm is the safe default. *)
+let dialog_confirm ~title ?message ?confirm_label ?cancel_label
+    ?(danger = true) () =
   let fields =
-    [ ("kind", Json.String "confirm"); ("title", Json.String title) ]
+    [
+      ("kind", Json.String "confirm");
+      ("title", Json.String title);
+      ("danger", Json.Bool danger);
+    ]
     @ (match message with
        | Some m -> [ ("message", Json.String m) ]
        | None -> [])
