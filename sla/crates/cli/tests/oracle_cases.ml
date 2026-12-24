@@ -1460,6 +1460,14 @@ let setups : (string * setup) list = [
   ("run-remote-file-cjk-name", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/中文图.png", "EDGE\000DATA")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("run-remote-file-quote-name", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/a\"b.png", "EDGE\000DATA")]; links = []; stdin = ""; cwd_sub = "cwd" });
   ("run-remote-file-apostrophe-name", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/it's.png", "EDGE\000DATA")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-file-dup-text", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/a.txt", "AAA\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-file-dup-image", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/pic.png", "EDGE\000DATA")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-file-missing-second", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/a.txt", "AAA\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-file-missing-first", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/a.txt", "AAA\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-file-dir-second", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"; "cwd/subdir"]; files = [("cwd/a.txt", "AAA\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-file-image-text", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/pic.png", "EDGE\000DATA"); ("cwd/a.txt", "AAA\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-file-three-images", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/p1.png", "EDGE\000DATA"); ("cwd/p2.gif", "EDGE\000DATA"); ("cwd/p3.webp", "EDGE\000DATA")]; links = []; stdin = ""; cwd_sub = "cwd" });
+  ("run-remote-file-empty-text", { env = [("OPENCODE_DISABLE_MODELS_FETCH", "1"); ("OPENCODE_DISABLE_AUTOUPDATE", "1"); ("OPENCODE_CLI_REMOTE", "runremote-create")]; dirs = ["cwd"; "home"; "tmp"]; files = [("cwd/empty.txt", ""); ("cwd/a.txt", "AAA\n")]; links = []; stdin = ""; cwd_sub = "cwd" });
 ]
 
 let bodies : (string * (unit -> int)) list = [
@@ -6713,5 +6721,29 @@ let bodies : (string * (unit -> int)) list = [
   );
   ("run-remote-file-apostrophe-name", fun () ->
     Cli.run (Array.of_list ("opencode" :: ["run"; "--file"; "it's.png"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-file-dup-text", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--file"; "a.txt"; "--file"; "a.txt"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-file-dup-image", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--file"; "pic.png"; "--file"; "pic.png"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-file-missing-second", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--file"; "a.txt"; "--file"; "nope.txt"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-file-missing-first", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--file"; "nope.txt"; "--file"; "a.txt"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-file-dir-second", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--file"; "a.txt"; "--file"; "subdir"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-file-image-text", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--file"; "pic.png"; "--file"; "a.txt"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-file-three-images", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--file"; "p1.png"; "--file"; "p2.gif"; "--file"; "p3.webp"; "--server"; "https://remote.test:4096"; "hello"]))
+  );
+  ("run-remote-file-empty-text", fun () ->
+    Cli.run (Array.of_list ("opencode" :: ["run"; "--file"; "empty.txt"; "--file"; "a.txt"; "--server"; "https://remote.test:4096"; "hello"]))
   );
 ]
