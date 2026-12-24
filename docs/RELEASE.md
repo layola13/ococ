@@ -186,3 +186,9 @@
      PIE 保留，档位名不等于 mac idle）；linux/win/android
      lite 腿 gate 全绿，数字见各 run log。
 
+  9. 去 no-pie（2026-12-24 用户令）：体积已降下来，lite
+     全平台默认 PIE 保 ASLR，CI nopie 变体腿删除，
+     build.sh --mem 不再隐含 -no-pie。linux lite idle
+     将高于此前 -no-pie 实测（11.11/9.03MiB），idle 步
+     改 print-only。0.1.194 的 linux lite 资产仍是
+     -no-pie 构建，下一版起 PIE。--no-pie 手动 flag 保留。
