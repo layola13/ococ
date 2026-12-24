@@ -5676,4 +5676,149 @@ let () =
          && m.content = [ Message.Text { text = "t54"; native = None } ]
      | _ -> false);
 
+  (* D55 (muse 91032 self-select): type_name across all variants,
+     tool_state_status across all states, interrupted-tools error
+     and empty-response continuation constants, and assistant
+     explicit optional fields. *)
+  let model55 : Message.model_ref =
+    { id = "m55"; providerID = "p55"; variant = Some "v55" }
+  in
+  let base55 = Message.base ~id:"msg_b55" ~time_created:55000L () in
+  let names55 =
+    List.map Message.type_name
+      [
+        Message.user "u55";
+        Message.assistant_text ~agent:"a55" ~model:model55 "t55";
+        Message.system "s55";
+        Message.synthetic "y55";
+        Message.AgentSelected
+          { base = base55; agent = "a55"; previous = Some "a54" };
+        Message.model_selected model55;
+        Message.idle "completed";
+        Message.Compaction
+          {
+            base = base55;
+            reason = "manual";
+            status = Message.Compaction_running { summary = "sum55" };
+          };
+        Message.location_switched
+          { Message.directory = "/d55"; workspaceID = None };
+        Message.skill ~skill:"sk55" ~name:"n55" "body55";
+        Message.shell ~shellID:"sh55" ~command:"true55"
+          ~status:"running" ();
+      ]
+  in
+  check "D55 type_name all variants"
+    (names55
+     = [
+         "user";
+         "assistant";
+         "system";
+         "synthetic";
+         "agent-switched";
+         "model-switched";
+         "idle";
+         "compaction";
+         "location-switched";
+         "skill";
+         "shell";
+       ]);
+  check "D55 tool_state_status streaming"
+    (Message.tool_state_status (Message.Streaming { input = "i55" })
+     = "streaming");
+  check "D55 tool_state_status running"
+    (Message.tool_state_status
+       (Message.Running { input = []; metadata = []; data = None })
+     = "running");
+  check "D55 tool_state_status completed"
+    (Message.tool_state_status
+       (Message.Completed
+          {
+            input = [];
+            content = [ Message.ToolText { text = "ok55" } ];
+            metadata = None;
+          })
+     = "completed");
+  check "D55 tool_state_status error"
+    (Message.tool_state_status
+       (Message.Error
+          {
+            input = [];
+            error = Message.tools_interrupted_error;
+            content = None;
+            metadata = None;
+          })
+     = "error");
+  check "D55 tools_interrupted_error fields"
+    (Message.tools_interrupted_error.type_ = "aborted"
+     && Message.tools_interrupted_error.message
+        = "Tool execution interrupted"
+     && Message.tools_interrupted_error.status = None
+     && Message.tools_interrupted_error.retryAfterMs = None);
+  check "D55 empty_response_continuation exact"
+    (Message.empty_response_continuation
+     = "Your last response was empty. Do not apologize or recap. \
+        Provide the response now.");
+  let retry55 : Message.assistant_retry =
+    { attempt = 2; at = 55123L; error = Message.tools_interrupted_error }
+  in
+  let snap55 : Message.assistant_snapshot =
+    { start = Some "st55"; end_ = Some "en55"; files = Some [ "f55" ] }
+  in
+  let tokens55 : Message.tokens =
+    {
+      input = 1.5;
+      output = 2.5;
+      reasoning = 0.5;
+      cache_read = 3.5;
+      cache_write = 4.5;
+    }
+  in
+  check "D55 assistant explicit fields"
+    (match
+       Message.assistant ~id:"msg_a55" ~time_created:55222L
+         ~credentialID:"cred55" ~snapshot:snap55 ~finish:"stop"
+         ~rawFinish:"end_turn" ~cost:0.25 ~tokens:tokens55
+         ~retry:retry55 ~time_streamed:55333L ~time_completed:55444L
+         ~agent:"a55" ~model:model55
+         [ Message.Text { text = "hi55"; native = None } ]
+     with
+     | Message.Assistant m ->
+         m.base.id = "msg_a55" && m.agent = "a55" && m.model = model55
+         && m.credentialID = Some "cred55" && m.snapshot = Some snap55
+         && m.finish = Some "stop" && m.rawFinish = Some "end_turn"
+         && m.native = None && m.cost = Some 0.25
+         && m.tokens = Some tokens55 && m.error = None
+         && m.retry = Some retry55 && m.time_streamed = Some 55333L
+         && m.time_completed = Some 55444L
+     | _ -> false);
+  check "D55 assistant defaults remainder"
+    (match
+       Message.assistant ~agent:"a55" ~model:model55 []
+     with
+     | Message.Assistant m ->
+         m.snapshot = None && m.rawFinish = None && m.native = None
+         && m.time_streamed = None && m.time_completed = None
+         && m.content = []
+     | _ -> false);
+  check "D55 agent/compaction base_of"
+    (Message.id
+       (Message.AgentSelected
+          { base = base55; agent = "a55"; previous = None })
+     = "msg_b55"
+     && Message.time_created
+          (Message.Compaction
+             {
+               base = base55;
+               reason = "auto";
+               status =
+                 Message.Compaction_failed
+                   {
+                     error = Message.tools_interrupted_error;
+                     cost = None;
+                     tokens = None;
+                   };
+             })
+        = 55000L);
+
   print_endline "test_serve_slice_a ok"
