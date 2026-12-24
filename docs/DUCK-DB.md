@@ -13235,3 +13235,94 @@ fixture 四表（small 10 行在前、big 12000 行约
   变化。候选尾巴余：增量压实后续子步（已物化
   未变表复用、物理写放大消除、目录变长时
   部分复用）。
+
+## 第一百三十七阶段（2026-12-25，增量压实第二子步：已物化未变表帧复用）
+
+选题理由：phase136 后候选尾巴三件中，已物化未变
+表复用边际最高——长驻进程读过大表后每次 journal
+压实仍全量重编码/重排索引，同进程建库保存后更是
+永不复用，这是 OCOC 正常形态；copy_file_range 只
+省物理写（校验仍须读）、目录变长部分复用收益窄，
+均排其后。本阶段无格式变更（DUCKDB7），只合成
+数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+fixture 四表（small 10 行、big 8000 行、mid/plain
+各 2000 行，snapshot 4,329,957B，small/big/mid 带
+id 索引）。冷重开物化 big/mid/plain 后只改 small
+一行压实：修前 reused_tables=0、rebuilt
+4,331,957B 全量重写；同进程建库保存后压实同样
+0 复用；物化后盘上 big 段被改坏一字节，修前压实
+凭内存行静默重写成功、损坏被掩盖。新测试首版
+11/21，复用与损坏八处全红、正确性不变量全绿。
+
+### 机制（lib/duck_db.ml，无格式变更）
+
+- 每表新增 base_layout：物化时 overlay 为空（行与
+  snapshot 逐字一致）保留段布局（偏移/长度/行数/
+  chunk 表，解析行缓存剥空、不留副本）；每次
+  snapshot 重写后按 plan 回填全部物化表布局（新
+  inode/偏移/chunk 表），懒表布局仍在 snap 内。
+- 布局在每个行变异点显式清除：insert（live）、
+  delete_where、raw_map_rows（FK set-null 经此）、
+  FK cascade、keyed_apply（live）、journal 重放
+  I/D/R、reconcile_schema 改列。不只靠 snap_stale
+  （重放 D/R 不设它、只清索引）。overlay 折叠的
+  物化不留布局。
+- reuse_candidates 资格扩到物化表：base_layout
+  在、内存行数合账、其余 phase136 核查（inode/
+  尺寸/magic/header/目录校验、未 stale、无待
+  journal op、索引帧在 snapshot 内、chunk 表
+  一致）逐字不变。复用表内存行保留、仍物化；
+  损坏帧拷贝校验失败分类/措辞、临时文件丢弃、
+  原文件与 journal 不动，同 phase136。sqlite
+  路径逐字不变。
+
+### 读数（合成 fixture）
+
+- 物化未变压实：reused_tables=3、reused
+  4,194,131B、rebuilt 179,560B（含目录内 chunk
+  表）、dead 41,733B；同进程建库保存后压实同为
+  3 表复用；同 db 值第二次压实仍 3 表（布局已
+  刷新新 inode）。
+- 变异排除：mid 键控更新后 small/big/plain 复用、
+  mid 重建；plain insert 后 small/big/mid 复用；
+  journal 重放删除 mid 后 big/plain 复用、删除
+  不复活。重建 big 本身会触发 phase136 死字节
+  回收阈回退全量，属既有口径。
+
+### 诚实界
+
+- 复用字节仍读/校验/写临时文件，物理写放大未
+  消（copy_file_range/reflink 或格式级段共享仍
+  是后续子步）；目录变长整轮回退全量不变（如
+  带 chunk 表的表 insert 使目录长 8B）；载入后
+  新声明索引的表首轮不复用不变。布局记录只加
+  每段一条小记录、无行副本。未在 bear 真实图
+  验证；真实 opencode.db 未碰，只合成数据；不
+  声称 lion 合并门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase137 21/21 ok（同进程复用、
+  物化未变复用 + 仍物化 + lookup/重载完整、二次
+  复用、键控更新/insert/重放删除排除、物化后
+  段损坏失败原文件/journal 不动且不记 stats）。
+  修前首版同 fixture 11/21（见复现）。
+- phase19–136 基线 3236 逐个亲跑全过（phase77
+  18/18，无偶发）；加 phase137 共 3257 ok/0
+  fail。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite，第十九阶段
+  清单）。TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并
+  门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百三十六阶段清单不变；本阶段收增量
+  压实第二子步（已物化未变表复用），无格式
+  变化。候选尾巴余：增量压实后续子步（物理写
+  放大消除、目录变长时部分复用）。

@@ -427,9 +427,23 @@
    snapshot rewrite.  Honest bound: reused bytes are
    still read, verified and written to the temp file --
    what is saved is materialization (RSS), re-encoding
-   and index rebuild, not the physical write; live
-   (already materialized) unchanged tables are not yet
-   reused.  See docs/DUCK-DB.md phase 136.
+   and index rebuild, not the physical write.  See
+   docs/DUCK-DB.md phase 136.
+
+   Phase 137: incremental compaction, second substep.
+   Materializing a table used to drop its snapshot
+   layout, so a long-lived process that had read its
+   big tables re-encoded and re-sorted them at every
+   compaction, and a db built and saved in one process
+   never reused anything.  Each table now records its
+   base-snapshot layout ([base_layout]: segment
+   offsets/lengths/row counts/chunk tables, parsed-row
+   cache stripped) when it materializes unchanged and
+   after every snapshot rewrite; every row-mutation
+   site clears it, and the phase-136 reuse path copies
+   frames of materialized-but-unchanged tables too
+   (their in-memory rows stay).  No format change.
+   See docs/DUCK-DB.md phase 137.
 
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
@@ -505,13 +519,26 @@ type table = {
   ov_replaced : (int, cell list option) Hashtbl.t;
   mutable ov_inserted : cell list list;
   mutable snap_stale : bool;
+  (* Phase 137: base-snapshot segment layout of a
+     materialized table whose rows are unchanged since
+     that snapshot ([st_cache] always stripped empty --
+     only offsets/lengths/row counts/chunk tables are
+     kept, never parsed rows).  Recorded when the table
+     materializes with an empty overlay and after every
+     snapshot rewrite; cleared at every row-mutation
+     site, so [Some _] with [snap = None] proves the
+     in-memory rows are exactly the snapshot rows and
+     compaction may reuse the frames (phase 136 path).
+     Meaningless while [snap] is [Some _] (the lazy
+     layout lives there). *)
+  mutable base_layout : snap_table option;
 }
 
 let make_table name columns rows row_count snap =
   { name; columns; n_columns = List.length columns;
     rows; row_count; snap;
     ov_replaced = Hashtbl.create 16; ov_inserted = [];
-    snap_stale = false }
+    snap_stale = false; base_layout = None }
 
 let overlay_nonempty t =
   Hashtbl.length t.ov_replaced > 0 || t.ov_inserted <> []
@@ -1678,7 +1705,8 @@ let fk_check_parent_key db table columns old row =
 let raw_map_rows db t pairs =
   if List.exists (fun (old, row') -> old <> row') pairs then begin
     invalidate_indexes db t.name;
-    t.snap_stale <- true
+    t.snap_stale <- true;
+    t.base_layout <- None
   end;
   t.rows <- List.map snd pairs;
   List.iter
@@ -1775,6 +1803,7 @@ and fk_cascade_one_classified db parent_name parent_columns removed fk =
                       db.sm_index <- None;
                     invalidate_indexes db child.name;
                     child.snap_stale <- true;
+                    child.base_layout <- None;
                     List.iter
                       (fun row ->
                         journal db (JDelete (child.name, row))
@@ -1880,7 +1909,8 @@ let insert_classified db name cells =
              | Some _ -> t.ov_inserted <- cells :: t.ov_inserted
              | None ->
                  t.rows <- cells :: t.rows;
-                 t.snap_stale <- true);
+                 t.snap_stale <- true;
+                 t.base_layout <- None);
             t.row_count <- t.row_count + 1;
             index_note_insert db t cells;
             (* phase 47: keep a built session_message index
@@ -1955,7 +1985,8 @@ let delete_where_classified db name pred =
             db.sm_index <- None;
           if removed <> [] then begin
             invalidate_indexes db name;
-            t.snap_stale <- true
+            t.snap_stale <- true;
+            t.base_layout <- None
           end;
           List.iter
             (fun row ->
@@ -9909,6 +9940,7 @@ and apply_single_op db payload =
         | None ->
             invalidate_indexes db t.name;
             t.snap_stale <- true;
+            t.base_layout <- None;
             t.rows <- row :: t.rows);
        t.row_count <- t.row_count + 1;
        index_note_insert db t row
@@ -9922,6 +9954,7 @@ and apply_single_op db payload =
         | Ok () -> ()
         | Error e -> raise (Classified_error e));
        invalidate_indexes db t.name;
+       t.base_layout <- None;
        let row = row_of t in
        let rec drop = function
          | [] -> raise (Corrupt "log deletes missing row")
@@ -9935,6 +9968,7 @@ and apply_single_op db payload =
         | Ok () -> ()
         | Error e -> raise (Classified_error e));
        invalidate_indexes db t.name;
+       t.base_layout <- None;
        let old_row = row_of t in
        let new_row = row_of t in
        let rec swap = function
@@ -10207,6 +10241,14 @@ let materialize_impl t =
             in
             if List.length rows <> t.row_count then
               raise (Corrupt "table row count mismatch");
+            (* phase 137: an unchanged materialization
+               keeps the snapshot layout (cache stripped)
+               so compaction can reuse the frames; a
+               folded overlay means the rows differ from
+               the snapshot, so no layout is kept *)
+            t.base_layout <-
+              (if overlay_nonempty t then None
+               else Some { st with st_cache = [||] });
             if overlay_nonempty t then t.snap_stale <- true;
             Hashtbl.clear t.ov_replaced;
             t.ov_inserted <- [];
@@ -14623,6 +14665,7 @@ let keyed_apply db t col prepared =
          prepared
    | None ->
        t.snap_stale <- true;
+       if prepared <> [] then t.base_layout <- None;
        let by_key = Hashtbl.create (max 16 (List.length prepared * 2)) in
        List.iter
          (fun kp -> Hashtbl.replace by_key kp.kp_key kp.kp_new)
@@ -16630,13 +16673,15 @@ let write_atomic path data =
    they always did (replaced base, corrupt segment).
    A table is eligible only when nothing since the base
    snapshot can have changed its logical rows: still
-   lazy with empty overlay, not stale, no pending
-   journal op naming it, segment row counts matching,
-   every declared index carrying a persisted frame
-   inside the snapshot, segment frames inside the
-   snapshot past the old directory, and chunk tables
-   either all absent (unpacked) or all exactly the
-   DUCKDB7 sub-chunk tables (packed). *)
+   lazy with empty overlay, or materialized with a
+   recorded [base_layout] (phase 137; cleared at every
+   row-mutation site, in-memory row count re-checked),
+   not stale, no pending journal op naming it, segment
+   row counts matching, every declared index carrying
+   a persisted frame inside the snapshot, segment
+   frames inside the snapshot past the old directory,
+   and chunk tables either all absent (unpacked) or
+   all exactly the DUCKDB7 sub-chunk tables (packed). *)
 let reuse_candidates db path =
   if
     db.base_format <> 7 || db.base_path <> Some path
@@ -16688,11 +16733,22 @@ let reuse_candidates db path =
             && offset + 4 + len + 8 <= db.snapshot_len
           in
           let reuse t =
-            match t.snap with
+            let layout =
+              match t.snap with
+              | Some st when t.rows = [] -> Some st
+              | None -> (
+                  match t.base_layout with
+                  | Some st
+                    when List.length t.rows = t.row_count ->
+                      Some st
+                  | _ -> None)
+              | Some _ -> None
+            in
+            match layout with
             | Some st
               when st.st_path = path && st.st_format = 7
                    && st.st_ino = Some ino && not t.snap_stale
-                   && t.rows = [] && not (overlay_nonempty t)
+                   && not (overlay_nonempty t)
                    && not (Hashtbl.mem touched t.name) ->
                 let segments = st.st_segments in
                 let rows_ok =
@@ -16937,6 +16993,34 @@ let save_snapshot db path =
         | Some _, Some st ->
             tp.tp_table.snap <- Some { st with st_ino = db.base_ino }
         | _ -> ())
+      plan.pl_tables;
+    (* phase 137: record every table's layout in the new
+       snapshot (plan offsets; chunk tables filled while
+       writing, or the reused directory's) so a later
+       compaction in this process can reuse unchanged
+       materialized tables too.  Reused lazy tables keep
+       their layout in [snap] and get none here. *)
+    List.iter
+      (fun tp ->
+        let t = tp.tp_table in
+        t.base_layout <-
+          (match t.snap with
+           | Some _ -> None
+           | None ->
+               Some
+                 { st_path = path;
+                   st_ino = db.base_ino;
+                   st_format = 7;
+                   st_segments =
+                     Array.mapi
+                       (fun si (_, seg_rows, payload_len) ->
+                         { seg_offset = tp.tp_seg_offsets.(si);
+                           seg_len = payload_len;
+                           seg_rows;
+                           seg_chunks = tp.tp_chunk_tables.(si);
+                           seg_chunk_bytes })
+                       tp.tp_segments;
+                   st_cache = [||] }))
       plan.pl_tables;
     db.last_compaction <-
       Some
@@ -17430,6 +17514,7 @@ let reconcile_schema db =
                   t.rows;
               t.columns <- columns;
               t.n_columns <- List.length columns;
+              t.base_layout <- None;
               go rest
             end)
   in
