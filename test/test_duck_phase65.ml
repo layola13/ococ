@@ -12,9 +12,10 @@
    table.  Rebuilt rows are logical rows, not an FTS
    index: a stale index rebuilds to the content truth.
    Contentless FTS5 (the session_search Compact
-   layout; text lives only in the index) still skips
-   by name with document + shadows imported ordinary,
-   as does every external shape this reader cannot
+   layout) rebuilds from its index leaves as
+   pseudo-text rows since phase 67 (porter stems,
+   document table ordinary, shadows consumed), as
+   does every external shape this reader cannot
    faithfully rebuild (missing/view/virtual/internal/
    own-shadow content, missing declared or
    content_rowid column, WITHOUT ROWID content with
@@ -165,10 +166,7 @@ let expected_imported =
     ("wor_src", 2); ("ft_wor", 2); ("CaseSrc", 2);
     ("ft_case", 2); ("stale_src", 2); ("ft_stale", 2);
     ("session_search_document", 2);
-    ("session_search_data", 4);
-    ("session_search_idx", 2);
-    ("session_search_docsize", 2);
-    ("session_search_config", 1); ("patch_src", 1);
+    ("session_search", 2); ("patch_src", 1);
     ("ft_patch", 1) ]
 
 let shadows_of name =
@@ -179,7 +177,8 @@ let shadows_of name =
 let expected_shadow_tables =
   List.concat_map shadows_of
     [ "ft_ext"; "ft_ext2"; "ft_default"; "ft_dup";
-      "ft_wor"; "ft_case"; "ft_stale"; "ft_patch" ]
+      "ft_wor"; "ft_case"; "ft_stale"; "session_search";
+      "ft_patch" ]
 
 let snapshots_equal db1 db2 names =
   List.for_all
@@ -208,12 +207,8 @@ let () =
     report.S.ir_float_cells;
   check "imported tables exact, rebuilt in schema order"
     (report.S.ir_imported = expected_imported);
-  check "only contentless session_search skips in main"
-    (match report.S.ir_skipped with
-     | [ ("session_search", reason) ] ->
-         contains reason "contentless"
-         && contains reason "content='')"
-     | _ -> false);
+  check "nothing skips in main (compact rebuilds)"
+    (report.S.ir_skipped = []);
   check "consumed shadows exact, schema order"
     (report.S.ir_shadow_tables
      = expected_shadow_tables);
@@ -289,20 +284,22 @@ let () =
        rows (index stale); logical rows hold beta *)
     (die (Duck_db.select_all duck "ft_stale")
      = [ [ Duck_db.Text "alpha" ]; [ Text "beta" ] ]);
-  check "contentless compact layout skips, document+shadows kept"
-    (Duck_db.table_columns duck "session_search" = None
+  check "contentless compact rebuilds pseudo-text, shadows consumed"
+    (die (Duck_db.select_all duck "session_search")
+     = [ [ Duck_db.Text "duck databas note"; Null;
+           Null; Null ];
+         [ Null; Null;
+           Text "how doe the duck databas work";
+           Null ] ]
      && die
           (Duck_db.select_all duck
              "session_search_document")
         = [ [ Duck_db.Int 1L; Text "ses-1";
               Text "ses-1" ];
             [ Int 2L; Text "msg-1"; Text "ses-1" ] ]
-     && Duck_db.table_row_count duck
+     && Duck_db.table_columns duck
           "session_search_data"
-        = 4
-     && Duck_db.table_row_count duck
-          "session_search_docsize"
-        = 2);
+        = None);
   (* ---- derivation mirrors the import plan ---- *)
   let options, sor =
     die (S.write_options_of_sqlite_file fixture)
@@ -317,12 +314,12 @@ let () =
     (String.concat ","
        (List.map fst sor.S.sor_skipped));
   check "derivation counts"
-    (sor.S.sor_tables = 13 && sor.S.sor_indexes = 2
+    (sor.S.sor_tables = 9 && sor.S.sor_indexes = 2
      && sor.S.sor_unique_indexes = 2
      && sor.S.sor_partial_indexes = 0
      && sor.S.sor_foreign_keys = 0
      && sor.S.sor_checks = 0
-     && sor.S.sor_fts5_tables = 7);
+     && sor.S.sor_fts5_tables = 8);
   check "derivation converted uniques named"
     (sor.S.sor_converted_uniques
      = [ "docs_src(source_id)";
@@ -345,7 +342,9 @@ let () =
          "ft_case_config";
          "ft_stale_data"; "ft_stale_idx";
          "ft_stale_docsize"; "ft_stale_config";
-         "session_search";
+         "session_search_data"; "session_search_idx";
+         "session_search_docsize";
+         "session_search_config";
          "ft_patch_data"; "ft_patch_idx";
          "ft_patch_docsize"; "ft_patch_config" ]);
   check "options name no consumed shadow; fts5 names rebuilt"
@@ -359,10 +358,11 @@ let () =
        (expected_shadow_tables
         @ [ "ft_ext"; "ft_ext2"; "ft_default"; "ft_dup";
             "ft_wor"; "ft_case"; "ft_stale";
-            "ft_patch" ])
+            "session_search"; "ft_patch" ])
      && List.map fst options.S.wo_fts5
         = [ "ft_ext"; "ft_ext2"; "ft_default"; "ft_wor";
-            "ft_case"; "ft_stale"; "ft_patch" ]);
+            "ft_case"; "ft_stale"; "session_search";
+            "ft_patch" ]);
   (* ---- export + re-import ---- *)
   let wr =
     die
@@ -376,17 +376,17 @@ let () =
     wr.S.wr_blob_cells wr.S.wr_indexes
     wr.S.wr_affinity_conversions wr.S.wr_without_rowid
     wr.S.wr_constraints;
-  check "export tables=49 (21+7x4 shadows) indexes=2 wor=3 fts5=7"
-    (wr.S.wr_tables = 49 && wr.S.wr_indexes = 2
-     && wr.S.wr_without_rowid = 3
-     && wr.S.wr_fts5_tables = 7);
+  check "export tables=50 (18+8x4 shadows) indexes=2 wor=1 fts5=8"
+    (wr.S.wr_tables = 50 && wr.S.wr_indexes = 2
+     && wr.S.wr_without_rowid = 1
+     && wr.S.wr_fts5_tables = 8);
   let duck2, report2 =
     die (S.import_to_duck exported)
   in
-  check "re-import 21 tables, 28 shadows consumed, nothing skipped"
-    (List.length report2.S.ir_imported = 21
+  check "re-import 18 tables, 32 shadows consumed, nothing skipped"
+    (List.length report2.S.ir_imported = 18
      && report2.S.ir_skipped = []
-     && List.length report2.S.ir_shadow_tables = 28);
+     && List.length report2.S.ir_shadow_tables = 32);
   check "duck snapshots equal cell for cell"
     (snapshots_equal duck duck2
        (List.map fst expected_imported));
@@ -394,10 +394,10 @@ let () =
     die (S.write_options_of_sqlite_file exported)
   in
   check "exported schema derives clean"
-    (sor2.S.sor_tables = 14 && sor2.S.sor_indexes = 2
-     && sor2.S.sor_fts5_tables = 7
+    (sor2.S.sor_tables = 10 && sor2.S.sor_indexes = 2
+     && sor2.S.sor_fts5_tables = 8
      && sor2.S.sor_converted_uniques = []
-     && List.length sor2.S.sor_skipped = 28);
+     && List.length sor2.S.sor_skipped = 32);
   (* ---- unrebuildable external shapes ---- *)
   let bad_fixture name seed_fn =
     let path = Filename.concat dir name in

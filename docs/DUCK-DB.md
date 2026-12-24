@@ -6003,3 +6003,181 @@ sum=4,003,320）full 冷约 0.0007、热约
   fsync 耐久口径差为已定性不降级项；稀疏散布
   gap >1MiB 超稀疏与前两探针随机读未消（phase51
   边界）。
+
+## 第六十七阶段（2026-12-24，contentless FTS5 导入重建 + 虚拟表导出）
+
+自选 contentless：它是 session_search Compact
+旗舰形，此前导入点名 skip、导出不产，是还剩
+清单明记缺口；FTS 真实语料形态同序扩只是扩
+验证既有排序，边际低。只合成数据，无 duck
+格式变更（DUCKDB7），未动 duck_db.ml（与
+defgraph bench 副本逐字相同 cmp 核实）。
+
+### 机制（lib/sqlite_file.ml）
+
+- 导入重建：content='' 且 detail=full、
+  columnsize 开时，解 _data 段叶（segid<<37|pgno，
+  内页与 contentless_delete 墓碑页忽略，活文档
+  以 _docsize rowid 为准）重建逻辑行：每列为
+  索引词按位置序空格连接的伪文本（零词列
+  NULL）。段叶头高字为 doclist 跨叶拆分的
+  重启偏移（[4,restart) 补前叶末条目、
+  [restart,首条目) 为同词新 doclist、绝对
+  rowid 起；拆分可在条目中途）。主索引词
+  '0'^token，prefix 索引词跳过；doclist 奇数
+  位置表头为 'delete' 命令条目（删该词该
+  文档全部 posting）；事件按 (segid,pgno)
+  序应用。contentless_delete 的 _docsize
+  origin 段仍存在时只取该段事件（update 旧版
+  可仍在旧段），否则取全部（已合并段丢弃
+  墓碑 posting）。校验门：每列恢复位置须
+  恰为 0..docsize-1，否则整表点名降级
+  skip、影子普通导入（不静默错读）。降级形
+  点名：detail column/none、columnsize=0、
+  prefix 含长度 1（与主索引合并）、未知
+  选项、影子缺失/形不符、averages 行缺失/
+  坏形、词含空格/NUL（无伪文本形）。
+  trigram 等分词器照常重建伪文本，派生时
+  点名 skip 规格、逻辑行普通导出。
+- 导出本体：写者规格 wf_content 变体
+  （contentful/contentless delete 旗标/
+  external），contentless 产 content=''
+  （旗标时加 contentless_delete=1，_docsize
+  带 origin 列、值 1），无 _content 影子，
+  行重编号 1..N。派生镜像导入计划（校验
+  门在 plan 内，导入与派生同判）：contentless
+  规格 wf_pretokenized（伪文本已是索引词、
+  porter 词干不二次词干，声明仍带分词器供
+  查询侧）且 wf_averages 携带源索引 averages
+  blob 原样（delete/update 后 sqlite averages
+  仍计死版本，携带保 bm25 同分）。手动规格
+  可非 pretokenized 正常分词导出；
+  pretokenized/携带 averages 非 contentless
+  点名拒绝。contentless_delete 的 structure
+  记录带 ff000001 旗标字与长段记录
+  （segid/pgnoFirst/pgnoLast/origin/origin/
+  0/0/文档数）：缺之 sqlite DELETE 只删
+  _docsize、不写墓碑、MATCH 仍命中（探针
+  实证后补齐）。
+- 旧测试随新语义更新、计数：phase63
+  contentless cl 重建伪文本（17→18 ok）、
+  phase65 session_search Compact 重建+派生
+  导出（28 ok 不变）、phase66 ft_compact
+  派生导出、往返快照逐格相等（16 ok 不变）。
+
+### 差分读数（Python sqlite3 3.45.1，合成 fixture）
+
+- phase67 fixture（compact porter rd2
+  contentless_delete 四列、多事务插入+
+  delete+整行 update+同 rowid 重插、负/巨
+  rowid、中文/变音；plain contentless
+  prefix 2 3 + UNINDEXED + delete 命令；
+  6000 文档共词 doclist 跨叶拆分；空表、
+  无词表；trigram；detail=column/
+  columnsize=0/prefix='1' 三降级形）：
+  源/导出 integrity_check ok、FK 空，
+  5 张派生 contentless FTS integrity-check
+  双过；MATCH 30/30 rowid 映射（重编号）
+  同序且 bm25 同分（含短语/前缀/NEAR/^/
+  列过滤/布尔/中文，加权 bm25
+  (3.0,2.0,1.5,1.0) 同分——averages 携带
+  之效，源 averages 计 9 文档、活文档 7）。
+- 导出副本 delete/update/insert（compact）、
+  delete 命令（plain）、optimize（big）后
+  5 张 integrity-check 再过、MATCH 结果
+  正确；手动 contentless_delete 规格导出
+  integrity 过、DELETE 后 MATCH 不再命中。
+- phase65 fixture：session_search Compact
+  源/导出 MATCH 'database' rowid 与 bm25
+  分全同、integrity-check 双过。
+- 往返：导出再导入表集相同、duck 快照
+  逐格相等、导出 schema 再派生得同一
+  FTS 集；降级形导出为普通逻辑/影子表，
+  回程无 skip。
+
+### 诚实界
+
+- 伪文本不是原文：porter 词干/折叠形、
+  UNINDEXED 值、NULL/空/纯标点区别、词间
+  原始分隔皆不存于 contentless 索引，
+  重建不恢复；SELECT contentless 列在真
+  sqlite 本就回 NULL。rowid 重编号 1..N
+  （duck 不带 rowid）。
+- 只重建 detail=full + columnsize 开的
+  contentless；detail column/none（位置/
+  列不存）、columnsize=0（无校验依据）、
+  prefix 长度 1 点名降级，影子不丢。
+  update/delete 残留未合并且 origin 段已
+  不存在时校验门降级（不猜版本）。
+- averages 携带使 bm25 与源同分，但 duck
+  行在导入后被改再导出时 averages 不随
+  行更新（规格携带的索引状态，手动规格
+  默认新算）。automerge 等 config 不携带，
+  导出为 sqlite 默认合并行为；单合成段
+  影子布局非 sqlite 逐字节相同。
+- rtree 等其他虚拟表本体、trigram 与
+  unicode61 categories/tokenchars/separators
+  导出仍未产（派生点名 skip）。真实
+  opencode.db 未碰，只合成 fixture；FTS
+  真实语料同序未验；不声称 lion 合并
+  门槛满足。
+
+defgraph 复测（REPORT phase67 节）：large/DAG
+文件逐字不变（109,996,075B / 3,198,824B，
+cmp 核实），meta 0.0075 / 全行批量 0.0150 /
+单查 0.0147s（6 轮首轮不计中位，phase66
+0.0074/0.0163/0.0169，差异在噪声），校验和
+3,060,878 / batch100 297,151 不变；DAG
+闭包（changed=24000，n=136，
+sum=4,003,320）full 冷约 0.0007、热约
+0.00020s，meta 冷约 0.0006、热约
+0.00017s。无回归（本阶段未动读路径）。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase67 19/19 ok（重建
+  伪文本 exact、delete/update/delete 命令、
+  6000 文档拆分 doclist、三降级形点名、
+  派生规格 exact、往返快照、手动规格与
+  两类点名拒绝）。
+- phase19-66 基线 1858 ok 全过（phase63
+  随新语义 +1），加 phase67 共 1877
+  ok/0 fail（逐个亲跑计数）。显式 sqlite
+  子集（OPENCODE_KV_BACKEND=sqlite）10/10。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足：原生读者覆盖
+  rowid/WOR、UTF-8/UTF-16、WAL、overflow、生成
+  列 STORED、FLOAT（Text 格）、contentful/
+  external-content 逻辑行重建与 contentless
+  索引伪文本重建（校验门、影子吞掉），存量
+  导入已接线；原生写者现可导出 duck 快照为
+  带声明类型、普通/唯一/部分/表达式/DESC/
+  COLLATE 序索引、WITHOUT ROWID 表（含 PK
+  键序）、PK/FK（含 MATCH FULL、DEFERRABLE
+  三形）/CHECK/NOT NULL/DEFAULT/AUTOINCREMENT
+  约束的 sqlite 文件，并产支持子集 FTS5
+  虚拟表本体 + 影子索引（contentful/
+  external/contentless 含 contentless_delete，
+  porter/unicode61/ascii、prefix、detail
+  三形、columnsize、UNINDEXED；真 sqlite
+  MATCH/bm25 同序同分合成差分已钉），写者
+  选项可由源库 schema 派生且镜像导入计划
+  （真实形态合成全表往返已差分，见本阶段
+  界）；duck FTS 标准语法面现含短语/前缀/
+  布尔/列过滤/NEAR/^/列集/列组并合成同序。
+  仍缺 rtree 等虚拟表本体、contentless
+  detail column/none 与 columnsize=0 重建、
+  trigram 与 unicode61 categories/tokenchars/
+  separators 形、真实 opencode.db 本体差分、
+  FTS 真实语料同序、列级 COLLATE/UNIQUE
+  原形、MATCH PARTIAL、AST 外表达式函数。
+- sqlite3 CLI 子进程：存量导入已摘除；仍在显式
+  --db sqlite、stray/legacy SQL 读者与 v1/next
+  legacy 源，未动。
+- bear 真实图 sync/hash 复测、断电耐久未验；逐次
+  fsync 耐久口径差为已定性不降级项；稀疏散布
+  gap >1MiB 超稀疏与前两探针随机读未消（phase51
+  边界）。

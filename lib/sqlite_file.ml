@@ -1638,14 +1638,26 @@ let parse_fts5_decl sql =
    which sqlite does not create for it, so an ordinary
    <name>_content table is never swallowed) and reports
    it in [ir_shadow_tables] instead of polluting duck
-   as separate tables.  This rebuilds logical rows, not
-   the FTS index: no MATCH/bm25 state is carried over,
-   and a stale index (content rows inserted without
-   the layout triggers) rebuilds to the content truth,
-   not to what MATCH would have answered.  Every other
-   virtual table (contentless FTS5 -- its text lives
-   only in the index and is not recoverable as rows,
-   the session_search Compact layout -- rtree, other
+   as separate tables.  Phase 67: a contentless FTS5
+   table (content='' -- the session_search Compact
+   layout) is rebuilt from its index segment leaves
+   when detail=full and columnsize is on: the logical
+   row per live docsize rowid holds, per column, the
+   indexed terms in position order joined by spaces
+   (Null when the column has no terms) -- pseudo-text,
+   not the original text (porter stems and folded
+   forms, UNINDEXED values and NULL/empty/punctuation
+   distinctions are not stored in a contentless
+   index).  The reconstruction is validation-gated:
+   per column the recovered positions must be exactly
+   0..docsize-1, else the plan demotes to a named
+   skip and the shadows import as ordinary tables.
+   This rebuilds logical rows, not the FTS index: no
+   MATCH/bm25 state is carried over, and a stale index
+   (content rows inserted without the layout triggers)
+   rebuilds to the content truth, not to what MATCH
+   would have answered.  Every other virtual table
+   (rtree, other
    modules, unparseable declaration, _content shape
    mismatch, external content that is missing, a view,
    virtual, sqlite-internal, its own shadow, missing a
@@ -1674,6 +1686,13 @@ type fts_rebuild =
   | Fts_external of
       (string * bool) list * (string * string) list
       * table_info * int list * int option
+  (* declared columns, options, contentless_delete
+     flag, reconstructed pseudo-text rows in rowid
+     order, source averages blob (phase 67;
+     validation already passed) *)
+  | Fts_contentless of
+      (string * bool) list * (string * string) list
+      * bool * value list list * string
 
 let contentful_shadow_suffixes =
   [ "_data"; "_idx"; "_content"; "_docsize"; "_config" ]
@@ -1681,13 +1700,732 @@ let contentful_shadow_suffixes =
 let external_shadow_suffixes =
   [ "_data"; "_idx"; "_docsize"; "_config" ]
 
+(* Phase 67: contentless reconstruction.  Segment
+   leaves live in _data at id (segid lsl 37) lor pgno
+   (pgno with bit 36 set is an interior page, ignored:
+   every leaf is its own _data row; ids with segid
+   >= 65536 are contentless_delete tombstone pages,
+   ignored -- live documents are the _docsize rows).
+   A leaf is a 4-byte header, term entries and a
+   footer of varint entry-offset deltas; the footer
+   offset is the header's low 16 bits (sqlite leaves
+   are ~4052 bytes), or the whole 32 bits for the
+   oversized single-doclist leaves this writer
+   produces.  When a doclist splits across leaves
+   (at any byte boundary, even inside one document
+   entry) the next leaf's header high word is the
+   restart offset (>= 5): bytes [4, restart)
+   complete the previous leaf's last doclist entry
+   and a fresh doclist for the same term, absolute
+   rowid first, runs from restart to the first
+   footer entry.  Entries are prefix-compressed
+   terms
+   ('0' ^ token for the main index, a higher lead
+   byte for prefix indexes, skipped) followed by a
+   doclist: signed rowid deltas, each with a position
+   list (header varint = 2 * byte length; an odd
+   header is a 'delete' command entry for that term
+   and document, no position bytes).  Position bytes
+   are varints: 1 switches column (next varint is the
+   column delta), otherwise position delta + 2.
+   Events apply in (segid, pgno) order; a delete
+   event removes the term's postings in the document.
+   With contentless_delete the _docsize origin column
+   names the segment holding the live version: when
+   that segment still exists only its events count
+   for the document (an update's old version may
+   still sit in an older segment), otherwise all
+   events count (the version was merged into another
+   segment, which drops tombstoned postings).  Either
+   way the docsize validation below is the gate. *)
+type cl_event =
+  | Cl_post of int64 * string * int64 * (int * int) list
+  (* segid, token, rowid, (column, position) list *)
+  | Cl_delete of int64 * string * int64
+
+let reconstruct_contentless img ti decl_columns options
+    find_ti =
+  let n_columns = List.length decl_columns in
+  let skip detail =
+    Error
+      ("virtual table (module fts5): contentless \
+        (content='') " ^ detail
+       ^ "; shadow tables imported as ordinary tables")
+  in
+  let option_values name =
+    List.filter_map
+      (fun (k, v) -> if k = name then Some v else None)
+      options
+  in
+  let known =
+    [ "content"; "tokenize"; "prefix"; "detail";
+      "columnsize"; "contentless_delete" ]
+  in
+  match
+    List.find_opt
+      (fun (k, _) -> not (List.mem k known))
+      options
+  with
+  | Some (k, _) -> skip ("option " ^ k ^ " not rebuilt")
+  | None -> (
+      let single name =
+        match option_values name with
+        | [] -> Ok None
+        | [ v ] -> Ok (Some (lowercase v))
+        | _ -> Error ("duplicate option " ^ name)
+      in
+      let ( let* ) = Result.bind in
+      let* detail = single "detail" in
+      let* columnsize = single "columnsize" in
+      let* delete_flag = single "contentless_delete" in
+      let* prefix = single "prefix" in
+      match (detail, columnsize, delete_flag) with
+      | Some ("column" | "none"), _, _ ->
+          skip
+            "detail is not full (positions not stored), \
+             not rebuilt"
+      | Some other, _, _
+        when other <> "full" ->
+          skip ("detail=" ^ other ^ " not rebuilt")
+      | _, Some "0", _ ->
+          skip
+            "columnsize=0 (no _docsize to validate \
+             against), not rebuilt"
+      | _, Some other, _
+        when other <> "1" ->
+          skip ("columnsize=" ^ other ^ " not rebuilt")
+      | _, _, Some other
+        when other <> "0" && other <> "1" ->
+          skip
+            ("contentless_delete=" ^ other
+             ^ " not rebuilt")
+      | _ -> (
+          let delete_flag = delete_flag = Some "1" in
+          let prefix_bad =
+            match prefix with
+            | None -> None
+            | Some value ->
+                let parts =
+                  List.filter
+                    (fun s -> s <> "")
+                    (String.split_on_char ' ' value)
+                in
+                if
+                  List.exists
+                    (fun part ->
+                      match int_of_string_opt part with
+                      | Some len -> len <= 1 || len > 64
+                      | None -> true)
+                    parts
+                then
+                  Some
+                    ("prefix='" ^ value
+                     ^ "' not rebuilt (a length-1 prefix \
+                        index merges with the main index)")
+                else None
+          in
+          match prefix_bad with
+          | Some detail -> skip detail
+          | None -> (
+              let shadow suffix =
+                find_ti (ti.ti_name ^ suffix)
+              in
+              match
+                ( shadow "_data", shadow "_idx",
+                  shadow "_docsize", shadow "_config" )
+              with
+              | Some data_ti, Some idx_ti, Some docsize_ti,
+                Some config_ti
+                when (not data_ti.ti_virtual)
+                     && (not idx_ti.ti_virtual)
+                     && (not docsize_ti.ti_virtual)
+                     && (not config_ti.ti_virtual)
+                     && (not data_ti.ti_without_rowid)
+                     && (not docsize_ti.ti_without_rowid)
+                     && List.map lowercase
+                          data_ti.ti_columns
+                        = [ "id"; "block" ]
+                     && List.map lowercase idx_ti.ti_columns
+                        = [ "segid"; "term"; "pgno" ]
+                     && List.map lowercase
+                          config_ti.ti_columns
+                        = [ "k"; "v" ]
+                     && (let cols =
+                           List.map lowercase
+                             docsize_ti.ti_columns
+                         in
+                         cols = [ "id"; "sz" ]
+                         || cols = [ "id"; "sz"; "origin" ])
+                -> (
+                  try
+                    let blob_of = function
+                      | Blob s | Text s -> s
+                      | _ -> bad "shadow cell is not a blob"
+                    in
+                    let varint_opt s pos =
+                      try Some (varint s pos)
+                      with Bad _ -> None
+                    in
+                    (* live documents: rowid -> per-column
+                       token counts, origin segment *)
+                    let docs = Hashtbl.create 64 in
+                    List.iter
+                      (fun (rowid, values) ->
+                        let sz =
+                          match values with
+                          | _ :: sz :: _ -> blob_of sz
+                          | _ -> bad "bad _docsize row"
+                        in
+                        let origin =
+                          match values with
+                          | _ :: _ :: Int origin :: _ ->
+                              Some origin
+                          | _ -> None
+                        in
+                        let counts = ref [] in
+                        let pos = ref 0 in
+                        for _ = 1 to n_columns do
+                          match varint_opt sz !pos with
+                          | Some (count, next) ->
+                              if
+                                count < 0L
+                                || count > 100000000L
+                              then
+                                bad "bad _docsize count";
+                              counts :=
+                                Int64.to_int count
+                                :: !counts;
+                              pos := next
+                          | None -> bad "bad _docsize blob"
+                        done;
+                        if !pos <> String.length sz then
+                          bad "trailing _docsize bytes";
+                        Hashtbl.replace docs rowid
+                          (List.rev !counts, origin))
+                      (scan_table_image img docsize_ti);
+                    (* segment leaves in order; the
+                       averages row (id 1) is carried
+                       verbatim for the export spec *)
+                    let averages = ref None in
+                    let leaves =
+                      scan_table_image img data_ti
+                      |> List.filter_map
+                           (fun (id, values) ->
+                             if id = 1L then
+                               (match values with
+                                | _ :: block :: _ ->
+                                    averages :=
+                                      Some (blob_of block)
+                                | _ -> bad "bad _data row");
+                             let segid =
+                               Int64.shift_right_logical id
+                                 37
+                             in
+                             let pgno =
+                               Int64.logand id
+                                 0x1fffffffffL
+                             in
+                             if
+                               segid = 0L
+                               || segid >= 65536L
+                               || pgno >= 0x1000000000L
+                             then None
+                             else
+                               match values with
+                               | _ :: block :: _ ->
+                                   Some
+                                     ( segid, pgno,
+                                       blob_of block )
+                               | _ ->
+                                   bad "bad _data row")
+                      |> List.sort
+                           (fun (a, b, _) (c, d, _) ->
+                             match Int64.compare a c with
+                             | 0 -> Int64.compare b d
+                             | n -> n)
+                    in
+                    let segids =
+                      List.sort_uniq Int64.compare
+                        (List.map
+                           (fun (segid, _, _) -> segid)
+                           leaves)
+                    in
+                    let events = ref [] in
+                    (* last term of the previous leaf of
+                       the current segment, for a
+                       split-doclist resume region *)
+                    let last_term = ref None in
+                    (* doclist byte chunks per term: a
+                       doclist can split across leaves at
+                       any byte boundary (even inside one
+                       document entry), so chunks for one
+                       term in one segment are concatenated
+                       before parsing *)
+                    let chunks = ref [] in
+                    let add_chunk segid token bytes =
+                      chunks :=
+                        (segid, token, [ bytes ]) :: !chunks
+                    in
+                    let resume_chunk bytes =
+                      match !chunks with
+                      | (segid, token, parts) :: rest ->
+                          chunks :=
+                            ( segid, token,
+                              bytes :: parts )
+                            :: rest
+                      | [] ->
+                          bad
+                            "split doclist with no \
+                             previous leaf"
+                    in
+                    (* doclist parser, over the
+                       concatenated bytes of one term *)
+                    let doclist segid token leaf =
+                      let stop = String.length leaf in
+                      let pos = ref 0 in
+                      let rowid = ref 0L in
+                      let read () =
+                        match varint_opt leaf !pos with
+                        | Some (v, next)
+                          when next <= stop ->
+                            pos := next;
+                            v
+                        | _ -> bad "truncated doclist"
+                      in
+                      while !pos < stop do
+                        rowid :=
+                          Int64.add !rowid (read ());
+                        let header = read () in
+                        if Int64.logand header 1L = 1L
+                        then begin
+                          if token <> None then
+                            events :=
+                              Cl_delete
+                                ( segid,
+                                  Option.get token,
+                                  !rowid )
+                              :: !events
+                        end
+                        else begin
+                          let byte_len =
+                            Int64.to_int
+                              (Int64.shift_right_logical
+                                 header 1)
+                          in
+                          let pos_stop = !pos + byte_len in
+                          if pos_stop > stop then
+                            bad "doclist overruns leaf";
+                          let positions = ref [] in
+                          let col = ref 0 in
+                          let prev_pos = ref 0 in
+                          while !pos < pos_stop do
+                            let v = read () in
+                            if v = 1L then begin
+                              let delta = read () in
+                              col :=
+                                !col + Int64.to_int delta;
+                              if
+                                !col < 0
+                                || !col >= n_columns
+                              then
+                                bad
+                                  "doclist column out \
+                                   of range";
+                              prev_pos := 0
+                            end
+                            else if v >= 2L then begin
+                              let p =
+                                !prev_pos
+                                + Int64.to_int v - 2
+                              in
+                              if p < 0 then
+                                bad "bad doclist position";
+                              positions :=
+                                (!col, p) :: !positions;
+                              prev_pos := p
+                            end
+                            else
+                              bad "bad doclist position \
+                                   varint"
+                          done;
+                          if !pos <> pos_stop then
+                            bad "doclist length mismatch";
+                          (match token with
+                           | Some token ->
+                               events :=
+                                 Cl_post
+                                   ( segid, token, !rowid,
+                                     List.rev !positions )
+                                 :: !events
+                           | None -> ())
+                        end
+                      done
+                    in
+                    List.iter
+                      (fun (segid, _pgno, leaf) ->
+                        let len = String.length leaf in
+                        if len < 4 then bad "short segment leaf";
+                        let footer32 =
+                          Int64.to_int (u32be leaf 0)
+                        in
+                        let footer, resume_at =
+                          if footer32 >= 4 && footer32 <= len
+                          then (footer32, None)
+                          else
+                            let footer = u16be leaf 2 in
+                            if footer < 4 || footer > len
+                            then bad "bad segment leaf header";
+                            let word0 = u16be leaf 0 in
+                            ( footer,
+                              if word0 = 0 then None
+                              else if word0 >= 5 then
+                                Some word0
+                              else
+                                bad
+                                  "bad segment leaf \
+                                   header" )
+                        in
+                        (* footer entry offsets *)
+                        let offsets = ref [] in
+                        let pos = ref footer in
+                        let prev = ref 0 in
+                        while !pos < len do
+                          match varint_opt leaf !pos with
+                          | Some (delta, next) ->
+                              prev :=
+                                !prev + Int64.to_int delta;
+                              if
+                                !prev < 4
+                                || !prev >= footer
+                              then
+                                bad "bad leaf entry offset";
+                              offsets := !prev :: !offsets;
+                              pos := next
+                          | None -> bad "bad leaf footer"
+                        done;
+                        let offsets = List.rev !offsets in
+                        let first_offset =
+                          match offsets with
+                          | first :: _ -> first
+                          | [] -> footer
+                        in
+                        (* split-doclist resume: bytes
+                           [4, resume_at) complete the
+                           previous leaf's last doclist
+                           entry; a fresh doclist for the
+                           same term (absolute rowid
+                           first) runs [resume_at,
+                           first_offset) *)
+                        (match resume_at with
+                         | Some start
+                           when start <= first_offset -> (
+                             match !last_term with
+                             | Some (last_segid, term)
+                               when last_segid = segid ->
+                                 resume_chunk
+                                   (String.sub leaf 4
+                                      (start - 4));
+                                 add_chunk segid
+                                   (if term.[0] = '0' then
+                                      Some
+                                        (String.sub term 1
+                                           (String.length
+                                              term
+                                            - 1))
+                                    else None)
+                                   (String.sub leaf start
+                                      (first_offset - start))
+                             | _ ->
+                                 bad
+                                   "split doclist with no \
+                                    previous leaf")
+                         | Some _ ->
+                             bad "bad split-doclist leaf"
+                         | None ->
+                             if first_offset <> 4 then
+                               bad
+                                 "leaf entries do not \
+                                  start at offset 4");
+                        (* entries *)
+                        let prev_term = ref None in
+                        let spans =
+                          let rec go = function
+                            | [] -> []
+                            | [ last ] ->
+                                [ (last, footer) ]
+                            | a :: (b :: _ as rest) ->
+                                (a, b) :: go rest
+                          in
+                          go offsets
+                        in
+                        List.iter
+                          (fun (start, stop) ->
+                            let pos = ref start in
+                            let read () =
+                              match varint_opt leaf !pos with
+                              | Some (v, next)
+                                when next <= stop ->
+                                  pos := next;
+                                  v
+                              | _ -> bad "truncated leaf entry"
+                            in
+                            let term =
+                              match !prev_term with
+                              | None ->
+                                  let term_len =
+                                    Int64.to_int (read ())
+                                  in
+                                  if
+                                    term_len < 1
+                                    || !pos + term_len > stop
+                                  then
+                                    bad "bad leaf term";
+                                  let term =
+                                    String.sub leaf !pos
+                                      term_len
+                                  in
+                                  pos := !pos + term_len;
+                                  term
+                              | Some prev ->
+                                  let common =
+                                    Int64.to_int (read ())
+                                  in
+                                  let suffix_len =
+                                    Int64.to_int (read ())
+                                  in
+                                  if
+                                    common < 0
+                                    || common
+                                       > String.length prev
+                                    || suffix_len < 0
+                                    || !pos + suffix_len
+                                       > stop
+                                  then
+                                    bad "bad leaf term";
+                                  let term =
+                                    String.sub prev 0 common
+                                    ^ String.sub leaf !pos
+                                        suffix_len
+                                  in
+                                  pos := !pos + suffix_len;
+                                  term
+                            in
+                            prev_term := Some term;
+                            if term = "" then
+                              bad "empty leaf term";
+                            let lead = term.[0] in
+                            if lead = '0' then begin
+                              let token =
+                                String.sub term 1
+                                  (String.length term - 1)
+                              in
+                              if
+                                token = ""
+                                || String.contains token ' '
+                                || String.contains token
+                                     '\000'
+                              then
+                                bad
+                                  "indexed term has no \
+                                   pseudo-text form";
+                              add_chunk segid (Some token)
+                                (String.sub leaf !pos
+                                   (stop - !pos))
+                            end
+                            else if lead > '0' then
+                              (* prefix index: parse and
+                                 discard *)
+                              add_chunk segid None
+                                (String.sub leaf !pos
+                                   (stop - !pos))
+                            else bad "bad leaf term lead byte")
+                          spans;
+                        (match !prev_term with
+                         | Some term ->
+                             last_term :=
+                               Some (segid, term)
+                         | None -> ()))
+                      leaves;
+                    List.iter
+                      (fun (segid, token, parts) ->
+                        doclist segid token
+                          (String.concat ""
+                             (List.rev parts)))
+                      (List.rev !chunks);
+                    (* assemble live documents and
+                       validate against _docsize *)
+                    let events = List.rev !events in
+                    let events_by_doc = Hashtbl.create 64 in
+                    List.iter
+                      (fun event ->
+                        let doc =
+                          match event with
+                          | Cl_post (_, _, d, _) -> d
+                          | Cl_delete (_, _, d) -> d
+                        in
+                        let existing =
+                          Option.value
+                            (Hashtbl.find_opt events_by_doc
+                               doc)
+                            ~default:[]
+                        in
+                        Hashtbl.replace events_by_doc doc
+                          (event :: existing))
+                      events;
+                    let rows =
+                      Hashtbl.fold
+                        (fun rowid (counts, origin) acc ->
+                          (rowid, counts, origin) :: acc)
+                        docs []
+                      |> List.sort
+                           (fun (a, _, _) (b, _, _) ->
+                             Int64.compare a b)
+                      |> List.map
+                           (fun (rowid, counts, origin) ->
+                             let origin_only =
+                               match origin with
+                               | Some segid
+                                 when List.mem segid segids
+                                 ->
+                                   Some segid
+                               | _ -> None
+                             in
+                             (* token -> (column,
+                                position) list, this
+                                document only *)
+                             let postings =
+                               Hashtbl.create 16
+                             in
+                             List.iter
+                               (fun event ->
+                                 let segid, token, doc =
+                                   match event with
+                                   | Cl_post (s, t, d, _) ->
+                                       (s, t, d)
+                                   | Cl_delete (s, t, d) ->
+                                       (s, t, d)
+                                 in
+                                 if
+                                   doc = rowid
+                                   && (origin_only = None
+                                       || origin_only
+                                          = Some segid)
+                                 then
+                                   match event with
+                                   | Cl_post
+                                       (_, _, _,
+                                        positions) ->
+                                       let existing =
+                                         Option.value
+                                           (Hashtbl
+                                            .find_opt
+                                              postings token)
+                                           ~default:[]
+                                       in
+                                       Hashtbl.replace
+                                         postings token
+                                         (existing
+                                          @ positions)
+                                   | Cl_delete _ ->
+                                       Hashtbl.remove
+                                         postings token)
+                               (Option.value
+                                  (Hashtbl.find_opt
+                                     events_by_doc rowid)
+                                  ~default:[]
+                                |> List.rev);
+                             let per_column =
+                               Array.make n_columns []
+                             in
+                             Hashtbl.iter
+                               (fun token positions ->
+                                 List.iter
+                                   (fun (col, pos) ->
+                                     per_column.(col) <-
+                                       (pos, token)
+                                       :: per_column.(col))
+                                   positions)
+                               postings;
+                             List.mapi
+                               (fun col count ->
+                                 let _, unindexed =
+                                   List.nth decl_columns
+                                     col
+                                 in
+                                 let here =
+                                   List.sort compare
+                                     per_column.(col)
+                                 in
+                                 if unindexed && count <> 0
+                                 then
+                                   bad
+                                     "UNINDEXED column \
+                                      has a docsize";
+                                 if
+                                   List.length here <> count
+                                   || List.mapi
+                                        (fun i (pos, _) ->
+                                          pos = i)
+                                        here
+                                      |> List.exists
+                                           (fun ok ->
+                                             not ok)
+                                 then
+                                   bad
+                                     (Printf.sprintf
+                                        "recovered terms \
+                                         for rowid %Ld \
+                                         column %d do not \
+                                         match _docsize \
+                                         (update/delete \
+                                         residue not yet \
+                                         merged)"
+                                        rowid col);
+                                 match here with
+                                 | [] -> Null
+                                 | _ ->
+                                     Text
+                                       (String.concat " "
+                                          (List.map snd
+                                             here)))
+                               counts)
+                    in
+                    let averages =
+                      match !averages with
+                      | Some blob ->
+                          if blob <> "" then begin
+                            let pos = ref 0 in
+                            for _ = 0 to n_columns do
+                              match varint_opt blob !pos with
+                              | Some (v, next) when v >= 0L ->
+                                  pos := next
+                              | _ ->
+                                  bad "bad averages blob"
+                            done;
+                            if !pos <> String.length blob
+                            then bad "bad averages blob"
+                          end;
+                          blob
+                      | None -> bad "no averages row in _data"
+                    in
+                    Ok (delete_flag, rows, averages)
+                  with Bad msg ->
+                    skip
+                      ("index not rebuilt (" ^ msg ^ ")"))
+              | _ ->
+                  skip
+                    "shadow tables missing or misshapen, \
+                     not rebuilt")))
+
 (* Plan per virtual table, keyed by lowercased name:
    rebuild or skip with this reason; plus the set of
    shadow table names (lowercased) the rebuilds
-   consume.  Schema-level only: [import_to_duck]
-   additionally validates external content_rowid
-   values row by row and can demote a plan there. *)
-let plan_virtual_tables entries tis =
+   consume.  [import_to_duck] additionally validates
+   external content_rowid values row by row and can
+   demote a plan there; contentless plans are already
+   validation-gated here (phase 67), so the derivation
+   mirrors the import exactly. *)
+let plan_virtual_tables img entries tis =
   let view_names =
     List.filter_map
       (fun e ->
@@ -1893,12 +2631,18 @@ let plan_virtual_tables entries tis =
                 match
                   List.assoc_opt "content" options
                 with
-                | Some "" ->
-                    Error
-                      "virtual table (module fts5): \
-                       contentless (content='') not \
-                       rebuilt; shadow tables imported \
-                       as ordinary tables"
+                | Some "" -> (
+                    match
+                      reconstruct_contentless img ti
+                        columns options find_ti
+                    with
+                    | Ok (delete_flag, rows, averages) ->
+                        claim ti external_shadow_suffixes
+                          (Fts_contentless
+                             ( columns, options,
+                               delete_flag, rows,
+                               averages ))
+                    | Error reason -> Error reason)
                 | Some ext_name ->
                     external_plan ti columns options
                       ext_name
@@ -1968,7 +2712,7 @@ let import_to_duck path =
         |> List.map table_info_of_entry
       in
       let plans, consumed =
-        plan_virtual_tables entries tis
+        plan_virtual_tables img entries tis
       in
       (* Phase 65 row-level validation of external
          plans: sqlite's own select drops content rows
@@ -2134,6 +2878,9 @@ let import_to_duck path =
                           (Hashtbl.find_opt external_rows
                              (lowercase ti.ti_name))
                           ~default:[] )
+                  | Fts_contentless
+                      (decl_columns, _, _, rows, _) ->
+                      (List.map fst decl_columns, rows)
                 in
                 count_floats logical;
                 create_and_import ti.ti_name columns
@@ -2771,21 +3518,32 @@ let no_write_table_constraints =
    columns must be exactly the declared columns.
    Contentful rows are renumbered 1..N in duck row
    order (duck carries no rowids, the phase-63 bound).
-   External content (wf_content = Some (table,
+   External content (Wfts_external (table,
    rowid_column)) builds the index from the content
    table's stored values instead, keyed by the
    rowid column's integer values (None = the content
    table's exported rowids 1..N in duck row order;
    refused when the content table has an INTEGER
    PRIMARY KEY alias, whose values are its rowids --
-   name that column instead).  Tokenizers produced:
-   unicode61 with remove_diacritics 0/1/2 and ascii,
-   each optionally porter-stemmed; prefix indexes,
-   detail full/column/none and columnsize on/off are
+   name that column instead).  Contentless
+   (Wfts_contentless delete_flag, phase 67) writes
+   content='' (plus contentless_delete=1 when the
+   flag is set, with the _docsize origin column
+   naming segment 1) and no _content shadow; rows
+   renumber 1..N like contentful.  With
+   wf_pretokenized (contentless only) the duck cells
+   already hold indexed terms space-joined -- the
+   phase-67 reconstruction form -- and are indexed
+   verbatim, so porter stems are not stemmed again;
+   the declaration still carries the tokenizer for
+   the query side.  Tokenizers produced: unicode61
+   with remove_diacritics 0/1/2 and ascii, each
+   optionally porter-stemmed; prefix indexes, detail
+   full/column/none and columnsize on/off are
    produced.  Anything else (trigram, categories/
-   tokenchars/separators, contentless) is not
-   produced: the derivation skips it by name and a
-   hand-written spec cannot express it. *)
+   tokenchars/separators) is not produced: the
+   derivation skips it by name and a hand-written
+   spec cannot express it. *)
 type write_fts5_tokenizer =
   | Wfts_unicode61 of int (* remove_diacritics 0/1/2 *)
   | Wfts_ascii
@@ -2794,6 +3552,13 @@ type write_fts5_detail =
   | Wfts_detail_full
   | Wfts_detail_column
   | Wfts_detail_none
+
+type write_fts5_content =
+  | Wfts_contentful
+  (* contentless_delete flag *)
+  | Wfts_contentless of bool
+  (* content table, content_rowid column *)
+  | Wfts_external of string * string option
 
 type write_fts5 = {
   (* declared columns in order: (name, unindexed) *)
@@ -2804,9 +3569,17 @@ type write_fts5 = {
   wf_prefix : int list;
   wf_detail : write_fts5_detail;
   wf_columnsize : bool;
-  (* None = contentful; Some (content table,
-     content_rowid column) = external content *)
-  wf_content : (string * string option) option;
+  wf_content : write_fts5_content;
+  (* cells hold space-joined indexed terms, indexed
+     verbatim (contentless only, phase 67) *)
+  wf_pretokenized : bool;
+  (* verbatim _data averages blob carried from a
+     contentless source index (phase 67): after
+     deletes/updates sqlite's averages still count
+     dead versions, and carrying the blob preserves
+     bm25 scores exactly; None computes fresh
+     averages from the documents *)
+  wf_averages : string option;
 }
 
 type write_options = {
@@ -5809,11 +6582,25 @@ let fts_averages_blob n_columns docs =
         totals;
       Buffer.contents buf
 
-let fts_structure_blob n_leaves =
-  if n_leaves = 0 then "\000\000\000\000\000\000\000"
+(* Structure record for one synthesized segment.
+   A contentless_delete table's structure carries a
+   flag word (ff 00 00 01) after the cookie and a
+   longer segment record (segid, pgnoFirst, pgnoLast,
+   origin, origin, 0, 0, document count) -- without
+   it sqlite removes the _docsize row on DELETE but
+   writes no tombstone and MATCH still hits the
+   deleted document (phase 67 probe). *)
+let fts_structure_blob spec n_leaves n_docs =
+  let delete_flag = spec.wf_content = Wfts_contentless true in
+  if n_leaves = 0 then
+    if delete_flag then
+      "\000\000\000\000\255\000\000\001\000\000\000"
+    else "\000\000\000\000\000\000\000"
   else begin
     let buf = Buffer.create 32 in
     Buffer.add_string buf "\000\000\000\000";
+    if delete_flag then
+      Buffer.add_string buf "\255\000\000\001";
     let varint v =
       Buffer.add_string buf
         (fts_varint_encode (Int64.of_int v))
@@ -5832,8 +6619,17 @@ let fts_structure_blob n_leaves =
     varint 1;
     (* segid *)
     varint 1;
+    (* pgnoFirst *)
     varint n_leaves;
     (* pgnoLast *)
+    if delete_flag then begin
+      varint 1;
+      (* origin *)
+      varint 1;
+      varint 0;
+      varint 0;
+      varint n_docs
+    end;
     Buffer.contents buf
   end
 
@@ -5864,7 +6660,7 @@ let fts_create_sql name spec =
   in
   let options = ref [] in
   (match spec.wf_content with
-   | Some (content_table, rowid_column) ->
+   | Wfts_external (content_table, rowid_column) ->
        options :=
          ("content=" ^ fts_quote_literal content_table)
          :: !options;
@@ -5874,7 +6670,11 @@ let fts_create_sql name spec =
               ("content_rowid=" ^ fts_quote_literal cname)
               :: !options
         | None -> ())
-   | None -> ());
+   | Wfts_contentless delete_flag ->
+       options := "content=''" :: !options;
+       if delete_flag then
+         options := "contentless_delete=1" :: !options
+   | Wfts_contentful -> ());
   (match (spec.wf_tokenizer, spec.wf_porter) with
    | Wfts_unicode61 1, false -> ()
    | Wfts_unicode61 rd, porter ->
@@ -5934,12 +6734,16 @@ let fts_emit ps add_schema_row name spec docs content_rows =
   let data_rows =
     (1L, record_of_values
            [ WNull;
-             WBlob (fts_averages_blob n_columns docs) ])
+             WBlob
+               (Option.value spec.wf_averages
+                  ~default:
+                    (fts_averages_blob n_columns docs)) ])
     :: (10L, record_of_values
                [ WNull;
                  WBlob
-                   (fts_structure_blob
-                      (List.length leaves)) ])
+                   (fts_structure_blob spec
+                      (List.length leaves)
+                      (List.length docs)) ])
     :: List.mapi
          (fun i leaf ->
            ( Int64.add
@@ -5988,19 +6792,29 @@ let fts_emit ps add_schema_row name spec docs content_rows =
             docs rows)
          (fun ps rows -> build_btree ps ~root:None rows)
    | None -> ());
-  (* _docsize, unless columnsize=0 *)
+  (* _docsize, unless columnsize=0; a
+     contentless_delete table's _docsize carries the
+     origin segment column (phase 67), segment 1 here *)
   if spec.wf_columnsize then begin
     incr shadow_count;
+    let delete_flag =
+      spec.wf_content = Wfts_contentless true
+    in
     shadow "_docsize"
       (Printf.sprintf
-         "CREATE TABLE %s(id INTEGER PRIMARY KEY, sz BLOB)"
-         (shadow_name "_docsize"))
+         "CREATE TABLE %s(id INTEGER PRIMARY KEY, sz \
+          BLOB%s)"
+         (shadow_name "_docsize")
+         (if delete_flag then ", origin INTEGER"
+          else ""))
       (List.map
          (fun (rowid, columns) ->
            ( rowid,
              record_of_values
-               [ WNull; WBlob (fts_docsize_blob columns) ]
-           ))
+               ([ WNull;
+                  WBlob (fts_docsize_blob columns) ]
+                @ if delete_flag then [ WInt 1L ]
+                  else []) ))
          docs)
       (fun ps rows -> build_btree ps ~root:None rows)
   end;
@@ -6643,9 +7457,30 @@ let write_sqlite_file_with_options db options path =
              (fun ix -> ix.wi_table = tname)
              options.wo_indexes
          then conflict "indexes";
+         if
+           spec.wf_pretokenized
+           && (match spec.wf_content with
+               | Wfts_contentless _ -> false
+               | _ -> true)
+         then
+           bad
+             ("sqlite export fts5 pretokenized spec \
+               for " ^ tname
+              ^ " is not contentless");
+         if
+           spec.wf_averages <> None
+           && (match spec.wf_content with
+               | Wfts_contentless _ -> false
+               | _ -> true)
+         then
+           bad
+             ("sqlite export fts5 carried averages \
+               for " ^ tname
+              ^ " is not contentless");
          let suffixes =
            [ "_data"; "_idx"; "_config" ]
-           @ (if spec.wf_content = None then [ "_content" ]
+           @ (if spec.wf_content = Wfts_contentful
+              then [ "_content" ]
               else [])
            @ if spec.wf_columnsize then [ "_docsize" ]
              else []
@@ -6675,8 +7510,8 @@ let write_sqlite_file_with_options db options path =
                lowercase shadow :: !shadow_names)
            suffixes;
          match spec.wf_content with
-         | None -> ()
-         | Some (content_table, rowid_column) ->
+         | Wfts_contentful | Wfts_contentless _ -> ()
+         | Wfts_external (content_table, rowid_column) ->
              if not (List.mem content_table table_names)
              then
                bad
@@ -6777,6 +7612,15 @@ let write_sqlite_file_with_options db options path =
       in
       let tokenize_value unindexed value =
         if unindexed then []
+        else if spec.wf_pretokenized then
+          match value with
+          | WNull -> []
+          | WInt i -> [ Int64.to_string i ]
+          | WFloat f -> [ sqlite_float_text f ]
+          | WText s | WBlob s ->
+              List.filter
+                (fun token -> token <> "")
+                (String.split_on_char ' ' s)
         else
           match value with
           | WNull -> []
@@ -6787,7 +7631,7 @@ let write_sqlite_file_with_options db options path =
       in
       let docs, content_rows =
         match spec.wf_content with
-        | None ->
+        | Wfts_contentful | Wfts_contentless _ ->
             let rows = rows_of name in
             let docs =
               List.mapi
@@ -6801,12 +7645,17 @@ let write_sqlite_file_with_options db options path =
                 rows
             in
             let content_rows =
-              List.map
-                (List.map (value_of_cell blob_cells))
-                rows
+              match spec.wf_content with
+              | Wfts_contentful ->
+                  Some
+                    (List.map
+                       (List.map
+                          (value_of_cell blob_cells))
+                       rows)
+              | _ -> None
             in
-            (docs, Some content_rows)
-        | Some (content_table, rowid_column) ->
+            (docs, content_rows)
+        | Wfts_external (content_table, rowid_column) ->
             let content_columns =
               columns_of content_table
             in
@@ -9196,11 +10045,14 @@ let dderive_index st entry tables =
    (remove_diacritics 0/1/2) and ascii tokenizers,
    optionally porter-stemmed, prefix indexes,
    detail full/column/none, columnsize 0/1, UNINDEXED
-   columns, contentful and external content.  Anything
+   columns, contentful, external content and (phase
+   67) contentless with or without contentless_delete
+   -- the contentless spec is pretokenized, since the
+   imported logical rows hold indexed terms.  Anything
    else (trigram, categories/tokenchars/separators,
-   contentless_delete, unknown or duplicate options)
-   is named in the skip reason and the logical table
-   exports as an ordinary table, as before phase 66. *)
+   unknown or duplicate options) is named in the skip
+   reason and the logical table exports as an
+   ordinary table, as before phase 66. *)
 let dderive_fts5_spec decl_columns options content =
   let unsupported reason = Error reason in
   let option_values name =
@@ -9210,7 +10062,7 @@ let dderive_fts5_spec decl_columns options content =
   in
   let known =
     [ "content"; "content_rowid"; "tokenize"; "prefix";
-      "detail"; "columnsize" ]
+      "detail"; "columnsize"; "contentless_delete" ]
   in
   match
     List.find_opt
@@ -9230,6 +10082,22 @@ let dderive_fts5_spec decl_columns options content =
       let* prefix = single "prefix" in
       let* detail = single "detail" in
       let* columnsize = single "columnsize" in
+      let* contentless_delete =
+        single "contentless_delete"
+      in
+      let* () =
+        match (content, contentless_delete) with
+        | Wfts_contentless _, (None | Some ("0" | "1")) ->
+            Ok ()
+        | Wfts_contentless _, Some other ->
+            unsupported
+              ("contentless_delete=" ^ other)
+        | _, Some _ ->
+            unsupported
+              "contentless_delete on a non-contentless \
+               table"
+        | _, None -> Ok ()
+      in
       (* split a tokenize value into words, keeping
          quoted segments whole *)
       let split_words value =
@@ -9338,7 +10206,12 @@ let dderive_fts5_spec decl_columns options content =
           wf_prefix = prefix_lengths;
           wf_detail = detail;
           wf_columnsize = columnsize;
-          wf_content = content })
+          wf_content = content;
+          wf_pretokenized =
+            (match content with
+             | Wfts_contentless _ -> true
+             | _ -> false);
+          wf_averages = None })
 
 
 let write_options_of_sqlite_file path =
@@ -9376,7 +10249,7 @@ let write_options_of_sqlite_file path =
         |> List.map table_info_of_entry
       in
       let plans, consumed =
-        plan_virtual_tables entries tis
+        plan_virtual_tables img entries tis
       in
       let table_columns = ref [] in
       List.iter
@@ -9412,7 +10285,14 @@ let write_options_of_sqlite_file path =
                        match rebuild with
                        | Fts_contentful
                            (decl_columns, decl_options, _) ->
-                           (decl_columns, decl_options, None)
+                           ( decl_columns, decl_options,
+                             Wfts_contentful )
+                       | Fts_contentless
+                           ( decl_columns, decl_options,
+                             delete_flag, _rows,
+                             _averages ) ->
+                           ( decl_columns, decl_options,
+                             Wfts_contentless delete_flag )
                        | Fts_external
                            ( decl_columns, decl_options,
                              content_ti, _indices,
@@ -9432,7 +10312,7 @@ let write_options_of_sqlite_file path =
                                  content_ti.ti_rowid_alias
                            in
                            ( decl_columns, decl_options,
-                             Some
+                             Wfts_external
                                ( content_ti.ti_name,
                                  rowid_column ) )
                      in
@@ -9446,7 +10326,9 @@ let write_options_of_sqlite_file path =
                         the logical table exports plain *)
                      let row_problem =
                        match rebuild with
-                       | Fts_contentful _ -> None
+                       | Fts_contentful _
+                       | Fts_contentless _ ->
+                           None
                        | Fts_external
                            ( _, _, content_ti, _,
                              Some rowid_index ) -> (
@@ -9496,6 +10378,15 @@ let write_options_of_sqlite_file path =
                             decl_options content )
                       with
                       | None, Ok spec ->
+                          let spec =
+                            match rebuild with
+                            | Fts_contentless
+                                (_, _, _, _, averages) ->
+                                { spec with
+                                  wf_averages =
+                                    Some averages }
+                            | _ -> spec
+                          in
                           st.ds_fts5 <-
                             (ti.ti_name, spec) :: st.ds_fts5
                       | Some reason, _ | _, Error reason ->

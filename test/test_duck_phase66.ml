@@ -117,7 +117,7 @@ let expected_fts5 =
   [ "ft_docs"; "ft_detail_none"; "ft_detail_col";
     "ft_ascii"; "ft_rd0"; "ft_empty"; "ft_notokens";
     "ft_ext"; "ft_ext_default"; "ft_neg"; "ft_big";
-    "ft_corpus" ]
+    "ft_corpus"; "ft_compact" ]
 
 let snapshots_equal db1 db2 names =
   List.for_all
@@ -141,11 +141,10 @@ let () =
     (List.length report.S.ir_imported)
     (String.concat "," (List.map fst report.S.ir_skipped))
     (List.length report.S.ir_shadow_tables);
-  check "only contentless ft_compact skips import"
-    (match report.S.ir_skipped with
-     | [ ("ft_compact", reason) ] ->
-         contains reason "contentless"
-     | _ -> false);
+  check "nothing skips import (ft_compact rebuilds)"
+    (report.S.ir_skipped = []
+     && die (Duck_db.select_all duck "ft_compact")
+        = [ [ Duck_db.Text "compact hello" ] ]);
   (* ---- derivation ---- *)
   let options, sor =
     die (S.write_options_of_sqlite_file fixture)
@@ -159,7 +158,7 @@ let () =
           sor.S.sor_skipped));
   check "derivation fts5 tables exact, schema order"
     (List.map fst options.S.wo_fts5 = expected_fts5
-     && sor.S.sor_fts5_tables = 12);
+     && sor.S.sor_fts5_tables = 13);
   check "ft_docs spec: porter rd2 prefix unindexed"
     (let spec = List.assoc "ft_docs" options.S.wo_fts5 in
      spec.S.wf_columns
@@ -170,7 +169,7 @@ let () =
      && spec.S.wf_prefix = [ 2; 3 ]
      && spec.S.wf_detail = S.Wfts_detail_full
      && spec.S.wf_columnsize
-     && spec.S.wf_content = None);
+     && spec.S.wf_content = S.Wfts_contentful);
   check "ft_detail_col spec: detail column, no columnsize"
     (let spec =
        List.assoc "ft_detail_col" options.S.wo_fts5
@@ -179,7 +178,7 @@ let () =
      && not spec.S.wf_columnsize);
   check "ft_ext spec: external content + rowid column"
     (let spec = List.assoc "ft_ext" options.S.wo_fts5 in
-     spec.S.wf_content = Some ("src", Some "id")
+     spec.S.wf_content = S.Wfts_external ("src", Some "id")
      && spec.S.wf_porter);
   check "unsupported declarations skip spec by name"
     (let reason name =
@@ -203,12 +202,13 @@ let () =
     "wr tables=%d rows=%d pages=%d fts5=%d\n%!"
     wr.S.wr_tables wr.S.wr_rows wr.S.wr_pages
     wr.S.wr_fts5_tables;
-  check "export fts5=12, tables = duck + shadows"
-    (wr.S.wr_fts5_tables = 12
+  check "export fts5=13, tables = duck + shadows"
+    (wr.S.wr_fts5_tables = 13
      && wr.S.wr_tables
-        = List.length report.S.ir_imported + 56);
+        = List.length report.S.ir_imported + 60);
   (* shadows: 8 contentful x5 + detail_col x4
-     (columnsize=0) + 3 external x4 = 56 *)
+     (columnsize=0) + 3 external x4 + contentless
+     ft_compact x4 = 60 *)
   let duck2, report2 = die (S.import_to_duck exported) in
   check "re-import same tables, shadows consumed"
     (List.sort compare report2.S.ir_imported
@@ -221,19 +221,14 @@ let () =
         <> Duck_db.select_all duck2 name
       then Printf.printf "snapshot diff: %s\n%!" name)
     (List.map fst report.S.ir_imported);
-  check "duck snapshots equal except compact shadow blob cells"
+  check "duck snapshots equal cell for cell"
     (snapshots_equal duck duck2
-       (List.filter
-          (fun name ->
-            not
-              (String.length name > 11
-               && String.sub name 0 11 = "ft_compact_"))
-          (List.map fst report.S.ir_imported)));
+       (List.map fst report.S.ir_imported));
   let _options2, sor2 =
     die (S.write_options_of_sqlite_file exported)
   in
   check "exported schema derives same fts5 set"
-    (sor2.S.sor_fts5_tables = 12
+    (sor2.S.sor_fts5_tables = 13
      && List.map fst _options2.S.wo_fts5 = expected_fts5);
   (* ---- manual spec writer + refusals ---- *)
   let manual_dir = temp_dir "duck66manual" in
@@ -245,7 +240,9 @@ let () =
       wf_prefix = [];
       wf_detail = S.Wfts_detail_full;
       wf_columnsize = true;
-      wf_content = None }
+      wf_content = S.Wfts_contentful;
+      wf_pretokenized = false;
+      wf_averages = None }
   in
   (* duck table "docs" has one column; name it a *)
   let manual_duck () =
@@ -326,7 +323,7 @@ let () =
               [ ( "ft",
                   { docs_spec with
                     wf_content =
-                      Some ("src", Some "k") } ) ] }
+                      S.Wfts_external ("src", Some "k") } ) ] }
           d)
        "duplicate content_rowid value 5");
   check "external non-integer rowid refuses named"
@@ -343,7 +340,7 @@ let () =
               [ ( "ft",
                   { docs_spec with
                     wf_content =
-                      Some ("src", Some "k") } ) ] }
+                      S.Wfts_external ("src", Some "k") } ) ] }
           d)
        "non-integer");
   Printf.printf "%d/%d ok\n%!" (!total - !failures) !total;
