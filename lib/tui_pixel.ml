@@ -3455,7 +3455,10 @@ let select_image ?base ?(new_designs = true) ?(frame = 0)
   in
   let search_row placeholder =
     let shown_text =
-      if state.filter = "" then placeholder else state.filter
+      if state.filter = "" then placeholder
+      else if state.mask_filter then
+        String.make (String.length state.filter) '*'
+      else state.filter
     in
     let fg =
       if state.filter = "" then theme.text_muted
@@ -3503,6 +3506,8 @@ let select_image ?base ?(new_designs = true) ?(frame = 0)
                (let input_bg = theme.background_formfield.focused in
                 let shown_text =
                   if state.filter = "" then state.title_placeholder
+                  else if state.mask_filter then
+                    String.make (String.length state.filter) '*'
                   else state.filter
                 in
                 let fg =
