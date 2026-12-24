@@ -13,7 +13,18 @@
    cleanup likewise (known cross-backend gap, same shape as
    session_asset phase 14).  FK CASCADEs are not enforced on
    duck; delete_session/delete_hash are the compensations.
-   Explicit sqlite behaviour is the plain SQL below. *)
+   Explicit sqlite behaviour is the plain SQL below.
+   Phase 108: every duck call below goes through the
+   classified twins (phases 88/92/105), never the plain
+   swallowing forms -- a corrupt blob_ref_v2 index must not
+   read as "not referenced" in [blob_v2_remove] (Blob_store
+   then unlinks the file), nor a corrupt blob_v2 hash index
+   as [Ok false] in [blob_v2_hash_exists_result] (reclaim
+   then unlinks a live file).  Read shapes (option/list/
+   bool) are kept, failures log to stderr; write shapes keep
+   their result form with the verbatim message; composite
+   deletes preflight every table they touch so a refusal
+   writes nothing. *)
 
 type blob_row = Duck_db.blob_row
 type blob_ref_row = Duck_db.blob_ref_row
@@ -29,7 +40,7 @@ let with_duck (db : Sqlite_store.t) f =
   Duck_backend.with_duck "blob_family" db.Sqlite_store.path
     db.Sqlite_store.duck_token f
 
-let duck_write (db : Sqlite_store.t) label f =
+let duck_write_classified (db : Sqlite_store.t) label f =
   with_duck db (fun state ->
       if state.broken <> None then
         Error (Sqlite_store.Invalid "duck backend broken")
@@ -38,11 +49,41 @@ let duck_write (db : Sqlite_store.t) label f =
         | Ok v ->
             Duck_backend.persist label state;
             Ok v
-        | Error msg -> Error (Sqlite_store.Invalid msg))
+        | Error e -> Error (Sqlite_store.Invalid e.Duck_db.message))
 
-let duck_read (db : Sqlite_store.t) f =
+(* read shapes are kept (option/list/bool); a classified
+   failure is no longer silent *)
+let duck_read_classified (db : Sqlite_store.t) label f default =
   with_duck db (fun state ->
-      if state.broken <> None then None else f state.duck)
+      if state.broken <> None then default
+      else
+        match f state.duck with
+        | Ok v -> v
+        | Error e ->
+            Printf.eprintf "blob_family duck backend: %s failed: %s\n%!"
+              label e.Duck_db.message;
+            default)
+
+(* classified FK parent checks: a corrupt parent table
+   reports its corruption, a truly missing parent keeps the
+   historical FK message verbatim *)
+let fk_session_classified duck table id =
+  match Duck_db.session_v2_exists_classified duck id with
+  | Ok true -> Ok ()
+  | Ok false -> Duck_db.fk_error_classified table "session_id" "session_v2"
+  | Error _ as e -> e
+
+let fk_blob_classified duck table hash =
+  match Duck_db.blob_get_classified duck hash with
+  | Ok (Some _) -> Ok ()
+  | Ok None -> Duck_db.fk_error_classified table "hash" "blob"
+  | Error _ as e -> e
+
+let fk_blob_v2_classified duck table id =
+  match Duck_db.blob_v2_get_classified duck id with
+  | Ok (Some _) -> Ok ()
+  | Ok None -> Duck_db.fk_error_classified table "blob_id" "blob_v2"
+  | Error _ as e -> e
 
 let exec_ok (db : Sqlite_store.t) sql =
   match Sqlite_store.exec db sql with
@@ -99,7 +140,8 @@ let blob_of_cells = function
 
 let blob_put (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
-    duck_write db "blob" (fun duck -> Duck_db.blob_put duck row)
+    duck_write_classified db "blob" (fun duck ->
+        Duck_db.blob_put_classified duck row)
   else
     exec_ok db
       (insert_sql "INSERT OR REPLACE" "blob" blob_columns
@@ -107,7 +149,9 @@ let blob_put (db : Sqlite_store.t) row =
 
 let blob_get (db : Sqlite_store.t) hash =
   if Duck_backend.enabled () then
-    duck_read db (fun duck -> Duck_db.blob_get duck hash)
+    duck_read_classified db "blob_get"
+      (fun duck -> Duck_db.blob_get_classified duck hash)
+      None
   else
     query_one_row db blob_columns
       ("FROM blob WHERE hash = " ^ Sqlite_store.sql_text hash)
@@ -115,23 +159,28 @@ let blob_get (db : Sqlite_store.t) hash =
 
 let blob_list (db : Sqlite_store.t) =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then []
-        else Duck_db.blob_list state.duck)
+    duck_read_classified db "blob_list"
+      (fun duck -> Duck_db.blob_list_classified duck)
+      []
   else
     query_rows db blob_columns
       "FROM blob ORDER BY time_created ASC, hash ASC" blob_of_cells
 
 let blob_delete (db : Sqlite_store.t) hash =
   if Duck_backend.enabled () then
-    duck_write db "blob" (fun duck ->
+    duck_write_classified db "blob" (fun duck ->
         (* FK ON DELETE CASCADE compensation (phase 20):
-           blob_ref rows naming this hash go with it *)
-        match Duck_db.blob_delete duck hash with
-        | Ok matched ->
-            ignore (Duck_db.blob_ref_delete_hash duck hash);
-            Ok matched
-        | Error _ as e -> e)
+           blob_ref rows naming this hash go with it.
+           Preflight the ref table so a corrupt ref segment
+           refuses before the blob row is touched. *)
+        Result.bind (Duck_db.blob_ref_all_classified duck)
+          (fun _ ->
+            match Duck_db.blob_delete_classified duck hash with
+            | Ok matched ->
+                Result.map
+                  (fun _ -> matched)
+                  (Duck_db.blob_ref_delete_hash_classified duck hash)
+            | Error _ as e -> e))
   else
     let matched = blob_get db hash <> None in
     match
@@ -157,12 +206,13 @@ let blob_ref_of_cells = function
 
 let blob_ref_put (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
-    duck_write db "blob_ref" (fun duck ->
+    duck_write_classified db "blob_ref" (fun duck ->
         Result.bind
-          (Duck_db.fk_session duck "blob_ref" row.Duck_db.bref_session_id)
+          (fk_session_classified duck "blob_ref"
+             row.Duck_db.bref_session_id)
           (fun () ->
-            Result.bind (Duck_db.fk_blob duck "blob_ref" row.bref_hash)
-              (fun () -> Duck_db.blob_ref_put duck row)))
+            Result.bind (fk_blob_classified duck "blob_ref" row.bref_hash)
+              (fun () -> Duck_db.blob_ref_put_classified duck row)))
   else
     exec_ok db
       (insert_sql "INSERT OR REPLACE" "blob_ref" blob_ref_columns
@@ -170,9 +220,10 @@ let blob_ref_put (db : Sqlite_store.t) row =
 
 let blob_ref_list_session (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then []
-        else Duck_db.blob_ref_list_session state.duck session_id)
+    duck_read_classified db "blob_ref_list_session"
+      (fun duck ->
+        Duck_db.blob_ref_list_session_classified duck session_id)
+      []
   else
     query_rows db blob_ref_columns
       ("FROM blob_ref WHERE session_id = "
@@ -182,8 +233,9 @@ let blob_ref_list_session (db : Sqlite_store.t) session_id =
 
 let blob_ref_delete (db : Sqlite_store.t) session_id message_id hash =
   if Duck_backend.enabled () then
-    duck_write db "blob_ref" (fun duck ->
-        Duck_db.blob_ref_delete duck session_id message_id hash)
+    duck_write_classified db "blob_ref" (fun duck ->
+        Duck_db.blob_ref_delete_classified duck session_id message_id
+          hash)
   else
     let matched =
       List.exists
@@ -203,8 +255,8 @@ let blob_ref_delete (db : Sqlite_store.t) session_id message_id hash =
 
 let blob_ref_delete_session (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
-    duck_write db "blob_ref" (fun duck ->
-        Duck_db.blob_ref_delete_session duck session_id)
+    duck_write_classified db "blob_ref" (fun duck ->
+        Duck_db.blob_ref_delete_session_classified duck session_id)
   else
     let n = List.length (blob_ref_list_session db session_id) in
     match
@@ -216,8 +268,8 @@ let blob_ref_delete_session (db : Sqlite_store.t) session_id =
 
 let blob_ref_delete_hash (db : Sqlite_store.t) hash =
   if Duck_backend.enabled () then
-    duck_write db "blob_ref" (fun duck ->
-        Duck_db.blob_ref_delete_hash duck hash)
+    duck_write_classified db "blob_ref" (fun duck ->
+        Duck_db.blob_ref_delete_hash_classified duck hash)
   else
     let n =
       List.length
@@ -260,8 +312,8 @@ let blob_v2_of_cells = function
 
 let blob_v2_insert (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
-    duck_write db "blob_v2" (fun duck ->
-        Duck_db.blob_v2_insert duck row)
+    duck_write_classified db "blob_v2" (fun duck ->
+        Duck_db.blob_v2_insert_classified duck row)
   else
     exec_ok db
       (insert_sql "INSERT" "blob_v2" blob_v2_columns
@@ -269,8 +321,8 @@ let blob_v2_insert (db : Sqlite_store.t) row =
 
 let blob_v2_put (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
-    duck_write db "blob_v2" (fun duck ->
-        Duck_db.blob_v2_put duck row)
+    duck_write_classified db "blob_v2" (fun duck ->
+        Duck_db.blob_v2_put_classified duck row)
   else
     exec_ok db
       (insert_sql "INSERT OR REPLACE" "blob_v2" blob_v2_columns
@@ -278,7 +330,9 @@ let blob_v2_put (db : Sqlite_store.t) row =
 
 let blob_v2_get (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
-    duck_read db (fun duck -> Duck_db.blob_v2_get duck id)
+    duck_read_classified db "blob_v2_get"
+      (fun duck -> Duck_db.blob_v2_get_classified duck id)
+      None
   else
     query_one_row db blob_v2_columns
       ("FROM blob_v2 WHERE id = " ^ Sqlite_store.sql_text id)
@@ -286,9 +340,9 @@ let blob_v2_get (db : Sqlite_store.t) id =
 
 let blob_v2_list (db : Sqlite_store.t) =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then []
-        else Duck_db.blob_v2_list state.duck)
+    duck_read_classified db "blob_v2_list"
+      (fun duck -> Duck_db.blob_v2_list_classified duck)
+      []
   else
     query_rows db blob_v2_columns
       "FROM blob_v2 ORDER BY time_created DESC, id ASC"
@@ -296,8 +350,9 @@ let blob_v2_list (db : Sqlite_store.t) =
 
 let blob_v2_update (db : Sqlite_store.t) id ~name ~metadata ~updated =
   if Duck_backend.enabled () then
-    duck_write db "blob_v2" (fun duck ->
-        Duck_db.blob_v2_update duck id ~name ~metadata ~updated)
+    duck_write_classified db "blob_v2" (fun duck ->
+        Duck_db.blob_v2_update_classified duck id ~name ~metadata
+          ~updated)
   else if blob_v2_get db id = None then Ok false
   else
     let assignments =
@@ -320,13 +375,22 @@ let blob_v2_update (db : Sqlite_store.t) id ~name ~metadata ~updated =
 
 let blob_v2_delete (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
-    duck_write db "blob_v2" (fun duck ->
+    duck_write_classified db "blob_v2" (fun duck ->
         (* FK compensation (phase 20): blob_ref_v2 CASCADE,
-           session_asset.blob_id SET NULL *)
-        match Duck_db.blob_v2_delete duck id with
+           session_asset.blob_id SET NULL.  Preflight both
+           tables so a corrupt segment refuses before the
+           catalog row is touched. *)
+        let ( let* ) = Result.bind in
+        let* _ = Duck_db.blob_ref_v2_all_classified duck in
+        let* _ = Duck_db.session_asset_all_classified duck in
+        match Duck_db.blob_v2_delete_classified duck id with
         | Ok matched ->
-            ignore (Duck_db.blob_ref_v2_delete_blob duck id);
-            ignore (Duck_db.session_asset_clear_blob duck id);
+            let* _ =
+              Duck_db.blob_ref_v2_delete_blob_classified duck id
+            in
+            let* _ =
+              Duck_db.session_asset_clear_blob_classified duck id
+            in
             Ok matched
         | Error _ as e -> e)
   else
@@ -344,7 +408,10 @@ let blob_v2_hash_exists_result (db : Sqlite_store.t) hash =
     with_duck db (fun state ->
         if state.broken <> None then
           Error (Sqlite_store.Invalid "duck backend broken")
-        else Ok (Duck_db.blob_v2_hash_exists state.duck hash))
+        else
+          match Duck_db.blob_v2_hash_exists_classified state.duck hash with
+          | Ok exists -> Ok exists
+          | Error e -> Error (Sqlite_store.Invalid e.Duck_db.message))
   else
     match
       Sqlite_store.query_one db [ "id" ]
@@ -358,7 +425,11 @@ let blob_v2_hash_exists_result (db : Sqlite_store.t) hash =
 let blob_v2_hash_exists (db : Sqlite_store.t) hash =
   match blob_v2_hash_exists_result db hash with
   | Ok exists -> exists
-  | Error _ -> false
+  | Error e ->
+      Printf.eprintf
+        "blob_family duck backend: blob_v2_hash_exists failed: %s\n%!"
+        (Sqlite_store.error_to_string e);
+      false
 
 (* ---- blob_ref_v2 ---- *)
 
@@ -376,13 +447,14 @@ let blob_ref_v2_of_cells = function
 
 let blob_ref_v2_put (db : Sqlite_store.t) row =
   if Duck_backend.enabled () then
-    duck_write db "blob_ref_v2" (fun duck ->
+    duck_write_classified db "blob_ref_v2" (fun duck ->
         Result.bind
-          (Duck_db.fk_session duck "blob_ref_v2" row.Duck_db.br2_session_id)
+          (fk_session_classified duck "blob_ref_v2"
+             row.Duck_db.br2_session_id)
           (fun () ->
             Result.bind
-              (Duck_db.fk_blob_v2 duck "blob_ref_v2" row.br2_blob_id)
-              (fun () -> Duck_db.blob_ref_v2_put duck row)))
+              (fk_blob_v2_classified duck "blob_ref_v2" row.br2_blob_id)
+              (fun () -> Duck_db.blob_ref_v2_put_classified duck row)))
   else
     exec_ok db
       (insert_sql "INSERT OR REPLACE" "blob_ref_v2"
@@ -390,9 +462,10 @@ let blob_ref_v2_put (db : Sqlite_store.t) row =
 
 let blob_ref_v2_list_session (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        if state.broken <> None then []
-        else Duck_db.blob_ref_v2_list_session state.duck session_id)
+    duck_read_classified db "blob_ref_v2_list_session"
+      (fun duck ->
+        Duck_db.blob_ref_v2_list_session_classified duck session_id)
+      []
   else
     query_rows db blob_ref_v2_columns
       ("FROM blob_ref_v2 WHERE session_id = "
@@ -402,9 +475,10 @@ let blob_ref_v2_list_session (db : Sqlite_store.t) session_id =
 
 let blob_ref_v2_exists_blob (db : Sqlite_store.t) blob_id =
   if Duck_backend.enabled () then
-    with_duck db (fun state ->
-        state.broken = None
-        && Duck_db.blob_ref_v2_exists_blob state.duck blob_id)
+    duck_read_classified db "blob_ref_v2_exists_blob"
+      (fun duck ->
+        Duck_db.blob_ref_v2_exists_blob_classified duck blob_id)
+      false
   else
     match
       Sqlite_store.query_one db [ "blob_id" ]
@@ -416,8 +490,9 @@ let blob_ref_v2_exists_blob (db : Sqlite_store.t) blob_id =
 
 let blob_ref_v2_delete (db : Sqlite_store.t) session_id message_id blob_id =
   if Duck_backend.enabled () then
-    duck_write db "blob_ref_v2" (fun duck ->
-        Duck_db.blob_ref_v2_delete duck session_id message_id blob_id)
+    duck_write_classified db "blob_ref_v2" (fun duck ->
+        Duck_db.blob_ref_v2_delete_classified duck session_id message_id
+          blob_id)
   else
     let matched =
       List.exists
@@ -437,8 +512,8 @@ let blob_ref_v2_delete (db : Sqlite_store.t) session_id message_id blob_id =
 
 let blob_ref_v2_delete_session (db : Sqlite_store.t) session_id =
   if Duck_backend.enabled () then
-    duck_write db "blob_ref_v2" (fun duck ->
-        Duck_db.blob_ref_v2_delete_session duck session_id)
+    duck_write_classified db "blob_ref_v2" (fun duck ->
+        Duck_db.blob_ref_v2_delete_session_classified duck session_id)
   else
     let n = List.length (blob_ref_v2_list_session db session_id) in
     match
@@ -450,8 +525,8 @@ let blob_ref_v2_delete_session (db : Sqlite_store.t) session_id =
 
 let blob_ref_v2_delete_blob (db : Sqlite_store.t) blob_id =
   if Duck_backend.enabled () then
-    duck_write db "blob_ref_v2" (fun duck ->
-        Duck_db.blob_ref_v2_delete_blob duck blob_id)
+    duck_write_classified db "blob_ref_v2" (fun duck ->
+        Duck_db.blob_ref_v2_delete_blob_classified duck blob_id)
   else
     let n =
       List.length
@@ -479,23 +554,37 @@ type remove_outcome =
 
 let blob_v2_remove (db : Sqlite_store.t) id =
   if Duck_backend.enabled () then
-    duck_write db "blob_v2" (fun duck ->
-        if Duck_db.blob_ref_v2_exists_blob duck id then
-          Ok Remove_in_use
+    duck_write_classified db "blob_v2" (fun duck ->
+        (* unreadable is not "unreferenced": a classified
+           failure at any step refuses with zero writes, so
+           Blob_store.remove never unlinks on a guess.  The
+           hash-exists and session_asset preflights run
+           before the row delete for the same reason. *)
+        let ( let* ) = Result.bind in
+        let* in_use =
+          Duck_db.blob_ref_v2_exists_blob_classified duck id
+        in
+        if in_use then Ok Remove_in_use
         else
-          match Duck_db.blob_v2_get duck id with
+          let* row = Duck_db.blob_v2_get_classified duck id in
+          match row with
           | None -> Ok Remove_not_found
-          | Some row -> (
-              match Duck_db.blob_v2_delete duck id with
-              | Ok _ ->
-                  (* FK SET NULL compensation (phase 20) *)
-                  ignore (Duck_db.session_asset_clear_blob duck id);
-                  Ok
-                    (Removed
-                       ( row,
-                         Duck_db.blob_v2_hash_exists duck
-                           row.Duck_db.bv2_hash ))
-              | Error _ as e -> e))
+          | Some row ->
+              let* _ = Duck_db.session_asset_all_classified duck in
+              let* _ =
+                Duck_db.blob_v2_hash_exists_classified duck
+                  row.Duck_db.bv2_hash
+              in
+              let* _ = Duck_db.blob_v2_delete_classified duck id in
+              (* FK SET NULL compensation (phase 20) *)
+              let* _ =
+                Duck_db.session_asset_clear_blob_classified duck id
+              in
+              let* still_used =
+                Duck_db.blob_v2_hash_exists_classified duck
+                  row.Duck_db.bv2_hash
+              in
+              Ok (Removed (row, still_used)))
   else
     let outcome = ref (Ok Remove_not_found) in
     let result =

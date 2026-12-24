@@ -10447,3 +10447,95 @@ remove_many 旧面已报裸字符串 corrupt 拒绝。
   store 调用方改线（codemode/instruction/blob
   等）、增量压实、重复强制键双文档语义、
   doclist index 页性能。
+
+## 第一百零八阶段（2026-12-24，blob 家族调用方改线）
+
+选题理由：其余 store 调用方改线中数据丢失形最重的一
+族。codemode_repl 的 GC/copy 经真实调用方时先删 ref
+会先报错中止（只剩内存部分删除待下次 persist 泄漏
+与 ref_put 重复插入），instruction copy 是静默拷 0；
+blob 家族的活路径直接删文件：blob_ref_v2 索引损坏时
+blob_v2_remove 把「不可读」读成「无引用」、删掉在用
+catalog 行，Blob_store.remove 随即 unlink 其文件；
+blob_v2 hash 索引损坏时 hash_exists_result 报 Ok
+false，reclaim unlink 仍有行的文件——正是该 result
+形注释明说要防的结局。只合成数据，未碰真实
+opencode.db。
+
+### 复现（修前，合成数据）
+
+200 行/表 blob 家族 duck 文件。翻转 blob_ref_v2
+blob_id 索引内一字节：exists 读 false、blob_v2_remove
+删行落盘，Blob_store.remove 报成功并 unlink 文件。
+翻转 blob_v2 hash 索引一字节：hash_exists_result 报
+Ok false，reclaim unlink 文件。翻转 blob_v2 行一字
+节：update 报 Ok false 静默丢更新。翻转 blob 行：
+ref_put 把损坏误报 FOREIGN KEY。blob/blob_v2 delete
+级联在 ref 行损坏时修前已被 raw FK 父键检查挡住
+（钉住）。修前新测试 24/30，六处危险形全红。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/blob_family_store.ml 全部 duck 调用改 classified
+  双子（phase88/92/105）：blob/blob_ref/blob_v2/
+  blob_ref_v2 的 get/list/exists/put/insert/update/
+  delete/delete_session/delete_hash/delete_blob/
+  hash_exists 与 blob_v2_remove，共二十余处，无一处
+  再走 plain 吞错面；fk_session/fk_blob/fk_blob_v2
+  改 classified 父检查（真缺失 FK 消息逐字不变，
+  父表损坏报损坏本身）。
+- 形状不变：get/list/exists 仍 miss/空/false、写仍
+  result 且消息逐字不变（e.message）；区别是损坏读
+  现在 stderr 报失败（不再静默），hash_exists_result
+  损坏报 Error（reclaim 重试不 unlink），update 损坏
+  报 Error（不再 Ok false）。
+- blob_v2_remove 全程 classified：exists/get 失败零
+  写拒绝；删行前预检 session_asset 可读与 hash_exists
+  可答，任一失败零写——不可读不等于无引用，永不凭
+  猜 unlink。blob/blob_v2 delete 级联同样预检 ref
+  （及 session_asset）表，级联失败传播不再 ignore。
+  sqlite 路径逐字不变。
+
+### 诚实界
+
+- 只改 blob 家族一族调用方；codemode_repl（GC/copy/
+  ref_put 重复/部分删除泄漏）、instruction（copy
+  静默拷 0）等仍走旧面，须逐族改线才消除。
+- get/list/exists 失败仍以 miss/空/false 返回（API
+  形状所限），只是不再静默：stderr 有分类消息，调用
+  方仍无法程序化区分；hash_exists 的 bool 形同理，
+  result 形才是可区分面。
+- covering-meta 可见性不变：blob_v2/blob_ref_v2 行
+  损坏时 hash_exists/exists 经 meta 仍答 true（不读
+  行字节，phase88 口径），本阶段不改该可见性。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase108 30/30 ok（干净 duck
+  blob/blob_ref/blob_v2/blob_ref_v2 get/list/put/
+  insert/update/remove 在用拒绝/无引用删除/hash 仍
+  用/缺失、delete 级联、FK 拒绝消息逐字；损坏 ref
+  索引 remove 拒绝零写、Blob_store.remove 拒绝保
+  文件；损坏 hash 索引 hash_exists_result 报 Error、
+  reclaim 保文件；损坏 blob_v2 行 get/list 形状不变、
+  update 拒绝零写、hash meta 仍 true；损坏 ref 行
+  blob/blob_v2 delete 拒绝零写；损坏 blob 行 put
+  拒绝、ref_put 报损坏非 FK；显式 sqlite blob/
+  blob_v2 语义不变）。修前同 fixture 24/30（见复现）。
+- phase19-107 基线 2773 逐个亲跑全过（ok 行计数
+  2773、FAIL 0；phase77 本轮序列内亦过）；加
+  phase108 共 2803。显式 sqlite 子集 10/10
+  （OPENCODE_KV_BACKEND=sqlite，第十九阶段清单）。
+  TMPDIR 钉工作区临时目录并清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百零七阶段清单不变；本阶段只改 blob 家族
+  调用方改线，无格式与覆盖面变化。候选尾巴余：其余
+  store 调用方改线（codemode/instruction 等）、增量
+  压实、重复强制键双文档语义、doclist index 页性能。
