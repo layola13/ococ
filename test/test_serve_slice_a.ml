@@ -6383,4 +6383,39 @@ let () =
           "{\"id\":\"msg_59\",\"type\":\"audio59\",\"time\":{\"created\":59001}}"
         = Error "unknown message type: audio59");
 
+  (* D60 (muse 91175, D59 rerun PASS merged): Unicode_norm remainder
+     -- decompose/combining_class had zero direct test coverage
+     (only reached via tool_patch/tool_read). Pin table lookup,
+     recursive decomposition, canonical ordering of combining
+     marks, starter barrier, and class defaults. *)
+  check "D60 combining_class marks and defaults"
+    (Unicode_norm.combining_class 769 = 230
+     && Unicode_norm.combining_class 807 = 202
+     && Unicode_norm.combining_class 97 = 0
+     && Unicode_norm.combining_class 1114111 = 0);
+  check "D60 decompose empty and ascii identity"
+    (Unicode_norm.decompose [] = []
+     && Unicode_norm.decompose [ 97; 98; 99 ] = [ 97; 98; 99 ]);
+  check "D60 decompose latin1 precomposed"
+    (Unicode_norm.decompose [ 192 ] = [ 65; 768 ]
+     && Unicode_norm.decompose [ 233 ] = [ 101; 769 ]);
+  check "D60 decompose recursive two levels"
+    (Unicode_norm.decompose [ 469 ] = [ 85; 776; 772 ]
+     && Unicode_norm.decompose [ 506 ] = [ 65; 778; 769 ]);
+  check "D60 decompose canonical ordering cedilla before acute"
+    (Unicode_norm.decompose [ 97; 769; 807 ] = [ 97; 807; 769 ]);
+  check "D60 decompose ordering stable equal class"
+    (Unicode_norm.decompose [ 97; 769; 768 ] = [ 97; 769; 768 ]);
+  check "D60 decompose ordering never crosses starter"
+    (Unicode_norm.decompose [ 97; 769; 98; 807 ]
+     = [ 97; 769; 98; 807 ]);
+  check "D60 decompose mixed word nfc nfd equivalence"
+    (Unicode_norm.decompose [ 99; 97; 102; 233 ]
+     = Unicode_norm.decompose [ 99; 97; 102; 101; 769 ]);
+  check "D60 decompose unknown codepoint passthrough"
+    (Unicode_norm.decompose [ 1114111; 233 ] = [ 1114111; 101; 769 ]);
+  check "D60 decompose idempotent"
+    (let once = Unicode_norm.decompose [ 469; 231; 506 ] in
+     Unicode_norm.decompose once = once);
+
   print_endline "test_serve_slice_a ok"
