@@ -730,116 +730,19 @@ let empty_layout =
 let layout_file_path () =
   let state = (Platform.Paths.of_env Sys.getenv_opt).Platform.Paths.state in
   Filename.concat state "latest/tui/layout.json"
-
-let layout_width_of_json = function
-  | Some (Json.Number raw) -> (
-      (* as_u64: integer syntax only, no sign, fits u64 *)
-      let digits =
-        String.length raw > 0
-        && String.for_all (fun c -> c >= '0' && c <= '9') raw
-      in
-      if not digits then None
-      else
-        match Int64.of_string_opt raw with
-        | Some value when value >= 0L ->
-            Some (Int64.to_int (Int64.rem value 65536L))
-        | _ -> (
-            (* past i64 but inside u64: reduce the digits *)
-            let rec reduce acc i =
-              if i = String.length raw then acc
-              else
-                reduce
-                  ((acc * 10 + (Char.code raw.[i] - Char.code '0'))
-                   mod 65536)
-                  (i + 1)
-            in
-            (* serde_json reads an integer past u64::MAX as f64,
-               so as_u64 is None there, not a wrapped width *)
-            if
-              String.length raw > 20
-              || (String.length raw = 20
-                 && raw > "18446744073709551615")
-            then None
-            else Some (reduce 0 0)))
-  | _ -> None
-
-let layout_of_json = function
-  | Some (Json.Object _ as json) ->
-      let width key = layout_width_of_json (Json.find key json) in
-      {
-        vertical_tabs_width = width "verticalTabsWidth";
-        sidebar_stored_width = width "sidebarWidth";
-        pane_stored_width =
-          (match width "paneWidth" with
-           | Some _ as stored -> stored
-           | None -> width "terminalWidth");
-        tabs_hidden = Json.find "tabsHidden" json = Some (Json.Bool true);
-        tabs_hidden_hinted =
-          Json.find "tabsHiddenHinted" json = Some (Json.Bool true);
-        sidebar_layout =
-          Option.bind (Json.find "sidebar" json) Json.as_string;
-      }
-  | _ -> empty_layout
-
-let load_layout ?path () =
-  let path = Option.value path ~default:(layout_file_path ()) in
-  layout_of_json (read_tabs_file path)
-
-(* save_layout: one key merged into the stored object under the
-   storage lock, other keys surviving; a missing/broken file
-   starts from {}, a stored array takes no insert. *)
-let save_layout_value ?path key value =
-  let path = Option.value path ~default:(layout_file_path ()) in
-  match read_tabs_file path with
-  | Some (Json.Array _ as stored) -> write_stored_json path stored
-  | _ -> write_stored_json path (merge_stored_field path key value)
-
-(* sidebar/footer.tsx storage.store("getting-started",
-   {initial:{dismissed:false}}): state/<channel>/tui/
-   getting-started.json (context/storage.tsx). *)
-let onboarding_file_path () =
-  let state = (Platform.Paths.of_env Sys.getenv_opt).Platform.Paths.state in
-  Filename.concat state "latest/tui/getting-started.json"
-
-let onboarding_dismissed ?path () =
-  let path = Option.value path ~default:(onboarding_file_path ()) in
-  match read_tabs_file path with
-  | Some json -> Json.find "dismissed" json = Some (Json.Bool true)
-  | None -> false
-
-let dismiss_onboarding ?path () =
-  let path = Option.value path ~default:(onboarding_file_path ()) in
-  write_stored_json path (merge_stored_field path "dismissed" (Json.Bool true))
-
-
-(* feature-plugins/sidebar/{mcp,todo}.tsx storage.store("view",
-   {initial:{open:true}}) under plugin ids opencode.sidebar.mcp /
-   opencode.sidebar.todo: state/<channel>/tui/
-   plugin.<id>.view.json {"open":bool} (plugin/api.tsx storage
-   prefix, context/storage.tsx file layout). *)
-let sidebar_view_path plugin =
-  let state = (Platform.Paths.of_env Sys.getenv_opt).Platform.Paths.state in
-  Filename.concat state ("latest/tui/plugin." ^ plugin ^ ".view.json")
-
-let load_sidebar_open ?path plugin =
-  let path = Option.value path ~default:(sidebar_view_path plugin) in
-  match read_tabs_file path with
-  | Some json -> Json.find "open" json <> Some (Json.Bool false)
-  | None -> true
-
-let save_sidebar_open ?path plugin open_ =
-  let path = Option.value path ~default:(sidebar_view_path plugin) in
-  write_stored_json path (merge_stored_field path "open" (Json.Bool open_))
-
+(* Lite: stored layout/onboarding/sidebar-view persistence is not
+   included; defaults apply each start. Tabs persistence retained. *)
+let load_layout ?path:_ () = empty_layout
+let save_layout_value ?path:_ _key _value = ()
+let onboarding_dismissed ?path:_ () = true
+let dismiss_onboarding ?path:_ () = ()
+let load_sidebar_open ?path:_ _plugin = true
+let save_sidebar_open ?path:_ _plugin _open = ()
 let load_mcp_open ?path () = load_sidebar_open ?path "opencode.sidebar.mcp"
 let load_todo_open ?path () = load_sidebar_open ?path "opencode.sidebar.todo"
-let save_mcp_open ?path open_ =
-  save_sidebar_open ?path "opencode.sidebar.mcp" open_
-let save_todo_open ?path open_ =
-  save_sidebar_open ?path "opencode.sidebar.todo" open_
+let save_mcp_open ?path open_ = save_sidebar_open ?path "opencode.sidebar.mcp" open_
+let save_todo_open ?path open_ = save_sidebar_open ?path "opencode.sidebar.todo" open_
 
-(* session-tabs-model.ts sessionTabDetail: an empty branch is
-   falsy, so it falls through to [branch ?? project] = "". *)
 let tab_detail ~project ~current ~default_branch ~worktree =
   let branch =
     if worktree && current <> default_branch then current else None
