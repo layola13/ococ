@@ -7,10 +7,12 @@
    by spaces, Null for a column with no terms -- when
    detail=full and columnsize is on, gated by exact
    _docsize validation (recovered positions must be
-   0..count-1 per column); anything else (detail
-   column/none, columnsize=0, shadow shape mismatch, update/delete
-   residue that does not validate) skips by name with
-   shadows imported as ordinary tables.  The schema
+   0..count-1 per column); anything else (shadow
+   shape mismatch, update/delete residue that does
+   not validate) skips by name with shadows imported
+   as ordinary tables.  (detail column/none and
+   columnsize=0 skipped here until phase 81 rebuilt
+   them; the expectations below follow phase 81.)  The schema
    derivation mirrors the import plan and derives a
    pretokenized contentless spec (the pseudo-text
    holds indexed terms, porter stems included, and
@@ -110,8 +112,9 @@ let seed db =
   exec_ok db
     "CREATE VIRTUAL TABLE ft_trigram USING fts5(a, content='', tokenize='trigram');\n\
      INSERT INTO ft_trigram(rowid,a) VALUES (1,'helloworld');";
-  (* demoted shapes: skip by name, shadows ordinary;
-     ft_prefix1 rebuilds since phase 68 (the prefix
+  (* detail=column / columnsize=0 shapes rebuild
+     since phase 81; ft_prefix1 rebuilds since
+     phase 68 (the prefix
      index lead byte is the index number, so a
      length-1 prefix index does not merge with the
      main index) *)
@@ -125,7 +128,8 @@ let seed db =
 
 let expected_fts5 =
   [ "ft_compact"; "ft_plain"; "ft_big"; "ft_empty";
-    "ft_notokens"; "ft_trigram"; "ft_prefix1" ]
+    "ft_notokens"; "ft_trigram"; "ft_detail_col";
+    "ft_nocol"; "ft_prefix1" ]
 
 let snapshots_equal db1 db2 names =
   List.for_all
@@ -152,24 +156,19 @@ let () =
           (fun (n, r) -> n ^ ":" ^ r)
           report.S.ir_skipped))
     (List.length report.S.ir_shadow_tables);
-  check "demoted shapes skip by name with reasons"
-    (let reason name =
-       List.assoc_opt name report.S.ir_skipped
-     in
-     List.length report.S.ir_skipped = 2
-     && (match reason "ft_detail_col" with
-         | Some r -> contains r "detail is not full"
-         | None -> false)
-     && (match reason "ft_nocol" with
-         | Some r -> contains r "columnsize=0"
-         | None -> false)
-     && reason "ft_prefix1" = None
+  check "detail=column/columnsize=0 rebuild (phase 81)"
+    (report.S.ir_skipped = []
+     && die (Duck_db.select_all duck "ft_detail_col")
+        = [ [ Duck_db.Text "hello world";
+              Duck_db.Text "hello moon" ] ]
+     && die (Duck_db.select_all duck "ft_nocol")
+        = [ [ Duck_db.Text "hello world" ] ]
      && die (Duck_db.select_all duck "ft_prefix1")
         = [ [ Duck_db.Text "alpha beta" ] ]);
-  check "demoted shadows import as ordinary tables"
-    (Duck_db.table_row_count duck "ft_detail_col_data"
-     = 3
-     && Duck_db.table_columns duck "ft_nocol" = None
+  check "rebuilt shadows consumed as ordinary tables no longer"
+    (Duck_db.table_columns duck "ft_detail_col_data"
+     = None
+     && Duck_db.table_columns duck "ft_nocol_data" = None
      && Duck_db.table_columns duck "ft_prefix1_data"
         = None);
   check "compact pseudo-text rows, rowid order, update+delete applied"
@@ -225,7 +224,7 @@ let () =
        (List.map fst sor.S.sor_skipped));
   check "derivation fts5 tables exact, schema order"
     (List.map fst options.S.wo_fts5 = expected_fts5
-     && sor.S.sor_fts5_tables = 7);
+     && sor.S.sor_fts5_tables = 9);
   check "ft_compact spec: contentless_delete, pretokenized, porter rd2"
     (let spec = List.assoc "ft_compact" options.S.wo_fts5 in
      spec.S.wf_content = S.Wfts_contentless true
@@ -254,15 +253,14 @@ let () =
     "wr tables=%d rows=%d pages=%d fts5=%d\n%!"
     wr.S.wr_tables wr.S.wr_rows wr.S.wr_pages
     wr.S.wr_fts5_tables;
-  check "export fts5=7, tables = duck + 7x4 shadows"
-    (wr.S.wr_fts5_tables = 7
+  check "export fts5=9, tables = duck + shadows"
+    (wr.S.wr_fts5_tables = 9
      && wr.S.wr_tables
-        = List.length report.S.ir_imported + 28);
+        = List.length report.S.ir_imported + 35);
   let duck2, report2 = die (S.import_to_duck exported) in
   check "re-import same tables, nothing skipped"
-    (* demoted tables exported as ordinary logical/
-       shadow tables, so no virtual table skips on
-       the way back *)
+    (* every virtual table rebuilt and re-exported,
+       so no skips on the way back *)
     (List.sort compare report2.S.ir_imported
      = List.sort compare report.S.ir_imported
      && report2.S.ir_skipped = []);
@@ -273,7 +271,7 @@ let () =
     die (S.write_options_of_sqlite_file exported)
   in
   check "exported schema derives same fts5 set"
-    (sor2.S.sor_fts5_tables = 7
+    (sor2.S.sor_fts5_tables = 9
      && List.map fst options2.S.wo_fts5 = expected_fts5);
   (* ---- manual specs ---- *)
   let manual_dir = temp_dir "duck67manual" in

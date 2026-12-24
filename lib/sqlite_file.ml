@@ -2308,7 +2308,26 @@ let reconstruct_rtree img ti decl find_ti =
    MATCH/bm25 state is carried over, and a stale index
    (content rows inserted without the layout triggers)
    rebuilds to the content truth, not to what MATCH
-   would have answered.  Phase 69: an rtree/rtree_i32
+   would have answered.  Phase 81: every detail x
+   columnsize shape rebuilds.  detail=full with
+   columnsize=0 recovers the same pseudo-text from
+   positions alone (validated contiguous 0..n-1 per
+   column); detail=column recovers the distinct terms
+   per column and detail=none the distinct terms per
+   document, padded with repeats to the _docsize
+   counts when columnsize is on (the index stores no
+   multiplicity or, for detail=none, column
+   attribution, so the padding repeats and the
+   detail=none column assignment are a deterministic
+   representation choice, not recovered truth -- the
+   exported index, _docsize and averages are still
+   identical to the source, and sqlite bm25 for a
+   contentless detail!=full table is identically 0).
+   With columnsize=0 there is no _docsize: live
+   documents are those with postings after delete
+   events, and a tokenless document leaves no trace
+   in the index at all, so it does not rebuild (the
+   carried averages still count it, as in sqlite).  Phase 69: an rtree/rtree_i32
    table is rebuilt the same way from its
    _node/_rowid/_parent shadows under the structural
    validation gate above, consuming the three shadows;
@@ -2446,26 +2465,33 @@ let reconstruct_contentless img ti decl_columns options
       let* delete_flag = single "contentless_delete" in
       let* prefix = single "prefix" in
       match (detail, columnsize, delete_flag) with
-      | Some ("column" | "none"), _, _ ->
-          skip
-            "detail is not full (positions not stored), \
-             not rebuilt"
       | Some other, _, _
-        when other <> "full" ->
+        when other <> "full" && other <> "column"
+             && other <> "none" ->
           skip ("detail=" ^ other ^ " not rebuilt")
-      | _, Some "0", _ ->
-          skip
-            "columnsize=0 (no _docsize to validate \
-             against), not rebuilt"
       | _, Some other, _
-        when other <> "1" ->
+        when other <> "0" && other <> "1" ->
           skip ("columnsize=" ^ other ^ " not rebuilt")
       | _, _, Some other
         when other <> "0" && other <> "1" ->
           skip
             ("contentless_delete=" ^ other
              ^ " not rebuilt")
+      | _, Some "0", Some "1" ->
+          (* sqlite's CREATE refuses this combination;
+             a hand-crafted declaration naming it is
+             not rebuilt *)
+          skip
+            "contentless_delete=1 with columnsize=0 \
+             not rebuilt"
       | _ -> (
+          let detail_mode =
+            match detail with
+            | Some "column" -> `Column
+            | Some "none" -> `None
+            | _ -> `Full
+          in
+          let columnsize = columnsize <> Some "0" in
           let delete_flag = delete_flag = Some "1" in
           let prefix_bad =
             match prefix with
@@ -2500,14 +2526,12 @@ let reconstruct_contentless img ti decl_columns options
                 ( shadow "_data", shadow "_idx",
                   shadow "_docsize", shadow "_config" )
               with
-              | Some data_ti, Some idx_ti, Some docsize_ti,
+              | Some data_ti, Some idx_ti, docsize_ti,
                 Some config_ti
                 when (not data_ti.ti_virtual)
                      && (not idx_ti.ti_virtual)
-                     && (not docsize_ti.ti_virtual)
                      && (not config_ti.ti_virtual)
                      && (not data_ti.ti_without_rowid)
-                     && (not docsize_ti.ti_without_rowid)
                      && List.map lowercase
                           data_ti.ti_columns
                         = [ "id"; "block" ]
@@ -2516,12 +2540,28 @@ let reconstruct_contentless img ti decl_columns options
                      && List.map lowercase
                           config_ti.ti_columns
                         = [ "k"; "v" ]
-                     && (let cols =
-                           List.map lowercase
-                             docsize_ti.ti_columns
-                         in
-                         cols = [ "id"; "sz" ]
-                         || cols = [ "id"; "sz"; "origin" ])
+                     && (match docsize_ti with
+                         | Some docsize_ti ->
+                             (* columnsize=0 creates no
+                                _docsize; one present
+                                anyway is an ordinary
+                                user table, neither read
+                                nor consumed *)
+                             (not columnsize)
+                             || ((not
+                                   docsize_ti.ti_virtual)
+                             && (not
+                                   docsize_ti
+                                     .ti_without_rowid)
+                             && (let cols =
+                                   List.map lowercase
+                                     docsize_ti.ti_columns
+                                 in
+                                 cols = [ "id"; "sz" ]
+                                 || cols
+                                    = [ "id"; "sz";
+                                        "origin" ]))
+                         | None -> not columnsize)
                 -> (
                   try
                     let blob_of = function
@@ -2535,40 +2575,50 @@ let reconstruct_contentless img ti decl_columns options
                     (* live documents: rowid -> per-column
                        token counts, origin segment *)
                     let docs = Hashtbl.create 64 in
-                    List.iter
-                      (fun (rowid, values) ->
-                        let sz =
-                          match values with
-                          | _ :: sz :: _ -> blob_of sz
-                          | _ -> bad "bad _docsize row"
-                        in
-                        let origin =
-                          match values with
-                          | _ :: _ :: Int origin :: _ ->
-                              Some origin
-                          | _ -> None
-                        in
-                        let counts = ref [] in
-                        let pos = ref 0 in
-                        for _ = 1 to n_columns do
-                          match varint_opt sz !pos with
-                          | Some (count, next) ->
-                              if
-                                count < 0L
-                                || count > 100000000L
-                              then
-                                bad "bad _docsize count";
-                              counts :=
-                                Int64.to_int count
-                                :: !counts;
-                              pos := next
-                          | None -> bad "bad _docsize blob"
-                        done;
-                        if !pos <> String.length sz then
-                          bad "trailing _docsize bytes";
-                        Hashtbl.replace docs rowid
-                          (List.rev !counts, origin))
-                      (scan_table_image img docsize_ti);
+                    (if not columnsize then ()
+                     else
+                       match docsize_ti with
+                       | None ->
+                           bad "missing _docsize shadow"
+                       | Some docsize_ti ->
+                           List.iter
+                             (fun (rowid, values) ->
+                               let sz =
+                                 match values with
+                                 | _ :: sz :: _ -> blob_of sz
+                                 | _ -> bad "bad _docsize row"
+                               in
+                               let origin =
+                                 match values with
+                                 | _ :: _ :: Int origin :: _ ->
+                                     Some origin
+                                 | _ -> None
+                               in
+                               let counts = ref [] in
+                               let pos = ref 0 in
+                               for _ = 1 to n_columns do
+                                 match varint_opt sz !pos with
+                                 | Some (count, next) ->
+                                     if
+                                       count < 0L
+                                       || count > 100000000L
+                                     then
+                                       bad "bad _docsize count";
+                                     counts :=
+                                       Int64.to_int count
+                                       :: !counts;
+                                     pos := next
+                                 | None -> bad "bad _docsize blob"
+                               done;
+                               if
+                                 !pos <> String.length sz
+                               then
+                                 bad
+                                   "trailing _docsize bytes";
+                               Hashtbl.replace docs rowid
+                                 (List.rev !counts, origin))
+                             (scan_table_image img
+                                docsize_ti));
                     (* segment leaves in order; the
                        averages row (id 1) is carried
                        verbatim for the export spec *)
@@ -2661,6 +2711,40 @@ let reconstruct_contentless img ti decl_columns options
                       while !pos < stop do
                         rowid :=
                           Int64.add !rowid (read ());
+                        if detail_mode = `None then begin
+                          (* detail=none: a bare rowid
+                             delta per document; a
+                             following 0 varint (never a
+                             valid next delta) marks a
+                             'delete' command entry,
+                             probed against sqlite
+                             segment bytes phase 81 *)
+                          let deleted =
+                            !pos < stop
+                            && (match
+                                  varint_opt leaf !pos
+                                with
+                                | Some (0L, next)
+                                  when next <= stop ->
+                                    pos := next;
+                                    true
+                                | _ -> false)
+                          in
+                          match token with
+                          | Some token ->
+                              events :=
+                                (if deleted then
+                                   Cl_delete
+                                     (segid, token,
+                                      !rowid)
+                                 else
+                                   Cl_post
+                                     (segid, token,
+                                      !rowid, []))
+                                :: !events
+                          | None -> ()
+                        end
+                        else
                         let header = read () in
                         if Int64.logand header 1L = 1L
                         then begin
@@ -2686,7 +2770,33 @@ let reconstruct_contentless img ti decl_columns options
                           let prev_pos = ref 0 in
                           while !pos < pos_stop do
                             let v = read () in
-                            if v = 1L then begin
+                            if detail_mode = `Column
+                            then begin
+                              (* detail=column: each
+                                 varint is column + 2,
+                                 columns ascending, once
+                                 per column; position
+                                 -1 marks presence only *)
+                              let column =
+                                Int64.to_int v - 2
+                              in
+                              if
+                                column < 0
+                                || column >= n_columns
+                                || (match !positions with
+                                    | (prev, _) :: _
+                                      when column <= prev
+                                      -> true
+                                    | _ -> false)
+                              then
+                                bad
+                                  "bad detail=column \
+                                   doclist column";
+                              positions :=
+                                (column, -1)
+                                :: !positions
+                            end
+                            else if v = 1L then begin
                               (* absolute column index,
                                  not a delta (phase 79) *)
                               let column = read () in
@@ -2961,123 +3071,333 @@ let reconstruct_contentless img ti decl_columns options
                         Hashtbl.replace events_by_doc doc
                           (event :: existing))
                       events;
+                    (* postings of one document after
+                       applying its events in order
+                       (origin-filtered for
+                       contentless_delete) *)
+                    let postings_of rowid origin =
+                      let origin_only =
+                        match origin with
+                        | Some segid
+                          when List.mem segid segids ->
+                            Some segid
+                        | _ -> None
+                      in
+                      let postings = Hashtbl.create 16 in
+                      List.iter
+                        (fun event ->
+                          let segid, token, doc =
+                            match event with
+                            | Cl_post (s, t, d, _) ->
+                                (s, t, d)
+                            | Cl_delete (s, t, d) ->
+                                (s, t, d)
+                          in
+                          if
+                            doc = rowid
+                            && (origin_only = None
+                                || origin_only = Some segid)
+                          then
+                            match event with
+                            | Cl_post (_, _, _, positions) ->
+                                let existing =
+                                  Option.value
+                                    (Hashtbl.find_opt
+                                       postings token)
+                                    ~default:[]
+                                in
+                                Hashtbl.replace postings
+                                  token
+                                  (existing @ positions)
+                            | Cl_delete _ ->
+                                Hashtbl.remove postings
+                                  token)
+                        (Option.value
+                           (Hashtbl.find_opt events_by_doc
+                              rowid)
+                           ~default:[]
+                        |> List.rev);
+                      postings
+                    in
+                    (* pad [tokens] with repeats of
+                       themselves (cycling) to [count];
+                       the caller validated
+                       0 < List.length tokens <= count *)
+                    let pad_to count tokens =
+                      let arr = Array.of_list tokens in
+                      List.init count (fun i ->
+                          if i < Array.length arr then
+                            arr.(i)
+                          else
+                            arr.((i - Array.length arr)
+                                 mod Array.length arr))
+                    in
+                    let cell_of tokens =
+                      match tokens with
+                      | [] -> Null
+                      | _ ->
+                          Text
+                            (String.concat " " tokens)
+                    in
+                    let row_of rowid counts_opt postings =
+                      let mismatch col =
+                        bad
+                          (Printf.sprintf
+                             "recovered terms for \
+                              rowid %Ld column %d do \
+                              not match _docsize \
+                              (update/delete residue \
+                              not yet merged)"
+                             rowid col)
+                      in
+                      match detail_mode with
+                      | `Full ->
+                          let per_column =
+                            Array.make n_columns []
+                          in
+                          Hashtbl.iter
+                            (fun token positions ->
+                              List.iter
+                                (fun (col, pos) ->
+                                  per_column.(col) <-
+                                    (pos, token)
+                                    :: per_column.(col))
+                                positions)
+                            postings;
+                          List.mapi
+                            (fun col (_, unindexed) ->
+                              let here =
+                                List.sort compare
+                                  per_column.(col)
+                              in
+                              let count =
+                                match counts_opt with
+                                | Some counts ->
+                                    List.nth counts col
+                                | None -> List.length here
+                              in
+                              if
+                                unindexed
+                                && (count <> 0
+                                    || here <> [])
+                              then
+                                bad
+                                  "UNINDEXED column has \
+                                   a docsize";
+                              if
+                                List.length here <> count
+                                || List.mapi
+                                     (fun i (pos, _) ->
+                                       pos = i)
+                                     here
+                                   |> List.exists
+                                        (fun ok -> not ok)
+                              then mismatch col;
+                              cell_of (List.map snd here))
+                            decl_columns
+                      | `Column ->
+                          let per_column =
+                            Array.make n_columns []
+                          in
+                          Hashtbl.iter
+                            (fun token positions ->
+                              List.iter
+                                (fun (col, _) ->
+                                  per_column.(col) <-
+                                    token
+                                    :: per_column.(col))
+                                positions)
+                            postings;
+                          List.mapi
+                            (fun col (_, unindexed) ->
+                              let distinct =
+                                List.sort_uniq
+                                  String.compare
+                                  per_column.(col)
+                              in
+                              match counts_opt with
+                              | None ->
+                                  if unindexed
+                                     && distinct <> []
+                                  then
+                                    bad
+                                      "UNINDEXED column \
+                                       has postings";
+                                  cell_of distinct
+                              | Some counts ->
+                                  let count =
+                                    List.nth counts col
+                                  in
+                                  if unindexed && count <> 0
+                                  then
+                                    bad
+                                      "UNINDEXED column \
+                                       has a docsize";
+                                  if
+                                    List.length distinct
+                                    > count
+                                    || (count > 0
+                                        && distinct = [])
+                                  then mismatch col;
+                                  if count = 0 then Null
+                                  else
+                                    cell_of
+                                      (pad_to count
+                                         distinct))
+                            decl_columns
+                      | `None ->
+                          let distinct =
+                            Hashtbl.fold
+                              (fun token _ acc ->
+                                token :: acc)
+                              postings []
+                            |> List.sort_uniq
+                                 String.compare
+                          in
+                          (match counts_opt with
+                           | None ->
+                               (* no column attribution
+                                  is stored; the terms
+                                  land in the first
+                                  indexed column *)
+                               let placed = ref false in
+                               List.map
+                                 (fun (_, unindexed) ->
+                                   if
+                                     (not unindexed)
+                                     && not !placed
+                                   then begin
+                                     placed := true;
+                                     cell_of distinct
+                                   end
+                                   else Null)
+                                 decl_columns
+                               |> fun row ->
+                               if
+                                 distinct <> []
+                                 && not !placed
+                               then
+                                 bad
+                                   "postings with no \
+                                    indexed column";
+                               row
+                           | Some counts ->
+                               let total =
+                                 List.fold_left ( + ) 0
+                                   counts
+                               in
+                               if
+                                 List.length distinct
+                                 > total
+                                 || (total > 0
+                                     && distinct = [])
+                               then mismatch 0;
+                               List.iteri
+                                 (fun col count ->
+                                   let _, unindexed =
+                                     List.nth
+                                       decl_columns col
+                                   in
+                                   if
+                                     unindexed
+                                     && count <> 0
+                                   then
+                                     bad
+                                       "UNINDEXED \
+                                        column has a \
+                                        docsize")
+                                 counts;
+                               (* assign distinct terms
+                                  to indexed columns up
+                                  to their counts, then
+                                  pad each column to its
+                                  count; a column with a
+                                  count but no assigned
+                                  term pads with the
+                                  first distinct term
+                                  (invisible under
+                                  detail=none) *)
+                               let remaining =
+                                 ref distinct
+                               in
+                               List.mapi
+                                 (fun col
+                                      (_, unindexed) ->
+                                   let count =
+                                     List.nth counts col
+                                   in
+                                   if count = 0 then Null
+                                   else if unindexed then
+                                     mismatch col
+                                   else begin
+                                     let rec take n acc =
+                                       if n = 0 then
+                                         List.rev acc
+                                       else
+                                         match !remaining
+                                         with
+                                         | [] ->
+                                             List.rev acc
+                                         | t :: rest ->
+                                             remaining :=
+                                               rest;
+                                             take (n - 1)
+                                               (t :: acc)
+                                     in
+                                     let assigned =
+                                       take count []
+                                     in
+                                     let seed =
+                                       match assigned with
+                                       | [] ->
+                                           [ List.hd
+                                               distinct ]
+                                       | _ -> assigned
+                                     in
+                                     cell_of
+                                       (pad_to count seed)
+                                   end)
+                                 decl_columns)
+                    in
                     let rows =
-                      Hashtbl.fold
-                        (fun rowid (counts, origin) acc ->
-                          (rowid, counts, origin) :: acc)
-                        docs []
-                      |> List.sort
-                           (fun (a, _, _) (b, _, _) ->
-                             Int64.compare a b)
-                      |> List.map
-                           (fun (rowid, counts, origin) ->
-                             let origin_only =
-                               match origin with
-                               | Some segid
-                                 when List.mem segid segids
-                                 ->
-                                   Some segid
-                               | _ -> None
-                             in
-                             (* token -> (column,
-                                position) list, this
-                                document only *)
-                             let postings =
-                               Hashtbl.create 16
-                             in
-                             List.iter
-                               (fun event ->
-                                 let segid, token, doc =
-                                   match event with
-                                   | Cl_post (s, t, d, _) ->
-                                       (s, t, d)
-                                   | Cl_delete (s, t, d) ->
-                                       (s, t, d)
-                                 in
-                                 if
-                                   doc = rowid
-                                   && (origin_only = None
-                                       || origin_only
-                                          = Some segid)
-                                 then
-                                   match event with
-                                   | Cl_post
-                                       (_, _, _,
-                                        positions) ->
-                                       let existing =
-                                         Option.value
-                                           (Hashtbl
-                                            .find_opt
-                                              postings token)
-                                           ~default:[]
-                                       in
-                                       Hashtbl.replace
-                                         postings token
-                                         (existing
-                                          @ positions)
-                                   | Cl_delete _ ->
-                                       Hashtbl.remove
-                                         postings token)
-                               (Option.value
-                                  (Hashtbl.find_opt
-                                     events_by_doc rowid)
-                                  ~default:[]
-                                |> List.rev);
-                             let per_column =
-                               Array.make n_columns []
-                             in
-                             Hashtbl.iter
-                               (fun token positions ->
-                                 List.iter
-                                   (fun (col, pos) ->
-                                     per_column.(col) <-
-                                       (pos, token)
-                                       :: per_column.(col))
-                                   positions)
-                               postings;
-                             List.mapi
-                               (fun col count ->
-                                 let _, unindexed =
-                                   List.nth decl_columns
-                                     col
-                                 in
-                                 let here =
-                                   List.sort compare
-                                     per_column.(col)
-                                 in
-                                 if unindexed && count <> 0
-                                 then
-                                   bad
-                                     "UNINDEXED column \
-                                      has a docsize";
-                                 if
-                                   List.length here <> count
-                                   || List.mapi
-                                        (fun i (pos, _) ->
-                                          pos = i)
-                                        here
-                                      |> List.exists
-                                           (fun ok ->
-                                             not ok)
-                                 then
-                                   bad
-                                     (Printf.sprintf
-                                        "recovered terms \
-                                         for rowid %Ld \
-                                         column %d do not \
-                                         match _docsize \
-                                         (update/delete \
-                                         residue not yet \
-                                         merged)"
-                                        rowid col);
-                                 match here with
-                                 | [] -> Null
-                                 | _ ->
-                                     Text
-                                       (String.concat " "
-                                          (List.map snd
-                                             here)))
-                               counts)
+                      if columnsize then
+                        Hashtbl.fold
+                          (fun rowid (counts, origin)
+                               acc ->
+                            (rowid, counts, origin)
+                            :: acc)
+                          docs []
+                        |> List.sort
+                             (fun (a, _, _) (b, _, _) ->
+                               Int64.compare a b)
+                        |> List.map
+                             (fun (rowid, counts, origin) ->
+                               row_of rowid (Some counts)
+                                 (postings_of rowid
+                                    origin))
+                      else
+                        (* no _docsize: live documents
+                           are those with postings left
+                           after delete events; a
+                           tokenless document leaves no
+                           trace and does not rebuild *)
+                        Hashtbl.fold
+                          (fun rowid _ acc ->
+                            rowid :: acc)
+                          events_by_doc []
+                        |> List.sort Int64.compare
+                        |> List.filter_map (fun rowid ->
+                               let postings =
+                                 postings_of rowid None
+                               in
+                               if
+                                 Hashtbl.length postings
+                                 = 0
+                               then None
+                               else
+                                 Some
+                                   (row_of rowid None
+                                      postings))
                     in
                     let averages =
                       match !averages with
@@ -3097,7 +3417,12 @@ let reconstruct_contentless img ti decl_columns options
                           blob
                       | None -> bad "no averages row in _data"
                     in
-                    Ok (delete_flag, rows, averages)
+                    Ok
+                      ( delete_flag, rows, averages,
+                        if columnsize then
+                          external_shadow_suffixes
+                        else
+                          [ "_data"; "_idx"; "_config" ] )
                   with Bad msg ->
                     skip
                       ("index not rebuilt (" ^ msg ^ ")"))
@@ -3355,8 +3680,10 @@ let plan_virtual_tables img entries tis =
                       reconstruct_contentless img ti
                         columns options find_ti
                     with
-                    | Ok (delete_flag, rows, averages) ->
-                        claim ti external_shadow_suffixes
+                    | Ok
+                        ( delete_flag, rows, averages,
+                          suffixes ) ->
+                        claim ti suffixes
                           (Fts_contentless
                              ( columns, options,
                                delete_flag, rows,
@@ -8378,7 +8705,15 @@ let fts_tokenize spec text =
    sqlite) and from the live documents otherwise.
    detail=column/none refuse phrase/NEAR (and
    detail=none column filters) with sqlite's error
-   wording.  Rowids mirror the export writer:
+   wording.  Phase 81: bm25 mirrors sqlite's
+   contentless quirks -- a contentless detail!=full
+   table scores identically 0 (no positions to count
+   tf from; contentful/external read their content
+   and score normally), and a contentless
+   columnsize=0 detail=full table scores with
+   document length -<indexed columns> (sqlite's
+   absent _docsize reads back as -1 per indexed
+   column, 0 per UNINDEXED one, probed).  Rowids mirror the export writer:
    contentful/contentless rows are 1..N in duck row
    order (an imported table's original rowid gaps
    are not retained in duck), external rows take
@@ -9060,10 +9395,25 @@ let fts_match_query db name spec ?weights
                  ((total_docs -. df +. 0.5) /. (df +. 0.5))) ))
         leaves
     in
+    let contentless =
+      match spec.wf_content with
+      | Wfts_contentless _ -> true
+      | Wfts_contentful | Wfts_external _ -> false
+    in
     let contribution doc leaf tfw =
       if tfw = 0.0 then 0.0
+      else if contentless
+              && spec.wf_detail <> Wfts_detail_full
+      then 0.0
       else
-        let len = max 1 (doc_len doc) in
+        let len =
+          if contentless && not spec.wf_columnsize then
+            -List.length
+               (List.filter
+                  (fun (_, unindexed) -> not unindexed)
+                  spec.wf_columns)
+          else max 1 (doc_len doc)
+        in
         List.assoc leaf.fm_id leaf_idf *. tfw *. 2.2
         /. (tfw
            +. 1.2

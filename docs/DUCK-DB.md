@@ -7725,3 +7725,136 @@ INSERT INTO ft(rowid,...) 对 'x'/3.9 反而
 - sqlite3 CLI 子进程：仍在显式 --db
   sqlite、stray/legacy SQL 读者与
   v1/next legacy 源，未动。
+
+## 第八十一阶段（2026-12-24，contentless detail=column/none 与 columnsize=0 重建）
+
+选题 A：第七十九、八十阶段诚实界与剩余清单
+明记 contentless detail column/none 与
+columnsize=0 不重建（点名跳过、影子表普通
+导入）；候选 B 增量压实第七十七阶段刚做，
+C 重复强制键双文档语义面过大。只合成数据，
+无 duck 格式变更（DUCKDB7），未动
+duck_db.ml。
+
+### sqlite 真语义（Python sqlite3 3.45.1 探针）
+
+detail=column 的 doclist 每文档存列存在
+（varint 列号+2、升序、每列一次），不存
+次数与位置；detail=none 只存 rowid delta，
+'delete' 命令条目是 delta 后跟一个 0 varint
+（0 永不是合法的下一 delta，段字节亲核）；
+columnsize=0 不建 _docsize、表不支持扫描，
+contentless_delete=1 与 columnsize=0 在
+CREATE 即被 sqlite 拒绝。bm25 两处怪癖：
+contentless detail!=full 恒为 -0.0（无位置
+可数 tf；contentful/external 读内容、
+各 detail/columnsize 均正常计分）；
+contentless columnsize=0 detail=full 以
+文档长 -<索引列数> 计分（缺席 _docsize
+按索引列 -1、UNINDEXED 列 0 读回，公式
+逐项拟合亲核：tf/df/N/avgdl/权重/UNINDEXED
+五组探针全中）。averages 在 columnsize=0
+照常维护（空文档计入 N 与总量）。
+
+### 机制（lib/sqlite_file.ml）
+
+- reconstruct_contentless 六形全重建：
+  detail=full+columnsize=0 由位置恢复伪文本
+  （每列位置须恰 0..n-1）；detail=column
+  恢复每列 distinct 词、detail=none 恢复
+  每文档 distinct 词，columnsize 开时以
+  自身重复 padding 到 _docsize 计数
+  （detail=none 先按列计数分配 distinct、
+  再 padding；有计数无分配词的列以首词
+  padding，detail=none 下不可见）。
+  导出索引、_docsize、携带 averages 与源
+  逐字一致。columnsize=0 无 _docsize：
+  活文档为 delete 事件后仍有 postings 者，
+  影子消费只 _data/_idx/_config；同名
+  _docsize 表 sqlite 本就保留名拒绝创建，
+  手工文件里出现也不读不吞。
+  contentless_delete+detail column/none
+  同走 origin 段逻辑。校验门：distinct
+  超过 docsize、计数>0 而无词、UNINDEXED
+  列有计数/postings、位置不连续，一律
+  点名跳过、影子普通导入（重插同 rowid
+  残留两形亲核跳过）。
+- duck MATCH bm25 镜像两怪癖：contentless
+  detail!=full 恒 0；contentless
+  columnsize=0 detail=full 文档长取
+  -索引列数。contentful/external 不受影响。
+- 旧期望随语义更新、计数不变：phase67
+  ft_detail_col/ft_nocol 改为重建。
+
+### 差分读数（Python sqlite3 3.45.1，合成 fixture）
+
+- fixture 十张 contentless 表（六形 +
+  contentless_delete 两形 + 6000 文档
+  detail=column/none split doclist +
+  detail=column prefix）同批行（含重复词、
+  空文档、NULL、'delete' 命令、update）：
+  260 条 MATCH（词/AND/OR/NOT/前缀/列过滤/
+  短语/NEAR，含 bm25 与 bm25(ft,10,1)）
+  fixture 与导出文件逐项同（rowid 映射后
+  序同、bm25 差最大 0），两文件
+  integrity_check ok、十表 FTS5
+  integrity-check 均过，averages 与
+  _docsize 逐表逐字同。duck MATCH
+  detail!=full bm25 恒 -0、columnsize=0
+  apple -2.3838532958416456 与 sqlite 同值。
+  导出再导入快照逐格同、再派生同集。
+
+### 诚实界
+
+- columnsize=0 的无词文档在索引中无痕，
+  不重建（averages 仍计它、与 sqlite 同）；
+  这是该形固有信息缺失，不是静默丢弃
+  可恢复数据——其余行全恢复。
+- detail=column 的词次、detail=none 的
+  列归属不存储：padding 重复与列分配是
+  确定性表示选择、非恢复真值；逻辑行
+  伪文本不声称原文。MATCH 集、导出索引、
+  docsize、averages、bm25 均与源一致。
+- trigram 含空格词无伪文本形，点名跳过
+  （既有界，detail=none 亲核）。
+  真实 opencode.db 未碰，只合成 fixture；
+  不声称 lion 合并门槛满足。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase81 20/20 ok（六形
+  伪文本、delete/update、big split、
+  prefix、trigram 跳过、残留跳过、派生
+  spec、MATCH bm25 两怪癖、contentful
+  对照、导出再导入）。
+- phase19-80 基线 2231 + phase81 共
+  2251：逐个亲跑序列内 2250/2251，唯一
+  红是 phase77 计时断言（负载抖动；
+  duck_db.ml 未动），单独复跑 18/18。
+  显式 sqlite 子集 10/10。
+- defgraph 无回归抽查：本阶段未触及
+  duck_db.ml（git diff 仅 sqlite_file.ml
+  与测试/docs），不跑 defgraph。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分、geopoly（本机无
+  模块）、重复强制键双文档语义（点名
+  拒绝）；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足。原生
+  读者/写者覆盖面同第八十阶段，另
+  contentless 六形（detail full/column/
+  none × columnsize 0/1，含
+  contentless_delete）现全重建、导出
+  索引/docsize/averages 逐字同、duck
+  MATCH bm25 镜像 contentless 两怪癖。
+  仍缺 geopoly 等虚拟表本体（rtree 已产，
+  geopoly 本机无模块不可差分）、真实
+  opencode.db 本体差分、列级
+  COLLATE/UNIQUE 原形、MATCH PARTIAL、
+  AST 外表达式函数。
+- sqlite3 CLI 子进程：仍在显式 --db
+  sqlite、stray/legacy SQL 读者与
+  v1/next legacy 源，未动。
