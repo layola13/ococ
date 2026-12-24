@@ -3378,7 +3378,7 @@ let fetch_response_json ?(reason = "") ?handle ~status ~headers ~url
        ("status", Message.Int status);
        ( "statusText",
          Message.String
-           (if reason <> "" then reason else Http_server.reason status) );
+           (if reason <> "" then reason else Lite_stub.Http.reason status) );
        ("ok", Message.Bool (status >= 200 && status < 300));
        ( "headers",
          Message.Object

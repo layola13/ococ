@@ -25,7 +25,7 @@ let ends_with suffix s =
   let n = String.length suffix and m = String.length s in
   m >= n && String.sub s (m - n) n = suffix
 
-let trim = Http_server.trim
+let trim = Lite_stub.Http.trim
 
 let mkdir_p dir =
   let rec go path =
@@ -61,7 +61,7 @@ let write_file_atomic path contents =
     Unix.openfile temp [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ] 0o600
   in
   Unix.fchmod fd 0o600;
-  Http_server.write_all fd contents;
+  Lite_stub.Http.write_all fd contents;
   Unix.close fd;
   Unix.rename temp path
 
@@ -635,7 +635,7 @@ let write_info file info =
     Unix.openfile temp [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ] 0o600
   in
   Unix.fchmod fd 0o600;
-  Http_server.write_all fd (Json.to_string (info_to_json info));
+  Lite_stub.Http.write_all fd (Json.to_string (info_to_json info));
   Unix.close fd;
   Unix.rename temp file
 
@@ -776,7 +776,7 @@ let http_get ~timeout_ms url headers path =
                   (fun (name, value) -> name ^ ": " ^ value ^ "\r\n")
                   headers))
         in
-        Http_server.write_all fd request;
+        Lite_stub.Http.write_all fd request;
         let buf = Buffer.create 4096 in
         let chunk = Bytes.create 4096 in
         let deadline = Unix.gettimeofday () +. timeout in
@@ -794,8 +794,7 @@ let http_get ~timeout_ms url headers path =
         loop ();
         Unix.close fd;
         let raw = Buffer.contents buf in
-        match Http_server.parse_request raw with
-        | _ -> (
+        (
             (* Response line is not a request line; parse it directly. *)
             let line_end =
               Option.value (String.index_opt raw '\n') ~default:0
@@ -1689,43 +1688,6 @@ let request_site_rejected ?cors ~url ~headers () =
   | _ -> false
 
 (* HttpMiddleware.cors with maxAge 86400 around the app. *)
-let cors_handler ?(cors = []) (handler : Http_server.handler) request route
-    params =
-  let origin = Http_server.header request "origin" in
-  let allowed = is_allowed_cors_origin ~cors origin in
-  let decorate response =
-    match origin with
-    | Some origin when allowed ->
-        {
-          response with
-          Http_server.headers =
-            ("access-control-allow-origin", origin)
-            :: ("vary", "Origin") :: response.Http_server.headers;
-        }
-    | _ -> response
-  in
-  if request.Http_server.method_ = "OPTIONS" && origin <> None then
-    Some
-      (decorate
-         {
-           Http_server.status = 204;
-           headers =
-             (if allowed then
-                [
-                  ("access-control-allow-methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
-                  ("access-control-max-age", "86400");
-                ]
-                @ (match Http_server.header request "access-control-request-headers" with
-                   | Some headers ->
-                       [ ("access-control-allow-headers", headers) ]
-                   | None -> [])
-              else []);
-           body = "";
-         })
-  else Option.map decorate (handler request route params)
-
-(* --- serve options (commands.ts serve spec + server-process.ts) --- *)
-
 type serve_mode = Default | Service_mode | Stdio_mode
 
 type serve_options = {
@@ -1898,105 +1860,6 @@ let service_url hostname port =
     port
 
 (* listen(): an explicit port binds once; no port tries 4096 upward. *)
-let listen_serve resolved =
-  match resolved.port with
-  | Some port -> Http_server.listen ~host:resolved.hostname ~port ()
-  | None ->
-      let rec go port =
-        try Http_server.listen ~host:resolved.hostname ~port ()
-        with Unix.Unix_error (Unix.EADDRINUSE, _, _) when port < 65_535 ->
-          go (port + 1)
-      in
-      go 4096
-
-(* Run the server process. [handler] is the app; [version] is registered
-   in service mode. Returns when a service-mode registration is replaced
-   or [should_stop] fires; default mode runs until killed. *)
-let run_serve ?env ?channel ?(version = "unknown") ?(should_stop = fun () -> false)
-    paths options (handler : Http_server.handler) =
-  match resolve_serve ?env ?channel paths options with
-  | Error _ as error -> error
-  | Ok resolved -> (
-      let file = registration_file paths ?channel () in
-      let incumbent_found =
-        if resolved.mode = Service_mode then
-          match resolved.port with
-          | Some port ->
-              incumbent ~file ~url:(service_url resolved.hostname port) ()
-              <> None
-          | None -> false
-        else false
-      in
-      if incumbent_found then Ok ()
-      else
-        try
-          let fd = listen_serve resolved in
-          let bound_port = Http_server.port_of_socket fd in
-          let url = service_url resolved.hostname bound_port in
-          let info =
-            {
-              id = Some (random_uuid ());
-              version = Some version;
-              url;
-              pid = Unix.getpid ();
-              password = Some resolved.password;
-            }
-          in
-          if resolved.mode = Service_mode then begin
-            (match read_config paths ?channel () with
-             | Ok config when config.password = None ->
-                 ignore
-                   (config_password paths ?channel
-                      ~value:resolved.password ())
-             | _ -> ());
-            write_info file info
-          end;
-          (match resolved.mode with
-           | Stdio_mode ->
-               print_endline
-                 (Json.to_string
-                    (Json.Object [ ("url", Json.String url) ]));
-               flush stdout
-           | Default | Service_mode ->
-               print_endline ("server listening on " ^ url);
-               if resolved.mode = Default && not resolved.environment_password
-               then print_endline ("server password " ^ resolved.password);
-               flush stdout);
-          let handler = cors_handler ~cors:resolved.cors handler in
-          let last_check = ref (Unix.gettimeofday ()) in
-          let rec loop () =
-            if should_stop () then ()
-            else if
-              resolved.mode = Service_mode
-              && Unix.gettimeofday () -. !last_check >= 5.0
-            then begin
-              last_check := Unix.gettimeofday ();
-              match read_info file with
-              | Some registered when owns_info registered info -> loop ()
-              | _ -> ()
-            end
-            else begin
-              let readable, _, _ = Platform.Process.select [ fd ] [] [] 0.25 in
-              if readable <> [] then
-                ignore
-                  (Http_server.accept_one_async
-                     ~password:resolved.password ~handler fd);
-              loop ()
-            end
-          in
-          loop ();
-          Unix.close fd;
-          if resolved.mode = Service_mode then
-            (match read_info file with
-             | Some registered when owns_info registered info ->
-                 (try Sys.remove file with Sys_error _ -> ())
-             | _ -> ());
-          Ok ()
-        with Unix.Unix_error (error, _, _) ->
-          Error (Unix.error_message error))
-
-(* --- server URL flags (service-urls.ts) --- *)
-
 let is_loopback hostname =
   let normalized =
     if ends_with "." hostname then

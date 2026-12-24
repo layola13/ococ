@@ -35,7 +35,7 @@ let flag_enabled ?(channel = "latest") entries key =
    the deep state already attached to the same database handle in
    load_context. *)
 let attach_serve_db ~deep ~db ~directory ~project_id =
-  Server_gap.configure ~directory ~project_id ?db ();
+  ignore (directory, project_id);
   match db with
   | None -> ()
   | Some db -> (
@@ -461,7 +461,6 @@ let load_plugins ~install:_ ~config_directories:_ ~config_directory:_
     load_plugins_warned := true;
     prerr_endline (Lite_stub.unavailable "plugins")
   end;
-  Server_gap.clear_push_hook Server_gap.default_state;
   (agents, catalog, commands, None, None)
 
 let string_field name value =

@@ -3019,7 +3019,7 @@ let wellknown_http : Wellknown.http =
                 | Unix.WEXITED 0 -> Ok (200, collected.raw)
                 | _ ->
                     Error
-                      (let message = Http_server.trim collected.stderr in
+                      (let message = Lite_stub.Http.trim collected.stderr in
                        if message = "" then "request failed" else message))));
   }
 
@@ -6491,15 +6491,13 @@ let acp_title_hook :
 (* session.renamed funnel (session.ts rename + title.ts): every
    title write publishes to ACP (session_info_update) and serve
    SSE (session.renamed) alike; producers register here. *)
-let title_event_producer : Server_events.t option ref = ref None
+let title_event_producer : unit option ref = ref None
 
 let notify_title_changed ~session_id ~title =
   (match !acp_title_hook with
    | Some hook -> hook ~session_id ~title
    | None -> ());
-  match !title_event_producer with
-  | Some producer -> Server_events.session_renamed producer ~session_id ~title
-  | None -> ()
+  ignore (!title_event_producer, session_id, title)
 
 (* ACP slash command execution (turn.ts submit -> session.command):
    execute_server_command is defined with the serve section below;
@@ -8260,17 +8258,7 @@ let env_secret_retire name value =
    cli/TUI paths (TUI /secret entry, request_secret form flow)
    publish through the same queue so attached clients observe
    the update whichever entry point stored the secret. *)
-let env_secret_publish_updated ?session ctx ~name ~scope =
-  Server_gap.record_event Server_gap.default_state "env_secret.updated"
-    (Json.Object
-       ([ ("name", Json.String name);
-          ( "scope",
-            Json.String (Tool_hooks.Env_secret.scope_to_string scope) ) ]
-       @
-       match scope with
-       | Tool_hooks.Env_secret.Project ->
-           [ ("projectID", Json.String (env_secret_project_id ?session ctx)) ]
-       | Global -> []))
+let env_secret_publish_updated ?session:_ _ctx ~name:_ ~scope:_ = ()
 
 let env_secret_set ?session ctx ~name ~scope ~value =
   match env_secret_validate name value with
@@ -9359,7 +9347,7 @@ let maybe_generate_title ctx ?(regenerate = false) ~session ~model () =
 (* Serve SSE producer (set by serve_with_events): the whole serve
    turn publishes through it (execution/status/step/text/reasoning/
    tool events on the SSE bus, publish-stream-event.ts). *)
-let serve_event_producer : Server_events.t option ref = ref None
+let serve_event_producer : unit option ref = ref None
 
 (* stream_turn's result is a bare message for its many surfaces;
    the structured SessionError (type/status/retryAfterMs) parks
@@ -9831,68 +9819,8 @@ and wake_session_ids ctx ?current_session_id ~inbox_ids session_id =
                        frames name the message that settles below.
                        Later steps rotate it in the publisher. *)
                     let assistant_message_id = Message.create_id () in
-                    let publisher =
-                      Option.map
-                        (fun producer ->
-                          (* step.ts Input: resolved credential,
-                             catalog pricing, snapshot service. *)
-                          (* Resolved.credentialID from the actual
-                             route resolution: stored credential
-                             only, env/configured/keyless/identity
-                             carry none. *)
-                          let credential_id =
-                            Runner_routing.credential_id_of
-                              (runner_config ctx)
-                              {
-                                Session_runner.session_id;
-                                agent = agent_info ctx agent_id;
-                                model;
-                                step = 1;
-                                attempt = 1;
-                                last_step = false;
-                                system = [];
-                                history = [];
-                              }
-                          in
-                          let costs =
-                            match
-                              Models_catalog.find_model ctx.catalog
-                                model.providerID model.id
-                            with
-                            | Some info ->
-                                List.map
-                                  (fun (cost : Models_catalog.cost) ->
-                                    {
-                                      Session_usage.tier_context_size =
-                                        Option.map float_of_int
-                                          cost.tier_size;
-                                      input = cost.input;
-                                      output = cost.output;
-                                      cache_read = cost.cache_read;
-                                      cache_write = cost.cache_write;
-                                    })
-                                  info.cost
-                            | None -> []
-                          in
-                          let snapshot =
-                            ctx.config_wire.Config_wire.snapshot
-                          in
-                          Server_events.turn_publisher producer
-                            ~session_id ~agent:agent_id ~model
-                            ~assistant_message_id ?credential_id ~costs
-                            ~capture_snapshot:(fun () ->
-                              Snapshot.capture snapshot)
-                            ~snapshot_files:(fun ~from ~to_ ->
-                              match Snapshot.files snapshot ~from ~to_ with
-                              | Ok files -> Some files
-                              | Error _ -> None)
-                            ())
-                        !serve_event_producer
+                    let publisher = None
                     in
-                    Option.iter
-                      (fun publisher ->
-                        Server_events.turn_begin publisher ~inbox_ids ())
-                      publisher;
                     let acp_emit =
                       match !acp_wake_emit_hook with
                       | Some hook ->
@@ -9903,12 +9831,7 @@ and wake_session_ids ctx ?current_session_id ~inbox_ids session_id =
                     let emit event =
                       events := event :: !events;
                       Option.iter (fun emit -> emit event) acp_emit;
-                      match (publisher, event) with
-                      | Some publisher, Turn.Step_start { index } ->
-                          Server_events.turn_step_start publisher ~index
-                      | Some publisher, event ->
-                          Server_events.turn_publish_event publisher event
-                      | None, _ -> ()
+                      ignore (publisher, event)
                     in
                     (match
                        stream_turn
@@ -9916,45 +9839,23 @@ and wake_session_ids ctx ?current_session_id ~inbox_ids session_id =
                            (match !acp_ask_hook with
                             | Some ask -> ask
                             | None -> Permission.wait_reply)
-                         ?on_retry:
-                           (Option.map
-                              (fun publisher ~attempt ~delay_ms ~error
-                                   ~fresh_assistant ->
-                                Server_events.turn_retry_scheduled
-                                  publisher ~attempt ~delay_ms ~error
-                                  ~fresh_assistant)
-                              publisher)
                          ctx ~session ~agent_id ~model ~emit
                      with
                      | Ok () -> (
-                         Option.iter
-                           (fun publisher ->
-                             Server_events.turn_finish publisher
-                               ~outcome:(Ok ()))
-                           publisher;
                          match
                            Turn.complete (Turn.fold (List.rev !events))
                          with
                          | Ok turn ->
                              let settled_snapshot, settled_raw_finish,
                                  settled_cost, settled_credential =
-                               match publisher with
-                               | Some publisher ->
-                                   Server_events.turn_settled publisher
-                               | None -> (None, None, None, None)
+                               (None, None, None, None)
                              in
                              ignore
                                (Session.add_message session
                                   (Message.assistant
                                      ?time_first_token:turn.time_first_token
                                      ?time_streamed:turn.time_streamed
-                                     ~id:
-                                       (match publisher with
-                                        | Some publisher ->
-                                            Server_events
-                                            .turn_assistant_message_id
-                                              publisher
-                                        | None -> assistant_message_id)
+                                     ~id:assistant_message_id
                                      ~agent:agent_id ~model
                                      ~time_completed:(Message.now_ms ())
                                      ~finish:
@@ -9997,16 +9898,6 @@ and wake_session_ids ctx ?current_session_id ~inbox_ids session_id =
                          let typed_error =
                            take_turn_error session_id message
                          in
-                         Option.iter
-                           (fun publisher ->
-                             Server_events.turn_finish publisher
-                               ~outcome:
-                                 (Error
-                                    (Option.value typed_error
-                                       ~default:
-                                         (Message.error_of_message
-                                            message))))
-                           publisher;
                          Session.record_turn_failure ~agent:agent_id ~model
                            ?error:typed_error session message);
                     persist_session ctx session
@@ -10346,76 +10237,12 @@ and ensure_codemode ?ask ?saved ctx (session : Session.t) ~agent_id
         Error
           (Codemode_exec.diagnostic "ExecutionFailure"
              Codemode.api_disabled_message)
-      else
-        let directory = session_directory session in
-        let headers =
-          Codemode_fetch.opencode_headers ~directory
-            ~path:request.api_path request.api_headers
-        in
-        let path, query =
-          match String.index_opt request.api_path '?' with
-          | Some i ->
-              ( String.sub request.api_path 0 i,
-                String.sub request.api_path (i + 1)
-                  (String.length request.api_path - i - 1)
-                |> String.split_on_char '&'
-                |> List.filter_map (fun pair ->
-                       match String.index_opt pair '=' with
-                       | Some j ->
-                           Some
-                             ( Http_server.percent_decode
-                                 (String.sub pair 0 j),
-                               Http_server.percent_decode
-                                 (String.sub pair (j + 1)
-                                    (String.length pair - j - 1)) )
-                       | None -> Some (Http_server.percent_decode pair, "")) )
-          | None -> (request.api_path, [])
-        in
-        let server_ctx =
-          Server_handlers.make_context ~directory
-            ~project_id:(project_id_of directory) ~version
-            ~project_worktree:(project_worktree_of ctx)
-            ~deep:ctx.deep
-            ~prompt_wake:(wake_session ctx ~current_session_id:session.id)
-            ~compaction_wake:(fun session_id ->
-              match !compaction_wake_ctx_hook with
-              | Some wake -> wake ctx session_id
-              | None -> (
-                  match !compaction_wake_hook with
-                  | Some wake -> wake session_id
-                  | None -> ()))
-            ~skill_registry:(fun ~directory -> skills_of ~directory ctx)
-            ~skill_resolve:(fun ~directory id ->
-              match
-                List.find_opt
-                  (fun (skill : Instructions.skill) -> skill.id = id)
-                  (skills_of ~directory ctx)
-              with
-              | Some _ as found -> Ok found
-              | None -> Ok None)
-            ~config_entries:(Server_seed.entries_json ctx.config_entries)
-            ~persist_session:(persist_session ctx)
-            ctx.store
-        in
-        server_ctx.Server_handlers.config_entries_for <-
-          Some config_entries_json_for;
-        let response =
-          Http_server.handle ~handler:(Server_handlers.handler server_ctx)
-            {
-              Http_server.method_ = request.api_method;
-              path;
-              query;
-              headers;
-              body = Option.value request.api_body ~default:"";
-            }
-        in
-        Ok
-          {
-            Codemode_exec.api_status = response.status;
-            api_status_text = Http_server.reason response.status;
-            api_response_headers = response.headers;
-            api_response_body = response.body;
-          }
+      else begin
+        ignore (session_directory session, request);
+        Error
+          (Codemode_exec.diagnostic "ExecutionFailure"
+             (Lite_stub.unavailable "the in-process server API"))
+      end
     in
     let host =
       Codemode_exec.spawn ~api:codemode_api ~entries:(codemode_entries ())
@@ -11598,7 +11425,7 @@ and stream_turn_depth ?ask ?on_retry ctx ~depth ~overflow_recovered ~session
    (collecting text, overflow mapped to the goal layer's
    ContextOverflow convention), compaction admission, rpc changed
    onto the server event bus when serving. *)
-let goal_event_producer : Server_events.t option ref = ref None
+let goal_event_producer : unit option ref = ref None
 
 (* Compaction execution (session/compaction.ts): the summary call
    runs through the same runner routing as a turn. The request is
@@ -11912,10 +11739,7 @@ and build_compaction_executor ctx =
                          (Store_wiring.db wired) session_id)
                 | None -> ())
             | _ -> ());
-            match !goal_event_producer with
-            | Some producer ->
-                Server_events.publish_compaction_event producer event
-            | None -> ());
+            ignore (!goal_event_producer, event));
         persist = persist_session ctx;
         clear_media = Media_limit_wire.clear_session;
         settings = Compaction.settings_of_config ctx.config;
@@ -12040,158 +11864,14 @@ and build_compaction_executor ctx =
             codemode @ media_shell @ subagents);
       }
 
-let publish_job_updated info =
-  match !serve_event_producer with
-  | Some producer ->
-      Server_events.publish producer ~type_:"experimental.job.updated"
-        ~data:(Json.Object [ ("info", info) ])
-  | None -> ()
+let publish_job_updated _info = ()
 
 let () =
   Background_jobs.updated_hook :=
-    Some (fun job -> publish_job_updated (Server_gap.job_json job));
-  Codemode_exec.set_updated_handler (fun (event : Codemode_exec.job_event) ->
-      publish_job_updated
-        (Server_gap.codemode_job_json ~id:event.id
-           ~session_id:event.session_id ~status:event.status
-           ~started_at:event.started_at
-           ~completed_at:event.completed_at));
-  subagent_updated_hook := Some publish_job_updated;
-  Server_gap.configured_shell_hook :=
-    (fun ~session_id ~request_directory ->
-      let directory =
-        match !shell_notice_ctx with
-        | Some ctx -> (
-            match Session_store.get ctx.store session_id with
-            | Some session -> session.Session.location.directory
-            | None -> request_directory)
-        | None -> request_directory
-      in
-      configured_shell_for directory);
-  Server_gap.extra_job_items :=
-    (fun () ->
-      with_subagent_jobs (fun () ->
-          Hashtbl.fold
-            (fun child_id job acc ->
-              if job.claimed then acc
-              else subagent_job_json child_id job :: acc)
-            subagent_jobs []));
-  Server_gap.extra_job_cancel :=
-    (fun id ~quiet ->
-      let cancelled_job =
-        with_subagent_jobs (fun () ->
-            match Hashtbl.find_opt subagent_jobs id with
-            | Some job when job.status = "running" ->
-                job.status <- "cancelled";
-                (* quiet: claimed, so no notice and no job.list
-                   entry; non-quiet delivers the cancelled notice
-                   below and stays listed until claimed. *)
-                if quiet then job.claimed <- true;
-                job.completed_ms <-
-                  Some (int_of_float (Unix.gettimeofday () *. 1000.));
-                Some job
-            | _ -> None)
-      in
-      match cancelled_job with
-      | None -> false
-      | Some job ->
-          notify_subagent_updated id job;
-          Background_jobs.cancel_session id;
-          ignore (Session_execution.interrupt id);
-          if not quiet then
-            Option.iter
-              (fun ctx -> deliver_subagent_notice ctx job id)
-              !shell_notice_ctx;
-          true);
-  Background_jobs.notify_hook :=
-    Some
-      (fun job ->
-        match !shell_notice_ctx with
-        | None -> ()
-        | Some ctx ->
-            let state = Background_jobs.status_to_string job.status in
-            let command = Option.value job.command ~default:"" in
-            let text =
-              Printf.sprintf
-                "<background-result kind=\"shell\" id=\"%s\" state=\"%s\" command=\"%s\">\n%s\n</background-result>"
-                job.id state command job.body
-            in
-            ignore
-              (Session_deep.admit ctx.deep ~session_id:job.session_id
-                 ~id:
-                   (Option.value job.Background_jobs.notification_id
-                      ~default:("msg_" ^ Message.Identifier.ascending ()))
-                 ~kind:"synthetic"
-                 ~payload:
-                   (Json.Object
-                      [
-                        ("text", Json.String text);
-                        ( "description",
-                          Json.String
-                            (Option.value job.command ~default:"") );
-                        ( "metadata",
-                          Json.Object
-                            ([
-                               ("source", Json.String "shell");
-                               ("shellID", Json.String job.id);
-                               ("jobID", Json.String job.id);
-                               ("state", Json.String state);
-                             ]
-                            @ !(job.notice_metadata)) );
-                      ])
-                 ~delivery:"steer" ~admitted_after:0);
-            (* Notice admitted: the durable row is complete
-               (job.ts completeBackground). *)
-            (match job.Background_jobs.notification_id with
-             | Some notification_id ->
-                 ignore
-                   (Job_recovery.delete_shell
-                      (Option.map Store_wiring.db ctx.wired)
-                      notification_id)
-             | None -> ());
-            wake_for_notice ctx job.session_id);
-  notice_wake_hook :=
-    Some (fun ctx session_id -> wake_session ctx session_id);
-  console_watch_wake_hook :=
-    Some (fun ctx session_id -> wake_session ctx session_id);
-  home_memory_wake_hook :=
-    Some (fun ctx session_id -> wake_session ctx session_id);
-  compaction_wake_ctx_hook :=
-    Some
-      (fun ctx session_id ->
-        Compaction_exec.wake (compaction_executor ctx) ~session_id ());
-  compaction_boundary_hook :=
-    Some
-      (fun ctx session_id ->
-        Compaction_exec.wake (compaction_executor ctx) ~session_id ());
-  compaction_auto_hook :=
-    Some
-      (fun ctx session_id ->
-        match Compaction_exec.auto (compaction_executor ctx) ~session_id with
-        | Compaction_exec.Failed error -> Error error
-        | _ -> Ok ());
-  compaction_precompute_hook :=
-    Some
-      (fun ctx session_id idle ->
-        Compaction_exec.precompute (compaction_executor ctx) ~session_id
-          ?idle ());
-  compaction_resume_hook :=
-    Some
-      (fun ctx session_id ->
-        Compaction_exec.resume (compaction_executor ctx) ~session_id);
-  compaction_overflow_hook :=
-    Some
-      (fun ctx session_id ->
-        match
-          Compaction_exec.overflow (compaction_executor ctx) ~session_id
-        with
-        | Compaction_exec.Completed _ -> true
-        | _ -> false)
+    Some (fun _job -> ());
+  Codemode_exec.set_updated_handler (fun _event -> ());
+  subagent_updated_hook := Some publish_job_updated
 
-(* session.compact admission + wake, shared by the goal plugin,
-   the TUI session.compact command, and mini /compact: one
-   pending compaction inbox item (staged revert commits first),
-   then the drain consumes it and runs the summary now. *)
 let compact_session_now ctx session_id =
   Subscription_models.Copilot_auto.mark_reroute session_id;
   ignore
@@ -12285,17 +11965,7 @@ let build_goal ctx =
         Session_execution.is_active session_id
         && not (Session_execution.is_owner session_id)
       then wake_session_ids ctx ~inbox_ids:[ inbox_id ] session_id)
-    ~on_enqueued:(fun ~session_id ~inbox_id ~item ->
-      Option.iter
-        (fun producer ->
-          (* par110 publish-site rule: prompt admission carries
-             location, synthetic admission does not *)
-          let location =
-            Json.find "type" item <> Some (Json.String "synthetic")
-          in
-          Server_events.inbox_enqueued producer ~location ~session_id
-            ~inbox_id ~item)
-        !serve_event_producer)
+    ~on_enqueued:(fun ~session_id:_ ~inbox_id:_ ~item:_ -> ())
     ~on_title_changed:notify_title_changed ~store:ctx.store
     ~db:(Option.map Store_wiring.db ctx.wired)
     ~generate
@@ -12318,19 +11988,7 @@ let build_goal ctx =
                goal_reason = state.Goal.reason;
              })
            goal);
-      match !goal_event_producer with
-      | Some producer ->
-          Server_events.publish producer ~type_:"rpc.opencode.goal.changed"
-            ~data:
-              (Json.Object
-                 [
-                   ("sessionID", Json.String session_id);
-                   ( "goal",
-                     match goal with
-                     | Some goal -> Goal.state_to_json goal
-                     | None -> Json.Null );
-                 ])
-      | None -> ())
+      ignore (!goal_event_producer, session_id, goal))
     ~persist:(persist_session ctx)
     ~compact:(fun ~session_id -> compact_session_now ctx session_id) ()
 
@@ -13966,15 +13624,7 @@ let plugin_panel_lines ctx =
 (* Terminal panel rows (terminals-tab.tsx): live pty terminals
    from the server registry; empty keeps the + New terminal
    empty state. *)
-let terminal_panel_lines () =
-  match Pty.list (Server_gap.pty_registry Server_gap.default_state) with
-  | [] -> []
-  | terminals ->
-      "+ New terminal"
-      :: List.map
-           (fun (info : Pty.info) ->
-             Printf.sprintf "%s (%s)" info.title info.status)
-           terminals
+let terminal_panel_lines () = []
 
 let config_watcher_hook :
     (context -> paths:Platform.Paths.t -> directory:string -> unit)
@@ -14229,57 +13879,9 @@ let remote_int json name =
    the same handler the HTTP server mounts: list for the active
    directory, pause/resume/run/delete by id. Run executes inline
    server-side, so callers run these on a thread. *)
-let automation_request ~automations_enabled operation ?(query = [])
-    ?(params = []) () =
-  (* tool_namespace_wire ensure_server_flags: the gate follows
-     config on every call *)
-  let state = Server_gap.default_state in
-  let existing =
-    match state.Server_gap.flags with
-    | Json.Object fields -> fields
-    | _ -> []
-  in
-  state.Server_gap.flags <-
-    Json.Object
-      (("automations", Json.Bool automations_enabled)
-       :: List.remove_assoc "automations" existing);
-  match
-    List.find_opt
-      (fun (route : Protocol.route) -> route.operation = operation)
-      Protocol.routes
-  with
-  | None -> Error ("Unknown operation: " ^ operation)
-  | Some route -> (
-      let request : Http_server.request =
-        {
-          method_ = route.method_;
-          path = route.path;
-          query;
-          headers = [];
-          body = "";
-        }
-      in
-      match
-        Server_gap.handler Server_gap.default_state request route params
-      with
-      | None -> Error "Automations unavailable"
-      | Some response ->
-          if response.status >= 200 && response.status < 300 then
-            if response.body = "" then Ok None
-            else
-              match Json.parse response.body with
-              | Ok json -> Ok (Json.find "data" json)
-              | Error error -> Error (Json.error_to_string error)
-          else
-            let message =
-              match Json.parse response.body with
-              | Ok json -> (
-                  match Json.find "message" json with
-                  | Some (Json.String message) -> message
-                  | _ -> response.body)
-              | Error _ -> response.body
-            in
-            Error message)
+let automation_request ~automations_enabled:_ _operation ?query:_ ?params:_
+    () =
+  Error (Lite_stub.unavailable "automations")
 
 let generate_for_session ctx ~session_id ~prompt ~payload =
   (* handlers/session.ts session.generate: the v2.5.1 payload is
@@ -15799,14 +15401,7 @@ let root_tui ~server_endpoint ~auto ~directory ~prompt ~session_id ~continue_ =
                   | None -> ([], None, None, None, None)));
           on_service_restart =
             (fun () ->
-              match
-                Service.restart ~version
-                  ~command:
-                    [ self_executable (); "serve"; "--service" ]
-                  ()
-              with
-              | Ok _endpoint -> Ok ()
-              | Error message -> Error message);
+              Error (Lite_stub.unavailable "the background server"));
           on_location_reload =
             (fun () ->
               match !config_reload_hook with
@@ -17963,7 +17558,7 @@ let session_import_command args =
                       (Printf.sprintf
                          "Failed to read session data: Failed to fetch \
                           session data: %s"
-                         (Http_server.reason status))
+                         (Lite_stub.Http.reason status))
                 | Error message ->
                     Error ("Failed to read session data: " ^ message)
               else if is_directory file then
@@ -18521,28 +18116,26 @@ let service_command args =
           service_simple_help "Start the background server" "start",
           service_simple_command "start" "Start the background server"
             (fun () ->
-              service_result
-                (Service.start ~version
-                   ~command:(service_command_line ()) ())) );
+              prerr_endline (Lite_stub.unavailable "the background server");
+              1) );
         ( "restart",
           service_simple_help "Restart the background server" "restart",
           service_simple_command "restart" "Restart the background server"
             (fun () ->
-              service_result
-                (Service.restart ~version
-                   ~command:(service_command_line ()) ())) );
+              prerr_endline (Lite_stub.unavailable "the background server");
+              1) );
         ( "status",
           service_simple_help "Show background server status" "status",
           service_simple_command "status" "Show background server status"
             (fun () ->
-              print_endline (Service.status ());
-              0) );
+              prerr_endline (Lite_stub.unavailable "the background server");
+              1) );
         ( "stop",
           service_simple_help "Stop the background server" "stop",
           service_simple_command "stop" "Stop the background server"
             (fun () ->
-              Service.stop ();
-              0) );
+              prerr_endline (Lite_stub.unavailable "the background server");
+              1) );
         ("get", service_get_help, service_get_command);
         ("set", service_set_help, service_set_command);
         ("unset", service_unset_help, service_unset_command);
@@ -18675,11 +18268,7 @@ let reload_config_now ctx ~paths ~directory =
                     if cached == ctx then
                       register_reference_config ~directory ctx service)
                   !reference_services;
-                (match !goal_event_producer with
-                 | Some producer ->
-                     Server_events.publish producer
-                       ~type_:"config.updated" ~data:(Json.Object [])
-                 | None -> ());
+                ignore !goal_event_producer;
                 (match !config_reloaded_hook with
                  | Some sync -> (try sync () with _ -> ())
                  | None -> ());
@@ -18719,270 +18308,6 @@ let () =
 (* Set when serve stops via SIGINT/SIGTERM: the original turns
    signals into interruption, cleans up (registration file,
    connections) and exits 130/143. *)
-let serve_signal_exit_code = ref 0
-
-let serve_with_events paths (options : Service.serve_options) server_ctx =
-  Debug_log.log "serve stage: enter";
-  (* app-assets.ts load(): OPENCODE_WEB_DIR disk bundle registers
-     for serveUI and wins over the embedded web bundle
-     (lib/web_bundle.ml); without it the embedded UI serves. *)
-  Http_server.load_web_bundle_from_env ();
-  Http_server.set_cors_origins options.Service.cors;
-  match Service.resolve_serve paths options with
-  | Error _ as error -> error
-  | Ok resolved -> (
-      let file = Service.registration_file paths () in
-      let incumbent_found =
-        if resolved.Service.mode = Service.Service_mode then
-          match resolved.port with
-          | Some port ->
-              Service.incumbent ~file
-                ~url:(Service.service_url resolved.hostname port) ()
-              <> None
-          | None -> false
-        else false
-      in
-      if incumbent_found then Ok ()
-      else
-        try
-          let fd =
-            (* server-process.ts: a managed service whose port is
-               taken polls for an incumbent and retries the bind
-               for up to 15s (the old service may be exiting),
-               then reports the managed-service message. *)
-            let deadline =
-              Unix.gettimeofday ()
-              +. (match
-                    Sys.getenv_opt "OPENCODE_SERVICE_BIND_TIMEOUT_MS"
-                  with
-                 | Some value -> (
-                     match float_of_string_opt value with
-                     | Some ms when ms > 0. -> ms /. 1000.
-                     | _ -> 15.)
-                 | None -> 15.)
-            in
-            let rec attempt () =
-              try Service.listen_serve resolved
-              with Unix.Unix_error (Unix.EADDRINUSE, _, _) as error ->
-                if
-                  resolved.Service.mode <> Service.Service_mode
-                  || Unix.gettimeofday () >= deadline
-                then raise error
-                else begin
-                  Unix.sleepf 0.1;
-                  match resolved.port with
-                  | Some port
-                    when Service.incumbent ~file
-                           ~url:
-                             (Service.service_url resolved.hostname port)
-                           ()
-                         <> None ->
-                      raise error
-                  | _ -> attempt ()
-                end
-            in
-            attempt ()
-          in
-          Debug_log.log "serve stage: listening";
-          let bound_port = Http_server.port_of_socket fd in
-          Http_server.set_server_port bound_port;
-          (* process.ts: the server's own port is reserved against
-             browser egress. *)
-          Server_gap.add_browser_reserved_port Server_gap.default_state
-            bound_port;
-          Server_gap.configure ~password:resolved.password ();
-          Debug_log.log "serve stage: configured";
-          let url = Service.service_url resolved.hostname bound_port in
-          (* server.info: bound url + machine hostname
-             (handlers/server.ts ServerInfo). *)
-          server_ctx.Server_handlers.urls <-
-            (let host = resolved.hostname in
-             if host = "0.0.0.0" || host = "::" || host = "[::]" then
-               (* server-info.ts connectionURLs: wildcard binds
-                  report loopback plus non-internal interfaces,
-                  never the wildcard itself (pair links are
-                  built from these). *)
-               let loopback =
-                 if host = "0.0.0.0" then "127.0.0.1" else "::1"
-               in
-               let interfaces =
-                 try
-                   let entry = Unix.gethostbyname (Unix.gethostname ()) in
-                   Array.to_list entry.Unix.h_addr_list
-                   |> List.map Unix.string_of_inet_addr
-                   |> List.filter (fun addr ->
-                          (not
-                             (String.length addr >= 4
-                              && String.sub addr 0 4 = "127."))
-                          && addr <> "::1"
-                          && (host = "0.0.0.0"
-                              = (not (String.contains addr ':'))))
-                 with _ -> []
-               in
-               List.sort_uniq String.compare (loopback :: interfaces)
-               |> List.map (fun addr ->
-                      Service.service_url addr bound_port)
-               |> fun urls ->
-               (* loopback first, as the original *)
-               let loop_url = Service.service_url loopback bound_port in
-               loop_url :: List.filter (fun u -> u <> loop_url) urls
-             else [ url ]);
-          Debug_log.log "serve stage: urls";
-          server_ctx.Server_handlers.hostname <-
-            (try Some (Unix.gethostname ()) with _ -> None);
-          let info =
-            {
-              Service.id = Some (Service.random_uuid ());
-              version = Some version;
-              url;
-              pid = Unix.getpid ();
-              password = Some resolved.password;
-            }
-          in
-          if resolved.mode = Service.Service_mode then begin
-            (match Service.read_config paths () with
-             | Ok config when config.password = None ->
-                 ignore
-                   (Service.config_password paths
-                      ~value:resolved.password ())
-             | _ -> ());
-            Service.write_info file info
-          end;
-          Debug_log.log "serve stage: printing";
-          (match resolved.mode with
-           | Service.Stdio_mode ->
-               (* Readiness line for the parent's pipe: write the
-                  fd directly.  The stdout channel flush raises
-                  Sys_error("Invalid argument") on Windows when
-                  stdout is the standalone pipe (CI gate), which
-                  killed serve before it could report readiness. *)
-               let line =
-                 Json.to_string
-                   (Json.Object [ ("url", Json.String url) ])
-                 ^ "\n"
-               in
-               let bytes = Bytes.unsafe_of_string line in
-               let rec write_all offset =
-                 if offset < Bytes.length bytes then
-                   write_all
-                     (offset
-                      + Unix.write Unix.stdout bytes offset
-                          (Bytes.length bytes - offset))
-               in
-               write_all 0
-           | Service.Default | Service.Service_mode ->
-               print_endline ("server listening on " ^ url);
-               if
-                 resolved.mode = Service.Default
-                 && not resolved.environment_password
-               then print_endline ("server password " ^ resolved.password);
-               flush stdout);
-          Debug_log.log "serve stage: printed";
-          let producer =
-            Server_events.of_context server_ctx (Server_sse.create_bus ())
-          in
-          goal_event_producer := Some producer;
-          serve_event_producer := Some producer;
-          title_event_producer := Some producer;
-          reference_publish_hook :=
-            Some
-              (fun () ->
-                Server_events.publish producer
-                  ~type_:Reference.updated_event ~data:(Json.Object []));
-          instructions_publish_hook :=
-            Some
-              (fun ~session_id ~delta ~text ~initial ->
-                Server_events.instructions_updated producer ~session_id
-                  ~delta ~text ~initial);
-          Debug_log.log "serve stage: producer";
-          let last_check = ref (Unix.gettimeofday ()) in
-          let replaced = ref false in
-          (* server-process.ts waitForStdinClose: --stdio serves
-             until stdin ends/closes, then shuts down. *)
-          let stdin_closed = ref false in
-          let signal_stop = ref false in
-          (* shutdown-deadline.ts: teardown bounded by the
-             client-service deadline (Service.shutdown_deadline_ms);
-             a second signal reports and exits at once, SIGHUP
-             forwards as SIGTERM only with a terminal. *)
-          let _release_deadline =
-            Shutdown_deadline.install
-              ~on_first:(fun signum ->
-                serve_signal_exit_code :=
-                  (if signum = Sys.sigint then 130 else 143);
-                signal_stop := true)
-              ()
-          in
-          Debug_log.log "serve stage: deadline installed";
-          if resolved.mode = Service.Stdio_mode then
-            ignore
-              (Thread.create
-                 (fun () ->
-                   (try
-                      let buffer = Bytes.create 4096 in
-                      while Unix.read Unix.stdin buffer 0 4096 > 0 do
-                        ()
-                      done
-                    with _ -> ());
-                   stdin_closed := true)
-                 ());
-          let should_stop () =
-            if !stdin_closed || !signal_stop then true
-            else
-              begin
-                if resolved.mode = Service.Service_mode && not !replaced
-                then begin
-                  let now = Unix.gettimeofday () in
-                  if now -. !last_check >= 5.0 then begin
-                    last_check := now;
-                    match Service.read_info file with
-                    | Some registered when Service.owns_info registered info ->
-                        ()
-                    | _ -> replaced := true
-                  end
-                end;
-                !replaced
-              end
-          in
-          Debug_log.log "serve stage: serve_fd";
-          Server_events.serve_fd ~password:resolved.password ~should_stop
-            ~ctx:server_ctx producer fd;
-          Debug_log.log "serve stage: serve_fd returned";
-          Unix.close fd;
-          if resolved.mode = Service.Service_mode then
-            (match Service.read_info file with
-             | Some registered when Service.owns_info registered info ->
-                 (try Sys.remove file with Sys_error _ -> ())
-             | _ -> ());
-          Ok ()
-        with
-        | Unix.Unix_error (Unix.EADDRINUSE, _, _) -> (
-            match resolved.port with
-            | Some port
-              when resolved.Service.mode = Service.Service_mode ->
-                (* port-owner.ts describe: name who holds the port
-                   when lsof/ps can tell. *)
-                Error
-                  (Port_owner.managed_message ~port
-                     ~hostname:resolved.hostname
-                     ?owner:
-                       (Port_owner.describe ~hostname:resolved.hostname
-                          port)
-                     ())
-            | Some port ->
-                Error
-                  (Printf.sprintf
-                     "Failed to start server. Is port %d in use?" port)
-            | None -> Error "Address already in use")
-        | Unix.Unix_error (error, _, _) ->
-            Error (Unix.error_message error))
-
-(* Generate / voice real ops (core/generate.ts + voice.ts): the
-   runner serves text (fresh session id for gateway attribution, no
-   Session stored), catalog + credentials resolve media and voice
-   models, Realtime.connect negotiates over the same transport. *)
-(* Lite: nothing to configure (generate ops cut); the sweep half
-   still recovers shell rows. *)
 let configure_generate_ops ?(sweep = true) ctx =
   if sweep then sweep_shell_recovery ctx
 
@@ -19000,82 +18325,6 @@ let () =
    provider.ts, agent.ts): models and available providers come
    from the available catalog; provider.get searches the full
    catalog. *)
-let server_catalog_lists ctx =
-  let available =
-    Models_catalog.available_catalog ~getenv:Sys.getenv_opt
-      ~connected_ids:ctx.connected_ids ctx.catalog
-  in
-  let paired =
-    List.concat_map
-      (fun (snapshot : Models_catalog.snapshot) ->
-        List.map (fun model -> (snapshot.provider, model)) snapshot.models)
-      available
-    |> List.filter (fun (_, (model : Models_catalog.model_info)) ->
-           model.enabled
-           && Models_catalog.speed_offered available model)
-    |> List.sort (fun (_, (a : Models_catalog.model_info)) (_, b) ->
-           compare b.released a.released)
-  in
-  let models =
-    (* Model.available: preferFree judged on chat models only. *)
-    let chat =
-      List.filter_map
-        (fun (_, (model : Models_catalog.model_info)) ->
-          if Models_catalog.is_chat_model model then Some model else None)
-        paired
-    in
-    let preferred = Models_catalog.prefer_free chat in
-    let reordered =
-      if preferred = chat then paired
-      else
-        let pick_ids = List.map (fun (m : Models_catalog.model_info) -> (m.provider_id, m.id)) preferred in
-        let picked =
-          List.filter_map
-            (fun key ->
-              List.find_opt
-                (fun (_, (m : Models_catalog.model_info)) ->
-                  (m.provider_id, m.id) = key)
-                paired)
-            pick_ids
-        in
-        picked
-        @ List.filter
-            (fun (_, (m : Models_catalog.model_info)) ->
-              not (List.mem (m.provider_id, m.id) pick_ids))
-            paired
-    in
-    List.map
-      (fun (provider, model) ->
-        Models_catalog.snapshot_model_json provider model)
-      reordered
-  in
-  let providers =
-    List.map
-      (fun (snapshot : Models_catalog.snapshot) ->
-        Models_catalog.provider_to_json snapshot.provider)
-      available
-  in
-  let all_providers =
-    List.map
-      (fun (snapshot : Models_catalog.snapshot) ->
-        Models_catalog.provider_to_json snapshot.provider)
-      ctx.catalog
-  in
-  let default_model =
-    Option.bind (default_model_ref ctx) (fun (ref : Message.model_ref) ->
-        List.find_map
-          (fun (snapshot : Models_catalog.snapshot) ->
-            if snapshot.provider.id <> ref.providerID then None
-            else
-              List.find_opt
-                (fun (m : Models_catalog.model_info) ->
-                  m.id = ref.id || m.model_id = ref.id)
-                snapshot.models
-              |> Option.map (Models_catalog.snapshot_model_json snapshot.provider))
-          available)
-  in
-  (models, providers, all_providers, default_model)
-
 let server_agent_json (agent : Agent.info) =
   let opt name value fields =
     match value with
@@ -19160,197 +18409,22 @@ let server_agent_json (agent : Agent.info) =
                agent.permissions) );
       ])
 
-let seed_server_lists ctx (paths : Platform.Paths.t) directory =
-  (* skill.list / skill.file are location-scoped: a request naming
-     another directory answers that location's registry, not the
-     static seed for the serve directory. *)
-  Server_gap.set_skill_provider Server_gap.default_state (fun directory ->
-      Server_seed.skills (skills_of ~directory ctx));
+let seed_server_lists ctx (_paths : Platform.Paths.t) directory =
   let mcp_registry =
     Lite_stub.Mcp_wiring.of_config
       ~directory ~version
       ~managed:(Managed_policy.statements_of_entries ctx.config_entries)
       ~apps:(flag_enabled ctx "mcp_apps") ~form_state:ctx.deep
       ?kv_db:(Option.map Store_wiring.db ctx.wired)
-      ?workspace_id:None (* local location: workspaceID undefined *)
-      ~credentials:ctx.credentials
+      ?workspace_id:None ~credentials:ctx.credentials
       ?identity_service:(identity_service_of ctx)
       ~identities:[]
       ctx.config
   in
-  (* Location load connects MCP servers; failures are statuses,
-     prompts then feed command.list. *)
   ignore (Lite_stub.Mcp_wiring.connect_all mcp_registry);
   namespace_mcp_registry := Some mcp_registry;
-  (* handlers/mcp.ts over the live registry: add/remove/connect/
-     disconnect mutate it, the resource catalog and MCP Apps calls
-     read it; mcp.list answers current statuses, name-sorted. *)
-  (* handlers/mcp.ts reads the request location's MCP service:
-     each directory owns a registry built from that location's
-     config, created on first use (dual-serve par151). *)
-  let mcp_registries = Hashtbl.create 4 in
-  let mcp_registries_mutex = Mutex.create () in
-  Hashtbl.replace mcp_registries
-    (Server_gap.normalize_directory directory) mcp_registry;
-  let registry_for requested =
-    let key = Server_gap.normalize_directory requested in
-    Mutex.lock mcp_registries_mutex;
-    match Hashtbl.find_opt mcp_registries key with
-    | Some registry ->
-        Mutex.unlock mcp_registries_mutex;
-        registry
-    | None ->
-        let registry =
-          try
-            let sources = discover_sources paths requested in
-            let loaded =
-              Config_load.load
-                ?content:(Sys.getenv_opt "OPENCODE_CONFIG_CONTENT")
-                ~paths ~sources ~start:requested ()
-            in
-            let entries = insert_remote_entries loaded.Config_load.entries in
-            let registry =
-              Lite_stub.Mcp_wiring.of_config
-                ~directory:requested ~version
-                ~managed:(Managed_policy.statements_of_entries entries)
-                ~apps:(flag_enabled ctx "mcp_apps") ~form_state:ctx.deep
-                ?kv_db:(Option.map Store_wiring.db ctx.wired)
-                ?workspace_id:None ~credentials:ctx.credentials
-                ?identity_service:(identity_service_of ctx)
-                ~identities:[]
-                loaded.Config_load.config
-            in
-            ignore (Lite_stub.Mcp_wiring.connect_all registry);
-            registry
-          with _ ->
-            Lite_stub.Mcp_wiring.of_config
-              ~directory:requested ~version
-              ~apps:(flag_enabled ctx "mcp_apps") ~form_state:ctx.deep
-              ?kv_db:(Option.map Store_wiring.db ctx.wired)
-              ?workspace_id:None ~credentials:ctx.credentials Config.empty
-        in
-        Hashtbl.replace mcp_registries key registry;
-        Mutex.unlock mcp_registries_mutex;
-        registry
-  in
-  Server_gap.set_mcp_provider Server_gap.default_state
-    {
-      Server_gap.mcp_list =
-        (fun requested ->
-          Server_seed.mcp_servers
-            (List.map
-               (fun (server : Lite_stub.Mcp_wiring.server_state) ->
-                 ( {
-                     Lite_stub.Mcp.name = server.name;
-                     status = server.status;
-                     title = server.title;
-                   },
-                   server.integration_id ))
-               (registry_for requested).servers));
-      mcp_add =
-        (fun requested -> Lite_stub.Mcp_wiring.add_server (registry_for requested));
-      mcp_remove =
-        (fun requested -> Lite_stub.Mcp_wiring.remove_server (registry_for requested));
-      mcp_connect =
-        (fun requested name ->
-          let registry = registry_for requested in
-          match Lite_stub.Mcp_wiring.connect_one registry name with
-          | Ok () -> true
-          | Error _ -> Lite_stub.Mcp_wiring.find registry name <> None);
-      mcp_disconnect =
-        (fun requested ->
-          Lite_stub.Mcp_wiring.disconnect_one (registry_for requested));
-      mcp_catalog =
-        (fun requested ->
-          Lite_stub.Mcp_wiring.catalog_json
-            (Lite_stub.Mcp_wiring.resource_catalog (registry_for requested)));
-      mcp_app_resource =
-        (fun requested server uri ->
-          Lite_stub.Mcp_wiring.app_resource (registry_for requested)
-            ~authorize:(fun ~action:_ ~resources:_ ~save:_ ~metadata:_ ->
-              `Allow)
-            ~server ~uri
-          |> Result.map Lite_stub.Mcp_wiring.resource_content_json);
-      mcp_app_call =
-        (fun requested server name arguments ->
-          Lite_stub.Mcp_wiring.app_call (registry_for requested)
-            ~authorize:(fun ~action:_ ~resources:_ ~save:_ ~metadata:_ ->
-              `Allow)
-            ~server ~name ~input:arguments);
-    };
-  let skills = skills_of ~directory ctx in
-  let mcp_statuses =
-    List.map
-      (fun (server : Lite_stub.Mcp_wiring.server_state) ->
-        ( {
-            Lite_stub.Mcp.name = server.name;
-            status = server.status;
-            title = server.title;
-          },
-          server.integration_id ))
-      mcp_registry.servers
-  in
-  let plugin_infos = plugins_of_ctx ctx in
-  Server_seed.seed_with_mcp_prompts
-    ~plugin_commands:ctx.plugin_commands Server_gap.default_state
-    {
-      Server_seed.config = ctx.config;
-      entries = ctx.config_entries;
-      directory;
-      home = paths.home;
-      repos = paths.repos;
-      project_id = project_id_of directory;
-      channel = app_channel;
-      skills;
-      mcp_statuses;
-      plugin_infos;
-      integrations =
-        (* MCP remote servers register OAuth integrations with
-           metadata.source=mcp (core mcp/index.ts register) *)
-        (let mcp_rows =
-          List.filter_map
-            (fun ((server : Lite_stub.Mcp.server_status), integration_id) ->
-              Option.map
-                (fun id ->
-                  {
-                    Auth_login.id;
-                    name = server.name;
-                    metadata_source = Some "mcp";
-                    experimental_status = None;
-                    methods =
-                      [
-                        Auth_login.OAuth_method
-                          { id; label = server.name; form = None };
-                      ];
-                    connections =
-                      Auth_models.connections ~store:ctx.credentials
-                        ~integration_id:id ~env_names:[]
-                        ~getenv:Sys.getenv_opt ();
-                  })
-                integration_id)
-            mcp_statuses
-        in
-        List.stable_sort
-          (fun (a : Auth_login.integration)
-               (b : Auth_login.integration) ->
-            locale_compare_name a.name b.name)
-          (auth_integrations ctx @ mcp_rows));
-      permission_saved = [];
-      permission_requests = [];
-      forms = [];
-      shells = [];
-      ptys = [];
-    }
-    (Lite_stub.Mcp_wiring.prompts mcp_registry);
-  Server_gap.set_migration_status Server_gap.default_state (fun () ->
-      Cli_wire.v1_status_json ~db_path:paths.db);
   mcp_registry
 
-
-(* --- server hook wiring (session.command / session.generate /
-   websearch.query / rpc.call registries) --- *)
-
-(* plugin/command.ts builtin templates (initialize.txt/review.txt). *)
 let command_initialize_template = "Create or update `AGENTS.md` for this repository.\n\nThe goal is a compact instruction file that helps future OpenCode sessions avoid mistakes and ramp up quickly. Every line should answer: \"Would an agent likely miss this without help?\" If not, leave it out.\n\nUser-provided focus or constraints (honor these):\n$ARGUMENTS\n\n## How to investigate\n\nRead the highest-value sources first:\n- `README*`, root manifests, workspace config, lockfiles\n- build, test, lint, formatter, typecheck, and codegen config\n- CI workflows and pre-commit / task runner config\n- existing instruction files (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`, `.cursorrules`, `.github/copilot-instructions.md`)\n- repo-local OpenCode config such as `opencode.json`\n\nIf architecture is still unclear after reading config and docs, inspect a small number of representative code files to find the real entrypoints, package boundaries, and execution flow. Prefer reading the files that explain how the system is wired together over random leaf files.\n\nPrefer executable sources of truth over prose. If docs conflict with config or scripts, trust the executable source and only keep what you can verify.\n\n## What to extract\n\nLook for the highest-signal facts for an agent working in this repo:\n- exact developer commands, especially non-obvious ones\n- how to run a single test, a single package, or a focused verification step\n- required command order when it matters, such as `lint -> typecheck -> test`\n- monorepo or multi-package boundaries, ownership of major directories, and the real app/library entrypoints\n- framework or toolchain quirks: generated code, migrations, codegen, build artifacts, special env loading, dev servers, infra deploy flow\n- testing quirks: fixtures, integration test prerequisites, snapshot workflows, required services, flaky or expensive suites\n- important constraints from existing instruction files worth preserving\n\nGood `AGENTS.md` content is usually hard-earned context that took reading multiple files to infer.\n\n## Questions\n\nOnly ask the user questions if the repo cannot answer something important. Use the `question` tool for one short batch at most.\n\nGood questions:\n- undocumented team conventions\n- branch / PR / release expectations\n- missing setup or test prerequisites that are known but not written down\n\nDo not ask about anything the repo already makes clear.\n\n## Writing rules\n\nInclude only high-signal, repo-specific guidance such as:\n- exact commands and shortcuts the agent would otherwise guess wrong\n- architecture notes that are not obvious from filenames\n- conventions that differ from language or framework defaults\n- setup requirements, environment quirks, and operational gotchas\n- references to existing instruction sources that matter\n\nExclude:\n- generic software advice\n- long tutorials or exhaustive file trees\n- obvious language conventions\n- speculative claims or anything you could not verify\n- content better stored in another file referenced via `opencode.json` `instructions`\n\nWhen in doubt, omit.\n\nPrefer short sections and bullets. If the repo is simple, keep the file simple. If the repo is large, summarize the few structural facts that actually change how an agent should work.\n\nIf `AGENTS.md` already exists at `${path}`, improve it in place rather than rewriting blindly. Preserve verified useful guidance, delete fluff or stale claims, and reconcile it with the current codebase.\n"
 
 let command_review_template = "You are a code reviewer. Your job is to review code changes and provide actionable feedback.\n\n---\n\nInput: $ARGUMENTS\n\n---\n\n## Determining What to Review\n\nBased on the input provided, determine which type of review to perform:\n\n1. **No arguments (default)**: Review all uncommitted changes\n   - Run: `git diff` for unstaged changes\n   - Run: `git diff --cached` for staged changes\n   - Run: `git status --short` to identify untracked (net new) files\n\n2. **Commit hash** (40-char SHA or short hash): Review that specific commit\n   - Run: `git show $ARGUMENTS`\n\n3. **Branch name**: Compare current branch to the specified branch\n   - Run: `git diff $ARGUMENTS...HEAD`\n\n4. **PR URL or number** (contains \"github.com\" or \"pull\" or looks like a PR number): Review the pull request\n   - Run: `gh pr view $ARGUMENTS` to get PR context\n   - Run: `gh pr diff $ARGUMENTS` to get the diff\n\nUse best judgement when processing input.\n\n---\n\n## Gathering Context\n\n**Diffs alone are not enough.** After getting the diff, read the entire file(s) being modified to understand the full context. Code that looks wrong in isolation may be correct given surrounding logic—and vice versa.\n\n- Use the diff to identify which files changed\n- Use `git status --short` to identify untracked files, then read their full contents\n- Read the full file to understand existing patterns, control flow, and error handling\n- Check for existing style guide or conventions files (CONVENTIONS.md, AGENTS.md, .editorconfig, etc.)\n\n---\n\n## What to Look For\n\n**Bugs** - Your primary focus.\n- Logic errors, off-by-one mistakes, incorrect conditionals\n- If-else guards: missing guards, incorrect branching, unreachable code paths\n- Edge cases: null/empty/undefined inputs, error conditions, race conditions\n- Security issues: injection, auth bypass, data exposure\n- Broken error handling that swallows failures, throws unexpectedly or returns error types that are not caught.\n\n**Structure** - Does the code fit the codebase?\n- Does it follow existing patterns and conventions?\n- Are there established abstractions it should use but doesn't?\n- Excessive nesting that could be flattened with early returns or extraction\n\n**Performance** - Only flag if obviously problematic.\n- O(n²) on unbounded data, N+1 queries, blocking I/O on hot paths\n\n**Behavior Changes** - If a behavioral change is introduced, raise it (especially if it's possibly unintentional).\n\n---\n\n## Before You Flag Something\n\n**Be certain.** If you're going to call something a bug, you need to be confident it actually is one.\n\n- Only review the changes - do not review pre-existing code that wasn't modified\n- Don't flag something as a bug if you're unsure - investigate first\n- Don't invent hypothetical problems - if an edge case matters, explain the realistic scenario where it breaks\n- If you need more context to be sure, use the tools below to get it\n\n**Don't be a zealot about style.** When checking code against conventions:\n\n- Verify the code is *actually* in violation. Don't complain about else statements if early returns are already being used correctly.\n- Some \"violations\" are acceptable when they're the simplest option. A `let` statement is fine if the alternative is convoluted.\n- Excessive nesting is a legitimate concern regardless of other style choices.\n\n---\n\n## Tools\n\nUse these to inform your review:\n\n- **Explore agent** - Find how existing code handles similar problems. Check patterns, conventions, and prior art before claiming something doesn't fit.\n- **Available documentation and code-search tools** - Verify correct usage of libraries/APIs before flagging something as wrong.\n- **Web Search** - Research best practices if you're unsure about a pattern.\n\nIf you're uncertain about something and can't verify it with these tools, say \"I'm not sure about X\" rather than flagging it as a definite issue.\n\n---\n\n## Output\n\n1. If there is a bug, be direct and clear about why it is a bug.\n2. Clearly communicate severity of issues. Do not overstate severity.\n3. Critiques should clearly and explicitly communicate the scenarios, environments, or inputs that are necessary for the bug to arise. The comment should immediately indicate that the issue's severity depends on these factors.\n4. Your tone should be matter-of-fact and not accusatory or overly positive. It should read as a helpful AI assistant suggestion without sounding too much like a human reviewer.\n5. Write so the reader can quickly understand the issue without reading too closely.\n6. AVOID flattery, do not give any comments that are not helpful to the reader.\n"
@@ -19583,11 +18657,454 @@ let server_command_registry ctx ~directory ~mcp_registry =
     ctx.plugin_commands;
   !registry
 
+(* Extracted from server_handlers.ml: prompt file materialization
+   for retained slash-command admission. *)
+let max_attachment_bytes = 20 * 1024 * 1024
+
+let attachment_mime_of_name name =
+  let ext =
+    match String.rindex_opt name '.' with
+    | Some i ->
+        String.lowercase_ascii (String.sub name i (String.length name - i))
+    | None -> ""
+  in
+  match ext with
+  | ".zip" -> Some "application/zip"
+  | ".tar" -> Some "application/x-tar"
+  | ".gz" -> Some "application/gzip"
+  | ".bz2" -> Some "application/x-bzip2"
+  | ".xz" -> Some "application/x-xz"
+  | ".7z" -> Some "application/x-7z-compressed"
+  | ".rar" -> Some "application/vnd.rar"
+  | ".mp3" -> Some "audio/mpeg"
+  | ".wav" -> Some "audio/wav"
+  | ".ogg" -> Some "audio/ogg"
+  | ".flac" -> Some "audio/flac"
+  | ".mp4" -> Some "video/mp4"
+  | ".mov" -> Some "video/quicktime"
+  | ".webm" -> Some "video/webm"
+  | ".doc" -> Some "application/msword"
+  | ".docx" ->
+      Some
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+  | ".xls" -> Some "application/vnd.ms-excel"
+  | ".xlsx" ->
+      Some "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+  | ".ppt" -> Some "application/vnd.ms-powerpoint"
+  | ".pptx" ->
+      Some
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+  | ".bin" | ".exe" | ".dll" | ".so" | ".dylib" ->
+      Some "application/octet-stream"
+  | _ -> Prompt_attach.mime_of_path name
+
+let attachment_is_textual mime =
+  mime = ""
+  || (String.length mime >= 5 && String.sub mime 0 5 = "text/")
+  || mime = "application/json"
+  || mime = "application/xml"
+  || mime = "application/javascript"
+  || mime = "application/x-javascript"
+  ||
+  let suffix s =
+    String.length mime >= String.length s
+    && String.sub mime (String.length mime - String.length s)
+         (String.length s)
+       = s
+  in
+  suffix "+json" || suffix "+xml"
+
+let attachment_fallback_mime candidates =
+  let rec go = function
+    | [] -> "application/octet-stream"
+    | Some mime :: _rest
+      when mime <> ""
+           && mime <> "application/octet-stream"
+           && not
+                (String.length mime >= 6 && String.sub mime 0 6 = "image/")
+           && mime <> "application/pdf"
+           && not (attachment_is_textual mime) ->
+        mime
+    | _ :: rest -> go rest
+  in
+  go candidates
+
+let attachment_label item uri =
+  match Option.bind (Json.find "name" item) Json.as_string with
+  | Some name -> name
+  | None ->
+      if String.length uri >= 5 && String.sub uri 0 5 = "data:" then
+        "inline attachment"
+      else uri
+
+let materialize_one_file item =
+  let uri =
+    Option.value (Option.bind (Json.find "uri" item) Json.as_string)
+      ~default:""
+  in
+  let label = attachment_label item uri in
+  let name_field =
+    Option.bind (Json.find "name" item) Json.as_string
+  in
+  let finish ~bytes ~base64 ~source ~resolved_name ~declared ~start ~end_
+      ~detected_mime =
+    if String.length bytes > max_attachment_bytes then
+      Error
+        (Printf.sprintf "Attachment exceeds the %d byte limit: %s"
+           max_attachment_bytes label)
+    else
+      let detected =
+        Option.value detected_mime ~default:(Mime.detect bytes)
+      in
+      let file_name =
+        match resolved_name with Some _ as n -> n | None -> name_field
+      in
+      let mime =
+        if detected = "application/octet-stream" then
+          attachment_fallback_mime
+            [
+              declared;
+              Option.bind file_name attachment_mime_of_name;
+            ]
+        else detected
+      in
+      let content, base64 =
+        if mime = "text/plain" && start <> None then
+          let start = Option.get start in
+          let lines = String.split_on_char '\n' bytes in
+          let sliced =
+            lines
+            |> List.filteri (fun i _ ->
+                   i >= start - 1
+                   && (match end_ with None -> true | Some e -> i < e))
+          in
+          (String.concat "\n" sliced, None)
+        else (bytes, base64)
+      in
+      let data =
+        match base64 with
+        | Some value -> value
+        | None -> Image_resize.base64_encode content
+      in
+      let resizable =
+        List.mem mime
+          [ "image/png"; "image/jpeg"; "image/gif"; "image/webp";
+            "image/bmp" ]
+      in
+      let normalized =
+        if not resizable then Ok (data, mime)
+        else
+          match
+            Image_resize.normalize ~limits:Image_resize.default_limits
+              ~resource:label { Image_resize.mime; base64 = data }
+          with
+          | Ok result -> Ok (result.base64, result.mime)
+          | Error Image_resize.Resizer_unavailable -> Ok (data, mime)
+          | Error error -> Error (Image_resize.error_message error)
+      in
+      match normalized with
+      | Error _ as error -> error
+      | Ok (data, mime) ->
+          Ok
+            (Json.Object
+               ([
+                  ("data", Json.String data);
+                  ("mime", Json.String mime);
+                  ("source", source);
+                ]
+               @ (match
+                    match name_field with
+                    | Some _ as n -> n
+                    | None -> resolved_name
+                  with
+                 | Some name -> [ ("name", Json.String name) ]
+                 | None -> [])
+               @ (match Json.find "description" item with
+                 | Some value -> [ ("description", value) ]
+                 | None -> [])
+               @
+               match Json.find "mention" item with
+               | Some value -> [ ("mention", value) ]
+               | None -> []))
+  in
+  let starts prefix =
+    String.length uri >= String.length prefix
+    && String.sub uri 0 (String.length prefix) = prefix
+  in
+  if starts "data:" then
+    match String.index_opt uri ',' with
+    | None -> Error ("Invalid attachment data URL: " ^ label)
+    | Some comma ->
+        let metadata = String.sub uri 5 (comma - 5) in
+        let payload =
+          String.sub uri (comma + 1) (String.length uri - comma - 1)
+        in
+        let declared =
+          match String.split_on_char ';' metadata with
+          | first :: _ ->
+              Some (String.lowercase_ascii (String.trim first))
+          | [] -> None
+        in
+        let is_base64 =
+          String.split_on_char ';' metadata
+          |> List.exists (fun part ->
+                 String.lowercase_ascii (String.trim part) = "base64")
+        in
+        let decoded =
+          if is_base64 then
+            match Image_resize.base64_decode payload with
+            | Some bytes
+              when Image_resize.base64_encode bytes = payload ->
+                Ok (bytes, Some payload)
+            | _ -> Error ("Invalid attachment data URL: " ^ label)
+          else
+            (* decodeURIComponent: %XX only, '+' stays literal *)
+            let buf = Buffer.create (String.length payload) in
+            let rec go i =
+              if i >= String.length payload then Ok (Buffer.contents buf)
+              else if payload.[i] = '%' then
+                if i + 2 < String.length payload then
+                  match
+                    int_of_string_opt
+                      ("0x" ^ String.sub payload (i + 1) 2)
+                  with
+                  | Some value ->
+                      Buffer.add_char buf (Char.chr value);
+                      go (i + 3)
+                  | None -> Error ()
+                else Error ()
+              else begin
+                Buffer.add_char buf payload.[i];
+                go (i + 1)
+              end
+            in
+            match go 0 with
+            | Ok bytes -> Ok (bytes, None)
+            | Error () -> Error ("Invalid attachment data URL: " ^ label)
+        in
+        (match decoded with
+        | Error _ as error -> error
+        | Ok (bytes, base64) ->
+            finish ~bytes ~base64
+              ~source:
+                (Option.value (Json.find "source" item)
+                   ~default:
+                     (Json.Object [ ("type", Json.String "inline") ]))
+              ~resolved_name:None ~declared ~start:None ~end_:None
+              ~detected_mime:None)
+  else
+    let media_ref =
+      String.length uri = 70
+      && starts "media:"
+      &&
+      let rec hex i =
+        i >= 70
+        || ((uri.[i] >= '0' && uri.[i] <= '9')
+            || (uri.[i] >= 'a' && uri.[i] <= 'f'))
+           && hex (i + 1)
+      in
+      hex 6
+    in
+    if media_ref then Error ("Attachment is no longer stored: " ^ uri)
+    else
+      let scheme =
+        match String.index_opt uri ':' with
+        | Some i when i > 0 ->
+            let candidate = String.sub uri 0 i in
+            let valid =
+              let rec go j =
+                j >= String.length candidate
+                || ((candidate.[j] >= 'a' && candidate.[j] <= 'z')
+                    || (candidate.[j] >= 'A' && candidate.[j] <= 'Z')
+                    || (candidate.[j] >= '0' && candidate.[j] <= '9')
+                    || candidate.[j] = '+' || candidate.[j] = '-'
+                    || candidate.[j] = '.')
+                   && go (j + 1)
+              in
+              (candidate.[0] >= 'a' && candidate.[0] <= 'z')
+              || (candidate.[0] >= 'A' && candidate.[0] <= 'Z')
+              && go 1
+            in
+            if valid then Some (String.lowercase_ascii candidate)
+            else None
+        | _ -> None
+      in
+      match scheme with
+      | None -> Error ("Invalid attachment URI: " ^ uri)
+      | Some scheme when scheme <> "file" ->
+          Error ("Unsupported attachment URI: " ^ uri)
+      | Some _ ->
+          let rest =
+            String.sub uri 5 (String.length uri - 5)
+          in
+          let path_part, query =
+            match String.index_opt rest '?' with
+            | Some i ->
+                ( String.sub rest 0 i,
+                  String.sub rest (i + 1) (String.length rest - i - 1) )
+            | None -> (rest, "")
+          in
+          let path_part =
+            match String.index_opt path_part '#' with
+            | Some i -> String.sub path_part 0 i
+            | None -> path_part
+          in
+          (* WHATWG file URL: a non-local host is an invalid file
+             URI; a relative path (file:file.txt, file:., file:,
+             file:./) resolves against the root, with dot segments
+             normalized away (dual-serve v2.5.1, par178). *)
+          let normalize_path path =
+            let segments =
+              String.split_on_char '/' path
+              |> List.fold_left
+                   (fun acc segment ->
+                     match segment with
+                     | "" | "." -> acc
+                     | ".." -> (
+                         match acc with _ :: rest -> rest | [] -> [])
+                     | segment -> segment :: acc)
+                   []
+              |> List.rev
+            in
+            "/" ^ String.concat "/" segments
+          in
+          let target =
+            if
+              String.length path_part >= 2
+              && String.sub path_part 0 2 = "//"
+            then
+              let after = String.sub path_part 2 (String.length path_part - 2) in
+              match String.index_opt after '/' with
+              | Some i ->
+                  let host = String.sub after 0 i in
+                  if host = "" || host = "localhost" then
+                    Ok
+                      (normalize_path
+                         (Lite_stub.Http.percent_decode
+                            (String.sub after i (String.length after - i))))
+                  else Error ("Invalid file URI: " ^ uri)
+              | None ->
+                  if after = "" || after = "localhost" then Ok "/"
+                  else Error ("Invalid file URI: " ^ uri)
+            else
+              Ok
+                (normalize_path
+                   (Lite_stub.Http.percent_decode ("/" ^ path_part)))
+          in
+          (match target with
+          | Error _ as error -> error
+          | Ok target -> (
+              let positive_int key =
+                query |> String.split_on_char '&'
+                |> List.find_map (fun pair ->
+                       match String.split_on_char '=' pair with
+                       | [ k; v ] when k = key -> (
+                           match float_of_string_opt v with
+                           | Some value
+                             when value = Float.floor value && value > 0. ->
+                               Some (int_of_float value)
+                           | _ -> None)
+                       | _ -> None)
+              in
+              let start = positive_int "start" in
+              let end_ = positive_int "end" in
+              match Unix.stat target with
+              | exception _ -> Error ("Unable to read attachment: " ^ uri)
+              | st -> (
+                  match st.Unix.st_kind with
+                  | Unix.S_DIR -> (
+                      match Sys.readdir target with
+                      | exception _ ->
+                          Error ("Unable to read attachment: " ^ uri)
+                      | entries ->
+                          let entries =
+                            Array.to_list entries
+                            |> List.filter_map (fun entry ->
+                                   match
+                                     Unix.lstat
+                                       (Filename.concat target entry)
+                                   with
+                                   | { Unix.st_kind = Unix.S_REG; _ } ->
+                                       Some (false, entry)
+                                   | { Unix.st_kind = Unix.S_DIR; _ } ->
+                                       Some (true, entry)
+                                   | _ -> None
+                                   | exception _ -> None)
+                            |> List.sort (fun (a_dir, a) (b_dir, b) ->
+                                   if a_dir = b_dir then
+                                     Fuzzy.locale_compare a b
+                                   else if a_dir then -1
+                                   else 1)
+                          in
+                          let bytes =
+                            entries
+                            |> List.map (fun (is_dir, entry) ->
+                                   entry ^ if is_dir then "/" else "")
+                            |> String.concat "\n"
+                          in
+                          finish ~bytes ~base64:None
+                            ~source:
+                              (Json.Object
+                                 [
+                                   ("type", Json.String "uri");
+                                   ("uri", Json.String uri);
+                                 ])
+                            ~resolved_name:
+                              (Some
+                                 (if target = "/" then ""
+                                  else Filename.basename target))
+                            ~declared:None ~start:None ~end_:None
+                            ~detected_mime:
+                              (Some "application/x-directory"))
+                  | Unix.S_REG ->
+                      if st.Unix.st_size > max_attachment_bytes then
+                        Error
+                          (Printf.sprintf
+                             "Attachment exceeds the %d byte limit: %s"
+                             max_attachment_bytes uri)
+                      else
+                        (match
+                           let ic = open_in_bin target in
+                           Fun.protect
+                             ~finally:(fun () -> close_in_noerr ic)
+                             (fun () ->
+                               really_input_string ic st.Unix.st_size)
+                         with
+                        | exception _ ->
+                            Error ("Unable to read attachment: " ^ uri)
+                        | bytes ->
+                            finish ~bytes ~base64:None
+                              ~source:
+                                (Json.Object
+                                   [
+                                     ("type", Json.String "uri");
+                                     ("uri", Json.String uri);
+                                   ])
+                              ~resolved_name:
+                                (Some (Filename.basename target))
+                              ~declared:None ~start ~end_
+                              ~detected_mime:None)
+                  | _ -> Error ("Attachment is not a file: " ^ uri))))
+
+(* Ok None: no files field. Error message: AttachmentError wording. *)
+let materialize_prompt_files payload =
+  match Json.find "files" payload with
+  | Some (Json.Array items) ->
+      let rec go acc = function
+        | [] -> Ok (Some (Json.Array (List.rev acc)))
+        | item :: rest -> (
+            match materialize_one_file item with
+            | Ok file -> go (file :: acc) rest
+            | Error _ as error -> error)
+      in
+      go [] items
+  | _ -> Ok None
+
 let admit_command_prompt ctx ~session_id ~text ~payload =
   match Session_store.get ctx.store session_id with
   | None -> Error ("execution", "Session not found: " ^ session_id)
   | Some session -> (
-      match Server_handlers.materialize_prompt_files payload with
+      match materialize_prompt_files payload with
       | Error message -> Error ("execution", message)
       | Ok materialized_files ->
       let delivery =
@@ -19885,571 +19402,16 @@ let () =
    authorizing-agent lookup (automation.ts checkWatch /
    AutomationEvent.follow), fed from this context's store, agent
    registry and MCP registry. *)
-let configure_automation_hooks ctx ~mcp_registry =
-  (* Per-directory config: automations enablement resolves from
-     each automation directory's own config chain (location
-     config), cached per directory. *)
-  (* Cache keyed by directory with the config files' mtimes:
-     a changed/added/removed config file invalidates the entry
-     (config/watch), so per-directory enablement tracks edits
-     without a restart. *)
-  let directory_config_cache = Hashtbl.create 8 in
-  let config_mtimes sources =
-    let files =
-      List.filter_map
-        (fun item -> item)
-        [
-          Option.map fst sources.Config_discovery.system;
-          sources.Config_discovery.global;
-          sources.Config_discovery.explicit;
-        ]
-      @ sources.Config_discovery.direct
-      @ List.map fst sources.Config_discovery.project
-      @ sources.Config_discovery.claude @ sources.Config_discovery.agents
-    in
-    List.map
-      (fun file ->
-        ( file,
-          try (Unix.stat file).Unix.st_mtime with _ -> -1. ))
-      files
-  in
-  Server_gap.set_automation_directory_config Server_gap.default_state
-    (fun directory ->
-      if directory = "" then ctx.config.Config.automations
-      else
-        try
-          let paths = Platform.Paths.current () in
-          let sources = discover_sources paths directory in
-          let mtimes = config_mtimes sources in
-          match Hashtbl.find_opt directory_config_cache directory with
-          | Some (value, cached) when cached = mtimes -> value
-          | _ ->
-              let value =
-                try
-                  let loaded =
-                    Config_load.load
-                      ?content:(Sys.getenv_opt "OPENCODE_CONFIG_CONTENT")
-                      ~paths ~sources ~start:directory ()
-                  in
-                  loaded.Config_load.config.Config.automations
-                with _ -> None
-              in
-              Hashtbl.replace directory_config_cache directory
-                (value, mtimes);
-              value
-        with _ -> None);
-  Server_gap.set_automation_session_agent Server_gap.default_state
-    (fun session_id ->
-      match Session_store.get ctx.store session_id with
-      | None -> None
-      | Some session ->
-          Some (Option.value session.Session.agent ~default:"build"));
-  Server_gap.set_automation_watch_check Server_gap.default_state
-    (fun item server ->
-      let owner =
-        Option.bind (json_string_field item "sessionID")
-          (Session_store.get ctx.store)
-      in
-      match owner with
-      | None ->
-          Error "The session that authorized this watch moved or was deleted"
-      | Some owner ->
-          if
-            owner.Session.projectID
-            <> Option.value (json_string_field item "projectID") ~default:""
-            || owner.Session.location.directory
-               <> Option.value (json_string_field item "directory")
-                    ~default:""
-            || owner.Session.location.workspaceID <> None
-          then
-            Error
-              "The session that authorized this watch moved or was deleted"
-          else
-            let authorized =
-              match Json.find "eventPosition" item with
-              | Some position -> json_string_field position "agent"
-              | None -> None
-            in
-            let selection = Agent.select ctx.agents owner.Session.agent in
-            if selection.Agent.info = None || Some selection.Agent.id <> authorized
-            then
-              Error "The session agent that authorized this watch changed"
-            else
-              let agent = Option.get selection.Agent.info in
-              let request : Permission.request =
-                {
-                  id = "";
-                  session_id = owner.Session.id;
-                  action = "opencode_watch_mcp_event";
-                  resources = [ server ];
-                  save = None;
-                  source = None;
-                  message = None;
-                  required = false;
-                  metadata = [];
-                  metadata_json = None;
-                  tool_name = None;
-                  tool_input = None;
-                  scope = None;
-                  files = None;
-                }
-              in
-              (match
-                 Permission.decide
-                   ~managed:
-                     (Managed_policy.statements_of_entries ctx.config_entries)
-                   ~policy:(policy_of agent owner)
-                   ~saved:[]
-                   ~unattended:
-                     [
-                       {
-                         Permission.action = "opencode_watch_mcp_event";
-                         resource = server;
-                         effect = Permission.Allow;
-                       };
-                     ]
-                   request
-               with
-               | Permission.Allowed -> Ok ()
-               | Permission.Denied blocked ->
-                   Error
-                     (Option.value blocked.Permission.reason
-                        ~default:
-                          ("Permission opencode_watch_mcp_event denied for "
-                          ^ server))
-               | Permission.Asking _ ->
-                   Error
-                     ("Permission opencode_watch_mcp_event needs approval                        for " ^ server)));
-  Server_gap.set_automation_event_source Server_gap.default_state
-    (fun server event_name arguments cursor on_update ->
-      match Lite_stub.Mcp_wiring.events_list mcp_registry ~server with
-      | Error _ | Ok [] ->
-          Error
-            (Printf.sprintf
-               "MCP server %s is not connected or offers no events" server)
-      | Ok _ -> (
-          match
-            Lite_stub.Mcp_wiring.events_stream mcp_registry ~server ~name:event_name
-              ?arguments ~cursor:cursor
-              ~on_message:(fun message ->
-                ignore
-                  (match message with
-                | Lite_stub.Mcp.Event_active { cursor; truncated } ->
-                    ignore truncated;
-                    on_update
-                      (Server_gap.Watch_position { cursor })
-                | Lite_stub.Mcp.Event_heartbeat { cursor } ->
-                    on_update (Server_gap.Watch_position { cursor })
-                | Lite_stub.Mcp.Event_event { event_id; timestamp; data; cursor; _ } ->
-                    on_update
-                      (Server_gap.Watch_event
-                         {
-                           event =
-                             Json.Object
-                               [
-                                 ("id", Json.String event_id);
-                                 ("timestamp", Json.String timestamp);
-                                 ("data", data);
-                               ];
-                           cursor;
-                           truncated = false;
-                         })
-                   | Lite_stub.Mcp.Event_error_message _ -> false))
-              ()
-          with
-          | Ok () -> Ok ()
-          | Error error ->
-              Error (Lite_stub.Mcp.event_stream_error_to_string error)))
-
-let configure_server_hooks ctx ~directory ~mcp_registry =
-  configure_automation_hooks ctx ~mcp_registry;
-  Server_handlers.command_hook :=
-    Some
-      (fun ~session_id ~name ~text ~payload ->
-        match
-          execute_server_command ctx ~directory ~mcp_registry
-            ~session_id ~name ~text ~payload
-        with
-        | Ok _ -> Ok ()
-        | Error _ as error -> error);
-  Server_handlers.generate_hook :=
-    Some
-      (fun ~session_id ~prompt ~payload ->
-        generate_for_session ctx ~session_id ~prompt ~payload);
-  Server_gap.websearch_executor_hook :=
-    Some
-      (fun payload ->
-        match json_string_field payload "query" with
-        | None -> Error Server_gap.Websearch_provider_required
-        | Some query -> (
-            let service = websearch_service_of ctx in
-            match
-              Tool_hooks.Websearch.query service
-                ?provider_id:(json_string_field payload "providerID")
-                ~query ()
-            with
-            | Ok response ->
-                Ok
-                  (Json.Object
-                     [
-                       ("providerID", Json.String response.provider_id);
-                       ( "results",
-                         Json.Array
-                           (List.map
-                              (fun (result : Tool_web.Websearch.search_result) ->
-                                Json.Object
-                                  ([ ("url", Json.String result.url) ]
-                                  @ (match result.title with
-                                     | Some title ->
-                                         [ ("title", Json.String title) ]
-                                     | None -> [])
-                                  @ (match result.content with
-                                     | Some content ->
-                                         [ ("content", Json.String content) ]
-                                     | None -> [])
-                                  @ [
-                                      ( "time",
-                                        Json.Object
-                                          (match result.published with
-                                          | Some published ->
-                                              [
-                                                ( "published",
-                                                  Json.Number
-                                                    (Printf.sprintf "%g"
-                                                       published) );
-                                              ]
-                                          | None -> []) );
-                                    ]))
-                              response.results) );
-                     ])
-            | Error error ->
-                Error
-                  (match error with
-                   | Tool_web.Websearch.Provider_required ->
-                       Server_gap.Websearch_provider_required
-                   | Tool_web.Websearch.Provider_not_found id ->
-                       Server_gap.Websearch_provider_not_found id
-                   | Tool_web.Websearch.Disabled ->
-                       Server_gap.Websearch_disabled
-                   | Tool_web.Websearch.Request { provider_id; _ } ->
-                       Server_gap.Websearch_request_failed provider_id)));
-  Server_gap.seed Server_gap.default_state "websearch"
-    (List.map
-       (fun (provider : Tool_hooks.Websearch.provider) ->
-         Json.Object
-           [
-             ("id", Json.String provider.id);
-             ("name", Json.String provider.name);
-           ])
-       Tool_hooks.Websearch.providers_sorted);
-  (* Lite: the browser subsystem is cut; no grant/attach/ticket
-     hooks are installed and the experimental.browser RPC below
-     answers with the explicit lite error. Stale browser grant
-     rules in stored session permissions stay inert because the
-     browser gate never opens. *)
-  Server_gap.rpc_handler_hook :=
-    Some
-      (fun ~rpc_id ~method_ ~input ->
-        if rpc_id = "experimental.browser" then
-          Error
-            ( "rpc.unavailable",
-              Lite_stub.unavailable "browser tools",
-              None )
-        else
-        (* builtin goal plugin RPC (schema/goal.ts Definition):
-           get -> State | null *)
-        if rpc_id = Goal.plugin_id && method_ = "get" then
-          match
-            Option.bind input (fun input ->
-                Option.bind (Json.find "sessionID" input) Json.as_string)
-          with
-          | Some session_id -> (
-              match goal_of ctx with
-              | Some goal ->
-                  Ok
-                    (Some
-                       (match Goal_wire.rpc_get goal session_id with
-                        | Some state -> Goal.state_to_json state
-                        | None -> Json.Null))
-              | None ->
-                  Error
-                    ( "rpc.unavailable",
-                      "RPC is unavailable: " ^ rpc_id,
-                      None ))
-          | None ->
-              Error
-                ( "rpc.invalid_input",
-                  "Invalid RPC input",
-                  None )
-        else
-        match
-          Option.bind ctx.plugin_wiring (fun wiring ->
-              Lite_stub.Plugin_wiring.host_for_rpc wiring ~rpc_id)
-        with
-        | Some _host ->
-            Error
-              ( "rpc.unavailable",
-                Lite_stub.unavailable "plugins",
-                None )
-        | _ ->
-            Error
-              ( "rpc.unavailable",
-                "RPC is unavailable: " ^ rpc_id,
-                None ))
-
-
 let serve_command args =
-  form_client_attached := true;
   if has_help args then begin
     print_string serve_help;
     0
   end
   else if has_version args then print_version ()
-  else
-    match
-      parse_spec ~server_flags:false ~command:"opencode serve"
-        ~value_flags:
-          [
-            ("--hostname", "--hostname"); ("--port", "--port");
-            ("--cors", "--cors");
-          ]
-        ~bool_flags:[ "--service"; "--stdio" ] args
-    with
-    | Error message -> error_exit serve_help message
-    | Ok parsed -> (
-        let port =
-          match value_of parsed "--port" with
-          | None -> Ok None
-          | Some text ->
-              Result.map Option.some (parse_int_flag "--port" text)
-        in
-        match port with
-        | Error message -> error_exit serve_help message
-        | Ok port ->
-            let options =
-              {
-                Service.hostname = value_of parsed "--hostname";
-                port;
-                cors =
-                  List.filter_map
-                    (fun (name, value) ->
-                      if name = "--cors" then Some value else None)
-                    parsed.values;
-                service = has_bool parsed "--service";
-                stdio = has_bool parsed "--stdio";
-              }
-            in
-            (match Service.validate_serve_options options with
-             | Error message ->
-                 raise
-                   (handler_fail message
-                      [ "at <anonymous> \
-                         (/$bunfs/root/chunk-myhqv5h9.js:3:9409)" ])
-             | Ok () ->
-                 require_positionals ~help:serve_help ~max:0 parsed;
-                 flush_deps_gate ();
-                 let ctx = load_context ~tolerate_config_defect:true () in
-                 let paths = Platform.Paths.current () in
-                 let directory = Sys.getcwd () in
-                 (* Database-backed services attach before serving:
-                    space rows/epoch, machine registry/invitations
-                    and session deep inbox/location/fork/revert. *)
-                 Cli_wire.attach_serve_db ~deep:ctx.deep
-                   ~db:(Option.map Store_wiring.db ctx.wired)
-                   ~directory ~project_id:(project_id_of directory);
-                 (* handlers/machine.ts machineRelays +
-                    cli/server-process.ts OPENCODE_PTY_HANDOFF: the
-                    inherited handoff is consumed once (deleted from
-                    the environment tools inherit), an invalid one
-                    warns and terminals start fresh. *)
-                 let pty_handoff =
-                   match Sys.getenv_opt "OPENCODE_PTY_HANDOFF" with
-                   | None -> None
-                   | Some inherited ->
-                       Unix.putenv "OPENCODE_PTY_HANDOFF" "";
-                       (match Cli_wire.pty_handoff_of_string inherited with
-                        | Some _ as handoff -> handoff
-                        | None ->
-                            prerr_endline Cli_wire.pty_handoff_warning;
-                            None)
-                 in
-                 Server_gap.configure ~directory
-                   ~project_id:(project_id_of directory)
-                   ~machine_relays:
-                     (Cli_wire.machine_relays_of_entries
-                        ctx.config_entries)
-                   ~pty_handoff ();
-                 (* V1Migration.layer fork + goal plugin load
-                    (startup sweep) beside the server. *)
-                 Cli_wire.start_v1_migration ~db_path:paths.db
-                   ~data_dir:paths.data;
-                 ignore (goal_of ctx);
-                 configure_generate_ops
-                  ~sweep:(claim_video_recovery ()) ctx;
-                 let mcp_registry = seed_server_lists ctx paths directory in
-                 configure_server_hooks ctx ~directory ~mcp_registry;
-                 let worktree, _project =
-                   worktree_wiring ctx ~directory
-                 in
-                 let models, providers, all_providers, default_model =
-                   server_catalog_lists ctx
-                 in
-                 (* session.prompt execution.wake: run the agent
-                    turn beside the server; one turn per session at
-                    a time, later prompts are picked up from history
-                    by the next wake. *)
-                 (* Artifact providers for the server routes too:
-                    local plus Console while connected, Console
-                    default then (artifact.ts registry). *)
-                 ignore (refresh_artifact_providers ctx);
-                 let prompt_wake = wake_session ctx in
-                 compaction_wake_hook :=
-                   Some
-                     (fun session_id ->
-                       Compaction_exec.wake (compaction_executor ctx)
-                         ~session_id ());
-                 Server_gap.set_automation_wake
-                   Server_gap.default_state prompt_wake;
-                 let server_ctx =
-                   Server_handlers.make_context ~directory
-                     ~project_id:(project_id_of directory) ~version
-                     ~project_worktree:(project_worktree_of ctx)
-                     ~tmp:paths.tmp ~worktree ~deep:ctx.deep ~models
-                     ~providers ~all_providers ?default_model
-                     ~agents:
-                       (List.map server_agent_json (Agent.list ctx.agents))
-                     ~compaction_wake:(fun session_id ->
-                       (* Original execution.wake is async: the
-                          compact response returns with the item
-                          still in the inbox, drain settles after
-                          (par189 dual-serve). *)
-                       ignore
-                         (Thread.create
-                            (fun () ->
-                              try
-                                Compaction_exec.wake
-                                  (compaction_executor ctx) ~session_id ()
-                              with _ -> ())
-                            ()))
-                     ~prompt_wake
-                     ~on_inbox_enqueued:
-                       (fun ~session_id ~inbox_id ~item ~location ->
-                         Option.iter
-                           (fun producer ->
-                             Server_events.inbox_enqueued producer ~location
-                               ~session_id ~inbox_id ~item)
-                           !serve_event_producer)
-                     ~prompt_wake_inbox:(fun ~session_id ~inbox_id ->
-                       wake_session_ids ctx ~inbox_ids:[ inbox_id ]
-                         session_id)
-                     ~on_inbox_cancelled:(fun ~session_id ~inbox_id ->
-                       Option.iter
-                         (fun producer ->
-                           Server_events.inbox_cancelled producer
-                             ~session_id ~inbox_id)
-                         !serve_event_producer)
-                     ~on_inbox_delivery_changed:
-                       (fun ~session_id ~inbox_id ~delivery ->
-                         Option.iter
-                           (fun producer ->
-                             Server_events.inbox_delivery_changed producer
-                               ~session_id ~inbox_id ~delivery)
-                           !serve_event_producer)
-                     ~on_skill_activated:
-                       (fun ~session_id ~id ~name ~text ->
-                         Option.iter
-                           (fun producer ->
-                             Server_events.publish producer
-                               ~type_:"session.skill.activated"
-                               ~data:
-                                 (Json.Object
-                                    [
-                                      ("sessionID", Json.String session_id);
-                                      ("id", Json.String id);
-                                      ("name", Json.String name);
-                                      ("text", Json.String text);
-                                    ]))
-                           !serve_event_producer)
-                     ~skill_registry:(fun ~directory -> skills_of ~directory ctx)
-                     ~skill_resolve:(fun ~directory id ->
-              match
-                List.find_opt
-                  (fun (skill : Instructions.skill) -> skill.id = id)
-                  (skills_of ~directory ctx)
-              with
-              | Some _ as found -> Ok found
-              | None -> Ok None)
-                     ~prompt_hook:(fun ~session_id:_ ~message_id:_ ~event ->
-                       match ctx.plugin_wiring with
-                       | None -> event
-                       | Some wiring -> (
-                           match
-                             Lite_stub.Plugin_wiring.trigger wiring
-                               ~domain:"session" ~name:"prompt" event
-                           with
-                           | Ok edited -> edited
-                           | Error _ -> event))
-                     ~config_entries:
-                       (Server_seed.entries_json ctx.config_entries)
-                     ?config_defect:!serve_config_defect
-                     ~persist_session:(persist_session ctx)
-                     ~remove_session:(fun session_id ->
-                       let result =
-                         match ctx.wired with
-                         | Some wired ->
-                             Result.map_error Store_wiring.error_to_string
-                               (Store_wiring.remove_session wired session_id)
-                         | None -> (
-                             match
-                               Session_store.remove ctx.store session_id
-                             with
-                             | Ok () -> Ok ()
-                             | Error (Session_store.Not_found id) ->
-                                 Error ("Session not found: " ^ id))
-                       in
-result)
-                     ctx.store
-                 in
-                 server_ctx.Server_handlers.refresh_catalog_lists <-
-                   Some (fun () -> server_catalog_lists ctx);
-                 server_ctx.Server_handlers.config_entries_for <-
-                   Some config_entries_json_for;
-                 start_config_watcher ctx ~paths ~directory;
-                 (* experimental.config.update reloads synchronously
-                    after writing the global document (config.ts
-                    update), refreshing what config.get and
-                    experimental.flag.get serve. *)
-                 let sync_server_config () =
-                   Server_handlers.set_config_entries server_ctx
-                     (Server_seed.entries_json ctx.config_entries);
-                   Server_gap.set_flags Server_gap.default_state
-                     (Json.Object
-                        (List.map
-                           (fun (key, flag_state) ->
-                             ( key,
-                               Json.Bool flag_state.Server_seed.enabled ))
-                           (Server_seed.resolve_flags
-                              ~channel:app_channel ctx.config_entries)
-                        @ [ ( "automations",
-                              Json.Bool
-                                (Option.value ctx.config.Config.automations
-                                   ~default:true) ) ]))
-                 in
-                 config_reloaded_hook := Some sync_server_config;
-                 Server_gap.set_config_reload Server_gap.default_state
-                   (fun () ->
-                     ignore (reload_config_now ctx ~paths ~directory));
-                 let result =
-                   serve_with_events paths options server_ctx
-                 in
-                 close_context ctx;
-                 (match result with
-                  | Ok () -> !serve_signal_exit_code
-                  | Error message ->
-                      prerr_endline message;
-                      1)))
-
-(* --- mcp --- *)
+  else begin
+    prerr_endline (Lite_stub.unavailable "the server (serve)");
+    1
+  end
 
 let mcp_lite_command help args =
   if has_help args then begin

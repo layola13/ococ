@@ -6925,8 +6925,25 @@ let handler ctx (request : Http_server.request) (route : Protocol.route)
     | "worktree.refresh" -> (
         match ctx.worktree with
         | Some wiring -> (
-            match Worktree_wire.handle wiring request route with
-            | Some response -> Some (Ok response)
+            match
+              Worktree_wire.handle wiring
+                {
+                  Lite_stub.Http.method_ = request.method_;
+                  path = request.path;
+                  query = request.query;
+                  headers = request.headers;
+                  body = request.body;
+                }
+                route
+            with
+            | Some response ->
+                Some
+                  (Ok
+                     {
+                       Http_server.status = response.status;
+                       headers = response.headers;
+                       body = response.body;
+                     })
             | None -> None)
         | None -> None)
     | _ -> None

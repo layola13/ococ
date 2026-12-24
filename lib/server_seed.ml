@@ -1011,42 +1011,6 @@ let policies_evaluation entries =
             |> List.filter_map normalize_policy))
     entries
 
-let seed_with_mcp_prompts ?plugin_commands state input mcp_prompts =
-  Server_gap.seed state "command"
-    (commands_with ?plugin_commands ~entries:input.entries ~mcp_prompts
-       input.config);
-  Server_gap.seed state "reference"
-    (references ~directory:input.directory ~home:input.home
-       ~repos:input.repos input.entries);
-  Server_gap.seed state "skill" (skills input.skills);
-  Server_gap.seed state "form" input.forms;
-  Server_gap.seed state "mcp" (mcp_servers input.mcp_statuses);
-  Server_gap.seed state "plugin" (plugins input.plugin_infos);
-  Server_gap.seed state "shell" input.shells;
-  Server_gap.seed state "pty" input.ptys;
-  state.Server_gap.project_id <- input.project_id;
-  Server_gap.seed state "worktree" (git_worktrees input.directory);
-  Server_gap.seed state "permission" input.permission_requests;
-  Server_gap.seed state "permission_saved"
-    (permission_saved ~project_id:input.project_id input.permission_saved);
-  Server_gap.seed state "integration" (integrations input.integrations);
-  Server_gap.set_policies state (policies_evaluation input.entries);
-  (* state.flags carries the whole registry for flag_enabled
-     gates (artifacts/machines/...) plus top-level automations
-     (enabled by default, config/normalize.ts); the flag.get
-     endpoint filters to the UI subset. *)
-  Server_gap.set_flags state
-    (obj
-       (List.map
-          (fun (key, flag_state) -> (key, Json.Bool flag_state.enabled))
-          (resolve_flags ~channel:input.channel input.entries)
-       @ [ ( "automations",
-             Json.Bool
-               (Option.value input.config.Config.automations
-                  ~default:true) ) ]))
-
-let seed state input = seed_with_mcp_prompts state input []
-
 (* config.get: Config.Entry array (schema/config.ts Document /
    Directory), info carrying policies and experimental verbatim. *)
 let entry_json = function
