@@ -67,6 +67,10 @@ def main():
         'OCC_SPAWN_DEBUG': '1',
     })
 
+    lite_tier = os.environ.get('OCC_LITE_TIER', '')
+    if lite_tier == '10':
+        # lite10 cuts mini, defaults line home; gate full TUI.
+        env['OPENCODE_LITE_LINE_HOME'] = '0'
     print('sim gate PATH=', env.get('PATH'), 'PREFIX=', env.get('PREFIX'),
           'exe=', exe, flush=True)
     failed = []
@@ -161,10 +165,14 @@ def main():
             failed.append(name)
             print(out[-8000:], flush=True)
 
-    run('sim-mini-help', ['mini', '--help'], 'mini')
+    if lite_tier == '10':
+        print('SKIP sim-mini (lite10: mini cut)', flush=True)
+    else:
+        run('sim-mini-help', ['mini', '--help'], 'mini')
     # Interactive entries: no-arg TUI and mini, hi round each.
     pty_run('sim-noarg-tui-hi', [])
-    pty_run('sim-mini-hi', ['mini'])
+    if lite_tier != '10':
+        pty_run('sim-mini-hi', ['mini'])
     # First turn creates the database; second turn reopens it
     # (sqlite probe spawn -- the real-phone failure).
     run('sim-run-hi-1', ['run', '-m', 'mock/mock-1', 'hi'], 'hello from mock')

@@ -265,7 +265,8 @@ jobs:
              .ci-overlay/.github/scripts/bionic-linker-sim.c \
              .github/scripts/
           cp .ci-overlay/bench/android_sim_gate.py \
-             .ci-overlay/bench/windows_gate.py bench/
+             .ci-overlay/bench/windows_gate.py \
+             .ci-overlay/bench/android_sim_gate.py bench/
           cp .ci-overlay/docs/ANDROID.md docs/
           rm -rf .ci-overlay
           git status --short | head -20 || true
@@ -285,6 +286,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/work" \
             -e GATE_COLS=44 -e GATE_ROWS=24 \
+            -e OCC_LITE_TIER=${{ matrix.tier }} \
             termux/termux-docker:aarch64 bash -lc '
               set -e
               # Only python+git for the gate harness itself
