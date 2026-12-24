@@ -7127,4 +7127,93 @@ let () =
           Json.find "required" t.input_schema = Some (j {|["a"]|})
       | _ -> false));
 
+
+  (* D68 (muse 91402): Js_subset -- zero direct test references
+     before this face (sole lib module with none). Pins the
+     automation-code evaluator: input binding, optional chain
+     vs loud null deref, decl/compound-assign/if, precedence,
+     value-semantics logic, typeof/unary, templates, literals,
+     Math/JSON/String/Number/Boolean builtins, and loud errors
+     for anything outside the subset. *)
+  (let module J = Js_subset in
+   let input =
+     Message.Object
+       [
+         ("name", Message.String "x");
+         ("state", Message.Object [ ("count", Message.Int 3) ]);
+       ]
+   in
+   let run code = J.eval_program ~input code in
+   let ok code v = run code = Ok v in
+   let err code frag =
+     match run code with
+     | Error m ->
+         let rec go i =
+           i + String.length frag <= String.length m
+           && (String.sub m i (String.length frag) = frag || go (i + 1))
+         in
+         go 0
+     | Ok _ -> false
+   in
+   check "D68 input binding member and optional chain"
+     (ok "return input.state.count + 1" (Message.Int 4)
+      && ok {|return input.missing?.deep ?? "dflt"|}
+           (Message.String "dflt")
+      && ok "return input.missing" Message.Null
+      && err "return input.missing.deep" "TypeError");
+   check "D68 decl compound assign and if else"
+     (ok "let x = 2; x += 3; x *= 2; if (x > 9) return x; else return 0"
+        (Message.Int 10)
+      && ok "const y = 5; if (y < 0) { return 1; } return 2"
+           (Message.Int 2));
+   check "D68 arithmetic precedence concat modulo division"
+     (ok "return 1 + 2 * 3" (Message.Int 7)
+      && ok {|return "a" + 1 + true|} (Message.String "a1true")
+      && ok "return 7 % 3" (Message.Int 1)
+      && ok "return 7 / 2" (Message.Float 3.5));
+   check "D68 equality and comparison"
+     (ok {|return 1 === "1"|} (Message.Bool false)
+      && ok "return null == undefined" (Message.Bool true)
+      && ok "return 2 <= 2 && 3 > 2" (Message.Bool true));
+   check "D68 logic value semantics and nullish"
+     (ok {|return 0 || "x"|} (Message.String "x")
+      && ok {|return "a" && "b"|} (Message.String "b")
+      && ok {|return "" ?? "y"|} (Message.String "")
+      && ok "return null ?? 7" (Message.Int 7));
+   check "D68 ternary typeof and unary"
+     (ok {|return true ? "yes" : "no"|} (Message.String "yes")
+      && ok "return typeof null" (Message.String "object")
+      && ok "return typeof [1]" (Message.String "object")
+      && ok {|return !""|} (Message.Bool true)
+      && ok {|return -"3"|} (Message.Int (-3))
+      && ok {|return +"2.5"|} (Message.Float 2.5));
+   check "D68 template literal interpolation"
+     (ok "return `hi ${input.name} ${1 + 2}`" (Message.String "hi x 3"));
+   check "D68 object array literals index and length"
+     (ok
+        "const a = [10, 20]; const o = {a, n: a.length}; return o.a[1] + o.n"
+        (Message.Int 22)
+      && ok {|return "abc"[1]|} (Message.String "b")
+      && ok {|return "abc".length|} (Message.Int 3)
+      && ok "return [1,2][5]" Message.Null);
+   check "D68 Math JSON and coercion builtins"
+     (ok "return Math.max(1, 9, 3)" (Message.Int 9)
+      && ok "return Math.floor(2.7)" (Message.Int 2)
+      && ok "return JSON.stringify({a: 1})" (Message.String {|{"a":1}|})
+      && ok {|return JSON.parse('{"a": 2.5}').a|} (Message.Float 2.5)
+      && ok {|return Number("42")|} (Message.Int 42)
+      && ok "return String(null)" (Message.String "null")
+      && ok {|return Boolean("")|} (Message.Bool false));
+   check "D68 lex comments escapes and number forms"
+     (ok {|/* c */ return "a\nbé" // tail|} (Message.String "a\nb\xc3\xa9")
+      && ok "return 1e3" (Message.Int 1000)
+      && ok "return .5" (Message.Float 0.5));
+   check "D68 loud errors and empty return"
+     (err "return nope" "ReferenceError"
+      && err "return foo()" "not supported"
+      && err "return Math.random()" "not supported"
+      && err {|return "unterminated|} "unterminated"
+      && ok "return;" Message.Null
+      && ok "const z = 1;" Message.Null));
+
   print_endline "test_serve_slice_a ok"
