@@ -86,6 +86,40 @@ let entry ?at ~provider ~group ~model ~status () =
 let repeat n x = List.init n (fun _ -> x)
 
 let () =
+  (* formatCount/formatMoney exact reference thresholds *)
+  let fc = Cxu_common.stats_format_count in
+  let fm = Cxu_common.stats_format_money in
+  check "formatCount plain below 1000"
+    (fc 0.0 = "0" && fc 999.0 = "999" && fc 999.6 = "1000");
+  check "formatCount K/M/B one decimal"
+    (fc 1000.0 = "1.0K" && fc 12345.0 = "12.3K"
+     && fc 1500000.0 = "1.5M" && fc 2500000000.0 = "2.5B"
+     && fc (-1500.0) = "-1.5K");
+  check "formatCount non-finite em dash"
+    (fc Float.nan = "\xe2\x80\x94"
+     && fc Float.infinity = "\xe2\x80\x94");
+  check "formatMoney precision tiers"
+    (fm 0.0 = "$0.0000" && fm 0.75 = "$0.7500"
+     && fm 1.0 = "$1.00" && fm 99.999 = "$100.00"
+     && fm 100.0 = "$100" && fm 123.4 = "$123"
+     && fm (-2.5) = "$-2.50");
+  check "formatMoney non-finite em dash"
+    (fm Float.nan = "\xe2\x80\x94"
+     && fm Float.neg_infinity = "\xe2\x80\x94");
+  (* large chart values abbreviate, share stays exact *)
+  let lines =
+    Cxu_common.stats_dimension_chart_lines ~title:"t:"
+      ~total:12345 [ ("a/g1", 12345, 12345) ]
+  in
+  check "dimension large count abbreviated"
+    (contains (List.nth lines 1) "| 12.3K (100.0%)");
+  let lines =
+    Cxu_common.stats_metric_chart_lines ~title:"t:"
+      ~format_value:Cxu_common.stats_format_money
+      [ ("a/g1", 150.0) ]
+  in
+  check "metric large cost money tier"
+    (contains (List.nth lines 1) "| $150 (100.0%)");
   (* bar scaling + success/error segments *)
   check "bar full width split 8/2 of 10"
     (Cxu_common.stats_bar ~max_count:10 ~count:10 ~success:8
@@ -442,7 +476,7 @@ let () =
      && contains out "cost by model (USD):"
      && contains out "| $0.2500 (25.0%)"
      && contains out "tokens over time (in+out) (hour buckets):"
-     && contains out "| 1000"
+     && contains out "| 1.0K"
      && contains out "cost over time (USD) (hour buckets):"
-     && contains out "| $1.0000");
+     && contains out "| $1.00");
   print_endline "test_cxustatschart ok"

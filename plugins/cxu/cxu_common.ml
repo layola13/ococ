@@ -2100,6 +2100,31 @@ let stats_chart_width = 30
 let stats_chart_max_rows = 15
 let stats_chart_max_buckets = 24
 
+(* Reference GatewayCharts formatCount/formatMoney, exact
+   thresholds and precision: counts abbreviate at K/M/B
+   with one decimal, plain rounded integer below 1000;
+   money is $ + 0 decimals from 100, 2 from 1, else 4;
+   non-finite renders as an em dash in both. *)
+let stats_format_count n =
+  if not (Float.is_finite n) then "\xe2\x80\x94"
+  else
+    let abs = Float.abs n in
+    if abs >= 1_000_000_000.0 then
+      Printf.sprintf "%.1fB" (n /. 1_000_000_000.0)
+    else if abs >= 1_000_000.0 then
+      Printf.sprintf "%.1fM" (n /. 1_000_000.0)
+    else if abs >= 1_000.0 then
+      Printf.sprintf "%.1fK" (n /. 1_000.0)
+    else
+      (* JS Math.round is floor (n + 0.5), not half-away *)
+      string_of_int (int_of_float (floor (n +. 0.5)))
+
+let stats_format_money n =
+  if not (Float.is_finite n) then "\xe2\x80\x94"
+  else if Float.abs n >= 100.0 then Printf.sprintf "$%.0f" n
+  else if Float.abs n >= 1.0 then Printf.sprintf "$%.2f" n
+  else Printf.sprintf "$%.4f" n
+
 let stats_bar ~max_count ~count ~success =
   if count <= 0 || max_count <= 0 then ""
   else
@@ -2174,10 +2199,10 @@ let stats_dimension_chart_lines ~title ~total entries =
   title
   :: List.mapi
        (fun rank (name, count, success) ->
-         Printf.sprintf "  #%d %-*s |%-*s| %d (%.1f%%)"
+         Printf.sprintf "  #%d %-*s |%-*s| %s (%.1f%%)"
            (rank + 1) name_width name stats_chart_width
            (stats_bar ~max_count ~count ~success)
-           count
+           (stats_format_count (float_of_int count))
            (if total > 0 then
               100.0 *. float_of_int count /. float_of_int total
             else 0.0))
@@ -2331,16 +2356,18 @@ let stats_grouped_token_chart_lines ~title ~show_cached entries =
           fill
     in
     let series label fill value =
-      Printf.sprintf "    %-6s |%-*s| %d" label
-        stats_chart_width (bar fill value) value
+      Printf.sprintf "    %-6s |%-*s| %s" label
+        stats_chart_width (bar fill value)
+        (stats_format_count (float_of_int value))
     in
     title
     :: List.concat
          (List.mapi
             (fun rank (name, input, output, cached) ->
-              Printf.sprintf "  #%d %s total %d (%.1f%%)"
+              Printf.sprintf "  #%d %s total %s (%.1f%%)"
                 (rank + 1) name
-             (input + output)
+             (stats_format_count
+                (float_of_int (input + output)))
              (if grand > 0 then
                 100.0
                 *. float_of_int (input + output)
@@ -2434,12 +2461,13 @@ let stats_trend_chart_lines ~total samples =
          error):"
         size_label
       :: List.init buckets (fun index ->
-             Printf.sprintf "  %s |%-*s| %d"
+             Printf.sprintf "  %s |%-*s| %s"
                (stats_bucket_label ~size ~first_bucket index)
                stats_chart_width
                (stats_bar ~max_count ~count:counts.(index)
                   ~success:successes.(index))
-               counts.(index))
+               (stats_format_count
+                  (float_of_int counts.(index))))
       @ (let missing = total - List.length samples in
          if missing > 0 then
            [
@@ -2646,11 +2674,11 @@ let stats_chart_lines entries =
          let cost_lines =
            stats_metric_chart_lines
              ~title:"cost by provider/group (USD):"
-             ~format_value:(Printf.sprintf "$%.4f")
+             ~format_value:stats_format_money
              (aggregate_metric group_key cost_of)
            @ stats_metric_chart_lines
                ~title:"cost by model (USD):"
-               ~format_value:(Printf.sprintf "$%.4f")
+               ~format_value:stats_format_money
                (aggregate_metric model_key cost_of)
          in
          (if token_lines = [] then []
@@ -2707,12 +2735,11 @@ let stats_chart_lines entries =
          in
          stats_metric_trend_chart_lines
            ~title:"tokens over time (in+out)"
-           ~format_value:(fun value ->
-             string_of_int (int_of_float (Float.round value)))
+           ~format_value:stats_format_count
            ~missing:token_missing token_samples
          @ stats_metric_trend_chart_lines
              ~title:"cost over time (USD)"
-             ~format_value:(Printf.sprintf "$%.4f")
+             ~format_value:stats_format_money
              ~missing:cost_missing cost_samples)
 
 let suppress_gateway_start = ref false
@@ -9386,7 +9413,7 @@ let exec_args name args =
                 Printf.sprintf
                   "%s: %d requests, %.1f%% success (2xx), %d \
                    client errors (4xx), %d server errors (5xx), \
-                   avg %dms, tokens %d in / %d out, cost $%.4f"
+                   avg %dms, tokens %s in / %s out, cost %s"
                   key count
                   (if count = 0 then 100.0
                    else
@@ -9395,7 +9422,9 @@ let exec_args name args =
                      /. float_of_int count)
                   client_errors server_errors
                   (if count = 0 then 0 else ms / count)
-                  in_tok out_tok cost
+                  (stats_format_count (float_of_int in_tok))
+                  (stats_format_count (float_of_int out_tok))
+                  (stats_format_money cost)
                 :: acc)
               by_group []
             |> List.sort String.compare
