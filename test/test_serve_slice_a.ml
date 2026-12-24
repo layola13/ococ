@@ -4166,4 +4166,138 @@ let () =
     (Session_runner.not_run
        (err_d39 ~code:"EAI_AGAIN" "provider.transport"));
 
+  (* ===== D40 retry_one_shot remainder =====
+     Face: retry_one_shot remainder semantics, policy-level,
+     test-only, no product change (muse 90253 approved;
+     recon sent 90249). Source retry_one_shot: fresh state,
+     Ok passes through; Error e goes to the policy with
+     retryable overwritten by not_run e; retry only on
+     Some retry=true while retries < 3, sleeping delay_ms
+     (recorded, never slept here); otherwise the original
+     last error returns verbatim. Jitter is default random
+     with no injection, so general/unreachable delays are
+     ranges; the retry-after floor/cap is exact.
+     Pinned earlier: par66 cap only (rate-limit always:
+     4 attempts, 3 sleeps, Error); D39 not_run matrix.
+     Unpinned: success after k failures and exactly at
+     cap, retryable overwrite both ways, mixed sequence
+     returning the stopping error, certificate arm ahead
+     of not-run, retry-after exact through one-shot,
+     unreachable-arm delay ranges through one-shot.
+     Falsifier: any check flips = overwrite dropped, cap
+     off by one, first error returned, or cert arm
+     reordered. *)
+  let err_d40 ?code ?retry_after ?(retryable = true)
+      ?(message = "m") type_ =
+    Session_runner.provider_error ?code ~retryable
+      { Message.type_; message; status = None;
+        retryAfterMs = retry_after }
+  in
+  let run_d40 script =
+    let attempts = ref 0 in
+    let sleeps = ref [] in
+    let queue = ref script in
+    let result =
+      Session_runner.retry_one_shot
+        ~sleep_ms:(fun ms -> sleeps := ms :: !sleeps)
+        (fun () ->
+          incr attempts;
+          match !queue with
+          | [] -> Ok "exhausted"
+          | outcome :: rest ->
+              queue := rest;
+              outcome)
+    in
+    (!attempts, List.rev !sleeps, result)
+  in
+  let rl_d40 = Error (err_d40 "rate-limit") in
+  (* success paths *)
+  let attempts, sleeps, result = run_d40 [ Ok "v" ] in
+  check "D40-ok first attempts" (attempts = 1);
+  check "D40-ok first sleeps" (sleeps = []);
+  check "D40-ok first value" (result = Ok "v");
+  let attempts, sleeps, result =
+    run_d40 [ rl_d40; rl_d40; Ok "v" ]
+  in
+  check "D40-ok after 2 attempts" (attempts = 3);
+  check "D40-ok after 2 sleeps" (List.length sleeps = 2);
+  check "D40-ok after 2 value" (result = Ok "v");
+  let attempts, sleeps, result =
+    run_d40 [ rl_d40; rl_d40; rl_d40; Ok "v" ]
+  in
+  check "D40-ok at cap attempts" (attempts = 4);
+  check "D40-ok at cap sleeps" (List.length sleeps = 3);
+  check "D40-ok at cap value" (result = Ok "v");
+  (* stop paths: retryable overwritten by not_run *)
+  let attempts, sleeps, result =
+    run_d40
+      [ Error
+          (err_d40 ~retryable:true ~message:"auth-m" "auth");
+        Ok "v" ]
+  in
+  check "D40-auth retryable attempts" (attempts = 1);
+  check "D40-auth retryable sleeps" (sleeps = []);
+  check "D40-auth retryable verbatim"
+    (match result with
+     | Error e ->
+         e.Session_runner.error.Message.type_ = "auth"
+         && e.Session_runner.error.Message.message = "auth-m"
+     | Ok _ -> false);
+  let attempts, sleeps, result =
+    run_d40
+      [ Error (err_d40 ~retryable:false "rate-limit"); Ok "v" ]
+  in
+  check "D40-rl unretryable attempts" (attempts = 2);
+  check "D40-rl unretryable sleeps" (List.length sleeps = 1);
+  check "D40-rl unretryable value" (result = Ok "v");
+  let attempts, sleeps, result =
+    run_d40
+      [ rl_d40;
+        Error (err_d40 ~message:"auth-second" "auth");
+        Ok "v" ]
+  in
+  check "D40-mixed attempts" (attempts = 2);
+  check "D40-mixed sleeps" (List.length sleeps = 1);
+  check "D40-mixed returns stopping error"
+    (match result with
+     | Error e ->
+         e.Session_runner.error.Message.message = "auth-second"
+     | Ok _ -> false);
+  let attempts, sleeps, result =
+    run_d40
+      [ Error
+          (err_d40 ~code:"ECONNREFUSED"
+             ~message:"certificate verify failed" "network");
+        Ok "v" ]
+  in
+  check "D40-cert attempts" (attempts = 1);
+  check "D40-cert sleeps" (sleeps = []);
+  check "D40-cert error" (Result.is_error result);
+  (* delay paths *)
+  let rl_floor_d40 =
+    Error (err_d40 ~retry_after:9_999_999 "rate-limit")
+  in
+  let attempts, sleeps, result =
+    run_d40
+      [ rl_floor_d40; rl_floor_d40; rl_floor_d40; rl_floor_d40 ]
+  in
+  check "D40-retry-after attempts" (attempts = 4);
+  check "D40-retry-after sleeps exact"
+    (sleeps = [ 900_000; 900_000; 900_000 ]);
+  check "D40-retry-after error" (Result.is_error result);
+  let dns_d40 =
+    Error (err_d40 ~code:"ENOTFOUND" "network")
+  in
+  let attempts, sleeps, result =
+    run_d40 [ dns_d40; dns_d40; dns_d40; dns_d40 ]
+  in
+  check "D40-unreachable attempts" (attempts = 4);
+  check "D40-unreachable sleeps ranges"
+    (match sleeps with
+     | [ a; b; c ] ->
+         a >= 1600 && a <= 2400 && b >= 3200 && b <= 4800
+         && c >= 6400 && c <= 9600
+     | _ -> false);
+  check "D40-unreachable error" (Result.is_error result);
+
   print_endline "test_serve_slice_a ok"
