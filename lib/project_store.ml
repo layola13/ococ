@@ -18,7 +18,9 @@
    read as "no such project" (ensure/upsert would blind-
    insert a duplicate id), and [remove] preflights every
    table its cascade touches (session_v2/project/permission/
-   project_directory/worktree/env_secret) so a corrupt
+   project_directory/worktree/env_secret, plus phase 114:
+   every table the per-session remove_session cascade
+   touches transitively) so a corrupt
    child segment refuses the whole cascade instead of
    deleting the project and orphaning the children.  Read
    shapes are kept, failures log to stderr; write shapes
@@ -283,6 +285,13 @@ let remove (db : Sqlite_store.t) id =
       with_project db (fun state ->
           if state.broken <> None then None
           else
+            (* phase 114: the preflight also covers every
+               table the per-session remove_session cascade
+               touches transitively, so a corrupt child
+               segment refuses here instead of letting
+               remove_session refuse (zero writes) while
+               the project row is deleted over the surviving
+               sessions *)
             let checks =
               [ Result.map ignore
                   (Duck_db.session_v2_all_classified state.duck);
@@ -297,7 +306,41 @@ let remove (db : Sqlite_store.t) id =
                 Result.map ignore
                   (Duck_db.worktree_all_classified state.duck);
                 Result.map ignore
-                  (Duck_db.env_secret_all_classified state.duck) ]
+                  (Duck_db.env_secret_all_classified state.duck);
+                Result.map ignore
+                  (Duck_db.session_message_all_classified
+                     state.duck);
+                Result.map ignore
+                  (Duck_db.session_part_all_classified state.duck);
+                Result.map ignore
+                  (Duck_db.session_asset_all_classified
+                     state.duck);
+                Result.map ignore
+                  (Duck_db.job_all_classified state.duck);
+                Result.map ignore
+                  (Duck_db.session_inbox_all_classified
+                     state.duck);
+                Result.map ignore
+                  (Duck_db.instruction_entry_all_classified
+                     state.duck);
+                Result.map ignore
+                  (Duck_db.instruction_state_all_classified
+                     state.duck);
+                Result.map ignore
+                  (Duck_db.blob_ref_all_classified state.duck);
+                Result.map ignore
+                  (Duck_db.blob_ref_v2_all_classified state.duck);
+                Result.map ignore
+                  (Duck_db.blob_v2_all_classified state.duck);
+                Result.map ignore
+                  (Duck_db.codemode_repl_session_all_classified
+                     state.duck);
+                Result.map ignore
+                  (Duck_db.codemode_repl_blob_ref_all_classified
+                     state.duck);
+                Result.map ignore
+                  (Duck_db.codemode_repl_blob_all_classified
+                     state.duck) ]
             in
             match
               List.find_map

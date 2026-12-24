@@ -11015,3 +11015,113 @@ remove 修前已零写（persist 校验挡下）但静默、且
   余 store 调用方改线（permission/env_secret/
   worktree/job/session_asset/event 等）、增量压
   实、重复强制键双文档语义、doclist index 页性能。
+
+## 第一百一十四阶段（2026-12-24，remove_session 外层级联改线）
+
+选题理由：其余调用方改线中数据丢失形最重的一族。
+permission_saved/env_secret 有真实调用方（cli/
+server_gap），但单表盲插/静默丢的面小于
+remove_session 外层级联：真实调用方
+store_wiring/cli/project remove 全走它，一次触
+session_v2 后代树 + 13 张子表 + blob 文件释放。
+phase109–112 已改 blob 释放/codemode/instruction/
+inbox 助手、phase113 已改 project remove 预检，但
+外层级联仍 plain：后代发现走吞错 session_v2_all
+（损坏段读成无后代、删根留孤儿子会话），其余子行
+删除全 ignore（session_asset/session_v2/
+session_message/session_part/job/blob_ref plain
+delete_session，已改线助手的拒绝也被外层继续越过）；
+任一子段损坏都照删 session 树并落盘、损坏表行成
+孤儿、静默报 Ok；session_v2 段损坏则内存部分变异
+留待下一次 persist 泄漏。增量压实动快照格式与崩溃
+恢复、重复强制键双文档面过大、doclist index 页只
+是性能。只合成数据，未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+200 session（ses00002 子、ses00003 孙）+ 每 session
+一行 message/part/asset/job/inbox/instruction
+entry+state/blob_ref/blob_ref_v2/blob_v2/codemode
+session+ref+blob 的 duck 文件，逐表翻转一行一字节
+后 remove_session ses00001：session_message/
+session_part/session_asset/job/session_inbox/
+instruction_entry/blob_v2/codemode_repl_blob/
+session_v2 九形全部分级联落盘（文件字节变、session
+树照删或内存变异待泄漏），project remove 在
+session_message 损坏时同样照删。修前新测试 5/15，
+十处危险形全红（干净级联与 sqlite 语义修前已对）。
+
+### 机制（无格式变更，DUCKDB7）
+
+- lib/sqlite_store.ml remove_session duck 路径收进
+  单个锁段：先对级联所触全部 14 表（session_v2/
+  session_message/session_part/session_asset/job/
+  session_inbox/instruction_entry/instruction_state/
+  blob_ref/blob_ref_v2/blob_v2/codemode_repl_session/
+  codemode_repl_blob_ref/codemode_repl_blob）做
+  classified 全扫预检，后代与 blob 哈希由同一批
+  classified 读在锁内算出，逐 session 删除全改
+  classified 双子（原顺序不变），codemode GC 同；
+  instruction/inbox/codemode 助手改回传首个分类错误
+  （日志逐字不变）。任一预检失败 stderr 拒绝、零
+  变异——不删 session、不释放 blob 文件、不跑
+  repl 钩子；broken 后端保持历史静默 no-op。
+- exists 的 session_v2 分支改 classified 探针
+  （remove 的 present 检查骑在它上面），损坏段不再
+  静默读成 absent。
+- remove_session_sqlite 的 duck 清理块同法预检 +
+  classified 删除 + 日志（sqlite 脚本已提交，形状
+  不变）；Project_store.remove 预检扩到
+  remove_session 传递所触全部表，免得 session 级联
+  拒绝零写时 project 行照删留孤儿 session。
+- 形状不变：remove_session 仍 Ok ()/Not_found
+  （phase109–112 已钉损坏时 Ok 形状）、exists 仍
+  Ok bool、删除顺序与日志消息逐字不变；区别是损坏
+  现在 stderr 报失败且整级联拒绝零写。sqlite 路径
+  逐字不变。instruction_blob 与旧 blob 表从不删，
+  不进预检。
+
+### 诚实界
+
+- 只改 remove_session 外层级联（含 exists session_v2
+  分支、project remove 传递预检）；permission_saved/
+  project_directory_store/env_secret 自身写面、
+  worktree 内联面、workspace exists 分支、fk_project
+  探针仍走旧面，须逐族改线才消除。
+- 拒绝仍以 Ok () 返回（API 形状与既有钉住断言所
+  限），调用方无法程序化区分，stderr 有分类消息；
+  拒绝是泄漏方向，须修复损坏后重试才回收。预检后
+  逐个删除中途失败的非损坏形部分变异仍在，同既有
+  复合面口径；duck_release_refs 保持 unit 形（其
+  自身 classified 预检在同锁下预检后不可达）。
+- 全表预检只加在 remove 级联面；单行写仍只查
+  keyed 读，同既有 classified 双子口径。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase114 15/15 ok（干净 exists
+  形状、remove 根+子+孙级联删 14 表行至 197、旧
+  blob 200 保留、blob 文件释放/填充文件保留、
+  missing Not_found；九表损坏 remove 拒绝零写且
+  session 仍在；session_message 损坏 project
+  remove 零写；显式 sqlite remove 语义不变）。修前
+  同 fixture 5/15（见复现）。
+- phase19–113 基线 2900 ok 逐个亲跑全过（phase77
+  本轮序列内亦过）；加 phase114 共 2915。显式
+  sqlite 子集 10/10（OPENCODE_KV_BACKEND=sqlite，
+  第十九阶段清单）。TMPDIR 钉工作区临时目录并
+  清理。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第一百一十三阶段清单不变；本阶段只改
+  remove_session 外层级联调用方改线，无格式与覆盖
+  面变化。候选尾巴余：其余 store 调用方改线
+  （permission/env_secret/worktree/job/
+  session_asset/event 等自身写面）、增量压实、
+  重复强制键双文档语义、doclist index 页性能。

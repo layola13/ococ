@@ -1222,7 +1222,19 @@ let exists store table id =
       (Duck_backend.with_duck "session_v2" store.path store.duck_token
          (fun state ->
            state.broken = None
-           && Duck_db.session_v2_exists state.duck id))
+           &&
+           (* phase 114: classified probe; a corrupt
+              session_v2 segment is not a silent "absent"
+              (remove_session's present check rides on it) *)
+           match
+             Duck_db.session_v2_exists_classified state.duck id
+           with
+           | Ok present -> present
+           | Error e ->
+               Printf.eprintf
+                 "session_v2 duck backend: exists failed: %s\n%!"
+                 e.Duck_db.message;
+               false))
   else
     let* row =
       query_one store [ "1" ]
@@ -5742,23 +5754,31 @@ let create_session store ?id ?parentID ?agent ?model ?title ~location () =
    every live codemode blob, then persisted; the
    classified GC refuses and keeps them (leak direction).
    Shapes stay unit; failures log to stderr. *)
+(* Phase 114: the cleanup helpers below also return the
+   first classified error (still logging it) so the outer
+   remove cascade can account for a refusal instead of
+   continuing past it silently. *)
 let duck_codemode_delete_session duck id =
-  (match
-     Duck_db.codemode_repl_session_delete_classified duck id
-   with
-   | Ok _ -> ()
-   | Error e ->
-       Printf.eprintf
-         "codemode_repl duck backend: session delete failed: %s\n%!"
-         e.Duck_db.message);
+  let first =
+    match
+      Duck_db.codemode_repl_session_delete_classified duck id
+    with
+    | Ok _ -> None
+    | Error e ->
+        Printf.eprintf
+          "codemode_repl duck backend: session delete failed: %s\n%!"
+          e.Duck_db.message;
+        Some e
+  in
   match
     Duck_db.codemode_repl_blob_ref_delete_session_classified duck id
   with
-  | Ok _ -> ()
+  | Ok _ -> first
   | Error e ->
       Printf.eprintf
         "codemode_repl duck backend: ref delete failed: %s\n%!"
-        e.Duck_db.message
+        e.Duck_db.message;
+      if first = None then Some e else first
 
 (* Phase 111: instruction cleanup in the remove paths
    goes through the classified twins and no longer
@@ -5767,22 +5787,26 @@ let duck_codemode_delete_session duck id =
    instead of failing silently while the session row
    goes; shapes stay unit, failures log to stderr. *)
 let duck_instruction_delete_session duck id =
-  (match
-     Duck_db.instruction_entry_delete_session_classified duck id
-   with
-   | Ok _ -> ()
-   | Error e ->
-       Printf.eprintf
-         "instruction duck backend: entry delete failed: %s\n%!"
-         e.Duck_db.message);
+  let first =
+    match
+      Duck_db.instruction_entry_delete_session_classified duck id
+    with
+    | Ok _ -> None
+    | Error e ->
+        Printf.eprintf
+          "instruction duck backend: entry delete failed: %s\n%!"
+          e.Duck_db.message;
+        Some e
+  in
   match
     Duck_db.instruction_state_delete_session_classified duck id
   with
-  | Ok _ -> ()
+  | Ok _ -> first
   | Error e ->
       Printf.eprintf
         "instruction duck backend: state delete failed: %s\n%!"
-        e.Duck_db.message
+        e.Duck_db.message;
+      if first = None then Some e else first
 
 (* Phase 112: inbox cleanup in the remove paths goes
    through the classified twin and no longer ignores the
@@ -5792,21 +5816,115 @@ let duck_instruction_delete_session duck id =
    failure logs to stderr. *)
 let duck_inbox_delete_session duck id =
   match Duck_db.session_inbox_delete_session_classified duck id with
-  | Ok _ -> ()
+  | Ok _ -> None
   | Error e ->
       Printf.eprintf
         "session_inbox duck backend: delete failed: %s\n%!"
-        e.Duck_db.message
+        e.Duck_db.message;
+      Some e
 
 let duck_codemode_gc duck =
   match
     Duck_db.codemode_repl_blob_delete_unreferenced_classified duck
   with
-  | Ok _ -> ()
+  | Ok _ -> None
   | Error e ->
       Printf.eprintf
         "codemode_repl duck backend: gc refused, blobs kept: %s\n%!"
-        e.Duck_db.message
+        e.Duck_db.message;
+      Some e
+
+(* Phase 114: the outer remove_session cascade preflights
+   every table it touches through the classified full
+   scans before mutating anything, mirroring the phase
+   113 Project_store.remove preflight.  The plain forms
+   read a corrupt segment as "no descendants / no
+   children", deleted the session tree anyway and
+   persisted, orphaning the corrupt table's rows (or
+   leaving the partial deletion in memory to leak into
+   the next persist) while reporting [Ok ()] silently.
+   A preflight failure refuses the whole cascade: zero
+   writes, no blob file released, shape kept ([Ok ()],
+   as phases 109-112 pinned), failure logged to stderr.
+   [instruction_blob] and the old [blob] table are never
+   deleted here, so they are not preflighted. *)
+let duck_session_cascade_preflight duck =
+  let checks =
+    [ Result.map ignore
+        (Duck_db.session_v2_all_classified duck);
+      Result.map ignore
+        (Duck_db.session_message_all_classified duck);
+      Result.map ignore
+        (Duck_db.session_part_all_classified duck);
+      Result.map ignore
+        (Duck_db.session_asset_all_classified duck);
+      Result.map ignore (Duck_db.job_all_classified duck);
+      Result.map ignore
+        (Duck_db.session_inbox_all_classified duck);
+      Result.map ignore
+        (Duck_db.instruction_entry_all_classified duck);
+      Result.map ignore
+        (Duck_db.instruction_state_all_classified duck);
+      Result.map ignore (Duck_db.blob_ref_all_classified duck);
+      Result.map ignore
+        (Duck_db.blob_ref_v2_all_classified duck);
+      Result.map ignore (Duck_db.blob_v2_all_classified duck);
+      Result.map ignore
+        (Duck_db.codemode_repl_session_all_classified duck);
+      Result.map ignore
+        (Duck_db.codemode_repl_blob_ref_all_classified duck);
+      Result.map ignore
+        (Duck_db.codemode_repl_blob_all_classified duck) ]
+  in
+  List.find_map
+    (function Error e -> Some e | Ok () -> None)
+    checks
+
+(* One session's duck cascade rows, in the historical
+   order, every delete through its classified twin and
+   logged instead of [ignore]d.  Returns the first error.
+   Caller preflighted (above) and holds the duck lock;
+   [duck_release_refs] keeps its unit form (phase 109:
+   its own classified preflight logs and keeps the
+   catalog rows, unreachable after the cascade preflight
+   under the same lock). *)
+let duck_delete_session_cascade duck id =
+  let first = ref None in
+  let note = function
+    | None -> ()
+    | Some e -> if !first = None then first := Some e
+  in
+  let log label = function
+    | Ok _ -> None
+    | Error e ->
+        Printf.eprintf "%s duck backend: delete failed: %s\n%!"
+          label e.Duck_db.message;
+        Some e
+  in
+  note
+    (log "session_asset"
+       (Duck_db.session_asset_delete_session_classified duck id));
+  duck_release_refs duck
+    (fun (r : Duck_db.blob_ref_v2_row) -> r.br2_session_id = id);
+  note
+    (log "session_v2"
+       (Duck_db.session_v2_delete_classified duck id));
+  note
+    (log "session_message"
+       (Duck_db.session_message_delete_session_classified duck
+          id));
+  note
+    (log "session_part"
+       (Duck_db.session_part_delete_session_classified duck id));
+  note (duck_instruction_delete_session duck id);
+  note (duck_inbox_delete_session duck id);
+  note
+    (log "job" (Duck_db.job_delete_session_classified duck id));
+  note (duck_codemode_delete_session duck id);
+  note
+    (log "blob_ref"
+       (Duck_db.blob_ref_delete_session_classified duck id));
+  !first
 
 let remove_session_sqlite store session_id =
   let* present = exists store "session_v2" session_id in
@@ -5852,36 +5970,69 @@ let remove_session_sqlite store session_id =
          "DELETE FROM codemode_repl_blob WHERE hash NOT IN (SELECT hash FROM codemode_repl_blob_ref);");
     if Duck_backend.enabled () then
       duck_with store (fun state ->
-          if state.broken = None then begin
-            List.iter
-              (fun id ->
-                ignore
-                  (Duck_db.session_message_delete_session state.duck id);
-                (* session_part FK CASCADE not enforced on duck
-                   (phase 17); delete rows explicitly. *)
-                ignore
-                  (Duck_db.session_part_delete_session state.duck
-                     id);
-                duck_instruction_delete_session state.duck id;
-                duck_inbox_delete_session state.duck id;
-                (* job has no FK to cascade (phase 13); delete
-                   duck rows explicitly so none outlive the
-                   session.  instruction_blob is content-
-                   addressed and shared: never deleted here. *)
-                ignore (Duck_db.job_delete_session state.duck id);
-                (* session_asset FK CASCADE is not enforced on
-                   duck (phase 14); delete rows explicitly. *)
-                ignore
-                  (Duck_db.session_asset_delete_session state.duck
-                     id);
-                (* codemode_repl FK CASCADE not enforced on
-                   duck (phase 16); delete rows explicitly,
-                   GC unreferenced blobs after the loop. *)
-                duck_codemode_delete_session state.duck id)
-              (session_id :: descendant_ids);
-            duck_codemode_gc state.duck;
-            Duck_backend.persist "session_message" state
-          end);
+          if state.broken = None then
+            (* phase 114: preflight every cascade table;
+               a corrupt segment skips the whole duck
+               cleanup (leak direction, logged) instead of
+               deleting around it and orphaning its rows.
+               The sqlite script above already committed,
+               so the shape stays [Ok ()]. *)
+            match duck_session_cascade_preflight state.duck with
+            | Some e ->
+                Printf.eprintf
+                  "session_v2 duck backend: remove cleanup \
+                   refused: %s\n%!"
+                  e.Duck_db.message
+            | None ->
+                let log label = function
+                  | Ok _ -> ()
+                  | Error e ->
+                      Printf.eprintf
+                        "%s duck backend: delete failed: %s\n%!"
+                        label e.Duck_db.message
+                in
+                List.iter
+                  (fun id ->
+                    log "session_message"
+                      (Duck_db
+                       .session_message_delete_session_classified
+                         state.duck id);
+                    (* session_part FK CASCADE not enforced on
+                       duck (phase 17); delete rows
+                       explicitly. *)
+                    log "session_part"
+                      (Duck_db
+                       .session_part_delete_session_classified
+                         state.duck id);
+                    ignore
+                      (duck_instruction_delete_session state.duck
+                         id);
+                    ignore
+                      (duck_inbox_delete_session state.duck id);
+                    (* job has no FK to cascade (phase 13);
+                       delete duck rows explicitly so none
+                       outlive the session.  instruction_blob
+                       is content-addressed and shared: never
+                       deleted here. *)
+                    log "job"
+                      (Duck_db.job_delete_session_classified
+                         state.duck id);
+                    (* session_asset FK CASCADE is not enforced
+                       on duck (phase 14); delete rows
+                       explicitly. *)
+                    log "session_asset"
+                      (Duck_db
+                       .session_asset_delete_session_classified
+                         state.duck id);
+                    (* codemode_repl FK CASCADE not enforced on
+                       duck (phase 16); delete rows
+                       explicitly, GC unreferenced blobs
+                       after the loop. *)
+                    ignore
+                      (duck_codemode_delete_session state.duck id))
+                  (session_id :: descendant_ids);
+                ignore (duck_codemode_gc state.duck);
+                Duck_backend.persist "session_message" state);
     List.iter
       (fun id ->
         Hashtbl.remove store.saved_messages id;
@@ -5898,71 +6049,113 @@ let remove_session store session_id =
     let* present = exists store "session_v2" session_id in
     if not present then Error (Not_found session_id)
     else
-      let rows =
-        duck_with_v2 store (fun state ->
-            if state.broken <> None then []
-            else Duck_db.session_v2_all state.duck)
-      in
-      let text row i =
-        match List.nth row i with Duck_db.Text v -> Some v | _ -> None
-      in
-      let rec descendants frontier acc =
-        let kids =
-          List.filter_map
-            (fun row ->
-              match (text row 0, text row 3) with
-              | Some id, Some pid
-                when List.mem pid frontier && not (List.mem id acc) ->
-                  Some id
-              | _ -> None)
-            rows
-        in
-        if kids = [] then acc else descendants kids (acc @ kids)
-      in
-      let descendant_ids = descendants [ session_id ] [] in
-      let ids = session_id :: descendant_ids in
       (* phase 19: full duck cleanup, no sqlite script.  FK
          CASCADEs are not enforced on duck, so every referencing
          table's rows go explicitly (same set remove_session_
          sqlite + its duck block covered, plus blob refs and
-         instruction/inbox for descendants). *)
-      let hashes =
-        duck_referenced_hashes store
-          (fun (r : Duck_db.blob_ref_v2_row) ->
-            List.mem r.br2_session_id ids)
+         instruction/inbox for descendants).
+         Phase 114: the whole cascade runs in one locked
+         section -- preflight every touched table through
+         the classified full scans, compute descendants and
+         blob hashes from the same classified reads, then
+         delete through the classified twins.  A corrupt
+         segment anywhere refuses the cascade before any
+         mutation (zero writes, no blob file released,
+         [Ok ()] shape kept, stderr log) instead of reading
+         as "no descendants / no children" and orphaning
+         rows under a deleted session tree.  A broken
+         backend keeps the historical silent no-op (the
+         [exists] gate above already answered [Not_found]
+         for it). *)
+      let outcome =
+        duck_with_v2 store (fun state ->
+            if state.broken <> None then None
+            else
+              match duck_session_cascade_preflight state.duck with
+              | Some e ->
+                  Printf.eprintf
+                    "session_v2 duck backend: remove refused: \
+                     %s\n%!"
+                    e.Duck_db.message;
+                  None
+              | None ->
+                  let rows =
+                    match
+                      Duck_db.session_v2_all_classified state.duck
+                    with
+                    | Ok rows -> rows
+                    | Error _ -> []
+                  in
+                  let text row i =
+                    match List.nth row i with
+                    | Duck_db.Text v -> Some v
+                    | _ -> None
+                  in
+                  let rec descendants frontier acc =
+                    let kids =
+                      List.filter_map
+                        (fun row ->
+                          match (text row 0, text row 3) with
+                          | Some id, Some pid
+                            when List.mem pid frontier
+                                 && not (List.mem id acc) ->
+                              Some id
+                          | _ -> None)
+                        rows
+                    in
+                    if kids = [] then acc
+                    else descendants kids (acc @ kids)
+                  in
+                  let ids =
+                    session_id :: descendants [ session_id ] []
+                  in
+                  (* same computation as
+                     [duck_referenced_hashes] (phase 109),
+                     inside the cascade lock on the
+                     preflighted tables *)
+                  let hashes =
+                    match
+                      ( Duck_db.blob_v2_all_classified state.duck,
+                        Duck_db.blob_ref_v2_all_classified
+                          state.duck )
+                    with
+                    | Ok blobs, Ok refs ->
+                        refs
+                        |> List.filter
+                             (fun (r : Duck_db.blob_ref_v2_row) ->
+                               List.mem r.br2_session_id ids)
+                        |> List.filter_map
+                             (fun (r : Duck_db.blob_ref_v2_row) ->
+                               match
+                                 List.find_opt
+                                   (fun (b : Duck_db.blob_v2_row) ->
+                                     b.bv2_id = r.br2_blob_id)
+                                   blobs
+                               with
+                               | Some b -> Some b.bv2_hash
+                               | None -> None)
+                    | _ -> []
+                  in
+                  List.iter
+                    (fun id ->
+                      ignore
+                        (duck_delete_session_cascade state.duck
+                           id))
+                    ids;
+                  ignore (duck_codemode_gc state.duck);
+                  Duck_backend.persist "session_v2" state;
+                  Some (ids, hashes))
       in
-      duck_with_v2 store (fun state ->
-          if state.broken = None then begin
-            List.iter
-              (fun id ->
-                ignore
-                  (Duck_db.session_asset_delete_session state.duck
-                     id);
-                duck_release_refs state.duck
-                  (fun (r : Duck_db.blob_ref_v2_row) ->
-                    r.br2_session_id = id);
-                ignore (Duck_db.session_v2_delete state.duck id);
-                ignore
-                  (Duck_db.session_message_delete_session state.duck id);
-                ignore
-                  (Duck_db.session_part_delete_session state.duck
-                     id);
-                duck_instruction_delete_session state.duck id;
-                duck_inbox_delete_session state.duck id;
-                ignore (Duck_db.job_delete_session state.duck id);
-                duck_codemode_delete_session state.duck id;
-                ignore (Duck_db.blob_ref_delete_session state.duck id))
-              ids;
-            duck_codemode_gc state.duck;
-            Duck_backend.persist "session_v2" state
-          end);
-      List.iter
-        (fun id ->
-          Hashtbl.remove store.saved_messages id;
-          Hashtbl.remove store.saved_duck_stamp id)
-        ids;
-      List.iter !repl_release_hook ids;
-      release_blob_files store hashes;
+      (match outcome with
+       | None -> ()
+       | Some (ids, hashes) ->
+           List.iter
+             (fun id ->
+               Hashtbl.remove store.saved_messages id;
+               Hashtbl.remove store.saved_duck_stamp id)
+             ids;
+           List.iter !repl_release_hook ids;
+           release_blob_files store hashes);
       Ok ()
 
 let delete_session = remove_session
