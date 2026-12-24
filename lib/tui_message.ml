@@ -12410,11 +12410,11 @@ let chunk_height lines =
    maps a click on a summary row back to its disclosure key. *)
 let group_summary_rows ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
-    ?duration ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages =
+    ?duration ?copy_icons ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages =
   let ctx =
     make_render_ctx ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
       ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
-      ?duration ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
+      ?duration ?copy_icons ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
   in
   let chunks, summaries, _anchors = render_projection ctx messages in
   let starts =
@@ -12449,15 +12449,19 @@ let group_summary_rows ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reaso
 (* Summary spans in history-body coordinates: span_offset is the
    header row. Single-entry cache like timeline_anchors: the
    sticky header asks every frame while scrolled up, and heights
-   depend only on the key below (color/theme/frame never change
-   a row count). *)
+   depend only on the key below plus the catalog names and
+   subagent costs beside it (color/theme/frame never change a
+   row count; the footer and subagent row wrap on the rest). *)
 let group_summary_spans_cache :
-    (Message.t list * string * summary_span list) option ref =
+    (Message.t list * string * (string * string * string) list
+     * (string * float) list * summary_span list)
+    option
+    ref =
   ref None
 
 let group_summary_spans ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
-    ?duration ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages =
+    ?duration ?copy_icons ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages =
   let cache_key =
     Printf.sprintf "%d|%s|%s|%s|%s|%s|%b|%b|%s|%s|%s|%s" width
       (match verbosity with
@@ -12493,16 +12497,29 @@ let group_summary_spans ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reas
     ^ pending_tools_digest (Option.value pending_tools ~default:[])
     ^ "|term:"
     ^ string_of_int (Option.value terminal_width ~default:width)
+    (* height inputs the footer / subagent row wrap on: the
+       tps segment, a duration override, and the copy icon;
+       the catalog names and subagent costs ride beside the
+       key below (physical compare first, so a stable catalog
+       costs O(1) a frame) *)
+    ^ Printf.sprintf "|tps:%b|dur:%s|copy:%b"
+        (Option.value tps ~default:true)
+        (match duration with Some d -> string_of_int d | None -> "")
+        (Option.value copy_icons ~default:false)
   in
+  let model_names = Option.value model_names ~default:[] in
+  let subagent_costs = Option.value subagent_costs ~default:[] in
   match !group_summary_spans_cache with
-  | Some (cached_messages, cached_key, spans)
-    when cached_messages == messages && cached_key = cache_key ->
+  | Some (cached_messages, cached_key, cached_names, cached_costs, spans)
+    when cached_messages == messages && cached_key = cache_key
+         && (cached_names == model_names || cached_names = model_names)
+         && cached_costs = subagent_costs ->
       spans
   | _ ->
       let ctx =
         make_render_ctx ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
           ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
-          ?duration ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
+          ?duration ?copy_icons ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ~subagent_costs ~model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
       in
       let chunks, summaries, _anchors = render_projection ctx messages in
       let starts =
@@ -12523,24 +12540,29 @@ let group_summary_spans ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reas
             })
           summaries
       in
-      group_summary_spans_cache := Some (messages, cache_key, spans);
+      group_summary_spans_cache :=
+        Some (messages, cache_key, model_names, subagent_costs, spans);
       spans
 
 (* anchors.ts createTimelineAnchors().list(): mounted part/group
    anchors in history-body coordinates, sorted by row, height > 0
    only. The app saves/restores tab scroll by these targets. *)
 (* Single-entry anchor cache: save/restore/jump ask in bursts
-   over one history; heights depend only on the key below
-   (color/theme/frame/footer metrics never change a row count).
+   over one history; heights depend only on the key below plus
+   the catalog names and subagent costs beside it
+   (color/theme/frame never change a row count).
    The history list is physically stable across frames
    (Session.history cache), so identity is a sound key. *)
 let timeline_anchors_cache :
-    (Message.t list * string * timeline_anchor list) option ref =
+    (Message.t list * string * (string * string * string) list
+     * (string * float) list * timeline_anchor list)
+    option
+    ref =
   ref None
 
 let timeline_anchors ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
     ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
-    ?duration ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages =
+    ?duration ?copy_icons ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages =
   let cache_key =
     Printf.sprintf "%d|%s|%s|%s|%s|%s|%b|%b|%s|%s|%s|%s" width
       (match verbosity with
@@ -12578,16 +12600,29 @@ let timeline_anchors ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoni
     ^ pending_tools_digest (Option.value pending_tools ~default:[])
     ^ "|term:"
     ^ string_of_int (Option.value terminal_width ~default:width)
+    (* height inputs the footer / subagent row wrap on: the
+       tps segment, a duration override, and the copy icon;
+       the catalog names and subagent costs ride beside the
+       key below (physical compare first, so a stable catalog
+       costs O(1) a frame) *)
+    ^ Printf.sprintf "|tps:%b|dur:%s|copy:%b"
+        (Option.value tps ~default:true)
+        (match duration with Some d -> string_of_int d | None -> "")
+        (Option.value copy_icons ~default:false)
   in
+  let model_names = Option.value model_names ~default:[] in
+  let subagent_costs = Option.value subagent_costs ~default:[] in
   match !timeline_anchors_cache with
-  | Some (cached_messages, cached_key, anchors)
-    when cached_messages == messages && cached_key = cache_key ->
+  | Some (cached_messages, cached_key, cached_names, cached_costs, anchors)
+    when cached_messages == messages && cached_key = cache_key
+         && (cached_names == model_names || cached_names = model_names)
+         && cached_costs = subagent_costs ->
       anchors
   | _ ->
   let ctx =
     make_render_ctx ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoning
       ?expanded_groups ?markdown ?animations ?frame ?agent_colors ?session_agent ?new_designs ?model_name
-      ?duration ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ?subagent_costs ?model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
+      ?duration ?copy_icons ?diff_view ?diff_wrap ?verbosity ?grouping ?compaction_fold ?find ~subagent_costs ~model_names ?subagent_running ?pending_tools ?directory ?terminal_width ~width messages
   in
   let chunks, _summaries, anchors = render_projection ctx messages in
   let starts =
@@ -12609,7 +12644,8 @@ let timeline_anchors ?color ?theme ?thinking ?tps ?turn_tokens ?expanded_reasoni
     |> List.filter (fun anchor -> anchor.anchor_height > 0)
     |> List.sort (fun a b -> compare a.anchor_row b.anchor_row)
   in
-  timeline_anchors_cache := Some (messages, cache_key, anchors);
+  timeline_anchors_cache :=
+    Some (messages, cache_key, model_names, subagent_costs, anchors);
   anchors
 
 (* Completed-message render cache: history messages are immutable

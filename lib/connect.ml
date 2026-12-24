@@ -2452,6 +2452,56 @@ let azure_cli_method ~available ~preset =
                   ]);
          })
 
+(* cloudflare-{ai-gateway,workers-ai}.ts: the key method asks
+   only for the ids config/env do not already name, and for
+   nothing when a baseURL is configured (any string, even
+   empty, counts: typeof === "string"). The two plugins differ
+   on an empty configured accountId: the gateway drops the
+   field on env-truthy OR any configured string, while Workers
+   resolves configured ?? env, so an empty configured string
+   shadows a set environment and the field stays. An empty env
+   value is falsy in both. [config_*] are the configured
+   provider's settings values as JSON (None when absent). *)
+let cloudflare_key_form ~integration_id ~config_base_url ~config_account_id
+    ~config_gateway_id ~getenv =
+  let is_string = function Some (Json.String _) -> true | _ -> false in
+  let env_truthy name =
+    match getenv name with Some value -> value <> "" | None -> false
+  in
+  let account_field =
+    Auth_login.form_field ~required:true
+      ~title:"Enter your Cloudflare Account ID"
+      ~placeholder:"e.g. 1234567890abcdef1234567890abcdef" ~key:"accountId"
+      "string"
+  in
+  let gateway_field =
+    Auth_login.form_field ~required:true
+      ~title:"Enter your Cloudflare AI Gateway ID"
+      ~placeholder:"e.g. my-gateway" ~key:"gatewayId" "string"
+  in
+  if is_string config_base_url then None
+  else
+    match integration_id with
+    | "cloudflare-ai-gateway" ->
+        let fields =
+          (if env_truthy "CLOUDFLARE_ACCOUNT_ID" || is_string config_account_id
+           then []
+           else [ account_field ])
+          @
+          if env_truthy "CLOUDFLARE_GATEWAY_ID" || is_string config_gateway_id
+          then []
+          else [ gateway_field ]
+        in
+        if fields = [] then None else Some fields
+    | "cloudflare-workers-ai" ->
+        let resolved =
+          match config_account_id with
+          | Some (Json.String value) -> value <> ""
+          | _ -> env_truthy "CLOUDFLARE_ACCOUNT_ID"
+        in
+        if resolved then None else Some [ account_field ]
+    | _ -> None
+
 let builtin_integrations ~connections_of =
   let console =
     integration ~id:console_integration_id ~name:console_integration_name
