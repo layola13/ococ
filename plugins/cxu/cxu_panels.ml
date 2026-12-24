@@ -1445,37 +1445,134 @@ let explorer_panel () =
 let pending_theme_request : Json.t option ref = ref None
 
 let theme_panel () =
-  let themes = Cxu_theme_common.all_themes () in
-  let options =
-    List.map
-      (fun (t : Cxu_theme_common.theme) ->
-        opt ~category:t.source ~description:t.description t.name)
-      themes
-    @ [
-        opt ~category:"Actions" "Restore previous theme";
-        opt ~category:"Actions" "Install theme files";
-        opt ~category:"Actions" "Theme status";
-      ]
+  let rec loop () =
+    let themes = Cxu_theme_common.all_themes () in
+    let options =
+      List.map
+        (fun (t : Cxu_theme_common.theme) ->
+          opt ~category:t.source ~description:t.description
+            t.name)
+        themes
+      @ [ opt ~category:"Actions" "Show palette…";
+          opt ~category:"Actions" "System theme (dark/light)";
+          opt ~category:"Actions" "Mode: cli / web…";
+          opt ~category:"Actions" "Import themes…";
+          opt ~category:"Actions" "Export themes…";
+          opt ~category:"Actions" "Delete custom theme…";
+          opt ~category:"Actions" "Restore previous theme";
+          opt ~category:"Actions" "Install theme files";
+          opt ~category:"Actions" "Remove installed theme files";
+          opt ~category:"Actions" "Theme status" ]
+    in
+    match
+      dialog_select ~title:"cxu theme"
+        ~placeholder:"Search themes" options
+    with
+    | None -> Ok []
+    | Some index when index < List.length themes ->
+        let theme = List.nth themes index in
+        pending_theme_request :=
+          Cxu_theme_common.theme_request "cxu-theme" theme.id;
+        Cxu_theme_common.exec "cxu-theme" theme.id
+    | Some index -> (
+        let pick_theme title =
+          match
+            dialog_select ~title
+              (List.map
+                 (fun (t : Cxu_theme_common.theme) ->
+                   opt ~description:t.source t.name)
+                 themes)
+          with
+          | Some i -> Some (List.nth themes i)
+          | None -> None
+        in
+        match index - List.length themes with
+        | 0 -> (
+            match pick_theme "Show palette" with
+            | None -> loop ()
+            | Some theme ->
+                show_result theme.name
+                  (Cxu_theme_common.exec "cxu-theme-show"
+                     theme.id)
+                |> ignore;
+                loop ())
+        | 1 ->
+            pending_theme_request :=
+              Cxu_theme_common.theme_request "cxu-theme-system"
+                "";
+            Cxu_theme_common.exec "cxu-theme-system" ""
+        | 2 -> (
+            match
+              dialog_select ~title:"Theme mode"
+                [ opt ~description:"host CLI theme" "cli";
+                  opt ~description:"cxu web theme" "web" ]
+            with
+            | None -> loop ()
+            | Some mode ->
+                let mode = [| "cli"; "web" |].(mode) in
+                pending_theme_request :=
+                  Cxu_theme_common.theme_request "cxu-theme-mode"
+                    mode;
+                Cxu_theme_common.exec "cxu-theme-mode" mode)
+        | 3 -> (
+            match prompt_required ~title:"Import themes from" () with
+            | None -> loop ()
+            | Some path ->
+                show_result "Import themes"
+                  (Cxu_theme_common.exec "cxu-theme-import" path)
+                |> ignore;
+                loop ())
+        | 4 -> (
+            match
+              prompt_required ~title:"Export all themes to"
+                ~placeholder:"cxu-themes.json" ()
+            with
+            | None -> loop ()
+            | Some path ->
+                show_result "Export themes"
+                  (Cxu_theme_common.exec "cxu-theme-export"
+                     ("all " ^ path))
+                |> ignore;
+                loop ())
+        | 5 -> (
+            match pick_theme "Delete custom theme" with
+            | None -> loop ()
+            | Some theme ->
+                if
+                  dialog_confirm ~title:"Delete theme"
+                    ~message:("Delete " ^ theme.name ^ "?") ()
+                then
+                  show_result "Delete theme"
+                    (Cxu_theme_common.exec "cxu-theme-delete"
+                       theme.id)
+                  |> ignore;
+                loop ())
+        | 6 ->
+            pending_theme_request :=
+              Cxu_theme_common.theme_request "cxu-theme-restore"
+                "";
+            Cxu_theme_common.exec "cxu-theme-restore" ""
+        | 7 ->
+            show_result "Install themes"
+              (Cxu_theme_common.exec "cxu-theme-install" "")
+            |> ignore;
+            loop ()
+        | 8 ->
+            if
+              dialog_confirm ~title:"Remove theme files"
+                ~message:"Remove installed cxu theme files?" ()
+            then
+              show_result "Remove themes"
+                (Cxu_theme_common.exec "cxu-theme-remove" "")
+              |> ignore;
+            loop ()
+        | _ ->
+            show_result "Theme status"
+              (Cxu_theme_common.exec "cxu-theme-status" "")
+            |> ignore;
+            loop ())
   in
-  match dialog_select ~title:"cxu theme" ~placeholder:"Search themes" options with
-  | None -> Ok []
-  | Some index when index < List.length themes ->
-      let theme = List.nth themes index in
-      pending_theme_request :=
-        Cxu_theme_common.theme_request "cxu-theme" theme.id;
-      Cxu_theme_common.exec "cxu-theme" theme.id
-  | Some index -> (
-      match index - List.length themes with
-      | 0 ->
-          pending_theme_request :=
-            Cxu_theme_common.theme_request "cxu-theme-restore" "";
-          Cxu_theme_common.exec "cxu-theme-restore" ""
-      | 1 ->
-          show_result "Install themes"
-            (Cxu_theme_common.exec "cxu-theme-install" "")
-      | _ ->
-          show_result "Theme status"
-            (Cxu_theme_common.exec "cxu-theme-status" ""))
+  loop ()
 
 (* ---------- /cxu-lang: language panel ---------- *)
 
