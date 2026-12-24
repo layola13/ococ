@@ -4300,4 +4300,114 @@ let () =
      | _ -> false);
   check "D40-unreachable error" (Result.is_error result);
 
+  (* D41 (muse 90279): Session_runner.plan remainder. Queued
+     items interleaved among steers neither break the steered
+     prompt run nor trigger control; steered Move alone wins
+     over queued prompt; first queued item decides when no
+     steered prompts (queued prompt shields queued control
+     behind it, second queued control ignored). *)
+  let item_d41 name kind delivery =
+    { Session_runner.plan_id = "msg_" ^ name; kind; delivery }
+  in
+  let prompt_d41 name delivery =
+    item_d41 name Session_runner.User delivery
+  in
+  let synthetic_d41 name delivery =
+    item_d41 name Session_runner.Synthetic delivery
+  in
+  let compaction_d41 name delivery =
+    item_d41 name Session_runner.Compaction delivery
+  in
+  let move_d41 name delivery =
+    item_d41 name Session_runner.Move delivery
+  in
+  let reaches_d41 =
+    [ Session_runner.Steer_reach; Session_runner.Control_reach;
+      Session_runner.Input_reach ]
+  in
+  let ids_d41 items =
+    List.map (fun i -> i.Session_runner.plan_id) items
+  in
+  let promote_ids_d41 pending reach =
+    match Session_runner.plan pending reach with
+    | Session_runner.Promote items -> Some (ids_d41 items)
+    | _ -> None
+  in
+  let control_id_d41 pending reach =
+    match Session_runner.plan pending reach with
+    | Session_runner.Control item -> Some item.plan_id
+    | _ -> None
+  in
+  (* leg 1: queued interleaved among steers *)
+  List.iter
+    (fun reach ->
+      check "D41-interleave queued prompt ignored"
+        (promote_ids_d41
+           [ prompt_d41 "a" Steer; prompt_d41 "q" Queue;
+             synthetic_d41 "b" Steer ]
+           reach
+         = Some [ "msg_a"; "msg_b" ]);
+      check "D41-interleave queued compaction no control"
+        (promote_ids_d41
+           [ prompt_d41 "a" Steer; compaction_d41 "qc" Queue;
+             synthetic_d41 "b" Steer ]
+           reach
+         = Some [ "msg_a"; "msg_b" ]))
+    reaches_d41;
+  (* leg 2: steered control vs prompts *)
+  List.iter
+    (fun reach ->
+      check "D41-steered move alone over queued prompt"
+        (control_id_d41
+           [ move_d41 "m" Steer; prompt_d41 "q" Queue ] reach
+         = Some "msg_m");
+      check "D41-synthetic head before steered compaction"
+        (control_id_d41
+           [ synthetic_d41 "s" Steer; compaction_d41 "c" Steer ]
+           reach
+         = Some "msg_c");
+      check "D41-prompts behind steered move not promoted"
+        (promote_ids_d41
+           [ synthetic_d41 "s" Steer; move_d41 "m" Steer;
+             prompt_d41 "b" Steer ]
+           reach
+         = Some [ "msg_s" ]))
+    reaches_d41;
+  (* leg 3: first queued item decides *)
+  check "D41-queued prompt shields queued compaction Input"
+    (promote_ids_d41
+       [ prompt_d41 "q1" Queue; compaction_d41 "qc" Queue ]
+       Session_runner.Input_reach
+     = Some [ "msg_q1" ]);
+  check "D41-queued prompt shields compaction Steer parked"
+    (Session_runner.plan
+       [ prompt_d41 "q1" Queue; compaction_d41 "qc" Queue ]
+       Session_runner.Steer_reach
+     = Session_runner.Parked);
+  check "D41-queued prompt shields compaction Control parked"
+    (Session_runner.plan
+       [ prompt_d41 "q1" Queue; compaction_d41 "qc" Queue ]
+       Session_runner.Control_reach
+     = Session_runner.Parked);
+  check "D41-queued synthetic shields queued move Input"
+    (promote_ids_d41
+       [ synthetic_d41 "q1" Queue; move_d41 "qm" Queue ]
+       Session_runner.Input_reach
+     = Some [ "msg_q1" ]);
+  check "D41-first queued control wins Control"
+    (control_id_d41
+       [ move_d41 "qm" Queue; compaction_d41 "qc" Queue ]
+       Session_runner.Control_reach
+     = Some "msg_qm");
+  check "D41-first queued control wins Input"
+    (control_id_d41
+       [ move_d41 "qm" Queue; compaction_d41 "qc" Queue ]
+       Session_runner.Input_reach
+     = Some "msg_qm");
+  check "D41-queued controls parked Steer"
+    (Session_runner.plan
+       [ move_d41 "qm" Queue; compaction_d41 "qc" Queue ]
+       Session_runner.Steer_reach
+     = Session_runner.Parked);
+
   print_endline "test_serve_slice_a ok"
