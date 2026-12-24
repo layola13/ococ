@@ -122,6 +122,9 @@ if [ -n "$NO_PIE" ]; then
 fi
 
 cd "$ROOT"
+# Lite package codegen: -compact (no large-function inlining)
+# shrinks .text; OCC_LITE_COMPACT=0 builds the uncompacted A/B.
+export OCC_LITE_COMPACT="${OCC_LITE_COMPACT:-1}"
 if [ "$os" = "linux" ]; then
     # ocamlopt links -Wl,-E (export-dynamic, for Dynlink) into a PIE
     # by default: ~46k dynamic symbols plus their relocations cost

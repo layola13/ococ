@@ -4,7 +4,16 @@
  (modules main)
  (link_flags
   (:include link_flags.sexp))
+ (ocamlopt_flags (:include ocamlopt_flags.sexp))
  (libraries ocaml_opencode_lib))
+
+(rule
+ (targets ocamlopt_flags.sexp)
+ (deps ocamlopt_flags.ml (env_var OCC_LITE_COMPACT))
+ (action
+  (with-stdout-to
+   ocamlopt_flags.sexp
+   (run %{ocaml} %{dep:ocamlopt_flags.ml}))))
 
 (rule
  (targets link_flags.sexp)
