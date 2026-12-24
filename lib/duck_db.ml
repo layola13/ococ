@@ -610,6 +610,29 @@
    compacted without materializing.  No format
    change.  See docs/DUCK-DB.md phase 144.
 
+   Phase 145: incremental compaction, tenth substep.
+   The directory frame -- dominated by the packed
+   chunk tables, 8 bytes per 256 payload bytes -- was
+   still rewritten whole from userspace at every
+   preserving compaction, dirtying every directory
+   extent the kernel copy had just shared.  The reuse
+   check already reads and verifies the old directory
+   frame and the kernel copy already placed its bytes
+   in the temp file at the same offset, so a
+   kernel-copied preserving rewrite now writes only
+   the differing runs of the new directory frame
+   (gaps of up to 64 identical bytes coalesced, a
+   growth tail written whole, a mostly-different
+   directory written whole as before); the final file
+   is byte-identical.  The frame-copy fallback and
+   full rewrites write the directory whole, as
+   before.  [last_compaction_stats] reports the
+   unwritten share.  Honest bound: the new directory
+   payload is still built and checksummed in memory;
+   what is saved is the physical write and the
+   copy-on-write dirtying of unchanged extents.  No
+   format change.  See docs/DUCK-DB.md phase 145.
+
    Phase 2 also adds persistence: [save]/[load]/[open_file] use an
    own binary format (magic + length-prefixed tables/rows/cells +
    MD5 checksum), written atomically (temp file in the same
@@ -948,7 +971,16 @@ type change = {
    append-only tables compacted from their insert
    overlay alone, without materializing the snapshot
    rows (they stay lazy over the new snapshot); 0
-   when none qualified or every one fell back. *)
+   when none qualified or every one fell back.
+   Phase 145: [cs_directory_skipped_bytes] is the
+   share of the new directory frame (length prefix
+   and trailer included) that the kernel copy had
+   already placed byte-identically in the temp file
+   and that was therefore not rewritten; these bytes
+   stay inside [cs_rebuilt_bytes], not
+   [cs_reused_bytes]; 0 on the frame-copy fallback,
+   on full rewrites, and when the directory changed
+   too much to patch. *)
 type compaction_stats = {
   cs_reused_tables : int;
   cs_reused_bytes : int;
@@ -962,6 +994,9 @@ type compaction_stats = {
   (* phase 144: append-only tables compacted without
      materializing their snapshot rows *)
   cs_lazy_append_tables : int;
+  (* phase 145: directory frame bytes already in place
+     from the kernel copy and not rewritten *)
+  cs_directory_skipped_bytes : int;
 }
 
 type db = {
@@ -17876,7 +17911,14 @@ let reuse_candidates db path =
           in
           if old_dir_len < 1 || old_dir_len > max_record_bytes then
             raise Exit;
-          let directory = read_frame_at 7 fd dir_offset old_dir_len in
+          (* phase 145: keep the raw verified frame; a
+             kernel-copied preserving rewrite patches
+             only the differing runs of the new
+             directory into the copy already in place *)
+          let old_dir_frame =
+            verify_frame_at fd dir_offset old_dir_len
+          in
+          let directory = String.sub old_dir_frame 4 old_dir_len in
           if
             directory.[0] <> 'G'
             || String.get_int64_be directory 1
@@ -18032,7 +18074,8 @@ let reuse_candidates db path =
                 && fctime = st.Unix.st_ctime
             | None -> false
           in
-          Some (fd, old_dir_len, reuse, verify_skippable, index_frames)
+          Some (fd, old_dir_len, reuse, verify_skippable, index_frames,
+                old_dir_frame)
         with _ ->
           (match !fd_ref with
            | Some fd -> (try Unix.close fd with Unix.Unix_error _ -> ())
@@ -18049,7 +18092,7 @@ let save_snapshot db path =
   let reuse_ctx = reuse_candidates db path in
   let close_old () =
     match reuse_ctx with
-    | Some (fd, _, _, _, _) ->
+    | Some (fd, _, _, _, _, _) ->
         (try Unix.close fd with Unix.Unix_error _ -> ())
     | None -> ()
   in
@@ -18066,7 +18109,7 @@ let save_snapshot db path =
        fallback re-reserves slack *)
     let plan, dead_bytes =
       match reuse_ctx with
-      | Some (_, _old_dir_len, reuse, _, _) ->
+      | Some (_, _old_dir_len, reuse, _, _, _) ->
           let plan =
             snapshot_plan_gen db ~reuse
               ~preserve_from:(Some db.snapshot_len)
@@ -18122,6 +18165,9 @@ let save_snapshot db path =
     (* phase 143: old index block bytes spliced verbatim
        into rebuilt index payloads of append-only tables *)
     let index_merged_bytes = ref 0 in
+    (* phase 145: directory frame bytes the kernel copy
+       already placed byte-identically, not rewritten *)
+    let directory_skipped = ref 0 in
     let hole_punched = ref 0 in
     let index_segments = ref [] in
     Fun.protect
@@ -18147,6 +18193,86 @@ let save_snapshot db path =
           write_frame_at !pos payload;
           pos := !pos + 4 + String.length payload + 8
         in
+        (* phase 145: write the directory frame.  On a
+           kernel-copied preserving rewrite the old
+           directory frame -- read and verified by the
+           reuse check -- is already in the temp file
+           at the same offset, so only the differing
+           runs of the new frame are written (identical
+           gaps of up to 64 bytes coalesced into the
+           run, a growth tail past the old frame
+           written as one run); the result is
+           byte-identical to the whole-frame write.
+           A directory that changed in more than half
+           its bytes, the frame-copy fallback and full
+           rewrites write whole, exactly as before *)
+        let write_directory payload =
+          match (!kernel_copied, reuse_ctx) with
+          | true, Some (_, _, _, _, _, old_frame) ->
+              let payload_len = String.length payload in
+              let new_len = 4 + payload_len + 8 in
+              let old_len = String.length old_frame in
+              let prefix = Bytes.create 4 in
+              Bytes.set_int32_be prefix 0
+                (Int32.of_int payload_len);
+              let trailer = lane64_bytes payload in
+              let new_byte i =
+                if i < 4 then Bytes.get prefix i
+                else if i < 4 + payload_len then payload.[i - 4]
+                else trailer.[i - 4 - payload_len]
+              in
+              let runs = ref [] in
+              let run_start = ref (-1) in
+              let last_diff = ref (-1) in
+              for i = 0 to new_len - 1 do
+                if i >= old_len || new_byte i <> old_frame.[i]
+                then begin
+                  if !run_start < 0 then run_start := i
+                  else if i - !last_diff > 65 then begin
+                    runs := (!run_start, !last_diff + 1) :: !runs;
+                    run_start := i
+                  end;
+                  last_diff := i
+                end
+              done;
+              if !run_start >= 0 then
+                runs := (!run_start, !last_diff + 1) :: !runs;
+              let runs = List.rev !runs in
+              let written =
+                List.fold_left
+                  (fun acc (start, stop) -> acc + (stop - start))
+                  0 runs
+              in
+              if written * 2 > new_len then
+                write_frame_at plan.pl_dir_offset payload
+              else begin
+                directory_skipped := new_len - written;
+                List.iter
+                  (fun (start, stop) ->
+                    ignore
+                      (Unix.lseek fd
+                         (plan.pl_dir_offset + start) Unix.SEEK_SET);
+                    let pieces =
+                      [ (0, Bytes.unsafe_to_string prefix);
+                        (4, payload);
+                        (4 + payload_len, trailer) ]
+                    in
+                    List.iter
+                      (fun (piece_start, piece) ->
+                        let lo = max start piece_start in
+                        let hi =
+                          min stop
+                            (piece_start + String.length piece)
+                        in
+                        if hi > lo then
+                          write_all fd
+                            (String.sub piece (lo - piece_start)
+                               (hi - lo)))
+                      pieces)
+                  runs
+              end
+          | _ -> write_frame_at plan.pl_dir_offset payload
+        in
         (* phase 139: on the preserving layout, first
            kernel-copy the whole snapshot range into the
            temp file: reused frames keep their offsets
@@ -18162,7 +18288,7 @@ let save_snapshot db path =
         kernel_copied :=
           preserving
           && (match reuse_ctx with
-              | Some (old_fd, _, _, _, _) ->
+              | Some (old_fd, _, _, _, _, _) ->
                   kernel_copy_snapshot old_fd fd db.snapshot_len
               | None -> false);
         if preserving && not !kernel_copied then
@@ -18191,7 +18317,7 @@ let save_snapshot db path =
           !kernel_copied
           &&
           match reuse_ctx with
-          | Some (_, _, _, skippable, _) -> skippable
+          | Some (_, _, _, skippable, _, _) -> skippable
           | None -> false
         in
         verify_skipped := skip_verify;
@@ -18211,7 +18337,7 @@ let save_snapshot db path =
                 !verify_read_bytes + 4 + len + 8;
             let old_fd =
               match reuse_ctx with
-              | Some (old_fd, _, _, _, _) -> old_fd
+              | Some (old_fd, _, _, _, _, _) -> old_fd
               | None -> assert false
             in
             let raw =
@@ -18389,7 +18515,7 @@ let save_snapshot db path =
                     (Bytes.length tp.tp_span_checksums);
                   let old_fd =
                     match reuse_ctx with
-                    | Some (old_fd, _, _, _, _) -> old_fd
+                    | Some (old_fd, _, _, _, _, _) -> old_fd
                     | None -> assert false
                   in
                   let first = ref 0 in
@@ -18466,7 +18592,7 @@ let save_snapshot db path =
                 if tp.tp_prefix_reuse = [||] then None
                 else
                   match reuse_ctx with
-                  | Some (old_fd, _, _, _, index_frames) -> (
+                  | Some (old_fd, _, _, _, index_frames, _) -> (
                       match
                         Hashtbl.find_opt index_frames
                           (ki.ki_table, ki.ki_column)
@@ -18537,7 +18663,7 @@ let save_snapshot db path =
             plan.pl_indexes
         in
         snapshot_end := !pos;
-        write_frame_at plan.pl_dir_offset
+        write_directory
           (directory_payload plan !snapshot_end index_offsets);
         (* phase 139: the kernel copy carried exactly the
            snapshot range (never the journal tail), and
@@ -18729,7 +18855,8 @@ let save_snapshot db path =
                 if tp.tp_base_rows > 0 && tp.tp_table.snap <> None
                 then acc + 1
                 else acc)
-              0 plan.pl_tables
+              0 plan.pl_tables;
+          cs_directory_skipped_bytes = !directory_skipped
         };
     (* phase 140: every frame in the new snapshot was
        freshly built, verified while reusing, or carried
