@@ -316,5 +316,8 @@ jobs:
               # in the gate then runs without /etc/resolv.conf
               # semantics (musl on Android has none).
               export OCC_DNS_FALLBACK=1
+              # termux-docker login shell strips docker -e vars;
+              # set tier explicitly for the tier-aware gate.
+              export OCC_LITE_TIER=${{ matrix.tier }}
               python3 /work/bench/windows_gate.py $PREFIX/bin/opencode-fast
             '
