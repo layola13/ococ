@@ -316,3 +316,4 @@
   S189 mini bool numeric 2/-1 dispatch segment coverage (zero production increment).
   S190 mini bool replay numeric 2/-1 dispatch segment coverage (zero production increment).
   S191 mini bool space-padded value dispatch segment coverage (zero production increment).
+  S192 mini bool replay space-padded value dispatch segment coverage (zero production increment).
