@@ -5453,3 +5453,155 @@ phase62 0.0075/0.0149/0.0151，差异在噪声），
   fsync 耐久口径差为已定性不降级项；稀疏散布
   gap >1MiB 超稀疏与前两探针随机读未消（phase51
   边界）。
+
+## 第六十四阶段（2026-12-24，真实形态合成全表差分 + schema 派生写者选项）
+
+自选 A（真实形态合成全表差分）：历阶段明记缺口
+「真实 opencode.db 全表导入/导出差分」此前只有
+小 fixture 分件验证；B（FTS 同序扩）phase61 已
+扩至 NEAR/^/列集/列组，边际低；C（external/
+contentless 影子导入）phase63 已定 skip 点名+
+影子普通导入口径，本阶段 A 的 fixture 正含
+external 形态全表走一遍。做 A 时发现往返断点：
+import_to_duck 只带行与列名进 duck，schema（声明
+类型/索引/约束）只在源文件 sqlite_master 文本
+里，写者选项靠调用方手写——33 表/38 索引手写
+不算往返。故本阶段机制是给写者补 schema 派生，
+再以真实形态合成库全表差分钉死。只合成数据，
+无 duck 格式变更（DUCKDB7），未动 duck_db.ml
+（与 defgraph bench 副本逐字相同 cmp 核实）。
+
+### 机制（lib/sqlite_file.ml）
+
+- 新增 `write_options_of_sqlite_file`：tokenizer +
+  DDL 解析，从源库 schema 派生 write_options 并
+  出报告（sor_tables/indexes/unique/partial/
+  foreign_keys/checks/converted_uniques/skipped）。
+  覆盖 CREATE TABLE 列声明类型、PRIMARY KEY
+  （列级/表级、DESC/COLLATE 键序）、NOT NULL、
+  字面 DEFAULT（含负数/true/false/CURRENT_*，
+  括号字面）、CHECK 与部分索引/表达式索引共用
+  的有界表达式 AST 解析（比较/IS NULL/BETWEEN/
+  IN/LIKE/算术/abs/length/lower/upper/typeof/
+  coalesce/ifnull/nullif、限定列名）、FOREIGN KEY
+  （动作/MATCH SIMPLE/FULL/DEFERRABLE 三形）、
+  WITHOUT ROWID、AUTOINCREMENT、CREATE [UNIQUE]
+  INDEX（普通/表达式/DESC/COLLATE/部分）。
+  单引号表名（FTS5 影子声明形）可读。
+- 列级/表级 UNIQUE 无写者形（phase57 界）：转
+  具名唯一索引（`<表>_<列>_unique_idx`，防撞名），
+  语义同、schema 形不同，记 sor_converted_uniques。
+  autoindex（sql NULL）由 PK/转换唯一隐含，不记。
+- 诚实界（sor_skipped 点名、不静默丢）：虚拟表/
+  视图/触发器、sqlite 内部表、PK 外列级 COLLATE、
+  生成列（导出为普通列持导入值，VIRTUAL 为
+  NULL）、表达式 DEFAULT、STRICT、MATCH PARTIAL
+  及未知 MATCH（外键整条丢弃不弱化）、AST 外
+  表达式（子查询/CASE/拼接/其它函数）、指向未
+  派生表的索引/外键、解析不了的声明。解析列与
+  读者 ti_columns 对不上则整表不派生（写者按
+  duck 列名精确键控，防错位）。
+
+### 差分验证（合成，Python sqlite3 3.45.1）
+
+- fixture 由真 sqlite3 CLI 经 Sqlite_store 自身
+  schema bootstrap 建（33 表/38 索引/session_v2
+  37 列原文）+ session_search Text 布局
+  （session_search_document + external FTS5
+  porter unicode61 remove_diacritics 2 + 两布局
+  触发器，lib/session_search.ml 形），合成行
+  FK 一致、含 NULL/非 UTF-8 blob/unicode/长
+  JSON/默认值省略列。Compact（contentless）
+  布局与 source view/源触发器不在 fixture 内，
+  不声称覆盖。
+- 新增 test_duck_phase64 35/35 ok：导入 38 表
+  （33 + document + 4 影子）行数精确、skip 仅
+  session_search external、float 格 2（cost 0.0
+  以 integer serial 落 REAL 列，typeof 仍读
+  real，导入为 Int 0）；派生 tables 38/indexes
+  39（38+转换唯一）/unique 7/partial 5/fk 21/
+  checks 0/converted
+  session_search_document(source_id)/skipped 仅
+  虚拟表+两触发器；导出 wr_tables 38/rows 79/
+  pages 115/blob 格 5/indexes 39/affinity 转换
+  3（float 格回 real）/WOR 2（影子 idx/config）/
+  constraints 233（36 PK+161 NOT NULL+15
+  DEFAULT+21 FK）；回读导入 38 表零 skip、float
+  格 3、duck 快照逐格相等除 integral-REAL 一格
+  （Int 0 → Text "0"）；导出文件再派生零
+  skip/零转换（schema 不动点）。
+- Python 真值差分（源 vs 导出）：两边
+  integrity_check ok、foreign_key_check 空；38
+  共同表 573 格逐格比，字节差 0（cast as blob），
+  typeof-only 差 19 格全为 blob→text（blob 字节
+  恰为合法 UTF-8：blob.data 'hello' 1 格 + FTS
+  影子 block/sz/term 18 格，duck Text 字节界）；
+  rowid 全表一致（本 fixture 行 rowid 本就连续，
+  非连续 rowid 导入不保、alias 列值保）；schema
+  PRAGMA 差仅三处：两处 DEFAULT false 渲染
+  FALSE（dflt 文本大小写）、document 唯一由
+  autoindex 变具名索引；其余 35 表 table_info/
+  foreign_key_list/index_list 全等。导出副本删
+  影子普通表、重建 external FTS + rebuild 后
+  7 条 MATCH（duck/database/AND/OR/title:/短语）
+  bm25 同序同分 7/7；活体语义：转换唯一拒重
+  source_id、FK CASCADE 删 session 连带删
+  message、DEFAULT status/run_count 生效、部分
+  索引被查询计划选中。
+- small fixture 钉派生边：WOR DESC 键、CHECK
+  两形、列 COLLATE/生成列 STORED+VIRTUAL/
+  MATCH PARTIAL/STRICT/视图/触发器/AST 外函数
+  索引全点名 skip、MATCH FULL+DEFERRABLE
+  INITIALLY DEFERRED+AUTOINCREMENT 派生、表达
+  式唯一索引 lower(name)、部分索引两形；导出
+  回读快照逐格全等，Python 差分 small 五表
+  逐格零差、integrity/fk 干净。
+- 不声称 lion 合并门槛满足：真实 opencode.db
+  本体未碰（合成形态）、虚拟表本体仍缺（导出
+  是影子普通表+document，重建 FTS 须外部动作）、
+  FTS 真实语料同序未验、blob typeof 界与
+  integral-REAL 界如上明记。
+
+defgraph 复测（REPORT phase64 节）：large/DAG
+文件逐字不变，meta 0.0074 / 全行批量 0.0152
+（首组中位 0.0597 页故障噪声、重跑组中位）/
+单查 0.0155s（6 轮首轮不计中位，phase63
+0.0075/0.0159/0.0144，差异在噪声），校验和
+不变；DAG 闭包 full 冷约 0.0007、热约
+0.00020s，meta 冷约 0.0006、热约 0.00017s。
+无回归（本阶段未动读路径）。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase64 35/35 ok。
+- phase19-63 基线 1778 ok 全过，加 phase64
+  共 1813 ok/0 fail（逐个亲跑计数）。显式
+  sqlite 子集（OPENCODE_KV_BACKEND=sqlite）10/10。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同库互读合并门槛仍未声称满足：原生读者覆盖
+  rowid/WOR、UTF-8/UTF-16、WAL、overflow、生成
+  列 STORED、FLOAT（Text 格）、contentful FTS5
+  逻辑行影子重建，存量导入已接线；原生写者现可
+  导出 duck 快照为带声明类型、普通/唯一/部分/
+  表达式/DESC/COLLATE 序索引、WITHOUT ROWID 表
+  （含 PK 键序）与 PK/FK（含 MATCH FULL、
+  DEFERRABLE 三形）/CHECK/NOT NULL/DEFAULT/
+  AUTOINCREMENT 约束的 sqlite 文件，且写者选项
+  可由源库 schema 派生（真实形态合成全表往返
+  已差分，见本阶段界）；duck FTS 标准语法面现
+  含短语/前缀/布尔/列过滤/NEAR/^/列集/列组并
+  合成同序。仍缺虚拟表本体（contentless/
+  external/rtree 本体与 FTS 索引状态）、真实
+  opencode.db 本体差分、FTS 真实语料同序、列级
+  COLLATE/UNIQUE 原形、MATCH PARTIAL、AST 外
+  表达式函数。
+- sqlite3 CLI 子进程：存量导入已摘除；仍在显式
+  --db sqlite、stray/legacy SQL 读者与 v1/next
+  legacy 源，未动。
+- bear 真实图 sync/hash 复测、断电耐久未验；逐次
+  fsync 耐久口径差为已定性不降级项；稀疏散布
+  gap >1MiB 超稀疏与前两探针随机读未消（phase51
+  边界）。

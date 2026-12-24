@@ -5746,3 +5746,1393 @@ let write_sqlite_file_with_options db options path =
    output byte-for-byte as before phase 55 *)
 let write_sqlite_file db path =
   write_sqlite_file_with_options db no_write_options path
+
+(* ---- schema -> write_options derivation (phase 64) ----
+
+   [import_to_duck] carries rows and column names into
+   duck but no schema: declared types, indexes and
+   constraints live only in the source file's
+   sqlite_master text, and [write_sqlite_file_with_options]
+   takes them from the caller.  For a stock-shaped
+   database (33 tables / 38 indexes) hand-writing those
+   options is not a round trip, so this derives them
+   from the source schema: CREATE TABLE column types,
+   PRIMARY KEY (column or table form, DESC / COLLATE
+   key order), NOT NULL, literal DEFAULT, CHECK (the
+   bounded expression AST the writer evaluates),
+   FOREIGN KEY (actions, MATCH SIMPLE/FULL, DEFERRABLE
+   forms), WITHOUT ROWID, AUTOINCREMENT, and CREATE
+   [UNIQUE] INDEX (plain, expression, DESC / COLLATE
+   and partial forms).  Column/table UNIQUE has no
+   writer form (phase 57 bound), so it converts to a
+   named unique index -- same uniqueness semantics,
+   different schema shape -- and is listed in
+   [sor_converted_uniques].  Autoindexes (sql NULL) are
+   implied by the primary key / converted unique that
+   created them and are not listed.
+
+   Honest bounds, named in [sor_skipped] rather than
+   silently dropped: virtual tables, views and
+   triggers (the writer produces none of them; a
+   skipped virtual table's shadow tables are ordinary
+   tables and derive as such), sqlite-internal tables
+   (sqlite_sequence is recreated by AUTOINCREMENT),
+   column COLLATE outside a primary key, generated
+   columns (exported as plain columns holding the
+   imported values -- NULL for VIRTUAL), expression
+   defaults, STRICT, MATCH PARTIAL and unknown MATCH
+   names (the foreign key is dropped, not weakened),
+   CHECK / partial-index / expression-index
+   expressions outside the writer AST (subqueries,
+   CASE, concatenation, other functions), indexes or
+   foreign keys naming a table that did not derive,
+   and any declaration this parser cannot read.  A
+   table whose parsed columns disagree with the
+   reader's [ti_columns] derives no options at all:
+   the writer keys options by exact duck column name,
+   so a misparse must not misalign. *)
+
+type schema_options_report = {
+  sor_tables : int;
+  sor_indexes : int; (* including converted uniques *)
+  sor_unique_indexes : int;
+  sor_partial_indexes : int;
+  sor_foreign_keys : int;
+  sor_checks : int;
+  sor_converted_uniques : string list;
+  sor_skipped : (string * string) list; (* object, reason *)
+}
+
+type dtok =
+  | DIdent of string * bool (* name, was quoted *)
+  | DString of string
+  | DNumber of string
+  | DBlob of string
+  | DOp of string
+
+let dtok_name = function
+  | DIdent (name, _) -> name
+  | DString s -> "'" ^ s ^ "'"
+  | DNumber s -> s
+  | DBlob _ -> "blob literal"
+  | DOp s -> s
+
+let derive_tokenize sql =
+  let n = String.length sql in
+  let toks = ref [] in
+  let i = ref 0 in
+  let is_alpha c =
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+    || c = '_' || Char.code c >= 0x80
+  in
+  let is_alnum c = is_alpha c || (c >= '0' && c <= '9') in
+  while !i < n do
+    let c = sql.[!i] in
+    if c = ' ' || c = '\t' || c = '\n' || c = '\r' then
+      incr i
+    else if c = '-' && !i + 1 < n && sql.[!i + 1] = '-'
+    then
+      while !i < n && sql.[!i] <> '\n' do
+        incr i
+      done
+    else if c = '/' && !i + 1 < n && sql.[!i + 1] = '*'
+    then begin
+      i := !i + 2;
+      while
+        !i + 1 < n
+        && not (sql.[!i] = '*' && sql.[!i + 1] = '/')
+      do
+        incr i
+      done;
+      i := min n (!i + 2)
+    end
+    else if c = '"' || c = '`' then begin
+      let buf = Buffer.create 16 in
+      incr i;
+      let closed = ref false in
+      while !i < n && not !closed do
+        if sql.[!i] = c then
+          if !i + 1 < n && sql.[!i + 1] = c then begin
+            Buffer.add_char buf c;
+            i := !i + 2
+          end
+          else begin
+            closed := true;
+            incr i
+          end
+        else begin
+          Buffer.add_char buf sql.[!i];
+          incr i
+        end
+      done;
+      if not !closed then bad "unterminated quoted name";
+      toks := DIdent (Buffer.contents buf, true) :: !toks
+    end
+    else if c = '[' then begin
+      match String.index_from_opt sql !i ']' with
+      | Some j ->
+          toks :=
+            DIdent (String.sub sql (!i + 1) (j - !i - 1), true)
+            :: !toks;
+          i := j + 1
+      | None -> bad "unterminated [name]"
+    end
+    else if c = '\'' then begin
+      let buf = Buffer.create 16 in
+      incr i;
+      let closed = ref false in
+      while !i < n && not !closed do
+        if sql.[!i] = '\'' then
+          if !i + 1 < n && sql.[!i + 1] = '\'' then begin
+            Buffer.add_char buf '\'';
+            i := !i + 2
+          end
+          else begin
+            closed := true;
+            incr i
+          end
+        else begin
+          Buffer.add_char buf sql.[!i];
+          incr i
+        end
+      done;
+      if not !closed then bad "unterminated string literal";
+      toks := DString (Buffer.contents buf) :: !toks
+    end
+    else if
+      (c = 'x' || c = 'X')
+      && !i + 1 < n
+      && sql.[!i + 1] = '\''
+    then begin
+      match String.index_from_opt sql (!i + 2) '\'' with
+      | Some j ->
+          let hex = String.sub sql (!i + 2) (j - !i - 2) in
+          if String.length hex mod 2 <> 0 then
+            bad "odd-length blob literal";
+          let bytes =
+            String.init (String.length hex / 2) (fun k ->
+                match
+                  int_of_string_opt
+                    ("0x" ^ String.sub hex (2 * k) 2)
+                with
+                | Some v -> Char.chr v
+                | None -> bad "bad blob literal")
+          in
+          toks := DBlob bytes :: !toks;
+          i := j + 1
+      | None -> bad "unterminated blob literal"
+    end
+    else if
+      (c >= '0' && c <= '9')
+      || (c = '.' && !i + 1 < n
+          && sql.[!i + 1] >= '0' && sql.[!i + 1] <= '9')
+    then begin
+      let start = !i in
+      if
+        c = '0' && !i + 1 < n
+        && (sql.[!i + 1] = 'x' || sql.[!i + 1] = 'X')
+      then begin
+        i := !i + 2;
+        while !i < n && is_alnum sql.[!i] do
+          incr i
+        done
+      end
+      else begin
+        while
+          !i < n
+          && ((sql.[!i] >= '0' && sql.[!i] <= '9')
+              || sql.[!i] = '.')
+        do
+          incr i
+        done;
+        if
+          !i < n && (sql.[!i] = 'e' || sql.[!i] = 'E')
+        then begin
+          incr i;
+          if
+            !i < n && (sql.[!i] = '+' || sql.[!i] = '-')
+          then incr i;
+          while
+            !i < n && sql.[!i] >= '0' && sql.[!i] <= '9'
+          do
+            incr i
+          done
+        end
+      end;
+      toks :=
+        DNumber (String.sub sql start (!i - start)) :: !toks
+    end
+    else if is_alpha c then begin
+      let start = !i in
+      while !i < n && is_alnum sql.[!i] do
+        incr i
+      done;
+      toks :=
+        DIdent (String.sub sql start (!i - start), false)
+        :: !toks
+    end
+    else if
+      !i + 1 < n
+      && List.mem
+           (String.sub sql !i 2)
+           [ "<="; ">="; "<>"; "!="; "||"; "==" ]
+    then begin
+      toks := DOp (String.sub sql !i 2) :: !toks;
+      i := !i + 2
+    end
+    else begin
+      toks := DOp (String.make 1 c) :: !toks;
+      incr i
+    end
+  done;
+  Array.of_list (List.rev !toks)
+
+type dparser = { dtoks : dtok array; mutable dpos : int }
+
+let dpeek p =
+  if p.dpos < Array.length p.dtoks then Some p.dtoks.(p.dpos)
+  else None
+
+let dnext p =
+  match dpeek p with
+  | Some tok ->
+      p.dpos <- p.dpos + 1;
+      tok
+  | None -> bad "unexpected end of declaration"
+
+let dkeyword p word =
+  match dpeek p with
+  | Some (DIdent (name, false)) ->
+      lowercase name = word
+  | _ -> false
+
+let deat_keyword p word =
+  if dkeyword p word then begin
+    p.dpos <- p.dpos + 1;
+    true
+  end
+  else false
+
+let dexpect_keyword p word =
+  if not (deat_keyword p word) then
+    bad ("expected " ^ word)
+
+let dname p =
+  match dnext p with
+  | DIdent (name, _) -> name
+  (* sqlite accepts single-quoted names in DDL (the
+     FTS5 shadow tables are declared that way) *)
+  | DString name -> name
+  | tok -> bad ("expected a name, got " ^ dtok_name tok)
+
+let d_op p op =
+  match dpeek p with
+  | Some (DOp o) -> o = op
+  | _ -> false
+
+let deat_op p op =
+  if d_op p op then begin
+    p.dpos <- p.dpos + 1;
+    true
+  end
+  else false
+
+let dexpect_op p op =
+  if not (deat_op p op) then bad ("expected " ^ op)
+
+(* tokens between the '(' at the cursor and its match,
+   cursor left past the ')' *)
+let dparen_group p =
+  dexpect_op p "(";
+  let start = p.dpos in
+  let depth = ref 1 in
+  while !depth > 0 do
+    match dnext p with
+    | DOp "(" -> incr depth
+    | DOp ")" -> decr depth
+    | _ -> ()
+  done;
+  Array.sub p.dtoks start (p.dpos - start - 1)
+
+let dsplit_commas toks =
+  let parts = ref [] in
+  let depth = ref 0 in
+  let start = ref 0 in
+  Array.iteri
+    (fun i tok ->
+      match tok with
+      | DOp "(" -> incr depth
+      | DOp ")" -> decr depth
+      | DOp "," when !depth = 0 ->
+          parts :=
+            Array.sub toks !start (i - !start) :: !parts;
+          start := i + 1
+      | _ -> ())
+    toks;
+  parts :=
+    Array.sub toks !start (Array.length toks - !start)
+    :: !parts;
+  List.rev !parts
+    |> List.filter (fun part -> Array.length part > 0)
+
+let dsubparser toks = { dtoks = toks; dpos = 0 }
+
+let dat_end p = p.dpos >= Array.length p.dtoks
+
+(* literal token -> writer DEFAULT / CHECK literal;
+   [None] for a non-literal *)
+let dliteral_of_tok = function
+  | DString s -> Some (`Text s)
+  | DBlob s -> Some (`Blob s)
+  | DNumber s -> (
+      match Int64.of_string_opt s with
+      | Some v -> Some (`Int v)
+      | None -> (
+          match float_of_string_opt s with
+          | Some f -> Some (`Real f)
+          | None -> None))
+  | DIdent (name, false) -> (
+      match lowercase name with
+      | "null" -> Some `Null
+      | "true" -> Some `True
+      | "false" -> Some `False
+      | "current_time" -> Some `Current_time
+      | "current_date" -> Some `Current_date
+      | "current_timestamp" -> Some `Current_timestamp
+      | _ -> None)
+  | _ -> None
+
+let dcheck_literal = function
+  | `Text s -> Wc_text s
+  | `Blob s -> Wc_blob s
+  | `Int v -> Wc_int v
+  | `Real f -> Wc_real f
+  | `Null -> Wc_null
+  | `True -> Wc_true
+  | `False -> Wc_false
+  | `Current_time | `Current_date | `Current_timestamp ->
+      bad "CURRENT_* literal outside DEFAULT"
+
+let ddefault_literal = function
+  | `Text s -> Wd_text s
+  | `Blob s -> Wd_blob s
+  | `Int v -> Wd_int v
+  | `Real f -> Wd_real f
+  | `Null -> Wd_null
+  | `True -> Wd_true
+  | `False -> Wd_false
+  | `Current_time -> Wd_current_time
+  | `Current_date -> Wd_current_date
+  | `Current_timestamp -> Wd_current_timestamp
+
+(* Bounded expression -> writer CHECK AST.  [table] and
+   [columns] resolve (possibly qualified) column
+   references; anything outside the AST raises [Bad]
+   and the caller names the skipped constraint. *)
+let rec dexpr p table columns = dexpr_or p table columns
+
+and dexpr_or p table columns =
+  let left = dexpr_and p table columns in
+  if deat_keyword p "or" then
+    Wc_or (left, dexpr_or p table columns)
+  else left
+
+and dexpr_and p table columns =
+  let left = dexpr_not p table columns in
+  if deat_keyword p "and" then
+    Wc_and (left, dexpr_and p table columns)
+  else left
+
+and dexpr_not p table columns =
+  if deat_keyword p "not" then
+    Wc_not (dexpr_not p table columns)
+  else dexpr_compare p table columns
+
+and dexpr_compare p table columns =
+  let left = dexpr_add p table columns in
+  let negated =
+    if dkeyword p "not" then begin
+      (* NOT BETWEEN / NOT IN / NOT LIKE only *)
+      let save = p.dpos in
+      p.dpos <- p.dpos + 1;
+      if
+        dkeyword p "between" || dkeyword p "in"
+        || dkeyword p "like"
+      then true
+      else begin
+        p.dpos <- save;
+        false
+      end
+    end
+    else false
+  in
+  if deat_keyword p "is" then begin
+    let is_not = deat_keyword p "not" in
+    if deat_keyword p "null" then
+      if is_not then Wc_is_not_null left
+      else Wc_is_null left
+    else
+      Wc_compare
+        ( (if is_not then Wc_is_not else Wc_is),
+          left,
+          dexpr_add p table columns )
+  end
+  else if deat_keyword p "between" then begin
+    let lo = dexpr_add p table columns in
+    dexpect_keyword p "and";
+    let hi = dexpr_add p table columns in
+    Wc_between (negated, left, lo, hi)
+  end
+  else if deat_keyword p "in" then begin
+    let inner = dparen_group p in
+    let items =
+      List.map
+        (fun part ->
+          let sub = dsubparser part in
+          let e = dexpr sub table columns in
+          if not (dat_end sub) then
+            bad "trailing tokens in IN list";
+          e)
+        (dsplit_commas inner)
+    in
+    Wc_in (negated, left, items)
+  end
+  else if deat_keyword p "like" then
+    Wc_like (negated, left, dexpr_add p table columns)
+  else
+    match dpeek p with
+    | Some (DOp op)
+      when List.mem op
+             [ "="; "=="; "!="; "<>"; "<"; "<="; ">"; ">=" ]
+      ->
+        p.dpos <- p.dpos + 1;
+        let cmp =
+          match op with
+          | "=" | "==" -> Wc_eq
+          | "!=" | "<>" -> Wc_ne
+          | "<" -> Wc_lt
+          | "<=" -> Wc_le
+          | ">" -> Wc_gt
+          | _ -> Wc_ge
+        in
+        Wc_compare (cmp, left, dexpr_add p table columns)
+    | _ ->
+        if negated then bad "NOT before non-comparison";
+        left
+
+and dexpr_add p table columns =
+  let left = dexpr_mul p table columns in
+  if deat_op p "+" then
+    Wc_add (left, dexpr_add p table columns)
+  else if deat_op p "-" then
+    Wc_sub (left, dexpr_add p table columns)
+  else left
+
+and dexpr_mul p table columns =
+  let left = dexpr_unary p table columns in
+  if deat_op p "*" then
+    Wc_mul (left, dexpr_mul p table columns)
+  else if deat_op p "/" then
+    Wc_div (left, dexpr_mul p table columns)
+  else if deat_op p "%" then
+    Wc_mod (left, dexpr_mul p table columns)
+  else left
+
+and dexpr_unary p table columns =
+  if deat_op p "-" then
+    match dpeek p with
+    | Some (DNumber _) -> (
+        match dliteral_of_tok (dnext p) with
+        | Some (`Int v) -> Wc_int (Int64.neg v)
+        | Some (`Real f) -> Wc_real (-.f)
+        | _ -> bad "bad negated literal")
+    | _ -> Wc_neg (dexpr_unary p table columns)
+  else if deat_op p "+" then dexpr_unary p table columns
+  else dexpr_primary p table columns
+
+and dexpr_primary p table columns =
+  match dpeek p with
+  | Some (DOp "(") ->
+      let inner = dparen_group p in
+      let sub = dsubparser inner in
+      let e = dexpr sub table columns in
+      if not (dat_end sub) then
+        bad "trailing tokens in parenthesized expression";
+      e
+  | Some (DIdent (name, quoted)) -> (
+      let low = lowercase name in
+      match
+        if quoted then None
+        else dliteral_of_tok (DIdent (name, false))
+      with
+      | Some lit ->
+          p.dpos <- p.dpos + 1;
+          dcheck_literal lit
+      | None ->
+          p.dpos <- p.dpos + 1;
+          if deat_op p "(" then begin
+            (* function call: rewind into the group *)
+            p.dpos <- p.dpos - 1;
+            let inner = dparen_group p in
+            let args =
+              if Array.length inner = 0 then []
+              else
+                List.map
+                  (fun part ->
+                    let sub = dsubparser part in
+                    let e = dexpr sub table columns in
+                    if not (dat_end sub) then
+                      bad "trailing tokens in function argument";
+                    e)
+                  (dsplit_commas inner)
+            in
+            match (low, args) with
+            | "abs", [ a ] -> Wc_abs a
+            | "length", [ a ] -> Wc_length a
+            | "lower", [ a ] -> Wc_lower a
+            | "upper", [ a ] -> Wc_upper a
+            | "typeof", [ a ] -> Wc_typeof a
+            | "coalesce", _ :: _ -> Wc_coalesce args
+            | "ifnull", [ a; b ] -> Wc_ifnull (a, b)
+            | "nullif", [ a; b ] -> Wc_nullif (a, b)
+            | _ ->
+                bad
+                  ("function outside writer AST: " ^ name)
+          end
+          else if deat_op p "." then begin
+            let column = dname p in
+            if lowercase name <> lowercase table then
+              bad
+                ("qualified column of another table: "
+                 ^ name ^ "." ^ column);
+            dcolumn_ref column columns
+          end
+          else dcolumn_ref name columns)
+  | Some tok -> (
+      match dliteral_of_tok tok with
+      | Some lit ->
+          p.dpos <- p.dpos + 1;
+          dcheck_literal lit
+      | None ->
+          bad
+            ("expression outside writer AST at "
+             ^ dtok_name tok))
+  | None -> bad "unexpected end of expression"
+
+and dcolumn_ref name columns =
+  match
+    List.find_opt
+      (fun c -> lowercase c = lowercase name)
+      columns
+  with
+  | Some column -> Wc_column column
+  | None -> bad ("unknown column in expression: " ^ name)
+
+let dexpr_full toks table columns =
+  let p = dsubparser toks in
+  let e = dexpr p table columns in
+  if not (dat_end p) then
+    bad
+      ("trailing tokens in expression at "
+       ^ dtok_name p.dtoks.(p.dpos));
+  e
+
+(* one key part: column-or-expression [COLLATE x]
+   [ASC|DESC]; returns key, order *)
+let dkey_part toks table columns =
+  let p = dsubparser toks in
+  let key =
+    match toks with
+    | [| DIdent (name, _) |] -> (
+        p.dpos <- 1;
+        match dcolumn_ref name columns with
+        | Wc_column column -> Wik_column column
+        | _ -> assert false)
+    | _ -> (
+        (* try plain column with trailing order words by
+           parsing an expression and checking its shape;
+           COLLATE / DESC / ASC stop the expression *)
+        match dexpr p table columns with
+        | Wc_column column -> Wik_column column
+        | e -> Wik_expr e)
+  in
+  let collate = ref Wcol_binary in
+  let desc = ref false in
+  let rec tail () =
+    if deat_keyword p "collate" then begin
+      let name = lowercase (dname p) in
+      collate :=
+        (match name with
+         | "binary" -> Wcol_binary
+         | "nocase" -> Wcol_nocase
+         | "rtrim" -> Wcol_rtrim
+         | _ -> bad ("unknown collation: " ^ name));
+      tail ()
+    end
+    else if deat_keyword p "desc" then begin
+      desc := true;
+      tail ()
+    end
+    else if deat_keyword p "asc" then tail ()
+    else if deat_keyword p "nulls" then
+      bad "NULLS FIRST/LAST key order not produced"
+  in
+  tail ();
+  if not (dat_end p) then
+    bad
+      ("trailing tokens in key part at "
+       ^ dtok_name p.dtoks.(p.dpos));
+  (key, { wko_desc = !desc; wko_collate = !collate })
+
+let dkey_parts toks table columns =
+  List.map
+    (fun part -> dkey_part part table columns)
+    (dsplit_commas toks)
+
+let dplain_key_columns keys =
+  List.map
+    (function
+      | Wik_column column -> column
+      | Wik_expr _ ->
+          bad "expression where plain columns required")
+    keys
+
+let dorder_list orders =
+  if
+    List.for_all
+      (fun o -> o = asc_binary_key_order)
+      orders
+  then []
+  else orders
+
+(* REFERENCES tail shared by column and table foreign
+   keys; cursor is just past REFERENCES <table> *)
+let dfk_tail p columns ref_table =
+  let ref_columns =
+    if d_op p "(" then
+      dparen_group p |> dsplit_commas
+      |> List.map (fun part ->
+             match part with
+             | [| DIdent (name, _) |] -> name
+             | _ -> bad "bad referenced column list")
+    else []
+  in
+  let on_delete = ref Wfk_no_action in
+  let on_update = ref Wfk_no_action in
+  let match_ = ref Wfk_match_simple in
+  let deferrable = ref Wfk_not_deferrable in
+  let action () =
+    if deat_keyword p "cascade" then Wfk_cascade
+    else if deat_keyword p "restrict" then Wfk_restrict
+    else if deat_keyword p "set" then
+      if deat_keyword p "null" then Wfk_set_null
+      else if deat_keyword p "default" then Wfk_set_default
+      else bad "bad SET action"
+    else if deat_keyword p "no" then begin
+      dexpect_keyword p "action";
+      Wfk_no_action
+    end
+    else bad "bad foreign key action"
+  in
+  let rec loop () =
+    if deat_keyword p "on" then begin
+      if deat_keyword p "delete" then
+        on_delete := action ()
+      else if deat_keyword p "update" then
+        on_update := action ()
+      else bad "ON without DELETE/UPDATE";
+      loop ()
+    end
+    else if deat_keyword p "match" then begin
+      let name = lowercase (dname p) in
+      (match name with
+       | "simple" -> match_ := Wfk_match_simple
+       | "full" -> match_ := Wfk_match_full
+       | _ ->
+           bad
+             ("MATCH " ^ name
+              ^ " foreign key not produced"));
+      loop ()
+    end
+    else if deat_keyword p "deferrable" then begin
+      deferrable :=
+        (if deat_keyword p "initially" then
+           if deat_keyword p "deferred" then
+             Wfk_deferrable_initially_deferred
+           else if deat_keyword p "immediate" then
+             Wfk_deferrable_initially_immediate
+           else bad "bad INITIALLY clause"
+         else Wfk_deferrable);
+      loop ()
+    end
+    else if deat_keyword p "not" then begin
+      dexpect_keyword p "deferrable";
+      deferrable := Wfk_not_deferrable;
+      loop ()
+    end
+  in
+  loop ();
+  { wfk_columns = columns;
+    wfk_ref_table = ref_table;
+    wfk_ref_columns = ref_columns;
+    wfk_on_delete = !on_delete;
+    wfk_on_update = !on_update;
+    wfk_match = !match_;
+    wfk_deferrable = !deferrable }
+
+type dstate = {
+  mutable ds_types :
+    (string * (string * string) list) list;
+  mutable ds_indexes : write_index list;
+  mutable ds_wor : (string * string list) list;
+  mutable ds_wor_order :
+    (string * write_key_order list) list;
+  mutable ds_constraints :
+    (string * write_table_constraints) list;
+  mutable ds_tables : string list;
+  mutable ds_converted : string list;
+  mutable ds_skipped : (string * string) list;
+  mutable ds_index_names : string list;
+}
+
+let dskip st object_ reason =
+  st.ds_skipped <- (object_, reason) :: st.ds_skipped
+
+let dunique_index_name st table columns =
+  let base =
+    table ^ "_" ^ String.concat "_" columns ^ "_unique_idx"
+  in
+  let rec fresh name k =
+    if
+      List.exists
+        (fun other ->
+          lowercase other = lowercase name)
+        (st.ds_index_names @ st.ds_tables)
+    then
+      fresh (base ^ "_" ^ string_of_int k) (k + 1)
+    else name
+  in
+  fresh base 2
+
+let dadd_converted_unique st table keys orders =
+  let columns = dplain_key_columns keys in
+  let name = dunique_index_name st table columns in
+  st.ds_index_names <- name :: st.ds_index_names;
+  st.ds_indexes <-
+    { wi_name = name;
+      wi_table = table;
+      wi_columns = columns;
+      wi_unique = true;
+      wi_where = None;
+      wi_order = dorder_list orders;
+      wi_keys = [] }
+    :: st.ds_indexes;
+  st.ds_converted <-
+    (table ^ "(" ^ String.concat "," columns ^ ")")
+    :: st.ds_converted
+
+(* Derive one CREATE TABLE.  [ti] is the reader's view;
+   parsed columns must agree with [ti.ti_columns]. *)
+let dderive_table st ti =
+  let table = ti.ti_name in
+  let p = dsubparser (derive_tokenize ti.ti_sql) in
+  dexpect_keyword p "create";
+  ignore (deat_keyword p "temp");
+  ignore (deat_keyword p "temporary");
+  dexpect_keyword p "table";
+  if deat_keyword p "if" then begin
+    dexpect_keyword p "not";
+    dexpect_keyword p "exists"
+  end;
+  let declared_name = dname p in
+  if lowercase declared_name <> lowercase table then
+    bad "declared table name disagrees with schema";
+  let body = dparen_group p in
+  let without_rowid = ref false in
+  let strict = ref false in
+  while not (dat_end p) do
+    if deat_keyword p "without" then begin
+      dexpect_keyword p "rowid";
+      without_rowid := true
+    end
+    else if deat_keyword p "strict" then strict := true
+    else if deat_op p "," then ()
+    else
+      bad
+        ("unknown table tail at "
+         ^ dtok_name (dnext p))
+  done;
+  if !strict then
+    dskip st table
+      "STRICT table exported without STRICT";
+  let columns = ti.ti_columns in
+  let types = ref [] in
+  let parsed_columns = ref [] in
+  let primary_key = ref [] in
+  let primary_key_order = ref [] in
+  let not_null = ref [] in
+  let defaults = ref [] in
+  let checks = ref [] in
+  let foreign_keys = ref [] in
+  let autoincrement = ref false in
+  let column_collate = Hashtbl.create 4 in
+  let constraint_keywords =
+    [ "primary"; "not"; "null"; "unique"; "check";
+      "default"; "collate"; "references"; "generated";
+      "constraint"; "autoincrement"; "on"; "as" ]
+  in
+  let add_check name toks =
+    try
+      checks :=
+        { wc_name = name;
+          wc_expr = dexpr_full toks table columns }
+        :: !checks
+    with Bad msg ->
+      dskip st
+        (table
+         ^ (match name with
+            | Some n -> "." ^ n
+            | None -> ".check"))
+        ("CHECK not derived: " ^ msg)
+  in
+  let add_fk fk_columns ref_table sub =
+    try
+      foreign_keys :=
+        dfk_tail sub fk_columns ref_table :: !foreign_keys
+    with Bad msg ->
+      dskip st table ("foreign key not derived: " ^ msg)
+  in
+  let derive_column item =
+    let sub = dsubparser item in
+    let column = dname sub in
+    parsed_columns := column :: !parsed_columns;
+    (* declared type: words and (n[,m]) up to the first
+       constraint keyword *)
+    let type_parts = ref [] in
+    let rec read_type () =
+      match dpeek sub with
+      | Some (DIdent (word, false))
+        when not
+               (List.mem (lowercase word)
+                  constraint_keywords) ->
+          sub.dpos <- sub.dpos + 1;
+          type_parts := word :: !type_parts;
+          read_type ()
+      | Some (DOp "(") ->
+          let inner = dparen_group sub in
+          let text =
+            Array.to_list inner
+            |> List.map dtok_name
+            |> String.concat ""
+          in
+          type_parts := ("(" ^ text ^ ")") :: !type_parts;
+          read_type ()
+      | _ -> ()
+    in
+    read_type ();
+    let declared_type =
+      List.rev !type_parts
+      |> List.fold_left
+           (fun acc part ->
+             if acc = "" then part
+             else if part.[0] = '(' then acc ^ part
+             else acc ^ " " ^ part)
+           ""
+    in
+    if declared_type <> "" then
+      types := (column, declared_type) :: !types;
+    let rec constraints constraint_name =
+      if dat_end sub then ()
+      else if deat_keyword sub "constraint" then
+        constraints (Some (dname sub))
+      else if deat_keyword sub "primary" then begin
+        dexpect_keyword sub "key";
+        let desc = ref false in
+        if deat_keyword sub "desc" then desc := true
+        else ignore (deat_keyword sub "asc");
+        if deat_keyword sub "on" then begin
+          dexpect_keyword sub "conflict";
+          ignore (dname sub)
+        end;
+        if deat_keyword sub "autoincrement" then
+          autoincrement := true;
+        primary_key := [ column ];
+        primary_key_order :=
+          [ { wko_desc = !desc;
+              wko_collate =
+                Option.value
+                  (Hashtbl.find_opt column_collate column)
+                  ~default:Wcol_binary } ];
+        constraints None
+      end
+      else if deat_keyword sub "autoincrement" then begin
+        autoincrement := true;
+        constraints None
+      end
+      else if deat_keyword sub "not" then begin
+        dexpect_keyword sub "null";
+        if deat_keyword sub "on" then begin
+          dexpect_keyword sub "conflict";
+          ignore (dname sub)
+        end;
+        not_null := column :: !not_null;
+        constraints None
+      end
+      else if deat_keyword sub "null" then
+        constraints None
+      else if deat_keyword sub "unique" then begin
+        if deat_keyword sub "on" then begin
+          dexpect_keyword sub "conflict";
+          ignore (dname sub)
+        end;
+        dadd_converted_unique st table
+          [ Wik_column column ]
+          [ asc_binary_key_order ];
+        constraints None
+      end
+      else if deat_keyword sub "default" then begin
+        let literal =
+          match dpeek sub with
+          | Some (DOp "(") ->
+              let inner = dparen_group sub in
+              (match Array.to_list inner with
+               | [ tok ] -> dliteral_of_tok tok
+               | [ DOp "-"; DNumber _ as tok ] -> (
+                   match dliteral_of_tok tok with
+                   | Some (`Int v) -> Some (`Int (Int64.neg v))
+                   | Some (`Real f) -> Some (`Real (-.f))
+                   | other -> other)
+               | [ DOp "+"; tok ] -> dliteral_of_tok tok
+               | _ -> None)
+          | Some (DOp "-") -> (
+              sub.dpos <- sub.dpos + 1;
+              match dpeek sub with
+              | Some (DNumber _ as tok) ->
+                  sub.dpos <- sub.dpos + 1;
+                  (match dliteral_of_tok tok with
+                   | Some (`Int v) ->
+                       Some (`Int (Int64.neg v))
+                   | Some (`Real f) -> Some (`Real (-.f))
+                   | other -> other)
+              | _ -> None)
+          | Some tok ->
+              sub.dpos <- sub.dpos + 1;
+              dliteral_of_tok tok
+          | None -> None
+        in
+        (match literal with
+         | Some lit ->
+             defaults :=
+               (column, ddefault_literal lit) :: !defaults
+         | None ->
+             dskip st (table ^ "." ^ column)
+               "expression DEFAULT not derived");
+        constraints None
+      end
+      else if deat_keyword sub "references" then begin
+        let ref_table = dname sub in
+        add_fk [ column ] ref_table sub;
+        constraints None
+      end
+      else if deat_keyword sub "check" then begin
+        let inner = dparen_group sub in
+        add_check constraint_name inner;
+        constraints None
+      end
+      else if deat_keyword sub "collate" then begin
+        let name = lowercase (dname sub) in
+        (match name with
+         | "binary" -> ()
+         | "nocase" ->
+             Hashtbl.replace column_collate column
+               Wcol_nocase
+         | "rtrim" ->
+             Hashtbl.replace column_collate column
+               Wcol_rtrim
+         | _ ->
+             dskip st (table ^ "." ^ column)
+               ("unknown collation " ^ name));
+        constraints None
+      end
+      else if
+        deat_keyword sub "generated" || dkeyword sub "as"
+      then begin
+        ignore (deat_keyword sub "always");
+        dexpect_keyword sub "as";
+        ignore (dparen_group sub);
+        let kind =
+          if deat_keyword sub "stored" then "STORED"
+          else if deat_keyword sub "virtual" then "VIRTUAL"
+          else "VIRTUAL"
+        in
+        dskip st (table ^ "." ^ column)
+          ("generated column (" ^ kind
+           ^ ") exported as a plain column");
+        constraints None
+      end
+      else if deat_keyword sub "on" then begin
+        dexpect_keyword sub "conflict";
+        ignore (dname sub);
+        constraints None
+      end
+      else
+        dskip st (table ^ "." ^ column)
+          ("column constraint not derived at "
+           ^ dtok_name (dnext sub))
+    in
+    constraints None;
+    (* a column COLLATE only survives on a single-column
+       primary key (as key order); anywhere else the
+       writer has no column COLLATE *)
+    (match Hashtbl.find_opt column_collate column with
+     | Some collate when !primary_key = [ column ] ->
+         (* COLLATE may follow PRIMARY KEY in the
+            declaration; fold it into the key order *)
+         primary_key_order :=
+           List.map
+             (fun o -> { o with wko_collate = collate })
+             !primary_key_order
+     | Some _ ->
+         dskip st (table ^ "." ^ column)
+           "column COLLATE not derived"
+     | None -> ())
+  in
+  let derive_table_constraint item =
+    let sub = dsubparser item in
+    let constraint_name =
+      if deat_keyword sub "constraint" then
+        Some (dname sub)
+      else None
+    in
+    if deat_keyword sub "primary" then begin
+      dexpect_keyword sub "key";
+      let parts =
+        dkey_parts (dparen_group sub) table columns
+      in
+      primary_key := dplain_key_columns (List.map fst parts);
+      primary_key_order := List.map snd parts
+    end
+    else if deat_keyword sub "unique" then begin
+      let parts =
+        dkey_parts (dparen_group sub) table columns
+      in
+      dadd_converted_unique st table (List.map fst parts)
+        (List.map snd parts)
+    end
+    else if deat_keyword sub "foreign" then begin
+      dexpect_keyword sub "key";
+      let fk_columns =
+        dparen_group sub |> dsplit_commas
+        |> List.map (fun part ->
+               match part with
+               | [| DIdent (name, _) |] ->
+                   (match dcolumn_ref name columns with
+                    | Wc_column column -> column
+                    | _ -> assert false)
+               | _ -> bad "bad foreign key column list")
+      in
+      dexpect_keyword sub "references";
+      let ref_table = dname sub in
+      add_fk fk_columns ref_table sub
+    end
+    else if deat_keyword sub "check" then
+      add_check constraint_name (dparen_group sub)
+    else
+      dskip st table
+        ("table constraint not derived at "
+         ^ dtok_name (dnext sub))
+  in
+  List.iter
+    (fun item ->
+      let first =
+        match item.(0) with
+        | DIdent (name, quoted) -> (lowercase name, quoted)
+        | tok -> bad ("bad table body item at " ^ dtok_name tok)
+      in
+      match first with
+      | ("constraint", false) | ("primary", false)
+      | ("foreign", false) | ("unique", false)
+      | ("check", false) | ("exclude", false) ->
+          (* a quoted name is a column; an unquoted
+             constraint keyword opens a table constraint
+             only in constraint shape -- PRIMARY/FOREIGN
+             need KEY, UNIQUE/CHECK need '(' *)
+          let second =
+            if Array.length item > 1 then
+              match item.(1) with
+              | DIdent (name, false) -> lowercase name
+              | DOp "(" -> "("
+              | _ -> ""
+            else ""
+          in
+          let is_constraint =
+            match (fst first, second) with
+            | "constraint", _ -> true
+            | "primary", "key" -> true
+            | "foreign", "key" -> true
+            | "unique", "(" -> true
+            | "check", "(" -> true
+            | "exclude", _ -> true
+            | _ -> false
+          in
+          if is_constraint then
+            derive_table_constraint item
+          else derive_column item
+      | _ -> derive_column item)
+    (dsplit_commas body);
+  let parsed = List.rev !parsed_columns in
+  if
+    List.map lowercase parsed <> List.map lowercase columns
+  then
+    bad
+      "parsed columns disagree with reader columns";
+  (* re-key parsed names to the reader's exact spelling *)
+  let exact name =
+    List.find
+      (fun c -> lowercase c = lowercase name)
+      columns
+  in
+  if !types <> [] then
+    st.ds_types <-
+      ( table,
+        List.rev_map
+          (fun (c, t) -> (exact c, t))
+          !types )
+      :: st.ds_types;
+  let constraints =
+    { wtc_primary_key =
+        (if !without_rowid then []
+         else List.map exact !primary_key);
+      wtc_not_null =
+        List.rev_map exact !not_null
+        |> List.sort_uniq compare;
+      wtc_defaults =
+        List.rev_map
+          (fun (c, d) -> (exact c, d))
+          !defaults;
+      wtc_checks = List.rev !checks;
+      wtc_foreign_keys =
+        List.rev_map
+          (fun fk ->
+            { fk with
+              wfk_columns =
+                List.map exact fk.wfk_columns })
+          !foreign_keys;
+      wtc_autoincrement = !autoincrement;
+      wtc_primary_key_order =
+        (if !without_rowid then []
+         else dorder_list !primary_key_order) }
+  in
+  if !without_rowid then begin
+    if !primary_key = [] then
+      bad "WITHOUT ROWID table without a primary key";
+    st.ds_wor <-
+      (table, List.map exact !primary_key) :: st.ds_wor;
+    let order = dorder_list !primary_key_order in
+    if order <> [] then
+      st.ds_wor_order <- (table, order) :: st.ds_wor_order
+  end;
+  if constraints <> no_write_table_constraints then
+    st.ds_constraints <-
+      (table, constraints) :: st.ds_constraints
+
+let dderive_index st entry tables =
+  let name = entry.se_name in
+  let table = entry.se_table in
+  match entry.se_sql with
+  | None -> () (* autoindex: implied by PK / UNIQUE *)
+  | Some sql ->
+      if
+        not
+          (List.exists
+             (fun (t, _) -> lowercase t = lowercase table)
+             tables)
+      then
+        dskip st name
+          ("index on table that did not derive: " ^ table)
+      else begin
+        let columns =
+          List.assoc table tables
+        in
+        let p = dsubparser (derive_tokenize sql) in
+        dexpect_keyword p "create";
+        let unique = deat_keyword p "unique" in
+        dexpect_keyword p "index";
+        if deat_keyword p "if" then begin
+          dexpect_keyword p "not";
+          dexpect_keyword p "exists"
+        end;
+        let declared = dname p in
+        if lowercase declared <> lowercase name then
+          bad "declared index name disagrees with schema";
+        dexpect_keyword p "on";
+        let on_table = dname p in
+        if lowercase on_table <> lowercase table then
+          bad "index table disagrees with schema";
+        let parts =
+          dkey_parts (dparen_group p) table columns
+        in
+        let where =
+          if deat_keyword p "where" then begin
+            let rest =
+              Array.sub p.dtoks p.dpos
+                (Array.length p.dtoks - p.dpos)
+            in
+            p.dpos <- Array.length p.dtoks;
+            Some (dexpr_full rest table columns)
+          end
+          else None
+        in
+        if not (dat_end p) then
+          bad
+            ("trailing tokens in index declaration at "
+             ^ dtok_name p.dtoks.(p.dpos));
+        let keys = List.map fst parts in
+        let plain =
+          List.for_all
+            (function Wik_column _ -> true | _ -> false)
+            keys
+        in
+        st.ds_index_names <- name :: st.ds_index_names;
+        st.ds_indexes <-
+          { wi_name = name;
+            wi_table = table;
+            wi_columns =
+              (if plain then dplain_key_columns keys
+               else []);
+            wi_unique = unique;
+            wi_where = where;
+            wi_order = dorder_list (List.map snd parts);
+            wi_keys = (if plain then [] else keys) }
+          :: st.ds_indexes
+      end
+
+let write_options_of_sqlite_file path =
+  with_image path (fun img ->
+      let entries = schema_of_image img in
+      let st =
+        { ds_types = []; ds_indexes = []; ds_wor = [];
+          ds_wor_order = []; ds_constraints = [];
+          ds_tables = []; ds_converted = [];
+          ds_skipped = []; ds_index_names = [] }
+      in
+      (* index names first, so converted-unique naming
+         cannot collide with a declared index *)
+      List.iter
+        (fun e ->
+          if e.se_type = "index" && e.se_sql <> None then
+            st.ds_index_names <-
+              e.se_name :: st.ds_index_names)
+        entries;
+      (* all table names up front, so converted-unique
+         naming cannot collide with a later table *)
+      st.ds_tables <-
+        List.filter_map
+          (fun e ->
+            if e.se_type = "table" then Some e.se_name
+            else None)
+          entries;
+      let table_columns = ref [] in
+      List.iter
+        (fun e ->
+          match e.se_type with
+          | "table" ->
+              let ti = table_info_of_entry e in
+              if
+                String.length ti.ti_name >= 7
+                && String.sub ti.ti_name 0 7 = "sqlite_"
+              then
+                dskip st ti.ti_name
+                  "sqlite internal table not derived"
+              else if ti.ti_virtual then
+                dskip st ti.ti_name
+                  ("virtual table (module "
+                   ^ Option.value ti.ti_virtual_module
+                       ~default:"unknown"
+                   ^ ") not derived; shadow tables derive \
+                      as ordinary tables")
+              else
+                (try
+                   dderive_table st ti;
+                   table_columns :=
+                     (ti.ti_name, ti.ti_columns)
+                     :: !table_columns
+                 with Bad msg ->
+                   dskip st ti.ti_name
+                     ("table not derived: " ^ msg))
+          | "view" ->
+              dskip st e.se_name "view not derived"
+          | "trigger" ->
+              dskip st e.se_name "trigger not derived"
+          | _ -> ())
+        entries;
+      let tables = List.rev !table_columns in
+      List.iter
+        (fun e ->
+          if e.se_type = "index" then
+            try dderive_index st e tables
+            with Bad msg ->
+              dskip st e.se_name
+                ("index not derived: " ^ msg))
+        entries;
+      (* foreign keys to a table that did not derive
+         would refuse the whole export; drop them named *)
+      let derived name =
+        List.exists
+          (fun (t, _) -> lowercase t = lowercase name)
+          tables
+      in
+      let constraints =
+        List.map
+          (fun (table, tc) ->
+            let fks =
+              List.filter
+                (fun fk ->
+                  if derived fk.wfk_ref_table then true
+                  else begin
+                    dskip st table
+                      ("foreign key to table that did not \
+                        derive: "
+                       ^ fk.wfk_ref_table);
+                    false
+                  end)
+                tc.wtc_foreign_keys
+            in
+            (table, { tc with wtc_foreign_keys = fks }))
+          (List.rev st.ds_constraints)
+      in
+      let indexes = List.rev st.ds_indexes in
+      let options =
+        { wo_column_types = List.rev st.ds_types;
+          wo_indexes = indexes;
+          wo_without_rowid = List.rev st.ds_wor;
+          wo_constraints = constraints;
+          wo_without_rowid_order =
+            List.rev st.ds_wor_order }
+      in
+      let report =
+        { sor_tables = List.length tables;
+          sor_indexes = List.length indexes;
+          sor_unique_indexes =
+            List.length
+              (List.filter (fun ix -> ix.wi_unique) indexes);
+          sor_partial_indexes =
+            List.length
+              (List.filter
+                 (fun ix -> ix.wi_where <> None)
+                 indexes);
+          sor_foreign_keys =
+            List.fold_left
+              (fun acc (_, tc) ->
+                acc + List.length tc.wtc_foreign_keys)
+              0 constraints;
+          sor_checks =
+            List.fold_left
+              (fun acc (_, tc) ->
+                acc + List.length tc.wtc_checks)
+              0 constraints;
+          sor_converted_uniques =
+            List.rev st.ds_converted;
+          sor_skipped = List.rev st.ds_skipped }
+      in
+      (options, report))
