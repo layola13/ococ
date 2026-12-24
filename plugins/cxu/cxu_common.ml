@@ -791,17 +791,47 @@ let join_relay_endpoint base path =
       base ^ String.sub suffix 7 (String.length suffix - 7)
     else base ^ suffix
 
+let dedup_strings values =
+  List.fold_left
+    (fun acc value ->
+      let value = String.trim value in
+      if value = "" || List.mem value acc then acc
+      else acc @ [ value ])
+    [] values
+
 let group_keys provider group =
-  let keys = get_strings "keys" group in
+  let keys = dedup_strings (get_strings "keys" group) in
   match get_string_default "credentialMode" "group" group with
   | "provider" ->
-      let key = get_string_default "apiKey" "" provider in
+      let key = String.trim (get_string_default "apiKey" "" provider) in
       if key = "" then keys else [ key ]
   | _ ->
       if keys <> [] then keys
       else
-        let key = get_string_default "apiKey" "" provider in
+        let key =
+          String.trim (get_string_default "apiKey" "" provider)
+        in
         if key = "" then [] else [ key ]
+
+(* isFreeChannelGroup: keyless is legitimate for free groups
+   and authType=none only *)
+let is_free_group provider group =
+  let base = group_base_url provider group in
+  get_string_default "authType" "inherit" group = "none"
+  || List.mem (group_id group)
+       [ "opencode-free"; "opencode"; "cline-free"; "kilocode";
+         "d2api" ]
+  || List.exists
+       (fun needle ->
+         let n = String.length needle in
+         let rec go i =
+           i + n <= String.length base
+           && (String.sub base i n = needle || go (i + 1))
+         in
+         go 0)
+       
+       [ "opencode.ai"; "kilo.ai"; "cline.bot"; "freebuff" ]
+  || provider_id provider = "opencode-free"
 
 let shell_quote text =
   "'" ^ String.concat "'\\''" (String.split_on_char '\'' text) ^ "'"
@@ -1746,7 +1776,7 @@ let resolve_mapping store provider group model =
 let key_attempts provider group =
   let keys = group_keys provider group in
   match keys with
-  | [] -> [ "" ]
+  | [] -> []
   | [ only ] -> [ only ]
   | _ -> (
       match get_string_default "keyMode" "polling" group with
@@ -1786,13 +1816,13 @@ let key_attempts provider group =
               List.nth keys
                 ((cursor + i) mod List.length keys)))
 
-let rate_limited group =
+let rate_limited provider group =
   match
     ( get_int "requestLimit" group,
       get_int "requestIntervalSeconds" group )
   with
   | Some limit, Some interval when limit > 0 && interval > 0 ->
-      let key = group_id group in
+      let key = entry_id provider group in
       let now = Unix.gettimeofday () in
       Mutex.lock gateway_mutex;
       let recent =
@@ -2557,6 +2587,14 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                    group's fallback target when configured;
                    visited entries cannot repeat, so fallback
                    chains terminate. *)
+                (* total failover budget across keys and the
+                   fallback chain: 300s (RELAY_FAILOVER_BUDGET_MS)
+                   and a hard attempt cap *)
+                let attempts_left = ref 16 in
+                let budget_exhausted () =
+                  !attempts_left <= 0
+                  || Unix.gettimeofday () -. started >= 300.0
+                in
                 let rec dispatch visited provider group =
                   let visited =
                     entry_id provider group :: visited
@@ -2588,7 +2626,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                   then
                     send_json sock 429
                       (error_body "cxu: quota exceeded")
-                  else if rate_limited group then
+                  else if rate_limited provider group then
                     send_json sock 429
                       (error_body "cxu: request limit reached")
                   else begin
@@ -2717,13 +2755,32 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                              pass_headers
                       else pass_headers
                     in
-                    let attempts = key_attempts provider group in
+                    let attempts =
+                      match key_attempts provider group with
+                      | [] when is_free_group provider group ->
+                          [ "" ]
+                      | attempts -> attempts
+                    in
+                    if attempts = [] then
+                      send_json sock 400
+                        (error_body
+                           (Printf.sprintf
+                              "cxu: Relay provider and group                                have no upstream credential                                (%s/%s); add a key or set                                authType=none"
+                              (provider_id provider)
+                              (group_id group)))
+                    else
                     let rec try_keys = function
                       | [] ->
                           send_json sock 502
                             (error_body
                                "cxu: all keys failed upstream")
                       | key :: remaining ->
+                          if budget_exhausted () then
+                            send_json sock 502
+                              (error_body
+                                 "cxu: Relay key failover                                   budget exhausted")
+                          else begin
+                          decr attempts_left;
                           let auth, query_key =
                             auth_headers provider group key
                           in
@@ -2768,8 +2825,8 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                end
                            | Ok (status, response_headers, ic) ->
                                if
-                                 List.mem status [ 401; 403; 429 ]
-                                 && remaining <> []
+                                 status >= 400 && remaining <> []
+                                 && not (budget_exhausted ())
                                then begin
                                  (* rotate to next key *)
                                  (try close_in ic
@@ -2779,9 +2836,9 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                  try_keys remaining
                                end
                                else if
-                                 List.mem status
-                                   [ 429; 500; 502; 503; 504 ]
+                                 status >= 400
                                  && fallback () <> None
+                                 && not (budget_exhausted ())
                                then begin
                                  (* drain + discard, re-dispatch
                                     to the fallback group *)
@@ -2906,6 +2963,7 @@ let forward_request sock ~meth ~path ~query ~headers ~body =
                                  log_request ?usage provider group
                                    model key status started
                                end)
+                          end
                     in
                     try_keys attempts
                     end
