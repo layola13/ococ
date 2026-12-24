@@ -9690,4 +9690,123 @@ let () =
       = [ "a"; "b" ]));
 
 
+  (* D93 (muse 91841 self-select): Managed_policy
+     statements_of_json / integration_resource / account_of_value /
+     integration_denied pure remainder -- zero test references
+     (denied/plugin_denied/statements_of_entries are pinned in
+     test_par67/par71). Pins effect filtering, message defaults,
+     orgID-over-accountID precedence, and account-scoped
+     integration.use resources. *)
+  (let module MP = Managed_policy in
+   let pol fields = Json.Object fields in
+   let s f v = (f, Json.String v) in
+   let full =
+     MP.statements_of_json
+       [ pol [ s "action" "provider.use"; s "resource" "openai";
+               s "effect" "deny"; s "message" "nope" ] ]
+   in
+   check "D93 statements_of_json full"
+     (match full with
+      | [ st ] ->
+          st.Permission.m_action = "provider.use"
+          && st.m_resource = "openai" && st.m_effect = "deny"
+          && st.m_message = "nope"
+      | _ -> false);
+   check "D93 statements_of_json default message"
+     (match
+        MP.statements_of_json
+          [ pol [ s "action" "a"; s "resource" "r"; s "effect" "allow" ] ]
+      with
+      | [ st ] -> st.m_message = "Blocked by configuration policy"
+      | _ -> false);
+   check "D93 statements_of_json custom default message"
+     (match
+        MP.statements_of_json ~message:"org says no"
+          [ pol [ s "action" "a"; s "resource" "r"; s "effect" "deny" ] ]
+      with
+      | [ st ] -> st.m_message = "org says no"
+      | _ -> false);
+   check "D93 statements_of_json non-string message falls back"
+     (match
+        MP.statements_of_json
+          [ pol [ s "action" "a"; s "resource" "r"; s "effect" "deny";
+                  ("message", Json.Number "3") ] ]
+      with
+      | [ st ] -> st.m_message = "Blocked by configuration policy"
+      | _ -> false);
+   check "D93 statements_of_json drops bad effect"
+     (MP.statements_of_json
+        [ pol [ s "action" "a"; s "resource" "r"; s "effect" "ask" ];
+          pol [ s "action" "a"; s "resource" "r"; s "effect" "DENY" ];
+          pol [ s "action" "a"; s "resource" "r" ] ]
+      = []);
+   check "D93 statements_of_json drops missing or typed fields"
+     (MP.statements_of_json
+        [ pol [ s "resource" "r"; s "effect" "deny" ];
+          pol [ ("action", Json.Number "1"); s "resource" "r";
+                s "effect" "deny" ];
+          Json.String "not-an-object"; Json.Null ]
+      = []);
+   check "D93 statements_of_json keeps order drops invalid"
+     (List.map
+        (fun st -> st.Permission.m_resource)
+        (MP.statements_of_json
+           [ pol [ s "action" "a"; s "resource" "first";
+                   s "effect" "allow" ];
+             pol [ s "action" "a"; s "resource" "skip";
+                   s "effect" "bogus" ];
+             pol [ s "action" "a"; s "resource" "second";
+                   s "effect" "deny" ] ])
+      = [ "first"; "second" ]);
+   check "D93 integration_resource bare"
+     (MP.integration_resource "openai" None = "openai");
+   check "D93 integration_resource account scoped"
+     (MP.integration_resource "openai" (Some "org_1") = "openai#org_1");
+   let key metadata = Credential.Key { key = "k"; metadata } in
+   check "D93 account_of_value no metadata"
+     (MP.account_of_value (key None) = None);
+   check "D93 account_of_value orgID wins"
+     (MP.account_of_value
+        (key (Some [ s "accountID" "acct"; s "orgID" "org" ]))
+      = Some "org");
+   check "D93 account_of_value accountID fallback"
+     (MP.account_of_value (key (Some [ s "accountID" "acct" ]))
+      = Some "acct");
+   check "D93 account_of_value empty orgID falls through"
+     (MP.account_of_value
+        (key (Some [ s "orgID" ""; s "accountID" "acct" ]))
+      = Some "acct");
+   check "D93 account_of_value non-string ignored"
+     (MP.account_of_value
+        (key (Some [ ("orgID", Json.Number "7") ]))
+      = None);
+   check "D93 account_of_value oauth and external"
+     (MP.account_of_value
+        (Credential.OAuth
+           { method_id = "m"; refresh = "r"; access = "a"; expires = 0;
+             metadata = Some [ s "orgID" "oauth-org" ] })
+      = Some "oauth-org"
+      && MP.account_of_value
+           (Credential.External
+              { method_id = "m";
+                metadata = Some [ s "accountID" "ext-acct" ] })
+         = Some "ext-acct");
+   let stmt resource =
+     { Permission.m_action = "integration.use"; m_resource = resource;
+       m_effect = "deny"; m_message = "blocked" }
+   in
+   let store = Credential.create_store () in
+   check "D93 integration_denied no credential bare resource"
+     (MP.integration_denied [ stmt "openai" ] store "openai"
+      && not (MP.integration_denied [ stmt "openai#org" ] store "openai"));
+   ignore
+     (Credential.create store ~id:"cred_d93" ~integration_id:"openai"
+        (key (Some [ s "orgID" "org" ])));
+   check "D93 integration_denied account scoped resource"
+     (MP.integration_denied [ stmt "openai#org" ] store "openai"
+      && not (MP.integration_denied [ stmt "openai#other" ] store "openai"));
+   check "D93 integration_denied wildcard still matches"
+     (MP.integration_denied [ stmt "*" ] store "openai"
+      && not (MP.integration_denied [] store "openai")));
+
   print_endline "test_serve_slice_a ok"
