@@ -5025,25 +5025,48 @@ let artifact_row_of_cells = function
           art_updated = updated }
   | _ -> None
 
-let artifact_all db =
-  p15_all db artifact_table artifact_row_of_cells
+(* Phase 92: classified twins for the artifact /
+   automation / blob-family getters below (kind at the
+   raise site on the phase-88/89 cores; the option/list/
+   bool forms keep their exact historical behaviour,
+   swallowing included). *)
+let artifact_all_classified db =
+  p15_all_classified db artifact_table artifact_row_of_cells
 
-let artifact_get db id =
-  keyed_first db artifact_table "id" (Text id)
+let artifact_all db =
+  match artifact_all_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let artifact_get_classified db id =
+  keyed_first_classified db artifact_table "id" (Text id)
     (fun cells ->
       match artifact_row_of_cells cells with
       | Some r when r.art_id = id -> Some r
       | _ -> None)
     (fun () ->
-      List.find_opt (fun r -> r.art_id = id) (artifact_all db))
+      Result.map
+        (List.find_opt (fun r -> r.art_id = id))
+        (artifact_all_classified db))
+
+let artifact_get db id =
+  match artifact_get_classified db id with
+  | Ok v -> v
+  | Error _ -> None
 
 (* server_gap load order: time_updated DESC, id ASC *)
-let artifact_list db =
-  artifact_all db
-  |> List.sort (fun a b ->
+let artifact_list_classified db =
+  Result.map
+    (List.sort (fun a b ->
          match Int64.compare b.art_updated a.art_updated with
          | 0 -> String.compare a.art_id b.art_id
-         | n -> n)
+         | n -> n))
+    (artifact_all_classified db)
+
+let artifact_list db =
+  match artifact_list_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
 
 let artifact_put db row =
   p15_put db artifact_table (artifact_cells row) (function
@@ -5134,25 +5157,43 @@ let automation_row_of_cells = function
           aut_created = created; aut_updated = updated }
   | _ -> None
 
-let automation_all db =
-  p15_all db automation_table automation_row_of_cells
+let automation_all_classified db =
+  p15_all_classified db automation_table automation_row_of_cells
 
-let automation_get db id =
-  keyed_first db automation_table "id" (Text id)
+let automation_all db =
+  match automation_all_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let automation_get_classified db id =
+  keyed_first_classified db automation_table "id" (Text id)
     (fun cells ->
       match automation_row_of_cells cells with
       | Some r when r.aut_id = id -> Some r
       | _ -> None)
     (fun () ->
-      List.find_opt (fun r -> r.aut_id = id) (automation_all db))
+      Result.map
+        (List.find_opt (fun r -> r.aut_id = id))
+        (automation_all_classified db))
+
+let automation_get db id =
+  match automation_get_classified db id with
+  | Ok v -> v
+  | Error _ -> None
 
 (* server_gap load order: time_created ASC, id ASC *)
-let automation_list db =
-  automation_all db
-  |> List.sort (fun a b ->
+let automation_list_classified db =
+  Result.map
+    (List.sort (fun a b ->
          match Int64.compare a.aut_created b.aut_created with
          | 0 -> String.compare a.aut_id b.aut_id
-         | n -> n)
+         | n -> n))
+    (automation_all_classified db)
+
+let automation_list db =
+  match automation_list_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
 
 let automation_put db row =
   p15_put db automation_table (automation_cells row) (function
@@ -5199,23 +5240,42 @@ let blob_row_of_cells = function
           blo_created = created }
   | _ -> None
 
-let blob_all db = p15_all db blob_table blob_row_of_cells
+let blob_all_classified db =
+  p15_all_classified db blob_table blob_row_of_cells
 
-let blob_get db hash =
-  keyed_first db blob_table "hash" (Text hash)
+let blob_all db =
+  match blob_all_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let blob_get_classified db hash =
+  keyed_first_classified db blob_table "hash" (Text hash)
     (fun cells ->
       match blob_row_of_cells cells with
       | Some r when r.blo_hash = hash -> Some r
       | _ -> None)
     (fun () ->
-      List.find_opt (fun r -> r.blo_hash = hash) (blob_all db))
+      Result.map
+        (List.find_opt (fun r -> r.blo_hash = hash))
+        (blob_all_classified db))
 
-let blob_list db =
-  blob_all db
-  |> List.sort (fun a b ->
+let blob_get db hash =
+  match blob_get_classified db hash with
+  | Ok v -> v
+  | Error _ -> None
+
+let blob_list_classified db =
+  Result.map
+    (List.sort (fun a b ->
          match Int64.compare a.blo_created b.blo_created with
          | 0 -> String.compare a.blo_hash b.blo_hash
-         | n -> n)
+         | n -> n))
+    (blob_all_classified db)
+
+let blob_list db =
+  match blob_list_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
 
 (* data over the 1MiB cell bound errors and keeps the old row *)
 let blob_put db row =
@@ -5255,22 +5315,36 @@ let blob_ref_row_of_cells = function
           bref_hash = hash; bref_seq = seq }
   | _ -> None
 
+let blob_ref_all_classified db =
+  p15_all_classified db blob_ref_table blob_ref_row_of_cells
+
 let blob_ref_all db =
-  p15_all db blob_ref_table blob_ref_row_of_cells
+  match blob_ref_all_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let blob_ref_list_session_classified db session_id =
+  Result.map
+    (fun rows ->
+      rows
+      |> List.filter (fun r -> r.bref_session_id = session_id)
+      |> List.sort (fun a b ->
+             match Int64.compare a.bref_seq b.bref_seq with
+             | 0 -> (
+                 match
+                   String.compare a.bref_message_id b.bref_message_id
+                 with
+                 | 0 -> String.compare a.bref_hash b.bref_hash
+                 | n -> n)
+             | n -> n))
+    (keyed_list_classified db blob_ref_table "session_id"
+       (Text session_id) blob_ref_row_of_cells (fun () ->
+         blob_ref_all_classified db))
 
 let blob_ref_list_session db session_id =
-  keyed_list db blob_ref_table "session_id" (Text session_id) blob_ref_row_of_cells
-    (fun () -> blob_ref_all db)
-  |> List.filter (fun r -> r.bref_session_id = session_id)
-  |> List.sort (fun a b ->
-         match Int64.compare a.bref_seq b.bref_seq with
-         | 0 -> (
-             match
-               String.compare a.bref_message_id b.bref_message_id
-             with
-             | 0 -> String.compare a.bref_hash b.bref_hash
-             | n -> n)
-         | n -> n)
+  match blob_ref_list_session_classified db session_id with
+  | Ok rows -> rows
+  | Error _ -> []
 
 let blob_ref_put db row =
   p15_put db blob_ref_table (blob_ref_cells row) (function
@@ -5342,24 +5416,43 @@ let blob_v2_row_of_cells = function
           bv2_updated = updated }
   | _ -> None
 
-let blob_v2_all db = p15_all db blob_v2_table blob_v2_row_of_cells
+let blob_v2_all_classified db =
+  p15_all_classified db blob_v2_table blob_v2_row_of_cells
 
-let blob_v2_get db id =
-  keyed_first db blob_v2_table "id" (Text id)
+let blob_v2_all db =
+  match blob_v2_all_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let blob_v2_get_classified db id =
+  keyed_first_classified db blob_v2_table "id" (Text id)
     (fun cells ->
       match blob_v2_row_of_cells cells with
       | Some r when r.bv2_id = id -> Some r
       | _ -> None)
     (fun () ->
-      List.find_opt (fun r -> r.bv2_id = id) (blob_v2_all db))
+      Result.map
+        (List.find_opt (fun r -> r.bv2_id = id))
+        (blob_v2_all_classified db))
+
+let blob_v2_get db id =
+  match blob_v2_get_classified db id with
+  | Ok v -> v
+  | Error _ -> None
 
 (* blob_store list order: time_created DESC, id ASC *)
-let blob_v2_list db =
-  blob_v2_all db
-  |> List.sort (fun a b ->
+let blob_v2_list_classified db =
+  Result.map
+    (List.sort (fun a b ->
          match Int64.compare b.bv2_created a.bv2_created with
          | 0 -> String.compare a.bv2_id b.bv2_id
-         | n -> n)
+         | n -> n))
+    (blob_v2_all_classified db)
+
+let blob_v2_list db =
+  match blob_v2_list_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
 
 let blob_v2_insert db row =
   p15_insert db blob_v2_table (blob_v2_cells row)
@@ -5394,20 +5487,33 @@ let blob_v2_delete db id =
     | Text k :: _ -> k = id
     | _ -> false)
 
+(* Covering-meta path does not read row bytes, so row
+   corruption stays invisible there (phase-88
+   session_v2_exists visibility, unchanged). *)
+let blob_v2_hash_exists_classified db hash =
+  match
+    keyed_meta_classified_opt db blob_v2_table "hash" (Text hash)
+  with
+  | Some result ->
+      Result.map
+        (List.exists (fun m ->
+             (* shape-checked, as the parsed scan defines it *)
+             match m.meta_cells with
+             | [ Meta_text_len _; _; Meta_text_len _;
+                 Meta_text_len _; Meta_int _; _; _; _; _; _;
+                 Meta_int _; Meta_int _ ] ->
+                 true
+             | _ -> false))
+        result
+  | None ->
+      Result.map
+        (List.exists (fun r -> r.bv2_hash = hash))
+        (blob_v2_all_classified db)
+
 let blob_v2_hash_exists db hash =
-  match keyed_meta_opt db blob_v2_table "hash" (Text hash) with
-  | Some (Ok metas) ->
-      (* shape-checked, as the parsed scan defines it *)
-      List.exists
-        (fun m ->
-          match m.meta_cells with
-          | [ Meta_text_len _; _; Meta_text_len _; Meta_text_len _;
-              Meta_int _; _; _; _; _; _; Meta_int _; Meta_int _ ] ->
-              true
-          | _ -> false)
-        metas
-  | Some (Error _) -> false
-  | None -> List.exists (fun r -> r.bv2_hash = hash) (blob_v2_all db)
+  match blob_v2_hash_exists_classified db hash with
+  | Ok v -> v
+  | Error _ -> false
 
 (* ---- blob_ref_v2 ---- *)
 
@@ -5437,37 +5543,62 @@ let blob_ref_v2_row_of_cells = function
           br2_blob_id = blob_id; br2_seq = seq }
   | _ -> None
 
+let blob_ref_v2_all_classified db =
+  p15_all_classified db blob_ref_v2_table blob_ref_v2_row_of_cells
+
 let blob_ref_v2_all db =
-  p15_all db blob_ref_v2_table blob_ref_v2_row_of_cells
+  match blob_ref_v2_all_classified db with
+  | Ok rows -> rows
+  | Error _ -> []
+
+let blob_ref_v2_list_session_classified db session_id =
+  Result.map
+    (fun rows ->
+      rows
+      |> List.filter (fun r -> r.br2_session_id = session_id)
+      |> List.sort (fun a b ->
+             match Int64.compare a.br2_seq b.br2_seq with
+             | 0 -> (
+                 match
+                   String.compare a.br2_message_id b.br2_message_id
+                 with
+                 | 0 -> String.compare a.br2_blob_id b.br2_blob_id
+                 | n -> n)
+             | n -> n))
+    (keyed_list_classified db blob_ref_v2_table "session_id"
+       (Text session_id) blob_ref_v2_row_of_cells (fun () ->
+         scan_list_by_classified db blob_ref_v2_table "session_id"
+           session_id blob_ref_v2_row_of_cells))
 
 let blob_ref_v2_list_session db session_id =
-  keyed_list db blob_ref_v2_table "session_id" (Text session_id) blob_ref_v2_row_of_cells
-    (fun () ->
-      scan_list_by db blob_ref_v2_table "session_id" session_id
-        blob_ref_v2_row_of_cells)
-  |> List.filter (fun r -> r.br2_session_id = session_id)
-  |> List.sort (fun a b ->
-         match Int64.compare a.br2_seq b.br2_seq with
-         | 0 -> (
-             match String.compare a.br2_message_id b.br2_message_id with
-             | 0 -> String.compare a.br2_blob_id b.br2_blob_id
-             | n -> n)
-         | n -> n)
+  match blob_ref_v2_list_session_classified db session_id with
+  | Ok rows -> rows
+  | Error _ -> []
+
+(* Covering-meta visibility as [blob_v2_hash_exists]. *)
+let blob_ref_v2_exists_blob_classified db blob_id =
+  match
+    keyed_meta_classified_opt db blob_ref_v2_table "blob_id"
+      (Text blob_id)
+  with
+  | Some result ->
+      Result.map
+        (List.exists (fun m ->
+             match m.meta_cells with
+             | [ Meta_text_len _; Meta_text_len _; Meta_text_len _;
+                 Meta_int _ ] ->
+                 true
+             | _ -> false))
+        result
+  | None ->
+      Result.map
+        (List.exists (fun r -> r.br2_blob_id = blob_id))
+        (blob_ref_v2_all_classified db)
 
 let blob_ref_v2_exists_blob db blob_id =
-  match keyed_meta_opt db blob_ref_v2_table "blob_id" (Text blob_id) with
-  | Some (Ok metas) ->
-      List.exists
-        (fun m ->
-          match m.meta_cells with
-          | [ Meta_text_len _; Meta_text_len _; Meta_text_len _;
-              Meta_int _ ] ->
-              true
-          | _ -> false)
-        metas
-  | Some (Error _) -> false
-  | None ->
-      List.exists (fun r -> r.br2_blob_id = blob_id) (blob_ref_v2_all db)
+  match blob_ref_v2_exists_blob_classified db blob_id with
+  | Ok v -> v
+  | Error _ -> false
 
 let blob_ref_v2_put db row =
   p15_put db blob_ref_v2_table (blob_ref_v2_cells row) (function
@@ -16182,11 +16313,20 @@ let artifact_init db =
 let artifact_all db =
   with_db_lock db (fun () -> artifact_all db)
 
+let artifact_all_classified db =
+  with_db_lock db (fun () -> artifact_all_classified db)
+
 let artifact_get db a1 =
   with_db_lock db (fun () -> artifact_get db a1)
 
+let artifact_get_classified db a1 =
+  with_db_lock db (fun () -> artifact_get_classified db a1)
+
 let artifact_list db =
   with_db_lock db (fun () -> artifact_list db)
+
+let artifact_list_classified db =
+  with_db_lock db (fun () -> artifact_list_classified db)
 
 let artifact_put db a1 =
   with_db_lock db (fun () -> artifact_put db a1)
@@ -16200,11 +16340,20 @@ let automation_init db =
 let automation_all db =
   with_db_lock db (fun () -> automation_all db)
 
+let automation_all_classified db =
+  with_db_lock db (fun () -> automation_all_classified db)
+
 let automation_get db a1 =
   with_db_lock db (fun () -> automation_get db a1)
 
+let automation_get_classified db a1 =
+  with_db_lock db (fun () -> automation_get_classified db a1)
+
 let automation_list db =
   with_db_lock db (fun () -> automation_list db)
+
+let automation_list_classified db =
+  with_db_lock db (fun () -> automation_list_classified db)
 
 let automation_put db a1 =
   with_db_lock db (fun () -> automation_put db a1)
@@ -16218,11 +16367,20 @@ let blob_init db =
 let blob_all db =
   with_db_lock db (fun () -> blob_all db)
 
+let blob_all_classified db =
+  with_db_lock db (fun () -> blob_all_classified db)
+
 let blob_get db a1 =
   with_db_lock db (fun () -> blob_get db a1)
 
+let blob_get_classified db a1 =
+  with_db_lock db (fun () -> blob_get_classified db a1)
+
 let blob_list db =
   with_db_lock db (fun () -> blob_list db)
+
+let blob_list_classified db =
+  with_db_lock db (fun () -> blob_list_classified db)
 
 let blob_put db a1 =
   with_db_lock db (fun () -> blob_put db a1)
@@ -16236,8 +16394,14 @@ let blob_ref_init db =
 let blob_ref_all db =
   with_db_lock db (fun () -> blob_ref_all db)
 
+let blob_ref_all_classified db =
+  with_db_lock db (fun () -> blob_ref_all_classified db)
+
 let blob_ref_list_session db a1 =
   with_db_lock db (fun () -> blob_ref_list_session db a1)
+
+let blob_ref_list_session_classified db a1 =
+  with_db_lock db (fun () -> blob_ref_list_session_classified db a1)
 
 let blob_ref_put db a1 =
   with_db_lock db (fun () -> blob_ref_put db a1)
@@ -16257,11 +16421,20 @@ let blob_v2_init db =
 let blob_v2_all db =
   with_db_lock db (fun () -> blob_v2_all db)
 
+let blob_v2_all_classified db =
+  with_db_lock db (fun () -> blob_v2_all_classified db)
+
 let blob_v2_get db a1 =
   with_db_lock db (fun () -> blob_v2_get db a1)
 
+let blob_v2_get_classified db a1 =
+  with_db_lock db (fun () -> blob_v2_get_classified db a1)
+
 let blob_v2_list db =
   with_db_lock db (fun () -> blob_v2_list db)
+
+let blob_v2_list_classified db =
+  with_db_lock db (fun () -> blob_v2_list_classified db)
 
 let blob_v2_insert db a1 =
   with_db_lock db (fun () -> blob_v2_insert db a1)
@@ -16278,17 +16451,29 @@ let blob_v2_delete db a1 =
 let blob_v2_hash_exists db a1 =
   with_db_lock db (fun () -> blob_v2_hash_exists db a1)
 
+let blob_v2_hash_exists_classified db a1 =
+  with_db_lock db (fun () -> blob_v2_hash_exists_classified db a1)
+
 let blob_ref_v2_init db =
   with_db_lock db (fun () -> blob_ref_v2_init db)
 
 let blob_ref_v2_all db =
   with_db_lock db (fun () -> blob_ref_v2_all db)
 
+let blob_ref_v2_all_classified db =
+  with_db_lock db (fun () -> blob_ref_v2_all_classified db)
+
 let blob_ref_v2_list_session db a1 =
   with_db_lock db (fun () -> blob_ref_v2_list_session db a1)
 
+let blob_ref_v2_list_session_classified db a1 =
+  with_db_lock db (fun () -> blob_ref_v2_list_session_classified db a1)
+
 let blob_ref_v2_exists_blob db a1 =
   with_db_lock db (fun () -> blob_ref_v2_exists_blob db a1)
+
+let blob_ref_v2_exists_blob_classified db a1 =
+  with_db_lock db (fun () -> blob_ref_v2_exists_blob_classified db a1)
 
 let blob_ref_v2_put db a1 =
   with_db_lock db (fun () -> blob_ref_v2_put db a1)

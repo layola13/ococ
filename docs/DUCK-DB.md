@@ -8836,3 +8836,94 @@ OS 拒绝、形状拒绝与真缺失。session_part_count
   候选尾巴余：其余域 getter/域写与 sqlite_file
   分类、增量压实、重复强制键双文档语义、doclist
   index 页性能。
+
+## 第九十二阶段（2026-12-24，artifact/automation/blob 家族域 getter 错误分类）
+
+选题理由：四个候选中边际最高。域 getter 分类是
+phase85-91 诚实界点名的直接续作；本阶段收
+artifact/automation/blob/blob_ref/blob_v2/blob_ref_v2
+六表，其中 artifact 损坏吞成无此制品、automation
+吞成无定时任务（漏跑/重跑风险）、blob/blob_v2 目录
+吞成无此附件（重传、或 reclaim 把活字节当无引用），
+blob_ref/blob_ref_v2 吞成无引用。增量压实要动快照
+格式与崩溃恢复、重复强制键双文档 phase81 已评面
+过大、sqlite_file 分类面仍大于本组。只合成数据，
+未碰真实 opencode.db。
+
+### 复现（修前，合成数据）
+
+六表各 200 行落盘：逐表段行字节翻转后该表
+get 报 None、all/list/list_session 报 0 行（其余表
+仍 200，select_all 同期报 `corrupt db file: frame
+checksum mismatch`）；删基文件后六表 getter 全
+None/0 行、hash_exists/exists_blob 全 false；无表
+与真缺失同为 None/0 行/false。blob_v2 行损坏时
+hash_exists 仍 true、blob_ref_v2 行损坏时
+exists_blob 仍 true（覆盖 meta 不读行字节）。调用
+方无法区分文件损坏、OS 拒绝、形状拒绝与真缺失。
+
+### 机制（无格式变更，DUCKDB7）
+
+- 新增 classified 双子 18 个：`artifact_all/get/
+  list_classified`、`automation_all/get/list_
+  classified`、`blob_all/get/list_classified`、
+  `blob_ref_all/list_session_classified`、`blob_v2_
+  all/get/list/hash_exists_classified`、`blob_ref_v2_
+  all/list_session/exists_blob_classified`，kind 复用
+  phase71 的 error_kind（不新增构造子）。corrupt=段/
+  索引校验失败，io=懒读 OS 拒绝，other=无表/基文件
+  被替换；缺失行是 Ok None/[]/false、与错误严格
+  分开。分类在失败产生处定，不事后解析消息；
+  option/list/bool 版一律包装、吞错行为逐字不变。
+  排序（artifact updated 降序、automation created
+  升序、blob created 升序、blob_v2 created 降序、
+  ref seq 升序）在 Result.map 内与旧面同序。
+- get/list 复用 phase88 的 keyed_first_classified/
+  keyed_list_classified/scan_list_by_classified，
+  all 走 phase89 的 p15_all_classified，hash_exists/
+  exists_blob 复用 phase88 的 keyed_meta_classified_
+  opt + all_classified 回退，无新内部核。blob_ref
+  list_session 的回退仍是全表 all（与旧面一致），
+  blob_ref_v2 仍是 scan_list_by。
+- hash_exists/exists_blob 覆盖 meta 不读行字节：
+  行损坏仍 Ok true（phase88 session_v2_exists 可见
+  性不变，测试钉死），删基文件 io、无表 other。
+- 新 db-first 入口按 phase84 规矩同步加 per-db 锁
+  包装（18 个双子）。
+
+### 诚实界
+
+- 其余域 getter（codemode_repl_* 等）与 sqlite_file
+  的 MATCH/导入导出错误仍未分类；域写入口
+  （artifact_put/automation_put/blob_put/blob_v2_
+  update 等）仍是字符串面，其内部 getter 吞错语义
+  不变（blob_v2_update 内部仍走旧面 get，损坏时
+  仍按无行 Ok false 处理）。
+- hash_exists/exists_blob 的 Ok true 不证明行可读，
+  须与 get/list 的 classified 结果并用。
+- 未在 bear 真实图上验证；真实 opencode.db 未碰，
+  只合成数据。
+
+### 测试
+
+- lib + bin 构建 rc=0（4.14.1，-j 2）。
+- 新增 test_duck_phase92 20/20 ok（成功等价、缺失
+  Ok None/[]/false、无表 other 且旧面仍吞、六表
+  段行 corrupt 含 exists meta 仍 Ok true、删基
+  文件 io、基文件替换 other、4 线程 classified
+  artifact_get+hash_exists+ref_list hammer 干净）。
+  修前同 fixture：吞错同形（见复现）。
+- phase19-91 基线 2506 逐个亲跑全过（phase77 序列
+  内 18/18）；加 phase92 共 2526。显式 sqlite 子集
+  10/10（OPENCODE_KV_BACKEND=sqlite）。
+- 未验证：bear 真实图、断电耐久、真实
+  opencode.db 本体差分；不声称 lion 合并门槛
+  满足。
+
+### 还剩什么才能彻底删 sqlite 依赖
+
+- 同第九十一阶段清单不变；本阶段只补 artifact/
+  automation/blob 家族域 getter 错误分类，无格式
+  与覆盖面变化。候选尾巴余：codemode_* 等其余域
+  getter/域写与 sqlite_file 分类、增量压实、重复
+  强制键双文档语义、doclist index 页性能。
